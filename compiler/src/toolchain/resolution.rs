@@ -726,7 +726,8 @@ mod tests {
     fn manifest_recording(version: &str) -> String {
         format!(
             "{{\"llvm_version\":\"22.1.8\",\"files\":[],\"clang_facts\":{{\"clang_version\":\"{version}\",\
-             \"preserve_none\":false,\"no_capture_attribute\":\"nocapture\",\"coro_end_result\":\"i1\",\
+             \"preserve_none\":false,\"no_callee_saved_registers\":false,\
+             \"no_capture_attribute\":\"nocapture\",\"coro_end_result\":\"i1\",\
              \"darwin_stack_probe_helper\":false}}}}"
         )
     }
@@ -741,7 +742,9 @@ mod tests {
     }
 
     #[cfg(unix)]
-    const PROBES_ASKED: usize = if cfg!(target_os = "macos") { 4 } else { 3 };
+    const PROBES_ASKED: usize = 3
+        + cfg!(target_os = "macos") as usize
+        + super::super::RECORDS_RBP_ANSWER as usize;
 
     #[cfg(unix)]
     #[test]
@@ -806,6 +809,16 @@ mod tests {
         assert_probed_for(Some(&without), &["preserve_none"]);
     }
 
+    /// A record made before the register answer existed still holds the other
+    /// answers; on x86-64, where the answer is read, it is not taken whole.
+    #[cfg(all(unix, target_arch = "x86_64"))]
+    #[test]
+    fn a_record_without_the_register_answer_falls_back_to_probing_and_names_it() {
+        let without = manifest_recording("clang version 22.1.8")
+            .replace("\"no_callee_saved_registers\":false,", "");
+        assert_probed_for(Some(&without), &["no_callee_saved_registers"]);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_package_with_no_manifest_probes_and_says_so() {
@@ -837,6 +850,10 @@ mod tests {
         assert_eq!(report.no_capture_attribute, asked.no_capture_attribute);
         assert_eq!(report.coro_end_result, asked.coro_end_result);
         assert_eq!(
+            report.no_callee_saved_registers,
+            super::super::RECORDS_RBP_ANSWER.then_some(asked.no_callee_saved_registers)
+        );
+        assert_eq!(
             report.darwin_stack_probe_helper,
             cfg!(target_os = "macos").then_some(asked.darwin_stack_probe_helper)
         );
@@ -849,6 +866,10 @@ mod tests {
             report.no_capture_attribute,
             report.coro_end_result,
         );
+        if let Some(honored) = report.no_callee_saved_registers {
+            use std::fmt::Write as _;
+            write!(record, ",\"no_callee_saved_registers\":{honored}").expect("write to a string");
+        }
         if let Some(helper) = report.darwin_stack_probe_helper {
             use std::fmt::Write as _;
             write!(record, ",\"darwin_stack_probe_helper\":{helper}").expect("write to a string");
@@ -857,6 +878,7 @@ mod tests {
         let taken = recorded_facts::recorded(&manifest, "clang version 22.1.8")
             .expect("the record made of the report is read back");
         assert_eq!(taken.preserve_none, asked.preserve_none);
+        assert_eq!(taken.no_callee_saved_registers, asked.no_callee_saved_registers);
         assert_eq!(taken.no_capture_attribute, asked.no_capture_attribute);
         assert_eq!(taken.coro_end_result, asked.coro_end_result);
         assert_eq!(taken.darwin_stack_probe_helper, asked.darwin_stack_probe_helper);

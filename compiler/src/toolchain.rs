@@ -18,10 +18,21 @@ mod recorded_facts;
 mod resolution;
 pub use resolution::{Toolchain, resolved_toolchain};
 
+/// Whether the host's backend is the one that reads `"no_callee_saved_registers"`
+/// (x86-64): the fact is asked, and a package records it, there only.
+const RECORDS_RBP_ANSWER: bool = cfg!(target_arch = "x86_64");
+
 /// LLVM forms accepted by the clang on the running compiler's host.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ToolchainFacts {
     pub(crate) preserve_none: bool,
+    /// The host's x86-64 backend honors `"no_callee_saved_registers"` on both
+    /// a definition and the calls into it, so that a private
+    /// `preserve_nonecc` function using RBP as a scratch register saves
+    /// nothing while the entry function around the chain still preserves it
+    /// (decision `dispatch-parts-save-no-rbp-where-the-host-honors-it`). Always
+    /// false off x86-64.
+    pub(crate) no_callee_saved_registers: bool,
     pub(crate) no_capture_attribute: &'static str,
     pub(crate) coro_end_result: &'static str,
     pub(crate) darwin_stack_probe_helper: bool,
@@ -73,6 +84,7 @@ impl ToolchainFacts {
         }
         let conservative = Self {
             preserve_none: false,
+            no_callee_saved_registers: false,
             no_capture_attribute: "nocapture",
             coro_end_result: "i1",
             darwin_stack_probe_helper: false,
@@ -98,11 +110,20 @@ impl ToolchainFacts {
                 Err(_) => Ok(false),
             }
         };
+        let preserve_none = required(
+            preserve_none_supported(toolchain, &directory.0),
+            "preserve_nonecc",
+        )?;
         let facts = Self {
-            preserve_none: required(
-                preserve_none_supported(toolchain, &directory.0),
-                "preserve_nonecc",
-            )?,
+            preserve_none,
+            // Only an x86-64 backend reads the attribute, and only a
+            // convention that keeps RBP callee-saved needs it.
+            no_callee_saved_registers: RECORDS_RBP_ANSWER
+                && preserve_none
+                && required(
+                    no_callee_saved_registers_supported(toolchain, &directory.0),
+                    "no_callee_saved_registers",
+                )?,
             no_capture_attribute: if required(
                 no_capture_supported(toolchain, &directory.0),
                 "captures(none)",
@@ -241,6 +262,9 @@ pub struct ToolchainFactsReport {
     pub no_capture_attribute: &'static str,
     /// The result type of `llvm.coro.end`, `void` or `i1`.
     pub coro_end_result: &'static str,
+    /// Whether the clang honors `"no_callee_saved_registers"`; asked on
+    /// x86-64 only.
+    pub no_callee_saved_registers: Option<bool>,
     /// Whether the clang lowers `__chkstk_darwin`; asked on macOS only.
     pub darwin_stack_probe_helper: Option<bool>,
 }
@@ -268,6 +292,8 @@ fn report_of(resolved: &ResolvedFacts) -> ToolchainFactsReport {
         preserve_none: resolved.facts.preserve_none,
         no_capture_attribute: resolved.facts.no_capture_attribute,
         coro_end_result: resolved.facts.coro_end_result,
+        no_callee_saved_registers: RECORDS_RBP_ANSWER
+            .then_some(resolved.facts.no_callee_saved_registers),
         darwin_stack_probe_helper: cfg!(target_os = "macos")
             .then_some(resolved.facts.darwin_stack_probe_helper),
     }
@@ -405,6 +431,170 @@ fn preserve_none_supported(toolchain: &Toolchain, directory: &Path) -> io::Resul
         .arg(&probe)
         .output()?;
     probe_status(toolchain, accepted.status)
+}
+
+/// The private dispatch ABI of the parts, which the probe below models: an
+/// always-inlined dispatcher whose indirect `musttail` call becomes an
+/// ordinary call in the entry function, handlers that clobber RBP, the entry
+/// function, which has the parts' convention without the attribute and so
+/// holds the one save of RBP, and the C-convention function that calls it.
+/// `definition_attribute` and `call_attribute` are the attribute text on every
+/// part's definition and every call into or between the parts, or empty.
+///
+/// Both globals take a handler's address: an internal function nothing
+/// refers to is deleted by `-O2`, and a probe whose handler is missing from
+/// the assembly could never be told from one that saves nothing. The entry
+/// function is never inlined, and never turns its call into a jump, which
+/// would hand the clobbered RBP to its caller.
+fn no_callee_saved_registers_module(definition_attribute: &str, call_attribute: &str) -> String {
+    format!(
+        "@probe_targets = global ptr @probe_direct\n\
+         @probe_indirect_targets = global ptr @probe_indirect\n\
+         define internal preserve_nonecc i64 @probe_handler(ptr %targets, i64 %value) noinline{definition_attribute} {{\n  \
+         call void asm sideeffect \"\", \"~{{rbp}}\"()\n  ret i64 %value\n}}\n\
+         define internal preserve_nonecc i64 @probe_direct(ptr %targets, i64 %value) noinline{definition_attribute} {{\n  \
+         call void asm sideeffect \"\", \"~{{rbp}}\"()\n  \
+         %result = musttail call preserve_nonecc i64 @probe_handler(ptr %targets, i64 %value){call_attribute}\n  \
+         ret i64 %result\n}}\n\
+         define internal preserve_nonecc i64 @probe_indirect(ptr %targets, i64 %value) noinline{definition_attribute} {{\n  \
+         call void asm sideeffect \"\", \"~{{rbp}}\"()\n  \
+         %target = load ptr, ptr %targets\n  \
+         %result = musttail call preserve_nonecc i64 %target(ptr %targets, i64 %value){call_attribute}\n  \
+         ret i64 %result\n}}\n\
+         define internal preserve_nonecc i64 @probe_dispatch(ptr %targets, i64 %value) alwaysinline{definition_attribute} {{\n  \
+         %target = load ptr, ptr %targets\n  \
+         %result = musttail call preserve_nonecc i64 %target(ptr %targets, i64 %value){call_attribute}\n  \
+         ret i64 %result\n}}\n\
+         define internal preserve_nonecc i64 @probe_enter(ptr %targets, i64 %value) noinline \"disable-tail-calls\"=\"true\" {{\n  \
+         %result = call preserve_nonecc i64 @probe_dispatch(ptr %targets, i64 %value){call_attribute}\n  \
+         ret i64 %result\n}}\n\
+         define i64 @probe_entry(ptr %targets, i64 %value) {{\n  \
+         %result = call preserve_nonecc i64 @probe_enter(ptr %targets, i64 %value)\n  \
+         ret i64 %result\n}}\n"
+    )
+}
+
+/// The assembly the host produces for the probe module, or `None` where it
+/// refuses the module.
+fn no_callee_saved_registers_assembly(
+    toolchain: &Toolchain,
+    directory: &Path,
+    name: &str,
+    definition_attribute: &str,
+    call_attribute: &str,
+) -> io::Result<Option<String>> {
+    let input = directory.join(format!("{name}.ll"));
+    let output = directory.join(format!("{name}.s"));
+    fs::write(
+        &input,
+        no_callee_saved_registers_module(definition_attribute, call_attribute),
+    )?;
+    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    let compiled = toolchain
+        .command()
+        .args([
+            "-x",
+            "ir",
+            "-S",
+            "-O2",
+            "-fomit-frame-pointer",
+            "-fverify-intermediate-code",
+            "-o",
+        ])
+        .arg(&output)
+        .arg(&input)
+        .output()?;
+    if !probe_status(toolchain, compiled.status)? {
+        return Ok(None);
+    }
+    // A clang that reports success and writes no assembly leaves nothing to
+    // judge, which is the answer of a host that does not generate the code
+    // the contract describes.
+    match fs::read_to_string(output) {
+        Ok(assembly) => Ok(Some(assembly)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The text of one probe function, from its label to the next probe label or
+/// function end.
+fn probe_function_assembly<'a>(assembly: &'a str, name: &str) -> Option<&'a str> {
+    let mut start = None;
+    let mut offset = 0;
+    for line in assembly.split_inclusive('\n') {
+        let label = line.split('#').next()?.trim();
+        if label == format!("{name}:") || label == format!("_{name}:") {
+            start = Some(offset + line.len());
+        } else if let Some(start) = start
+            && label.ends_with(':')
+            && (label.starts_with("probe_")
+                || label.starts_with("_probe_")
+                || label.starts_with(".Lfunc_end")
+                || label.starts_with("Lfunc_end"))
+        {
+            return Some(&assembly[start..offset]);
+        }
+        offset += line.len();
+    }
+    start.map(|start| &assembly[start..])
+}
+
+/// The pushes and pops of `%rbp` in one function's assembly.
+fn rbp_preservation(assembly: &str) -> (usize, usize) {
+    let mut pushes = 0;
+    let mut pops = 0;
+    for line in assembly.lines() {
+        let mut words = line.split_whitespace();
+        let instruction = words.next();
+        if words.next() == Some("%rbp") {
+            match instruction {
+                Some("pushq" | "push") => pushes += 1,
+                Some("popq" | "pop") => pops += 1,
+                _ => {}
+            }
+        }
+    }
+    (pushes, pops)
+}
+
+/// What the probe module's assembly must show for the attribute to be
+/// honored: the handlers and the direct and indirect transfers mention
+/// `%rbp` nowhere, not as a push or as a memory save either, and the entry
+/// function that the always-inlined dispatcher joined preserves it exactly
+/// once, with the C-convention function that calls it present.
+fn no_callee_saved_registers_contract(assembly: &str) -> bool {
+    ["probe_handler", "probe_direct", "probe_indirect"]
+        .into_iter()
+        .all(|name| {
+            probe_function_assembly(assembly, name).is_some_and(|body| {
+                // The empty inline asm only clobbers RBP, so no emitted
+                // instruction of a function that saves nothing names it.
+                !body.lines().any(|line| {
+                    line.split('#')
+                        .next()
+                        .is_some_and(|instruction| instruction.contains("%rbp"))
+                })
+            })
+        })
+        && probe_function_assembly(assembly, "probe_enter")
+            .is_some_and(|body| rbp_preservation(body) == (1, 1))
+        && probe_function_assembly(assembly, "probe_entry").is_some()
+}
+
+/// String attributes are ignored by a backend that does not know them, so a
+/// module that assembles proves nothing: the host must generate the code
+/// whose shape the contract describes.
+fn no_callee_saved_registers_supported(toolchain: &Toolchain, directory: &Path) -> io::Result<bool> {
+    const ATTRIBUTE: &str = " \"no_callee_saved_registers\"";
+    Ok(no_callee_saved_registers_assembly(
+        toolchain,
+        directory,
+        "callee_saved_probe",
+        ATTRIBUTE,
+        ATTRIBUTE,
+    )?
+    .is_some_and(|assembly| no_callee_saved_registers_contract(&assembly)))
 }
 
 /// Which spelling of the no-capture parameter attribute the host toolchain
@@ -609,6 +799,153 @@ mod tests {
             "runtime convention fact must agree with host code generation: {}",
             String::from_utf8_lossy(&tail.stderr)
         );
+    }
+    const ATTRIBUTE: &str = " \"no_callee_saved_registers\"";
+    const PROBE_FUNCTIONS: [&str; 5] = [
+        "probe_handler",
+        "probe_direct",
+        "probe_indirect",
+        "probe_enter",
+        "probe_entry",
+    ];
+
+    /// The probed fact must be what the host's code generation shows for the
+    /// probe module, judged independently of the fact itself, and the
+    /// contract must reject the legacy ABI, whose handlers save RBP.
+    #[test]
+    fn no_callee_saved_registers_fact_matches_host_code_generation() {
+        prepare_toolchain().expect("prepare host toolchain before reading emission facts");
+        let facts = facts();
+        let toolchain = resolved_toolchain().expect("prepared source-build toolchain");
+        let directory = ProbeDirectory::new().expect("create assembly directory");
+        let assemble = |name: &str, definition: &str, call: &str| {
+            no_callee_saved_registers_assembly(toolchain, &directory.0, name, definition, call)
+                .unwrap_or_else(|error| {
+                    panic!(
+                        "cannot run {} for the register probe: {error}",
+                        toolchain.clang().display()
+                    )
+                })
+        };
+        if !(cfg!(target_arch = "x86_64") && facts.preserve_none) {
+            assert!(!facts.no_callee_saved_registers);
+            return;
+        }
+        // A string attribute never makes a backend refuse the module, and
+        // every probe function must survive `-O2`: a function the optimizer
+        // dropped would fail the contract without any register being saved.
+        let attributed = assemble("register_contract", ATTRIBUTE, ATTRIBUTE)
+            .expect("an unknown string attribute is ignored, not refused");
+        let legacy = assemble("register_legacy", "", "")
+            .expect("preserve_nonecc already generated code");
+        for (kind, assembly) in [("attributed", &attributed), ("legacy", &legacy)] {
+            for name in PROBE_FUNCTIONS {
+                assert!(
+                    probe_function_assembly(assembly, name).is_some(),
+                    "{name} is missing from the {kind} assembly: {assembly}"
+                );
+            }
+        }
+        assert_eq!(
+            facts.no_callee_saved_registers,
+            no_callee_saved_registers_contract(&attributed),
+            "the runtime ABI fact must match definition and call-side preservation: {attributed}"
+        );
+        // A backend that ignored the string would behave like the legacy
+        // module: a handler saves RBP, and the contract must say so for that
+        // reason.
+        assert!(
+            ["probe_handler", "probe_direct", "probe_indirect"]
+                .into_iter()
+                .any(|name| probe_function_assembly(&legacy, name)
+                    .is_some_and(|body| rbp_preservation(body).0 > 0)),
+            "a legacy handler must save RBP: {legacy}"
+        );
+        assert!(
+            !no_callee_saved_registers_contract(&legacy),
+            "the contract must reject the legacy ABI: {legacy}"
+        );
+        // Judging the fact only against itself would pass a probe that is
+        // always false. The Linux x86-64 hosts of this repository run LLVM
+        // 22, whose backend honors the attribute.
+        if cfg!(target_os = "linux") {
+            assert!(
+                facts.no_callee_saved_registers,
+                "the pinned LLVM must honor no_callee_saved_registers: {attributed}"
+            );
+        }
+        if facts.no_callee_saved_registers {
+            // A definition-side attribute alone leaves the entry function's
+            // call promising RBP survives, which would be wrong code.
+            let missing_call = assemble("register_missing_call", ATTRIBUTE, "")
+                .expect("the module with definition attributes only assembles");
+            for name in PROBE_FUNCTIONS {
+                assert!(
+                    probe_function_assembly(&missing_call, name).is_some(),
+                    "{name} is missing from the missing-call assembly: {missing_call}"
+                );
+            }
+            assert!(
+                !no_callee_saved_registers_contract(&missing_call),
+                "the contract must detect a missing call-site attribute: {missing_call}"
+            );
+        }
+    }
+
+    /// `-O2` deletes an internal function nothing refers to, and the
+    /// contract then fails for a function that is missing, not for a saved
+    /// register.
+    #[test]
+    fn the_register_probe_module_refers_to_every_part_it_defines() {
+        let module = no_callee_saved_registers_module(ATTRIBUTE, ATTRIBUTE);
+        for name in [
+            "probe_handler",
+            "probe_direct",
+            "probe_indirect",
+            "probe_enter",
+        ] {
+            assert!(
+                module.contains(&format!("define internal preserve_nonecc i64 @{name}(")),
+                "{name} is an internal part of the probe: {module}"
+            );
+            let symbol = format!("@{name}");
+            assert!(
+                module.lines().any(|line| !line.starts_with("define ")
+                    && (line.ends_with(&symbol) || line.contains(&format!("{symbol}(")))),
+                "{name} is referenced outside its definition: {module}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_register_contract_needs_clean_parts_and_one_boundary_save_pair() {
+        let accepted = "probe_handler:\n\tretq\n.Lfunc_end0:\n\
+                        probe_direct:\n\tjmp probe_handler\n.Lfunc_end1:\n\
+                        probe_indirect:\n\tjmpq *%rax\n.Lfunc_end2:\n\
+                        probe_enter:\n\tpushq %rbp\n\tcallq *%rax\n\tpopq %rbp\n\tretq\n.Lfunc_end3:\n\
+                        probe_entry:\n\tpushq %rax\n\tcallq probe_enter\n\tpopq %rcx\n\tretq\n.Lfunc_end4:\n";
+        assert!(no_callee_saved_registers_contract(accepted));
+        for rejected in [
+            accepted.replace("probe_handler:\n", "probe_handler:\n\tpushq %rbp\n"),
+            accepted.replace("probe_direct:\n", "probe_direct:\n\tpopq %rbp\n"),
+            accepted.replace("probe_indirect:\n", "probe_indirect:\n\tpushq %rbp\n"),
+            accepted.replace("probe_handler:\n", "probe_handler:\n\tmovq %rbp, (%rsp)\n"),
+            accepted.replace("\tpushq %rbp\n", ""),
+            accepted.replace("\tpopq %rbp\n", ""),
+            accepted.replace("probe_enter:\n", "probe_enter:\n\tpushq %rbp\n\tpopq %rbp\n"),
+            // The call turned into a jump leaves RBP clobbered for the caller.
+            accepted.replace(
+                "probe_enter:\n\tpushq %rbp\n\tcallq *%rax\n\tpopq %rbp\n\tretq\n",
+                "probe_enter:\n\tjmpq *%rax\n",
+            ),
+            accepted.replace("probe_handler:", "missing_handler:"),
+            accepted.replace("probe_direct:", "missing_direct:"),
+            accepted.replace("probe_indirect:", "missing_indirect:"),
+            accepted.replace("probe_enter:", "missing_enter:"),
+            accepted.replace("probe_entry:", "missing_entry:"),
+        ] {
+            assert!(!no_callee_saved_registers_contract(&rejected), "{rejected}");
+        }
     }
 
     /// Every step that starts clang takes the resolved toolchain, so that a test

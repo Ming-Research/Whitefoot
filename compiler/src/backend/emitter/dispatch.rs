@@ -40,6 +40,17 @@ pub(super) fn reachable(function: &IrFunction) -> Result<Vec<bool>, BackendFailu
     Ok(seen)
 }
 
+/// The ABI every part shares: its calling convention, its argument
+/// registers on the target and the function attribute written on every part's
+/// definition and on every call into or between the parts, and on the entry
+/// function's one call into the chain.
+#[derive(Clone, Copy)]
+pub(crate) struct PartAbi {
+    pub(crate) convention: &'static str,
+    registers: ArgumentRegisters,
+    pub(crate) attribute: &'static str,
+}
+
 /// The calling convention of every part, with its argument registers on the
 /// target: the convention without callee-saved registers where the host's
 /// assembler accepts it at run time, so the values the parts pass stay in
@@ -49,10 +60,23 @@ pub(super) fn reachable(function: &IrFunction) -> Result<Vec<bool>, BackendFailu
 /// (compiler/match-dispatch-lowering): on x86-64 outside Windows that
 /// address takes one of the twelve registers `preserve_none` passes
 /// arguments in. A loop whose parts would need more is not split.
-fn convention(triple: &str) -> (&'static str, ArgumentRegisters) {
+///
+/// On x86-64 that convention still keeps RBP callee-saved, so a part that
+/// uses it as a scratch register would save and restore it on every
+/// transfer. Where the host's x86-64 backend is probed to honor
+/// `"no_callee_saved_registers"` on definitions and calls alike, the
+/// attribute removes that preservation from the chain. A call under the
+/// attribute tells its caller that RBP is clobbered, so its caller saves it
+/// around the call: the enclosing function does not make that call, and the
+/// entry function (`emit_dispatch_entry`), which has the parts' convention
+/// without the attribute, does and is the one place that saves RBP.
+/// Definitions and calls both carry it: a callee that saves nothing under a
+/// call that still counts on RBP surviving would be wrong code.
+/// Every other target and host gets no attribute.
+pub(crate) fn convention_for(facts: &crate::toolchain::ToolchainFacts, triple: &str) -> PartAbi {
     let aarch64 = triple.starts_with("aarch64");
     let windows = triple.contains("windows");
-    if crate::toolchain::facts().preserve_none {
+    if facts.preserve_none {
         let integer = if aarch64 {
             24
         } else if windows {
@@ -60,16 +84,33 @@ fn convention(triple: &str) -> (&'static str, ArgumentRegisters) {
         } else {
             11
         };
-        (
-            "preserve_nonecc ",
-            ArgumentRegisters::Separate { integer, float: 8 },
-        )
+        PartAbi {
+            convention: "preserve_nonecc ",
+            registers: ArgumentRegisters::Separate { integer, float: 8 },
+            attribute: if triple.starts_with("x86_64") && facts.no_callee_saved_registers {
+                " \"no_callee_saved_registers\""
+            } else {
+                ""
+            },
+        }
     } else if windows {
-        ("", ArgumentRegisters::Shared(4))
+        PartAbi {
+            convention: "",
+            registers: ArgumentRegisters::Shared(4),
+            attribute: "",
+        }
     } else {
         let integer = if aarch64 { 8 } else { 6 };
-        ("", ArgumentRegisters::Separate { integer, float: 8 })
+        PartAbi {
+            convention: "",
+            registers: ArgumentRegisters::Separate { integer, float: 8 },
+            attribute: "",
+        }
     }
+}
+
+fn convention(triple: &str) -> PartAbi {
+    convention_for(crate::toolchain::facts(), triple)
 }
 
 /// How many arguments a convention passes in registers.
@@ -594,6 +635,9 @@ pub(super) struct DispatchEmission {
     pub(super) plan: DispatchLoop,
     pub(super) part: Part,
     symbol: String,
+    /// The function the enclosing function calls to reach the chain where
+    /// the parts carry [`PartAbi::attribute`] (see `emit_dispatch_entry`).
+    enter_symbol: String,
     arm_symbols: Vec<String>,
     table_symbol: String,
     parameters: Vec<(IrValueId, IrType, Role)>,
@@ -625,6 +669,8 @@ pub(super) struct DispatchEmission {
     destination: bool,
     result: String,
     convention: &'static str,
+    /// The attribute of [`PartAbi`], empty where the parts' ABI has none.
+    attribute: &'static str,
     /// The enum's pointer field is the dispatch source instead of the table.
     handler_word: Option<usize>,
 }
@@ -829,7 +875,11 @@ impl FunctionEmitter<'_, '_> {
             Role::Invariant => part_reads.contains(value) && !invariant.unread.contains(value),
             _ => true,
         });
-        let (convention, registers) = convention(self.target.triple());
+        let PartAbi {
+            convention,
+            registers,
+            attribute,
+        } = convention(self.target.triple());
         let mut scratch = References::default();
         let mut typed: Vec<(IrValueId, String)> = Vec::new();
         for (value, ty, _) in &parameters {
@@ -990,6 +1040,7 @@ impl FunctionEmitter<'_, '_> {
             plan,
             part: Part::Enclosing,
             symbol: format!("{body_symbol}.dispatch"),
+            enter_symbol: format!("{body_symbol}.enter"),
             arm_symbols,
             table_symbol: format!("{body_symbol}.dispatch.table"),
             parameters,
@@ -1012,6 +1063,7 @@ impl FunctionEmitter<'_, '_> {
             destination,
             result: result.to_owned(),
             convention,
+            attribute,
             handler_word,
         }))
     }
@@ -1099,9 +1151,18 @@ impl FunctionEmitter<'_, '_> {
             return Ok(false);
         }
         let tail = dispatch.part != Part::Enclosing;
-        let symbol = dispatch.symbol.clone();
         let result = dispatch.result.clone();
         let convention = dispatch.convention;
+        // A transfer between parts carries the parts' attribute. The
+        // enclosing function does not call a part: where the parts have the
+        // attribute it calls their entry function, which saves RBP once.
+        let (symbol, attribute) = if tail {
+            (dispatch.symbol.clone(), dispatch.attribute)
+        } else if dispatch.attribute.is_empty() {
+            (dispatch.symbol.clone(), "")
+        } else {
+            (dispatch.enter_symbol.clone(), "")
+        };
         let cursor = dispatch.cursor.clone();
         let header = self.block(target)?;
         if header.parameters().len() != arguments.len()
@@ -1226,11 +1287,11 @@ impl FunctionEmitter<'_, '_> {
         self.output.symbol(symbol.clone());
         let call = if tail { "musttail call" } else { "call" };
         let text = if result == "void" {
-            format!("  {call} {convention}void @{symbol}({list})\n  ret void\n")
+            format!("  {call} {convention}void @{symbol}({list}){attribute}\n  ret void\n")
         } else {
             let temporary = self.next_temporary()?;
             format!(
-                "  %{temporary} = {call} {convention}{result} @{symbol}({list})\n  ret {result} %{temporary}\n"
+                "  %{temporary} = {call} {convention}{result} @{symbol}({list}){attribute}\n  ret {result} %{temporary}\n"
             )
         };
         self.output.push_str(&text);
@@ -1261,6 +1322,7 @@ impl FunctionEmitter<'_, '_> {
         let entries = dispatch.plan.table.len();
         let result = dispatch.result.clone();
         let convention = dispatch.convention;
+        let attribute = dispatch.attribute;
         let handler_word = dispatch.handler_word;
         let matched = dispatch.plan.matched;
         let cursor = dispatch.cursor.as_ref().map(|cursor| cursor.place);
@@ -1315,21 +1377,26 @@ impl FunctionEmitter<'_, '_> {
         let mut text = format!("  %{handler} = load ptr, ptr {slot}, align {align}\n");
         if result == "void" {
             text.push_str(&format!(
-                "  musttail call {convention}void %{handler}({list})\n  ret void\n"
+                "  musttail call {convention}void %{handler}({list}){attribute}\n  ret void\n"
             ));
         } else {
             let returned = self.next_temporary()?;
             text.push_str(&format!(
-                "  %{returned} = musttail call {convention}{result} %{handler}({list})\n  ret {result} %{returned}\n"
+                "  %{returned} = musttail call {convention}{result} %{handler}({list}){attribute}\n  ret {result} %{returned}\n"
             ));
         }
         self.output.push_str(&text);
         Ok(true)
     }
 
-    /// The signature every part shares; the dispatch function names the
-    /// header values it recomputes apart from its own definitions of them.
-    fn part_signature(&self, symbol: &str, part: Part) -> Result<Signature, BackendFailure> {
+    /// The parameters every part shares, with the checked facts of a pointer
+    /// where `with_facts`; the dispatch function names the header values it
+    /// recomputes apart from its own definitions of them.
+    fn part_parameters(
+        &self,
+        part: Part,
+        with_facts: bool,
+    ) -> Result<(Vec<Parameter>, References), BackendFailure> {
         let dispatch = self.dispatch.as_ref().ok_or(BackendFailure::InvalidIr)?;
         let mut references = References::default();
         let mut parameters = Vec::new();
@@ -1345,7 +1412,7 @@ impl FunctionEmitter<'_, '_> {
             };
             // A range arrives in the parts as its `{ ptr, i64 }` pair, which
             // carries no pointer attribute; only a pointer takes the facts.
-            let facts = if ty == "ptr" {
+            let facts = if with_facts && ty == "ptr" {
                 dispatch.facts.get(value).map_or("", String::as_str)
             } else {
                 ""
@@ -1358,14 +1425,72 @@ impl FunctionEmitter<'_, '_> {
         if dispatch.frame {
             parameters.push(Parameter::named("ptr", "%wf.frame"));
         }
+        Ok((parameters, references))
+    }
+
+    /// The signature every part shares.
+    fn part_signature(&self, symbol: &str, part: Part) -> Result<Signature, BackendFailure> {
+        let dispatch = self.dispatch.as_ref().ok_or(BackendFailure::InvalidIr)?;
+        let (parameters, references) = self.part_parameters(part, true)?;
         let mut signature = Signature::new(symbol, dispatch.result.clone(), parameters);
         signature.linkage = Linkage::Internal;
         signature.convention = dispatch.convention;
+        signature.suffix.push_str(dispatch.attribute);
         signature.references = references;
         if part == Part::Header {
             signature.suffix.push_str(" alwaysinline");
         }
         Ok(signature)
+    }
+
+    /// Defines the function the enclosing function calls to reach the chain,
+    /// where the parts carry the attribute of [`PartAbi`].
+    ///
+    /// A call under the attribute tells its caller that every register, RBP
+    /// included, is clobbered, so its caller saves RBP around it. Where the
+    /// enclosing function made that call itself, a program test under
+    /// AddressSanitizer ended on signal 11, and with this function between
+    /// them it passes; the cause was not established (research/investigations/
+    /// match-dispatch/DESIGN.md, "Handler RBP preservation and tail targets on
+    /// LLVM 22"). This function has the parts' convention without the attribute and
+    /// saves RBP in its own entry, and the enclosing function calls it as it
+    /// called the chain before the attribute. It repeats the parts' parameters
+    /// one for one and so moves no register. It is never inlined and never
+    /// turns its call into a jump, either of which would hand the clobbered
+    /// RBP back to the enclosing function.
+    fn emit_dispatch_entry(&mut self, module: &mut Module) -> Result<(), BackendFailure> {
+        let dispatch = self.dispatch.as_ref().ok_or(BackendFailure::InvalidIr)?;
+        if dispatch.attribute.is_empty() {
+            return Ok(());
+        }
+        let (symbol, enter) = (dispatch.symbol.clone(), dispatch.enter_symbol.clone());
+        let (result, convention, attribute) =
+            (dispatch.result.clone(), dispatch.convention, dispatch.attribute);
+        let (parameters, references) = self.part_parameters(Part::Arm, false)?;
+        let list = parameters
+            .iter()
+            .map(Parameter::render)
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut signature = Signature::new(enter, result.clone(), parameters);
+        signature.linkage = Linkage::Internal;
+        signature.convention = convention;
+        signature.suffix.push_str(" noinline \"disable-tail-calls\"=\"true\"");
+        signature.references = references;
+        let mut body = FunctionBody::default();
+        body.open_block("entry".to_owned());
+        body.symbol(symbol.clone());
+        let text = if result == "void" {
+            format!("  call {convention}void @{symbol}({list}){attribute}\n  ret void\n")
+        } else {
+            format!(
+                "  %wf.entered = call {convention}{result} @{symbol}({list}){attribute}\n  ret {result} %wf.entered\n"
+            )
+        };
+        body.push_str(&text);
+        module.define(signature.define(body, "")?);
+        module.text("\n");
+        Ok(())
     }
 
     /// Emits the dispatch function, every arm's function and the handler
@@ -1520,6 +1645,7 @@ impl FunctionEmitter<'_, '_> {
             module.define(signature.define(body, &prelude)?);
             module.text("\n");
         }
+        self.emit_dispatch_entry(module)?;
 
         if handler_word.is_some() {
             return Ok(());

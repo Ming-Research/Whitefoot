@@ -4,7 +4,8 @@
 The compiler asks the clang it finds beside itself a few questions the first
 time it generates native code (which spelling of an LLVM attribute the clang
 takes, what an intrinsic returns, whether a calling convention works, and on
-macOS which stack probe it lowers). A package carries one fixed clang, so the
+macOS which stack probe it lowers, and on x86-64 whether it honors
+"no_callee_saved_registers"). A package carries one fixed clang, so the
 release asks once and the manifest keeps the answers under `clang_facts`; the
 compiler in the package then takes them instead of asking, for as long as the
 first line of the clang's `--version` is the one recorded.
@@ -24,7 +25,7 @@ import pathlib
 import sys
 
 REQUIRED = ("clang_version", "preserve_none", "no_capture_attribute", "coro_end_result")
-OPTIONAL = ("darwin_stack_probe_helper",)
+OPTIONAL = ("no_callee_saved_registers", "darwin_stack_probe_helper")
 
 
 def fail(message):

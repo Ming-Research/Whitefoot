@@ -13,13 +13,15 @@ Usage:
   clang-facts-checks.py recorded MANIFEST CLANG_VERSION_LINE
       The manifest's clang_facts holds the version line of the package's clang
       and one well-formed answer for each probe (the macOS stack probe on
-      macOS only, named by CLANG_FACTS_PLATFORM=macos).
+      macOS only, named by CLANG_FACTS_PLATFORM=macos; the answer about
+      "no_callee_saved_registers" on x86-64 hosts only).
   clang-facts-checks.py edit MANIFEST version|answer
       Make the record stale: another clang version, or one answer deleted.
 """
 import json
 import os
 import pathlib
+import platform
 import sys
 
 
@@ -69,6 +71,9 @@ elif command == "recorded":
         fail("no_capture_attribute is not recorded")
     if facts.get("coro_end_result") not in ("void", "i1"):
         fail("coro_end_result is not recorded")
+    if platform.machine().lower() in ("x86_64", "amd64") and not isinstance(
+            facts.get("no_callee_saved_registers"), bool):
+        fail("the x86-64 package records no answer about no_callee_saved_registers")
     if os.environ.get("CLANG_FACTS_PLATFORM") == "macos" and not isinstance(
             facts.get("darwin_stack_probe_helper"), bool):
         fail("the macOS package records no stack-probe answer")

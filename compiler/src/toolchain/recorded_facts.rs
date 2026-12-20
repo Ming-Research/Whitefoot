@@ -321,6 +321,11 @@ pub(super) fn recorded(manifest: &str, version_line: &str) -> Result<ToolchainFa
         }
     };
     let preserve_none = flag("preserve_none")?;
+    let no_callee_saved_registers = if super::RECORDS_RBP_ANSWER {
+        flag("no_callee_saved_registers")?
+    } else {
+        false
+    };
     let darwin_stack_probe_helper = if RECORDS_DARWIN_ANSWER {
         flag("darwin_stack_probe_helper")?
     } else {
@@ -328,6 +333,7 @@ pub(super) fn recorded(manifest: &str, version_line: &str) -> Result<ToolchainFa
     };
     Ok(ToolchainFacts {
         preserve_none,
+        no_callee_saved_registers,
         no_capture_attribute,
         coro_end_result,
         darwin_stack_probe_helper,
@@ -349,7 +355,7 @@ mod tests {
         format!(
             "{{\"llvm_version\":\"22.1.8\",\"files\":[{{\"path\":\"bin/cl\\u0061ng\",\"size\":12,\"x\":[1,-2.5e3,null,true]}}],\
              \"clang_facts\":{{\"clang_version\":\"{version}\",\"preserve_none\":true,\
-             \"no_capture_attribute\":\"captures(none)\",\"coro_end_result\":\"void\"{darwin}{extra}}}}}"
+             \"no_callee_saved_registers\":true,\"no_capture_attribute\":\"captures(none)\",\"coro_end_result\":\"void\"{darwin}{extra}}}}}"
         )
     }
 
@@ -357,6 +363,7 @@ mod tests {
     fn a_manifest_shaped_document_is_read_through_its_nested_values() {
         let facts = recorded(&manifest(LINE, ""), LINE).expect("recorded answers");
         assert!(facts.preserve_none);
+        assert_eq!(facts.no_callee_saved_registers, super::super::RECORDS_RBP_ANSWER);
         assert_eq!(facts.no_capture_attribute, "captures(none)");
         assert_eq!(facts.coro_end_result, "void");
         assert!(!facts.darwin_stack_probe_helper);

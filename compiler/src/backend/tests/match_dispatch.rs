@@ -1,6 +1,7 @@
 //! compiler/match-dispatch-lowering: a loop whose header ends in a `match`
 //! is emitted as one function per arm, chained by guaranteed tail calls.
 
+use super::match_dispatch_attribute::{assert_part_attribute, entry_symbol};
 use super::{compile_and_run, emit, emitted_body};
 
 /// A four-instruction interpreter written as a `loop` whose body is one
@@ -98,7 +99,7 @@ fn main() -> status: ExitStatus pure {
 }
 "#;
 
-fn scalar_interpreter() -> String {
+pub(super) fn scalar_interpreter() -> String {
     INTERPRETER
         .replace("RESULT", "u64")
         .replace("FAILED", "0_u64")
@@ -109,7 +110,7 @@ fn scalar_interpreter() -> String {
         )
 }
 
-fn enum_interpreter() -> String {
+pub(super) fn enum_interpreter() -> String {
     INTERPRETER
         .replace("RESULT", "Outcome")
         .replace("FAILED", "Outcome::Failed()")
@@ -120,7 +121,7 @@ fn enum_interpreter() -> String {
         )
 }
 
-fn definition<'module>(module: &'module str, symbol: &str) -> &'module str {
+pub(super) fn definition<'module>(module: &'module str, symbol: &str) -> &'module str {
     let needle = format!(" @{symbol}(");
     let start = module
         .match_indices("define ")
@@ -142,7 +143,7 @@ fn definition<'module>(module: &'module str, symbol: &str) -> &'module str {
 /// The calling convention the host's assembler admits at run time and its
 /// integer argument registers, as compiler/match-dispatch-lowering records
 /// them.
-fn host_convention() -> (&'static str, usize) {
+pub(super) fn host_convention() -> (&'static str, usize) {
     let preserve_none = crate::toolchain::facts().preserve_none;
     match (preserve_none, cfg!(target_arch = "aarch64"), cfg!(windows)) {
         (true, true, _) => ("preserve_nonecc ", 24),
@@ -159,6 +160,7 @@ fn assert_split(module: &str, base: &str, arms: usize) {
 }
 
 fn assert_split_with_table_slots(module: &str, base: &str, arms: usize, table_slots: usize) {
+    assert_part_attribute(module, base, arms);
     let (convention, _) = host_convention();
     let dispatch = definition(module, &format!("{base}.dispatch"));
     assert!(
@@ -304,10 +306,11 @@ fn a_header_match_loop_is_split_into_one_function_per_arm() {
             );
         }
         let enclosing = emitted_body(&module, "run");
+        let entered = entry_symbol("wf_run");
         assert!(
-            enclosing.contains(&format!("call {convention}i64 @wf_run.dispatch("))
+            enclosing.contains(&format!("call {convention}i64 @{entered}("))
                 && !enclosing.contains("musttail"),
-            "the enclosing function calls the dispatch function once and returns its result: {enclosing}"
+            "the enclosing function calls the chain's entry once and returns its result: {enclosing}"
         );
     } else {
         assert!(!module.contains("@wf_run.dispatch"), "{module}");
@@ -364,12 +367,17 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(enclosing.matches("%wf.frame = alloca {").count(), 1);
     assert_eq!(enclosing.matches(" = alloca ").count(), 1, "{enclosing}");
     assert!(enclosing.contains(", ptr %wf.frame, i32 0, i32 "));
+    let entered = entry_symbol("wf_run");
     let call = enclosing
         .lines()
-        .find(|line| line.contains("@wf_run.dispatch("))
-        .expect("the enclosing function calls dispatch");
+        .find(|line| line.contains(&format!("@{entered}(")))
+        .expect("the enclosing function calls the chain's entry");
     assert!(call.contains("ptr %wf.frame"), "{call}");
-    for symbol in ["wf_run.dispatch", "wf_run.arm.0", "wf_run.arm.1"] {
+    let mut parts = vec!["wf_run.dispatch", "wf_run.arm.0", "wf_run.arm.1"];
+    if entered.ends_with(".enter") {
+        parts.push(&entered);
+    }
+    for symbol in parts {
         let part = definition(&module, symbol);
         let signature = part.lines().next().expect("a part signature");
         assert_eq!(signature.matches("ptr %wf.frame").count(), 1, "{part}");
@@ -1155,7 +1163,7 @@ fn high_tags_keep_their_bits_through_construction_storage_match_and_dispatch() {
 /// only the counter `p0` changes and the rest stay as they entered. Starting
 /// from p0 = 7 and the others at 1, it returns the sum of p1 to p29 once p0
 /// reaches zero: 232 when they change, 29 when they stay.
-fn thirty_values(changing: bool) -> String {
+pub(super) fn thirty_values(changing: bool) -> String {
     let names: Vec<String> = (0..30).map(|index| format!("p{index}")).collect();
     let parameters = names
         .iter()
@@ -2004,7 +2012,7 @@ fn a_local_owner_moved_out_of_the_loop_keeps_the_box_its_arms_wrote() {
 /// its result through memory and carrying twenty-four values it never
 /// changes: `regs` cannot be kept, past the registers the unchanged values
 /// wait in the frame, and the result is 404000.
-const REPLACING: &str = r#"alias ExitStatus = std::process::ExitStatus;
+pub(super) const REPLACING: &str = r#"alias ExitStatus = std::process::ExitStatus;
 alias exit_status = std::process::exit_status;
 
 enum Op {

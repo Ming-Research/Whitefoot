@@ -1636,9 +1636,14 @@ fn toolchain_facts_json() -> String {
         json_string(report.no_capture_attribute),
         json_string(report.coro_end_result),
     );
-    if let Some(helper) = report.darwin_stack_probe_helper {
+    {
         use std::fmt::Write as _;
-        let _ = write!(json, ",\"darwin_stack_probe_helper\":{helper}");
+        if let Some(honored) = report.no_callee_saved_registers {
+            let _ = write!(json, ",\"no_callee_saved_registers\":{honored}");
+        }
+        if let Some(helper) = report.darwin_stack_probe_helper {
+            let _ = write!(json, ",\"darwin_stack_probe_helper\":{helper}");
+        }
     }
     json.push('}');
     json

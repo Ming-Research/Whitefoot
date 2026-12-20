@@ -2143,8 +2143,9 @@ fn push_emission_options(
 fn push_toolchain_forms(material: &mut Vec<u8>, toolchain: &crate::toolchain::ToolchainFacts) {
     material.extend_from_slice(
         format!(
-            "preserve-none {}\nno-capture {}\ncoro-end {}\ndarwin-stack-probe-helper {}\n",
+            "preserve-none {}\nno-callee-saved-registers {}\nno-capture {}\ncoro-end {}\ndarwin-stack-probe-helper {}\n",
             toolchain.preserve_none,
+            toolchain.no_callee_saved_registers,
             toolchain.no_capture_attribute,
             toolchain.coro_end_result,
             toolchain.darwin_stack_probe_helper,

@@ -2130,3 +2130,265 @@ host conventions. This repair changes no specification rule, conformance
 verdict or runtime map initialization, and leaves the implementations of
 the existing dispatch forms unchanged; it changes which form the affected
 enums receive, from handler-word addressing to tag-and-table dispatch.
+
+### Handler RBP preservation and tail targets on LLVM 22
+
+**Question and rejection criterion, written before measuring.** The v2h
+interpreter's small handlers run 6 to 10 instructions more than wasmi's
+(checked on the pinned LLVM 22 on 2026-10-13, seventeen handlers). Two of the
+extra instructions are the backend's, not the interpreter's: handlers that use
+RBP as a scratch register save and restore it, and each indirect tail jump
+loads its target into one register and copies it to another. Can ordinary LLVM
+emission remove either without changing the eleven-integer-argument budget?
+
+- RBP: the change is kept only if (1) no handler of the interpreter built on
+  the pinned LLVM 22 pushes or pops RBP while the C-convention boundary around
+  the chain preserves it once, (2) CoreMark prints its recorded CRCs, (3) on
+  the 14900K the candidate's CPU time on CoreMark is below the merge-base
+  compiler's by more than the same-binary twin differs from the base in the
+  same run, and Halo's `fib` is not slower, and (4) a host whose clang does not
+  honor the attribute, Apple clang included, emits the text it did before.
+  It is rejected if the attribute only parses, leaves a temporary-register
+  save in a handler, loses the caller's RBP, or breaks direct or indirect
+  `musttail`.
+- Tail target: an emitter change is rejected if it changes the parameter budget
+  or needs a physical-register workaround.
+
+**RBP mapping.** In LLVM 22.1.8 the save set of a function with the string
+attribute `"no_callee_saved_registers"` is empty: [`getCalleeSavedRegs`
+returns `CSR_NoRegs_SaveList` before it looks at the calling
+convention](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86RegisterInfo.cpp#L258),
+overriding the set that `preserve_nonecc` keeps RBP in. [Call
+lowering](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86ISelLoweringCall.cpp#L2602)
+gives a call that carries the attribute the preserved-register mask of the GHC
+convention, which preserves nothing. Both sides are needed: a callee that saves
+nothing under a caller that still counts on RBP surviving would be wrong code.
+The change puts the attribute on every part definition and every call into or
+between parts, and on the one call that an entry function makes into the chain
+(below); the enclosing function carries none and calls the entry function,
+which keeps RBP, so RBP is saved once around the whole chain. The [musttail
+verifier](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/IR/Verifier.cpp)
+checks conventions, prototypes and ABI attributes of parameters, not agreement
+on this target-specific string attribute, so the emission tests check every
+definition and call explicitly. The always-inlined dispatcher's cloned
+`musttail` becomes an ordinary call in the entry function when inlined, and
+keeps the attribute.
+
+What the first design did, and why it changed. In the first design the
+enclosing function, which has the C convention, called the chain with the
+attribute on the call, so it saved every register its own convention keeps. The
+assembly that a failing probe test printed for that shape on the Linux runner
+with LLVM 22 (fast workflow run
+[45760340146](https://github.com/Ming-Research/Whitefoot/actions/runs/45760340146),
+commit 4cff5d48c5c3480a00049f77eefb9f7630864739) has `probe_entry` push RBP, R15,
+R14, R13, R12 and RBX once each, plus one alignment push, around its one
+call and pop them after it, while the handler and the direct tail transfer
+contain no push or pop. The full sanitizer workflow of this change
+([run 45865199275](https://github.com/Ming-Research/Whitefoot/actions/runs/45865199275),
+job `asan programs`) failed in
+`programs::heap::owned_link_cursors_walk_edit_and_reset_lists_and_trees`: the
+program ended on SIGSEGV with no sanitizer report, which is what the floor
+runtime's fault handler leaves (it restores the default disposition and
+re-raises, `wf_floor.c`). The same test run in a child of a diagnostic test (a
+commit object, not merged) under AddressSanitizer passed without the attribute
+([run 45867399618](https://github.com/Ming-Research/Whitefoot/actions/runs/45867399618))
+and failed with it ([run 45867397074](https://github.com/Ming-Research/Whitefoot/actions/runs/45867397074)),
+and the registers its fault handler printed
+([run 45867847938](https://github.com/Ming-Research/Whitefoot/actions/runs/45867847938))
+were `rip` equal to the faulting address, `0x7145017e25c0`, an address in no
+loaded module, with RBP and RSP in the stack mapping a frame apart: an
+instruction fetch from a data address.
+
+The sanitized assembly of the first design's enclosing function, printed by the
+assembly test while it failed on a variant that called the chain directly (a
+commit object, not merged), realigns the stack (`andq $-32, %rsp`), reserves its
+frame, and saves RBP around the attributed call, `pushq %rbp`,
+`callq *16(%r9)`, `popq %rbp`. The host therefore did preserve RBP across that
+call, and an RBP that the call left clobbered is not what failed. This record
+does not establish what the crash was.
+
+The enclosing function calls an entry function, `<function>.enter`,
+which has the parts' convention without the attribute, is never inlined and
+never turns its call into a jump (`noinline`, `"disable-tail-calls"="true"`),
+and repeats the parts' parameters one for one. Its convention preserves RBP, so
+the enclosing function calls it as it called the chain before the attribute;
+its one call into the chain, the header's transfer after inlining, carries the
+attribute, so the entry function is the one place that saves RBP. With this
+shape the same program test passed under AddressSanitizer (a diagnostic
+commit over the heap, containers, text and traversal program tests,
+[run 45870333883](https://github.com/Ming-Research/Whitefoot/actions/runs/45870333883)).
+The extra cost is a call and a return for each entry into a chain; whether the
+handlers' saving outweighs it is the measurement below. The attribute is still
+written only where the probe passes, and the entry function only where the
+attribute is.
+
+An unknown string attribute is accepted by every LLVM, so acceptance does not
+qualify it. The host probe assembles a module with handlers that clobber RBP
+through inline assembly, direct and indirect guaranteed tail calls, an
+always-inlined dispatcher, an entry function of the parts' convention and a C
+function that calls it, with the attribute on every part definition and call
+into or between parts and on the entry function's call into the chain, and
+requires no mention of `%rbp` in the handlers and one push and one pop in the
+entry function. Its module without the attribute must fail the same
+requirement, and so must the module that carries the attribute on definitions
+only; the toolchain tests check both. The probe runs only where the compiler's
+own host is x86-64 and `preserve_nonecc` was accepted; elsewhere, Apple clang
+and AArch64 included, no attribute is written and the emitted text is what it
+was. The probe's fact is part of the entry-module cache key, so a host-clang
+change does not reuse text with the old private ABI.
+
+This removes callee preservation of RBP used as a temporary. It does not remove
+a frame pointer a function genuinely requires: [frame
+lowering](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86FrameLowering.cpp)
+can independently require RBP, as it does for the enclosing function of a
+sanitized build. A test of the emitted assembly under AddressSanitizer's
+instrumentation checks that the only call into the chain is the entry
+function's, and that the entry function holds the one save and one restore of
+RBP.
+
+Two small programs on the Linux runner did not reproduce the crash. In the
+first (a test of commit d1b202350, since replaced), a C-convention function
+with an over-aligned local and a frame pointer calls a part that clobbers RBP
+directly under the attribute; the program returned the right result where the
+test expected it to fail. In the second,
+the same part reads its stack pointer at its first instruction: the low four
+bits are 8, as the ABI gives a function entry, both when the call goes through
+the entry function and when it is direct (a test of commit 842f2c98d, run
+[45872220501](https://github.com/Ming-Research/Whitefoot/actions/runs/45872220501);
+the test and its helpers were removed after the run because neither shape
+failed). Neither a clobbered frame pointer nor a misaligned entry explains the
+failure in that program, so what separates the two shapes there is not known;
+the sanitizer workflow's program run is the check that the entry function
+shape works.
+
+**Tail target: no emitter repair.** The target of an indirect tail call must be
+in the register class [`GR64_TC`](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86RegisterInfo.td#L631),
+RAX, RCX, RDX, RSI, RDI, R8, R9 and R11 outside Win64: R10 is not in it, and
+[the patterns for an indirect
+`X86tcret`](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86InstrCompiler.td#L1360)
+take a target of `ptr_rc_tailcall`, [that
+class](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86InstrOperands.td#L137)
+on this target. Folding the target's load into the jump is allowed only
+through [the pattern for a tail call with at most six register
+operands](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86InstrCompiler.td#L1374)
+([`X86tcret_6regs`](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86InstrFragments.td#L679)).
+With eleven outgoing integer arguments the parts' tail jump has one register of
+`GR64_TC` left and may not fold the load, so the extra load and register copy
+are the backend's. Ordinary IR has no operand that chooses the register class.
+Changing the convention, passing more arguments on the stack, weakening
+`musttail` or writing inline assembly would change the agreed lowering rather
+than lift the constraint, so no emitter change was made for it. An allocation
+might incidentally avoid the copy after another change; that would not remove
+the constraint.
+
+**Convention alternative.** The GHC convention has no callee-saved registers,
+so it needs neither the attribute nor its probe, and it exists in LLVM 18.
+[`CC_X86_64_GHC`](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/llvm/lib/Target/X86/X86CallingConv.td#L691)
+passes integers in R13, RBP, R12, RBX, R14, RSI, RDI, R8, R9 and R15, ten, and
+floating-point values in XMM1 to XMM6, against `preserve_nonecc`'s eleven
+integer and eight floating-point registers on the parts' tail-call transfer.
+Under the current decision a loop that needs the eleventh integer register would
+put one unchanging value in an enclosing-frame slot that every part reads. It
+has not been measured whether v2h or Halo loops would still split, what those
+loads cost, or whether the tail-jump copy goes away, so the decision records the
+attribute and leaves this convention as a refused alternative to reopen with
+that measurement.
+
+**Measurement protocol.** The machine-code check compiles v2h with
+`research/experiments/match-dispatch/wasm/gen.py` under the compiler of the
+candidate and of the merge base, takes every `wf_run.arm.*` and cold symbol's
+disassembly, counts pushes and pops of RBP and tail-jump register copies, and
+runs the 2000-iteration CoreMark with its four CRCs. The timing is the
+measurement `compiler-compare` of `wf-agents.toml`
+([`measure/compiler-compare`](../../../measure/compiler-compare), described in
+the [README](../../experiments/compiler-compare/README.md)): the same
+interpreter built by the candidate and the base compilers and a twin of the
+base as the control, the seconds of the pieces `coremark` and `fib`, judged by
+the engine's rounds on the NUC.
+
+**Probe cost, measured on 2026-11-26.** The register probe is one more
+`clang -x ir -S -O2` of a small module in every process that reads the
+toolchain facts, on x86-64 hosts that accept `preserve_nonecc`. On the Linux
+x86-64 runner of the fast workflow (LLVM 22,
+[run 45799614045](https://github.com/Ming-Research/Whitefoot/actions/runs/45799614045),
+one run, five calls of each probe in a process that had already prepared the
+toolchain), the register probe took 14.8 to 22.0 ms (median 20.6 ms), against
+13.8 to 18.7 ms for the `preserve_nonecc` probe, 11.6 to 18.9 ms for the
+no-capture probe and 12.9 to 17.1 ms for the `llvm.coro.end` probe, and the
+first call of `prepare_toolchain`, which runs all four, took 73 ms. The register
+probe is therefore about a quarter of the facts' start-up cost and 15 to 22 ms
+for each compiler process; this is a single measurement and a bound on the
+order of magnitude, not a distribution.
+
+**Machine-code result of the first design, 2026-11-26.** In this design the
+enclosing `wf_run` was the boundary, with no entry function, which the
+sanitizer run above showed wrong. The temporary check of this change
+([run 45800602184](https://github.com/Ming-Research/Whitefoot/actions/runs/45800602184),
+candidate commit 762131d5bb, LLVM 22 on the Linux runner, v2h built by the
+candidate and by the merge-base compiler) disassembled every `wf_run.arm.*`
+and cold symbol, 362 handlers each. The candidate has no push or pop of RBP in
+any handler (0 of 362); the merge-base build has them in 92. Its `wf_run`
+boundary has one push and one pop of RBP (42 instructions).
+
+**Machine-code result of the entry-function design, 2026-11-26.** The same
+check on commit 4ca5ef6d1
+([run 45870325414](https://github.com/Ming-Research/Whitefoot/actions/runs/45870325414),
+job `handler-code`, adapted to the entry function) found 362 handlers in each
+build; the candidate has no push or pop of RBP in any of them (0 of 362) and the
+merge-base build has them in 92. The candidate's `wf_run.enter` has 4
+instructions, one push and one pop of RBP; the enclosing `wf_run` is reported
+and not checked. The handlers hold 10253 instructions in the candidate and
+10522 in the base. `I32Clz` and `I64Clz` go from 25 instructions with one push
+and two pops to 22 with none, and `GlobalSet` from 25 with one push and one pop
+to 23; `I32Sub`, `I64Sub`, `I32And` and `I64And` save no RBP in the base either
+(22 instructions in both builds), so the check requires its control only of Clz
+and GlobalSet and reports the others. The tail-jump register copy remains: 329
+handlers end in a copy into the jump register in both builds, as the
+target-class constraint above predicts. The candidate's 2000-iteration CoreMark
+prints the four recorded CRCs (0xe714, 0x1fd7, 0x8e3a, 0x4983). These are
+instruction counts and a correctness check; they say nothing about speed, which
+only a timing measurement can. The workflow that ran these checks,
+`.github/workflows/tmp-handler-rbp.yml`, was a temporary file of the work
+branch; it is not part of the merge, and its last version is the one in commit
+d1b202350.
+
+**Machine-code result after main was merged, 2026-12-06.** 129 files of
+`compiler/` differ between commit 4ca5ef6d1 and commit 53e3529f6, the merge of
+main b41404ac1 (`git diff --stat 4ca5ef6d1 53e3529f6 -- compiler/
+.github/llvm-major`; most of them come from main, among them the lowering, the
+semantic checker, the emitter, the driver and the toolchain, and the branch's own
+later edits are tests and comments), so the result above does not describe that
+head, and the check was run again on commit 382d60d6e, which is that merge plus
+the temporary workflow file and nothing else
+([run 47701047379](https://github.com/Ming-Research/Whitefoot/actions/runs/47701047379),
+job `handler-code`, every step succeeded; the workflow file is the one of
+d1b202350, unchanged). Its base is the merge base with main, which is b41404ac1,
+the main commit merged in 53e3529f6 (the run's manifest is in an artifact that
+needs credentials, so it was not read). Both builds have 362 handlers. The
+candidate has no push or pop of RBP in any (0 of 362) and the base has them in
+101; the handlers hold 10219 instructions in the candidate and 10512 in the base.
+`I32Clz` and `I64Clz` go from 25 instructions with one push and two pops to 22
+with none, `GlobalSet` from 25 with one push and one pop to 23; `I32Sub`,
+`I64Sub`, `I32And` and `I64And` have 22 instructions and no RBP save in both. The
+tail-jump register copy remains in 304 handlers of both builds (329 at
+4ca5ef6d1; both builds moved, so main's changes moved it and this one did not).
+The candidate's `wf_run.enter` has 4 instructions, one push and one pop of RBP;
+the enclosing `wf_run` has 40 instructions and also one push and one pop of RBP,
+as the base's `wf_run` does (reported, not investigated). The candidate's
+2000-iteration CoreMark prints the four recorded CRCs (0xe714, 0x1fd7, 0x8e3a,
+0x4983). Main was merged again afterwards (9f86fcf52, main 1eb6294aa), and
+`git diff 382d60d6e 9f86fcf52 -- compiler/ .github/llvm-major` is empty: that
+merge changed only `spec/next/` and one research chapter, so the compiler this
+run measured is the compiler of that head. A later merge of main that changes a
+source read by emission needs the check again.
+
+**Timing request, 2026-12-06: no result.** The measurement `compiler-compare`
+(argument `sizes=1000`; base b41404ac1) was requested on commit 53e3529f6 and its
+prepare phase failed in the base checkout, before the candidate was built, with
+`whitefootc: cannot compile restricted child unit: No such file or directory (os
+error 2)`
+([run 47703593389](https://github.com/Ming-Research/Whitefoot/actions/runs/47703593389)).
+The message comes from the compiler's launch of the host clang
+(`compiler/src/bin/whitefootc.rs`), and the compiler that failed is main's, not
+this change's. Which file was missing on the runner is not established. This
+record therefore has no timing and makes no claim about speed.
