@@ -239,10 +239,19 @@ private def aliasedCount (before after : Nat) : Option Tree :=
     "  if flag <= 4_u64 {", "    set p = &m;", "  }",
     s!"  set q^ = {after}_u64;", "  fill(values: &a, count: p^, base: 3_u64);"]
 
+private def singleAliasedCount (before after : Nat) : Option Tree :=
+  replaceFill [
+    "  let n = 2_u64;", s!"  let m = {before}_u64;", "  let p = &n;", "  let q = &m;",
+    "  set p = &m;", s!"  set q^ = {after}_u64;",
+    "  fill(values: &values, count: p^, base: 3_u64);"]
+
 #guard (guardedCount []).any fun t => fillCheck t "relay" [3, 0, 0] true
 #guard (guardedCount ["    set m = 5_u64;"]).any fun t => fillCheck t "relay" [3, 0, 1] false
 #guard (aliasedCount 5 4).any fun t => fillCheck t "relay" [7] true (branchCounts 5 2 4)
 #guard (aliasedCount 4 5).any fun t => fillCheck t "relay" [7] false (branchCounts 5 2 5)
+#eval (singleAliasedCount 5 4).any fun t => fillCheck t "main" [7] false (countIs 4)
+#guard (singleAliasedCount 5 4).any fun t => fillCheck t "main" [7] true (countIs 4)
+#guard (singleAliasedCount 4 5).any fun t => fillCheck t "main" [7] false (countIs 5)
 
 -- The expression has no result when selection is absent or ambiguous.
 #guard
