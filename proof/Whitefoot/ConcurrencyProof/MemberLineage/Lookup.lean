@@ -59,7 +59,7 @@ theorem Update.here (h : Update m n t extra) : n.strand? t.id = some t := by
 
 theorem Update.other (h : Update m n t extra) (get : m.strand? x = some st) (diff : x ≠ t.id) :
     n.strand? x = some st := by
-  rw [h.old get, if_neg diff]
+  rw [h.old get, ite_eq_right diff]
 
 theorem Update.absent (h : Update m n t extra) (miss : m.strand? x = none) :
     n.strand? x = extra.find? (·.id == x) := by
