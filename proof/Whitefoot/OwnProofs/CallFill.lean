@@ -104,7 +104,7 @@ private theorem child_size {xs : Parts} {v : Owned} (get : xs.get? i = some (som
       simp only [Parts.size]
       omega
 
-private theorem descend (address : RowEdit.addressTy tc s rt q = some t)
+theorem descend (address : RowEdit.addressTy tc s rt q = some t)
     (step : RowEdit.route tc s q t l = some e) :
     RowEdit.addressTy tc s rt (q.below l) = some e := by
   obtain ⟨a, ha, route⟩ := Option.bind_eq_some_iff.mp address
@@ -154,7 +154,7 @@ private theorem window {hp tag a b c sh st xs rest}
   · rw [other eq] at test
     exact test
 
-private theorem below {v : Owned} (get : s.get? q = some (.owned v)) (l : Path) :
+theorem below {v : Owned} (get : s.get? q = some (.owned v)) (l : Path) :
     s.get? (q.below l) = (v.at? l).map Held.owned := by
   obtain ⟨root, path⟩ := q
   cases path with

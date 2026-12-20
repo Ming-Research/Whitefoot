@@ -6691,6 +6691,15 @@ select at entry. Such an entry cannot project past the range, since the
 first row step from elements selects nothing. This uses the unchanged
 entry bindings at the boundary before the last event.
 
+The first proof attempt at `640fb1fda` used the walk in the entry
+store for a walk in the boundary store. [Run 50586652670](https://github.com/Ming-Research/Whitefoot/actions/runs/50586652670/job/156091296030)
+rejected that step in `shorter` in `CallProjection.lean`. Applying `fold_rowSteps`
+to both walks leaves only the entry binding to compare. The unchanged
+`lengthAgainstWrite` checks passed on `3e48fc80b` in
+[run 50588280605](https://github.com/Ming-Research/Whitefoot/actions/runs/50588280605/job/156096319161).
+Each pair gave `[false, true, true, true]`. All six proof stages passed.
+The wide cached build took 668.422 s against 290 s.
+
 #### Live roots at an event boundary (#930)
 
 `ValidRootsLive` includes the states after prefixes of a node's events
@@ -6755,19 +6764,18 @@ holder, `evAccesses` places the update's take or copy before the
 remaining arguments. A consumed value is absent in the store the
 callee sees. The two boundaries need not have the same store.
 
-**Transport still required.** Retain the access index of each
-formation from `argumentSources`.
-At that index `RowEdit.fresh` checks the physical parent of every
-new projection. Transport the **concrete selection** to the earlier
-boundary, including the base of an empty range, and to the call
-store. Reads do not edit. A later whole-owner move must be away from
-the argument by the argument comparison. Across an earlier marked
-clear, reason backwards only for a successful formation. A descriptor
-read after the clear cannot be below the cleared value. A typed edit
-strictly under that storage follows a slot, by `RowEdit.storage_tail`.
-For a segment, apply `SegmentSlotEdit.extent` to the forward edit
-and reverse the equality. Offsets within an existing range read no
-descriptor. These transport obligations remain to be proved.
+**Argument transport.** `CheckedCall.argumentBefore` uses the access
+index of each formation from `argumentSources`. At that index
+`RowEdit.fresh` checks the physical parent of each new projection.
+`CallReplay.Evaluation` relates the concrete selection, including
+the base of an empty range, at that snapshot, the earlier boundary
+and the call store. Reads do not edit. The argument comparison
+excludes a later move of the same owner. Across an earlier marked
+clear, `Projection.before` works backwards from a successful formation.
+A descriptor read after the clear cannot be below the cleared value.
+A typed edit strictly under that storage follows a slot by
+`RowEdit.storage_tail`. For segments the forward edit preserves the
+extent. Offsets within an existing range read no descriptor.
 
 At the earlier boundary, `RowComparison.operand` can choose the
 coherent resolution. Extend it by successful row steps with
@@ -6777,11 +6785,17 @@ locations. This avoids transporting *every* candidate through a
 take or assuming that every holder survives the call. The boundary
 statement does not by itself supply fit or window membership.
 
+Run 50588280605 above checked `CheckedCall.entryApart`,
+`CheckedCall.valuesAtCall` given the origins and
+`updateEntryApart_of_sequential`. Only the last of these concludes a
+step obligation for every sequential update push. It uses
+`RowBoundaryWitnesses` and the proved single-push comparison.
+
 #### Recovering an argument's origin before a marked take (#930)
 
 At `d0305e1ac`, the access order gives a way to share the return proof
 with entry. This is a proof proposal checked against the definitions.
-The recovery and transport lemmas below have yet to be checked in Lean.
+The scope checked so far is recorded below.
 
 Let `S` be the store at the boundary before the update, `T` the store
 just after the marked take at `d`, and `U` the store the row leaves.
@@ -6865,6 +6879,27 @@ modules (23 changed) on Xeon Platinum 8573C and took 322.190 of 235 s.
 `FirstCaseWalk`, `SecondCaseProof.Parses`, `OverlapCaseProof.Judged`
 and `CallSteps` took 112, 92, 77 and 21 s. Only coverage and conformance
 completed successfully.
+
+**Recovering a local binding.** Run 50588280605 checked
+`CheckedCall.localArgument` conditional on the first operand's evidence.
+A copy reads the old value and leaves it present. A take restores the
+saved value for the proof. Both cases use the pending position and the
+old value's checked fit to remove the exemption. For a holder naming a
+part of that binding, the physical route can cross slots selected before
+this call. A successful read of a slot in a fully fitting parent gives
+its current membership by `windowShaped`. When only the position exists,
+membership must be supplied separately. The shortened-window comparison
+still applies at the pending destination.
+
+On `b6d457c30`, [run 50590972334](https://github.com/Ming-Research/Whitefoot/actions/runs/50590972334/job/156104629611)
+rejected the copied holder's path at `CallSteps.lean:7092`. Simplifying
+the concrete walk exposed a lambda in the fold where the goal retained
+`ovStep`. The wide cached build on EPYC 7763 selected 318 of 670 modules
+(20 changed) and took 674.602 of 235 s. `FirstCaseWalk`,
+`SecondCaseProof.Parses`, `OverlapCaseProof.Judged` and the failed
+`CallSteps` took 124, 97, 86 and 38 s. Each stage after the build
+retried the failed module. These timings do not isolate the cost of
+the copied-target proof.
 
 ### Block H's instances in item 942
 
@@ -7959,7 +7994,7 @@ discharges the hypotheses.
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
-| 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean`, `OwnProofs/CallFill.lean` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514) | `SuspendedFramesAgree` for both steps, plus `RowEventsAgreeShared`, `RowBoundaryWitnesses` and `RowCallApart` for entry and the update comparison |
+| 3, calls and returns (item 930) | `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514) | Entry takes `RowEventsAgreeShared`, `SuspendedFramesAgree`, `RowBoundaryWitnesses` and `RowCallApart`. Update separation takes `RowBoundaryWitnesses`. Return takes `SuspendedFramesAgree`. |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
 | 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |

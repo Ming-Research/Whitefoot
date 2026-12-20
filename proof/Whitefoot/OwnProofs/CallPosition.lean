@@ -15,9 +15,39 @@ namespace Kernel.CallPosition
 variable {Ty : Type} {tc : TypeCells Ty} {rt : Root → Option Ty} {s : Store}
   {q d : Place} {t : Ty} {n h c k i : Nat} {val : Valuation}
 
+/-- Only actual storage slots require a membership proof. The storage
+declaration itself gives such a slot a physical element type even if
+the last component is vacant. -/
+theorem of_physical (member : ∀ u, RowEdit.addressTy tc s rt d = some u →
+    slotFilled tc s rt d = true) : slotFilled tc s rt d = true := by
+  cases path : d.path.reverse with
+  | nil => simp [slotFilled, path]
+  | cons j rest =>
+    cases rest with
+    | nil => simp [slotFilled, path]
+    | cons k tail =>
+      by_cases eq : k = Layout.slots
+      · subst k
+        let base : Place := ⟨d.root, tail.reverse⟩
+        cases storage : RowEdit.storageAt tc s rt base with
+        | none =>
+          simp only [base] at storage
+          simp [slotFilled, path, storage]
+        | some a =>
+          obtain ⟨_, _, e, el⟩ := RowEdit.storage_facts storage
+          have shape : d = base.below [Layout.slots, j] := by
+            have rev := congrArg List.reverse path
+            simp at rev
+            exact congrArg (fun xs => (⟨d.root, xs⟩ : Place)) rev
+          have slots : SlotsOf base [d] := by
+            intro x hx
+            exact ⟨j, (List.mem_singleton.mp hx).trans shape⟩
+          exact member e (RowEdit.slot_types storage el slots d List.mem_cons_self)
+      · simp [slotFilled, path, eq]
+
 /-- A field cannot end at a storage slot. Its parent has a physical
 type, whereas the intermediate slots component has none. -/
-private theorem field (addr : RowEdit.addressTy tc s rt q = some t) (i : Nat) :
+theorem field (addr : RowEdit.addressTy tc s rt q = some t) (i : Nat) :
     slotFilled tc s rt (q.below [i]) = true := by
   unfold slotFilled
   simp only [Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil, List.cons_append,
