@@ -15,6 +15,12 @@ Summary: For #930's doubt D the plan took its option (a) under the architect's a
 Nodes: language/soundness-proof
 
 Summary: #930's call-range-row-selection answer and #1517's merged answer had each written decision l4-row-paths-select-held-storage. The two are one entry now: main's text, with #930's rejected separate storage location for each captured length added. #930's rejected whole-range-only effects was the same approach as main's rejected storage-only effect paths, for the same reason.
+## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
+
+Nodes: language/soundness-proof
+
+Summary: For #1167 the architect split the access proof of one child's replay for the owner: the lemmas the access and cleanup proofs both read of the starter's run and the child's run come first, in a part of their own. The decision one-child-replay-proof-has-seven-parts is renamed one-child-replay-proof-has-eight-parts, lists the new part beside #1169's position correction, records the replaced single access item and the rejected three-part split of the accesses.
+
 ## 2026-12-20 L4 states the two occupancy obligations of the shape at a row's end in parts
 
 Nodes: language/soundness-proof
