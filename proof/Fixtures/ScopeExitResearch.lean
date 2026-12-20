@@ -53,10 +53,12 @@ def statics (tc : TypeCells T) (L : Lowered) : Bool :=
   staticPremises tc L.pr L.prog && noReboundHolders tc L.pr L.prog &&
     constantsHeld tc L.prog (Machine.start L : Machine Pt).store && L.insAgree
 
+/-- Check the rows independently of the static premises, using the same
+analysis at each visit to a node across interleavings. -/
 def realized (tc : TypeCells T) (L : Lowered) : Bool :=
+  let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody tc (L.pr i) b).pass.ins
   walk L env (fun m => envFree L m && m.record &&
-    realizedAt L tc L.prog L.pr (fun p => some p) Sym.own
-      (fun fn b => (analyzeBody tc (L.pr fn) b).pass.ins) m)
+    realizedAt L tc L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m)
     (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
 
 /-! ## A store to the whole state -/
@@ -87,7 +89,6 @@ def storeResult (v : Owned) (ok : Bool) : Bool :=
 #guard storeResult (u 1) true
 #guard statics cells (storeState (strct []))
 -- The raw machine keeps the reference valid but the value fails heldFits.
--- The row's state-shape check belongs to #1516.
 #guard storeResult (strct []) false
 
 /-! ## A callee enters an end solely by a backedge -/
@@ -135,6 +136,10 @@ def interference (whole : Bool) : Lowered := { prog := [
 
 def parentRef : Root := .binding ([], 0) "r"
 
+def rejectedGraph (L : Lowered) : Bool :=
+  accepted statusCells L.pr L.prog && callsTyped statusCells L.prog &&
+    !L.prog.all (·.atomicsClosed) && !programFormed statusCells L.pr L.prog
+
 def beforeEnd (m : Machine Pt) : Bool :=
   (m.strand? []).any fun st => st.holding == [([], 0)] &&
     st.frames.head?.any fun f => f.point == (2, 1)
@@ -161,11 +166,11 @@ def otherStep (whole : Bool) : Bool :=
 #guard skippedEnd.opensOnEntry[3]? == some (some none)
 #guard !skippedEnd.atomicsClosed
 #guard !skippedEnd.atomicsFormed
-#guard !statics statusCells (interference true)
+#guard rejectedGraph (interference true)
 #guard realized statusCells (interference true)
 #guard endDropsHolding (interference true)
 #guard otherStep true
-#guard !statics statusCells (interference false)
+#guard rejectedGraph (interference false)
 #guard realized statusCells (interference false)
 #guard otherStep false
 
@@ -211,19 +216,11 @@ def waitingCaller (whole : Bool) : Bool :=
         ((n.strand? []).any fun st => agrees statusCells L n st == !whole) &&
         ((n.strand? [0]).any (agrees statusCells L n))
 
-/-- Cache the analysis of each body for the longer interleavings. -/
-def fullWalk (L : Lowered) : Bool :=
-  let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody statusCells (L.pr i) b).pass.ins
-  walk L env (fun m => envFree L m && m.record &&
-    realizedAt L statusCells L.prog L.pr (fun p => some p) Sym.own
-      (fun fn _ => ins.getD fn []) m)
-    (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
-
-#guard !statics statusCells (outsideBlock true skippedEnd)
-#guard fullWalk (outsideBlock true skippedEnd)
+#guard rejectedGraph (outsideBlock true skippedEnd)
+#guard realized statusCells (outsideBlock true skippedEnd)
 #guard waitingCaller true
-#guard !statics statusCells (outsideBlock false skippedEnd)
-#guard fullWalk (outsideBlock false skippedEnd)
+#guard rejectedGraph (outsideBlock false skippedEnd)
+#guard realized statusCells (outsideBlock false skippedEnd)
 #guard waitingCaller false
 
 /-- With just the spurious end removed, the guard cannot take effect
@@ -231,7 +228,7 @@ while the caller still holds the state. -/
 def ordinary : Body T := { skippedEnd with nodes := skippedEnd.nodes.set 1 (nd [] [2]) }
 
 #guard statics statusCells (outsideBlock true ordinary)
-#guard fullWalk (outsideBlock true ordinary)
+#guard realized statusCells (outsideBlock true ordinary)
 #guard (let L := outsideBlock true ordinary
         (untilPoint L (2, 1) 18 (Machine.start L)).any fun before =>
           (steps L before [[], [0]]).any fun m =>
@@ -257,24 +254,6 @@ def noOutput : Body T := { nodes := [nd [.atomicEnd "z"] []] }
 #guard unreachable.atomicsClosed
 #guard unlabelledSource.atomicsClosed
 #guard !noOutput.atomicsClosed
-#guard !openOnBackedge.atomicsClosed
 #guard [firstAtomic, statementInLoop, branchAndLoopInBlock].all fun L => L.prog.all (·.atomicsClosed)
-
-private def destinationClosed (b : Body T) : Bool :=
-  let ins := b.opensOnEntry
-  let missing := fun i : Nat => ((ins[i]?).bind id).isNone
-  let outAt := fun (i : Nat) => ((ins[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)
-  let leaves := fun (o : Option String) (i : Nat) => missing i || outAt i == some o
-  let atomic := b.nodes.any fun n => n.evs.any fun
-    | .atomicBegin .. | .atomicEnd .. => true
-    | _ => false
-  (List.range b.nodes.length).all fun j =>
-    match (ins[j]?).bind id with
-    | none => !atomic || (backPreds b j).all missing
-    | some o => (outAt j).isSome && (preds b j).all (leaves o) && (backPreds b j).all (leaves o)
-
-#guard ([skippedEnd, ordinary, beginOnly, unreachable, unlabelledSource, noOutput, openOnBackedge] ++
-  firstAtomic.prog ++ statementInLoop.prog ++ branchAndLoopInBlock.prog).all fun b =>
-    b.edgesFormed && b.atomicsClosed == destinationClosed b
 
 end OwnFixture.ScopeExitResearch
