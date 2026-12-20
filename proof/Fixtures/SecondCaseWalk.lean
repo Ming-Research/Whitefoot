@@ -1,0 +1,147 @@
+import Fixtures.SecondCase
+
+/-!
+# The second program's lowered execution
+
+The walk tests the transcription's steps with the node-specific answers.
+Each path carries its own arrival records, witnesses by activation and the
+conjunction of its checks so far. A failed check remains false at the leaf.
+-/
+
+namespace SecondCaseRuns
+open Kernel OwnFixture SecondCaseBody
+
+namespace LoweredWalk
+
+abbrev M := Machine Pt
+abbrev F := Frame Pt
+abbrev S := State secondCaseStateSetting
+abbrev A := ArrivalAt secondCaseStateSetting
+abbrev Wits := List (ActId × Wit)
+abbrev reading := secondCaseReading (P := Pt)
+abbrev start : M := Machine.start secondCaseLowered
+abbrev inputs := ({} : Env).unordered
+
+/-- Only the formation in the current node reads a fresh offset. -/
+def captures (m : M) (f : F) : Vals :=
+  readSyms secondCaseLowered m [] f.act f.point.1 f.point.2
+
+def valuation (m : M) (f : F) : Valuation := valOf (captures m f) f.act
+
+def ins (fn : Nat) (b : Body String) :=
+  (analyzeBody secondCaseCells (secondCasePr fn) b).pass.ins
+
+def rowResult (m : M) (s : Strand Pt) (f : F) :=
+  execRow s.reach (Code.rowAt secondCaseLowered f.point f.act) m.store []
+
+def noCreation : RowResult Pt → Bool
+  | .ok _ _ (.create ..) => false
+  | _ => true
+
+/-- Test exactly the frame shape in RunningFrame, including its pending
+list. The test also applies to nodes with no ownership question. -/
+def runningAll (m : M) (test : Strand Pt → F → Bool) : Bool :=
+  m.ended.isSome || m.strands.all fun s =>
+    match s.pending, s.mode, s.frames with
+    | [], .run, f :: _ => test s f
+    | _, _, _ => true
+
+def node (m : M) : Bool :=
+  envFree secondCaseLowered m && m.record &&
+    (m.strands.all fun s => s.frames.tail.all fun f => (captures m f).isEmpty) &&
+    runningAll m fun s f =>
+      frameRealizedB secondCaseLowered secondCaseCells secondCaseProg secondCasePr some (valuation m f)
+        ins m s f && noCreation (rowResult m s f)
+
+/-- Only the generated bound is used. Check the shape of the translation
+before using its decision, since a general obligation can also be scoped. -/
+def isBound : Obligation → Bool
+  | .entails [] (.rel (.cmp .lt l r)) => Term.beq l (.name "i") && Term.beq r (.lit 64 false 4)
+  | _ => false
+
+def checkQuestion (m : M) (f : F) (b : Body String) (st : S) (a : A) (q : Query String) : Bool :=
+  let fr := a.frameOf st
+  let v := valuation m f
+  match q.toObligation b f.point.2 st with
+  | none => false
+  | some o =>
+    isBound o && frameReads secondCaseStateSetting fr o.rootReads &&
+      o.decideIn secondCaseRelSetting fr && boundOperands fr m.store f.act v q &&
+      q.holds secondCaseCells v m.store f.act
+
+def checkQuestions (m : M) (f : F) (st : S) (a : A) : Bool :=
+  match secondCaseProg[f.point.1]? with
+  | none => false
+  | some b => secondCaseIndices.all fun u =>
+    if u.fn == f.point.1 && u.node == f.point.2 then u.questions.all (checkQuestion m f b st a)
+    else true
+
+def sourcePoint (p : SPt) : SourcePt := { fn := p.fn, pos := p.pos, phase := p.phase }
+
+/-- The result of the returning row before the caller resumes. -/
+def resultAt (m : M) (id : StrandId) : Option Owned := do
+  let strand ← m.strand? id
+  let f ← strand.frames.head?
+  let .ok _ _ (.ret [v]) := rowResult m strand f | none
+  return v
+
+/-- The source edge supplies fresh versions once, even where successive
+lowered nodes share a header or split cleanup from a return. A returning
+row supplies the value even when the caller discards it. -/
+private def loweredWitness (st : S) (a : A)
+    (pt : SourcePt) (prev : Option Wit) (result : Option Owned) : Option Wit := do
+  let some w := prev | return { last := pt }
+  if w.last == pt then return w
+  let [edge] := secondCaseSym.arrive w.last pt | none
+  let mut next := witnessOver st w edge a.place a.store
+  if let some name := edge.result then
+    let v ← result
+    next := { next with own := (name, .owned v) :: next.own.filter (·.1 != name) }
+  return { next with last := pt }
+
+def updateWits (prev m : M) (records : ArrivalState Pt) (old : Wits) : Wits :=
+  (readyOf m).foldl (fun wits sf =>
+    let (id, f) := sf
+    let w := do
+      let a ← reading.readAt records id f m
+      let st ← secondCaseStateAt f.point.1 f.point.2
+      let pt ← secondCasePointOf f.point
+      loweredWitness st a (sourcePoint pt) (old.lookup f.act) (resultAt prev id)
+    (w.toList.map fun x => (f.act, x)) ++ wits.filter (·.1 != f.act)) old
+
+def checkFrame (m : M) (records : ArrivalState Pt) (wits : Wits) (s : Strand Pt) (f : F) : Bool :=
+  match secondCaseStateAt f.point.1 f.point.2, reading.readAt records s.id f m,
+      secondCasePointOf f.point, wits.lookup f.act with
+  | some st, some a, some p, some w =>
+    let v := witnessValuation secondCaseSource a f.act (sourcePoint p) w
+    (checkCovers secondCaseStateSetting st a v id).problems.isEmpty && checkQuestions m f st a
+  | _, _, _, _ => false
+
+structure Snapshot where
+  current : M
+  records : ArrivalState Pt
+  wits : Wits
+  ok : Bool
+
+def visit (prev m : M) (records : ArrivalState Pt) (old : Wits) (ok : Bool) : Snapshot :=
+  let wits := updateWits prev m records old
+  ⟨m, records, wits, ok && runningAll m (checkFrame m records wits)⟩
+
+def initial : Snapshot :=
+  visit start start (arrivalsInto reading.joinOf reading.preds [] (startArrivals start) start) [] true
+
+def advance (k : Snapshot) (m : M) : Snapshot :=
+  visit k.current m
+    (arrivalsInto reading.joinOf reading.preds k.records (stepArrivals k.current m) m) k.wits k.ok
+
+def leaf (k : Snapshot) (m : M) : Bool :=
+  k.ok && m.trace.toList.all (fun e => e.strand == []) &&
+    decide (m.ended = some (.owned (exitStatusValue 0))) && !m.endedByHost
+
+/-- A depth bound is checked by the walk itself. Fuel zero rejects even
+a terminal node. -/
+theorem walked : walk secondCaseLowered inputs node advance leaf 128 initial start = true := by
+  decide +kernel
+
+end LoweredWalk
+end SecondCaseRuns

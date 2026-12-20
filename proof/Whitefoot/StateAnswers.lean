@@ -199,12 +199,23 @@ def lenObligation (σ : StateSetting) (op : Cmp) : Option Term → Option (Term 
   | some a, some (t, ty) => some (.entails [] (.rel (.cmp op a (lenTerm σ ty t))))
   | _, _ => none
 
+/-- The obligation that a page index is below a window's initialized page
+count: the measure of the type's Measures cell that `Kernel.pageCount` gives
+[OP-4, TYPE-12]. A type without that measure owes nothing here. -/
+def pageCountObligation (σ : StateSetting) : Option Term → Option (Term × σ.Ty) → Option Obligation
+  | some a, some (t, ty) =>
+    if σ.hasMeasure ty MeasureCell.pageCount.name then
+      some (.entails [] (.rel (.cmp .lt a (.measure t MeasureCell.pageCount.name))))
+    else none
+  | _, _ => none
+
 -- spec OWN-7 18ea38e63dd9d22d
 -- spec OP-4 1c0cac0e07344a56
 /-- The obligation a question of chapter 7's judgments is at a node, over
 the names its state reads: two captured values distinct [OWN-7], one below
 or at most another, and a subscript's offset below its base's `len`, or a
-range's end at most it [OP-4, REF-4]. Only a value-independent equality in
+range's end at most it, or a page's index below the base's initialized page
+count [OP-4, REF-4]. Only a value-independent equality in
 the type's Measures cell makes `len` a literal. `fixedLen` passes a fresh term
 for the result, with no sample `Owned` value. Otherwise the comparison reads
 the measure of the actual base. A variant question and `apart` have no
@@ -215,6 +226,7 @@ def Query.toObligation (b : Body T) (j : Nat) (st : State σ) : Query T → Opti
   | .le x y => cmpObligation .le (symTerm b j st x) (symTerm b j st y)
   | .ltLen i p => lenObligation σ .lt (symTerm b j st i) (placeTerm b j st p)
   | .leLen i p => lenObligation σ .le (symTerm b j st i) (placeTerm b j st p)
+  | .ltPageCount _ i p => pageCountObligation σ (symTerm b j st i) (placeTerm b j st p)
   | .variant .. => none
   | .apart .. => none
 
