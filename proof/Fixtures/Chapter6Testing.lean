@@ -2028,4 +2028,76 @@ def sharedWork (top : String) : Nat × Nat × Nat :=
 
 #guard ["A", "B", "C", "D"].map sharedWork == [(1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 4)]
 
+/-! ## FN-6 across unlike headers and indirect calls -/
+
+-- U is the second type in f but supplies the first type in g. Its full
+-- ordinal stays at 1. T would move from 0 to 1 (FN-6, lines 1188–1196).
+private def unlikeHeaders (arg : String) : Program :=
+  withMain [
+    unitGeneric "f" [{ name := "T" }, { name := "U" }] 100
+      [callStmt "g" [cTerm (.num 1), tyN arg] 102],
+    unitGeneric "g" [nU64, { name := "V" }] 200
+      [callStmt "f" [tyP "u8", tyP "u8"] 202]]
+
+#eval show IO Unit from do
+  let v := runProbe (unlikeHeaders "U")
+  unless v == .accept do throw (IO.userError s!"unchanged second argument: {repr v}")
+
+#eval show IO Unit from do
+  let v := runProbe (unlikeHeaders "T")
+  if let .reject r := v then
+    if r.rule == "FN-6" && r.site == cat 102 107 then return
+  throw (IO.userError s!"displaced first argument: {repr v}")
+
+-- The only writer of bounce::<Array<u8, n>> is outside the component.
+-- The second slot travels through relay to invoke as the group I. Only
+-- calling I::run closes the cycle (FN-3, lines 1132–1134 and FN-6).
+private def indirectArray (length : CTerm) (runSecond : Bool) : Program :=
+  let gs := [u8Formal "skip", iGroup]
+  let plain : TyW := [.fnArg (here "plain") 0]
+  let writer := returnsCall "writer" [nU64]
+    (callW (here "relay") (mainAt 103 108) []
+      [plain, .fnArg (here "bounce") 1 :: tyN "Array" [tyP "u8", cTerm length]]) 100
+  let relay := returnsCall "relay" gs
+    (callW (here "invoke") (mainAt 123 128) [] [[.fnArg (here "skip") 0], tyN "I"]) 120
+  let invoke := returnsCall "invoke" gs
+    (if runSecond then callW (here "I") (mainAt 143 148) (member := some "run")
+     else callW (here "skip") (mainAt 143 148)) 140
+  let bounce := returnsCall "bounce" [{ name := "T" }]
+    (callW (here "relay") (mainAt 163 168) [] [plain, plain]) 160
+  nestedProgram [runIface, writer, relay, invoke, bounce] (callW (here "plain") (mainAt 403 419))
+
+#guard accepted (indirectArray (.name "n") false)
+#guard accepted (indirectArray (.num 1) true)
+
+-- The direct edge from writer is acyclic. Check the indirect edge's
+-- route, the supplier's site and the three rows of the argument by hand.
+#eval show IO Unit from do
+  let v := runProbe (indirectArray (.name "n") true)
+  let rows : List (Kernel.L3.Argument × List Nat) :=
+    [(.int 8 false, []), (.constant (.param 0), []), (.nominal (.prelude "Array") [], [0, 1])]
+  let cycle := ["invoke", "bounce", "relay", "invoke"].map fun n => (fnOf n).text
+  if let .reject r := v then
+    if r.rule == "FN-6" && r.site == mainAt 103 108 && r.repair.isSome &&
+        r.payload == cycle ++ [reprStr rows] then return
+  throw (IO.userError s!"indirect FN-6 at writer: {repr v}")
+
+-- struct P<T> { item: T; rest: Box<P<Option<T>>>; }
+-- P<Option<T>> supplies the changed argument. DIAG-1 (lines 2171–2172)
+-- and FN-6 (line 1205) select that type inside the field.
+private def recursiveField : Program :=
+  withMain [.decl { kind := .struct, name := "P", generic := true, site := cat 7 8,
+    header := { generics := [{ name := "T" }] },
+    fields := [{ name := "item", ty := tyN "T", site := cat 14 22 },
+      { name := "rest", ty := tyN "Box" [tyN "P" [tyN "Option" [tyN "T"]]], site := cat 23 47 }],
+    argumentSites := [((0, 0), { argument := cat 20 21 }), ((1, 0), { argument := cat 29 46 }),
+      ((1, 1), { argument := cat 33 45 }), ((1, 2), { argument := cat 35 44 }),
+      ((1, 3), { argument := cat 42 43 })] }]
+
+#eval show IO Unit from do
+  let v := runProbe recursiveField
+  if let .reject r := v then
+    if r.rule == "FN-6" && r.site == cat 33 45 then return
+  throw (IO.userError s!"FN-6 at P<Option<T>>: {repr v}")
+
 end Kernel.Modules.Fixtures.Chapter6Testing
