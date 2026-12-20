@@ -918,7 +918,7 @@ theorem Progress.map (f : α → α) (xs : List α)
     refine ⟨?_, ?_, ?_, ?_⟩
     · simpa only [total, List.map_cons, List.sum_cons] using Nat.add_le_add hc ht
     · rcases a.strict with eq | lt <;> rcases b.strict with eq' | lt'
-      · exact .inl (by rw [eq, eq'])
+      · exact .inl (by rw [← eq, ← eq'])
       · right
         simp only [total, List.map_cons, List.sum_cons] at *
         rw [← eq]
@@ -1111,7 +1111,7 @@ theorem contribute_progress [DecidableEq Ty] (hk : n ≤ k) (h : Slots b t n ls)
       exact bne_iff_ne.mp (List.mem_filter.mp hu).2
   refine ⟨?_, .inr ?_, replace n h, fun _ => replace⟩
   · have he : ls.length = rest.length + same.length := split_length _ _
-    rw [he, hz, List.length_append, List.length_singleton, List.length_singleton]
+    simp only [he, hz, List.length_append, List.length_singleton, Nat.le_refl]
   · have ne : z ≠ cov := by intro e; exact changed (by simp [hz, e])
     have lt : locScore k z < locScore k cov :=
       replace_score hk (h.bounds _ info.1) (h.form _ info.1) hr pre ne
@@ -1201,7 +1201,9 @@ theorem add_progress (hk : n ≤ k) (h : Stored b j n x) (name : x.name = g.name
   apply update_holder h
   · rw [← name]
     apply Progress.fold h.2
-    exact fun _ hu l hl => contribute_progress hk hu (hy l (List.mem_filter.mp hl).1)
+    intro _ hu l hl
+    rw [name] at hl
+    exact contribute_progress hk hu (hy l (List.mem_filter.mp hl).1)
   · intro w hw
     simp [hw]
 
@@ -1460,7 +1462,6 @@ theorem finish (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty
   | succ n ih =>
     have step := round tc pr (rows b f) f h (fun _ hj => Joins.summary_map hj) (lookup_fits h)
     rw [settle]
-    dsimp only
     split
     · rfl
     rename_i diff
@@ -1480,10 +1481,9 @@ theorem headerSummaryConverges : HeaderSummaryConverges := by
     intro r hr
     obtain ⟨j, _, rfl⟩ := List.mem_map.mp hr
     exact ⟨by simp, by simp [Every]⟩
-  have step := round tc pr [] _ seed (fun _ _ => rfl) (fun _ => Fits.nil)
-  unfold analyzeBody
+  have step := Static.round tc pr [] _ seed (fun _ _ => rfl) (fun _ => Fits.nil)
+  change (settle tc pr b (summaryFuel b) []).2.2 = true
   rw [fuel_eq, settle]
-  dsimp only
   split
   · rfl
   · exact finish tc pr b (limit b + 1) (nextAt b (runPass tc pr b []) []) step.1 (by omega)
