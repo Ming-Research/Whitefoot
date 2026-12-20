@@ -2187,6 +2187,13 @@ private theorem Readings.constant (reads : Readings sc inv) :
     rw [ty]
     exact List.mem_cons_self
 
+/-- A constant's declared type is read before its initializer is evaluated. -/
+theorem constantApplied (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
+    (checked : CheckedScope sc inv) (formed : Formed sc.pr sc.l3 sc.p) :
+    Applied inv (elabTy! sc none sc.d.constTy) := by
+  have decls : Declarations inv := checked.2.2.2.2.2.symm ▸ formed.declarations
+  exact (readings ea unique lr checked formed.arguments formed.source decls).constant.1
+
 private theorem Readings.formal (reads : Readings sc inv) {g : Generic}
     (mem : g ∈ sc.d.header.generics) {sig : Modules.FnSigW} (get : g.fnSig = some sig)
     (x : Param) (hx : x ∈ sig.results) : modes sc inv (paramMT sc x) := by
