@@ -192,6 +192,8 @@ private def at0 : Site := ⟨rootIface, 0, 9⟩
 private def u8Field (variant : Option String) : FieldView := { name := "x", ty := tyP "u8", variant, site := at0 }
 
 #guard !SourceRecord.kindShape { implementation with body := false }
+#guard !SourceRecord.kindShape { implementation with fields := [u8Field none] }
+#guard !SourceRecord.kindShape { implementation with variants := ["A"] }
 #guard !SourceRecord.kindShape { ifaceView "I" [] at0 with fields := [u8Field none] }
 #guard !SourceRecord.kindShape { kind := .struct, name := "S", members := [member], site := at0 }
 #guard !SourceRecord.kindShape
