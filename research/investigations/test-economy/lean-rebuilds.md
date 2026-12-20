@@ -514,3 +514,97 @@ the extra native links reach fixtures. For work-cache selection, try
 exact main, then exact work source, latest work and compatible main
 with small isolated marker entries. Require both exact preferences
 and no match from another work, including work 10 for work 1.
+
+### Matched cold builds and the active definition
+
+[Run 50563901809](https://github.com/Ming-Research/Whitefoot/actions/runs/50563901809)
+at `1d51f97cc` supplied the missing cold build on each CPU model.
+Both used four processors, the same `206da0f98` source and Lean 4.35.0.
+Two other jobs skipped building on models without a matching sample.
+All measured commands below exited 0, with at least 2,048 MiB spare,
+swap off and zero max, OOM and OOM-kill events at every stage.
+
+| Cold job | Xeon | Layout | Build / budget (s) | Six stages (s) | Peak (B) | Spare (MiB) |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| [155989766905](https://github.com/Ming-Research/Whitefoot/actions/runs/50554184953/job/155989766905) | 6973P-C | Original | 871.15 / 290 | 911.27 | 10,640,367,616 | 3,787.45 |
+| [156020417857](https://github.com/Ming-Research/Whitefoot/actions/runs/50563901809/job/156020417857) | 6973P-C | Combined | 776.65 / 290 | 814.37 | 9,564,557,312 | 4,813.42 |
+| [156020417784](https://github.com/Ming-Research/Whitefoot/actions/runs/50563901809/job/156020417784) | 8573C | Original | 984.93 / 235 | 1,032.06 | 10,211,745,792 | 4,196.22 |
+| [156005703416](https://github.com/Ming-Research/Whitefoot/actions/runs/50559224534/job/156005703416) | 8573C | Combined | 1,012.36 / 235 | 1,059.93 | 10,568,749,056 | 3,855.75 |
+
+Each cold build produced 624 Lean modules. The new jobs reproduced
+the earlier object and module library counts for their layouts, both
+declaration counts, all 507 statements, cases and monitor totals.
+The combined builds took 10.85% less and 2.78% more respectively, both
+inside the 10% cost limit. With one sample of each layout on each model,
+there is no consistent cold speedup. All builds fit 1,260 s. Whole jobs
+with just one cold check took 950, 852 and 1,062 s in table order, within
+24 and 30 minutes. The fourth job continued to other trials and was
+cancelled. Its six-stage total excludes setup and transfer.
+
+[Job 156020417814](https://github.com/Ming-Research/Whitefoot/actions/runs/50563901809/job/156020417814)
+applied the same definition to `WhitefootProof.SealingSound` on four
+Xeon 8573C processors. It checked 7,317 active and 75,481 draft declarations
+with the same results on all other checks. The original built four
+modules in 6.35 s (13,336.38 MiB spare). The combined library also built
+`Runs`, `Syntax` and `Theorems` for a total of seven in 9.84 s (12,789.88
+MiB spare). Neither reached any fixture. The extra 3.49 s in this pair
+is a cost of sharing native code across the two models in this example.
+
+### Two second-case edits with the combined library
+
+[Job 156020417812](https://github.com/Ming-Research/Whitefoot/actions/runs/50563901809/job/156020417812)
+applied the [updated imports](https://github.com/Ming-Research/Whitefoot/blob/1d51f97cc9f0cc8fd6f50d12fd82409bbc1669bd/.github/workflows/tmp-lean-rebuilds.yml)
+and built the common parent on four EPYC 7763 processors. Each edit
+started with its own copy of that result. The build cap was 14,612,836,352 B.
+
+| Input | Predicted / built | Fixtures | Build / budget (s) | Peak (B) | Spare (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `34717bfb1` from the combined seed | 389 / 391 | 88 | 642.48 / 235 | 7,035,871,232 | 7,225.96 |
+| W1352 `a0e144436` | 36 / 38 | 27 | 144.58 / 125 | 2,740,166,656 | 11,322.66 |
+| W1351 `0289474b5` | 37 / 39 | 27 | 161.29 / 125 | 9,347,424,256 | 5,021.49 |
+
+Both edits checked 508 statements, 257 proved and 251 open. The active
+check counted 7,316 declarations. The draft counts were 77,050 and
+77,044 respectively. The same 91 monitored cases gave the control totals
+and all 3,446 syntax judgments agreed. Compare the module sets with the
+[original jobs](#two-changes-close-to-the-time-boundary) on those commits.
+Both fell by 86 fixtures. Neither rebuilt `Lowering`, `OwnershipTargets`,
+`OwnershipCounterexamples` or `TypeInterface`. Each still rebuilt
+`Provisional` and all seven walk modules. The original runs on those
+commits used different CPU models from the replay.
+
+### Lookup order with multiple entries
+
+[Job 156020417476](https://github.com/Ming-Research/Whitefoot/actions/runs/50563901809/job/156020417476)
+saved one marker under a main key, two under source-specific keys
+for work 1, and one for work 10. All were on the same trial branch.
+Five lookups with `actions/cache/restore@v4` matched the expected keys.
+An exact main entry beat an exact work entry. With no exact main match
+the first work source still found its own entry. A third source found
+work 1's second entry even though work 10 had that third source.
+A different work and a request with no work number both found main.
+This checks ordering and delimiters. It measures neither production
+cache retention nor transfer cost. A key per source would allow several
+entries per work, changing the [current policy](proof-build-cache.md#a-fast-build-shared-within-one-work).
+
+### Can the ownership probes read just the first execution?
+
+Follow imports from `Fixtures.OwnershipAtomicRealizesWalk` through
+`OwnershipAtomic`, `OwnershipStrands` and `FirstCase` to `Provisional`.
+The first-case probes use `Fixture.codeOf` for other programs. The two
+ownership fixtures use only `FirstCaseProbe.sp` and `firstMachines` from
+those probes. The latter uses `picked`. Try moving these three definitions
+unchanged into a single fixture importing `Whitefoot.FirstCase` and read
+it from both consumers. Keep the dependency of `Provisional` on
+`arrayFilledRow` and every guard and proof.
+
+Isolate the W1352 edit of `Whitefoot/SecondCase.lean` on the combined
+`206da0f98` seed. The original file is byte-identical to the one in
+`34717bfb1` (blob `3e493e849`). Use that one changed file from
+`a0e144436` (blob `47b11f619`) before and after extracting the definitions
+on one host. Use independent copies of the seed, measuring the extraction
+separately. Require the control to rebuild all seven walks, the candidate
+to rebuild none, both to rebuild `Provisional` and the candidate to take
+at least 10% less build time. Apply the same six-stage, memory and
+inventory criteria, allowing one additional fixture. This isolates the
+edge without repeating the two whole edits or the wide parent rebuild.

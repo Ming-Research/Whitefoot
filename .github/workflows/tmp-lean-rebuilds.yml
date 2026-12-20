@@ -9,34 +9,19 @@ jobs:
   trial:
     runs-on: ubuntu-24.04
     timeout-minutes: 24
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [pair1, pair2, pair3, pair4, active, cases]
     steps:
-      - name: Match a cold sample by CPU model
-        id: plan
-        env:
-          PART: ${{ matrix.part }}
-        run: |
-          cpu=$(grep -m1 '^model name' /proc/cpuinfo)
-          echo "$cpu"
-          mode=$PART
-          if [[ "$PART" == pair* ]]; then
-            case "$cpu" in
-              *6973P-C*) mode=cold-combined ;;
-              *8573C*) mode=cold-control ;;
-              *) mode=skip ;;
-            esac
-          fi
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
-        if: steps.plan.outputs.mode != 'skip'
         with:
-          ref: ${{ matrix.part == 'cases' && '34717bfb1f9f1881f8f338bf15faa78c7df70ac2' || '206da0f989461d3ea93a97b75328dbd2bc71b8de' }}
+          ref: 206da0f989461d3ea93a97b75328dbd2bc71b8de
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a0e144436afb514a284fd118d5e47fadf841926c
+          persist-credentials: false
+          path: edit
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /proof/Whitefoot/SecondCase.lean
       - name: Install the pinned toolchain
-        if: steps.plan.outputs.mode != 'skip'
         working-directory: proof
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
@@ -45,7 +30,6 @@ jobs:
           "$HOME/.elan/bin/lake" --version
           "$HOME/.elan/bin/lean" --version
       - name: Prepare the trial
-        if: steps.plan.outputs.mode != 'skip'
         run: |
           git rev-parse HEAD HEAD:proof
           nproc
@@ -107,249 +91,76 @@ jobs:
               bash "$RUNNER_TEMP/trial.sh" "$logs" > "$logs.txt" 2>&1 || status=$?
             python3 "$RUNNER_TEMP/report.py" "$logs" "$status"
           }
-          function fresh_seed {
-            python3 -c 'import shutil; shutil.rmtree("proof/.lake")'
-            tar -C proof --zstd -xf "$RUNNER_TEMP/seed/products.tar.zst"
-          }
           mkdir -p "$RUNNER_TEMP/logs"
-          probe='theorem rebuildProbe (n : Nat) : n = n := rfl'
-          definition='def rebuildProbe (n : Nat) : Nat := n + 1'
-          draft=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
-          active=proof/WhitefootProof/SealingSound.lean
           SH
       - uses: actions/download-artifact@v4
-        if: matrix.part == 'active'
-        with:
-          name: control
-          run-id: 50554184953
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/control
-      - uses: actions/download-artifact@v4
-        if: contains(fromJSON('["cold-combined","active","cases"]'), steps.plan.outputs.mode)
         with:
           name: combined
           run-id: 50559224534
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/seed
       - name: Check the seed and patch
-        if: contains(fromJSON('["cold-combined","active","cases"]'), steps.plan.outputs.mode)
         run: |
           grep -Fx '206da0f989461d3ea93a97b75328dbd2bc71b8de' "$RUNNER_TEMP/seed/source"
           cd "$RUNNER_TEMP/seed"
           echo '6ffd77590cc07161c7ca2a05d5a0aaf3b61bdf3dd537a10929eb05ec30638951  layout.patch' | sha256sum -c -
           echo '2bb2aa5f8494c2341d9f7d09195ddc9c3af9331e2e336acff9231f04597a8ef7  products.tar.zst' | sha256sum -c -
-      - name: Measure on a CPU model with the complementary result
-        if: startsWith(matrix.part, 'pair') && steps.plan.outputs.mode != 'skip'
-        env:
-          MODE: ${{ steps.plan.outputs.mode }}
+      - name: Isolate the change to the array row
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/run.sh"
-          test ! -d proof/.lake/build
-          if [[ "$MODE" != cold-control ]]; then
-            git apply "$RUNNER_TEMP/seed/layout.patch"
-          fi
-          run_stages "$MODE" cold
-      - name: Check the extra native reach of an active model edit
-        if: matrix.part == 'active'
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/run.sh"
-          test "$(git rev-parse HEAD HEAD:proof)" = "$(cat "$RUNNER_TEMP/control/source")"
-          (cd "$RUNNER_TEMP/control" && sha256sum -c products.sha256)
-          tar -C proof --zstd -xf "$RUNNER_TEMP/control/products.tar.zst"
-          printf '\n%s\n' "$definition" >> "$active"
-          run_stages active-original
-          fresh_seed
+          file=proof/Whitefoot/SecondCase.lean
+          test "$(git hash-object "$file")" = 3e493e849d72301ae67acd09aa52914c4c73680b
+          test "$(git hash-object "edit/$file")" = 47b11f61931ce75c764c2f6687d0f2d5a71a283d
           git apply "$RUNNER_TEMP/seed/layout.patch"
-          run_stages active-combined
-      - name: Prepare the common main parent of the two real edits
-        if: matrix.part == 'cases'
+          test ! -d proof/.lake/build
+          tar -C proof --zstd -xf "$RUNNER_TEMP/seed/products.tar.zst"
+          cp "$file" "$RUNNER_TEMP/original.lean"
+          cp "edit/$file" "$file"
+          run_stages control
+          cp "$RUNNER_TEMP/original.lean" "$file"
+          mv proof/.lake "$RUNNER_TEMP/after-control"
+      - name: Share only the execution and repeat the same edit
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/run.sh"
-          test "$(git rev-parse HEAD:proof)" = 29ec001b09f1d43cb0673bb7cb926d8cb8d56f45
-          git apply --include=proof/lakefile.lean "$RUNNER_TEMP/seed/layout.patch"
+          tar -C proof --zstd -xf "$RUNNER_TEMP/seed/products.tar.zst"
           python3 - <<'PY'
           from pathlib import Path
-          import re
-          changes = """
-          Derivation Derivation
-          DerivationTesting Derivation
-          Examples Statements
-          FloatVectors OpTable
-          InvariantCounterexamples Carried
-          Invariants Carried
-          JoinOrderParts ConcurrencyProof.JoinOrder ConcurrencyProof.MemberJoin
-          Lowering OwnProofs.Interface Walk Lean
-          Provisional SecondCase
-          Relations Contract
-          SegmentCounterexamples TypeProof.Segments
-          Syntax Forms SyntaxStatements
-          SyntaxStatementChecks SyntaxStatements
-          Types TypeProof.Storage
-          TypesTesting Judgments
-          Certificates Permission
-          Concurrency PremiseForms
-          DerivationStatementChecks
-          RelationCounterexamples RelStatements
-          RelationSubstitution State
-          States CoverCheck StateStatements
-          WindowVectors
-          Calls Realize
-          CertificatesTesting CertProofs
-          Determinism Determinism
-          MemberTransfer ConcurrencyLemmas OpStatements
-          OpJudgmentCases
-          OwnershipCounterexamples OwnProofs.OccupiedReleases OwnProofs.OccupiedSlots OwnProofs.Resolution
-          CallFragment Judge
-          CallsTesting CallStatements
-          Dedup CallStatements
-          OwnershipTesting OwnProofs.TerminalHandles OwnProofs.Waiting
-          FragmentRelations RelRead
-          TypeInterface TypeProof.SourceFormat TypeProof.ScopeTypes TypeProof.ArgumentChecks TypeProof.EntryRequests TypeProof.FullArguments TypeProof.InstanceFiniteness TypeProof.ModuleFields
-          EntryChecks TypeProof.EntryConsts TypeProof.EntryRequests TypeProof.EntryRows TypeProof.EntryVisits TypeProof.FullArguments
-          RelRead
-          SourceStates StateSourceCode
-          ConcurrencyLemmas ConcurrencyLemmas
-          FirstCase FirstCaseProof.Joins FirstCaseSchedules MachineKey ReadyArrivals
-          FirstCaseCorners OverlapCase
-          OwnershipTargets WalkRealizes
-          MemberSteps ConcurrencyProof.MemberOtherSteps ConcurrencyProof.MemberPrefixes ConcurrencyProof.JoinLaunch ConcurrencyProof.MemberPlaces ConcurrencyProof.MemberJoin ConcurrencyProof.MemberPlaceFrame ConcurrencyProof.MemberPlaceSources ConcurrencyProof.MemberOrdinaryPlaces ConcurrencyProof.MemberObjectPlaces ConcurrencyProof.MemberRestrict
-          OverlapCaseTrees OverlapCasePremisesWalk
-          JoinHandleProof ConcurrencyProof.MemberRestrict PremiseWalk
-          JoinHandlePositions ConcurrencyProof.JoinReduce ConcurrencyProof.MemberPlaceFrame WalkClosure
-          BoundContextSchedules Lean
-          """.strip().splitlines()
-          for row in changes:
-              name, *modules = row.split()
-              path = Path("proof/Fixtures", name + ".lean")
-              body = re.sub(r"^import Whitefoot\n", "", path.read_text(), flags=re.M)
-              imports = ["Lean" if m == "Lean" else "Whitefoot." + m for m in modules]
-              path.write_text("".join(f"import {m}\n" for m in sorted(imports)) + body)
-          assert not any("import Whitefoot" in f.read_text().splitlines() for f in Path("proof/Fixtures").glob("*.lean"))
+          root = Path("proof/Fixtures")
+          first = root / "FirstCase.lean"
+          source = first.read_text()
+          start = source.index("/-- The machines an execution passes through")
+          stop = source.index("/-- The points at which a strand arrives")
+          with (root / "FirstCaseExecution.lean").open("x") as f:
+              f.write("import Whitefoot.FirstCase\n\nnamespace FirstCaseProbe\n\nopen Kernel\n\n")
+              f.write(source[start:stop])
+              f.write("end FirstCaseProbe\n")
+          first.write_text("import Fixtures.FirstCaseExecution\n" + source[:start] + source[stop:])
+          line = "import Fixtures.FirstCase\n"
+          for file in [root.with_suffix(".lean"), root / "OwnershipStrands.lean"]:
+              original = file.read_text()
+              assert original.count(line) == 1
+              new = "import Fixtures.FirstCaseExecution\n"
+              file.write_text(original.replace(line, new + (line if file == root.with_suffix(".lean") else "")))
           PY
-          git diff -- proof > "$RUNNER_TEMP/logs/current.patch"
-          tar -C proof --zstd -xf "$RUNNER_TEMP/seed/products.tar.zst"
-          run_stages parent
-          tar -C proof --zstd -cf "$RUNNER_TEMP/parent.tar.zst" .lake
-      - uses: actions/checkout@v4
-        if: matrix.part == 'cases'
-        with:
-          ref: a0e144436afb514a284fd118d5e47fadf841926c
-          persist-credentials: false
-      - name: Replay W1352 from the parent alone
-        if: matrix.part == 'cases'
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/run.sh"
-          test "$(git rev-parse HEAD:proof)" = 8b5ac0e413398dfbb8ba024006bfa8ef5556ac11
-          test ! -d proof/.lake/build
-          git apply "$RUNNER_TEMP/logs/current.patch"
-          tar -C proof --zstd -xf "$RUNNER_TEMP/parent.tar.zst"
-          run_stages work1352
-      - uses: actions/checkout@v4
-        if: matrix.part == 'cases'
-        with:
-          ref: 0289474b5ad7db04229d1ef13131301b90e4e634
-          persist-credentials: false
-      - name: Replay W1351 from the parent alone
-        if: matrix.part == 'cases'
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/run.sh"
-          test "$(git rev-parse HEAD:proof)" = 18bba2240a02c6070bf975d1af286600a890ec1e
-          test ! -d proof/.lake/build
-          git apply "$RUNNER_TEMP/logs/current.patch"
-          tar -C proof --zstd -xf "$RUNNER_TEMP/parent.tar.zst"
-          run_stages work1351
+          run_stages extraction
+          cp edit/proof/Whitefoot/SecondCase.lean proof/Whitefoot/SecondCase.lean
+          run_stages shared
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          logs = Path(os.environ["RUNNER_TEMP"], "logs")
+          for label in ["control", "shared"]:
+              report = (logs / (label + ".txt")).read_text()
+              built = set(re.findall(r" Built ([^\s:]+) \(", report))
+              walks = sorted(m for m in built if m.startswith("Fixtures.OwnershipAtomicRealizesWalk"))
+              print(label, "rebuilt", len(walks), "walks")
+              assert "Fixtures.Provisional" in built
+              assert len(walks) == (7 if label == "control" else 0)
+          PY
       - uses: actions/upload-artifact@v4
-        if: always() && steps.plan.outputs.mode != 'skip'
+        if: always()
         with:
-          name: ${{ matrix.part }}-logs
+          name: execution-logs
           path: ${{ runner.temp }}/logs
-  order:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    env:
-      PREFIX: trial-1433-${{ github.run_id }}-${{ github.run_attempt }}
-    steps:
-      - name: Create a one-line marker for branch-local key lookups
-        run: echo "trial" > marker
-      - uses: actions/cache/save@v4
-        with:
-          path: marker
-          key: ${{ env.PREFIX }}-main-src1
-      - uses: actions/cache/save@v4
-        with:
-          path: marker
-          key: ${{ env.PREFIX }}-work-w1-src1
-      - uses: actions/cache/save@v4
-        with:
-          path: marker
-          key: ${{ env.PREFIX }}-work-w1-src2
-      - uses: actions/cache/save@v4
-        with:
-          path: marker
-          key: ${{ env.PREFIX }}-work-w10-src3
-      - uses: actions/cache/restore@v4
-        id: main
-        with:
-          path: marker
-          lookup-only: true
-          key: ${{ env.PREFIX }}-main-src1
-          restore-keys: |
-            ${{ env.PREFIX }}-work-w1-src1
-            ${{ env.PREFIX }}-work-w1-
-            ${{ env.PREFIX }}-main-
-      - uses: actions/cache/restore@v4
-        id: first
-        with:
-          path: marker
-          lookup-only: true
-          key: ${{ env.PREFIX }}-main-miss
-          restore-keys: |
-            ${{ env.PREFIX }}-work-w1-src1
-            ${{ env.PREFIX }}-work-w1-
-            ${{ env.PREFIX }}-main-
-      - uses: actions/cache/restore@v4
-        id: latest
-        with:
-          path: marker
-          lookup-only: true
-          key: ${{ env.PREFIX }}-main-src3
-          restore-keys: |
-            ${{ env.PREFIX }}-work-w1-src3
-            ${{ env.PREFIX }}-work-w1-
-            ${{ env.PREFIX }}-main-
-      - uses: actions/cache/restore@v4
-        id: other
-        with:
-          path: marker
-          lookup-only: true
-          key: ${{ env.PREFIX }}-main-src3
-          restore-keys: |
-            ${{ env.PREFIX }}-work-w2-src3
-            ${{ env.PREFIX }}-work-w2-
-            ${{ env.PREFIX }}-main-
-      - uses: actions/cache/restore@v4
-        id: absent
-        with:
-          path: marker
-          lookup-only: true
-          key: ${{ env.PREFIX }}-main-src3
-          restore-keys: |
-            ${{ env.PREFIX }}-main-
-      - name: Check exact, repeated, changed, unrelated and unnamed inputs
-        env:
-          MAIN: ${{ steps.main.outputs.cache-matched-key }}
-          FIRST: ${{ steps.first.outputs.cache-matched-key }}
-          LATEST: ${{ steps.latest.outputs.cache-matched-key }}
-          OTHER: ${{ steps.other.outputs.cache-matched-key }}
-          ABSENT: ${{ steps.absent.outputs.cache-matched-key }}
-        run: |
-          test "$MAIN" = "$PREFIX-main-src1"
-          test "$FIRST" = "$PREFIX-work-w1-src1"
-          test "$LATEST" = "$PREFIX-work-w1-src2"
-          test "$OTHER" = "$PREFIX-main-src1"
-          test "$ABSENT" = "$PREFIX-main-src1"
