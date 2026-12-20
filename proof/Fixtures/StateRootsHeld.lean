@@ -173,7 +173,7 @@ def emptyRange : Lowered :=
         nd [.scopeExit [["v"]]] [5],
         nd [.scopeExit [["h", "view"]]] [6],
         nd [retStatus 0] []] }],
-    facts := [(0, .le 0 0), (0, .leLen 0 (via "v"))] }
+    facts := [(0, .le 0 0), (0, .leLen 0 (via "v")), (0, .leLen 0 ⟨.state "v", []⟩)] }
 
 #eval show IO Unit from throw (IO.userError
   (reprStr (checkOwnership cells emptyRange.pr emptyRange.prog)))
