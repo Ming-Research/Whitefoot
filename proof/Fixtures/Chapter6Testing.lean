@@ -1807,13 +1807,15 @@ private def closingWork (top : String) (wrap : Bool) : Option Nat := do
 
 -- J.see mentions Holder<C> in its signature. The introducing declaration
 -- contributes this dependency even though its own body has no such use.
-private def memberProgram (top : String) (left : String := "C") (right : String := "C") : Program :=
+private def memberProgram (top : String) (left : String := "C") (right : String := "C")
+    (twice : Bool := false) : Program :=
   let holder : DeclView := {
     kind := .struct, name := "Holder", generic := true
     header := { generics := [iGroup] }, site := mainAt 300 306
     fields := [{ name := "value", ty := tyP "u8", site := mainAt 307 312 }] }
   let x : Modules.Param := { name := "x", kind := "&", ty := tyN "Holder" [tyN top] }
-  let see : MemberView := { name := "see", site := mainAt 320 330, sig := { u8FnSig with params := [x] } }
+  let params := if twice then [x, { x with name := "y" }] else [x]
+  let see : MemberView := { name := "see", site := mainAt 320 330, sig := { u8FnSig with params } }
   let j := ifaceView "J" [see] (mainAt 314 315)
   let g : Generic := { name := "J", kind := "interface", group := some (here "J") }
   let f := returnsCall "f" [g] (callW (here "plain") (mainAt 343 348)) 340
@@ -1850,6 +1852,33 @@ private def memberWork (top : String) : Option (Nat × Nat) := do
   let counts := sharedLevels.map memberWork
   unless counts == [1, 2, 3, 4].map (fun n => some (n, 1)) do
     throw (IO.userError s!"FN-6 member substitutions (function, Holder): {repr counts}")
+
+-- Each parameter is read separately. A single completed row alone does
+-- not prevent a structural comparison of the second root against it.
+-- Pointer identity is observed only here, never used to decide FN-6.
+open Kernel.L3 in
+private unsafe def memberLookupHits (top : String) : Option (List Bool) := do
+  let p := memberProgram top (twice := true)
+  guard (accepted p)
+  let (m, file, f) ← definitionOf p (fnOf "f")
+  let [g] := f.header.generics | none
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p m file f
+  let (_, isc) ← Kernel.groupScope sc g
+  let inputs := Discovery.memberInputs FullArguments.read isc
+  let (out, t) := Discovery.renamed (forwards sc 0 g) inputs
+  let isHolder (a : Argument) := match a with
+    | .nominal (.program _ "Holder") [_] => true
+    | _ => false
+  guard (decide (Discovery.members FullArguments.read sc = out ∧ out = inputs))
+  let [key] := (t.map Prod.fst).filter isHolder | none
+  let queries := inputs.filter isHolder
+  guard (decide (queries = [key, key]))
+  return queries.map fun a => ptrEq a key
+
+#eval show IO Unit from do
+  let hits := sharedLevels.map memberLookupHits
+  unless hits == sharedLevels.map (fun _ => some [true, true]) do
+    throw (IO.userError s!"FN-6 member lookup keys sharing the Holder row: {repr hits}")
 
 -- Check the actual renamed tree against independently constructed terms,
 -- including both orders of unequal children and repeated positions.
