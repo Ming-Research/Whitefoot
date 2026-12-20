@@ -231,7 +231,7 @@ private theorem differentRuns {start m n : Machine P} {y z w : StrandId}
   have h := ov_apart_of_covers apart ca cd
   simpa only [Place.overlaps, Bool.or_comm] using h
 
-private theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
+theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
     (record : m.trace[i]? = some e) (kind : e.kind = .access a)
     (ord : OrdinaryRoot a.place.root)
     (live : ∀ o, a.place.root = .state o → ∃ ob, m.obj? o = some ob ∧ ob.live = true) :
@@ -471,4 +471,3 @@ theorem memberOrdinaryPlaces : MemberOrdinaryPlaces := by
     fun b ids _ wait => pending facts path hist b ids wait⟩
 
 end Kernel
-

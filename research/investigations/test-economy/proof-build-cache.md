@@ -856,3 +856,23 @@ with `runner=github`, `work=505`, `checks=["proof"]` and distinct call names.
 Use the two commits above in order. In `gh run view RUN --log` compare the
 matched key, modules to rebuild and the seconds on the `END proof-build` lines.
 The second build should have no changed modules and run all six stages.
+
+## The build's time limit in the fast check (item 1522)
+
+The fast check's `proof` step stopped every stage at 900 s (`WHITEFOOT_CHECK_TIMEOUT`) in a job of 20 minutes.
+A broad rebuild of a change below the models' common imports (550 or more of about 590 modules)
+was stopped at 900 s with exit 124 and no failed module on AMD EPYC 7763 hosts
+(runs 50476219879, 50477841068, 50482162835, 50484826454, 50491354056), and took 617 to 801 s on other CPU models
+(runs 50486238120, 50479465332, 50487397716, 50496416037, 50497632470), 882 s on one commit
+and 902.099 s in the run 50495492059, which the limit stopped.
+Those runs are the reports of the work's observations; the engine's records of the fast check's `proof` job
+(4,332 rows, queried on 2026-12-19) show that the 15 longest jobs, 1,028 to 1,079 s, all failed in the step `proof`:
+a build stopped at 900 s leaves 128 to 179 s for the rest of the job: checkout, toolchain install, cache restore,
+the other stages and the upload (a reading of those totals, not a timing of each step).
+The 2,526 recorded `Test results` jobs took at most 47 s after at most 63 s of queue.
+
+The build stage's limit is now 1,260 s (21 minutes) in the fast check, the other five stages keep 900 s, and the job
+has 24 minutes. A build that uses its whole limit then leaves 3 minutes for the rest of the job, about the 128 to
+179 s seen. `proof.yml` sets no `WHITEFOOT_CHECK_TIMEOUT`, so its stages keep `run-check.pl`'s 1,800 s in a job of
+30 minutes, and it is unchanged. A job that runs its whole 24 minutes, followed by the `Test results` job (up to 47 s after up to 63 s of queue),
+can pass the engine's 25-minute limit for the whole request; only a build that is close to its own limit does that.
