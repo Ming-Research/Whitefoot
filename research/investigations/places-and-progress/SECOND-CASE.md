@@ -523,6 +523,19 @@ It covers source functions and operations whose declarations require
 proofs. The rebinding guard requires an incomplete projection naming
 `fill` at `main [5]`. This gives no REL-6 verdict for that source.
 
+[Fast proof run 50556573325](https://github.com/Ming-Research/Whitefoot/actions/runs/50556573325/job/155997227557)
+on `50fd6cace` checked the rebound-count source through the fixture's
+ordinary symbolic projection. The regression expected a `fill`
+continuation at `main [5]` and a semantic rejection of requirement 0 at
+`[5].0 call`. It found no `fill` continuation and no rejection, and
+`missingCalls` identified both `fill` at `main [5]` and the following
+`total` at `main [6]`. The call edge requires the acts for every actual
+argument. For `p^`, `placeActs` asks `referentAt` for a root, and that
+lookup declines any holder assigned anywhere in the function. The
+argument therefore has no acts and the call edge is absent, which also
+cuts off the following statement. The check of the callee's requirement
+has no continuation to visit.
+
 ### Control flow and the targets of call writes
 
 In [proof run 49778117870](https://github.com/Ming-Research/Whitefoot/actions/runs/49778117870/job/153353980401)
