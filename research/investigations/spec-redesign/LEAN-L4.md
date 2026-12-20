@@ -6760,6 +6760,21 @@ the exit, after both releases and before the end of life. It is false at
 the machine after the end of life, where the strand's `holding` still names
 the object.
 
+The [proof check on `77e8e8745`](https://github.com/Ming-Research/Whitefoot/actions/runs/50619393113)
+passed all of this. Its `#standard_axioms_only` covers `firstAtomic_realizes`,
+`firstAtomic_premises`, `realizes_of_walk`, `statementObjectsLive_of_walk`
+and `statementObjectsLiveB_iff`. The instance check's extra kernel time is
+not isolated. The [check before it](https://github.com/Ming-Research/Whitefoot/actions/runs/50618322668)
+rebuilt 501 of 678 modules, because `Realizes.lean` changed. It built the
+six subtree files with the new test in 26, 35, 32, 35, 35 and 41 s, side by
+side on 4 processors, and `OwnershipAtomicRealizes.lean` in 11 s. That run
+stopped at a proof that projects the second case's test and that the next
+commit fixed. No log available to this work times those files without the
+test under the same conditions. The probe under
+[the walk's kernel time](#the-walks-kernel-time-what-the-probe-gave)
+measured kernel time alone, one theorem after another in one process, so its
+17 to 20 s per file is no baseline for these build times.
+
 ### The pending step's proof after the premise
 
 The proof is the second of two parts. It starts once the liveness premise
