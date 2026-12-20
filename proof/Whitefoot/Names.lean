@@ -636,7 +636,7 @@ def type6Inventory (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModI
   let inv := Modules.inventory p m
   let decls := inv.map (·.2)
   let tops := (indexed decls).filterMap fun (k, d) => topCondition pr l3 (decls.take k) d
-  let owned := decls.flatMap (recordLocalFaults pr l3 decls)
+  let owned := (moduleDecls p m).flatMap fun x => recordLocalFaults pr l3 decls x.2
   tops ++ owned
 
 /-! ## Roles and events -/

@@ -764,11 +764,12 @@ def instantProgram : Program :=
 #guard
   let inv := Inventory.ofProgram fixtureParams extraVariant instantProgram
   let cp := constProgramOf fixtureParams extraVariant instantProgram inv rootMod []
-  -- The declared type still maps to the host row. An enum name alone
+  -- The declared type belongs to the package. An enum name alone
   -- selects no constructor, so its complete item cannot yield a value.
   (cp.items.any fun i => i.name == "stamp" &&
     match i.ty, i.value with
-    | .named (.host "std::time::Instant") _ _, .unresolved ["ticks"] [.num 0 _] => true
+    | .named (.program m "Instant") _ _, .unresolved ["ticks"] [.num 0 _] =>
+      m == ⟨[], ["time"]⟩
     | _, _ => false) &&
   !(judgeConst2 inv cp).accepts && !(evalConsts inv cp.visible cp.items).any (·.1 == "stamp")
 #guard
@@ -895,9 +896,9 @@ private def processNames : Program :=
 private def hostRef : DeclRef := .decl ⟨stdDir, ["process"]⟩ "ExitStatus"
 private def joinedRef : DeclRef := .decl ⟨stdDir, []⟩ "process::ExitStatus"
 
-#guard DeclId.ofRef hostRef == .host "std::process::ExitStatus"
-#guard (DeclId.ofRef hostRef).toRef stdDir == hostRef
-#guard (DeclId.ofRef joinedRef).toRef stdDir == joinedRef
+#guard DeclId.ofRef stdDir hostRef == .host "std::process::ExitStatus"
+#guard (DeclId.ofRef stdDir hostRef).toRef stdDir == hostRef
+#guard (DeclId.ofRef stdDir joinedRef).toRef stdDir == joinedRef
 
 end InventoryInputs
 

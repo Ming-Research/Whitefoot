@@ -176,7 +176,8 @@ private theorem foreign_keys (name : String) (ok : constName name = true)
       | _ => none) := by
   have foreign (n : ModId) (k : String) : (DeclRef.decl n k).text ≠ name := by
     have colon : ':' ∈ (DeclRef.decl n k).text.toList := by
-      simp [Modules.DeclRef.text, String.toList_append, show ':' ∈ (toString ":").toList by decide]
+      simp [Modules.DeclRef.text, Modules.declarationKey, String.toList_append,
+        show (":").toList = [':'] by rfl]
     have noColon : ':' ∉ name.toList := by simpa [constName] using ok
     intro same
     exact noColon (same ▸ colon)

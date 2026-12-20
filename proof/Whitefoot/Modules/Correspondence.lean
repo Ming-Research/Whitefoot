@@ -47,8 +47,22 @@ structure NSig where
   clauses : List NClause
   deriving Repr, BEq, DecidableEq
 
+/-- Each element starts with '+', and '.' ends the list. The element
+reader consumes its own data, including any occurrences of those marks. -/
+def frame {α : Type} (write : α → List Char → List Char) : List α → List Char → List Char
+  | [], tail => '.' :: tail
+  | x :: xs, tail => '+' :: write x (frame write xs tail)
+
+def component (s : String) : List Char → List Char := frame List.cons s.toList
+
+/-- The package and module each occupy a complete frame. The declaration
+name takes the remainder. The leading colon separates program keys from
+the fixed types and from unqualified identifiers. -/
+def declarationKey (m : ModId) (name : String) : String :=
+  ":" ++ String.ofList (frame component m.pkg (frame component m.path name.toList))
+
 def DeclRef.text : DeclRef → String
-  | .decl n name => s!"{n.pkg}:{n.text}::{name}"
+  | .decl n name => declarationKey n name
   | .prel name => s!"prelude::{name}"
 
 def DeclRef.name : DeclRef → String

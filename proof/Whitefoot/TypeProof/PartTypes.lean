@@ -1,6 +1,7 @@
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.Chapter6Statements
+import Whitefoot.Modules.Selection
 
 /-! # Finiteness of owned part types
 
@@ -312,13 +313,17 @@ private theorem nominal_iff (d : DeclView) :
 theorem nominal_source {d : DeclView} {file : FileId} :
     (m, file, d) ∈ p.nominals ↔
       m ∈ p.unitModules ∧ (file, d) ∈ moduleDecls p m ∧ (d.kind = .struct ∨ d.kind = .enum) := by
-  simp only [Modules.Program.nominals, moduleDecls, List.mem_flatMap, List.mem_map,
-    List.mem_filter, nominal_iff, Prod.mk.injEq]
+  unfold Modules.Program.nominals
   constructor
-  · rintro ⟨_, hm, _, hf, _, ⟨hd, kind⟩, rfl, rfl, rfl⟩
-    exact ⟨hm, ⟨_, hf, _, hd, rfl, rfl⟩, kind⟩
-  · rintro ⟨hm, ⟨_, hf, _, hd, rfl, rfl⟩, kind⟩
-    exact ⟨_, hm, _, hf, _, ⟨hd, kind⟩, rfl, rfl, rfl⟩
+  · intro h
+    obtain ⟨_, hm, mem⟩ := List.mem_flatMap.mp h
+    obtain ⟨_, hx, eq⟩ := List.mem_map.mp mem
+    cases eq
+    exact ⟨List.mem_eraseDups.mp hm, (List.mem_filter.mp hx).1,
+      (nominal_iff _).mp (List.mem_filter.mp hx).2⟩
+  · rintro ⟨hm, mem, kind⟩
+    exact List.mem_flatMap.mpr ⟨m, List.mem_eraseDups.mpr hm,
+      List.mem_map.mpr ⟨(file, d), List.mem_filter.mpr ⟨mem, (nominal_iff d).mpr kind⟩, rfl⟩⟩
 
 private theorem scope_nominal {file : FileId} {d : DeclView} (hm : m ∈ p.unitModules)
     (hd : (file, d) ∈ moduleDecls p m) (kind : Nominal d) :
@@ -334,7 +339,7 @@ theorem scope_of_demand {a : Argument} {d : NominalDemand} (h : Demands pr l3 p 
 
 private theorem program_source {d : Decl}
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
-    DeclId.ofRef (.decl m name) = .program m name ∧ m ∈ p.unitModules ∧
+    DeclId.ofRef p.stdRoot (.decl m name) = .program m name ∧ m ∈ p.unitModules ∧
       ∃ sc, ScopeOf pr l3 p (.decl m name) sc ∧ Nominal sc.d ∧ d = elaborate sc sc.d := by
   have mem := find_mem found
   rw [Inventory.ofProgram] at mem
@@ -345,8 +350,8 @@ private theorem program_source {d : Decl}
     contradiction
   · obtain ⟨⟨n, file, decl⟩, hd, eq⟩ := List.mem_filterMap.mp own
     obtain ⟨hm, source, kind⟩ := nominal_source.mp hd
-    have ref : DeclId.ofRef (.decl n decl.name) = .program n decl.name ∨
-        ∃ s, DeclId.ofRef (.decl n decl.name) = .host s := by
+    have ref : DeclId.ofRef p.stdRoot (.decl n decl.name) = .program n decl.name ∨
+        ∃ s, DeclId.ofRef p.stdRoot (.decl n decl.name) = .host s := by
       simp only [DeclId.ofRef]
       split
       · right
