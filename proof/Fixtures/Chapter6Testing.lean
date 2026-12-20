@@ -2844,6 +2844,40 @@ private def sharedConstChain (closed : Bool) : NameScope × DeclView :=
   namedConstInt sc (.decl rootMod "a") first == none &&
     namedConstValue sc 100 (.decl rootMod "a") first == none
 
+-- A const position is followed through bindings by its place. B = I<C>
+-- passes each of its six places to the same place of C. C = J<5, B> has
+-- 5 first and passes each later place to B one place lower. From B's last
+-- place the chain alternates between B and C and reaches the 5 after
+-- twelve reads, more than the program's eight keys. A chain reads each
+-- binding once, so the cycle has no value at either fuel. Without C's
+-- reference to B the chain ends at C at both fuels.
+private def bindingPair (cyclic : Bool) : NameScope :=
+  let width := 6
+  let consts := fun (pre : String) (n : Nat) =>
+    (List.range n).map fun i => ({ kind := "const", name := s!"{pre}{i}", ty := tyP "u64" } : Generic)
+  let five : TyW := [.const { left := .num 5 }]
+  let seven : TyW := [.const { left := .num 7 }]
+  let i := ifaceView "I" [] (cat 0 9) (consts "a" width)
+  let j := ifaceView "J" [] (cat 10 19) (consts "b" (width + 1))
+  let b := bindingView "B" "I" [tyN "C"] [] (cat 20 29)
+  let c := bindingView "C" "J" (five :: if cyclic then [tyN "B"] else List.replicate width seven) [] (cat 30 39)
+  let p := constructed [.decl i, .decl j, .decl b, .decl c]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
+
+#guard
+  let sc := bindingPair true
+  let n := Kernel.L3.FullArguments.bound sc.p
+  n < 12 && (bindingConst n sc 5).isNone && (bindingConst 100 sc 5).isNone
+
+#guard
+  let sc := bindingPair false
+  let n := Kernel.L3.FullArguments.bound sc.p
+  let read := fun fuel j => (bindingConst fuel sc j).map fun x => (x.1.d.name, x.2.2)
+  let five : ConstW := { left := .num 5 }
+  let seven : ConstW := { left := .num 7 }
+  read n 5 == some ("C", seven) && read 100 5 == some ("C", seven) &&
+    read n 0 == some ("C", five) && read 100 0 == some ("C", five)
+
 -- The other consumers of the same binding paths need all eight visits too.
 -- Interface lookup checks A's complete application before selecting a member.
 #guard

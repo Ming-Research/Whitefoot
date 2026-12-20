@@ -84,16 +84,28 @@ def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : 
     (acc.1 + it.length, constItemSteps sc pt acc.1 it :: acc.2)) (start, [])
   parts.2.reverse.flatten
 
-/-- Follow one position. FN-3 condition 7 rejects repeated bindings.
-Each step on an acyclic path uses a distinct module-qualified key. -/
-def bindingConst : Nat → NameScope → Nat → Option (NameScope × Nat × ConstW)
-  | 0, _, _ => none
-  | fuel + 1, src, j => do
+/-- Follow one position, reading each binding scope at most once. `seen`
+holds the keys of the scopes already read on this chain. A position can
+lead back to a binding at another position, so without `seen` a cyclic
+chain could still end, and only at a fuel larger than the program's key
+count. With it a chain reads distinct keys, so its result is the same at
+every fuel from `FullArguments.bound`. An accepted program repeats none:
+FN-3 condition 7 rejects a cycle within a module, and the module graph is
+acyclic across modules. -/
+def bindingConstFrom : Nat → List L3.FullArguments.Key → NameScope → Nat →
+    Option (NameScope × Nat × ConstW)
+  | 0, _, _, _ => none
+  | fuel + 1, seen, src, j =>
+    if L3.FullArguments.key src ∈ seen then none else do
     let (_, args) ← src.d.bindsTo
     match (constSteps src none 1 args)[j]? with
     | some (.direct tok c) => return (src, tok, c)
-    | some (.binding _ next k) => bindingConst fuel next k
+    | some (.binding _ next k) => bindingConstFrom fuel (L3.FullArguments.key src :: seen) next k
     | _ => none
+
+/-- Follow one position from a chain that has read no binding yet. -/
+def bindingConst (fuel : Nat) (src : NameScope) (j : Nat) : Option (NameScope × Nat × ConstW) :=
+  bindingConstFrom fuel [] src j
 
 /-- The application and final header position identify one check. The
 expression may have been written in another module. Keep its origin
