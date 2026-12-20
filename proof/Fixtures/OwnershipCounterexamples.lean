@@ -5901,6 +5901,21 @@ def onlyNodeFormation (L : Lowered) (missed : List String := []) : Bool :=
 -- a `u64` binding too.
 #eval expectEq "a displaced temporary without a field type"
   (premisesMissed (displacedField "u64"), unformedNodes (displacedField "u64")) (["callsTyped"], [(0, 0)])
+
+/-- The assignment's root has no declaration. The typed edit check runs
+only on a successful row, so it cannot supply the missing formation fact. -/
+private def displacedUndeclared : Lowered :=
+  { prog := [{ nodes := [
+      nd [.assign (at_ "parcel" [.field 0]) (.leaf (lit (u 1)))] [1],
+      nd [retStatus 0] []] }] }
+
+#eval expectEq "the displaced field of an undeclared binding"
+  (let L := displacedUndeclared
+   let r := checkRun L
+   (onlyNodeFormation L && L.prog.all Body.atomicsFormed,
+    unformedNodes L, r.stuck L, realizedThroughout r))
+  (true, [(0, 0)], true, true)
+
 #eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
   (some "function 0 node 0: what it leaves")
 
