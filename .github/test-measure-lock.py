@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the workflow reservation on hosted Linux with real scopes and checks."""
 
-from contextlib import ExitStack, redirect_stderr
+from contextlib import ExitStack, contextmanager, redirect_stderr
 import errno
 import importlib.util
 import io
@@ -407,6 +407,19 @@ esac
                             "parent": guard.directory_identity(scope.parent)}}
         return guard, record, scope
 
+    @contextmanager
+    def substitute_parent(self, parent, other):
+        saved = self.root / "saved"
+        parent.rename(saved)
+        try:
+            other.rename(parent)
+            try:
+                yield
+            finally:
+                parent.rename(other)
+        finally:
+            saved.rename(parent)
+
     def test_population_read_uses_the_verified_scope(self):
         guard, record, scope = self.scope_fixture(1)
         events = scope / "cgroup.events"
@@ -414,23 +427,54 @@ esac
         other = self.root / "other"
         (other / scope.name).mkdir(parents=True)
         (other / scope.name / events.name).write_text("populated 0\n")
-        saved = self.root / "saved"
         open_file = io.open
+        substitutions = []
 
         def open_during_substitution(path, *args, **kwargs):
             if path != events:
                 return open_file(path, *args, **kwargs)
-            parent.rename(saved)
-            other.rename(parent)
-            try:
+            with self.substitute_parent(parent, other):
+                substitutions.append(path)
                 return open_file(path, *args, **kwargs)
-            finally:
-                parent.rename(other)
-                saved.rename(parent)
 
         with patch.object(io, "open", open_during_substitution):
             with self.assertRaisesRegex(guard.Refusal, "live processes"):
                 guard.drained(record)
+        self.assertEqual(substitutions, [events])
+
+    def test_missing_scope_lookup_uses_the_verified_parent(self):
+        guard, record, scope = self.scope_fixture(1)
+        events = scope / "cgroup.events"
+        other = self.root / "other"
+        other.mkdir()
+        open_file = io.open
+        reads = []
+        substitutions = []
+
+        def unavailable(path, *args, **kwargs):
+            if path == events:
+                reads.append(path)
+                raise OSError(errno.ENODEV, "injected population error")
+            return open_file(path, *args, **kwargs)
+
+        def substitute_on_lookup(lookup):
+            def inspect(path, *args, **kwargs):
+                if not reads or path not in (scope.name, scope, str(scope)):
+                    return lookup(path, *args, **kwargs)
+                with self.substitute_parent(scope.parent, other):
+                    substitutions.append(path)
+                    return lookup(path, *args, **kwargs)
+            return inspect
+
+        with (
+            patch.object(io, "open", unavailable),
+            patch.object(os, "stat", substitute_on_lookup(os.stat)),
+            patch.object(os, "lstat", substitute_on_lookup(os.lstat)),
+        ):
+            with self.assertRaisesRegex(guard.Refusal, "injected population error"):
+                guard.drained(record)
+        self.assertEqual(reads, [events])
+        self.assertEqual(len(substitutions), 1)
 
     def test_drain_requires_positive_evidence(self):
         guard, record, scope = self.scope_fixture(0)
@@ -622,8 +666,9 @@ esac
         guard = load_guard()
         self.assert_status(self.guard("sh", "-c", "exit 42"), 42, "released")
         inject = """
-from contextlib import contextmanager
-import errno, runpy, sys
+from contextlib import ExitStack, contextmanager
+import errno, io, runpy, sys
+from pathlib import Path
 from unittest.mock import patch
 
 guard = runpy.run_path(sys.argv[1])
@@ -637,6 +682,16 @@ def fail_published_read(lock, state):
         raise OSError(errno.EIO, 'injected I/O failure')
     return guard['read_lock'](lock, state)
 
+open_file = io.open
+
+def open_population_file(path, *args, **kwargs):
+    stream = open_file(path, *args, **kwargs)
+    if isinstance(path, Path) and path.name == 'cgroup.events':
+        def fail_population_read():
+            raise OSError(errno.EIO, 'injected I/O failure')
+        stream.read = fail_population_read
+    return stream
+
 @contextmanager
 def fail_on_exit(lock):
     with guard['transitions'](lock) as state:
@@ -647,18 +702,28 @@ target, fault = {
     'read': ('read_lock', fail_published_read),
     'leave': ('transitions', fail_on_exit),
 }.get(method, (method, fail))
-with patch.dict(guard['run'].__globals__, {target: fault}):
-    raise SystemExit(guard['main'](['run', 'prepare', 'sh', '-c', f'exit {status}']))
+with ExitStack() as controls:
+    if method == 'population':
+        controls.enter_context(patch.object(io, 'open', open_population_file))
+        command = [sys.executable, '-IB', 'hold-population.py', status]
+    else:
+        controls.enter_context(patch.dict(guard['run'].__globals__, {target: fault}))
+        command = ['sh', '-c', f'exit {status}']
+    raise SystemExit(guard['main'](['run', 'prepare', *command]))
 """
         cases = (("read", "read reservation", 42, "release refused", True),
                  ("transitions", "enter transition", 0, "retained", True),
-                 ("drained", "inspect cgroup", 42, "retained", True),
+                 ("population", "inspect cgroup", 42, "retained", True),
                  ("retire", "retire reservation", 0, "retained", True),
                  ("retire_record", "clean detached reservation", 42, "release cleanup failed", False),
                  ("leave", "leave transition", 0, "release cleanup failed", False))
         for method, operation, status, event, linked in cases:
             with self.subTest(operation=operation):
-                result = self.invoke(*PYTHON, "-c", inject, str(GUARD), method, str(status))
+                command = [*PYTHON, "-c", inject, str(GUARD), method, str(status)]
+                if method == "population":
+                    result = self.invoke_with_population_writer(*command)
+                else:
+                    result = self.invoke(*command)
                 had_link = self.lock.is_symlink()
                 detached = (guard.state_directory(self.lock) / "active").is_dir()
                 self.assert_status(self.guard("true"), 0, "recovered" if had_link or detached else "released")
@@ -669,8 +734,14 @@ with patch.dict(guard['run'].__globals__, {target: fault}):
                 self.assertEqual(failure["id"], acquired["id"])
                 self.assertEqual(failure["phase"], "prepare")
                 self.assertEqual(failure["operation"], operation)
-                error = errno.EIO if method == "read" else errno.ENODEV
-                self.assertEqual(failure["reason"], f"[Errno {error}] injected I/O failure")
+                if method == "population":
+                    scope = guard.scope_path(guard.scope_name(acquired["id"]), acquired["scope"]["path"])
+                    events = scope / "cgroup.events"
+                    self.assertEqual(failure["reason"],
+                                     f"[Errno {errno.EIO}] read cgroup population: injected I/O failure: {str(events)!r}")
+                else:
+                    error = errno.EIO if method == "read" else errno.ENODEV
+                    self.assertEqual(failure["reason"], f"[Errno {error}] injected I/O failure")
 
         result = self.invoke(*PYTHON, "-c", inject, str(GUARD), "read", "42")
         old = json.loads((self.lock / "measurement.json").read_text())
@@ -687,6 +758,40 @@ with patch.dict(guard['run'].__globals__, {target: fault}):
         [failure] = self.guard_events(output.getvalue(), "release cleanup failed")
         self.assertEqual(failure["id"], old["id"])
         self.assertEqual(failure["operation"], "clean detached reservation")
+
+    def invoke_with_population_writer(self, *command):
+        # Keep a descendant in the scope after the payload returns its status.
+        helper = self.root / "hold-population.py"
+        helper.write_text("""
+from pathlib import Path
+import subprocess, sys, time
+
+if len(sys.argv) == 1:
+    for _ in range(500):
+        if Path('population-writer.stop').exists():
+            break
+        time.sleep(0.02)
+else:
+    writer = subprocess.Popen([sys.executable, '-IB', __file__], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    Path('population-writer.pid').write_text(str(writer.pid))
+    raise SystemExit(int(sys.argv[1]))
+""")
+        pid_file = self.root / "population-writer.pid"
+        stop_file = self.root / "population-writer.stop"
+        fd = None
+        try:
+            result = self.invoke(*command)
+            self.assertTrue(pid_file.is_file(), result.stdout)
+            fd = os.pidfd_open(int(pid_file.read_text()))
+            return result
+        finally:
+            stop_file.touch()
+            if fd is not None:
+                try:
+                    self.assertTrue(select.select([fd], [], [], 5)[0], "population writer did not exit")
+                finally:
+                    os.close(fd)
 
     def guard_events(self, output, event):
         prefix = f"measure-lock: {event} {self.lock} "
