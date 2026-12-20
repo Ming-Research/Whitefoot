@@ -6560,7 +6560,7 @@ and #1071's `StateRootsHeld` are on main. Its obligations follow.
    * A discarded result and a retirement leave the acting strand with no
      frame.
    Each case uses one lemma for the store and trace after a consumption
-   (item 5 of the list above). The waiting frames take
+   (item 5 of the obligations under [block E's proofs](#block-es-proofs)). The waiting frames take
    `suspendedAgree_valuedAt` and the top frame `frameAgrees_of_capturesKept`.
    No case assumes agreement at an earlier machine.
 4. `theorems.txt` keeps `OwedStepAgrees` open, with a comment naming the
