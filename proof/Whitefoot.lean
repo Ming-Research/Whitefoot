@@ -372,6 +372,7 @@ import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
+import Whitefoot.OwnProofs.PendingObjectsEnded
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallSteps
