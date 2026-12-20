@@ -35,7 +35,7 @@ private theorem nonbinding (d : DeclView) {i : Nat} (h : (bindingHeader d).lengt
       List.length_nil] at h
     exact .inl (by omega)
 
-private theorem header_at (mem : row ∈ headerTypes d) :
+theorem header_at (mem : row ∈ headerTypes d) :
     ∃ i, d.constRoots[i]? = some row ∧ d.isTypeRoot i = true ∧ (i ≠ 0 ∨ d.bindsTo = none) := by
   obtain ⟨j, get⟩ := List.mem_iff_getElem?.mp mem
   let i := (bindingHeader d).length + j

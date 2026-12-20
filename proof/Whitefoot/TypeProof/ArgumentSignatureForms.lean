@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentChildren
+import Whitefoot.TypeProof.ArgumentRoots
 
 /-! # TYPE-8 inside function signatures
 
@@ -133,5 +134,34 @@ theorem Clean.signature (h : Clean sc) {p : Modules.Param} {result : Bool}
     (root := sc.d.constHeaderPrefix.length + j) (parent := parent) (tok := 1)
     (tail := []) (fuel := ws.flatten.length) each hv (by rw [original]) (by rw [original]; exact nested)
   exact SignatureForms.excludes inside (each v hv) enough valid
+
+/-- All header rows forbid a run below the outer token. Parameter,
+result and field checks operate on the elaborated type. A signature
+also needs the original path, because it reports at the child site. -/
+theorem Clean.header_arguments (h : Clean sc) (mem : (none, w, parent) ∈ headerTypes sc.d)
+    {t : Ty} (read : elabTy sc none parent w = .ok t) (path : NestedRun sc w) :
+    argumentForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t = [] := by
+  simp only [headerTypes, List.mem_append] at mem
+  rcases mem with (((parameters | signatures) | fields) | constant)
+  · obtain ⟨p, hp, eq⟩ := List.mem_map.mp parameters
+    cases eq
+    exact TypingState.parameter_forms h.types hp read
+  · obtain ⟨⟨site, p, result⟩, hp, eq⟩ := List.mem_map.mp signatures
+    cases eq
+    exact Classical.byContradiction fun bad => h.signature hp read bad path
+  · obtain ⟨f, hf, eq⟩ := List.mem_map.mp fields
+    cases eq
+    have placed := TypingState.field_forms h.types hf read
+    exact Classical.byContradiction fun bad =>
+      Unrepresented.unplaced (.inr bad) placed
+  · split at constant
+    · contradiction
+    rename_i nonempty
+    cases List.mem_singleton.mp constant
+    have all := h.forms
+    simp only [writtenType8Faults, List.append_eq_nil_iff] at all
+    have ok := all.2
+    simp only [nonempty, ↓reduceIte, read, List.map_eq_nil_iff] at ok
+    exact TypingState.arguments_of_type8 ok
 
 end Kernel.L3.ArgumentExpansion
