@@ -2827,7 +2827,7 @@ theorem foldl_addFact_keeps {α : Type} {g : State σ → α → State σ}
 
 theorem addValue_roots (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
     (st.addValue name v ty).roots = st.roots := by
-  simp only [State.addValue]
+  simp only [State.addValue, State.addTypeFacts]
   split
   · rfl
   · rw [foldl_preserves State.roots, addNode_roots]
@@ -2837,7 +2837,7 @@ theorem addValue_roots (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
 
 theorem addValue_aliases (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
     (st.addValue name v ty).aliases = st.aliases := by
-  simp only [State.addValue]
+  simp only [State.addValue, State.addTypeFacts]
   split
   · rfl
   · rw [foldl_preserves State.aliases, addNode_aliases]
@@ -2847,7 +2847,7 @@ theorem addValue_aliases (st : State σ) (name : String) (v : SVal) (ty : σ.Ty)
 
 theorem addValue_nodes (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
     (st.addValue name v ty).nodes = (st.addNode name (.val v) ty).nodes := by
-  simp only [State.addValue]
+  simp only [State.addValue, State.addTypeFacts]
   split
   · rename_i h
     rw [addNode_of_has st name _ ty h]
@@ -2876,7 +2876,7 @@ theorem addValue_keeps (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) :
     (∀ n ∈ st.nodes, n ∈ (st.addValue name v ty).nodes) ∧
       ∀ f ∈ st.facts, f ∈ (st.addValue name v ty).facts := by
   refine ⟨fun n hn => by rw [addValue_nodes]; exact addNode_keeps st name _ ty n hn, fun f hf => ?_⟩
-  simp only [State.addValue]
+  simp only [State.addValue, State.addTypeFacts]
   split
   · exact hf
   · apply foldl_addFact_keeps

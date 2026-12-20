@@ -564,7 +564,9 @@ edges, and the interval theory could not open the versions produced by
 `set q^ = 4_u64`.
 
 Repeated reads now share a value when their selectors, versions and
-paths agree. For each target, interval derivation follows a conditional
+paths agree. Each read publishes the type facts at its own point, so a
+read after a join can reuse a value first read on one input. For each
+target, interval derivation follows a conditional
 version when the target determines its input and obtains a written value
 at the same path. The fixture checks both calls and the corresponding
 rejections after storing 5. Each rejection checks that a bound on

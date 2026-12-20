@@ -32,12 +32,14 @@ namespace State
 variable {σ : StateSetting}
 
 -- spec STATE-2 6cf37f4ca4a68aec
+/-- Publish the type facts at this read, which may name an older value. -/
+def addTypeFacts (st : State σ) (site value : String) (ty : σ.Ty) : State σ :=
+  (typeFacts σ value ty).zipIdx.foldl (fun st (s, i) => st.addFact s!"{site}:type{i}" [] s .type) st
+
 /-- A value enters the state where it is read, with its type's facts. -/
 def addValue (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) : State σ :=
   if st.has name then st
-  else
-    let st := st.addNode name (.val v) ty
-    (typeFacts σ name ty).zipIdx.foldl (fun st (s, i) => st.addFact s!"{name}:type{i}" [] s .type) st
+  else (st.addNode name (.val v) ty).addTypeFacts name name ty
 
 -- spec STATE-3 18d539ec46601c5f
 -- spec STATE-3 9527736e58931a98
@@ -1100,10 +1102,9 @@ def readThrough (st : State σ) (name ref : String) (path : SPath) : State σ :=
       r.version == s.version && r.path == s.path &&
         r.target.cond == s.target.cond && r.target.choice == s.target.choice
     if let some older := st.nodes.find? (fun n => match n.kind with
-      | .val (.refRead rs) => reads.length == rs.length &&
-        (reads.zip rs).all (fun (r, s) => sameReads r s) && σ.sameTy ty n.ty
+      | .val (.refRead rs) => listSame sameReads reads rs && σ.sameTy ty n.ty
       | _ => false) then
-      return st.alias name older.name
+      return (st.alias name older.name).addTypeFacts name older.name ty
     return st.addValue name (.refRead reads) ty
   else st
 
