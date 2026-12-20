@@ -1,0 +1,16 @@
+name: tmp-carry-observations
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  observations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the carried invariant observations
+        run: bash .github/test-carry-observations.sh research/experiments/carried-invariants
