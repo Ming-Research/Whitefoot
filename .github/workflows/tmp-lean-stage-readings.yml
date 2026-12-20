@@ -24,7 +24,7 @@ jobs:
           import json, re, subprocess, sys, os, time
           repo = os.environ["GITHUB_REPOSITORY"]
           SINCE = "2026-12-19T12:00:00Z"
-          FAST_LIMIT = 330
+          FAST_LIMIT = 420
           ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
           def gh(*args):
@@ -46,7 +46,7 @@ jobs:
           def runs_of(workflow, limit):
               out = gh("--method", "GET", "--paginate", f"repos/{repo}/actions/workflows/{workflow}/runs",
                        "-f", "per_page=100", "-f", "status=completed", "-f", f"created=>={SINCE}",
-                       "--jq", ".workflow_runs[] | {id, head_sha, run_attempt, conclusion, created_at, event} | tojson")
+                       "--jq", ".workflow_runs[] | {id, head_sha, run_attempt, conclusion, created_at, event, display_title} | tojson")
               rows = [json.loads(l) for l in (out or "").splitlines() if l.strip()]
               rows = [r for r in rows if r["conclusion"] in ("success", "failure")]
               print(f"## {workflow}: {len(rows)} finished runs since {SINCE}, reading the newest {min(limit, len(rows))}")
@@ -56,7 +56,9 @@ jobs:
           BUDGET = re.compile(r"== BUDGET (\S+): ([0-9.]+) s of (\d+) s \(([^)]*)\)")
           OVER = re.compile(r"== OVER BUDGET: [^:]*: (\S+) took ([0-9.]+) s, over its (\d+) s")
           REBUILD = re.compile(r"proof-check: (\d+) of (\d+) modules to rebuild \((\d+) changed")
-          ESTIMATE = re.compile(r"proof-check: estimated rebuild ([0-9.]+) s of ([0-9.]+) s \(([^)]*)\); (.*)$")
+          ESTIMATE = re.compile(r"proof-check: estimated rebuild ([0-9.]+) s of ([0-9.]+) s \(([^)]*)\); ([^\n]*)")
+          CACHE = re.compile(r"Cache restored from key: (\S+)")
+          NOTE = re.compile(r"proof-check: (using module count only[^\n]*|the kept directory has no record[^\n]*)")
           BUILT = re.compile(r"(?:Built|Replayed) ([A-Za-z0-9_.]+)(?: \(([0-9.]+)(ms|s)\))?")
           MODEL = re.compile(r"model name\s*:\s*(.+)")
 
@@ -72,6 +74,8 @@ jobs:
                   budgets.setdefault(m[1], (m[3], "over"))
               rb = REBUILD.search(text)
               es = ESTIMATE.search(text)
+              ck = CACHE.search(text)
+              nt = NOTE.search(text)
               mem = [l.split(" ", 1)[1][:160] for l in text.splitlines()
                      if re.search(r"memory limit|limit was reached|peak|oom|Killed|no memory limit", l, re.I)
                      and "proof-check" in l]
@@ -90,7 +94,8 @@ jobs:
                           cpu=cpu, label=label, seconds=b[1], exit=b[2],
                           budget=budgets.get(label, ("?", "?"))[0],
                           rebuild=f"{rb[1]}/{rb[2]}" if rb else "-", changed=rb[3] if rb else "-",
-                          estimate=f"{es[1]}/{es[2]}" if es else "-", reason=es[4] if es else "-",
+                          estimate=f"{es[1]}/{es[2]}" if es else "-", reason=(es[4] if es else (nt[1][:60] if nt else "-")), key=(ck[1][-24:] if ck else "none"),
+                          title=run.get("display_title", "")[:60].replace("\t", " "), sha=run["head_sha"][:12],
                           built=len(built), stages=";".join(f"{s[0]}={s[1]}:{s[2]}" for s in stages),
                           has125=("125 s" in text or "over 125" in text), mem=" | ".join(mem), perm=built)
 
@@ -110,7 +115,7 @@ jobs:
                       if info:
                           jobs_out.append(info)
           cols = ["workflow", "run", "event", "job", "created", "cpu", "label", "seconds", "exit", "budget",
-                  "rebuild", "changed", "estimate", "reason", "built", "has125", "stages", "mem"]
+                  "rebuild", "changed", "estimate", "reason", "key", "title", "sha", "built", "stages", "mem"]
           print("READING\t" + "\t".join(cols))
           for j in jobs_out:
               if j["label"] != "?":
