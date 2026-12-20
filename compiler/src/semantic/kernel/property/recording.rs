@@ -59,7 +59,7 @@ impl Question {
 }
 
 /// One property of one type, as the active checker and the table answer it.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct Record {
     pub(crate) question: Question,
     /// The type as the active checker names it.
@@ -167,17 +167,6 @@ pub(crate) fn expected_tables() -> &'static [Table] {
             .collect()
     });
     &TABLES
-}
-
-pub(crate) fn reuse_answer() -> bool {
-    static REUSE: LazyLock<bool> = LazyLock::new(|| {
-        match std::env::var("WF_PROPERTY_ARM").as_deref() {
-            Ok("base") => false,
-            Ok("table" | "both") => true,
-            _ => panic!("unknown property comparison"),
-        }
-    });
-    *REUSE
 }
 
 /// The records of one recording, shared by the threads that record into it.
