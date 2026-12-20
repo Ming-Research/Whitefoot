@@ -7736,7 +7736,7 @@ private def reslicePageCover : Lowered :=
         nd [.formRef "r" page] [2],
         nd [.branch (B "more")] [3, 6],
         nd [.swap (B "a") (B "b"), .assign (at_ "p" [.index "Paged<u64>" 0]) (.leaf (lit (u 7))),
-            .formRange "z" (via "r") 0 1] [4],
+            .formRange "z" (via "r") 0 1, .scopeExit []] [4],
         nd [.formRef "r" (page.extend [.range "Range<u64>" 0 1])] [5],
         nd [.assign (B "more") (.leaf (bare (B "again"))), .assign (B "again") (.leaf (lit (bool false))),
             .scopeExit []] [] (some 2),
