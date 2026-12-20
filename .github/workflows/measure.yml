@@ -28,9 +28,9 @@ name: measure
 # before it times, such as a build from nothing. In each round the step that times runs each piece once in each
 # checkout, in an order that rotates by the round's number, so that no side always runs first. It runs on a machine the
 # installation names engine-only, one with no job but the engine's: the engine sent no new run to the machine from the
-# moment it was asked for this slice, and dispatched this slice once the runs it had sent there had ended, so the
-# machine is the slice's alone and no gate is taken. The engine runs one slice at a time on the machine, so measurements
-# do not wait for each other within a slice, and one that waits takes its turn between two slices of another.
+# moment it was asked for this slice, and dispatched this slice once the runs it had sent there had ended. The engine
+# runs one slice at a time on the machine. The workflow shares the host check lock to protect files from processes
+# that can outlive a cancelled job.
 #
 # It uploads what it measured as `measurement.csv` in the artifact `measurement`, which the engine reads by the
 # measurement's declaration (crates/carry/src/host/github/metrics.rs): the columns `side,round,piece,took` and then each
@@ -148,6 +148,13 @@ jobs:
       - name: Make the checkouts of the base and the scratch directory
         run: |
           exec python3 -I "$MEASURE_GUARD" run setup bash -euo pipefail -s <<'SETUP'
+          checkout_in_progress=.measurement-checkout-in-progress
+          if [[ -e "$checkout_in_progress" ]]; then
+            # An interrupted fetch can leave ref locks even when reset works.
+            echo 'Recreating the candidate after an incomplete checkout.'
+            rm -rf -- candidate
+          fi
+          touch "$checkout_in_progress"
           if [[ -d candidate/.git ]]; then
             git -C candidate worktree remove --force --force "$RUNNER_TEMP/base" 2>/dev/null || true
             git -C candidate worktree remove --force --force "$RUNNER_TEMP/twin" 2>/dev/null || true
@@ -168,6 +175,7 @@ jobs:
           git -C candidate checkout --quiet --force --detach "$COMMIT"
           git -C candidate worktree add --force --force --detach -q "$RUNNER_TEMP/base" "$BASE"
           git -C candidate worktree add --force --force --detach -q "$RUNNER_TEMP/twin" "$BASE"
+          rm -- "$checkout_in_progress"
           rm -rf -- harness
           mkdir -p harness/ci harness/.github
           for path in ci/measure.py .github/stage-measurement-details.sh; do
