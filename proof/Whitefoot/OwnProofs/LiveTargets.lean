@@ -357,7 +357,7 @@ theorem TrackedLive.entries {a : AState Ty} (ha : TrackedLive track a) {c : Ctx 
     (hd : (!(writtenSteps c m).2.contains .deref) = true)
     (hdecl : ∀ y, m.root = .binding y → track y → c.body.isOwn y = true ∨
       (c.body.isRef y = true ∧ (m.steps ≠ [] → m.steps.head? = some .deref))) :
-    TrackedLive track (a.bindEntries x m keys i) := by
+    TrackedLive track (a.bindEntries c x m keys i) := by
   unfold AState.bindEntries
   refine ha.bindRef x ?_ _
   intro l hl

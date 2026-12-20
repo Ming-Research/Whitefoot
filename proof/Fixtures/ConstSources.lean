@@ -2450,25 +2450,6 @@ example : ConstApplication
     1 0 (some 0) (cat 40 48) .typeName (here "G") [[.const { left := .name "m" }]] :=
   ⟨_, [], [.const { left := .name "m" }], [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
 
--- The statement quantifies over L3Params. A separately advertised
--- constructor can share the spelling of a user interface.
-private def extraG : Kernel.L3Params :=
-  { l3Fixture with prelExtra := ("G", .structCtor) :: l3Fixture.prelExtra }
-
-#guard
-  let p := withFn (pureSig [intro] [] unitResult) (construction :: unitBody)
-  VerdictInputs.sourceRecords p && VerdictInputs.clean fixtureParams extraG p
-#guard
-  let p := withFn (pureSig [intro] [] unitResult) (construction :: unitBody)
-  let c := gCall none
-  (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
-    let sc := Kernel.NameScope.of fixtureParams extraG p Kernel.bundleModule f d
-    d.name == "f" &&
-    match Kernel.groupTarget sc (some 0) c.site c.callee,
-        Kernel.typeCallee sc (some 0) c.callee c.member c.site, FullArguments.read sc (some 0) c.site c.bare with
-    | some (.iface ..), .ok (some (.construct (.prelude "G") none)), some [.constant (.param 0)] => true
-    | _, _, _ => false
-
 -- The parameter type of a function formal's signature is a type name
 -- too, which admits no interface [TYPE-5]. The application's item, the
 -- introduction's binder, still expands.

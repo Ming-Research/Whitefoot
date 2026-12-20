@@ -1458,6 +1458,26 @@ def RowBindingOccupied : Prop :=
         t.covers q = true ∧ t ≠ q) →
       slotFilled d.R.tc x.after (d.R.rootTy d.st.frames x.after) q = true
 
+/-- At the access that writes the record of a reference variable a node's
+event binds, the places the record selects exist in the store before the
+access, the key sets the reference depends on lie outside the variable's own
+binding, and where the places and a range's base lie outside the activation
+they hold values of the variable's declared shape, but at the places the row
+exempts (`selectionHoles`), and the key sets are backed [REF-1, REF-4, OP-4,
+WIN-1, PRE-1]. The record is the selection the event formed, which
+`RowAccess.sourceAt` ties to the access. -/
+def RowFormedPlacesPresent : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : RowAccess d.toRowRun)
+    (name : String) (ts : List Place) (support : RefSupport) (held : Held),
+    name ∈ d.node.evs.flatMap Ev.boundRefs →
+    .refBind (.binding d.f.act name) ts support ∈ x.added →
+    held.targets = some ts → held.support = support →
+    ts.all x.before.placeExists = true ∧
+    (∀ q ∈ support.selectors, q.root ≠ .binding d.f.act name) ∧
+    ((ts.all (outsideAct d.f.act) && support.base.all (outsideAct d.f.act)) = true →
+      heldFits d.R.tc x.before (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name)
+        d.b name held = true)
+
 /-! ### Part 4b (#1013), ownership after a row -/
 
 /-- Only live owners, argument temporaries and places owed release hold

@@ -786,9 +786,9 @@ theorem Holds.select (ha : Holds b m a) (p : RPlace Ty) (v : Nat) (bs : List (St
   · exact (Fits.dependencies ha (p.extend [.payload v i])).mono
       (by simp only [RPlace.extend, List.length_append, List.length_singleton]; omega)
 
-theorem Holds.entries (ha : Holds b m a) (p keys : RPlace Ty) (x : String) (i : Sym)
+theorem Holds.entries (ha : Holds b m a) (c : Ctx Ty) (p keys : RPlace Ty) (x : String) (i : Sym)
     (hn : x ∈ vars b) (hp : p.root ∈ roots b) (hk : keys.root ∈ roots b) :
-    Holds b (m + (p.steps.length + 1 + keys.steps.length)) (a.bindEntries x p keys i) := by
+    Holds b (m + (p.steps.length + 1 + keys.steps.length)) (a.bindEntries c x p keys i) := by
   let cap := m + (p.steps.length + 1 + keys.steps.length)
   have targets : Within b cap ((Kernel.resolve a p).map (·.extend [.keys i])) := by
     intro l hl
@@ -842,7 +842,7 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
   | formEntries x p keys i =>
     simp only [evStep, Ev.refBounds]
     split
-    · exact ha.entries p keys x i (vn List.mem_cons_self) (vr List.mem_cons_self)
+    · exact ha.entries c p keys x i (vn List.mem_cons_self) (vr List.mem_cons_self)
         (vr (List.mem_cons_of_mem _ List.mem_cons_self))
     all_goals exact ha.mono (Nat.le_add_right _ _)
   | formRange x p lo hi =>

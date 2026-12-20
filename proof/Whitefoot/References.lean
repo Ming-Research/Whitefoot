@@ -508,13 +508,17 @@ private def formationSubjects (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Re
 
 -- spec PRE-1 ceeb7ea59a9e33a2
 /-- The selection path and selector are resolved in the same input state.
-The selector can itself be named through a reference. -/
-def AState.bindEntries (st : AState Ty) (r : String) (map keys : RPlace Ty) (i : Sym) : AState Ty :=
+The selector can itself be named through a reference. The entries step
+selects elements, so the formation captures their range and its length as
+any formation whose last step selects elements does. -/
+def AState.bindEntries (st : AState Ty) (c : Ctx Ty) (r : String) (map keys : RPlace Ty) (i : Sym) :
+    AState Ty :=
+  let place := map.extend [.keys i]
   let targets := (resolve st map).map (·.extend [.keys i])
   let sets := resolve st keys ++ (dependenciesOf st keys).map (·.selector)
   let fresh := targets.flatMap fun t => sets.map fun k => SelectionDep.mk t k
-  st.bindRef r targets { places := lengthSubjects st (map.extend [.keys i]) } false
-    (dependenciesOf st (map.extend [.keys i]) ++ fresh).eraseDups
+  st.bindRef r targets (formationSubjects c st place) (formationCapturesRange c st place)
+    (dependenciesOf st place ++ fresh).eraseDups
 
 -- spec REF-1 defaa6c7f111bee1
 -- spec REF-1 9ec65e18f02968c4
@@ -787,7 +791,7 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
   | .formRange r b lo hi => formRange c st r b lo hi
   | .formEntries r m keys i =>
     match formationRejection c st m, formationRejection c st keys with
-    | none, none => (st.bindEntries r m keys i, [])
+    | none, none => (st.bindEntries c r m keys i, [])
     | some err, _ | _, some err => (st, [err])
   | .test p _ => (st, (accessRejection c st p).toList)
   | .selectRef p v bs =>

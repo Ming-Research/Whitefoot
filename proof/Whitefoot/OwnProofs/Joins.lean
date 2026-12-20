@@ -926,7 +926,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     split
     · have hp : formationRejection c a p = none := by assumption
       unfold AState.bindEntries
-      apply ha.bindRef
+      apply ha.bindRef (subjects := _)
       intro l hl
       obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
       have ok : accessRejection c a p = none := by

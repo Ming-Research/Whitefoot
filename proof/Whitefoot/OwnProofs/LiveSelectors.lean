@@ -275,7 +275,7 @@ theorem SelectorsLive.entries {a : AState Ty} (ha : SelectorsLive a) (ht : Targe
     (hdk : (!(writtenSteps c keys).2.contains .deref) = true)
     (hdecl : ∀ y, keys.root = .binding y → c.body.isOwn y = true ∨
       (c.body.isRef y = true ∧ (keys.steps ≠ [] → keys.steps.head? = some .deref))) :
-    SelectorsLive (a.bindEntries x m keys i) := by
+    SelectorsLive (a.bindEntries c x m keys i) := by
   unfold AState.bindEntries
   refine ha.bindRef x _ _ ?_
   intro d hd
