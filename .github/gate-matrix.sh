@@ -10,7 +10,7 @@
 #
 #   sh .github/gate-matrix.sh PLATFORMS --run HEAD BASE
 #
-# is the choice gate.yml makes for a checked revision: the groups its changes
+# (HEAD is the checked-out commit; any other head is refused) is the choice gate.yml makes for a checked revision: the groups its changes
 # need against BASE for an engine candidate (GATE_CALL set) and for an
 # automatic pull request or branch check, and every group for an author's
 # manual run, a push to main (the weekly run of weekly.yml is a manual run of
@@ -40,6 +40,13 @@ reason='This run requires the full inventory.'
 mode=${2:-}
 if [ "$mode" = --run ]; then
     [ "$#" -eq 4 ] || { echo 'usage: gate-matrix.sh PLATFORMS_JSON --run HEAD BASE' >&2; exit 1; }
+    # The changes are read from the checkout, so a head that is not the checked-out
+    # commit would select groups for another revision. A run that checks nothing
+    # has no head, and takes the full inventory.
+    if [ -n "$3" ] && [ "$3" != "$(git rev-parse HEAD)" ]; then
+        echo "gate-matrix: the head $3 is not the checked-out commit" >&2
+        exit 1
+    fi
     full=
     case $platforms in
         *macos*) full='the run asks for macOS, as a release does' ;;
