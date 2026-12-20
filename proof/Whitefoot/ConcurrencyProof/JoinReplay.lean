@@ -6,7 +6,7 @@ The shared statement is `MemberJoinReplay` in `ConcurrencyLemmas.lean`.
 `memberJoinReplay_of` gives it from its five parts there: the position at
 the child's turn (#1166), the starter's row beside the child's (#1167), one
 step of the child as a segment of the starter's (#1168), the steps either
-owes for cleanup (#1169) and the storage at the return (#1170). It starts
+owes for cleanup (#1614) and the storage at the return (#1170). It starts
 the position at the child's turn, extends the starter's path by one segment,
 possibly empty, for each step of the child's execution, and reads every
 clause of the return at that path's one endpoint. The frozen roots of older
@@ -58,7 +58,7 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry) (access : MemberReplayAc
       counts := final.counts
       targets := targets
       other := other
-      born := final.storage.fresh
+      born := fun o mine => (final.storage.fresh o mine).1
       untouched := ?_
       written := ?_ }⟩
   · intro p ord apart compared outside
