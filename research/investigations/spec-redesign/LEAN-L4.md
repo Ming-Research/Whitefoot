@@ -6939,7 +6939,8 @@ at `1d99c9386`). This is the fault of #1071's `skippedEnd`. #1071's
 backedge check in `Body.atomicsClosed` refuses it, so the pending step
 needs no correction of its own for this case. By that check's definition
 the callee's backedge from node 4 reaches the unlabelled node 1, so
-`wrongFrame true` fails `premisesHold` once the check is on main. The
+`wrongFrame true` fails `premisesHold` now that the check is on main
+(PR1031). The
 probe repeats `skippedEnd` and stays at that revision; the fixture no
 longer has it.
 
@@ -7113,8 +7114,9 @@ settles the question.
 
 ### The pending step's proof after the premise
 
-The proof is the second of two parts. It starts once the liveness premise
-and #1071's `StateRootsHeld` are on main. Its obligations follow.
+The proof is the second of two parts. #1071's `StateRootsHeld` is on
+main (PR1031, `OwnProofs/ExitStacks.lean`), so the proof starts once the
+liveness premise is too. Its obligations follow.
 
 1. #1070's `ExitFacts.accessible` admits `.state` roots on main
    (`OwnProofs/ExitFacts.lean`), so `ExitStackOrigins` can hold of a run
