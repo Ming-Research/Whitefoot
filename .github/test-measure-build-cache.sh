@@ -213,3 +213,70 @@ if [ -z "${TEST_HELPER:-}" ]; then
     mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|'
     echo "measure build cache: 7 mutants were detected"
 fi
+
+# Run the workflow's prepare step with an incomplete entry and a real check
+# holding the host lock. Preparing another slice must leave the entry alone.
+prepare_respects_host_lock() (
+    local workflow=$work/workflow holder attempt status=0 entry
+    unset WHITEFOOT_CHECK_OWNER WHITEFOOT_CHECK_PGID WHITEFOOT_CHECK_STAGE_GROUP
+    unset WHITEFOOT_TIME_BUDGET_RECORD
+    export WHITEFOOT_CHECK_LOCK_DIR=$workflow/host.lock
+    export MEASURE_CACHE_ROOT=$workflow/cache MEASURE_TEST_COMMIT=$one
+    export RUNNER_TEMP=$workflow/tmp SCRATCH=$workflow/scratch
+    export MEASURE=cache-test ARGUMENTS= PIECES= MEASURE_GUARD="$here/../ci/measure-lock.py"
+    mkdir -p "$RUNNER_TEMP/base" "$RUNNER_TEMP/twin" "$workflow/candidate/measure"
+    ln -s "$here/.." "$workflow/harness"
+    cat > "$workflow/candidate/measure/cache-test" <<'MEASUREMENT'
+set -eu
+case "$MEASURE_PHASE" in
+    pieces) printf 'cache\n' > "$MEASURE_ROWS" ;;
+    prepare)
+        . "$MEASURE_CANDIDATE/../harness/.github/measure-build-cache.sh"
+        measure_tree "$MEASURE_TEST_COMMIT"
+        ;;
+esac
+MEASUREMENT
+    awk '
+        /^      - name: Prepare the measurement$/ { step = 1; next }
+        step && /^      - / { exit }
+        step && /^        run: \|$/ { body = 1; next }
+        body && /^          / { print substr($0, 11) }
+    ' "$here/workflows/measure.yml" > "$workflow/prepare"
+    [ -s "$workflow/prepare" ] || die "could not read the workflow prepare step"
+    # The key includes the active Rust toolchain, so compute it where the
+    # workflow runs its first side.
+    entry=$MEASURE_CACHE_ROOT/$(cd "$RUNNER_TEMP/base" && measure_tree_key "$one")
+    mkdir -p "$entry/tree"
+    printf 'work in progress\n' > "$entry/tree/in-progress"
+
+    mkfifo "$workflow/release"
+    exec 9<>"$workflow/release"
+    WHITEFOOT_CHECK_TIMEOUT=30 perl "$here/run-check.pl" compiler/build \
+        bash -c ': > "$1"; read -r _ <&9' bash "$workflow/ready" > "$workflow/holder.log" 2>&1 &
+    holder=$!
+    trap 'printf "release\n" >&9; wait "$holder" || :' EXIT
+    for ((attempt = 0; attempt < 200; attempt++)); do
+        [ ! -e "$workflow/ready" ] || break
+        sleep 0.02
+    done
+    [ -e "$workflow/ready" ] && [ "$(cat "$WHITEFOOT_CHECK_LOCK_DIR/pid")" = "$holder" ] ||
+        die "the check did not acquire its lock: $(cat "$workflow/holder.log")"
+
+    (cd "$workflow" && bash prepare) > "$workflow/prepare.log" 2>&1 || status=$?
+    [ -f "$entry/tree/in-progress" ] || die "prepare replaced an incomplete cache entry while a check owned the host lock"
+    [ "$status" -ne 0 ] || die "prepare succeeded while a check owned the host lock"
+    grep -Fq "$WHITEFOOT_CHECK_LOCK_DIR" "$workflow/prepare.log" ||
+        die "prepare failed without identifying the host lock: $(cat "$workflow/prepare.log")"
+
+    touch -t 202001010000 "$entry/done" "$workflow/original-done"
+    status=0
+    (cd "$workflow" && bash prepare) > "$workflow/prepare.log" 2>&1 || status=$?
+    [ -f "$entry/done" ] || die "blocked prepare removed the completion marker"
+    [[ ! "$entry/done" -nt "$workflow/original-done" && ! "$workflow/original-done" -nt "$entry/done" ]] ||
+        die "blocked prepare changed the completion marker's timestamp"
+    [ "$status" -ne 0 ] || die "prepare used a completed entry while a check owned the host lock"
+)
+
+if [ -z "${TEST_HELPER:-}" ] && [ "$(uname -s)" = Linux ]; then
+    prepare_respects_host_lock
+fi
