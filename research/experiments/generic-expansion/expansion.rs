@@ -794,6 +794,7 @@ struct Unit {
     patterns: Patterns,
     fields: Vec<Field>,
     preflight_fields: usize,
+    cycles: String,
 }
 
 thread_local! {
@@ -807,12 +808,22 @@ pub(super) fn begin(nodes: usize, bundle: &crate::source::SourceBundle) {
     let label = bundle.files().iter().map(|file| file.logical_path().as_str()).collect::<Vec<_>>().join(",");
     AUDIT.set(std::env::var_os("EXPANSION_TRACE").map(|target| Unit {
         target, label, nodes, current: "preflight", phases: BTreeMap::new(),
-        patterns: BTreeMap::new(), fields: Vec::new(), preflight_fields: 0,
+        patterns: BTreeMap::new(), fields: Vec::new(), preflight_fields: 0, cycles: String::new(),
     }));
 }
 
 pub(in crate::semantic) fn active() -> bool {
     AUDIT.with_borrow(Option::is_some)
+}
+
+// FN-6 rejects a changing cycle before graph capture. Keep its written
+// argument and path even though this unit has no instance counts.
+pub(super) fn cycle(site: u64, argument: u64, path: &[String]) {
+    AUDIT.with_borrow_mut(|audit| {
+        if let Some(unit) = audit {
+            writeln!(unit.cycles, "cycle\t{}\t{site}\t{argument}\t{}", unit.current, path.join(">")).unwrap();
+        }
+    });
 }
 
 pub(super) fn select(phase: &'static str) {
@@ -1074,6 +1085,7 @@ pub(super) fn finish<T>(cx: &TypeContext<'_>, result: &Result<T, CheckStop>) {
         Err(_) => "stop".to_owned(),
     };
     let mut output = format!("unit\t{}\t{outcome}\n", unit.label);
+    output.push_str(&unit.cycles);
     for (name, mut phase) in unit.phases {
         phase.header_roots();
         phase.reuse_operands();

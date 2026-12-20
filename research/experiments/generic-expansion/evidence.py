@@ -9,6 +9,7 @@ import csv
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -507,11 +508,17 @@ def trace_units(paths):
         head, *lines = path.read_text(encoding="utf-8").splitlines()
         kind, label, verdict = head.split("\t")
         expect("unit row", kind, "unit")
-        phases = {}
+        phases, cycles = {}, {}
         for line in lines:
             kind, phase, *values = line.split("\t")
             if phase not in ("preflight", "concrete", "symbolic"):
                 raise Mismatch(f"unexpected phase {phase}")
+            if kind == "cycle":
+                site, arg, path_names = values
+                if phase in cycles:
+                    raise Mismatch("duplicate FN-6 rejection")
+                cycles[phase] = [int(site), int(arg), path_names]
+                continue
             row = phases.setdefault(phase, empty_phase())
             if kind == "edge":
                 relation, site, name, callee, caller, target = values
@@ -587,7 +594,7 @@ def trace_units(paths):
                 row.update(zip(fields, map(int, values), strict=True))
             else:
                 raise Mismatch(f"unexpected row {kind} in {phase}")
-        units.append({"label": label, "outcome": verdict, "phases": phases})
+        units.append({"label": label, "outcome": verdict, "phases": phases, "cycles": cycles})
     return units
 
 
@@ -693,9 +700,18 @@ def chain_source(constructors):
     return "\n".join(declarations).encode()
 
 
+CYCLES = {
+    "fn6-neg-caller-parameter-in-cycle": ("Grow", b"Grow<Box<T>>"),
+    "fn6-neg-permuted-cycle": ("permute", b"permute::<B, A>"),
+    "fn6-neg-growing-function-argument": ("nested", b"nested::<fn nested"),
+}
+CLOSED = "fn6-pos-closed-term-callback-cycle"
+CASES = HERE.parents[2] / "tests/conformance/cases"
 FIXTURES = {
+    **{name: ([CASES / (name + ".wf")], None) for name in (*CYCLES, CLOSED)},
     **{name: (["chain.wf"], None) for name in CHAINS},
     "sources": (["small/sources.wf"], None),
+    "disjoint": (["small/sources.wf"], None),
     "reset": (["small/reset.wf"], None),
     "repeated": (["small/repeated.wf"], None),
     "circuit": (["small/circuit.wf", "small/unsatisfiable.wf"], None),
@@ -724,11 +740,33 @@ def check_fixtures(results):
     for name, result in results.items():
         expect(f"{name} diagnostic", result["matching_output"], True)
         expect(f"{name} instrument", result["instrument_exit"], result["stock"]["exit"])
-        expect(f"{name} verdict", result["stock"]["exit"], int(name in ("circuit-error", "callback-called")))
+        expect(f"{name} verdict", result["stock"]["exit"], int(name in ("circuit-error", "callback-called", *CYCLES)))
+        check_reading(result, ["stock_ns", "traced_ns"])
+        if not result["stock"]["exit"]:
+            check_products(name, result)
+        elif "emit" in result or "native" in result:
+            raise Mismatch(f"{name} rejected input produced code")
         for unit in result["units"]:
             for phase, reading in unit["phases"].items():
                 if reading["mismatches"]:
                     raise Mismatch(f"{name} {phase} mismatch rows: {reading['mismatches'][0]}")
+    for name, (decl, spelling) in CYCLES.items():
+        unit = concrete_unit(results[name]["units"], name + ".wf")
+        expect(f"{name} outcome", unit["outcome"], "reject Fn6")
+        expect(f"{name} no discovery", unit["phases"], {})
+        source = (CASES / (name + ".wf")).read_bytes()
+        site, arg, path = unit["cycles"]["concrete"]
+        expect(f"{name} cycle", path, f"{decl}>{decl}")
+        expect(f"{name} site", site, source.index(spelling))
+        if not site < arg < site + len(spelling) or "FN-6" not in str(results[name]["stock"]):
+            raise Mismatch(f"{name} argument")
+    reading = concrete_unit(results[CLOSED]["units"], CLOSED + ".wf")["phases"]["concrete"]
+    keys, _ = readable(reading)
+    expect("closed callbacks", sorted(key for key in keys.values() if key.startswith("apply<")),
+           ["apply<U64,inner>", "apply<U64,outer>"])
+    expect("bound callback invocations",
+           sorted((keys[a], keys[b]) for kind, _, _, _, a, b in reading["edges"] if kind == "bound"),
+           [("apply<U64,inner>", "inner<>"), ("apply<U64,outer>", "outer<>")])
     for name, width, nsites in (("distinct", 2, 2), ("duplicate", 1, 2), ("single", 1, 1)):
         reading = concrete_unit(results[name]["units"], "chain.wf")["phases"]["concrete"]
         ids = {i for i, _, target, _ in reading["keys"] if target in ("start", "middle", "leaf")}
@@ -748,6 +786,19 @@ def check_fixtures(results):
     s, t = offset("small/sources.wf", b"two::<"), offset("small/sources.wf", b"one::<")
     same_members("sources origins", found,
                  {("site", s, "leaf<U8>"), ("site", s, "leaf<U16>"), ("site", t, "leaf<U8>")})
+
+    _, disjoint = origins(results["disjoint"], "sources.wf", {"leaf", "two", "one"})
+    same_members("disjoint origins", disjoint,
+                 {("site", s, "leaf<U8>"), ("site", s, "leaf<U16>"), ("site", t, "leaf<U32>")})
+    for name, least in (("sources", 1), ("disjoint", 2)):
+        reading = concrete_unit(results[name]["units"], "sources.wf")["phases"]["concrete"]
+        sites = {i: start for i, _, _, file, start in reading["sites"] if file == "sources.wf"}
+        leaf, = {decl for _, decl, target, _ in reading["keys"] if target == "leaf"}
+        expect(name + " eligible", sorted((kind, sites[index]) for decl, kind, index in reading["eligible"]
+                                          if decl == leaf), [("site", s), ("site", t)])
+        expect(name + " B", reading["limits"]["all"]["B"], 2)
+        expect(name + " C", reading["limits"]["all"]["C"], least)
+        check_panel(reading)
 
     keys, found = origins(results["reset"], "reset.wf", {"reset"})
     r = offset("small/reset.wf", b"reset::<u8")
@@ -937,21 +988,132 @@ def pins():
             if line and not line.startswith("#") for name, _, commit in [line.split()]}
 
 
-def workloads():
+# The indexed program exercises exactly two payload bindings and four
+# store ceilings. Generate private copies only. No library or published
+# signature changes, and the original test oracle and main are retained.
+def indexed_rewrite(close_stores):
+    store, client = BUNDLES["indexed-membership"]
+    texts = {f: (CONTAINERS / f).read_text() for f in (store, client)}
+
+    def definition(file, name):
+        start = texts[file].index(f"fn {name}<")
+        return texts[file][start:texts[file].index("\n}", start) + 2]
+
+    trace = definition(client, "indexed_trace")
+    variants = []
+    for binding, tag, payload, function in (("IndexedDropPayload", "drop", "Box<IndexedChild>", "indexed_child"),
+                                             ("IndexedWidePayload", "wide", "IndexedWide", "indexed_wide")):
+        name = "indexed_trace_" + tag
+        body = trace.replace("indexed_trace<interface IndexedPayload<T>>", name)
+        body = body.replace("IndexedPayload<T>", binding)
+        for operation in ("make", "read", "consume"):
+            selected = function if operation == "make" else function + "_" + operation
+            body = body.replace("IndexedPayload::" + operation, selected)
+        variants.append(re.sub(r"\bT\b", payload, body))
+        texts[client] = texts[client].replace(f"indexed_trace::<{binding}>", name)
+    texts[client] = texts[client].replace(trace, "\n\n".join(variants))
+    if close_stores:
+        # Specialize only the capacity. T, callback, environment and
+        # generation limit remain generic. Detach has other general users.
+        for operation, ceilings in (("detach", (0, 2, 8)), ("expire", (0, 2, 8)), ("free", (0, 1, 2, 8))):
+            name = "record_store_" + operation
+            template = definition(store, name)
+            variants = [template] if operation == "detach" else []
+            for n in ceilings:
+                local = f"{name}_at_{n}"
+                body = template.replace("fn " + name + "<", "fn " + local + "<")
+                body = body.replace("const ceiling: u64, ", "")
+                body = body.replace("let absent = ceiling;", f"let absent = {n}_u64;")
+                body = body.replace("record_store_detach::<T, ceiling, generation_limit>",
+                                    f"record_store_detach_at_{n}::<T, generation_limit>")
+                variants.append(re.sub(r"\bceiling\b", str(n), body))
+                if operation != "detach":
+                    # Each operation's call and complete argument list are
+                    # on one line. Keep nested callback arguments intact.
+                    texts[client] = re.sub(rf"{name}::<([^\n(]+), {n}, ([012])>\(",
+                                           rf"{local}::<\g<1>, \g<2>>(", texts[client])
+            texts[store] = texts[store].replace(template, "\n\n".join(variants))
+        for name in ("record_store_free", "record_store_expire"):
+            if name + "::<" in texts[client]:
+                raise Mismatch("incomplete capacity specialization of " + name)
+    return {file: text.encode() for file, text in texts.items()}
+
+
+def window_source(kind):
+    # Two windows need two implicit free_empty vectors. Factoring their
+    # creation into open helpers preserves the origin. Closing both calls
+    # gives the helpers independent written origins.
+    helper = """fn one<T>() -> result: unit pure {
+  let cells = slots_new::<T, 1>();
+  free_empty(window: move cells);
+  return unit;
+}
+
+"""
+    pair = """fn pair<A, B>() -> result: unit pure {
+  let a = slots_new::<A, 1>();
+  let b = slots_new::<B, 1>();
+  free_empty(window: move a);
+  free_empty(window: move b);
+  return unit;
+}
+
+"""
+    prefix, calls = pair, "  pair::<u8, u16>();"
+    if kind == "window-unrelated":
+        # The ordinary entry never calls other. Its two sites reproduce
+        # existing vectors, changing only the pooled allowance.
+        prefix += """fn other() -> result: unit pure {
+  pair::<u8, u16>();
+  pair::<u8, u16>();
+  return unit;
+}
+
+"""
+    elif kind == "window-split":
+        prefix = helper + """fn pair<A, B>() -> result: unit pure {
+  one::<A>();
+  one::<B>();
+  return unit;
+}
+
+"""
+    elif kind == "window-closed":
+        prefix, calls = helper, "  one::<u8>();\n  one::<u16>();"
+    return (prefix + "fn main() -> status: std::process::ExitStatus pure {\n" + calls +
+            "\n  return std::process::exit_status(code: 0_u8);\n}\n").encode()
+
+
+def rewrite_inputs():
+    return {"trace-closed": indexed_rewrite(False), "stores-closed": indexed_rewrite(True),
+            **{name: {"windows.wf": window_source(name)}
+               for name in ("window", "window-unrelated", "window-split", "window-closed")}}
+
+
+def workloads(scratch):
     # The unit of compilation is a source bundle or a graph entry. The
     # program suffix alone also matches fragments of two-file bundles.
     for name, sources in BUNDLES.items():
         yield name, CONTAINERS, sources
+    for name, files in rewrite_inputs().items():
+        root = scratch / "rewrites" / name
+        root.mkdir(parents=True)
+        for filename, source in files.items():
+            (root / filename).write_bytes(source)
+        yield name, root, list(files)
     for name, (_, graph, entry, _) in ENTRIES.items():
         yield name, Path(os.environ[f"EXPANSION_{name.upper()}"]), ["--graph", graph, "--entry", entry]
 
 
 def source_identity(root, names):
+    return identify({name: (root / name).read_bytes() for name in names})
+
+
+def identify(sources):
     # Frame the relative names, lengths and digests as JSON so concatenating
     # two records can never give the same input as a single record.
     records = []
-    for name in names:
-        data = (root / name).read_bytes()
+    for name, data in sources.items():
         records.append((name, len(data), sha256(data).hexdigest()))
     if not records:
         raise Mismatch("empty source")
@@ -977,16 +1139,17 @@ def summarize(units):
                 "syntax_nodes", "written_calls", "requests", "distinct_edges", "terms", "bodies", "unmodeled",
                 "renamed", "analyses", "proof_roots", "fields", "errors", "limits", "walks", "work", "elapsed")}
             phases[phase].update(mismatches=relations, first_mismatches=reading["mismatches"][:4])
-        summary.append({"first": files[0], "files": len(files), "outcome": unit["outcome"], "phases": phases})
+        summary.append({"first": files[0], "files": len(files), "outcome": unit["outcome"], "phases": phases,
+                        "cycles": unit["cycles"], "label_sha256": sha256(unit["label"].encode()).hexdigest()})
     return summary
 
 
-def run_workload(scratch, stock, instrument, name, root, arguments):
+def runner(root):
     environment = dict(os.environ, LC_ALL="C")
     for key in ("EXPANSION_TRACE", "EXPANSION_TIMES"):
         environment.pop(key, None)
 
-    def run(binary, command, **extra):
+    def execute(binary, command, **extra):
         started = time.monotonic_ns()
         done = subprocess.run(["taskset", "-c", environment["MEASURE_CORE"], binary, *command], cwd=root,
                               env=dict(environment, **extra), capture_output=True, timeout=900)
@@ -994,6 +1157,49 @@ def run_workload(scratch, stock, instrument, name, root, arguments):
         return done, dict(exit=done.returncode, ns=ns, stdout_sha256=sha256(done.stdout).hexdigest(),
                           stderr_sha256=sha256(done.stderr).hexdigest())
 
+    return execute
+
+
+def products(scratch, stock, instrument, name, run, flags, arguments):
+    result = {}
+    # Time emission apart from the detailed trace. Read and hash the LLVM
+    # outside the compiler process interval, using the same path on both sides.
+    result["emit"] = {}
+    for label, compiler in (("stock", stock), ("instrument", instrument)):
+        command = [*flags, *arguments, "--emit-llvm"]
+        text = scratch / f"{name}.ll"
+        if "--graph" in arguments:
+            command.extend(["-o", str(text)])
+        timing = scratch / f"times-{name}.tsv"
+        extra = {"EXPANSION_TIMES": str(timing)} if label == "instrument" else {}
+        done, reading = run(compiler, command, **extra)
+        result["emit"][label] = reading
+        if done.returncode:
+            reading["diagnostic"] = done.stderr.decode("utf-8", "replace")[:1200]
+            continue
+        module = text.read_bytes() if "--graph" in arguments else done.stdout
+        if "--graph" in arguments:
+            text.unlink()
+        reading.update(llvm_bytes=len(module), llvm_sha256=sha256(module).hexdigest(),
+                       definitions=sum(line.startswith(b"define ") for line in module.splitlines()))
+        if label == "instrument":
+            reading["times_ns"] = read_times(timing)
+    image = scratch / f"{name}.program"
+    built, result["native"] = run(stock, [*flags, *arguments, "-o", str(image)])
+    if built.returncode:
+        result["native"]["diagnostic"] = built.stderr.decode("utf-8", "replace")[:1200]
+    else:
+        sizes = subprocess.check_output(["size", "-A", image], text=True)
+        text_size, = [int(line.split()[1]) for line in sizes.splitlines() if line.split()[:1] == [".text"]]
+        result["native"].update(text_bytes=text_size, program_bytes=image.stat().st_size)
+        if name not in ENTRIES:
+            executed, _ = run(image, [])
+            result["native"].update(status=executed.returncode, silent=not executed.stdout and not executed.stderr)
+    return result
+
+
+def run_workload(scratch, stock, instrument, name, root, arguments):
+    run = runner(root)
     result = {"arguments": arguments}
     if name in ENTRIES:
         program, _, _, flags = ENTRIES[name]
@@ -1022,39 +1228,7 @@ def run_workload(scratch, stock, instrument, name, root, arguments):
     if stock_check.returncode or traced.returncode:
         return result
 
-    # Time emission apart from the detailed trace. Read and hash the LLVM
-    # outside the compiler process interval, using the same path on both sides.
-    result["emit"] = {}
-    for label, compiler in (("stock", stock), ("instrument", instrument)):
-        command = [*flags, *arguments, "--emit-llvm"]
-        text = scratch / f"{name}.ll"
-        if name in ENTRIES:
-            command.extend(["-o", str(text)])
-        timing = scratch / f"times-{name}.tsv"
-        extra = {"EXPANSION_TIMES": str(timing)} if label == "instrument" else {}
-        done, reading = run(compiler, command, **extra)
-        result["emit"][label] = reading
-        if done.returncode:
-            reading["diagnostic"] = done.stderr.decode("utf-8", "replace")[:1200]
-            continue
-        module = text.read_bytes() if name in ENTRIES else done.stdout
-        if name in ENTRIES:
-            text.unlink()
-        reading.update(llvm_bytes=len(module), llvm_sha256=sha256(module).hexdigest(),
-                       definitions=sum(line.startswith(b"define ") for line in module.splitlines()))
-        if label == "instrument":
-            reading["times_ns"] = read_times(timing)
-    if name in BUNDLES:
-        image = scratch / f"{name}.program"
-        built, result["native"] = run(stock, [*arguments, "-o", str(image)])
-        if built.returncode:
-            result["native"]["diagnostic"] = built.stderr.decode("utf-8", "replace")[:1200]
-        else:
-            sizes = subprocess.check_output(["size", "-A", image], text=True)
-            text_size, = [int(line.split()[1]) for line in sizes.splitlines() if line.split()[:1] == [".text"]]
-            executed, _ = run(image, [])
-            result["native"].update(text_bytes=text_size, program_bytes=image.stat().st_size,
-                                    status=executed.returncode, silent=not executed.stdout and not executed.stderr)
+    result.update(products(scratch, stock, instrument, name, run, flags, arguments))
     return result
 
 
@@ -1084,6 +1258,9 @@ def run_fixture(scratch, stock, instrument, name):
         else:
             for file in files:
                 shutil.copy(HERE / file, root / Path(file).name)
+            if name == "disjoint":
+                path = root / "sources.wf"
+                path.write_bytes(path.read_bytes().replace(b"one::<u8>", b"one::<u32>"))
         command = ["--check", *(Path(file).name for file in files)]
 
     def run(binary, arguments, **extra):
@@ -1092,11 +1269,14 @@ def run_fixture(scratch, stock, instrument, name):
         return {"exit": done.returncode, "stdout": done.stdout.decode("utf-8", "replace"),
                 "stderr": done.stderr.decode("utf-8", "replace")[-2000:]}
 
+    started = time.monotonic_ns()
     stock_run = run(stock, command)
+    stock_ns = time.monotonic_ns() - started
     trace = scratch / "traces" / name
     trace.mkdir(parents=True)
+    started = time.monotonic_ns()
     traced = run(instrument, command, EXPANSION_TRACE=str(trace))
-    result = {"stock": stock_run, "instrument_exit": traced["exit"],
+    result = {"stock_ns": stock_ns, "traced_ns": time.monotonic_ns() - started, "stock": stock_run, "instrument_exit": traced["exit"],
               "matching_output": stock_run == traced, "source": source_identity(root, sources_in(root))}
     if graph:
         result["entry"] = run(stock, ["--check", "--graph", "modules.wfg", "--entry", "small"])
@@ -1107,6 +1287,9 @@ def run_fixture(scratch, stock, instrument, name):
         result["units"] = []
         return result
     result["units"] = trace_directory(trace)
+    if not stock_run["exit"] and (not graph or not result["entry"]["exit"]):
+        arguments = ["--graph", "modules.wfg", "--entry", "small"] if graph else command[1:]
+        result.update(products(scratch, stock, instrument, name, runner(root), [], arguments))
     # Keep the raw rows beside the summary for later analysis.
     details = scratch.parent / "details"
     details.mkdir(exist_ok=True)
@@ -1240,7 +1423,7 @@ def probe_pilot(scratch, stock, instrument, module):
         trials.append(dict(row, side=side))
     fixtures = {name: run_fixture(scratch, stock, instrument, name) for name in FIXTURES}
     programs = {}
-    for name, root, arguments in workloads():
+    for name, root, arguments in workloads(scratch):
         try:
             programs[name] = run_workload(scratch, stock, instrument, name, root, arguments)
         except Exception as error:
@@ -1277,19 +1460,36 @@ def fixture_traces(directory, summary):
     return results
 
 
+def check_products(name, program):
+    native = program["native"]
+    expect(f"{name} build", native["exit"], 0)
+    if not 0 < native["text_bytes"] <= native["program_bytes"]:
+        raise Mismatch(f"{name} text size")
+    if name not in ENTRIES:
+        expect(f"{name} execution", (native["status"], native["silent"]), (0, True))
+    baseline, measured = (program["emit"][label] for label in ("stock", "instrument"))
+    expect(f"{name} emission", baseline["exit"], 0)
+    for field in ("exit", "llvm_bytes", "llvm_sha256", "definitions"):
+        expect(f"{name} {field}", measured[field], baseline[field])
+    if not baseline["llvm_bytes"] or not baseline["definitions"]:
+        raise Mismatch(f"{name} empty LLVM")
+    check_reading(measured["times_ns"], ("check", "lower", "emit"))
+
+
 def check_workloads(directory, programs):
-    same_members("programs", set(programs), set(BUNDLES) | set(ENTRIES))
+    rewrites = rewrite_inputs()
+    same_members("programs", set(programs), set(BUNDLES) | set(ENTRIES) | set(rewrites))
     for name, program in programs.items():
         if "failure" in program:
             raise Mismatch(f"{name} failed: {program}")
-        if name in BUNDLES:
-            expect(name, program["arguments"], BUNDLES[name])
-            expect(f"{name} source", program["source"], source_identity(CONTAINERS, BUNDLES[name]))
-            native = program["native"]
-            expect(f"{name} build", native["exit"], 0)
-            expect(f"{name} execution", (native["status"], native["silent"]), (0, True))
-            if not 0 < native["text_bytes"] <= native["program_bytes"]:
-                raise Mismatch(f"{name} text size")
+        check_products(name, program)
+        if name not in ENTRIES:
+            if name in BUNDLES:
+                expect(name, program["arguments"], BUNDLES[name])
+                expect(f"{name} source", program["source"], source_identity(CONTAINERS, BUNDLES[name]))
+            else:
+                expect(name, program["arguments"], list(rewrites[name]))
+                expect(f"{name} source", program["source"], identify(rewrites[name]))
         else:
             pin, graph, entry, _ = ENTRIES[name]
             expect(f"{name} version", program["pin"], pins()[pin])
@@ -1299,13 +1499,6 @@ def check_workloads(directory, programs):
         expect(f"{name} stock check", program["stock"]["exit"], 0)
         for field in ("exit", "stdout_sha256", "stderr_sha256"):
             expect(f"{name} check {field}", program["stock"][field], program["traced"][field])
-        baseline, measured = (program["emit"][label] for label in ("stock", "instrument"))
-        expect(f"{name} emission", baseline["exit"], 0)
-        for field in ("exit", "llvm_bytes", "llvm_sha256", "definitions"):
-            expect(f"{name} {field}", measured[field], baseline[field])
-        if not baseline["llvm_bytes"] or not baseline["definitions"]:
-            raise Mismatch(f"{name} empty LLVM")
-        check_reading(measured["times_ns"], ("check", "lower", "emit"))
         path = directory / f"expansion-workload-{name}.tar.gz"
         expect(f"{name} trace", sha256(path.read_bytes()).hexdigest(), program["trace_sha256"])
         # Read only the expected regular members. Unit ordinals are
@@ -1330,6 +1523,14 @@ def check_workloads(directory, programs):
                     check_panel(reading)
                 except Mismatch as error:
                     raise Mismatch(f"{name} {unit['label'].split(',')[0]} {phase}: {error}") from error
+        if name.startswith("window"):
+            reading = concrete_unit(units, "windows.wf")["phases"]["concrete"]
+            expect(name + " minimum", reading["limits"]["all"]["B"], 1 if name == "window-closed" else 2)
+            if name in ("window", "window-unrelated"):
+                for phase in ("concrete", "symbolic"):
+                    pooled = units[0]["phases"][phase]["walks"]["C(1)"]
+                    expect(name + " pooled " + phase, pooled["outcome"],
+                           "excess" if name == "window" else "complete")
         if name == "indexed-membership":
             reading = concrete_unit(units, "indexed-store.wf")["phases"]["concrete"]
             lookups = {site for kind, site, _, callee, *_ in reading["edges"]

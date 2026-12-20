@@ -315,6 +315,19 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
     }
     for (caller, outgoing) in templates.iter().zip(edges) {
         let in_nominal = matches!(tree.production(caller.node)?, Production::StructDecl | Production::EnumDecl);
+        // A nested type node can precede its enclosing call in node
+        // order. Determine which targs are read before visiting sites.
+        let mut argument_lists = BTreeSet::new();
+        for edge in outgoing {
+            let target = &templates[edge.target];
+            if reader.names.callables.contains(&target.declaration.index())
+                && !target.parameters.is_empty()
+                && tree.production(edge.node)? == Production::Call
+                && let Some(list) = tree.argument_list(edge.node)?
+            {
+                argument_lists.insert(list.index());
+            }
+        }
         let mut start = 0;
         while start < outgoing.len() {
             let mut node = outgoing[start].node;
@@ -429,8 +442,7 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
                                     auxiliary = Some(cx.declarations.declaration_at(
                                         parent, DeclarationRole::FunctionParameter)?.id());
                                 }
-                                Production::Call if tree.argument_list(parent)? == Some(child)
-                                    && reader.names.kinds.get(&parent.index()) == Some(&"call") => visible = true,
+                                Production::Call if argument_lists.contains(&child.index()) => visible = true,
                                 _ => {}
                             }
                             child = parent;

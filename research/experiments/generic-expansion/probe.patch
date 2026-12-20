@@ -149,14 +149,24 @@ index d7b1748..ff47284 100644
 +        super::expansion::operand(self.types, caller, node, declaration, &substitution)?;
          let id =
 diff --git a/compiler/src/semantic/check/generics/finiteness.rs b/compiler/src/semantic/check/generics/finiteness.rs
-index c917647..6610327 100644
+index c917647..0427574 100644
 --- a/compiler/src/semantic/check/generics/finiteness.rs
 +++ b/compiler/src/semantic/check/generics/finiteness.rs
 @@ -6,2 +6,3 @@ use crate::semantic::check::CheckContext;
  use crate::semantic::check::TypeContext;
 +mod written;
  use crate::semantic::check::repairs::instantiation_cycle_repair;
-@@ -321,2 +322,5 @@ impl<'unit> TypeContext<'unit> {
+@@ -309,2 +310,9 @@ impl<'unit> TypeContext<'unit> {
+                     cycle.extend(back.into_iter().map(|index| templates[index].name.clone()));
++                    if crate::semantic::check::expansion::active() {
++                        crate::semantic::check::expansion::cycle(
++                            self.declarations.tree.coordinate(edge.node)?.start().value(),
++                            self.declarations.tree.coordinate(argument)?.start().value(),
++                            &cycle,
++                        );
++                    }
+                     return self.declarations.issue_node(
+@@ -321,2 +329,5 @@ impl<'unit> TypeContext<'unit> {
          }
 +        if crate::semantic::check::expansion::active() {
 +            written::capture(self, check_context, &templates, &edges)?;
