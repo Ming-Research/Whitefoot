@@ -550,7 +550,7 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .readThrough name ref path =>
     let next := st.readThrough name ref path
     a' = a ∧ NewNodesTaken σ st v (.readThrough name ref path) ∧ referenceValid st a v ref = true ∧
-      ∃ t p h, (st.readTargets ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+      ∃ t p h, st.selectedReadTargets ref v (evalAll σ v st) = [t] ∧
         throughPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
         contentIn (evalAll σ v next) (next.canon name) = some h
   | .form name root path ty extent =>

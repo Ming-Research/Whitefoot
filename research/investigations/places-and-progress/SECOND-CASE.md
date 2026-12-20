@@ -598,6 +598,21 @@ total from 3,507 to 4,872 over its 91 cases. All other monitor totals
 agreed with the record. The runner records the new type-fact total and
 compares the full list on each run.
 
+[Fast proof run 50590886090](https://github.com/Ming-Research/Whitefoot/actions/runs/50590886090/job/156104362905)
+on `bdae1d819` started with the projected `relay` state where `p` can
+reach `n` or `m`. It then added symbolic joins that kept the reference
+on one edge and copied it on the other. At depths 0, 1 and 3, the old
+argument read produced 2, 4 and 16 alternatives for the same two
+origins. The extra joins were assembled in Lean since a bare reference
+on the right of a rebinding is excluded by TYPE-7.
+
+A by-value read now records each reachable join and its input edges
+once. At an arrival, those edges choose the reference's origin, and the
+read uses that target's current storage version. Bounds use the
+conditions common to all routes to an origin. The regression requires
+two alternatives through twelve copy joins, checks both original target
+values, and checks the REL-6 rejection when one target holds 5.
+
 ### Control flow and the targets of call writes
 
 In [proof run 49778117870](https://github.com/Ming-Research/Whitefoot/actions/runs/49778117870/job/153353980401)

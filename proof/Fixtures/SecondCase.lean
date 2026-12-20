@@ -258,25 +258,25 @@ private def sharedReadState (layers m : Nat) : Option (CountState × String × S
 
 private def sharedReadCheck (layers m : Nat) (passes : Bool) : Bool := Id.run do
   let some (st, ref, first, rebind) := sharedReadState layers m | return false
-  let some (_, reads) := st.refReads ref [] | return false
+  let some (_, selection, reads) := st.refReads ref [] | return false
   let here := st.readThrough "shared count" ref []
   let call := callRejection secondCaseDerives (some here) []
     { callee := "fill", site := "shared call", result := "ret", resultTy := MT.owned .unit,
       contract := { params := ["count"], result := "out", ensures := [], requires := [countBound (.name "count")] },
       values := [("count", "shared count")] }
-  if reads.length != 2 || call.isNone != passes then return false
+  if reads.length != 2 || selection.joins.length != layers + 1 then return false
+  let verdict := match call with
+    | none => passes
+    | some ⟨"shared call", .holds .requirement 0 _ none, .semantic⟩ => !passes
+    | _ => false
+  if !verdict then return false
   return [0, 1].all fun edge =>
     let value := countAt here "shared count" (fun j => some (if j == first then edge else 0))
     value == some (if edge == rebind then m else 2) &&
     value == countAt here "shared count" (fun j => some (if j == first then edge else 1))
 
-#eval [0, 1, 3].map fun depth => do
-  let (st, ref, _, _) ← sharedReadState depth 4
-  let (_, reads) ← st.refReads ref []
-  return reads.length
-
 #guard sharedReadCheck 0 4 true
-#guard sharedReadCheck 3 4 true
+#guard sharedReadCheck 12 4 true
 #guard sharedReadCheck 3 5 false
 
 private def guardedCount (write : List String := []) : Option Tree :=
@@ -325,9 +325,12 @@ private def singleAliasAfterJoin (written : Nat) : Option Tree :=
   let current : Held := .owned (u64V 5)
   let memo := [("first", some (.owned (u64V 4))), ("current", some current)]
   let v : SValuation := { base := fun _ => none, own := fun _ => none, took := fun _ => some 0, place := fun _ => none }
+  let selection : RefSelection := { root := "choice", joins := [("choice", ⟨"k", [(0, "")]⟩)] }
   let value := fun v reads => nodeContent secondCaseStateSetting v memo (fun _ => none)
-    ⟨"count", .val (.refRead reads), MT.owned (.int 64 false)⟩
-  value v [read] == some current && (value { v with took := fun _ => none } [read]).isNone &&
+    ⟨"count", .val (.refRead reads selection), MT.owned (.int 64 false)⟩
+  value v [read] == some current &&
+    (value { v with took := fun j => if j == "k" then none else some 0 } [read]).isNone &&
+    (value { v with took := fun j => if j == "j" then none else some 0 } [read]).isNone &&
     (value v [read, read]).isNone
 
 -- Keep the source and graph while removing the continuation from the REL-6 walk.

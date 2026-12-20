@@ -215,7 +215,7 @@ def readRels (σ : StateSetting) (st : State σ) (facts : List Rel) : List Rel :
         let olderRead := fun input => if input == ver then none else namedRead st path input
         let term ← readTerm st path [] none olderRead st.nodes.length ver
         termBounds σ box term
-      | .val (.refRead reads) => do
+      | .val (.refRead reads _) => do
         guard (st.readPlain n.name)
         let (first :: rest) ← reads.mapM (alternativeBounds σ st box) | none
         return rest.foldl (fun (a, b) (x, y) => (min a x, max b y)) first

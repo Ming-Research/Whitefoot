@@ -312,22 +312,23 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       have hr : (⟨nm, .val (.read ver path), ty⟩ : SNode σ).reads = ver :: path.subscripts := rfl
       rw [hr] at hm ht
       exact readContent_congr ver path hm (ht ver List.mem_cons_self)
-    | refRead reads =>
+    | refRead reads selection =>
       change ∀ x ∈ reads.flatMap RefRead.operands, contentIn memo x = contentIn memo' x at hm
       change ∀ x ∈ reads.flatMap RefRead.operands, tyOf x = tyOf' x at ht
-      have hs : reads.filter (RefRead.selected v memo) = reads.filter (RefRead.selected v memo') := by
+      have hs : reads.filter (RefRead.selected (selection.origin v.took) v memo) =
+          reads.filter (RefRead.selected (selection.origin v.took) v memo') := by
         apply List.filter_congr
         intro r hr
         unfold RefRead.selected RefTarget.selected
         rw [choiceHolds_congr (memo := memo) (memo' := memo') r.target.choice (fun x hx =>
           hm x (List.mem_flatMap.2 ⟨r, hr, by simp [RefRead.operands, hx]⟩))]
-      cases hf : reads.filter (RefRead.selected v memo) with
+      cases hf : reads.filter (RefRead.selected (selection.origin v.took) v memo) with
       | nil => simp only [nodeContent, ← hs, hf]
       | cons r tail =>
         cases tail with
         | cons _ _ => simp only [nodeContent, ← hs, hf]
         | nil =>
-          have hm' : r ∈ reads.filter (RefRead.selected v memo) := by simp [hf]
+          have hm' : r ∈ reads.filter (RefRead.selected (selection.origin v.took) v memo) := by simp [hf]
           have hr : r ∈ reads := (List.mem_filter.1 hm').1
           simp only [nodeContent, ← hs, hf]
           apply readContent_congr
@@ -2401,6 +2402,25 @@ theorem holds_retook (v : SValuation) (j : String) (k : Option Nat) (c : Cond)
     simpa using h'
   simp only [took_retook v k htj]
 
+private theorem refOrigin_retook (v : SValuation) (j : String) (k : Option Nat)
+    (s : RefSelection) (hs : s.namesJoin j = false) :
+    s.origin (retookV v j k).took = s.origin v.took := by
+  have same : ∀ (joins : List (String × RefJoin)) (start : Option String),
+      joins.any (·.2.choice == j) = false →
+      joins.foldl (RefJoin.follow (retookV v j k).took) start =
+        joins.foldl (RefJoin.follow v.took) start := by
+    intro joins
+    induction joins with
+    | nil => intro _ _; rfl
+    | cons e es ih =>
+      intro start h
+      simp only [List.any_cons, Bool.or_eq_false_iff] at h
+      have step : RefJoin.follow (retookV v j k).took start e = RefJoin.follow v.took start e := by
+        simp only [RefJoin.follow, took_retook v k h.1]
+      simp only [List.foldl_cons, step]
+      exact ih _ h.2
+  exact same s.joins (some s.root) hs
+
 /-- What the definition of a node that does not name a join gives it is one
 under two valuations that differ only in what that join took. -/
 theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo : List (String × Option Held))
@@ -2418,12 +2438,16 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
         have hcond : condNamesJoin t.cond j = false := by simpa using h'
         simp only [RefTarget.selected, holds_retook v j k t.cond hcond]
       simp only [nodeContent, hc] <;> rfl
-    | refRead reads =>
-      have hs : reads.filter (RefRead.selected (retookV v j k) memo) = reads.filter (RefRead.selected v memo) := by
+    | refRead reads selection =>
+      change (selection.namesJoin j || reads.any fun r => condNamesJoin r.target.cond j) = false at hn
+      obtain ⟨hroute, hreads⟩ := Bool.or_eq_false_iff.1 hn
+      have hsource := refOrigin_retook v j k selection hroute
+      have hs : reads.filter (RefRead.selected (selection.origin (retookV v j k).took) (retookV v j k) memo) =
+          reads.filter (RefRead.selected (selection.origin v.took) v memo) := by
         apply List.filter_congr
         intro r hr
-        have hc : condNamesJoin r.target.cond j = false := by simpa using List.any_eq_false.1 hn r hr
-        simp only [RefRead.selected, RefTarget.selected, holds_retook v j k r.target.cond hc]
+        have hc : condNamesJoin r.target.cond j = false := List.any_eq_false.1 hreads r hr
+        simp only [RefRead.selected, RefTarget.selected, hsource, holds_retook v j k r.target.cond hc]
       simp only [nodeContent, hs]
     | ref ts =>
       have hf : ts.find? (RefTarget.selected (retookV v j k) memo) = ts.find? (RefTarget.selected v memo) := by

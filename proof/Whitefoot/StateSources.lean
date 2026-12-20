@@ -1064,45 +1064,104 @@ def readPlace (st : State σ) (name root : String) (path : SPath) : State σ :=
     | some ty => st.addValue name .own ty
     | none => st
 
-/-- Exclude targets requiring an input that its enclosing join left out. -/
-def readTargets (st : State σ) (ref : String) : List RefTarget :=
-  (st.targetsOf st.nodes.length ref).filter fun t =>
+/-- An origin shared by several inputs keeps the conditions that all its
+routes imply. The route table retains the choices used at an arrival. -/
+private def mergeOrigin (origins : List (String × Cond)) (entry : String × Cond) :
+    List (String × Cond) :=
+  if let some old := origins.lookup entry.1 then
+    origins.map fun e => if e.1 == entry.1 then (e.1, old.filter entry.2.contains) else e
+  else origins ++ [entry]
+
+private structure ReadOrigins where
+  source : String
+  conditions : List (String × Cond)
+
+/-- Resolve each reference value from its older nodes once. Aliases use
+the same origin or join, and each join contributes only its incoming
+edges. The table at a read contains only the joins reachable from it. -/
+def readTargets (st : State σ) (ref : String) : Option (RefSelection × List (String × RefTarget)) := do
+  let (memo, joins) := st.nodes.foldr (fun node (acc :
+      List (String × ReadOrigins) × List (String × RefJoin)) =>
+    let (memo, joins) := acc
+    let prior := fun x => memo.lookup (st.canon x)
+    match node.kind with
+    | .ver (.joined j ins) =>
+      let known := st.joins.filter (·.2.1 == j)
+      let live := ins.zipIdx.filterMap fun (name, i) => do
+        guard (known.isEmpty || known.any (fun e => e.2.2.contains i))
+        let source ← prior name
+        return (i, source)
+      if live.isEmpty then acc else
+        let conditions := live.foldl (fun origins (i, input) =>
+          input.conditions.foldl
+            (fun origins (source, cond) => mergeOrigin origins (source, ⟨j, i⟩ :: cond)) origins) []
+        let inputs := live.map fun (i, input) => (i, input.source)
+        ((node.name, { source := node.name, conditions }) :: memo,
+          (node.name, { choice := j, inputs }) :: joins)
+    | _ =>
+      match State.targetInputs node.kind
+          (fun ts => if ts.isEmpty then [] else [{ source := node.name, conditions := [(node.name, [])] }])
+          (fun _ x => (prior x).toList) with
+      | [source] => ((node.name, source) :: memo, joins)
+      | _ => acc) ([], [])
+  let selected ← memo.lookup (st.canon ref)
+  let (_, reachable) := joins.foldl (fun (needed, reachable) (name, j) =>
+    if needed.contains name then
+      ((needed ++ j.inputs.map (·.2)).eraseDups, (name, j) :: reachable)
+    else (needed, reachable)) ([selected.source], [])
+  let targets := selected.conditions.flatMap fun (name, cond) =>
+    match st.node? name with
+    | some node => State.targetInputs node.kind
+        (fun ts => ts.map fun t => (name, { t with cond := cond ++ t.cond })) (fun _ _ => [])
+    | none => []
+  let targets := targets.filter fun (_, t) =>
     st.joins.all fun (whenEntered, j, inputs) =>
       !(whenEntered.all t.cond.contains) ||
         t.cond.all fun choice => choice.join != j || inputs.contains choice.input
+  return ({ root := selected.source, joins := reachable.reverse }, targets)
+
+def selectedReadTargets (st : State σ) (ref : String) (v : SValuation)
+    (memo : List (String × Option Held)) : List RefTarget :=
+  match st.readTargets ref with
+  | none => []
+  | some (selection, targets) =>
+    let origin := selection.origin v.took
+    targets.filterMap fun (name, t) =>
+      if origin == some name && t.selected v memo then some t else none
 
 /-- Resolve an ordinary path through the reference as it is now, then pair
 each target with the version its root holds at the read. -/
-def refReads (st : State σ) (ref : String) (suffix : SPath) : Option (σ.Ty × List RefRead) := do
+def refReads (st : State σ) (ref : String) (suffix : SPath) :
+    Option (σ.Ty × RefSelection × List RefRead) := do
   let suffix := suffix.canonical st.canon
   let ty ← (st.tyOf (st.canon ref)).bind σ.referent >>= fun ty => pathTy σ ty suffix
-  let targets := st.readTargets ref
+  let (selection, targets) ← st.readTargets ref
   guard (!targets.isEmpty)
-  let reads ← targets.mapM fun target => do
+  let reads ← targets.mapM fun (origin, target) => do
     guard (target.capture == .plain && target.projection.isNone)
     let version ← st.rootVer target.root
     let path := target.path ++ suffix
     guard (st.isVer version && path.subscripts.all st.isVal && st.versionRead target.root path)
     let selected ← (st.tyOf version).bind fun base => pathTy σ base path
     guard (σ.sameTy selected ty)
-    return ({ target, version, path } : RefRead)
-  return (ty, reads)
+    return ({ target, version, path, origin } : RefRead)
+  return (ty, selection, reads)
 
 /-- Two reads with the same selection, versions and paths share one value.
 Changing a selected root's version leaves the earlier read's facts on it. -/
 def readThrough (st : State σ) (name ref : String) (path : SPath) : State σ :=
-  if let some (ty, reads) := st.refReads ref path then Id.run do
+  if let some (ty, selection, reads) := st.refReads ref path then Id.run do
     if let [r] := reads then
-      if r.target.cond.isEmpty && r.target.choice.isNone then
+      if selection.joins.isEmpty && r.target.cond.isEmpty && r.target.choice.isNone then
         return st.readVer name r.version r.path
     let sameReads := fun (r s : RefRead) =>
-      r.version == s.version && r.path == s.path &&
+      r.origin == s.origin && r.version == s.version && r.path == s.path &&
         r.target.cond == s.target.cond && r.target.choice == s.target.choice
     if let some older := st.nodes.find? (fun n => match n.kind with
-      | .val (.refRead rs) => listSame sameReads reads rs && σ.sameTy ty n.ty
+      | .val (.refRead rs selected) => selected == selection && listSame sameReads reads rs && σ.sameTy ty n.ty
       | _ => false) then
       return (st.alias name older.name).addTypeFacts name older.name ty
-    return st.addValue name (.refRead reads) ty
+    return st.addValue name (.refRead reads selection) ty
   else st
 
 /-- The private observation used by both the extent fact and its source check. -/
@@ -1352,7 +1411,7 @@ def nodeKinds (st : State σ) : Bool :=
       | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
       | .val (.read ver path) =>
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
-      | .val (.refRead reads) => reads.all fun r =>
+      | .val (.refRead reads _) => reads.all fun r =>
         st.isVer r.version && ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty)
       | _ => true
 
