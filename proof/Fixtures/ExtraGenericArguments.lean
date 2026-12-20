@@ -92,12 +92,12 @@ private def helperRef : DeclRef := .decl Kernel.bundleModule "helper"
 
 private def forwardedTarget : Callee := .func (here "take") [] [.ref helperRef [[.head "u8" 0]] []]
 
-private def forwardedEdges (p : Program) (owner : String) : List (List String) :=
+private def forwardedEdges (p : Program) (owner : String) : List (List Kernel.L3.Argument) :=
   match (p.view constructedFile).decls.find? (·.name == owner) with
   | none => []
   | some d =>
     let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
-    ((Kernel.edgesOf sc d).filter (·.dst == helperRef)).map fun e => e.args.map Kernel.EdgeArg.text
+    ((Kernel.L3.WrittenGraph.edgesOf sc).filter (·.dst == helperRef)).map (·.args)
 
 private def forwardingCycle : Program :=
   let entry : BindEntry := { member := "m", fn := ⟨.here, ["B", "m"]⟩, site := cat 66 72 }
@@ -274,7 +274,7 @@ private def verify : IO Unit := do
     let p := forwardedMember asEntry []
     let calls := typedCalls p owner "take"
     let edges := forwardedEdges p owner
-    (calls == [forwardedTarget] && edges == [["u8"]], s!"{label}: calls {repr calls}, edges {repr edges}")
+    (calls == [forwardedTarget] && decide (edges = [[.int 8 false]]), s!"{label}: calls {repr calls}, edges {repr edges}")
   let formal := typedCalls (qualifiedFormal []) "recurse" "recurse"
   let second := typedCalls (qualifiedFormal [] true) "recurse" "recurse"
   let takeRef : DeclRef := .decl Kernel.bundleModule "take"

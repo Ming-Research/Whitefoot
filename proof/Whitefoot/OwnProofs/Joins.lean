@@ -1547,20 +1547,20 @@ theorem Retains.atHeader {h : Nat} {y x : Holder Ty} (hr : Retains h y x) (hn : 
   · have hmy : rb.contains y.name = true := by rw [hn]; exact hm
     have hy : (y.atHeader h rb).targets = (y.targets.map (Loc.atHeader h x.name)).eraseDups := by
       unfold Holder.atHeader
-      rw [if_pos hmy, hn]
+      rw [ite_eq_left hmy, hn]
     have hx : (x.atHeader h rb).targets = (x.targets.map (Loc.atHeader h x.name)).eraseDups := by
       unfold Holder.atHeader
-      rw [if_pos hm]
+      rw [ite_eq_left hm]
     rw [hy] at hp
     rw [hx]
     exact has_atHeader.mpr (hr (stable_atHeader hs) (has_atHeader.mp hp))
   · have hmy : ¬ rb.contains y.name = true := by rw [hn]; exact hm
     have hy : y.atHeader h rb = y := by
       unfold Holder.atHeader
-      rw [if_neg hmy]
+      rw [ite_eq_right hmy]
     have hx : x.atHeader h rb = x := by
       unfold Holder.atHeader
-      rw [if_neg hm]
+      rw [ite_eq_right hm]
     rw [hy] at hp
     rw [hx]
     exact hr hs hp
@@ -2003,7 +2003,7 @@ theorem FinalPass.forward (h : FinalPass allow tc pr b po extra) (hk : k < b.nod
   · rename_i hh
     have hrb : reboundAt b k = [] := by
       unfold reboundAt
-      rw [if_neg (by simpa using hh)]
+      rw [ite_eq_right (by simpa using hh)]
     obtain ⟨z, hz, hzn, hzv, hzr⟩ := hjoined x hx hv
     refine ⟨z, ?_, hzn, hzv, hzr⟩
     rw [hrb]
@@ -2171,7 +2171,7 @@ theorem Transfer.agrees [DecidableEq Ty] {val val' : Valuation} {trace : History
         · have hmy : rb.contains y.name = true := by rw [hn]; exact List.contains_iff_mem.mpr hm
           have hyt : (y.atHeader k rb).targets = (y.targets.map (Loc.atHeader k y.name)).eraseDups := by
             unfold Holder.atHeader
-            rw [if_pos hmy]
+            rw [ite_eq_left hmy]
           have hp' := locHolds_atHeader (tc := tc) (v := val) (st := store) (act := act) k y.name l ts held.base
           rw [hp] at hp'
           obtain ⟨u, hu, _, hu'⟩ := ht
@@ -2186,7 +2186,7 @@ theorem Transfer.agrees [DecidableEq Ty] {val val' : Valuation} {trace : History
         · have hmy : ¬ rb.contains y.name = true := fun e => hm (hn ▸ List.contains_iff_mem.mp e)
           have hyt : y.atHeader k rb = y := by
             unfold Holder.atHeader
-            rw [if_neg hmy]
+            rw [ite_eq_right hmy]
           rw [hyt] at ht
           obtain ⟨u, hu, _, hu'⟩ := ht (stable_holds tc val store act ts held.base (t := (k, x.name)))
             ⟨l, hl, (hg.holders.paths y hy l hl).1, hp⟩
