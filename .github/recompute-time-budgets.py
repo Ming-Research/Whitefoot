@@ -29,10 +29,11 @@ comparison in `run-check.pl`.
             have kept it green, with --branch and --attempt narrowing the
             jobs judged
   against   hold each job that went red as it ran to the budgets the table
-            itself gives its CPU model (the largest Linux cell of the stage
-            for a model with no column, as run-check.pl does), where `replay`
-            judges it by the runs before it; --branch and --attempt narrow
-            the jobs judged
+            itself gives its CPU model (the largest Linux cell of the row
+            for a model with no column, as run-check.pl does). Use the stage's
+            own row where present, otherwise its recorded budget row. `replay`
+            judges by the earlier runs of that row; --branch and --attempt
+            narrow the jobs judged
   --self-test   check the parsing, the rules, the table rewrite, the replay
             and the judgment against a table on synthetic data (no network)
 
@@ -78,8 +79,10 @@ DEFAULT_WINDOW = 50
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MODEL = re.compile(r"^\S+ [Mm]odel name[ \t]*:[ \t]*(.*?)[ \t]*$", re.M)
 END = re.compile(r"^(\S+) == END (\S+): (\d+)\.(\d\d) s, exit (\d+) ==$", re.M)
-BUDGET = re.compile(r"== BUDGET (\S+): [\d.]+ s of (\d+) s")
-OVER = re.compile(r"== OVER BUDGET: [\w-]+: (\S+) took [\d.]+ s, over its (\d+) s")
+BUDGET = re.compile(r"== BUDGET (\S+): [\d.]+ s of (\d+) s(?: \([^,\n)]+, held to row ([^\s)]+)\))?")
+OVER = re.compile(r"== OVER BUDGET: [\w-]+: (\S+) took [\d.]+ s, over its (\d+) s(?: \S+ budget, held to row (\S+))?")
+# Samples collected before parse_log retained the row have only the label.
+LEGACY_BUDGET_ROWS = {"proof-build-cached-wide": "proof-build"}
 
 
 def margin_rule(percent):
@@ -120,13 +123,13 @@ def parse_log(text):
     """(CPU model or None, one dict per finished stage) of one job's log."""
     text = ANSI.sub("", text)
     model = MODEL.search(text)
-    logged = {m.group(1): int(m.group(2)) for m in BUDGET.finditer(text)}
-    logged.update({m.group(1): int(m.group(2)) for m in OVER.finditer(text)})
+    logged = {m[1]: (int(m[2]), m[3]) for pattern in (BUDGET, OVER) for m in pattern.finditer(text)}
     rows = []
     for m in END.finditer(text):
         ts, label, whole, frac, code = m.groups()
+        budget, budget_row = logged.get(label, (None, None))
         rows.append({"label": label, "cs": int(whole) * 100 + int(frac), "exit": int(code),
-                     "ts": ts, "budget": logged.get(label)})
+                     "ts": ts, "budget": budget, "budget_row": budget_row})
     return (model.group(1) if model else None), rows
 
 
@@ -243,6 +246,14 @@ def moment(stamp):
     return datetime.datetime.fromisoformat(stamp[:19])
 
 
+def target_budget_row(table, stage):
+    """Select a comparison row while leaving the sample's stage label intact."""
+    label = stage["label"]
+    if label in table.rows:
+        return label
+    return stage.get("budget_row") or LEGACY_BUDGET_ROWS.get(label, label)
+
+
 class Judgment:
     """The stages of recorded jobs, each judged by the rule as a table would have.
 
@@ -269,29 +280,34 @@ class Judgment:
         self.table = table
         self.owner_columns = owner_columns
         self.column_of = {model: column for column, model in table.classes.items()}
-        labels = [label for label in table.rows if label not in keep]
-        rows = [r for r in rows if r["label"] in labels and r["cpu"] in self.column_of and r["exit"] == 0]
-        days = sorted({r["day"] for r in rows})
+        labels = set(table.rows).difference(keep)
+        events = []
         self.series = collections.defaultdict(list)
         for r in rows:
-            self.series[(r["label"], r["cpu"])].append(r)
+            if r["cpu"] not in self.column_of or r["exit"] != 0 or r["label"] in keep:
+                continue
+            label = target_budget_row(table, r)
+            if label in labels:
+                events.append((r, label))
+                if r["label"] == label:
+                    self.series[(label, r["cpu"])].append(r)
+        days = sorted({r["day"] for r, _ in events})
         self.stamps = {key: [moment(r["ts"]) for r in history] for key, history in self.series.items()}
         # One entry per judged stage: the stage's row, its budget in seconds
         # (None when it cannot be judged), the reason when it cannot, and the
         # kind of budget.
         self.stages = []
-        for (label, model), history in self.series.items():
-            for r in history:
-                if r["day"] < since or (branch is not None and r["branch"] != branch) \
-                        or (attempt is not None and r.get("attempt") != attempt):
-                    continue
-                if every:
-                    start = days[(days.index(r["day"]) // every) * every]
-                    cutoff = moment(start + "T00:00:00")
-                else:
-                    cutoff = moment(r["ts"])
-                budget, why = self.budget(label, model, cutoff - datetime.timedelta(days=age))
-                self.stages.append((r, budget, why))
+        for r, label in events:
+            if r["day"] < since or (branch is not None and r["branch"] != branch) \
+                    or (attempt is not None and r.get("attempt") != attempt):
+                continue
+            if every:
+                start = days[(days.index(r["day"]) // every) * every]
+                cutoff = moment(start + "T00:00:00")
+            else:
+                cutoff = moment(r["ts"])
+            budget, why = self.budget(label, r["cpu"], cutoff - datetime.timedelta(days=age))
+            self.stages.append((r, budget, why))
 
     def earlier(self, label, model, cutoff):
         history = self.series.get((label, model), [])
@@ -435,7 +451,7 @@ def against_table(rows, table, since, branch=None, attempt=None):
             continue
         details, over, blind = [], False, False
         for r in red:
-            budget = table_budget(table, r["label"], r["cpu"])
+            budget = table_budget(table, target_budget_row(table, r), r["cpu"])
             if budget is None:
                 blind = True
                 details.append(f"{r['label']}: {r['cs'] / 100:.1f} s over its logged {r['budget']} s; "
@@ -998,9 +1014,9 @@ def self_test():
 
     # The build stage of the Lean models runs under three labels
     # (.github/proof-check.sh): proof-build from nothing, proof-build-cached
-    # when at most a third of the model rebuilds by count and estimated time,
-    # and proof-build-cached-wide, which is held to the row of proof-build and
-    # has no row of its own. A wide run's lines name the row after the budget.
+    # when at most a third of the model rebuilds by count and estimated time
+    # and the estimate is at most 125 s, and proof-build-cached-wide. The
+    # shipped table uses the cold row for wide. Its log gives both identities.
     # The rows are recomputed from their own labels' runs, so the wide runs,
     # which are slower than a build from nothing's share of them, change
     # neither row and get none.
