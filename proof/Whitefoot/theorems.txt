@@ -154,6 +154,8 @@ CeilingWellFormed L3 open
 AllocSizeTotal L3 open
 ConstEvalTyped L3 open
 ReleaseCellCovers L3 open
+# TypeProof/Capabilities.lean takes SummaryFixedPoint for copyDecides_of,
+# dropDecides_of, eqTypeDecides_of and constAdmittedDecides_of.
 CopyDecides L3 open
 DropDecides L3 open
 EqTypeDecides L3 open
@@ -170,8 +172,9 @@ InventoryOrderFree L3 open
 ModifierRemovesCapability L3 proved modifierRemovesCapability
 LayoutCycleDecides L3 open
 LayoutAcyclicWellFormed L3 open
+# boundGrantsCapability_of uses the same SummaryFixedPoint premise.
 BoundGrantsCapability L3 open
-InstantiationPreservesWellFormed L3 open
+InstantiationPreservesWellFormed L3 proved instantiationPreservesWellFormed
 AllCallTargetsSelected L3 proved allCallTargetsSelected
 # Part 13f (#1273) TypeProof/InstanceFiniteness.lean proves instancesFinite_of
 # from LookupExtendsResolve, Modules.AcceptedGraphAcyclic and WrittenEdges.
