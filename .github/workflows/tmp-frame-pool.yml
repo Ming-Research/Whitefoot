@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Check frame pool address coverage
         run: perl .github/run-check.pl linux-asan-ubsan make -C compiler frame-pool-poison-sanitize CC=/usr/bin/clang
@@ -52,4 +52,4 @@ jobs:
       - name: Waiting-context programs under AddressSanitizer
         run: |
           make -C compiler test-corpus-asan SANITIZER_STAGE=programs \
-            SANITIZER_FILTER="programs::memory:: programs::contexts:: programs::stream:: programs::driver_count::"
+            SANITIZER_FILTER="--skip the_corpus_reaches_its_declared_verdict --skip conformance::adapter::ledger:: --skip a_shared_proof_receipt_cache_reaches --skip canonical_corpus:: --skip checker_work:: --skip receipt_coverage::"
