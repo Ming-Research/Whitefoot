@@ -50,9 +50,17 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry) (access : MemberReplayAc
   have same : t = child := Option.some.inj (here.symm.trans found)
   subst same
   have returned := back complete
-  refine ⟨out, { path, stack := returned.stack, acts := returned.acts, dropped := returned.dropped,
-    counts := final.counts, targets, other, born := final.storage.fresh, untouched := ?_,
-    written := ?_ }⟩
+  refine ⟨out,
+    { path := path
+      stack := returned.stack
+      acts := returned.acts
+      dropped := returned.dropped
+      counts := final.counts
+      targets := targets
+      other := other
+      born := final.storage.fresh
+      untouched := ?_
+      written := ?_ }⟩
   · intro p ord apart compared outside
     exact final.storage.untouched p (OrdinaryRoot.not_binding ord _) apart compared outside
   · intro p ord apart compared
