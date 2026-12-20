@@ -8567,7 +8567,7 @@ private def stateShape (L : Lowered) (j : Nat) (take : Bool) : Option (Bool × B
       l.knownTyped cells Sym.own x.after (rt x.after) f.act
   return (selected [], selected [q], holdsFitExcept cells s t q [])
 
-/-- Check the outcome and the first disagreements at the row itself.
+/-- Check the outcome and all the disagreements of the run.
 An exchange makes no displaced temporary, even when it restores the word. -/
 private def stateReport (L : Lowered) : Bool × List Finding :=
   let r := checkRun L
@@ -8593,6 +8593,23 @@ private def stateReport (L : Lowered) : Bool × List Finding :=
    (some (false, true, false), true, [("RowEventsAgree", "function 0 node 2"),
      ("RowLastBinding", "function 0 node 2: v"), ("FrameAgrees", "function 0 node 3")]),
    (some (false, true, true), true, [("RowSelectionKept", "function 0 node 6: v")])]
+
+/-- The type at the open statement's binding and the state root it
+names in the store on entry, independently of the holder being bound. -/
+private def stateAtExit (L : Lowered) (j : Nat) : Option Bool := do
+  let (m, f, .ok s _ ctl) ← stepAt L (0, j) | none
+  let b ← L.prog[0]?
+  let some (some x) ← b.opensOnEntry[j]? | none
+  let (t, .ref) ← b.decl? x | none
+  let .ref ⟨.state o, []⟩ ← m.store.root? (.binding f.act x) | none
+  return holdsFitExcept cells s t ⟨.state o, []⟩ ctl.pendingDest
+
+#eval expectEq "state shape in the final store" ([
+    stateAtExit (stateAtBinding (.agg false 0 .nil)) 2,
+    stateAtExit (stateExchange (.agg false 0 .nil) true) 2,
+    stateAtExit (stateExchange (.agg false 0 .nil) false) 2,
+    stateAtExit stateTake 6])
+  [some true, some true, some false, some true]
 
 /-- Two handles name the ring. While the parent updates the state by
 passing it to an identity function, the child begins a statement on it. -/
@@ -8624,7 +8641,8 @@ def stateDuringUpdate : Lowered :=
       nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
 
 /-- Stop the parent just before or just after the identity returns.
-Check the child's actual begin row and the wait before the effect. -/
+Check the child's actual begin row, the wait before the effect, and
+the child's entry to the block once the parent releases the state. -/
 private def waitingBegin (returned : Bool) : Option (Bool × Bool × List Finding) := do
   let L := stateDuringUpdate
   let m ← (List.range (if returned then 11 else 10)).foldlM
@@ -8640,10 +8658,18 @@ private def waitingBegin (returned : Bool) : Option (Bool × Bool × List Findin
   guard (target == o && (stepBy L {} wait w.id).isNone)
   let q : Place := ⟨.state o, []⟩
   guard (wait.store.root? (.binding f.act "w") == some (.ref q))
+  let committed ← if returned then some wait else stepBy L {} wait []
+  let ready ← stepBy L {} committed []
+  guard (holdsFitExcept cells ready.store "Ring<Shared>" q [])
+  let entered ← stepBy L {} ready child.id
+  let active ← entered.strand? child.id
+  let [g] := active.frames | none
+  guard (active.holding == [o] && g.point == (1, 1) && (frameChecks cells L [] entered active g).isEmpty)
   return (premisesHold L, holdsFitExcept cells m.store "Ring<Shared>" q [],
     frameChecks cells L [] m child f)
 
 #eval expectEq "begin before and after the update commits" ([false, true].map waitingBegin)
-  [some (true, true, []), some (true, true, [])]
+  [some (true, false, [("RowEventsAgree", "function 1 node 0"), ("RowLastBinding", "function 1 node 0: w")]),
+   some (true, true, [])]
 
 end OwnCounter
