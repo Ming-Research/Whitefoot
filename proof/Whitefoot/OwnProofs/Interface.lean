@@ -1209,6 +1209,34 @@ def RowAccess.Keeps {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) (w : R
   keepsAccess d.R.tc (d.R.val d.m d.f) x.before (d.R.rootTy d.st.frames x.before) d.f.act d.strand
     (d.m.originOf d.strand) h.name x.access w = true
 
+/-- The part of preservation used to replay a path. A path witness gives
+the targets, base and descriptor reads. Two unrelated key sets can give
+exactly that witness, so their validity is a separate REF-2 test. -/
+def RowAccess.KeepsPath {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty)
+    (w : RowSelection Ty) : Prop :=
+  keepsPathTests d.strand (d.m.originOf d.strand) x.access w = true ∧
+  wordsKept d.R.tc (d.R.val d.m d.f) x.before d.f.act h.name x.access w = true ∧
+  slotWordsKept d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access w = true
+
+/-- The one additional test for full validity concerns exactly the
+selectors of the held reference, including those of empty selections. -/
+theorem RowAccess.KeepsPath.keeps {d : RowRun C P Ty} {x : RowAccess d}
+    {h : Holder Ty} {w : RowSelection Ty} (path : x.KeepsPath h w)
+    (safe : x.access.writes = true → w.held.selectors.any x.access.place.covers = false) :
+    x.Keeps h w := by
+  obtain ⟨tests, words, slots⟩ := path
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨?_, words⟩, slots⟩
+  change keepsTests d.strand (d.m.originOf d.strand) x.access w = true
+  cases hk : x.access.kind with
+  | read => simp [keepsTests, invEvOf, hk]
+  | write | consume =>
+    have sel := safe (by simp [Access.writes, hk])
+    cases hu : x.access.updateTarget <;> cases hb : w.held.base <;>
+      simpa [keepsTests, keepsPathTests, invEvOf, hk, hu, RefSupport.endedBy,
+        RefSupport.places, Held.support, hb, List.any_append,
+        show rangePathEnds (.write x.access.place) = x.access.place.covers from rfl,
+        show rangePathEnds (.consume x.access.place) = x.access.place.covers from rfl, sel] using tests
+
 /-- An access which preserves a selection also preserves the storage
 backing each of that selection's key sets [PRE-1]. -/
 def RowSelectorRootsKept : Prop :=
@@ -2012,7 +2040,7 @@ def RowEditShares : Prop :=
     targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →
     h ∈ a.holders → h ∈ (evStep d.context a e).1.holders → h.invalid = none → h.name ∉ e.boundRefs →
     w.Witness d.R.tc val d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h →
-    x.Keeps h w ∧ w.observations d.R.tc val d.f.act G x.before x.after x.access ∧
+    x.KeepsPath h w ∧ w.observations d.R.tc val d.f.act G x.before x.after x.access ∧
     (∀ p dest, e = .pop p dest → ∀ l ∈ resolve a p, ∀ t, d.b.placeTy d.R.tc p = some t →
       atOrAbove w.loc l = true ∨ overlapsLoc d.R.tc d.context.proves w.loc (l.extend [.part t .filled]) = false) ∧
     w.Witness d.R.tc val d.f.act G x.after (d.R.rootTy d.st.frames x.after) d.b h
@@ -2044,7 +2072,7 @@ def RowPopShares : Prop :=
     targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →
     h ∈ a.holders → h ∈ (evStep d.context a e).1.holders → h.invalid = none → h.name ∉ e.boundRefs →
     w.Witness d.R.tc val d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h →
-    x.Keeps h w ∧ w.observations d.R.tc val d.f.act G x.before x.after x.access ∧
+    x.KeepsPath h w ∧ w.observations d.R.tc val d.f.act G x.before x.after x.access ∧
     w.Witness d.R.tc val d.f.act G x.after (d.R.rootTy d.st.frames x.after) d.b h
 
 /-! ### Part 5c4e, the induction and its call projection -/

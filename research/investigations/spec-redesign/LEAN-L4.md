@@ -746,8 +746,11 @@ a length"), the cover `y` selects `x.2.3.0` while the program writes
 `x.2.0`, and `y` stays valid. An untyped test would read `x.2.0` as the
 length of a storage and refuse that write, and `RowInvalidationSound` would
 be false of a run that meets every premise. Part 5c4d's `RowEditShares`
-concludes `RowAccess.Keeps` for every holder that survives its event, so the
-third conjunct reaches that statement too. For a pop, its own clause that a
+proves the same three path protections (`RowAccess.KeepsPath`) for every
+holder that survives its event. A path witness alone cannot distinguish
+two sets selecting the same entries. Full `RowAccess.Keeps` also protects
+the actual selectors against writes and consumptions
+(`RowAccess.KeepsPath.keeps`). For a pop, its own clause that a
 surviving holder does not overlap the window's filled part gives the
 conjunct (inferred).
 
@@ -1718,7 +1721,8 @@ last is the remaining owner's node. For that last node use
 
 `HeaderSummaryConverges` holds even for bodies that fail a check.
 Let `N`, `R` and `G` be the counts of names, roots and steps in
-`summaryFuel`, `H` the node count, `T = H * N * R` and `K = G * (T + 1)`.
+`summaryFuel`, `H` the node count, `T = H * N * (R + 2 * R * R)` and
+`K = G * (T + 1)`.
 Starting with summaries of at most `m` known steps per location, the proof
 keeps every populated entry of both pass tables within `m` plus the growth
 of the events processed so far, at most `m + G`. Each node reads only
@@ -1727,8 +1731,9 @@ are distinct and drawn from the `N`, and the roots come from the `R`.
 These inventories count reference parameters and the events themselves,
 including an atomic statement's binding and state root. Replacing selectors
 at a header preserves the known length. A header's summary holds at
-most `N` descriptions and each at most `R` roots; call a description's
-locations of one root a slot. A slot is absent, holds one path a backedge
+most `N` descriptions. Each has one slot per target root and two more per
+pair of target and selector roots. A dependency keeps the pair together
+while each of its paths shortens independently. A slot is absent, holds one path a backedge
 delivered, or is the header's one cover; `contribute` leaves a description as
 it is, fills an absent slot with the contributed location (a path as
 delivered, a cover as the header's own at the delivered anchor with no

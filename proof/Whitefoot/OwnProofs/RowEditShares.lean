@@ -122,7 +122,7 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
       d.b.placeTy d.R.tc p = some t →
       atOrAbove k.w.loc l = true ∨
         overlapsLoc d.R.tc d.context.proves k.w.loc (l.extend [.part t .filled]) = false) :
-    k.x.Keeps k.h k.w ∧
+    k.x.KeepsPath k.h k.w ∧
       k.w.observations d.R.tc (d.R.val d.m d.f) d.f.act k.G k.x.before k.x.after k.x.access ∧
       (∀ p dest, k.e = .pop p dest → ∀ l ∈ resolve (d.captures k.pre).input p, ∀ t,
         d.b.placeTy d.R.tc p = some t →
@@ -138,7 +138,7 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
     by_cases read : k.x.access.kind = .read
     · rw [k.x.advance.read_store read]
     · exact editRoots read
-  exact ⟨by simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]; exact ⟨⟨tests, kept⟩, slots⟩, observed, pop,
+  exact ⟨⟨tests, kept, slots⟩, observed, pop,
     by rw [roots]; exact witness⟩
 
 
@@ -506,7 +506,7 @@ theorem slots {evs : List (InvEv (Loc Ty) String)} (k : Case d)
 /-- The conclusions of `RowEditShares` for the case. -/
 theorem conclude (k : Case d)
     (editRoots : k.x.access.kind ≠ .read → d.R.rootTy d.st.frames k.x.after = d.R.rootTy d.st.frames k.x.before) :
-    k.x.Keeps k.h k.w ∧
+    k.x.KeepsPath k.h k.w ∧
       k.w.observations d.R.tc (d.R.val d.m d.f) d.f.act k.G k.x.before k.x.after k.x.access ∧
       (∀ p dest, k.e = .pop p dest → ∀ l ∈ resolve (d.captures k.pre).input p, ∀ t,
         d.b.placeTy d.R.tc p = some t →

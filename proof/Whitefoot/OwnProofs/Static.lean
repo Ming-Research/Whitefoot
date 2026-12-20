@@ -422,10 +422,24 @@ def Bounded (b : Body Ty) (m : Nat) (l : Loc Ty) : Prop :=
 def Within (b : Body Ty) (m : Nat) (ls : List (Loc Ty)) : Prop :=
   ∀ l ∈ ls, Bounded b m l
 
+def DepBounded (b : Body Ty) (m : Nat) (d : SelectionDep Ty) : Prop :=
+  Bounded b m d.target ∧ Bounded b m d.selector
+
+def DepsWithin (b : Body Ty) (m : Nat) (ds : List (SelectionDep Ty)) : Prop :=
+  ∀ d ∈ ds, DepBounded b m d
+
+theorem Bounded.mono {l : Loc Ty} (h : Bounded b m l) (le : m ≤ n) : Bounded b n l :=
+  ⟨h.1, Nat.le_trans h.2 le⟩
+
+theorem DepsWithin.mono {ds : List (SelectionDep Ty)} (h : DepsWithin b m ds) (le : m ≤ n) :
+    DepsWithin b n ds :=
+  fun d hd => ⟨(h d hd).1.mono le, (h d hd).2.mono le⟩
+
 structure Fits (b : Body Ty) (m : Nat) (xs : List (Holder Ty)) : Prop where
   distinct : (xs.map Holder.name).Nodup
   names : ∀ x ∈ xs, x.name ∈ vars b
   limits : ∀ x ∈ xs, Within b m x.targets
+  deps : ∀ x ∈ xs, DepsWithin b m x.dependencies
 
 variable {xs ys : List (Holder Ty)} {ls : List (Loc Ty)} {a : AState Ty}
 
@@ -433,18 +447,19 @@ theorem Within.mono (h : Within b m ls) (le : m ≤ n) : Within b n ls :=
   fun l hl => ⟨(h l hl).1, Nat.le_trans (h l hl).2 le⟩
 
 theorem Fits.mono (h : Fits b m xs) (le : m ≤ n) : Fits b n xs :=
-  ⟨h.distinct, h.names, fun x hx => (h.limits x hx).mono le⟩
+  ⟨h.distinct, h.names, fun x hx => (h.limits x hx).mono le, fun x hx => (h.deps x hx).mono le⟩
 
-theorem Fits.nil : Fits b m [] := ⟨by simp, by simp, by simp⟩
+theorem Fits.nil : Fits b m [] := ⟨by simp, by simp, by simp, by simp⟩
 
 theorem Fits.filter (h : Fits b m xs) (p : Holder Ty → Bool) : Fits b m (xs.filter p) :=
   ⟨h.distinct.sublist (List.filter_sublist.map _), fun x hx => h.names x (List.mem_filter.mp hx).1,
-    fun x hx => h.limits x (List.mem_filter.mp hx).1⟩
+    fun x hx => h.limits x (List.mem_filter.mp hx).1, fun x hx => h.deps x (List.mem_filter.mp hx).1⟩
 
 theorem Fits.map (h : Fits b m xs) (f : Holder Ty → Holder Ty)
     (name : ∀ x ∈ xs, (f x).name = x.name)
-    (limits : ∀ x ∈ xs, Within b m (f x).targets) : Fits b m (xs.map f) := by
-  refine ⟨?_, ?_, ?_⟩
+    (limits : ∀ x ∈ xs, Within b m (f x).targets)
+    (deps : ∀ x ∈ xs, DepsWithin b m (f x).dependencies) : Fits b m (xs.map f) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
   · rw [List.map_map, List.map_congr_left (f := Holder.name ∘ f) (g := Holder.name) name]
     exact h.distinct
   · intro x hx
@@ -454,11 +469,15 @@ theorem Fits.map (h : Fits b m xs) (f : Holder Ty → Holder Ty)
   · intro x hx
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
     exact limits y hy
+  · intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    exact deps y hy
 
 theorem Fits.append (hx : Fits b m xs) (hy : Fits b m ys)
     (sep : ∀ x ∈ xs, ∀ y ∈ ys, x.name ≠ y.name) : Fits b m (xs ++ ys) := by
   refine ⟨?_, fun x h => (List.mem_append.mp h).elim (hx.names x) (hy.names x),
-    fun x h => (List.mem_append.mp h).elim (hx.limits x) (hy.limits x)⟩
+    fun x h => (List.mem_append.mp h).elim (hx.limits x) (hy.limits x),
+    fun x h => (List.mem_append.mp h).elim (hx.deps x) (hy.deps x)⟩
   rw [List.map_append]
   apply List.nodup_append.mpr
   refine ⟨hx.distinct, hy.distinct, ?_⟩
@@ -468,20 +487,41 @@ theorem Fits.append (hx : Fits b m xs) (hy : Fits b m ys)
   cases e
   exact sep x h y k
 
-theorem Fits.bindRef (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
-    (hl : Within b m ls) (subj : List (Loc Ty × RPlace Ty) := []) :
-    Fits b m (a.bindRef r ls subj).holders := by
-  apply (h.filter (·.name != r)).append (ys := [{name := r, targets := ls}])
-  · exact ⟨by simp, by simpa using hr, by simpa using hl⟩
+theorem Fits.bindWith (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
+    {ds : List (SelectionDep Ty)} (hl : Within b m ls) (hd : DepsWithin b m ds)
+    (subj : List (Loc Ty × RPlace Ty)) :
+    Fits b m (a.bindRef r ls subj ds).holders := by
+  apply (h.filter (·.name != r)).append (ys := [{name := r, targets := ls, dependencies := ds}])
+  · exact ⟨by simp, by simpa using hr, by simpa using hl, by simpa using hd⟩
   · intro x hx y hy
     rw [List.mem_singleton.mp hy]
     simpa using (List.mem_filter.mp hx).2
+
+theorem Fits.bindRef (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
+    (hl : Within b m ls) (subj : List (Loc Ty × RPlace Ty) := []) :
+    Fits b m (a.bindRef r ls subj).holders :=
+  h.bindWith hr hl (by simp [DepsWithin]) subj
 
 theorem extend_bound {l : Loc Ty} (h : Bounded b m l) (ss : List (StepR Ty)) :
     Bounded b (m + ss.length) (l.extend ss) := by
   obtain ⟨hr, hl⟩ := h
   cases l <;> refine ⟨hr, ?_⟩ <;>
     simp only [Loc.extend, Loc.known, RPlace.extend, List.length_append] at * <;> omega
+
+theorem Fits.dependencies (h : Fits b m a.holders) (p : RPlace Ty) :
+    DepsWithin b (m + p.steps.length) (dependenciesOf a p) := by
+  intro d hd
+  unfold dependenciesOf at hd
+  split at hd
+  · rename_i r rest _ hs
+    split at hd
+    · rename_i g hg
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hd
+      obtain ⟨ht, hk⟩ := h.deps g (List.mem_of_find?_eq_some hg) z hz
+      exact ⟨(extend_bound ht rest).mono (by rw [hs, List.length_cons]; omega),
+        hk.mono (Nat.le_add_right _ _)⟩
+    · contradiction
+  · contradiction
 
 theorem Fits.resolve (h : Fits b m a.holders) (p : RPlace Ty) (hr : p.root ∈ roots b) :
     Within b (m + p.steps.length) (Kernel.resolve a p) := by
@@ -513,8 +553,15 @@ theorem Fits.join (hx : Fits b m xs) (hy : Fits b m ys) : Fits b m (joinHolders 
         exact (List.mem_append.mp (List.mem_eraseDups.mp hl)).elim (hx.limits x h l)
           (hy.limits y (List.mem_of_find?_eq_some he) l)
       · exact hx.limits x h
+    · intro x h
+      split
+      · rename_i y he
+        intro d hd
+        exact (List.mem_append.mp (List.mem_eraseDups.mp hd)).elim (hx.deps x h d)
+          (hy.deps y (List.mem_of_find?_eq_some he) d)
+      · exact hx.deps x h
   · have hf := hy.filter fun y => !xs.any (·.name == y.name)
-    exact hf.map _ (fun _ _ => rfl) hf.limits
+    exact hf.map _ (fun _ _ => rfl) hf.limits hf.deps
   · intro x h y k
     obtain ⟨u, hu, rfl⟩ := List.mem_map.mp h
     obtain ⟨v, hv, rfl⟩ := List.mem_map.mp k
@@ -525,18 +572,29 @@ theorem Fits.join (hx : Fits b m xs) (hy : Fits b m ys) : Fits b m (joinHolders 
       simp [yes] at no
     split <;> exact he
 
+theorem Bounded.header {l : Loc Ty} (h : Bounded b m l) (j : Nat) (name : String) :
+    Bounded b m (l.atHeader j name) := by
+  cases l <;> simpa only [Bounded, Loc.atHeader, Loc.root, Loc.known, RPlace.atHeader,
+    Joins.headerSteps_length] using h
+
 theorem Fits.header (hx : Fits b m xs) (j : Nat) (rb : List String) :
     Fits b m (xs.map (Holder.atHeader j rb)) := by
   apply hx.map _ (fun x _ => Holder.atHeader_name j rb x)
-  intro x h
-  unfold Holder.atHeader
-  split
-  · intro l hl
-    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hl)
-    have hb := hx.limits x h z hz
-    cases z <;> simpa only [Bounded, Loc.atHeader, Loc.root, Loc.known, RPlace.atHeader,
-      Joins.headerSteps_length] using hb
-  · exact hx.limits x h
+  · intro x h
+    unfold Holder.atHeader
+    split
+    · intro l hl
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hl)
+      exact (hx.limits x h z hz).header _ _
+    · exact hx.limits x h
+  · intro x h
+    unfold Holder.atHeader
+    split
+    · intro d hd
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hd)
+      obtain ⟨ht, hk⟩ := hx.deps x h z hz
+      exact ⟨ht.header _ _, hk.header _ _⟩
+    · exact hx.deps x h
 
 /-- Even when the entering alternatives have several paths of the same
 root, a contribution uses at most the incoming location's known steps. -/
@@ -561,17 +619,47 @@ theorem Within.contribute (h : Within b m ls) (t : Nat × String) {l : Loc Ty} (
   exact ⟨hl.1, Nat.le_trans (Joins.anchor_pre (ls.filter (·.root == l.root))
     l.known.steps).1.length_le hl.2⟩
 
+theorem Bounded.summary {l : Loc Ty} (h : Bounded b m l) (t : Nat × String)
+    (same : List (Loc Ty)) : Bounded b m (summarizePart t same l) := by
+  unfold summarizePart
+  split
+  · cases l <;> exact h
+  split
+  · exact h
+  exact ⟨h.1, Nat.le_trans (Joins.anchor_pre same l.known.steps).1.length_le h.2⟩
+
+theorem DepsWithin.contribute {ds : List (SelectionDep Ty)} (h : DepsWithin b m ds)
+    (j : Nat) (name : String) {d : SelectionDep Ty} (hd : DepBounded b m d) :
+    DepsWithin b m (contributeDep j name ds d) := by
+  unfold contributeDep
+  split
+  · exact h
+  dsimp only
+  split
+  · exact h
+  intro x hx
+  rcases List.mem_append.mp hx with hx | hx
+  · exact h x (List.mem_filter.mp hx).1
+  rw [List.mem_singleton.mp hx]
+  exact ⟨hd.1.summary _ _, hd.2.summary _ _⟩
+
 theorem Fits.enter (hx : Fits b m xs) (hy : Fits b m ys) (j : Nat) (live : List String) :
     Fits b m (enterHolders j live xs ys) := by
   unfold enterHolders
   apply hx.map
   · intro x _; split <;> rfl
-  intro x h
-  split
-  · rename_i y he
-    apply Joins.fold_inv (Within b m) (hx.limits _ h)
-    exact fun _ ha _ hl => ha.contribute _ (hy.limits y (List.mem_of_find?_eq_some he) _ hl)
-  · exact hx.limits x h
+  · intro x h
+    split
+    · rename_i y he
+      apply Joins.fold_inv (Within b m) (hx.limits _ h)
+      exact fun _ ha _ hl => ha.contribute _ (hy.limits y (List.mem_of_find?_eq_some he) _ hl)
+    · exact hx.limits x h
+  · intro x h
+    split
+    · rename_i y he
+      apply Joins.fold_inv (DepsWithin b m) (hx.deps _ h)
+      exact fun _ ha _ hd => ha.contribute _ _ (hy.deps y (List.mem_of_find?_eq_some he) _ hd)
+    · exact hx.deps x h
 
 omit [DecidableEq Ty] in
 theorem entry (b : Body Ty) (m : Nat) : Fits b m (entryState b).holders := by
@@ -623,6 +711,7 @@ theorem Holds.invalidate (ha : Holds b m a) (c : Ctx Ty) (e : InvEv (Loc Ty) Str
   apply Fits.map ha
   · intro x _; split <;> rfl
   · intro x hx; split <;> exact Fits.limits ha x hx
+  · intro x hx; split <;> exact Fits.deps ha x hx
 
 theorem Holds.write (ha : Holds b m a) (c : Ctx Ty) (p : RPlace Ty) :
     Holds b m (writeEffect c a p) := by
@@ -676,7 +765,8 @@ theorem Holds.form (ha : Holds b m a) (c : Ctx Ty) (x : String) (p : RPlace Ty)
   unfold formRef
   split
   · exact ha.mono (Nat.le_add_right _ _)
-  · exact Fits.bindRef (ha.mono (Nat.le_add_right _ _)) hx (Fits.resolve ha p hp) (lengthSubjects a p)
+  · exact Fits.bindWith (ha.mono (Nat.le_add_right _ _)) hx (Fits.resolve ha p hp)
+      (Fits.dependencies ha p) (lengthSubjects a p)
 
 theorem Holds.select (ha : Holds b m a) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat))
     (hn : ∀ x ∈ bs, x.1 ∈ vars b) (hp : p.root ∈ roots b) :
@@ -684,13 +774,39 @@ theorem Holds.select (ha : Holds b m a) (p : RPlace Ty) (v : Nat) (bs : List (St
   unfold selectRef
   apply Joins.fold_inv (Holds b _) (ha.mono (Nat.le_add_right _ _))
   rintro s hs ⟨x, i⟩ hx
-  apply Fits.bindRef hs (hn _ hx)
-  intro l hl
-  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
-  have h := extend_bound (Fits.resolve ha p hp u hu) [.payload v i]
   have he : 1 ≤ bs.length := List.length_pos_of_mem hx
   have hg := Nat.mul_le_mul_right (p.steps.length + 1) he
-  exact ⟨h.1, Nat.le_trans h.2 (by simp only [List.length_singleton, Nat.one_mul] at *; omega)⟩
+  rw [Nat.one_mul] at hg
+  refine Fits.bindWith hs (hn _ hx) ?_ ?_ (lengthSubjects a (p.extend [.payload v i]))
+  · intro l hl
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
+    exact (extend_bound (Fits.resolve ha p hp u hu) [.payload v i]).mono
+      (by simp only [List.length_singleton]; omega)
+  · exact (Fits.dependencies ha (p.extend [.payload v i])).mono
+      (by simp only [RPlace.extend, List.length_append, List.length_singleton]; omega)
+
+theorem Holds.entries (ha : Holds b m a) (p keys : RPlace Ty) (x : String) (i : Sym)
+    (hn : x ∈ vars b) (hp : p.root ∈ roots b) (hk : keys.root ∈ roots b) :
+    Holds b (m + (p.steps.length + 1 + keys.steps.length)) (a.bindEntries x p keys i) := by
+  let cap := m + (p.steps.length + 1 + keys.steps.length)
+  have targets : Within b cap ((Kernel.resolve a p).map (·.extend [.keys i])) := by
+    intro l hl
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
+    exact (extend_bound (Fits.resolve ha p hp u hu) [.keys i]).mono
+      (by simp only [cap, List.length_singleton]; omega)
+  unfold AState.bindEntries
+  refine Fits.bindWith (ha.mono (Nat.le_add_right _ _)) hn targets ?_ (lengthSubjects a (p.extend [.keys i]))
+  intro d hd
+  rcases List.mem_append.mp (List.mem_eraseDups.mp hd) with old | fresh
+  · exact (Fits.dependencies ha (p.extend [.keys i])).mono
+      (by simp only [RPlace.extend, List.length_append, List.length_singleton]; omega) d old
+  obtain ⟨t, ht, hs⟩ := List.mem_flatMap.mp fresh
+  obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hs
+  refine ⟨targets t ht, ?_⟩
+  rcases List.mem_append.mp hs with direct | inherited
+  · exact (Fits.resolve ha keys hk s direct).mono (by unfold cap; omega)
+  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp inherited
+  exact (Fits.dependencies ha keys u hu).2.mono (by unfold cap; omega)
 
 theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
     (he : e ∈ b.nodes.flatMap (·.evs)) : Holds b (m + e.refBounds.2.2) (evStep c a e).1 := by
@@ -722,6 +838,12 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
   | read | test | storeRef | branch | transfer | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | formRef x p => exact ha.form c x p (vn List.mem_cons_self) (vr List.mem_cons_self)
+  | formEntries x p keys i =>
+    simp only [evStep, Ev.refBounds]
+    split
+    · exact ha.entries p keys x i (vn List.mem_cons_self) (vr List.mem_cons_self)
+        (vr (List.mem_cons_of_mem _ List.mem_cons_self))
+    all_goals exact ha.mono (Nat.le_add_right _ _)
   | formRange x p lo hi =>
     simp only [evStep, formRange, Ev.refBounds]
     split
@@ -1122,6 +1244,186 @@ theorem contribute_progress [DecidableEq Ty] (hk : n ≤ k) (h : Slots b t n ls)
     rw [he, hz]
     simpa [total, List.sum_append] using lt
 
+/-! ### A pair of roots has two positions, one for each path -/
+
+def depRoots (d : SelectionDep Ty) := (d.target.root, d.selector.root)
+
+def depScore (k : Nat) (d : SelectionDep Ty) :=
+  locScore k d.target + locScore k d.selector
+
+def depCanonical (t : Nat × String) (d : SelectionDep Ty) :=
+  Canonical t d.target ∧ Canonical (t.1, "$keys" ++ t.2) d.selector
+
+structure DepSlots (b : Body Ty) (t : Nat × String) (m : Nat) (ds : List (SelectionDep Ty)) : Prop where
+  distinct : (ds.map depRoots).Nodup
+  bounds : DepsWithin b m ds
+  form : ∀ d ∈ ds, depCanonical t d
+
+variable {ds : List (SelectionDep Ty)} {d : SelectionDep Ty}
+
+theorem DepSlots.empty : DepSlots b t m [] := ⟨by simp, by simp [DepsWithin], by simp⟩
+
+theorem DepSlots.push (h : DepSlots b t m ds) (hd : DepBounded b m d) (hc : depCanonical t d)
+    (fresh : ∀ z ∈ ds, depRoots z ≠ depRoots d) : DepSlots b t m (ds ++ [d]) := by
+  refine ⟨?_, ?_, ?_⟩
+  · rw [List.map_append, List.map_singleton]
+    apply List.nodup_append.mpr
+    refine ⟨h.distinct, by simp, ?_⟩
+    intro i hi j hj
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hi
+    rw [List.mem_singleton.mp hj]
+    exact fresh z hz
+  · intro z hz
+    rcases List.mem_append.mp hz with hz | hz
+    · exact h.bounds z hz
+    · rwa [List.mem_singleton.mp hz]
+  · intro z hz
+    rcases List.mem_append.mp hz with hz | hz
+    · exact h.form z hz
+    · rwa [List.mem_singleton.mp hz]
+
+theorem DepSlots.filter (h : DepSlots b t m ds) (p : SelectionDep Ty → Bool) :
+    DepSlots b t m (ds.filter p) :=
+  ⟨h.distinct.sublist (List.filter_sublist.map _),
+    fun z hz => h.bounds z (List.mem_filter.mp hz).1,
+    fun z hz => h.form z (List.mem_filter.mp hz).1⟩
+
+theorem matching {z : SelectionDep Ty} : d.matchesRoots z = true ↔ depRoots z = depRoots d := by
+  simp [SelectionDep.matchesRoots, depRoots]
+
+theorem DepSlots.single (h : DepSlots b t m ds) (d : SelectionDep Ty) :
+    (ds.filter d.matchesRoots).length ≤ 1 := by
+  have sub : ((ds.filter d.matchesRoots).map depRoots) ⊆ [depRoots d] := by
+    intro u hu
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hu
+    exact List.mem_singleton.mpr (matching.mp (List.mem_filter.mp hz).2)
+  simpa using (h.filter d.matchesRoots).distinct.length_le_of_subset sub
+
+theorem partition_deps (ds : List (SelectionDep Ty)) (d : SelectionDep Ty) (k : Nat) :
+    let rest := ds.filter fun z => !d.matchesRoots z
+    let same := ds.filter d.matchesRoots
+    ds.length = rest.length + same.length ∧
+    total (depScore k) ds = total (depScore k) rest + total (depScore k) same := by
+  induction ds with
+  | nil => simp [total]
+  | cons z zs ih =>
+    cases eq : d.matchesRoots z <;> simp [total, eq] at ih ⊢ <;> omega
+
+/-- A side unchanged by the incoming path keeps its score. The other
+possibility is a cover of the old path at an equal or shorter prefix. -/
+theorem summarize_step [DecidableEq Ty] {z : Loc Ty} (hk : n ≤ k)
+    (valid : Bounded b n z) (canon : Canonical t z) (root : z.root = l.root) :
+    let y := summarizePart t [z] l
+    (∀ m, Bounded b m z → Bounded b m y) ∧ Canonical t y ∧
+      (z = y ∨ locScore k z < locScore k y) := by
+  simp only [summarizePart, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte,
+    List.all_cons, List.all_nil, Bool.and_true, List.foldl_cons, List.foldl_nil]
+  split
+  · rename_i eq
+    rw [← eq_of_beq eq]
+    exact ⟨fun _ h => h, canon, Or.inl rfl⟩
+  have pre := (Joins.common_pre l.known.steps z.known.steps).2
+  refine ⟨fun _ h => ⟨root ▸ h.1, Nat.le_trans pre.length_le h.2⟩, ⟨rfl, rfl⟩, ?_⟩
+  by_cases eq : z = .cover ⟨l.root, commonPrefix l.known.steps z.known.steps⟩ t []
+  · exact .inl eq
+  · exact .inr (replace_score hk valid canon root pre eq)
+
+theorem asOwn_info (t : Nat × String) (k : Nat) {z : Loc Ty} (hk : n ≤ k) (h : Bounded b n z) :
+    (z.asOwn t).root = z.root ∧ Bounded b n (z.asOwn t) ∧ Canonical t (z.asOwn t) ∧
+      0 < locScore k (z.asOwn t) := by
+  have len := h.2
+  cases z <;> refine ⟨rfl, h, ?_, ?_⟩ <;>
+    simp only [Loc.known, Loc.asOwn, Canonical, locScore] at * <;> first | trivial | omega | exact ⟨rfl, rfl⟩
+
+theorem dep_progress [DecidableEq Ty] {j : Nat} {name : String} (hk : n ≤ k)
+    (h : DepSlots b (j, name) n ds) (hd : DepBounded b n d) :
+    Progress List.length (total (depScore k)) (DepSlots b (j, name)) n ds
+      (contributeDep j name ds d) := by
+  unfold contributeDep
+  split
+  · exact .same h
+  let same := ds.filter d.matchesRoots
+  let rest := ds.filter fun z => !d.matchesRoots z
+  let pair := d.summary j name same
+  change Progress _ _ _ _ _ (if same == [pair] then ds else rest ++ [pair])
+  split
+  · exact .same h
+  rename_i changed
+  have size : same.length ≤ 1 := h.single d
+  obtain ⟨count, score⟩ := partition_deps ds d k
+  change ds.length = rest.length + same.length at count
+  change total _ ds = total _ rest + total _ same at score
+  have fresh (y : SelectionDep Ty) (hy : depRoots y = depRoots d) :
+      ∀ z ∈ rest, depRoots z ≠ depRoots y := by
+    intro z hz eq
+    have no := (List.mem_filter.mp hz).2
+    simp [matching.mpr (eq.trans hy)] at no
+  cases eq : same with
+  | nil =>
+    have shape : pair = ⟨d.target.asOwn (j, name), d.selector.asOwn (j, "$keys" ++ name)⟩ := by
+      unfold pair
+      rw [eq]
+      rfl
+    obtain ⟨rt, bt, ct, pt⟩ := asOwn_info (j, name) k hk hd.1
+    obtain ⟨rs, bs, cs, ps⟩ := asOwn_info (j, "$keys" ++ name) k hk hd.2
+    have root : depRoots pair = depRoots d := by rw [shape]; exact Prod.ext rt rs
+    have valid : DepSlots b (j, name) n (rest ++ [pair]) := by
+      refine (h.filter _).push ?_ ?_ (fresh pair root)
+      · rw [shape]; exact ⟨bt, bs⟩
+      · rw [shape]; exact ⟨ct, cs⟩
+    have pos : 0 < depScore k pair := by
+      rw [shape]
+      exact Nat.lt_of_lt_of_le pt (Nat.le_add_right _ _)
+    rw [eq] at count score
+    refine ⟨by simp at count ⊢; omega, .inr ?_, valid, ?_⟩
+    · rw [score]; simpa [total, List.sum_append] using pos
+    · simp at count ⊢; omega
+  | cons z zs =>
+    have one : same = [z] := by
+      rw [eq, List.length_cons] at size
+      rw [eq, List.length_eq_zero_iff.mp (show zs.length = 0 by omega)]
+    have mem : z ∈ same := by simp [one]
+    have hz := (List.mem_filter.mp mem).1
+    have roots := matching.mp (List.mem_filter.mp mem).2
+    have ht := summarize_step (l := d.target) hk (h.bounds z hz).1 (h.form z hz).1 (congrArg Prod.fst roots)
+    have hs := summarize_step (l := d.selector) hk (h.bounds z hz).2 (h.form z hz).2 (congrArg Prod.snd roots)
+    let y : SelectionDep Ty := ⟨summarizePart (j, name) [z.target] d.target,
+      summarizePart (j, "$keys" ++ name) [z.selector] d.selector⟩
+    have shape : pair = y := by unfold pair; rw [one]; rfl
+    have root : depRoots pair = depRoots d := by
+      have sr (t : Nat × String) (xs : List (Loc Ty)) (u : Loc Ty) :
+          (summarizePart t xs u).root = u.root := by
+        unfold summarizePart
+        split
+        · cases u <;> rfl
+        split <;> rfl
+      simp only [pair, SelectionDep.summary, depRoots, sr]
+    have replace : ∀ m, DepSlots b (j, name) m ds → DepSlots b (j, name) m (rest ++ [pair]) := by
+      intro m old
+      refine (old.filter _).push ?_ ?_ (fresh pair root)
+      · rw [shape]
+        exact ⟨ht.1 m (old.bounds z hz).1, hs.1 m (old.bounds z hz).2⟩
+      · rw [shape]
+        exact ⟨ht.2.1, hs.2.1⟩
+    have lt : depScore k z < depScore k pair := by
+      have ne : z ≠ y := fun e => changed (by rw [one, shape, e]; simp)
+      rw [shape]
+      change locScore k z.target + locScore k z.selector < locScore k y.target + locScore k y.selector
+      have a : z.target = y.target ∨ locScore k z.target < locScore k y.target := ht.2.2
+      have b' : z.selector = y.selector ∨ locScore k z.selector < locScore k y.selector := hs.2.2
+      rcases a with a | a <;> rcases b' with b' | b'
+      · apply False.elim
+        apply ne
+        exact (congrArg (fun v => SelectionDep.mk v z.selector) a).trans
+          (congrArg (SelectionDep.mk y.target) b')
+      · rw [a]; omega
+      · rw [b']; omega
+      · omega
+    refine ⟨by rw [count, one, List.length_append]; exact Nat.le_refl _, .inr ?_, replace n h,
+      fun _ => replace⟩
+    rw [score, one]
+    simpa [total, List.sum_append] using lt
+
 end Kernel.Static
 
 namespace Kernel.Static
@@ -1131,25 +1433,26 @@ namespace Kernel.Static
 variable {Ty : Type} {b : Body Ty} {j n k : Nat} {old cur : List (Holder Ty)}
   {backs : List (AState Ty)} {g x : Holder Ty}
 
-def occupied (x : Holder Ty) := x.targets.length
+def occupied (x : Holder Ty) := x.targets.length + 2 * x.dependencies.length
 
 def holderScore (k : Nat) (x : Holder Ty) :=
-  total (locScore k) x.targets + (if x.invalid.isSome then 2 else 1)
+  total (locScore k) x.targets + total (depScore k) x.dependencies + (if x.invalid.isSome then 2 else 1)
 
 def Stored (b : Body Ty) (j n : Nat) (x : Holder Ty) :=
-  x.name ∈ vars b ∧ Slots b (j, x.name) n x.targets
+  x.name ∈ vars b ∧ Slots b (j, x.name) n x.targets ∧ DepSlots b (j, x.name) n x.dependencies
 
 def Header (b : Body Ty) (j n : Nat) (hs : List (Holder Ty)) :=
   (hs.map Holder.name).Nodup ∧ Every (Stored b j) n hs
 
 theorem Header.fits (h : Header b j n old) : Fits b n old :=
-  ⟨h.1, fun x hx => (h.2 x hx).1, fun x hx => (h.2 x hx).2.bounds⟩
+  ⟨h.1, fun x hx => (h.2 x hx).1, fun x hx => (h.2 x hx).2.1.bounds,
+    fun x hx => (h.2 x hx).2.2.bounds⟩
 
 theorem Header.mono (h : Header b j n old) {d : Nat} (le : n ≤ d) : Header b j d old := by
   refine ⟨h.1, ?_⟩
   intro x hx
-  obtain ⟨hn, hs⟩ := h.2 x hx
-  exact ⟨hn, {hs with bounds := hs.bounds.mono le}⟩
+  obtain ⟨hn, hs, hd⟩ := h.2 x hx
+  exact ⟨hn, {hs with bounds := hs.bounds.mono le}, {hd with bounds := hd.bounds.mono le}⟩
 
 theorem Header.lookup (h : Header b j n old) (hx : x ∈ old) :
     old.find? (·.name == x.name) = some x := by
@@ -1166,27 +1469,28 @@ theorem Header.lookup (h : Header b j n old) (hx : x ∈ old) :
 
 /-- After the only possible change of validity, even the reason is kept.
 This is needed for equality of the lists compared by `settle`. -/
-theorem update_holder {ls : List (Loc Ty)} {why : Option String}
+theorem update_holder {ls : List (Loc Ty)} {ds : List (SelectionDep Ty)} {why : Option String}
     (h : Stored b j n x)
     (p : Progress List.length (total (locScore k)) (Slots b (j, x.name)) n x.targets ls)
+    (q : Progress List.length (total (depScore k)) (DepSlots b (j, x.name)) n x.dependencies ds)
     (keep : ∀ w, x.invalid = some w → why = some w) :
-    Progress occupied (holderScore k) (Stored b j) n x {x with targets := ls, invalid := why} := by
-  refine ⟨p.more, ?_, ⟨h.1, p.valid⟩, fun he d hd => ⟨hd.1, p.kept he d hd.2⟩⟩
-  have flag : x.invalid = why ∨
-      (if x.invalid.isSome then 2 else 1 : Nat) < (if why.isSome then 2 else 1 : Nat) := by
-    cases hi : x.invalid with
-    | some w => exact .inl (keep w hi).symm
-    | none => cases why <;> simp
-  simp only [holderScore]
-  rcases p.strict with he | lt
-  · rw [← he]
-    rcases flag with eq | lt
-    · left; rw [← eq]
-    · right; omega
-  · right
-    rcases flag with eq | h'
-    · rw [eq]; omega
-    · omega
+    Progress occupied (holderScore k) (Stored b j) n x
+      {x with targets := ls, dependencies := ds, invalid := why} := by
+  have pl := p.more
+  have ql := q.more
+  refine ⟨by simp only [occupied]; omega, ?_, ⟨h.1, p.valid, q.valid⟩, ?_⟩
+  · have flag : x.invalid = why ∨
+        (if x.invalid.isSome then 2 else 1 : Nat) < (if why.isSome then 2 else 1 : Nat) := by
+      cases hi : x.invalid with
+      | some w => exact .inl (keep w hi).symm
+      | none => cases why <;> simp
+    simp only [holderScore]
+    rcases p.strict with rfl | pt <;> rcases q.strict with rfl | qt <;> rcases flag with rfl | wt
+    · exact .inl rfl
+    all_goals right; omega
+  · intro eq d hd
+    simp only [occupied] at eq
+    exact ⟨hd.1, p.kept (by omega) d hd.2.1, q.kept (by omega) d hd.2.2⟩
 
 variable [DecidableEq Ty]
 
@@ -1199,13 +1503,23 @@ theorem add_progress (hk : n ≤ k) (h : Stored b j n x) (name : x.name = g.name
     cases hf : s.holders.find? (·.name == g.name) with
     | none => simp [unboundOnEdge, Within]
     | some u => exact Fits.limits hs u (List.mem_of_find?_eq_some hf)
+  have hy' : DepsWithin b n y.dependencies := by
+    unfold y
+    cases hf : s.holders.find? (·.name == g.name) with
+    | none => simp [unboundOnEdge, DepsWithin]
+    | some u => exact Fits.deps hs u (List.mem_of_find?_eq_some hf)
   unfold addBack
   apply update_holder h
   · rw [← name]
-    apply Progress.fold h.2
+    apply Progress.fold h.2.1
     intro _ hu l hl
     rw [name] at hl
     exact contribute_progress hk hu (hy l (List.mem_filter.mp hl).1)
+  · rw [← name]
+    apply Progress.fold h.2.2
+    intro _ hu d hd
+    rw [name] at hd
+    exact dep_progress hk hu (hy' d (List.mem_filter.mp hd).1)
   · intro w hw
     simp [hw]
 
@@ -1219,7 +1533,7 @@ theorem summary_progress (hk : n ≤ k) (h : Header b j n old) (hn : g.name ∈ 
   have init : (previous old g).name = g.name ∧ Stored b j n (previous old g) := by
     unfold previous
     cases he : old.find? (·.name == g.name) with
-    | none => exact ⟨rfl, hn, Slots.empty⟩
+    | none => exact ⟨rfl, hn, Slots.empty, DepSlots.empty⟩
     | some y => exact ⟨by simpa using List.find?_some he, h.2 y (List.mem_of_find?_eq_some he)⟩
   unfold summarizeHolder
   apply Joins.fold_inv (fun u => u.name = g.name ∧
@@ -1257,16 +1571,20 @@ theorem header_progress (hk : n ≤ k) (h : Header b j n old) (hc : Fits b n cur
     obtain ⟨_, _, _, p⟩ := item _ (List.mem_filter.mp hy).1
     refine ⟨p.valid, by unfold holderScore; split <;> omega, ?_⟩
     intro zero d
-    have empty : y.targets = [] := List.length_eq_zero_iff.mp zero
-    exact ⟨p.valid.1, by rw [empty]; exact Slots.empty⟩
+    unfold occupied at zero
+    have empty : y.targets = [] := List.length_eq_zero_iff.mp (by omega)
+    have deps : y.dependencies = [] := List.length_eq_zero_iff.mp (by omega)
+    exact ⟨p.valid.1, by rw [empty]; exact Slots.empty, by rw [deps]; exact DepSlots.empty⟩
   have prog := (Progress.map update old (fun x hx => (step x hx).2)).append extra extra_ok
   have distinct : ((old.map update ++ extra).map Holder.name).Nodup := by
     have left := h.fits.map update (fun x hx => (step x hx).1)
-      (fun x hx => (step x hx).2.valid.2.bounds)
+      (fun x hx => (step x hx).2.valid.2.1.bounds)
+      (fun x hx => (step x hx).2.valid.2.2.bounds)
     have right : Fits b n new := by
       apply hc.map
       · exact fun g hg => (summary_progress hk h (hc.names _ hg) hb).1
-      · exact fun g hg => (summary_progress hk h (hc.names _ hg) hb).2.valid.2.bounds
+      · exact fun g hg => (summary_progress hk h (hc.names _ hg) hb).2.valid.2.1.bounds
+      · exact fun g hg => (summary_progress hk h (hc.names _ hg) hb).2.valid.2.2.bounds
     refine Fits.distinct (left.append (right.filter _) ?_)
     intro x hx y hy
     obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hx
@@ -1294,7 +1612,9 @@ def filled (r : Row Ty) := total occupied r.2
 
 def points (k : Nat) (r : Row Ty) := total (holderScore k) r.2
 
-def slots (b : Body Ty) := b.nodes.length * (vars b).length * (roots b).length
+def width (b : Body Ty) := (roots b).length + 2 * (roots b).length * (roots b).length
+
+def slots (b : Body Ty) := b.nodes.length * (vars b).length * width b
 
 def grow (b : Body Ty) := growth (b.nodes.flatMap (·.evs))
 
@@ -1318,7 +1638,7 @@ theorem flat_length {α β : Type} (f : α → List β) (xs : List α) :
   | cons x xs ih => simp [ih]
 
 theorem fuel_eq (b : Body Ty) : summaryFuel b = limit b + 2 := by
-  simp only [summaryFuel, limit, ceiling, grow, slots, growth, vars, roots,
+  simp only [summaryFuel, limit, ceiling, grow, slots, width, growth, vars, roots,
     List.length_append, List.length_map, flat_length, add_sum, Nat.zero_add]
 
 theorem rows_length (b : Body Ty) (f : Nat → List (Holder Ty)) :
@@ -1336,16 +1656,32 @@ theorem holder_count {j : Nat} {hs : List (Holder Ty)} (h : Header b j n hs) :
   simpa using h.1.length_le_of_subset hsub
 
 theorem slot_count {j : Nat} {x : Holder Ty} (h : Stored b j n x) :
-    occupied x ≤ (roots b).length := by
+    occupied x ≤ width b := by
   have hsub : x.targets.map Loc.root ⊆ roots b := by
     intro u hu
     obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hu
-    exact (h.2.bounds l hl).1
-  simpa [occupied] using h.2.distinct.length_le_of_subset hsub
+    exact (h.2.1.bounds l hl).1
+  have ht : x.targets.length ≤ (roots b).length := by
+    simpa using h.2.1.distinct.length_le_of_subset hsub
+  let pairs := fun xs : List SRoot => xs.flatMap fun r => (roots b).map (Prod.mk r)
+  have size (xs : List SRoot) : (pairs xs).length = xs.length * (roots b).length := by
+    induction xs with
+    | nil => simp [pairs]
+    | cons z zs ih => simp [pairs, Nat.succ_mul, Nat.add_comm] at ih ⊢; omega
+  have sub : x.dependencies.map depRoots ⊆ pairs (roots b) := by
+    intro u hu
+    obtain ⟨d, hd, rfl⟩ := List.mem_map.mp hu
+    obtain ⟨t, s⟩ := h.2.2.bounds d hd
+    exact List.mem_flatMap.mpr ⟨_, t.1, List.mem_map.mpr ⟨_, s.1, rfl⟩⟩
+  have hs := h.2.2.distinct.length_le_of_subset sub
+  rw [List.length_map, size] at hs
+  unfold occupied width
+  rw [Nat.mul_assoc]
+  exact Nat.add_le_add ht (Nat.mul_le_mul_left _ hs)
 
 theorem depth_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
     depth b (rows b f) + grow b ≤ ceiling b := by
-  have per : ∀ r ∈ rows b f, filled r ≤ (vars b).length * (roots b).length := by
+  have per : ∀ r ∈ rows b f, filled r ≤ (vars b).length * width b := by
     intro r hr
     have hd : Header b r.1 _ r.2 := h r hr
     exact Nat.le_trans (total_le occupied _ (fun x hx => slot_count (hd.2 x hx)))
@@ -1360,16 +1696,23 @@ theorem depth_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
 
 theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
     total (points (ceiling b)) (rows b f) ≤ limit b := by
-  let cap := (roots b).length * (ceiling b + 2) + 2
+  let cap := width b * (ceiling b + 2) + 2
   have per : ∀ r ∈ rows b f, points (ceiling b) r ≤ (vars b).length * cap := by
     intro r hr
     have hd : Header b r.1 _ r.2 := h r hr
     refine Nat.le_trans (total_le _ _ ?_) (Nat.mul_le_mul_right _ (holder_count hd))
     intro x hx
-    have below : total (locScore (ceiling b)) x.targets ≤ (roots b).length * (ceiling b + 2) := by
-      refine Nat.le_trans (total_le _ _ ?_) (Nat.mul_le_mul_right _ (slot_count (hd.2 x hx)))
-      intro l _
+    have unit (l : Loc Ty) : locScore (ceiling b) l ≤ ceiling b + 2 := by
       cases l <;> simp only [locScore] <;> omega
+    have below : total (locScore (ceiling b)) x.targets + total (depScore (ceiling b)) x.dependencies ≤
+        width b * (ceiling b + 2) := by
+      apply Nat.le_trans _ (Nat.mul_le_mul_right _ (slot_count (hd.2 x hx)))
+      unfold occupied
+      rw [Nat.add_mul, Nat.mul_comm 2, Nat.mul_assoc]
+      exact Nat.add_le_add (total_le _ _ (fun l _ => unit l)) (total_le _ _ (fun d _ => by
+        unfold depScore
+        rw [Nat.two_mul]
+        exact Nat.add_le_add (unit d.target) (unit d.selector)))
     unfold holderScore cap
     split <;> omega
   have he : b.nodes.length * ((vars b).length * cap) = limit b := by

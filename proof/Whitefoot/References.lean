@@ -1047,8 +1047,9 @@ def Ev.refBounds : Ev Ty → List String × List SRoot × Nat
 written. A header's summary holds what its backedges added for each of at
 most `names` reference variables, the reference parameters and the names the
 events bind, with locations of at most `roots` roots, the reference
-parameters' targets and the roots the binding events write: `slots`
-descriptions of one root in all. A round that changes a summary adds a
+parameters' targets and the roots the binding events write. Each holder has
+one slot per root and two per pair of target and selector roots.
+A round that changes a summary adds a
 variable, ends a validity, adds a root to a description, turns a root's shape
 into a cover once, or shortens a cover's prefix. A location a pass delivers
 is at most `grow` steps longer than the longest location of the summaries the
