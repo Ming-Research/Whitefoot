@@ -2388,6 +2388,63 @@ gives the targets and both storage clauses of `JoinReplayed`. This
 fixes one birth, one path for all cells and one endpoint for every
 clause.
 
+**The cleanup statement (#1169).** Reading `MemberReplayCleanup`
+against the machine gives four findings. They come from the
+definitions; no Lean proof checks them yet.
+
+* Every step the starter takes in the statement is defined by
+  `ObligationsSound` for the starter. That covers each step of its
+  leading old cleanup and the step beside a step the child owes. The
+  starter is a taken member. Its machines lie on its solo path from
+  its birth: `MemberPosition.alone`, `ReplayGiven.first`,
+  `JoinReplayInput.earlier`, then the given path. A pending step is
+  either defined or stuck (`pendingStep`), so no storage fact is
+  needed. In particular the starter's `(z, 0)` holds no copies,
+  because the in-order launch binds only the arguments
+  (`inOrderMembers`).
+* The starter's old cleanup ends. An end of life ends a live object's
+  life. A release of an old object's root changes no life and queues
+  only ends of life. So the pair (live objects, releases the starter
+  owes) decreases lexicographically.
+* The position lacks two facts. (1) The end of life of an object born
+  in the child's subtree queues the release of its root, with the walk
+  its creation gave (`endOfLife`, `Machine.walk?`). Both queues keep
+  that release. So the filtered queues agree only if the two walks do,
+  but `ReplayStorage.fresh` compares `Obj` records, which hold no
+  walk. (2) A release of an old object's root on one side alone ends
+  the handles its value holds. That keeps `ReplayStorage.fresh` only
+  if the value holds no handle of an object born in the subtree. On
+  the child's side this follows from the isolated run from the actual
+  copies. `MemberSite.Contributions` pairs that run with the varied
+  one (equal objects and trace, and equal places outside the
+  subtree's bindings), and there `SoloRow` confines claims to words of
+  the subtree. On the starter's side the position says nothing about
+  an old word that the child's own cleanup consumed: `untouched`
+  covers only places outside the child's footprint, and the starter's
+  own `SoloRow` admits claims on any word private to the starter.
+  Both facts hold of the pairs the replay builds but not of every pair
+  the position admits. A proof of the statement as written would have
+  to rebuild the replay's history.
+* `ReplayStorage.copies` fails after the child drops `(z, 0)` while
+  the site has cells, since the copies are bindings of `(z, 0)`. The
+  pair is excluded rather than kept. The child completes at `v` and
+  its copies there hold nothing. For any cell, some copy start makes
+  `Family.Leaves` false: an operation needs a value at the end, and
+  for a mark take the start that holds its constant. So
+  `MemberSite.Contributions` fails, and with it `MemberFacts.sites`.
+  The argument needs two more facts: a dropped activation is never
+  begun again, and a root exists only for an existing activation
+  (`RootsExist`, which the private `Valid` of `JoinLaunch.lean`
+  keeps). Observation 5352 records the machine's loss of the copies.
+
+Proposed correction: `ReplayStorage.fresh` also equates
+`Machine.walk?` for the subtree's objects. A new clause says that on
+each side, no root of an object older than the replay holds a handle
+of an object born in the subtree; the state of an object held by the
+statement around the site is excepted. #1166 gives both at entry,
+where the subtree has no objects. #1167 keeps them through rows,
+whose writes reach an old root only at the held state.
+
 **A launch selected by a read (#1127).** The question is whether the
 two invocations of `execRow` reach the same `overlap`.
 `MemberSite.Occurs` gives only the actual invocation. In
