@@ -626,8 +626,16 @@ theorem Good.invalidate (ha : Good allow a) (c : Ctx Ty) (e : InvEv (Loc Ty) Str
   intro x hx
   split <;> exact ⟨rfl, ha.holders.paths x hx⟩
 
+theorem Good.withBoundWrites (ha : Good allow a) (ws : List (BoundWrite Ty)) :
+    Good allow { a with boundWrites := ws } :=
+  ⟨ha.liveScope, ha.liveNodup, ha.holders⟩
+
+theorem Good.recordWrite (ha : Good allow a) (ws : List (Loc Ty)) : Good allow (a.recordWrite ws) :=
+  ha.withBoundWrites _
+
 theorem Good.write (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) : Good allow (writeEffect c a p) := by
   unfold writeEffect
+  apply Good.recordWrite
   split
   · exact ha
   · exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
@@ -635,8 +643,9 @@ theorem Good.write (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) : Good allow
 theorem Good.consume (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) : Good allow (consumeEffect c a p) := by
   unfold consumeEffect
   split
-  · exact (ha.invalidate _ _ _).kill _
-  · exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
+  · exact ((ha.invalidate _ _ _).kill _).recordWrite _
+  · apply Good.recordWrite
+    exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem Good.leaf (ha : Good allow a) (c : Ctx Ty) (l : Leaf Ty) : Good allow (useLeaf c a l).1 := by
   cases l with
@@ -661,6 +670,7 @@ theorem Good.leaves (ha : Good allow a) (c : Ctx Ty) (ls : List (Leaf Ty)) : Goo
 theorem Good.window (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty) (k : Loc Ty → Loc Ty → Bool) :
     Good allow (endWindowRefs c a p w k) := by
   unfold endWindowRefs
+  apply Good.recordWrite
   exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem Good.call (ha : Good allow a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
@@ -691,7 +701,7 @@ theorem Good.pop (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
   · exact ha
   · split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · exact ((ha.invalidate _ _ _).write _ _).bind _
+    · exact (((ha.recordWrite _).invalidate _ _ _).write _ _).bind _
 
 omit [DecidableEq Ty] in
 theorem resolved_extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : Resolved l ∧ allow l.root)
@@ -805,7 +815,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
-  | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
+  | swap => simp only [evStep]; split <;> first | exact ha | exact ((ha.write _ _).write _ _).withBoundWrites _
   | read | test | storeRef | branch | transfer | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | joinOne => exact (ha.write _ _).bind _

@@ -34,6 +34,9 @@ theorem Restricts.refl (a : AState Ty) : Restricts a a :=
 theorem Restricts.trans (h : Restricts a s) (k : Restricts s u) : Restricts a u :=
   ⟨k.names.trans h.names, fun x hv => h.valid x (k.valid x hv), fun x hl => h.live x (k.live x hl)⟩
 
+theorem Restricts.recordWrite (h : Restricts a s) (ws : List (Loc Ty)) : Restricts a (s.recordWrite ws) :=
+  ⟨h.names, h.valid, h.live⟩
+
 theorem valid_map (f : Holder Ty → Holder Ty) (hn : ∀ h, (f h).name = h.name)
     (hv : ∀ h, (f h).invalid = none → h.invalid = none) (hs : List (Holder Ty)) (x : String) :
     Valid (hs.map f) x → Valid hs x := by
@@ -66,10 +69,12 @@ theorem consumes (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   unfold consumeEffect
   split
   · rename_i x _
+    apply Restricts.recordWrite
     apply ((Restricts.refl a).invalidate c (.consume (.path (wholeOf x)))
       s!"a consumption of {x} or a part of it").trans
     exact ⟨rfl, fun _ h => h, fun _ h => List.mem_of_mem_erase h⟩
-  · exact Joins.fold_inv (Restricts a) (.refl a) (fun _ h _ _ => h.invalidate _ _ _)
+  · apply Restricts.recordWrite
+    exact Joins.fold_inv (Restricts a) (.refl a) (fun _ h _ _ => h.invalidate _ _ _)
 
 /-- A whole owned operand must also be live. A substituted write may
 project from such an operand even when the argument names the whole. -/
