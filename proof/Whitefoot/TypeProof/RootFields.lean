@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.ArgumentChildren
+import Whitefoot.TypeProof.ArgumentItems
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleReports
