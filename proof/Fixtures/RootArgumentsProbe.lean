@@ -132,7 +132,7 @@ private def fieldQuiet (ρ : List Kernel.CArg) : Option Bool :=
 /-! ## MOD-15 and the domain of BoundaryConstsQuiet
 
 The records have the same function signature. Only the interface record
-has an extra field, which a source function cannot declare. -/
+has an extra interface member, which a source function cannot declare. -/
 
 namespace Boundary
 
@@ -141,37 +141,39 @@ open Kernel.L3
 private def sig : Sig :=
   { u8Sig with generics := [{ name := "n", kind := "const", ty := tyP "u64" }] }
 
-private def field : FieldView :=
-  { name := "items", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)],
+private def member : MemberView :=
+  { name := "get", sig := { results := [{ name := "items",
+      ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)] }] },
     site := ⟨rootIface, 12, 24⟩ }
 
-private def declaration (fields : List FieldView) : DeclView :=
+private def declaration (members : List MemberView) : DeclView :=
   { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
-    header := sig, fields, site := ⟨rootIface, 0, 30⟩ }
+    header := sig, members, site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [] sig with generic := true }
+  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] sig with
+    generic := true }
 
-private def program (fields : List FieldView) : Program :=
+private def program (members : List MemberView) : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
     graphs := [([], { rows := [row [] []] })], main := .graph [],
-    records := [(rootIface, { items := [.decl (declaration fields)] }),
+    records := [(rootIface, { items := [.decl (declaration members)] }),
                 (rootMain, { items := [.decl implementation] })] }
 
 private def ref : DeclRef := .decl rootMod "f"
 
-private def questions (fields : List FieldView) (n : Nat) :
+private def questions (members : List MemberView) (n : Nat) :
     Option (List Rejection × List Rejection) := do
-  let p := program fields
+  let p := program members
   let sc ← instanceScope fixtureParams l3Fixture p ref
   let sb ← boundaryScope fixtureParams l3Fixture p ref
   return (constQuestions sc [.lit n], constQuestions sb [.lit n])
 
 #guard questions [] 0 == some ([], [])
-#guard questions [field] 1 == some ([], [])
-#guard questions [field] 0 == some ([], [condRej "CONST-1" 4 field.site ["n - 1", "-1", "u64"]])
+#guard questions [member] 1 == some ([], [])
+#guard questions [member] 0 == some ([], [condRej "CONST-1" 4 member.site ["n - 1", "-1", "u64"]])
 
-private def p := program [field]
+private def p := program [member]
 
 /-- Select by the set of reports. No order matters for an empty set. -/
 private theorem selector : ∃ sel, SelectsByContent sel := by
@@ -225,6 +227,7 @@ private theorem formatOK : SourceFormat p := by
   · cases List.mem_singleton.mp tail
     rfl
 
+#guard (moduleStaged fixtureParams l3Fixture p rootMod).isEmpty
 private def typed := p.typed fixtureParams l3Fixture
 private def judgments := chapter6Judgments fixtureParams l3Fixture
 
@@ -268,7 +271,7 @@ example : ¬ BoundaryConstsQuiet := by
     obtain rfl := List.mem_singleton.mp hm
     decide +kernel
   let sc := NameScope.of fixtureParams l3Fixture p rootMod rootMain implementation
-  let sb := NameScope.of fixtureParams l3Fixture p rootMod rootIface (declaration [field])
+  let sb := NameScope.of fixtureParams l3Fixture p rootMod rootIface (declaration [member])
   have scope : ScopeOf fixtureParams l3Fixture p ref sc := by
     refine ⟨rootMod, by rw [onlyModule]; exact List.mem_singleton_self _, rootMain,
       implementation, ?_, .inl rfl, rfl, rfl⟩
