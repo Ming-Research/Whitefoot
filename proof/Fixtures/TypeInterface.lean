@@ -1295,6 +1295,63 @@ private def sc (d : DeclView) :=
   NameScope.of fixtureParams l3Fixture program bundleModule constructedFile d
 private def tagId := DeclId.program bundleModule "Tag"
 
+namespace RunPositions
+
+private def children (first : Bool) (w : TyW) :=
+  if first then [tyN "A", w] else [w, tyN "A"]
+
+private def context (first : Bool) (w : TyW) : NameScope :=
+  let i := ifaceView "I" [] (cat 10 13)
+  let a := bindingView "A" "I" [] [] (cat 14 19)
+  let xs : Param := { name := "xs", kind := "&", ty := tyN "Run" (children first w) }
+  let d := { fnView "f" { params := [xs] } [] (cat 20 50) with
+    argumentSites := [((0, 0), { argument := cat 26 45 }), ((0, 1), { argument := cat 30 33 }),
+      ((0, 2), { argument := cat 35 38 })] }
+  let p := constructed [.decl tag, .decl i, .decl a, .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+-- A consumes one token and contributes no expanded position. The other
+-- child is output zero in both orders, at token two or one respectively.
+private def check (first : Bool) (w : TyW) (nominal : Bool) : Bool :=
+  let sc := context first w
+  let ws := children first w
+  let site := if first then cat 35 38 else cat 30 33
+  let faults := if nominal then [nominalRejection site tagId [.ty] []] else []
+  let output := match FullArguments.read sc none sc.d.site ws with
+    | some [.int 8 false] => !nominal
+    | some [.nominal id []] => nominal && id == tagId
+    | _ => false
+  output && sc.p.unitModules.contains bundleModule &&
+    (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    sc.d.constRoots[0]? == some (none, tyN "Run" ws, sc.d.site) &&
+    (sc.d.sitesAt 0 (if first then 2 else 1) sc.d.site).argument == site &&
+    applicationFaults sc sc.d == faults &&
+    (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == faults &&
+    faults.all (moduleStaged sc.pr sc.l3 sc.p sc.m).contains
+
+#guard [true, false].all fun first => check first (tyP "u8") false
+#guard [true, false].all fun first => check first (tyN "Tag") true
+
+-- A primitive has no nominal subterm to select.
+example {src : NameScope} {s id args sel} :
+    ¬ SelectedUse src s (.int 8 false) id args sel := by
+  intro h
+  have sub := h.use.2
+  cases sub
+
+-- The current written and member selections keep only one input item.
+-- A bare nominal cannot come from a call or a constructor child here.
+example {src : NameScope} {s id sel} (h : SelectedUse src s (.nominal id []) id [] sel) :
+    sel.items.length = 1 := by
+  cases h with
+  | written | member => rfl
+  | call _ _ _ _ _ _ _ _ _ _ _ eq _ _ _ _ => cases eq
+  | construct _ _ _ _ _ _ _ _ _ _ _ _ eq _ _ hit _ =>
+    cases eq
+    simp at hit
+
+end RunPositions
+
 set_option maxRecDepth 4096 in
 example : MemberUse (sc introFn) introFn.site (.nominal tagId []) := by
   refine ⟨rfl, 0, group, rfl, .decl bundleModule "Pick", sc iface, rfl,
