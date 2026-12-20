@@ -1122,7 +1122,7 @@ private theorem RowRun.source_name_of_occurrence (d : RowRun C P Ty)
       exact List.mem_map_of_mem (f := RefCapture.name) hb
     · simp [sourceRecord, other] at source
 
-private theorem RowRun.source_name_written (d : RowRun C P Ty) {x : String}
+theorem RowRun.source_name_written (d : RowRun C P Ty) {x : String}
     (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) : machineName x = false := by
   rw [← nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input] at hx
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hx

@@ -107,4 +107,15 @@ theorem callerRecords {g : Frame P} {callers : List (Frame P)} {store : Store}
     fun q hq => apart _ (selected.1 q hq), fun q hq => apart _ (selected.2 q hq)⟩
 
 end ExitHistory
+
+theorem exitStackOrigins : ExitStackOrigins := by
+  intro C P Ty _ _ R m s st reach _ found
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
+  have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+  refine ⟨shape.redirect, (StackOrder.activationOrder reach mem).imp (fun h => h.2), ?_⟩
+  intro f _ _ _ b a _ _ _
+  exact ⟨StackOrder.parameterRoots reach f.act b, ExitHistory.recordsAt reach f.act a⟩
+
+theorem transferRecords : TransferRecords := ExitHistory.transferOfStack exitStackOrigins
+
 end Kernel
