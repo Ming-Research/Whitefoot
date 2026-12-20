@@ -5,6 +5,23 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
+
+Nodes: language/soundness-proof
+
+Summary: For #1167 the architect split the access proof of one child's replay for the owner: the lemmas the access and cleanup proofs both read of the starter's run and the child's run come first, in a part of their own. The decision one-child-replay-proof-has-seven-parts is renamed one-child-replay-proof-has-eight-parts, lists the new part beside #1169's position correction, records the replaced single access item and the rejected three-part split of the accesses.
+
+## 2026-12-20 L4 states the two occupancy obligations of the shape at a row's end in parts
+
+Nodes: language/soundness-proof
+
+Summary: In #1518 the architect chose option 1 for the owner in state-origins version 1 and split version 2. The state-origins choice is the decision l4-separates-entry-state-from-local-statements, which reached main with #1517 together with the begin restriction of l4-atomic-entry-excludes-live-state-references. Decision l4-block-d-is-proved-in-thirty-two-parts is renamed l4-block-d-is-proved-in-thirty-five-parts: part 6c2 has four parts, the correction and the two occupancy statements first, then the two occupancy proofs and the composition at once, with one item recorded as replaced.
+## 2026-12-20 The one-child replay corrects its position before the cleanup proof
+
+Nodes: language/soundness-proof
+
+Summary: For #1169 the architect chose option 1 of `split` for the owner. The decision one-child-replay-proof-has-seven-parts, renamed from one-child-replay-proof-has-six-parts, adds a part: the correction of the replay position (the same walks for the child's objects, and no handle of one in an older object's root but the held state), which merges before #1614's cleanup proof. It records the rejected correction inside the cleanup part's own change.
+
 ## 2026-12-19 an empty waiting-frame spare leaves the heap count
 
 Nodes: library/system-interface/memory-statistics

@@ -425,7 +425,18 @@ private theorem finiteRows {α : Type} [BEq α] (ks : List Key) (zero : α)
       intro old
       exact no ⟨_, memTests.mpr ⟨k, hk, j, hj, rfl⟩, old, h⟩
 
-/-! ## Bounds on the parameter positions reached from a key -/
+/-! ## Bounds on the parameter positions reached from a key
+
+Growth reads only that each field names its own declaration's type
+parameters. A module's inventory has this from the source headers,
+before any report about it is transferred. -/
+
+/-- Every field type names only its declaration's type parameters. -/
+def FieldParams (inv : Inventory) : Prop :=
+  ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields, ∀ i ∈ f.ty.paramsIn, i < d.tparams.length
+
+theorem fieldParams_of {inv : Inventory} (decls : Declarations inv) : FieldParams inv :=
+  fun id d mem f hf i hi => (decls.2.1.2 id d mem f hf).2 i hi
 
 private def width (inv : Inventory) :=
   inv.decls.foldl (fun n (_, d) => max n d.tparams.length) 0
@@ -511,7 +522,7 @@ private theorem keyFits (k : Key) : Fits (width inv) (keyTy inv k) := by
     simp only [h, Option.map_some, Option.getD_some] at lt
     simpa [Fits, Ty.paramsIn] using Nat.lt_of_lt_of_le lt (leWidth h).1
 
-private theorem fieldFits (decls : Declarations inv) {id : DeclId} {ts : List Ty} {cs : List CArg}
+private theorem fieldFits (params : FieldParams inv) {id : DeclId} {ts : List Ty} {cs : List CArg}
     (args : ∀ t ∈ ts, Fits (width inv) t) :
     ∀ u ∈ declFieldTys inv (.named id ts cs) ts cs, Fits (width inv) u := by
   simp only [declFieldTys, Inventory.declOf]
@@ -522,9 +533,9 @@ private theorem fieldFits (decls : Declarations inv) {id : DeclId} {ts : List Ty
     obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hu
     obtain ⟨le, mem⟩ := leWidth h
     exact fitsSubst ts cs args _ fun i hi =>
-      Nat.lt_of_lt_of_le ((decls.2.1.2 id d mem f hf).2 i hi) le
+      Nat.lt_of_lt_of_le (params id d mem f hf i hi) le
 
-private theorem ownedFits (decls : Declarations inv) {t : Ty} (ok : Fits (width inv) t) :
+private theorem ownedFits (params : FieldParams inv) {t : Ty} (ok : Fits (width inv) t) :
     ∀ u ∈ ownedStepTys inv t, Fits (width inv) u := by
   cases t with
   | named d ts cs =>
@@ -532,7 +543,7 @@ private theorem ownedFits (decls : Declarations inv) {t : Ty} (ok : Fits (width 
     rw [ownedStepTys]
     cases (rowOf inv (.named d ts cs)).parts <;> simp only [partsStepTys]
     all_goals first
-      | exact fieldFits decls args
+      | exact fieldFits params args
       | exact fun u h => args u (List.mem_of_mem_take h)
       | exact fun _ h => False.elim (List.not_mem_nil h)
       | intro u hu
@@ -540,10 +551,10 @@ private theorem ownedFits (decls : Declarations inv) {t : Ty} (ok : Fits (width 
         exact fitsOption (args _ (List.mem_of_mem_take hv))
   | _ => simp [ownedStepTys]
 
-private theorem followFits (decls : Declarations inv) (f : Follow)
+private theorem followFits (params : FieldParams inv) (f : Follow)
     (hf : f ∈ [copyFollow, dropFollow, eqFollow, constFollow, layoutFollow]) (k : Key) :
     ∀ u ∈ f.steps inv (keyTy inv k), Fits (width inv) u := by
-  have own := ownedFits decls (keyFits k)
+  have own := ownedFits params (keyFits k)
   have args := fitsNamed.mp (keyFits (inv := inv) k)
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl
@@ -565,7 +576,7 @@ private theorem followFits (decls : Declarations inv) (f : Follow)
       | exact args u (List.mem_of_mem_take hu)
       | exact False.elim (List.not_mem_nil hu)
 
-private theorem placeFits (decls : Declarations inv) (k : Key) :
+private theorem placeFits (params : FieldParams inv) (k : Key) :
     ∀ p ∈ placeStepTys inv (keyTy inv k), Fits (width inv) p.1 := by
   have args := fitsNamed.mp (keyFits (inv := inv) k)
   intro p hp
@@ -574,7 +585,7 @@ private theorem placeFits (decls : Declarations inv) (k : Key) :
   all_goals
     obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hp
     first
-      | exact fieldFits decls args v hv
+      | exact fieldFits params args v hv
       | exact args v (List.mem_of_mem_take hv)
       | exact fitsOption (args v (List.mem_of_mem_take hv))
 
@@ -616,7 +627,7 @@ private theorem withinBound (inv : Inventory) (w : Nat) :
     (keys inv).length * (width inv * w + 1) ≤ roundBoundBy inv w :=
   Nat.le_trans (Nat.mul_le_mul_left _ (Nat.le_succ _)) (Nat.le_succ _)
 
-theorem ordinary (decls : Declarations inv) (f : Follow)
+theorem ordinary (params : FieldParams inv) (f : Follow)
     (hf : f ∈ [copyFollow, dropFollow, eqFollow, constFollow, layoutFollow]) :
     FiniteGrowth (round f inv) (initTable inv) (roundBound inv) := by
   let next := fun (s : Table) k =>
@@ -626,7 +637,7 @@ theorem ordinary (decls : Declarations inv) (f : Follow)
     (fun _ _ h => eq_of_beq h) (fun _ _ h => h) ?_
   intro s t inc k _
   exact growCollect (fun _ h => h)
-    (fun u hu => sumGrows f s t inc u (followFits decls f hf k u hu))
+    (fun u hu => sumGrows f s t inc u (followFits params f hf k u hu))
     (constant (emptyGood _))
 
 /-! ## Placement -/
@@ -742,7 +753,7 @@ private theorem seeNext (s : PlaceTable) (k : Key) :
   cases s.get k with
   | mk r xs => cases r <;> rfl
 
-theorem placement (decls : Declarations inv) :
+theorem placement (params : FieldParams inv) :
     FiniteGrowth (placeRound inv) ((keys inv).map fun k => (k, ({} : PlaceSum)))
       (roundBoundBy inv siteCount) := by
   refine finiteRows (keys inv) ({} : PlaceSum) seePlace rfl (nextPlace inv) _ _
@@ -753,13 +764,14 @@ theorem placement (decls : Declarations inv) :
   unfold foundPlace
   rw [seeFold, seeFold]
   exact growCollect (fun _ h => h)
-    (fun p hp => placesGrows s t inc p.1 (placeFits decls k p hp) p.2.idx)
+    (fun p hp => placesGrows s t inc p.1 (placeFits params k p hp) p.2.idx)
     (constant (emptyGood _))
 
 end L3.FixedPoint
 
 theorem summaryFixedPoint : SummaryFixedPoint :=
   ⟨@L3.FixedPoint.stable, fun _ decls =>
-    ⟨L3.FixedPoint.ordinary decls, L3.FixedPoint.placement decls⟩⟩
+    ⟨L3.FixedPoint.ordinary (L3.FixedPoint.fieldParams_of decls),
+      L3.FixedPoint.placement (L3.FixedPoint.fieldParams_of decls)⟩⟩
 
 end Kernel

@@ -41,6 +41,11 @@ deriving instance Lean.ToExpr for StepR
 deriving instance Lean.ToExpr for RPlace
 deriving instance Lean.ToExpr for Loc
 deriving instance Lean.ToExpr for Holder
+deriving instance Lean.ToExpr for BoundCapture
+deriving instance Lean.ToExpr for BoundOperand
+deriving instance Lean.ToExpr for CapturedLength
+deriving instance Lean.ToExpr for RefSubjects
+deriving instance Lean.ToExpr for BoundWrite
 deriving instance Lean.ToExpr for AState
 
 /-- The fixtures' types, named. -/
@@ -152,7 +157,10 @@ def rows : List TRow := [
   { name := "Ring<Slots<u64>>", elem := some "Slots<u64>", window := true, ring := true },
   { name := "PairE", fields := ["E", "E"] },
   { name := "EB", variants := [["Box<u64>"], ["u64"]] },
-  { name := "PairEB", fields := ["EB", "EB"] }]
+  { name := "PairEB", fields := ["EB", "EB"] },
+  { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
+  { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -841,6 +849,59 @@ def bindingSlotOk (cells : TypeCells T) (entry : Store) (b : Body T) (f : Frame 
   let judged := !outsideAct f.act q || entered.any fun t => t.covers q && t != q
   !judged || slotFilled cells s rt q
 
+/-- The reference a record `refBind` with targets `ts` and range base `base`
+writes, which is the only one with that `Held.targets` and `Held.base`; none
+where no reference has them. -/
+def recordHeld (ts : List Place) (base : Option Place) : Option Held :=
+  match base, ts with
+  | some b, es => some (.range b es)
+  | none, [q] => some (.ref q)
+  | none, _ => none
+
+/-- The records `RowFormedPlacesPresent` judges over the accesses `steps` of a
+row of activation `act` of body `b`: at each access whose records bind, in
+`act`, a reference variable of `bound` (those the node's events bind), the
+variable, whether the places the record selects exist in the store before the
+access, and whether, where they and a range's base lie outside the activation,
+they hold values of the variable's declared shape but at the places `holes` of
+the variable exempts (true within the activation). -/
+def formedPlacesJudged (cells : TypeCells T) (b : Body T) (act : ActId) (bound : List String)
+    (holes : String → List Place) (steps : List RowStepAt) : List (String × Bool × Bool) :=
+  steps.flatMap fun x => x.added.flatMap fun
+    | .refBind (.binding a name) ts base =>
+      match (if a == act && bound.contains name then recordHeld ts base else none) with
+      | some held =>
+        [(name, ts.all x.before.placeExists,
+          !(ts.all (outsideAct act) && base.all (outsideAct act)) ||
+            heldFits cells x.before (holes name) b name held)]
+      | none => []
+    | _ => []
+
+/-- The findings of `RowFormedPlacesPresent` at `here` for the records judged. -/
+def formedFindingsOf (here : String) (judged : List (String × Bool × Bool)) : List Finding :=
+  judged.flatMap fun (name, present, fits) =>
+    (if present then [] else [("RowFormedPlacesPresent", s!"{here}: {name}")]) ++
+      (if fits then [] else [("RowFormedPlacesPresent", s!"{here}: {name} fit")])
+
+/-- The findings of `RowFormedPlacesPresent` over the accesses `steps`. -/
+def formedPlacesFindings (cells : TypeCells T) (b : Body T) (act : ActId) (bound : List String)
+    (holes : String → List Place) (here : String) (steps : List RowStepAt) : List Finding :=
+  formedFindingsOf here (formedPlacesJudged cells b act bound holes steps)
+
+/-- The records `RowFormedPlacesPresent` judges on the row a frame `f` of
+strand `st` runs at machine `m`: the accesses of the row's execution, the
+variables its node binds, and the holes its control leaves (`selectionHoles`).
+`rowFindings` reports the findings of exactly these. -/
+def rowFormedJudged (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
+    List (String × Bool × Bool) :=
+  let (fn, j) := f.point
+  match L.prog[fn]?, execRow st.reach (L.rowAt (fn, j) f.act) m.store [] with
+  | some b, .ok _ evs ctl =>
+    formedPlacesJudged cells b f.act ((b.nodes.getD j {}).evs.flatMap Ev.boundRefs)
+      (selectionHoles m.store b f.act j (b.nodes.getD j {}) ctl)
+      (rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length)
+  | _, _ => []
+
 /-- The findings of the statements of block D's parts 4 to 6 on the row a
 frame `f` of strand `st` runs at machine `m`: those of part 4 on what the row
 leaves (`rowEstablishedFindings`), and those on its accesses, each read
@@ -849,7 +910,10 @@ valid after its node
 judged by the definitions the statements read (`selectedIn` and the
 physical type checks for `RowSelected`, `selectionHoles`, and `keepsAccess` for `RowAccess.Keeps`
 with the roots' types in the store the access is made in, unless
-`keeps` gives another test): `RowLastBinding` where none of its locations
+`keeps` gives another test): `RowFormedPlacesPresent` at each access whose
+records bind a reference variable the node's events bind, where the places the
+record selects do not exist before it or, outside the activation, do not fit
+the variable's declared shape (`rowFormedJudged`); `RowLastBinding` where none of its locations
 selects what the access whose records hold its last binding leaves, and
 `RowBindingOccupied` where a selection one of them has there holds a slot,
 of a storage in the activation or strictly under a reached entry target
@@ -877,6 +941,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         keepsAccess cells val before (rootTy before) f.act st.id (m.originOf st.id) x a w
       let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
       let here := s!"function {fn} node {j}"
+      formedFindingsOf here (rowFormedJudged cells L m st f) ++
       rowEstablishedFindings cells L st f b input out store evs ctl ++ out.holders.flatMap fun h =>
         if h.invalid.isSome then [] else
         let root := Root.binding f.act h.name
@@ -940,7 +1005,7 @@ def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (report the first failing clause among its actions, what it leaves and
-the sources it forms), that it meets the step premises of
+the sources of its formations and state accesses), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), that after its row's events the
 frame agrees with the state after its node, but at the place its control
@@ -981,7 +1046,9 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
           if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
           else if !openStateFit c m.store store f.act node ctl then s!"{here}: open state"
           else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
-          else s!"{here}: what it forms"
+          else if !rowSources c L.prog val m.store (stackRootTy L.prog some st.frames) f.act before
+              ⟨st0, 0, 0, []⟩ node.evs then s!"{here}: what it forms"
+          else s!"{here}: atomic sources"
         [("realizes", reason)]
       | _, _ => [("realizes", here)]
     let transfers := ((b.nodes[j]?).map Node.transfers).getD false
@@ -1427,7 +1494,8 @@ def Report.of (r : Report) (kind : String) : List String :=
 `rowFindings` but part 4's on what the row leaves (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
-    ["RowLastBinding", "RowBindingOccupied", "RowInvalidationSound", "RowSelectionKept"].contains k
+    ["RowLastBinding", "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound",
+      "RowSelectionKept"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status
