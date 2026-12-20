@@ -96,7 +96,7 @@ def LayoutCyclesBelow : Prop :=
       L3.CyclicBelow inv t → L3.ReportedBelow pr l3 p unit m t ∨
         (¬ L3.Regular inv ∧ ∃ b, L3.LayoutSearch.search inv .belowRoot t = .blocked b ∧
           L3.LayoutObstruction inv t b)) ∧
-    ∀ m ∈ p.unitModules, ∀ r ∈ layoutCycleFaults pr l3 p inv p.nominals m,
+    ∀ m ∈ p.unitModules, ∀ r ∈ layoutCycleFaults pr l3 p inv p.nominals p.unitOrdinal m,
       ∃ file d decl owner, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
         L3.CycleReport pr l3 p unit owner (ownInstance (.program m d.name) decl) r
 

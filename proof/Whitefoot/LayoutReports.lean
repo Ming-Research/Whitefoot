@@ -10,11 +10,20 @@ field of a returning path can be in another module's interface.
 The nominal declarations `ds` are those the inventory was built from: the
 whole program's (`Program.nominals`) for the original reader, and the
 module's own with its interfaces' (`ModuleInput.nominals`) for a module's
-input, whose bound unit need not form. -/
+input, whose bound unit need not form. `order` ranks their records as the
+bound unit does: `Program.unitOrdinal` for the original reader and
+`ModuleInput.order` for a module's input. -/
 
 namespace Kernel
 
 open Modules (Program ModId FileId DeclView FieldView Rejection)
+
+/-- A record's ordinal in the program's bound unit, 0 for every record
+when the unit does not form. -/
+def Modules.Program.unitOrdinal (p : Program) : FileId → Nat :=
+  match Modules.boundUnit p with
+  | .ok u => u.ordinal
+  | _ => fun _ => 0
 
 /-- The generic instance of a declaration, its own parameters as arguments. -/
 def ownInstance (id : DeclId) (decl : Decl) : Ty :=
@@ -74,11 +83,8 @@ structure Source where
   records : Key → List Candidate
 
 def source (pr : Modules.Params) (l3 : L3Params) (p : Program)
-    (ds : List (ModId × FileId × DeclView)) : Source :=
-  { ordinal := match Modules.boundUnit p with
-      | .ok u => u.ordinal
-      | _ => fun _ => 0
-    records := fields pr l3 p ds }
+    (ds : List (ModId × FileId × DeclView)) (order : FileId → Nat) : Source :=
+  { ordinal := order, records := fields pr l3 p ds }
 
 def eligible (src : Source) (steps : List LayoutStep) : List Candidate :=
   let ids := identities steps
@@ -110,9 +116,11 @@ end L3.LayoutReports
 -- spec TYPE-2 ca1c95463fdad46d
 /-- The module checking a start issues the report. Only the returning
 segment contributes names and eligible fields. `inv` is the inventory of
-`ds`. -/
+`ds`, and `order` ranks their records. -/
 def layoutCycleFaults (pr : Modules.Params) (l3 : L3Params) (p : Program)
-    (inv : Inventory) (ds : List (ModId × FileId × DeclView)) (m : ModId) : List Rejection :=
-  L3.LayoutReports.faults (L3.LayoutReports.source pr l3 p ds) inv (L3.LayoutReports.starts inv ds m)
+    (inv : Inventory) (ds : List (ModId × FileId × DeclView)) (order : FileId → Nat)
+    (m : ModId) : List Rejection :=
+  L3.LayoutReports.faults (L3.LayoutReports.source pr l3 p ds order) inv
+    (L3.LayoutReports.starts inv ds m)
 
 end Kernel

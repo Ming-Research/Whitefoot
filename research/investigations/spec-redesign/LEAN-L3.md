@@ -3868,6 +3868,17 @@ not list. After the merge of #1558, the guards in
 selected or with an empty bundle, and for the two modules sharing a
 directory found no TYPE-2 report.
 
+`moduleChecks` also takes the order of those records, which picks the
+first eligible field: `Program.unitOrdinal` in `moduleStaged` and
+`ModuleInput.order` in `ModuleInput.checks`. A module program's unit reads
+no record, so its input forms the same unit. A bundle's selection reads
+the bundle's records, which a library module's input lacks; that input's
+unit omitted the module, every file tied and only byte offsets decided.
+`ModuleInput.order` places each library module by the library's row
+order, the relative order of any selection. #1558 still has to show
+that it agrees with the bound unit on the eligible fields, as
+`LayoutReports.Correspond` requires.
+
 * #1563 takes agreement of nominal lookups, including absence, on a
   set closed under the selected rows' written fields and nested
   arguments. It supplies agreement of the recursive arc decisions.

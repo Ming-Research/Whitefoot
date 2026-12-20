@@ -441,7 +441,8 @@ def LayoutObstruction (inv : Inventory) (t : Ty) (b : LayoutSearch.Obstruction) 
 
 def ReportedBelow (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (unit : Modules.BoundUnit) (checking : Modules.ModId) (t : Ty) : Prop :=
-  ∃ r ∈ layoutCycleFaults pr l3 p (Inventory.ofProgram pr l3 p) p.nominals checking,
+  ∃ r ∈ layoutCycleFaults pr l3 p (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
+    checking,
     ∃ owner, CycleReport pr l3 p unit owner t r
 
 end Kernel.L3

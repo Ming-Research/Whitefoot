@@ -862,10 +862,11 @@ def ModuleChecks.staged (c : ModuleChecks) : List Staged :=
   c.perDecl ++ c.bindings ++ c.layout ++ c.constants ++ c.recursion
 
 /-- `inv` is the inventory of the nominal declarations `nominals`, which
-also supply TYPE-2's starts and source fields. -/
+also supply TYPE-2's starts and source fields; `order` ranks their records
+as the bound unit does. -/
 def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
-    (inv : Inventory) (nominals : List (ModId × FileId × DeclView)) (suppliers : List ModId) :
-    ModuleChecks :=
+    (inv : Inventory) (nominals : List (ModId × FileId × DeclView)) (order : FileId → Nat)
+    (suppliers : List ModId) : ModuleChecks :=
   let ds := moduleDecls p m
   let scopes := ds.map fun (f, d) => (NameScope.of pr l3 p m f d, d)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
@@ -874,7 +875,7 @@ def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
     let t9 := (placementReports inv (type9Questions sc cx)).map
       fun r => (Modules.Stage.semantic, r)
     argumentReports sc inv st.staged ++ consts ++ t9
-  let cycles := (layoutCycleFaults pr l3 p inv nominals m).map fun r => (Modules.Stage.semantic, r)
+  let cycles := (layoutCycleFaults pr l3 p inv nominals order m).map fun r => (Modules.Stage.semantic, r)
   let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
   let cp := constProgramOf pr l3 p inv m written
   let constSite (name : String) : Site :=
@@ -908,7 +909,8 @@ def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
 
 /-- The original program's staged reports, including its unit-wide graph. -/
 def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
-  (moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitModules).staged
+  (moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
+    p.unitModules).staged
 
 /-- A declaration without the view fields typing fills (`typedDecl`). -/
 def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with calls := [], types := [], written := [] }

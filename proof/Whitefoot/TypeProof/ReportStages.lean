@@ -221,8 +221,9 @@ private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
   repeat' first | contradiction | (cases h; first | exact .inl rfl | exact .inr rfl) | split at h
 
 theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
-    (inv : Inventory) (ds : List (ModId × Modules.FileId × DeclView)) (suppliers : List ModId) :
-    Stages (moduleChecks pr l3 p m inv ds suppliers).staged := by
+    (inv : Inventory) (ds : List (ModId × Modules.FileId × DeclView)) (order : Modules.FileId → Nat)
+    (suppliers : List ModId) :
+    Stages (moduleChecks pr l3 p m inv ds order suppliers).staged := by
   simp only [ModuleChecks.staged, moduleChecks]
   refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (fnStages _ _)
   · intro x hx
@@ -241,6 +242,6 @@ theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : 
 
 theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     Stages (moduleStaged pr l3 p m) :=
-  checks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitModules
+  checks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal p.unitModules
 
 end Kernel.ReportStages
