@@ -2,14 +2,12 @@ import Whitefoot.OwnProofs.Common
 import Whitefoot.OwnProofs.Joins
 
 /-!
-# Part L4, block C (#916): the static procedures terminate
+# Part L4, block C: static analysis and release
 
-The proofs of `HeaderSummaryConverges`, `ReleaseTraversalTerminates` and
-`NodropNeverReleased`, each a theorem of namespace `Kernel` whose type is the
-statement, listed in `Whitefoot/theorems.txt` under this file. They are facts
-of the analysis and of the release's type traversal, and read no other block's
-statement. `research/investigations/spec-redesign/LEAN-L4.md` gives the blocks
-and what each may take as a premise.
+The type traversal finishes even on cyclic descriptions. Every release
+recorded at an accepted node excludes a declared `nodrop` type. The loop
+analysis settles within its bound for every body, including rejected ones.
+All three statements concern the static judgments alone.
 -/
 
 namespace Kernel
@@ -350,11 +348,10 @@ theorem edge (scopes : List (List String)) (ok : scopeExitRejections c a scopes.
   cases hd : c.tc.drop t with
   | true => rfl
   | false =>
-    have bad : ∃ r, r ∈ scopeExitRejections c a scopes.flatten :=
-      ⟨c.reject "PROV-6" s!"the binding {x}, whose type lacks drop, is live on an edge leaving its scope",
-        List.mem_filterMap.mpr ⟨x, List.mem_flatten.mpr ⟨sc, hsc, List.mem_reverse.mp hx⟩,
-          by simp [ht, List.contains_iff_mem.mp live, hd]⟩⟩
-    simp [ok] at bad
+    unfold scopeExitRejections at ok
+    have check := List.filterMap_eq_nil_iff.mp ok x
+      (List.mem_flatten.mpr ⟨sc, hsc, List.mem_reverse.mp hx⟩)
+    simp [ht, List.contains_iff_mem.mp live, hd] at check
 
 def Clean (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :=
   ∀ pre e post, es = pre ++ e :: post →
@@ -876,6 +873,9 @@ theorem total_le (f : α → Nat) (xs : List α) (h : ∀ x ∈ xs, f x ≤ n) :
 
 def Every (P : Nat → α → Prop) (m : Nat) (xs : List α) := ∀ x ∈ xs, P m x
 
+/-- `P d` includes the bound of `d` known steps per location. A pass
+can always establish the larger bound `n`. If no position was added,
+`kept` carries the tighter bound from before the pass. -/
 structure Progress (count score : α → Nat) (P : Nat → α → Prop) (n : Nat) (x y : α) : Prop where
   more : count x ≤ count y
   strict : x = y ∨ score x < score y
@@ -967,6 +967,8 @@ theorem Progress.append {xs ys : List α}
 
 /-! ### The positions of one holder -/
 
+/-- An absent root contributes zero. The longest possible cover scores
+two, so even replacing an exact path at equal length makes progress. -/
 def locScore (k : Nat) : Loc Ty → Nat
   | .path _ => 1
   | .cover p _ _ => k + 2 - p.steps.length
