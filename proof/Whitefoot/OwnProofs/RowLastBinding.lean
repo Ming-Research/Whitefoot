@@ -393,7 +393,8 @@ theorem owned_prefix {s : Store} {r : Root} {p : Path} (ex : s.placeExists ⟨r,
     | cons i rest =>
       cases rest with
       | nil =>
-        simp only [List.getLast?_singleton, List.dropLast_single] at last
+        have hd : ([i] : List Nat).dropLast = [] := rfl
+        simp only [List.getLast?_singleton, hd] at last
         cases hg : s.get? ⟨r, []⟩ with
         | none => simp [hg] at last
         | some x =>
@@ -648,11 +649,13 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
       rw [hheld] at hp
       simp only [Held.targets, Option.some.injEq] at hp
       exact hp.symm
-    have exist : w.targets.all s.placeExists = true := by
+    have exist : w.targets.all x.after.placeExists = true := by
       rw [htargets]
-      simp [Store.placeExists, Store.rootExists]
+      first
+      | rfl
+      | simp [Store.placeExists, Store.rootExists]
     have hqual := wit.1.2.2.2.2.1
-    have typed : holderTyped d.R.tc s (d.R.rootTy d.st.frames s) d.b d.f.act h = true :=
+    have typed : holderTyped d.R.tc x.after (d.R.rootTy d.st.frames x.after) d.b d.f.act h = true :=
       holderTyped_of_held wit.1.1 hqual (by rw [wit.1.2.1]; exact exist)
     refine ⟨w, RowSelected.intro (d := d.toRowRun) wit.1.1 wit.1.2.1 wit.1.2.2.1 wit.1.2.2.2.1
       exist (x.valid_at_bind record) typed ?_ hqual wit.1.2.2.2.2.2⟩
@@ -666,7 +669,14 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
     have ex := RowKept.exempt (q := (⟨.state o, []⟩ : Place)) mem
       (ov_covers_iff.mpr ⟨rfl, [], rfl⟩)
     rw [hheld]
-    simp [heldFits, decl, Held.sel?, selFitsExcept, holdsFitExcept, ex]
+    have fit : holdsFitExcept d.R.tc x.after t ⟨.state o, []⟩
+        (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) = true := by
+      unfold holdsFitExcept
+      first
+      | simp only [ex, Bool.true_or]
+      | simp [ex]
+    simp only [heldFits, decl, Held.sel?, selFitsExcept]
+    exact fit
   · have eqn : h.name = name := by simpa using root
     subst eqn
     have bound : h.name ∈ e.boundRefs := List.mem_of_getElem? slot
