@@ -151,14 +151,14 @@ private theorem signature_sound {ps rs : List Modules.Param} (h : signature ps r
     · exact type_sound (Bool.and_eq_true_iff.mp good).2
   · exact type_sound (Bool.and_eq_true_iff.mp (List.all_eq_true.mp results a hr)).2
 
-private theorem formal_ok {g : Modules.Generic} {sig : Modules.FnSigW}
+theorem formal_ok {g : Modules.Generic} {sig : Modules.FnSigW}
     (h : genericParam g = true) (e : g.fnSig = some sig) :
     signature sig.params sig.results = true := by
   unfold genericParam at h
   rw [e] at h
   split at h <;> simp_all
 
-private theorem generic_const_ok {g : Modules.Generic}
+theorem generic_const_ok {g : Modules.Generic}
     (h : genericParam g = true) (e : g.kind = "const") : typeTokens g.ty = true := by
   unfold genericParam at h
   rw [e] at h
@@ -193,7 +193,7 @@ private theorem call_token {c : CallW} (hc : c ∈ d.initializerCalls) :
   obtain ⟨rfl, rfl, rfl⟩ := eq
   exact ⟨_, ht⟩
 
-private theorem call_shape {c : CallW} (hd : shape d = true) (hc : c ∈ d.initializerCalls) :
+theorem call_shape {c : CallW} (hd : shape d = true) (hc : c ∈ d.initializerCalls) :
     typePath c.callee = true ∧ items c.bare = true := by
   obtain ⟨fields, mem⟩ := call_token hc
   simp only [shape, Bool.and_eq_true, and_assoc] at hd
@@ -385,18 +385,36 @@ private theorem from_call {i j k : Nat} {c : CallW} {xs : List TyW} {head : WTok
 
 private theorem from_root {root j k : Nat} {w : TyW}
     (hw : d.constRoots[root]? = some (pt,w,s)) (hit : w[j]? = some (.name q k))
-    (pos : j ≠ 0 ∨ root < d.constHeader.length) :
+    (pos : j ≠ 0 ∨ d.isTypeRoot root = true) :
     Written d q k ∨ ∃ args, d.bindsTo = some (q,args) := by
   have hmem := List.mem_of_getElem? hit
   by_cases early : root < d.constHeader.length
   · simp only [Modules.DeclView.constRoots, List.append_assoc] at hw
     rw [List.getElem?_append_left early] at hw
     exact from_header (List.mem_of_getElem? hw) hmem
-  have nz := pos.resolve_right early
-  have mem := List.mem_of_getElem? hw
-  simp only [Modules.DeclView.constRoots, Modules.DeclView.applicationRoots, List.mem_append] at mem
-  rcases mem with (((header | (((ctor | call) | destr) | entry)) | const) | lit)
+  -- Const formal types and literal suffixes follow the synthetic heads.
+  simp only [Modules.DeclView.constRoots, List.append_assoc (d.constHeader ++ d.applicationRoots)] at hw
+  by_cases late : (d.constHeader ++ d.applicationRoots).length ≤ root
+  · rw [List.getElem?_append_right late] at hw
+    rcases List.mem_append.mp (List.mem_of_getElem? hw) with const | lit
+    · have listed : (pt,w,s) ∈ d.writtenTypes := by
+        simp only [Modules.DeclView.writtenTypes, List.mem_append, const, or_true, true_or]
+      refine .inl ⟨pt,w,s,?_,hmem⟩
+      simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
+    · obtain ⟨t,ht,inside⟩ := List.mem_flatMap.mp lit
+      have listed : (pt,w,s) ∈ d.writtenTypes := by
+        exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inr
+          (List.mem_flatMap.mpr ⟨t, ht, List.mem_append.mpr (.inl inside)⟩))))
+      refine .inl ⟨pt,w,s,?_,hmem⟩
+      simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
+  have before : root < (d.constHeader ++ d.applicationRoots).length := by omega
+  rw [List.getElem?_append_left before] at hw
+  rw [List.length_append] at late
+  have nz : j ≠ 0 := pos.resolve_right (by simp [Modules.DeclView.isTypeRoot, early, late])
+  rcases List.mem_append.mp (List.mem_of_getElem? hw) with header | mem
   · exact from_header header hmem
+  simp only [Modules.DeclView.applicationRoots, List.mem_append] at mem
+  rcases mem with (((ctor | call) | destr) | entry)
   · obtain ⟨c,hc,eq⟩ := List.mem_map.mp ctor
     cases eq
     refine .inl ⟨none, _, c.site, ?_, hmem⟩
@@ -439,16 +457,6 @@ private theorem from_root {root j k : Nat} {w : TyW}
       intro x hx
       simp only [rawItems, nonInitializerItems, List.mem_append]
       exact .inl (.inl (.inr (List.mem_flatMap.mpr ⟨e,he,List.mem_map.mpr ⟨x,hx,rfl⟩⟩)))
-  · have listed : (pt,w,s) ∈ d.writtenTypes := by
-      simp only [Modules.DeclView.writtenTypes, List.mem_append, const, or_true, true_or]
-    refine .inl ⟨pt,w,s,?_,hmem⟩
-    simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
-  · obtain ⟨t,ht,inside⟩ := List.mem_flatMap.mp lit
-    have listed : (pt,w,s) ∈ d.writtenTypes := by
-      exact List.mem_append.mpr (.inl (List.mem_append.mpr (.inr
-        (List.mem_flatMap.mpr ⟨t, ht, List.mem_append.mpr (.inl inside)⟩))))
-    refine .inl ⟨pt,w,s,?_,hmem⟩
-    simp only [rawItems, nonInitializerItems, List.mem_append, listed, true_or]
 
 /-- Coverage is independent of the site used in the lookup. -/
 private theorem argument_paths (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)

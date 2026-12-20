@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.Names
 import Whitefoot.Modules.ClosedWorld
 import Whitefoot.TypeProof.SelectedArguments
 
@@ -28,78 +29,16 @@ theorem InUnit.path (v : InUnit u sc) {dom : Modules.Domain} {t : Target}
     t.inUnit u.modules :=
   Modules.path_selected v.formed v.home v.file (Or.inr (v.reference hq)) h
 
-private theorem from_candidates {xs acc : List Found} {x : Found}
-    (h : x ∈ xs.foldl (fun (l : List Found) y =>
-      if l.any (·.key == y.key) then l else l ++ [y]) acc) :
-    x ∈ acc ∨ x ∈ xs := by
-  induction xs generalizing acc with
-  | nil => exact Or.inl h
-  | cons y ys ih =>
-    rw [List.foldl_cons] at h
-    rcases ih h with h | h
-    · split at h
-      · exact Or.inl h
-      · rcases List.mem_append.mp h with h | h
-        · exact Or.inl h
-        · exact Or.inr (List.mem_cons.mpr (Or.inl (List.mem_singleton.mp h)))
-    · exact Or.inr (List.mem_cons_of_mem _ h)
-
-private theorem candidate (v : InUnit u sc) {dom : NameDomain} {name : String}
-    {t : Target} {cls : DeclClass}
-    (h : Found.target t cls ∈ moduleCandidates sc dom name) : t.inUnit u.modules := by
-  unfold moduleCandidates at h
-  rcases from_candidates h with h | h
-  · contradiction
-  rcases List.mem_append.mp h with h | h
-  · obtain ⟨x, hx, hm⟩ := List.mem_flatMap.mp h
-    obtain ⟨md, _, he⟩ := List.mem_filterMap.mp hx
-    obtain ⟨c, _, eq⟩ := List.mem_map.mp hm
-    cases eq
-    exact Modules.name_selected v.formed v.home v.file he
-  · cases dom with
-    | constructor | builtinBound =>
-      obtain ⟨a, _, eq⟩ := List.mem_map.mp h
-      cases eq
-      trivial
-    | _ => exact (List.not_mem_nil h).elim
-
-private theorem singleton_mem {α : Type} {l : List α} {x : α} (h : l = [x]) : x ∈ l := by
-  rw [h]; simp
-
 theorem InUnit.look (v : InUnit u sc) {use : NameUse} {t : Target} {cls : DeclClass}
     (hq : use.path.root = .here ∨ use.path ∈ sc.d.paths)
     (h : lookup sc use = .ok (.target t cls)) : t.inUnit u.modules := by
-  unfold lookup at h
-  split at h
-  · dsimp only at h
-    split at h
-    next x he =>
-      cases h
-      have hm := List.mem_flatMap.mp (singleton_mem he)
-      obtain ⟨a, ha, hmem⟩ := hm
-      obtain ⟨md, _, hres⟩ := List.mem_filterMap.mp ha
-      obtain ⟨c, _, eq⟩ := List.mem_map.mp hmem
-      cases eq
-      exact Modules.path_selected v.formed v.home v.file (hq.imp_right v.reference) hres
-    · contradiction
-  next name single =>
-    dsimp only at h
-    split at h
-    · split at h
-      · cases h
-      · split at h <;> contradiction
-    · try dsimp only at h
-      split at h
-      next x he =>
-        cases h
-        have hm : Found.target t cls ∈ sc.candidates use := by rw [he]; simp
-        simp only [NameScope.candidates, single] at hm
-        rcases List.mem_append.mp (List.mem_filter.mp hm).1 with hl | ht
-        · obtain ⟨l, _, eq⟩ := List.mem_map.mp hl
-          contradiction
-        · exact candidate v ht
-      · try dsimp only at h
-        split at h <;> contradiction
+  have origin := lookupExtendsResolve sc use t cls h
+  split at origin
+  · obtain ⟨md, _, hres⟩ := origin
+    exact Modules.path_selected v.formed v.home v.file (hq.imp_right v.reference) hres
+  · rcases origin with ⟨md, _, hres⟩ | ⟨_, rfl⟩
+    · exact Modules.name_selected v.formed v.home v.file hres
+    · trivial
 
 theorem InUnit.declaration (v : InUnit u sc) {use : NameUse} {cls : DeclClass}
     (hq : use.path.root = .here ∨ use.path ∈ sc.d.paths)

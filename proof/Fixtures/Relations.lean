@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Contract
 
 /-!
 # Probes of part L7's relation language

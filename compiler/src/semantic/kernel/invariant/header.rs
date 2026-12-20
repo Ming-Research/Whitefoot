@@ -242,6 +242,7 @@ pub(crate) fn base(
                     }
                 }
                 FormedRelation::Forall(clause) => facts.push(Fact::Clause {
+                    lexical: Some(member.site.clone()),
                     clause: clause.clone(),
                     at,
                     roots: Vec::new(),
