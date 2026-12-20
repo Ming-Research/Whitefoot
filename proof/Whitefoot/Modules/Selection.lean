@@ -660,9 +660,11 @@ theorem foreign_module {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
         obtain ⟨_, _, rfl⟩ := List.mem_map.mp (std_dep ⟨z, hs⟩ mem hb dep)
         rfl
     apply Bool.eq_false_iff.mpr
-    simp only [Program.isBundleModule, main, beq_iff_eq]
-    intro eq
-    exact bundle_ne_std main (lib.symm.trans (congrArg ModId.pkg eq))
+    intro bundle
+    rw [Program.isBundleModule, main] at bundle
+    have eq : n = ⟨p.ownRoot, []⟩ := modId_eq_of_beq bundle
+    subst n
+    exact bundle_ne_std main lib.symm
 
 /-- A module a record actually names and may name belongs to the unit.
 Only the bundle's own module needs the written occurrence as evidence. -/

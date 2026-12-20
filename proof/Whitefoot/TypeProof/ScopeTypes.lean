@@ -653,6 +653,11 @@ private theorem resolve :
   unfold resolveCallee
   repeat' first | exact fun _ _ => rfl | dsimp only | split
 
+theorem resolveAt {target : Option CalleeIs}
+    (get : (Id.run ((resolveCallee (TCtx.of cx.sc cx.inv) pt c).run {})).1 = target) :
+    Returns (resolveCallee cx pt c) (fun x => x = target) :=
+  ⟨fun s => ((resolve (cx := cx) (pt := pt) (c := c)).run s).trans get⟩
+
 private def signatures (sc : NameScope) (inv : Inventory) (c : CallW) : Option CalleeIs → Prop
   | some (.source m f d) =>
     let dst := NameScope.of sc.pr sc.l3 sc.p m f d
@@ -1098,24 +1103,6 @@ private theorem body (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.l3
 
 /-! ## All values, including intermediate operands -/
 
-private theorem call_iff (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call c ∈ s.exprs := by
-  let calls : ExprW → List CallW := fun
-    | .call x => [x]
-    | _ => []
-  have eq : s.calls = s.exprs.flatMap calls := by
-    unfold Modules.StmtW.calls Modules.StmtW.exprs
-    cases s.kind <;> simp [calls] <;> first
-      | rfl
-      | (congr 1; funext x; cases x <;> rfl)
-      | (split <;> rfl)
-  rw [eq, List.mem_flatMap]
-  constructor
-  · rintro ⟨e, he, get⟩
-    cases e <;> simp [calls] at get
-    subst_vars
-    exact he
-  · exact fun he => ⟨.call c, he, List.mem_cons_self⟩
-
 private theorem indexedMem {xs : List α} {i : Nat} {a : α} (get : xs[i]? = some a) :
     (i, a) ∈ indexed xs := by
   obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp get
@@ -1151,7 +1138,7 @@ private theorem valuesAt (decls : Declarations cx.inv) (rows : RowsInDomain cx.s
     change ((atomTy cx (some i) a).run {}).1 = _ at val
     rw [val] at ok
     exact ok
-  · have ok := (callExpr decls rows locals (source _ ((call_iff stmt c).mp hc))).run {}
+  · have ok := (callExpr decls rows locals (source _ ((TypingState.call_iff stmt c).mp hc))).run {}
     change ((callTy cx (some i) c).run {}).1.1 = _ at val
     unfold CallResult at ok
     rw [val] at ok
@@ -2721,7 +2708,7 @@ private theorem inputs (reads : Readings sc inv) (groups : Introductions sc inv)
       | borrow p => exact roots i stmt mem p (.inl ⟨_, atom, .inr (.inr rfl)⟩)
     · rintro c rfl
       exact calls i c (List.mem_flatMap.mpr ⟨(i, stmt), mem,
-        List.mem_map.mpr ⟨c, (call_iff stmt c).mpr he, rfl⟩⟩)
+        List.mem_map.mpr ⟨c, (TypingState.call_iff stmt c).mpr he, rfl⟩⟩)
   · intro i stmt mem q bare bs rest src moved eq
     exact roots i stmt mem src (.inr ⟨q, bare, bs, rest, moved, eq⟩)
 

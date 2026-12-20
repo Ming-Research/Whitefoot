@@ -256,7 +256,7 @@ def CallableHeaders (sc : NameScope) : Prop :=
     fnArgTarget sc q pt s qualifier = .ok target → target.ordinaryRef = some r →
     functionHeader sc r = some ks → (callableParams sc q pt s target).map kindOf = ks
 
-private theorem mismatch {pt s items xs ks ps} (encoding : ArgumentEncoding)
+theorem mismatch {pt s items xs ks ps} (encoding : ArgumentEncoding)
     (read : Expands sc pt s items xs) (expected : List.map kindOf ps = ks)
     (wrong : xs.map Argument.kind ≠ ks) :
     ∃ args, expandArgs sc pt s items = (some args, []) ∧ kindsAgree ps args = false := by

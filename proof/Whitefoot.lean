@@ -446,6 +446,7 @@ import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ApplicationReports
 import Whitefoot.TypeProof.ApplicationHeaders
+import Whitefoot.TypeProof.ApplicationDirect
 import Whitefoot.TypeProof.ApplicationOrigins
 import Whitefoot.TypeProof.ApplicationPositions
 import Whitefoot.TypeProof.ApplicationTrace
