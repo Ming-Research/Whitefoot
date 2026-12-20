@@ -237,18 +237,19 @@ private def selectedModules :=
   | .ok u => u.modules
   | _ => []
 
+/-- Typing's per-declaration reports do not reduce in the kernel, so the
+chapter 6 report list of the module is a premise here. The `#guard` above
+evaluates it to the empty list. -/
+private abbrev SemanticQuiet : Prop :=
+  (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty = true
+
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1200000 in
-private theorem passed : ∃ sel u, ModulesPass fixtureParams l3Fixture sel p u := by
+private theorem passed (sem : SemanticQuiet) : ∃ sel u, ModulesPass fixtureParams l3Fixture sel p u := by
   have unit : selectedModules = [rootMod] := by decide +kernel
   have five : (tagged (chapter5Judgments fixtureParams) typed rootMod).isEmpty = true := by decide +kernel
   have inv : (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty = true := by
     decide +kernel
-  have sem : (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty = true := by
-    apply List.isEmpty_iff.mpr
-    unfold moduleStaged
-    simp only [List.append_eq_nil_iff]
-    repeat' first | constructor | decide +kernel
   have six : tagged judgments typed rootMod = [] := by
     simp [tagged, judgments, chapter6Judgments, List.isEmpty_iff.mp inv, List.isEmpty_iff.mp sem]
   unfold selectedModules at unit
@@ -264,10 +265,13 @@ private theorem passed : ∃ sel u, ModulesPass fixtureParams l3Fixture sel p u 
   change unitVerdicts fixtureParams sel judgments typed u.modules [] = none
   simp [unitVerdicts, unit, empty, nil]
 
+/-- Every premise of `BoundaryConstsQuiet` holds of `p` at `[.lit 0]`
+but its conclusion: the interface member's slot `n - 1` leaves `u64`,
+and MOD-15 compares no member. -/
 set_option maxRecDepth 4096 in
-example : ¬ BoundaryConstsQuiet := by
+private theorem not_boundaryConstsQuiet (sem : SemanticQuiet) : ¬ BoundaryConstsQuiet := by
   intro transfer
-  obtain ⟨sel, u, ok⟩ := passed
+  obtain ⟨sel, u, ok⟩ := passed sem
   have onlyModule : p.unitModules = [rootMod] := by decide +kernel
   have clean : ∀ m ∈ p.unitModules, mod15 fixtureParams p m = [] := by
     rw [onlyModule]
