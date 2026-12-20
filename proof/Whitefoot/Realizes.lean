@@ -1774,15 +1774,14 @@ def boundSoFar (act : ActId) (prior : List RowEvent) : List (String × Option Se
     | .refBind (.binding a x) ts base => if a == act then (x, recordSel ts base) :: acc else acc
     | _ => acc) []
 
-/-- The declared type of a root of a stack, in store `store`: of an own-mode
-binding of a frame of the stack, whose point `nodeOf` maps to a node of a body
-of the program; and of the state of an object an atomic statement of a
-frame's activation holds, the type the statement's binding is declared with,
-where the binding holds the reference to the whole state the statement wrote
-as it began [SHARE-2]. A constant takes its type from its declaration.
-A closed statement can still have a stored binding. At each begin,
-`beginAtType` checks every matching declaration against the creation,
-including declarations in callers and closed scopes. -/
+/-- A binding takes its type from its frame's own-mode declaration, whose
+point `nodeOf` maps to a node of a body of the program, a constant from its
+declaration. For an object, search the stack for a statement binding that
+still stores a reference to its whole state and take that binding's declared
+type [SHARE-2]. A record can outlast its scope, so a match does not establish
+that the strand still holds the object. At each begin, `beginAtType` checks
+every matching declaration against the creation, including declarations in
+callers and closed scopes. -/
 def stackRootTy {P : Type} (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P))
     (store : Store) : Root → Option Ty
   | .binding a x =>
@@ -2717,6 +2716,20 @@ of this activation. Inspect the same whole-state references as
 def Body.stateApart (b : Body Ty) (act : ActId) (s : Store) (o : ObjId) : Bool :=
   b.atomicBinders.all fun x => s.root? (.binding act x) != some (.ref ⟨.state o, []⟩)
 
+/-- Whether this node begins an atomic statement. -/
+def Node.beginsAtomic (node : Node Ty) : Bool :=
+  node.evs.any fun
+    | .atomicBegin .. => true
+    | _ => false
+
+/-- A helper using state supplied by a caller neither begins a statement
+nor accesses a location rooted at a statement of its own. -/
+def Node.noLocalState (node : Node Ty) (c : Ctx Ty) (a : AState Ty) : Bool :=
+  !node.beginsAtomic && (nodeAccesses c a node.evs).all fun sa =>
+    sa.locs.all fun l => match l.root with
+      | .state _ => false
+      | _ => true
+
 /-- Whether activation `act` of body `b` holds no reference into state
 among those whose selections the frame invariant types: the entry of each
 reference parameter the row reaches, each argument temporary of a
@@ -2748,15 +2761,9 @@ using the input selection both times. A helper may still read or write
 through the parameter [SHARE-2, WAIT-1]. -/
 def atomicSources (c : Ctx Ty) (entry after : Store) (act : ActId) (a : AState Ty)
     (node : Node Ty) (callers : Bool) : Bool :=
-  let begins := node.evs.any fun
-    | .atomicBegin .. => true
-    | _ => false
   let lookup := fun x => entry.root? (.binding act x)
-  let noLocalState := !begins && (nodeAccesses c a node.evs).all fun sa =>
-    sa.locs.all fun l => match l.root with
-      | .state _ => false
-      | _ => true
-  (!begins || (c.body.refsOutsideState act a entry && callers)) &&
+  let noLocalState := node.noLocalState c a
+  (!node.beginsAtomic || (c.body.refsOutsideState act a entry && callers)) &&
     (c.body.row.all fun e => (lookup (entryName e.path.param)).all fun v =>
       v.allStates fun o =>
         noLocalState && c.body.stateApart act entry o && c.body.stateApart act after o)

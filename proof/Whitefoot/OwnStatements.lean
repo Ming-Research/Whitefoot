@@ -699,8 +699,9 @@ def CallAliasing : Prop :=
         ∃ w ∈ writes, ∃ q ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w, q.covers a.place = true
 
 /-- The effect-cover lemma: in a realized run, every write a step makes to
-storage outside its own activation is under a place a `writes` entry of its
-function's effect row names there. The `rowsCover` premise of
+a binding of another activation (`OutsideActivation`) is under a place a
+`writes` entry of its function's effect row names there. A write rooted at
+an object's state is not among these. The `rowsCover` premise of
 `RealizesProgram` checks resolution [REF-1] and coverage [EFF-1, EFF-2].
 Deriving it from the resolved accesses that part L6 judges requires #762
 to read chapter 7's and chapter 9's views from one program. The same
