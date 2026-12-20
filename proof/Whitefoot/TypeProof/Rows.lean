@@ -17,7 +17,7 @@ private theorem prelude_row (n : String) (cs : List CArg) :
   constructor
   · intro h
     unfold namedRow at h
-    split at h <;> first | contradiction | decide
+    split at h <;> simp_all [Prelude.opaqueNames]
   · intro h
     simp only [Prelude.opaqueNames, List.mem_cons, List.not_mem_nil, or_false] at h
     repeat' (apply Or.elim h <;> intro h)
@@ -57,7 +57,7 @@ theorem everyTypeOneRow : EveryTypeOneRow := by
     have h : namedRow (.host p) cs =
         (if Rows.hostNames.contains p then some Rows.host else none) := by cases cs <;> rfl
     rw [h]
-    split <;> simp_all [List.contains_iff_mem]
+    split <;> simp_all
 
 theorem cellsCommuteWithSubstitution : CellsCommuteWithSubstitution := by
   intro inv t σ ρ ht
@@ -95,12 +95,12 @@ private theorem local_capabilities (inv : Inventory) (ctx : List Bound) (t : Ty)
   | int b s =>
     have cells : (rowOf inv (.int b s)).copy = .yes ∧ (rowOf inv (.int b s)).drop = .yes := by
       unfold rowOf
-      split <;> exact ⟨rfl, rfl⟩
+      split <;> first | contradiction | exact ⟨rfl, rfl⟩
     simp [copyLocal, dropLocal, stateStepTys, cells.1, cells.2]
   | float b =>
     have cells : (rowOf inv (.float b)).copy = .yes ∧ (rowOf inv (.float b)).drop = .yes := by
       unfold rowOf
-      split <;> exact ⟨rfl, rfl⟩
+      split <;> first | contradiction | exact ⟨rfl, rfl⟩
     simp [copyLocal, dropLocal, stateStepTys, cells.1, cells.2]
   | unit => exact ⟨fun _ => rfl, fun _ => ⟨rfl, rfl⟩⟩
   | run b e => cases b <;> exact ⟨fun h => h, fun h => ⟨h, rfl⟩⟩
