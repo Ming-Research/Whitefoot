@@ -1,0 +1,15 @@
+name: tmp-carry-extract
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require resolution of each reference at a call
+        run: python3 -I research/experiments/carried-invariants/graphs.py selftest

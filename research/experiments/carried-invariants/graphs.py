@@ -1986,6 +1986,22 @@ def selftest():
 
     import tempfile
     with tempfile.TemporaryDirectory() as directory:
+        # A formal parameter can still be named when the argument has
+        # no unique window. Only a reason established apart from the
+        # observations can account for such a missing launch.
+        with open(os.path.join(directory, "launch.rs"), "w") as handle:
+            print("fn launch() {}", file=handle)
+        call = dict(form=0, point=[2, 1], file="launch.rs", line=1, root=7)
+        position = dict(form=0, point=[2, 1], root=7, **{"class": "launch"})
+        gap = dict(position, gap="no-window")
+        def matches(observed, expected):
+            problems, unknown = reconcile(observed, expected, directory, "control")
+            return not problems and unknown == 0
+        check(matches([call], [position]), "resolved launch")
+        check(matches([], [gap]), "reference without a window counted as a lost launch")
+        check(not matches([call], [gap]), "false window gap hid a call")
+        check(not matches([], [dict(gap, gap="missing")]), "unclassified absence")
+        check(not matches([], [gap, position]), "lost a second argument at a gap")
         path = os.path.join(directory, "missing-unit.jsonl")
         with open(path, "w") as handle:
             print(json.dumps(dict(kind="input", forms=1)), file=handle)
