@@ -160,7 +160,7 @@ and takes a parallel part's statement as a premise.
 | 5c4d, conditions and statements (item 1337) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEdit.lean`, the affected proofs and fixtures | Distinct binders per selection, payload checks at each new selection, a single typed witness on both walks, and the three statements below | none of the three proofs |
 | 5c4d, one binding | `OwnProofs/` | `RowBindingShares` extends the incoming witness at one event | the two event boundaries and formation facts |
 | 5c4d, one walk | `OwnProofs/` | `RowEditWalk` derives the observations and transports the witness, with a known-path result for 5b and 6b | the edit and local protection conditions |
-| 5c4d, the accesses | `OwnProofs/` | derive those conditions and apply `RowEdit.rowEditWalk` to prove `RowEditShares` (`RowEditEvents.lean`, `RowEditClass.lean`, `RowEditShares.lean`); the end take's two window accesses are `RowPopShares`, open | the comparison and access facts |
+| 5c4d, the accesses | `OwnProofs/` | `RowEditShares` and `RowPopShares` derive the protection conditions for `RowEditWalk`. The latter covers consumption of the last slot and the length write in `RowPop.lean`. | the comparison and access facts |
 | 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
@@ -4847,7 +4847,7 @@ same window as overlapping. Where separation comes from an `apart` answer,
 against the enclosing window. To finish, connect the surviving holder's
 static answer to that clause or to the appropriate structural comparison,
 then account for all storage steps of the known path and cover suffix and
-the cover's `slotWordsKept` obligation. `RowPopShares` stays open.
+the cover's `slotWordsKept` obligation. #1403 left `RowPopShares` open.
 
 #### Comparing the window before the end take (#1530)
 
@@ -5015,6 +5015,11 @@ the storages behind a cover's slots and base, including an empty range.
 `RowEditWalk` then handles the descriptor reads and segment
 extents of that witness. This needs no whole-window write, restored
 frame invariant or post-edit selection as input.
+
+The implementation exposes `RowPop.window_noProper` at the operation
+entry and `RowPop.window_noProper_selected` at either window edit.
+`RowEdit.projected_encloses` supplies the same projection argument to the
+edit replay and the window's descriptor exclusion.
 
 **Execution evidence.** The [proof run on
 `be75b42f2`](https://github.com/Ming-Research/Whitefoot/actions/runs/50583440798)
