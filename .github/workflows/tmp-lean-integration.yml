@@ -1,0 +1,158 @@
+name: Lean rebuild implementation
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [combined, original]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.layout == 'original' && '1f7bb8e8be1109c9f83c356753295538995da580' || github.sha }}
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+          "$HOME/.elan/bin/lean" --version
+      - name: Restore compatible main products for the original inventory
+        if: matrix.layout == 'original'
+        id: main
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Record the inputs and prepare the stage report
+        env:
+          LAYOUT: ${{ matrix.layout }}
+          MAIN_KEY: ${{ steps.main.outputs.cache-matched-key }}
+          CONFIG: ${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+          SOURCE: ${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+        run: |
+          mkdir "$RUNNER_TEMP/trial"
+          git rev-parse HEAD HEAD:proof | tee "$RUNNER_TEMP/trial/source"
+          printf 'Layout %s, config %s, Lean sources %s, main cache %s\n' "$LAYOUT" "$CONFIG" "$SOURCE" "${MAIN_KEY:-none}"
+          grep -m1 '^model name' /proc/cpuinfo
+          nproc
+          if [[ -f proof/.lake/whitefoot-sources ]]; then
+            git hash-object proof/.lake/whitefoot-sources
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+
+          driver = Path(".github/proof-check.sh").read_text()
+          mark = "        if ! sudo -n rmdir"
+          assert driver.count(mark) == 1
+          counters = '''
+                  echo "Counters for $label"
+                  cat "$cg/memory.max" "$cg/memory.swap.max" "$cg/memory.peak"
+                  cat "$cg/memory.events"
+          '''
+          Path(os.environ["RUNNER_TEMP"], "trial.sh").write_text(driver.replace(mark, counters + mark))
+          PY
+          cat > "$RUNNER_TEMP/report.py" <<'PY'
+          import collections
+          import re
+          import sys
+          from pathlib import Path
+
+          logs = Path(sys.argv[1])
+          report = logs.with_suffix(".txt").read_text()
+          status = int(sys.argv[2])
+          result = re.compile(r"^(coverage of |theorems:|conformance:|runs[:,]|states:|syntax:)")
+          semantic = [line for line in report.splitlines() if result.match(line)]
+          logs.with_suffix(".semantic").write_text("\n".join(semantic) + "\n")
+          for line in report.splitlines():
+              if re.match(r"^(proof-check: (?:\d|nothing restored|the kept directory|estimated|using module count)|== END|== OVER BUDGET|info: StandardAxioms)", line) or result.match(line):
+                  print(line)
+          stages = (logs / "stages").read_text().splitlines()
+          print(logs.name, stages, "driver exit", status)
+          if status:
+              for line in dict.fromkeys(line for line in report.splitlines() if "error:" in line or "failed to build" in line):
+                  print(line)
+              raise SystemExit(status)
+
+          jobs = re.findall(r" Built (\S+) \((\d+(?:\.\d+)?)(m?s)\)", report)
+          built = {name for name, _, _ in jobs if ":" not in name}
+          print("Built Lean modules", len(built), dict(collections.Counter(name.split(".")[0] for name in built)))
+          print("Native jobs", dict(collections.Counter(name.partition(":")[2] for name, _, _ in jobs if ":" in name)))
+          print("Ownership walks", sorted(name for name in built if name.startswith("Fixtures.OwnershipAtomicRealizesWalk")))
+          logs.with_suffix(".built").write_text("\n".join(sorted(built)) + "\n")
+          assert len(stages) == 6 and all(line.endswith(" 0") for line in stages)
+          readings = re.findall(r"^Counters for (\S+)\n(\d+)\n(\d+)\n(\d+)$", report, re.M)
+          assert len(readings) == 6
+          for stage, cap, swap, peak in readings:
+              spare = (int(cap) - int(peak)) / 2**20
+              print(f"{stage} cap {cap} peak {peak} swap {swap} spare {spare:.2f} MiB")
+              assert int(swap) == 0 and int(peak) > 0 and spare >= 2048
+          for event in ("max", "oom", "oom_kill"):
+              values = re.findall(rf"^{event} (\d+)$", report, re.M)
+              print(event, values)
+              assert values == ["0"] * 6
+          PY
+          cat > "$RUNNER_TEMP/check.sh" <<'SH'
+          run_proof() {
+            local logs="$RUNNER_TEMP/trial/$1" status=0
+            WHITEFOOT_PROOF_CACHE="$2" WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 WHITEFOOT_CHECK_TIMEOUT=900 \
+              bash "$RUNNER_TEMP/trial.sh" "$logs" > "$logs.txt" 2>&1 || status=$?
+            python3 "$RUNNER_TEMP/report.py" "$logs" "$status"
+          }
+          SH
+      - name: Check the model inventories and measure the build
+        env:
+          LAYOUT: ${{ matrix.layout }}
+          MAIN_KEY: ${{ steps.main.outputs.cache-matched-key }}
+        run: |
+          source "$RUNNER_TEMP/check.sh"
+          cache=cold
+          if [[ -n $MAIN_KEY ]]; then
+            cache=restored
+          fi
+          if [[ "$LAYOUT" == combined ]]; then
+            test ! -d proof/.lake/build
+          fi
+          run_proof "$LAYOUT" "$cache"
+          git hash-object proof/.lake/whitefoot-sources
+          find proof/.lake/build/lib/lean -name '*.olean' -printf '%P\n' | sort > "$RUNNER_TEMP/trial/$LAYOUT.inventory"
+      - name: Pack the verified combined build
+        if: matrix.layout == 'combined'
+        run: |
+          tar -C proof --zstd -cf "$RUNNER_TEMP/trial/products.tar.zst" .lake
+          cd "$RUNNER_TEMP/trial"
+          sha256sum products.tar.zst | tee products.sha256
+          wc -c products.tar.zst
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.layout }}
+          path: ${{ runner.temp }}/trial
+          retention-days: 7
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Check cache cleanup with Lake artifacts
+        run: bash .github/test-proof-cache.sh
