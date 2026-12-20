@@ -430,6 +430,7 @@ import Whitefoot.Modules.Statements
 import Whitefoot.Modules.ClosedWorld
 import Whitefoot.Names
 import Whitefoot.Declarations
+import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.Chapter6
@@ -497,6 +498,9 @@ import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ConstApplications
+import Whitefoot.TypeProof.ConstPaths
+import Whitefoot.TypeProof.ForwardedTokens
+import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
