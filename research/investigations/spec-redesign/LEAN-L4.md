@@ -1739,6 +1739,14 @@ row and in an exit walk respectively.
   handles after it, with those its control carries, are those before it, as
   a multiset, counted by `Held.handleList`), and an owned value it leaves in a
   temporary its node releases fits that release's type.
+  For a consuming arm or destructuring, the proof can read `callsTyped_at`
+  at the event to recover distinct binder indices, their types and the
+  covered fields as the complement of the bound fields. L3's typing relates
+  the fields checked by L2's [GRAM-8] judgment to these indices [OWN-13].
+  The L2 construct-row correspondence must show that the lowered cover list
+  writes each omitted field once and that each write carries the value at
+  its index. `releaseEventsFormed` separately checks for distinct indices
+  in the release inputs.
 - `ExitsWalkTheirType`: a scope exit's `k`th release carries the derived walk
   of its node's `k`th release's type, as a function, and that walk ends
   exactly the handles of the value it meets, the value its place holds after
@@ -2976,10 +2984,10 @@ from the extended `RowPrefixReferences`. Then, beside each other, 4b proves
   `writeAroundPrepare false`'s function 1 node 1, and `RowEntryHolder`'s check
   refuses `bindAfterPop 0`'s node 1 once its output state is given a valid
   holder that no event binds. No accepted run reports any (`unclean`).
-- Item 1013 (part 4b) merged before this part: it proves `RowOwnersLive`,
-  and its node form (`temporariesTyped`) refuses `structArm`'s node (0, 1)
-  and `missingStructField`'s as well. Correction 1's typing refuses both
-  programs too (`onlyNodeFormation` with `["callsTyped"]`).
+- Item 1013 (part 4b) merged before this part. It proved `RowOwnersLive`,
+  and its node form (`temporariesTyped`) refused the node (0, 1) of both
+  `structArm` and `missingStructField`. Correction 1's typing also
+  refused both programs.
 - Item 927 merged before this part too, with `rebindAtCapture false false`
   and `checkRepeatedCapture` meeting the program premises ("One self-tail
   capture per node" below). Correction 2 refuses their node (1, 4), a
@@ -3029,6 +3037,30 @@ back through the events. Invalidation preserves its full description if
 it stays valid, scope exit only removes holders, and a binding of a
 different name cannot have introduced it. This gives the same holder,
 including its targets, in the entry state.
+
+### Covered field types and reference-arm variants (#1523)
+
+For an owned selection or destructuring, `writes_owned` reads the covered
+field's type from `callsTyped_at` through `armFieldsTyped`. Membership in
+the cover list gives a bound in the very field list `coveredTypes` uses
+for `evTempReleases`. `structArm` and `missingStructField` isolate event
+typing from node formation. Node formation still checks the type of an
+assignment's displaced value. In `displacedUndeclared`, layout typing has
+no type for the root, and evaluation stops at the first assignment before
+the edit checker can run. `stepRealizesAt` accepts that stuck row, so the
+edit checker cannot supply the formation premise.
+
+For reference arms, L3's `matchTy` resolves the header with `armVariant?`
+against the scrutinee's enum before reading its binders [GRAM-12, TYPE-6].
+The source-to-event correspondence in #762 needs to preserve that resolved
+variant's ordinal. The L4 event graph presently checks the ordinal through
+each binder's `stepTy`, and `callsTyped` adds checks on the reference path.
+An empty binder list leaves the variant ordinal unchecked in that graph.
+In the `referenceArm` fixtures, `E` has two variants. The binderless arm
+with ordinal 2 meets the same program and row checks as ordinal 0. The
+fixture supplies the arm's reference read explicitly because `evRow`
+cannot execute `selectRef`. The same invalid ordinal with a payload
+binder fails `evTyped` and `callsTyped`.
 
 ### Block D's entries after a row (#1517)
 
@@ -3704,10 +3736,10 @@ loop head holds a rebound variable's cover with no suffix (`Loc.atHeader`,
 `fedce8e93`) [REF-1]. On `8fc5fbab6`
 ([`proof` run 50484529935](https://github.com/Ming-Research/Whitefoot/actions/runs/50484529935))
 `displacedField` declared `u64` misses `callsTyped`, its step does not
-realize (0, 0), and it still has the unformed node (0, 0). So only the
-covered fields of `structArm` and `missingStructField` lack a type that
-node formation alone refuses. `coverWritesBinding`'s exchange does not
-realize (0, 4), since `pair` is no place `r^` selects. In `staleWrite`
+realize (0, 0), and it still has the unformed node (0, 0). On that revision,
+node formation also refused the untyped covers of `structArm` and
+`missingStructField`. `coverWritesBinding`'s exchange does not realize
+(0, 4), since `pair` is no place `r^` selects. In `staleWrite`
 with both variant facts the second header holds `x` as the cover `e.**`.
 The write through `x^` then ends `q`'s validity. The formation through
 `q` at node 7 is refused, and `x` comes back from the backedge invalid
@@ -7397,6 +7429,316 @@ call's result. Host termination preserves
 Only creation appends a walk. `CreationsWalkTheirType` identifies the
 entire function because agreement at the initial value alone would
 give no equality on a later value.
+
+## Pending state release inside an atomic statement (#1072)
+
+Can a release at an object root affect a frame while its strand still
+holds the object? The statement itself counts as a handle until completion
+[EXEC-2, SHARE-2]. A release must end exactly the handles of the value
+it consumes [EXEC-6, STOR-3].
+
+In `proof/Fixtures/OwnershipCounterexamples.lean`, `atomicShell` creates
+one object and begins an atomic statement with binding `v`. It moves the
+original handle into a pair and takes the box from the other field. The
+exit releases the handle field and then the remaining owner. `earlyEnd`
+changes only the walk on that owner, using `walkOnShell`'s patch. The
+walk agrees with the derived walk on the value the row leaves, which is
+where `Realizes.lean` checks it in `releasesMatch`. On the empty owner
+it ends one more handle, the statement's last one.
+
+The [proof check on `ae2af6096`](https://github.com/Ming-Research/Whitefoot/actions/runs/50585479330)
+checked both executions. The original reached status 0 without findings.
+The changed one passed `premisesHold` and `realizedThroughout` with no
+`RowsKeepHandles` finding. It failed `ExitsWalkTheirType` at function 0
+node 3. After the end of life, `stateRelease` checked the single frame
+at node 4 with the state release pending. Agreement, target sharing and
+trace validity for `v` held. One `stepBy` consumed the state and left
+the execution unended with `v` invalid in the trace and the frame out
+of agreement.
+
+### Does the instance meet the quantified premises?
+
+Yes. The probe `OwnCounter.OwedProbe.premises` at
+[`019911b3a`](https://github.com/Ming-Research/Whitefoot/actions/runs/50588404415)
+proves `RunPremises` for every environment and every machine reached
+from the start of `earlyEnd`. The kernel checks the unordered walk
+to depth 16, including environment independence, recording, realization
+and race freedom at the leaves. The code asks for no positive proof
+answers. Induction on `RowFinishes` shows that changing the scope exit
+leaves the creation walks equal as functions, even for continuations the
+walk did not take. This discharges the premise that the lemma for a
+lowering without patches cannot supply. A stuck leaf needs no progress
+proof here.
+
+At [`5c8566c74`](https://github.com/Ming-Research/Whitefoot/actions/runs/50589747924)
+the kernel checked **`OwnCounter.OwedProbe.refuted : ¬ OwedStepAgrees`**
+with `#standard_axioms_only`. Eight successful steps of the root strand
+reach the source. The proof constructs `StepFrom`, including `AllAgree`
+and `AllShare` with the empty target map, exhibits nonempty pending work
+and contradicts `AllAgree` after the ninth step by reducing the only
+possible body and analysis state. This still passed at
+[`225ac78df`](https://github.com/Ming-Research/Whitefoot/actions/runs/50590352199)
+with #1515's fresh binding record check. The ordinary begin writes that
+record. The proof of the old statement's negation belongs to the trial
+revision. It cannot remain a build target when realization changes.
+
+### Would checking every walk at consumption suffice?
+
+In the second pair at `019911b3a`, `two` creates two objects, begins
+a statement on the first, moves the second handle to a local and exits
+the scope of the handles. `twice` changes only the value written by the
+move. It consumes the second handle but writes another copy of the first.
+Both releases now end a handle of the first object. Both use the ordinary
+derived walk on the handle they actually meet.
+
+| Change to the lowering | Row conservation finding | Exit walk finding | Pending state release |
+| --- | --- | --- | --- |
+| Neither, in either control | None | None | Both exit with status 0 without findings |
+| Walk on the remaining owner | None | Function 0 node 3 | Agreement lost at node 4 |
+| Handle written by the move | Function 0 node 3 | None | Agreement lost at node 5 |
+
+The second pair has executable checks of the program and rows, the
+source frame, target sharing and trace validity and the actual pending
+step. Only the first pair has the kernel refutation above. The two
+faults are in admissible model lowerings. Neither is a source program
+that can choose a release action or copy a handle.
+
+### What the scope exit items already cover
+
+A third probe, `wrongFrame` in `OwedExamples` at `1d99c9386`, has a
+callee whose only statement end lies at a loop head that no forward edge
+reaches. The callee's end completes its caller's statement and ends the
+last handle. The pending state release then invalidates the caller's valid
+binding `v` and breaks agreement (`crossedStep`, passed in
+[proof run 50594063746](https://github.com/Ming-Research/Whitefoot/actions/runs/50594063746)
+at `1d99c9386`). This is the fault of #1071's `skippedEnd`. #1071's
+backedge check in `Body.atomicsClosed` refuses it, so the pending step
+needs no correction of its own for this case. By that check's definition
+the callee's backedge from node 4 reaches the unlabelled node 1, so
+`wrongFrame true` fails `premisesHold` now that the check is on main
+(PR1031). The
+probe repeats `skippedEnd` and stays at that revision; the fixture no
+longer has it.
+
+The probe `extraTarget` (`cd31580e8`, also at `1d99c9386` and removed
+since, as nothing reads it) asks whether the analysis alone
+can tie a valid state selection to an open statement. It cannot. At a
+join whose second predecessor has no path from the entry, the valid `r`
+keeps a state alternative from that predecessor, while the run selects
+the binding `x`. #1071's statement `StateRootsHeld`, which #1585 proves
+along the run, gives the link instead. Every state that a frame's valid
+references, entry and argument selections, range bases or saved
+destinations use is held by its strand.
+
+That statement does not exclude the two faulty pairs above. At the
+pending state release the strand still holds the object, as the guard
+`st.holding == [([], 0)]` in `stateRelease` checks, and `v` names that
+held state before and after the release. What is missing is a fact that
+a held object's state is not being released.
+
+### The boundary to check
+
+Four forms of that fact were compared.
+
+| Form | Reads | What the proof must add |
+| --- | --- | --- |
+| Each object has at least as many handles as strands with a statement begun on it | strands, handle counts | that a pending root release has zero handles |
+| An object a strand's statement holds or has begun on is live | strands, life flags | that a pending root release follows the end of life |
+| No strand owes an end of life or root release of such an object | strands, pending work | nothing |
+| The machine refuses an end that would take a statement's last handle | none | changes to the machine and its step proofs |
+
+The second form is chosen. It is the sentence of [SHARE-2] "The object
+stays live until the statement completes" and the conclusion of L12's
+open `HeldObjectsLive`, which derives it from `HandlesCountedIn`. It
+reads no references, analysis, store, trace or pending work. The fact
+it leaves to the proof holds by the machine's definitions. `endOfLife`
+clears the life flag before it queues the root's release, and no step
+sets the flag again. #1070's `Due` does not give this fact, since it
+does not read the machine's objects. The third form needs no further
+proof, but it is a premise about queued work that L12 cannot give
+without that same fact. The fourth form is the alternative weighed
+below. The count is stronger than needed, and its test follows.
+
+`coversStatements` at `5c8566c74` tested the count. In both faulty
+runs it holds at the exit and after the first release, fails immediately
+after the second release with the object still live and zero handles,
+and remains false after end of life. Only the following consumption
+invalidates the reference. Testing just the live bit misses the
+first failure but fails from the end of life on, before that consumption,
+which is all the pending step needs. In a synthetic combination of the waiting and holding
+phases the check passes with two handles and fails with one or a missing
+object. The unordered walks of both controls, `atomicG` and `firstAtomic`
+pass. In `atomicG` completion ends the statement's last handle while its
+old binding is still stored. These count checks used evaluation. The
+kernel proof for the first concurrent instance would have to include
+the check in its existing subtree walks.
+
+`Realized.StepFrom` takes neither of the two release inputs in
+`OwnStatements.lean`. Deriving the bound by full handle conservation
+would need both kinds of evidence above, plus the effects of controls,
+result destinations, starts and joins and the walk of a potentially
+modified shared state. The count argument in [block H](#handles-at-termination-1039)
+uses the sequential fragment's one-handle bound. `Realized.CountHandles`
+also needs `ReachableFrames`, the agreement this induction is to prove.
+The open L12 statement `HeldObjectsLive` requires `HandlesCountedIn`
+throughout the prefix and concludes the chosen liveness. This is the way
+to discharge the premise for a lowering that is not walked. Neither result
+is available here, so the premise is an input of `RealizesProgram`.
+For the first concurrent case the walk's test at each machine checks it.
+
+Another implementation of [EXEC-2] could refuse any ordinary end that
+would take a statement's handle. It would change the machine and its
+step and replay proofs. A check in every `endHandle` would also obstruct
+legitimate completion, since `completeStatement` ends the handle before
+the strand clears its holding. The realization premise leaves these
+transitions unchanged and makes the obligation explicit for each
+provider of a lowering. It only protects the objects of unfinished
+statements. The release and counting statements still need their own
+stronger inputs.
+
+### The premise in `RealizesProgram`
+
+The chosen form is `StatementObjectsLive` in `proof/Whitefoot/Realizes.lean`.
+At every machine an execution reaches, ended ones included, each object `o`
+with `o ∈ st.holding ∨ st.mode.begun o = true` for a strand `st` has a live
+entry (`Machine.statementsLive`, `HeldObjectsLive`'s conclusion word for
+word). `statementObjectsLiveB` decides it at one machine
+(`statementObjectsLiveB_iff`). The premise is the second half of
+`RealizesProgram`'s 15th conjunct, paired with `CapturesKept`. The proofs
+that bind that position by pattern are `capturesKept_of_realizes` and the new
+`statementObjectsLive_of_realizes`, and those that read `LawfulCells` after
+it keep their patterns. `StepFrom` reaches it through `Reached`, so
+`OwedStepAgrees` keeps its statement. `Mode.begun` moved unchanged from
+`Concurrency.lean` to `Strand.lean`, which `Realizes.lean` reaches. The L12
+fixtures' `framesAndInvariants` reads the same Bool in place of its own
+`heldLiveB`.
+
+A walk whose test at each machine includes the Bool gives the premise under
+every environment (`statementObjectsLive_of_walk` in `WalkRealizes.lean`).
+The host's termination keeps the strands and the objects
+(`terminate_shape`, `terminate_objects`). `realizes_of_walk` takes that
+test. Both instances of `RealizesProgram` add it to their walks:
+`realizedTest`, which the kernel checks over the 102 subtrees of
+`firstAtomic`, and the second case's `node` in `SecondCaseWalk.lean`. The
+counterexamples fixture walks every interleaving with exactly the Bool as
+its test. The results are false for `earlyEnd` and `twice` and true for
+`atomicShell`, `two` and `atomicG`, and the same walks with no test are all
+true, so the bound of 40 steps is not the cause of either false result.
+Along the actual steps of each faulty run (`liveAlong`), the test is true at
+the exit, after both releases and before the end of life. It is false at
+the machine after the end of life, where the strand's `holding` still names
+the object.
+
+The [proof check on `77e8e8745`](https://github.com/Ming-Research/Whitefoot/actions/runs/50619393113)
+passed the premise, both instances and the walks above. Its
+`#standard_axioms_only` covers `firstAtomic_realizes`,
+`firstAtomic_premises`, `realizes_of_walk`, `statementObjectsLive_of_walk`
+and `statementObjectsLiveB_iff`. The instance check's extra kernel time is
+not isolated. The [check before it](https://github.com/Ming-Research/Whitefoot/actions/runs/50618322668)
+rebuilt 501 of 678 modules, because `Realizes.lean` changed. It built the
+six subtree files with the new test in 26, 35, 32, 35, 35 and 41 s, side by
+side on 4 processors, and `OwnershipAtomicRealizes.lean` in 11 s. That run
+stopped at a proof that projects the second case's test and that the next
+commit fixed. No log available to this work times those files without the
+test under the same conditions. The probe under
+[the walk's kernel time](#the-walks-kernel-time-what-the-probe-gave)
+measured kernel time alone, one theorem after another in one process, so its
+17 to 20 s per file is no baseline for these build times.
+
+Main's `openStateFit` (PR1021) checks at the end of each row inside an open
+statement that the statement's whole state is present. Since that check, the
+step after the state release does not realize its node in either faulty run:
+`checkRun` reports only `function 0 node 4: open state` for `earlyEnd` and
+`function 0 node 5: open state` for `twice`. So neither run meets every
+premise of `RealizesProgram` any longer, and the refutation at `5c8566c74`
+does not carry over. The liveness premise refuses both one machine
+earlier, at the end of life.
+
+`openStateFit` reads a row's end, so it does not see a state released
+after the last row that runs inside the statement. `thrice` in the
+counterexamples fixture is such a run against current main's premises. Its
+control `three` has three shared objects, a statement on `h`'s, and moves of
+`k` and `n` into `u` and `w` before one scope exit releases all five
+bindings. In `thrice` both moves write the handle of `h`'s object, the fault
+of `twice` at two rows. The exit then ends that object's handle three
+times. The second end takes the statement's handle, the last, so the
+object's end of life and its state's release come next [EXEC-2]. The
+third end meets an object that has no handle, and the run is stuck there,
+so no row runs once the state is gone. The fixture checks that:
+
+* `thrice` meets `premisesHold`, its run ends stuck, and every step of the
+  run realizes its node, `openStateFit` included (no `realizes` finding);
+* its `RowsKeepHandles` findings are the two moves, and that statement is
+  an input of the release and counting statements, not of `StepFrom`;
+* at the machine whose next step releases the state, `machineChecks`
+  reports nothing, `targetsShared` holds with the empty map, the strand
+  holds the object and the valid `v` names its state (`stuckRelease`);
+* after that step the execution has not ended, `v` is invalid in the trace,
+  frame agreement fails, and the strand's next owed step is stuck;
+* `three` meets both premise checks and exits with status 0 and no
+  findings;
+* the walk testing exactly `statementObjectsLiveB` is false for `thrice` and
+  true for `three`, and both walks with no test are true.
+
+The [proof check on `4c92aaa9c`](https://github.com/Ming-Research/Whitefoot/actions/runs/50627606683)
+passed these checks. They are evaluations, like `stateRelease`'s, not a
+kernel proof of the quantified premises. So at current main the pending
+step's statement is false of a run that the liveness premise refuses.
+A caller inside a statement waiting under a callee that does not return
+would escape `openStateFit` in the same way. It is not built, since one run
+settles the question.
+
+### The pending step's proof after the premise
+
+The proof is the second of two parts. #1071's `StateRootsHeld` is on
+main (PR1031, `OwnProofs/ExitStacks.lean`), so the proof starts once the
+liveness premise is too. Its obligations follow.
+
+1. #1070's `ExitFacts.accessible` admits `.state` roots on main
+   (`OwnProofs/ExitFacts.lean`), so `ExitStackOrigins` can hold of a run
+   that forms a reference through a statement's binding, and an
+   implication from it speaks of such runs.
+2. Prove, by `reaches_invariant` over realized runs, that a pending
+   `.release ⟨k.root o, []⟩ _` of any strand names an object whose `live`
+   is false. New entries come from four places:
+   * a scope exit, whose places are bindings of the frame's activation
+     (#1070's `scope_due` in `OwnProofs/ExitQueue.lean`);
+   * a result no binding receives (`discardedResultPlace`, a binding);
+   * `endHandle`, which adds ends of life only;
+   * `endOfLife`, which clears `live` before it queues the root.
+   No other step clears or sets `live`, and `create` appends a new entry.
+3. Prove `ExitStackOrigins → PendingHeadOrigin → StateRootsHeld →
+   OwedStepAgrees`, one case for each kind of head that
+   `PendingHeadOrigin` allows.
+   * An end of life without a receiver changes no store and only widens
+     `pendingPlaces`.
+   * An object root's release concerns an object that is not live by
+     step 2. The premise then shows that no strand holds it or has begun
+     on it, and `StateRootsHeld` shows that no frame of any strand uses
+     its state. For `.frozen` and `.word` roots, `accessible` and
+     `parameterRoots` exclude holders and entries. Saved destinations
+     there are excluded by realized calls, which `controlMatches` matches.
+   * A binding release is `bindingRelease`. Callers and other strands
+     cannot name the top activation's bindings.
+   * A discarded result and a retirement leave the acting strand with no
+     frame.
+   Each case uses one lemma for the store and trace after a consumption
+   (item 2 under [the remaining step proofs](#remaining-step-proofs-1071-and-1072)). The waiting frames take
+   `suspendedAgree_valuedAt` and the top frame `frameAgrees_of_capturesKept`.
+   No case assumes agreement at an earlier machine.
+4. `theorems.txt` keeps `OwedStepAgrees` open, with a comment naming the
+   implication and its three premises.
+
+### What the proof timings measure
+
+The [first job](https://github.com/Ming-Research/Whitefoot/actions/runs/50585479330/job/156087675642)
+restored no cache. Its 1,094.028 s against 235 s covered all 1,977 Lake
+jobs. The [refutation job](https://github.com/Ming-Research/Whitefoot/actions/runs/50589747924/job/156100862710)
+restored a cache, classified 142 of 664 modules for rebuilding and took
+193.338 s against 100 s for that stage. Both logs give 32 s for building
+`Fixtures.OwnershipCounterexamples` itself. The jobs have different
+sources and rebuild sets. They do not isolate the incremental cost of
+the witnesses or explain a same-source regression.
 
 ## Block E's proofs
 
