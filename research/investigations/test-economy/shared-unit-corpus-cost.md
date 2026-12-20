@@ -178,3 +178,40 @@ the unfiltered lists with multiplicities. Reject on a longer build, a
 longer build plus test stage, a test stage over 25% longer, or changed
 evidence. The screen cannot attribute a difference to a particular
 compiler pass. Use cold jobs without instrumentation to judge any winner.
+
+### First order on EPYC 9V74
+
+[Run 50557297840](https://github.com/Ming-Research/Whitefoot/actions/runs/50557297840/job/155999503699)
+at `e641fba50`, four logical processors on Ubuntu 24.04, ran four
+processes in this order. Each used the same group recipe. The last
+column charges the same build to all processes using its executable.
+The 569 s job is not a single Gate job. Times are in seconds.
+
+| Optimization and change | Cold build | Preparation | Property reader | Relation reader | Test stage | Build + test |
+|---|---:|---:|---:|---:|---:|---:|
+| 3, control | 143.86 | 64.707 | 6.300 | 4.404 | 72.78 | 216.64 |
+| 3, table | shared | 60.786 | 6.424 | 4.320 | 68.79 | 212.65 |
+| 3, table and reader | shared | 59.837 | 2.647 | 4.320 | 64.97 | 208.83 |
+| s, table and reader | 122.32 | 69.420 | 1.735 | 5.447 | 75.19 | 197.51 |
+
+All builds and test stages exited 0. Each process initialized once,
+selected and passed the same 11 of 3,826 tests, and read 3,292 cases.
+The check asserted four calls of the property question per recorded
+property in the control and two in each candidate, for 3,816,644 records.
+The trace compares each case's name, first refusal, counts and ordered
+fingerprints of all property fields before and after deduplication,
+relation, state and permission group counts, and the reader's comparison,
+exception and ledger results. The four inventories, traces and lists of
+passes matched byte for byte within their kind. A fingerprint can miss
+a collision. The actual deduplication compares entire records. The
+test stage includes producing this evidence, which the reader times
+exclude. To feed the same comparison loop, the control reader also
+collected references into its cloned data.
+
+Sharing the table answer shortened preparation by 3.921 s. Borrowing
+and deduplicating by value shortened the reader by 3.776 s. Together
+they shortened the test stage by 7.81 s. At `s` the build shortened by
+21.54 s and tests grew by 10.22 s (15.7%), saving 11.32 s together.
+Repeat in reverse order. Part 1 still selects only the same readers
+after the distribution change at `565da8507`. Neither the compiler
+sources nor the inputs to those tests changed between the two trials.
