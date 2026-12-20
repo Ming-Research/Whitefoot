@@ -90,11 +90,11 @@ theorem extend {fuel n : Nat} {ts rest : TyW} {ws : List TyW}
   induction fuel generalizing n ts ws rest with
   | zero =>
     cases n with
-    | zero => cases cut; rfl
+    | zero => cases cut; rw [takeItems]
     | succ => contradiction
   | succ fuel ih =>
     cases n with
-    | zero => cases cut; rfl
+    | zero => cases cut; rw [takeItems]
     | succ n =>
       cases ts with
       | nil => contradiction

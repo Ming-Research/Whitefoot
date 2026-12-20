@@ -132,6 +132,20 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns 
         .atom _ _ _ _ _ _ (by intro p n more eq; cases eq; exact group) read atom part
       exact .inl ⟨[a], .typeName node inner (.inr rfl)⟩
 
+/-- The identity suffix of a literal is a single name token. Its
+spelling is judged by FORM-5. Reading it only needs the arity and
+the checks at this occurrence, including FN-2 for a bare Run. -/
+theorem Checked.zeroName (h : Checked u sc) (encoding : ArgumentEncoding)
+    (columns : TypeColumns) (src : Slice sc.d pt s [.name q 0])
+    (can : CanEnter sc pt s [.name q 0]) :
+    ∃ xs, Tracked sc pt s [[.name q 0]] xs := by
+  have result := named (ws := []) (q := q) h encoding columns src (by simp) can
+    (by intro _ mem; contradiction)
+  rcases result with done | ⟨p, k, rest, t, eq, ne, _⟩
+  · exact done
+  · cases eq
+    exact (ne rfl).elim
+
 private theorem function (h : Checked u sc) (reports : ApplicationReportChecks)
     (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
     (members : MemberResults sc) (placements : RawPlacements sc)

@@ -461,6 +461,7 @@ import Whitefoot.TypeProof.ArgumentRawForms
 import Whitefoot.TypeProof.ArgumentSignatureForms
 import Whitefoot.TypeProof.ArgumentPositions
 import Whitefoot.TypeProof.ArgumentRoots
+import Whitefoot.TypeProof.ArgumentRows
 import Whitefoot.TypeProof.ArgumentReaders
 import Whitefoot.TypeProof.ArgumentParameters
 import Whitefoot.TypeProof.SelectedArguments

@@ -148,6 +148,22 @@ theorem Slice.contiguous (src : Slice d pt s (.run :: w)) : Slice d pt s w := by
   apply Slice.sub (before := [.run]) (after := [])
   simpa using src
 
+theorem Slice.literal {gs suffixes : List ConstRoot}
+    (written : (pt, w, s) ∈ expansionItems d)
+    (eq : d.constRoots = d.constHeader ++ d.applicationRoots ++ gs ++ suffixes)
+    (mem : (pt, w, s) ∈ suffixes) : Slice d pt s w := by
+  obtain ⟨j, get⟩ := List.mem_iff_getElem?.mp mem
+  let i := (d.constHeader ++ d.applicationRoots ++ gs).length + j
+  have lt : d.constHeader.length + d.applicationRoots.length ≤ i := by
+    simp only [i, List.length_append]; omega
+  refine Slice.of_type written ⟨i, ?_, ?_, nonbinding d ?_⟩
+  · unfold i
+    rw [eq, List.getElem?_append_right (by omega), Nat.add_sub_cancel_left]
+    exact get
+  · simp [DeclView.isTypeRoot, lt]
+  · rw [header_eq, List.length_append] at lt
+    omega
+
 theorem located_header (hd : shape d = true) (mem : (pt, w, s) ∈ headerTypes d) :
     LocatedIn d pt s w := by
   obtain ⟨written, full⟩ := header_row hd mem
