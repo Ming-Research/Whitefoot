@@ -2124,6 +2124,46 @@ private def bindingAsType (site : Site) : Rejection :=
    some [(.resolution, bindingAsType (cat 12 18))], some [],
    some [(.resolution, bindingAsType (cat 20 30))], some []]
 
+/-- `module.wfm` declares `public interface G<const k: u64> {}` and
+`public fn f<declared>(x: declared) -> r: unit pure;`, and `main.wf`
+defines `fn f<name>(x: name) -> r: unit pure { body return unit; }`. When
+`applied`, both generic lists end in `interface I: G<m>` and both
+parameter types are applied to `m`. -/
+private def definitionOf (declared name : String) (applied : Bool := false) (body : List StmtW := []) :
+    Program × DeclView :=
+  let m : TyW := [.const { left := .name "m" }]
+  let intro : List Generic := if applied then [{ name := "I", kind := "interface", group := some (here "G"), binders := ["m"] }] else []
+  let sig (n : String) : Sig := pureSig ({ name := n } :: intro) [{ name := "x", ty := tyN n (if applied then [m] else []) }] unitResult
+  let decl : DeclView := { kind := .func, name := "f", isPublic := true, doc := true, generic := true, header := sig declared, site := ⟨rootIface, 130, 170⟩ }
+  let ret := stmt (.ret [.atom (lit "unit" "" ⟨rootMain, 52, 56⟩)]) ⟨rootMain, 51, 57⟩
+  let defn : DeclView := { fnDef "f" rootMain 10 30 (body ++ [ret]) (sig name) with generic := true }
+  let g : DeclView := { ifaceView "G" [] ⟨rootIface, 116, 128⟩ [{ name := "k", kind := "const", ty := tyP "u64" }] with isPublic := true }
+  (moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
+    [(rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++ [.decl defn, .decl (mainView [exitWith "0" ⟨rootMain, 80, 110⟩] ⟨rootMain, 70, 79⟩)] }),
+     (rootIface, { items := (rootInterface rootIface).items ++ [.decl g, .decl decl] })], defn)
+
+private def twoLets : List StmtW :=
+  [stmt (.letE "v" (.atom (lit "1" "u8" ⟨rootMain, 36, 40⟩))) ⟨rootMain, 32, 40⟩,
+   stmt (.letE "v" (.atom (lit "2" "u8" ⟨rootMain, 45, 49⟩))) ⟨rootMain, 41, 50⟩]
+
+private def shownReports (p : Program) : List (String × String × String × List String) :=
+  ((VerdictInputs.reports fixtureParams l3Fixture p).getD []).map fun (x : Stage × Rejection) =>
+    (reprStr x.1, x.2.rule, reprStr x.2.site, x.2.payload)
+
+private def roles (pd : Program × DeclView) : Option String × Bool :=
+  let (p, d) := pd
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod rootMain d
+  ((Kernel.lookup sc (Kernel.typeNameUse (here "G") none d.site)).toOption.map Kernel.Found.key,
+    (Kernel.groupTarget sc none d.site (here "G")).isSome)
+
+#eval show IO Unit from do
+  let probes := [("definition shadows", definitionOf "T" "G"), ("both shadow", definitionOf "G" "G"),
+    ("neither", definitionOf "T" "T"), ("definition redeclares", definitionOf "T" "T" false twoLets),
+    ("applied, definition shadows", definitionOf "T" "G" true), ("applied, neither", definitionOf "T" "T" true)]
+  let shown := probes.map fun (name, pd) =>
+    (name, VerdictInputs.sourceRecords pd.1, VerdictInputs.judgedClean pd.1, shownReports pd.1, roles pd)
+  throw (IO.userError (toString shown))
+
 /-- `fn f<T, const k: u64>() -> r: unit pure` called as `f::<Run<u8>, 3>()`,
 or `struct Wrap<T, const k: u64> { v: u8 }` constructed as
 `Wrap<Run<u8>, 3>(v: 1_u8)`: a run written whole as a type argument. -/

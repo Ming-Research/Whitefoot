@@ -1,6 +1,7 @@
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.WrittenUses
+import Whitefoot.TypeProof.ModuleResolution
 
 /-! # Complete expansion of const applications (L3, piece 14.4.2, #1383)
 
@@ -455,6 +456,142 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
           obtain ⟨w, hw, hmem⟩ := List.mem_flatten.mp mem
           obtain ⟨x, hx⟩ := introductionOf_names found w hw
           exact absurd (itemName_arity hx q (k + 1) hmem) (Nat.succ_ne_zero k)
+
+/-! ## Interface heads outside a binding's root
+
+An interface application that heads a root has no derivation of its items
+(`Expands.group`). Each root of that form is refused by a report of its
+own, except a binding's interface at root zero. -/
+
+/-- The occurrence-level const reports are appended after filtering.
+When none remain, the filter removed nothing. -/
+theorem applications_clean {sc : NameScope} {inv : Inventory} {typed : List Staged}
+    (h : argumentReports sc inv typed = []) : applicationFaults sc sc.d = [] := by
+  unfold argumentReports at h
+  obtain ⟨coarse, names⟩ := List.append_eq_nil_iff.mp h
+  simp only [names, List.any_nil, Bool.and_false, Bool.not_false] at coarse
+  rw [List.filter_eq_self.mpr (fun _ _ => rfl)] at coarse
+  simp only [List.append_eq_nil_iff] at coarse
+  exact coarse.1.1.1.1.1.1.2
+
+/-- FN-3 condition 3: outside a binding's own root, an interface
+application names an introduction in scope. -/
+theorem application_introduction {sc : NameScope} (clean : applicationFaults sc sc.d = [])
+    {root : Nat} {pt : Point} {t : TyW} {site : Site} (hr : sc.d.constRoots[root]? = some (pt, t, site))
+    {j : Nat} {q : Modules.Path} {k : Nat} {rest : TyW} (hj : t.drop j = WTok.name q k :: rest)
+    (own : ¬(root = 0 ∧ j = 0 ∧ sc.d.bindsTo.isSome = true))
+    {r : Modules.DeclRef} {i : DeclView} (grp : groupTarget sc pt site q = some (.iface r i)) :
+    ∃ its tail g, takeItems (rest.length + 1) k rest = some (its, tail) ∧ introductionOf sc r its = some g := by
+  unfold applicationFaults at clean
+  have row := List.flatMap_eq_nil_iff.mp clean (root, pt, t, site) (indexed_iff.mpr hr)
+  have lt : j < t.length := by
+    refine Nat.lt_of_not_le fun h => ?_
+    rw [List.drop_eq_nil_of_le h] at hj
+    cases hj
+  have one := List.filterMap_eq_nil_iff.mp row j (List.mem_range.mpr lt)
+  have outside : (root == 0 && j == 0 && sc.d.bindsTo.isSome) = false := by
+    cases h : (root == 0 && j == 0 && sc.d.bindsTo.isSome)
+    · rfl
+    · exact absurd (by simpa [and_assoc] using h) own
+  simp only [hj, outside, grp, Bool.false_eq_true, ↓reduceIte] at one
+  split at one
+  · rename_i g found
+    obtain ⟨⟨its, tail⟩, take, intro⟩ := Option.bind_eq_some_iff.mp found
+    exact ⟨its, tail, g, take, intro⟩
+  · cases one
+
+/-- A declaration with no generic list has no introduction to name. -/
+theorem no_introduction {sc : NameScope} (empty : sc.d.header.generics = []) (r : Modules.DeclRef)
+    (its : List TyW) : introductionOf sc r its = none := by
+  simp [introductionOf, introductions, empty, Modules.indexed]
+
+/-- A const item and a binding have no generic list [GRAM-2], so no
+interface application outside a binding's root passes FN-3. This covers a
+const item's type and the constructions of its initializer. -/
+theorem no_interface_head {sc : NameScope} (clean : applicationFaults sc sc.d = [])
+    (empty : sc.d.header.generics = [])
+    {root : Nat} {pt : Point} {t : TyW} {site : Site} (hr : sc.d.constRoots[root]? = some (pt, t, site))
+    {j : Nat} {q : Modules.Path} {k : Nat} {rest : TyW} (hj : t.drop j = WTok.name q k :: rest)
+    (own : ¬(root = 0 ∧ j = 0 ∧ sc.d.bindsTo.isSome = true))
+    {r : Modules.DeclRef} {i : DeclView} : groupTarget sc pt site q ≠ some (.iface r i) := by
+  intro grp
+  obtain ⟨its, _, _, _, intro⟩ := application_introduction clean hr hj own grp
+  rw [no_introduction empty] at intro
+  cases intro
+
+/-- TYPE-5 reports every failed lookup of a type name but the inaccessible
+qualified path, which MOD-5 judges. -/
+theorem type_miss_reported {q : Modules.Path} {pt : Point} {s : Site} {miss : Miss}
+    (h : miss ≠ .qualified) : ∃ r, missRejection (typeNameUse q pt s) miss = some r := by
+  cases miss <;> first | exact absurd rfl h | simp (config := { decide := true }) [missRejection, typeNameUse]
+
+/-- At the head of a type, a failed lookup is the elaboration's failure. -/
+theorem elabTy_miss {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Path} {k : Nat}
+    {rest : TyW} {miss : Miss} (h : lookup sc (typeNameUse q pt site) = .error miss) :
+    elabTy sc pt site (.name q k :: rest) = .error (missRejection (typeNameUse q pt site) miss) := by
+  have e : elabArgs sc pt site false 1 (.name q k :: rest) =
+      .error (missRejection (typeNameUse q pt site) miss) := by
+    simp only [elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte, h] <;> rfl
+  simp only [elabTy, e]
+
+/-- A qualified path names one declaration in the type-name domain. When
+a group's lookup finds it, its class is an interface or a binding, which
+no type name admits [TYPE-5]. -/
+theorem qualified_group_miss {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path}
+    {g : GroupTarget} (single : q.single? = none) (grp : groupTarget sc pt s q = some g) :
+    ∃ miss, lookup sc (typeNameUse q pt s) = .error miss := by
+  unfold groupTarget at grp
+  split at grp
+  · rename_i r d c hget
+    have kind : d.kind = .interface ∨ d.kind = .binding := by
+      split at grp
+      · rename_i isB
+        exact .inr (by cases e : d.kind <;> rw [e] at isB <;> first | rfl | cases isB)
+      · split at grp
+        · rename_i isI
+          exact .inl (by cases e : d.kind <;> rw [e] at isI <;> first | rfl | cases isI)
+        · cases grp
+    simp only [lookup, single, groupUse, typeNameUse, NameDomain.moduleDomains, List.filterMap_cons,
+      List.filterMap_nil] at hget ⊢
+    cases hr : Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName q with
+    | none => simp [hr] at hget
+    | some t =>
+      simp only [hr, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hget ⊢
+      split at hget
+      · rename_i x listed
+        cases hget
+        have mem := (congrArg (Found.target (.decl r d) c ∈ ·) listed).mpr (List.mem_singleton_self _)
+        obtain ⟨_, _, e⟩ := List.mem_map.mp mem
+        cases e
+        have empty : (targetClasses sc.pr sc.l3 (.decl r d)).filter
+            [DeclClass.genericType, .nominalType].contains = [] := by
+          rcases kind with k | k <;> simp only [targetClasses, kindClasses, k] <;> decide
+        rw [empty]
+        exact ⟨_, rfl⟩
+      · cases hget
+  · cases grp
+
+/-- TYPE-5 refuses a qualified interface or binding at the head of a type
+root. The module checks leave the path accessible, so its miss is reported. -/
+theorem qualified_head_reported {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f : FileId}
+    {d : DeclView} (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
+    (hd : SourceRecord.shape d = true) (hp : SourceRecord.paths f (p.view f) d = true)
+    {root : Nat} {pt : Point} {q : Modules.Path} {k : Nat} {rest : TyW} {site : Site}
+    (hw : d.constRoots[root]? = some (pt, .name q k :: rest, site)) (typeRoot : d.isTypeRoot root = true)
+    (single : q.single? = none) {g : GroupTarget}
+    (grp : groupTarget (NameScope.of pr l3 p m f d) pt site q = some g) :
+    ∃ r, elabTy (NameScope.of pr l3 p m f d) pt site (.name q k :: rest) = .error (some r) := by
+  obtain ⟨miss, get⟩ := qualified_group_miss single grp
+  have access := Resolution.root_type_names checks hf hd hp hw (j := 0) rfl (.inr typeRoot)
+  rw [get] at access
+  obtain ⟨r, hr⟩ := type_miss_reported (q := q) (pt := pt) (s := site) (fun e => access (by rw [e]))
+  exact ⟨r, (elabTy_miss get).trans (by rw [hr])⟩
+
+/-- GRAM-2 gives a const item and a binding no generic list. -/
+theorem shape_generics {d : DeclView} (shaped : SourceRecord.shape d = true)
+    (kind : d.kind = .constDecl ∨ d.kind = .binding) : d.header.generics = [] := by
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shaped
+  rcases kind with k | k <;> simpa only [SourceRecord.genericHeader, k, List.isEmpty_iff] using shaped.1
 
 end L3
 
