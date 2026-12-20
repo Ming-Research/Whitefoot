@@ -168,18 +168,39 @@ end
 def Instance.erase (i : Instance) : Instance := ⟨i.fn, eraseArgs false i.args⟩
 
 mutual
-/-- Whether two argument lists take one kind at each position and, at each
-function argument, own lists of one kind at each position again, at every
-depth the erasure keeps: what tells a key's types apart from its consts. -/
-def sameKinds : List Argument → List Argument → Bool
+/-- Compare argument order after erasure. -/
+def keptKinds : List Argument → List Argument → Bool
   | [], [] => true
-  | a :: xs, b :: ys => sameKind a b && sameKinds xs ys
+  | a :: xs, b :: ys => keptKind a b && keptKinds xs ys
   | _, _ => false
 
-def sameKind : Argument → Argument → Bool
-  | .function _ xs, .function _ ys => sameKinds xs ys
+def keptKind : Argument → Argument → Bool
+  | .function _ xs, .function _ ys => keptKinds xs ys
+  | .nominal d xs, .nominal e ys =>
+    d != e || xs.length != ys.length || keptKinds xs ys
   | a, b => a.kind == b.kind
 end
+
+theorem keptKind_kind {a b : Argument} (h : keptKind a b = true) : a.kind = b.kind := by
+  cases a <;> cases b <;> first | rfl | exact beq_iff_eq.mp h
+
+theorem keptKinds_map {xs ys : List Argument} (h : keptKinds xs ys = true) :
+    xs.map Argument.kind = ys.map Argument.kind := by
+  induction xs generalizing ys with
+  | nil => cases ys <;> first | rfl | cases h
+  | cons a xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons b ys =>
+      rw [keptKinds, Bool.and_eq_true] at h
+      rw [List.map_cons, List.map_cons, keptKind_kind h.1, ih h.2]
+
+/-- The kinds at corresponding positions in the instance and its function
+arguments agree. At a nominal, the projected type already distinguishes
+different declarations and different counts of retained arguments (including
+the two capacity forms). Otherwise it needs their order too. -/
+def sameKinds (xs ys : List Argument) : Bool :=
+  keptKinds (eraseArgs false xs) (eraseArgs false ys)
 
 mutual
 /-- The type parts of an argument list and of its function arguments' own
@@ -226,10 +247,10 @@ function argument a nominal argument writes is in no key, as `typePart`
 holds none. -/
 def encoding : Encoding := ⟨fun i => ⟨i.fn, keyTys i.args, encodeFns i.args⟩⟩
 
-/-- The key keeps the function and is injective on closed, applied
-instances up to `Argument.erase`. `Expands` is functional, which is what a
-consumer reads of an executable expansion, so the model keeps one, the
-checker's `expandArgs`, which each derivation's list agrees with. A closed
+/-- The key preserves the function. For two closed, applied instances of
+the same function whose argument lists satisfy `sameKinds`, the keys are
+equal exactly when the instances agree up to `Argument.erase`. `Expands`
+determines a unique list whose projections agree with `expandArgs`. A closed
 instance's key holds its type and const arguments, which `instanceArgs`
 reads back, and the keys of its function arguments, each with its own at
 every depth. -/
