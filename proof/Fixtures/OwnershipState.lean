@@ -29,7 +29,7 @@ def stateAtBinding (v : Owned) : Lowered := { prog := [
       nd [retStatus 0] []] }] }
 
 /-- At the actual binding, check both entry invariants, then compare the
-selection with the row's exemptions and with its one target exempted. -/
+selection with the ordinary row holes and with the captured state exempted. -/
 def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (m, f, .ok _ es ctl) ← OwnCounter.stepAt L (0, 2) | none
   let (st, _) ← rootFrame m
@@ -339,28 +339,31 @@ private def beginReport (l : Lowered) (p : Pt) :
      some (true, true, false, ["function 0 node 6: creation type"],
        [("RowLastBinding", "function 0 node 6: v")])])
 
-/-- Give the walk one wrong key, then change only the closed binding,
-then both present declarations, retaining the creation of a word.
-Both scalar types fit the stored integer and have the same empty walk. -/
-private def declarationInputs : Option (List Bool) := do
+/-- Compare the state check alone with the whole walk's check at the
+second begin. Keep the creation of a word fixed. Both scalar types fit
+the stored integer and have the same empty walk. -/
+private def declarationInputs : Option (List (Bool × Bool)) := do
   let l := stateReopen false
   let (m, f, .ok s _ (.atomicBegin o _ _)) ← OwnCounter.stepAt l (0, 6) | none
+  let (st, _) ← rootFrame m
   let b ← l.prog[0]?
   let [(key, w)] := m.walks | none
   let .owned v ← s.root? (.state o) | none
   let q : Place := ⟨.state o, []⟩
   guard (key == o && ["v", "earlier"].all (fun x => s.root? (.binding f.act x) == some (.ref q)) &&
     ["u64", "u8"].all (fun t => fitsTy cells t v && (releaseWalk cells t v).isEmpty))
+  let check := fun (candidate : Lowered) (now : Machine Pt) =>
+    (strandStatesB candidate cells candidate.prog some (fun _ => ["u64"]) now st, realized candidate now)
   let vary := fun (old handle binder : T) =>
     let locals := b.locals.map fun (x, t, mode) =>
       (x, if x == "earlier" then old else if x == "k" then handle else if x == "v" then binder else t, mode)
-    realized { l with prog := [{ b with locals }] } m
-  return [realized l m, realized l { m with walks := [((o.1, o.2 + 1), w)] },
+    check { l with prog := [{ b with locals }] } m
+  return [check l m, check l { m with walks := [((o.1, o.2 + 1), w)] },
     vary "u8" "Shared" "u64", vary "u8" "Shared<u8>" "u8",
     vary "u64" "Shared<u8>" "u64", vary "u64" "Shared" "u8"]
 
 #eval expectEq "captured object, earlier declaration, handle and binder"
-  declarationInputs (some [true, false, false, false, false, false])
+  declarationInputs (some ((true, true) :: List.replicate 5 (false, false)))
 
 /-- Vary the contents just as a guard becomes ready, even when it
 returns false. A changed word forces a retry. Before the word is read the
@@ -411,7 +414,7 @@ private def fieldUpdate : Lowered :=
 /-- Start from the lowered update and handback. Supply the store after
 each row directly, varying just the two fields and keeping the control,
 including the actual call destination. -/
-private def fieldInputs (j : Nat) : Option (List Bool) := do
+private def fieldInputs (j : Nat) : Option (List (Bool × Bool)) := do
   let l := fieldUpdate
   let (m, f, .ok s es ctl) ← OwnCounter.stepAt l (0, j) | none
   let (st, _) ← rootFrame m
@@ -424,8 +427,9 @@ private def fieldInputs (j : Nat) : Option (List Bool) := do
   let test := fun a b =>
     let v := Owned.agg false 0 (Parts.ofList [a, b])
     let after := s.setRoot q.root (some (.owned v))
-    stepRealizesAt (some atNode) Sym.own l.prog some 0 m.store f.act
-      (rowStoreBefore l m st f) st.frames (.ok after es ctl)
+    (openStateFit atNode.1 m.store after f.act atNode.2.2 ctl,
+      stepRealizesAt (some atNode) Sym.own l.prog some 0 m.store f.act
+        (rowStoreBefore l m st f) st.frames (.ok after es ctl))
   let inner := some (strct [u 1])
   let word := some (u 2)
   let wrong := some (strct [])
@@ -433,9 +437,9 @@ private def fieldInputs (j : Nat) : Option (List Bool) := do
     test inner wrong, test inner word, test wrong word]
 
 #eval expectEq "only the consumed first field is exempt at exit" (fieldInputs 2)
-  (some [true, false, false, false, false, true, true])
+  (some ([true, false, false, false, false, true, true].map fun ok => (ok, ok)))
 #eval expectEq "both fields restored before handback" (fieldInputs 3)
-  (some [false, false, false, false, false, true, false])
+  (some ([false, false, false, false, false, true, false].map fun ok => (ok, ok)))
 
 /-- As in `windowOverSlot`, only the slot parameter is reached. The
 window is the caller's object state and the callee writes the slot
