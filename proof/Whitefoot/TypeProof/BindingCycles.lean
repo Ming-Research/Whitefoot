@@ -64,6 +64,20 @@ private theorem member_iff {pt : Point} {s : Site} {q : Modules.Path} :
   · rintro ⟨b, j, h⟩
     simp only [member, h]
 
+private theorem raw_iff :
+    y ∈ (rawTokens d).filterMap (fun (pt, s, q, _, a, _) =>
+      if a == 0 then member sc pt s q else none) ↔
+    ∃ pt s q k rest, (pt, s, q, k, 0, rest) ∈ rawTokens d ∧
+      ∃ b j, fnArgTarget sc q pt s = .ok (.member y b j) := by
+  rw [List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨pt, s, q, k, a, rest⟩, ht, h⟩
+    cases a with
+    | zero => exact ⟨pt, s, q, k, rest, ht, member_iff.mp h⟩
+    | succ a => exact False.elim (Option.noConfusion (show none = some y from h))
+  · rintro ⟨pt, s, q, k, rest, ht, h⟩
+    exact ⟨(pt, s, q, k, 0, rest), ht, member_iff.mpr h⟩
+
 private theorem deps_iff :
     y ∈ bindingDeps sc d ↔
       (∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
@@ -78,7 +92,7 @@ private theorem deps_iff :
       (e.qualifier ++ e.targs).flatMap (named sc e.site)) ++
     (rawTokens d).filterMap (fun (pt, s, q, _, a, _) =>
       if a == 0 then member sc pt s q else none) ↔ _
-  simp only [List.mem_append, List.mem_flatMap, named_iff]
+  simp only [List.mem_append, List.mem_flatMap, named_iff, raw_iff]
   constructor
   · rintro ((⟨w, hw, h⟩ | ⟨e, he, h | ⟨w, hw, h⟩⟩) | raw)
     · cases eq : d.bindsTo with
@@ -90,19 +104,13 @@ private theorem deps_iff :
         exact .inr (.inl ⟨e, he, by simpa using empty, member_iff.mp (by simpa using h)⟩)
       · contradiction
     · exact .inl ⟨w, _, .inr ⟨e, he, rfl, hw⟩, h⟩
-    · obtain ⟨⟨pt,s,q,k,a,rest⟩, ht, h⟩ := List.mem_filterMap.mp raw
-      dsimp only at h
-      split at h <;> try contradiction
-      rename_i zero
-      have : a = 0 := eq_of_beq zero
-      subst a
-      exact .inr (.inr ⟨pt, s, q, k, rest, ht, member_iff.mp h⟩)
+    · exact .inr (.inr raw)
   · rintro (⟨w, s, (⟨rfl, iface, items, eq, hw⟩ | ⟨e, he, rfl, hw⟩), h⟩ |
-      ⟨e, he, empty, h⟩ | ⟨pt, s, q, k, rest, ht, h⟩)
+      ⟨e, he, empty, h⟩ | raw)
     · exact .inl (.inl ⟨w, by simpa [eq] using hw, h⟩)
     · exact .inl (.inr ⟨e, he, .inr ⟨w, hw, h⟩⟩)
     · exact .inl (.inr ⟨e, he, .inl (by simp [empty, member_iff.mpr h])⟩)
-    · exact .inr (List.mem_filterMap.mpr ⟨(pt,s,q,k,0,rest), ht, member_iff.mpr h⟩)
+    · exact .inr raw
 
 private theorem member_along (res : LookupExtendsResolve) {pt : Point} {s : Site}
     {q : Modules.Path} {name : String} {j : Nat}
