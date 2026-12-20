@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.OccupiedSlots
 import Whitefoot.OwnProofs.Resolution
 import Fixtures.OwnershipCases
 import Whitefoot.OwnProofs.RowEditShares
+import Fixtures.OwnershipAtomicRealizes
 
 /-!
 # Instances the statements of part L4 did not hold of as first written
@@ -2251,6 +2252,116 @@ private def stateRelease : Option (Bool × Bool × Bool × Bool) := do
   ["function 0 node 3"]
 #eval expectEq "agreement, sharing, then validity and agreement after release" stateRelease
   (some (true, true, false, false))
+
+namespace OwedProbe
+
+-- The patch changes only exits, so even executions other than the one
+-- reported by checkRun create with the walk dictated by the type.
+private def changeExit : Control Pt → Control Pt
+  | .scopeExit ends rel n =>
+    .scopeExit ends (rel.map fun (q, w) =>
+      if q == Place.binding ([], 0) "r" then (q, walkOrFirst w) else (q, w)) n
+  | c => c
+
+private theorem patchedFinishes {L : Lowered} {fn j : Nat} {r : Row Pt}
+    (ok : RowFinishes (WalkAt L fn j) r) :
+    RowFinishes (WalkAt L fn j) (patchRow (fun _ v => v) changeExit r) := by
+  induction ok with
+  | read p k _ ih => exact .read p _ ih
+  | consume p k _ ih => exact .consume p _ ih
+  | write p v next _ ih => exact .write p v _ ih
+  | claim p u k _ ih => exact .claim p u _ ih
+  | outside why => exact .outside why
+  | finish c h =>
+    apply RowFinishes.finish
+    cases c <;> first | exact h | exact ⟨by intro _ _ _ _ _ e; cases e, trivial⟩
+
+private theorem creations (env : Env) :
+    CreationsWalkTheirType earlyEnd env cells earlyEnd.prog (fun p => some p) := by
+  intro m s st f store evs k w v d n _ hx
+  have h : RowFinishes (WalkAt earlyEnd f.point.1 f.point.2) (earlyEnd.rowAt f.point f.act) := by
+    have he : earlyEnd.patch = [((0, 3), patchRow (fun _ v => v) changeExit)] := rfl
+    have hf := fin_nodeRow earlyEnd f.point.1 f.point.2 f.act
+    unfold Lowered.rowAt
+    rw [he]
+    cases eq : (((0, 3) : Pt) == f.point) <;>
+      simp only [List.find?_cons, eq, List.find?_nil, Bool.false_eq_true, ↓reduceIte] <;>
+      first | exact hf | exact patchedFinishes hf
+  obtain ⟨b, node, x, src, t, hb, hn, he, hw⟩ :=
+    (own_execRow_finishes st.reach h hx).1 k w v d n rfl
+  exact ⟨f.point.1, f.point.2, b, node, x, src, t, rfl, hb, hn, he, hw⟩
+
+private theorem walks :
+    walk earlyEnd ({} : Env).unordered (realizedTest earlyEnd) (fun _ _ => ()) raceFreeEnd 16 ()
+      (Machine.start earlyEnd) = true := by decide +kernel
+
+private theorem real (env : Env) :
+    RealizesProgram earlyEnd env cells earlyEnd.pr earlyEnd.prog (fun p => some p)
+      (fun _ _ => Sym.own) := by
+  refine realizes_of_walk (by decide +kernel) rfl creations cells_lawful (by decide +kernel)
+    (insOf_eq earlyEnd (by decide +kernel)) walks (realizedTest_parts earlyEnd) ?_ env
+  intro m _ _ _ _ _ _ fn j _ p q h
+  change false = true at h
+  contradiction
+
+theorem premises (env : Env) (m : Machine Pt)
+    (hr : Reaches earlyEnd env (Machine.start earlyEnd) m) :
+    RunPremises earlyEnd env cells earlyEnd.pr earlyEnd.prog (fun p => some p)
+      (fun _ _ => Sym.own) m :=
+  runPremises_of_walk real walks (realizedTest_parts earlyEnd)
+    (fun _ x h => by simpa [raceFreeEnd] using h) (fun _ _ _ => rfl) (by decide +kernel) env m hr
+
+#standard_axioms_only OwnCounter.OwedProbe.premises
+
+-- Both handles are released with the exact derived walk. Change just
+-- which object's handle moving k writes into u.
+private def two : Lowered := { prog := [{
+  locals := [("h", "Shared", .own), ("k", "Shared", .own), ("v", "u64", .ref), ("u", "Shared", .own)],
+  nodes := [
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+    nd [.share "k" (.leaf (lit (u 1))) "u64"] [2],
+    nd [.atomicBegin "v" (B "h") []] [3],
+    nd [.init "u" (.leaf (mv (B "k")))] [4],
+    nd [.scopeExit [["h", "k", "u"]]] [5],
+    nd [.atomicEnd "v"] [6],
+    nd [.scopeExit [["v"]]] [7],
+    nd [retStatus 0] []] }] }
+
+private def twice : Lowered := { two with
+  patch := [((0, 3), patchRow (fun _ _ => .owned (.handle ([], 0))) id)] }
+
+#guard premisesHold two && stepPremisesHold two
+#guard (checkRun two).exit == some 0 && (checkRun two).findings.isEmpty
+#guard premisesHold twice && realizedThroughout (checkRun twice)
+#guard ((checkRun twice).of "ExitsWalkTheirType").isEmpty
+#eval expectEq "only the move writes the wrong handle" ((checkRun twice).of "RowsKeepHandles")
+  ["function 0 node 3"]
+
+private def twiceStep : Option (Bool × Bool × Bool × Bool) := do
+  let start := (checkRunUntil twice (· == (0, 4))).machine
+  let exit ← stepBy twice {} start []
+  let u ← stepBy twice {} exit []
+  let h ← stepBy twice {} u []
+  let m ← stepBy twice {} h []
+  let b ← twice.prog[0]?
+  let a ← ((analyzeBody cells (twice.pr 0) b).pass.ins[5]?).bind id
+  let [st] := m.strands | none
+  let [f] := st.frames | none
+  let [.release p _] := st.pending | none
+  guard (m.record && m.ended.isNone && st.id == [] && st.holding == [([], 0)] &&
+    f.point == (0, 5) && p == ⟨.state ([], 0), []⟩)
+  let r := Root.binding f.act "v"
+  guard (m.store.root? r == some (.ref p) && refValid m.trace r)
+  let rt := stackRootTy twice.prog some st.frames m.store
+  let shared := targetsShared cells Sym.own m.store rt b f.act (fun _ => none) a
+  let m' ← stepBy twice {} m []
+  guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
+  return ((machineChecks cells twice [] m).isEmpty, shared, refValid m'.trace r,
+    ((machineChecks cells twice [] m').filter (·.1 == "FrameAgrees")).isEmpty)
+
+#eval expectEq "unchanged walks, only the row differs" twiceStep (some (true, true, false, false))
+
+end OwedProbe
 
 /-! ## Owners a graph's scopes lose
 
