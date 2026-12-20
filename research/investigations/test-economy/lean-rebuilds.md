@@ -858,3 +858,11 @@ and ownership fixtures also refer directly to the comparison,
 ownership and acceptance proofs. Their imports now name the modules
 that define those lemmas. This failed build is outside the accepted
 cold-build timings.
+
+The [fast proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/50577708606/job/156063715310)
+at `9830df090` included the second-case ownership proof and passed all
+six stages. Its cold build took 1,172.729 s against a budget of 235 s.
+The job took 1,269 s. The other stages took 4.198, 3.480, 5.320,
+36.369 and 4.955 s in coverage, theorem, conformance, run and syntax
+order. This is a successful build close to the 1,260 s build limit
+on the later tree, separate from the matched layout comparison.

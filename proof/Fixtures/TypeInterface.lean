@@ -5,6 +5,7 @@ import Whitefoot.TypeProof.Constants
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.InstanceFiniteness
+import Whitefoot.TypeProof.Layout
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Placement
 import Whitefoot.TypeProof.ScopeTypes
