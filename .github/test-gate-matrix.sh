@@ -163,6 +163,19 @@ gate_make check-group GROUP=corpus SHARD=walk-2/3 || fail 'check-group corpus wa
 [ "$(sed -n '1s/ .*//p' "$work/make.out")" = check/corpus-walk ] || fail "a walk part runs under $(sed -n '1p' "$work/make.out")"
 grep -q 'SHARD=walk-2/3' "$work/make.out" || fail 'check-group does not hand its part to the group recipe'
 
+# Observe the whole corpus recipe's environment at its stage runner.
+# An ambient shard must never reduce the cases of a whole-group check.
+cat > "$work/corpus-environment" <<'STANDIN'
+#!/bin/sh
+printf '%s\n' "${WHITEFOOT_CONFORMANCE_SHARD-unset}"
+STANDIN
+chmod +x "$work/corpus-environment"
+WHITEFOOT_CONFORMANCE_SHARD=1/3 make -s -C "$root/compiler" --no-print-directory test-corpus \
+    SHARD=all CHECK_RUN="$work/corpus-environment" NO_CORE_DUMPS= > "$work/corpus-environment.out" \
+    || fail 'could not read the whole corpus environment'
+[ "$(cat "$work/corpus-environment.out")" = unset ] \
+    || fail "the whole corpus inherited WHITEFOOT_CONFORMANCE_SHARD=$(cat "$work/corpus-environment.out")"
+
 # A part the group does not have, a list of parts, an empty part and a group
 # with no parts are refused before any stage starts and print no label.
 for pair in 'unit 0/4' 'unit 5/4' 'unit walk-1/3' 'unit receipts' 'unit 1/3' 'corpus 1/4' 'corpus walk-4/3' 'corpus walk-1/4' \
@@ -335,18 +348,26 @@ check_ubuntu_apt "$here/workflows/compiler-release.yml" build compiler-release/b
 [ "$apt_failed" = 0 ] || fail 'hosted Ubuntu tool setup does not select only Ubuntu sources'
 ! grep -qE 'matrix\.stage|GATE_GROUPS|GATE_PLATFORMS' "$workflow" "$here/gate-both-platforms.sh" || fail 'the workflow or the final job script still reads the group x platform inputs'
 
-# The two tests that the corpus parts name in full exist under those names in
-# the conformance adapter, and the walk reads the variable the helper sets:
-# a rename fails here and not in the first gate run that lists the tests.
-for variable in walk receipts; do
+# The corpus selections resolve to test functions. The walks use the
+# selector that reads the same variable as the runner sets.
+for variable in walk receipts ledger path_coverage; do
     name=$(sed -n "s/^my \\\$$variable = '\\(.*\\)';\$/\\1/p" "$here/shard-tests.pl")
     [ -n "$name" ] || fail "shard-tests.pl names no $variable test"
     function=${name##*::}
-    [ "${name%::*}" = conformance::adapter ] || fail "shard-tests.pl's $variable test is not in conformance::adapter: $name"
-    [ "$(grep -c "^fn $function()" "$root/compiler/tests/conformance/adapter.rs")" = 1 ] || fail "the adapter has no single test $function"
-    grep -B1 "^fn $function()" "$root/compiler/tests/conformance/adapter.rs" | grep -qx '#\[test\]' || fail "$function is not a test"
+    case "${name%::*}:$variable" in
+        conformance::adapter:walk|conformance::adapter:receipts) source=conformance/adapter.rs ;;
+        conformance::adapter::ledger:ledger) source=conformance/adapter/ledger.rs ;;
+        receipt_coverage:path_coverage) source=receipt_coverage/mod.rs ;;
+        *) fail "shard-tests.pl's $variable test is in an unexpected module: $name" ;;
+    esac
+    [ "$(grep -c "^fn $function()" "$root/compiler/tests/$source")" = 1 ] || fail "$source has no single test $function"
+    grep -B1 "^fn $function()" "$root/compiler/tests/$source" | grep -qx '#\[test\]' || fail "$function is not a test"
 done
-grep -qF 'std::env::var("WHITEFOOT_CONFORMANCE_SHARD")' "$root/compiler/tests/conformance/adapter.rs" || fail 'the adapter does not read WHITEFOOT_CONFORMANCE_SHARD'
+for source in conformance/adapter.rs conformance/adapter/ledger.rs receipt_coverage/mod.rs; do
+    grep -qF 'corpus::shard(' "$root/compiler/tests/$source" || fail "$source does not use the corpus shard selector"
+done
+grep -qF 'const SHARD_VARIABLE: &str = "WHITEFOOT_CONFORMANCE_SHARD";' "$root/compiler/tests/conformance/corpus.rs" || fail 'the corpus shard variable has changed'
+grep -qF 'std::env::var(SHARD_VARIABLE)' "$root/compiler/tests/conformance/corpus.rs" || fail 'the corpus shard selector does not read its environment variable'
 grep -qF 'ENV{WHITEFOOT_CONFORMANCE_SHARD} = $walk_shard' "$here/shard-tests.pl" || fail 'shard-tests.pl does not set WHITEFOOT_CONFORMANCE_SHARD'
 
 echo 'test-gate-matrix: ok'
