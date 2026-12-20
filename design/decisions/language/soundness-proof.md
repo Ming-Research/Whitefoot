@@ -13,6 +13,10 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.
 - rejected: an agent proposed bringing the model and proofs up to date from time to time; the owner rejected it, because every formal model in the specification-representation study's precedents that was kept on its own cadence drifted and then froze.
 
+### decision lean-models-and-fixtures-share-a-precompiled-library
+The active model, draft model and fixtures share one precompiled Lean library and each have a root that lists every module.
+- replaced: A separate Lake library for each model and for the fixtures was on main; the architect changed it for the owner, because even with direct imports, a draft definition edit rebuilt unrelated fixtures (data: `research/investigations/test-economy/lean-rebuilds.md`).
+
 ### decision the-host-layer-is-modeled-once
 The model of `spec/next/` models the host call layer once; appendix B's host declarations and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
 - rejected: an agent proposed each host function's permitted outcomes as Lean predicates over an abstract host world; the architect rejected it for the owner, because thousands of lines restating POSIX and Windows behaviour would aid no safety theorem and need edits for every host function change.
