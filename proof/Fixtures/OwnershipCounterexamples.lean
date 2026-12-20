@@ -7502,8 +7502,8 @@ private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later 
   let some (ctx, state, _) := nodeAt? cells L.prog L.pr 0 4
     | throw (IO.userError "missing exchange node")
   let before := stepStoreBefore L m
-  let prefix := capturesThrough ctx val f.act before state (prior ++ [.formRef "r" (via "s")])
-  let some atFormation := before prefix.accesses
+  let earlier := capturesThrough ctx val f.act before state (prior ++ [.formRef "r" (via "s")])
+  let some atFormation := before earlier.accesses
     | throw (IO.userError "missing formation store")
   expectEq (label ++ " entry lengths, formation length, final length and captured base")
     (lenOf cells val m.store f.act (via "r"), lenOf cells val m.store f.act (via "s"),
@@ -7632,7 +7632,7 @@ private def directSliceAfterSwap (hi : Nat := 2) (overwrite : Bool := false) : L
   let L := directSliceAfterSwap 2 true
   expectEq "exchange after overwriting the donor"
     (premisesBesideAcceptance L, factsHoldAt L (fun _ => true), rejectionsOf L, (checkRun L).of "realizes")
-    (true, true, ["REF-4 at node 1"], ["function 0 node 1: what it leaves"])
+    (true, true, ["REF-4 at node 1"], ["function 0 node 1"])
 
 #eval do
   let ring := indexAfterSwap 3 2
