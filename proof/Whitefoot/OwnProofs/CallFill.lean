@@ -1,0 +1,453 @@
+import Whitefoot.OwnProofs.RowKept
+import Whitefoot.StateProof.Basics
+
+/-!
+# Filling a saved result place (L4, block F, part 3)
+
+An update leaves exactly its result position exempt. First transport
+the old fit through the edit with that exemption still in place. Then
+remove the exemption in the resulting value, following the physical
+path and restoring the occupied-slot test at its last component.
+-/
+
+namespace Kernel.CallFill
+
+open RowKept
+
+variable {Ty : Type} {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty}
+  {q d : Place} {t e : Ty} {i j n : Nat} {l : Path} {ps : List Path}
+
+private theorem same : pathsUnder ((i :: l) :: ps) i = l :: pathsUnder ps i := by
+  simp [pathsUnder]
+
+private theorem other (ne : i ≠ j) : pathsUnder ((i :: l) :: ps) j = pathsUnder ps j := by
+  simp [pathsUnder, ne]
+
+private theorem free (i : Nat) (l : Path) (ps : List Path) :
+    ((i :: l) :: ps).contains [] = ps.contains [] := by
+  apply Bool.eq_iff_iff.mpr
+  simp [List.contains_iff_mem]
+
+/-- The occupied and vacant cases of a single field. -/
+private def check (tc : TypeCells Ty) (n : Nat) (t : Ty) (ps : List Path)
+    (x : Option (Option Owned)) : Bool :=
+  match x with
+  | some (some v) => ps.contains [] || fitsF tc n t v ps
+  | _ => ps.contains []
+
+/-- It suffices to restore the test at the selected field. Every other
+field sees exactly the same relative exemptions. -/
+private theorem fields {start : Nat} {fs : List Ty} {xs : Parts}
+    (h : partsFitF (fitsF tc n) ((i :: l) :: ps) start fs xs = true)
+    (restore : ∀ k a, fs[k]? = some a → start + k = i →
+      check tc n a (l :: pathsUnder ps i) (xs.get? k) = true →
+      check tc n a (pathsUnder ps i) (xs.get? k) = true) :
+    partsFitF (fitsF tc n) ps start fs xs = true := by
+  induction fs generalizing start xs with
+  | nil => cases xs <;> exact h
+  | cons a fs ih =>
+    have head : check tc n a (pathsUnder ((i :: l) :: ps) start) (xs.get? 0) = true →
+        check tc n a (pathsUnder ps start) (xs.get? 0) = true := by
+      by_cases hi : i = start
+      · subst start
+        rw [same]
+        exact restore 0 a rfl rfl
+      · rw [other hi]
+        exact id
+    cases xs with
+    | nil => cases h
+    | vacant rest | full _ rest =>
+      simp only [partsFitF, Bool.and_eq_true] at h ⊢
+      refine ⟨?_, ih h.2 ?_⟩
+      · exact head h.1
+      · intro k b hb eq
+        exact restore (k + 1) b hb (by omega)
+
+/-- Vacant slots have no element test. Occupancy itself is checked
+separately by the window shape. -/
+private theorem slots {start : Nat} {xs : Parts}
+    (h : slotsFitF (fitsF tc n t) ((i :: l) :: ps) start xs = true)
+    (restore : ∀ k, start + k = i →
+      check tc n t (l :: pathsUnder ps i) (xs.get? k) = true →
+      check tc n t (pathsUnder ps i) (xs.get? k) = true) :
+    slotsFitF (fitsF tc n t) ps start xs = true := by
+  generalize depth : xs.length = len
+  induction len generalizing start xs with
+  | zero => cases xs <;> simp [Parts.length, slotsFitF] at depth ⊢
+  | succ _ ih =>
+    cases xs with
+    | nil => rfl
+    | vacant rest =>
+      exact ih (xs := rest) (start := start + 1) h (fun k eq => restore (k + 1) (by omega)) (Nat.succ.inj depth)
+    | full v rest =>
+      simp only [slotsFitF, Bool.and_eq_true] at h ⊢
+      refine ⟨?_, ih h.2 (fun k eq => restore (k + 1) (by omega)) (Nat.succ.inj depth)⟩
+      by_cases hi : i = start
+      · subst start
+        rw [same] at h
+        exact restore 0 rfl h.1
+      · rw [other hi] at h
+        exact h.1
+
+private theorem child_size {xs : Parts} {v : Owned} (get : xs.get? i = some (some v)) :
+    v.size < xs.size := by
+  induction i generalizing xs with
+  | zero =>
+    cases xs <;> simp [Parts.get?] at get
+    subst v
+    simp [Parts.size]
+  | succ i ih =>
+    cases xs <;> simp [Parts.get?] at get
+    all_goals
+      have := ih get
+      simp only [Parts.size]
+      omega
+
+private theorem descend (address : RowEdit.addressTy tc s rt q = some t)
+    (step : RowEdit.route tc s q t l = some e) :
+    RowEdit.addressTy tc s rt (q.below l) = some e := by
+  obtain ⟨a, ha, route⟩ := Option.bind_eq_some_iff.mp address
+  have root : Place.below ⟨q.root, []⟩ q.path = q := by cases q; rfl
+  unfold RowEdit.addressTy
+  change (rt q.root).bind (fun b => RowEdit.route tc s ⟨q.root, []⟩ b (q.path ++ l)) = some e
+  rw [ha, Option.bind_some, RowEdit.route_append route, root]
+  exact step
+
+/-- If the result is a slot itself its occupancy follows from the saved
+position. For a deeper result the exemption never hid occupancy. -/
+private theorem window {hp tag a b c sh st xs rest}
+    (get : s.get? q = some (.owned (storage hp tag a b c sh st xs rest)))
+    (addr : RowEdit.storageAt tc s rt q = some t)
+    (filled : slotFilled tc s rt (q.below (Layout.slots :: j :: l)) = true)
+    (present : ∃ v, Parts.get? xs j = some (some v))
+    (h : windowShapedExcept tc t (storage hp tag a b c sh st xs rest)
+      (fun k => (pathsUnder ((j :: l) :: ps) k).contains []) = true) :
+    windowShapedExcept tc t (storage hp tag a b c sh st xs rest)
+      (fun k => (pathsUnder ps k).contains []) = true := by
+  unfold storage windowShapedExcept at h ⊢
+  cases a <;> try contradiction
+  cases b <;> try contradiction
+  cases c <;> try contradiction
+  simp only [Bool.and_eq_true, List.all_eq_true] at h ⊢
+  refine ⟨h.1, fun k hk => ?_⟩
+  have test := h.2 k hk
+  by_cases eq : j = k
+  · subst k
+    rw [same] at test
+    cases l with
+    | cons i l =>
+      rw [free] at test
+      exact test
+    | nil =>
+      obtain ⟨v, hv⟩ := present
+      rw [hv]
+      apply Bool.or_eq_true_iff.mpr
+      right
+      have base : (⟨q.root, q.path⟩ : Place) = q := by cases q; rfl
+      have word (i : Nat) := ov_get_below get i
+      simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
+        List.nil_append, List.cons_append, List.reverse_reverse, show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true,
+        ↓reduceIte, base, addr] at filled
+      simpa [descriptor, wordAt, word, storage, Layout.len, Layout.head, Layout.cap,
+        Owned.at?, Parts.get?] using filled
+  · rw [other eq] at test
+    exact test
+
+private theorem below {v : Owned} (get : s.get? q = some (.owned v)) (l : Path) :
+    s.get? (q.below l) = (v.at? l).map Held.owned := by
+  obtain ⟨root, path⟩ := q
+  cases path with
+  | nil =>
+    have hr : s.root? root = some (.owned v) := get
+    cases l <;> simp [Store.get?, Place.below, hr, Owned.at?]
+  | cons i path =>
+    obtain ⟨a, rootVal, read⟩ := rel_get?_owned get
+    simp only [Store.get?, Place.below, rootVal, List.cons_append]
+    rw [← List.cons_append, ov_at?_append, read]
+    rfl
+
+private theorem slot_child {hp tag a b c sh st xs rest w}
+    (get : (storage hp tag a b c sh st xs rest).at? (Layout.slots :: j :: l) = some w) :
+    ∃ v, Parts.get? xs j = some (some v) ∧ v.at? l = some w := by
+  simp only [storage, Layout.slots, Owned.at?, Parts.get?] at get
+  split at get
+  · exact ⟨_, by assumption, get⟩
+  · contradiction
+
+/-- Remove one relative exemption in a value in which the selected
+position now holds its checked result. The other exemptions, including
+ones above the result, retain their original meaning. -/
+private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
+    ∀ {q : Place} {t : Ty} {v : Owned} {l : Path} {ps : List Path},
+      s.get? q = some (.owned v) → RowEdit.addressTy tc s rt q = some t →
+      walk tc s q t l = some e → slotFilled tc s rt (q.below l) = true →
+      v.at? l = some w → v.size < n →
+      ((l :: ps).contains [] || fitsF tc n t v (l :: ps)) = true →
+      fitsF tc n t v ps = true := by
+  induction n with
+  | zero => intro q t v l ps _ _ _ _ _ fuel; omega
+  | succ n ih =>
+    intro q t v l ps get addr ty filled read fuel before
+    cases l with
+    | nil =>
+      have ht : t = e := Option.some.inj ty
+      have hv : v = w := Option.some.inj read
+      subst t v
+      exact fitsF_with_holes tc _ _ _ ps
+        (transport tc _ _ [] w w (.inl rfl) fit _ fuel)
+    | cons i rest =>
+      by_cases exempt : ps.contains [] = true
+      · simp only [fitsF, ite_eq_left exempt]
+      rw [free] at before
+      have h := (Bool.or_eq_true_iff.mp before).resolve_left exempt
+      have no : ¬ ((i :: rest) :: ps).contains [] = true := by rwa [free]
+      cases v with
+      | agg hp tag xs =>
+        have size : xs.size ≤ n := by simp only [Owned.size] at fuel; omega
+        simp only [fitsF, ite_eq_right no, ite_eq_right exempt, Bool.and_eq_true] at h ⊢
+        refine ⟨h.1, ?_⟩
+        have data := h.2
+        have outer : (tc.primitive t || tc.handle t) = false := by
+          have hp := h.1.1
+          have hh := h.1.2
+          simp only [Bool.not_eq_true'] at hp hh
+          simp [hp, hh]
+        cases el : tc.elem t with
+        | none =>
+          rw [walk_field el] at ty
+          obtain ⟨a, ha, sub⟩ := Option.bind_eq_some_iff.mp ty
+          have part : partTy tc t (.agg hp tag xs) i = some a := by
+            simpa only [fieldType, get] using ha
+          obtain ⟨v, value, lower⟩ : ∃ v, xs.get? i = some (some v) ∧ v.at? rest = some w := by
+            rw [Owned.at?] at read
+            split at read
+            · exact ⟨_, by assumption, read⟩
+            · contradiction
+          have step : RowEdit.route tc s q t [i] = some a := by
+            simp [RowEdit.route, outer, el, get, part]
+          have child : s.get? (q.below [i]) = some (.owned v) := by
+            simp [ov_get_below get, Owned.at?, value]
+          have limit := Nat.lt_of_lt_of_le (child_size value) size
+          have restore (fs : List Ty) (atField : fs[i]? = some a)
+              (old : partsFitF (fitsF tc n) ((i :: rest) :: ps) 0 fs xs = true) :
+              partsFitF (fitsF tc n) ps 0 fs xs = true := by
+            apply fields old
+            intro k b hb eq
+            rw [Nat.zero_add] at eq
+            subst k
+            obtain rfl := Option.some.inj (hb.symm.trans atField)
+            rw [value]
+            intro prior
+            apply Bool.or_eq_true_iff.mpr
+            exact .inr (ih child (descend addr step) sub
+              (by simpa [Place.below] using filled) lower limit prior)
+          cases hv : tc.variants t with
+          | nil =>
+            simp only [el, hv] at data ⊢
+            exact restore _ (by simpa only [partTy, hv] using part) data
+          | cons fs more =>
+            cases hh : (fs :: more)[tag]? with
+            | none => simp [el, hv, hh] at data
+            | some ts =>
+              simp only [el, hv, hh] at data ⊢
+              exact restore ts (by simpa [partTy, hv, hh] using part) data
+        | some a =>
+          cases rest with
+          | nil => rw [walk_short el] at ty; contradiction
+          | cons j suffix =>
+            rw [walk_slot el] at ty
+            split at ty
+            · rename_i yes
+              have eq := yes.1
+              subst i
+              have base : RowEdit.storageAt tc s rt q = some t := by
+                simp [RowEdit.storageAt, addr, outer, el]
+              have step : RowEdit.route tc s q t [Layout.slots, j] = some a := by
+                simp [RowEdit.route, outer, el]
+              simp only [el, same, Bool.and_eq_true] at data ⊢
+              have elements := data.2
+              split at elements
+              · rename_i x y z sh st vals tail
+                obtain ⟨v, value, lower⟩ := slot_child (hp := hp) (tag := tag) (a := x) (b := y)
+                  (c := z) (sh := sh) (st := st) (xs := vals) (rest := tail) read
+                have child : s.get? (q.below [Layout.slots, j]) = some (.owned v) := by
+                  simp [below get, Layout.slots, Owned.at?, Parts.get?, value]
+                refine ⟨window get base filled ⟨v, value⟩ data.1, ?_⟩
+                apply slots elements
+                intro k eq
+                rw [Nat.zero_add] at eq
+                subst k
+                rw [value]
+                intro prior
+                have limit : v.size < n := by
+                  have := child_size value
+                  simp only [Parts.size, Owned.size] at size
+                  omega
+                apply Bool.or_eq_true_iff.mpr
+                exact .inr (ih child (descend addr step) ty
+                  (by simpa [Place.below] using filled) lower limit prior)
+              · contradiction
+            · contradiction
+      | _ => cases read
+
+/-- The edit at a pending slot changes no descriptor word of its
+parent. The test also agrees when the suffix only resembles a slot. -/
+theorem slot_eq (edit : Edit s u d) :
+    slotFilled tc u rt d = slotFilled tc s rt d := by
+  rcases edit with rfl | ⟨w, put⟩
+  · rfl
+  unfold slotFilled
+  cases path : d.path.reverse with
+  | nil => rfl
+  | cons j rest =>
+    cases rest with
+    | nil => rfl
+    | cons k tail =>
+      by_cases hk : k = Layout.slots
+      · subst k
+        let base : Place := ⟨d.root, tail.reverse⟩
+        have shape : d = base.below [Layout.slots, j] := by
+          have rev := congrArg List.reverse path
+          simp at rev
+          exact congrArg (fun xs => (⟨d.root, xs⟩ : Place)) rev
+        have len : base.path.length ≤ d.path.length := by
+          calc
+            _ ≤ (base.below [Layout.slots, j]).path.length :=
+              (ov_covers_iff.mp (ov_covers_below _ _)).2.length_le
+            _ = _ := congrArg (fun q : Place => q.path.length) shape.symm
+        have addr : RowEdit.storageAt tc u rt base = RowEdit.storageAt tc s rt base :=
+          RowEdit.storageAt_put put (fun _ => len)
+        have sameWord (i : Nat) (hi : Layout.slots ≠ i) : wordAt u base i = wordAt s base i := by
+          have sep : d.overlaps (base.below [i]) = false :=
+            shape.symm ▸ ov_below_apart base [] [j] [] hi
+          unfold wordAt
+          rw [StateProof.get?_put_apart put sep]
+        have desc : descriptor u base = descriptor s base := by
+          unfold descriptor
+          rw [sameWord Layout.len (by decide), sameWord Layout.head (by decide),
+            sameWord Layout.cap (by decide)]
+        simp only [base] at addr desc
+        rw [addr, desc]
+      · simp [hk]
+
+variable [DecidableEq Ty] {act : ActId} {name : String} {holes : List Place}
+
+/-- Reuse the row transport for the first half of filling. Its exemption
+is still present, so the shape of the replacement is immaterial here. -/
+private theorem keep (edit : Edit s u d) (root : d.root = .binding act name)
+    (here : typedAt tc s rt t q = true) (there : typedAt tc s rt e d = true)
+    (prior : holdsFitExcept tc s t q (d :: holes) = true) :
+    holdsFitExcept tc u t q (d :: holes) = true := by
+  unfold holdsFitExcept at prior ⊢
+  by_cases free : (exemptUnder q (d :: holes)).contains [] = true
+  · exact Bool.or_eq_true_iff.mpr (.inl free)
+  have safe : d.covers q ≠ true := fun h => free (exempt List.mem_cons_self h)
+  rcases edit.at_place safe with eq | ⟨v, v', l, w, hv, hv', addr, changed⟩
+  · rw [← eq]; exact prior
+  have hr : q.root = .binding act name := by rw [addr] at root; exact root
+  have under : q.covers d = true := by rw [addr]; exact ov_covers_below ..
+  obtain ⟨path, hp, ty⟩ := relative hr here there under hv
+  have eq : path = l := by
+    rw [addr] at hp
+    exact List.append_cancel_left hp.symm
+  subst path
+  have rel : Under tc t (exemptUnder q (d :: holes)) v v' :=
+    .inr ⟨l, exemption List.mem_cons_self (ov_covers_iff.mp under).1 hp,
+      [], w, e, ty, by simpa using changed⟩
+  rw [hv] at prior
+  rw [hv']
+  exact Bool.or_eq_true_iff.mpr (.inr
+    (transport tc _ _ _ _ _ rel ((Bool.or_eq_true_iff.mp prior).resolve_left free)
+      _ (Nat.lt_succ_self _)))
+
+/-- Remove precisely the first exemption. The selected position can be
+the enclosing value, a field or a slot at arbitrary depth, or disjoint.
+A valid reference cannot start strictly inside the replacement. -/
+theorem fill {w : Owned} (edit : Edit s u d) (root : d.root = .binding act name)
+    (pos : pendingPosition tc s rt e d = true)
+    (value : u.get? d = some (.owned w)) (fit : fitsTy tc e w = true)
+    (here : typedAt tc s rt t q = true)
+    (addr : q.covers d = true → q ≠ d → RowEdit.addressTy tc s rt q = some t)
+    (safe : d.covers q = true → q = d)
+    (prior : holdsFitExcept tc s t q (d :: holes) = true) :
+    holdsFitExcept tc u t q holes = true := by
+  obtain ⟨there, filled⟩ := Bool.and_eq_true_iff.mp pos
+  have after := keep edit root here there prior
+  by_cases under : q.covers d = true
+  · have hr := (ov_covers_iff.mp under).1
+    have binding := hr.symm.trans root
+    have ht := edit.typed (protect (fun h => by rw [safe h])) here
+    have hd := edit.typed (protect (fun _ => Nat.le_refl _)) there
+    by_cases eq : q = d
+    · subst q
+      obtain ⟨a, ha, ta⟩ := typed_binding root ht
+      obtain ⟨b, hb, tb⟩ := typed_binding root hd
+      cases ha.symm.trans hb
+      have := Option.some.inj (ta.symm.trans tb)
+      subst t
+      unfold holdsFitExcept
+      rw [value]
+      exact Bool.or_eq_true_iff.mpr (.inr (fitsF_with_holes tc _ _ _ _ fit))
+    have physical : RowEdit.addressTy tc u rt q = some t := by
+      rcases edit with rfl | ⟨x, hx⟩
+      · exact addr under eq
+      rw [RowEdit.addressTy_put hx (fun h => (eq (safe h)).elim)]
+      exact addr under eq
+    obtain ⟨l, path⟩ := (ov_covers_iff.mp under).2
+    have dest : d = q.below l := by
+      cases d; cases q
+      simp only [Place.below, Place.mk.injEq]
+      exact ⟨hr, path.symm⟩
+    have ne : l ≠ [] := by
+      rintro rfl
+      exact eq (by simpa [Place.below] using dest.symm)
+    have ex : exemptUnder q (d :: holes) = l :: exemptUnder q holes := by
+      simp [exemptUnder, under, ← path]
+    unfold holdsFitExcept at after ⊢
+    rw [ex] at after
+    by_cases free : (exemptUnder q holes).contains [] = true
+    · exact Bool.or_eq_true_iff.mpr (.inl free)
+    apply Bool.or_eq_true_iff.mpr
+    right
+    have no : ¬ (l :: exemptUnder q holes).contains [] = true := by
+      simp only [List.contains_iff_mem, List.mem_cons] at free ⊢
+      exact fun h => free (h.resolve_left (Ne.symm ne))
+    have old := (Bool.or_eq_true_iff.mp after).resolve_left no
+    split at old
+    · rename_i v get
+      obtain ⟨suffix, hs, ty⟩ := relative binding ht hd under get
+      obtain rfl := List.append_cancel_left (path.trans hs)
+      rw [dest, below get] at value
+      obtain ⟨v', read, same⟩ := Option.map_eq_some_iff.mp value
+      cases same
+      rw [get]
+      rw [← slot_eq (tc := tc) (rt := rt) edit, dest] at filled
+      exact close _ fit get physical ((walk_owned get _ _ _).trans ty) filled read
+        (Nat.lt_succ_self _) (Bool.or_eq_true_iff.mpr (.inr old))
+    · contradiction
+  · have apart : d.covers q ≠ true := fun h => under (by rw [safe h]; exact ov_covers_refl _)
+    simpa only [holdsFitExcept, exemptUnder, List.filterMap_cons, ite_eq_right under,
+      ite_eq_right apart] using after
+
+/-- At a whole binding both typing judgments start at the declaration.
+No saved result can be a strict ancestor of the binding. -/
+theorem binding {w : Owned} {a : ActId} {x : String} (edit : Edit s u d)
+    (root : d.root = .binding act name) (pos : pendingPosition tc s rt e d = true)
+    (value : u.get? d = some (.owned w)) (fit : fitsTy tc e w = true)
+    (decl : rt (.binding a x) = some t)
+    (prior : holdsFitExcept tc s t (Place.binding a x) (d :: holes) = true) :
+    holdsFitExcept tc u t (Place.binding a x) holes = true := by
+  refine fill edit root pos value fit ?_ ?_ ?_ prior
+  · simp [typedAt, typeUnder, Place.binding, Place.covers, decl]
+  · intro _ _
+    simp [RowEdit.addressTy, Place.binding, decl, RowEdit.route]
+  · intro cover
+    obtain ⟨same, pre⟩ := ov_covers_iff.mp cover
+    have len := pre.length_le
+    obtain ⟨r, l⟩ := d
+    change l.length ≤ 0 at len
+    have := List.length_eq_zero_iff.mp (Nat.eq_zero_of_le_zero len)
+    subst l
+    exact congrArg (fun r => (⟨r, []⟩ : Place)) same
+
+end Kernel.CallFill

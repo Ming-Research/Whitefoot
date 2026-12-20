@@ -342,7 +342,8 @@ private theorem window_with_holes (tc : TypeCells Ty) (t : Ty) (v : Owned) (free
     exact ⟨bounds, fun j hj => Bool.or_eq_true_iff.mpr (.inr (filled j hj))⟩
   · simp
 
-private theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
+/-- A fully fitting value also fits when some of its parts are exempt. -/
+theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
     ∀ t v ps, fitsF tc n t v [] = true → fitsF tc n t v ps = true := by
   induction n with
   | zero => simp [fitsF]

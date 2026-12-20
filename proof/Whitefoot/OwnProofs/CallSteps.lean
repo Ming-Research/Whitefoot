@@ -7,7 +7,7 @@ import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowKept
+import Whitefoot.OwnProofs.CallFill
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
@@ -3360,6 +3360,23 @@ private theorem restoreTake {s t : Store} {d : Place} {old : Owned}
         obtain ⟨t', edit, rfl⟩ := Option.map_eq_some_iff.mp clear
         refine ⟨_, ?_, finish r (some (.owned t')) v root⟩
         simp only [Store.put, Store.root?_setRoot_self, restoreValue read edit, Option.map_some]
+
+/-- The origin walk can start in the store before the take. Only its
+lookup has to agree with the restored store. This argument uses no
+intermediate frame agreement and makes no machine step. -/
+private theorem restoreFit [DecidableEq Ty] {tc : TypeCells Ty} {rt : Root → Option Ty}
+    {s t : Store} {d q : Place} {old : Owned} {act : ActId} {name : String} {e a : Ty}
+    (get : s.get? d = some (.owned old)) (clear : s.put d none = some t)
+    (root : d.root = .binding act name) (pos : pendingPosition tc t rt e d = true)
+    (fit : fitsTy tc e old = true) (here : typedAt tc t rt a q = true)
+    (addr : q.covers d = true → q ≠ d → RowEdit.addressTy tc t rt q = some a)
+    (safe : d.covers q = true → q = d)
+    (prior : holdsFitExcept tc t a q [d] = true) :
+    holdsFitExcept tc s a q [] = true := by
+  obtain ⟨u, put, _, reads⟩ := restoreTake get clear
+  have after := CallFill.fill (u := u) (.inr ⟨_, put⟩) root pos ((reads d).trans get)
+    fit here addr safe prior
+  simpa only [holdsFitExcept, reads q] using after
 
 /-! ## Coverage of a callee's writes by its caller -/
 

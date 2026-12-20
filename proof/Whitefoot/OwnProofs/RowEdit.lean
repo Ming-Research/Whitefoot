@@ -475,7 +475,7 @@ private theorem route_put {p dest : Place} {w : Option Held} (put : s.put p w = 
           · simp [h]
 termination_by l => l.length
 
-private theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
+theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
     (put : s.put p w = some u) (safe : p.covers q = true → q.path.length ≤ p.path.length) :
     addressTy tc u rt q = addressTy tc s rt q := by
   unfold addressTy
@@ -483,7 +483,7 @@ private theorem addressTy_put {p q : Place} {w : Option Held} {rt : Root → Opt
   funext t
   exact route_put put safe q.path ⟨q.root, []⟩ t (by cases q; rfl)
 
-private theorem storageAt_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
+theorem storageAt_put {p q : Place} {w : Option Held} {rt : Root → Option Ty}
     (put : s.put p w = some u) (safe : p.covers q = true → q.path.length ≤ p.path.length) :
     storageAt tc u rt q = storageAt tc s rt q := by
   unfold storageAt
