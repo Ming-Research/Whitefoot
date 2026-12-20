@@ -40,7 +40,8 @@ theorem IdsBelow.exit (ha : IdsBelow n a) (ns : List String) : IdsBelow n (a.exi
   fun x hx => ha x (List.mem_filter.mp hx).1
 
 theorem IdsBelow.bindRef (ha : IdsBelow n a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, Below n l) : IdsBelow n (a.bindRef x ls) := by
+    (hl : ∀ l ∈ ls, Below n l) (subjects : List (Loc Ty × RPlace Ty) := []) :
+    IdsBelow n (a.bindRef x ls subjects) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact ha g (List.mem_filter.mp hm).1
@@ -155,7 +156,7 @@ theorem IdsBelow.form (ha : IdsBelow n a) (c : Ctx Ty) (x : String) (p : RPlace 
   unfold formRef
   split
   · exact ha
-  · exact ha.bindRef x (ha.resolve p)
+  · exact ha.bindRef x (ha.resolve p) (lengthSubjects a p)
 
 theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     IdsBelow n (evStep c a e).1 := by
@@ -193,7 +194,7 @@ theorem IdsBelow.event (ha : IdsBelow n a) (c : Ctx Ty) (e : Ev Ty) :
     · unfold selectRef
       apply fold_inv (IdsBelow n) ha
       rintro s hs ⟨x, i⟩ _
-      apply hs.bindRef
+      apply hs.bindRef (subjects := _)
       intro l hl
       obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
       exact (ha.resolve p u hu).extend _
@@ -303,8 +304,8 @@ theorem TargetsAt.add {ls : List (Loc Ty)} (h : TargetsAt j rb name ls) (l : Loc
     · rw [List.mem_singleton.mp hm]
       exact ⟨Nat.le_refl _, fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
 
-theorem enter (h : OnEntry j rb xs) (summary : List (Holder Ty)) :
-    OnEntry j rb (enterHolders j xs summary) := by
+theorem enter (h : OnEntry j rb xs) (live : List String) (summary : List (Holder Ty)) :
+    OnEntry j rb (enterHolders j live xs summary) := by
   intro x hx
   obtain ⟨e, he, eq⟩ := List.mem_map.mp hx
   cases hf : summary.find? (·.name == e.name) with
@@ -323,14 +324,14 @@ theorem input_ids (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder T
   unfold passInput
   split
   · have seed : HoldersBelow c.node (entryState c.body).holders := entry c.body c.node
-    exact enter (seed.atHeader _) summary
+    exact enter (seed.atHeader _) _ summary
   · have hj : HoldersBelow c.node (joinEdges (ps.map (·.holders))) := by
       apply joined
       intro hs hm
       obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hm
       exact h s hs
     split
-    · exact enter (hj.atHeader _) summary
+    · exact enter (hj.atHeader _) _ summary
     · rename_i hh
       have hrb : reboundAt c.body c.node = [] := by
         unfold reboundAt
@@ -431,7 +432,7 @@ checks at each step from the old map's selection. -/
 
 theorem formation_congr (sel : Sel) (s : StepR Ty) (h : ∀ i ∈ s.syms, val' i = val i) :
     formationStep tc val' store sel s = formationStep tc val store sel s := by
-  have hb : sel.stepBound val' store s = sel.stepBound val store s := by
+  have hb : sel.stepBound tc val' store s = sel.stepBound tc val store s := by
     cases s with
     | index t i | segment t i =>
       exact congrArg (fun k : Nat => (sel.len? store).any fun n => decide (k < n))
@@ -439,6 +440,7 @@ theorem formation_congr (sel : Sel) (s : StepR Ty) (h : ∀ i ∈ s.syms, val' i
     | range t lo hi =>
       exact congrArg (fun k : Nat => (sel.len? store).any fun n => decide (k ≤ n))
         (h hi (by simp [StepR.syms]))
+    | page t i => exact congrArg (fun k => sel.pageBound tc store t k) (h i (by simp [StepR.syms]))
     | _ => rfl
   unfold formationStep
   rw [hb, stepShaped_congr sel s h, selStep_congr sel s h]
@@ -581,7 +583,7 @@ theorem reads_renewed {name : String} {rb : List String} {l : Loc Ty} {ts : List
       have ok := List.all_eq_true.mp hwf _ (ov_root?_mem hr)
       cases held <;>
         simp [Loc.typedBelow, basesTyped, Loc.readsBelow, renew, he, hn, hr, Held.sel?, Sel.wellFormed, stepsFrom,
-          Held.selects, Held.targets] at ht ⊢
+          Sel.matchesCapture, Held.base, Held.targets] at ht ⊢
       exact ok
     · simpa only [Loc.typedBelow, Loc.readsBelow, renew, ite_eq_right he] using h he
 
