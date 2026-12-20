@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentHeads
+import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.SelectedNames
 
@@ -123,7 +124,8 @@ private theorem distinct (h : Clean sc) {i : Nat} {member : Modules.MemberView}
 required name. Distinct interface members turn coverage into equality,
 including the empty table. -/
 private theorem table_eq {entries : List Modules.BindEntry} (h : Clean sc)
-    (ordered : ∀ k e, entries[k]? = some e → (sc.d.members.map (·.name))[k]? = some e.member)
+    (ordered : ∀ (k : Nat) (e : Modules.BindEntry), entries[k]? = some e →
+      (sc.d.members.map (·.name))[k]? = some e.member)
     (covers : ∀ name ∈ sc.d.members.map (·.name), entries.any (·.member == name) = true) :
     entries.map (·.member) = sc.d.members.map (·.name) := by
   apply List.ext_getElem?
@@ -148,6 +150,22 @@ private theorem table_eq {entries : List Modules.BindEntry} (h : Clean sc)
         simpa [List.getElem?_take, lt] using before
       exact (distinct h hm old (List.mem_of_getElem? earlier) (name.trans (eq_of_beq same))).elim
 
+private theorem interface_resolved {iface : DeclView}
+    (group : groupTarget sc none s q = some (.iface r iface)) :
+    PartTypes.resolved sc q = some (.decl r iface) ∧ iface.kind = .interface := by
+  unfold groupTarget at group
+  split at group <;> try contradiction
+  rename_i r i cls found
+  split at group
+  · cases group
+  split at group
+  case isFalse => cases group
+  rename_i isIface
+  have kind : i.kind = .interface := by
+    cases e : i.kind <;> rw [e] at isIface <;> first | rfl | cases isIface
+  cases group
+  exact ⟨(PartTypes.target_source rfl found).1, kind⟩
+
 theorem Checked.table (h : Checked u sc) {dst : NameScope} (other : Checked u dst)
     {items : List TyW} {args : List XArg} (binds : sc.d.bindsTo = some (q, items))
     (target : BindingTarget sc q dst)
@@ -157,16 +175,7 @@ theorem Checked.table (h : Checked u sc) {dst : NameScope} (other : Checked u ds
   have decl : dst.d = iface := by
     obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
     rfl
-  have resolved : PartTypes.resolved sc q = some (.decl ref iface) ∧ iface.kind = .interface := by
-    unfold groupTarget at group
-    split at group <;> try contradiction
-    rename_i r i cls found
-    split at group <;> try contradiction
-    split at group <;> try contradiction
-    rename_i isIface
-    cases group
-    refine ⟨(PartTypes.target_source rfl found).1, ?_⟩
-    cases e : iface.kind <;> rw [e] at isIface <;> first | rfl | cases isIface
+  have resolved := interface_resolved group
   have hit := (Resolution.interface_lookups (s := (sc.d.sitesAt 0 0 sc.d.site).argument)
     resolved.1 resolved.2 h.locals).2
   unfold Resolution.bindUse at hit
@@ -193,5 +202,33 @@ theorem Checked.table (h : Checked u sc) {dst : NameScope} (other : Checked u ds
     rw [decl]
     intro name mem
     simpa using List.find?_eq_none.mp missing name mem
+
+/-- Publish the application followed by the entries only after checking both
+against the actual interface declaration. The projection law is used on the
+already constructed application, never to assume that its arguments expand. -/
+theorem Checked.publish (h : Checked u sc) (reports : ApplicationReportChecks)
+    (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
+    (encoding : ArgumentEncoding) {items : List TyW} {xs ys : List Argument}
+    (binds : sc.d.bindsTo = some (q, items))
+    (app : Expands sc none (sc.d.sitesAt 0 0 sc.d.site).argument items xs)
+    (entries : Expands sc none sc.d.site (sc.d.entries.map entryItem) ys) :
+    FullArguments.Body sc (xs ++ ys) := by
+  obtain ⟨dst, target⟩ := h.names.1 q items binds
+  have kinds := h.bindingKinds (dst := dst) (xs := xs) binds ⟨target, app⟩
+  obtain ⟨_, enc⟩ := encoding
+  obtain ⟨args, success, _⟩ := enc.expandedKinds app
+  obtain ⟨ref, iface, group, loc⟩ := target
+  have resolved := interface_resolved group
+  have path : q ∈ sc.d.paths := by simp [Modules.DeclView.paths, binds]
+  have hit := (Resolution.interface_lookups (s := sc.d.site) resolved.1 resolved.2 h.locals).2
+  have home := h.source.declaration (use := Resolution.bindUse q sc.d.site) (.inr path) hit
+  have other := h.enter reports pass records home loc
+  have decl : dst.d = iface := by
+    obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
+    rfl
+  have ok := other.interfacePositions_eq (by rw [decl]; exact resolved.2)
+  have table := h.table other binds ⟨ref, iface, group, loc⟩ (args := args) (by rw [success])
+  refine ⟨q, items, dst, xs, ys, binds, ⟨ref, iface, group, loc⟩, app, ?_, table, entries, rfl⟩
+  simpa only [← kinds, List.map_map, Function.comp_def] using ok
 
 end Kernel.L3.ArgumentExpansion
