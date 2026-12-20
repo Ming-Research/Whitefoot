@@ -150,6 +150,51 @@ private def splitReady : Bool :=
 
 #guard !SourceRecord.shape (splitScope false).d && splitReady
 
+-- Neither a whole group nor member selection may recover a function
+-- from argument positions that the stored entry cannot supply.
+private def readsHelper (sc : NameScope) (ws : List TyW) (whole : Bool) : Bool :=
+  let site := (splitEntry whole).site
+  match FullArguments.read sc none site ws, (resolveFns sc none site ws).run' [] with
+  | some [.function r [.int 8 false, .int 8 false]], some [.entry f [.ty t, .ty u] _] =>
+    whole && r == .decl bundleModule "helper" && f == r && t == Ty.u8 && u == Ty.u8
+  | none, none => !whole
+  | _, _ => false
+
+private def groupUseItems : List TyW := [tyN "B"]
+private def memberUseItems : List TyW := [[.fnArg ⟨.here, ["B", "run"]⟩ 0]]
+
+#guard readsHelper (splitScope true) [entryItem (splitEntry true)] true &&
+  readsHelper (splitScope true) groupUseItems true &&
+  readsHelper (splitScope true) memberUseItems true
+#guard readsHelper (splitScope false) [entryItem (splitEntry false)] false
+#guard readsHelper (splitScope false) groupUseItems false
+#guard readsHelper (splitScope false) memberUseItems false
+
+-- A missing item fails a read. An empty list supplies zero positions.
+#guard
+  let sc := splitScope false
+  let s := sc.d.site
+  readsHelper sc [[]] false &&
+    match FullArguments.read sc none s [], (resolveFns sc none s []).run' [] with
+    | some [], some [] => true
+    | _, _ => false
+
+-- The second child still has its own nominal judgment at the original
+-- token, even though no argument can be read from the first item.
+#guard
+  let tag : DeclView :=
+    { kind := .struct, name := "Tag", site := cat 40 45, header := { generics := [{ name := "T" }] } }
+  let e := { splitEntry false with targs := [[], tyN "Tag"] }
+  let d := { (splitScope false).d with
+    entries := [e], argumentSites := [((1, 1), { argument := cat 31 34 })] }
+  let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 4 8 }] (cat 2 9)
+  let p := constructed [.decl i, .decl (unitFnAt "helper" 10 [{ name := "A" }]), .decl d, .decl tag]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let bad := nominalRejection (cat 31 34) (.program bundleModule "Tag") [.ty] []
+  (expandArgs sc none e.site e.targs).1.isNone &&
+    applicationFaults sc d == [bad] && (argumentFaults sc).contains bad &&
+    (moduleStaged sc.pr sc.l3 p sc.m).contains bad
+
 set_option maxRecDepth 4096 in
 private theorem flattened : Expands (splitScope false) none (cat 30 35) [entryItem (splitEntry false)]
     [.function (.decl bundleModule "helper") [.int 8 false, .int 8 false]] := by
