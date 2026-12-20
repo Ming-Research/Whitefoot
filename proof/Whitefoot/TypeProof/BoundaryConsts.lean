@@ -1,0 +1,216 @@
+import Whitefoot.TypeProof.Sources
+import Whitefoot.TypeProof.Calls
+import Whitefoot.TypeProof.Names
+
+/-! # A defined function's interface declaration and its definition (#1554)
+
+Under MOD-15 a defined function's interface declaration, which callers
+read, asks no failed const question at a literal vector at which its
+definition asks none (`BoundaryConstsQuiet`). The proof locates the two
+declarations, relates the names and tokens their headers write, and walks
+their const slots side by side. -/
+
+namespace Kernel
+namespace L3
+
+open Modules (Params ModId FileId DeclView Program)
+
+variable {pr : Params} {l3 : L3Params} {p : Program}
+
+/-! ## Locating the pair -/
+
+private theorem mem_insertBy {α : Type} {lt : α → α → Bool} {x a : α} {ys : List α}
+    (h : x ∈ Modules.insertBy lt a ys) : x = a ∨ x ∈ ys := by
+  induction ys with
+  | nil => simpa [Modules.insertBy] using h
+  | cons y ys ih =>
+    simp only [Modules.insertBy] at h
+    split at h
+    · rcases List.mem_cons.mp h with eq | tail
+      · rw [eq]
+        exact .inr List.mem_cons_self
+      · rcases ih tail with eq | inner
+        · exact .inl eq
+        · exact .inr (List.mem_cons_of_mem _ inner)
+    · rcases List.mem_cons.mp h with eq | tail
+      · exact .inl eq
+      · exact .inr tail
+
+private theorem mem_sortBy {α : Type} {lt : α → α → Bool} {x : α} {l : List α}
+    (h : x ∈ Modules.sortBy lt l) : x ∈ l := by
+  induction l with
+  | nil => simp [Modules.sortBy] at h
+  | cons a l ih =>
+    simp only [Modules.sortBy, List.foldr_cons] at h
+    rcases mem_insertBy h with eq | rest
+    · rw [eq]
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih rest)
+
+/-- A registered module's one interface record is `module.wfm`. -/
+private theorem interfaceRecord {m : ModId} {f : FileId} (graph : p.isBundleModule m = false)
+    (hf : f ∈ p.recordsOf m) (iface : Modules.isInterface f = true) : f = m.interfaceFile := by
+  simp only [Modules.Program.recordsOf, graph, Bool.false_eq_true, ↓reduceIte] at hf
+  rcases List.mem_append.mp hf with first | impl
+  · split at first
+    · exact List.mem_singleton.mp first
+    · cases first
+  · obtain ⟨n, hn, rfl⟩ := List.mem_map.mp impl
+    have wf := (List.mem_filter.mp (mem_sortBy hn)).2
+    have name : n = "module.wfm" := by simpa [Modules.isInterface] using iface
+    rw [name] at wf
+    exact absurd wf (by decide +kernel)
+
+private theorem moduleDecls_mem {m : ModId} {f : FileId} {d : DeclView} (h : (f, d) ∈ moduleDecls p m) :
+    f ∈ p.recordsOf m ∧ d ∈ (p.view f).decls := by
+  obtain ⟨g, hg, inner⟩ := List.mem_flatMap.mp h
+  obtain ⟨e, he, eq⟩ := List.mem_map.mp inner
+  simp only [Prod.mk.injEq] at eq
+  obtain ⟨rfl, rfl⟩ := eq
+  exact ⟨hg, he⟩
+
+private theorem func_kind {k : Modules.DeclKind} (h : (k == .func) = true) : k = .func := by
+  cases k <;> first | rfl | cases h
+
+/-- MOD-7 holds of the source records of an accepted unit's module. -/
+private theorem moduleForms {sel : Modules.Select} {u : Modules.BoundUnit} (pass : ModulesPass pr l3 sel p u)
+    {m : ModId} (hm : m ∈ p.unitModules) : Modules.mod7 p m = [] := by
+  have reports := moduleReportSources pr l3 sel p u pass
+  have all := cleanJudgments (u := u) pass.raw.selects pass.raw.verdict m (reports m hm).1
+  have forms : Modules.mod7 (p.typed pr l3) m = [] :=
+    all Modules.mod7Judgment (List.mem_append_left _ (by simp [Modules.chapter5Judgments]))
+  rwa [← ReportModules.mod7, roundTrip pr l3 p pass.source] at forms
+
+/-- An interface record's function item writes no body [MOD-7]. -/
+private theorem interfaceBodiless {m : ModId} {fi : FileId} {dI : DeclView}
+    (forms : Modules.mod7 p m = []) (hf : fi ∈ p.recordsOf m) (iface : p.isInterfaceOf m fi = true)
+    (hd : dI ∈ (p.view fi).decls) (func : dI.kind = .func) : dI.body = false := by
+  have quiet := List.filterMap_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp forms fi hf) dI
+    (List.mem_filter.mpr ⟨hd, by rw [func]; rfl⟩)
+  simp only [iface, ↓reduceIte] at quiet
+  cases h : dI.body
+  · rfl
+  · simp [h] at quiet
+
+/-- MOD-15 compares an interface declaration with the definition
+`definitionOf` finds, its first: it reports every later one. -/
+private theorem definitionHeader {m n : ModId} {f : FileId} {d dI : DeclView}
+    (graph : p.isBundleModule m = false) (clean : Modules.mod15 pr p m = [])
+    (listed : dI ∈ (p.view m.interfaceFile).decls) (func : dI.kind = .func)
+    (found : Modules.definitionOf p (.decl m dI.name) = some (n, f, d)) :
+    Modules.normalize (Modules.identity pr p m m.interfaceFile) dI.header =
+      Modules.normalize (Modules.identity pr p m f) d.header := by
+  obtain ⟨_, hf, hd, name, kind, body⟩ := definitionRecord found
+  let defs := (p.implRecords m).flatMap fun file =>
+    ((p.view file).decls.filter fun x => x.kind == .func && x.body).map (file, ·)
+  have member : (f, d) ∈ defs.filter (·.2.name == dI.name) := by
+    apply List.mem_filter.mpr
+    refine ⟨List.mem_flatMap.mpr ⟨f, hf, List.mem_map.mpr ⟨d, List.mem_filter.mpr ⟨hd, ?_⟩, rfl⟩⟩, ?_⟩
+    · rw [kind, body]
+      rfl
+    · exact beq_iff_eq.mpr name
+  simp only [Modules.mod15, graph, Bool.false_eq_true, ↓reduceIte] at clean
+  have checked := List.flatMap_eq_nil_iff.mp clean dI (List.mem_filter.mpr ⟨listed, by rw [func]; rfl⟩)
+  cases bodies : defs.filter (·.2.name == dI.name) with
+  | nil =>
+    rw [bodies] at member
+    contradiction
+  | cons first more =>
+    rw [bodies] at member
+    unfold defs at bodies
+    simp only [bodies] at checked
+    obtain ⟨same, rest⟩ := List.append_eq_nil_iff.mp checked
+    obtain rfl := List.map_eq_nil_iff.mp rest
+    have firstEq := List.mem_singleton.mp member
+    subst first
+    split at same
+    · rename_i agree
+      exact of_decide_eq_true agree
+    · contradiction
+
+/-- (a) The scope a caller reads for a defined function and the scope of
+its definition: one declaration, or the module's interface declaration,
+which writes no body, and the definition MOD-15 compares with it. -/
+theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : ModulesPass pr l3 sel p u)
+    (clean : ∀ m ∈ p.unitModules, Modules.mod15 pr p m = [])
+    {r : DeclRef} {sc sb : NameScope} (scope : ScopeOf pr l3 p r sc) (defined : Defined pr l3 p r sc)
+    (hb : boundaryScope pr l3 p r = some sb) :
+    ∃ m ∈ p.unitModules, ∃ f d fi dI, sc = NameScope.of pr l3 p m f d ∧ sb = NameScope.of pr l3 p m fi dI ∧
+      (f, d) ∈ moduleDecls p m ∧ (fi, dI) ∈ moduleDecls p m ∧ d.kind = .func ∧ d.body = true ∧
+      dI.kind = .func ∧ dI.name = d.name ∧
+      ((fi, dI) = (f, d) ∨
+        (fi = m.interfaceFile ∧ p.isBundleModule m = false ∧ dI.body = false ∧
+          Modules.normalize (Modules.identity pr p m fi) dI.header =
+            Modules.normalize (Modules.identity pr p m f) d.header)) := by
+  obtain ⟨m, hm, f₀, d₀, _, _, rfl, -⟩ := scope
+  obtain ⟨n, f, d, found, rfl⟩ := defined
+  obtain ⟨nm, hf, hd, name, kind, body⟩ := definitionRecord found
+  cases nm
+  have hb' : ((Modules.inventory p m).find? fun x => x.2.name == d₀.name && x.2.kind == .func).bind
+      (fun x => some (NameScope.of pr l3 p m x.1 x.2)) = some sb := hb
+  cases hfind : (Modules.inventory p m).find? (fun x => x.2.name == d₀.name && x.2.kind == .func) with
+  | none =>
+    rw [hfind] at hb'
+    cases hb'
+  | some x =>
+    rw [hfind] at hb'
+    obtain ⟨fi, dI⟩ := x
+    have sbEq : sb = NameScope.of pr l3 p m fi dI := (Option.some.inj hb').symm
+    have listedB := List.mem_of_find?_eq_some hfind
+    have props := List.find?_some hfind
+    simp only [Bool.and_eq_true] at props
+    have nameB : dI.name = d₀.name := beq_iff_eq.mp props.1
+    have kindB : dI.kind = .func := func_kind props.2
+    have inv := (inventorySources.2 pr l3 sel p u pass).2.2.2 m hm
+    have once := inventoryConditionsGiveOnce pr l3 p m inv.1
+    have memD : (f, d) ∈ moduleDecls p m :=
+      List.mem_flatMap.mpr ⟨f, (List.mem_filter.mp hf).1, List.mem_map.mpr ⟨d, hd, rfl⟩⟩
+    have memB : (fi, dI) ∈ moduleDecls p m := by
+      have filtered := listedB
+      unfold Modules.inventory at filtered
+      exact (List.mem_filter.mp filtered).1
+    refine ⟨m, hm, f, d, fi, dI, rfl, sbEq, memD, memB, kind, body, kindB, nameB.trans name.symm, ?_⟩
+    by_cases side : Modules.isInterface fi = true ∧ p.isBundleModule m = false
+    · obtain ⟨iface, graph⟩ := side
+      obtain ⟨fiRec, hdI⟩ := moduleDecls_mem memB
+      have fiEq := interfaceRecord graph fiRec iface
+      subst fiEq
+      have bodyless := interfaceBodiless (moduleForms pass hm) fiRec
+        (by simp [Modules.Program.isInterfaceOf, iface, graph]) hdI kindB
+      refine .inr ⟨rfl, graph, bodyless, ?_⟩
+      have found' : Modules.definitionOf p (.decl m dI.name) = some (m, f, d) := by
+        rw [nameB]
+        exact found
+      exact definitionHeader graph (clean m hm) hdI kindB found'
+    · left
+      have dInv : (f, d) ∈ Modules.inventory p m := by
+        apply List.mem_filter.mpr
+        refine ⟨memD, ?_⟩
+        show (Modules.isInterface f || p.isBundleModule m || d.kind != .func ||
+          !(((moduleDecls p m).filter fun x =>
+              Modules.isInterface x.1 && !p.isBundleModule m && x.2.kind == .func).any
+            fun y => y.2.name == d.name)) = true
+        cases hdecl : ((moduleDecls p m).filter fun x =>
+            Modules.isInterface x.1 && !p.isBundleModule m && x.2.kind == .func).any fun y => y.2.name == d.name
+        · simp
+        · exfalso
+          obtain ⟨y, hy, yname⟩ := List.any_eq_true.mp hdecl
+          obtain ⟨ymem, yprops⟩ := List.mem_filter.mp hy
+          simp only [Bool.and_eq_true] at yprops
+          obtain ⟨⟨yiface, ygraph⟩, ykind⟩ := yprops
+          have graph : p.isBundleModule m = false := by simpa using ygraph
+          have yInv : y ∈ Modules.inventory p m := by
+            apply List.mem_filter.mpr
+            refine ⟨ymem, ?_⟩
+            simp [yiface]
+          have nameEq : y.2.name = dI.name := by rw [beq_iff_eq.mp yname, nameB, name]
+          have domEq : y.2.kind.domain = dI.kind.domain := by rw [func_kind ykind, kindB]
+          have same := once y yInv (fi, dI) listedB nameEq domEq
+          subst same
+          exact side ⟨yiface, graph⟩
+      have nameEq : dI.name = d.name := nameB.trans name.symm
+      have domEq : dI.kind.domain = d.kind.domain := by rw [kindB, kind]
+      exact once (fi, dI) listedB (f, d) dInv nameEq domEq
+
+end L3
+end Kernel

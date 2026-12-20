@@ -524,6 +524,7 @@ import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
+import Whitefoot.TypeProof.BoundaryConsts
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
