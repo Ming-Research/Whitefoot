@@ -87,12 +87,14 @@ fn owned_element_assignments_release_displaced_boxes_at_commit_and_scope_exit() 
 
 #[test]
 fn recursive_waiting_calls_return_to_the_initial_heap_reading() {
+    // The second call reuses the spare left by the first. Both leave the
+    // caller's live arena at its original heap reading.
     let program = build_program(&compile_program("memory_frame_spare.wf"));
     let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
     assert_eq!(
         output.status.code(),
         Some(0),
-        "status 8 identifies an 8192-byte first increase and zero second increase: {output:?}"
+        "status 1: wrong return value; 2: heap changed after first call; 3: after second: {output:?}"
     );
 }
 

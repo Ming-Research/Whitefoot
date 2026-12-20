@@ -1040,7 +1040,8 @@ static wf_pool_block *wf_pool_released[WF_POOL_CLASSES];
 static unsigned char *wf_pool_cursor;
 static size_t wf_pool_remaining;
 static atomic_flag wf_pool_lock = ATOMIC_FLAG_INIT;
-/* The pool's granted total.  Only a holder of the pool lock changes it, with
+/* The pool's granted total apart from frame chunks, which are metered when
+ * they enter and leave an arena. Only a holder of the pool lock changes it, with
  * a relaxed load and store and no read-modify-write; it is atomic, and padded
  * to a cache line of its own, so that a heap reading loads it without taking
  * the lock and a reading on every driver writes no shared line. */
@@ -1119,15 +1120,21 @@ static void wf_pool_retire_region(void) {
 /* A block of at least `bytes`; its whole size is stored in `granted`. */
 static void *wf_pool_take_locked(size_t bytes, size_t *granted);
 
-static void *wf_pool_take(size_t bytes, size_t *granted) {
+static void *wf_pool_take_block(size_t bytes, size_t *granted, int counted) {
     void *block;
     wf_spin_lock(&wf_pool_lock);
     block = wf_pool_take_locked(bytes, granted);
-    atomic_store_explicit(&wf_pool_live_bytes.bytes,
-        atomic_load_explicit(&wf_pool_live_bytes.bytes, memory_order_relaxed) + (int64_t)*granted,
-        memory_order_relaxed);
+    if (counted) {
+        atomic_store_explicit(&wf_pool_live_bytes.bytes,
+            atomic_load_explicit(&wf_pool_live_bytes.bytes, memory_order_relaxed) + (int64_t)*granted,
+            memory_order_relaxed);
+    }
     wf_spin_unlock(&wf_pool_lock);
     return block;
+}
+
+static void *wf_pool_take(size_t bytes, size_t *granted) {
+    return wf_pool_take_block(bytes, granted, 1);
 }
 
 /* The whole size of the block a request of `bytes` is granted. */
@@ -1178,16 +1185,18 @@ static void *wf_pool_take_locked(size_t bytes, size_t *granted) {
     return block;
 }
 
-static void wf_pool_give(void *block, size_t granted) {
+static void wf_pool_give_block(void *block, size_t granted, int counted) {
     wf_pool_block *released;
     unsigned index;
     if (block == NULL) {
         return;
     }
     wf_spin_lock(&wf_pool_lock);
-    atomic_store_explicit(&wf_pool_live_bytes.bytes,
-        atomic_load_explicit(&wf_pool_live_bytes.bytes, memory_order_relaxed) - (int64_t)granted,
-        memory_order_relaxed);
+    if (counted) {
+        atomic_store_explicit(&wf_pool_live_bytes.bytes,
+            atomic_load_explicit(&wf_pool_live_bytes.bytes, memory_order_relaxed) - (int64_t)granted,
+            memory_order_relaxed);
+    }
     if (granted > WF_POOL_LARGEST) {
         wf_spin_unlock(&wf_pool_lock);
         wf_pool_host_release(block, granted);
@@ -1198,6 +1207,10 @@ static void wf_pool_give(void *block, size_t granted) {
     released->next = wf_pool_released[index];
     wf_pool_released[index] = released;
     wf_spin_unlock(&wf_pool_lock);
+}
+
+static void wf_pool_give(void *block, size_t granted) {
+    wf_pool_give_block(block, granted, 1);
 }
 
 /* One chunk of a context's frame arena.  Frames are allocated and released
@@ -2621,6 +2634,10 @@ static int wf_context_harvest(wf_driver *driver) {
     return moved;
 }
 
+static size_t wf_context_chunk_granted(const wf_context_chunk *chunk) {
+    return WF_CONTEXT_CHUNK_HEADER + chunk->capacity;
+}
+
 static void *wf_context_allocate(wf_context *context, uint64_t bytes) {
     wf_context_chunk *chunk = context->arena;
     size_t rounded;
@@ -2635,20 +2652,20 @@ static void *wf_context_allocate(wf_context *context, uint64_t bytes) {
         if (chunk == NULL && rounded <= WF_CONTEXT_FIRST_CHUNK - WF_CONTEXT_CHUNK_HEADER) {
             wanted = WF_CONTEXT_FIRST_CHUNK - WF_CONTEXT_CHUNK_HEADER;
         }
-        if (fresh != NULL && fresh->capacity >= rounded) {
-            context->spare = NULL;
-        } else {
+        context->spare = NULL;
+        if (fresh == NULL || fresh->capacity < rounded) {
             size_t granted;
             if (fresh != NULL) {
-                wf_pool_give(fresh, WF_CONTEXT_CHUNK_HEADER + fresh->capacity);
+                wf_pool_give_block(fresh, wf_context_chunk_granted(fresh), 0);
             }
-            context->spare = NULL;
-            fresh = (wf_context_chunk *)wf_pool_take(WF_CONTEXT_CHUNK_HEADER + wanted, &granted);
+            fresh = (wf_context_chunk *)wf_pool_take_block(WF_CONTEXT_CHUNK_HEADER + wanted, &granted, 0);
             fresh->capacity = granted - WF_CONTEXT_CHUNK_HEADER;
         }
         fresh->used = 0;
         fresh->previous = chunk;
         context->arena = fresh;
+        /* Count a frame chunk only while it belongs to the active arena. */
+        wf__heap_change((int64_t)wf_context_chunk_granted(fresh));
         chunk = fresh;
     }
     frame = (unsigned char *)chunk + WF_CONTEXT_CHUNK_HEADER + chunk->used;
@@ -2670,20 +2687,23 @@ static void wf_context_release(wf_context *context, void *frame) {
     if (chunk->used == 0 && chunk->previous != NULL) {
         context->arena = chunk->previous;
         if (context->spare != NULL) {
-            wf_pool_give(context->spare, WF_CONTEXT_CHUNK_HEADER + context->spare->capacity);
+            wf_pool_give_block(context->spare, wf_context_chunk_granted(context->spare), 0);
         }
         context->spare = chunk;
+        wf__heap_change(-(int64_t)wf_context_chunk_granted(chunk));
     }
 }
 
 static void wf_context_release_arena(wf_context *context) {
     while (context->arena != NULL) {
-        wf_context_chunk *previous = context->arena->previous;
-        wf_pool_give(context->arena, WF_CONTEXT_CHUNK_HEADER + context->arena->capacity);
-        context->arena = previous;
+        wf_context_chunk *chunk = context->arena;
+        size_t granted = wf_context_chunk_granted(chunk);
+        context->arena = chunk->previous;
+        wf__heap_change(-(int64_t)granted);
+        wf_pool_give_block(chunk, granted, 0);
     }
     if (context->spare != NULL) {
-        wf_pool_give(context->spare, WF_CONTEXT_CHUNK_HEADER + context->spare->capacity);
+        wf_pool_give_block(context->spare, wf_context_chunk_granted(context->spare), 0);
     }
     context->spare = NULL;
 }
