@@ -2446,7 +2446,8 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
           reads.filter (RefRead.selected (selection.origin v.took) v memo) := by
         apply List.filter_congr
         intro r hr
-        have hc : condNamesJoin r.target.cond j = false := List.any_eq_false.1 hreads r hr
+        have hc : condNamesJoin r.target.cond j = false := by
+          simpa using List.any_eq_false.1 hreads r hr
         simp only [RefRead.selected, RefTarget.selected, hsource, holds_retook v j k r.target.cond hc]
       simp only [nodeContent, hs]
     | ref ts =>
