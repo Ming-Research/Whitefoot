@@ -1295,5 +1295,44 @@ theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells 
   rw [hsel, boundedAt_same h hw]
   exact Bool.and_eq_true_iff.mpr ⟨hls, hbd⟩
 
+/-! ## The valuation a frame has after a step -/
+
+/-- The answer of the locations of a holder, under the valuation the frame has
+after a step, in a store that agrees on `Z`: each valid holder of the frame
+keeps the value of its symbols or, where the loop head rebinds it, still has
+a valuation selecting what it holds (`CapturesCarried`). -/
+theorem hloc_of_carried (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val val' : Valuation}
+    {act : ActId} (hact : ∀ n, Z (.binding act n)) {rebound : List String} {a : AState Ty}
+    (hcarry : CapturesCarried tc rebound a val val' s' act)
+    (hholder : ∀ g ∈ a.holders, g.invalid = none → NamedIn Z s act g.name) :
+    ∀ g ∈ a.holders, g.invalid = none → ∀ held ts,
+      s.root? (.binding act g.name) = some held → held.targets = some ts →
+      g.targets.any (fun l => locHolds tc val s act l ts held.base) = true →
+      g.targets.any (fun l => locHolds tc val' s' act l ts held.base) = true := by
+  intro g hg hinv held ts hr ht hany
+  have hh : HeldIn Z held := hholder g hg hinv held hr
+  have hts := heldIn_targets hh ht
+  have hb := heldIn_base hh
+  have hne := held_ne ht
+  obtain ⟨l0, hl0, hl0'⟩ := List.any_eq_true.mp hany
+  have hl1 : locHolds tc val s' act l0 ts held.base = true :=
+    locHolds_local hf h hact l0 hts hb hne hl0'
+  by_cases hrb : g.name ∈ rebound
+  · have hsel : holderSelected tc val s' act g = true := by
+      unfold holderSelected
+      rw [h.root _ (hact g.name), hr]
+      simp only [ht]
+      exact List.any_eq_true.mpr ⟨l0, hl0, hl1⟩
+    have hsel' := (hcarry g hg hinv).1 hrb ⟨val, hsel⟩
+    unfold holderSelected at hsel'
+    rw [h.root _ (hact g.name), hr] at hsel'
+    simp only [ht] at hsel'
+    exact hsel'
+  · have hv := (hcarry g hg hinv).2 hrb
+    refine List.any_eq_true.mpr ⟨l0, hl0, ?_⟩
+    rw [← locHolds_congr l0 ts held.base
+      (fun i hi => (hv l0 hl0 i (Loc.mem_syms_of_known hi)).symm)]
+    exact hl1
+
 end StrandLocal
 end Kernel
