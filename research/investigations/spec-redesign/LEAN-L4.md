@@ -1662,6 +1662,14 @@ row and in an exit walk respectively.
   handles after it, with those its control carries, are those before it, as
   a multiset, counted by `Held.handleList`), and an owned value it leaves in a
   temporary its node releases fits that release's type.
+  For a consuming arm or destructuring, the proof can read `callsTyped_at`
+  at the event to recover distinct binder indices, their types and the
+  covered fields as the complement of the bound fields. L3's typing relates
+  the fields checked by L2's [GRAM-8] judgment to these indices [OWN-13].
+  The L2 construct-row correspondence must show that the lowered cover list
+  writes each omitted field once and that each write carries the value at
+  its index. `releaseEventsFormed` separately checks for distinct indices
+  in the release inputs.
 - `ExitsWalkTheirType`: a scope exit's `k`th release carries the derived walk
   of its node's `k`th release's type, as a function, and that walk ends
   exactly the handles of the value it meets, the value its place holds after
@@ -2899,10 +2907,10 @@ from the extended `RowPrefixReferences`. Then, beside each other, 4b proves
   `writeAroundPrepare false`'s function 1 node 1, and `RowEntryHolder`'s check
   refuses `bindAfterPop 0`'s node 1 once its output state is given a valid
   holder that no event binds. No accepted run reports any (`unclean`).
-- Item 1013 (part 4b) merged before this part: it proves `RowOwnersLive`,
-  and its node form (`temporariesTyped`) refuses `structArm`'s node (0, 1)
-  and `missingStructField`'s as well. Correction 1's typing refuses both
-  programs too (`onlyNodeFormation` with `["callsTyped"]`).
+- Item 1013 (part 4b) merged before this part. It proved `RowOwnersLive`,
+  and its node form (`temporariesTyped`) refused the node (0, 1) of both
+  `structArm` and `missingStructField`. Correction 1's typing also
+  refused both programs.
 - Item 927 merged before this part too, with `rebindAtCapture false false`
   and `checkRepeatedCapture` meeting the program premises ("One self-tail
   capture per node" below). Correction 2 refuses their node (1, 4), a
@@ -2952,6 +2960,30 @@ back through the events. Invalidation preserves its full description if
 it stays valid, scope exit only removes holders, and a binding of a
 different name cannot have introduced it. This gives the same holder,
 including its targets, in the entry state.
+
+### Covered field types and reference-arm variants (#1523)
+
+For an owned selection or destructuring, `writes_owned` reads the covered
+field's type from `callsTyped_at` through `armFieldsTyped`. Membership in
+the cover list gives a bound in the very field list `coveredTypes` uses
+for `evTempReleases`. `structArm` and `missingStructField` isolate event
+typing from node formation. Node formation still checks the type of an
+assignment's displaced value. In `displacedUndeclared`, layout typing has
+no type for the root, and evaluation stops at the first assignment before
+the edit checker can run. `stepRealizesAt` accepts that stuck row, so the
+edit checker cannot supply the formation premise.
+
+For reference arms, L3's `matchTy` resolves the header with `armVariant?`
+against the scrutinee's enum before reading its binders [GRAM-12, TYPE-6].
+The source-to-event correspondence in #762 needs to preserve that resolved
+variant's ordinal. The L4 event graph presently checks the ordinal through
+each binder's `stepTy`, and `callsTyped` adds checks on the reference path.
+An empty binder list leaves the variant ordinal unchecked in that graph.
+In the `referenceArm` fixtures, `E` has two variants. The binderless arm
+with ordinal 2 meets the same program and row checks as ordinal 0. The
+fixture supplies the arm's reference read explicitly because `evRow`
+cannot execute `selectRef`. The same invalid ordinal with a payload
+binder fails `evTyped` and `callsTyped`.
 
 ### Block D's entries after a row (#1517)
 
@@ -3627,10 +3659,10 @@ loop head holds a rebound variable's cover with no suffix (`Loc.atHeader`,
 `fedce8e93`) [REF-1]. On `8fc5fbab6`
 ([`proof` run 50484529935](https://github.com/Ming-Research/Whitefoot/actions/runs/50484529935))
 `displacedField` declared `u64` misses `callsTyped`, its step does not
-realize (0, 0), and it still has the unformed node (0, 0). So only the
-covered fields of `structArm` and `missingStructField` lack a type that
-node formation alone refuses. `coverWritesBinding`'s exchange does not
-realize (0, 4), since `pair` is no place `r^` selects. In `staleWrite`
+realize (0, 0), and it still has the unformed node (0, 0). On that revision,
+node formation also refused the untyped covers of `structArm` and
+`missingStructField`. `coverWritesBinding`'s exchange does not realize
+(0, 4), since `pair` is no place `r^` selects. In `staleWrite`
 with both variant facts the second header holds `x` as the cover `e.**`.
 The write through `x^` then ends `q`'s validity. The formation through
 `q` at node 7 is refused, and `x` comes back from the backedge invalid

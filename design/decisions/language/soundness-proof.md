@@ -570,7 +570,7 @@ L4 takes agreement with the creation at begin and state fit at guard evaluation 
 - rejected: an agent proposed proving preservation through creation, calls, moves, edits and handback before the binding proofs; the architect rejected it for the owner, because those proofs can proceed with explicit premises that each instance checks while the general derivation remains separate.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
-Part L4's program form requires a type for each covered field a consuming arm or destructuring sets aside and for each old value an assignment displaces after evaluating its right side.
+Part L4's program form checks the type of an old value displaced after the right side; event typing checks the types of fields covered by a consuming arm or destructuring.
 - rejected: an agent proposed checking only temporary writes that actually carry release work during execution; the architect rejected it for the owner, because this would track each write and could leave the graph without the type needed to derive its release.
 
 ### decision l4-checks-primitive-destinations-before-overwrite
