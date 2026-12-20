@@ -191,6 +191,25 @@ theorem Machine.lastReturn_cases (m : Machine P) (s : StrandId) (act : ActId) :
   · exact .inl ⟨h, Machine.lastReturn_first h⟩
   · exact .inr ⟨h, Machine.lastReturn_replaced h⟩
 
+/-- A last return changes no strand before the strand is marked completed. -/
+theorem Machine.lastReturn_strands (m : Machine P) (s : StrandId) (act : ActId) :
+    (m.lastReturn s act).strands = m.strands := by
+  rcases Machine.lastReturn_cases m s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  show (m.emit s (activationEnd m act)).strands = m.strands
+  unfold Machine.emit
+  split <;> rfl
+
+/-- A last return's store: the activation's bindings are gone where a
+self-tail transfer began it. -/
+theorem Machine.lastReturn_store (m : Machine P) (s : StrandId) (act : ActId) :
+    (m.lastReturn s act).store = if act = (s, 0) then m.store else m.store.dropActivation act := by
+  by_cases h : act = (s, 0)
+  · rw [Machine.lastReturn_first h, if_pos h]
+  · rw [Machine.lastReturn_replaced h, if_neg h, Machine.dropActivation_store]
+    congr 1
+    unfold Machine.emit
+    split <;> rfl
+
 /-- The values of an activation's bindings that the program holds: every
 binding but the copies `copies`, those of the cells an overlapped member
 accumulates. A copy records the member's contributions for the join, for a
