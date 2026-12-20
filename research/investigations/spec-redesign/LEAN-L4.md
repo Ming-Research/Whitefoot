@@ -6631,11 +6631,10 @@ with the incoming label. Every forward edge from such a node contributes
 a label at its destination. The missing case is a backedge whose
 source has a label but whose head has none.
 
-**Selected in #1071, `atomic-backedge` version 1, option 1.** For a
-body containing any atomic begin or end, require at every
-unlabelled head that all its backedge sources be unlabelled. An end alone
-must trigger the check. This adds an edge comparison to the existing
-pass. Prove by induction from node 0 that all reached points in these
+**Selected in #1071, `atomic-backedge` version 1, option 1.** In a body
+containing any atomic begin or end, each backedge from a labelled source
+must reach a labelled head. An end alone must trigger the check.
+Prove by induction from node 0 that all reached points in these
 bodies have labels, including resumes, and that an end closes exactly
 the statement of this activation [SHARE-2, SHARE-3]. Treat bodies
 with neither event as preserving the enclosing statement. The isolated
@@ -6648,6 +6647,28 @@ would be harmless. Propagating labels over all edges to a fixed point
 could keep those graphs at the cost of another traversal and proof
 of convergence. Checking just the end's spelling cannot identify the
 activation that owns the open statement.
+
+**Checking at the source.** By inspection, `backPreds b h` in
+`References.lean` scans every node index for each head `h`. Each node
+has at most one backedge. Keep the existing forward checks and use the
+successful `openAfter` result at each labelled source to check its own
+backedge directly. Determine once per body whether it has either atomic
+event. The comparison below is equivalent to the selected rule for
+graphs satisfying `Body.edgesFormed`, which bounds each head by its
+source index.
+
+| Source | Head | Obligation |
+| --- | --- | --- |
+| Unlabelled | Either | None, as in the first disjunct of `leaves` |
+| Labelled | Labelled | The source's output equals the head's input, the existing comparison |
+| Labelled | Unlabelled | Accept this edge only in a body with neither atomic event |
+
+A labelled source must still have a successful output even without a
+backedge. A label saying no statement is open counts as a label. This
+gives the edge fact needed by part 2 without collecting the incoming
+backedges again. The earlier runs tested the destination formulation.
+The source formulation still needs the same controls and a disagreement
+at a labelled head. No build speedup has been measured.
 
 ### The five parts of the scope exit work
 
