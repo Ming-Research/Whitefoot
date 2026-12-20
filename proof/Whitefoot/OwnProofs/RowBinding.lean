@@ -1267,8 +1267,10 @@ theorem boundary_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
     | cons b xs ih =>
       by_cases hn : name = b.name
       · simp [hn]
-      · exact List.mem_cons_of_mem _ (ih (by
-          simpa [List.lookup, hn, Ne.symm hn] using found))
+      · have miss : (name == b.name) = false :=
+          Bool.eq_false_iff.mpr (fun eq => hn (beq_iff_eq.mp eq))
+        simp only [List.map_cons, List.lookup, miss] at found
+        exact List.mem_cons_of_mem _ (ih found)
   have written : name ∈ d.node.evs.flatMap Ev.boundRefs := by
     have mem := occurs (d.captures pre).rev missing
     have names := nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre
