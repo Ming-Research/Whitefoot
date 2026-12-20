@@ -483,7 +483,10 @@ ScopeExitRecords L4 open
 TransferRecords L4 open
 PendingHeadOrigin L4 open
 
-# #1071 OwnProofs/Exits.lean
+# #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean
+AtomicStackHolds L4 open
+StateRootsHeld L4 open
+OtherExitStacksAgree L4 open
 ScopeExitStepAgrees L4 open
 
 # #1072 OwnProofs/Owed.lean

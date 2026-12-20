@@ -6365,8 +6365,9 @@ give no equality on a later value.
 
 After #818's corrections, #926 proves `EdgeKeepsAgreement` and
 `StartAgrees` in `OwnProofs/Joins.lean`. For the two step theorems the
-architect chose four parts for the owner (#927, `split`, option 1).
-The four parts under `OwnProofs/` share the following interface.
+architect originally chose four parts for the owner (#927, `split`, option 1).
+Splitting the third into five brings the total to eight. The four
+groups under `OwnProofs/` share the following interface.
 
 1. #927 supplies the shared corrections and counterexamples and writes
    the statements in `ExitFacts.lean`. They describe which roots the surviving
@@ -6624,9 +6625,9 @@ keeps the parent holding and the child's guard cannot take effect then.
 **By inspection and the executable comparisons.** In `Realizes.lean`,
 `Body.opensOnEntry` uses only forward predecessors. For node 1 the
 outer option is absent. This differs from a reached node with no open
-statement. `Body.atomicsClosed` currently skips the absent case, even
-the backedge from the labelled node 3. The existing check at labelled
-nodes compares incoming edges and checks that the events can execute
+statement. At `11565bdc0`, `Body.atomicsClosed` skipped the absent case,
+including the backedge from the labelled node 3. The check at labelled
+nodes compared incoming edges and checked that the events could execute
 with the incoming label. Every forward edge from such a node contributes
 a label at its destination. The missing case is a backedge whose
 source has a label but whose head has none.
@@ -6638,7 +6639,7 @@ Prove by induction from node 0 that all reached points in these
 bodies have labels, including resumes, and that an end closes exactly
 the statement of this activation [SHARE-2, SHARE-3]. Treat bodies
 with neither event as preserving the enclosing statement. The isolated
-comparison `labelledBackedges` rejects `skippedEnd` and allows its
+comparison `labelledBackedges` at `11565bdc0` rejects `skippedEnd` and allows its
 unreachable version, the first concurrent case, a loop in a statement
 and a statement in a loop. It also rejects `ordinary` if applied to
 every body, hence the restriction to bodies with either event. This leaves
@@ -6650,10 +6651,10 @@ activation that owns the open statement.
 
 **Checking at the source.** By inspection, `backPreds b h` in
 `References.lean` scans every node index for each head `h`. Each node
-has at most one backedge. Keep the existing forward checks and use the
-successful `openAfter` result at each labelled source to check its own
-backedge directly. Determine once per body whether it has either atomic
-event. The comparison below is equivalent to the selected rule for
+has at most one backedge. `Body.atomicsClosed` keeps the forward checks
+and uses the successful `openAfter` result at each labelled source to check
+its own backedge directly. `Body.hasAtomic` determines once per body whether
+it has either atomic event. The comparison below is equivalent to the selected rule for
 graphs satisfying `Body.edgesFormed`, which bounds each head by its
 source index.
 
@@ -6665,26 +6666,37 @@ source index.
 
 A labelled source must still have a successful output even without a
 backedge. A label saying no statement is open counts as a label. This
-gives the edge fact needed by part 2 without collecting the incoming
-backedges again. The earlier runs tested the destination formulation.
-The source formulation still needs the same controls and a disagreement
-at a labelled head. No build speedup has been measured.
+gives `Body.openAfter_backedge` in `OwnProofs/ExitStacks.lean` for part 2
+without collecting the incoming backedges again.
+
+The [old check](https://github.com/Ming-Research/Whitefoot/actions/runs/50591664242/job/156106730177)
+at `800783cc6` failed the rejection checks for the end alone, the begin
+alone and both pairs of interference graphs. It also disagreed with
+the destination formulation. The [source check](https://github.com/Ming-Research/Whitefoot/actions/runs/50592330299/job/156108785453)
+at `13094ba98` passed those checks and the comparison on those two
+single-event cases, the ordinary and unreachable controls, an unlabelled
+source with a labelled head, an unmatched end with no backedge,
+`openOnBackedge`, `firstAtomic`, `statementInLoop` and
+`branchAndLoopInBlock`. The temporary `destinationClosed` comparison
+is preserved at that commit. The maintained fixtures check the expected
+verdicts and the raw executions independently. The wide cached build
+took 478.339 s against 205 s on that run. No build speedup was measured.
 
 ### The five parts of the scope exit work
 
 The architect selected option 1 of #1071's `split` version 2. Part 1
 merges first. Parts 2 to 5 can then proceed in parallel, using each
-other's statements as premises. The following names for the three new
-statements are proposed. The two negations above establish the need for
-correction. None of the four positive results follows from those runs.
+other's statements as premises. The two negations above establish the
+need for correction. None of the four positive results follows from
+those runs.
 
-1. **Shared correction and statements (#1071).** Correct the backedge
-   check, keep the failing executions and passing controls, and state
-   the conclusions of parts 2, 3 and 4. The state shape condition belongs
-   to #1516. Leave all three statements and the unchanged
-   `ScopeExitStepAgrees` open in the theorem table. The temporary kernel
-   proofs of negation remain evidence at `11565bdc0` when the regressions
-   switch to checking rejection.
+1. **Shared correction and statements (#1071).** The corrected graph
+   check excludes the unmatched end. `Fixtures/ScopeExitResearch.lean`
+   keeps the raw executions and controls, including the ill-shaped write
+   whose realization check belongs to #1516. The kernel negations at
+   `11565bdc0` depend on the old realization premises. The theorem table
+   leaves the three statements in `OwnProofs/ExitStacks.lean` and the
+   unchanged `ScopeExitStepAgrees` open.
 2. **Holding (`AtomicStackHolds`).** From `Reached` relate open
    statements on each stack to `holding` and show two distinct strands
    cannot hold the same object.
