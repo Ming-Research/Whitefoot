@@ -3,6 +3,8 @@ import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.ModuleVerdicts
 import Whitefoot.TypeProof.ConstSources
 
 /-! # Complete expansion of const applications (L3, piece 14.4.2, #1383)
@@ -893,9 +895,10 @@ private theorem qualified_construction {u : NameUse} (dom : u.domain = .construc
     · exact .inl rfl
     have one : u.domain.qualifiedDomains u.admits = [.typeName] := by rw [dom, adm]; rfl
     rw [one]
-    simp only [List.filterMap_cons, List.filterMap_nil, res, dom, targetClasses, kind, kindClasses]
+    simp only [List.filterMap_cons, List.filterMap_nil, res, dom]
     cases h : (Modules.mod5Path sc.p sc.m sc.f .typeName u.path default).isSome
-    · exact .inr rfl
+    · right
+      simp [targetClasses, kind, kindClasses, DeclClass.domain, List.mergeSort]
     · exact .inl rfl
   rcases either with h | h
   · rw [h] at fail
@@ -932,7 +935,7 @@ private theorem single_construction {n : String} (hs : q.single? = some n)
     simpa using localFree (fun _ => true)
   simp only [lookup, typeCalleeUse, hs, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
     NameScope.candidates, localFree, fromModule, mine]
-  rfl
+  simp [List.mergeSort]
 
 /-- TYPE-6 condition 8 at a bare construction whose nominal name is an
 interface. Retain the alternative of an independent prelude constructor
@@ -957,8 +960,7 @@ theorem interface_construction {pr : Params} {l3 : L3Params} {p : Modules.Progra
   simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at fmt
   have call := List.all_eq_true.mp fmt.2.2.2.2.2.2.2.2.1 (i, c) hc
   have path : SourceRecord.typePath c.callee = true := by
-    simp only [written, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
-      and_assoc] at call
+    simp only [written, Bool.false_eq_true, Bool.and_eq_true, and_assoc] at call
     exact call.1
   have access := Resolution.constructor_access checks hf (src.paths f owner mem) hc path
   obtain ⟨res, kind⟩ := interface_target grp
@@ -999,6 +1001,16 @@ def ParameterHeadExpansions : Prop :=
 
 namespace L3
 open Modules (Params ModId FileId DeclView Site TyW WTok)
+
+/-- Use the original inventory, the argument checks of that program and
+the shape of its own files to recover the written expansions. -/
+theorem ModulesPass.expansionWitnesses {pr : Params} {l3 : L3Params} {sel p u}
+    (pass : ModulesPass pr l3 sel p u) (expand : ArgumentExpansionExists)
+    (resolution : ModuleResolutionSources) {m : ModId} (hm : m ∈ p.unitModules)
+    {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
+    ExpansionWitnesses (NameScope.of pr l3 p m f d) := by
+  have checks := argumentsPass_of_sources moduleReportSources resolution pass
+  exact expand pr l3 p m hm (checks m hm).1 f d hd checks pass.source.shape
 
 /-- Reattach the trailing tokens when exhibiting the actual application.
 The head ordinal counts the entire prefix, including earlier siblings. -/
@@ -1085,6 +1097,22 @@ theorem RootItems.of_list {tok : WTok} (exp : Expands sc pt s ws xs)
     exact items_at_head (ws.flatten.length + 1) exp (by rw [flat]; exact heads.tail)
       each (Nat.lt_succ_self _) pre t k rest (flat.trans eq.2)
       (hit.resolve_right (by rintro ⟨h, _⟩; cases h))
+
+/-- Source shape leaves a destructuring head with zero arguments. The
+same case handles a literal suffix consisting of a single type name. -/
+theorem RootItems.leaf {tok : WTok} (heads : HeadItems sc pt s [tok])
+    (width : itemWidth tok = 0) : RootItems sc pt s [tok] :=
+  .of_list (.nil _ _ _) heads (by simp) (by simp [width, takeItems_zero])
+
+theorem RootItems.literal {text : String} (heads : HeadItems sc pt s w)
+    (shape : SourceRecord.literal text w = true) : RootItems sc pt s w := by
+  unfold SourceRecord.literal at shape
+  split at shape
+  · intro pre t k rest eq
+    cases pre <;> simp at eq
+  · exact .leaf heads rfl
+  · exact .leaf heads rfl
+  · cases shape
 
 /-- The declaration stores a binding's root at its declaration span.
 The judgment of the binding itself uses the argument span. -/

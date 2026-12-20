@@ -2237,8 +2237,10 @@ example : ConstApplication parameterScope 0 0 none (cat 20 30) .typeName (here "
   ⟨_, [], symbolic, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
 
 example : ∃ t a, Kernel.elabTy parameterScope none (cat 20 30) (tyN "T" [symbolic]) = .ok t ∧
-    (∀ id ts cs, t ≠ .named id ts cs) ∧ typePart a = some t :=
-  ⟨.param 0, .typeParam 0, rfl, by intro id ts cs eq; cases eq, rfl⟩
+    (∀ id ts cs, t ≠ .named id ts cs) ∧ typePart a = some t := by
+  refine ⟨.param 0, .typeParam 0, rfl, ⟨?_, rfl⟩⟩
+  intro id ts cs eq
+  cases eq
 
 example : FullArguments.read parameterScope none (cat 20 30) [symbolic] = some [.constant (.param 0)] :=
   (FullArguments.reads.exactly _ _ _ _ _).mpr (.const _ _ _ { left := .name "n" } _ rfl)
@@ -2311,6 +2313,26 @@ private def withFn (header : Sig) (stmts : List StmtW := unitBody) : Program :=
 
 private def pureSig (generics : List Generic) (params results : List Param) : Sig :=
   { generics, params, results, row := [.lit "pure"] }
+
+-- The only actual of f::<4>() is closed. The call follows main's
+-- result type, and f's first generic receives the literal.
+private def closedCall : Kernel.NameScope :=
+  let sig := pureSig [{ name := "k", kind := "const", ty := tyP "u64" }] [] unitResult
+  let f := { fnView "f" sig unitBody (cat 20 30) with generic := true }
+  let c := callW (here "f") (cat 62 70) [] fourItems
+  let d := mainView [stmt (.letE "v" (.call c)) (cat 61 71), exitWith "0" (cat 72 90)] (cat 50 59)
+  Kernel.NameScope.of fixtureParams l3Fixture (constructed [.decl f, .decl d])
+    Kernel.bundleModule constructedFile d
+
+example : ConstApplication closedCall 1 0 (some 0) (cat 62 70) .callable (here "f") fourItems :=
+  ⟨_, [], fourItems.flatten, [], rfl, rfl, rfl, .inl ⟨rfl, rfl⟩⟩
+
+#guard VerdictInputs.sourceRecords closedCall.p && VerdictInputs.judgedClean closedCall.p
+#guard (closedCall.d.constSlots closedCall).map (fun a => (a.root, a.head, a.token, a.position)) ==
+  [(1, 0, 1, 0)]
+#guard match FullArguments.read closedCall (some 0) (cat 62 70) fourItems with
+  | some [.constant (.lit 4)] => true
+  | _ => false
 
 private def cbSig : FnSigW := { params := [{ name := "x", ty := gm }], results := unitResult }
 
