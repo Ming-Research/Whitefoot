@@ -565,6 +565,7 @@ import Whitefoot.TypeProof.InputFound
 import Whitefoot.TypeProof.InputElab
 import Whitefoot.TypeProof.InputScopes
 import Whitefoot.TypeProof.InputFields
+import Whitefoot.TypeProof.InputGroups
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields
