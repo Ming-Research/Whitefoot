@@ -241,6 +241,10 @@ import Whitefoot.ConcurrencyProof.ReplayStorage
 import Whitefoot.ConcurrencyProof.JoinReplay
 import Whitefoot.ConcurrencyProof.JoinStart
 import Whitefoot.ConcurrencyProof.JoinPaths
+import Whitefoot.ConcurrencyProof.JoinChildSources
+import Whitefoot.ConcurrencyProof.JoinChildLocal
+import Whitefoot.ConcurrencyProof.JoinLaunchInputs
+import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.JoinObjects
 import Whitefoot.ConcurrencyProof.ObjectRoots
@@ -371,6 +375,7 @@ import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
+import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
