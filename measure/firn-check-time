@@ -45,8 +45,17 @@ export PATH="$HOME/.cargo/bin:$PATH"
 firn=
 halo=
 snowghost=
+expansion=
 for word in ${MEASURE_ARGUMENTS:-}; do
   case "$word" in
+    generic-expansion=pilot | generic-expansion=probe)
+      if [ "$MEASURE_ARGUMENTS" != "$word" ]; then
+        echo "the expansion pilot takes no other workloads" >&2
+        exit 1
+      fi
+      expansion=$MEASURE_CANDIDATE/research/experiments/generic-expansion
+      expansion_piece=expansion-${word#*=}
+      ;;
     firn) firn=yes ;;
     halo=* | snowghost=*)
       commit=${word#*=}
@@ -65,7 +74,7 @@ for word in ${MEASURE_ARGUMENTS:-}; do
       ;;
   esac
 done
-if [ -z "$firn$halo$snowghost" ]; then
+if [ -z "$firn$halo$snowghost$expansion" ]; then
   firn=yes
 fi
 
@@ -76,6 +85,10 @@ fi
 source_root() {
   local commit url root
   case "$1" in
+    expansion-pilot | expansion-probe)
+      echo "$MEASURE_SCRATCH/source"
+      return
+      ;;
     check)
       python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source firn-test
       return
@@ -108,7 +121,7 @@ source_root() {
 # where EXPECT is not empty, and are written to KEEP, where KEEP is not empty; the
 # wall seconds go to ROWS (`/dev/null` for a trial).
 check_once() {
-  python3 -B - "$1" "$MEASURE_CORE" "$2" "$3" "$MEASURE_SCRATCH" "$4" "$5" "$6" << 'PY'
+  python3 -B - "$1" "$MEASURE_CORE" "$2" "$3" "$MEASURE_SCRATCH" "$4" "$5" "$6" "$expansion" << 'PY'
 import difflib
 import os
 import shutil
@@ -137,7 +150,9 @@ env = {key: value for key, value in os.environ.items()
                        "CARGO_TARGET_DIR", "CCC_OVERRIDE_OPTIONS"}}
 env["LC_ALL"] = "C"
 cache = None
-if piece == "check":
+if piece in ("expansion-pilot", "expansion-probe"):
+    command = [compiler, "--check", "pilot.wf"]
+elif piece == "check":
     command = [compiler, "--check", "--graph", "firn/modules.wfg", "--entry", "firn"]
 else:
     cache = os.path.join(scratch, f"cache-{piece}")
@@ -154,6 +169,8 @@ finally:
     if cache is not None:
         shutil.rmtree(cache, ignore_errors=True)
 stdout = done.stdout.decode("utf-8", "replace")
+if piece in ("expansion-pilot", "expansion-probe") and done.returncode != 0:
+    refuse(f"pilot failed ({done.returncode}): {stdout}", done.stderr)
 if piece == "check" and (done.returncode != 0 or stdout.strip() != "firn: accepted"):
     first = (stdout + done.stderr.decode("utf-8", "replace")).strip().splitlines()[:8]
     refuse(f"the compiler {compiler} does not accept the pinned firn-test (exit {done.returncode}); the first "
@@ -176,12 +193,18 @@ if keep:
 if rows != "/dev/null":
     with open(rows, "w") as out:
         out.write(f"wall,{seconds!r}\n")
+    if sys.argv[9]:
+        # Record the same reading after the timed compiler process has exited.
+        import runpy
+        publish = runpy.run_path(os.path.join(sys.argv[9], "evidence.py"))["publish"]
+        publish("check", {"round": int(os.environ["MEASURE_ROUND"]), "wall": seconds, "exit": done.returncode})
 PY
 }
 
 case "$MEASURE_PHASE" in
   pieces)
     {
+      if [ -n "$expansion" ]; then echo "$expansion_piece"; fi
       if [ -n "$firn" ]; then echo check; fi
       if [ -n "$halo" ]; then echo halo; fi
       if [ -n "$snowghost" ]; then echo snowghost; fi
@@ -189,6 +212,14 @@ case "$MEASURE_PHASE" in
     ;;
 
   prepare)
+    if [ -n "$expansion" ]; then
+      mkdir -p "$MEASURE_SCRATCH/source"
+      cp "$expansion/pilot.wf" "$MEASURE_SCRATCH/source/"
+      python3 -I -B "$expansion/evidence.py" self-test
+      if [ "$MEASURE_SIDE" = base ]; then
+        perl .github/run-check.pl expansion-replay bash "$expansion/replay.sh"
+      fi
+    fi
     # shellcheck disable=SC1091
     . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
     export MEASURE_REPO=$MEASURE_CANDIDATE
@@ -207,7 +238,23 @@ case "$MEASURE_PHASE" in
       # the base's verdict, and warms the files it reads.
       check_once "$tree/compiler/target/gate/whitefootc" "$piece" "$root" "$expect" \
         "$MEASURE_SCRATCH/verdict-$piece" /dev/null
+      if [ -n "$expansion" ]; then
+        if [ "$piece" = expansion-probe ] && [ "$MEASURE_SIDE" = candidate ]; then
+          bash "$expansion/probe.sh"
+          export EXPANSION_COMPILER="$MEASURE_SCRATCH/probe/compiler/target/gate/whitefootc"
+          # Use the entry build's pins, including Firn's Halo dependency.
+          EXPANSION_FIRN=$(source_root check)
+          EXPANSION_HALO=$(python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source halo-e2e)
+          export EXPANSION_FIRN EXPANSION_HALO
+        fi
+        perl .github/run-check.pl expansion-pilot \
+          python3 -I -B "$expansion/evidence.py" pilot "$tree/compiler/target/gate/whitefootc"
+      fi
     done
+    # The harness prepares base and twin before candidate.
+    if [ -n "$expansion" ] && [ "$MEASURE_SIDE" = candidate ]; then
+      python3 -I -B "$expansion/evidence.py" check-preparation
+    fi
     ;;
 
   time)
