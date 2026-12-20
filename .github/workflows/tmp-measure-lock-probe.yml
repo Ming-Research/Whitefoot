@@ -1,0 +1,54 @@
+# Temporary (item 1606): measures how long a scope's cgroup.events keeps
+# `populated 1` after its only process has exited on a hosted runner, and runs
+# the three reservation tests that failed there in a loop under CPU load.
+# Removed before the full check.
+name: W1606 measure-lock probe
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  micro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host facts
+        run: |
+          uname -a
+          systemctl --version | head -1
+          cat /proc/cpuinfo | grep -m1 'model name'; nproc
+          systemctl --user is-system-running || true
+          cat /proc/self/cgroup
+      - name: Exit to populated 0 latency
+        run: python3 -I -B .github/tmp-measure-lock-latency.py
+
+  selftest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Whole self-test once, timed
+        run: |
+          uname -r
+          time python3 -B .github/test-measure-lock.py 2>&1 | tail -20
+      - name: The failing tests in a loop under load
+        run: |
+          for i in 1 2 3 4; do python3 -c 'while True: pass' & done
+          pids=$!
+          fail=0
+          end=$((SECONDS + 600))
+          n=0
+          while [ $SECONDS -lt $end ]; do
+            n=$((n+1))
+            python3 -B .github/test-measure-lock.py ReservationTests.test_interrupted_retirement_preserves_successor \
+              ReservationTests.test_killed_guard_and_nested_checks \
+              ReservationTests.test_completed_work_keeps_status_during_release_contention \
+              > "$RUNNER_TEMP/out.$n" 2>&1 || { fail=$((fail+1)); echo "=== iteration $n failed"; cat "$RUNNER_TEMP/out.$n"; }
+          done
+          echo "iterations=$n failures=$fail"
+          kill $(jobs -p) || true
