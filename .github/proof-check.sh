@@ -57,10 +57,9 @@
 # time by how much a change rebuilds"):
 #
 #   nothing restored                          proof-build, its own row
-#   restored, at most a third by both          proof-build-cached, its own row
-#   module count and estimated rebuild time
-#   restored, over a third by either measure   proof-build-cached-wide, held to
-#   or no record of the restored sources       the row of proof-build
+#   restore within both thirds and 125 s      proof-build-cached, its own row
+#   restore beyond a limit or without         proof-build-cached-wide, held to
+#   a source record                           the row of proof-build
 #
 # A workflow sets WHITEFOOT_PROOF_CACHE to `restored` after restoring the Lake
 # build directory it keeps between runs. A restored directory may also hold the
@@ -309,13 +308,15 @@ my $rebuild_count = keys %rebuilt;
 my $wide_by_count = 3 * $rebuild_count > $module_count;
 my ($unavailable, $rebuild_score, $full_score, $processors, $known_count) = estimate();
 my $wide_by_time = !defined $unavailable && 3 * $rebuild_score > $full_score;
+my $wide_by_limit = !defined $unavailable && $rebuild_score > 125_000 * $processors;
 printf "%d %d %d %s\n", $rebuild_count, scalar(@changed), $module_count,
-    $wide_by_count || $wide_by_time ? 'wide' : 'narrow';
+    $wide_by_count || $wide_by_time || $wide_by_limit ? 'wide' : 'narrow';
 if (defined $unavailable) {
     print "using module count only; $unavailable\n";
 } else {
     my $reason = $wide_by_count ? 'wide by module count'
-        : $wide_by_time ? 'wide by estimated time' : 'narrow by count and estimated time';
+        : $wide_by_time ? 'wide by estimated time'
+        : $wide_by_limit ? 'wide by estimated time over 125 s' : 'narrow by count and estimated time';
     printf "estimated rebuild %.3f s of %.3f s (%d processors, %d of %d previous module timings); %s\n",
         $rebuild_score / ($processors * 1000), $full_score / ($processors * 1000),
         $processors, $known_count, $module_count, $reason;
