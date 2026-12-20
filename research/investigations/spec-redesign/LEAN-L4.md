@@ -4680,7 +4680,16 @@ store is a local input, with no claim that the run reached it.
 **Inside the row.** `middleRing` installs a ring of length two through
 the cursor, forms a reference to a field of element 0, writes element 1,
 reads through the reference and replaces the ring. Both runs passed the
-program checks, realized every step and returned status 0.
+program checks and returned status 0. The installation
+overwrites the cursor's referent, so the formation that follows it in the same
+row is OP-4's rejection: the model has no fact about the length the overwrite
+gives. The installation is a row of its own (node 6, ending with its scope
+exit, which releases the ring it displaces) and the formation, the
+write, the read and the replacement are the next row (node 7). The capacity 2
+run realizes every step. In the capacity 1 run the installation row is the
+first step that does not realize its node: it leaves a ring whose capacity is
+below its length, which is not a ring of its type (`function 0 node 6: what it
+leaves`).
 
 | Capacity installed at node 6 | `lenShaped` before the read | Valid in the analysis | Valid in the trace |
 | --- | --- | --- | --- |
@@ -6912,20 +6921,17 @@ the fixtures check their lengths separately from the step judgment.
 In `sliceWithSwap` the loop joins `a.0` and `a.1` in the cover for
 `s`. At node 4, `s` names `a.0` and `r` names the two-element `c`.
 The row exchanges `s^` and `b` [OP-11], binds `r = &s^`, then forms
-`z = &r^[2..2]` [REF-4]. The bound on `r^` holds at row entry in
-both runs, but `r` holds `s^` when the slice is formed, so the judgment
-asks the bound of `s^`. The fixture states it only where `a.0` has two
-elements at entry and no exchange precedes the rebinding: a fact is read at row
-entry, across the exchange, and would admit the exchange from two to one that
-puts the slice past the end, as `directSliceAfterSwap` shows for an exact path.
-There the judgment accepts exactly the slice the machine can form. Where `a.0`
-has one element at entry no true bound of two is stated of it, and the judgment
-refuses a slice the machine can form after the exchange from one to two. The
-fixtures read the premises beside the judgment's acceptance and check its
-verdict apart. A refused formation leaves its reference unbound in the
-analysis' state, so the run reports node 4 as unrealized for every refused
-slice, whether or not the machine forms it; only the accepted slice and the
-page pass the run with no finding.
+`z = &r^[2..2]` [REF-4]. The bound on `r^` held at row entry in the
+original fixtures. At formation `r` held `s^`, so the judgment asked for
+the bound of `s^`. The original fixture gave that fact only if `a.0`
+had two elements at entry and no exchange preceded rebinding. The static
+answer used the entry descriptor. An exchange from two to one would let
+that answer admit an invalid slice, as `directSliceAfterSwap` showed on an
+exact path. An exchange from one to two could make the slice valid even
+though its old base supplied no such fact. The fixture checks the companion
+premises separately from static acceptance. A refused formation leaves
+its reference unbound in the analysis, so the realization check can also
+report the difference from the machine's raw selection.
 Following the new binding gives the right place, `a.0`.
 Reading its entry descriptor would still give the wrong length.
 The exchange from one to two makes the slice legal, and the exchange
@@ -6993,6 +6999,139 @@ three elements and forms index 2 after the same exchange. That index
 wraps onto slot 1 too, so even checking that the slot holds a value
 would miss the failed bound. The check belongs to the realization of
 the formation. It adds no read to the machine row.
+
+#### Static bounds after exchange (#1524)
+
+The [Lean regression at `a65c563b1`](https://github.com/Ming-Research/Whitefoot/actions/runs/50556092082/job/155995712996)
+reports empty static rejection lists for `directSliceAfterSwap` and
+`indexAfterSwap 3 2`. Both programs satisfy the other checked premises and
+their facts hold at row entry. Realization reports `what it leaves` at
+node 1 and node 4, respectively. `rangeRejection` resolves the current base,
+then `Ctx.proves` answers from the row's entry derivation. The exchange
+updates reference validity and leaves the proof answer indexed by row entry.
+`formationRejection` checks access, payload, range and selector kind. It omits
+the element bound at this position. Concrete formation catches both failures.
+
+The [active compiler probe at `68057ba6`](https://github.com/Ming-Research/Whitefoot/actions/runs/50556705191/job/155997643938)
+checks references after exchange of two `Slots<u64, 4>` windows whose entry
+lengths are one and zero. The formations are `&a^[0_u64]` and
+`&a^[1_u64..1_u64]`. With `swap` and `let` on one physical line, both exit 1
+under FORM-2 at the space after the semicolon. Active GRAM-4 treats these as
+separate statements, and GRAM-5 takes atoms as call operands. With canonical
+line breaks, both exit 1 on formation, at `0_u64 < a^.len` (OP-4) and
+`1_u64 <= a^.len` (REF-4). For each positive control, the requirement on
+the second window's length is dropped and a test of `a^.len == 1_u64`
+guards formation after the exchange. Both exit 0. The probe records the
+source verdicts, the full input generator and the compiler invocation.
+
+The static judgment follows each bound over the preceding writes, newest
+first. A definite exchange target maps the bound to the other operand's
+value [OP-11, STATE-3]. A separated write leaves the read unchanged. A
+write that may change the read and supplies no definite predecessor leaves
+the obligation unproved. A successful walk asks the existing derivation
+for the bound at row entry over the resulting subject. All alternatives of
+a reference must pass, and both exchange operands are resolved before the
+exchange. The realization check still selects the storage in the actual
+formation store.
+
+The [extended pre-fix fixtures](https://github.com/Ming-Research/Whitefoot/actions/runs/50558478853/job/156003292900)
+admitted the slice between two exchanges using its true entry bound of two,
+and rejected the legal slices whose bound came only from the donor. The
+fixtures check the intermediate length even where the row's entry and exit
+lengths agree. They also check an unrelated exchange before formation, a
+captured slice across an unrelated later exchange, loss of a donor bound
+after a write, and an in-bounds Ring reference whose only proof is the
+donor's. The two negative Ring offsets distinguish the logical length
+from whether the wrapped slot holds a value.
+
+The [proof check at `543d0af61`](https://github.com/Ming-Research/Whitefoot/actions/runs/50562633992/job/156016435463)
+passed the static verdicts and realization controls. Each rejected case
+still executes as a raw row in the fixture. The fixture checks the raw
+descriptor or selected slot directly. The static state contains no binding
+for the rejected formation, so `RowEventsAgree` and `FrameAgrees` have no
+bound reference to report there.
+
+The row fixtures also exercise rebinds and later exchange operands. An
+index through a rebound holder owes the new base's bound even when that
+base is separated from the exchange. Both operands of a later exchange
+are checked in the state before it writes either target, including the
+range bound of a range followed by a subscript. Separation of
+fixed projections of entry targets can carry an exchanged bound between
+reference parameters. The same capture of a joined reference receives the
+donor along every edge, and a later rebinding loses that correspondence.
+A range held at entry keeps its captured length while the reference stays
+valid. A loop that takes a page on entry and a subrange on its backedge can
+summarize the target by their common page prefix. The guarantee that each
+incoming binding captured a range lets the length fact survive a write to
+an initialized element even with that summary. A page prefix also admits
+a window below the page, whose bound follows its own exchanged value.
+
+The same loop fixture reported REF-4 at the re-slice in the
+[pre-fix proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/50582186924/job/156077581606).
+The [corrected check](https://github.com/Ming-Research/Whitefoot/actions/runs/50582188390/job/156077584545)
+accepted and realized both visits, with captured lengths two and one.
+An element at offset one is out of bounds on the second visit. The fixture
+with that subscript was [wrongly accepted](https://github.com/Ming-Research/Whitefoot/actions/runs/50585954643/job/156089140876)
+when the capture alone sufficed for OP-4. Requiring a proof of the subscript
+bound gives [OP-4 at the formation](https://github.com/Ming-Research/Whitefoot/actions/runs/50585955221/job/156089142248).
+
+A page can also be captured in the same row as the re-slice. In the
+[pre-fix run](https://github.com/Ming-Research/Whitefoot/actions/runs/50592734305/job/156110021192),
+an unrelated exchange followed by a page capture and an initialized element
+write left the page's length at two. Static judgment refused the one-element
+re-slice. The captured length now uses the writes up to capture, and a
+binding to that same range keeps its original length source. The controls
+require a bound for the page, including when an exchange before capture
+changes which window supplies it.
+
+#### A write other than an exchange before a formation
+
+The earlier writes of a row end the entry answer about a length as an
+exchange does. A call that writes the length, or an overwrite, left the
+bound the row's entry gave in use when no exchange was in the row. The
+[tester's check](https://github.com/Ming-Research/Whitefoot/actions/runs/50619628957/job/156194087042)
+and the extended audit [accepted](https://github.com/Ming-Research/Whitefoot/actions/runs/50620583049/job/156197093205)
+the slice `[2..2]` of a two-element `a` after `a` was overwritten with one
+element, and a subscript at zero after a call wrote the length, on entry facts
+about `a`. A whole program with an end take of its two-element base and then
+that slice, with no exchange in the row, has the same shape: the entry fact
+holds at the row's entry and the raw slice runs past the one element that is
+left, so the step does not realize its node. A take of another window leaves
+the slice valid and realized. The formation now reads the entry
+answer through the history of every earlier write of the row, not only of a
+row with an exchange. A write the subject's support is apart from leaves the
+answer; a write that overlaps it makes the answer unavailable. An element
+write or a write elsewhere leaves the bound, which the controls check, and the
+audit covers every history of up to three exchanges and writes.
+
+The same reading rejects an index after an end take in one node, since the take
+writes the length. Four of part 4's instances in this section change: the two
+programs after the take, `bindAfterPop` and `callAfterPop`, no longer meet the
+judged premises, and `rebindAroundPop` with either order of its indices is
+rejected as well. An in-bounds subscript after the take was accepted only
+because the entry fact was read after the write; the model has no fact about
+the length after the take, so it rejects those too. A formation through a
+reference the row bound again reads its entry fact about the target it had at
+entry, and is not changed here (`formThroughRebound`, whose index three is out
+of bounds at the second node and meets the judged premises).
+
+The page fixtures of `Fixtures/OwnershipTesting.lean` that formed a page in
+the take's own row, `pageAfterPop`, `passShortPage` and `tailPageAfterPop`,
+meet the same reading: the take writes the window's length, the entry facts no
+longer describe it at the capture, and the first formation is OP-4's
+rejection. The take removes exactly one element, but a fact names a captured
+symbol and the model has no arithmetic on one, so it keeps no fact across the
+take. Each fixture now has a `split` form with the take in a row of its own and
+the capture at the next row's entry, where the facts describe the shortened
+window. The split forms repeat each record, store, bound and realization
+check of the one-row forms. The page a tail call's argument names already
+selects the temporary's one slot before the call's step, where it selected two
+slots in the one-row form. The take's own row stays in place with its dynamic
+guards (`popCaptures`, `shortenedTemporary`) and a check of the judgment's
+verdict that it is refused. What the split forms no longer exercise is a
+descriptor write inside the capture's own row that the checker accepts; an
+exchange before the formation, whose donor supplies the bound, is the accepted
+row of that kind.
 
 ### Block B's corrections (#815)
 
