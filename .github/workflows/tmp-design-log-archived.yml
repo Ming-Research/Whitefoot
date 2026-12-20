@@ -17,8 +17,10 @@ jobs:
           cat out.txt
           grep -q 'is archived' out.txt
           rm design/log.md
-      - name: make design-ready runs the check first
+      - name: make design-ready fails on a recreated design/log.md before reading any base
         run: |
           printf '# Design tree change log\n' > design/log.md
-          if make -n design-ready 2>&1 | head -3 | grep -q 'design/log.md'; then echo "dry run shows the check ran first"; fi
+          if make design-ready > out.txt 2>&1; then echo "expected failure"; cat out.txt; exit 1; fi
+          cat out.txt
+          grep -q 'is archived' out.txt
           rm design/log.md
