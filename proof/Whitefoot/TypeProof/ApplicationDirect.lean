@@ -32,7 +32,7 @@ theorem reportChecked {α : Type} {cx pt args} {x : α} :
   exact TypingState.operands_retain (cx := cx) (pt := pt) (args := args)
     (s := ((emit .semantic r).run s).2) (emitted s)
 
-private theorem reportOnly {α : Type} {x : α} :
+theorem reportOnly {α : Type} {x : α} :
     Reports (do emit .semantic r; pure x) (.semantic, r) :=
   ⟨fun s => emitted s⟩
 

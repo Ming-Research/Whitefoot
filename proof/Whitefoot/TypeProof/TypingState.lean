@@ -1066,7 +1066,7 @@ private theorem reportsBody {sc : NameScope} {inv : Inventory} {i : Nat} {stmt :
     (hit : ∀ b ls, Reports (callTy ⟨sc, inv, b, ls⟩ (some i) c) bad) :
     Reports (bodyTy (TCtx.of sc inv)) bad := by
   unfold bodyTy
-  refine reportsLeft (reportsStatements mem ?_ ?_ ?_) ?_
+  refine reportsLeft (reportsStatements (sc := sc) (inv := inv) mem ?_ ?_ ?_) ?_
   · rintro ⟨j, s⟩ ⟨cx, p⟩
     grow_body
   · intro j s b ls pending
@@ -1084,28 +1084,22 @@ private theorem reportsBody {sc : NameScope} {inv : Inventory} {i : Nat} {stmt :
     dsimp only
     cases k : stmt.kind <;> simp [Modules.StmtW.exprs, k] at written
     case ret es =>
-      repeat' first
-        | with_reducible refine reportsLoop (P := fun _ => True) written trivial
-            (fun _ _ => ?_) (fun _ _ _ => ?_) (fun _ _ => ?_)
-        | with_reducible exact reportsDiscard (reportsExpr atCall)
-        | with_reducible exact reportsExpr atCall
-        | with_reducible refine reportsLeft ?_ (fun _ => ?_)
-        | with_reducible refine returnsAfter (fun _ => ?_)
-        | with_reducible refine returnsPure ?_
-        | exact True.intro
-        | dsimp only [Next]
-      all_goals grow_body
+      refine reportsLeft ?_ (fun _ => growsPure _)
+      refine reportsLoop (P := fun _ => True) written trivial ?_ ?_ ?_
+      · exact fun _ _ => growsBind (growsDiscard growsExpr) (fun _ => growsPure _)
+      · exact fun _ _ _ => returnsAfter (fun _ => returnsPure True.intro)
+      · exact fun _ _ => reportsLeft (reportsDiscard (reportsExpr atCall)) (fun _ => growsPure _)
     all_goals
       cases written
-      repeat' first
-        | with_reducible exact atCall
-        | with_reducible exact reportsExpr atCall
-        | with_reducible exact reportsDiscard (reportsExpr atCall)
-        | with_reducible exact reportsAssign atCall
-        | with_reducible exact reportsBinders atCall
-        | with_reducible exact reportsMatch atCall
-        | with_reducible refine reportsLeft ?_ (fun _ => ?_)
-      all_goals grow_body
+      refine reportsLeft ?_ (fun _ => ?_)
+      · first
+        | exact atCall
+        | exact reportsExpr atCall
+        | exact reportsDiscard (reportsExpr atCall)
+        | exact reportsAssign atCall
+        | exact reportsBinders atCall
+        | exact reportsMatch atCall
+      · grow_body
   · rintro ⟨cx, pending⟩
     exact growsPure _
 

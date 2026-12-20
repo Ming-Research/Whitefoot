@@ -193,6 +193,8 @@ Chapter6ReadsOnlyInterfaces L3 open
 # #1416 TypeProof/BindingCycles.lean gives bindingCycleChecks_of from
 # LookupExtendsResolve, InventoryConditionsGiveOnce and Modules.AcceptedGraphAcyclic.
 BindingCycleChecks L3 open
+# #1417 TypeProof/ApplicationChecks.lean gives applicationReportChecks_of
+# from ArgumentSubstitution and ArgumentEncoding, shared with expandedArguments_of.
 ApplicationReportChecks L3 open
 ArgumentExpansionExists L3 open
 ArgumentKindsAndScope L3 open

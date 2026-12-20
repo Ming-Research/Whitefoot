@@ -17,7 +17,7 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
 
 /-! ## The fixed declarations -/
 
-private theorem fixed_find {id : DeclId} {d : Decl}
+theorem fixed_find {id : DeclId} {d : Decl}
     (found : (Inventory.of []).find? id = some d) :
     (Inventory.ofProgram pr l3 p).find? id = some d := by
   unfold Inventory.find? Inventory.of at found
