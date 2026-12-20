@@ -2837,8 +2837,8 @@ statements open for their respective proofs and the eventual L3 join.
   `GeneratedFinite` (13c) gives finitely many such terms without a
   call-target premise. Use the full vector to follow written uses and
   project only for the type. Do not invert the erased instance key.
-  `PartTypesFromFields` (13e) as stated takes a concrete root and cannot
-  be applied to an open instance.
+  `PartTypesFromFields` (13e) is stated for every `Applied` type, so it
+  also gives the finitely many owned parts of an open instance.
 
 The proposed cycle argument is structural induction on an applied
 type. A reachable cycle supplies an infinite walk by repeating the
@@ -2861,6 +2861,28 @@ open instance. `ModuleVerdictSources` gives regularity, so the
 [layout result](#layout-cycles-1064) yields a fault in the module
 checking that nominal, excluded by its module verdict. The diagnostic
 may point to a field in another module's interface.
+
+The proof of `RootCycleTransfer` (#1322, `TypeProof/RootCycles.lean`)
+takes a shorter route with no infinite walk. Every layout step is an
+owned step, and a layout step of a substituted type is the substituted
+step of the open type, as for 13e's `ownedStep_subst`. A path from a
+substituted program nominal therefore either reaches a parameter of
+the open instance and continues inside the actual argument, a smaller
+type for the induction, or stays a substituted path of the open
+instance. In the second case, the open types whose substitution is the
+returning type each descend to another such type, and they lie among
+the owned parts of the open instance, finitely many by 13e applied to
+that instance with 13c's `GeneratedFinite`. So one of them returns to
+itself. Cutting the loops out of that return leaves no repeated type,
+and the walk of `layoutCycles` finds it within its length. Fixed rows lead into their
+arguments, to the `Option` around a map's entries, or to leaves. The
+proof takes `LayoutCyclesBelow`, `ModuleVerdictSources`,
+`GeneratedFinite`, `ExpandedArguments` and `LookupByRoleOnly` as
+premises, and leaves the shared statement's field projection premise
+unused. It has 628 lines. Without FN-6 the open walk need not repeat:
+`struct R<const N: u64> { next: R<N + 0> }` has the concrete cycle
+`R<5>` to `R<5>`, while the open terms `R<N>`, `R<N + 0>`, … are all
+distinct.
 
 **Size estimate.** These are guesses in lines of Lean, including the
 checks and their examples. The lower ends assume the record and scope
