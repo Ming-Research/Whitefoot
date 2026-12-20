@@ -167,9 +167,9 @@ def readTerm {σ : StateSetting} (st : State σ) (cond : Cond) (path : SPath) : 
       | .val (.read ver p) => if ver == version && p == path then some (.name n.name) else none
       | _ => none
     if !path.isEmpty then named else
-      match (st.node? version).map (·.kind) with
-      | some (.ver (.value x)) => some (st.termOf x)
-      | some (.ver (.joined j ins)) =>
+      match st.node? version with
+      | some ⟨_, .ver (.value x), _⟩ => some (st.termOf x)
+      | some ⟨_, .ver (.joined j ins), _⟩ =>
         ((cond.find? (·.join == j)).bind fun choice =>
           (ins[choice.input]?).bind (readTerm st cond path fuel)) <|> named
       | _ => named
