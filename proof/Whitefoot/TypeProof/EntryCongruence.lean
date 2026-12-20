@@ -463,13 +463,17 @@ theorem forwardedEq (i : Nat) (g : Generic) :
     forwardedArgs (inScope es sc) i g = forwardedArgs sc i g := by
   simp only [forwardedArgs, scDecl, bindersEq]
 
-private theorem bindingInterfaceEq (r : DeclRef) (b : DeclView) :
-    bindingInterface (inScope es sc) r b = bindingInterface sc r b := by
-  simp only [bindingInterface, scopeOfEq, scProgram, bindingBoundEq, bindingItemsEq]
+private theorem declaredBindingInterfaceEq (r : DeclRef) (b : DeclView) :
+    declaredBindingInterface (inScope es sc) r b = declaredBindingInterface sc r b := by
+  simp only [declaredBindingInterface, scopeOfEq]
   cases scopeOf sc r b with
   | none => rfl
   | some src =>
     cases b.bindsTo <;> simp [groupTargetEq]
+
+private theorem bindingInterfaceEq (r : DeclRef) (b : DeclView) :
+    bindingInterface (inScope es sc) r b = bindingInterface sc r b := by
+  simp only [bindingInterface, declaredBindingInterfaceEq, scProgram, bindingBoundEq, bindingItemsEq]
 
 theorem fnArgTargetEq (q : Modules.Path) (pt : Point) (site : Site) (qualifier : List TyW) :
     fnArgTarget (inScope es sc) q pt site qualifier = fnArgTarget sc q pt site qualifier := by

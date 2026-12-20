@@ -16,6 +16,22 @@ Summary: For #766 the owner chose option 2 for tail-transfer-key-set. The draft 
 Nodes: language/soundness-proof
 
 Summary: For #766 the architect chose option 1 for both map-places and selection-dependencies on the owner's behalf. A lookup in an empty map needs a stable place without a write. The machine uses sparse entries so nested maps share the ordinary access and release rules. A reference carries its selecting key sets because two sets can select identical targets and only one may be written. These choices require rechecking the common store, release, handle count and reference proofs.
+## 2026-12-19 an empty waiting-frame spare leaves the heap count
+
+Nodes: library/system-interface/memory-statistics
+
+Summary: For #1535 the owner chose option 2 of `spare-chunk-counting`. The decision an-empty-frame-spare-leaves-the-heap-count records the exclusion of an idle grant and the reason to keep reusing it, and heap-in-use-counts-requests now says the pool's live blocks are counted by granted size.
+## 2026-12-20 The gate before a merge selects its groups from the changed paths
+
+Nodes: development/verification
+
+Summary: For #852 the architect chose option 1 of which-runs-use-path-scope and option 1 of where-skipped-groups-run for the owner. Engine candidates and automatic pull request checks run the static group and the groups their changed paths need, against one review base that static and the verdict also use; author, main, weekly and release runs take every group. The decision a-green-hosted-gate-is-make-check records the scope and the rejected narrower and wider scopings. The decision main-is-checked-whole-each-week now has weekly.yml call the gate in full, and records the rejected daily gate run. The decisions branch-checks-share-one-merge-base, macos-joins-only-hand-started-gates, ready-event-reuses-a-manual-run and slowest-gate-groups-run-in-parts-on-linux follow the selection and the pinned base. The decision ready-event-reuses-a-manual-run also requires that a reused gate run held every job of a full gate, because a manual run on the branch can carry a `call` and select fewer groups.
+## 2026-12-20 L3's argument expansion proof supplies raw exchange operand types
+
+Nodes: language/soundness-proof
+
+Summary: For #1418 the argument expansion proof derives the types of `swap` operands written as function arguments from the written callback paths and the module verdicts, so the scope proof no longer takes them as an open premise. The decision l3-scope-takes-raw-exchange-operand-types now says so and keeps its rejected alternative.
+
 ## 2026-12-19 The engine merges this repository's works in lots
 
 Nodes: development/verification

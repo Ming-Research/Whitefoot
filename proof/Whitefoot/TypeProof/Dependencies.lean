@@ -40,8 +40,8 @@ def TargetOf (sc : NameScope) (i : Nat) (c : Modules.CallW) (target : Argument) 
 def Call (sc : NameScope) (site : Site) (target : Argument) : Prop :=
   ∃ i c, (i, c) ∈ sc.d.writtenCalls ∧ site = c.site ∧ TargetOf sc i c target
 
-/-- A reference contributes the applications in its referent. Resolve
-the prelude Run before stripping its wrapper. -/
+/-- External prelude signatures write a single element directly.
+Source declarations can abbreviate the list with groups. -/
 def referentBody (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Modules.TyW :=
   match w with
   | .run :: rest => rest
@@ -51,8 +51,23 @@ def referentBody (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Mo
     | _ => w
   | _ => w
 
+/-- Remove only a reference wrapper. FN-2 counts expanded positions,
+so the one element of Run can have empty groups on either side.
+A short prefix or an extra tail retains the unreadable wrapper. -/
+def referentItems (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : List Modules.TyW :=
+  match w with
+  | .run :: rest => [rest]
+  | .name q k :: rest =>
+    match lookup sc (typeNameUse q pt s) with
+    | .ok (.target (.prelude "Run" _) _) =>
+      match takeItems (rest.length + 1) k rest with
+      | some (items, []) => items
+      | _ => [w]
+    | _ => [w]
+  | _ => [w]
+
 def ItemAt (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) (a : Argument) : Prop :=
-  ∃ xs, Expands sc pt s [referentBody sc pt s w] xs ∧ a ∈ xs
+  ∃ xs, Expands sc pt s (referentItems sc pt s w) xs ∧ a ∈ xs
 
 def WrittenItem (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Prop :=
   (pt, w, s) ∈ expansionItems sc.d ∨
@@ -156,17 +171,13 @@ def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
           else Cites errors c.site "FN-2" 1
         | _ => Cites errors c.site "FN-2" 1
 
-inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop where
-  | refl (x : α) : Walk step x x
-  | next (x y z : α) : step x y → Walk step y z → Walk step x z
-
 /-- A written slice starts at a particular token of one root. -/
 def SliceAt (o : ArgumentPosition) (w : Modules.TyW) : Prop :=
   ∃ pre tail : Modules.TyW, pre.length = o.tok ∧
     o.sc.d.constRoots[o.root]? = some (o.pt, pre ++ w ++ tail, o.parent)
 
 def bodyStart (o : ArgumentPosition) (w : Modules.TyW) : ArgumentPosition :=
-  o.atToken (o.tok + (w.length - (referentBody o.sc o.pt o.parent w).length))
+  o.atToken (o.tok + (w.length - (referentItems o.sc o.pt o.parent w).flatten.length))
 
 /-- The exact position to trace, fixed before asking for a supplier.
 For a member, keep its introduction, member and signature ordinals
@@ -191,18 +202,18 @@ inductive SelectedUse (sc : NameScope) (s : Site) (a : Argument) (id : DeclId) (
       o.sc = sc → o.parent = s → WrittenItem sc o.pt s w → SliceAt o w →
       (o.tok ≠ 0 ∨ (sc.d.isTypeRoot o.root = true ∧ (o.root ≠ 0 ∨ sc.d.bindsTo = none)) ∨
         ∃ i e, sc.d.entries[i]? = some e ∧ o.root = entryRoot sc.d i ∧ w = entryItem e) →
-      Expands sc o.pt s [referentBody sc o.pt s w] ys → ys[j]? = some a →
+      Expands sc o.pt s (referentItems sc o.pt s w) ys → ys[j]? = some a →
       ChildPath a path (.nominal id xs) →
-      SelectedUse sc s a id xs ⟨bodyStart o w, [referentBody sc o.pt s w], j, path, a, none⟩
+      SelectedUse sc s a id xs ⟨bodyStart o w, referentItems sc o.pt s w, j, path, a, none⟩
   | member (gi : Nat) (g r) (src : NameScope) (mi pi : Nat) (mem : Modules.MemberView)
       (w ys j b path) :
       s = sc.d.site → sc.d.header.generics[gi]? = some g → groupScope sc g = some (r, src) →
       src.d.members[mi]? = some mem → (signatureTypes mem.sig)[pi]? = some w →
-      Expands src none mem.site [referentBody src none mem.site w] ys → ys[j]? = some b →
+      Expands src none mem.site (referentItems src none mem.site w) ys → ys[j]? = some b →
       substitute (forwards sc gi g) b = some a → ChildPath a path (.nominal id xs) →
       SelectedUse sc s a id xs
         ⟨bodyStart ⟨src, none, mem.site, memberRoot src.d mi pi, 0⟩ w,
-          [referentBody src none mem.site w], j, path, b, some (gi, mi, pi, forwards sc gi g)⟩
+          referentItems src none mem.site w, j, path, b, some (gi, mi, pi, forwards sc gi g)⟩
   | call (i) (c : Modules.CallW) (r ys root j b path) :
       (i, c) ∈ sc.d.writtenCalls → s = c.site → TargetOf sc i c a → a = .function r ys →
       sc.d.constRoots[root]? = some (appRoot (some i) s (fun n => Modules.WTok.fnArg c.callee n) c.targs) →
@@ -261,11 +272,11 @@ structure NominalReports (sc : NameScope) : Prop where
 receiver must introduce the group whose binders it forwards. -/
 structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
   written : ∀ pt w, WrittenItem sc pt s w → ItemAt sc pt s w a →
-    ClosedBindings sc pt s [referentBody sc pt s w]
+    ClosedBindings sc pt s (referentItems sc pt s w)
   member : s = sc.d.site → ∀ (gi : Nat) g r (src : NameScope), sc.d.header.generics[gi]? = some g →
     groupScope sc g = some (r, src) → ∀ mem ∈ src.d.members, ∀ w ∈ signatureTypes mem.sig,
     ∀ b, ItemAt src none mem.site w b → substitute (forwards sc gi g) b = some a →
-    g.kind = "interface" ∧ ClosedBindings src none mem.site [referentBody src none mem.site w]
+    g.kind = "interface" ∧ ClosedBindings src none mem.site (referentItems src none mem.site w)
   call : ∀ i c, (i, c) ∈ sc.d.writtenCalls → s = c.site → TargetOf sc i c a →
     ClosedBindings sc (some i) s c.targs
   construction : ∀ pt (c : Modules.CallW),
@@ -348,14 +359,46 @@ structure ApplicationReports (sc : NameScope) : Prop where
   staged : ∀ bad ∈ argumentFaults sc, bad ∈ moduleStaged sc.pr sc.l3 sc.p sc.m
   nominal : NominalReports sc
 
+namespace ArgumentExpansion
+open Modules (TyW WTok)
+
+/-- The recursive proof for one argument list keeps a path from an
+output of that list to a callback with the given trailing arguments. -/
+def Callback (sc : NameScope) (pt : Point) (site : Site) (ws : List TyW)
+    (xs : List Argument) (start : Nat) (r : DeclRef) (args : List Argument) : Prop :=
+  ∃ i tok w k x path, Picks sc pt site start ws i tok w k ∧ xs[i]? = some x ∧
+    ChildPath x path (.function r args)
+
+/-- Each callback that has actuals gives the same list after the qualifier
+at the raw occurrence and in the function node of its enclosing expansion. -/
+def Tracks (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) (xs : List Argument) : Prop :=
+  ∀ (pre : TyW) q k a rest, ws.flatten = pre ++ WTok.fnArg q k a :: rest →
+    ∀ (suffix : TyW) qualifier items tail, fnArgumentItems k a (rest ++ suffix) = some (qualifier, items, tail) →
+    items ≠ [] → ∀ start, ∃ r args, Expands sc pt s items args ∧ Callback sc pt s ws xs start r args
+
+end ArgumentExpansion
+
+/-- Recover the entire source list. The paged wrapper projects just
+one type, so identify the argument that supplied that element. Keep
+the callback paths proved for each source row. An entry's synthetic
+callee is outside the raw token stream. -/
 def WrittenExpansions (sc : NameScope) : Prop :=
-  ∀ pt s w, WrittenItem sc pt s w → ∃ xs, Expands sc pt s [referentBody sc pt s w] xs
+  ∀ pt s w, WrittenItem sc pt s w →
+    ∃ xs, Expands sc pt s (referentItems sc pt s w) xs ∧
+      (∀ u, elabTy sc pt s w = .ok (.run true u) → ∃ a, xs = [a] ∧ typePart a = some u) ∧
+      ((pt, w, s) ∈ expansionItems sc.d →
+        ArgumentExpansion.Tracks sc pt s (referentItems sc pt s w) xs)
 
 /-- Each producer returns its entire ordered list. -/
 structure ExpansionWitnesses (sc : NameScope) : Prop where
   written : WrittenExpansions sc
   binding : ∀ q items, sc.d.bindsTo = some (q, items) → ∃ dst xs, BindingResult sc q items dst xs
   initializer : ∀ c ∈ sc.d.initializerCalls, ∃ id xs, InitializerResult sc c id xs
+  /-- A call consumes whole arguments. In particular its type positions
+  do not strip a reference wrapper as a signature can. -/
+  call : ∀ i c, (i, c) ∈ sc.d.writtenCalls →
+    (∃ xs, Expands sc (some i) c.site c.targs xs) ∧
+    (∃ ys, Expands sc (some i) c.site c.bare ys)
 
 def ListScope (sc : NameScope) (s : Site) (ws : List Modules.TyW) (xs : List Argument) : Prop :=
   ClosedBindings sc none s ws → ListHeaders sc xs → fullList sc (header sc) xs = true
