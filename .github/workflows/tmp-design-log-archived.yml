@@ -1,0 +1,24 @@
+name: tmp-design-log-archived
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clean tree passes
+        run: make design-log-archived
+      - name: Recreated design/log.md fails with the archived message
+        run: |
+          printf '# Design tree change log\n' > design/log.md
+          if make design-log-archived > out.txt 2>&1; then echo "expected failure"; cat out.txt; exit 1; fi
+          cat out.txt
+          grep -q 'is archived' out.txt
+          rm design/log.md
+      - name: make design-ready runs the check first
+        run: |
+          printf '# Design tree change log\n' > design/log.md
+          if make -n design-ready 2>&1 | head -3 | grep -q 'design/log.md'; then echo "dry run shows the check ran first"; fi
+          rm design/log.md

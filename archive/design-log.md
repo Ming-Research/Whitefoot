@@ -1,9 +1,12 @@
-# Design tree change log
+# Design tree change log (archived)
 
-Newest first. One entry per change of the tree: a dated title, `Nodes:`
-naming every node changed and `Summary:`; the owner's agent instructions own
-the form. Older entries also record refused amendments, a mechanism since
-retired, and carry an `Owner-approved:` line, a field since retired.
+The change record of the design tree up to 2026-12-20, newest first, one entry
+per change: a dated title, `Nodes:` naming every node changed and `Summary:`.
+It is frozen and nothing is added: a change to the design tree is recorded by
+its decisions in `design/decisions/` and by git history. `make design-ready`
+fails while `design/log.md` exists. Older entries also record refused
+amendments and a mechanism since retired, and carry an `Owner-approved:` line,
+a field since retired.
 
 ## 2026-12-20 L4 states the two occupancy obligations of the shape at a row's end in parts
 

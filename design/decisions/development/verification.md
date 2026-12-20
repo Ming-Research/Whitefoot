@@ -108,6 +108,11 @@ A hosted gate requires its path-selected groups on the exact head and base for e
 - rejected: an agent proposed scoping author runs by default with a separate full-check setting; the architect rejected it for the owner, because authors would have to opt in to the full check.
 - rejected: an agent proposed that every author run the full gate locally before handing work back; the owner rejected it, because the hosted jobs run the same Makefile groups and recipes, while a local run repeats them on one host at the author's cost.
 
+### decision design-log-is-archived
+The design tree's older change log is frozen in `archive/design-log.md`, and `make design-ready` fails while `design/log.md` exists.
+- replaced: Keeping the frozen log beside the tree as `design/log.md`, with no check on it and its header and workflows still saying new entries go first, was on main; the architect changed it for the owner, because agents kept adding entries to it, about 26 in December.
+- rejected: an agent proposed leaving the file in place and correcting only the comments and header; the architect rejected it for the owner, because the file would stay where agents write and nothing would notice an entry added again.
+
 ### decision branch-checks-share-one-merge-base
 Branch checks share the merge base of origin/main and HEAD; batch dispatches use the verified manifest base and compare the specification at each landing with its predecessor; the gate pins its base.
 - replaced: Taking the specification archives' and the README translation's merge base with the local branch main was on main; the owner changed it, because a stale local main charged a branch that had merged newer origin/main with archives and log entries it never added.
