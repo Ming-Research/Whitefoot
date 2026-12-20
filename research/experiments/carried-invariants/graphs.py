@@ -2090,6 +2090,22 @@ def selftest():
             record = ["app.wf", "implementation", 0, 100, 5]
             print(json.dumps(dict(kind="unit", nodes=6, records=[record, record])), file=handle)
         expect_fail("duplicate written record", lambda: load(path), ("cover the unit",))
+        # The order in the list is not a substitute for the original
+        # declaration ordinals. Even two identical arities can be swapped.
+        def declaration_dump(rank=0, formed="plain", own=0):
+            with open(path, "w") as handle:
+                for row in (dict(kind="input", forms=0),
+                            dict(kind="unit", nodes=6, records=[record]),
+                            dict(kind="term", id=0, head="Leaf", args=[]),
+                            dict(kind="type", id=0, term=0, key="Leaf", nominal=True, steps=[],
+                                 declares=[dict(rank=rank, own=own, formed=formed),
+                                           dict(rank=1, own=0, formed="plain")])):
+                    print(json.dumps(row), file=handle)
+            return load(path)
+        declaration_dump()
+        expect_fail("duplicate declaration rank", lambda: declaration_dump(rank=1), ("declaration rank",))
+        expect_fail("missing formation", lambda: declaration_dump(formed=None), ("formation",))
+        expect_fail("binders on plain declaration", lambda: declaration_dump(own=1), ("binder count",))
     expect_fail("missing sweep", lambda: calibration_rows([], [0]), ("calibration depths",))
     expect_fail("truncated work", lambda: work_counters("Work { shortcut: 0 }"), ("incomplete Work",))
     # The first sweep contains isolated allocations but no observed lift

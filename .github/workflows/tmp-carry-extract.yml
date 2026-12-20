@@ -1,4 +1,3 @@
-# Temporary carried invariant comparison for #1106.
 name: tmp-carry-extract
 on:
   push:
@@ -6,47 +5,18 @@ on:
 permissions:
   contents: read
 jobs:
-  extract:
+  controls:
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
-    env:
-      CARGO_TERM_COLOR: never
-      TOOL: research/experiments/carried-invariants/graphs.py
-      PREPARE: research/experiments/carried-invariants/prepare.sh
-      MEASURE_CORE: '0'
-      STUDY: research/experiments/carried-invariants
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build the scratch copy
-        id: build
-        env:
-          WHITEFOOT_CHECK_TIMEOUT: '480'
+      - name: Check declaration identities and formation records
+        run: python3 -I research/experiments/carried-invariants/graphs.py selftest
+      - name: Require both two-field repairs at K equal to one
+        if: always()
         run: |
-          rustup show active-toolchain
-          rustc --version
-          nproc
-          grep -m 1 'model name' /proc/cpuinfo
-          export MEASURE_CANDIDATE=$GITHUB_WORKSPACE
-          export MEASURE_SCRATCH=$RUNNER_TEMP/carry/base
-          echo "MEASURE_CANDIDATE=$MEASURE_CANDIDATE" >> "$GITHUB_ENV"
-          echo "MEASURE_SCRATCH=$MEASURE_SCRATCH" >> "$GITHUB_ENV"
-          echo "CARRY_DUMP=$RUNNER_TEMP/carry/dump" >> "$GITHUB_ENV"
-          bash "$PREPARE" build
-      - name: Check the graph tool before use
-        run: python3 -I "$TOOL" selftest
-      - name: Try the next complete caller after the successful tenth level
-        env:
-          MEASURE_CORE: '0-2'
-          WHITEFOOT_CHECK_TIMEOUT: 1070
-          CARRY_VARIANT: leaf
-          CARRY_PARALLEL_REPLAY: '1'
-          CARRY_CALIBRATE: '11'
-        run: |
-          status=0
-          bash "$PREPARE" calibrate || status=$?
-          echo "depth eleven exit=$status"
-          cat "$CARRY_DUMP/calibration.jsonl"
-          python3 -I "$TOOL" calibration "$CARRY_DUMP/calibration.jsonl" 11 leaf
-          test "$status" = 0
+          python3 -I research/experiments/carried-invariants/transitions.py generate "$RUNNER_TEMP/boundary"
+          for fields in 00 01; do
+            grep -F 'fn need(x0: &Group0, x1: &Group1)' "$RUNNER_TEMP/boundary/boundary-$fields-split.wf"
+          done
