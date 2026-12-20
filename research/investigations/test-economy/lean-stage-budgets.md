@@ -216,6 +216,14 @@ changes. A 110 s prediction can still be narrow on a 75 s machine.
 A slowdown there remains visible. Tables read after the run must
 never change the label under which an observation was made.
 
+The first fast check to meet the boundary,
+[50592853801](https://github.com/Ming-Research/Whitefoot/actions/runs/50592853801/job/156110379471),
+restored a work cache and predicted 139 of 674 modules and 146.393 of
+732.456 s (4 processors, 665 of 674 previous module timings): inside both
+thirds and above 125 s. Its log says `wide by estimated time over 125 s`.
+The build ran as `proof-build-cached-wide`, held to the row of `proof-build`,
+and exited 0 at 159.59 s against the 270 s of its CPU model's cell.
+
 ### Which slowdowns would still be reported?
 
 Use the 15 earlier and 22 routine successful narrow builds above,
