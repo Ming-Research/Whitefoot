@@ -177,6 +177,23 @@ def ownersLive (store : Store) (b : Body Ty) (act : ActId) (holes releasing : Li
          | none => true)
     | _ => true
 
+/-- The new binder at a begin waits for this object. No other control
+defers a content check past the row. -/
+def Control.waitingBinder {P : Type} (ctl : Control P) (node : Node Ty) : Option (String × Place) :=
+  match ctl with
+  | .atomicBegin o .. =>
+    match node.evs with
+    | [.atomicBegin x ..] => some (x, ⟨.state o, []⟩)
+    | _ => none
+  | _ => none
+
+/-- Only the new binder can defer the fit of the captured object. This
+list is used for referent contents alone, never ownership or effects. -/
+abbrev referentHoles (waiting : Option (String × Place)) (name : String) (holes : List Place) : List Place :=
+  match waiting with
+  | none => holes
+  | some (x, q) => if x == name then q :: holes else holes
+
 /-- Whether the frame of activation `act` agrees with the analysis's state
 `a` at a node of body `b`, in a store and a trace, but at the places `holes`
 that steps pending above the frame write and the places `releasing` whose
@@ -193,9 +210,12 @@ distinct slots of its base (`heldWellFormed`), which the overlap judgment
 reads; and each reference variable `a` holds valid holds a reference
 that one of its locations selects (`locHolds`), to places that exist, valid
 by the trace (`refValid`), whose place, or each of whose elements, holds a
-value of the variable's declared referent or element type (`heldFits`). -/
+value of the variable's declared referent or element type (`heldFits`).
+Only a begin's row result supplies `waiting`. A waiting machine checks
+ordinary agreement with the state on entry to the node. -/
 def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : History)
-    (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty) :
+    (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId) (holes releasing : List Place) (a : AState Ty)
+    (waiting : Option (String × Place) := none) :
     Bool :=
   fitsIn tc store b act holes a &&
   ownersLive store b act holes releasing a &&
@@ -208,7 +228,7 @@ def frameAgrees (tc : TypeCells Ty) (val : Valuation) (store : Store) (trace : H
           | some ts =>
             h.targets.any (fun l => locHolds tc val store act l ts held.base) &&
               ts.all store.placeExists && refValid trace (.binding act h.name) &&
-              heldFits tc store holes b h.name held
+              heldFits tc store (referentHoles waiting h.name holes) b h.name held
           | none => false)
        | none => false))
 
@@ -593,6 +613,19 @@ def rowHoles (entry : Store) (b : Body Ty) (act : ActId) (dests : List Place) : 
   dests ++ b.params.flatMap fun (x, _, m) =>
     if m == .ref && b.inRow x then heldTargets entry (.binding act (entryName x)) else []
 
+/-- The places whose contents can change partway through a row. Only
+strict descendants of these entry targets need the extra occupancy
+argument. A waiting begin has no open state on entry. -/
+def rowEntryTargets (entry : Store) (b : Body Ty) (act : ActId) (j : Nat) : List Place :=
+  rowHoles entry b act [] ++ (b.openState j entry act).toList
+
+/-- At an intermediate cut, the open statement may still be restoring
+its state. The row's end checks that state via `openStateFit`. -/
+def selectionHoles {P : Type} (entry : Store) (b : Body Ty) (act : ActId) (j : Nat)
+    (node : Node Ty) (ctl : Control P) (name : String) : List Place :=
+  rowHoles entry b act ctl.pendingDest ++
+    referentHoles (ctl.waitingBinder node) name (b.openState j entry act).toList
+
 /-- Whether the reference variable `h` of activation `act` of body `b` has the
 selection `w` in store `s` and trace `trace`: its binding holds `w.held`,
 which selects `w.targets`; `w.loc`, one of its locations, selects them
@@ -935,7 +968,8 @@ valuation the agreement reads to the next machine's (`CapturesKept`,
 `frameAgrees_of_capturesKept`, `EdgeKeepsAgreement`). A transfer's node is left out: its row writes
 the parameters, which the state after the node holds dead, and its step goes
 on with the state on entry to the body (`entryState`), which no edge reaches,
-so `GotoStepAgrees` judges it against that state. -/
+so `GotoStepAgrees` judges it against that state. A begin defers only
+the new binder's content fit until the guard can read it [SHARE-3]. -/
 def RowEventsAgree : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P) (fn j : Nat) (b : Body Ty) (node : Node Ty) (a o : AState Ty) (store : Store)
@@ -946,7 +980,7 @@ def RowEventsAgree : Prop :=
     frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true →
     R.result m st f = .ok store evs ctl →
     frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace (R.rootTy st.frames store) b f.act
-      ctl.pendingDest ctl.releasedPlaces o = true
+      ctl.pendingDest ctl.releasedPlaces o (ctl.waitingBinder node) = true
 
 /-- Block D: `RowEventsAgree` with the running frame's map of what its target
 identities stand for on entry to the row (`targetsShared`), which a reached
@@ -966,7 +1000,7 @@ def RowEventsAgreeShared : Prop :=
     (∃ G, targetsShared R.tc (R.val m f) m.store (R.rootTy st.frames m.store) b f.act G a = true) →
     R.result m st f = .ok store evs ctl →
     frameAgrees R.tc (R.val m f) store (m.afterRow s store evs).trace (R.rootTy st.frames store) b f.act
-      ctl.pendingDest ctl.releasedPlaces o = true
+      ctl.pendingDest ctl.releasedPlaces o (ctl.waitingBinder node) = true
 
 /-- `RowEventsAgree` from its form with the map of target identities, at
 reached machines that all have the second invariant: the running frame's map
@@ -1109,7 +1143,7 @@ def RowAccess.Survives {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) : P
 
 /-- The selected reference after a prefix of the row whose records are `es`,
 in the store `s` it leaves (`selectedIn`), valued as at the step's machine
-and with the holes of the row (`rowHoles`). It holds at every prefix after
+and with the content exemptions of the row (`selectionHoles`). It holds at every prefix after
 the reference's last binding, or from the row's start where the row does not
 bind it: its place's typed position, which an access that does not end the
 reference keeps; and, outside the activation, the shape of what the row
@@ -1119,7 +1153,7 @@ the row initializes a binding live on exit. -/
 def RowSelected (d : RowRun C P Ty) (h : Holder Ty) (s : Store) (es : List RowEvent)
     (w : RowSelection Ty) : Prop :=
   selectedIn d.R.tc (d.R.val d.m d.f) s (d.m.afterRow d.strand s es).trace (d.R.rootTy d.st.frames s) d.b d.f.act
-    (rowHoles d.m.store d.b d.f.act d.ctl.pendingDest) h w = true ∧
+    (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) h w = true ∧
   w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h.name = true ∧
   w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true
 
@@ -1135,7 +1169,7 @@ theorem intro (root : s.root? (.binding d.f.act h.name) = some w.held)
     (valid : refValid (d.m.afterRow d.strand s es).trace (.binding d.f.act h.name) = true)
     (typed : holderTyped d.R.tc s (d.R.rootTy d.st.frames s) d.b d.f.act h = true)
     (fits : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
-      heldFits d.R.tc s (rowHoles d.m.store d.b d.f.act d.ctl.pendingDest) d.b h.name w.held = true)
+      heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true)
     (qualified : w.held.qualified d.R.tc s (d.R.rootTy d.st.frames s) d.b h.name = true)
     (known : w.loc.knownTyped d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act = true) :
     RowSelected d h s es w :=
@@ -1167,7 +1201,7 @@ theorem typed (hs : RowSelected d h s es w) :
 
 theorem fits (hs : RowSelected d h s es w)
     (ho : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true) :
-    heldFits d.R.tc s (rowHoles d.m.store d.b d.f.act d.ctl.pendingDest) d.b h.name w.held = true :=
+    heldFits d.R.tc s (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) d.b h.name w.held = true :=
   (selectedIn_iff.mp hs.1).2.2.2.2.2.2.2 ho
 
 end RowSelected
@@ -1275,8 +1309,8 @@ def RowLastBinding : Prop :=
 
 /-- For every selection at the last binding of a valid output holder, each
 place it holds that is a slot of a storage in the activation,
-or strictly under a target a parameter its row reaches was passed on entry
-(`rowHoles` with no destination), is among the storage's filled slots by its
+or strictly under a reached entry target or the open statement's captured
+state (`rowEntryTargets`), is among the storage's filled slots by its
 descriptor in the store the binding leaves (`slotFilled`) [WIN-1, OP-4]. A
 path location's selection gives it by `RowSelected`'s own bounds, which read
 the descriptor at each slot step of the known path; its content is a slot
@@ -1288,7 +1322,8 @@ def RowBindingOccupied : Prop :=
     BindsRoot (.binding d.f.act h.name) x.added →
     RowSelected d.toRowRun h x.after (x.prior ++ x.added) w →
     ∀ q ∈ w.targets,
-      (outsideAct d.f.act q = false ∨ ∃ t ∈ rowHoles d.m.store d.b d.f.act [], t.covers q = true ∧ t ≠ q) →
+      (outsideAct d.f.act q = false ∨ ∃ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
+        t.covers q = true ∧ t ≠ q) →
       slotFilled d.R.tc x.after (d.R.rootTy d.st.frames x.after) q = true
 
 /-! ### Part 4b (#1013), ownership after a row -/
@@ -2078,29 +2113,19 @@ def RowSelectionKept : Prop :=
     RowSelected d.toRowRun h x.before x.prior w → x.Keeps h w →
     RowSelected d.toRowRun h x.after (x.prior ++ x.added) w
 
-/-- A strict descendant of the state of the statement already open at
-this node [SHARE-2, SHARE-3]. Read its binding on entry. A retained record
-after scope exit or the binding of a new begin that can wait does not
-establish an open statement. -/
-def RowRun.underOpenState {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    (d : RowRun C P Ty) (q : Place) : Prop :=
-  ∃ x o, d.b.opensOnEntry[d.j]? = some (some (some x)) ∧
-    d.m.store.root? (.binding d.f.act x) = some (.ref ⟨.state o, []⟩) ∧
-    q.root = .state o ∧ q.path ≠ []
-
 /-- For projection from a live binding, a reached entry target or the
-state of an open statement, a selected place at the finish either holds
-a value or meets the descriptor's occupancy test [WIN-1, OP-4]. An exact
-entry target has its own fit. A pending destination can still be empty. -/
+state of the statement open on entry (`rowEntryTargets`), a selected place
+at the finish either holds a value or meets the descriptor's occupancy test
+[WIN-1, OP-4, SHARE-3]. An exact entry target and the whole open state have
+their own fits. A pending destination can still be empty. -/
 def RowSelectedOccupied : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
     RowSelected d.toRowRun h d.store d.events w →
     fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true →
-    let entries := rowHoles d.m.store d.b d.f.act []
+    let entries := rowEntryTargets d.m.store d.b d.f.act d.j
     ∀ q ∈ w.targets,
-      (outsideAct d.f.act q = false ∨ (∃ e ∈ entries, e.covers q = true ∧ e ≠ q) ∨
-        d.toRowRun.underOpenState q) →
+      (outsideAct d.f.act q = false ∨ ∃ e ∈ entries, e.covers q = true ∧ e ≠ q) →
       q ∉ entries → (∀ p ∈ d.ctl.pendingDest, p.covers q = false) →
       d.store.holds q = true ∨ slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true
 
@@ -2125,15 +2150,19 @@ def RowOuterEntryOccupied : Prop :=
 declared referent or element type's shape, but at the place the control
 writes later, where the values the frame holds fit (`fitsIn`): within the
 activation as parts of live bindings, at the entry targets as parts of them,
-and elsewhere by restoring the entry targets in the shape `RowSelected`
-gives [REF-4, WIN-1, OP-12]. The two occupancy statements above separate
-these uses of the descriptor. -/
+in the open state by `openStateFit`, and elsewhere by restoring the entry
+targets in the shape `RowSelected` gives. The new begin binder awaits guard
+evaluation [REF-4, WIN-1, OP-12, SHARE-3]. The two occupancy statements
+above separate these uses of the descriptor. At a last binding,
+`RowLastBinding` supplies a selection and `RowBindingOccupied` gives
+occupancy for any such selection. -/
 def RowHeldFit : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
     RowSelected d.toRowRun h d.store d.events w →
     fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true →
-    heldFits d.R.tc d.store d.ctl.pendingDest d.b h.name w.held = true
+    heldFits d.R.tc d.store (referentHoles (d.ctl.waitingBinder d.node) h.name d.ctl.pendingDest)
+      d.b h.name w.held = true
 
 /-- Part 6c3: on entry to or after node `j` of function `fn` of an accepted,
 formed program, a valid reference variable's location rooted at an own-mode

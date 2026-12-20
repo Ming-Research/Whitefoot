@@ -17,6 +17,7 @@ import Fixtures.FirstCase
 import Fixtures.FirstCaseExecution
 import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
+import Fixtures.SecondCaseRebinding
 import Fixtures.SecondCaseWalk
 import Fixtures.SecondCasePrefixes
 import Fixtures.SecondCaseRealizes
@@ -86,6 +87,8 @@ import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipHeldFit
+import Fixtures.OwnershipState
+import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets

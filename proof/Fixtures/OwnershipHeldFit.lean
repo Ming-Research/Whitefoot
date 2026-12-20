@@ -372,11 +372,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
 include mem valid sel fit target
 
 -- In an open statement a missing value leaves the descriptor obligation.
-example (occupied : RowSelectedOccupied) (under : d.toRowRun.underOpenState q)
-    (other : q ∉ rowHoles d.m.store d.b d.f.act [])
+example (occupied : RowSelectedOccupied) (t : Place)
+    (opened : d.b.openState d.j d.m.store d.f.act = some t) (under : t.covers q = true) (strict : t ≠ q)
+    (other : q ∉ rowEntryTargets d.m.store d.b d.f.act d.j)
     (clear : ∀ p ∈ d.ctl.pendingDest, p.covers q = false) (absent : d.store.holds q = false) :
     slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true :=
-  (occupied C P Ty d h w mem valid sel fit q target (.inr (.inr under)) other clear).resolve_left
+  (occupied C P Ty d h w mem valid sel fit q target
+    (.inr ⟨t, by simp [rowEntryTargets, opened], under, strict⟩) other clear).resolve_left
     (by simp [absent])
 
 -- Two parameters can supply the same slot. Neither occurrence hides it.

@@ -5,11 +5,22 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-20 L4 separates entry state from local statements before the occupancy proofs
+
+Nodes: language/soundness-proof
+
+Summary: In #1518 the architect chose option 1 for the owner in state-origins version 1 and split version 2. The decision l4-separates-entry-state-from-local-statements compares the object a reached parameter's input target or range base names with this activation's statement bindings at both ends of a row, and the decision l4-atomic-entry-excludes-live-state-references records the begin and access restriction shared with #1517. Decision l4-block-d-is-proved-in-thirty-two-parts is renamed l4-block-d-is-proved-in-thirty-five-parts: part 6c2 has four parts, the correction and the two occupancy statements first, then the two occupancy proofs and the composition at once, with one item recorded as replaced.
+
 ## 2026-12-19 The engine merges this repository's works in lots
 
 Nodes: development/verification
 
 Summary: The declared lot size is a maximum, so the engine can take a single ready work. The engine merges a lot only after the full check passes on its last commit. When a multi-work lot fails, the engine checks earlier commits to find the first failing work and can merge the passing works before it. The decision works-are-merged-in-lots-the-declaration-sizes records the grounds for batching. The decision main-pushes-reuse-verified-batch-checks records why Gate, I/O hosts and sanitizers verify the App's `wf-agents check` before reusing results on a push to main. The decision gate-runs-where-a-merge-is-decided refers to it for main pushes.
+## 2026-12-19 L4 checks shared state at atomic boundaries before the two binding proofs
+
+Nodes: language/soundness-proof
+
+Summary: In #1516 the architect chose option 1 for the owner in state-evidence version 1 and split version 3. The decision l4-shared-state-evidence-is-a-realization-premise requires agreement with creation at begin and state fit at guard evaluation, row exit and handback. Each program instance checks these premises while their general derivation remains separate. The decision l4-block-d-is-proved-in-thirty-two-parts lets the last binding's selection and slot occupancy proofs proceed independently after the shared checks.
 
 ## 2026-12-16 L3 compares instance keys under the nominal argument order
 
