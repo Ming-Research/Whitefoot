@@ -156,7 +156,8 @@ def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.li
 #guard !hasValue (badAt folded) refOperand folded
 
 -- Controls: with every operand an owned value, the call has its list and
--- the table's result, and a supplier wrong at that list fails ExternalResults.
+-- the table's result, and a supplier giving either bad result at that list
+-- fails ExternalResults.
 def valueCall : CallW := imin (cat 818 840) (rd "a" (cat 823 824))
 
 def valueOperand : Program :=
@@ -170,5 +171,8 @@ def valueOperand : Program :=
 #guard !externalResults fixtureParams
   { l3Fixture with opResult := fun op targs tys =>
     if op == "imin" then some unscoped else l3Fixture.opResult op targs tys } valueOperand
+#guard !externalResults fixtureParams
+  { l3Fixture with opResult := fun op targs tys =>
+    if op == "imin" then some folded else l3Fixture.opResult op targs tys } valueOperand
 
 end Kernel.Modules.Fixtures.RootValuesProbe
