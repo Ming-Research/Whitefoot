@@ -120,15 +120,14 @@ private theorem name_fault_rule {pt s q qs qualifier miss bad}
     split <;> exact (by decide : "FN-3" ≠ "CONST-1")
   unfold fnArgNameFaults at h
   dsimp only at h
-  split at h
-  · split at h
-    · rw [List.mem_singleton.mp h]
-      exact (by decide : "FN-3" ≠ "CONST-1")
-    · contradiction
-  · contradiction
-  · rw [Option.mem_toList] at h
-    obtain ⟨r, failed, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact miss_not_const failed (nameRule _)
+  repeat' split at h
+  all_goals first
+    | contradiction
+    | (rw [List.mem_singleton.mp h]
+       exact (by decide : "FN-3" ≠ "CONST-1"))
+    | (rw [Option.mem_toList] at h
+       obtain ⟨r, failed, rfl⟩ := Option.map_eq_some_iff.mp h
+       exact miss_not_const failed (nameRule _))
 
 private theorem additional_mem {bad : Staged}
     (h : bad ∈ sc.d.entries.flatMap (entryArgumentFaults sc) ∨

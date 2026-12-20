@@ -280,7 +280,7 @@ theorem Located.memberStep {i : Nat} (h : Located o [.fnArg q 0])
   · obtain ⟨pt, w, hw, mem⟩ := bindingChild h.slice below
     obtain ⟨site, rest, raw⟩ := raw_occurrence hw mem
     rw [pt, h.record.original] at target
-    exact .inr ⟨none, site, q, 0, rest, raw, b, i, target⟩
+    exact .inr ⟨none, site, q, 0, rest, raw, b, i, DeclaredMember.of_target target⟩
   · obtain ⟨pre, tail, len, found⟩ := h.slice
     rw [List.length_eq_zero_iff.mp (len.trans zero), root, entry_at hit] at found
     obtain ⟨pt, eq⟩ := Prod.mk.inj (Option.some.inj found)
@@ -288,6 +288,7 @@ theorem Located.memberStep {i : Nat} (h : Located o [.fnArg q 0])
         WTok.fnArg q 0 :: tail := (Prod.mk.inj eq).1
     obtain ⟨path, _, empty⟩ := WTok.fnArg.inj (List.cons.inj head).1
     rw [← path, ← pt, h.record.original] at target
-    exact .inl ⟨e, List.mem_of_getElem? hit, List.length_eq_zero_iff.mp empty, b, i, target⟩
+    exact .inl ⟨e, List.mem_of_getElem? hit, List.length_eq_zero_iff.mp empty, b, i,
+      DeclaredMember.of_target target⟩
 
 end Kernel.L3.ApplicationReports
