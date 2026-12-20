@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.WrittenUses
 
 /-! # Complete expansion of const applications (L3, piece 14.4.2, #1383)
 
@@ -217,6 +218,243 @@ theorem item_items {tok : WTok} {tail after rest : TyW} {items : List TyW} {extr
   rw [← eq] at again
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (takeItems_unique read again)
   simpa using parts
+
+/-- A complete item reads its own children to the end. -/
+theorem own_items {tok : WTok} {r : TyW} (h : SourceRecord.arguments 1 (tok :: r) = true) :
+    ∃ its, takeItems (r.length + 1) (itemWidth tok) r = some (its, []) ∧
+      ∀ v ∈ its, SourceRecord.arguments 1 v = true := by
+  rw [arguments_cons, Bool.and_eq_true] at h
+  have counted : SourceRecord.arguments (itemWidth tok + 0) r = true := by simpa using h.2
+  obtain ⟨ws, r', take, done, _, each⟩ := arguments_take (Nat.lt_succ_self r.length) counted
+  obtain rfl := arguments_zero.mp done
+  exact ⟨ws, take, each⟩
+
+/-! ## Heads inside an expansion -/
+
+/-- An item `itemName` reads is one token, so no head in it takes items. -/
+theorem itemName_arity {w : TyW} {x : String} (h : itemName w = some x) :
+    ∀ q k, WTok.name q k ∈ w → k = 0 := by
+  unfold itemName at h
+  split at h <;> try contradiction
+  · intro q k mem
+    simp only [List.mem_singleton, WTok.name.injEq] at mem
+    exact mem.2
+  · intro q k mem
+    simp at mem
+
+theorem introductionOf_names {sc : NameScope} {r : Modules.DeclRef} {items : List TyW}
+    {p : Nat × Modules.Generic} (h : introductionOf sc r items = some p) :
+    ∀ w ∈ items, ∃ x, itemName w = some x := by
+  obtain ⟨gi, g⟩ := p
+  have eq : g.binders.map some = items.map itemName := by
+    unfold introductionOf at h
+    simpa using List.find?_some h
+  intro w hw
+  have seen : itemName w ∈ g.binders.map some := eq.symm ▸ List.mem_map_of_mem hw
+  obtain ⟨b, _, named⟩ := List.mem_map.mp seen
+  exact ⟨b, named.symm⟩
+
+/-- A formal's qualifier names an introduction by its binders. -/
+theorem formal_qualifier {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
+    {qualifier : List TyW} {j : Nat} (h : fnArgTarget sc q pt site qualifier = .ok (.formal j)) :
+    ∀ w ∈ qualifier, ∃ x, itemName w = some x := by
+  intro w hw
+  have nonempty : qualifier.isEmpty = false := by
+    cases e : qualifier with
+    | nil => rw [e] at hw; cases hw
+    | cons _ _ => rfl
+  unfold fnArgTarget at h
+  cases hg : fnArgGroup sc q pt site with
+  | none => simp [hg, nonempty] at h
+  | some target =>
+    cases target with
+    | binding r b => simp [hg, nonempty] at h
+    | iface r i =>
+      cases hi : fnArgIntroduction sc r qualifier with
+      | none => simp [hg, hi] at h
+      | some p =>
+        simp only [fnArgIntroduction, nonempty, Bool.false_eq_true, ↓reduceIte] at hi
+        exact introductionOf_names hi w hw
+
+/-- The heads whose own derivation holds no derivation of their items:
+a type-name head closed by `Expands.atom`, and an interface application. -/
+def HeadItems (sc : NameScope) (pt : Point) (s : Site) : Prop :=
+  ∀ q k rest items, takeItems (rest.length + 1) k rest = some (items, []) →
+    ((∃ t a, elabTy sc pt s (.name q k :: rest) = .ok t ∧ (∀ d ts cs, t ≠ .named d ts cs) ∧
+        typePart a = some t) ∨
+      ∃ r d, groupTarget sc pt s q = some (.iface r d)) →
+    ∃ ys, Expands sc pt s items ys
+
+/-- The `k` items after a head, read from its tail, and their expansion. -/
+def ItemsAt (sc : NameScope) (pt : Point) (s : Site) (k : Nat) (rest : TyW) : Prop :=
+  ∃ items tail ys, takeItems (rest.length + 1) k rest = some (items, tail) ∧ Expands sc pt s items ys
+
+theorem zero_items (sc : NameScope) (pt : Point) (s : Site) (rest : TyW) : ItemsAt sc pt s 0 rest :=
+  ⟨[], rest, [], takeItems_zero _ _, .nil _ _ _⟩
+
+/-- Every type-name head inside complete expanded items has an expansion
+of its own items. The derivation holds it, except at the heads
+`HeadItems` covers, whose expansion is then searched in turn. -/
+theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
+    {xs : List Argument}, Expands sc pt s ws xs → HeadItems sc pt s →
+    (∀ w ∈ ws, SourceRecord.arguments 1 w = true) → ws.flatten.length < N →
+    ∀ pre q k rest, ws.flatten = pre ++ WTok.name q k :: rest → ItemsAt sc pt s k rest := by
+  intro N
+  induction N with
+  | zero => intro _ _ _ _ _ _ _ _ short; exact absurd short (Nat.not_lt_zero _)
+  | succ N outer =>
+    intro sc pt s ws xs e
+    induction e with
+    | nil =>
+      intro _ _ _ pre q k rest h
+      simp only [List.flatten_nil] at h
+      cases pre <;> simp at h
+    | append sc pt s x xs ys zs first more ihx ihxs =>
+      intro heads complete short pre q k rest h
+      have cxs : ∀ w ∈ xs, SourceRecord.arguments 1 w = true :=
+        fun w hw => complete w (List.mem_cons_of_mem _ hw)
+      rw [List.flatten_cons] at h short
+      rw [List.length_append] at short
+      rcases List.append_eq_append_iff.mp h with ⟨a', _, hxs⟩ | ⟨c', hx, hrest⟩
+      · exact ihxs heads cxs (by omega) a' q k rest hxs
+      · cases c' with
+        | nil =>
+          simp only [List.nil_append] at hrest
+          exact ihxs heads cxs (by omega) [] q k rest (by rw [← hrest]; rfl)
+        | cons c0 c'' =>
+          simp only [List.cons_append, List.cons.injEq] at hrest
+          obtain ⟨rfl, rfl⟩ := hrest
+          have cx : ∀ w ∈ [x], SourceRecord.arguments 1 w = true := by
+            intro w hw
+            rw [List.mem_singleton.mp hw]
+            exact complete x (List.mem_cons_self ..)
+          obtain ⟨items, tail, ws', take, exp⟩ := ihx heads cx
+            (by simp only [List.flatten_cons, List.flatten_nil, List.append_nil]; omega) pre q k c''
+            (by simp only [List.flatten_cons, List.flatten_nil, List.append_nil]; exact hx)
+          refine ⟨items, tail ++ xs.flatten, ws', ?_, exp⟩
+          exact takeItems_mono (takeItems_append take _) (by rw [List.length_append]; omega)
+    | const sc pt s c a _ =>
+      intro _ _ _ pre q k rest h
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
+      cases pre <;> simp at h
+    | atom sc pt s w t a _ read ne part =>
+      intro heads complete short pre q k rest h
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h short
+      have cw := complete w (List.mem_singleton_self _)
+      cases pre with
+      | nil =>
+        simp only [List.nil_append] at h
+        subst h
+        obtain ⟨its, take, _⟩ := own_items cw
+        obtain ⟨ys, exp⟩ := heads q k rest its take (.inl ⟨t, a, read, ne, part⟩)
+        exact ⟨its, [], ys, take, exp⟩
+      | cons p0 pre' =>
+        simp only [List.cons_append] at h
+        subst h
+        obtain ⟨its, take, each⟩ := own_items cw
+        cases p0 with
+        | name q0 k0 =>
+          obtain ⟨ys, exp⟩ := heads q0 k0 _ its take (.inl ⟨t, a, read, ne, part⟩)
+          have flat := Selection.partition_items take
+          rw [List.append_nil] at flat
+          refine outer exp heads each ?_ pre' q k rest flat
+          rw [flat]
+          simp only [List.length_cons] at short
+          omega
+        | fnArg q0 k0 a0 => exact absurd read (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _)
+        | run => simp [arguments_cons, tokenOk] at cw
+        | prim kw => simp [itemWidth, takeItems_zero] at take
+        | const c => simp [itemWidth, takeItems_zero] at take
+    | nominal sc pt s q0 n0 rest0 items0 d ts cs args _ take0 _ e0 ih0 =>
+      intro heads complete short pre q k rest h
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h short
+      have cw := complete _ (List.mem_singleton_self _)
+      obtain ⟨its, take, each⟩ := own_items cw
+      have take' : takeItems (rest0.length + 1) n0 rest0 = some (its, []) := take
+      have same : its = items0 := (Prod.mk.inj (takeItems_unique take' take0)).1
+      subst same
+      have flat := Selection.partition_items take0
+      rw [List.append_nil] at flat
+      cases pre with
+      | nil =>
+        simp only [List.nil_append, List.cons.injEq, WTok.name.injEq] at h
+        obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+        exact ⟨its, [], args, take0, e0⟩
+      | cons p0 pre' =>
+        simp only [List.cons_append, List.cons.injEq] at h
+        obtain ⟨_, hr⟩ := h
+        refine ih0 heads each ?_ pre' q k rest (flat.trans hr)
+        rw [flat]
+        simp only [List.length_cons] at short
+        omega
+    | formal sc pt s q0 a0 rest0 qualifier j take0 found =>
+      intro _ _ _ pre q k rest h
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
+      cases k with
+      | zero => exact zero_items _ _ _ _
+      | succ k =>
+        cases pre with
+        | nil => simp at h
+        | cons p0 pre' =>
+          simp only [List.cons_append, List.cons.injEq] at h
+          obtain ⟨_, hr⟩ := h
+          have flat := Selection.partition_items take0
+          rw [List.append_nil] at flat
+          have mem : WTok.name q (k + 1) ∈ qualifier.flatten := by rw [flat, hr]; simp
+          obtain ⟨w, hw, hmem⟩ := List.mem_flatten.mp mem
+          obtain ⟨x, hx⟩ := formal_qualifier found w hw
+          exact absurd (itemName_arity hx q (k + 1) hmem) (Nat.succ_ne_zero k)
+    | function sc pt s q0 n0 rest0 items0 target r args _ _ _ take0 e0 ih0 =>
+      intro heads complete short pre q k rest h
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h short
+      cases pre with
+      | nil => simp at h
+      | cons p0 pre' =>
+        simp only [List.cons_append, List.cons.injEq] at h
+        obtain ⟨rfl, hr⟩ := h
+        have cw := complete _ (List.mem_singleton_self _)
+        obtain ⟨its, take, each⟩ := own_items cw
+        have take' : takeItems (rest0.length + 1) n0 rest0 = some (its, []) := by
+          simpa [itemWidth] using take
+        have same : its = items0 := (Prod.mk.inj (takeItems_unique take' take0)).1
+        subst same
+        have flat := Selection.partition_items take0
+        rw [List.append_nil] at flat
+        refine ih0 heads each ?_ pre' q k rest (flat.trans hr)
+        rw [flat]
+        simp only [List.length_cons] at short
+        omega
+    | boundMember =>
+      intro _ _ _ pre q k rest h
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
+      cases pre <;> simp at h
+    | binding =>
+      intro _ _ _ pre q k rest h
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
+      cases k with
+      | zero => exact zero_items _ _ _ _
+      | succ k => cases pre <;> simp at h
+    | group sc pt s q0 n0 rest0 items0 r d gi g grp take0 found =>
+      intro heads _ _ pre q k rest h
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
+      cases pre with
+      | nil =>
+        simp only [List.nil_append, List.cons.injEq, WTok.name.injEq] at h
+        obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+        obtain ⟨ys, exp⟩ := heads _ _ _ items0 take0 (.inr ⟨r, d, grp⟩)
+        exact ⟨items0, [], ys, take0, exp⟩
+      | cons p0 pre' =>
+        cases k with
+        | zero => exact zero_items _ _ _ _
+        | succ k =>
+          simp only [List.cons_append, List.cons.injEq] at h
+          obtain ⟨_, hr⟩ := h
+          have flat := Selection.partition_items take0
+          rw [List.append_nil] at flat
+          have mem : WTok.name q (k + 1) ∈ items0.flatten := by rw [flat, hr]; simp
+          obtain ⟨w, hw, hmem⟩ := List.mem_flatten.mp mem
+          obtain ⟨x, hx⟩ := introductionOf_names found w hw
+          exact absurd (itemName_arity hx q (k + 1) hmem) (Nat.succ_ne_zero k)
 
 end L3
 
