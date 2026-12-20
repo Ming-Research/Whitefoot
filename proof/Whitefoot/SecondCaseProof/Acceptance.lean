@@ -11,7 +11,7 @@ assignment [OP-4]. The loop in `total` has a literal upper bound.
 namespace Kernel
 
 -- Locate the first projection that does not reduce in the kernel.
-example : "4".toNat? = some 4 := by decide +kernel
+example : (arrayCount "4").val = some 4 := by decide +kernel
 example : "%lower".startsWith "%" = true := by decide +kernel
 example : (secondCaseContract secondCaseSource "fill").isSome = true := by decide +kernel
 example : (secondCaseParamTys secondCaseSource "fill").length = 3 := by decide +kernel
