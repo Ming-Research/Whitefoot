@@ -98,7 +98,7 @@ theorem MemberOccurrence.path {d : DeclView} (use : MemberOccurrence d pt s q)
   have inPath : { q with comps := q.comps.dropLast } ∈ q.callablePaths := by
     simp [Modules.Path.callablePaths, long]
   rcases use with ⟨_, e, mem, _, _, rfl⟩ | ⟨k, rest, token⟩
-  · exact Selection.written_entry mem _ List.mem_cons_self _ inPath
+  · exact Selection.written_stream mem _ List.mem_cons_self _ inPath
   · obtain ⟨_, _, _, hw, hm⟩ := Resolution.raw_origin token
     exact Selection.written_raw hw _ hm _ inPath
 
