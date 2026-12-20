@@ -310,6 +310,7 @@ theorem raw_checks_of (encoding : ArgumentEncoding) (headers : CallableHeaders s
     exact ⟨payload, raw_mem token h (by decide : "FN-3" ≠ "CONST-1")⟩
   cases selected : fnArgTarget sc q pt s qualifier with
   | error miss =>
+    dsimp only
     split
     next op =>
       apply lift
@@ -339,7 +340,7 @@ theorem raw_checks_of (encoding : ArgumentEncoding) (headers : CallableHeaders s
       | formal | member => cases ref
       | source =>
         unfold callableParams at different
-        rw [different]
+        simp only [different, Bool.not_false, ↓reduceIte]
         split <;> exact ⟨_, List.mem_cons_self ..⟩
       | prelude n =>
         cases exchange : sc.l3.exchange n <;>
