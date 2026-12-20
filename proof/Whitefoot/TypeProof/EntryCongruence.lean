@@ -264,9 +264,6 @@ private theorem declSourceEq (r : DeclRef) (d : DeclView) :
     declSource (withEntries p es) r d = declSource p r d := by
   simp only [declSource, (sameData p es).recordsOfEq, viewEq]
 
-theorem countEq : declCount (withEntries p es) = declCount p := by
-  simp only [declCount, recordsEq]
-
 theorem bindingBoundEq :
     L3.FullArguments.bound (withEntries p es) = L3.FullArguments.bound p := by
   simp only [L3.FullArguments.bound, recordsEq]
