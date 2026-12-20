@@ -111,7 +111,7 @@ theorem calleeLookup {cx : TCtx} {c : CallW} {m f d}
         simp only [pure_result] at h
         cases h
         exact ⟨{ path := c.callee, domain := .lexical, admits := [.function, .fnParam],
-          role := "callee name", rule := "OP-7", point := pt, site := c.site },
+                 role := "callee name", rule := "OP-7", point := pt, site := c.site },
           rfl, rfl, rfl, rfl, r, cls, hl, hg⟩
       · simp only [pure_result] at h; cases h
     · simp only [pure_result] at h; cases h
