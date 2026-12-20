@@ -145,10 +145,6 @@ def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
           else Cites errors c.site "FN-2" 1
         | _ => Cites errors c.site "FN-2" 1
 
-inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop where
-  | refl (x : α) : Walk step x x
-  | next (x y z : α) : step x y → Walk step y z → Walk step x z
-
 /-- A written slice starts at a particular token of one root. -/
 def SliceAt (o : ArgumentPosition) (w : Modules.TyW) : Prop :=
   ∃ pre tail : Modules.TyW, pre.length = o.tok ∧

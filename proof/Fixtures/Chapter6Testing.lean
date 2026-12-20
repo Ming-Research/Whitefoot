@@ -85,9 +85,9 @@ def constS : ItemView :=
 
 /-! ## TYPE-2 condition 4: layout cycles
 
-TYPE-2 (lines 715 and 727): a nominal type is never among its own proper
+TYPE-2 condition 4: a nominal type is never among its own proper
 owned parts other than below a part whose Layout ceiling cell is a pair;
-the table (lines 856, 859, 867) gives `Box<T>` the pair (8, 8), an enum `tag
+the TYPE-12 table gives `Box<T>` the pair (8, 8), an enum `tag
 then payloads` and `Array<T, N>` `elements repeated`. -/
 
 def withMain (ds : List ItemView) : Program := constructed (ds ++ [mainWith []])
@@ -96,6 +96,23 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
   .decl { kind := .struct, name, site := cat a (a + 5),
           fields := (Modules.indexed fields).map fun (i, (n, t)) =>
             { name := n, ty := t, site := cat (a + 6 + 3 * i) (a + 8 + 3 * i) } }
+
+-- TYPE-2 condition 4. P enters B → A → B. Its earlier field names B
+-- but lies outside the cycle. Starting at B repeats that report, while
+-- starting at A gives a different payload at the same site.
+#eval show IO Unit from do
+  let p := withMain [structOf "P" [("entry", tyN "B")] 10,
+                     structOf "A" [("b", tyN "B")] 30,
+                     structOf "B" [("a", tyN "A")] 50]
+  let faults := (moduleStaged fixtureParams l3Fixture p bundleModule).filter (·.2.rule == "TYPE-2")
+  let a := (DeclId.program bundleModule "A").text
+  let b := (DeclId.program bundleModule "B").text
+  let expected := fun names => condRej "TYPE-2" 4 (cat 36 38) names
+  let [(.semantic, x), (.semantic, y)] := faults
+    | throw (IO.userError s!"expected two distinct TYPE-2 reports, got {repr faults}")
+  unless x.repair.isSome && y.repair.isSome &&
+      { x with repair := none } == expected [b, a] && { y with repair := none } == expected [a, b] do
+    throw (IO.userError s!"expected B,A then A,B at A.b with repairs, got {repr faults}")
 
 -- A cycle through `Box`, whose cell is a pair, is no layout cycle.
 #guard accepted (withMain [structOf "S" [("next", tyN "Box" [tyN "S"])] 10])
@@ -108,10 +125,34 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
 #guard rejectsBy (withMain [structOf "S" [("next", tyN "Option" [tyN "S"])] 10]) "TYPE-2"
 #guard rejectsBy (withMain [structOf "S" [("items", tyN "Array" [tyN "S", cTerm (.num 2)])] 10]) "TYPE-2"
 -- Two structs that hold each other: reported at the first field in source
--- order on the cycle, `A.b` [TYPE-2 condition 4, line 727].
+-- order on the cycle, `A.b` [TYPE-2 condition 4].
 #guard match runProbe (withMain [structOf "A" [("x", tyP "u8"), ("b", tyN "B")] 10,
                                  structOf "B" [("a", tyN "A")] 30]) with
   | .reject r => r.rule == "TYPE-2" && r.site == cat 19 21
+  | _ => false
+
+-- TYPE-2 condition 4 applies at each instance. Reset<T> reaches the
+-- self-cycle of Reset<u8> unless the field's layout stops at Box.
+private def resetProgram (boxed : Bool) : Program :=
+  let inner := tyN "Reset" [tyP "u8"]
+  withMain [.decl { kind := .struct, name := "Reset", generic := true,
+                    header := { generics := [{ name := "T" }] }, site := cat 10 20,
+                    fields := [{ name := "next", ty := if boxed then tyN "Box" [inner] else inner,
+                                 site := cat 21 40 }] }]
+
+#guard accepted (resetProgram true)
+#guard match runProbe (resetProgram false) with
+  | .reject r => r.repair.isSome &&
+      { r with repair := none } == condRej "TYPE-2" 4 (cat 21 40) [(DeclId.program bundleModule "Reset").text]
+  | _ => false
+
+-- TYPE-6 permits the same name in two variants. Only Node.next is
+-- on the TYPE-2 cycle, even though Leaf.next also names E.
+#guard match runProbe (withMain
+  [.decl { kind := .enum, name := "E", variants := ["Leaf", "Node"], site := cat 10 15,
+           fields := [{ name := "next", ty := tyN "Box" [tyN "E"], variant := some "Leaf", site := cat 16 26 },
+                      { name := "next", ty := tyN "E", variant := some "Node", site := cat 30 36 }] }]) with
+  | .reject r => r.rule == "TYPE-2" && r.site == cat 30 36
   | _ => false
 
 /-! ## TYPE-6: domains, competition, redeclaration and visibility -/
@@ -265,6 +306,32 @@ is rejected at the call or type that supplies it. -/
 -- A const argument built from the caller's const parameter on a cycle.
 #guard rejectsBy (constructed [unitGeneric "f" [{ name := "n", kind := "const", ty := tyP "u64" }] 100
     [callStmt "f" [cOp (.name "n") "+" (.num 1)] 102], mainWith []]) "FN-6"
+-- FN-6 requires the cycle and changed argument. The only route back
+-- from B to A passes through C. Box stops TYPE-2 at C.a but leaves the
+-- written dependency on A intact. A literal capacity closes the argument.
+private def threeNominals (capacity : CTerm) : Program :=
+  withMain
+    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 30,
+             header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
+             fields := [{ name := "b", site := cat 31 52,
+                          ty := tyN "B" [tyN "Array" [tyP "u8", cTerm capacity]] }] },
+     .decl { kind := .struct, name := "B", generic := true, site := cat 60 74,
+             header := { generics := [{ name := "T" }] },
+             fields := [{ name := "c", ty := tyN "C", site := cat 75 81 }] },
+     structOf "C" [("a", tyN "Box" [tyN "A" [cTerm (.num 2)]])] 90]
+
+#guard accepted (threeNominals (.num 2))
+#eval show IO Unit from do
+  let verdict := runProbe (threeNominals (.name "n"))
+  let .reject r := verdict
+    | throw (IO.userError s!"expected FN-6 at A.b, got {repr verdict}")
+  unless r.rule == "FN-6" && r.site == cat 31 52 && r.repair.isSome do
+    throw (IO.userError s!"expected FN-6 with a repair at A.b, got {repr r}")
+  let names := ["A", "B", "C", "A"].map fun n => (DeclRef.decl bundleModule n).text
+  let arg := L3.Argument.nominal (.prelude "Array") [.int 8 false, .constant (.param 0)]
+  unless r.payload == names ++ [L3.ArgumentTable.render arg] do
+    throw (IO.userError s!"expected the cycle A → B → C → A and the changed argument, got {repr r.payload}")
+
 -- The specification's own example: `struct P<T> { item: T; rest:
 -- Option<Box<P<Option<T>>>>; }` is rejected, and with `P<T>` it is admitted
 -- [FN-6 lines 1192-1196].
@@ -361,6 +428,53 @@ open Kernel.L3 in
     unitGeneric "g" [{ name := "U" }] 200 [callStmt "f" [tyN "U"] 202], mainWith []]) fun r =>
   r.repair.isSome && r.payload.length == 4 &&
     r.payload.take 3 == (["f", "g", "f"].map fun n => (DeclRef.decl rootMod n).text)
+
+-- FN-6 and TYPE-2. The edge A → B supplies A<n> as a type argument.
+-- It contains the caller's const parameter even though it has no type
+-- parameters. Replacing the inner n by 2 makes that argument closed.
+private def constLayout (inner : TyW) : Program :=
+  let n : Generic := { name := "n", kind := "const", ty := tyP "u64" }
+  let arg := cTerm (.name "n")
+  withMain
+    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 34,
+             header := { generics := [n] },
+             fields := [{ name := "b", ty := tyN "B" [arg, tyN "A" [inner]], site := cat 35 48 }] },
+     .decl { kind := .struct, name := "B", generic := true, site := cat 50 77,
+             header := { generics := [n, { name := "T" }] },
+             fields := [{ name := "a", ty := tyN "A" [arg], site := cat 78 86 }] }]
+
+-- The reference walk returns in two steps. The guarded walk records
+-- the excluded field, leaving the semantic rejection to FN-6.
+#guard
+  let p := constLayout (cTerm (.name "n"))
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  let a := Ty.named (.program bundleModule "A") [] [.param 0]
+  let b := Ty.named (.program bundleModule "B") [a] [.param 0]
+  layoutCycles inv a 2 [] a == [[(b, some "b"), (a, some "a")]] &&
+    L3.LayoutSearch.search inv .belowRoot a ==
+      .blocked ⟨a, 0, ⟨b, .ty a, [.program bundleModule "B"]⟩⟩
+
+#eval show IO Unit from do
+  let verdict := runProbe (constLayout (cTerm (.name "n")))
+  let .reject r := verdict
+    | throw (IO.userError s!"expected FN-6 on B<n, A<n>>, got {repr verdict}")
+  unless r.rule == "FN-6" && r.site == cat 35 48 && r.repair.isSome do
+    throw (IO.userError s!"expected FN-6 with a repair at A.b, got {repr r}")
+  let names := ["A", "B", "A"].map fun n => (DeclRef.decl bundleModule n).text
+  let arg := L3.Argument.nominal (.program bundleModule "A") [.constant (.param 0)]
+  unless r.payload == names ++ [L3.ArgumentTable.render arg] do
+    throw (IO.userError s!"expected the cycle A → B → A and the changed argument, got {repr r.payload}")
+
+#guard match runProbe (constLayout (cTerm (.num 2))) with
+  | .reject r => r.rule == "TYPE-2" && r.site == cat 35 48 && r.repair.isSome
+  | _ => false
+
+-- Closedness reaches a const operation nested in a type argument.
+#guard
+  let arg := fun c => L3.Argument.nominal (.prelude "Option")
+    [.nominal (.prelude "Array") [.int 8 false, .constant c]]
+  !(L3.admitted [.const] [.ty] 0 (arg (.op "+" (.param 0) (.lit 1)))) &&
+    L3.admitted [.const] [.ty] 0 (arg (.op "+" (.lit 2) (.lit 1)))
 
 /-! ## TYPE-8: forms with no place
 
