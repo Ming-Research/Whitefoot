@@ -1001,7 +1001,7 @@ private theorem entry_live (b : Body Ty) (x : String) :
         · exact .inl (.inr (Prod.mk.inj he).1)
         · exact .inr ⟨u, h⟩
 
-private theorem entry_holder (b : Body Ty) :
+theorem entry_holder (b : Body Ty) :
     ∀ h ∈ (entryState b).holders, ∃ t, (h.name, t, BindMode.ref) ∈ b.params ∧
       h.targets = [.path ⟨.refParam h.name, []⟩] := by
   unfold entryState

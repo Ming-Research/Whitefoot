@@ -352,6 +352,8 @@ import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitPending
 import Whitefoot.OwnProofs.ExitTrace
+import Whitefoot.OwnProofs.ExitLanding
+import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.ValidRootsLive

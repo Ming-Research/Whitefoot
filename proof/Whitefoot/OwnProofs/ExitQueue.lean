@@ -128,7 +128,7 @@ private theorem ordered (c : Ctx Ty) (k : Nat) (es : List (Ev Ty)) (ha : a.live.
       intro x hx own
       refine .inl ⟨own, fun live => ?_⟩
       have miss := (List.mem_filter.mp live).2
-      simpa [hx] using miss
+      simp [hx] at miss
 
 private abbrev Releases := List (Place × (Owned → List ObjId))
 
@@ -141,6 +141,7 @@ private theorem queued_places (rs : Releases) : pendingPlaces (queued rs) = rs.m
 
 variable [Code C P] {R : Realized C P Ty} {m : Machine P}
 
+omit [Code C P] in
 theorem edge_lt {fn j k : Nat} {node : Node Ty} (form : programFormed R.tc R.pr R.prog = true)
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (edge : k ∈ node.succ ∨ node.back = some k) : k < b.nodes.length := by
@@ -174,7 +175,7 @@ private theorem disjoint {fn j k : Nat} {node : Node Ty} {o : AState Ty} {x : St
   simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at fk
   have dead : x ∉ a.live := by
     intro live
-    have own := fk.2 x live
+    have own : b.isOwn x = true := fk.2 x live
     have decl : (b.decl? x).isSome = true := by
       cases h : b.decl? x <;> simp [Body.isOwn, h] at own ⊢
     exact (hx.declared source decl).2 ((transfer.live x).mpr live)
@@ -271,6 +272,7 @@ theorem scope_due {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
       · intro proper
         rw [rest, List.map_cons, List.mem_cons] at whole
         refine ⟨⟨p.root, []⟩, ?_, rfl⟩
+        change (⟨p.root, []⟩ : Place) ∈ pendingPlaces (queued qs)
         rw [queued_places]
         exact whole.resolve_left fun eq => proper (congrArg Place.path eq.symm)
       · intro fn' k' b' a pt body state

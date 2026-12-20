@@ -69,17 +69,21 @@ private theorem selected_root {r : SRoot} {q : Place} (outside : passedRefsOutsi
   | state => simp only [rootSel] at elems; split at elems <;> cases elems
   | refParam name =>
     simp only [formationStore, rootSel, Store.root?_setRoot_self] at elems
-    split at elems <;> try contradiction
-    rename_i b ps get
-    have h : passedOutside act (.binding act (entryName name), .range b ps) = true :=
-      List.all_eq_true.mp outside _ (ov_root?_mem get)
-    have hne : (act != act) = false := by simp
-    simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
-      Bool.false_or, Bool.and_eq_true, Held.base] at h
-    have out : outsideAct b = true := h.2
-    cases elems
-    intro x eq
-    simp [outsideAct, eq] at out
+    cases get : u.root? (.binding act (entryName name)) with
+    | none => simp [get] at elems
+    | some held =>
+      cases held with
+      | owned | ref => simp [get] at elems
+      | range b ps =>
+        have h : passedOutside act (.binding act (entryName name), .range b ps) = true :=
+          List.all_eq_true.mp outside _ (ov_root?_mem get)
+        have hne : (act != act) = false := by simp
+        simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
+          Bool.false_or, Bool.and_eq_true, Held.base] at h
+        have out : outsideAct act b = true := h.2
+        simp [get] at elems
+        intro x eq
+        simp [outsideAct, elems.1, eq] at out
 
 variable [DecidableEq Ty]
 
@@ -184,6 +188,7 @@ private theorem Accurate.event {s : CaptureState Ty} (h : Accurate s) (c : Ctx T
       EntryHolder.earlier_of_unbound c [e] (by simpa [ordinary] using free) valid hg
     exact h.2 g prev valid b (by simpa [List.find?_append, hit] using found)
 
+omit [DecidableEq Ty] in
 private theorem last_held {tc : TypeCells Ty} {val : Valuation} {name : String}
     {bs : List (RefCapture Ty)} {b : RefCapture Ty} {held : Held}
     (all : boundRefsHeld tc val u act v bs = true)

@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.ExitFacts
@@ -166,5 +167,11 @@ theorem exitStackOrigins : ExitStackOrigins := by
   exact ⟨StackOrder.parameterRoots reach f.act b, ExitHistory.recordsAt reach f.act a⟩
 
 theorem transferRecords : TransferRecords := ExitHistory.transferOfStack exitStackOrigins
+
+theorem scopeExitRecords : ScopeExitRecords :=
+  ExitHistory.scopeOfTracks fun _ _ _ _ _ d => ExitHistory.tracked_row d
+
+theorem pendingHeadOrigin : PendingHeadOrigin :=
+  ExitHistory.pendingOfAligned fun _ _ _ _ _ _ _ _ => ExitHistory.aligned_pending
 
 end Kernel

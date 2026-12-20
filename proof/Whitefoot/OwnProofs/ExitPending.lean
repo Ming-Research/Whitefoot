@@ -342,7 +342,7 @@ private theorem DueBinding.concrete {f : Frame P} {u : Store} {q : Place}
 theorem pendingOfAligned
     (frames : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
       (m : Machine P) (st : Strand P), R.Reached m → m.ended = none → st ∈ m.strands →
-      ∀ f ∈ st.frames, Aligned R m.store f) :
+      st.pending ≠ [] → ∀ f ∈ st.frames, Aligned R m.store f) :
     PendingHeadOrigin := by
   intro C P Ty _ _ R m s st head tail reach live found eq
   obtain ⟨mem, id⟩ := strandAt_some found
@@ -353,7 +353,7 @@ theorem pendingOfAligned
   | release q walk =>
     rcases first with obj | ⟨f, callers, stack, due⟩ | discarded
     · exact .inl obj
-    · have tracked := frames C P Ty R m st reach live mem f (by rw [stack]; simp)
+    · have tracked := frames C P Ty R m st reach live mem (by rw [eq]; simp) f (by rw [stack]; simp)
       exact .inr (.inl ⟨f, callers, stack, due.concrete tracked⟩)
     · exact .inr (.inr discarded)
 
