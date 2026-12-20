@@ -1691,6 +1691,74 @@ private theorem soloFrame {z : StrandId} {start u : Machine P}
   rw [trace, show start.trace.size = start.trace.toList.length by simp, List.drop_left] at clear
   exact reverse (kept clear)
 
+/-- The key of a child's position is the one its launch gives it: no
+membership of the child's strand predates the launch, which reserves the
+strand's number. -/
+theorem childKey (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} (hz : z ∈ ids)
+    {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) : b.Starts z key := by
+  obtain ⟨_, _, _, _, _, _, born, _⟩ := position.birth
+  refine startsAt ready.wait born fun old => ?_
+  have launch := ready.wait.launch
+  have tail : Reaches c env b.before m :=
+    .step _ _ _ (.strand b.starter.id) launch.2.2.2.2.2.2.2.1 launch.2.2.2.2.2.2.2.2
+  have state := (preserves facts ready.live).state
+    (show PassesThrough c env m b.before from ⟨launch.1, tail⟩)
+  have used := state.records z key old
+  obtain ⟨j, _, eq⟩ := (installedAt ready.wait).2.2.2.allocated z hz
+  change z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] at eq
+  have lt := used b.frame.origin ((b.before.counts b.frame.origin).started + j)
+    (by rw [eq]; exact List.prefix_refl _)
+  omega
+
+/-- The completed strand inherited the starter's holding at the actual
+launch. The comparison transports it to the child's solo return. -/
+theorem childHolding (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} (hz : z ∈ ids)
+    {key : MemberKey} {child t : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) (seen : u.strand? z = some t) :
+    t.reach.holding = b.starter.reach.holding := by
+  have launch := ready.wait.launch
+  obtain ⟨_, _, _, _, _, _, listed, taken⟩ := position.birth
+  have reach := fromStart launch
+  have steps := preserves facts ready.live
+  have rest := launch.2.2.2.2.2.2.2.2
+  have start := steps.state (show PassesThrough c env m b.start from ⟨reach, rest⟩)
+  obtain ⟨x, get, member⟩ := start.taken z key ⟨listed, taken⟩
+  have holds := (initialRecord ready.wait hz (List.mem_of_find?_eq_some get)
+    (by rw [Lineage.foundId get]; exact Lineage.self z)).2
+  obtain ⟨r, lookup, keep⟩ := (steps.interval reach start rest (.refl _)).2.strand _ _ get
+  rw [position.strand] at lookup
+  cases lookup
+  obtain ⟨t', found, control, _⟩ := position.control
+  rw [seen] at found
+  cases found
+  rw [← control.2.2.1, keep.inheritReach member]
+  exact holds
+
+/-- A step of a child's run alone from the launch begins or ends no
+activation outside the child's subtree. -/
+theorem soloActs (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} (hz : z ∈ ids)
+    {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) :
+    ∀ a d, StepsAlone c env.solo z (fun _ => True) b.start a → stepBy c env.solo a z = some d →
+      ∀ i : ActId, ¬ z <+: i.1 → (i ∈ a.store.acts ↔ i ∈ d.store.acts) := by
+  have launch := ready.wait.launch
+  have starts := childKey facts ready hz position
+  have reach := fromStart launch
+  have unbarred := MemberSite.unbarred launch facts.faithful.sites facts.permitted starts.2.2.2.1
+  have proved : J.obligations ((V key.origin key.site).member key.index) = .proved := by
+    rw [starts.2.1, starts.1]
+    cases h : J.obligations ((V b.frame.origin (b.before.counts b.frame.origin).sites).member
+        key.index) <;> first | rfl | simp [Member.barred, h] at unbarred
+  have sound := facts.obligations _ _ _ position.birth proved
+  intro a d pre step
+  exact PlaceSource.soloActivations launch starts
+    (fun w path => ObjectPlaces.originAlong reach path.reaches z)
+    (fun w path => (sound w path).2.1) pre step
+
 /-- The completed strand inherited the starter's holding at the actual
 launch. The comparison transports it to the child's solo return. -/
 private theorem solo (facts : MemberFacts c env J V den T m)
@@ -1699,38 +1767,12 @@ private theorem solo (facts : MemberFacts c env J V den T m)
     (h : Returned c env T m b z key child u) (seen : u.strand? z = some t) :
     t.reach.holding = b.starter.reach.holding ∧
       PlaceAgrees u.store b.start.store (b.starter.reached cl.cell) := by
-  have launch := ready.wait.launch
-  have born := h.position.birth
-  obtain ⟨_, _, _, _, _, _, listed, taken⟩ := born
-  have starts := startsAt ready.wait listed h.newKey
-  have reach := fromStart launch
-  constructor
-  · have steps := preserves facts ready.live
-    have rest := launch.2.2.2.2.2.2.2.2
-    have start := steps.state (show PassesThrough c env m b.start from ⟨reach, rest⟩)
-    obtain ⟨x, get, member⟩ := start.taken z key ⟨listed, taken⟩
-    have holds := (initialRecord ready.wait hz (List.mem_of_find?_eq_some get)
-      (by rw [Lineage.foundId get]; exact Lineage.self z)).2
-    obtain ⟨r, lookup, keep⟩ := (steps.interval reach start rest (.refl _)).2.strand _ _ get
-    rw [h.position.strand] at lookup
-    cases lookup
-    obtain ⟨t', found, control, _⟩ := h.position.control
-    rw [seen] at found
-    cases found
-    rw [← control.2.2.1, keep.inheritReach member]
-    exact holds
-  · have unbarred := MemberSite.unbarred launch facts.faithful.sites facts.permitted starts.2.2.2.1
-    have proved : J.obligations ((V key.origin key.site).member key.index) = .proved := by
-      rw [starts.2.1, starts.1]
-      cases h : J.obligations ((V b.frame.origin (b.before.counts b.frame.origin).sites).member
-          key.index) <;> first | rfl | simp [Member.barred, h] at unbarred
-    have sound := facts.obligations _ _ _ h.position.birth proved
-    refine soloFrame (PlaceFrame.reached reach) ?_ h.position.alone
-      (fun e he a ha => h.clear e he a ha cl hc)
-    intro a d pre step act name root
-    exact PlaceSource.soloActivations launch starts
-      (fun w path => ObjectPlaces.originAlong reach path.reaches z)
-      (fun w path => (sound w path).2.1) pre step act (older facts ready.wait hc z hz act name root)
+  refine ⟨childHolding facts ready hz h.position seen, ?_⟩
+  refine soloFrame (PlaceFrame.reached (fromStart ready.wait.launch)) ?_ h.position.alone
+    (fun e he a ha => h.clear e he a ha cl hc)
+  intro a d pre step act name root
+  exact soloActs facts ready hz h.position a d pre step act
+    (older facts ready.wait hc z hz act name root)
 
 private theorem inputs (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) : JoinAvailable c env T m y st b ids := by
@@ -1783,6 +1825,129 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     have mark := (targets.2 cl hc).1
     rw [family] at mark
     exact mark.1
+
+/-! ## Places between the launch and the join
+
+What the storage comparison after the join (#1164) reads of the actual
+execution: a child's run alone from the launch, the writes of its siblings,
+and the launch itself away from the child bindings. -/
+
+/-- A child's run alone from the launch keeps every activation outside its
+subtree. -/
+theorem soloActsAlong (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} (hz : z ∈ ids)
+    {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) :
+    ∀ act : ActId, ¬ z <+: act.1 → (act ∈ b.start.store.acts ↔ act ∈ u.store.acts) := by
+  have each := soloActs facts ready hz position
+  suffices ∀ a d, StepsAlone c env.solo z (fun _ => True) a d →
+      StepsAlone c env.solo z (fun _ => True) b.start a →
+      ∀ act : ActId, ¬ z <+: act.1 → (act ∈ a.store.acts ↔ act ∈ d.store.acts) from
+    this _ _ position.alone (.refl _)
+  intro a d path pre
+  induction path with
+  | refl => exact fun _ _ => Iff.rfl
+  | step a d e here first _ ih =>
+    intro act out
+    exact (each a d pre first act out).trans
+      (ih (pre.trans (.step _ _ _ here first (.refl _))) act out)
+
+/-- A child's run alone from the launch keeps the observation of a place no
+write of the run covers and whose binding lies outside the child's
+subtree. -/
+theorem soloObserve (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} (hz : z ∈ ids)
+    {key : MemberKey} {child : Strand P} {u : Machine P}
+    (position : MemberPosition c env m z key child b.start u) {x : Place}
+    (outside : ∀ act name, x.root = .binding act name → ¬ z <+: act.1)
+    (clear : ∀ e ∈ stepEvents b.start u, ∀ a, e.kind = .access a → a.writes = true →
+      a.place.covers x = false) :
+    b.start.store.observe x = u.store.observe x :=
+  PlaceFrame.alone_observe (PlaceFrame.reached (fromStart ready.wait.launch)) position.alone
+    (fun a d pre step act name root => soloActs facts ready hz position a d pre step act
+      (outside act name root)) clear
+
+/-- A place covering one that another place overlaps overlaps that place. -/
+theorem overlapsOfCover {p q x : Place} (hp : p.covers x = true) (over : q.overlaps x = true) :
+    p.overlaps q = true := by
+  unfold Place.overlaps at over
+  rcases Bool.or_eq_true_iff.mp over with h | h
+  · exact overlapsOfCommon hp h
+  · simp [Place.overlaps, ov_covers_trans hp h]
+
+/-- Once a write of child `z`, covered by its view, covers `x`, no sibling's
+write between the launch and the join overlaps `x`; so only the child's
+branch, and steps outside the starter, from which `x` is protected, change
+it. -/
+theorem outsideChild (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {z : StrandId} {key : MemberKey}
+    (xz : b.Starts z key) {n₁ : Machine P} (atOne : ∀ x ∈ b.start.members, x ∈ n₁.members)
+    {a : Access} (ac : AccessCovered V den n₁ z key a) (aw : a.writes = true)
+    {x : Place} (cover : a.place.covers x = true) (ord : OrdinaryRoot x.root)
+    (held : ∀ o, x.root = .state o → o ∈ b.starter.reach.holding)
+    (notChild : ∀ z' ∈ ids, ∀ act name, x.root = .binding act name → ¬ z' <+: act.1)
+    (outY : OutsidePreserves c env b.start m y x) : OutsidePreserves c env b.start m z x := by
+  intro u v src path step rest notZ
+  have launch := ready.wait.launch
+  have reached := Lineage.append (fromStart launch) path
+  by_cases inside : y <+: u.originOf src.concerns
+  · apply memberPlaceFrame _ _ c env u v src _ reached step
+    rintro (⟨e, he, d, kind, dw, over⟩ | ⟨act, name, root, changed⟩)
+    · by_cases same : d.place.root = x.root
+      · obtain ⟨z', _, key', xz', under, dc, reach⟩ := actualWrite facts ready path step rest
+          inside he kind dw (same ▸ ord) (fun o r => held o (same ▸ r))
+        have different : z ≠ z' := fun eq => notZ (eq ▸ under)
+        have apart := writesApart facts launch atOne
+          (membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2) xz xz' different ac dc aw dw reach
+        rw [overlapsOfCover cover over] at apart
+        cases apart
+      · rw [ov_overlaps_of_root same] at over
+        cases over
+    · obtain ⟨_, _, _, z', hz', _, branch, _⟩ := branchOfStep facts ready path step rest inside
+      have during := (Ordinary.onPath facts (Ordinary.advances facts ready.live)).step u v src
+        reached step rest
+      exact notChild z' hz' act name root (Lineage.chain branch (during.acts act changed).1)
+  · exact outY u v src path step rest inside
+
+/-- With no write below the waiting starter at or above `x` between the launch
+and the join, the join's entry shows at `x` what the launch left. -/
+theorem keptSinceLaunch (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {x : Place}
+    (notChild : ∀ z ∈ ids, ∀ act name, x.root = .binding act name → ¬ z <+: act.1)
+    (outY : OutsidePreserves c env b.start m y x)
+    (quiet : ∀ u v src, Reaches c env b.start u → stepAt c env u src = some v →
+      Reaches c env v m → y <+: u.originOf src.concerns → ∀ e ∈ stepEvents u v, ∀ d,
+        e.kind = .access d → d.writes = true → d.place.covers x = false) :
+    b.start.store.observe x = m.store.observe x := by
+  suffices ∀ u w, Reaches c env u w → Reaches c env b.start u → Reaches c env w m →
+      u.store.observe x = w.store.observe x from
+    this _ _ ready.wait.launch.2.2.2.2.2.2.2.2 (.refl _) (.refl _)
+  intro u w run
+  induction run with
+  | refl => intros; rfl
+  | step a d e src step later ih =>
+    intro pre post
+    refine Eq.trans ?_ (ih (pre.tail step) post)
+    have rest := Lineage.append later post
+    by_cases inside : y <+: a.originOf src.concerns
+    · have reached := Lineage.append (fromStart ready.wait.launch) pre
+      refine (PlaceFrame.step (PlaceFrame.reached reached) step).observes
+        (fun ev he acc kind hw => quiet a d src pre step rest inside ev he acc kind hw) ?_
+      intro act name root
+      apply Classical.byContradiction
+      intro changed
+      obtain ⟨_, _, _, z, hz, _, branch, _⟩ := branchOfStep facts ready pre step rest inside
+      have during := (Ordinary.onPath facts (Ordinary.advances facts ready.live)).step a d src
+        reached step rest
+      exact notChild z hz act name root (Lineage.chain branch (during.acts act changed).1)
+    · exact PlaceFrame.agrees_observe (outY a d src pre step rest inside)
+
+/-- Away from the child bindings the launch installs, the actual launch keeps
+the store its row left. -/
+theorem launchBound (wait : MemberWaiting c env m y k st b ids n) (p : Place)
+    (away : ∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) :
+    PlaceAgrees b.start.store b.store p :=
+  (installedAt wait).2.2.2.bound p away
 
 end
 end JoinProtection

@@ -1411,6 +1411,47 @@ theorem reached (r : Reaches c env (Machine.start c) m) : Valid m := by
     have e : o ++ [k] = [] := congrArg Prod.fst (List.mem_singleton.mp hk)
     simp at e
 
+/-- One strand's run keeps the machine invariant. -/
+theorem alone_valid {y : StrandId} {inside : Machine P → Prop} {w v : Machine P}
+    (base : Valid w) (path : StepsAlone c env y inside w v) : Valid v := by
+  induction path with
+  | refl => exact base
+  | step _ _ _ _ first _ ih => exact ih (step (src := .strand y) base first).valid
+
+/-- Along one strand's run, a place keeps its observation where no event of
+the run writes at or above it and no step begins or ends its binding's
+activation. -/
+theorem alone_observe {y : StrandId} {inside : Machine P → Prop} {w v : Machine P} {p : Place}
+    (valid : Valid w) (path : StepsAlone c env y inside w v)
+    (acts : ∀ a d, StepsAlone c env y inside w a → stepBy c env a y = some d →
+      ∀ act name, p.root = .binding act name → (act ∈ a.store.acts ↔ act ∈ d.store.acts))
+    (clear : ∀ e ∈ stepEvents w v, ∀ x, e.kind = .access x → x.writes = true →
+      x.place.covers p = false) :
+    w.store.observe p = v.store.observe p := by
+  have frame : ∀ a d, StepsAlone c env y inside a d → StepsAlone c env y inside w a → Valid a →
+      ∃ es, d.trace.toList = a.trace.toList ++ es ∧
+        ((∀ e ∈ es, ∀ x, e.kind = .access x → x.writes = true → x.place.covers p = false) →
+          a.store.observe p = d.store.observe p) := by
+    intro a d steps pre good
+    induction steps with
+    | refl => exact ⟨[], (List.append_nil _).symm, fun _ => rfl⟩
+    | step a d e here first _ ih =>
+      have progress := step (src := .strand y) good first
+      obtain ⟨head, grown, _⟩ := progress.2.2.2
+      obtain ⟨tail, last, kept⟩ := ih (pre.trans (.step _ _ _ here first (.refl _))) progress.valid
+      refine ⟨head ++ tail, by rw [last, grown, List.append_assoc], ?_⟩
+      intro clean
+      refine (progress.observes ?_ (acts _ _ pre first)).trans
+        (kept fun ev he => clean ev (List.mem_append_right _ he))
+      intro ev he x kind hw
+      unfold stepEvents at he
+      rw [grown, show a.trace.size = a.trace.toList.length by simp, List.drop_left] at he
+      exact clean ev (List.mem_append_left _ he) x kind hw
+  obtain ⟨es, trace, kept⟩ := frame _ _ path (.refl _) valid
+  unfold stepEvents at clear
+  rw [trace, show w.trace.size = w.trace.toList.length by simp, List.drop_left] at clear
+  exact kept clear
+
 end PlaceFrame
 
 theorem memberPlaceFrame : MemberPlaceFrame := by
