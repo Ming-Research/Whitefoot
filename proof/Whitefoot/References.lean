@@ -342,8 +342,11 @@ private def boundBefore (c : Ctx Ty) (subject : Loc Ty × RPlace Ty)
       some (subject, capture, exchanged)
     else none
 
-private def AState.hasExchange (st : AState Ty) : Bool :=
-  st.boundWrites.any fun | .exchange .. => true | .write _ => false
+/-- Whether the row has written anything before the step. The entry answer
+about a length speaks of the row's entry, so a row with an earlier write, an
+exchange or an overwrite or a call that writes the length included, reads it
+only through the history. -/
+private def AState.hasWrites (st : AState Ty) : Bool := !st.boundWrites.isEmpty
 
 private def capturedLength (st : AState Ty) (capture : BoundCapture Ty) : Option (CapturedLength Ty) := do
   guard capture.suffix.isEmpty
@@ -365,8 +368,8 @@ private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
     (query : RPlace Ty → Query Ty) (onlyExchanged : Bool := false) : Bool :=
   let capture := captureOf c st base
   let needsBound := !onlyExchanged || capture.any (·.generation != 0)
-  let exchanged := st.hasExchange
-  let capturedProof := if exchanged then capture.bind fun r => do
+  let written := st.hasWrites
+  let capturedProof := if written then capture.bind fun r => do
     let origin ← capturedLength st r
     let writesAtCapture := st.boundWrites.drop (st.boundWrites.length - origin.writeCount)
     let proved := origin.operand.subjects.all fun subject =>
@@ -376,7 +379,7 @@ private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
   match capturedProof with
   | some proved => proved
   | none => (lengthSubjects st base).all fun subject =>
-      if exchanged then
+      if written then
         -- An exact entry page keeps its captured length. A page prefix may
         -- also describe a descendant with a length of its own.
         let heldPage := match subject.1 with
@@ -425,9 +428,11 @@ def selectorRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
       else some (c.reject "REF-4" "a page selection over a base that is not paged")
     | _ => none
 
-/-- The element and page bounds whose proof source may change inside
-the row by exchange [OP-4]. Earlier events can also overwrite that source. -/
-def indexAfterExchangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
+/-- The element and page bounds whose proof source may change inside the row
+[OP-4]: an exchange moves it, and an overwrite or a call that writes the length
+ends it. A bound the row's entry gives is asked of the entry only through the
+row's earlier writes (`boundAtFormation`). -/
+def indexAtFormationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   let (d, steps) := writtenSteps c p
   (List.range steps.length).findSome? fun n =>
     let base := p.take (d + n)
@@ -459,7 +464,7 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
       | none =>
         match rangeRejection c st p with
         | some x => some x
-        | none => (selectorRejection c p).orElse fun _ => indexAfterExchangeRejection c st p
+        | none => (selectorRejection c p).orElse fun _ => indexAtFormationRejection c st p
 
 /-- The state with a reference variable bound to locations, valid. -/
 def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
@@ -684,7 +689,7 @@ def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState 
 /-- An exchange operand forms its place in the state before either write. -/
 def swapOperandRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
   (accessRejection c st p).orElse fun _ =>
-    (rangeRejection c st p).orElse fun _ => indexAfterExchangeRejection c st p
+    (rangeRejection c st p).orElse fun _ => indexAtFormationRejection c st p
 
 theorem swapOperandAccess {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
     (h : swapOperandRejection c st p = none) : accessRejection c st p = none := by
