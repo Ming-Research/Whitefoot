@@ -1,0 +1,59 @@
+name: tmp lot static
+
+# The repository stages of the static group (`make static`) with an engine
+# batch manifest in the environment, as gate.yml's static job runs them when
+# the engine checks a batch. The checked head is landed as a one-work batch on
+# its merge base with main.
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+      - name: Set the scratch root
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+      - name: Fetch main
+        run: |
+          git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
+          git log --oneline -1 refs/remotes/origin/main
+      - name: Land the head as a one-work batch
+        run: |
+          head=$(git rev-parse HEAD)
+          base=$(git merge-base refs/remotes/origin/main "$head")
+          tail=$(git -c user.name=ci -c user.email=ci@example.invalid \
+            commit-tree "$head^{tree}" -p "$base" -p "$head" -m 'batch landing')
+          git checkout -q --detach "$tail"
+          lot=$(python3 -I -c '
+          import hashlib, json, sys
+          base, head, tail = sys.argv[1:]
+          manifest = {"version": 1, "base": base,
+                      "works": [{"work": 1321, "item": 1321, "head": head, "commit": tail}],
+                      "tail": tail}
+          compact = lambda value: json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+          print(compact({"manifest": manifest, "sha256": hashlib.sha256(compact(manifest).encode()).hexdigest()}))
+          ' "$base" "$head" "$tail")
+          echo "manifest: $lot"
+          WHITEFOOT_LOT_MANIFEST=$lot python3 -B .github/lot_manifest.py boundaries
+          {
+            echo "WHITEFOOT_LOT_MANIFEST=$lot"
+            echo "REVIEW_BASE=$base"
+            echo "DESIGN_REVIEW_BASE=$base"
+          } >> "$GITHUB_ENV"
+      - name: Repository stages under the batch manifest
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: |
+          echo "WHITEFOOT_LOT_MANIFEST=$WHITEFOOT_LOT_MANIFEST"
+          make --no-print-directory static REVIEW_BASE="$REVIEW_BASE"
