@@ -1263,9 +1263,22 @@ namespace ArgumentOrigins
       | _ => false
   else
     let reports := moduleStaged fixtureParams l3Fixture p bundleModule
-    read.isNone && applicationFaults src d == [bad (cat 30 35)] &&
-      (argumentFaults src).contains (bad (cat 30 35)) && reports.contains (bad (cat 30 35)) &&
-      reports.contains (bad site) == !located
+    read.isNone && applicationFaults src d == [bad expected] &&
+      (argumentFaults src).contains (bad expected) && reports.contains (bad expected) &&
+      reports.contains (bad (cat 30 35)) == !located
+
+-- Two uses have identical payloads. Each must retain its own site.
+#guard
+  let i := ifaceView "I" [] (cat 2 9)
+  let take := unitFnAt "take" 10 [{ name := "T" }]
+  let caller := fnView "caller" {} [unitCallAt "take" [tyN "I", tyN "I"] 30] (cat 20 28)
+  let d := { caller with argumentSites :=
+    [((0, 1), { argument := cat 31 32 }), ((0, 2), { argument := cat 33 34 })] }
+  let p := constructed [.decl i, .decl take, .decl d]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let faults := [cat 31 32, cat 33 34].map fun s =>
+    (Stage.semantic, condRej "FN-3" 3 s ["I", "the application names no introduction in scope"])
+  applicationFaults sc d == faults && faults.all (argumentFaults sc).contains
 
 example {sc : NameScope} (checks : ApplicationChecks sc) (args : ArgumentsPass sc.pr sc.l3 sc.p)
     (s : Site) (a : Argument) (used : L3.Use sc s a) (id : DeclId) (xs : List Argument)
@@ -1470,7 +1483,7 @@ private def candidate (sc : NameScope) (rule : String) (k : Nat) : Bool :=
   let sc := constructTag hidden
   sc.p.unitModules.contains bundleModule && (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
     nominalHeader sc tagId == some [.ty] && !fitsNominal sc tagId [] &&
-    candidate sc "TYPE-2" 1 == hidden && candidate sc "TYPE-5" 6 == !hidden
+    candidate sc "TYPE-2" 1 == hidden && candidate sc "TYPE-5" 6
 
 -- A direct exchange's written arguments are refused by OP-10 even
 -- when the supplied prelude signature has no written parameters.
