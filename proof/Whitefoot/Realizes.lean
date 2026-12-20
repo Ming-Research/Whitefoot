@@ -998,8 +998,8 @@ def programEvsAll (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (
         | _, _ => true
 
 /-- Whether every reference argument of every self-tail call of a program
-names, in the state before the call, only places under the function's own
-reference parameters, never storage its activation owns [FN-10, condition 2]:
+names, in the state before the call, only targets and selecting sets under
+the function's reference parameters [FN-10, condition 2]:
 the transfer that follows ends that storage. It is a premise of
 `RealizesProgram`, read over chapter 7's view; once #762 reads that view and
 chapter 9's from one program, it follows from FN-10's judgment of the same
@@ -1009,7 +1009,8 @@ def tailArgsFromParams (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
     match e with
     | .call _ args _ _ true =>
       args.all fun
-        | .ref p => (resolve st p).all Loc.fromRefParam
+        | .ref p => (resolve st p).all Loc.fromRefParam &&
+            (dependenciesOf st p).all (fun d => d.selector.fromRefParam)
         | .own _ => true
     | _ => true
 
@@ -2078,7 +2079,7 @@ def captureSelectors (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureSt
     | _ => inherited p
   | _, _ => []
 
--- spec PRE-1 796c5ea9e7251eb4
+-- spec PRE-1 ceeb7ea59a9e33a2
 /-- Resolve the selecting set in the same snapshot as the map. The
 capture symbol must encode exactly the keys at the recorded read. -/
 def formationReads (c : Ctx Ty) (val : Valuation) (act : ActId) (s : CaptureState Ty)

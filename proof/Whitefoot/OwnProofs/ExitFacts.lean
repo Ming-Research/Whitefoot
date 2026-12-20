@@ -44,8 +44,7 @@ def accessible (act : ActId) : Root → Prop
 
 /-- A reference parameter's entry target and its next argument at a self
 transfer can reach only an older activation or a constant [FN-10]. This
-includes the key sets they depend on, which FN-10 does not yet restrict
-(`TailSelectorsOutside`) [PRE-1]. -/
+includes each key set the reference depends on [PRE-1]. -/
 def parameterRoots {Ty : Type} (store : Store) (act : ActId) (b : Body Ty) : Prop :=
   ∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) →
     ∀ name ∈ [entryName x, tempName "arg" i], ∀ held ts,

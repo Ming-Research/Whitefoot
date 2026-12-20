@@ -256,16 +256,16 @@ inductive Fn10Fail where
 
 -- spec FN-10 36b654671bc95ca9
 -- spec FN-10 2311cc1385a6094f
--- spec FN-10 67f80fc56d5486f9
+-- spec FN-10 b6b6a0e28bf485f5
 -- spec FN-10 4e670c8aecefa214
 -- spec FN-10 6c7e4c0498595ace
 /-- FN-10's judgment of a call marked as a guaranteed self-tail transfer: it
 is admitted exactly when (1) it is the sole expression of a return statement
 and its callee resolves directly to the enclosing function at its own
 generic arguments, a call to another function, a mutual-recursion edge and a
-call through a function parameter failing; (2) every path of every reference
-argument's path set is rooted at a reference parameter of the current
-function, never at storage the activation owns; and (3) every still-live
+call through a function parameter failing; (2) every path of a reference
+argument and every key set it depends on is rooted at a reference parameter
+of the current function; and (3) every still-live
 owned binding admits its ordinary scope release [PROV-6], and no live valid
 reference has a path rooted at a binding whose release is nonempty [STOR-3],
 since that release runs before the transfer. The rejection, at the marked
@@ -273,13 +273,14 @@ call, names the failed condition and the offending argument or owner. -/
 def fn10Check (self : Boundary T K) (site : CallSite) (facts : TailFacts) : Option Fn10Fail :=
   if !(facts.soleReturn && facts.directSelf) then some .notSoleSelfReturn
   else
-    let rooted := fun (p : CodePath) =>
-      (match p.root with
+    let rooted := fun (root : SRoot) =>
+      (match root with
        | .refParam r => self.refParams.contains r
        | _ => false)
     let args := (List.range site.args.length).zip site.args
-    match args.find? (fun (_, a) => match a with
-        | .ref paths => !paths.all rooted
+    match args.find? (fun (i, a) => match a with
+        | .ref paths => !(paths.all fun p => rooted p.root) ||
+            facts.selectors.any (fun (j, root) => i == j && !rooted root)
         | _ => false) with
     | some (i, _) => some (.argumentRooted i)
     | none =>

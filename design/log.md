@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-19 Selecting key sets at a self-tail transfer
+
+Nodes: language/control-flow
+
+Summary: For #766 the owner chose option 2 for tail-transfer-key-set. The draft applies FN-10's incoming-root condition to selecting key sets. A view can keep using the original set without owning a copy, and the transfer cannot release that set.
+
 ## 2026-12-15 Map places and captured key sets in the Lean machine
 
 Nodes: language/soundness-proof

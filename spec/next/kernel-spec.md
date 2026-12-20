@@ -1694,7 +1694,7 @@ Rejection: none.
 [FN-10] A call marked as a guaranteed self-tail transfer [GRAM-5] transfers to the enclosing function without keeping the current activation or growing the stack for the transfer, and it is admitted exactly when these three conditions hold:
 
 1. It is the sole expression of a return statement, and its callee resolves directly to the enclosing source function at that function's own generic arguments [FN-6]; a call to another function, a mutual-recursion edge and a call through a function parameter each fail this condition.
-2. After the actual arguments are evaluated in their declared order, every path in every reference argument's path set [REF-1] is rooted at a reference parameter of the current function, never at storage the current activation owns.
+2. After the actual arguments are evaluated in their declared order, each path in a reference argument's path set [REF-1] and each path of a key set the argument depends on [PRE-1] has a reference parameter of the current function as its root.
 3. Every still-live owned binding, the parameters included, admits its ordinary scope release [PROV-6], and no live valid reference binding has a path rooted at a binding whose release is nonempty, since that release runs before the transfer. A release is nonempty when its type's release graph [STOR-3] can perform an action, a type parameter read at its written bound [FN-2].
 
 Every ordinary call and return judgment still applies, contracts, effects, ownership and reference validity included; the marker supplies no proof and changes no result shape [FN-1].

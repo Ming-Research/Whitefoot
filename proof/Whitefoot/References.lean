@@ -133,7 +133,7 @@ def accessRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRe
     | none => some (c.reject "REF-2" s!"a use of the reference {r}, which names no path here")
   | none => deadUseRejection c st p
 
--- spec PRE-1 796c5ea9e7251eb4
+-- spec PRE-1 ceeb7ea59a9e33a2
 /-- In addition to the ordinary prefix rule for targets, any write of
 the selecting set itself ends a borrow, even if the keys stay equal. -/
 def Holder.endedBy (h : Holder Ty) (c : Ctx Ty) (e : InvEv (Loc Ty) String) : Bool :=
@@ -328,7 +328,7 @@ def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
   { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls, dependencies }],
             refSubjects := (r, subjects) :: st.refSubjects.filter (·.1 != r) }
 
--- spec PRE-1 796c5ea9e7251eb4
+-- spec PRE-1 ceeb7ea59a9e33a2
 /-- The selection path and selector are resolved in the same input state.
 The selector can itself be named through a reference. -/
 def AState.bindEntries (st : AState Ty) (r : String) (map keys : RPlace Ty) (i : Sym) : AState Ty :=

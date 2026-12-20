@@ -7,7 +7,7 @@ FN-1	35-35	renumber	FN-11	S6	a call with a normal result edge proves no divergen
 FN-1	36-50	merge	GRAM-13	S2	each construct row's Control cell, which carries its edges and does not cite FN-1 back
 FN-1	51-60	renumber	FN-11	S6	no successor of the body exit, structural edges, reachability, no fall-through, audit
 FN-7	all	keep	FN-7	S6	
-FN-10	all	keep	FN-10	S6	
+FN-10	all	keep	FN-10	S6	condition 2 also requires the selecting key sets of reference arguments to be rooted at incoming reference parameters
 WAIT-1	all	keep	WAIT-1	S6	
 EFF-1	all	keep	EFF-1	S6	its covered-entry rejection has disposition redundant (DIAG-1), and its repair states the deletion DIAG-3 makes: the covered entry
 EFF-2	1-4	keep	EFF-2	S6	one of the three redundancy rules that chapter 11 judges by the one derivation
