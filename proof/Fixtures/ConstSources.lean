@@ -2,7 +2,7 @@ import Fixtures.Chapter6
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
 import Whitefoot.TypeProof.ArgumentChecks
-import Whitefoot.TypeProof.ConstSources
+import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.ModuleResolution
@@ -854,7 +854,7 @@ private theorem bindingInput {rest : List TyW}
     rfl rfl rfl ⟨ref "I", wide, .interface, rfl, rfl⟩ rfl
     (.ordinary (by intro q k ts eq; cases eq) .nil) h
 
-example : ConstSourceInputs (scope owner) none (constDeclarations program) items := by
+private theorem inputs : ConstSourceInputs (scope owner) none (constDeclarations program) items := by
   refine .ordinary (by intro q k ts eq; cases eq) ?_
   refine .forward (q := here "I") (r := ref "I") (iface := wide) (gi := 0)
     (g := introI) (args := forwarded) rfl rfl rfl ?_
@@ -870,13 +870,25 @@ private theorem bindingExpansion :
     (scope wide) [.constant (.lit 256)] [] rfl rfl rfl ⟨ref "I", wide, rfl, rfl⟩
     (.const _ _ _ large _ rfl) rfl rfl (.nil _ _ _)
 
-example : Expands (scope owner) none (cat 40 70) items
+private theorem expanded : Expands (scope owner) none (cat 40 70) items
     [.constant (.lit 1), .constant (.param 0), .constant (.lit 256), .constant (.lit 256)] :=
   .append _ _ _ _ _ [.constant (.lit 1)] [.constant (.param 0), .constant (.lit 256), .constant (.lit 256)]
     (.const _ _ _ one _ rfl)
     (.append _ _ _ _ _ [.constant (.param 0)] [.constant (.lit 256), .constant (.lit 256)]
       (.group _ _ _ (here "I") 1 forwarded.flatten forwarded (ref "I") wide 0 introI rfl rfl rfl)
       (.append _ _ _ _ _ [.constant (.lit 256)] [.constant (.lit 256)] bindingExpansion bindingExpansion))
+
+-- Supply the forwarded name after the first literal, deliberately
+-- leaving the receiver unknown. Token 3 must occupy expanded position 1.
+private def supplied : Kernel.ConstSlot :=
+  ⟨0, 0, 1, 3, owner.sitesAt 0 3 (cat 40 70), scope owner, (0, 3), none, { left := .name "m" }, none⟩
+
+example : ∃ c, ([Argument.constant (.lit 1), .constant (.param 0), .constant (.lit 256),
+    .constant (.lit 256)])[supplied.position]? = some (.constant c) := by
+  have h : SuppliesConst supplied (scope owner) none (cat 40 70) 0 1 items supplied.position supplied.token :=
+    .later _ _ _ _ _ _ _ [.constant (.lit 1)] 0 _ (.const _ _ _ one _ rfl)
+      (.forward _ _ _ _ _ (here "I") (ref "I") wide 0 introI forwarded 0 _ rfl rfl rfl rfl rfl rfl)
+  exact h.position inputs expanded
 
 -- The two uses share the writer and its origin but have different tokens,
 -- receiving positions and diagnostic sites. The binding's u16 accepts 256.
@@ -980,13 +992,16 @@ private def linkedSlots (p : Program) :=
 -- chain, and both point back to the literal in the last module.
 private def closedPair : Bool :=
   let args := [tyN "B", tyN "B"]
-  let d : DeclView := { owner with generic := false, header := {},
-    fields := [{ name := "x", ty := tyN "Pair" args, site := fieldSite }] }
+  let d : DeclView :=
+    { owner with
+      generic := false
+      header := {}
+      fields := [{ name := "x", ty := tyN "Pair" args, site := fieldSite }] }
   let f := outer.interfaceFile
   let p := linked false
   let record := p.view f
-  let p := { p with records :=
-    (f, { record with items := record.items.dropLast ++ [.decl d] }) :: p.records.drop 1 }
+  let updated := { record with items := record.items.dropLast ++ [.decl d] }
+  let p := { p with records := (f, updated) :: p.records.drop 1 }
   let sc := Kernel.NameScope.of fixtureParams l3Fixture p outer f d
   (d.constSlots sc).map (fun a => (a.position, a.token, a.source.m, a.origin, a.value)) ==
     [(0, 1, lastMod, (0, 1), three), (1, 2, lastMod, (0, 1), three)] &&

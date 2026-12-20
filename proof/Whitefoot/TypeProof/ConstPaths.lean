@@ -40,7 +40,7 @@ private theorem Chain.prepend {r : Key → Key → Prop} (path : Chain r y z) (e
     Chain r x z := by
   induction path with
   | refl => exact .step .refl edge
-  | step _ h ih => exact .step (ih edge) h
+  | step _ h ih => exact .step ih h
 
 -- Rotate a purported cycle by one edge and use accessibility at the child.
 private theorem no_return {r : Key → Key → Prop} (a : Acc r z) :
