@@ -4059,6 +4059,41 @@ in place of the removed `WrittenValues`.
    capacity cannot change an existing index. Keep the independent
    reporting guarantees of piece 9b on arbitrary records.
 
+#### A callable name without its receiving declaration (#1385)
+
+At `c3013d536`, [the proof job](https://github.com/Ming-Research/Whitefoot/actions/runs/50568377736/job/156034340189)
+checked `CallHeads.PreludeReceiver` in
+[`ConstSources.lean`](../../../proof/Fixtures/ConstSources.lean).
+The model records describe a function with `const n: u64` calling
+`slots_new::<u8, n>()`. Both inputs advertise the same callable. The
+second deletes only its signature from `l3Fixture.prelSig`.
+
+| Input | Source record checks | Module reports and verdict | Expanded argument at index 1 | Collected receiver |
+| --- | --- | --- | --- | --- |
+| Fixture signature | pass | empty, no rejection | `.constant (.param 0)` | `u64` |
+| Signature removed | pass | empty, no rejection | `.constant (.param 0)` | absent |
+
+The guards check the record shape, the actual module judgments, the
+call root and head, the slot's elaboration and the full reader's result.
+The Lean example proves that no type satisfies `ReceivesConst` for the
+second call. Resolution still selects the prelude function. In
+[`Typing.lean`](../../../proof/Whitefoot/Typing.lean), `callTy` checks
+the operands of a non-exchange prelude call with no signature and returns
+no result. In [`Sources.lean`](../../../proof/Whitefoot/TypeProof/Sources.lean),
+the callable prelude branch of `ReceivesConst` requires that signature.
+This is executable evidence for the failing input and a proof of the
+missing receiver, not a kernel proof of the negation of
+`ConstApplicationReceivers`.
+
+[PRE-1](../../../spec/next/kernel-appendix.md) gives `slots_new` its
+complete signature. A writer cannot remove it. On the separate #766
+branch at `8aca3688e`, `Prelude/Records.lean` derives both the callable
+entries of `moduleNames` and `signature` from `functions`, and
+`Names.lean` defines `L3Params.prelSig` by that lookup. This rules out
+the independent edit above by construction. The proof obligation there
+is to derive signature availability from callable membership, keeping
+the existing quantifiers of `ModulesPass` and `ConstApplicationReceivers`.
+
 ## Cost of visiting instances
 
 In Chapter6 2178–2199 the acyclic trial calls the next template twice,
