@@ -188,11 +188,12 @@ private theorem prefixCovers {p : RPlace Ty} {q : Place}
   exact ov_fold_covers_nd (p.steps.drop n) (fun s h => hnd s (List.mem_of_mem_drop h))
     (concretize tc val st act (p.take n)) q hq
 
-/-- Attribution covers every external place actually selected by a
-resolved location, including a substituted write at a call. -/
-theorem selectedRowEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {a : Place}
+/-- A resolved write selects below an actual row selection. A prepared
+argument supplies the parameter root statically, while a write to a
+different activation supplies it through the place it reached. -/
+theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {a : Place}
     (hu : underRow tc pr row true l = true) (hc : concretizesB tc val st act l a = true)
-    (ho : OutsideActivation act a) :
+    (ho : OutsideActivation act a ∨ ∃ x, l.known.root = .refParam x) :
     ∃ e ∈ row, e.cat = .writes ∧ l.known.root = .refParam e.path.param ∧
       ∃ r ∈ selPlaces tc val st act e.path.place, r.covers a = true := by
   obtain ⟨q, hq, hqa⟩ := knownCovers hc
@@ -203,7 +204,7 @@ theorem selectedRowEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc
     subst s
     simp [RPlace.hasDeref] at hd
     exact hd hs
-  obtain ⟨x, hx⟩ := outsideParam hnd hq hqa ho
+  obtain ⟨x, hx⟩ := ho.elim (outsideParam hnd hq hqa) id
   have hroot : l.root = .refParam x := by cases l <;> exact hx
   rw [hroot] at hrow
   obtain ⟨e, he, hentry⟩ := List.any_eq_true.mp hrow
@@ -246,7 +247,7 @@ private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
   obtain ⟨b', hb', _, _, rfl⟩ := nodeAt?_some hat
   rw [hb] at hb'
   obtain rfl := Option.some.inj hb'
-  obtain ⟨e, he, hcat, hroot, q, hq, hqa⟩ := selectedRowEntry hu hc ho
+  obtain ⟨e, he, hcat, hroot, q, hq, hqa⟩ := selectedEntry hu hc (.inl ho)
   rw [hroot, rowPathSame (st := formationStore m.store now f.act (.refParam e.path.param)) (st' := m.store) e.path
     (Store.root?_setRoot_self _ _ _)] at hq
   exact ⟨e, he, hcat, q, hq, hqa⟩
