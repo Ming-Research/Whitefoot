@@ -1,0 +1,274 @@
+import Whitefoot.BindingKeys
+
+/-! # Depths past which the declaration readers read nothing new
+
+A reader whose depth counts the declarations it has yet to visit stops
+changing once its depth passes the number of keys it can visit: a deeper
+read either repeats a key, and then reads nothing at any depth, or visits
+keys a shallower read already visited. A check given less of the program
+reads at a different depth, so this lets its reads be compared with the
+whole program's at one depth. -/
+
+namespace Kernel.L3.ExpansionFuel
+
+open Modules (DeclRef DeclView)
+
+/-! ## A chain of reads, each fixed by its key -/
+
+section Chain
+
+variable {K V : Type}
+
+/-- The key `j` steps along a chain whose step from a key is `next`. -/
+def iter (next : K → Option K) : Nat → K → Option K
+  | 0, k => some k
+  | j + 1, k => (next k).bind (iter next j)
+
+theorem iter_add (next : K → Option K) (a b : Nat) (k : K) :
+    iter next (a + b) k = (iter next a k).bind (iter next b) := by
+  induction a generalizing k with
+  | zero =>
+    show iter next (0 + b) k = iter next b k
+    rw [Nat.zero_add]
+  | succ a ih =>
+    rw [Nat.add_right_comm]
+    simp only [iter]
+    cases next k with
+    | none => rfl
+    | some k' => exact ih k'
+
+theorem iter_one (next : K → Option K) (k : K) : iter next 1 k = next k := by
+  show (next k).bind (iter next 0) = next k
+  cases next k <;> rfl
+
+theorem iter_some (next : K → Option K) {a b : Nat} {k : K} (le : a ≤ b)
+    (h : (iter next b k).isSome) : (iter next a k).isSome := by
+  rw [← Nat.add_sub_of_le le, iter_add] at h
+  cases e : iter next a k with
+  | none => simp [e] at h
+  | some _ => rfl
+
+/-- A reader that reads at most one key further at each depth, and reads
+nothing where that key's read gives nothing. -/
+structure Steps (next : K → Option K) (val : Nat → K → Option V) : Prop where
+  zero : ∀ k, val 0 k = none
+  stop : ∀ k, next k = none → ∀ n m, val (n + 1) k = val (m + 1) k
+  step : ∀ k k', next k = some k' →
+    ∃ g : Option V → Option V, g none = none ∧ ∀ n, val (n + 1) k = g (val n k')
+
+variable {next : K → Option K} {val : Nat → K → Option V}
+
+theorem Steps.along (h : Steps next val) :
+    ∀ j k y, iter next j k = some y → ∀ m, val m y = none → val (m + j) k = none := by
+  intro j
+  induction j with
+  | zero =>
+    intro k y e m v
+    simp only [iter, Option.some.injEq] at e
+    subst e
+    exact v
+  | succ j ih =>
+    intro k y e m v
+    simp only [iter] at e
+    cases hn : next k with
+    | none => simp [hn] at e
+    | some k' =>
+      rw [hn] at e
+      obtain ⟨g, gn, gv⟩ := h.step k k' hn
+      rw [← Nat.add_assoc, gv, ih k' y e m v, gn]
+
+/-- A key the chain returns to reads nothing at any depth. -/
+theorem Steps.cycle (h : Steps next val) {y : K} {p : Nat} (pos : 0 < p)
+    (loop : iter next p y = some y) : ∀ m, val m y = none := by
+  intro m
+  induction m using Nat.strongRecOn with
+  | ind m ih =>
+    by_cases small : m < p
+    · obtain ⟨z, hz⟩ := Option.isSome_iff_exists.mp
+        (iter_some next (k := y) (Nat.le_of_lt small) (by simp [loop]))
+      have := h.along m y z hz 0 (h.zero z)
+      rwa [Nat.zero_add] at this
+    · have e : m = m - p + p := by omega
+      rw [e]
+      exact h.along p y y loop (m - p) (ih (m - p) (by omega))
+
+/-- A chain that reaches one key twice reads nothing at any depth. -/
+theorem Steps.repeats (h : Steps next val) {k y : K} {a b : Nat} (lt : a < b)
+    (ha : iter next a k = some y) (hb : iter next b k = some y) : ∀ m, val m k = none := by
+  have loop : iter next (b - a) y = some y := by
+    rw [← Nat.add_sub_of_le (Nat.le_of_lt lt), iter_add, ha] at hb
+    exact hb
+  have cyc := h.cycle (by omega) loop
+  intro m
+  by_cases le : a ≤ m
+  · rw [← Nat.sub_add_cancel le]
+    exact h.along a k y ha (m - a) (cyc _)
+  · obtain ⟨z, hz⟩ := Option.isSome_iff_exists.mp
+      (iter_some next (k := k) (show m ≤ a by omega) (by simp [ha]))
+    have := h.along m k z hz 0 (h.zero z)
+    rwa [Nat.zero_add] at this
+
+/-- A read one step deeper that differs reached every key on the way. -/
+theorem Steps.moves (h : Steps next val) :
+    ∀ n k, val (n + 1) k ≠ val n k → (iter next n k).isSome := by
+  intro n
+  induction n with
+  | zero => intro k _; rfl
+  | succ n ih =>
+    intro k ne
+    cases hn : next k with
+    | none => exact absurd (h.stop k hn (n + 1) n) ne
+    | some k' =>
+      obtain ⟨g, _, gv⟩ := h.step k k' hn
+      rw [gv (n + 1), gv n] at ne
+      have := ih k' (fun e => ne (by rw [e]))
+      simp only [iter, hn]
+      exact this
+
+private theorem nodup_map {f : Nat → K} {l : List Nat}
+    (inj : ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b) (nd : l.Nodup) : (l.map f).Nodup := by
+  induction l with
+  | nil => exact List.Pairwise.nil
+  | cons a l ih =>
+    rw [List.nodup_cons] at nd
+    rw [List.map_cons, List.nodup_cons]
+    refine ⟨fun hm => ?_, ih (fun x hx y hy => inj x (List.mem_cons.mpr (.inr hx)) y
+      (List.mem_cons.mpr (.inr hy))) nd.2⟩
+    obtain ⟨x, hx, hfx⟩ := List.mem_map.mp hm
+    have := inj x (List.mem_cons.mpr (.inr hx)) a (List.mem_cons.mpr (.inl rfl)) hfx
+    subst this
+    exact nd.1 hx
+
+/-- Past the number of keys a step can leave, a deeper read reads the same. -/
+theorem Steps.stable (h : Steps next val) {ks : List K}
+    (live : ∀ k k', next k = some k' → k ∈ ks) {n : Nat} (big : ks.length < n) (k : K) :
+    val (n + 1) k = val n k := by
+  refine Classical.byContradiction fun ne => ?_
+  have reach := h.moves n k ne
+  have at_ : ∀ j, j ≤ n → iter next j k = some ((iter next j k).getD k) := by
+    intro j le
+    obtain ⟨z, hz⟩ := Option.isSome_iff_exists.mp (iter_some next le reach)
+    simp [hz]
+  have twice : ∀ {a b}, a < b → b ≤ n → (iter next a k).getD k = (iter next b k).getD k → False := by
+    intro a b lt le e
+    have all := h.repeats lt (at_ a (by omega)) (by rw [at_ b le, ← e])
+    exact ne ((all _).trans (all _).symm)
+  have mem : ∀ j ∈ List.range n, (iter next j k).getD k ∈ ks := by
+    intro j hj
+    have lt := List.mem_range.mp hj
+    obtain ⟨z, hz⟩ := Option.isSome_iff_exists.mp (iter_some next (show j + 1 ≤ n by omega) reach)
+    have e := iter_add next j 1 k
+    rw [hz, at_ j (by omega)] at e
+    exact live _ z ((iter_one next _).symm.trans e.symm)
+  have nd : ((List.range n).map fun j => (iter next j k).getD k).Nodup := by
+    apply nodup_map _ List.nodup_range
+    intro a ha b hb e
+    have ha' := List.mem_range.mp ha
+    have hb' := List.mem_range.mp hb
+    rcases Nat.lt_trichotomy a b with lt | eq | gt
+    · exact (twice lt (by omega) e).elim
+    · exact eq
+    · exact (twice gt (by omega) e.symm).elim
+  have sub : ((List.range n).map fun j => (iter next j k).getD k) ⊆ ks := by
+    intro x hx
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
+    exact mem j hj
+  have := nd.length_le_of_subset sub
+  rw [List.length_map, List.length_range] at this
+  omega
+
+/-- A sequence that stops changing past `B` keeps its value at `B + 1`. -/
+theorem fuel_settles {f : Nat → V} {B : Nat} (h : ∀ n, B < n → f (n + 1) = f n) :
+    ∀ n, B < n → f n = f (B + 1) := by
+  intro n big
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    by_cases e : B < n
+    · rw [h n e, ih e]
+    · have : n = B := by omega
+      subst this
+      rfl
+
+end Chain
+
+/-! ## CONST-2's chain of named consts -/
+
+/-- The const whose value CONST-2 reads next for `k`'s: the one the name
+that is `k`'s value finds. -/
+def constNext (sc : NameScope) (k : BindingKey) : Option BindingKey :=
+  match k.decl.kind == .constDecl, writtenIntTy k.decl.constTy, scopeOf sc k.ref k.decl with
+  | true, some _, some dsc =>
+    match k.decl.cvalue with
+    | [.ident x] =>
+      match Kernel.lookup dsc (cvalueIdentUse x k.decl.site) with
+      | .ok (.target (.decl r d) _) => some ⟨r, d⟩
+      | _ => none
+    | _ => none
+  | _, _, _ => none
+
+private theorem const_next {sc : NameScope} {k k' : BindingKey} (h : constNext sc k = some k') :
+    ∃ t dsc x cls, (k.decl.kind == .constDecl) = true ∧ writtenIntTy k.decl.constTy = some t ∧
+      scopeOf sc k.ref k.decl = some dsc ∧ k.decl.cvalue = [.ident x] ∧
+      Kernel.lookup dsc (cvalueIdentUse x k.decl.site) = .ok (.target (.decl k'.ref k'.decl) cls) := by
+  unfold constNext at h
+  split at h
+  · rename_i t dsc hk ht hs
+    split at h
+    · rename_i x hv
+      split at h
+      · rename_i r d cls hl
+        cases h
+        exact ⟨t, dsc, x, cls, hk, ht, hs, hv, hl⟩
+      · cases h
+    · cases h
+  · cases h
+
+private theorem const_stop {sc : NameScope} {k : BindingKey} (h : constNext sc k = none) (n m : Nat) :
+    namedConstValue sc (n + 1) k.ref k.decl = namedConstValue sc (m + 1) k.ref k.decl := by
+  simp only [namedConstValue]
+  split
+  · rename_i t dsc hk ht hs
+    split
+    · rfl
+    · rename_i x hv
+      split
+      · rename_i r d cls hl
+        simp [constNext, hk, ht, hs, hv, hl] at h
+      · rfl
+    · rfl
+  · rfl
+
+private theorem const_step {sc : NameScope} {k k' : BindingKey} (h : constNext sc k = some k') :
+    ∃ g : Option Owned → Option Owned, g none = none ∧
+      ∀ n, namedConstValue sc (n + 1) k.ref k.decl = g (namedConstValue sc n k'.ref k'.decl) := by
+  obtain ⟨t, dsc, x, cls, hk, ht, hs, hv, hl⟩ := const_next h
+  refine ⟨fun o => (writtenIntTy k'.decl.constTy).bind fun t' => o.bind fun v =>
+    (evalCV ⟨[]⟩ [(x, t', v)] (.ident x) t).toOption, ?_, fun n => ?_⟩
+  · cases writtenIntTy k'.decl.constTy <;> rfl
+  · simp only [namedConstValue, hk, ht, hs, hv, hl]
+
+theorem constSteps (sc : NameScope) :
+    Steps (constNext sc) (fun n (k : BindingKey) => namedConstValue sc n k.ref k.decl) where
+  zero _ := rfl
+  stop _ h n m := const_stop h n m
+  step _ _ h := const_step h
+
+/-- Every const a chain steps from has a scope of its own, so it is one
+of the program's binding keys. -/
+theorem constLive (sc : NameScope) :
+    ∀ k k', constNext sc k = some k' → k ∈ FullArguments.bindingKeys sc.p := by
+  intro k k' h
+  obtain ⟨_, _, _, _, _, _, hs, _, _⟩ := const_next h
+  exact FullArguments.bindingKeys_mem hs
+
+/-- CONST-2's value of a named const at any depth past the program's
+bound is its value at the depth `namedConstInt` reads. -/
+theorem const_settled (sc : NameScope) {n : Nat} (big : FullArguments.bound sc.p < n)
+    (r : DeclRef) (d : DeclView) :
+    namedConstValue sc n r d = namedConstValue sc (FullArguments.bound sc.p + 1) r d :=
+  fuel_settles (f := fun n => namedConstValue sc n r d)
+    (fun n big => (constSteps sc).stable (constLive sc)
+      (by rw [FullArguments.bindingKeys_length]; exact big) ⟨r, d⟩) n big
+
+end Kernel.L3.ExpansionFuel
