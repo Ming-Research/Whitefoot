@@ -377,6 +377,8 @@ import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.RowEntries
+import Whitefoot.OwnProofs.SlotFilled
+import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
@@ -579,12 +581,14 @@ import Whitefoot.TypeProof.RootArguments
 import Whitefoot.TypeProof.ConstPaths
 import Whitefoot.TypeProof.ForwardedTokens
 import Whitefoot.TypeProof.ConstPositions
+import Whitefoot.TypeProof.ConstExpansions
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.Cycles
 import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
+import Whitefoot.TypeProof.ConstNames
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
