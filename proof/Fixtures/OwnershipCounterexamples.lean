@@ -7694,13 +7694,14 @@ private def exchangeRowEntry : AState T :=
   let entry := { a with holders := joinEdges [a.holders, b.holders] }
   let test := fun (intervening : List (Ev T)) =>
     exchangeRowRules exchangeRowBody entry [.le 2 2, .leLen 2 (B "c")]
-      ([.swap (via "s") (B "c")] ++ intervening ++ [.formRange "slice" (via "s") 2 2])
+      ([Ev.swap (via "s") (B "c")] ++ intervening ++ [Ev.formRange "slice" (via "s") 2 2])
   expectEq "the same joined reference receives the donor on each edge"
     (test [], test [.formRef "s" (B "b")]) ([], ["REF-4"])
 
 #eval do
   let body : Body T := { exchangeRowBody with
-    locals := exchangeRowBody.locals ++ [("p", "Paged<u64>", .own), ("page", "Range<u64>", .ref)] }
+    locals := exchangeRowBody.locals ++
+      [("p", "Paged<u64>", BindMode.own), ("page", "Range<u64>", BindMode.ref)] }
   let entry := { exchangeRowEntry with
     live := "p" :: exchangeRowEntry.live
     holders := [{ name := "page", targets := [.path (at_ "p" [.page "Paged<u64>" 0])] }] }
