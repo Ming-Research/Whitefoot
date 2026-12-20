@@ -457,13 +457,89 @@ from a later lookup.
 
 ## Comparing a logged stage with a different table
 
-The log carries an execution label and sometimes a different row.
-The original label identifies the timings. When comparing a table with
-its own wide row, use it. Only when the row is absent does the known
-wide label need the cold row. The same distinction affects historical
-replay. Currently `Judgment` discards the label before replay when
-there is no row of that name. Judging the wide event from the earlier
-cold series restores the comparison without counting a wide duration
-toward the cold budget. The example 50476813376 also ran cases over
-budget (47.62 s against 45), so the job's aggregate overrun alone
-cannot establish that the wide comparison worked.
+The original stage label identifies the timings. `against` and `replay`
+select the stage's own row when the comparison table has one, and the
+logged budget row otherwise. For older samples that lack a recorded row,
+the wide label falls back to the cold row. Replay can judge the wide event
+from the earlier cold series while keeping wide durations out of the cold
+budget. Run 50476813376 also ran cases over budget (47.62 s against 45),
+so the job's aggregate overrun cannot establish that the wide comparison
+worked. The CLI self-test checks both reported stages.
+
+## Implementation cutoff and later controls
+
+Use checks completed by 06:21:40 UTC on December 20 for the budget refresh.
+The [supplementary stage readings](lean-stage-budget-refresh.tsv) contain
+the later 6975P-C, 8573C and 7763 jobs located by the engine and the 6975P-C
+main pushes that completed within that extension. Preserve the earlier
+51-job cohort. For these processors add the supplementary readings to it,
+keeping one per run, stage and end timestamp and only exit-0 commands.
+The additional 6975P-C builds supply seven passing narrow and seven
+passing wide readings, with no cold build. In particular, the 15 additional
+fast narrow records in the engine are stage timings, not 15 successful
+commands. The main and complete proof jobs remain identifiable in the TSV.
+Keep the build budgets pending comparable main samples and treat the new
+classifier as a boundary for future build windows.
+
+For `proof-runs`, 6975P-C reaches 30 eligible observations (16 from the
+original cohort and 14 from the extension). The median is 23.19 s, the
+maximum 23.70 s, and the rule gives 30 s versus the current 45 s. For the
+8573C owner column there are six observations, with median 30.655 s and
+maximum 31.27 s. Its own rule gives 40 s, greater than the 6975P-C result.
+These are candidates for the architect's review. The 6975P-C `proof-syntax`,
+`proof-theorems` and `proof-coverage` windows have 30, 28 and 43 eligible
+observations and give the existing 10 s floor in all three. On 7763 the
+27 coverage exits also give 10 s. Only 12 of the 20 later 7763 case
+commands exited 0, for a total of 16 eligible observations. Each of the
+other mapped models has fewer than 20 case observations even if every
+candidate in the extension were eligible.
+
+With 30 s and 40 s respectively, **none** of the original successful
+`proof-runs` in these windows exceeds its allowance. Adding 30% would
+report 25 of 30 on 6975P-C and 3 of 6 on 8573C, compared with zero under
+45 s. The 8573C additions are 50585479330, 50588389910 and 50588739240.
+For 6975P-C the five that still fit are 50584592857, 50585134892,
+50587645979, 50587996821 and 50589171928. Doubling reports all observations
+at either allowance. These case-stage candidates have no effect on the
+37-build replay. Replaying the implemented 125 s threshold on the original
+37 gives the same 16 moves and the same crossings as the comparison above.
+
+The following log controls keep the label printed at the time. Build and
+job seconds use the engine's finer readings. `Built` counts distinct
+colon-free Lake module names, including lines with warnings and information.
+The estimates use the restored cache's timings. All were on four-vCPU
+Ubuntu 24 image 20261129.29.1.
+
+| Run | CPU and check | Restored source key suffix | Predicted / model, estimated s | Built | Logged label and build s / budget s | Job s |
+| --- | --- | --- | --- | ---: | --- | ---: |
+| [50588922434](https://github.com/Ming-Research/Whitefoot/actions/runs/50588922434/job/156098402080) | 7763 formal | main `694cc0f4` | 490/665, 660.947 | 492 | `proof-build-cached-wide` 851.727 / 235 | 953 |
+| [50586196494](https://github.com/Ming-Research/Whitefoot/actions/runs/50586196494/job/156089908096) | 7763 fast | none | cold | 659 | `proof-build` 1,196.074 / 235 | 1,294 |
+| [50589042966](https://github.com/Ming-Research/Whitefoot/actions/runs/50589042966/job/156098655348) | 6975P-C fast | W1071 `6fb85c96` | 345/667, 581.553 | 347 | `proof-build-cached-wide` 465.976 / 290 | 557 |
+| [50590560344](https://github.com/Ming-Research/Whitefoot/actions/runs/50590560344/job/156103370687) | 9V74 fast | main `18c8d704` | 490/665, 526.844 | 492 | `proof-build-cached-wide` 644.611 / 205 | 741 |
+| [50590460253](https://github.com/Ming-Research/Whitefoot/actions/runs/50590460253/job/156103217146) | 7763 formal | main `18c8d704` | 490/665, 526.844 | 492 | `proof-build-cached-wide` 815.125 / 235 | 921 |
+
+All five builds exited 0 against `proof-build`. The other stages in the
+last two jobs stayed within budget. O5254's 360/28 figures are import
+reachability counts for the merged `TypeCells` change and W1147's edit,
+respectively. The job logged 492 built modules against its chosen cache.
+The two formal EPYC 7763 checks built the same number of modules from
+different main caches and checked different commits. The two W1071 runs
+use different source, runner and build category. Neither comparison
+isolates a change's added build time.
+
+O5245 compares `proof-conformance` job records on 6973P-C around
+`835619c05d14`. In [50588520507](https://github.com/Ming-Research/Whitefoot/actions/runs/50588520507/job/156097069190),
+Lake predicted 627/681 modules and 834.114 s from main key `694cc0f4`.
+It built 470 modules before exiting 1 at 502.314 s. The conformance
+command then retried six failing dependencies and never reached the
+executable. It exited 1 at 6.569 s. In [50589793463](https://github.com/Ming-Research/Whitefoot/actions/runs/50589793463/job/156101003799),
+main key `18c8d704` gave a 123/666-module, 136.201 s forecast and Lake
+built 125 modules in 175.080 s. It logged `proof-build-cached`, which
+would select wide at 125 s. The command completed in 4.832 s without
+Lake retrying dependencies. [50586480875](https://github.com/Ming-Research/Whitefoot/actions/runs/50586480875/job/156090749423)
+used a W1317 cache, predicted and built two modules in 9.913 s and ran
+conformance in 3.696 s. Its 9.760 s forecast stays narrow. Keep the
+4.832 s successful reading, 0.037 s above the historical line. With
+only one later success in the inspected engine cohort, that does not
+establish a sustained regression. The 6.569 s command remains a failed
+rebuild observation and contributes no conformance budget sample.
