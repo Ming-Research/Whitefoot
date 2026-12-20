@@ -36,6 +36,48 @@ fn range_steps_repeat_before_integer_tightening() {
     assert_eq!(verdict(items), Outcome::Holds);
 }
 
+/// [PRF-1, DER-1] The conclusions match, but the guards have
+/// different coefficients. Neither instance bounds x when x is 11.
+#[test]
+fn range_step_repetition_retains_the_guard_coefficients() {
+    let items = "fn inner(a: &Array<u64, 1>) -> r: u64 reads(a) contract {
+  requires forall low(k in 0_u64..1_u64) when a^[k] <= 10_u64: a^[k] <= 9_u64;
+  requires forall also(k in 0_u64..1_u64) when a^[k] + a^[k] <= 20_u64: a^[k] <= 9_u64;
+} {
+  let x = a^[0_u64];
+  invariant bounded: x <= 9_u64 {
+    use low(0_u64);
+    use also(0_u64);
+  }
+  return x;
+}
+";
+    let outcome = verdict(items);
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+}
+
+/// [REL-3, REL-4, PRF-1] The argument is read at the local invariant,
+/// outside the range clause. A valid but out-of-range value makes
+/// the instance vacuous. An undefined argument cannot give a value.
+#[test]
+fn a_named_argument_owes_its_own_subscript() {
+    let items = "fn inner(a: &Array<u64, 1>) -> r: u64 reads(a) contract {
+  requires forall low(k in 0_u64..1_u64): a^[k] <= 10_u64;
+} {
+  let x = a^[0_u64];
+  invariant bounded: x <= 10_u64 {
+    use low(a^[1_u64]);
+  }
+  return x;
+}
+";
+    assert_eq!(verdict(&items.replace("a^[1_u64]", "a^[0_u64]")), Outcome::Holds);
+    let outcome = verdict(items);
+    let failure = super::prf1(&outcome);
+    assert_eq!(failure.step.as_deref(), Some("use low(a^[1_u64]);"));
+    assert_eq!(failure.condition, Condition::Derivation);
+}
+
 /// [STATE-1, PRF-2] The entry clause still supports the step, but
 /// its element and the one read after the writing call can differ.
 #[test]
