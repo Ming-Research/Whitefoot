@@ -35,6 +35,10 @@ class Refusal(Exception):
     """The evidence does not authorize changing the shared files."""
 
 
+class TransitionBusy(Refusal):
+    """A different claimant is inspecting or updating the lock name."""
+
+
 def file_identity(info):
     return f"{info.st_dev}:{info.st_ino}"
 
@@ -119,18 +123,18 @@ def drained(record):
     return "recorded cgroup reports populated 0"
 
 
-def start_time(pid):
+def process_identity(pid):
     # comm may contain spaces and parentheses. Start time is field 22.
     fields = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[-1].split()
     if len(fields) < 20 or not fields[19].isdigit():
         raise Refusal(f"cannot read start time of PID {pid}")
-    return fields[19]
+    return fields[0], fields[19]
 
 
 def owner_exited(record):
     pid = record["pid"]
     try:
-        current = start_time(pid)
+        _, current = process_identity(pid)
     except FileNotFoundError:
         try:
             os.kill(pid, 0)
@@ -140,6 +144,17 @@ def owner_exited(record):
     if current == record["start"]:
         raise Refusal(f"recorded owner PID {pid} is still present")
     raise Refusal(f"recorded owner PID {pid} has been reused")
+
+
+def check_launcher(record):
+    try:
+        state, current = process_identity(record["pid"])
+    except FileNotFoundError as error:
+        raise Refusal("phase launcher exited before admission") from error
+    if state in ("X", "Z"):
+        raise Refusal("phase launcher exited before admission")
+    if current != record["start"]:
+        raise Refusal("phase launcher PID changed before admission")
 
 
 def has_strings(value, keys):
@@ -235,31 +250,45 @@ def transitions(lock):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
-            raise Refusal("another guard is changing the reservation") from error
-        # A stopped transition can leave these names. Neither is a published
-        # reservation: pending has never admitted a writer, and retired had drained.
-        for name in ("pending", "retired"):
-            path = state / name
-            try:
-                directory_identity(path, private=True)
-            except FileNotFoundError:
-                continue
-            shutil.rmtree(path)
+            raise TransitionBusy("another guard is changing the reservation") from error
+        pending = state / "pending"
+        try:
+            directory_identity(pending, private=True)
+        except FileNotFoundError:
+            pass
+        else:
+            shutil.rmtree(pending)
+        for retired in state.glob("retired-*"):
+            remove_retired(lock, retired)
         yield state
     finally:
         os.close(fd)
 
 
+def remove_retired(lock, retired):
+    identity = retired.name.removeprefix("retired-")
+    if directory_identity(retired, private=True) != identity:
+        # A removal outside the transition lock may have raced with rename.
+        # Keep the other owner's directory even if the name is now occupied.
+        try:
+            move_to_vacant(retired, lock)
+        except (Refusal, OSError) as error:
+            raise Refusal(f"replacement lock preserved at {retired}: {error}") from error
+        raise Refusal("a replacement lock was restored without deletion")
+    shutil.rmtree(retired)
+
+
 def retire(lock, state, snapshot):
     if read_reservation(lock) != snapshot:
         raise Refusal("lock directory or record was replaced before retirement")
-    retired = state / "retired"
+    retired = state / f"retired-{snapshot.identity}"
     move_to_vacant(lock, retired)
-    shutil.rmtree(retired)
+    remove_retired(lock, retired)
 
 
 def reserve(lock, record, command):
     with transitions(lock) as state:
+        check_launcher(record)
         snapshot = read_reservation(lock)
         if snapshot is not None:
             old = snapshot.record
@@ -278,17 +307,19 @@ def reserve(lock, record, command):
         (pending / "pid").write_text(f"{record['pid']}\n")
         (pending / "command").write_text(f"measurement {record['phase']}: {shlex.join(command)}\n")
         (pending / RECORD).write_text(json.dumps(record, sort_keys=True) + "\n")
+        check_launcher(record)
         move_to_vacant(pending, lock)
         log("acquired", lock, record)
 
 
-def run_inside(lock, token, owner, phase, command):
+def run_inside(lock, token, owner, owner_start, phase, command):
     env_fields = {"run": "GITHUB_RUN_ID", "attempt": "GITHUB_RUN_ATTEMPT", "job": "GITHUB_JOB",
                   "revision": "COMMIT", "runner": "RUNNER_NAME"}
     record = {field: os.environ.get(key) or "local" for field, key in env_fields.items()}
-    record.update(id=token, version=1, phase=phase, uid=os.getuid(), pid=owner, start=start_time(owner),
+    record.update(id=token, version=1, phase=phase, uid=os.getuid(), pid=owner, start=owner_start,
                   host=host_identity(), scope=own_scope(token))
     reserve(lock, record, command)
+    check_launcher(record)
     env = os.environ.copy()
     env["WHITEFOOT_CHECK_LOCK_DIR"] = str(lock / "check")
     for key in ("WHITEFOOT_CHECK_OWNER", "WHITEFOOT_CHECK_PGID", "WHITEFOOT_CHECK_STAGE_GROUP"):
@@ -296,7 +327,7 @@ def run_inside(lock, token, owner, phase, command):
     os.execvpe(command[0], command, env)
 
 
-def launch(token, owner, phase, command):
+def launch(token, owner, owner_start, phase, command):
     env = os.environ.copy()
     scope = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--property=Delegate=no",
              f"--unit={scope_name(token)}", "--"]
@@ -304,14 +335,16 @@ def launch(token, owner, phase, command):
         env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
         scope.extend(["env", "-u", "XDG_RUNTIME_DIR"])
     return subprocess.run([*scope, sys.executable, "-I", str(Path(__file__).resolve()),
-                           "inside", token, str(owner), phase, *command], env=env).returncode
+                           "inside", token, str(owner), owner_start, phase, *command], env=env).returncode
 
 
 def run(lock, mode, phase, command):
     # Diagnose a legacy or damaged lock even on a host without a user manager.
     read_reservation(lock)
     token = uuid.uuid4().hex
-    status = launch(token, os.getpid(), phase, command)
+    owner = os.getpid()
+    _, owner_start = process_identity(owner)
+    status = launch(token, owner, owner_start, phase, command)
     snapshot = read_reservation(lock)
     if snapshot is None or snapshot.record["id"] != token:
         raise Refusal(f"scope setup or reservation failed for {phase} (exit {status})")
@@ -322,7 +355,7 @@ def run(lock, mode, phase, command):
             log("released", lock, snapshot.record, evidence=evidence)
     except (Refusal, OSError, ValueError) as error:
         log("retained", lock, snapshot.record, reason=str(error))
-        if status == 0 and mode != "cleanup":
+        if status == 0 and mode != "cleanup" and not isinstance(error, TransitionBusy):
             return BUSY
     return 128 - status if status < 0 else status
 
@@ -334,9 +367,9 @@ def main(args):
         return 2
     mode, *rest = args
     try:
-        if mode == "inside" and len(rest) >= 4 and TOKEN.fullmatch(rest[0]):
-            token, owner, phase, *command = rest
-            run_inside(lock, token, int(owner), phase, command)
+        if mode == "inside" and len(rest) >= 5 and TOKEN.fullmatch(rest[0]):
+            token, owner, owner_start, phase, *command = rest
+            run_inside(lock, token, int(owner), owner_start, phase, command)
         elif mode in ("run", "cleanup"):
             phase, *command = rest
             return run(lock, mode, phase, command)

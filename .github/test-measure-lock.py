@@ -15,6 +15,8 @@ import sys
 import tempfile
 import time
 import unittest
+import uuid
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,14 +113,15 @@ class ReservationTests(unittest.TestCase):
     def workflow(self, wrapper):
         # Use the workflow's actual step commands and the actual harness. Only
         # the measured payload is small enough to run under the process test.
-        candidate = self.root / "candidate"
-        candidate.mkdir()
-        (self.root / "harness").symlink_to(ROOT)
+        inputs = self.root / "inputs"
+        source = inputs / "source"
+        source.mkdir(parents=True)
+        (inputs / "harness").symlink_to(ROOT)
         (self.root / "tmp").mkdir()
         scratch = self.root / "whitefoot-measure-first"
-        (candidate / "measure").mkdir()
-        (candidate / "tracked").write_text("original checkout\n")
-        (candidate / "measure/fixture").write_text('''set -eu
+        (source / "measure").mkdir()
+        (source / "tracked").write_text("original checkout\n")
+        (source / "measure/fixture").write_text('''set -eu
 case "$MEASURE_PHASE" in
     pieces) echo fixture > "$MEASURE_ROWS" ;;
     prepare) perl "$TEST_WRAPPER" compiler/build true && touch "$SCRATCH/prepared" ;;
@@ -126,16 +129,17 @@ esac
 ''')
         for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Fixture", "-c", "user.email=ci@example.com",
                                                  "commit", "-qm", "fixture"]):
-            self.assert_status(self.invoke("git", *args, cwd=candidate), 0)
-        revision = self.invoke("git", "rev-parse", "HEAD", cwd=candidate).stdout.strip()
+            self.assert_status(self.invoke("git", *args, cwd=source), 0)
+        revision = self.invoke("git", "rev-parse", "HEAD", cwd=source).stdout.strip()
         self.env.update(BASE=revision, COMMIT=revision, RUNNER_TEMP=str(self.root / "tmp"),
                         SCRATCH_ROOT=str(self.root), SCRATCH=str(scratch), GITHUB_ENV=str(self.root / "github.env"),
+                        MEASURE_INPUTS=inputs.name,
                         MEASURE="fixture", ARGUMENTS="", PIECES="", FIRST="1", ROUNDS="1", TEST_WRAPPER=str(wrapper))
         setup = step("Make the checkouts of the base and the scratch directory")
         cleanup = step("Take the checkouts of the base and the scratch directory away")
         prepare = step("Prepare the measurement")
-        self.assert_status(self.invoke("bash", "-c", setup, cwd=candidate), 0)
-        return candidate, scratch, setup, cleanup, prepare
+        self.assert_status(self.invoke("bash", "-c", setup), 0)
+        return self.root / "candidate", scratch, setup, cleanup, prepare
 
     def test_killed_guard_and_nested_checks(self):
         historical = self.root / "old-run-check.pl"
@@ -157,7 +161,8 @@ esac
     def check_surviving_writer(self, wrapper, *, check_bad_records):
         candidate, scratch, setup, cleanup, prepare = self.workflow(wrapper)
         base = self.root / "tmp/base"
-        targets = (base / "late", scratch / "late", self.root / "cache-entry/late")
+        checkout = step("Stage the candidate checkout")
+        targets = (candidate / "late", base / "late", scratch / "late", self.root / "cache-entry/late")
         targets[-1].parent.mkdir()
         (targets[-1].parent / "in-progress").touch()
         with tempfile.TemporaryFile() as log, subprocess.Popen(
@@ -181,8 +186,11 @@ esac
                 # reservation. The child can write after both attempts finish.
                 next_env = self.env | {"GITHUB_RUN_ID": "next", "RUNNER_NAME": "second"}
                 self.assert_status(self.invoke("bash", "-c", prepare, env=next_env), 75, "live processes")
-                self.assert_status(self.invoke("bash", "-c", setup, cwd=candidate), 75, "live processes")
-                self.assert_status(self.invoke("bash", "-c", cleanup, cwd=candidate), 0, "deferred cleanup")
+                self.assert_status(self.invoke("bash", "-c", checkout), 75, "live processes")
+                self.assert_status(self.invoke("bash", "-c", setup), 75, "live processes")
+                self.assert_status(self.invoke("bash", "-c", cleanup), 0, "deferred cleanup")
+                self.assertTrue((candidate / "tracked").is_file())
+                self.assertFalse((self.root / "inputs/source").exists())
                 self.assertEqual(self.files(), snapshot)
                 self.assertTrue((targets[-1].parent / "in-progress").is_file())
                 self.assertFalse((scratch / "prepared").exists())
@@ -204,12 +212,21 @@ esac
                 self.assertIn('"claimant_runner": "second"', recovered.stdout)
                 self.assertIn("released", recovered.stdout)
                 self.assertTrue((scratch / "prepared").is_file())
-                self.assert_status(self.invoke("bash", "-c", cleanup, cwd=candidate), 0)
+                # Leave Git's initializing marker for both possible results of
+                # runner cleanup: a worktree still on disk, and one removed.
+                twin = self.root / "tmp/twin"
+                for path in (base, twin):
+                    self.assert_status(self.invoke("git", "-C", str(candidate), "worktree", "lock",
+                                                   "--reason", "initializing", str(path)), 0)
+                shutil.rmtree(twin)
+                self.assert_status(self.invoke("bash", "-c", checkout), 0)
+                self.assertFalse(candidate.exists())
                 self.assertFalse(base.exists())
-                self.assertFalse(scratch.exists())
-                self.assert_status(self.invoke("bash", "-c", setup, cwd=candidate), 0)
+                self.assert_status(self.invoke("bash", "-c", setup), 0)
                 self.assertTrue((base / "tracked").is_file())
-                self.assert_status(self.invoke("bash", "-c", cleanup, cwd=candidate), 0)
+                self.assertTrue((twin / "tracked").is_file())
+                self.assert_status(self.invoke("bash", "-c", cleanup), 0)
+                self.assertFalse(scratch.exists())
             finally:
                 if process.poll() is None:
                     process.kill()
@@ -238,6 +255,24 @@ esac
         self.lock.rename(saved)
         shutil.copytree(saved, self.lock)
         self.refuse_marker("reservation directory was replaced")
+        shutil.rmtree(self.lock)
+        saved.rename(self.lock)
+
+        guard = load_guard()
+        snapshot = guard.read_reservation(self.lock)
+        original_move = guard.move_to_vacant
+
+        def replace_before_move(source, destination):
+            if source == self.lock:
+                source.rename(saved)
+                source.mkdir(0o700)
+                (source / "pid").write_text("successor\n")
+            original_move(source, destination)
+
+        with guard.transitions(self.lock) as state, patch.object(guard, "move_to_vacant", replace_before_move):
+            with self.assertRaisesRegex(guard.Refusal, "restored without deletion"):
+                guard.retire(self.lock, state, snapshot)
+        self.assertEqual((self.lock / "pid").read_text(), "successor\n")
         shutil.rmtree(self.lock)
         saved.rename(self.lock)
 
@@ -297,6 +332,44 @@ esac
                         child.stdin.close()
                         child.kill()
         self.assertFalse(self.lock.exists())
+
+    def test_exited_launcher_cannot_publish(self):
+        guard = load_guard()
+        with subprocess.Popen(["sleep", "30"]) as launcher:
+            _, start = guard.process_identity(launcher.pid)
+            record = dict.fromkeys(guard.JOB_FIELDS, "fixture") | {
+                "id": uuid.uuid4().hex, "pid": launcher.pid, "start": start,
+                "scope": {"path": "fixture"},
+            }
+            launcher.kill()
+            launcher.wait(timeout=5)
+        sentinel = self.root / "next-job-directory"
+        sentinel.mkdir()
+        with self.assertRaisesRegex(guard.Refusal, "launcher exited before admission"):
+            guard.reserve(self.lock, record, ["rmdir", str(sentinel)])
+        self.assertTrue(sentinel.is_dir())
+        self.assertFalse(self.lock.exists())
+
+    def test_completed_work_keeps_status_during_release_contention(self):
+        guard = load_guard()
+        payload = "import os, sys; open('ready', 'w').write(str(os.getpid())); sys.stdin.buffer.read(1); print('result')"
+        with subprocess.Popen([*PYTHON, str(GUARD), "run", "time", *PYTHON, "-c", payload],
+                              env=self.env, cwd=self.root, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+            try:
+                self.ready(self.root / "ready", process)
+                with guard.transitions(self.lock):
+                    output, _ = process.communicate(b"x", timeout=5)
+                    self.assertEqual(process.returncode, 0, output)
+                    self.assertIn(b"result", output)
+                    self.assertIn(b"retained", output)
+                    self.assertIn(b"another guard is changing the reservation", output)
+                    self.assertTrue(self.lock.is_dir())
+            finally:
+                if process.poll() is None:
+                    process.stdin.close()
+                    process.kill()
+        self.assert_status(self.guard("true"), 0, "recovered")
 
     def test_transition_interruption_and_replacement(self):
         guard = load_guard()
@@ -359,7 +432,8 @@ with guard['transitions'](lock) as state:
     guard['retire'](lock, state, old)
 """
         self.assert_status(self.invoke(*PYTHON, "-c", cut, str(GUARD), str(self.lock)), -signal.SIGKILL)
-        retired = self.lock.with_name(self.lock.name + ".measure") / "retired"
+        state_dir = self.lock.with_name(self.lock.name + ".measure")
+        (retired,) = state_dir.glob("retired-*")
         self.assertTrue(retired.is_dir())
         self.assertFalse(self.lock.exists())
         guard = load_guard()

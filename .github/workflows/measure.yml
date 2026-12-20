@@ -118,6 +118,7 @@ jobs:
       # Where the scratch directories are made: in memory, so that what a measurement writes there, such as its builds,
       # costs the disk nothing and is gone after the run.
       SCRATCH_ROOT: /dev/shm
+      MEASURE_INPUTS: measurement-inputs-${{ github.run_id }}-${{ github.run_attempt }}
       COMMIT: ${{ inputs.commit }}
       BASE: ${{ inputs.base }}
       MEASURE: ${{ inputs.measure }}
@@ -133,36 +134,46 @@ jobs:
         run: |
           read -r uptime _ < /proc/uptime
           printf 'started=%s\n' "${uptime%%.*}" >> "$GITHUB_OUTPUT"
+      # Stage inputs in a directory unique to this job attempt. The previous
+      # attempt can still have readers of its checkouts after cancellation.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.commit }}
-          path: candidate
-          # The base is a commit of main, and the commit a branch of its own.
-          fetch-depth: 0
-          # No later step pushes, so the token is not left in the checkout, which the runner keeps.
-          persist-credentials: false
-      # The harness and the details collector, at the commit of this file.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: harness
+          path: ${{ env.MEASURE_INPUTS }}/harness
           sparse-checkout: |
             ci/measure.py
             ci/measure-lock.py
             .github/stage-measurement-details.sh
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - name: Stage the candidate checkout
+        run: |
+          exec python3 -I "$MEASURE_INPUTS/harness/ci/measure-lock.py" run checkout bash -euo pipefail -s <<'CHECKOUT'
+          if [[ -d candidate/.git ]]; then
+            git -C candidate worktree remove --force --force "$RUNNER_TEMP/base" 2>/dev/null || true
+            git -C candidate worktree remove --force --force "$RUNNER_TEMP/twin" 2>/dev/null || true
+            mv -T -- candidate "$MEASURE_INPUTS/source"
+          fi
+          CHECKOUT
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.commit }}
+          path: ${{ env.MEASURE_INPUTS }}/source
+          # The base is a commit of main, and the commit a branch of its own.
+          fetch-depth: 0
+          persist-credentials: false
       # Each runner keeps its own scratch. A cancelled job may still have writers when
       # the next job begins, so take the host reservation before reusing these paths.
       - name: Make the checkouts of the base and the scratch directory
-        working-directory: candidate
         run: |
-          exec python3 -I ../harness/ci/measure-lock.py run setup bash -euo pipefail -s <<'SETUP'
-          git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::$BASE is no commit of this repository"; exit 1; }
-          git worktree remove --force "$RUNNER_TEMP/base" 2>/dev/null || true
-          git worktree remove --force "$RUNNER_TEMP/twin" 2>/dev/null || true
-          git worktree prune
-          git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
-          git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
+          exec python3 -I "$MEASURE_INPUTS/harness/ci/measure-lock.py" run setup bash -euo pipefail -s <<'SETUP'
+          git -C "$MEASURE_INPUTS/source" rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::$BASE is no commit of this repository"; exit 1; }
+          mv -T -- "$MEASURE_INPUTS/source" candidate
+          cd candidate
+          git worktree remove --force --force "$RUNNER_TEMP/base" 2>/dev/null || true
+          git worktree remove --force --force "$RUNNER_TEMP/twin" 2>/dev/null || true
+          rm -rf -- "${RUNNER_TEMP:?}/base" "$RUNNER_TEMP/twin"
+          git worktree add --force --force --detach -q "$RUNNER_TEMP/base" "$BASE"
+          git worktree add --force --force --detach -q "$RUNNER_TEMP/twin" "$BASE"
           scratch="$SCRATCH_ROOT/whitefoot-measure-$RUNNER_NAME"
           if [ -e "$scratch" ]; then echo "Removing $scratch, which an earlier job of this runner left."; fi
           rm -rf "${scratch:?}"
@@ -173,16 +184,17 @@ jobs:
       - name: Prepare the measurement
         run: |
           set -euo pipefail -f
-          exec python3 -I harness/ci/measure-lock.py run prepare python3 -I harness/ci/measure.py prepare \
+          exec python3 -I "$MEASURE_INPUTS/harness/ci/measure-lock.py" run prepare \
+            python3 -I "$MEASURE_INPUTS/harness/ci/measure.py" prepare \
             "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
             --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES"
       - name: Time the measurement
         id: time
         run: |
-          exec python3 -I harness/ci/measure-lock.py run time bash -euo pipefail -f -s <<'TIME'
+          exec python3 -I "$MEASURE_INPUTS/harness/ci/measure-lock.py" run time bash -euo pipefail -f -s <<'TIME'
           mkdir -p "$RUNNER_TEMP/measurement"
           rm -f "$RUNNER_TEMP/measurement/measurement.csv"
-          python3 -I harness/ci/measure.py time "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+          python3 -I "$MEASURE_INPUTS/harness/ci/measure.py" time "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
             --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES" \
             --first "$FIRST" --rounds "$ROUNDS" --out "$RUNNER_TEMP/measurement/measurement.csv"
           TIME
@@ -229,8 +241,8 @@ jobs:
             exit 0
           fi
           staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
-          python3 -I harness/ci/measure-lock.py run details \
-            bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
+          python3 -I "$MEASURE_INPUTS/harness/ci/measure-lock.py" run details \
+            bash "$MEASURE_INPUTS/harness/.github/stage-measurement-details.sh" "$SCRATCH/$MEASURE" "$staging/files"
           if [[ -d "$staging/files" ]]; then
             if have_time_for 1; then
               printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"
@@ -258,11 +270,17 @@ jobs:
             "$DETAILS_STAGE" "$DETAILS_UPLOAD"
       - name: Take the checkouts of the base and the scratch directory away
         if: ${{ always() }}
-        working-directory: candidate
         run: |
-          exec python3 -I ../harness/ci/measure-lock.py cleanup cleanup bash -euo pipefail -s <<'CLEANUP'
-          git worktree remove --force "$RUNNER_TEMP/base" || true
-          git worktree remove --force "$RUNNER_TEMP/twin" || true
-          git worktree prune
+          if [[ ! -f "$MEASURE_INPUTS/harness/ci/measure-lock.py" ]]; then
+            echo 'measure-lock: deferred cleanup because the guard checkout is unavailable' >&2
+            exit 0
+          fi
+          exec python3 -I "$MEASURE_INPUTS/harness/ci/measure-lock.py" cleanup cleanup bash -euo pipefail -s <<'CLEANUP'
+          if [[ -d candidate/.git ]]; then
+            git -C candidate worktree remove --force --force "$RUNNER_TEMP/base" || true
+            git -C candidate worktree remove --force --force "$RUNNER_TEMP/twin" || true
+            git -C candidate worktree prune
+          fi
+          rm -rf -- "${MEASURE_INPUTS:?}"
           if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
           CLEANUP
