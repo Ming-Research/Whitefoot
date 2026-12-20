@@ -371,7 +371,9 @@ fn judge_named(
             continue;
         };
         say(format!("case ledger/{name} started"));
+        let started = std::time::Instant::now();
         let report = judge(&[entry], map, reach);
+        let took = started.elapsed();
         for line in &report.failures {
             say(format!("case ledger/{name} said {}", line.trim()));
         }
@@ -387,7 +389,9 @@ fn judge_named(
             ));
         }
         let word = if report.failures.is_empty() { "ok" } else { "FAILED" };
-        say(format!("test ledger/{name} ... {word}"));
+        // A removed entry runs nothing, so it has no seconds.
+        let took = (report.judged > 0).then_some(took);
+        say(corpus::result_line(&format!("ledger/{name}"), word, took));
         whole.judged += report.judged;
         whole.failures.extend(report.failures);
         whole.unsupported.extend(report.unsupported);
