@@ -77,6 +77,7 @@ structure Agree (key : DeclId → Prop) (ia ib : Inventory) : Prop where
   places : ∀ id, key id → ∀ cap,
     PlaceTable.get (placeSummaries ia) (id, cap) = PlaceTable.get (placeSummaries ib) (id, cap)
   prelude : ∀ n, key (.prelude n)
+  host : ∀ n, key (.host n)
   fields : ∀ id ts cs, Known key (.named id ts cs) → ∀ d, ib.find? id = some d →
     ∀ f ∈ d.allFields, Known key (f.ty.subst ts cs)
   elements : ∀ t, Known key t → ∀ e, elementType ib t = some e → Known key e

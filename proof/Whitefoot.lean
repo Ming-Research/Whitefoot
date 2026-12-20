@@ -505,6 +505,7 @@ import Whitefoot.TypeProof.ReportStages
 import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.Interfaces
 import Whitefoot.TypeProof.InputInventory
+import Whitefoot.TypeProof.InputTyping
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields
