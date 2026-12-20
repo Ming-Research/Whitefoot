@@ -145,7 +145,8 @@ theorem formation_checks (clean : formationRejection c a p = none) :
   case some => contradiction
   cases hr : rangeRejection c a p <;> simp only [hr] at clean
   case some => contradiction
-  exact ⟨parts, rfl, clean⟩
+  cases hs : selectorRejection c p <;> simp [hs] at clean
+  exact ⟨parts, rfl, rfl⟩
 
 private theorem selector_injective (law : LawfulCells c.tc) (parts : namesPart p = false)
     (ranges : rangeRejection c a p = none) (selectors : selectorRejection c p = none) :
