@@ -1012,6 +1012,12 @@ inductive RowAdvance {P : Type} (r : StrandReach) :
       (hp : (match value with | none => some s | some v => s.put a.place (some v)) = some t) :
       RowAdvance r (.claim p u k) s a [.access a value] (k old) t
 
+theorem RowAdvance.read_store {P : Type} {reach : StrandReach} {row next : Row P}
+    {s u : Store} {a : Access} {added : List RowEvent} (step : RowAdvance reach row s a added next u)
+    (kind : a.kind = .read) : u = s := by
+  cases step <;> try rfl
+  all_goals simp_all
+
 /-- Execution from the original instruction and store, ending immediately
 before `row`, with precisely the records so far. -/
 inductive RowPrefix {P : Type} (r : StrandReach) (start : Row P) (initial : Store) :
@@ -1207,8 +1213,8 @@ def HeldFitsWithHoles : Prop :=
 /-! ### Part 4a (#921), the facts the row establishes
 
 `OwnProofs/RowEstablished.lean` proves the three fits and `RowHeldWellFormed`,
-the last from `RowPrefixReferences`; part 4b (#1013, below) proves
-`RowOwnersLive`. -/
+the last from `RowPrefixReferences`. Part 4b proves `RowOwnersLive` (#1013)
+and `RowEntryHolder` (#1515). -/
 
 /-- Each live own-mode binding fits its declared type after the row, apart
 from the pending destination [OWN-17, WIN-1, OP-12]. -/
@@ -1905,11 +1911,40 @@ def RowBindingShares : Prop :=
         RowSelection.Witness d.R.tc val d.f.act G s' (d.R.rootTy d.st.frames s') d.b h w
 
 /-- No final survival hypothesis. The holder may be ended or rebound
-in the very next event. For a pop the tests protect the last slot and
-the later length write separately. A marked take uses the write test.
+in the very next event. A marked take uses the write test.
+This statement covers the end take's reads and destination write, and the
+path and handle reads of an atomic begin. `RowPopShares` handles the end
+take's last-slot consumption and length write. The third conclusion here
+applies to every access of the take. The row induction handles the write
+that installs an atomic binder.
+
 Neither the tests nor the equality of descriptors are inputs. The access
 kept (`RowAccess.Keeps`) also writes no descriptor word of a storage a cover
-selects a slot of, nor of a cover's range base (`slotWordsKept`). -/
+selects a slot of, nor of a cover's range base (`slotWordsKept`).
+
+The selection of the access's own location in the store before the access
+is a premise (`CompareAt` asks for it). The row induction (#1334) advances
+through the accesses of one event, using the applicable access theorem at
+each earlier access:
+- an access after reads only, where the store is the boundary store, by
+  `targetsShared` and `RowComparison.operand`;
+- an assignment's write, after the consumption of its operands, which leave
+  every descriptor word the selection reads as it was, because the holder of
+  the written place survived them [SET-1, REF-2];
+- an end take's length write uses the same selection premise in
+  `RowPopShares`. Its address is the one its first read saved
+  (`takeAddresses`). The induction must carry the window's selection
+  across the last-slot consumption and the write of the result binding;
+- an exchange's second write: both reads leave the store as it is, and
+  [OP-11] excludes the first target being a proper ancestor of the second,
+  so the second target still selects the address saved by its read.
+
+Reads, including reads of atomic binders, preserve the store and hence its
+declared root types. For writes and consumptions the row induction (#1334)
+supplies root type equality using `FramesDistinct` and the protection of the
+running activation's atomic binders proved from the matched event and access.
+`stackRootTy` reads the type of an atomic statement's state from the binders
+that hold it. The binder-installing write can change that lookup. -/
 def RowEditShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
@@ -1918,13 +1953,48 @@ def RowEditShares : Prop :=
     let a := (d.captures pre).input
     d.boundary pre s prior → d.prefixFacts pre s prior →
     x.atEvent pre e sa → x.factsAt sa →
+    (∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none) →
     CompareAt d.context val d.m.store x.before d.f.act →
+    (∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧ l.selectsUnder d.R.tc val x.before d.f.act G y ∧
+      x.access.place ∈ y.places) →
+    (x.access.kind ≠ .read → d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before) →
+    (∀ n p guard, e = .atomicBegin n p guard → x.access.kind = .read) →
     targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →
     h ∈ a.holders → h ∈ (evStep d.context a e).1.holders → h.invalid = none → h.name ∉ e.boundRefs →
     w.Witness d.R.tc val d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h →
     x.Keeps h w ∧ w.observations d.R.tc val d.f.act G x.before x.after x.access ∧
     (∀ p dest, e = .pop p dest → ∀ l ∈ resolve a p, ∀ t, d.b.placeTy d.R.tc p = some t →
       atOrAbove w.loc l = true ∨ overlapsLoc d.R.tc d.context.proves w.loc (l.extend [.part t .filled]) = false) ∧
+    w.Witness d.R.tc val d.f.act G x.after (d.R.rootTy d.st.frames x.after) d.b h
+
+/-- The two accesses of an end take that write a place of the window: its
+consumption of the last slot and its length write. `CompareAt` separates the
+consumed slot from the surviving holder's selections. The length write needs
+to exclude storage steps of the holder's location at the window, including
+a step selecting an empty range. A step ending in `next` or `free` is apart from the filled slots
+but [TYPE-10] rejects its formation. A positive `apart` answer used for an
+empty range needs the comparison at the enclosing window and the holder's
+range base. Separation from the filled slots alone only protects against the
+consumption. The proof needs to connect the static survival answer to these
+stronger protections without using `RowInvalidationSound`. -/
+def RowPopShares : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+    (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
+    (x : RowAccess d.toRowRun) (sa : SAccess Ty) (h : Holder Ty) (w : RowSelection Ty),
+    let val := d.R.val d.m d.f
+    let a := (d.captures pre).input
+    d.boundary pre s prior → d.prefixFacts pre s prior →
+    x.atEvent pre e sa → x.factsAt sa →
+    (∃ p dest, e = .pop p dest ∧ sa.kind ≠ .read ∧ sa.place ≠ none) →
+    CompareAt d.context val d.m.store x.before d.f.act →
+    (∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧ l.selectsUnder d.R.tc val x.before d.f.act G y ∧
+      x.access.place ∈ y.places) →
+    (d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
+      ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n) →
+    targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →
+    h ∈ a.holders → h ∈ (evStep d.context a e).1.holders → h.invalid = none → h.name ∉ e.boundRefs →
+    w.Witness d.R.tc val d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h →
+    x.Keeps h w ∧ w.observations d.R.tc val d.f.act G x.before x.after x.access ∧
     w.Witness d.R.tc val d.f.act G x.after (d.R.rootTy d.st.frames x.after) d.b h
 
 /-! ### Part 5c4e, the induction and its call projection -/
@@ -1983,6 +2053,7 @@ boundary. Its tests for the final survivors apply to an arbitrary
 `RowSelected` witness, even if a different location supplied sharing. -/
 def RowSharingInduction : Prop :=
   FramesDistinct → RowComparisonSound → RowPrefixCorrespondence → RowBindingShares → RowEditShares →
+    RowPopShares →
     (∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (G : TargetMap),
       targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G d.input = true →
       ∀ pre s prior, d.boundary pre s prior →

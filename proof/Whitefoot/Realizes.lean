@@ -779,15 +779,19 @@ def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off :
       | some (.own _), some (_, _, .own) => true
       | _, _ => false
 
+/-- An arm or destructuring names distinct binders and lists its fields
+once each in declaration order [GRAM-8, TYPE-6]. -/
+def fieldBindersFormed (bs : List (String × Nat)) : Bool :=
+  decide (bs.map Prod.fst).Nodup && decide ((bs.map Prod.snd).Pairwise (· < ·))
+
 /-- Whether a selection's or a destructuring's operand `l` has the fields its
 binders and covered indices name: the fields of variant `v` of the operand's
 type, for a selection, or, for a destructuring (`v` none), of the struct the
 operand's type is [OWN-13, TYPE-8]. A struct's cells are those of a type with
 no variant, no element and no release action of its own that is neither a
 handle nor primitive; a box, whose release frees its cell, is not one.
-Each binder is an own-mode binding of its field's type, the binders are
-distinct names [GRAM-8, TYPE-6], and each covered index is below the number
-of fields. A literal operand has no type here, so it names no fields. -/
+Each binder owns its field's type, and the covered indices name exactly
+the fields left out [GRAM-8]. A literal operand has no type here. -/
 def armFieldsTyped (tc : TypeCells Ty) (b : Body Ty) (l : Leaf Ty) (v : Option Nat)
     (bs : List (String × Nat)) (cov : List Nat) : Bool :=
   let fields : Option (List Ty) :=
@@ -803,12 +807,13 @@ def armFieldsTyped (tc : TypeCells Ty) (b : Body Ty) (l : Leaf Ty) (v : Option N
   match fields with
   | none => false
   | some fs =>
-    decide (bs.map Prod.fst).Nodup &&
+    fieldBindersFormed bs &&
       bs.all (fun (x, i) =>
         match b.decl? x with
         | some (t, .own) => fs[i]? == some t
         | _ => false) &&
-      cov.all (· < fs.length)
+      cov.all (· < fs.length) &&
+      (List.range fs.length).all fun i => (bs.any (·.2 == i)) != cov.contains i
 
 /-- Whether an event of function `fn`, whose body is `b`, is typed as its
 callee's signature says: a call's arguments (`argsTyped`), a call's
@@ -871,7 +876,7 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
     | some t => stepsTyped tc b (base.extend [.part t .last])
     | none => false
   | .selectRef p v bs =>
-    decide (bs.map Prod.fst).Nodup &&
+    fieldBindersFormed bs &&
     match b.placeTy tc p with
     | some tp =>
       slotRootTyped b p && bs.all fun (x, i) =>
@@ -2086,12 +2091,23 @@ def atomicBindMatches (act : ActId) (evs : List (Ev Ty)) (r : Root) (ts : List P
        | _ => false)
   | _ => false
 
+/-- An atomic begin stands alone and binds its state anew [SHARE-2],
+even when the store still holds the same reference from an earlier visit.
+This binding has no written formation path in the source captures. -/
+def atomicBindingRecorded (act : ActId) (evs : List (Ev Ty)) (rows : List RowEvent) : Bool :=
+  match evs with
+  | [.atomicBegin ..] => rows.any fun
+    | .refBind r ts base => atomicBindMatches act evs r ts base
+    | .access .. => false
+  | _ => true
+
 /-- Every record names a binding of this activation [REF-3]. Source
 bindings must appear in order even if only the last survives in the store.
 Equal page lengths can hide a read of the other arm of a join [REF-4]. -/
 def refBindsMatch (c : Ctx Ty) (val : Valuation) (st store : Store) (act : ActId) (st0 : AState Ty)
     (evs : List (Ev Ty)) (rows : List RowEvent) (captures : List (RefCapture Ty)) : Bool :=
   let accs := RowEvent.accesses rows
+  atomicBindingRecorded act evs rows &&
   (captures.all fun b => b.formed.any fun (_, _, reads) => pageReadsMatch accs reads) &&
   (!evs.any (fun e => match e with | .call .. | .update .. => true | _ => false) ||
     callPageReadsMatch c val store act accs st0 0 0 evs) &&
@@ -2152,7 +2168,18 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
   | some (_, args) => preparedRefsMatch c val act args store store
   | none => true
 
-/-- The two length accesses of a take use one window [OP-10]. Each
+/-- Events whose accesses must agree across different snapshots. -/
+def Ev.checksSavedSelections : Ev Ty → Bool
+  | .pop .. | .call _ _ _ _ true | .swap .. => true
+  | _ => false
+
+def sameAccessPlace (accs : List Access) (i j : Nat) : Bool :=
+  match accs[i]?, accs[j]? with
+  | some first, some later => first.place == later.place
+  | _, _ => false
+
+/-- The two length accesses of a take use one window [OP-10]. An
+exchange writes the places its two operands read [OP-11]. Each
 self-tail call ends with one temporary write per argument. Resolve its
 references just before these writes and check what they leave [FN-10],
 even if a later event overwrites the temporaries. -/
@@ -2164,9 +2191,10 @@ def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (act : ActId)
     let ok := match e with
       | .pop base _ =>
         let first := n + (resolveAccesses c a base).length
-        match accs[first]?, accs[first + 5]? with
-        | some read, some write => read.place == write.place
-        | _, _ => false
+        sameAccessPlace accs first (first + 5)
+      | .swap p q =>
+        let first := n + (resolveAccesses c a p).length + (resolveAccesses c a q).length
+        sameAccessPlace accs first (first + 2) && sameAccessPlace accs (first + 1) (first + 3)
       | .call _ args _ _ true =>
         match before (stop - args.length), before stop with
         | some source, some prepared => preparedRefsMatch c val act args source prepared
@@ -2483,7 +2511,8 @@ def noPreparedRefs (store : Store) (act : ActId) : Bool :=
     | _ => true
 
 /-- Whether what a step leaves is what its node gives: each take uses one
-window and each preparation keeps its arguments (`eventSelectionsMatch`),
+window, each exchange keeps its destinations, and each preparation keeps
+its arguments (`eventSelectionsMatch`),
 the references it writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), each reference variable the node binds holding one
 (`boundRefsHeld`), a self transfer passing each parameter what its argument
@@ -2501,7 +2530,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   let captures := nodeCaptures c val act before st0 node.evs
-  (!node.evs.any (fun e => match e with | .pop .. | .call _ _ _ _ true => true | _ => false) ||
+  (!node.evs.any Ev.checksSavedSelections ||
     eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) &&
     refBindsMatch c val st store act st0 node.evs evs captures &&
     boundRefsHeld c.tc val st act store captures &&
