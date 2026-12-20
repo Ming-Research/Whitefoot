@@ -31,8 +31,10 @@ symbol its own number, the program naming none a loop rebinds:
 - the kernel's walk of every interleaving (`firstAtomic_walk`), checked as
   its top to depth 16 (`firstAtomic_top`) and 102 subtrees
   (`OwnershipAtomicRealizesWalk1.lean` to `OwnershipAtomicRealizesWalk6.lean`)
-  joined by `walk_of_split_at` (`WalkSplit.lean`), gives the step clause
-  (`realizes_of_walk`, `WalkRealizes.lean`).
+  joined by `walk_of_split_at` (`WalkSplit.lean`), gives the step clause and,
+  by its test that every object a strand's atomic statement holds or has
+  begun on lives, `StatementObjectsLive` (`realizes_of_walk`,
+  `WalkRealizes.lean`).
 
 Every machine an execution reaches then meets the premises of the
 statements about runs (`firstAtomic_premises`), its trace free of races by
@@ -106,23 +108,23 @@ theorem cells_lawful : LawfulCells cells := by
     change (subscriptOf t).slot h c i = (subscriptOf t).slot h c k at heq
     unfold subscriptOf at heq
     by_cases hring : (row t).ring = true
-    · rw [if_pos hring] at heq
+    · rw [ite_eq_left hring] at heq
       dsimp only at heq
       rw [beq_zero_false (show i < c by omega)] at heq
       simp only [Bool.false_eq_true, ↓reduceIte] at heq
       exact ring_slot_inj (by omega) (by omega) heq
-    · rw [if_neg hring] at heq
+    · rw [ite_eq_right hring] at heq
       exact heq
   · intro t _ h c i hi
     change (subscriptOf t).slot h c i < c
     unfold subscriptOf
     by_cases hring : (row t).ring = true
-    · rw [if_pos hring]
+    · rw [ite_eq_left hring]
       dsimp only
       rw [beq_zero_false hi]
       simp only [Bool.false_eq_true, ↓reduceIte]
       exact Nat.mod_lt _ (by omega)
-    · rw [if_neg hring]
+    · rw [ite_eq_right hring]
       exact hi
   · intro t _
     exact subscriptOf_injective t
@@ -201,7 +203,13 @@ theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m 
     envFree L m = true ∧ m.record = true ∧
       realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m = true := by
   simp only [realizedTest, Bool.and_eq_true] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  exact ⟨h.1.1.1, h.1.1.2, h.1.2⟩
+
+/-- The test at each machine of the walk gives `statementObjectsLiveB`. -/
+theorem realizedTest_live (L : Lowered) (m : Machine Pt) (h : realizedTest L m = true) :
+    statementObjectsLiveB m = true := by
+  simp only [realizedTest, Bool.and_eq_true] at h
+  exact h.2
 
 /-- The only creating node of the two bodies shares a word. This bound
 comes from the program, independently of the realization proof. -/
@@ -217,7 +225,8 @@ theorem firstAtomic_realizes (env : Env) :
   simp only [firstAtomic_creationTypes] at checked
   refine realizes_of_walk (types := fun _ => ["u64"]) firstAtomic_static rfl
     (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful ?_
-    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk checked ?_ env
+    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk checked
+    (realizedTest_live firstAtomic) ?_ env
   · intro _ _ _ _ created
     rw [← firstAtomic_creationTypes]
     exact created.declared
@@ -312,8 +321,10 @@ def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
   OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_creationTypes OwnFixture.firstAtomic_realizes
   OwnFixture.firstAtomic_premises
   OwnFixture.firstAtomic_releaseWalkOrder OwnFixture.firstAtomic_top OwnFixture.firstAtomic_subtrees
-  OwnFixture.subtreesFrom_end Kernel.realizes_of_walk Kernel.runPremises_of_walk
+  OwnFixture.subtreesFrom_end OwnFixture.realizedTest_parts OwnFixture.realizedTest_live
+  Kernel.realizes_of_walk Kernel.runPremises_of_walk
   Kernel.capturesKept_const Kernel.stepClause_of_walk Kernel.nodeAtIns_eq Kernel.stepRealizes_eq_at
-  Kernel.walk_of_split Kernel.walk_of_split_at
+  Kernel.walk_of_split Kernel.walk_of_split_at Kernel.statementObjectsLive_of_walk
+  Kernel.statementObjectsLiveB_iff Kernel.terminate_objects
 
 end OwnFixture

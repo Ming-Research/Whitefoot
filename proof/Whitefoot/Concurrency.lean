@@ -235,12 +235,6 @@ def Held.handleList : Held → List ObjId
   | .owned v => v.handles
   | _ => []
 
-/-- Whether a strand's mode is an atomic statement on `o` that has begun and
-not yet taken effect. -/
-def Mode.begun {P : Type} (o : ObjId) : Mode P → Bool
-  | .atomic t _ _ _ => t == o
-  | _ => false
-
 /-- Follow handles back to the objects containing them. Each nonempty
 round adds at least one new object root, even when states form a cycle. -/
 def Store.handleContainers (s : Store) (o : ObjId) : List ObjId :=
