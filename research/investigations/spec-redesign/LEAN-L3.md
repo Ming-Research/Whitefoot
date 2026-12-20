@@ -306,8 +306,9 @@ The table assigns the 41 original statements and 17 additional statements
 registered as open in `proof/Whitefoot/theorems.txt`, #1061's five
 statements of parts 13a to 13e, the five statements of piece 11's parts
 3 to 7 and the three premises of part 4 in `TypeProof/Sources.lean`,
-the six statements of part 7 in `TypeProof/Roots.lean`, and the four new
-statements of piece 14's parts 2 to 5 in `TypeProof/Closure.lean`.
+the six statements of part 7 in `TypeProof/Roots.lean`, the four new
+statements of piece 14's parts 2 to 5 in `TypeProof/Closure.lean`, and
+the three planned statements of piece 16 in `TypeProof/Cycles.lean`.
 Piece 11 has seven parts (#1059 and #1267 to #1272). Part 4 has four items,
 [the module verdicts and their three premises](#module-verdicts-and-source-records-1269).
 [Part 7](#successful-roots-1272) has seven items. The row for each part
@@ -352,7 +353,10 @@ supply, so its row names piece 11 as a whole.
 | 14.4, part 6 #1346 | `EntryRows.lean` | `entryRowsRecovered_of_viewSources` supplies `EntryRowsRecovered` for any enumerators satisfying part 5's contract | `ViewSources` (11) |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
-| 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
+| 16.1 #1064 | `Cycles.lean` | [Layout cycles](#layout-cycles-1064), executable correction, termination, three statements and their implications to `LayoutCycleDecides` and `LayoutCyclesBelow` | 16.2–16.4 for the implications |
+| 16.2 | `CycleFields.lean` | `LayoutFieldsRetained` for regular inventories | Written applications, lookup, FN-6 and the projection lemmas of 13 |
+| 16.3 | `CycleSearch.lean` | `LayoutSearchExact` for both queries, excluded fields and agreement of traversals | Indexed steps and search of 16.1 |
+| 16.4 | `CycleReports.lean` | `LayoutReportsExact` for eligible fields, diagnostics and agreement of reports | Traces and reporting of 16.1, lookup |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
 | 18 #1066 | `Release.lean` | `ReleasePartsDecides` with substituted zero conditions | 3, 4, 9, 13 |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
@@ -2820,9 +2824,10 @@ acyclic fixed types. These cases also handle a nonprogram start. Some
 projected program instance therefore repeats by 13c. A shortest return
 between equal types has no internal repetition and supplies a
 `layoutCycles` witness at its length. This gives a cycle **below** the
-open instance. `LayoutCyclesBelow` must then yield a module fault,
-excluded by the module verdicts. The diagnostic and the walk that finds
-the cycle belong to #1064.
+open instance. `ModuleVerdictSources` gives regularity, so the
+[layout result](#layout-cycles-1064) yields a fault in the module
+checking that nominal, excluded by its module verdict. The diagnostic
+may point to a field in another module's interface.
 
 **Size estimate.** These are guesses in lines of Lean, including the
 checks and their examples. The lower ends assume the record and scope
@@ -2989,7 +2994,50 @@ instances and to `Formed`. It does not show that a parser emits this
 record or that every algorithm for the raw cycle question is impossible.
 The trial comparisons that asserted defects remain at that commit.
 
-#### Proposed proof and reuse
+#### Agreed scope and division of piece 16
+
+On #1064 the architect chose option 1 for `cycle-contract` version 1
+and option 1 for `split` version 2. The following are the planned
+interfaces. The [baseline at 09cbc6cc2](https://github.com/Ming-Research/Whitefoot/actions/runs/50571820471/job/156045300097)
+still has seven failing guards across TypesTesting, Chapter6Testing,
+LayoutCycles and ModuleLocality. The runs stage repeats the two
+ModuleLocality failures.
+
+Keep the inputs of `LayoutCyclesBelow`. For a cycle below an open
+nominal, the forward conclusion gives a report in the module checking
+that nominal or a recorded obstruction on an inventory that is not
+`Regular`. The obstruction identifies a reachable owner, an original
+field ordinal, a nominal occurrence at the head or inside the field
+type, its non-bare argument containing a parameter, and a written
+dependency path back to the field's declaration. It witnesses why
+the finite traversal excluded the field. It proves neither infinite
+growth nor absence of a cycle.
+Only a real cycle justifies a TYPE-2 report, including on raw records.
+The regular-input corollary yields the report without this alternative.
+`LayoutCycleDecides` keeps its original type.
+
+1. **#1064** corrects the executable walk and report, proves termination
+   on arbitrary inventories, and checks the regressions. It states the
+   next three obligations and proves their implications to the two
+   shared results in `TypeProof/Cycles.lean`. Its termination argument
+   must stand without any of the three premises.
+2. **Field retention** proves that regularity rules out any exclusion.
+3. **Search** proves replay, completeness for retained steps, the
+   reachable obstruction alternative for missed cycles, and agreement
+   under equal relevant inputs. It treats exact returns and cycles
+   reached through a prefix separately.
+4. **Reports** proves that a selected replayable cycle gives the required
+   staged diagnostic and that every report comes from such a cycle.
+   It covers positions, repairs and agreement under equal resolved
+   fields and source order.
+
+Parts 2 to 4 can each merge after part 1. They share the statements
+in part 1 and use merged lemmas as available. The existing L3
+composition applies the implications to their proofs. The open-root
+transfer remains with #1322 and the proof that projecting module
+inputs preserves the required equalities remains with the locality work.
+
+#### Proof route and reuse
 
 * For a named field type, draw an arc from its declaration to every
   nominal occurrence in the written elaborated type, including those
