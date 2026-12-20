@@ -1,8 +1,7 @@
-//! [OP-17, REL-6] under the draft's rules the new checker's answers decide a
-//! function's operation domains, subscript bounds, range formations, call
-//! requirements and postconditions, where every other record is one the
-//! active checker discharged; a function with a construct the new checker
-//! does not judge yet keeps the active verdict.
+//! [OP-17, REL-6] The draft front end can use the new checker's answers for
+//! operation domains, subscript bounds, range formations, written call
+//! requirements and postconditions. Functions with invariant records or
+//! range clauses keep the active verdict even when the walk answers them.
 
 use super::{MAIN, assert_accepted, cited_span, judge, rejected};
 use crate::RuleSet;
@@ -131,10 +130,9 @@ fn a_division_domain_not_derived_rejects_at_op_17_under_the_draft_rules() {
     }
 }
 
-/// A function with a local invariant [INV-1] keeps the active verdict under
-/// the draft's rules: the new checker does not judge local invariants yet
-/// (#474), so the later guard's quotient is rejected as the active checker
-/// rejects it.
+/// The walk judges the local invariant [INV-1]. Its presence keeps the
+/// active verdict for the whole function, including the rejection of the
+/// call that uses the quotient under the later guard.
 #[test]
 fn a_function_with_a_local_invariant_keeps_the_active_verdict_under_the_draft_rules() {
     let source = "fn probe(dividend: i64, divisor: i64) -> result: unit pure contract {
@@ -161,11 +159,9 @@ fn a_function_with_a_local_invariant_keeps_the_active_verdict_under_the_draft_ru
     );
 }
 
-/// [FN-9, REL-6] under the draft's rules a returned call is the value the
-/// exit returns, which the new checker judges the postcondition at; a
-/// function it does not decide, here for a local invariant (#474), is
-/// rejected at the return as the active rules reject it, so no postcondition
-/// the active checker has no datum for is accepted unjudged.
+/// [FN-9, REL-6] The new checker judges the postcondition on the returned
+/// call's value. The local invariant keeps the function's active verdict,
+/// including the rejection of a return with no admitted datum.
 #[test]
 fn a_returned_call_the_new_checker_does_not_judge_keeps_the_active_rejection() {
     let source = "fn bounded(n: u64) -> r: u64 pure contract {
