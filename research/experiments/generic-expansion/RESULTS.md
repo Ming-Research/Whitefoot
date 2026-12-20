@@ -1,5 +1,10 @@
 # Generic expansion measurements
 
+The [comparison](COMPARISON.md) gives the measured limits for each
+program, the counterexamples, rewrite costs, phase and size tables,
+retained downloads and reproduction instructions. The record below
+keeps the earlier controls and the reasons for excluding failed trials.
+
 The [comparison and rejection criteria](../../investigations/generic-expansion/README.md)
 were recorded in `d38b44bb56906d0fd625c1ee55912a8528bc30fa`. The first
 pilot checks the evidence reader and whether CI can deliver its data.

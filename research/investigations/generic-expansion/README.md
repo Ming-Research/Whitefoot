@@ -5,6 +5,10 @@ Firn and Halo while allowing a checker to refuse excessive expansion cheaply?
 The comparison is for #1095. It makes no change to acceptance. The choice of
 a rule and the proof of its bound belong to #1094.
 
+The [measured comparison](../../experiments/generic-expansion/COMPARISON.md)
+reports where the limits first fail, the effect of unrelated clients
+on C and what it costs to reduce the indexed program's demand.
+
 The [draft](../../../spec/next/kernel-spec.md) requires instance checking
 (FN-2), group expansion (FN-3), direct calls (FN-5) and a finite dependency
 graph with restrictions on cycles (FN-6). Finiteness leaves the number of
