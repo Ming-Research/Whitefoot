@@ -1063,6 +1063,22 @@ as a local owner, starting with part 4c's binding occupancy. This does
 not add the state to the parameter targets `E`. For the state supplied
 by a caller, use the entry targets as in `stateOverSlot`.
 
+**After #1516's shared state checks merged.** Two of #1516's checks
+change the observations at the second begin. Its creation type check
+(`beginAtType`) also refuses the begin in both window views of
+`stateOverField` and in the mismatched `shadowStateType`. It also
+refuses the ring declaration of `stateReopen` at function 0 node 6.
+The source check still passes both `stateReopen` variants. The begin
+row's agreement now leaves the new binder's state unchecked until its
+guard reads it (`Control.waitingBinder`). So the harness reports no
+`RowEventsAgree` finding in the length-zero view. `finalFit` still
+shows the window losing its fit without exemptions. The source check
+remains the only check that refuses the nested begin in the view at the
+created type. With every whole-state declaration checked against the
+creation, the stack lookup of a state root gives one type whichever
+binding it finds. That fact may serve obligation 2's boundary type
+argument instead of the separation (guess, not yet proved).
+
 Item 1518 supplies the shared conditions and the two statements.
 Items 1575 and 1576 prove obligations 1 and 2 above. Item 1577 uses
 their statements for obligation 3. All three can proceed independently

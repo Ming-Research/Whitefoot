@@ -47,10 +47,14 @@ private def casesAtBegin : List Lowered :=
     (staticPremises cells L.pr L.prog, premisesMissed L, noReboundHolders cells L.pr L.prog,
       L.insAgree, rootFaults cells L))
   (List.replicate 3 (true, [], true, true, []))
+-- The creation type check at a begin also refuses the two window views.
+-- The source check alone refuses the view at the created type.
 #eval expectEq "state over field, realization excludes only the second begin" (casesAtBegin.map fun L =>
     (walk L ({} : Env).unordered (realizedTest L) (fun _ _ => ()) (fun _ _ => true) 8 () (Machine.start L),
       (checkRun L).of "realizes"))
-  (List.replicate 3 (false, ["function 1 node 0: atomic sources"]))
+  [(false, ["function 1 node 0: atomic sources", "function 1 node 0: creation type"]),
+   (false, ["function 1 node 0: atomic sources", "function 1 node 0: creation type"]),
+   (false, ["function 1 node 0: atomic sources"])]
 
 /-- There is just one hole, the parameter's entry target. Check the input
 target map and the other row obligations beside `finalFit`. -/
@@ -76,8 +80,11 @@ private def atSecondBegin (L : Lowered) :
   [some (some "Slots<u64>", true, true, [], some (false, true, false)),
    some (some "Slots<u64>", true, true, [], some (false, true, true)),
    some (some "WindowRecord", true, true, [], some (false, true, true))]
+-- The window still loses its fit without exemptions (`finalFit` above). The
+-- row's agreement exempts the new binder's state until its guard reads it
+-- [SHARE-3], so it reports none of the three.
 #eval expectEq "state over field, agreement after the row"
-  (casesAtBegin.map fun L => (checkRun L).of "RowEventsAgree") [["function 1 node 0"], [], []]
+  (casesAtBegin.map fun L => (checkRun L).of "RowEventsAgree") [[], [], []]
 
 /-- As in `windowOverSlot`, only the slot parameter is reached. The
 window is the caller's object state and the callee writes the slot
@@ -236,7 +243,11 @@ private def beginChecks (l : Lowered) : Option (Bool × Bool × Bool × List Boo
 
 #eval expectEq "five second begins fail realization at their source"
   (nested.map fun l => (checkRun l).of "realizes")
-  (List.replicate 5 ["function 1 node 0: atomic sources"])
+  [["function 1 node 0: atomic sources", "function 1 node 0: creation type"],
+   ["function 1 node 0: atomic sources", "function 1 node 0: creation type"],
+   ["function 1 node 0: atomic sources"],
+   ["function 1 node 0: atomic sources", "function 1 node 0: creation type"],
+   ["function 1 node 0: atomic sources"]]
 
 /-- Unit inputs to the whole realization check. Replace the begin with
 a parameter read, varying only which store contains the local binding.
@@ -264,13 +275,15 @@ private def readAtBoundary : Option (List Bool) := do
     (conflicts l, realizedThroughout r, r.exit))
   (List.replicate 7 ([], true, some 0))
 
+-- The source check passes both. Only the creation type check refuses the
+-- ring declaration, which a closed binding's type does not hide.
 #eval expectEq "closed binding at a later begin, with or without a type change"
   ([false, true].map fun ring =>
     let l := stateReopen ring
     let r := checkRun l
-    (premisesHold l, realizedThroughout r, r.exit, conflicts l, reopenedType l, r.rowStatements))
-  [(true, true, some 0, [], some (some "u64", true, some "u64", true), []),
-   (true, true, some 0, [], some (some "u64", false, some "Ring<Shared>", true),
+    (premisesHold l, r.of "realizes", r.exit, conflicts l, reopenedType l, r.rowStatements))
+  [(true, [], some 0, [], some (some "u64", true, some "u64", true), []),
+   (true, ["function 0 node 6: creation type"], some 0, [], some (some "u64", false, some "Ring<Shared>", true),
      [("RowLastBinding", "function 0 node 6: v")])]
 
 /-- Unit inputs only. Keep the reached stores and vary just the named
