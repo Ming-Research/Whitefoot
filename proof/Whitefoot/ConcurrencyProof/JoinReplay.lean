@@ -49,12 +49,13 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry) (access : MemberReplayAc
   obtain ⟨child, found, complete⟩ := input.complete
   have same : t = child := Option.some.inj (here.symm.trans found)
   subst same
-  have returned := back complete
+  obtain ⟨returned, isolated⟩ := back complete
   refine ⟨out,
     { path := path
       stack := returned.stack
       acts := returned.acts
       dropped := returned.dropped
+      isolated := isolated
       counts := final.counts
       targets := targets
       other := other

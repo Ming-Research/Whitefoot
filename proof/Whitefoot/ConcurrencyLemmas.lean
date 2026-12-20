@@ -1335,13 +1335,16 @@ words the replay compares (`ReplayCompared`) keep its last storage
 relation whether the starter selects them or not: an object born in the
 child's subtree has the same record at the return as in the child's
 execution, a root off the child's footprint is as at `q`, and one under a
-program write of the child is as the child left it (#1162). -/
+program write of the child is as the child left it (#1162). The child's
+isolated return `v` keeps no activation of its subtree but possibly its
+first, which the actual join drops (`isolated`). -/
 structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : StrandId)
     (v q : Machine P) (current : Strand P) (rest : List (Frame P)) (out : Machine P) : Prop where
   path : StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q out
   stack : ∃ steps, out.strand? b.starter.id = some { current with frames := rest, steps }
   acts : ∀ a, a ∈ out.store.acts ↔ a ∈ q.store.acts ∧ a ≠ (z, 0)
   dropped : ∀ name, out.store.root? (.binding (z, 0) name) = none
+  isolated : ∀ a : ActId, z <+: a.1 → a ∈ v.store.acts → a = (z, 0)
   counts : ∀ o, out.counts o = if z.isPrefixOf o then v.counts o else q.counts o
   targets : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
     out.store.get? (b.starter.reached cl.cell) = v.store.get? (copyPlace (z, 0) i)
@@ -1518,16 +1521,19 @@ structure ReplayReturned (b : MemberSite P) (z : StrandId) (q : Machine P) (curr
 /-- A position of the replay of child `z` on the starter's stack: `u` is on
 the child's execution from its varied copies, which goes on to `v`, and `w`
 is the starter's machine. While the child runs its frames sit above the
-suffix on the starter; once it has returned, the starter has too. The counts
-of the child's subtree are the child's and the others as on entry, and on
-entry the child's only activation is its first. The starter's path from `q`
-is kept apart, since each step extends it. -/
+suffix on the starter; once it has returned, the starter has too, and the
+child's execution keeps no activation of its subtree but possibly its first,
+which its last return leaves to the join. The counts of the child's subtree
+are the child's and the others as on entry, and on entry the child's only
+activation is its first. The starter's path from `q` is kept apart, since
+each step extends it. -/
 structure ReplayAt [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : StrandId) (varied : Store)
     (v q : Machine P) (current : Strand P) (rest : List (Frame P)) (u w : Machine P) : Prop where
   begun : StepsAlone c env.solo z (fun _ => True) { b.start with store := varied } u
   remaining : StepsAlone c env.solo z (fun _ => True) u v
   child : ∃ t, u.strand? z = some t ∧ (t.completed = false → ReplayRunning b z q current rest u w t) ∧
-    (t.completed = true → ReplayReturned b z q current rest w)
+    (t.completed = true → ReplayReturned b z q current rest w ∧
+      ∀ a : ActId, z <+: a.1 → a ∈ u.store.acts → a = (z, 0))
   counts : ∀ o, w.counts o = if z.isPrefixOf o then u.counts o else q.counts o
   entry : ∀ a : ActId, z <+: a.1 → a ∈ q.store.acts → a = (z, 0)
   storage : ReplayStorage b z v q current u w
