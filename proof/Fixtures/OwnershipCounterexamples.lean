@@ -7721,6 +7721,54 @@ private def exchangeRowEntry : AState T :=
   expectEq "an append preserves a page's captured length"
     (test [.le 0 1, .leLen 1 (via "page")], test [.le 0 1, .leLen 1 (B "p")]) ([], ["REF-4"])
 
+/-- The loop first uses page zero and then uses its one-element prefix. Both
+arrive at the same row, where an element write preserves their captured lengths. -/
+private def reslicePageCover : Lowered :=
+  let page := at_ "p" [.page "Paged<u64>" 0]
+  { prog := [{
+      locals := [("a", "u64", .own), ("b", "u64", .own), ("p", "Paged<u64>", .own),
+        ("more", "bool", .own), ("again", "bool", .own), ("r", "Range<u64>", .ref),
+        ("z", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (u 1))), .init "b" (.leaf (lit (u 2))),
+            .init "p" (.leaf (lit (full [u 3, u 4]))), .init "more" (.leaf (lit (bool true))),
+            .init "again" (.leaf (lit (bool true)))] [1],
+        nd [.formRef "r" page] [2],
+        nd [.branch (B "more")] [3, 6],
+        nd [.swap (B "a") (B "b"), .assign (at_ "p" [.index "Paged<u64>" 0]) (.leaf (lit (u 7))),
+            .formRange "z" (via "r") 0 1] [4],
+        nd [.formRef "r" (page.extend [.range "Range<u64>" 0 1])] [5],
+        nd [.assign (B "more") (.leaf (bare (B "again"))), .assign (B "again") (.leaf (lit (bool false))),
+            .scopeExit []] [] (some 2),
+        nd [.scopeExit [["a", "b", "p", "more", "again", "r", "z"]]] [7],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 1)],
+    nodeFacts := [((0, 3), .ltLen 0 (B "p")), ((0, 3), .leLen 1 (via "r")),
+      ((0, 4), .leLen 1 page)] }
+
+#eval do
+  let L := reslicePageCover
+  let some (_, state, _) := nodeAt? cells L.prog L.pr 0 3
+    | throw (IO.userError "missing re-slice row")
+  let anchor := at_ "p" [.page "Paged<u64>" (.header 2 "r" (.binding "p") [.page] 0)]
+  expectEq "the loop joins both range captures at the page prefix"
+    ((state.holders.find? (·.name == "r")).map fun h => (h.targets, h.invalid))
+    (some ([.cover anchor (2, "r") []], none))
+  let visits := (machinesFrom L 40 (Machine.start L) []).filterMap fun (m, vals) => do
+    let (strand, frame) ← rootFrame m
+    guard (frame.point == (0, 3) && strand.pending.isEmpty)
+    let .ok out _ _ := execRow strand.reach (L.rowAt (0, 3) frame.act) m.store [] | none
+    let val := valOf vals frame.act
+    let len := fun store name => lenOf cells val store frame.act (via name)
+    let slot := (Place.binding frame.act "p").below [Layout.slots, 0]
+    return (len m.store "r", len out "r", len out "z", out.get? slot)
+  expectEq "both captures retain their length through the initialized element write"
+    visits [(some 2, some 2, some 1, some (.owned (u 7))), (some 1, some 1, some 1, some (.owned (u 7)))]
+  let run := checkRun L
+  expectEq "the re-slice of either capture is accepted and realizes the row"
+    (premisesBesideAcceptance L, factsHoldAt L (fun _ => true), rejectionsOf L, run.findings, run.exit)
+    (true, true, [], [], some 0)
+
 #eval do
   let paged : T := "Paged<Array<u64>>"
   let tc : TypeCells T := { cells with
