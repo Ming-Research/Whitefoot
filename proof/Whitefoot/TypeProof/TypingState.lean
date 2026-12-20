@@ -377,6 +377,59 @@ private theorem cleanHeader (cx : TCtx) :
         exact cleanLeft cleanEmit (fun _ => growsPure _)
   · repeat' first | with_reducible exact growsElab | grow_step
 
+/-! ## Elaborations whose failure typing reports -/
+
+/-- An elaboration that typing would report fails with no rejection. -/
+def NoReport (cx : TCtx) (pt : Point) (site : Modules.Site) (t : Modules.TyW) : Prop :=
+  ∀ r, elabTy cx.sc pt site t ≠ .error (some r)
+
+/-- Every type `headerFaults` elaborates, at the site it elaborates it. -/
+def HeaderElabs (cx : TCtx) : Prop :=
+  (∀ x ∈ cx.sc.d.header.params, NoReport cx none cx.sc.d.site x.ty) ∧
+  (∀ x ∈ cx.sc.d.header.results, NoReport cx none cx.sc.d.site x.ty) ∧
+  (∀ f ∈ cx.sc.d.fields, NoReport cx none f.site f.ty) ∧
+  ∀ root ∈ headerTypeRoots cx.sc.d, NoReport cx none root.1 root.2
+
+private theorem cleanElab (cx : TCtx) (pt : Point) (site : Modules.Site) (t : Modules.TyW) :
+    Clean (cx.elab pt site t) (NoReport cx pt site t) := by
+  constructor
+  intro s empty r eq
+  simp only [TCtx.elab, eq] at empty
+  exact (cleanLeft cleanEmit (fun _ => growsPure _)).run s empty
+
+private theorem cleanBoth {m : TM α} {f : α → TM β} {P Q : Prop}
+    (h : Clean m P) (k : ∀ a, Clean (f a) Q) (g : ∀ a, Grows (f a)) : Clean (m >>= f) (P ∧ Q) :=
+  ⟨fun s empty => ⟨(cleanLeft h g).run s empty, (cleanRight k).run s empty⟩⟩
+
+/-- A loop whose body starts by elaborating the type of its element. -/
+local macro "elab_loop" : tactic => `(tactic| (
+  refine cleanLoop ?_ ?_ ?_
+  · intro _ _
+    repeat' first | with_reducible exact growsElab | grow_step
+  · intro _ _
+    repeat' first
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible exact returnsPure ⟨_, rfl⟩
+      | dsimp only
+      | split
+  · intro _ _
+    exact cleanLeft (cleanElab _ _ _ _) (fun _ => by
+      repeat' first | with_reducible exact growsElab | grow_step)))
+
+set_option maxHeartbeats 800000 in
+private theorem cleanElabs (cx : TCtx) : Clean (headerFaults cx) (HeaderElabs cx) := by
+  unfold headerFaults HeaderElabs
+  refine cleanBoth ?_ (fun _ => cleanBoth ?_ (fun _ => cleanBoth ?_ (fun _ => ?_) ?_) ?_) ?_
+  · elab_loop
+  · elab_loop
+  · elab_loop
+  · first
+    | elab_loop
+    | (refine cleanLeft ?_ (fun _ => growsPure _); elab_loop)
+  all_goals
+    intro _
+    repeat' first | with_reducible exact growsElab | grow_step
+
 /-! ## TYPE-8 at all argument depths -/
 
 mutual
@@ -410,6 +463,14 @@ end
 end TypingState
 
 open TypingState
+
+/-- A declaration whose typing reports nothing elaborates each header type
+without a reportable failure. -/
+theorem headerElabs {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = []) :
+    HeaderElabs (TCtx.of sc inv) := by
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  exact (cleanElabs (TCtx.of sc inv)).run {} h
 
 theorem noReferenceStored : NoReferenceStored := by
   intro sc inv clean fl mem t ok

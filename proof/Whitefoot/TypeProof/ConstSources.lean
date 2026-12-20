@@ -13,7 +13,7 @@ namespace L3
 
 open Modules (Program Params ModId FileId DeclView Site TyW WTok indexed)
 
-private theorem indexed_iff {α : Type} {xs : List α} {i : Nat} {x : α} :
+theorem indexed_iff {α : Type} {xs : List α} {i : Nat} {x : α} :
     (i, x) ∈ indexed xs ↔ xs[i]? = some x := by
   unfold indexed
   constructor
