@@ -1010,6 +1010,37 @@ def heldAtWrite : Case where
         nd [.assign (via "p" [.field 0]) (.leaf (lit (u 5))), .scopeExit []] [1],
         nd [retUnit] []] }] }
 
+/-- `exchange(&r, 0, 1)` on a window of two boxes, whose body exchanges
+`window^[i]` and `window^[j]`, both through its reference parameter and
+neither proved apart from the other [OP-11]; the caller then reads
+`r[0].inner`. The callee's row is `writes(window^)`, which covers the case's
+two entries `writes(window[i])` and `writes(window[j])`, since a row entry
+names no index step; the two `place_back` calls are written as the window
+they leave, and the test of `front`, which passes, is left out. -/
+def swapSamePlace : Case where
+  id := some "op11-pos-swap-same-place-admission"
+  kind := "accept"
+  oldRules := ["OP-11", "EFF-5", "EFF-1"]
+  modelRule := none
+  low := {
+    prog := [{
+      locals := [("r", "Slots<Box<u64>>", .own), ("front", "u64", .own)],
+      nodes := [
+        nd [.init "r" (.leaf (lit (full [boxed (u 1), boxed (u 2)])))] [1],
+        nd [.call 1 [.ref (B "r"), .own (lit (u 0)), .own (lit (u 1))] [B "r"] none false] [2],
+        nd [.init "front" (.leaf (bare (at_ "r" [.index "Slots<Box<u64>>" 0, .field 0])))] [3],
+        nd [.scopeExit [["r", "front"]]] [4],
+        nd [retStatus 0] []] },
+      { params := [("window", "Slots<Box<u64>>", .ref), ("i", "u64", .own), ("j", "u64", .own)],
+        row := [rowWrites "window"],
+        syms := [(100, "i"), (101, "j")],
+        nodes := [
+          nd [.swap (via "window" [.index "Slots<Box<u64>>" 100]) (via "window" [.index "Slots<Box<u64>>" 101]),
+            .scopeExit []] [1],
+          nd [retUnit] []] }],
+    facts := [(0, .ltLen 0 (B "r")), (1, .ltLen 100 ⟨.refParam "window", []⟩),
+      (1, .ltLen 101 ⟨.refParam "window", []⟩)] }
+
 /-- Every transcribed case and probe. -/
 def cases : List Case :=
   [viewMove, moveOfCopy, useAfterRelease, carriedOwner, branchesDisagree, releaseLinear, partiallyConsumed,
@@ -1019,7 +1050,7 @@ def cases : List Case :=
    prefixWrite, ringRelease false, ringRelease true, liveSlot, holeRead, duplicatedHandle,
    loopEntryDisagrees, rangeArgUnproved, updateRuns, updateConsumesArg, updateCopy, updateThroughParam,
    rebindParam, paramUnderParam, exchangeTransfer, delegatePair, writeThenRead, fieldBeside, narrowRowDelegate,
-   subRangeTransfer, heldAtWrite]
+   subRangeTransfer, heldAtWrite, swapSamePlace]
 
 /-! ## The form of the cases' nodes -/
 
@@ -1096,6 +1127,12 @@ def refThenMove : Lowered := { prog := [{
   (checkRun updateReadsTarget).stuck updateReadsTarget
 #guard accepted cells refThenMove.pr refThenMove.prog &&
   !programArgsApart cells refThenMove.pr refThenMove.prog
+
+/- An accepted case exchanges a place it reaches through a reference as the
+exchange's second operand (`swapSamePlace`). -/
+#guard cases.any fun c => c.kind == "accept" && c.low.prog.any fun b => b.nodes.any fun n => n.evs.any fun
+  | .swap _ q => q.steps.contains .deref
+  | _ => false
 
 /-! ## The model's verdicts -/
 
@@ -1204,7 +1241,7 @@ def acceptedRuns : List (String × Case × Option Nat) :=
    ("exchangeTransfer", exchangeTransfer, some 0), ("delegatePair", delegatePair, some 0),
    ("writeThenRead", writeThenRead, some 0), ("fieldBeside", fieldBeside, some 0),
    ("narrowRowDelegate", narrowRowDelegate, some 0), ("subRangeTransfer", subRangeTransfer, some 0),
-   ("heldAtWrite", heldAtWrite, some 0)]
+   ("heldAtWrite", heldAtWrite, some 0), ("swapSamePlace", swapSamePlace, some 0)]
 
 /-- The accepted cases whose run is not clean, with what the run gave. -/
 def unclean : List String :=
