@@ -2322,6 +2322,67 @@ singleton success and suppresses a role error when no accessible
 selected-domain target remains. On failure, check the exact classes and
 all reports at the use before the selector runs.
 
+### Restricted module checks (#1555)
+
+Piece 15 has eight parts. This part shares the computation and states
+the obligations in `TypeProof/Interfaces.lean`. Parts 2 through 7 supply
+the proofs below. Part 8 (#1063) switches the judgments and discharges
+the premises. The existing `ModuleReportSources` proof and the open
+`Chapter6ReadsOnlyInterfaces` statement still concern the original
+judgments.
+
+`ModuleInputs.lean` takes the first lookup for each file in
+`recordsOf` order, erases the result fields of those hits and keeps
+the original host and graph data with the main entry list cleared.
+Missing keys remain absent. Each requested interface retains its
+module identity even on a miss. The comparison view for MOD-8 can
+contain every registered library module. A bundle computes its actual
+requests with `bundleSeeds` and `stdClose` on its own records before
+looking up any library interface. A direct library query starts at the
+queried module. The graph still determines direct naming permissions.
+Both inventories collect each module identity once, preserve record
+order within it and recognize host types using the standard library
+root. The restricted inventory takes structs and enums from all local
+records and from foreign interfaces, including the fields of published
+types. Its records need not form a new bound unit.
+
+Three conclusions have different domains.
+
+- For arbitrary records, `ModuleInput.readsOnly_of` needs just
+  `ModuleInputDetermined` (#1556). The latter must recover the ordered
+  first hits and show that every request is covered by the comparison
+  view. No success condition on a graph, supplier or program is available.
+- For two formed graphs, `moduleInputEntries` gives exact equality of
+  the three typed judgments. Erasing after a first lookup agrees with
+  looking up the erased record. Clearing entries twice removes the
+  change even before imposing formation.
+- For source records, `Passed.checked` extracts the selected modules,
+  chapter 5 checks and empty candidate components from a content-based
+  selection, successful binding and successful candidate unit verdict.
+  `moduleInputReportSources_of` then recovers `OriginalReports` by
+  joining the original components and applying `L3.details`. It needs
+  the following open statements, in addition to the merged lemmas.
+
+| Work | Statement | Inputs and use |
+| --- | --- | --- |
+| #1556 | `ModuleLookupSources` | Uses the selected source modules and their checked aliases and paths. Gives ordered declarations, interface-first lookup, misses, scope and inventory correspondence. |
+| #1557 | `ModuleExpansionSources` | Uses lookups and local FN-3 checks. Gives integer constants, field elaboration, binding and member expansion, memo and cycle reports before building the inventory. |
+| #1558 | `ModuleTableSources` | Uses lookup and expansion. Gives `InventoryAgreement`, ordinary and placement table lookups and ordered layout reports with #1064's decision. |
+| #1557 | `ModuleEnvironmentSources` | Uses lookup, expansion and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields. Compare the environments at the depths used by the readers. |
+| #1559 | `ModuleOperationSources` | Both typing reads must preserve actual scalar rows and introduce program types only from operands and type arguments. The effective reader still returns the raw result. `externalAt` checks the raw supplier independently. |
+| #1560 | `ModuleTypingSources` | Uses the preceding results for signatures, typing state, writes, slot and argument reports, TYPE-9 questions and transfer of clean per-declaration and CONST-2 checks. |
+| #1561 | `ModuleRecursionSources` | Uses lookup and expansion with #1060's supplier graph to preserve the complete ordered FN-6 reports, including argument origins and receiver positions. |
+
+The full specialization still takes the original inventory and all
+unit suppliers. `fullInventory` and `fullStages` check its enumeration
+and concatenation by definitional equality. `Fixtures/ModuleLocality.lean`
+checks first hits, missing and reordered records, entry replacement,
+transitive field types, bundle requests and a direct library layout
+cycle with and without selection. The four failing guards from
+[#1063's proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/50569158728/job/156036806206)
+remain with #1063. In particular the short cycle here does not establish
+completeness for the long field path.
+
 ### Binding scopes and initializer resolution (#1328)
 
 Do the source conditions above suffice for part 4c?
@@ -3194,6 +3255,70 @@ locals of several scopes and the steps to a selected field.
 | 6. Field projection and concrete layout descendants | 700–1,400 |
 | 7. Transfer of a layout cycle to an open instance | 900–1,700 |
 | Total | 5,400–10,400 |
+
+#### Instance readback and placement (#1317)
+
+`rootInstanceChecks_of` in `TypeProof/RootInstances.lean` derives item 2,
+`RootInstanceChecks`, from `ModuleVerdictSources` alone. The placement
+half takes `PlacementDecides` from `placementDecides_of summaryFixedPoint`,
+so it is not a premise. The statement stays open in `theorems.txt` until
+`ModuleVerdictSources` is proved.
+
+Readback follows `functionReadback`. `EntrySuccess` makes the instance
+report and each requested nominal's faults empty, and each empty list
+gives its const questions and every TYPE-9 question accepted. For
+placement, each `ValueType` of the final typing context other than a run
+is asked about. A question places the type at its instance, or one
+question asks each `placeStepTys` step at the place that step gives. In
+the first case the accepted question gives `PlacementHolds` at its site.
+In the second, the outer row admits the content of a cell, which only a
+run's row refuses, and each step is accepted. Parameters and results are
+asked in the header list. A local is asked at the statement that binds
+it, except two kinds of statement. A moved binding is asked through the
+move's question. A value initializer's binding is asked at the delivery
+that records it. Intermediate values are asked through
+`intermediateQuestions`.
+
+The questions retype a statement in the final context, while the walk
+recorded its locals in the context before that statement. The proof
+shows that the two typings agree. Typing reads a local only through a
+lookup at the statement's point. Every key the walk adds from that
+statement on is outside the lookup's region [TYPE-6].
+
+That needed a correction to the model. A value initializer's binder was
+visible inside its own initializer block. A binder whose region is a
+block was visible before the statement that declares it. TYPE-6 makes
+a local visible after its complete statement and an arm's field binder
+visible in the arm's body after the binder list. A statement recorded
+before the block opens cannot see a binder introduced by that opening
+(`spec/next/kernel-spec.md`, lines 1009–1015). The probe guards in
+`proof/Fixtures/Chapter6Testing.lean` failed four times at `37c78c04b`
+([`proof` run 50569037473](https://github.com/Ming-Research/Whitefoot/actions/runs/50569037473)).
+A delivery inside the initializer's block found the binder. A statement
+before a `match` found an arm's binder. Inside the initializer, reusing
+its name in a local binding failed the shadowing check (TYPE-6 condition
+5), and reusing it in an arm failed the freshness check (condition 2).
+The other guards passed in that run. At
+`5502d2f19`
+([`proof` run 50569038875](https://github.com/Ming-Research/Whitefoot/actions/runs/50569038875))
+`Region` carries the statement that opens a block. `coversStmt` excludes
+the initializer's own block and every statement up to the declaring one.
+All guards passed and every conformance and ledger verdict was unchanged.
+Lookup and TYPE-6 conditions 2 and 5 read the corrected regions.
+
+#1320 corrected the initializer's region on main as well, with
+`valueBlock?`, which leaves out only a statement whose own scope lies in
+the initializer's block. The merge of main at `f38cbc723` keeps the rule
+above as the one judgment, since it also leaves out a later statement
+of the enclosing block that the record places before a statement of the
+initializer's block. In `proof/Fixtures/RootValuesProbe.lean`, the
+statement that `loopFirst` records before its loop no longer finds `x`,
+and the program is rejected by TYPE-5's condition 2 at that read. An
+operation result is still refused for an incomplete operand list apart
+from any failed lookup: `refOperand` reads a visible `a` through a
+borrow, and neither bad table gives a result there. These guards and
+every conformance and ledger comparison passed at `84709ffc8`
+([`proof` run 50581783457](https://github.com/Ming-Research/Whitefoot/actions/runs/50581783457)).
 
 #### Literal arguments along calls and requests (#1319)
 
@@ -4664,8 +4789,8 @@ The statements in [ConstApplications.lean](../../../proof/Whitefoot/TypeProof/Co
 share the quantifiers of #1342's
 `ConstApplicationFacts`. Fix `ModulesPass pr l3 sel p u`, a selected
 module and a declaration of that module, and use their `NameScope.of`.
-Fix one slot whose elaboration at its own argument site succeeds with
-an open expression. Keep the disjunction of collection and
+Fix one slot whose elaboration at its own argument site succeeds, with
+an open or a closed expression (#1318). Keep the disjunction of collection and
 `∃ ty, WrittenConst sc slot ty`. For **each** `ConstApplication` at the
 slot's root and head, retain its point, site, domain, path and items.
 For these same data the three obligations are as follows.
@@ -4852,6 +4977,115 @@ still needs `ConstApplicationExpansions` (#1383) and
 `ConstApplicationReceivers` (#1385). The other inputs to
 `entryConstChecks_of` remain `ModuleVerdictSources`,
 `InventoryConditionsGiveOnce` and `WrittenConstsEvaluate`.
+
+### Written const arguments (#1318)
+
+`writtenConstsEvaluate_of` in
+[WrittenConsts.lean](../../../proof/Whitefoot/TypeProof/WrittenConsts.lean)
+derives `WrittenConstsEvaluate` from two shared statements:
+`ConstApplicationSources` (#1379, split across #1383–#1385) and
+`ConstNameValues` in `TypeProof/Sources.lean`, the values CONST-2 gives
+the names a const argument holds, which #1551 proves. These are the
+premises left for #1043. Two `example`s compose the theorem into
+`successfulRootsHold_of_parts` and `entryConstChecks_of`.
+
+#### Route
+
+Fix a written argument of a source `src` reached from a declaration at
+a literal vector `ρ`, with `constQuestions` empty there.
+
+- `context_record` places `src` among the unit's declarations, so its
+  module's staged reports are empty.
+- `Scope.writtenConst_of` elaborates the argument in its own source to an
+  expression whose parameters lie below the const count of `src`, and
+  places that source in the unit.
+- `ExternalResults` gives the receiver an integer range.
+- The substituted vector is literal below that count: it is `ρ` for the
+  declaration itself, and for an introduced interface the forwarded
+  binders (`constants_forwards`), as many as `introducedConstCount` says.
+- `ConstNameValues` gives each name of the argument a value. A name stays
+  `.named` only where its value is negative, and then evaluates to a fault.
+- So the substitution is a literal or a fault (`op_shape`). A symbolic
+  argument's fault would be a question of the empty `constQuestions`
+  (`local_failure`), and a closed one's a report of the empty
+  `WrittenReports`. `evaluates` then gives the literal in the
+  receiver's range.
+
+#### Closed arguments
+
+#1379's `ConstApplicationFacts` and `AtConstApplications` held only for
+`a.closed = false`. A closed written argument reaches its report only
+through `ConstExpansion`'s third clause, which needs the same facts at
+its application. #1318 drops the premise from both statements.
+#1384's `constApplicationPositions`, merged on main at `23cf406cd`,
+introduced the closedness binder without using it, so the merge drops
+that binder and changes nothing else in the proof.
+`ConstApplicationExpansions` and `ConstApplicationReceivers` are still
+open. `written_of_slot` and `slot_of_written` in `EntryConsts.lean`
+lose their closedness argument.
+
+#### Prelude value names
+
+`prelClasses` gave a supplied `.value` name the class `namedConst`.
+PRE-1 (`spec/next/kernel-appendix.md:7`) declares no named const, and
+such a name would let a const argument stand for a value CONST-2 never
+gives. The guards for `f::<K>()` in `Fixtures/ConstSources.lean` check
+that the slot elaborates to nothing and that the program's verdict is
+CONST-1's condition 1 at the call. `prelClasses` now gives a value
+entry no class, and the guard on `valueOnly` states the empty list.
+Without that fix, at `2ce015d0c`, exactly these three guards failed
+([run 50576042818](https://github.com/Ming-Research/Whitefoot/actions/runs/50576042818));
+with it, at `4f15ff778`, the `proof` check passed
+([run 50576043416](https://github.com/Ming-Research/Whitefoot/actions/runs/50576043416)).
+
+#### Operand ranges
+
+`CTerm.num` holds an unbounded `Nat` in
+[Modules/View.lean](../../../proof/Whitefoot/Modules/View.lean).
+`projectRecords` in [SourceFormat.lean](../../../proof/Whitefoot/TypeProof/SourceFormat.lean)
+takes the item reader as a parameter, so the model admits written
+literals of any size at elaboration. `foldOp_iff` proves that for all
+natural operands `CArg.foldOp` folds to a literal exactly when
+`CArg.value` returns that value. Both operands and the result must fit
+in `u64`. In [EntryChecks.lean](../../../proof/Fixtures/EntryChecks.lean),
+#1265's `productAtZero` guards distinguish `2^64 - 1` from `2^64` even
+when the product is zero. The adjacent substitution guards check the
+oversized operand on either side.
+
+#### Shared lemmas
+
+The proof takes `LookupUnique` and `LookupByRoleOnly` from #1058's
+`lookupUnique` and `lookupByRoleOnly` in
+[Names.lean](../../../proof/Whitefoot/TypeProof/Names.lean), and
+`read_at` in `ConstSources.lean` uses `lookupByRoleOnly`. This work first
+added that file with only those two theorems, as at #1058's commit
+`820d65e523fd`; merging main took #1058's whole file.
+
+#1058 proves `inventorySources`, so `localName`, `constTerm`,
+`scopedAtToken` and `writtenConst` in `ScopeTypes.lean` keep their
+`CheckedScope` premises. `Scope.writtenConst_of` reads `CheckedScope` at
+each declaration of the unit from `InventorySources`, as `Scope.ofReports`
+does, and the empty lookup reports from `ConstArgumentSources` and
+`ModuleReportSources`. The group lemmas take the declarations' group
+faults, which `ModuleReportSources` gives, in place of their `Readings`.
+`scopeTypeSources_of` keeps its statement.
+
+#### What #1551 proves
+
+- The `ctermTy = none` case is unreachable. `constNameUse` admits
+  `.namedConst` and `.constGeneric`. Only a `.constDecl` record gives
+  `.namedConst`, and no prelude entry gives it now. A declaration
+  target is always `.decl (.decl m name) d`. So `ctermTy` reads
+  `namedConstTy sc m name`, whose `constantScope` finds the const in
+  `Modules.inventory p m`. If the case is reachable, that is a
+  counterexample, to be reported and fixed minimally.
+- From condition 3 and `constantScope`, the declared type is the
+  receiver's (`writtenIntTy`).
+- CONST-2 acceptance (`const_accept`, `item_value`, `preserveConstEnv`,
+  `evalConsts`) gives a finite derivation along the deterministic lookup
+  chain, over distinct declarations, within the fuel `declCount + 1`.
+- Renaming, and the interface environment of other modules.
+- Estimated 600 to 1,100 lines.
 
 ## Cost of visiting instances
 
