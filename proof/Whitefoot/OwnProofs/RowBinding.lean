@@ -841,6 +841,22 @@ private theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉
     | cons first rest => cases first <;> first | rfl | exact (nd List.mem_cons_self).elim
   | _ => rfl
 
+omit [DecidableEq Ty] in
+theorem holder_shape {c : Ctx Ty} {p : RPlace Ty} {name : String} (hh : holderOf c p = some name) :
+    ∃ rest, p = ⟨.binding name, .deref :: rest⟩ ∧ c.body.isRef name = true := by
+  rcases p with ⟨root, steps⟩
+  cases root with
+  | binding r =>
+    cases steps with
+    | nil => simp [holderOf] at hh
+    | cons first rest =>
+      cases first <;> try (simp [holderOf] at hh)
+      by_cases isRef : c.body.isRef r = true
+      · have eq : r = name := by simpa [holderOf, isRef] using hh
+        exact ⟨rest, by rw [eq], eq ▸ isRef⟩
+      · simp [isRef] at hh
+  | _ => simp [holderOf] at hh
+
 private theorem source_location {c : Ctx Ty} {val : Valuation} {entry s : Store} {act : ActId}
     {rt : Root → Option Ty} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {sel : Sel}
     {refs : List (String × Option Sel)}
@@ -874,20 +890,7 @@ private theorem source_location {c : Ctx Ty} {val : Valuation} {entry s : Store}
       typed_holder good shared (List.mem_of_find?_eq_some found) valid
     have named : holder.name = name := by simpa using List.find?_some found
     rw [named] at stored
-    have shape : ∃ rest, p = ⟨.binding name, .deref :: rest⟩ ∧ c.body.isRef name = true := by
-      rcases p with ⟨root, steps⟩
-      cases root with
-      | binding r =>
-        cases steps with
-        | nil => simp [holderOf] at hh
-        | cons first rest =>
-          cases first <;> try (simp [holderOf] at hh)
-          by_cases isRef : c.body.isRef r = true
-          · have eq : r = name := by simpa [holderOf, isRef] using hh
-            exact ⟨rest, by rw [eq], eq ▸ isRef⟩
-          · simp [isRef] at hh
-      | _ => simp [holderOf] at hh
-    obtain ⟨steps, rfl, ref⟩ := shape
+    obtain ⟨steps, rfl, ref⟩ := holder_shape hh
     have no : .deref ∉ steps := by simpa [writtenSteps, hh] using nd
     have oldSel : (heldOf old).sel? = some old := by cases old <;> rfl
     have suffix : steps.foldl (fun o b => o.bind fun x => RowEdit.freshStep c.tc val s rt x b)
@@ -1332,6 +1335,22 @@ theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
     (fun name _ _ held => prefix_newest path (d.cut_claims cut) d.f.act name held) fresh
   exact ⟨l, member, loc.selection⟩
 
+/-- Before a fresh operand, the execution's reference records agree
+with the holder that the boundary witness selects. -/
+theorem bound_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {name : String} {sel : Sel}
+    (cut : d.boundary pre s prior)
+    (held : (s.root? (.binding d.f.act name)).bind Held.sel? = some sel) :
+    (boundSoFar d.f.act prior).lookup name = none ∨
+      (boundSoFar d.f.act prior).lookup name = some (some sel) := by
+  obtain ⟨v, get, selects⟩ := Option.bind_eq_some_iff.mp held
+  have eq : v = heldOf sel := by
+    cases v <;> simp [Held.sel?] at selects
+    all_goals subst sel; rfl
+  rw [eq] at get
+  obtain ⟨_, path, _⟩ := cut.2.2
+  exact prefix_newest path (d.cut_claims cut) d.f.act name get
+
 /-- A captured lookup at any event boundary agrees with a reference
 held there. The name need not have a binding event in this node. -/
 theorem boundary_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
@@ -1363,14 +1382,8 @@ theorem boundary_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
     obtain ⟨tail, eq⟩ := cut.1
     rw [← eq, List.flatMap_append]
     exact List.mem_append_left _ within
-  obtain ⟨v, get, selects⟩ := Option.bind_eq_some_iff.mp held
-  have eq : v = heldOf sel := by
-    cases v <;> simp [Held.sel?] at selects
-    all_goals subst sel; rfl
-  rw [eq] at get
-  obtain ⟨_, path, _⟩ := cut.2.2
   rw [← ((rowPrefixBindings C P Ty d).2 pre s prior cut).1 name written]
-  exact prefix_newest path (d.cut_claims cut) d.f.act name get
+  exact bound_lookup (d := d) cut held
 
 end Records
 

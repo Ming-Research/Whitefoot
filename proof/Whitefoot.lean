@@ -355,6 +355,7 @@ import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallAccess
 import Whitefoot.OwnProofs.CallFill
+import Whitefoot.OwnProofs.CallPosition
 import Whitefoot.OwnProofs.CallReplay
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
