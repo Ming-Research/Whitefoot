@@ -407,7 +407,7 @@ theorem node_exit {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : 
     (hi : i = b.normalExit) (h : Code.rowAt code pt act = .outside whyNormalExit) :
     NodeRealized code prog real f b pt act i := by
   unfold NodeRealized
-  simp only [if_pos hi]
+  simp only [ite_eq_left hi]
   exact h
 
 theorem node_sink {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : ActId} {i : Nat}
@@ -419,7 +419,7 @@ theorem node_sink {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {act : 
       ConsumesToReturn qs [] (Code.rowAt code pt act) :=
     ⟨[p], hone.symm, ⟨retOne, hrow, fun h => returnsHeld_one h⟩⟩
   unfold NodeRealized
-  simp only [if_neg hi, if_pos hs]
+  simp only [ite_eq_right hi, ite_eq_left hs]
   exact hx
 
 /-- A return node whose row ends only in returns of one value for each declared result: its
@@ -455,7 +455,7 @@ theorem node_propagate {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {a
       fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here h trivial,
       ⟨place, rest, fun _ => rfl, hrest⟩, fun rs => onErr (rs.headD (.owned .unit)), fun _ => rfl, hret⟩
   unfold NodeRealized
-  simp only [if_neg hi, if_neg hr, hn]
+  simp only [ite_eq_right hi, ite_eq_right hr, hn]
   exact hx
 
 /-- A match whose scrutinee is a call's result: its row consumes the result and selects. -/
@@ -475,7 +475,7 @@ theorem node_matchConsume {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt}
     ⟨fun k => .consume tmp k, sel, hrow, fun _ => ReachesWith.consume _ _ fun h => ReachesWith.here h trivial,
       harm, hends⟩
   unfold NodeRealized
-  simp only [if_neg hi, if_neg hr, hn]
+  simp only [ite_eq_right hi, ite_eq_right hr, hn]
   exact hx
 
 /-- A match whose scrutinee enters no function: its row is the scrutinee's evaluation by
@@ -500,7 +500,7 @@ theorem node_matchExpr {f : Fn FTy Clause} {b : BodyView FTy} {pt : SourcePt} {a
     ⟨fun k => withExpr prm src act scope fuel e k, sel, hrow, hev, harm,
       fun h => rowEnds_mono (fun _ hc => hc) (fun _ hw => Or.inr hw) (hall h)⟩
   unfold NodeRealized
-  simp only [if_neg hi, if_neg hr, hn]
+  simp only [ite_eq_right hi, ite_eq_right hr, hn]
   exact hx
 
 /-! ## Each point -/

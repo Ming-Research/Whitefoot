@@ -127,8 +127,6 @@ theorem successfulEntryConsts (consts : EntryConstChecks) (functions : EntryFunc
 
 /-! ## Expansion and discovery -/
 
-abbrev FullReader := NameScope → Point → Site → List Modules.TyW → Option (List Argument)
-
 /-- Existence on a derivable input and soundness of each returned list.
 The existing uniqueness proof then identifies the whole ordered list. -/
 def ReadsArguments (read : FullReader) : Prop :=

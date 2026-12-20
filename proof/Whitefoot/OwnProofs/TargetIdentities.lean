@@ -335,7 +335,7 @@ theorem input_ids (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder T
     · rename_i hh
       have hrb : reboundAt c.body c.node = [] := by
         unfold reboundAt
-        rw [if_neg hh]
+        rw [ite_eq_right hh]
       rw [hrb]
       exact fun x hx l hl => (hj x hx l hl).own (by simp)
 
