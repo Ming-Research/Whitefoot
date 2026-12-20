@@ -112,6 +112,23 @@ private def releaseAt (n : Nat) : Bool :=
 #guard releaseAt 2
 #guard !releaseAt 1
 
+-- Exercise the property table independently of layout. The first field
+-- returns to Cycle at a closed argument. After the repeated type, the
+-- second field has a box only at 2, even though the root is Cycle<1>.
+private def releaseCycle (next : Nat) : Bool :=
+  let cycle := fun n => prog "Cycle" [] [.lit n]
+  let items := Ty.prelude "Array" [box u8] [.op "-" (.param 0) (.lit 1)]
+  let inv := Inventory.of [("Cycle", { cparams := 1,
+    fields := [fld "again" (cycle next), fld "items" items] })]
+  decideReleaseWorks inv [] (cycle 1)
+
+#guard !releaseCycle 1
+#guard releaseCycle 2
+
+-- A zero capacity removes the element from release, but Drop still reads it.
+#guard !decideReleaseWorks (Inventory.of []) [] (sized "Array" readFile 0)
+#guard !decideDrop (Inventory.of []) [] (sized "Array" readFile 0)
+
 /-! ## TYPE-9 -/
 
 /-- `exchange<T: drop>(target: &T, incoming: &T) -> unit`, whose `T` takes the
