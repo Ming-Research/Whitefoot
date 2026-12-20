@@ -125,6 +125,45 @@ batch_matrix() {
 }
 batch_matrix "$selected_base"
 has "$matrix" 'map(.group) == ["static"]' 'a reverted compiler edit counted in the net change'
+# gate.yml chooses between the groups a change needs and every group by the
+# run's context: an engine candidate and an automatic pull request or branch
+# check select, and an author's manual run, a push to main, the weekly run, a
+# run asking for macOS and a head equal to its base take the full inventory.
+# The batch above changes only proof, so each answer is static alone or whole.
+tip=$(batch_git rev-parse HEAD)
+context() { # context PLATFORMS HEAD BASE EVENT REF WORKFLOW [CALL]
+    (cd "$repo" && env -u GATE_CALL -u GITHUB_WORKFLOW -u GITHUB_REF -u GITHUB_EVENT_NAME \
+        ${7:+GATE_CALL=$7} GITHUB_EVENT_NAME=$4 GITHUB_REF=$5 GITHUB_WORKFLOW=$6 \
+        sh "$script" "$1" --run "$2" "$3") > "$work/out" || fail "could not select for $4 on $5"
+    matrix=$(sed -n 's/^matrix=//p' "$work/out")
+}
+selects_static() { # selects_static EVENT REF WORKFLOW [CALL]
+    context "$linux" "$tip" "$selected_base" "$@"
+    has "$matrix" 'map(.group) == ["static"]' "$* did not select only the static group"
+}
+selects_all() { # selects_all EVENT REF WORKFLOW [CALL]
+    context "$linux" "$tip" "$selected_base" "$@"
+    has "$matrix" "map(del(.os)) == $inventory" "$* did not select the whole inventory"
+}
+selects_static workflow_dispatch refs/heads/main gate batch-call
+selects_static pull_request refs/pull/5/merge gate
+selects_static push refs/heads/feature gate
+selects_all workflow_dispatch refs/heads/feature gate
+selects_all push refs/heads/main gate
+selects_all push refs/heads/feature weekly
+context "$linux" "$tip" "$tip" workflow_dispatch refs/heads/main gate batch-call
+has "$matrix" "map(del(.os)) == $inventory" 'a head equal to its base did not select the whole inventory'
+context "$both" "$tip" "$selected_base" workflow_dispatch refs/heads/main gate batch-call
+has "$matrix" "map(select(.os == \"ubuntu-24.04\") | del(.os)) == $inventory and (map(select(.os == \"macos-15\")) | length) > 0" \
+    'a run asking for macOS did not select every group on both platforms'
+grep -q '^reason=This run requires the full inventory: the run asks for macOS' "$work/out" || fail 'the macOS run did not say why it is full'
+context "$linux" "$tip" "$selected_base" pull_request refs/pull/5/merge gate
+grep -q '^selected=\["static"\]$' "$work/out" || fail 'the selection did not name the selected groups'
+grep -q '^skipped=\["corpus","runtime","unit"\]$' "$work/out" || fail 'the selection did not name the skipped groups'
+if (cd "$repo" && sh "$script" "$linux" --run onlyone) > "$work/out" 2> "$work/err"; then
+    fail '--run accepted a missing base'
+fi
+
 batch_git mv compiler/example.rs proof/example.rs
 batch_commit move
 printf 'proof edit\n' >> "$repo/proof/Whitefoot.lean"

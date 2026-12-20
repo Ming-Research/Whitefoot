@@ -243,24 +243,18 @@ jobs:
       # pull request check. .github/gate-matrix.sh is the one place that
       # decides which host runs a group in parts and which runs it whole; the
       # final job requires the jobs it names.
-      # A run that checks nothing has no head and no base, takes the full
-      # inventory and never reads the matrix, which keeps the output well
-      # formed for the jobs that are skipped.
+      # A run that checks nothing has no head and no base, so its head equals
+      # its base and it takes the full inventory, whose matrix no job reads;
+      # that keeps the output well formed for the jobs that are skipped.
       - name: Select the jobs
         id: select
         env:
           PLATFORMS: ${{ steps.platforms.outputs.platforms }}
           CHECKED_HEAD: ${{ steps.scope.outputs.head }}
           REVIEW_BASE: ${{ steps.scope.outputs.base }}
-          ENGINE_CALL: ${{ inputs.call }}
-          MACOS: ${{ inputs.macos }}
+          GATE_CALL: ${{ inputs.call }}
         run: |
-          if [ "$MACOS" = true ] || [ "$GITHUB_WORKFLOW" = weekly ] || [ "$CHECKED_HEAD" = "$REVIEW_BASE" ] ||
-             { [ -z "$ENGINE_CALL" ] && { [ "$GITHUB_REF" = refs/heads/main ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; }; }; then
-            selected=$(sh .github/gate-matrix.sh "$PLATFORMS")
-          else
-            selected=$(sh .github/gate-matrix.sh "$PLATFORMS" --changed "$REVIEW_BASE")
-          fi
+          selected=$(sh .github/gate-matrix.sh "$PLATFORMS" --run "$CHECKED_HEAD" "$REVIEW_BASE")
           echo "$selected" >> "$GITHUB_OUTPUT"
           {
             echo "$selected" | sed -n 's/^reason=//p'

@@ -5,10 +5,22 @@
 #   sh .github/gate-matrix.sh '["ubuntu-24.04","macos-15"]'
 #
 # With --changed after the platforms, take changed paths from stdin or, if a
-# base is supplied, from that commit to HEAD in the current checkout.
+# base is supplied, from that commit to HEAD in the current checkout, and keep
+# only the groups those paths need (.github/change-scope.sh).
+#
+#   sh .github/gate-matrix.sh PLATFORMS --run HEAD BASE
+#
+# is the choice gate.yml makes for a checked revision: the groups its changes
+# need against BASE for an engine candidate (GATE_CALL set) and for an
+# automatic pull request or branch check, and every group for an author's
+# manual run, a push to main, the weekly run of weekly.yml (GITHUB_WORKFLOW),
+# a run that asks for macOS and a head equal to its base. It reads GATE_CALL,
+# GITHUB_WORKFLOW, GITHUB_REF and GITHUB_EVENT_NAME.
+#
 # Prints lines for gate.yml to append to $GITHUB_OUTPUT:
 #   matrix=<JSON array of {group, shard, name, os}, one object a job>
 #   jobs=<JSON array of "<name> (<os>)", the jobs the final job requires>
+#   reason=<why these groups>, selected=<JSON array>, skipped=<JSON array>
 #
 # The groups and their parts come from the root Makefile's `check-parts`,
 # which names no host. The Linux host runs every part the inventory lists; any
@@ -24,7 +36,30 @@ inventory=$(make -C "$root" --no-print-directory --silent check-parts)
 
 groups=all
 reason='This run requires the full inventory.'
-case "${2:-}" in
+mode=${2:-}
+if [ "$mode" = --run ]; then
+    [ "$#" -eq 4 ] || { echo 'usage: gate-matrix.sh PLATFORMS_JSON --run HEAD BASE' >&2; exit 1; }
+    full=
+    case $platforms in
+        *macos*) full='the run asks for macOS, as a release does' ;;
+    esac
+    if [ -z "$full" ] && [ "${GITHUB_WORKFLOW:-}" = weekly ]; then
+        full='the weekly run checks every group on main'
+    elif [ -z "$full" ] && [ "$3" = "$4" ]; then
+        full='the head is its own review base, so no change names the groups'
+    elif [ -z "$full" ] && [ -z "${GATE_CALL:-}" ] &&
+        { [ "${GITHUB_REF:-}" = refs/heads/main ] || [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ]; }; then
+        full="an author's manual run or a checked push to main"
+    fi
+    if [ -n "$full" ]; then
+        mode=
+        reason="This run requires the full inventory: $full."
+    else
+        mode=--changed
+        set -- "$1" --changed "$4"
+    fi
+fi
+case "$mode" in
     --changed)
         if [ "$#" -eq 3 ]; then
             paths=$(git -c core.quotePath=false diff --name-only --no-renames "$3" HEAD --)
@@ -45,7 +80,7 @@ case "${2:-}" in
         fi
         ;;
     '') ;;
-    *) echo "gate-matrix: unknown option $2" >&2; exit 1 ;;
+    *) echo "gate-matrix: unknown option $mode" >&2; exit 1 ;;
 esac
 
 matrix=$(jq -cn --argjson platforms "$platforms" --argjson inventory "$inventory" \
