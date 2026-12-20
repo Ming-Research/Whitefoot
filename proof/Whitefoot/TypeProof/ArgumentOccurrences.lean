@@ -19,7 +19,7 @@ def tokens (rows : List (Point × TyW × Site)) :=
 
 private theorem row_at {rows : List (Point × TyW × Site)}
     (atRow : (tokens rows)[j]? = some (pt, s, q, k, a, rest)) :
-    ∃ before after w (i : Nat), rows = before ++ (pt, w, s) :: after ∧
+    ∃ before after w, ∃ i : Nat, rows = before ++ (pt, w, s) :: after ∧
       j = (tokens before).length + i ∧
       (rawIn pt s w)[i]? = some (pt, s, q, k, a, rest) := by
   have source {x : Point} {y : Site} {w : TyW} {n : Nat} (hit : (rawIn x y w)[n]? = some (pt, s, q, k, a, rest)) :
@@ -75,7 +75,7 @@ private theorem in_row {w : TyW}
 /-- Inverting by index keeps the source record, point, parent and exact
 unconsumed suffix even when several rows contain the same function. -/
 theorem raw_at {d : DeclView} (get : (rawTokens d)[j]? = some (pt, s, q, k, a, rest)) :
-    ∃ before after parent (pre : TyW),
+    ∃ before after parent, ∃ pre : TyW,
       rawItems d = before ++ (pt, pre ++ .fnArg q k a :: rest, parent) :: after ∧
       j = (tokens before).length + (rawIn pt parent pre).length ∧
       s = (d.rawArgSites.lookup j).getD parent := by
@@ -137,7 +137,7 @@ end
 /-- The path starts at a written argument in this declaration. A function
 supplied through a binding carries no new raw tokens at the use site. -/
 def Correspondence (sc : NameScope) : Prop :=
-  ∀ j pt site q k a rest, (rawTokens sc.d)[j]? = some (pt, site, q, k, a, rest) →
+  ∀ (j : Nat) pt site q k a rest, (rawTokens sc.d)[j]? = some (pt, site, q, k, a, rest) →
     ∀ qualifier items tail, fnArgumentItems k a rest = some (qualifier, items, tail) →
       items ≠ [] → ∃ xs parent w ys start r, Expands sc pt site items xs ∧
         WrittenItem sc pt parent w ∧ Expands sc pt parent (referentItems sc pt parent w) ys ∧
@@ -183,28 +183,48 @@ theorem Correspondence.operand (corr : Correspondence sc) (encoding : ArgumentEn
   rw [PartTypes.header_consts] at result
   exact result
 
+private theorem exchange_at {input : Except Miss Found} {exchange : String → Bool}
+    {cut : Option (List TyW × List TyW × TyW)}
+    {project : List TyW → Option (List XArg)} {owner : Option Nat}
+    {row : Point × Option Nat × LocatedQuestion}
+    (h : (do
+      let .ok (.target (.prelude n _) _) := input | none
+      guard (exchange n)
+      let (_, items, _) ← cut
+      let some [.ty t] := project items | none
+      return (pt, owner, ⟨.value t, .exchangeOperand, .targ⟩, s) :
+        Option (Point × Option Nat × LocatedQuestion)) = some row) :
+    ∃ qualifier items tail t, cut = some (qualifier, items, tail) ∧ project items = some [.ty t] ∧
+      row = (pt, owner, ⟨.value t, .exchangeOperand, .targ⟩, s) := by
+  split at h <;> try contradiction
+  rename_i n dom cls hit
+  cases en : exchange n with
+  | false => rw [en] at h; cases h
+  | true =>
+    rw [en] at h
+    cases cut with
+    | none => cases h
+    | some args =>
+      obtain ⟨qualifier, items, tail⟩ := args
+      change (match project items with
+        | some [.ty t] => some (pt, owner, PlaceQuestion.mk (.value t) .exchangeOperand .targ, s)
+        | _ => none) = some row at h
+      split at h <;> try contradiction
+      rename_i t one
+      exact ⟨qualifier, items, tail, t, rfl, one, (Option.some.inj h).symm⟩
+
 theorem Correspondence.exchanges (corr : Correspondence sc) (encoding : ArgumentEncoding)
     (checks : UseChecks sc) (closed : ∀ site x, UseBindings sc site x) :
     RawExchangeTypes sc (Inventory.ofProgram sc.pr sc.l3 sc.p) := by
   intro pt owner question site mem t placed
   unfold rawExchanges at mem
   obtain ⟨⟨j, x, s, q, k, a, rest⟩, pos, read⟩ := List.mem_filterMap.mp mem
-  have token := indexed_iff.mp pos
-  try dsimp only at read
-  split at read <;> try contradiction
-  rename_i n dom cls hit
-  cases enabled : sc.l3.exchange n with
-  | false => rw [enabled] at read; cases read
-  | true =>
-    cases splitItems : fnArgumentItems k a rest with
-    | none => rw [enabled, splitItems] at read; cases read
-    | some args =>
-      obtain ⟨qualifier, items, tail⟩ := args
-      simp [enabled, guard, splitItems] at read
-      split at read <;> try contradiction
-      rename_i ty one
-      cases read
-      cases placed
-      exact corr.operand encoding checks closed token splitItems one
+  obtain ⟨_, _, _, _, splitItems, one, eq⟩ := exchange_at
+    (input := lookup sc (fnArgUse q x s)) (exchange := sc.l3.exchange)
+    (cut := fnArgumentItems k a rest) (project := fun ws => (expandArgs sc x s ws).1)
+    (pt := x) (s := s) read
+  cases eq
+  cases placed
+  exact corr.operand encoding checks closed (indexed_iff.mp pos) splitItems one
 
 end Kernel.L3.ArgumentExpansion
