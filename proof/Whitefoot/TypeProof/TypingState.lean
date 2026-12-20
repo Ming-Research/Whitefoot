@@ -385,9 +385,9 @@ private def FieldElab (cx : TCtx) (fl : FieldView) : Prop :=
 private theorem cleanWeaken {m : TM α} {P : Prop} (h : Clean m False) : Clean m P :=
   ⟨fun s empty => (h.run s empty).elim⟩
 
+set_option maxHeartbeats 800000 in
 /-- The field loop emits every rejection a field's elaboration gives, so a
 clean header leaves only a success or a failure without a report. -/
-set_option maxHeartbeats 800000 in
 private theorem cleanHeaderElab (cx : TCtx) :
     Clean (headerFaults cx) (∀ fl ∈ cx.sc.d.fields, FieldElab cx fl) := by
   unfold headerFaults
