@@ -122,7 +122,7 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
         simpa only [FirstEvent.owner_extend _ _ _ (by simp : .deref ∉ ([.payload tag i] : List (StepR Ty)))] using hx
   | _ => simp [Ev.boundRefs] at hn
 
-private def heldOf : Sel → Held
+def heldOf : Sel → Held
   | .one q => .ref q
   | .elems b es => .range b es
 
@@ -1273,7 +1273,7 @@ private theorem advance_newest {P : Type} {reach : StrandReach} {row next : Row 
 
 /-- The newest record of a binding in a row prefix binds the reference the
 binding holds, so a lookup in the records finds it or finds nothing. -/
-private theorem prefix_newest {P : Type} {reach : StrandReach} {start row : Row P}
+theorem prefix_newest {P : Type} {reach : StrandReach} {start row : Row P}
     {initial s : Store} {prior : List RowEvent}
     (path : RowPrefix reach start initial row s prior)
     (claims : ∀ a value, RowEvent.access a value ∈ prior → a.claim = true →
