@@ -31,7 +31,8 @@
 # run that restored one is held to `proof-build-cached` when at most a third
 # rebuilds by both module count and estimated time and the estimate is at most
 # 125 seconds. A larger rebuild or a cache
-# without a source record is held to `proof-build` (.github/proof-check.sh).
+# without a source record is held to `proof-build-cached-wide`
+# (.github/proof-check.sh).
 # The log names the CPU model.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
@@ -185,8 +186,8 @@ jobs:
       # or whose imports, changed since (Lake compares content hashes). With
       # none restored the build starts from nothing, as it did before, and
       # its stage keeps the row `proof-build`; with one it runs as
-      # `proof-build-cached`, or as `proof-build-cached-wide` held to the row
-      # of `proof-build` when the count or time estimate exceeds a third,
+      # `proof-build-cached`, or as `proof-build-cached-wide`, which has a
+      # row of its own, when the count or time estimate exceeds a third,
       # the estimate exceeds 125 seconds or the cache has no source record
       # (.github/proof-check.sh).
       - name: Restore the kept Lake build directory
