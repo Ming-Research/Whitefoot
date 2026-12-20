@@ -100,7 +100,7 @@ private theorem lookup_format (f : FileId) (rs : List (FileId × RecordView))
     (good : ∀ g r, (g, r) ∈ rs → RecordFormat g r) :
     RecordFormat f ((rs.lookup f).getD {}) := by
   induction rs with
-  | nil => exact ⟨rfl, fun _ h => by cases h, fun _ h => by cases h⟩
+  | nil => exact ⟨rfl, fun _ h => (by cases h), fun _ h => (by cases h)⟩
   | cons a rs ih =>
     obtain ⟨g, r⟩ := a
     rw [List.lookup_cons]
