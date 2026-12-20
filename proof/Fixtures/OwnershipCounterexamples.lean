@@ -2274,7 +2274,7 @@ private theorem patchedFinishes {L : Lowered} {fn j : Nat} {r : Row Pt}
   | outside why => exact .outside why
   | finish c h =>
     apply RowFinishes.finish
-    cases c <;> first | exact h | exact ⟨by intro _ _ _ _ _ e; cases e, trivial⟩
+    cases c <;> first | exact h | exact ⟨(by intro _ _ _ _ _ e; cases e), trivial⟩
 
 private theorem creations (env : Env) :
     CreationsWalkTheirType earlyEnd env cells earlyEnd.prog (fun p => some p) := by
@@ -2285,7 +2285,7 @@ private theorem creations (env : Env) :
     unfold Lowered.rowAt
     rw [he]
     cases eq : (((0, 3) : Pt) == f.point) <;>
-      simp only [List.find?_cons, eq, List.find?_nil, Bool.false_eq_true, ↓reduceIte] <;>
+      simp only [List.find?_cons, eq, List.find?_nil] <;>
       first | exact hf | exact patchedFinishes hf
   obtain ⟨b, node, x, src, t, hb, hn, he, hw⟩ :=
     (own_execRow_finishes st.reach h hx).1 k w v d n rfl
