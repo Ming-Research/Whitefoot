@@ -112,7 +112,10 @@ private def slots : List (String × String) :=
 #guard constTokens == [("B", 0, 2)]
 #guard slots == [("B", reprStr sum)]
 
-/-! ## A const in a qualified binding entry -/
+/-! ## A qualified entry
+
+A binding has no parameters, so a qualifier in one of its entries names
+no introduction and FN-3 refuses it (`Traced.entry_unqualified`). -/
 
 /-- `fn run() -> r: unit pure` as `K`'s member. -/
 private def unitMember : MemberView := { name := "run", sig := unitSigW, site := cat 72 80 }
@@ -158,7 +161,9 @@ private def qualifiedTokens : List (String × Nat × Nat) :=
         | .const _ => some (d.name, root, i)
         | _ => none
 
-/-- info: "accept" -/
+-- The qualifier's `5` expands to a const of no slot, and FN-3 refuses the
+-- program.
+/-- info: "FN-3 [\"condition 3\", \"A<5>\", \"a binding name takes no arguments\"]" -/
 #guard_msgs in #eval match runProbe qualifiedProgram with
   | .accept => "accept"
   | .reject r => s!"{r.rule} {reprStr r.payload}"
@@ -170,5 +175,58 @@ private def qualifiedTokens : List (String × Nat × Nat) :=
 #guard_msgs in #eval qualifiedSlots
 /-- info: [("C", 1, 1)] -/
 #guard_msgs in #eval qualifiedTokens
+
+/-! ## A qualified entry outside a binding
+
+The source grammar writes entries only in a binding, but a record of the
+model can carry them elsewhere. A function with an interface parameter
+selects the formal member a qualified entry names [FN-3], and the
+qualifier's const item, the name of a type binder, reads the module's
+constant of that name. -/
+
+/-- `fn run() -> r: unit pure` as `L`'s member. -/
+private def lMember : MemberView := { name := "run", sig := unitSigW, site := cat 122 128 }
+
+/-- `interface L<N>` as a parameter of `h`: its binder is a type name. -/
+private def lGroup : Generic := { name := "L", kind := "interface", group := some (here "L"), binders := ["N"] }
+
+/-- `run = L<N>.run`, the qualifier written as the const name `N`. -/
+private def formalEntry : BindEntry :=
+  { member := "run", fn := ⟨.here, ["L", "run"]⟩, qualifier := [[.const { left := .name "N" }]],
+    qualifierSite := some (cat 141 144), site := cat 140 150 }
+
+/-- `const N: u64 = 4`, `interface L<T> { fn run() -> r: unit pure; }`,
+`fn h<interface L<N>>()` whose record carries the entry `run = L<N>.run`,
+and `main`. -/
+def entryProgram : Program :=
+  constructed
+    [constU64 "N" [.num 4 "u64"] 110,
+     .decl (ifaceView "L" [lMember] (cat 120 129) [{ name := "T" }]),
+     .decl { unitFnAt "h" 130 [lGroup] with entries := [formalEntry] },
+     .decl (mainCalling [])]
+
+private def entryDecls : List DeclView := (entryProgram.view constructedFile).decls
+
+private def entryScope (d : DeclView) : Kernel.NameScope :=
+  Kernel.NameScope.of fixtureParams l3Fixture entryProgram bundleModule constructedFile d
+
+/-- The items `h`'s qualifier item `N` expands to in `h`. -/
+private def entryQualifierItems : List Kernel.L3.Argument :=
+  match entryDecls.find? (·.name == "h") with
+  | some d => Kernel.L3.Discovery.items Kernel.L3.FullArguments.read (entryScope d) none
+      formalEntry.site [.const { left := .name "N" }]
+  | none => []
+
+private def entrySlots : List (String × Nat) :=
+  entryDecls.flatMap fun d => (d.constSlots (entryScope d)).map fun a => (d.name, a.root)
+
+#eval match runProbe entryProgram with
+  | .accept => "accept"
+  | .reject r => s!"{r.rule} {reprStr r.payload}"
+  | _ => "other"
+#eval entryDecls.all Kernel.L3.SourceRecord.shape
+#eval entryQualifierItems
+#eval entrySlots
+#eval entryDecls.map fun d => (d.name, (argumentFaultsOf entryProgram d).map fun (_, r) => r.rule)
 
 end Kernel.Modules.Fixtures.ConstsTraced

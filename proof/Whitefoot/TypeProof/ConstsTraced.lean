@@ -218,6 +218,33 @@ theorem take_cons (f n : Nat) (tok : WTok) (ts : TyW) :
         | some (more, r') => some ((tok :: subs.flatten) :: more, r') := by
   cases tok <;> rfl
 
+theorem take_succ {f n : Nat} {ts : TyW} {ws : List TyW} {r : TyW}
+    (h : takeItems f n ts = some (ws, r)) : takeItems (f + 1) n ts = some (ws, r) := by
+  induction f generalizing n ts ws r with
+  | zero =>
+    cases n <;> simp [takeItems] at h
+    obtain ⟨rfl, rfl⟩ := h
+    simp [takeItems]
+  | succ f ih =>
+    cases n with
+    | zero =>
+      simp [takeItems] at h
+      obtain ⟨rfl, rfl⟩ := h
+      simp [takeItems]
+    | succ n =>
+      cases ts with
+      | nil => cases h
+      | cons tok ts =>
+        rw [take_cons] at h ⊢
+        split at h
+        · contradiction
+        next subs mid hsubs =>
+          split at h
+          · contradiction
+          next more r' hmore =>
+            cases h
+            simp only [ih hsubs, ih hmore]
+
 theorem take_add {a b f : Nat} {xs : TyW} {ws : List TyW} {r : TyW}
     (h : takeItems f (a + b) xs = some (ws, r)) :
     ∃ ws1 mid ws2, takeItems f a xs = some (ws1, mid) ∧ takeItems f b mid = some (ws2, r) ∧
@@ -241,7 +268,7 @@ theorem take_add {a b f : Nat} {xs : TyW} {ws : List TyW} {r : TyW}
           next more r' hmore =>
             cases h
             obtain ⟨m1, mid, m2, h1, h2, rfl⟩ := ih hmore
-            refine ⟨(tok :: subs.flatten) :: m1, mid, m2, ?_, RootFields.takeItems_succ _ _ _ h2, rfl⟩
+            refine ⟨(tok :: subs.flatten) :: m1, mid, m2, ?_, take_succ h2, rfl⟩
             rw [take_cons, hsubs]
             simp only [h1]
 
@@ -296,7 +323,8 @@ theorem take_items : ∀ (ws : List TyW), (∀ w ∈ ws, SourceRecord.arguments 
     | nil => simp [SourceRecord.arguments] at hw
     | cons t wt =>
       have inner : SourceRecord.arguments (innerOf t) wt = true := by
-        cases t <;> simp only [SourceRecord.arguments, Bool.and_eq_true, innerOf, Nat.zero_add] at hw ⊢ <;>
+        cases t <;>
+          simp only [SourceRecord.arguments, Bool.and_eq_true, innerOf, Nat.zero_add, Bool.false_eq_true] at hw ⊢ <;>
           exact hw.2
       obtain ⟨subs, take, flat⟩ := take_args wt _ inner
       have first := BindingProjection.take_more take ws.flatten
@@ -618,51 +646,37 @@ theorem expansion (good : Good base) (fmt : SourceFormat base.p)
 
 /-! ## Written items and the referent of a reference -/
 
-theorem referent_cases (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
-    referentBody sc pt s w = w ∨ (∃ rest, w = .run :: rest ∧ referentBody sc pt s w = rest) ∨
-      ∃ q rest k cls, w = .name q 1 :: rest ∧
-        lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" k) cls) ∧
-        referentBody sc pt s w = rest := by
-  unfold referentBody
+/-- The items a written item stands for once a reference wrapper is
+removed (`referentItems`): a run's element, the items of a `Run`
+application, or the item itself. -/
+theorem referent_seats {w : TyW} (seat : Seat sc pt w)
+    (run : ∀ rest, w = .run :: rest → Seat sc pt rest) (s : Site) :
+    Seats sc pt (referentItems sc pt s w) := by
+  have one : Seats sc pt [w] := by
+    intro v hv
+    rw [List.mem_singleton.mp hv]
+    exact seat
+  unfold referentItems
   split
-  · next rest => exact .inr (.inl ⟨rest, rfl, rfl⟩)
-  · next q rest =>
+  · next rest =>
+    intro v hv
+    rw [List.mem_singleton.mp hv]
+    exact run rest rfl
+  · next q k rest =>
     split
-    · next k cls hl => exact .inr (.inr ⟨q, rest, k, cls, rfl, hl, rfl⟩)
-    · exact .inl rfl
-  · exact .inl rfl
+    · next n cls hl =>
+      split
+      · next items take => exact nominal_seats seat (PartTypes.ordinary_target hl) take
+      · exact one
+    · exact one
+  · exact one
 
-/-- An item of an application with one item's tokens, or the item its
+/-- An item of an application with one item's tokens, or the items its
 reference wraps. -/
 theorem AppItem.referent {w : TyW} (item : AppItem sc pt w)
     (args : SourceRecord.arguments 1 w = true) (s : Site) :
-    Seat sc pt (referentBody sc pt s w) := by
-  rcases referent_cases sc pt s w with same | ⟨rest, rfl, eq⟩ | ⟨q, rest, k, cls, rfl, hl, eq⟩
-  · rw [same]
-    exact .inl item
-  · simp [SourceRecord.arguments] at args
-  · rw [eq]
-    have inner : SourceRecord.arguments 1 rest = true := by
-      simp only [SourceRecord.arguments, Bool.and_eq_true] at args
-      simpa using args.2
-    obtain ⟨root, ws, s0, pre, tail, hr, e⟩ := item.placed
-    obtain ⟨vs, take, flat⟩ := take_args rest 1 inner
-    rcases vs with _ | ⟨w1, _ | ⟨w2, vs⟩⟩
-    · cases taken_count take
-    · simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at flat
-      subst flat
-      have more := BindingProjection.take_more take tail (more := (w1 ++ tail).length + 1)
-        (by simp only [List.length_append]; omega)
-      rw [List.nil_append] at more
-      have plain := PartTypes.ordinary_target hl
-      rw [group_site] at plain
-      refine .inl ⟨root, pre.length, s0, .typeName, q, [w1], 0,
-        ⟨ws, pre, w1 ++ tail, tail, hr, rfl, more, .inr ⟨rfl, ?_, .inr (by rw [group_site]; exact plain)⟩⟩, rfl⟩
-      rw [e]
-      simp
-    · have count := taken_count take
-      simp only [List.length_cons] at count
-      omega
+    Seats sc pt (referentItems sc pt s w) :=
+  referent_seats (.inl item) (fun rest e => by subst e; simp [SourceRecord.arguments] at args) s
 
 /-- The written shapes of a root that is itself a written item. -/
 def RootShape (w : TyW) : Prop :=
@@ -676,7 +690,7 @@ theorem tokens_not_const {w : TyW} (h : SourceRecord.typeTokens w = true) (c : M
   simp [SourceRecord.typeTokens] at h
 
 theorem seat_of_root {w : TyW} {s0 : Site} (root : w ≠ [] → (pt, w, s0) ∈ sc.d.constRoots)
-    (shape : RootShape w) (s : Site) : Seat sc pt (referentBody sc pt s w) := by
+    (shape : RootShape w) (s : Site) : Seats sc pt (referentItems sc pt s w) := by
   have placed : w ≠ [] → Placed sc pt w := fun ne => by
     obtain ⟨k0, hk⟩ := List.mem_iff_getElem?.mp (root ne)
     exact ⟨k0, w, s0, [], [], hk, by simp⟩
@@ -685,35 +699,16 @@ theorem seat_of_root {w : TyW} {s0 : Site} (root : w ≠ [] → (pt, w, s0) ∈ 
     rcases shape with tt | ⟨ts, rfl, _⟩ | ⟨kw, rfl⟩ | ⟨q, rfl⟩ | rfl
     · exact tokens_not_const tt c
     all_goals simp
-  rcases referent_cases sc pt s w with same | ⟨rest, rfl, eq⟩ | ⟨q, rest, k, cls, rfl, hl, eq⟩
-  · rw [same]
-    exact .inr (.inl ⟨placed, notConst⟩)
-  · rw [eq]
-    obtain ⟨k0, hk⟩ := List.mem_iff_getElem?.mp (root (by simp))
-    have tts : SourceRecord.typeTokens rest = true := by
-      rcases shape with tt | ⟨ts, e, tts⟩ | ⟨kw, e⟩ | ⟨q, e⟩ | e
-      · simp [SourceRecord.typeTokens] at tt
-      · cases e
-        exact tts
-      all_goals simp at e
-    exact .inr (.inl ⟨fun _ => ⟨k0, _, s0, [.run], [], hk, by simp⟩, tokens_not_const tts⟩)
-  · rw [eq]
-    obtain ⟨k0, hk⟩ := List.mem_iff_getElem?.mp (root (by simp))
-    have args : SourceRecord.arguments 1 rest = true := by
-      rcases shape with tt | ⟨ts, e, _⟩ | ⟨kw, e⟩ | ⟨q', e⟩ | e
-      · simp only [SourceRecord.typeTokens, Bool.and_eq_true] at tt
-        exact tt.2
-      all_goals simp at e
-    obtain ⟨vs, take, flat⟩ := take_args rest 1 args
-    rcases vs with _ | ⟨w1, _ | ⟨w2, vs⟩⟩
-    · cases taken_count take
-    · simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at flat
-      subst flat
-      exact .inl ⟨k0, 0, s0, .typeName, q, [w1], 0,
-        ⟨.name q 1 :: w1, [], w1, [], hk, rfl, take, .inr ⟨rfl, rfl, .inl rfl⟩⟩, rfl⟩
-    · have count := taken_count take
-      simp only [List.length_cons] at count
-      omega
+  refine referent_seats (.inr (.inl ⟨placed, notConst⟩)) (fun rest e => ?_) s
+  subst e
+  obtain ⟨k0, hk⟩ := List.mem_iff_getElem?.mp (root (by simp))
+  have tts : SourceRecord.typeTokens rest = true := by
+    rcases shape with tt | ⟨ts, e, tts⟩ | ⟨kw, e⟩ | ⟨q, e⟩ | e
+    · simp [SourceRecord.typeTokens] at tt
+    · cases e
+      exact tts
+    all_goals simp at e
+  exact .inr (.inl ⟨fun _ => ⟨k0, _, s0, [.run], [], hk, by simp⟩, tokens_not_const tts⟩)
 
 /-- An application root of `sc`: a head token over its items. -/
 theorem root_app {xs : List TyW} {q : Modules.Path} {dom : Modules.Domain} {tok : WTok} {s0 : Site}
@@ -741,7 +736,7 @@ theorem seat_of_arg {xs : List TyW} {q : Modules.Path} {dom : Modules.Domain} {t
     (root : (pt, tok :: xs.flatten, s0) ∈ sc.d.constRoots)
     (head : (dom = .callable ∧ tok = .fnArg q xs.length) ∨ (dom = .typeName ∧ tok = .name q xs.length))
     (args : ∀ w ∈ xs, SourceRecord.arguments 1 w = true) {w : TyW} (hw : w ∈ xs) (s : Site) :
-    Seat sc pt (referentBody sc pt s w) := by
+    Seats sc pt (referentItems sc pt s w) := by
   obtain ⟨k0, app⟩ := root_app root head args
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hw
   exact (show AppItem sc pt w from ⟨k0, 0, s0, dom, q, xs, i, app, hi⟩).referent (args w hw) s
@@ -940,7 +935,7 @@ theorem shaped {d : DeclView} (h : SourceRecord.shape d = true) : Shaped d := by
 
 /-- A written type of a record sits where its root does. -/
 theorem type_seat (d : Shaped sc.d) {w : TyW} (h : (pt, w, s) ∈ sc.d.writtenTypes) :
-    Seat sc pt (referentBody sc pt s w) := by
+    Seats sc pt (referentItems sc pt s w) := by
   simp only [Modules.DeclView.writtenTypes, List.mem_append] at h
   rcases h with ((((param | gen) | field) | constTy) | stmt) | call
   · obtain ⟨x, hx, eq⟩ := List.mem_map.mp param
@@ -1007,8 +1002,45 @@ theorem type_seat (d : Shaped sc.d) {w : TyW} (h : (pt, w, s) ∈ sc.d.writtenTy
 items with no application of their own are then roots. -/
 def Unqualified (d : DeclView) : Prop := ∀ e ∈ d.entries, e.qualifier = []
 
+/-- A qualified callable selects a member of an introduction in scope
+[FN-3]; a record with no parameters has none. -/
+theorem qualified_fails {q : Modules.Path} {qualifier : List TyW} {target : FnArgTarget}
+    (empty : sc.d.header.generics = []) (ne : qualifier.isEmpty = false)
+    (hit : fnArgTarget sc q pt s qualifier = .ok target) : False := by
+  unfold fnArgTarget at hit
+  dsimp only at hit
+  split at hit
+  · simp [ne] at hit
+  · rename_i r iface group
+    simp only [fnArgIntroduction, ne, Bool.false_eq_true, ↓reduceIte] at hit
+    rw [no_introduction empty] at hit
+    simp at hit
+  · simp [ne] at hit
+
+/-- An entry of a record with no parameters that the module check
+accepts writes no qualifier: its target fails and FN-3 reports it. -/
+theorem entry_unqualified (empty : sc.d.header.generics = []) (ok : argumentFaults sc = [])
+    (names : ArgumentNamesResolved sc) {e : Modules.BindEntry} (he : e ∈ sc.d.entries) :
+    e.qualifier = [] := by
+  cases ne : e.qualifier.isEmpty with
+  | true => exact List.isEmpty_iff.mp ne
+  | false =>
+    have check := (ArgumentExpansion.clean ok).entries e he
+    unfold entryArgumentFaults at check
+    cases hit : fnArgTarget sc e.fn none e.site e.qualifier with
+    | ok t => exact (qualified_fails empty ne hit).elim
+    | error miss =>
+      simp only [hit] at check
+      exact (ArgumentExpansion.missingTable_of_failed hit (names.2.2.2 e he) check).1
+
+/-- A binding's entries write no qualifier. -/
+theorem binding_unqualified (fmt : SourceFormat base.p) (rd : Scope.RecordAt base sc)
+    (ok : argumentFaults sc = []) (names : ArgumentNamesResolved sc) (bound : sc.d.bindsTo.isSome = true) :
+    Unqualified sc.d :=
+  fun _ he => entry_unqualified (rd.noGenerics fmt (.inr bound)) ok names he
+
 theorem expansion_seat (d : Shaped sc.d) (plain : Unqualified sc.d) {w : TyW}
-    (h : (pt, w, s) ∈ expansionItems sc.d) : Seat sc pt (referentBody sc pt s w) := by
+    (h : (pt, w, s) ∈ expansionItems sc.d) : Seats sc pt (referentItems sc pt s w) := by
   simp only [expansionItems, nonInitializerItems, List.mem_append] at h
   rcases h with ((((types | formal) | member) | entry) | binding) | init
   · exact type_seat d types
@@ -1054,15 +1086,17 @@ theorem expansion_seat (d : Shaped sc.d) (plain : Unqualified sc.d) {w : TyW}
     exact seat_of_arg (initializer_root hc) (.inr ⟨rfl, rfl⟩) (items_args bare) hw _
 
 theorem entry_item_seat {e : Modules.BindEntry} (he : e ∈ sc.d.entries) (s : Site) :
-    Seat sc none (referentBody sc none s (entryItem e)) := by
-  have same : referentBody sc none s (entryItem e) = entryItem e := by
-    simp [referentBody, entryItem]
+    Seats sc none (referentItems sc none s (entryItem e)) := by
+  have same : referentItems sc none s (entryItem e) = [entryItem e] := by
+    simp [referentItems, entryItem]
   rw [same]
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp (entry_root he)
+  intro v hv
+  rw [List.mem_singleton.mp hv]
   exact .inr (.inl ⟨fun _ => ⟨k, _, e.site, [], [], hk, by simp⟩, fun c eq => by simp [entryItem] at eq⟩)
 
 theorem written_seat (d : Shaped sc.d) (plain : Unqualified sc.d) {w : TyW}
-    (hw : WrittenItem sc pt s w) : Seat sc pt (referentBody sc pt s w) := by
+    (hw : WrittenItem sc pt s w) : Seats sc pt (referentItems sc pt s w) := by
   rcases hw with item | ⟨rfl, e, he, rfl, rfl⟩
   · exact expansion_seat d plain item
   · exact entry_item_seat he _
@@ -1070,14 +1104,11 @@ theorem written_seat (d : Shaped sc.d) (plain : Unqualified sc.d) {w : TyW}
 /-! ## Uses -/
 
 theorem item_traced (good : Good base) (fmt : SourceFormat base.p) {P : CArg → Prop}
-    (adm : Admits base sc P) {w : TyW} (seat : Seat sc pt (referentBody sc pt s w))
+    (adm : Admits base sc P) {w : TyW} (seats : Seats sc pt (referentItems sc pt s w))
     (written : Selection.Written sc.d w) {a : Argument} (h : ItemAt sc pt s w a) {t : CArg}
     (top : Top a t) : P t := by
   obtain ⟨xs, e, ha⟩ := h
-  refine expansion good fmt e P adm ?_ (written.referent sc pt s).single a ha t top
-  intro v hv
-  rw [List.mem_singleton.mp hv]
-  exact seat
+  exact expansion good fmt e P adm seats (written.referent sc pt s) a ha t top
 
 theorem selfAdmits (rd : Scope.RecordAt base sc) : Admits base sc (ConstFrom sc) := by
   refine ⟨rd, fun slot ty a hw hel => .written slot ty a hw hel, ?_, .inr fun k => .param k⟩
@@ -1242,11 +1273,14 @@ end Traced
 end L3
 
 open L3 L3.Traced in
-/-- #1553, from the declaration facts and with one premise more: no
-binding entry of a unit record writes an interface qualifier. -/
+/-- #1553, from the declaration facts and with one premise more: only a
+binding's record carries binding entries. A binding's entries write no
+qualifier (`binding_unqualified`); an entry of a record with an interface
+parameter can write one, and its qualifier's const items have no slot. -/
 theorem constsTraced_of (sources : ConstApplicationSources)
-    (plain : ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
-      ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m → Unqualified d) : ConstsTraced := by
+    (bound : ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+      ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m → d.entries ≠ [] → d.bindsTo.isSome = true) :
+    ConstsTraced := by
   intro pr l3 sel p u pass m hm f d hd sc
   have home : Scope.RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
   have good : Good sc := by
@@ -1255,10 +1289,19 @@ theorem constsTraced_of (sources : ConstApplicationSources)
     exact ⟨sources pr l3 sel p u pass m' hm' f' d' hd',
       _, (constArgumentSources pr l3 p m' hm' f' d' hd').2.2.2⟩
   have fmt : SourceFormat sc.p := pass.source
+  have reports := (moduleReportSources pr l3 sel p u pass m hm).2
+  have plain : Unqualified sc.d := by
+    by_cases noEntries : d.entries = []
+    · intro e he
+      change e ∈ d.entries at he
+      rw [noEntries] at he
+      cases he
+    · exact binding_unqualified fmt home (reports.declarations f d hd).arguments
+        (Resolution.names pass.source reports hd) (bound pr l3 sel p u pass m hm f d hd noEntries)
   refine ⟨?_, ?_⟩
   · intro a use c sub
     obtain ⟨t, top, op⟩ := split_subterm sub c rfl
-    exact op.traced (use_traced good fmt home (plain pr l3 sel p u pass m hm f d hd) use top)
+    exact op.traced (use_traced good fmt home plain use top)
   · intro s src hs a item c sub
     obtain ⟨t, top, op⟩ := split_subterm sub c rfl
     exact op.closed (constant_traced good fmt home rfl hs item top)
