@@ -3,12 +3,12 @@
 ## Historical checks
 
 - The full [check of `cbd3bcb23dd4`](https://github.com/Ming-Research/Whitefoot/actions/runs/50476083784/job/155747862324) reached its 13,653 MiB cgroup limit during the wide build on Xeon 6975P-C. `Whitefoot.OverlapCaseProof.Judged` and `Whitefoot.FirstCaseWalk` each exited 137, and the build exited 1 after 234.09 s. The [repeat](https://github.com/Ming-Research/Whitefoot/actions/runs/50476813376/job/155750083697) used the same restore key on EPYC 9V74, peaked at 12,325 MiB under a 13,935 MiB limit, and exited 0 after 526.69 s. The two hosts do not isolate what drove peak memory.
-- Running `recompute-time-budgets.py against` on the repeat's logged stage records prints `the table has no budget for it` for `proof-build-cached-wide`, although the same log names `proof-build` as its 205 s budget row. A [regression test](https://github.com/Ming-Research/Whitefoot/actions/runs/50585173814/job/156086750397) fails on this missing historical comparison. The independent row also needs its own samples under the original stage label.
+- Running `recompute-time-budgets.py against` on the repeat's logged stage records prints `the table has no budget for it` for `proof-build-cached-wide`, although the same log names `proof-build` as its 205 s budget row. A [regression test](https://github.com/Ming-Research/Whitefoot/actions/runs/50585173814/job/156086750397) fails on this missing historical comparison. Keep the original label for the sample even when the budget comes from another row.
 - [Fast run 50485418738](https://github.com/Ming-Research/Whitefoot/actions/runs/50485418738/job/155776289435) predicted 93 of 589 modules and 179.032 of 611.508 s, so both estimates fell below a third. It used the 75 s narrow budget and took 294.44 s. The estimate already exceeded the selected row before the build started.
 - The [fast check of the tree at `6bb1e2550`](https://github.com/Ming-Research/Whitefoot/actions/runs/50492071506/job/155796663969) restored the main key ending `28aa6e93` at 13:18:06 UTC and rebuilt 319 of 592 modules in 450.59 s. The [main proof push](https://github.com/Ming-Research/Whitefoot/actions/runs/50491945366/job/155796275566) restored the same key, rebuilt the same predicted set by count, and saved the exact requested key ending `e27493ea` at 13:26:40 UTC. The warmup window explains that check's fallback. `proof.yml` publishes the main Lean cache.
-- The [W1433 multi-job trial](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156051621562) printed six successful command exits and was cancelled at the close of the wide arm. The [named fast proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/50577708606/job/156063715310) completed a 1,172.73 s cold build and all subsequent stages. The multi-job request reached its overall deadline even with all six proof commands complete. Whether an ordinary `fast.yml` proof request has reached that deadline remains open.
+- The [W1433 multi-job trial](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156051621562) printed six successful command exits and was cancelled at the close of the wide arm. The [named fast proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/50577708606/job/156063715310) completed a 1,172.73 s cold build and all subsequent stages. The multi-job request reached its overall deadline even with all six proof commands complete. See [ordinary fast checks](#the-three-clocks-in-ordinary-fast-checks) for the separate cancellation review.
 
-## Comparisons to make before resetting budgets
+## Original comparison criteria
 
 Use timing records for discovery and command exit codes in Actions logs for budget eligibility. Group by stage, CPU model and cache/build layout. Keep fast and formal runs identifiable and retain the earlier samples as history. Replay the old and proposed classifiers against predicted scope, then compare those classifications with completed build times. Test both sides of any estimated-time boundary and cases with missing timing or source records. A cutoff that shifts ordinary narrow edits into the wide group without preserving sensitivity to their slowdowns fails the comparison.
 
@@ -35,7 +35,32 @@ reported built in the build stage, checkout and whether Lake linked
 the coverage executable. Count `Built NAME (` lines, without targets
 that have a colon, between the build's START and END. A failed job can
 have partial counts. The trials lack this extra set of columns.
-The time of an entire job includes the other checks and setup.
+`main` denotes a push on main. Where available, `job_s` runs from
+job start to completion and includes setup and the other checks.
+It excludes queue time. A dash in a metadata field means unrecorded.
+
+## Historical builds behind the reports
+
+The 53 split-library examples deliberately include reported overruns
+and failure controls. They give no estimate of the frequency of either.
+Of 31 wide builds with exit 0 there are five on 7763, eleven on 9V74,
+five on 9V45, eight on 6975P-C and two on 6973P-C. All exceeded
+the cold allowance. Of seven narrow builds with exit 0, five exceeded
+the narrow allowance. Preserve these as historical readings.
+
+- The three W1121 builds in O5100 (50499758396, 50501035750,
+  50502215482) all restored the same work key ending `w1121-`, with
+  407, 546 and 546 modules predicted. They took 554.60, 596.68 and
+  543.79 s. Their immediate inputs were the old fixed work cache.
+  They cannot establish a delay publishing main. The 602-module
+  count from 50495876266 is real, but its build exited 1, as did
+  50491151611 with the 831.152 s whole-model prediction on 592 modules.
+- Both W1283 jobs predicted 551/586 modules. The 902.12 s build on
+  7763 in 50478158161 was a fast job with the former 900 s command
+  limit and exited 124. The 823.08 s build on 8573C in 50476612915
+  exited 1 with errors in `Fixtures/BindingApplicationProbes.lean`.
+  Neither supplies a successful build. The latter's 53.17 s case
+  command did exit 0 and remains an overrun.
 
 ## Where the two slow commands stopped
 
@@ -93,9 +118,36 @@ Earlier 9V45 run 50579373377 repeated CallSteps (11 s) and 7763 run
 50584790308 repeated ConstSources (28 s). These are actual costs of
 failed attempts. A successful stage of the same job still counts.
 
-For cases, in 50480003729 the long loop
-`inv1-pos-break-free-inner-continue-outer` accounted for 49.179 of
-55.17 s on 8573C before `80de6beda`. The [same-source control](lean-headroom.md#row-preparation)
+The theorem readings for the latter alert are 12.417 and 3.744 s,
+giving 8.081 s to whole milliseconds. For a control, take one reading
+per fast run since 49700000000 with a successful proof job, a known
+main base and both commands timed. Group by that base and logged
+build label on four processors, image `ubuntu24 20261129.29.1`.
+Use jobs completed by December 20 at 05:50:39 UTC. Times below are
+engine medians in seconds, before and from each observed boundary.
+
+| CPU and boundary | Restore | Jobs | Syntax | Theorems |
+| --- | --- | ---: | ---: | ---: |
+| 7763, `9659a5b33` | narrow | 8 → 15 | 4.743 → 4.927 | 3.450 → 3.446 |
+| | wide | 13 → 34 | 4.717 → 4.8425 | 3.363 → 3.462 |
+| | cold | 0 → 1 | — → 4.955 | — → 3.480 |
+| | all | 21 → 50 | 4.719 → 4.8725 | 3.413 → 3.4615 |
+| 9V45, `a87fa6c53` | narrow | 12 → 3 | 3.308 → 3.726 | 2.186 → 2.104 |
+| | wide | 70 → 0 | 3.262 → — | 2.076 → — |
+| | all | 82 → 3 | 3.269 → 3.726 | 2.0845 → 2.104 |
+
+These control groups test persistence only. The shifts among successful
+jobs are much smaller than either alert, with few later 9V45 jobs.
+The logs trace the alert readings to compulsory rebuilds of broken
+dependencies in work trees. They give no evidence of extra work in
+the executables that could be removed while checking the same inputs.
+Preserve the subsequent commands and their separate exit codes.
+
+For cases, before `80de6beda`, the long loop
+`inv1-pos-break-free-inner-continue-outer` accounted for 37.038 of
+41.56 s on 6975P-C (50478164466), 45.074 of 50.01 s on 9V74
+(50479422802) and 49.179 of 55.17 s on 8573C (50480003729).
+The last two runs checked the same commit. The [same-source control](lean-headroom.md#row-preparation)
 measured the saving from preparing rows without cutting iterations or
 changing the 91 records. On the combined library 50586365879 on 8573C
 spent 25.959 of 30.27 s in this case. The latter two builds are not
@@ -127,14 +179,42 @@ separates the original 179.032 s prediction from small edits.
 It can leave a prediction above a particular machine's narrow cell.
 Retain the logged estimate and flag actual overruns there.
 
-For an independent comparison, take the available routine checks on the
-merged layout. Compare the same alternatives on the same jobs. Prefer a
-fixed boundary if it catches the observed expensive rebuilds while moving
-fewer within-budget restores than the runner's cell. Count both kinds of
-disagreement and keep unexpected slow small builds visible. Report the
-extra successful wide saves the change could make eligible. Keep
-the original labels for every budget calculation. In particular a
-replay cannot move a slow reading out of the sample that recorded it.
+For the independent comparison, take the 22 successful builds logged
+as narrow in the [routine sample](#routine-sample-on-the-combined-library).
+An extra save opportunity is a fast job that succeeded and would now
+qualify by build size. The number of distinct archives written and
+their reuse are unknown.
+
+| Added limit (s) | Moved to wide | Of these, within narrow budget | Still narrow and over | Extra save opportunities |
+| --- | ---: | ---: | ---: | ---: |
+| None | 0 | 0 | 13 | 0 |
+| 75 | 17 | 4 | 0 | 12 |
+| 100 | 14 | 1 | 0 | 10 |
+| 125 | 14 | 1 | 0 | 10 |
+| Runner's cell | 14 | 1 | 0 | 10 |
+
+At 125 s the one move within budget is 50586949904. On 6973P-C
+the prediction was 15/662 modules and 128.421 s, the build 18 modules
+and 74.91 s against the unmapped maximum of 125 s. Two moves still
+exceed the cold budget, 254.50 s against 235 and 205.95 s against
+205 in 50586521669 and 50587201735. The same rule flags all five
+overruns among seven historical split-library narrow examples.
+In particular 50485418738 would still be over at 294.44 s against 205.
+
+Use a fixed 125 s, the largest existing narrow allowance. Across the
+two combined-library comparisons it moves all 15 overruns and one
+within budget, against five within budget using the runner's cell.
+There is no estimate in the routine sample between 100 and 125 s.
+The earlier controls distinguish the two fixed choices. A higher
+threshold chosen to keep the single 128.421 s prediction narrow would
+fit that one host. No measurement supports that precision.
+
+Keep the old strict thirds, the count fallback without a time estimate
+and the wide classification without a source record. The added test
+uses the prediction before the build, independent of later budget
+changes. A 110 s prediction can still be narrow on a 75 s machine.
+A slowdown there remains visible. Tables read after the run must
+never change the label under which an observation was made.
 
 ## The three clocks in ordinary fast checks
 
@@ -168,3 +248,180 @@ the **24-minute job** timeout annotation. Results succeeded. Both ran
 the split library. A dash in a stage's time and exit columns means
 there was no completed command in the log. A longer overall request
 limit could not have completed either job.
+
+The engine's elapsed time from request to answer (the moments of
+`halted` and `done` for the corresponding call) was 1,349.140 s
+for 50518995257 and 1,471.295 and 1,473.054 s for the two jobs in
+the table. The last two have only the results job in the engine's
+job history. The seven earlier calls took 1,516.054 to 1,537.980 s.
+Those elapsed times include returning the answer, and overlap with
+an overall cancellation cannot be excluded in the old jobs. The
+annotations identify their job limit. W1433's trial call 60 took
+1,525 s and has no ordinary fast timing row. There is no confirmed
+case in this review of the 25-minute limit cutting off an ordinary
+fast proof after a successful long build. Keep the three limits.
+
+## Routine sample on the combined library
+
+Fix the window before comparing the alternatives. In Whitefoot's engine
+history use fast jobs based on `98fd0d02f` or later
+(`base_time >= 1797742448000`) and full proof jobs from 50583130878.
+Require build and coverage readings and job creation plus queue plus
+duration at or before 1797745839000 (05:50:39 UTC on December 20).
+Keep one per run. Check the corresponding command records in the
+Actions logs. There are 44 fast and four formal jobs. Add the three
+completed main pushes 50584494880, 50586421016 and 50586949904.
+
+To recover the 51 jobs from the TSV, take `layout=combined`, omit
+trials and runs before 50583130878 and omit the following later
+controls. Runs 50586166644 and 50586196494 on 7763 ended their cold
+builds before the cutoff but finished their jobs later (1,210.87 of
+1,304 s and 1,196.07 of 1,294 s). Runs 50588040617, 50588081117 and
+50588389910 are additional main, formal and fast checks. Keep these
+five visible separately. Ordering by run number alone would mix
+unfinished and completed jobs at the cutoff.
+
+Of the 51 jobs, 35 succeeded. In 50586724693 and 50586973880 the build
+succeeded and the theorem command failed. In 50587220562 the build
+succeeded and the case command failed. The budget sample therefore
+has 38 builds. The wide build in 50586652670 exited 1 after 489.79 s.
+Its coverage command succeeded.
+
+For each stage, filter to that command's exit 0, retaining the
+original label. Deduplicate repeated logs by run, label and stage
+end time. Each cell gives **count / median / maximum / formula result /
+observed overruns**. The median, maximum and formula result are in seconds, using the
+hundredths in the log's END lines. A dash means no eligible observation.
+The formula result is descriptive for small samples. Take the latest
+50 or all if fewer, use 1.1 times the maximum plus its excess over the
+median, round up to 5 s and apply the 10 s floor. No class has reached
+20 on this layout in this window.
+
+| Stage | 7763 | 9V74 | 9V45 | 8573C | 6975P-C | 6973P-C | 8370C |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `proof-build` | 1/1232.78/1232.78/1360/1 | 3/910.09/955.04/1100/3 | 1/817.92/817.92/900/1 | 2/1063.265/1094.03/1235/2 | 7/798.93/819.65/925/7 | – | – |
+| `proof-build-cached` | 3/111.97/254.5/425/1 | 4/96.76/205.95/340/2 | 3/164.64/165.41/185/3 | 2/152.215/220.22/315/1 | 8/168.55/182.48/215/6 | 2/42.41/74.91/115/0 | – |
+| `proof-build-cached-wide` | – | 1/375.08/375.08/415/1 | – | – | 1/513.52/513.52/565/1 | – | – |
+| `proof-theorems` | 4/3.58/3.69/10/0 | 8/2.805/3.18/10/0 | 4/2.19/2.37/10/0 | 4/3.035/3.14/10/0 | 14/2.39/2.52/10/0 | 2/2.51/2.61/10/0 | – |
+| `proof-syntax` | 4/5.035/5.37/10/0 | 8/3.89/4.45/10/0 | 4/3.54/3.77/10/0 | 4/4.4/4.68/10/0 | 16/3.38/3.6/10/0 | 2/3.6/3.73/10/0 | – |
+| `proof-runs` | 4/35.855/36.31/45/0 | 7/26.81/27.53/35/0 | 4/20.15/21.82/30/0 | 4/30.345/31.27/40/0 | 16/23.21/23.7/30/0 | 2/24.04/25.1/30/0 | – |
+| `proof-coverage` | 7/4.18/4.47/10/0 | 11/1.17/3.67/10/0 | 6/0.955/3.03/10/0 | 6/2.235/3.93/10/0 | 18/0.98/3.08/10/0 | 3/1.03/1.05/10/0 | – |
+
+The first five columns are mapped. In that order cold and wide are
+judged at 235, 205, 270, 235 and 290 s, narrow at 125, 75, 75, 100 and
+100 s, cases at 45 s and syntax, theorems and coverage at 10 s.
+Unmapped CPUs use the largest Linux budget of the row, with a note.
+All 14 cold builds and both successful wide builds exceeded their
+allowance. No passing command in the four non-build groups exceeded
+its budget in this sample.
+
+For recalibration keep the build rows' main requirement in
+`.github/time-budgets.txt`. Even the broader comparison above is
+short. The main pushes alone give one cold 7763 (1,232.78 s), one
+narrow 8573C (220.22 s) and one narrow 6973P-C (74.91 s). The next
+main push 50588040617 adds one narrow 6975P-C (70.76 s). The model
+now has over 650 modules compared with 233 to 253 in the December 8
+controls. A single 7763 cold sample would yield 1,360 s, above even
+the fast command limit. Neither that extrapolation nor a mix of wide
+and cold times is sound evidence for an increase.
+
+Retain the existing cells at this cutoff and submit the readings for
+architect review. Recheck current logs by stage and model when setting
+values. A changed workload keeps its old cells until enough comparable
+runs arrive, as in [item 1546](time-budgets.md#two-overruns-of-repository-invariants-after-the-proof-test-changed-item-1546).
+For a row with a qualifying class, recompute classes with at least 20.
+An owner column (8573C or 6975P-C) still short takes the larger of the
+largest recomputed class and its own formula, or that largest if empty.
+Other short columns stay put. Do not seed a new row to bypass that
+minimum. Wide remains its own series. After a classifier change keep
+the earlier classification visible and collect the new populations
+separately. A run over budget is evidence even when its job passed.
+
+## Cache publication, coverage and actual rebuilds
+
+The change in `proof/lakefile.lean` at `98fd0d02f` changed the shared
+configuration digest prefix from `01e3f237` to `a74721c5` with the
+same Lean toolchain. Both workflows include those two inputs in
+the cache key. The coverage source diff changes comments and one
+diagnostic. Coverage runs before the build. In all 20 cold jobs
+in the sample Lake built the coverage executable during that first
+command. None of the 31 restores linked it. In 50585074698 Lake
+reported 567 ms for `Coverage`, 900 ms for `Coverage:c.o` and 137 ms
+for `coverage:exe`.
+
+On 6975P-C with four processors and the same Ubuntu image, the fast
+job history from 49700000000 to the cutoff gives the following medians
+by main base and build label. This view includes failed jobs for
+attribution. The first five cold jobs gave 2.971 s. The sixth brings
+the median to 2.973 s. Coverage on restores remains near its old time.
+
+| Relative to `98fd0d02f` | Label | Jobs | Coverage (s) | Whole job range (s) |
+| --- | --- | ---: | ---: | ---: |
+| Before | narrow | 53 | 0.955 | 58–583 |
+| Before | wide | 241 | 0.948 | 55–847 |
+| From | cold | 6 | 2.973 | 856–896 |
+| From | narrow | 9 | 0.967 | 55–263 |
+| From | wide | 1 | 0.941 | 604 |
+
+The formal comparisons below all passed on the first attempt.
+The last column excludes queue time. Milliseconds come from the
+engine readings, with the TSV giving the command log precision.
+The wide row of 50588081117 was explicitly held to `proof-build`.
+It contributes no cold sample.
+
+| Run, head | CPU | Build | Predicted modules | Built | Coverage (s) | Build / budget (s) | Job (s) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 50583130878, `98fd0d02f942` | 9V45 | cold | — | 658 | 3.026 | 817.923 / 270 | 891 |
+| 50585074698, `c4890ff7a443` | 6975P-C | cold | — | 659 | 2.993 | 798.927 / 290 | 873 |
+| 50586458836, `db0e054b4a61` | 6975P-C | narrow | 140/662 | 142 | 0.975 | 182.479 / 100 | 264 |
+| 50588081117, `5e9ceda803de` | 6975P-C | wide | 313/665 | 315 | 0.959 | 441.533 / 290 | 527 |
+
+The two cold runs differ in CPU as well as source, so they cannot
+isolate the effect of #1058. The wide run predicted 532.688/899.140 s.
+The narrow formal run of #1519 restored main's `98fd0d02f` build and
+predicted 217.814/945.017 s. It built 32 child fixtures. Fast run
+50586537972 belongs to **W1282**, head `0af27a0c2147`. It restored
+its work cache from 50585134892, predicted 139/670 modules and
+143.954/656.436 s, built 141 modules including 28 child fixtures,
+and took 176.319 s against 100 on the same CPU model (0.976 s
+coverage, 263 s job). Both narrow readings fall below both thirds
+and above 125 s. Replaying the added limit selects 290 s for both.
+
+The cache timeline on December 20, UTC, separates an unpublished key
+from a later lookup.
+
+- Main push 50584494880 saved the `98fd0d02f` key ending `ed4902de`
+  at 05:32:27.202. Fast 50586365879 had tried that key at
+  05:32:09.569. Main push 50586421016 restored it at 05:33:06,
+  then saved the `c4890ff7` key ending `524ba62e13` at 05:37:42.
+- Fast 50586973880 restored that exact main key at 05:39:27,
+  predicted 0/661 modules and built zero in 0.47 s. The work changed
+  only the theorem list under `proof/`. The theorem command exited 1
+  because line 518 names `Kernel.callAliasing`, absent from the model.
+  The exact restore preserved the check. Push 50586949904 saved the key ending
+  `2b14feff1e` at 05:41:10. Formal 50588081117 restored it.
+- Our [first fast job](https://github.com/Ming-Research/Whitefoot/actions/runs/50586365879/job/156090393769)
+  and [repeat](https://github.com/Ming-Research/Whitefoot/actions/runs/50588389910/job/156096655786)
+  at `9a95763f8603` both passed on 8573C. The repeat requested the old
+  main key at 05:56:29 and used the exact work key. The prediction
+  was 0/660 and no module built. Coverage fell from 3.792 to 1.241 s
+  without relinking, build from 1,032.502 to 0.764 s and the job from
+  1,122 to 102 s. This pair controls for checkout and CPU model.
+- A cache listing around 05:59 showed three newer main builds,
+  about 545 MB each. The listing cannot say why the older main key
+  was unavailable or how many caches extra work saves would displace.
+  These checks demonstrate both exact restore paths. There is no
+  evidence here of a persistent failure to follow published main keys.
+
+## Comparing a logged stage with a different table
+
+The log carries an execution label and sometimes a different row.
+The original label identifies the timings. When comparing a table with
+its own wide row, use it. Only when the row is absent does the known
+wide label need the cold row. The same distinction affects historical
+replay. Currently `Judgment` discards the label before replay when
+there is no row of that name. Judging the wide event from the earlier
+cold series restores the comparison without counting a wide duration
+toward the cold budget. The example 50476813376 also ran cases over
+budget (47.62 s against 45), so the job's aggregate overrun alone
+cannot establish that the wide comparison worked.
