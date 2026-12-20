@@ -444,6 +444,7 @@ import Whitefoot.TypeProof.NominalOrigins
 import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ArgumentExpansion
+import Whitefoot.TypeProof.ArgumentReplay
 import Whitefoot.TypeProof.ArgumentHeads
 import Whitefoot.TypeProof.ArgumentOccurrences
 import Whitefoot.TypeProof.ArgumentBindings

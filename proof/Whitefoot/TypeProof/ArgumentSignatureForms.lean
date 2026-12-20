@@ -94,8 +94,9 @@ private theorem excludes (path : RunPath sc none w) (full : arguments 1 w = true
       simp only [item, List.cons_append] at one
       simp only [List.cons_append, signatureType8Faults.nested, List.append_eq_nil_iff] at clear
       have absent := clear.1
+      rw [one] at absent
       cases b <;>
-        simp [one, ok, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at absent
+        simp [ok, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at absent
   | @child q items item each mem _ ih =>
     rw [List.cons_append, List.length_cons] at room
     cases fuel with
@@ -132,7 +133,8 @@ theorem Clean.signature (h : Clean sc) {p : Modules.Param} {result : Bool}
   obtain ⟨pos, steps, rest, enough, valid⟩ := SignatureForms.reach
     (sc := sc) (inv := Inventory.ofProgram sc.pr sc.l3 sc.p)
     (root := sc.d.constHeaderPrefix.length + j) (parent := parent) (tok := 1)
-    (tail := []) (fuel := ws.flatten.length) each hv (by rw [original]) (by rw [original]; exact nested)
+    (tail := []) (fuel := ws.flatten.length) each hv (by rw [original]; exact Nat.le_refl _)
+    (by rw [original]; exact nested)
   exact SignatureForms.excludes inside (each v hv) enough valid
 
 /-- All header rows forbid a run below the outer token. Parameter,
@@ -161,7 +163,7 @@ theorem Clean.header_arguments (h : Clean sc) (mem : (none, w, parent) ∈ heade
     have all := h.forms
     simp only [writtenType8Faults, List.append_eq_nil_iff] at all
     have ok := all.2
-    simp only [nonempty, ↓reduceIte, read, List.map_eq_nil_iff] at ok
+    simp only [nonempty, Bool.false_eq_true, ↓reduceIte, read, List.map_eq_nil_iff] at ok
     exact TypingState.arguments_of_type8 ok
 
 end Kernel.L3.ArgumentExpansion

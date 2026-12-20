@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentConstForms
+import Whitefoot.TypeProof.ArgumentReplay
 
 /-! # TYPE-8 for raw callback arguments
 
@@ -11,12 +12,6 @@ namespace Kernel.L3.ArgumentExpansion
 open Modules (DeclView Site TyW WTok)
 variable {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     {j k a : Nat} {q : Modules.Path} {rest tail : TyW} {qualifier items : List TyW}
-
-/-- Prefix elaboration at a name already known to elaborate to a run. -/
-def RunReplay : Prop :=
-  ∀ (sc : NameScope) (site : Site) (q : Modules.Path) (k : Nat) (ts : TyW) b t,
-    elabTy sc none site (.name q k :: ts) = .ok (.run b t) → ∀ suffix : TyW,
-    elabArgs sc none site false 1 (.name q k :: (ts ++ suffix)) = .ok ([.ty (.run b t)], suffix)
 
 theorem RunPath.position (path : RunPath sc pt w) :
     ∃ (pre : TyW) q k ts after b t, w = pre ++ (.name q k :: ts) ++ after ∧
@@ -61,7 +56,7 @@ private theorem origin {d : DeclView}
   obtain ⟨pre, cut, _⟩ := in_row pos
   exact ⟨rfl, g, mem, pre, cut⟩
 
-theorem no_run (replay : RunReplay) (clean : Clean sc)
+theorem no_run (clean : Clean sc)
     {g : Modules.Generic} (mem : g ∈ formals sc.d) {pre after : TyW}
     (eq : g.ty = pre ++ w ++ after) (ne : pre ≠ []) (path : RunPath sc none w) : False := by
   obtain ⟨left, p, n, ts, right, b, t, inside, ok⟩ := path.position
@@ -72,7 +67,8 @@ theorem no_run (replay : RunReplay) (clean : Clean sc)
     omega
   obtain ⟨site, absent⟩ := names clean g mem (pre ++ left) p n (ts ++ (right ++ after))
     (by simp only [eq, inside, List.append_assoc, List.cons_append])
-  have hit := replay sc site p n ts b t (ok site) (right ++ after)
+  have hit := Prefix.type (ok site) (right ++ after)
+  rw [List.cons_append] at hit
   simp only [constType8At, hit, pos, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at absent
   cases b <;> simp [type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at absent
 
@@ -90,7 +86,7 @@ private theorem in_args (cut : fnArgumentItems k a rest = some (qualifier, items
   refine ⟨left.flatten, right.flatten ++ suffix, ?_⟩
   simpa only [List.flatten_append, List.flatten_cons, List.append_assoc] using part.symm
 
-theorem placed (replay : RunReplay) (clean : Clean sc)
+theorem placed (clean : Clean sc)
     (get : (rawTokens sc.d)[j]? = some (pt, s, q, k, a, rest))
     (lo : offset sc.d ≤ j) (hi : j < offset sc.d + (interval sc.d).length)
     (cut : fnArgumentItems k a rest = some (qualifier, items, tail)) :
@@ -99,7 +95,7 @@ theorem placed (replay : RunReplay) (clean : Clean sc)
   intro p n ts arg _ _ _ path
   obtain ⟨left, right, part⟩ := in_args cut arg
   apply False.elim
-  refine no_run replay clean mem (pre := pre ++ (.fnArg q k a :: left)) (after := right) ?_ ?_ path
+  refine no_run clean mem (pre := pre ++ (.fnArg q k a :: left)) (after := right) ?_ ?_ path
   · simp only [eq, part, List.append_assoc, List.cons_append]
   · simp
 
@@ -129,7 +125,7 @@ private theorem outside_placed {rows}
   simp only [read, List.map_eq_nil_iff] at here
   exact TypingState.placed_of_type8 here
 
-theorem Clean.raw_placements (clean : Clean sc) (replay : RunReplay) : RawPlacements sc := by
+theorem Clean.raw_placements (clean : Clean sc) : RawPlacements sc := by
   intro pt s qs q qualifier items raw
   obtain ⟨i, k, a, rest, tail, get, _, cut⟩ := raw
   have h := clean.forms
@@ -139,7 +135,7 @@ theorem Clean.raw_placements (clean : Clean sc) (replay : RunReplay) : RawPlacem
     refine outside_placed pass ?_ cut
     exact List.mem_of_getElem? (i := i) (by simpa [List.getElem?_take, first] using get)
   by_cases middle : i < offset sc.d + (interval sc.d).length
-  · exact ConstForms.placed replay clean get (Nat.le_of_not_lt first) middle cut
+  · exact ConstForms.placed clean get (Nat.le_of_not_lt first) middle cut
   let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
   have pass : outside sc ((rawTokens sc.d).drop (offset sc.d + (ConstForms.checked sc inv).raw.size)) = [] :=
     h.1.1.1.2

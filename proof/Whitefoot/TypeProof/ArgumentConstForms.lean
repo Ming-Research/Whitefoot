@@ -80,8 +80,9 @@ private theorem visit_size (sc : NameScope) (inv : Inventory) (root start : Nat)
   | nil => rfl
   | cons head rest ih =>
     cases head <;> rw [constType8Faults.visit]
-    all_goals simp only [ih, rawIn, record_size, Array.size_push, List.length_cons]
-    all_goals omega
+    all_goals first
+      | (intro _ _ _ eq; cases eq)
+      | (simp only [ih, rawIn, record_size, Array.size_push, List.length_cons]; omega)
 
 private theorem visit_clear {spans : Spans} {seen : ConstType8}
     (safe : Safe spans seen.raw.size)
@@ -117,7 +118,9 @@ private theorem visit_clear {spans : Spans} {seen : ConstType8}
     | _ =>
       all_goals
         rw [constType8Faults.visit] at ok
-        exact step _ _ ok
+        · exact step _ _ ok
+        · intro _ _ _ eq
+          cases eq
 
 private def collect (sc : NameScope) (inv : Inventory) (root start : Nat)
     (seen : ConstType8) : Nat × Generic → ConstType8 :=
@@ -175,7 +178,8 @@ theorem names (clean : Clean sc) :
     simp only [writtenType8Faults, List.append_eq_nil_iff] at h
     constructor
     · have empty := congrArg List.reverse (List.map_eq_nil_iff.mp h.1.2)
-      simpa only [List.reverse_reverse, List.reverse_nil] using empty
+      rw [List.reverse_reverse, List.reverse_nil] at empty
+      exact empty
     · exact List.map_eq_nil_iff.mp h.1.1.1.1.2
   unfold checked at clear
   have all := (fold_clear clear).2
