@@ -309,12 +309,6 @@ sub run_unit {
     my %seen;
     $seen{$_}++ and die "test shards: unit: the test '$_' is listed twice\n" for @names;
     my @selected = partition(\@names, $index, $count);
-    if (my $path = $ENV{WF_UNIT_INVENTORY}) {
-        open(my $inventory, '>', $path) or die "test inventory: opening: $!";
-        print $inventory map { "listed $_\n" } sort @names;
-        print $inventory map { "selected $_\n" } @selected;
-        close $inventory or die "test inventory: closing: $!";
-    }
     @selected or die "test shards: unit $index/$count selects none of the " . scalar(@names) . " tests\n";
     print "test shards: unit $index/$count selects ", scalar(@selected), " of ", scalar(@names), " tests\n" unless $quiet;
     return run_selected($runner, "unit $index/$count", scalar(@selected), undef,

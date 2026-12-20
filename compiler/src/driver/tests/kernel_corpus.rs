@@ -47,11 +47,6 @@ pub(super) fn corpus() -> &'static [CaseRecords] {
         let cases = conformance_cases(|path| {
             path.is_dir() || path.extension().is_some_and(|extension| extension == "wf")
         });
-        if let Some(path) = std::env::var_os("WF_CORPUS_INITIALIZATIONS") {
-            use std::io::Write;
-            let mut log = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
-            writeln!(log, "initialized {} cases", cases.len()).unwrap();
-        }
         over_cases(&cases, case_records)
             .into_iter()
             .map(|(_, records)| records)
