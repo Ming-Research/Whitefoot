@@ -314,8 +314,8 @@ def DeclSort.region (s : DeclSort) (i : Nat) (b : List Nat) (inner : Nat) : Regi
 /-- The block a value initializer at statement `i` of block `b` opens:
 the statement that declares its binder ends after that block. -/
 def valueBlock? (stmts : List StmtW) (i : Nat) (b : List Nat) : Option (List Nat) :=
-  match stmts[i]?.map (·.kind) with
-  | some (.letValue _ inner) => some (b ++ [inner])
+  match stmts[i]?.map StmtW.kind with
+  | some (StmtKind.letValue _ inner) => some (b ++ [inner])
   | _ => none
 
 /-- Whether a region covers statement `j` of a body. A local binding is
