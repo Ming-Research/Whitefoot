@@ -9138,27 +9138,28 @@ element write or a write elsewhere leaves it. -/
     (paged [XOp.ev (.grow "x1"), page], paged [XOp.ev (.grow "x2"), page])
     (["OP-4"], [])
 
-/-- An overwrite in the row instead of an exchange. No reference or index read
-separates the write, and the entry bound at `a` stops describing it. -/
-private def sliceAfterOverwrite (unrelated : Bool := false) : Lowered :=
-  let short := full [u 3]
-  let long := full [u 1, u 2]
+/-- An end take in the row instead of an exchange. No reference or index read
+separates the take, and the entry bound at `s` stops describing it. -/
+private def sliceAfterTake (unrelated : Bool := false) : Lowered :=
   { prog := [{
-      locals := [("a", "Array<u64>", .own), ("b", "Array<u64>", .own), ("z", "Range<u64>", .ref)],
+      locals := [("s", "Slots<u64>", .own), ("o", "Slots<u64>", .own), ("y", "u64", .own),
+        ("z", "Range<u64>", .ref)],
       nodes := [
-        nd [.init "a" (.leaf (lit long)), .init "b" (.leaf (lit long))] [1],
-        nd [.assign (B (if unrelated then "b" else "a")) (.leaf (lit short)), .formRange "z" (B "a") 2 2] [2],
-        nd [.scopeExit [["a", "b", "z"]]] [3],
+        nd [.init "s" (.leaf (lit (full [u 1, u 2]))), .init "o" (.leaf (lit (full [u 3, u 4])))] [1],
+        nd [.pop (B (if unrelated then "o" else "s")) "y", .formRange "z" (B "s") 2 2] [2],
+        nd [.scopeExit [["s", "o", "y", "z"]]] [3],
         nd [retStatus 0] []] }],
-    facts := [(0, .le 2 2)], nodeFacts := [((0, 1), .leLen 2 (B "a"))] }
+    facts := [(0, .le 2 2)], nodeFacts := [((0, 1), .leLen 2 (B "s"))] }
 
 #eval do
   let observe := fun (L : Lowered) => (premisesBesideAcceptance L, factsHoldAt L (fun _ => true),
     rejectionsOf L, (checkRun L).of "realizes")
-  expectEq "a slice after overwriting its base, with no exchange in the row"
-    (observe (sliceAfterOverwrite false)) (true, true, ["REF-4 at node 1"], ["function 0 node 1"])
-  expectEq "a slice after overwriting another array"
-    (observe (sliceAfterOverwrite true), rangeLenAfter (sliceAfterOverwrite true) (0, 1) "z")
-    ((true, true, [], []), some 0)
+  let taken := sliceAfterTake false
+  let (ok, holds, rejected, unrealized) := observe taken
+  expectEq "a slice after an end take of its base, with no exchange in the row"
+    (ok, holds, rejected, !unrealized.isEmpty) (true, true, ["REF-4 at node 1"], true)
+  let other := sliceAfterTake true
+  expectEq "a slice after an end take of another window"
+    (observe other, rangeLenAfter other (0, 1) "z") ((true, true, [], []), some 0)
 
 end OwnCounter

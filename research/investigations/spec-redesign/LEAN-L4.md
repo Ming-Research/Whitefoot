@@ -6117,8 +6117,11 @@ bound the row's entry gave in use when no exchange was in the row. The
 and the extended audit [accepted](https://github.com/Ming-Research/Whitefoot/actions/runs/50620583049/job/156197093205)
 the slice `[2..2]` of a two-element `a` after `a` was overwritten with one
 element, and a subscript at zero after a call wrote the length, on entry facts
-about `a`. The raw execution of the whole program fails at that slice. The
-formation now reads the entry
+about `a`. A whole program with an end take of its two-element base and then
+that slice, with no exchange in the row, has the same shape: the entry fact
+holds at the row's entry and the raw slice runs past the one element that is
+left, so the step does not realize its node. A take of another window leaves
+the slice valid and realized. The formation now reads the entry
 answer through the history of every earlier write of the row, not only of a
 row with an exchange. A write the subject's support is apart from leaves the
 answer; a write that overlaps it makes the answer unavailable. An element
