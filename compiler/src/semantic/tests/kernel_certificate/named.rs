@@ -433,3 +433,20 @@ fn inner(a: &Array<u64, 2>) -> r: u64 writes(a) {
         assert_eq!(test.invariant_outcome(name), Derived::Proved, "{name}");
     }
 }
+
+/// [DER-1] The only subscript of this fact occurs in a guard which
+/// simplifies to true. The goal's read still selects the instance.
+#[test]
+fn a_cancelled_guard_read_still_selects_an_instance() {
+    let items = "fn inner(a: &Array<u64, 2>, n: u64) -> r: u64 reads(a) contract {
+  requires forall small(k in 0_u64..1_u64) when a^[k] == a^[k]: n <= 10_u64;
+} {
+  let x = a^[0_u64];
+  invariant bounded: n <= x + 10_u64;
+  return x;
+}
+";
+    assert_eq!(fixture(items, "inner").invariant_outcome("bounded"), Derived::Proved);
+    let other = items.replace("a^[0_u64]", "a^[1_u64]");
+    assert!(matches!(fixture(&other, "inner").invariant_outcome("bounded"), Derived::Open { .. }));
+}
