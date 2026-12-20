@@ -163,10 +163,10 @@ def selfPass : Lowered := { prog := [
 /-- The range over the state has no element, and still selects its base. -/
 def emptyRange : Lowered :=
   { prog := [{
-      locals := [("h", "Shared<Array<u8>>", .own), ("v", "Array<u8>", .ref),
-        ("view", "Range<u8>", .ref)],
+      locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref),
+        ("view", "Range<u64>", .ref)],
       nodes := [
-        nd [.share "h" (.leaf (lit (full [.int 8 false 0, .int 8 false 0]))) "Array<u8>"] [1],
+        nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
         nd [.atomicBegin "v" (B "h") []] [2],
         nd [.formRange "view" (via "v") 0 0] [3],
         nd [.atomicEnd "v"] [4],
