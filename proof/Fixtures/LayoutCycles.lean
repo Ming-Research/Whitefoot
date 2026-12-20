@@ -55,8 +55,34 @@ private def wrapId := DeclId.program dataMod "Wrap"
 #guard ScopeView.of closureScope (client true) dataMod == ScopeView.of closureScope (client false) dataMod
 #guard runProbe (client false) == .accept
 #guard (tagged (chapter6Judgments fixtureParams l3Fixture) (client true) dataMod).isEmpty
-#guard (tagged (chapter6Judgments fixtureParams l3Fixture) (client true) rootMod) ==
-  [(.semantic, condRej "TYPE-2" 4 valueSite [sId.text, wrapId.text, "Option"])]
+private def reports (p : Program) (m : ModId) :=
+  tagged (chapter6Judgments fixtureParams l3Fixture) p m
+
+#guard match reports (client true) rootMod with
+  | [(.semantic, r)] => r.repair.isSome &&
+      { r with repair := none } == condRej "TYPE-2" 4 valueSite [sId.text, wrapId.text, "Option"]
+  | _ => false
+
+-- TYPE-2 requires a repair even for a direct self-reference.
+private def direct : Program :=
+  bundleProgram rootMain { items := [.decl
+    { kind := .struct, name := "S", site := mainAt 0 10,
+      fields := [{ name := "w", ty := tyN "S", site := mainAt 11 16 }] }] }
+
+#guard match reports direct rootMod with
+  | [(.semantic, r)] => r.rule == "TYPE-2" && r.site == mainAt 11 16 && r.repair.isSome
+  | _ => false
+
+-- Compare the report with both source sites and with the same module
+-- judgment where the field ends at a byte.
+#guard reports (client false) dataMod == [] && reports (client false) rootMod == []
+#guard match reports (client true) rootMod with
+  | [(.semantic, r)] => r.rule == "TYPE-2" && r.site == mainAt 11 33 &&
+      r.payload == ["condition 4", "S", "Wrap", "S"]
+  | _ => false
+#guard match reports direct rootMod with
+  | [(.semantic, r)] => r.rule == "TYPE-2" && r.site == mainAt 11 16 && r.repair.isNone
+  | _ => false
 
 /-! ## How much a check over hand-built records can assume
 
@@ -88,5 +114,68 @@ private def noGrowthFault (p : Program) :=
     !L3.SourceRecord.shape (growth s) && !(L3.argumentFaults sc).isEmpty &&
     layoutStepTys inv (g (.param 0)) == [g (Ty.param 0).option, g (.param 0), .unit] &&
     layoutStepTys inv (g Ty.u8) == [g Ty.u8.option, g Ty.u8, .unit]
+
+/-! ## Compare full-instance search with a declaration hit
+
+A finite trial returns none on exhaustion, even when asking for the
+absence of a return. The inner option distinguishes a finished search
+from a cycle, with separate prefix and cycle. -/
+
+private abbrev Trail := List L3.LayoutStep
+
+private def trial (inv : Inventory) (start : Ty) (below : Bool) :
+    Nat → List (Ty × Trail) → List Ty → Option (Option (Trail × Trail))
+  | _, [], _ => some none
+  | 0, _ :: _, _ => none
+  | n + 1, (t, back) :: rest, seen =>
+    if (below || t == start) && back.any (·.owner == t) then
+      let path := back.reverse
+      let before := path.takeWhile (fun e => e.owner != t)
+      some (some (before, path.drop before.length))
+    else if seen.contains t then trial inv start below n rest seen
+    else
+      let next := (indexed (layoutFieldSteps inv t)).map fun (i, u, _) =>
+        (u, (⟨t, i, u⟩ : L3.LayoutStep) :: back)
+      trial inv start below n (next ++ rest) (t :: seen)
+
+private def checkLoop (inv : Inventory) (start : Ty) (below : Bool)
+    (prefix : Nat) (names : List String) (indices : List Nat) : Bool :=
+  match trial inv start below 20 [(start, [])] [] with
+  | some (some (pre, loop)) =>
+    pre.length == prefix && L3.cycleNames loop == names && loop.map (·.index) == indices
+  | _ => false
+
+private def noLoop (inv : Inventory) (start : Ty) (below : Bool) : Bool :=
+  match trial inv start below 20 [(start, [])] [] with
+  | some none => true
+  | _ => false
+
+#guard checkLoop (Inventory.ofProgram fixtureParams l3Fixture (client true))
+  (.named sId [] []) false 0 [sId.text, wrapId.text, "Option"] [0, 0, 0]
+
+private def ex (arg : Ty) := Ty.named sId [arg] []
+private def t0 := Ty.param 0
+private def single (ty : Ty) : Inventory :=
+  Inventory.of [("S", { tparams := [.none], fields := [{ name := "w", ty }] })]
+
+#guard noLoop (single (ex Ty.u8)) (ex t0) false
+#guard checkLoop (single (ex Ty.u8)) (ex t0) true 1 [sId.text] [0]
+#guard noLoop (single t0) (ex (ex Ty.u8)) true
+#guard noLoop (single (Ty.prelude "Box" [ex Ty.u8])) (ex t0) true
+
+-- The first edge leads into a cycle that cannot return to S.
+-- The exact search must still visit the second edge.
+private def branches := Inventory.of
+  [("S", { fields := [{ name := "far", ty := Ty.named (.program rootMod "C") [] [] },
+                      { name := "near", ty := Ty.named sId [] [] }] }),
+   ("C", { fields := [{ name := "far", ty := Ty.named (.program rootMod "C") [] [] }] })]
+
+#guard checkLoop branches (.named sId [] []) false 0 [sId.text] [1]
+#guard checkLoop branches (.named sId [] []) true 1 [(DeclId.program rootMod "C").text] [0]
+
+-- A second visit to a finished type has no returning path.
+#guard
+  let inv := Inventory.of [("S", { fields := [{ name := "a", ty := Ty.u8 }, { name := "b", ty := Ty.u8 }] })]
+  noLoop inv (.named sId [] []) true
 
 end Kernel.Modules.Fixtures.LayoutCycles
