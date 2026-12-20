@@ -479,6 +479,7 @@ import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.Rows
+import Whitefoot.TypeProof.Placement
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.InstanceFiniteness
