@@ -2659,6 +2659,29 @@ search all old bindings for a state, since a scope end can leave a
 stale value in the store. `readPassedState` keeps the call and lets
 the helper read the incoming parameter without starting a statement.
 
+On `88ccff79e`, [proof 50579199747](https://github.com/Ming-Research/Whitefoot/actions/runs/50579199747)
+passed. Both begins failed only the new realization clause at function
+1 node 0. The interpreter is stuck there with either declaration.
+The ordinary helper returned status 0 with no findings. The range cases
+returned status 0 with no findings, including at and after transfer.
+The wide build took 498.371 s against 290 s. Both wide builds changed
+shared definitions and the two builds rebuilt different sets of files.
+These are build costs on hosted runs, not measurements of the marginal
+cost of a judgment.
+
+**The map at the call.** Part 5c4d's earlier account of
+`FramesDistinct` predates the proof of `WaitingStackOrder`. Today
+`StackOrdered` at the cut before the running frame gives the fact
+directly. Try that specialization, then use the boundary clause of
+`RowSharingInduction` on the one map from `RowContext.shares`.
+Repack each witness's known and relative walks together, obtaining
+`targetsShared` on the input of the event. This tests whether the
+remaining dependencies are precisely the induction and
+`RowEditShares`. Both are implications' inputs. In particular the
+experiment must not invoke `RowEventsAgree` or either conclusion it
+is meant to support. Test also that the frame selects exactly
+`selPlaces` at an entry for arbitrary held values and row paths.
+
 ### Block D's ownership after a row (#1013)
 
 Do the program and step premises imply both clauses of `RowOwnersLive`?

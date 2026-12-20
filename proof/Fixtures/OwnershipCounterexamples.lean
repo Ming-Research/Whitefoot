@@ -8514,7 +8514,8 @@ private def rowEntryInput (l : Lowered) (j : Nat) : Bool := Id.run do
   let some (c, a, node) := nodeAt? cells l.prog l.pr 1 j | return false
   let ty := frameTypes l st.frames m.store
   let val := valOf [] f.act
-  return !node.transfers && (((analyzeBody cells (l.pr 1) c.body).pass.outs[j]?).bind id).isSome &&
+  return m.record && !races m.trace && !node.transfers &&
+    (((analyzeBody cells (l.pr 1) c.body).pass.outs[j]?).bind id).isSome &&
     frameAgrees cells val m.store m.trace ty c.body f.act [] [] a &&
     targetsShared cells val m.store ty c.body f.act (fun _ => none) a &&
     l.nodeFacts.all fun (pt, ask) =>
@@ -8635,5 +8636,21 @@ def readPassedState : Lowered :=
   (premisesHold readPassedState, rowEntryInput readPassedState 0, stateSourceChecks readPassedState,
     (checkRun readPassedState).findings, (checkRun readPassedState).exit)
   (true, true, some (true, true, true, true), [], some 0)
+
+/-- Isolate the two inputs of the state check at the reached begin.
+The last two cases use a direct state location as a unit test of
+the premise alone, with and without a reached parameter. -/
+private def stateSourceInputs : Option (List Bool) := do
+  let l := shadowStateType false
+  let (m, f, _) ← stepAt l (1, 0)
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
+  let noRow := { c with body := { c.body with row := [] } }
+  let noHolders := { a with holders := [] }
+  let localRead := nd [.read ⟨.state "w", []⟩] [1]
+  return [atomicSources noRow m.store f.act a node, atomicSources c m.store f.act noHolders node,
+    atomicSources noRow m.store f.act noHolders node,
+    atomicSources c m.store f.act a localRead, atomicSources noRow m.store f.act a localRead]
+
+#guard stateSourceInputs == some [false, false, true, false, true]
 
 end OwnCounter

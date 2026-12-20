@@ -63,6 +63,22 @@ theorem concretize_entry (path : RowPath) :
   | some h => cases h <;> rfl
 
 omit [DecidableEq Ty] in
+private theorem rowSels_none : ∀ steps, rowSels steps none = none
+  | [] => rfl
+  | _ :: rest => rowSels_none rest
+
+/-- The frame and call coverage use exactly the same selection, including
+an absent binding and a projection from a captured range. -/
+theorem rowPlacesHeld_entry (path : RowPath) :
+    rowPlacesHeld (st.root? (.binding act (entryName path.param))) path.steps =
+      selPlaces tc val st act path.place := by
+  unfold selPlaces
+  rw [concretize_entry]
+  cases st.root? (.binding act (entryName path.param)) with
+  | none => simp [rowPlacesHeld, rowSels_none]
+  | some h => rfl
+
+omit [DecidableEq Ty] in
 private theorem fold_none (f : Sel → StepR Ty → Option Sel) :
     ∀ steps : List (StepR Ty), steps.foldl (fun acc s => acc.bind fun x => f x s) none = none
   | [] => rfl
