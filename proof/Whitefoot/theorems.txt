@@ -197,14 +197,23 @@ ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 Chapter6ReadsOnlyInterfaces L3 open
 
 # #1555 TypeProof/Interfaces.lean. The candidate judgments read only the
-# comparison scope by ModuleInput.readsOnly_of given #1556's statement.
-ModuleInputDetermined L3 open
+# comparison scope by ModuleInput.readsOnly_of given #1556's statement, which
+# TypeProof/ModuleInputView.lean proves.
+ModuleInputDetermined L3 proved moduleInputDetermined
 ModuleInputEntries L3 proved moduleInputEntries
 # moduleInputReportSources_of takes the following reader statements.
-# Expansion precedes the tables, which supply the const environment.
-ModuleLookupSources L3 open
+# Expansion precedes the tables, which supply the const environment. #1556
+# proves the lookups in TypeProof/ModuleLookups.lean.
+ModuleLookupSources L3 proved moduleLookupSources
 ModuleExpansionSources L3 open
+# TypeProof/ModuleTables.lean proves moduleTableSources_of from
+# LayoutSearchExact, LayoutReportsExact and ModuleTableInputs.
 ModuleTableSources L3 open
+# The source facts of the module tables' agreement: equal rows on the
+# input's key identities closed under their fields, both inventories'
+# field parameter bound, the interfaces' const item types, and TYPE-2's
+# starts and site order.
+ModuleTableInputs L3 open
 ModuleEnvironmentSources L3 open
 ModuleOperationSources L3 open
 ModuleTypingSources L3 open
@@ -442,6 +451,8 @@ RowEntryHolder L4 proved rowEntryHolder
 # #1517, part 4d. RowEntries.lean checks both uses of #1572's statement.
 RowTailSelections L4 open
 # #1573 proves typing and #1574 proves separation, independently.
+# OwnProofs/RowEntriesTyped.lean proves rowEntriesTyped_of_tails :
+# RowTailSelections → RowEntriesTyped; #1572's statement is its only premise.
 RowEntriesTyped L4 open
 RowEntriesApart L4 open
 
@@ -453,8 +464,13 @@ RowEntriesApart L4 open
 # SecondCaseRuns.LoweredWalk.realizes rules out creations and statements.
 # The general derivation from translation and execution remains open
 # (#1225, part 3). See LEAN-L4.md, "Evidence for the state obligations".
-# #1579 must exhibit a selection immediately after the last binding.
+# OwnProofs/RowLastBinding.lean proves RowLastBinding from FramesDistinct,
+# RowSharingInduction and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of).
+# The entry stays open while those premises are.
 RowLastBinding L4 open
+# #1611 proves that the places a source binding records exist at its access
+# (RowFormedPlacesPresent), the third premise of RowLastBinding.rowLastBinding_of.
+RowFormedPlacesPresent L4 open
 # #1580 shows occupancy for every qualifying target of any such selection
 # from the occupancy of each event boundary: RowOccupied.occupied_of_boundary,
 # and RowOccupied.rowBindingOccupied_of_boundaries as the hookup. Its premise is
