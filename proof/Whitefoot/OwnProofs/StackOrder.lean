@@ -541,7 +541,7 @@ section
 variable [DecidableEq Ty]
 
 /-- A claim cannot write a reference [SHARE-3]. -/
-private theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {val : Valuation} {st : Store}
     {act : ActId} {before : Nat → Option Store} {st0 : AState Ty} {node : Node Ty} {store : Store}
     {evs : List RowEvent} {ctl : Control P}
@@ -1639,6 +1639,12 @@ private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
     refine ⟨by rw [hst]; exact inv.1, ?_⟩
     rw [hs]
     exact fun x hx => (inv.2 x hx).grow (fun y => (rel.grow y).1)
+
+/-- Moving an object's contents at the end of its life cannot install a
+reference without a binding event. -/
+theorem object_owned {m : Machine P} (h : R.Reached m) {k : ObjKind} {o : ObjId} {v : Held}
+    (hg : m.store.get? ⟨k.root o, []⟩ = some v) : v.targets = none :=
+  (reached h).1.object hg
 
 /-- The activation numbers strictly decrease along a strand's stack. -/
 theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :

@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Store
