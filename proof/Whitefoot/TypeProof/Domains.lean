@@ -146,12 +146,19 @@ def pathShape (q : Modules.Path) : Bool :=
 def typePath (q : Modules.Path) : Bool :=
   pathShape q && Modules.isTypeId (q.comps.getLast?.getD "")
 
-/-- A qualified member has a type path before its last component.
-Only the qualifier is a module or lexical name use. -/
-def callablePath (q : Modules.Path) : Bool :=
+/-- GRAM-5 attaches bare arguments to a pack_use, never to the IDENT
+of an ordinary function. The separate trailing list follows `::`.
+Only the qualifier of a member is a module or lexical name use. -/
+def callablePath (q : Modules.Path) (qualifiers : Nat) : Bool :=
   match q.memberQualifier? with
   | some group => typePath group && q.comps.getLast?.any (token [.ident, .typeid])
-  | none => pathShape q
+  | none => pathShape q && (qualifiers == 0 || q.comps.getLast?.any Modules.isTypeId)
+
+theorem no_qualifiers {q : Modules.Path} {n : Nat} (h : callablePath q n = true)
+    (ordinary : q.memberQualifier? = none) (ident : q.comps.getLast?.any Modules.isTypeId = false) :
+    n = 0 := by
+  simp only [callablePath, ordinary, ident, Bool.or_false, Bool.and_eq_true, beq_iff_eq] at h
+  exact h.2
 
 def constTerm : Modules.CTerm → Bool
   | .num _ => true
@@ -173,7 +180,7 @@ def arguments : Nat → TyW → Bool
     match t with
     | .prim kw => (primTy kw).isSome && arguments n ts
     | .name q k => typePath q && arguments (n + k) ts
-    | .fnArg q k a => callablePath q && arguments (n + (a + k)) ts
+    | .fnArg q k a => callablePath q a && arguments (n + (a + k)) ts
     | .const c => constArgument c && arguments n ts
     | .run => false
 termination_by _ ts => ts.length
@@ -269,7 +276,8 @@ def shape (d : DeclView) : Bool :=
    else d.constTy.isEmpty && d.cvalue.isEmpty) &&
   (d.bindsTo.isSome == (d.kind == .binding)) &&
   d.bindsTo.all (fun (q, xs) => typePath q && items xs) &&
-  d.entries.all (fun e => token [.ident] e.member && callablePath e.fn && items (e.qualifier ++ e.targs)) &&
+  d.entries.all (fun e => token [.ident] e.member && callablePath e.fn e.qualifier.length &&
+    items (e.qualifier ++ e.targs)) &&
   d.writtenCalls.all (fun (_, c) =>
     (if c.bare.isEmpty && c.member.isNone then pathShape c.callee else typePath c.callee) &&
     c.member.all (token [.ident, .typeid]) && items c.bare && items c.targs) &&

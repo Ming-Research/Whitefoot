@@ -486,6 +486,16 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
             | none => []
     | .ok _ => []
 
+/-- The edge is established by the member name in the interface. Waiting
+for the table to be published here could hide the very cycle that prevents
+publication. Qualifying arguments are checked by the caller. -/
+def bindingMemberDependency (sc : NameScope) (pt : Point) (site : Site)
+    (q : Modules.Path) : Option DeclRef := do
+  let some (.binding r b) := fnArgGroup sc q pt site | none
+  let i ← declaredBindingInterface sc r b
+  let _ ← i.members.findIdx? (·.name == q.comps.getLast?.getD "")
+  return r
+
 -- spec FN-3 db964441908c6f55
 /-- The bindings a binding's expansion names: those its application's
 arguments and its entries' arguments name, as `bindingArgsAt` reads both.
@@ -499,15 +509,12 @@ def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
         | .ok (.target (.decl r b) _) => if b.kind == .binding then some r else none
         | _ => none
       | _ => none
-  let member (pt : Point) (site : Site) (q : Modules.Path) : Option DeclRef :=
-    match fnArgTarget sc q pt site with
-    | .ok (.member r ..) => some r
-    | _ => none
   ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++
     d.entries.flatMap (fun e =>
-      (if e.qualifier.isEmpty then (member none e.site e.fn).toList else []) ++
+      (if e.qualifier.isEmpty then (bindingMemberDependency sc none e.site e.fn).toList else []) ++
       (e.qualifier ++ e.targs).flatMap (named e.site)) ++
-    (L3.rawTokens d).filterMap (fun (pt, site, q, _, a, _) => if a == 0 then member pt site q else none)
+    (L3.rawTokens d).filterMap (fun (pt, site, q, _, a, _) =>
+      if a == 0 then bindingMemberDependency sc pt site q else none)
 
 /-- A cycle of `deps` steps through `start`, searched breadth first within
 `fuel` rounds: the shortest path from one of `start`'s successors back to
@@ -554,21 +561,34 @@ def extraFnArgs (sc : NameScope) (site : Site) (spelling : String) (target : FnA
     some (condRej "FN-3" 9 site (spelling :: items.map argumentSpelling))
   else none
 
-/-- A written interface qualifier names an in-scope introduction [FN-3].
-An ordinary lookup failure still belongs to the name that failed to resolve. -/
+/-- Group lookup alone does not select a callable. An unavailable
+binding table is judged at its declaration, a malformed qualifier at
+the application, and a missing member at the entry or raw argument. -/
 def fnArgNameFaults (sc : NameScope) (q : Modules.Path) (pt : Point) (site qualifierSite : Site)
     (qualifier : List TyW) (miss : Miss) : List Staged :=
   let use := fnArgNameUse q pt (if qualifier.isEmpty then site else qualifierSite)
+  let missing := [(Modules.Stage.semantic, condRej "FN-3" 6 site
+    [qualifiedCalleeSpelling q (qualifier.map argumentSpelling), "no such member"])]
   match fnArgGroup sc q pt site with
   | some (.iface r _) =>
-    if !qualifier.isEmpty && (fnArgIntroduction sc r qualifier).isNone then
+    if (fnArgIntroduction sc r qualifier).isNone then
       [(.semantic, condRej "FN-3" 3 qualifierSite
         [qualifierSpelling q (qualifier.map argumentSpelling), "the application names no introduction in scope"])]
+    else missing
+  | some (.binding r b) =>
+    if !qualifier.isEmpty then
+      [(.semantic, condRej "FN-3" 3 qualifierSite
+        [qualifierSpelling q (qualifier.map argumentSpelling), "a binding name takes no arguments"])]
+    else if (declaredBindingInterface sc r b).any fun i =>
+        (i.members.findIdx? (·.name == q.comps.getLast?.getD "")).isNone then missing
     else []
-  | some (.binding ..) => []
   | none =>
-    let miss := match lookup sc use with | .error found => found | _ => miss
-    ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
+    match lookup sc use with
+    | .error found => ((missRejection use found).map fun r => (Modules.Stage.resolution, r)).toList
+    | .ok _ =>
+      match miss with
+      | .qualified => [(.semantic, condRej "FN-3" 6 site [q.text, "not a function argument"])]
+      | _ => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
 
 /-- Resolve each selected function independently of the binding's
 header and member table. Its instantiation is checked at the entry
