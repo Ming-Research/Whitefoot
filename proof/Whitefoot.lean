@@ -468,6 +468,7 @@ import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.WrittenCycles
+import Whitefoot.TypeProof.BindingCycles
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
@@ -490,6 +491,7 @@ import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.FunctionChecks
+import Whitefoot.TypeProof.RootCycles
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
