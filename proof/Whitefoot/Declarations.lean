@@ -687,7 +687,12 @@ theorem nominalHeader_params (sc : NameScope) (id : DeclId) :
     | (simp only [nominalHeader, constructionHeader, nominalParamsOf, Option.map_map]
        congr 1
        funext d
-       simp [Function.comp_def, kindOf, List.map_replicate])
+       simp [Function.comp_def, kindOf, List.map_replicate]
+       all_goals
+         generalize d.tparams = ts
+         induction ts with
+         | nil => rfl
+         | cons _ _ ih => simp [List.replicate_succ, ih])
 
 end L3
 
