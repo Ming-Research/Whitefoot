@@ -382,3 +382,46 @@ current table's capacity (the concurrent map's owner's change, also ruled A),
 releasing a map's spare before a program evicts data under memory pressure,
 and letting a program defer table growth near its limit. The last two need
 new Whitefoot capabilities and are not part of this correction.
+
+## Waiting-frame reserves and address checking
+
+The baseline at `a9870ce9f` runs the native program
+[`memory_frame_spare.wf`](../../../tests/programs/memory_frame_spare.wf)
+with `WF_DRIVERS=1`. Its two 256-level calls both return 256. The first
+call leaves the heap reading 8,192 bytes above the baseline, and the
+second leaves it at the same reading. Exit status 8 in the
+[Linux test run](https://github.com/Ming-Research/Whitefoot/actions/runs/50589526182)
+identifies that combination. `wf_context_release` moves the empty
+secondary arena block into the context's spare. The pool records the
+grant until `wf_pool_give`, so the spare still contributes to the reading.
+The owner's choice for #1535 is to exclude that block while it is a spare
+and count its granted size again when it holds frames.
+
+A source audit at the same revision found no ASan poison calls in the
+runtime. Separately, the [Linux ASan/UBSan run](https://github.com/Ming-Research/Whitefoot/actions/runs/50592618343)
+compiled and executed `frame_pool_poison_test.c` against the real bridge.
+The live-access control passed. The four probes completed without an ASan
+report: the uncarved-region write and the unused arena-tail read exited
+with 0, and the returned-block and spare-frame reads exited with the byte
+value 1. The Make target failed because each probe was required to produce
+an ASan `use-after-poison` report and exit with 86. The probes used mapped
+addresses whose logical lifetimes were known to the pool or arena, with
+no corresponding accessibility marks in ASan.
+
+The frame probes exercised the shared pool and frame arena. The following
+scope assessment comes from the runtime source and build rules.
+
+- The concurrent map gets small cell arrays from the shared pool. The
+  proposed pool annotations would cover their block lifetime. Large arrays
+  and entry chunks have their own mappings. Readers can still access retired tables
+  until reclamation, and a spare can outlive the table that used it.
+  Those internal lifetimes need checks at the map's own transitions.
+- The `io_uring` submission and completion mappings are shared with the
+  kernel. An address check for those mappings would need to follow the
+  ring protocol and the ownership of its entries.
+- The build excludes `fork_capsule.c` and `snapshot_export.c` from sanitizer
+  instrumentation. Their restricted child path needs a separate form of
+  evidence that respects the capsule's execution boundary.
+- A pool block larger than 2 MiB has a dedicated mapping. Returning it
+  releases the mapping. Arena annotations can still mark an unused range
+  inside a large frame block while the mapping is held.
