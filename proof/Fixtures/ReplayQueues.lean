@@ -10,7 +10,8 @@ release reaches the member's copy; executed in order on the starter's stack,
 the cell itself. So the step the child owes and the step the starter owes
 beside it release two different places, and no later machine of the
 starter's run owes the release of the copy. `ReplayRunning` in
-`Whitefoot/ConcurrencyLemmas.lean` compares the two queues.
+`Whitefoot/ConcurrencyLemmas.lean` compares the two queues with the child's
+releases taken to the places they stand for (`Pending.onStack`).
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md` records the
 statement and its correction. Each `#guard` fails the build when the machine
 gives another outcome.
@@ -123,7 +124,22 @@ def atPosition (check : Machine Pt → Machine Pt → Bool) : Bool :=
 #guard starterStep.any fun w => (alone releaseRewrite takeAll.solo starter 20 w).all fun x =>
   !(releasePlaces (compared x starter)).contains (some (copyPlace (child, 0) 0))
 
--- The queues of the position compared as the replay compares them.
-#guard atPosition fun u w => releasePlaces (compared w starter) == releasePlaces (compared u child)
+/-- The inner site as the replay statements read it: its cell and its
+starter. -/
+def site : Option (MemberSite Pt) := do
+  let before ← paused
+  let start ← launched
+  let st ← before.strand? starter
+  let f ← st.frames.head?
+  pure { before, starter := st, frame := f,
+         entries := [((3, 0), [("c", .ref (v ([1], 0) "C")), ("x", .owned (u8 3))]),
+                     ((3, 0), [("c", .ref (v ([1], 0) "C")), ("x", .owned (u8 4))])],
+         cells := [{ cell := v ([1], 0) "C", family := .op (u8 0) addCodes }],
+         next := (2, 1), store := before.store, start }
+
+-- The queues of the position compared as the replay compares them: the
+-- release of the copy stands for the release of the cell.
+#guard site.any fun b => atPosition fun u w =>
+  releasePlaces (compared w starter) == releasePlaces ((compared u child).map (Pending.onStack b child))
 
 end Probe.ReplayQueues
