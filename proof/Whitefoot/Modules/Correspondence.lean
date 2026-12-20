@@ -27,9 +27,23 @@ structure NParam where
   ty : List NTok
   deriving Repr, BEq, DecidableEq
 
+/-- A function parameter's signature normalized by its parts: its
+parameters' and results' names, kinds and types, its effect row, whether it
+waits, and the tokens of its contract clauses in written order. -/
+structure NFnSig where
+  params : List NParam
+  results : List NParam
+  row : List NTok
+  waits : Bool
+  clauses : List NTok
+  deriving Repr, BEq, DecidableEq
+
+/-- A generic parameter normalized: its kind, the tokens of its bound, its
+type and its group, and a function parameter's signature by its parts. -/
 structure NGeneric where
   kind : String
   bounds : List NTok
+  sig : Option NFnSig
   deriving Repr, BEq, DecidableEq
 
 inductive NClause where
@@ -111,36 +125,22 @@ def Clause.toks : Clause → List STok
   | .ensures e => e
   | .define _ e => e
 
-/-- A function signature's tokens as MOD-15 compares them: each parameter's
-name, kind and type, each result's, the effect row, whether it waits, and
-its contract clauses. -/
-def FnSigW.toks (gens : List String) (s : FnSigW) : List STok :=
-  let param (x : Param) : List STok := .lit x.name :: .lit x.kind :: x.ty.toks gens
-  s.params.flatMap param ++ [.lit "->"] ++ s.results.flatMap param ++ s.row ++
-    (if s.waits then [.lit "waits"] else []) ++ s.clauses.flatMap Clause.toks
-
-/-- A generic parameter's tokens beside its kind: its bound as written, a
-const parameter's type, a function parameter's signature, or a group
-introduction's interface and binders. -/
-def Generic.toks (gens : List String) (g : Generic) : List STok :=
-  g.bound.toList.map STok.lit ++ g.ty.toks gens ++ (g.fnSig.map (·.toks gens)).getD [] ++
-    g.group.toList.map STok.path ++ g.binders.map STok.binder
-
-/-- A generic parameter's normalized tokens, in `Generic.toks`'s order. Its
-written types, a function parameter's parameter and result types included,
-are read with the binders `gensT` and through `tyN`; a function parameter's
-effect row and contract clauses through `other`; every other token through
-`tyN`. -/
-def Generic.ntoks (gensT : List String) (tyN other : List STok → List NTok) (g : Generic) : List NTok :=
-  let param (x : Param) : List NTok := tyN [.lit x.name, .lit x.kind] ++ tyN (x.ty.toks gensT)
-  let sig : List NTok :=
-    match g.fnSig with
-    | some s =>
-      s.params.flatMap param ++ tyN [.lit "->"] ++ s.results.flatMap param ++ other s.row ++
-        tyN (if s.waits then [.lit "waits"] else []) ++ other (s.clauses.flatMap Clause.toks)
-    | none => []
-  tyN (g.bound.toList.map STok.lit) ++ tyN (g.ty.toks gensT) ++ sig ++
+/-- A generic parameter's normalized tokens beside its kind and its
+signature: its bound as written, a const parameter's type, and a group
+introduction's interface and binders. A written type is read with the
+binders `gensT` and through `tyN`, as is every other token. -/
+def Generic.ntoks (gensT : List String) (tyN : List STok → List NTok) (g : Generic) : List NTok :=
+  tyN (g.bound.toList.map STok.lit) ++ tyN (g.ty.toks gensT) ++
     tyN (g.group.toList.map STok.path ++ g.binders.map STok.binder)
+
+/-- A function parameter's signature normalized by its parts. Its
+parameters' and results' types are read with the binders `gensT` and
+through `tyN`, its effect row and its contract clauses through `other`. -/
+def Generic.nsig (gensT : List String) (tyN other : List STok → List NTok) (g : Generic) : Option NFnSig :=
+  g.fnSig.map fun s =>
+    let param (x : Param) : NParam := { name := x.name, kind := x.kind, ty := tyN (x.ty.toks gensT) }
+    { params := s.params.map param, results := s.results.map param, row := other s.row, waits := s.waits,
+      clauses := other (s.clauses.flatMap Clause.toks) }
 
 def binderNames (ts : List STok) : List String :=
   ts.filterMap fun
@@ -164,7 +164,10 @@ type binder is a TYPEID [TYPE-6, FN-3], so the first binder of a spelling in
 `typeGens` is the one a name names. A contract definition is visible only in
 its contract, so a written type takes no atom. An effect row and a contract
 clause, a function parameter's own included, may name every generic binder,
-a function parameter included, and are renamed over all of them. -/
+a function parameter included, and are renamed over all of them. A function
+parameter's signature is compared by its parts, as the signature's own are,
+so no token of a parameter's or a result's type can pass to its neighbour or
+to the row. -/
 def normalize (res : Path → String) (s : Sig) : NSig :=
   let gens := genericBinders s.generics
   let typeGens := s.generics.flatMap fun g =>
@@ -191,7 +194,8 @@ def normalize (res : Path → String) (s : Sig) : NSig :=
       if atoms.any (·.1 == n) then none else some (.define (gens.length + indexOf n locals) (tys e))
   { params := s.params.map (fun x => { name := x.name, kind := x.kind, ty := tysT (x.ty.toks typeGens) }),
     results := s.results.map (fun x => { name := x.name, kind := "", ty := tysT (x.ty.toks typeGens) }),
-    generics := s.generics.map (fun g => { kind := g.kind, bounds := g.ntoks typeGens tysT tysS }),
+    generics := s.generics.map (fun g =>
+      { kind := g.kind, bounds := g.ntoks typeGens tysT, sig := g.nsig typeGens tysT tysS }),
     row := tys s.row,
     waits := s.waits,
     clauses := s.clauses.filterMap clause }

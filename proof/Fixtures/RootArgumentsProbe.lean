@@ -294,15 +294,16 @@ end BindingGroup
 
 /-! ## A function parameter's signature split at its effect row
 
-MOD-15 compares a function parameter's signature as one flat token stream,
-its row after its results, and a const argument without an operation is a
-prefix of one with an operation. So the interface declaration could write
-the result type `Array<u8, n - 1>` and the row `pure` where the definition
-writes `Array<u8, n>` and the row `- 1 pure`: one stream, and at the literal
+When MOD-15 compared a function parameter's signature as one flat token
+stream, its row after its results, a const argument without an operation
+was a prefix of one with an operation. So the interface declaration could
+write the result type `Array<u8, n - 1>` and the row `pure` where the
+definition wrote `Array<u8, n>` and the row `- 1 pure`: one stream, and at the literal
 vector `[0]` only the interface declaration's `n - 1` leaves `u64`, against
 `BoundaryConstsQuiet`. GRAM-2 ends every `fn_sig` in `effects`, which EFF-1
 starts with `pure`, `reads` or `writes`, and `SourceRecord.genericParam`
-refuses the definition's function parameter. -/
+refuses the definition's function parameter. MOD-15 now compares a function
+parameter's signature by its parts and refuses the definition too. -/
 
 namespace RowSplit
 
@@ -340,7 +341,8 @@ private def scopes : Option (NameScope × NameScope) := do
   let sb ← boundaryScope fixtureParams l3Fixture p ref
   return (sc, sb)
 
-#guard mod15 fixtureParams p rootMod == []
+#guard (mod15 fixtureParams p rootMod).map (fun r => (r.rule, r.site, r.payload)) ==
+  [("MOD-15", implementation.site, ["generic 2"])]
 -- At `[0]` the definition's `n` is `0`, the interface declaration's
 -- `n - 1` is `-1`.
 #guard match scopes with
@@ -360,19 +362,20 @@ end RowSplit
 
 /-! ## A function parameter's signature split between its results and its row
 
-A function parameter's row now starts with `pure`, `reads` or `writes`, but
-MOD-15 still compares the signature as one flat stream, each result's name
-and kind among its tokens, and the model's records leave the names of a
-signature's results and the tokens of its row after the first unread. So the
-interface declaration can give its function parameter the results `r: unit`
-and `pure: Array<u8, n - 1>` with the row `pure`, where the definition writes
+A function parameter's row starts with `pure`, `reads` or `writes`, but when
+MOD-15 compared the signature as one flat stream, each result's name and kind
+among its tokens, while the model's records leave the names of a signature's
+results and the tokens of its row after the first unread, the interface
+declaration could give its function parameter the results `r: unit`
+and `pure: Array<u8, n - 1>` with the row `pure`, where the definition wrote
 the one result `r: unit` and the row `pure` followed by the second result's
 kind, the tokens of its type and the row `pure`: one stream. The second
 result's type is a const root of the interface declaration alone, and at the
 literal vector `[0]` its `n - 1` leaves `u64`, against `BoundaryConstsQuiet`.
 GRAM-2 writes a `result_binding` with an IDENT, which excludes the fixed atom
 `pure` [FORM-3], and EFF-1 spells the empty row `pure` alone, so the spec
-excludes both records. -/
+excludes both records. MOD-15 now compares a function parameter's signature
+by its parts, its results apart from its row, and refuses the definition. -/
 
 namespace ResultRow
 
@@ -421,7 +424,8 @@ private def scopes : Option (NameScope × NameScope) := do
 
 private def typed := p.typed fixtureParams l3Fixture
 
-#guard mod15 fixtureParams p rootMod == []
+#guard (mod15 fixtureParams p rootMod).map (fun r => (r.rule, r.site, r.payload)) ==
+  [("MOD-15", implementation.site, ["generic 2"])]
 -- At `[0]` the definition writes no const argument, the interface
 -- declaration's `n - 1` is `-1`.
 #guard match scopes with
@@ -435,7 +439,8 @@ private def typed := p.typed fixtureParams l3Fixture
 #guard match boundUnit typed with
   | .ok u => u.modules.length == 1
   | _ => false
-#guard (tagged (chapter5Judgments fixtureParams) typed rootMod).isEmpty
+-- MOD-15 is the one report of the module's chapter 5 judgments.
+#guard ((tagged (chapter5Judgments fixtureParams) typed rootMod).map (·.2.rule)) == ["MOD-15"]
 #guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 #guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
