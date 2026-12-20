@@ -143,14 +143,14 @@ private theorem filter_length {α : Type} (P : α → Bool) : ∀ l : List α, (
   | [] => by simp
   | a :: l => by
     have := filter_length P l
-    cases h : P a <;> simp [List.filter_cons, h] <;> omega
+    cases h : P a <;> simp [h] <;> omega
 
 private theorem filterMap_length {α β : Type} (f : α → Option β) :
     ∀ l : List α, (l.filterMap f).length ≤ l.length
   | [] => by simp
   | a :: l => by
     have := filterMap_length f l
-    cases h : f a <;> simp [List.filterMap_cons, h] <;> omega
+    cases h : f a <;> simp [h] <;> omega
 
 /-- The first element satisfying `Q` lies in a prefix that holds one. -/
 private theorem find_prefix {α : Type} {Q : α → Bool} :
@@ -346,7 +346,9 @@ private theorem new_mem {x y : ModId} {seen : List ModId}
     (h : y ∈ dedup ((p.deps x).filter (!seen.contains ·))) : y ∈ p.deps x ∧ y ∉ seen := by
   obtain ⟨hy, hn⟩ := List.mem_filter.mp ((L3.mem_dedup y _).mp h)
   refine ⟨hy, fun hs => ?_⟩
-  simp [List.contains_iff_mem.mpr hs] at hn
+  have hn' : (!seen.contains y) = true := hn
+  rw [List.contains_iff_mem.mpr hs] at hn'
+  simp at hn'
 
 private theorem new_of {x y : ModId} {seen : List ModId} (hy : y ∈ p.deps x) (hn : y ∉ seen) :
     y ∈ dedup ((p.deps x).filter (!seen.contains ·)) := by
@@ -774,7 +776,7 @@ theorem iface_decls {q : Modules.Program} {n : ModId} (hb : q.isBundleModule n =
   apply List.filter_congr
   intro x _
   obtain ⟨f, d⟩ := x
-  cases hi : isInterface f <;> simp [hi]
+  cases isInterface f <;> simp
 
 private theorem block {g : FileId} (ds : List DeclView) :
     (ds.map (g, ·)).filter (fun x => isInterface x.1) = if isInterface g then ds.map (g, ·) else [] := by
