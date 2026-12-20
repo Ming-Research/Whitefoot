@@ -849,3 +849,12 @@ On Xeon 6973P-C it exited 1 in the build at 599.49 s. The newly merged
 `Fixtures.SecondCaseWalk` had relied on the broad fixture imports for
 `frameRealizedB` and now imports `Whitefoot.WalkRealizes` directly.
 This failed command is excluded from successful wide timings.
+
+The [next cold check](https://github.com/Ming-Research/Whitefoot/actions/runs/50576468056/job/156059864760)
+at `0e7c82eb1` compiled the walk on EPYC 9V45 and exited 1 after
+755.92 s at `SecondCasePrefixes`, which needed the two loss-of-liveness
+lemmas from `Whitefoot.PremiseWalk`. The second-case answer, realization
+and ownership fixtures also refer directly to the comparison,
+ownership and acceptance proofs. Their imports now name the modules
+that define those lemmas. This failed build is outside the accepted
+cold-build timings.
