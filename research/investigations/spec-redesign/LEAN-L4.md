@@ -152,7 +152,7 @@ and takes a parallel part's statement as a premise.
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
 | 4a (item 921), the corrections and the fits | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowEstablished.lean`, `Fixtures/Lowering.lean`, the affected proofs and fixtures | the four corrections of "Block D's new bindings and owners after a row (#921)" below, the harness's check of each of part 4's statements, `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, and `RowHeldWellFormed` (conjunct 9) from `RowPrefixReferences` | part 5c4c3's `RowPrefixReferences` |
 | 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `OwnProofs/RowEntryHolder.lean`, `OwnProofs/RowPrefixBindings.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` covers the binding roots and pending destination (#1013). `rowEntryHolder` recovers the same valid holder on entry when the row has no binding record for it (#1515). | 4a, B's lemmas and part 5c4c2's `RowPrefixBindings` |
-| 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding`. Item 1580 proves `RowBindingOccupied`. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
+| 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding`. Item 1580 proves occupancy at a binding from the occupancy of each event boundary (`RowOccupied.occupied_of_boundary`, `rowBindingOccupied_of_boundaries`); `RowBindingOccupied` stays open until the boundary statement is proved. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
 | 4d, shared corrections (item 1517) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEntries.lean`, affected proofs and fixtures | actual row selection, ancestor protection, atomic sources, `FramesDistinct`, the boundary projection and both uses of the new argument statement | `RowSharingInduction` and `RowPopShares` for the boundary, `RowTailSelections` in the two applications |
 | 4d, arguments (item 1572) | `OwnProofs/` | `RowTailSelections` | 4d's corrections and merged prefix proofs |
 | 4d, typed positions (item 1573) | `OwnProofs/RowEntriesTyped.lean`, `OwnProofs/Cover.lean` | `rowEntriesTyped_of_tails` derives `RowEntriesTyped` from `RowTailSelections` | 4d's corrections, 4a and `RowTailSelections` |
@@ -1438,6 +1438,83 @@ a reached parameter, with just that slot in the ordinary row holes.
 The final window fits. These controls are available for the later
 merge with #1577's proof of `RowHeldFit`, including restoration before
 handback.
+
+### Occupancy at a binding (#1580)
+
+**Question.** After the access that last binds a reference variable, does the
+store's descriptor count each qualifying slot its selection holds as filled
+(`slotFilled`)? The binding selects a slot in one of three ways. A checked step
+of the written place selects it: the formation compared the subscript, range
+end, page or segment with the descriptor of the event's incoming snapshot, so
+the slot is filled there (`SlotFilled.fresh`, `SlotFilled.single` and the
+lemmas beneath it, one per kind of step). A reference parameter's entry target
+supplies it, as a range's element does. Or it is a place of a reference variable the written
+place starts through, as in `r2 = &r1^`, which the event only reads.
+
+**What decides the proof's source.** For the third kind the formation checks
+nothing: whether the slot is filled depends on what `r1` held when the event
+began. For an exact path location the statement's own clauses already bound
+every known step (`Loc.boundedAt` in `RowSelected`), so the slot is filled
+whatever `r1` held. For a cover the known prefix stops above the slot and
+nothing bounds what lies below it, so the occupancy of `r1`'s slot in the
+incoming snapshot is a premise. That is the boundary clause of #930's
+`RowBoundarySelected`, which #1575 proves, and #1575 uses the binding case to
+carry it from one event to the next. Taking it as the premise of this proof
+and proving `RowBindingOccupied` outright would be circular; the architect chose
+to prove the step from the boundary clause (question `occupancy-source`,
+option 1) instead of weakening the statement (option 2) or carrying the
+occupancy through every later access here (option 3, which repeats most of
+#1575's induction and waits for #930).
+
+**What the proof does.** `RowOccupied.formed_filled` proves each qualifying
+place of a binder's formation filled in the event's incoming snapshot, by
+`SlotFilled.fresh`, a copy of #930's `CallPosition.fresh` with the premise that
+the valid holders share their targets (`Joins.Good`, `targetsShared`) replaced
+by what it used of it, that each valid holder holds a reference in the store.
+`occupied_of_boundary` finds the event from the binding record
+(`sourceRecords`: a transfer's record is excluded by the declared name, and an
+atomic statement's record names an object's whole state, which is no slot), and carries the result to the store after the binding, because the
+event's accesses are reads and writes of its own binders, which are no
+declared roots (`binding_untyped`, `root_types_kept`, `slotFilled_eq`).
+`rowBindingOccupied_of_boundaries` reads the three together. The premises are
+`BoundaryOccupied` (each valid holder's qualifying slots are filled at the
+boundary) and `EntryInnerFilled`, below.
+
+**What is not proved here.**
+- `EntryInnerFilled`. A place strictly under another reached reference
+  parameter's entry target, which a reference parameter's own target supplies
+  (`SlotFilled.fresh`'s second case), is filled at entry by the frame's
+  agreement (`fitsIn`) and by `occupied_slot` (a slot holding a value in a
+  window-shaped storage is counted filled). To keep it to the event's incoming
+  snapshot the proof would carry the entry fit through every earlier access of
+  the row, using `WritesUnderRow` and `rowsApartHeld` to keep each earlier
+  write off the storage's descriptor words. That is an induction over the row's
+  accesses of the kind `RowPrefixReferences` is for roots, and #1575's for
+  holders. This item has none, and the descriptor-word gap that
+  `rowsApartHeld` leaves (it compares the storage each path selects and the
+  strict ancestors of range elements, which a descriptor word is neither of)
+  was not examined. So the clause is a second premise. It is not part of any
+  existing statement and needs an owner.
+- The boundary clause itself, and the composition of the three for #1577.
+
+**Controls** (`Fixtures/OwnershipState.lean`): the last filled slot and the
+first vacant slot of a wrapping ring, a paged storage and a run of segments,
+whose count is its element total; the occupancy check at a slot in the
+activation, strictly under a reached entry target, at the entry target itself
+and elsewhere (`bindingSlotOk`); and the cover `r2 = &r1^`, where the slot is
+the last filled offset and where it is the first vacant one. In the second
+case `r1`'s occupancy and `r2`'s fail while `r2`'s `locHolds` still passes, and
+the same slot reached by the path `w[1]` fails `locHolds` itself: only the
+cover leaves the slot to the earlier event.
+
+**Differences from the plan.** The copy of `fresh` restricts `roots` to the
+case where the place starts at a reference parameter, because a boundary may
+have no access after it whose `before` store is the incoming snapshot;
+`RowRun.entry_root_agrees` gives that case directly. `occupied_slot` is not
+copied: only the entry-target proof would use it. The hookup takes no
+`Matched` or `Survives` premise, as none is used: the declared name of the
+holder (`Held.qualified`) excludes a transfer's record. `framesDistinct`
+(RowEntries) is a merged theorem and is used as one.
 
 ## The frame invariant
 
