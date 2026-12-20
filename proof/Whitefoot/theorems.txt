@@ -405,6 +405,8 @@ RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 open
 # Part 5c4e, OwnProofs/RowShares.lean
 RowSharingInduction L4 open
+# RowEdit.boundaries projects the first conclusion of the same induction.
+RowBoundaryWitnesses L4 open
 RowKeepsSharing L4 open
 RowCoversApart L4 open
 RowCallApart L4 open

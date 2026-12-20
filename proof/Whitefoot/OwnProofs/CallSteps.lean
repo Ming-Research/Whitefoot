@@ -7,6 +7,9 @@ import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.RowCreate
+import Whitefoot.OwnProofs.RowPrefixBindings
+import Whitefoot.OwnProofs.RowPrefixReferences
+import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.Store
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.RelProofs
@@ -2728,6 +2731,74 @@ private theorem CheckedCall.writeActual (h : CheckedCall c val st store act sa b
     exact ⟨e, i, p, v, l, he, hcat, hl, htarget, hmem, hu _ hres, bound⟩
   · simp [hcat] at hm
 
+/-- An argument uses the holder found by the analysis before the
+last event, including a holder invalidated by the event itself. -/
+private theorem ArgumentOrigin.ready {p : RPlace Ty} (origin : ArgumentOrigin c.body sa p)
+    (good : Joins.Good (fun _ => True) sa) :
+    .deref ∉ (writtenSteps c p).2 ∧
+      (holderOf c p).all (fun r => (sa.holders.find? (·.name == r)).any (·.invalid.isNone)) = true := by
+  cases origin with
+  | own x _ xs _ _ nd =>
+    have hh : holderOf c ⟨.binding x, xs⟩ = none := by
+      cases xs with
+      | nil => rfl
+      | cons a _ =>
+        cases a with
+        | deref => exact (nd List.mem_cons_self).elim
+        | _ => rfl
+    simp [writtenSteps, hh, nd]
+  | constant _ _ _ _ nd => exact ⟨nd, rfl⟩
+  | holder g _ xs hd hg hv nd _ =>
+    have found := good.holders.lookup hg
+    have hh : holderOf c ⟨.binding g.name, .deref :: xs⟩ = some g.name := by
+      simp [holderOf, Body.isRef, hd]
+    simp [writtenSteps, hh, nd, found, hv]
+
+omit [DecidableEq Ty] in
+private theorem stepsFrom_row (tc : TypeCells Ty) (val : Valuation) (u : Store)
+    (x : Sel) (ss : List RowStep) :
+    stepsFrom tc val u x (ss.map RowStep.toStepR) = rowSels ss (some x) := by
+  have fold (o : Option Sel) :
+      (ss.map RowStep.toStepR).foldl
+        (fun acc s => acc.bind fun y => formationStep tc val u y s) o = rowSels ss o := by
+    induction ss generalizing o with
+    | nil => rfl
+    | cons a rest ih =>
+      have step : (o.bind fun y => formationStep tc val u y a.toStepR) = rowSel o a := by
+        cases o with
+        | none => rfl
+        | some y => cases y <;> cases a <;> rfl
+      simp only [List.map_cons, List.foldl_cons, step]
+      exact ih _
+  exact fold _
+
+/-- Use one successful formation at the common boundary. The effect
+path extends its location only when the captured selection projects
+storage. A range length therefore cannot become a child of a slot. -/
+private theorem RowActual.operand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
+    {u : Store} {G : TargetMap} {rt : Root → Option Ty} {q : Place}
+    (a : RowActual c val st store act sa b written off e i p v)
+    (h : CheckedCall c val st store act sa b args written off)
+    (good : Joins.Good (fun _ => True) sa)
+    (shared : targetsShared c.tc val u rt c.body act G sa = true)
+    (formed : resolveFormation c val u act [] p = v.sel?)
+    (hq : q ∈ rowPlaces e.path (some v)) :
+    ∃ l ∈ resolve sa p, ∃ y : Sel, q ∈ y.places ∧
+      RowComparison.Selected c.tc val u act G (l.extend (e.path.steps.map RowStep.toStepR)) y := by
+  obtain ⟨_, _, ht⟩ := a.param
+  obtain ⟨nd, valid⟩ := (h.origin a.actual ht a.selection).ready good
+  obtain ⟨x, hx, _⟩ := a.selection.concrete
+  obtain ⟨l, hl, sel⟩ := RowComparison.operand (c := c) good shared nd valid (formed.trans hx)
+  change q ∈ ((rowSels e.path.steps v.sel?).map Sel.places).getD [] at hq
+  rw [hx] at hq
+  cases hy : rowSels e.path.steps (some x) with
+  | none => simp [hy] at hq
+  | some y =>
+    refine ⟨l, hl, y, by simpa [hy] using hq, sel.extend ?_ ((stepsFrom_row _ _ _ _ _).trans hy)⟩
+    intro mem
+    obtain ⟨a, _, ha⟩ := List.mem_map.mp mem
+    cases a <;> cases ha
+
 /-- On entry the second pair of roots in the comparison, if present,
 consists of empty argument temporaries. For the first pair, take the
 two selections from the actuals that supplied the entry copies. -/
@@ -2735,13 +2806,12 @@ private theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b a
     (hb : EntryBindings b store fresh args)
     (href : ∀ e ∈ b.row, ∃ t, (e.path.param, t, BindMode.ref) ∈ b.params)
     (hcomp : ComparedRows c sa b written off)
-    (hsep : ∀ e e' i j p p' v v',
-      RowActual c val st store act sa b written off e i p v →
-      RowActual c val st store act sa b written off e' j p' v' →
-      (∀ l ∈ resolve sa p, ∀ r ∈ resolve sa p',
-        judgeLoc c.tc c.proves (l.extend (e.path.steps.map RowStep.toStepR))
-          (r.extend (e'.path.steps.map RowStep.toStepR)) = .disjoint) →
-      ∀ q ∈ rowPlaces e.path (some v), ∀ q' ∈ rowPlaces e'.path (some v'), q.overlaps q' = false) :
+    {u : Store} {G : TargetMap} {rt : Root → Option Ty}
+    (good : Joins.Good (fun _ => True) sa)
+    (shared : targetsShared c.tc val u rt c.body act G sa = true)
+    (facts : RowComparison.Facts c.tc c.proves val st u act)
+    (formed : ∀ e i p v, RowActual c val st store act sa b written off e i p v →
+      resolveFormation c val u act [] p = v.sel?) :
     rowsApartHeld (bindArgs store fresh args) b fresh = true := by
   unfold rowsApartHeld
   apply List.all_eq_true.mpr
@@ -2762,18 +2832,21 @@ private theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b a
       exact hn (Prod.mk.inj (Option.some.inj (hj.symm.trans hi))).1
     have hs := hv.substituted he
     rw [hw] at hs
-    have sep := hsep e e' i j p p' v v' hv hv' (by
-      intro l hl r hr
-      apply hcomp _ _ _ _ _ hs (hv'.substituted he') hne
-      · rw [resolve_row_subst]; exact List.mem_map_of_mem hl
-      · rw [resolve_row_subst]; exact List.mem_map_of_mem hr)
     simp only [List.zip_cons_cons, List.all_cons, hx, hy, Bool.and_eq_true]
     constructor
     · apply List.all_eq_true.mpr
       intro a ha
       apply List.all_eq_true.mpr
       intro d hd'
-      simp only [sep a ha d hd', Bool.not_false]
+      obtain ⟨l, hl, x, ha', lx⟩ := hv.operand h good shared (formed _ _ _ _ hv) ha
+      obtain ⟨r, hr, y, hd, ry⟩ := hv'.operand h good shared (formed _ _ _ _ hv') hd'
+      have tested := hcomp _ _ _ _ _ hs (hv'.substituted he') hne
+        (l.extend (e.path.steps.map RowStep.toStepR))
+          (by rw [resolve_row_subst]; exact List.mem_map_of_mem hl)
+        (r.extend (e'.path.steps.map RowStep.toStepR))
+          (by rw [resolve_row_subst]; exact List.mem_map_of_mem hr)
+      have beside := (RowComparison.compare facts lx ry).2.2 (by simp [overlapsLoc, tested])
+      simp only [beside.1 a ha' d hd, Bool.not_false]
     · cases b.params.findIdx? (·.1 == e.path.param) <;>
         cases b.params.findIdx? (·.1 == e'.path.param) <;> simp [hb.temporary]
   · simp [hw]
@@ -6147,6 +6220,108 @@ private theorem Realized.StepFrom.callEnded (h : R.StepFrom m s st m') (hp : st.
   cases hc
   simp only [commit, Machine.setStrand, Machine.setCounts, emit_ended, row, hend]
 
+private def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
+    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
+    (hr : R.result m st f = .ok store evs (.call entry args dests resume))
+    {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty} {e : Ev Ty}
+    {ws : List (RPlace Ty)}
+    (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
+    (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
+    (ho : R.outAt fn j = some (evStep (ctxAt R.tc (R.pr fn) b j)
+      (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) e).1)
+    (he : node.evs.getLast? = some e) (hc : e.callee = some (fa, ws)) : RowContext C P Ty := by
+  have ordinary : node.transfers = false := by
+    obtain ⟨node', hn', formed, _, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
+    have nodeEq := Option.some.inj (hn'.symm.trans hn)
+    subst node'
+    exact call_not_transfer formed he hc
+  have entryAgrees :
+      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
+    obtain ⟨fn', j', b', a', hfn', hb', ha', ag⟩ := (h.beforeRow hp hm hs).1
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hfn'.symm.trans hfn))
+    have eb := Option.some.inj (hb'.symm.trans hb)
+    subst b'
+    have ea := Option.some.inj (ha'.symm.trans ha)
+    subst a'
+    exact ag
+  exact
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs,
+      ctl := .call entry args dests resume, reached := h.1, running := h.running hp hm hs,
+      point := hfn, body := hb, atNode := hn, ordinary, state := ha,
+      out := ho, result := hr, agrees := entryAgrees,
+      shares := Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha }
+
+private theorem RowContext.finalBoundary (d : RowContext C P Ty) :
+    d.boundary d.node.evs d.store d.events := by
+  refine ⟨List.prefix_refl _, d.toRowRun.access_count, ?_⟩
+  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+    d.store d.events d.ctl d.result
+    (fun u prior => ∃ row,
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u prior ∧
+        execRow d.st.reach row u prior = .ok d.store d.events d.ctl)
+    ⟨_, .entry, d.result⟩ ?_
+  intro row u prior a added next t path move rest _
+  exact ⟨next, .step path move, rest⟩
+
+/-- A boundary either precedes the next access or already has the store
+left by the row. In both cases compare against the same entry answers. -/
+private theorem RowContext.comparisonAt (d : RowContext C P Ty) {pre : List (Ev Ty)}
+    {u : Store} {prior : List RowEvent} (cut : d.boundary pre u prior) :
+    RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store u d.f.act := by
+  have refs := rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1
+  have windows := (rowPrefixWindows C P Ty d).2
+  have facts (now : Store)
+      (roots : ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
+      (held : heldWellFormed now d.f.act = true)
+      (compared : RowComparisons d.context (d.R.val d.m d.f) d.m.store now d.f.act) :
+      RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store now d.f.act := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+    exact ⟨law, held, d.reached.2.1 _ _ _ _ _ _ d.running d.point, fun _ _ _ _ ha hx hy =>
+      RowComparison.compared compared ha (hx.comparedAt roots) (hy.comparedAt roots)⟩
+  obtain ⟨⟨tail, ht⟩, count, _, path, _⟩ := cut
+  by_cases lt : (RowEvent.accesses prior).length < (RowEvent.accesses d.events).length
+  · obtain ⟨x, hx⟩ := d.toRowRun.access_at _ lt
+    rw [(RowPrefix.same_cut d.f.point path x.path hx.symm).1]
+    exact facts _ (refs.1 x).1 (refs.1 x).2 (windows.1 x)
+  · have le : (RowEvent.accesses prior).length ≤ (RowEvent.accesses d.events).length := by
+      rw [count, d.toRowRun.access_count, ← ht, (d.toRowRun.capturePositions pre).2.2.2 tail,
+        List.length_append]
+      exact Nat.le_add_right _ _
+    obtain ⟨_, _, _, last, _⟩ := d.finalBoundary
+    rw [(RowPrefix.same_cut d.f.point path last (Nat.le_antisymm le (Nat.le_of_not_lt lt))).1]
+    exact facts _ refs.2.1 refs.2.2 windows.2
+
+/-- Before a call invalidates any holder, keep the same witness for both
+the known prefix and the walk from its captured target. -/
+private theorem RowContext.sharedBeforeLast (d : RowContext C P Ty)
+    (boundaries : RowBoundaryWitnesses) {e : Ev Ty} (last : d.node.evs.getLast? = some e) :
+    ∃ (G : TargetMap) (u : Store) (prior : List RowEvent),
+      targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store)
+        d.b d.f.act G d.input = true ∧
+      d.boundary d.node.evs.dropLast u prior ∧
+      Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs) ∧
+      targetsShared d.R.tc (d.R.val d.m d.f) u (d.R.rootTy d.st.frames u) d.b d.f.act G
+        (stateBeforeLast d.context d.input d.node.evs) = true ∧
+      RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store u d.f.act := by
+  obtain ⟨G, hg⟩ := d.shares
+  have hp : d.node.evs.dropLast <+: d.node.evs := ⟨[e], (split_last last).symm⟩
+  obtain ⟨u, prior, cut⟩ := d.toRowRun.boundary_exists _ hp
+  refine ⟨G, u, prior, hg, cut, ?_, ?_, d.comparisonAt cut⟩
+  · unfold stateBeforeLast
+    rw [← (d.toRowRun.capturePositions _).2.2.1]
+    exact RowEdit.prefix_good (d := d.toRowRun) hp
+  · unfold stateBeforeLast
+    rw [← (d.toRowRun.capturePositions _).2.2.1]
+    apply List.all_eq_true.mpr
+    intro h hm
+    cases hi : h.invalid with
+    | some _ => simp [hi]
+    | none =>
+      obtain ⟨w, ⟨root, targets, member, holds, qual, known⟩, below⟩ :=
+        boundaries C P Ty d G hg _ _ _ cut h hm hi
+      simp only [hi, Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true, List.any_eq_true]
+      exact ⟨qual, w.loc, member, ⟨holds, known⟩, below⟩
+
 /-- The waiting frame's protection at a call, from `RowCallApart` on the
 row the step ran: what the callee's row may write through a selected
 actual is apart from each holder that survives the call. -/
@@ -6178,24 +6353,7 @@ private theorem Realized.StepFrom.callProtect (apart : RowCallApart) (h : R.Step
         (∀ y ∈ w.targets.getD [], machineRel.properPrefix q y = false) ∧
         ∀ y ∈ w.base, q.covers y = false := by
   intro r hd cat i p v _ sel bound g prev hgo hv w hw tests
-  obtain ⟨node', hn', formed, _, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
-  have nodeEq := Option.some.inj (hn'.symm.trans hn)
-  subst node'
-  have entryAgrees :
-      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true := by
-    obtain ⟨fn', j', b', a', hfn', hb', ha', ag⟩ := (h.beforeRow hp hm hs).1
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hfn'.symm.trans hfn))
-    have eb := Option.some.inj (hb'.symm.trans hb)
-    subst b'
-    have ea := Option.some.inj (ha'.symm.trans ha)
-    subst a'
-    exact ag
-  let ctx : RowContext C P Ty :=
-    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _, store, events := evs,
-      ctl := .call entry args dests resume, reached := h.1, running := h.running hp hm hs,
-      point := hfn, body := hb, atNode := hn, ordinary := call_not_transfer formed he hc, state := ha,
-      out := ho, result := hr, agrees := entryAgrees,
-      shares := Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha }
+  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
   have shape := callee_shape hc (args := callActuals e) (off := callOffset e) rfl rfl
   exact apart C P Ty ctx e fa (callOffset e) i cb (callActuals e) ws entry args dests resume r p v g w rfl
     he hc hcb shape sel.actual bound hd cat (sel.toRowActual.substituted hd) prev hgo hv hw tests
@@ -7245,24 +7403,13 @@ private theorem Realized.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body T
 /-- The last boundary is the store returned by the row, including
 the records of the final access. Its surviving holders therefore have
 the physical types of their declarations in that store. -/
-private theorem RowContext.qualifiedAfter (d : RowContext C P Ty) {G : TargetMap}
-    (witnesses : ∀ pre u prior, d.boundary pre u prior →
-      ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
-        ∃ w : RowSelection Ty, w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G u
-          (d.R.rootTy d.st.frames u) d.b h) :
+private theorem RowContext.qualifiedAfter (d : RowContext C P Ty) (boundaries : RowBoundaryWitnesses) :
     ∀ y ∈ d.output.holders, y.invalid = none →
       ∀ v, d.store.root? (.binding d.f.act y.name) = some v →
         v.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b y.name = true := by
-  have cut : d.boundary d.node.evs d.store d.events := by
-    refine ⟨List.prefix_refl _, d.toRowRun.access_count, ?_⟩
-    refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
-      d.store d.events d.ctl d.result
-      (fun u prior => ∃ row,
-        RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u prior ∧
-          execRow d.st.reach row u prior = .ok d.store d.events d.ctl)
-      ⟨_, .entry, d.result⟩ ?_
-    intro row u prior a added next t path move rest _
-    exact ⟨next, .step path move, rest⟩
+  obtain ⟨G, shared⟩ := d.shares
+  have witnesses := boundaries C P Ty d G shared
+  have cut := d.finalBoundary
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have atJ := pass.atNode (List.getElem?_eq_some_iff.mp d.atNode).1
   have eq := Option.some.inj (Option.some.inj
