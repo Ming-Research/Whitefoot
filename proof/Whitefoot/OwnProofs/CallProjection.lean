@@ -116,7 +116,12 @@ private theorem shorter {b : Place} {es : List Place} {name : String} {write : B
       (congrArg RPlace.root same).trans rfl
     have present : concretize tc val now act e.path.place = some v := by
       rw [ov_conc_fold] at selects ⊢
-      rw [show (e.path.place (Ty := Ty)).root = .refParam e.path.param from rfl, roots]
+      change (e.path.steps.map RowStep.toStepR).foldl (ovStep tc val entry)
+        (rootSel entry act (.refParam e.path.param)) = some v at selects
+      change (e.path.steps.map RowStep.toStepR).foldl (ovStep tc val now)
+        (rootSel now act (.refParam e.path.param)) = some v
+      rw [fold_rowSteps] at selects ⊢
+      rw [roots]
       exact selects
     obtain ⟨walk, hw, captured⟩ := hy.exactPath
     have cap := Sel.matchesCapture_prefix (x := .elems b es) captured
@@ -254,6 +259,7 @@ theorem projected {b : Place} {es : List Place}
       · apply doneIf
         simpa [Loc.extend, judgeLoc, same] using hj
 
+omit [DecidableEq Ty] in
 /-- A resolved reference argument contributes only projections below a
 shared target identity. -/
 theorem argumentSuffix {sa : AState Ty} (good : Joins.Good (fun _ => True) sa)

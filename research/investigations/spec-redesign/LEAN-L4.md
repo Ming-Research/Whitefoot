@@ -6622,7 +6622,10 @@ cannot see the intermediate fault. This tests the diagnostic, outside
 the formed programs of the statement.
 
 The general statement for item 1519 assumes acceptance and program
-form. At a realized call, `liveBeforeLast` also has `callsTyped` to
+form. Its `validRootsLiveAfterPrefix` takes the two lists at an event
+split. The prefix case of `validRootsLive` supplies the remaining
+list from the prefix witness, using the same event induction.
+At a realized call, `liveBeforeLast` also has `callsTyped` to
 obtain the formation facts for `LiveTargets`. It applies the existing
 event induction to the prefix before the call. This leaves the general
 statement independent of the call proof.
