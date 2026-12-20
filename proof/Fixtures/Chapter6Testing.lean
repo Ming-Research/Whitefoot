@@ -1646,7 +1646,16 @@ def tysOf (p : Program) (n : String) : List (List TyRef) :=
 -- The same argument one level up is rejected; forwarding `w` at its position,
 -- or a closed actual, keeps the instances finite and is admitted.
 #guard rejectsBy directRecursion "FN-6"
-#guard runProbe (nestedRecursion [.fnArg (here "w") 0]) == .accept
+
+private def expectNestedForwarding (label : String) (p : Program) : IO Unit := do
+  let verdict := runProbe p
+  if verdict == .accept then return
+  let typed := p.typed fixtureParams l3Fixture
+  let reports := (Kernel.moduleStaged fixtureParams l3Fixture typed rootMod).filterMap fun (_, r) =>
+    if r.rule == "FN-6" then some r.payload else none
+  throw (IO.userError s!"{label}: expected acceptance, got {repr verdict}, FN-6 reports {repr reports}")
+
+#eval expectNestedForwarding "ordinary" (nestedRecursion [.fnArg (here "w") 0])
 #guard runProbe (nestedRecursion [.fnArg (here "plain") 0]) == .accept
 
 -- FN-3 expands I to the caller's function parameter even with no header
@@ -1657,7 +1666,7 @@ def tysOf (p : Program) (n : String) : List (List TyRef) :=
       r.repair.isSome &&
       r.payload == [(fnOf "f").text, (fnOf "f").text, Kernel.L3.ArgumentTable.render (fnArgument "g" [.fnParam 0])]
   | _ => false
-#guard runProbe (nestedGroupRecursion (tyN "I")) == .accept
+#eval expectNestedForwarding "group" (nestedGroupRecursion (tyN "I"))
 #guard runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "B")) == .accept
 
 -- relay and invoke forward a slot in a cycle. Only invoke calls the
