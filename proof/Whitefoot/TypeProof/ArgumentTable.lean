@@ -30,7 +30,8 @@ theorem visit_ready (a : Argument) (xs : List Argument) (h : Ready xs) :
     exact cons_ready ext hc
   | _ =>
     rw [visit]
-    exact cons_ready ⟨h, fun _ h' => h'⟩ (by simp [Argument.children])
+    · exact cons_ready ⟨h, fun _ h' => h'⟩ (by simp [Argument.children])
+    all_goals simp
 
 theorem visitList_ready (as xs : List Argument) (h : Ready xs) :
     Extends xs (visitList as xs) ∧ as ⊆ visitList as xs := by
@@ -90,7 +91,7 @@ theorem closed_correct (xs : List Argument) :
 
 theorem check_eq (ks ds : List Kind) (xs : List Argument) (i : Nat) (a : Argument) (ha : a ∈ xs) :
     check ks ds (get false (closedTable xs)) i a = admitted ks ds i a := by
-  simp only [check, admitted, closed_correct xs a ha]
+  simp only [check, admitted, closed_correct xs a ha] <;> rfl
 
 end ArgumentTable
 
@@ -103,7 +104,13 @@ private theorem map_substitute (env cs : List Argument) (f : Argument → Option
   | nil => rfl
   | cons a cs ih =>
     rw [List.mapM_cons, substituteList, h a List.mem_cons_self, ih (fun b hb => h b (List.mem_cons_of_mem a hb))]
-    cases substitute env a <;> rfl
+
+private theorem filter_same {xs : List Argument} {f g : Argument → Option Argument}
+    (h : ∀ a ∈ xs, f a = g a) : xs.filterMap f = xs.filterMap g := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    simp only [List.filterMap_cons, h a List.mem_cons_self, ih (fun b hb => h b (List.mem_cons_of_mem a hb))]
 
 theorem renamed_eq (env xs : List Argument) :
     (renamed env xs).1 = xs.filterMap (substitute env) := by
@@ -115,7 +122,9 @@ theorem renamed_eq (env xs : List Argument) :
     all_goals
       rename_i d cs
       rw [renameStep, substitute, map_substitute env cs f hf]
-  exact List.filterMap_congr fun a ha =>
+  unfold renamed
+  apply filter_same
+  exact fun a ha =>
     get_compute none (renameStep env) (substitute env) step h.1 a (h.2 ha)
 
 end Discovery
