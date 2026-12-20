@@ -10,13 +10,13 @@ An argument has no reference wrapper to remove. The concatenation keeps
 the order and the width of every group, including empty groups. -/
 theorem WrittenExpansions.list {sc : NameScope} (written : WrittenExpansions sc)
     (pt : Point) (s : Modules.Site) (ws : List Modules.TyW)
-    (items : ∀ w ∈ ws, WrittenItem sc pt s w ∧ referentBody sc pt s w = w) :
+    (items : ∀ w ∈ ws, WrittenItem sc pt s w ∧ referentItems sc pt s w = [w]) :
     ∃ xs, Expands sc pt s ws xs := by
   induction ws with
   | nil => exact ⟨[], .nil ..⟩
   | cons w ws ih =>
     obtain ⟨item, body⟩ := items w (List.mem_cons_self ..)
-    obtain ⟨xs, head⟩ := written pt s w item
+    obtain ⟨xs, head, _⟩ := written pt s w item
     rw [body] at head
     obtain ⟨ys, tail⟩ := ih (fun y hy => items y (List.mem_cons_of_mem _ hy))
     exact ⟨xs ++ ys, .append _ _ _ _ _ _ _ head tail⟩
