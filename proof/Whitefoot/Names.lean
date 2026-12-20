@@ -260,7 +260,8 @@ inductive Region where
   | postconditions
   /-- Through the later definitions and clauses of its contract. -/
   | contract
-  /-- After statement `i`, through the end of block `b`. -/
+  /-- After the complete statement `i`, through the end of block `b`: a
+  block that statement opens is still part of it. -/
   | afterStmt (i : Nat) (b : List Nat)
   /-- In block `b`, a loop's or an arm's body. -/
   | inBlock (b : List Nat)
@@ -310,12 +311,23 @@ def DeclSort.region (s : DeclSort) (i : Nat) (b : List Nat) (inner : Nat) : Regi
   | .localBinding | .localInvariant => .afterStmt i b
   | .armBinder | .loopBinder | .label | .headerInvariant | .atomicBinder => .inBlock (b ++ [inner])
 
-/-- Whether a region covers statement `j` of a body. -/
+/-- The block a value initializer at statement `i` of block `b` opens:
+the statement that declares its binder ends after that block. -/
+def valueBlock? (stmts : List StmtW) (i : Nat) (b : List Nat) : Option (List Nat) :=
+  match stmts[i]?.map StmtW.kind with
+  | some (StmtKind.letValue _ inner) => some (b ++ [inner])
+  | _ => none
+
+/-- Whether a region covers statement `j` of a body. A local binding is
+visible after the complete statement that declares it, so a value
+initializer's binder is not visible in the block it opens (TYPE-6, the
+visibility table's row for a local binding). -/
 def Region.coversStmt (stmts : List StmtW) (r : Region) (j : Nat) : Bool :=
   let sc := (stmts[j]?.map (·.scope)).getD []
   match r with
   | .module | .record | .generic | .body => true
-  | .afterStmt i b => decide (i < j) && b.isPrefixOf sc
+  | .afterStmt i b => decide (i < j) && b.isPrefixOf sc &&
+      !((valueBlock? stmts i b).any fun v => v.isPrefixOf sc)
   | .inBlock b => b.isPrefixOf sc
   | _ => false
 
