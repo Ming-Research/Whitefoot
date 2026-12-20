@@ -1,3 +1,4 @@
+import Whitefoot.Front
 import Whitefoot.TypeProof.Interface
 import Whitefoot.OpTable
 import Fixtures.Chapter6Testing
@@ -169,5 +170,87 @@ def valueOperand : Program :=
 #guard !externalResults fixtureParams
   { l3Fixture with opResult := fun op targs tys =>
     if op == "imin" then some unscoped else l3Fixture.opResult op targs tys } valueOperand
+
+/-! ## Reading a named constant as a whole value
+
+CONST-2 allows the bare read of a copy struct. CONST-1 evaluates the
+closed argument at instantiation. TYPE-5 compares the argument with the
+parameter and takes the type of an unannotated binder from its initializer.
+Check the source spelling separately from the chapter 6 record view. -/
+
+private def markerSource (arg body : String) : String :=
+  "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n" ++
+  "struct Marker<const n: u64> { size: u8; }\n" ++
+  "const item: Marker<" ++ arg ++ "> = Marker<" ++ arg ++ ">(size: 1_u8);\n" ++
+  "fn inspect(v: Marker<4>) -> r: unit pure { return unit; }\n" ++
+  "fn main() -> status: ExitStatus pure { " ++ body ++ " return exit_status(code: 0_u8); }\n"
+
+#guard ["2 + 2", "4", "5"].all fun arg =>
+  ["inspect(v: item);", "let x = item;"].all fun body =>
+    match Kernel.judgeRecord .source (Kernel.bytesOf (markerSource arg body)) with
+    | .derived .. => true
+    | _ => false
+
+private def sumArg := cOp (.num 2) "+" (.num 2)
+private def fourArg := cTerm (.num 4)
+private def fiveArg := cTerm (.num 5)
+private def itemSite := cat 811 815
+private def inspectCall := callW (here "inspect") (cat 800 816) [("v", rd "item" itemSite)]
+
+private def whole (arg : TyW) (bind : Bool := false) : Program :=
+  constructed
+    [.decl { kind := .struct, name := "Marker", generic := true,
+             header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
+             fields := [{ name := "size", ty := tyP "u8", site := cat 16 20 }], site := cat 10 15 },
+     .decl (constItem "item" (tyN "Marker" [arg])
+       [.construct (here "Marker") [arg] none ["size"], .num 1 "u8"] (cat 30 60)),
+     unitGeneric "inspect" [] 100 [] [{ name := "v", ty := tyN "Marker" [fourArg] }],
+     mainWith [stmt (if bind then .letE "x" (.atom (rd "item" itemSite)) else .call inspectCall)
+       (cat 800 817)]]
+
+private def markerTy (a : Kernel.CArg) : Kernel.Ty := .named (.program bundleModule "Marker") [] [a]
+private def sumTy := markerTy (.op "+" (.lit 2) (.lit 2))
+private def fourTy := markerTy (.lit 4)
+
+-- Check the same comparison at checkArgs and at the program verdict.
+private def mismatch (arg : TyW) (actual : Kernel.Ty) : Bool :=
+  let p := whole arg
+  let matchesFault := fun (r : Rejection) =>
+    r.rule == "TYPE-5" && r.site == itemSite &&
+      r.payload == ["condition 4", fourTy.text, actual.text]
+  match mainScope l3Fixture p, runProbe p with
+  | some sc, .reject r =>
+    let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
+    match (Id.run ((Kernel.resolveCallee cx (some 0) inspectCall).run {})).1 with
+    | some (.source m f d) =>
+      let sig := Kernel.sourceSig cx m f d [] []
+      let check := Kernel.checkArgs cx (some 0) sig.params sig.row inspectCall.args
+      match (Id.run (check.run {})).2.staged with
+      | [(.semantic, fault)] => matchesFault fault && matchesFault r
+      | _ => false
+    | _ => false
+  | _, _ => false
+
+#guard runProbe (whole fourArg) == .accept
+#guard mismatch fiveArg (markerTy (.lit 5))
+#guard mismatch sumArg sumTy
+#guard runProbe (whole sumArg) == .accept
+
+-- valueType_iff identifies the values here. TypeRoot takes AtInstance
+-- of each of those types at the definition of main.
+#guard
+  let p := whole sumArg true
+  match mainScope l3Fixture p with
+  | none => false
+  | some sc =>
+    let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
+    let vs := Kernel.valueTypes cx
+    let roots := vs.map (AtInstance (root key.fn))
+    runProbe p == .accept && externalResults fixtureParams l3Fixture p &&
+      (Kernel.constantScope sc bundleModule "item").any (fun src =>
+        Kernel.elabTy! src none src.d.constTy == sumTy) &&
+      Kernel.namedConstTy sc bundleModule "item" == some sumTy &&
+      boundTo l3Fixture p ("x", some 0, .block []) sumTy && vs.contains sumTy &&
+      roots.contains fourTy && !roots.contains sumTy
 
 end Kernel.Modules.Fixtures.RootValuesProbe
