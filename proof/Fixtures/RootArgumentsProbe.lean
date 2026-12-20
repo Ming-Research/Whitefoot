@@ -189,9 +189,11 @@ private theorem selector : ∃ sel, SelectsByContent sel := by
       cases eq
       exact h.choose_spec
     · contradiction
-  · rintro (_ | ⟨s, r⟩ :: xs)
-    · simp [pick]
-    · have h : ∃ a t, (t, a) ∈ (s, r) :: xs := ⟨r, s, List.mem_cons_self⟩
+  · intro xs
+    cases xs with
+    | nil => simp [pick]
+    | cons x xs =>
+      have h : ∃ a t, (t, a) ∈ x :: xs := ⟨x.2, x.1, List.mem_cons_self⟩
       simp only [pick, dif_pos h, reduceCtorEq]
 
 private theorem recorded (m : ModId) : SourceRecord.interfaceRecorded p m = true := by
@@ -201,7 +203,7 @@ private theorem recorded (m : ModId) : SourceRecord.interfaceRecorded p m = true
       simp only [Program.recordsOf, show p.isBundleModule m = false from rfl,
         Bool.false_eq_true, ↓reduceIte, dir, file]
       rfl
-    simp [SourceRecord.interfaceRecorded, present]
+    exact Bool.or_eq_true_iff.mpr (.inr present)
   · have other : m.interfaceFile ≠ rootMain := fun eq =>
       (by decide : "module.wfm" ≠ "main.wf") (congrArg Prod.snd eq)
     have missing : p.view m.interfaceFile = {} := by
@@ -227,23 +229,29 @@ private theorem formatOK : SourceFormat p := by
 private def typed := p.typed fixtureParams l3Fixture
 private def judgments := chapter6Judgments fixtureParams l3Fixture
 
+private def selectedModules :=
+  match boundUnit typed with
+  | .ok u => u.modules
+  | _ => []
+
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1200000 in
 private theorem passed : ∃ sel u, ModulesPass fixtureParams l3Fixture sel p u := by
-  have clean : (match boundUnit typed with
-      | .ok u => (u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++ judgments) typed)).isEmpty
-      | _ => false) = true := by decide +kernel
-  split at clean <;> try contradiction
+  have unit : selectedModules = [rootMod] := by decide +kernel
+  have five : (tagged (chapter5Judgments fixtureParams) typed rootMod).isEmpty = true := by decide +kernel
+  have six : (tagged judgments typed rootMod).isEmpty = true := by decide +kernel
+  unfold selectedModules at unit
+  split at unit <;> try contradiction
   rename_i u formed
   obtain ⟨sel, selects⟩ := selector
   refine ⟨sel, u, ⟨selects, formed, ?_⟩, formatOK⟩
-  have empty := List.isEmpty_iff.mp clean
+  have empty : tagged (chapter5Judgments fixtureParams ++ judgments) typed rootMod = [] := by
+    unfold tagged
+    rw [List.flatMap_append, List.isEmpty_iff.mp five, List.isEmpty_iff.mp six]
+    rfl
   have nil := (selects.2.2 []).mpr rfl
   change unitVerdicts fixtureParams sel judgments typed u.modules [] = none
-  simp only [unitVerdicts, empty, List.filter_nil, List.append_nil, nil]
-  apply List.findSome?_eq_none_iff.mpr
-  intro m hm
-  rw [List.flatMap_eq_nil_iff.mp empty m hm, List.filter_nil, nil]
+  simp [unitVerdicts, unit, empty, nil]
 
 set_option maxRecDepth 4096 in
 example : ¬ BoundaryConstsQuiet := by
@@ -260,8 +268,15 @@ example : ¬ BoundaryConstsQuiet := by
   have scope : ScopeOf fixtureParams l3Fixture p ref sc := by
     refine ⟨rootMod, by rw [onlyModule]; exact List.mem_singleton_self _, rootMain,
       implementation, ?_, .inl rfl, rfl, rfl⟩
+    have files : p.recordsOf rootMod = [rootIface, rootMain] := by decide +kernel
+    rw [moduleDecls, files]
     exact List.mem_cons_of_mem _ List.mem_cons_self
-  have defined : Defined fixtureParams l3Fixture p ref sc := ⟨rootMod, rootMain, implementation, rfl, rfl⟩
+  have defined : Defined fixtureParams l3Fixture p ref sc := by
+    refine ⟨rootMod, rootMain, implementation, ?_, rfl⟩
+    have impl : p.implRecords rootMod = [rootMain] := by decide +kernel
+    unfold definitionOf
+    rw [impl]
+    rfl
   have bad : constQuestions sb [.lit 0] ≠ [] := by unfold sb; decide +kernel
   exact bad (transfer _ _ sel p u ok clean ref sc sb scope defined rfl [.lit 0] rfl
     (by simp) (by unfold sc; decide +kernel))
