@@ -1,0 +1,32 @@
+# Temporary (item 1606): loops the reservation tests that failed on hosted
+# runners under CPU load, with the fixed guard and with the guard before the
+# fix as a control, and prints one count line per loop. Removed before the full
+# check.
+name: W1606 measure-lock repeated tests
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        guard: [fixed, before]
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Clone the commit
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          git -C repo checkout --quiet "$GITHUB_SHA"
+      - name: The reservation tests in a loop under load
+        working-directory: repo
+        run: bash .github/tmp-measure-lock-loop.sh ${{ matrix.guard }} ${{ matrix.shard }}
