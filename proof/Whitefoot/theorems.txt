@@ -278,6 +278,9 @@ WrittenConstsEvaluate L3 open
 RootArgumentsLiteral L3 open
 RootValuesConcrete L3 open
 RootFieldsConcrete L3 open
+# #1322 TypeProof/RootCycles.lean proves rootCycleTransfer_of from
+# LayoutCyclesBelow, ModuleVerdictSources, GeneratedFinite,
+# ExpandedArguments and LookupByRoleOnly.
 RootCycleTransfer L3 open
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2

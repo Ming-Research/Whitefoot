@@ -495,6 +495,7 @@ import Whitefoot.TypeProof.ConstPaths
 import Whitefoot.TypeProof.ForwardedTokens
 import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.FunctionChecks
+import Whitefoot.TypeProof.RootCycles
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
