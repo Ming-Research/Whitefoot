@@ -7585,9 +7585,9 @@ private def checkIndexAfterSwap (label : String) (n i slot : Nat) (legal : Bool)
       heldFits cells store [] (L.prog.getD 0 {}) "z" (.ref p))
     (true, true, true, occupied, occupied)
   if !occupied then
-    expectEq (label ++ " raw row and successor")
+    expectEq (label ++ " rejected binding supplies no row or frame claim")
       ((run.of "RowEventsAgree").head?, (run.of "FrameAgrees").head?)
-      (some "function 0 node 4", some "function 0 node 5")
+      (none, none)
   if legal then
     expectEq label run.findings []
   else
@@ -7616,11 +7616,15 @@ private def directSliceAfterSwap (hi : Nat := 2) (overwrite : Bool := false) : L
 
 #guard premisesBesideAcceptance directSliceAfterSwap && factsHoldAt directSliceAfterSwap (fun _ => true)
 #guard rangeLenAfter directSliceAfterSwap (0, 1) "z" == some 0
--- With an exact path, the raw run also exposes the failed bound in the
--- resulting frame. The row must already fail the formation check.
-#eval expectEq "literal slice immediately after exchange" (checkRun directSliceAfterSwap).findings
-  [("realizes", "function 0 node 1: what it leaves"), ("RowEventsAgree", "function 0 node 1"),
-    ("FrameAgrees", "function 0 node 2")]
+
+#eval do
+  let L := directSliceAfterSwap
+  let some (m, f, .ok store _ _) := stepAt L (0, 1)
+    | throw (IO.userError "missing literal slice row")
+  let val := ownAt L (0, 1)
+  expectEq "literal slice's raw descriptor and rejected binding"
+    (lenOf cells val m.store f.act (B "a"), lenOf cells val store f.act (B "a"), (checkRun L).findings)
+    (some 2, some 1, [("realizes", "function 0 node 1: what it leaves")])
 
 #eval do
   let L := directSliceAfterSwap 1
