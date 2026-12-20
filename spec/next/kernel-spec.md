@@ -950,7 +950,7 @@ The rejected conditions:
 3. a field suffix that names no field of its base's type, in the semantic stage, at the use;
 4. an expression whose mode or type differs from the pair that its position fixes, in the semantic stage, at that expression, payload the expected and the actual mode and type; where [TYPE-7] rejects a reference binding used as a value, this condition forms no rejection;
 5. a binder list whose count differs from its call's result count, or whose callee declares one result, in the semantic stage, at the call, payload the written count and the callee's results;
-6. a construction whose nominal's arguments are written after the `::` with which a call of a generic function writes its arguments, are absent where the nominal is generic, or differ in count from the nominal's parameters, in the semantic stage, at the construction;
+6. a construction whose nominal's arguments are written after the `::` with which a call of a generic function writes its arguments, are absent where the nominal is generic, or, after expansion [FN-3], differ from the nominal's parameters in count or in kind at any corresponding position, in the semantic stage, at the construction;
 7. a construction where an expression statement or a binder list requires a call, in the semantic stage, at the construction.
 
 Rejection: [TYPE-5] at the failed condition's site, payload the condition and the fields that the condition names.
@@ -1120,9 +1120,10 @@ The rejected conditions, each judged in the semantic stage [DIAG-4]:
 
 1. a written instantiation of a generic function or nominal whose arguments differ from its parameters in count or in kind, a construction's excepted, which [TYPE-5] judges, at the call or the type that writes it;
 2. an argument that its parameter's bound does not admit, a forwarded type parameter being judged by its own bound, at the call or the type that writes the instantiation, payload the parameter, its bound and the argument;
-3. a generic numeric literal whose type parameter has no numeric bound, at the literal, payload its spelling and the parameter's bound.
+3. a generic numeric literal whose type parameter has no numeric bound, at the literal, payload its spelling and the parameter's bound;
+4. a call of a nongeneric ordinary function that supplies generic arguments, at the callee, payload the callee and the written generic arguments in order.
 
-Rejection: [FN-2] at the failed condition's site, payload the condition, the parameter, its kind or bound, and the argument or the literal, with a repair [DIAG-5].
+Rejection: [FN-2] at the failed condition's site, payload the condition and its specified fields. For conditions 1 to 3 the payload identifies the parameter, its kind or bound, and the argument or the literal, and the rejection carries a repair [DIAG-5].
 
 [FN-3] A function parameter of a generic list is one function signature [GRAM-2], an ordered callable signature with its own effect row, requirements and postconditions, and an interface or binding group abbreviates an ordered list of such parameters with type and const parameters, expanded hygienically before instantiation and the IR.
 A function parameter is a compile-time parameter, never a value, field, receiver or implicit argument.
@@ -1147,9 +1148,10 @@ The rejected conditions:
 5. a member with no binding entry, in the semantic stage, at the binding declaration;
 6. a raw function argument that denotes no fully instantiated ordinary function and no in-scope function parameter, in the semantic stage, at the argument;
 7. a cycle of binding expansions, in the semantic stage, at the binding or the application that supplies it, payload the cycle;
-8. an interface header parameter that is a group introduction or a function parameter, in the semantic stage, at that parameter.
+8. an interface header parameter that is a group introduction or a function parameter, in the semantic stage, at that parameter;
+9. a raw function argument or binding entry that supplies further generic arguments to a nongeneric ordinary function, an in-scope function parameter or an already bound member, in the semantic stage, at the argument or entry, payload the resolved target and the additional written arguments in order.
 
-Rejection: [FN-3] at the failed condition's site, payload the condition, the spelling and the origins, with the payload that the condition names.
+Rejection: [FN-3] at the failed condition's site, payload the condition and its specified fields. Conditions 1 to 8 give the spelling and the origins with the payload that the condition names.
 
 [FN-4] Every function argument and binding entry is checked against its instantiated formal signature before it is used, a group's entries at its declaration and a raw argument where it is written, and the supplied function may refine the formal.
 Parameter and result counts, modes and exact types agree in order, and parameter and result binder spellings take no part.
@@ -1177,9 +1179,10 @@ A symbolic template may assume a function parameter's formal contract while its 
 The rejected conditions, each judged in the semantic stage [DIAG-4] at the callee:
 
 1. a qualified member call that names no member of its interface;
-2. a qualified member call whose interface has two in-scope applications and that does not write the full application.
+2. a qualified member call whose interface has two in-scope applications and that does not write the full application;
+3. a call to a function parameter or a bound interface member that supplies further generic arguments to the callee.
 
-Rejection: [FN-5] at the callee, payload the condition, the written application and the in-scope applications of its interface.
+Rejection: [FN-5] at the callee, payload for conditions 1 and 2 the condition, the written application and the in-scope applications of its interface. For condition 3 the payload is the condition, the callee and the additional written generic arguments.
 
 [FN-6] Recursion is permitted, and a program has finitely many instances of its functions and of its nominal types: instantiation is finite by a structural rule over the finite written dependency graph, never by executing compile-time code or by a work, depth or time budget.
 The graph's nodes are the source function and source nominal templates, and its edges are calls, instantiated nominal uses in signatures and fields, function arguments, and calls through function parameters once their written bindings are resolved; group abbreviations are expanded before the graph is judged [FN-3], and every edge keeps its complete type, const and function argument list.
@@ -1354,8 +1357,10 @@ An assignment whose target is a reference variable and whose right-hand side for
 At a control-flow join, the join of a value selection's delivering arms included, a reference variable's target is the union of the path sets its incoming edges may name, and every check on it holds for every member of that set. A loop-carried rebinding may extend its path through itself, and its finite checking description is the loop-header summary below, not an enumeration of runtime path depths.
 For each loop header and reference holder that a structurally continuing body path may rebind, the checker retains one possible-location description per ultimate root, seeded with the entering paths.
 A description is either the finite set of entering static path shapes with opaque captured offsets, or a known prefix R followed by an unknown descendant cover, written `R.**` in this specification only. The cover includes R and all its finite owned descendants; it is not writer syntax. Distinct roots are never dropped.
+When a continuing rebinding adds a root to a holder's description, a static path makes its shape the sole member of that root's entering set for subsequent joins, and a cover with known prefix R becomes `R.**` with the receiving holder's current target identity at this header and an empty relative suffix.
 A contribution joins the description for its root as follows. An incoming static shape already present in the entering set keeps that set; each potentially rebound index, page index or range endpoint has a finite opaque identity distinguished by loop, holder, path and endpoint. Otherwise the join takes the longest common definitely identical prefix of the existing alternatives and the incoming cover and appends `**`. Unequal or nonidentical captured selectors end that common prefix. A summary contains no nested `**`; further descent is absorbed by the cover. Once introduced, a cover's prefix may only shorten. A reset can add a root or shorten an anchor, and does not narrow the settled header.
 Entry and continuing rebinding contributions propagate in source order, through aliases, joins and nested loops, until no header description changes, and every final judgment uses those settled descriptions. There are finitely many roots and headers, the static alternatives of one root can become a cover once, and a cover's finite prefix can only shorten, so the procedure runs to completion without a pass count, timeout or acceptance budget. Validity and writability meet over all entering and executable backedges, with owner-distinct header dependencies solved simultaneously; an invalid alternative is never discarded because its path is covered. This is an ownership analysis, not an iteration of the state's facts [STATE-1] or an inferred loop invariant.
+A reference variable is not valid at a loop header where the locations its continuing backedges contributed to its settled description include one rooted at a local binding that is not live there.
 A summarized description separately retains the referent type, every readonly restriction crossed at formation, and the identity of its current selected target. Each rebound header holder has a distinct target identity for the arbitrary iteration. Straight-line aliases snapshot that target, and checked projections retain their finite relative suffix. Equal covers alone establish neither equal nor disjoint targets. A formation must still check every newly written payload selection, index, range and other partial operation; a cover provides no refinement or numeric fact. Loop exits retain their path-specific post-event state rather than restoring the entering target.
 There is no permission marker on a reference; whether a callee may write through a reference parameter is stated by its effect row [EFF-1].
 A reference formed to a reference variable is the rejection, since the variable names a path and is not storage.
@@ -1515,7 +1520,7 @@ A fact written plainly holds of every application.
 A fact after "when C:", C being over interval endpoints, is published only when C holds at the step.
 A fact after "when G:", G being over operand values, is the clause that the fact holds where G holds: it is published at the step, and the derivation judges G wherever the clause is read [DER-1].
 A fact "for each integer j >= 0" is a family, which the derivation instantiates at each j that a literal of the problem compares the fact's value with [DER-1].
-A fact holds from its step on [STATE-1], and at a point whose state is contradictory a row publishes nothing, every relation being derivable there already.
+A fact holds from its step on [STATE-1], and at a point whose facts are contradictory by the theory step of the one derivation [DER-1] with no branch split a row publishes nothing, every relation being derivable there already.
 The corner hull of an expression is the least and greatest of its values at every combination of interval endpoints, published as lo <= r and r <= hi, each limited to the range of the Result type, as an interval [lo, hi] in a cell is; where a cell says that x is split, x's interval is first divided into its negative part and its nonnegative part, a divisor's nonnegative part starting at one, and the hull is taken over the nonempty parts.
 Each corner hull is exact for its expression, which is monotone in each operand while the others are fixed, and each bit row's bounds hold for nonnegative operands, whose two's-complement bits are their binary digits.
 When every operand's interval is one value, the hull of an integer result is the row's value at those values.

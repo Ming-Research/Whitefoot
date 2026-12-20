@@ -59,7 +59,7 @@ inductive Enters : NameScope → Point → Site → List TyW → DeclView → Pr
       Enters src none (b.sitesAt 0 0 b.site).argument items d → Enters sc pt s ws d
   | entry (sc pt s ws r) (b : DeclView) (src) (e : Modules.BindEntry) (d) :
       SelectsBinding sc pt s ws r b src → e ∈ b.entries →
-      Enters src none e.site e.targs d → Enters sc pt s ws d
+      Enters src none e.site (e.qualifier ++ e.targs) d → Enters sc pt s ws d
 
 def ClosedBindings (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
   ∀ b, Enters sc pt s ws b → b.header.generics = []
