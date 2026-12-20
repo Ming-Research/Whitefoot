@@ -29,6 +29,13 @@ The trials are selected combined-library controls from the
 restores in one job. Keep those controls separate from routine builds.
 The split-library readings are historical examples and include failures.
 Only an exit of zero for the individual command supplies a budget sample.
+For the regular jobs, the last columns give coverage seconds and exit,
+the proof job's result, restored source, number of distinct modules
+reported built in the build stage, checkout and whether Lake linked
+the coverage executable. Count `Built NAME (` lines, without targets
+that have a colon, between the build's START and END. A failed job can
+have partial counts. The trials lack this extra set of columns.
+The time of an entire job includes the other checks and setup.
 
 ## Where the two slow commands stopped
 
@@ -46,9 +53,10 @@ Neither job reached the theorem or syntax executable. The engine's
 millisecond readings give (9908 + 8704) / 2 for syntax and
 (9915 + 8788) / 2 for theorems, 9306 and 9351 whole milliseconds.
 
-The two sources are work edits beyond their respective main bases
-`9659a5b33` and `0ab6371f2`. The former added ScopeTypes on the work
-branch. Neither file changed in the main diff from `3cd2a79f1` to
+At 15:25:24 UTC on December 19 these were the only two such fast
+readings from that base onward. Both are work edits beyond their
+respective main bases `9659a5b33` and `0ab6371f2`. The first work
+added ScopeTypes. Neither file changed in the main diff from `3cd2a79f1` to
 `9659a5b33`. On the first parent's base, the same work and cache key
 in [50501113163](https://github.com/Ming-Research/Whitefoot/actions/runs/50501113163/job/155824463413)
 failed earlier in SelectedItems. Its 1.18 s per command is also a failed
@@ -65,6 +73,33 @@ would lose results, and running a previously cached executable could
 check the wrong source. The combined library also retries failed
 dependencies, as [50584769970](https://github.com/Ming-Research/Whitefoot/actions/runs/50584769970/job/156085508425)
 shows for OwnProofs.Common.
+
+Correcting the path premise at 1719 in `7e36e307a` removed the failure
+in [50503791733](https://github.com/Ming-Research/Whitefoot/actions/runs/50503791733/job/155832705549).
+Correcting both StepWalk calls in `47c2541b2` exposed MemberOtherSteps
+in [50504937575](https://github.com/Ming-Research/Whitefoot/actions/runs/50504937575/job/155836292657).
+After the latter correction, `06d764de5` passed
+[50505427958](https://github.com/Ming-Research/Whitefoot/actions/runs/50505427958/job/155837789574).
+These checks verify the failure sites, on different CPUs. The later
+7763 run 50507917681 of the second work passed both stages in 3.49 and
+4.62 s. The two formal jobs on the exact parent and merge, 50499496771
+and 50500736962, passed both stages on different CPUs.
+
+The same distinction explains the two fast theorem readings at the
+`a87fa6c53` boundary on 9V45. In 50585235399 Lake retried BindingReports
+and TypeInterface (11 s for the latter), and in 50586672629 it retried
+SecondCase (3.1 s). Each build and each theorem command exited 1.
+Earlier 9V45 run 50579373377 repeated CallSteps (11 s) and 7763 run
+50584790308 repeated ConstSources (28 s). These are actual costs of
+failed attempts. A successful stage of the same job still counts.
+
+For cases, in 50480003729 the long loop
+`inv1-pos-break-free-inner-continue-outer` accounted for 49.179 of
+55.17 s on 8573C before `80de6beda`. The [same-source control](lean-headroom.md#row-preparation)
+measured the saving from preparing rows without cutting iterations or
+changing the 91 records. On the combined library 50586365879 on 8573C
+spent 25.959 of 30.27 s in this case. The latter two builds are not
+a controlled pair.
 
 ## Comparing absolute limits on the time estimate
 
