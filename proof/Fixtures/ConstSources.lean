@@ -2378,9 +2378,34 @@ private def twoLets : List StmtW :=
   [stmt (.letE "v" (.atom (lit "1" "u8" ⟨rootMain, 36, 40⟩))) ⟨rootMain, 32, 40⟩,
    stmt (.letE "v" (.atom (lit "2" "u8" ⟨rootMain, 45, 49⟩))) ⟨rootMain, 41, 50⟩]
 
-private def shownReports (p : Program) : List (String × String × String × List String) :=
-  ((VerdictInputs.reports fixtureParams l3Fixture p).getD []).map fun (x : Stage × Rejection) =>
-    (reprStr x.1, x.2.rule, reprStr x.2.site, x.2.payload)
+/-- `main.wf` defines `fn h<G, interface I: G<m>>(x: G<m>) -> r: unit pure
+{ return unit; }`, which `module.wfm` does not declare, beside
+`module.wfm`'s `public interface G<const k: u64> {}`. -/
+private def privateShadow : Program × DeclView :=
+  let m : TyW := [.const { left := .name "m" }]
+  let intro : Generic := { name := "I", kind := "interface", group := some (here "G"), binders := ["m"] }
+  let ret := stmt (.ret [.atom (lit "unit" "" ⟨rootMain, 52, 56⟩)]) ⟨rootMain, 51, 57⟩
+  let h : DeclView := { fnDef "h" rootMain 10 30 [ret]
+    (pureSig [{ name := "G" }, intro] [{ name := "x", ty := tyN "G" [m] }] unitResult) with generic := true }
+  let g : DeclView := { ifaceView "G" [] ⟨rootIface, 116, 128⟩ [{ name := "k", kind := "const", ty := tyP "u64" }] with isPublic := true }
+  (moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
+    [(rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++ [.decl h, .decl (mainView [exitWith "0" ⟨rootMain, 80, 110⟩] ⟨rootMain, 70, 79⟩)] }),
+     (rootIface, { items := (rootInterface rootIface).items ++ [.decl g] })], h)
+
+private def definitionProbes : List (String × Program × DeclView) :=
+  [("definition shadows", definitionOf "T" "G"), ("both shadow", definitionOf "G" "G"),
+   ("neither", definitionOf "T" "T"), ("definition redeclares", definitionOf "T" "T" false twoLets),
+   ("applied, definition shadows", definitionOf "T" "G" true), ("applied, neither", definitionOf "T" "T" true),
+   ("private, shadows", privateShadow)]
+
+/-- A report's stage, rule, file, start and condition. -/
+private abbrev Shown := String × String × String × Nat × Option String
+
+private def shownReport (x : Stage × Rejection) : Shown :=
+  (reprStr x.1, x.2.rule, x.2.site.file.2, x.2.site.start, x.2.payload.head?)
+
+private def row (stage rule file : String) (start : Nat) (cond : String) : Shown :=
+  (s!"Kernel.Modules.Stage.{stage}", rule, file, start, some cond)
 
 private def roles (pd : Program × DeclView) : Option String × Bool :=
   let (p, d) := pd
@@ -2388,13 +2413,32 @@ private def roles (pd : Program × DeclView) : Option String × Bool :=
   ((Kernel.lookup sc (Kernel.typeNameUse (here "G") none d.site)).toOption.map Kernel.Found.key,
     (Kernel.groupTarget sc none d.site (here "G")).isSome)
 
+-- In every probe the interface `G` is a group target of the definition's
+-- scope. Where the definition's own generic is also spelled `G`, the type
+-- name lookup finds that generic.
+#guard definitionProbes.all fun (_, pd) => VerdictInputs.sourceRecords pd.1
+#guard definitionProbes.map (fun (_, pd) => ((roles pd).1.isSome, (roles pd).2)) ==
+  [(true, true), (true, true), (false, true), (false, true), (true, true), (false, true), (true, true)]
+
+-- TYPE-6 judges the locals of a function definition, a declared one's
+-- included: a generic that shadows the interface is refused by condition 5
+-- in either record, and a second `let v` in one block by condition 4.
+private def definitionReports : List (List Shown) :=
+  [[row "inventory" "TYPE-6" "main.wf" 10 "condition 5", row "semantic" "FN-3" "main.wf" 10 "condition 3"],
+   [row "inventory" "TYPE-6" "module.wfm" 130 "condition 5", row "inventory" "TYPE-6" "main.wf" 10 "condition 5",
+    row "semantic" "FN-3" "module.wfm" 130 "condition 3", row "semantic" "FN-3" "main.wf" 10 "condition 3"],
+   [],
+   [row "inventory" "TYPE-6" "main.wf" 41 "condition 4"],
+   [row "interfaceCorrespondence" "MOD-15" "main.wf" 10 "parameter 1",
+    row "inventory" "TYPE-6" "main.wf" 10 "condition 5", row "semantic" "FN-2" "module.wfm" 130 "condition 1"],
+   [row "semantic" "FN-2" "module.wfm" 130 "condition 1", row "semantic" "FN-2" "main.wf" 10 "condition 1"],
+   [row "inventory" "TYPE-6" "main.wf" 10 "condition 5"]]
+
 #eval show IO Unit from do
-  let probes := [("definition shadows", definitionOf "T" "G"), ("both shadow", definitionOf "G" "G"),
-    ("neither", definitionOf "T" "T"), ("definition redeclares", definitionOf "T" "T" false twoLets),
-    ("applied, definition shadows", definitionOf "T" "G" true), ("applied, neither", definitionOf "T" "T" true)]
-  let shown := probes.map fun (name, pd) =>
-    (name, VerdictInputs.sourceRecords pd.1, VerdictInputs.judgedClean pd.1, shownReports pd.1, roles pd)
-  throw (IO.userError (toString shown))
+  let shown := definitionProbes.map fun (name, pd) =>
+    (name, ((VerdictInputs.reports fixtureParams l3Fixture pd.1).getD []).map shownReport)
+  unless shown.map (·.2) == definitionReports do
+    throw (IO.userError (toString shown))
 
 /-- `fn f<T, const k: u64>() -> r: unit pure` called as `f::<Run<u8>, 3>()`,
 or `struct Wrap<T, const k: u64> { v: u8 }` constructed as
