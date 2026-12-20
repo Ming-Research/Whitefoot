@@ -1,0 +1,112 @@
+import Whitefoot.TypeProof.ArgumentStream
+import Whitefoot.TypeProof.ArgumentTraces
+
+/-! # Children of a type argument
+
+An ordinary type token can elaborate to a type containing a run even
+though no Argument represents that type. Keep its successful type reading
+until its enclosing position has been checked. At a type parameter, FN-2
+alone excludes such a child, since it contributes one position. -/
+
+namespace Kernel.L3.ArgumentExpansion
+
+open Modules (TyW WTok Site)
+variable {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW} {w : TyW}
+
+/-- The second alternative is confined to ordinary type names. It
+carries a positive reading, not a default value on an elaboration error. -/
+def ItemResult (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : Prop :=
+  (∃ xs, Tracked sc pt s [w] xs) ∨
+  ∃ q k rest t, w = WTok.name q k :: rest ∧ groupTarget sc pt s q = none ∧
+    elabTy sc pt s w = .ok t ∧ noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t ≠ []
+
+def Children (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
+  ∀ w ∈ ws, ItemResult sc pt s w
+
+theorem Children.placed (each : Children sc pt s ws)
+    (valid : ∀ w ∈ ws, ∀ t, elabTy sc pt s w = .ok t →
+      noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t = []) :
+    ∃ xs, Tracked sc pt s ws xs := by
+  induction ws with
+  | nil => exact ⟨[], .nil ..⟩
+  | cons w ws ih =>
+    obtain ⟨ys, more⟩ := ih (fun v h => each v (List.mem_cons_of_mem _ h))
+      (fun v h => valid v (List.mem_cons_of_mem _ h))
+    rcases each w List.mem_cons_self with ⟨xs, first⟩ | ⟨_, _, _, t, _, _, ok, bad⟩
+    · exact ⟨_, first.cons more⟩
+    · exact (bad (valid w List.mem_cons_self t ok)).elim
+
+/-- The ordinary type branch of expandItemAt leaves the binding
+memo intact. Reinsert these items around the other arguments, which
+must still share their original memo, including across a skipped type. -/
+private theorem Children.stream (each : Children sc pt s ws) (site : Site) :
+    ∃ vs xs, Tracked sc pt s vs xs ∧
+      ∀ m ys, Scope.fromMemo sc pt site m vs = some ys →
+        ∃ zs, Scope.fromMemo sc pt site m ws = some zs ∧ (zs = [] → vs = ws) := by
+  induction ws with
+  | nil => exact ⟨[], [], .nil .., fun _ ys ok => ⟨ys, ok, fun _ => rfl⟩⟩
+  | cons w ws ih =>
+    obtain ⟨vs, xs, more, insert⟩ := ih (fun v hv => each v (List.mem_cons_of_mem _ hv))
+    rcases each w List.mem_cons_self with ⟨bs, head⟩ | ⟨q, k, rest, t, rfl, plain, ok, _⟩
+    · refine ⟨w :: vs, bs ++ xs, head.cons more, ?_⟩
+      intro m ys read
+      obtain ⟨front, next, tail, first, later, rfl⟩ := Scope.splitExpansion read
+      obtain ⟨zs, result, empty⟩ := insert next tail later
+      refine ⟨front ++ zs, ?_, fun zero =>
+        congrArg (List.cons w) (empty (List.append_eq_nil_iff.mp zero).2)⟩
+      rw [Scope.fromCons first, result]
+      rfl
+    · refine ⟨vs, xs, more, ?_⟩
+      intro m ys read
+      obtain ⟨zs, result, _⟩ := insert m ys read
+      have group : groupTarget sc pt site q = none := plain
+      have step : (expandItemAt (declCount sc.p + 1) sc pt site (.name q k :: rest)).run m =
+          (.ok [.ty t], m) := by
+        simp only [expandItemAt, group, read_at ok site]
+        rfl
+      refine ⟨.ty t :: zs, ?_, by simp⟩
+      rw [Scope.fromCons step, result]
+      rfl
+
+/-- The named projection law is used only on a list that already
+has a derivation. Every reinserted item would make the result nonempty. -/
+theorem Children.project (each : Children sc pt s ws) (encoding : ArgumentEncoding)
+    (site : Site) :
+    ∃ as, (expandArgs sc pt site ws).1 = some as ∧ (as = [] → Tracked sc pt s ws []) := by
+  obtain ⟨_, law⟩ := encoding
+  obtain ⟨vs, xs, tr, insert⟩ := each.stream site
+  obtain ⟨ys, ok, _⟩ := law.expandedKinds (expansion_at tr.read site)
+  obtain ⟨as, success, all⟩ := insert [] ys (congrArg Prod.fst ok)
+  refine ⟨as, success, ?_⟩
+  intro zero
+  subst as
+  have same := all rfl
+  subst vs
+  obtain ⟨args, actual, kinds⟩ := law.expandedKinds (expansion_at tr.read site)
+  change (expandArgs sc pt site ws).1 = some [] at success
+  rw [actual] at success
+  have empty : args = [] := Option.some.inj success
+  subst args
+  have noArgs : xs = [] := by simpa using kinds.symm
+  subst xs
+  exact tr
+
+/-- An atomic type name may have written arguments, including
+zero-width groups. Recover their entire list at the original site. -/
+theorem Head.atomic {root : Nat} {pre rest tail : TyW} {q : Modules.Path} {t : Ty}
+    {a : Argument} (o : Head sc pt s root pre q ws.length rest)
+    (h : Clean sc) (names : ArgumentNamesResolved sc) (encoding : ArgumentEncoding)
+    (plain : groupTarget sc pt s q = none)
+    (take : takeItems (rest.length + 1) ws.length rest = some (ws, tail))
+    (children : Children sc pt s ws)
+    (elaborated : elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok t)
+    (atom : ∀ d ts cs, t ≠ .named d ts cs) (part : typePart a = some t) :
+    Tracked sc pt s ws [] := by
+  obtain ⟨found, args, lookupOk, rfl⟩ := elabTy_name elaborated
+  obtain ⟨_, noFault⟩ := o.ordinary h names plain take
+  let site := (sc.d.sitesAt root pre.length s).argument
+  have resolved : lookup sc (typeNameUse q pt site) = .ok found := lookupOk
+  obtain ⟨as, success, empty⟩ := children.project encoding site
+  exact empty (emptyKinds (args := args) resolved atom part success noFault)
+
+end Kernel.L3.ArgumentExpansion
