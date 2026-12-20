@@ -1442,7 +1442,9 @@ private theorem field_at_except {ex : List Path} {ts : List Ty} {ps : Parts} {k 
       simp only [Nat.add_zero] at kept ⊢
       cases ps with
       | nil => simp [partsFitF] at hf
-      | vacant r => simp [partsFitF, kept] at hf
+      | vacant r =>
+        have nm : [] ∉ pathsUnder ex k := fun mem => by simp [List.contains_iff_mem.mpr mem] at kept
+        simp [partsFitF, nm] at hf
       | full w r =>
         simp only [partsFitF, kept, Bool.false_or, Bool.and_eq_true] at hf
         exact ⟨w, rfl, hf.1⟩
@@ -1810,7 +1812,7 @@ private theorem slotOfFit {j : Nat} : ∀ (l : Path) {q : Place} {t : Ty} {n : N
               (List.prefix_refl _)
         simpa [Place.below] using
           occupied_slot_except hb get (storage_fit_except fit top el).1 kept (by simpa using hw)
-      | _ => simp [fitsF, top, hp, hh] at fit
+      | _ => simp [fitsF, hp, hh, show ([] : Path) ∉ ex from fun mem => free [] mem ⟨_, rfl⟩] at fit
   | i :: rest, q, t, n, v, ex, get, fit, free, addr, route, base, read => by
     have top : ex.contains [] = false :=
       Bool.eq_false_iff.mpr fun mem => free [] (List.contains_iff_mem.mp mem) ⟨_, rfl⟩
@@ -1885,7 +1887,7 @@ private theorem slotOfFit {j : Nat} : ∀ (l : Path) {q : Place} {t : Ty} {n : N
               have result := slotOfFit tail child fw sub (CallFill.descend addr step) route
                 (by simpa [Place.below] using base) deeper
               simpa [Place.below] using result
-      | _ => simp [fitsF, top, hp, hh] at fit
+      | _ => simp [fitsF, hp, hh, show ([] : Path) ∉ ex from fun mem => free [] mem ⟨_, rfl⟩] at fit
 
 /-- A captured place may end at an unexamined slot. All earlier slots
 hold parents of the place. The last one needs either a read or the
@@ -8203,7 +8205,7 @@ private theorem RowContext.entryUpdateSlot (d : RowContext C P Ty) (seq : d.R.pr
       dest ∈ x.places → before.get? dest = some (.owned old) → ∀ act y u, dest.root = .binding act y →
       RowEdit.addressTy d.R.tc before (d.R.rootTy d.st.frames before) dest = some u →
       slotFilled d.R.tc before (d.R.rootTy d.st.frames before) dest = true := by
-  intro name x proot lookup mem _ act y _ droot
+  intro name x proot lookup mem _ act y _ droot _
   obtain ⟨acc, _, _, same, _⟩ := CallAccess.targetAt (r := d.toRowRun) (split_last last) cut
   have roots := ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 acc).1 name
   rw [same, lookup] at roots
@@ -8252,7 +8254,7 @@ private theorem RowContext.holderUpdateSlot (d : RowContext C P Ty) (seq : d.R.p
       dest ∈ x.places → before.get? dest = some (.owned old) → ∀ act y u, dest.root = .binding act y →
       RowEdit.addressTy d.R.tc before (d.R.rootTy d.st.frames before) dest = some u →
       slotFilled d.R.tc before (d.R.rootTy d.st.frames before) dest = true := by
-  intro g mem valid _ x lookup inSel _ act y _ droot
+  intro g mem valid _ x lookup inSel _ act y _ droot _
   have mem' : g ∈ (d.captures d.node.evs.dropLast).input.holders := by
     rw [(d.toRowRun.capturePositions _).2.2.1]
     exact mem
