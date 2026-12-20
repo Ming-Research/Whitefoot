@@ -558,6 +558,6 @@ L4's `RowEditShares` takes the selection of the access's own location in the sto
 - rejected: an agent proposed proving that selection inside `RowEditShares` by induction on the access's place in its event; the owner rejected it, because the statement receives the correspondence facts of one access only and cannot prove facts about earlier accesses.
 
 ### decision row-edit-takes-the-root-types-after-an-access-as-a-premise
-For writes and consumptions, L4's `RowEditShares` takes equal stack root types and protects the running frame's atomic binders; the node induction handles an atomic begin's write separately.
+L4's `RowEditShares` takes equal stack root types for edits and derives atomic binder protection from each access; the node induction handles the binder write at atomic begin.
 - rejected: an agent proposed deriving root type equality inside `RowEditShares` from `FramesDistinct`; the architect rejected it for the owner, because proving it needs a new invariant about atomic binders before begin and in other frames, and that invariant needs its own item.
 - rejected: an agent proposed concluding the witness under the root types before the access; the architect rejected it for the owner, because the next access starts from the root types after it, so the induction would transport them itself and the premise states the same obligation at the statement.

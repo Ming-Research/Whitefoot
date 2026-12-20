@@ -975,7 +975,8 @@ private theorem binding_user_name {e : Ev Ty} {name : String} (ev : e ∈ d.node
     List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode, List.mem_flatMap.mpr ⟨e, ev, inNames⟩⟩
   simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 name (List.mem_append.mpr (.inr h))
 
-private theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
+/-- The program's atomic binders are distinct from the references bound by any event. -/
+theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : name ∉ d.b.atomicBinders := by
   have form := d.reached.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form

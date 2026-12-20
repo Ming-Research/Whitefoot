@@ -4716,12 +4716,17 @@ edit, `stackRootTy` can change at an atomic state: it looks up the state's
 declared type through a binder of a frame that holds it. An atomic begin
 installs such a binder, and a write to a binder of another frame would also
 affect the lookup if the frames shared an activation. The access theorem
-has neither activation uniqueness nor facts about the binders that an
-earlier iteration or another frame left. For writes and consumptions it
-takes the equality of the two root-type maps and protects the running
-activation's atomic binders. #1334 supplies both facts for those edits with
-`FramesDistinct` and handles the atomic begin's write using the binder's
-scope. `FramesDistinct` follows from `waitingStackOrder` (#1146).
+takes equality of the root-type maps for writes and consumptions. It
+proves that a covered edit leaves the running activation's atomic binders
+untouched. A typed address starts from an owned binding or another kind of
+root. A whole-binding edit in the theorem installs a reference bound by the
+event, writes an own-mode declaration, or writes a machine temporary.
+Program formation keeps reference bindings separate from atomic binders,
+and every atomic binder has a reference declaration. #1334 uses this
+protection with `FramesDistinct` to establish root type equality. It handles
+the write that installs an atomic binder using its scope. The handle and
+path reads of that begin stay in the access theorem. `FramesDistinct`
+follows from `waitingStackOrder` (#1146).
 
 `proof/Whitefoot/OwnProofs/RowEditAccess.lean` proves what does not depend on
 the premises: the tests `keepsTests` of a write, a marked take and a
@@ -4748,9 +4753,10 @@ declaration. `RowEditShares.lean` turns those answers and the selection
 premise (`CompareAt` asks the access's own location to select its place) into
 the tests `keepsTests` reads (`Apart`, `tests_of`), the descriptor words an
 access leaves (`slotWordsKept`), the bindings it leaves (`bindingsKept`) and
-its classification (`classified`), a typed address or a whole binding of a
-name that is a bound reference, an atomic binder, an own-mode declaration or
-an undeclared name that is no entry name. It then applies
+its classification (`classified`), a typed address or a whole binding.
+The whole-binding certificate identifies an atomic binder write by the
+begin event that installs it. The access theorem covers the reads of that
+event. It then applies
 `RowEdit.rowEditWalk`. The pop clause is `pop_survives`. The proof uses no
 post-edit validity, no equality of descriptors, no `RowInvalidationSound` and
 no induction over nodes.

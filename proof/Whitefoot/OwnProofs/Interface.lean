@@ -1938,12 +1938,12 @@ each earlier access:
   so the second target still selects the address saved by its read.
 
 Reads, including reads of atomic binders, preserve the store and hence its
-declared root types. For writes and consumptions the second premise keeps
-those types equal and protects the running activation's atomic binders.
+declared root types. For writes and consumptions the row induction (#1334)
+supplies root type equality using `FramesDistinct` and the protection of the
+running activation's atomic binders proved from the matched event and access.
 `stackRootTy` reads the type of an atomic statement's state from the binders
-that hold it. An atomic begin writes its binder and can change this lookup.
-The row induction (#1334) uses `FramesDistinct` and protection of the binders
-to prove the premise for other edits, and handles the begin's write separately. -/
+that hold it. The row induction handles the write that installs an atomic
+binder separately because it can change that lookup. -/
 def RowEditShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
@@ -1956,8 +1956,8 @@ def RowEditShares : Prop :=
     CompareAt d.context val d.m.store x.before d.f.act →
     (∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧ l.selectsUnder d.R.tc val x.before d.f.act G y ∧
       x.access.place ∈ y.places) →
-    (x.access.kind ≠ .read → d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
-      ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n) →
+    (x.access.kind ≠ .read → d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before) →
+    (∀ n p guard, e = .atomicBegin n p guard → x.access.kind = .read) →
     targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →
     h ∈ a.holders → h ∈ (evStep d.context a e).1.holders → h.invalid = none → h.name ∉ e.boundRefs →
     w.Witness d.R.tc val d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h →
@@ -1967,11 +1967,10 @@ def RowEditShares : Prop :=
     w.Witness d.R.tc val d.f.act G x.after (d.R.rootTy d.st.frames x.after) d.b h
 
 /-- The two accesses of an end take that write a place of the window: its
-consumption of the last slot and its length write, under the same premises as
-`RowEditShares`. `CompareAt` separates the consumed slot from the surviving
-holder's selections. The length write additionally needs to exclude storage
-steps of the holder's location at the window, including a step selecting an
-empty range. A step ending in `next` or `free` is apart from the filled slots
+consumption of the last slot and its length write. `CompareAt` separates the
+consumed slot from the surviving holder's selections. The length write needs
+to exclude storage steps of the holder's location at the window, including
+a step selecting an empty range. A step ending in `next` or `free` is apart from the filled slots
 but [TYPE-10] rejects its formation. A positive `apart` answer used for an
 empty range needs the comparison at the enclosing window and the holder's
 range base. Separation from the filled slots alone only protects against the

@@ -462,6 +462,11 @@ theorem allRead_resolveAccesses (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     · exact ((allRead_wordRead _ _ _).append (allRead_wordRead _ _ _)).append (allRead_wordRead _ _ _)
     · exact AllRead.nil
 
+/-- What can supply the destination of a whole-binding write. -/
+def BindingWrite (b : Body Ty) (e : Ev Ty) (y : String) : Prop :=
+  y ∈ e.boundRefs ∨ (∃ p guard, e = .atomicBegin y p guard) ∨
+  (∃ t, b.decl? y = some (t, .own)) ∨ (b.decl? y = none ∧ isEntryName y = false)
+
 /-- What an access of an event owes a reference that survives it. -/
 def AnswersIn (c : Ctx Ty) (e : Ev Ty) (sa : SAccess Ty) (l' : Loc Ty)
     (evs : List (InvEv (Loc Ty) String)) : Prop :=
@@ -476,9 +481,7 @@ def AnswersIn (c : Ctx Ty) (e : Ev Ty) (sa : SAccess Ty) (l' : Loc Ty)
     InvEv.consume l' ∈ evs ∨
     ∃ (y : String) (p : RPlace Ty), sa.place = some p ∧ ownRoot c p = some y ∧ l' = Loc.path p ∧
       InvEv.consume (Loc.path (wholeOf y)) ∈ evs) ∧
-  (sa.kind ≠ .read → ∀ y, sa.place = none → l' = bindingLoc y →
-    y ∈ e.boundRefs ∨ y ∈ c.body.atomicBinders ∨
-    (∃ t, c.body.decl? y = some (t, .own)) ∨ (c.body.decl? y = none ∧ isEntryName y = false)) ∧
+  (sa.kind ≠ .read → ∀ y, sa.place = none → l' = bindingLoc y → BindingWrite c.body e y) ∧
   (sa.kind = .write → ∀ p, sa.place = some p → ∀ i, p.steps.getLast? ≠ some (.measure i))
 
 theorem AnswersIn.of_read {c : Ctx Ty} {e : Ev Ty} {sa : SAccess Ty} {l' : Loc Ty}
@@ -541,8 +544,7 @@ theorem prim_binder {c : Ctx Ty} {y : String} (h : Prim c (wholeOf y)) :
 /-- The write of a whole binding of the event, whose effect was `evs`. -/
 theorem binder_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {y : String}
     {evs : List (InvEv (Loc Ty) String)} (info : WriteInfo c a (wholeOf y) evs)
-    (kind : y ∈ e.boundRefs ∨ y ∈ c.body.atomicBinders ∨
-      (∃ t, c.body.decl? y = some (t, .own)) ∨ (c.body.decl? y = none ∧ isEntryName y = false)) :
+    (kind : BindingWrite c.body e y) :
     ∀ sa : SAccess Ty, sa = ⟨.write, [bindingLoc y], false, none⟩ →
       ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   intro sa hsa l' hl'
@@ -569,8 +571,7 @@ theorem binder_cert {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {y : String}
 theorem untyped_binder_cert {c : Ctx Ty} {e : Ev Ty} {y : String}
     {evs : List (InvEv (Loc Ty) String)}
     (nonown : ∀ t, c.body.decl? y ≠ some (t, .own))
-    (kind : y ∈ e.boundRefs ∨ y ∈ c.body.atomicBinders ∨
-      (∃ t, c.body.decl? y = some (t, .own)) ∨ (c.body.decl? y = none ∧ isEntryName y = false)) :
+    (kind : BindingWrite c.body e y) :
     ∀ sa : SAccess Ty, sa = ⟨.write, [bindingLoc y], false, none⟩ →
       ∀ l' ∈ sa.locs, AnswersIn c e sa l' evs := by
   intro sa hsa l' hl'
@@ -1190,7 +1191,7 @@ theorem cert_atomicBegin (c : Ctx Ty) (a : AState Ty) (k : Nat) (x : String) (h 
   · exact .of_read rfl
   · obtain ⟨t, hd⟩ := facts.begin x h g rfl
     exact untyped_binder_cert (fun t' h' => by rw [hd] at h'; cases h')
-      (Or.inr (Or.inl (facts.beginMem x h g rfl))) _ rfl l' hl'
+      (Or.inr (Or.inl ⟨h, g, rfl⟩)) _ rfl l' hl'
 
 /-- Every event but a window operation and a transfer. -/
 theorem ev_cert (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty) (facts : EvFacts c a e)

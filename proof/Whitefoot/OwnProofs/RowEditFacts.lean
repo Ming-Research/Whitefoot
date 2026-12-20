@@ -26,7 +26,6 @@ structure EvFacts (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) : Prop where
   machine : ∀ x, machineName x = true → c.body.decl? x = none
   refs : ∀ x ∈ e.boundRefs, ∃ t, c.body.decl? x = some (t, .ref)
   begin : ∀ x h g, e = .atomicBegin x h g → ∃ t, c.body.decl? x = some (t, .ref)
-  beginMem : ∀ x h g, e = .atomicBegin x h g → x ∈ c.body.atomicBinders
   keptAssign : ∀ p s, e = .assign p s → Kept c a p
   keptUpdate : ∀ p f args ws, e = .update p f args ws → Kept c a p
   keptSwap : ∀ p q, e = .swap p q → Kept c a p ∧ Kept c a q
@@ -69,7 +68,7 @@ theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
   unfold measuresKept at hmeasures
   have chk := RowOwners.evs_check _ hmeasures d.body d.atNode ins h
   dsimp only at chk
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp only [nodeFormed, Bool.and_eq_true] at hnode
     have all := List.all_eq_true.mp hnode.1.1.1.2 e he
     exact fun x hx => List.all_eq_true.mp all x hx
@@ -96,9 +95,6 @@ theorem ev_facts (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     have typed := (callsTyped_at htyped d.body hn he).1
     simp only [evTyped] at typed
     split at typed <;> first | contradiction | exact ⟨_, ‹_›⟩
-  · intro x hh g eq
-    subst eq
-    exact List.mem_flatMap.mpr ⟨d.node, hn, List.mem_filterMap.mpr ⟨_, he, rfl⟩⟩
   · intro p s eq
     subst eq
     dsimp only at chk
