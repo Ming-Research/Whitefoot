@@ -1989,6 +1989,10 @@ private def groupHead : Program :=
 #guard !(slotsOf fixtureParams l3Fixture groupHead "Holder").isEmpty
 #guard !VerdictInputs.judgedClean groupHead
 
+#eval show IO Unit from do
+  let rs := (VerdictInputs.reports fixtureParams l3Fixture groupHead).getD []
+  throw (IO.userError (toString (rs.map fun (stage, r) => (reprStr stage, r.rule, r.payload))))
+
 -- The head of the field is an application of the root, though its
 -- derivation (`Expands.group`) holds none of its items.
 example : ConstApplication
