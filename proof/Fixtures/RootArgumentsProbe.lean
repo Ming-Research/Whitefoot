@@ -188,15 +188,20 @@ They are outside `SourceFormat`: GRAM-2's `fn_decl` has no members, and
 #guard SourceRecord.kindShape (declaration []) && SourceRecord.kindShape implementation
 
 -- Other forms carrying another form's parts.
+private def at0 : Site := ⟨rootIface, 0, 9⟩
+private def u8Field (variant : Option String) : FieldView := { name := "x", ty := tyP "u8", variant, site := at0 }
+
 #guard !SourceRecord.kindShape { implementation with body := false }
-#guard !SourceRecord.kindShape { ifaceView "I" [] ⟨rootIface, 0, 9⟩ with fields := [{ name := "x", ty := tyP "u8", site := ⟨rootIface, 0, 9⟩ }] }
-#guard !SourceRecord.kindShape { kind := .struct, name := "S", members := [member], site := ⟨rootIface, 0, 9⟩ }
-#guard !SourceRecord.kindShape { kind := .struct, name := "S", header := { params := [{ name := "x", ty := tyP "u8" }] },
-  site := ⟨rootIface, 0, 9⟩ }
-#guard !SourceRecord.kindShape { kind := .enum, name := "E", variants := ["A"],
-  fields := [{ name := "x", ty := tyP "u8", variant := some "B", site := ⟨rootIface, 0, 9⟩ }], site := ⟨rootIface, 0, 9⟩ }
-#guard SourceRecord.kindShape { kind := .enum, name := "E", variants := ["A"], modifier := .nocopy,
-  fields := [{ name := "x", ty := tyP "u8", variant := some "A", site := ⟨rootIface, 0, 9⟩ }], site := ⟨rootIface, 0, 9⟩ }
+#guard !SourceRecord.kindShape { ifaceView "I" [] at0 with fields := [u8Field none] }
+#guard !SourceRecord.kindShape { kind := .struct, name := "S", members := [member], site := at0 }
+#guard !SourceRecord.kindShape
+  { kind := .struct, name := "S", site := at0,
+    header := { params := [{ name := "x", ty := tyP "u8" }] } }
+#guard !SourceRecord.kindShape
+  { kind := .enum, name := "E", variants := ["A"], fields := [u8Field (some "B")], site := at0 }
+#guard SourceRecord.kindShape
+  { kind := .enum, name := "E", variants := ["A"], modifier := .nocopy, fields := [u8Field (some "A")],
+    site := at0 }
 
 set_option maxRecDepth 4096 in
 example : ¬ SourceFormat p := fun fmt => by
