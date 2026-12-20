@@ -117,12 +117,12 @@ theorem atInstance_domain (reach : e.reaches i) (kinds : i.args.map Argument.kin
     Applied e.inv (AtInstance i t) ∧ Scoped 0 0 (AtInstance i t) := by
   obtain ⟨closed, _, _, _, _, applied, _⟩ := e.view e.r e.entry i reach
   have nt : (typeParts i.args).length = (boundsOf sc sc.d).length := by
-    rw [(PartsWalk.counts i.args).1, kinds]
+    rw [(argument_counts i.args).1, kinds]
     exact PartTypes.header_types sc
   have scope := h.2
   rw [← nt, ← const_length kinds] at scope
-  exact ⟨h.1.subst applied _, scope.subst (PartsWalk.types_scoped i.args closed)
-    (PartsWalk.constants_scoped closed)⟩
+  exact ⟨h.1.subst applied _, scope.subst (types_scoped i.args closed)
+    (constants_scoped closed)⟩
 
 theorem Source.atInstance (ea : ExpandedArguments) (src : Source e b)
     (reach : e.reaches i) (kinds : i.args.map Argument.kind = header sc)

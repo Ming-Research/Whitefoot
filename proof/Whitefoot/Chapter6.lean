@@ -222,7 +222,7 @@ def callTypeSites (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) :
     List (Ty × Site) := Id.run do
   let d := cx.sc.d
   let root := d.constRoots.findIdx fun (pt, _, site) => pt == some i && site == c.site
-  let depth := declCount cx.sc.p + 1
+  let depth := L3.FullArguments.bound cx.sc.p + 1
   let mut memo : BindingMemo := []
   let mut tok := 1
   let mut out := []
@@ -774,12 +774,6 @@ def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
     signatures ++ semantic checked.types.reverse ++
     (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
 
-/-- Only shapes with both a cell-content and an inline row can omit
-the final capacity argument [TYPE-12]. -/
-def hasRuntimeCapacity (id : DeclId) : Bool :=
-  (namedRow id []).any (·.placement == .cellContent) &&
-  (namedRow id [.lit 0]).any (·.storage.contains .inline)
-
 /-- Check one type's own arguments before elaboration separates type
 and const arguments and erases the function positions. -/
 def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
@@ -841,6 +835,39 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
             typeApplicationFault sc pt (d.sitesAt root j site).argument q items
       | _ => none
 
+/-- FN-2 condition 2 at one written nominal whose kinds already agree:
+each type argument admitted by its parameter's bound, judged in the
+writing declaration's bounds by `boundFaults`. -/
+def typeApplicationBounds (cx : TCtx) (pt : Point) (site : Site)
+    (q : Modules.Path) (items : List TyW) : List Rejection :=
+  match lookup cx.sc (typeNameUse q pt site), (expandArgs cx.sc pt site items).1 with
+  | .ok found, some xs =>
+    match namedTy found [] cx.sc with
+    | .named id _ _ =>
+      let ps := nominalParams cx.sc q pt
+      if kindsAgree ps xs || (hasRuntimeCapacity id && xs.map XArg.kindOf ++ [.const] == ps.map L3.kindOf) then
+        boundFaults cx site ps xs
+      else []
+    | _ => []
+  | _, _ => []
+
+/-- FN-2 condition 2 at each nominal head that `applicationFaults` reads for
+condition 1, at the same site. A binding reports the nominals its own
+application writes, whether or not a use expands it. -/
+def applicationBoundFaults (sc : NameScope) (inv : Inventory) (d : DeclView) : List Staged :=
+  let cx : TCtx := { sc, inv, bounds := boundsOf sc sc.d }
+  let isTypeRoot := d.isTypeRoot
+  let reports := (Modules.indexed d.constRoots).flatMap fun (root, pt, t, site) =>
+    (List.range t.length).flatMap fun j =>
+      match t.drop j with
+      | .name q k :: rest =>
+        if (root == 0 && j == 0 && d.bindsTo.isSome) || (j == 0 && !isTypeRoot root) then [] else
+        match groupTarget sc pt site q, takeItems (rest.length + 1) k rest with
+        | none, some (items, _) => typeApplicationBounds cx pt (d.sitesAt root j site).argument q items
+        | _, _ => []
+      | _ => []
+  reports.map fun r => (Modules.Stage.semantic, r)
+
 /-- A constructor in a cvalue has the same receiving declaration as
 a construction in a statement. Check the complete ordered argument
 kinds before projecting to the types and constants used by CONST-2. -/
@@ -866,7 +893,7 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
 item as its site. Use the occurrence-level resolution reports once in
 both the application premise and the module judgment. -/
 def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : List Staged :=
-  let coarse := typed ++ groupFaults sc sc.d ++ applicationFaults sc sc.d ++
+  let coarse := typed ++ groupFaults sc sc.d ++ (applicationFaults sc sc.d ++ applicationBoundFaults sc inv sc.d) ++
     sc.d.entries.flatMap (entryArgumentFaults sc) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
     rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv ++ writtenType8Faults sc inv
   let names := constResolution sc

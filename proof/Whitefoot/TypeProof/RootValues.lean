@@ -230,7 +230,7 @@ theorem Facts.param (facts : Facts e) (reach : e.reaches i)
     .of_requests reach (RootArguments.function_literal (facts.lits i reach).1)
       dst.d.site (fun d => Requested.argument dst d hb)
   have bound : k < (typeParts i.args).length := by
-    rw [(PartsWalk.counts i.args).1, kinds, PartTypes.header_types]
+    rw [(argument_counts i.args).1, kinds, PartTypes.header_types]
     exact dom.2.1 k (by simp [Ty.paramsIn])
   have part : AtInstance i (.param k) ∈ typeParts i.args := getD_mem bound (.param k)
   obtain ⟨a, ha, proj⟩ := PartTypes.mem_typeParts part
