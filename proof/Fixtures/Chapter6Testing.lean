@@ -2144,8 +2144,8 @@ private def sharedFileScope (entries : Bool) : NameScope :=
 -- each module a file belongs to.
 private def sharedConstChain (closed : Bool) : NameScope × DeclView :=
   let file : FileId := (["lib"], "module.wfm")
-  let const := fun (name : String) (v : List CVTok) (a : Nat) : DeclView :=
-    { kind := .constDecl, name, constTy := tyP "u64", cvalue := v, site := ⟨file, a, a + 9⟩ }
+  let const := fun (name : String) (v : List CVTok) (a : Nat) =>
+    ({ kind := .constDecl, name, constTy := tyP "u64", cvalue := v, site := ⟨file, a, a + 9⟩ } : DeclView)
   let first := const "a" [.ident "b"] 0
   let last := const "x" (if closed then [.num 7 ""] else [.ident "a"]) 30
   let ds := [first, const "b" [.ident "c"] 10, const "c" [.ident "x"] 20, last]

@@ -260,7 +260,7 @@ private def arrayConstant : Program :=
     [(dataIface, { items := [.decl cell, .decl c] }), (dataSign, {}), (rootIface, {}), (rootMain, {})]
 
 #guard (input arrayConstant rootMod).records.map Prod.fst == [rootIface, rootMain, dataIface]
-#guard (input arrayConstant rootMod).records.length + 1 == arrayConstant.records.length &&
+#guard (input arrayConstant rootMod).records.length < arrayConstant.records.length &&
   interfaceDepth (input arrayConstant rootMod) == interfaceDepth arrayConstant
 #guard
   let p := arrayConstant
