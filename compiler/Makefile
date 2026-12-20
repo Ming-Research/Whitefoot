@@ -208,7 +208,7 @@ endif
 # comparison is involved.
 test-corpus:
 ifeq ($(SHARD),all)
-	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-corpus $(CARGO) test --profile gate --bins --test '*' --locked --offline $(TEST_RUNNER) -- $(TEST_TIMES)
+	$(NO_CORE_DUMPS) env -u WHITEFOOT_CONFORMANCE_SHARD $(CHECK_RUN) compiler/test-corpus $(CARGO) test --profile gate --bins --test '*' --locked --offline $(TEST_RUNNER) -- $(TEST_TIMES)
 else
 	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-corpus-$(firstword $(subst -, ,$(SHARD))) $(SHARD_RUN) corpus "$(SHARD)" "$(CARGO)"
 endif
