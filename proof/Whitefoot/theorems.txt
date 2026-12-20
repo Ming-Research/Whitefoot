@@ -200,12 +200,14 @@ ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 Chapter6ReadsOnlyInterfaces L3 open
 
 # #1555 TypeProof/Interfaces.lean. The candidate judgments read only the
-# comparison scope by ModuleInput.readsOnly_of given #1556's statement.
-ModuleInputDetermined L3 open
+# comparison scope by ModuleInput.readsOnly_of given #1556's statement, which
+# TypeProof/ModuleInputView.lean proves.
+ModuleInputDetermined L3 proved moduleInputDetermined
 ModuleInputEntries L3 proved moduleInputEntries
 # moduleInputReportSources_of takes the following reader statements.
-# Expansion precedes the tables, which supply the const environment.
-ModuleLookupSources L3 open
+# Expansion precedes the tables, which supply the const environment. #1556
+# proves the lookups in TypeProof/ModuleLookups.lean.
+ModuleLookupSources L3 proved moduleLookupSources
 ModuleExpansionSources L3 open
 # TypeProof/ModuleTables.lean proves moduleTableSources_of from
 # LayoutSearchExact, LayoutReportsExact and ModuleTableInputs;
