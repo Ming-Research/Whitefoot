@@ -4059,6 +4059,41 @@ in place of the removed `WrittenValues`.
    capacity cannot change an existing index. Keep the independent
    reporting guarantees of piece 9b on arbitrary records.
 
+#### One record in two module scopes (#1384)
+
+The second obligation above cannot use the file and declaration alone
+to count visits. [SharedRecord](../../../proof/Fixtures/ConstSources.lean)
+gives the program as Lean records. The outer graph registers `child`
+and the library root is that same directory. The library graph registers
+its root. Each graph also registers its own `s`. The two modules reading
+`child/module.wfm` therefore resolve the same `pkg::s::X` differently
+([recordsOf and recordRoot](../../../proof/Whitefoot/Modules/Graph.lean)).
+
+| Module reading the binding | Binding | Its argument |
+| --- | --- | --- |
+| Outer `child` | `B` | `pkg::s::X` |
+| Outer `s` | `X` | `std::B` |
+| Library root | `B` | `pkg::s::X` |
+| Library `s` | `X` | `3` |
+
+All four [binding references](../../../proof/Whitefoot/TypeProof/NominalOrigins.lean)
+are distinct. The field of `Owner` uses `Pair<B, n>`. The guards check
+source records, recorded interfaces for the selected modules, clean
+module judgments, and both slots at root and head zero. The second
+slot elaborates to the open parameter at index zero. The full reader
+returns the literal 3 followed by that parameter, which gives the
+expansion by [FullArguments.reads](../../../proof/Whitefoot/TypeProof/FullArguments.lean).
+
+The final Lean example proves the negation of `ConstSourceInputs` for
+this list. [constDeclarations](../../../proof/Whitefoot/TypeProof/Sources.lean)
+contains one copy of `B`. The first descent removes it, the next cannot
+restore it and the third needs it again. Even the open slot after `B`
+requires inputs for the entire list in `ConstApplicationPositions`.
+[Proof run 50568414877](https://github.com/Ming-Research/Whitefoot/actions/runs/50568414877)
+at `5722b24e5` checked the guards and the negation. The module verdicts
+are executable evidence. The example does not prove the negation of the
+universally quantified statement in Lean.
+
 ## Cost of visiting instances
 
 In Chapter6 2178–2199 the acyclic trial calls the next template twice,
