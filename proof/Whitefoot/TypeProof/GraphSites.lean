@@ -176,7 +176,8 @@ private theorem mem_origins_of {sources : List (Argument × Site)} {P : Site →
       exact ⟨top, h, (get_supplies a _ top inXs).mp ok⟩
     · cases yes
   · rintro ⟨top, h, walk⟩
-    have ok := (get_supplies a _ top (List.mem_map.mpr ⟨(top, u), h, rfl⟩)).mpr walk
+    have inXs : top ∈ sources.map Prod.fst := List.mem_map.mpr ⟨(top, u), h, rfl⟩
+    have ok := (get_supplies a (sources.map Prod.fst) top inXs).mpr walk
     refine ⟨(top, u), h, ?_⟩
     change (if get false (compute false (suppliesStep a) (visitList (sources.map Prod.fst) [])) top
       then some u else none) = some u
