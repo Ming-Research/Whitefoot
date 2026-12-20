@@ -213,8 +213,9 @@ starter, including cells with no contribution (#1121). The proof of
 frozen objects and rules out outside claims on a private word; the same
 file proves `FrozenRootKept`, that a frozen root keeps its value along any
 path from a machine at which its object exists while the object lives, and
-`FrozenNeverChanges` as its instance (#1130). All five premises are proved,
-and `MemberPlacesStable` remains open in the table.
+`FrozenNeverChanges` as its instance (#1130). `memberPlacesStable` applies
+`memberPlacesStable_of` to the five proved premises and fills the
+`MemberPlacesStable` row (#1525).
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
 `MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinAvailable.lean`
@@ -238,7 +239,9 @@ the join itself open in the table.
 (`memberJoinOrder_of`, #1131): the launch correspondence, the effect of a
 step on a place's observations, the ordinary and the object inputs of
 each child, the completed prefix of segments, and the ordinary protected
-places. The six and `MemberJoinOrder` stay open in the table.
+places. `ConcurrencyProof/JoinStart.lean` proves `MemberJoinStart` (#1159),
+including the initial targets and the counts through readiness. The other
+five statements and `MemberJoinOrder` stay open in the table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
@@ -249,9 +252,9 @@ The isolated step supplies the accesses to protect before comparing
 the rows. This covers entries and arguments selected by reads, even
 after earlier writes in the row. Each entry's index identifies both
 its strand and its in-order frame. With no entries the continuation
-is on top immediately. With `memberFactsRestrict` and
-`memberPlacesStable_of` over the five proved place statements the
-implication gives `MemberJoinLaunch` outright. Block Z (#822) fills both rows.
+is on top immediately. `Fixtures/MemberSteps.lean` uses
+`memberFactsRestrict` and `memberPlacesStable` to derive `MemberJoinLaunch`.
+Its row is open for block Z (#822).
 The solo execution (`Env.solo`) no longer stops at the host's
 termination, whose count includes host effects of absent strands.
 Otherwise a defined isolated host call could be untaken, and

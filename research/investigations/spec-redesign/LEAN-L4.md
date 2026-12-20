@@ -1747,6 +1747,43 @@ retention of the first invalidation reason. The sum is at most
 `2 * H * N + T * (K + 2)`. Adding the first round and the final equality
 check gives exactly `summaryFuel`.
 
+### Release work at constant capacity zero (#1568)
+
+The [proof check on `a329dcbda`](https://github.com/Ming-Research/Whitefoot/actions/runs/50578398061/job/156065882311)
+ran the L4 type-level release judgment with L3's actual TYPE-12 table
+projection and a list checked to be closed under owned parts. The three
+zero-capacity forms, `Array`, `Slots` and `Ring` of `Box<u8>`, all reported
+release work. A struct field of type `Array<Option<Box<u8>>, N - 1>` also
+reported work at `N = 1`. The projected field type had capacity zero.
+
+The controls passed. The three positive-capacity forms and the struct at
+`N = 2` reported work, as did a struct that could also hold the option in
+a second field. A runtime-capacity array of boxes and a box owning an
+inline zero-capacity array reported work. An array of bytes reported no
+work, and the zero-capacity array of `ReadFile` retained its owned element
+type and lacked drop.
+
+The failing judgment reached the box through the element link retained
+by `ownedPartTypes` even when the capacity excluded all elements. TYPE-12
+uses that link for drop eligibility. It uses the parts a value can hold
+for release work. `ReleaseTraversalTerminates` in `3516dbe8e` proves closure
+over all owned types, including the element link, which has to remain
+available for that theorem. A search for release work has to exclude the
+link before taking it so it cannot reach an action deeper in the element.
+A path to the same action through a field that can hold it still counts.
+The reproduced defect is in the type-level judgment. The model's
+program decisions do not call it at the reproduced revision.
+
+The correction shares the constant-zero test with L3's `holdingStepTys`.
+The L4 judgment uses the element projection for both the traversal and its
+fuel. The full owned-part list remains closed under this projection because
+the projection only removes element links. The
+[proof check on `71fc2ea4e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50579189709/job/156068305097)
+passed all four formerly failing guards, the controls and #916's proof.
+The [proof check on `5ab91330e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50580218179/job/156071493117)
+passed again after merging main, including the check for Lean's three
+standard axioms.
+
 ### Block G's corrections
 
 The fifth table's instances were found by item 820 (block G) before its
@@ -6703,7 +6740,7 @@ discharges the hypotheses.
 | 4, creation (item 1145) | `OwnProofs/` | `CreateKeepsSuspended` | Item 1146, D's `RowEventsAgree` and L1's `ReachableWellFormed` when reusing `Creation.installed_at` |
 | 4, segment boundaries (item 1083) | `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Stability under edits to elements and their parts, the excluded table and the fixed-boundary control | A law for L3 to discharge in `LawfulCells` |
 | 4, one call (item 1148) | `OwnStatements.lean`, `OwnProofs/CallCover.lean`, `proof/Fixtures/OwnershipTesting.lean` | `CallAliasing` restated from the call over its duration (`ReachesAbove`); each `writes` entry of the callee selects at entry what the call's substituted path selects in the store its calling row left (`entry_places_selected`), and a step's outside writes are covered where its entries select under those places (`writes_under_call`) | None |
-| 4, call aliasing (item 1147) | `OwnProofs/Aliasing.lean` | `CallAliasing`: along `ReachesAbove`, a self transfer only narrows the places the callee's entries select | Item 1148's lemmas, D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
+| 4, call aliasing (item 1147) | `OwnProofs/Aliasing.lean` | `callAliasing` follows the callee along `ReachesAbove`, covering each external write by the original call's selections through nested calls and self transfers | None |
 
 Part 2. After the correction in "Block F's cover", `stepWriteCover` in
 `OwnProofs/Cover.lean` gives both proofs the same entry and place. It takes
@@ -7107,15 +7144,22 @@ argument as the selection of its path by `resolveFormation`,
 `entryArgsMatch` copies it to the entry binding, `writesFromRows` gives
 the substituted path, and a row path's steps read no store.
 `writes_under_call` gives a step's outside writes covered wherever its
-`writes` entries select under those places. What remains is an induction
-along `ReachesAbove` that the frame one above the caller's keeps that:
-entry bindings change only at a self transfer, from temporaries the row
-prepared, so show that preparing them can only narrow the possible
-writes, using the substituted row and `tailArgsFromParams`. The premises
-at each machine of the duration follow from those at the last one and at
-the call: `prefix_of_reaches` and `race_of_prefix` carry race freedom
-back, and each step must keep `Machine.record`, for which no lemma was
-found.
+`writes` entries select under those places. `callAliasing` in `OwnProofs/Aliasing.lean` carries
+that cover along `ReachesAbove` for the frame with the caller's depth
+below it. The origin's activation count excludes a second occurrence on
+another strand and a new push above it. A return cannot pop the tracked
+frame while the depth condition holds.
+
+The same cover applies to the reference argument temporary for each
+entry's parameter position. A preparation resolves the argument with the
+entry's steps appended. `tailArgsFromParams` supplies the parameter root
+and `rowsCover` supplies the covering entry of the old row, possibly a
+different entry. An exact capture keeps a prefix of the selected elements.
+For a cover, appending steps keeps its anchor. The argument uses actual
+selections throughout, so an empty range contributes no places and a
+captured length is never projected from an element. The transfer copies
+the saved selections into the new entry bindings. The proof needs only
+the run premises in `CallAliasing`.
 
 #### A reference argument held across a second call (#1082)
 

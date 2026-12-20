@@ -1974,7 +1974,7 @@ induction in #1132 may take the place, ordinary and join transfers as
 premises. None of these three takes the induction as a premise.
 The composition uses all four at the endpoint and the machine's
 `waitingAtJoin` for an incomplete join.
-Block Z (#822) fills the exact-type rows under section 8.
+Block Z (#822) fills the remaining exact-type rows under section 8.
 
 `MemberPosition.control` and `TargetsProtected` use `OutsidePreserves`
 over every `stepAt` source between launch and comparison. For a production
@@ -2265,8 +2265,27 @@ part covers every frozen place `MemberRetained` keeps, a value a child
 created and left alive included, selected or not. #1163 takes both
 input conclusions. `memberJoinOrder_of` in `JoinOrder.lean` proves that
 the six give `MemberJoinOrder`, and `Fixtures/JoinOrderParts.lean` uses
-it through `memberJoinTransfers_of`. These are implications; the seven
-statements stay open.
+it through `memberJoinTransfers_of`. The fixture's `atOneJoin` supplies
+`memberJoinStart` directly. The other five parts and `MemberJoinOrder`
+remain open.
+
+**Launch through readiness (#1159).** `JoinStart.lean` uses the birth
+of the supplied pause. The argument protecting a pending target from
+outside steps in `MemberOrdinaryPlaces.lean` covers the interval from
+that birth, so it gives agreement before the launch row too. The paired
+row proof in `JoinLaunch.lean` carries lookup equality and transfers
+existence to the isolated store. Even a mark left vacant needs a slot.
+Only a write to a proper ancestor can change whether it exists. In that
+case both rows install the same value above the slot. Binding the
+children leaves every target root alone. `JoinAvailable.targets` relates
+the actual post-row store to the ready store.
+
+The waiting starter keeps its frames. Each indexed child extends the
+launch frame's origin, so the counts from `JoinLaunch` agree throughout
+the child's subtree at launch. Until readiness every step under the
+starter belongs to a listed branch (`JoinProtection.branchOfStep` in
+`JoinAvailable.lean`). By `FrameRecords`, the counts elsewhere under the
+starter therefore stay as they were at launch, even with no children.
 
 `Fixtures/JoinHandleProof.lean` walks, in the kernel (`decide +kernel`),
 every machine reached from the start whose trace is a prefix of the
@@ -2406,14 +2425,14 @@ theorem memberJoinLaunch_of (restrict : MemberFactsRestrict)
 ```
 
 Restriction (#1133) is proved by `memberFactsRestrict`. Protection
-(#1032) follows by `memberPlacesStable_of` from its five parts, all of
-them proved, though its row is still open. Neither statement assumes
-join transfer. `proof/Fixtures/MemberSteps.lean` passes the
-implication's result to `memberJoinTransfers_of`. It also composes the
-three proofs into `MemberJoinLaunch` itself. Block Z (#822) fills the
-`MemberPlacesStable` and `MemberJoinLaunch` rows under section 8. Proving these inputs again
-inside the launch proof would repeat the treatment of object cleanup in
-earlier prefixes and of outside writes through references and handles.
+is proved by `memberPlacesStable` (#1525), which applies `memberPlacesStable_of`
+to its five proved parts. Both proofs are independent of join transfer.
+`proof/Fixtures/MemberSteps.lean` passes the implication's result to
+`memberJoinTransfers_of`. It also uses the two proved inputs to derive
+`MemberJoinLaunch`, whose row is open for block Z (#822). Proving these
+inputs again inside the launch proof would repeat the treatment of object
+cleanup in earlier prefixes and of outside writes through references and
+handles.
 The waiting-target conclusion of protection only concerns reductions.
 The proof uses the running conclusion at `b.before`.
 
@@ -2897,8 +2916,9 @@ proved. No row is filled by a conditional proof, so a cycle of conditional
 proofs fills nothing, and the table's format does not change. Block Z
 (#822) fills the rows that depend on part L1's `ReachableWellFormed`
 once that statement (#777) and their other premises are proved.
-Proofs that discharge all their own premises, such as `memberObjectPlaces`,
-`memberFactsRestrict`, `memberBirths` and `memberOtherSteps`, fill their rows
-directly.
+Proofs that discharge all their premises fill their rows directly. These
+include `memberObjectPlaces`, `memberFactsRestrict`, `memberBirths`,
+`memberOtherSteps` and `memberPlacesStable`, which composes five proved
+statements.
 Block A groups the rows of part L12 by block under comment lines that
 name each block's item and file, as part L9's rows are grouped.

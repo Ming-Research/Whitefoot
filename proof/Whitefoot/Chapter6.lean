@@ -222,7 +222,7 @@ def callTypeSites (cx : TCtx) (i : Nat) (c : CallW) (sub : Ty → Ty) :
     List (Ty × Site) := Id.run do
   let d := cx.sc.d
   let root := d.constRoots.findIdx fun (pt, _, site) => pt == some i && site == c.site
-  let depth := declCount cx.sc.p + 1
+  let depth := L3.FullArguments.bound cx.sc.p + 1
   let mut memo : BindingMemo := []
   let mut tok := 1
   let mut out := []
@@ -774,12 +774,6 @@ def writtenType8Faults (sc : NameScope) (inv : Inventory) : List Staged :=
     signatures ++ semantic checked.types.reverse ++
     (if d.constTy.isEmpty then [] else judge none (none, d.constTy, d.site))
 
-/-- Only shapes with both a cell-content and an inline row can omit
-the final capacity argument [TYPE-12]. -/
-def hasRuntimeCapacity (id : DeclId) : Bool :=
-  (namedRow id []).any (·.placement == .cellContent) &&
-  (namedRow id [.lit 0]).any (·.storage.contains .inline)
-
 /-- Check one type's own arguments before elaboration separates type
 and const arguments and erases the function positions. -/
 def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
@@ -841,6 +835,39 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
             typeApplicationFault sc pt (d.sitesAt root j site).argument q items
       | _ => none
 
+/-- FN-2 condition 2 at one written nominal whose kinds already agree:
+each type argument admitted by its parameter's bound, judged in the
+writing declaration's bounds by `boundFaults`. -/
+def typeApplicationBounds (cx : TCtx) (pt : Point) (site : Site)
+    (q : Modules.Path) (items : List TyW) : List Rejection :=
+  match lookup cx.sc (typeNameUse q pt site), (expandArgs cx.sc pt site items).1 with
+  | .ok found, some xs =>
+    match namedTy found [] cx.sc with
+    | .named id _ _ =>
+      let ps := nominalParams cx.sc q pt
+      if kindsAgree ps xs || (hasRuntimeCapacity id && xs.map XArg.kindOf ++ [.const] == ps.map L3.kindOf) then
+        boundFaults cx site ps xs
+      else []
+    | _ => []
+  | _, _ => []
+
+/-- FN-2 condition 2 at each nominal head that `applicationFaults` reads for
+condition 1, at the same site. A binding reports the nominals its own
+application writes, whether or not a use expands it. -/
+def applicationBoundFaults (sc : NameScope) (inv : Inventory) (d : DeclView) : List Staged :=
+  let cx : TCtx := { sc, inv, bounds := boundsOf sc sc.d }
+  let isTypeRoot := d.isTypeRoot
+  let reports := (Modules.indexed d.constRoots).flatMap fun (root, pt, t, site) =>
+    (List.range t.length).flatMap fun j =>
+      match t.drop j with
+      | .name q k :: rest =>
+        if (root == 0 && j == 0 && d.bindsTo.isSome) || (j == 0 && !isTypeRoot root) then [] else
+        match groupTarget sc pt site q, takeItems (rest.length + 1) k rest with
+        | none, some (items, _) => typeApplicationBounds cx pt (d.sitesAt root j site).argument q items
+        | _, _ => []
+      | _ => []
+  reports.map fun r => (Modules.Stage.semantic, r)
+
 /-- A constructor in a cvalue has the same receiving declaration as
 a construction in a statement. Check the complete ordered argument
 kinds before projecting to the types and constants used by CONST-2. -/
@@ -866,17 +893,27 @@ def initializerArgumentFaults (sc : NameScope) (inv : Inventory) : List Staged :
 item as its site. Use the occurrence-level resolution reports once in
 both the application premise and the module judgment. -/
 def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : List Staged :=
-  let coarse := typed ++ groupFaults sc sc.d ++ applicationFaults sc sc.d ++
+  let coarse := typed ++ groupFaults sc sc.d ++ (applicationFaults sc sc.d ++ applicationBoundFaults sc inv sc.d) ++
     sc.d.entries.flatMap (entryArgumentFaults sc) ++ bindingFaults sc sc.d ++ entryFaults sc sc.d ++
     rawArgsOf sc sc.d ++ initializerArgumentFaults sc inv ++ writtenType8Faults sc inv
   let names := constResolution sc
   (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
     names.any fun (_, precise) => precise.payload == r.payload)) ++ names
 
-/-- Every rejection chapter 6's judgments give in a module's records, other
-than the inventory stage's, each with its stage. -/
-def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
-  let inv := Inventory.ofProgram pr l3 p
+/-- The components of the resolution and semantic stages, before filtering.
+Their boundaries let a transport proof account for each report once. -/
+structure ModuleChecks where
+  perDecl : List Staged
+  bindings : List Staged
+  layout : List Staged
+  constants : List Staged
+  recursion : List Staged
+
+def ModuleChecks.staged (c : ModuleChecks) : List Staged :=
+  c.perDecl ++ c.bindings ++ c.layout ++ c.constants ++ c.recursion
+
+def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
+    (inv : Inventory) (suppliers : List ModId) : ModuleChecks :=
   let ds := moduleDecls p m
   let scopes := ds.map fun (f, d) => (NameScope.of pr l3 p m f d, d)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
@@ -905,12 +942,16 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
         | _ => default
       [(st, { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr })]
     | _ => []
-  let nodes := p.unitModules.flatMap fun n => (moduleDecls p n).filterMap fun (f, d) =>
+  let nodes := suppliers.flatMap fun n => (moduleDecls p n).filterMap fun (f, d) =>
     if d.kind == .func || d.kind == .struct || d.kind == .enum then
       some (DeclRef.decl n d.name, edgesOf (NameScope.of pr l3 p n f d) d)
     else none
   let fn6 := (fn6Faults nodes).filter fun (_, r) => (p.recordsOf m).contains r.site.file
-  perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6
+  ⟨perDecl, bindingCycles scopes, cycles, const2, fn6⟩
+
+/-- The original program's staged reports, including its unit-wide graph. -/
+def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
+  (moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.unitModules).staged
 
 /-- A declaration without the view fields typing fills (`typedDecl`). -/
 def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with calls := [], types := [], written := [] }
