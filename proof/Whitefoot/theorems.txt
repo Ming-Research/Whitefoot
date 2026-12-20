@@ -738,7 +738,7 @@ MemberJoinInputs L12 open
 # #1162 ConcurrencyProof/JoinObjects.lean
 MemberJoinObjects L12 open
 # #1163 ConcurrencyProof/JoinSegments.lean
-MemberJoinSegments L12 open
+MemberJoinSegments L12 proved memberJoinSegments
 # #1164 ConcurrencyProof/JoinStorage.lean
 MemberJoinStorage L12 open
 # #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.

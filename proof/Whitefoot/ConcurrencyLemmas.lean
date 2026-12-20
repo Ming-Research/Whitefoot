@@ -1311,7 +1311,9 @@ structure JoinReplayInput [Code C P] (c : C) (env : Env) (T : Place → Owned �
 
 /-- Return from the child's first activation to the next frame. Its
 private copies on the isolated side survive until the actual join.
-On the stack side their values are already at the starter's targets. -/
+On the stack side their values are already at the starter's targets, and
+each target exists where the child's copy does, so the next child's input
+can name it. -/
 structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : StrandId)
     (v q : Machine P) (current : Strand P) (rest : List (Frame P)) (out : Machine P) : Prop where
   path : StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q out
@@ -1321,6 +1323,8 @@ structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : St
   counts : ∀ o, out.counts o = if z.isPrefixOf o then v.counts o else q.counts o
   targets : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
     out.store.get? (b.starter.reached cl.cell) = v.store.get? (copyPlace (z, 0) i)
+  present : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
+    out.store.placeExists (b.starter.reached cl.cell) = v.store.placeExists (copyPlace (z, 0) i)
   other : ∀ t, out.strand? b.starter.id = some t → ∀ p, MemberStorage out t p →
     (∀ name, p.root ≠ .binding (z, 0) name) →
     (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
