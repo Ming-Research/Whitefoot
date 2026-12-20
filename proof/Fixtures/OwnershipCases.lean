@@ -1088,12 +1088,15 @@ def earlyExitProg : Program T := [{
 /-! ## Calls whose arguments are apart
 
 `RealizesProgram` requires every call and update to keep an argument that
-consumes its place apart from its other arguments (`programArgsApart`, the
-part of EFF-5's comparison a run needs). Chapter 7 alone accepts the two
-programs below, and EFF-5 refuses them; their runs read a place an argument
-consumed. -/
+consumes its place apart from its other arguments, and every exchange to keep
+valid the reference its second operand goes through (`programArgsApart`, the
+parts of EFF-5's comparison and of OP-11's exclusion a run needs). Chapter 7
+alone accepts the two programs below, and EFF-5 refuses them; their runs read
+a place an argument consumed. `probeAncestorExchange` (`OwnershipProbes.lean`)
+is an exchange chapter 7 alone accepts and OP-11 refuses. -/
 
-/-- The accepted cases whose calls do not keep a consumed argument apart. -/
+/-- The accepted cases whose calls do not keep a consumed argument apart, or
+whose exchanges end the reference of their second operand. -/
 def unapart : List String :=
   (cases.filter fun c => c.kind == "accept" && !programArgsApart cells c.low.pr c.low.prog).map
     fun c => c.id.getD "probe"
@@ -1177,7 +1180,7 @@ def unsettled : List String :=
 
 #eval expectNone "cases whose nodes are not formed" unformed
 
-#eval expectNone "accepted cases whose calls do not keep a consumed argument apart" unapart
+#eval expectNone "accepted cases whose calls or exchanges do not keep their arguments apart" unapart
 
 /-- The premises of `RealizesProgram` and `RunPremises` beside the
 judgment, the nodes' form and the consumed arguments' apartness.

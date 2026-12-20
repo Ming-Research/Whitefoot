@@ -2082,9 +2082,11 @@ each earlier access:
 - an end take's last-slot consumption and length write are `RowPopShares`'s,
   which asks no such selection: their address is the one the take's first
   read saved at the event boundary (`takeAddresses`);
-- an exchange's second write: both reads leave the store as it is, and
-  [OP-11] excludes the first target being a proper ancestor of the second,
-  so the second target still selects the address saved by its read.
+- an exchange's second write: both reads leave the store as it is, and the
+  argument premise (`exchangeKept`, the part of [OP-11]'s exclusion of a
+  possible ancestor that a run needs) keeps valid across the first write the
+  reference the second operand goes through, so the second target still
+  selects the address saved by its read.
 
 Reads, including reads of atomic binders, preserve the store and hence its
 declared root types. For writes and consumptions the row induction (#1334)
