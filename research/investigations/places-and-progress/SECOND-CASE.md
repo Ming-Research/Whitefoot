@@ -561,8 +561,8 @@ read. In the alias case the call already read 2 or 4 on its incoming
 edges, and the interval theory could not open the versions produced by
 `set q^ = 4_u64`.
 
-Repeated reads now share a value when their selectors, versions and
-paths agree. Each read publishes the type facts at its own point, so a
+Repeated joined reads now share a value when their selectors, versions
+and paths agree. Each publishes the type facts at its own point, so a
 read after a join can reuse a value first read on one input. For each
 target, interval derivation follows a conditional
 version when the target determines its input and obtains a written value
@@ -590,6 +590,13 @@ interval theory now visits reads in dependency order, so a read of the
 new version can use the bound it just derived for the copied value.
 Both guards check the full projection, actual argument and requirement.
 The controls that read 5 at the same call sites must still reject.
+
+[Fast proof run 50587220562](https://github.com/Ming-Research/Whitefoot/actions/runs/50587220562/job/156093050879)
+on `2fc8adbec` passed the fixture guards. Publishing type facts at
+ordinary reads that reuse a value raised the state monitor's type-fact
+total from 3,507 to 4,872 over its 91 cases. All other monitor totals
+agreed with the record. The runner records the new type-fact total and
+compares the full list on each run.
 
 ### Control flow and the targets of call writes
 
