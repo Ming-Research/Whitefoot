@@ -2929,6 +2929,122 @@ since such a cover reaches an enclosing head only on a backedge, as a
 contribution, and is taken there as the holder's own; item 1140's statement
 rests on it.
 
+### Block D's part 5b: which facts pass between selections (#1139)
+
+On `b1f21fdac`, `OwnProofs/Interface.lean` asks for `RowAccess.Keeps` for
+**every** `RowSelected` of a surviving holder after its last binding.
+`RowCoversApart` gives the first test, `keepsTests`, at the actual access
+if any pair shares an identity. It gives no test at the containing window.
+The other two tests read the known path and the declared types of the
+storages of a cover's slots and range base (part 6c1 above).
+
+#### Where the direct argument stops
+
+In `Fixtures/OwnershipCounterexamples.lean`, `slotBeforeTake` uses the loop
+of `slotAfterTake`, binds a reference to slot zero through the rebound
+cursor, then takes slot one through it. The
+[proof run on ccd8d09fb](https://github.com/Ming-Research/Whitefoot/actions/runs/50571781781)
+checked the premises, realization, exit, row findings, common identity and
+both physical accesses. At the length write the results were
+
+| actual binding | REF-2 tests | slot words kept | valid at next node |
+|---|---|---|---|
+| cursor at the window | yes | yes | yes |
+| reference to slot zero | yes | no | no |
+
+The second row fails `Survives`. This is consistent with [OP-10] in
+`spec/next/kernel-spec.md`. The slot remains filled, but the take ends a
+reference formed into that window. The test does not refute the theorem.
+
+The [proof run on 2407a2325](https://github.com/Ming-Research/Whitefoot/actions/runs/50573294838)
+also checked two **local** combinations in that store. Pair the cursor's
+cover with the slot and with an empty range based at the window `q`.
+Neither combination claims membership in an actual holder. Comparing
+the cover with itself gives `atOrAbove` and clears `intoWindow`.
+Both captures pass `locHolds` and the length write's `keepsTests`.
+Both fail `readsBelow` with the identity mapped to `.one q`, fail
+`slotWordsKept` and fail the REF-2 write test at `q` itself. The cursor
+passes that last test and reads below the map. Thus a proof using only
+the anchor and this static answer loses information. For an actual join
+with two different candidates see `joinedTarget` below. For distinct
+parameters see “An empty range when another parameter shortens the
+window” below. Separation of element lists gives no constraint on the
+base of an empty list.
+
+#### A sufficient fact at the window
+
+The following is a proof plan. The tests above check instances. For a
+selection `y` of the surviving holder, prove `RowComparison.NoProper
+(.one q) y`. In other words, `q` is no proper prefix of any target and
+covers no range base, even by equality. This is exactly the target and
+base test for a write at `q` (`Interface/Relations.lean`). It allows
+a reference to `q` itself. There is no whole-window write in the trace.
+
+* Every strict descendant of `q` then covers neither a target nor a
+  base, by transitivity. This covers both the consumption of the last
+  slot and the length write. The result binding is a separate edit.
+* At the same store, two witnesses for one binding have equal `held`
+  by uniqueness of `root?` and equal `targets` by `Held.targets`.
+  Consequently the two inequalities transfer, including the base of an
+  empty range. No equality of locations, descriptor reads or mapped
+  suffixes follows. Across the take and result write, trace the lookup
+  backwards with `reference_after_put` from `RowPrefixBindings.lean`.
+  The take has a nonempty path and the result is an own-mode binding.
+* Rebuild the protection for the requested location in the actual
+  pre-access store. A known storage step starting at `.one q` puts
+  every target strictly below `q` and any range base at or below `q`.
+  Factor the prefix argument of `RowEdit.observe_walk` through
+  `encloses_after_step` and `protected_ancestor` with the write test
+  at `q`. A plain reference supplies a target and a range always supplies
+  a base. This excludes that step and gives the missing length case of
+  `RowEdit.classified`. With the actual binding and REF-2 protections,
+  `rowEditKnown` now gives `wordsKept`. For the cover words, obtain
+  `storageAt` at the length access from `fresh_measure` and the operand
+  check. Apply `RowEditClass.slot_words_kept` at the typed parent
+  (`storage_facts`), then restrict to its child by transitivity.
+  Keep the declared-type check, as in `joinedRecord`.
+
+#### Getting that fact once
+
+On the separate #1403 revision `9661b8aff`
+([proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/50570733946)),
+`RowEditShares` handles ordinary edits and `RowPopShares` states the two
+edits inside the window. Both concern a mapped witness at the access.
+The latter's conclusion does not expose the above two inequalities at
+the window. Merely copying its `Keeps` to a different location would
+skip the proof about that location's known path.
+
+Use the first projection of the instantiated `RowSharingInduction`
+(#1334) at the **start of the pop**. It supplies a witness for each
+valid holder under one map. The entry map alone predates possible
+bindings in the row. Obtain the window selection under that map from
+the operand after the address and descriptor reads, which leave the
+store unchanged. `RowRun.endTake` fixes the same window for both edits.
+This uses no mapped selection after either edit. Use the projection
+directly once proved, since `RowEdit.compose` projects only the other
+conclusions. Its inputs on #1403 include #1530's `RowPopShares` and do
+not include `RowInvalidationSound`.
+
+Share the window comparison with #1530. For `atOrAbove`, use
+`RowComparison.above` and `noProper_depth` on the coherent pair.
+For a disjoint answer against `filled`, inspect the separating step.
+A separation before the appended step already separates the window.
+At that step [WIN-2] overlaps every index, range and page. Rule out
+the exceptional measure and `next` or `free` cases on the holder's walk
+from formation and the static pass, including summaries. For an
+`.apart` answer use `CompareAt`'s first clause with `AtComparedCut` at
+the window before `filled`, retaining a shortened cut where the judgment
+used one. The last clause alone only separates the filled places.
+These are obligations for the Lean proof. No window lemma with this
+conclusion is assumed proved on this revision.
+
+Using the proved boundary result costs a dependency on #1334 for the
+final implication. It avoids a second induction through all earlier
+bindings and edits, or changing the meaning of `RowCoversApart`.
+Part 5b can develop the local transfer independently. Its public
+target remains `RowCoversApart → RowInvalidationSound`. The statement
+table requires a theorem of the exact unconditional type for part 5c5.
+
 ### Block D's part 5c: what a target identity stands for (#1140)
 
 Item 1140's research, of 2026-12-15. Its checks are
