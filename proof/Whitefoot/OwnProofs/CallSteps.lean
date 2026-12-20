@@ -7069,17 +7069,9 @@ private theorem UpdatePush.oldValue (u : UpdatePush R) :
 boundary, with the same interpretation of covers. Taking a value compares
 the whole argument. Copying compares only the storage its write selects. -/
 private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequential = true)
-    {now : Store} {G : TargetMap} {rt : Root → Option Ty}
-    (good : Joins.Good (fun _ => True) (stateBeforeLast u.ctx u.input u.node.evs))
-    (shared : targetsShared u.ctx.tc (R.val u.before u.caller) now rt u.ctx.body u.caller.act G
-      (stateBeforeLast u.ctx u.input u.node.evs) = true)
-    (facts : RowComparison.Facts u.ctx.tc u.ctx.proves (R.val u.before u.caller)
-      u.before.store now u.caller.act)
-    (target : ∃ l ∈ resolve (stateBeforeLast u.ctx u.input u.node.evs) u.target,
-      RowComparison.Selected u.ctx.tc (R.val u.before u.caller) now u.caller.act G l (.one u.dest))
-    (formed : ∀ e i p v, RowActual u.ctx (R.val u.before u.caller) u.before.store u.store u.caller.act
-      (stateBeforeLast u.ctx u.input u.node.evs) u.body u.actuals 1 e i p v →
-        resolveFormation u.ctx (R.val u.before u.caller) now u.caller.act [] p = v.sel?) :
+    (boundaries : RowBoundaryWitnesses)
+    (selected : resolvePlace u.ctx.tc u.ctx.body (R.val u.before u.caller) u.store u.caller.act u.target =
+      some (.one u.dest)) :
     u.writeSelections := by
   obtain ⟨names, matched⟩ := u.checkedArgs
   obtain ⟨b, hb, hin, hn, ctx⟩ := nodeAt?_some u.lookup
@@ -7099,8 +7091,29 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
   subst y
   have act := congrArg Frame.act (List.cons.inj (fy.symm.trans fx)).1
   dsimp only [UpdatePush.writeSelections]
-  rw [ctx] at good shared facts target formed ⊢
-  obtain ⟨l, hl, left⟩ := target
+  rw [ctx] at selected ⊢
+  obtain ⟨node, hn', _, ctrl, _⟩ :=
+    u.step.realizedNode u.pending u.mode u.frames u.result u.point hb ha
+  have eq := Option.some.inj (hn'.symm.trans hn)
+  subst node
+  obtain ⟨k, _, _, _, _, edge, _⟩ := callEdge (R := R) (m := u.before) (f := u.caller) hn ctrl
+  obtain ⟨_, out, _⟩ := u.step.1.edgeStates hb hn ha u.last edge
+  let row := u.step.callContext u.pending u.mode u.frames u.result u.point hb hn ha out
+    u.last (fa := u.fa) (ws := u.written) rfl
+  obtain ⟨G, now, prior, _, cut, good, shared, facts⟩ := row.sharedBeforeLast boundaries u.last
+  have ready : FirstEvent.Ready c (stateBeforeLast c u.input u.node.evs) u.target := by
+    apply FirstEvent.access
+    have clean := accepted_last_event u.step.1.1.1 u.lookup u.last
+    rw [ctx] at clean
+    cases check : accessRejection c (stateBeforeLast c u.input u.node.evs) u.target with
+    | none => rfl
+    | some _ => simp [evStep, check] at clean
+  obtain ⟨_, _, old, _, _, _, _, _, _, valid⟩ := u.oldValue
+  rw [ctx] at valid
+  obtain ⟨l, hl, target, includes, left⟩ := CallAccess.selectedTarget (d := row) (old := old)
+    (split_last u.last) cut good shared ready rfl selected valid
+  have formed := call.rowBefore (d := row) (e := .update u.target u.fa u.actuals u.written)
+    hseq u.last (fa := u.fa) (ws := u.written) rfl u.declared cut
   intro w hw
   rw [store, act] at hw
   obtain ⟨d, i, p, v, _, hd, cat, sel, hwritten, _⟩ :=
@@ -7117,13 +7130,21 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
     rw [targets, Option.getD_some] at hq
     refine ⟨p, r, q, a.actual, hr, ov_covers_below q _, ?_⟩
     intro sep
-    exact ((RowComparison.compare facts left right).2.2 sep).1 u.dest (by simp [Sel.places]) q hq
+    exact ((RowComparison.compare facts left right).2.2 sep).1 u.dest includes q hq
   · obtain ⟨r, hr, x, hw', right⟩ := a.operand call good shared (formed _ _ _ _ a) hwritten
     refine ⟨r.extend (d.path.steps.map RowStep.toStepR), ?_, ?_⟩
     · rw [resolve_row_subst]
       exact List.mem_map_of_mem hr
     · intro sep
-      exact ((RowComparison.compare facts left right).2.2 sep).1 u.dest (by simp [Sel.places]) w hw'
+      exact ((RowComparison.compare facts left right).2.2 sep).1 u.dest includes w hw'
+
+/-- Both sides of the call-site comparison are interpreted at the
+boundary before the update. Sharing at later boundaries alone would
+lose a holder invalidated by this very event. -/
+theorem updateEntryApart_of_sequential (boundaries : RowBoundaryWitnesses)
+    (hseq : R.prog.sequential = true) (u : UpdatePush R) :
+    (writeEntryPlaces u.after.store u.body u.callee.act).all (apartFromDest [u.dest]) = true :=
+  updateEntryApart_of_push u (u.matchWrites hseq boundaries)
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A sequential program runs no atomic statement, so no stack gives an

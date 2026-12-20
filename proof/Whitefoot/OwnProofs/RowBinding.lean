@@ -1249,6 +1249,69 @@ private theorem prefix_newest {P : Type} {reach : StrandReach} {start row : Row 
     · rw [boundSoFar_append, cert_lookup_append_some here]
       exact .inr rfl
 
+/-- A fresh step refuses a second dereference, even on an operand
+that binds no new reference. The one leading dereference of a holder
+is resolved by its lookup before any steps run. -/
+theorem fresh_suffix {c : Ctx Ty} {val : Valuation} {entry s : Store}
+    {rt : Root → Option Ty} {act : ActId} {refs : List (String × Option Sel)}
+    {p : RPlace Ty} {sel : Sel}
+    (fresh : RowEdit.fresh c val entry s rt act refs p = some sel) :
+    .deref ∉ (writtenSteps c p).2 := by
+  let step := RowEdit.freshStep c.tc val s rt
+  have checked (steps : List (StepR Ty)) (start : Option Sel)
+      (ok : steps.foldl (fun acc a => acc.bind fun x => step x a) start = some sel) :
+      .deref ∉ steps := by
+    induction steps generalizing start with
+    | nil => simp
+    | cons a steps ih =>
+      rw [List.foldl_cons] at ok
+      intro member
+      rcases List.mem_cons.mp member with eq | rest
+      · subst a
+        have no : (start.bind fun x => step x .deref) = none := by
+          cases start with
+          | none => rfl
+          | some x => cases x <;> rfl
+        rw [no, fold_none] at ok
+        contradiction
+      · exact ih _ ok rest
+  rcases p with ⟨root, steps⟩
+  unfold RowEdit.fresh resolvePlaceWith at fresh
+  cases root with
+  | refParam | constant | state => exact checked steps _ fresh
+  | binding r =>
+    cases steps with
+    | nil => simp [writtenSteps]
+    | cons a rest =>
+      cases a <;> try exact checked _ _ fresh
+      by_cases ref : c.body.isRef r = true
+      · simp only [ref, ↓reduceIte] at fresh
+        simp only [writtenSteps, holderOf, ref, ↓reduceIte]
+        exact checked rest _ fresh
+      · simp only [ite_eq_right ref] at fresh
+        simp only [writtenSteps, holderOf, ite_eq_right ref]
+        exact checked _ _ fresh
+
+/-- Compare a freshly resolved operand against the common target map
+at its event boundary. Here the execution supplies the preceding
+reference records directly, including bindings made in this node. -/
+theorem boundary_selection {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {p : RPlace Ty} {sel : Sel}
+    {G : TargetMap} {a : AState Ty} (cut : d.boundary pre s prior)
+    (good : Joins.Good (fun _ => True) a)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true)
+    (ready : FirstEvent.Ready d.context a p)
+    (roots : ∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s)
+      d.f.act (boundSoFar d.f.act prior) p = some sel) :
+    ∃ l ∈ resolve a p, RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by
+  obtain ⟨_, path, _⟩ := cut.2.2
+  obtain ⟨l, member, loc⟩ := source_location (c := d.context) (entry := d.m.store)
+    (refs := boundSoFar d.f.act prior) good shared ready (fresh_suffix fresh)
+    (fun n _ => (roots n).symm)
+    (fun name _ _ held => prefix_newest path (d.cut_claims cut) d.f.act name held) fresh
+  exact ⟨l, member, loc.selection⟩
+
 /-- A captured lookup at any event boundary agrees with a reference
 held there. The name need not have a binding event in this node. -/
 theorem boundary_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}

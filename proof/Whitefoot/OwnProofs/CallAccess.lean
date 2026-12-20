@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.RowBinding
+import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
 
 /-!
@@ -374,5 +375,29 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
       rw [matched.2]
       exact get
     · contradiction
+
+/-- Compare the operand that was actually read or taken. The control
+has already checked its exact single destination. Membership in the
+checked selection at the earlier cut suffices for both comparisons. -/
+theorem selectedTarget {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
+    {args : List (Arg Ty)} {s : Store} {prior : List RowEvent} {dest : Place} {old : Owned}
+    (last : d.node.evs = d.node.evs.dropLast ++ [.update p fn args ws])
+    (cut : d.boundary d.node.evs.dropLast s prior)
+    (good : Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs))
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (stateBeforeLast d.context d.input d.node.evs) = true)
+    (ready : FirstEvent.Ready d.context (stateBeforeLast d.context d.input d.node.evs) p)
+    (pending : d.ctl.pendingDest = [dest])
+    (selected : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest))
+    (matched : updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
+      (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true) :
+    ∃ l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p, ∃ sel : Sel, dest ∈ sel.places ∧
+      RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by
+  obtain ⟨sel, _, fresh, mem, _⟩ := target (r := d.toRowRun) last cut pending selected matched
+  obtain ⟨x, _, _, same, _⟩ := targetAt (r := d.toRowRun) last cut
+  have roots := ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).1
+  rw [same] at roots
+  obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_selection (d := d) cut good shared ready roots fresh
+  exact ⟨l, hl, sel, mem, chosen⟩
 
 end Kernel.CallAccess
