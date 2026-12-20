@@ -33,9 +33,9 @@ theorem rowPrefixCorrespondence : RowPrefixCorrespondence := by
   · intro x
     obtain ⟨decomposition, positionFacts⟩ := accessPositions x
     refine ⟨decomposition, ?_⟩
-    intro pre e sa matches
-    obtain ⟨snapshot, accessMatches, accessHeld, operand⟩ := positionFacts pre e sa matches
+    intro pre e sa atEvent
+    obtain ⟨snapshot, matchedAccess, held, operand⟩ := positionFacts pre e sa atEvent
     obtain ⟨entryTargets, wellFormed⟩ := accessReferences x
-    exact ⟨snapshot, accessMatches, accessHeld, operand, entryTargets, wellFormed, accessComparisons x⟩
+    exact ⟨snapshot, matchedAccess, held, operand, entryTargets, wellFormed, accessComparisons x⟩
 
 end Kernel
