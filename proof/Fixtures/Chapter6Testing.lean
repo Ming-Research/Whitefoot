@@ -278,6 +278,56 @@ def nested (inner : TyW) : Program :=
 #guard rejectsBy (nested (tyN "Option" [tyN "T"])) "FN-6"
 #guard accepted (nested (tyN "T"))
 
+-- FN-6 compares ordinals after FN-3 expands each group in place. Moving
+-- the const past T (or past both T and G.get) leaves every per-kind index
+-- unchanged. Neither function needs an instance reachable from main.
+private def mixedCycle (grouped swapped : Bool) : Program :=
+  let binder (t : String) : Generic :=
+    if grouped then { name := "G", kind := "interface", group := some (here "G"), binders := [t] }
+    else { name := t }
+  let arg (t : String) := if grouped then tyN "G" [tyN t] else tyN t
+  let c (n : String) : Generic := { name := n, kind := "const", ty := tyP "u64" }
+  let member : MemberView :=
+    { name := "get", site := cat 5 8, sig := { results := [unitResult], row := [.lit "pure"] } }
+  let decls : List ItemView :=
+    if grouped then [.decl (ifaceView "G" [member] (cat 3 4) [{ name := "X" }])] else []
+  let gs := if swapped then [c "m", binder "U"] else [binder "U", c "m"]
+  let n := cTerm (.name "n")
+  let args := if swapped then [n, arg "T"] else [arg "T", n]
+  constructed (decls ++
+    [unitGeneric "f" [binder "T", c "n"] 100 [callStmt "g" args 102],
+     unitGeneric "g" gs 200 [callStmt "f" [arg "U", cTerm (.name "m")] 202], mainWith []])
+
+private def rejectsReordered (grouped : Bool) : Bool :=
+  match runProbe (mixedCycle grouped true) with
+  | .reject r => r.rule == "FN-6" && r.site == cat 102 107
+  | _ => false
+
+#guard accepted (mixedCycle false false)
+#guard accepted (mixedCycle true false)
+#guard rejectsReordered false
+#guard rejectsReordered true
+
+-- FN-6 closedness descends into the const arguments of a type. Only
+-- the bare n in the second position is unchanged forwarding.
+private def arrayCycle (size : CTerm) : Program :=
+  constructed [unitGeneric "f" [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }] 100
+    [callStmt "f" [tyN "Array" [tyP "u8", cTerm size], cTerm (.name "n")] 102], mainWith []]
+
+#guard accepted (arrayCycle (.num 1))
+#guard match runProbe (arrayCycle (.name "n")) with
+  | .reject r => r.rule == "FN-6" && r.site == cat 102 107
+  | _ => false
+
+-- FN-6 and DIAG-5 require the cycle, changed argument and a repair.
+#guard match runProbe (constructed [
+    unitGeneric "f" [{ name := "T" }] 100 [callStmt "g" [tyN "Option" [tyN "T"]] 102],
+    unitGeneric "g" [{ name := "U" }] 200 [callStmt "f" [tyN "U"] 202], mainWith []]) with
+  | .reject r => r.rule == "FN-6" && r.site == cat 102 107 && r.repair.isSome &&
+      r.payload.take 3 == (["f", "g", "f"].map fun n => (DeclRef.decl rootMod n).text) &&
+      r.payload.length == 4
+  | _ => false
+
 /-! ## TYPE-8: forms with no place
 
 TYPE-8 (lines 738-744): `Run<T>` is written only as a reference parameter's
