@@ -152,54 +152,6 @@ private def changeCount : List (Act secondCaseStateSetting) :=
 #guard (countCall true false changeCount).isNone
 #guard (countCall true true changeCount).isSome
 
--- The argument is a read through a local reference. An empty list of
--- rejections is meaningful only if the call reached the symbolic code.
-private def indirectCount (n : Nat) (rebind : Bool := false) : Option Tree := do
-  let lines := secondCaseLines.flatMap fun l =>
-    if l.startsWith "  fill(" then
-      ["  let n = " ++ toString n ++ "_u64;", "  let p = &n;"] ++
-      (if rebind then ["  let m = 5_u64;", "  set p = &m;"] else []) ++
-      ["  fill(values: &values, count: p^, base: 3_u64);"]
-    else [l]
-  let .derived tree _ := judgeRecord .source (linesBytes lines) | none
-  return tree
-
-#guard (indirectCount 4).isSome && (indirectCount 5).isSome
-#guard (indirectCount 4).any fun tree =>
-  let c := secondCaseSymOf (readSource tree)
-  (c.order.any fun q =>
-    match SymCode.into c q with
-    | .continuation p _ info _ =>
-      p.fn == "main" && p.pos == [3] && info.callee == "fill" && info.site == "[3].0 call"
-    | _ => false) && (callRejections c secondCaseDerives).isEmpty
-#guard (indirectCount 5).any fun tree =>
-  match callRejections (secondCaseSymOf (readSource tree)) secondCaseDerives with
-  | [⟨"[3].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
-  | _ => false
-#guard (indirectCount 5).any fun tree =>
-  let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
-  let d := secondCaseChecks tree (secondCasePrIn states)
-  d.missingCalls.isEmpty && !d.accepts
-
--- The rebound p reads 5. Its fill call owes requirement 0 at main [5].
-#eval show IO Unit from do
-  let some tree := indirectCount 4 true | throw (IO.userError "rebound count did not parse")
-  let src := readSource tree
-  let c := secondCaseSymOf src
-  let calls := c.order.filterMap fun q =>
-    match SymCode.into c q with
-    | .continuation p _ info _ =>
-      if info.callee == "fill" then some (p.fn, p.pos, info.site) else none
-    | _ => none
-  let rejections := callRejections c secondCaseDerives
-  let missing := (missingCalls secondCaseParams (secondCaseStateParams src) src c).map
-    fun (p, callee) => (p.fn, p.pos, callee)
-  let rejected := match rejections with
-    | [⟨"[5].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
-    | _ => false
-  unless calls == [("main", [5], "[5].0 call")] && missing.isEmpty && rejected do
-    throw (IO.userError s!"rebound count: fill continuations {repr calls}; missing calls {repr missing}; rejection sites {repr (rejections.map (·.site))}")
-
 private def replaceFill (lines : List String) : Option Tree := do
   let source := secondCaseLines.flatMap fun l => if l.startsWith "  fill(" then lines else [l]
   let .derived tree _ := judgeRecord .source (linesBytes source) | none
@@ -209,18 +161,111 @@ private def checkTree (tree : Tree) : SecondCaseJudgment :=
   let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
   secondCaseChecks tree (secondCasePrIn states)
 
--- The false arm still reaches fill when projection of the last write
--- on the true arm fails. STATE-4 needs both inputs to the join.
+private abbrev CountCode := SrcCode secondCaseStateSetting
+private abbrev CountState := State secondCaseStateSetting
+
+private def fillsIn (c : CountCode) (fn : String) :
+    List (SPt × SPt × List (Act secondCaseStateSetting) × CallInfo secondCaseStateSetting) :=
+  c.order.filterMap fun q =>
+    match SymCode.into c q with
+    | .continuation p before info _ =>
+      if p.fn == fn && info.callee == "fill" then some (q, p, before, info) else none
+    | _ => none
+
+-- Check the state and projection before treating a REL-6 decision as evidence.
+private def fillCheck (tree : Tree) (fn : String) (pos : SPos) (passes : Bool)
+    (observe : CountCode → CountState → String → Bool := fun _ _ _ => true) : Bool := Id.run do
+  let c := secondCaseSymOf (readSource tree)
+  let states := statesOf c secondCaseDerives
+  let d := secondCaseChecks tree (secondCasePrIn states)
+  let [(_, p, before, info)] := fillsIn c fn | return false
+  let site := s!"{pos}.0 call"
+  if p != { fn, pos } || info.site != site || !d.unreadableContracts.isEmpty ||
+      !d.incompleteFlow.isEmpty || !d.missingCalls.isEmpty || !d.unformedCalls.isEmpty then return false
+  let some st := states.lookup p | return false
+  let some count := info.values.lookup "count" | return false
+  let here := st.applyAll before
+  let (_, args) := callArgView here info
+  let some actual := (info.contract.params.zip args).lookup "count" | return false
+  let [.holds .requirement 0 (.rel (.cmp .le value (.lit 64 false 4))) none] :=
+    owedAtCall info.contract args | return false
+  if !value.beq actual || !observe c here count || d.accepts != passes then return false
+  match callRejections c secondCaseDerives with
+  | [] => return passes
+  | [⟨atSite, .holds .requirement 0 (.rel (.cmp .le v (.lit 64 false 4))) none, .semantic⟩] =>
+    return !passes && atSite == site && v.beq actual
+  | _ => return false
+
+private def countAt (st : CountState) (name : String) (took : String → Option Nat) : Option Int :=
+  let v : SValuation := { base := fun _ => none, own := fun _ => none, took, place := fun _ => none }
+  intIn (evalAll secondCaseStateSetting v st) (st.canon name)
+
+private def countIs (n : Int) (_ : CountCode) (st : CountState) (name : String) : Bool :=
+  countAt st name (fun _ => none) == some n
+
+private def indirectCount (n : Nat) (target : Option Nat := none)
+    (write : List String := []) : Option Tree :=
+  replaceFill (["  let n = " ++ toString n ++ "_u64;", "  let p = &n;"] ++
+    (target.toList.flatMap fun m => ["  let m = " ++ toString m ++ "_u64;", "  set p = &m;"]) ++ write ++
+    ["  fill(values: &values, count: p^, base: 3_u64);"])
+
+#guard (indirectCount 4).any fun t => fillCheck t "main" [3] true (countIs 4)
+#guard (indirectCount 5).any fun t => fillCheck t "main" [3] false (countIs 5)
+#guard (indirectCount 4 (some 5)).any fun t => fillCheck t "main" [5] false (countIs 5)
+#guard (indirectCount 5 (some 4)).any fun t => fillCheck t "main" [5] true (countIs 4)
+#guard (indirectCount 4 (some 4) ["  set m = 5_u64;"]).any fun t =>
+  fillCheck t "main" [6] false (countIs 5)
+
+private def branchCount (n m : Nat) : Option Tree := do
+  let lines := secondCaseLines ++ [
+    "fn relay(flag: u64) -> result: unit {",
+    "  let a = array_filled::<u64, 4>(value: 0_u64);",
+    "  let n = " ++ toString n ++ "_u64;", "  let m = " ++ toString m ++ "_u64;",
+    "  let p = &n;", "  if flag <= 4_u64 {", "    set p = &m;", "  }",
+    "  fill(values: &a, count: p^, base: 3_u64);", "  return unit;", "}"]
+  let .derived tree _ := judgeRecord .source (linesBytes lines) | none
+  return tree
+
+private def branchCounts (n m : Int) (c : CountCode) (st : CountState) (name : String) : Bool :=
+  let site : SourcePt := { fn := "relay", pos := [5] }
+  match c.joinOf site, st.joins with
+  | some j, [([], actual, [i, k])] =>
+    j == actual && (c.preds site).length == 2 &&
+      countAt st name (fun q => if q == j then some i else none) == some m &&
+      countAt st name (fun q => if q == j then some k else none) == some n
+  | _, _ => false
+
+#guard (branchCount 2 4).any fun t => fillCheck t "relay" [5] true (branchCounts 2 4)
+#guard (branchCount 4 5).any fun t => fillCheck t "relay" [5] false (branchCounts 4 5)
+
+-- Keep the source and graph while removing the continuation from the REL-6 walk.
+#guard (indirectCount 4).any fun t =>
+  let src := readSource t
+  let c := secondCaseSymOf src
+  match fillsIn c "main" with
+  | [(q, p, _, _)] =>
+    let broken := { c with order := c.order.filter (· != q) }
+    missingCalls secondCaseParams (secondCaseStateParams src) src broken == [(p, "fill")]
+  | _ => false
+
+-- A write through the rebound value must reach the join.
 private def lostInput := replaceFill [
   "  let n = 4_u64;", "  let m = 5_u64;", "  let p = &n;",
   "  if n == 4_u64 {", "    set p = &m;", "    set n = p^;", "  }",
   "  fill(values: &values, count: n, base: 3_u64);"]
 
-#guard lostInput.isSome
+#guard lostInput.any fun t => fillCheck t "main" [5] false
 #guard lostInput.any fun t =>
-  let d := checkTree t
-  !d.accepts && d.missingCalls.isEmpty &&
-    d.incompleteFlow == [{ fn := "main", pos := [4, 0, 1] }]
+  let src := readSource t
+  let c := secondCaseSymOf src
+  let states := statesOf c secondCaseDerives
+  let write : SourcePt := { fn := "main", pos := [4, 0, 1] }
+  let call : SourcePt := { fn := "main", pos := [5] }
+  let broken := { c with arrivals := c.arrivals.filter fun (edge, _) => edge.1 != write }
+  !(c.arrive write call).isEmpty &&
+    broken.arrivals.any (fun (edge, _) => edge.2 == call) &&
+    missingCalls secondCaseParams (secondCaseStateParams src) src broken == [] &&
+    incompleteFlow secondCaseParams src broken states == [write]
 
 -- A rebound parameter no longer names its entry referent [REF-1].
 private def parameterCall (rebind : Bool) : Option Tree := do
@@ -232,11 +277,8 @@ private def parameterCall (rebind : Bool) : Option Tree := do
   let .derived tree _ := judgeRecord .source (linesBytes (secondCaseLines ++ extra)) | none
   return tree
 
-#guard (parameterCall true).isSome
-#guard (parameterCall false).any fun t => (checkTree t).accepts
-#guard (parameterCall true).any fun t =>
-  let d := checkTree t
-  !d.accepts && d.missingCalls.contains ({ fn := "relay", pos := [4] }, "fill")
+#guard (parameterCall false).any fun t => fillCheck t "relay" [1] true
+#guard (parameterCall true).any fun t => fillCheck t "relay" [4] false (countIs 5)
 
 -- The first call writes a through p. The next call cannot use the
 -- branch's pre-call bound on a[i] [CALL-6, STATE-3].
