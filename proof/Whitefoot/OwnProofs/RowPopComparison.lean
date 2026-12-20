@@ -140,7 +140,7 @@ private theorem suffix_noProper (f : Facts c.tc c.proves val entry now act)
   have startOK : SibsO (some start) ∧ NodupO (some start) := by
     cases start with
     | one => exact ⟨trivial, trivial⟩
-    | elems base slots => exact ov_range_ok (r := base.root) wf
+    | elems base slots => exact ov_range_ok (r := base.root) (keys := []) wf
   have py := Sel.matchesCapture_prefix captured
   have enclosed : Encloses (some u) y.places y.base? := by
     refine ⟨?_, ?_⟩
