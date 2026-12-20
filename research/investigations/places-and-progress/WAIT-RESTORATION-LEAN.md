@@ -172,6 +172,13 @@ scope exit queues its release. `releasedPlaceCannotKeepDuty` checks that
 the agreement refuses an outstanding duty there when that release runs.
 A general source adapter establishing the premises remains open.
 
+The [restoration premise comparisons](https://github.com/Ming-Research/Whitefoot/actions/runs/50559147565/job/156005460305)
+weakened four premises independently. Waiving the hold requirement when
+nothing is held, omitting the step into a wait, exempting the steps of
+an in-order member on the same strand, and omitting the child's stored
+argument each made its corresponding fixture proof fail. The unchanged
+fixture built before and after these comparisons.
+
 `AllWait` uses `Final`, which checks both strand steps and eligible host
 steps. The predicate requires an unended machine with a nonempty set of
 unfinished strands, each reporting an atomic or join wait. L12 reports the

@@ -640,7 +640,7 @@ private theorem frameAtRootLocation (m : Machine Probe.Pt) (act : ActId) (pt : P
     | some f =>
       have location : (f.act, f.point) = (act, pt) := by
         simpa [rootLocation, root, head] using seen
-      exact ⟨st, f, by simp [root], head, congrArg Prod.fst location, congrArg Prod.snd location⟩
+      exact ⟨st, f, by simp, head, congrArg Prod.fst location, congrArg Prod.snd location⟩
 
 theorem waitEntryCannotDropDuty (atomic : Bool) (view : Judgment Probe.Pt)
     (owes : ⟨watchedPlace ([], 0), ready⟩ ∈ view.owing (0, 1)) :
