@@ -1,15 +1,14 @@
 import Fixtures.Chapter6
 import Whitefoot.TypeProof.Expansion
+import Whitefoot.TypeProof.FullArguments
 
 /-!
 # Tests of chapter 6's model against the draft specification
 
-Each program below is built in the record view and judged by `runProbe`,
-part L13's check with chapter 6's judgments. Each `#guard` states the
-verdict that a sentence of `spec/next/kernel-spec.md` gives the program, and
-the comment above it cites that sentence by its rule and line. None of these
-verdicts comes from the model's own output: a guard that fails shows a
-difference between the model and the sentence it cites.
+The program probes use the record view and `runProbe`, part L13's check
+with chapter 6's judgments. Their expected verdicts come from the rules
+of `spec/next/kernel-spec.md`. The argument laws also exercise individual
+readers on hand-built records in the domain of the Lean statements.
 -/
 
 namespace Kernel.Modules.Fixtures.Chapter6Testing
@@ -1706,5 +1705,420 @@ def sharedWork (top : String) : Nat × Nat × Nat :=
     ((bindings.filter (·.2.isSome)).length, members.length, actuals.length)
 
 #guard ["A", "B", "C", "D"].map sharedWork == [(1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 4)]
+
+/-! ## FN-2 argument laws -/
+
+-- An empty interface between two type parameters contributes no
+-- position. The later parameters keep their written indices.
+open Kernel.L3 in
+#guard
+  let empty := ifaceView "I" [] default
+  let d := { outer2Def with header := { outer2Def.header with
+    generics := [{ name := "T" }, iGroup, u8Formal "w", nU64, { name := "U" }] } }
+  let p := bundleProgram rootMain { items := [.decl empty, .decl d] }
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule rootMain d
+  (groupScope sc iGroup).isSome &&
+    parameters sc == [(⟨0, .ty, 0⟩, 0, 0), (⟨1, .fn, 0⟩, 2, 0),
+      (⟨2, .const, 0⟩, 3, 0), (⟨3, .ty, 1⟩, 4, 0)] &&
+    ordinal? (header sc) .ty 1 == some 3 && ordinal? (header sc) .ty 2 == none
+
+open Kernel.L3 in
+#guard
+  let xs : List Argument := [.unit, .function (fnOf "g") [], .constant (.lit 2), .int 8 false]
+  let arg := Argument.function (fnOf "f") [.fnParam 0, .nominal (.prelude "Array")
+    [.typeParam 1, .constant (.op "+" (.param 0) (.lit 1))]]
+  (match substitute xs arg with
+   | some (.function f [.function g [], .nominal (.prelude "Array") [.int 8 false, .constant (.lit 3)]]) =>
+     f == fnOf "f" && g == fnOf "g"
+   | _ => false) && (substitute xs (.function (fnOf "f") [.typeParam 2])).isNone
+
+-- FN-2 condition 1 requires Cap's const argument. TYPE-12 gives Array
+-- both a runtime spelling and one with an explicit capacity.
+#guard
+  let inv := Inventory.of [("Cap", { cparams := 1 })]
+  let id := Kernel.DeclId.program bundleModule "Cap"
+  match instantiationFaults inv [] default (.named id [] []) with
+  | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
+  | _ => false
+#guard
+  let inv := Inventory.of [("Cap", { cparams := 1 })]
+  let id := Kernel.DeclId.program bundleModule "Cap"
+  (instantiationFaults inv [] default (.named id [] [.lit 1])).isEmpty &&
+    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [])).isEmpty &&
+    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [.lit 1])).isEmpty
+
+-- TYPE-12 gives Slots and Ring the same two forms. Neither accepts
+-- a second capacity or an omitted element type [FN-2 condition 1].
+#guard ["Slots", "Ring"].all fun name =>
+  let check := fun ts cs => instantiationFaults (Inventory.of []) [] default (.named (.prelude name) ts cs)
+  (check [.unit] []).isEmpty && (check [.unit] [.lit 0]).isEmpty &&
+    [check [] [], check [.unit] [.lit 0, .lit 1]].all fun rs =>
+      match rs with
+      | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
+      | _ => false
+
+-- FN-2 condition 1 locates the missing const at the type that writes
+-- the instantiation. DIAG-4 gives one rejection for this occurrence.
+-- The module beside `struct Cap<const n: u64> {}` gives one such
+-- report at each site, in order, and no other FN-2 report.
+private def checkCapReports (items : List ItemView) (sites : List Site) : IO Unit := do
+  let cap : DeclView := {
+    kind := .struct, name := "Cap", site := cat 2 30, header := { generics := [nU64] } }
+  let p := constructed (.decl cap :: items)
+  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
+    if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
+  let expected := sites.map fun s => (Stage.semantic, s, some "condition 1")
+  unless reports == expected do
+    throw (IO.userError s!"Expected {reprStr expected}\nGot {reprStr reports}")
+
+private def checkCapSite (inner : String) (extra : List ItemView) (site : Site) : IO Unit := do
+  let holder : DeclView := {
+    kind := .struct, name := "Holder", site := cat 32 70,
+    fields := [{ name := "item", ty := tyN "Option" [tyN inner], site := cat 48 66 }],
+    argumentSites := [((0, 0), { argument := cat 54 65 }), ((0, 1), { argument := cat 61 64 })] }
+  checkCapReports (.decl holder :: extra) [site]
+
+-- In Option<Cap>, only Cap fails.
+#eval checkCapSite "Cap" [] (cat 61 64)
+
+-- In Option<Arg>, the only Cap is in the binding Arg : I<Cap>.
+-- Expanding Arg at the field cannot move Cap's rejection there.
+#eval show IO Unit from do
+  let i := ifaceView "I" [] (cat 72 90) [{ name := "T" }]
+  let b := { bindingView "Arg" "I" [tyN "Cap"] [] (cat 92 116) with
+    argumentSites := [((0, 0), { argument := cat 106 112 }), ((0, 1), { argument := cat 108 111 })] }
+  checkCapSite "Arg" [.decl i, .decl b] (cat 108 111)
+
+-- A function's parameter and result types are header roots 0 and 1
+-- of its written applications, as a field's is.
+private def capFn (params results : List Param) (sites : List ((Nat × Nat) × ArgumentSites)) :
+    DeclView := {
+  kind := .func, name := "f", body := true, site := cat 32 70,
+  header := { params, results, row := [.lit "pure"] }, argumentSites := sites }
+
+-- `fn f(x: Cap)`: the report is at the written `Cap`, not at `f`.
+#eval checkCapReports [.decl (capFn [{ name := "x", ty := tyN "Cap" }] []
+  [((0, 0), { argument := cat 43 46 })])] [cat 43 46]
+
+-- `fn f() -> r: Cap`: likewise at the result's `Cap`.
+#eval checkCapReports [.decl (capFn [] [{ name := "r", ty := tyN "Cap" }]
+  [((0, 0), { argument := cat 50 53 })])] [cat 50 53]
+
+-- `fn f(x: Option<Arg>)` with `binding Arg : I<Cap> {}`: only the
+-- binding writes `Cap`, so `f` gets no report of its own.
+#eval show IO Unit from do
+  let i := ifaceView "I" [] (cat 72 90) [{ name := "T" }]
+  let b := { bindingView "Arg" "I" [tyN "Cap"] [] (cat 92 116) with
+    argumentSites := [((0, 0), { argument := cat 106 112 }), ((0, 1), { argument := cat 108 111 })] }
+  let f := capFn [{ name := "x", ty := tyN "Option" [tyN "Arg"] }] []
+    [((0, 0), { argument := cat 43 54 }), ((0, 1), { argument := cat 50 53 })]
+  checkCapReports [.decl f, .decl i, .decl b] [cat 108 111]
+
+-- FN-2 compares kinds in order. The key separates types from consts,
+-- so it cannot distinguish these two orders inside a nominal argument.
+private def arrayArgs (xs : List Kernel.L3.Argument) : List Kernel.L3.Argument :=
+  [.nominal (.prelude "Array") xs]
+
+#guard
+  let xs := arrayArgs [.unit, .constant (.lit 1)]
+  let ys := arrayArgs [.constant (.lit 1), .unit]
+  Kernel.L3.encoding.pack ⟨fnOf "f", xs⟩ == Kernel.L3.encoding.pack ⟨fnOf "f", ys⟩ &&
+    Kernel.L3.closedArgs xs && Kernel.L3.closedArgs ys
+#guard !Kernel.L3.sameKinds (arrayArgs [.unit, .constant (.lit 1)]) (arrayArgs [.constant (.lit 1), .unit])
+
+-- Follow a callback through a second nominal, skipping any function
+-- positions inside the nominal. Different declarations and the two
+-- capacity forms can already be distinguished by the type projection.
+open Kernel.L3 in
+#guard
+  let left : Argument := .nominal (.prelude "Array") [.unit, .constant (.lit 1)]
+  let right : Argument := .nominal (.prelude "Array") [.constant (.lit 1), .unit]
+  let outer := fun x => Argument.function (fnOf "g") [.nominal (.prelude "Box") [x]]
+  !sameKinds [outer left] [outer right] &&
+    sameKinds [left] (arrayArgs [.unit]) &&
+    sameKinds [left] [.nominal (.program rootMod "S") [.constant (.lit 1), .unit]] &&
+    sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
+      [.nominal (.program rootMod "S") [.function (fnOf "g") [.unit], .unit]]
+
+-- The two written lengths differ. After nominal function erasure
+-- the two retained positions still need FN-2's order comparison.
+open Kernel.L3 in
+#guard
+  let wrap := fun xs => [fnArgument "g" [.nominal (.program rootMod "S") xs]]
+  let xs := wrap [.unit, fnArgument "h", .constant (.lit 0)]
+  let ys := wrap [.constant (.lit 0), .unit]
+  let zs := wrap [.unit, .constant (.lit 0)]
+  let key := fun args => encoding.pack ⟨fnOf "f", args⟩
+  key xs == key ys && key xs == key zs && sameKinds xs zs && !sameKinds xs ys
+
+-- The expansion law quantifies over arbitrary scopes, including one
+-- reading a different interface record from the module's inventory.
+-- The interface sees the second B, whose entry reads the first B in
+-- main.wf. Both have the same module and spelling.
+private def repeatedBindingScope : NameScope :=
+  let first := bindingView "B" "I" []
+    [{ member := "run", fn := here "plain", site := mainAt 62 65 }] (mainAt 60 61)
+  let second := bindingView "B" "I" []
+    [{ member := "run", fn := here "outer2", targs := [tyN "B"], site := mainAt 82 88 }] (mainAt 80 81)
+  let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootIface, {}), (dataIface, { items := [.decl second] }),
+     (rootMain, { items := [runIface, plainDef, outer2Def, first, second].map ItemView.decl })]
+  NameScope.of fixtureParams l3Fixture p rootMod dataIface second
+
+#guard
+  match Kernel.L3.FullArguments.read repeatedBindingScope none default [tyN "B"] with
+  | some [.function f [.function g []]] => f == fnOf "outer2" && g == fnOf "plain"
+  | _ => false
+#guard
+  match expandArgs repeatedBindingScope none default [tyN "B"] with
+  | (some [.entry f [.entry g [] _] _], []) => f == fnOf "outer2" && g == fnOf "plain"
+  | _ => false
+
+-- The first B here supplies u8 and the second supplies unit. Reading
+-- C's application must use the B visible in C's own declaration.
+private def repeatedTypeScope : NameScope :=
+  let i := ifaceView "I" [] (mainAt 50 51) [{ name := "T" }]
+  let first := bindingView "B" "I" [tyP "u8"] [] (mainAt 60 61)
+  let second := bindingView "B" "I" [tyP "unit"] [] (mainAt 80 81)
+  let c := bindingView "C" "I" [tyN "B"] [] (mainAt 90 91)
+  let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootIface, {}), (dataIface, { items := [.decl second, .decl c] }),
+     (rootMain, { items := [i, first, second, c].map ItemView.decl })]
+  NameScope.of fixtureParams l3Fixture p rootMod dataIface second
+
+private def repeatedTypeItems := [tyN "Result" [tyN "B", tyN "C"]]
+
+#guard
+  match Kernel.L3.FullArguments.read repeatedTypeScope none default repeatedTypeItems with
+  | some [.nominal (.prelude "Result") [.unit, .int 8 false]] => true
+  | _ => false
+#guard
+  match expandArgs repeatedTypeScope none default repeatedTypeItems with
+  | (some [.ty (.named (.prelude "Result") [.unit, .int 8 false] [])], []) => true
+  | _ => false
+
+-- FN-3 admits an empty binding but forbids publishing a group with
+-- an extra member (condition 4). Before inventory validation the same
+-- reference and site can accompany either declaration in one program.
+private def emptyBindingPair : NameScope × DeclView × DeclView :=
+  let i := ifaceView "I" [] (cat 2 9)
+  let good := bindingView "B" "I" [] [] (cat 10 39)
+  let bad := { good with entries := [{ member := "extra", fn := here "f", site := cat 24 34 }] }
+  let p := constructed [.decl i, .decl good, .decl bad]
+  (NameScope.of fixtureParams l3Fixture p bundleModule constructedFile good, good, bad)
+
+-- A cached empty application cannot validate the other declaration.
+#guard
+  let (sc, good, bad) := emptyBindingPair
+  let read := bindingItems 2 sc (.decl bundleModule "B")
+  match (read good).run [], (read bad).run [] with
+  | .ok ([], memo), .error none =>
+    match (read bad).run memo with
+    | .error none => true
+    | _ => false
+  | _, _ => false
+
+-- The entry reader caches failures too. Check both visit orders.
+#guard
+  let (sc, good, bad) := emptyBindingPair
+  let read := bindingArgsAt 2 sc (.decl bundleModule "B")
+  match (read good).run [], (read bad).run [] with
+  | (some [], success), (none, failure) =>
+    match (read bad).run' success, (read good).run' failure with
+    | none, some [] => true
+    | _, _ => false
+  | _, _ => false
+
+-- A hand-built bundle also lists the standard module's file. In each
+-- module A, B and C lead to X. The bundle's X selects std::A and the
+-- standard module's X ends the chain. Six stored declarations thus give
+-- eight distinct binding visits, through applications or through entries.
+private def sharedFileScope (entries : Bool) : NameScope :=
+  let file : FileId := (["lib"], "module.wfm")
+  let iface := if entries then runIface else ifaceView "I" [] default [{ name := "T" }]
+  let link := fun (name : String) (args : List TyW) =>
+    if entries then bindingView name "I" []
+      [{ member := "run", fn := here "swap", targs := args, site := default }] default
+    else bindingView name "I" args [] default
+  let first := link "A" [tyN "B"]
+  let bridge := link "X" [[.name (stdP ["A"]) 0]]
+  let last := link "X" (if entries then [] else [tyP "unit"])
+  let ds := [iface, first, link "B" [tyN "C"], link "C" [tyN "X"], last]
+  let p : Program :=
+    { host := { files := [file] }, stdRoot := ["lib"],
+      main := .bundle [rootMain, file], graphs := [(["lib"], { rows := [row [] []] })],
+      records := [(rootMain, { items := [.decl bridge] }), (file, { items := ds.map ItemView.decl })] }
+  NameScope.of fixtureParams l3Fixture p rootMod rootMain bridge
+
+#guard
+  let sc := sharedFileScope false
+  declCount sc.p == 6 &&
+    (match Kernel.L3.FullArguments.read sc none default [tyN "A"] with
+    | some [.unit] => true
+    | _ => false)
+#guard
+  let sc := sharedFileScope false
+  match groupTarget sc none default (here "A") with
+  | some (.binding r b) => ((bindingItems 8 sc r b).run []).toOption.isSome
+  | _ => false
+-- A completed value is available even when the remaining depth
+-- would be insufficient to compute it from scratch.
+#guard
+  let sc := sharedFileScope false
+  match groupTarget sc none default (here "A") with
+  | some (.binding r b) =>
+    let shallow := bindingItems 1 sc r b
+    match (bindingItems 8 sc r b).run [], shallow.run [] with
+    | .ok ([.ty .unit], memo), .error none =>
+      match shallow.run memo with
+      | .ok ([.ty .unit], _) => true
+      | _ => false
+    | _, _ => false
+  | _ => false
+#guard
+  match expandArgs (sharedFileScope false) none default [tyN "A"] with
+  | (some [.ty .unit], []) => true
+  | _ => false
+#guard
+  let sc := sharedFileScope true
+  declCount sc.p == 6 && (Kernel.L3.FullArguments.read sc none default [tyN "A"]).isSome &&
+    ((expandArgsAt 8 sc none default [tyN "A"]).run' []).1.isSome
+#guard (expandArgs (sharedFileScope true) none default [tyN "A"]).1.isSome
+
+-- The other consumers of the same binding paths need all eight visits too.
+-- Interface lookup checks A's complete application before selecting a member.
+#guard
+  let sc := sharedFileScope false
+  match groupTarget sc none default (here "A") with
+  | some (.binding r b) => (bindingInterface sc r b).isSome
+  | _ => false
+
+-- TYPE-9 keeps the site of the type after the expanded function argument.
+#guard
+  let sc := sharedFileScope true
+  let c := callW (here "f") (cat 10 20) [] [tyN "A", tyP "u8"]
+  callTypeSites { sc, inv := Inventory.of [], bounds := [] } 0 c id == [(Ty.u8, c.site)]
+
+private def aRun : Modules.Path := ⟨.here, ["A", "run"]⟩
+
+-- FN-6 follows the selected entry of A.run to swap.
+#guard
+  let sc := sharedFileScope true
+  let edges := fnArgEdges sc (fun _ => pure (.fn (here "swap") none true)) 0 default 1 [.raw aRun []]
+  (edges.run' {}).head?.any (·.dst == .prel "swap")
+
+-- FN-4 reads A while expanding the list, or A.run while resolving a raw
+-- function. Give the fixture's swap the member signature for this comparison.
+-- The last actual in either list disagrees with fn work() -> unit.
+private def deepRefinement (group : Bool) : Bool :=
+  let sc := sharedFileScope true
+  let l3 := { sc.l3 with prelSig := fun n => if n == "swap" then some u8Sig else sc.l3.prelSig n }
+  let work : Generic := { name := "work", kind := "fn", fnSig := some unitSig }
+  let gs := if group then [u8Formal "first", work] else [work]
+  let receiver := NameScope.of sc.pr l3 sc.p sc.m sc.f (unitDecl "f" gs 100)
+  let site := cat 30 40
+  let args : List (TyW × Site) := if group then
+      [(tyN "A", cat 20 21), (.fnArg (here "box_new") 1 :: tyP "u8", site)]
+    else [([.fnArg aRun 0], site)]
+  match refineArguments { sc with l3 } receiver none args with
+  | [(.semantic, r)] => r.rule == "FN-4" && r.payload.head? == some "condition 1" && r.site == site
+  | _ => false
+
+#guard deepRefinement true
+#guard deepRefinement false
+
+/-! ## FN-2 report sites of condition 2 and nested condition 1 -/
+
+-- FN-2 conditions 1 and 2 are reported "at the call or the type that
+-- writes the instantiation", once each [DIAG-4]. These cases sit
+-- beside `struct N<T: Int> {}` and `struct K<const n: u64> {}`.
+private def checkFn2Sites (items : List ItemView) (expected : List (Site × String)) : IO Unit := do
+  let n : DeclView := {
+    kind := .struct, name := "N", site := cat 2 14, header := { generics := [{ name := "T", bound := some "Int" }] } }
+  let k : DeclView := {
+    kind := .struct, name := "K", site := cat 15 30, header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] } }
+  let p := constructed (.decl n :: .decl k :: items)
+  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
+    if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
+  let want := expected.map fun (s, c) => (Stage.semantic, s, some c)
+  unless reports == want do
+    throw (IO.userError s!"Expected {reprStr want}\nGot {reprStr reports}")
+
+-- `struct H { item: Option<N<f64>> }`: N<f64> is written at [61,70).
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 76,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyP "f64"]], site := cat 48 72 }],
+    argumentSites := [((0, 0), { argument := cat 54 71 }), ((0, 1), { argument := cat 61 70 }),
+      ((0, 2), { argument := cat 63 67 })] }]
+  [(cat 61 70, "condition 2")]
+
+-- `fn f(x: N<f64>) pure {}`: at the written N<f64>, not at f.
+#eval checkFn2Sites [.decl {
+    kind := .func, name := "f", body := true, site := cat 32 70,
+    header := { params := [{ name := "x", ty := tyN "N" [tyP "f64"] }], row := [.lit "pure"] },
+    argumentSites := [((0, 0), { argument := cat 43 50 }), ((0, 1), { argument := cat 45 49 })] }]
+  [(cat 43 50, "condition 2")]
+
+-- `interface I<T> {}` and `binding Arg : I<N<f64>> {}`: the binding
+-- writes N<f64> at [108,115), so it is rejected there, used or not.
+private def badBinding : List ItemView :=
+  let i := ifaceView "I" [] (cat 72 90) [{ name := "T" }]
+  let b := { bindingView "Arg" "I" [tyN "N" [tyP "f64"]] [] (cat 92 120) with
+    argumentSites := [((0, 0), { argument := cat 106 116 }), ((0, 1), { argument := cat 108 115 }),
+      ((0, 2), { argument := cat 110 114 })] }
+  [.decl i, .decl b]
+
+#eval checkFn2Sites badBinding [(cat 108 115, "condition 2")]
+
+-- `struct H { item: Option<Arg> }` writes no N<f64> of its own.
+#eval checkFn2Sites (.decl {
+    kind := .struct, name := "H", site := cat 32 70,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "Arg"], site := cat 48 66 }],
+    argumentSites := [((0, 0), { argument := cat 54 65 }), ((0, 1), { argument := cat 61 64 })] } ::
+  badBinding) [(cat 108 115, "condition 2")]
+
+-- `struct H { item: Option<Option<K>> }`: only the innermost K, at
+-- [68,69), misses its const argument [FN-2 condition 1].
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 76,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "Option" [tyN "K"]], site := cat 48 72 }],
+    argumentSites := [((0, 0), { argument := cat 54 71 }), ((0, 1), { argument := cat 61 70 }),
+      ((0, 2), { argument := cat 68 69 })] }]
+  [(cat 68 69, "condition 1")]
+
+-- `struct H<T: Int> { item: Option<N<T>> }`: the forwarded T is judged
+-- by its own bound, which admits it [FN-2 condition 2].
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 76,
+    header := { generics := [{ name := "T", bound := some "Int" }] },
+    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyN "T"]], site := cat 48 72 }],
+    argumentSites := [((0, 0), { argument := cat 54 71 }), ((0, 1), { argument := cat 61 70 }),
+      ((0, 2), { argument := cat 63 64 })] }] []
+
+-- `fn f<T>()` and `fn g() { f::<N<f64>>(); }`: N<f64> is written at
+-- [210,216) inside the call's type arguments, root 1 after g's result.
+#eval show IO Unit from do
+  let .decl g := unitGeneric "g" [] 200 [callStmt "f" [tyN "N" [tyP "f64"]] 202]
+    | throw (IO.userError "g is a declaration")
+  checkFn2Sites [unitGeneric "f" [{ name := "T" }] 100,
+      .decl { g with argumentSites := [((1, 1), { argument := cat 210 216 })] }]
+    [(cat 210 216, "condition 2")]
+
+-- `struct H { item: Option<N<f64, f64>> }`: two type arguments for one
+-- parameter are condition 1 alone. No f64 is paired with T's bound.
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 80,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyP "f64", tyP "f64"]], site := cat 48 78 }],
+    argumentSites := [((0, 0), { argument := cat 54 77 }), ((0, 1), { argument := cat 61 76 }),
+      ((0, 2), { argument := cat 63 67 }), ((0, 3), { argument := cat 69 73 })] }]
+  [(cat 61 76, "condition 1")]
+
+-- `struct H<const n: N<f64>> {}`: the const formal's type is a root
+-- after the applications. Its own argument violates T's Int bound.
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 60,
+    header := { generics := [{ name := "n", kind := "const", ty := tyN "N" [tyP "f64"] }] },
+    argumentSites := [((0, 0), { argument := cat 50 56 }), ((0, 1), { argument := cat 52 55 })] }]
+  [(cat 50 56, "condition 2")]
 
 end Kernel.Modules.Fixtures.Chapter6Testing
