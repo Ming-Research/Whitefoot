@@ -142,7 +142,7 @@ theorem type {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {t : Ty}
     elabArgs sc pt s false 1 (w ++ suffix) = .ok ([.ty t], suffix) := by
   have arg := Scope.oneType ok
   simp only [elabArgs] at arg ⊢
-  let read := fun r b => bindingItems (declCount sc.p) sc r b
+  let read := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
   cases step : (elabItems read sc pt s false (w.length + 1) 1 w).run [] with
   | error => rw [step] at arg; cases arg
   | ok pair =>

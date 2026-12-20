@@ -317,7 +317,7 @@ private theorem Items.list (items : Items sc inv) (ea : ExpandedArguments)
   | _ => trivial
 
 private def ExpandedItem (sc : NameScope) (inv : Inventory) (pt : Point) (s : Site) (w : TyW) : Prop :=
-  ∃ xs m, (expandItemAt (declCount sc.p + 1) sc pt s w).run [] = (.ok xs, m) ∧
+  ∃ xs m, (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run [] = (.ok xs, m) ∧
     ∀ x ∈ xs, Fits sc inv x
 
 private theorem Items.body (items : Items sc inv) (ea : ExpandedArguments)
@@ -1738,7 +1738,7 @@ private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
 /-! ## The two spellings of a run referent -/
 
 private theorem ExpandedItem.one {w : TyW} (item : ExpandedItem sc inv pt s w)
-    (e : expandItemAt (declCount sc.p + 1) sc pt s w = pure (.ok [.ty t])) : domain sc inv t := by
+    (e : expandItemAt (FullArguments.bound sc.p + 1) sc pt s w = pure (.ok [.ty t])) : domain sc inv t := by
   obtain ⟨xs, m, h, valid⟩ := item
   rw [e] at h
   cases h
@@ -1869,7 +1869,7 @@ private theorem argumentStream {ws : List TyW} (ea : ExpandedArguments) (unique 
       rcases List.mem_append.mp hx with first | later
       · exact .inl (List.mem_append_left _ first)
       exact (valid x later).imp_left (List.mem_append_right _)
-    · have run : expandItemAt (declCount sc.p + 1) sc pt s w =
+    · have run : expandItemAt (FullArguments.bound sc.p + 1) sc pt s w =
           pure ((elabTy sc pt s w).map fun t => [XArg.ty t]) := by
         unfold referentItems at same
         split at same

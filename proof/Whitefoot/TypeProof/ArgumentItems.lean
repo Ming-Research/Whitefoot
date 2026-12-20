@@ -25,7 +25,7 @@ theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc 
   simp only [elabArgs] at read
   simp only [elabTy, elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte, hit,
     StateT.run_bind]
-  let binding := fun r b => bindingItems (declCount sc.p) sc r b
+  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
   cases step : (elabItems binding sc pt s true (ws.flatten.length + 1) ws.length ws.flatten).run [] with
   | error => rw [step] at read; cases read
   | ok pair =>
@@ -149,7 +149,7 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns 
         intro empty
         exact bad (placed_child empty (types d ts cs rfl p k more mem plain t okTy))
     · exact .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read,
-        .here (read_at read), .inl ⟨b, e, rfl⟩⟩
+        .here (elabTy_at_site read), .inl ⟨b, e, rfl⟩⟩
     · have inner := pos.atomic checks h.names encoding group cut children read atom part
       have node : Expands sc pt s [.name q ws.length :: ws.flatten] [a] :=
         .atom _ _ _ _ _ _ (by intro p n more eq; cases eq; exact group) read atom part
@@ -181,7 +181,7 @@ private theorem function (h : Checked u sc) (reports : ApplicationReportChecks)
   have sel := h.selected reports pass records members call
   have placed : PlacedItems sc pt s ws := by
     intro path k rest mem plain t read
-    exact placements pt site qs q qualifier ws raw path k rest mem plain t (read_at read site)
+    exact placements pt site qs q qualifier ws raw path k rest mem plain t (elabTy_at_site read site)
   obtain ⟨args, inner⟩ := children.placed placed
   obtain ⟨a, node⟩ := sel.expand members call ok (expansion_at inner.read site)
   have here : FunctionNode sc pt s q qualifier ws args a := ⟨expansion_at node.1 s, node.2⟩

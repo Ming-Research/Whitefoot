@@ -29,7 +29,7 @@ theorem clean (h : argumentFaults sc = []) : Clean sc := by
   simp only [List.any_nil, Bool.and_false, Bool.not_false] at coarse
   rw [List.filter_eq_self.mpr (fun _ _ => rfl)] at coarse
   simp only [List.append_eq_nil_iff] at coarse
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨typed, groups⟩, apps⟩, entries⟩, binding⟩, _⟩, raw⟩, _⟩, forms⟩ := coarse
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨typed, groups⟩, ⟨apps, _⟩⟩, entries⟩, binding⟩, _⟩, raw⟩, _⟩, forms⟩ := coarse
   exact ⟨names, typed, groups, apps, List.flatMap_eq_nil_iff.mp entries, binding, raw, forms⟩
 
 private theorem term {t : Modules.CTerm}

@@ -135,7 +135,7 @@ private theorem contains_expanded (encoding : ArgumentEncoding) {xs : List Argum
   obtain rfl := (List.mem_singleton.mp mem).symm
   obtain ⟨_, law⟩ := encoding
   obtain ⟨as, hit, types, _⟩ := law.2.2.2.2.1 _ _ _ _ _ read
-  have one : expandItemAt (declCount sc.p + 1) sc pt s (.name q k :: rest) =
+  have one : expandItemAt (FullArguments.bound sc.p + 1) sc pt s (.name q k :: rest) =
       pure (.ok [.ty t]) := by
     simp only [expandItemAt, plain, ok]
     rfl
@@ -194,9 +194,9 @@ private theorem Children.stream (each : Children sc pt s ws) (encoding : Argumen
       intro m ys read
       obtain ⟨zs, result, _, le⟩ := insert m ys read
       have group : groupTarget sc pt site q = none := plain
-      have step : (expandItemAt (declCount sc.p + 1) sc pt site (.name q k :: rest)).run m =
+      have step : (expandItemAt (FullArguments.bound sc.p + 1) sc pt site (.name q k :: rest)).run m =
           (.ok [.ty t], m) := by
-        simp only [expandItemAt, group, read_at ok site]
+        simp only [expandItemAt, group, elabTy_at_site ok site]
         rfl
       refine ⟨.ty t :: zs, ?_, by simp, by simp only [List.length_cons]; omega⟩
       rw [Scope.fromCons step, result]

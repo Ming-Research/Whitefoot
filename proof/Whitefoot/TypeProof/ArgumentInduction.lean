@@ -73,7 +73,7 @@ theorem Checked.supplier (h : Checked u sc) (reports : ApplicationReportChecks)
 application projection to justify publication of its interface. -/
 def BodyProjection : Prop :=
   ∀ (sc : NameScope) r b src zs, scopeOf sc r b = some src → FullArguments.Body src zs →
-    ∃ app memo, (bindingItems (declCount sc.p + 1) sc r b).run [] = .ok (app, memo)
+    ∃ app memo, (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (app, memo)
 
 theorem Checked.member_results (h : Checked u sc) (reports : ApplicationReportChecks)
     (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)

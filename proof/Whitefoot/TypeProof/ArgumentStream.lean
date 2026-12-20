@@ -11,7 +11,7 @@ variable {sc : NameScope} {pt : Point} {s : Site}
 when splitting an expansion, and use the empty memo at a written root. -/
 def fromMemo (sc : NameScope) (pt : Point) (s : Site) (m : BindingMemo)
     (ws : List TyW) : Option (List XArg) :=
-  ((expandArgsAt (declCount sc.p + 1) sc pt s ws).run m).1.1
+  ((expandArgsAt (FullArguments.bound sc.p + 1) sc pt s ws).run m).1.1
 
 theorem fromNil (m : BindingMemo) : fromMemo sc pt s m [] = some [] := by
   simp only [fromMemo, expandArgsAt, List.mapM_nil]
@@ -19,10 +19,10 @@ theorem fromNil (m : BindingMemo) : fromMemo sc pt s m [] = some [] := by
 
 theorem fromCons {m m' : BindingMemo} {w : TyW}
     {v : Except (Option Modules.Rejection) (List XArg)}
-    (step : (expandItemAt (declCount sc.p + 1) sc pt s w).run m = (v, m')) (ws : List TyW) :
+    (step : (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run m = (v, m')) (ws : List TyW) :
     fromMemo sc pt s m (w :: ws) =
       v.toOption.bind (fun xs => (fromMemo sc pt s m' ws).map (xs ++ ·)) := by
-  let f := expandItemAt (declCount sc.p + 1) sc pt s
+  let f := expandItemAt (FullArguments.bound sc.p + 1) sc pt s
   change (f w).run m = (v, m') at step
   have first : (((w :: ws).mapM f).run m).1 = v :: ((ws.mapM f).run m').1 := by
     rw [List.mapM_cons]
@@ -37,9 +37,9 @@ theorem fromCons {m m' : BindingMemo} {w : TyW}
 
 theorem splitExpansion {m : BindingMemo} {w : TyW} {ws : List TyW} {xs : List XArg}
     (read : fromMemo sc pt s m (w :: ws) = some xs) :
-    ∃ ys m' zs, (expandItemAt (declCount sc.p + 1) sc pt s w).run m = (.ok ys, m') ∧
+    ∃ ys m' zs, (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run m = (.ok ys, m') ∧
       fromMemo sc pt s m' ws = some zs ∧ xs = ys ++ zs := by
-  cases step : (expandItemAt (declCount sc.p + 1) sc pt s w).run m with
+  cases step : (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run m with
   | mk v next =>
     rw [fromCons step] at read
     cases v with
@@ -62,7 +62,7 @@ theorem contiguous {t : Ty} {rest : TyW}
     ∃ u, t = .run false u ∧ elabTy sc pt s rest = .ok u := by
   have get := oneType read
   simp only [elabArgs, List.length_cons, elabItems, StateT.run_bind] at get
-  let binding := fun r b => bindingItems (declCount sc.p) sc r b
+  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
   cases e : (elabItems binding sc pt s false (rest.length + 1) 1 rest).run [] with
   | error => rw [e] at get; cases get
   | ok data =>

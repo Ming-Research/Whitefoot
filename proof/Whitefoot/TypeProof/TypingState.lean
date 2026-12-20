@@ -348,11 +348,11 @@ theorem placed_of_type8 {inv : Inventory} {pos : String} {site : Modules.Site} {
 private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
     {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
-    Clean (forIn (type8Faults cx.inv (some (if fl.payload then "payload field" else "field")) fl.site t ++
-        instantiationFaults cx.inv cx.bounds fl.site t) b f) (noPlaceForms cx.inv t = []) := by
+    Clean (forIn (type8Faults cx.inv (some (if fl.payload then "payload field" else "field"))
+        fl.site t) b f) (noPlaceForms cx.inv t = []) := by
   constructor
   intro s empty
-  have eq := (List.append_eq_nil_iff.mp ((cleanEmitLoop g reject).run s empty)).1
+  have eq := (cleanEmitLoop g reject).run s empty
   exact placed_of_type8 eq
 
 private def FieldOK (cx : TCtx) (fl : FieldView) : Prop :=
@@ -400,11 +400,10 @@ private theorem cleanParameter {cx : TCtx} {p : Modules.Param} {m : TM α}
 private theorem cleanParameterRejections (cx : TCtx) (pos : Option String) (t : Ty)
     {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
-    Clean (forIn (type8Faults cx.inv pos cx.sc.d.site t ++
-      instantiationFaults cx.inv cx.bounds cx.sc.d.site t) b f) (argumentForms cx.inv t = []) := by
+    Clean (forIn (type8Faults cx.inv pos cx.sc.d.site t) b f) (argumentForms cx.inv t = []) := by
   constructor
   intro s empty
-  exact arguments_of_type8 (List.append_eq_nil_iff.mp ((cleanEmitLoop g reject).run s empty)).1
+  exact arguments_of_type8 ((cleanEmitLoop g reject).run s empty)
 
 set_option maxHeartbeats 800000 in
 private theorem cleanParameters (cx : TCtx) :

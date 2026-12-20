@@ -146,7 +146,7 @@ private theorem contiguous {t : Ty} (read : elabTy sc pt s w = .ok t) :
   have arg := Scope.oneType read
   simp only [elabArgs] at arg
   simp only [elabTy, elabArgs, List.length_cons, elabItems, StateT.run_bind]
-  let binding := fun r b => bindingItems (declCount sc.p) sc r b
+  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
   cases step : (elabItems binding sc pt s false (w.length + 1) 1 w).run [] with
   | error => rw [step] at arg; cases arg
   | ok pair =>

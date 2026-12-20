@@ -279,7 +279,7 @@ private theorem context_coverage (applications : ConstApplications pr l3 p)
 
 theorem const_length {xs : List Argument} (kinds : xs.map Argument.kind = header sc) :
     (constants xs).length = (constBinders sc.d.header.generics).length := by
-  rw [(PartsWalk.counts xs).2, kinds, PartTypes.header_consts]
+  rw [(argument_counts xs).2, kinds, PartTypes.header_consts]
   rfl
 
 theorem requested_source {i : Instance} {d : NominalDemand}
