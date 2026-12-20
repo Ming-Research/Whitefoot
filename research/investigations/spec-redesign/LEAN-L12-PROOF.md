@@ -2606,8 +2606,10 @@ both sides.
 file, and the statement's proof follows once #1164 and #1169 have merged,
 so that it and the cleanup proof (#1614) use one copy. None of them needs
 #1164's or #1169's change: they read no `ReplayAt` and no `ReplayStorage`,
-and they do not compare rows, so the copy-to-target map of #1168
-(`MemberSite.onStack`) is not among them. What they need, by reading:
+and they do not compare rows, so neither the copy-to-target map of #1168
+(`MemberSite.onStack`) nor a form of `rowControl` is among them; the access
+proof compares two reaches through that map and will state the form it
+needs. What they need, by reading:
 
 - *A member's run alone.* `pause` in `JoinLaunch.lean` already derives
   `.proved` from a `MemberStart`, through the step's `StepFacts.birth` and
@@ -2620,30 +2622,28 @@ and they do not compare rows, so the copy-to-target map of #1168
   filters weaken to `True`; its `MemberStart` at `b.before` holds at `m`
   because `b.Occurs` reaches `m` from `b.start`. The child's `MemberStart`
   at `b.start` comes from `memberJoinAvailable` (`JoinAvailable.children`).
-- *The step count names the position.* For a strand whose record has
-  `member = true`, every step that returns `.next` sets its record with one
-  more step: `stepStrand` adds the step before any branch
-  (`Interpreter.lean` line 679), and the only branches that do not set the
-  record are the root's last return (`s.isEmpty`) and `endExecution`, which
-  is stuck for a member. Since `stepBy` is a function, the actual-copy run
-  from `b.start` is one sequence, and the machine `Contributions` pairs with
-  a varied machine is its machine with the same count. The successor of a
-  varied machine therefore pairs with the successor of its pair, and the
-  events the two steps add are the same (`stepEvents`).
-- *What passes from the actual-copy step to the varied one.* `SoloRow` at the
-  actual-copy machine speaks of its own row. Every waiting control leaves a
-  mark that the paired step would show too: a start adds a `.start` event,
-  a close a `.close` event (`Objects.lean`, `close`), an atomic beginning
-  an `.atomicBegin` event and the mode `.atomic`, a join the mode
-  `.joining`, and a waiting host call or `endExecution` is stuck for a
-  member. So the varied row's control does not wait either, and in particular
-  closes nothing. A shared access is a read or claim of a word
-  (`Access.shared`, `Store.lean` line 141). The events a control adds that
-  does not wait are writes, consumptions, reference bindings, scope ends and
-  host records, so a shared access among the step's events is one of the
-  row's, and the word it names was born in the child's subtree on both
-  sides, as the paragraph above says. Object records are equal in the pair,
-  so a liveness fact passes unchanged.
+- *The events of the actual-copy run.* Every machine of the child's run
+  from `b.start` has `SoloRow`, so no row control on it waits. The only
+  `.close` event comes from `close` (`Objects.lean` line 301), a waiting
+  control. A shared access is a read or claim of a word (`Access.shared`,
+  `Store.lean` line 141). The events that a control that does not wait or a
+  pending step adds are writes, consumptions, reference bindings, scope
+  ends and host records, so a shared access is always one of a row's. By
+  induction over the run, then, no event after `b.start.trace.size` is a
+  `.close`, and each shared access in one names a word born in the child's
+  subtree (`privateWord`, as the paragraph above says).
+- *What passes to the varied run.* For each varied machine, `Contributions`
+  gives an actual-copy machine with the same trace, objects and child
+  record. The events a varied step adds therefore lie in that trace after
+  `b.start`, so the invariant covers them, and no pairing of one step with
+  one step is needed. A frozen object that a varied row reads is live at the
+  actual machine that made the read, which comes at or after the pair of
+  the varied machine before the step (equal trace sizes). An object never
+  comes back to life (`Progress` in `MemberOtherSteps.lean`), so it is live
+  at that pair, whose objects are the varied machine's. The varied row's
+  control need not be compared here: the access proof shows that the
+  starter's row reaches it, and the starter's own `SoloRow` then makes it
+  one that does not wait.
 - *The facts that hold of every machine.* `Valid` (`JoinLaunch.lean`) and
   `OtherStep.Inv` (`MemberOtherSteps.lean`, dead objects with no handle and
   each owed step justified) hold along any path, the solo run included,
