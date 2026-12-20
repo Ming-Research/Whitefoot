@@ -299,7 +299,7 @@ The fast check stops its Lean build command at 21 minutes in a job of 24, and ea
 
 ### decision lean-build-budget-follows-rebuild-size
 A Lean restore with a source record, within a third by count and estimated time and a 125 s estimate, uses the narrow row; any other restore uses its own wide row, a build from nothing the cold row.
-- replaced: Holding a wide restore to the cold row was on main; the architect changed it for the owner, because the model grew 2.9 times in 12 days and that row, recomputed from cold builds only, can never reach 20 readings (data: `research/investigations/test-economy/lean-stage-budgets.md`).
+- replaced: Holding a wide restore to the cold row was on main; the architect changed it for the owner, because the model grew about 2.8 times in 12 days and that row, recomputed from cold builds only, can never reach 20 readings (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - rejected: an agent proposed raising each CPU model's cold cell now from its few cold readings; the architect rejected it for the owner, because the earlier ruling keeps cells until 20 readings exist (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - replaced: Using only the one-third thresholds was on main; the architect changed it for the owner, because forecasts already above the narrow budget could still select it as the model grew (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - rejected: an agent proposed the CPU model's narrow budget as the threshold; the architect rejected it for the owner, because it would move four more within-budget builds to wide and reclassify builds when budgets change (data: `research/investigations/test-economy/lean-stage-budgets.md`).
