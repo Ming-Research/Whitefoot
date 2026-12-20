@@ -18,9 +18,9 @@ use crate::{DeclarationId, NodePath, Production};
 
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
 use super::{
-    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Exact, Formed, FormationFailure, Limit, Linear, ReadCheck,
-    RangeClause, Read, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, WrittenComparison,
-    bound, compare,
+    Application, Atom, Bound, DomainAtom, DomainSide, Endpoint, Exact, Formed, FormationFailure, Limit, Linear,
+    RangeClause, RangePart, Read, ReadCheck, ReadCondition, Refusal, Relation, Root, SelectedRow, Step, Sum, Version,
+    Written, WrittenComparison, bound, compare,
 };
 
 /// The most parts one value equality expands into; a larger equality is a
@@ -201,7 +201,7 @@ pub(crate) fn form_with_bound(
     if former.binder.is_some() && !former.binder_read {
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
-    *type_bound = former.type_bound;
+    *type_bound = former.written_bound.map(Box::new);
     Ok(formed)
 }
 
@@ -429,7 +429,9 @@ struct Former<'env> {
     /// begins at it [REL-5] condition 4.
     binder: Option<Root>,
     binder_read: bool,
-    type_bound: Option<Box<Bound<Read>>>,
+    /// The current integer comparison of a type invariant or a range
+    /// clause, before the common divisor is removed [PRF-1].
+    written_bound: Option<Bound<Read>>,
 }
 
 impl<'env> Former<'env> {
@@ -445,7 +447,7 @@ impl<'env> Former<'env> {
             variants: Variants::default(),
             binder: env.binder(),
             binder_read: false,
-            type_bound: None,
+            written_bound: None,
         }
     }
 
@@ -530,10 +532,10 @@ impl Former<'_> {
         let written = self.written(operator)?;
         let left = self.expression(*left)?;
         let right = self.expression(*right)?;
-        if self.binder.is_some() && !self.in_range_relation
+        if (self.binder.is_some() || self.in_range_relation)
             && let (Value::Integer(a, _), Value::Integer(b, _)) = (&left, &right)
         {
-            self.type_bound = Some(Box::new(bound(a, written, b)));
+            self.written_bound = Some(bound(a, written, b));
         }
         self.compared(node, left, written, right)
     }
@@ -729,11 +731,20 @@ impl Former<'_> {
         let mut conclusions = Vec::new();
         let mut guard_reads = Vec::new();
         let mut conclusion_reads = Vec::new();
+        let mut written = BTreeMap::new();
         let mut guarded = Variants::default();
         let mut concluded = Vec::new();
         for relation in self.tree().children_with(clause, Production::RangeRelation)? {
             let is_guard = self.tree().byte_range(relation)?.0 < colon_start;
             let (formed, variants) = self.range_relation(relation, is_guard)?;
+            if let Some(bound) = self.written_bound.take() {
+                let part = if is_guard {
+                    RangePart::Guard(guards.len())
+                } else {
+                    RangePart::Conclusion(conclusions.len())
+                };
+                written.insert(part, bound);
+            }
             if is_guard {
                 guard_reads.append(&mut self.range_reads);
                 guards.extend(formed);
@@ -761,6 +772,7 @@ impl Former<'_> {
             path_reads: Vec::new(),
             guards,
             conclusions,
+            written: written.into(),
             guard_reads,
             conclusion_reads,
         })

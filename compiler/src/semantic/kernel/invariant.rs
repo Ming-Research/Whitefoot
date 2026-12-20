@@ -252,6 +252,7 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Result<Formed
             path_reads,
             guards: Vec::new(),
             conclusions: vec![relation],
+            written: Default::default(),
             guard_reads: Vec::new(),
             conclusion_reads: vec![Vec::new()],
         },

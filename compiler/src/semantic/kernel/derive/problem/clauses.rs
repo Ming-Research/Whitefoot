@@ -20,7 +20,7 @@
 //! leave its instances out of the structural ceilings.
 
 use super::super::super::relation::{
-    Atom, CompareOp, Linear, RangeClause, Read, ReadCheck, ReadCondition, Relation, Root, Step as ReadStep,
+    Atom, Bound, CompareOp, Linear, RangeClause, RangePart, Read, ReadCheck, ReadCondition, Relation, Root, Step as ReadStep,
 };
 use super::super::super::state::facts::{ClauseRoots, Instance};
 use super::super::super::state::values::ValueId;
@@ -46,8 +46,8 @@ impl Former<'_, '_> {
     ) -> Result<Option<(usize, usize)>, StateFailure> {
         let mut formed = Vec::new();
         for &(index, instance) in steps {
-            if let Some((clause, tuple)) = self.instance_goal(instance)? {
-                formed.push((index, clause, tuple));
+            if let Some(clause) = self.translate_clause(&instance.clause, instance.at, &instance.roots, true)? {
+                formed.push((index, clause, self.values(&instance.values)?));
             }
         }
         let mut seen = std::collections::BTreeMap::new();
@@ -182,11 +182,24 @@ impl Former<'_, '_> {
 
     /// `clause`, read at `at` with `roots`, over the problem's atoms.
     pub(crate) fn clause(&mut self, clause: &RangeClause<Read>, at: Point, roots: &ClauseRoots) -> Result<Option<Clause>, StateFailure> {
+        self.translate_clause(clause, at, roots, false)
+    }
+
+    /// Only repetition uses the comparison before tightening. Both
+    /// translations use the same ranges, read identities and domains.
+    fn translate_clause(
+        &mut self,
+        clause: &RangeClause<Read>,
+        at: Point,
+        roots: &ClauseRoots,
+        for_repetition: bool,
+    ) -> Result<Option<Clause>, StateFailure> {
         let Some(mut formed) = self.prefix(clause, at, roots, clause.binders.len())? else {
             return Ok(None);
         };
-        for guard in &clause.guards {
-            let Some(literals) = self.literals(at, roots, guard, true)? else {
+        let written = |part| if for_repetition { clause.written.get(&part) } else { None };
+        for (index, guard) in clause.guards.iter().enumerate() {
+            let Some(literals) = self.part(at, roots, guard, written(RangePart::Guard(index)))? else {
                 return Ok(None);
             };
             formed.guards.extend(literals);
@@ -210,7 +223,7 @@ impl Former<'_, '_> {
             return Ok(None);
         }
         for (index, conclusion) in clause.conclusions.iter().enumerate() {
-            let Some(literals) = self.literals(at, roots, conclusion, true)? else {
+            let Some(literals) = self.part(at, roots, conclusion, written(RangePart::Conclusion(index)))? else {
                 return Ok(None);
             };
             let mut reads = shared.clone();
@@ -229,6 +242,32 @@ impl Former<'_, '_> {
             }
         }
         Ok(Some(formed))
+    }
+
+    /// Keep the exact DER-1 coefficients through substitution. A strict
+    /// inequality already includes the unit offset in its written bound.
+    fn part(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        relation: &Relation<Read>,
+        written: Option<&Bound<Read>>,
+    ) -> Result<Option<Vec<TemplateLiteral>>, StateFailure> {
+        let Some(bound) = written else {
+            return self.literals(at, roots, relation, true);
+        };
+        let (terms, constant) = bound.sum.parts();
+        let mut lin = Template::constant(Num::from(constant.clone()));
+        for (read, coefficient) in terms {
+            let Some(term) = self.read(at, roots, read)? else { return Ok(None) };
+            add_scaled(&mut lin, &term, &Num::from(coefficient.clone()));
+        }
+        let rel = match bound.op {
+            CompareOp::Le => Rel::Le,
+            CompareOp::Eq => Rel::Eq,
+            CompareOp::Ne => Rel::Ne,
+        };
+        Ok(Some(vec![TemplateLiteral { lin, rel }]))
     }
 
     /// Restore reads absent from the normalized comparison. A tag,
