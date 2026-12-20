@@ -2317,7 +2317,9 @@ theorem edgeKeepsSelectors : EdgeKeepsSelectors := by
     refine ⟨v', kept.2 (Joins.stable_holds R.tc v' store act [q] none) ?_⟩
     rw [Joins.hasSet_atHeader hm]
     exact ⟨d, hd, Joins.resolved_atHeader hr, (Joins.locHolds_atHeader k g d.selector [q] none).trans sel⟩
-  · have eq : y.atHeader k rb = y := by simp [Holder.atHeader, hm]
+  · have eq : y.atHeader k rb = y := by
+      unfold Holder.atHeader
+      rw [ite_eq_right hm]
     rw [eq] at kept
     exact ⟨v, kept.2 (Joins.stable_holds R.tc v store act [q] none) ⟨d, hd, hr, sel⟩⟩
 

@@ -363,6 +363,7 @@ import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.ValidRootsLive
+import Whitefoot.OwnProofs.ReleaseWork
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
