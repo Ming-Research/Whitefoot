@@ -5295,6 +5295,30 @@ wraps onto slot 1 too, so even checking that the slot holds a value
 would miss the failed bound. The check belongs to the realization of
 the formation. It adds no read to the machine row.
 
+#### Static bounds after exchange (#1524)
+
+The [Lean regression at `a65c563b1`](https://github.com/Ming-Research/Whitefoot/actions/runs/50556092082/job/155995712996)
+reports empty static rejection lists for `directSliceAfterSwap` and
+`indexAfterSwap 3 2`. Both programs satisfy the other checked premises and
+their facts hold at row entry. Realization reports `what it leaves` at
+node 1 and node 4, respectively. `rangeRejection` resolves the current base,
+then `Ctx.proves` answers from the row's entry derivation. The exchange
+updates reference validity and leaves the proof answer indexed by row entry.
+`formationRejection` checks access, payload, range and selector kind. It omits
+the element bound at this position. Concrete formation catches both failures.
+
+The [active compiler probe at `68057ba6`](https://github.com/Ming-Research/Whitefoot/actions/runs/50556705191/job/155997643938)
+checks references after exchange of two `Slots<u64, 4>` windows whose entry
+lengths are one and zero. The formations are `&a^[0_u64]` and
+`&a^[1_u64..1_u64]`. With `swap` and `let` on one physical line, both exit 1
+under FORM-2 at the space after the semicolon. Active GRAM-4 treats these as
+separate statements, and GRAM-5 takes atoms as call operands. With canonical
+line breaks, both exit 1 on formation, at `0_u64 < a^.len` (OP-4) and
+`1_u64 <= a^.len` (REF-4). For each positive control, the requirement on
+the second window's length is dropped and a test of `a^.len == 1_u64`
+guards formation after the exchange. Both exit 0. The probe records the
+source verdicts, the full input generator and the compiler invocation.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
