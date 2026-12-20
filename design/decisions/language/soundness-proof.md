@@ -645,7 +645,7 @@ L4's call comparison takes the common target witnesses at event boundaries from 
 - rejected: an agent proposed proving the boundary witnesses again for calls; the architect rejected it for the owner, because that repeats the induction over the node and both proofs would need to change with the model.
 
 ### decision l4-row-statements-hold-up-to-event-boundaries
-L4's row statements take a holder valid up to a later event boundary, and one boundary statement gives each such holder a typed selection with its slots filled, which calls read.
+L4's row statements take holders valid up to a later event boundary; one boundary statement gives each a typed selection with filled slots and keeps entry targets' slots filled from the row's start.
 - rejected: an agent proposed that the call proof derive the boundary facts itself; the architect rejected it for the owner, because it would redo the row-end proof's step-by-step derivation, the slots staying in range above all, and both would need upkeep as the model changes.
 - rejected: an agent proposed keeping the row statements and having the boundary witnesses also give existence, slot range and value fit; the architect rejected it for the owner, because that repeats the merged proof that facts hold after an access and mixes target identity with value fit.
 

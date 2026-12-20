@@ -8667,6 +8667,36 @@ activation, every place of `rowEntryTargets` strictly inside it is filled
 at the boundary. The inferred route for #1575 is recorded with the
 statement in `theorems.txt`.
 
+**The entry-window carry (plan_doubts v32, doubt D).** An update whose
+destination is a reached entry target E, outside the activation, needs E's
+slot among its storage's filled offsets at the boundary before the update's
+event (firstUpdate's `entry` and `holder` premises). `ownerSlot` and
+`RowContext.entrySlot` (`CallSteps.lean`) give it where the row starts: the
+waiting frame whose live binding holds E's root agrees with holes that do not
+cover E, since `waitsHeld` keeps each place the frame above writes apart from
+its protected destinations, and its `liveFit` counts the slot filled through
+`windowShapedExcept`; the root frame writes nothing (`entryTakesNothing`). The
+holder machinery the plan first cited does not carry this over the row's
+accesses: `RowEdit.classified` classifies an access against a selection's
+storage steps, and `RowKept.fit_place` exempts every reached entry target. The
+plan took the doubt's option (a): `RowBoundarySelected` states the carry as a
+clause of its own, for every reached entry target outside the activation that
+is a filled slot where the row starts, and #1575 proves it by the route
+recorded with the statement in `theorems.txt`. `entryUpdateSlot` and
+`holderUpdateSlot` read it at the boundary before the event.
+
+The walk checks the clause at each boundary. `popBeforeWrite`
+(`OwnershipTesting.lean`) is its control: `each(&v[1], &v)`, whose row
+writes both parameters, so the caller's call misses exactly `refArgsApart`.
+`each` takes `w`'s last element, which consumes the slot `p`'s entry target
+names, then assigns `p^`; the walk reports the clause once for that target
+and nothing else. An update of `p^` there would read the vacant slot and stop
+the row, which the walk needs to finish, so the control assigns. The accepted
+`entryUpdateSlot` is `each(&w[0..1])` updating `xs^[0]` in place: its run
+exits 0 with no finding, and the caller's agreement at the entry of the
+update's node holds in the machine's store and fails once the caller's
+window length is set to 0 while slot zero still holds its box.
+
 **The walk over every boundary.** `rowFindings` (`Lowering.lean`) reads
 each reference variable valid at an event boundary of the row. At an
 interior boundary it judges the per-access statements over the accesses

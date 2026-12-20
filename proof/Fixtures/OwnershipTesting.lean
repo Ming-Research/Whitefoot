@@ -2556,4 +2556,87 @@ def innerOutsideWindow : Option (List Finding) := do
 #eval expectEq "a reached entry target outside its window strictly inside a passed place" innerOutsideWindow
   (some [("RowBoundarySelected", "function 1 node 0: p")])
 
+/-- `each(&v[1], &v)`. `each`'s row writes both parameters, so the caller's
+call is not kept apart. It takes the last element of `w`, which consumes the
+slot `p`'s entry target names, so the length write leaves that target outside
+its window before `each` writes `p^`. An update of `p^` there would read the
+vacant slot and stop the row the walk reads, so `each` assigns it. -/
+def popBeforeWrite : Lowered :=
+  let slot := at_ "v" [.index "Slots<u64>" 1]
+  { prog := [{
+      locals := [("v", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [u 5, u 6])))] [1],
+        nd [.call 1 [.ref slot, .ref (B "v")] [slot, B "v"] none false] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref), ("w", "Slots<u64>", .ref)], locals := [("x", "u64", .own)],
+      row := [rowWrites "p", rowWrites "w"],
+      nodes := [
+        nd [.pop (via "w") "x", .assign (via "p") (.leaf (lit (u 9))), .scopeExit []] [1],
+        nd [.scopeExit [["x"]]] [2],
+        nd [retUnit] []] }] }
+
+/-- The findings of `RowBoundarySelected` at `each`'s node of
+`popBeforeWrite`: those of the entry-window check, and the others. -/
+def popBeforeWriteFindings : Option (Nat × List Finding) := do
+  let L := popBeforeWrite
+  let (m, f, _) ← stepAt L (1, 0)
+  let (st, _) ← rootFrame m
+  let found := (rowFindings cells L [] m st f).filter (·.1 == "RowBoundarySelected")
+  let window := fun (x : Finding) => x.2.startsWith "function 1 node 0: entry target"
+  return ((found.filter window).length, found.filter fun x => !window x)
+
+#eval expectEq "a take before the write of its parameter's slot, missing premises"
+  (premisesMissed popBeforeWrite) ["refArgsApart"]
+#eval expectEq "a reached entry target the row's take leaves outside its window" popBeforeWriteFindings
+  (some (1, []))
+
+/-- `each(&w[0..1])`, whose row writes its range parameter and which updates
+`xs^[0]` in place through function 2, which returns the box unchanged
+[OP-12]. The destination is the caller's slot zero, an entry target of
+`each` outside its activation, which the caller's window holds. -/
+def entryUpdateSlot : Lowered :=
+  let r := at_ "w" [.range "Slots<Box<u64>>" 0 1]
+  { prog := [{
+      locals := [("w", "Slots<Box<u64>>", .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [boxed (u 4)])))] [1],
+        nd [.call 1 [.ref r] [r] none false] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("xs", "Range<Box<u64>>", .ref)], row := [rowWrites "xs"],
+      nodes := [
+        nd [.update (via "xs" [.index "Range<Box<u64>>" 0]) 2 [] []] [1],
+        nd [retUnit] []] },
+    { params := [("v", "Box<u64>", .own)], result := some "Box<u64>",
+      nodes := [nd [.ret (some (.leaf (mv (B "v")))) none] []] }],
+    facts := [(0, .le 0 1), (0, .leLen 1 (B "w")), (1, .ltLen 0 ⟨.refParam "xs", []⟩)] }
+
+/-- The caller's frame agreement at the entry of `each`'s node that ends in
+the update, before the take, where the caller's slot zero still holds its
+box: in the machine's store, and in a copy with the caller's window length
+set to 0. The copy is a constructed state, with no claim that a run
+reaches it. -/
+def entryUpdateWindow : Option (Bool × Bool) := do
+  let L := entryUpdateSlot
+  let (m, _, _) ← stepAt L (1, 0)
+  let [_, g] := (← m.strands.head?).frames | none
+  let (c, a, _) ← nodeAt? cells L.prog L.pr g.point.1 g.point.2
+  let w := Place.binding g.act "w"
+  guard (m.store.get? (w.below (Layout.slotPath 0))).isSome
+  let shorter ← m.store.put (w.below [Layout.len]) (some (.owned (u 0)))
+  let agrees := fun (st : Store) =>
+    frameAgrees cells (valOf [] g.act) st m.trace (frameTypes L [g] st) c.body g.act [] [] a
+  return (agrees m.store, agrees shorter)
+
+#guard premisesHold entryUpdateSlot
+#guard realizedThroughout (checkRun entryUpdateSlot)
+#eval expectEq "an update of a reached entry target in the caller's window, the run"
+  (let r := checkRun entryUpdateSlot
+   (r.exit, r.findings))
+  (some 0, [])
+#eval expectEq "the caller's agreement with its window, and with the window emptied" entryUpdateWindow
+  (some (true, false))
+
 end OwnTesting

@@ -5,6 +5,11 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-20 L4's boundary statement keeps entry targets' window membership
+
+Nodes: language/soundness-proof
+
+Summary: For #930's doubt D the plan took its option (a) under the architect's answer to call-boundary-selection: RowBoundarySelected also keeps each reached entry target outside the activation that is a filled slot where the row starts filled at every boundary. The first line of decision l4-row-statements-hold-up-to-event-boundaries now names that carry. Proving the carry in the call proof is the approach its first rejected line already records.
 ## 2026-12-20 One entry for L4's effect paths over captured selections
 
 Nodes: language/soundness-proof

@@ -2342,28 +2342,35 @@ def RowHeldFit : Prop :=
     heldFits d.R.tc d.store (referentHoles (d.ctl.waitingBinder d.node) h.name d.ctl.pendingDest)
       d.b h.name w.held = true
 
-/-- At each event boundary of the row, each holder the analysis keeps valid
-has a selection (`RowSelected`) in the store there. Each place it selects
-that is a slot of a storage in the activation, or lies strictly under a
-reached entry target or the open statement's captured state
-(`rowEntryTargets`), is among the storage's filled slots (`slotFilled`). So
-is each place of `rowEntryTargets` strictly inside a place it selects outside
-the activation, which its shape there exempts [REF-1, REF-2, REF-4, WIN-1,
-OP-4]. A holder the node's last event invalidates is included at the boundary
-before that event, where a call still passes the reference it holds. Item
-1575 proves it, carrying part 4c's selection and occupancy at the last binding
-through each later access by parts 5b and 6; the row's end is its last
-boundary. -/
+/-- At each event boundary of the row, each place of `rowEntryTargets`
+outside the activation that is among its storage's filled slots
+(`slotFilled`) in the store the row starts from still is: an access consumes
+such a slot only through a write that would overlap the reached entry target
+[WIN-1, EFF-5]. Each holder the analysis keeps valid has a selection
+(`RowSelected`) in the store there. Each place it selects that is a slot of a
+storage in the activation, or lies strictly under a reached entry target or
+the open statement's captured state (`rowEntryTargets`), is among the
+storage's filled slots. So is each place of `rowEntryTargets` strictly inside
+a place it selects outside the activation, which its shape there exempts
+[REF-1, REF-2, REF-4, WIN-1, OP-4]. A holder the node's last event
+invalidates is included at the boundary before that event, where a call still
+passes the reference it holds. Item 1575 proves it, carrying part 4c's
+selection and occupancy at the last binding through each later access by
+parts 5b and 6; the row's end is its last boundary. -/
 def RowBoundarySelected : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
-    ∀ pre s prior, d.boundary pre s prior → ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
-      ∃ w, RowSelected d.toRowRun h s prior w ∧
-        (∀ q ∈ w.targets,
-          (outsideAct d.f.act q = false ∨ ∃ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
-            t.covers q = true ∧ t ≠ q) →
-          slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true) ∧
-        ∀ q ∈ w.targets, outsideAct d.f.act q = true → ∀ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
-          q.covers t = true → t ≠ q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true
+    ∀ pre s prior, d.boundary pre s prior →
+      (∀ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act t = true →
+        slotFilled d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) t = true →
+        slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true) ∧
+      ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
+        ∃ w, RowSelected d.toRowRun h s prior w ∧
+          (∀ q ∈ w.targets,
+            (outsideAct d.f.act q = false ∨ ∃ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
+              t.covers q = true ∧ t ≠ q) →
+            slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true) ∧
+          ∀ q ∈ w.targets, outsideAct d.f.act q = true → ∀ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
+            q.covers t = true → t ≠ q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true
 
 /-- Part 6c3: in the input, output and every event prefix of a node
 of an accepted, formed program, each location of a valid reference

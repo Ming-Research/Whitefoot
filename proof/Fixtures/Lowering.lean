@@ -938,7 +938,10 @@ not bind it, for a selection one of its locations has before the access,
 access; and `RowBoundarySelected` where, at the boundary, none of its
 locations has a selection whose slots that clause counts filled, and whose
 reached entry targets and open state strictly inside a place outside the
-activation are too (`boundarySlotsOk`), all over the type table `cells`.
+activation are too (`boundarySlotsOk`), and, once for the boundary, for each
+place of `rowEntryTargets` outside the activation that is a filled slot in the
+store the row starts from and not in the boundary's, all over the type table
+`cells`.
 An interior boundary is read in the store and records `execRow` leaves
 before the access after it, against the analysis state after the events
 before it. The findings at the row's end come first, as for the output's
@@ -1003,6 +1006,11 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let boundaryFindings := fun (h : Holder T) (s : Store) (es : List RowEvent) =>
         if (selections h s es).any (boundarySlotsOk cells m.store b f s (rootTy s)) then []
         else [("RowBoundarySelected", s!"{here}: {h.name}")]
+      let windowFindings := fun (s : Store) =>
+        ((rowEntryTargets m.store b f.act j).filter fun t =>
+          outsideAct f.act t && slotFilled cells m.store (rootTy m.store) t &&
+            !slotFilled cells s (rootTy s) t).map fun t =>
+          ("RowBoundarySelected", s!"{here}: entry target {reprStr t}")
       let c := ctxAt cells (L.pr fn) b j
       let interior : List (AState T × Store × List RowEvent × Nat) :=
         (List.range node.evs.length).filterMap fun i =>
@@ -1013,9 +1021,9 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
           | .stuck _ => none
       let valid := fun (a : AState T) => a.holders.filter (·.invalid.isNone)
       let final := (valid out).flatMap fun h => accessFindings h steps.length
-      let atEnd := (valid out).flatMap fun h => boundaryFindings h store evs
+      let atEnd := windowFindings store ++ (valid out).flatMap fun h => boundaryFindings h store evs
       let inside := interior.flatMap fun (a, s, es, k) =>
-        (valid a).flatMap fun h => accessFindings h k ++ boundaryFindings h s es
+        windowFindings s ++ (valid a).flatMap fun h => accessFindings h k ++ boundaryFindings h s es
       formedFindingsOf here (rowFormedJudged cells L m st f) ++
       rowEstablishedFindings cells L st f b input out store evs ctl ++ final ++
         ((atEnd ++ inside).filter fun x => !final.contains x).eraseDups

@@ -8155,17 +8155,13 @@ private theorem RowContext.updateWrite (d : RowContext C P Ty) {G : TargetMap} {
   cases eq
   rfl
 
-/-- The row keeps each reached entry target outside its activation in its
-storage's window from its start up to the boundary whose store is `s`. -/
-private def EntryWindowsKept (d : RowContext C P Ty) (s : Store) : Prop :=
-  ∀ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j, outsideAct d.f.act t = true →
-    slotFilled d.R.tc d.m.store (d.R.rootTy d.st.frames d.m.store) t = true →
-    slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true
-
 /-- A reached entry target outside the activation that a written place
-covers is in its storage's window at the boundary. -/
+covers is in its storage's window at a boundary: the waiting frame that owns
+it keeps it there where the row starts (`entrySlot`), and the row keeps it
+there up to the boundary (`RowBoundarySelected`'s entry-window clause). -/
 private theorem RowContext.entryWindow (d : RowContext C P Ty) (seq : d.R.prog.sequential = true)
-    (all : d.R.AllAgree d.m) {before : Store} (kept : EntryWindowsKept d before)
+    (all : d.R.AllAgree d.m) (selectedAt : RowBoundarySelected) {pre : List (Ev Ty)} {before : Store}
+    {prior : List RowEvent} (cut : d.boundary pre before prior)
     {name : String} {t : Ty} {E z : Place} {act : ActId} {y : String}
     (param : (name, t, BindMode.ref) ∈ d.b.params) (inRow : d.b.inRow name = true)
     (target : E ∈ heldTargets d.m.store (.binding d.f.act (entryName name)))
@@ -8180,14 +8176,14 @@ private theorem RowContext.entryWindow (d : RowContext C P Ty) (seq : d.R.prog.s
     refine List.mem_flatMap.mpr ⟨(name, t, .ref), param, ?_⟩
     simp only [inRow, beq_self_eq_true, Bool.and_self, ↓reduceIte]
     exact target
-  exact kept E hole (by simp [outsideAct, root, away]) start
+  exact (selectedAt C P Ty d _ _ _ cut).1 E hole (by simp [outsideAct, root, away]) start
 
 /-- Slot membership of an update destination that a reference
 parameter's entry selects: the parameter's place covers it in the row's
 written places, so the waiting frame that owns it keeps it in its window
 where the row starts, and the row keeps it there up to the boundary. -/
 private theorem RowContext.entryUpdateSlot (d : RowContext C P Ty) (seq : d.R.prog.sequential = true)
-    (all : d.R.AllAgree d.m) {G : TargetMap} {p : RPlace Ty} {fa : Nat} {actuals : List (Arg Ty)}
+    (all : d.R.AllAgree d.m) (selectedAt : RowBoundarySelected) {G : TargetMap} {p : RPlace Ty} {fa : Nat} {actuals : List (Arg Ty)}
     {ws : List (RPlace Ty)} {before : Store} {prior : List RowEvent} {dest : Place} {old : Owned}
     (last : d.node.evs.getLast? = some (.update p fa actuals ws))
     (cut : d.boundary d.node.evs.dropLast before prior)
@@ -8199,8 +8195,7 @@ private theorem RowContext.entryUpdateSlot (d : RowContext C P Ty) (seq : d.R.pr
     (pending : d.ctl.pendingDest = [dest])
     (selected : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest))
     (matched : updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
-      (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true)
-    (kept : EntryWindowsKept d before) :
+      (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true) :
     ∀ name x, p.root = .refParam name → rootSel before d.f.act (.refParam name) = some x →
       dest ∈ x.places → before.get? dest = some (.owned old) → ∀ act y u, dest.root = .binding act y →
       RowEdit.addressTy d.R.tc before (d.R.rootTy d.st.frames before) dest = some u →
@@ -8225,7 +8220,7 @@ private theorem RowContext.entryUpdateSlot (d : RowContext C P Ty) (seq : d.R.pr
   have target : dest ∈ heldTargets d.m.store (.binding d.f.act (entryName e.path.param)) := by
     rw [heldTargets_of_rootSel roots.symm]
     exact mem
-  exact d.entryWindow seq all kept decl inRow target droot away (entryWrite he hw hz) cover
+  exact d.entryWindow seq all selectedAt cut decl inRow target droot away (entryWrite he hw hz) cover
 
 /-- Slot membership of an update destination that a valid holder's
 selection reaches at the boundary before the event. Inside the activation,
@@ -8246,8 +8241,7 @@ private theorem RowContext.holderUpdateSlot (d : RowContext C P Ty) (seq : d.R.p
     (pending : d.ctl.pendingDest = [dest])
     (selected : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest))
     (matched : updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
-      (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true)
-    (kept : EntryWindowsKept d before) :
+      (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true) :
     ∀ g ∈ (stateBeforeLast d.context d.input d.node.evs).holders,
       g.invalid = none → holderOf d.context p = some g.name → ∀ x,
       (before.root? (.binding d.f.act g.name)).bind Held.sel? = some x →
@@ -8258,7 +8252,7 @@ private theorem RowContext.holderUpdateSlot (d : RowContext C P Ty) (seq : d.R.p
   have mem' : g ∈ (d.captures d.node.evs.dropLast).input.holders := by
     rw [(d.toRowRun.capturePositions _).2.2.1]
     exact mem
-  obtain ⟨w, sel, occ, _⟩ := selectedAt C P Ty d _ _ _ cut g mem' valid
+  obtain ⟨w, sel, occ, _⟩ := (selectedAt C P Ty d _ _ _ cut).2 g mem' valid
   rw [sel.root, Option.bind_some] at lookup
   have places : w.targets = x.places := by
     have hp := sel.places
@@ -8299,7 +8293,7 @@ private theorem RowContext.holderUpdateSlot (d : RowContext C P Ty) (seq : d.R.p
       have under : E.covers dest = true := ov_covers_trans (ov_covers_below E _) cover
       by_cases eq : E = dest
       · subst eq
-        exact d.entryWindow seq all kept decl inRow target droot away
+        exact d.entryWindow seq all selectedAt cut decl inRow target droot away
           (entryWrite he hw (by rw [hr]; exact hz)) cover
       · have hole : E ∈ rowEntryTargets d.m.store d.b d.f.act d.j := by
           unfold rowEntryTargets rowHoles
@@ -9097,7 +9091,7 @@ private theorem RowContext.passedReady (d : RowContext C P Ty) (seq : d.R.prog.s
   have mem' : g ∈ (d.captures d.node.evs.dropLast).input.holders := by
     rw [(d.toRowRun.capturePositions _).2.2.1]
     exact mem
-  obtain ⟨w, sel, occ, nested⟩ := selected C P Ty d _ _ _ cut g mem' valid
+  obtain ⟨w, sel, occ, nested⟩ := (selected C P Ty d _ _ _ cut).2 g mem' valid
   rw [sel.root, Option.bind_some] at lookup
   have places : w.targets = x.places := by
     have hp := sel.places
