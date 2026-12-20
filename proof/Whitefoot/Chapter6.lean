@@ -854,12 +854,13 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
         | _ => default
       [(st, { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr })]
     | _ => []
-  let nodes := p.unitModules.flatMap fun n => (moduleDecls p n).filterMap fun (f, d) =>
+  -- FN-6 judges recursion among this module's templates. The declaration
+  -- supplies the argument, and its recorded site only locates the error.
+  let nodes := scopes.filterMap fun (sc, d) =>
     if d.kind == .func || d.kind == .struct || d.kind == .enum then
-      some (DeclRef.decl n d.name, edgesOf (NameScope.of pr l3 p n f d) d)
+      some (DeclRef.decl sc.m d.name, edgesOf sc d)
     else none
-  let fn6 := (fn6Faults nodes).filter fun (_, r) => (p.recordsOf m).contains r.site.file
-  perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6
+  perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6Faults nodes
 
 /-- A declaration without the view fields typing fills (`typedDecl`). -/
 def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with calls := [], types := [], written := [] }

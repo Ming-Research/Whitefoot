@@ -213,7 +213,7 @@ private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
 theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     Stages (moduleStaged pr l3 p m) := by
   simp only [moduleStaged]
-  refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (filter _ (fnStages _))
+  refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (fnStages _)
   · intro x hx
     obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp hx
     obtain ⟨⟨sc, d⟩, _, rfl⟩ := List.mem_map.mp ha

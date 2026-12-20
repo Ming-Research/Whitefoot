@@ -3375,7 +3375,7 @@ keeps the site of `more` in `data/sign.wf` and the declaration in
 no qualified use. The guards check source shape, paths, TYPE-6, the
 argument check, the two-step layout return and the exclusion of `more`.
 The site alone cannot establish which module supplied the argument.
-At `9ee030904`, `moduleStaged` selected FN-6 reports by membership of
+At `ef2e5be3f`, `moduleStaged` selected FN-6 reports by membership of
 the site file in the module's records. The two cases for
 `checkGrowthOwner` distinguish a file absent from the unit from a file
 belonging to another selected module.
@@ -3384,8 +3384,8 @@ belonging to another selected module.
 judged. This matches the single-module dependency relation in
 `GraphDecides`. A written cycle stays in one module under the premises
 of `writtenCyclesStayInModule_of_lookup` in `TypeProof/WrittenCycles.lean`.
-The rejection retains the supplied site. Both Grow records now have an
-FN-6 rejection in the declaring module, so neither witnesses a missed
+The rejection retains the supplied site. Both cases with complete fields
+have an FN-6 rejection in the declaring module, so neither witnesses a missed
 cycle under `PassesFN6`. The raw layout search still records the
 obstruction independently of that rejection.
 
