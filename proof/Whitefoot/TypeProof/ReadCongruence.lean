@@ -180,10 +180,6 @@ theorem aliasHomeEq (m : ModId) (a : Modules.AliasView) : aliasHome q m a = alia
 
 /-! ## Records -/
 
-theorem aliasModuleEq {f : FileId} (hf : q.view f = p.view f) (m : ModId) (n : String) :
-    aliasModule q m f n = aliasModule p m f n := by
-  simp only [aliasModule, hf, h.aliasHomeEq, Program.mayName, h.depsEq]
-
 theorem prefixEq {f : FileId} (hf : q.view f = p.view f) (m : ModId) (r : Modules.Root)
     (cs : List String) : prefixModule q m f r cs = prefixModule p m f r cs := by
   simp only [prefixModule, aliasModule, hf, h.aliasHomeEq, Program.mayName, h.depsEq,
