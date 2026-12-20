@@ -394,6 +394,23 @@ esac
                 if sys.exc_info()[0] is not None:
                     sys.stderr.write(log.read().decode(errors="replace"))
 
+    def test_reused_checkout_prunes_deleted_refs(self):
+        candidate, _, setup, _, _ = self.workflow(ROOT / ".github/run-check.pl")
+        remote = self.root / "remote"
+        ref = "refs/remotes/origin/fixture"
+        self.assert_status(self.invoke("git", "rev-parse", "--verify", ref, cwd=candidate), 0)
+        self.assert_status(self.invoke("git", "checkout", "--quiet", "--detach", cwd=remote), 0)
+        self.assert_status(self.invoke("git", "update-ref", "-d", "refs/heads/fixture", cwd=remote), 0)
+        self.assert_status(self.invoke("git", "update-ref", "refs/heads/fixture/next", self.env["BASE"], cwd=remote), 0)
+        reuse_marker = candidate / ".git/fixture-reused"
+        reuse_marker.touch()
+
+        self.assert_status(self.invoke("bash", "-c", setup), 0)
+        self.assertTrue(reuse_marker.is_file())
+        refs = self.invoke("git", "for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/origin", cwd=candidate)
+        self.assert_status(refs, 0)
+        self.assertEqual(refs.stdout.strip(), f"{ref}/next {self.env['BASE']}")
+
     def test_competing_fresh_guards(self):
         payload = "import sys; open('entered-' + sys.argv[1], 'x').close(); sys.stdin.buffer.read(1)"
         with ExitStack() as children:
@@ -459,7 +476,7 @@ esac
                     process.kill()
         self.assert_status(self.guard("true"), 0, "recovered")
 
-    def test_transition_interruption_and_replacement(self):
+    def test_interruption_before_publication(self):
         guard = load_guard()
         pending_script = """
 import os, runpy, signal, sys
@@ -476,19 +493,34 @@ with guard['transitions'](Path(sys.argv[2])) as state:
         state = guard.state_directory(self.lock)
         self.assertFalse((state / "pending").exists())
 
-        # The legacy mkdir wins even when it has not yet published its PID.
-        with guard.transitions(self.lock) as state:
-            pending = state / "pending"
-            pending.mkdir(0o700)
-            self.lock.mkdir(0o700)
-            inode = self.lock.stat().st_ino
+    def test_lost_publication_preserves_legacy_lock(self):
+        guard = load_guard()
+        owner = os.getpid()
+        _, start = guard.process_identity(owner)
+        record = dict.fromkeys(guard.JOB_FIELDS, "fixture") | {
+            "id": uuid.uuid4().hex, "version": 1, "pid": owner, "start": start, "uid": os.getuid(),
+            "host": guard.host_identity(), "scope": dict.fromkeys(("path", "identity", "parent"), "fixture"),
+        }
+        symlink_to = Path.symlink_to
+        inode = None
+
+        def legacy_wins(path, target):
+            nonlocal inode
+            self.assertEqual(path, self.lock)
+            # The legacy mkdir wins before it has published its PID.
+            path.mkdir(0o700)
+            inode = path.stat().st_ino
+            symlink_to(path, target)
+
+        with patch.object(Path, "symlink_to", legacy_wins):
             with self.assertRaisesRegex(guard.Refusal, "another check acquired"):
-                guard.publish(self.lock, state)
-            self.assertEqual(self.lock.stat().st_ino, inode)
-            self.assertEqual(list(self.lock.iterdir()), [])
-            self.assert_status(self.guard("true"), 75, "no measurement marker")
-            self.lock.rmdir()
-            self.assertTrue(pending.exists())
+                guard.reserve(self.lock, record, ["true"])
+        self.assertEqual(self.lock.stat().st_ino, inode)
+        self.assertEqual(list(self.lock.iterdir()), [])
+        self.assert_status(self.guard("true"), 75, "no measurement marker")
+        self.lock.rmdir()
+        self.assertFalse((guard.state_directory(self.lock) / "active").exists(),
+                         "the losing claimant left its unpublished reservation")
         self.assert_status(self.guard("true"), 0, "released")
 
     def test_interrupted_retirement_preserves_successor(self):
