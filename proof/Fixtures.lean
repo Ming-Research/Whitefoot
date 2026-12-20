@@ -121,7 +121,6 @@ import Fixtures.MemberTransfer
 import Fixtures.JoinHandleProof
 import Fixtures.JoinHandlePositions
 import Fixtures.JoinOrderParts
-import Fixtures.MemberTail
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.OpJudgmentCases

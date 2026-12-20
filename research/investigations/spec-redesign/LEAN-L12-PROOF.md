@@ -2470,55 +2470,77 @@ included (`Control.waits`), so on that run the starter's mode stays
 that the two rows take the same control and that the storage comparison
 survives the step.
 
-**A transfer from a child's first activation (#1167).** No premise keeps
-a taken child's bottom frame at its first activation. PAR-1 bars a member
-one of whose rows leaves it other than by its normal continuation, and a
-self-tail transfer is a return statement [FN-10]. The model records that
-bar as `Member.leaves` in `Permission.lean`, and `MemberSite.unbarred`
-gives `leaves = false` for each taken entry. Unlike `mayWait`, which
-`SitesFaithfulIn` ties to a waiting control and `SoloRow` excludes on a
-run alone, `leaves` is tied to no step of the machine. `tailMembers` in
-`MemberSteps.lean` has taken children transfer from their first activation
-and passes `obligationsSoundB`.
+**A transfer from a child's first activation, seen from the replay
+(#1167).** After a tail transfer from its first activation the child
+returns from `(z, n)` with `n ≥ 1`. A return with no caller keeps its
+activation (`Interpreter.lean`), while the starter, which still has the
+frames `rest` below, drops `(z, n)` at the same return. `ReplayStorage.written`
+then compares a binding of `(z, n)` the child wrote, present on the child's
+side and gone on the starter's, so `MemberReplayAccess` fails at that step,
+and `JoinReplayed.other` fails at the return for the same reason.
+`ReplayStorage.untouched` leaves `(z, n)` out, as the child's footprint
+begins it. This is the residue #1164 found at the join (its V1, run
+50626149326), seen from the replay. A probe, `tailWrites`, which is
+`tailMembers` with each inner child writing `x` in the activation it
+transfers to, checked it on the machine of commit 809f20c12
+(`Fixtures/MemberTail.lean` there, `proof` run
+[50629846404](https://github.com/Ming-Research/Whitefoot/actions/runs/50629846404)).
+With and without the transfer the decided forms `obligationsSoundB`,
+`takenMembersDefined` and `premisesHold` held. With it the first child
+alone returned with `([0, 0], 1)` and `x` holding 5 while the starter's
+replay of it had dropped both; without it both sides dropped every child
+activation. The probe was taken out again: its guards expect the machine
+before #1164's correction, which ends a replacement activation at its
+strand's last return and adds the same check on `tailMembers`. On the
+corrected machine the child's return drops `(z, n)` as the starter's does.
+The loss of the copies that the drop of `(z, 0)` owed by such a transfer
+causes is a pending step, outside this statement (O5352, #1613).
 
-After such a transfer the child returns from `(z, n)` with `n ≥ 1`. A
-return with no caller keeps its activation, and the join drops only each
-`(z, 0)` (`Interpreter.lean`), so `(z, n)` and its bindings stay in the
-actual store. Executed in order, the same return has a frame below it and
-drops `(z, n)`. `MemberJoinStorage` (#1164) compares every ordinary place
-`MemberRetained` keeps, every binding among them, under
-`OutsidePreserves`, which holds there since only the child's subtree
-names `(z, n)`. Whether such a place exists already differs, with no
-write. `JoinReplayed.other` (#1165, #1170) and `ReplayStorage.written`
-(#1167) compare each place under a program write of the child outside
-`(z, 0)`, which fails at the child's return once the child writes a
-binding of `(z, n)`. `ReplayStorage.untouched` leaves `(z, n)` out, as the
-child's footprint begins it.
+PAR-1 bars a member one of whose rows leaves it other than by its normal
+continuation, and a self-tail transfer is a return statement [FN-10]. The
+model records that bar as `Member.leaves` in `Permission.lean`, and
+`MemberSite.unbarred` gives `leaves = false` for each taken entry. Unlike
+`mayWait`, which `SitesFaithfulIn` ties to a waiting control and `SoloRow`
+excludes on a run alone, `leaves` is tied to no step of the machine. A
+premise stating on the machine that a taken member's first activation makes
+no tail transfer would hold of a source program only if the construct
+table never makes a member's first frame a function body; it is a third
+way for #1613 beside its two, not checked here.
 
-`tailWrites` in [`Fixtures/MemberTail.lean`](../../../proof/Fixtures/MemberTail.lean)
-is `tailMembers` with each inner child writing `x` in the activation it
-transfers to. Its guards check, with and without the transfer, the decided
-forms `obligationsSoundB`, `takenMembersDefined` and `premisesHold`; the
-transfer from `([0, 0], 0)`; with the transfer, that the actual join keeps
-each `(z, 1)` with `x` holding 5, that the starter alone has dropped both
-when it resumes after the site, and that the first child alone returns
-with `([0, 0], 1)` while the starter's replay of it has dropped it; and,
-without the transfer, that both executions drop every child activation.
-If any guard failed, the transfer would not be the cause shown here.
+**The child's run from varied copies (#1167, #1614).** The child's facts
+`ObligationsSound` and `MemberFacts.soloHandles` give hold on its run alone
+from the actual launch `b.start`, not on the run from `varied`. For each
+machine `u` of the varied run, `MemberSite.Contributions` with `s :=
+varied` and `t := b.start.store` gives a machine `u₀` of the actual run
+with the same child record, trace, origins, objects and activations and
+the same store outside the bindings of the child's subtree. The child
+record counts the child's steps, so `u₀` is the machine of that
+deterministic run after as many steps as `u`, and the successor of `u`
+pairs with the successor of `u₀`. The row facts at `u₀` speak of `u₀`'s row,
+whose events are those `u`'s row adds to the common trace. Two consequences
+for #1167 follow (by reading). A word the child reads or claims is private
+to it at `u₀` (`SoloRow`), and `Machine.privateWord` requires, through
+`handlesConfined`, the child's origin to be a prefix of the word's
+(`Concurrency.lean`), so the word was born in the child's subtree and
+`ReplayCompared` compares it with no condition on its life. A frozen value
+older than the replay that the child reads is live at `u₀` by
+`HandleSources`, so `FrozenRootKept` from `b.start` keeps its root at `u₀`,
+which is `u`'s; on the starter's side the root at `q` is the varied one by
+`JoinReplayInput.places`, and `FrozenRootKept` keeps it from `q` to `w`,
+the object being live at `w` by the starter's own `HandleSources`.
 
-Three corrections were compared. A premise could state on the machine
-what `leaves = false` states of the view: on a taken member's run alone
-from its launch, no row of its first activation ends in a tail transfer,
-beside `SoloRow`'s exclusion of waiting controls. It changes no statement
-and excludes `tailMembers`. A change of the machine could end a
-non-first activation at a return with no caller. That also brings started
-contexts in line with the draft's lifetime of bindings (a binding exists
-until the step that ends its activation, the join only for the first),
-but it changes the completion step that every proof of a return reads.
-A change of the statements could leave every activation of the child's
-subtree out of these comparisons. It changes `MemberJoinStorage`,
-`JoinReplayed`, `ReplayStorage` and the positions built on
-`MemberRetained`, and the actual store keeps the activation.
+**What a row step keeps (#1167).** `SoloRow` at the starter leaves the
+controls goto, call, return, tail transfer, an overlap site in order,
+creation, share, scope exit, a host call that does not wait and input. In
+none of them, nor in a row, does an object's life or a handle end, so the
+condition on life in `ReplayCompared` changes only by a creation. A write of
+a row or of a lifecycle step reaches an older object's root only at the
+state the statement around the site holds: a frozen root admits reads, a
+word only claims, and every word the child claims was born in its subtree.
+The new objects get the record and walk of the one control both sides
+take. So the two facts #1169 adds to `ReplayStorage`, the walks in `fresh`
+and older roots apart from the child's objects, survive each such step on
+both sides.
 
 **A launch selected by a read (#1127).** The question is whether the
 two invocations of `execRow` reach the same `overlap`.
