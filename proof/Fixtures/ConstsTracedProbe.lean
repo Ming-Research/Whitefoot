@@ -220,13 +220,30 @@ private def entryQualifierItems : List Kernel.L3.Argument :=
 private def entrySlots : List (String × Nat) :=
   entryDecls.flatMap fun d => (d.constSlots (entryScope d)).map fun a => (d.name, a.root)
 
-#eval match runProbe entryProgram with
+private def entryTokens : List (String × Nat) :=
+  entryDecls.flatMap fun d =>
+    (indexed d.constRoots).flatMap fun (_, _, w, _) =>
+      (indexed w).filterMap fun (i, tok) =>
+        match tok with
+        | .const _ => some (d.name, i)
+        | _ => none
+
+-- The program is accepted. Its one const token is the qualifier's `N`, at
+-- offset 1 of `h`'s entry root, whose head writes a qualifier and so heads
+-- no const application; no record has a slot. The qualifier item expands to
+-- the literal 4, which no `ConstFrom` constructor names: no slot gives a
+-- written, forwarded or closed source, and 4 is no parameter.
+/-- info: "accept" -/
+#guard_msgs in #eval match runProbe entryProgram with
   | .accept => "accept"
   | .reject r => s!"{r.rule} {reprStr r.payload}"
   | _ => "other"
-#eval entryDecls.all Kernel.L3.SourceRecord.shape
-#eval entryQualifierItems
-#eval entrySlots
-#eval entryDecls.map fun d => (d.name, (argumentFaultsOf entryProgram d).map fun (_, r) => r.rule)
+#guard entryDecls.all Kernel.L3.SourceRecord.shape
+/-- info: [Kernel.L3.Argument.constant (Kernel.CArg.lit 4)] -/
+#guard_msgs in #eval entryQualifierItems
+/-- info: [] -/
+#guard_msgs in #eval entrySlots
+/-- info: [("h", 1)] -/
+#guard_msgs in #eval entryTokens
 
 end Kernel.Modules.Fixtures.ConstsTraced
