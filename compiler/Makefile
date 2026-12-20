@@ -730,8 +730,11 @@ $(COMPLETION_TMP)/frame-pool-poison-test: $(FRAME_POOL_POISON_TEST_OBJECTS)
 	$(CC) $(COMPLETION_SANITIZE_FLAGS) $^ -o "$@"
 .PHONY: frame-pool-poison-sanitize
 frame-pool-poison-sanitize: $(COMPLETION_TMP)/frame-pool-poison-test
-	ASAN_OPTIONS=detect_leaks=0:exitcode=86 "$(COMPLETION_TMP)/frame-pool-poison-test" live
 	@failed=0; \
+	for probe in live accounting shadow; do \
+		printf '%s\n' "$$probe"; \
+		ASAN_OPTIONS=detect_leaks=0:exitcode=86 "$(COMPLETION_TMP)/frame-pool-poison-test" "$$probe" || failed=1; \
+	done; \
 	for probe in uncarved returned arena-tail arena-spare; do \
 		log="$(COMPLETION_TMP)/frame-pool-$$probe.log"; \
 		status=0; \
