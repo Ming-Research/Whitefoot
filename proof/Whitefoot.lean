@@ -347,6 +347,8 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.RowPopComparison
+import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.LiveTargets
@@ -475,6 +477,7 @@ import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
+import Whitefoot.TypeProof.RootFields
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.Constants
