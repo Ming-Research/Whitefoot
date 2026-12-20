@@ -604,11 +604,11 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
     rw [strands]
     exact done z hz
   let acts := actsOf ids
-  let cleaned := acts.foldl Store.dropActivation n.store
-  let events := acts.flatMap (activationEnd n.store)
-  let before : Machine P := { n.emit y events with store := cleaned }
+  let events := acts.flatMap (activationEnd n)
+  let before : Machine P := (n.emit y events).dropActivations acts
   let t := Strand.goto { st with mode := .run, steps := st.steps + 1 } b.next
   have finalFields := kept.trans (emit n y events).1
+  have afterEvents : (n.emit y events).store = n.store := (emit n y events).2
   obtain ⟨fs, stack⟩ := avail.frame
   have resumed : t.id = y ∧ t.completed = false ∧
       ∃ f fs, t.frames = f :: fs ∧ f.point = b.next := by
@@ -620,9 +620,7 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
     unfold actsOf at steps
     unfold start at steps
     rw [steps]
-    have afterEvents := (emit n y events).2
-    unfold events acts actsOf at afterEvents
-    simp only [results, afterEvents, t, avail.pending, avail.running]
+    simp only [results, t, avail.pending, avail.running]
     all_goals rfl
   · have current : before.strand? y = some st := by
       change ((n.emit y events).strands.find? (·.id == y)) = some st
@@ -635,21 +633,28 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
       rw [Machine.counts, finalFields.origins]
       rfl
     · intro a
-      change a ∈ (acts.foldl Store.dropActivation n.store).acts ↔ _
-      rw [dropActs, kept.acts]
+      change a ∈ (acts.foldl Store.dropActivation (n.emit y events).store).acts ↔ _
+      rw [afterEvents, dropActs, kept.acts]
       rfl
     · intro z hz name
+      change (acts.foldl Store.dropActivation (n.emit y events).store).root? (.binding (z, 0) name) = none
+      rw [afterEvents]
       exact dropChild n.store hz name
     · intro p outside apart
       have h := frame p apart
       rw [store] at h
+      change PlaceAgrees m.store (acts.foldl Store.dropActivation (n.emit y events).store) p
+      rw [afterEvents]
       exact compose h (dropApart n.store ids p outside)
     · intro j cl hj
       have e := ends j cl hj
       rw [store, Nat.zero_add] at e
       have sep := (avail.targets cl (List.mem_of_getElem? hj)).2.2.2.1
       have h := dropApart n.store ids (st.reached cl.cell) sep
-      exact fun last chain => (readEq h).symm.trans (e last chain)
+      exact fun last chain => by
+        change (acts.foldl Store.dropActivation (n.emit y events).store).get? (st.reached cl.cell) = last
+        rw [afterEvents]
+        exact (readEq h).symm.trans (e last chain)
 
 end JoinReduce
 

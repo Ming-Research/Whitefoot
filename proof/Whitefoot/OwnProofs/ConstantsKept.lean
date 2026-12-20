@@ -216,6 +216,9 @@ theorem Keeps.store {m : Machine P} {t : Store} (h : ConstsSame m.store t) :
     Keeps m ({ m with store := t } : Machine P) :=
   ⟨h, rfl⟩
 
+theorem Keeps.dropActivation (m : Machine P) (act : ActId) : Keeps m (m.dropActivation act) :=
+  ⟨Store.dropActivation_consts _ _, rfl⟩
+
 theorem lifecycleWrite_keeps {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) : Keeps m n := by
   simp only [lifecycleWrite] at ok
@@ -503,7 +506,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok
       · cases ok
       · cases ok
-        exact (h.keeps ((Keeps.emit _ _ _).trans (Keeps.store (Store.dropActivation_consts _ _)))).install tail
+        exact (h.keeps ((Keeps.emit _ _ _).trans (Keeps.dropActivation _ _))).install tail
   row := by
     intro a r code t evs ctl y h ok
     refine ⟨h.consts.trans ?_, h.before, ?_⟩
@@ -518,13 +521,13 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro e he
     cases e with
     | release p w =>
-      obtain ⟨hs, adm⟩ := admitted p w he
+      have adm := (admitted p w he).2
       exact Access.admitted_not_constant adm (by simp)
     | endOfLife o r => exact absurd he (owes o r)
     | drop _ => trivial
   emit := fun h _ => h.keeps (Keeps.emit _ _ _)
   ended := fun h => ⟨h.consts, h.before, h.now⟩
-  drop := fun h => h.keeps (Keeps.store (Store.dropActivation_consts _ _))
+  drop := fun h => h.keeps (Keeps.dropActivation _ _)
   write := fun h ok => h.keeps (lifecycleWrite_keeps ok)
   counts := fun h _ _ _ _ => h.keeps (Keeps.setCounts _ _ _)
   call := fun h _ _ => h.keeps (((bindArgs_keeps _ _ _).trans (Keeps.emit _ _ _)).trans (Keeps.setCounts _ _ _))

@@ -1,7 +1,7 @@
 import Fixtures.FirstCaseStates
 import Whitefoot.WalkSafe
 import Fixtures.Lowering
-import Whitefoot.SecondCaseStatements
+import Whitefoot.SecondCaseWalk
 
 /-!
 # The second whole program's runs
@@ -56,35 +56,13 @@ def secondMachines : List (Machine SourcePt) :=
 #guard !secondCaseSym.table.isEmpty
 #guard secondCaseSym.table.all fun (q, _) => secondCaseStates.any (·.1 == q)
 
-/-- A call result is a value of its own even when the caller discards
-it. Read it from the returning row before advancing the caller's witness
-over the continuation [CALL-6]. -/
-private def returnedWitness (c : SrcCode secondCaseStateSetting) (k : FactsCarry) (sa : StepArrival SourcePt) :
-    Option (ActId × Wit) := do
-  let .back := sa.how | none
-  let act := sa.frame.act
-  let w ← k.wits.lookup act
-  let [edge] := c.arrive w.last sa.frame.point | none
-  let name ← edge.result
-  let f ← sa.stepped
-  let st ← k.prev.strand? sa.strand
-  let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt secondCaseCode f.point f.act) k.prev.store [] | none
-  return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
-
 /-- Check each ready frame using the library's arrival records and
 witnesses, supplying each returned value at the call's continuation. -/
 private def walkCovers (c : SrcCode secondCaseStateSetting) : List String :=
-  let F : FactsSpec secondCaseStateSetting :=
-    { src := secondCaseSource, sym := c, derives := secondCaseDerives,
-      hist := fun _ => (), referent := referentBinding }
   match secondMachines with
   | [] => ["no starting machine"]
   | m :: rest =>
-    let last := rest.foldl (fun (k : FactsCarry) next =>
-      let arrivals := stepArrivals k.prev next
-      let results := arrivals.filterMap (returnedWitness c k)
-      let wits := results ++ k.wits.filter (fun w => (results.lookup w.1).isNone)
-      factsFrom F k.records wits k.problems arrivals next) (factsStart F m)
+    let last := rest.foldl (SecondCaseWalk.advance c) (factsStart (SecondCaseWalk.spec c) m)
     last.problems.map FirstCaseStates.problemText
 
 /-- STATE-1 decided at every arrival of the execution. -/
@@ -544,6 +522,23 @@ def mismatches (facts : List (Nat × Query String)) : List (Pt × Query String) 
 #guard (mismatches secondCaseFacts).isEmpty
 #guard analysesAgree (prOfStates secondCaseDerives secondCaseProg secondCaseStateAt) secondCaseFacts
 #guard secondCaseDecision.accepts
+
+-- The page-count question of OP-4 is the offset below the page count measure
+-- of the base, only where the base's type has that measure [TYPE-12]. The
+-- array of this program has `len` alone, so the question owes nothing there.
+private def pageCountBase : Option (Term × MT) := some (.name "w", MT.owned (.int 64 false))
+
+#guard match pageCountObligation { secondCaseStateSetting with hasMeasure := fun _ m => m == "pages.len" }
+    (some (.name "k")) pageCountBase with
+  | some (.entails [] (.rel (.cmp .lt (.name "k") (.measure (.name "w") "pages.len")))) => true
+  | _ => false
+#guard match pageCountObligation secondCaseStateSetting (some (.name "k")) pageCountBase with
+  | none => true
+  | _ => false
+#guard match pageCountObligation { secondCaseStateSetting with hasMeasure := fun _ m => m == "pages.len" }
+    none pageCountBase with
+  | none => true
+  | _ => false
 
 /-! ## Read the ready activations of the lowered execution -/
 
