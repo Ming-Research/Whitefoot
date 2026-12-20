@@ -111,6 +111,10 @@ Chapter 6 erases derived calls, types and access uses before judging each module
 L3 checks advertised prelude types against fixed declarations and Run. It admits extra classes only for constructors and built-in bounds. A fixed prelude enum must declare each extra variant.
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
 
+### decision lean-declaration-text-preserves-identity
+Lean collects each module once, recognizes host types by their full standard library identity and keeps package, module and name boundaries in the text used to read back declarations.
+- rejected: an agent proposed reading structured identities directly and dropping text uniqueness; the architect rejected it for the owner, because that changes shared interfaces and proofs and leaves other readers of declaration text to distinguish declarations separately.
+
 ### decision l3-scope-uses-original-module-reports
 L3's module verdict proof supplies the scope proof with the original program's TYPE-9 placement reports.
 - rejected: an agent proposed proving the transfer of placement reports in the scope work; the architect rejected it for the owner, because that would repeat the module selection proof.

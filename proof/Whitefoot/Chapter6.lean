@@ -594,11 +594,6 @@ def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : In
 
 /-! ## The judgments of a module -/
 
-/-- Every declaration a module's records write, each with its record:
-definitions with their bodies, so typing reads every body. -/
-def moduleDecls (p : Program) (m : ModId) : List (FileId × DeclView) :=
-  (p.recordsOf m).flatMap fun f => ((p.view f).decls).map (f, ·)
-
 /-- FN-3 checks each raw function token at its own position, even
 inside a constructor argument. FN-4 checks the call's refinement. -/
 def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
