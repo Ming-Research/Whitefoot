@@ -423,6 +423,7 @@ import Whitefoot.Modules.Statements
 import Whitefoot.Modules.ClosedWorld
 import Whitefoot.Names
 import Whitefoot.Declarations
+import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.Chapter6

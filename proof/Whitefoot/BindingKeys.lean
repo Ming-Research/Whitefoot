@@ -1,3 +1,4 @@
+import Whitefoot.Modules.Selection
 import Whitefoot.Declarations
 
 /-! # Binding identities shared by argument expansion and const tracing
