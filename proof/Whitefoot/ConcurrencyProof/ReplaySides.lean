@@ -333,7 +333,7 @@ theorem returnAdds {results : List Owned}
     rfl
   cases fs with
   | nil =>
-    simp only [List.isEmpty_nil, eq_self_iff_true, ↓reduceIte] at step
+    simp only [List.isEmpty_nil, ↓reduceIte] at step
     repeat' (split at step <;> try (rename_i hc; simp at hc; done))
     all_goals first
       | (cases step; done)
@@ -550,7 +550,7 @@ theorem soloComparable {env' : Env} {s : StrandId} {a d w : Machine P}
     | refl => exact .inr (.step _ _ _ trivial first rest)
     | step _ y' _ _ second more =>
       obtain rfl := Option.some.inj (first.symm.trans second)
-      exact ih _ more
+      exact ih more
 
 /-- The trace only grows along a strand's steps alone. -/
 theorem grows {env' : Env} {s : StrandId} {inside : Machine P → Prop} {a d : Machine P}
