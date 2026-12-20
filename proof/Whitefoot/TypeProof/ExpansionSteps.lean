@@ -42,7 +42,7 @@ theorem graphRows (p : Modules.Program) (es : List Modules.EntryDecl) :
     simp only [Modules.withEntries, hm, List.map_map]
     apply List.map_congr_left
     intro x _
-    cases h : x.1 == r <;> simp [h]
+    by_cases h : x.1 = r <;> simp [h]
 
 /-- CONST-2's depth is the same for a module's input and the program. -/
 theorem depthEq (p : Modules.Program) (m : ModId) :
@@ -72,11 +72,11 @@ def Reached (p : Modules.Program) (m : ModId) (r : DeclRef) (d : DeclView) : Pro
 section KeptFields
 variable {sc : NameScope} (h : Kept pr l3 p m sc)
 include h
-theorem Kept.pr : sc.pr = pr := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
-theorem Kept.l3 : sc.l3 = l3 := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
-theorem Kept.p : sc.p = p := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
+theorem Kept.pr_eq : sc.pr = pr := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
+theorem Kept.l3_eq : sc.l3 = l3 := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
+theorem Kept.p_eq : sc.p = p := by obtain ⟨_, _, _, _, rfl⟩ := h; rfl
 theorem Kept.ret : retained p m sc.m sc.f sc.d := by obtain ⟨_, _, _, r, rfl⟩ := h; exact r
-theorem Kept.prog : InProgram pr l3 p sc := ⟨h.pr, h.l3, h.p⟩
+theorem Kept.prog : InProgram pr l3 p sc := ⟨h.pr_eq, h.l3_eq, h.p_eq⟩
 end KeptFields
 
 private theorem mem_insertBy {α : Type} {lt : α → α → Bool} {x a : α} :
@@ -131,9 +131,14 @@ theorem retained_source {n : ModId} {f : FileId} {d : DeclView} (h : retained p 
     (src : declSource p (.decl n d.name) d = some (n', f')) : retained p m n' f' d := by
   unfold declSource at src
   obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp src
-  cases eq
+  have eq' : (n, g) = (n', f') := eq
+  have e1 : n = n' := (Prod.mk.inj eq').1
+  have e2 : g = f' := (Prod.mk.inj eq').2
+  rw [← e1, ← e2]
   have mem := List.mem_of_find?_eq_some hg
-  obtain ⟨d', hd', same⟩ := List.any_eq_true.mp (List.find?_some hg)
+  have hp : ((p.view g).decls.any fun x => x.name == d.name && decide (x = d)) = true :=
+    List.find?_some hg
+  obtain ⟨d', hd', same⟩ := List.any_eq_true.mp hp
   simp only [Bool.and_eq_true, decide_eq_true_eq] at same
   have hd : d ∈ (p.view g).decls := same.2 ▸ hd'
   have own : (g, d) ∈ moduleDecls p n :=
@@ -287,14 +292,14 @@ theorem groupScope_onto {sc : NameScope} (h : Kept pr l3 p m sc) {g : Generic}
   | some path =>
     obtain ⟨same, found⟩ := look.paths sc.m sc.f sc.d ret g hg path hgr
     dsimp only
-    rw [onto_pr, onto_p, onto_m, onto_f, h.pr, h.p, same]
+    rw [onto_pr, onto_p, onto_m, onto_f, h.pr_eq, h.p_eq, same]
     cases hr : Modules.resolvePath pr p sc.m sc.f .typeName path with
     | none => rfl
     | some t =>
       cases t with
       | decl r i =>
         dsimp only
-        rw [scopeOf_onto h.p (found r i hr)]
+        rw [scopeOf_onto h.p_eq (found r i hr)]
         cases i.kind == .interface <;> cases Kernel.scopeOf sc r i <;> rfl
       | _ => rfl
 
@@ -309,7 +314,7 @@ theorem groupScope_kept {sc : NameScope} (h : Kept pr l3 p m sc) {g : Generic}
   | some path =>
     obtain ⟨_, reach⟩ := look.paths sc.m sc.f sc.d ret g hg path hgr
     dsimp only
-    rw [h.pr, h.p]
+    rw [h.pr_eq, h.p_eq]
     cases hr : Modules.resolvePath pr p sc.m sc.f .typeName path with
     | none => intro found; cases found
     | some t =>
