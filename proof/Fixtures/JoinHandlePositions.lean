@@ -733,6 +733,7 @@ theorem replayed :
     PlaceFrame.agrees_observe (agree_except (x := (childId, 0)) (by decide +kernel) hp)
   counts := counts_split (by decide +kernel)
   targets := fun i cl hcl => by simp [site] at hcl
+  present := fun i cl hcl => by simp [site] at hcl
   other := by
     intro t _ p _ hp _
     refine ⟨fun _ => agree_except (by decide +kernel) hp, ?_⟩

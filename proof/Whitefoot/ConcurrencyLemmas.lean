@@ -1346,11 +1346,12 @@ def ReplayCompared (z : StrandId) (holding : List ObjId) (alive : ObjId → Prop
 
 /-- Return from the child's first activation to the next frame. Its
 private copies on the isolated side survive until the actual join.
-On the stack side their values are already at the starter's targets.
-`other` compares what the starter's frames select. The frozen values and
-words the replay compares (`ReplayCompared`) keep its last storage
-relation whether the starter selects them or not: an object born in the
-child's subtree has the same record at the return as in the child's
+On the stack side their values are already at the starter's targets, and
+each target exists where the child's copy does, so the next child's input
+can name it. `other` compares what the starter's frames select. The frozen
+values and words the replay compares (`ReplayCompared`) keep its last
+storage relation whether the starter selects them or not: an object born in
+the child's subtree has the same record at the return as in the child's
 execution, a root off the child's footprint is as at `q`, and one under a
 program write of the child is as the child left it (#1162). The child's
 isolated return `v` keeps no activation of its subtree but possibly its
@@ -1378,6 +1379,8 @@ structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : St
   counts : ∀ o, out.counts o = if z.isPrefixOf o then v.counts o else q.counts o
   targets : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
     out.store.get? (b.starter.reached cl.cell) = v.store.get? (copyPlace (z, 0) i)
+  present : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
+    out.store.placeExists (b.starter.reached cl.cell) = v.store.placeExists (copyPlace (z, 0) i)
   other : ∀ t, out.strand? b.starter.id = some t → ∀ p, MemberStorage out t p →
     (∀ name, p.root ≠ .binding (z, 0) name) →
     (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
@@ -1476,18 +1479,29 @@ def PlaceProjects (s : Store) (p : Place) (t : Store) (p' : Place) : Prop :=
   s.placeExists p = t.placeExists p' ∧
     ∀ path, s.get? ⟨p.root, p.path ++ path⟩ = t.get? ⟨p'.root, p'.path ++ path⟩
 
+/-- No root of an object older than the replay of child `z` holds a handle
+of an object born in `z`'s subtree, but the state of an object in
+`holding`, which the statement around the site holds through the replay.
+An older object's cleanup on one side alone then ends no handle of the
+child's objects. -/
+def OlderRootsApart (z : StrandId) (holding : List ObjId) (s : Store) : Prop :=
+  ∀ (o x : ObjId) (r : Root) (h : Held), ¬ z <+: o.1 → o ∉ holding →
+    (r = .state o ∨ r = .frozen o ∨ r = .word o) → s.root? r = some h →
+    z <+: x.1 → x ∉ h.handleList
+
 /-- The storage of a position, `u` the child's machine and `w` the
 starter's. Each target holds the child's copy. Each later program access of
 the child's execution `v` names a place the two stores agree on, so a field
 the child writes keeps a sibling it did not write. A compared place the child
 has not changed is on the starter as on entry, one under a program write of
 the child agrees in both, and an object of the child's subtree has the same
-record in both, from its birth through its cleanup. A compared ordinary
-place no target covers, an enclosing record included, that no write of the
-child covers and whose activation the child neither begins nor ends shows on
-the starter what it showed on entry, though the child may have written below
-it: the starter's writes mirror the child's, and its writes at the targets
-lie below such a place. -/
+record and walk in both, from its birth through its cleanup. No root of an
+older object but the held state holds a handle of one in either store. A
+compared ordinary place no target covers, an enclosing record included, that
+no write of the child covers and whose activation the child neither begins
+nor ends shows on the starter what it showed on entry, though the child may
+have written below it: the starter's writes mirror the child's, and its
+writes at the targets lie below such a place. -/
 structure ReplayStorage (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : Strand P)
     (u w : Machine P) : Prop where
   copies : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
@@ -1509,7 +1523,9 @@ structure ReplayStorage (b : MemberSite P) (z : StrandId) (v q : Machine P) (cur
     ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
       e.kind = .access a → u.objectReleaseAt i = false → a.writes = true →
       a.place.covers p = true → PlaceAgrees u.store w.store p
-  fresh : ∀ o : ObjId, z <+: o.1 → w.obj? o = u.obj? o
+  fresh : ∀ o : ObjId, z <+: o.1 → w.obj? o = u.obj? o ∧ w.walk? o = u.walk? o
+  older : OlderRootsApart z current.reach.holding u.store ∧
+    OlderRootsApart z current.reach.holding w.store
   observed : ∀ p : Place, OrdinaryRoot p.root → (∀ name, p.root ≠ .binding (z, 0) name) →
     (∀ cl ∈ b.cells, (b.starter.reached cl.cell).covers p = false) →
     ReplayCompared z current.reach.holding (fun _ => True) p.root →
@@ -1611,7 +1627,7 @@ def MemberReplayAccess : Prop :=
           ∃ store' evs', execRow s.reach (Code.rowAt c f.point f.act) w.store [] = .ok store' evs' ctl) ∧
         ReplayStorage b z v q current u' w'
 
-/-- #1169. The steps a running child owes. The starter's cleanup of objects
+/-- #1614. The steps a running child owes. The starter's cleanup of objects
 older than the replay ends after finitely many steps; the child's cleanup of
 such an object needs no step of the starter; and every other step the child
 owes has the same step of the starter beside it, which leaves the two queues
