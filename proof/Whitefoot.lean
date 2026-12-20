@@ -233,6 +233,7 @@ import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.JoinReduce
+import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.ReplayEntry
 import Whitefoot.ConcurrencyProof.ReplayAccess
 import Whitefoot.ConcurrencyProof.ReplayControl
