@@ -390,3 +390,17 @@ Only resolved positions match observations, with multiplicity, at
 their class, point and type. Thus an extra call at a gap fails as
 does a lost second argument. A signature with an unknown type still
 requires a call unless there is independent evidence of a gap.
+
+### Independent deep requests
+
+`CARRY_NEED_ONLY=1` keeps the unchanged two-call input and the same
+source check and records. It requests only the entry function's
+observations and its three replays. Use `graphs.py need-only` with
+the full requested depth list. It rejects a mixed series, and the
+ordinary calibration validator rejects an entry without its caller.
+
+For the separate depth-ten retry `CARRY_PARALLEL_REPLAY=1` lets the
+three comparison walks share the immutable form on three processors
+after all the individual samples. Each walk has fresh state and a
+thread-local probe. The depth-one control compares the entire recorded
+row with the serial run. Neither option runs with elapsed sampling.

@@ -308,7 +308,8 @@ fn compare_arms(
     sources: &Sources,
     work: crate::semantic::kernel::derive::search::Work,
 ) {
-    for arm in [Arm::Reverse, Arm::Cached, Arm::Grouped] {
+    let arms = [Arm::Reverse, Arm::Cached, Arm::Grouped];
+    let compare = |arm| {
         let mut state = form.state().expect("the state forms");
         probe::start_arm(arm);
         let (actual, spent) = form.judged(&mut state, Shortcuts::On).expect("the replay forms");
@@ -329,6 +330,21 @@ fn compare_arms(
         }
         let visits: usize = replay.iter().map(|c| c.prefixes).sum();
         eprintln!("replay {} {arm:?} hits={hits} prefixes={visits} work={spent:?}", form.function.name);
+    };
+    // The time-consuming comparisons at depth ten can share the read-only
+    // form. Each uses fresh state and its own thread-local probe, after
+    // all samples. Keep this mode out of elapsed measurements.
+    if std::env::var_os("CARRY_PARALLEL_REPLAY").is_some() {
+        assert!(std::env::var_os("CARRY_ELAPSED").is_none());
+        std::thread::scope(|scope| {
+            for arm in arms {
+                scope.spawn(move || compare(arm));
+            }
+        });
+    } else {
+        for arm in arms {
+            compare(arm);
+        }
     }
 }
 
@@ -530,6 +546,14 @@ fn carry_calibrate() {
         .split_whitespace().map(|count| count.parse::<usize>().unwrap()).collect();
     let target = Path::new(&dump).join("calibration.jsonl");
     std::fs::write(&target, "").unwrap();
+    // Keep the full input and recording in both requests. The isolated
+    // entry series does not run the caller's observation or replays.
+    let functions: &[&str] = if std::env::var_os("CARRY_NEED_ONLY").is_some() {
+        assert!(std::env::var_os("CARRY_ELAPSED").is_none());
+        &["need"]
+    } else {
+        &["need", "pass"]
+    };
     let variants: &[bool] = match std::env::var("CARRY_VARIANT").as_deref() {
         Ok("empty") => &[false],
         Ok("leaf") => &[true],
@@ -551,7 +575,7 @@ fn carry_calibrate() {
             drop(relations.finish());
             let mut line = format!("{{\"depth\":{depth},\"declared\":{declared},\"refusal\":{}", refusal.as_deref().map_or_else(|| "null".to_owned(), quoted));
             // Keep completed observations visible if a later replay stops.
-            for name in ["need", "pass"] {
+            for &name in functions {
                 let Some(form) = forms.iter().find(|form| form.function.name == name) else {
                     write!(line, ",\"{name}\":null").unwrap();
                     continue;

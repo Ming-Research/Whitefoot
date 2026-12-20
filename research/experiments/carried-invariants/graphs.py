@@ -18,6 +18,7 @@ Each subcommand prints its rows and exits nonzero when a check fails.
                         the tool's
   calibration F DEPTHS [both|empty|leaf]
                         check exactly the requested rows and growth rates
+  need-only F DEPTHS    check the independent declared entry series only
   duplicate F EXTRA     compare depth 1 with a discarded extra invocation
   batches METER         give the metered batch sizes to the plain executable
   paired DIR DEPTHS MODE  compare both executables, in smoke or elapsed mode
@@ -1838,7 +1839,7 @@ def validate_lifts(p, label, role, depth, count):
     check(sites == expected, f"{label}: lift sites {sites} expected {expected}")
 
 
-def calibration_rows(rows, depths, variants=VARIANTS["both"], plain=False):
+def calibration_rows(rows, depths, variants=VARIANTS["both"], plain=False, roles=("pass", "need")):
     wanted = [(n, flag) for n in depths for flag in variants]
     actual = [(r["depth"], r["declared"]) for r in rows]
     check(bool(wanted) and actual == wanted and depths == sorted(set(depths)),
@@ -1848,7 +1849,10 @@ def calibration_rows(rows, depths, variants=VARIANTS["both"], plain=False):
         total = 2 ** n if r["declared"] else 0
         prefixes = 5 * 2 ** n - 3
         check(r["refusal"] is None, f"depth {n}: refusal {r['refusal']}")
-        for role in ("pass", "need"):
+        if not check(set(r) == {"depth", "declared", "refusal", *roles},
+                     f"depth {n}: expected exactly the observations of {roles}"):
+            continue
+        for role in roles:
             p = r[role]
             label = f"depth {n} declared={r['declared']} {role}"
             if not check(p is not None and p["calls"], f"{label}: missing form or entry"):
@@ -1912,16 +1916,16 @@ def paired(meter, plain, depths, mode):
                           f"median={readings[5]:.2f} max={readings[-1]:.2f}")
 
 
-def calibration(path, depths, variant):
+def calibration(path, depths, variant, roles=("pass", "need")):
     rows = read_sweep(path)
-    calibration_rows(rows, depths, VARIANTS[variant])
+    calibration_rows(rows, depths, VARIANTS[variant], roles=roles)
     if FAILURES:
         return
     print("## calibration sweep through the walk")
     measured = collections.defaultdict(dict)
     for r in rows:
         n = r["depth"]
-        for role in ("pass", "need"):
+        for role in roles:
             p = r[role]
             values = {"items": p["items"], "facts": p["facts"], "goals": sum(p["goals"]),
                       "answers": p["answers"], "lifts": p["lifts"]["total"]}
@@ -1938,12 +1942,13 @@ def calibration(path, depths, variant):
                     measured[role + "." + key][n] = value
     if any(n > 0 and n + 1 in depths for n in depths):
         outcomes = [series(label, by_depth, 1, 12, 11) for label, by_depth in sorted(measured.items())]
+        hypothesis = "need alone" if roles == ("need",) else "joint linearity"
         if False in outcomes:
-            criterion(False, "joint linearity (observed breach)")
+            criterion(False, hypothesis + " (observed breach)")
         elif outcomes and None not in outcomes:
-            criterion(True, "joint linearity")
+            criterion(True, hypothesis)
         else:
-            print("joint linearity unmeasured over the full interval")
+            print(hypothesis + " unmeasured over the full interval")
 
 
 def duplicate_control(control, repeated):
@@ -2060,6 +2065,10 @@ def selftest():
     expect_fail("missing lifts", lambda: calibration_rows(old, list(range(5))), ("missing lifts",))
     with open(os.path.join(os.path.dirname(__file__), "supplementary-sweep.jsonl")) as saved:
         control = [row for row in map(json.loads, saved) if row["depth"] == 1]
+    entry_only = [{k: v for k, v in row.items() if k != "pass"} for row in control]
+    calibration_rows(entry_only, [1], roles=("need",))
+    expect_fail("missing caller", lambda: calibration_rows(entry_only, [1]), ("expected exactly",))
+    expect_fail("mixed roles", lambda: calibration_rows(control, [1], roles=("need",)), ("expected exactly",))
     plain = json.loads(json.dumps(control))
     for row in plain:
         for role in ("need", "pass"):
@@ -2162,6 +2171,8 @@ def main(argv):
         lean_compare(argv[3:], argv[2])
     elif command == "calibration":
         calibration(argv[2], [int(n) for n in argv[3].split(",")], argv[4] if len(argv) > 4 else "both")
+    elif command == "need-only":
+        calibration(argv[2], [int(n) for n in argv[3].split(",")], "leaf", roles=("need",))
     elif command == "duplicate":
         duplicate_control(argv[2], argv[3])
     elif command == "batches":
