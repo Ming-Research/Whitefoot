@@ -248,7 +248,6 @@ private def singleAliasedCount (before after : Nat) : Option Tree :=
 #guard (guardedCount ["    set m = 5_u64;"]).any fun t => fillCheck t "relay" [3, 0, 1] false
 #guard (aliasedCount 5 4).any fun t => fillCheck t "relay" [7] true (branchCounts 5 2 4)
 #guard (aliasedCount 4 5).any fun t => fillCheck t "relay" [7] false (branchCounts 5 2 5)
-#eval (singleAliasedCount 5 4).any fun t => fillCheck t "main" [7] false (countIs 4)
 #guard (singleAliasedCount 5 4).any fun t => fillCheck t "main" [7] true (countIs 4)
 #guard (singleAliasedCount 4 5).any fun t => fillCheck t "main" [7] false (countIs 5)
 

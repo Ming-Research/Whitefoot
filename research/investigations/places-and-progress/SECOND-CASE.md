@@ -570,6 +570,13 @@ at the same path. The fixture checks both calls and the corresponding
 rejections after storing 5. Each rejection checks that a bound on
 earlier contents supplies no bound on the later read.
 
+[Fast proof run 50572634398](https://github.com/Ming-Research/Whitefoot/actions/runs/50572634398/job/156047863375)
+on `43e63eac6` confirmed the same gap for a single unconditional target.
+The fully projected call at `main [7]` read 4 after the alias write and
+rejected requirement 0. An ordinary read now uses the same version
+resolution as a joined read. The fixture checks that writing 4 proves
+the requirement and writing 5 loses it at the same call site.
+
 ### Control flow and the targets of call writes
 
 In [proof run 49778117870](https://github.com/Ming-Research/Whitefoot/actions/runs/49778117870/job/153353980401)
