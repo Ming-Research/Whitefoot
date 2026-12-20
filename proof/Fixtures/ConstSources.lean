@@ -1914,15 +1914,26 @@ open Kernel.L3
 private def symbolic : TyW := [.const { left := .name "n" }]
 
 /-- `struct Holder<T, const n: u64> { x: T<items> }`. -/
+private def holderDecl (items : List TyW) : DeclView :=
+  { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+    header := { generics := [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }] },
+    fields := [{ name := "x", ty := tyN "T" items, site := cat 20 30 }] }
+
+/-- `fn g() -> r: unit pure` beside the holder. -/
 private def paramHead (items : List TyW) : Program :=
   constructed
-    [.decl { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
-             header := { generics := [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }] },
-             fields := [{ name := "x", ty := tyN "T" items, site := cat 20 30 }] },
+    [.decl (fnView "g" { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+       [stmt (.ret [.atom (lit "unit" "" (cat 4 8))]) (cat 3 9)] (cat 2 3)),
+     .decl (holderDecl items),
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
 /-- `T<Run<u8>, n>`. -/
 private def runItems : List TyW := [tyN "Run" [tyP "u8"], symbolic]
+
+/-- The same items followed by `g` stored with the qualifier `u8`. GRAM-5
+has no place for a qualifier on a bare IDENT, so only a hand-built record
+holds this. -/
+private def qualifiedItems : List TyW := runItems ++ [[.fnArg (here "g") 0 1, .prim "u8"]]
 
 private def holderScope (p : Program) : Option Kernel.NameScope :=
   (Kernel.moduleDecls p Kernel.bundleModule).findSome? fun (f, d) =>
@@ -1943,6 +1954,24 @@ private def reportsRule (p : Program) (rule : String) : Bool :=
 #guard !VerdictInputs.judgedClean (paramHead runItems)
 #guard reportsRule (paramHead runItems) "FN-2"
 
+-- A counterexample to ConstApplicationExpansions and ParameterHeadExpansions.
+-- The record passes the source-record checks, and no module check refuses
+-- it: fnArgTarget misses g with .qualified, which missRejection leaves
+-- unreported, and chapter 6's expandArgs fails at g, so FN-2 has no list
+-- to compare at T. The slot of n lies in an application whose items have
+-- no expansion.
+#guard VerdictInputs.sourceRecords (paramHead qualifiedItems)
+#guard SourceRecord.interfaceRecorded (paramHead qualifiedItems) Kernel.bundleModule
+#guard VerdictInputs.judgedClean (paramHead qualifiedItems)
+#guard (slotsOf fixtureParams l3Fixture (paramHead qualifiedItems) "Holder").length == 1
+#guard unread (paramHead qualifiedItems) qualifiedItems
+
+example : ConstApplication
+    (Kernel.NameScope.of fixtureParams l3Fixture (paramHead qualifiedItems) Kernel.bundleModule
+      constructedFile (holderDecl qualifiedItems))
+    0 0 none (cat 20 30) .typeName (here "T") qualifiedItems :=
+  ⟨_, [], qualifiedItems.flatten, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
+
 /-- `struct Holder<interface G: G<m>> { x: G<m> }`: an interface application
 at the head of a written type, outside any binding. -/
 private def groupHead : Program :=
@@ -1957,6 +1986,22 @@ private def groupHead : Program :=
 #guard VerdictInputs.sourceRecords groupHead
 #guard !(slotsOf fixtureParams l3Fixture groupHead "Holder").isEmpty
 #guard !VerdictInputs.judgedClean groupHead
+
+#eval (VerdictInputs.reports fixtureParams l3Fixture groupHead).map
+  (·.map fun (_, r) => (r.rule, r.payload))
+#eval (holderScope groupHead).map fun sc =>
+  let items : List TyW := [[.const { left := .name "m" }]]
+  (match Kernel.elabTy sc none (cat 20 30) (tyN "G" items) with
+    | .ok (.param j) => s!"param {j}"
+    | .ok (.named _ _ _) => "named"
+    | .ok _ => "other"
+    | .error _ => "error",
+   (match Kernel.groupTarget sc none (cat 20 30) (here "G") with
+    | some (.iface _ _) => "iface"
+    | some (.binding ..) => "binding"
+    | none => "none"),
+   (FullArguments.read sc none (cat 20 30) items).isSome,
+   (FullArguments.read sc none (cat 20 30) [tyN "G" items]).isSome)
 
 /-- `fn f<T, const k: u64>() -> r: unit pure` called as `f::<Run<u8>, 3>()`,
 or `struct Wrap<T, const k: u64> { v: u8 }` constructed as
