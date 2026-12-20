@@ -82,4 +82,29 @@ private def reported (advertised : Bool) : Bool :=
 #guard reported false
 #guard reported true
 
+-- With a bound on the advertised parameter, FN-2 still judges only the
+-- host header. The kinds already differ, so no bound is judged.
+private def bounded : NameScope :=
+  let clock : DeclView := {
+    kind := .struct, name := "Clock", isPublic := true, site := ⟨timeFile, 0, 9⟩
+    header := { generics := [{ name := "T", bound := some "copy" }] } }
+  let x : Param := { name := "x", ty := tyN "Clock" [tyN "Clock"] }
+  let d := { fnView "f" { params := [x] } [] (cat 20 50) with
+    argumentSites := [((0, 0), { argument := cat 29 45 })] }
+  let p := bundleProgram constructedFile
+    { items := [.aliasItem { name := "Clock", upper := true,
+                              path := stdP ["time", "Clock"], site := cat 0 19 }, .decl d] }
+    [(timeFile, { items := [.decl clock] })]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+private def conditionTwo (x : Staged) : Bool :=
+  x.2.rule == "FN-2" && x.2.payload.head? == some "condition 2"
+
+#guard
+  let sc := bounded
+  let bad := nominalRejection (cat 29 45) clockId [] [.nominal clockId []]
+  let staged := moduleStaged sc.pr sc.l3 sc.p sc.m
+  applicationFaults sc sc.d == [bad] && (argumentFaults sc).contains bad &&
+    !(argumentFaults sc).any conditionTwo && staged.contains bad && !staged.any conditionTwo
+
 end Kernel.Modules.Fixtures.HostHeader
