@@ -352,6 +352,7 @@ theorem stack_unique (d : RowContext C P Ty) {g h : Frame P} (hg : g ∈ d.st.fr
     · exact he.symm
     · exact (older y o g h split ho' eq.symm).elim
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A stack binding with a declared type is an own-mode binding of the
 frame of its activation. -/
 theorem binding_typed {R : Realized C P Ty} {frames : List (Frame P)} {s : Store} {a : ActId} {x : String}
@@ -611,7 +612,7 @@ theorem temp_after (d : RowContext C P Ty) (tails : RowTailSelections) {k : Nat}
     obtain ⟨v, sel, stored, held, sty⟩ := typed k x t param
     exact temp_typed param fit stored held sty
   | false =>
-    have empty := (stepLeaves_parts d.stepChecks.2).2.2.2.2.2.2.2.2
+    have empty := (stepLeaves_parts d.stepChecks.2).noPreparedRefs
     rw [tail, Bool.false_or] at empty
     exact temp_unprepared empty
 
