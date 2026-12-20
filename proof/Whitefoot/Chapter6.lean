@@ -624,14 +624,22 @@ evaluation of the consts its interface record declares, their IDENTs looked
 up in that record, which sees no implementation record [MOD-3], and the
 consts of the modules it names taken from their interfaces in turn. A lookup
 into another module follows a row of the graph, whose dependencies are
-earlier rows [MOD-1], so the chain is shorter than the program's records,
-`depth`'s bound. -/
+earlier rows [MOD-1], so the chain visits distinct registered modules and
+a bundle's own module: `interfaceDepth` bounds it. -/
 def interfaceConstEnv (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : Inventory) :
     Nat → ModId → ConstEnv
   | 0, _ => []
   | depth + 1, n =>
     let cp := constProgramWith pr l3 p n (interfaceDecls p n) (interfaceConstEnv pr l3 p inv depth)
     evalConsts inv cp.visible cp.items
+
+/-- The depth of `interfaceConstEnv` for CONST-2: the rows of every graph
+and one more. It reads no source record, so a check given only a module's
+own records and the interfaces it may read takes the same depth as the
+whole program. It can be less than the number of records; only a graph
+that MOD-1 rejects can hold a chain it cuts. -/
+def interfaceDepth (p : Program) : Nat :=
+  (p.graphs.map fun g => g.2.rows.length).sum + 1
 
 /-- A module's const program for CONST-2: the consts of its inventory, other
 modules' consts taken from their interfaces alone, and the const items that
@@ -640,7 +648,7 @@ argument at a reference parameter whose row writes it, rooted at a const
 item, each with its site. -/
 def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : Inventory) (m : ModId)
     (written : List (String × Site)) : ConstProgram :=
-  { constProgramWith pr l3 p m (Modules.inventory p m) (interfaceConstEnv pr l3 p inv (p.records.length + 1)) with
+  { constProgramWith pr l3 p m (Modules.inventory p m) (interfaceConstEnv pr l3 p inv (interfaceDepth p)) with
     writes := written.map (·.1) }
 
 /-! ## The judgments of a module -/

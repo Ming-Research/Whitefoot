@@ -246,7 +246,7 @@ private def cycleSites (js : List ModuleJudgment) (p : Program) :=
   [(.semantic, ⟨dataIface, 24, 34⟩), (.semantic, ⟨dataSign, 12, 22⟩)]
 
 -- CONST-2 must substitute the argument of Cell before evaluating the
--- array. A private record changes the full reader's depth.
+-- array. A private record changes the record count, not the depth.
 private def arrayConstant : Program :=
   let a := tyN "Array" [tyP "u8", [.const { left := .num 2 }]]
   let cell : DeclView :=
@@ -260,10 +260,12 @@ private def arrayConstant : Program :=
     [(dataIface, { items := [.decl cell, .decl c] }), (dataSign, {}), (rootIface, {}), (rootMain, {})]
 
 #guard (input arrayConstant rootMod).records.map Prod.fst == [rootIface, rootMain, dataIface]
+#guard (input arrayConstant rootMod).records.length + 1 == arrayConstant.records.length &&
+  interfaceDepth (input arrayConstant rootMod) == interfaceDepth arrayConstant
 #guard
   let p := arrayConstant
   let q := input p rootMod
-  let env := fun (r : Program) inv => interfaceConstEnv fixtureParams l3Fixture r inv (r.records.length + 1) dataMod
+  let env := fun (r : Program) inv => interfaceConstEnv fixtureParams l3Fixture r inv (interfaceDepth r) dataMod
   let t := Ty.named (.program dataMod "Cell") [Ty.prelude "Array" [Ty.u8] [.lit 2]] []
   let v := Owned.agg false 0 (.full (.fullArray [.int 8 false 3, .int 8 false 5]) .nil)
   let full := env p (Inventory.ofProgram fixtureParams l3Fixture p)

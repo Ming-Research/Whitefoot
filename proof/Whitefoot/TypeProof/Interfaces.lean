@@ -199,6 +199,21 @@ structure Lookups (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
       (inventoryScope pr l3 p n d.name (· == .func)).map (fun s => (s.m, s.f, s.d))) ∧
     ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
       lookup (NameScope.of pr l3 q n f d) u = lookup (NameScope.of pr l3 p n f d) u
+  /-- A declaration a retained lookup finds has the same source in both
+  programs and, where it has one, is itself retained. -/
+  targets : ∀ n f d, retained p m n f d →
+    ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
+    ∀ r d' cls, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl r d') cls) →
+      declSource (read p m).program r d' = declSource p r d' ∧
+      ∀ n' f', declSource p r d' = some (n', f') → retained p m n' f' d'
+  /-- A group introduction resolves its interface by `resolvePath`, not by
+  `lookup`. Compare it the same way, with the interface it finds. -/
+  paths : ∀ n f d, retained p m n f d → ∀ g ∈ d.header.generics, ∀ path, g.group = some path →
+    Modules.resolvePath pr (read p m).program n f .typeName path =
+      Modules.resolvePath pr p n f .typeName path ∧
+    ∀ r i, Modules.resolvePath pr p n f .typeName path = some (.decl r i) →
+      declSource (read p m).program r i = declSource p r i ∧
+      ∀ n' f', declSource p r i = some (n', f') → retained p m n' f' i
 
 def argumentsAgree (a b : NameScope) (pt : Point) (s : Modules.Site) (xs : List Modules.TyW) : Prop :=
   expandArgs a pt s xs = expandArgs b pt s xs ∧
@@ -206,12 +221,14 @@ def argumentsAgree (a b : NameScope) (pt : Point) (s : Modules.Site) (xs : List 
 
 /-- A forwarded constant retains its owner, token position and value.
 Only the owner's program changes. Member reads observe the whole result
-list, including the memo produced by repeated references and failures. -/
+list, including the memo produced by repeated references and failures.
+Each read runs at the depth its readers give it (`elabArgs`, `expandArgs`). -/
 def bindingReads (a b : NameScope) (n : ModId) (d : DeclView) : Prop :=
   let r := Modules.DeclRef.decl n d.name
-  (bindingItems (declCount a.p) a r d).run [] = (bindingItems (declCount b.p) b r d).run [] ∧
-  (bindingArgsAt (declCount a.p + 1) a r d).run [] =
-    (bindingArgsAt (declCount b.p + 1) b r d).run [] ∧
+  (bindingItems (FullArguments.bound a.p) a r d).run [] =
+    (bindingItems (FullArguments.bound b.p) b r d).run [] ∧
+  (bindingArgsAt (FullArguments.bound a.p + 1) a r d).run [] =
+    (bindingArgsAt (FullArguments.bound b.p + 1) b r d).run [] ∧
   ∀ j, (bindingConst (FullArguments.bound a.p) a j).map
     (fun (sc, k, x) => ({ sc with p := b.p }, k, x)) = bindingConst (FullArguments.bound b.p) b j
 
@@ -288,13 +305,13 @@ structure Tables (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m 
     PlaceTable.get (placeSummaries a) (id, cap) = PlaceTable.get (placeSummaries b) (id, cap)
   layout : ((read p m).checks pr l3).layout = (original pr l3 p m).layout
 
-/-- Compare the values actually passed to CONST-2, even when the two
-record counts differ. #1557 can change their common depth at the reader. -/
+/-- Compare the values actually passed to CONST-2. The depth reads only
+the graphs, which both programs share. -/
 def Environments (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop :=
   let i := read p m
   ∀ n ∈ i.interfaces,
-    interfaceConstEnv pr l3 i.program (i.inventory pr l3) (i.program.records.length + 1) n =
-    interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) (p.records.length + 1) n
+    interfaceConstEnv pr l3 i.program (i.inventory pr l3) (interfaceDepth i.program) n =
+    interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) (interfaceDepth p) n
 
 /-- #1559 must establish this even for a supplier that fails externalAt.
 Only the identities of program nominals are constrained. namedIn descends
@@ -346,7 +363,8 @@ open L3.ModuleInput (Checked Lookups Expansions Tables InventoryAgreement Enviro
 
 /-! ## Independent obligations for the six pieces -/
 
-/-- #1556 also supplies ModuleInputDetermined, independently of Checked. -/
+/-- #1556 also supplies ModuleInputDetermined, independently of Checked.
+It proves `Lookups.targets` and `Lookups.paths`, which #1557 follows. -/
 def ModuleLookupSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules, Lookups pr l3 p m
 

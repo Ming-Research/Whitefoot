@@ -1011,7 +1011,7 @@ private def linkedSlots (p : Program) :=
 
 #guard
   let p := linked false
-  Kernel.declCount p == 13 &&
+  (p.records.map (·.2.decls.length)).sum == 13 &&
     linkedSlots p == [(0, lastMod, three), (1, outer, { left := .name "n" })]
 
 #guard
@@ -1077,7 +1077,7 @@ private def partialReports (m : ModId) : Bool :=
   let missing := fun site name => Kernel.condRej "CONST-1" 1 site
     [name, "const argument", "named const", "const generic"]
   let range := Kernel.condRej "CONST-1" 4 (atF 128 129) ["256", "256", "u8"]
-  Kernel.declCount p == 15 && !SourceRecord.shape d && (FullArguments.read sc none fieldSite args).isNone &&
+  (p.records.map (·.2.decls.length)).sum == 15 && !SourceRecord.shape d && (FullArguments.read sc none fieldSite args).isNone &&
     reports.contains (.semantic, Kernel.condRej "FN-3" 7 loop.site ["Loop"]) &&
     (reports.filter fun x => x.2.rule == "CONST-1") ==
       [(.resolution, missing (atF 145 149) "lost"), (.resolution, missing (atF 152 156) "gone"),

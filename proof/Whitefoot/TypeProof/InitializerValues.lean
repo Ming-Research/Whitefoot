@@ -200,7 +200,7 @@ private theorem evaluated {v : CValue} (checks : ModuleReports pr l3 p m)
   have seed : Missing d.name cp.visible := by
     simp only [cp, constProgramOf, constProgramWith]
     exact foreign_keys (m := m) _ ok _ (interfaceConstEnv pr l3 p
-      (Inventory.ofProgram pr l3 p) (p.records.length + 1))
+      (Inventory.ofProgram pr l3 p) (interfaceDepth p))
   obtain ⟨spell, items⟩ : ∃ spell : ConstItem → String → String,
       cp.items = (((Modules.inventory p m).filter (·.2.kind == .constDecl)).filterMap
         (readItem pr l3 p m)).map fun a => { a with value := a.value.renameIdents (spell a) } := by
