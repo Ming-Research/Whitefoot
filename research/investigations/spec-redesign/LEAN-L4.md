@@ -6446,6 +6446,32 @@ obtain the formation facts for `LiveTargets`. It applies the existing
 event induction to the prefix before the call. This leaves the general
 statement independent of the call proof.
 
+**Combined comparison.** On `a97719a98`,
+[run 50570139990](https://github.com/Ming-Research/Whitefoot/actions/runs/50570139990/job/156039939184)
+reported exactly six failing assertions. Four repeated the two range
+comparisons above. For the prepared length case the two tests gave
+`(false, false)`. Both whole-range controls already gave their expected
+pairs. The interior-only root fault was missed while the endpoint list
+was empty. On `d7d6cdc50`,
+[run 50570140071](https://github.com/Ming-Research/Whitefoot/actions/runs/50570140071/job/156039939858)
+stopped at an ambiguous name and proofs still using the old membership
+test. After the name and proof corrections, on `fd787e203`,
+[run 50572050821](https://github.com/Ming-Research/Whitefoot/actions/runs/50572050821/job/156046021428)
+passed all six stages with the same assertions. `rangeLengthEntry` was
+`some true`, `rangeUpdateWrites false` was `some (true, true)` and both
+lists of frame findings were empty. The prepared pairs in order were
+`[(true, true), (true, true), (false, true)]`. Only the prefix walk
+reported `function 0: r at x`. The controls retain the complete bases,
+targets and whole-range conflict, including `rangeUpdateWrites true`
+at `some (true, false)`.
+
+All three builds used the wide cached category. The first two selected
+292 of 633 modules (24 and 26 changed) and ran for 560.931 of 235 s
+on Xeon Platinum 8573C and 334.455 of 290 s on Xeon Platinum 8370C.
+The third took 775.702 of 235 s. The failed compilation also incurred
+rebuilds during later stages of the second check. The comparison does
+not isolate a slowdown in a proof.
+
 #### Comparing the arguments of the last event (#930)
 
 A boundary in `RowRun.boundary` identifies a prefix of the actual
@@ -6551,6 +6577,29 @@ range containing the taken slot whose final index selects another slot.
 If an origin cannot be recovered, restrict the exemption-aware walk to
 the unresolved case. A copying update keeps its old value and admits
 overlapping reads, as in `OwnTesting.readDestination`.
+
+**Recovery controls.** The same
+[run 50572050821](https://github.com/Ming-Research/Whitefoot/actions/runs/50572050821/job/156046021428)
+checked `takeBesideArgument` before the recovery lemmas. One lowered
+update consumes field 0 and passes field 1 by reference. The other
+takes offset 0 of a two-element range and passes a field of offset 1.
+Both check the old value, marked record, saved place, entry copy and
+resumed owner. Both exit with 0 and no realization, row, frame or
+reference-validity finding. In each case the enclosing fit is true
+before the take, true with the destination exempt after it, and false
+without that exemption. `restoreSecondRoot` checks that putting the
+old value back changes the order of the two roots while keeping both
+reads and the activation list.
+
+The inverse on values and per-place restoration, the argument snapshot
+index and the comparison of update writes at one boundary elaborated
+in [run 50572050598](https://github.com/Ming-Research/Whitefoot/actions/runs/50572050598/job/156046020287)
+on `8d5ffc259`. Two errors in extracting the old value prevented the
+module from building. The wide cached build selected 295 of 636
+modules (23 changed) on Xeon Platinum 8573C and took 322.190 of 235 s.
+`FirstCaseWalk`, `SecondCaseProof.Parses`, `OverlapCaseProof.Judged`
+and `CallSteps` took 112, 92, 77 and 21 s. Only coverage and conformance
+completed successfully.
 
 ### Block H's instances in item 942
 
@@ -7645,7 +7694,7 @@ discharges the hypotheses.
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
-| 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514) | `SuspendedFramesAgree` for both steps, plus `RowEventsAgreeShared`, `RowBoundaryWitnesses` and `RowCallApart` for entry and the update comparison |
+| 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean`, `OwnProofs/CallFill.lean` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514) | `SuspendedFramesAgree` for both steps, plus `RowEventsAgreeShared`, `RowBoundaryWitnesses` and `RowCallApart` for entry and the update comparison |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
 | 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |
