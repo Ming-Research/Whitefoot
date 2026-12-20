@@ -11,24 +11,30 @@ namespace Kernel.Modules.Fixtures.BindingMemberCycle
 
 open Kernel.L3
 
-private def entry (forward nested : Bool) : BindEntry :=
-  let q : Path := if forward then ⟨.here, ["B", "run"]⟩ else here "leaf"
+private def selectEntry (q : Path) (nested : Bool) (qualifier : List TyW := []) : BindEntry :=
   if nested then
-    { member := "run", fn := here "relay", site := cat 72 90, targs := [[.fnArg q 0]] }
-  else { member := "run", fn := q, site := cat 72 90 }
+    { member := "run", fn := here "relay", site := cat 72 90,
+      targs := [.fnArg q 0 qualifier.length :: qualifier.flatten] }
+  else { member := "run", fn := q, site := cat 72 90, qualifier }
 
-private def source (usesC forward nested : Bool) : NameScope :=
+private def entry (forward nested : Bool) : BindEntry :=
+  selectEntry (if forward then ⟨.here, ["B", "run"]⟩ else here "leaf") nested
+
+private def scopeWith (usesC : Bool) (e : BindEntry) : NameScope :=
   let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 5 8 }] (cat 2 10)
   let j := ifaceView "J" [] (cat 11 14)
   let a := bindingView "A" "J" [] [] (cat 15 20)
   let relay := unitFnAt "relay" 30 [{ name := "g", kind := "fn", fnSig := some unitSigW }]
   let b := bindingView "B" "I" [tyN (if usesC then "C" else "A")]
     [{ member := "run", fn := here "leaf", site := cat 50 60 }] (cat 40 64)
-  let c := bindingView "C" "I" [] [entry forward nested] (cat 65 92)
+  let c := bindingView "C" "I" [] [e] (cat 65 92)
   let p := bundleProgram constructedFile
     { items := [.decl i, .decl j, .decl a, .decl (unitFnAt "leaf" 22), .decl relay,
                 .decl b, .decl c] }
   NameScope.of fixtureParams l3Fixture p bundleModule constructedFile c
+
+private def source (usesC forward nested : Bool) : NameScope :=
+  scopeWith usesC (entry forward nested)
 
 private def reads (sc : NameScope) (e : BindEntry) : Bool :=
   (FullArguments.read sc none e.site [entryItem e]).isSome
@@ -70,5 +76,39 @@ private def sources (sc : NameScope) : Bool :=
 
 #guard !VerdictInputs.judgedClean (source true true false).p
 #guard !VerdictInputs.judgedClean (source true true true).p
+
+-- Both declarations lie on the cycle. Each payload starts at the successor.
+private def cycleReports (nested : Bool) : Bool :=
+  let sc := source true true nested
+  bindingDeps sc sc.d == [.decl bundleModule "B"] &&
+    bindingCycleFaults sc.pr sc.l3 sc.p sc.m ==
+      [(.semantic, condRej "FN-3" 7 (cat 40 64) ["C", "B"]),
+       (.semantic, condRej "FN-3" 7 (cat 65 92) ["B", "C"])]
+
+#guard cycleReports false
+#guard cycleReports true
+
+-- Neither an absent member nor a malformed qualifier names a supplier.
+-- The interface alone establishes absence even while B has no table.
+private def noReturn (e : BindEntry) (condition : Nat) (payload : List String) : Bool :=
+  let sc := scopeWith true e
+  sources sc && !reads sc e && (bindingDeps sc sc.d).isEmpty &&
+    (bindingCycleFaults sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    argumentFaults sc == [(.semantic, condRej "FN-3" condition e.site payload)]
+
+private def absentMember (nested : Bool) : Bool :=
+  noReturn (selectEntry ⟨.here, ["B", "missing"]⟩ nested) 6 ["B::missing", "no such member"]
+
+#eval [false, true].map fun nested =>
+  let e := selectEntry ⟨.here, ["B", "missing"]⟩ nested
+  let sc := scopeWith true e
+  (sources sc, reads sc e, bindingDeps sc sc.d, bindingCycleFaults sc.pr sc.l3 sc.p sc.m,
+    argumentFaults sc, VerdictInputs.judgedClean sc.p)
+
+#guard absentMember false
+#guard absentMember true
+#guard [false, true].all fun nested =>
+  noReturn (selectEntry ⟨.here, ["B", "run"]⟩ nested [tyP "u8"]) 3
+    ["B<u8>", "a binding name takes no arguments"]
 
 end Kernel.Modules.Fixtures.BindingMemberCycle
