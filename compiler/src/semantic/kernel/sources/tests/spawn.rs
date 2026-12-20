@@ -26,7 +26,7 @@ impl Derivation for Relations {
         }))
     }
 
-    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Judged, StateFailure> {
+    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
         let Claim::Relation(relation) = &goal.claim else {
             panic!("expected a relation, got {goal:?}");
         };
@@ -40,12 +40,16 @@ impl Derivation for Relations {
             assert!(matches!(atom.row.types.as_slice(), [CheckedType::Integer(ty)] if !ty.signed()));
             let cell = super::relation(&atom.operands[1].sum(), Written::NotEqual, &sum(&[], 0)).unwrap();
             judgment = derive::judge_with(state, point, &goal.assuming, &cell, Shortcuts::On)?;
-            return Ok(Judged::whole(judgment.outcome, goal));
+            return Ok(Some(Judged::whole(judgment.outcome, goal)));
         }
-        Ok(Judged {
+        Ok(Some(Judged {
             outcome: judgment.outcome,
             residual: judgment.residual,
-        })
+        }))
+    }
+
+    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        Ok(derive::contradictory_with_no_split(state, point)?.0)
     }
 
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {

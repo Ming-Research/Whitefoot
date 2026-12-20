@@ -10,7 +10,7 @@ pub(crate) use tests::check_annotated_forwarder;
 
 use super::derive::{self, Outcome, Shortcuts};
 use super::sources::derivation::{Derivation, Judged};
-use super::sources::{self, Claim, Context, Goal};
+use super::sources::{self, Claim, Context, Goal, Vacuity};
 use super::state::recording::KeptForm;
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
@@ -27,6 +27,7 @@ pub(crate) fn prepared_state(form: &KeptForm) -> Result<State<'_>, StateFailure>
             contracts: &form.contracts,
             constants: &form.constants,
             names: &form.names,
+            vacuity: Vacuity::Unasked,
         },
     )?;
     Ok(state)
@@ -47,12 +48,16 @@ impl Derivation for Proofs {
         Ok(low.exact().narrowed().zip(high.exact().narrowed()))
     }
 
-    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Judged, StateFailure> {
+    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
         let Claim::Relation(relation) = &goal.claim else {
-            return Ok(Judged::whole(Outcome::Open { undecided: Vec::new() }, goal));
+            return Ok(Some(Judged::whole(Outcome::Open { undecided: Vec::new() }, goal)));
         };
         let result = derive::judge_with(state, point, &goal.assuming, relation, Shortcuts::On)?;
-        Ok(Judged { outcome: result.outcome, residual: result.residual })
+        Ok(Some(Judged { outcome: result.outcome, residual: result.residual }))
+    }
+
+    fn contradictory_with_no_split(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {
+        Ok(derive::contradictory_with_no_split(state, point)?.0)
     }
 
     fn contradictory(&mut self, state: &mut State<'_>, point: Point) -> Result<bool, StateFailure> {

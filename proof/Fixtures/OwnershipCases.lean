@@ -1429,10 +1429,11 @@ not under entries of two different reference parameters of the function's
 row, one of them a `writes` entry: only such a pair has every caller compared
 [EFF-5]. -/
 def apartOffRowIn (L : Lowered) : Nat :=
-  (L.facts.filter fun (fn, q) =>
+  let answers := (L.facts.map fun (fn, q) => ((fn, 0), q)) ++ L.nodeFacts
+  (answers.filter fun ((fn, j), q) =>
     match q, L.prog[fn]? with
     | .apart p p', some b =>
-      let under := fun (w : Bool) (r : RPlace T) => underRow cells (L.pr fn 0) b.row w (.path r)
+      let under := fun (w : Bool) (r : RPlace T) => underRow cells (L.pr fn j) b.row w (.path r)
       let differ :=
         match p.root, p'.root with
         | .refParam x, .refParam y => x != y
