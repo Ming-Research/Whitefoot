@@ -111,6 +111,10 @@ Chapter 6 erases derived calls, types and access uses before judging each module
 L3 checks advertised prelude types against fixed declarations and Run. It admits extra classes only for constructors and built-in bounds. A fixed prelude enum must declare each extra variant.
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
 
+### decision lean-declaration-text-preserves-identity
+Lean collects each module once, recognizes host types by their full standard library identity and keeps package, module and name boundaries in the text used to read back declarations.
+- rejected: an agent proposed reading structured identities directly and dropping text uniqueness; the architect rejected it for the owner, because that changes shared interfaces and proofs and leaves other readers of declaration text to distinguish declarations separately.
+
 ### decision l3-scope-uses-original-module-reports
 L3's module verdict proof supplies the scope proof with the original program's TYPE-9 placement reports.
 - rejected: an agent proposed proving the transfer of placement reports in the scope work; the architect rejected it for the owner, because that would repeat the module selection proof.
@@ -122,6 +126,11 @@ L3's scope proof takes the types of raw exchange operands as an open shared stat
 ### decision l3-successful-roots-are-proved-in-seven-parts
 L3's successful root types have one item for the model corrections, six shared statements and their composition, and one item for each proof, using the other statements only as premises.
 - rejected: an agent proposed merging the corrections and all six proofs together; the architect rejected it for the owner, because the corrections would wait for the longest proof while other proofs could still rely on definitions with counterexamples.
+
+### decision l3-literal-arguments-are-proved-in-three-parts
+L3's literal-argument proof has one item for the constant-type correction, two shared statements and the proof from them, and one item for each statement.
+- rejected: an agent proposed two items, with the nested-const coverage proof in the first; the architect rejected it for the owner, because the correction would reach main only after the longest proof while other items wrote against a definition with a counterexample.
+- rejected: an agent proposed proving everything in one item; the architect rejected it for the owner, because the three proofs would be written one after another, the correction would reach main last and one review would cover them all.
 
 ### decision l3-evaluated-values-are-corrected-before-their-proof
 L3's proof that evaluated root types are concrete follows a separate item that corrects operation results and value binder visibility in the model and guards them.
@@ -473,6 +482,10 @@ Part L4's graph keeps a field move's owner free of whole writes until the row's 
 ### decision l4-self-transfers-record-reference-bindings
 Part L4's self-tail call captures each reference argument and hands it to its parameter with ordinary writes that record both bindings, allowing claims at unrelated places.
 - rejected: an agent proposed checking the trace for matching new bindings after each transfer; the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
+
+### decision l4-atomic-entry-requires-a-binding-record
+Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
+- rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
 Part L4's program form requires a type for each covered field a consuming arm or destructuring sets aside and for each old value an assignment displaces after evaluating its right side.

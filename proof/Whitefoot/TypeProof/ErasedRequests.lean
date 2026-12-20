@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.PartTypes
 
@@ -34,55 +35,14 @@ private theorem inInventory {f : FileId} {x : DeclView} (h : (m, f, x) ∈ p.nom
   have keep : (x.kind != .func) = true := by rcases kind with h|h <;> rw [h] <;> rfl
   simp [keep]
 
-private theorem noEarlier {ls : List DeclView} {x y : DeclView}
-    (ok : topCondition pr l3 ls y = none) (before : x ∈ ls)
-    (kx : x.kind = .struct ∨ x.kind = .enum) (ky : y.kind = .struct ∨ y.kind = .enum)
-    (same : x.name = y.name) : False := by
-  unfold topCondition at ok
-  dsimp only at ok
-  split at ok
-  · contradiction
-  split at ok
-  · contradiction
-  split at ok
-  · contradiction
-  rename_i absent
-  have miss := List.find?_eq_none.mp absent x before
-  rcases kx with hx|hx <;> rcases ky with hy|hy <;>
-    simp [same, hx, hy, kindClasses, competes, DeclClass.domain] at miss
-
-private theorem ordered {inv : List (FileId × DeclView)}
-    (clean : ∀ z ∈ Modules.indexed (inv.map Prod.snd),
-      topCondition pr l3 ((inv.map Prod.snd).take z.1) z.2 = none)
-    {i j : Nat} (hi : i < inv.length) (hj : j < inv.length)
-    (ki : inv[i].2.kind = .struct ∨ inv[i].2.kind = .enum)
-    (kj : inv[j].2.kind = .struct ∨ inv[j].2.kind = .enum)
-    (same : inv[i].2.name = inv[j].2.name) : ¬ i < j := by
-  intro lt
-  have atJ : (j, inv[j].2) ∈ Modules.indexed (inv.map Prod.snd) := by
-    apply List.mem_iff_getElem.mpr
-    refine ⟨j, by simp [Modules.indexed, hj], ?_⟩
-    simp [Modules.indexed, List.getElem_zip]
-  apply noEarlier (clean _ atJ) _ ki kj same
-  apply List.mem_iff_getElem.mpr
-  refine ⟨i, by simp; omega, ?_⟩
-  simp
-
 private theorem uniqueRecord (formed : Formed pr l3 p) {f g : FileId} {x y : DeclView}
     (hx : (m, f, x) ∈ p.nominals) (hy : (m, g, y) ∈ p.nominals) (same : x.name = y.name) :
     (f, x) = (g, y) := by
   obtain ⟨hm, mx, kx⟩ := inInventory hx
   obtain ⟨_, my, ky⟩ := inInventory hy
-  have clean := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp (formed.arguments m hm).1).1
-  obtain ⟨i, hi, ei⟩ := List.mem_iff_getElem.mp mx
-  obtain ⟨j, hj, ej⟩ := List.mem_iff_getElem.mp my
-  have ij := ordered clean hi hj (by rw [ei]; exact kx) (by rw [ej]; exact ky)
-    (by rw [ei, ej]; exact same)
-  have ji := ordered clean hj hi (by rw [ej]; exact ky) (by rw [ei]; exact kx)
-    (by rw [ej, ei]; exact same.symm)
-  have eq : i = j := by omega
-  subst j
-  exact ei.symm.trans ej
+  apply inventoryConditionsGiveOnce pr l3 p m (formed.arguments m hm).1 _ mx _ my same
+  change x.kind.domain = y.kind.domain
+  rcases kx with h|h <;> rcases ky with g|g <;> rw [h, g] <;> rfl
 
 private theorem sameScope (formed : Formed pr l3 p)
     (hd : Source pr l3 p d.scope) (hd' : Source pr l3 p d'.scope)
@@ -458,10 +418,10 @@ private theorem inferredUse (run : Run e ds) (hi : e.reaches i) (inputs : Inputs
     {s : Modules.Site} (inf : Inferred e.pr e.l3 e.p i s b) : Covered e ds b := by
   obtain ⟨j, fn, agree, seeds⟩ := seeded run hi
   cases inf with
-  | constant sc s src _ defined mem item =>
+  | constant sc s src a _ defined mem item sub =>
     intro d hd
     exact seeds { d with request := s }
-      (.inr (.inl ⟨b, .constant sc s src b (fn ▸ defined) mem item, atSite hd⟩))
+      (.inr (.inl ⟨b, .constant sc s src a b (fn ▸ defined) mem item sub, atSite hd⟩))
   | signature sc a b boundary item sub =>
     apply transport (agree sc (.inr boundary)) inputs sub
     intro b' sub' d hd

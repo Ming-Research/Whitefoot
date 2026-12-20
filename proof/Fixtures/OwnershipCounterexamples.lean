@@ -5352,15 +5352,14 @@ def boxDestructure : Lowered :=
 A destructuring's field names are judged as an arm's: each field it writes is
 written once, and a final `..` covers every field it does not write; a
 repeated field name, or a missing one with no `..`, is a hard error
-[GRAM-10, OWN-13]. `holderSplit` destructures `h: Holder`, whose one field is
+[GRAM-8, OWN-13]. `holderSplit` destructures `h: Holder`, whose one field is
 a box, into the binders `bs`, covering the fields `cov`, and `ebArm` selects
 variant 0 of `e: EB`, which holds a box, in the same way, and `handleSplit`
-destructures a box and a handle. Binding a field or covering it is a program
-L3 types, and meets every premise; binding it twice, leaving it neither bound
-nor covered, or binding and covering it is not. `armFieldsTyped` asks of
-neither, so such a list can meet every premise of `RealizesProgram`; no
-statement then fails, and where it loses or repeats a handle, the release
-statement's step premise `RowsKeepHandles` does. -/
+destructures a box and a handle. The field lists pass `armFieldsTyped`
+only when the binders are in declaration order and the covered fields
+are their complement. The unchecked runs below distinguish a duplicated
+box, which still meets the liveness test, from a lost or repeated handle,
+which also fails `RowsKeepHandles`. -/
 
 /-- `h: Holder` destructured into `bs`, covering `cov`. -/
 def holderSplit (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
@@ -5387,7 +5386,7 @@ def ebArm (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
     (premisesHold L, (checkRun L).findings))
   [(true, []), (true, []), (true, []), (true, [])]
 
-/-- The field lists GRAM-10 refuses, each named, in a destructuring and an arm. -/
+/-- The field lists GRAM-8 refuses, each named, in a destructuring and an arm. -/
 def refusedFieldLists : List (String × Lowered) :=
   [("destructuring binding the field twice", holderSplit [("a", 0), ("b", 0)] []),
    ("destructuring neither binding nor covering the field", holderSplit [] []),
@@ -5396,13 +5395,69 @@ def refusedFieldLists : List (String × Lowered) :=
    ("arm neither binding nor covering the field", ebArm [] []),
    ("arm binding and covering the field", ebArm [("a", 0)] [0])]
 
--- A refused list may meet every premise: the release statement's step
--- premise refuses one that loses or repeats a handle (below). A run of one
--- that meets every premise has no finding of any statement.
-#eval expectNone "field lists GRAM-10 refuses that meet every premise and have a finding"
+-- Both live names receive the one box in the unchecked row. Liveness
+-- alone cannot establish that the field was named only once [GRAM-8].
+#eval expectEq "two binders for one box: both hold the box and ownersLive holds"
+  ([holderSplit, ebArm].map fun split =>
+    let L := split [("a", 0), ("b", 0)] []
+    match stepAt L (0, 1), rowClauses L (0, 1) with
+    | some (_, f, .ok s _ _), some (_, live, _, _, _) =>
+      live && ["a", "b"].all fun x => s.root? (.binding f.act x) == some (.owned (boxed (u 1)))
+    | _, _ => false)
+  [true, true]
+
+#eval expectEq "GRAM-8 field lists: judgment, missed premises and row realization"
+  (refusedFieldLists.map fun (n, L) =>
+    (n, judgedPremisesHold L, premisesMissed L, realizedThroughout (checkRun L)))
+  (refusedFieldLists.map fun (n, _) => (n, true, ["callsTyped"], true))
+
+-- Equal field types leave declaration order and repetition to GRAM-8.
+#eval expectEq "field indices in a struct, an owned arm and a reference arm"
+  ([[("a", 0), ("b", 1)], [("a", 1), ("b", 0)], [("a", 0), ("b", 0)]].map fun bs =>
+    let own : Body T := { locals := [("p", "Pair", .own), ("e", "E", .own),
+      ("a", "u64", .own), ("b", "u64", .own)] }
+    let refs : Body T := { locals := [("r", "E", .ref), ("a", "u64", .ref), ("b", "u64", .ref)] }
+    (evTyped cells [own] 0 own (.destructure (bare (B "p")) bs []),
+     evTyped cells [own] 0 own (.select (mv (B "e")) 0 bs []),
+     evTyped cells [refs] 0 refs (.selectRef (via "r") 0 bs)))
+  [(true, true, true), (false, false, false), (false, false, false)]
+
+-- The unchecked rows alone do not detect these malformed field lists.
+#eval expectNone "unexpected findings in unchecked box field lists"
   (refusedFieldLists.filterMap fun (n, L) =>
     let r := checkRun L
-    if premisesHold L && !r.findings.isEmpty then some s!"{n}: findings {r.findings}" else none)
+    if !r.findings.isEmpty then some s!"{n}: findings {r.findings}" else none)
+
+-- The second variant and the struct have three equal-typed fields. A
+-- reference arm omits fields without taking ownership of them [OWN-13].
+private def threeFields (bs : List (String × Nat)) (cov : List Nat) : Bool × Bool × Bool :=
+  let fs := ["u64", "u64", "u64"]
+  let tc : TypeCells T := { cells with
+    fields := fun t => if t == "Triple" then fs else cells.fields t
+    variants := fun t => if t == "Choice" then [[], fs] else cells.variants t }
+  let own : Body T := { locals := [("p", "Triple", .own), ("e", "Choice", .own),
+    ("a", "u64", .own), ("b", "u64", .own), ("c", "u64", .own)] }
+  let refs : Body T := { locals := [("r", "Choice", .ref),
+    ("a", "u64", .ref), ("b", "u64", .ref), ("c", "u64", .ref)] }
+  (evTyped tc [own] 0 own (.destructure (mv (B "p")) bs cov),
+   evTyped tc [own] 0 own (.select (mv (B "e")) 1 bs cov),
+   evTyped tc [refs] 0 refs (.selectRef (via "r") 1 bs))
+
+#eval expectEq "GRAM-8: omit the middle field, repeat a name, or exceed either bound"
+  [threeFields [("a", 0), ("b", 2)] [1],
+   threeFields [("a", 0), ("b", 1), ("a", 2)] [],
+   threeFields [("a", 0), ("b", 2), ("c", 3)] [1],
+   threeFields [("a", 0), ("b", 2)] [1, 3]]
+  [(true, true, true), (false, false, false), (false, false, false), (false, false, true)]
+
+-- The first two lists have the right total count but cover a bound
+-- field in place of an omitted one. The last two cover every index.
+#eval expectEq "GRAM-8: misplaced cover, late reversal and nonadjacent repetition"
+  [threeFields [("a", 0), ("b", 2)] [2],
+   threeFields [("a", 1)] [0, 1],
+   threeFields [("a", 0), ("b", 2), ("c", 1)] [],
+   threeFields [("a", 0), ("b", 2), ("c", 0)] [1]]
+  [(false, false, true), (false, false, true), (false, false, false), (false, false, false)]
 
 /-- `a`'s handle, put into `r: BoxHandle` beside a box, and `r` destructured
 into `bs`, covering `cov`: field 0 is the box, field 1 the handle. -/
@@ -5436,17 +5491,13 @@ def handleSplits : List (String × Lowered) :=
       some s!"{n}: handle ends {r.handleEnds}, stuck {r.stuck L}, findings {r.findings}"
     else none)
 
--- The two field lists GRAM-10 admits meet every premise and the step
--- premises, so the check above reads their runs; each of the three it
--- refuses either misses a premise or its destructuring's row fails
--- `RowsKeepHandles`, the only finding of its run.
-#eval expectEq "the handle's field lists: premises and step premises, or the run's only finding"
-  (handleSplits.map fun (_, L) =>
-    let r := checkRun L
-    (premisesHold L && stepPremisesHold L) ||
-      (r.findings.all (·.1 == "RowsKeepHandles") && r.of "RowsKeepHandles" == ["function 0 node 2"]))
-  [true, true, true, true, true]
+-- The legal lists exercise the run above. Each other list fails the
+-- field check independently of the handle accounting in its row.
 #guard (handleSplits.take 2).all fun (_, L) => premisesHold L && stepPremisesHold L
+#eval expectEq "invalid handle field lists: missed premises and unchecked row findings"
+  ((handleSplits.drop 2).map fun (_, L) =>
+    (judgedPremisesHold L, premisesMissed L, (checkRun L).findings))
+  (List.replicate 3 (true, ["callsTyped"], [("RowsKeepHandles", "function 0 node 2")]))
 
 /-! ### A write after a self-tail call prepared its arguments
 
@@ -5672,6 +5723,70 @@ def claimKeepsRef : Lowered :=
   | _ => false)
 #eval expectEq "claim leaves the target unchanged without recording its formation"
   (firstUnrealized claimKeepsRef) (some "function 0 node 2")
+
+/-- Enter the same atomic statement twice through two handles of the same
+object. The first binding has left scope by the second entry. -/
+def atomicTwice : Lowered :=
+  { prog := [{
+      locals := [("h", "Shared", .own), ("g", "Shared", .own), ("r", "Shared", .ref),
+        ("v", "u64", .ref), ("again", "bool", .own)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.handle "g" (B "h")] [2],
+        nd [.init "again" (.leaf (lit (bool true))), .formRef "r" (B "h")] [3],
+        nd [.atomicBegin "v" (via "r") []] [4],
+        nd [.read (via "v")] [5],
+        nd [.atomicEnd "v"] [6],
+        nd [.scopeExit [["v"]]] [7],
+        nd [.branch (B "again")] [8, 9],
+        nd [.formRef "r" (B "g"), .assign (B "again") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["r", "again", "g", "h"]]] [10],
+        nd [retStatus 0] []] }] }
+
+/-- On the visit through g, leave the old reference in place with no
+binding record. Only the write of the atomic binding differs. -/
+def atomicClaim : Lowered :=
+  { atomicTwice with patch := [((0, 3), fun
+      | .read p k => .read p fun r =>
+        match k r with
+        | .read q next => .read q fun h =>
+          match q.root, next h with
+          | .binding _ "g", .write dest _ rest => .claim dest (fun _ => none) (fun _ => rest)
+          | _, row => row
+        | row => row
+      | row => row)] }
+
+-- The harness keeps running past a failed realization check. The stale
+-- reference still fails trace validity at the read in that unchecked run.
+#eval expectEq "atomic entry through the same object twice: ordinary write and claim"
+  (let good := checkRun atomicTwice 40
+   let bad := checkRun atomicClaim 40
+   (premisesHold atomicTwice && premisesHold atomicClaim, good.findings,
+    good.machine.ended.isSome && bad.machine.ended.isSome, bad.of "realizes",
+    bad.of "RowEntryHolder", bad.of "StaticValidityIsRefValid"))
+  (true, [], true, ["function 0 node 3: what it leaves"], [],
+    ["function 0 node 4: v", "function 0 node 5: v"])
+
+-- Keep the guarded entry's accesses, control and resulting store fixed.
+-- Only the record for this activation's whole state can witness the
+-- binding the guard reads [SHARE-2, REF-2].
+private def guardedEntryRecords : Option (List Bool) := do
+  let l : Lowered := { prog := [{
+    locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+    nodes := [nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
+      nd [.atomicBegin "v" (B "h") [via "v"]] [2],
+      nd [.atomicEnd "v"] [3], nd [.scopeExit [["v"], ["h"]]] [4], nd [retStatus 0] []] }] }
+  let (m, f, .ok store rows ctl) ← stepAt l (0, 1) | none
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 1
+  let some (.refBind r [p] none) := rows.getLast? | none
+  let check := fun es => stepLeaves c l.prog Sym.own m.store f.act (stepStoreBefore l m) a node store es ctl
+  let other := Root.binding (f.act.1, f.act.2 + 1) "v"
+  return [check rows, check (rows.dropLast ++ [.refBind other [p] none]),
+    check (rows.dropLast ++ [.refBind r [p] (some p)]),
+    check (rows ++ [.refBind other [p] none]), check rows.dropLast]
+
+#eval expectEq "guarded atomic: whole state, other activation, range, extra record, missing record"
+  guardedEntryRecords (some [true, false, false, false, false])
 
 /- A claim on the value written by an assignment has no reference to
 record. This checks the scope of the ownership premise alone [REF-1]. -/

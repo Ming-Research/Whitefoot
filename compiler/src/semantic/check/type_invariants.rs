@@ -154,14 +154,18 @@ impl<'unit> Checker<'_, 'unit> {
                     );
                 }
                 names.push(name.clone());
-                if certificate_recording::active()
+                if (certificate_recording::active() || self.keeps_contracts())
                     && let Ok(node) = self.types.declarations.tree.path(invariant)
                 {
-                    certificate_recording::record_type_invariant(TypeInvariantName {
+                    let named = TypeInvariantName {
                         declaration: template.declaration,
                         name: name.clone(),
                         node: node.clone(),
-                    });
+                    };
+                    if self.keeps_contracts() {
+                        self.keep_invariant_name(named.clone());
+                    }
+                    certificate_recording::record_type_invariant(named);
                 }
                 let binder = self
                     .types
