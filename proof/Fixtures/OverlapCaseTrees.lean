@@ -1,3 +1,4 @@
+import Whitefoot.OverlapCasePremisesWalk
 import Fixtures.ConcurrencyLemmas
 import Fixtures.OverlapCase
 

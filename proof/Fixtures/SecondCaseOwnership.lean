@@ -1,3 +1,5 @@
+import Whitefoot.SecondCaseOwnership
+import Whitefoot.SecondCaseProof.Acceptance
 import Fixtures.BoundContextSchedules
 import Fixtures.SecondCaseAnswers
 import Fixtures.SecondCaseRealizes

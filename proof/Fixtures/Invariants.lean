@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Carried
 
 /-!
 # Probes of part L11's carried set
