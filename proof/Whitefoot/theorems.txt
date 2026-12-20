@@ -413,9 +413,17 @@ RowHeldWellFormed L4 proved rowHeldWellFormed
 # #1515 OwnProofs/RowEntryHolder.lean, block D, part 4b
 RowEntryHolder L4 proved rowEntryHolder
 
-# #1516, block D, part 4's last binding: the selection a last binding
-# establishes and the slots it holds filled
+# Block D, part 4c. The two statements below concern one realized row.
+# #1516 covers their shared premises and both program instances.
+# WalkOrder.objects retains the creation witness for each recorded walk.
+# firstAtomic_realizes checks the record and declarations at begin, state
+# fit at every guard attempt and row exit, and full fit at handback.
+# SecondCaseRuns.LoweredWalk.realizes rules out creations and statements.
+# The general derivation from translation and execution remains open
+# (#1225, part 3). See LEAN-L4.md, "Evidence for the state obligations".
+# #1579 must exhibit a selection immediately after the last binding.
 RowLastBinding L4 open
+# #1580 must show occupancy for every qualifying target of any such selection.
 RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
