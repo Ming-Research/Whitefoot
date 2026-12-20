@@ -473,7 +473,8 @@ fn carry_calibrate() {
             let (_, forms) = recording.finish();
             drop(relations.finish());
             let mut line = format!("{{\"depth\":{depth},\"declared\":{declared},\"refusal\":{}", refusal.as_deref().map_or_else(|| "null".to_owned(), quoted));
-            for name in ["pass", "need"] {
+            // Keep completed observations visible if a later replay stops.
+            for name in ["need", "pass"] {
                 let Some(form) = forms.iter().find(|form| form.function.name == name) else {
                     write!(line, ",\"{name}\":null").unwrap();
                     continue;
@@ -495,7 +496,6 @@ fn carry_calibrate() {
                         assert_eq!(types.nominals[owner.0 as usize].name, "Leaf");
                     }
                 }
-                compare_arms(form, &calls, &sources, work);
                 let answers = carried_answers(&sources);
                 let calls_text: Vec<String> = calls.iter().map(|call| format!("[{},{},{}]", call.line, call.prefixes, call.items.len())).collect();
                 let call_points: Vec<Point> = form
@@ -553,6 +553,8 @@ fn carry_calibrate() {
                     walk.0, walk.1, walk.2,
                 )
                 .unwrap();
+                eprintln!("before replay {line}}}");
+                compare_arms(form, &calls, &sources, work);
             }
             line.push('}');
             eprintln!("calibration {line}");

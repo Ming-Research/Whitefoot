@@ -6,70 +6,9 @@ on:
 permissions:
   contents: read
 jobs:
-  model:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      CARGO_TERM_COLOR: never
-      TOOL: research/experiments/carried-invariants/graphs.py
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: The graph tool's self-tests
-        run: python3 -I "$TOOL" selftest
-      - name: The synthetic matrix
-        if: always()
-        run: |
-          set -o pipefail
-          python3 -I "$TOOL" synthetic --deep 16 | tee "$RUNNER_TEMP/graphs.log"
-      - name: Print the empty and original comparison tables
-        if: always()
-        run: sed '/^## refusal work/,$d' "$RUNNER_TEMP/graphs.log"
-      - name: Print A components and adjacent decisions
-        if: always()
-        run: sed -n '/^components A K=1/,/^components B K=1/p' "$RUNNER_TEMP/graphs.log"
-      - name: Print B components and adjacent decisions
-        if: always()
-        run: sed -n '/^components B K=1/,/^components C K=1/p' "$RUNNER_TEMP/graphs.log"
-      - name: Print C components and adjacent decisions
-        if: always()
-        run: sed -n '/^components C K=1/,$p' "$RUNNER_TEMP/graphs.log"
-      - name: Install the pinned Lean toolchain
-        if: always()
-        working-directory: proof
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
-          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - name: Restore a kept Lake build directory
-        if: always()
-        uses: actions/cache/restore@v4
-        with:
-          path: proof/.lake
-          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
-          restore-keys: |
-            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
-      - name: Evaluate the model's carried on the small graphs
-        if: always()
-        env:
-          WHITEFOOT_CHECK_TIMEOUT: '900'
-        run: |
-          python3 -I "$TOOL" lean "$RUNNER_TEMP/carry.lean"
-          perl .github/run-check.pl carry-lean-build bash -c 'cd proof && lake build Whitefoot.Carried'
-          set +e
-          WHITEFOOT_CHECK_TIMEOUT=120 perl .github/run-check.pl carry-lean bash -c 'cd proof && lake env lean "$RUNNER_TEMP/carry.lean"' > "$RUNNER_TEMP/lean.txt" 2>&1
-          status=$?
-          echo "lean exit $status"
-          set -e
-          grep -n 'error' "$RUNNER_TEMP/lean.txt" | head -40 || true
-          test "$status" -eq 0
-          python3 -I "$TOOL" lean-compare "$RUNNER_TEMP/lean.txt"
-          echo '----- Lean output -----'
-          head -c 40000 "$RUNNER_TEMP/lean.txt"
   extract:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 23
     env:
       CARGO_TERM_COLOR: never
       TOOL: research/experiments/carried-invariants/graphs.py
@@ -95,68 +34,28 @@ jobs:
           echo "MEASURE_SCRATCH=$MEASURE_SCRATCH" >> "$GITHUB_ENV"
           echo "CARRY_DUMP=$RUNNER_TEMP/carry/dump" >> "$GITHUB_ENV"
           bash "$PREPARE" build
-      - name: Judge the pilot with One
-        run: WHITEFOOT_CHECK_TIMEOUT=45 bash "$PREPARE" pilot
-      - name: Require the altered observations to fail
-        if: always() && steps.build.outcome == 'success'
+      - name: Retry the first interrupted depth on its own
         run: |
-          set +e
-          WHITEFOOT_CHECK_TIMEOUT=45 CARRY_NEGATIVE=1 bash "$PREPARE" pilot > "$RUNNER_TEMP/negative.log" 2>&1
-          status=$?
-          set -e
-          cat "$RUNNER_TEMP/negative.log"
-          echo "negative exit status: $status"
-          test "$status" -eq 101
-          grep -F 'rejected altered observations [Err("missing or extra path"), Err("wrong field"), Err("wrong outcome")]' "$RUNNER_TEMP/negative.log"
-      - name: Extract and replay the small inputs
-        if: always() && steps.build.outcome == 'success'
-        run: |
-          list=research/experiments/carried-invariants/inputs/list.tsv
-          awk -F '\t' '$1 != "indexed-store"' "$list" > "$RUNNER_TEMP/small.tsv"
-          awk -F '\t' '$1 == "indexed-store"' "$list" > "$RUNNER_TEMP/indexed.tsv"
-          awk -F '\t' '!/^#/ && $2 == "files" {for(i=3;i<=NF;i++) print $i}' "$list" | xargs sha256sum
-          WHITEFOOT_CHECK_TIMEOUT=90 CARRY_COMPARE=yes CARRY_INPUTS="$RUNNER_TEMP/small.tsv" bash "$PREPARE" extract
-      - name: Compare each small input
-        if: always() && steps.build.outcome == 'success'
-        run: |
-          sha256sum "$CARRY_DUMP"/*.jsonl
-          python3 -I "$TOOL" dumps --source "$MEASURE_SCRATCH/probe" "$CARRY_DUMP"/*.jsonl
-      - name: Re-extract boundary programs and their rewrites
-        if: always() && steps.build.outcome == 'success'
-        run: bash "$STUDY/boundaries.sh"
-      - name: Check direct and nonempty lifts and discard an extra invocation
-        id: lifts
-        if: always() && steps.build.outcome == 'success'
-        run: bash "$STUDY/sweep.sh" controls
-      - name: Observe lifts on remaining first-sweep inputs
-        id: early
-        if: always() && steps.lifts.outcome == 'success'
-        run: bash "$STUDY/sweep.sh" early
-      - name: Calibrate depth five alone
-        id: five
-        if: always() && steps.early.outcome == 'success'
-        run: bash "$STUDY/sweep.sh" five
-      - name: Deeper empty forks
-        if: always() && steps.five.outcome == 'success'
-        run: bash "$STUDY/sweep.sh" empty
-      - name: Deeper forks with a leaf declaration
-        if: always() && steps.five.outcome == 'success'
-        run: bash "$STUDY/sweep.sh" leaf
-      - name: Preserve the completed sweep rows even after interruption
-        if: always() && steps.five.outcome == 'success'
-        run: |
-          for variant in empty leaf; do
-            echo "completed variant $variant"
-            cat "$RUNNER_TEMP/sweep-$variant"
+          export CARRY_VARIANT=leaf
+          for depth in 9 8 10; do
+            case "$depth" in
+              9) export WHITEFOOT_CHECK_TIMEOUT=310 ;;
+              8) export WHITEFOOT_CHECK_TIMEOUT=75 ;;
+              10) export WHITEFOOT_CHECK_TIMEOUT=635 ;;
+            esac
+            echo "request depth=$depth variant=leaf"
+            status=0
+            CARRY_CALIBRATE=$depth bash "$PREPARE" calibrate || status=$?
+            echo "exit=$status depth=$depth variant=leaf"
+            file="$CARRY_DUMP/calibration.jsonl"
+            cat "$file"
+            python3 -I "$TOOL" calibration "$file" "$depth" leaf
+            test "$status" = 0
+            cp "$file" "$RUNNER_TEMP/depth-$depth"
+            if (( depth == 8 )); then
+              cat "$RUNNER_TEMP/depth-8" "$RUNNER_TEMP/depth-9" > "$RUNNER_TEMP/adjacent"
+              python3 -I "$TOOL" calibration "$RUNNER_TEMP/adjacent" 8,9 leaf
+            fi
           done
-      - name: Extract the indexed store
-        if: always() && steps.build.outcome == 'success'
-        run: WHITEFOOT_CHECK_TIMEOUT=180 CARRY_INPUTS="$RUNNER_TEMP/indexed.tsv" bash "$PREPARE" extract
-      - name: Observe the pinned Halo entry composition
-        if: always() && steps.build.outcome == 'success'
-        run: bash "$STUDY/downstream.sh" halo-e2e
-      - name: Compare the indexed store
-        if: always() && steps.build.outcome == 'success'
-        run: |
-          sha256sum "$CARRY_DUMP/indexed-store.jsonl"
-          WHITEFOOT_CHECK_TIMEOUT=60 perl .github/run-check.pl carry-graphs python3 -I "$TOOL" dumps --source "$MEASURE_SCRATCH/probe" "$CARRY_DUMP/indexed-store.jsonl"
+          cat "$RUNNER_TEMP/depth-10" >> "$RUNNER_TEMP/adjacent"
+          python3 -I "$TOOL" calibration "$RUNNER_TEMP/adjacent" 8,9,10 leaf
