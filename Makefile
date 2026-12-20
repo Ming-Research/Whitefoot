@@ -125,6 +125,10 @@ ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
 ifneq ($(SHARD),all)
 _check-unit: export CARGO_PROFILE_GATE_LTO := off
 endif
+ifeq ($(SHARD),1/4)
+# The shared corpus part's smaller cold build more than pays for the slower run.
+_check-unit: export CARGO_PROFILE_GATE_OPT_LEVEL := s
+endif
 endif
 _check-unit:
 	@$(MAKE) -C compiler test-build-unit
