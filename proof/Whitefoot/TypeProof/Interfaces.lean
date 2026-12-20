@@ -35,7 +35,6 @@ theorem fullInventory (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program
 theorem fullStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     moduleStaged pr l3 p m =
       let c := moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
-        p.unitModules
       c.perDecl ++ bindingCycleFaults pr l3 p m ++ c.layout ++ c.constants ++ c.recursion := rfl
 
 theorem sameReports (pr : Modules.Params) (l3 : L3Params)
@@ -166,7 +165,7 @@ theorem Passed.checked {pr : Modules.Params} {l3 : L3Params} {sel : Select}
   have res := six _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have sem := six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   let i := read p m
-  have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) i.nominals i.order [m]) res sem
+  have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) i.nominals i.order) res sem
   exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged⟩
 
 /-! ## The readers of one module
@@ -175,7 +174,7 @@ All equalities below run from the restricted program to the original.
 Neither program is reconstructed by erasing the other one's diagnostics. -/
 
 def original (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :=
-  moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal p.unitModules
+  moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
 
 def retained (p : Modules.Program) (m n : ModId) (f : FileId) (d : DeclView) : Prop :=
   (n = m ∧ (f, d) ∈ moduleDecls p m) ∨
