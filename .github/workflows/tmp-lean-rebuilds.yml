@@ -12,9 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [pair1, pair2, pair3, native, cases, main]
+        part: [pair1, pair2, pair3, pair4, active, cases]
     steps:
-      - name: Match the CPU before spending another cold or wide build
+      - name: Match a cold sample by CPU model
         id: plan
         env:
           PART: ${{ matrix.part }}
@@ -26,7 +26,6 @@ jobs:
             case "$cpu" in
               *6973P-C*) mode=cold-combined ;;
               *8573C*) mode=cold-control ;;
-              *6975P-C*) mode=wide ;;
               *) mode=skip ;;
             esac
           fi
@@ -34,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.plan.outputs.mode != 'skip'
         with:
-          ref: ${{ matrix.part == 'cases' && '34717bfb1f9f1881f8f338bf15faa78c7df70ac2' || matrix.part == 'main' && 'b9c20cc8a6cbee97526e8ed94d220c2c08fa3051' || '206da0f989461d3ea93a97b75328dbd2bc71b8de' }}
+          ref: ${{ matrix.part == 'cases' && '34717bfb1f9f1881f8f338bf15faa78c7df70ac2' || '206da0f989461d3ea93a97b75328dbd2bc71b8de' }}
           persist-credentials: false
       - name: Install the pinned toolchain
         if: steps.plan.outputs.mode != 'skip'
@@ -118,35 +117,22 @@ jobs:
           draft=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
           active=proof/WhitefootProof/SealingSound.lean
           SH
-      - uses: actions/cache/restore@v4
-        id: main
-        if: matrix.part == 'main'
-        with:
-          path: proof/.lake
-          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-4ff1e307e551ebb2dfdb67ebfa47a823c921bd64f254d086ccc00139d99f2a90
-      - name: Finish the interrupted main comparison
-        if: matrix.part == 'main' && steps.main.outputs.cache-hit == 'true'
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/run.sh"
-          test -s proof/.lake/whitefoot-sources
-          run_stages main
       - uses: actions/download-artifact@v4
-        if: matrix.part == 'native'
+        if: matrix.part == 'active'
         with:
           name: control
           run-id: 50554184953
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/control
       - uses: actions/download-artifact@v4
-        if: contains(fromJSON('["wide","cold-combined","native","cases"]'), steps.plan.outputs.mode)
+        if: contains(fromJSON('["cold-combined","active","cases"]'), steps.plan.outputs.mode)
         with:
           name: combined
           run-id: 50559224534
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/seed
       - name: Check the seed and patch
-        if: contains(fromJSON('["wide","cold-combined","native","cases"]'), steps.plan.outputs.mode)
+        if: contains(fromJSON('["cold-combined","active","cases"]'), steps.plan.outputs.mode)
         run: |
           grep -Fx '206da0f989461d3ea93a97b75328dbd2bc71b8de' "$RUNNER_TEMP/seed/source"
           cd "$RUNNER_TEMP/seed"
@@ -163,28 +149,20 @@ jobs:
           if [[ "$MODE" != cold-control ]]; then
             git apply "$RUNNER_TEMP/seed/layout.patch"
           fi
-          if [[ "$MODE" == wide ]]; then
-            tar -C proof --zstd -xf "$RUNNER_TEMP/seed/products.tar.zst"
-            printf '\n%s\n' "$probe" >> proof/Whitefoot/Modules/View.lean
-            run_stages wide
-          else
-            run_stages "$MODE" cold
-          fi
-      - name: Compare direct imports with and without the combined library on one host
-        if: matrix.part == 'native'
+          run_stages "$MODE" cold
+      - name: Check the extra native reach of an active model edit
+        if: matrix.part == 'active'
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/run.sh"
           test "$(git rev-parse HEAD HEAD:proof)" = "$(cat "$RUNNER_TEMP/control/source")"
           (cd "$RUNNER_TEMP/control" && sha256sum -c products.sha256)
           tar -C proof --zstd -xf "$RUNNER_TEMP/control/products.tar.zst"
-          git apply --exclude=proof/lakefile.lean "$RUNNER_TEMP/seed/layout.patch"
-          run_stages imports
-          printf '\n%s\n' "$definition" >> "$draft"
-          run_stages separate
+          printf '\n%s\n' "$definition" >> "$active"
+          run_stages active-original
           fresh_seed
-          git apply --include=proof/lakefile.lean "$RUNNER_TEMP/seed/layout.patch"
-          run_stages together
+          git apply "$RUNNER_TEMP/seed/layout.patch"
+          run_stages active-combined
       - name: Prepare the common main parent of the two real edits
         if: matrix.part == 'cases'
         run: |
@@ -229,7 +207,7 @@ jobs:
           Dedup CallStatements
           OwnershipTesting OwnProofs.TerminalHandles OwnProofs.Waiting
           FragmentRelations RelRead
-          TypeInterface TypeProof.ScopeTypes TypeProof.ArgumentChecks TypeProof.EntryRequests TypeProof.FullArguments TypeProof.InstanceFiniteness TypeProof.ModuleFields
+          TypeInterface TypeProof.SourceFormat TypeProof.ScopeTypes TypeProof.ArgumentChecks TypeProof.EntryRequests TypeProof.FullArguments TypeProof.InstanceFiniteness TypeProof.ModuleFields
           EntryChecks TypeProof.EntryConsts TypeProof.EntryRequests TypeProof.EntryRows TypeProof.EntryVisits TypeProof.FullArguments
           RelRead
           SourceStates StateSourceCode
@@ -290,3 +268,88 @@ jobs:
         with:
           name: ${{ matrix.part }}-logs
           path: ${{ runner.temp }}/logs
+  order:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    env:
+      PREFIX: trial-1433-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Create a one-line marker for branch-local key lookups
+        run: echo "trial" > marker
+      - uses: actions/cache/save@v4
+        with:
+          path: marker
+          key: ${{ env.PREFIX }}-main-src1
+      - uses: actions/cache/save@v4
+        with:
+          path: marker
+          key: ${{ env.PREFIX }}-work-w1-src1
+      - uses: actions/cache/save@v4
+        with:
+          path: marker
+          key: ${{ env.PREFIX }}-work-w1-src2
+      - uses: actions/cache/save@v4
+        with:
+          path: marker
+          key: ${{ env.PREFIX }}-work-w10-src3
+      - uses: actions/cache/restore@v4
+        id: main
+        with:
+          path: marker
+          lookup-only: true
+          key: ${{ env.PREFIX }}-main-src1
+          restore-keys: |
+            ${{ env.PREFIX }}-work-w1-src1
+            ${{ env.PREFIX }}-work-w1-
+            ${{ env.PREFIX }}-main-
+      - uses: actions/cache/restore@v4
+        id: first
+        with:
+          path: marker
+          lookup-only: true
+          key: ${{ env.PREFIX }}-main-miss
+          restore-keys: |
+            ${{ env.PREFIX }}-work-w1-src1
+            ${{ env.PREFIX }}-work-w1-
+            ${{ env.PREFIX }}-main-
+      - uses: actions/cache/restore@v4
+        id: latest
+        with:
+          path: marker
+          lookup-only: true
+          key: ${{ env.PREFIX }}-main-src3
+          restore-keys: |
+            ${{ env.PREFIX }}-work-w1-src3
+            ${{ env.PREFIX }}-work-w1-
+            ${{ env.PREFIX }}-main-
+      - uses: actions/cache/restore@v4
+        id: other
+        with:
+          path: marker
+          lookup-only: true
+          key: ${{ env.PREFIX }}-main-src3
+          restore-keys: |
+            ${{ env.PREFIX }}-work-w2-src3
+            ${{ env.PREFIX }}-work-w2-
+            ${{ env.PREFIX }}-main-
+      - uses: actions/cache/restore@v4
+        id: absent
+        with:
+          path: marker
+          lookup-only: true
+          key: ${{ env.PREFIX }}-main-src3
+          restore-keys: |
+            ${{ env.PREFIX }}-main-
+      - name: Check exact, repeated, changed, unrelated and unnamed inputs
+        env:
+          MAIN: ${{ steps.main.outputs.cache-matched-key }}
+          FIRST: ${{ steps.first.outputs.cache-matched-key }}
+          LATEST: ${{ steps.latest.outputs.cache-matched-key }}
+          OTHER: ${{ steps.other.outputs.cache-matched-key }}
+          ABSENT: ${{ steps.absent.outputs.cache-matched-key }}
+        run: |
+          test "$MAIN" = "$PREFIX-main-src1"
+          test "$FIRST" = "$PREFIX-work-w1-src1"
+          test "$LATEST" = "$PREFIX-work-w1-src2"
+          test "$OTHER" = "$PREFIX-main-src1"
+          test "$ABSENT" = "$PREFIX-main-src1"

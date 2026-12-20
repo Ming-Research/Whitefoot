@@ -433,9 +433,9 @@ of distinct Lean modules on the `Built` lines. Each job passed, relinked
 
 | Work and run | CPU | Predicted / total | Built | Estimate / full (s) | Build (s) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| [1352, 50557636251](https://github.com/Ming-Research/Whitefoot/actions/runs/50557636251/job/156000590811) | EPYC 9V45 | 98 / 626 | 123 | 229.019 / 696.430 | 236.41 |
-| [1352, 50558218241](https://github.com/Ming-Research/Whitefoot/actions/runs/50558218241/job/156002459649) | EPYC 7763 | 98 / 626 | 123 | 229.019 / 696.430 | 404.29 |
-| [1352, 50559050631](https://github.com/Ming-Research/Whitefoot/actions/runs/50559050631/job/156005143365) | EPYC 9V74 | 98 / 626 | 123 | 229.019 / 696.430 | 374.62 |
+| [1352, 50557636251](https://github.com/Ming-Research/Whitefoot/actions/runs/50557636251/job/156000590811) | EPYC 9V45 | 98 / 626 | 123 | 229.019 / 696.430 | 236.407 |
+| [1352, 50558218241](https://github.com/Ming-Research/Whitefoot/actions/runs/50558218241/job/156002459649) | EPYC 7763 | 98 / 626 | 123 | 229.019 / 696.430 | 404.293 |
+| [1352, 50559050631](https://github.com/Ming-Research/Whitefoot/actions/runs/50559050631/job/156005143365) | EPYC 9V74 | 98 / 626 | 123 | 229.019 / 696.430 | 374.621 |
 | [1351, 50558770787](https://github.com/Ming-Research/Whitefoot/actions/runs/50558770787/job/156004232959) | Xeon 6975P-C | 99 / 627 | 124 | 229.450 / 696.861 | 300.786 |
 | [1351, 50559424319](https://github.com/Ming-Research/Whitefoot/actions/runs/50559424319/job/156006354237) | Xeon 6975P-C | 99 / 627 | 124 | 229.450 / 696.861 | 299.598 |
 
@@ -462,3 +462,55 @@ the two real edits and the same-host definition comparison. For the
 remaining controlled cold and View measurements, run only the complement
 of an existing sample on its CPU model. Keep repeated matches to show
 variation and report any unmatched cases separately.
+
+### Compiled edit, wide edit and main restore
+
+[Run 50562358198](https://github.com/Ming-Research/Whitefoot/actions/runs/50562358198)
+at `21df31f62` completed three comparisons. Each of these passed the
+six stages with the corresponding control's inventories and verdicts,
+at least 2,048 MiB spare per stage, swap off and zero memory events as
+defined above. Two other jobs found no complementary CPU and did no build.
+
+| Job, input | CPU | Predicted / built | Fixtures | Walks | Build / budget (s) | Peak (B) | Spare (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [156015598607](https://github.com/Ming-Research/Whitefoot/actions/runs/50562358198/job/156015598607), direct imports, separate libraries, draft definition | EPYC 9V45 | 4 / 119 | 113 | 7 | 215.52 / 75 | 3,236,171,776 | 10,849.63 |
+| Same job, same imports, combined, draft definition | EPYC 9V45 | 4 / 7 | 0 | 0 | 7.93 / 75 | 1,029,947,392 | 12,953.65 |
+| [156015598915](https://github.com/Ming-Research/Whitefoot/actions/runs/50562358198/job/156015598915), combined, View | Xeon 6975P-C | 538 / 538 | 105 | 7 | 543.06 / 290 | 10,703,314,944 | 3,446.08 |
+| [156015598881](https://github.com/Ming-Research/Whitefoot/actions/runs/50562358198/job/156015598881), W766 `b9c20cc8a6` from main | Xeon 6975P-C | 594 / 594 | 119 | 7 | 721.03 / 290 | 9,277,194,240 | 4,806.14 |
+
+In the first job the separate-library seed took 183.54 s to update
+for the imports before editing the definition. The combined library
+cut the definition rebuild by 96.3% on that host. Both edits built one
+C object, one module library, one shared library and one executable.
+The difference is in what must load the changed library. The View
+rebuild fell from 619.83 to 543.06 s on the same model of CPU. Both
+View runs built 429 draft modules and no native targets. The seven
+fewer fixtures do not by themselves account for the wall time difference.
+
+For W766, restoring the exact main ancestor took 12 s. It saved only
+six module builds over the old work entry (594 against 600) and built
+226 C objects against the recent work replay's 17. Its 721.03 s on
+Xeon cannot be compared as a speed ratio to either EPYC time. Choosing
+main first would also lose the reuse in the W505 example. In contrast,
+in W1337's [fast](https://github.com/Ming-Research/Whitefoot/actions/runs/49821386444/job/153504443091)
+and [formal](https://github.com/Ming-Research/Whitefoot/actions/runs/49825127362/job/153518227462)
+checks of the same proof tree, main predicted 239 against the work's
+535 of 570. Neither priority always picks the closer source.
+
+Within the earlier sample of 131 passing wide checks, order all recorded
+fast proof builds for each work by job creation time and run number.
+Of the next observations after those successes, 101 were wide (64
+passed, 37 failed) and six were narrow. Of the 101, 93 had a different
+main ancestor. Creation order alone does not show that the preceding
+result was available in time or would have been a close match.
+
+The [real-edit job](https://github.com/Ming-Research/Whitefoot/actions/runs/50562358198/job/156015598867)
+failed preparing `34717bfb1`. The new example at line 191 of the original
+`Fixtures/TypeInterface.lean` calls `SourceRecord.program_format` from
+`Whitefoot/TypeProof/SourceFormat.lean` line 105. Include this direct
+dependency and repeat the failed comparison. No edit in that job ran.
+Also check the active leaf with the same definition probe, in case
+the extra native links reach fixtures. For work-cache selection, try
+exact main, then exact work source, latest work and compatible main
+with small isolated marker entries. Require both exact preferences
+and no match from another work, including work 10 for work 1.
