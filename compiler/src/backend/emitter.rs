@@ -55,8 +55,8 @@ use crate::target::{
     parallel_lane_frame_layout, plan_target_frame, validate_program, validate_static_storage,
 };
 use crate::{
-    IrAddressed, IrAllocationObligations, IrArrayRoot, IrBlock, IrBlockId, IrBooleanOperation,
-    IrConstant, IrConversionMode, IrDrop, IrDropSubject, IrEnumType, IrFloatOperation, IrFunction,
+    IrAddressed, IrAllocationObligations, IrBlock, IrBlockId, IrBooleanOperation, IrConstant,
+    IrConversionMode, IrDrop, IrDropSubject, IrEnumType, IrFloatOperation, IrFunction,
     IrGlobalValue, IrInstruction, IrIntegerOperation, IrNominal, IrNominalId, IrNominalKind,
     IrOperation, IrOverlap, IrProgram, IrShared, IrTargetDomainObligation, IrTerminator, IrType,
     IrValueId, IrWindowShape,
@@ -2674,7 +2674,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 operation,
                 IrOperation::Call { .. }
                     | IrOperation::LoopSplit { .. }
-                    | IrOperation::BoxTake { .. }
                     | IrOperation::BoxDeref { .. }
                     | IrOperation::SliceIndex { .. }
                     | IrOperation::ContextAwait { .. }
@@ -2811,7 +2810,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                     target_domains: *target_domains,
                 },
             ),
-            IrOperation::BufferMeasure { buffer } => self.emit_buffer_length(result, ty, *buffer),
             IrOperation::SegmentsFill {
                 nominal,
                 lengths,
@@ -2868,11 +2866,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
             IrOperation::CellFree { nominal, value } => {
                 self.emit_cell_free(result, ty, *nominal, *value)
             }
-            IrOperation::BufferIndex {
-                buffer,
-                offset,
-                target_domain,
-            } => self.emit_buffer_index(result, ty, *buffer, *offset, *target_domain),
             IrOperation::BufferProbeSkip {
                 buffer,
                 index,
@@ -3096,9 +3089,6 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                 self.emit_watch_call(result, *record, Some(*table), "wf__watch_table")
             }
             IrOperation::WatchPark { record, .. } => self.emit_watch_park(result, *record),
-            IrOperation::BoxTake { nominal, value } => {
-                self.emit_box_take(result, ty, *nominal, *value)
-            }
             IrOperation::BoxDeref { nominal, value } => {
                 self.emit_box_deref(result, ty, *nominal, *value)
             }

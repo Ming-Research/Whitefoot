@@ -143,7 +143,6 @@ pub(crate) fn compile_under(
             public: false,
             written: None,
             fragments: false,
-            report_comparison: false,
         },
         FrontEnd::under(rule_set),
     )

@@ -167,6 +167,23 @@ def nestValueDecls : List (String × Decl) :=
 #guard decideDrop (Inventory.of nestValueDecls) [] (prog "R" [u8])
 #guard !decideDrop (Inventory.of nestValueDecls) [] (prog "R" [.named (.host "std::fs::ReadFile") [] []])
 
+/-- `nodrop struct Guard { b: Box<u8> }`, `struct Wrap { g: Guard }`,
+`nodrop struct Seal { g: Guard }` and `struct Plain { v: u8 }`. -/
+def nodropDecls : List (String × Decl) :=
+  [("Guard", { modifier := .nodrop, fields := [fld "b" (box u8)] }),
+   ("Wrap", { fields := [fld "g" (prog "Guard")] }),
+   ("Seal", { modifier := .nodrop, fields := [fld "g" (prog "Guard")] }),
+   ("Plain", { fields := [fld "v" u8] })]
+
+-- The Drop cell chapter 7 reads keeps TYPE-12's declaration test apart from
+-- its parts test: `Guard` declares `nodrop`, `Wrap` lacks drop only through
+-- its part, `Seal` both declares it and owns a part without drop, where the
+-- declaration decides, and `Plain` has drop.
+#guard L3.dropStatusOf (Inventory.of nodropDecls) (prog "Guard") == .declaredNodrop
+#guard L3.dropStatusOf (Inventory.of nodropDecls) (prog "Wrap") == .unavailable
+#guard L3.dropStatusOf (Inventory.of nodropDecls) (prog "Seal") == .declaredNodrop
+#guard L3.dropStatusOf (Inventory.of nodropDecls) (prog "Plain") == .allowed
+
 -- op9-neg-inline-run-boundary-plus-one: `Slots<u64, 2>` has stride ceiling
 -- twenty-four, two `u64` slots and the length word.
 #guard (layoutOf (Inventory.of []) (sized "Slots" u64 2)).map strideCeiling == some 24

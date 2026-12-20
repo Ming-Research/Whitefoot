@@ -5,6 +5,9 @@
 
 use std::ops::Range;
 
+mod refusals;
+mod sources;
+
 use super::{check_under, compile_under};
 use crate::{
     CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, RuleSet,
@@ -35,6 +38,244 @@ fn assert_accepted(source: &str, rule_set: RuleSet) {
     if let Err(failure) = judge(source, rule_set) {
         panic!("expected acceptance under {rule_set:?}, got {failure}");
     }
+}
+
+// [REF-1, REF-2] On the third pass the first element of the new range
+// replaces the parent of the field selected in the previous pass.
+const STALE_TARGET: &str =
+    include_str!("../../../../tests/conformance/next/cases/ref2-neg-loop-new-root-stale-target.wf");
+
+fn check_saved_projection(rules: RuleSet) {
+    let (failure, at) = rejected(STALE_TARGET, rules);
+    assert_eq!(failure.rule_id(), Some("REF-2"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("InvalidReferenceUse"), "{failure}");
+    assert_eq!(at, "y^", "{failure}");
+}
+
+#[test]
+fn active_rejects_a_stale_projection_on_a_new_loop_root() {
+    check_saved_projection(RuleSet::Active);
+}
+
+#[test]
+fn draft_rejects_a_stale_projection_on_a_new_loop_root() {
+    check_saved_projection(RuleSet::Draft);
+}
+
+fn read_before_write() -> String {
+    STALE_TARGET.replace(
+        "    set x^[0_u64] = replacement;\n    let observed = y^;",
+        "    let observed = y^;\n    set x^[0_u64] = replacement;",
+    )
+}
+
+#[test]
+fn reading_the_projection_before_replacing_the_parent_is_valid() {
+    let early = read_before_write();
+    assert_ne!(early, STALE_TARGET);
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        assert_accepted(&early, rules);
+    }
+}
+
+#[test]
+fn a_new_loop_root_keeps_a_static_whole_target() {
+    // Writing a whole target does not invalidate a reference to that target.
+    let source = "struct Row {
+  value: u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let a = Row(value: 0_u64);
+  let b = Row(value: 1_u64);
+  let x = &a;
+  for (i in 0_u64..2_u64) {
+    set b = Row(value: 2_u64);
+    let observed = x^;
+    set x = &b;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        assert_accepted(source, rules);
+    }
+}
+
+/// [REF-2] The use is rejected at the whole `place` that holds it, under
+/// both rule sets.
+fn assert_invalid_use_at(source: &str, place: &str) {
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        let (failure, at) = rejected(source, rules);
+        assert_eq!(failure.rule_id(), Some("REF-2"), "{rules:?}: {failure}");
+        assert_eq!(failure.kind_name(), Some("InvalidReferenceUse"), "{rules:?}: {failure}");
+        assert_eq!(at, place, "{rules:?}: {failure}");
+    }
+}
+
+/// A function whose first loop leaves `cursor` as a `root^.**` cover with
+/// that loop's target identity [REF-1], so the second loop's `saved`, which
+/// enters on `spare`, first meets the root through a projection below
+/// another holder's cover. `body` is the second loop's body.
+fn cursor_source(node: &str, spare: &str, holders: &str, body: &str) -> String {
+    format!(
+        "struct Node {{
+{node}
+  next: Option<Box<Node>>;
+}}
+
+fn inspect(root: &Node) -> result: u64 writes(root) {{
+  {spare}
+  let cursor = root;
+  for (i in 0_u64..2_u64) {{
+    match cursor^.next {{
+      Some(value: child) => {{
+        set cursor = &child^.inner;
+      }}
+      None() => {{
+        break;
+      }}
+    }}
+  }}
+{holders}
+  for (round in 0_u64..3_u64) {{
+{body}
+  }}
+  return 0_u64;
+}}
+
+fn main() -> status: std::process::ExitStatus pure {{
+  return std::process::exit_status(code: 0_u8);
+}}
+"
+    )
+}
+
+const VALUE: &str = "  value: u64;";
+const SPARE: &str = "let spare = 0_u64;";
+const SAVED: &str = "  let saved = &spare;";
+const REPLACE: &str = "    let empty = None<Box<Node>>();
+    set cursor^ = Node(value: round, next: move empty);";
+const CUT: &str = "    set cursor^.next = None<Box<Node>>();";
+const SAVE: &str = "    set saved = &cursor^.value;";
+
+#[test]
+fn a_projection_below_an_earlier_cover_sees_its_node_replaced() {
+    // [REF-1, REF-2] On the second pass `saved` is the field of the node
+    // `cursor` names and the whole node is replaced before the read.
+    let body = [REPLACE, "    let observed = saved^;", SAVE].join("\n");
+    assert_invalid_use_at(&cursor_source(VALUE, SPARE, SAVED, &body), "saved^");
+}
+
+#[test]
+fn a_new_root_cover_does_not_share_the_sender_target() {
+    // [REF-1] The backedge gives `saved` the cover `root^.**` with its own
+    // target identity, not `cursor`'s identity and the suffix `.value`. The
+    // structural write of the sibling `next` is not proved at or below that
+    // target nor disjoint from the cover, so it invalidates `saved` [REF-2].
+    let body = [CUT, "    let observed = saved^;", SAVE].join("\n");
+    assert_invalid_use_at(&cursor_source(VALUE, SPARE, SAVED, &body), "saved^");
+    let early = ["    let observed = saved^;", CUT, SAVE].join("\n");
+    let control = cursor_source(VALUE, SPARE, SAVED, &early);
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        assert_accepted(&control, rules);
+    }
+}
+
+#[test]
+fn a_holder_copied_from_a_new_root_cover_sees_its_node_replaced() {
+    // [REF-1] `copied` receives `saved`'s cover through a rebinding to an
+    // alias, so it meets the root as a cover too. On the second pass it
+    // names the field of the node replaced before the read [REF-2].
+    let holders = "  let saved = &spare;\n  let copied = &spare;";
+    let late = [
+        "    set copied = saved;",
+        REPLACE,
+        "    let observed = copied^;",
+        SAVE,
+    ]
+    .join("\n");
+    assert_invalid_use_at(&cursor_source(VALUE, SPARE, holders, &late), "copied^");
+    let early = [
+        "    set copied = saved;",
+        "    let observed = copied^;",
+        REPLACE,
+        SAVE,
+    ]
+    .join("\n");
+    let control = cursor_source(VALUE, SPARE, holders, &early);
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        assert_accepted(&control, rules);
+    }
+}
+
+#[test]
+fn a_projection_saved_in_a_nested_loop_sees_its_node_replaced() {
+    // [REF-1] `saved` meets the root in the inner loop and reaches the
+    // outer header through the inner loop's exit; the outer write replaces
+    // the node it names before the next read [REF-2]. The inner loop is an
+    // ordinary one, whose body runs before its only exit, so the control's
+    // `saved` is formed again after every write; a counted inner loop would
+    // also exit with no trip and keep the replaced node's field.
+    let nested = "    loop {
+      set saved = &cursor^.value;
+      if root^.value <= round {
+        break;
+      }
+    }";
+    let late = [REPLACE, "    let observed = saved^;", nested].join("\n");
+    assert_invalid_use_at(&cursor_source(VALUE, SPARE, SAVED, &late), "saved^");
+    let early = ["    let observed = saved^;", REPLACE, nested].join("\n");
+    let control = cursor_source(VALUE, SPARE, SAVED, &early);
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        assert_accepted(&control, rules);
+    }
+}
+
+#[test]
+fn a_range_below_a_new_root_cover_sees_its_node_replaced() {
+    // [REF-1] A range holder takes the cover with its own range kind; its
+    // measure read after the node is replaced is the rejected use [REF-2].
+    let node = "  values: Array<u64, 2>;";
+    let spare = "let spare = array_filled::<u64, 2>(value: 0_u64);";
+    let holders = "  let saved = &spare[0_u64..2_u64];";
+    let replace = "    let fresh = array_filled::<u64, 2>(value: round);
+    let empty = None<Box<Node>>();
+    set cursor^ = Node(values: fresh, next: move empty);";
+    let save = "    set saved = &cursor^.values[0_u64..2_u64];";
+    let late = [replace, "    let observed = saved^.len;", save].join("\n");
+    assert_invalid_use_at(&cursor_source(node, spare, holders, &late), "saved^.len");
+    let early = ["    let observed = saved^.len;", replace, save].join("\n");
+    let control = cursor_source(node, spare, holders, &early);
+    for rules in [RuleSet::Active, RuleSet::Draft] {
+        assert_accepted(&control, rules);
+    }
+}
+
+#[test]
+fn a_write_through_the_stale_projection_is_rejected_at_its_place() {
+    // [REF-2] A store through the invalid reference is a use too, and the
+    // offending place is `y^.value`, not its caret [DIAG-1].
+    let written = STALE_TARGET.replace("    let observed = y^;", "    set y^.value = 7_u64;");
+    assert_ne!(written, STALE_TARGET);
+    assert_invalid_use_at(&written, "y^.value");
+}
+
+/// [REL-3, REL-5] Even a type bound must wait for the executable join.
+/// The active fixture alone cannot check the draft's formation diagnostic.
+#[test]
+fn a_proof_read_before_its_join_fails_at_the_read() {
+    let source = include_str!("../../../../tests/conformance/cases/wait3-neg-proof-does-not-join.wf");
+    let (failure, at) = rejected(source, RuleSet::Draft);
+    let text = failure.to_string();
+    assert_eq!(failure.rule_id(), Some("REL-5"), "{text}");
+    assert_eq!(at, "pending", "{text}");
+    let read = source.find("pending >= 0_u8").unwrap();
+    assert_eq!(failure.source_coordinate().unwrap().start().value(), read as u64);
+    assert!(text.contains("binding: pending"), "{text}");
+    assert!(text.contains("let pending = spawn gate(x: a);"), "{text}");
+    assert!(text.contains("let seen = pending;"), "{text}");
+    assert!(text.contains("a proof does not join"), "{text}");
 }
 
 const MAIN: &str = "
@@ -945,4 +1186,49 @@ fn draft_rules_judge_a_range_invariant_by_every_read_of_its_binder() {
         wrong.push(format!("{unread}: {got}"));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_draft_cites_the_specific_pending_read() {
+    for (case, read, join) in [
+        ("neg-different-pending-starts", "later", "let extra = later;"),
+        ("neg-proof-only-loop-header", "pending", "let seen = pending;"),
+        ("neg-pending-target-before-step", "pending", "let seen = pending;"),
+        ("neg-one-pending-range-header", "earlier", "join:"),
+    ] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tests/conformance/cases").join(format!("wait3-{case}.wf"));
+        let source = std::fs::read_to_string(path).unwrap();
+        let (failure, at) = rejected(&source, RuleSet::Draft);
+        let text = failure.to_string();
+        assert_eq!(failure.rule_id(), Some("REL-5"), "{case}: {text}");
+        assert_eq!(at, read, "{case}: {text}");
+        assert!(text.contains(&format!("binding: {read}")), "{case}: {text}");
+        assert!(text.contains(join), "{case}: {text}");
+    }
+}
+
+#[test]
+fn the_draft_cites_only_the_multiplier_token() {
+    let source = "fn worker() -> out: u64 pure waits {
+  return 3_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure waits {
+  let pending = spawn worker();
+  invariant ready: 0_u64 <= 1_u64 {
+    use pending times (0_u64 <= 1_u64);
+  }
+  let other = 0_u64;
+  let seen = pending;
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    let (failure, at) = rejected(source, RuleSet::Draft);
+    let text = failure.to_string();
+    assert_eq!(failure.rule_id(), Some("PRF-1"), "{text}");
+    assert_eq!(at, "pending", "{text}");
+    assert_eq!(failure.source_coordinate().unwrap().start().value(), source.find("pending times").unwrap() as u64);
+    assert!(text.contains("binding: pending") && text.contains("let seen = pending;"), "{text}");
+    assert!(text.contains("let pending = spawn worker();"), "{text}");
 }

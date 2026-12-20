@@ -334,69 +334,6 @@ writeln!(self.output, "  %{pointer} = getelementptr inbounds {}, ptr {address}, 
         }
     }
 
-    /// [MSR-1] the one measure of a runtime-capacity `Array<T>`: the `len`
-    /// word at the head of its block.
-    pub(super) fn emit_buffer_length(
-        &mut self,
-        result: IrValueId,
-        ty: IrType,
-        buffer: IrValueId,
-    ) -> Result<(), BackendFailure> {
-        if ty
-            != (IrType::Integer {
-                width: 64,
-                signed: false,
-            })
-        {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let (block, _) = self.buffer_block(buffer)?;
-        let address = self.value_name(buffer);
-        let length_address = self.aggregate_field_pointer(block, &address, LENGTH_FIELD)?;
-        writeln!(
-            self.output,
-            "  {} = load i64, ptr {length_address}{}",
-            self.value_name(result),
-            storage_alias::Role::ArrayLen.attachment(),
-        )
-        .map_err(|_| BackendFailure::TextEmission)
-    }
-
-    /// Emits a discharged source subscript read [OP-4]: the checker derived
-    /// the bounds obligation, so no compare, branch, or trap is emitted in
-    /// any build mode, and the element address is one `inbounds` step into
-    /// the block.
-    pub(super) fn emit_buffer_index(
-        &mut self,
-        result: IrValueId,
-        ty: IrType,
-        buffer: IrValueId,
-        offset: IrValueId,
-        target_domain: IrTargetDomainObligation,
-    ) -> Result<(), BackendFailure> {
-        if target_domain != IrTargetDomainObligation::ElementAddress {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let (block, element) = self.buffer_block(buffer)?;
-        if self
-            .program
-            .element(element)
-            .ok_or(BackendFailure::InvalidIr)?
-            != ty
-            || self.value_type(offset)
-                != Some(IrType::Integer {
-                    width: 64,
-                    signed: false,
-                })
-        {
-            return Err(BackendFailure::InvalidIr);
-        }
-        let address = self.value_name(buffer);
-        let index = self.value_name(offset);
-        let element_pointer = self.buffer_element_pointer(block, &address, &index)?;
-        self.load_place_result(result, ty, &element_pointer)
-    }
-
     /// Emits the proof-preserving wide probe: how many upcoming byte-walk
     /// iterations are provably no-ops.
     ///
