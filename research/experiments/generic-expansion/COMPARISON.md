@@ -153,7 +153,7 @@ cost here and increases the worst allowed width for every origin.
 ## Work and size
 
 All numbers below come from the [two original artifacts](delivered/50558391115).
-Use the candidate JSONL `pilot.probe.workloads` (the record with
+Use the candidate JSONL `probe.workloads` (the record with
 `kind=pilot`) and the corresponding `expansion-workload-NAME.tar.gz`.
 Each quoted program unit is the bundle (unit 0) or entry composition
 (Firn unit 39, Halo unit 22). See the unit header for the actual file
@@ -443,3 +443,27 @@ compiler's declaration identities. This evidence is specific to the
 captured forms and the active compiler. In particular it establishes
 no general coverage for unobserved argument forms or an equivalence
 between all active and draft obligations.
+
+### Independent replay in CI
+
+The replay uses the two ZIPs above as input. To repeat it, use the
+manual pilot at `8c5c9f9ed4a0bedf5416bd3fb042007b7b936c0a` against
+`34717bfb1f9f1881f8f338bf15faa78c7df70ac2`, with
+`arguments=generic-expansion=pilot` and `publish_details=yes`.
+This trial adds the replay in base preparation. It applies the saved
+patch to a scratch copy and requires the measured script's Git blob
+`c43aa622717b3fb1fe75b2889bfac7d16d72c86a`. It then checks both
+download digests, the complete slice and a damaged copy.
+
+In the [negative run](https://github.com/Ming-Research/Whitefoot/actions/runs/50561307154/job/156012302784)
+the reader stopped before timing on a missing call at site 56.
+Replacing main's request for fork with one for leaf kept the same
+number of rows, both calls from fork and the entire key table.
+The [first replay](https://github.com/Ming-Research/Whitefoot/actions/runs/50561466445/job/156012825784)
+and [second replay](https://github.com/Ming-Research/Whitefoot/actions/runs/50561880387/job/156014096148)
+each accepted the original download and required that exact failure
+on the altered copy. They also checked the nine hash map lookup
+combinations and the three indexed combinations across both rewrites.
+The replay's own twelve pilot rounds provide no performance conclusion.
+The twin's interval excluded equality twice. No entry in the comparison
+tables uses the replay's timings.
