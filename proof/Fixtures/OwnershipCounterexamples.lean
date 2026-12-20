@@ -8441,4 +8441,27 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
     finalFit (windowOverSlot s) (windowOverSlot s).pr 1 (if s then 0 else 1) "r" (Place.binding oneAct "w"))
   [some (false, true, true), some (false, true, true)]
 
+/-! #### Shape at the binding of a reference into shared state -/
+
+/-- Bind `r` through the atomic statement's reference between two writes.
+Only the first write varies. Both rows leave the state holding a word. -/
+def stateAtBinding (v : Owned) : Lowered := { prog := [
+  { locals := [("h", "Shared", .own), ("v", "u64", .ref), ("r", "u64", .ref)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.assign (via "v") (.leaf (lit v)), .formRef "r" (via "v"),
+          .assign (via "v") (.leaf (lit (u 2))), .scopeExit []] [3],
+      nd [.scopeExit [["r"]]] [4],
+      nd [.atomicEnd "v"] [5],
+      nd [.scopeExit [["v"]]] [6],
+      nd [.scopeExit [["h"]]] [7],
+      nd [retStatus 0] []] }] }
+
+#eval expectEq "state at binding, word and empty aggregate" ([u 1, .agg false 0 .nil].map fun v =>
+    let L := stateAtBinding v
+    let r := checkRun L
+    (judgedPremisesHold L, premisesMissed L, r.exit, r.findings.take 8))
+  [(true, [], some 0, []), (true, [], some 0, [])]
+
 end OwnCounter
