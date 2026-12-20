@@ -6524,6 +6524,48 @@ provider of a lowering. It only protects the objects of unfinished
 statements. The release and counting statements still need their own
 stronger inputs.
 
+### The pending step's proof after the premise
+
+The proof is the second of two parts. It starts once the liveness premise
+and #1071's `StateRootsHeld` are on main. Its obligations follow.
+
+1. If #1070's change to `ExitFacts.accessible` is not on main, apply
+   the same lines, so that `.state` roots are admitted. Without it,
+   `ExitStackOrigins` is false of every run that forms a reference
+   through a statement's binding, and an implication from it says
+   nothing about such runs.
+2. Prove, by `reaches_invariant` over realized runs, that a pending
+   `.release ⟨k.root o, []⟩ _` of any strand names an object whose `live`
+   is false. New entries come from four places:
+   * a scope exit, whose places are bindings of the frame's activation
+     (`releasesMatch` over `nodeReleases`' binding locations, or #1070's
+     `scope_due` once merged);
+   * a result no binding receives (`discardedResultPlace`, a binding);
+   * `endHandle`, which adds ends of life only;
+   * `endOfLife`, which clears `live` before it queues the root.
+   No other step clears or sets `live`, and `create` appends a new entry.
+3. Prove `ExitStackOrigins → PendingHeadOrigin → StateRootsHeld →
+   OwedStepAgrees`, one case for each kind of head that
+   `PendingHeadOrigin` allows.
+   * An end of life without a receiver changes no store and only widens
+     `pendingPlaces`.
+   * An object root's release concerns an object that is not live by
+     step 2. The premise then shows that no strand holds it or has begun
+     on it, and `StateRootsHeld` shows that no frame of any strand uses
+     its state. For `.frozen` and `.word` roots, `accessible` and
+     `parameterRoots` exclude holders and entries. Saved destinations
+     there are excluded by realized calls, which `controlMatches` matches.
+   * A binding release is `bindingRelease`. Callers and other strands
+     cannot name the top activation's bindings.
+   * A discarded result and a retirement leave the acting strand with no
+     frame.
+   Each case uses one lemma for the store and trace after a consumption
+   (item 5 of the list above). The waiting frames take
+   `suspendedAgree_valuedAt` and the top frame `frameAgrees_of_capturesKept`.
+   No case assumes agreement at an earlier machine.
+4. `theorems.txt` keeps `OwedStepAgrees` open, with a comment naming the
+   implication and its three premises.
+
 ### What the proof timings measure
 
 The [first job](https://github.com/Ming-Research/Whitefoot/actions/runs/50585479330/job/156087675642)
