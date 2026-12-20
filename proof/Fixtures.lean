@@ -68,6 +68,7 @@ import Fixtures.VerdictInputs
 import Fixtures.TypeInterface
 import Fixtures.BindingApplicationProbes
 import Fixtures.Roots
+import Fixtures.RootValuesProbe
 import Fixtures.EntryChecks
 import Fixtures.Probes
 import Fixtures.FloatVectors
