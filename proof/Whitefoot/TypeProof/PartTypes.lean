@@ -94,15 +94,6 @@ theorem ownedPart_applied (decls : Declarations inv)
   | refl => exact ok
   | step _ _ _ edge _ ih => exact ih (step_applied decls ok edge)
 
-private theorem namedRow_map (i : DeclId) (ds : List CArg) (f : CArg → CArg) :
-    namedRow i (ds.map f) = namedRow i ds := by
-  cases ds with
-  | nil => rfl
-  | cons a as =>
-    rw [List.map_cons]
-    unfold namedRow
-    split <;> first | rfl | (split <;> first | rfl | contradiction | simp_all)
-
 /-- Only the fields case needs scope. All other nonempty cells take a
 prefix of the type arguments, possibly wrapping its elements in Option. -/
 theorem ownedStep_subst (decls : Declarations inv) (ok : Applied inv (.named id ts cs))
