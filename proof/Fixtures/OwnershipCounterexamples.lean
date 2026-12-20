@@ -8594,6 +8594,48 @@ private def stateReport (L : Lowered) : Bool × List Finding :=
      ("RowLastBinding", "function 0 node 2: v"), ("FrameAgrees", "function 0 node 3")]),
    (some (false, true, true), true, [("RowSelectionKept", "function 0 node 6: v")])]
 
+/-- As in `stateBegin`, but first open the object at its original type
+and close that statement, including the scope of its binding. -/
+private def stateReopen (ring : Bool) : Lowered :=
+  let b := (stateBegin ring).prog.getD 0 {}
+  { prog := [{ b with
+      locals := ("earlier", "u64", .ref) :: b.locals
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.atomicBegin "earlier" (B "h") []] [2],
+        nd [.read (via "earlier")] [3],
+        nd [.atomicEnd "earlier"] [4],
+        nd [.scopeExit [["earlier"]]] [5],
+        nd [.init "k" (.leaf (mv (B "h")))] [6],
+        nd [.atomicBegin "v" (B "k") []] [7],
+        nd [.atomicEnd "v"] [8],
+        nd [.scopeExit [["v"]]] [9],
+        nd [.scopeExit [["h", "k"]]] [10],
+        nd [retStatus 0] []] }] }
+
+/-- Change only the store used to look up the root type. The binding
+record, the state and the store used for the typed position stay fixed. -/
+private def reopenedType (L : Lowered) : Option (Option T × Bool × Option T × Bool) := do
+  let (m, f, .ok s _ (.atomicBegin o _ _)) ← stepAt L (0, 6) | none
+  let (st, _) ← rootFrame m
+  let b ← L.prog[0]?
+  let (t, .ref) ← b.decl? "v" | none
+  let q : Place := ⟨.state o, []⟩
+  let old := Root.binding f.act "earlier"
+  guard (st.holding.isEmpty && m.store.root? old == some (.ref q) &&
+    s.root? (.binding f.act "v") == some (.ref q))
+  let original := frameTypes L st.frames s
+  let removed := frameTypes L st.frames (s.setRoot old none)
+  return (original q.root, typedAt cells s original t q, removed q.root, typedAt cells s removed t q)
+
+#eval expectEq "type at a second statement after the first scope ends" ([false, true].map fun ring =>
+    let L := stateReopen ring
+    let r := checkRun L
+    (premisesHold L, realizedThroughout r, r.exit, r.rowStatements, stateShape L 6 false, reopenedType L))
+  [(true, true, some 0, [], some (true, true, true), some (some "u64", true, some "u64", true)),
+   (true, true, some 0, [("RowLastBinding", "function 0 node 6: v")],
+    some (false, false, false), some (some "u64", false, some "Ring<Shared>", true))]
+
 /-- The type at the open statement's binding and the state root it
 names in the store on entry, independently of the holder being bound. -/
 private def stateAtExit (L : Lowered) (j : Nat) : Option Bool := do

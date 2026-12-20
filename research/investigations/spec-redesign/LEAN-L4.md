@@ -929,6 +929,26 @@ That commit is outside the main revision merged here (`3516dbe8e`).
 Its statement can be shared unchanged. The parts table still assigns it
 to 4b, while #1516's brief assigns it to 4c.
 
+#### Can a completed statement still supply the root type?
+
+The two declarations of the same state might disagree even in one
+activation with no caller and no nested statement. `stackRootTy` searches
+the stored statement bindings in order. A scope exit emits a trace event
+and queues releases (`Interpreter.lean`, `applyControl`). It need not
+clear a reference. Compare `stateBegin` with `stateReopen`, which first
+opens the same object at its original type, completes the statement and
+ends the binding's scope. Retain the word and ring alternatives for the
+second declaration. Check the type lookup again with just the first
+binding removed from the lookup store, leaving the row and trace alone.
+
+Reject this explanation if the executable premises or incoming frame
+fail, if the two declarations agree and the selection fails, or if the
+second binding to the ring type still has a selection with the state
+exempt. To distinguish the type failure from the shape failure, require
+the typed position alone to fail in the latter case and to hold after
+removing the first binding from the lookup. The control without an
+earlier statement must still have a selection with the state exempt.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
