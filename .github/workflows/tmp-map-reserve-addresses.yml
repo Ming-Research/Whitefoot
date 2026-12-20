@@ -1,40 +1,35 @@
-name: Map reserve address baseline
+name: Map reserve address check
 
 on:
   push:
     branches: ['wf-try/**']
 
 jobs:
-  baseline:
+  after:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-15]
+    env:
+      CC: clang
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Exercise the existing map runtime and the ASan oracle
+      - name: Set the scratch root
         shell: bash
         run: |
-          perl .github/run-check.pl map-asan bash -euo pipefail -c '
-            source=compiler/src/backend/concurrent_map_test.c
-            ordinary="$RUNNER_TEMP/map-ordinary"
-            sanitized="$RUNNER_TEMP/map-asan"
-            flags=(-std=c11 -O2 -g -Wall -Wextra -Werror -Wpedantic -pthread -DWF_GUARD_TEST_HOOKS=1)
-            clang "${flags[@]}" "$source" -o "$ordinary"
-            clang "${flags[@]}" -fsanitize=address,undefined -fno-sanitize-recover=undefined "$source" -o "$sanitized"
-            export ASAN_OPTIONS=detect_leaks=0
-            for storage in pool mapped; do
-              printf "\nStorage: %s\n" "$storage"
-              "$ordinary" reserve-cell-addresses "$storage"
-              "$sanitized" read-spare-cell "$storage"
-              status=0
-              "$sanitized" reserve-cell-addresses "$storage" > "$RUNNER_TEMP/map-lifetime.log" 2>&1 || status=$?
-              cat "$RUNNER_TEMP/map-lifetime.log"
-              printf "ASan address assertion exit: %s\n" "$status"
-              test "$status" -eq 1
-              grep -q "^concurrent-map-test: reclaimed spare cells are still addressable" "$RUNNER_TEMP/map-lifetime.log"
-            done
-          '
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+      - name: AddressSanitizer and UndefinedBehaviorSanitizer
+        run: perl .github/run-check.pl map-asan make -C compiler concurrent-map-test-sanitized
+      - name: ThreadSanitizer
+        run: perl .github/run-check.pl map-tsan make -C compiler concurrent-map-test-tsan
+      - name: The kept spare read, printed
+        shell: bash
+        run: |
+          for storage in pool mapped; do
+            cat "$WHITEFOOT_SCRATCH_ROOT"/*/concurrent-map-spare-$storage.log 2>/dev/null | head -8 || true
+            find "$WHITEFOOT_SCRATCH_ROOT" -name "concurrent-map-spare-$storage.log" -exec head -8 {} \;
+          done
