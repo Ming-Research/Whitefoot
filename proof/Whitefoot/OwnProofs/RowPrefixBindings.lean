@@ -172,7 +172,7 @@ private theorem captureFold_names (c : Ctx Ty) (val : Valuation) (act : ActId)
     rw [List.foldl_cons, ih, captureEvent_names]
     simp [List.reverse_append, List.append_assoc]
 
-private theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
     (before : Nat → Option Store) (a : AState Ty) (evs : List (Ev Ty)) :
     (nodeCaptures c val act before a evs).map RefCapture.name = evs.flatMap Ev.boundRefs := by
   simpa [nodeCaptures, capturesThrough, List.map_reverse] using
@@ -202,7 +202,7 @@ omit [DecidableEq Ty] in
 private theorem Ev.boundRefs_named {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
   cases e <;> simp_all [Ev.boundRefs, Ev.names]
 
-private theorem RowRun.source_binding_written (d : RowRun C P Ty)
+theorem RowRun.source_binding_written (d : RowRun C P Ty)
     {b : RefCapture Ty} (h : b ∈ nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs) :
     machineName b.name = false := by
   have mem : b.name ∈ d.node.evs.flatMap Ev.boundRefs := by
@@ -631,7 +631,7 @@ theorem reference_after_put {s t : Store} {p : Place} {w : Option Held} {r : Roo
 
 variable {P : Type}
 
-private theorem RowAdvance.reference_origin {reach : StrandReach} {row next : Row P} {s t : Store}
+theorem RowAdvance.reference_origin {reach : StrandReach} {row next : Row P} {s t : Store}
     {a : Access} {added : List RowEvent}
     (step : RowAdvance reach row s a added next t)
     (claims : ∀ a value, RowEvent.access a value ∈ added → a.claim = true →
@@ -663,7 +663,7 @@ private theorem RowAdvance.reference_origin {reach : StrandReach} {row next : Ro
         have hnone := claims a (some held) List.mem_cons_self hclaim
         simp [ht] at hnone
 
-private theorem RowPrefix.reference_origin {reach : StrandReach} {start row : Row P} {initial s : Store}
+theorem RowPrefix.reference_origin {reach : StrandReach} {start row : Row P} {initial s : Store}
     {prior : List RowEvent} (path : RowPrefix reach start initial row s prior)
     (claims : ∀ a value, RowEvent.access a value ∈ prior → a.claim = true →
       (value.bind Held.targets).isNone = true)
@@ -1122,13 +1122,13 @@ private theorem RowRun.source_name_of_occurrence (d : RowRun C P Ty)
       exact List.mem_map_of_mem (f := RefCapture.name) hb
     · simp [sourceRecord, other] at source
 
-private theorem RowRun.source_name_written (d : RowRun C P Ty) {x : String}
+theorem RowRun.source_name_written (d : RowRun C P Ty) {x : String}
     (hx : x ∈ d.node.evs.flatMap Ev.boundRefs) : machineName x = false := by
   rw [← nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input] at hx
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hx
   exact d.source_binding_written hb
 
-private theorem RowRun.atomic_only (d : RowRun C P Ty) {x : String}
+theorem RowRun.atomic_only (d : RowRun C P Ty) {x : String}
     {p : RPlace Ty} {g : List (RPlace Ty)} (h : Ev.atomicBegin x p g ∈ d.node.evs) :
     d.node.evs = [.atomicBegin x p g] := by
   have alone : d.node.evs.any Ev.standsAlone = true := List.any_eq_true.mpr ⟨_, h, rfl⟩
@@ -1137,6 +1137,39 @@ private theorem RowRun.atomic_only (d : RowRun C P Ty) {x : String}
   obtain ⟨ev, he⟩ := List.length_eq_one_iff.mp hf.1.1.2
   have eq : Ev.atomicBegin x p g = ev := by simpa [he] using h
   exact he.trans (congrArg (fun e => [e]) eq.symm)
+
+/-- Every source formation and every atomic begin records its binding,
+including a binding whose target is unchanged [REF-1, SHARE-2]. -/
+theorem RowRun.binds_of_refWrites (d : RowRun C P Ty) {x : String}
+    (hx : x ∈ d.node.evs.flatMap refWrites) : BindsRoot (.binding d.f.act x) d.events := by
+  obtain ⟨e, he, write⟩ := List.mem_flatMap.mp hx
+  unfold refWrites at write
+  rcases List.mem_append.mp write with source | atomic
+  · have name : x ∈ d.node.evs.flatMap Ev.boundRefs := List.mem_flatMap.mpr ⟨e, he, source⟩
+    rw [← nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input] at name
+    obtain ⟨b, hb, rfl⟩ := List.mem_map.mp name
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hb
+    obtain ⟨ts, base, hit, _⟩ := d.source_of_match.2 i b hi
+    exact ⟨ts, base, (List.mem_filter.mp (List.mem_of_getElem? hit)).1⟩
+  · cases e
+    case atomicBegin y p g =>
+      have eq : x = y := List.mem_singleton.mp atomic
+      subst y
+      have check := (stepLeaves_parts d.stepChecks.2).1
+      simp only [refBindsMatch, Bool.and_eq_true] at check
+      have recorded := check.1.1.1
+      simp only [d.atomic_only he, atomicBindingRecorded] at recorded
+      obtain ⟨ev, mem, hit⟩ := List.any_eq_true.mp recorded
+      cases ev with
+      | access => contradiction
+      | refBind r ts base =>
+        change atomicBindMatches d.f.act [.atomicBegin x p g] r ts base = true at hit
+        obtain ⟨z, q, gs, last, root⟩ := atomicBindMatches_root hit
+        change some (Ev.atomicBegin x p g) = some (.atomicBegin z q gs) at last
+        cases last
+        subst r
+        exact ⟨ts, base, mem⟩
+    all_goals simp at atomic
 
 private theorem temp_machine (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
   apply Bool.or_eq_true_iff.mpr
@@ -1704,7 +1737,7 @@ theorem RowRun.formed_root_written (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d
       List.mem_flatMap.mpr ⟨e, he, formed_name hp root⟩⟩
   simpa using List.all_eq_true.mp named name (List.mem_append.mpr (.inr src))
 
-private theorem entry_ne_argument (name : String) (i : Nat) : entryName name ≠ tempName "arg" i := by
+theorem entry_ne_argument (name : String) (i : Nat) : entryName name ≠ tempName "arg" i := by
   intro eq
   have c := congrArg (fun s : String => s.toList[1]?) eq
   change ("$in" ++ name).toList[1]? = ("$arg" ++ toString i).toList[1]? at c

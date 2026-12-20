@@ -1,0 +1,362 @@
+import Whitefoot.OwnProofs.ExitQueue
+import Whitefoot.OwnProofs.ExitRoots
+import Whitefoot.OwnProofs.RowNext
+import Whitefoot.OwnProofs.Strands
+
+/-!
+# Sources of pending work throughout an execution
+
+A running row begins with an empty queue. A pending step removes just
+the first entry. It may prepend work on objects, leaving the suffix
+that was queued at the exit or at the last return unchanged.
+-/
+
+namespace Kernel.ExitHistory
+
+open Strands
+
+variable {C P Ty : Type} [DecidableEq Ty] {R : Realized C P Ty}
+  {s : StrandId} {fs : List (Frame P)} {ps qs : List Pending} {p : Pending}
+  {m n : Machine P} {st : Strand P} {e : List Effect}
+
+theorem Due.nil : Due R s fs [] := by simp [Due]
+
+private theorem Due.cons (first : DueHead R s fs p ps) (rest : Due R s fs ps) :
+    Due R s fs (p :: ps) := by
+  intro i head tail eq
+  cases i with
+  | zero => cases eq; exact first
+  | succ i => exact rest i head tail eq
+
+private theorem Due.tail (h : Due R s fs (p :: ps)) : Due R s fs ps :=
+  fun i => h (i+1)
+
+private theorem Due.one (h : Due R s fs ps) {o : ObjId}
+    (he : endHandle m s o none = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
+  simp only [endHandle, ite_self] at he
+  repeat' split at he
+  all_goals first
+    | (cases he; done)
+    | (cases he; exact h)
+    | (cases he; exact Due.cons rfl h)
+
+private theorem Due.many (h : Due R s fs ps) {os : List ObjId}
+    (he : endHandles m s os = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
+  induction os generalizing m qs with
+  | nil => cases he; exact h
+  | cons o os ih =>
+    simp only [endHandles] at he
+    split at he
+    · cases he
+    · rename_i y ys hy
+      split at he
+      · cases he
+      · rename_i z zs hz
+        cases he
+        rw [List.append_assoc]
+        exact (ih hz).one hy
+
+private theorem Due.complete (h : Due R s fs ps) {os : List ObjId}
+    (he : completeStatement m s os = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
+  induction os generalizing m qs with
+  | nil => cases he; exact h
+  | cons o os ih =>
+    simp only [completeStatement] at he
+    split at he
+    · cases he
+    · rename_i y ys hy
+      split at he
+      · cases he
+      · rename_i z zs hz
+        cases he
+        rw [List.append_assoc]
+        exact (ih hz).one hy
+
+private theorem Due.released (h : Due R s fs ps) {q : Place} {walk : Owned → List ObjId}
+    (he : Kernel.release walk m s q = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
+  simp only [Kernel.release] at he
+  repeat' split at he
+  all_goals first
+    | (cases he; done)
+    | (cases he; exact h)
+    | exact h.many he
+
+private theorem Due.ended (h : Due R s fs ps) {o : ObjId}
+    (he : endOfLife m s o none = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
+  simp only [endOfLife] at he
+  repeat' split at he
+  all_goals first
+    | (cases he; done)
+    | (cases he; exact Due.cons (.inl ⟨_, o, rfl⟩) h)
+
+private theorem Due.discarded {a : ActId} {walk : Owned → List ObjId} (id : a.1 = s) :
+    Due R s [] [.release (discardedResultPlace a) walk, .drop a] :=
+  Due.cons (.inr (.inr ⟨a, rfl, id, rfl, rfl⟩)) (Due.cons ⟨rfl, id, rfl⟩ Due.nil)
+
+private def Queues (R : Realized C P Ty) (xs : List (Strand P)) :=
+  ∀ x ∈ xs, Due R x.id x.frames x.pending
+
+variable {xs : List (Strand P)}
+
+private theorem Queues.set (h : Queues R xs) {x : Strand P} (new : Due R x.id x.frames x.pending) :
+    Queues R (setL xs x) := by
+  intro y hy
+  obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
+  let y := if z.id == x.id then x else z
+  change Due R y.id y.frames y.pending
+  unfold y
+  split
+  · exact new
+  · exact h z hz
+
+private theorem Queues.empty (h : Queues R xs) {x : Strand P} (none : x.pending = []) :
+    Queues R (setL xs x) :=
+  h.set (by rw [none]; exact Due.nil)
+
+private theorem Queues.start (h : Queues R xs) {x : Strand P} (none : x.pending = []) :
+    Queues R (xs ++ [x]) := by
+  intro y hy
+  rcases List.mem_append.mp hy with old | new
+  · exact h y old
+  · obtain rfl := List.mem_singleton.mp new
+    rw [none]
+    exact Due.nil
+
+private theorem Queues.pending (h : Queues R m.strands)
+    (due : Due R st.id st.frames (p :: st.pending))
+    (step : pendingStep m st p = .next n e) : Queues R n.strands := by
+  cases p with
+  | release q walk =>
+    simp only [pendingStep] at step
+    split at step
+    · rename_i y ys hy
+      cases step
+      rw [setStrand_strands, release_strands hy]
+      apply h.set
+      exact due.tail.released hy
+    · cases step
+  | endOfLife o recv =>
+    have missing : recv = none := due 0 _ _ rfl
+    subst recv
+    simp only [pendingStep] at step
+    split at step
+    · rename_i y ys hy
+      cases step
+      rw [setStrand_strands, endOfLife_strands hy]
+      apply h.set
+      exact due.tail.ended hy
+    · cases step
+  | drop act =>
+    simp only [pendingStep] at step
+    split at step
+    · cases step
+    · cases step
+      simp only [setStrand_strands, Machine.dropActivation, Machine.dropActivations, Machine.emit_strands]
+      apply h.set
+      exact due.tail
+
+private theorem Queues.returned (h : Queues R m.strands) {env : Env} {f : Frame P}
+    {callers : List (Frame P)} {r : List Owned} {accs : List Access} {eff : List Effect}
+    (empty : st.pending = [])
+    (hc : applyControl env m st f callers (.ret r) accs eff = .next n e) :
+    Queues R n.strands := by
+  cases callers <;> simp only [applyControl] at hc
+  all_goals
+    repeat' split at hc
+    all_goals first
+      | (cases hc; done)
+      | (cases hc; rw [Machine.emit_strands]; exact h)
+      | (cases hc; rw [setStrand_strands]; apply h.empty; exact empty)
+      | (rename_i hw; have same := lifecycleWrite_strands hw
+         cases hc
+         rw [setStrand_strands, same]
+         apply h.set
+         exact Due.discarded (by assumption))
+      | (rename_i hw; have same := writePairs_strands hw
+         cases hc
+         simp only [setStrand_strands, same, Machine.dropActivation, Machine.dropActivations,
+           Machine.emit_strands]
+         apply h.empty
+         exact empty)
+
+private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P}
+    {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff : List Effect}
+    (empty : st.pending = []) (red : st.redirect = [])
+    (ok : (ctl.realizable || ctl.concurrent) = true)
+    (exit : ∀ ends rs next, ctl = .scopeExit ends rs next →
+      Due R st.id ({ f with point := next } :: callers) (queued rs))
+    (hc : applyControl env m st f callers ctl accs eff = .next n e) : Queues R n.strands := by
+  cases ctl
+  case goto => rw [goto_strands hc]; apply h.empty; exact empty
+  case scopeExit ends rel next =>
+    simp only [applyControl] at hc
+    split at hc
+    · cases hc
+      rw [setStrand_strands]
+      have same : (if ends.isEmpty then m else m.emit st.id [.scopeEnd ends]).strands = m.strands := by
+        split
+        · rfl
+        · exact Machine.emit_strands ..
+      rw [same]
+      apply h.set
+      simp only [empty, List.nil_append, List.map_map, Function.comp_def, Strand.reached_nil red]
+      exact exit ends rel next rfl
+    · cases hc
+  case call => rw [call_strands hc]; apply h.empty; exact empty
+  case ret => exact h.returned empty hc
+  case create => rw [ctlCreate_strands hc]; apply h.empty; exact empty
+  case start =>
+    simp only [applyControl] at hc
+    cases hc
+    simp only [setStrand_strands, Machine.emit_strands, setCounts_strands]
+    apply Queues.empty
+    · apply h.start; rfl
+    · exact empty
+  case join => rw [join_strands hc]; apply h.empty; exact empty
+  case joinOne =>
+    obtain ⟨_, _, _, _, _, same⟩ := joinOne_strands hc
+    rw [same]
+    apply h.empty
+    exact empty
+  case share => rw [ctlShare_strands hc]; apply h.empty; exact empty
+  case atomicBegin => rw [(ctlAtomicBegin_strands hc).2]; apply h.empty; exact empty
+  case atomicEnd next =>
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i y ys he
+      cases hc
+      rw [setStrand_strands, OwnStep.complete_strands _ he]
+      apply h.set
+      have base : Due R st.id ({ f with point := next } :: callers) st.pending := by
+        rw [empty]
+        exact Due.nil
+      exact base.complete he
+    · cases hc
+  all_goals simp [Control.realizable, Control.concurrent] at ok
+
+variable [Code C P]
+
+private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
+    (step : stepStrand R.code R.env m s = .next n e) : Queues R n.strands := by
+  obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape step
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+  cases hp : st.pending with
+  | cons p ps =>
+    have due := h st mem
+    rw [hp] at due
+    rw [stepStrand_pending hend hs hc hex hp] at step
+    exact h.pending (st := { st with steps := st.steps + 1, pending := ps }) due step
+  | nil =>
+    rcases shape.mode with mode | ⟨g, rest, ids, next, hfr, mode, _⟩ |
+        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩
+    · rw [stepStrand_row hend hs hc hex hp mode] at step
+      unfold rowStep at step
+      have hr : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+      rw [hr] at step
+      cases hfr : st.frames with
+      | nil => simp [hfr] at step
+      | cons f callers =>
+        have run : RunningFrame R.code R.env m s st f :=
+          ⟨reach.2.2.1, hend, hs, hp, mode, callers, hfr⟩
+        cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+        | stuck why => simp [hfr, res] at step
+        | ok store es ctl =>
+          simp only [hfr, res] at step
+          obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
+          rw [res] at hz
+          obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
+          simp only [stepActs, Bool.and_eq_true] at acts
+          have post : Queues R (m.afterRow st.id store es).strands := by
+            rw [Machine.afterRow_strands]
+            exact h
+          refine post.control (st := { st with steps := st.steps + 1, frames := f :: callers })
+            hp shape.redirect (controlMatches_realizable acts.2) ?_ step
+          intro ends rs next eq
+          subst ctl
+          exact scope_due reach run res callers
+    · simp only [stepStrand, hend, hs, hc, hex, hp, mode, Bool.false_eq_true, ↓reduceIte] at step
+      split at step
+      · cases step
+      split at step
+      · rename_i m₃ h₃
+        split at step
+        · rename_i m₄ h₄
+          cases step
+          simp only [setStrand_strands, Machine.dropActivations, Machine.emit_strands,
+            joinResults_strands _ _ _ h₄, reduceCells_strands _ _ _ _ h₃]
+          apply h.empty
+          simp [Strand.goto, hfr]
+        · cases step
+      · cases step
+    · simp only [stepStrand, hend, hs, hc, hex, hp, mode, Bool.false_eq_true, ↓reduceIte,
+        atomicStep] at step
+      repeat' split at step
+      all_goals first
+        | (cases step; done)
+        | (cases step
+           simp only [setStrand_strands, Machine.emit_strands]
+           apply h.empty
+           simp [Strand.goto, hfr])
+
+theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
+    Due R st.id st.frames st.pending := by
+  suffices h : Queues R m.strands from h st (List.mem_of_find?_eq_some found)
+  refine reaches_invariant (fun m => Queues R m.strands) ?_ ?_ reach.2.2.1
+  · intro x hx
+    simp only [Machine.start, List.mem_singleton] at hx
+    subst hx
+    exact Due.nil
+  intro x y src path h step
+  cases src with
+  | host => exact (StrandsShape.no_production (reached_strands reach.1 path) step).elim
+  | terminate =>
+    obtain ⟨_, _, _, same, _⟩ := stepAt_terminate step
+    rw [same]
+    exact h
+  | strand id =>
+    change stepBy R.code R.env x id = some y at step
+    obtain ⟨z, eff, hs⟩ := stepBy_next step
+    unfold stepBy at step
+    simp only [hs] at step
+    split at step
+    · obtain rfl := Option.some.inj step
+      have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
+      exact h.strand (n := z) hr hs
+    · cases step
+
+omit [Code C P] in
+private theorem DueBinding.concrete {f : Frame P} {u : Store} {q : Place}
+    (h : DueBinding R f q ps) (tracked : Aligned R u f) :
+    ExitFacts.bindingRelease R u f q ps := by
+  obtain ⟨x, eq, entry, arg, later, safe⟩ := h
+  refine ⟨x, eq, entry, arg, later, ?_⟩
+  intro fn j b a pt body state
+  obtain ⟨dead, misses⟩ := safe fn j b a pt body state
+  refine ⟨dead, ?_⟩
+  intro g hg valid
+  obtain ⟨ne, away⟩ := misses g hg valid
+  refine ⟨ne, ?_⟩
+  intro held ts hv ht
+  rw [eq]
+  exact (tracked fn j b a pt body state).away hg valid away hv ht
+
+theorem pendingOfAligned
+    (frames : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)
+      (m : Machine P) (st : Strand P), R.Reached m → m.ended = none → st ∈ m.strands →
+      st.pending ≠ [] → ∀ f ∈ st.frames, Aligned R m.store f) :
+    PendingHeadOrigin := by
+  intro C P Ty _ _ R m s st head tail reach live found eq
+  obtain ⟨mem, id⟩ := strandAt_some found
+  have first := due_at reach found 0 head tail eq
+  subst s
+  cases head with
+  | endOfLife | drop => exact first
+  | release q walk =>
+    rcases first with obj | ⟨f, callers, stack, due⟩ | discarded
+    · exact .inl obj
+    · have tracked := frames C P Ty R m st reach live mem (by rw [eq]; simp) f (by rw [stack]; simp)
+      exact .inr (.inl ⟨f, callers, stack, due.concrete tracked⟩)
+    · exact .inr (.inr discarded)
+
+end Kernel.ExitHistory

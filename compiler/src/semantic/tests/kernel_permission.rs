@@ -344,9 +344,8 @@ const STEPPED_APART: &str ="fn scatter_twin(order: &[u64], twin: &[u64], mirror:
 
 /// [PAR-3, PRF-1] a certificate with steps is not judged: the permission does
 /// not hand a separation certificate's steps to the certificates' check
-/// (`certificate::judge`), so it gives no verdict and the report says why;
-/// these steps are named, and a named step's instance waits for #807 there
-/// too. A step names a range requirement, so the function also has a fact
+/// (`certificate::judge`), so it gives no verdict and the report says why.
+/// A step names a range requirement, so the function also has a fact
 /// source the permission's state does not read; the steps decide first. The
 /// fixture is `range4-pos-written-instances`, whose steps the active checker
 /// needs. A certificate without steps is judged by the one derivation alone

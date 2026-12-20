@@ -1,3 +1,4 @@
+import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Equality
 
@@ -41,7 +42,8 @@ Both read the receiving header in the scope of the selected declaration. -/
 def functionParams (sc : NameScope) (u : NameUse) : List XParam :=
   match lookup sc u with
   | .ok (.target (.decl r cd) _) => ((scopeOf sc r cd).map fun csc => expandParams csc cd.header.generics).getD []
-  | .ok (.target (.prelude n _) _) => ((sc.l3.prelSig n).map fun s => expandParams sc s.generics).getD []
+  | .ok (.target (.prelude n _) _) =>
+    ((sc.l3.prelSig n).map fun s => expandParams (preludeScope sc.pr sc.l3 n s) s.generics).getD []
   | _ => []
 
 /-- One entry for each expanded position. Follow a binding by the
@@ -84,7 +86,7 @@ def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : 
   parts.2.reverse.flatten
 
 /-- Follow one position. FN-3 condition 7 rejects repeated bindings.
-An acyclic path visits at most the number of declarations. -/
+Each step on an acyclic path uses a distinct module-qualified key. -/
 def bindingConst : Nat → NameScope → Nat → Option (NameScope × Nat × ConstW)
   | 0, _, _ => none
   | fuel + 1, src, j => do
@@ -122,7 +124,7 @@ def stepSlot (sc : NameScope) (pt : Point) (parent : Site)
   match step with
   | .direct tok c => some (slot tok sc (root, tok) pt c)
   | .binding tok src k =>
-    (bindingConst (declCount sc.p) src k).map fun (owner, atTok, c) =>
+    (bindingConst (L3.FullArguments.bound sc.p) src k).map fun (owner, atTok, c) =>
       slot tok owner (0, atTok) none c
   | .other => none
 
@@ -169,7 +171,7 @@ def ctermTy (sc : NameScope) (pt : Point) (site : Site) : CTerm → Option Ty
   | .name s =>
     match lookup sc (constNameUse s pt site) with
     | .ok (.local l) => constParamTy sc l.name
-    | .ok (.target (.decl _ d) _) => some (elabTy! sc none d.constTy)
+    | .ok (.target (.decl (.decl m n) _) .namedConst) => namedConstTy sc m n
     | _ => none
 
 /-- Whether a term names a const generic, whose value an instance fixes. -/
@@ -716,8 +718,8 @@ private def actualSignature (sc : NameScope) : XArg → Option InstantiatedSigna
       (XArg.types args) (XArg.consts args)
   | .entry (.prel n) args _ => do
     let sig ← sc.l3.prelSig n
-    let src := NameScope.of sc.pr sc.l3 sc.p sc.m sc.f { kind := .func, name := n, header := sig, site := sc.d.site }
-    return instantiateSignature src sig.params sig.results sig.row sig.waits (XArg.types args) (XArg.consts args)
+    return instantiateSignature (preludeScope sc.pr sc.l3 n sig) sig.params sig.results sig.row sig.waits
+      (XArg.types args) (XArg.consts args)
   | _ => none
 
 private def refineActual (sc : NameScope) (site : Site) (name : String)
@@ -776,8 +778,8 @@ private def callArgumentSites (d : DeclView) (i : Nat) (c : CallW) : List (TyW �
 A separate invocation checks each nested function's own application. -/
 def refineArguments (sc csc : NameScope) (pt : Point) (written : List (TyW × Site)) : List Staged :=
   if !written.any (fun (w, _) => match w with | .fnArg .. :: _ => true | _ => false) then [] else
+  let depth := L3.FullArguments.bound sc.p + 1
   let read : StateM BindingMemo (Option (List (XArg × Site × TyW) × BindingMemo)) := do
-    let depth := declCount sc.p + 1
     let items ← written.mapM fun (w, site) => do
       let expanded ← expandItemAt depth sc pt site w
       return expanded.toOption.map fun args => args.map fun x => (x, site, w)
@@ -796,7 +798,7 @@ def refineArguments (sc csc : NameScope) (pt : Point) (written : List (TyW × Si
         let .fnArg q n a :: rest := w | none
         let (qualifier, _, _) ← fnArgumentItems n a rest
         let formal ← fnFormalSignature csc k xs
-        let read := resolveFnsAt (declCount sc.p + 1) sc pt site (w.length + 1) [t]
+        let read := resolveFnsAt depth sc pt site (w.length + 1) [t]
         let some [actual] := read.run' memo | none
         let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
         (refineActual sc site spelling formal actual).map fun r => (Modules.Stage.semantic, r)
@@ -870,13 +872,13 @@ structure EdgeMemo where
 
 private def edgeItems (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     StateM EdgeMemo (Option (List XArg)) := do
-  let (result, bindings) := (expandArgsAt (declCount sc.p + 1) sc pt site items).run (← get).bindings
+  let (result, bindings) := (expandArgsAt (L3.FullArguments.bound sc.p + 1) sc pt site items).run (← get).bindings
   modify fun s => { s with bindings }
   return result.1
 
 private def edgeMember (sc : NameScope) (r : DeclRef) (b : DeclView) (j : Nat) :
     StateM EdgeMemo (Option XArg) := do
-  let (result, bindings) := (bindingArgsAt (declCount sc.p + 1) sc r b).run (← get).bindings
+  let (result, bindings) := (bindingArgsAt (L3.FullArguments.bound sc.p + 1) sc r b).run (← get).bindings
   modify fun s => { s with bindings }
   return result.bind (bindingMemberArg b j)
 
@@ -976,10 +978,6 @@ def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
     | _ => []
   nominal ++ calls
 
-/-- Whether a type argument is closed: no type parameter of the caller
-occurs in it at any depth. -/
-def Ty.closed (t : Ty) : Bool := t.paramsIn.isEmpty
-
 -- spec FN-6 d6536124b7de98df
 -- spec FN-6 1a4b61b2ae3d5769
 -- spec FN-6 1b046819f7be569b
@@ -1011,32 +1009,28 @@ def EdgeArg.text : EdgeArg → String
   | .c a => a.text
   | .fn q _ _ => s!"fn {q.text}"
 
-/-- The templates a template reaches through edges within `fuel` steps. -/
-def reachNodes (edges : InstNode → List Edge) : Nat → List InstNode → List InstNode
-  | 0, seen => seen
-  | fuel + 1, seen =>
-    let new := (seen.flatMap fun n => (edges n).map (·.dst)).filter (!seen.contains ·)
-    if new.isEmpty then seen else reachNodes edges fuel (seen ++ new)
-
 -- spec FN-6 2b19aadefcab17d0
 -- spec FN-6 549124de5248f861
 -- spec FN-6 0888c86fc6517fec
 -- spec FN-6 52b576ad75051afe
 -- spec FN-6 22b538a12d51fbbc
 -- spec FN-6 9467d5c464795320
-/-- FN-6 over a program's templates: within every recursive component, each
-argument an edge supplies is admitted at its position, so no recursion
-forms ever more instances; another is rejected at the call or the type that
-supplies it, payload the cycle and the changed argument. -/
-def fn6Faults (nodes : List (InstNode × List Edge)) : List Staged :=
-  let edges (n : InstNode) : List Edge := ((nodes.lookup n)).getD []
-  let fuel := nodes.length + 1
-  nodes.flatMap fun (n, es) =>
+/-- FN-6 checks each edge with a return path whose source `owned` keeps;
+the whole graph supplies the paths back. Start the breadth-first
+walk at this edge's destination so its witness includes the offending
+edge. A shortest return visits each template at most once. Prepending
+the source closes the cycle, including for a self-edge. -/
+def fn6Faults (owned : InstNode → Bool) (nodes : List (InstNode × List Edge)) : List Staged :=
+  let deps (n : InstNode) := ((nodes.lookup n).getD []).map (·.dst)
+  (nodes.filter fun x => owned x.1).flatMap fun (n, es) =>
     es.flatMap fun e =>
-      if (reachNodes edges fuel [e.dst]).contains n then
+      match bindingCycle deps n (nodes.length + 1) [[e.dst]] [e.dst] with
+      | none => []
+      | some path =>
+        let cycle := (n :: path).map DeclRef.text
         e.positioned.filterMap fun (k, a) =>
           if a.admitted k then none
-          else some (Modules.Stage.semantic, plainRej "FN-6" e.site [n.text, e.dst.text, a.text])
-      else []
+          else some (Modules.Stage.semantic,
+            { plainRej "FN-6" e.site (cycle ++ [a.text]) with repair := some (reprStr Repair.given) })
 
 end Kernel

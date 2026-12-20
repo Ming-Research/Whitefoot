@@ -116,10 +116,14 @@ completion criterion were refused.
   `lib/std/collections/hash_map/`, paired base/candidate/twin rounds over
   seven operations at three sizes, judged from distribution-free 95% intervals
   once the twin resolves each cell, plus deterministic memory cells and the
-  candidate's scan hold times. Its seconds per operation are the measurement
-  `hash-map-bench` of `wf-agents.toml` (`measure/hash-map-bench`), run by the
-  engine on the NUC; the memory and hold cells run from a temporary workflow.
-  Never a gate. No result is recorded yet.
+  candidate's scan hold times, and a removal tail that drains a map timing
+  each removal. Its seconds per operation and the removal tail's 99th
+  percentile and longest removal are the measurement `hash-map-bench` of
+  `wf-agents.toml` (`measure/hash-map-bench`), run by the engine on the NUC;
+  the memory and hold cells and the time of each shrinking removal run from a
+  temporary workflow. Never a gate. Its results are recorded by the
+  investigations that ran it, such as
+  [hash-shrink](../investigations/hash-shrink/DESIGN.md#measurement).
 - `par-default/` — the stage-3 acceptance tools for demand splitting in default
   `--par`: `accept.py` (the arm matrix, the oracles, the reducers and the
   registered rules, over a prototype runner it extracts) and `identity.py`

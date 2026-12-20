@@ -13,7 +13,7 @@ open Modules (BoundUnit ModId FileId RecordView DeclView AliasView AliasResult D
 
 variable {q : Modules.Program} {m : ModId}
 
-private theorem lookupRecord (rs : List (FileId × RecordView)) (f : FileId) :
+theorem lookupRecord (rs : List (FileId × RecordView)) (f : FileId) :
     (rs.map fun (k, r) => (k, r.untyped)).lookup f = (rs.lookup f).map RecordView.untyped := by
   induction rs with
   | nil => rfl
@@ -195,7 +195,7 @@ private theorem inventory (p : Modules.Program) (n : ModId) :
   have all : ((p.untyped.recordsOf n).flatMap fun f => (p.untyped.view f).decls.map (f, ·)) =
       ((p.recordsOf n).flatMap fun f => (p.view f).decls.map (f, ·)).map erase := by
     simp only [records, view, decls, List.map_flatMap, List.map_map, Function.comp_def, erase]
-  unfold Modules.inventory
+  unfold Modules.inventory moduleDecls
   simp only [all, List.filter_map, List.any_map, Function.comp_def, erase, DeclView.untyped]
   <;> rfl
 
@@ -416,5 +416,79 @@ theorem checkedPaths (access : Modules.mod5 q m = []) (prefixes : Modules.mod10S
     List.mem_filter.mpr ⟨present, by change (a.root == .std) = true; rw [std]; rfl⟩
   rw [prefixes f hf] at bad
   contradiction
+
+/-! ## Signature correspondence
+
+MOD-15 resolves paths in the two records separately. Removing derived
+fields preserves the target text, including for aliases of variants. -/
+
+private theorem resolve (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
+    (dom : Domain) (name : String) :
+    Modules.resolveName pr p.untyped n f dom name =
+      (Modules.resolveName pr p n f dom name).map eraseTarget := by
+  have found :
+      (Modules.visibleDecls p.untyped n f).find? (fun d => d.name == name && d.kind.domain == dom) =
+        ((Modules.visibleDecls p n f).find? (fun d => d.name == name && d.kind.domain == dom)).map
+          DeclView.untyped := by rw [visible, List.find?_map]; rfl
+  simp only [Modules.resolveName, view, aliases, found, target]
+  split
+  next a _ =>
+    cases Modules.aliasTarget p n f a <;> simp only [eraseAlias, domains] <;>
+      first | rfl | split <;> rfl
+  · cases (Modules.visibleDecls p n f).find? (fun d => d.name == name && d.kind.domain == dom) with
+    | some => rfl
+    | none => simp only [Option.map_none]; split <;> rfl
+
+private theorem resolvedPath (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId)
+    (dom : Domain) (a : Modules.Path) :
+    Modules.resolvePath pr p.untyped n f dom a =
+      (Modules.resolvePath pr p n f dom a).map eraseTarget := by
+  simp only [Modules.resolvePath, resolve, prefixEq, lookup,
+    show ∀ dst, p.untyped.mayName n dst = p.mayName n dst from fun _ => rfl]
+  split
+  · rfl
+  split
+  next dst _ =>
+    try dsimp only
+    split
+    · cases Modules.lookupIn p n f dst (a.comps.getLast?.getD "") dom <;> rfl
+    · rfl
+  · rfl
+
+private theorem identities (pr : Modules.Params) (p : Modules.Program) (n : ModId) (f : FileId) :
+    Modules.identity pr p.untyped n f = Modules.identity pr p n f := by
+  funext a
+  have first (ds : List Domain) :
+      (ds.findSome? fun dom => Modules.resolvePath pr p.untyped n f dom a) =
+      (ds.findSome? fun dom => Modules.resolvePath pr p n f dom a).map eraseTarget := by
+    induction ds with
+    | nil => rfl
+    | cons d ds ih =>
+      rw [List.findSome?_cons, List.findSome?_cons, resolvedPath]
+      cases Modules.resolvePath pr p n f d a <;> first | rfl | exact ih
+  unfold Modules.identity
+  rw [first]
+  cases [Domain.typeName, .callable, .value].findSome? (fun dom => Modules.resolvePath pr p n f dom a) with
+  | none => rfl
+  | some t => cases t <;> rfl
+
+theorem mod15 (pr : Modules.Params) (p : Modules.Program) (n : ModId) :
+    Modules.mod15 pr p.untyped n = Modules.mod15 pr p n := by
+  let bodies (q : Modules.Program) := (q.implRecords n).flatMap fun f =>
+    ((q.view f).decls.filter fun d => d.kind == .func && d.body).map (f, ·)
+  let erase := fun x : FileId × DeclView => (x.1, x.2.untyped)
+  have defs : bodies p.untyped = (bodies p).map erase := by
+    simp only [bodies, show p.untyped.implRecords n = p.implRecords n from rfl, view, decls,
+      List.filter_map, List.map_flatMap, List.map_map, Function.comp_def, erase, DeclView.untyped]
+  unfold bodies at defs
+  simp only [Modules.mod15, show p.untyped.isBundleModule n = p.isBundleModule n from rfl, defs]
+  split
+  · rfl
+  simp only [view, decls, List.filter_map, List.flatMap_map, Function.comp_def, identities,
+    erase, DeclView.untyped]
+  congr 1
+  funext d
+  cases (bodies p).filter (·.2.name == d.name) <;>
+    simp only [List.map_cons, List.map_nil, List.map_map, Function.comp_def] <;> rfl
 
 end Kernel.ReportModules

@@ -199,11 +199,16 @@ private theorem growsMatch {cx i scope e arms} : Grows (matchTy cx i scope e arm
   unfold matchTy
   repeat' first | with_reducible exact growsExpr | grow_step
 
-private theorem growsDestr {cx i scope site q bare binds rest src} :
-    Grows (destrTy cx i scope site q bare binds rest src) := by
+private theorem growsOperand {id site actual} : Grows (destructureOperand id site actual) := by
+  unfold destructureOperand
+  repeat' grow_step
+
+private theorem growsDestr {cx i scope site q binds rest src} :
+    Grows (destrTy cx i scope site q binds rest src) := by
   unfold destrTy
   repeat' first
     | with_reducible exact growsPlace
+    | with_reducible exact growsOperand
     | grow_step
 
 set_option maxHeartbeats 1000000 in
@@ -241,17 +246,19 @@ private theorem staged_header_prefix (sc : NameScope) (inv : Inventory) :
 
 /-! ## What a computation returns, and what an empty rejection list implies -/
 
-private structure Returns (m : TM α) (P : α → Prop) : Prop where
+/-- A property of typing's return value for every initial state.
+Used for both binder identity and the domain of binder types. -/
+structure Returns (m : TM α) (P : α → Prop) : Prop where
   run : ∀ s, P (m.run s).1
 
-private theorem returnsPure {x : α} {P : α → Prop} (h : P x) :
+theorem returnsPure {x : α} {P : α → Prop} (h : P x) :
     Returns (pure x) P := ⟨fun _ => h⟩
 
-private theorem returnsBind {m : TM α} {f : α → TM β} {P : α → Prop} {Q : β → Prop}
+theorem returnsBind {m : TM α} {f : α → TM β} {P : α → Prop} {Q : β → Prop}
     (h : Returns m P) (k : ∀ a, P a → Returns (f a) Q) : Returns (m >>= f) Q :=
   ⟨fun s => (k _ (h.run s)).run (m.run s).2⟩
 
-private theorem returnsAfter {m : TM α} {f : α → TM β} {Q : β → Prop}
+theorem returnsAfter {m : TM α} {f : α → TM β} {Q : β → Prop}
     (k : ∀ a, Returns (f a) Q) : Returns (m >>= f) Q :=
   ⟨fun s => (k (m.run s).1).run (m.run s).2⟩
 
@@ -322,11 +329,11 @@ private theorem cleanEmit {st r} : Clean (emit st r) False := by
 private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
     {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
-    Clean (forIn (type8Faults cx.inv (some (if fl.payload then "payload field" else "field")) fl.site t ++
-        instantiationFaults cx.inv cx.bounds fl.site t) b f) (noPlaceForms cx.inv t = []) := by
+    Clean (forIn (type8Faults cx.inv (some (if fl.payload then "payload field" else "field"))
+        fl.site t) b f) (noPlaceForms cx.inv t = []) := by
   constructor
   intro s empty
-  have eq := (List.append_eq_nil_iff.mp ((cleanEmitLoop g reject).run s empty)).1
+  have eq := (cleanEmitLoop g reject).run s empty
   cases t with
   | named d ts cs =>
     by_cases h : (rowOf cx.inv (.named d ts cs)).placement == .noPlace
@@ -370,6 +377,42 @@ private theorem cleanHeader (cx : TCtx) :
         exact cleanLeft cleanEmit (fun _ => growsPure _)
   · repeat' first | with_reducible exact growsElab | grow_step
 
+/-! ## A field's failed lookup is reported -/
+
+private def FieldElab (cx : TCtx) (fl : FieldView) : Prop :=
+  ∀ r, elabTy cx.sc none fl.site fl.ty ≠ .error (some r)
+
+private theorem cleanWeaken {m : TM α} {P : Prop} (h : Clean m False) : Clean m P :=
+  ⟨fun s empty => (h.run s empty).elim⟩
+
+set_option maxHeartbeats 800000 in
+/-- The field loop emits every rejection a field's elaboration gives, so a
+clean header leaves only a success or a failure without a report. -/
+private theorem cleanHeaderElab (cx : TCtx) :
+    Clean (headerFaults cx) (∀ fl ∈ cx.sc.d.fields, FieldElab cx fl) := by
+  unfold headerFaults
+  refine cleanRight fun _ => cleanRight fun _ => cleanLeft ?_ (fun _ => ?_)
+  · refine cleanLoop (P := FieldElab cx) ?_ ?_ ?_
+    · intro fl b
+      repeat' first | with_reducible exact growsElab | grow_step
+    · intro fl b
+      repeat' first
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible exact returnsPure ⟨_, rfl⟩
+        | dsimp only
+        | split
+    · intro fl b
+      cases h : elabTy cx.sc none fl.site fl.ty with
+      | ok t => exact ⟨fun _ _ r e => by rw [h] at e; cases e⟩
+      | error e =>
+        cases e with
+        | none => exact ⟨fun _ _ r e => by rw [h] at e; cases e⟩
+        | some r =>
+          simp only [TCtx.elab, h, bind_assoc]
+          refine cleanWeaken (cleanLeft cleanEmit (fun _ => ?_))
+          repeat' first | with_reducible exact growsElab | grow_step
+  · repeat' first | with_reducible exact growsElab | grow_step
+
 /-! ## TYPE-8 at all argument depths -/
 
 mutual
@@ -409,6 +452,15 @@ theorem noReferenceStored : NoReferenceStored := by
   obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
   have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
   exact noRun inv t ((cleanHeader (TCtx.of sc inv)).run {} h fl mem t ok)
+
+/-- A declaration with no typing report elaborates none of its fields to a
+reported failure. -/
+theorem fieldElabReported (sc : NameScope) (inv : Inventory) (clean : (typeDecl sc inv).1 = []) :
+    ∀ fl ∈ sc.d.fields, ∀ r, elabTy sc none fl.site fl.ty ≠ .error (some r) := by
+  intro fl mem
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  exact (cleanHeaderElab (TCtx.of sc inv)).run {} h fl mem
 
 namespace TypingState
 
@@ -627,8 +679,8 @@ private theorem filteredKeys {i : Nat} {scope : List Nat} {bs : Binds}
       exact List.Sublist.cons_cons _ ih
 
 set_option maxHeartbeats 500000 in
-private theorem destrKeys {cx i scope site q bare bs rest src} :
-    Returns (destrTy cx i scope site q bare bs rest src)
+private theorem destrKeys {cx i scope site q bs rest src} :
+    Returns (destrTy cx i scope site q bs rest src)
       (fun ls => List.Sublist (ls.map Prod.fst) (fieldKeys i scope bs)) := by
   unfold destrTy
   repeat' first
@@ -642,11 +694,11 @@ private theorem destrKeys {cx i scope site q bare bs rest src} :
   obtain ⟨field, _, rfl⟩ := Option.map_eq_some_iff.mp eq
   rfl
 
-private abbrev Next (P : β → Prop) : ForInStep β → Prop
+abbrev Next (P : β → Prop) : ForInStep β → Prop
   | .yield y => P y
   | .done _ => False
 
-private theorem returnsYield {m : TM β} {P : β → Prop} (h : Returns m P) :
+theorem returnsYield {m : TM β} {P : β → Prop} (h : Returns m P) :
     Returns (m >>= fun y => pure (ForInStep.yield y)) (Next P) :=
   returnsBind h fun _ hy => returnsPure hy
 

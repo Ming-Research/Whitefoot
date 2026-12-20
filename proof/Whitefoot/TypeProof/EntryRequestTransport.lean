@@ -164,7 +164,7 @@ private theorem constantsEq (sc : NameScope) :
   rw [List.map_filterMap]
   congr 1
   funext pl
-  simp only [lookupEq, scProgram, scL3, show (inScope [] sc).pr = sc.pr from rfl, inventoryScopeEq]
+  simp only [lookupEq, constantScope, scProgram, scL3, scPr, inventoryScopeEq]
   split <;> simp only [Option.map_map, Function.comp_def, Option.map_none]
 
 include hr
@@ -208,7 +208,8 @@ private theorem demandsEq (hu : (withEntries p []).unitModules = p.unitModules) 
     demands pr l3 (withEntries p []) s a =
       (demands pr l3 p s a).map (NominalDemand.inProgram (withEntries p [])) := by
   have hn : (withEntries p []).nominals = p.nominals := by
-    simp only [Modules.Program.nominals, hu, (sameData p []).recordsOfEq, viewEq]
+    simp only [Modules.Program.nominals, nominalsFrom, moduleDecls, hu,
+      (sameData p []).recordsOfEq, viewEq]
   rw [demands, demands, List.map_flatMap]
   congr 1
   funext b

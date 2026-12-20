@@ -67,6 +67,12 @@ paths = [
 # integrity").
 expected = ["tests/conformance/manifest.jsonl"]
 
+# The batch manifest input for the workflows in [ci.fast] and [ci.full].
+# The engine checks a lot's last commit before merging its works together.
+# `lot_most` in [pull_request] sets the maximum size.
+[ci]
+lot_input = "batch_manifest"
+
 # The workflows the engine runs by hand on main's file, giving the commit to
 # run on and a value only its request knows. Each reports what became of every
 # test, and of every job that runs no test, as JUnit XML in the artifact
@@ -96,10 +102,12 @@ too_long = "25m"
 [ci.full]
 # Every check a merge needs (AGENTS.md, "Branch and main boundary" and
 # "Checks"): the gate, the I/O hosts and the sanitizers, which the full check
-# by hand runs; the I/O hosts, the sanitizers, the Lean model and the
-# concurrent map's sanitizers, each of which checks only where the change
-# touches its paths; and the change log of the specification. The engine starts
-# them together on the commit to merge and can repeat a run when needed.
+# by hand runs on the exact candidate. The gate selects its groups from the
+# change's paths; the I/O hosts, the sanitizers, the Lean model and the
+# concurrent map's sanitizers each check only where the change touches their
+# paths; and design readiness checks the change log of the specification. The
+# engine starts them together on the commit to merge and can repeat a run when
+# needed.
 workflows = [
   "gate.yml",
   "io-hosts.yml",
@@ -118,12 +126,19 @@ test_stop_input = ""
 # How long one of the workflows may take, its wait for a runner included. Its
 # longest job, on Windows or under a sanitizer, may take 30 minutes.
 too_long = "1h"
+# After a lot's check passes, the engine publishes a check run named
+# `wf-agents check` on the lot's last commit. On a push to main, Gate, I/O hosts
+# and sanitizers reuse the results when `.github/lot-check.py` verifies the
+# record. The proof workflow still runs on main pushes that match its path
+# filter. Set this to false to recognize engine merges by shape (see `lot_most`).
+publish_runs = true
 
-# The workflow the engine starts once a week: the I/O hosts and the sanitizers
-# on main's head (`.github/workflows/weekly.yml`), which checks what the push to
-# main of an engine merge no longer does, because the engine checked that
-# commit by hand before it merged it: the I/O hosts and the sanitizers where
-# the merged change touched no path they read. It judges no stage's time
+# The workflow the engine starts once a week: the gate, the I/O hosts and the
+# sanitizers on main's head (`.github/workflows/weekly.yml`), which checks what
+# the push to main of an engine merge no longer does, because the engine
+# checked that commit by hand before it merged it: the gate's groups and the
+# I/O hosts and the sanitizers where the merged change touched no path they
+# read. The gate runs every group on Linux there. It judges no stage's time
 # budget: the engine does, before a merge, from the files of seconds and
 # budgets that each job uploads. The engine starts it when its latest run on
 # main began a week ago (`start_every`), and reads its runs on main, so no
@@ -221,7 +236,7 @@ file = "measurement.csv"
 metrics = { wall = "s" }
 
 [ci.measure.hash-map-bench]
-about = """single-thread seconds per operation of the hash map's cells (`OPERATION-SIZE`), the candidate's compiler building the candidate's benchmark over each side's `lib/std/collections/hash_map` (`measure/hash-map-bench`); `arguments`: `sizes=1000,10000,1000000`"""
+about = """single-thread seconds per operation of the hash map's cells (`OPERATION-SIZE`), and the 99th percentile and the longest seconds of one removal while a map of 10,000 or 1,000,000 pairs drains to empty (`drain-p99-SIZE`, `drain-max-SIZE`), the candidate's compiler building the candidate's programs over each side's `lib/std/collections/hash_map` (`measure/hash-map-bench`); `arguments`: `sizes=1000,10000,1000000`, the cells' sizes"""
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
@@ -288,7 +303,7 @@ file = "measurement.csv"
 metrics = { rps = "requests/s", us_per_request = "us" }
 
 [ci.measure.firn-build]
-about = """seconds the compiler takes to build, check and rebuild a Whitefoot program, by each side's own compiler on the same source: the piece is a scenario, `cold-build` (the whole program from nothing, which a request must name), `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`, `edit-doc-body` or `edit-function-body` (a rebuild after an edit of a constant, of an interface record's doc, of a function's doc, of the body of a function called from many places); `wall` is the compiler process's seconds, and `front_end`, `split`, `clang` and `link` those its `--report` gives of a build (0 for `cold-check`, which has no parts); a rebuild starts from the cache a build from nothing left, kept on the machine for the compiler, program and commit (`measure/firn-build`); `arguments`: `program=firn-test` (the default: Firn's `firn-test` at the commit `.github/measure-programs.pin` names), `halo-e2e`, `fragments=module|function`, `scenarios=a,b` (the default is `cold-check`; a request whose slices together pass `too_long`, 55 minutes, is cancelled and leaves nothing, so name the others one to a request; a scenario runs 18 times in the first slice, whose job took on the NUC, in minutes: `cold-check` 15 with the compilers kept and 18 with both built, `edit-function-body` 34 with both compilers and the kept builds built and about 27 with them kept (an estimate), and `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `cold-build` have not been timed), `cpus=1|4` (the CPUs 0 to 3, the default, or one CPU)"""
+about = """seconds the compiler takes to build, check and rebuild a Whitefoot program, by each side's own compiler on the same source: the piece is a scenario, `cold-build` (the whole program from nothing, which a request must name), `cold-check`, `none` (a rebuild with no edit), `edit-line`, `edit-doc-interface`, `edit-doc-body` or `edit-function-body` (a rebuild after an edit of a constant, of an interface record's doc, of a function's doc, of the body of a function called from many places); `wall` is the compiler process's seconds, and `front_end`, `split`, `clang` and `link` those its `--report` gives of a build (0 for `cold-check`, which has no parts); a rebuild starts from the cache a build from nothing left, kept on the machine for the compiler, program and commit (`measure/firn-build`); `arguments`: `program=firn-test` (the default: Firn's `firn-test` at the commit `.github/measure-programs.pin` names), `halo-e2e`, `snowghost` (Snowghost's renderer, its `layout_oracle` entry, which has no edits, so only `cold-build`, `cold-check` and `none`), `fragments=module|function`, `scenarios=a,b` (the default is `cold-check`; a request whose slices together pass `too_long`, 55 minutes, is cancelled and leaves nothing, so name the others one to a request; a scenario runs 18 times in the first slice, whose job took on the NUC, in minutes: `cold-check` 15 with the compilers kept and 18 with both built, `edit-function-body` 34 with both compilers and the kept builds built and about 27 with them kept (an estimate), and `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `cold-build` have not been timed; for `snowghost`, `cold-check` 15 and `cold-build` 28 with the compilers kept), `cpus=1|4` (the CPUs 0 to 3, the default, or one CPU)"""
 workflow = "measure.yml"
 runners = ["nuc"]
 # The CPUs 0 to 3 unless the request says `cpus=1`.
@@ -307,7 +322,7 @@ file = "measurement.csv"
 metrics = { wall = "s", front_end = "s", split = "s", clang = "s", link = "s" }
 
 [ci.measure.firn-bytes]
-about = """bytes, not seconds, of what each side's compiler builds from a Whitefoot program; no timing, the numbers are the same in every round, so only the first slice's 6 rounds run, and they are reported, not told apart. The piece is `SCENARIO:QUANTITY` and the one metric is `bytes`; a scenario has only the quantities it has a comparison or a count for, so no piece reads 0 for a comparison that was not made. `cold-build:llvm_bytes`, `:program_bytes`, `:fragment_text` and `:cache_written` are the LLVM text of the whole program, the linked program, the fragment text handed to clang and the size of the files new in the cache of a build from nothing; `cold-build:llvm_differs` and `:program_differs` are how many places that LLVM text and that program differ from the base's, so 0 is byte-identical (the base's own are 0, and the twin's, whose compiler is the base's, are the compiler's own uncertainty); `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `edit-function-body` have `:fragment_text`, `:cache_written` and `:program_bytes` of a rebuild; `ten-builds:cache_bytes` and `:thinlto_bytes` are the size of the cache directory, and of what lies in its thinlto directories, after ten builds in a row (the compiler makes a thinlto directory only for a request with `fragments=`, so `:thinlto_bytes` is 0 for one without). The builds run in a process space of their own, where the compiler's process id is the same every time (`bwrap`, which the machine must have). `arguments`: `program=`, `fragments=` and `scenarios=` as for `firn-build`, which also takes `ten-builds` here (`measure/firn-bytes`); the default is all but `ten-builds`, which makes ten builds more in each side and is asked for by name; the whole of a request is its preparation, and a request whose slices together pass `too_long`, 1 hour, is cancelled and leaves nothing; the first slice's job took on the NUC, in minutes, 20 for the default with the candidate's compiler built, 46 for `scenarios=ten-builds` with the candidate's compiler built, and 13 for `scenarios=cold-build,edit-function-body` with the compilers kept"""
+about = """bytes, not seconds, of what each side's compiler builds from a Whitefoot program; no timing, the numbers are the same in every round, so only the first slice's 6 rounds run, and they are reported, not told apart. The piece is `SCENARIO:QUANTITY` and the one metric is `bytes`; a scenario has only the quantities it has a comparison or a count for, so no piece reads 0 for a comparison that was not made. `cold-build:llvm_bytes`, `:program_bytes`, `:fragment_text` and `:cache_written` are the LLVM text of the whole program, the linked program, the fragment text handed to clang and the size of the files new in the cache of a build from nothing; `cold-build:llvm_differs` and `:program_differs` are how many places that LLVM text and that program differ from the base's, so 0 is byte-identical (the base's own are 0, and the twin's, whose compiler is the base's, are the compiler's own uncertainty); `none`, `edit-line`, `edit-doc-interface`, `edit-doc-body` and `edit-function-body` have `:fragment_text`, `:cache_written` and `:program_bytes` of a rebuild; `ten-builds:cache_bytes` and `:thinlto_bytes` are the size of the cache directory, and of what lies in its thinlto directories, after ten builds in a row (the compiler makes a thinlto directory only for a request with `fragments=`, so `:thinlto_bytes` is 0 for one without). The builds run in a process space of their own, where the compiler's process id is the same every time (`bwrap`, which the machine must have). `arguments`: `program=`, `fragments=` and `scenarios=` as for `firn-build`, which also takes `ten-builds` here, and `program=snowghost` takes only `cold-build` and `none` (`measure/firn-bytes`); the default is all but `ten-builds`, which makes ten builds more in each side and is asked for by name; the whole of a request is its preparation, and a request whose slices together pass `too_long`, 1 hour, is cancelled and leaves nothing; the first slice's job took on the NUC, in minutes, 20 for the default with the candidate's compiler built, 46 for `scenarios=ten-builds` with the candidate's compiler built, and 13 for `scenarios=cold-build,edit-function-body` with the compilers kept, and 8 for `program=snowghost scenarios=cold-build` with the compilers kept"""
 workflow = "measure.yml"
 runners = ["nuc"]
 cores = 1
@@ -353,6 +368,13 @@ metrics = { wall = "s", build = "s", tests = "s", cpu = "s" }
 [pull_request]
 merge_method = "merge"
 delete_branch = false
+# The most works one lot holds. Set it to 1 or delete this line to check and
+# merge one work at a time in future lots. Repair any incorrect merge already
+# pushed to main separately. If the records themselves are wrong, also set
+# `publish_runs` of [ci.full] to false. If the engine cannot write the record
+# (for example, the GitHub App lacks Checks write permission), no lot merges.
+# Fix publication or have the owner merge the rollback outside the engine.
+lot_most = 2
 
 # The paths that govern the project's agents and checks, which the owner
 # changes: where a work's change touches one, the work says why, and the
