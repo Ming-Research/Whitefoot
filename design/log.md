@@ -16,6 +16,11 @@ Summary: For #766 the owner chose option 2 for tail-transfer-key-set. The draft 
 Nodes: language/soundness-proof
 
 Summary: For #766 the architect chose option 1 for both map-places and selection-dependencies on the owner's behalf. A lookup in an empty map needs a stable place without a write. The machine uses sparse entries so nested maps share the ordinary access and release rules. A reference carries its selecting key sets because two sets can select identical targets and only one may be written. These choices require rechecking the common store, release, handle count and reference proofs.
+## 2026-12-20 L4 states the two occupancy obligations of the shape at a row's end in parts
+
+Nodes: language/soundness-proof
+
+Summary: In #1518 the architect chose option 1 for the owner in state-origins version 1 and split version 2. The state-origins choice is the decision l4-separates-entry-state-from-local-statements, which reached main with #1517 together with the begin restriction of l4-atomic-entry-excludes-live-state-references. Decision l4-block-d-is-proved-in-thirty-two-parts is renamed l4-block-d-is-proved-in-thirty-five-parts: part 6c2 has four parts, the correction and the two occupancy statements first, then the two occupancy proofs and the composition at once, with one item recorded as replaced.
 ## 2026-12-19 an empty waiting-frame spare leaves the heap count
 
 Nodes: library/system-interface/memory-statistics
