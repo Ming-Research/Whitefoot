@@ -937,6 +937,12 @@ private theorem returned {env : Env} {t : Strand P} {f : Frame P} {fs : List (Fr
          · exact fun eq => (target.binding f.act "%spawn-result" eq).elim
          · trivial)
       | (cases move; exact Quiet.strand _ ⟨rest, owed⟩)
+      | (cases move
+         have q : Quiet o r m (m.lastReturn t.id f.act) := by
+           rcases Machine.lastReturn_cases m t.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+           · exact Quiet.refl m
+           · exact (Quiet.emit t.id (noEnds m f.act)).trans (Quiet.dropActivations target [f.act])
+         exact q.set _ ⟨rest, owed⟩)
   | cons g gs =>
     let b := m.emit t.id (activationEnd m f.act)
     have q : Quiet o r m (b.dropActivation f.act) :=

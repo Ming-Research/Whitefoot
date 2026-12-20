@@ -718,6 +718,10 @@ theorem Safe.control (h : Safe m) {st : Strand P} {env : Env} {f : Frame P} {fs 
         | (rename_i write; have saved := h.write write; cases he
            exact saved.install hw (by simp [Jobs, NoReceiver]))
         | (cases he; exact h.install hw hj)
+        | (cases he
+           rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+           · exact h.install hw hj
+           · exact hd.install hw hj)
     | cons g rest =>
       have pairs : (if !f.dests.isEmpty then (f.dests.map st.reached).zip (result.map Held.owned)
                     else []) = (f.dests.map st.reached).zip (result.map Held.owned) := by

@@ -203,6 +203,7 @@ theorem noRedirect_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env}
         | (cases h; exact hsame _ (by simp [Machine.emit_strands]))
         | (rename_i hw; have same := lifecycleWrite_strands hw; cases h; exact hset _ _ same hst)
         | (cases h; exact hset _ _ rfl hst)
+        | (cases h; exact hset _ _ (Machine.lastReturn_strands _ _ _) hst)
     | cons g rest =>
       simp only [applyControl] at h
       repeat' split at h

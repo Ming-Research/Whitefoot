@@ -1183,6 +1183,13 @@ private theorem returned {results : List Owned} (ok : Valid m) (id : Used m t.id
       | (cases step
          refine Keeps.control (Keeps.set (h.write ‹_›) _ ?_)
          exact ⟨id, fun _ mem => by cases mem⟩)
+      | (cases step
+         have last : Keeps m (m.lastReturn t.id f.act) := by
+           rcases Machine.lastReturn_cases m t.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+           · exact h
+           · exact (h.emit _ _).dropOne f.act
+         refine Keeps.control (Keeps.set last _ ?_)
+         exact ⟨id, fun _ mem => by cases mem⟩)
   | cons g gs =>
     simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at step
     repeat' (split at step <;> try (rename_i hc; simp at hc; done))

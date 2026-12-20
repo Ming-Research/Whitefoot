@@ -651,6 +651,14 @@ theorem controlMoves {env : Env} {m1 w : Machine P} {st : Strand P} {f : Frame P
         | (cases step
            exact ⟨Log.refl, finish rfl ⟨by simp, h.good.mode,
              fun p w hp => by simp [h.empty] at hp, h.good.result⟩⟩)
+        | (cases step
+           have last : Log (Fits b z st.reach) m1.trace (m1.lastReturn st.id f.act).trace := by
+             rcases Machine.lastReturn_cases m1 st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+             · exact Log.refl
+             · apply Log.drop
+               exact Log.emit (by rfl) _ _ (quiet (endQuiet _ _))
+           exact ⟨last.setStrand _, finish (Machine.lastReturn_strands _ _ _) ⟨by simp, h.good.mode,
+             fun p w hp => by simp [h.empty] at hp, h.good.result⟩⟩)
     | cons g rest =>
       simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at step
       generalize hw : writePairs _ _ _ _ = wr at step

@@ -1371,6 +1371,11 @@ theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P
       | (cases h; simpa only [Machine.emit_store] using refs)
       | (rename_i hw; cases h; simp only [setStrand_store]; exact Plain.lifecycle refs hw rfl)
       | (cases h; exact refs)
+      | (cases h
+         simp only [setStrand_store, Machine.lastReturn_store]
+         split
+         · exact refs
+         · exact refs.drop _)
   | cons g rest =>
     simp only [applyControl] at h
     repeat' split at h

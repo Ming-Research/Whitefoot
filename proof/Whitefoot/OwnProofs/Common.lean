@@ -406,6 +406,20 @@ theorem Machine.emit_store (m : Machine P) (s : StrandId) (ks : List EvKind) :
   unfold Machine.emit
   split <;> rfl
 
+/-- A last return changes no strand before the strand is marked completed. -/
+theorem Machine.lastReturn_strands (m : Machine P) (s : StrandId) (act : ActId) :
+    (m.lastReturn s act).strands = m.strands := by
+  rcases Machine.lastReturn_cases m s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  rw [Machine.dropActivation_strands, Machine.emit_strands]
+
+/-- A last return's store: the activation's bindings are gone where a
+self-tail transfer began it. -/
+theorem Machine.lastReturn_store (m : Machine P) (s : StrandId) (act : ActId) :
+    (m.lastReturn s act).store = if act = (s, 0) then m.store else m.store.dropActivation act := by
+  by_cases h : act = (s, 0)
+  · rw [Machine.lastReturn_first h, if_pos h]
+  · rw [Machine.lastReturn_replaced h, if_neg h, Machine.dropActivation_store, Machine.emit_store]
+
 /-- Counting the claims of one-word cells changes no store. -/
 theorem Machine.noteClaims_store : ∀ (accs : List Access) (m : Machine P),
     (m.noteClaims accs).store = m.store

@@ -814,7 +814,8 @@ theorem ret_strands {r : List Owned}
       | (rename_i hw; have same := lifecycleWrite_strands hw; cases h
          exact .inr (.inr (.inl ⟨rfl, by assumption, _, by rw [setStrand_strands, same]⟩)))
       | (cases h
-         refine .inr (.inl ⟨rfl, _, ?_, setStrand_strands _ _⟩)
+         rw [setStrand_strands, Machine.lastReturn_strands]
+         refine .inr (.inl ⟨rfl, _, ?_, rfl⟩)
          intro hv hx
          first
            | (cases hx; done)

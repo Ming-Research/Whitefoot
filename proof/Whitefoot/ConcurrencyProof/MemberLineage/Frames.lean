@@ -241,15 +241,15 @@ theorem Edit.complete (h : Sound m st) (res : Option Held)
 result kept. -/
 theorem Sound.completed (h : Sound m st) (g : Growth m n) (res : Option Held)
     (owned : ∀ v, res = some v → v.targets = none) :
-    Sound n { running st with completed := true, frames := [], result := res } := by
+    Sound n { Lineage.running st with completed := true, frames := [], result := res } := by
   refine ⟨g.reserved h.used, ⟨h.result.1, owned⟩, h.redirects, h.within, h.empty,
     ⟨by simp, by simp⟩, by simp, by simp, ?_, ?_, ?_, ?_⟩
-  all_goals simp [running, Queue]
+  all_goals simp [Lineage.running, Queue]
 
 /-- A last return completes the strand. Where a self-tail transfer began the
 running activation, the return ends it, as `Executing.pop` ends a callee's
 (`Machine.lastReturn`). -/
-theorem Executing.last {res : Option Held}
+theorem Executing.lastRet {res : Option Held}
     (r : Executing c env last m n u st f [] ctl)
     (owned : ∀ v, res = some v → v.targets = none)
     (eq : n = commit ((u.lastReturn st.id f.act).setStrand
@@ -369,9 +369,9 @@ theorem Executing.ret {results : List Owned}
       | (cases run; done)
       | exact False.elim (endedImpossible (r.turn.notEnded openEnd) run)
       | exact r.discardResult (by assumption) (by assumption) run
-      | exact r.last (firstOwned results) run
-      | exact r.last (firstOwnedIf _ results) run
-      | exact r.last (res := none) (fun _ h => by cases h) run
+      | exact r.lastRet (firstOwned results) run
+      | exact r.lastRet (firstOwnedIf _ results) run
+      | exact r.lastRet (res := none) (fun _ h => by cases h) run
   | cons g gs =>
     -- With a caller, the results go to the caller's destinations and the
     -- execution does not end.
