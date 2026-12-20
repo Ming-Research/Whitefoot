@@ -3076,8 +3076,10 @@ the extra check.
 
 The test of this work's `deeperShadow` puts an ordinary helper between
 the frame holding the passed state and the frame that begins. On
-`f5d34fea6` [proof run 50616048307](https://github.com/Ming-Research/Whitefoot/actions/runs/50616048307)
-and on `d767cfb6d` [proof run 50616050250](https://github.com/Ming-Research/Whitefoot/actions/runs/50616050250)
+`4417e3a47`, the test over main at `b67ce4cde`,
+[proof run 50616048307](https://github.com/Ming-Research/Whitefoot/actions/runs/50616048307)
+and on this branch's `d767cfb6d`
+[proof run 50616050250](https://github.com/Ming-Research/Whitefoot/actions/runs/50616050250)
 reported no realization finding at function 2's begin. The waiting
 helper's entry still selected the whole state. Its type changed from
 `u64` to `Ring<Shared>` after the row. `SuspendedFramesAgree` judges the
@@ -3104,6 +3106,23 @@ change only with the different declaration. Expect `statementsInTurn`
 to exit 0 without findings, and every earlier fixture and instance walk
 to keep its result. A finding in a lawful case or a failing walk rejects
 the trial.
+
+**Result.** Commit `cc12aab13` is off the branch. It holds the new
+fixtures over the earlier check. On that commit,
+[proof run 50619353238](https://github.com/Ming-Research/Whitefoot/actions/runs/50619353238)
+failed only at the four second begins. None of them had a realization
+finding, and their waiting types were as expected. The program premises
+and `statementsInTurn` passed there. On `174fc3082`, with the frames
+below judged,
+[proof run 50619353547](https://github.com/Ming-Research/Whitefoot/actions/runs/50619353547)
+passed all six stages. All four second begins failed realization only at
+function 2 node 0 as `atomic sources`. `statementsInTurn` exited 0
+without findings while the ended statement's binding still stored its
+reference. The earlier fixtures, `stateSourceInputs` with its sixth case,
+which isolates the frames below, and the instance walks kept their
+results. The wide build took 699.248 s against 235 s, so this run gives
+no marginal cost for the check. #1225 must derive the stack form of the
+premise from the full waiting rules.
 
 ### Block D's ownership after a row (#1013)
 
