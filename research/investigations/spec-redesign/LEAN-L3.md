@@ -757,8 +757,9 @@ module passed and MOD-15 produced zero reports. The [regression guards](https://
 failed in both directions. The written signature carried the marker,
 but normalization dropped it. FN-1 and WAIT-1 include it in the complete
 signature required by MOD-15. Normalization now keeps the marker separately
-from the effect row. The fixture checks the first difference at the
-definition and accepts both matching pairs.
+from the effect row. [The corrected model](https://github.com/Ming-Research/Whitefoot/actions/runs/50574529695/job/156053826661)
+reported `waits` at the definition in the interface correspondence stage
+in both directions and accepted both matching pairs.
 
 ### Reports inside unused binding entries
 

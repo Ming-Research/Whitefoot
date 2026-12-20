@@ -337,10 +337,13 @@ theorem scope_of_demand {a : Argument} {d : NominalDemand} (h : Demands pr l3 p 
   rw [h.2.1]
   exact scope_nominal hm hd kind
 
-private theorem program_source {d : Decl}
+/-- A program row keeps the identity and declaring record of the nominal
+from which it was elaborated. -/
+theorem program_entry {d : Decl}
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
-    DeclId.ofRef p.stdRoot (.decl m name) = .program m name ∧ m ∈ p.unitModules ∧
-      ∃ sc, ScopeOf pr l3 p (.decl m name) sc ∧ Nominal sc.d ∧ d = elaborate sc sc.d := by
+    DeclId.ofRef p.stdRoot (.decl m name) = .program m name ∧
+      ∃ file dv, (m, file, dv) ∈ p.nominals ∧ dv.name = name ∧
+        d = elaborate (NameScope.of pr l3 p m file dv) dv := by
   have mem := find_mem found
   rw [Inventory.ofProgram] at mem
   rcases List.mem_append.mp mem with fixed | own
@@ -349,7 +352,6 @@ private theorem program_source {d : Decl}
     have bad : false = true := List.all_eq_true.mp table _ fixed
     contradiction
   · obtain ⟨⟨n, file, decl⟩, hd, eq⟩ := List.mem_filterMap.mp own
-    obtain ⟨hm, source, kind⟩ := nominal_source.mp hd
     have ref : DeclId.ofRef p.stdRoot (.decl n decl.name) = .program n decl.name ∨
         ∃ s, DeclId.ofRef p.stdRoot (.decl n decl.name) = .host s := by
       simp only [DeclId.ofRef]
@@ -360,7 +362,15 @@ private theorem program_source {d : Decl}
         rfl
     dsimp only at eq
     rcases ref with h | ⟨_, h⟩ <;> rw [h] at eq <;> cases eq
-    exact ⟨h, hm, _, scope_nominal hm source kind, kind, rfl⟩
+    exact ⟨h, file, decl, hd, rfl, rfl⟩
+
+private theorem program_source {d : Decl}
+    (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
+    DeclId.ofRef p.stdRoot (.decl m name) = .program m name ∧ m ∈ p.unitModules ∧
+      ∃ sc, ScopeOf pr l3 p (.decl m name) sc ∧ Nominal sc.d ∧ d = elaborate sc sc.d := by
+  obtain ⟨ref, file, decl, hd, rfl, rfl⟩ := program_entry found
+  obtain ⟨hm, source, kind⟩ := nominal_source.mp hd
+  exact ⟨ref, hm, _, scope_nominal hm source kind, kind, rfl⟩
 
 private theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
     (nd : (ds.map Prod.fst).Nodup) (hd : (id, d) ∈ ds) (he : (id, e) ∈ ds) : d = e := by
