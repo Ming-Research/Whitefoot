@@ -883,7 +883,7 @@ OverlapStallHostHistory L14 proved overlapStallHostHistory
 OverlapStallLaterMemberRuns L14 proved overlapStallLaterMemberRuns
 
 # #1222 StateAnswers.lean: chapter 7's questions answered by part L8's states
-ProvesHoldsOfCover L8 open
+ProvesHoldsOfCover L8 proved provesHoldsOfCover
 
 # #1222 SecondCaseStatements.lean: the second whole program,
 # tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf
@@ -893,4 +893,4 @@ SecondCaseRequirementNeeded L14 open
 SecondCaseSafe L14 open
 SecondCaseEnds L14 open
 SecondCaseCovered L14 open
-SecondCaseOwnership L14 open
+SecondCaseOwnership L14 proved secondCaseOwnership

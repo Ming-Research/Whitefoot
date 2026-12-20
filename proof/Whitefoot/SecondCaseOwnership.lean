@@ -1,0 +1,106 @@
+import Whitefoot.SecondCaseStatements
+
+/-!
+# Ownership from covered arrivals
+
+An affirmative answer uses the state, the obligation and the named frame of
+one recorded prefix. The second program restricts these answers to its two
+subscripts. Its chapter 7 conclusions apply to any realization with these
+premises, in particular the lowering in the fixtures.
+-/
+
+namespace Kernel
+
+/-- Use the same prefix for coverage, local derivation and translation. -/
+theorem provesHoldsOfCover : ProvesHoldsOfCover := by
+  intro C P T _ _ _ σ r c env tc prog derives stAt nodeOf val pr fromState covered sound agree
+  intro m s strand f fn j running point q yes
+  obtain ⟨⟨prior, ex⟩, all⟩ := covered m s strand f running
+  have cov := all prior ex
+  cases ha : r.aligned nodeOf stAt m s f prior with
+  | none => rw [ha] at cov; exact False.elim cov
+  | some data =>
+    obtain ⟨k, i, st, a⟩ := data
+    rw [ha] at cov
+    have he := ha
+    unfold ArrivalReading.aligned at he
+    rw [point] at he
+    cases hs : stAt fn j with
+    | none => simp [hs] at he
+    | some state =>
+      cases hw : (arrivalRecords r.joinOf r.preds (fromStart (m :: prior)))[prior.length]? with
+      | none => simp [hs, hw] at he
+      | some w =>
+        cases hr : r.readAt w s f m with
+        | none => simp [hs, hw, hr] at he
+        | some arrival =>
+          simp [hs, hw, hr] at he
+          obtain ⟨hk, hi, hst, ha'⟩ := he
+          subst k i st a
+          have hd := fromState fn j q yes
+          unfold prOfStates at hd
+          rw [hs] at hd
+          cases hb : prog[fn]? with
+          | none => simp [hb] at hd
+          | some b =>
+            cases ho : q.toObligation b j state with
+            | none => simp [hb, ho] at hd
+            | some o =>
+              simp only [hb, ho] at hd
+              exact agree m s strand f running prior ex fn j state arrival ha b q o hb yes ho
+                (sound m s strand f running prior ex fn j state arrival ha b q o hb yes ho hd
+                  (ArrivalAt.models_of_covers cov))
+
+/-- The node filter only restricts the answers of the state derivation. -/
+theorem secondCase_fromState (fn j : Nat) (q : Query String) (yes : secondCasePr fn j q = true) :
+    prOfStates secondCaseDerives secondCaseProg secondCaseStateAt fn j q = true :=
+  (Bool.and_eq_true_iff.mp yes).2
+
+/-- Check all first-event places, so the selection premises also cover
+any additional index that an edit might introduce. -/
+private def selections : Bool :=
+  (List.range secondCaseProg.length).all fun fn =>
+    match secondCaseProg[fn]? with
+    | none => false
+    | some b => (List.range b.nodes.length).all fun j =>
+      match b.nodes[j]? with
+      | none => false
+      | some n => n.evs.head?.toList.all fun e => e.places.all fun p =>
+        boundedIn (secondCasePr fn j) p && variantsProved (secondCasePr fn j) p &&
+          stepsTyped secondCaseCells b p && !namesPart p
+
+private theorem selections_ok : selections = true := by decide +kernel
+
+private theorem selection_at {fn j : Nat} {b : Body String} {nd : Node String}
+    (hb : secondCaseProg[fn]? = some b) (hn : b.nodes[j]? = some nd)
+    {e : Ev String} (he : e ∈ nd.evs.head?.toList) {p : RPlace String} (hp : p ∈ e.places) :
+    boundedIn (secondCasePr fn j) p = true ∧ variantsProved (secondCasePr fn j) p = true ∧
+    stepsTyped secondCaseCells b p = true ∧ namesPart p = false := by
+  have h := selections_ok
+  unfold selections at h
+  have hf := List.all_eq_true.mp h fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
+  simp only [hb] at hf
+  have hj := List.all_eq_true.mp hf j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
+  simp only [hn] at hj
+  have checks := List.all_eq_true.mp (List.all_eq_true.mp hj e he) p hp
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at checks
+  exact ⟨checks.1.1.1, checks.1.1.2, checks.1.2, checks.2⟩
+
+/-- Apply the three chapter 7 statements at the frame that supplied the
+answers. The selection checks hold for this program independently of the
+other conjuncts of its acceptance judgment. -/
+theorem secondCaseOwnership : SecondCaseOwnership := by
+  intro C P _ _ c env nodeOf val _accepted holes live refs bridge real covered sound agree
+  intro m s st f fn j reach record clean running point
+  have answers := bridge C P String secondCaseStateSetting secondCaseReading c env secondCaseCells
+    secondCaseProg secondCaseDerives secondCaseStateAt nodeOf val secondCasePr
+    secondCase_fromState covered sound agree
+  let R := secondCaseRealized c env nodeOf val
+  have runs : R.runs m st f fn j :=
+    ⟨⟨real, answers, reach, record, clean, rfl⟩, ⟨s, running⟩, point⟩
+  refine ⟨?_, live C P String R m st f fn j runs, refs C P String R m st f fn j runs⟩
+  intro b nd hb hn e he p hp base t i hi
+  obtain ⟨bound, variants, typed, parts⟩ := selection_at hb hn he hp
+  exact holes C P String R m st f fn j runs b nd hb hn e he p hp base t i hi bound variants typed parts
+
+end Kernel

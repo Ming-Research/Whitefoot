@@ -163,6 +163,7 @@ import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance
 import Whitefoot.SecondCaseBodies
 import Whitefoot.SecondCaseStatements
+import Whitefoot.SecondCaseOwnership
 import Whitefoot.FirstCaseProbe
 import Whitefoot.FirstCaseProof.Tokens
 import Whitefoot.FirstCaseProof.Items
@@ -590,6 +591,8 @@ indexed accesses for chapter 8's OP-4 judgment. Part L8's states answer
 the questions at each node (`StateAnswers.lean`). `StateAcceptance.lean`
 checks requirements at chapter 9's calls. `SecondCaseStatements.lean`
 combines the judgments and states what the three readings are to meet.
+`SecondCaseOwnership.lean` proves the bridge from covered arrivals to
+ownership answers and applies chapter 7's statements to a realization.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
