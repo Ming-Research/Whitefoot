@@ -337,9 +337,10 @@ theorem Reading.suffix (reading : Reading e sc) (facts : Facts e)
   have atoms := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stmts stmt (Scope.ofIndexed pos))).1
   have valid : SourceRecord.literal text w = true :=
     List.all_eq_true.mp atoms _ (List.mem_flatMap.mpr ⟨expr, he, lit⟩)
-  have same : referentBody sc (some j) s w = w := by
+  have same : referentItems sc (some j) s w = [w] := by
     unfold SourceRecord.literal at valid
-    split at valid <;> first | rfl | contradiction
+    split at valid <;>
+      first | exact Scope.bare_referent reading.items written read | rfl | contradiction
   exact Scope.readOrdinary facts.expanded lookupUnique reading.checked reading.items written read same
     (facts.param reach (.inl body)) fun a item _ =>
       facts.argument reach body reading.items (.inr (.inl ⟨some j, w, written, item⟩))

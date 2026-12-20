@@ -338,6 +338,25 @@ private theorem cleanEmit {st r} : Clean (emit st r) False := by
   change s.staged ++ [(st, r)] = [] at h
   simp at h
 
+/-- A reference parameter exempts its outer form alone. -/
+theorem arguments_of_type8 {inv : Inventory} {pos : Option String} {site : Modules.Site} {t : Ty}
+    (eq : type8Faults inv pos site t = []) : argumentForms inv t = [] := by
+  unfold type8Faults at eq
+  exact List.map_eq_nil_iff.mp (List.append_eq_nil_iff.mp eq).2
+
+/-- A TYPE-8 check at a position with a placement requirement
+covers both the outer type and all of its type arguments. -/
+theorem placed_of_type8 {inv : Inventory} {pos : String} {site : Modules.Site} {t : Ty}
+    (eq : type8Faults inv (some pos) site t = []) : noPlaceForms inv t = [] := by
+  cases t with
+  | named d ts cs =>
+    by_cases h : (rowOf inv (.named d ts cs)).placement == .noPlace
+    · simp [type8Faults, type8Fault, h] at eq
+    · simpa [type8Faults, type8Fault, argumentForms, noPlaceForms, h] using eq
+  | run paged elem =>
+    cases paged <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
+  | _ => rfl
+
 private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
     {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
@@ -346,14 +365,7 @@ private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
   constructor
   intro s empty
   have eq := (cleanEmitLoop g reject).run s empty
-  cases t with
-  | named d ts cs =>
-    by_cases h : (rowOf cx.inv (.named d ts cs)).placement == .noPlace
-    · simp [type8Faults, type8Fault, h] at eq
-    · simpa [type8Faults, type8Fault, argumentForms, noPlaceForms, h] using eq
-  | run paged elem =>
-    cases paged <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
-  | _ => rfl
+  exact placed_of_type8 eq
 
 private def FieldOK (cx : TCtx) (fl : FieldView) : Prop :=
   ∀ ty, elabTy cx.sc none fl.site fl.ty = .ok ty → noPlaceForms cx.inv ty = []
@@ -450,6 +462,68 @@ theorem headerNoRun {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv
   have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
   exact (cleanOwnedHeader (TCtx.of sc inv)).run {} h x mem owned b u
 
+private def ParameterOK (cx : TCtx) (p : Modules.Param) : Prop :=
+  ∀ t, elabTy cx.sc none cx.sc.d.site p.ty = .ok t → argumentForms cx.inv t = []
+
+private theorem cleanParameter {cx : TCtx} {p : Modules.Param} {m : TM α}
+    (h : ∀ t, elabTy cx.sc none cx.sc.d.site p.ty = .ok t → Clean m (argumentForms cx.inv t = [])) :
+    Clean m (ParameterOK cx p) :=
+  ⟨fun s empty t ok => (h t ok).run s empty⟩
+
+private theorem cleanParameterRejections (cx : TCtx) (pos : Option String) (t : Ty)
+    {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
+    (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
+    Clean (forIn (type8Faults cx.inv pos cx.sc.d.site t) b f) (argumentForms cx.inv t = []) := by
+  constructor
+  intro s empty
+  exact arguments_of_type8 ((cleanEmitLoop g reject).run s empty)
+
+set_option maxHeartbeats 800000 in
+private theorem cleanParameters (cx : TCtx) :
+    Clean (headerFaults cx) (∀ p ∈ cx.sc.d.header.params, ParameterOK cx p) ∧
+    Clean (headerFaults cx) (∀ p ∈ cx.sc.d.header.results, ParameterOK cx p) := by
+  unfold headerFaults
+  refine ⟨cleanLeft ?_ (fun _ => by repeat' first | with_reducible exact growsElab | grow_step),
+    cleanRight fun _ => cleanLeft ?_ (fun _ => by
+      repeat' first | with_reducible exact growsElab | grow_step)⟩
+  all_goals
+    refine cleanLoop (P := ParameterOK cx) ?_ ?_ ?_
+    · intro p b
+      repeat' first | with_reducible exact growsElab | grow_step
+    · intro p b
+      repeat' first
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible exact returnsPure ⟨_, rfl⟩
+        | dsimp only
+        | split
+    · intro p b
+      refine cleanParameter fun ty ok => ?_
+      simp only [TCtx.elab, ok, pure_bind]
+      first
+      | refine cleanLeft (cleanParameterRejections cx _ ty ?_ ?_) (fun _ => growsPure _)
+      | refine cleanParameterRejections cx _ ty ?_ ?_
+      · intro r y
+        repeat' grow_step
+      · intro r y
+        exact cleanLeft cleanEmit (fun _ => growsPure _)
+
+theorem parameter_forms {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = [])
+    {p : Modules.Param} (mem : p ∈ sc.d.header.params ++ sc.d.header.results)
+    {t : Ty} (read : elabTy sc none sc.d.site p.ty = .ok t) : argumentForms inv t = [] := by
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  obtain ⟨params, results⟩ := cleanParameters (TCtx.of sc inv)
+  rcases List.mem_append.mp mem with hp | hp
+  · exact params.run {} h p hp t read
+  · exact results.run {} h p hp t read
+
+theorem field_forms {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = [])
+    {fl : FieldView} (mem : fl ∈ sc.d.fields) {t : Ty} (read : elabTy sc none fl.site fl.ty = .ok t) :
+    noPlaceForms inv t = [] := by
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  exact (cleanHeader (TCtx.of sc inv)).run {} h fl mem t read
+
 /-! ## A field's failed lookup is reported -/
 
 private def FieldElab (cx : TCtx) (fl : FieldView) : Prop :=
@@ -522,9 +596,7 @@ open TypingState
 
 theorem noReferenceStored : NoReferenceStored := by
   intro sc inv clean fl mem t ok
-  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
-  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
-  exact noRun inv t ((cleanHeader (TCtx.of sc inv)).run {} h fl mem t ok)
+  exact noRun inv t (field_forms clean mem ok)
 
 /-- A declaration with no typing report elaborates none of its fields to a
 reported failure. -/

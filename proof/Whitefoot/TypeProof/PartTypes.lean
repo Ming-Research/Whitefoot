@@ -13,13 +13,6 @@ namespace Kernel.L3
 
 variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {t u : Ty}
 
-theorem find_mem {d : Decl} (found : inv.find? id = some d) : (id, d) ∈ inv.decls := by
-  unfold Inventory.find? at found
-  obtain ⟨⟨i, decl⟩, get, rfl⟩ := Option.map_eq_some_iff.mp found
-  have e : i = id := by simpa using List.find?_some get
-  subst i
-  exact List.mem_of_find?_eq_some get
-
 namespace PartTypes
 
 private def Fields (p : PartsCell) : Prop := p = .fieldsOwned ∨ p = .payloadFieldsOwned
@@ -921,17 +914,17 @@ private theorem primitive {kw : String} (eq : primTy kw = some (.named id ts cs)
   split at e <;> cases e
 
 /-- A nominal field starts with a name of a target, and is not one of
-the two run spellings whose wrapper referentBody removes. -/
+the two run spellings whose wrapper referentItems removes. -/
 private theorem named_head {sc : NameScope} {s : Site} {w : TyW}
     (read : elabTy sc none s w = .ok (.named id ts cs)) :
     ∃ q k rest dst cls, w = .name q k :: rest ∧
-      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentBody sc none s w = w := by
+      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w] := by
   have arg : elabArgs sc none s false 1 w = .ok ([.ty (.named id ts cs)], []) := by
     unfold elabTy at read
     split at read <;> cases read
     assumption
   let P := ∃ q k rest dst cls, w = Modules.WTok.name q k :: rest ∧
-      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentBody sc none s w = w
+      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w]
   suffices ∀ binding : DeclRef → DeclView → ItemElab (List TArg),
       ((elabItems binding sc none s false (w.length + 1) 1 w).run []).map Prod.fst =
         .ok ([.ty (.named id ts cs)], []) → P by
@@ -971,13 +964,10 @@ private theorem named_head {sc : NameScope} {s : Site} {w : TyW}
       | «local» => cases out.1.1
       | target dst cls =>
         refine ⟨q, k, rest, dst, cls, rfl, e, ?_⟩
-        match k with
-        | 0 | _ + 2 => rfl
-        | 1 =>
-          rw [referentBody, e]
-          split <;> try rfl
-          have eq := out.1.1
-          simp_all [namedTy]
+        rw [referentItems, e]
+        split <;> try rfl
+        have eq := out.1.1
+        simp_all [namedTy]
 
 /-! ## Group names and type names -/
 
@@ -1089,7 +1079,7 @@ theorem ordinary_target {sc : NameScope}
 
 private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
     {sc : NameScope} {s : Site} {w : TyW} {ys : List Argument}
-    (exp : Expands sc none s [referentBody sc none s w] ys) :
+    (exp : Expands sc none s (referentItems sc none s w) ys) :
     (∀ us ds, ownedStepTys inv ((elabTy! sc none w).subst us ds) = []) ∨
     (∃ j, elabTy! sc none w = .param j) ∨ ∃ a ∈ ys, typePart a = some (elabTy! sc none w) := by
   unfold elabTy!
@@ -1148,7 +1138,7 @@ private theorem projected_fields (ea : ExpandedArguments) (lr : LookupByRoleOnly
     rw [prEq, l3Eq, pEq]
     exact formed.arguments
   have source : SourceFormat sc.p := by rw [pEq]; exact formed.source
-  obtain ⟨ys, hy⟩ := (checks.complete args source.shape).1 none x.site x.ty item
+  obtain ⟨ys, hy, _⟩ := (checks.complete args source.shape).1 none x.site x.ty item
   rw [eq]
   rcases read_field (inv := Inventory.ofProgram pr l3 p) ea lr hy with
     leaf | ⟨j, param⟩ | ⟨a, ha, part⟩

@@ -67,7 +67,7 @@ private theorem expansion {ws : List TyW} {xs : List Argument} (h : Expands sc p
 private theorem item {w : TyW} (v : InUnit u sc) (hw : Written sc.d w)
     (h : ItemAt sc pt s w a) : Covered u a := by
   obtain ⟨xs, he, ha⟩ := h
-  exact expansion he v (hw.referent sc pt s).single a ha
+  exact expansion he v (hw.referent sc pt s) a ha
 
 private theorem argument (v : InUnit u sc) (h : ArgumentUse sc s a) : Covered u a := by
   rcases h with member | ⟨pt, w, written, hi⟩ | ⟨id, xs, hc, rfl⟩
