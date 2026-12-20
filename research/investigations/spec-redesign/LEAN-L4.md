@@ -6147,12 +6147,15 @@ rejection. The take removes exactly one element, but a fact names a captured
 symbol and the model has no arithmetic on one, so it keeps no fact across the
 take. Each fixture now has a `split` form with the take in a row of its own and
 the capture at the next row's entry, where the facts describe the shortened
-window. The split forms keep every record, store, bound and realization
-check the one-row forms had, and the take's own row stays in place with its
-dynamic guards (`popCaptures`, `shortenedTemporary`) and the judgment's verdict
-that it is refused. What the split forms no longer exercise is a descriptor
-write inside the capture's own row that the checker accepts; an exchange before
-the formation, whose donor supplies the bound, is the accepted row of that kind.
+window. The split forms repeat each record, store, bound and realization
+check of the one-row forms. The page a tail call's argument names already
+selects the temporary's one slot before the call's step, where it selected two
+slots in the one-row form. The take's own row stays in place with its dynamic
+guards (`popCaptures`, `shortenedTemporary`) and a check of the judgment's
+verdict that it is refused. What the split forms no longer exercise is a
+descriptor write inside the capture's own row that the checker accepts; an
+exchange before the formation, whose donor supplies the bound, is the accepted
+row of that kind.
 
 ### Block B's corrections (#815)
 

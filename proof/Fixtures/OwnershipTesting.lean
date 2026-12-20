@@ -2072,7 +2072,7 @@ def popCaptures (L : Lowered) (split : Bool := false) : Option (List (List Place
   ([pageAfterPop false true, pageAfterPop true true, stalePageAfterPop true].map (bindingChecks 2))
   [some (true, true), some (true, true), some (false, true)]
 
-/-- The same captures in the take's own row are refused at the capture: the
+/- The same captures in the take's own row are refused at the capture: the
 bound the entry facts give describes y before the take. -/
 #eval expectEq "a page captured in the row of the take that shortens its base"
   ([pageAfterPop false, pageAfterPop true, stalePageAfterPop].map fun L =>
@@ -2271,7 +2271,9 @@ def tailPageAfterPop (split : Bool := false) : Lowered :=
 
 /-- The call at node `call` of the callee passes the page of the shortened p:
 its argument temporary holds just slot zero, whose length was `before` when the
-step began, and the transfer after it copies that page to s. -/
+step began, and the transfer after it copies that page to s. The page the
+argument names selects the temporary's slot before the step only where the take
+already shortened p. -/
 def shortenedTemporary (L : Lowered) (call before : Nat) : Bool := Id.run do
   let some (m, f, .ok store _ _) := stepAt L (1, call) | return false
   let some (.range base slots) := store.root? (.binding f.act (tempName "arg" 2)) | return false
@@ -2279,7 +2281,7 @@ def shortenedTemporary (L : Lowered) (call before : Nat) : Bool := Id.run do
   let some (.range q es) := passed.root? (.binding f.act "s") | return false
   return base == Place.binding ([], 0) "x" && wordAt m.store base Layout.len == some before &&
     wordAt store base Layout.len == some 1 && slots == [base.below [Layout.slots, 0]] &&
-    q == base && es == slots && exactArgument L (1, call) 2 == some (false, true)
+    q == base && es == slots && exactArgument L (1, call) 2 == some (before == 1, true)
 
 #guard shortenedTemporary (tailPageAfterPop true) 2 1 && premisesHold (tailPageAfterPop true)
 #guard realizesAtPoint (tailPageAfterPop true) (1, 3) == some true
