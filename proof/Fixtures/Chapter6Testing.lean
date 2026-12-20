@@ -98,6 +98,23 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
           fields := (Modules.indexed fields).map fun (i, (n, t)) =>
             { name := n, ty := t, site := cat (a + 6 + 3 * i) (a + 8 + 3 * i) } }
 
+-- TYPE-2 condition 4. P enters B → A → B. Its earlier field names B
+-- but lies outside the cycle. Starting at B repeats that report, while
+-- starting at A gives a different payload at the same site.
+#eval show IO Unit from do
+  let p := withMain [structOf "P" [("entry", tyN "B")] 10,
+                     structOf "A" [("b", tyN "B")] 30,
+                     structOf "B" [("a", tyN "A")] 50]
+  let faults := (moduleStaged fixtureParams l3Fixture p bundleModule).filter (·.2.rule == "TYPE-2")
+  let a := (DeclId.program bundleModule "A").text
+  let b := (DeclId.program bundleModule "B").text
+  let expected := fun names => condRej "TYPE-2" 4 (cat 36 38) names
+  let [(.semantic, x), (.semantic, y)] := faults
+    | throw (IO.userError s!"expected two distinct TYPE-2 reports, got {repr faults}")
+  unless x.repair.isSome && y.repair.isSome &&
+      { x with repair := none } == expected [b, a] && { y with repair := none } == expected [a, b] do
+    throw (IO.userError s!"expected B,A then A,B at A.b with repairs, got {repr faults}")
+
 -- A cycle through `Box`, whose cell is a pair, is no layout cycle.
 #guard accepted (withMain [structOf "S" [("next", tyN "Box" [tyN "S"])] 10])
 #guard accepted (withMain [structOf "S" [("next", tyN "Option" [tyN "Box" [tyN "S"]])] 10])

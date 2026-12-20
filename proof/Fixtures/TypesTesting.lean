@@ -33,6 +33,17 @@ def readFile : Ty := .named (.host "std::fs::ReadFile") [] []
 
 def fld (name : String) (ty : Ty) : Field := { name, ty }
 
+-- TYPE-2 and TYPE-12. Each inline form reads its element's layout
+-- even at zero capacity. The runtime forms have fixed ceiling pairs.
+-- Check layout alone, independently of where a value may be placed.
+#guard
+  let s := prog "S"
+  let cycle := fun t => decideLayoutCycle (Inventory.of [("S", { fields := [fld "items" t] })]) s
+  ["Array", "Slots", "Ring"].all fun name =>
+    let inlineTy := sized name s 0
+    cycle inlineTy == some [(inlineTy, some "items"), (s, none)] &&
+      (cycle (Ty.prelude name [s])).isNone
+
 /-! ## OP-9: the layout ceiling of a nested generic instance -/
 
 /-- `struct D1<T> { f: D2<D2<T>> }` to `struct D9<T> { f: D10<D10<T>> }`, and
