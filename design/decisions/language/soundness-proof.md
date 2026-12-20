@@ -107,6 +107,14 @@ The Lean source format proof composes item readers' local obligations over deriv
 Chapter 6 erases derived calls, types and access uses before judging each module, while chapter 5 checks access on the typed records.
 - rejected: an agent proposed proving each lookup, typing operation and check independent of the added results; the architect rejected it for the owner, because avoiding a pass over the records would require maintaining those proofs through every change to the readers.
 
+### decision lean-fn6-reports-share-argument-children
+Only the Lean model's FN-6 report prints the changed argument as a table with one row per distinct subterm and an ordered reference for each child position.
+- rejected: an agent proposed changing the default printing of every generic argument in Lean; the architect rejected it for the owner, because unrelated diagnostics and debugging output would change too.
+
+### decision lean-fn6-keeps-supplying-occurrences
+The Lean model's FN-6 graph keeps both the enclosing use and the supplying type or call on each dependency, with distinct sites for equal types written in different places.
+- rejected: an agent proposed looking up supplying types only when reporting an error; the architect rejected it for the owner, because the graph would lose separate occurrences and reporting would have to recover them and prove the correspondence again.
+
 ### decision lean-prelude-classes-follow-the-declarations
 L3 checks advertised prelude types against fixed declarations and Run, gives advertised values no class, and admits extra classes only for constructors and built-in bounds, variants of fixed enums.
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
@@ -399,6 +407,10 @@ The proof that one child replays on its starter's stack has six parts: the share
 ### decision ordered-replay-proof-has-seven-parts
 The ordered replay at a nested join has seven parts: the counterexample to the old comparison, six statements and their composition, then proofs of launch, paths, inputs, objects, segments, storage.
 - rejected: an agent proposed proving the whole ordered replay with the correction in one item; the architect rejected it for the owner, because the correction would reach main only with every proof, and a stalled part would hold up the others.
+
+### decision later-child-inputs-proof-has-five-parts
+A later child's ordinary inputs at a cut are proved in five parts: the statements and composition, then the child run's sources, its reference locality, agreement at launch and siblings apart.
+- rejected: an agent proposed proving all five parts in one item; the architect rejected it for the owner, because several thousand lines would be written in sequence, a stalled part would hold up the rest, and one review would carry them all.
 
 ### decision object-comparison-at-a-nested-join-has-five-parts
 The objects at a nested join have five parts: the replay's handed-on relation with the statements and composition, then proofs of lifetime facts, inputs at a cut, frozen values and private words.
