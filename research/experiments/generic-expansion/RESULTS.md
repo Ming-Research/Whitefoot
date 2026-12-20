@@ -460,7 +460,9 @@ The [replay](replay.sh) reads both slices again in CI. On a copy of
 the first slice's hash map trace it removes a closed nominal request
 whose target a reused field also names, clears the phase's event count
 and relabels one direct call as an operand request. The general request
-check, which every workload phase passes, must reject each change.
+check, which every workload phase passes, must reject each change. Both
+slices of the manual pilot at `87ffac54a`, runs `50615440965` and
+`50615875927`, passed this replay before timing.
 
 ## Model controls and refusal cost
 

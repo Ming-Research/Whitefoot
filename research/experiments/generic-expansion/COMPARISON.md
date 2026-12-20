@@ -482,4 +482,7 @@ first slice's hash map trace it requires the request check to reject a
 lost closed nominal request, a cleared event count and a direct call
 relabelled as an operand request. To repeat it, use the manual pilot at
 `87ffac54adabec6ca1546866da3cec687bff39f3` against
-`b67ce4cdeebfb1b8bdecc54762196d557600e15f`.
+`b67ce4cdeebfb1b8bdecc54762196d557600e15f`. The base preparation of
+both slices, [run 50615440965](https://github.com/Ming-Research/Whitefoot/actions/runs/50615440965/job/156181069919)
+and [run 50615875927](https://github.com/Ming-Research/Whitefoot/actions/runs/50615875927/job/156182449068),
+passed this replay. Their pilot rounds give no performance conclusion.
