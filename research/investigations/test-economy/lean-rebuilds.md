@@ -137,11 +137,11 @@ The key column gives the beginning of the source hash.
 
 | Job and checked commit | CPU | Key | Changed | Predicted | Built | Shared link (s) | Build (s) | Peak / cap (MiB) |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [50517971987](https://github.com/Ming-Research/Whitefoot/actions/runs/50517971987/job/155876834551) `027771bf5` | Xeon 6975P-C | `198a286c` | 19 | 351/624 | 368 | 0.206 | 444.10 | 6,891/13,653 |
-| [50519011550](https://github.com/Ming-Research/Whitefoot/actions/runs/50519011550/job/155880085166) `c008aa642` | Xeon 8370C | `90293593` | 30 | 341/625 | 348 | 0.260 | 667.15 | 8,814/13,934 |
+| [50517971987](https://github.com/Ming-Research/Whitefoot/actions/runs/50517971987/job/155876834551) `027771bf5` | Xeon 6975P-C | `198a286c` | 19 | 351/624 | 368 | 0.206 | 444.103 | 6,891/13,653 |
+| [50519011550](https://github.com/Ming-Research/Whitefoot/actions/runs/50519011550/job/155880085166) `c008aa642` | Xeon 8370C | `90293593` | 30 | 341/625 | 348 | 0.260 | 667.147 | 8,814/13,934 |
 
-These are separate from the EPYC 7763 comparison. The job logs round
-build seconds to two decimal places. The first and second jobs built
+These are separate from the EPYC 7763 comparison. Build milliseconds
+come from the engine's `timed_steps`. The first and second jobs built
 `Whitefoot.FirstCaseWalk` in 103 and 111 s respectively. Neither job
 isolates the cost of a particular change. The second job covers the
 `proof/` tree `75953bd821c64db4741ffb06ccadc8df1ec33415` at `1c1f22bd6`.
@@ -196,6 +196,12 @@ is 740.4155 s. Neither is a successful completion. The later midpoint
 of the two completed w766 builds is 1,192.752 s. For #1432 use actual
 exit-0 times for budgets and retain the stopped runs separately for
 deadline analysis.
+
+Restricting the same population to passing proof jobs gives a median
+of 673.700 s over 17 jobs before the limit changed (range 422.906 to
+824.089), 1,063.3475 s over two after the limit changed but before
+`206da0f98`, and 1,192.752 s over two after the boundary. Even among
+successes the old limit excludes long builds that now finish.
 
 Compare the source hashes by path (`git ls-tree -r`, current paths only)
 and propagate changes through the checked tree's reverse imports as above.
@@ -350,3 +356,109 @@ more than one and a maximum of 15 in one. Saving by commit on every
 success would permit 131 saves in that sample. The sequence of hits,
 evictions and thus broad builds would itself change under that policy.
 The count is not a prediction of storage consumed.
+
+### Completed steps of run 50559224534
+
+The engine cancelled the [workflow](https://github.com/Ming-Research/Whitefoot/actions/runs/50559224534)
+at 25 minutes, during a second cold build and a replay from main.
+Neither command has a result. The old work replay scheduled after main
+never started. The following steps at `e19624753` had already finished,
+including their checks of all six exits, swap, events and spare memory.
+
+The [layout job](https://github.com/Ming-Research/Whitefoot/actions/runs/50559224534/job/156005703416)
+combined the active, draft and fixture roots in one precompiled library,
+keeping the two model roots, all fixture submodules and the same direct
+imports as above. On four Xeon 8573C processors the cold build produced
+623 C objects and 613 module libraries, up by 95 and 134 respectively.
+The archived seed was 517,451,578 bytes against the control's 497,191,183.
+It took 9 s to pack and 4 s to upload. The build cap was 14,611,800,064 B.
+
+| Edit | Predicted / built | Fixtures | Walks | Build / budget (s) | Peak (B) | Spare (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cold | — / 624 | 113 | 7 | 1,012.36 / 235 | 10,568,749,056 | 3,855.75 |
+| Active theorem | 4 / 4 | 0 | 0 | 6.37 / 100 | 422,248,448 | 13,532.21 |
+| Draft theorem | 4 / 4 | 0 | 0 | 7.36 / 100 | 542,728,192 | 13,417.31 |
+| Draft definition | 4 / 7 | 0 | 0 | 10.80 / 100 | 1,535,356,928 | 12,470.67 |
+
+The cold six stages took 4.03, 1,012.36, 3.08, 4.83, 31.20 and 4.43 s.
+All four checks reproduced the control inventories and verdicts, with
+one more declaration in the respective model for each edit. The draft
+theorem's build fell from 221.27 to 7.36 s on the same CPU model. The
+definition still triggered a shared link. Beyond its four predicted
+modules it reached `Conformance`, `Runs` and `Syntax`. The price of
+precompiling both models includes this new edge to the active checker.
+The cold control was on a different CPU model.
+
+The [cache job](https://github.com/Ming-Research/Whitefoot/actions/runs/50559224534/job/156005703151)
+restored both the old work and exact main ancestor at the normal path,
+moving the first directory aside before the second restore. Those actions
+took 6 s for 417,599,725 B and 8 s for 502,846,307 B. Two independent
+restores in one job are possible. The source records come with the
+builds, so this comparison downloads both.
+
+On `b9c20cc8a6`, the same CPU model and processor count as the original
+EPYC 7763 job, the archive of the preceding successful `1d50f3d393` replay
+took 7 s to download. The 30 changed files predicted 351 of 644 modules.
+The build took 765.50 s, built 359 including all 119 fixtures and left
+5,683.40 MiB spare (peak 8,653,361,152 of 14,612,836,352 B). The original
+old work restore took 5.28 s from the start of the action to the matched
+key message, with 600 modules built in 1,159.558 s. The build difference
+of 394.06 s exceeds the preceding replay's 11 s packing and upload plus
+the 7 s download. The artifact transfer is a proxy for cache costs.
+With the completed products in place a repeat built zero modules in
+0.67 s and left 13,808.99 MiB spare. It still ran all six stages,
+including 37.96 s for the cases. Both checks reported the same 519
+statements, 258 proved, 261 open, and zero syntax differences on 3,446
+cases. A refresh can avoid much of this repeated work even when the
+classifier still calls the first restore wide.
+
+For comparison, W1178's [first](https://github.com/Ming-Research/Whitefoot/actions/runs/49800251079/job/153430248656)
+and [second](https://github.com/Ming-Research/Whitefoot/actions/runs/49803263540/job/153440667076)
+checks of the same proof tree each restored the old 444,914,218 B entry,
+predicted 245/568 and skipped saving. The builds took 384.255 and 396.452 s
+on Xeon 6975P-C. No work entry can help a new work's first check.
+[W1402](https://github.com/Ming-Research/Whitefoot/actions/runs/49828003879/job/153528106188)
+spent 10.17 s restoring the older main key `54073292…`, 385.64 s building,
+and 7.69 s saving its work copy, from the action starts to the key messages.
+The [merge check](https://github.com/Ming-Research/Whitefoot/actions/runs/49825127362/job/153518227462)
+had skipped saving. An engine check before merge does not publish main's
+cache. A change to fast work selection cannot make such an entry available.
+
+### Two changes close to the time boundary
+
+All five jobs below restored the same main key `f5af33e0…` and reported
+six changed sources. Compare the classifier's estimate with the count
+of distinct Lean modules on the `Built` lines. Each job passed, relinked
+`Whitefoot:shared` and built every one of the 113 fixture modules.
+
+| Work and run | CPU | Predicted / total | Built | Estimate / full (s) | Build (s) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [1352, 50557636251](https://github.com/Ming-Research/Whitefoot/actions/runs/50557636251/job/156000590811) | EPYC 9V45 | 98 / 626 | 123 | 229.019 / 696.430 | 236.41 |
+| [1352, 50558218241](https://github.com/Ming-Research/Whitefoot/actions/runs/50558218241/job/156002459649) | EPYC 7763 | 98 / 626 | 123 | 229.019 / 696.430 | 404.29 |
+| [1352, 50559050631](https://github.com/Ming-Research/Whitefoot/actions/runs/50559050631/job/156005143365) | EPYC 9V74 | 98 / 626 | 123 | 229.019 / 696.430 | 374.62 |
+| [1351, 50558770787](https://github.com/Ming-Research/Whitefoot/actions/runs/50558770787/job/156004232959) | Xeon 6975P-C | 99 / 627 | 124 | 229.450 / 696.861 | 300.786 |
+| [1351, 50559424319](https://github.com/Ming-Research/Whitefoot/actions/runs/50559424319/job/156006354237) | Xeon 6975P-C | 99 / 627 | 124 | 229.450 / 696.861 | 299.598 |
+
+In the last W1352 job, `SecondCaseWalk` took 8.4 s and the existing
+`OwnershipCounterexamples` and `OwnershipTargets` each took 62 s.
+The path from the draft root through `Lowering` and `OwnershipCases`
+reaches the former directly and the latter through `OwnershipProbes`.
+Neither needs this case's proofs. In the last W1351 job the two roots
+finished 240 s apart, with `Provisional` taking 3.4 s and `TypeInterface`
+27 s. That interval includes many concurrent jobs. Both works change
+`arrayFilledRow` in `SecondCase`, called by `Provisional`. That import
+must stay. The chapter 6 examples in `TypeInterface` need the type
+lemmas including `ScopeTypes`, not the second case.
+
+Replay the last commit of each work from separate copies of their common
+main parent `34717bfb1` with the combined layout. Update the direct imports
+in `MemberSteps` and `TypeInterface` for the new examples since `206da0f98`.
+Check actual fixture names, particularly the two ownership fixtures, the
+walks and the genuine dependency above. Keep the classifier and budget
+question with #1432.
+
+To fit the engine's 25 minutes, separate the interrupted main restore,
+the two real edits and the same-host definition comparison. For the
+remaining controlled cold and View measurements, run only the complement
+of an existing sample on its CPU model. Keep repeated matches to show
+variation and report any unmatched cases separately.
