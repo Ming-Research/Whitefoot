@@ -2102,4 +2102,40 @@ private def recursiveField : Program :=
     if r.rule == "FN-6" && r.site == cat 33 45 then return
   throw (IO.userError s!"FN-6 at P<Option<T>>: {repr v}")
 
+-- In Box<Result<P<Option<T>>, P<Option<T>>>> both occurrences supply
+-- a changed argument (FN-6, DIAG-1). Replacing the second with P<T>
+-- keeps its dependency but removes just its rejection.
+private def fieldOccurrences (both : Bool) : Program :=
+  let t := tyN "T"
+  let growing := tyN "P" [tyN "Option" [t]]
+  let other := if both then growing else tyN "P" [t]
+  let stop := if both then 69 else 61
+  let spans := [cat 29 (stop - 1), cat 33 (stop - 2), cat 40 52, cat 42 51, cat 49 50] ++
+    (if both then [cat 54 66, cat 56 65, cat 63 64] else [cat 54 58, cat 56 57])
+  let p : DeclView :=
+    { kind := .struct, name := "P", generic := true, site := cat 7 8
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "item", ty := t, site := cat 14 22 },
+        { name := "rest", ty := tyN "Box" [tyN "Result" [growing, other]], site := cat 23 stop }]
+      argumentSites := ((0, 0), { argument := cat 20 21 }) ::
+        (indexed spans).map fun (i, s) => ((1, i), { argument := s }) }
+  withMain [.decl p]
+
+private def checkFieldOccurrences (both : Bool) : IO Unit := do
+  let p := fieldOccurrences both
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
+  let edges := es.filter fun e => e.src == .decl bundleModule "P" && e.dst == e.src
+  let sites := edges.map fun e => (e.site, e.origin)
+  let reports := (Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filterMap
+    fun (_, r) => if r.rule == "FN-6" then some r.site else none
+  let parent := cat 23 (if both then 69 else 61)
+  let second := cat 54 (if both then 66 else 58)
+  unless sites.length == 2 && sites.contains (parent, cat 40 52) &&
+      sites.contains (parent, second) && reports.contains (cat 40 52) &&
+      reports.length == (if both then 2 else 1) && reports.contains second == both do
+    throw (IO.userError s!"FN-6 repeated types ({both}): edges {repr sites}, reports {repr reports}")
+
+#eval checkFieldOccurrences true
+#eval checkFieldOccurrences false
+
 end Kernel.Modules.Fixtures.Chapter6Testing
