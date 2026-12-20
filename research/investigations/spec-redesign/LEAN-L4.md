@@ -694,16 +694,12 @@ selects at the end, where no pending destination covers `q`:
   projection from `e`'s fit (`RowEntryTargetsFit`), with the two typed
   positions composed from the common root (`RowEntriesTyped`,
   `holderTyped`);
-- otherwise, outside the activation, every write of the row lies under a
-  reached `writes` entry (`writesUnderRow`, proved). `q` holds the value it
-  had on entry to the row, except under the outermost reached targets inside
-  it. On entry `q` fits. The holder's formation chain leads through
-  `RowPrefixBindings` to a reference valid on entry, whose selection fits
-  there (frame conjunct 6). The descriptor words a subscript reads lie under
-  no reached target, so `formationStep`'s bound holds on entry too. Each
-  reached target inside `q` fits at the end (`RowEntryTargetsFit`). One that
-  is a slot is counted filled by the words it had on entry, where it held a
-  value (frame conjunct 4). A constant is never written.
+- otherwise, for a binding of another activation, every write there lies
+  under a reached `writes` entry (`writesUnderRow`, proved). A constant is
+  never written. For object state the same coverage does not follow from
+  that theorem. Even the type at the root can change. See “A state
+  containing a reached target (#1518)” below for the counterexample and
+  the proposed argument for the outermost targets inside `q`.
 
 Occupancy at the end comes from occupancy at the last binding. For a holder
 the row does not bind, it comes from entry (`RowEntryHolder` and frame
@@ -894,6 +890,68 @@ with the callee declaring a handle to a word. Reject this explanation
 if either version misses a realization or input premise, fails either
 candidate check or fails to terminate normally, or the last binding
 does not fail only for the mismatched declaration.
+
+[Proof run 50582026734](https://github.com/Ming-Research/Whitefoot/actions/runs/50582026734)
+on `fa0f15d60` passed. Both variants of `handleAtCall` meet the program,
+walk, input frame and target map checks and both candidate checks. Both
+exit with status 0. The sole finding at the first begin is
+`RowLastBinding` for `w` at function 1 node 0 when the callee expects
+`Shared<Slots<u64>>` and the state is the word 7. With the matching
+declaration there is no finding. This is a separate problem for #1516.
+The selection needed for `RowHeldFit` is missing here. The comparison
+functions and this pair of runs are in that commit's
+`Fixtures/OwnershipHeldFit.lean`. The maintained cases here are the three
+second begins and the successful write through a state parameter. Keeping
+the candidate checks in the fixture would duplicate the realization rule.
+
+**Proposed scope of the correction.** Separate the origins at the two
+ends of a successful row, using the same saved entry selections at both.
+Check only the current activation's statement bindings and only states
+named by reached reference parameters. A reference to a binding holding
+a handle is still a reference to that binding. A statement in a caller
+can still supply the state. This is a local consequence to require of
+the correspondence with [SHARE-2]. It does not enforce the full rule on
+waiting calls. Stored bindings matter even outside the corresponding
+source scope because `stackRootTy` reads them. A proof of correspondence
+will have to account for them. Checking just the holding list at a begin
+would catch nesting directly. To use it at an arbitrary later row one
+would also have to connect saved targets and stored statement bindings
+to continuous holding across calls, transfers and exits.
+
+**Proof obligations after that choice.** Put `D = ctl.pendingDest` and
+`E = rowHoles entry b act []`. The following are proposed lemmas. The
+executable comparisons above do not prove them.
+
+1. For a selected place in the activation or strictly below a member of
+   `E`, outside `E` itself and uncovered by `D`, show presence or
+   `slotFilled` at the end. A present value suffices for projection.
+   A vacant final slot contradicts membership in the filled offsets of
+   its fitting parent. Follow the suffix from the last binding or the
+   input frame as in `rowSelected_at_finish`. A cover needs the words
+   protected by `slotWordsKept`. An offset into an already captured
+   range need not read a descriptor (`RowEdit.slotBase`). For a path
+   with no fresh slot step, check separately that a surviving selection
+   cannot lose the slot at an end take (`RowEditAccess.pop_survives`).
+2. For a selected external nonconstant place with no member of `E`
+   above it or equal to it, only the outermost members of `E` below
+   it need repair. Show `slotFilled` for each of those left uncovered
+   by `D`. Presence alone fails the length-zero comparison. Follow
+   the formation back to a fitting input selection containing the place.
+   The input entry target holds a value there. Show the descriptor
+   counted it and keep that descriptor and its typed path through
+   the row. For state, exclude a local statement at this object using
+   separation and `RowBinding.state_root_at`. Derive coverage for writes
+   via resolved parameter paths. Prove stability of the particular
+   state lookup along the accesses, including the intermediate stores.
+   `RowBinding.root_types_kept` treats a binding event only.
+3. Project the final fits of live owners and reached targets, aligning
+   the typed paths at their common root. For constants use the declared
+   root, since `typedAt` accepts every constant path. Elsewhere start
+   from the final fit except at `D ++ E` supplied by `RowSelected`.
+   At each outermost exemption from `E` use its final fit and the second
+   lemma for a slot. Retain the exemptions from `D` both above and
+   below a projection (`exemptUnder`). Do this per selected element,
+   keeping the range type check even for an empty range.
 
 ## The frame invariant
 
