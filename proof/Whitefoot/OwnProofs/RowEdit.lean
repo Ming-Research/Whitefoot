@@ -610,7 +610,7 @@ private theorem descriptor_apart {rt : Root → Option Ty} {a : Access}
     exact ov_below_apart q [] (j :: rest) [] (Ne.symm word)
 
 omit [DecidableEq Ty] in
-private theorem segment_before {q : Place} {t : Ty} {i : Sym} {y : Sel}
+theorem segment_before {q : Place} {t : Ty} {i : Sym} {y : Sel}
     (ok : formationStep tc val s (.one q) (.segment t i) = some y) :
     tc.segmented t = true ∧ ∃ v, s.get? q = some (.owned v) := by
   unfold formationStep at ok
@@ -667,6 +667,25 @@ private theorem observe_slot {rt : Root → Option Ty} {a : Access}
   · obtain ⟨j, rest, rfl⟩ := edit_below_storage base here classified wr eq hn
     have slot : SegmentSlotEdit x x' := .inr ⟨j, rest, z, ed⟩
     exact ⟨x, x', before, after, slot, slot.extent law ht (val i)⟩
+
+/-- Application of the slot observation to the inverse of a marked
+take. The restored store may use a different order of root bindings. -/
+theorem observed_restore {rt : Root → Option Ty} {d q : Place} {t e : Ty}
+    {step : StepR Ty} {y : Sel} {v : Held} {original : Store}
+    (law : LawfulCells tc) (base : storageAt tc s rt q = some t)
+    (typed : addressTy tc s rt d = some e) (safe : d.covers q = false)
+    (put : s.put d (some v) = some u) (same : ∀ p, u.get? p = original.get? p)
+    (ok : formationStep tc val s (.one q) step = some y) :
+    Observed s original q step := by
+  have h := observe_slot (a := {kind := .write, place := d}) (uses := fun _ _ => True)
+    (step := step) (u := u) law base trivial (.inr (.inr (.inl ⟨e, typed⟩)))
+    (fun _ => safe) (.inr ⟨_, put, fun h => nomatch h⟩) ok
+  obtain ⟨_, len, head, cap, seg⟩ := h
+  have word (i) : wordAt original q i = wordAt u q i := by simp only [wordAt, same]
+  refine ⟨(word _).trans len, (word _).trans head, (word _).trans cap, ?_⟩
+  intro a i ha
+  obtain ⟨x, x', get, get', edit, _⟩ := seg a i ha
+  exact ⟨x, x', get, (same q).symm.trans get', edit⟩
 
 /-! ## A walk from a resolved selection -/
 

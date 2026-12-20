@@ -8,6 +8,7 @@ import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.CallFill
+import Whitefoot.OwnProofs.CallReplay
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
@@ -542,6 +543,40 @@ private structure ArgumentValues (tc : TypeCells Ty) (store : Store) (rt : Root 
 variable {tc : TypeCells Ty} {store : Store} {act : ActId} {rt rt' : Root → Option Ty}
   {b : Body Ty} {args : List (String × Held)} {t : Ty} {v : Held}
 
+/-- The enclosing value can temporarily be incomplete. Only the final
+argument targets have to be transported through disjoint edits. -/
+private theorem TargetAt.edit {q d : Place} {after : Store} (h : TargetAt tc store rt t q)
+    (change : RowKept.Edit store after d) (apart : d.overlaps q = false) :
+    TargetAt tc after rt t q := by
+  have safe : RowKept.Protected d q :=
+    RowKept.protect (fun hc => False.elim (by simp [Place.overlaps, hc] at apart))
+  refine ⟨change.existsAt safe h.present, ?_, change.typed safe h.typed⟩
+  rcases change with rfl | ⟨_, put⟩
+  · exact h.fits
+  simpa only [holdsFitExcept, StateProof.get?_put_apart put apart] using h.fits
+
+private theorem ReferenceAt.advance [Code C P] {r : RowContext C P Ty} {i j : Nat} {after : Store}
+    {x : Sel} (h : ReferenceAt tc store rt t v) (selected : v.sel? = some x)
+    (cuts : CallReplay.Interval r i j store after)
+    (edits : CallReplay.During r i j (fun a => a.before = a.after ∨
+      (RowKept.Edit a.before a.after a.access.place ∧ (Sel.one a.access.place).beside x))) :
+    ReferenceAt tc after rt t v := by
+  apply cuts.forward (fun s => ReferenceAt tc s rt t v) h
+  intro a lo hi prior
+  rcases edits a lo hi with same | ⟨change, apart⟩
+  · exact same ▸ prior
+  cases v with
+  | owned => cases selected
+  | ref q =>
+    have eq : Sel.one q = x := Option.some.inj selected
+    subst x
+    exact TargetAt.edit prior change (apart.1 _ List.mem_cons_self _ List.mem_cons_self)
+  | range base es =>
+    have eq : Sel.elems base es = x := Option.some.inj selected
+    subst x
+    obtain ⟨ok, e, elem, all⟩ := prior
+    exact ⟨ok, e, elem, fun q hq => (all q hq).edit change (apart.1 _ List.mem_cons_self q hq)⟩
+
 private theorem TargetAt.bind {q : Place} (h : TargetAt tc store rt t q)
     (ha : act ∉ store.acts) (args : List (String × Held))
     (ht : ∀ r, (∀ x, r ≠ .binding act x) → rt' r = rt r) :
@@ -818,6 +853,20 @@ private theorem argLocHolds_parts {tc : TypeCells Ty} {val : Valuation} {store :
   subst he
   simp [RPlace.hasDeref, hs] at h
 
+/-- The origin walk needs the selected places and the checks on the
+written projections. It does not choose a static candidate at a join. -/
+private structure ArgumentWalk (c : Ctx Ty) (val : Valuation) (store : Store)
+    (act : ActId) (p : RPlace Ty) (v : Held) : Prop where
+  bounded : boundedIn (fun q => q.holds c.tc val store act) p = true
+  variants : variantsProved (fun q => q.holds c.tc val store act) p = true
+  concrete : ∃ sel, v.sel? = some sel ∧ concretize c.tc val store act p = some sel
+
+omit [DecidableEq Ty] in
+private theorem ArgumentWalk.of_checked {p : RPlace Ty} {v : Held} {x : Sel}
+    (checked : CallReplay.Checked c.tc val store act p x) (held : v.sel? = some x) :
+    ArgumentWalk c val store act p v :=
+  ⟨checked.bounds, checked.variants, x, held, checked.concrete⟩
+
 /-- What the call checks of a reference argument, all in the store left
 for the call: the location it selects, its bounds and variants, and its
 exact selection [REF-1, REF-4]. -/
@@ -825,9 +874,8 @@ private structure SelectedArgument (c : Ctx Ty) (val : Valuation) (store : Store
     (act : ActId) (sa : AState Ty) (p : RPlace Ty) (v : Held) : Prop where
   location : ∃ ts l, v.targets = some ts ∧ l ∈ resolve sa p ∧
     argLocHolds c.tc val store act l ts v.base = true
-  bounded : boundedIn (fun q => q.holds c.tc val store act) p = true
-  variants : variantsProved (fun q => q.holds c.tc val store act) p = true
-  selected : resolvePlace c.tc c.body val store act p = v.sel?
+  formed : resolveFormation c val store act [] p = v.sel?
+  walk : ArgumentWalk c val store act p v
 
 private structure TypedArgument (c : Ctx Ty) (t : Ty) (p : RPlace Ty) : Prop where
   referent : argumentReferentTyped c.body p = true
@@ -890,14 +938,6 @@ private theorem resolvePlace_of_formation {p : RPlace Ty} {sel : Sel}
         rw [ite_eq_right hx]
         exact direct h
 
-private theorem SelectedArgument.concrete {p : RPlace Ty} {v : Held}
-    (h : SelectedArgument c val store act sa p v) :
-    ∃ sel, v.sel? = some sel ∧ concretize c.tc val store act p = some sel := by
-  obtain ⟨_, _, ht, _⟩ := h.location
-  cases v with
-  | owned _ => cases ht
-  | ref _ | range _ _ => exact ⟨_, rfl, concretize_of_resolvePlace h.selected⟩
-
 private theorem split_last {α : Type} {es : List α} {e : α} (he : es.getLast? = some e) :
     es = es.dropLast ++ [e] := by
   induction es with
@@ -926,7 +966,7 @@ private theorem single_not_range {p : RPlace Ty} {q : Place} {tc : TypeCells Ty}
     all_goals split at hs <;> simp [Option.map_eq_some_iff] at hs
 
 private theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {rt : Root → Option Ty}
-    (hv : ReferenceAt c.tc store rt u v) (h : SelectedArgument c val store act sa p v)
+    (hv : ReferenceAt c.tc store rt u v) (h : ArgumentWalk c val store act p v)
     (ht : tyAgrees c.tc p u t = true) : ReferenceAt c.tc store rt t v := by
   by_cases hr : p.formsRange = true
   case neg =>
@@ -936,7 +976,10 @@ private theorem ReferenceAt.forParameter {p : RPlace Ty} {u t : Ty} {v : Held} {
   simp only [tyAgrees, ite_eq_left hr, Bool.and_eq_true, beq_iff_eq] at ht
   cases v with
   | owned _ => exact False.elim hv
-  | ref q => exact False.elim (single_not_range (q := q) (concretize_of_resolvePlace h.selected) hr)
+  | ref q =>
+    obtain ⟨sel, eq, hc⟩ := h.concrete
+    rw [← eq] at hc
+    exact False.elim (single_not_range (q := q) hc hr)
   | range b es =>
     obtain ⟨hok, e, hu, hall⟩ := hv
     exact ⟨hok, e, rangeElem_eq (ht.2.symm.trans hu), hall⟩
@@ -986,8 +1029,8 @@ private theorem ArgumentPoint.atPrefix {p : RPlace Ty} {t : Ty} {target : Sel}
   rw [placeTy_fold]
   exact hu
 
-private theorem SelectedArgument.point {p : RPlace Ty} {t : Ty} {v : Held}
-    (h : SelectedArgument c val store act sa p v) (ht : TypedArgument c t p) (n : Nat) :
+private theorem ArgumentWalk.point {p : RPlace Ty} {t : Ty} {v : Held}
+    (h : ArgumentWalk c val store act p v) (ht : TypedArgument c t p) (n : Nat) :
     ∃ u sel, ArgumentPoint c val store act (p.take n) u sel := by
   obtain ⟨u, hty, _⟩ := ht.result
   obtain ⟨sel, _, hs⟩ := h.concrete
@@ -1008,8 +1051,8 @@ private theorem ArgumentPoint.next {p : RPlace Ty} {t u : Ty} {sel sel' : Sel} {
   simp only [RPlace.extend, List.foldl_append, hs, List.foldl_cons, List.foldl_nil, Option.bind_some] at hs'
   exact ⟨ht', hs'⟩
 
-private theorem SelectedArgument.indexBound {p : RPlace Ty} {v : Held} {n : Nat} {t u : Ty}
-    {i : Sym} {sel : Sel} (h : SelectedArgument c val store act sa p v)
+private theorem ArgumentWalk.indexBound {p : RPlace Ty} {v : Held} {n : Nat} {t u : Ty}
+    {i : Sym} {sel : Sel} (h : ArgumentWalk c val store act p v)
     (hs : p.steps[n]? = some (.index t i)) (hp : ArgumentPoint c val store act (p.take n) u sel) :
     ∃ len, ovLen store (some sel) = some len ∧ val i < len := by
   have hb := List.all_eq_true.mp h.bounded n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
@@ -1017,8 +1060,8 @@ private theorem SelectedArgument.indexBound {p : RPlace Ty} {v : Held} {n : Nat}
   rw [← hp.selection]
   exact ov_ltLen (b := p.take n) hb
 
-private theorem SelectedArgument.rangeBound {p : RPlace Ty} {v : Held} {n : Nat} {t u : Ty}
-    {lo hi : Sym} {sel : Sel} (h : SelectedArgument c val store act sa p v)
+private theorem ArgumentWalk.rangeBound {p : RPlace Ty} {v : Held} {n : Nat} {t u : Ty}
+    {lo hi : Sym} {sel : Sel} (h : ArgumentWalk c val store act p v)
     (hs : p.steps[n]? = some (.range t lo hi)) (hp : ArgumentPoint c val store act (p.take n) u sel) :
     ∃ len, ovLen store (some sel) = some len ∧ val hi ≤ len := by
   have hb := List.all_eq_true.mp h.bounded n (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hs).1)
@@ -1619,7 +1662,7 @@ private theorem TypedArgument.fieldAt (ht : TypedArgument c t p)
   exact h.part hg he (lookup heap tag ps)
 
 private theorem TypedArgument.payloadAt {tag : Nat} (ht : TypedArgument c t p)
-    (arg : SelectedArgument c val store act sa p v)
+    (arg : ArgumentWalk c val store act p v)
     (hs : p.steps[n]? = some (.payload tag i)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.payload tag i) = some w) (h : SubtreeAt c.tc store rt u q) :
     SubtreeAt c.tc store rt w (q.below [i]) := by
@@ -1627,7 +1670,7 @@ private theorem TypedArgument.payloadAt {tag : Nat} (ht : TypedArgument c t p)
   exact h.part hg he hi
 
 private theorem TypedArgument.indexAt {a : Ty} {k : Sym} {sel : Sel} (ht : TypedArgument c t p)
-    (arg : SelectedArgument c val store act sa p v) (hlaw : LawfulCells c.tc)
+    (arg : ArgumentWalk c val store act p v) (hlaw : LawfulCells c.tc)
     (hs : p.steps[n]? = some (.index a k)) (hp : ArgumentPoint c val store act (p.take n) u (.one q))
     (hw : stepTy c.tc u (.index a k) = some w)
     (hsel : selStep c.tc val store (.one q) (.index a k) = some sel)
@@ -1699,7 +1742,7 @@ private theorem segmented_base (hr : selectorRejection c p = none)
       simp [h] at chk
 
 private theorem TypedArgument.rangeAt (ht : TypedArgument c t p)
-    (arg : SelectedArgument c val store act sa p v)
+    (arg : ArgumentWalk c val store act p v)
     (hl : LawfulCells c.tc) (hr : rangeRejection c sa' p = none)
     (hs : p.steps[n]? = some (.range a lo hi))
     (hp : ArgumentPoint c val store act (p.take n) u (.one q))
@@ -1803,7 +1846,7 @@ variable {rt : Root → Option Ty} {p : RPlace Ty} {t u w : Ty} {v : Held}
 /-- Follow one step below the argument's own root or captured target.
 Only a step out of a single place can need a storage descriptor. -/
 private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
-    (arg : SelectedArgument c val store act sa p v) (hl : LawfulCells c.tc)
+    (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc)
     (kept : p.steps.any StepR.isMeasure = false)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
     (hsel : selectorRejection c p = none) (hs : p.steps[n]? = some s) (hnd : s ≠ .deref)
@@ -1894,7 +1937,7 @@ private theorem TypedArgument.advance {s : StepR Ty} (ht : TypedArgument c t p)
 /-- The start skips exactly the referent step, if present. All later
 prefixes are typed in the same store in which the call takes its arguments. -/
 private theorem TypedArgument.fromBase (ht : TypedArgument c t p)
-    (arg : SelectedArgument c val store act sa p v) (hl : LawfulCells c.tc)
+    (arg : ArgumentWalk c val store act p v) (hl : LawfulCells c.tc)
     (kept : p.steps.any StepR.isMeasure = false)
     (hnp : namesPart p = false) (hr : rangeRejection c sa' p = none)
     (hsel : selectorRejection c p = none) (start : Nat) (hlen : start ≤ p.steps.length)
@@ -1976,18 +2019,21 @@ private theorem argsMatch_at {ts : List Ty} {vs : List Held} {i : Nat} {t : Ty} 
           | ref p =>
             simp only [argsMatch, Bool.and_eq_true] at hm
             obtain ⟨⟨⟨⟨⟨hk, hl⟩, hb⟩, hv⟩, hs⟩, _⟩ := hm
-            refine ⟨⟨?_, hb, hv, ?_⟩, hk⟩
+            have exactSel : ∃ sel, resolveFormation c val store act [] p = some sel ∧ v.sel? = some sel := by
+              cases he : resolveFormation c val store act [] p with
+              | none => simp [he] at hs
+              | some sel =>
+                refine ⟨sel, rfl, ?_⟩
+                cases v <;> cases sel <;> simp [he, Held.selects, Held.sel?] at hs ⊢ <;> grind
+            obtain ⟨sel, formed, held⟩ := exactSel
+            refine ⟨⟨?_, formed.trans held.symm, hb, hv, sel, held,
+              concretize_of_resolvePlace (resolvePlace_of_formation formed)⟩, hk⟩
             · cases he : v.targets with
               | none => simp [he] at hl
               | some ts =>
                 simp only [he, List.any_eq_true] at hl
                 obtain ⟨l, hmem, hh⟩ := hl
                 exact ⟨ts, l, rfl, hmem, hh⟩
-            · cases he : resolveFormation c val store act [] p with
-              | none => simp [he] at hs
-              | some sel =>
-                rw [resolvePlace_of_formation he]
-                cases v <;> cases sel <;> simp [he, Held.selects, Held.sel?] at hs ⊢ <;> grind
 
 /-- The accumulator of `callStep`. A move in an earlier argument can
 change the state in which a later reference is formed. -/
@@ -2287,6 +2333,33 @@ private inductive ArgumentOrigin (b : Body Ty) (a : AState Ty) : RPlace Ty → P
       (hd : b.consts.find? (·.1 == x) = some (x, t)) (hn : .deref ∉ xs) :
       ArgumentOrigin b a ⟨.constant x, xs⟩
 
+/-- Match the source check to the actual argument and carry that
+same selection to the boundary used by the overlap comparison. -/
+private theorem ArgumentOrigin.replay [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {prior : List RowEvent} {i j k : Nat} {p : RPlace Ty} {v : Held}
+    {s now : Store} {z : Sel} {rt : Root → Option Ty}
+    (origin : ArgumentOrigin d.b sa p) (cut : d.boundary pre s prior)
+    (eval : CallReplay.Evaluation d rt i j k s now store) (law : LawfulCells d.R.tc)
+    (fresh : RowEdit.fresh d.context val d.m.store now rt d.f.act (d.captures pre).refs p = some z)
+    (arg : SelectedArgument d.context val store d.f.act sa p v) :
+    v.sel? = some z ∧ resolveFormation d.context val s d.f.act [] p = v.sel? ∧
+      ArgumentWalk d.context val s d.f.act p v := by
+  obtain ⟨y, held, _⟩ := arg.walk.concrete
+  have last := arg.formed.trans held
+  have result : z = y ∧ resolveFormation d.context val s d.f.act [] p = some y ∧
+      CallReplay.Checked d.R.tc val s d.f.act p y := by
+    cases origin with
+    | own x _ xs _ _ nd =>
+      exact eval.direct (p := ⟨.binding x, xs⟩) (x := .one (Place.binding d.f.act x))
+        law nd (fun _ => rfl) fresh last
+    | constant x _ xs _ nd =>
+      exact eval.direct (p := ⟨.constant x, xs⟩) (x := .one ⟨.constant x, []⟩)
+        law nd (fun _ => rfl) fresh last
+    | holder g _ xs hd _ _ nd _ =>
+      exact eval.through (name := g.name) law cut (by simp [Body.isRef, hd]) nd fresh last
+  obtain ⟨rfl, formed, checked⟩ := result
+  exact ⟨held, formed.trans held.symm, ArgumentWalk.of_checked checked held⟩
+
 private theorem no_referent {xs : List (StepR Ty)} (hn : (!xs.contains .deref) = true) :
     .deref ∉ xs := by
   intro hm
@@ -2304,7 +2377,7 @@ private theorem CheckedCall.origin (h : CheckedCall c val st store act sa b args
   obtain ⟨hnp, ha, _, _⟩ := h.formation hi
   change accessRejection c s p = none at ha
   have hf := ht.referent
-  obtain ⟨u, sel, hp⟩ := arg.point ht 0
+  obtain ⟨u, sel, hp⟩ := arg.walk.point ht 0
   have hy := hp.type
   obtain ⟨root, xs⟩ := p
   cases root with
@@ -2531,19 +2604,20 @@ private theorem CheckedCall.noMeasure (h : CheckedCall c val st store act sa b a
   · rw [List.mem_singleton.mp mem] at kept
     simp [Loc.throughMeasure, hm] at kept
 
-private theorem CheckedCall.reference {rt : Root → Option Ty}
+private theorem CheckedCall.reference {rt : Root → Option Ty} {before : Store}
     (h : CheckedCall c val st store act sa b args written off)
-    (hl : LawfulCells c.tc) (roots : ArgumentRoots c store rt act sa written)
-    (constants : constantsHeld c.tc [c.body] store = true)
+    (hl : LawfulCells c.tc) (roots : ArgumentRoots c before rt act sa written)
+    (constants : constantsHeld c.tc [c.body] before = true)
     {i : Nat} {p : RPlace Ty} {t : Ty} {v : Held}
     (hi : written[i]? = some (.ref p)) (ht : TypedArgument c t p)
-    (arg : SelectedArgument c val store act sa p v) :
-    ReferenceAt c.tc store rt t v := by
+    (arg : SelectedArgument c val store act sa p v)
+    (replayed : ArgumentWalk c val before act p v) :
+    ReferenceAt c.tc before rt t v := by
   obtain ⟨hnp, _, hr, hsel⟩ := h.formation hi
   have kept := h.noMeasure hi arg
   cases h.origin hi ht arg with
   | own x u xs hd live hn =>
-    refine ht.fromBase arg hl kept hnp hr hsel 0 (Nat.zero_le _) ?_ ?_
+    refine ht.fromBase replayed hl kept hnp hr hsel 0 (Nat.zero_le _) ?_ ?_
     · intro w sel hp
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one (Place.binding act x) = sel := Option.some.inj hp.selection
@@ -2553,7 +2627,7 @@ private theorem CheckedCall.reference {rt : Root → Option Ty}
       subst s
       exact hn (List.mem_of_getElem? hs)
   | constant x u xs hd hn =>
-    refine ht.fromBase arg hl kept hnp hr hsel 0 (Nat.zero_le _) ?_ ?_
+    refine ht.fromBase replayed hl kept hnp hr hsel 0 (Nat.zero_le _) ?_ ?_
     · intro w sel hp
       have eq : u = w := by simpa [Body.placeTy, RPlace.take, hd, stepsTy] using hp.type
       have es : Sel.one ⟨.constant x, []⟩ = sel := Option.some.inj hp.selection
@@ -2568,7 +2642,7 @@ private theorem CheckedCall.reference {rt : Root → Option Ty}
       subst s
       exact hn (List.mem_of_getElem? hs)
   | holder g u xs hd hg hv hn _ =>
-    refine ht.fromBase arg hl kept hnp hr hsel 1 (by simp) ?_ ?_
+    refine ht.fromBase replayed hl kept hnp hr hsel 1 (by simp) ?_ ?_
     · intro w sel hp
       have eq : u = w := by
         simpa [Body.placeTy, RPlace.take, hd, stepsTy, stepTy] using hp.type
@@ -2610,7 +2684,7 @@ private theorem CheckedCall.values (h : CheckedCall c val st store act sa b args
     obtain ⟨w, hm, i, p, _, ha, ht, hs, kind⟩ := h.atParam hb hk
     have he := Option.some.inj ((hb.lookup hm).symm.trans (hb.lookup hv))
     subst w
-    exact ⟨h.reference hl roots constants ha ht hs, kind⟩
+    exact ⟨h.reference hl roots constants ha ht hs hs.walk, kind⟩
 
 /-- A substituted row keeps the position in the written argument list,
 even on an update where the first parameter has no written argument. -/
@@ -2785,7 +2859,7 @@ private theorem RowActual.baseOperand {e : RowEntry} {i : Nat} {p : RPlace Ty} {
     ∃ l ∈ resolve sa p, ∃ x, v.sel? = some x ∧ RowComparison.Selected c.tc val u act G l x := by
   obtain ⟨_, _, ht⟩ := a.param
   obtain ⟨nd, valid⟩ := (h.origin a.actual ht a.selection).ready good
-  obtain ⟨x, hx, _⟩ := a.selection.concrete
+  obtain ⟨x, hx, _⟩ := a.selection.walk.concrete
   obtain ⟨l, hl, sel⟩ := RowComparison.operand (c := c) good shared nd valid (formed.trans hx)
   exact ⟨l, hl, x, hx, sel⟩
 
@@ -3280,87 +3354,6 @@ end
 
 /-! ## Recovering a store before a marked take -/
 
-private theorem restorePart {ps qs : Parts} {i : Nat} {old : Owned} {w : Option Owned}
-    (get : ps.get? i = some (some old)) (put : ps.set? i w = some qs) :
-    qs.set? i (some old) = some ps := by
-  induction i generalizing ps qs with
-  | zero =>
-    cases ps <;> simp [Parts.get?] at get
-    subst old
-    cases w <;> simp [Parts.set?] at put <;> subst qs <;> rfl
-  | succ i ih =>
-    cases ps <;> simp [Parts.get?] at get
-    all_goals
-      simp only [Parts.set?] at put
-      obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp put
-      simp only [Parts.set?, ih get hr, Option.map_some]
-
-/-- Clearing a proper part and replacing its saved value recovers the
-entire enclosing value, including the tags on the way to the part. -/
-private theorem restoreValue {v t old : Owned} {path : Path}
-    (get : v.at? path = some old) (clear : v.setAt path none = some t) :
-    t.setAt path (some old) = some v := by
-  induction path generalizing v t with
-  | nil => simp [Owned.setAt] at clear
-  | cons i rest ih =>
-    obtain ⟨hp, tag, ps, qs, x, rfl, rfl, put, edit⟩ := RowKept.edit_part clear
-    rcases edit with ⟨rfl, rfl⟩ | ⟨a, b, part, rfl, changed⟩
-    · have part : ps.get? i = some (some old) := by
-        cases h : ps.get? i with
-        | none => simp [Owned.at?, h] at get
-        | some c =>
-          cases c with
-          | none => simp [Owned.at?, h] at get
-          | some a =>
-            have eq : a = old := by simpa [Owned.at?, h] using get
-            rw [eq]
-      rw [Owned.setAt]
-      simp only [List.isEmpty_nil, ↓reduceIte, restorePart part put, Option.map_some]
-    · have sub : a.at? rest = some old := by simpa only [Owned.at?, part] using get
-      have undo := ih sub changed
-      have next := WinFacts.get?_set?_self _ _ _ _ put
-      have back := restorePart part put
-      cases rest with
-      | nil => simp [Owned.setAt] at changed
-      | cons j js =>
-        rw [Owned.setAt]
-        simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, next, undo, back, Option.map_some]
-
-/-- Replacing a root can change the order of the store's association
-list. The two observations used at a call are its activations and the
-value at each place. -/
-private theorem restoreTake {s t : Store} {d : Place} {old : Owned}
-    (get : s.get? d = some (.owned old)) (clear : s.put d none = some t) :
-    ∃ u, t.put d (some (.owned old)) = some u ∧ u.acts = s.acts ∧
-      ∀ q, u.get? q = s.get? q := by
-  have finish (r : Root) (h : Option Held) (v : Owned) (root : s.root? r = some (.owned v)) :
-      let u := (s.setRoot r h).setRoot r (some (.owned v))
-      u.acts = s.acts ∧ ∀ q, u.get? q = s.get? q := by
-    refine ⟨by cases h <;> rfl, fun q => ?_⟩
-    by_cases hr : q.root = r
-    · simp only [Store.get?, hr, Store.root?_setRoot_self, root]
-    · rw [Store.get?_setRoot_other _ _ hr, Store.get?_setRoot_other _ _ hr]
-  obtain ⟨r, path⟩ := d
-  cases path with
-  | nil =>
-    rw [Store.put_root] at clear
-    obtain rfl := Option.some.inj clear
-    exact ⟨_, Store.put_root _ _ _, finish r none old get⟩
-  | cons i rest =>
-    cases root : s.root? r with
-    | none => simp [Store.get?, root] at get
-    | some h =>
-      cases h with
-      | ref | range => simp [Store.get?, root] at get
-      | owned v =>
-        simp only [Store.get?, root] at get
-        obtain ⟨w, read, eq⟩ := Option.map_eq_some_iff.mp get
-        cases eq
-        simp only [Store.put, root] at clear
-        obtain ⟨t', edit, rfl⟩ := Option.map_eq_some_iff.mp clear
-        refine ⟨_, ?_, finish r (some (.owned t')) v root⟩
-        simp only [Store.put, Store.root?_setRoot_self, restoreValue read edit, Option.map_some]
-
 /-- The origin walk can start in the store before the take. Only its
 lookup has to agree with the restored store. This argument uses no
 intermediate frame agreement and makes no machine step. -/
@@ -3373,7 +3366,7 @@ private theorem restoreFit [DecidableEq Ty] {tc : TypeCells Ty} {rt : Root → O
     (safe : d.covers q = true → q = d)
     (prior : holdsFitExcept tc t a q [d] = true) :
     holdsFitExcept tc s a q [] = true := by
-  obtain ⟨u, put, _, reads⟩ := restoreTake get clear
+  obtain ⟨u, put, _, reads⟩ := CallReplay.restoreTake get clear
   have after := CallFill.fill (u := u) (.inr ⟨_, put⟩) root pos ((reads d).trans get)
     fit here addr safe prior
   simpa only [holdsFitExcept, reads q] using after
@@ -6988,7 +6981,7 @@ private theorem marked_value {rows : List RowEvent} {a : Access} {v : Option Hel
   | nil => cases hv
   | cons h rest =>
     cases h with
-    | none => cases ok
+    | none => cases rest <;> cases ok
     | some x =>
       cases x with
       | owned v' =>
@@ -6998,7 +6991,7 @@ private theorem marked_value {rows : List RowEvent} {a : Access} {v : Option Hel
           rw [eq]
           exact List.mem_singleton.mp hv
         | cons => cases ok
-      | _ => cases ok
+      | _ => cases rest <;> cases ok
 
 /-- The target and each reference argument are compared at the same
 boundary, with the same interpretation of covers. Taking a value compares

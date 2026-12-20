@@ -155,7 +155,7 @@ private theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row 
         rw [hp, Store.put_root] at put
         exact (Option.some.inj put).symm.trans (by rw [record_held ht pick])
 
-private theorem snapshot_after {C P : Type} [Code C P] {d : RowContext C P Ty}
+theorem snapshot_after {C P : Type} [Code C P] {d : RowContext C P Ty}
     (x : RowAccess d.toRowRun) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
   have h := (RowPrefix.step x.path x.advance).storeBefore
   have appended : RowEvent.accesses (x.prior ++ x.added) =
@@ -186,7 +186,7 @@ private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
     simpa only [before, Option.map_some] using ih (by omega) (fun y lo hi => kept y lo (by omega))
 
 omit [DecidableEq Ty] in
-private theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
+theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
     {access : SAccess Ty} (h : access ∈ resolveAccesses c a p) : access.kind = .read := by
   have symbol (i : Sym) : ∀ x ∈ symRead (Ty := Ty) c.body i, (x : SAccess Ty).kind = .read := by
     intro x hx
@@ -824,7 +824,7 @@ private theorem typed_holder {a : AState Ty} {b : Body Ty} {holder : Holder Ty}
 end TypedWalk
 
 omit [DecidableEq Ty] in
-private theorem direct_resolution {p : RPlace Ty} (nd : .deref ∉ p.steps) (b : Body Ty)
+theorem direct_resolution {p : RPlace Ty} (nd : .deref ∉ p.steps) (b : Body Ty)
     (s : Store) (act : ActId) (step : Sel → StepR Ty → Option Sel) (refs : List (String × Option Sel)) :
     resolvePlaceWith step b s act refs p =
       p.steps.foldl (fun o a => o.bind fun x => step x a) (rootSel s act p.root) := by
@@ -1248,6 +1248,44 @@ private theorem prefix_newest {P : Type} {reach : StrandReach} {start row : Row 
       exact ih (fun a value h => claims a value (List.mem_append.mpr (.inl h))) before
     · rw [boundSoFar_append, cert_lookup_append_some here]
       exact .inr rfl
+
+/-- A captured lookup at any event boundary agrees with a reference
+held there. The name need not have a binding event in this node. -/
+theorem boundary_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {name : String} {sel : Sel}
+    (cut : d.boundary pre s prior)
+    (held : (s.root? (.binding d.f.act name)).bind Held.sel? = some sel) :
+    (d.captures pre).refs.lookup name = none ∨
+      (d.captures pre).refs.lookup name = some (some sel) := by
+  by_cases missing : (d.captures pre).refs.lookup name = none
+  · exact .inl missing
+  have occurs (xs : List (RefCapture Ty))
+      (found : (xs.map (fun b => (b.name, b.formed.map fun (_, z, _) => z))).lookup name ≠ none) :
+      name ∈ xs.map RefCapture.name := by
+    induction xs with
+    | nil => exact (found rfl).elim
+    | cons b xs ih =>
+      by_cases hn : name = b.name
+      · simp [hn]
+      · exact List.mem_cons_of_mem _ (ih (by
+          simpa [List.lookup, hn, Ne.symm hn] using found))
+  have written : name ∈ d.node.evs.flatMap Ev.boundRefs := by
+    have mem := occurs (d.captures pre).rev missing
+    have names := nodeCaptures_names d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre
+    have within : name ∈ pre.flatMap Ev.boundRefs := by
+      rw [← names]
+      simpa only [nodeCaptures, List.map_reverse, List.mem_reverse, RowRun.captures] using mem
+    obtain ⟨tail, eq⟩ := cut.1
+    rw [← eq, List.flatMap_append]
+    exact List.mem_append_left _ within
+  obtain ⟨v, get, selects⟩ := Option.bind_eq_some_iff.mp held
+  have eq : v = heldOf sel := by
+    cases v <;> simp [Held.sel?] at selects
+    all_goals subst sel; rfl
+  rw [eq] at get
+  obtain ⟨_, path, _⟩ := cut.2.2
+  rw [← ((rowPrefixBindings C P Ty d).2 pre s prior cut).1 name written]
+  exact prefix_newest path (d.cut_claims cut) d.f.act name get
 
 end Records
 
