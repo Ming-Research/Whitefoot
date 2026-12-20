@@ -215,15 +215,21 @@ theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : Modu
 
 /-! ## (d) Decoding a normalized stream -/
 
+/-- Two lists related element by element. -/
+inductive Pointwise {α β : Type} (R : α → β → Prop) : List α → List β → Prop
+  | nil : Pointwise R [] []
+  | cons {a : α} {b : β} {l₁ : List α} {l₂ : List β} : R a b → Pointwise R l₁ l₂ →
+      Pointwise R (a :: l₁) (b :: l₂)
+
 /-- Two lists whose images concatenate to one stream correspond element by
 element, when every image is nonempty, every list's stream is one that may
 follow an image, and an image followed by such a stream equals another
 image followed by such a stream only where the two images are equal. -/
-theorem forall₂_of_flatMap {α β γ : Type} {f : α → List γ} {g : β → List γ} (follows : List γ → Prop)
+theorem pointwise_of_flatMap {α β γ : Type} {f : α → List γ} {g : β → List γ} (follows : List γ → Prop)
     (startF : ∀ l : List α, follows (l.flatMap f)) (startG : ∀ l : List β, follows (l.flatMap g))
     (cut : ∀ a b r s, follows r → follows s → f a ++ r = g b ++ s → f a = g b)
     (nonemptyF : ∀ a, f a ≠ []) (nonemptyG : ∀ b, g b ≠ []) :
-    ∀ {l₁ : List α} {l₂ : List β}, l₁.flatMap f = l₂.flatMap g → List.Forall₂ (fun a b => f a = g b) l₁ l₂
+    ∀ {l₁ : List α} {l₂ : List β}, l₁.flatMap f = l₂.flatMap g → Pointwise (fun a b => f a = g b) l₁ l₂
   | [], [], _ => .nil
   | [], b :: _, h => by
     simp only [List.flatMap_nil, List.flatMap_cons] at h
@@ -235,7 +241,7 @@ theorem forall₂_of_flatMap {α β γ : Type} {f : α → List γ} {g : β → 
     simp only [List.flatMap_cons] at h
     have head := cut a b _ _ (startF l₁) (startG l₂) h
     rw [head] at h
-    exact .cons head (forall₂_of_flatMap follows startF startG cut nonemptyF nonemptyG (List.append_cancel_left h))
+    exact .cons head (pointwise_of_flatMap follows startF startG cut nonemptyF nonemptyG (List.append_cancel_left h))
 
 /-! ## (e) The reports of an accepted module -/
 
@@ -330,30 +336,29 @@ structure InterfacePair (pr : Params) (l3 : L3Params) (sel : Modules.Select) (p 
 /-- (f) Each slot of the interface declaration that asks a question at a
 literal vector of the definition's length has a slot of the definition that
 asks one. -/
-theorem interfaceSlotsCovered {sel : Modules.Select} {u : Modules.BoundUnit} {m : ModId} {f : FileId}
-    {d dI : DeclView} (pair : InterfacePair pr l3 sel p u m f d dI) {ρ : List CArg}
-    (len : ρ.length = (constBinders d.header.generics).length) (lits : ∀ c ∈ ρ, ∃ n, c = .lit n) :
-    let sb := NameScope.of pr l3 p m m.interfaceFile dI
-    let sc := NameScope.of pr l3 p m f d
-    ∀ b ∈ sb.d.constSlots sb, (slotQuestion ρ b).isSome = true →
-      ∃ c ∈ sc.d.constSlots sc, (slotQuestion ρ c).isSome = true := by
-  sorry
+def InterfaceSlotsCovered : Prop :=
+  ∀ pr l3 sel p u m f d dI, InterfacePair pr l3 sel p u m f d dI →
+    ∀ ρ : List CArg, ρ.length = (constBinders d.header.generics).length → (∀ c ∈ ρ, ∃ n, c = .lit n) →
+      let sb := NameScope.of pr l3 p m m.interfaceFile dI
+      let sc := NameScope.of pr l3 p m f d
+      ∀ b ∈ sb.d.constSlots sb, (slotQuestion ρ b).isSome = true →
+        ∃ c ∈ sc.d.constSlots sc, (slotQuestion ρ c).isSome = true
 
 /-- (g) The interface declaration's group introductions ask no question at a
 literal vector at which the definition's ask none. -/
-theorem interfaceGroupsQuiet {sel : Modules.Select} {u : Modules.BoundUnit} {m : ModId} {f : FileId}
-    {d dI : DeclView} (pair : InterfacePair pr l3 sel p u m f d dI) {ρ : List CArg}
-    (len : ρ.length = (constBinders d.header.generics).length) (lits : ∀ c ∈ ρ, ∃ n, c = .lit n)
-    (quiet : groupQuestions (NameScope.of pr l3 p m f d) ρ = []) :
-    groupQuestions (NameScope.of pr l3 p m m.interfaceFile dI) ρ = [] := by
-  sorry
+def InterfaceGroupsQuiet : Prop :=
+  ∀ pr l3 sel p u m f d dI, InterfacePair pr l3 sel p u m f d dI →
+    ∀ ρ : List CArg, ρ.length = (constBinders d.header.generics).length → (∀ c ∈ ρ, ∃ n, c = .lit n) →
+      groupQuestions (NameScope.of pr l3 p m f d) ρ = [] →
+        groupQuestions (NameScope.of pr l3 p m m.interfaceFile dI) ρ = []
 
 end L3
 
 /-- #1554. Under MOD-15 a defined function's interface declaration asks no
 failed const question at a literal vector at which its definition asks
-none. -/
-theorem boundaryConstsQuiet : BoundaryConstsQuiet := by
+none, given the slot cover and the group part of an interface pair. -/
+theorem boundaryConstsQuiet_of (cover : L3.InterfaceSlotsCovered) (groups : L3.InterfaceGroupsQuiet) :
+    BoundaryConstsQuiet := by
   intro pr l3 sel p u pass clean r sc sb scope defined hb ρ len lits quiet
   obtain ⟨m, hm, f, d, fi, dI, rfl, rfl, memD, memB, kind, body, kindB, named, pair⟩ :=
     L3.boundaryPair pass clean scope defined hb
@@ -365,8 +370,8 @@ theorem boundaryConstsQuiet : BoundaryConstsQuiet := by
       ⟨pass, hm, memD, memB, kind, body, kindB, named, graph, bodyless, headers⟩
     rw [L3.constQuestions_eq] at quiet ⊢
     obtain ⟨localQ, groupQ⟩ := List.append_eq_nil_iff.mp quiet
-    have localB := L3.localQuiet_of_cover (L3.interfaceSlotsCovered both len lits) localQ
-    have groupB := L3.interfaceGroupsQuiet both len lits groupQ
+    have localB := L3.localQuiet_of_cover (cover pr l3 sel p u m f d dI both ρ len lits) localQ
+    have groupB := groups pr l3 sel p u m f d dI both ρ len lits groupQ
     rw [localB, groupB]
     all_goals rfl
 
