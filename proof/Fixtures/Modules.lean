@@ -1214,7 +1214,9 @@ example : ∃ w, graphFormation libraryBackEdge [] = .ok w ∧
     [] ∈ w.order ∧ [] ∈ registeredIn (libraryBackEdge.graphAt []) ∧
     Reaches (DependsOn libraryBackEdge) rootMod rootMod := by
   refine ⟨{ order := [[]], binds := [([], [])] }, rfl, by decide, by decide, ?_⟩
-  exact .trans (b := ⟨["lib"], []⟩) (List.mem_cons_self _ []) (.step (List.mem_cons_self _ []))
+  let lib : ModId := ⟨["lib"], []⟩
+  exact .trans (b := lib) (show lib ∈ [lib] from List.mem_cons_self)
+    (.step (show rootMod ∈ [rootMod] from List.mem_cons_self))
 
 #guard unitRule (boundUnit libraryBackEdge) == some "MOD-10"
 
