@@ -140,7 +140,7 @@ theorem closed_literal (evals : WrittenEvaluation pr l3 p) {c : CArg} (h : Close
     have quiet := constQuestions_nil (NameScope.of pr l3 p m f d) empty
     have len : ([] : List CArg).length = (constBinders d.header.generics).length := by
       rw [empty]
-      rfl
+      try rfl
     obtain ⟨a, n, _, _, ha, hn, _⟩ := evals m hm f d hd [] len (fun _ h => by cases h) quiet _ _
       (.inl ⟨rfl, rfl⟩) slot ty written
     cases elaborated.symm.trans ha
@@ -248,11 +248,13 @@ theorem full_closed (sc : NameScope) (a : Argument) (h : fullArgument sc [] a = 
     a.closed = true := by
   cases a with
   | typeParam j =>
-    have empty : fullArgument sc [] (.typeParam j) = false := rfl
+    have empty : fullArgument sc [] (.typeParam j) = false := by
+      first | rfl | simp [fullArgument, ordinal?, positions]
     rw [empty] at h
     cases h
   | fnParam j =>
-    have empty : fullArgument sc [] (.fnParam j) = false := rfl
+    have empty : fullArgument sc [] (.fnParam j) = false := by
+      first | rfl | simp [fullArgument, ordinal?, positions]
     rw [empty] at h
     cases h
   | constant c =>
@@ -450,14 +452,14 @@ theorem rootArgumentsLiteral_of (traced : ConstsTraced) (boundary : BoundaryCons
     have whole := full d (.inferred s a d inf hd site)
     refine demand_literal ?_ hd.2.2 whole
     cases inf with
-    | constant sc s' src a0 _ defined mem item sub =>
+    | constant sc _ src a0 _ defined mem item sub =>
       obtain ⟨scope, _, _⟩ := definedFacts i sc reach defined
-      have closedSrc := (traced_at traced passed scope).2 s' src mem a0 item
+      have closedSrc := (traced_at traced passed scope).2 _ src mem a0 item
       intro v hv _
       rcases const_origin hv rfl sub with ⟨x, hx, _⟩ | ⟨c, hc, part⟩
       · cases hx
       · obtain ⟨n, hn⟩ := closed_literal evals (closedSrc c hc)
-        rw [hn] at part
+        rw [show constants ([] : List Argument) = [] from rfl, hn] at part
         exact ⟨n, lit_part part⟩
     | signature sb a0 _ hb item sub =>
       have scope := GeneratedProof.boundary_scope home hb

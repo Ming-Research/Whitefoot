@@ -125,7 +125,6 @@ theorem constQuestions_nil (sc : NameScope) (h : sc.d.header.generics = []) :
   simp only [constQuestions, h, List.flatMap_nil, List.append_nil, localConstQuestions]
   apply List.filterMap_eq_nil_iff.mpr
   intro slot _
-  dsimp only
   split
   next sym =>
     cases elaborated : elabConst slot.source slot.point slot.sites.argument slot.value with

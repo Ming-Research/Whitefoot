@@ -3007,7 +3007,10 @@ carry the substitution: `mem_inferred`, `inferredUse` in
 `TypeProof/Generated.lean` through `good_root_nil`, which bounds a root
 substituted at the empty vector by `layer_subst`. The guards of
 `proof/Fixtures/RootArgumentsProbe.lean` now expect the request for
-`Marker` at `.lit 4` and none at `2 + 2`. A further guard shows that the
+`Marker` at `.lit 4` and none at `2 + 2`. With those guards and the old
+definition, proof run 50573680771 at `b33181327` failed at exactly the
+three changed guards, lines 61 to 63; with the correction, run
+50573682680 at `d402e70e8` passed. A further guard shows that the
 written item itself still elaborates to the operation, so the
 substitution is what evaluates it.
 
