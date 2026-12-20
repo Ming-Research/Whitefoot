@@ -8868,4 +8868,322 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
     finalFit (windowOverSlot s) (windowOverSlot s).pr 1 (if s then 0 else 1) "r" (Place.binding oneAct "w"))
   [some (false, true, true), some (false, true, true)]
 
+/-- The writer and a reader of a nested field exchange elements at
+transfer [FN-10, EFF-5]. Compare each pair in its own activation.
+The value argument occupies index one even though it has no row. -/
+private def crossedRangeRows : List Bool :=
+  let base := Place.binding ([], 1) "xs"
+  let x := base.below [Layout.slots, 0]
+  let y := base.below [Layout.slots, 1]
+  let root := Root.binding oneAct
+  let arg := fun i => root (tempName "arg" i)
+  let s : Store := { roots := [
+    (root (entryName "p"), .range base [x, y]), (arg 0, .range base [x]),
+    (root (entryName "q"), .ref y), (arg 2, .ref x),
+    (root (entryName "r"), .ref x), (arg 3, .ref y)] }
+  let b : Body T := {
+    params := [("p", "Range<Outer>", .ref), ("flag", "bool", .own),
+      ("q", "Outer", .ref), ("r", "Outer", .ref)]
+    row := [rowWrites "q", rowReads "r" [.field 0, .field 0], rowReads "p" [.measure Layout.len]] }
+  let apart := fun store => rowsApartHeld store b oneAct
+  let writes := fun steps => writeEntryPlaces s { b with row := [rowWrites "p" steps] } oneAct
+  [apart s, apart (s.setRoot (arg 3) (some (.ref x))),
+    apart (s.setRoot (root (entryName "r")) (some (.ref y))),
+    rowsApartHeld (s.setRoot (arg 0) none) { b with row := [rowWrites "q", rowReads "p"] } oneAct,
+    writes [] == [x, y, x], writes [.measure Layout.len] == []]
+
+#eval expectEq "captured length, crossed nested reads and exact range writes [REF-4]"
+  crossedRangeRows [true, false, false, false, true, true]
+
+/-- Vary the saved bindings around the branch after the atomic scope
+in atomicTwice. These are inputs to the realization predicate only.
+An empty range still names the object through a nested base [REF-4].
+Only the second parameter and second statement binding can conflict. -/
+private def savedRangeState : Option (List Bool) := do
+  let l := atomicTwice
+  let (m, f, .ok _ events ctl) ← stepAt l (0, 7) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 7
+  let b := { c.body with
+    params := [("p", "bool", .ref), ("q", "Range<u64>", .ref)]
+    row := [rowReads "p", rowReads "q" [.measure Layout.len]]
+    locals := ("w", "ArrayPair", .ref) :: c.body.locals
+    nodes := c.body.nodes ++ [nd [.atomicBegin "w" (B "g") []] []] }
+  let q : Place := ⟨.state ([], 0), []⟩
+  let other : Place := ⟨.state ([1], 0), []⟩
+  let saved := Root.binding f.act (entryName "q")
+  let plain := (m.store.setRoot (.binding f.act (entryName "p"))
+    (some (.ref (Place.binding f.act "again")))).setRoot (.binding f.act "v") (some (.ref ⟨.state ([], 1), []⟩))
+  let input := plain.setRoot saved (some (.range (q.below [1]) []))
+  let bind := fun (s : Store) act => s.setRoot (.binding act "w") (some (.ref q))
+  let conflict := bind input f.act
+  let foreign := bind input (1 :: f.act.1, f.act.2)
+  let changed := conflict.setRoot saved (some (.range (other.below [1]) []))
+  let check := fun before after =>
+    stepRealizesAt (some ({ c with body := b }, a, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 before
+      f.act (fun _ => some before) st.frames (.ok after events ctl)
+  return [check input input, check foreign foreign, check conflict input,
+    check input changed, check changed conflict]
+
+#eval expectEq "empty state range at two boundaries, strand identity and changed entry"
+  savedRangeState (some [true, true, false, false, true])
+
+/-- Keep the same stored state binding and the same recorded begin.
+Only a still-valid holder excludes this begin [REF-2, SHARE-2]. -/
+private def holderAtBegin : Option (List Bool) := do
+  let l := atomicTwice
+  let (m, f, .ok s events ctl) ← stepAt l (0, 3) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 3
+  let root := Root.binding f.act "v"
+  let .ref q ← s.root? root | none
+  let entry := m.store.setRoot root (some (.ref q))
+  let h : Holder T := { name := "v", targets := [.path ⟨.state "v", []⟩] }
+  let check := fun invalid =>
+    let input := { a with holders := a.holders ++ [{ h with invalid := invalid }] }
+    stepRealizesAt (some (c, input, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 entry f.act
+      (stepStoreBefore l { m with store := entry }) st.frames (.ok s events ctl)
+  return [check none, check (some "scope exit")]
+
+#eval expectEq "valid and invalid state holder at a recorded begin"
+  holderAtBegin (some [false, true])
+
+/-! ## A captured length beside an element at self transfer (#1517)
+
+The effect row of the next activation is compared at the self-call.
+At the end of that node the argument temporaries hold its actuals.
+The length of a range is captured once [REF-4, EFF-1]. -/
+
+/-- The L4 graph declares a write of a range length. No operation changes
+the captured length. The self-call passes the range and its first slot. -/
+def tailLengthWrite : Lowered :=
+  let slice := at_ "a" [.range "Array<u64>" 0 1]
+  let exit : Ev T := .scopeExit [["more", "p", "q"]]
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 7]))), .init "x" (.leaf (lit (u 9)))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref slice, .ref (B "x")]
+          [slice.extend [.measure Layout.len]] none false] [2],
+        nd [.scopeExit [["a", "x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Range<u64>", .ref), ("q", "u64", .ref)],
+      row := [rowReads "p", rowReads "q", rowWrites "p" [.measure Layout.len]],
+      nodes := [
+        nd [.branch (B "more")] [1, 3],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "p" [.index "Range<u64>" 0])]
+          [via "p" [.measure Layout.len]] none true, exit] [2],
+        nd [.transfer 1 3] [],
+        nd [exit] [4],
+        nd [retUnit] []] }],
+    nodeFacts := [((0, 1), .le 0 1), ((0, 1), .leLen 1 (B "a"))] }
+
+/-- Read p.len, write q and r. Pass r for p, a slot of r or the
+separate q for q, and an empty slice for r. Both choices have the
+same caller facts. -/
+def tailLengthRead (slot : Bool) : Lowered :=
+  let emptySlice := at_ "a" [.range "Array<u64>" 0 0]
+  let slice := at_ "a" [.range "Array<u64>" 0 1]
+  let emptyStep := StepR.range "Range<u64>" 0 0
+  let next := via "r" [emptyStep]
+  let target := if slot then via "r" [.index "Range<u64>" 0] else via "q"
+  let exit : Ev T := .scopeExit [["more", "p", "q", "r"]]
+  let q : RPlace T := ⟨.refParam "q", []⟩
+  let r : RPlace T := ⟨.refParam "r", []⟩
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 7]))), .init "x" (.leaf (lit (u 9)))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref emptySlice, .ref (B "x"), .ref slice]
+          [B "x", slice] none false] [2],
+        nd [.scopeExit [["a", "x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Range<u64>", .ref), ("q", "u64", .ref),
+                 ("r", "Range<u64>", .ref)],
+      row := [rowReads "p" [.measure Layout.len], rowWrites "q", rowWrites "r"],
+      nodes := [
+        nd [.branch (B "more")] [1, 3],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "r"), .ref target, .ref next]
+          [target, next] none true, exit] [2],
+        nd [.transfer 1 4] [],
+        nd [.assign (via "q") (.leaf (lit (u 8))), exit] [4],
+        nd [retUnit] []] }],
+    nodeFacts := [((0, 1), .le 0 0), ((0, 1), .le 0 1), ((0, 1), .leLen 0 (B "a")),
+      ((0, 1), .leLen 1 (B "a")), ((1, 1), .le 0 0), ((1, 1), .leLen 0 r),
+      ((1, 1), .apart q (r.extend [.measure Layout.len])),
+      ((1, 1), .apart q (r.extend [emptyStep])), ((1, 1), .apart (r.extend [emptyStep]) q)] }
+
+/-- Check the incoming witnesses at the node explicitly.
+All locations are exact and the graph uses only literal positions. -/
+private def rowEntryInput (l : Lowered) (j : Nat) : Bool := Id.run do
+  let some (m, f, .ok ..) := stepAt l (1, j) | return false
+  let some (st, _) := rootFrame m | return false
+  let some (c, a, node) := nodeAt? cells l.prog l.pr 1 j | return false
+  let ty := frameTypes l st.frames m.store
+  let val := valOf [] f.act
+  return m.record && !races m.trace && !node.transfers &&
+    (((analyzeBody cells (l.pr 1) c.body).pass.outs[j]?).bind id).isSome &&
+    frameAgrees cells val m.store m.trace ty c.body f.act [] [] a &&
+    targetsShared cells val m.store ty c.body f.act (fun _ => none) a &&
+    l.nodeFacts.all fun (pt, ask) =>
+      match ask with
+      | .apart p q => pt == f.point && apartGround cells (l.pr 1 j) c.body.row val m.store f.act p q
+      | _ => true
+
+/-- Does the second reference argument point to the sole element
+of the first one? Does a projected length select any machine place? -/
+private def tailLengthTargets (l : Lowered) : Option (Bool × Bool) := do
+  let (_, f, .ok s _ _) ← stepAt l (1, 1) | none
+  let .range base [z] ← s.root? (.binding f.act (tempName "arg" 1)) | none
+  let .ref q ← s.root? (.binding f.act (tempName "arg" 2)) | none
+  return (q == z, (selStep cells (valOf [] f.act) s (.elems base [z]) (.measure Layout.len)).isSome)
+
+private def checkTailLength (label : String) (l : Lowered) (same : Bool) : IO Unit := do
+  let run := checkRun l
+  expectEq label
+    (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l,
+      entryTakesNothing l.prog, factsHoldAt l (fun _ => true), rowEntryInput l 1,
+      tailLengthTargets l, rowClauses l (1, 1), run.exit, run.findings)
+    ([], [], true, [], true, true, true, some (same, false), some (true, true, true, true, true), some 0, [])
+
+#eval checkTailLength "range length write with a slot read" tailLengthWrite true
+#eval checkTailLength "range length read with a separate write" (tailLengthRead false) false
+#eval checkTailLength "range length read with a slot write" (tailLengthRead true) true
+
+/-- A bare range includes its slot. A captured length does not, but
+replacing the enclosing value would also destroy the slot's position. -/
+private def lengthComparisons : List Bool :=
+  let z := pageRoot.below [Layout.slots, 0]
+  let bare : RowPath := ⟨"p", []⟩
+  let length : RowPath := ⟨"p", [.measure Layout.len]⟩
+  let h := some heldPage
+  let empty := some (Held.range pageRoot [])
+  [rowApartFrom z h bare, rowApartFrom z h length, rowApartFrom pageRoot h length,
+   rowApartFrom z empty bare, rowApartFrom pageRoot empty length,
+   heldRowPlaces length h == [], heldRowPlaces bare h == [z],
+   heldRowPlaces length (some (.ref pageRoot)) == [pageRoot.below [Layout.len]]]
+
+#guard lengthComparisons == [false, true, false, true, true, true, true, true]
+
+/-- Exercise the two pairs of roots separately. These are tests of the
+frame clause only. A write of the enclosing object would destroy a slot
+even if the compared read selected no storage. -/
+private def rangeFrameCases (prepared : Bool) : List Bool :=
+  let base := Place.binding ([], 0) "a"
+  let z := base.below [Layout.slots, 0]
+  let separate := Place.binding ([], 0) "x"
+  let p := if prepared then tempName "arg" 0 else entryName "p"
+  let q := if prepared then tempName "arg" 1 else entryName "q"
+  let test := fun (es : List Place) (steps : List RowStep) (w : Place) =>
+    let store : Store := { roots := [(.binding oneAct p, .range base es), (.binding oneAct q, .ref w)] }
+    let b : Body T := {
+      params := [("p", "Range<u64>", .ref), ("q", if w == base then "Array<u64>" else "u64", .ref)]
+      row := [rowReads "p" steps, rowWrites "q"] }
+    rowsApartHeld store b oneAct
+  let len := [RowStep.measure Layout.len]
+  [test [z] len z, test [z] len base, test [z] len separate, test [z] [] z,
+    test [] [] z, test [] len z]
+
+#guard rangeFrameCases false == [true, false, true, false, true, true]
+#guard rangeFrameCases true == [true, false, true, false, true, true]
+
+/-! ## The type of a reached state at another begin (#1517)
+
+L4 checks the declared state type at the begin and the handle's shape
+at the call. The draft excludes a second begin inside the first [SHARE-2].
+The row result precedes the interpreter's test of that control. -/
+
+def shadowStateType (mismatch : Bool) : Lowered :=
+  let handle := if mismatch then "Shared<Ring<Shared>>" else "Shared"
+  let state := if mismatch then "Ring<Shared>" else "u64"
+  { prog := [{
+      locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("cell", handle, .own), ("p", "u64", .ref)],
+      locals := [("w", state, .ref)],
+      row := [rowReads "p"],
+      nodes := [
+        nd [.atomicBegin "w" (B "cell") []] [1],
+        nd [.atomicEnd "w"] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [.scopeExit [["cell", "p"]]] [4],
+        nd [retUnit] []] }] }
+
+/-- The first binding's target stays fixed. Which declaration types it? -/
+private def shadowTypes (l : Lowered) : Option (Option T × Option T × Bool) := do
+  let (m, f, .ok s _ (.atomicBegin o _ _)) ← stepAt l (1, 0) | none
+  let (st, _) ← rootFrame m
+  let .ref p ← m.store.root? (.binding f.act (entryName "p")) | none
+  return (frameTypes l st.frames m.store p.root, frameTypes l st.frames s p.root,
+    p == ⟨.state o, []⟩ && s.root? (.binding f.act (entryName "p")) == some (.ref p))
+
+/-- Read the original realization clauses even when the new one fails. -/
+private def stateSourceChecks (l : Lowered) : Option (Bool × Bool × Bool × Bool) := do
+  let (m, f, .ok s evs ctl) ← stepAt l (1, 0) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
+  let val := valOf [] f.act
+  let before := rowStoreBefore l m st f
+  return (stepActs c 1 l.prog some st.frames val m.store f.act before a node s evs ctl,
+    stepLeaves c l.prog val m.store f.act before a node s evs ctl,
+    rowSources c l.prog val m.store (frameTypes l st.frames) f.act before ⟨a, 0, 0, []⟩ node.evs,
+    atomicSources c m.store s f.act a node (callersOutsideState (nodeAt? cells l.prog l.pr) some (st.frames.drop 1) m.store))
+
+private def checkStateType (mismatch : Bool) : IO Unit := do
+  let l := shadowStateType mismatch
+  let run := checkRunUntil l (· == (1, 0))
+  let after := if mismatch then "Ring<Shared>" else "u64"
+  expectEq s!"state type at a second begin, different declarations = {mismatch}"
+    (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l,
+      entryTakesNothing l.prog, rowEntryInput l 0, shadowTypes l, rowClauses l (1, 0),
+      stateSourceChecks l, run.of "realizes", run.stuck l)
+    ([], [], true, [], true, true, some (some "u64", some after, true),
+      some (true, true, true, !mismatch, !mismatch), some (true, true, true, false),
+      ["function 1 node 0: atomic sources"] ++ (if mismatch then ["function 1 node 0: creation type"] else []),
+      true)
+
+#eval checkStateType false
+#eval checkStateType true
+
+/-- The same caller passes the state to a helper that reads it directly. -/
+def readPassedState : Lowered :=
+  let l := shadowStateType false
+  let helper : Body T := {
+    params := [("cell", "Shared", .own), ("p", "u64", .ref)],
+    row := [rowReads "p"],
+    nodes := [
+      nd [.read (via "p")] [1],
+      nd [.scopeExit [["cell", "p"]]] [2],
+      nd [retUnit] []] }
+  { l with prog := l.prog.set 1 helper }
+
+#eval expectEq "a helper reads the passed state"
+  (premisesHold readPassedState, rowEntryInput readPassedState 0, stateSourceChecks readPassedState,
+    (checkRun readPassedState).findings, (checkRun readPassedState).exit)
+  (true, true, some (true, true, true, true), [], some 0)
+
+/-- Isolate the inputs of the state check at the reached begin, the
+frames below taken to hold no state but in the last case. Two cases use a
+direct state location as a unit test of the premise alone, with and
+without a reached parameter. -/
+private def stateSourceInputs : Option (List Bool) := do
+  let l := shadowStateType false
+  let (m, f, _) ← stepAt l (1, 0)
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
+  let noRow := { c with body := { c.body with row := [] } }
+  let noHolders := { a with holders := [] }
+  let localRead := nd [.read ⟨.state "w", []⟩] [1]
+  let check := fun (ctx : Ctx T) => atomicSources ctx m.store m.store f.act
+  return [check noRow a node true, check c noHolders node true, check noRow noHolders node true,
+    check c a localRead true, check noRow a localRead true, check noRow noHolders node false]
+
+#guard stateSourceInputs == some [false, false, true, false, true, false]
+
 end OwnCounter
