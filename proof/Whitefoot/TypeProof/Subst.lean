@@ -23,6 +23,17 @@ theorem substList_eq_map (σ : List Ty) (ρ : List CArg) (ts : List Ty) :
     Ty.substList σ ρ ts = ts.map (Ty.subst σ ρ) := by
   induction ts <;> simp [Ty.substList, *]
 
+/-- Row selection distinguishes an omitted capacity from a supplied one.
+Substitution changes only the arguments themselves. -/
+theorem namedRow_map (i : DeclId) (ds : List CArg) (f : CArg → CArg) :
+    namedRow i (ds.map f) = namedRow i ds := by
+  cases ds with
+  | nil => rfl
+  | cons a as =>
+    rw [List.map_cons]
+    unfold namedRow
+    split <;> first | rfl | (split <;> first | rfl | contradiction | simp_all)
+
 private theorem namedInList_eq (ts : List Ty) :
     Ty.namedInList ts = ts.flatMap Ty.namedIn := by
   induction ts <;> simp [Ty.namedInList, *]
