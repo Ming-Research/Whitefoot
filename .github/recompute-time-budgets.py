@@ -54,6 +54,7 @@ test-economy/time-budgets.md, "The margin of the budget rule"); `--rule`
 selects one for `table`, `headroom` and `replay`.
 """
 import argparse
+import bisect
 import collections
 import concurrent.futures
 import contextlib
@@ -257,9 +258,10 @@ def target_budget_row(table, stage):
 class Judgment:
     """The stages of recorded jobs, each judged by the rule as a table would have.
 
-    `every` > 0 recomputes the table every `every` days with runs: a stage is
-    judged against the `size` runs of its class that finished before the start
-    of its period. `every` == 0 recomputes it just before each stage. `age`
+    `every` > 0 recomputes the table every `every` days with eligible samples:
+    a stage is judged against the `size` runs of its class that finished before
+    the start of its period. A stage borrowing a row uses the latest period
+    started by those samples. `every` == 0 recomputes before each stage. `age`
     days make the table that much older than the stage it judges. The judged
     jobs are those finishing from the day `since` on, of `branch` and of
     `attempt` where given; the runs the rule is applied to are those of every
@@ -277,21 +279,22 @@ class Judgment:
         self.size = size
         self.every = every
         self.age = age
-        self.table = table
         self.owner_columns = owner_columns
         self.column_of = {model: column for column, model in table.classes.items()}
-        labels = set(table.rows).difference(keep)
+        self.cells_by_label = {label: table.cells(label) for label in table.rows if label not in keep}
         events = []
         self.series = collections.defaultdict(list)
         for r in rows:
-            if r["cpu"] not in self.column_of or r["exit"] != 0 or r["label"] in keep:
+            column = self.column_of.get(r["cpu"])
+            if column is None or r["exit"] != 0 or r["label"] in keep:
                 continue
             label = target_budget_row(table, r)
-            if label in labels:
+            cells = self.cells_by_label.get(label)
+            if cells is not None:
                 events.append((r, label))
-                if r["label"] == label:
+                if r["label"] == label and cells.get(column, "-") != "-":
                     self.series[(label, r["cpu"])].append(r)
-        days = sorted({r["day"] for r, _ in events})
+        starts = sorted({r["day"] for history in self.series.values() for r in history})[::every] if every else []
         self.stamps = {key: [moment(r["ts"]) for r in history] for key, history in self.series.items()}
         # One entry per judged stage: the stage's row, its budget in seconds
         # (None when it cannot be judged), the reason when it cannot, and the
@@ -302,7 +305,8 @@ class Judgment:
                     or (attempt is not None and r.get("attempt") != attempt):
                 continue
             if every:
-                start = days[(days.index(r["day"]) // every) * every]
+                index = bisect.bisect_right(starts, r["day"])
+                start = starts[index - 1] if index else r["day"]
                 cutoff = moment(start + "T00:00:00")
             else:
                 cutoff = moment(r["ts"])
@@ -318,13 +322,15 @@ class Judgment:
         return history[max(0, count - self.size):count]
 
     def budget(self, label, model, cutoff):
+        column = self.column_of[model]
+        cells = self.cells_by_label[label]
+        if cells.get(column, "-") == "-":
+            return None, "the table has no budget for its CPU model"
         used = self.earlier(label, model, cutoff)
         if len(used) >= MINIMUM_RUNS:
             return budget_for([h["cs"] for h in used], self.rule), None
-        column = self.column_of[model]
         if column not in self.owner_columns:
             return None, f"{len(used)} earlier runs of its class, {MINIMUM_RUNS} needed"
-        cells = self.table.cells(label)
         others = []
         for other_model, other_column in self.column_of.items():
             if other_model == model or cells.get(other_column, "-") == "-":

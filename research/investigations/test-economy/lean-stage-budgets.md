@@ -555,3 +555,33 @@ conformance in 3.696 s. Its 9.760 s forecast stays narrow. Keep the
 only one later success in the inspected engine cohort, that does not
 establish a sustained regression. The 6.569 s command remains a failed
 rebuild observation and contributes no conformance budget sample.
+
+### Later 7763 conformance controls
+
+The O5262 checks followed the fixed budget cutoff. The three failed fast
+checks retried the same Lake dependencies that failed the build, then
+exited before running the conformance cases.
+
+All ran on EPYC 7763 with four processors and Ubuntu 24 image 20261129.29.1.
+The full logs show the build and each of the four commands after it exiting 1.
+The failed timings below use the precision printed in the job logs.
+
+| Fast run | Predicted rebuild s | Build s | Conformance s | Retried module |
+| --- | ---: | ---: | ---: | --- |
+| [50592734305](https://github.com/Ming-Research/Whitefoot/actions/runs/50592734305/job/156110021192) | 59.705 | 32.53 | 27.41 | `Fixtures.OwnershipCounterexamples` |
+| [50592893448](https://github.com/Ming-Research/Whitefoot/actions/runs/50592893448/job/156110500067) | 157.990 | 233.22 | 9.89 | `Fixtures.Chapter6Testing` |
+| [50593312806](https://github.com/Ming-Research/Whitefoot/actions/runs/50593312806/job/156111769120) | 8.119 | 6.21 | 6.22 | `Fixtures.RootArgumentsProbe` |
+
+On the same runner class the successful fast checks
+[50593078797](https://github.com/Ming-Research/Whitefoot/actions/runs/50593078797/job/156111069011)
+and [50593006945](https://github.com/Ming-Research/Whitefoot/actions/runs/50593006945/job/156110850849)
+used the old narrow classification and took 5.38 and 5.40 s in
+`proof-conformance`. The formal checks
+[50590460253](https://github.com/Ming-Research/Whitefoot/actions/runs/50590460253/job/156103217146)
+and [50591973673](https://github.com/Ming-Research/Whitefoot/actions/runs/50591973673/job/156107802383)
+took 5.43 and 6.04 s. All four successful commands printed their case
+verdict summary. These later controls preserve the actual readings and
+show the cost of retrying dependencies in the three failed commands.
+Only commands exiting 0 qualify for the 06:21:40 UTC budget window.
+`proof-conformance` keeps its 10 s budget. The comparison varies by work
+and rebuild scope, so it does not isolate a change from PR1003.
