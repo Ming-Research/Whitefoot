@@ -795,6 +795,7 @@ struct Unit {
     fields: Vec<Field>,
     preflight_fields: usize,
     cycles: String,
+    prefixes: Vec<String>,
 }
 
 thread_local! {
@@ -808,7 +809,7 @@ pub(super) fn begin(nodes: usize, bundle: &crate::source::SourceBundle) {
     let label = bundle.files().iter().map(|file| file.logical_path().as_str()).collect::<Vec<_>>().join(",");
     AUDIT.set(std::env::var_os("EXPANSION_TRACE").map(|target| Unit {
         target, label, nodes, current: "preflight", phases: BTreeMap::new(),
-        patterns: BTreeMap::new(), fields: Vec::new(), preflight_fields: 0, cycles: String::new(),
+        patterns: BTreeMap::new(), fields: Vec::new(), preflight_fields: 0, cycles: String::new(), prefixes: vec![],
     }));
 }
 
@@ -869,12 +870,49 @@ fn early_stop(graph: &Graph, names: &Names, nodes: usize, argument: &str) -> ! {
     std::process::exit(86);
 }
 
+// Direct, nominal and callback edges generate the instances whose
+// places must be typed. An operand-directed operation is a leaf: it can
+// add a key and a charge, but never another producer of requests. Run
+// this necessary test on the written producers before the first inventory.
+// Passing it means "continue", never that a limit has been met.
+fn producer_prefix(mut graph: Graph, names: &Names, symbolic: &[Key]) -> Vec<String> {
+    for key in symbolic {
+        graph.root(Origin::Symbolic(key.target), key.clone());
+    }
+    for &member in names.members.values() {
+        graph.root(Origin::Ordinary(member), Key { target: member, args: vec![] });
+    }
+    if names.operands.values().any(|&(_, target, _)| !graph.is_leaf(target)) {
+        return vec!["mismatch\tproducer\tnonleaf".into()];
+    }
+    let mut rows = vec![];
+    for k in [1, 2, 3, 4, 5, 6, 8] {
+        for limit in [if k == 1 { Limit::A } else { Limit::B(k) }, Limit::C(k)] {
+            let start = std::time::Instant::now();
+            let Ok(walk) = graph.bounded(limit) else { continue };
+            let ns = start.elapsed().as_nanos();
+            let work = &walk.work;
+            let (status, target, width) = match &walk.excess {
+                Some(e) => ("excess", names.functions[&e.target].as_str(), e.vectors.len()),
+                None => ("continue", "-", 0),
+            };
+            rows.push(format!("prefix\t{limit:?}\t{status}\t{target}\t{width}\t{}\t{}\t{}\t{}\t{}\t{}\t{ns}",
+                              work.distinct_keys, work.expanded_keys, work.expansions, work.edges,
+                              work.attempts, work.new_terms));
+        }
+    }
+    rows
+}
+
 pub(super) fn written(mut graph: Graph, names: Names, sites: usize, symbolic: Vec<Key>, errors: Vec<ConstError>) {
     AUDIT.with_borrow_mut(|audit| {
         let unit = audit.as_mut().unwrap();
         if let Ok(argument) = std::env::var("EXPANSION_EARLY") {
             assert!(errors.is_empty() && unit.phases.is_empty());
             early_stop(&graph, &names, unit.nodes, &argument);
+        }
+        if unit.phases.is_empty() && errors.is_empty() {
+            unit.prefixes = producer_prefix(graph.clone(), &names, &symbolic);
         }
         if unit.current == "preflight" {
             graph.retain_ordinary(&names.callables);
@@ -886,7 +924,8 @@ pub(super) fn written(mut graph: Graph, names: Names, sites: usize, symbolic: Ve
             for key in symbolic {
                 graph.root(Origin::Symbolic(key.target), key);
             }
-            let phase = Phase::new(graph, names, sites, &errors, "symbolic");
+            let mut phase = Phase::new(graph, names, sites, &errors, "symbolic");
+            phase.limits = std::mem::take(&mut unit.prefixes);
             assert!(unit.phases.insert("symbolic", phase).is_none());
         }
     });

@@ -173,6 +173,41 @@ the variant owner on its pack and the member on the call. The probe
 uses the enclosing call as the application for both. No threshold for
 a real program is taken from this run.
 
+### Rejected observations from the first complete bundles
+
+In run `50554950534`, job `155992179389`, the regression at `0ff988b92`
+failed before timing because a complete walk overwrote the unit's
+`accept` verdict. At `4976e99a0` run `50554939010` passed static and the
+12 existing controls. Measurement `50555105409`, job `155992657858`,
+completed six rounds against `9f5d3cb7c`. The downloaded ZIP digests
+matched the two Actions artifact records.
+
+| File | Artifact | SHA-256 |
+| --- | --- | --- |
+| measurement | 17337062460 | `7353c5ca2db2a36ce6c77a28779a5985fdd75f8c0304731ca83eaaca3ef35e4b` |
+| measurement-details | 17337571433 | `f32fe491d2b6778fc0327fdecea320cd67cf96de5c6dc5b8b8c050b39224a672` |
+
+The pilot and fixture comparisons passed. The recorded program oracle
+failed on the concrete indexed-membership graph. The TSVs identify four
+distinct differences. No K table uses this slice.
+
+* The concrete check forms function-kind parameters' signatures with
+  symbolic arguments before activating any executable specialization.
+  The observer recorded three extra requests for `Record<T>` in
+  `indexed-store.wf` at bytes 9149, 22750 and 24746.
+* Selector preflight reads signature types and generic arguments at
+  calls. It omits ordinary constructors in bodies, including
+  `RecordStore` at byte 7021. A symbolic selector can still activate
+  nominal fields, such as `SlabCell` under the signature of `slab_reserve`.
+* Firn's `scripting/module.wfm` at byte 1974 requests a
+  `ConcurrentHashMap` inside the signature of an interface member.
+  Standalone interfaces have no function body in the FN-6 graph.
+* In the hash map's symbolic view the observer found 2,387 origin and
+  target pairs and the written model 2,415. A renamed instance reuses
+  a canonical body's disposition. Its logical operand edges need to
+  follow the observed canonical requests under that renaming even though
+  the body checker makes no new request.
+
 ### Request probe on the same input and the small fixtures
 
 After reconciling the delivery pilot, use `arguments=generic-expansion=probe`
@@ -197,8 +232,9 @@ models these request kinds.
 | `binding` | A binding group's member | The member before it is materialized |
 | `nominal` | A type application or constructor | The substitution passed to the nominal inventory |
 | `field` and `cached-field` | An application in a nominal field | Its first formation and reuse of an already formed field in another view |
-| `selector` | A symbolic signature requested by selector preflight | Its parameter and result types, separate from execution |
+| `selector` | A transient symbolic selector or formal signature | Parameter and result types, with separate nominal seeds for field formation |
 | `operand` | A window or other operand-directed operation | Its selected substitution before the lookup |
+| `cached-operand` | The same site in a renamed body | The canonical body's observed operand request with binder IDs replaced |
 
 Arguments are complete terms. They include nested functions, const
 values typed by their parameter, and symbolic const operations with
@@ -213,9 +249,30 @@ in the ordinary or canonical body, before the operation projects its
 parameters. The graph projects the whole type or element, then substitutes
 it at each caller. Only body checking selects these operations. The
 selector pass does not request them and a renamed body uses the
-canonical check. This experiment obtains typed places during an
-unrestricted check. A bound for the subsequent walk does not establish
-that this compiler can extract all of those types before discovery.
+canonical check. The observer distinguishes the reused requests from
+actual work, including when it reconstructs origin membership.
+
+The `prefix` rows come from a bounded traversal at the first FN-6
+capture, before the inventory is available. It includes the symbolic
+seeds and follows every kind except the operand operations. The adapter
+requires each such target to have no successors. Those operations can
+therefore add at most one request per written site per reached caller.
+An excess among the producers already disqualifies the limit. A
+`continue` result requires checking the remaining leaves using the
+ordinary and canonical place types. The comparison runs the unrestricted
+compiler for those observations and to test the two walks. The bound
+covers the number of distinct substitutions, including those that must
+supply the place types. It gives no bound on other body-checking work.
+
+For a separate check of rejection, `deep_source` has no operand sites.
+The instrument exits with measurement status 86 from the first FN-6
+capture, before discovery and before the complete traversal. An initial
+two-level case must stop there before the larger cases can run.
+At depths 8, 32 and 96 both orders of Box and Option must stop on the
+first K + 1 paths to level floor(log2 K) + 1 for K = 1, 2, 4 and 8.
+The reader checks the source offsets of every witness and requires
+identical work counters for the same K. Written input size and time
+can grow. No large unrestricted run supplies a count to this test.
 
 [The observer](expansion.rs) writes one file per checked unit, since
 module verdicts run on separate threads. The first row names the unit's
@@ -266,10 +323,10 @@ The real inputs are the indexed membership and hash map bundles and
 the pinned Firn and Halo entries. For each, the reader compares status
 and output digests of stock and traced checks. Separate invocations
 emit LLVM with tracing off. The probe records the input manifest digest,
-LLVM bytes, digest and number of definitions. For the two container
-programs it also builds and runs a stock executable and reads the
-`.text` byte count with `size -A`. The first native sample excludes the
-downstream builds. Their native sizes remain unmeasured.
+LLVM bytes, digest and number of definitions. For each accepted input it builds a stock executable and reads the
+`.text` byte count with `size -A`. Containers and small programs must
+exit silently with status 0. The downstream measurements only build
+the pinned entries. They never start a server.
 
 Each program archive contains the raw unit files. The reader checks the
 archive digest, membership and summaries, reconstructs the per-source
@@ -381,7 +438,7 @@ for this pair. The 12 tests above do not check them.
 | Observation | Uncalled | Called |
 | --- | --- | --- |
 | Caller verdict under MOD-8 | Accept | Accept |
-| Component edge from main to allocate under FN-9 and draft CALL-6 | Present | Present |
+| Component edge from forward to allocate under FN-9 and draft CALL-6 | Present | Present |
 | Execution path from main through forward to allocate | Absent | Present |
 | Entry small under STOR-8 and draft MOD-17 | Accept | Reject at allocate |
 

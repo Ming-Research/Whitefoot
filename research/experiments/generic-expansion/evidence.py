@@ -381,7 +381,7 @@ def check_probe(probe, digest):
 def empty_phase():
     return {"edges": [], "sites": [], "keys": [], "nodes": [], "origins": [], "mismatches": [],
             "bindings": [], "errors": [], "unmodeled": {}, "components": [], "arguments": [],
-            "seeds": [], "eligible": [], "elapsed": {}, "work": {}}
+            "seeds": [], "eligible": [], "elapsed": {}, "work": {}, "prefix": {}}
 
 
 def probe_fixture():
@@ -555,6 +555,13 @@ def trace_units(paths):
                     row[kind][limit] = int(ns)
                 else:
                     row[kind][limit] = dict(zip(("attempts", "repeats", "new_terms"), map(int, numbers), strict=True))
+            elif kind == "prefix":
+                limit, status, target, *counts = values
+                if limit in row["prefix"]:
+                    raise Mismatch(f"duplicate prefix for {limit}")
+                prefix = dict(zip(("width", "discovered", "expanded", "pairs", "edges", "attempts",
+                                   "new_terms", "ns"), map(int, counts), strict=True))
+                row["prefix"][limit] = dict(prefix, status=status, target=target)
             elif kind == "binding":
                 row["bindings"].append(list(map(int, values)))
             elif kind == "mismatch":
@@ -598,10 +605,76 @@ def trace_units(paths):
     return units
 
 
+def check_observed(reading):
+    # Rebuild origin propagation from the archive alone. Materialization
+    # uses a parameter slot. Selectors have no body, and each resulting
+    # nominal has its own seed. Only the other relations carry origins.
+    nodes = {i: values for i, *values in reading["nodes"]}
+    names = {i: name for i, _, name, _ in reading["keys"]}
+    keys = {i: (decl, args) for i, decl, _, args in reading["keys"]}
+    sites = {i: (kind, closed) for i, kind, closed, _, _ in reading["sites"]}
+    expect("distinct nodes", len(nodes), len(reading["nodes"]))
+    expect("distinct sites", len(sites), len(reading["sites"]))
+    expect("distinct edges", len(set(map(tuple, reading["edges"]))), len(reading["edges"]))
+    expect("raw call edges", sum(row[0] in ("call", "operand", "bound") for row in reading["edges"]),
+           reading["distinct_edges"])
+    for _, args in keys.values():
+        if not all(i in nodes for i in args):
+            raise Mismatch("missing argument term")
+    for i, shape in nodes.items():
+        if not all(child in nodes and child < i for child in term_children(*shape)):
+            raise Mismatch("invalid child ID")
+    outgoing = {}
+    for kind, site, caller, callee, a, b in reading["edges"]:
+        expect("requester", names[a], caller)
+        expect("requested", names[b], callee)
+        if kind == "materialize":
+            decl, args = keys[b]
+            expect("actual in slot", nodes[keys[a][1][site]], ["function", decl, *args])
+            continue
+        written, closed = sites[site]
+        if kind == "selector":
+            expect("selector application", written, "nominal")
+            continue
+        expect("request site kind", kind.removeprefix("cached-"), written)
+        outgoing.setdefault(a, []).append((site, closed, b))
+    reached, charged = set(), set()
+    pending = list(map(tuple, reading["seeds"]))
+    while pending:
+        origin, source, i = pending.pop()
+        if (origin, source, i) in reached:
+            continue
+        reached.add((origin, source, i))
+        for site, closed, successor in outgoing.get(i, []):
+            if closed:
+                pending.append(("site", site, successor))
+            else:
+                charged.add((origin, source, successor))
+                pending.append((origin, source, successor))
+    same_members("propagated origins", set(map(tuple, reading["origins"])), charged)
+
+
+def check_prefix(reading):
+    panel = [1, 2, 3, 4, 5, 6, 8]
+    expected = {"A" if k == 1 and x == "B" else f"{x}({k})": (x, k) for x in "BC" for k in panel}
+    same_members("producer coverage", set(reading["prefix"]), set(expected))
+    for limit, (kind, k) in expected.items():
+        row = reading["prefix"][limit]
+        if row["status"] == "continue":
+            expect("no early witness", row["width"], 0)
+            expect("completed producers", row["expanded"], row["discovered"])
+        elif row["status"] == "excess":
+            if row["width"] <= k or k >= reading["limits"]["all"][kind]:
+                raise Mismatch(f"invalid early {limit} refusal at {row['target']}")
+        else:
+            raise Mismatch(f"unknown producer outcome {limit}")
+
+
 def check_panel(reading):
     """Recover thresholds from actual arrivals and the written eligibility rows."""
     if reading["unmodeled"] or reading["mismatches"] or reading["errors"]:
         raise Mismatch("unreconciled graph")
+    check_observed(reading)
     eligible, arrivals, unions = {}, {}, {}
     keys = {i: (decl, tuple(args)) for i, decl, _, args in reading["keys"]}
     expect("key ids", len(keys), len(reading["keys"]))
@@ -891,6 +964,15 @@ def fixture_controls(results):
         reading = concrete(data, "distinct", "chain.wf")
         reading["keys"].remove(next(row for row in reading["keys"] if row[2] == "leaf"))
 
+    def duplicate_arrival(data):
+        reading = concrete(data, "duplicate", "chain.wf")
+        reading["edges"].append(next(edge for edge in reading["edges"] if edge[2] == "main"))
+
+    def lost_closed_site(data):
+        reading = concrete(data, "single", "chain.wf")
+        site = next(s for s in reading["sites"] if s[3] == "chain.wf" and s[2])
+        site[2] = 0
+
     def wrong_threshold(data):
         concrete(data, "distinct", "chain.wf")["limits"]["all"]["C"] = 1
 
@@ -949,6 +1031,7 @@ def fixture_controls(results):
         concrete(data, "reset", "reset.wf")["mismatches"].append(["request", "missing", "a", "1", "b"])
 
     for label, change in (("distinct step keys", lost_step), ("least limits", wrong_threshold),
+                          ("distinct edges", duplicate_arrival), ("propagated origins", lost_closed_site),
                           ("A:", false_complete), ("sources origins", lost_origin), ("reset origins", wrong_reset),
                           ("shared pair nodes", lost_sharing), ("terminal error", missed_error),
                           ("circuit origins", merged_vectors),
@@ -1137,7 +1220,7 @@ def summarize(units):
                 relations[f"{relation} {direction}"] = relations.get(f"{relation} {direction}", 0) + 1
             phases[phase] = {key: reading.get(key) for key in (
                 "syntax_nodes", "written_calls", "requests", "distinct_edges", "terms", "bodies", "unmodeled",
-                "renamed", "analyses", "proof_roots", "fields", "errors", "limits", "walks", "work", "elapsed")}
+                "renamed", "analyses", "proof_roots", "fields", "errors", "limits", "walks", "work", "elapsed", "prefix")}
             phases[phase].update(mismatches=relations, first_mismatches=reading["mismatches"][:4])
         summary.append({"first": files[0], "files": len(files), "outcome": unit["outcome"], "phases": phases,
                         "cycles": unit["cycles"], "label_sha256": sha256(unit["label"].encode()).hexdigest()})
@@ -1516,8 +1599,12 @@ def check_workloads(directory, programs):
                 paths.append(unit_path)
             units = trace_units(paths)
         expect(f"{name} summary", summarize(units), program["units"])
+        if not units:
+            raise Mismatch(f"{name} missing units")
         for unit in units:
             expect(f"{name} unit", unit["outcome"], "accept")
+            same_members("workload phases", set(unit["phases"]), {"preflight", "concrete", "symbolic"})
+            check_prefix(unit["phases"]["symbolic"])
             for phase, reading in unit["phases"].items():
                 try:
                     check_panel(reading)

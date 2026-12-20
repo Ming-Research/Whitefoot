@@ -258,6 +258,10 @@ impl Graph {
         self.edges[caller].push(Edge::Bound { site, slot, possible });
     }
 
+    pub(super) fn is_leaf(&self, declaration: Decl) -> bool {
+        self.edges[declaration].is_empty()
+    }
+
     pub fn reverse(&mut self) {
         self.roots.reverse();
         for edges in &mut self.edges {
