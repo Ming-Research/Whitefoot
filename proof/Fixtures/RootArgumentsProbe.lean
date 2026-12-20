@@ -265,10 +265,10 @@ private theorem passed (sem : SemanticQuiet) : ∃ sel u, ModulesPass fixturePar
   change unitVerdicts fixtureParams sel judgments typed u.modules [] = none
   simp [unitVerdicts, unit, empty, nil]
 
+set_option maxRecDepth 4096 in
 /-- Every premise of `BoundaryConstsQuiet` holds of `p` at `[.lit 0]`
 but its conclusion: the interface member's slot `n - 1` leaves `u64`,
 and MOD-15 compares no member. -/
-set_option maxRecDepth 4096 in
 private theorem not_boundaryConstsQuiet (sem : SemanticQuiet) : ¬ BoundaryConstsQuiet := by
   intro transfer
   obtain ⟨sel, u, ok⟩ := passed sem
