@@ -796,6 +796,14 @@ def operationTypes (name : String) (xs : List XArg) : Option (List Ty) := do
   | some (.win _) => if ts.isEmpty then some [] else none
   | none => some ts
 
+/-- An operation call's operand types, in written order. OP-7 selects the
+row all written operands meet, each an owned value of its operand cell;
+no row reached through an operation's own spelling has a reference
+operand. One operand that fails to type, or that types as a reference,
+leaves the call no list. -/
+def operandTypes (cx : TCtx) (pt : Point) (c : CallW) : Option (List Ty) :=
+  c.args.mapM fun x => (Id.run ((atomTy cx pt x.2).run {})).1.bind MT.ownedTy?
+
 /-- The operation result used by both typing rules. For now this is
 definitionally the supplied result. The supplier check in externalAt
 always compares the raw result to the row. -/
@@ -819,17 +827,16 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     let r ← constructionTy cx pt c id v
     pure (r.map ([·]), true)
   | some (.op name) =>
-    let mut tys : List Ty := []
-    for (_, a) in c.args do
-      match ← atomTy cx pt a with
-      | some (.owned t) => tys := tys ++ [t]
-      | _ => pure ()
+    -- Each operand has its own lookups and field accesses [TYPE-5].
+    checkOperands cx pt c.args
     -- Chapter 6 reports failed lookups at their individual argument
     -- sites. Only a complete expansion can reach the operation row.
     let some xs := (expandArgs cx.sc pt c.site c.targs).1 | return (none, false)
     let some targs := operationTypes name xs | do
       emit .semantic (plainRej "OP-7" c.site ["node", reprStr (Payload.resolution name .writtenArg)])
       return (none, false)
+    -- The row is asked only of every written operand's type [OP-7].
+    let some tys := operandTypes cx pt c | return (none, false)
     pure (((cx.sc.l3.readResult name targs tys).map fun t => [MT.owned t]), false)
   | some (.member r iface name) =>
     match ← memberCall cx pt c r iface name with
