@@ -49,8 +49,8 @@ private theorem rowApartFrom_of_sel {a b : Option Held} (h : a.bind Held.sel? = 
   rcases a with _ | (_ | qa | ⟨ba, ea⟩) <;> rcases b with _ | (_ | qb | ⟨bb, eb⟩) <;>
     cases steps <;> simp_all [rowApartFrom, Held.sel?]
 
-/-- With distinct parameter names, the first parameter of a name is the one. -/
 omit [DecidableEq Ty] in
+/-- With distinct parameter names, the first parameter of a name is the one. -/
 private theorem param_index {ps : List (String × Ty × BindMode)}
     (hd : (ps.map Prod.fst).Nodup) {x : String} {t : Ty} {mode : BindMode}
     (hp : (x, t, mode) ∈ ps) :
@@ -95,9 +95,9 @@ private theorem entry_param_at (d : RowContext C P Ty) {e : RowEntry} (he : e �
   obtain rfl := Option.some.inj hk
   exact ⟨t, ht⟩
 
+omit [DecidableEq Ty] in
 /-- Both pairs of roots of a `writes` entry and an entry of another
 parameter, read off `rowsApartHeld`. -/
-omit [DecidableEq Ty] in
 private theorem pairs_of_rowsApartHeld {store : Store} {b : Body Ty} {act : ActId}
     (h : rowsApartHeld store b act = true) {e e' : RowEntry} (he : e ∈ b.row)
     (hw : e.cat = .writes) (he' : e' ∈ b.row) (hn : e'.path.param ≠ e.path.param) {i j : Nat}
@@ -112,9 +112,9 @@ private theorem pairs_of_rowsApartHeld {store : Store} {b : Body Ty} {act : ActI
   simp only [beq_eq_false_iff_ne.mpr hn, Bool.false_or, hi, hj] at h2
   simpa [pairApart] using h2
 
+omit [DecidableEq Ty] in
 /-- `rowsApartHeld` from both pairs of roots of each compared pair of
 entries. -/
-omit [DecidableEq Ty] in
 private theorem rowsApartHeld_of_pairs {store : Store} {b : Body Ty} {act : ActId}
     (found : ∀ e ∈ b.row, ∃ i, b.params.findIdx? (·.1 == e.path.param) = some i)
     (pairs : ∀ e ∈ b.row, e.cat = .writes → ∀ e' ∈ b.row, e'.path.param ≠ e.path.param →
