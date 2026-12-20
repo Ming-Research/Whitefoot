@@ -461,7 +461,8 @@ private theorem propagate (col : Column P) (decls : Declarations inv)
   | _ =>
     refine ⟨pass.1, ?_⟩
     simp only [Column, List.mem_cons, List.not_mem_nil, or_false] at col
-    rcases col with rfl | rfl | rfl | rfl | rfl <;> intro u h <;> cases h
+    rcases col with rfl | rfl | rfl | rfl | rfl <;> intro u h <;>
+      first | cases h | (simp only [layoutFollow, layoutStepTys] at h; split at h <;> cases h)
 
 /-- A layout path out through a formal parameter requires that argument's pair.
 Use an arbitrary predicate on parameters, since layout has no local refusal. -/
@@ -498,8 +499,9 @@ theorem layout_needs (fp : SummaryFixedPoint) (decls : Declarations inv)
   refine ⟨bit.1, ?_⟩
   intro i hi t get
   have bound : i < ts.length := by
-    by_contra out
-    simp [params, Nat.le_of_not_gt out] at get
+    by_cases b : i < ts.length
+    · exact b
+    · simp [params, Nat.le_of_not_gt b] at get
   simp [params, List.getElem?_eq_getElem bound] at get
   subst t
   exact (eval_param _ _).mpr ⟨bound, hi⟩
