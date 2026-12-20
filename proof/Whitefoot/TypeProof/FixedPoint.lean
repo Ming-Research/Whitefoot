@@ -27,11 +27,11 @@ private theorem lastRound (n : Nat) (s : α) :
   | succ n ih =>
     rw [iterateRounds]
     by_cases h : (step s == s) = true
-    · rw [if_pos h, iterateRounds, if_pos h]
-      exact (if_pos h).symm
+    · rw [ite_eq_left h, iterateRounds, ite_eq_left h]
+      exact (ite_eq_left h).symm
     · have next : iterateRounds step (n + 1) s = iterateRounds step n (step s) := by
-        rw [iterateRounds, if_neg h]
-      rw [if_neg h, next]
+        rw [iterateRounds, ite_eq_right h]
+      rw [ite_eq_right h, next]
       exact ih (step s)
 
 theorem stable (seed : α) (bound : Nat) (growth : FiniteGrowth step seed bound) :
@@ -383,16 +383,15 @@ private theorem finiteRows {α : Type} [BEq α] (ks : List Key) (zero : α)
   · intro n p hp
     obtain ⟨k, _, j, _, rfl⟩ := memTests.mp hp
     exact (inv n).2.2 k |>.keep j
-  · intro n
-    let s := iterateRounds step n seed
-    intro ne
+  · intro n s ne
     obtain ⟨⟨f, hf⟩, ok, grow⟩ := inv n
+    have he : s = rows ks f := hf
     have diff : ∃ k ∈ ks, get s k ≠ get (step s) k := by
       apply Classical.byContradiction
       intro no
       apply ne
       change rows ks (next s) = s
-      conv => rhs; rw [show s = rows ks f from hf]
+      refine Eq.trans ?_ he.symm
       apply List.map_congr_left
       intro k hk
       have eq : get s k = get (step s) k := by
@@ -400,9 +399,9 @@ private theorem finiteRows {α : Type} [BEq α] (ks : List Key) (zero : α)
         intro h
         exact no ⟨k, hk, h⟩
       have val : readRow zero s k = f k := by
-        rw [show s = rows ks f from hf, readRows, if_pos hk]
+        rw [he, readRows, ite_eq_left hk]
       change see (readRow zero s k) = see (readRow zero (rows ks (next s)) k) at eq
-      rw [readRows, if_pos hk] at eq
+      rw [readRows, ite_eq_left hk] at eq
       exact congrArg (Prod.mk k) ((retain s k eq).symm.trans val)
     obtain ⟨k, hk, diff⟩ := diff
     constructor
@@ -410,14 +409,13 @@ private theorem finiteRows {α : Type} [BEq α] (ks : List Key) (zero : α)
       apply Bool.eq_false_iff.mpr
       intro h
       change (rows ks (next s) == s) = true at h
-      have he : s = rows ks f := hf
       have cmpRows : (rows ks (next s) == rows ks f) = true := by
         rw [← he]
         exact h
       have row := compareRows see cmp ks cmpRows k hk
       apply diff
       change see (readRow zero s k) = see (readRow zero (rows ks (next s)) k)
-      rw [readRows, if_pos hk, row, he, readRows, if_pos hk]
+      rw [readRows, ite_eq_left hk, row, he, readRows, ite_eq_left hk]
     · apply Classical.byContradiction
       intro no
       apply diff
