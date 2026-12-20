@@ -69,13 +69,6 @@ private def selections : Bool :=
         boundedIn (secondCasePr fn j) p && variantsProved (secondCasePr fn j) p &&
           stepsTyped secondCaseCells b p && !namesPart p
 
-open SecondCaseBody in
-example : localName "%test" = "local%test" := by decide +kernel
-example : secondCaseIndices.all (fun u => u.questions.length == 2) = true := by decide +kernel
-example : (secondCaseStateAt 1 3).isSome = true := by decide +kernel
-example : secondCaseIndices.all (fun u => u.questions.all (secondCasePr u.fn u.node)) = true := by
-  decide +kernel
-
 private theorem selections_ok : selections = true := by decide +kernel
 
 private theorem selection_at {fn j : Nat} {b : Body String} {nd : Node String}

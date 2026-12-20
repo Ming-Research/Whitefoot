@@ -53,7 +53,7 @@ theorem has_prefix (hr : Reaches secondCaseLowered env start m) (he : m.ended = 
       cases src with
       | strand id =>
         obtain ⟨l, hl⟩ := ex
-        exact ih (hx.tail hs) ⟨x :: l, ⟨id, hs⟩, hl⟩ hy
+        exact ih (hx.tail (s := .strand id) hs) ⟨x :: l, ⟨id, hs⟩, hl⟩ hy
       | host id =>
         have hx' := ended_of_produce hs
         have hfree := free x (live_node hx hx')
@@ -77,16 +77,11 @@ private theorem walk_good {n : Nat} {k : Snapshot}
     have h := (Bool.and_eq_true_iff.mp hw).2
     cases hx : nextMachines secondCaseLowered inputs m with
     | nil =>
-      rw [hx] at h
-      change leaf k m = true at h
-      unfold leaf at h
-      simp only [Bool.and_eq_true] at h
+      simp only [hx, List.isEmpty_nil, ↓reduceIte, leaf, Bool.and_eq_true] at h
       exact h.1.1.1
     | cons x xs =>
-      rw [hx] at h
-      have hx' : walk secondCaseLowered inputs node advance leaf n (advance k x) x = true :=
-        (Bool.and_eq_true_iff.mp h).1
-      have good := ih hx'
+      simp only [hx, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, List.all_cons, Bool.and_eq_true] at h
+      have good := ih h.1
       exact (Bool.and_eq_true_iff.mp good).1
 
 private theorem snapshot_at {ms : List M} (ex : Execution secondCaseLowered env ms) :

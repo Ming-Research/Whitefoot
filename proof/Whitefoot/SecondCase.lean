@@ -107,6 +107,14 @@ def secondCaseOverItems : List CTree := lit% CTree.ofTreeList (judgedItems (line
 /-- The variant passing the count 5, as its readings read it. -/
 def secondCaseOverSource : Source := readSource (.node "program" (CTree.toTreeList secondCaseOverItems))
 
+/-- Read an array length with `String.toNat?`'s validation and fold.
+The kernel can reduce both traversals over a character list. -/
+def arrayCount (s : String) : { n : Option Nat // n = s.toNat? } := by
+  apply Subtype.mk
+  simp only [String.toNat?, String.Slice.toNat?, String.Slice.isNat,
+    String.Slice.forIn_eq_forIn_toList, String.Slice.foldl_eq_foldl_toList, String.copy_toSlice]
+  rfl
+
 /-- The prelude function `array_filled::<T, N>(value: v)`: an array of `N`
 elements of the integer type `T`, each `v` [OP-13]. It stands in for the
 prelude's row until the prelude is modeled (#766); the provisional rows of
@@ -114,7 +122,7 @@ the fixtures read the same definition (`Fixtures/Provisional.lean`). -/
 def arrayFilledRow (targs : List String) (xs : List Owned) : Except String Owned :=
   match targs, xs with
   | [t, n], [.int bits signed v] =>
-    match (intSuffixes.find? (·.1 == t)).map (·.2), n.toNat? with
+    match (intSuffixes.find? (·.1 == t)).map (·.2), (arrayCount n).val with
     | some (b, s), some count =>
       if b == bits && s == signed then
         .ok (Owned.fullArray (List.replicate count (.int bits signed v)))

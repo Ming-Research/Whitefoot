@@ -270,21 +270,8 @@ def IndexUse.resolved (u : IndexUse) (pr : Nat → Nat → Query String → Bool
 Resolve with negative answers first to avoid a dependency on the very
 answers being collected. An absent resolution fails the site below. -/
 def IndexUse.questions (u : IndexUse) : List (Query String) :=
-  let q := Query.ltLen u.offset u.base
-  q :: (((u.resolved (fun _ _ _ => false)).toList.map (Query.ltLen u.offset)).filter fun r => !(r == q))
-
-/-- The extra base supplies at most one other question. Comparing it
-with the written question gives the same list as deduplicating both. -/
-theorem IndexUse.questions_eq (u : IndexUse) :
-    u.questions =
-      ((u.base :: (u.resolved (fun _ _ _ => false)).toList).map (Query.ltLen u.offset)).eraseDups := by
-  unfold questions
-  rw [List.map_cons, List.eraseDups_cons]
-  cases u.resolved (fun _ _ _ => false) with
-  | none => rfl
-  | some p =>
-    simp only [Option.toList_some, List.map_cons, List.map_nil, List.filter_cons, List.filter_nil]
-    split <;> rfl
+  let bases := u.base :: (u.resolved (fun _ _ _ => false)).toList
+  (bases.map (Query.ltLen u.offset)).eraseDups
 
 end SecondCaseBody
 

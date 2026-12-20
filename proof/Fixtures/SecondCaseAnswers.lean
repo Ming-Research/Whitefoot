@@ -15,6 +15,14 @@ open Kernel OwnFixture SecondCaseBody
 variable {env : Env} {m : M} {s : StrandId} {strand : Strand Pt} {f : F}
   {prior : List M} {fn j : Nat} {st : S} {a : A} {b : Body String} {q : Query String} {o : Obligation}
 
+/-- Both spellings really get a yes at the write and at the read. -/
+theorem bounds :
+    secondCasePr 1 3 (.ltLen iSymF (via "values")) = true ∧
+    secondCasePr 1 3 (.ltLen iSymF ⟨.refParam "values", []⟩) = true ∧
+    secondCasePr 2 3 (.ltLen iSymT (via "values")) = true ∧
+    secondCasePr 2 3 (.ltLen iSymT ⟨.refParam "values", []⟩) = true := by
+  decide +kernel
+
 private theorem generated (h : checkQuestions m f st a = true)
     (yes : secondCasePr f.point.1 f.point.2 q = true) :
     ∃ b, secondCaseProg[f.point.1]? = some b ∧ checkQuestion m f b st a q = true := by

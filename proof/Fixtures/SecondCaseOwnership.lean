@@ -68,6 +68,7 @@ end SecondCaseRuns.LoweredWalk
 
 #standard_axioms_only SecondCaseRuns.LoweredWalk.walked SecondCaseRuns.LoweredWalk.realizes
   SecondCaseRuns.LoweredWalk.covered SecondCaseRuns.LoweredWalk.reads SecondCaseRuns.LoweredWalk.sound
-  SecondCaseRuns.LoweredWalk.operands SecondCaseRuns.LoweredWalk.agrees SecondCaseRuns.LoweredWalk.direct
+  SecondCaseRuns.LoweredWalk.bounds SecondCaseRuns.LoweredWalk.operands SecondCaseRuns.LoweredWalk.agrees
+  SecondCaseRuns.LoweredWalk.direct
   SecondCaseRuns.LoweredWalk.answers SecondCaseRuns.LoweredWalk.final_state SecondCaseRuns.LoweredWalk.ends
   SecondCaseRuns.LoweredWalk.ownership
