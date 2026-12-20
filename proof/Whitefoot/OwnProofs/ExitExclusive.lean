@@ -295,7 +295,7 @@ theorem step_inv1 {C : Type} [Code C P] {c : C} {env : Env} {pr : Nat → Nat �
             rcases List.mem_cons.mp hg with hgn | hg
             · rw [hgn]
               exact ⟨hf.2, hf.2⟩
-            · exact own_head hFf rfl rfl g hg
+            · exact own_head (f' := { f with point := resume }) hFf rfl rfl g hg
           | ret r =>
             rcases ret_strands hss with h2 | ⟨hcn, res, hres, h2⟩ | ⟨_, unbound, _, h2⟩ | ⟨g, rest, hcn, h2⟩
             · rw [h2, hM1s]
