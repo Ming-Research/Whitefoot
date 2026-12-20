@@ -731,11 +731,11 @@ $(COMPLETION_TMP)/frame-pool-poison-test: $(FRAME_POOL_POISON_TEST_OBJECTS)
 .PHONY: frame-pool-poison-sanitize
 frame-pool-poison-sanitize: $(COMPLETION_TMP)/frame-pool-poison-test
 	@failed=0; \
-	for probe in live accounting shadow; do \
+	for probe in live accounting corners threads shadow; do \
 		printf '%s\n' "$$probe"; \
 		ASAN_OPTIONS=detect_leaks=0:exitcode=86 "$(COMPLETION_TMP)/frame-pool-poison-test" "$$probe" || failed=1; \
 	done; \
-	for probe in uncarved returned arena-tail arena-spare; do \
+	for probe in uncarved returned arena-tail arena-spare frame-padding; do \
 		line=$$(grep -nF "/* $$probe */" "$(COMPLETION_DIR)/frame_pool_poison_test.c" | cut -d: -f1); \
 		log="$(COMPLETION_TMP)/frame-pool-$$probe.log"; \
 		status=0; \
@@ -746,6 +746,22 @@ frame-pool-poison-sanitize: $(COMPLETION_TMP)/frame-pool-poison-test
 			! grep -q 'ERROR: AddressSanitizer: use-after-poison' "$$log" || \
 			! grep -Eq "#0 .*frame_pool_poison_test\.c:$$line:" "$$log"; then failed=1; fi; \
 	done; exit "$$failed"
+
+# The frame accounting probes under ThreadSanitizer: the thread probe moves a
+# context's frames and spare between threads, so each grant and deduction lands
+# in a counter of another thread than its partner.
+FRAME_POOL_POISON_TSAN_OBJECTS := \
+	$(patsubst src/backend/%.c,$(COMPLETION_TMP)/objects/bridge-default-probe-tsan/%.o,$(filter-out $(COMPLETION_DIR)/bridge.c,$(COMPLETION_RUNTIME_SOURCES))) \
+	$(COMPLETION_TMP)/objects/bridge-default-probe-tsan/completion/frame_pool_poison_test.o
+$(COMPLETION_TMP)/objects/bridge-default-probe-tsan/completion/frame_pool_poison_test.o: $(COMPLETION_DIR)/bridge.c
+$(COMPLETION_TMP)/frame-pool-poison-test-tsan: $(FRAME_POOL_POISON_TSAN_OBJECTS)
+	$(CC) $(COMPLETION_TSAN_FLAGS) $^ -o "$@"
+.PHONY: frame-pool-poison-tsan
+frame-pool-poison-tsan: $(COMPLETION_TMP)/frame-pool-poison-test-tsan
+	@for probe in accounting corners threads; do \
+		printf '%s\n' "$$probe"; \
+		TSAN_OPTIONS=halt_on_error=1 "$(COMPLETION_TMP)/frame-pool-poison-test-tsan" "$$probe" || exit 1; \
+	done
 
 driver-service-tsan: $(COMPLETION_TMP)/driver-service-tsan
 	$(NO_CORE_DUMPS) WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=0 TSAN_OPTIONS=halt_on_error=1 "$(COMPLETION_TMP)/driver-service-tsan"
@@ -910,7 +926,7 @@ completion-core-read-sanitize: $(COMPLETION_TMP)/core-read-probe-sanitize
 
 # The main image includes the deliberate ordinary-value shutdown race. Core/
 # read is single-threaded and has no TSan or repeated-stress variant.
-completion-tsan: $(COMPLETION_TMP)/harness-tsan driver-service-tsan
+completion-tsan: $(COMPLETION_TMP)/harness-tsan driver-service-tsan frame-pool-poison-tsan
 	@mkdir -p "$(COMPLETION_TMP)"
 	$(NO_CORE_DUMPS) env -u WF_REQUIRE_LINUX_IO_URING WF_IO_NO_NATIVE_RING=1 TSAN_OPTIONS=halt_on_error=1 WF_IO_HELPERS=0 \
 		"$(COMPLETION_TMP)/harness-tsan" "$(COMPLETION_TMP)" bridge

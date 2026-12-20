@@ -1,9 +1,14 @@
 /* Exercise the native pool and arena used by waiting functions. Each fault
- * check runs in a separate process so its first report ends only that case. */
+ * check runs in a separate process so its first report ends only that case.
+ * Under AddressSanitizer every probe runs; the address-mark probes need that
+ * sanitizer's interface, so a ThreadSanitizer build runs the accounting,
+ * corner and thread probes only. */
 #include "bridge.c"
 #include <assert.h>
 #include <pthread.h>
+#ifdef WF_POOL_ADDRESS_CHECKS
 #include <sanitizer/asan_interface.h>
+#endif
 
 static size_t chunk_bytes(const wf_context_chunk *chunk) {
     return WF_CONTEXT_CHUNK_HEADER + chunk->capacity;
@@ -56,6 +61,7 @@ static void check_accounting(void) {
     check_heap(before, "returned independent block");
 }
 
+#ifdef WF_POOL_ADDRESS_CHECKS
 static void check_shadow(void) {
     size_t granted;
     unsigned char *block = wf_pool_take(64u, &granted);
@@ -88,6 +94,7 @@ static void check_shadow(void) {
         exit(1);
     }
 }
+#endif
 
 /* Frames larger than the pool's largest class sit in host mappings of their
  * own. Park one as the spare, reuse it for a small frame, drop it for a
@@ -214,13 +221,15 @@ static void unwind_slot(unsigned slot, unsigned round) {
 static void *peer(void *argument) {
     unsigned self = (unsigned)(uintptr_t)argument;
     for (unsigned round = 0; round < ROUNDS; ++round) {
-        /* Frames and spares always change threads: the thread that fills a
-         * context is not the one that unwinds it, nor the one that fills it
-         * next, so each deduction lands in another counter than its grant. */
-        fill_slot((self + round) % PEERS, round);
+        /* Each context is filled by one thread, unwound by the next, filled
+         * again in the following round by a third, and released at the end
+         * by the thread that last filled it, so no deduction lands in the
+         * counter that holds its grant and a spare is reused by a thread
+         * other than the one that parked it. */
+        fill_slot((self + 2u * round) % PEERS, round);
         meet();
         meet();
-        unwind_slot((self + round + 1u) % PEERS, round);
+        unwind_slot((self + 2u * round + 1u) % PEERS, round);
         meet();
         meet();
     }
@@ -281,7 +290,6 @@ static void check_threads(void) {
 }
 
 int main(int argc, char **argv) {
-    size_t granted;
     if (argc != 2) {
         return 2;
     }
@@ -297,6 +305,8 @@ int main(int argc, char **argv) {
         check_threads();
         return 0;
     }
+#ifdef WF_POOL_ADDRESS_CHECKS
+    size_t granted;
     if (strcmp(argv[1], "shadow") == 0) {
         check_shadow();
         return 0;
@@ -343,4 +353,7 @@ int main(int argc, char **argv) {
     wf_context_release(&context, first);
     wf_context_release_arena(&context);
     return 0;
+#else
+    return 2;
+#endif
 }
