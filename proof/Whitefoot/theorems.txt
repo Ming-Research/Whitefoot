@@ -196,7 +196,7 @@ InstantiationArity L3 open
 ArgumentEncoding L3 open
 ExpandedArguments L3 open
 HeapProjection L3 proved heapProjection
-SummaryFixedPoint L3 open
+SummaryFixedPoint L3 proved summaryFixedPoint
 # TypeProof/Constants.lean proves interfaceConstantsTyped_of from expansion,
 # lookup and module verdicts. The composition supplies these premises.
 InterfaceConstantsTyped L3 open
