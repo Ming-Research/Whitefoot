@@ -747,6 +747,19 @@ list. `Discovery.renamed_eq` preserves the ordered optional substitution,
 including failed children. The work counters measure completed rows
 before any output filtering, without a time threshold.
 
+The row count misses work done when looking up a result. In
+`memberLookupHits`, the two parameters of `J.see` independently read
+the same `&Holder<D>`. The first version of `renamed` built its table
+from shared roots and looked up the original inputs. For each of A
+through D, [the lookup probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50577688306/job/156063653148)
+found one Holder row and two structurally equal inputs, with neither
+input identical to the row key. All four programs passed FN-6. The
+probe observes object identity in the fixture to check the shortcut
+used by `withPtrEqDecEq`. It does not count recursive comparisons.
+Without shared children, comparing two equal `pair` terms descends into
+both copies of the preceding level. Lookup therefore needs the same
+shared roots as table construction, with each position retained.
+
 #### Nested forwarding and the return through a formal
 
 The two forwarding examples in #1281 check more than the self-edge.
