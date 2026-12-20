@@ -1,0 +1,202 @@
+# Temporary: runs the step scripts that gate.yml holds, read from the file
+# itself, in a fixture whose candidate changes only proof/. Removed before the
+# full check.
+name: W852 gate step probe
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Make sure PyYAML is there
+        run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml
+      - name: Run gate.yml's steps on a proof-only candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config user.name probe
+          git config user.email probe@example.invalid
+          git update-ref refs/remotes/origin/main HEAD
+          printf '\n-- probe\n' >> proof/Whitefoot.lean
+          git commit -qam 'probe: a proof-only change'
+          python3 -B - <<'PY'
+          import hashlib, json, os, re, subprocess, sys, tempfile
+          import yaml
+
+          wf = yaml.safe_load(open(".github/workflows/gate.yml"))
+          tmp = tempfile.mkdtemp()
+          counter = [0]
+          failures = []
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          def steps_of(job):
+              return wf["jobs"][job]["steps"]
+
+          def find(prefix):
+              for job, body in wf["jobs"].items():
+                  for step in body["steps"]:
+                      if str(step.get("name", "")).startswith(prefix) and "run" in step:
+                          return step
+              raise SystemExit(f"no step named {prefix}")
+
+          def expand(text, values):
+              def sub(match):
+                  key = match.group(1).strip()
+                  if key not in values and ".outputs." in key:
+                      return ""
+                  if key not in values:
+                      raise SystemExit(f"unmapped expression {key!r}")
+                  return values[key]
+              return re.sub(r"\$\{\{(.*?)\}\}", sub, text)
+
+          def outputs_of(path):
+              found = {}
+              for line in open(path).read().splitlines():
+                  if "=" in line:
+                      key, value = line.split("=", 1)
+                      found[key] = value
+              return found
+
+          def run(step, values, env=None, expect=0, label=None):
+              counter[0] += 1
+              files = {k: os.path.join(tmp, f"{k}{counter[0]}") for k in ("out", "summary", "genv")}
+              for path in files.values():
+                  open(path, "w").close()
+              environment = dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch",
+                                 GITHUB_OUTPUT=files["out"], GITHUB_STEP_SUMMARY=files["summary"],
+                                 GITHUB_ENV=files["genv"], RUNNER_TEMP=tmp)
+              environment.setdefault("WHITEFOOT_LOT_MANIFEST", "")
+              for key, value in (step.get("env") or {}).items():
+                  environment[key] = expand(str(value), values)
+              environment.update(env or {})
+              name = label or expand(str(step["name"]), values)
+              print(f"::group::{name}")
+              result = subprocess.run(["bash", "-e", "-c", step["run"]], env=environment, text=True)
+              print("::endgroup::")
+              verdict = (result.returncode == 0) == (expect == 0)
+              print(f"{'ok  ' if verdict else 'FAIL'} {name}: exit {result.returncode}, expected {'0' if expect == 0 else 'non-zero'}")
+              if not verdict:
+                  failures.append(name)
+              return outputs_of(files["out"]), open(files["genv"]).read()
+
+          def job_outputs(job, values):
+              return {name: expand(expr, values) for name, expr in wf["jobs"][job]["outputs"].items()}
+
+          def first_job(values):
+              got = {}
+              for step in steps_of("groups"):
+                  if "run" not in step:
+                      continue
+                  if step.get("id") == "select" and got["scope"].get("run") != "true":
+                      raise SystemExit("the scope step did not decide to check")
+                  out, _ = run(step, values)
+                  got[step["id"]] = out
+                  for key, value in out.items():
+                      values[f"steps.{step['id']}.outputs.{key}"] = value
+              for name, value in job_outputs("groups", values).items():
+                  values[f"needs.groups.outputs.{name}"] = value
+              return got
+
+          def fresh(**extra):
+              base = {"inputs.macos": "false", "inputs.call": "probe", "inputs.batch_manifest": "",
+                      "github.token": os.environ["GH_TOKEN"], "vars.WF_AGENTS_APP_ID": "",
+                      "github.event.action == 'ready_for_review'": "false",
+                      "inputs.commit": git("rev-parse", "HEAD"), "needs.gate.result": "success"}
+              base.update(extra)
+              return base
+
+          candidate = git("rev-parse", "HEAD")
+          fixture_main = git("rev-parse", "refs/remotes/origin/main")
+          print(f"candidate {candidate}\nfixture main {fixture_main}")
+
+          # (a) an engine candidate that only changes proof/: selection and static's review step
+          values = fresh()
+          got = first_job(values)
+          selected = json.loads(got["select"]["selected"])
+          jobs = json.loads(got["select"]["jobs"])
+          print("reason:", got["select"]["reason"], "| selected:", selected, "| skipped:", got["select"]["skipped"], "| jobs:", jobs)
+          assert got["scope"]["head"] == candidate and got["scope"]["base"] == fixture_main, got["scope"]
+          assert selected == ["static"] and jobs == ["static (ubuntu-24.04)"], (selected, jobs)
+          review = find("Review ")
+          print("review step name in the jobs API:", expand(review["name"], values))
+          out, genv = run(review, values)
+          assert f"REVIEW_BASE={fixture_main}" in genv, genv
+          # the pinned base holds after main advances to the candidate; a fresh choice does not
+          subprocess.check_call(["git", "update-ref", "refs/remotes/origin/main", candidate])
+          out, genv = run(review, values, label="review step again, main now at the candidate")
+          assert f"REVIEW_BASE={fixture_main}" in genv, genv
+          fresh_base = subprocess.check_output(["sh", ".github/merge-base.sh"], text=True, env=dict(os.environ, GITHUB_ACTIONS="true")).strip()
+          print("a fresh base after main moved:", fresh_base, "| the pinned base:", fixture_main)
+          assert fresh_base != fixture_main
+          subprocess.check_call(["git", "update-ref", "refs/remotes/origin/main", fixture_main])
+          stranger = git("commit-tree", "-m", "unrelated", git("rev-parse", "HEAD^{tree}"))
+          run(review, dict(values, **{"needs.groups.outputs.base": stranger}), expect=1,
+              label="review step with a base that is not an ancestor")
+
+          # (b) the verdict requires only the selected job
+          verdict = find("Require every group green")
+          run(verdict, values, label="verdict of a run whose selected job passed")
+
+          # (c) the temporary-workflow guard
+          guard = find("Fail while a temporary workflow exists")
+          run(guard, values, expect=1, label="guard with a tmp- workflow in the head")
+          stash = os.path.join(tmp, "stash")
+          os.makedirs(stash)
+          for name in os.listdir(".github/workflows"):
+              if name.startswith("tmp-"):
+                  os.rename(os.path.join(".github/workflows", name), os.path.join(stash, name))
+          run(guard, values, label="guard without a tmp- workflow")
+          for name in os.listdir(stash):
+              os.rename(os.path.join(stash, name), os.path.join(".github/workflows", name))
+
+          # (d) the stage files an engine call collects: only the selected job's
+          stages = find("Check the stage files")
+          directory = os.path.join(tmp, "junit")
+          job = f"static (ubuntu-24.04) of {values['inputs.commit']}"
+          os.makedirs(os.path.join(directory, job))
+          for kind in ("seconds", "budgets"):
+              open(os.path.join(directory, job, f"gate.{kind}.csv"), "w").close()
+          environment = {"RUNNER_TEMP": tmp}
+          run(stages, values, label="stage files of the selected job only", env=environment)
+          inventory = json.loads(subprocess.check_output(["sh", ".github/gate-matrix.sh", '["ubuntu-24.04"]'], text=True).split("jobs=")[1].splitlines()[0])
+          run(stages, dict(values, **{"needs.groups.outputs.jobs": json.dumps(inventory)}), expect=1, env=environment,
+              label="stage files required for the whole inventory (control)")
+          os.remove(os.path.join(directory, job, "gate.budgets.csv"))
+          run(stages, values, expect=1, env=environment, label="the selected job lacks its budgets file")
+
+          # (e) a batch whose base comes from the manifest
+          landing = git("commit-tree", "-m", "land", "-p", fixture_main, "-p", candidate, git("rev-parse", "HEAD^{tree}"))
+          manifest = {"version": 1, "base": fixture_main,
+                      "works": [{"work": 1, "item": 852, "head": candidate, "commit": landing}], "tail": landing}
+          compact = lambda value: json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+          envelope = compact({"manifest": manifest, "sha256": hashlib.sha256(compact(manifest).encode()).hexdigest()})
+          event = os.path.join(tmp, "event.json")
+          json.dump({"inputs": {"commit": landing, "call": "probe"}}, open(event, "w"))
+          subprocess.check_call(["git", "checkout", "-q", "--detach", landing])
+          os.environ.update(WHITEFOOT_LOT_MANIFEST=envelope, GITHUB_EVENT_PATH=event)
+          values = fresh(**{"inputs.batch_manifest": envelope, "inputs.commit": landing})
+          got = first_job(values)
+          print("batch: head", got["scope"]["head"], "base", got["scope"]["base"], "lot", got["scope"].get("lot"))
+          print("batch selection:", got["select"]["reason"], got["select"]["selected"], got["select"]["jobs"])
+          assert got["scope"]["base"] == fixture_main and got["scope"]["head"] == landing
+          assert json.loads(got["select"]["selected"]) == ["static"]
+
+          if failures:
+              raise SystemExit("steps that did not behave as expected: " + "; ".join(failures))
+          print("every step behaved as expected")
+          PY
