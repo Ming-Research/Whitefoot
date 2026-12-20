@@ -293,6 +293,8 @@ ViewSources L3 open
 # #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts
 # derives SuccessfulRootsHold from the following six open statements.
 SuccessfulRootsHold L3 open
+# #1317 TypeProof/RootInstances.lean proves rootInstanceChecks_of from
+# ModuleVerdictSources.
 RootInstanceChecks L3 open
 # #1318 TypeProof/WrittenConsts.lean: writtenConstsEvaluate_of derives it
 # from ConstApplicationSources and ConstNameValues.

@@ -519,6 +519,7 @@ import Whitefoot.TypeProof.ConstPaths
 import Whitefoot.TypeProof.ForwardedTokens
 import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.FunctionChecks
+import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
 
 /-!
