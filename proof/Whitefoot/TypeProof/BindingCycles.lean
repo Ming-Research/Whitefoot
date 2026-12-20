@@ -9,10 +9,10 @@ a walk returning to its module never left it. -/
 namespace Kernel
 namespace L3.BindingCycles
 
-open Modules (DeclRef DeclView FileId ModId Program Params Site TyW)
+open Modules (DeclRef DeclView FileId ModId Params Site TyW)
 open WrittenCycles (Along)
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {m n : ModId} {sc : NameScope}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m n : ModId} {sc : NameScope}
   {d : DeclView} {x y z start : DeclRef}
 
 /-! ## The written edges -/
@@ -137,7 +137,7 @@ private theorem walk_along (res : LookupExtendsResolve) (hm : m ∈ p.unitModule
 
 private abbrev Rows := List (NameScope × DeclView)
 
-private abbrev rows (pr : Params) (l3 : L3Params) (p : Program) (m : ModId) : Rows :=
+private abbrev rows (pr : Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Rows :=
   (moduleDecls p m).map fun (f, d) => (NameScope.of pr l3 p m f d, d)
 
 private abbrev refOf (sc : NameScope) (d : DeclView) := DeclRef.decl sc.m d.name
