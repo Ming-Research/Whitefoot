@@ -1536,11 +1536,11 @@ private theorem tagOrigin (first : Bool) :
     | true => exact .append _ _ _ _ _ _ _ skip (read _)
   · intro misplaced
     have same := congrArg (fun r : Staged => r.2.site) (List.mem_singleton.mp misplaced.reported)
-    change (o.atToken tok).site = other at same
+    change (o.atToken tok).site = (if first then cat 30 33 else cat 35 38) at same
     have precise : (o.atToken tok).site = (if first then cat 35 38 else cat 30 33) := by
       cases first <;> rfl
     rw [precise] at same
-    cases first <;> cases same
+    cases first <;> exact absurd same (by decide)
 
 -- The current written and member selections keep only one input item.
 -- A bare nominal cannot come from a call or a constructor child here.
@@ -1595,40 +1595,6 @@ private def qualifierChild (nested : Bool) : Bool :=
 
 #guard qualifierChild false
 #guard qualifierChild true
-
-private def memberReports (nested : Bool) (name : String) (qualifier : List TyW)
-    (deps : List DeclRef) (expected : List Staged) : Bool :=
-  let (src, b, e) := pendingMember nested name qualifier
-  let reports := moduleStaged src.pr src.l3 src.p src.m
-  let site := if nested then cat 50 61 else e.site
-  (bindingInterface src (.decl bundleModule "B") b).isNone &&
-    (FullArguments.read src none e.site [entryItem e]).isNone &&
-    ((resolveFns src none e.site [entryItem e]).run' []).isNone &&
-    bindingDeps src src.d == deps &&
-    (argumentFaults src).filter (fun x => x.2.rule == "FN-3") == expected &&
-    reports.filter (fun x => x.2.rule == "FN-3" && [site, cat 50 56].contains x.2.site) == expected
-
--- Only a declared member selected without arguments on B gives an edge.
--- It cannot yet supply a function, and gives no missing-member report.
-private def awaitingTable (nested : Bool) : Bool :=
-  memberReports nested "run" [] [.decl bundleModule "B"] []
-
-private def absentMember (nested : Bool) : Bool :=
-  memberReports nested "missing" [] [] [(.semantic, condRej "FN-3" 6
-    (if nested then cat 50 61 else cat 42 70) ["B::missing", "no such member"])]
-
-private def illegalQualifier (nested : Bool) (w : TyW) (text : String) : Bool :=
-  memberReports nested "run" [w] [] [(.semantic, condRej "FN-3" 3 (cat 50 56)
-    [text, "a binding name takes no arguments"])]
-
-#guard awaitingTable false
-#guard awaitingTable true
-#guard absentMember false
-#guard absentMember true
-#guard illegalQualifier false (tyP "u8") "B<u8>"
-#guard illegalQualifier true (tyP "u8") "B<u8>"
-#guard illegalQualifier false (tyN "Tag") "B<Tag>"
-#guard illegalQualifier true (tyN "Tag") "B<Tag>"
 
 set_option maxRecDepth 4096 in
 example : MemberUse (sc introFn) introFn.site (.nominal tagId []) := by

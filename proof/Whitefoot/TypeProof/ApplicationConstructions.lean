@@ -44,6 +44,16 @@ private theorem selectedOwner {n d} (h : Prelude.variantOwner n = some (id, d)) 
 private theorem pureResult (x : Option CalleeIs) :
     (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
 
+private theorem declHome {r : DeclRef} {d : Modules.DeclView}
+    (h : (Modules.Target.decl r d).inUnit u.modules) : Selection.Home u r := by
+  cases r <;> exact h
+
+private theorem variantHome {r : DeclRef} {d : Modules.DeclView} {n : String}
+    (h : (Modules.Target.variant r d n).inUnit u.modules) : Selection.Home u r := by
+  cases r <;> exact h
+
+-- Every discriminant of typeCallee's match is made a constructor, so each
+-- arm reduces and leaves the identity it builds.
 private theorem selectedConstructor {cx : TCtx} {pt : Point} {v : Option String}
     (unit : Selection.InUnit u cx.sc) (path : c.callee ∈ cx.sc.d.paths)
     (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.construct id v)) :
@@ -56,25 +66,18 @@ private theorem selectedConstructor {cx : TCtx} {pt : Point} {v : Option String}
       split at h <;> change none = some (CalleeIs.construct id v) at h <;> cases h
     | ok x =>
       simp only [typeCallee, get, pureResult] at h
-      cases x with
-      | «local» =>
-        repeat' split at h
-        all_goals cases h
-      | target t cls =>
-        have home := unit.look (use := typeCalleeUse c.callee pt c.member c.site) (Or.inr path) get
-        cases t with
-        | «module» =>
-          repeat' split at h
-          all_goals cases h
-        | decl r d | variant r d _ =>
-          have hr : Selection.Home u r := by cases r <;> exact home
-          repeat' split at h
-          all_goals cases h
-          all_goals exact selectedRef unit hr
-        | prelude n dom =>
-          repeat' split at h
-          all_goals cases h
-          all_goals first | exact True.intro | (apply selectedOwner; assumption)
+      cases hm : c.member <;> rcases x with l | ⟨t, cls⟩ <;> (try cases t) <;> (try cases cls) <;>
+        (try simp only [hm] at h)
+      all_goals (repeat' split at h)
+      all_goals (try cases h)
+      all_goals (try subst_vars)
+      all_goals first
+        | exact True.intro
+        | exact selectedRef unit
+            (declHome (unit.look (use := typeCalleeUse c.callee pt c.member c.site) (Or.inr path) get))
+        | exact selectedRef unit
+            (variantHome (unit.look (use := typeCalleeUse c.callee pt c.member c.site) (Or.inr path) get))
+        | (apply selectedOwner; assumption)
   · split at h
     · split at h <;> simp only [pureResult] at h <;> cases h
     · split at h <;> simp only [pureResult] at h <;> cases h
