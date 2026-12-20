@@ -151,14 +151,14 @@ private theorem signature_sound {ps rs : List Modules.Param} (h : signature ps r
     · exact type_sound (Bool.and_eq_true_iff.mp good).2
   · exact type_sound (Bool.and_eq_true_iff.mp (List.all_eq_true.mp results a hr)).2
 
-private theorem formal_ok {g : Modules.Generic} {sig : Modules.FnSigW}
+theorem formal_ok {g : Modules.Generic} {sig : Modules.FnSigW}
     (h : genericParam g = true) (e : g.fnSig = some sig) :
     signature sig.params sig.results = true := by
   unfold genericParam at h
   rw [e] at h
   split at h <;> simp_all
 
-private theorem generic_const_ok {g : Modules.Generic}
+theorem generic_const_ok {g : Modules.Generic}
     (h : genericParam g = true) (e : g.kind = "const") : typeTokens g.ty = true := by
   unfold genericParam at h
   rw [e] at h
@@ -193,7 +193,7 @@ private theorem call_token {c : CallW} (hc : c ∈ d.initializerCalls) :
   obtain ⟨rfl, rfl, rfl⟩ := eq
   exact ⟨_, ht⟩
 
-private theorem call_shape {c : CallW} (hd : shape d = true) (hc : c ∈ d.initializerCalls) :
+theorem call_shape {c : CallW} (hd : shape d = true) (hc : c ∈ d.initializerCalls) :
     typePath c.callee = true ∧ items c.bare = true := by
   obtain ⟨fields, mem⟩ := call_token hc
   simp only [shape, Bool.and_eq_true, and_assoc] at hd
