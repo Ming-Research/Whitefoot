@@ -100,3 +100,36 @@ disagreement and keep unexpected slow small builds visible. Report the
 extra successful wide saves the change could make eligible. Keep
 the original labels for every budget calculation. In particular a
 replay cannot move a slow reading out of the sample that recorded it.
+
+## The three clocks in ordinary fast checks
+
+The engine's Whitefoot fast job history through 50585264027 contains
+2,365 passing and 2,525 failing proof jobs. For each reading, take the
+earliest job creation and the latest job creation plus that job's queue
+and running time. The longest observed span is 1,335 s in
+[50518995257](https://github.com/Ming-Research/Whitefoot/actions/runs/50518995257).
+The proof job queued for 3 s and ran for 1,321 s, including a
+1,225.95 s wide build. The maximum queue of 718 s belongs to a
+different request. These spans do not include engine dispatch time.
+
+Jobs missing from that history matter. The GitHub Actions list of
+cancelled fast dispatches since the proof job arrived in
+`9cf791ea7` (2026-12-07 21:09 UTC) through 50585264027 includes nine
+cancelled proof jobs. Check each job's annotations as well as its
+start and completion. Seven have the old 20-minute job timeout
+annotation (runs 47981114739, 47989601757, 48127918374, 49486601528,
+49535850301, 49535852604 and 49535858204), even though the recorded
+job spans are 25 minutes. The other cancelled dispatch in that
+interval, 47937668078, skipped proof.
+
+| Run | Proof queue (s) | Build exit 124 (s) | Proof start to cancellation (s) | Dispatch to completion of results (s) |
+| --- | ---: | ---: | ---: | ---: |
+| [50580381381](https://github.com/Ming-Research/Whitefoot/actions/runs/50580381381/job/156071999264) | 2 | 1262.03 | 1454 | 1464 |
+| [50582552525](https://github.com/Ming-Research/Whitefoot/actions/runs/50582552525/job/156078701493) | 3 | 1262.13 | 1454 | 1465 |
+
+Each later run stopped the build at its command deadline, started the
+theorem stage, printed 150 s of progress there and was cancelled with
+the **24-minute job** timeout annotation. Results succeeded. Both ran
+the split library. A dash in a stage's time and exit columns means
+there was no completed command in the log. A longer overall request
+limit could not have completed either job.
