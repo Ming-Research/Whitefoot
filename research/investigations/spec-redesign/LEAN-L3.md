@@ -380,8 +380,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   prefix to a returning instance. Only the cycle contributes candidates
   for the report. Resolve the written type in the field's own record
   before substitution, and order eligible fields by record ordinal and
-  source position. The report belongs to that field's module even when
-  a different module's type led to the cycle.
+  source position. [The module and the field](#layout-cycles-1064)
+  can differ. Making the field's module issue the report conflicts
+  with MOD-8.
 - `Expansion.lean` specifies #1050's `Encoding` operations through
   `EncodingFaithful`. #1057 supplies the prefix and whole-input laws.
   `ExpandedArguments` in `Dependencies.lean` also requires
@@ -2843,6 +2844,199 @@ locals of several scopes and the steps to a selected field.
 | 6. Field projection and concrete layout descendants | 700–1,400 |
 | 7. Transfer of a layout cycle to an open instance | 900–1,700 |
 | Total | 5,400–10,400 |
+
+### Layout cycles (#1064)
+
+The questions are whether a walk decides both returns to its start and
+cycles reachable below it, and whether its report meets TYPE-2 condition
+4 together with MOD-8. Compare with the steps of the layout row and
+the written fields in record order. A missing return, a return through
+a fixed pair, a prefix in the cycle, a different eligible field, or a
+module verdict changed by a foreign implementation rules out a design.
+The tests here use the draft model's records, not the Rust compiler.
+
+#### The path and the two queries
+
+[The first run](https://github.com/Ming-Research/Whitefoot/actions/runs/50569067467/job/156036504729)
+at `2f935334d` failed the guards in `Fixtures/TypesTesting.lean` at 67
+and `Fixtures/Chapter6Testing.lean` at 128 and 134. Root stores D2 of
+Root. D10 takes one step to its argument, and each earlier declaration
+takes one plus twice the next length, so the first return takes 512
+steps. The other failures were the closed reset in `Reset<T>` and the
+site of the second `next` of two enum variants. The chain ending at
+u8 and the reset behind Box passed. The earlier comparison in
+[A path, a row and an instance](#a-path-a-row-and-an-instance) explains
+the distinction between scope depth and field count.
+
+The [comparison for #1063](https://github.com/Ming-Research/Whitefoot/actions/runs/50567827070/job/156032620711)
+at `8a522128e`, `Fixtures/ModuleLocality.lean`, kept Start and all its
+wrappers fixed. Changing one private field of another selected module
+from u8 to six nested Options of u8 gave
+`(65, 3, none, some 512, none)` and `(65, 7, none, some 512, some 512)`
+for key count, field depth, the reference walk at 511 and 512, and the
+decision. The expression in `Declarations.lean` gives 66 × 5 = 330 and
+66 × 9 = 594. Neither projecting away the private field nor increasing
+that multiplier establishes completeness.
+
+[The combined run](https://github.com/Ming-Research/Whitefoot/actions/runs/50571375666/job/156043873072)
+at `134fae282` failed the build and the runs stage. In
+`Fixtures/ModuleLocality.lean` the deeper variant gave exactly the
+expected site, Start.next. The shallower variant failed at 107 and
+the comparison of both reports failed at 111. The checks on the
+selected modules and the client's view passed. Keep both variants and
+compare the entire report, including the condition and 512 owners.
+
+In the same build the finite trial in `Fixtures/LayoutCycles.lean`,
+lines 134–196, passed its guards. It expands a full type once, putting
+its children ahead of pending siblings with a reversed list of indexed
+steps. An incoming edge is checked against its own ancestors before
+consulting the visited list. Exhaustion of the trial's 20 removals
+fails either expectation. These are small comparisons only.
+
+| Input | Return to the start | Any cycle below it |
+| --- | --- | --- |
+| S of T storing S of u8 | none | one prefix edge, one S owner |
+| S with first field C, second field S, and C storing C | S at index 1 | C at index 0 after one edge |
+| S of S of u8, S storing its parameter | untested | none |
+| S of T storing Box of S of u8 | untested | none |
+| Two byte fields | untested | none on revisiting the byte |
+
+The earlier `layoutFollow` trial detects a declaration hit without
+expanding a long chain. A hit in a closed reset does not tell which
+instance returned. To use that summary for both queries would require
+retaining and composing witnesses through parameter exits, then
+recovering the actual field ordinals and substitutions. The proposed
+walk keeps them directly. Its cost is storage for the reached instances
+and paths, which can be much larger than a declaration summary. Even
+the report of the long return needs every nominal occurrence.
+
+#### The module and the field
+
+Here is the source sketch of `client` in `Fixtures/LayoutCycles.lean`.
+The graph lists data before the root, which depends on data. The
+interface `data/module.wfm` declares Wrap.
+
+```whitefoot
+public struct Wrap<T> { value: Option<T>; }
+```
+
+The implementation `main.wf` supplies the type that closes the cycle.
+
+```whitefoot
+struct S { w: pkg::data::Wrap<S>; }
+```
+
+In the combined run the single-successor checks gave
+S → Wrap<S> → Option<S> → S. Wrap<T> itself reaches Option<T> then T
+and stops. The lookup at `value` found the prelude Option. Both `w`
+and `value` qualify and data's interface comes first by MOD-2, even
+though its field has the larger byte offset. Replacing S as the
+argument by u8 gives acceptance and leaves data's `ScopeView` unchanged.
+The guards at 78–85 confirmed that the old model reported at `w` with
+the names S, Wrap, S and that a direct self-field got no repair. The
+requirements at 61 and 72 failed. The first run of the site example
+at `af73bcb56` also lacked the fixture import. Coverage passed after
+the import in [the second run](https://github.com/Ming-Research/Whitefoot/actions/runs/50570908895/job/156042387252).
+
+The original `LayoutCyclesBelow` equates the reporting module with
+the selected field's module. Every return here must include
+`Wrap.value`. The forward direction would therefore require a fault in
+data. In the byte variant there is no cycle anywhere, so the converse
+permits none. This contradicts the equal-view requirement of
+`Chapter6ReadsOnlyInterfaces` for a faithful module check. A source
+verdict belongs to the module checking its own starting declaration.
+Its diagnostic can point into a dependency's interface. Keep the
+global comparison of the fields of the cycle and separate the two
+module arguments. Selecting only a local field would pick `w`.
+
+There is also a conflict with TYPE-2's Rejection line. Equality to
+`condRej` in `CycleReport` forces `repair := none` by `Typing.lean` and
+`Modules/View.lean`. Require the same rule, condition, site and ordered
+names and a present repair, as represented by `Repair.given` in
+`Judgments.lean`. DIAG-5 owns the alternatives. The reset guard at
+`2f935334d` also forced absence and has been corrected accordingly.
+
+#### What supplies termination
+
+`PartTypesFinite` gives a proposition with an existential list.
+`GeneratedProof.level` enumerates vectors of subterms and
+`GeneratedProof.Bounds.height` uses classical reachability. Computing
+the whole product just to count pending work would include combinations
+no field asks for. A proof of finiteness can instead justify recursion
+on the actual worklist, provided it also covers raw inputs.
+
+The original premises of `LayoutCyclesBelow` do not give that last
+fact. At `134fae282`, lines 87–132 of the trial, the hand-built Grow
+record has a field `more` of type Grow<Grow<T>>, a field of type T and
+an incomplete use of Missing. The guards checked the one selected
+module, clean TYPE-6 inventory, failure of source shape and argument
+checks, unique identities and texts, and the projected fields. The
+fixed declarations are the usual prefix (see the fixed-field proof in
+`TypeProof/ModuleFields.lean`). The only added declaration takes one
+type parameter and no consts. Both applications use that arity, the
+only parameter is 0, and the failed elaboration contributes unit by
+`elabTy!`. Thus the projected fields satisfy `Declarations`.
+
+Recording the first field in main.wf gives an FN-6 report. Moving
+only its recorded site outside the unit gives none. The file filter
+in `moduleStaged` at that revision explains the difference. At every
+argument X the first step from Grow<X> adds one Grow and the second
+selects X. The first two expansions and the two-step return were
+checked. Induction on the number of first steps gives unbounded
+nesting. A traversal skipping the growing field would miss the only
+way out of Grow<T> onto a cycle. This refutes the inference to finite
+instances and to `Formed`. It does not show that a parser emits this
+record or that every algorithm for the raw cycle question is impossible.
+The trial comparisons that asserted defects remain at that commit.
+
+#### Proposed proof and reuse
+
+* For a named field type, draw an arc from its declaration to every
+  nominal occurrence in the written elaborated type, including those
+  inside arguments. A parameter field introduces no application.
+  On an arc with a path back, require each projected argument to be
+  a bare parameter or free of parameters, including const indices
+  under operations and inside types. Record a failing field and the
+  returning dependency path separately from completed searches. This
+  is a sufficient condition for finiteness. Only FN-6 judges ordinal
+  and kind and issues a recursion rejection.
+* For all inventories, the retained steps have a finite cover. Rank a
+  declaration by the number of its strict predecessors. Begin with the
+  root, written subterms, parameters and closed images under empty
+  substitution. On a returning arc each argument is copied or reset.
+  On any other arc its receiver has greater rank and can use one more
+  layer of substitutions. Bound **arguments of every nested nominal**
+  by that nominal's rank. Inherited subterms retain their bounds. A
+  field selecting a parameter and a repeated-element cell select a
+  subterm. The vectors have bounded arities from the finite syntax.
+  As in `TypeProof/Generated.lean`, each layer has finitely many images
+  including folded constants. Keep the cover in proofs only. Each new
+  expansion decreases the number of unseen members. Removing a visited
+  frame decreases the pending list at the same number.
+* Prove transparency for `Regular` using the source projection of
+  `TypeProof/PartTypes.lean`, the written cycle proof and
+  `GeneratedProof.cycle_admitted`. A returning arc between program
+  declarations projects from a written use. Fixed declarations lead
+  only to fixed types or parameters. On raw records prove that a
+  missed cycle requires a reachable excluded field. On regular inputs
+  exclude that outcome. `ModuleVerdictSources` already supplies
+  regularity to #1322 without any layout premise.
+* Replay successful returns against `layoutCycles` and `LayoutTrace`.
+  A nonempty cycle must include a program field with a nominal head.
+  Otherwise every continuing step descends into a proper type argument
+  and strictly decreases depth. The head resolves to the next owner
+  on the cycle. This gives at least one candidate. Compare **all**
+  candidates of `CycleField` by record ordinal and start byte.
+* For #1063 expose the search with an explicit inventory and ordered
+  indexed successors. Prove equal outputs when corresponding reached
+  types have the same successors and field decisions, by replaying
+  the same pending frames. Derive agreement on the finite arc test
+  from agreement of lookups on a set closed under written field
+  occurrences and arguments. Transport the report under equal local
+  starts, source fields, name resolutions and relative order of the
+  eligible sites. Neither the cover nor the number of unrelated
+  declarations is observable. The proof that a module projection gives
+  these equalities belongs to the locality work.
 
 ### Instance finiteness (#1061)
 
