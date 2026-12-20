@@ -261,4 +261,77 @@ private def withState (v : Owned) : Store :=
    formedFound (withState (strct [])) ⟨.state formedObj, []⟩])
   [[], [("RowFormedPlacesPresent", "run: r fit")]]
 
+/-! ### The records judged on runs of the machine
+
+The two cases above judge handmade accesses. The runs below take the records
+through `rowFormedJudged` and `rowFindings`, the way a row's execution does,
+so a binding list or a set of holes that came out empty would show. -/
+
+/-- `p = &a[1]` of an array whose descriptor counts two elements and whose
+slots hold `slots`. -/
+private def formedArray (slots : List (Option Owned)) : Lowered :=
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("p", "u64", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (storage 2 2 0 slots)))] [1],
+        nd [.formRef "p" (at_ "a" [.index "Array<u64>" 1])] [2],
+        nd [.scopeExit [["a", "p"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- The records judged at the node of `pt` of the root frame, through
+`rowFormedJudged`, and the findings of that statement `rowFindings` gives. -/
+private def formedThroughRow (L : Lowered) (pt : Pt) :
+    Option (List (String × Bool × Bool) × List Finding) := do
+  let (m, f, .ok _ _ _) ← stepAt L pt | none
+  let (st, _) ← rootFrame m
+  return (rowFormedJudged cells L m st f,
+    (rowFindings cells L [] m st f).filter (·.1 == "RowFormedPlacesPresent"))
+
+-- `contentWrite` is an accepted case whose node 1 binds `p` to `a[1]`.
+#eval expectEq "a binding of an accepted case, judged through the row"
+  [formedThroughRow contentWrite.low (0, 1), formedThroughRow (formedArray [some (u 1), some (u 2)]) (0, 1)]
+  (List.replicate 2 (some ([("p", true, true)], [])))
+
+-- The machine forms the reference from the descriptor words alone, so the
+-- same program over the cut storage binds `p` to a place that does not exist.
+#eval expectEq "a binding over a window cut short, judged through the row"
+  (formedThroughRow (formedArray [some (u 1)]) (0, 1))
+  (some ([("p", false, true)], [("RowFormedPlacesPresent", "function 0 node 1: p")]))
+
+/-- The caller passes a reference to the one slot of an array, which holds no
+value. The callee binds `r` to that place, which lies outside its activation
+and under the target its row reaches. -/
+private def formedHole : Lowered :=
+  { prog := [
+    { locals := [("a", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (storage 1 1 0 [none])))] [1],
+        nd [.call 1 [.ref (at_ "a" [.index "Array<u64>" 0])] [] none false] [2],
+        nd [.scopeExit [["a"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref)], row := [rowReads "p"],
+      locals := [("r", "u64", .ref)],
+      nodes := [
+        nd [.formRef "r" (via "p")] [1],
+        nd [.scopeExit [["r", "p"]]] [2],
+        nd [retUnit] []] }] }
+
+/-- Whether the place `r` selects holds no value, the records judged through
+the row, the same records with no hole, and the findings. -/
+private def formedAtHole :
+    Option (Bool × List (String × Bool × Bool) × List (String × Bool × Bool) × List Finding) := do
+  let (m, f, .ok _ evs _) ← stepAt formedHole (1, 0) | none
+  let (st, _) ← rootFrame m
+  let b ← formedHole.prog[1]?
+  let hole ← (rowHoles m.store b f.act []).head?
+  let steps := rowAccesses st.reach f.point (formedHole.rowAt f.point f.act) m.store (RowEvent.accesses evs).length
+  return (m.store.get? hole == none, rowFormedJudged cells formedHole m st f,
+    formedPlacesJudged cells b f.act ["r"] (fun _ => []) steps,
+    (rowFindings cells formedHole [] m st f).filter (·.1 == "RowFormedPlacesPresent"))
+
+-- The slot is present and holds nothing, so the declared shape is met only
+-- where the row's hole exempts it.
+#eval expectEq "a binding under a hole, judged through the row" formedAtHole
+  (some (true, [("r", true, true)], [("r", true, false)], []))
+
 end OwnCounter
