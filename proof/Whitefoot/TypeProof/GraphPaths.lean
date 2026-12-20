@@ -50,6 +50,7 @@ theorem mem_predecessors {es : List (α × α)} {x y : α} :
 
 private def Has (seen : Paths α) (x : α) := ∃ p, (x, p) ∈ seen
 
+omit [DecidableEq α] in
 private theorem has_iff {seen : Paths α} {x : α} : Has seen x ↔ x ∈ seen.map Prod.fst := by
   constructor
   · rintro ⟨p, h⟩
@@ -71,6 +72,7 @@ private structure Valid (es : List (α × α)) (q : α) (arc : α → α → Pro
   covered : done ⊆ q :: es.map Prod.fst
   closed : ∀ y ∈ done, ∀ x, arc x y → Has seen x
 
+omit [DecidableEq α] in
 private theorem covers (edges : ∀ x y, (x, y) ∈ es ↔ arc x y)
     {x : α} (h : Walk arc x q) : x ∈ q :: es.map Prod.fst := by
   cases h with
@@ -111,6 +113,7 @@ private def Complete (q : α) (arc : α → α → Prop) (route : α → List α
   (∀ x p, (x, p) ∈ seen → Walk arc x q ∧ route x p) ∧
   ∀ x, Walk arc x q → Has seen x
 
+omit [DecidableEq α] in
 private theorem finish (h : Valid es q arc route done seen)
     (exhausted : ∀ x p, (x, p) ∈ seen → x ∈ done) : Complete q arc route seen := by
   have back : ∀ x y, Walk arc x y → Has seen y → Has seen x := by
@@ -149,8 +152,9 @@ private theorem walk_complete (edges : ∀ x y, (x, y) ∈ es ↔ arc x y)
       exact (List.find?_eq_none.mp hit _ hp) (decide_eq_true fresh)
     | some row =>
       obtain ⟨y, p⟩ := row
-      have h' := advance edges prepend h (List.mem_of_find?_eq_some hit)
-        (of_decide_eq_true (List.find?_some hit))
+      have fresh := List.find?_some hit
+      change decide (y ∉ done) = true at fresh
+      have h' := advance edges prepend h (List.mem_of_find?_eq_some hit) (of_decide_eq_true fresh)
       exact ih (by simp only [List.length_cons]; omega) h'
 
 theorem paths_spec (qs : List α) (edges : ∀ x y, (x, y) ∈ es ↔ arc x y)
