@@ -241,7 +241,7 @@ private theorem RowRun.nonargument_not_transfer (d : RowRun C P Ty) {x : String}
     intro i _
     simp [excluded i]
 
-private theorem RowRun.source_not_transfer (d : RowRun C P Ty) {x : String}
+theorem RowRun.source_not_transfer (d : RowRun C P Ty) {x : String}
     (hx : machineName x = false) (ts : List Place) (base : Option Place) :
     transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
       d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts base = false := by
