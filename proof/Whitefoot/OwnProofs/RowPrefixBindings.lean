@@ -190,13 +190,9 @@ private def RowRun.otherBinding (d : RowRun C P Ty)
     d.node.evs (RowEvent.accesses d.events) r ts base ||
   atomicBindMatches d.f.act d.node.evs r ts base
 
-private theorem RowRun.binding_nodeAt (d : RowRun C P Ty) :
-    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
-  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
-
 private theorem RowRun.binding_formed (d : RowRun C P Ty) :
     nodeFormed d.context d.input d.node.evs = true :=
-  nodeFormed_of_programFormed d.reached.1.2.1 d.binding_nodeAt
+  nodeFormed_of_programFormed d.reached.1.2.1 d.nodeAtRow
 
 omit [DecidableEq Ty] in
 private theorem Ev.boundRefs_named {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
@@ -241,7 +237,7 @@ private theorem RowRun.nonargument_not_transfer (d : RowRun C P Ty) {x : String}
     intro i _
     simp [excluded i]
 
-private theorem RowRun.source_not_transfer (d : RowRun C P Ty) {x : String}
+theorem RowRun.source_not_transfer (d : RowRun C P Ty) {x : String}
     (hx : machineName x = false) (ts : List Place) (base : Option Place) :
     transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
       d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts base = false := by
@@ -1672,14 +1668,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 private theorem RowRun.source_checks (d : RowRun C P Ty) :
     rowSources d.context d.R.prog (d.R.val d.m d.f) d.m.store
-      (d.R.rootTy d.st.frames) d.f.act d.snapshot (d.captures []) d.node.evs = true := by
-  obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
-  rw [d.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  have ok := d.result
-  unfold Realized.result at ok
-  rw [ok] at real
-  exact stepRealizes_sources real d.binding_nodeAt
+      (d.R.rootTy d.st.frames) d.f.act d.snapshot (d.captures []) d.node.evs = true :=
+  stepRealizes_sources d.stepRealized d.nodeAtRow
 
 private theorem RowRun.event_source_checks (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
