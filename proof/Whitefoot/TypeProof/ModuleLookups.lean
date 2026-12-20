@@ -18,7 +18,7 @@ written path.
 
 namespace Kernel.L3.ModuleInput
 
-open Modules (Program ModId FileId DirId RecordView DeclView BoundUnit ScopeView closureScope
+open Modules (ModId FileId DirId RecordView DeclView BoundUnit ScopeView closureScope
   withEntries stdClose bundleSeeds recordModules registeredIn isInterface boundUnit reachLoop dedup)
 open Modules.Selection (stdList ownList libraries bind_ok)
 open EntryChange (SameGraphData RecordReads PathReads)
@@ -168,28 +168,28 @@ private theorem find_prefix {α : Type} {Q : α → Bool} :
 /-! ## The records of the restricted program -/
 
 /-- The program selection reads: the own records erased, no interfaces. -/
-def ownProgram (p : Program) (m : ModId) : Program := (ofView m (ownView (withEntries p []) m)).program
+def ownProgram (p : Modules.Program) (m : ModId) : Modules.Program := (ofView m (ownView (withEntries p []) m)).program
 
-theorem ownGraph (p : Program) (m : ModId) : SameGraphData (ownProgram p m) p := ownProgramData p m
+theorem ownGraph (p : Modules.Program) (m : ModId) : SameGraphData (ownProgram p m) p := ownProgramData p m
 
-theorem ownScope (p : Program) (m : ModId) : closureScope (ownProgram p m) m = closureScope p m :=
+theorem ownScope (p : Modules.Program) (m : ModId) : closureScope (ownProgram p m) m = closureScope p m :=
   ownClosure p m
 
-theorem readData (p : Program) (m : ModId) : SameGraphData (read p m).program p :=
+theorem readData (p : Modules.Program) (m : ModId) : SameGraphData (read p m).program p :=
   sameGraphTrans (y := withEntries p []) (sameGraphOf rfl rfl rfl rfl) (EntryChange.sameData p [])
 
-theorem hit_eq {p : Program} (hs : SourceFormat p) (f : FileId) : hit p f = p.records.lookup f := by
+theorem hit_eq {p : Modules.Program} (hs : SourceFormat p) (f : FileId) : hit p f = p.records.lookup f := by
   have h : hit p f = p.untyped.records.lookup f := (ReportModules.lookupRecord p.records f).symm
   rw [h, hs.unfilled]
 
-theorem own_records (p : Program) (m : ModId) :
+theorem own_records (p : Modules.Program) (m : ModId) :
     (ownProgram p m).records = (p.recordsOf m).filterMap fun f => (hit p f).map (f, ·) := by
   simp only [ownProgram, ofView, ownView_of, ownOf, ScopeView.of, List.filterMap_map, List.map_map,
     Function.comp_def, hit, List.filterMap_nil, List.append_nil]
 
 /-- The restricted program stores the own records, then the interface
 record of each request, each the first hit of the source program erased. -/
-theorem records_read (p : Program) (m : ModId) :
+theorem records_read (p : Modules.Program) (m : ModId) :
     (read p m).program.records =
       (p.recordsOf m).filterMap (fun f => (hit p f).map (f, ·)) ++
       (read p m).interfaces.filterMap (fun n => (hit p n.interfaceFile).map (n.interfaceFile, ·)) := by
@@ -198,7 +198,7 @@ theorem records_read (p : Program) (m : ModId) :
   simp only [ofView, readView, ownView_of, ownOf, ScopeView.of, List.filterMap_map, List.map_map,
     Function.comp_def, hit]
 
-theorem entries_hit (p : Program) (m : ModId) :
+theorem entries_hit (p : Modules.Program) (m : ModId) :
     ∀ e ∈ (read p m).program.records, hit p e.1 = some e.2 := by
   intro e he
   rw [records_read] at he
@@ -212,7 +212,7 @@ theorem entries_hit (p : Program) (m : ModId) :
     rw [← h2]
     exact h1
 
-theorem lookup_read {p : Program} {m : ModId} {x : FileId}
+theorem lookup_read {p : Modules.Program} {m : ModId} {x : FileId}
     (hk : x ∈ p.recordsOf m ∨ ∃ n ∈ (read p m).interfaces, x = n.interfaceFile) :
     (read p m).program.records.lookup x = hit p x :=
   lookup_hits (a := hit p) (entries_hit p m) fun r hx => by
@@ -221,25 +221,25 @@ theorem lookup_read {p : Program} {m : ModId} {x : FileId}
     · exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨x, hk, by simp only [hx, Option.map_some]⟩)
     · exact List.mem_append_right _ (List.mem_filterMap.mpr ⟨n, hn, by simp only [hx, Option.map_some]⟩)
 
-theorem view_read {p : Program} (hs : SourceFormat p) {m : ModId} {x : FileId}
+theorem view_read {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {x : FileId}
     (hk : x ∈ p.recordsOf m ∨ ∃ n ∈ (read p m).interfaces, x = n.interfaceFile) :
     (read p m).program.view x = p.view x := by
-  simp only [Program.view, lookup_read hk, hit_eq hs]
+  simp only [Modules.Program.view, lookup_read hk, hit_eq hs]
 
 /-- A record the restricted program does not list reads as empty. -/
-theorem decls_read {p : Program} (hs : SourceFormat p) {m : ModId} {x : FileId}
+theorem decls_read {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {x : FileId}
     (he : (p.view x).decls = []) : ((read p m).program.view x).decls = [] := by
-  unfold Program.view
+  unfold Modules.Program.view
   cases h : (read p m).program.records.lookup x with
   | none => rfl
   | some r =>
-    have e := entries_hit p m _ (lookup_mem h)
+    have e : hit p x = some r := entries_hit p m (x, r) (lookup_mem h)
     rw [hit_eq hs] at e
-    unfold Program.view at he
+    unfold Modules.Program.view at he
     rw [e] at he
     exact he
 
-theorem own_view {p : Program} (hs : SourceFormat p) {m : ModId} {g : FileId} (hg : g ∈ p.recordsOf m) :
+theorem own_view {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {g : FileId} (hg : g ∈ p.recordsOf m) :
     (ownProgram p m).view g = p.view g := by
   have hall : ∀ e ∈ (ownProgram p m).records, hit p e.1 = some e.2 := by
     intro e he
@@ -252,9 +252,9 @@ theorem own_view {p : Program} (hs : SourceFormat p) {m : ModId} {g : FileId} (h
     lookup_hits (a := hit p) hall fun r hx => by
       rw [own_records]
       exact List.mem_filterMap.mpr ⟨g, hg, by simp only [hx, Option.map_some]⟩
-  simp only [Program.view, look, hit_eq hs]
+  simp only [Modules.Program.view, look, hit_eq hs]
 
-theorem ownSeeds {p : Program} (hs : SourceFormat p) (m : ModId) :
+theorem ownSeeds {p : Modules.Program} (hs : SourceFormat p) (m : ModId) :
     bundleSeeds (ownProgram p m) ((ownProgram p m).recordsOf m) = bundleSeeds p (p.recordsOf m) := by
   rw [(ownGraph p m).recordsOfEq m]
   exact (ownGraph p m).bundleSeedsEq fun g hg => own_view hs hg
@@ -289,7 +289,7 @@ theorem requests_bundle (i : ModuleInput) (hb : i.program.isBundleModule i.targe
   simp only [Bool.and_eq_true, bne_iff_ne]
   exact ⟨hne, List.contains_iff_mem.mpr hc⟩
 
-theorem req_out {p : Program} (hs : SourceFormat p) {m n : ModId} (hn : n ∈ (read p m).interfaces) :
+theorem req_out {p : Modules.Program} (hs : SourceFormat p) {m n : ModId} (hn : n ∈ (read p m).interfaces) :
     n ≠ m ∧ n ∈ closureScope p m ∧
       (p.isBundleModule m = true → n ∈ stdList p (bundleSeeds p (p.recordsOf m))) := by
   rw [requested] at hn
@@ -303,7 +303,7 @@ theorem req_out {p : Program} (hs : SourceFormat p) {m n : ModId} (hn : n ∈ (r
   rw [(ownGraph p m).closeEq, (ownGraph p m).std, ownSeeds hs] at s
   exact s
 
-theorem req_plain {p : Program} {m n : ModId} (hb : p.isBundleModule m = false)
+theorem req_plain {p : Modules.Program} {m n : ModId} (hb : p.isBundleModule m = false)
     (hc : n ∈ closureScope p m) (hne : n ≠ m) : n ∈ (read p m).interfaces := by
   rw [requested]
   have hc' : n ∈ closureScope (ownProgram p m) m := by
@@ -312,7 +312,7 @@ theorem req_plain {p : Program} {m n : ModId} (hb : p.isBundleModule m = false)
   exact requests_plain (ofView m (ownView (withEntries p []) m))
     (((ownGraph p m).bundleModuleEq m).trans hb) hc' hne
 
-theorem req_bundle {p : Program} (hs : SourceFormat p) {m n : ModId} (hb : p.isBundleModule m = true)
+theorem req_bundle {p : Modules.Program} (hs : SourceFormat p) {m n : ModId} (hb : p.isBundleModule m = true)
     (hsel : n ∈ stdList p (bundleSeeds p (p.recordsOf m))) (hc : n ∈ closureScope p m) (hne : n ≠ m) :
     n ∈ (read p m).interfaces := by
   rw [requested]
@@ -334,7 +334,7 @@ reaches a new module, and every reached module of a closed list of
 registered modules is one of the graphs' rows, so the fuel suffices. -/
 
 section closure
-variable (p : Program)
+variable (p : Modules.Program)
 
 theorem reach_step (k : Nat) (x : ModId) (xs seen : List ModId) :
     reachLoop p (k + 1) (x :: xs) seen =
@@ -479,7 +479,7 @@ theorem closure_step (m : ModId) : closureScope p m =
     reachLoop p ((p.graphs.map fun g => g.2.rows.length).foldl (· + ·) 0 + 1)
       ([] ++ dedup ((p.deps m).filter (![m].contains ·)))
       ([m] ++ dedup ((p.deps m).filter (![m].contains ·))) :=
-  reach_step p _ m [] [m]
+  reach_step p ((p.graphs.map fun g => g.2.rows.length).foldl (· + ·) 0 + 1) m [] [m]
 
 theorem deps_reach {m y : ModId} (hy : y ∈ p.deps m) : y ∈ closureScope p m := by
   rw [closure_step]
@@ -499,8 +499,8 @@ private theorem closure_of (S : List ModId) (closed : ∀ x ∈ S, ∀ y ∈ p.d
     ∀ x ∈ closureScope p m, ∀ y ∈ p.deps x, y ∈ closureScope p m := by
   unfold Modules.closureScope
   apply reach_closed p S closed
-  · exact List.nodup_singleton m
-  · exact List.nodup_singleton m
+  · exact List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩
+  · exact List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩
   · exact fun x hx => hx
   · intro x hx
     rw [List.mem_singleton.mp hx]
@@ -521,14 +521,15 @@ theorem closure_closed (T : List ModId) (closed : ∀ x ∈ T, ∀ y ∈ p.deps 
     List.contains_iff_mem.mp (List.mem_filter.mp hx).2
   have total := listed_length p.graphs 0
   rw [Nat.add_zero] at total
-  exact closure_of p _ (fun x hx y hy => inS y (closed x (ofS x hx) y hy)) (inS m hm)
+  exact closure_of p ((listedModules p).filter fun x => T.contains x)
+    (fun x hx y hy => inS y (closed x (ofS x hx) y hy)) (inS m hm)
     (Nat.le_trans (filter_length _ _) total)
 
 end closure
 
 /-! ## The bound unit -/
 
-theorem unit_ok {p : Program} {m : ModId} (hm : m ∈ p.unitModules) :
+theorem unit_ok {p : Modules.Program} {m : ModId} (hm : m ∈ p.unitModules) :
     ∃ v, boundUnit p = .ok v ∧ p.unitModules = v.modules := by
   unfold Modules.Program.unitModules at hm ⊢
   cases hv : boundUnit p with
@@ -536,7 +537,7 @@ theorem unit_ok {p : Program} {m : ModId} (hm : m ∈ p.unitModules) :
   | reject _ => simp [hv] at hm
   | input _ => simp [hv] at hm
 
-theorem graphUnit {p : Program} {v : BoundUnit} (hu : boundUnit p = .ok v) {root : DirId}
+theorem graphUnit {p : Modules.Program} {v : BoundUnit} (hu : boundUnit p = .ok v) {root : DirId}
     (hmain : p.main = .graph root) :
     ∃ w, Modules.graphFormation p root = .ok w ∧ v.modules = ownList p w ++ libraries p root w := by
   unfold Modules.boundUnit at hu
@@ -548,7 +549,7 @@ theorem graphUnit {p : Program} {v : BoundUnit} (hu : boundUnit p = .ok v) {root
   cases hu
   exact ⟨w, hg, rfl⟩
 
-theorem bundleUnit {p : Program} {v : BoundUnit} (hu : boundUnit p = .ok v) {files : List FileId}
+theorem bundleUnit {p : Modules.Program} {v : BoundUnit} (hu : boundUnit p = .ok v) {files : List FileId}
     (hmain : p.main = .bundle files) :
     (∃ z, Modules.stdFormation p (stdList p (bundleSeeds p (p.recordsOf ⟨p.ownRoot, []⟩))) = .ok z) ∧
       v.modules = ⟨p.ownRoot, []⟩ :: stdList p (bundleSeeds p (p.recordsOf ⟨p.ownRoot, []⟩)) := by
@@ -559,7 +560,7 @@ theorem bundleUnit {p : Program} {v : BoundUnit} (hu : boundUnit p = .ok v) {fil
   obtain ⟨recs, _, hu⟩ := bind_ok hu
   change Modules.Formed.ok _ = Modules.Formed.ok v at hu
   cases hu
-  have bm : p.isBundleModule ⟨p.ownRoot, []⟩ = true := by simp [Program.isBundleModule, hmain]
+  have bm : p.isBundleModule ⟨p.ownRoot, []⟩ = true := by simp [Modules.Program.isBundleModule, hmain]
   have e : p.recordsOf ⟨p.ownRoot, []⟩ = rs := by
     simp only [Modules.moduleRecords, bm, ↓reduceIte] at hrs
     cases hx : p.recordsOf ⟨p.ownRoot, []⟩ with
@@ -568,34 +569,34 @@ theorem bundleUnit {p : Program} {v : BoundUnit} (hu : boundUnit p = .ok v) {fil
   rw [e]
   exact ⟨⟨z, hs⟩, rfl⟩
 
-theorem std_listed {p : Program} {seeds : List (List String)} {x : ModId} (hx : x ∈ stdList p seeds) :
+theorem std_listed {p : Modules.Program} {seeds : List (List String)} {x : ModId} (hx : x ∈ stdList p seeds) :
     x.pkg = p.stdRoot ∧ x.path ∈ registeredIn (p.graphAt p.stdRoot) := by
   obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
   exact ⟨rfl, (Modules.Selection.scan_order (p.graphAt p.stdRoot).rows seeds).subset hc⟩
 
-theorem std_plain {p : Program} {files : List FileId} (hmain : p.main = .bundle files) {x : ModId}
+theorem std_plain {p : Modules.Program} {files : List FileId} (hmain : p.main = .bundle files) {x : ModId}
     (hx : x.pkg = p.stdRoot) : p.isBundleModule x = false := by
-  simp only [Program.isBundleModule, hmain]
+  simp only [Modules.Program.isBundleModule, hmain]
   apply beq_eq_false_iff_ne.mpr
   intro e
   exact Modules.Selection.bundle_ne_std hmain (hx.symm.trans (congrArg Modules.ModId.pkg e))
 
-theorem std_registered {p : Program} {files : List FileId} (hmain : p.main = .bundle files) {x : ModId}
+theorem std_registered {p : Modules.Program} {files : List FileId} (hmain : p.main = .bundle files) {x : ModId}
     (hx : x.pkg = p.stdRoot) (hl : x.path ∈ registeredIn (p.graphAt p.stdRoot)) :
     p.isRegistered x = true := by
   have ne : (p.stdRoot == p.ownRoot) = false :=
     beq_eq_false_iff_ne.mpr (Modules.Selection.bundle_ne_std hmain)
-  simp only [Program.isRegistered, Program.registered, hmain, hx, ne, Bool.false_eq_true, ↓reduceIte]
+  simp only [Modules.Program.isRegistered, Modules.Program.registered, hmain, hx, ne, Bool.false_eq_true, ↓reduceIte]
   exact List.contains_iff_mem.mpr hl
 
-theorem graph_registered {p : Program} {root : DirId} (hmain : p.main = .graph root) {x : ModId}
+theorem graph_registered {p : Modules.Program} {root : DirId} (hmain : p.main = .graph root) {x : ModId}
     (hl : x.path ∈ registeredIn (p.graphAt x.pkg)) : p.isRegistered x = true := by
-  simp only [Program.isRegistered, Program.registered, hmain]
+  simp only [Modules.Program.isRegistered, Modules.Program.registered, hmain]
   exact List.contains_iff_mem.mpr hl
 
 /-- A list of unit modules closed under naming that holds `m`, each
 registered by its package's graph and none the bundle's module. -/
-structure ClosedScope (p : Program) (m : ModId) (T : List ModId) : Prop where
+structure ClosedScope (p : Modules.Program) (m : ModId) (T : List ModId) : Prop where
   self : m ∈ T
   closed : ∀ x ∈ T, ∀ y ∈ p.deps x, y ∈ T
   unit : ∀ x ∈ T, x ∈ p.unitModules
@@ -603,7 +604,7 @@ structure ClosedScope (p : Program) (m : ModId) (T : List ModId) : Prop where
   registered : ∀ x ∈ T, p.isRegistered x = true
   plain : ∀ x ∈ T, p.isBundleModule x = false
 
-theorem scope_of {p : Program} {m : ModId} (hm : m ∈ p.unitModules) (hb : p.isBundleModule m = false) :
+theorem scope_of {p : Modules.Program} {m : ModId} (hm : m ∈ p.unitModules) (hb : p.isBundleModule m = false) :
     ∃ T, ClosedScope p m T := by
   obtain ⟨v, hu, hv⟩ := unit_ok hm
   rw [hv] at hm
@@ -611,7 +612,7 @@ theorem scope_of {p : Program} {m : ModId} (hm : m ∈ p.unitModules) (hb : p.is
   | graph root =>
     obtain ⟨w, _, hmods⟩ := graphUnit hu hmain
     have plain : ∀ x : ModId, p.isBundleModule x = false := fun x => by
-      simp [Program.isBundleModule, hmain]
+      simp [Modules.Program.isBundleModule, hmain]
     have listed : ∀ x ∈ v.modules, x.path ∈ registeredIn (p.graphAt x.pkg) := by
       intro x hx
       rw [hmods] at hx
@@ -636,7 +637,7 @@ theorem scope_of {p : Program} {m : ModId} (hm : m ∈ p.unitModules) (hb : p.is
       rw [hmods] at hm
       rcases List.mem_cons.mp hm with e | h
       · subst e
-        simp [Program.isBundleModule, hmain] at hb
+        simp [Modules.Program.isBundleModule, hmain] at hb
       · exact h
     refine ⟨_, hmT, fun x hx y hy => ?_, fun x hx => ?_, fun x hx => ?_, fun x hx => ?_,
       fun x hx => ?_⟩
@@ -650,16 +651,16 @@ theorem scope_of {p : Program} {m : ModId} (hm : m ∈ p.unitModules) (hb : p.is
       exact std_registered hmain hp hl
     · exact std_plain hmain (std_listed hx).1
 
-theorem bundle_of {p : Program} {m : ModId} (hm : m ∈ p.unitModules) (hb : p.isBundleModule m = true) :
+theorem bundle_of {p : Modules.Program} {m : ModId} (hm : m ∈ p.unitModules) (hb : p.isBundleModule m = true) :
     m = ⟨p.ownRoot, []⟩ ∧ (∃ files, p.main = .bundle files) ∧
       (∃ z, Modules.stdFormation p (stdList p (bundleSeeds p (p.recordsOf m))) = .ok z) ∧
       p.unitModules = m :: stdList p (bundleSeeds p (p.recordsOf m)) := by
   obtain ⟨v, hu, hv⟩ := unit_ok hm
   cases hmain : p.main with
-  | graph root => simp [Program.isBundleModule, hmain] at hb
+  | graph root => simp [Modules.Program.isBundleModule, hmain] at hb
   | bundle files =>
     have e : m = ⟨p.ownRoot, []⟩ := by
-      simp only [Program.isBundleModule, hmain] at hb
+      simp only [Modules.Program.isBundleModule, hmain] at hb
       exact beq_iff_eq.mp hb
     subst e
     obtain ⟨hz, hmods⟩ := bundleUnit hu hmain
@@ -667,18 +668,18 @@ theorem bundle_of {p : Program} {m : ModId} (hm : m ∈ p.unitModules) (hb : p.i
 
 /-! ## Naming -/
 
-theorem dep_of {p : Program} {m n : ModId} (h : p.mayName m n = true) (hne : (n == m) = false) :
+theorem dep_of {p : Modules.Program} {m n : ModId} (h : p.mayName m n = true) (hne : (n == m) = false) :
     n ∈ p.deps m := by
-  simp only [Program.mayName, hne, Bool.false_or, List.contains_iff_mem] at h
+  simp only [Modules.Program.mayName, hne, Bool.false_or, List.contains_iff_mem] at h
   exact h
 
-theorem alias_module {p : Program} {m n : ModId} {f : FileId} {a : Modules.AliasView}
+theorem alias_module {p : Modules.Program} {m n : ModId} {f : FileId} {a : Modules.AliasView}
     {slot : Modules.AliasSlot} (ha : a ∈ (p.view f).aliases)
     (hh : Modules.aliasHome p m a = some (n, slot)) : n ∈ recordModules p m f := by
   unfold Modules.recordModules
   exact List.mem_append_left _ (List.mem_filterMap.mpr ⟨a, ha, by simp only [hh, Option.map_some]⟩)
 
-theorem ref_module {p : Program} {m n : ModId} {f : FileId} {q : Modules.Path}
+theorem ref_module {p : Modules.Program} {m n : ModId} {f : FileId} {q : Modules.Path}
     (hq : q ∈ (p.view f).references)
     (hx : Modules.prefixModule p m f q.root q.comps.dropLast = .module n) : n ∈ recordModules p m f := by
   unfold Modules.recordModules
@@ -709,20 +710,20 @@ theorem covered_ref {f : FileId} {r : RecordView} {u : NameUse}
 
 /-- A module that a bundle record names and may name is a selected
 library module. -/
-theorem bundle_named {p : Program} {m n : ModId} {f : FileId} {files : List FileId}
+theorem bundle_named {p : Modules.Program} {m n : ModId} {f : FileId} {files : List FileId}
     (hmain : p.main = .bundle files) (he : m = ⟨p.ownRoot, []⟩)
     (hf : f ∈ p.recordsOf m) (hn : n ∈ recordModules p m f)
     (hmay : p.mayName m n = true) (hne : (n == m) = false) :
     n ∈ stdList p (bundleSeeds p (p.recordsOf m)) := by
   have hbm : p.isBundleModule m = true := by
     subst he
-    simp [Program.isBundleModule, hmain]
+    simp [Modules.Program.isBundleModule, hmain]
   have hd := dep_of hmay hne
-  simp only [Program.deps, hbm, ↓reduceIte] at hd
+  simp only [Modules.Program.deps, hbm, ↓reduceIte] at hd
   obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hd
   have ne : (p.stdRoot == p.ownRoot) = false :=
     beq_eq_false_iff_ne.mpr (Modules.Selection.bundle_ne_std hmain)
-  simp only [Program.registered, hmain, ne, Bool.false_eq_true, ↓reduceIte] at hc
+  simp only [Modules.Program.registered, hmain, ne, Bool.false_eq_true, ↓reduceIte] at hc
   have seed : c ∈ bundleSeeds p (p.recordsOf m) := by
     subst he
     exact List.mem_filterMap.mpr ⟨_, List.mem_flatMap.mpr ⟨f, hf, hn⟩, by simp⟩
@@ -731,7 +732,7 @@ theorem bundle_named {p : Program} {m n : ModId} {f : FileId} {files : List File
 
 /-! ## Interface records -/
 
-theorem mem_moduleDecls {q : Program} {n : ModId} {f : FileId} {d : DeclView}
+theorem mem_moduleDecls {q : Modules.Program} {n : ModId} {f : FileId} {d : DeclView}
     (h : (f, d) ∈ moduleDecls q n) : f ∈ q.recordsOf n ∧ d ∈ (q.view f).decls := by
   obtain ⟨g, hg, hm⟩ := List.mem_flatMap.mp h
   obtain ⟨d', hd', e⟩ := List.mem_map.mp hm
@@ -739,7 +740,7 @@ theorem mem_moduleDecls {q : Program} {n : ModId} {f : FileId} {d : DeclView}
   exact ⟨hg, hd'⟩
 
 /-- The one interface record of a module other than the bundle's. -/
-theorem iface_of {q : Program} {n : ModId} {f : FileId} (hb : q.isBundleModule n = false)
+theorem iface_of {q : Modules.Program} {n : ModId} {f : FileId} (hb : q.isBundleModule n = false)
     (hf : f ∈ q.recordsOf n) (hi : isInterface f = true) : f = n.interfaceFile := by
   unfold Modules.Program.recordsOf at hf
   simp only [hb, Bool.false_eq_true, ↓reduceIte] at hf
@@ -753,7 +754,7 @@ theorem iface_of {q : Program} {n : ModId} {f : FileId} (hb : q.isBundleModule n
     rfl
 
 /-- A listed interface record comes first. -/
-theorem recordsOf_head {q : Program} {n : ModId} (hb : q.isBundleModule n = false)
+theorem recordsOf_head {q : Modules.Program} {n : ModId} (hb : q.isBundleModule n = false)
     (hf : n.interfaceFile ∈ q.recordsOf n) : ∃ rest, q.recordsOf n = n.interfaceFile :: rest := by
   unfold Modules.Program.recordsOf at hf ⊢
   simp only [hb, Bool.false_eq_true, ↓reduceIte] at hf ⊢
@@ -767,7 +768,7 @@ theorem recordsOf_head {q : Program} {n : ModId} (hb : q.isBundleModule n = fals
     subst e
     exact hc (List.contains_iff_mem.mpr (List.mem_filter.mp (mem_sortBy hs)).1)
 
-theorem iface_decls {q : Program} {n : ModId} (hb : q.isBundleModule n = false) :
+theorem iface_decls {q : Modules.Program} {n : ModId} (hb : q.isBundleModule n = false) :
     interfaceDecls q n = (moduleDecls q n).filter fun x => isInterface x.1 := by
   simp only [interfaceDecls, Modules.inventory, List.filter_filter, hb]
   apply List.filter_congr
@@ -783,7 +784,7 @@ private theorem block {g : FileId} (ds : List DeclView) :
     simp only [List.map_cons, List.filter_cons, ih]
     cases isInterface g <;> simp
 
-theorem iface_declsEq {q p : Program} (g : SameGraphData q p) {n : ModId} (hb : p.isBundleModule n = false)
+theorem iface_declsEq {q p : Modules.Program} (g : SameGraphData q p) {n : ModId} (hb : p.isBundleModule n = false)
     (hv : q.view n.interfaceFile = p.view n.interfaceFile) : interfaceDecls q n = interfaceDecls p n := by
   rw [iface_decls ((g.bundleModuleEq n).trans hb), iface_decls hb]
   unfold moduleDecls
@@ -796,7 +797,7 @@ theorem iface_declsEq {q p : Program} (g : SameGraphData q p) {n : ModId} (hb : 
   · simp only [↓reduceIte]
     rw [iface_of hb hf hi, hv]
 
-theorem iface_source {q p : Program} (g : SameGraphData q p) {n : ModId} (hb : p.isBundleModule n = false)
+theorem iface_source {q p : Modules.Program} (g : SameGraphData q p) {n : ModId} (hb : p.isBundleModule n = false)
     (hv : q.view n.interfaceFile = p.view n.interfaceFile) {d : DeclView}
     (hd : (n.interfaceFile, d) ∈ moduleDecls p n) :
     declSource q (.decl n d.name) d = declSource p (.decl n d.name) d := by
@@ -806,7 +807,7 @@ theorem iface_source {q p : Program} (g : SameGraphData q p) {n : ModId} (hb : p
     List.any_eq_true.mpr ⟨d, hin, by simp⟩
   simp only [declSource, g.recordsOfEq, hr, List.find?_cons, hv, hany]
 
-theorem scope_sites (pr : Modules.Params) (l3 : L3Params) (q : Program) (n : ModId) (name : String)
+theorem scope_sites (pr : Modules.Params) (l3 : L3Params) (q : Modules.Program) (n : ModId) (name : String)
     (accept : Modules.DeclKind → Bool) :
     (L3.inventoryScope pr l3 q n name accept).map (fun s => (s.m, s.f, s.d)) =
       ((Modules.inventory q n).find? fun x => x.2.name == name && accept x.2.kind).map
@@ -819,7 +820,7 @@ theorem scope_sites (pr : Modules.Params) (l3 : L3Params) (q : Program) (n : Mod
     rfl
 
 /-- An interface function is found in its interface record first. -/
-theorem iface_find {q : Program} {n : ModId} {rest : List FileId}
+theorem iface_find {q : Modules.Program} {n : ModId} {rest : List FileId}
     (hr : q.recordsOf n = n.interfaceFile :: rest) {d : DeclView}
     (hd : d ∈ (q.view n.interfaceFile).decls) (hk : d.kind = .func) :
     (Modules.inventory q n).find? (fun x => x.2.name == d.name && x.2.kind == .func) =
@@ -838,7 +839,7 @@ theorem iface_find {q : Program} {n : ModId} {rest : List FileId}
     obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
     simp [hiface]
 
-theorem iface_scope (pr : Modules.Params) (l3 : L3Params) {q p : Program} (g : SameGraphData q p)
+theorem iface_scope (pr : Modules.Params) (l3 : L3Params) {q p : Modules.Program} (g : SameGraphData q p)
     {n : ModId} (hb : p.isBundleModule n = false) (hv : q.view n.interfaceFile = p.view n.interfaceFile)
     {d : DeclView} (hd : (n.interfaceFile, d) ∈ moduleDecls p n) (hk : d.kind = .func) :
     (L3.inventoryScope pr l3 q n d.name (· == .func)).map (fun s => (s.m, s.f, s.d)) =
@@ -852,7 +853,7 @@ theorem iface_scope (pr : Modules.Params) (l3 : L3Params) {q p : Program} (g : S
   rw [scope_sites, scope_sites, iface_find hrq hinq hk, iface_find hr hin hk, hv]
 
 /-- The decls the restricted program holds for the module's own interface. -/
-theorem self_decls {p : Program} (hs : SourceFormat p) {m : ModId} (hreg : p.isRegistered m = true) :
+theorem self_decls {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (hreg : p.isRegistered m = true) :
     ((read p m).program.view m.interfaceFile).decls = (p.view m.interfaceFile).decls := by
   by_cases hin : m.interfaceFile ∈ p.recordsOf m
   · rw [view_read hs (.inl hin)]
@@ -870,7 +871,7 @@ theorem self_decls {p : Program} (hs : SourceFormat p) {m : ModId} (hreg : p.isR
 private theorem domain_eq {a b : Modules.Domain} (h : (a == b) = true) : a = b := by
   cases a <;> cases b <;> first | rfl | contradiction
 
-theorem resolved_decl {pr : Modules.Params} {p : Program} {m : ModId} {f : FileId}
+theorem resolved_decl {pr : Modules.Params} {p : Modules.Program} {m : ModId} {f : FileId}
     {md : Modules.Domain} {q : Modules.Path} {t : Modules.Target} (hr : q.root ≠ .here)
     (h : Modules.resolvePath pr p m f md q = some t) : ∃ r d, t = .decl r d ∧ d.kind.domain = md := by
   have a : (q.root == .here) = false := by
@@ -918,10 +919,12 @@ private theorem filtered {dom : NameDomain} {admits : List DeclClass} {md : Modu
     rcases hmd with rfl | rfl
     · have h : (admits.any fun c => c.useClass == .callable) = false := kept
       rw [callable_classes hdom]
-      simp [not_admitted h (c := .function) rfl]
+      simp only [List.filter_cons, List.filter_nil, not_admitted h (c := .function) rfl,
+        Bool.false_eq_true, ↓reduceIte]
     · have h : (admits.any fun c => c.useClass == .value) = false := kept
       rw [value_classes hdom]
-      simp [not_admitted h (c := .namedConst) rfl]
+      simp only [List.filter_cons, List.filter_nil, not_admitted h (c := .namedConst) rfl,
+        Bool.false_eq_true, ↓reduceIte]
   | nominal =>
     simp only [NameDomain.moduleDomains, List.mem_cons, List.not_mem_nil, or_false] at hmd
     subst hmd
@@ -944,7 +947,7 @@ theorem vacuous (sc : NameScope) (u : NameUse) (hr : u.path.root ≠ .here)
     obtain ⟨r, d, rfl, hdom⟩ := resolved_decl hr hres
     simp only [targetClasses, filtered hq hmd hdom, List.map_nil]
 
-theorem lookupAgree (pr : Modules.Params) (l3 : L3Params) {q p : Program} {n : ModId} {f : FileId}
+theorem lookupAgree (pr : Modules.Params) (l3 : L3Params) {q p : Modules.Program} {n : ModId} {f : FileId}
     (d : DeclView) (r : RecordReads q p n f)
     (paths : ∀ u : NameUse, SourceRecord.roleCovered f (p.view f) u = true → u.path.root ≠ .here →
       u.domain.qualifiedDomains u.admits ≠ [] → PathReads q p n f u.path) :
@@ -962,7 +965,7 @@ theorem lookupAgree (pr : Modules.Params) (l3 : L3Params) {q p : Program} {n : M
 /-- The modules whose interface declarations a retained declaration's
 lookups read are requests or the module itself, whose interface the
 restricted program reads as the source program does. -/
-structure Supply (p : Program) (m : ModId) : Prop where
+structure Supply (p : Modules.Program) (m : ModId) : Prop where
   unit : ∀ n ∈ (read p m).interfaces, n ∈ p.unitModules
   plain : ∀ n ∈ (read p m).interfaces, p.isBundleModule n = false
   deps : ∀ n ∈ (read p m).interfaces, ∀ x ∈ p.deps n,
@@ -975,7 +978,7 @@ structure Supply (p : Program) (m : ModId) : Prop where
     ∀ n, Modules.prefixModule p m f u.path.root u.path.comps.dropLast = .module n →
     p.mayName m n = true → (n == m) = false → n ∈ (read p m).interfaces
 
-theorem plain_reads {p : Program} (hs : SourceFormat p) {m : ModId} {T : List ModId}
+theorem plain_reads {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {T : List ModId}
     (sc : ClosedScope p m T) (hb : p.isBundleModule m = false) {n x : ModId}
     (hn : n ∈ (read p m).interfaces) (hx : x ∈ p.deps n) :
     ((read p m).program.view x.interfaceFile).decls = (p.view x.interfaceFile).decls := by
@@ -986,14 +989,14 @@ theorem plain_reads {p : Program} (hs : SourceFormat p) {m : ModId} {T : List Mo
     exact self_decls hs (sc.registered _ sc.self)
   · rw [view_read hs (.inr ⟨x, req_plain hb hxc e, rfl⟩)]
 
-theorem bundle_reads {p : Program} (hs : SourceFormat p) {m : ModId} {files : List FileId}
+theorem bundle_reads {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {files : List FileId}
     (hmain : p.main = .bundle files) (he : m = ⟨p.ownRoot, []⟩)
     (hz : ∃ z, Modules.stdFormation p (stdList p (bundleSeeds p (p.recordsOf m))) = .ok z)
     {n x : ModId} (hn : n ∈ (read p m).interfaces) (hx : x ∈ p.deps n) :
     ((read p m).program.view x.interfaceFile).decls = (p.view x.interfaceFile).decls := by
   have hbm : p.isBundleModule m = true := by
     subst he
-    simp [Program.isBundleModule, hmain]
+    simp [Modules.Program.isBundleModule, hmain]
   have hnS := (req_out hs hn).2.2 hbm
   have hxS := Modules.Selection.std_dep hz hnS (std_plain hmain (std_listed hnS).1) hx
   obtain ⟨hpx, hlx⟩ := std_listed hxS
@@ -1002,14 +1005,12 @@ theorem bundle_reads {p : Program} (hs : SourceFormat p) {m : ModId} {files : Li
   have hdm : x ∈ p.deps m := by
     have ne : (p.stdRoot == p.ownRoot) = false :=
       beq_eq_false_iff_ne.mpr (Modules.Selection.bundle_ne_std hmain)
-    simp only [Program.deps, hbm, ↓reduceIte, Program.registered, hmain, ne, Bool.false_eq_true]
-    refine List.mem_map.mpr ⟨x.path, hlx, ?_⟩
-    cases x
-    cases hpx
-    rfl
+    simp only [Modules.Program.deps, hbm, ↓reduceIte, Modules.Program.registered, hmain, ne, Bool.false_eq_true]
+    exact List.mem_map.mpr ⟨x.path, hlx,
+      (congrArg (fun d => (⟨d, x.path⟩ : ModId)) hpx).symm⟩
   rw [view_read hs (.inr ⟨x, req_bundle hs hbm hxS (deps_reach p hdm) hne, rfl⟩)]
 
-theorem supply {p : Program} (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) : Supply p m := by
+theorem supply {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) : Supply p m := by
   cases hb : p.isBundleModule m
   · obtain ⟨T, sc⟩ := scope_of hm hb
     have sound : ∀ n ∈ (read p m).interfaces, n ∈ T := fun n hn =>
@@ -1034,7 +1035,7 @@ theorem supply {p : Program} (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.uni
 
 /-! ## The lookups -/
 
-theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Program} {u : BoundUnit}
+theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u : BoundUnit}
     (hc : Checked pr l3 p u) {m : ModId} (hm : m ∈ p.unitModules) : Lookups pr l3 p m := by
   have hs := hc.source
   have sp := supply hs hm
