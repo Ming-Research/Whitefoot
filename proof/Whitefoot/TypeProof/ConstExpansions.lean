@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields
@@ -61,68 +62,6 @@ theorem takeItems_cons {f n : Nat} {tok : WTok} {rest : TyW} {ws : List TyW} {r 
         exact ⟨subs, r1, more, inner, sibling, rfl⟩
   · rintro ⟨subs, r1, more, inner, sibling, rfl⟩
     simp only [inner, sibling]
-
-theorem takeItems_no_fuel {n : Nat} {ts : TyW} {x : List TyW × TyW}
-    (h : takeItems 0 (n + 1) ts = some x) : False := by
-  simp [takeItems] at h
-
-theorem takeItems_no_tokens {f n : Nat} {x : List TyW × TyW}
-    (h : takeItems f (n + 1) [] = some x) : False := by
-  cases f <;> simp [takeItems] at h
-
-/-- Tokens after the items do not change what is read. -/
-theorem takeItems_append {f n : Nat} {ts : TyW} {ws : List TyW} {r : TyW}
-    (h : takeItems f n ts = some (ws, r)) (after : TyW) :
-    takeItems f n (ts ++ after) = some (ws, r ++ after) := by
-  induction f generalizing n ts ws r with
-  | zero =>
-    cases n with
-    | zero =>
-      rw [takeItems_zero] at h
-      cases h
-      exact takeItems_zero _ _
-    | succ n => exact (takeItems_no_fuel h).elim
-  | succ f ih =>
-    cases n with
-    | zero =>
-      rw [takeItems_zero] at h
-      cases h
-      exact takeItems_zero _ _
-    | succ n =>
-      cases ts with
-      | nil => exact (takeItems_no_tokens h).elim
-      | cons tok rest =>
-        obtain ⟨subs, r1, more, inner, sibling, rfl⟩ := takeItems_cons.mp h
-        rw [List.cons_append]
-        exact takeItems_cons.mpr ⟨subs, r1 ++ after, more, ih inner, ih sibling, rfl⟩
-
-/-- More fuel reads the same items. -/
-theorem takeItems_mono {f n : Nat} {ts : TyW} {x : List TyW × TyW}
-    (h : takeItems f n ts = some x) {g : Nat} (le : f ≤ g) : takeItems g n ts = some x := by
-  induction f generalizing g n ts x with
-  | zero =>
-    cases n with
-    | zero => rw [takeItems_zero] at h ⊢; exact h
-    | succ n => exact (takeItems_no_fuel h).elim
-  | succ f ih =>
-    obtain ⟨g', rfl⟩ : ∃ g', g = g' + 1 := ⟨g - 1, by omega⟩
-    cases n with
-    | zero => rw [takeItems_zero] at h ⊢; exact h
-    | succ n =>
-      cases ts with
-      | nil => exact (takeItems_no_tokens h).elim
-      | cons tok rest =>
-        obtain ⟨ws, r⟩ := x
-        obtain ⟨subs, r1, more, inner, sibling, rfl⟩ := takeItems_cons.mp h
-        exact takeItems_cons.mpr ⟨subs, r1, more, ih inner (by omega), ih sibling (by omega), rfl⟩
-
-/-- Two reads of the same tokens agree, whatever their fuel. -/
-theorem takeItems_unique {f g n : Nat} {ts : TyW} {x y : List TyW × TyW}
-    (hx : takeItems f n ts = some x) (hy : takeItems g n ts = some y) : x = y := by
-  have ex := takeItems_mono hx (Nat.le_max_left f g)
-  have ey := takeItems_mono hy (Nat.le_max_right f g)
-  rw [ex] at ey
-  exact Option.some.inj ey
 
 /-! ## Complete items in the source shape
 
@@ -207,22 +146,6 @@ theorem arguments_take {f : Nat} : ∀ {n m : Nat} {ts : TyW}, ts.length < f →
           · rw [arguments_cons, Bool.and_eq_true]
             exact ⟨ok, by simpa using own1⟩
           · exact items2 w later
-
-/-- A complete item read again at a head, with any tokens after it. -/
-theorem item_items {tok : WTok} {tail after rest : TyW} {items : List TyW} {extra : TyW}
-    (whole : SourceRecord.arguments 1 (tok :: tail) = true)
-    (read : takeItems (rest.length + 1) (itemWidth tok) rest = some (items, extra))
-    (eq : rest = tail ++ after) :
-    items.flatten = tail ∧ extra = after := by
-  rw [arguments_cons, Bool.and_eq_true] at whole
-  have counted : SourceRecord.arguments (itemWidth tok + 0) tail = true := by simpa using whole.2
-  obtain ⟨ws, r, take, done, _, _⟩ := arguments_take (Nat.lt_succ_self tail.length) counted
-  obtain rfl := arguments_zero.mp done
-  have parts := Selection.partition_items take
-  have again := takeItems_append take after
-  rw [← eq] at again
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (takeItems_unique read again)
-  simpa using parts
 
 /-- A complete item reads its own children to the end. -/
 theorem own_items {tok : WTok} {r : TyW} (h : SourceRecord.arguments 1 (tok :: r) = true) :
@@ -360,7 +283,7 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
           obtain ⟨items, tail, ws', take, exp⟩ := ihx (by rw [one]; exact heads.left) cx
             (by rw [one]; omega) pre _ k c'' (one.trans hx) hit
           refine ⟨items, tail ++ xs.flatten, ws', ?_, exp⟩
-          exact takeItems_mono (takeItems_append take _) (by rw [List.length_append]; omega)
+          exact BindingProjection.take_more take _ (by rw [List.length_append]; omega)
     | const sc pt s c a _ =>
       intro _ _ _ pre tok k rest h hit
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
@@ -406,7 +329,7 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
       have cw := complete _ (List.mem_singleton_self _)
       obtain ⟨its, take, each⟩ := own_items cw
       have take' : takeItems (rest0.length + 1) n0 rest0 = some (its, []) := take
-      have same : its = items0 := (Prod.mk.inj (takeItems_unique take' take0)).1
+      have same : its = items0 := (Prod.mk.inj (Option.some.inj (take'.symm.trans take0))).1
       subst same
       have flat := Selection.partition_items take0
       rw [List.append_nil] at flat
@@ -454,7 +377,7 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
         obtain ⟨its, take, each⟩ := own_items cw
         have take' : takeItems (rest0.length + 1) n0 rest0 = some (its, []) := by
           simpa [itemWidth] using take
-        have same : its = items0 := (Prod.mk.inj (takeItems_unique take' take0)).1
+        have same : its = items0 := (Prod.mk.inj (Option.some.inj (take'.symm.trans take0))).1
         subst same
         have flat := Selection.partition_items take0
         rw [List.append_nil] at flat
@@ -1027,9 +950,7 @@ theorem headItems_of_root (heads : ParameterHeadExpansions)
   apply heads pr l3 sel p u pass m hm f d hd root pre.length pt s q items
   · refine ⟨w, pre, rest ++ post, post, hw, rfl, ?_, .inr ⟨rfl, ?_, .inr free⟩⟩
     · rw [count]
-      have longer := takeItems_append take post
-      rw [List.nil_append] at longer
-      exact takeItems_mono longer (by rw [List.length_append]; omega)
+      exact BindingProjection.take_more take post (by rw [List.length_append]; omega)
     · rw [count, split, List.append_assoc, List.cons_append]
   · rw [count, flat]
     exact guard
@@ -1041,7 +962,7 @@ theorem ItemsAt.expands {sc : NameScope} {pt : Point} {s : Site} {k : Nat} {rest
     (take : takeItems (rest.length + 1) k rest = some (items, tail)) :
     ∃ ys, Expands sc pt s items ys := by
   obtain ⟨ws, after, ys, read, exp⟩ := h
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (takeItems_unique read take)
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (read.symm.trans take))
   exact ⟨ys, exp⟩
 
 /-! ## Selecting an application in a complete root -/
