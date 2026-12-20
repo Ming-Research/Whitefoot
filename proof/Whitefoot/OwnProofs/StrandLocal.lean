@@ -561,7 +561,6 @@ theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev
   · rename_i a hk
     have hz := he.2.1 a hk
     split at hev
-    · cases hev
     · rename_i hak
       cases hev
       exact hz (by rw [hak]; decide)
@@ -571,6 +570,7 @@ theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev
         exact hz (by rw [hak]; decide)
       · cases hev
         exact hz (by rw [hak]; decide)
+    · simp at hev
   · rename_i rs hk
     cases hev
     exact he.2.2 rs hk
@@ -598,7 +598,11 @@ theorem valid_extend {Z : Root → Prop} {r : Root} {ts : List Place} {base : Op
         simp [hq]
       · rfl
     have hv' := Creation.valid_push hb hv e same
-      (fun ev hev => ok_of_invApart (invApart_of_apart he hev) hts hbs hr)
+      (by
+        intro ev hev
+        obtain ⟨h1, h2, h3⟩ := ok_of_invApart (invApart_of_apart he hev) hts hbs hr
+        refine ⟨h1, h2, ?_⟩
+        cases ev <;> exact h3)
     have eq : t ++ (e :: es).toArray = t.push e ++ es.toArray := by
       apply Array.ext'
       simp
