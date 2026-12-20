@@ -351,7 +351,7 @@ supply, so its row names piece 11 as a whole.
 | 14.4, part 5 #1345 | `EntryRequests.lean`, `EntryRequestTransport.lean` | `entryRequestsEnumerated` proves exact membership of the three lists and preservation of requests across entry clearing and restoration. | Any reader satisfying `ReadsArguments` |
 | 14.4, part 6 #1346 | `EntryRows.lean` | `entryRowsRecovered_of_viewSources` supplies `EntryRowsRecovered` for any enumerators satisfying part 5's contract | `ViewSources` (11) |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
-| 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
+| 15 #1063 | `Interfaces.lean` | [Module inputs](#module-inputs-1063), `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268), with the report transfer of #1327 and layout decision of #1064 to preserve |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
 | 18 #1066 | `Release.lean` | `ReleasePartsDecides` with substituted zero conditions | 3, 4, 9, 13 |
@@ -4058,6 +4058,153 @@ in place of the removed `WrittenValues`.
    scope to recover `ReceivesConst`. A permitted omitted trailing
    capacity cannot change an existing index. Keep the independent
    reporting guarantees of piece 9b on arbitrary records.
+
+### Module inputs (#1063)
+
+`Chapter6Statements.lean` asks for two different comparisons. For any
+two programs, any module and fixed suppliers, equal `ScopeView.of
+closureScope` must give a permutation of each judgment's entire list
+of rejections, including repeated sites. This is the premise of
+`ModuleVerdictReadsOnlyInterfaces` in `Modules/Statements.lean`. For a
+change of the own graph's entries with both graphs formed, each list on
+the typed inputs must agree in order (`TypeProof/Sources.lean`,
+`EntryJudgmentsIndependent`). Neither comparison assumes acceptance.
+The reachable interfaces include the ones needed to read a dependency's
+declarations. MOD-5 still controls which names a writer can use directly.
+
+#### Equal views with different reports
+
+These are hand-built L13 records in `proof/Fixtures/ModuleLocality.lean`.
+The [proof job on d39f75498](https://github.com/Ming-Research/Whitefoot/actions/runs/50569158728/job/156036806206)
+failed exactly the guards at lines 98, 125, 161 and 196 in that revision.
+Each comparison checked view equality before inspecting the reports.
+The experiment used the chapter 6 judgments before DIAG-4 selection.
+
+| Pair | Change outside the view | Reports in the queried module, before and after | Control |
+| --- | --- | --- | --- |
+| 3, root | Forward `T` or pass `Option<T>` in a recursive call in `data/sign.wf` with the same misplaced `main.wf` site | Zero then one FN-6 | With the proper site only `data` reports the growing call, once |
+| 4, standard library module `x` | Omit or include a bundle call selecting `std::x` | Zero then one TYPE-2 at `Loop.next` | The unit changes from the bundle alone to the bundle with the library dependency and `x` |
+| 5, root | Change an unrelated private field in selected `data` from `u8` to six nested applications of `Option` to `u8` | Zero then one TYPE-2 at `Start.next` | Both units contain the same two modules in order |
+| 6, root | Change the modifier of private `data::Hidden` to `nocopy` | No report then OP-7 at offset 52 | The ordinary operation supplier gives no reports in either program |
+
+Pair 3 exercises the file filter on unit-wide `fn6Faults` in
+`moduleStaged` in `Chapter6.lean`. It makes no claim about a parser producing a
+misplaced site. Pair 4 asks directly for the judgment of `x` even when
+the bundle does not select it. Its own interface contains
+`struct Loop { next: Loop; }` in both inputs. `Inventory.ofProgram` in
+`Declarations.lean` follows `unitModules`, so `layoutCycleFaults` skips
+the missing key. MOD-10 still requires a build to skip unselected
+modules. A direct query's answer and the choice to ask it are separate.
+
+Pair 5 keeps every field in its own file. `Start.next` stores
+`D0<Start>`. Each of D0 through D7 stores two nested applications of
+the next constructor to its parameter. D8 stores the parameter. From
+D8 through D0 the lengths are 1, 3, 7, ..., 511 by doubling and adding
+one. The first field of Start makes 512. In the
+[instrumented run on 8a522128e](https://github.com/Ming-Research/Whitefoot/actions/runs/50567827070/job/156032620711),
+`layoutCycles` found nothing at 511 and a path of length 512 at 512
+in both inventories. The two inventories had 65 keys and field depths
+3 and 7. The bound in `decideLayoutCycle` was 66 times 5 or 66 times 9,
+giving 330 or 594. Only the latter found the cycle. This disproves
+locality even with the ordinary supplier and fixed selection. The run
+does not establish every premise of `LayoutCycleDecides`. Piece 16
+needs a complete decision and the first eligible field of the cycle.
+Merely removing the private declaration would leave both walks short.
+
+In pair 6 a fixed artificial `opResult` returns the private type for
+`imin(1_u8, 2_u8)`. The caller compares the result with itself.
+`Typing.exprTy` consults the equality property of the injected type.
+`externalResults` is false on both programs. That check is a premise
+of later results, absent from both the locality statement and
+`ModulesPass`. The observation concerns the Lean input domain and
+does not show that an OP-17 row supplies this type.
+
+The `importedLimit` control reads an interface constant through an
+alias in an array length and a local initializer. Adding an implementation
+record increases both `declCount` and the record count. The correct
+`u64` initializer gave no report on either input and the wrong `u8`
+one gave CONST-2 on both. This checks one use of each bound. It leaves
+the general recursion argument open.
+
+#### What projecting the records alone loses
+
+The second experiment on d39f75498 kept the present own records and
+reachable interfaces from the view, cleared the own entries and ran
+the same judgments, including the old unit selection and walk bound.
+Both projected roots in pair 3 had zero FN-6 reports. Both queries in
+each of pairs 4 and 5 also had zero TYPE-2 reports. In pair 6 both
+projected root lists were empty. Typing each projection separately
+also gave empty combined chapter 5 and 6 lists at both modules, while
+the original restricted input still gave OP-7. This experiment did
+not prove `ModulesPass` for the projected programs.
+
+The proof in `TypeProof/ModuleReports.lean` currently recovers
+`moduleStaged` on the erased program directly from the two filters.
+The projection breaks that inference. Its public result requires the
+original program's reports, including the exact TYPE-9 questions
+(`TypeProof/Domains.lean`, `DeclarationReports` and `OriginalReports`).
+`TypeProof/ModuleVerdicts.lean` uses those reports to derive `Formed`,
+`PassesFN6` and `Regular`. Assuming any of them for this transfer would
+be circular. `WrittenEdges` only supplies `GraphDecides` under `Formed`
+for unit members. It cannot establish the comparison on arbitrary inputs.
+
+#### Proposed proof boundary
+
+Keep the two comparisons and the public result of #1327. Fixing
+individual readers in place would preserve #1327's short extraction,
+but would require proofs about every reader on arbitrary records,
+including failed formation, repeats and invalid suppliers. A common
+input makes those comparisons structural. It costs a narrower transfer
+proof on successful source programs. Adding formation or source premises
+to `ReadsOnly` would also change the premise consumed by L13.
+
+* Use the existing L13 record type. Build the input by key in the order
+  determined by the graph and host, preserving first lookup and absence.
+  Erase derived results and clear only the own graph's entries for this
+  computation. For a bundle use its erased records to select library
+  interfaces via `bundleSeeds` and `stdClose` within the allowed scope.
+  For a library module start at that module. Supply the inventory builder
+  with the explicit module and record list, including the queried module
+  regardless of selection. Preserve all fields of published types.
+  Use one staged checker with an explicit inventory. Keep the full
+  specialization for the original-report statements. No second check
+  of the full program is needed to decide a module.
+* Use #1060's module graph on the supplier list `[m]`, retaining the
+  origin of a supplied argument and all receiver positions. Use #1064's
+  layout decision. Require stability under agreement of nominal lookups
+  on the reachable fields and arguments, independently of irrelevant
+  keys and depths. Compare the relative order of eligible fields.
+* At both operation result reads, allow a program nominal in the result
+  only if it occurs among the type arguments or operand types, including
+  nested types. Prove this for the scalar rows of `opRowType`. Keep the
+  raw supplier comparison in `externalAt` so a disagreement cannot pass
+  supplier validation or become a new source diagnostic.
+* Start transfer from `ReportModules.selected`, chapter 5, the local
+  inventory and binding-cycle checks, and `L3.roundTrip`. Use
+  `Modules/ClosedWorld.lean` and `Modules/Selection.lean` for names and
+  paths. Relate scopes at the same module, file and declaration. Show
+  the recursion bounds cover the same visible named constants and
+  bindings, including memo hits and failures. A common graph bound for
+  `interfaceConstEnv` permits induction at equal depth.
+  `ConstTyping.interfaces` in `TypeProof/Constants.lean` already allows
+  arbitrary depth but requires formation, so only reuse it downstream.
+* Prove agreement of table lookups on this closed set of types.
+  `SummaryFixedPoint` takes `Declarations` for its growth clauses.
+  In `TypeProof/FixedPoint.lean` the use at `fieldFits` only needs the
+  bound on each field's type parameter indices. Prove that bound from
+  source headers, local lookup and expansion in a binding's empty
+  generic context. Generalize the growth lemmas to that bound. Compare
+  rounds, including placement witnesses, at a common stable round.
+  Transport typing, argument checks, const slots, placements, CONST-2,
+  layout and graph reports to obtain an empty original staged list.
+  Then the existing declaration extraction applies.
+* For entry replacement, `L3.untypedTyped`, `untypedEntries` and
+  `twice` in the merged module and entry proofs reduce the two inputs
+  to the same records and graphs. Leave graph formation, selection,
+  composition and the entry walks at their existing boundaries.
+
+These are proof obligations. The four failed guards remain regression
+targets for the change to the judgments.
 
 ## Cost of visiting instances
 
