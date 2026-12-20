@@ -2,6 +2,7 @@
 """Check the workflow reservation on hosted Linux with real scopes and checks."""
 
 from contextlib import ExitStack
+import errno
 import importlib.util
 import json
 import os
@@ -344,6 +345,49 @@ esac
             self.assert_status(self.guard("touch", "unexpected-write", env=env), 75, diagnostic)
             self.assertFalse(self.lock.exists())
             self.assertFalse((self.root / "unexpected-write").exists())
+
+    def test_scope_removed_during_population_read(self):
+        guard = load_guard()
+        entered = "import os, sys; open('ready', 'w').write(str(os.getpid())); sys.stdin.buffer.read(1)"
+        with ExitStack() as children:
+            process = children.enter_context(subprocess.Popen(
+                [*PYTHON, str(GUARD), "run", "prepare", *PYTHON, "-c", entered],
+                cwd=self.root, env=self.env, stdin=subprocess.PIPE,
+            ))
+            children.callback(process.stdin.close)
+            self.ready(self.root / "ready", process)
+            record = json.loads((self.lock / "measurement.json").read_text())
+            scope = guard.scope_path(guard.scope_name(record["id"]), record["scope"]["path"])
+            events_path = scope / "cgroup.events"
+            process.kill()
+            process.wait(timeout=5)
+
+            read_text = Path.read_text
+            read_errors = []
+
+            def read_after_removal(path, *args, **kwargs):
+                if path != events_path:
+                    return read_text(path, *args, **kwargs)
+                with path.open() as events:
+                    process.stdin.close()
+                    for _ in range(200):
+                        try:
+                            scope.lstat()
+                        except FileNotFoundError:
+                            break
+                        time.sleep(0.02)
+                    else:
+                        self.fail("systemd did not remove the scope while cgroup.events was open")
+                    try:
+                        return events.read()
+                    except OSError as error:
+                        read_errors.append(error.errno)
+                        raise
+
+            with patch.object(Path, "read_text", read_after_removal):
+                self.assertEqual(guard.drained(record), "recorded cgroup removed from its verified parent")
+            self.assertEqual(read_errors, [errno.ENODEV])
+            self.assert_status(self.guard("true"), 0, "recovered")
 
     def test_interrupted_checkout_reuses_one_repository(self):
         wrapper = ROOT / ".github/run-check.pl"
