@@ -14,14 +14,37 @@ open Modules (BoundUnit Site TyW WTok)
 variable {sc : NameScope} {u : BoundUnit} {pt : Point} {s : Site}
     {q : Modules.Path} {w : TyW} {ws qualifier : List TyW}
 
-/-- Elaboration of a named type over already read children. Only
-ordinary type columns are needed to propagate a TYPE-8 failure. -/
-def TypeColumns : Prop :=
-  ∀ (sc : NameScope) pt s q ws, Children sc pt s ws →
-    (∃ found, lookup sc (typeNameUse q pt s) = .ok found) →
+/-- The first token uses one recursion step. Its child read therefore
+starts with exactly the same fuel and empty memo as the list projection. -/
+theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc pt s ws ts)
+    (columns : TypeColumns) (hit : lookup sc (typeNameUse q pt s) = .ok found) :
+    ∃ args, elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok (namedTy found args sc) ∧
+      args.filterMap (fun | .ty t => some t | _ => none) = ts := by
+  obtain ⟨args, read, types⟩ := columns inputs
+  refine ⟨args, ?_, types⟩
+  simp only [elabArgs] at read
+  simp only [elabTy, elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte, hit,
+    StateT.run_bind]
+  let binding := fun r b => bindingItems (declCount sc.p) sc r b
+  cases step : (elabItems binding sc pt s true (ws.flatten.length + 1) ws.length ws.flatten).run [] with
+  | error => rw [step] at read; cases read
+  | ok pair =>
+    obtain ⟨⟨as, rest⟩, memo⟩ := pair
+    rw [step] at read
+    cases read
+    rfl
+
+private theorem Children.named (children : Children sc pt s ws) (encoding : ArgumentEncoding)
+    (columns : TypeColumns) (resolved : ∃ found, lookup sc (typeNameUse q pt s) = .ok found) :
     ∃ t, elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok t ∧
-      ∀ d ts cs, t = .named d ts cs → ∀ p k rest, WTok.name p k :: rest ∈ ws →
-        groupTarget sc pt s p = none → ∀ v, elabTy sc pt s (.name p k :: rest) = .ok v → v ∈ ts
+      ∀ d ts cs, t = .named d ts cs → ContainsTypes sc pt s ws ts := by
+  obtain ⟨found, hit⟩ := resolved
+  obtain ⟨_, ts, _, inputs, contains, _⟩ := children.project encoding s
+  obtain ⟨args, ok, rfl⟩ := inputs.named columns hit
+  refine ⟨_, ok, ?_⟩
+  intro d us cs eq
+  unfold namedTy at eq
+  split at eq <;> cases eq <;> exact contains
 
 def RawPlacements (sc : NameScope) : Prop :=
   ∀ pt site qs q qualifier items, RawFunction sc pt site qs q qualifier items →
@@ -115,7 +138,7 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns 
       subst ws
       obtain ⟨found, hit⟩ := resolved
       exact .inl (nullary group hit noFault)
-    obtain ⟨ty, read, types⟩ := columns sc pt s q ws children resolved
+    obtain ⟨ty, read, types⟩ := children.named encoding columns resolved
     rcases type_cases ty with ⟨d, ts, cs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
     · rcases children.inspect with ⟨args, inner⟩ | ⟨p, k, more, t, mem, plain, okTy, path, bad⟩
       · have node : Expands sc pt s [.name q ws.length :: ws.flatten] [.nominal d args] :=
