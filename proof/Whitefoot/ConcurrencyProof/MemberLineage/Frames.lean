@@ -122,14 +122,13 @@ theorem Executing.enter (r : Executing c env last m n u st f fs ctl)
   refine r.turn.finish upd ⟨rfl, rfl, fun h => h, fun _ => rfl, rfl⟩
     (fun d hd => by rw [members]; exact hd) g
     (by rw [run]; exact post.1) sound (fun _ _ _ => keep _) (.none members) ?_
-  intro x live outside
   have trace : Trace st.origin [] m n := by
     rw [run]
     exact r.quiet.trace.trans ((Trace.same (m := u) (n := v) rfl).trans q.trace)
   have changed : Changes m n st.origin [] := by
     rw [r.origin]
     exact .call acts
-  exact protect trace changed (by simp) (by simp [Clear]) live (r.turn.state.used live.present) outside
+  exact ⟨[], trace, changed, by simp, by simp [Clear]⟩
 
 theorem Executing.call {entry pt : P} {args : List (String × Held)} {dests : List Place}
     (r : Executing c env last m n u st f fs (.call entry args dests pt))
@@ -185,15 +184,14 @@ theorem endedImpossible {value : Held} {s : StrandId} {ks : List EvKind}
   split at openEnd <;> cases openEnd
 
 def popped (u : Machine P) (s : StrandId) (a : ActId) : Machine P :=
-  let w := u.emit s (activationEnd u.store a)
-  { w with store := w.store.dropActivation a }
+  (u.emit s (activationEnd u a)).dropActivation a
 
 theorem Executing.pop {g : Frame P} {w : Machine P}
     (r : Executing c env last m n u st f (g :: fs) ctl)
     (q : Quiet st.origin [] (popped u st.id f.act) w)
     (eq : n = commit (w.setStrand (resumeWith st (g :: fs))) eff) :
     Advance c env last m n st.id := by
-  let v := u.emit st.id (activationEnd u.store f.act)
+  let v := u.emit st.id (activationEnd u f.act)
   have first : Quiet st.origin [] m v :=
     r.quiet.trans (.emit _ _ _ (scopeKinds _ _))
   have pre := first.store r.turn.state.roots
@@ -224,14 +222,13 @@ theorem Executing.pop {g : Frame P} {w : Machine P}
     (by rw [eq]; exact post.1) (r.turn.ok.resumed r.turn.live growth stack)
     (fun _ live ne => survivesPop r.stack.head.act r.turn.present live.present ne keep)
     (.none members) ?_
-  intro x live outside
   have trace : Trace st.origin [] m n := by
     rw [eq]
     exact first.trace.trans ((Trace.same (m := v) (n := popped u st.id f.act) rfl).trans q.trace)
   have changed : Changes m n st.origin [] := by
     rw [r.origin]
     exact .pop r.stack.head.origin keep
-  exact protect trace changed (by simp) (by simp [Clear]) live (r.turn.state.used live.present) outside
+  exact ⟨[], trace, changed, by simp, by simp [Clear]⟩
 
 theorem Edit.complete (h : Sound m st) (res : Option Held)
     (owned : ∀ v, res = some v → v.targets = none) :

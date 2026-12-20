@@ -33,6 +33,16 @@ def output (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : Summaries Ty) (po : PassOut Ty) (j : Nat) :=
   passEvents (ctxAt tc pr b j) (input tc pr b extra po j).1 ((b.nodes[j]?).getD {}).evs
 
+/-- The state a node's events leave, apart from their rejections, is each
+event's step in turn from the state on entry. -/
+theorem passEvents_fst (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
+    (passEvents c a es).1 = es.foldl (fun s e => (evStep c s e).1) a := by
+  unfold passEvents
+  generalize ([] : List OwnRejection) = rs
+  induction es generalizing a rs with
+  | nil => rfl
+  | cons e es ih => exact ih _ _
+
 structure Recorded (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)
     (extra : Summaries Ty) (po : PassOut Ty) (j : Nat) : Prop where
   before : po.ins[j]? = some (some (input tc pr b extra po j).1)
@@ -279,14 +289,17 @@ theorem encloses_of_selects {l : Loc Ty} (hs : locSelects tc v st act l ts base 
     | some sel =>
       cases sel with
       | one q =>
-        simp [locSelects, h] at hs
+        simp [locSelects, h, Sel.matchesCapture] at hs
         obtain ⟨rfl, rfl⟩ := hs
         exact ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, fun _ e => by cases e⟩
       | elems b es =>
         simp [locSelects, h] at hs
-        obtain ⟨rfl, rfl⟩ := hs
-        refine ⟨fun x hx => ⟨x, hx, ov_covers_refl x⟩, ?_⟩
+        have hb : base = some b := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2
+        have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (walk := .elems b es)
+          (steps := p.steps) (by simpa only [Sel.places, Sel.base?, ← hb] using hs)
+        refine ⟨fun x hx => ⟨x, hprefix.places_subset hx, ov_covers_refl x⟩, ?_⟩
         intro q hq
+        rw [hb] at hq
         cases hq
         exact .inr ⟨_, rfl⟩
 
@@ -583,8 +596,9 @@ theorem Good.exit (ha : Good allow a) (ns : List String) : Good allow (a.exit ns
   obtain ⟨hm, hn⟩ := List.mem_filter.mp hx
   exact List.mem_filter.mpr ⟨ha.liveScope x hm, hn⟩
 
-theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls) :
-    Good allow (a.bindRef x ls) := by
+theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls)
+    (subjects : List (Loc Ty × RPlace Ty) := []) :
+    Good allow (a.bindRef x ls subjects) := by
   refine ⟨ha.liveScope, ha.liveNodup, (ha.holders.filter _).append ?_ ?_⟩
   · exact ⟨by simp, by simpa using hl⟩
   · intro u hu v hv
@@ -746,7 +760,7 @@ theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
   split
   · exact ha
   · rename_i hok
-    apply ha.bindRef
+    apply ha.bindRef (subjects := lengthSubjects a p)
     apply ha.resolve hd hn
     unfold formationRejection at hok
     split at hok
@@ -814,7 +828,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
       unfold selectRef
       apply fold_inv (Good allow) ha
       rintro s hs ⟨x,i⟩ _
-      apply hs.bindRef
+      apply hs.bindRef (subjects := _)
       intro l hl
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hl
       exact (ha.resolve (c := c) he.1 he.2 hok y hy).extend (by simp)
@@ -942,8 +956,8 @@ theorem holders_join {es : List (List (Holder Ty))} (h : ∀ xs ∈ es, Holders 
   | cons xs es =>
     exact fold_inv (Holders allow) (h xs (by simp)) (fun _ g ys hy => g.join (h ys (by simp [hy])))
 
-theorem Holders.enter (hx : Holders allow xs) (hy : Holders allow ys) (j : Nat) :
-    Holders allow (enterHolders j xs ys) := by
+theorem Holders.enter {live : List String} (hx : Holders allow xs) (hy : Holders allow ys) (j : Nat) :
+    Holders allow (enterHolders j live xs ys) := by
   apply hx.map
   intro e he
   split
@@ -1320,8 +1334,12 @@ theorem carries_join {es : List (List (Holder Ty))} (he : xs ∈ es) : Carries k
     have hs := fold_back (FromEdge k · g) (FromEdge k · g) (fun _ _ => from_join) h
     exact (List.mem_cons.mp he).elim (fun e => e.symm ▸ hs.1) (hs.2 xs)
 
-theorem from_entry {j : Nat} (hm : x ∈ enterHolders j xs ys) (hv : x.invalid = none) :
-    FromEdge j xs x ∧ ∀ g, ys.find? (·.name == x.name) = some g → g.invalid = none ∧ Retains j g x := by
+/-- A holder valid on entry to a header was valid on the entering edges, and
+its summary is valid and names no local binding the header holds dead. -/
+theorem from_entry {j : Nat} {live : List String} (hm : x ∈ enterHolders j live xs ys)
+    (hv : x.invalid = none) :
+    FromEdge j xs x ∧ ∀ g, ys.find? (·.name == x.name) = some g →
+      g.invalid = none ∧ Retains j g x ∧ namesDeadLocal live g.targets = false := by
   obtain ⟨e, he, eq⟩ := List.mem_map.mp hm
   cases hf : ys.find? (·.name == e.name) with
   | none =>
@@ -1334,13 +1352,19 @@ theorem from_entry {j : Nat} (hm : x ∈ enterHolders j xs ys) (hv : x.invalid =
     cases hi : e.invalid with
     | some w => simp [hi] at hv
     | none =>
-      simp only [hi] at hv
-      refine ⟨⟨e, he, rfl, hi, fun hs hp => fold_has _ hs _ _ (.inl hp)⟩, ?_⟩
-      intro u hu
-      change ys.find? (·.name == e.name) = some u at hu
-      rw [hf] at hu
-      cases Option.some.inj hu
-      exact ⟨hv, fun hs hp => fold_has _ hs _ _ (.inr hp)⟩
+      cases hg : g.invalid with
+      | some w => simp [hi, hg] at hv
+      | none =>
+        have hd : namesDeadLocal live g.targets = false := by
+          cases hn : namesDeadLocal live g.targets
+          · rfl
+          · simp [hi, hg, hn] at hv
+        refine ⟨⟨e, he, rfl, hi, fun hs hp => fold_has _ hs _ _ (.inl hp)⟩, ?_⟩
+        intro u hu
+        change ys.find? (·.name == e.name) = some u at hu
+        rw [hf] at hu
+        cases Option.some.inj hu
+        exact ⟨hg, fun hs hp => fold_has _ hs _ _ (.inr hp), hd⟩
 
 theorem from_back {j : Nat} {s : AState Ty} (hv : x.invalid = none)
     (h : (addBack x j y s).invalid = none ∧ Retains j (addBack x j y s) x) :
@@ -1366,9 +1390,9 @@ theorem from_back {j : Nat} {s : AState Ty} (hv : x.invalid = none)
 /-- In the settled summary, looking up the name gives exactly the result
 of folding the backedges. Its validity therefore holds on every backedge.
 An omitted contribution is already a witness at the head. -/
-theorem carries_back {j : Nat} {cur seed : List (Holder Ty)} {bs : List (AState Ty)}
+theorem carries_back {j : Nat} {live : List String} {cur seed : List (Holder Ty)} {bs : List (AState Ty)}
     (hold : Holders allow xs) (hcur : Holders allow cur) (hb : ∀ s ∈ bs, Good allow s)
-    (he : cur = enterHolders j seed xs)
+    (he : cur = enterHolders j live seed xs)
     (hfix : keepHolders xs (headerHolders xs cur j bs) = xs)
     {s : AState Ty} (hm : s ∈ bs) : Carries j s.holders cur := by
   intro x hx hv
@@ -1387,11 +1411,12 @@ theorem carries_back {j : Nat} {cur seed : List (Holder Ty)} {bs : List (AState 
     · exact fun _ h _ _ => h
   have hf := hold.lookup hg
   rw [hn] at hf
-  have hx' : x ∈ enterHolders j seed xs := he ▸ hx
+  have hx' : x ∈ enterHolders j live seed xs := he ▸ hx
   have h := (from_entry hx' hv).2 g hf
-  unfold g summarizeHolder at h
+  have h' : g.invalid = none ∧ Retains j g x := ⟨h.1, h.2.1⟩
+  unfold g summarizeHolder at h'
   exact (fold_back (fun a : Holder Ty => a.invalid = none ∧ Retains j a x)
-    (fun t : AState Ty => FromEdge j t.holders x) (fun _ _ => from_back hv) h).2 s hm
+    (fun t : AState Ty => FromEdge j t.holders x) (fun _ _ => from_back hv) h').2 s hm
 
 end Joins
 
@@ -1416,6 +1441,19 @@ theorem headerSteps_append (h : Nat) (g : String) (r : SRoot) :
   | pre, s :: ss, ts => by
     simp only [List.cons_append, headerSteps, List.map_cons, headerSteps_append h g r (pre ++ [s.tag]) ss ts,
       List.append_assoc, List.nil_append]
+
+omit [DecidableEq Ty] in
+private theorem headerSteps_lastPage (h : Nat) (g : String) (r : SRoot)
+    (pre : List StepTag) (ss : List (StepR Ty)) :
+    (headerSteps h g r pre ss).getLast?.any StepR.isPage = ss.getLast?.any StepR.isPage := by
+  induction ss generalizing pre with
+  | nil => rfl
+  | cons s ss ih =>
+    cases ss with
+    | nil => cases s <;> rfl
+    | cons t rest =>
+      simp only [headerSteps, List.getLast?_cons_cons]
+      exact ih (pre ++ [s.tag])
 
 omit [DecidableEq Ty] in
 theorem headerSteps_prefix {h : Nat} {g : String} {r : SRoot} {pre : List StepTag} {ss ts : List (StepR Ty)}
@@ -1655,7 +1693,10 @@ theorem boundedIn_atHeader {tc : TypeCells Ty} {v w : Valuation} {st : Store} {a
       have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.segment]) 0) = v i := hat 0 i rfl
       simp only [StepR.atHeader, Query.holds, hlenOf, hi]
     | segAll _ => rfl
-    | page _ _ => rfl
+    | page t i =>
+      have hi : w (.header h g p.root ((p.steps.take n).map StepR.tag ++ [.page]) 0) = v i := hat 0 i rfl
+      simp only [StepR.atHeader, Query.holds, take_atHeader,
+        concretize_atHeader (p.take n) (HeaderAgree.take [] p.steps n hag), hi]
     | part _ _ => rfl
     | measure _ => rfl
 
@@ -1724,7 +1765,13 @@ theorem locHolds_atHeader {tc : TypeCells Ty} {v : Valuation} {st : Store} {act 
     cases l with
     | path p =>
       have hc := concretize_atHeader (tc := tc) (st := st) (act := act) p hag
+      have hp : (p.atHeader h g).steps.getLast?.any StepR.isPage = p.steps.getLast?.any StepR.isPage :=
+        headerSteps_lastPage h g p.root [] p.steps
       simp only [Loc.atHeader, locSelects, hc]
+      split
+      · rename_i walk _
+        cases walk <;> simp only [Sel.matchesCapture, hp]
+      · rfl
     | cover a t s =>
       have hc := concretize_atHeader (tc := tc) (st := st) (act := act) a hag
       have hf : concretizesB tc (headerVal h g (Loc.cover a t s).known v) st act
@@ -1942,14 +1989,15 @@ theorem FinalPass.back (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.
     exact fun x => (hl x).symm
   · have fix := next_at (extra := extra) hh ha
     rw [h.fixed] at fix
-    have ent : ∃ seed, a.holders = enterHolders k seed (summaryAt extra k) := by
+    have ent : ∃ live seed, a.holders = enterHolders k live seed (summaryAt extra k) := by
       rw [eq]
       by_cases he : k = 0
-      · refine ⟨(entryState b).holders.map (Holder.atHeader k (reboundAt b k)), ?_⟩
+      · refine ⟨(entryState b).live, (entryState b).holders.map (Holder.atHeader k (reboundAt b k)), ?_⟩
         simp [input, passInput, ctxAt, he]
-      · refine ⟨(joinEdges ((incoming b po k).map (·.holders))).map (Holder.atHeader k (reboundAt b k)), ?_⟩
+      · refine ⟨(joinLive (ctxAt tc pr b k) (incoming b po k)).1.live,
+          (joinEdges ((incoming b po k).map (·.holders))).map (Holder.atHeader k (reboundAt b k)), ?_⟩
         simp [input, passInput, ctxAt, he, hh]
-    obtain ⟨seed, he⟩ := ent
+    obtain ⟨_, seed, he⟩ := ent
     have hg' : ∀ s ∈ (backs b po k).map (AState.atHeader k (reboundAt b k)), Good allow s := by
       intro s hs'
       obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hs'
