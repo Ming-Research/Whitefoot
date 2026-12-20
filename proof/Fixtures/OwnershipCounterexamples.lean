@@ -7453,18 +7453,16 @@ private def checkShortenedSlice (L : Lowered) (cover label : String) (count : Na
 /-- The loop joins the two fields of a in s. At node 4, r initially names
 the two-element c. It is rebound to s^ before an empty slice or page is
 formed. An exchange of s^ with b replaces the descriptor at a.0 [OP-11]. The
-slice is of what r holds after the rebinding, `s^`, so the judgment asks the
-bound of `s^`. It is stated only where a.0 has two elements at entry and no
-exchange precedes the rebinding, since a fact is read at row entry, across
-the exchange. The bound of the entry `r^`, two elements, is true in every run
-and authorizes no slice [REF-4]. -/
-private def sliceWithSwap (grow page : Bool) (prior later next : List (Ev T)) : Lowered :=
+entry fact names the storage that has two elements at entry. The formation
+must use the value that r names after the preceding events [REF-4]. -/
+private def sliceWithSwap (grow page : Bool) (prior later next : List (Ev T))
+    (lo : Nat := 2) : Lowered :=
   let short := full [u 1]
   let long := full [u 2, u 3]
   let t := if page then "Paged<u64>" else "Array<u64>"
   let pair := if page then "PagedPair" else "ArrayPair"
   let form : Ev T := if page then .formRef "z" (via "r" [.page t 0])
-                     else .formRange "z" (via "r") 2 2
+                     else .formRange "z" (via "r") lo 2
   { prog := [{
       locals := [("a", pair, .own), ("b", t, .own), ("c", t, .own), ("more", "bool", .own),
         ("s", t, .ref), ("r", t, .ref), ("z", "Range<u64>", .ref)],
@@ -7479,35 +7477,39 @@ private def sliceWithSwap (grow page : Bool) (prior later next : List (Ev T)) : 
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
         nd [.scopeExit [["a", "b", "c", "more", "s", "r", "z"]]] [8],
         nd [retStatus 0] []] }],
-    facts := if page then [] else [(0, .le 2 2)],
-    nodeFacts := if page then [] else [((0, 4), .leLen 2 (via "r"))] ++
-      (if grow || !prior.isEmpty then [] else [((0, 4), .leLen 2 (via "s"))]) }
+    facts := if page then [] else [(0, .le lo 2)],
+    nodeFacts := [((0, 4), if page then .ltPageCount t 0 (B "b")
+      else .leLen 2 (if grow then B "b" else via "s"))] }
 
 private def exchangeField : Ev T := .swap (via "s") (B "b")
 
 private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later : List (Ev T))
-    (finalLen : Nat) (realized : Bool) (next : List (Ev T) := []) : IO Unit := do
-  let L := sliceWithSwap grow page prior later next
+    (formationLen finalLen : Nat) (legal : Bool) (next : List (Ev T) := []) (lo : Nat := 2) : IO Unit := do
+  let L := sliceWithSwap grow page prior later next lo
   let run := checkRun L
-  -- The judgment states a bound of `s^` only where one is true at entry and
-  -- no exchange precedes the rebinding. A refused formation leaves its
-  -- reference unbound in the analysis' state, so the run reports its node
-  -- as unrealized even where the machine forms the slice.
-  let judged := page || (!grow && prior.isEmpty)
   expectEq (label ++ " premises, verdict, cover, facts and exit")
     (premisesBesideAcceptance L, accepted cells L.pr L.prog, coveredAt L 0 4 "s",
       factsHoldAt L (fun _ => true), run.exit)
-    (true, judged, true, true, some 0)
+    (true, legal, true, true, some 0)
+  expectEq (label ++ " static rejection") (rejectionsOf L)
+    (if legal then [] else ["REF-4 at node 4"])
   let some (m, f, .ok store rows _) := stepAt L (0, 4)
     | throw (IO.userError "missing exchange and formation")
   let some (.range q es) := store.root? (.binding f.act "z")
     | throw (IO.userError "missing selection after rebinding")
   let field := (Place.binding f.act "a").below [0]
   let val := ownAt L (0, 4)
-  expectEq (label ++ " entry lengths of r and s, final length of r and captured base")
+  let some (ctx, state, _) := nodeAt? cells L.prog L.pr 0 4
+    | throw (IO.userError "missing exchange node")
+  let before := stepStoreBefore L m
+  let prefix := capturesThrough ctx val f.act before state (prior ++ [.formRef "r" (via "s")])
+  let some atFormation := before prefix.accesses
+    | throw (IO.userError "missing formation store")
+  expectEq (label ++ " entry lengths, formation length, final length and captured base")
     (lenOf cells val m.store f.act (via "r"), lenOf cells val m.store f.act (via "s"),
+      lenOf cells val atFormation f.act (via "r"),
       lenOf cells val store f.act (via "r"), q == field)
-    (some 2, some (if grow then 1 else 2), some finalLen, true)
+    (some 2, some (if grow then 1 else 2), some formationLen, some finalLen, true)
   if page then
     let readLen := (RowEvent.accesses rows).any fun a =>
       a.kind == .read && a.place == field.below [Layout.len]
@@ -7518,19 +7520,22 @@ private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later 
       (readLen, es.length, base == some (field, finalLen))
       (true, finalLen, true)
   else
-    expectEq (label ++ " empty slice") es.length 0
+    expectEq (label ++ " captured length") es.length (2 - lo)
+  if lo == 1 then
+    expectEq (label ++ " captured reference validity") (validAt L 0 5 "z") true
   expectEq label run.findings
-    (if realized && judged then [] else [("realizes", "function 0 node 4: what it leaves")])
+    (if legal then [] else [("realizes", "function 0 node 4: what it leaves")])
 
-#eval checkSliceWithSwap "empty at new end" true false [exchangeField] [] 2 true
-#eval checkSliceWithSwap "empty past new end" false false [exchangeField] [] 1 false
-#eval checkSliceWithSwap "empty at old end" false false [] [exchangeField] 1 true
-#eval checkSliceWithSwap "empty past old end" true false [] [exchangeField] 2 false
-#eval checkSliceWithSwap "shorter between exchanges" false false [exchangeField] [exchangeField] 2 false
-#eval checkSliceWithSwap "second exchange in next row" true false [exchangeField] [] 2 true [exchangeField]
+#eval checkSliceWithSwap "empty at new end" true false [exchangeField] [] 2 2 true
+#eval checkSliceWithSwap "empty past new end" false false [exchangeField] [] 1 1 false
+#eval checkSliceWithSwap "empty at old end" false false [] [exchangeField] 2 1 true
+#eval checkSliceWithSwap "empty past old end" true false [] [exchangeField] 1 2 false
+#eval checkSliceWithSwap "shorter between exchanges" false false [exchangeField] [exchangeField] 1 2 false
+#eval checkSliceWithSwap "second exchange in next row" true false [exchangeField] [] 2 2 true [exchangeField]
+#eval checkSliceWithSwap "earlier independent exchange" false false [.swap (B "b") (B "c")] [] 2 2 true
 #eval checkSliceWithSwap "later independent exchange" true false [exchangeField]
-  [.swap (B "b") (B "c")] 2 true
-#eval checkSliceWithSwap "page after exchange" true true [exchangeField] [] 2 true
+  [.swap (B "b") (B "c")] 2 2 true [] 1
+#eval checkSliceWithSwap "page after exchange" true true [exchangeField] [] 2 2 true
 
 /-- The loop joins a.0 and a.1 in s. Only the first iteration runs.
 The exchange replaces a full ring at a.0 by one with head 1 and length 1.
@@ -7550,14 +7555,17 @@ private def indexAfterSwap (n i : Nat) : Lowered :=
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
         nd [.scopeExit [["a", "b", "more", "s", "z"]]] [8],
         nd [retStatus 0] []] }],
-    nodeFacts := [((0, 4), .ltLen i (via "s"))] }
+    nodeFacts := [((0, 4), .ltLen i (if i == 0 then B "b" else via "s"))] }
 
 private def checkIndexAfterSwap (label : String) (n i slot : Nat) (legal : Bool) : IO Unit := do
   let L := indexAfterSwap n i
   let run := checkRun L
   expectEq (label ++ " premises, cover, facts and exit")
-    (premisesHold L, coveredAt L 0 4 "s", factsHoldAt L (fun _ => true), run.exit)
+    (premisesBesideAcceptance L, coveredAt L 0 4 "s", factsHoldAt L (fun _ => true), run.exit)
     (true, true, true, some 0)
+  expectEq (label ++ " entry facts and static rejection")
+    (L.pr 0 4 (.ltLen i (B "b")), L.pr 0 4 (.ltLen i (via "s")), rejectionsOf L)
+    (legal, !legal, if legal then [] else ["OP-4 at node 4"])
   let some (m, f, .ok store rows _) := stepAt L (0, 4)
     | throw (IO.userError "missing ring exchange")
   let some (.ref p) := store.root? (.binding f.act "z")
@@ -7592,23 +7600,39 @@ private def checkIndexAfterSwap (label : String) (n i slot : Nat) (legal : Bool)
 
 /-- No reference or index read separates these writes. The exchange must
 still count as a change to the descriptor at a. -/
-private def directSliceAfterSwap : Lowered :=
+private def directSliceAfterSwap (hi : Nat := 2) (overwrite : Bool := false) : Lowered :=
+  let short := full [u 3]
+  let long := full [u 1, u 2]
+  let prior : List (Ev T) := if overwrite then [.assign (B "b") (.leaf (lit short))] else []
+  let base := if hi == 1 || overwrite then B "b" else B "a"
   { prog := [{
       locals := [("a", "Array<u64>", .own), ("b", "Array<u64>", .own), ("z", "Range<u64>", .ref)],
       nodes := [
-        nd [.init "a" (.leaf (lit (full [u 1, u 2]))), .init "b" (.leaf (lit (full [u 3])))] [1],
-        nd [.swap (B "a") (B "b"), .formRange "z" (B "a") 2 2] [2],
+        nd [.init "a" (.leaf (lit long)), .init "b" (.leaf (lit (if overwrite then long else short)))] [1],
+        nd (prior ++ [.swap (B "a") (B "b"), .formRange "z" (B "a") hi hi]) [2],
         nd [.scopeExit [["a", "b", "z"]]] [3],
         nd [retStatus 0] []] }],
-    facts := [(0, .le 2 2)], nodeFacts := [((0, 1), .leLen 2 (B "a"))] }
+    facts := [(0, .le hi hi)], nodeFacts := [((0, 1), .leLen hi base)] }
 
-#guard premisesHold directSliceAfterSwap && factsHoldAt directSliceAfterSwap (fun _ => true)
+#guard premisesBesideAcceptance directSliceAfterSwap && factsHoldAt directSliceAfterSwap (fun _ => true)
 #guard rangeLenAfter directSliceAfterSwap (0, 1) "z" == some 0
 -- With an exact path, the raw run also exposes the failed bound in the
 -- resulting frame. The row must already fail the formation check.
 #eval expectEq "literal slice immediately after exchange" (checkRun directSliceAfterSwap).findings
   [("realizes", "function 0 node 1: what it leaves"), ("RowEventsAgree", "function 0 node 1"),
     ("FrameAgrees", "function 0 node 2")]
+
+#eval do
+  let L := directSliceAfterSwap 1
+  expectEq "literal empty slice at the new end"
+    (premisesHold L, factsHoldAt L (fun _ => true), rangeLenAfter L (0, 1) "z", (checkRun L).findings)
+    (true, true, some 0, [])
+
+#eval do
+  let L := directSliceAfterSwap 2 true
+  expectEq "exchange after overwriting the donor"
+    (premisesBesideAcceptance L, factsHoldAt L (fun _ => true), rejectionsOf L, (checkRun L).of "realizes")
+    (true, true, ["REF-4 at node 1"], ["function 0 node 1: what it leaves"])
 
 #eval do
   let ring := indexAfterSwap 3 2
