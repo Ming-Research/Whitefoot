@@ -25,11 +25,13 @@ private theorem lastRound (n : Nat) (s : α) :
   induction n generalizing s with
   | zero => rfl
   | succ n ih =>
-    rw [iterateRounds step (n + 1 + 1) s]
+    rw [iterateRounds]
     by_cases h : (step s == s) = true
-    · rw [if_pos h, iterateRounds step (n + 1) s, if_pos h]
+    · rw [if_pos h, iterateRounds, if_pos h]
       exact (if_pos h).symm
-    · rw [if_neg h, iterateRounds step (n + 1) s, if_neg h]
+    · have next : iterateRounds step (n + 1) s = iterateRounds step n (step s) := by
+        rw [iterateRounds, if_neg h]
+      rw [if_neg h, next]
       exact ih (step s)
 
 theorem stable (seed : α) (bound : Nat) (growth : FiniteGrowth step seed bound) :
@@ -44,7 +46,8 @@ theorem stable (seed : α) (bound : Nat) (growth : FiniteGrowth step seed bound)
     dsimp only
     split
     · rename_i h
-      by_contra ne
+      apply Classical.byContradiction
+      intro ne
       have bad := ((grows n).2 (Ne.symm ne)).1
       exact Bool.noConfusion (h.symm.trans bad)
     · rfl
@@ -65,7 +68,8 @@ theorem stable (seed : α) (bound : Nat) (growth : FiniteGrowth step seed bound)
       rw [advance]
       exact Nat.lt_of_le_of_lt (ih prev) (more n prev)
   have fixed : step (atRound bound) = atRound bound := by
-    by_contra ne
+    apply Classical.byContradiction
+    intro ne
     have limit : count (step (atRound bound)) ≤ bound := by
       unfold count
       simpa using (List.countP_le_length (l := List.finRange bound)
@@ -96,8 +100,9 @@ private theorem finiteOfTests (seed : α) {bound : Nat} (tests : List (α → Pr
     obtain ⟨cmp, p, mem, hp⟩ := fresh n ne
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
     have lt : i < tests.length := by
-      by_contra h
-      rw [List.getElem?_eq_none (Nat.le_of_not_gt h)] at hi
+      apply Nat.lt_of_not_ge
+      intro h
+      rw [List.getElem?_eq_none h] at hi
       contradiction
     refine ⟨cmp, ⟨i, Nat.lt_of_lt_of_le lt size⟩, ?_⟩
     simpa only [List.getD_eq_getElem?_getD, hi, Option.getD_some] using hp
@@ -171,7 +176,8 @@ private theorem sortedEq {xs ys : List Nat} (a : xs.Pairwise (· < ·))
       obtain ⟨by', ty⟩ := List.pairwise_cons.mp b
       have hy := (same y).mpr List.mem_cons_self
       have e : x = y := by
-        by_contra ne
+        apply Classical.byContradiction
+        intro ne
         exact Nat.lt_asymm (ax y ((List.mem_cons.mp hy).resolve_left (Ne.symm ne)))
           (by' x ((List.mem_cons.mp hx).resolve_left ne))
       subst y
@@ -274,7 +280,7 @@ private theorem readRows {α : Type} (zero : α) (ks : List Key) (f : Key → α
     by_cases e : i = k
     · subst i
       simp [readRow, rows]
-    · simp [readRow, rows, List.find?, e, Ne.symm e] at ih ⊢
+    · simp [readRow, rows, e, Ne.symm e] at ih ⊢
       exact ih
 
 private def tests {α : Type} (ks : List Key) (m : Nat) (get : Rows α → Key → Summary) :
@@ -310,7 +316,8 @@ private theorem eqOfTests {a b : Summary} (good : Good m a) (grow : Grows m a b)
     cases ha : a.hit <;> cases hb : b.hit <;> first | rfl | simp [ha, hb] at flag
   cases a
   cases b
-  exact congrArg₂ Summary.mk eq needs
+  rw [Summary.mk.injEq]
+  exact ⟨eq, needs⟩
 
 private theorem compareRows {α : Type} [BEq α] (see : α → Summary)
     (cmp : ∀ a b, (a == b) = true → see a = see b)
@@ -381,14 +388,16 @@ private theorem finiteRows {α : Type} [BEq α] (ks : List Key) (zero : α)
     intro ne
     obtain ⟨⟨f, hf⟩, ok, grow⟩ := inv n
     have diff : ∃ k ∈ ks, get s k ≠ get (step s) k := by
-      by_contra no
+      apply Classical.byContradiction
+      intro no
       apply ne
       change rows ks (next s) = s
       conv => rhs; rw [show s = rows ks f from hf]
       apply List.map_congr_left
       intro k hk
       have eq : get s k = get (step s) k := by
-        by_contra h
+        apply Classical.byContradiction
+        intro h
         exact no ⟨k, hk, h⟩
       have val : readRow zero s k = f k := by
         rw [show s = rows ks f from hf, readRows, if_pos hk]
@@ -409,11 +418,13 @@ private theorem finiteRows {α : Type} [BEq α] (ks : List Key) (zero : α)
       apply diff
       change see (readRow zero s k) = see (readRow zero (rows ks (next s)) k)
       rw [readRows, if_pos hk, row, he, readRows, if_pos hk]
-    · by_contra no
+    · apply Classical.byContradiction
+      intro no
       apply diff
       apply eqOfTests (ok k) (grow k)
       intro j hj h
-      by_contra old
+      apply Classical.byContradiction
+      intro old
       exact no ⟨_, memTests.mpr ⟨k, hk, j, hj, rfl⟩, old, h⟩
 
 /-! ## Bounds on the parameter positions reached from a key -/
@@ -428,7 +439,8 @@ private theorem leWidth {inv : Inventory} {id : DeclId} {d : Decl} (h : inv.find
   | none => simp [e] at h
   | some pair =>
     obtain ⟨i, decl⟩ := pair
-    have same : i = id := eq_of_beq (List.find?_some e)
+    have found := List.find?_some e
+    have same : i = id := eq_of_beq found
     subst i
     simp only [e, Option.map_some, Option.some.injEq] at h
     subst d
@@ -541,15 +553,19 @@ private theorem followFits (decls : Declarations inv) (f : Follow)
   · intro u hu
     rcases List.mem_append.mp hu with ho | hs
     · exact own u ho
-    · simp only [stateStepTys, keyTy] at hs
-      split at hs
-      · exact args u (List.mem_of_mem_take hs)
-      · contradiction
+    · unfold stateStepTys at hs
+      generalize (rowOf inv (keyTy inv k)).drop = cell at hs
+      cases cell <;> first | exact args u (List.mem_of_mem_take hs) | exact False.elim (List.not_mem_nil hs)
   · exact own
   · exact own
   · intro u hu
-    simp only [layoutFollow, layoutStepTys, keyTy] at hu
-    split at hu <;> first | exact own u hu | exact args u (List.mem_of_mem_take hu) | contradiction
+    change u ∈ layoutStepTys inv (keyTy inv k) at hu
+    unfold layoutStepTys at hu
+    generalize (rowOf inv (keyTy inv k)).layout = cell at hu
+    cases cell <;> first
+      | exact own u hu
+      | exact args u (List.mem_of_mem_take hu)
+      | exact False.elim (List.not_mem_nil hu)
 
 private theorem placeFits (decls : Declarations inv) (k : Key) :
     ∀ p ∈ placeStepTys inv (keyTy inv k), Fits (width inv) p.1 := by
@@ -608,7 +624,7 @@ theorem ordinary (decls : Declarations inv) (f : Follow)
   let next := fun (s : Table) k =>
     collect (f.steps inv (keyTy inv k)) (sumTy f inv s) { hit := f.hitAt inv (keyTy inv k) }
   refine finiteRows (keys inv) ({} : Summary) id rfl next (width inv) _
-    (by simpa only [Nat.mul_one] using withinBound inv 1)
+    (by simpa only [Nat.mul_one, roundBound] using withinBound inv 1)
     (fun _ _ h => eq_of_beq h) (fun _ _ h => h) ?_
   intro s t inc k _
   exact growCollect (fun _ h => h)
