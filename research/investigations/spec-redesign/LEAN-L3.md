@@ -355,7 +355,7 @@ supply, so its row names piece 11 as a whole.
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
 | 17 #1065 | `Layout.lean` | `layoutDecides`, `ceilingWellFormed`, `allocSizeTotal` and `layoutAcyclicWellFormed_of` | Only the last takes `PartTypesFinite` (13f), using the cycle lemmas in `RootCycles.lean` (#1322). The decision uses `summaryFixedPoint` (4) and the parameter demand proof in `Capabilities.lean`. |
-| 18 #1066 | `Release.lean` | `ReleasePartsDecides` with substituted zero conditions | 3, 4, 9, 13 |
+| 18 #1066 | `Release.lean` | `releasePartsDecides_of` proves `ReleasePartsDecides` with substituted zero conditions | 13f (`PartTypesFinite`) |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
 | 20 #1068 | `Segments.lean` | `SegmentReadback` for construction, measures, extents and the places selected | 19 |
 | 21 #1069 | `Cells.lean` | `RowCellsLawful` for the slot, range, page, segment, primitive and handle projections, any length reader and arbitrary unrelated cells | 19 |
@@ -692,6 +692,38 @@ comparison commits. The seven guards in the first run belong to #1050
 type), #1064 (both layout cycles) and #1066 (release). The three further
 guards belong to #1060 (plain and grouped) and #1062 (the entry). Each repair
 must exercise the same required answers before and after the change.
+
+### Release work after substitution (#1066)
+
+The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/50572199682/job/156046491198)
+at `fea4e7a65` failed the two negative guards in `Fixtures/TypesTesting.lean`.
+`Buffer<1>` and `Cycle<1>` returning to itself both have an array field
+of capacity `1 - 1`. Neither can hold a box. At 2 the same field holds
+one. The cycle probes ask only the type property question, independently
+of layout. Returning from `Cycle<1>` to `Cycle<2>` checks that the search
+distinguishes arguments and reaches the field after a repeated type.
+
+`releaseSearch` follows `holdingStepTys` on the actual type, so the field's
+own substitution determines whether the element is reachable. The search
+checks each type's own action under the original bounds. It skips a visited
+prefix and adds the fresh head's children before the tail. This order
+decides existence only. STOR-3 still orders the machine's actions.
+No release summary table remains, so `ModuleTableSources` (#1558) asks
+agreement only of the four summary tables and the placement table.
+
+`ReleaseParts.search` uses the finite list from the owned-part closure
+only in the proof. Each recursive call removes one fresh type from that
+cover. When no pending type remains, the visited types contain the root,
+are closed under holding steps and have no action. Drop still follows
+every owned element type, including at zero capacity.
+
+The interface requires finite owned parts. `PartTypesFinite` supplies this
+for an applied type in a regular inventory, including a symbolic one.
+The calls in `Fixtures/Types.lean` and `Fixtures/TypesTesting.lean` have
+finite closures directly. The only recursive release probe returns to
+the same closed argument after at most one change. Unchecked recursive
+growth can prevent termination. Finiteness alone gives no bound in the
+size of the source (see [Cost of visiting instances](#cost-of-visiting-instances)).
 
 ### Name lookup and the inventory (#1058)
 
@@ -3212,6 +3244,23 @@ between equal types has no internal repetition and supplies a
 open instance. `LayoutCyclesBelow` must then yield a module fault,
 excluded by the module verdicts. The diagnostic and the walk that finds
 the cycle belong to #1064.
+
+**Fields and layout descent (#1321).** In `TypeProof/RootFields.lean`,
+`rootFieldsConcrete_of` proves item 6, `RootFieldsConcrete`, from
+`ExpandedArguments`, `LookupByRoleOnly`, `ModuleVerdictSources`,
+`InventoryConditionsGiveOnce` and #1319's `ConstsTraced`. The suspected
+counterexample to field projection would read a type parameter as a
+group during expansion. A group lookup can only find a declaration.
+MOD-4 rejects a colliding alias in the record, and TYPE-6 condition 5
+rejects a parameter shadowing a visible interface or binding. Thus
+`fieldProjection_of` needs only the module checks and applies even at
+open arguments. For a concrete root, `ViewOf` supplies the initial
+`Needed` witnesses. At a program field, `field_consts_from` traces the
+written consts and `use_literal` applies `literal_of_from` with the
+parent request's silent checks. The layout step preserves `Scoped 0 0`,
+so no out-of-range parameter remains in the projected type. Each program
+nominal in that type comes from the substituted field term, which
+`Requested.nested` uses to supply the next witness.
 
 The proof of `RootCycleTransfer` (#1322, `TypeProof/RootCycles.lean`)
 takes a shorter route with no infinite walk. Every layout step is an
