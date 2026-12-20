@@ -77,10 +77,56 @@ const LEDGER_OWED: &[(&str, &str)] = &[
 
 /// One case's first refusal and its records, each once.
 fn case_records(case: &super::kernel_corpus::CaseRecords) -> (Option<String>, Vec<Record>) {
-    let mut records = case.properties.clone();
+    (case.refusal.clone(), unique_properties(&case.properties).collect())
+}
+
+fn unique_properties(records: &[Record]) -> impl Iterator<Item = Record> {
+    let mut records = records.to_vec();
     let mut seen = BTreeSet::new();
     records.retain(|record| seen.insert(format!("{record:?}")));
-    (case.refusal.clone(), records)
+    records.into_iter()
+}
+
+#[test]
+fn property_reader_keeps_the_first_original_of_each_distinct_record_in_each_case() {
+    use std::borrow::Borrow;
+    use crate::semantic::kernel::property::Place;
+
+    let original = Record {
+        question: Question::Placement,
+        ty: "Bool".to_owned(),
+        site: Some("a site".to_owned()),
+        refused: Some(("part".to_owned(), Place::Value)),
+        old: false,
+        new: Some(true),
+        under: vec![Some(false), None],
+    };
+    let records = [
+        original.clone(),
+        original.clone(),
+        Record { question: Question::Copy, ..original.clone() },
+        Record { ty: "u8".to_owned(), ..original.clone() },
+        Record { site: None, ..original.clone() },
+        Record { refused: Some(("part".to_owned(), Place::Reference)), ..original.clone() },
+        Record { old: true, ..original.clone() },
+        Record { new: None, ..original.clone() },
+        Record { under: vec![None, Some(false)], ..original.clone() },
+        original.clone(),
+    ];
+
+    for (case, expected) in [
+        (&records[..], &[0, 2, 3, 4, 5, 6, 7, 8][..]),
+        (&records[1..3], &[0, 1][..]),
+    ] {
+        let distinct = unique_properties(case).collect::<Vec<_>>();
+        assert_eq!(distinct.len(), expected.len(), "all unequal records survive");
+        for (record, &index) in distinct.iter().zip(expected) {
+            assert!(
+                std::ptr::eq(Borrow::<Record>::borrow(record), &case[index]),
+                "the first original record at index {index} survives in input order"
+            );
+        }
+    }
 }
 
 /// The entry of [`EXPECTED`] that a disagreeing record is, if any.
