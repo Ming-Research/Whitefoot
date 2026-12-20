@@ -887,9 +887,9 @@ ProvesHoldsOfCover L8 open
 
 # #1222 SecondCaseStatements.lean: the second whole program,
 # tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf
-SecondCaseParses L14 open
-SecondCaseAccepted L14 open
-SecondCaseRequirementNeeded L14 open
+SecondCaseParses L14 proved secondCaseParses
+SecondCaseAccepted L14 proved secondCaseAccepted
+SecondCaseRequirementNeeded L14 proved secondCaseRequirementNeeded
 SecondCaseSafe L14 proved secondCaseSafe
 SecondCaseEnds L14 proved secondCaseEnds
 SecondCaseCovered L14 proved secondCaseCovered

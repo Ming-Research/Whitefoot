@@ -411,6 +411,16 @@ overruns against the work before merge. Those reports do not block a merge.
 On a self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
 inspect the recorded PID and command before removing a stale lock.
+On a measurement host, hold the measurement guard's transition `flock` for
+both the inspection and the manual removal of its host lock. The file is
+`${lock}.measure/transition`, where `lock` is the check lock directory. If
+`${lock}.measure` does not exist, create it with mode `0700` as the runner
+user before taking the lock. Keep the transition file in place so that
+guards and operators always lock the same inode. A measurement reservation
+can outlive its recorded PID. Before removing it manually, confirm that its
+writers have exited and that the directory still belongs to that reservation.
+The measurement lock is a symbolic link to `${lock}.measure/active`; remove
+the confirmed link itself. The guard checks and cleans up the detached record.
 
 The architect is authorized to handle slow checks, timeouts and budget
 changes under these rules. Examine what the change adds to the stage, the
