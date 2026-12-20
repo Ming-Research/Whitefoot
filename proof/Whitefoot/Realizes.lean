@@ -1705,15 +1705,12 @@ def boundSoFar (act : ActId) (prior : List RowEvent) : List (String × Option Se
     | .refBind (.binding a x) ts base => if a == act then (x, recordSel ts base) :: acc else acc
     | _ => acc) []
 
-/-- The declared type of a root of a stack, in store `store`: of an own-mode
-binding of a frame of the stack, whose point `nodeOf` maps to a node of a body
-of the program; and of the state of an object an atomic statement of a
-frame's activation holds, the type the statement's binding is declared with,
-where the binding holds the reference to the whole state the statement wrote
-as it began [SHARE-2]. A constant takes its type from its declaration.
-The creation, a further handle and the statement's
-begin check that type against the handle's state type (`evTyped`), so every
-binding that names one object's state is declared with one type. -/
+/-- A binding takes its type from its frame's own-mode declaration, a
+constant from its declaration. For an object, search the stack for a
+statement binding that still stores a reference to its whole state
+[SHARE-2]. A record can outlast its scope, so a match does not establish
+that the strand still holds the object. The local check of the declared
+handle type (`evTyped`) alone does not relate the types in two frames. -/
 def stackRootTy {P : Type} (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P))
     (store : Store) : Root → Option Ty
   | .binding a x =>
@@ -2568,6 +2565,49 @@ def rowSources (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (entry : Store
     eventSources c prog val entry rt act before s e &&
       rowSources c prog val entry rt act before (captureEvent c val act before s e) es
 
+/-- Inspect the object even for a reference to a part of its state.
+A range names its base even when it has no elements. -/
+def Held.allStates (h : Held) (test : ObjId → Bool) : Bool :=
+  let check := fun p : Place => match p.root with
+    | .state o => test o
+    | _ => true
+  h.base.all check && (h.targets.getD []).all check
+
+/-- A saved entry target cannot get its type from a statement binding
+of this activation. Inspect the same whole-state references as
+`stackRootTy`, including a binding still stored after a scope exit. -/
+def Body.stateApart (b : Body Ty) (act : ActId) (s : Store) (o : ObjId) : Bool :=
+  b.atomicBinders.all fun x => s.root? (.binding act x) != some (.ref ⟨.state o, []⟩)
+
+/-- Whether this node begins an atomic statement. -/
+def Node.beginsAtomic (node : Node Ty) : Bool :=
+  node.evs.any fun
+    | .atomicBegin .. => true
+    | _ => false
+
+/-- A helper using state supplied by a caller neither begins a statement
+nor accesses a location rooted at a statement of its own. -/
+def Node.noLocalState (node : Node Ty) (c : Ctx Ty) (a : AState Ty) : Bool :=
+  !node.beginsAtomic && (nodeAccesses c a node.evs).all fun sa =>
+    sa.locs.all fun l => match l.root with
+      | .state _ => false
+      | _ => true
+
+/-- A statement cannot begin with a valid reference into state. A state
+passed at a reached parameter excludes a begin or an access through a
+local statement. Compare its object with this activation's statement
+bindings on both sides of the row, using the input selection both times.
+A helper may still read or write through the parameter [SHARE-2, WAIT-1]. -/
+def atomicSources (c : Ctx Ty) (entry after : Store) (act : ActId) (a : AState Ty)
+    (node : Node Ty) : Bool :=
+  let lookup := fun x => entry.root? (.binding act x)
+  let noLocalState := node.noLocalState c a
+  (!node.beginsAtomic || a.holders.all fun h =>
+    h.invalid.isSome || (lookup h.name).all fun v => v.allStates fun _ => false) &&
+    (c.body.row.all fun e => (lookup (entryName e.path.param)).all fun v =>
+      v.allStates fun o =>
+        noLocalState && c.body.stateApart act entry o && c.body.stateApart act after o)
+
 /-- `stepRealizes` with the node and the state on entry to it given: what
 `stepRealizes` asks once `nodeAt?` has given them. -/
 def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (val : Valuation)
@@ -2580,12 +2620,14 @@ def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (v
     | .ok store evs ctl =>
       stepActs c fn prog nodeOf frames val st act before st0 node store evs ctl &&
         stepLeaves c prog val st act before st0 node store evs ctl &&
-        rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨st0, 0, 0, []⟩ node.evs
+        (rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨st0, 0, 0, []⟩ node.evs &&
+          atomicSources c st store act st0 node)
     | .stuck _ => true
 
 /-- Whether one step of a frame at node `j` of function `fn` realizes the
-node: its own actions are the node's (`stepActs`), and what it leaves is
-what the node gives (`stepLeaves`). A step that is not defined makes no
+node: its own actions are the node's (`stepActs`), it leaves what the node
+gives (`stepLeaves`), and its formations and state sources meet
+`rowSources` and `atomicSources`. A step that is not defined makes no
 access; the statements say when that cannot happen. -/
 def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : Program Ty)
     (nodeOf : P → Option (Nat × Nat)) (pr : Nat → Nat → Query Ty → Bool) (fn j : Nat) (st : Store)

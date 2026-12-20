@@ -72,10 +72,11 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 Item 817 estimated about four thousand lines of Lean from its count of
 lemmas. Each constructor of `Ev` in `proof/Whitefoot/Ownership.lean` is judged
 against every conjunct of the invariant. The three statements were false as
-written at six places ("Block D's instances" below). The proof plan has thirty-two
+written at six places ("Block D's instances" below). The proof plan has thirty-five
 parts, each an item but part 4b, which items 1013 and 1515 prove. Parts 2 and 3a follow part 1. Parts 4a, 4b, 5a and 6a
 follow part 2, parts 4c and 4d follow 4a, parts 3b and 3c follow 3a, parts 6b
-and 6c1 follow 6a, and parts 6c2 and 6c3 follow 6c1.
+and 6c1 follow 6a, and parts 6c2a and 6c3 follow 6c1. Parts 6c2b to 6c2d
+follow 6c2a independently.
 Parts 5b and 5c1 follow 5a, parts 5c2 and 5c3 follow 5c1, and part 5c4a
 follows 5c3. Parts 5c4b, 5c4c1 and the corrections of 5c4d follow 5c4a.
 Parts 5c4c2 through 5c4c4 follow 5c4c1 in parallel. Part 5c4c5 joins
@@ -130,8 +131,11 @@ research found `RowHeldFit` false under the shared definitions ("What the
 end of a row cannot give, on main (#1137)" below); the architect split it in
 four for the owner (item 1137's question `split`, option 1), so that its
 corrections reach main first. Three of the four are parts 6c1 to 6c3. The
-fourth, the proof of `RowBindingOccupied`, joins item 1516's proof of
-`RowLastBinding`. A part uses a merged part's lemmas
+fourth, the proof of `RowBindingOccupied`, belongs with `RowLastBinding`
+in part 4c. The shared state example in “A state containing a reached
+target (#1518)” led to a further split of 6c2. The architect chose the
+correction first, then the two occupancy proofs and their composition in
+parallel (item 1518's question `split`, option 1). A part uses a merged part's lemmas
 and takes a parallel part's statement as a premise.
 
 | Part | File | What it does | Premises it may take |
@@ -166,7 +170,10 @@ and takes a parallel part's statement as a premise.
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied`, which item 1516 proves with `RowLastBinding`, and `ValidRootsLive`; and the harness's checks of both | none |
-| 6c2 (item 1518), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4a's `RowLiveFit`, `RowEntryTargetsFit`, `RowEntriesTyped` and `RowEntryHolder`, item 1516's `RowLastBinding` and `RowBindingOccupied`, part 5b's `RowInvalidationSound` and 6c3's `ValidRootsLive` |
+| 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
+| 6c2b (item 1575), occupancy at a selected place | `OwnProofs/` | `RowSelectedOccupied` for projection from a binding, a reached target or the state of an open statement | 4b's `RowEntryHolder`, 4c's `RowLastBinding` and `RowBindingOccupied`, 5b's `RowInvalidationSound` and 6b's `RowSelectionKept` |
+| 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/` | `RowOuterEntryOccupied` for restoring the shape of a containing value | The prefix, coverage and state source lemmas in “Preserving an outermost entry slot with the input root types” below |
+| 6c2d (item 1577), the shape at the row's end | `OwnProofs/` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, the fits of 4a, 4c's state premises and 6c3's live roots |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
@@ -189,10 +196,11 @@ and static location, with bounds and existence in the current store,
 validity in the trace so far and the typed position at every prefix, and,
 where the targets and a range's base lie outside the activation, their fit
 but at the row's holes (`rowHoles`): the pending destination and the entry
-targets of the parameters the row reaches, under which every write outside
-the activation lies. The fit of the rest is asked at the end, where the
+targets of the parameters the row reaches. These cover writes to bindings
+of other activations. Object state needs the separate argument below.
+The fit of the rest is asked at the end, where the
 output shapes are available, by a statement of its own (`RowHeldFit`, part
-6c2): within the activation a row writes part of a value before the rest
+6c2d): within the activation a row writes part of a value before the rest
 (`wholeDuringTake`). On entry the selection's fit is the entry fit with the
 holes exempt; `heldFitsWithHoles` proves this relaxation by induction on the
 fuel of `fitsF`, including fields, variant payloads and occupied window
@@ -900,14 +908,14 @@ exit with status 0. The sole finding at the first begin is
 declaration there is no finding. This is a separate problem for #1516.
 The selection needed for `RowHeldFit` is missing here. The comparison
 functions and this pair of runs are in that commit's
-`Fixtures/OwnershipHeldFit.lean`. The maintained cases here are the three
-second begins and the successful write through a state parameter. Keeping
-the candidate checks in the fixture would duplicate the realization rule.
+`Fixtures/OwnershipHeldFit.lean`. The maintained cases below exercise the
+shared realization check directly.
 
-**Proposed scope of the correction.** Separate the origins at the two
-ends of a successful row, using the same saved entry selections at both.
-Check only the current activation's statement bindings and only states
-named by reached reference parameters. A reference to a binding holding
+**Scope of the correction.** The architect chose to separate the origins
+at both boundaries (item 1518's question `state-origins`, option 1).
+At both ends of a successful row, compare the objects named by the
+same saved input selections of reached reference parameters with the
+current activation's statement bindings. A reference to a binding holding
 a handle is still a reference to that binding. A statement in a caller
 can still supply the state. This is a local consequence to require of
 the correspondence with [SHARE-2]. It does not enforce the full rule on
@@ -919,12 +927,14 @@ would also have to connect saved targets and stored statement bindings
 to continuous holding across calls, transfers and exits.
 
 **Proof obligations after that choice.** Put `D = ctl.pendingDest` and
-`E = rowHoles entry b act []`. The following are proposed lemmas. The
-executable comparisons above do not prove them.
+`E = rowHoles entry b act []`. The three statements below are open in
+`OwnProofs/Interface.lean`. The executable comparisons do not prove them.
 
-1. For a selected place in the activation or strictly below a member of
-   `E`, outside `E` itself and uncovered by `D`, show presence or
-   `slotFilled` at the end. A present value suffices for projection.
+1. `RowSelectedOccupied`. For a selected place in the activation, strictly
+   below a member of `E` or strictly below the state of a statement open
+   on entry (`RowRun.underOpenState`), outside `E` itself and uncovered by
+   `D`, show presence or `slotFilled` at the end. A present value suffices
+   for projection.
    A vacant final slot contradicts membership in the filled offsets of
    its fitting parent. Follow the suffix from the last binding or the
    input frame as in `rowSelected_at_finish`. A cover needs the words
@@ -932,10 +942,12 @@ executable comparisons above do not prove them.
    range need not read a descriptor (`RowEdit.slotBase`). For a path
    with no fresh slot step, check separately that a surviving selection
    cannot lose the slot at an end take (`RowEditAccess.pop_survives`).
-2. For a selected external nonconstant place with no member of `E`
-   above it or equal to it, only the outermost members of `E` below
+2. `RowOuterEntryOccupied`. For a selected external nonconstant place with
+   no member of `E` above it or equal to it, only the outermost members of `E` below
    it need repair. Show `slotFilled` for each of those left uncovered
-   by `D`. Presence alone fails the length-zero comparison. Follow
+   by `D`. A covering member at the same place, even from a different
+   parameter, leaves the target outermost. Presence alone fails the
+   length-zero comparison. Follow
    the formation back to a fitting input selection containing the place.
    The input entry target holds a value there. Show the descriptor
    counted it. For state, exclude a local statement at this object
@@ -943,8 +955,9 @@ executable comparisons above do not prove them.
    writes via resolved parameter paths. Keep the input root types fixed
    in the proof of preservation below. Compare the relevant root lookup
    only at the two ends of the row.
-3. Project the final fits of live owners and reached targets, aligning
-   the typed paths at their common root. For constants use the declared
+3. `RowHeldFit`. Project the final fits of live owners, open states and
+   reached targets, aligning the typed paths at their common root.
+   For constants use the declared
    root, since `typedAt` accepts every constant path. Elsewhere start
    from the final fit except at `D ++ E` supplied by `RowSelected`.
    At each outermost exemption from `E` use its final fit and the second
@@ -1022,12 +1035,14 @@ state. These examples distinguish lookup from holding. General evidence
 that a lowered program satisfies the source restriction, including for
 closed scopes and transfers, remains due from #1225.
 
-**Use in the proofs.** Item 1517's `7eaabbd4c` implements both comparisons
-in `atomicSources` using `Held.allStates` and `Body.stateApart`.
-`stepRealizes_atomicSources` extracts the check and `atomicSources_entry`
-projects both comparisons for an entry target or base. This is one
-check shared by the two proofs. The access restriction also supplies
-the exclusion of a local state location needed with `matchedNodeWrite`.
+**Use in the proofs.** The shared `atomicSources` of parts 4d and 6c2a
+checks both boundaries with `Held.allStates` and `Body.stateApart`.
+`stepRealizes_atomicSources` extracts it from a successful row.
+`atomicSources_holder` rules out a valid holder naming state at a begin.
+`atomicSources_entry` projects both comparisons for an entry target or
+base. `atomicSources_noLocalState` excludes a begin and a local state
+location, as needed with `matchedNodeWrite`. `RowRun.entry_state` gives
+the entry and access facts for a member of `E` rooted in state.
 The boundary comparisons alone say nothing about intermediate stores.
 
 Item 1516's state obligations (see the investigation at `c8baab9a1`)
@@ -7009,7 +7024,7 @@ lower frame (their targets are not rooted in it), and writes the result,
 which fits the destination's type (`retFits`, `callsTyped`), into the
 destination the waiting frame agreed but at.
 
-Part 4. A write of the running frame outside its activation lies under one of
+Part 4. A write of the running frame to another activation's binding lies under one of
 its `writes` entries' places (`WritesUnderRow`), which lies, frame by frame
 down the stack, in a waiting frame's activation or under one of that frame's
 own `writes` entries' places (cover). So for each waiting frame: no reference

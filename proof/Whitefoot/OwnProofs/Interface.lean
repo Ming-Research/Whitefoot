@@ -586,8 +586,9 @@ def slotFilled (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Pl
 /-- The places a row of activation `act` of body `b` may leave without a value
 of its type's shape outside the activation: the places `dests` its control
 writes later, and the targets each reference parameter its row reaches was
-passed on entry, in the store `entry` the row started from, under which every
-write outside the activation lies (`WritesUnderRow`). -/
+passed on entry, in the store `entry` the row started from. `WritesUnderRow`
+covers writes to bindings of other activations. A local statement's object
+is not an entry target merely because the statement holds it. -/
 def rowHoles (entry : Store) (b : Body Ty) (act : ActId) (dests : List Place) : List Place :=
   dests ++ b.params.flatMap fun (x, _, m) =>
     if m == .ref && b.inRow x then heldTargets entry (.binding act (entryName x)) else []
@@ -2064,8 +2065,8 @@ def RowSharingInduction : Prop :=
 /-! ### Part 6, preservation under an access that ends no selection
 
 Item 923 restated parts 4 to 6 (`RowAccess.Matched`, `RowSelected`,
-`RowAccess.Keeps`); item 1136 proves `RowSelectionKept`, item 1518
-`RowHeldFit` and item 1519 `ValidRootsLive`. -/
+`RowAccess.Keeps`). The shape at the finish uses two occupancy facts,
+one for projecting a value and one for filling the holes in a value. -/
 
 /-- A non-invalidating access after the holder's last binding keeps the
 same selection and its bounds, existence, validity and typed position, and
@@ -2078,13 +2079,56 @@ def RowSelectionKept : Prop :=
     RowSelected d.toRowRun h x.before x.prior w → x.Keeps h w →
     RowSelected d.toRowRun h x.after (x.prior ++ x.added) w
 
+/-- A strict descendant of the state of the statement already open at
+this node [SHARE-2, SHARE-3]. Read its binding on entry. A retained record
+after scope exit or the binding of a new begin that can wait does not
+establish an open statement. -/
+def RowRun.underOpenState {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (d : RowRun C P Ty) (q : Place) : Prop :=
+  ∃ x o, d.b.opensOnEntry[d.j]? = some (some (some x)) ∧
+    d.m.store.root? (.binding d.f.act x) = some (.ref ⟨.state o, []⟩) ∧
+    q.root = .state o ∧ q.path ≠ []
+
+/-- For projection from a live binding, a reached entry target or the
+state of an open statement, a selected place at the finish either holds
+a value or meets the descriptor's occupancy test [WIN-1, OP-4]. An exact
+entry target has its own fit. A pending destination can still be empty. -/
+def RowSelectedOccupied : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
+    RowSelected d.toRowRun h d.store d.events w →
+    fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true →
+    let entries := rowHoles d.m.store d.b d.f.act []
+    ∀ q ∈ w.targets,
+      (outsideAct d.f.act q = false ∨ (∃ e ∈ entries, e.covers q = true ∧ e ≠ q) ∨
+        d.toRowRun.underOpenState q) →
+      q ∉ entries → (∀ p ∈ d.ctl.pendingDest, p.covers q = false) →
+      d.store.holds q = true ∨ slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) q = true
+
+/-- To restore a larger external selection's shape, each outermost entry
+target below it that is a slot must count as filled [WIN-1]. Its contents
+alone cannot establish this. Repeated targets at the same place count as
+one, and the control may still owe a write over the target [OP-12]. -/
+def RowOuterEntryOccupied : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
+    RowSelected d.toRowRun h d.store d.events w →
+    fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true →
+    let entries := rowHoles d.m.store d.b d.f.act []
+    ∀ q ∈ w.targets, outsideAct d.f.act q = true → (∀ x, q.root ≠ .constant x) →
+      (∀ z ∈ entries, z.covers q = false) →
+      ∀ e ∈ entries, q.covers e = true → q ≠ e →
+      (∀ p ∈ d.ctl.pendingDest, p.covers e = false) →
+      (∀ z ∈ entries, z.covers e = true → z = e) →
+      slotFilled d.R.tc d.store (d.R.rootTy d.st.frames d.store) e = true
+
 /-- A valid output holder selected at the row's end selects values of its
 declared referent or element type's shape, but at the place the control
 writes later, where the values the frame holds fit (`fitsIn`): within the
 activation as parts of live bindings, at the entry targets as parts of them,
-and elsewhere as `RowSelected` holds [REF-4, WIN-1, OP-12]. Part 6c2: item
-1518 proves it from part 4a's fits, item 1516's selection and occupancy at a
-last binding, part 5b's `RowInvalidationSound`, and `ValidRootsLive`. -/
+and elsewhere by restoring the entry targets in the shape `RowSelected`
+gives [REF-4, WIN-1, OP-12]. The two occupancy statements above separate
+these uses of the descriptor. -/
 def RowHeldFit : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
@@ -2095,7 +2139,7 @@ def RowHeldFit : Prop :=
 /-- Part 6c3: on entry to or after node `j` of function `fn` of an accepted,
 formed program, a valid reference variable's location rooted at an own-mode
 binding of the function has that binding live in the analysis's state
-[REF-1, REF-2]. Item 1519 proves it; item 1518 takes it at a row's states
+[REF-1, REF-2]. The projection uses it at a row's states
 (`d.input`, `d.output`), where a value the binding held no longer fits once
 the binding is dead. -/
 def ValidRootsLive : Prop :=
@@ -2225,7 +2269,7 @@ def WaitingDestApart : Prop :=
 
 /-- Block F, part 4 (#1144): a realized row step of a running frame that agrees
 keeps the frames that wait on calls in agreement, but at the place the
-step's control writes later. What the step writes outside its activation is
+step's control writes later. What the step writes to another activation's binding is
 under a place a `writes` entry of the running frame's row selects
 (`WritesUnderRow`), which lies, frame by frame down the stack, in a waiting
 frame's activation or under one of its own `writes` entries' places, is no
@@ -2262,7 +2306,7 @@ def CreateKeepsSuspended : Prop :=
 
 /-- Block F, part 2 (#929): at a reached machine whose running frame agrees
 with the state on entry to its node, every write its row's step makes
-outside the frame's activation lies under the place a `writes` entry `e` of
+to a binding of another activation lies under the place a `writes` entry `e` of
 the frame's row selects below the target `e`'s parameter was passed on entry
 (`entryName`): the step's accesses are at places its node's locations select
 (`accessesMatch`), a location rooted at a reference parameter is selected

@@ -164,7 +164,84 @@ theorem stepRealizes_sources {P : Type} {tc : TypeCells Ty} {val : Valuation} {p
     (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
     rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨a, 0, 0, []⟩ n.evs = true := by
   simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
-  exact h.2
+  exact h.2.1
+
+theorem stepRealizes_atomicSources {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : Program Ty}
+    {nodeOf : P → Option (Nat × Nat)} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store}
+    {act : ActId} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
+    (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
+    (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
+    atomicSources c st store act a n = true := by
+  simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
+  exact h.2.2
+
+/-- The same traversal covers the elements and the base of a range,
+including a range with no elements. -/
+theorem Held.allStates_at {v : Held} {test : ObjId → Bool} {q : Place} {o : ObjId}
+    (all : v.allStates test = true) (target : q ∈ v.targets.getD [] ∨ v.base = some q)
+    (root : q.root = .state o) : test o = true := by
+  simp only [Held.allStates, Bool.and_eq_true] at all
+  rcases target with hm | hb
+  · have checked := List.all_eq_true.mp all.2 q hm
+    simpa only [root] using checked
+  · simpa only [hb, Option.all_some, root] using all.1
+
+/-- A valid holder at a begin cannot already name state, even when
+the effect row is empty. -/
+theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
+    {a : AState Ty} {node : Node Ty} {h : Holder Ty} {v : Held} {q : Place}
+    (sources : atomicSources c entry after act a node = true) (beginning : node.beginsAtomic = true)
+    (mem : h ∈ a.holders) (valid : h.invalid = none) (saved : entry.root? (.binding act h.name) = some v)
+    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (o : ObjId) : q.root ≠ .state o := by
+  unfold atomicSources at sources
+  have holders := (Bool.and_eq_true_iff.mp sources).1
+  simp only [beginning, Bool.not_true, Bool.false_or] at holders
+  have checked := List.all_eq_true.mp holders h mem
+  simp only [valid, Option.isSome_none, Bool.false_or, saved, Option.all_some] at checked
+  intro root
+  have impossible : false = true := Held.allStates_at checked target root
+  contradiction
+
+private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {act : ActId}
+    {a : AState Ty} {node : Node Ty} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node = true) (mem : e ∈ c.body.row)
+    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
+    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    node.noLocalState c a = true ∧
+    c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true := by
+  unfold atomicSources at sources
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 e mem
+  simp only [saved, Option.all_some] at h
+  have checked := Held.allStates_at h target root
+  simp only [Bool.and_eq_true] at checked
+  exact ⟨checked.1.1, checked.1.2, checked.2⟩
+
+/-- Both lookups are about the object of the saved input reference.
+The output may already have replaced the entry binding. -/
+theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
+    {a : AState Ty} {node : Node Ty} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node = true) (mem : e ∈ c.body.row)
+    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
+    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true :=
+  (atomicSources_entry_checks sources mem saved target root).2
+
+/-- A reached entry naming state excludes a begin and all accesses
+through local statement bindings, including a different object's. -/
+theorem atomicSources_noLocalState {c : Ctx Ty} {entry after : Store} {act : ActId}
+    {a : AState Ty} {node : Node Ty} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node = true) (mem : e ∈ c.body.row)
+    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
+    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    node.beginsAtomic = false ∧
+    ∀ sa ∈ nodeAccesses c a node.evs, ∀ l ∈ sa.locs, ∀ x, l.root ≠ .state x := by
+  have checked := (atomicSources_entry_checks sources mem saved target root).1
+  simp only [Node.noLocalState, Bool.and_eq_true, Bool.not_eq_true'] at checked
+  refine ⟨checked.1, ?_⟩
+  intro sa hs l hl x hx
+  have ok := List.all_eq_true.mp (List.all_eq_true.mp checked.2 sa hs) l hl
+  simp [hx] at ok
 
 /-- A defined step that realizes its node ends with a control a realized step
 ends with, or a concurrent one (`Control.concurrent`). -/
