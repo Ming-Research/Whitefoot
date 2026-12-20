@@ -1478,7 +1478,7 @@ private theorem forward_positions {q : Modules.Path} {r : Modules.DeclRef} {d : 
       rw [written, List.getElem?_map, List.getElem?_eq_getElem bound, Option.map_some]
     rw [forward_at group found arg] at trace
     cases kind : Modules.isTypeId g.binders[j] with
-    | false => exact ⟨.param (constParamIndex sc.d g.binders[j]), by simp [kind]⟩
+    | false => exact ⟨.param (constParamIndex sc.d g.binders[j]), rfl⟩
     | true =>
       simp only [binderItem, kind, ↓reduceIte] at trace
       cases trace
@@ -1632,7 +1632,8 @@ private theorem position_sources {ds : List FullArguments.Key} (inputs : ConstSo
     · intro j c got
       simp at got
     · intro w j u trace
-      simp only [List.getElem?_nil] at trace
+      change Trace _ _ _ _ _ ([] : List ConstStep)[j]? _ at trace
+      rw [List.getElem?_nil] at trace
       cases trace
   | ordinary plain tail ih =>
     intro s xs root tok fuel le e
