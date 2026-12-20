@@ -81,7 +81,7 @@ def order (i : ModuleInput) : FileId → Nat :=
   | .graph _ => p.unitOrdinal
 
 def checks (pr : Modules.Params) (l3 : L3Params) (i : ModuleInput) : ModuleChecks :=
-  moduleChecks pr l3 i.program i.target (i.inventory pr l3) i.nominals i.order [i.target]
+  moduleChecks pr l3 i.program i.target (i.inventory pr l3) i.nominals i.order
 
 def reports (pr : Modules.Params) (l3 : L3Params) (stage : Modules.Stage)
     (i : ModuleInput) : List Modules.Rejection :=

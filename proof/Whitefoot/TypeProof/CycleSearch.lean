@@ -30,7 +30,6 @@ namespace Kernel.L3
 namespace CycleSearch
 
 open LayoutSearch
-open LayoutSearch.RouteProof
 
 variable {inv : Inventory} {q : Query} {start : Ty}
 
@@ -1322,26 +1321,60 @@ theorem frontier_agree {a b : Inventory} {relevant : DeclId → Prop} (look : Lo
 theorem saturate_agree {a b : Inventory} {relevant : DeclId → Prop} (look : Lookups a b relevant) :
     ∀ rs : Routes, (∀ p ∈ rs, relevant p.1) → (saturate a rs).val = (saturate b rs).val := by
   intro rs
-  refine saturate_rec (inv := a)
+  refine saturate.induct (inv := a)
     (motive := fun rs => (∀ p ∈ rs, relevant p.1) → (saturate a rs).val = (saturate b rs).val)
     ?_ ?_ rs
-  · intro rs get h
+  · intro rs hn h
     have same := frontier_agree look h
-    have get' : (frontier b rs).find? (fun p => unrouted rs p.1) = none := by
-      rw [← same]
-      exact get
-    rw [saturate_stop get, saturate_stop get']
-  · intro rs r get ih h
+    have hn' := hn
+    rw [same] at hn'
+    have ha : (saturate a rs).val = rs := by
+      unfold saturate
+      split
+      · rfl
+      · rename_i r hs
+        cases hn.symm.trans hs
+    have hb : (saturate b rs).val = rs := by
+      unfold saturate
+      split
+      · rfl
+      · rename_i r hs
+        cases hn'.symm.trans hs
+    rw [ha, hb]
+  · intro rs r hs ih h
     have same := frontier_agree look h
-    have get' : (frontier b rs).find? (fun p => unrouted rs p.1) = some r := by
-      rw [← same]
-      exact get
-    rw [saturate_more get, saturate_more get']
+    have hs' := hs
+    rw [same] at hs'
+    have new : relevant r.1 := by
+      obtain ⟨⟨v, prev⟩, hv, hm⟩ := List.mem_flatMap.mp (List.mem_of_find?_eq_some hs)
+      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hm
+      exact look.closed v (h _ hv) w hw
+    have ha : (saturate a rs).val = (saturate a (r :: rs)).val := by
+      generalize e : saturate a (r :: rs) = out
+      unfold saturate
+      split
+      · rename_i hn
+        cases hn.symm.trans hs
+      · rename_i r' hr
+        cases hs.symm.trans hr
+        subst e
+        rfl
+    have hb : (saturate b rs).val = (saturate b (r :: rs)).val := by
+      generalize e : saturate b (r :: rs) = out
+      unfold saturate
+      split
+      · rename_i hn
+        cases hn.symm.trans hs'
+      · rename_i r' hr
+        cases hs'.symm.trans hr
+        subst e
+        rfl
+    rw [ha, hb]
     apply ih
     intro p hp
-    rcases List.mem_cons.mp hp with rfl | hp
-    · obtain ⟨v, prev, hv, hw, _⟩ := frontier_mem (List.mem_of_find?_eq_some get)
-      exact look.closed v (h _ hv) _ hw
+    rcases List.mem_cons.mp hp with e | hp
+    · rw [e]
+      exact new
     · exact h p hp
 
 theorem route_agree {a b : Inventory} {relevant : DeclId → Prop} (look : Lookups a b relevant)

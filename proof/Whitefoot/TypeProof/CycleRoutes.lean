@@ -1,120 +1,58 @@
 import Whitefoot.TypeProof.Domains
 import Whitefoot.LayoutSearch
 
-/-! # Dependency paths of the layout guard
+/-! # Recorded paths are dependency paths (TYPE-2 condition 4)
 
-`fieldBlock` excludes a field through a path that `route` reads from
-`saturate`. Each stored path is a chain of written dependencies back to
-the vertex the search started from, the evidence `LayoutObstruction`
-names. The recursion principle follows the steps of `saturate` with a
-measure of its own. -/
+`route` returns the reverse path that `saturate` stored with the
+destination. Every stored path is a dependency path from the start,
+since `frontier` extends a path only along an arc. Field retention
+(#1562) and the obstruction law of the search (#1563) both read it. -/
 
-namespace Kernel.L3
-namespace LayoutSearch
-namespace RouteProof
+namespace Kernel.L3.LayoutSearch
 
-variable {inv : Inventory} {x y : DeclId}
+private theorem saturate_keeps {inv : Inventory} {P : DeclId × List DeclId → Prop}
+    (step : ∀ v prev w, P (v, prev) → Arc inv v w → P (w, v :: prev)) (rs : Routes) :
+    (∀ a ∈ rs, P a) → ∀ a ∈ (saturate inv rs).val, P a := by
+  refine saturate.induct (inv := inv)
+    (motive := fun rs => (∀ a ∈ rs, P a) → ∀ a ∈ (saturate inv rs).val, P a) ?_ ?_ rs
+  · intro rs hn start a ha
+    unfold saturate at ha
+    split at ha
+    · exact start a ha
+    · rename_i r hs
+      cases hn.symm.trans hs
+  · intro rs r hs ih start a ha
+    have new : P r := by
+      obtain ⟨⟨v, prev⟩, hv, hm⟩ := List.mem_flatMap.mp (List.mem_of_find?_eq_some hs)
+      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hm
+      exact step v prev w (start _ hv) hw
+    unfold saturate at ha
+    split at ha
+    · rename_i hn
+      cases hn.symm.trans hs
+    · rename_i r' hs'
+      cases hs.symm.trans hs'
+      refine ih (fun b hb => ?_) a ha
+      rcases List.mem_cons.mp hb with e | hb
+      · rw [e]
+        exact new
+      · exact start b hb
 
-/-- The vertices `saturate` can add to its routes. -/
-def verts (inv : Inventory) : List DeclId :=
-  inv.decls.flatMap fun row => row.2.allFields.flatMap targets
-
-/-- Whether no stored route reaches a vertex yet. -/
-def unrouted (rs : Routes) (z : DeclId) : Bool := !(rs.map Prod.fst).contains z
-
-theorem vert_mem (h : y ∈ dependencies inv x) : y ∈ verts inv := by
-  unfold dependencies at h
-  cases get : inv.find? x with
-  | none => rw [get] at h; cases h
-  | some decl =>
-    rw [get] at h
-    exact List.mem_flatMap.mpr ⟨_, find_mem get, h⟩
-
-theorem fewer {rs : Routes} {r : DeclId × List DeclId}
-    (get : (frontier inv rs).find? (fun a => unrouted rs a.1) = some r) :
-    (verts inv).countP (unrouted (r :: rs)) < (verts inv).countP (unrouted rs) := by
-  obtain ⟨⟨v, prev⟩, _, hm⟩ := List.mem_flatMap.mp (List.mem_of_find?_eq_some get)
-  obtain ⟨w, hw, e⟩ := List.mem_map.mp hm
-  have hit := List.find?_some get
-  change unrouted rs r.1 = true at hit
-  subst r
-  refine GeneratedProof.count_strict (x := w) ?_ (vert_mem hw) ?_ hit
-  · intro z hz
-    simp [unrouted] at hz ⊢
-    exact hz.2
-  · simp [unrouted]
-
-/-- One case for a closed frontier and one for each added route. -/
-theorem saturate_rec (motive : Routes → Prop)
-    (stop : ∀ rs, (frontier inv rs).find? (fun a => unrouted rs a.1) = none → motive rs)
-    (more : ∀ rs r, (frontier inv rs).find? (fun a => unrouted rs a.1) = some r →
-      motive (r :: rs) → motive rs)
-    (rs : Routes) : motive rs := by
-  cases get : (frontier inv rs).find? (fun a => unrouted rs a.1) with
-  | none => exact stop rs get
-  | some r => exact more rs r get (saturate_rec motive stop more (r :: rs))
-termination_by (verts inv).countP (unrouted rs)
-decreasing_by exact fewer get
-
-theorem saturate_stop {rs : Routes}
-    (get : (frontier inv rs).find? (fun a => unrouted rs a.1) = none) :
-    (saturate inv rs).val = rs := by
-  rw [saturate]
-  split
-  · rfl
-  · rename_i r heq
-    exact absurd (heq.symm.trans get) (by simp)
-
-theorem saturate_more {rs : Routes} {r : DeclId × List DeclId}
-    (get : (frontier inv rs).find? (fun a => unrouted rs a.1) = some r) :
-    (saturate inv rs).val = (saturate inv (r :: rs)).val := by
-  conv =>
-    lhs
-    rw [saturate]
-  split
-  · rename_i heq
-    exact absurd (heq.symm.trans get) (by simp)
-  · rename_i r' heq
-    have e : r' = r := Option.some.inj (heq.symm.trans get)
-    subst e
-    rfl
-
-theorem frontier_mem {rs : Routes} {r : DeclId × List DeclId} (h : r ∈ frontier inv rs) :
-    ∃ v prev, (v, prev) ∈ rs ∧ r.1 ∈ dependencies inv v ∧ r.2 = v :: prev := by
-  obtain ⟨⟨v, prev⟩, hv, hm⟩ := List.mem_flatMap.mp h
-  obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hm
-  exact ⟨v, prev, hv, hw, rfl⟩
-
-end RouteProof
-
-open RouteProof in
-/-- A stored route is a chain of written dependencies back to its start. -/
+/-- The path `route` returns leads back along dependency arcs. -/
 theorem route_dependencyBack {inv : Inventory} {x y : DeclId} {path : List DeclId}
     (h : route inv x y = some path) : DependencyBack inv x path y := by
-  have all : ∀ rs : Routes, (∀ p ∈ rs, DependencyBack inv x p.2 p.1) →
-      ∀ p ∈ (saturate inv rs).val, DependencyBack inv x p.2 p.1 := by
-    intro rs
-    refine saturate_rec (inv := inv)
-      (motive := fun rs => (∀ p ∈ rs, DependencyBack inv x p.2 p.1) →
-        ∀ p ∈ (saturate inv rs).val, DependencyBack inv x p.2 p.1) ?_ ?_ rs
-    · intro rs get hold
-      rw [saturate_stop get]
-      exact hold
-    · intro rs r get ih hold
-      rw [saturate_more get]
-      apply ih
-      intro p hp
-      rcases List.mem_cons.mp hp with rfl | hp
-      · obtain ⟨v, prev, hv, hw, e⟩ := frontier_mem (List.mem_of_find?_eq_some get)
-        rw [e]
-        exact ⟨hw, hold _ hv⟩
-      · exact hold p hp
   unfold route at h
-  obtain ⟨pair, hp, rfl⟩ := Option.map_eq_some_iff.mp h
-  have same : pair.1 = y := by simpa using List.find?_some hp
-  rw [← same]
-  exact all [(x, [])] (fun p hp => by rcases List.mem_singleton.mp hp with rfl; exact rfl) pair
-    (List.mem_of_find?_eq_some hp)
+  obtain ⟨⟨v, prev⟩, get, e⟩ := Option.map_eq_some_iff.mp h
+  cases e
+  have hv := List.find?_some get
+  have hvy : v = y := eq_of_beq hv
+  subst hvy
+  exact saturate_keeps (P := fun a => DependencyBack inv x a.2 a.1)
+    (fun _ _ _ hp arc => ⟨arc, hp⟩) [(x, [])]
+    (fun a ha => by
+      rw [List.mem_singleton] at ha
+      subst ha
+      exact (rfl : x = x))
+    _ (List.mem_of_find?_eq_some get)
 
-end LayoutSearch
-end Kernel.L3
+end Kernel.L3.LayoutSearch
