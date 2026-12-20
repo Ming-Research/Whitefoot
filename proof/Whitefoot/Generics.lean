@@ -1,3 +1,4 @@
+import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Equality
 
@@ -85,7 +86,7 @@ def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : 
   parts.2.reverse.flatten
 
 /-- Follow one position. FN-3 condition 7 rejects repeated bindings.
-An acyclic path visits at most the number of declarations. -/
+Each step on an acyclic path uses a distinct module-qualified key. -/
 def bindingConst : Nat → NameScope → Nat → Option (NameScope × Nat × ConstW)
   | 0, _, _ => none
   | fuel + 1, src, j => do
@@ -123,7 +124,7 @@ def stepSlot (sc : NameScope) (pt : Point) (parent : Site)
   match step with
   | .direct tok c => some (slot tok sc (root, tok) pt c)
   | .binding tok src k =>
-    (bindingConst (declCount sc.p) src k).map fun (owner, atTok, c) =>
+    (bindingConst (L3.FullArguments.bound sc.p) src k).map fun (owner, atTok, c) =>
       slot tok owner (0, atTok) none c
   | .other => none
 

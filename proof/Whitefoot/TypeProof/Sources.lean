@@ -290,14 +290,14 @@ def ForwardedNames (sc : NameScope) (pt : Point) (g : Modules.Generic) : Prop :=
   ∀ n ∈ g.binders, Modules.isTypeId n = false →
     ∃ l, lookup sc (constNameUse n pt default) = .ok (.local l)
 
-/-- Record occurrences distinguish declarations in different files. -/
-def constDeclarations (p : Program) : List (Modules.FileId × Modules.DeclView) :=
-  p.records.flatMap fun (f, v) => v.decls.map (f, ·)
+/-- The same finite cover used by the full argument reader, including
+distinct scopes of a declaration in a shared record. -/
+abbrev constDeclarations := FullArguments.keys
 
 /-- Local FN-3 inputs along the binding paths of a written list. Each
 descent removes the declaration it visits. Siblings may use it again.
 Expands.atom already excludes an ordinary reading of a group. -/
-inductive ConstSourceInputs : NameScope → Point → List (Modules.FileId × Modules.DeclView) →
+inductive ConstSourceInputs : NameScope → Point → List FullArguments.Key →
     List Modules.TyW → Prop where
   | nil {sc pt ds} : ConstSourceInputs sc pt ds []
   | ordinary {sc pt ds it rest} :
@@ -314,7 +314,7 @@ inductive ConstSourceInputs : NameScope → Point → List (Modules.FileId × Mo
       scopeOf sc r b = some src → b.bindsTo = some (target, args) →
       (∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
         lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)) →
-      ds = before ++ (src.f, b) :: after →
+      ds = before ++ FullArguments.key src :: after →
       ConstSourceInputs src none (before ++ after) args → ConstSourceInputs sc pt ds rest →
       ConstSourceInputs sc pt ds ([.name q 0] :: rest)
 
