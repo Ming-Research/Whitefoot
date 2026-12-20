@@ -6,9 +6,9 @@ import Whitefoot.TypeProof.SelectedItems
 /-! # Reports of the written applications in a module -/
 
 namespace Kernel.L3.ApplicationReports
-open Modules (Program Params ModId FileId DeclView Site TyW WTok)
+open Modules (Params ModId FileId DeclView Site TyW WTok)
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
   {f : FileId} {d : DeclView} {sc : NameScope}
 
 /-- Reuse the very typing state whose staged list feeds argumentReports. -/
@@ -71,12 +71,13 @@ theorem introduction_reports (sc : NameScope) : IntroductionReports sc := by
     unfold applicationFaults
     refine List.mem_flatMap.mpr ⟨_, indexed_iff.mpr written,
       List.mem_filterMap.mpr ⟨pre.length, List.mem_range.mpr ?_, ?_⟩⟩
-    · simp
+    · simp only [List.length_append, List.length_cons]
+      omega
     · simp only [List.drop_left, skip, Bool.false_eq_true, ite_false, group]
       exact localFault
   exact ⟨localFault, report, application_mem report⟩
 
-private theorem binding_use_report {root j : Nat} {pt w parent q n r b}
+private theorem binding_use_report {root j : Nat} {pt : Point} {w : TyW} {parent : Site} {q n r b}
     (written : sc.d.constRoots[root]? = some (pt, w, parent)) (pos : 0 < j)
     (hit : w[j]? = some (WTok.name q n))
     (group : groupTarget sc pt parent q = some (.binding r b)) (nonempty : n ≠ 0) :
@@ -108,13 +109,9 @@ theorem binding_uses (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m
 private theorem miss_not_const {u : NameUse} {miss : Miss} {r : Modules.Rejection}
     (h : missRejection u miss = some r) (rule : u.rule ≠ "CONST-1") :
     r.rule ≠ "CONST-1" := by
-  unfold missRejection at h
-  dsimp only at h
-  split at h
-  · contradiction
-  split at h <;> cases h
-  · exact (by decide : "TYPE-6" ≠ "CONST-1")
-  · exact rule
+  cases miss <;> cases tag : (u.rule == "TYPE-6") <;>
+    simp only [missRejection, tag, Bool.false_eq_true, ↓reduceIte] at h <;>
+    cases h <;> first | exact rule | exact (by decide : "TYPE-6" ≠ "CONST-1")
 
 private theorem name_fault_rule {pt s q qs qualifier miss bad}
     (h : bad ∈ fnArgNameFaults sc q pt s qs qualifier miss) : bad.2.rule ≠ "CONST-1" := by
@@ -184,8 +181,10 @@ private theorem calleeReports (cx : TCtx) (pt : Point) (c : Modules.CallW) :
     | (apply failedCallee
        rename_i failed
        first
-       | exact miss_not_const failed (by decide : "TYPE-6" ≠ "CONST-1")
-       | exact miss_not_const failed (by decide : "OP-7" ≠ "CONST-1"))
+       | have hr := miss_not_const failed (by decide : "TYPE-6" ≠ "CONST-1")
+         exact hr
+       | have hr := miss_not_const failed (by decide : "OP-7" ≠ "CONST-1")
+         exact hr)
     | dsimp only
     | split
 
@@ -213,14 +212,16 @@ theorem construction_mismatch (encoding : ArgumentEncoding) {pt : Point}
 
 theorem initializer_refusal (sc : NameScope) (encoding : ArgumentEncoding) :
     InitializerRefusal sc (argumentFaults sc) := by
-  intro cx c member
+  intro c member
   constructor
   · intro bad reported
-    obtain ⟨noneFound, rule⟩ := calleeReports cx none c bad reported
+    obtain ⟨noneFound, rule⟩ := calleeReports (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+      none c bad reported
     refine additional_mem (.inr (.inr (.inr (.inr ?_)))) rule
     unfold initializerArgumentFaults
     refine List.mem_flatMap.mpr ⟨c, member, ?_⟩
-    generalize Id.run ((resolveCallee cx none c).run {}) = pair at noneFound reported ⊢
+    generalize Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+      none c).run {}) = pair at noneFound reported ⊢
     obtain ⟨found, st⟩ := pair
     change found = none at noneFound
     subst found
@@ -299,10 +300,12 @@ theorem binding_entries_of (encoding : ArgumentEncoding) (headers : CallableHead
 
 theorem raw_checks_of (encoding : ArgumentEncoding) (headers : CallableHeaders sc) :
     RawChecks sc (argumentFaults sc) := by
+  dsimp only [RawChecks]
   rintro pt s qs q qualifier items ⟨ordinal, k, a, rest, tail, token, rfl, parsed⟩
-  intro partialArg
   have lift : (∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈
-      rawArgFaults sc pt s q k a rest (sc.d.rawQualifierSites.lookup ordinal)) → partialArg := by
+      rawArgFaults sc pt s q k a rest (sc.d.rawQualifierSites.lookup ordinal)) →
+      ∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈
+        argumentFaults sc := by
     rintro ⟨payload, h⟩
     exact ⟨payload, raw_mem token h (by decide : "FN-3" ≠ "CONST-1")⟩
   cases selected : fnArgTarget sc q pt s qualifier with

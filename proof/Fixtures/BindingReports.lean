@@ -1,7 +1,7 @@
 import Fixtures.Chapter6
-import Whitefoot.TypeProof.Domains
+import Whitefoot.TypeProof.NominalOrigins
 
-/-! # The target of a binding application on incomplete records -/
+/-! # Receiving headers on incomplete records -/
 
 namespace Kernel.Modules.Fixtures.BindingAlias
 
@@ -40,3 +40,46 @@ private def reported (localType : Bool) : Bool :=
 #guard reported true
 
 end Kernel.Modules.Fixtures.BindingAlias
+
+namespace Kernel.Modules.Fixtures.HostHeader
+
+open Kernel.L3
+
+-- An incomplete standard interface can advertise an extra parameter.
+-- The type selected by the alias is still the host's nullary Clock.
+private def clockId := DeclId.host "std::time::Clock"
+
+private def context (advertised : Bool) : NameScope :=
+  let clock : DeclView := {
+    kind := .struct, name := "Clock", isPublic := true, site := ⟨timeFile, 0, 9⟩
+    header := { generics := if advertised then [{ name := "T" }] else [] } }
+  let x : Param := { name := "x", ty := tyN "Clock" [tyP "u8"] }
+  let d := { fnView "f" { params := [x] } [] (cat 20 50) with
+    argumentSites := [((0, 0), { argument := cat 29 38 })] }
+  let p := bundleProgram constructedFile
+    { items := [.aliasItem { name := "Clock", upper := true,
+                              path := stdP ["time", "Clock"], site := cat 0 19 }, .decl d] }
+    [(timeFile, { items := [.decl clock] })]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+#guard [false, true].all fun advertised =>
+  let sc := context advertised
+  let w := tyN "Clock" [tyP "u8"]
+  sc.p.unitModules.contains sc.m &&
+    (moduleDecls sc.p sc.m).contains (sc.f, sc.d) &&
+    (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    sc.d.constRoots[0]? == some (none, w, sc.d.site) &&
+    (elabTy sc none (cat 29 38) w).toOption == some (.named clockId [.int 8 false] []) &&
+    nominalHeader sc clockId == some [] && !fitsNominal sc clockId [.int 8 false]
+
+private def reported (advertised : Bool) : Bool :=
+  let sc := context advertised
+  let bad := nominalRejection (cat 29 38) clockId [] [.int 8 false]
+  typeApplicationFault sc none (cat 29 38) (here "Clock") [tyP "u8"] == some bad &&
+    applicationFaults sc sc.d == [bad] && (argumentFaults sc).contains bad &&
+    (moduleStaged sc.pr sc.l3 sc.p sc.m).contains bad
+
+#guard reported false
+#guard reported true
+
+end Kernel.Modules.Fixtures.HostHeader
