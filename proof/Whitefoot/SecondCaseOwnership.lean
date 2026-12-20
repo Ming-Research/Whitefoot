@@ -29,10 +29,10 @@ theorem provesHoldsOfCover : ProvesHoldsOfCover := by
     | none => simp [hs] at he
     | some state =>
       cases hw : (arrivalRecords r.joinOf r.preds (fromStart (m :: prior)))[prior.length]? with
-      | none => simp [hs, hw] at he
+      | none => simp [hw] at he
       | some w =>
         cases hr : r.readAt w s f m with
-        | none => simp [hs, hw, hr] at he
+        | none => simp [hw, hr] at he
         | some arrival =>
           simp [hs, hw, hr] at he
           obtain ⟨hk, hi, hst, ha'⟩ := he
@@ -68,6 +68,13 @@ private def selections : Bool :=
       | some n => n.evs.head?.toList.all fun e => e.places.all fun p =>
         boundedIn (secondCasePr fn j) p && variantsProved (secondCasePr fn j) p &&
           stepsTyped secondCaseCells b p && !namesPart p
+
+open SecondCaseBody in
+example : localName "%test" = "local%test" := by decide +kernel
+example : secondCaseIndices.all (fun u => u.questions.length == 2) = true := by decide +kernel
+example : (secondCaseStateAt 1 3).isSome = true := by decide +kernel
+example : secondCaseIndices.all (fun u => u.questions.all (secondCasePr u.fn u.node)) = true := by
+  decide +kernel
 
 private theorem selections_ok : selections = true := by decide +kernel
 
