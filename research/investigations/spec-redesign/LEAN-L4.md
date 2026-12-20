@@ -7180,7 +7180,7 @@ The four parts under `OwnProofs/` share the following interface.
    references and their trace records can name, and what the head of a
    nonempty pending queue can affect. They assume neither step's conclusion.
    They add no premise to the program or the machine.
-2. #1070 in `ExitHistory.lean` is to prove `ExitStackOrigins`,
+2. #1070 in `ExitHistory.lean` covers `ExitStackOrigins`,
    `ScopeExitRecords`, `TransferRecords` and `PendingHeadOrigin` from
    reachable executions. The first relates the current frames to the trace,
    the second reads the trace before the exit control, and the third
@@ -7229,23 +7229,64 @@ the body's effect row.
    even when no element covers it. `Transfer.agrees` uses this witness
    with the same store, trace, valuation and root types on both sides.
 
-For `ScopeExitStepAgrees` and `OwedStepAgrees`, #927's trials above change
-the proposed argument. These are proof obligations still to discharge.
+### The origins of references and pending releases (#1070)
 
-1. `reached_shape` already gives a single running strand and known frame
-   points. Use `reaches_invariant` for the extra facts about a realized
-   history. Order distinct activations by allocation, show redirections
-   absent, and track the roots the frames' references can name. A caller
-   cannot refer to a newer activation. Check entry targets, tail argument
-   temporaries, range bases even for empty ranges, and what `lastBind`
-   records for the references the analysis keeps valid. A fact about the
-   current store alone does not determine the last trace binding
-   (`claimBeforeExit`, `claimAtHandoff`). For a transfer show that the
-   write to each reference parameter appends a fresh binding after the old
-   scope ends. Establish the link also after the row, before the control.
-   `StepFrom` gives agreement at the current machine only.
-   Assuming `FramesAgree` at earlier machines would make the proof circular.
-2. At a scope exit use `controlMatches`, `RowEventsAgree` and
+At node 6 of main in `firstAtomic`, the analysis keeps `valueM` valid.
+The machine holds a reference to the shared object's state [EXEC-2,
+SHARE-2]. In [proof run 50581525028](https://github.com/Ming-Research/Whitefoot/actions/runs/50581525028)
+the check of this selection passed and the old accessibility claim reduced
+to false. The architect chose `atomic-state-root` option 1 for the owner.
+The bound admits shared state. Determining whether an object remains live
+takes a separate argument. [Proof run 50583056132](https://github.com/Ming-Research/Whitefoot/actions/runs/50583056132)
+passed with the executed selection unchanged, the corrected bound and
+checks excluding a foreign binding and a newer binding in
+`OwnershipAtomicRealizes.lean`.
+
+The four statements read `Reached`. Each induction starts at
+`Machine.start` and uses `reached_strands` for all strands, including
+those suspended at a join or an atomic header. An earlier machine in the
+execution need not come with the agreement premises of `StepFrom`.
+
+1. `StackOrder.lean` bounds bindings by origin and activation number.
+   A call allocates a newer activation and a start passes only values.
+   The strict bound for entry copies and prepared arguments covers the
+   base even of an empty range. `ExitTrace.lean` tracks the last binding
+   of every stored reference through rows, controls and pending steps.
+   This includes the trace just after a row, before its control.
+2. `ExitRoots.lean` relates each concrete local root of a valid holder
+   to a possible target. The last source capture supplies the root, an
+   atomic binding selects state, and an unbound holder inherits its
+   targets. `ExitLanding.lean` transports this fact through the settled
+   pass, including loop headers. `ExitFrames.lean` keeps it at each
+   caller's resume point and at the successor of a waiting row.
+   A step on another strand cannot install a reference in this frame.
+   Thus the exit's invalidation of holders targeting the ending names
+   excludes those roots from surviving selections. Older callers cannot
+   name bindings of the exiting activation.
+3. A transfer needs a new binding even when the same selection was
+   already held. `TransferRow` in `RowNext.lean` locates the write to
+   each reference parameter and its event at or beyond the old trace
+   length. The prepared argument's strict bound excludes interference
+   by the remaining handoff writes (`claimBeforeExit`, `claimAtHandoff`).
+4. `ExitQueue.lean` reads the exit's release list in order. Displaced
+   values, covered fields, consumed owners and departing bindings are
+   outside the successor's live bindings and valid targets. A proper part
+   still has a whole release of its root behind it. `ExitPending.lean`
+   keeps this classification for every nonempty suffix. Ending handles
+   during release or at the end of an atomic statement can prepend ends
+   of life without receivers. These in turn can prepend whole object
+   releases. This classification requires no equality of release walks
+   as functions.
+5. A context started by a whole statement can return a result no binding
+   receives [WAIT-3]. It has no frames left and queues the result's
+   release followed by retirement of its own activation. A realized
+   transfer takes a jump, so only this return queues a retirement.
+   `PendingHeadOrigin` exposes just the current head and the facts about
+   its tail needed for `ownersLive` and retirement.
+
+### Remaining step proofs (#1071 and #1072)
+
+1. At a scope exit use `controlMatches`, `RowEventsAgree` and
    `SuspendedFramesAgree` at the old valuation. Show that the optional
    `scopeEnd` misses each surviving holder, its recorded targets and range
    base. The point changes within the same function, so root types and the
@@ -7253,45 +7294,7 @@ the proposed argument. These are proof obligations still to discharge.
    `pendingPlaces`. Obtain the successor or backedge's input state from
    the analysis pass even when work is pending and no row can run there.
    Use `EdgeKeepsAgreement` to go from the output state to this input.
-3. Inside `ExitHistory.lean`, recover the queued binding releases from the
-   exit that created them (`nodeReleasesFrom`, `releasesMatch`).
-   Distinguish displaced and covered
-   temporaries, consumed owners protected against reuse, and live bindings
-   leaving scope. Use `event_not_rejected` from [the shared lemmas](#the-shared-lemmas)
-   at the specific occurrence of each move and exit, after its prefix.
-   Show that their roots are outside the successor's live
-   set and valid selections. A release of a proper part still has the
-   owner's final release behind it. Keep these facts for every nonempty
-   suffix in the induction. The tail inherits them, and new entries before
-   it concern objects only.
-4. A successful `pendingStep` takes the head and prepends any new work to
-   the tail. `endHandles` calls `endHandle` with no receiver. Prove that
-   this is the only source of pending ends of life in these runs. Such an
-   end can add a release at an object root, outside the bindings. Block E
-   can therefore account for nested handle ends without assuming that a
-   scope exit's walk matches its type as a function (`ExitsWalkTheirType`).
-
-   Expose only the current head to `Owed.lean`. It is an end of life
-   without a receiver, an object-root release, or a release under a
-   binding of the top frame apart from live values and protected references.
-   For a proper part, give a place of the same root in `pendingPlaces` of
-   the tail. This suffices for the existential check in `ownersLive`.
-   A whole release clears the binding. The new pending list keeps the
-   entire tail, so every other root covered there stays covered. The
-   step proof needs no identity of the original exit or order of its walks.
-
-   The machine now also queues work for a context a whole statement
-   started whose result no binding receives [WAIT-3]. Its return leaves
-   no frame and queues the release of the result's place, then the
-   retirement of the activation (`Pending.drop`). A realized step never
-   takes the machine's `tail` control, since `controlMatches` judges a
-   transfer as a jump, so this return is the only source of a
-   retirement. The head can therefore also be that release, with only
-   the retirement of the strand's own activation behind it, or the
-   retirement with nothing behind it. Both cases have no frame, so the
-   strand's stack agreement holds trivially. `Owed.lean` needs only the
-   identity of the activation the step removes.
-5. Prove the store and trace facts for a consumption and the events that
+2. Prove the store and trace facts for a consumption and the events that
    follow it, preserving the top and suspended frames, including
    `heldWellFormed` and `waitsHeld`. Use `frameAgrees_of_capturesKept` at
    the destination, where `CapturesCarried` transports the top frame's
