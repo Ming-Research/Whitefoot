@@ -264,7 +264,7 @@ private theorem lookup_site (sc : NameScope) (u : NameUse) (s : Site) :
     lookup sc { u with site := s } = lookup sc u := by
   rfl
 
-private theorem group_site (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path) :
+theorem group_site (sc : NameScope) (pt : Point) (s : Site) (q : Modules.Path) :
     groupTarget sc pt s q = groupTarget sc pt default q := by
   unfold groupTarget
   rw [show lookup sc (groupUse q pt s) = lookup sc (groupUse q pt default) from
@@ -510,7 +510,7 @@ section Applications
 variable {sc : NameScope} {pt : Point} {s : Site} {root head : Nat}
   {dom : Modules.Domain} {q : Modules.Path} {items : List TyW}
 
-private theorem taken_count {fuel n : Nat} {ts tail : TyW}
+theorem taken_count {fuel n : Nat} {ts tail : TyW}
     (h : takeItems fuel n ts = some (items, tail)) : items.length = n := by
   induction n generalizing fuel ts items tail with
   | zero =>
@@ -1176,7 +1176,7 @@ private structure Positions (sc : NameScope) (pt : Point) (s : Site) (root tok f
   source : ∀ a j u, SuppliesConst a sc pt s root tok items j u ↔
     Trace sc pt root fuel (writer a) steps[j]? u
   cover : Covered sc pt root fuel xs steps
-  inverse : ∀ w j u, Trace sc pt root fuel w steps[j]? u →
+  inverse : ∀ (w : Writer) (j u : Nat), Trace sc pt root fuel w steps[j]? u →
     ∃ c, xs[j]? = some (.constant c)
 
 -- A source in the first item is independent of the remaining items.
