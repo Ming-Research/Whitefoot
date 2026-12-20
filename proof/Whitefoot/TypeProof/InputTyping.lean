@@ -427,7 +427,7 @@ theorem atomEq {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals ke
     have known : ∀ (q : PlaceW) t r w,
         (Id.run ((placeTy cx pt q false).run {})).1 = some ⟨.owned t, r, w⟩ → Known key t := by
       intro q t r w h
-      have k := (placeKnown (p := q) (writing := false) R L).run {}
+      have k := (placeKnown (pt := pt) (p := q) (writing := false) R L).run {}
       change ((placeTy cx pt q false).run {}).1 = _ at h
       rw [h] at k
       exact k
@@ -1298,9 +1298,9 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
       split
       · rename_i b0 x xpt xsc heq
         by_cases hn : (c.locals.lookup (x, xpt, .block xsc)).isNone = true
-        · simp only [hn, ↓reduceIte, eq_self_iff_true, Bool.false_eq_true]
+        · simp only [hn, ↓reduceIte]
           all_goals cases m <;> rfl
-        · simp only [hn, ↓reduceIte, eq_self_iff_true, Bool.false_eq_true]
+        · simp only [hn, ↓reduceIte, Bool.false_eq_true]
           all_goals rfl
       · rfl
     · refine returnsBind (exprKnown R' hL Ee) ?_
@@ -1317,14 +1317,13 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     have hhi : AtomSrc c.sc.d (some i) hi :=
       (E (.atom hi) (List.mem_cons_of_mem _ List.mem_cons_self)).atoms hi List.mem_cons_self
     refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL.append (KnownLocals.one known_u64)⟩⟩
-    refine Eq.trans (bind_left (forIn_congr_mem fun z hz y => ?_)) ?_
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
-      rcases hz with rfl | rfl
-      · simp only [atomEq R' hL hlo]
-      · simp only [atomEq R' hL hhi]
-    · apply sameBind
-      intro u
-      rfl
+    dsimp only
+    rw [postBind]
+    refine bind_both (forIn_congr_mem fun z hz y => ?_) fun _ => rfl
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
+    rcases hz with rfl | rfl
+    · simp only [atomEq R' hL hlo]
+    · simp only [atomEq R' hL hhi]
   case brk label =>
     refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩
     simp only [jumpEq R']
