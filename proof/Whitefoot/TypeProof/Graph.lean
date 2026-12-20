@@ -187,6 +187,11 @@ private theorem onlyFinal {xs ys : List Staged} (h : Other xs)
     List.filter_eq_nil_iff.mpr fun x hx yes => h x hx (beq_iff_eq.mp yes)
   rw [List.filter_append, empty, List.nil_append, all]
 
+theorem single_unit (hm : m ∈ p.unitModules) : ∀ n ∈ [m], n ∈ p.unitModules := by
+  intro n hn
+  rw [List.mem_singleton.mp hn]
+  exact hm
+
 theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) :
     faults (build pr l3 p [m]) m = (moduleStaged pr l3 p m).filter isFN6 := by
   let facts := args m hm
@@ -194,7 +199,7 @@ theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) 
     apply List.filter_eq_self.mpr
     intro x hx
     obtain ⟨_, _, _, _, _, rep⟩ := report_sound (pr := pr) (l3 := l3) (p := p) (m := m)
-      (fun _ => mem_build) hx
+      (fun _ => mem_build (single_unit hm)) hx
     exact beq_iff_eq.mpr rep.1
   simp only [moduleStaged]
   refine onlyFinal (otherAppend (otherAppend (otherAppend ?_ (otherEmpty facts.2.1)) ?_) ?_) all
@@ -225,11 +230,11 @@ theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) 
 def decision : GraphOps := ⟨build, faults⟩
 
 theorem decides (args : ArgumentsPass pr l3 p) : GraphDecides decision pr l3 p := by
-  refine ⟨fun _ => mem_build, ?_⟩
+  refine ⟨fun _ => mem_build (fun _ h => h), ?_⟩
   intro m hm
-  exact ⟨fun _ => mem_build, module_filter args hm,
-    fun _ _ h he => report_complete (fun _ => mem_build) h he,
-    fun _ hx => report_sound (fun _ => mem_build) hx⟩
+  exact ⟨fun _ => mem_build (single_unit hm), module_filter args hm,
+    fun _ _ h he => report_complete (fun _ => mem_build (single_unit hm)) h he,
+    fun _ hx => report_sound (fun _ => mem_build (single_unit hm)) hx⟩
 
 theorem passes_iff (args : ArgumentsPass pr l3 p) :
     PassesFN6 pr l3 p ↔ ∀ e i, ¬ Invalid pr l3 p e i := by
@@ -237,7 +242,7 @@ theorem passes_iff (args : ArgumentsPass pr l3 p) :
   · intro pass e i bad
     have hm := (dependency_module bad.1).1
     obtain ⟨r, hr, _⟩ := report_complete
-      (es := build pr l3 p [e.scope.m]) (fun _ => mem_build) bad rfl
+      (es := build pr l3 p [e.scope.m]) (fun _ => mem_build (single_unit hm)) bad rfl
     rw [module_filter args hm] at hr
     have hx := List.mem_filter.mp hr
     exact pass _ hm _ hx.1 (beq_iff_eq.mp hx.2)
@@ -245,7 +250,7 @@ theorem passes_iff (args : ArgumentsPass pr l3 p) :
     have mem : x ∈ faults (build pr l3 p [m]) m := by
       rw [module_filter args hm]
       exact List.mem_filter.mpr ⟨hx, beq_iff_eq.mpr eq⟩
-    obtain ⟨_, e, i, _, bad, _⟩ := report_sound (fun _ => mem_build) mem
+    obtain ⟨_, e, i, _, bad, _⟩ := report_sound (fun _ => mem_build (single_unit hm)) mem
     exact legal e i bad
 
 end L3.WrittenGraph
