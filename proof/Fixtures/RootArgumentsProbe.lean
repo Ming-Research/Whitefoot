@@ -93,11 +93,12 @@ questions that `WrittenEvaluation` takes exclude that instance. -/
 
 /-- `struct S<const n: u64> { items: Array<u8, n - 1> }` beside `main`. -/
 private def fieldProgram : Program :=
-  withMain [.decl { kind := .struct, name := "S", generic := true,
-    header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
-    fields := [{ name := "items", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)],
-                 site := cat 16 20 }],
-    site := cat 10 15 }]
+  withMain
+    [.decl { kind := .struct, name := "S", generic := true,
+             header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
+             fields := [{ name := "items", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)],
+                          site := cat 16 20 }],
+             site := cat 10 15 }]
 
 private def fieldScope : Option Kernel.NameScope :=
   ((fieldProgram.view constructedFile).decls.find? (·.name == "S")).map fun d =>
