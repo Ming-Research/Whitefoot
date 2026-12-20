@@ -302,6 +302,47 @@ def nested (inner : TyW) : Program :=
 #guard rejectsBy (nested (tyN "Option" [tyN "T"])) "FN-6"
 #guard accepted (nested (tyN "T"))
 
+-- FN-6 and TYPE-2. The edge A → B supplies A<n> as a type argument.
+-- It contains the caller's const parameter even though it has no type
+-- parameters. Replacing the inner n by 2 makes that argument closed.
+private def constLayout (inner : TyW) : Program :=
+  let n : Generic := { name := "n", kind := "const", ty := tyP "u64" }
+  let arg := cTerm (.name "n")
+  withMain
+    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 34,
+             header := { generics := [n] },
+             fields := [{ name := "b", ty := tyN "B" [arg, tyN "A" [inner]], site := cat 35 48 }] },
+     .decl { kind := .struct, name := "B", generic := true, site := cat 50 77,
+             header := { generics := [n, { name := "T" }] },
+             fields := [{ name := "a", ty := tyN "A" [arg], site := cat 78 86 }] }]
+
+-- The reference walk returns in two steps. The guarded walk records
+-- the excluded field, leaving the semantic rejection to FN-6.
+#guard
+  let p := constLayout (cTerm (.name "n"))
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  let a := Ty.named (.program bundleModule "A") [] [.param 0]
+  let b := Ty.named (.program bundleModule "B") [a] [.param 0]
+  layoutCycles inv a 2 [] a == [[(b, some "b"), (a, some "a")]] &&
+    L3.LayoutSearch.search inv .belowRoot a ==
+      .blocked ⟨a, 0, ⟨b, .ty a, [.program bundleModule "B"]⟩⟩
+
+#eval show IO Unit from do
+  let verdict := runProbe (constLayout (cTerm (.name "n")))
+  let .reject r := verdict
+    | throw (IO.userError s!"expected FN-6 on B<n, A<n>>, got {repr verdict}")
+  unless r.rule == "FN-6" && r.site == cat 35 48 && r.repair.isSome do
+    throw (IO.userError s!"expected FN-6 with a repair at A.b, got {repr r}")
+
+#guard match runProbe (constLayout (cTerm (.num 2))) with
+  | .reject r => r.rule == "TYPE-2" && r.site == cat 35 48 && r.repair.isSome
+  | _ => false
+
+#guard
+  let arg := fun c => EdgeArg.ty (Ty.option (Ty.prelude "Array" [Ty.u8] [c]))
+  !((arg (.op "+" (.param 0) (.lit 1))).admitted 0) &&
+    (arg (.op "+" (.lit 2) (.lit 1))).admitted 0
+
 /-! ## TYPE-8: forms with no place
 
 TYPE-8 (lines 738-744): `Run<T>` is written only as a reference parameter's
