@@ -1091,21 +1091,50 @@ def self_test():
         cold = ("proof-build", "Big CPU", 5000, 19, 0)
         wide = ("proof-build-cached-wide", "Big CPU", 30000, 19, 0)
         event = ("proof-build-cached-wide", "Big CPU", 25000, 20, 0)
+
+        def replay_build_details(samples, budgets, since, every, *filters):
+            with open(samples_path, "w") as handle:
+                json.dump(samples, handle)
+            with open(table_path, "w") as handle:
+                handle.write(budgets)
+            output = subprocess.check_output([sys.executable, "-B", __file__, "replay", "--list",
+                                              "--samples", samples_path, "--from", since, "--every", str(every),
+                                              "--budgets", table_path, *filters], text=True)
+            return [line.strip() for line in output.splitlines()
+                    if line.strip().startswith(("proof-build:", "proof-build-cached-wide:"))]
+
         replay_samples = sample([cold] * 20 + [wide] * 20 + [event], budget=235)
         replay_samples["jobs"]["40"].update(branch="work", attempt=2)
-        with open(samples_path, "w") as handle:
-            json.dump(replay_samples, handle)
         for row, expected in (("", "proof-build-cached-wide: 250.0 s over the rule's 55 s (logged 235 s)"),
                               ("proof-build-cached-wide 300 200 -\n",
                                "proof-build-cached-wide: 250.0 s over its logged 235 s, within the rule's 330 s")):
-            with open(table_path, "w") as handle:
-                handle.write("\n".join(proof_table.lines) + row)
-            output = subprocess.check_output([sys.executable, "-B", __file__, "replay", "--list",
-                                              "--samples", samples_path, "--from", "2026-10-20", "--every", "0",
-                                              "--branch", "work", "--attempt", "2", "--budgets", table_path], text=True)
-            details = [line.strip() for line in output.splitlines()
-                       if line.strip().startswith("proof-build-cached-wide:")]
+            details = replay_build_details(replay_samples, proof_table.text() + row, "2026-10-20", 0,
+                                           "--branch", "work", "--attempt", "2")
             comparisons.append(("replay " + (row or "legacy"), details, [expected]))
+
+        # A disabled cell cannot supply a budget, even with twenty earlier runs.
+        unavailable_cold = proof_table.text().replace("proof-build        60", "proof-build         -")
+        unavailable_wide = proof_table.text() + "proof-build-cached-wide - 200 -\n"
+        for budgets in (unavailable_cold, unavailable_wide):
+            details = replay_build_details(replay_samples, budgets, "2026-10-20", 0)
+            comparisons.append(("replay disabled cell", details, [
+                "proof-build-cached-wide: 250.0 s over its logged 235 s; "
+                "not judgeable: the table has no budget for its CPU model"]))
+
+        # A date with only an alias is inside the period that the actual budget
+        # samples establish. It starts counting only with its own budget row.
+        cold = ("proof-build", "Big CPU", 5000, 17, 0)
+        alias = ("proof-build-cached-wide", "Big CPU", 7000, 18, 0)
+        next_cold = ("proof-build", "Big CPU", 7000, 19, 0)
+        replay_samples = sample([cold] * 20 + [alias, next_cold], budget=60)
+        early = replay_build_details(replay_samples, proof_table.text(), "2026-10-18", 2)
+        ending = "70.0 s over its logged 60 s; not judgeable: 0 earlier runs of its class, 20 needed"
+        comparisons.append(("replay alias-only day", early, [
+            "proof-build-cached-wide: " + ending, "proof-build: " + ending]))
+        independent = replay_build_details(replay_samples, proof_table.text() + "proof-build-cached-wide 60 200 -\n",
+                                           "2026-10-19", 2)
+        comparisons.append(("replay independent wide day", independent, [
+            "proof-build: 70.0 s over the rule's 55 s (logged 60 s)"]))
 
     # A generic alias must be recovered from either kind of budget log line.
     # The label's own row, even if unavailable on this CPU, takes precedence.
