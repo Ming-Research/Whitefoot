@@ -493,8 +493,7 @@ private theorem consume_keep (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) {y : S
     have he : ((resolve a p).foldl (fun s l => s.invalidate c (.consume l)
         "a consumption of a prefix of its path") a).live = a.live :=
       Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-    rw [he]
-    exact h
+    simpa only [AState.recordWrite, he] using h
 
 /-- What an operand's use keeps live. -/
 private theorem leaf_keep (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) {y : String} (h : y ∈ a.live) :
@@ -1447,15 +1446,15 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
           have ho := path_owner hy' hnd' hpt (not_ref_of hpf hnd' hwhole)
           exact .inl (hlive y (.inl (displaces_live hjt ho)))
   | swap p q =>
-    have hpok : accessRejection c a p = none := by
-      cases h : accessRejection c a p with
+    have hpok : swapOperandRejection c a p = none := by
+      cases h : swapOperandRejection c a p with
       | none => rfl
       | some r => simp [evStep, h] at hcl
-    have hqok : accessRejection c a q = none := by
-      cases h : accessRejection c a q with
+    have hqok : swapOperandRejection c a q = none := by
+      cases h : swapOperandRejection c a q with
       | none => rfl
       | some r => simp [evStep, hpok, h] at hcl
-    have hst : (evStep c a (.swap p q)).1 = writeEffect c (writeEffect c a p) q := by
+    have hst : (evStep c a (.swap p q)).1.live = (writeEffect c (writeEffect c a p) q).live := by
       simp [evStep, hpok, hqok]
     rw [hst]
     rcases List.mem_append.mp hsa with h | h
@@ -1466,8 +1465,8 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
       rcases h with rfl | rfl | rfl | rfl
       · cases hk
       · cases hk
-      · exact .inl (mem_write (mem_write (swap_side hinv hok (.inl rfl) hpok hl hnd hy)))
-      · exact .inl (mem_write (mem_write (swap_side hinv hok (.inr rfl) hqok hl hnd hy)))
+      · exact .inl (mem_write (mem_write (swap_side hinv hok (.inl rfl) (swapOperandAccess hpok) hl hnd hy)))
+      · exact .inl (mem_write (mem_write (swap_side hinv hok (.inr rfl) (swapOperandAccess hqok) hl hnd hy)))
   | pop b x =>
     obtain ⟨h1, -, h3⟩ := pop_live c a b x
     obtain ⟨hbok, hx⟩ := h3 hcl

@@ -252,9 +252,9 @@ ParameterHeadExpansions L3 open
 ConstApplicationPositions L3 proved constApplicationPositions
 ConstApplicationReceivers L3 open
 ConstApplicationSources L3 open
-# #1318 TypeProof/Sources.lean. writtenConstsEvaluate_of reads the values
-# CONST-2 gives the names of const arguments; #1551 proves it after #1318.
-ConstNameValues L3 open
+# #1318 TypeProof/Sources.lean states it and writtenConstsEvaluate_of reads
+# it; #1551 TypeProof/ConstNames.lean proves it.
+ConstNameValues L3 proved constNameValues
 InventorySources L3 proved inventorySources
 TypedViewSources L3 open
 WrittenEdges L3 proved writtenEdges
@@ -315,7 +315,8 @@ SuccessfulRootsHold L3 open
 # ModuleVerdictSources.
 RootInstanceChecks L3 open
 # #1318 TypeProof/WrittenConsts.lean: writtenConstsEvaluate_of derives it
-# from ConstApplicationSources and ConstNameValues.
+# from ConstApplicationSources and ConstNameValues; ConstApplicationSources
+# is the open one.
 WrittenConstsEvaluate L3 open
 # #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
@@ -441,6 +442,8 @@ RowEntryHolder L4 proved rowEntryHolder
 # #1517, part 4d. RowEntries.lean checks both uses of #1572's statement.
 RowTailSelections L4 open
 # #1573 proves typing and #1574 proves separation, independently.
+# OwnProofs/RowEntriesTyped.lean proves rowEntriesTyped_of_tails :
+# RowTailSelections → RowEntriesTyped; #1572's statement is its only premise.
 RowEntriesTyped L4 open
 # #1574 OwnProofs/RowEntriesApart.lean: rowEntriesApart_of gives it from
 # RowTailSelections (#1572) and RowBoundaryWitnesses (RowSharingInduction via
@@ -455,8 +458,13 @@ RowEntriesApart L4 open
 # SecondCaseRuns.LoweredWalk.realizes rules out creations and statements.
 # The general derivation from translation and execution remains open
 # (#1225, part 3). See LEAN-L4.md, "Evidence for the state obligations".
-# #1579 must exhibit a selection immediately after the last binding.
+# OwnProofs/RowLastBinding.lean proves RowLastBinding from FramesDistinct,
+# RowSharingInduction and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of).
+# The entry stays open while those premises are.
 RowLastBinding L4 open
+# #1611 proves that the places a source binding records exist at its access
+# (RowFormedPlacesPresent), the third premise of RowLastBinding.rowLastBinding_of.
+RowFormedPlacesPresent L4 open
 # #1580 shows occupancy for every qualifying target of any such selection
 # from the occupancy of each event boundary: RowOccupied.occupied_of_boundary,
 # and RowOccupied.rowBindingOccupied_of_boundaries as the hookup. Its premise is
