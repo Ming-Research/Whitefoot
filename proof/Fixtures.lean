@@ -73,6 +73,7 @@ import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs
 import Fixtures.BindingMemberCycle
+import Fixtures.WrittenArguments
 import Fixtures.TypeInterface
 import Fixtures.BindingApplicationProbes
 import Fixtures.Roots
