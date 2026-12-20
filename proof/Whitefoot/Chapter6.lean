@@ -801,17 +801,21 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
             typeApplicationFault sc pt (d.sitesAt root j site).argument q items
       | _ => none
 
-/-- FN-2 condition 2 at one written nominal whose kinds already agree:
-each type argument admitted by its parameter's bound, judged in the
-writing declaration's bounds by `boundFaults`. -/
+/-- FN-2 condition 2 at one written nominal whose kinds already agree
+with the header condition 1 compares (`typeApplicationFault`): each type
+argument admitted by its parameter's bound, judged in the writing
+declaration's bounds by `boundFaults`. -/
 def typeApplicationBounds (cx : TCtx) (pt : Point) (site : Site)
     (q : Modules.Path) (items : List TyW) : List Rejection :=
   match lookup cx.sc (typeNameUse q pt site), (expandArgs cx.sc pt site items).1 with
   | .ok found, some xs =>
     match namedTy found [] cx.sc with
     | .named id _ _ =>
-      let ps := nominalParams cx.sc q pt
-      if kindsAgree ps xs || (hasRuntimeCapacity id && xs.map XArg.kindOf ++ [.const] == ps.map L3.kindOf) then
+      -- The identity's parameters, whose kinds are `nominalHeader`
+      -- (`L3.nominalHeader_params`), or the written ones without it.
+      let ps := (L3.nominalParamsOf cx.sc id).getD (nominalParams cx.sc q pt)
+      let actual := xs.map XArg.kindOf
+      if actual == ps.map L3.kindOf || (actual ++ [.const] == ps.map L3.kindOf && hasRuntimeCapacity id) then
         boundFaults cx site ps xs
       else []
     | _ => []
