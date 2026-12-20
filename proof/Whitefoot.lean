@@ -166,6 +166,7 @@ import Whitefoot.SecondCaseStatements
 import Whitefoot.SecondCaseProof.Parses
 import Whitefoot.SecondCaseProof.Acceptance
 import Whitefoot.SecondCaseWalk
+import Whitefoot.SecondCaseOwnership
 import Whitefoot.FirstCaseProbe
 import Whitefoot.FirstCaseProof.Tokens
 import Whitefoot.FirstCaseProof.Items
@@ -616,6 +617,8 @@ passes and that removing the requirement loses only the write's bound.
 `SecondCaseWalk.lean` proves safety, exit status and coverage of every
 ready frame for the construct rows, carrying the call results and arrival
 records along the walk.
+`SecondCaseOwnership.lean` proves the bridge from covered arrivals to
+ownership answers and applies chapter 7's statements to a realization.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no
