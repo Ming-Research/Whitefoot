@@ -1874,8 +1874,10 @@ private def expandedNone (sc : Kernel.NameScope) : Bool :=
 #guard
   let sc := initScope (tyN "Option" [tyP "u8"]) [.construct (here "None") [tyN "Empty"] none []]
     [ifaceView "Empty" [] (cat 1 12)]
-  (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
-    stage == .semantic && r.rule == "FN-3" && r.site == cat 50 85 && r.payload.head? == some "condition 3"
+  -- FN-3 judges Empty at token 1. Token 0 belongs to the construction.
+  (Kernel.L3.argumentFaults sc).filter (fun x => x.2.rule == "FN-3") ==
+    [(.semantic, Kernel.condRej "FN-3" 3 (cat 55 74)
+      ["Empty", "the application names no introduction in scope"])]
 #guard
   let args : List TyW := [[.fnArg (here "outer") 1, .fnArg (here "inner") 0], [.const one]]
   let d := constItem "item" (tyP "unit") [.construct (here "Missing") args none []] (cat 1 54)

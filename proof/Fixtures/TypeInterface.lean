@@ -1481,8 +1481,19 @@ private def splitScope (whole : Bool) : NameScope :=
   sc.p.unitModules.contains bundleModule && (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
     entryItem e == entryItem (splitEntry true) &&
     functionHeader sc (.decl bundleModule "helper") == some [.ty] &&
+    (match fnArgTarget sc e.fn none e.site e.qualifier with
+     | .ok target => target.takesArguments sc && target.ordinaryRef == some (.decl bundleModule "helper")
+     | _ => false) &&
     (expandArgs sc none e.site e.targs).1.isSome == whole &&
     (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == (if whole then bad else [])
+
+#guard
+  let sc := splitScope false
+  !SourceRecord.shape sc.d && sc.p.unitModules.all fun m =>
+    (bindingCycleFaults sc.pr sc.l3 sc.p m).isEmpty &&
+    (type6Inventory sc.pr sc.l3 sc.p m).isEmpty &&
+    (moduleDecls sc.p m).all fun (f, d) =>
+      (argumentFaults (NameScope.of sc.pr sc.l3 sc.p m f d)).isEmpty
 
 set_option maxRecDepth 4096 in
 example : Expands (splitScope false) none (cat 30 35) [entryItem (splitEntry false)]
