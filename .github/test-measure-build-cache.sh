@@ -223,15 +223,15 @@ prepare_respects_host_lock() (
     export WHITEFOOT_CHECK_LOCK_DIR=$workflow/host.lock
     export MEASURE_CACHE_ROOT=$workflow/cache MEASURE_TEST_COMMIT=$one
     export RUNNER_TEMP=$workflow/tmp SCRATCH=$workflow/scratch
-    export MEASURE=cache-test ARGUMENTS= PIECES= MEASURE_INPUTS=inputs
-    mkdir -p "$RUNNER_TEMP/base" "$RUNNER_TEMP/twin" "$workflow/candidate/measure" "$workflow/inputs"
-    ln -s "$here/.." "$workflow/inputs/harness"
+    export MEASURE=cache-test ARGUMENTS= PIECES= MEASURE_GUARD="$here/../ci/measure-lock.py"
+    mkdir -p "$RUNNER_TEMP/base" "$RUNNER_TEMP/twin" "$workflow/candidate/measure"
+    ln -s "$here/.." "$workflow/harness"
     cat > "$workflow/candidate/measure/cache-test" <<'MEASUREMENT'
 set -eu
 case "$MEASURE_PHASE" in
     pieces) printf 'cache\n' > "$MEASURE_ROWS" ;;
     prepare)
-        . "$MEASURE_CANDIDATE/../$MEASURE_INPUTS/harness/.github/measure-build-cache.sh"
+        . "$MEASURE_CANDIDATE/../harness/.github/measure-build-cache.sh"
         measure_tree "$MEASURE_TEST_COMMIT"
         ;;
 esac

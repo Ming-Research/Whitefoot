@@ -419,6 +419,8 @@ user before taking the lock. Keep the transition file in place so that
 guards and operators always lock the same inode. A measurement reservation
 can outlive its recorded PID. Before removing it manually, confirm that its
 writers have exited and that the directory still belongs to that reservation.
+The measurement lock is a symbolic link to `${lock}.measure/active`; remove
+the confirmed link itself. The guard checks and cleans up the detached record.
 
 The architect is authorized to handle slow checks, timeouts and budget
 changes under these rules. Examine what the change adds to the stage, the

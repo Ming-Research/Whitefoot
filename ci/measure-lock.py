@@ -2,14 +2,13 @@
 """Reserve the check lock while a measurement phase uses shared files.
 
 The legacy lock name excludes ordinary checks, including older revisions.
+A symlink occupies that name while the reservation is stored privately.
 The transition lock serializes changes to that name by measurement guards.
 Only the kernel cgroup records whether the phase can still have writers.
 """
 
 from contextlib import contextmanager
-import ctypes
 from dataclasses import dataclass
-import errno
 import fcntl
 import json
 import os
@@ -168,6 +167,12 @@ class Snapshot:
     record: dict
 
 
+@dataclass(frozen=True)
+class Published:
+    link_identity: str
+    reservation: Snapshot
+
+
 def read_record_file(directory, name):
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     with os.fdopen(fd) as file:
@@ -177,12 +182,12 @@ def read_record_file(directory, name):
         return file.read()
 
 
-def read_reservation(lock):
+def read_reservation(path):
     try:
-        identity = directory_identity(lock, private=True)
+        identity = directory_identity(path, private=True)
     except FileNotFoundError:
         return None
-    directory = os.open(lock, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         if file_identity(os.fstat(directory)) != identity:
             raise Refusal("lock directory was replaced during inspection")
@@ -208,9 +213,38 @@ def read_reservation(lock):
         raise Refusal("legacy PID and measurement record disagree")
     if record["lock_identity"] != identity:
         raise Refusal("measurement reservation directory was replaced")
-    if directory_identity(lock, private=True) != identity:
+    if directory_identity(path, private=True) != identity:
         raise Refusal("lock directory was replaced during inspection")
     return Snapshot(identity, (marker, pid, command), record)
+
+
+def state_directory(lock):
+    return lock.with_name(lock.name + ".measure")
+
+
+def lock_target(state):
+    return Path(state.name) / "active"
+
+
+def read_lock(lock, state):
+    try:
+        info = lock.lstat()
+    except FileNotFoundError:
+        return None
+    if stat.S_ISDIR(info.st_mode):
+        raise Refusal("no measurement marker (ordinary check or unsupported reservation)")
+    if not stat.S_ISLNK(info.st_mode) or info.st_uid != os.getuid():
+        raise Refusal("host lock is not a measurement link of this user")
+    if os.readlink(lock) != str(lock_target(state)):
+        raise Refusal("host lock points outside its measurement reservation")
+    directory_identity(state, private=True)
+    reservation = read_reservation(state / "active")
+    if reservation is None:
+        raise Refusal("measurement lock has no reservation directory")
+    identity = file_identity(info)
+    if file_identity(lock.lstat()) != identity:
+        raise Refusal("measurement link was replaced during inspection")
+    return Published(identity, reservation)
 
 
 def log(event, lock, record=None, **details):
@@ -220,26 +254,17 @@ def log(event, lock, record=None, **details):
     print(f"measure-lock: {event} {lock} {json.dumps(details, sort_keys=True)}", file=sys.stderr, flush=True)
 
 
-def move_to_vacant(source, target):
-    # POSIX rename can replace a legacy check's empty, just-created directory.
-    # Linux RENAME_NOREPLACE makes that mkdir and publication one arbitration.
+def publish(lock, state):
+    # A symlink and a legacy mkdir arbitrate on the same pathname.
     try:
-        rename = ctypes.CDLL(None, use_errno=True).renameat2
-    except AttributeError as error:
-        raise Refusal("atomic no-replace publication is unavailable") from error
-    rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
-    rename.restype = ctypes.c_int
-    at_fdcwd, rename_noreplace = -100, 1
-    if rename(at_fdcwd, os.fsencode(source), at_fdcwd, os.fsencode(target), rename_noreplace):
-        code = ctypes.get_errno()
-        if code == errno.EEXIST:
-            raise Refusal(f"another check acquired {target}")
-        raise OSError(code, os.strerror(code), target)
+        lock.symlink_to(lock_target(state))
+    except FileExistsError as error:
+        raise Refusal(f"another check acquired {lock}") from error
 
 
 @contextmanager
 def transitions(lock):
-    state = lock.with_name(lock.name + ".measure")
+    state = state_directory(lock)
     state.mkdir(0o700, exist_ok=True)
     directory_identity(state, private=True)
     fd = os.open(state / "transition", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
@@ -251,51 +276,54 @@ def transitions(lock):
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise TransitionBusy("another guard is changing the reservation") from error
-        pending = state / "pending"
-        try:
-            directory_identity(pending, private=True)
-        except FileNotFoundError:
-            pass
-        else:
-            shutil.rmtree(pending)
-        for retired in state.glob("retired-*"):
-            remove_retired(lock, retired)
+        for name in ("pending", "retired"):
+            path = state / name
+            try:
+                directory_identity(path, private=True)
+            except FileNotFoundError:
+                continue
+            shutil.rmtree(path)
         yield state
     finally:
         os.close(fd)
 
 
-def remove_retired(lock, retired):
-    identity = retired.name.removeprefix("retired-")
-    if directory_identity(retired, private=True) != identity:
-        # A removal outside the transition lock may have raced with rename.
-        # Keep the other owner's directory even if the name is now occupied.
-        try:
-            move_to_vacant(retired, lock)
-        except (Refusal, OSError) as error:
-            raise Refusal(f"replacement lock preserved at {retired}: {error}") from error
-        raise Refusal("a replacement lock was restored without deletion")
+def retire_record(state):
+    retired = state / "retired"
+    (state / "active").rename(retired)
     shutil.rmtree(retired)
 
 
 def retire(lock, state, snapshot):
-    if read_reservation(lock) != snapshot:
-        raise Refusal("lock directory or record was replaced before retirement")
-    retired = state / f"retired-{snapshot.identity}"
-    move_to_vacant(lock, retired)
-    remove_retired(lock, retired)
+    if read_lock(lock, state) != snapshot:
+        raise Refusal("measurement link or record was replaced before retirement")
+    try:
+        # Even an empty directory from a legacy mkdir cannot be unlinked.
+        lock.unlink()
+    except (FileNotFoundError, IsADirectoryError) as error:
+        raise Refusal("measurement link was removed or replaced before unlink") from error
+    retire_record(state)
 
 
 def reserve(lock, record, command):
     with transitions(lock) as state:
         check_launcher(record)
-        snapshot = read_reservation(lock)
-        if snapshot is not None:
-            old = snapshot.record
+        published = read_lock(lock, state)
+        active = state / "active"
+        # A stop on either side of publication can leave a complete record
+        # without its link. Verify its scope before discarding it as well.
+        reservation = published.reservation if published else read_reservation(active)
+        if reservation is not None:
+            old = reservation.record
             try:
                 evidence = drained(old)
                 owner_exited(old)
-                retire(lock, state, snapshot)
+                if published:
+                    retire(lock, state, published)
+                else:
+                    if read_reservation(active) != reservation:
+                        raise Refusal("detached measurement record was replaced")
+                    retire_record(state)
             except (Refusal, OSError, ValueError) as error:
                 log("retained", lock, old, reason=str(error))
                 raise
@@ -307,8 +335,9 @@ def reserve(lock, record, command):
         (pending / "pid").write_text(f"{record['pid']}\n")
         (pending / "command").write_text(f"measurement {record['phase']}: {shlex.join(command)}\n")
         (pending / RECORD).write_text(json.dumps(record, sort_keys=True) + "\n")
+        pending.rename(active)
         check_launcher(record)
-        move_to_vacant(pending, lock)
+        publish(lock, state)
         log("acquired", lock, record)
 
 
@@ -340,21 +369,22 @@ def launch(token, owner, owner_start, phase, command):
 
 def run(lock, mode, phase, command):
     # Diagnose a legacy or damaged lock even on a host without a user manager.
-    read_reservation(lock)
+    read_lock(lock, state_directory(lock))
     token = uuid.uuid4().hex
     owner = os.getpid()
     _, owner_start = process_identity(owner)
     status = launch(token, owner, owner_start, phase, command)
-    snapshot = read_reservation(lock)
-    if snapshot is None or snapshot.record["id"] != token:
+    snapshot = read_lock(lock, state_directory(lock))
+    if snapshot is None or snapshot.reservation.record["id"] != token:
         raise Refusal(f"scope setup or reservation failed for {phase} (exit {status})")
+    record = snapshot.reservation.record
     try:
         with transitions(lock) as state:
-            evidence = drained(snapshot.record)
+            evidence = drained(record)
             retire(lock, state, snapshot)
-            log("released", lock, snapshot.record, evidence=evidence)
+            log("released", lock, record, evidence=evidence)
     except (Refusal, OSError, ValueError) as error:
-        log("retained", lock, snapshot.record, reason=str(error))
+        log("retained", lock, record, reason=str(error))
         if status == 0 and mode != "cleanup" and not isinstance(error, TransitionBusy):
             return BUSY
     return 128 - status if status < 0 else status

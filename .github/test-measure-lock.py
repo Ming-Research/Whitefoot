@@ -113,13 +113,15 @@ class ReservationTests(unittest.TestCase):
     def workflow(self, wrapper):
         # Use the workflow's actual step commands and the actual harness. Only
         # the measured payload is small enough to run under the process test.
-        inputs = self.root / "inputs"
-        source = inputs / "source"
-        source.mkdir(parents=True)
-        (inputs / "harness").symlink_to(ROOT)
+        source = self.root / "remote"
+        source.mkdir()
         (self.root / "tmp").mkdir()
         scratch = self.root / "whitefoot-measure-first"
         (source / "measure").mkdir()
+        for filename in ("ci/measure.py", ".github/stage-measurement-details.sh"):
+            path = source / filename
+            path.parent.mkdir()
+            shutil.copyfile(ROOT / filename, path)
         (source / "tracked").write_text("original checkout\n")
         (source / "measure/fixture").write_text('''set -eu
 case "$MEASURE_PHASE" in
@@ -130,10 +132,14 @@ esac
         for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Fixture", "-c", "user.email=ci@example.com",
                                                  "commit", "-qm", "fixture"]):
             self.assert_status(self.invoke("git", *args, cwd=source), 0)
+        base = self.invoke("git", "rev-parse", "HEAD", cwd=source).stdout.strip()
+        self.assert_status(self.invoke("git", "rm", "ci/measure.py", cwd=source), 0)
+        self.assert_status(self.invoke("git", "-c", "user.name=Fixture", "-c", "user.email=ci@example.com",
+                                       "commit", "-qm", "candidate without harness", cwd=source), 0)
         revision = self.invoke("git", "rev-parse", "HEAD", cwd=source).stdout.strip()
-        self.env.update(BASE=revision, COMMIT=revision, RUNNER_TEMP=str(self.root / "tmp"),
+        self.env.update(BASE=base, COMMIT=revision, RUNNER_TEMP=str(self.root / "tmp"),
                         SCRATCH_ROOT=str(self.root), SCRATCH=str(scratch), GITHUB_ENV=str(self.root / "github.env"),
-                        MEASURE_INPUTS=inputs.name,
+                        MEASURE_GUARD=str(GUARD), MEASURE_REPOSITORY=str(source), GITHUB_WORKFLOW_SHA=base,
                         MEASURE="fixture", ARGUMENTS="", PIECES="", FIRST="1", ROUNDS="1", TEST_WRAPPER=str(wrapper))
         setup = step("Make the checkouts of the base and the scratch directory")
         cleanup = step("Take the checkouts of the base and the scratch directory away")
@@ -161,8 +167,9 @@ esac
     def check_surviving_writer(self, wrapper, *, check_bad_records):
         candidate, scratch, setup, cleanup, prepare = self.workflow(wrapper)
         base = self.root / "tmp/base"
-        checkout = step("Stage the candidate checkout")
-        targets = (candidate / "late", base / "late", scratch / "late", self.root / "cache-entry/late")
+        harness = self.root / "harness"
+        targets = (candidate / "late", base / "late", scratch / "late", harness / "late",
+                   self.root / "cache-entry/late")
         targets[-1].parent.mkdir()
         (targets[-1].parent / "in-progress").touch()
         with tempfile.TemporaryFile() as log, subprocess.Popen(
@@ -186,11 +193,10 @@ esac
                 # reservation. The child can write after both attempts finish.
                 next_env = self.env | {"GITHUB_RUN_ID": "next", "RUNNER_NAME": "second"}
                 self.assert_status(self.invoke("bash", "-c", prepare, env=next_env), 75, "live processes")
-                self.assert_status(self.invoke("bash", "-c", checkout), 75, "live processes")
                 self.assert_status(self.invoke("bash", "-c", setup), 75, "live processes")
                 self.assert_status(self.invoke("bash", "-c", cleanup), 0, "deferred cleanup")
                 self.assertTrue((candidate / "tracked").is_file())
-                self.assertFalse((self.root / "inputs/source").exists())
+                self.assertTrue((harness / "ci/measure.py").is_file())
                 self.assertEqual(self.files(), snapshot)
                 self.assertTrue((targets[-1].parent / "in-progress").is_file())
                 self.assertFalse((scratch / "prepared").exists())
@@ -205,7 +211,7 @@ esac
                 for path in targets:
                     self.assertEqual(path.read_text(), "late write")
                 if check_bad_records:
-                    self.check_changed_records(old)
+                    self.check_changed_records(old, wrapper)
                 recovered = self.invoke("bash", "-c", prepare, env=next_env)
                 self.assert_status(recovered, 0, "recovered")
                 self.assertIn(old["id"], recovered.stdout)
@@ -219,14 +225,14 @@ esac
                     self.assert_status(self.invoke("git", "-C", str(candidate), "worktree", "lock",
                                                    "--reason", "initializing", str(path)), 0)
                 shutil.rmtree(twin)
-                self.assert_status(self.invoke("bash", "-c", checkout), 0)
-                self.assertFalse(candidate.exists())
-                self.assertFalse(base.exists())
                 self.assert_status(self.invoke("bash", "-c", setup), 0)
                 self.assertTrue((base / "tracked").is_file())
                 self.assertTrue((twin / "tracked").is_file())
+                self.assertFalse((candidate / "late").exists())
+                self.assertFalse((harness / "late").exists())
                 self.assert_status(self.invoke("bash", "-c", cleanup), 0)
                 self.assertFalse(scratch.exists())
+                self.assertFalse(harness.exists())
             finally:
                 if process.poll() is None:
                     process.kill()
@@ -239,7 +245,7 @@ esac
                 if sys.exc_info()[0] is not None:
                     sys.stderr.write(log.read().decode(errors="replace"))
 
-    def check_changed_records(self, original):
+    def check_changed_records(self, original, wrapper):
         marker = self.lock / "measurement.json"
         pid = self.lock / "pid"
         text = marker.read_text()
@@ -251,34 +257,50 @@ esac
         marker.write_text(json.dumps(original | {"scope": original["scope"] | {"parent": "0:0"}}))
         self.refuse_marker("cgroup parent was replaced")
         marker.write_text(text)
-        saved = self.root / "original.lock"
-        self.lock.rename(saved)
-        shutil.copytree(saved, self.lock)
-        self.refuse_marker("reservation directory was replaced")
-        shutil.rmtree(self.lock)
-        saved.rename(self.lock)
-
         guard = load_guard()
-        snapshot = guard.read_reservation(self.lock)
-        original_move = guard.move_to_vacant
+        state = guard.state_directory(self.lock)
+        active = state / "active"
+        saved = state / "original"
+        active.rename(saved)
+        shutil.copytree(saved, active)
+        self.refuse_marker("reservation directory was replaced")
+        shutil.rmtree(active)
+        saved.rename(active)
 
-        def replace_before_move(source, destination):
-            if source == self.lock:
-                source.rename(saved)
-                source.mkdir(0o700)
-                (source / "pid").write_text("successor\n")
-            original_move(source, destination)
+        snapshot = guard.read_lock(self.lock, state)
+        original_unlink = Path.unlink
+        with ExitStack() as children:
+            def replace_before_unlink(path):
+                self.assertEqual(path, self.lock)
+                original_unlink(path)
+                legacy = children.enter_context(subprocess.Popen(
+                    ["perl", str(wrapper), "compiler/build", *PYTHON, "-c",
+                     "import os, sys; open('legacy.ready', 'w').write(str(os.getpid())); sys.stdin.buffer.read(1)"],
+                    cwd=self.root, env=self.env, stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                ))
+                children.callback(legacy.stdin.close)
+                self.ready(self.root / "legacy.ready", legacy)
+                self.assertEqual((path / "pid").read_text().strip(), str(legacy.pid))
+                original_unlink(path)
 
-        with guard.transitions(self.lock) as state, patch.object(guard, "move_to_vacant", replace_before_move):
-            with self.assertRaisesRegex(guard.Refusal, "restored without deletion"):
-                guard.retire(self.lock, state, snapshot)
-        self.assertEqual((self.lock / "pid").read_text(), "successor\n")
-        shutil.rmtree(self.lock)
-        saved.rename(self.lock)
+            with guard.transitions(self.lock), patch.object(Path, "unlink", replace_before_unlink):
+                with self.assertRaisesRegex(guard.Refusal, "replaced before unlink"):
+                    guard.retire(self.lock, state, snapshot)
+            self.assertFalse(self.lock.is_symlink())
+            self.assert_status(self.invoke("perl", str(wrapper), "compiler/build", "true"), 75)
+            self.assertEqual(guard.read_reservation(active), snapshot.reservation)
+        self.assertFalse(self.lock.exists())
 
     def test_ambiguous_reservations_and_missing_scope(self):
         self.lock.mkdir(0o700)
         self.refuse_marker("no measurement marker")
+        self.lock.rmdir()
+        guard = load_guard()
+        state = guard.state_directory(self.lock)
+        (state / "active").mkdir(0o700, parents=True)
+        state.chmod(0o700)
+        guard.publish(self.lock, state)
         marker = self.lock / "measurement.json"
         marker.write_text("{")
         (self.lock / "pid").write_text("1\n")
@@ -288,7 +310,8 @@ esac
             marker.chmod(0)
             self.refuse_marker("reservation file" if os.getuid() == 0 else "Permission denied")
             self.assertEqual(unreadable.read(), b"{")
-        shutil.rmtree(self.lock)
+        self.lock.unlink()
+        shutil.rmtree(state)
 
         # Inject both a scope launch failure and a launch that leaves its
         # command outside the scope. Other tests use the real user manager.
@@ -305,6 +328,64 @@ esac
             self.assert_status(self.guard("touch", "unexpected-write", env=env), 75, diagnostic)
             self.assertFalse(self.lock.exists())
             self.assertFalse((self.root / "unexpected-write").exists())
+
+    def test_interrupted_checkout_reuses_one_repository(self):
+        wrapper = ROOT / ".github/run-check.pl"
+        candidate, _, setup, _, _ = self.workflow(wrapper)
+        fifo = self.root / "checkout-fifo"
+        os.mkfifo(fifo)
+        gate = os.open(fifo, os.O_RDWR | os.O_CLOEXEC)
+        self.addCleanup(os.close, gate)
+        helper = self.root / "checkout-writer.py"
+        helper.write_text(WRITER + "\nraise SystemExit(42)\n")
+        leftover = candidate / ".git/index.lock"
+        hook = candidate / ".git/hooks/post-checkout"
+        hook.write_text('#!/bin/sh\nexec python3 -IB "$CHECKOUT_WRITER" "$CHECKOUT_LEFTOVER" < "$CHECKOUT_FIFO"\n')
+        hook.chmod(0o700)
+        env = self.env | {"CHECKOUT_WRITER": str(helper), "CHECKOUT_LEFTOVER": str(leftover),
+                          "CHECKOUT_FIFO": str(fifo)}
+        guard = load_guard()
+        with tempfile.TemporaryFile() as log, subprocess.Popen(
+            ["bash", "-c", setup], cwd=self.root, env=env, stdout=log, stderr=subprocess.STDOUT,
+        ) as process:
+            writer = None
+            try:
+                writer = self.ready(self.root / "writer.ready", process)
+                old = json.loads((self.lock / "measurement.json").read_text())
+                self.assertEqual(old["phase"], "setup")
+                process.kill()
+                process.wait(timeout=5)
+                self.assert_status(self.invoke("bash", "-c", setup), 75, "live processes")
+                self.assertFalse(leftover.exists())
+                os.write(gate, b"x")
+                for _ in range(200):
+                    try:
+                        guard.drained(old)
+                    except guard.Refusal as error:
+                        self.assertIn("live processes", str(error))
+                        time.sleep(0.02)
+                    else:
+                        break
+                else:
+                    self.fail("the interrupted checkout scope did not drain")
+                writer = None
+                self.assertEqual(leftover.read_text(), "late write")
+                recovered = self.invoke("bash", "-c", setup)
+                self.assert_status(recovered, 0, "recovered")
+                self.assertIn(old["id"], recovered.stdout)
+                self.assertCountEqual(self.root.glob("*/.git"), (self.root / "remote/.git", candidate / ".git"))
+                self.assertFalse(leftover.exists())
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                if writer is not None:
+                    try:
+                        stop(writer)
+                    except ProcessLookupError:
+                        pass
+                log.seek(0)
+                if sys.exc_info()[0] is not None:
+                    sys.stderr.write(log.read().decode(errors="replace"))
 
     def test_competing_fresh_guards(self):
         payload = "import sys; open('entered-' + sys.argv[1], 'x').close(); sys.stdin.buffer.read(1)"
@@ -385,7 +466,7 @@ with guard['transitions'](Path(sys.argv[2])) as state:
         stopped = self.invoke(*PYTHON, "-c", pending_script, str(GUARD), str(self.lock))
         self.assert_status(stopped, -signal.SIGKILL)
         self.assert_status(self.guard("true"), 0, "released")
-        state = self.lock.with_name(self.lock.name + ".measure")
+        state = guard.state_directory(self.lock)
         self.assertFalse((state / "pending").exists())
 
         # The legacy mkdir wins even when it has not yet published its PID.
@@ -395,7 +476,7 @@ with guard['transitions'](Path(sys.argv[2])) as state:
             self.lock.mkdir(0o700)
             inode = self.lock.stat().st_ino
             with self.assertRaisesRegex(guard.Refusal, "another check acquired"):
-                guard.move_to_vacant(pending, self.lock)
+                guard.publish(self.lock, state)
             self.assertEqual(self.lock.stat().st_ino, inode)
             self.assertEqual(list(self.lock.iterdir()), [])
             self.assert_status(self.guard("true"), 75, "no measurement marker")
@@ -404,12 +485,15 @@ with guard['transitions'](Path(sys.argv[2])) as state:
         self.assert_status(self.guard("true"), 0, "released")
 
     def test_interrupted_retirement_preserves_successor(self):
+        guard = load_guard()
+        state_dir = guard.state_directory(self.lock)
         entered = "import os, sys; open('ready', 'w').write(str(os.getpid())); sys.stdin.buffer.read(1)"
         with tempfile.TemporaryFile() as log, subprocess.Popen(
             [*PYTHON, str(GUARD), "run", "prepare", *PYTHON, "-c", entered], env=self.env, cwd=self.root,
             stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
         ) as process:
             pid = self.ready(self.root / "ready", process)
+            published = guard.read_lock(self.lock, state_dir)
             fd = os.pidfd_open(pid)
             try:
                 process.kill()
@@ -425,25 +509,22 @@ from pathlib import Path
 guard = runpy.run_path(sys.argv[1])
 lock = Path(sys.argv[2])
 with guard['transitions'](lock) as state:
-    old = guard['read_reservation'](lock)
-    guard['drained'](old.record)
-    guard['owner_exited'](old.record)
+    old = guard['read_lock'](lock, state)
+    guard['drained'](old.reservation.record)
+    guard['owner_exited'](old.reservation.record)
     shutil.rmtree = lambda path: os.kill(os.getpid(), signal.SIGKILL)
     guard['retire'](lock, state, old)
 """
         self.assert_status(self.invoke(*PYTHON, "-c", cut, str(GUARD), str(self.lock)), -signal.SIGKILL)
-        state_dir = self.lock.with_name(self.lock.name + ".measure")
-        (retired,) = state_dir.glob("retired-*")
+        retired = state_dir / "retired"
         self.assertTrue(retired.is_dir())
         self.assertFalse(self.lock.exists())
-        guard = load_guard()
-        old = guard.read_reservation(retired)
         with guard.transitions(self.lock) as state:
             self.lock.mkdir(0o700)
             (self.lock / "pid").write_text("successor\n")
             before = self.files()
             with self.assertRaisesRegex(guard.Refusal, "no measurement marker"):
-                guard.retire(self.lock, state, old)
+                guard.retire(self.lock, state, published)
             self.assertEqual(self.files(), before)
         self.assertFalse(retired.exists())
         shutil.rmtree(self.lock)
