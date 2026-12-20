@@ -7762,9 +7762,9 @@ private def reslicePageCover : Lowered :=
     let val := valOf vals frame.act
     let len := fun store name => lenOf cells val store frame.act (via name)
     let slot := (Place.binding frame.act "p").below [Layout.slots, 0]
-    return (len m.store "r", len out "r", len out "z", out.get? slot == some (.owned (u 7)))
+    return (len m.store "r", len out "r", len out "z", wordAt out slot)
   expectEq "both captures retain their length through the initialized element write"
-    visits [(some 2, some 2, some 1, true), (some 1, some 1, some 1, true)]
+    visits [(some 2, some 2, some 1, some 7), (some 1, some 1, some 1, some 7)]
   let run := checkRun L
   expectEq "the re-slice of either capture is accepted and realizes the row"
     (premisesBesideAcceptance L, factsHoldAt L (fun _ => true), rejectionsOf L, run.findings, run.exit)
