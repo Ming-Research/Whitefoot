@@ -149,13 +149,13 @@ example : L3.Declarations (Inventory.ofProgram fixtureParams l3Fixture (raw (sig
       L3.scoped_named.mpr ⟨by simpa using h, by simp⟩
     have param : L3.Applied inv (.param 0) := by
       simp [L3.Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
-    have scoped : L3.Scoped 1 0 (.param 0) := by
+    have paramScope : L3.Scoped 1 0 (.param 0) := by
       simp [L3.Scoped, Ty.paramsIn, Ty.withArgs]
     simp only [growRow, Decl.allFields, List.flatMap_nil, List.append_nil,
       List.mem_cons, List.not_mem_nil, or_false] at hf
     rcases hf with rfl | rfl | rfl
-    · exact ⟨app _ (app _ param), scope _ (scope _ scoped)⟩
-    · exact ⟨param, scoped⟩
+    · exact ⟨app _ (app _ param), scope _ (scope _ paramScope)⟩
+    · exact ⟨param, paramScope⟩
     · simp [L3.Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, L3.Scoped, Ty.paramsIn]
   refine ⟨⟨[(rootMod, "Grow", growRow)], rows⟩, ⟨?_, ?_⟩, ?_, fields⟩
   · change (inv.decls.map Prod.fst).Nodup
