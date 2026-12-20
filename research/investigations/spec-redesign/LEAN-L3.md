@@ -4404,6 +4404,129 @@ induction in `ScopeTypes.lean` and gives it the supplied results at
 their uses. `ScopeTypeSources` derives them from `RowsInDomain`, and the
 new proof from `ExternalResults` with the walk's prefix property.
 
+### Whole constant reads and evaluated types (#1552)
+
+The question was whether the type of a constant with a closed arithmetic
+argument agrees with its value at a call and at a root. The guards in
+`proof/Fixtures/RootValuesProbe.lean` check the source grammar separately
+from the hand-built chapter 6 records. They exercise the judgments below
+without establishing every premise of `SuccessfulEntry`.
+
+```wf
+struct Marker<const n: u64> { size: u8; }
+const item: Marker<2 + 2> = Marker<2 + 2>(size: 1_u8);
+fn inspect(v: Marker<4>) -> r: unit pure { return unit; }
+```
+
+With `inspect(v: item);`,
+[`proof` run 50582461735](https://github.com/Ming-Research/Whitefoot/actions/runs/50582461735)
+at `3b560f777` reproduced TYPE-5 condition 4 at `item` in both
+`checkArgs` and the program verdict. The expected argument was 4 and
+the actual one was the sum. Changing both occurrences in the constant to
+4 passed and changing both to 5 gave the expected rejection. In a body
+with `let x = item;` the sum survived in the binding and in `valueTypes`.
+The empty substitution of `AtInstance` already yielded 4. The connection
+to `TypeRoot` is `valueType_iff` and the definition in `TypeProof/Sources.lean`.
+
+With a generic `inspect<const k: u64>(v: Marker<k>)` and
+`inspect::<2 + 2>(v: item);`,
+[`proof` run 50584370307](https://github.com/Ming-Research/Whitefoot/actions/runs/50584370307)
+at `0f9d9c966` showed the reverse mismatch when the constant used 4.
+The call with the sum on both sides passed.
+[`proof` run 50585031231](https://github.com/Ming-Research/Whitefoot/actions/runs/50585031231)
+at `44b2dab2a` isolated the comparison by passing the pair from
+`sourceSig` and `atomTy` to `expect`. Evaluating the actual alone
+reproduced the mismatch. Evaluating both sides gave no diagnostic.
+These probes included a failing acceptance guard to expose the discrepancy.
+
+Under CONST-1, CONST-2, FN-2 and TYPE-5, `placeTy` now takes the empty
+substitution when reading a named constant. Its declaration retains the
+written term. A substituted parameter can also supply a closed operation,
+so `expect` evaluates both sides before comparing the mode and type.
+The permanent guards failed on the two calls and the unannotated binding
+in [run 50585959842](https://github.com/Ming-Research/Whitefoot/actions/runs/50585959842)
+at `96a820259` and passed in
+[run 50587133235](https://github.com/Ming-Research/Whitefoot/actions/runs/50587133235)
+at `2c1e5d776`. Both controls with unequal capacities still report
+condition 4 with the two types in order. The comparison still separates
+`n * 2` from `2 * n`, `n + 0` from `n` and `4 / 0` from `4`.
+
+**The proof.** `rootValuesConcrete_of` in `TypeProof/RootValues.lean`
+derives `RootValuesConcrete` from `ConstsTraced`, `BoundaryConstsQuiet`,
+`BoundaryConstTypes`, `ConstApplicationSources`, `ModuleVerdictSources`,
+`ExpandedArguments` and the first part of `RootFieldsConcrete`. The
+statement is unchanged and takes no `RowsInDomain`. It applies the
+value induction `Scope.values`, which `scopeTypeSources_of` also uses,
+to the property `Ready`. An open type has this property when it lies in
+its declaration's domain and its substitution at the instance is
+concrete, with a `Needed` witness for each program nominal in it. The
+witness lets a field selected from a value take its type from the
+request that fixed the receiver's arguments (`Requested.nested`).
+
+The induction asks for an operation's result only where the walk typed
+every operand. `Extends` in
+`TypeProof/TypingPrefix.lean` carries those operand types to the final
+context, where `ExternalResults` checks the supplied result against
+`opRowType`. A prelude call's results are checked by `preludeResults`
+in the prelude's scope. `TypeProof/RootRows.lean` shows that a scalar
+row returns an input or a fixed template, and that a prelude result
+template introduces only fixed heads. The statement order of the records does not
+enter, so the `loopFirst` control keeps its meaning.
+
+A call to a source function reads the signature of the declaration that
+lookup selects, `boundaryScope`, and the callee is reachable at the
+caller's substitution (`Reading.sourceCall`). Interface and member
+signatures are read in their own declarations, with the introduction's
+binders substituted in order.
+
+**Const parameter types.** A body reads a const binder at its declared
+type. The model refuses no non-integer type there, so
+`Facts.constInteger` takes the type from the writer of the argument.
+`TypeProof/RootReceivers.lean` traces each const position of a reachable
+instance through calls, nested function arguments, bound members and
+binding entries to the application that wrote it. There
+`integerReceivers` in `ExternalResults` checked the receiver at that
+position. `ConstApplicationSources` places the receiver in the header of
+the declaration lookup selects, and `lookupBoundary` in
+`TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
+function with a separate interface declaration has its definition in a
+different record. `BoundaryConstTypes`, open in `TypeProof/Sources.lean`
+for #1554, states that under MOD-15 the two headers expand to the same
+const parameter types.
+
+**A shared counterexample.** `BoundaryConstTypes` fails in the current
+model on #1554's witness for `BoundaryConstsQuiet`, for the same cause.
+In that program, an interface group introduction names a binding, the
+interface declaration writes the binder `T` and the definition writes `t`.
+`expandParams` classes a binding introduction's binders by spelling.
+The `BindingGroup` guards in `proof/Fixtures/RootValuesProbe.lean` show
+that `mod15` is empty and that the instance scope is the definition while
+the boundary scope is the interface declaration. At position 0,
+`slotReceiver` gives a receiver for the definition and none for the
+interface
+([`proof` run 50619873865](https://github.com/Ming-Research/Whitefoot/actions/runs/50619873865)
+at `a872bbb50`). The witness passes `ModulesPass` by #1554's `passed`
+lemma on its branch. The statement stays as written. Narrowing it to the
+positions the proof uses would not help, because position 0 is a const
+position the body reads. Both statements rest on #1554's planned FN-3
+correction, which refuses an introduction that names a binding, so the
+witness no longer passes their modules premise.
+
+**Remaining premises for #1043.** These remain open:
+- `ConstsTraced` (#1553);
+- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both for #1554 after that correction;
+- `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
+  joins from `ConstApplicationExpansions` (#1383),
+  `ConstApplicationPositions` (proved by #1384) and
+  `ConstApplicationReceivers` (#1385);
+- `ModuleVerdictSources`, stated by #1269 and finished by #1326 from the
+  parts #1327 to #1330;
+- `ExpandedArguments`, which #1415 closes by joining kinds and scope with
+  binding cycles (#1416), application reports (#1417) and expansion
+  existence (#1418);
+- the field projection of `RootFieldsConcrete`, whose `rootFieldsConcrete_of` (#1321) is itself conditional. `RootValuesConcrete` stays open in
+`proof/Whitefoot/theorems.txt` until they are proved.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed

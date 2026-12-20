@@ -310,6 +310,16 @@ theorem use_literal {r : DeclRef} {sc : NameScope} {xs : List Argument} {a b : A
       rw [param_part part] at closed
       cases closed
 
+theorem constant_literal (evals : WrittenEvaluation pr l3 p) {a b : Argument}
+    (closedSrc : ∀ c, Subterm a (.constant c) → ClosedConst pr l3 p c)
+    (sub : substitute [] a = some b) : ClosedLiteral b := by
+  intro v hv _
+  rcases const_origin hv rfl sub with ⟨x, hx, _⟩ | ⟨c, hc, part⟩
+  · cases hx
+  · obtain ⟨n, hn⟩ := closed_literal evals (closedSrc c hc)
+    rw [show constants ([] : List Argument) = [] from rfl, hn] at part
+    exact ⟨n, lit_part part⟩
+
 theorem function_literal {r : DeclRef} {xs : List Argument} (h : LiteralArguments xs) :
     ClosedLiteral (.function r xs) := by
   intro v hv _
@@ -340,6 +350,47 @@ theorem traced_at (traced : ConstsTraced) {sel u} (passed : ModulesPass pr l3 se
       ∀ c, Subterm a (.constant c) → ClosedConst pr l3 p c := by
   obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := scope
   exact traced pr l3 sel p u passed m hm f d hd
+
+/-! ## The scopes at a reachable function -/
+
+theorem definition_facts (e : SuccessfulEntry) (checks : RootChecks e)
+    (i : Instance) (sc : NameScope) (reach : e.reaches i) (defined : Defined e.pr e.l3 e.p i.fn sc) :
+    ScopeOf e.pr e.l3 e.p i.fn sc ∧ i.args.map Argument.kind = header sc ∧
+      constQuestions sc (constants i.args) = [] := by
+  obtain ⟨_, _, passed⟩ := e.modules
+  obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
+  obtain ⟨_, headers, _⟩ := e.view e.r e.entry i reach
+  obtain ⟨_, quiet, _⟩ := (checks i reach).1 sc (instance_of_defined defined)
+  exact ⟨reachable_definition_scope bound e.entry reach defined, (headers sc (.inl defined)).1, quiet⟩
+
+/-- Both the inferred requests and the types returned to a caller use
+the boundary. The instance may have checked a separate definition. -/
+theorem boundary_facts (boundary : BoundaryConstsQuiet) (e : SuccessfulEntry) (checks : RootChecks e)
+    {i : Instance} (reach : e.reaches i) (lits : LiteralArguments i.args)
+    (sb : NameScope) (hb : boundaryScope e.pr e.l3 e.p i.fn = some sb) :
+    ScopeOf e.pr e.l3 e.p i.fn sb ∧ i.args.map Argument.kind = header sb ∧
+      constQuestions sb (constants i.args) = [] := by
+  obtain ⟨sel, u, passed⟩ := e.modules
+  obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
+  obtain ⟨_, headers, _⟩ := e.view e.r e.entry i reach
+  have home : GeneratedProof.SelectedHead e.p (.function i.fn) := by
+    intro m n eq
+    exact reachable_module bound e.entry reach m n (GeneratedProof.Head.function.inj eq)
+  refine ⟨GeneratedProof.boundary_scope home hb, (headers sb (.inr hb)).1, ?_⟩
+  cases defn : Modules.definitionOf e.p i.fn with
+  | none =>
+    have hsc : instanceScope e.pr e.l3 e.p i.fn = some sb := by
+      simpa only [instanceScope, defn] using hb
+    obtain ⟨_, quiet, _⟩ := (checks i reach).1 sb hsc
+    exact quiet
+  | some x =>
+    obtain ⟨m, f, d⟩ := x
+    have defined : Defined e.pr e.l3 e.p i.fn (NameScope.of e.pr e.l3 e.p m f d) :=
+      ⟨m, f, d, defn, rfl⟩
+    obtain ⟨scope, kinds, quiet⟩ := definition_facts e checks i _ reach defined
+    obtain ⟨_, _, _, clean⟩ := e.entry
+    exact boundary e.pr e.l3 sel e.p u passed clean i.fn _ sb scope defined hb (constants i.args)
+      (const_length kinds) (consts_literal lits) quiet
 
 /-! ## Field types -/
 
@@ -394,16 +445,8 @@ theorem rootArgumentsLiteral_of (traced : ConstsTraced) (boundary : BoundaryCons
     (verdicts : ModuleVerdictSources) (once : InventoryConditionsGiveOnce) : RootArgumentsLiteral := by
   intro e checks evals
   obtain ⟨sel, u, passed⟩ := e.modules
-  obtain ⟨_, bound⟩ := typedUnitOk passed.raw.bound
   have args := (verdicts _ _ sel _ u passed).1.arguments
-  obtain ⟨_, _, _, clean⟩ := e.entry
-  have definedFacts : ∀ i sc, e.reaches i → Defined e.pr e.l3 e.p i.fn sc →
-      ScopeOf e.pr e.l3 e.p i.fn sc ∧ i.args.map Argument.kind = header sc ∧
-        constQuestions sc (constants i.args) = [] := by
-    intro i sc reach defined
-    obtain ⟨_, headers, _⟩ := e.view e.r e.entry i reach
-    obtain ⟨_, quiet, _⟩ := (checks i reach).1 sc (instance_of_defined defined)
-    exact ⟨reachable_definition_scope bound e.entry reach defined, (headers sc (.inl defined)).1, quiet⟩
+  have definedFacts := RootArguments.definition_facts e checks
   have step : ∀ i j, e.reaches i → LiteralArguments i.args → Calls e.pr e.l3 e.p i j →
       LiteralArguments j.args := by
     intro i j reach lits call
@@ -424,26 +467,8 @@ theorem rootArgumentsLiteral_of (traced : ConstsTraced) (boundary : BoundaryCons
   intro i reach
   have lits := along _ i reach (.refl _) (fun _ h => by cases h)
   refine ⟨lits, ?_⟩
-  obtain ⟨_, headers, _, full, _⟩ := e.view e.r e.entry i reach
-  have home : GeneratedProof.SelectedHead e.p (.function i.fn) := by
-    intro m n eq
-    exact reachable_module bound e.entry reach m n (GeneratedProof.Head.function.inj eq)
-  have boundaryQuiet : ∀ sb, boundaryScope e.pr e.l3 e.p i.fn = some sb →
-      constQuestions sb (constants i.args) = [] := by
-    intro sb hb
-    cases defn : Modules.definitionOf e.p i.fn with
-    | none =>
-      have hsc : instanceScope e.pr e.l3 e.p i.fn = some sb := by
-        simpa only [instanceScope, defn] using hb
-      obtain ⟨_, quiet, _⟩ := (checks i reach).1 sb hsc
-      exact quiet
-    | some x =>
-      obtain ⟨m, f, d⟩ := x
-      have defined : Defined e.pr e.l3 e.p i.fn (NameScope.of e.pr e.l3 e.p m f d) :=
-        ⟨m, f, d, defn, rfl⟩
-      obtain ⟨scope, kinds, quiet⟩ := definedFacts i _ reach defined
-      exact boundary e.pr e.l3 sel e.p u passed clean i.fn _ sb scope defined hb (constants i.args)
-        (const_length kinds) (consts_literal lits) quiet
+  obtain ⟨_, _, _, full, _⟩ := e.view e.r e.entry i reach
+  have boundaryFacts := RootArguments.boundary_facts boundary e checks reach lits
   intro d req
   induction req with
   | argument sb d hb hd site =>
@@ -455,15 +480,10 @@ theorem rootArgumentsLiteral_of (traced : ConstsTraced) (boundary : BoundaryCons
     | constant sc _ src a0 _ defined mem item sub =>
       obtain ⟨scope, _, _⟩ := definedFacts i sc reach defined
       have closedSrc := (traced_at traced passed scope).2 _ src mem a0 item
-      intro v hv _
-      rcases const_origin hv rfl sub with ⟨x, hx, _⟩ | ⟨c, hc, part⟩
-      · cases hx
-      · obtain ⟨n, hn⟩ := closed_literal evals (closedSrc c hc)
-        rw [show constants ([] : List Argument) = [] from rfl, hn] at part
-        exact ⟨n, lit_part part⟩
+      exact constant_literal evals closedSrc sub
     | signature sb a0 _ hb item sub =>
-      have scope := GeneratedProof.boundary_scope home hb
-      exact use_literal scope lits (headers sb (.inr hb)).1 (boundaryQuiet sb hb) evals
+      obtain ⟨scope, kinds, quiet⟩ := boundaryFacts sb hb
+      exact use_literal scope lits kinds quiet evals
         ((traced_at traced passed scope).1 a0 (.inr item)) sub
   | written sc s a b d defined used sub hd site =>
     obtain ⟨scope, kinds, quiet⟩ := definedFacts i sc reach defined
