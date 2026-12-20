@@ -209,10 +209,12 @@ private theorem argumentStages (sc : NameScope) (inv : Inventory) (typed : List 
     | with_reducible exact writtenStages _ _
     | stage_step
 
-private theorem fnStages (owned : InstNode → Bool) (nodes : List (InstNode × List Edge)) :
-    Stages (fn6Faults owned nodes) := by
-  unfold fn6Faults
-  repeat' stage_step
+private theorem fnStages (es : List L3.Dependency) (m : ModId) :
+    Stages (L3.WrittenGraph.faults es m) := by
+  unfold L3.WrittenGraph.faults
+  apply flat
+  rintro ⟨e, i, a⟩
+  exact mapped _ fun _ => .inr rfl
 
 private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
     {rule st site payload repair} (h : judgeConst2 inv cp = .reject rule st site payload repair) :
@@ -221,9 +223,8 @@ private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
   repeat' first | contradiction | (cases h; first | exact .inl rfl | exact .inr rfl) | split at h
 
 theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
-    (inv : Inventory) (ds : List (ModId × Modules.FileId × DeclView)) (order : Modules.FileId → Nat)
-    (suppliers : List ModId) :
-    Stages (moduleChecks pr l3 p m inv ds order suppliers).staged := by
+    (inv : Inventory) (ds : List (ModId × Modules.FileId × DeclView)) (order : Modules.FileId → Nat) :
+    Stages (moduleChecks pr l3 p m inv ds order).staged := by
   simp only [ModuleChecks.staged, moduleChecks]
   refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (fnStages _ _)
   · intro x hx
@@ -242,6 +243,6 @@ theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : 
 
 theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     Stages (moduleStaged pr l3 p m) :=
-  checks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal p.unitModules
+  checks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
 
 end Kernel.ReportStages
