@@ -1780,6 +1780,9 @@ fuel. The full owned-part list remains closed under this projection because
 the projection only removes element links. The
 [proof check on `71fc2ea4e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50579189709/job/156068305097)
 passed all four formerly failing guards, the controls and #916's proof.
+The [proof check on `5ab91330e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50580218179/job/156071493117)
+passed again after merging main, including the check for Lean's three
+standard axioms.
 
 ### Block G's corrections
 
