@@ -306,8 +306,9 @@ The table assigns the 41 original statements and 17 additional statements
 registered as open in `proof/Whitefoot/theorems.txt`, #1061's five
 statements of parts 13a to 13e, the five statements of piece 11's parts
 3 to 7 and the three premises of part 4 in `TypeProof/Sources.lean`,
-the six statements of part 7 in `TypeProof/Roots.lean`, and the four new
-statements of piece 14's parts 2 to 5 in `TypeProof/Closure.lean`.
+the six statements of part 7 in `TypeProof/Roots.lean`, the four new
+statements of piece 14's parts 2 to 5 in `TypeProof/Closure.lean`, and
+the three planned statements of piece 16 in `TypeProof/Cycles.lean`.
 Piece 11 has seven parts (#1059 and #1267 to #1272). Part 4 has four items,
 [the module verdicts and their three premises](#module-verdicts-and-source-records-1269).
 [Part 7](#successful-roots-1272) has seven items. The row for each part
@@ -353,7 +354,10 @@ supply, so its row names piece 11 as a whole.
 | 14.4, part 6 #1346 | `EntryRows.lean` | `entryRowsRecovered_of_viewSources` supplies `EntryRowsRecovered` for any enumerators satisfying part 5's contract | `ViewSources` (11) |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
-| 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
+| 16.1 #1064 | `Cycles.lean` | [Layout cycles](#layout-cycles-1064), executable correction, termination, shared statements and composition | #1562 and #1563 for `LayoutCycleDecides`, all three for `LayoutCyclesBelow`, #1563 and #1564 for agreement used by #1558 |
+| 16.2 #1562 | `CycleFields.lean` | `LayoutFieldsRetained` for regular inventories | Written applications, lookup, FN-6 and the projection lemmas of 13 |
+| 16.3 #1563 | `CycleSearch.lean` | `LayoutSearchExact` for both queries, excluded fields, agreement of field decisions and traversals | Indexed steps and search of 16.1 |
+| 16.4 #1564 | `CycleReports.lean` | `LayoutReportsExact` for eligible fields, diagnostics and agreement of reports | Traces and reporting of 16.1, lookup |
 | 17 #1065 | `Layout.lean` | `layoutDecides`, `ceilingWellFormed`, `allocSizeTotal` and `layoutAcyclicWellFormed_of` | Only the last takes `PartTypesFinite` (13f), using the cycle lemmas in `RootCycles.lean` (#1322). The decision uses `summaryFixedPoint` (4) and the parameter demand proof in `Capabilities.lean`. |
 | 18 #1066 | `Release.lean` | `releasePartsDecides_of` proves `ReleasePartsDecides` with substituted zero conditions | 13f (`PartTypesFinite`) |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
@@ -381,8 +385,9 @@ The shared files imported by `Interface.lean` divide the remaining work.
   prefix to a returning instance. Only the cycle contributes candidates
   for the report. Resolve the written type in the field's own record
   before substitution, and order eligible fields by record ordinal and
-  source position. The report belongs to that field's module even when
-  a different module's type led to the cycle.
+  source position. [The module and the field](#layout-cycles-1064)
+  can differ. Making the field's module issue the report conflicts
+  with MOD-8.
 - `Expansion.lean` specifies #1050's `Encoding` operations through
   `EncodingFaithful`. #1057 supplies the prefix and whole-input laws.
   `ExpandedArguments` in `Dependencies.lean` also requires
@@ -2968,8 +2973,8 @@ passed the following additional guards in the same file.
   `layoutStepTys` takes `R<T>` to `R<u8>` and the latter to itself.
   `layoutCycles` finds the latter's return in one step.
   `decideLayoutCycle` finds no return to `R<T>`. This is exactly the
-  distinction in `LayoutCyclesBelow` (#1064). In `Chapter6.lean`,
-  `layoutCycleFaults` asks for a return to the open type. With
+  distinction in `LayoutCyclesBelow` (#1064). At the time of this trial
+  `layoutCycleFaults` asked for a return to the open type. With
   `Box<R<u8>>` for the field, the program also passed, the box had no
   layout successor and the closed type had no detected return. TYPE-2
   condition 4 requires rejection of the first field alone. The earlier
@@ -3241,9 +3246,10 @@ acyclic fixed types. These cases also handle a nonprogram start. Some
 projected program instance therefore repeats by 13c. A shortest return
 between equal types has no internal repetition and supplies a
 `layoutCycles` witness at its length. This gives a cycle **below** the
-open instance. `LayoutCyclesBelow` must then yield a module fault,
-excluded by the module verdicts. The diagnostic and the walk that finds
-the cycle belong to #1064.
+open instance. `ModuleVerdictSources` gives regularity, so the
+[layout result](#layout-cycles-1064) yields a fault in the module
+checking that nominal, excluded by its module verdict. The diagnostic
+may point to a field in another module's interface.
 
 **Fields and layout descent (#1321).** In `TypeProof/RootFields.lean`,
 `rootFieldsConcrete_of` proves item 6, `RootFieldsConcrete`, from
@@ -3279,7 +3285,7 @@ arguments, to the `Option` around a map's entries, or to leaves. The
 proof takes `LayoutCyclesBelow`, `ModuleVerdictSources`,
 `GeneratedFinite`, `ExpandedArguments` and `LookupByRoleOnly` as
 premises, and leaves the shared statement's field projection premise
-unused. It has 628 lines. Without FN-6 the open walk need not repeat:
+unused. Without FN-6 the open walk need not repeat:
 `struct R<const N: u64> { next: R<N + 0> }` has the concrete cycle
 `R<5>` to `R<5>`, while the open terms `R<N>`, `R<N + 0>`, … are all
 distinct.
@@ -3552,6 +3558,451 @@ among the expansion items of `S`. At `[.lit 0]` the substituted capacity
 stays `.op "-" (.lit 0) (.lit 1)` and `constQuestions` is not empty; at
 `[.lit 1]` it is empty and the capacity is `.lit 0`. Substitution alone
 gives no literal; the silent questions that `WrittenEvaluation` takes do.
+
+### Layout cycles (#1064)
+
+The questions are whether a walk decides both returns to its start and
+cycles reachable below it, and whether its report meets TYPE-2 condition
+4 together with MOD-8. Compare with the steps of the layout row and
+the written fields in record order. A missing return, a return through
+a fixed pair, a prefix in the cycle, a different eligible field, or a
+module verdict changed by a foreign implementation rules out a design.
+The tests here use the draft model's records, not the Rust compiler.
+
+#### The path and the two queries
+
+[The first run](https://github.com/Ming-Research/Whitefoot/actions/runs/50569067467/job/156036504729)
+at `2f935334d` failed the guards in `Fixtures/TypesTesting.lean` at 67
+and `Fixtures/Chapter6Testing.lean` at 128 and 134. Root stores D2 of
+Root. D10 takes one step to its argument, and each earlier declaration
+takes one plus twice the next length, so the first return takes 512
+steps. The other failures were the closed reset in `Reset<T>` and the
+site of the second `next` of two enum variants. The chain ending at
+u8 and the reset behind Box passed. The earlier comparison in
+[A path, a row and an instance](#a-path-a-row-and-an-instance) explains
+the distinction between scope depth and field count.
+
+The [comparison for #1063](https://github.com/Ming-Research/Whitefoot/actions/runs/50567827070/job/156032620711)
+at `8a522128e`, `Fixtures/ModuleLocality.lean`, kept Start and all its
+wrappers fixed. Changing one private field of another selected module
+from u8 to six nested Options of u8 gave
+`(65, 3, none, some 512, none)` and `(65, 7, none, some 512, some 512)`
+for key count, field depth, the reference walk at 511 and 512, and the
+decision. The expression in `Declarations.lean` gives 66 × 5 = 330 and
+66 × 9 = 594. Neither projecting away the private field nor increasing
+that multiplier establishes completeness.
+
+[The combined run](https://github.com/Ming-Research/Whitefoot/actions/runs/50571375666/job/156043873072)
+at `134fae282` failed the build and the runs stage. In
+`Fixtures/ModuleLocality.lean` the deeper variant gave exactly the
+expected site, Start.next. The shallower variant failed at 107 and
+the comparison of both reports failed at 111. The checks on the
+selected modules and the client's view passed. The retained guards compare
+the entire report on both variants against the sequence of owners built
+by the doubling recurrence below.
+
+In the same build the finite trial in `Fixtures/LayoutCycles.lean`,
+lines 134–196, passed its guards. It expands a full type once, putting
+its children ahead of pending siblings with a reversed list of indexed
+steps. An incoming edge is checked against its own ancestors before
+consulting the visited list. Exhaustion of the trial's 20 removals
+fails either expectation. These are small comparisons only.
+
+| Input | Return to the start | Any cycle below it |
+| --- | --- | --- |
+| S of T storing S of u8 | none | one prefix edge, one S owner |
+| S with first field C, second field S, and C storing C | S at index 1 | C at index 0 after one edge |
+| S of S of u8, S storing its parameter | untested | none |
+| S of T storing Box of S of u8 | untested | none |
+| Two byte fields | untested | none on revisiting the byte |
+
+The earlier `layoutFollow` trial detects a declaration hit without
+expanding a long chain. A hit in a closed reset does not tell which
+instance returned. To use that summary for both queries would require
+retaining and composing witnesses through parameter exits, then
+recovering the actual field ordinals and substitutions. The walk in
+`LayoutSearch.lean` keeps them directly. It stores the reached instances
+and paths, which can be much larger than a declaration summary. Even
+the report of the long return needs every nominal occurrence.
+
+#### Cost of the layout witness
+
+For the `nestedLayout` family in `Fixtures/ModuleLocality.lean`, let
+`n` count the wrappers including the last one that stores its parameter.
+One wrapper takes one step to its argument. Adding a wrapper changes
+that length from `h` to `1 + 2h`. Including `Start.next`, the first
+return therefore takes `2^n` steps. Every instance on this path has
+one successor. A repeated instance before that return would trap the
+walk in a loop missing Start, so all `2^n` owners are distinct as
+instances. At nine wrappers, site selection can use ten source-field
+keys, while `cycleNames` still emits 512 entries.
+
+This exponential growth conflicts with the design decision
+`checking-work-never-grows-exponentially`. Even a compact detection
+summary would have to produce the ordered TYPE-2 payload on this
+rejection. In `layout-expansion-cost` version 1 the architect chose
+option 1 for the owner. The model keeps the complete witness under the
+current draft. Both time and space can grow exponentially despite the
+termination proof. As recorded in `001b12bc0` and
+[Cost of visiting instances](#cost-of-visiting-instances), the separate
+expansion work following #1088 owns the structural restriction and the
+cost proof for both accepted and rejected programs, including obtaining
+the rejection witness. No additional restriction or budget enters this
+layout judgment.
+
+#### The module and the field
+
+Here is the source sketch of `client` in `Fixtures/LayoutCycles.lean`.
+The graph lists data before the root, which depends on data. The
+interface `data/module.wfm` declares Wrap.
+
+```whitefoot
+public struct Wrap<T> { value: Option<T>; }
+```
+
+The implementation `main.wf` supplies the type that closes the cycle.
+
+```whitefoot
+struct S { w: pkg::data::Wrap<S>; }
+```
+
+In the combined run the single-successor checks gave
+S → Wrap<S> → Option<S> → S. Wrap<T> itself reaches Option<T> then T
+and stops. The lookup at `value` found the prelude Option. Both `w`
+and `value` qualify and data's interface comes first by MOD-2, even
+though its field has the larger byte offset. Replacing S as the
+argument by u8 gives acceptance and leaves data's `ScopeView` unchanged.
+The guards at 78–85 confirmed that the old model reported at `w` with
+the names S, Wrap, S and that a direct self-field got no repair. The
+requirements at 61 and 72 failed. The first run of the site example
+at `af73bcb56` also lacked the fixture import. Coverage passed after
+the import in [the second run](https://github.com/Ming-Research/Whitefoot/actions/runs/50570908895/job/156042387252).
+
+The original `LayoutCyclesBelow` equates the reporting module with
+the selected field's module. Every return here must include
+`Wrap.value`. The forward direction would therefore require a fault in
+data. In the byte variant there is no cycle anywhere, so the converse
+permits none. This contradicts the equal-view requirement of
+`Chapter6ReadsOnlyInterfaces` for a faithful module check. A source
+verdict belongs to the module checking its own starting declaration.
+Its diagnostic can point into a dependency's interface. Keep the
+global comparison of the fields of the cycle and separate the two
+module arguments. Selecting only a local field would pick `w`.
+
+The original `CycleReport` also conflicted with TYPE-2's Rejection
+line. Equality to `condRej` forced `repair := none` by `Typing.lean` and
+`Modules/View.lean`. `CycleDiagnostic` requires the same rule, condition,
+site and ordered names and a present repair, represented by `Repair.given` in
+`Judgments.lean`. DIAG-5 owns the alternatives. The reset guard at
+`2f935334d` also forced absence and has been corrected accordingly.
+
+#### Repeated fields in one report
+
+The two existential tests of `CycleField` in `TypeProof/Domains.lean`
+can use different steps. One asks whether a program declaration and
+field ordinal occur together on the cycle. The other asks whether a
+name in that source field resolves to any nominal identity on the
+cycle. Neither test counts occurrences or compares actual arguments.
+The payload `cycleNames` does count occurrences and preserves order.
+
+After splitting off the prefix, `LayoutReports.lean` uses the complete
+indexed cycle for replay and the payload. For site selection alone,
+`identities` and `keys` collect distinct nominal identities (including
+prelude owners) and distinct pairs of program identity and field
+ordinal. Both preserve first occurrence order.
+Each pair contributes every matching original declaration record with
+that ordinal, in record order, even on raw inputs with duplicate keys.
+`fields` resolves the field in each such record once. The fold in
+`first` compares eligible fields by record ordinal and start byte,
+keeping the first candidate on a tie.
+
+In `Fixtures/ModuleLocality.lean`, `nestedLayout` has one field each
+in Start and D0 through D8. The 512 steps therefore give ten distinct
+field keys before name resolution. D8 writes only T. The report still
+needs 512 ordered owners after the condition. These counts follow
+from the fixture, without a timing claim. Keeping the two lists costs
+space and membership checks even if all the fields are distinct.
+For #1564, prove the two membership equivalences with `CycleField`
+using `mem_dedup` in `TypeProof/Instances.lean` and prove the fold
+keeps a minimum. For #1558, compare corresponding records in order
+within each key so the choice on ties is preserved.
+
+#### What supplies termination
+
+`PartTypesFinite` gives a proposition with an existential list.
+`GeneratedProof.level` enumerates vectors of subterms and
+`GeneratedProof.Bounds.height` uses classical reachability. Computing
+the whole product just to count pending work would include combinations
+no field asks for. A proof of finiteness can instead justify recursion
+on the actual worklist, provided it also covers raw inputs.
+
+The original premises of `LayoutCyclesBelow` do not give that last
+fact. At `134fae282`, lines 87–132 of the trial, the hand-built Grow
+record has a field `more` of type Grow<Grow<T>>, a field of type T and
+an incomplete use of Missing. The guards checked the one selected
+module, clean TYPE-6 inventory, failure of source shape and argument
+checks, unique identities and texts, and the projected fields. The
+fixed declarations are the usual prefix (see the fixed-field proof in
+`TypeProof/ModuleFields.lean`). The only added declaration takes one
+type parameter and no consts. Both applications use that arity, the
+only parameter is 0, and the failed elaboration contributes unit by
+`elabTy!`. The Lean example in `Fixtures/LayoutCycles.lean` proves
+`Declarations` for that projection, including the fixed prefix.
+
+Recording the first field in main.wf gives an FN-6 report. Moving
+only its recorded site outside the unit gives none. The file filter
+in `moduleStaged` at that revision explains the difference. At every
+argument X the first step from Grow<X> adds one Grow and the second
+selects X. The first two expansions and the two-step return were
+checked. Induction on the number of first steps gives unbounded
+nesting. A traversal skipping the growing field would miss the only
+way out of Grow<T> onto a cycle. This refutes the inference to finite
+instances and to `Formed`. It does not show that a parser emits this
+record or that every algorithm for the raw cycle question is impossible.
+The trial comparisons that asserted defects remain at that commit.
+
+#### Which module reports a recursive argument
+
+Removing the incomplete field leaves `Grow<T>` with `more: Grow<Grow<T>>`
+and `value: T`. The hand-built record in `Fixtures/LayoutCycles.lean`
+keeps the site of `more` in `data/sign.wf` and the declaration in
+`main.wf`. All names are single names, so `SourceRecord.paths` needs
+no qualified use. The guards check source shape, paths, TYPE-6, the
+argument check, the two-step layout return and the exclusion of `more`.
+The site alone cannot establish which module supplied the argument.
+At `ef2e5be3f`, `moduleStaged` selected FN-6 reports by membership of
+the site file in the module's records. The two cases for
+`checkGrowthOwner` distinguish a file absent from the unit from a file
+belonging to another selected module.
+
+`moduleChecks` now builds FN-6's graph from its suppliers' templates, all
+unit modules in `moduleStaged` and the target alone in
+`ModuleInput.checks`. `fn6Faults` judges only the edges whose source is
+a declaration of the module being judged. The restricted reader's graph
+is the single-module dependency relation of `GraphDecides`. A written
+cycle stays in one module under the premises of
+`writtenCyclesStayInModule_of_lookup` in `TypeProof/WrittenCycles.lean`,
+so the unit-wide graph returns along the same paths.
+`ModuleRecursionSources`, open for #1561, states the equality of the two
+readers' reports as `Recursion`. The rejection retains the supplied site.
+Both cases with complete fields have an FN-6 rejection in the declaring
+module, so neither witnesses a missed cycle under `PassesFN6`. The raw
+layout search still records the obstruction independently of that
+rejection.
+
+#### A const parameter inside a recursive type argument
+
+The source sketch below corresponds to `constLayout` in
+`Fixtures/Chapter6Testing.lean`. The Lean record ran through `runProbe`.
+
+```whitefoot
+struct A<const n: u64> { b: B<n, A<n>>; }
+struct B<const n: u64, T> { a: A<n>; }
+```
+
+The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/50581518023/job/156075513194)
+at `97fee8e36` returned `accept`. The reference walk returned to
+`A<n>` through `B<n, A<n>>` in two steps. The guarded walk recorded
+the excluded field `b`. The old FN-6 check counted only type parameters
+inside the argument `A<n>`, so it missed the const parameter and
+admitted the edge. This left the program without either rejection.
+
+The projected type check in `TypeArguments.lean`, `Ty.closed`, now
+serves both `EdgeArg.admitted` and `LayoutSearch.typeOK`. It checks
+the const expressions at each nested nominal using `CArg.closed`.
+FN-6 must reject the open argument at `A.b` with a repair. Changing
+the inner argument to `A<2>` permits this edge under FN-6 and leaves
+the layout cycle for TYPE-2 to reject.
+
+In `threeNominals` the written cycle is A → B → C → A. The last
+field stores a Box, so only FN-6 rejects. The [first report](https://github.com/Ming-Research/Whitefoot/actions/runs/50584836879/job/156085721511)
+gave A, B and the argument `Array<u8, N0>`, losing C. For each edge
+`fn6Faults` now starts the breadth-first walk `bindingCycle` at that
+edge's destination and searches for its source. A shortest return
+has no repeated vertex. The source followed by that path gives the
+closed sequence of names in `ReportsChange`, including both occurrences
+of the source for a self-edge. The final entry retains the changed
+argument's spelling. #1060 still owns the full written graph, the
+correspondence of its arguments to the payload and the report proof.
+
+#### Which declaration supplies a dependency
+
+`Inventory.find?` in `Types.lean` selects the first row with the
+requested identity. `layoutFieldSteps` follows that choice through
+`declOf`. The projected dependency graph must do the same at every
+vertex, including intermediate vertices of a return path. A missing
+key has no outgoing arcs. The raw comparison for #1558 has no
+uniqueness hypothesis.
+
+At `5557cbda4`, `Fixtures/TypesTesting.lean` compares these inventories
+using the reference layout operations. The first has the first two
+rows. The second appends the last row.
+
+| Declaration | Field type |
+| --- | --- |
+| `A<T>` | `B<B<T>>` |
+| `B<T>` | `B<T>` |
+| `B<T>` | `A<u8>` |
+
+Both take `A<T>` to `B<B<T>>` and the latter to itself. Moving the last
+row ahead of the first B changes the successor of `B<B<T>>` to `A<u8>`.
+The added guards passed in [run 50573668826](https://github.com/Ming-Research/Whitefoot/actions/runs/50573668826/job/156051095118).
+The build still failed the same seven baseline guards.
+
+Taking arcs from all rows would add a path from B to A only in the
+appended case, excluding A's field because the outer B receives `B<T>`.
+The production guards require `fieldBlock` to retain A's field in both
+inventories and `search` to recover the same one-edge prefix and
+one-edge cycle. The `viaC` case varies a shadowed intermediate row and
+checks the recorded path back. The separate `CycleField` judgment considers every
+matching original source record when choosing the diagnostic site.
+
+#### Agreed scope and division of piece 16
+
+On #1064 the architect chose option 1 for `cycle-contract` version 1
+and option 1 for `split` version 2.
+The [baseline at 09cbc6cc2](https://github.com/Ming-Research/Whitefoot/actions/runs/50571820471/job/156045300097)
+had seven failing guards across TypesTesting, Chapter6Testing,
+LayoutCycles and ModuleLocality. The runs stage repeated the two
+ModuleLocality failures.
+
+`LayoutCyclesBelow` retains its inputs. For a cycle below an open
+nominal, the forward conclusion gives a report in the module checking
+that nominal or a recorded obstruction on an inventory that is not
+`Regular`. The obstruction identifies a reachable owner, an original
+field ordinal, a nominal occurrence at the head or inside the field
+type, its non-bare argument containing a parameter, and a written
+dependency path back to the field's declaration. It witnesses why
+the finite traversal excluded the field. It proves neither infinite
+growth nor absence of a cycle.
+Only a real cycle justifies a TYPE-2 report, including on raw records.
+The regular-input corollary yields the report without this alternative.
+`LayoutCycleDecides` keeps its original type.
+
+1. **#1064** corrects the executable walk and report, proves termination
+   on arbitrary inventories, and checks the regressions. It states the
+   next three obligations and proves their implications to the two
+   shared results in `TypeProof/Cycles.lean`. Termination uses none
+   of the three premises.
+2. **#1562, `LayoutFieldsRetained`** must prove that regularity rules
+   out any exclusion.
+3. **#1563, `LayoutSearchExact`** must prove replay, completeness for retained steps, the
+   reachable obstruction alternative for missed cycles, and agreement
+   under equal relevant inputs. It treats exact returns and cycles
+   reached through a prefix separately.
+4. **#1564, `LayoutReportsExact`** must prove that a selected replayable cycle gives the
+   required staged diagnostic and that every report comes from such a
+   cycle. It covers positions, repairs and agreement under equal
+   resolved fields and source order.
+
+All three proof items depend on #1064 and can merge independently.
+`layoutCycleDecides_of` takes the first two open statements.
+`layoutCyclesBelow_of` takes all three and joins replay to the
+diagnostic for the same returning segment. #1043 supplies the proofs
+before closing the two results in the theorem table.
+
+#### Consumers of the shared statements
+
+**Module inputs (#1558).** `layoutFaultsAgree` takes just
+`LayoutSearch.Agreement` and `LayoutReports.Agreement` on two
+explicit inventories.
+
+`moduleChecks` takes the nominal declarations its inventory was built
+from, and TYPE-2's starts and source fields read that list:
+`Program.nominals` in `moduleStaged` and `ModuleInput.nominals` in
+`ModuleInput.checks`. Reading `Program.nominals` of the restricted
+program lost every report whose module that program's bound unit does
+not list. After the merge of #1558, the guards in
+`Fixtures/ModuleLocality.lean` for `Loop` in a library module, directly
+selected or with an empty bundle, and for the two modules sharing a
+directory found no TYPE-2 report.
+
+`moduleChecks` also takes the order of those records, which picks the
+first eligible field: `Program.unitOrdinal` in `moduleStaged` and
+`ModuleInput.order` in `ModuleInput.checks`. A module program's unit reads
+no record, so its input forms the same unit. A bundle's selection reads
+the bundle's records, which a library module's input lacks; that input's
+unit omitted the module, every file tied and only byte offsets decided.
+`ModuleInput.order` places each library module by the library's row
+order, the relative order of any selection. #1558 still has to show
+that it agrees with the bound unit on the eligible fields, as
+`LayoutReports.Correspond` requires.
+
+* #1563 takes agreement of nominal lookups, including absence, on a
+  set closed under the selected rows' written fields and nested
+  arguments. It supplies agreement of the recursive arc decisions.
+  The traversal chooses dependency paths in field and argument order
+  so unrelated inventory rows cannot choose different witnesses.
+  Equal starts, ordered indexed successors and field decisions on
+  reached instances then give equal searches.
+* #1564 takes equal local starts and search results, corresponding
+  original fields, equal resolved identities and the same relative
+  source order of the eligible sites. It supplies equal ordered
+  reports, including the selected site and repair. Absolute file
+  ordinals may differ between the inputs.
+* #1064 composes these two clauses independently of field retention.
+  #1558 proves that the module projection supplies the input
+  equalities. Requiring `Declarations` from the report transfer here
+  would assume a downstream result. While #1563 and #1564 are open,
+  #1558 can take their named statements as premises and list them
+  for discharge before #1063 switches the module judgment.
+
+**Open roots (#1322, O5189).** In `TypeProof/RootCycles.lean`,
+`rootCycleTransfer_of` uses the third conjunct of `ModuleVerdictSources`
+(`Regular`) with `layoutReportOfRegular` from `Chapter6Statements.lean`
+to eliminate the obstruction alternative. `RootCycles.cycle_staged`
+places the report among the semantic rejections of the module checking
+the nominal, contradicting that module's empty list. The selected field
+can belong to a different module. `RootCycleTransfer` and the proof's
+external premises are unchanged.
+
+#### Proof route and reuse
+
+* In `LayoutSearch.lean`, `dependencies` uses only the fields selected
+  by `Inventory.find?`. Each declaration has an arc to every
+  nominal occurrence in its elaborated field types, including those
+  inside arguments. A parameter field introduces no application.
+  On an arc with a path back, require each projected argument to be
+  a bare parameter or free of parameters, including const indices
+  under operations and inside types. `saturate` extends paths until
+  their vertices are closed under these arcs. `fieldBlock` records a
+  failing application, its argument and the reverse path back. This
+  is a sufficient condition for finiteness. Only FN-6 judges ordinal
+  and kind and issues a recursion rejection.
+* `TypeLayers.lean` shares the rank and vector lemmas with
+  `TypeProof/Generated.lean`. For all inventories the retained steps
+  have a finite `cover`. The rank counts rows whose identities strictly
+  precede the declaration in the dependency graph. Begin with the
+  root, written subterms, parameters and closed images under empty
+  substitution. On a returning arc each argument is copied or reset.
+  On any other arc its receiver has greater rank and can use one more
+  layer of substitutions. Bound **arguments of every nested nominal**
+  by that nominal's rank. Inherited subterms retain their bounds. A
+  field selecting a parameter and a repeated-element cell select a
+  subterm. The vectors have bounded arities from the finite syntax.
+  Each `levelAt` has finitely many images including folded constants.
+  The cover occurs only in the proof of termination of `walk`.
+  A new expansion decreases the number of unseen members. Removing
+  a visited frame decreases the pending list at the same number.
+* For #1562, prove retention under `Regular` using the source projection
+  of `TypeProof/PartTypes.lean`, the written cycle proof and
+  `GeneratedProof.cycle_admitted`. Apply #1060's `WrittenEdges` only
+  under `Formed`. Use the shared `Ty.closed` check for const indices
+  inside types as well as type parameters. A returning arc between
+  program declarations projects from a written use. Fixed declarations
+  lead only to fixed types or parameters.
+* For #1563, replay successful returns against `layoutCycles` and
+  `LayoutTrace`. Use `RootCycles.fieldSteps_fst` to convert a field
+  trace into reachability. Show that a missed cycle requires a
+  reachable excluded field even on raw records.
+* For #1564, recover an eligible field on the returned cycle.
+  A nonempty cycle must include a program field with a nominal head.
+  Otherwise every continuing step descends into a proper type argument
+  and strictly decreases depth. The head resolves to the next owner
+  on the cycle. This gives at least one candidate. Compare **all**
+  candidates of `CycleField` by record ordinal and start byte.
+* For traversal agreement, replay the same pending frames on the two
+  inputs. The proof-only covers and their cardinalities may differ.
 
 ### Evaluated values (#1320)
 
