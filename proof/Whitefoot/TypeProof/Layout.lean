@@ -393,7 +393,8 @@ private theorem steps (inv : Inventory) (id : DeclId) (ts : List Ty) (cs : List 
       else if repeats (rowOf inv (.named id ts cs)).layout then ts.take 1 else [] := by
   have ok := named_ok inv id ts cs
   unfold RowOK at ok
-  rw [layoutStepTys, ownedStepTys]
+  rw [layoutStepTys.eq_def]
+  simp only [ownedStepTys]
   cases e : (rowOf inv (.named id ts cs)).layout <;> rw [e] at ok <;> try rfl
   case fieldsInSequence =>
     change (rowOf inv (.named id ts cs)).parts = .fieldsOwned at ok
@@ -909,7 +910,7 @@ private theorem inline_form
     unfold namedRow at hr
     split at hr <;> (try split at hr) <;> cases hr <;> try contradiction
     all_goals constructor
-    all_goals first | simp | (intro e; subst cs; contradiction)
+    all_goals first | assumption | simp
 
 private theorem inline_args (de : Declarations inv) (con : Concrete inv (.named id ts cs))
     (h : repeats (rowOf inv (.named id ts cs)).layout = true) :
@@ -993,15 +994,16 @@ private theorem edge_info (e : u ∈ layoutStepTys inv t) :
     have ok := named_ok inv d ts cs
     unfold RowOK at ok
     have project (h : u ∈ declFieldTys inv (.named d ts cs) ts cs) :
-        ∃ name, (u,name) ∈ (match inv.declOf (.named d ts cs) with
-          | some decl => decl.allFields.map fun f => (f.ty.subst ts cs, some f.name)
+        ∃ name : Option String, (u,name) ∈ (match inv.declOf (.named d ts cs) with
+          | some decl => decl.allFields.map fun (f : Field) => (f.ty.subst ts cs, some f.name)
           | none => []) := by
       unfold declFieldTys at h
-      cases inv.declOf (.named d ts cs) <;> simp_all only [List.mem_map, List.not_mem_nil]
-      obtain ⟨f,hf,rfl⟩ := h
-      exact ⟨_,f,hf,rfl⟩
-    rw [layoutFieldSteps]
-    rw [layoutStepTys] at e
+      cases hd : inv.declOf (.named d ts cs) <;> rw [hd] at h
+      · contradiction
+      · obtain ⟨f,hf,rfl⟩ := List.mem_map.mp h
+        exact ⟨some f.name,List.mem_map.mpr ⟨f,hf,rfl⟩⟩
+    rw [layoutFieldSteps.eq_def]
+    rw [layoutStepTys.eq_def] at e
     cases c : (rowOf inv (.named d ts cs)).layout <;> rw [c] at e ok <;> try contradiction
     · refine ⟨e,project ?_⟩
       rw [ownedStepTys, show (rowOf inv (.named d ts cs)).parts = .fieldsOwned from ok] at e
@@ -1013,7 +1015,7 @@ private theorem edge_info (e : u ∈ layoutStepTys inv t) :
       constructor
       · rw [ownedStepTys, show (rowOf inv (.named d ts cs)).parts = .elementsOwned from ok]
         exact e
-      · exact ⟨none, List.mem_map.mpr ⟨u,by rw [layoutStepTys,c]; exact e,rfl⟩⟩
+      · exact ⟨none, List.mem_map.mpr ⟨u,by rw [layoutStepTys.eq_def,c]; exact e,rfl⟩⟩
   | _ => rw [leaf_steps _ _ (by simp)] at e; contradiction
 
 private theorem same (t : Ty) : (t == t) = true := by
