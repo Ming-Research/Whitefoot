@@ -10,6 +10,11 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: library/system-interface/memory-statistics
 
 Summary: For #1535 the owner chose option 2 of `spare-chunk-counting`. The decision an-empty-frame-spare-leaves-the-heap-count records the exclusion of an idle grant and the reason to keep reusing it.
+## 2026-12-19 The engine merges this repository's works in lots
+
+Nodes: development/verification
+
+Summary: The declared lot size is a maximum, so the engine can take a single ready work. The engine merges a lot only after the full check passes on its last commit. When a multi-work lot fails, the engine checks earlier commits to find the first failing work and can merge the passing works before it. The decision works-are-merged-in-lots-the-declaration-sizes records the grounds for batching. The decision main-pushes-reuse-verified-batch-checks records why Gate, I/O hosts and sanitizers verify the App's `wf-agents check` before reusing results on a push to main. The decision gate-runs-where-a-merge-is-decided refers to it for main pushes.
 
 ## 2026-12-16 L3 compares instance keys under the nominal argument order
 
