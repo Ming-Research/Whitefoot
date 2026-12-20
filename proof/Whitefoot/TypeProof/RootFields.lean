@@ -134,7 +134,7 @@ theorem param_domain {d : DeclView} {x : Modules.LocalName} (mem : x ∈ d.local
   simp only [DeclView.localDecls, List.mem_append] at mem
   rcases mem with (((((gens | sigs) | ps) | rs) | defs) | body)
   · obtain ⟨g, _, h⟩ := List.mem_flatMap.mp gens
-    dsimp only at h
+    try dsimp only at h
     cases group : g.kind == "interface" with
     | true =>
       simp only [group, ↓reduceIte] at h
@@ -205,10 +205,12 @@ theorem alias_shadow (aliases : Modules.mod4 pr p m = []) {file : FileId} {d : D
   · cases coll
   split at coll
   · cases coll
-  split at coll
-  · cases coll
-  rename_i hl
-  exact hl any
+  first
+  | cases coll
+  | (split at coll
+     · cases coll
+     rename_i hl
+     exact hl any)
 
 /-- What condition 5 reads of a declaration's local that its first four
 conditions pass. -/
@@ -424,7 +426,7 @@ theorem elab_run {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {ty : Ty}
     obtain ⟨x, memo⟩ := res
     simp only [Except.map, Except.ok.injEq] at he
     subst he
-    exact ⟨memo, h⟩
+    exact ⟨memo, rfl⟩
 
 theorem run_head {sc : NameScope} {s : Site} {q : Modules.Path} {rest : TyW} {found : Found}
     {as : List TArg} {memo : List (DeclRef × List TArg)}
@@ -450,12 +452,12 @@ theorem items_const {binding : DeclRef → DeclView → ItemElab (List TArg)} {s
   rfl
 
 theorem items_fn {binding : DeclRef → DeclView → ItemElab (List TArg)} {sc : NameScope} {pt : Point}
-    {s : Site} {q : Modules.Path} {k a : Nat} {tail items : List TyW}
+    {s : Site} {q : Modules.Path} {k a : Nat} {tail : TyW} {items : List TyW}
     (ht : takeItems (tail.length + 1 + 1) (a + k) tail = some (items, [])) :
     (elabItems binding sc pt s true ((WTok.fnArg q k a :: tail).length + 1) 1 (.fnArg q k a :: tail)).run [] =
       .ok (([], []), []) := by
   simp only [List.length_cons, elabItems, ht, ↓reduceIte]
-  rfl
+  all_goals rfl
 
 theorem items_binding {sc : NameScope} {s : Site} {q : Modules.Path} {r : DeclRef} {b : DeclView}
     {app : List TArg} {memo : List (DeclRef × List TArg)}
@@ -476,9 +478,8 @@ theorem items_iface {binding : DeclRef → DeclView → ItemElab (List TArg)} {s
     (hi : introductionOf sc r items = some (gi, g)) :
     ∃ own, (elabItems binding sc none s true ((WTok.name q k :: tail).length + 1) 1 (.name q k :: tail)).run [] =
       .ok ((own, []), []) := by
-  refine ⟨_, ?_⟩
   simp only [List.length_cons, elabItems, hg, ht, hi]
-  rfl
+  all_goals exact ⟨_, rfl⟩
 
 /-- A binding whose expansion succeeds supplies its application's items. -/
 theorem binding_read {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path} {r : DeclRef} {b : DeclView}
@@ -491,7 +492,7 @@ theorem binding_read {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path}
     exfalso
     have gone : (expandArgs sc pt s [WTok.name q 0 :: tail]).1 = none := by
       cases hs : scopeOf sc r b <;>
-        simp [expandArgs, expandArgsAt, expandItemAt, hg, bindingArgsAt, readBinding, hs, e, Except.toOption]
+        simp [expandArgs, expandArgsAt, expandItemAt, hg, bindingArgsAt, readBinding, hs, e, Except.toOption] <;> rfl
     rw [hx] at gone
     cases gone
 
@@ -518,7 +519,7 @@ theorem referent_items {sc : NameScope} {s : Site} {rest : TyW} {ex : List XArg}
       have empty : tail = [] := by simpa [SourceRecord.arguments] using args.2
       subst empty
       cases hc : elabConst sc none s c with
-      | error e => exact (expand_fails hx (e := e) (by simp [expandItemAt, hc])).elim
+      | error e => exact (expand_fails hx (e := e) (by simp [expandItemAt, hc] <;> rfl)).elim
       | ok a => exact ⟨_, _, items_const hc⟩
     | fnArg q k a =>
       cases hf : fnArgumentItems k a tail with
@@ -625,7 +626,7 @@ theorem field_elab {enc : Encoding} (faithful : EncodingFaithful enc) (reports :
   have expanded : (expandArgs sc none x.site [referentBody sc none x.site x.ty]).1 = some ex := by
     rw [hx']
   cases e : elabTy sc none x.site x.ty with
-  | ok t => exact ⟨t, e⟩
+  | ok t => exact ⟨t, rfl⟩
   | error err =>
     exfalso
     cases err with
@@ -782,7 +783,9 @@ declaration's arguments commutes with that projection. -/
 theorem fieldProjection_of (ea : ExpandedArguments) (lr : LookupByRoleOnly)
     (verdicts : ModuleVerdictSources) :
     ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → FieldProjection pr l3 p := by
-  intro pr l3 sel p u pass m file d hn xs kinds f hf
+  intro pr l3 sel p u pass m file d hn
+  dsimp only
+  intro xs kinds f hf
   obtain ⟨hm, hd, kind⟩ := PartTypes.nominal_source.mp hn
   have reports := (moduleReportSources pr l3 sel p u pass m hm).2
   have formed := (verdicts pr l3 sel p u pass).1
@@ -800,6 +803,7 @@ theorem fieldProjection_of (ea : ExpandedArguments) (lr : LookupByRoleOnly)
   refine ⟨x, hx, a, b, eq, ⟨ys, hy, ha⟩, .inr use, ?_, hb, ?_⟩
   · rw [eq]
     exact part
-  · rw [(ea.2.2.2.1 xs a b hb).2, part, eq, Option.map_some]
+  · rw [(ea.2.2.2.1 xs a b hb).2, part, eq]
+    all_goals rfl
 
 end Kernel
