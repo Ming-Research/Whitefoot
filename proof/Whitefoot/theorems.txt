@@ -385,7 +385,9 @@ RowTemporariesFit L4 proved rowTemporariesFit
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
 RowHeldWellFormed L4 proved rowHeldWellFormed
-RowEntryHolder L4 open
+
+# #1515 OwnProofs/RowEntryHolder.lean, block D, part 4b
+RowEntryHolder L4 proved rowEntryHolder
 
 # #1516, block D, part 4's last binding: the selection a last binding
 # establishes and the slots it holds filled
