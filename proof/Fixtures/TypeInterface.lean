@@ -119,8 +119,8 @@ end FixtureRows
 
 example : ConstEvalTyped := Kernel.constEvalTyped
 
-example : ExpandedArguments → LookupUnique → LookupByRoleOnly → InventorySources →
-    ModuleVerdictSources → InterfaceConstantsTyped := Kernel.interfaceConstantsTyped_of
+example : ExpandedArguments → LookupUnique → LookupByRoleOnly → ModuleVerdictSources →
+    InterfaceConstantsTyped := Kernel.interfaceConstantsTyped_of
 
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
