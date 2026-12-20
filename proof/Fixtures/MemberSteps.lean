@@ -935,4 +935,24 @@ def joinsWithout (m : Machine Pt) : Bool :=
   (stepBy tailMembers takeAll m [0]).any fun n =>
     (n.strand? [0]).any fun st => st.frames.head?.any (·.point == (1, 1))
 
+/-- Whether each inner member's replacement activation `(z, 1)`, which its
+tail transfer began, exists in the store, a binding of it included. -/
+def replacementsExist (m : Machine Pt) : Bool :=
+  ([[0, 0], [0, 1]] : List StrandId).all fun z =>
+    m.store.acts.contains (z, 1) && m.store.placeExists (Place.binding (z, 1) "x")
+
+-- After the actual join each replacement activation is still there: a
+-- member's last return has no caller to drop it, and the join drops only
+-- `(z, 0)`.
+#guard (afterSteps tailMembers takeAll tailReady).any fun m =>
+  (stepBy tailMembers takeAll m [0]).any replacementsExist
+-- Run in order on the starter's stack from its own launch, each member's
+-- return to the starter's frame drops its replacement activation, and the
+-- starter resumes after the site with neither one.
+#guard (afterSteps tailMembers takeAll [[]]).any fun start =>
+  ((alone tailMembers takeAll.solo [0] 7 start).getLast?).any fun u =>
+    (u.strand? [0]).any (fun st => st.frames.head?.any (·.point == (1, 1))) &&
+    ([[0, 0], [0, 1]] : List StrandId).all fun z =>
+      !u.store.acts.contains (z, 1) && !u.store.placeExists (Place.binding (z, 1) "x")
+
 end Probe.MemberSteps
