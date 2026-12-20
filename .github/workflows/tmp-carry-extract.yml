@@ -4,59 +4,12 @@ on:
     branches: ['wf-try/**']
 permissions:
   contents: read
-  actions: read
 jobs:
-  retrieve:
+  controls:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
-    env:
-      STUDY: research/experiments/carried-invariants
-      SLICE: '50562378569'
-      REVISION: 0ea8d19d408c64d76aa6c1e03a911598798fa29e
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Get the measured instruments at the slice revision
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          ref: ${{ env.REVISION }}
-          path: measured
-          sparse-checkout: research/experiments/carried-invariants
-      - name: Verify all 18 timing rows against the engine receipt
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh run download "$SLICE" -R "$GITHUB_REPOSITORY" -n measurement -D "$RUNNER_TEMP/timing"
-          sha256sum "$RUNNER_TEMP/timing/measurement.csv"
-          cat "$RUNNER_TEMP/timing/measurement.csv"
-          cmp "$STUDY/nuc/measurement.csv" "$RUNNER_TEMP/timing/measurement.csv"
-      - name: Match the detail manifest to its run, compiler, fork sources and instruments
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          d="$RUNNER_TEMP/details"
-          gh run download "$SLICE" -R "$GITHUB_REPOSITORY" -n measurement-details -D "$d"
-          cd "$d"
-          cat slice.txt files.sha256 instruments.sha256
-          grep -Fx "run=$SLICE" slice.txt
-          grep -Fx "commit=$REVISION" slice.txt
-          grep -F 'mode=elapsed depths=0,1 core=' slice.txt
-          sha256sum -c files.sha256
-          sha256sum slice.txt instruments.sha256 fork-*.wf *.jsonl comparison.txt | cmp files.sha256 -
-          cd "$GITHUB_WORKSPACE/measured/$STUDY"
-          test "$(git rev-parse HEAD)" = "$REVISION"
-          sha256sum -c "$d/instruments.sha256"
-          sha256sum *.rs *.sh probe.patch graphs.py pilot.wf | cmp "$d/instruments.sha256" -
-      - name: Check every matched batch and print the two sides
-        run: |
-          d="$RUNNER_TEMP/details"
-          for name in meter.jsonl plain.jsonl fork-{0,1}-{false,true}.wf; do
-            echo "BEGIN $name"
-            cat "$d/$name"
-            echo "END $name"
-          done
-          python3 -I "measured/$STUDY/graphs.py" paired "$d" 0,1 elapsed > "$RUNNER_TEMP/rebuilt"
-          diff -u "$d/comparison.txt" "$RUNNER_TEMP/rebuilt"
-          cat "$d/comparison.txt"
+      - name: Check later call counts and independent negative controls
+        run: python3 -I research/experiments/carried-invariants/graphs.py selftest

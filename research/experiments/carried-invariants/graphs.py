@@ -2065,6 +2065,11 @@ def selftest():
     expect_fail("missing lifts", lambda: calibration_rows(old, list(range(5))), ("missing lifts",))
     with open(os.path.join(os.path.dirname(__file__), "supplementary-sweep.jsonl")) as saved:
         control = [row for row in map(json.loads, saved) if row["depth"] == 1]
+    missing_launch = json.loads(json.dumps(control))
+    del missing_launch[-1]["pass"]["calls"][3]
+    expect_fail("second launch", lambda: calibration_rows(missing_launch, [1]), ("boundary sequence",))
+    changed_work = control[-1]["pass"]["work"] + " shortcut: 1"
+    expect_fail("repeated Work field", lambda: work_counters(changed_work), ("repeated Work",))
     entry_only = [{k: v for k, v in row.items() if k != "pass"} for row in control]
     calibration_rows(entry_only, [1], roles=("need",))
     expect_fail("missing caller", lambda: calibration_rows(entry_only, [1]), ("expected exactly",))
@@ -2076,6 +2081,10 @@ def selftest():
                 row[role][phase] = [None, None, []]
     paired(control, plain, [1], "smoke")
     expect_fail("missing batches", lambda: paired(control, plain, [1], "elapsed"), ("mismatched batches",))
+    def independent_checks():
+        fail("earlier control")
+        paired(control, plain, [1], "elapsed")
+    expect_fail("independent batch checks", independent_checks, ("earlier control", "mismatched batches"))
     for rows in (control, plain):
         for row in rows:
             for role in ("need", "pass"):
