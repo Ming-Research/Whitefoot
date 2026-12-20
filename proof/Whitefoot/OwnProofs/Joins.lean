@@ -511,10 +511,23 @@ def FormationRoot (allow : SRoot → Prop) : Ev Ty → Prop
   | .atomicBegin x .. => allow (.state x)
   | _ => True
 
+def PartFree (steps : List (StepR Ty)) : Prop :=
+  ∀ t part, .part t part ∉ steps
+
+theorem PartFree.subset {as bs : List (StepR Ty)} (h : PartFree bs) (hs : as ⊆ bs) :
+    PartFree as := fun t part hm => h t part (hs hm)
+
+theorem PartFree.append {as bs : List (StepR Ty)} (ha : PartFree as) (hb : PartFree bs) :
+    PartFree (as ++ bs) := fun t part hm => (List.mem_append.mp hm).elim (ha t part) (hb t part)
+
 structure PathFacts (allow : SRoot → Prop) (l : Loc Ty) : Prop where
   known : Resolved l
   root : allow l.root
   suffix : l.suffixResolved
+  knownParts : PartFree l.known.steps
+  suffixParts : match l with
+    | .path _ => True
+    | .cover _ _ ss => PartFree ss
 
 def Paths (allow : SRoot → Prop) (xs : List (Loc Ty)) :=
   ∀ l ∈ xs, PathFacts allow l
@@ -616,7 +629,7 @@ theorem entry_good (b : Body Ty) (params : ∀ x, allow (.refParam x)) : Good al
     apply hs.bindRef
     intro l hl
     rw [List.mem_singleton.mp hl]
-    exact ⟨by simp [Resolved, Loc.known], params _, trivial⟩
+    exact ⟨by simp [Resolved, Loc.known], params _, trivial, by simp [PartFree, Loc.known], trivial⟩
 
 variable [DecidableEq Ty]
 
@@ -705,14 +718,13 @@ theorem resolved_extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : Resolved l ∧
 
 omit [DecidableEq Ty] in
 theorem PathFacts.extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : PathFacts allow l)
-    (hs : ∀ s ∈ ss, s ≠ .deref) : PathFacts allow (l.extend ss) := by
+    (hs : ∀ s ∈ ss, s ≠ .deref) (hp : PartFree ss) : PathFacts allow (l.extend ss) := by
   obtain ⟨hd, hr⟩ := resolved_extend (l := l) (allow := allow) ⟨hl.known, hl.root⟩ hs
-  refine ⟨hd, hr, ?_⟩
   cases l with
-  | path => trivial
+  | path => exact ⟨hd, hr, trivial, hl.knownParts.append hp, trivial⟩
   | cover _ _ suf =>
-    intro hm
-    exact (List.mem_append.mp hm).elim hl.suffix (fun h => hs _ h rfl)
+    exact ⟨hd, hr, fun hm => (List.mem_append.mp hm).elim hl.suffix (fun h => hs _ h rfl),
+      hl.knownParts, PartFree.append hl.suffixParts hp⟩
 
 theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     (hd : (!(writtenSteps c p).2.contains .deref) = true)
@@ -721,6 +733,10 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
     intro s hs e
     subst s
     simp [hs] at hd
+  have parts : PartFree p.steps := by
+    intro t part hm
+    have named : namesPart p = true := List.any_eq_true.mpr ⟨.part t part, hm, rfl⟩
+    simp [accessRejection, named] at hok
   unfold Kernel.resolve
   split
   · rename_i r rest hr he
@@ -735,6 +751,7 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
       intro l hl
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hl
       exact (ha.holders.paths g (List.mem_of_find?_eq_some hg) x hx).extend hnd
+        (parts.subset (by rw [he]; intro _ hm; exact List.mem_cons_of_mem _ hm))
     · rename_i hg
       by_cases h : c.body.isRef r = true
       · unfold accessRejection at hok
@@ -751,7 +768,7 @@ theorem Good.resolve (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty}
       · rfl
     intro l hl
     rw [List.mem_singleton.mp hl]
-    exact ⟨by simpa [Resolved, Loc.known, writtenSteps, hh] using nd, hn, trivial⟩
+    exact ⟨by simpa [Resolved, Loc.known, writtenSteps, hh] using nd, hn, trivial, parts, trivial⟩
 
 theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
     (hd : (!(writtenSteps c p).2.contains .deref) = true) (hn : allow p.root) :
@@ -814,7 +831,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     simp only [evStep]
     refine ha.bindRef x fun l hl => ?_
     rw [List.mem_singleton.mp hl]
-    exact ⟨fun s hs => by simp [Loc.known] at hs, he.2, trivial⟩
+    exact ⟨fun s hs => by simp [Loc.known] at hs, he.2, trivial, by simp [PartFree, Loc.known], trivial⟩
   | atomicEnd => exact ha.invalidate _ _ _
   | formRef x p =>
     exact ha.form x he.1 he.2
@@ -831,7 +848,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
       apply hs.bindRef (subjects := _)
       intro l hl
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hl
-      exact (ha.resolve (c := c) he.1 he.2 hok y hy).extend (by simp)
+      exact (ha.resolve (c := c) he.1 he.2 hok y hy).extend (by simp) (by simp [PartFree])
   | select | destructure =>
     simp only [evStep]
     apply fold_inv (Good allow) (ha.leaf c _)
@@ -892,7 +909,8 @@ theorem asOwn_paths {l : Loc Ty} (h : PathFacts allow l) (t : Nat × String) :
     PathFacts allow (l.asOwn t) := by
   cases l with
   | path => exact h
-  | cover => exact ⟨h.known, h.root, by simp [Loc.asOwn, Loc.suffixResolved]⟩
+  | cover =>
+    exact ⟨h.known, h.root, by simp [Loc.asOwn, Loc.suffixResolved], h.knownParts, by simp [Loc.asOwn, PartFree]⟩
 
 theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
     (h : PathFacts allow l)
@@ -916,7 +934,9 @@ theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
     rcases List.mem_append.mp hz with hm | hm
     · exact hl z (List.mem_filter.mp hm).1
     · rw [List.mem_singleton.mp hm]
-      exact ⟨stable_resolved h.known (known_root l).symm (anchor_pre _ _).1, h.root, by simp [cov, Loc.suffixResolved]⟩
+      have hp := (anchor_pre same l.known.steps).1
+      exact ⟨stable_resolved h.known (known_root l).symm hp, h.root,
+        by simp [cov, Loc.suffixResolved], h.knownParts.subset hp.subset, by simp [cov, PartFree]⟩
 
 theorem Paths.fold {ls rs : List (Loc Ty)} (hl : Paths allow ls) (hr : Paths allow rs) (t : Nat × String) :
     Paths allow (rs.foldl (contribute t) ls) :=
@@ -1002,6 +1022,18 @@ theorem headerSteps_resolved (h : Nat) (g : String) (r : SRoot) :
     · exact headerSteps_resolved h g r (pre ++ [s.tag]) ss (fun y hy => hd y (List.mem_cons_of_mem _ hy)) x hx
 
 omit [DecidableEq Ty] in
+theorem headerSteps_partFree (h : Nat) (g : String) (r : SRoot) :
+    ∀ (pre : List StepTag) (ss : List (StepR Ty)), PartFree ss → PartFree (headerSteps h g r pre ss)
+  | _, [], _ => by simp [headerSteps, PartFree]
+  | pre, s :: ss, hs => by
+    intro t part hm
+    rcases List.mem_cons.mp hm with he | hm
+    · have eq : s = .part t part := by cases s <;> simp_all [StepR.atHeader]
+      exact hs t part (by simp [eq])
+    · exact headerSteps_partFree h g r (pre ++ [s.tag]) ss
+        (hs.subset (by intro _ mem; exact List.mem_cons_of_mem _ mem)) t part hm
+
+omit [DecidableEq Ty] in
 theorem known_atHeader (h : Nat) (g : String) (l : Loc Ty) : (l.atHeader h g).known = l.known.atHeader h g := by
   cases l <;> rfl
 
@@ -1019,8 +1051,11 @@ theorem Paths.atHeader {ls : List (Loc Ty)} (hl : Paths allow ls) (h : Nat) (g :
     Paths allow ((ls.map (Loc.atHeader h g)).eraseDups) := by
   intro l hm
   obtain ⟨u, hu, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hm)
-  exact ⟨resolved_atHeader (hl u hu).known, by rw [root_atHeader]; exact (hl u hu).root,
-    by cases u <;> simp [Loc.atHeader, Loc.suffixResolved]⟩
+  have facts := hl u hu
+  exact ⟨resolved_atHeader facts.known, by rw [root_atHeader]; exact facts.root,
+    by cases u <;> simp [Loc.atHeader, Loc.suffixResolved],
+    by rw [known_atHeader]; exact headerSteps_partFree h g _ [] _ facts.knownParts,
+    by cases u <;> simp [Loc.atHeader, PartFree]⟩
 
 /-- A loop head's conversion of the reference variables it may rebind
 (`Holder.atHeader`) keeps each variable's name and its locations' resolution
