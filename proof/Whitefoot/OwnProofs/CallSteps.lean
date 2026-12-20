@@ -6798,12 +6798,10 @@ private theorem mem_of_mem_dropLast {α : Type} {x : α} : ∀ {l : List α}, x 
 holder rooted at a local binding names a binding the state holds live: the
 settled pass gives it on entry to the node (`LiveTargets.pass_live`, #1013),
 and every event before the last keeps it (`LiveTargets.TargetsLive.events`). -/
-private theorem Realized.StepFrom.liveBeforeLast (h : R.StepFrom m s st m') {fn j : Nat} {b : Body Ty}
+private theorem Realized.StepFrom.targetsBeforeLast (h : R.StepFrom m s st m') {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (ha : R.stateAt fn j = some a) :
-    ∀ g ∈ (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs).holders, g.invalid = none →
-      ∀ r ∈ g.targets, ∀ name, r.root = .binding name →
-        name ∈ (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs).live := by
+    LiveTargets.TargetsLive (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) := by
   obtain ⟨hacc, hform, _, htyped, _⟩ := h.1.1
   obtain ⟨hj, -⟩ := List.getElem?_eq_some_iff.mp hn
   obtain ⟨ex, hp⟩ := Joins.final_pass hacc hform hb
@@ -6824,9 +6822,15 @@ private theorem Realized.StepFrom.liveBeforeLast (h : R.StepFrom m s st m') {fn 
     have hall := hNF j hj e
     rw [hn, Option.getD_some] at hall
     exact hall (mem_of_mem_dropLast he)
-  have live := htl.events (ctxAt R.tc (R.pr fn) b j) node.evs.dropLast hev
-  intro g hg hv r hr name hroot
-  exact live g hg hv r hr name hroot
+  exact htl.events (ctxAt R.tc (R.pr fn) b j) node.evs.dropLast hev
+
+private theorem Realized.StepFrom.liveBeforeLast (h : R.StepFrom m s st m') {fn j : Nat} {b : Body Ty}
+    {node : Node Ty} {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    (ha : R.stateAt fn j = some a) :
+    ∀ g ∈ (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs).holders, g.invalid = none →
+      ∀ r ∈ g.targets, ∀ name, r.root = .binding name →
+        name ∈ (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs).live :=
+  fun g hg hv r hr name hroot => h.targetsBeforeLast hb hn ha g hg hv r hr name hroot
 
 private theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P),
     (n.noteClaims accs).ended = n.ended
@@ -7845,6 +7849,22 @@ private theorem CheckedCall.argumentRoots {G : TargetMap}
     | false =>
       exact h.localHolder (d := d) last callee cut initial output row good live facts
         passed mem valid hl chosen target addr (by simpa [constant] using here) ready
+
+/-- What `CheckedCall.argumentRoots` asks of each holder a call passes,
+read in the store at the boundary before the call's event: a place in an
+older activation holds a fitting value, and any other place exists and
+is held or in its storage's window. -/
+private def PassedReady (d : RowContext C P Ty) (e : Ev Ty) (before : Store) (G : TargetMap) : Prop :=
+  ∀ (g : Holder Ty) (xs : List (StepR Ty)),
+    Arg.ref ⟨.binding g.name, .deref :: xs⟩ ∈ callActuals e →
+    g ∈ (stateBeforeLast d.context d.input d.node.evs).holders → g.invalid = none →
+    .deref ∉ xs → ∀ l ∈ g.targets, ∀ x,
+    (before.root? (.binding d.f.act g.name)).bind Held.sel? = some x →
+    RowComparison.Selected d.R.tc (d.R.val d.m d.f) before d.f.act G l x →
+    ∀ q ∈ x.places, ∀ u, RowEdit.addressTy d.R.tc before (d.R.rootTy d.st.frames before) q = some u →
+      if outsideAct d.f.act q && !q.root.isConstant then holdsFitExcept d.R.tc before u q [] = true
+      else before.placeExists q = true ∧ (before.holds q = true ∨
+        slotFilled d.R.tc before (d.R.rootTy d.st.frames before) q = true)
 
 /-- Start the full-fit walk before any argument is evaluated and
 transport only its final selection across the reads and clears. -/
@@ -9489,6 +9509,94 @@ private theorem Realized.StepFrom.bindingReturn {fi j k fn : Nat} {node : Node T
   exact install.agrees recv fit
     (wholeTargets_of_no_inner good (fun z hz valid x hx sel => inner ⟨z, x, hz, valid, hx, sel⟩))
     before st.id (ended.originOf st.id) (.inr written)
+
+omit [Code C P] [DecidableEq Ty] in
+/-- An event that pushes a frame is an ordinary call or an update. -/
+private theorem callee_cases {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
+    (h : e.callee = some (fa, ws)) :
+    (∃ actuals name, e = .call fa actuals ws name false) ∨ ∃ p actuals, e = .update p fa actuals ws := by
+  cases e with
+  | call i actuals writes name tail =>
+    cases tail with
+    | true => cases h
+    | false =>
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+      exact .inl ⟨actuals, name, rfl⟩
+  | update p i actuals writes =>
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h)
+    exact .inr ⟨p, actuals, rfl⟩
+  | _ => cases h
+
+/-- An ordinary call saves exactly its declared result binding, if any. -/
+private theorem callDests {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
+    {actuals : List (Arg Ty)} {writes : List (RPlace Ty)} {name : Option String}
+    {entry resume : P} {args : List (String × Held)} {dests : List Place} {val : Valuation} {act : ActId}
+    (he : node.evs.getLast? = some (.call fa actuals writes name false))
+    (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf val a
+      node.evs store act (.call entry args dests resume) = true) :
+    dests = (name.map (Place.binding act)).toList := by
+  unfold controlMatches at ctrl
+  generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = z at ctrl
+  obtain ⟨rels, ends⟩ := z
+  simp only [he, Bool.and_eq_true] at ctrl
+  exact beq_iff_eq.mp ctrl.2.1.2
+
+/-- Block F, part 3, at an ordinary call: the callee's frame agrees on
+entry, the caller waits on it and every older frame keeps agreeing. The
+one input not yet proved is what the passed holders' selections supply
+before the call's event (`PassedReady`). -/
+private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
+    (apart : RowCallApart) (boundaries : RowBoundaryWitnesses)
+    (ready : ∀ (d : RowContext C P Ty) (e : Ev Ty) (before : Store) (prior : List RowEvent) (G : TargetMap),
+      d.boundary d.node.evs.dropLast before prior → PassedReady d e before G)
+    (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+    {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
+    (hr : R.result m st f = .ok store evs (.call entry args dests resume))
+    {fn j k fa : Nat} {b : Body Ty} {node : Node Ty} {a u : AState Ty} {actuals : List (Arg Ty)}
+    {ws : List (RPlace Ty)} {name : Option String}
+    (hfn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
+    (ha : R.stateAt fn j = some a) (hk : R.nodeOf resume = some (fn, k))
+    (hed : k ∈ node.succ ∨ node.back = some k) (hu : R.stateAt fn k = some u)
+    (hen : R.nodeOf entry = some (fa, 0))
+    (he : node.evs.getLast? = some (.call fa actuals ws name false))
+    (hnames : args.map Prod.fst = ((R.prog[fa]?).map Body.boundNames).getD [])
+    (hargs : callArgsMatch (ctxAt R.tc (R.pr fn) b j) R.prog (R.val m f) store f.act a
+      node.evs evs (.call entry args dests resume) = true)
+    (ho : R.outAt fn j = some (evStep (ctxAt R.tc (R.pr fn) b j)
+      (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.call fa actuals ws name false)).1)
+    (tr : Joins.Transfer k ((evStep (ctxAt R.tc (R.pr fn) b j)
+      (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
+        (.call fa actuals ws name false)).1.atHeader k (reboundAt b k)) u)
+    (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+      (R.rootTy st.frames store) b f.act dests [] (evStep (ctxAt R.tc (R.pr fn) b j)
+        (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.call fa actuals ws name false)).1 = true) :
+    R.AllAgree m' := by
+  have hc : (Ev.call (Ty := Ty) fa actuals ws name false).callee = some (fa, ws) := rfl
+  obtain ⟨node', hn', _, ctrl, _⟩ := h.realizedNode hp hm hs hr hfn hb ha
+  have nodeEq := Option.some.inj (hn'.symm.trans hn)
+  subst node'
+  obtain ⟨cb, hcb, sub, bind, outside, call⟩ :=
+    h.checkedEntry hseq hp hm hs hr hb hn ha he hc hnames hargs
+  let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
+  obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast boundaries he
+  have initial : FirstOperand ctx before (.call fa actuals ws name false) :=
+    .call (callDests (R := R) he ctrl)
+  have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
+    (h.targetsBeforeLast hb hn ha) facts shared (ready ctx (.call fa actuals ws name false) before prior G cut)
+  have values := CheckedCall.valuesAtCall (d := ctx) call hseq he hc hcb cut good shared facts bind roots
+  have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
+    bind outside (CheckedCall.entryApart (d := ctx) call hseq boundaries he hc hcb sub bind)
+  obtain ⟨_, hst, _, pushed⟩ := h.callControl hseq hp hm hs hr
+  obtain ⟨_, hlt⟩ := h.rowBound hseq hp hm hs hr
+  have params := (h.1.comparedRows hb hn ha he hcb sub).1
+  have waits := h.waitsForCall hp hm hs hr hfn hb hn ha hed hu he hc hcb
+    (hlt f (by rw [hs]; exact List.mem_cons_self)) hen
+    (fun u => updateEntryApart_of_sequential boundaries hseq u) hst pushed rfl sub bind params call tr hag
+    (h.callProtect apart hp hm hs hr hfn hb hn ha ho he hc hcb) (h.liveBeforeLast hb hn ha)
+  have pending := h.pendingCall hseq hp hm hs hr hfn hb hn hed he hk hu ho hcb hen ctrl
+    (ctx.qualifiedAfter boundaries) hag
+  exact h.callBelow hseq hw edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hag head waits pending
 
 /-- A call without a destination resumes immediately after the pop,
 whether the returned value is absent or discarded. -/
