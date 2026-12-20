@@ -25,10 +25,7 @@ private theorem outside {act : ActId} {q : Place}
   cases hq : q.root with
   | binding a x =>
     show (a != act) = true
-    apply own_bne_of_ne
-    intro eq
-    subst a
-    exact apart x hq
+    exact bne_iff_ne.mpr fun e => apart x (by rw [hq, e])
   | _ => rfl
 
 /-- Even if the parameter and argument already held identical references,
