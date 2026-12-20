@@ -2000,7 +2000,7 @@ private theorem ordinary {w : TyW} (unique : LookupUnique) (checked : CheckedSco
       simp [expandItemAt, read]
       all_goals rfl
 
-private theorem binderType {g : Generic} {n : String}
+theorem binderType {g : Generic} {n : String}
     (mem : g ∈ sc.d.header.generics) (group : g.kind = "interface")
     (binder : n ∈ g.binders) (ty : Modules.isTypeId n = true) :
     domain sc inv (.param (typeParamIndex sc.d n)) := by
@@ -2008,7 +2008,7 @@ private theorem binderType {g : Generic} {n : String}
   apply typeIndex
   exact List.mem_flatMap.mpr ⟨g, mem, by simp [group, binder, ty]⟩
 
-private theorem fromIntro {r i g} (h : (i, g) ∈ introductions sc r) :
+theorem fromIntro {r i g} (h : (i, g) ∈ introductions sc r) :
     g ∈ sc.d.header.generics ∧ g.kind = "interface" := by
   obtain ⟨mem, ok⟩ := List.mem_filter.mp h
   simp only [Bool.and_eq_true, beq_iff_eq] at ok
@@ -2574,7 +2574,7 @@ theorem closed {dst : NameScope} (none : dst.d.header.generics = [])
   exact ⟨h.1.subst (σ := []) (by simp) [],
     Scoped.subst (σ := []) (ρ := []) scope (by simp) (by simp)⟩
 
-private theorem groupDecl {g : Generic} {r dst}
+theorem groupDecl {g : Generic} {r dst}
     (scope : groupScope sc g = some (r, dst)) :
     ∃ q, g.group = some q ∧ groupInterface sc.pr sc.p sc.m sc.f g = some dst.d ∧
       (dst.d.kind == .interface) = true := by
@@ -2593,13 +2593,12 @@ private theorem groupDecl {g : Generic} {r dst}
   obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp source
   exact ⟨q, rfl, by simp [kind]; rfl, kind⟩
 
-private theorem groupChecks {g : Generic} {r dst} (reads : Readings sc inv)
+private theorem groupChecks {g : Generic} {r dst} (clean : groupFaults sc sc.d = [])
     (mem : g ∈ sc.d.header.generics) (scope : groupScope sc g = some (r, dst)) :
     g.binders.length = (dst.d.header.generics.filter (·.kind != "interface")).length ∧
     ((dst.d.header.generics.zip g.binders).any fun (h, b) =>
       (h.kind == "") != Modules.isTypeId b) = false := by
   obtain ⟨q, path, found, _⟩ := groupDecl scope
-  have clean := reads.groups
   unfold groupFaults at clean
   have gs := (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).1).1
   have ok := (List.append_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp gs g mem)).2
@@ -2636,16 +2635,19 @@ private theorem binderLengths {gs : List Generic} {bs : List String}
         cases id : Modules.isTypeId b <;>
         simp [name, id, Nat.add_comm] at kinds ⊢
 
-private theorem groupLengths {g : Generic} {r dst} (reads : Readings sc inv)
+/-- The interface contributes only type and const binders, aligned
+position by position with their names in this introduction. -/
+theorem groupInputs {g : Generic} {r dst} (clean : groupFaults sc sc.d = [])
     (mem : g ∈ sc.d.header.generics) (scope : groupScope sc g = some (r, dst))
     (legal : ∀ h ∈ dst.d.header.generics,
       h.kind = "" ∨ h.kind = "const" ∨ h.kind = "fn" ∨ h.kind = "interface")
-    (other : Readings dst inv) :
-    (boundsOf dst dst.d).length = (g.binders.filter Modules.isTypeId).length ∧
-    ncOf dst = (g.binders.filter (!Modules.isTypeId ·)).length := by
-  obtain ⟨len, kinds⟩ := groupChecks reads mem scope
+    (ok : groupFaults dst dst.d = []) :
+    (∀ h ∈ dst.d.header.generics, h.kind = "" ∨ h.kind = "const") ∧
+    g.binders.length = dst.d.header.generics.length ∧
+    ((dst.d.header.generics.zip g.binders).any fun (h, b) =>
+      (h.kind == "") != Modules.isTypeId b) = false := by
+  obtain ⟨len, kinds⟩ := groupChecks clean mem scope
   obtain ⟨_, _, _, iface⟩ := groupDecl scope
-  have ok := other.groups
   unfold groupFaults at ok
   have hdr := (List.append_eq_nil_iff.mp ok).2
   rw [ite_eq_left iface] at hdr
@@ -2661,8 +2663,7 @@ private theorem groupLengths {g : Generic} {r dst} (reads : Readings sc inv)
     intro h hh
     rcases params h hh with k | k <;> simp [k]
   rw [all] at len
-  rw [boundsLength]
-  exact binderLengths params len kinds
+  exact ⟨params, len, kinds⟩
 
 private structure Introduction (sc : NameScope) (inv : Inventory) (g : Generic) (dst : NameScope) : Prop where
   mem : g ∈ sc.d.header.generics
@@ -2761,7 +2762,7 @@ private theorem constParameter (reads : Readings sc inv) (groups : Introductions
     split at e <;> cases e
     exact constBinder reads groups hx
 
-private theorem memberIntro {r i g} (app : memberApp sc r c = .ok (i, g)) :
+theorem memberIntro {r i g} (app : memberApp sc r c = .ok (i, g)) :
     (i, g) ∈ introductions sc r := by
   simp only [memberApp] at app
   split at app
@@ -2773,7 +2774,7 @@ private theorem memberIntro {r i g} (app : memberApp sc r c = .ok (i, g)) :
     rename_i found
     exact List.mem_of_find?_eq_some found
 
-private theorem memberGroup {r i g} (h : (i, g) ∈ introductions sc r) :
+theorem memberGroup {r i g} (h : (i, g) ∈ introductions sc r) :
     ∃ dst, groupScope sc g = some (r, dst) := by
   have ok := (List.mem_filter.mp h).2
   cases e : groupScope sc g with
@@ -2845,7 +2846,7 @@ private theorem aliasLookup {a : Modules.AliasView}
     | exact found [.typeName] (by assumption)
     | exact found [.callable, .value] (by assumption)
 
-private theorem nameLookup {y : String}
+theorem nameLookup {y : String}
     (h : Modules.resolveName pr p m f dom y = some (.decl (.decl n x) d)) :
     ∃ k, lookupIn p m f n x k = some d := by
   unfold Modules.resolveName at h
@@ -2861,7 +2862,7 @@ private theorem nameLookup {y : String}
       exact ⟨dom, by simpa only [lookupIn, beq_self_eq_true, ↓reduceIte] using get⟩
     · split at h <;> cases h
 
-private theorem pathLookup {q : Modules.Path}
+theorem pathLookup {q : Modules.Path}
     (h : Modules.resolvePath pr p m f dom q = some (.decl (.decl n x) d)) :
     ∃ k, lookupIn p m f n x k = some d := by
   unfold Modules.resolvePath at h
@@ -2898,7 +2899,7 @@ private theorem memberLookup {r iface name}
     | dsimp only at get
     | split at get
 
-private theorem memberScope (res : LookupExtendsResolve) {r iface name g dst src}
+theorem memberScope (res : LookupExtendsResolve) {r iface name g dst src}
     (get : resolved sc inv pt c = some (.member r iface name))
     (group : groupScope sc g = some (r, dst)) (source : scopeOf sc r iface = some src) :
     dst = src := by
@@ -2979,6 +2980,42 @@ theorem constantRead {i stmt p m n d dst}
   · rw [eq]
     exact List.mem_cons_self
 
+/-- Collect the same occurrences for both the open scope and an
+instantiated body. A successful entry supplies external results only
+at these particular positions in the final typing context. -/
+theorem inputsOf
+    (params : ∀ x ∈ sc.d.header.params ++ sc.d.header.results, Has P (paramMT sc x))
+    (roots : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ p, WritesRoot stmt p →
+      Roots P sc (some i) p)
+    (suffix : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ e ∈ stmt.exprs,
+      ∀ text w s, AtomW.lit text w s ∈ e.atoms → AtomSource P sc (some i) (.lit text w s))
+    (calls : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ c, ExprW.call c ∈ stmt.exprs →
+      (i, c) ∈ sc.d.writtenCalls → last.sc = sc ∧ last.inv = inv →
+      CallFacts P sc inv last (some i) c (resolved sc inv (some i) c))
+    (binary : ∀ i stmt, (i, stmt) ∈ indexed sc.d.stmts → ∀ op l r site,
+      ExprW.infix op l r site ∈ stmt.exprs → last.sc = sc ∧ last.inv = inv → ∀ x y,
+      ((atomTy last (some i) l).run {}).1 = some (.owned x) →
+      ((atomTy last (some i) r).run {}).1 = some (.owned y) →
+      P x → P y → ∀ t, sc.l3.opResult op [] [x, y] = some t → P t) :
+    Inputs P sc inv last := by
+  refine ⟨params, ?_, ?_⟩
+  · intro i stmt mem e he ctx
+    constructor
+    · intro a ha
+      have atom : a ∈ stmt.exprs.flatMap ExprW.atoms := List.mem_flatMap.mpr ⟨e, he, ha⟩
+      cases a with
+      | lit => exact suffix i stmt mem e he _ _ _ ha
+      | read p => exact roots i stmt mem p (.inl ⟨_, atom, .inl rfl⟩)
+      | move p => exact roots i stmt mem p (.inl ⟨_, atom, .inr (.inl rfl)⟩)
+      | borrow p => exact roots i stmt mem p (.inl ⟨_, atom, .inr (.inr rfl)⟩)
+    · rintro c rfl
+      exact calls i stmt mem c he (List.mem_flatMap.mpr ⟨(i, stmt), mem,
+        List.mem_map.mpr ⟨c, (call_iff stmt c).mpr he, rfl⟩⟩) ctx
+    · rintro op l r site rfl
+      exact binary i stmt mem op l r site he ctx
+  · intro i stmt mem q bare bs rest src moved eq
+    exact roots i stmt mem src (.inr ⟨q, bare, bs, rest, moved, eq⟩)
+
 private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.l3)
     (reads : Readings sc inv) (groups : Introductions sc inv)
     (constants : ∀ s dst, (s, dst) ∈ constantSources sc → ∀ m n, constantScope sc m n = some dst →
@@ -2992,28 +3029,15 @@ private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.
     obtain ⟨dst, target, rfl⟩ := Option.map_eq_some_iff.mp ty
     obtain ⟨other, none⟩ := constants _ dst (constantRead mem use get target) m n target
     exact (domainRules sc decls).target (closed none other.constant)
-  refine ⟨reads.header, ?_, ?_⟩
-  · intro i stmt mem e he _
-    constructor
-    · intro a ha
-      have atom : a ∈ stmt.exprs.flatMap ExprW.atoms := List.mem_flatMap.mpr ⟨e, he, ha⟩
-      cases a with
-      | lit => exact reads.suffix mem he ha
-      | read p => exact roots i stmt mem p (.inl ⟨_, atom, .inl rfl⟩)
-      | move p => exact roots i stmt mem p (.inl ⟨_, atom, .inr (.inl rfl)⟩)
-      | borrow p => exact roots i stmt mem p (.inl ⟨_, atom, .inr (.inr rfl)⟩)
-    · rintro c rfl
-      exact (calls i c (List.mem_flatMap.mpr ⟨(i, stmt), mem,
-        List.mem_map.mpr ⟨c, (call_iff stmt c).mpr he, rfl⟩⟩)).facts decls rows
-    · intro op l r site _ x y _ _ left right t get
-      refine (rows inv decls.1).1 _ _ op [] [x, y] t get ?_
-      intro u hu
-      simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hu
-      rcases hu with rfl | rfl
-      · exact left
-      · exact right
-  · intro i stmt mem q bare bs rest src moved eq
-    exact roots i stmt mem src (.inr ⟨q, bare, bs, rest, moved, eq⟩)
+  refine inputsOf reads.header roots (fun _ _ pos _ he _ _ _ ha => reads.suffix pos he ha)
+    (fun i _ _ c _ hc _ => (calls i c hc).facts decls rows) ?_
+  intro i stmt pos op l r site he ctx x y _ _ left right t get
+  refine (rows inv decls.1).1 _ _ op [] [x, y] t get ?_
+  intro u hu
+  simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hu
+  rcases hu with rfl | rfl
+  · exact left
+  · exact right
 
 /-! ## Reading the original module reports -/
 
@@ -3037,7 +3061,7 @@ private theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt :
   rw [has] at binding
   cases k : d.kind <;> rw [k] at binding <;> first | rfl | cases binding
 
-private theorem RecordAt.genericKinds {dst : NameScope} (src : RecordAt sc dst)
+theorem RecordAt.genericKinds {dst : NameScope} (src : RecordAt sc dst)
     (fmt : SourceFormat sc.p) (kind : (dst.d.kind == .interface) = true) :
     ∀ h ∈ dst.d.header.generics,
       h.kind = "" ∨ h.kind = "const" ∨ h.kind = "fn" ∨ h.kind = "interface" := by
@@ -3079,7 +3103,7 @@ theorem constantRecord {dst : NameScope} {m n}
     change d.kind = .constDecl
     cases k : d.kind <;> rw [k] at kind <;> first | rfl | cases kind
 
-private theorem callRecord {u i m f d} (v : Selection.InUnit u sc)
+theorem callRecord {u i m f d} (v : Selection.InUnit u sc)
     (hc : (i, c) ∈ sc.d.writtenCalls)
     (get : resolved sc (Inventory.ofProgram sc.pr sc.l3 sc.p) (some i) c = some (.source m f d)) :
     RecordAt sc (NameScope.of sc.pr sc.l3 sc.p m f d) := by
@@ -3091,7 +3115,7 @@ private theorem callRecord {u i m f d} (v : Selection.InUnit u sc)
     exact home
   · exact List.mem_flatMap.mpr ⟨f, file, List.mem_map.mpr ⟨d, decl, rfl⟩⟩
 
-private theorem groupRecord {g : Generic} {r dst} (origin : RecordAt sc sc)
+theorem groupRecord {g : Generic} {r dst} (origin : RecordAt sc sc)
     (hg : g ∈ sc.d.header.generics) (get : groupScope sc g = some (r, dst)) :
     RecordAt sc dst := by
   obtain ⟨_, v⟩ := origin.selected
@@ -3136,7 +3160,9 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     obtain ⟨_, _, _, iface⟩ := groupDecl get
     have legal := src.genericKinds passed.source iface
     have other := (known dst src).1
-    obtain ⟨nt, nc⟩ := groupLengths reads hg get legal other
+    obtain ⟨params, len, kinds⟩ := groupInputs reads.groups hg get legal other.groups
+    obtain ⟨nt, nc⟩ := binderLengths params len kinds
+    rw [← boundsLength] at nt
     exact ⟨hg, kind, other, nt, nc⟩
   have localInputs : Inputs (domain sc inv) sc inv (typeDecl sc inv).2 := by
     refine inputs decls rows reads groups ?_ ?_

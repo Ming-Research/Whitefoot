@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.Names
+import Whitefoot.TypeProof.RootBoundary
 import Whitefoot.TypeProof.RootProjection
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.RootRows
@@ -199,7 +200,7 @@ private theorem bodyBoundary {r} (body : Defined e.pr e.l3 e.p r sc) :
     have hit : ∃ x ∈ Modules.inventory e.p n, (x.2.name == d.name && x.2.kind == .func) = true := by
       cases hdcl : declared.any (·.2.name == d.name) with
       | false =>
-        refine ⟨(f,d), List.mem_filter.mpr ⟨mem, ?_⟩, by simp [kind]⟩
+        refine ⟨(f,d), List.mem_filter.mpr ⟨mem, ?_⟩, by simp [kind]; rfl⟩
         change (_ || !(declared.any (·.2.name == d.name))) = true
         simp [hdcl]
       | true =>
@@ -208,13 +209,15 @@ private theorem bodyBoundary {r} (body : Defined e.pr e.l3 e.p r sc) :
         obtain ⟨i, fn⟩ := Bool.and_eq_true_iff.mp ok
         have intf := (Bool.and_eq_true_iff.mp i).1
         exact ⟨x, List.mem_filter.mpr ⟨written, by simp [intf]⟩, Bool.and_eq_true_iff.mpr ⟨eq, fn⟩⟩
-    unfold boundaryScope inventoryScope
+    rw [boundaryScope]
     cases found : (Modules.inventory e.p n).find? (fun x => x.2.name == d.name && x.2.kind == .func) with
     | none =>
       obtain ⟨x, hx, ok⟩ := hit
       have no := List.find?_eq_none.mp found x hx
       simp [ok] at no
-    | some fd => exact ⟨_, rfl⟩
+    | some fd =>
+      obtain ⟨file, decl⟩ := fd
+      exact ⟨NameScope.of e.pr e.l3 e.p n file decl, by simp [inventoryScope, found]⟩
 
 /-- A type parameter's actual is a subterm of the full call. It need
 not be the type of any separate expression in the callee. -/
@@ -280,7 +283,7 @@ theorem Reading.resultNoRun (reading : Reading e sc)
   cases b <;> simp [signatureType8Faults, ok, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at test
   all_goals split at test <;> cases test
 
-theorem Reading.header (reading : Reading e sc) (facts : Facts e) (reach : e.reaches i)
+theorem Reading.headerType (reading : Reading e sc) (facts : Facts e) (reach : e.reaches i)
     (atDecl : Defined e.pr e.l3 e.p i.fn sc ∨ boundaryScope e.pr e.l3 e.p i.fn = some sc)
     (mem : x ∈ sc.d.header.params ++ sc.d.header.results) : Scope.Has (Ready e sc i) (paramMT sc x) := by
   have kinds := ((e.view e.r e.entry i reach).2.1 sc atDecl).1
@@ -304,7 +307,7 @@ theorem Reading.written (reading : Reading e sc) (facts : Facts e)
     (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc)
     (mem : WrittenItem sc none s w) : Scope.Referent (Ready e sc i) (elabTy! sc none w) :=
   Scope.writtenReferent facts.expanded lookupUnique lookupByRoleOnly reading.checked reading.items mem
-    builders.unit (facts.param reach (.inl body)) fun a item _ =>
+    builders.unit (facts.param reach (.inl body)) fun _ item _ =>
       facts.argument reach body reading.items (.inr (.inl ⟨none, w, mem, item⟩))
 
 theorem Reading.formal (reading : Reading e sc) (facts : Facts e)
@@ -398,6 +401,160 @@ theorem Reading.constant (reading : Reading e sc) (facts : Facts e)
   · exact (rules facts reach (RootArguments.definition_facts e facts.checks i sc reach body).2.1).target h
   · rw [eq]
     exact elem
+
+/-! ## Introduced members -/
+
+open Modules (Generic)
+
+private def binderArgs (sc : NameScope) (bs : List String) : List Argument :=
+  bs.map fun b => if Modules.isTypeId b then Argument.typeParam (typeParamIndex sc.d b)
+    else .constant (.param (constParamIndex sc.d b))
+
+private theorem interfaceHeader {dst : NameScope}
+    (legal : ∀ h ∈ dst.d.header.generics, h.kind = "" ∨ h.kind = "const") :
+    header dst = dst.d.header.generics.map (fun h => if h.kind == "" then Kind.ty else .const) := by
+  unfold header expandParams
+  conv => rhs; rw [← PartTypes.indexed_snd dst.d.header.generics]
+  have all : ∀ y ∈ Modules.indexed dst.d.header.generics, y.2.kind = "" ∨ y.2.kind = "const" :=
+    fun y hy => legal _ (List.of_mem_zip hy).2
+  generalize Modules.indexed dst.d.header.generics = ys at all ⊢
+  induction ys with
+  | nil => rfl
+  | cons y ys ih =>
+    obtain ⟨i, h⟩ := y
+    have tail := ih fun z hz => all z (List.mem_cons_of_mem _ hz)
+    have kind : h.kind = "" ∨ h.kind = "const" := all _ List.mem_cons_self
+    rw [List.flatMap_cons, List.map_append, tail]
+    rcases kind with k | k <;> simp [k, kindOf]
+
+private theorem binderOrder (sc : NameScope) {gs : List Generic} {bs : List String}
+    (len : bs.length = gs.length)
+    (kinds : ((gs.zip bs).any fun (h, b) => (h.kind == "") != Modules.isTypeId b) = false) :
+    (binderArgs sc bs).map Argument.kind = gs.map (fun h => if h.kind == "" then Kind.ty else .const) := by
+  unfold binderArgs
+  induction gs generalizing bs with
+  | nil => cases bs <;> first | rfl | contradiction
+  | cons g gs ih =>
+    cases bs with
+    | nil => contradiction
+    | cons b bs =>
+      simp only [List.length_cons, Nat.succ.injEq] at len
+      simp only [List.zip_cons_cons, List.any_cons, Bool.or_eq_false_iff] at kinds
+      simp only [List.map_cons, ih len kinds.2]
+      cases ty : Modules.isTypeId b <;> cases kind : g.kind == "" <;>
+        simp [ty, kind, Argument.kind] at kinds ⊢
+
+private theorem typeForwards (sc : NameScope) (gi : Nat) (g : Generic) :
+    typeParts (forwards sc gi g) =
+      (g.binders.filter Modules.isTypeId).map fun b => Ty.param (typeParamIndex sc.d b) := by
+  have empty (xs : List Argument) (hf : ∀ x ∈ xs, typePart x = none) : typeParts xs = [] := by
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      rw [typeParts, hf x List.mem_cons_self, ih (fun a ha => hf a (List.mem_cons_of_mem _ ha))]
+      rfl
+  rw [forwards, PartTypes.typeParts_append, empty _ ?_, List.append_nil]
+  · induction g.binders with
+    | nil => rfl
+    | cons b bs ih =>
+      cases ty : Modules.isTypeId b <;> simp [ty, typeParts, typePart, ih]
+  · intro a ha
+    obtain ⟨⟨j, n⟩, _, eq⟩ := List.mem_filterMap.mp ha
+    dsimp only at eq
+    split at eq <;> cases eq
+    rfl
+
+private theorem Reading.order (reading : Reading e sc) {g : Generic} {r dst}
+    (other : Reading e dst) (record : Scope.RecordAt sc dst)
+    (mem : g ∈ sc.d.header.generics) (scope : groupScope sc g = some (r, dst)) :
+    (binderArgs sc g.binders).map Argument.kind = header dst := by
+  obtain ⟨_, _, _, iface⟩ := Scope.groupDecl scope
+  obtain ⟨_, _, passed⟩ := e.modules
+  have legal := record.genericKinds (by rw [reading.program.2.2]; exact passed.source) iface
+  obtain ⟨params, len, kinds⟩ := Scope.groupInputs
+    (Scope.argumentChecks reading.reports.arguments).1 mem scope legal
+    (Scope.argumentChecks other.reports.arguments).1
+  rw [interfaceHeader params]
+  exact binderOrder sc len kinds
+
+/-- A member signature is read at its interface. The introduction
+renames the type and const binders and then appends the members.
+Substitution of a full written argument therefore has every position
+it needs, including positions erased from the type projection. -/
+theorem Reading.member (reading : Reading e sc) (facts : Facts e)
+    (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc) {r iface name}
+    (get : Scope.resolved sc e.inv (some j) c = some (.member r iface name)) :
+    Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.member r iface name)) := by
+  intro mem hm gi g app src source p hp
+  have inside := Scope.memberIntro app
+  obtain ⟨hg, kind⟩ := Scope.fromIntro inside
+  have index := indexed_iff.mp (List.mem_filter.mp inside).1
+  obtain ⟨dst, scope⟩ := Scope.memberGroup inside
+  obtain rfl := Scope.memberScope lookupExtendsResolve get scope source
+  have same : dst.d = iface := by
+    obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp source
+    rfl
+  rw [← same] at hm
+  have record := Scope.groupRecord reading.localRecord hg scope
+  have other := reading.other facts record
+  have order := reading.order other record hg scope
+  let args := forwards sc gi g
+  have sizes : (typeParts args).length = (boundsOf dst dst.d).length := by
+    rw [(argument_counts args).1]
+    have count : (header dst).count .ty = (boundsOf dst dst.d).length := PartTypes.header_types dst
+    rw [← count, ← order]
+    dsimp only [args, forwards, binderArgs]
+    rw [List.map_append, List.count_append]
+    have no : Kind.ty ∉ (((Modules.indexed (fnBinders sc)).filterMap fun (j, n) =>
+        if n.startsWith s!"#{gi}." then some (Argument.fnParam j) else none).map Argument.kind) := by
+      intro h
+      obtain ⟨a, ha, k⟩ := List.mem_map.mp h
+      obtain ⟨⟨j, n⟩, _, eq⟩ := List.mem_filterMap.mp ha
+      dsimp only at eq
+      split at eq <;> cases eq
+      cases k
+    rw [List.count_eq_zero_of_not_mem no, Nat.add_zero]
+  have kinds := (RootArguments.definition_facts e facts.checks i sc reach body).2.1
+  let P := fun t : Ty => Ready e sc i (t.subst (typeParts args) (constants args))
+  have result : Scope.Has P (paramMT dst p) := by
+    refine paramOfReferent (P := P) (s := mem.site)
+      (fun {b u} h => (rules facts reach kinds).run (b := b)
+        (t := u.subst (typeParts args) (constants args)) h) ?_
+      (fun _ => other.resultNoRun ?_)
+    · have written := Scope.memberItem hm p hp
+      refine Scope.writtenReferent facts.expanded lookupUnique lookupByRoleOnly other.checked
+        other.items written builders.unit ?_ ?_
+      · intro k dom
+        have bound := dom.2.1 k (by simp [Ty.paramsIn])
+        rw [← sizes] at bound
+        have part := getD_mem bound (.param k)
+        change Ready e sc i ((typeParts args).getD k (.param k))
+        rw [show args = forwards sc gi g from rfl, typeForwards] at part ⊢
+        obtain ⟨b, hb, eq⟩ := List.mem_map.mp part
+        rw [← eq]
+        obtain ⟨has, ty⟩ := List.mem_filter.mp hb
+        exact facts.param reach (.inl body) _ (Scope.binderType hg kind has ty)
+      intro a item t part
+      have full := other.items.full _ a (.inr (.inl ⟨none, p.ty, written, item⟩))
+      have existsArg : ∃ b, substitute args a = some b := substitute_prefix facts.expanded order full
+      obtain ⟨b, sub⟩ := existsArg
+      have used : MemberUse sc sc.d.site b :=
+        ⟨rfl, gi, g, index, r, dst, scope, mem, hm, p.ty, a,
+          List.mem_map.mpr ⟨p, List.mem_append_right _ hp, rfl⟩, item, sub⟩
+      have proj := (facts.expanded.2.2.2.1 _ _ _ sub).2
+      rw [part] at proj
+      exact facts.argument reach body reading.items (.inl used) proj
+    · exact List.mem_append_right _ (List.mem_flatMap.mpr ⟨mem, hm,
+        List.mem_append_right _ (List.mem_map.mpr ⟨p, hp, rfl⟩)⟩)
+  have out : Scope.Has (Ready e sc i) ((paramMT dst p).subst (typeParts args) (constants args)) := by
+    cases h : paramMT dst p with
+    | owned => rw [h] at result; exact result
+    | ref k => rw [h] at result; cases k <;> exact result
+  dsimp only [args] at out
+  rw [typeForwards, constants_forwards sc gi g kind] at out
+  simpa only [constBinders, kind, beq_self_eq_true, ↓reduceIte, List.flatMap_cons,
+    List.flatMap_nil, List.append_nil] using out
+
 
 theorem Reading.expand (reading : Reading e sc) (facts : Facts e)
     (hc : (j, c) ∈ sc.d.writtenCalls) {ws xs}
@@ -498,18 +655,26 @@ theorem Ready.call {dst : NameScope} {called : Instance} {xs : List XArg}
 theorem Reading.source (reading : Reading e sc) (facts : Facts e)
     (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc)
     (hc : (j, c) ∈ sc.d.writtenCalls) {m f d}
-    (get : Scope.resolved sc e.inv (some j) c = some (.source m f d))
-    (boundary : boundaryScope e.pr e.l3 e.p (.decl m d.name) =
-      some (NameScope.of sc.pr sc.l3 sc.p m f d)) :
+    (get : Scope.resolved sc e.inv (some j) c = some (.source m f d)) :
     Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c (some (.source m f d)) := by
   intro xs ok agree mt mem
   obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
   obtain ⟨ys, called, tys, cs⟩ := reading.sourceCall facts reach body hc get ok
   let dst := NameScope.of sc.pr sc.l3 sc.p m f d
   let callee : Instance := ⟨.decl m d.name, ys⟩
+  obtain ⟨_, selected⟩ := reading.localRecord.selected
+  have record : Scope.RecordAt sc dst := Scope.callRecord selected hc (by
+    rw [← reading.checked.2.2.2.2.2]; exact get)
+  have checked := (reading.other facts record).checked
+  have unique := facts.once sc.pr sc.l3 sc.p m checked.2.2.2.2.1
+  have boundary : boundaryScope e.pr e.l3 e.p (.decl m d.name) = some dst := by
+    have h := sourceBoundary selected.file unique get
+    unfold dst
+    rw [← reading.program.1, ← reading.program.2.1, ← reading.program.2.2]
+    exact h
   have origin := (RootArguments.boundary_facts facts.boundary e facts.checks called
     (facts.lits callee called).1 dst boundary).1
-  have mode := (facts.atScope origin).header facts called (.inr boundary) (x := p)
+  have mode := (facts.atScope origin).headerType facts called (.inr boundary) (x := p)
     (List.mem_append_right _ hp)
   have args := reading.actuals facts reach body hc xs ok
   have sub {u} (h : Ready e dst callee u) :=
@@ -582,5 +747,44 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
         true := template
     rw [sizes.2] at valid
     exact RootRows.template builders (args xs read).1 (args xs read).2 le valid
+
+theorem Reading.callFacts (reading : Reading e sc) (facts : Facts e)
+    (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc)
+    (hc : (j, c) ∈ sc.d.writtenCalls) (context : last.sc = sc ∧ last.inv = e.inv)
+    (input : externalAt last j (.call c) = true) :
+    Scope.CallFacts (Ready e sc i) sc e.inv last (some j) c
+      (Scope.resolved sc e.inv (some j) c) := by
+  cases get : Scope.resolved sc e.inv (some j) c with
+  | none => trivial
+  | some callee =>
+    cases callee with
+    | source => exact reading.source facts reach body hc get
+    | formal => exact reading.formal facts reach body get
+    | member => exact reading.member facts reach body get
+    | construct => exact reading.construct facts reach body hc get
+    | op => exact operation facts.decls.1 context input (reading.actuals facts reach body hc) get
+    | prelude => exact preludeCall context input (reading.actuals facts reach body hc) get
+
+theorem Reading.inputs (reading : Reading e sc) (facts : Facts e)
+    (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc)
+    (params : ∀ n, Scope.Target (Ready e sc i) ((constParamTy sc n).getD Ty.u64)) :
+    Scope.Inputs (Ready e sc i) sc e.inv (typeDecl sc e.inv).2 := by
+  have used {j : Nat} {stmt : StmtW} {expr : ExprW}
+      (pos : (j, stmt) ∈ Modules.indexed sc.d.stmts) (mem : expr ∈ stmt.exprs) :
+      externalAt (typeDecl sc e.inv).2 j expr = true := by
+    obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ :=
+      (RootArguments.definition_facts e facts.checks i sc reach body).1
+    exact external e.inputs hm hd pos mem
+  refine Scope.inputsOf (fun _ hx => reading.headerType facts reach (.inl body) hx) ?_
+    (fun _ _ pos _ he _ _ _ ha => reading.suffix facts reach body pos he ha) ?_ ?_
+  · intro j stmt pos p use
+    refine ⟨params, ?_⟩
+    intro m n d get t ty
+    obtain ⟨dst, target, rfl⟩ := Option.map_eq_some_iff.mp ty
+    exact reading.constant facts reach body (Scope.constantRead pos use get target) target
+  · intro j stmt pos c he hc context
+    exact reading.callFacts facts reach body hc context (used pos he)
+  · intro j stmt pos op l r site he context x y left right hx hy t out
+    exact binary facts.decls.1 context (used pos he) left right hx hy out
 
 end Kernel.L3.RootValues

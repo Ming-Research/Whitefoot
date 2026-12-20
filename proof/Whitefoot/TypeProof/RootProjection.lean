@@ -134,25 +134,31 @@ theorem Source.atInstance (ea : ExpandedArguments) (src : Source e b)
   rw [proj] at eq
   exact src.project eq app scope
 
+private theorem keepActual {xs ys : List Argument} {k j b}
+    (read : actual xs k j = some b) : actual (xs ++ ys) k j = some b := by
+  unfold actual at *
+  rw [List.filter_append, List.getElem?_append_left (List.getElem?_eq_some_iff.mp read).1]
+  exact read
+
 /-- A full substitution needs function parameters as well as the
 parameters retained by the projected type. The ordinal of each
 parameter is present in the ordered vector. -/
-theorem substitute_exists (ea : ExpandedArguments) {xs : List Argument}
+theorem substitute_prefix (ea : ExpandedArguments) {xs ys : List Argument}
     (kinds : xs.map Argument.kind = header sc) (full : Projectable sc a) :
-    ∃ b, substitute xs a = some b := by
+    ∃ b, substitute (xs ++ ys) a = some b := by
   revert full
   refine @Argument.rec
-    (fun x => Projectable sc x → ∃ b, substitute xs x = some b)
-    (fun ys => (∀ x ∈ ys, Projectable sc x) → ∃ zs, substituteList xs ys = some zs)
+    (fun x => Projectable sc x → ∃ b, substitute (xs ++ ys) x = some b)
+    (fun us => (∀ x ∈ us, Projectable sc x) → ∃ zs, substituteList (xs ++ ys) us = some zs)
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ a
   · intro j h
     obtain ⟨b, sub, _⟩ := PartTypes.formal_actual (P := fun _ => True) ea kinds
       (by simp) .ty j (h _ (.self _))
-    exact ⟨b, sub⟩
+    exact ⟨b, keepActual (xs := xs) (ys := ys) (k := .ty) (j := j) sub⟩
   · intro j h
     obtain ⟨b, sub, _⟩ := PartTypes.formal_actual (P := fun _ => True) ea kinds
       (by simp) .fn j (h _ (.self _))
-    exact ⟨b, sub⟩
+    exact ⟨b, keepActual (xs := xs) (ys := ys) (k := .fn) (j := j) sub⟩
   · exact fun _ _ => ⟨_, rfl⟩
   · exact fun _ _ _ => ⟨_, rfl⟩
   · exact fun _ _ => ⟨_, rfl⟩
@@ -169,6 +175,11 @@ theorem substitute_exists (ea : ExpandedArguments) {xs : List Argument}
     obtain ⟨b, hb⟩ := head h.1
     obtain ⟨zs, hz⟩ := tail h.2
     exact ⟨b :: zs, by simp [substituteList, hb, hz]⟩
+
+theorem substitute_exists (ea : ExpandedArguments) {xs : List Argument}
+    (kinds : xs.map Argument.kind = header sc) (full : Projectable sc a) :
+    ∃ b, substitute xs a = some b := by
+  simpa only [List.append_nil] using substitute_prefix (ys := []) ea kinds full
 
 /-- ArgumentSubstitution holds for every term. Applying it below
 a nominal head gives both list projections at once, independently

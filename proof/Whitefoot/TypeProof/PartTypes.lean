@@ -537,7 +537,7 @@ private theorem projected_args (h : Projected pr l3 p (.named id ts cs)) (mem : 
 private def formals (ks : List Kind) : List Argument :=
   (positions ks).map fun x => .formal x.kind x.index
 
-private theorem typeParts_append (xs ys : List Argument) :
+theorem typeParts_append (xs ys : List Argument) :
     typeParts (xs ++ ys) = typeParts xs ++ typeParts ys := by
   induction xs <;> simp [typeParts, *, List.append_assoc]
 
