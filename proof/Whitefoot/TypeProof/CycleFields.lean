@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.Cycles
+import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.RootFields
 import Whitefoot.TypeProof.WrittenCycles
@@ -75,58 +76,7 @@ private theorem badArgs_nil {ts : List Ty} {cs : List CArg}
     obtain ⟨mem, bad⟩ := List.mem_filter.mp hcm
     simp [hc c mem] at bad
 
-/-! ## Recorded paths are dependency paths
-
-`route` returns the reverse path that `saturate` stored with the
-destination. Every stored path is a dependency path from the start,
-since `frontier` extends a path only along an arc. #1563 needs the same
-fact for `LayoutObstruction`. -/
-
-private theorem saturate_keeps {inv : Inventory} {P : DeclId × List DeclId → Prop}
-    (step : ∀ v prev w, P (v, prev) → LayoutSearch.Arc inv v w → P (w, v :: prev))
-    (rs : LayoutSearch.Routes) :
-    (∀ a ∈ rs, P a) → ∀ a ∈ (LayoutSearch.saturate inv rs).val, P a := by
-  refine LayoutSearch.saturate.induct (inv := inv)
-    (motive := fun rs => (∀ a ∈ rs, P a) → ∀ a ∈ (LayoutSearch.saturate inv rs).val, P a)
-    ?_ ?_ rs
-  · intro rs hn start a ha
-    unfold LayoutSearch.saturate at ha
-    split at ha
-    · exact start a ha
-    · rename_i r hs
-      cases hn.symm.trans hs
-  · intro rs r hs ih start a ha
-    have new : P r := by
-      obtain ⟨⟨v, prev⟩, hv, hm⟩ := List.mem_flatMap.mp (List.mem_of_find?_eq_some hs)
-      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hm
-      exact step v prev w (start _ hv) hw
-    unfold LayoutSearch.saturate at ha
-    split at ha
-    · rename_i hn
-      cases hn.symm.trans hs
-    · rename_i r' hs'
-      cases hs.symm.trans hs'
-      refine ih (fun b hb => ?_) a ha
-      rcases List.mem_cons.mp hb with e | hb
-      · rw [e]
-        exact new
-      · exact start b hb
-
-theorem route_back {inv : Inventory} {x y : DeclId} {path : List DeclId}
-    (h : LayoutSearch.route inv x y = some path) : DependencyBack inv x path y := by
-  unfold LayoutSearch.route at h
-  obtain ⟨⟨v, prev⟩, get, e⟩ := Option.map_eq_some_iff.mp h
-  cases e
-  have hv : (v == y) = true := List.find?_some get
-  have hvy : v = y := eq_of_beq hv
-  subst hvy
-  exact saturate_keeps (P := fun a => DependencyBack inv x a.2 a.1)
-    (fun _ _ _ hp arc => ⟨arc, hp⟩) [(x, [])]
-    (fun a ha => by
-      rw [List.mem_singleton] at ha
-      subst ha
-      exact (rfl : x = x))
-    _ (List.mem_of_find?_eq_some get)
+/-! ## Dependency paths back to the owner -/
 
 theorem walk_of_back {inv : Inventory} {x : DeclId} {path : List DeclId} {y : DeclId}
     (h : DependencyBack inv x path y) : Walk (LayoutSearch.Arc inv) x y := by
@@ -137,7 +87,7 @@ theorem walk_of_back {inv : Inventory} {x : DeclId} {path : List DeclId} {y : De
     exact .refl _
   | cons z zs ih =>
     have h' : LayoutSearch.Arc inv z y ∧ DependencyBack inv x zs z := h
-    exact joinWalk (ih h'.2) (.next _ _ _ h'.1 (.refl _))
+    exact GeneratedProof.joinWalk (ih h'.2) (.next _ _ _ h'.1 (.refl _))
 
 /-! ## Arcs of the inventory -/
 
@@ -452,7 +402,7 @@ private theorem closed_list (ys : List Argument) (hc : closedArgs ys = true) (t 
       | some u =>
         simp only [hy, Option.toList, List.mem_singleton] at ht
         subst ht
-        exact closed_part y u hc'.1 hy
+        exact closed_part y _ hc'.1 hy
     · exact closed_list ys hc'.2 t ht
 end
 
@@ -498,7 +448,7 @@ private theorem program_exclusions (ea : ExpandedArguments) (formed : Formed pr 
     cases hr : LayoutSearch.route (Inventory.ofProgram pr l3 p) x (.program m n) with
     | none => exact exclusions_none hr
     | some path =>
-      have walk := walk_of_back (route_back hr)
+      have walk := walk_of_back (LayoutSearch.route_dependencyBack hr)
       cases x with
       | program m' n' =>
         obtain ⟨file, dv, scope, hm, hd, rfl⟩ := program_row get
