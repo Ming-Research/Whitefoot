@@ -58,6 +58,7 @@ theorem find?_congr {α : Type} {p q : α → Bool} :
     | true => rfl
     | false => exact find?_congr fun y hy => h y (by simp [hy])
 
+omit [DecidableEq Ty] in
 /-- No statement binding of the activation holds the whole state. -/
 theorem find_apart {b : Body Ty} {act : ActId} {s : Store} {o : ObjId}
     (h : b.stateApart act s o = true) :
@@ -136,6 +137,7 @@ theorem get_owned_of_below {s : Store} {a : Place} {l : Path} {w : Owned} (hl : 
     | none => simp [hv] at hat
     | some v1 => exact ⟨v1, by simp [Store.get?, hr, hv]⟩
 
+omit [DecidableEq Ty] in
 /-- Where the place an address ends at holds a value, the address type is
 the type read along the path from the value at its start. -/
 theorem route_walk {tc : TypeCells Ty} {s : Store} (l : Path) (a : Place) (u t : Ty)
@@ -191,6 +193,7 @@ theorem typed_of_address {tc : TypeCells Ty} {s : Store} {rt : Root → Option T
     revert hr tu
     cases q.root <;> intro hr tu <;> simp [hr, tu]
 
+omit [DecidableEq Ty] in
 /-- A fit with no exempt place needs a value at the place. -/
 theorem occupied {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
     (h : holdsFitExcept tc s t q [] = true) : ∃ v, s.get? q = some (.owned v) := by
@@ -203,6 +206,7 @@ theorem occupied {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
     | ref _ => simp [hg, exemptUnder] at h
     | range _ _ => simp [hg, exemptUnder] at h
 
+omit [DecidableEq Ty] in
 theorem elem_of_rangeElem {tc : TypeCells Ty} {t e : Ty} (h : tc.rangeElem? t = some e) :
     tc.elem t = some e := by
   unfold TypeCells.rangeElem? at h
@@ -367,7 +371,7 @@ theorem binding_typed {R : Realized C P Ty} {frames : List (Frame P)} {s : Store
       cases hb : R.prog[fn]? with
       | none => simp [hn, hb] at h
       | some b =>
-        refine ⟨fn, j, b, rfl, rfl, ?_⟩
+        refine ⟨fn, j, b, by first | rfl | exact hn, by first | rfl | exact hb, ?_⟩
         cases hd : b.decl? x with
         | none => simp [hn, hb, hd] at h
         | some dm =>
