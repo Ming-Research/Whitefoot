@@ -278,6 +278,34 @@ def shape (d : DeclView) : Bool :=
       | _ => true
     | _ => true
 
+/-- GRAM-2 gives each declaration form its own parts: a `fn_decl` its
+parameters, results, effect row, `waits`, contract, `doc` entry and body,
+whose statements only a written body has; a `struct_decl` its fields, none
+of which names a variant, its capability modifier and `opaque`; an
+`enum_decl` its variants, payload fields that each name one of them, and
+its capability modifier; an `interface_decl` its member signatures; a
+`binding_decl` its interface application and entries; a `const_decl` its
+type and value. Every part of another form is empty. Typing results and
+written sites are not parts of a form. -/
+def kindShape (d : DeclView) : Bool :=
+  let fnParts := d.header.params.isEmpty && d.header.results.isEmpty && d.header.row.isEmpty &&
+    !d.header.waits && d.header.clauses.isEmpty && !d.body && !d.doc && d.stmts.isEmpty
+  let typeParts := d.fields.isEmpty && d.variants.isEmpty && decide (d.modifier = .none) && !d.isOpaque
+  let ifaceParts := d.members.isEmpty
+  let bindingParts := d.bindsTo.isNone && d.entries.isEmpty
+  let constParts := d.constTy.isEmpty && d.cvalue.isEmpty
+  match d.kind with
+  | .func => (d.body || d.stmts.isEmpty) && typeParts && ifaceParts && bindingParts && constParts
+  | .struct =>
+    fnParts && d.fields.all (·.variant.isNone) && d.variants.isEmpty && ifaceParts && bindingParts &&
+      constParts
+  | .enum =>
+    fnParts && d.fields.all (fun f => f.variant.any d.variants.contains) && !d.isOpaque && ifaceParts &&
+      bindingParts && constParts
+  | .interface => fnParts && typeParts && bindingParts && constParts
+  | .binding => fnParts && typeParts && ifaceParts && constParts
+  | .constDecl => fnParts && typeParts && ifaceParts && bindingParts
+
 /-- MOD-2. An interface view containing declarations must come from
 one of the module's files. A bundle has only implementation records. -/
 def interfaceRecorded (p : Modules.Program) (n : Modules.ModId) : Bool :=
@@ -290,6 +318,7 @@ structure SourceFormat (p : Modules.Program) : Prop where
   unfilled : p.untyped.records = p.records
   paths : ∀ f d, d ∈ (p.view f).decls → SourceRecord.paths f (p.view f) d = true
   shape : ∀ f d, d ∈ (p.view f).decls → SourceRecord.shape d = true
+  kinds : ∀ f d, d ∈ (p.view f).decls → SourceRecord.kindShape d = true
   interfaces : ∀ n, SourceRecord.interfaceRecorded p n = true
 
 /-- Executable module acceptance, even for hand-built records. -/
