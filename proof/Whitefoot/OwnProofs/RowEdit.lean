@@ -1486,4 +1486,12 @@ theorem compose (induct : RowSharingInduction) (distinct : FramesDistinct)
     RowKeepsSharing ∧ RowCoversApart ∧ RowCallApart :=
   (induct distinct compare prefixes binding access pops).2
 
+/-- Calls also use the first conclusion, before the argument accesses
+and at the end of the row. -/
+theorem boundaries (induct : RowSharingInduction) (distinct : FramesDistinct)
+    (compare : RowComparisonSound) (prefixes : RowPrefixCorrespondence)
+    (binding : RowBindingShares) (access : RowEditShares) (pops : RowPopShares) :
+    RowBoundaryWitnesses :=
+  (induct distinct compare prefixes binding access pops).1
+
 end Kernel.RowEdit
