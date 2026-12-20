@@ -1140,6 +1140,33 @@ def RowAccess.Survives {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) : P
   h ∈ d.output.holders ∧ h.invalid = none ∧
   ∃ tail, d.events = (x.prior ++ x.added) ++ tail ∧ ¬ BindsRoot (.binding d.f.act h.name) tail
 
+def RowRun.context (d : RowRun C P Ty) : Ctx Ty :=
+  ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
+
+def RowRun.snapshot (d : RowRun C P Ty) : Nat → Option Store :=
+  rowStoreBefore d.R.code d.m d.st d.f
+
+def RowRun.captures (d : RowRun C P Ty) (pre : List (Ev Ty)) : CaptureState Ty :=
+  capturesThrough d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre
+
+/-- An actual prefix ending between events. Two consecutive events may
+have the same access count. Neither their indices nor their states need
+agree. The continuation fixes the records to this execution. -/
+def RowRun.boundary (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent) :
+    Prop :=
+  pre <+: d.node.evs ∧
+  (RowEvent.accesses prior).length = (nodeAccesses d.context d.input pre).length ∧
+  ∃ row, RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s prior ∧
+    execRow d.st.reach row s prior = .ok d.store d.events d.ctl
+
+/-- The holder is valid at an event boundary at or after the access, and
+no access between the two rebinds it. Survival to the end of the row
+(`RowAccess.Survives`) is the case of the final boundary; a holder that
+the node's last event invalidates survives to the boundary before it. -/
+def RowAccess.SurvivesTo {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) : Prop :=
+  ∃ pre s prior, d.boundary pre s prior ∧ h ∈ (d.captures pre).input.holders ∧ h.invalid = none ∧
+    ∃ tail, prior = (x.prior ++ x.added) ++ tail ∧ ¬ BindsRoot (.binding d.f.act h.name) tail
+
 /-- The selected reference after a prefix of the row whose records are `es`,
 in the store `s` it leaves (`selectedIn`), valued as at the step's machine
 and with the content exemptions of the row (`selectionHoles`). It holds at every prefix after
@@ -1582,25 +1609,6 @@ def SharedTargetsApart : Prop :=
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-def RowRun.context (d : RowRun C P Ty) : Ctx Ty :=
-  ctxAt d.R.tc (d.R.pr d.fn) d.b d.j
-
-def RowRun.snapshot (d : RowRun C P Ty) : Nat → Option Store :=
-  rowStoreBefore d.R.code d.m d.st d.f
-
-def RowRun.captures (d : RowRun C P Ty) (pre : List (Ev Ty)) : CaptureState Ty :=
-  capturesThrough d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input pre
-
-/-- An actual prefix ending between events. Two consecutive events may
-have the same access count. Neither their indices nor their states need
-agree. The continuation fixes the records to this execution. -/
-def RowRun.boundary (d : RowRun C P Ty) (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent) :
-    Prop :=
-  pre <+: d.node.evs ∧
-  (RowEvent.accesses prior).length = (nodeAccesses d.context d.input pre).length ∧
-  ∃ row, RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s prior ∧
-    execRow d.st.reach row s prior = .ok d.store d.events d.ctl
-
 /-- All source bindings in this event, including the payload binders
 of a select, use the same snapshot and the same earlier references. -/
 def RowRun.formations (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev Ty)
@@ -1965,10 +1973,9 @@ each earlier access:
 - an assignment's write, after the consumption of its operands, which leave
   every descriptor word the selection reads as it was, because the holder of
   the written place survived them [SET-1, REF-2];
-- an end take's length write uses the same selection premise in
-  `RowPopShares`. Its address is the one its first read saved
-  (`takeAddresses`). The induction must carry the window's selection
-  across the last-slot consumption and the write of the result binding;
+- an end take's last-slot consumption and length write are `RowPopShares`'s,
+  which asks no such selection: their address is the one the take's first
+  read saved at the event boundary (`takeAddresses`);
 - an exchange's second write: both reads leave the store as it is, and
   [OP-11] excludes the first target being a proper ancestor of the second,
   so the second target still selects the address saved by its read.
@@ -2010,7 +2017,11 @@ but [TYPE-10] rejects its formation. A positive `apart` answer used for an
 empty range needs the comparison at the enclosing window and the holder's
 range base. Separation from the filled slots alone only protects against the
 consumption. The proof needs to connect the static survival answer to these
-stronger protections without using `RowInvalidationSound`. -/
+stronger protections without using `RowInvalidationSound`. Both accesses are
+at the window the take's first length read resolved at the event boundary
+(`takeAddresses`), so the statement asks no selection of the access's own
+location in the store before it, which the write of the result binding can
+change when the window lies under that binding. -/
 def RowPopShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
@@ -2021,8 +2032,6 @@ def RowPopShares : Prop :=
     x.atEvent pre e sa → x.factsAt sa →
     (∃ p dest, e = .pop p dest ∧ sa.kind ≠ .read ∧ sa.place ≠ none) →
     CompareAt d.context val d.m.store x.before d.f.act →
-    (∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧ l.selectsUnder d.R.tc val x.before d.f.act G y ∧
-      x.access.place ∈ y.places) →
     (d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
       ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n) →
     targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →
@@ -2049,7 +2058,7 @@ matches and the surviving holder have covers of one identity
 selection (`keepsTests`). -/
 def RowCoversApart : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
-    ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
+    ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
     ¬ BindsRoot (.binding d.f.act h.name) x.added →
     RowSelected d.toRowRun h x.before x.prior w → x.SharesCover h →
     keepsTests d.strand (d.m.originOf d.strand) x.access w = true
