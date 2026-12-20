@@ -343,6 +343,29 @@ def Ev.standsAlone : Ev Ty → Bool
   | .transfer .. | .join | .joinOne _ | .atomicBegin .. | .atomicEnd _ => true
   | _ => false
 
+omit [DecidableEq Ty] in
+/-- Whether an event is a self-tail call, whose argument temporaries its
+transfer hands to the parameters [FN-10]. -/
+def Ev.isTailCall : Ev Ty → Bool
+  | .call _ _ _ _ true => true
+  | _ => false
+
+omit [DecidableEq Ty] in
+/-- Whether an event is a scope exit. -/
+def Ev.isScopeExit : Ev Ty → Bool
+  | .scopeExit _ => true
+  | _ => false
+
+omit [DecidableEq Ty] in
+/-- Whether only scope exits come after the first self-tail call of a node's
+events: a guaranteed self-tail call is the sole expression of a return, and
+after its arguments are captured only the releases of the scopes it leaves
+come before the transfer [FN-10]. -/
+def tailCallEnds (evs : List (Ev Ty)) : Bool :=
+  match evs.findIdx? Ev.isTailCall with
+  | none => true
+  | some i => (evs.drop (i + 1)).all Ev.isScopeExit
+
 /-- Whether an event starts or joins a strand [WAIT-3], shares an object's
 handle [EXEC-2], or begins or ends an atomic statement [SHARE-2]. -/
 def Ev.concurrent : Ev Ty → Bool
@@ -488,7 +511,11 @@ transfer is its node's only event: the releases of the scopes a tail call
 leaves are made before the parameters are handed over, and nothing comes
 between them and the handover [FN-10], so a scope exit ends the node before
 it and no event of the transfer's node leaves a value or an owner behind for
-the next activation's entry. A join is its node's only event too
+the next activation's entry. In the node of a self-tail call only scope exits
+come after it (`tailCallEnds`): it is the sole expression of a return, and
+after it captures its arguments only the releases of the scopes it leaves
+come before the transfer [FN-10], so no event writes what a prepared
+reference selects before the handover. A join is its node's only event too
 (`Ev.standsAlone`): the strand waits at the join's node after the node's
 step until the joined strands complete [WAIT-3], and while it waits its frame
 is judged against the state on entry to the node, so no event of the node
@@ -500,7 +527,8 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     match evs.getLast? with
     | some (.scopeExit _) | none => true
     | some e => !e.endsStep || (nodeReleases c st evs).1.isEmpty
-  evs.dropLast.all (fun e => !e.endsStep) && lastReleases && releasesBeforeReuse c evs &&
+  evs.dropLast.all (fun e => !e.endsStep) && lastReleases && tailCallEnds evs &&
+    releasesBeforeReuse c evs &&
     temporariesTyped c st evs && evs.all (Ev.projectionsFormed c.body) &&
     (evs.all fun e => !(e.operands.any (namesRefAsValue c))) &&
     (evs.all fun e => e.valueWrites.all c.body.isOwn) &&
@@ -751,6 +779,37 @@ def argsTyped (tc : TypeCells Ty) (b cb : Body Ty) (args : List (Arg Ty)) (off :
       | some (.own _), some (_, _, .own) => true
       | _, _ => false
 
+/-- Whether a selection's or a destructuring's operand `l` has the fields its
+binders and covered indices name: the fields of variant `v` of the operand's
+type, for a selection, or, for a destructuring (`v` none), of the struct the
+operand's type is [OWN-13, TYPE-8]. A struct's cells are those of a type with
+no variant, no element and no release action of its own that is neither a
+handle nor primitive; a box, whose release frees its cell, is not one.
+Each binder is an own-mode binding of its field's type, the binders are
+distinct names [GRAM-8, TYPE-6], and each covered index is below the number
+of fields. A literal operand has no type here, so it names no fields. -/
+def armFieldsTyped (tc : TypeCells Ty) (b : Body Ty) (l : Leaf Ty) (v : Option Nat)
+    (bs : List (String × Nat)) (cov : List Nat) : Bool :=
+  let fields : Option (List Ty) :=
+    match l with
+    | .use q _ =>
+      (b.placeTy tc q).bind fun t =>
+        match v with
+        | some v => (tc.variants t)[v]?
+        | none =>
+          if (tc.elem t).isNone && (tc.variants t).isEmpty && !tc.releaseAction t && !tc.handle t &&
+              !tc.primitive t then some (tc.fields t) else none
+    | .lit _ => none
+  match fields with
+  | none => false
+  | some fs =>
+    decide (bs.map Prod.fst).Nodup &&
+      bs.all (fun (x, i) =>
+        match b.decl? x with
+        | some (t, .own) => fs[i]? == some t
+        | _ => false) &&
+      cov.all (· < fs.length)
+
 /-- Whether an event of function `fn`, whose body is `b`, is typed as its
 callee's signature says: a call's arguments (`argsTyped`), a call's
 destination of the callee's result type, a self-tail call and its transfer
@@ -762,7 +821,10 @@ or a range of its element type (`tyAgrees`), and each binder of a selection
 through a reference of its payload field's type [TYPE-8], with distinct
 names in the same selection [GRAM-8, TYPE-6], the place of a formation or a
 selection rooted as a slot path's (`slotRootTyped`), so a direct entry target
-is one of a parameter the row reaches [REF-1, EFF-1]; a creation's
+is one of a parameter the row reaches [REF-1, EFF-1]; a selection of an owned
+operand naming a variant its type has, and a destructuring a struct, each
+binder of its field's type and each covered index a field
+(`armFieldsTyped`) [OWN-13, TYPE-8]; a creation's
 binding of a handle type whose state type is the type of the value the object
 is created with, and a further handle's binding of the type of the handle it
 shares [EXEC-2]; and an atomic statement's binding declared with the state
@@ -817,6 +879,8 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
         | some (t, .ref) => stepTy tc tp (.payload v i) == some t
         | _ => false
     | none => false
+  | .select l v bs cov => armFieldsTyped tc b l (some v) bs cov
+  | .destructure l bs cov => armFieldsTyped tc b l none bs cov
   | .share x _ t =>
     match b.decl? x with
     | some (tx, _) => tc.handle tx && tc.state tx == some t
@@ -850,7 +914,7 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
   | _ => true
 
 /-- Each event agrees with the callee's signature and the declarations of
-its bindings (`evTyped`) [FN-1, FN-6, FN-10, OP-12, TYPE-8, EXEC-2].
+its bindings (`evTyped`) [FN-1, FN-6, FN-10, OP-12, OWN-13, TYPE-8, EXEC-2].
 Every slot path, including those in value operands, has a typed root and
 the storage type required at each step (`stepsTyped`). Each step agrees
 with its base type's layout (`layoutTyped`) [TYPE-2]. This also covers
@@ -860,7 +924,9 @@ the implicit range of a formation and the last slot of a pop.
 both views of the program, GRAM-8 (L2's `namesFailures`) gives one argument
 per parameter. L3's typing [TYPE-5, TYPE-8] gives the arguments' modes and
 types, the types and layouts along slot paths and the types of destinations, formations,
-selection binders and created handles. An update's first argument is also
+selection and destructuring binders and created handles, and the variant an
+owned selection names or the struct a destructuring reads with the fields its
+binders and `..` name [OWN-13]. An update's first argument is also
 its destination by that typing and L5's `judgeOp12` [OP-12]. L6's
 `returnCheck` and `fn10Check` give the return and self-transfer conditions
 [FN-1, FN-10]. A formation or a selection at a parameter's target, as a slot
@@ -2086,7 +2152,18 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
   | some (_, args) => preparedRefsMatch c val act args store store
   | none => true
 
-/-- The two length accesses of a take use one window [OP-10]. Each
+/-- Events whose accesses must agree across different snapshots. -/
+def Ev.checksSavedSelections : Ev Ty → Bool
+  | .pop .. | .call _ _ _ _ true | .swap .. => true
+  | _ => false
+
+def sameAccessPlace (accs : List Access) (i j : Nat) : Bool :=
+  match accs[i]?, accs[j]? with
+  | some first, some later => first.place == later.place
+  | _, _ => false
+
+/-- The two length accesses of a take use one window [OP-10]. An
+exchange writes the places its two operands read [OP-11]. Each
 self-tail call ends with one temporary write per argument. Resolve its
 references just before these writes and check what they leave [FN-10],
 even if a later event overwrites the temporaries. -/
@@ -2098,9 +2175,10 @@ def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (act : ActId)
     let ok := match e with
       | .pop base _ =>
         let first := n + (resolveAccesses c a base).length
-        match accs[first]?, accs[first + 5]? with
-        | some read, some write => read.place == write.place
-        | _, _ => false
+        sameAccessPlace accs first (first + 5)
+      | .swap p q =>
+        let first := n + (resolveAccesses c a p).length + (resolveAccesses c a q).length
+        sameAccessPlace accs first (first + 2) && sameAccessPlace accs (first + 1) (first + 3)
       | .call _ args _ _ true =>
         match before (stop - args.length), before stop with
         | some source, some prepared => preparedRefsMatch c val act args source prepared
@@ -2409,21 +2487,16 @@ def pendingFit (c : Ctx Ty) (store : Store) (st : AState Ty) (es : List (Ev Ty))
   | some (.update p ..) => targetConsumed c p || (c.body.placeTy c.tc p).any fit
   | _ => true
 
-/-- A frame waiting for a callee has no references prepared for its
-own self transfer [FN-10]. Even an empty range captures a base. -/
+/-- Activation `act` holds no reference prepared for its own self transfer
+in an argument temporary [FN-10]. Even an empty range captures a base. -/
 def noPreparedRefs (store : Store) (act : ActId) : Bool :=
   store.roots.all fun
     | (.binding a name, h) => a != act || !isArgName name || h.targets.isNone
     | _ => true
 
-/-- The caller suspends after all the events of a call or update. -/
-def Control.canSuspend {P : Type} (ctl : Control P) (store : Store) (act : ActId) : Bool :=
-  match ctl with
-  | .call .. => noPreparedRefs store act
-  | _ => true
-
 /-- Whether what a step leaves is what its node gives: each take uses one
-window and each preparation keeps its arguments (`eventSelectionsMatch`),
+window, each exchange keeps its destinations, and each preparation keeps
+its arguments (`eventSelectionsMatch`),
 the references it writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), each reference variable the node binds holding one
 (`boundRefsHeld`), a self transfer passing each parameter what its argument
@@ -2432,13 +2505,16 @@ temporary held and each reference parameter's entry target with it
 are of their types' shapes (`callArgsMatch`, `fitsAfter`, `pendingFit`, `retFits`), judged
 against the state after the node's events, and a self-tail call's argument
 temporaries hold what its reference arguments' places name
-(`tailArgsHeld`). A suspending row leaves none of these references
-(`Control.canSuspend`). -/
+(`tailArgsHeld`). A step whose node makes no self-tail call leaves no
+reference prepared for one (`noPreparedRefs`): a self-tail call's node goes
+on at its transfer alone [FN-10], which hands the temporaries to the
+parameters, so no other step, a suspending call's included, runs while one
+is held. -/
 def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store) (act : ActId)
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   let captures := nodeCaptures c val act before st0 node.evs
-  (!node.evs.any (fun e => match e with | .pop .. | .call _ _ _ _ true => true | _ => false) ||
+  (!node.evs.any Ev.checksSavedSelections ||
     eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) &&
     refBindsMatch c val st store act st0 node.evs evs captures &&
     boundRefsHeld c.tc val st act store captures &&
@@ -2448,7 +2524,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     fitsAfter c store act st0 node.evs ctl.pendingDest &&
     retFits c ctl &&
     tailArgsHeld c val store act st0 node.evs &&
-    ctl.canSuspend store act &&
+    (node.evs.any Ev.isTailCall || noPreparedRefs store act) &&
     pendingFit c store st0 node.evs ctl.pendingDest
 
 /-- At the boundary where a source is evaluated, check its actual route

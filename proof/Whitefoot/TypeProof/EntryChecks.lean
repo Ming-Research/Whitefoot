@@ -136,7 +136,7 @@ theorem nominalParamsEq (q : Modules.Path) (pt : Point) :
   all_goals rfl
 
 theorem functionParamsEq (u : NameUse) : functionParams (inScope es sc) u = functionParams sc u := by
-  simp only [functionParams, lookupEq, scopeOfEq, Option.map_map, Function.comp_def, paramsEq, scL3]
+  simp only [functionParams, lookupEq, scopeOfEq, Option.map_map, Function.comp_def, paramsEq, scPr, scL3]
 
 theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
     constSteps (inScope es sc) pt start items = (constSteps sc pt start items).map (stepIn es) := by
@@ -220,8 +220,10 @@ theorem applicationSlotsEq (pt : Point) (parent : Modules.Site) (root head : Nat
   cases s with
   | direct tok c => rfl
   | binding tok src k =>
-    simp only [Function.comp_apply, stepIn, stepSlot, scDecl, scProgram, countEq, bindingConstEq]
-    cases bindingConst (declCount sc.p) src k with
+    have boundEq : L3.FullArguments.bound (withEntries sc.p es) = L3.FullArguments.bound sc.p := by
+      simp only [L3.FullArguments.bound, recordsEq]
+    simp only [Function.comp_apply, stepIn, stepSlot, scDecl, scProgram, boundEq, bindingConstEq]
+    cases bindingConst (L3.FullArguments.bound sc.p) src k with
     | none => rfl
     | some y =>
       obtain ⟨o, t, c⟩ := y

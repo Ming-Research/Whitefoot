@@ -24,15 +24,18 @@ def resultTemplate (inv : Inventory) (nt nc : Nat) (t : Ty) : Bool :=
           | _ => false
     | x => primTy x.text == some x
 
-def preludeResults (cx : TCtx) (n : String) (site : Site) (sig : Modules.Sig) : Bool :=
-  let sc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f
-    { kind := .func, name := n, header := sig, site }
+/-- Read the results in the signature's own scope, where `callTy` and
+`resultTemplates` read them. -/
+def preludeResults (cx : TCtx) (n : String) (sig : Modules.Sig) : Bool :=
+  let sc := preludeScope cx.sc.pr cx.sc.l3 n sig
   sig.results.all fun x =>
     x.kind != "&" && (elabTy sc none default x.ty).toOption.any
       (resultTemplate cx.inv (typeBinders sig.generics).length (constBinders sig.generics).length)
 
-/-- Check the inputs at the same uses as callTy and exprTy. A table
-disagreement is a failed premise about the supplier, never a diagnostic. -/
+/-- Check the inputs at the same uses as callTy and exprTy, each at the
+operand list they pass: both infix operands, or every operand of an
+operation call (`operandTypes`). A table disagreement is a failed premise
+about the supplier, never a diagnostic. -/
 def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
   let pt := some i
   let operand := fun a => (Id.run ((atomTy cx pt a).run {})).1.bind MT.ownedTy?
@@ -49,12 +52,12 @@ def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
     | some (.op n) =>
       -- callTy asks the supplier only for the list a complete expansion
       -- gives once it agrees with the family's arity.
-      match (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes n) with
-      | some args => agrees n args (c.args.filterMap fun x => operand x.2)
-      | none => true
+      match (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes n), operandTypes cx pt c with
+      | some args, some tys => agrees n args tys
+      | _, _ => true
     | some (.prelude n) =>
       match cx.sc.l3.prelSig n with
-      | some sig => preludeResults cx n c.site sig
+      | some sig => preludeResults cx n sig
       | none => true
     | _ => true
 
@@ -204,7 +207,7 @@ def ReceivesConst (sc : NameScope) (dom : Modules.Domain) (q : Modules.Path) (j 
       ∃ d, (DeclId.prelude n, d) ∈ Prelude.decls ∧ d.tparams.length ≤ j ∧
         j < d.tparams.length + d.cparams ∧ ty = Ty.u64
     else ∃ sig name, sc.l3.prelSig n = some sig ∧
-      (expandParams sc sig.generics)[j]? = some (XParam.c name ty)
+      (expandParams (preludeScope sc.pr sc.l3 n sig) sig.generics)[j]? = some (XParam.c name ty)
   -- MOD-4 permits an alias of a variant only for a nongeneric enum.
   | some (.variant ..) | some (.module _) | none => False
 
@@ -271,14 +274,14 @@ def ForwardedNames (sc : NameScope) (pt : Point) (g : Modules.Generic) : Prop :=
   ∀ n ∈ g.binders, Modules.isTypeId n = false →
     ∃ l, lookup sc (constNameUse n pt default) = .ok (.local l)
 
-/-- Record occurrences distinguish declarations in different files. -/
-def constDeclarations (p : Program) : List (Modules.FileId × Modules.DeclView) :=
-  p.records.flatMap fun (f, v) => v.decls.map (f, ·)
+/-- The same finite cover used by the full argument reader, including
+distinct scopes of a declaration in a shared record. -/
+abbrev constDeclarations := FullArguments.keys
 
 /-- Local FN-3 inputs along the binding paths of a written list. Each
 descent removes the declaration it visits. Siblings may use it again.
 Expands.atom already excludes an ordinary reading of a group. -/
-inductive ConstSourceInputs : NameScope → Point → List (Modules.FileId × Modules.DeclView) →
+inductive ConstSourceInputs : NameScope → Point → List FullArguments.Key →
     List Modules.TyW → Prop where
   | nil {sc pt ds} : ConstSourceInputs sc pt ds []
   | ordinary {sc pt ds it rest} :
@@ -295,7 +298,7 @@ inductive ConstSourceInputs : NameScope → Point → List (Modules.FileId × Mo
       scopeOf sc r b = some src → b.bindsTo = some (target, args) →
       (∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
         lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)) →
-      ds = before ++ (src.f, b) :: after →
+      ds = before ++ FullArguments.key src :: after →
       ConstSourceInputs src none (before ++ after) args → ConstSourceInputs sc pt ds rest →
       ConstSourceInputs sc pt ds ([.name q 0] :: rest)
 
@@ -387,6 +390,33 @@ def SuccessfulRoots (enc : Encoding) (pr : Params) (l3 : L3Params) (p : Program)
   let inv := Inventory.ofProgram pr l3 p
   ∀ r, Entry pr l3 p r → EntrySuccess enc pr l3 p r → ∀ i, Reachable pr l3 p r i →
     ∀ t, TypeRoot pr l3 p i t → Stored inv t ∧ Concrete inv t ∧ ¬ CyclicBelow inv t
+
+/-- Read the written element of a run independently of the whole type.
+`referentBody` strips a named run only at arity one. The remaining
+tokens must give the actual element, even when `namedTy` would recover
+with `unit` or discard extra arguments. TYPE-8 requires ordinary elements. -/
+def SignatureType (inv : Inventory) (sc : NameScope) (ref : Bool) (w : Modules.TyW) : Prop :=
+  ∃ t, elabTy sc none default w = .ok t ∧ argumentForms inv t = [] ∧
+    (match t with
+     | .run _ e => ref = true ∧ elabTy sc none default (referentBody sc none default w) = .ok e
+     | _ => True) ∧
+    ArgumentType inv (boundsOf sc sc.d) (constBinders sc.d.header.generics).length t
+
+/-- Both `paramMT` and `expandParams` read types in the prelude signature.
+Require successful elaboration before either can recover with `unit`. -/
+def SignatureTypes (inv : Inventory) (pr : Params) (l3 : L3Params) (n : String) (sig : Modules.Sig) : Prop :=
+  let sc := preludeScope pr l3 n sig
+  (∀ x ∈ sig.params ++ sig.results, SignatureType inv sc (x.kind == "&") x.ty) ∧
+  ∀ g ∈ sig.generics, g.kind = "const" → SignatureType inv sc false g.ty
+
+/-- Chapter 6 does not supply operation rows or prelude signatures.
+The former preserve the domain of the caller, the latter introduce
+their own binders before actual arguments are substituted. -/
+def RowsInDomain (pr : Params) (l3 : L3Params) : Prop :=
+  ∀ inv, ProgramInventory inv →
+    (∀ ctx nc op ts us t, l3.opResult op ts us = some t →
+      (∀ u ∈ ts ++ us, ArgumentType inv ctx nc u) → ArgumentType inv ctx nc t) ∧
+    ∀ n sig, l3.prelSig n = some sig → SignatureTypes inv pr l3 n sig
 
 def ScopeTypes (sc : NameScope) (inv : Inventory) : Prop :=
   let cx := (typeDecl sc inv).2
@@ -488,6 +518,20 @@ modules. This includes every TYPE-9 question needed by ScopeTypeSources. -/
 def ModuleReportSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.OriginalReports pr l3 p u
 
+/-- The type written as a raw exchange argument of a declaration, a
+function argument naming the exchange with its own type argument, lies in
+the declaration's domain [FN-2, FN-3, TYPE-9]. -/
+def RawExchangeTypes (sc : NameScope) (inv : Inventory) : Prop :=
+  ∀ pt owner q site, (pt, owner, q, site) ∈ rawExchanges sc id → ∀ u, q.placed = .value u →
+    L3.ArgumentType inv (boundsOf sc sc.d) (constBinders sc.d.header.generics).length u
+
+/-- Module acceptance expands each raw exchange argument of a unit
+declaration within its scope. -/
+def RawExchangeSources : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      RawExchangeTypes (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p)
+
 /-- Part 4c resolves initializers and actual names before ArgumentsPass
 is available. -/
 def ModuleResolutionSources : Prop :=
@@ -514,10 +558,12 @@ def ModuleVerdictSources : Prop :=
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []
 
-/-- #1270. Module acceptance gives each declaration's value types, placement
-questions and written const arguments within its scope (`ScopeTypes`). -/
+/-- #1270. Given the external results of the typed view and external rows
+that keep types in their domain, module acceptance gives each declaration's
+value types, placement questions and written const arguments within its
+scope (`ScopeTypes`). The proof reads only the rows. -/
 def ScopeTypeSources : Prop :=
-  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p →
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ExternalResults pr l3 p → L3.RowsInDomain pr l3 →
     let inv := Inventory.ofProgram pr l3 p
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv
@@ -546,7 +592,7 @@ def TypedViewSources : Prop :=
     (∀ e, L3.Selected pr l3 p e →
       let r := Modules.entryFunction (p.typed pr l3).ownRoot e
       L3.Entry pr l3 p r ∧ ∀ sc, L3.Defined pr l3 p r sc → L3.header sc = []) ∧
-    (L3.ExternalResults pr l3 p → ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+    (L3.ExternalResults pr l3 p → L3.RowsInDomain pr l3 → ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
       L3.ScopeTypes (NameScope.of pr l3 p m f d) inv)) ∧
   ∃ enc, L3.EncodingFaithful enc ∧ ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     L3.ExternalResults pr l3 p → L3.ViewOf enc pr l3 p ∧ L3.SuccessfulRoots enc pr l3 p

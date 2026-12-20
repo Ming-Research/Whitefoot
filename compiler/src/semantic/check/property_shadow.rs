@@ -208,6 +208,8 @@ impl TypeContext<'_> {
     /// Whether every part `ty` reaches is a type the view describes: no type
     /// parameter, no symbolic constant and no incomplete nominal.
     fn property_concrete(&self, ty: CheckedType) -> bool {
+        #[cfg(test)]
+        tests::note_concreteness_check();
         let view = PropertyView(self);
         let table: &Table = &super::super::kernel::property::TABLE;
         let resolver = Resolver {
@@ -254,19 +256,34 @@ impl TypeContext<'_> {
         old: bool,
         new: impl Fn(&Resolver<'_, PropertyView<'_, '_>>) -> Option<bool>,
     ) {
-        if !recording::active() || !self.property_concrete(ty) {
-            return;
+        if recording::active() && self.property_concrete(ty) {
+            self.record_concrete_property(question, ty, site, refused, old, new);
         }
+    }
+
+    /// Records a property after the caller has checked the type's completeness.
+    fn record_concrete_property(
+        &self,
+        question: Question,
+        ty: CheckedType,
+        site: Option<String>,
+        refused: Option<(String, Place)>,
+        old: bool,
+        new: impl Fn(&Resolver<'_, PropertyView<'_, '_>>) -> Option<bool>,
+    ) {
         let view = PropertyView(self);
         let answer = |table: &Table| new(&Resolver { table, types: &view });
+        let base_table = &super::super::kernel::property::TABLE;
+        let original = answer(base_table);
         let under = recording::EXPECTED
             .iter()
             .zip(recording::expected_tables())
             .map(|(expected, table)| match expected.change {
                 Change::Active(deviation) => {
-                    self.deviation_answer(deviation, question, ty, answer(table), table)
+                    self.deviation_answer(deviation, question, ty, original, base_table)
                 }
-                Change::Table(_) | Change::Site { .. } => answer(table),
+                Change::Table(_) => answer(table),
+                Change::Site { .. } => original,
             })
             .collect();
         recording::record(Record {
@@ -277,7 +294,7 @@ impl TypeContext<'_> {
             site,
             refused,
             old,
-            new: answer(&super::super::kernel::property::TABLE),
+            new: original,
             under,
         });
     }
@@ -376,34 +393,36 @@ impl TypeContext<'_> {
                 &self.elements,
                 &|_| None,
             ) {
-                self.record_property(Question::Copy, ty, None, old, |r| r.copy(ty));
+                self.record_concrete_property(Question::Copy, ty, None, None, old, |r| r.copy(ty));
             }
             if let Ok(class) = self.linearity_class(&context, ty) {
-                self.record_property(
+                self.record_concrete_property(
                     Question::Drop,
                     ty,
+                    None,
                     None,
                     class != LinearityClass::Linear,
                     |r| r.droppable(ty),
                 );
             }
             if let Ok(old) = self.has_nonempty_release(&context, ty) {
-                self.record_property(Question::ReleaseDoesWork, ty, None, old, |r| {
+                self.record_concrete_property(Question::ReleaseDoesWork, ty, None, None, old, |r| {
                     r.release_does_work(ty)
                 });
             }
             if let Ok(part) = self.first_non_equality_part(&context, ty) {
-                self.record_property(Question::Equality, ty, None, part.is_none(), |r| {
+                self.record_concrete_property(Question::Equality, ty, None, None, part.is_none(), |r| {
                     r.equality(ty)
                 });
             }
             if let Ok(old) = self.const_eligible_type(ty) {
-                self.record_property(Question::ConstItem, ty, None, old, |r| r.const_item(ty));
+                self.record_concrete_property(Question::ConstItem, ty, None, None, old, |r| r.const_item(ty));
             }
             if let Some(shape) = self.container_shape(ty) {
-                self.record_property(
+                self.record_concrete_property(
                     Question::HeapStorage,
                     ty,
+                    None,
                     None,
                     super::types::names_heap_storage(shape.0, shape.1),
                     |r| r.heap_storage(ty),
@@ -480,6 +499,125 @@ impl TypeContext<'_> {
         let admitted = refused.is_none();
         self.record_property_at(Question::Placement, ty, site, refused, admitted, |r| {
             r.refused_placement(ty, at).map(|refused| refused.is_none())
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::{Cell, RefCell};
+
+    use super::*;
+    use crate::semantic::check::{DeclarationInventory, TreeView};
+    use crate::semantic::kernel::property::TABLE;
+
+    thread_local! {
+        static CONCRETENESS_CHECKS: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn note_concreteness_check() {
+        CONCRETENESS_CHECKS.with(|checks| {
+            if let Some(count) = checks.get() {
+                checks.set(Some(count + 1));
+            }
+        });
+    }
+
+    fn with_types(mut test: impl FnMut(TypeContext<'_>)) {
+        crate::resolution::with_each_declaration_role(|resolved| {
+            let declarations = DeclarationInventory {
+                resolved,
+                ledger_line_starts: Default::default(),
+                target_ledger_sources: Default::default(),
+                no_heap: false,
+                tree: TreeView::new(resolved.syntax()).unwrap(),
+            };
+            test(TypeContext::new(&declarations));
+        });
+    }
+
+    #[test]
+    fn property_record_queries_the_original_and_each_changed_table_once() {
+        with_types(|mut types| {
+            let element = types.intern_element(CheckedType::Bool).ok().unwrap();
+            let ty = CheckedType::Buffer { element };
+            let base = &*TABLE;
+            let changed: Vec<_> = recording::EXPECTED
+                .iter()
+                .zip(recording::expected_tables())
+                .filter_map(|(expected, table)| {
+                    matches!(expected.change, Change::Table(_)).then_some(table)
+                })
+                .map(std::ptr::from_ref)
+                .collect();
+            let expected_calls: Vec<_> = std::iter::once(std::ptr::from_ref(base))
+                .chain(changed.iter().copied())
+                .collect();
+
+            for answer in [Some(true), None] {
+                let calls = RefCell::new(Vec::new());
+                let recording = recording::Recording::start();
+                types.record_property(Question::Copy, ty, None, false, |resolver| {
+                    let table = std::ptr::from_ref(resolver.table);
+                    calls.borrow_mut().push(table);
+                    if changed.contains(&table) { Some(false) } else { answer }
+                });
+                let records = recording.finish();
+                let [record] = records.as_slice() else { panic!("one property record: {records:?}") };
+                assert_eq!(record.question, Question::Copy);
+                assert!(!record.old);
+                assert_eq!(record.new, answer);
+                let under: Vec<_> = recording::EXPECTED
+                    .iter()
+                    .map(|expected| match expected.change {
+                        Change::Table(_) => Some(false),
+                        Change::Site { .. } => answer,
+                        Change::Active(Deviation::RuntimeArrayCopy) => answer.map(|_| false),
+                    })
+                    .collect();
+                assert_eq!(record.under, under);
+                let calls = calls.into_inner();
+                assert_eq!(calls.len(), expected_calls.len(), "one query per distinct table");
+                assert_eq!(calls, expected_calls, "query the original, then changed entries in order");
+            }
+        });
+    }
+
+    #[test]
+    fn formed_properties_check_concreteness_once_and_placement_checks_its_own_input() {
+        with_types(|mut types| {
+            let complete = CheckedType::Bool;
+            let incomplete = CheckedType::Generic(crate::DeclarationId::from_index(0).unwrap());
+            types.intern_element(complete).ok().unwrap();
+            types.intern_element(incomplete).ok().unwrap();
+            let formed = types.formed_types();
+            assert_eq!(formed, BTreeSet::from([complete, incomplete]));
+
+            CONCRETENESS_CHECKS.set(Some(0));
+            let recording = recording::Recording::start();
+            types.record_property_types();
+            let questions: Vec<_> = recording.finish().into_iter().map(|record| {
+                assert_eq!(record.ty, "Bool");
+                record.question
+            }).collect();
+            let whole_checks = CONCRETENESS_CHECKS.replace(Some(0)).unwrap();
+            assert_eq!(questions, [
+                Question::Copy, Question::Drop, Question::ReleaseDoesWork,
+                Question::Equality, Question::ConstItem,
+            ]);
+
+            let recording = recording::Recording::start();
+            let node = crate::syntax::NodeId::from_index(0).unwrap();
+            types.record_placement(node, complete, Placement::Value, None);
+            types.record_placement(node, incomplete, Placement::Value, None);
+            let placement_checks = CONCRETENESS_CHECKS.replace(None).unwrap();
+            let records = recording.finish();
+            let [record] = records.as_slice() else { panic!("one placement record: {records:?}") };
+            assert_eq!(record.question, Question::Placement);
+            assert_eq!(record.ty, "Bool");
+            assert_eq!(record.new, Some(true));
+            assert_eq!(placement_checks, 2, "placement checks both of its own inputs");
+            assert_eq!(whole_checks, formed.len(), "one walk per type formed in this round");
         });
     }
 }

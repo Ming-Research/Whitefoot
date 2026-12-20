@@ -364,7 +364,7 @@ or the values of const arguments. -/
 def ArgumentNamesResolved (sc : NameScope) : Prop :=
   (∀ q items, sc.d.bindsTo = some (q, items) → ∃ dst, BindingTarget sc q dst) ∧
   (∀ (root j : Nat) pt w s q k, sc.d.constRoots[root]? = some (pt, w, s) →
-    w[j]? = some (Modules.WTok.name q k) → (j ≠ 0 ∨ root < sc.d.constHeader.length) →
+    w[j]? = some (Modules.WTok.name q k) → (j ≠ 0 ∨ sc.d.isTypeRoot root = true) →
     groupTarget sc pt s q = none → lookup sc (typeNameUse q pt s) ≠ .error .qualified) ∧
   (∀ pt s q k a rest, (pt, s, q, k, a, rest) ∈ rawTokens sc.d →
     lookup sc (fnArgNameUse q pt s) ≠ .error .qualified) ∧
@@ -409,7 +409,7 @@ def cycleNames (steps : List LayoutStep) : List String :=
 def NamesNominal (sc : NameScope) (f : Modules.FieldView) (id : DeclId) : Prop :=
   ∃ q k, Modules.WTok.name q k ∈ f.ty ∧
     match lookup sc (typeNameUse q none f.site) with
-    | .ok (.target (.decl r _) _) => id = DeclId.ofRef r
+    | .ok (.target (.decl r _) _) => id = DeclId.ofRef sc.p.stdRoot r
     | .ok (.target (.prelude n _) _) => id = .prelude n
     | _ => False
 

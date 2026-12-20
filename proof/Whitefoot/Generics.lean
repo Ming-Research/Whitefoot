@@ -1,3 +1,4 @@
+import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Equality
 
@@ -41,7 +42,8 @@ Both read the receiving header in the scope of the selected declaration. -/
 def functionParams (sc : NameScope) (u : NameUse) : List XParam :=
   match lookup sc u with
   | .ok (.target (.decl r cd) _) => ((scopeOf sc r cd).map fun csc => expandParams csc cd.header.generics).getD []
-  | .ok (.target (.prelude n _) _) => ((sc.l3.prelSig n).map fun s => expandParams sc s.generics).getD []
+  | .ok (.target (.prelude n _) _) =>
+    ((sc.l3.prelSig n).map fun s => expandParams (preludeScope sc.pr sc.l3 n s) s.generics).getD []
   | _ => []
 
 /-- One entry for each expanded position. Follow a binding by the
@@ -84,7 +86,7 @@ def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : 
   parts.2.reverse.flatten
 
 /-- Follow one position. FN-3 condition 7 rejects repeated bindings.
-An acyclic path visits at most the number of declarations. -/
+Each step on an acyclic path uses a distinct module-qualified key. -/
 def bindingConst : Nat → NameScope → Nat → Option (NameScope × Nat × ConstW)
   | 0, _, _ => none
   | fuel + 1, src, j => do
@@ -122,7 +124,7 @@ def stepSlot (sc : NameScope) (pt : Point) (parent : Site)
   match step with
   | .direct tok c => some (slot tok sc (root, tok) pt c)
   | .binding tok src k =>
-    (bindingConst (declCount sc.p) src k).map fun (owner, atTok, c) =>
+    (bindingConst (L3.FullArguments.bound sc.p) src k).map fun (owner, atTok, c) =>
       slot tok owner (0, atTok) none c
   | .other => none
 
@@ -169,7 +171,7 @@ def ctermTy (sc : NameScope) (pt : Point) (site : Site) : CTerm → Option Ty
   | .name s =>
     match lookup sc (constNameUse s pt site) with
     | .ok (.local l) => constParamTy sc l.name
-    | .ok (.target (.decl _ d) _) => some (elabTy! sc none d.constTy)
+    | .ok (.target (.decl (.decl m n) _) .namedConst) => namedConstTy sc m n
     | _ => none
 
 /-- Whether a term names a const generic, whose value an instance fixes. -/
@@ -716,8 +718,8 @@ private def actualSignature (sc : NameScope) : XArg → Option InstantiatedSigna
       (XArg.types args) (XArg.consts args)
   | .entry (.prel n) args _ => do
     let sig ← sc.l3.prelSig n
-    let src := NameScope.of sc.pr sc.l3 sc.p sc.m sc.f { kind := .func, name := n, header := sig, site := sc.d.site }
-    return instantiateSignature src sig.params sig.results sig.row sig.waits (XArg.types args) (XArg.consts args)
+    return instantiateSignature (preludeScope sc.pr sc.l3 n sig) sig.params sig.results sig.row sig.waits
+      (XArg.types args) (XArg.consts args)
   | _ => none
 
 private def refineActual (sc : NameScope) (site : Site) (name : String)

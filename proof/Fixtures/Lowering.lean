@@ -1,4 +1,6 @@
-import Whitefoot
+import Lean
+import Whitefoot.OwnProofs.Interface
+import Whitefoot.Walk
 
 /-!
 # A lowering of checked bodies to the machine, for the fixtures of part L4
@@ -139,6 +141,7 @@ def rows : List TRow := [
   { name := "BoxHandle", fields := ["Box<u64>", "Shared"] },
   { name := "NestedHandles", fields := ["BoxHandle", "Shared"] },
   { name := "Either", variants := [["Slots<u8>"], ["u64"]] },
+  { name := "TokenOrCell", variants := [["Token"], ["Cell"]] },
   { name := "Ring<Slots<u64>>", elem := some "Slots<u64>", window := true, ring := true },
   { name := "PairE", fields := ["E", "E"] },
   { name := "EB", variants := [["Box<u64>"], ["u64"]] },
@@ -769,8 +772,42 @@ def rowAccesses (r : StrandReach) (point : Pt) (row : Row Pt) (s : Store) (count
 in, the reference variable's name, the access and the selection. -/
 abbrev KeepsTest := Store → String → Access → RowSelection T → Bool
 
-/-- The findings of the statements of block D's parts 4 to 6 on the
-accesses of the row a frame `f` of strand `st` runs at machine `m`, each read
+/-- Whether each holder that the state `out` after a node holds valid and
+that the row's records `evs` do not bind in activation `act` is a holder of
+the state `input` on entry to the node, with the same description
+(`RowEntryHolder`). -/
+def entryHoldersKept (act : ActId) (input out : AState T) (evs : List RowEvent) : Bool :=
+  out.holders.all fun h =>
+    h.invalid.isSome || input.holders.contains h ||
+      evs.any fun
+        | .refBind r _ _ => r == Root.binding act h.name
+        | .access .. => false
+
+/-- The statements of block D's part 4 but `RowLastBinding` that fail after
+the row a frame `f` runs, from the store it leaves `store`, its records `evs`
+and its control `ctl`, against the analysis's states `input` and `out` on
+entry to and after the node: the fits of the live own-mode bindings, of the
+entry targets the row reaches and of the argument temporaries, the owners,
+the entries apart, the entries' types, the references well formed, and the
+holders on entry (`RowEntryHolder`). -/
+def rowEstablishedFindings (cells : TypeCells T) (L : Lowered) (st : Strand Pt) (f : Frame Pt) (b : Body T)
+    (input out : AState T) (store : Store) (evs : List RowEvent) (ctl : Control Pt) : List Finding :=
+  let holes := ctl.pendingDest
+  let rootTy := stackRootTy L.prog (fun p => some p) st.frames store
+  let named : List (String × Bool) :=
+    [("RowLiveFit", liveFit cells store b f.act holes out),
+     ("RowEntryTargetsFit", entryTargetsFit cells store b f.act holes),
+     ("RowTemporariesFit", temporariesFit cells store b f.act holes),
+     ("RowOwnersLive", ownersLive store b f.act holes ctl.releasedPlaces out),
+     ("RowEntriesApart", rowsApartHeld store b f.act),
+     ("RowEntriesTyped", entriesTyped cells store rootTy b f.act),
+     ("RowHeldWellFormed", heldWellFormed store f.act),
+     ("RowEntryHolder", entryHoldersKept f.act input out evs)]
+  named.filterMap fun (k, ok) => if ok then none else some (k, s!"function {f.point.1} node {f.point.2}")
+
+/-- The findings of the statements of block D's parts 4 to 6 on the row a
+frame `f` of strand `st` runs at machine `m`: those of part 4 on what the row
+leaves (`rowEstablishedFindings`), and those on its accesses, each read
 from `execRow` of the row's prefixes (`rowAccesses`), each reference variable
 valid after its node
 judged by the definitions the statements read (`selectedIn` and the
@@ -794,8 +831,9 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
   match L.prog[fn]? with
   | none => []
   | some b =>
-    match ((analyzeBody cells (L.pr fn) b).pass.outs[j]?).bind id, execRow st.reach (L.rowAt (fn, j) f.act) m.store [] with
-    | some out, .ok _ evs ctl =>
+    let pass := (analyzeBody cells (L.pr fn) b).pass
+    match (pass.ins[j]?).bind id, (pass.outs[j]?).bind id, execRow st.reach (L.rowAt (fn, j) f.act) m.store [] with
+    | some input, some out, .ok store evs ctl =>
       let val := valOf vals f.act
       let rootTy := stackRootTy L.prog (fun p => some p) st.frames
       let holes := rowHoles m.store b f.act ctl.pendingDest
@@ -803,7 +841,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         keepsAccess cells val before (rootTy before) f.act st.id (m.originOf st.id) x a w
       let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
       let here := s!"function {fn} node {j}"
-      out.holders.flatMap fun h =>
+      rowEstablishedFindings cells L st f b input out store evs ctl ++ out.holders.flatMap fun h =>
         if h.invalid.isSome then [] else
         let root := Root.binding f.act h.name
         let binds := fun (es : List RowEvent) => es.any fun
@@ -843,7 +881,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
             [("RowInvalidationSound", s!"{here}: {h.name}")] else []) ++
           (if ws.any (fun w => kept x.before h.name x.access w && !selected x.after (x.prior ++ x.added) w) then
             [("RowSelectionKept", s!"{here}: {h.name}")] else [])
-    | _, _ => []
+    | _, _, _ => []
 
 /-- The valid reference variables of analysis state `a` of body `b`, of
 function `fn`, with a location rooted at an own-mode binding that `a` holds
@@ -879,7 +917,8 @@ the conclusions of `ConsumedNotReused`, `ValidReferenceExists`,
 `StaticValidityIsRefValid`, `NoHoleObserved` and the owners
 `ReleasedExactlyOnce` says no step loses there; and, at a step that realizes
 its node, where the node does not transfer and the frame agrees on entry, the
-statements on the row's accesses (`rowFindings`). -/
+statements of block D's parts 4 to 6 on the row, each by its name
+(`rowFindings`). -/
 def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine Pt) (st : Strand Pt)
     (f : Frame Pt) : List Finding :=
   let (fn, j) := f.point
@@ -1336,7 +1375,8 @@ def Report.stuck (L : Lowered) (r : Report) : Bool :=
 def Report.of (r : Report) (kind : String) : List String :=
   (r.findings.filter (·.1 == kind)).map (·.2)
 
-/-- The findings of the statements on a row's accesses (`rowFindings`). -/
+/-- The findings of the statements on a row's accesses, those of
+`rowFindings` but part 4's on what the row leaves (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
     ["RowLastBinding", "RowBindingOccupied", "RowInvalidationSound", "RowSelectionKept"].contains k
