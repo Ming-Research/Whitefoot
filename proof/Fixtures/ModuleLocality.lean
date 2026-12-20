@@ -421,7 +421,8 @@ private def growsInX : Program :=
       site := ⟨x.interfaceFile, 40, 47⟩, header := { generics := [{ name := "T" }] },
       fields := [{ name := "rest", ty := tyN "Box" [tyN "P" [tyN "Option" [tyN "T"]]],
                    site := ⟨x.interfaceFile, 48, 72⟩ }] }
-  { direct with records := direct.records.map fun (f, r) =>
+  let p : Program := BundleSelection.direct
+  { p with records := p.records.map fun (f, r) =>
       (f, if f == x.interfaceFile then { r with items := r.items ++ [.decl d] } else r) }
 
 private def originalFN6 (p : Program) (m : ModId) : List Staged :=
