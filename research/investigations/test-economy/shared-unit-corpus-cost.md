@@ -212,6 +212,164 @@ Sharing the table answer shortened preparation by 3.921 s. Borrowing
 and deduplicating by value shortened the reader by 3.776 s. Together
 they shortened the test stage by 7.81 s. At `s` the build shortened by
 21.54 s and tests grew by 10.22 s (15.7%), saving 11.32 s together.
-Repeat in reverse order. Part 1 still selects only the same readers
-after the distribution change at `565da8507`. Neither the compiler
-sources nor the inputs to those tests changed between the two trials.
+Part 1 still selects only the same readers after the distribution
+change at `565da8507`. The compiler library sources and conformance
+inputs stayed the same between the two trials.
+
+### Reverse order on Xeon 6975P-C
+
+[Run 50558357725](https://github.com/Ming-Research/Whitefoot/actions/runs/50558357725/job/156002892728)
+at `2072579d1` used four logical processors on Ubuntu 24.04 and ran the
+same checks in the order below. As above, a reused level 3 executable
+is charged its full cold build in the last column. The 526 s job ran
+four test processes.
+
+| Optimization and change | Cold build | Preparation | Property reader | Relation reader | Test stage | Build + test |
+|---|---:|---:|---:|---:|---:|---:|
+| s, table and reader | 124.27 | 61.095 | 1.577 | 4.498 | 65.79 | 190.06 |
+| 3, table and reader | 140.24 | 51.635 | 1.906 | 3.523 | 55.49 | 195.73 |
+| 3, table | shared | 50.785 | 5.008 | 3.640 | 57.07 | 197.31 |
+| 3, control | shared | 52.255 | 5.376 | 3.461 | 58.91 | 199.15 |
+
+All eight processes passed the same checks of initialization, question
+counts, selected readers and results. Each of the three files compared
+within each job also had the same SHA-256 in the two jobs. The 3,837
+inventory lines include the 11 selected names. The 3,293 trace lines
+include one summary.
+
+Sharing one answer shortened preparation by 1.470 s in this order.
+Changing the reader saved 3.102 s there. Together the changes cut the
+test stage by 3.42 s. At `s` the build shortened by 15.97 s and the test
+stage grew by 10.30 s (18.6%), saving 5.67 s together. Both changes to
+the property comparison passed their individual criteria. The reader
+now finishes before the relation comparison in both orders. Counting
+all of its saving again as time off the job would overstate the gain.
+
+The combination with `s` saved 19.13 s and 9.09 s against the respective
+controls on build plus tests. It passes the cold build screen. It also
+*lengthened* the test stage relative to the original controls by 2.41 s
+and 6.88 s. Test-only and incremental runs would pay that cost without
+the cold saving. Limit this build choice to the one hosted Linux part
+that builds once and runs only those eleven readers. Keep the gate
+profile, debug assertions, overflow checks and existing LTO setting.
+The two orders used different CPUs. They do not measure repeatability
+on either CPU or directly measure the size build on the slowest hosts.
+
+## How much time must the job save?
+
+The [34 Gate jobs](shared-unit-gates-2026-12.tsv) are the distinct
+first runs of Linux unit part 1 in the engine's Whitefoot full checks
+from the reading of `d9e2cb752` through that of `4fa035863`. Each
+revision descends from `d9e2cb752` and has its relation reader.
+Use `timed` with `source = 'full'`, `workflow = 'gate.yml'` and
+`again = 0`, join `timed_jobs` on work and at, and take the job named
+`unit 1 of 4 (ubuntu-24.04) of <commit>` once per run. The whole-job
+column is its duration in seconds. The model, listing size, three
+exit-0 stage times and two libtest times come from each job's log.
+All selected and passed 11 tests. The last two columns can overlap
+and include any wait to acquire the corpus. The test inventory changed
+over this period, so these are operating conditions for the comparison.
+
+| Model | Jobs | Min job | Median job | Max job |
+|---|---:|---:|---:|---:|
+| EPYC 7763 | 6 | 280 | 286.5 | 305 |
+| EPYC 9V74 | 3 | 234 | 241 | 268 |
+| EPYC 9V45 | 6 | 194 | 208 | 224 |
+| Xeon 8370C | 1 | 308 | 308 | 308 |
+| Xeon 8573C | 2 | 245 | 260.5 | 276 |
+| Xeon 6973P-C | 2 | 201 | 204 | 207 |
+| Xeon 6975P-C | 14 | 213 | 220.5 | 230 |
+
+Two jobs went over 300 s. Both waited zero seconds for the host
+toolchain after the build.
+
+| Job | Whole | Build | Tests | Outside these two stages | Property | Relation |
+|---|---:|---:|---:|---:|---:|---:|
+| [Xeon 8370C](https://github.com/Ming-Research/Whitefoot/actions/runs/50500736835/job/155823429990) | 308 | 186.63 | 97.71 | 23.66 | 9.379 | 7.936 |
+| [EPYC 7763](https://github.com/Ming-Research/Whitefoot/actions/runs/50494178067/job/155803326487) | 305 | 187.04 | 92.34 | 25.62 | 8.865 | 6.957 |
+
+Estimate sensitivity by holding the time outside build and test fixed
+and multiplying each stage separately by its candidate to control ratio
+within one trial. The smaller saving, using the reverse order, gives
+`308 - 97.71 × (1 - 55.49 / 58.91) = 302.3` s for the property changes
+alone. With the size build the same estimate is
+`308 - 186.63 × (1 - 124.27 / 140.24) + 97.71 × (65.79 / 58.91 - 1) = 298.2` s.
+The corresponding estimates for the 305 s job are 299.6 and 294.5 s.
+Using the first order gives 297.5 and 283.3 s for the 308 s job, 295.1
+and 280.1 s for the 305 s job. Ratios need not transfer between CPUs.
+Even in the combined case only 1.8 s remains in one estimate. Deciding
+whether the job stays below the line needs uninstrumented cold jobs.
+
+## Whole-round cost
+
+The engine's full check of `565da8507` (work 1513, run 76, round 1)
+shows how the cost is counted. All 38 jobs passed on the first attempt
+and have durations. Sum each job's start-to-completion interval once,
+including selection, setup, uploads and final results. Exclude queues.
+
+| Workflow | Run | Jobs | Runner seconds |
+|---|---:|---:|---:|
+| Gate | 50556323521 | 14 | 2447 |
+| I/O hosts | 50556323263 | 5 | 429 |
+| Sanitizers | 50556323261 | 11 | 1714 |
+| Proof | 50556323320 | 2 | 25 |
+| Map sanitizers | 50556323294 | 4 | 154 |
+| Design readiness | 50556323232 | 2 | 33 |
+| Total | | 38 | 4802 |
+
+Part 1 took 230 s on Xeon 6975P-C. The other jobs used 4,572 s.
+This round illustrates why the Gate sum alone cannot answer the cost
+question. The scope of the map and proof checks in particular must
+match before comparing sums. An isolated experiment cannot establish
+a change in the 4,802 s total.
+
+## Decision and checks for the implementation
+
+Use the single original answer and compare borrowed records by value.
+The original answer is local to one occurrence, even when it is absent.
+The active checker still supplies its own answer. The site exception
+still tests the refused part and place. The array deviation still reads
+the element. Each changed table still gets its own query, in entry order.
+Keep the full recording and the first occurrence of each equal record
+in each case in the reader. Iterating a set would lose that order.
+
+Keep the independent judgments. In particular, the two permission
+evaluations have separate summaries. In `judge_group` at `34717bfb1`
+there is a separate weakness in comparing them. The fallback arm
+`(first, _) => first` would mask a second error after a first success.
+The runs above do not establish that this happened. A focused test of
+the result pair can expose it without another corpus walk.
+
+Separate attribution to the change from checking the total cost of
+ordinary rounds. For attribution, pin the part 1 corpus, revision and
+inventory including the short regressions in both arms. Restore only
+the old property work and old build setting in the control workload.
+Compare cold, uninstrumented checks. A traced comparison of the records
+belongs in a separate check. Use the current manifest and listing for
+that comparison rather than fixing the counts in these historical samples.
+
+* Verify the build choice in both orders on the same property code.
+  Retain `s` only if it still passes the cold screen. In the full jobs
+  account for any newly exposed toolchain wait. A shorter Rust build
+  can uncover part of the parallel installation.
+* For the first part take job start to completion, including setup and
+  reporting. Record every first attempt, CPU, image, revision, build,
+  tests, group and job. Require each candidate job under 300 s. Compare
+  by model on the same image, including 7763, 9V74 and 8370C. Seek two
+  independent candidate readings and a control on each slow model.
+  Keep unmatched readings visible and use subsequent ordinary Gate
+  records for missing models. One sample or an estimate cannot establish
+  stability on a model.
+* Use the [round accounting](merge-rounds.md#comparison-and-criteria)
+  on the nearest three complete, passing ordinary rounds before the change
+  and the first three with it at the same scope, starting with the merge
+  check. Match all six workflows and actual job roles, including scope,
+  platforms and result jobs. Report inventory differences, incomplete
+  rounds, failures and retry cost separately. Report each sum, part 1
+  and the remainder. Require the median runner total to stay level or
+  fall. This comparison can detect growth but cannot attribute it on
+  its own when revisions or hosts differ. Investigate growth by job and
+  model. Use a pinned, matched replay of an affected check to resolve
+  ambiguous attribution. Avoid rerunning six whole rounds just to sample
+  machines. If the combination misses, reopen the choice using the measured
+  build, wait and test components. Keep time budgets and coverage intact.
