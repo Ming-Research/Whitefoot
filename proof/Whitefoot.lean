@@ -362,6 +362,7 @@ import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.ExitExclusive
 import Whitefoot.OwnProofs.ExitLabels
+import Whitefoot.OwnProofs.ExitControls
 import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitPending
