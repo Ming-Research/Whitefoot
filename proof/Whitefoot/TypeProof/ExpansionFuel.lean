@@ -290,7 +290,7 @@ variable {α β : Type}
 /-- A computation that fails only without a report. -/
 def Quiet (x : ItemElab α) : Prop := ∀ l e, x.run l = .error e → e = none
 
-theorem Quiet.throw : Quiet (throw none : ItemElab α) := by
+theorem Quiet.throw : Quiet (throw (none : Option Modules.Rejection) : ItemElab α) := by
   intro l e h
   cases h <;> rfl
 
@@ -371,11 +371,11 @@ theorem items_mono (n : Nat) : ∀ e sc u v,
     rw [show n + 1 + e = (n + e) + 1 by omega, BindingProjection.execute]
     cases hit : l.lookup (BindingKey.mk u v) with
     | some ys =>
-      rw [hit] at ok ⊢
+      rw [hit] at ok
       cases ok
       exact ⟨l, rfl, rfl⟩
     | none =>
-      rw [hit] at ok ⊢
+      rw [hit] at ok
       have sim : Sim (fun a b => a = b) (bindingStep (bindingItems n) sc u v)
           (bindingStep (bindingItems (n + e)) sc u v) :=
         BindingProjection.step_sim fun src _ j d => ih e src j d
@@ -395,12 +395,12 @@ what the read at the bound reads. -/
 theorem items_settle {sc : NameScope} {n : Nat} (big : FullArguments.bound sc.p ≤ n)
     (u : DeclRef) (v : DeclView) {l : Memo} (valid : Valid sc l) :
     (bindingItems n sc u v).run l = (bindingItems (FullArguments.bound sc.p) sc u v).run l := by
-  have up := items_mono (FullArguments.bound sc.p) (n - FullArguments.bound sc.p) sc u v
-  rw [Nat.add_sub_of_le big] at up
   cases hb : (bindingItems (FullArguments.bound sc.p) sc u v).run l with
   | ok pair =>
     obtain ⟨xs, l'⟩ := pair
-    obtain ⟨r', done, eq⟩ := up (l := l) (r := l) rfl hb
+    obtain ⟨r', done, eq⟩ := items_mono (FullArguments.bound sc.p) (n - FullArguments.bound sc.p) sc u v
+      (l := l) (r := l) rfl hb
+    rw [Nat.add_sub_of_le big] at done
     have same : l' = r' := eq
     rw [done, same]
   | error e =>
@@ -465,11 +465,16 @@ theorem items_agree {a b : Reader} (child : ∀ r d, Agree V (a r d) (b r d))
         cases tok with
         | const c =>
           dsimp only
-          apply Agree.bind
-          · cases elabConst sc pt s c with
-            | error e => exact Agree.throw e
-            | ok x => exact Agree.pure x
-          · intro y
+          cases elabConst sc pt s c with
+          | error e =>
+            apply Agree.bind (Agree.throw e)
+            intro y
+            apply Agree.bind (ih _ _ _)
+            rintro ⟨more, r⟩
+            exact Agree.pure _
+          | ok x =>
+            apply Agree.bind (Agree.pure x)
+            intro y
             apply Agree.bind (ih _ _ _)
             rintro ⟨more, r⟩
             exact Agree.pure _
