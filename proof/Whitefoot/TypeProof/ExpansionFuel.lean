@@ -545,4 +545,133 @@ theorem args_settled (sc : NameScope) {n : Nat} (big : FullArguments.bound sc.p 
 
 end Items
 
+/-! ## A const position followed through bindings
+
+`bindingConstFrom` reads each binding scope at most once. The scopes after
+the first are `scopeOf` results, so they are among the program's keys, and
+past the key count a chain has stopped before its fuel runs out. -/
+
+section Positions
+
+open FullArguments (Key key keys)
+
+private theorem item_scope {sc : NameScope} {pt : Point} {tok t k : Nat} {next : NameScope}
+    {it : Modules.TyW} (hx : ConstStep.binding t next k ∈ Kernel.constItemSteps sc pt tok it) :
+    ∃ r b, scopeOf sc r b = some next := by
+  unfold Kernel.constItemSteps at hx
+  split at hx
+  · simp at hx
+  · split at hx
+    · split at hx
+      · simp only [List.mem_append, List.mem_map, List.mem_range, List.mem_replicate] at hx
+        rcases hx with ⟨i, _, e⟩ | ⟨_, e⟩
+        · cases e
+          exact ⟨_, _, by assumption⟩
+        · cases e
+      · simp at hx
+    · split at hx
+      · split at hx
+        · simp only [List.mem_append, List.mem_map, List.mem_replicate] at hx
+          rcases hx with ⟨⟨i, a⟩, _, e⟩ | ⟨_, e⟩
+          · revert e
+            dsimp only
+            split <;> intro e <;> cases e
+          · cases e
+        · simp at hx
+      · simp at hx
+    · simp at hx
+  · simp at hx
+
+private theorem fold_scope {sc : NameScope} {pt : Point} {t k : Nat} {next : NameScope} :
+    ∀ (items : List Modules.TyW) (n : Nat) (out : List (List ConstStep)),
+      ConstStep.binding t next k ∈ (items.foldl (fun (acc : Nat × List (List ConstStep)) it =>
+        (acc.1 + it.length, Kernel.constItemSteps sc pt acc.1 it :: acc.2)) (n, out)).2.reverse.flatten →
+      ConstStep.binding t next k ∈ out.reverse.flatten ∨ ∃ r b, scopeOf sc r b = some next := by
+  intro items
+  induction items with
+  | nil => intro n out h; exact .inl h
+  | cons it rest ih =>
+    intro n out h
+    rw [List.foldl_cons] at h
+    rcases ih _ _ h with old | found
+    · simp only [List.reverse_cons, List.flatten_append, List.flatten_cons, List.flatten_nil,
+        List.append_nil, List.mem_append] at old
+      rcases old with o | o
+      · exact .inl o
+      · exact .inr (item_scope o)
+    · exact .inr found
+
+/-- A step that follows a binding names a scope `scopeOf` gives. -/
+theorem steps_scope {sc : NameScope} {pt : Point} {start t k : Nat} {items : List Modules.TyW}
+    {next : NameScope} (h : ConstStep.binding t next k ∈ Kernel.constSteps sc pt start items) :
+    ∃ r b, scopeOf sc r b = some next := by
+  unfold Kernel.constSteps at h
+  rcases fold_scope items start [] h with nil | found
+  · simp at nil
+  · exact found
+
+/-- From a chain whose read keys are distinct keys of the program, a read
+`e` units deeper reads the same once the fuel and the keys read reach the
+key count. -/
+theorem position_settles {p : Modules.Program} : ∀ (n e : Nat) (seen : List Key) (src : NameScope)
+    (j : Nat), src.p = p → seen.Nodup → (∀ x ∈ seen, x ∈ keys p) → key src ∈ keys p →
+    (keys p).length ≤ n + seen.length →
+    bindingConstFrom (n + e) seen src j = bindingConstFrom n seen src j := by
+  intro n
+  induction n with
+  | zero =>
+    intro e seen src j _ nd sub mem len
+    have old : key src ∈ seen := by
+      refine Classical.byContradiction fun fresh => ?_
+      have nd' : (key src :: seen).Nodup := List.nodup_cons.mpr ⟨fresh, nd⟩
+      have sub' : (key src :: seen) ⊆ keys p := by
+        intro x hx
+        rcases List.mem_cons.mp hx with h | h
+        · exact h ▸ mem
+        · exact sub x h
+      have := nd'.length_le_of_subset sub'
+      simp only [List.length_cons] at this
+      omega
+    cases e with
+    | zero => rfl
+    | succ e => simp only [Nat.zero_add, bindingConstFrom, old, ↓reduceIte]
+  | succ n ih =>
+    intro e seen src j same nd sub mem len
+    rw [show n + 1 + e = (n + e) + 1 by omega]
+    by_cases old : key src ∈ seen
+    · simp only [bindingConstFrom, old, ↓reduceIte]
+    · simp only [bindingConstFrom, old, ↓reduceIte]
+      cases hb : src.d.bindsTo with
+      | none => rfl
+      | some y =>
+        obtain ⟨target, args⟩ := y
+        simp only [Option.bind_eq_bind, Option.bind_some]
+        cases hs : (Kernel.constSteps src none 1 args)[j]? with
+        | none => rfl
+        | some s =>
+          cases s with
+          | direct tok c => rfl
+          | other => rfl
+          | binding t next k =>
+            obtain ⟨r, b, scope⟩ := steps_scope (List.mem_of_getElem? hs)
+            obtain ⟨_, back, inKeys⟩ := FullArguments.source_key scope
+            have np : next.p = p := (congrArg NameScope.p back).symm.trans same
+            refine ih e _ next k np (List.nodup_cons.mpr ⟨old, nd⟩) ?_ (same ▸ inKeys)
+              (by simp only [List.length_cons]; omega)
+            intro x hx
+            rcases List.mem_cons.mp hx with h | h
+            · exact h ▸ mem
+            · exact sub x h
+
+/-- A const position read at any fuel from the program's key count reads
+what it reads at that count, from a scope among the program's keys. -/
+theorem position_settled {src : NameScope} (mem : key src ∈ keys src.p) {n : Nat}
+    (big : FullArguments.bound src.p ≤ n) (j : Nat) :
+    bindingConst n src j = bindingConst (FullArguments.bound src.p) src j := by
+  obtain ⟨e, rfl⟩ := Nat.exists_eq_add_of_le big
+  exact position_settles _ e [] src j rfl List.nodup_nil (fun _ h => by cases h) mem
+    (by rw [FullArguments.key_count]; simp)
+
+end Positions
+
 end Kernel.L3.ExpansionFuel

@@ -436,4 +436,443 @@ theorem scopes_const {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n
       namedConstInt (NameScope.of pr l3 p n f d) (.decl n d.name) d :=
   constInt_onto look (sc := NameScope.of pr l3 p n f d) ⟨rfl, rfl, rfl⟩ (start_reached look h)
 
+/-! ## Records of kept declarations -/
+
+omit look in
+theorem decl_record {q : Modules.Program} {n : ModId} {f : FileId} {d : DeclView}
+    (h : (f, d) ∈ moduleDecls q n) : f ∈ q.recordsOf n ∧ d ∈ (q.view f).decls := by
+  obtain ⟨g, hg, hin⟩ := List.mem_flatMap.mp h
+  obtain ⟨d', hd', e⟩ := List.mem_map.mp hin
+  cases e
+  exact ⟨hg, hd'⟩
+
+omit look in
+theorem interface_decl {q : Modules.Program} {n : ModId} {f : FileId} {d : DeclView}
+    (h : (f, d) ∈ interfaceDecls q n) : (f, d) ∈ moduleDecls q n := by
+  unfold interfaceDecls at h
+  have inv := (List.mem_filter.mp h).1
+  unfold Modules.inventory at inv
+  exact (List.mem_filter.mp inv).1
+
+omit look in
+theorem retained_decl {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
+    (f, d) ∈ moduleDecls p n := by
+  rcases h with ⟨_, own⟩ | ⟨_, hf⟩
+  · exact own
+  · exact interface_decl hf
+
+/-- A kept declaration is also a declaration of the restricted program. -/
+theorem restricted_decl {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
+    (f, d) ∈ moduleDecls (read p m).program n := by
+  rcases h with ⟨rfl, own⟩ | ⟨hi, hf⟩
+  · rw [look.own]
+    exact own
+  · rw [← (look.foreign n hi).2] at hf
+    exact interface_decl hf
+
+omit look in
+theorem kept_paths (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) :
+    SourceRecord.paths sc.f (p.view sc.f) sc.d = true :=
+  fmt.paths sc.f sc.d (decl_record (retained_decl h.ret)).2
+
+omit look in
+/-- A binding's written arguments and its interface path are covered. -/
+theorem kept_args (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc)
+    {target : Modules.Path} {args : List Modules.TyW} (hb : sc.d.bindsTo = some (target, args)) :
+    (∀ w ∈ args, SourceRecord.tokensCovered sc.f (p.view sc.f) w = true) ∧
+      SourceRecord.roleCovered sc.f (p.view sc.f) (groupUse target none default) = true := by
+  have hp := kept_paths fmt h
+  unfold SourceRecord.paths at hp
+  simp only [Bool.and_eq_true] at hp
+  have items := hp.1.1.1.1.1.1.1.1
+  have binds := hp.1.1.1.1.1.1.1.2
+  refine ⟨fun w hw => ?_, ?_⟩
+  · have mem : ((none : Point), w, sc.d.site) ∈ rawItems sc.d := by
+      simp [rawItems, nonInitializerItems, hb, hw]
+    exact List.all_eq_true.mp items _ mem
+  · rw [hb] at binds
+    exact binds
+
+omit look in
+/-- Nominal uses of one path are covered alike, whatever they admit. -/
+theorem nominal_covered {f : FileId} {r : Modules.RecordView} {u v : NameUse}
+    (hu : u.domain = .nominal) (hv : v.domain = .nominal) (same : u.path = v.path)
+    (h : SourceRecord.roleCovered f r u = true) : SourceRecord.roleCovered f r v = true := by
+  unfold SourceRecord.roleCovered at h ⊢
+  rw [hu] at h
+  rw [hv, ← same]
+  exact h
+
+omit look in
+theorem head_covered {f : FileId} {r : Modules.RecordView} {q : Modules.Path} {k : Nat}
+    {rest : Modules.TyW} (cov : SourceRecord.tokensCovered f r (.name q k :: rest) = true)
+    (pt : Point) (s : Modules.Site) : SourceRecord.roleCovered f r (groupUse q pt s) = true := by
+  have head : SourceRecord.roleCovered f r (typeNameUse q none default) = true :=
+    List.all_eq_true.mp cov (.name q k) List.mem_cons_self
+  exact nominal_covered rfl rfl rfl head
+
+/-! ## Expanded parameters -/
+
+omit look in
+/-- The name of a function parameter, the one part of an expanded
+parameter that reads no elaborated type. -/
+def paramName : XParam → Option String
+  | .fn n _ => some n
+  | _ => none
+
+/-- A kept scope expands its own header to parameters of the same kinds and
+function names. Only const parameter types are elaborated, in the scope. -/
+theorem params_onto {sc : NameScope} (h : Kept pr l3 p m sc) {gs : List Generic}
+    (sub : ∀ g ∈ gs, g ∈ sc.d.header.generics) :
+    (expandParams (onto (read p m).program sc) gs).map paramName = (expandParams sc gs).map paramName := by
+  unfold expandParams
+  have mem : ∀ x ∈ Modules.indexed gs, x.2 ∈ sc.d.header.generics := fun x hx => sub _ (indexed_mem hx)
+  generalize Modules.indexed gs = xs at mem ⊢
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨k, g⟩ := x
+    have hg : g ∈ sc.d.header.generics := mem _ List.mem_cons_self
+    simp only [List.flatMap_cons, List.map_append]
+    rw [ih (fun y hy => mem y (List.mem_cons_of_mem _ hy))]
+    refine congrArg (· ++ _) ?_
+    by_cases hi : (g.kind == "interface") = true
+    · simp only [hi, ↓reduceIte]
+      rw [groupScope_onto look h hg]
+      cases groupScope sc g with
+      | none => rfl
+      | some a =>
+        obtain ⟨r, isc⟩ := a
+        simp only [Option.map_some, List.map_append, List.map_map]
+        refine congrArg₂ (· ++ ·) ?_ rfl
+        apply List.map_congr_left
+        intro y _
+        obtain ⟨j, b⟩ := y
+        simp only [Function.comp_apply, onto_d]
+        cases isc.d.header.generics[j]? with
+        | none => rfl
+        | some hdr => cases Modules.isTypeId b <;> rfl
+    · simp only [hi, Bool.false_eq_true, ↓reduceIte]
+      by_cases hc : (g.kind == "const") = true
+      · simp only [hc, ↓reduceIte]
+        rfl
+      · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+
+omit look in
+private theorem filterMap_names {g : XParam → Option String} (hg : ∀ x, g x = paramName x) :
+    ∀ {l₁ l₂ : List XParam}, l₁.map paramName = l₂.map paramName → l₁.filterMap g = l₂.filterMap g
+  | [], [], _ => rfl
+  | x :: xs, y :: ys, e => by
+    simp only [List.map_cons, List.cons.injEq] at e
+    simp only [List.filterMap_cons, hg, e.1, filterMap_names hg e.2]
+  | [], _ :: _, e => by cases e
+  | _ :: _, [], e => by cases e
+
+theorem fnBinders_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
+    fnBinders (onto (read p m).program sc) = fnBinders sc := by
+  unfold fnBinders
+  exact filterMap_names (fun x => by cases x <;> rfl) (params_onto look h (fun _ hg => hg))
+
+theorem forwardedArgs_onto {sc : NameScope} (h : Kept pr l3 p m sc) (gi : Nat) (g : Generic) :
+    forwardedArgs (onto (read p m).program sc) gi g = forwardedArgs sc gi g := by
+  unfold forwardedArgs
+  rw [fnBinders_onto look h]
+  rfl
+
+/-- The receiving interface of a kept binding has as many parameters in
+both programs. -/
+theorem nominalParams_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {pt : Point}
+    (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (groupUse q none default) = true) :
+    (nominalParams (onto (read p m).program sc) q pt).length = (nominalParams sc q pt).length := by
+  have cov' : SourceRecord.roleCovered sc.f (p.view sc.f)
+      { typeNameUse q pt default with admits := .interface :: (typeNameUse q pt default).admits } = true :=
+    nominal_covered rfl rfl rfl cov
+  unfold nominalParams
+  simp only [lookup_onto look h cov']
+  cases hl : Kernel.lookup sc
+      { typeNameUse q pt default with admits := .interface :: (typeNameUse q pt default).admits } with
+  | error => rfl
+  | ok x =>
+    cases x with
+    | «local» => rfl
+    | target t cls =>
+      cases t with
+      | decl r d =>
+        have reach := target_reached look h cov' hl
+        dsimp only
+        rw [scopeOf_onto h.p_eq reach]
+        cases hs : Kernel.scopeOf sc r d with
+        | none => rfl
+        | some nsc =>
+          have nk := reach.kept h.prog hs
+          have nd : nsc.d = d := (FullArguments.source_key hs).1
+          have e := params_onto look nk (gs := d.header.generics) (fun g hg => nd ▸ hg)
+          have len := congrArg List.length e
+          simp only [List.length_map] at len
+          exact len
+      | _ => rfl
+
+/-! ## Const positions through bindings -/
+
+omit look in
+/-- A const step with its binding's scope moved to another program. -/
+def stepOnto (q : Modules.Program) : ConstStep → ConstStep
+  | .binding t src k => .binding t (onto q src) k
+  | s => s
+
+theorem itemSteps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc)
+    {it : Modules.TyW} (cov : SourceRecord.tokensCovered sc.f (p.view sc.f) it = true)
+    (pt : Point) (tok : Nat) :
+    Kernel.constItemSteps (onto (read p m).program sc) pt tok it =
+      (Kernel.constItemSteps sc pt tok it).map (stepOnto (read p m).program) := by
+  cases it with
+  | nil => rfl
+  | cons t rest =>
+    cases t with
+    | prim _ => rfl
+    | fnArg _ _ _ => rfl
+    | run => rfl
+    | const c => cases rest <;> rfl
+    | name q k =>
+      have hc := head_covered cov pt default
+      simp only [Kernel.constItemSteps, groupTarget_onto look h hc]
+      cases hg : groupTarget sc pt default q with
+      | none => rfl
+      | some t =>
+        cases t with
+        | binding r b =>
+          have reach := groupTarget_binding look h hc hg
+          dsimp only
+          rw [scopeOf_onto h.p_eq reach]
+          cases hs : Kernel.scopeOf sc r b with
+          | none => cases b.bindsTo <;> rfl
+          | some src =>
+            have sk := reach.kept h.prog hs
+            have sd : src.d = b := (FullArguments.source_key hs).1
+            cases hb : b.bindsTo with
+            | none => rfl
+            | some x =>
+              obtain ⟨target, args⟩ := x
+              have tcov := (kept_args fmt sk (by rw [sd]; exact hb)).2
+              simp only [Option.map_some, nominalParams_onto look sk tcov, List.map_append, List.map_map,
+                List.map_replicate]
+              rfl
+        | iface r _ =>
+          dsimp only
+          cases takeItems (rest.length + 1) k rest with
+          | none => rfl
+          | some x =>
+            obtain ⟨args, tail⟩ := x
+            cases tail with
+            | cons _ _ => rfl
+            | nil =>
+              dsimp only
+              rw [introductionOf_onto look h]
+              cases introductionOf sc r args with
+              | none => rfl
+              | some y =>
+                obtain ⟨gi, g⟩ := y
+                simp only [forwardedArgs_onto look h, List.map_append, List.map_map, List.map_replicate]
+                refine congrArg₂ (· ++ ·) ?_ rfl
+                apply List.map_congr_left
+                intro x _
+                obtain ⟨j, a⟩ := x
+                rcases a with _ | ⟨_ | _ | _ | _ | _, _ | _⟩ <;> rfl
+
+theorem itemSteps_kept {sc : NameScope} (h : Kept pr l3 p m sc) {it : Modules.TyW}
+    (cov : SourceRecord.tokensCovered sc.f (p.view sc.f) it = true) {pt : Point} {tok t k : Nat}
+    {nxt : NameScope} (hx : ConstStep.binding t nxt k ∈ Kernel.constItemSteps sc pt tok it) :
+    Kept pr l3 p m nxt := by
+  cases it with
+  | nil => simp [Kernel.constItemSteps] at hx
+  | cons x rest =>
+    cases x with
+    | name q k' =>
+      have hc := head_covered cov pt default
+      cases hg : groupTarget sc pt default q with
+      | none => simp [Kernel.constItemSteps, hg] at hx
+      | some g =>
+        cases g with
+        | binding r b =>
+          cases hs : Kernel.scopeOf sc r b with
+          | none => simp [Kernel.constItemSteps, hg, hs] at hx
+          | some src =>
+            cases hb : b.bindsTo with
+            | none => simp [Kernel.constItemSteps, hg, hs, hb] at hx
+            | some y =>
+              obtain ⟨target, args⟩ := y
+              simp only [Kernel.constItemSteps, hg, hs, hb, List.mem_append, List.mem_map, List.mem_range,
+                List.mem_replicate] at hx
+              rcases hx with ⟨_, _, e⟩ | ⟨_, e⟩
+              · cases e
+                exact (groupTarget_binding look h hc hg).kept h.prog hs
+              · cases e
+        | iface r i =>
+          exfalso
+          simp only [Kernel.constItemSteps, hg] at hx
+          revert hx
+          split
+          · split
+            · simp only [List.mem_append, List.mem_map, List.mem_replicate]
+              rintro (⟨⟨j, a⟩, _, e⟩ | ⟨_, e⟩)
+              · revert e
+                try dsimp only
+                split <;> intro e <;> cases e
+              · cases e
+            · simp
+          · simp
+    | const c => cases rest <;> simp [Kernel.constItemSteps] at hx
+    | _ => simp [Kernel.constItemSteps] at hx
+
+omit look in
+theorem constSteps_cons (sc : NameScope) (pt : Point) (start : Nat) (it : Modules.TyW)
+    (rest : List Modules.TyW) :
+    Kernel.constSteps sc pt start (it :: rest) =
+      Kernel.constItemSteps sc pt start it ++ Kernel.constSteps sc pt (start + it.length) rest := by
+  let f := fun (acc : Nat × List (List ConstStep)) (item : Modules.TyW) =>
+    (acc.1 + item.length, Kernel.constItemSteps sc pt acc.1 item :: acc.2)
+  have acc : ∀ (xs : List Modules.TyW) (n : Nat) (out : List (List ConstStep)),
+      (xs.foldl f (n, out)).2 = (xs.foldl f (n, [])).2 ++ out := by
+    intro xs
+    induction xs with
+    | nil => intro n out; rfl
+    | cons x xs ih =>
+      intro n out
+      rw [List.foldl_cons, List.foldl_cons]
+      change (xs.foldl f (n + x.length, Kernel.constItemSteps sc pt n x :: out)).2 =
+        (xs.foldl f (n + x.length, [Kernel.constItemSteps sc pt n x])).2 ++ out
+      rw [ih _ (_ :: out), ih _ [_], List.append_assoc, List.singleton_append]
+  change (rest.foldl f (start + it.length, [Kernel.constItemSteps sc pt start it])).2.reverse.flatten =
+    Kernel.constItemSteps sc pt start it ++ (rest.foldl f (start + it.length, [])).2.reverse.flatten
+  rw [acc _ _ [_]]
+  simp
+
+/-- The steps of a covered list in a kept scope, for every list, not only a
+declaration's top-level items. -/
+theorem constSteps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) (pt : Point) :
+    ∀ (items : List Modules.TyW) (start : Nat),
+      (∀ w ∈ items, SourceRecord.tokensCovered sc.f (p.view sc.f) w = true) →
+      Kernel.constSteps (onto (read p m).program sc) pt start items =
+        (Kernel.constSteps sc pt start items).map (stepOnto (read p m).program)
+  | [], _, _ => rfl
+  | it :: rest, start, cov => by
+    rw [constSteps_cons, constSteps_cons, itemSteps_onto look fmt h (cov it List.mem_cons_self),
+      constSteps_onto fmt h pt rest _ (fun w hw => cov w (List.mem_cons_of_mem _ hw)), List.map_append]
+
+theorem constSteps_kept {sc : NameScope} (h : Kept pr l3 p m sc) {pt : Point} {start : Nat}
+    {items : List Modules.TyW} (cov : ∀ w ∈ items, SourceRecord.tokensCovered sc.f (p.view sc.f) w = true)
+    {t k : Nat} {nxt : NameScope} (hx : ConstStep.binding t nxt k ∈ Kernel.constSteps sc pt start items) :
+    Kept pr l3 p m nxt := by
+  induction items generalizing start with
+  | nil => simp [Kernel.constSteps] at hx
+  | cons it rest ih =>
+    rw [constSteps_cons, List.mem_append] at hx
+    rcases hx with hx | hx
+    · exact itemSteps_kept look h (cov it List.mem_cons_self) hx
+    · exact ih (fun w hw => cov w (List.mem_cons_of_mem _ hw)) hx
+
+/-- At equal fuel and equal keys read, a const position read from a kept
+scope reads the same chain in both programs. -/
+theorem position_onto (fmt : SourceFormat p) : ∀ (n : Nat) (seen : List FullArguments.Key)
+    {src : NameScope} (j : Nat), Kept pr l3 p m src →
+    bindingConstFrom n seen (onto (read p m).program src) j =
+      (bindingConstFrom n seen src j).map fun x => (onto (read p m).program x.1, x.2) := by
+  intro n
+  induction n with
+  | zero => intro seen src j _; rfl
+  | succ n ih =>
+    intro seen src j h
+    have same : FullArguments.key (onto (read p m).program src) = FullArguments.key src := rfl
+    simp only [bindingConstFrom, same, onto_d]
+    by_cases old : FullArguments.key src ∈ seen
+    · simp only [old, ↓reduceIte, Option.map_none]
+    · simp only [old, ↓reduceIte]
+      cases hb : src.d.bindsTo with
+      | none => rfl
+      | some y =>
+        obtain ⟨target, args⟩ := y
+        simp only [Option.bind_eq_bind, Option.bind_some]
+        have cov := (kept_args fmt h hb).1
+        rw [constSteps_onto look fmt h none args 1 cov, List.getElem?_map]
+        cases hs : (Kernel.constSteps src none 1 args)[j]? with
+        | none => rfl
+        | some s =>
+          cases s with
+          | direct tok c => rfl
+          | other => rfl
+          | binding t nxt k => exact ih _ k (constSteps_kept look h cov (List.mem_of_getElem? hs))
+
+omit look in
+/-- A position's writer is in the program of the scope it starts from. -/
+theorem position_program : ∀ (n : Nat) (seen : List FullArguments.Key) (src : NameScope) (j : Nat)
+    {s : NameScope} {k : Nat} {c : Modules.ConstW},
+    bindingConstFrom n seen src j = some (s, k, c) → s.p = src.p := by
+  intro n
+  induction n with
+  | zero => intro seen src j s k c h; simp [bindingConstFrom] at h
+  | succ n ih =>
+    intro seen src j s k c h
+    simp only [bindingConstFrom] at h
+    by_cases old : FullArguments.key src ∈ seen
+    · simp [old] at h
+    · simp only [old, ↓reduceIte] at h
+      cases hb : src.d.bindsTo with
+      | none => simp [hb] at h
+      | some y =>
+        obtain ⟨target, args⟩ := y
+        simp only [hb, Option.bind_eq_bind, Option.bind_some] at h
+        cases hs : (Kernel.constSteps src none 1 args)[j]? with
+        | none => simp [hs] at h
+        | some st =>
+          cases st with
+          | direct tok c' =>
+            simp only [hs] at h
+            cases h
+            rfl
+          | other => simp [hs] at h
+          | binding t nxt k' =>
+            simp only [hs] at h
+            obtain ⟨r, b, scope⟩ := ExpansionFuel.steps_scope (List.mem_of_getElem? hs)
+            obtain ⟨_, back, _⟩ := FullArguments.source_key scope
+            exact (ih _ _ _ h).trans (congrArg NameScope.p back).symm
+
+omit look in
+private theorem home_map {q : Modules.Program} {o : Option (NameScope × Nat × Modules.ConstW)}
+    (hp : ∀ s k c, o = some (s, k, c) → s.p = p) :
+    (o.map fun x => (onto q x.1, x.2)).map (fun (sc, k, x) => ({ sc with p := p }, k, x)) = o := by
+  cases o with
+  | none => rfl
+  | some x =>
+    obtain ⟨s, k, c⟩ := x
+    have e := hp s k c rfl
+    cases s
+    simp only at e
+    subst e
+    rfl
+
+/-- The third conjunct of `bindingReads`: each side reads at its own bound. -/
+theorem scopes_position (fmt : SourceFormat p) {n : ModId} {f : FileId} {d : DeclView}
+    (h : retained p m n f d) (j : Nat) :
+    (bindingConst (FullArguments.bound (read p m).program) (NameScope.of pr l3 (read p m).program n f d) j).map
+      (fun (sc, k, x) => ({ sc with p := p }, k, x)) =
+    bindingConst (FullArguments.bound p) (NameScope.of pr l3 p n f d) j := by
+  have kb : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
+  obtain ⟨hf, hd⟩ := decl_record (retained_decl h)
+  have memP := FullArguments.decl_key hf hd pr l3
+  obtain ⟨hfQ, hdQ⟩ := decl_record (restricted_decl look h)
+  have memQ := FullArguments.decl_key hfQ hdQ pr l3
+  let N := max (FullArguments.bound (read p m).program) (FullArguments.bound p)
+  have sa : bindingConst N (NameScope.of pr l3 (read p m).program n f d) j =
+      bindingConst (FullArguments.bound (read p m).program) (NameScope.of pr l3 (read p m).program n f d) j :=
+    ExpansionFuel.position_settled memQ (Nat.le_max_left _ _) j
+  have sb : bindingConst N (NameScope.of pr l3 p n f d) j =
+      bindingConst (FullArguments.bound p) (NameScope.of pr l3 p n f d) j :=
+    ExpansionFuel.position_settled memP (Nat.le_max_right _ _) j
+  have core : (bindingConst N (NameScope.of pr l3 (read p m).program n f d) j).map
+      (fun (sc, k, x) => ({ sc with p := p }, k, x)) = bindingConst N (NameScope.of pr l3 p n f d) j :=
+    (congrArg (Option.map _) (position_onto look fmt N [] j kb)).trans
+      (home_map (fun _ _ _ e => position_program N [] _ j e))
+  rw [← sa, ← sb]
+  exact core
+
 end Kernel.L3.ModuleInput
