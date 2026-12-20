@@ -388,22 +388,6 @@ end
 
 /-! ## Where a looked-up local is visible -/
 
-private theorem indexed_iff {xs : List α} {i : Nat} {x : α} :
-    (i, x) ∈ indexed xs ↔ xs[i]? = some x := by
-  unfold indexed
-  constructor
-  · intro h
-    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp h
-    obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp hj
-    have bound : j < xs.length := by simpa using lt
-    rw [List.getElem_zip, List.getElem_range] at eq
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    exact List.getElem?_eq_getElem bound
-  · intro h
-    obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp h
-    have bound : i < ((List.range xs.length).zip xs).length := by simpa using lt
-    simpa [List.getElem_zip] using List.getElem_mem bound
-
 theorem candidateLocal {sc : NameScope} {u : NameUse} {l : LocalDecl}
     (h : Found.local l ∈ sc.candidates u) : l ∈ sc.locals ∧ l.region.covers sc.d.stmts u.point = true := by
   unfold NameScope.candidates at h
