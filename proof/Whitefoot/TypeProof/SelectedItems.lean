@@ -56,14 +56,16 @@ theorem Written.single (h : Written d ts) : Written d [ts].flatten := by
   simpa using h
 
 theorem Written.referent (h : Written d ts) (sc : NameScope) (pt : Point) (s : Site) :
-    Written d (referentBody sc pt s ts) := by
-  unfold referentBody
+    Written d (referentItems sc pt s ts).flatten := by
+  unfold referentItems
   split
-  · exact h.tail
+  · exact h.tail.single
   · split
-    · exact h.tail
-    · exact h
-  · exact h
+    · split
+      · exact h.nested (by assumption)
+      · exact h.single
+    · exact h.single
+  · exact h.single
 
 private theorem written_list (h : ∀ w ∈ ws, Written d w) : Written d ws.flatten := by
   intro x hx

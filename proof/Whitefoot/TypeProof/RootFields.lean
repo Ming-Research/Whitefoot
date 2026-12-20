@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.ArgumentItems
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleReports
@@ -383,226 +384,42 @@ theorem field_covered (source : SourceFormat p) {file : FileId} {d : DeclView}
 
 /-! ## The referent of a reference wrapper -/
 
-theorem takeItems_succ : ∀ (f n : Nat) (ts : TyW) {x : List TyW × TyW},
-    takeItems f n ts = some x → takeItems (f + 1) n ts = some x
-  | _, 0, _, _, h => by simpa [takeItems] using h
-  | 0, _ + 1, _, _, h => by simp [takeItems] at h
-  | _ + 1, _ + 1, [], _, h => by simp [takeItems] at h
-  | f + 1, n + 1, tok :: rest, x, h => by
-    simp only [takeItems] at h ⊢
-    split at h
-    · cases h
-    · rename_i subs r h1
-      rw [takeItems_succ _ _ _ h1]
-      dsimp only
-      split at h
-      · cases h
-      · rename_i more r' h2
-        rw [takeItems_succ _ _ _ h2]
-        exact h
-
-theorem args_head {binding : DeclRef → DeclView → ItemElab (List TArg)} {sc : NameScope} {pt : Point}
-    {s : Site} {fuel : Nat} {q : Modules.Path} {k : Nat} {rest : TyW}
-    (hg : groupTarget sc pt s q = none) :
-    elabItems binding sc pt s true (fuel + 1) 1 (WTok.name q k :: rest) =
-      elabItems binding sc pt s false (fuel + 1) 1 (WTok.name q k :: rest) := by
-  simp only [elabItems, hg, ↓reduceIte, Bool.false_eq_true]
-
-theorem elab_run {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {ty : Ty}
-    (ok : elabTy sc pt s w = .ok ty) :
-    ∃ memo, (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc pt s false
-      (w.length + 1) 1 w).run [] = .ok (([.ty ty], []), memo) := by
-  unfold elabTy at ok
-  split at ok <;> try contradiction
-  rename_i ty' he
-  cases ok
-  unfold elabArgs at he
-  dsimp only at he
-  cases h : (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc pt s false
-      (w.length + 1) 1 w).run [] with
-  | error e => rw [h] at he; cases he
-  | ok res =>
-    rw [h] at he
-    obtain ⟨x, memo⟩ := res
-    simp only [Except.map, Except.ok.injEq] at he
-    subst he
-    exact ⟨memo, rfl⟩
-
-theorem run_head {sc : NameScope} {s : Site} {q : Modules.Path} {rest : TyW} {found : Found}
-    {as : List TArg} {memo}
-    (get : lookup sc (typeNameUse q none s) = .ok found)
-    (args : (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc none s true
-      (rest.length + 1) 1 rest).run [] = .ok ((as, []), memo)) :
-    elabTy sc none s (WTok.name q 1 :: rest) = .ok (namedTy found as sc) := by
-  unfold elabTy
-  simp only [elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte, get]
-  rw [StateT.run_bind, args]
-  rfl
-
-theorem items_prim {binding : DeclRef → DeclView → ItemElab (List TArg)} {sc : NameScope} {pt : Point}
-    {s : Site} {kw : String} {t : Ty} (hp : primTy kw = some t) :
-    (elabItems binding sc pt s true ([WTok.prim kw].length + 1) 1 [.prim kw]).run [] = .ok (([.ty t], []), []) := by
-  simp only [List.length_cons, List.length_nil, elabItems, hp]
-  rfl
-
-theorem items_const {binding : DeclRef → DeclView → ItemElab (List TArg)} {sc : NameScope} {pt : Point}
-    {s : Site} {c : Modules.ConstW} {a : CArg} (hc : elabConst sc pt s c = .ok a) :
-    (elabItems binding sc pt s true ([WTok.const c].length + 1) 1 [.const c]).run [] = .ok (([.c a], []), []) := by
-  simp only [List.length_cons, List.length_nil, elabItems, hc]
-  rfl
-
-theorem items_fn {binding : DeclRef → DeclView → ItemElab (List TArg)} {sc : NameScope} {pt : Point}
-    {s : Site} {q : Modules.Path} {k a : Nat} {tail : TyW} {items : List TyW}
-    (ht : takeItems (tail.length + 1 + 1) (a + k) tail = some (items, [])) :
-    (elabItems binding sc pt s true ((WTok.fnArg q k a :: tail).length + 1) 1 (.fnArg q k a :: tail)).run [] =
-      .ok (([], []), []) := by
-  simp only [List.length_cons, elabItems, ht, ↓reduceIte]
-  all_goals rfl
-
-theorem items_binding {sc : NameScope} {s : Site} {q : Modules.Path} {r : DeclRef} {b : DeclView}
-    {app : List TArg} {memo}
-    (hg : groupTarget sc none s q = some (.binding r b))
-    (read : (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (app, memo)) :
-    (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc none s true
-      ([WTok.name q 0].length + 1) 1 [.name q 0]).run [] = .ok ((app ++ [], []), memo) := by
-  simp only [List.length_cons, List.length_nil, elabItems, hg, bne_self_eq_false, Bool.false_eq_true,
-    ↓reduceIte, pure_bind]
-  rw [StateT.run_bind, read]
-  rfl
-
-theorem items_iface {binding : DeclRef → DeclView → ItemElab (List TArg)} {sc : NameScope} {s : Site}
-    {q : Modules.Path} {k : Nat} {tail : TyW} {r : DeclRef} {i : DeclView} {items : List TyW}
-    {gi : Nat} {g : Modules.Generic}
-    (hg : groupTarget sc none s q = some (.iface r i))
-    (ht : takeItems (tail.length + 1 + 1) k tail = some (items, []))
-    (hi : introductionOf sc r items = some (gi, g)) :
-    ∃ own, (elabItems binding sc none s true ((WTok.name q k :: tail).length + 1) 1 (.name q k :: tail)).run [] =
-      .ok ((own, []), []) := by
-  refine ⟨g.binders.map (fun b => if Modules.isTypeId b then TArg.ty (.param (typeParamIndex sc.d b))
-    else .c (.param (constParamIndex sc.d b))) ++ [], ?_⟩
-  simp only [List.length_cons, elabItems, hg, ht, hi, ↓reduceIte]
-  all_goals rfl
-
-/-- A binding whose expansion succeeds supplies its application's items. -/
-theorem binding_read {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path} {r : DeclRef} {b : DeclView}
-    (hg : groupTarget sc pt s q = some (.binding r b)) {tail : TyW} {ex : List XArg}
-    (hx : (expandArgs sc pt s [WTok.name q 0 :: tail]).1 = some ex) :
-    ∃ app memo, (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (app, memo) := by
-  cases e : (bindingItems (FullArguments.bound sc.p) sc r b).run [] with
-  | ok pair => exact ⟨pair.1, pair.2, rfl⟩
-  | error err =>
-    exfalso
-    have gone : (expandArgs sc pt s [WTok.name q 0 :: tail]).1 = none := by
-      cases hs : scopeOf sc r b <;>
-        simp [expandArgs, expandArgsAt, expandItemAt, hg, bindingArgsAt, readBinding, hs, e, Except.toOption] <;> rfl
-    rw [hx] at gone
-    cases gone
-
-/-- The items of a reference wrapper's referent read in argument position
-when its expansion succeeds. -/
-theorem referent_items {sc : NameScope} {s : Site} {rest : TyW} {ex : List XArg}
-    (hx : (expandArgs sc none s [rest]).1 = some ex) (args : SourceRecord.arguments 1 rest = true) :
-    ∃ as memo, (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc none s true
-      (rest.length + 1) 1 rest).run [] = .ok ((as, []), memo) := by
-  cases rest with
-  | nil => simp [SourceRecord.arguments] at args
-  | cons tok tail =>
-    cases tok with
-    | run => simp [SourceRecord.arguments] at args
-    | prim kw =>
-      simp only [SourceRecord.arguments, Bool.and_eq_true] at args
-      obtain ⟨hp, ht⟩ := args
-      have empty : tail = [] := by simpa [SourceRecord.arguments] using ht
-      subst empty
-      obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp hp
-      exact ⟨_, _, items_prim ht⟩
-    | const c =>
-      simp only [SourceRecord.arguments, Bool.and_eq_true] at args
-      have empty : tail = [] := by simpa [SourceRecord.arguments] using args.2
-      subst empty
-      cases hc : elabConst sc none s c with
-      | error e => exact (expand_fails hx (e := e) (by simp [expandItemAt, hc] <;> rfl)).elim
-      | ok a => exact ⟨_, _, items_const hc⟩
-    | fnArg q k a =>
-      cases hf : fnArgumentItems k a tail with
-      | none => exact (expand_fails hx (e := none) (by simp [expandItemAt, hf])).elim
-      | some trip =>
-        obtain ⟨qual, items, tl⟩ := trip
-        cases tl with
-        | cons _ _ => exact (expand_fails hx (e := none) (by simp [expandItemAt, hf])).elim
-        | nil =>
-          simp only [fnArgumentItems] at hf
-          cases ht : takeItems (tail.length + 1) (a + k) tail with
-          | none => simp [ht] at hf
-          | some pr =>
-            obtain ⟨its, tl'⟩ := pr
-            simp [ht] at hf
-            obtain ⟨-, -, rfl⟩ := hf
-            exact ⟨_, _, items_fn (takeItems_succ _ _ _ ht)⟩
-    | name q k =>
-      cases hg : groupTarget sc none s q with
-      | none =>
-        obtain ⟨ty, ok⟩ := expanded_ok hx (by simp [expandItemAt, hg])
-        obtain ⟨memo, h⟩ := elab_run ok
-        refine ⟨[.ty ty], memo, ?_⟩
-        rw [args_head hg]
-        exact h
-      | some gt =>
-        cases gt with
-        | binding r b =>
-          cases k with
-          | succ k => exact (expand_fails hx (e := none) (by simp [expandItemAt, hg])).elim
-          | zero =>
-            simp only [SourceRecord.arguments, Bool.and_eq_true, Nat.zero_add] at args
-            have empty : tail = [] := by simpa [SourceRecord.arguments] using args.2
-            subst empty
-            obtain ⟨app, memo, read⟩ := binding_read hg hx
-            exact ⟨_, _, items_binding hg read⟩
-        | iface r i =>
-          cases ht : takeItems (tail.length + 1) k tail with
-          | none => exact (expand_fails hx (e := none) (by simp [expandItemAt, hg, ht])).elim
-          | some pr =>
-            obtain ⟨items, tl⟩ := pr
-            cases tl with
-            | cons _ _ => exact (expand_fails hx (e := none) (by simp [expandItemAt, hg, ht])).elim
-            | nil =>
-              cases hi : introductionOf sc r items with
-              | none => exact (expand_fails hx (e := none) (by simp [expandItemAt, hg, ht, hi])).elim
-              | some pair =>
-                obtain ⟨gi, g⟩ := pair
-                obtain ⟨own, h⟩ := items_iface (binding := bindingItems (FullArguments.bound sc.p) sc)
-                  hg (takeItems_succ _ _ _ ht) hi
-                exact ⟨own, [], h⟩
-
-/-- The prelude Run's referent elaborates when its expansion succeeds. -/
-theorem run_ok {sc : NameScope} {s : Site} {q : Modules.Path} {rest : TyW} {dom : Modules.Domain}
-    {cls : DeclClass} {ex : List XArg}
+/-- The prelude Run elaborates when its complete written referent list
+expands. The type reader reads the same items with the same memo. -/
+theorem run_ok {sc : NameScope} {s : Site} {q : Modules.Path} {k : Nat} {rest : TyW}
+    {dom : Modules.Domain} {cls : DeclClass} {items : List TyW} {ys : List Argument}
     (get : lookup sc (typeNameUse q none s) = .ok (.target (.prelude "Run" dom) cls))
-    (args : SourceRecord.arguments 1 rest = true) (hx : (expandArgs sc none s [rest]).1 = some ex) :
-    ∃ t, elabTy sc none s (WTok.name q 1 :: rest) = .ok t := by
-  obtain ⟨as, memo, h⟩ := referent_items hx args
-  exact ⟨_, run_head get h⟩
+    (take : takeItems (rest.length + 1) k rest = some (items, []))
+    (hy : Expands sc none s items ys) :
+    ∃ t, elabTy sc none s (WTok.name q k :: rest) = .ok t := by
+  obtain ⟨args, read, -⟩ := (ArgumentExpansion.TypeInputs.expanded hy).named get
+  have whole := Selection.partition_items take
+  rw [List.append_nil] at whole
+  rw [taken_count take, whole] at read
+  exact ⟨_, read⟩
 
+/-- Only the prelude Run's complete referent list differs from the
+written item. -/
 theorem run_shape {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
-    (shape : SourceRecord.typeTokens w = true) (body : referentBody sc pt s w ≠ w) :
-    ∃ q rest dom cls, w = WTok.name q 1 :: rest ∧
+    (shape : SourceRecord.typeTokens w = true) (body : referentItems sc pt s w ≠ [w]) :
+    ∃ q k rest dom cls items, w = WTok.name q k :: rest ∧
       lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls) ∧
-      referentBody sc pt s w = rest := by
+      takeItems (rest.length + 1) k rest = some (items, []) ∧
+      referentItems sc pt s w = items := by
   cases w with
   | nil => contradiction
   | cons tok rest =>
     cases tok <;> try contradiction
     all_goals try exact (body rfl).elim
     case name q k =>
-      match k, body with
-      | 0, body => exact (body rfl).elim
-      | k + 2, body => exact (body rfl).elim
-      | 1, body =>
-        rw [referentBody] at body
+      rw [referentItems] at body
+      split at body
+      · rename_i dom cls get
         split at body
-        · rename_i dom cls get
-          exact ⟨q, rest, dom, cls, rfl, get, by simp [referentBody, get]⟩
+        · rename_i items take
+          exact ⟨q, k, rest, dom, cls, items, rfl, get, take, by simp [referentItems, get, take]⟩
         · exact (body rfl).elim
+      · exact (body rfl).elim
 
 /-! ## Each field elaborates -/
 
@@ -617,15 +434,12 @@ theorem field_elab {enc : Encoding} (faithful : EncodingFaithful enc) (reports :
     (source : SourceFormat p) {file : FileId} {d : DeclView} (hd : (file, d) ∈ moduleDecls p m)
     {x : FieldView} (hx : x ∈ d.fields) {ys : List Argument}
     (hy : Expands (NameScope.of pr l3 p m file d) none x.site
-      [referentBody (NameScope.of pr l3 p m file d) none x.site x.ty] ys) :
+      (referentItems (NameScope.of pr l3 p m file d) none x.site x.ty) ys) :
     ∃ t, elabTy (NameScope.of pr l3 p m file d) none x.site x.ty = .ok t := by
   let sc := NameScope.of pr l3 p m file d
   obtain ⟨hf, hdv⟩ := record_of hd
   have shape := field_shape source hdv hx
   have typing := (reports.declarations file d hd).typing
-  obtain ⟨ex, hx', _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ hy
-  have expanded : (expandArgs sc none x.site [referentBody sc none x.site x.ty]).1 = some ex := by
-    rw [hx']
   cases e : elabTy sc none x.site x.ty with
   | ok t => exact ⟨t, rfl⟩
   | error err =>
@@ -633,8 +447,14 @@ theorem field_elab {enc : Encoding} (faithful : EncodingFaithful enc) (reports :
     cases err with
     | some r => exact fieldElabReported sc _ typing x hx r e
     | none =>
-      by_cases body : referentBody sc none x.site x.ty = x.ty
-      · have head : ∀ q k rest, x.ty = WTok.name q k :: rest → groupTarget sc none x.site q = none := by
+      by_cases body : referentItems sc none x.site x.ty = [x.ty]
+      · have whole : Expands sc none x.site [x.ty] ys := by
+          rw [← body]
+          exact hy
+        obtain ⟨ex, hx', _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ whole
+        have expanded : (expandArgs sc none x.site [x.ty]).1 = some ex := by
+          rw [hx']
+        have head : ∀ q k rest, x.ty = WTok.name q k :: rest → groupTarget sc none x.site q = none := by
           intro q k rest wq
           cases get : lookup sc (typeNameUse q none x.site) with
           | error miss =>
@@ -649,27 +469,24 @@ theorem field_elab {enc : Encoding} (faithful : EncodingFaithful enc) (reports :
             cases found with
             | «local» l => exact no_group reports hd get
             | target dst cls => exact ordinary_target get
-        rw [body] at expanded
         obtain ⟨t, ok⟩ := expanded_ok expanded (type_item shape head)
         rw [ok] at e
         cases e
-      · obtain ⟨q, rest, dom, cls, wq, get, strip⟩ := run_shape shape body
-        rw [strip] at expanded
-        have args : SourceRecord.arguments 1 rest = true := by
-          rw [wq] at shape
-          simp only [SourceRecord.typeTokens, Bool.and_eq_true] at shape
-          exact shape.2
-        obtain ⟨t, ok⟩ := run_ok get args expanded
+      · obtain ⟨q, k, rest, dom, cls, items, wq, get, take, strip⟩ := run_shape shape body
+        have whole : Expands sc none x.site items ys := by
+          rw [← strip]
+          exact hy
+        obtain ⟨t, ok⟩ := run_ok get take whole
         rw [← wq, e] at ok
         cases ok
 
 /-- A field that elaborates to a value type is read in its own expansion:
-its written body is its whole type, and expansion reads that type. -/
+its referent list is the written type, and expansion reads that type. -/
 theorem field_single {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
     (shape : SourceRecord.typeTokens w = true)
     (read : elabTy sc none s w = .ok t) (value : ∀ b e, t ≠ .run b e)
     (noGroup : ∀ q l, lookup sc (typeNameUse q none s) = .ok (.local l) → groupTarget sc none s q = none) :
-    referentBody sc none s w = w ∧
+    referentItems sc none s w = [w] ∧
       expandItemAt (FullArguments.bound sc.p + 1) sc none s w = pure (.ok [.ty t]) := by
   cases w with
   | nil => contradiction
@@ -683,22 +500,16 @@ theorem field_single {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
       obtain ⟨found, args, get, rfl⟩ := elabTy_name read
       cases found with
       | «local» l =>
-        refine ⟨?_, ?_⟩
-        · match k with
-          | 0 | _ + 2 => rfl
-          | 1 => simp [referentBody, get]
-        · simp [expandItemAt, noGroup q l get, read]
-          all_goals rfl
+        refine ⟨by simp [referentItems, get], ?_⟩
+        simp [expandItemAt, noGroup q l get, read]
+        all_goals rfl
       | target dst cls =>
         refine ⟨?_, ?_⟩
-        · match k with
-          | 0 | _ + 2 => rfl
-          | 1 =>
-            rw [referentBody, get]
-            split <;> try rfl
-            rename_i eq
-            cases eq
-            exact (value _ _ rfl).elim
+        · rw [referentItems, get]
+          split <;> try rfl
+          rename_i eq
+          cases eq
+          exact (value _ _ rfl).elim
         · simp [expandItemAt, ordinary_target get, read]
           all_goals rfl
 
@@ -709,7 +520,7 @@ theorem field_arg {enc : Encoding} (lr : LookupByRoleOnly) (faithful : EncodingF
     (hd : (file, d) ∈ moduleDecls p m)
     {x : FieldView} (hx : x ∈ d.fields) {ys : List Argument}
     (hy : Expands (NameScope.of pr l3 p m file d) none x.site
-      [referentBody (NameScope.of pr l3 p m file d) none x.site x.ty] ys) :
+      (referentItems (NameScope.of pr l3 p m file d) none x.site x.ty) ys) :
     ∃ a ∈ ys, typePart a = some (elabTy! (NameScope.of pr l3 p m file d) none x.ty) := by
   let sc := NameScope.of pr l3 p m file d
   obtain ⟨_, hdv⟩ := record_of hd
@@ -1118,7 +929,7 @@ theorem fieldProjection_of (ea : ExpandedArguments) (lr : LookupByRoleOnly)
   have checks := (ea.1 pr l3 p m hm reports.inventory).2 file d hd
   obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
   obtain ⟨x, hx, item, eq⟩ := PartTypes.written_field (sc := NameScope.of pr l3 p m file d) hf
-  obtain ⟨ys, hy⟩ := (checks.complete formed.arguments pass.source.shape).1 none x.site x.ty item
+  obtain ⟨ys, hy, -⟩ := (checks.complete formed.arguments pass.source.shape).1 none x.site x.ty item
   obtain ⟨a, ha, part⟩ := RootFields.field_arg lr faithful reports pass.source hd hx hy
   have use : ArgumentUse (NameScope.of pr l3 p m file d) x.site a :=
     .inr (.inl ⟨none, x.ty, item, ys, hy, ha⟩)
