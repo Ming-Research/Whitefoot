@@ -533,8 +533,8 @@ private theorem fitsOf {ws : List TyW} {xs : List XArg} (h : arguments sc inv pt
   rw [read] at h
   exact h
 
-private theorem mapM_mem {f : XArg → Option Ty} :
-    ∀ {xs : List XArg} {ys : List Ty}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
+private theorem mapM_mem {γ : Type} {f : γ → Option Ty} :
+    ∀ {xs : List γ} {ys : List Ty}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
   | [], ys, h, y, hy => by
     simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
     subst h
@@ -716,11 +716,27 @@ private theorem resultOne {m : MT} (h : modes sc inv m) : Results sc inv [m] := 
   obtain rfl := List.mem_singleton.mp hy
   exact h
 
-private theorem operands {f : String × AtomW → List Ty → TM (ForInStep (List Ty))}
-    (step : ∀ x ∈ c.args, ∀ ts, (∀ t ∈ ts, domain sc inv t) →
-      Returns (f x ts) (Next fun us => ∀ t ∈ us, domain sc inv t)) :
-    Returns (forIn c.args ([] : List Ty) f) (fun ts => ∀ t ∈ ts, domain sc inv t) :=
-  loop (by simp) step
+/-- Each operand type is an owned atom type at the same point, for the
+atom's result does not depend on typing's state. -/
+private theorem operands (decls : Declarations cx.inv) (locals : Valid cx.sc cx.inv cx.locals)
+    (atoms : ∀ x ∈ c.args, AtomSource cx.sc cx.inv pt x.2) {us : List Ty}
+    (ops : operandTypes cx pt c = some us) : ∀ u ∈ us, domain cx.sc cx.inv u := by
+  intro u hu
+  unfold operandTypes at ops
+  obtain ⟨x, hx, get⟩ := mapM_mem ops u hu
+  try dsimp only at get
+  have h : WhenSome (modes cx.sc cx.inv) (Id.run ((atomTy cx pt x.2).run {})).1 :=
+    (atom decls locals (atoms x hx)).run {}
+  generalize (Id.run ((atomTy cx pt x.2).run {})).1 = out at h get
+  cases out with
+  | none => simp at get
+  | some m =>
+    cases m with
+    | owned t =>
+      have e : t = u := by simpa [MT.ownedTy?] using get
+      subst e
+      exact h
+    | ref k => simp [MT.ownedTy?] at get
 
 set_option maxHeartbeats 1600000 in
 private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr cx.sc.l3)
@@ -741,29 +757,24 @@ private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr
       | none => exact True.intro
       | some m => exact resultOne hr
     | op name =>
-      refine returnsBind (operands (sc := cx.sc) (inv := cx.inv) (c := c) ?_) ?_
-      · rintro ⟨n, a⟩ ha ts valid
-        refine returnsBind (atom decls locals (atoms (n, a) ha)) fun out h => ?_
-        split
-        · refine returnsPure ?_
-          intro u hu
-          rcases List.mem_append.mp hu with old | new
-          · exact valid u old
-          · obtain rfl := List.mem_singleton.mp new
-            exact h
-        · exact returnsPure valid
-      · intro us values
-        cases read : (expandArgs cx.sc pt c.site c.targs).1 with
+      refine returnsAfter fun _ => ?_
+      cases read : (expandArgs cx.sc pt c.site c.targs).1 with
+      | none =>
+        simp only
+        exact returnsPure True.intro
+      | some xs =>
+        simp only
+        cases written : operationTypes name xs with
         | none =>
           simp only
-          exact returnsPure True.intro
-        | some xs =>
+          exact returnsAfter fun _ => returnsPure True.intro
+        | some targs =>
           simp only
-          cases written : operationTypes name xs with
+          cases ops : operandTypes cx pt c with
           | none =>
             simp only
-            exact returnsAfter fun _ => returnsPure True.intro
-          | some targs =>
+            exact returnsPure True.intro
+          | some us =>
             simp only
             refine returnsPure ?_
             change WhenSome (Results cx.sc cx.inv) ((cx.sc.l3.opResult name targs us).map fun u => [MT.owned u])
@@ -774,7 +785,7 @@ private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr
               intro u hu
               rcases List.mem_append.mp hu with ty | val
               · exact opTypes written (fitsOf source.params read) u ty
-              · exact values u val
+              · exact operands decls locals atoms ops u val
     | member r iface name =>
       refine returnsBind (member sig) fun result ok => ?_
       cases result with
