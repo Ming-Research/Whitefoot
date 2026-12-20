@@ -373,3 +373,24 @@ that comparison rather than fixing the counts in these historical samples.
   ambiguous attribution. Avoid rerunning six whole rounds just to sample
   machines. If the combination misses, reopen the choice using the measured
   build, wait and test components. Keep time budgets and coverage intact.
+
+## Does the whole-type recording need a second walk of reachable types?
+
+At `34717bfb1`, `record_property_types` first checks that the original
+table can describe every part reached from a formed type. Each of up to
+six whole-type questions then enters `record_property_at` and does the
+same walk. Each `all_reached` creates a pending list, a set and a result
+list. Within that iteration the type inventory and the original table
+are borrowed unchanged. A placement or other question from outside
+the loop has no such prior check and still needs its own.
+
+Compare the two property changes above at level 3 with and without
+this repeated walk. Use one hosted unit part 1 executable and four
+fresh processes in order repeat, once, once, repeat. Keep the first
+check of each type and every individual question, old answer, table
+query and exception. Count the raw records of the six questions. Use
+the same inventory, per-case trace and outcome comparisons as above.
+Require less preparation time and a shorter test stage in each order,
+and matching evidence. Use the size of any gain to assess whether
+level 3 alone merits a cold comparison on slow hosts. A difference on
+one machine cannot establish that a whole job meets the target.
