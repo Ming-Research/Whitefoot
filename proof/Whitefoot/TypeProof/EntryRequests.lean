@@ -117,10 +117,10 @@ theorem mem_members : (s, a) ∈ atSite sc.d.site (members read sc) ↔ MemberUs
   simp only [mem_atSite, members, renamed_eq, memberInputs, mem_positions, mem_through, existsPair,
     List.mem_flatMap, List.mem_filterMap, mem_items hr, MemberUse]
   constructor
-  · rintro ⟨hs, gi, g, hg, r, isc, hi, m, hm, w, hw, b, hb, eq⟩
+  · rintro ⟨hs, gi, g, hg, r, isc, hi, b, ⟨m, hm, w, hw, hb⟩, eq⟩
     exact ⟨hs, gi, g, hg, r, isc, hi, m, hm, w, b, hw, hb, eq⟩
   · rintro ⟨hs, gi, g, hg, r, isc, hi, m, hm, w, b, hw, hb, eq⟩
-    exact ⟨hs, gi, g, hg, r, isc, hi, m, hm, w, hw, b, hb, eq⟩
+    exact ⟨hs, gi, g, hg, r, isc, hi, b, ⟨m, hm, w, hw, hb⟩, eq⟩
 
 theorem mem_constructs {pt : Point} {c : CallW} :
     a ∈ constructs read sc pt c ↔ ∃ d xs,
