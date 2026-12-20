@@ -4590,7 +4590,7 @@ still needs `ConstApplicationExpansions` (#1383) and
 `writtenConstsEvaluate_of` in
 [WrittenConsts.lean](../../../proof/Whitefoot/TypeProof/WrittenConsts.lean)
 derives `WrittenConstsEvaluate` from two shared statements:
-`ConstApplicationSources` (#1379, proved by #1383–#1385) and
+`ConstApplicationSources` (#1379, split across #1383–#1385) and
 `ConstNameValues` in `TypeProof/Sources.lean`, the values CONST-2 gives
 the names a const argument holds, which #1551 proves. These are the
 premises left for #1043. Two `example`s compose the theorem into
@@ -4647,13 +4647,17 @@ with it, at `4f15ff778`, the `proof` check passed
 
 #### Operand ranges
 
-`CTerm.num` holds an unbounded `Nat` (`Modules/View.lean:164`), and the
-model reads items through a parameter, with no source reader of its own
-(`projectRecords`, `TypeProof/SourceFormat.lean:116`), so a written
-literal of any size reaches elaboration. `CArg.foldOp` folds only where
-both operands and the result lie in `u64` (#1265, guards at
-`Fixtures/EntryChecks.lean:150-158`). `foldOp_iff` states that this is
-exactly where `CArg.value` gives a value, for all natural operands.
+`CTerm.num` holds an unbounded `Nat` in
+[Modules/View.lean](../../../proof/Whitefoot/Modules/View.lean).
+`projectRecords` in [SourceFormat.lean](../../../proof/Whitefoot/TypeProof/SourceFormat.lean)
+takes the item reader as a parameter, so the model admits written
+literals of any size at elaboration. `foldOp_iff` proves that for all
+natural operands `CArg.foldOp` folds to a literal exactly when
+`CArg.value` returns that value. Both operands and the result must fit
+in `u64`. In [EntryChecks.lean](../../../proof/Fixtures/EntryChecks.lean),
+#1265's `productAtZero` guards distinguish `2^64 - 1` from `2^64` even
+when the product is zero. The adjacent substitution guards check the
+oversized operand on either side.
 
 #### Shared lemmas
 
