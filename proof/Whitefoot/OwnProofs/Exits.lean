@@ -70,7 +70,7 @@ theorem commit_setStrand_trace (M : Machine P) (X : Strand P) (e : List Effect) 
 theorem emit_scopeEnd_trace (A : Machine P) (t : StrandId) (es : List Root) (hr : A.record = true) :
     (A.emit t [.scopeEnd es]).trace = A.trace.push ⟨t, .scopeEnd es, A.originOf t, false⟩ := by
   unfold Machine.emit
-  rw [if_pos hr]
+  simp only [hr, ↓reduceIte]
   apply Array.ext'
   simp
 
@@ -110,10 +110,10 @@ theorem sel_trace (A : Machine P) (t : StrandId) (es : List Root) (hr : A.record
         (if es.isEmpty = true then A else A.emit t [.scopeEnd es]).trace = A.trace.push e := by
   by_cases h : es.isEmpty = true
   · left
-    rw [if_pos h]
+    simp [h]
   · right
     refine ⟨⟨t, .scopeEnd es, A.originOf t, false⟩, rfl, ?_⟩
-    rw [if_neg h]
+    simp only [h, ↓reduceIte]
     exact emit_scopeEnd_trace A t es hr
 
 end Machines
@@ -176,7 +176,7 @@ theorem next_of_scopeExit {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     obtain ⟨g, k⟩ := y
     simp only [hp, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at hx
     obtain ⟨rfl, follows⟩ := hx
-    exact ⟨k, hp, follows⟩
+    exact ⟨k, rfl, follows⟩
 
 end Node
 
@@ -204,7 +204,16 @@ theorem scopeEnd_misses {ends : List Root} {ts : List Place} {base : Option Plac
     | none => rfl
     | some q =>
       have hq' : q.root ∉ ends := h.2 q rfl
-      simp [rangePathEnds, invalidates, rangePathRel, hq']
+      show rangePathEnds (InvEv.scopeEnd ends) q = false
+      cases hh : rangePathEnds (InvEv.scopeEnd ends) q with
+      | false => rfl
+      | true =>
+        exfalso
+        simp [rangePathEnds, invalidates, rangePathRel] at hh
+        first
+          | exact hq' hh
+          | (obtain ⟨x, hx, hqx⟩ := hh
+             exact hq' (by rw [hqx]; exact hx))
 
 /-- A frame agrees with the state after an event that ends bindings none of
 the state's valid references names, which `records` says of the trace the
@@ -255,6 +264,7 @@ end Trace
 section Waiting
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+omit [Code C P] in
 theorem waitsHeldAt_store {R : Realized C P Ty} {x y : Machine P} {g above : Frame P}
     (hs : y.store = x.store) : R.WaitsHeldAt y g above ↔ R.WaitsHeldAt x g above := by
   unfold Realized.WaitsHeldAt
@@ -332,7 +342,7 @@ theorem scopeExit_after {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} 
     exact Strand.reached_nil hred0 p
   · rw [hm', strand?_commit_set, sel_strand?, afterRow_strand?, hst]
     show some (if s = X.id then X else st) = some X
-    rw [if_pos hXs.symm]
+    simp [hXs]
   · rw [hm', commit_setStrand_store, sel_store, Machine.afterRow_store]
   · rw [hm', commit_setStrand_record, sel_record, Machine.afterRow_record]
   · rw [hm', commit_setStrand_trace]
