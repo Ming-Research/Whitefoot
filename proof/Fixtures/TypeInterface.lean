@@ -1820,15 +1820,6 @@ private def reported (nested : Bool) : Bool :=
   let sc := receiver e
   (argumentFaults sc).any fun (_, r) => r.rule == "FN-3" && r.site == e.site
 
-#eval [false, true].map fun nested => ["run", "missing"].map fun name =>
-  let e := selected name nested
-  let sc := receiver e
-  (name, nested, ready sc, type6Inventory sc.pr sc.l3 sc.p sc.m,
-    (moduleDecls sc.p sc.m).map fun (f, d) =>
-      let src := NameScope.of sc.pr sc.l3 sc.p sc.m f d
-      (d.name, SourceRecord.shape d, argumentFaults src),
-    FullArguments.read sc none e.site [entryItem e])
-
 #guard reported false
 #guard reported true
 
