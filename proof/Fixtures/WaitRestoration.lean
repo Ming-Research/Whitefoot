@@ -773,6 +773,39 @@ theorem trueWhenWithOutstandingDutyRefused :
     ¬ GuardEntry conditions "Watched" (.condition ready nonzero) [rootDuty] := by
   simp [GuardEntry]
 
+private def constantGuardedCode : SourceCodeK :=
+  { source := (guardSource " when 0_u8 == 0_u8").getD default, params := firstCaseParams }
+
+/-- At the actual atomic row of the parsed program, coverage and the
+candidate judgment together require the outstanding duty to be cleared. -/
+theorem sourceWhenWithOutstandingDutyRefused (view : Judgment SourcePt)
+    (meaning : Interpretation SourcePt) (owes : view.owing guardPoint ≠ []) :
+    ¬ (view.Passes (Code.entry constantGuardedCode) ∧ SourceModelAgreement constantGuardedCode view meaning) := by
+  rintro ⟨passes, agreement⟩
+  let m := machineAfter constantGuardedCode 1
+  let st := m.strands.headD { id := [], frames := [] }
+  let f : Frame SourcePt := { point := guardPoint, act := ([], 0), origin := [] }
+  have member : st ∈ m.strands := List.Mem.head _
+  have atHead : f ∈ st.frames.head? := by rfl
+  have begins : ∃ store events o header next,
+      execRow st.reach (Code.rowAt constantGuardedCode f.point f.act) m.store [] =
+        .ok store events (.atomicBegin o header next) := by
+    exact ⟨_, _, _, _, _, rfl⟩
+  obtain ⟨store, events, o, header, next, ran⟩ := begins
+  obtain ⟨b, action, edge, matched⟩ := (show ModelAgreement constantGuardedCode view _ from agreement).rows
+    firstCaseEnv m (reaches_firstSteps constantGuardedCode firstCaseEnv.unordered 1 (Machine.start constantGuardedCode))
+    st member (by rfl) (by rfl) (by rfl) f atHead store events (.atomicBegin o header next) ran
+  obtain ⟨ty, g, rfl, _, unguarded, _⟩ := matched.2.2
+  have admitted := (passes.2 f.point b _ edge).2
+  cases g with
+  | none =>
+    have written : sourceHasWhen constantGuardedCode.source guardPoint = true := by decide +kernel
+    have omitted : sourceHasWhen constantGuardedCode.source guardPoint = false := (unguarded rfl).1
+    exact Bool.noConfusion (written.symm.trans omitted)
+  | condition _ _ => exact owes admitted.2
+  | helper => exact admitted.1
+  | word => exact admitted.1
+
 #standard_axioms_only Probe.WaitRestoration.firstCase_rows Probe.WaitRestoration.firstCase_obligations
   Probe.WaitRestoration.earlyJoin_rows Probe.WaitRestoration.skippedRestoreRefused
   Probe.WaitRestoration.relay_rows Probe.WaitRestoration.relay_obligations
@@ -792,5 +825,6 @@ theorem trueWhenWithOutstandingDutyRefused :
   Probe.WaitRestoration.inOrderMemberStepRetargetsPlace Probe.WaitRestoration.inOrderMemberCannotRetargetDuty
   Probe.WaitRestoration.laterArgumentOverwritesEarlier Probe.WaitRestoration.overwrittenParameterCannotTakeDuty
   Probe.WaitRestoration.trueWhenCannotMatchAsUnguarded Probe.WaitRestoration.trueWhenWithOutstandingDutyRefused
+  Probe.WaitRestoration.sourceWhenWithOutstandingDutyRefused
 
 end Probe.WaitRestoration

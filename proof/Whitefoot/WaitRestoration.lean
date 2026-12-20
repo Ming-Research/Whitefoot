@@ -375,11 +375,15 @@ structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
     Reaches c env.unordered (Machine.start c) m → activeRow c m s f (.ret vs) →
     (∀ st, m.strand? s = some st → st.frames = [f]) → view.returnDuties f.point = []
 
+def SourceModelAgreement (c : SourceCodeK) (view : Judgment SourcePt)
+    (meaning : Interpretation SourcePt) : Prop :=
+  ModelAgreement c view meaning
+
 /-- Candidate SAFE-4. The agreement accounts for shared effects through
 checked atomic exits or preservation by unheld writes. It also links the
 guard tests, started arguments and source edges to the machine. -/
-def Safe4 {C P : Type} [Code C P] (c : C) (view : Judgment P) (meaning : Interpretation P) : Prop :=
-  view.Passes (Code.entry c) → ModelAgreement c view meaning → (∀ env, SafeRuns c env) →
+def Safe4 (c : SourceCodeK) (view : Judgment SourcePt) (meaning : Interpretation SourcePt) : Prop :=
+  view.Passes (Code.entry c) → SourceModelAgreement c view meaning → (∀ env, SafeRuns c env) →
   ∀ (env : Env) m, Reaches c env.unordered (Machine.start c) m → ¬ AllWait c env.unordered m
 
 end Kernel.WaitRestoration
