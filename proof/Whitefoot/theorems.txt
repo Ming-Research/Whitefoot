@@ -148,12 +148,12 @@ EveryTypeOneRow L3 proved everyTypeOneRow
 CellsCommuteWithSubstitution L3 proved cellsCommuteWithSubstitution
 CopyImpliesDrop L3 proved copyImpliesDrop
 EqualityTypeIsCopy L3 proved equalityTypeIsCopy
-EqValueIsIdentity L3 open
+EqValueIsIdentity L3 proved eqValueIsIdentity
 PlacementHoldsInInstances L3 proved placementHoldsInInstances
 CeilingWellFormed L3 proved ceilingWellFormed
 AllocSizeTotal L3 proved allocSizeTotal
 ConstEvalTyped L3 proved constEvalTyped
-ReleaseCellCovers L3 open
+ReleaseCellCovers L3 proved releaseCellCovers
 # TypeProof/Capabilities.lean takes SummaryFixedPoint for copyDecides_of,
 # dropDecides_of, eqTypeDecides_of and constAdmittedDecides_of.
 CopyDecides L3 open
