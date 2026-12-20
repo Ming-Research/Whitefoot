@@ -8955,6 +8955,9 @@ private def xAudit (body : Body T) (entry : AState T) (ops : List XOp)
       else none
   ((found.filter (·.1)).map (·.2), (found.filter (!·.1)).map (·.2))
 
+private def xSplit (found : List (Bool × String)) : List String × List String :=
+  ((found.filter (·.1)).map (·.2), (found.filter (!·.1)).map (·.2))
+
 private def xAuditCheck (label : String) (audit : List String × List String) : IO Unit := do
   expectEq (label ++ ": bounds accepted that no entry fact gives") (audit.1.take 5) []
   expectEq (label ++ ": derivable bounds refused") (audit.2.take 5) []
@@ -9075,9 +9078,6 @@ field whose value it now holds. -/
       if rules.isEmpty && !derivable then some (true, msg)
       else if !rules.isEmpty && derivable then some (false, msg)
       else none
-  expectEq "field slice after exchanges: bounds accepted that no entry fact gives"
-    ((found.filter (·.1)).map (·.2) |>.take 5) []
-  expectEq "field slice after exchanges: derivable bounds refused"
-    ((found.filter (!·.1)).map (·.2) |>.take 5) []
+  xAuditCheck "field slice after exchanges" (xSplit found)
 
 end OwnCounter
