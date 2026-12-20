@@ -404,4 +404,30 @@ theorem selectedTarget {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
   obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_selection (d := d) cut good shared ready roots fresh
   exact ⟨l, hl, sel, mem, chosen⟩
 
+/-- A marked clear seen during argument evaluation is precisely the
+target access after the resolution reads. Its preceding records and
+store therefore give the same fresh selection at the boundary. -/
+theorem selectedTake {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
+    {args : List (Arg Ty)} {s : Store} {prior : List RowEvent} {x : RowAccess d.toRowRun}
+    (last : d.node.evs = d.node.evs.dropLast ++ [.update p fn args ws])
+    (cut : d.boundary d.node.evs.dropLast s prior)
+    (good : Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs))
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (stateBeforeLast d.context d.input d.node.evs) = true)
+    (ready : FirstEvent.Ready d.context (stateBeforeLast d.context d.input d.node.evs) p)
+    (index : (RowEvent.accesses x.prior).length + 1 =
+      argumentStart d.context (d.captures d.node.evs.dropLast) (.update p fn args ws))
+    (taken : Taken x p) :
+    ∃ l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p, ∃ sel : Sel,
+      x.access.place ∈ sel.places ∧ RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l sel := by
+  obtain ⟨y, count, _, before, refs, _⟩ := targetAt (r := d.toRowRun) last cut
+  rw [argumentStart] at index
+  obtain ⟨same, records⟩ := x.path.same_cut d.f.point y.path ((Nat.succ.inj index).trans count.symm)
+  obtain ⟨sel, fresh, mem⟩ := taken.selected
+  have roots := ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).1
+  rw [same, before] at roots fresh
+  rw [records, refs] at fresh
+  obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_selection (d := d) cut good shared ready roots fresh
+  exact ⟨l, hl, sel, mem, chosen⟩
+
 end Kernel.CallAccess
