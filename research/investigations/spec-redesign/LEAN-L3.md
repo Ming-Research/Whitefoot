@@ -4167,6 +4167,10 @@ gives. The guards for `f::<K>()` in `Fixtures/ConstSources.lean` check
 that the slot elaborates to nothing and that the program's verdict is
 CONST-1's condition 1 at the call. `prelClasses` now gives a value
 entry no class, and the guard on `valueOnly` states the empty list.
+Without that fix, at `2ce015d0c`, exactly these three guards failed
+([run 50576042818](https://github.com/Ming-Research/Whitefoot/actions/runs/50576042818));
+with it, at `4f15ff778`, the `proof` check passed
+([run 50576043416](https://github.com/Ming-Research/Whitefoot/actions/runs/50576043416)).
 
 #### Operand ranges
 
