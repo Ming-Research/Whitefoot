@@ -82,6 +82,7 @@ omit [DecidableEq Ty] in
 theorem wholeIn_read {ls : List (Loc Ty)} {u : Bool} {pl : Option (RPlace Ty)} :
     WholeIn ns (⟨.read, ls, u, pl⟩ : SAccess Ty) := fun _ hk => (hk rfl).elim
 
+omit [DecidableEq Ty] in
 theorem wholeIn_word (ls : List (Loc Ty)) (p : RPlace Ty) (n : Nat) :
     WholeIn ns (wordRead ls p n) := fun _ hk => (hk rfl).elim
 

@@ -61,7 +61,7 @@ theorem dropActivation_same (s : Store) (act : ActId) {r : Root} (hr : ∀ y, r 
     have hne : a ≠ act := by
       intro ea
       exact hr n (by rw [← e, ea])
-    exact own_bne_of_ne hne
+    first | exact bne_iff_ne.mpr hne | simpa using hne
   | _ => rfl
 
 /-- Each step of a fold that keeps the root keeps it. -/
