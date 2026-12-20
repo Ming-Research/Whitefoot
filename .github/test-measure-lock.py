@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Check the workflow reservation on hosted Linux with real scopes and checks."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stderr
 import errno
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -362,13 +363,14 @@ esac
             process.kill()
             process.wait(timeout=5)
 
-            read_text = Path.read_text
+            open_file = io.open
             read_errors = []
 
-            def read_after_removal(path, *args, **kwargs):
+            def open_before_removal(path, *args, **kwargs):
+                events = open_file(path, *args, **kwargs)
                 if path != events_path:
-                    return read_text(path, *args, **kwargs)
-                with path.open() as events:
+                    return events
+                try:
                     process.stdin.close()
                     for _ in range(200):
                         try:
@@ -378,16 +380,96 @@ esac
                         time.sleep(0.02)
                     else:
                         self.fail("systemd did not remove the scope while cgroup.events was open")
-                    try:
-                        return events.read()
-                    except OSError as error:
-                        read_errors.append(error.errno)
-                        raise
+                    with self.assertRaises(OSError) as read:
+                        events.read()
+                    read_errors.append(read.exception.errno)
+                    return events
+                except BaseException:
+                    events.close()
+                    raise
 
-            with patch.object(Path, "read_text", read_after_removal):
+            with patch.object(io, "open", open_before_removal):
                 self.assertEqual(guard.drained(record), "recorded cgroup removed from its verified parent")
             self.assertEqual(read_errors, [errno.ENODEV])
             self.assert_status(self.guard("true"), 0, "recovered")
+
+    def scope_fixture(self, population):
+        guard = load_guard()
+        guard.CGROUP = self.root
+        host = {"fixture": "host"}
+        self.enterContext(patch.object(guard, "host_identity", return_value=host))
+        token = uuid.uuid4().hex
+        scope = self.root / "parent" / guard.scope_name(token)
+        scope.mkdir(parents=True)
+        (scope / "cgroup.events").write_text(f"populated {population}\n")
+        record = {"host": host, "uid": os.getuid(), "id": token,
+                  "scope": {"path": f"/parent/{scope.name}", "identity": guard.directory_identity(scope),
+                            "parent": guard.directory_identity(scope.parent)}}
+        return guard, record, scope
+
+    def test_population_read_uses_the_verified_scope(self):
+        guard, record, scope = self.scope_fixture(1)
+        events = scope / "cgroup.events"
+        parent = scope.parent
+        other = self.root / "other"
+        (other / scope.name).mkdir(parents=True)
+        (other / scope.name / events.name).write_text("populated 0\n")
+        saved = self.root / "saved"
+        open_file = io.open
+
+        def open_during_substitution(path, *args, **kwargs):
+            if path != events:
+                return open_file(path, *args, **kwargs)
+            parent.rename(saved)
+            other.rename(parent)
+            try:
+                return open_file(path, *args, **kwargs)
+            finally:
+                parent.rename(other)
+                saved.rename(parent)
+
+        with patch.object(io, "open", open_during_substitution):
+            with self.assertRaisesRegex(guard.Refusal, "live processes"):
+                guard.drained(record)
+
+    def test_drain_requires_positive_evidence(self):
+        guard, record, scope = self.scope_fixture(0)
+        events = scope / "cgroup.events"
+        self.assertEqual(guard.drained(record), "recorded cgroup reports populated 0")
+        open_file = io.open
+
+        def unavailable(path, *args, **kwargs):
+            if path == events:
+                raise OSError(errno.ENODEV, "No such device")
+            return open_file(path, *args, **kwargs)
+
+        with patch.object(io, "open", unavailable):
+            with self.assertRaisesRegex(guard.Refusal, r"cgroup\.events"):
+                guard.drained(record)
+        saved = self.root / "saved"
+        scope.rename(saved)
+        scope.mkdir()
+        (scope / events.name).write_text("populated 0\n")
+        with self.assertRaisesRegex(guard.Refusal, "cgroup was replaced"):
+            guard.drained(record)
+
+    def test_drain_rechecks_parent_after_population_read(self):
+        guard, record, scope = self.scope_fixture(0)
+        events = scope / "cgroup.events"
+        parent = scope.parent
+        saved = self.root / "saved"
+        open_file = io.open
+
+        def open_before_parent_replacement(path, *args, **kwargs):
+            stream = open_file(path, *args, **kwargs)
+            if path == events:
+                parent.rename(saved)
+                parent.mkdir()
+            return stream
+
+        with patch.object(io, "open", open_before_parent_replacement):
+            with self.assertRaisesRegex(guard.Refusal, "cgroup parent was replaced"):
+                guard.drained(record)
 
     def test_interrupted_checkout_reuses_one_repository(self):
         wrapper = ROOT / ".github/run-check.pl"
@@ -535,6 +617,27 @@ esac
                     process.stdin.close()
                     process.kill()
         self.assert_status(self.guard("true"), 0, "recovered")
+
+    def test_release_failures_report_the_operation_and_keep_payload_status(self):
+        guard = load_guard()
+        self.assert_status(self.guard("sh", "-c", "exit 42"), 42, "released")
+        for method, operation, status in (("transitions", "enter transition", 0),
+                                           ("drained", "inspect cgroup", 42),
+                                           ("retire", "retire reservation", 0)):
+            with self.subTest(operation=operation):
+                output = io.StringIO()
+                with patch.dict(os.environ, self.env), redirect_stderr(output), patch.object(
+                    guard, method, side_effect=OSError(errno.ENODEV, "injected I/O failure"),
+                ):
+                    self.assertEqual(guard.run(self.lock, "run", "prepare", ["sh", "-c", f"exit {status}"]),
+                                     status or 75, output.getvalue())
+                self.assertTrue(self.lock.is_symlink())
+                reservation = json.loads((self.lock / "measurement.json").read_text())
+                self.assert_status(self.guard("true"), 0, "recovered")
+                self.assertIn(f'"id": "{reservation["id"]}"', output.getvalue())
+                self.assertIn('"phase": "prepare"', output.getvalue())
+                self.assertIn(f'"operation": "{operation}"', output.getvalue())
+                self.assertIn("[Errno 19] injected I/O failure", output.getvalue())
 
     def test_interruption_before_publication(self):
         guard = load_guard()
