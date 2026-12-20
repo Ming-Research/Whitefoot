@@ -783,26 +783,45 @@ theorem sourceWhenWithOutstandingDutyRefused (view : Judgment SourcePt)
     ¬ (view.Passes (Code.entry constantGuardedCode) ∧ SourceModelAgreement constantGuardedCode view meaning) := by
   rintro ⟨passes, agreement⟩
   let m := machineAfter constantGuardedCode 1
-  let st := m.strands.headD { id := [], frames := [] }
-  let f : Frame SourcePt := { point := guardPoint, act := ([], 0), origin := [] }
-  have member : st ∈ m.strands := List.Mem.head _
-  have atHead : f ∈ st.frames.head? := by rfl
+  have found : (m.strands.any fun st =>
+      (st.completed == false && st.pending.isEmpty) &&
+        match st.mode with
+        | .run => st.frames.head?.any fun f => f.point == guardPoint &&
+            match execRow st.reach (Code.rowAt constantGuardedCode f.point f.act) m.store [] with
+            | .ok _ _ (.atomicBegin ..) => true
+            | _ => false
+        | _ => false) = true := by
+    decide +kernel
+  obtain ⟨st, member, seen⟩ := List.any_eq_true.mp found
+  simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at seen
+  obtain ⟨⟨live, pending⟩, seen⟩ := seen
+  cases mode : st.mode <;> simp only [mode, Bool.false_eq_true] at seen
+  cases head : st.frames.head? <;> simp only [head, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at seen
+  rename_i f
+  obtain ⟨point, seen⟩ := seen
+  have atHead : f ∈ st.frames.head? := by rw [head] <;> rfl
   have begins : ∃ store events o header next,
       execRow st.reach (Code.rowAt constantGuardedCode f.point f.act) m.store [] =
         .ok store events (.atomicBegin o header next) := by
-    exact ⟨_, _, _, _, _, rfl⟩
+    cases ran : execRow st.reach (Code.rowAt constantGuardedCode f.point f.act) m.store [] with
+    | stuck _ => simp [ran] at seen
+    | ok store events ctl =>
+      cases ctl <;> simp only [ran, Bool.false_eq_true] at seen
+      exact ⟨store, events, _, _, _, ran⟩
   obtain ⟨store, events, o, header, next, ran⟩ := begins
-  obtain ⟨b, action, edge, matched⟩ := (show ModelAgreement constantGuardedCode view _ from agreement).rows
+  unfold SourceModelAgreement at agreement
+  obtain ⟨b, action, edge, matched⟩ := agreement.rows
     firstCaseEnv m (reaches_firstSteps constantGuardedCode firstCaseEnv.unordered 1 (Machine.start constantGuardedCode))
-    st member (by rfl) (by rfl) (by rfl) f atHead store events (.atomicBegin o header next) ran
+    st member live pending mode f atHead store events (.atomicBegin o header next) ran
   obtain ⟨ty, g, rfl, _, unguarded, _⟩ := matched.2.2
   have admitted := (passes.2 f.point b _ edge).2
   cases g with
   | none =>
     have written : sourceHasWhen constantGuardedCode.source guardPoint = true := by decide +kernel
-    have omitted : sourceHasWhen constantGuardedCode.source guardPoint = false := (unguarded rfl).1
+    have omitted : sourceHasWhen constantGuardedCode.source guardPoint = false := by
+      simpa only [point] using (unguarded rfl).1
     exact Bool.noConfusion (written.symm.trans omitted)
-  | condition _ _ => exact owes admitted.2
+  | condition _ _ => exact owes (by simpa only [point] using admitted.2)
   | helper => exact admitted.1
   | word => exact admitted.1
 
