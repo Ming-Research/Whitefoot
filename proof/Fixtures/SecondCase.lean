@@ -235,6 +235,49 @@ private def branchCounts (branch : Nat) (n m : Int) (c : CountCode) (st : CountS
 #guard (branchCount 2 4 ["  if flag <= 3_u64 {", "    let saved = p^;", "  }"]).any fun t =>
   fillCheck t "relay" [6] true
 
+/-- Starting with a projected reference join, add joins where one edge
+copies the reference and the other keeps its holder's previous version. -/
+private def sharedReadState (layers m : Nat) : Option (CountState × String × String × Nat) := do
+  let tree ← branchCount 2 m
+  let c := secondCaseSymOf (readSource tree)
+  let site : SourcePt := { fn := "relay", pos := [5] }
+  let st ← (statesOf c secondCaseDerives).lookup site
+  let first ← c.joinOf site
+  let [arm] := c.arrive { fn := "relay", pos := [4, 0, 0] } site | none
+  let (_, rebind) ← arm.join.find? (·.1 == first)
+  let root ← st.names.lookup "p"
+  let st := (List.range layers).foldl (fun st i =>
+    let j := s!"copy join {i}"
+    let saved := j ++ " reference"
+    let base := st.readInto saved root []
+    let copies := base.write root [] (.value (base.canon saved)) (j ++ " version")
+    join secondCaseStateSetting j base [copies, base]) st
+  let st := st.readInto "shared reference" root []
+  return (st, st.canon "shared reference", first, rebind)
+
+private def sharedReadCheck (layers m : Nat) (passes : Bool) : Bool := Id.run do
+  let some (st, ref, first, rebind) := sharedReadState layers m | return false
+  let some (_, reads) := st.refReads ref [] | return false
+  let here := st.readThrough "shared count" ref []
+  let call := callRejection secondCaseDerives (some here) []
+    { callee := "fill", site := "shared call", result := "ret", resultTy := MT.owned .unit,
+      contract := { params := ["count"], result := "out", ensures := [], requires := [countBound (.name "count")] },
+      values := [("count", "shared count")] }
+  if reads.length != 2 || call.isNone != passes then return false
+  return [0, 1].all fun edge =>
+    let value := countAt here "shared count" (fun j => some (if j == first then edge else 0))
+    value == some (if edge == rebind then m else 2) &&
+    value == countAt here "shared count" (fun j => some (if j == first then edge else 1))
+
+#eval [0, 1, 3].map fun depth => do
+  let (st, ref, _, _) ← sharedReadState depth 4
+  let (_, reads) ← st.refReads ref []
+  return reads.length
+
+#guard sharedReadCheck 0 4 true
+#guard sharedReadCheck 3 4 true
+#guard sharedReadCheck 3 5 false
+
 private def guardedCount (write : List String := []) : Option Tree :=
   countRelay "flag: u64, n: u64, m: u64" ([
     "  let p = &n;", "  if flag <= 4_u64 {", "    set p = &m;", "  }",
