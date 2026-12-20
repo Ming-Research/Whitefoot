@@ -1,7 +1,8 @@
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Fixtures.Chapter6Testing
-import Fixtures.VerdictInputs
+import Whitefoot.TypeProof.SourceFormat
+import Whitefoot.TypeProof.Sources
 
 /-! # Const arguments in the type of a constant
 
@@ -167,14 +168,103 @@ private def questions (fields : List FieldView) (n : Nat) :
   let sb ← boundaryScope fixtureParams l3Fixture p ref
   return (constQuestions sc [.lit n], constQuestions sb [.lit n])
 
-#guard VerdictInputs.sourceRecords (program [field])
-#guard VerdictInputs.clean fixtureParams l3Fixture (program [field])
-#guard (program [field]).unitModules == [rootMod]
-#guard (mod15 fixtureParams (program [field]) rootMod).isEmpty
 #guard questions [] 0 == some ([], [])
 #guard questions [field] 1 == some ([], [])
 #guard questions [field] 0 == some ([], [condRej "CONST-1" 4 field.site ["n - 1", "-1", "u64"]])
-#guard questions [field] 0 == some ([], [])
+
+private def p := program [field]
+
+/-- Select by the set of reports. No order matters for an empty set. -/
+private theorem selector : ∃ sel, SelectsByContent sel := by
+  classical
+  let pick (P : Rejection → Prop) := if h : ∃ r, P r then some h.choose else none
+  refine ⟨fun xs => pick (fun r => ∃ s, (s, r) ∈ xs), ?_, ?_, ?_⟩
+  · intro xs ys perm
+    apply congrArg pick
+    exact funext fun r => propext (exists_congr fun _ => perm.mem_iff)
+  · intro xs r eq
+    dsimp only [pick] at eq
+    split at eq
+    · rename_i h
+      cases eq
+      exact h.choose_spec
+    · contradiction
+  · rintro (_ | ⟨s, r⟩ :: xs)
+    · simp [pick]
+    · have h : ∃ a t, (t, a) ∈ (s, r) :: xs := ⟨r, s, List.mem_cons_self⟩
+      simp only [pick, dif_pos h, reduceCtorEq]
+
+private theorem recorded (m : ModId) : SourceRecord.interfaceRecorded p m = true := by
+  by_cases file : m.interfaceFile = rootIface
+  · have dir : m.dir = rootIface.1 := congrArg Prod.fst file
+    have present : (p.recordsOf m).contains m.interfaceFile = true := by
+      simp only [Program.recordsOf, show p.isBundleModule m = false from rfl,
+        Bool.false_eq_true, ↓reduceIte, dir, file]
+      rfl
+    simp [SourceRecord.interfaceRecorded, present]
+  · have other : m.interfaceFile ≠ rootMain := fun eq =>
+      (by decide : "module.wfm" ≠ "main.wf") (congrArg Prod.snd eq)
+    have missing : p.view m.interfaceFile = {} := by
+      simp [Program.view, p, program, List.lookup_cons, beq_eq_false_iff_ne.mpr other,
+        beq_eq_false_iff_ne.mpr file]
+    rw [SourceRecord.interfaceRecorded, missing]
+    simp [RecordView.decls, itemDecls]
+
+set_option maxRecDepth 4096 in
+private theorem formatOK : SourceFormat p := by
+  have checks : (p.records.all fun x => x.2.decls.all fun d =>
+      SourceRecord.paths x.1 x.2 d && SourceRecord.shape d) = true := by decide +kernel
+  apply SourceRecord.program_format recorded
+  intro f r mem
+  refine ⟨?_, fun d hd => Bool.and_eq_true_iff.mp
+    (List.all_eq_true.mp (List.all_eq_true.mp checks (f, r) mem) d hd)⟩
+  rcases List.mem_cons.mp mem with eq | tail
+  · cases eq
+    rfl
+  · cases List.mem_singleton.mp tail
+    rfl
+
+private def typed := p.typed fixtureParams l3Fixture
+private def judgments := chapter6Judgments fixtureParams l3Fixture
+
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1200000 in
+private theorem passed : ∃ sel u, ModulesPass fixtureParams l3Fixture sel p u := by
+  have clean : (match boundUnit typed with
+      | .ok u => (u.modules.flatMap (tagged (chapter5Judgments fixtureParams ++ judgments) typed)).isEmpty
+      | _ => false) = true := by decide +kernel
+  split at clean <;> try contradiction
+  rename_i u formed
+  obtain ⟨sel, selects⟩ := selector
+  refine ⟨sel, u, ⟨selects, formed, ?_⟩, formatOK⟩
+  have empty := List.isEmpty_iff.mp clean
+  have nil := (selects.2.2 []).mpr rfl
+  change unitVerdicts fixtureParams sel judgments typed u.modules [] = none
+  simp only [unitVerdicts, empty, List.filter_nil, List.append_nil, nil]
+  apply List.findSome?_eq_none_iff.mpr
+  intro m hm
+  rw [List.flatMap_eq_nil_iff.mp empty m hm, List.filter_nil, nil]
+
+set_option maxRecDepth 4096 in
+example : ¬ BoundaryConstsQuiet := by
+  intro transfer
+  obtain ⟨sel, u, ok⟩ := passed
+  have onlyModule : p.unitModules = [rootMod] := by decide +kernel
+  have clean : ∀ m ∈ p.unitModules, mod15 fixtureParams p m = [] := by
+    rw [onlyModule]
+    intro m hm
+    obtain rfl := List.mem_singleton.mp hm
+    decide +kernel
+  let sc := NameScope.of fixtureParams l3Fixture p rootMod rootMain implementation
+  let sb := NameScope.of fixtureParams l3Fixture p rootMod rootIface (declaration [field])
+  have scope : ScopeOf fixtureParams l3Fixture p ref sc := by
+    refine ⟨rootMod, by rw [onlyModule]; exact List.mem_singleton_self _, rootMain,
+      implementation, ?_, .inl rfl, rfl, rfl⟩
+    exact List.mem_cons_of_mem _ List.mem_cons_self
+  have defined : Defined fixtureParams l3Fixture p ref sc := ⟨rootMod, rootMain, implementation, rfl, rfl⟩
+  have bad : constQuestions sb [.lit 0] ≠ [] := by unfold sb; decide +kernel
+  exact bad (transfer _ _ sel p u ok clean ref sc sb scope defined rfl [.lit 0] rfl
+    (by simp) (by unfold sc; decide +kernel))
 
 end Boundary
 
