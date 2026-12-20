@@ -1,0 +1,53 @@
+## calibration sweep through the walk
+measured depth=8 declared=True pass prefixes=1277 sites=[['fact', [0, 0], 0, 256], ['claim', [0, 2], 0, 256], ['claim', [0, 4], 0, 256]] {'items': 256, 'facts': 256, 'goals': 512, 'answers': 512, 'lifts': 768, 'lifts.fact': 256, 'lifts.claim': 512, 'enumerate_req': 7221, 'enumerate_bytes': 3352540, 'lift_req': 39169, 'lift_bytes': 2101248, 'walk_req': 32181715, 'walk_bytes': 7384145769, 'work.probes_root': 0, 'work.probes_below': 0, 'work.decided_by_probes': 0, 'work.splits': 0, 'work.shortcut': 512, 'work.calls': 512, 'work.literals': 2048}
+measured depth=8 declared=True need prefixes=1277 sites=[['fact', [0, 0], 0, 256]] {'items': 256, 'facts': 256, 'goals': 0, 'answers': 0, 'lifts': 256, 'lifts.fact': 256, 'lifts.claim': 0, 'enumerate_req': 7221, 'enumerate_bytes': 3352540, 'lift_req': 39425, 'lift_bytes': 2224128, 'walk_req': 88178, 'walk_bytes': 7238281, 'work.probes_root': 0, 'work.probes_below': 0, 'work.decided_by_probes': 0, 'work.splits': 0, 'work.shortcut': 0, 'work.calls': 0, 'work.literals': 0}
+measured depth=9 declared=True pass prefixes=2557 sites=[['fact', [0, 0], 0, 512], ['claim', [0, 2], 0, 512], ['claim', [0, 4], 0, 512]] {'items': 512, 'facts': 512, 'goals': 1024, 'answers': 1024, 'lifts': 1536, 'lifts.fact': 512, 'lifts.claim': 1024, 'enumerate_req': 14407, 'enumerate_bytes': 7547996, 'lift_req': 78337, 'lift_bytes': 4497408, 'walk_req': 239848337, 'walk_bytes': 55925981641, 'work.probes_root': 0, 'work.probes_below': 0, 'work.decided_by_probes': 0, 'work.splits': 0, 'work.shortcut': 1024, 'work.calls': 1024, 'work.literals': 4096}
+measured depth=9 declared=True need prefixes=2557 sites=[['fact', [0, 0], 0, 512]] {'items': 512, 'facts': 512, 'goals': 0, 'answers': 0, 'lifts': 512, 'lifts.fact': 512, 'lifts.claim': 0, 'enumerate_req': 14407, 'enumerate_bytes': 7547996, 'lift_req': 78849, 'lift_bytes': 4743168, 'walk_req': 176265, 'walk_bytes': 15737641, 'work.probes_root': 0, 'work.probes_below': 0, 'work.decided_by_probes': 0, 'work.splits': 0, 'work.shortcut': 0, 'work.calls': 0, 'work.literals': 0}
+measured depth=10 declared=True pass prefixes=5117 sites=[['fact', [0, 0], 0, 1024], ['claim', [0, 2], 0, 1024], ['claim', [0, 4], 0, 1024]] {'items': 1024, 'facts': 1024, 'goals': 2048, 'answers': 2048, 'lifts': 3072, 'lifts.fact': 1024, 'lifts.claim': 2048, 'enumerate_req': 28763, 'enumerate_bytes': 16779228, 'lift_req': 156673, 'lift_bytes': 9584640, 'walk_req': 1852986585, 'walk_bytes': 434628746361, 'work.probes_root': 0, 'work.probes_below': 0, 'work.decided_by_probes': 0, 'work.splits': 0, 'work.shortcut': 2048, 'work.calls': 2048, 'work.literals': 8192}
+measured depth=10 declared=True need prefixes=5117 sites=[['fact', [0, 0], 0, 1024]] {'items': 1024, 'facts': 1024, 'goals': 0, 'answers': 0, 'lifts': 1024, 'lifts.fact': 1024, 'lifts.claim': 0, 'enumerate_req': 28763, 'enumerate_bytes': 16779228, 'lift_req': 157697, 'lift_bytes': 10076160, 'walk_req': 352418, 'walk_bytes': 33994441, 'work.probes_root': 0, 'work.probes_below': 0, 'work.decided_by_probes': 0, 'work.splits': 0, 'work.shortcut': 0, 'work.calls': 0, 'work.literals': 0}
+ratios need.answers from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.enumerate_bytes from=1 - - - - - - - 2.2514 2.2230 - - max=2.2514 offending_from=[8, 9] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+CRITERION FAILS: need.enumerate_bytes
+ratios need.enumerate_req from=1 - - - - - - - 1.9952 1.9965 - - max=1.9965 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.facts from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.goals from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.items from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.lift_bytes from=1 - - - - - - - 2.1326 2.1244 - - max=2.1326 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.lift_req from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.lifts from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.lifts.claim from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.lifts.fact from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.walk_bytes from=1 - - - - - - - 2.1742 2.1601 - - max=2.1742 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.walk_req from=1 - - - - - - - 1.9990 1.9994 - - max=1.9994 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.work.calls from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.work.decided_by_probes from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.work.literals from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.work.probes_below from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.work.probes_root from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.work.shortcut from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios need.work.splits from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.answers from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.enumerate_bytes from=1 - - - - - - - 2.2514 2.2230 - - max=2.2514 offending_from=[8, 9] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+CRITERION FAILS: pass.enumerate_bytes
+ratios pass.enumerate_req from=1 - - - - - - - 1.9952 1.9965 - - max=1.9965 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.facts from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.goals from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.items from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.lift_bytes from=1 - - - - - - - 2.1404 2.1311 - - max=2.1404 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.lift_req from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.lifts from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.lifts.claim from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.lifts.fact from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.walk_bytes from=1 - - - - - - - 7.5738 7.7715 - - max=7.7715 offending_from=[8, 9] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+CRITERION FAILS: pass.walk_bytes
+ratios pass.walk_req from=1 - - - - - - - 7.4529 7.7257 - - max=7.7257 offending_from=[8, 9] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+CRITERION FAILS: pass.walk_req
+ratios pass.work.calls from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.work.decided_by_probes from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.work.literals from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.work.probes_below from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.work.probes_root from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.work.shortcut from=1 - - - - - - - 2.0000 2.0000 - - max=2.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+ratios pass.work.splits from=1 - - - - - - - 1.0000 1.0000 - - max=1.0 offending_from=[] unmeasured_from=[1, 2, 3, 4, 5, 6, 7, 10, 11]
+CRITERION FAILS: joint linearity (observed breach)
+0 failures; criteria: 0 hold, 5 fail
