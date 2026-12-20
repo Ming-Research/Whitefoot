@@ -8,6 +8,12 @@ fails while `design/log.md` exists. Older entries also record refused
 amendments and a mechanism since retired, and carry an `Owner-approved:` line,
 a field since retired.
 
+## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
+
+Nodes: language/soundness-proof
+
+Summary: For #1167 the architect split the access proof of one child's replay for the owner: the lemmas the access and cleanup proofs both read of the starter's run and the child's run come first, in a part of their own. The decision one-child-replay-proof-has-seven-parts is renamed one-child-replay-proof-has-eight-parts, lists the new part beside #1169's position correction, records the replaced single access item and the rejected three-part split of the accesses.
+
 ## 2026-12-20 L4 states the two occupancy obligations of the shape at a row's end in parts
 
 Nodes: language/soundness-proof
