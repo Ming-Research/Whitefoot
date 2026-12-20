@@ -2844,6 +2844,116 @@ locals of several scopes and the steps to a selected field.
 | 7. Transfer of a layout cycle to an open instance | 900–1,700 |
 | Total | 5,400–10,400 |
 
+#### Literal arguments along calls and requests (#1319)
+
+`RootArgumentsLiteral` in `TypeProof/Roots.lean` asks that every
+reachable instance and every request of a successful entry carry only
+literal consts, at any depth, function arguments included. The
+induction is the one `alongCalls` in `TypeProof/InstanceChecks.lean`
+already runs: start from the empty root, extend along `Calls`, and
+follow `Requested` by its four constructors. Each step substitutes a
+written argument `a` by the caller's arguments `xs`. A const of the
+result comes from an actual in `xs`, literal by induction, or is
+`c.subst (constants xs)` for a const `c` of `a`. Closedness needs no
+new evidence: `ViewOf` gives `closedArgs` for a callee and
+`fullArgument d.scope []` for a request and an inferred term, so a
+parameter left out of range would contradict it. What remains is
+whether a closed const of the result can be an unevaluated operation
+or a name. Three facts settle the design.
+
+**A constant's type is read unsubstituted.** `Inferred.constant` in
+`TypeProof/Dependencies.lean` infers the item `ItemAt source none
+source.d.site source.d.constTy a` as elaborated. `elabConst` in
+`Declarations.lean` keeps `2 + 2` as `.op "+" (.lit 2) (.lit 2)`, and
+only `CArg.subst` folds an operation. Every other source of a request
+substitutes its use. [`proof` run 50570249542](https://github.com/Ming-Research/Whitefoot/actions/runs/50570249542)
+passed the guards in `proof/Fixtures/RootArgumentsProbe.lean` at
+`260495855`. The program has `struct Marker<const n: u64> { size: u8 }`,
+`const item: Marker<2 + 2> = Marker::<2 + 2>(size: 1_u8)` and a `main`
+that reads `item.size`. It is accepted with the fixture table, and
+`externalResults` holds. `Discovery.inferred` and `Discovery.direct`,
+which enumerate exactly `Inferred` and `DirectRequest` with the reader
+of `fullArgumentsRead` (`mem_inferred`, `mem_direct`), give the request
+for `Marker` with the argument `[.constant (.op "+" (.lit 2) (.lit 2))]`
+and none with `.lit 4`. Writing `4` gives `.lit 4`. The request has no
+nominal fault, its const questions are empty, and the inferred term is
+full at `main`'s boundary scope as `ViewOf` requires. `substitute []`
+folds the term to `Marker` at `.lit 4`. The guards check these data.
+They do not decide `ViewOf`, `EntrySuccess` or the module premises as
+quantified propositions. Under those premises `EntryLiterals` fails for
+this program, so `RootArgumentsLiteral` cannot be proved as the model
+stands. With `nominalFaults` at the unfolded vector, `Ty.subst` also
+puts the operation into the field types, which `Concrete` refuses.
+When `main` reads the whole constant, `AtInstance` folds the root to
+`Marker<4>` while `Needed` holds only the unfolded term, which is
+`ViewOf`'s clause for root nominals. The minimal correction substitutes
+the empty vector in `Inferred.constant`, which is the instance of a
+declaration with no parameters. A constant has no generics
+(`genericHeader` in `TypeProof/Domains.lean`), so the substitution
+fails only on a parameter that no constant's scope can elaborate.
+
+**A signature item is read at the interface.** `Inferred.signature`
+reads `boundaryScope`, the inventory's declaration, which in a graph
+module is the interface record's. `callTy` reads the same declaration
+through lookup. `RootChecks` gives `constQuestions` only at
+`instanceScope`, the definition when there is one
+(`Chapter6.lean`). `WrittenEvaluation` needs silence at the scope whose
+slot it evaluates. `Entry` gives `mod15 = []` for every unit module,
+and `normalize` in `Modules/Correspondence.lean` compares every path by
+its identity and every generic binder by its position. A const term is a
+binder or a path (`ConstW.toks` in `Modules/View.lean`). Elaboration
+reads the same identity, and `namedConstInt` reads only the program
+through the declaration found. No counterexample was found by reading
+how a const term resolves: to a generic binder, to a named const of
+the module or of an alias, to a prelude value, which #1318's plan
+refuses, or to nothing, which CONST-1 refuses. The proof must still relate the
+const slots of two records whose tokens agree only up to renaming and
+alias spelling, a congruence of the same kind as those in
+`EntryCongruence.lean`. Reading the definition's signature in
+`Inferred.signature` would move the same correspondence to `ViewOf`,
+whose `Needed` witnesses for a call's result come from the interface
+`callTy` reads. Checking the interface's questions in
+`chapter6InstanceCheck` would add a second report, at the interface's
+site, for each fault in the header. A
+statement of its own keeps the correspondence in one proof. It is
+likely also needed for the literal consts of a prelude result type
+written at an interface, which no request covers (#1320).
+
+**Nested consts have no slot lemma.** `ConstCoverage` in
+`TypeProof/Sources.lean` gives a slot only for a top-level position
+`xs[j]?` of one application. In `TypeProof/ConstSources.lean`,
+`single_of` drops the inner derivation of `Expands.nominal` and
+`Expands.function`, and `entry_positions` shows only that a binding's
+entries hold no top-level const. A const inside a nested argument is a
+slot of the application at the nested head, and a const inside a
+binding entry is a slot of the binding's own record. Relating a nested
+derivation to `ConstApplication` at a later head, and the entries to
+the binding's roots, is new work. `ConstSourceInputs` and
+`ConstHeadAgrees` reach a closed slot only through
+`ConstApplicationFacts`, which #1318's plan generalizes by removing its
+`a.closed = false` premise. A binding or constant scope has no
+generics, and a symbolic slot elaborates to an expression containing a
+parameter, which `CArg.inputsReady []` refuses. So
+`localConstQuestions src [] = []` for every scope, and
+`constQuestions src [] = []` for those two.
+
+**Proposed decomposition.** State where a const of an expanded use
+comes from, independently of entries: a parameter of the reading scope,
+the elaboration of a `WrittenConst` slot of that scope, such an
+elaboration substituted by the forwarding of an introduced interface,
+or the elaboration of a slot of a unit declaration with no generics.
+The four cases match the two branches of `ConstContext` and the empty
+vector. `WrittenEvaluation` then gives each a literal at the
+instance. For the interface case use `constSubst_comp` in
+`TypeProof/Subst.lean`, whose scoping premise follows from the literal
+result itself. Separately, state that at a defined function silence of
+the definition's const questions gives silence at its boundary scope
+under MOD-15. The induction above needs only these two statements and
+merged lemmas. Its size is a guess of 800 to 1,500 lines with the
+correction. The coverage statement is a guess of 1,500 to 3,000 lines,
+and the correspondence 1,000 to 2,000. These replace the earlier
+700 to 1,400 for item 4, which counted neither.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
