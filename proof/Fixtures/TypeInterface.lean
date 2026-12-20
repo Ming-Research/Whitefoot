@@ -1834,7 +1834,7 @@ example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
     intro _ _
     exact ⟨bundleModule, relayInUnit, constructedFile, outer,
       List.mem_iff_getElem?.mpr ⟨4, rfl⟩, rfl, rfl,
-      .inr (.inl ⟨relay, List.mem_cons_self .., rfl, bound, 0, rfl⟩)⟩
+      .inr (.inl ⟨relay, List.mem_cons_self .., rfl, bound, 0, DeclaredMember.of_target rfl⟩)⟩
   have child : ChildPath fn [0] memberTag :=
     .function _ [memberTag] 0 memberTag [] _ rfl (.self _)
   refine ⟨.written forwarded (entryItem relay) [fn] 0 [0] rfl rfl
