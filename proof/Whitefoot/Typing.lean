@@ -1273,7 +1273,10 @@ def type8ParameterPosition (p : Param) : Option String :=
 
 /-- The written types of a declaration's header and fields: each elaborated,
 its failed lookups emitted, and each judged by TYPE-8's positions and by
-FN-2's conditions 1 and 2. -/
+FN-2's conditions 1 and 2. A const formal's type and each signature type of
+a function formal or a member is elaborated at its root's site, so a type
+name there that finds no type is rejected too [TYPE-5]; TYPE-8 judges
+signature types in `writtenType8Faults`. -/
 def headerFaults (cx : TCtx) : TM Unit := do
   let d := cx.sc.d
   let site := d.site
@@ -1301,6 +1304,9 @@ def headerFaults (cx : TCtx) : TM Unit := do
     if g.kind == "const" then
       let _ ← cx.elab none site g.ty
       pure ()
+  for root in d.signatureTypeRoots do
+    let _ ← cx.elab none root.1 root.2.1.ty
+    pure ()
 
 /-- A declaration's typing context. -/
 def TCtx.of (sc : NameScope) (inv : Inventory) : TCtx :=

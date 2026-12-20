@@ -2054,9 +2054,10 @@ private def interfaceConstructed : Rejection :=
   VerdictInputs.sourceRecords p && VerdictInputs.reports fixtureParams l3Fixture p == some [(.resolution, interfaceConstructed)]
 
 -- The parameter type of a function formal's signature is a type name
--- too, which admits no interface [TYPE-5], yet the model reports nothing.
--- The application's item, the introduction's binder, still expands.
-#guard VerdictInputs.sourceRecords fnFormal && VerdictInputs.judgedClean fnFormal
+-- too, which admits no interface [TYPE-5]. The application's item, the
+-- introduction's binder, still expands.
+#guard VerdictInputs.sourceRecords fnFormal &&
+  VerdictInputs.reports fixtureParams l3Fixture fnFormal == some [(.resolution, interfaceAsType)]
 #guard !(slotsOf fixtureParams l3Fixture fnFormal "f").isEmpty
 #guard (FullArguments.read
   (Kernel.NameScope.of fixtureParams l3Fixture fnFormal Kernel.bundleModule constructedFile fnFormalDecl)
@@ -2106,13 +2107,19 @@ private def signatureProbes : List (String × Program) :=
    ("parameter binding", withHeader [iIface, bBinding] (pureSig [] [{ name := "x", ty := tyN "B" }] unitResult)),
    ("parameter forwarded", withHeader [pIface] (pureSig [pIntro] [{ name := "x", ty := boxP }] unitResult))]
 
-private def shownReports (p : Program) : List (String × String × String × List String) :=
-  ((VerdictInputs.reports fixtureParams l3Fixture p).getD []).map fun (x : Stage × Rejection) =>
-    (reprStr x.1, x.2.rule, reprStr x.2.site, x.2.payload)
+private def bindingAsType (site : Site) : Rejection :=
+  { rule := "TYPE-5", site, payload := ["condition 1", "B", "type name", "generic type", "nominal type", "binding"] }
 
-#eval show IO Unit from do
-  let shown := signatureProbes.map fun (name, p) => (name, VerdictInputs.sourceRecords p, shownReports p)
-  throw (IO.userError (toString shown))
+-- Each signature type of a function formal or a member is a type name:
+-- an interface or a binding at its head is refused at its root's site, as
+-- at a parameter of the declaration. An ordinary type, and an interface
+-- application written as a type argument, are not.
+#guard signatureProbes.all fun (_, p) => VerdictInputs.sourceRecords p
+#guard signatureProbes.map (fun (_, p) => VerdictInputs.reports fixtureParams l3Fixture p) ==
+  [some [(.resolution, interfaceAsType)], some [(.resolution, interfaceAsType)],
+   some [(.resolution, bindingAsType (cat 20 30))], some [], some [],
+   some [(.resolution, bindingAsType (cat 12 18))], some [],
+   some [(.resolution, bindingAsType (cat 20 30))], some []]
 
 /-- `fn f<T, const k: u64>() -> r: unit pure` called as `f::<Run<u8>, 3>()`,
 or `struct Wrap<T, const k: u64> { v: u8 }` constructed as
