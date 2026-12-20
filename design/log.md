@@ -16,6 +16,11 @@ Summary: For #766 the owner chose option 2 for tail-transfer-key-set. The draft 
 Nodes: language/soundness-proof
 
 Summary: For #766 the architect chose option 1 for both map-places and selection-dependencies on the owner's behalf. A lookup in an empty map needs a stable place without a write. The machine uses sparse entries so nested maps share the ordinary access and release rules. A reference carries its selecting key sets because two sets can select identical targets and only one may be written. These choices require rechecking the common store, release, handle count and reference proofs.
+## 2026-12-19 The engine merges this repository's works in lots
+
+Nodes: development/verification
+
+Summary: The declared lot size is a maximum, so the engine can take a single ready work. The engine merges a lot only after the full check passes on its last commit. When a multi-work lot fails, the engine checks earlier commits to find the first failing work and can merge the passing works before it. The decision works-are-merged-in-lots-the-declaration-sizes records the grounds for batching. The decision main-pushes-reuse-verified-batch-checks records why Gate, I/O hosts and sanitizers verify the App's `wf-agents check` before reusing results on a push to main. The decision gate-runs-where-a-merge-is-decided refers to it for main pushes.
 
 ## 2026-12-16 L3 compares instance keys under the nominal argument order
 

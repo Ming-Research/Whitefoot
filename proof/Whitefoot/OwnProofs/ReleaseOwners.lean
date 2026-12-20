@@ -1752,6 +1752,13 @@ private theorem callee_names {g : Nat} {args : List (String × Held)}
       · exact (entry_reserved x h).elim
       · exact ⟨t, entry_inj he ▸ hm⟩
 
+/-- A call's initial bindings never include argument temporaries. -/
+theorem no_argument {g : Nat} {args : List (String × Held)}
+    (names : namesFormed R.prog = true) (hn : R.nodeOf p = some (g, 0))
+    (hb : args.map Prod.fst = ((R.prog[g]?).map Body.boundNames).getD []) :
+    ∀ i, tempName "arg" i ∉ args.map Prod.fst :=
+  (callee_names (R := R) names hn hb).noArg
+
 private theorem Active.push (h : Active R store fs) {g : Frame P} {args : List (String × Held)}
     (fresh : g.act ∉ store.acts) (dest : SafeDest g.dests) (callee : Callee R g.point args)
     (empty : ∀ a i, store.root? (.binding a (tempName "arg" i)) = none) :

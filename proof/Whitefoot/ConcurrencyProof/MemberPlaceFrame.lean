@@ -177,33 +177,56 @@ theorem put_shape {s s' : Store} {p q : Place} {w : Option Held}
     · rw [Store.get?_setRoot_other _ _ (p := ⟨u, l⟩) he]
       exact ⟨rfl, fun _ => rfl⟩
 
-/-- Even an empty slot stays addressable. -/
-theorem put_exists {s s' : Store} {p q : Place} {w : Option Held}
-    (put : s.put p w = some s') (away : p.covers q ≠ true) :
+variable {s t u : Store} {p q : Place} {w : Option Held}
+
+theorem put_acts (hp : s.put p w = some t) : t.acts = s.acts := by
+  obtain ⟨r, l⟩ := p
+  cases l with
+  | nil => rw [Store.put_root] at hp; cases hp; cases w <;> rfl
+  | cons i l =>
+    simp only [Store.put] at hp
+    split at hp <;> try contradiction
+    all_goals obtain ⟨_, _, rfl⟩ := WinFacts.map_some hp; rfl
+
+/-- Addressability depends only on proper ancestors. A write to the slot
+itself may fill or empty it without changing whether it exists. -/
+theorem put_exists_of_not_above {s s' : Store} {p q : Place} {w : Option Held}
+    (put : s.put p w = some s') (away : p.covers q = true → q.path.length ≤ p.path.length) :
     s'.placeExists q = s.placeExists q := by
   have root : s'.rootExists q.root = s.rootExists q.root := by
-    cases q.root <;> simp [Store.rootExists, (put_shape put away).1]
-  have kept : ∀ l, l <+: q.path →
+    cases q.root <;> simp [Store.rootExists, put_acts put]
+  have kept : ∀ l : Path, l <+: q.path → l.length < q.path.length →
       shape (s'.get? ⟨q.root, l⟩) = shape (s.get? ⟨q.root, l⟩) := by
-    intro l hl
-    exact (put_shape (q := ⟨q.root, l⟩) put
-      (fun h => away (ov_covers_trans h (ov_covers_iff.mpr ⟨rfl, hl⟩)))).2.1
-  have occ : (fun n => s'.holds ⟨q.root, q.path.take n⟩) =
-      (fun n => s.holds ⟨q.root, q.path.take n⟩) := by
-    funext n
-    have e := congrArg Option.isSome (kept _ ⟨q.path.drop n, List.take_append_drop n q.path⟩)
-    simpa [Store.holds, shape] using e
-  have pre : q.path.dropLast <+: q.path := by
-    rcases rel_nil_or_snoc q.path with h | ⟨l, i, h⟩
-    · rw [h]; exact ⟨[], rfl⟩
-    · rw [h, (rel_snoc_last l i).2]; exact ⟨[i], rfl⟩
+    intro l hl lt
+    refine (put_shape (q := ⟨q.root, l⟩) put ?_).2.1
+    intro h
+    exact (Nat.not_lt_of_ge (away (ov_covers_trans h (ov_covers_iff.mpr ⟨rfl, hl⟩))))
+      (Nat.lt_of_le_of_lt (ov_covers_iff.mp h).2.length_le lt)
+  have occ : (List.range q.path.length).all (fun n => s'.holds ⟨q.root, q.path.take n⟩) =
+      (List.range q.path.length).all (fun n => s.holds ⟨q.root, q.path.take n⟩) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [List.all_eq_true, List.mem_range]
+    apply forall_congr'
+    intro n
+    apply forall_congr'
+    intro hn
+    have e := congrArg Option.isSome
+      (kept (q.path.take n) (List.take_prefix _ _) (by simp; omega))
+    have eq : s'.holds ⟨q.root, q.path.take n⟩ = s.holds ⟨q.root, q.path.take n⟩ := by
+      simpa [Store.holds, shape] using e
+    rw [eq]
   unfold Store.placeExists
   rw [root, occ]
-  cases q.path.getLast? with
+  cases last : q.path.getLast? with
   | none => rfl
   | some i =>
+    have hd : q.path.dropLast ++ [i] = q.path := by
+      obtain ⟨l, hq⟩ := List.getLast?_eq_some_iff.mp last
+      simp [hq]
+    have lt := congrArg List.length hd
+    simp only [List.length_append, List.length_cons, List.length_nil] at lt
     congr 1
-    have test := congrArg (partExists i) (kept _ pre)
+    have test := congrArg (partExists i) (kept _ ⟨[i], hd⟩ (by omega))
     refine Eq.trans ?left (test.trans ?right)
     case' left => cases s'.get? ⟨q.root, q.path.dropLast⟩
     case' right => cases s.get? ⟨q.root, q.path.dropLast⟩
@@ -215,16 +238,10 @@ theorem put_exists {s s' : Store} {p q : Place} {w : Option Held}
         | owned v => cases v <;> simp [shape, partExists] <;> exact decide_eq_decide.mpr Iff.rfl
         | ref | range => simp [shape, partExists]
 
-variable {s t u : Store} {p q : Place} {w : Option Held}
-
-theorem put_acts (hp : s.put p w = some t) : t.acts = s.acts := by
-  obtain ⟨r, l⟩ := p
-  cases l with
-  | nil => rw [Store.put_root] at hp; cases hp; cases w <;> rfl
-  | cons i l =>
-    simp only [Store.put] at hp
-    split at hp <;> try contradiction
-    all_goals obtain ⟨_, _, rfl⟩ := WinFacts.map_some hp; rfl
+theorem put_exists {s s' : Store} {p q : Place} {w : Option Held}
+    (put : s.put p w = some s') (away : p.covers q ≠ true) :
+    s'.placeExists q = s.placeExists q :=
+  put_exists_of_not_above put (fun h => (away h).elim)
 
 theorem put_agrees (hp : s.put p w = some t) (apart : p.overlaps q = false) :
     PlaceAgrees s t q := by

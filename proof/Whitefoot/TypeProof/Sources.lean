@@ -64,7 +64,7 @@ def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
 /-- CONST-1 reads the receiving header independently of the result
 template. A literal has no name whose type could expose a noninteger
 receiver. Include raw function arguments and introduced interfaces. -/
-private def integerReceivers (sc : NameScope) : Bool :=
+def integerReceivers (sc : NameScope) : Bool :=
   (sc.d.constSlots sc).all fun slot =>
     match slot.receiver with
     | some ty => ty.intRange?.isSome
@@ -81,6 +81,22 @@ def externalResults (pr : Params) (l3 : L3Params) (p : Program) : Bool :=
 
 def ExternalResults (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
   externalResults pr l3 p = true
+
+/-- The receivers of a unit declaration's const slots, and of each
+interface it introduces, are integer types. -/
+theorem ExternalResults.receivers {pr : Params} {l3 : L3Params} {p : Program}
+    (h : ExternalResults pr l3 p) {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
+    integerReceivers (NameScope.of pr l3 p m f d) = true ∧
+      ∀ g ∈ d.header.generics, g.kind = "interface" → ∀ r src,
+        groupScope (NameScope.of pr l3 p m f d) g = some (r, src) → integerReceivers src = true := by
+  unfold ExternalResults externalResults at h
+  have each := List.all_eq_true.mp (List.all_eq_true.mp h m hm) (f, d) hd
+  simp only [Bool.and_eq_true, List.all_eq_true] at each
+  obtain ⟨⟨own, groups⟩, _⟩ := each
+  refine ⟨own, fun g hg kind r src get => ?_⟩
+  have one := groups g hg
+  simp [kind, get] at one
+  exact one
 
 def OwnHeap (inv : Inventory) (t : Ty) : Prop :=
   let storage := (rowOf inv t).storage
@@ -347,13 +363,13 @@ def ConstCoverage (sc : NameScope) (errors : List Staged) : Prop :=
     (ConstSourceInputs sc pt (constDeclarations sc.p) items → ∀ xs, Expands sc pt s items xs →
       ConstExpansion sc errors root head pt s dom q items xs)
 
-/-- Declaration facts for one symbolic argument of an application (#1379).
-The collector can report an arithmetic fault even with no receiver. Read
-the parameter at that position independently from the declaration. -/
+/-- Declaration facts for one argument of an application, symbolic or
+closed (#1379, #1318). The collector can report an arithmetic fault even
+with no receiver. Read the parameter at that position independently from
+the declaration. -/
 def ConstApplicationFacts (sc : NameScope) : Prop :=
   ∀ (slot : ConstSlot) a,
     elabConst slot.source slot.point slot.sites.argument slot.value = .ok a →
-    a.closed = false →
     (slot ∈ sc.d.constSlots sc ∨ ∃ ty, WrittenConst sc slot ty) →
     ∀ pt s dom q items, ConstApplication sc slot.root slot.head pt s dom q items →
       ConstHeadAgrees sc pt s dom q ∧
@@ -505,6 +521,20 @@ def ConstArgumentSources : Prop :=
 ConstApplications combines expansion, position and receiver facts here. -/
 def ConstApplicationSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ConstApplications pr l3 p
+
+/-- CONST-1 reads the value CONST-2 gives a name of a const argument whose
+declared type is the receiver's integer type. With the prelude's value
+names given no class, such a name finds a program const, whose declared
+type `ctermTy` always reads. Where it reads none the type premise holds
+vacuously, and the statement still asks for the value (#1318, #1551). -/
+def ConstNameValues : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      let sc := NameScope.of pr l3 p m f d
+      ∀ (s : String) pt site (t : Modules.Target) (cls : DeclClass) (ty : Ty),
+        lookup sc (constNameUse s pt site) = .ok (.target t cls) → ty.intRange?.isSome = true →
+        (∀ tt, ctermTy sc pt site (.name s) = some tt → tt = ty) →
+        ∃ n, constNameInt sc pt site s = some n
 
 /-- #1553. In an accepted program every const of a written use or a
 signature item of a unit declaration, at any depth, nested applications,

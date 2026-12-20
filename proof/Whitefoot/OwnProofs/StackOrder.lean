@@ -508,10 +508,6 @@ private theorem Refs.put_plain {s t : Store} (h : Refs s) {p : Place} {w : Optio
 private theorem Refs.drop {s : Store} (h : Refs s) (act : ActId) : Refs (s.dropActivation act) :=
   fun r v hv ts ht => h r v (List.mem_filter.mp hv).1 ts ht
 
-private theorem Refs.drops {s : Store} (h : Refs s) (acts : List ActId) :
-    Refs (acts.foldl Store.dropActivation s) :=
-  Joins.fold_inv Refs h (fun _ hy a _ => hy.drop a)
-
 private theorem Refs.bind {s : Store} (h : Refs s) (a : ActId) (args : List (String × Held))
     (ha : ∀ z ∈ args, Selected a z.2.sel?) : Refs (bindArgs s a args) := by
   unfold bindArgs
@@ -1138,9 +1134,29 @@ private theorem setCounts_store (m : Machine P) (o : StrandId) (k : Counts) :
 private theorem setStrand_counts (m : Machine P) (st : Strand P) (o : StrandId) :
     (m.setStrand st).counts o = m.counts o := rfl
 
-private theorem Refs.lifecycle {m u : Machine P} (h : Refs m.store) {sid : StrandId}
+/-- Store changes in the machine controls that cannot install a reference.
+Both stack order and the selection at an earlier call survive them. -/
+inductive Plain (s : Store) : Store → Prop where
+  | refl : Plain s s
+  | put_plain {u t : Store} {p : Place} {w : Option Held} :
+      Plain s u → u.put p w = some t → (∀ v, w = some v → v.targets = none) → Plain s t
+  | drop {u : Store} : Plain s u → (a : ActId) → Plain s (u.dropActivation a)
+
+private theorem Refs.after {s t : Store} (h : Refs s) (steps : Plain s t) : Refs t := by
+  induction steps with
+  | refl => exact h
+  | put_plain _ hp hv ih => exact ih.put_plain hp hv
+  | drop _ a ih => exact ih.drop a
+
+variable {initial : Store}
+
+private theorem Plain.drops {s : Store} (h : Plain initial s) (acts : List ActId) :
+    Plain initial (acts.foldl Store.dropActivation s) :=
+  Joins.fold_inv (Plain initial) h (fun _ hy a _ => hy.drop a)
+
+private theorem Plain.lifecycle {m u : Machine P} (h : Plain initial m.store) {sid : StrandId}
     {holding : List ObjId} {p : Place} {v : Held} (hw : lifecycleWrite m sid holding p v = .ok u)
-    (hv : v.targets = none) : Refs u.store := by
+    (hv : v.targets = none) : Plain initial u.store := by
   simp only [lifecycleWrite] at hw
   split at hw
   · rename_i t hd hp
@@ -1149,9 +1165,9 @@ private theorem Refs.lifecycle {m u : Machine P} (h : Refs m.store) {sid : Stran
     exact h.put_plain hp (fun w e => by cases e; exact hv)
   · cases hw
 
-private theorem Refs.pairs {sid : StrandId} {holding : List ObjId} :
+private theorem Plain.pairs {sid : StrandId} {holding : List ObjId} :
     ∀ {pairs : List (Place × Held)} {m u : Machine P}, (∀ q ∈ pairs, q.2.targets = none) →
-      Refs m.store → writePairs m sid holding pairs = .ok u → Refs u.store := by
+      Plain initial m.store → writePairs m sid holding pairs = .ok u → Plain initial u.store := by
   intro pairs
   induction pairs with
   | nil =>
@@ -1177,13 +1193,13 @@ private theorem owned_pairs {xs : List Place} {ys : List Owned} :
   rw [← hy]
   rfl
 
-private theorem Refs.share {m u : Machine P} (h : Refs m.store) {sid : StrandId} {holding : List ObjId}
-    {o : ObjId} {p : Place} (ok : Kernel.share m sid holding o p = .ok u) : Refs u.store := by
+theorem Plain.share {m u : Machine P} (h : Plain initial m.store) {sid : StrandId} {holding : List ObjId}
+    {o : ObjId} {p : Place} (ok : Kernel.share m sid holding o p = .ok u) : Plain initial u.store := by
   simp only [Kernel.share] at ok
   repeat' split at ok
   all_goals first
     | (cases ok; done)
-    | exact Refs.lifecycle (by rw [Machine.emit_store]; exact h) ok rfl
+    | exact Plain.lifecycle (by rw [Machine.emit_store]; exact h) ok rfl
 
 private theorem endHandle_store {m u : Machine P} {sid : StrandId} {o : ObjId} {r : Option Place}
     {pend : List Pending} (h : endHandle m sid o r = .ok (u, pend)) : u.store = m.store := by
@@ -1193,7 +1209,7 @@ private theorem endHandle_store {m u : Machine P} {sid : StrandId} {o : ObjId} {
     | (cases h; done)
     | (cases h; exact Machine.emit_store _ _ _)
 
-private theorem complete_store {sid : StrandId} (os : List ObjId) :
+theorem complete_store {sid : StrandId} (os : List ObjId) :
     ∀ {m u : Machine P} {ps : List Pending}, completeStatement m sid os = .ok (u, ps) →
       u.store = m.store := by
   induction os with
@@ -1214,7 +1230,7 @@ private theorem complete_store {sid : StrandId} (os : List ObjId) :
         simp only [completeStatement, h1, h2, Except.ok.injEq, Prod.mk.injEq] at ok
         rw [← ok.1, ih h2, endHandle_store h1, Machine.emit_store]
 
-private theorem begin_store {m u : Machine P} {sid : StrandId} {o : ObjId}
+theorem begin_store {m u : Machine P} {sid : StrandId} {o : ObjId}
     (ok : beginStatement m sid o = .ok u) : u.store = m.store := by
   simp only [beginStatement] at ok
   repeat' split at ok
@@ -1222,9 +1238,9 @@ private theorem begin_store {m u : Machine P} {sid : StrandId} {o : ObjId}
     | (cases ok; done)
     | (cases ok; rw [Machine.emit_store] <;> rfl)
 
-private theorem Refs.release {m u : Machine P} {pend : List Pending} {p : Place}
+theorem Plain.release {m u : Machine P} {pend : List Pending} {p : Place}
     {walk : Owned → List ObjId} {sid : StrandId}
-    (h : Refs m.store) (hr : Kernel.release walk m sid p = .ok (u, pend)) : Refs u.store := by
+    (h : Plain initial m.store) (hr : Kernel.release walk m sid p = .ok (u, pend)) : Plain initial u.store := by
   unfold Kernel.release at hr
   split at hr
   · rename_i v t hg hp
@@ -1247,7 +1263,7 @@ private theorem Refs.object {s : Store} (h : Refs s) {k : ObjKind} {o : ObjId} {
 
 private theorem Refs.life {m u : Machine P} {pend : List Pending} {o : ObjId} {recv : Option Place}
     {sid : StrandId} (h : Refs m.store) (he : endOfLife m sid o recv = .ok (u, pend)) :
-    Refs u.store := by
+    Plain m.store u.store := by
   simp only [endOfLife, Machine.emit_store, Machine.setObj] at he
   split at he
   · cases he
@@ -1257,7 +1273,7 @@ private theorem Refs.life {m u : Machine P} {pend : List Pending} {o : ObjId} {r
       · split at he
         · cases he
           rw [Machine.emit_store]
-          exact h
+          exact .refl
         · cases he
       · split at he
         · cases he
@@ -1269,12 +1285,12 @@ private theorem Refs.life {m u : Machine P} {pend : List Pending} {o : ObjId} {r
             · rename_i hp
               cases he
               rw [Machine.emit_store]
-              exact (h.set _ none (fun _ e => by cases e)).put_plain hp
-                (fun _ e => by cases e; exact h.object hv)
+              refine Plain.put_plain ?_ hp (fun _ e => by cases e; exact h.object hv)
+              exact .put_plain .refl (Store.put_root _ _ none) (fun _ e => by cases e)
 
-private theorem Refs.joined {sid : StrandId} {r : StrandReach} (ids : List StrandId) :
+private theorem Plain.joined {sid : StrandId} {r : StrandReach} (ids : List StrandId) :
     ∀ {m u : Machine P}, (∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none) →
-      Refs m.store → joinResults m sid r ids = .ok u → Refs u.store := by
+      Plain initial m.store → joinResults m sid r ids = .ok u → Plain initial u.store := by
   induction ids with
   | nil =>
     intro m u _ h hj
@@ -1310,12 +1326,12 @@ private theorem Refs.joined {sid : StrandId} {r : StrandReach} (ids : List Stran
 
 /-- A join writes each joined context's result, which holds no reference,
 and drops the joined contexts' first activations. -/
-private theorem joining_store [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
+theorem joining_store [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
     {st : Strand P} {e : List Effect} {ids : List StrandId} {next : P}
     (hend : m.ended = none) (hs : m.strand? sid = some st) (hc : st.completed = false)
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .joining ids [] next)
-    (refs : Refs m.store) (results : ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none)
-    (h : stepStrand c env m sid = .next u e) : Refs u.store := by
+    (refs : Plain initial m.store) (results : ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none)
+    (h : stepStrand c env m sid = .next u e) : Plain initial u.store := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · cases h
@@ -1325,17 +1341,17 @@ private theorem joining_store [Code C P] {c : C} {env : Env} {m u : Machine P} {
     · rename_i m₄ h₄
       cases h
       simp only [setStrand_store, Machine.dropActivations, Machine.emit_store]
-      refine Refs.drops ?_ _
+      refine Plain.drops ?_ _
       simp only [reduceCells] at h₃
       cases h₃
-      exact Refs.joined ids (by simpa only [Machine.emit_strands] using results)
+      exact Plain.joined ids (by simpa only [Machine.emit_strands] using results)
         (by simpa only [Machine.emit_store] using refs) h₄
     · cases h
   · cases h
 
 /-- A step of an atomic statement reads its guard's words or takes effect;
 neither writes the store. -/
-private theorem atomic_store [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
+theorem atomic_store [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     (hend : m.ended = none) (hs : m.strand? sid = some st) (hc : st.completed = false)
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next)
@@ -1348,10 +1364,10 @@ private theorem atomic_store [Code C P] {c : C} {env : Env} {m u : Machine P} {s
     | (cases h; simp only [setStrand_store, Machine.emit_store])
 
 /-- A return writes only owned results, after dropping its activation. -/
-private theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
+theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {r : List Owned} {accs : List Access} {eff e : List Effect}
-    (refs : Refs m1.store) (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) :
-    Refs m₂.store := by
+    (refs : Plain initial m1.store) (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) :
+    Plain initial m₂.store := by
   cases callers with
   | nil =>
     simp only [applyControl] at h
@@ -1359,7 +1375,7 @@ private theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f :
     all_goals first
       | (cases h; done)
       | (cases h; simpa only [Machine.emit_store] using refs)
-      | (rename_i hw; cases h; simp only [setStrand_store]; exact Refs.lifecycle refs hw rfl)
+      | (rename_i hw; cases h; simp only [setStrand_store]; exact Plain.lifecycle refs hw rfl)
       | (cases h; exact refs)
   | cons g rest =>
     simp only [applyControl] at h
@@ -1369,7 +1385,7 @@ private theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f :
       | (cases h; simpa only [Machine.emit_store] using refs)
       | (cases h
          simp only [setStrand_store]
-         refine Refs.pairs (fun q hq => ?_) ?_ ‹writePairs _ _ _ _ = .ok _›
+         refine Plain.pairs (fun q hq => ?_) ?_ ‹writePairs _ _ _ _ = .ok _›
          · first
              | exact owned_pairs q hq
              | (simp at hq; done)
@@ -1446,7 +1462,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
           · exact sx'.counted f (by rw [hx]; exact List.mem_cons_self)
           · exact sx'.counted k (by rw [hx]; exact List.mem_cons_of_mem _ hk)
   case ret r =>
-    refine ⟨ret_store refs hc, ?_⟩
+    refine ⟨refs.after (ret_store .refl hc), ?_⟩
     rcases Strands.ret_strands hc with h2 | ⟨_, res, hres, h2⟩ | ⟨_, _, _, h2⟩ | ⟨g, rest', hcn, h2⟩
     · rw [h2, hM1s]
       exact old
@@ -1515,7 +1531,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     split at hc
     · rename_i m₃ he
       cases hc
-      refine ⟨by simp only [setStrand_store]; exact refs.share he, ?_⟩
+      refine ⟨by simp only [setStrand_store]; exact refs.after (Plain.share .refl he), ?_⟩
       rw [Strands.setStrand_strands, OwnStep.share_strands he]
       exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
     · cases hc
@@ -1568,7 +1584,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨by simp only [setStrand_store]; exact inv.1.release hr, ?_⟩
+        refine ⟨by simp only [setStrand_store]; exact inv.1.after (Plain.release .refl hr), ?_⟩
         rw [Strands.setStrand_strands]
         exact stacks_set (release_strands hr) old (stk'.congr rfl rfl)
     | endOfLife o recv =>
@@ -1578,7 +1594,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨by simp only [setStrand_store]; exact inv.1.life hr, ?_⟩
+        refine ⟨by simp only [setStrand_store]; exact inv.1.after (inv.1.life hr), ?_⟩
         rw [Strands.setStrand_strands]
         exact stacks_set (endOfLife_strands hr) old (stk'.congr rfl rfl)
     | drop act =>
@@ -1625,7 +1641,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
             (stk.congr hxf hxr) pushed (controlMatches_realizable hcm)
     · obtain ⟨st', h2, _, _, _, _, _, _, hres, _, hfr'⟩ :=
         Strands.joining_strands hend hs hc hex hp hmode hfr hu
-      refine ⟨joining_store hend hs hc hex hp hmode inv.1 (fun x hx => (inv.2 x hx).result) hu, ?_⟩
+      refine ⟨inv.1.after (joining_store hend hs hc hex hp hmode .refl (fun x hx => (inv.2 x hx).result) hu), ?_⟩
       rw [h2]
       exact stacks_set rfl old (stk'.top hfr hfr' rfl rfl rfl hres)
     · obtain ⟨st', h2, _, _, _, _, _, hres, hcase⟩ :=
@@ -1662,6 +1678,21 @@ private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
     refine ⟨by rw [hst]; exact inv.1, ?_⟩
     rw [hs]
     exact fun x hx => (inv.2 x hx).grow (fun y => (rel.grow y).1)
+
+/-- A call allocates the current count of its origin, above all frames
+that already have this origin, including frames on other strands. -/
+theorem counted {m : Machine P} (h : R.Reached m) {x : Strand P} (hx : x ∈ m.strands)
+    {f : Frame P} (hf : f ∈ x.frames) : f.act.2 < (m.counts f.act.1).acts :=
+  ((reached h).2 x hx).counted f hf
+
+theorem result_plain {m : Machine P} (h : R.Reached m) :
+    ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none :=
+  fun x hx => ((reached h).2 x hx).result
+
+theorem life_plain {m u : Machine P} {pend : List Pending} {o : ObjId} {recv : Option Place}
+    {sid : StrandId} (h : R.Reached m) (he : endOfLife m sid o recv = .ok (u, pend)) :
+    Plain m.store u.store :=
+  (reached h).1.life he
 
 /-- The frames of a strand of a reached machine are in stack order. -/
 theorem atStrand {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :

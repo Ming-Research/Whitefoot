@@ -900,10 +900,20 @@ def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : L
   (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
     names.any fun (_, precise) => precise.payload == r.payload)) ++ names
 
-/-- Every rejection chapter 6's judgments give in a module's records, other
-than the inventory stage's, each with its stage. -/
-def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
-  let inv := Inventory.ofProgram pr l3 p
+/-- The components of the resolution and semantic stages, before filtering.
+Their boundaries let a transport proof account for each report once. -/
+structure ModuleChecks where
+  perDecl : List Staged
+  bindings : List Staged
+  layout : List Staged
+  constants : List Staged
+  recursion : List Staged
+
+def ModuleChecks.staged (c : ModuleChecks) : List Staged :=
+  c.perDecl ++ c.bindings ++ c.layout ++ c.constants ++ c.recursion
+
+def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
+    (inv : Inventory) (suppliers : List ModId) : ModuleChecks :=
   let ds := moduleDecls p m
   let scopes := ds.map fun (f, d) => (NameScope.of pr l3 p m f d, d)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
@@ -932,12 +942,16 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
         | _ => default
       [(st, { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr })]
     | _ => []
-  let nodes := p.unitModules.flatMap fun n => (moduleDecls p n).filterMap fun (f, d) =>
+  let nodes := suppliers.flatMap fun n => (moduleDecls p n).filterMap fun (f, d) =>
     if d.kind == .func || d.kind == .struct || d.kind == .enum then
       some (DeclRef.decl n d.name, edgesOf (NameScope.of pr l3 p n f d) d)
     else none
   let fn6 := (fn6Faults nodes).filter fun (_, r) => (p.recordsOf m).contains r.site.file
-  perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6
+  ⟨perDecl, bindingCycles scopes, cycles, const2, fn6⟩
+
+/-- The original program's staged reports, including its unit-wide graph. -/
+def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
+  (moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.unitModules).staged
 
 /-- A declaration without the view fields typing fills (`typedDecl`). -/
 def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with calls := [], types := [], written := [] }

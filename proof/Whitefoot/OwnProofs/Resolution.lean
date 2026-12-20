@@ -789,7 +789,7 @@ theorem exact_selection {held : Held} {ts : List Place} {p : RPlace Ty}
         Sel.places, Sel.base?] using hs)⟩
 
 omit [DecidableEq Ty] in
-private theorem extend_prefix (rest : List (StepR Ty)) {x walk y : Sel}
+theorem extend_prefix (rest : List (StepR Ty)) {x walk y : Sel}
     (hp : x.IsPrefix walk) (hr : rest.foldl (ovStep tc v store) (some x) = some y) :
     ∃ z, rest.foldl (ovStep tc v store) (some walk) = some z ∧ y.IsPrefix z := by
   induction rest generalizing x walk with

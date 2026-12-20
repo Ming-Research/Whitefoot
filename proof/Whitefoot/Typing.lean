@@ -882,6 +882,11 @@ leaves the call no list. -/
 def operandTypes (cx : TCtx) (pt : Point) (c : CallW) : Option (List Ty) :=
   c.args.mapM fun x => (Id.run ((atomTy cx pt x.2).run {})).1.bind MT.ownedTy?
 
+/-- The operation result used by both typing rules. For now this is
+definitionally the supplied result. The supplier check in externalAt
+always compares the raw result to the row. -/
+abbrev L3Params.readResult (l3 : L3Params) := l3.opResult
+
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-5 3a7475cca875f430
 -- spec TYPE-5 60482e857a13aa07
@@ -910,7 +915,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       return (none, false)
     -- The row is asked only of every written operand's type [OP-7].
     let some tys := operandTypes cx pt c | return (none, false)
-    pure (((cx.sc.l3.opResult name targs tys).map fun t => [MT.owned t]), false)
+    pure (((cx.sc.l3.readResult name targs tys).map fun t => [MT.owned t]), false)
   | some (.member r iface name) =>
     match ← memberCall cx pt c r iface name with
     | some s =>
@@ -984,7 +989,7 @@ def exprTy (cx : TCtx) (pt : Point) : ExprW → TM (Option MT)
       | some rej =>
         emit .semantic rej
         pure none
-      | none => pure ((cx.sc.l3.opResult op [] [x, y]).map MT.owned)
+      | none => pure ((cx.sc.l3.readResult op [] [x, y]).map MT.owned)
     | _, _ => pure none
   | .call c => do
     let (rs, _) ← callTy cx pt c

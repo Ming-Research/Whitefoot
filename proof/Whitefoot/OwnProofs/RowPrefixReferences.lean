@@ -627,7 +627,7 @@ private theorem ref_arg_of_param {args : List (Arg Ty)} {i : Nat} {name : String
     · simp [ha, param] at h
     · exact ⟨_, rfl⟩
 
-private theorem first_tail {c : Ctx Ty} {a st : AState Ty} {es : List (Ev Ty)} {args : List (Arg Ty)}
+theorem first_tail {c : Ctx Ty} {a st : AState Ty} {es : List (Ev Ty)} {args : List (Arg Ty)}
     (first : tailCallArgs c a es = some (st, args)) :
     ∃ pre fn writes dest post, es = pre ++ .call fn args writes dest true :: post ∧
       st = pre.foldl (fun state e => (evStep c state e).1) a := by
