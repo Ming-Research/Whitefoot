@@ -5348,15 +5348,14 @@ def boxDestructure : Lowered :=
 A destructuring's field names are judged as an arm's: each field it writes is
 written once, and a final `..` covers every field it does not write; a
 repeated field name, or a missing one with no `..`, is a hard error
-[GRAM-10, OWN-13]. `holderSplit` destructures `h: Holder`, whose one field is
+[GRAM-8, OWN-13]. `holderSplit` destructures `h: Holder`, whose one field is
 a box, into the binders `bs`, covering the fields `cov`, and `ebArm` selects
 variant 0 of `e: EB`, which holds a box, in the same way, and `handleSplit`
-destructures a box and a handle. Binding a field or covering it is a program
-L3 types, and meets every premise; binding it twice, leaving it neither bound
-nor covered, or binding and covering it is not. `armFieldsTyped` asks of
-neither, so such a list can meet every premise of `RealizesProgram`; no
-statement then fails, and where it loses or repeats a handle, the release
-statement's step premise `RowsKeepHandles` does. -/
+destructures a box and a handle. The field lists pass `armFieldsTyped`
+only when the binders are in declaration order and the covered fields
+are their complement. The unchecked runs below distinguish a duplicated
+box, which still meets the liveness test, from a lost or repeated handle,
+which also fails `RowsKeepHandles`. -/
 
 /-- `h: Holder` destructured into `bs`, covering `cov`. -/
 def holderSplit (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
@@ -5383,7 +5382,7 @@ def ebArm (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
     (premisesHold L, (checkRun L).findings))
   [(true, []), (true, []), (true, []), (true, [])]
 
-/-- The field lists GRAM-10 refuses, each named, in a destructuring and an arm. -/
+/-- The field lists GRAM-8 refuses, each named, in a destructuring and an arm. -/
 def refusedFieldLists : List (String × Lowered) :=
   [("destructuring binding the field twice", holderSplit [("a", 0), ("b", 0)] []),
    ("destructuring neither binding nor covering the field", holderSplit [] []),
@@ -5419,13 +5418,11 @@ def refusedFieldLists : List (String × Lowered) :=
      evTyped cells [refs] 0 refs (.selectRef (via "r") 0 bs)))
   [(true, true, true), (false, false, false), (false, false, false)]
 
--- A refused list may meet every premise: the release statement's step
--- premise refuses one that loses or repeats a handle (below). A run of one
--- that meets every premise has no finding of any statement.
-#eval expectNone "field lists GRAM-10 refuses that meet every premise and have a finding"
+-- The unchecked rows alone do not detect these malformed field lists.
+#eval expectNone "unexpected findings in unchecked box field lists"
   (refusedFieldLists.filterMap fun (n, L) =>
     let r := checkRun L
-    if premisesHold L && !r.findings.isEmpty then some s!"{n}: findings {r.findings}" else none)
+    if !r.findings.isEmpty then some s!"{n}: findings {r.findings}" else none)
 
 /-- `a`'s handle, put into `r: BoxHandle` beside a box, and `r` destructured
 into `bs`, covering `cov`: field 0 is the box, field 1 the handle. -/
@@ -5459,17 +5456,13 @@ def handleSplits : List (String × Lowered) :=
       some s!"{n}: handle ends {r.handleEnds}, stuck {r.stuck L}, findings {r.findings}"
     else none)
 
--- The two field lists GRAM-10 admits meet every premise and the step
--- premises, so the check above reads their runs; each of the three it
--- refuses either misses a premise or its destructuring's row fails
--- `RowsKeepHandles`, the only finding of its run.
-#eval expectEq "the handle's field lists: premises and step premises, or the run's only finding"
-  (handleSplits.map fun (_, L) =>
-    let r := checkRun L
-    (premisesHold L && stepPremisesHold L) ||
-      (r.findings.all (·.1 == "RowsKeepHandles") && r.of "RowsKeepHandles" == ["function 0 node 2"]))
-  [true, true, true, true, true]
+-- The legal lists exercise the run above. Each other list fails the
+-- field check independently of the handle accounting in its row.
 #guard (handleSplits.take 2).all fun (_, L) => premisesHold L && stepPremisesHold L
+#eval expectEq "invalid handle field lists: missed premises and unchecked row findings"
+  ((handleSplits.drop 2).map fun (_, L) =>
+    (judgedPremisesHold L, premisesMissed L, (checkRun L).findings))
+  (List.replicate 3 (true, ["callsTyped"], [("RowsKeepHandles", "function 0 node 2")]))
 
 /-! ### A write after a self-tail call prepared its arguments
 
