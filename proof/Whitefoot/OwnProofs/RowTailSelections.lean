@@ -200,7 +200,7 @@ theorem formationStep_congr {tc : TypeCells Ty} {val : Valuation} {s u : Store} 
     have hd : descriptor s q = descriptor u q := by
       simp only [descriptor, hw]
     cases a <;> simp only [formationStep, Sel.stepBound, Sel.stepShaped, Sel.len?, Sel.pageBound,
-      Sel.lenShaped, selStep, hw, hd, hq]
+      Sel.lenShaped, selStep, hw, hd, hq] <;> rfl
   | elems b es => cases a <;> rfl
 
 omit [DecidableEq Ty] in
@@ -259,7 +259,7 @@ theorem fold_congr {tc : TypeCells Ty} {val : Valuation} {s u : Store} :
       rw [hy, foldl_none (formationStep tc val s)] at h
       cases h
     | some y =>
-      rw [hy] at h ⊢
+      rw [hy] at h
       exact fold_congr rest y x hrest h hr
 
 /-- Where the resolution of a written place starts: the selection its
@@ -288,16 +288,15 @@ theorem resolve_split (step : Sel → StepR Ty → Option Sel) (c : Ctx Ty) (st 
       cases a
       case deref =>
         cases hr : c.body.isRef r <;>
-          simp [resolvePlaceWith, writtenSteps, holderOf, startSel, hr]
+          simp [resolvePlaceWith, writtenSteps, holderOf, startSel, hr] <;>
+          first | rfl | (cases List.lookup r refs <;> rfl)
       all_goals rfl
   all_goals rfl
 
-omit [DecidableEq Ty] in
 theorem freshStep_deref {tc : TypeCells Ty} {val : Valuation} {s : Store} {rt : Root → Option Ty}
     (z : Sel) : RowEdit.freshStep tc val s rt z .deref = none := by
   cases z <;> first | rfl | simp [RowEdit.freshStep, RowEdit.parentFits]
 
-omit [DecidableEq Ty] in
 theorem fresh_fold_deref {tc : TypeCells Ty} {val : Valuation} {s : Store} {rt : Root → Option Ty} :
     ∀ (steps : List (StepR Ty)) (start : Option Sel), .deref ∈ steps →
       steps.foldl (fun (acc : Option Sel) a => acc.bind fun sel => RowEdit.freshStep tc val s rt sel a)
@@ -433,6 +432,7 @@ theorem typed_congr {tc : TypeCells Ty} {s u : Store} {rt : Root → Option Ty} 
   | elems q es =>
     simp only [RowEdit.selectionTyped, storageAt_congr (rt := rt) (rt' := rt) (q := q) h rfl]
 
+omit [DecidableEq Ty] in
 theorem bindingLoc_place {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} {y : String}
     {q : Place} (h : concretizesB tc val st act (bindingLoc y : Loc Ty) q = true) :
     q = Place.binding act y := by
@@ -478,6 +478,7 @@ theorem held_of {h : Held} {z : Sel} (hz : h.sel? = some z) : h = RowBinding.hel
   | ref q => cases hz; rfl
   | range b es => cases hz; rfl
 
+omit [DecidableEq Ty] in
 /-- What a self-call's preparation checks of one reference argument. -/
 theorem prepared_at {c : Ctx Ty} {val : Valuation} {act : ActId} {args : List (Arg Ty)}
     {source prepared : Store} (h : preparedRefsMatch c val act args source prepared = true) {i : Nat}
@@ -537,9 +538,10 @@ theorem argument_at {c : Ctx Ty} {val : Valuation} {entry : Store} {rt : Store �
 
 theorem flatMap_take_le {α β : Type} (f : α → List β) (xs : List α) (i : Nat) :
     ((xs.take i).flatMap f).length ≤ (xs.flatMap f).length := by
-  conv_rhs => rw [← List.take_append_drop i xs]
-  rw [List.flatMap_append, List.length_append]
-  exact Nat.le_add_right _ _
+  have h : ((xs.take i ++ xs.drop i).flatMap f).length = (xs.flatMap f).length := by
+    rw [List.take_append_drop]
+  rw [List.flatMap_append, List.length_append] at h
+  omega
 
 theorem split_at {α : Type} : ∀ (l : List α) (m : Nat) (h : m < l.length),
     l = l.take m ++ l[m] :: l.drop (m + 1)
@@ -550,6 +552,7 @@ theorem split_at {α : Type} : ∀ (l : List α) (m : Nat) (h : m < l.length),
     rw [List.take_succ_cons, List.drop_succ_cons, List.cons_append]
     exact congrArg (x :: ·) ih
 
+omit [DecidableEq Ty] in
 /-- The events after a node's first self-tail call are scope exits. -/
 theorem tailCallEnds_tail {x : Ev Ty} (hx : x.isTailCall = true) (l : List (Ev Ty)) :
     tailCallEnds (x :: l) = l.all Ev.isScopeExit := by
@@ -557,11 +560,12 @@ theorem tailCallEnds_tail {x : Ev Ty} (hx : x.isTailCall = true) (l : List (Ev T
   rw [List.findIdx?_cons, hx]
   simp
 
+omit [DecidableEq Ty] in
 theorem tailCallEnds_cons {x : Ev Ty} (hx : x.isTailCall = false) (l : List (Ev Ty)) :
     tailCallEnds (x :: l) = tailCallEnds l := by
   unfold tailCallEnds
   rw [List.findIdx?_cons, hx]
-  cases h : List.findIdx? Ev.isTailCall l <;> simp [h]
+  cases h : List.findIdx? Ev.isTailCall l <;> simp
 
 theorem tail_split {e : Ev Ty} {post : List (Ev Ty)} (he : e.isTailCall = true) :
     ∀ (pre : List (Ev Ty)), tailCallEnds (pre ++ e :: post) = true →
@@ -659,6 +663,7 @@ bindings. -/
 def Agree (b : Body Ty) (act : ActId) (s u : Store) : Prop :=
   ∀ R, (∀ y, Written b y → R ≠ .binding act y) → s.root? R = u.root? R
 
+omit [DecidableEq Ty] in
 theorem Agree.symm {b : Body Ty} {act : ActId} {s u : Store} (h : Agree b act s u) : Agree b act u s :=
   fun R hR => (h R hR).symm
 
@@ -689,6 +694,7 @@ theorem argsFrom_split (c : Ctx Ty) : ∀ (xs : List (Arg Ty)) (y : Arg Ty) (ys 
     | ref p =>
       rw [List.nil_append, RowEditEvents.argsFrom_ref] at h
       have none := (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c ys _ _ h)).2
+      show formationRejection c s p = none
       cases hf : formationRejection c s p with
       | none => rfl
       | some r => simp [hf] at none
@@ -819,7 +825,7 @@ theorem entry_not_written (d : RowRun C P Ty) (z : String) : ¬ Written d.b (ent
     cases machine
   · exact entry_ne_argument z j hj
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 theorem isRef_decl {b : Body Ty} {r : String} (h : b.isRef r = true) : ∃ t, b.decl? r = some (t, .ref) := by
   unfold Body.isRef at h
   cases hd : b.decl? r with
@@ -894,7 +900,7 @@ theorem ref_arg {tc : TypeCells Ty} {b cb : Body Ty} {args : List (Arg Ty)}
     have := (List.getElem?_eq_some_iff.mp hp).1
     omega
   have one := List.all_eq_true.mp h.2 i (List.mem_range.mpr lt)
-  simp only [Nat.add_zero, hp] at one
+  simp only [hp] at one
   cases ha : args[i]? with
   | none => rw [ha] at one; simp at one
   | some arg =>
@@ -1009,7 +1015,8 @@ theorem call_access (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat}
               (formationStore d.m.store x.before d.f.act q.root) d.f.act (boundSoFar d.f.act x.prior)
             have walk := (resolve_split _ d.context _ _ _ q).symm.trans resolved
             rw [written, start] at walk
-            have inside := fold_under (R := .binding d.f.act y) q.steps _ sel rfl nd walk
+            have inside := fold_under (R := .binding d.f.act y) q.steps (.one (Place.binding d.f.act y)) sel
+              rfl nd walk
             exact ⟨y, .inl (RowEditEvents.isOwn_decl own), under_places inside placed⟩
   · obtain ⟨j, _, hj⟩ := List.mem_map.mp tmp
     rw [← hj] at locs
@@ -1147,8 +1154,12 @@ theorem lookup_names {f : RefCapture Ty → Option Sel} :
     by_cases hb : r = b.name
     · subst hb
       exact List.mem_cons_self
-    · have rest : (bs.map fun b => (b.name, f b)).lookup r = some o := by
-        simpa [List.lookup, hb] using h
+    · have ne : (r == b.name) = false := by
+        cases h' : (r == b.name)
+        · rfl
+        · exact absurd (beq_iff_eq.mp h') hb
+      have rest : (bs.map fun b => (b.name, f b)).lookup r = some o := by
+        simpa [List.lookup, ne] using h
       exact List.mem_cons_of_mem _ (lookup_names bs r o rest)
 
 theorem capture_names (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat → Option Store) :
@@ -1160,7 +1171,7 @@ theorem capture_names (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat
     rcases capture_names c val act before es (captureEvent c val act before s e) r h with h | h
     · have step : (captureEvent c val act before s e).rev.map RefCapture.name =
           e.boundRefs.reverse ++ s.rev.map RefCapture.name := by
-        simp [captureEvent, List.map_reverse]
+        simp [captureEvent, List.map_reverse, Function.comp_def]
       rw [step, List.mem_append, List.mem_reverse] at h
       rcases h with h | h
       · exact .inr (List.mem_flatMap.mpr ⟨e, List.mem_cons_self, h⟩)
@@ -1240,8 +1251,7 @@ theorem start_now (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} 
           rw [lookupEq, hl] at newest
           rcases newest with bad | good
           · cases bad
-          · rw [hsr]
-            simp only [Option.bind_some, hz]
+          · simp only [Option.bind_some, hz]
             exact Option.some.inj good
   | none =>
     dsimp only
