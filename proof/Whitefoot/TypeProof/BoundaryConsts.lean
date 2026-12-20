@@ -7,9 +7,10 @@ import Whitefoot.TypeProof.ConstSources
 
 Under MOD-15 a defined function's interface declaration, which callers
 read, asks no failed const question at a literal vector at which its
-definition asks none (`BoundaryConstsQuiet`). The proof locates the two
-declarations, relates the names and tokens their headers write, and walks
-their const slots side by side. -/
+definition asks none (`BoundaryConstsQuiet`). This file locates the two
+declarations (`boundaryPair`) and derives the statement from two of the
+pair, the cover of its local questions' slots and its group part
+(`boundaryConstsQuiet_of`), which #1607 proves. -/
 
 namespace Kernel
 namespace L3
