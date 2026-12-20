@@ -125,6 +125,39 @@ open BundleSelection
 #guard requests BundleSelection.direct rootMod == [⟨x.pkg, ["base"]⟩, x]
 #guard (input BundleSelection.direct rootMod).graphs == BundleSelection.direct.graphs
 
+private def libraryEntry := entryOf "run" ["x", "f"] true
+
+-- Use the host graph as the main graph so its binding of "other"
+-- reaches the package that declares x.f, separate from the std root.
+private def boundWithEntries : Program :=
+  let p := BundleSelection.unbound
+  let app := { p.graphAt [] with entries := [entryOf "app" ["main"] false] }
+  let lib := { p.graphAt hostModule.pkg with entries := [libraryEntry] }
+  { p with main := .graph [], stdRoot := BundleSelection.direct.stdRoot,
+    host := { p.host with files := rootIface :: stdBundleFile :: p.host.files },
+    graphs := [([], app), (hostModule.pkg, lib)], records := (rootIface, {}) :: p.records }
+
+#guard match boundUnit boundWithEntries with
+  | .ok u => u.walk.bound [] "other" == some hostModule.pkg && u.modules == [rootMod, hostModule]
+  | _ => false
+
+#guard
+  let p := boundWithEntries
+  let q := input p rootMod
+  (p.graphAt []).entries == [entryOf "app" ["main"] false] &&
+    (q.graphAt []).entries == [] && (q.graphAt hostModule.pkg).entries == [libraryEntry] &&
+    q.graphs == [([], { p.graphAt [] with entries := [] }), (hostModule.pkg, p.graphAt hostModule.pkg)]
+
+private def bundleWithEntry : Program :=
+  let p := BundleSelection.direct
+  { p with graphs := [(p.stdRoot, { p.graphAt p.stdRoot with entries := [libraryEntry] })] }
+
+#guard bundleWithEntry.unitModules == BundleSelection.expected
+#guard
+  let p := bundleWithEntry
+  let q := input p rootMod
+  (q.graphAt p.stdRoot).entries == [libraryEntry] && q.graphs == p.graphs
+
 private def nextSite : Site := ⟨x.interfaceFile, 25, 36⟩
 
 private def withLoop (p : Program) : Program :=
