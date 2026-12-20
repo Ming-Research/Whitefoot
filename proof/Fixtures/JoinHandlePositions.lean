@@ -728,6 +728,8 @@ theorem replayed :
   acts := acts_without (by decide +kernel)
   dropped := no_bindings (by decide +kernel)
   isolated := only_first_under (by decide +kernel)
+  observed := fun _ _ hp _ _ _ _ =>
+    PlaceFrame.agrees_observe (agree_except (x := (childId, 0)) (by decide +kernel) hp)
   counts := counts_split (by decide +kernel)
   targets := fun i cl hcl => by simp [site] at hcl
   other := by

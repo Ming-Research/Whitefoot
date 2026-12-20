@@ -12,7 +12,8 @@ possibly empty, for each step of the child's execution, and reads every
 clause of the return at that path's one endpoint. The frozen roots of older
 objects take `frozenRootKept`. The return also keeps, for frozen values and
 words, the storage relation of that endpoint, which the comparison of
-objects after the last child reads (#1162).
+objects after the last child reads (#1162), and the observation of each
+ordinary place the child leaves uncovered (#1164).
 -/
 
 namespace Kernel
@@ -56,6 +57,7 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry) (access : MemberReplayAc
       acts := returned.acts
       dropped := returned.dropped
       isolated := isolated
+      observed := final.storage.observed
       counts := final.counts
       targets := targets
       other := other
