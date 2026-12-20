@@ -199,6 +199,12 @@ structure Lookups (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
       (inventoryScope pr l3 p n d.name (· == .func)).map (fun s => (s.m, s.f, s.d))) ∧
     ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
       lookup (NameScope.of pr l3 q n f d) u = lookup (NameScope.of pr l3 p n f d) u
+  /-- A covered lookup finds only declarations of the modules whose
+  nominals the restricted inventory holds. Two packages' modules can share
+  an interface record, so this follows from the requests, not the records. -/
+  reached : ∀ n f d, retained p m n f d → ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
+    ∀ k name d' c, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) →
+    k = m ∨ k ∈ (read p m).interfaces
 
 def argumentsAgree (a b : NameScope) (pt : Point) (s : Modules.Site) (xs : List Modules.TyW) : Prop :=
   expandArgs a pt s xs = expandArgs b pt s xs ∧
