@@ -447,28 +447,8 @@ private theorem pairedPut {a b a' b' : Store} {p q : Place} {x : Option Held}
 /-- Starting at a common value, every further lookup follows the same path. -/
 private theorem below {a b : Store} {r : Root} {l : Path}
     (same : a.get? ⟨r, l⟩ = b.get? ⟨r, l⟩) (d : Path) :
-    a.get? ⟨r, l ++ d⟩ = b.get? ⟨r, l ++ d⟩ := by
-  cases l with
-  | nil =>
-    rw [Store.get?_root, Store.get?_root] at same
-    simp only [Store.get?, same]
-  | cons i l =>
-    have walk (s : Store) :
-        s.get? ⟨r, (i :: l) ++ d⟩ =
-          (s.get? ⟨r, i :: l⟩).bind (fun h => match h with
-            | .owned v => (v.at? d).map Held.owned
-            | _ => none) := by
-      cases h : s.root? r with
-      | none => simp [Store.get?, h]
-      | some x =>
-        cases x with
-        | owned v =>
-          simp only [Store.get?, h]
-          change (v.at? ((i :: l) ++ d)).map Held.owned = _
-          rw [rel_at?_append]
-          cases v.at? (i :: l) <;> rfl
-        | ref | range => simp [Store.get?, h]
-    rw [walk, walk b, same]
+    a.get? ⟨r, l ++ d⟩ = b.get? ⟨r, l ++ d⟩ :=
+  PlaceFrame.get?_below same d
 
 /-- If the parent holds an aggregate, its path's prefixes are occupied.
 The final slot need not hold a value. -/
@@ -523,14 +503,16 @@ private theorem pairedExists {a b a' b' : Store} {p q : Place} {x : Option Held}
   exact slotExists root value (of_decide_eq_true last)
 
 private def Compared (a b : Store) (q : Place) : Prop :=
-  a.get? q = b.get? q ∧ (a.placeExists q = true → b.placeExists q = true)
+  a.get? q = b.get? q ∧ (a.placeExists q = true ↔ b.placeExists q = true)
 
-private theorem Compared.put {a b a' b' : Store} {acc : Access} {hs : List ObjId}
+private theorem Compared.put {a b a' b' : Store} {acc : Access} {hs hs' : List ObjId}
     {x : Option Held} {q : Place} (same : Compared a b q)
     (left : a.put acc.place x = some a') (right : b.put acc.place x = some b')
-    (valid : acc.defined b hs = true) : Compared a' b' q :=
+    (validA : acc.defined a hs' = true) (valid : acc.defined b hs = true) : Compared a' b' q :=
   ⟨pairedPut left right same.1,
-    pairedExists left right (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1 same.2⟩
+    pairedExists left right (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1 same.2.mp,
+    pairedExists right left (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp validA).1).1
+      same.2.mpr⟩
 
 private def SameOperands (events : List RowEvent) (a b : Store) : Prop :=
   ∀ access ∈ RowEvent.accesses events, a.get? access.place = b.get? access.place
@@ -576,24 +558,24 @@ private theorem rowControl {r : StrandReach} {row : Row P} {a b a' b' : Store}
   | consume p k mark ih =>
     rw [execRow] at left right
     split at left <;> try contradiction
-    rename_i v t _ hv put
+    rename_i v t validA hv put
     split at right <;> try contradiction
     rename_i w u valid hw put'
     cases same.read hv hw right
     obtain ⟨eq, keep⟩ := ih _ left right (same.put put put')
-    exact ⟨eq, fun q h => keep q (h.put put put' valid)⟩
+    exact ⟨eq, fun q h => keep q (h.put put put' validA valid)⟩
   | write p v next ih =>
     rw [execRow] at left right
     split at left <;> try contradiction
-    rename_i t _ put
+    rename_i t validA put
     split at right <;> try contradiction
     rename_i u valid put'
     obtain ⟨eq, keep⟩ := ih left right (same.put put put')
-    exact ⟨eq, fun q h => keep q (h.put put put' valid)⟩
+    exact ⟨eq, fun q h => keep q (h.put put put' validA valid)⟩
   | claim p update k ih =>
     rw [execRow] at left right
     split at left <;> try contradiction
-    rename_i v _ hv
+    rename_i v validA hv
     split at right <;> try contradiction
     rename_i w valid hw
     split at right
@@ -609,7 +591,7 @@ private theorem rowControl {r : StrandReach} {row : Row P} {a b a' b' : Store}
       split at left <;> try contradiction
       rename_i t put
       obtain ⟨eq, keep⟩ := ih _ left right (same.put put put')
-      exact ⟨eq, fun q h => keep q (h.put put put' valid)⟩
+      exact ⟨eq, fun q h => keep q (h.put put put' validA valid)⟩
 
 private theorem putActs {a b : Store} {p : Place} {x : Option Held}
     (h : a.put p x = some b) : b.acts = a.acts := by
@@ -2133,8 +2115,8 @@ theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
       have ha : b.entries[j]? = some b.entries[j] := List.getElem?_eq_some_iff.mpr ⟨hj, rfl⟩
       rw [names]
       exact List.mem_iff_getElem?.mpr ⟨j, columnAt (childId b.frame.origin) d ha⟩
-    have atRow := compare p ⟨prior.2 p (ov_covers_refl _), fun h => prior.1.symm.trans h⟩
-    exact ⟨atRow.1.trans (agree.2 p (ov_covers_refl _)), agree.1.symm.trans (atRow.2 live)⟩
+    have atRow := compare p ⟨prior.2 p (ov_covers_refl _), by rw [prior.1]⟩
+    exact ⟨atRow.1.trans (agree.2 p (ov_covers_refl _)), agree.1.symm.trans (atRow.2.mp live)⟩
   refine ⟨by rw [names, columnSize], by rw [names]; exact distinct .., ?_, ?_⟩
   · refine ⟨_, additions, fs, frames, parent, rfl, reach, solo.mode, solo.empty, solo.active,
       ?_, ?_⟩
@@ -2153,6 +2135,50 @@ theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
     exact ⟨(lv name plain).trans (rv name plain).symm, rv name plain⟩
   · intro o p
     rw [left.counts, right.counts, counts o p]
+
+/-- Away from the child bindings, the post-row store of the actual launch
+agrees with the isolated launch wherever the stores before the two launches
+agree: the rows run alike and only the child bindings are installed after. -/
+theorem launchAgrees (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (facts : MemberFacts c env J V den T m)
+    (wait : MemberWaiting c env m y key st b ids n)
+    (pos : MemberPosition c env b.before y key b.starter start n) :
+    ∃ after, stepBy c env.solo n y = some after ∧
+      ∀ p : Place, (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) →
+        PlaceAgrees b.before.store n.store p → PlaceAgrees b.store after.store p := by
+  obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ := wait.launch
+  have before := restrict C P Q c env J V den T m facts b.before
+    ⟨reached, .step _ _ _ (.strand _) step suffix⟩
+  obtain ⟨_, _, raw⟩ := stepBy_next step
+  obtain ⟨live, ⟨x, hx, active⟩, room⟩ := stepStrand_next_shape raw
+  have eq : x = b.starter := Option.some.inj (hx.symm.trans lookup)
+  subst x
+  have run : Running c env b.before b.starter b.frame fs b.store events
+      (.overlap b.entries b.cells b.next) :=
+    ⟨live, lookup, active, room, empty, mode, frames, row⟩
+  obtain ⟨_, v, _, after, valid, id, _, solo, move, compare⟩ := common places before pos run
+  have ok := (path (initial c) reached).1
+  obtain ⟨_, names, _⟩ := takenLaunch ok run choice step
+    (by rw [pos.id]; exact wait.same) wait.waiting
+  obtain ⟨_, _, kept⟩ := orderedLaunch (n := after) valid solo (by rw [id, pos.id]; exact move)
+  have thread := ok.strands _ (List.mem_of_find?_eq_some lookup)
+  have pre := (thread.2 b.frame (by rw [frames]; simp)).2
+  have same : b.before.counts b.frame.origin = n.counts b.frame.origin :=
+    pos.counts _ (by rw [← pos.id]; exact pre)
+  let d := (b.before.counts b.frame.origin).started
+  refine ⟨after, move, fun p away prior => ?_⟩
+  have agree : PlaceAgrees v after.store p := by
+    apply kept
+    intro j hj name
+    rw [← same]
+    refine away _ ?_ name
+    have ha : b.entries[j]? = some b.entries[j] := List.getElem?_eq_some_iff.mpr ⟨hj, rfl⟩
+    rw [names]
+    exact List.mem_iff_getElem?.mpr ⟨j, columnAt (childId b.frame.origin) d ha⟩
+  have each : ∀ q, p.covers q = true → Compared b.store v q := fun q hq =>
+    compare q ⟨prior.2 q hq, by rw [(PlaceFrame.agrees_below prior hq).1]⟩
+  exact PlaceFrame.chain ⟨Bool.eq_iff_iff.mpr (each p (ov_covers_refl _)).2,
+    fun q hq => (each q hq).1⟩ agree
 
 /-- The isolated launch keeps the starter's member flag and the binding its
 result goes to. -/
