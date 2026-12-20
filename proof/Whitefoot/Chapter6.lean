@@ -612,7 +612,7 @@ def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
 
 /-- A signature locates each rejected form in the written token
 stream. Raw function arguments have their own pass, so skip their items. -/
-private def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
+def signatureType8Faults (sc : NameScope) (inv : Inventory) (root : Nat) (parent : Site)
     (position : Option String) (w : TyW) : List Rejection :=
   match elabTy sc none parent w with
   | .error _ => []
@@ -642,14 +642,31 @@ where
 
 /-- Each raw function has a list in rawTokens order, even when nested.
 Accumulate each list and the other const type reports in reverse. -/
-private structure ConstType8 where
+structure ConstType8 where
   raw : Array (List Rejection) := #[]
   types : List Rejection := []
+
+/-- A fault belongs to the innermost active raw function, if any. -/
+def ConstType8.record (seen : ConstType8) (active : List (Nat × Nat × Site))
+    (fault : Option Rejection) : ConstType8 :=
+  match fault, active with
+  | none, _ => seen
+  | some r, [] => { seen with types := r :: seen.types }
+  | some r, (_, i, _) :: _ => { seen with raw := seen.raw.modify i (r :: ·) }
+
+/-- Only the outermost type has to consume the entire remaining stream. -/
+def constType8At (sc : NameScope) (inv : Inventory) (tok : Nat) (site : Site)
+    (w : TyW) : Option Rejection :=
+  match elabArgs sc none site false 1 w with
+  | .ok ([.ty t], tail) =>
+    if tok == 0 && !tail.isEmpty then none
+    else type8Fault inv (if tok == 0 then "const parameter" else "type argument") site t
+  | _ => none
 
 /-- A const parameter's children can survive a missing sibling or a
 projection that drops arguments. Read one prefix at each token, with
 the innermost raw function span as the fallback until its list ends. -/
-private def constType8Faults (sc : NameScope) (inv : Inventory) (root rawStart : Nat) (w : TyW)
+def constType8Faults (sc : NameScope) (inv : Inventory) (root rawStart : Nat) (w : TyW)
     (acc : ConstType8) : ConstType8 :=
   visit 0 [] acc w
 where
@@ -667,16 +684,7 @@ where
         visit (tok + 1) ((stop, i, site) :: active) { seen with raw := seen.raw.push [] } rest
       | _ =>
         let site := (sc.d.sitesAt root tok parent).argument
-        let fault := match elabArgs sc none site false 1 (head :: rest) with
-          | .ok ([.ty t], tail) =>
-            if tok == 0 && !tail.isEmpty then none
-            else type8Fault inv (if tok == 0 then "const parameter" else "type argument") site t
-          | _ => none
-        let next := match fault, active with
-          | none, _ => seen
-          | some r, [] => { seen with types := r :: seen.types }
-          | some r, (_, i, _) :: _ => { seen with raw := seen.raw.modify i (r :: ·) }
-        visit (tok + 1) active next rest
+        visit (tok + 1) active (seen.record active (constType8At sc inv tok site (head :: rest))) rest
 
 -- spec TYPE-8 acc21b2701511f6b
 -- spec TYPE-8 7a5b27870c590870
