@@ -17,9 +17,17 @@ HASHES
 for archive in measurement.zip measurement-details.zip; do
   python3 -I -B -m zipfile -e "$archive" "$dest/download"
 done
-# Negative control on the delivered slice. Retain both leaf sites, the
-# key inventory and every row count. Only change the call in main.
+read_expansion_download() {
+  python3 -I -B "$input/evidence.py" check-download "$dest/download" "$run" \
+    4fa0358637bf53aa952273983f44fec66630fa46 730ac6c44e341462e82e1a74bf98ec97fc8da688 \
+    1 6 expansion-probe
+}
+read_expansion_download
+# Negative control on a scratch copy of this slice. Retain both leaf
+# sites, the key inventory and every row count. Only change main's call.
 sed -i 's/\["call",56,"main","fork",2,0\]/["call",56,"main","leaf",2,1]/' "$dest/download/expansion-candidate.jsonl"
-python3 -I -B "$input/evidence.py" check-download "$dest/download" "$run" \
-  4fa0358637bf53aa952273983f44fec66630fa46 730ac6c44e341462e82e1a74bf98ec97fc8da688 \
-  1 6 expansion-probe
+if read_expansion_download 2>"$dest/error"; then
+  echo "accepted a replacement for the main to fork request" >&2
+  exit 1
+fi
+grep -F "request: missing (56, 'main', 'fork', 2, 0)" "$dest/error"

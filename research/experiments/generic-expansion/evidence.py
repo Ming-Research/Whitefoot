@@ -1559,6 +1559,40 @@ def check_products(name, program):
     check_reading(measured["times_ns"], ("check", "lower", "emit"))
 
 
+def check_lookups(name, reading):
+    # Check the combinations written in the clients independently of both
+    # walks. A change in an actual or capacity must survive the group expansion.
+    terms = {i: node for i, *node in reading["nodes"]}
+    names = {decl: target for _, decl, target, _ in reading["keys"]}
+    def actual(i):
+        tag, decl = terms[i]
+        expect("lookup function", tag, "function")
+        return names[decl]
+
+    combinations = []
+    for _, _, target, args in reading["keys"]:
+        if target != "hash_map_lookup":
+            continue
+        _, _, hash_fn, equal, _, _, _, visitor, ceiling = args
+        kind, ty, capacity = terms[ceiling]
+        expect("lookup ceiling", (kind, ty), ("value", "Integer(U64)"))
+        combinations.append((actual(hash_fn), actual(equal), actual(visitor), capacity))
+    if name == "hash-map":
+        expected = [
+            (f"hash_map_test_{h}_hash", f"hash_map_test_{eq}_equal", f"hash_map_test_{v}_read", n)
+            for h, eq, v, n in [
+                ("scalar", "scalar", "scalar", 8), ("last", "scalar", "scalar", 8),
+                ("identity", "scalar", "scalar", 64), ("identity", "scalar", "scalar", 48),
+                ("identity", "scalar", "scalar", 2097152), ("cycle", "scalar", "scalar", 3),
+                ("owned", "owned", "owned_shrink", 64), ("owned", "owned", "owned", 2),
+                ("unit", "unit", "unit", 3),
+            ]
+        ]
+    else:
+        expected = [("record_id_hash", "record_id_equal", "record_read_handle", n) for n in (0, 2, 8)]
+    expect(name + " lookup combinations", sorted(combinations), sorted(expected))
+
+
 def check_workloads(directory, programs):
     rewrites = rewrite_inputs()
     same_members("programs", set(programs), set(BUNDLES) | set(ENTRIES) | set(rewrites))
@@ -1618,6 +1652,8 @@ def check_workloads(directory, programs):
                     pooled = units[0]["phases"][phase]["walks"]["C(1)"]
                     expect(name + " pooled " + phase, pooled["outcome"],
                            "excess" if name == "window" else "complete")
+        if name in ("indexed-membership", "trace-closed", "stores-closed", "hash-map"):
+            check_lookups(name, units[0]["phases"]["concrete"])
         if name == "indexed-membership":
             reading = concrete_unit(units, "indexed-store.wf")["phases"]["concrete"]
             lookups = {site for kind, site, _, callee, *_ in reading["edges"]
@@ -1633,6 +1669,8 @@ def verify_slice(directory, identity, *, downloaded):
     check_pilot(records, downloaded)
     if identity["piece"] == PROBE and downloaded:
         probe = records["candidate", "pilot"]["probe"]
+        for reading in probe["phases"].values():
+            check_panel(reading)
         check_early(probe["early"])
         controls = list(fixture_controls(fixture_traces(directory, probe["fixtures"])))
         expect("fixture controls", probe["fixture_controls"], controls)
