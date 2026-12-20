@@ -1,3 +1,7 @@
+"""Time how long a scope still reads as populated after its process exits.
+
+usage: python3 -I -B probe.py SECONDS  (Linux, systemd user manager)
+"""
 import collections, errno, os, select, subprocess, sys, tempfile, time, uuid
 
 PAYLOAD = "import sys;open(sys.argv[1]).read(1)"

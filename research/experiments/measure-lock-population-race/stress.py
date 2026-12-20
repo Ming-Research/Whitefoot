@@ -1,6 +1,6 @@
 """Drive a guard's `run` on `true` in a loop and count what its drain check absorbed.
 
-usage: tmp-measure-lock-stress.py GUARD_FILE SECONDS
+usage: python3 -I -B stress.py GUARD_FILE SECONDS 2>/dev/null
 """
 import importlib.util
 import os
