@@ -394,6 +394,7 @@ struct Former<'env> {
     defines: Vec<NodeId>,
     /// Whether a range clause's guard or conclusion is being formed.
     in_range_relation: bool,
+    range_reads: Vec<Read>,
     /// The variants the range relation being formed requires and excludes:
     /// each payload selection it writes, and a guard's variant atom.
     variants: Variants,
@@ -411,6 +412,7 @@ impl<'env> Former<'env> {
             domain: env.domain_side(),
             defines: Vec::new(),
             in_range_relation: false,
+            range_reads: Vec::new(),
             variants: Variants::default(),
             binder: env.binder(),
             binder_read: false,
@@ -690,15 +692,19 @@ impl Former<'_> {
             .map_err(|_| Failure::malformed(clause))?;
         let mut guards = Vec::new();
         let mut conclusions = Vec::new();
+        let mut guard_reads = Vec::new();
+        let mut conclusion_reads = Vec::new();
         let mut guarded = Variants::default();
         let mut concluded = Vec::new();
         for relation in self.tree().children_with(clause, Production::RangeRelation)? {
             let is_guard = self.tree().byte_range(relation)?.0 < colon_start;
             let (formed, variants) = self.range_relation(relation, is_guard)?;
             if is_guard {
+                guard_reads.append(&mut self.range_reads);
                 guards.extend(formed);
                 guarded.extend(variants);
             } else {
+                conclusion_reads.extend(std::iter::repeat_n(std::mem::take(&mut self.range_reads), formed.len()));
                 conclusions.extend(formed);
                 concluded.push((relation, variants));
             }
@@ -718,6 +724,8 @@ impl Former<'_> {
             binders,
             guards,
             conclusions,
+            guard_reads,
+            conclusion_reads,
         })
     }
 
@@ -1442,6 +1450,9 @@ impl Former<'_> {
                 }
                 (StepForm::Element(element), Some(offset)) => {
                     read.steps.push(Step::Index(offset));
+                    if self.in_range_relation {
+                        self.range_reads.push(read.clone());
+                    }
                     selected = element;
                 }
                 (StepForm::Pages(element), None) => {
@@ -1471,6 +1482,9 @@ impl Former<'_> {
                         self.variants.require(read.clone(), variant);
                     }
                     read.steps.push(Step::Payload { variant, field });
+                    if self.in_range_relation {
+                        self.range_reads.push(read.clone());
+                    }
                     selected = Selected::Value(ty);
                 }
                 (StepForm::Measure { measure, consumed }, None) => {

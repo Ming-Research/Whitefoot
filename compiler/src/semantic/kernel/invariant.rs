@@ -242,11 +242,12 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Result<Formed
             binders: path_binders.collect(),
             guards: Vec::new(),
             conclusions: vec![relation],
+            guard_reads: Vec::new(),
+            conclusion_reads: vec![Vec::new()],
         },
         Formed::Forall(own) => RangeClause {
             binders: path_binders.chain(own.binders).collect(),
-            guards: own.guards,
-            conclusions: own.conclusions,
+            ..own
         },
     })))
 }

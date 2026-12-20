@@ -832,6 +832,9 @@ pub(crate) fn clause_roots(
         linear_reads(start, &mut reads);
         linear_reads(end, &mut reads);
     }
+    for read in clause.guard_reads.iter().chain(clause.conclusion_reads.iter().flatten()) {
+        read_reads(read, &mut reads);
+    }
     for relation in clause.guards.iter().chain(&clause.conclusions) {
         let mut keys = Vec::new();
         relation_keys(relation, &mut keys);

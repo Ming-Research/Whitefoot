@@ -58,6 +58,10 @@ pub(crate) struct RangeClause<K> {
     pub(crate) binders: Vec<(Linear<K>, Linear<K>)>,
     pub(crate) guards: Vec<Relation<K>>,
     pub(crate) conclusions: Vec<Relation<K>>,
+    /// [REL-4] A comparison may lose a subscript or payload selection
+    /// when like terms cancel. Its definedness still uses that read.
+    pub(crate) guard_reads: Vec<K>,
+    pub(crate) conclusion_reads: Vec<Vec<K>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -378,6 +382,10 @@ fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Result<Relation<K>, 
     })))
 }
 
+fn mapped_reads<K, L>(reads: &[K], map: &mut impl FnMut(&K) -> Linear<L>) -> Vec<L> {
+    reads.iter().flat_map(|key| map(key).terms).map(|(key, _)| key).collect()
+}
+
 impl<K: Ord + Clone> Formed<K> {
     /// The formed relation over other keys, as [`Relation::map_keys`] maps
     /// each relation and [`Linear::map_keys`] each bound.
@@ -398,6 +406,8 @@ impl<K: Ord + Clone> Formed<K> {
                     .iter()
                     .map(|guard| guard.map_keys(map))
                     .collect::<Result<_, _>>()?,
+                guard_reads: mapped_reads(&clause.guard_reads, map),
+                conclusion_reads: clause.conclusion_reads.iter().map(|reads| mapped_reads(reads, map)).collect(),
                 conclusions: clause
                     .conclusions
                     .iter()

@@ -150,6 +150,9 @@ impl Former<'_, '_> {
         // The reads of the ranges and the guards are owed by every
         // conclusion.
         let mut shared = Vec::new();
+        for read in &clause.guard_reads {
+            read_reads(read, &mut shared);
+        }
         for (lower, upper) in &clause.binders {
             linear_reads(lower, &mut shared);
             linear_reads(upper, &mut shared);
@@ -158,12 +161,15 @@ impl Former<'_, '_> {
             relation_reads(guard, &mut shared);
         }
         let mut conclusions = Vec::new();
-        for conclusion in &clause.conclusions {
+        for (index, conclusion) in clause.conclusions.iter().enumerate() {
             let Some(literals) = self.literals(at, roots, conclusion, true)? else {
                 return Ok(None);
             };
             let mut reads = shared.clone();
             relation_reads(conclusion, &mut reads);
+            for read in &clause.conclusion_reads[index] {
+                read_reads(read, &mut reads);
+            }
             let Some(defined) = self.defined(at, roots, &reads)? else {
                 return Ok(None);
             };

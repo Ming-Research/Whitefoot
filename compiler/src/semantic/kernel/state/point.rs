@@ -123,7 +123,7 @@ impl State<'_> {
         let mut subscripts = Vec::new();
         for step in &read.steps {
             if let ReadStep::Index(offset) = step {
-                let Some(index) = self.linear_value(point, offset)? else {
+                let Some(index) = self.clause_linear(point, &Vec::new(), &[], offset)? else {
                     return Ok(None);
                 };
                 subscripts.push(index);

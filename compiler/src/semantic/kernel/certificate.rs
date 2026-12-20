@@ -463,7 +463,9 @@ fn step_not_derived(state: &State<'_>, step: &Step, judgment: &Judged) -> Prf1 {
             },
         ),
     };
-    let mut residual = if judgment.residual.is_empty() {
+    // A range instance is one claim, with no relation over ValueIds
+    // to carry as a residual. Retain the step that states it [DIAG-1].
+    let mut residual = if judgment.residual.is_empty() && !matches!(step.premise, Premise::Named(_)) {
         Vec::new()
     } else {
         vec![step.spelling.clone()]
@@ -620,6 +622,7 @@ fn binder_roots(found: &Formed<Read>, first: ValueId) -> ClauseRoots {
             for (lower, upper) in &clause.binders {
                 reads.extend(lower.terms.iter().chain(&upper.terms).map(|(read, _)| read.clone()));
             }
+            reads.extend(clause.guard_reads.iter().chain(clause.conclusion_reads.iter().flatten()).cloned());
             for relation in clause.guards.iter().chain(&clause.conclusions) {
                 relation_keys(relation, &mut reads);
             }
