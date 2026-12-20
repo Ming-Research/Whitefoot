@@ -388,24 +388,6 @@ arguments all expand (Formed). -/
 def Regular (inv : Inventory) : Prop :=
   Declarations inv ∧ ∃ pr l3 p, inv = Inventory.ofProgram pr l3 p ∧ Formed pr l3 p ∧ PassesFN6 pr l3 p
 
-/-- Retain the ordinal in allFields. Two variants may use the same
-field spelling. The ordinal also indexes the source fields in that order. -/
-structure LayoutStep where
-  owner : Ty
-  index : Nat
-  child : Ty
-
-def LayoutTrace (inv : Inventory) (start : Ty) : List LayoutStep → Ty → Prop
-  | [], t => start = t
-  | s :: ss, t =>
-    s.owner = start ∧ (∃ name, (layoutFieldSteps inv start)[s.index]? = some (s.child, name)) ∧
-    LayoutTrace inv s.child ss t
-
-def cycleNames (steps : List LayoutStep) : List String :=
-  steps.filterMap fun s => match s.owner with
-    | .named id _ _ => some id.text
-    | _ => none
-
 def NamesNominal (sc : NameScope) (f : Modules.FieldView) (id : DeclId) : Prop :=
   ∃ q k, Modules.WTok.name q k ∈ f.ty ∧
     match lookup sc (typeNameUse q none f.site) with
@@ -425,14 +407,42 @@ def CycleField (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     ∃ s ∈ steps, ∃ id ts cs, s.owner = .named id ts cs ∧
       NamesNominal (NameScope.of pr l3 p m file d) f id
 
-def CycleReport (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
-    (unit : Modules.BoundUnit) (m : Modules.ModId) (t : Ty) (r : Modules.Rejection) : Prop :=
-  let inv := Inventory.ofProgram pr l3 p
-  ∃ u path cycle file f, LayoutTrace inv t path u ∧ cycle ≠ [] ∧ LayoutTrace inv u cycle u ∧
-    CycleField pr l3 p cycle m file f ∧
+/-- The field and payload refer to the same returning segment. -/
+def CycleDiagnostic (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (unit : Modules.BoundUnit) (m : Modules.ModId) (cycle : List LayoutStep) (r : Modules.Rejection) : Prop :=
+  ∃ file f, CycleField pr l3 p cycle m file f ∧
     (∀ n other g, CycleField pr l3 p cycle n other g →
       unit.ordinal file < unit.ordinal other ∨
       (unit.ordinal file = unit.ordinal other ∧ f.site.start ≤ g.site.start)) ∧
-    r = condRej "TYPE-2" 4 f.site (cycleNames cycle)
+    r.repair.isSome = true ∧
+    { r with repair := none } = condRej "TYPE-2" 4 f.site (cycleNames cycle)
+
+def CycleReport (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (unit : Modules.BoundUnit) (m : Modules.ModId) (t : Ty) (r : Modules.Rejection) : Prop :=
+  let inv := Inventory.ofProgram pr l3 p
+  ∃ u path cycle, LayoutTrace inv t path u ∧ cycle ≠ [] ∧ LayoutTrace inv u cycle u ∧
+    CycleDiagnostic pr l3 p unit m cycle r
+
+/-- The stored path lists the predecessors of the destination in reverse
+order, starting with its immediate predecessor. -/
+def DependencyBack (inv : Inventory) (x : DeclId) : List DeclId → DeclId → Prop
+  | [], y => x = y
+  | z :: zs, y => LayoutSearch.Arc inv z y ∧ DependencyBack inv x zs z
+
+/-- The excluded field is reachable and has a non-bare, open argument
+on an application whose written dependencies return to its owner. -/
+def LayoutObstruction (inv : Inventory) (t : Ty) (b : LayoutSearch.Obstruction) : Prop :=
+  Reach (layoutStepTys inv) t b.owner ∧
+  ∃ id ts cs d f x us ds,
+    b.owner = .named id ts cs ∧ inv.find? id = some d ∧ d.allFields[b.index]? = some f ∧
+    LayoutSearch.fieldBlock inv id f = some b.reason ∧
+    b.reason.application = .named x us ds ∧ b.reason.application ∈ f.ty.withArgs ∧
+    b.reason.arg ∈ LayoutSearch.badArgs us ds ∧ DependencyBack inv x b.reason.back id
+
+def ReportedBelow (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (unit : Modules.BoundUnit) (checking : Modules.ModId) (t : Ty) : Prop :=
+  ∃ r ∈ layoutCycleFaults pr l3 p (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
+    checking,
+    ∃ owner, CycleReport pr l3 p unit owner t r
 
 end Kernel.L3

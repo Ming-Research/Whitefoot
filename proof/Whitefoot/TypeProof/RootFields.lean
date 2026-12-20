@@ -718,7 +718,7 @@ theorem field_arg {enc : Encoding} (lr : LookupByRoleOnly) (faithful : EncodingF
   obtain ⟨t, read⟩ := field_elab faithful reports source hd hx hy
   have value : ∀ b e, t ≠ .run b e := by
     rintro b e rfl
-    exact noReferenceStored sc _ typing x hx _ read _ List.mem_cons_self b e (ModuleFields.same_type _)
+    exact noReferenceStored sc _ typing x hx _ read _ List.mem_cons_self b e (same_type _)
   obtain ⟨body, single⟩ := field_single shape read value
     (fun _ _ get => no_group reports hd get)
   have whole := hy
