@@ -9316,6 +9316,18 @@ def slotAtReachedEntry : Lowered :=
     stateRootFaults 0 b { holders := [{ h with invalid := some "moved" }] }])
   [["function 0: r at x"], [], []]
 
+/-- This malformed graph dereferences an owned binding, bypassing the
+normal use of its liveness at formation. The next event makes the root
+live, so neither endpoint exposes the bad intermediate state. -/
+def interiorDeadRoot : Lowered :=
+  { prog := [{ locals := [("x", "u64", .own), ("r", "u64", .ref)],
+               nodes := [nd [.formRef "r" (via "x"), .init "x" (.leaf (lit (u 0)))] []] }] }
+
+#guard !(programFormed cells interiorDeadRoot.pr interiorDeadRoot.prog)
+#eval expectEq "dead root only after the first event, node endpoints" (deadRooted interiorDeadRoot) []
+#eval expectEq "dead root only after the first event, all prefixes" (rootFaults cells interiorDeadRoot)
+  ["function 0: r at x"]
+
 /-! #### An empty slice and a second name for it
 
 A window type has an element type but cannot name the slice, even with no
