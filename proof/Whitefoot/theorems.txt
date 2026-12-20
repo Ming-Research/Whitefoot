@@ -736,7 +736,8 @@ MemberJoinPaths L12 open
 # #1161 ConcurrencyProof/JoinInputs.lean
 MemberJoinInputs L12 open
 # #1162 ConcurrencyProof/JoinObjects.lean composes it from the six statements
-# below (`memberJoinObjects_of`).
+# below (`memberJoinObjects_of`). #1604 marks it proved once #1599 to #1602
+# have proved them.
 MemberJoinObjects L12 open
 # #1599 ConcurrencyProof/ObjectRoots.lean
 ObjectRootSteps L12 open
