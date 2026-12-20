@@ -28,7 +28,7 @@ use whitefoot::{
 
 use super::super::corpus::{self, DiagnosticCoordinate, Expectation, Span, Verdict};
 use super::super::json::{self, Value};
-use super::{failure_verdict, shard};
+use super::failure_verdict;
 
 /// Each active rule id's destinations in the draft: the distinct `new` of its
 /// rows that do not retire, a `keep` row's being the id itself
@@ -418,12 +418,7 @@ fn the_ledger_reaches_its_target_under_the_draft_rules() {
         );
         return;
     }
-    let (shard, shards) = shard();
-    let selected = entries
-        .iter()
-        .skip(shard)
-        .step_by(shards)
-        .collect::<Vec<_>>();
+    let selected = corpus::shard(entries.iter());
     let report = judge(&selected, &map, reach_under_draft);
     for line in report.failures.iter().chain(&report.unsupported) {
         println!("{line}");
