@@ -4281,14 +4281,40 @@ give the complete report lists.
 | parameter type of a function formal's signature, `fn cb(x: G<m>) -> r: unit` | none |
 
 TYPE-5 admits only a primitive type or an ordinary nominal type for a
-type name. The function formal's signature therefore needs a rejection
-that the model does not give. `applicationFaults` accepts an
-interface head whose introduction is in scope, and typing reports a
-failed type elaboration only for the roots in the first two rows. Where
-that elaboration happens was read in the code, not tested. The binder
-item of that application still expands, as `FullArguments.read` shows.
-No premise of the proof gives that expansion, which needs the lookup of
-each binder.
+type name, so the last row needs a rejection. `headerFaults` in
+`Typing.lean` elaborated the types of parameters, results, fields and const
+formals, but not the signature types of function formals or members.
+`applicationFaults` accepts an interface head whose introduction is in
+scope. A binding name heading a signature type was accepted in the same way.
+
+`headerFaults` now also elaborates each of `DeclView.signatureTypeRoots` at
+its root's site. The reports before the change are from
+[`8ba565c28`](https://github.com/Ming-Research/Whitefoot/actions/runs/50579526096).
+The reports after it are guards at
+[`e45270d1c`](https://github.com/Ming-Research/Whitefoot/actions/runs/50580930295).
+`B` is a binding of an interface with no parameters. `P` is an interface
+with one type parameter, introduced as `interface P: P<Y>`.
+
+| Signature type | Before | After |
+| --- | --- | --- |
+| function formal's parameter `G<m>` | none | TYPE-5 condition 1, resolution, at the declaration |
+| function formal's result `G<m>` | none | the same |
+| function formal's parameter `B` | none | TYPE-5 condition 1 naming `binding`, at the declaration |
+| member's parameter `B` | none | TYPE-5 condition 1 naming `binding`, at the member |
+| member's parameter `G<m>`, introduction in the interface's header | FN-3 condition 8 | FN-3 condition 8, and TYPE-5 condition 1 at the member |
+| function formal's or member's parameter `u8` | none | none |
+| function formal's parameter `Box<P<Y>>` | none | none |
+| the declaration's own parameter `B` | TYPE-5 condition 1 | unchanged |
+| the declaration's own parameter `Box<P<Y>>` | none | unchanged |
+
+An interface application written as a type argument still forwards its
+binders (TYPE-6), as the two `Box<P<Y>>` rows show. The model's runs over
+the conformance cases give the same results before and after the change.
+
+Every non-binding root headed by an interface application is now refused,
+by TYPE-5, FN-3 condition 8 or TYPE-6 condition 8. The proof still needs a
+lemma for each of those judgments, saying that such a head makes it
+report.
 
 ## Cost of visiting instances
 
