@@ -1,3 +1,4 @@
+import Whitefoot.StateSourceCode
 import Std.Data.HashMap
 import Fixtures.FragmentRelations
 import Whitefoot.IntervalTheory

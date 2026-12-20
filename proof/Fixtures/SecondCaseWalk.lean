@@ -1,3 +1,4 @@
+import Whitefoot.WalkRealizes
 import Fixtures.SecondCase
 
 /-!
