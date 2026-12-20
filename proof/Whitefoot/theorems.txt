@@ -336,6 +336,11 @@ ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
 # #1554 proves it after #1319 merges.
 BoundaryConstsQuiet L3 open
+# TypeProof/BoundaryConsts.lean: boundaryConstsQuiet_of derives
+# BoundaryConstsQuiet from these two parts of an interface declaration and
+# its definition, the slots of their local questions and their groups (#1554).
+InterfaceSlotsCovered L3 open
+InterfaceGroupsQuiet L3 open
 # The const parameter types of that interface declaration and of the
 # definition, position by position, under MOD-15 (#1552). Like
 # BoundaryConstsQuiet it fails on an introduction naming a binding until
