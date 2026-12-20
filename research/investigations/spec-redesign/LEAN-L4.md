@@ -6280,6 +6280,40 @@ Only creation appends a walk. `CreationsWalkTheirType` identifies the
 entire function because agreement at the initial value alone would
 give no equality on a later value.
 
+## Pending state release inside an atomic statement (#1072)
+
+Can a release at an object root affect a frame while its strand still
+holds the object? The statement itself counts as a handle until completion
+[EXEC-2, SHARE-2]. A release must end exactly the handles of the value
+it consumes [EXEC-6, STOR-3].
+
+In `proof/Fixtures/OwnershipCounterexamples.lean`, `atomicShell` creates
+one object and begins an atomic statement with binding `v`. It moves the
+original handle into a pair and takes the box from the other field. The
+exit releases the handle field and then the remaining owner. `earlyEnd`
+changes only the walk on that owner, using `walkOnShell`'s patch. The
+walk agrees with the derived walk on the value the row leaves, which is
+where `Realizes.lean` checks it in `releasesMatch`. On the empty owner
+it ends one more handle, the statement's last one.
+
+The [proof check on `ae2af6096`](https://github.com/Ming-Research/Whitefoot/actions/runs/50585479330)
+checked both executions. The original reached status 0 without findings.
+The changed one passed `premisesHold` and `realizedThroughout` with no
+`RowsKeepHandles` finding. It failed `ExitsWalkTheirType` at function 0
+node 3. After the end of life, `stateRelease` checked the single frame
+at node 4 with the state release pending. Agreement, target sharing and
+trace validity for `v` held. One `stepBy` consumed the state and left
+the execution unended with `v` invalid in the trace and the frame out
+of agreement. These are executable checks on the lowering, not a kernel
+proof of the universally quantified realization premises.
+
+`ExitStackOrigins` and `PendingHeadOrigin` classify the reference and
+the release. They give no separation between those two state roots.
+`Realized.StepFrom` takes neither of the handle premises in
+`OwnStatements.lean`. The existing `Realized.CountHandles` in
+`OwnProofs/Handles.lean` requires a sequential program and
+`ReachableFrames`, the agreement the step induction is to establish.
+
 ## Block E's proofs
 
 After #818's corrections, #926 proves `EdgeKeepsAgreement` and
@@ -6344,8 +6378,10 @@ the body's effect row.
 For `ScopeExitStepAgrees` and `OwedStepAgrees`, #927's trials above change
 the proposed argument. These are proof obligations still to discharge.
 
-1. `reached_shape` already gives a single running strand and known frame
-   points. Use `reaches_invariant` for the extra facts about a realized
+1. `reached_shape` gives a single running strand and known frame points
+   for sequential programs only. For the general statement use
+   `reached_strands` and account for every strand's stack.
+   Use `reaches_invariant` for the extra facts about a realized
    history. Order distinct activations by allocation, show redirections
    absent, and track the roots the frames' references can name. A caller
    cannot refer to a newer activation. Check entry targets, tail argument
@@ -6379,9 +6415,10 @@ the proposed argument. These are proof obligations still to discharge.
 4. A successful `pendingStep` takes the head and prepends any new work to
    the tail. `endHandles` calls `endHandle` with no receiver. Prove that
    this is the only source of pending ends of life in these runs. Such an
-   end can add a release at an object root, outside the bindings. Block E
-   can therefore account for nested handle ends without assuming that a
-   scope exit's walk matches its type as a function (`ExitsWalkTheirType`).
+   end can add a release at an object root, outside the bindings. This
+   distinguishes the root from a binding but leaves the state references
+   in [the atomic case](#pending-state-release-inside-an-atomic-statement-1072)
+   to protect.
 
    Expose only the current head to `Owed.lean`. It is an end of life
    without a receiver, an object-root release, or a release under a
