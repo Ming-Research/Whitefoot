@@ -465,8 +465,9 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
         | .error e => .stop (.stuck e)
       | [] =>
-        .next ((m.lastReturn s f.act).setStrand { st with completed := true, frames := [],
-                                     result := if received then results.head?.map Held.owned else none }) eff
+        .next ((m.lastReturn s f.act).setStrand
+          { st with completed := true, frames := [],
+                    result := if received then results.head?.map Held.owned else none }) eff
   | .tail entry args rel =>
     let rel := rel.map fun (p, w) => (st.reached p, w)
     if !f.children.isEmpty then
