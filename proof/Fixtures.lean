@@ -21,6 +21,7 @@ import Fixtures.FirstCaseCorners
 import Fixtures.SpawnResultRelease
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
+import Fixtures.WaitRestoration
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
