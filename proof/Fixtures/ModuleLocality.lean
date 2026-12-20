@@ -1,5 +1,5 @@
 import Fixtures.Modules
-import Whitefoot.Modules.Statements
+import Whitefoot.ModuleInputs
 
 /-!
 # Two pairs of programs that show what a module's verdict reads
@@ -59,13 +59,14 @@ private def lookupPair (swap : Bool) : Program :=
 namespace InputChecks
 
 private def requests (p : Program) (m : ModId) :=
-  ((ScopeView.of closureScope p m).interfaces.map Prod.fst).filter (· != m)
+  (L3.ModuleInput.read p m).interfaces
 
-private def input (p : Program) (_ : ModId) := p.untyped
+private def input (p : Program) (m : ModId) := (L3.ModuleInput.read p m).program
 
-private def invOf (p : Program) (_ : ModId) := Inventory.ofProgram fixtureParams l3Fixture p.untyped
+private def invOf (p : Program) (m : ModId) :=
+  (L3.ModuleInput.read p m).inventory fixtureParams l3Fixture m
 
-private def judgments := chapter6Judgments fixtureParams l3Fixture
+private def judgments := L3.ModuleInput.judgments fixtureParams l3Fixture
 
 #guard
   let p := lookupPair false

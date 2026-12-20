@@ -312,7 +312,7 @@ private theorem nominal_iff (d : DeclView) :
 theorem nominal_source {d : DeclView} {file : FileId} :
     (m, file, d) ∈ p.nominals ↔
       m ∈ p.unitModules ∧ (file, d) ∈ moduleDecls p m ∧ (d.kind = .struct ∨ d.kind = .enum) := by
-  simp only [Modules.Program.nominals, moduleDecls, List.mem_flatMap, List.mem_map,
+  simp only [Modules.Program.nominals, Modules.Program.nominalsFrom, moduleDecls, List.mem_flatMap, List.mem_map,
     List.mem_filter, nominal_iff, Prod.mk.injEq]
   constructor
   · rintro ⟨_, hm, _, hf, _, ⟨hd, kind⟩, rfl, rfl, rfl⟩
@@ -337,7 +337,7 @@ private theorem program_source {d : Decl}
     DeclId.ofRef (.decl m name) = .program m name ∧ m ∈ p.unitModules ∧
       ∃ sc, ScopeOf pr l3 p (.decl m name) sc ∧ Nominal sc.d ∧ d = elaborate sc sc.d := by
   have mem := find_mem found
-  rw [Inventory.ofProgram] at mem
+  rw [Inventory.ofProgram, Inventory.ofNominals] at mem
   rcases List.mem_append.mp mem with fixed | own
   · have table : (Prelude.decls ++ Host.decls).all
         (fun x => match x.1 with | .program .. => false | _ => true) = true := by rfl
@@ -642,7 +642,7 @@ private theorem fixed_arity (decls : Declarations (Inventory.ofProgram pr l3 p))
   have mem := find_mem get
   have same : d = e := by
     apply unique_decl decls.2.1.1 (find_mem found)
-    rw [Inventory.ofProgram]
+    rw [Inventory.ofProgram, Inventory.ofNominals]
     simp only [Inventory.of, List.map_nil, List.append_nil] at mem
     exact List.mem_append_left _ mem
   subst same

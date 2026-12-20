@@ -488,7 +488,7 @@ theorem nominal_of_find {m : Modules.ModId} {name : String} {d : Decl}
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
     ∃ file dv, (m, file, dv) ∈ p.nominals ∧ dv.name = name := by
   have mem := find_mem found
-  rw [Inventory.ofProgram] at mem
+  rw [Inventory.ofProgram, Inventory.ofNominals] at mem
   rcases List.mem_append.mp mem with fixed | own
   · have table : (Prelude.decls ++ Host.decls).all
         (fun x => match x.1 with | .program .. => false | _ => true) = true := by rfl
@@ -587,7 +587,7 @@ of the module. -/
 theorem cycle_staged {m : Modules.ModId} {r : Modules.Rejection}
     (h : r ∈ layoutCycleFaults (Inventory.ofProgram pr l3 p) m ((moduleDecls p m).map Prod.snd)) :
     (Modules.Stage.semantic, r) ∈ moduleStaged pr l3 p m := by
-  unfold moduleStaged
+  unfold moduleStaged ModuleChecks.staged moduleChecks
   dsimp only
   exact List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_right _ (List.mem_map.mpr ⟨r, h, rfl⟩)))

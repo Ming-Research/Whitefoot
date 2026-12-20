@@ -103,7 +103,7 @@ private theorem const_accept (checks : ModuleReports pr l3 p m) :
     let inv := Inventory.ofProgram pr l3 p
     ∃ writes, judgeConst2 inv (constProgramOf pr l3 p inv m writes) = .accept := by
   have h := checks.staged
-  simp only [moduleStaged, List.append_eq_nil_iff] at h
+  simp only [moduleStaged, ModuleChecks.staged, moduleChecks, List.append_eq_nil_iff] at h
   have clean := h.1.2
   split at clean <;> try contradiction
   rename_i no

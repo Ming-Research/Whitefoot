@@ -1028,20 +1028,29 @@ def Modules.Program.unitModules (p : Program) : List ModId :=
   | .ok u => u.modules
   | _ => []
 
-/-- Every struct and enum a program's modules write, each with the module and
-record that declare it. -/
-def Modules.Program.nominals (p : Program) : List (ModId × FileId × DeclView) :=
-  p.unitModules.flatMap fun m => (p.recordsOf m).flatMap fun f =>
+/-- Keep the declaring module attached to each record, even where two
+module identities have the same physical file key. -/
+def Modules.Program.nominalsFrom (p : Program) (ms : List ModId) (files : ModId → List FileId) :
+    List (ModId × FileId × DeclView) :=
+  ms.flatMap fun m => (files m).flatMap fun f =>
     ((p.view f).decls.filter fun d => d.kind == .struct || d.kind == .enum).map fun d => (m, f, d)
+
+/-- Every struct and enum in bound-unit and record order. -/
+def Modules.Program.nominals (p : Program) : List (ModId × FileId × DeclView) :=
+  p.nominalsFrom p.unitModules p.recordsOf
 
 /-- A program's inventory: the prelude's and the host modules' declarations,
 and each struct and enum its modules write that is not a host module's,
 by its module and its name. -/
-def Inventory.ofProgram (pr : Modules.Params) (l3 : L3Params) (p : Program) : Inventory :=
-  ⟨Prelude.decls ++ Host.decls ++ (p.nominals.filterMap fun (m, f, d) =>
+def Inventory.ofNominals (pr : Modules.Params) (l3 : L3Params) (p : Program)
+    (ds : List (ModId × FileId × DeclView)) : Inventory :=
+  ⟨Prelude.decls ++ Host.decls ++ (ds.filterMap fun (m, f, d) =>
     match DeclId.ofRef (.decl m d.name) with
     | .program m' n => some (DeclId.program m' n, elaborate (NameScope.of pr l3 p m f d) d)
     | _ => none)⟩
+
+def Inventory.ofProgram (pr : Modules.Params) (l3 : L3Params) (p : Program) : Inventory :=
+  Inventory.ofNominals pr l3 p p.nominals
 
 /-! ## TYPE-2 condition 4: a layout cycle -/
 

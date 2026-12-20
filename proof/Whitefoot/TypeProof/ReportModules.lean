@@ -13,7 +13,7 @@ open Modules (BoundUnit ModId FileId RecordView DeclView AliasView AliasResult D
 
 variable {q : Modules.Program} {m : ModId}
 
-private theorem lookupRecord (rs : List (FileId × RecordView)) (f : FileId) :
+theorem lookupRecord (rs : List (FileId × RecordView)) (f : FileId) :
     (rs.map fun (k, r) => (k, r.untyped)).lookup f = (rs.lookup f).map RecordView.untyped := by
   induction rs with
   | nil => rfl

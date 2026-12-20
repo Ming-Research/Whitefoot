@@ -186,6 +186,11 @@ ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 Chapter6ReadsOnlyInterfaces L3 open
 
+# #1555 TypeProof/Interfaces.lean. The candidate judgments read only the
+# comparison scope by ModuleInput.readsOnly_of given #1556's statement.
+ModuleInputDetermined L3 open
+ModuleInputEntries L3 proved moduleInputEntries
+
 # L3 shared statements and their composition (TypeProof/Interface.lean)
 # TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
 # four checks and the five laws below. The conclusion remains conditional.

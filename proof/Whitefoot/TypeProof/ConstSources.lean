@@ -39,7 +39,7 @@ private theorem module_report {pr : Params} {l3 : L3Params} {p : Program} {m : M
     bad ∈ moduleStaged pr l3 p m := by
   let sc := NameScope.of pr l3 p m f d
   let inv := Inventory.ofProgram pr l3 p
-  unfold moduleStaged
+  unfold moduleStaged ModuleChecks.staged moduleChecks
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_left _ (List.mem_flatMap.mpr ⟨(sc, d, typeDeclState sc inv), ?_, ?_⟩))))
   · exact List.mem_map.mpr ⟨(sc, d), List.mem_map.mpr ⟨(f, d), hd, rfl⟩, rfl⟩
