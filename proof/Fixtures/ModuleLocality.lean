@@ -1,7 +1,8 @@
 import Fixtures.Modules
+import Whitefoot.ModuleInputs
 
 /-!
-# Two pairs of programs that show what a module's verdict reads
+# Programs that show what a module's verdict reads
 
 `ModuleVerdictReadsOnlyInterfaces` (`Whitefoot/Modules/Statements.lean`)
 states that a module's verdict is a function of its own records, the graph
@@ -13,6 +14,8 @@ show that the hypothesis can be met and is no stronger than needed.
   verdicts, while composition, which does read that record, differs.
 - Pair 2 differs in a named module's interface: the views differ, and the
   verdict changes from none to MOD-5.
+- Pair 3 varies an unrelated field's depth while keeping a long
+  TYPE-2 cycle and its entire diagnostic unchanged.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -36,6 +39,277 @@ def verdictOf (p : Program) (m : ModId) : Option Rejection :=
 
 /-- An entry naming `pkg::caller`, which the pair's graph does not write. -/
 def callerEntry : EntryDecl := entryOf "caller" ["caller"] false
+
+/- The host lists the interface and the implementation. Their order in
+the record store is immaterial, but the first value of each key matters.
+An absent dependency interface is distinct from a present empty one. -/
+private def lookupPair (swap : Bool) : Program :=
+  let body := (rootMain, pendingChecks.view rootMain)
+  let iface := (rootIface, ({} : RecordView))
+  let first := if swap then [iface, body] else [body, iface]
+  { pendingChecks with records := first ++ [(rootMain, {})] }
+
+#guard
+  let p := lookupPair false
+  let v := ScopeView.of closureScope p rootMod
+  v.records == [(rootIface, some {}), (rootMain, some (pendingChecks.view rootMain))] &&
+    v.interfaces == [(rootMod, some {}), (dataMod, none)] &&
+    v == ScopeView.of closureScope (lookupPair true) rootMod &&
+    v != ScopeView.of closureScope { p with records := (rootMain, {}) :: p.records } rootMod &&
+    v != ScopeView.of closureScope { p with records := (dataIface, {}) :: p.records } rootMod
+
+namespace InputChecks
+
+private def requests (p : Program) (m : ModId) :=
+  (L3.ModuleInput.read p m).interfaces
+
+private def input (p : Program) (m : ModId) := (L3.ModuleInput.read p m).program
+
+private def invOf (p : Program) (m : ModId) :=
+  (L3.ModuleInput.read p m).inventory fixtureParams l3Fixture
+
+private def judgments := L3.ModuleInput.judgments fixtureParams l3Fixture
+
+#guard
+  let p := lookupPair false
+  let q := input p rootMod
+  q.records.map Prod.fst == [rootIface, rootMain] &&
+    q == input (lookupPair true) rootMod &&
+    q == input { p with records := p.records ++ [(rootMain, {})] } rootMod &&
+    q != input { p with records := (rootMain, {}) :: p.records } rootMod &&
+    q != input { p with records := (dataIface, {}) :: p.records } rootMod
+
+-- Private fields in a public type remain available to the type table.
+#guard
+  let p := privateFieldsInside
+  let q := input (p.typed fixtureParams l3Fixture) rootMod
+  q.view dataIface == (p.view dataIface).untyped &&
+    q.records.lookup pairFile == none && q == input p rootMod &&
+    ((invOf p rootMod).find? (.program dataMod "Pair")).any fun d =>
+      d.fields.map (·.name) == ["left", "right"]
+
+-- A dependency's own dependency supplies a field type, without granting
+-- the caller a direct name for it.
+private def leaf : ModId := ⟨[], ["leaf"]⟩
+
+private def throughData : Program :=
+  let f := leaf.interfaceFile
+  let l : DeclView := { kind := .struct, name := "Leaf", isPublic := true, site := ⟨f, 0, 20⟩ }
+  let d : DeclView :=
+    { kind := .struct, name := "Wrap", isPublic := true, site := ⟨dataIface, 0, 20⟩,
+      fields := [{ name := "inner", ty := [.name (pkgP ["leaf", "Leaf"]) 0], site := ⟨dataIface, 21, 42⟩ }] }
+  moduleProgram (leaf.dir :: signFiles.1) (f :: signFiles.2)
+    { rows := [row ["leaf"] [], row ["data"] [pkgP ["leaf"]], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := [.decl d] }), (rootIface, {}), (rootMain, {}), (f, { items := [.decl l] })]
+
+#guard
+  let q := input throughData rootMod
+  let inv := invOf throughData rootMod
+  !q.mayName rootMod leaf && q.mayName dataMod leaf &&
+    (inv.find? (.program leaf "Leaf")).isSome &&
+    (inv.find? (.program dataMod "Wrap")).any fun d =>
+      d.fields.map (·.ty) == [.named (.program leaf "Leaf") [] []]
+
+#guard
+  let other : DirId := ["other"]
+  let p := { pendingChecks with graphs := pendingChecks.graphs ++ [(other, { entries := [callerEntry] })] }
+  let q := withEntries p [callerEntry]
+  let a := input q rootMod
+  (a.graphAt other).entries == [callerEntry] && (a.graphAt []).entries == [] &&
+    a == input p rootMod &&
+    tagged judgments (p.typed fixtureParams l3Fixture) rootMod ==
+      tagged judgments (q.typed fixtureParams l3Fixture) rootMod
+
+open BundleSelection
+
+-- Count requested keys even when the interface record is absent.
+#guard requests (bundle []) rootMod == []
+#guard requests BundleSelection.direct rootMod == [⟨x.pkg, ["base"]⟩, x]
+#guard (input BundleSelection.direct rootMod).graphs == BundleSelection.direct.graphs
+
+private def libraryEntry := entryOf "run" ["x", "f"] true
+
+-- Use the host graph as the main graph so its binding of "other"
+-- reaches the package that declares x.f, separate from the std root.
+private def boundWithEntries : Program :=
+  let p := BundleSelection.unbound
+  let app := { p.graphAt [] with entries := [entryOf "app" ["main"] false] }
+  let lib := { p.graphAt hostModule.pkg with entries := [libraryEntry] }
+  { p with
+    main := .graph []
+    stdRoot := BundleSelection.direct.stdRoot
+    host := { p.host with files := rootIface :: stdBundleFile :: p.host.files }
+    graphs := [([], app), (hostModule.pkg, lib)]
+    records := (rootIface, {}) :: p.records }
+
+#guard match boundUnit boundWithEntries with
+  | .ok u => u.walk.bound [] "other" == some hostModule.pkg && u.modules == [rootMod, hostModule]
+  | _ => false
+
+#guard
+  let p := boundWithEntries
+  let q := input p rootMod
+  (p.graphAt []).entries == [entryOf "app" ["main"] false] &&
+    (q.graphAt []).entries == [] && (q.graphAt hostModule.pkg).entries == [libraryEntry] &&
+    q.graphs == [([], { p.graphAt [] with entries := [] }), (hostModule.pkg, p.graphAt hostModule.pkg)]
+
+private def bundleWithEntry : Program :=
+  let p := BundleSelection.direct
+  { p with graphs := [(p.stdRoot, { p.graphAt p.stdRoot with entries := [libraryEntry] })] }
+
+#guard bundleWithEntry.unitModules == BundleSelection.expected
+#guard
+  let p := bundleWithEntry
+  let q := input p rootMod
+  (q.graphAt p.stdRoot).entries == [libraryEntry] && q.graphs == p.graphs
+
+private def nextSite : Site := ⟨x.interfaceFile, 25, 36⟩
+
+private def withLoop (p : Program) : Program :=
+  let loop : DeclView :=
+    { kind := .struct, name := "Loop", site := ⟨x.interfaceFile, 11, 24⟩,
+      fields := [{ name := "next", ty := tyN "Loop", site := nextSite }] }
+  { p with records := p.records.map fun (f, r) =>
+      (f, if f == x.interfaceFile then { r with items := r.items ++ [.decl loop] } else r) }
+
+private def seesLoop (p : Program) : Bool :=
+  ((invOf p x).find? (.program x "Loop")).isSome &&
+    ((tagged judgments p x).filterMap fun (_, r) =>
+      if r.rule == "TYPE-2" then some r.site else none) == [nextSite]
+
+#guard (withLoop (bundle [])).unitModules == [rootMod]
+#guard seesLoop (withLoop BundleSelection.direct)
+#guard seesLoop (withLoop (bundle []))
+
+-- TYPE-2 orders eligible fields by the bound unit's records. x's
+-- interface precedes its implementation record, against the offsets of
+-- Wrap.value and S.w on the cycle S → Wrap<S> → Option<S> → S. The input
+-- of x cannot form that unit: the bundle's selection reads the bundle's
+-- records, which the input lacks.
+private def xImpl : FileId := (x.dir, "a.wf")
+private def wrapValue : Site := ⟨x.interfaceFile, 60, 80⟩
+
+private def acrossRecords (p : Program) : Program :=
+  let wrap : DeclView :=
+    { kind := .struct, name := "Wrap", isPublic := true, site := ⟨x.interfaceFile, 40, 59⟩,
+      generic := true, header := { generics := [{ name := "T" }] },
+      fields := [{ name := "value", ty := tyN "Option" [tyN "T"], site := wrapValue }] }
+  let s : DeclView :=
+    { kind := .struct, name := "S", site := ⟨xImpl, 0, 10⟩,
+      fields := [{ name := "w", ty := tyN "Wrap" [tyN "S"], site := ⟨xImpl, 11, 30⟩ }] }
+  { p with
+    host := { p.host with files := p.host.files ++ [xImpl] }
+    records := (p.records.map fun (f, r) =>
+      (f, if f == x.interfaceFile then { r with items := r.items ++ [.decl wrap] } else r)) ++
+      [(xImpl, { items := [.decl s] })] }
+
+private def type2Sites (js : List ModuleJudgment) (p : Program) : List Site :=
+  (tagged js p x).filterMap fun (_, r) => if r.rule == "TYPE-2" then some r.site else none
+
+#guard
+  let p := acrossRecords BundleSelection.direct
+  p.recordsOf x == [x.interfaceFile, xImpl] && p.unitModules == BundleSelection.expected &&
+    ordinalsOf p x.interfaceFile < ordinalsOf p xImpl &&
+    !((input p x).unitModules.contains x) &&
+    type2Sites (chapter6Judgments fixtureParams l3Fixture) p == [wrapValue]
+#guard type2Sites judgments (acrossRecords BundleSelection.direct) == [wrapValue]
+#guard type2Sites judgments (acrossRecords (bundle [])) == [wrapValue]
+
+namespace Boundaries
+
+-- The first record uses x.f as a module alias. The shadow record uses
+-- the same spelling as a call. Neither can contribute the other's keys.
+#guard
+  let p := { aliasOnly with records := aliasOnly.records ++ collision.records }
+  let q := { p with records := collision.records ++ aliasOnly.records }
+  requests p rootMod == [⟨x.pkg, ["x", "f"]⟩] &&
+    requests q rootMod == [⟨x.pkg, ["base"]⟩, x]
+
+-- Preserve occurrences in the bundle, even across a missing own record.
+-- A derived field access on the first foreign hit disappears. A later
+-- empty hit neither replaces that interface nor adds another record.
+#guard
+  let p := BundleSelection.direct
+  let r := p.view x.interfaceFile
+  let filled := { r with uses := [useAt x.interfaceFile (.field (.decl x "T") "v") 12 15] }
+  let q := { p with main := .bundle [stdBundleFile, rootMain, stdBundleFile],
+                     records := [(x.interfaceFile, filled), (stdBundleFile, p.view stdBundleFile),
+                                 (x.interfaceFile, {})] }
+  let body := (stdBundleFile, p.view stdBundleFile)
+  (input q rootMod).records == [body, body, (x.interfaceFile, r)] &&
+    (input { q with records := (x.interfaceFile, {}) :: q.records } rootMod).records ==
+      [body, body, (x.interfaceFile, {})]
+
+private def cycleRecord (f : FileId) (name : String) (start : Nat) : RecordView :=
+  let d : DeclView :=
+    { kind := .struct, name, site := ⟨f, 0, start⟩,
+      fields := [{ name := "next", ty := tyN name, site := ⟨f, start, start + 10⟩ }] }
+  { items := [.decl d] }
+
+-- A graph with a self dependency fails MOD-1. The two modules still
+-- have distinct identities at the same directory. Only the target supplies
+-- sign.wf. Neither the self edge nor the shared key merges declarations.
+private def sameDirectory : Program :=
+  { main := .graph [], stdRoot := ["data"],
+    host := { dirs := [[], ["data"]], files := [graphFile, dataSign, dataIface] },
+    graphs := [([], { rows := [row ["data"] [pkgP ["data"], stdP []]] }),
+               (["data"], { rows := [row [] []] })],
+    records := [(dataSign, cycleRecord dataSign "Tail" 12), (dataIface, cycleRecord dataIface "Loop" 24)] }
+
+#guard unitRule (boundUnit sameDirectory) == some "MOD-1"
+#guard
+  let lib : ModId := ⟨["data"], []⟩
+  let inv := invOf sameDirectory dataMod
+  requests sameDirectory dataMod == [lib] &&
+    (inv.decls.map Prod.fst).filter (fun | .program .. => true | _ => false) ==
+      [.program dataMod "Loop", .program dataMod "Tail", .program lib "Loop"]
+
+private def cycleSites (js : List ModuleJudgment) (p : Program) :=
+  (tagged js p dataMod).filterMap fun (s, r) =>
+    if r.rule == "TYPE-2" then some (s, r.site) else none
+
+-- Interface before implementation, even when the store and offsets
+-- give the reverse order. The full judgment still needs a formed unit.
+#guard
+  let p := moduleProgram signFiles.1 signFiles.2 (dataGraph []) sameDirectory.records
+  let full := chapter6Judgments fixtureParams l3Fixture
+  let q := withEntries p [callerEntry]
+  cycleSites full sameDirectory == [] &&
+    cycleSites full p == [(.semantic, ⟨dataIface, 24, 34⟩), (.semantic, ⟨dataSign, 12, 22⟩)] &&
+    cycleSites judgments q == cycleSites full p &&
+    tagged judgments (p.typed fixtureParams l3Fixture) dataMod == tagged judgments (q.typed fixtureParams l3Fixture) dataMod
+#guard cycleSites judgments sameDirectory ==
+  [(.semantic, ⟨dataIface, 24, 34⟩), (.semantic, ⟨dataSign, 12, 22⟩)]
+
+-- CONST-2 must substitute the argument of Cell before evaluating the
+-- array. A private record changes the full reader's depth.
+private def arrayConstant : Program :=
+  let a := tyN "Array" [tyP "u8", [.const { left := .num 2 }]]
+  let cell : DeclView :=
+    { kind := .struct, name := "Cell", generic := true, header := { generics := [{ name := "T" }] },
+      fields := [{ name := "value", ty := tyN "T", site := ⟨dataIface, 16, 25⟩ }],
+      site := ⟨dataIface, 0, 15⟩ }
+  let c : DeclView :=
+    { kind := .constDecl, name := "cell", constTy := tyN "Cell" [a], site := ⟨dataIface, 30, 96⟩,
+      cvalue := [.construct (here "Cell") [a] none ["value"], .list 2, .num 3 "u8", .num 5 "u8"] }
+  moduleProgram signFiles.1 signFiles.2 (dataGraph [pkgP ["data"]])
+    [(dataIface, { items := [.decl cell, .decl c] }), (dataSign, {}), (rootIface, {}), (rootMain, {})]
+
+#guard (input arrayConstant rootMod).records.map Prod.fst == [rootIface, rootMain, dataIface]
+#guard
+  let p := arrayConstant
+  let q := input p rootMod
+  let env := fun (r : Program) inv => interfaceConstEnv fixtureParams l3Fixture r inv (r.records.length + 1) dataMod
+  let t := Ty.named (.program dataMod "Cell") [Ty.prelude "Array" [Ty.u8] [.lit 2]] []
+  let v := Owned.agg false 0 (.full (.fullArray [.int 8 false 3, .int 8 false 5]) .nil)
+  let full := env p (Inventory.ofProgram fixtureParams l3Fixture p)
+  full == [("cell", t, v)] && env q (invOf p rootMod) == full &&
+    p.unitModules == [dataMod, rootMod] &&
+    p.unitModules.all fun m => (tagged judgments p m).isEmpty && (moduleStaged fixtureParams l3Fixture p m).isEmpty
+
+end Boundaries
+
+end InputChecks
 
 /-- An entry's composition, when the program's bound unit forms. -/
 def composesOf (p : Program) (e : EntryDecl) : Option Verdict :=
@@ -65,5 +339,73 @@ def composesOf (p : Program) (e : EntryDecl) : Option Verdict :=
   ScopeView.of closureScope (privateFieldsInsideWith false) rootMod)
 #guard verdictOf (privateFieldsInsideWith true) rootMod == none
 #guard (verdictOf (privateFieldsInsideWith false) rootMod).map (·.rule) == some "MOD-5"
+
+/-! ## A private field outside the layout path (TYPE-2, MOD-8) -/
+
+private def layoutSites (p : Program) (m : ModId) : List Site :=
+  (tagged (chapter6Judgments fixtureParams l3Fixture) p m).filterMap fun (_, r) =>
+    if r.rule == "TYPE-2" then some r.site else none
+
+/- `Start` stores `D0<Start>`. Each generic wrapper stores two nested
+applications of the next wrapper, and the last stores its parameter.
+Following fields returns to Start after 512 steps. The other module's
+field has no part in the cycle. -/
+
+private def startField := mainAt 15 31
+
+private def nestedLayout (deep : Bool) : Program :=
+  let start : DeclView :=
+    { kind := .struct, name := "Start", site := mainAt 0 14,
+      fields := [{ name := "next", ty := tyN "D0" [tyN "Start"], site := startField }] }
+  let wrappers := (List.range 9).map fun i =>
+    let n := s!"D{i + 1}"
+    let inner := if i == 8 then tyN "T" else tyN n [tyN n [tyN "T"]]
+    let a := 40 + 40 * i
+    ItemView.decl
+      { kind := .struct, name := s!"D{i}", site := mainAt a (a + 14),
+        generic := true, header := { generics := [{ name := "T" }] },
+        fields := [{ name := "value", ty := inner, site := mainAt (a + 15) (a + 34) }] }
+  let field := (List.range (if deep then 6 else 0)).foldl (fun t _ => tyN "Option" [t]) (tyP "u8")
+  let other : DeclView :=
+    { kind := .struct, name := "Other", site := signAt 0 14,
+      fields := [{ name := "value", ty := field, site := signAt 15 74 }] }
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, {}), (dataSign, { items := [.decl other] }), (rootIface, {}),
+     (rootMain, { items := .decl start :: wrappers })]
+
+#guard (nestedLayout false).unitModules == [dataMod, rootMod]
+#guard (nestedLayout true).unitModules == [dataMod, rootMod]
+#guard ScopeView.of closureScope (nestedLayout false) rootMod ==
+  ScopeView.of closureScope (nestedLayout true) rootMod
+#guard layoutSites (nestedLayout true) rootMod == [startField]
+#guard layoutSites (nestedLayout false) rootMod == [startField]
+
+-- Compare the whole report as well as its site. The last destination
+-- closes the path, so it adds no owner to the payload.
+private def expectedOwners : List String :=
+  let name := fun n => (DeclId.program rootMod n).text
+  name "Start" :: (List.range 9).foldr (fun i rest => name s!"D{i}" :: (rest ++ rest)) []
+
+#guard
+  let faults := fun deep =>
+    (tagged (chapter6Judgments fixtureParams l3Fixture) (nestedLayout deep) rootMod).filter
+      fun (_, r) => r.rule == "TYPE-2"
+  match faults false, faults true with
+  | [(.semantic, r)], [(.semantic, s)] =>
+    r == s && r.site == startField && r.payload.head? == some "condition 4" &&
+    r.payload.length == 513 && r.repair.isSome && r.payload == "condition 4" :: expectedOwners
+  | _, _ => false
+
+-- One field per declaration reaches resolution, even though the same
+-- ordinal occurs at many different instances in the payload.
+#guard
+  let inv := Inventory.ofProgram fixtureParams l3Fixture (nestedLayout false)
+  let start := Ty.named (.program rootMod "Start") [] []
+  match L3.LayoutSearch.search inv .belowRoot start with
+  | .found r =>
+    r.stem.isEmpty && r.cycle.length == 512 &&
+      L3.LayoutReports.keys r.cycle ==
+        ("Start" :: (List.range 9).map fun i => s!"D{i}").map (fun n => (DeclId.program rootMod n, 0))
+  | _ => false
 
 end Kernel.Modules.Fixtures

@@ -22,6 +22,12 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-19 an empty waiting-frame spare leaves the heap reading
+
+Rules: changed PRE-2
+
+Summary: PRE-2 counted live pool grants and excluded unused reserves without classifying the empty frame block a context retains. The runtime kept counting that grant until it returned the block to the pool. The owner chose option 2 of `spare-chunk-counting` (#1535): an empty frame spare is unused reserve, moving into it releases the grant for heap accounting, and reuse adds the grant back. Keeping it available avoids a pool lock on reuse and leaves server heap limits free of the idle capacity.
+
 ## 2026-12-19 a field move preserves the obligation of a nodrop declaration
 
 Rules: changed PROV-6, WIN-3

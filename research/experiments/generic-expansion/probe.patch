@@ -1,0 +1,245 @@
+diff --git a/compiler/src/driver.rs b/compiler/src/driver.rs
+index 09bbe3b..26b6a92 100644
+--- a/compiler/src/driver.rs
++++ b/compiler/src/driver.rs
+@@ -3568,2 +3568,3 @@ where
+     };
++    let check_start = std::time::Instant::now();
+     let outcome = match receipts {
+@@ -3572,2 +3573,3 @@ where
+     };
++    crate::expansion_elapsed("check", check_start);
+     let checked = match outcome {
+@@ -3701,4 +3703,6 @@ fn lower_selected(
+     // The rewrites from each function's analysis phase give the program.
++    let lower_start = std::time::Instant::now();
+     let ir = crate::lower_checked_from(&checked, overlap, target, roots)
+         .map_err(CompilationFailure::lowering)?;
++    crate::expansion_elapsed("lower", lower_start);
+     drop(checked);
+@@ -3716,3 +3720,5 @@ fn lower_selected(
+         .and_then(|ir| {
++            let emit_start = std::time::Instant::now();
+             let mut module = emit_prepared_llvm(&ir, target)?;
++            crate::expansion_elapsed("emit", emit_start);
+             let ir = &ir.program;
+diff --git a/compiler/src/lib.rs b/compiler/src/lib.rs
+index f46a9aa..fee05ff 100644
+--- a/compiler/src/lib.rs
++++ b/compiler/src/lib.rs
+@@ -25,2 +25,10 @@ mod resolution;
+ mod semantic;
++fn expansion_elapsed(stage: &str, started: std::time::Instant) {
++    use std::io::Write;
++    let ns = started.elapsed().as_nanos();
++    if let Some(path) = std::env::var_os("EXPANSION_TIMES") {
++        let mut output = std::fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
++        writeln!(output, "{stage}\t{ns}").unwrap();
++    }
++}
+ mod source;
+diff --git a/compiler/src/semantic/check.rs b/compiler/src/semantic/check.rs
+index 5768973..7e42032 100644
+--- a/compiler/src/semantic/check.rs
++++ b/compiler/src/semantic/check.rs
+@@ -8,2 +8,3 @@ mod draft_acceptance;
+ mod effect_repairs;
++pub(super) mod expansion;
+ mod ensures;
+@@ -956,2 +957,3 @@ fn check_semantics_attempt(
+         declarations.check_entry_positions()?;
++        expansion::begin(resolved.syntax().node_count(), resolved.syntax().classified_bundle().source_bundle());
+         let mut types = TypeContext::new(&declarations);
+@@ -969,3 +971,7 @@ fn check_semantics_attempt(
+             let items = checker.types.declarations.item_declarations()?;
+-            checker.preflight_postcondition_selectors(&CheckContext::default(), &items)?;
++            let preflight = checker.preflight_postcondition_selectors(&CheckContext::default(), &items);
++            if preflight.is_err() {
++                expansion::finish(checker.types, &preflight);
++            }
++            preflight?;
+         }
+@@ -985,2 +991,3 @@ fn check_semantics_attempt(
+         );
++        expansion::select("concrete");
+         let result = checker.check_program(&CheckContext::default());
+@@ -988,2 +995,3 @@ fn check_semantics_attempt(
+         let result = checker.analysis.finish_musttail_checks(result);
++        expansion::finish(checker.types, &result);
+         // A test's recording of type properties reads what this attempt
+@@ -1367,3 +1375,5 @@ impl<'check, 'unit> Checker<'check, 'unit> {
+         // ordinary error in the concrete functions checked below.
++        expansion::select("symbolic");
+         let generic_range_stop = self.validate_generic_templates(check_context)?;
++        expansion::select("concrete");
+         if self.types.signatures.iter().any(|signature| {
+@@ -2132,2 +2142,5 @@ impl<'check, 'unit> Checker<'check, 'unit> {
+         bindings = parameter_bindings;
++        if expansion::active() {
++            expansion::body(self.types, signature, summary_source.is_some(), self.types.declarations.tree.is_body_less(signature.node)?)?;
++        }
+         let statements = if summary_source.is_some() {
+diff --git a/compiler/src/semantic/check/behavior.rs b/compiler/src/semantic/check/behavior.rs
+index 0f82a23..369a670 100644
+--- a/compiler/src/semantic/check/behavior.rs
++++ b/compiler/src/semantic/check/behavior.rs
+@@ -173,2 +173,3 @@ impl<'unit> Checker<'_, 'unit> {
+     ) -> Result<FunctionSignature, CheckStop> {
++        super::expansion::selector_signature(declaration);
+         let key = GenericParameterKey::Source(declaration);
+@@ -243,2 +244,3 @@ impl<'unit> Checker<'_, 'unit> {
+                         self.parse_function_binding(check_context, *binding, &context)?;
++                    super::expansion::binding(self.types, *binding, argument)?;
+                     self.materialize_function_argument(check_context, argument)?;
+diff --git a/compiler/src/semantic/check/ensures.rs b/compiler/src/semantic/check/ensures.rs
+index 1f4235c..24ddcce 100644
+--- a/compiler/src/semantic/check/ensures.rs
++++ b/compiler/src/semantic/check/ensures.rs
+@@ -456,2 +456,3 @@ impl<'unit> Checker<'_, 'unit> {
+         let substitution = Checker::symbolic_generic_substitution(&template.generic_parameters)?;
++        super::expansion::selector_signature(template.declaration);
+         self.ensure_nominals_in_function_signature(check_context, template.node, &substitution)?;
+diff --git a/compiler/src/semantic/check/expressions/calls/user.rs b/compiler/src/semantic/check/expressions/calls/user.rs
+index cda4aa8..39d3fa5 100644
+--- a/compiler/src/semantic/check/expressions/calls/user.rs
++++ b/compiler/src/semantic/check/expressions/calls/user.rs
+@@ -199,2 +199,3 @@ impl<'unit> Checker<'_, 'unit> {
+             check_context,
++            function,
+             node,
+diff --git a/compiler/src/semantic/check/generics.rs b/compiler/src/semantic/check/generics.rs
+index d7b1748..ff47284 100644
+--- a/compiler/src/semantic/check/generics.rs
++++ b/compiler/src/semantic/check/generics.rs
+@@ -389,3 +389,3 @@ impl<'unit> Checker<'_, 'unit> {
+                 nominal_cursor += 1;
+-                let Some((_, substitution)) = instance else {
++                let Some((template_index, substitution)) = instance else {
+                     continue;
+@@ -400,2 +400,4 @@ impl<'unit> Checker<'_, 'unit> {
+                     self.ensure_formal_nominals(check_context, *key, &substitution)?;
++                    super::expansion::actual(self.types, self.types.nominal_templates[template_index].declaration,
++                                             &substitution, *key, *argument)?;
+                     self.materialize_function_argument(check_context, *argument)?;
+@@ -422,2 +424,6 @@ impl<'unit> Checker<'_, 'unit> {
+                     self.ensure_formal_nominals(check_context, *key, &signature.substitution)?;
++                    if signature.formal_parameter.is_none() {
++                        super::expansion::actual(self.types, signature.declaration,
++                                                 &signature.substitution, *key, *argument)?;
++                    }
+                     self.materialize_function_argument(check_context, *argument)?;
+@@ -444,2 +450,3 @@ impl<'unit> Checker<'_, 'unit> {
+                     self.ensure_formal_nominals(check_context, key, &signature.substitution)?;
++                    super::expansion::bound(self.types, &signature, call, argument)?;
+                     self.materialize_function_argument(check_context, argument)?;
+@@ -516,2 +523,9 @@ impl<'unit> Checker<'_, 'unit> {
+                 }
++                if super::expansion::active() {
++                    // Damage only the observer in the separate request-kind control.
++                    let record = if std::env::var_os("EXPANSION_MISLABEL").is_some() {
++                        super::expansion::operand
++                    } else { super::expansion::call };
++                    record(self.types, &signature, call, template.declaration, &substitution)?;
++                }
+                 let already_present = self
+@@ -790,2 +804,3 @@ impl<'unit> Checker<'_, 'unit> {
+         check_context: &CheckContext<'_>,
++        caller: &FunctionSignature,
+         node: NodeId,
+@@ -812,2 +827,3 @@ impl<'unit> Checker<'_, 'unit> {
+             check_context,
++            caller,
+             node,
+@@ -817,2 +833,3 @@ impl<'unit> Checker<'_, 'unit> {
+         )?;
++        super::expansion::operand(self.types, caller, node, declaration, &substitution)?;
+         let id =
+diff --git a/compiler/src/semantic/check/generics/finiteness.rs b/compiler/src/semantic/check/generics/finiteness.rs
+index c917647..0427574 100644
+--- a/compiler/src/semantic/check/generics/finiteness.rs
++++ b/compiler/src/semantic/check/generics/finiteness.rs
+@@ -6,2 +6,3 @@ use crate::semantic::check::CheckContext;
+ use crate::semantic::check::TypeContext;
++mod written;
+ use crate::semantic::check::repairs::instantiation_cycle_repair;
+@@ -309,2 +310,9 @@ impl<'unit> TypeContext<'unit> {
+                     cycle.extend(back.into_iter().map(|index| templates[index].name.clone()));
++                    if crate::semantic::check::expansion::active() {
++                        crate::semantic::check::expansion::cycle(
++                            self.declarations.tree.coordinate(edge.node)?.start().value(),
++                            self.declarations.tree.coordinate(argument)?.start().value(),
++                            &cycle,
++                        );
++                    }
+                     return self.declarations.issue_node(
+@@ -321,2 +329,5 @@ impl<'unit> TypeContext<'unit> {
+         }
++        if crate::semantic::check::expansion::active() {
++            written::capture(self, check_context, &templates, &edges)?;
++        }
+         Ok(())
+diff --git a/compiler/src/semantic/check/generics/operands.rs b/compiler/src/semantic/check/generics/operands.rs
+index 5e336fa..287bac6 100644
+--- a/compiler/src/semantic/check/generics/operands.rs
++++ b/compiler/src/semantic/check/generics/operands.rs
+@@ -393,2 +393,3 @@ impl<'unit> TypeContext<'unit> {
+         check_context: &CheckContext<'_>,
++        caller: &super::FunctionSignature,
+         call: NodeId,
+@@ -427,2 +428,4 @@ impl<'unit> TypeContext<'unit> {
+             }
++            super::super::expansion::selected(self, caller, call, bindings_out.len(), operand,
++                                               source.projection == OperandProjection::Element)?;
+             let Some(value) = self.project_operand_type(source.projection, operand)? else {
+diff --git a/compiler/src/semantic/check/nominal_instances.rs b/compiler/src/semantic/check/nominal_instances.rs
+index 9e4c25e..e1fe8f6 100644
+--- a/compiler/src/semantic/check/nominal_instances.rs
++++ b/compiler/src/semantic/check/nominal_instances.rs
+@@ -184,2 +184,3 @@ impl<'unit> Checker<'_, 'unit> {
+     ) -> Result<(), CheckStop> {
++        super::expansion::activate_member(function);
+         if self
+@@ -400,2 +401,3 @@ impl<'unit> Checker<'_, 'unit> {
+                 )?;
++                super::expansion::nominal(self.types, node, template.declaration, substitution, &instance)?;
+                 self.ensure_source_nominal_instance(check_context, template_index, instance)?;
+@@ -481,2 +483,3 @@ impl<'unit> Checker<'_, 'unit> {
+         )?;
++        super::expansion::nominal(self.types, node, template.declaration, caller, &substitution)?;
+         self.ensure_source_nominal_instance(check_context, template_index, substitution)?;
+@@ -842,2 +845,3 @@ impl<'unit> Checker<'_, 'unit> {
+             .declaration;
++        super::expansion::nominal(self.types, node, declaration, caller, &substitution)?;
+         if let Some(existing) = self
+@@ -883,2 +887,5 @@ impl<'unit> Checker<'_, 'unit> {
+             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
++        if substitution.entries().is_empty() {
++            super::expansion::ordinary_nominal(template.declaration);
++        }
+         let kind = (|| {
+@@ -1393,2 +1400,3 @@ impl<'unit> Checker<'_, 'unit> {
+         )?;
++        super::expansion::nominal(self.types, node, template.declaration, caller, &substitution)?;
+         let nominal = self
+diff --git a/compiler/src/semantic/check/schedule.rs b/compiler/src/semantic/check/schedule.rs
+index ae66b94..fd7c5e7 100644
+--- a/compiler/src/semantic/check/schedule.rs
++++ b/compiler/src/semantic/check/schedule.rs
+@@ -227,2 +227,3 @@ impl Checker<'_, '_> {
+                 functions[index].function.entailment = entailment;
++                super::expansion::analysis(functions[index].function.entailment.derivations.roots.len());
+                 self.types.keep_draft_run(functions[index].function.id, draft);
+@@ -509,2 +510,3 @@ impl Checker<'_, '_> {
+                     functions[function_index].function.entailment = entailment;
++                    super::expansion::analysis(functions[function_index].function.entailment.derivations.roots.len());
+                     self.types.keep_draft_run(functions[function_index].function.id, draft);
+diff --git a/compiler/src/semantic/entailment.rs b/compiler/src/semantic/entailment.rs
+index fe65b0c..03dd264 100644
+--- a/compiler/src/semantic/entailment.rs
++++ b/compiler/src/semantic/entailment.rs
+@@ -1939,2 +1939,5 @@ pub(crate) fn postcondition_schedule<'function>(
+         .collect::<Vec<_>>();
++    if super::check::expansion::active() {
++        super::check::expansion::component_edges(&functions, &calls, &graph);
++    }
+     let mut components = strongly_connected_components(&graph);

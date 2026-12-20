@@ -237,17 +237,35 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Result<Formed
         return Ok(Ok(lifted));
     }
     let path_binders = (0..subscripts).map(|_| (Linear::constant(0), Linear::constant(SUBSCRIPT_END)));
+    // INV-2 conditions the whole invariant on the carrying path. Reading
+    // the binder itself keeps that path even when no term survived.
+    let path_reads = vec![lifting.read(&Read {
+        root: Root::Parameter(0),
+        steps: Vec::new(),
+        version: Version::AtPoint,
+        domain: DomainSide::HoldsWhereDefined,
+    })];
     Ok(Ok(Formed::Forall(match lifted {
         Formed::Plain(relation) => RangeClause {
             binders: path_binders.collect(),
+            endpoints: Vec::new(),
+            path_reads,
             guards: Vec::new(),
             conclusions: vec![relation],
+            written: Default::default(),
+            guard_reads: Vec::new(),
+            conclusion_reads: vec![Vec::new()],
         },
-        Formed::Forall(own) => RangeClause {
-            binders: path_binders.chain(own.binders).collect(),
-            guards: own.guards,
-            conclusions: own.conclusions,
-        },
+        Formed::Forall(mut own) => {
+            for endpoint in &mut own.endpoints {
+                endpoint.scope += subscripts;
+            }
+            RangeClause {
+                binders: path_binders.chain(own.binders).collect(),
+                path_reads,
+                ..own
+            }
+        }
     })))
 }
 

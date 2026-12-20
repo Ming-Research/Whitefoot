@@ -1,0 +1,565 @@
+//! [PRF-1, PRF-2, DER-1] named steps on the fact sources' walk: a step
+//! states its fact's instance at its written values, vacuous outside the
+//! fact's range; a range requirement's step reads the requirement where the
+//! state holds it, so a write after it changes nothing of what the step
+//! says; a type invariant's step reads the first written value as its
+//! binder; and the steps are derived even where the target is derived
+//! without them.
+
+use super::{Slot, fixture, prf1, verdict, verdict_and_record};
+use crate::semantic::kernel::certificate::rejection::{Condition, Disposition};
+use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
+use crate::semantic::kernel::derive::Outcome as Derived;
+use crate::semantic::kernel::relation::{Arguments, Atom, Linear, Operand, Read, ReadCheck, ReadCondition, Relation, Root};
+use crate::semantic::kernel::sources::payloads;
+use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType};
+
+/// Three range requirements chained from `a` through `b` to `c`, bounding
+/// `c`, and an invariant `small` of `x <= 10` for the element of `a` at `i`,
+/// with `steps` as its certificate and `between` before it. Step 1 forms
+/// `up`'s instance at the read `a^[i]` and, in its second round, `mid`'s at
+/// the read `b^[i]` the first formed: the chain then lacks `cap`'s link at
+/// `c^[i]` [DER-1]. The body writes `c` only where `between` is written.
+fn chain(between: &str, steps: &str) -> String {
+    let effects = if between.is_empty() { "reads(a)" } else { "reads(a), writes(c)" };
+    let certificate = if steps.is_empty() {
+        ";".to_owned()
+    } else {
+        format!(" {{\n{steps}  }}")
+    };
+    format!(
+        "fn touch(t: &Array<u64, 8>) -> r: unit writes(t) {{\n  set t^[0_u64] = 11_u64;\n  return unit;\n}}\n\nfn inner(a: &Array<u64, 8>, b: &Array<u64, 8>, c: &Array<u64, 8>, i: u64) -> r: u64 {effects} contract {{\n  requires i < 8_u64;\n  requires forall up(k in 0_u64..8_u64): a^[k] <= b^[k];\n  requires forall mid(k in 0_u64..8_u64): b^[k] <= c^[k];\n  requires forall cap(k in 0_u64..8_u64): c^[k] <= 10_u64;\n}} {{\n  let x = a^[i];\n{between}  invariant small: x <= 10_u64{certificate}\n  return x;\n}}\n"
+    )
+}
+
+/// [PRF-2, DER-1] `use cap(i);` states the link step 1 does not form, and
+/// with it the target is derived; with no certificate the target is not
+/// proved.
+#[test]
+fn a_named_step_states_the_instance_step_1_does_not_form() {
+    let open = fixture(&chain("", ""), "inner");
+    assert!(matches!(open.invariant_outcome("small"), Derived::Open { .. }), "{:?}", open.invariant_outcome("small"));
+    let linked = fixture(&chain("", "    use cap(i);\n"), "inner");
+    assert_eq!(verdict_and_record(&linked).0, Outcome::Holds);
+    // An unrelated index cannot supply the missing link at i.
+    let (other, _) = linked.judge("small", |steps| at_value(steps, 9));
+    assert!(matches!(other, Outcome::TargetNotDerived(_)), "{other:?}");
+}
+
+/// [GRAM-5] Each subscript is an atom, so the guard selects adjacent
+/// indices. The goal reads only 0 and 3. The step supplies 1 and 2,
+/// which also select the other two links of the chain [DER-1, PRF-2].
+#[test]
+fn a_written_pair_connects_the_first_and_fourth_sorted_elements() {
+    let items = "fn inner(a: &Array<u64, 4>) -> r: u64 reads(a) contract {
+  requires forall sorted(j in 0_u64..4_u64, k in 0_u64..4_u64) when j + 1_u64 == k: a^[j] <= a^[k];
+} {
+  let x = a^[0_u64];
+  let y = a^[3_u64];
+  invariant far: x <= y {
+    use sorted(1_u64, 2_u64);
+  }
+  return x;
+}
+";
+    let fixture = fixture(items, "inner");
+    let (without, _) = fixture.judge("far", Vec::clear);
+    assert!(matches!(without, Outcome::TargetNotDerived(_)), "{without:?}");
+    let (_, outcomes) = fixture.walked();
+    assert_eq!(outcomes, [Outcome::Holds]);
+    // Both values lie in range, but the guard fails for (0, 3).
+    let (nonadjacent, _) = fixture.judge("far", |steps| {
+        let Premise::Named(named) = &mut steps[0].premise else {
+            panic!("a named step");
+        };
+        named.arguments = Ok(Arguments {
+            values: [0, 3]
+                .map(|index| Operand::Integer(Linear::constant(index), CheckedType::Integer(IntegerType::U64)))
+                .to_vec(),
+            checks: Vec::new(),
+        });
+    });
+    assert!(matches!(nonadjacent, Outcome::TargetNotDerived(_)), "{nonadjacent:?}");
+}
+
+/// [PRF-2, REL-6] The step and target read the same valid element. Only
+/// the upper endpoint of cap excludes it. Reaching TargetNotDerived
+/// requires the walk to have proved the step [PRF-1].
+#[test]
+fn an_instance_outside_the_range_is_vacuous() {
+    let items = "fn inner(a: &Array<u64, 2>) -> r: u64 reads(a) contract {
+  requires forall cap(k in 0_u64..1_u64): a^[k] <= 10_u64;
+} {
+  let x = a^[1_u64];
+  invariant small: x <= 10_u64 {
+    use cap(1_u64);
+  }
+  return x;
+}
+";
+    let (outcome, slot) = verdict_and_record(&fixture(items, "inner"));
+    let Outcome::TargetNotDerived(judged) = &outcome else {
+        panic!("the step holds but leaves the target open: {outcome:?}");
+    };
+    let Slot::One(answer) = slot else {
+        panic!("the walk answers the local invariant: {slot:?}");
+    };
+    assert!(matches!(judged.outcome, Derived::Open { .. }), "{judged:?}");
+    assert_eq!(answer.outcome, judged.outcome);
+    let payload = answer.payload.expect("the invariant is rejected");
+    assert_eq!(payload.rule, "REL-6");
+    assert_eq!(payload.place, Some(payloads::Place::LocalInvariant));
+    assert_eq!(payload.disposition, payloads::Disposition::Unproved);
+    assert_eq!(verdict(&items.replace("..1_u64", "..2_u64")), Outcome::Holds);
+}
+
+/// [PRF-2, STATE-1] the lexical lookup's instance reads the range
+/// requirement where the state holds it, at the function's entry: the
+/// write `touch` makes to `c` after `x` is read changes nothing of what
+/// `use cap(i);` says of the entry's `c`, through which `x` is bounded.
+#[test]
+fn a_write_after_the_fact_leaves_its_instance_alone() {
+    let between = "  touch(t: c);\n";
+    let open = fixture(&chain(between, ""), "inner");
+    assert!(matches!(open.invariant_outcome("small"), Derived::Open { .. }), "{:?}", open.invariant_outcome("small"));
+    assert_eq!(verdict(&chain(between, "    use cap(i);\n")), Outcome::Holds);
+}
+
+/// [PRF-1] a named step written twice at one value states one instance:
+/// the later rejects as repeated.
+#[test]
+fn a_repeated_named_step_rejects_at_the_later() {
+    let fixture = fixture(&chain("", "    use cap(i);\n"), "inner");
+    let (outcome, _) = fixture.judge("small", |steps| {
+        let mut later = steps[0].clone();
+        later.spelling = "use cap(i + 0_u64);".to_owned();
+        steps.push(later);
+    });
+    assert_eq!(
+        prf1(&outcome).condition,
+        Condition::Repeated {
+            earlier: "use cap(i);".to_owned()
+        },
+        "{outcome:?}"
+    );
+}
+
+/// A range requirement whose instance at `i` the target needs, and a step
+/// written `step`.
+fn valid(step: &str) -> String {
+    format!(
+        "fn inner(a: &Array<u64, 4>, i: u64) -> r: u64 reads(a) contract {{\n  requires i < 4_u64;\n  requires forall valid(j in 0_u64..4_u64): a^[j] < 4_u64;\n}} {{\n  let t = a^[i];\n  invariant bounded: t < 4_u64{step}\n  return t;\n}}\n"
+    )
+}
+
+/// [PRF-1, PRF-2, DER-1] the target `t < 4` is derived with no step, step
+/// 1 instantiating the requirement at the read `a^[i]`, and the basis forms
+/// no instance, so a certificate for it is not redundant [DER-3]: one whose
+/// step is `use valid(i);` holds, and one whose step is not derived rejects
+/// at that step, its target derived or not.
+#[test]
+fn every_step_is_derived_where_the_target_needs_none() {
+    assert_eq!(fixture(&valid(";"), "inner").invariant_outcome("bounded"), Derived::Proved);
+    assert_eq!(verdict(&valid(" {\n    use valid(i);\n  }")), Outcome::Holds);
+    let outcome = verdict(&valid(" {\n    use (i < 3_u64);\n  }"));
+    let payload = prf1(&outcome);
+    assert_eq!(payload.condition, Condition::Derivation, "{outcome:?}");
+    assert_eq!(
+        payload.derivation.as_ref().map(|derivation| derivation.disposition),
+        Some(Disposition::Unproved)
+    );
+}
+
+/// A struct whose range invariant `low` bounds every cell, and a chain of
+/// two range requirements from `a` through `b` to `strip`'s cells: step 1
+/// forms `up`'s instance at `a^[i]` and `mid`'s at `b^[i]`, and `low`'s at
+/// `strip.cells[i]` only in a third round, which it does not make [DER-1].
+/// The active resolver resolves no type invariant's name in a step, so the
+/// certificate's one step is replaced by the named step its test states.
+const STRIP: &str = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;\n}\n\nfn inner(strip: Strip, other: Strip, a: &Array<u64, 4>, b: &Array<u64, 4>, i: u64) -> r: u64 reads(a) contract {\n  requires i < 4_u64;\n  requires forall up(k in 0_u64..4_u64): a^[k] <= b^[k];\n  requires forall mid(k in 0_u64..4_u64): b^[k] <= strip.cells[k];\n} {\n  let x = a^[i];\n  invariant small: x <= 9_u64 {\n    use (i < 4_u64);\n  }\n  return x;\n}\n";
+
+/// [PRF-2, INV-2] the type lookup's instance reads the first written value
+/// as the invariant's binder: `use low(strip, i);` states `strip`'s cell at
+/// `i`, the link step 1 does not form, and the target is derived; `use
+/// low(other, i);` states `other`'s, derived as well, and the target is not.
+#[test]
+fn the_type_lookup_s_instance_reads_its_first_value() {
+    let items = STRIP
+        .replace("other: Strip,", "other: Strip, raw: Array<u64, 4>,")
+        .replace("  invariant small:", "  let built = Strip(cells: strip.cells);\n  let unknown = Strip(cells: raw);\n  invariant small:");
+    let fixture = fixture(&items, "inner");
+    let (outcome, _) = fixture.judge("small", |_| ());
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "without the type's instance: {outcome:?}");
+    let declaration = fixture
+        .certificates
+        .type_invariants
+        .iter()
+        .find(|declared| declared.name == "low")
+        .expect("`low` is recorded")
+        .declaration;
+    let CheckedType::Nominal(nominal) = fixture.kept.function.parameters[0].ty else {
+        panic!("the first parameter has a struct type");
+    };
+    let by_type = fixture.kept.contracts.type_invariant("low", declaration, nominal);
+    assert!(matches!(by_type, Some(Ok(_))), "the table forms `low`: {by_type:?}");
+    let function = &fixture.kept.function;
+    let low = |first: Root, spelling: &str| {
+        let by_type = by_type.clone();
+        let ty = function.parameters[0].ty;
+        let spelling = spelling.to_owned();
+        move |steps: &mut Vec<Step>| {
+            let Premise::Comparison {
+                relation: Ok(Relation::Atom(Atom::Compare(atom))),
+                ..
+            } = &steps[0].premise
+            else {
+                panic!("the written step compares `i`: {:?}", steps[0]);
+            };
+            let [(index, _)] = atom.terms() else {
+                panic!("one read: {atom:?}");
+            };
+            let value = Read {
+                root: first,
+                ..index.clone()
+            };
+            let premise = Premise::Named(Named {
+                name: "low".to_owned(),
+                arguments: Ok(Arguments {
+                    values: vec![
+                        Operand::Place(value, ty),
+                        Operand::Place(index.clone(), CheckedType::Integer(IntegerType::U64)),
+                    ],
+                    checks: Vec::new(),
+                }),
+                lexical: None,
+                by_type,
+            });
+            steps[0].spelling = spelling;
+            steps[0].premise = premise;
+        }
+    };
+    let (outcome, _) = fixture.judge("small", low(Root::Parameter(0), "use low(strip, i);"));
+    assert_eq!(outcome, Outcome::Holds);
+    let (outcome, _) = fixture.judge("small", low(Root::Parameter(1), "use low(other, i);"));
+    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "another value's instance: {outcome:?}");
+    // The constructed value has the same cells as strip. Its field
+    // supplies the instance, with no separate requirement about built.
+    let CheckedStatement::Let { binding, .. } = &function.body.as_ref().expect("the body of inner")[1] else {
+        panic!("built is the second binding");
+    };
+    let (outcome, _) = fixture.judge("small", low(Root::Local(*binding), "use low(built, i);"));
+    assert_eq!(outcome, Outcome::Holds);
+    // The two binders are distinct values, but substitution produces
+    // the same guarded comparison at the same cell.
+    let (outcome, _) = fixture.judge("small", |steps| {
+        let mut later = steps.clone();
+        low(Root::Parameter(0), "use low(strip, i);")(steps);
+        low(Root::Local(*binding), "use low(built, i);")(&mut later);
+        steps.extend(later);
+    });
+    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
+        earlier: "use low(strip, i);".to_owned(),
+    });
+    // No fact bounds raw's cells. The failed construction publishes no
+    // invariant, so the residual must still name the unproved instance.
+    let CheckedStatement::Let { binding, .. } = &function.body.as_ref().expect("the body of inner")[2] else {
+        panic!("unknown is the third binding");
+    };
+    let spelling = "use low(unknown, i);";
+    let (outcome, _) = fixture.judge("small", low(Root::Local(*binding), spelling));
+    let payload = prf1(&outcome);
+    assert_eq!(payload.condition, Condition::Derivation);
+    assert_eq!(payload.derivation.as_ref().expect("derivation").residual, [spelling]);
+}
+
+/// A plain type invariant states its comparison at the first value.
+/// Writing that comparison and then the instance repeats the first step.
+#[test]
+fn a_type_instance_repeats_its_comparison() {
+    let (test, step) = part_fixture(false);
+    let outcome = part_step(&test, &step, 0);
+    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
+        earlier: "use (part.value <= 9_u64);".to_owned()
+    });
+}
+
+/// [DER-1, PRF-1] Division by a common factor preserves the solutions
+/// but changes the written literal tested for repetition.
+#[test]
+fn a_type_step_keeps_the_written_coefficients() {
+    // Active TYPE-11 refuses two data on a side before forming any
+    // function. Record the draft formation of that exact declaration
+    // and use it on the walk with the equivalent single bound at entry.
+    let source = format!("struct Part {{
+  value: u64;
+  invariant small(p): p.value + p.value <= 18_u64;
+}}
+{}", super::MAIN);
+    let relations = super::Relations::start();
+    let certificates = super::Certificates::start();
+    super::with_semantics(source.as_bytes(), |_| ());
+    let certificates = certificates.finish();
+    let relations = relations.finish();
+    let declared = certificates.type_invariants.iter().find(|item| item.name == "small").expect("small");
+    let (test, mut step) = part_fixture(false);
+    let Premise::Named(named) = &mut step.premise else {
+        panic!("the type step");
+    };
+    named.by_type = certificates.type_lookup("small", Some(declared.declaration), &relations);
+    assert!(matches!(named.by_type, Some(Ok(_))), "{named:?}");
+    let doubled = part_step(&test, &step, 1);
+    assert_eq!(prf1(&doubled).condition, Condition::Repeated {
+        earlier: "use (part.value + part.value <= 18_u64);".to_owned()
+    });
+    let single = part_step(&test, &step, 0);
+    assert!(matches!(single, Outcome::TargetNotDerived(_)), "{single:?}");
+}
+
+/// [PRF-2] Substitute the element at a constant index, and compare it
+/// with the same element read through a binding [STATE-3]. Active INV-1
+/// permits only field selections in the comparison's tracked place.
+#[test]
+fn a_type_step_can_name_an_array_element() {
+    let (test, step) = part_fixture(true);
+    let outcome = part_step(&test, &step, 0);
+    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
+        earlier: "use (first.value <= 9_u64);".to_owned()
+    });
+}
+
+fn part_fixture(indexed: bool) -> (super::Fixture, Step) {
+    let (binding, comparisons, spelling) = if indexed {
+        ("  let first = parts[0_u64];\n", "    use (first.value <= 9_u64);", "use small(parts[0_u64]);")
+    } else {
+        ("", "    use (part.value <= 9_u64);\n    use (part.value + part.value <= 18_u64);", "use small(part);")
+    };
+    let items = format!("struct Part {{
+  value: u64;
+  invariant small(p): p.value <= 9_u64;
+}}
+
+fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
+{binding}  invariant target: n <= 9_u64 {{
+{comparisons}
+  }}
+  return n;
+}}
+");
+    let test = fixture(&items, "inner");
+    let declaration = test
+        .certificates
+        .type_invariants
+        .iter()
+        .find(|name| name.name == "small")
+        .expect("small is recorded")
+        .declaration;
+    let ty = test.kept.function.parameters[0].ty;
+    let CheckedType::Nominal(nominal) = ty else {
+        panic!("the first parameter has a struct type");
+    };
+    let by_type = test.kept.contracts.type_invariant("small", declaration, nominal);
+    assert!(matches!(by_type, Some(Ok(_))));
+    let value = Read {
+        root: Root::Parameter(u32::from(indexed)),
+        steps: if indexed {
+            vec![crate::semantic::kernel::relation::Step::Index(Linear::constant(0))]
+        } else {
+            Vec::new()
+        },
+        version: crate::semantic::kernel::relation::Version::AtPoint,
+        domain: crate::semantic::kernel::relation::DomainSide::ProvedBefore,
+    };
+    let checks = if indexed {
+        vec![
+            ReadCheck { selection: value.clone(), condition: ReadCondition::Nonnegative, spelling: "0_u64 <= 0_u64".to_owned() },
+            ReadCheck { selection: value.clone(), condition: ReadCondition::BelowLength, spelling: "0_u64 < parts.len".to_owned() },
+        ]
+    } else {
+        Vec::new()
+    };
+    let step = Step {
+        node: crate::NodePath { components: vec![9] },
+        spelling: spelling.to_owned(),
+        premise: Premise::Named(Named {
+            name: "small".to_owned(),
+            arguments: Ok(Arguments { values: vec![Operand::Place(value, ty)], checks }),
+            lexical: None,
+            by_type,
+        }),
+    };
+    (test, step)
+}
+
+fn part_step(test: &super::Fixture, step: &Step, comparison: usize) -> Outcome {
+    let (outcome, _) = test.judge("target", |steps| {
+        *steps = vec![steps[comparison].clone(), step.clone()];
+    });
+    outcome
+}
+
+/// The first step of `steps`, a named step, at the one value `value`.
+fn at_value(steps: &mut [Step], value: i128) {
+    let Premise::Named(named) = &mut steps[0].premise else {
+        panic!("a named step: {:?}", steps[0]);
+    };
+    named.arguments = Ok(Arguments {
+        values: vec![Operand::Integer(Linear::constant(value), CheckedType::Integer(IntegerType::U64))],
+        checks: Vec::new(),
+    });
+}
+
+/// [REL-4, PRF-2] Cancelling a read from the comparison must not
+/// cancel its domain, whether it occurs in a guard or in a conclusion.
+#[test]
+fn a_cancelled_read_still_requires_its_subscript_in_bounds() {
+    for clause in [
+        " when b^[k] == b^[k]: a^[k] <= 10_u64",
+        ": a^[k] + b^[k] <= 10_u64 + b^[k]",
+    ] {
+        let items = format!("fn inner(a: &Array<u64, 2>, b: &Array<u64, 1>) -> r: u64 reads(a) contract {{
+  requires forall small(k in 0_u64..2_u64){clause};
+}} {{
+  let x = a^[1_u64];
+  invariant bounded: x <= 10_u64 {{
+    use small(1_u64);
+  }}
+  return x;
+}}
+");
+        let test = fixture(&items, "inner");
+        let (alone, _) = test.judge("bounded", Vec::clear);
+        assert!(matches!(alone, Outcome::TargetNotDerived(_)), "{clause}: {alone:?}");
+        let (_, with) = test.walked();
+        assert!(matches!(with.as_slice(), [Outcome::TargetNotDerived(_)]), "{clause}: {with:?}");
+        assert_eq!(verdict(&items.replace("1_u64", "0_u64")), Outcome::Holds);
+    }
+}
+
+/// [DER-1] The lower bound of the other summand is needed at a read
+/// introduced in the first round, in the second, or by a written instance.
+#[test]
+fn instance_reads_have_their_integer_type_ranges() {
+    for (before, after) in [
+        ("a^[k] <= b^[k]", "a^[k] + b^[k] <= 10_u64"),
+        ("b^[k] <= c^[k]", "b^[k] + c^[k] <= 10_u64"),
+    ] {
+        let items = chain("", "").replace(before, after);
+        assert_eq!(fixture(&items, "inner").invariant_outcome("small"), Derived::Proved, "{after}");
+    }
+    let items = chain("", "    use cap(i);\n")
+        .replace(", i: u64", ", d: &Array<u64, 8>, i: u64")
+        .replace("c^[k] <= 10_u64", "c^[k] + d^[k] <= 10_u64");
+    assert_eq!(verdict(&items), Outcome::Holds);
+}
+
+/// [STATE-5, PRF-2] The entry proves the header's range clause. If
+/// another member fails, the range clause is not available in the body.
+#[test]
+fn a_named_header_fact_requires_the_entire_batch() {
+    let items = "fn inner(a: &Array<u64, 2>, i: u64) -> r: u64 reads(a) contract {
+  requires i < 2_u64;
+  requires forall small(k in 0_u64..2_u64): a^[k] <= 10_u64;
+} {
+  loop (
+    invariant forall kept(k in 0_u64..2_u64): a^[k] <= 10_u64
+  ) {
+    let x = a^[i];
+    invariant bounded: x <= 10_u64 {
+      use kept(i);
+    }
+    return x;
+  }
+}
+";
+    assert_eq!(verdict(items), Outcome::Holds);
+    let failed = items.replace("10_u64\n  )", "10_u64,\n    invariant zero: i == 0_u64\n  )");
+    assert!(matches!(verdict(&failed), Outcome::Unsupported(_)));
+}
+
+/// [PRF-2] The argument is the element itself at a constant index.
+#[test]
+fn a_named_argument_reads_an_element_at_a_constant_subscript() {
+    assert_eq!(verdict(&valid(" {\n    use valid(a^[0_u64]);\n  }")), Outcome::Holds);
+}
+
+const QUOTIENT: &str = "fn inner(a: &Array<u64, 10>, n: u64, d: u64) -> r: u64 reads(a) contract {
+  requires 1_u64 <= d;
+  requires d <= 100_u64;
+  requires n < 10_u64 * d;
+  requires forall low(k in 0_u64..10_u64): a^[k] <= 10_u64;
+} {
+  let q = n / d;
+  let x = a^[0_u64];
+  invariant bounded: x <= 10_u64 {
+    use low(a^[q]);
+  }
+  return x;
+}
+";
+
+/// [OP-17, DER-1, PRF-1] Only the argument's subscript compares q with
+/// 10. Its upper bound selects the division fact at j = 9. With n < 11*d
+/// the quotient can equal 10 even though the target still follows at 0.
+#[test]
+fn the_subscript_of_a_named_argument_selects_the_quotient_bound() {
+    let weak = verdict(&QUOTIENT.replace("10_u64 * d", "11_u64 * d"));
+    let failure = prf1(&weak);
+    assert_eq!(failure.step.as_deref(), Some("use low(a^[q]);"));
+    assert_eq!(failure.condition, Condition::Derivation);
+    let judgment = failure.derivation.as_ref().expect("the argument's subscript is open");
+    assert_eq!(judgment.goal, "q < a^.len");
+    assert_eq!(judgment.disposition, Disposition::Unproved);
+    assert_eq!(judgment.residual, ["q < a^.len"]);
+    assert_eq!(verdict(QUOTIENT), Outcome::Holds);
+}
+
+/// [PRF-1, DER-1] At the target, the written instance is a fact.
+/// Its range compares q with 10 even though the target compares x.
+#[test]
+fn a_written_instance_selects_the_quotient_bound_for_the_target() {
+    let items = QUOTIENT.replace("a^[0_u64]", "a^[q]").replace("use low(a^[q]);", "use low(q);");
+    assert_eq!(verdict(&items), Outcome::Holds);
+}
+
+/// [MSR-3] The postcondition gives both a frame and a separate bound.
+/// Neither alone proves both members of the caller's invariant.
+#[test]
+fn a_frame_keeps_the_other_conclusions_of_its_clause() {
+    let items = "fn touch(a: &Array<u64, 2>) -> r: unit writes(a) contract {
+  ensures forall kept(k in 0_u64..1_u64): a^[k] unchanged, a^[k] <= 10_u64;
+} {
+  set a^[1_u64] = 5_u64;
+  return unit;
+}
+
+fn inner(a: &Array<u64, 2>) -> r: u64 writes(a) {
+  let old = a^[0_u64];
+  touch(a: a);
+  let x = a^[0_u64];
+  invariant same: x == old;
+  invariant bounded: x <= 10_u64;
+  return x;
+}
+";
+    let test = fixture(items, "inner");
+    for name in ["same", "bounded"] {
+        assert_eq!(test.invariant_outcome(name), Derived::Proved, "{name}");
+    }
+}
+
+/// [DER-1] The only subscript of this fact occurs in a guard which
+/// simplifies to true. The goal's read still selects the instance.
+#[test]
+fn a_cancelled_guard_read_still_selects_an_instance() {
+    let items = "fn inner(a: &Array<u64, 2>, n: u64) -> r: u64 reads(a) contract {
+  requires forall small(k in 0_u64..1_u64) when a^[k] == a^[k]: n <= 10_u64;
+} {
+  let x = a^[0_u64];
+  invariant bounded: n <= x + 10_u64;
+  return x;
+}
+";
+    assert_eq!(fixture(items, "inner").invariant_outcome("bounded"), Derived::Proved);
+    let other = items.replace("a^[0_u64]", "a^[1_u64]");
+    assert!(matches!(fixture(&other, "inner").invariant_outcome("bounded"), Derived::Open { .. }));
+}
