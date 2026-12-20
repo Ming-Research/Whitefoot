@@ -11,7 +11,7 @@
 //! that a decision keeps. Where such a difference decides a case's
 //! rejection, the case is in [`LEDGER_OWED`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 use crate::semantic::kernel::property::recording::{Change, EXPECTED, Record};
@@ -75,16 +75,10 @@ const LEDGER_OWED: &[(&str, &str)] = &[
     ("type9-neg-map-type-argument-in-a-result", "a map's places"),
 ];
 
-/// One case's first refusal and its records, each once.
-fn case_records(case: &super::kernel_corpus::CaseRecords) -> (Option<String>, Vec<Record>) {
-    (case.refusal.clone(), unique_properties(&case.properties).collect())
-}
-
-fn unique_properties(records: &[Record]) -> impl Iterator<Item = Record> {
-    let mut records = records.to_vec();
-    let mut seen = BTreeSet::new();
-    records.retain(|record| seen.insert(format!("{record:?}")));
-    records.into_iter()
+/// Each distinct property in a case, at its first occurrence.
+fn unique_properties(records: &[Record]) -> impl Iterator<Item = &Record> {
+    let mut seen = HashSet::new();
+    records.iter().filter(move |record| seen.insert(*record))
 }
 
 #[test]
@@ -189,10 +183,6 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
     // The one shared check of every case.
     let corpus = super::kernel_corpus::corpus();
     assert!(corpus.len() > 1000, "the corpus is read: {} cases", corpus.len());
-    let results = corpus
-        .iter()
-        .map(|case| (case.case.clone(), case_records(case)))
-        .collect::<Vec<_>>();
     let rejecting = rejecting_rules();
     let mut used = vec![0_usize; EXPECTED.len()];
     let mut compared = BTreeMap::<String, (usize, usize)>::new();
@@ -200,9 +190,10 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
     let mut unresolved = Vec::new();
     let mut decided = BTreeSet::new();
     let mut decided_cases = BTreeSet::new();
-    for (path, (refusal, records)) in &results {
-        let case = case_id(path);
-        for record in records {
+    for records in corpus {
+        let case = case_id(&records.case);
+        let refusal = records.refusal.as_deref();
+        for record in unique_properties(&records.properties) {
             let counts = compared.entry(format!("{:?}", record.question)).or_default();
             counts.0 += 1;
             let Some(new) = record.new else {
@@ -233,7 +224,7 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
             };
             if let (Some(rule), Some(refusal)) = (rejecting.get(&case), refusal)
                 && record.question.rules().contains(&rule.as_str())
-                && names(refusal.as_str())
+                && names(refusal)
             {
                 decided.insert(format!("{case}\t{}\t{}", EXPECTED[entry].name, line(&case, record)));
                 decided_cases.insert((case.clone(), EXPECTED[entry].name.to_owned()));

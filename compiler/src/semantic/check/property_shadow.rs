@@ -256,19 +256,34 @@ impl TypeContext<'_> {
         old: bool,
         new: impl Fn(&Resolver<'_, PropertyView<'_, '_>>) -> Option<bool>,
     ) {
-        if !recording::active() || !self.property_concrete(ty) {
-            return;
+        if recording::active() && self.property_concrete(ty) {
+            self.record_concrete_property(question, ty, site, refused, old, new);
         }
+    }
+
+    /// Records a property after the caller has checked the type's completeness.
+    fn record_concrete_property(
+        &self,
+        question: Question,
+        ty: CheckedType,
+        site: Option<String>,
+        refused: Option<(String, Place)>,
+        old: bool,
+        new: impl Fn(&Resolver<'_, PropertyView<'_, '_>>) -> Option<bool>,
+    ) {
         let view = PropertyView(self);
         let answer = |table: &Table| new(&Resolver { table, types: &view });
+        let base_table = &super::super::kernel::property::TABLE;
+        let original = answer(base_table);
         let under = recording::EXPECTED
             .iter()
             .zip(recording::expected_tables())
             .map(|(expected, table)| match expected.change {
                 Change::Active(deviation) => {
-                    self.deviation_answer(deviation, question, ty, answer(table), table)
+                    self.deviation_answer(deviation, question, ty, original, base_table)
                 }
-                Change::Table(_) | Change::Site { .. } => answer(table),
+                Change::Table(_) => answer(table),
+                Change::Site { .. } => original,
             })
             .collect();
         recording::record(Record {
@@ -279,7 +294,7 @@ impl TypeContext<'_> {
             site,
             refused,
             old,
-            new: answer(&super::super::kernel::property::TABLE),
+            new: original,
             under,
         });
     }
@@ -378,34 +393,36 @@ impl TypeContext<'_> {
                 &self.elements,
                 &|_| None,
             ) {
-                self.record_property(Question::Copy, ty, None, old, |r| r.copy(ty));
+                self.record_concrete_property(Question::Copy, ty, None, None, old, |r| r.copy(ty));
             }
             if let Ok(class) = self.linearity_class(&context, ty) {
-                self.record_property(
+                self.record_concrete_property(
                     Question::Drop,
                     ty,
+                    None,
                     None,
                     class != LinearityClass::Linear,
                     |r| r.droppable(ty),
                 );
             }
             if let Ok(old) = self.has_nonempty_release(&context, ty) {
-                self.record_property(Question::ReleaseDoesWork, ty, None, old, |r| {
+                self.record_concrete_property(Question::ReleaseDoesWork, ty, None, None, old, |r| {
                     r.release_does_work(ty)
                 });
             }
             if let Ok(part) = self.first_non_equality_part(&context, ty) {
-                self.record_property(Question::Equality, ty, None, part.is_none(), |r| {
+                self.record_concrete_property(Question::Equality, ty, None, None, part.is_none(), |r| {
                     r.equality(ty)
                 });
             }
             if let Ok(old) = self.const_eligible_type(ty) {
-                self.record_property(Question::ConstItem, ty, None, old, |r| r.const_item(ty));
+                self.record_concrete_property(Question::ConstItem, ty, None, None, old, |r| r.const_item(ty));
             }
             if let Some(shape) = self.container_shape(ty) {
-                self.record_property(
+                self.record_concrete_property(
                     Question::HeapStorage,
                     ty,
+                    None,
                     None,
                     super::types::names_heap_storage(shape.0, shape.1),
                     |r| r.heap_storage(ty),
