@@ -2313,6 +2313,122 @@ theorem premises (env : Env) (m : Machine Pt)
 
 #standard_axioms_only OwnCounter.OwedProbe.premises
 
+private abbrev Instance := Realized Lowered Pt T
+
+private def broken (R : Instance) (m : Machine Pt) : Bool :=
+  match m.ended, m.strand? [] with
+  | none, some u =>
+    match u.frames with
+    | [f] =>
+      match R.nodeOf f.point with
+      | some (i,j) =>
+        match R.prog[i]?, R.stateAt i j with
+        | some b, some a =>
+          !(frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy [f] m.store)
+            b f.act [] (pendingPlaces u.pending) a)
+        | _, _ => false
+      | none => false
+    | _ => false
+  | _, _ => false
+
+private theorem broken_not {R : Instance} {m : Machine Pt} (h : broken R m = true)
+    (ok : R.AllAgree m) : False := by
+  unfold broken at h
+  split at h
+  · rename_i u hend hst
+    have stack := ok.2 hend [] u hst
+    split at h
+    · rename_i f hf
+      rw [hf] at stack
+      change R.FrameAgreesAt m [f] f [] (pendingPlaces u.pending) ∧ _ at stack
+      obtain ⟨i, j, b, a, hpt, hb, ha, hag⟩ := stack.1
+      simp [hpt, hb, ha, hag] at h
+    · contradiction
+  · contradiction
+
+private def failure (R : Instance) (m : Machine Pt) : Bool :=
+  match m.strands with
+  | [u] =>
+    match u.frames with
+    | [f] =>
+      match R.nodeOf f.point with
+      | some (i,j) =>
+        match R.prog[i]?, R.stateAt i j with
+        | some b, some a =>
+          match stepBy R.code R.env m [] with
+          | some n =>
+            m.record && (u.id == []) && !u.pending.isEmpty &&
+              frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy [f] m.store)
+                b f.act [] (pendingPlaces u.pending) a &&
+              targetsShared R.tc (R.val m f) m.store (R.rootTy [f] m.store) b f.act (fun _ => none) a &&
+              broken R n
+          | none => false
+        | _, _ => false
+      | none => false
+    | _ => false
+  | _ => false
+
+private theorem contradicts {R : Instance} {m : Machine Pt} (h : failure R m = true)
+    (hr : R.Reached m) (ow : OwedStepAgrees) : False := by
+  unfold failure at h
+  split at h <;> try contradiction
+  rename_i u hu
+  split at h <;> try contradiction
+  rename_i f hf
+  split at h <;> try contradiction
+  rename_i i j hpt
+  split at h <;> try contradiction
+  rename_i b a hb ha
+  split at h <;> try contradiction
+  rename_i n step
+  simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨⟨⟨recOn, hid⟩, due⟩, hag⟩, hshare⟩, bad⟩ := h
+  have uniq : ∀ s v, m.strand? s = some v → v = u := by
+    intro s v hs
+    have mem : v ∈ m.strands := List.mem_of_find?_eq_some hs
+    simpa [hu] using mem
+  have agree : R.AllAgree m := by
+    refine ⟨recOn, ?_⟩
+    intro _ s v hs
+    rw [uniq s v hs, hf]
+    exact ⟨⟨i, j, b, a, hpt, hb, ha, hag⟩, trivial⟩
+  have sh : R.AllShare m := by
+    intro _ s v hs g hg
+    rw [uniq s v hs, hf] at hg ⊢
+    obtain rfl : g = f := by simpa using hg
+    exact ⟨i, j, b, a, fun _ => none, hpt, hb, ha, hshare⟩
+  have lookup : m.strand? [] = some u := by simp [Machine.strand?, hu, hid]
+  exact broken_not bad (ow _ _ _ R m n [] u ⟨hr, agree, lookup, step, sh⟩
+    (by intro e; simp [e] at due))
+
+private def drive (R : Instance) : Nat → Machine Pt → Bool
+  | 0, m => failure R m
+  | k+1, m =>
+    match stepBy R.code R.env m [] with
+    | some n => drive R k n
+    | none => false
+
+private theorem drive_witness (R : Instance) (k : Nat) (m : Machine Pt) (h : drive R k m = true) :
+    ∃ n, Reaches R.code R.env m n ∧ failure R n = true := by
+  induction k generalizing m with
+  | zero => exact ⟨m, .refl m, h⟩
+  | succ k ih =>
+    rw [drive] at h
+    split at h <;> try contradiction
+    rename_i n step
+    obtain ⟨z, path, bad⟩ := ih n h
+    exact ⟨z, .step m n z (.strand []) step path, bad⟩
+
+private def exampleRun : Instance :=
+  ⟨earlyEnd, {}, cells, earlyEnd.pr, earlyEnd.prog, fun p => some p, fun _ _ => Sym.own⟩
+
+theorem refuted : ¬ OwedStepAgrees := by
+  have witness : drive exampleRun 8 (Machine.start exampleRun.code) = true := by decide +kernel
+  obtain ⟨m, path, bad⟩ := drive_witness _ _ _ witness
+  exact contradicts bad (Realized.reached_of_premises (R := exampleRun) (premises {} m path))
+
+#standard_axioms_only OwnCounter.OwedProbe.refuted
+
 -- Both handles are released with the exact derived walk. Change just
 -- which object's handle moving k writes into u.
 private def two : Lowered := { prog := [{
@@ -2360,6 +2476,52 @@ private def twiceStep : Option (Bool × Bool × Bool × Bool) := do
     ((machineChecks cells twice [] m').filter (·.1 == "FrameAgrees")).isEmpty)
 
 #eval expectEq "unchanged walks, only the row differs" twiceStep (some (true, true, false, false))
+
+-- Check the last summand of handlesHeld, without reading the store,
+-- pending work, analysis or trace.
+private def coversStatements (m : Machine Pt) : Bool :=
+  m.strands.all fun st =>
+    let ids := st.holding ++ (match st.mode with | .atomic o _ _ _ => [o] | _ => [])
+    ids.all fun o =>
+      decide ((m.strands.filter fun x => x.holding.contains o || x.mode.begun o).length ≤
+        ((m.obj? o).map Obj.handles).getD 0)
+
+private def checkStatements (L : Lowered) : Bool :=
+  walk L ({} : Env).unordered (fun m => m.ended.isSome || coversStatements m)
+    (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
+
+#eval expectEq "statement counts on both pairs, last handle and all orders of the first case"
+  ([atomicShell, earlyEnd, two, twice, atomicG, firstAtomic].map checkStatements)
+  [true, false, true, false, true, true]
+
+private def boundary (L : Lowered) (j : Nat) : Option (List Bool × Bool × Nat) := do
+  let start := (checkRunUntil L (· == (0, j))).machine
+  let exit ← stepBy L {} start []
+  let one ← stepBy L {} exit []
+  let last ← stepBy L {} one []
+  let dead ← stepBy L {} last []
+  let ob ← last.obj? ([], 0)
+  return ([start, exit, one, last, dead].map coversStatements, ob.live, ob.handles)
+
+#eval expectEq "the second release already breaks the bound before end of life"
+  [boundary earlyEnd 3, boundary twice 4]
+  (List.replicate 2 (some ([true, true, true, false, false], true, 0)))
+
+-- Mix the two phases in a synthetic state. A positive count alone
+-- would still accept the second machine, which is short by one.
+private def simultaneous : Option (List Bool) := do
+  let before := (checkRunUntil atomicShell (· == (0, 1))).machine
+  let waiting ← stepBy atomicShell {} before []
+  let [w] := waiting.strands | none
+  let active ← stepBy atomicShell {} waiting []
+  let [a] := active.strands | none
+  let o : ObjId := ([], 0)
+  let ob ← active.obj? o
+  guard (w.mode.begun o && w.holding.isEmpty && a.holding == [o] && ob.handles == 2)
+  let both := {active with strands := [a, {w with id := [1]}]}
+  return [both, both.setObj o {ob with handles := 1}, {both with objects := []}].map coversStatements
+
+#eval expectEq "a waiter and a holder require two handles" simultaneous (some [true, false, false])
 
 end OwedProbe
 
