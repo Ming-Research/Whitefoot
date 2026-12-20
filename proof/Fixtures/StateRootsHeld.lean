@@ -175,6 +175,8 @@ def emptyRange : Lowered :=
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 0), (0, .leLen 0 (via "v"))] }
 
+#eval show IO Unit from throw (IO.userError
+  (reprStr (checkOwnership cells emptyRange.pr emptyRange.prog)))
 #guard accepted cells emptyRange.pr emptyRange.prog
 #guard programFormed cells emptyRange.pr emptyRange.prog
 #guard programArgsApart cells emptyRange.pr emptyRange.prog
