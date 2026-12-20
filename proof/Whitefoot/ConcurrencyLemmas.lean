@@ -789,16 +789,6 @@ supplies prospective accesses. A suspended starter keeps its position
 section
 variable [Code C P]
 
-/-- Whether a read gives a keyed component. -/
-def keyedRead : Option Held → Bool
-  | some (.owned (.keyed _)) => true
-  | _ => false
-
-/-- Whether the last step of a place selects into a keyed component. Such
-an entry holds only `Option` values [PRE-1]. -/
-def Store.selectsEntry (s : Store) (p : Place) : Bool :=
-  !p.path.isEmpty && keyedRead (s.get? ⟨p.root, p.path.dropLast⟩)
-
 /-- A place has the same shape and contents down its whole subtree. -/
 def PlaceAgrees (s t : Store) (p : Place) : Prop :=
   s.placeExists p = t.placeExists p ∧

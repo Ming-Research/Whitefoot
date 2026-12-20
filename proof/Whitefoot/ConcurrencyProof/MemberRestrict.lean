@@ -755,8 +755,11 @@ theorem memberFactsRestrict : MemberFactsRestrict := by
     inexhaustible := facts.inexhaustible
     reached := path.1
     faithful := faithful path facts.faithful
-    lawful := fun n x f fs t evs entries cells pt cl hp =>
-      facts.lawful n x f fs t evs entries cells pt cl (through path.2 hp)
+    lawful := by
+      intro n x f fs t evs entries cells pt cl hp mem run pending frame row listed
+      obtain ⟨law, held, typed⟩ := facts.lawful n x f fs t evs entries cells pt cl
+        (through path.2 hp) mem run pending frame row listed
+      exact ⟨law, held, fun w st ids hw => typed w st ids (through path.2 hw)⟩
     names := fun n y step => facts.names n y (taken path.2 step)
     sites := ?_
     resources := fun n hp => facts.resources n (through path.2 hp)

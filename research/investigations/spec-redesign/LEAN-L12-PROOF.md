@@ -227,6 +227,12 @@ behind (`Store.held`, section 1).
 their values in `T`, and all three are proved. `CellsLawfulIn` asks each
 listed cell's family to be lawful at its type and, for an operation, the cell
 to hold a value of that type where the site is reached (`Family.Holds`).
+At a pending join whose target is a map entry, L3 must also give the
+entry representation of the cell type (`Cell.EntryTypeAtJoin`, PRE-1 and
+OP-4). Otherwise the abstract predicate `T` could admit a unit mark into
+an Option cell. The join proof uses closure for an accumulation and the
+declared value of a mark for its write. This condition applies only at
+reached joins and requires no join to occur.
 
 **A premise is added only where a rule gives it.** The model states the
 rules' own sentences, so each premise above names the rule sentence that

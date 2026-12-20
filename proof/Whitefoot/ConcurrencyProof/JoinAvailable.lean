@@ -739,7 +739,8 @@ private theorem typedCopy {f : Family} {U : Owned → Prop} {value : Option Held
 private theorem lawful (facts : MemberFacts c env J V den T m)
     (launch : b.Occurs c env m) (cl : Cell) (hc : cl ∈ b.cells) :
     cl.family.Lawful (T cl.cell) ∧
-    cl.family.Holds (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) := by
+    cl.family.Holds (T cl.cell) (b.store.get? (b.starter.reached cl.cell)) ∧
+    cl.EntryTypeAtJoin c env m b.starter b.cells b.next (T cl.cell) := by
   obtain ⟨pre, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, _, step, rest⟩ := launch
   exact facts.lawful _ _ _ _ _ _ _ _ _ _ ⟨pre, .step _ _ _ (.strand b.starter.id) step rest⟩
     (List.mem_of_find?_eq_some current) run pending stack row hc
@@ -1501,7 +1502,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     simp [Machine.exhausted]
     exact fun x _ _ => facts.inexhaustible x.id x.steps
   refine ⟨ready.live, resources, wait.current, yid, ready.running,
-    wait.pending, wait.waiting, frame, yreach, ?_, ?_, ?_⟩
+    wait.pending, wait.waiting, frame, yreach, ?_, ?_, ?_, ?_⟩
   · simpa only [Strand.reached, yreach] using targets.1
   · intro cl hc
     have outside : OutsidePreserves c env b.start m y (b.starter.reached cl.cell) :=
@@ -1516,7 +1517,7 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     have bound : PlaceAgrees b.start.store b.store (b.starter.reached cl.cell) :=
       installed.bound _ (childFree facts wait hc)
     have agree := PlaceFrame.chain same bound
-    obtain ⟨law, contents⟩ := lawful facts wait.launch cl hc
+    obtain ⟨law, contents, _⟩ := lawful facts wait.launch cl hc
     simp only [Strand.reached, Strand.writes, yreach]
     refine ⟨law, ?_, agree, childFree facts wait hc, ?_⟩
     · rw [← atPlace agree] at contents
@@ -1525,6 +1526,17 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
       apply defined _ ((targets.2 cl hc).2 a ha).2.1
       rw [atTarget ha]
       exact agree
+  · intro cl hc keyed
+    obtain ⟨_, paused⟩ := wait.paused
+    have current : m.strand? b.starter.id = some st := paused.id.symm ▸ wait.current
+    have typed := (lawful facts wait.launch cl hc).2.2 m st ids ⟨facts.reached, .refl _⟩
+      current yframes yreach wait.waiting keyed
+    cases family : cl.family with
+    | op => exact typed
+    | mark v =>
+      have mark := (targets.2 cl hc).1
+      rw [family] at mark
+      exact typed v mark.1
   · intro z hz
     obtain ⟨key, child, u, h⟩ := returned facts ready z hz
     refine ⟨child, key, u, h.done, h.result, h.newKey, h.position, ?_⟩

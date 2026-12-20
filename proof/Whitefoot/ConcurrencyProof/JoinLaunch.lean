@@ -1,6 +1,6 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OpProof.WindowFacts
+import Whitefoot.OwnProofs.RowEdit
 
 /-! # Correspondence of child strands and frames on the starter (#1127)
 
@@ -336,54 +336,33 @@ private theorem ordered (m : Machine P) (o : StrandId) (site k : Nat) (es : Entr
 
 /-! ## Reading a row after earlier writes in the same row -/
 
-private theorem deepEdit {v v' : Owned} {i j : Nat} {rest : Path} {x : Option Owned}
-    (h : v.setAt (i :: j :: rest) x = some v') :
-    ∃ h t ps ps' w w', v = .agg h t ps ∧ ps.get? i = some (some w) ∧
-      w.setAt (j :: rest) x = some w' ∧ ps.set? i (some w') = some ps' ∧ v' = .agg h t ps' := by
-  cases v <;> simp only [Owned.setAt] at h <;> try contradiction
-  split at h <;> try contradiction
-  split at h <;> try contradiction
-  rename_i w get
-  split at h <;> try contradiction
-  rename_i w' edit
-  obtain ⟨ps', put, rfl⟩ := rel_map_some h
-  exact ⟨_, _, _, _, _, _, rfl, get, edit, put, rfl⟩
-
 /-- Follow the two paths until they separate or one ends. Equal old
 subtrees are needed only when the observed path ends first. -/
 private theorem pairedEdit {x : Option Owned} {v w v' w' : Owned} (p q : Path)
     (left : v.setAt p x = some v') (right : w.setAt p x = some w')
     (same : v.at? q = w.at? q) : v'.at? q = w'.at? q := by
-  induction p generalizing v w v' w' q with
+  cases p with
   | nil => cases v <;> simp [Owned.setAt] at left
-  | cons i p ih =>
-    cases q with
-    | nil =>
-      simp only [Owned.at?, Option.some.injEq] at same
-      subst w
-      rw [Option.some.inj (left.symm.trans right)]
-    | cons j q =>
-      cases p with
-      | nil =>
-        obtain ⟨_, _, _, _, rfl, a, rfl⟩ := WinFacts.setAt_one left
-        obtain ⟨_, _, _, _, rfl, b, rfl⟩ := WinFacts.setAt_one right
-        by_cases eq : j = i
-        · subst j
-          simp only [Owned.at?, WinFacts.get?_set?_self _ _ _ _ a,
-            WinFacts.get?_set?_self _ _ _ _ b]
-        · simpa only [Owned.at?, WinFacts.get?_set?_ne _ _ _ _ _ a eq,
-            WinFacts.get?_set?_ne _ _ _ _ _ b eq] using same
-      | cons k ks =>
-        obtain ⟨_, _, _, _, _, _, rfl, ga, ea, a, rfl⟩ := deepEdit left
-        obtain ⟨_, _, _, _, _, _, rfl, gb, eb, b, rfl⟩ := deepEdit right
-        by_cases eq : j = i
-        · subst j
-          simp only [Owned.at?, ga, gb] at same
-          simp only [Owned.at?, WinFacts.get?_set?_self _ _ _ _ a,
-            WinFacts.get?_set?_self _ _ _ _ b]
-          exact ih q ea eb same
-        · simpa only [Owned.at?, WinFacts.get?_set?_ne _ _ _ _ _ a eq,
-            WinFacts.get?_set?_ne _ _ _ _ _ b eq] using same
+  | cons i rest =>
+    obtain ⟨lv, la⟩ := Owned.setAt_reads rest i v v' x left
+    obtain ⟨rv, ra⟩ := Owned.setAt_reads rest i w w' x right
+    by_cases below : i :: rest <+: q
+    · obtain ⟨tail, rfl⟩ := below
+      rw [rel_at?_append, rel_at?_append, lv, rv]
+    by_cases above : q <+: i :: rest
+    · obtain ⟨tail, eq⟩ := above
+      have ne : tail ≠ [] := by
+        rintro rfl
+        rw [List.append_nil] at eq
+        exact below ⟨[], (List.append_nil _).trans eq.symm⟩
+      rw [← eq] at left right
+      obtain ⟨u, u', a, b, c⟩ := RowEdit.setAt_inside ne left
+      obtain ⟨z, z', a', b', c'⟩ := RowEdit.setAt_inside ne right
+      rw [a, a'] at same
+      have uz := Option.some.inj same
+      rw [b, b', ← c, ← c', uz]
+    rw [la q below above, ra q below above]
+    exact same
 
 private theorem putOther {a b : Store} {p q : Place} {x : Option Held}
     (put : a.put p x = some b) (ne : q.root ≠ p.root) : b.get? q = a.get? q := by

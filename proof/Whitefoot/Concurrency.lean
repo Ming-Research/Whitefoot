@@ -826,6 +826,27 @@ def Family.Holds (T : Owned → Prop) : Family → Option Held → Prop
   | .op _ _, _ => False
   | .mark _, _ => True
 
+/-- Whether a read gives a keyed component. -/
+def keyedRead : Option Held → Bool
+  | some (.owned (.keyed _)) => true
+  | _ => false
+
+/-- Whether the last step of a place selects into a keyed component. Such
+an entry holds only `Option` values [PRE-1]. -/
+def Store.selectsEntry (s : Store) (p : Place) : Bool :=
+  !p.path.isEmpty && keyedRead (s.get? ⟨p.root, p.path.dropLast⟩)
+
+/-- The type of a pending reduction target at its reached address.
+A map entry has type Option<V> [PRE-1, OP-4]. This constrains the values
+of the cell type at a join even for a mark into a vacant place [PAR-4].
+The family laws alone say nothing about the shape of those values. -/
+def Cell.EntryTypeAtJoin {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P)
+    (starter : Strand P) (cells : List Cell) (next : P) (cl : Cell) (T : Owned → Prop) : Prop :=
+  ∀ (u : Machine P) (st : Strand P) (ids : List StrandId),
+    PassesThrough c env m u → u.strand? starter.id = some st →
+    st.frames = starter.frames → st.reach = starter.reach → st.mode = .joining ids cells next →
+    u.store.selectsEntry (st.reached cl.cell) = true → ∀ v, T v → ∃ e, Sparse.pack (some v) = some e
+
 /-- Every cell a site lists, at each site the execution reaching `m` passes,
 is of a lawful family at its type's values `T cl.cell` and holds, as the
 strand that reaches the site reaches it, a value of that type (part L3).
@@ -839,7 +860,8 @@ def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop)
     PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
     st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs (.overlap members cells next) →
-    cl ∈ cells → cl.family.Lawful (T cl.cell) ∧ cl.family.Holds (T cl.cell) (s'.get? (st.reached cl.cell))
+    cl ∈ cells → cl.family.Lawful (T cl.cell) ∧ cl.family.Holds (T cl.cell) (s'.get? (st.reached cl.cell)) ∧
+      cl.EntryTypeAtJoin c env m st cells next (T cl.cell)
 
 /-! ## The cells of an actual launch -/
 
