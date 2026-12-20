@@ -131,8 +131,11 @@ fn with_forms_of(
                 )
             })
             .collect::<Vec<_>>();
+        let contracts = crate::semantic::kernel::sources::contracts::ContractTable::default();
         let inputs = AnalysisInputs {
             callees: &callees,
+            contracts: &contracts,
+            rule_set: crate::RuleSet::Active,
             constants: &program.data.constants,
             cancel_state: None,
             nominals: &program.data.nominals,
@@ -429,6 +432,59 @@ fn counted_binder(function: &CheckedFunction) -> BindingId {
             _ => None,
         })
         .unwrap_or_else(|| panic!("{} has a counted loop", function.name))
+}
+
+/// [STATE-5] Every incoming source site must survive in the input list,
+/// even when all continues and the body end share one counter update.
+fn check_loop_inputs(form: &IrFunction, count: usize) {
+    use crate::ir::validate::IrInvariant;
+    assert_eq!(validate_function(form), Ok(()));
+    assert_eq!(form.analysis.loops.len(), 1);
+    let (&header, inputs) = form.analysis.loops.first_key_value().unwrap();
+    assert_eq!(inputs.next.len(), count);
+    let invalid = |broken: &IrFunction| {
+        assert_eq!(validate_function(broken).unwrap_err().invariant, IrInvariant::Phase);
+    };
+    for index in 0..count {
+        let mut broken = form.clone();
+        broken.analysis.loops.get_mut(&header).unwrap().next.remove(index);
+        invalid(&broken);
+    }
+    let mut broken = form.clone();
+    broken.analysis.loops.get_mut(&header).unwrap().next.clear();
+    invalid(&broken);
+    broken.analysis.loops.clear();
+    invalid(&broken);
+}
+
+#[test]
+fn an_ordinary_loop_cannot_omit_its_backedge() {
+    with_forms(|forms, _| check_loop_inputs(named(forms, "carried").1, 1));
+}
+
+#[test]
+fn a_counted_loop_cannot_omit_an_input_to_its_update() {
+    with_forms_of(COUNTED, |forms, _| check_loop_inputs(named(forms, "skip_some").1, 2));
+}
+
+#[test]
+fn loops_that_always_break_have_no_next_input() {
+    let source = b"fn main() -> status: std::process::ExitStatus pure {
+  loop {
+    break;
+  }
+  for (i in 0_u64..2_u64) {
+    break;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+";
+    with_forms_of(source, |forms, _| {
+        let form = named(forms, "main").1;
+        assert_eq!(form.analysis.loops.len(), 2);
+        assert!(form.analysis.loops.values().all(|inputs| inputs.next.is_empty()));
+        assert_eq!(validate_function(form), Ok(()));
+    });
 }
 
 /// [FN-1, STOR-3] "On normal body fallthrough and on a `continue` resolved

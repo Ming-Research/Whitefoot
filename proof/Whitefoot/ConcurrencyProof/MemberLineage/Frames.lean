@@ -185,15 +185,14 @@ theorem endedImpossible {value : Held} {s : StrandId} {ks : List EvKind}
   split at openEnd <;> cases openEnd
 
 def popped (u : Machine P) (s : StrandId) (a : ActId) : Machine P :=
-  let w := u.emit s (activationEnd u.store a)
-  { w with store := w.store.dropActivation a }
+  (u.emit s (activationEnd u a)).dropActivation a
 
 theorem Executing.pop {g : Frame P} {w : Machine P}
     (r : Executing c env last m n u st f (g :: fs) ctl)
     (q : Quiet st.origin [] (popped u st.id f.act) w)
     (eq : n = commit (w.setStrand (resumeWith st (g :: fs))) eff) :
     Advance c env last m n st.id := by
-  let v := u.emit st.id (activationEnd u.store f.act)
+  let v := u.emit st.id (activationEnd u f.act)
   have first : Quiet st.origin [] m v :=
     r.quiet.trans (.emit _ _ _ (scopeKinds _ _))
   have pre := first.store r.turn.state.roots
