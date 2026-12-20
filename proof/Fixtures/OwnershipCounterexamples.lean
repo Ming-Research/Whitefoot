@@ -2781,11 +2781,10 @@ def transferCover : Lowered :=
 
 `RowOwnersLive`. `transferCover`'s selection in a node of
 its own, which a scope exit ends: the covered box is in a temporary no release
-of the node names. A selection names a variant its operand's type has
-(`evTyped`), so the program's events are not typed (`callsTyped`), and its
-covered temporary has no field type, so its node is not formed
-(`temporariesTyped`); "Release work after a row" and "Block D's part 4 on
-main's realization (#921)" below read its row. -/
+of the node names. The program's events are not typed (`callsTyped`):
+event typing requires a variant of the operand's type with the covered
+field (`armFieldsTyped`). "The owners after a selection that consumes a
+struct" below reads its row. -/
 
 def structArm : Lowered :=
   { prog := [{
@@ -5297,11 +5296,9 @@ the releases read the variant's fields (`evTempReleases`). After the row the
 temporary holds a value whose release does work, and no other clause fails.
 A selection of an owned operand now names a variant its type has, and a
 destructuring a struct, each binder and covered index a field of it
-(`evTyped`, `armFieldsTyped`) [OWN-13, TYPE-8], so `callsTyped` alone among
-the discharged premises refuses the program, and every accepted case meets
-it (`untyped` in `OwnershipCases.lean`); node formation refuses its node too
-(`temporariesTyped`). The harness, which does not read the premises, still
-reports the statement after the row. -/
+(`evTyped`, `armFieldsTyped`) [OWN-13, TYPE-8]. The program is formed and
+`callsTyped` refuses it. The harness still reports the statement after
+the unchecked row. -/
 
 /-- After the row at `pt`, against the analysis's state after its node: the
 fit, the owners, the entries apart with the references well formed, the
@@ -5319,7 +5316,6 @@ def rowClauses (L : Lowered) (pt : Pt) : Option (Bool × Bool × Bool × Bool ×
 
 #eval expectEq "structArm's clauses after node 1's row" (rowClauses structArm (0, 1))
   (some (true, false, true, true, true))
-#eval expectEq "structArm's missed premises" (premisesMissed structArm) ["callsTyped"]
 #eval expectEq "structArm's rows after which the owners are not live" ((checkRun structArm).of "RowOwnersLive")
   ["function 0 node 1"]
 
@@ -5421,6 +5417,43 @@ def refusedFieldLists : List (String × Lowered) :=
      evTyped cells [own] 0 own (.select (mv (B "e")) 0 bs []),
      evTyped cells [refs] 0 refs (.selectRef (via "r") 0 bs)))
   [(true, true, true), (false, false, false), (false, false, false)]
+
+/-- Select one of `E`'s arms through a local reference. -/
+private def referenceArm (v : Nat) (bs : List (String × Nat)) : Lowered :=
+  { prog := [{
+      locals := [("e", "E", .own), ("r", "E", .ref)] ++ bs.map fun (x, _) => (x, "u64", .ref),
+      nodes := [
+        nd [.init "e" (.agg false 0 [lit (u 1), lit (u 2)]), .formRef "r" (B "e")] [1],
+        nd [.selectRef (via "r") v bs] [2],
+        nd [.scopeExit [["e", "r"] ++ bs.map Prod.fst]] [3],
+        nd [retStatus 0] []] }] }
+
+-- O5233: the variant lookup runs for each binder's payload step.
+#eval expectEq "reference arm variant indices with and without binders"
+  ([(0, []), (2, []), (0, [("x", 0)]), (2, [("x", 0)])].map fun (v, bs) =>
+    let L := referenceArm v bs
+    let b := L.prog.getD 0 {}
+    (evTyped cells L.prog 0 b (.selectRef (via "r") v bs), callsTyped cells L.prog))
+  [(true, true), (true, true), (true, true), (false, false)]
+
+-- The ordinary fixture lowering has no row for this event.
+#eval expectEq "ordinary lowering at an empty reference arm"
+  (match stepAt (referenceArm 2 []) (0, 1) with
+   | some (_, _, .stuck why) => some why
+   | _ => none)
+  (some "an event this lowering does not lower")
+
+-- Supply the single reference read so the checks see a successful arm row.
+private def emptyReferenceArmRun (v : Nat) : Option (Bool × Option Nat × List Finding) := do
+  let L := referenceArm v []
+  let L := { L with patch := [((0, 1), fun _ => .read (Place.binding oneAct "r") fun _ => .finish (.goto (0, 2)))] }
+  let (_, f, .ok _ [.access a _] (.goto (0, 2))) ← stepAt L (0, 1) | none
+  guard (a.kind == .read && a.place == Place.binding f.act "r")
+  let r := checkRun L
+  return (premisesHold L && entryTakesNothing L.prog, r.exit, r.findings)
+
+#eval expectEq "checked execution of binderless reference arms"
+  ([0, 2].map emptyReferenceArmRun) (List.replicate 2 (some (true, some 0, [])))
 
 -- The unchecked rows alone do not detect these malformed field lists.
 #eval expectNone "unexpected findings in unchecked box field lists"
@@ -6000,15 +6033,14 @@ def boxBeforeCall : Lowered :=
     | _, _ => false
   | _, _ => false)
 
-/-- Keep the argument, scope, result and typing premises separate from
-the new graph check so a rejection elsewhere cannot pass the test: the
-program misses the discharged premises `missed` and no others. -/
-def onlyNodeFormation (L : Lowered) (missed : List String := []) : Bool :=
+/-- Separate a node formation failure from the other program premises. -/
+def onlyNodeFormation (L : Lowered) : Bool :=
   accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
-    premisesMissed L == missed && L.prog.all Body.edgesFormed &&
+    (premisesMissed L).isEmpty && L.prog.all Body.edgesFormed &&
     scopesClosed cells L.pr L.prog && resultsLandDead cells L.pr L.prog && rowsOnRefParams L.prog &&
     !premisesHold L
 
+-- The field type belongs to event typing for both kinds of cover.
 #eval expectEq "a covered temporary without a variant field type"
   (programFormed cells structArm.pr structArm.prog, unformedNodes structArm, callsTyped cells structArm.prog)
   (true, [], false)
@@ -6016,6 +6048,7 @@ def onlyNodeFormation (L : Lowered) (missed : List String := []) : Bool :=
   (programFormed cells missingStructField.pr missingStructField.prog, unformedNodes missingStructField,
     callsTyped cells missingStructField.prog)
   (true, [], false)
+#guard missesOnly structArm ["callsTyped"] && missesOnly missingStructField ["callsTyped"]
 -- The layout premise of `callsTyped` [TYPE-2] refuses the field step of
 -- a `u64` binding too.
 #eval expectEq "a displaced temporary without a field type"
@@ -6031,8 +6064,11 @@ private def displacedUndeclared : Lowered :=
 #eval expectEq "the displaced field of an undeclared binding"
   (let L := displacedUndeclared
    let r := checkRun L
+   let stuckAtAssignment := (stepAt L (0, 0)).any fun
+     | (_, _, .stuck _) => true
+     | _ => false
    (onlyNodeFormation L && L.prog.all Body.atomicsFormed,
-    unformedNodes L, r.stuck L, realizedThroughout r))
+    unformedNodes L, stuckAtAssignment && r.stuck L, realizedThroughout r))
   (true, [(0, 0)], true, true)
 
 #eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
@@ -8167,6 +8203,7 @@ def afterCleanup : Lowered :=
 
 #guard !releaseInputsFormed repeatedExit.prog
 #guard !releaseInputsFormed repeatedCover.prog
+#guard (repeatedCover.prog[0]?.bind (·.nodes[1]?)).any fun n => !releaseEventsFormed n.evs
 #guard !releaseInputsFormed reusedShell.prog
 #guard !releaseInputsFormed tailDestination.prog
 #guard releaseInputsFormed missingSibling.prog

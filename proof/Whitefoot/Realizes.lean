@@ -473,15 +473,13 @@ def Ev.projectionsFormed (b : Body Ty) (e : Ev Ty) : Bool :=
       (!projectsBase && p.steps.isEmpty) || !b.isRef x || p.steps.head? == some .deref
     | _ => true
 
-/-- Each temporary written for a later release has the type from which
-`evTempReleases` derives its walk [OWN-13, WIN-4, STOR-3]. -/
+/-- An assignment that displaces an old value gives its temporary the type
+from which `evTempReleases` derives its walk [WIN-4, STOR-3]. -/
 def Ev.temporariesTyped (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
   | .assign p s =>
     match targetJudgment c (useLeaves c st s.leaves).1 p with
     | .displaces => (c.body.placeTy c.tc p).isSome
     | _ => true
-  | .select l v _ cov => !l.consumes || cov.all fun i => (coveredTypes c l (some v))[i]?.isSome
-  | .destructure l _ cov => !l.consumes || cov.all fun i => (coveredTypes c l none)[i]?.isSome
   | _ => true
 
 /-- Displacement depends on which bindings the preceding events left live. -/
@@ -506,7 +504,8 @@ both every binding live on entry [OWN-17] and every binding an event writes
 whole with a value (`Ev.valueWrites`). This includes a name first bound
 in a return node, where there is no successor to check it on entry. A
 field move's owner is not written again in its node, so its releases read
-the old value (`releasesBeforeReuse`) [WIN-3]. A
+the old value (`releasesBeforeReuse`) [WIN-3]. An assignment that displaces
+an old value has a type for its release (`temporariesTyped`) [WIN-4]. A
 transfer is its node's only event: the releases of the scopes a tail call
 leaves are made before the parameters are handed over, and nothing comes
 between them and the handover [FN-10], so a scope exit ends the node before
@@ -828,8 +827,8 @@ names in the same selection [GRAM-8, TYPE-6], the place of a formation or a
 selection rooted as a slot path's (`slotRootTyped`), so a direct entry target
 is one of a parameter the row reaches [REF-1, EFF-1]; a selection of an owned
 operand naming a variant its type has, and a destructuring a struct, each
-binder of its field's type and each covered index a field
-(`armFieldsTyped`) [OWN-13, TYPE-8]; a creation's
+binder of its field's type and each covered index a field whose type gives
+its release (`armFieldsTyped`) [OWN-13, TYPE-8]; a creation's
 binding of a handle type whose state type is the type of the value the object
 is created with, and a further handle's binding of the type of the handle it
 shares [EXEC-2]; and an atomic statement's binding declared with the state
