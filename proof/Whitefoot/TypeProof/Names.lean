@@ -259,8 +259,7 @@ private theorem written (p : Program) (m : ModId) (f : FileId) (r : RecordView)
     simp only [Modules.Program.view, q, edit]
     by_cases h : g = f
     · subst g
-      simp only [atFile, Option.map_some, ite_eq_left (rfl : f = f), Option.getD_some,
-        RecordView.decls, Modules.itemDecls]
+      simp only [atFile, Option.map_some, Option.getD_some, RecordView.decls, Modules.itemDecls]
       exact order.filterMap _
     · cases p.records.lookup g <;> simp [h]
   change ((p.recordsOf m).flatMap fun g => (q.view g).decls.map (g, ·)).Perm
@@ -548,6 +547,14 @@ private theorem find {inv : Inventory} (nd : (inv.decls.map Prod.fst).Nodup)
     rw [unique nd (List.mem_of_find?_eq_some h) mem eq]
     rfl
 
+/-- Every written declaration has its own local check, including an
+implementation whose signature supplies the module inventory entry. -/
+theorem checkedScope {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f : FileId} {d : DeclView}
+    (hm : m ∈ p.unitModules) (clean : type6Inventory pr l3 p m = []) (hd : (f, d) ∈ moduleDecls p m) :
+    CheckedScope (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p) := by
+  have check := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 (f, d) hd
+  exact ⟨hm, hd, rfl, check, clean, rfl⟩
+
 end L3.Names
 
 open L3.Names in
@@ -571,7 +578,7 @@ theorem inventorySources : InventorySources := by
   have clean := ok m hm
   refine ⟨clean, paired, ?_⟩
   intro f d hd
-  have check := List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 (f, d) hd
-  exact ⟨check, hm, hd, rfl, check, clean, rfl⟩
+  have scope := checkedScope hm clean hd
+  exact ⟨scope.2.2.2.1, scope⟩
 
 end Kernel
