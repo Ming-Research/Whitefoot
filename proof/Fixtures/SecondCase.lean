@@ -194,18 +194,20 @@ private def indirectCount (n : Nat) (target : Option Nat := none)
 #guard (indirectCount 4 (some 4) ["  set m = 5_u64;"]).any fun t =>
   fillCheck t "main" [6] false (countIs 5)
 
-private def branchCount (n m : Nat) : Option Tree := do
-  let lines := secondCaseLines ++ [
-    "fn relay(flag: u64) -> result: unit pure {",
-    "  let a = array_filled::<u64, 4>(value: 0_u64);",
-    "  let n = " ++ toString n ++ "_u64;", "  let m = " ++ toString m ++ "_u64;",
-    "  let p = &n;", "  if flag <= 4_u64 {", "    set p = &m;", "  }",
-    "  fill(values: &a, count: p^, base: 3_u64);", "  return unit;", "}"]
+private def countRelay (params : String) (body : List String) : Option Tree := do
+  let lines := secondCaseLines ++ ["fn relay(" ++ params ++ ") -> result: unit pure {",
+    "  let a = array_filled::<u64, 4>(value: 0_u64);"] ++ body ++ ["  return unit;", "}"]
   let .derived tree _ := judgeRecord .source (linesBytes lines) | none
   return tree
 
-private def branchCounts (n m : Int) (c : CountCode) (st : CountState) (name : String) : Bool :=
-  let site : SourcePt := { fn := "relay", pos := [5] }
+private def branchCount (n m : Nat) : Option Tree :=
+  countRelay "flag: u64" [
+    "  let n = " ++ toString n ++ "_u64;", "  let m = " ++ toString m ++ "_u64;",
+    "  let p = &n;", "  if flag <= 4_u64 {", "    set p = &m;", "  }",
+    "  fill(values: &a, count: p^, base: 3_u64);"]
+
+private def branchCounts (branch : Nat) (n m : Int) (c : CountCode) (st : CountState) (name : String) : Bool :=
+  let site : SourcePt := { fn := "relay", pos := [branch + 1] }
   let readFrom := fun (pos : SPos) join inputs expected =>
     match c.arrive { fn := "relay", pos } site with
     | [edge] => edge.join.any fun (j, i) =>
@@ -215,12 +217,31 @@ private def branchCounts (n m : Int) (c : CountCode) (st : CountState) (name : S
   match c.joinOf site, st.joins with
   | some j, [([], actual, [i, k])] =>
     j == actual && (c.preds site).length == 2 &&
-      readFrom [4, 0, 0] j [i, k] m && readFrom [4] j [i, k] n
+      readFrom [branch, 0, 0] j [i, k] m && readFrom [branch] j [i, k] n
   | _, _ => false
 
 #guard (branchCount 2 4).isSome && (branchCount 4 5).isSome
-#guard (branchCount 2 4).any fun t => fillCheck t "relay" [5] true (branchCounts 2 4)
-#guard (branchCount 4 5).any fun t => fillCheck t "relay" [5] false (branchCounts 4 5)
+#guard (branchCount 2 4).any fun t => fillCheck t "relay" [5] true (branchCounts 4 2 4)
+#guard (branchCount 4 5).any fun t => fillCheck t "relay" [5] false (branchCounts 4 4 5)
+
+private def guardedCount (write : List String := []) : Option Tree :=
+  countRelay "flag: u64, n: u64, m: u64" ([
+    "  let p = &n;", "  if flag <= 4_u64 {", "    set p = &m;", "  }",
+    "  if p^ <= 4_u64 {"] ++ write ++
+    ["    fill(values: &a, count: p^, base: 3_u64);", "  }"])
+
+private def aliasedCount (value : Nat) : Option Tree :=
+  countRelay "flag: u64" [
+    "  let n = 2_u64;", "  let m = 5_u64;", "  let p = &n;", "  let q = &m;",
+    "  if flag <= 4_u64 {", "    set p = &m;", "  }",
+    s!"  set q^ = {value}_u64;", "  fill(values: &a, count: p^, base: 3_u64);"]
+
+#eval (guardedCount []).any fun t => fillCheck t "relay" [3, 0, 0] false
+#eval (aliasedCount 4).any fun t => fillCheck t "relay" [7] false (branchCounts 5 2 4)
+#guard (guardedCount []).any fun t => fillCheck t "relay" [3, 0, 0] true
+#guard (guardedCount ["    set m = 5_u64;"]).any fun t => fillCheck t "relay" [3, 0, 1] false
+#guard (aliasedCount 4).any fun t => fillCheck t "relay" [7] true (branchCounts 5 2 4)
+#guard (aliasedCount 5).any fun t => fillCheck t "relay" [7] false (branchCounts 5 2 5)
 
 -- The expression has no result when selection is absent or ambiguous.
 #guard
