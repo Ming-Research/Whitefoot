@@ -49,6 +49,8 @@ pub(super) struct Names {
     pub bindings: BTreeSet<usize>,
     // The template a nominal site is written in, which requests it.
     pub owners: BTreeMap<usize, usize>,
+    pub members: BTreeMap<usize, usize>,
+    pub body_nominals: BTreeSet<usize>,
     pub headers: BTreeMap<usize, Vec<Arrival>>,
     // Function templates, whose targets' origins the observer can rebuild.
     pub callables: BTreeSet<usize>,
@@ -107,6 +109,8 @@ struct Phase {
     selector: BTreeSet<Arrival>,
     selector_templates: BTreeSet<usize>,
     reused_fields: BTreeSet<Arrival>,
+    reused_operands: BTreeSet<Arrival>,
+    active_members: BTreeSet<usize>,
     components: BTreeSet<(usize, usize, bool, bool)>,
     renamed: BTreeSet<Key>,
     name: &'static str,
@@ -197,7 +201,6 @@ impl Phase {
                     Some(&"supply") => self.supplied.insert(arrival),
                     Some(&"nominal") => self.nominals.insert(arrival),
                     Some(&"field") => self.fields.insert(arrival),
-                    Some(&"operand") if self.renamed.contains(&arrival.0) => false,
                     _ => self.expected.insert(arrival),
                 };
             }
@@ -446,6 +449,49 @@ impl Phase {
         Ok(Key { target: signature.declaration.index(), args: self.arguments(cx, &signature.substitution)? })
     }
 
+    // FN-9 and FN-3 may form just a symbolic header. Compare those
+    // applications separately, then follow their nominal fields without
+    // adding a function body that the checker never activated.
+    fn header_roots(&mut self) {
+        let graph = self.graph.as_mut().unwrap();
+        for decl in &self.selector_templates {
+            for (caller, site, target) in self.names.headers.get(decl).into_iter().flatten() {
+                let origin = if self.names.closed.contains(site) {
+                    Origin::Site(*site)
+                } else {
+                    Origin::Symbolic(caller.target)
+                };
+                graph.root(origin, target.clone());
+            }
+        }
+        for decl in &self.active_members {
+            graph.root(Origin::Ordinary(*decl), Key { target: *decl, args: vec![] });
+        }
+        self.seeds = graph.seeds().to_vec();
+    }
+
+    // A one-to-one renaming consumes the canonical body's disposition.
+    // Replay only its observed operand requests with the new binder IDs.
+    // Keep those rows out of the raw arrival and body-work counters.
+    fn reuse_operands(&mut self) {
+        let mut canonical = BTreeMap::<usize, Vec<_>>::new();
+        for (caller, site, target) in &self.actual {
+            if self.names.kinds.get(site) == Some(&"operand") &&
+                caller.args.iter().enumerate().all(|(i, t)| self.terms.node(*t) == &Term::Param(caller.target, i))
+            {
+                canonical.entry(caller.target).or_default().push((*site, target));
+            }
+        }
+        for caller in &self.renamed {
+            for &(site, pattern) in canonical.get(&caller.target).into_iter().flatten() {
+                match self.terms.substitute(caller, pattern, site) {
+                    Ok(key) => { self.reused_operands.insert((caller.clone(), site, key)); }
+                    Err(error) => { self.error = Some(error); }
+                }
+            }
+        }
+    }
+
     // The compiler reads a supplied function from its instance's
     // substitution. Its written site is a position of a parent application,
     // so read the function there in the parent's observed destination.
@@ -484,7 +530,7 @@ impl Phase {
     fn observed_origins(&self, supplies: &BTreeSet<Arrival>) -> Counts {
         let mut incoming = BTreeMap::<&Key, BTreeSet<Origin>>::new();
         let mut outgoing = BTreeMap::<&Key, Vec<(usize, &Key)>>::new();
-        for (caller, site, callee) in self.actual.iter().chain(supplies).chain(&self.observed_nominals)
+        for (caller, site, callee) in self.actual.iter().chain(&self.reused_operands).chain(supplies).chain(&self.observed_nominals)
             .chain(&self.observed_fields).chain(&self.reused_fields) {
             outgoing.entry(caller).or_default().push((*site, callee));
         }
@@ -584,7 +630,8 @@ impl Phase {
             return;
         }
         let supplies = self.supplies();
-        self.compare(output, phase, "request", &self.actual, &self.expected);
+        self.compare(output, phase, "request",
+                     &self.actual.union(&self.reused_operands).cloned().collect(), &self.expected);
         self.compare(output, phase, "supply", &supplies, &self.supplied);
         self.compare(output, phase, "nominal", &self.observed_nominals, &self.nominals);
         let headers = self.selector_templates.iter()
@@ -613,7 +660,8 @@ impl Phase {
         let relations: Vec<(&str, &BTreeSet<Arrival>)> =
             vec![("call", &self.actual), ("supply", &supplies), ("nominal", &self.observed_nominals),
                  ("materialize", &self.materialized), ("field", &self.observed_fields),
-                 ("cached-field", &self.reused_fields), ("selector", &self.selector)];
+                 ("cached-field", &self.reused_fields), ("selector", &self.selector),
+                 ("cached-operand", &self.reused_operands)];
         for (_, relation) in &relations {
             for (caller, _, callee) in relation.iter() {
                 number(caller);
@@ -783,6 +831,7 @@ pub(super) fn written(mut graph: Graph, names: Names, sites: usize, symbolic: Ve
         let unit = audit.as_mut().unwrap();
         if unit.current == "preflight" {
             graph.retain_ordinary(&names.callables);
+            graph.omit_sites(&names.body_nominals);
         }
         let phase = Phase::new(graph.clone(), names.clone(), sites, &errors, unit.current);
         assert!(unit.phases.insert(unit.current, phase).is_none());
@@ -805,6 +854,15 @@ pub(super) fn ordinary_nominal(declaration: DeclarationId) {
             let key = Key { target, args: vec![] };
             phase.graph.as_mut().unwrap().root(Origin::Ordinary(target), key.clone());
             phase.seeds.push((Origin::Ordinary(target), key));
+        }
+        Ok(())
+    });
+}
+
+pub(super) fn activate_member(node: NodeId) {
+    let _ = observe(|phase| {
+        if let Some(&member) = phase.names.members.get(&node.index()) {
+            phase.active_members.insert(member);
         }
         Ok(())
     });
@@ -929,9 +987,9 @@ pub(super) fn nominal(cx: &TypeContext<'_>, site: NodeId, target: DeclarationId,
         if phase.names.kinds.get(&site.index()) == Some(&"field") {
             unit.fields.push((owner, site.index(), target.index(), caller.clone(), instance.clone()));
             phase.observed_fields.insert(arrival);
-        } else if phase.name == "preflight" && arrival.0.args.iter().any(|t| phase.terms.is_open(*t)) {
-            // Selector preflight forms each postcondition's symbolic
-            // signature; its discovery itself takes concrete instances only.
+        } else if phase.name != "symbolic" && arrival.0.args.iter().any(|t| phase.terms.is_open(*t)) {
+            // A transient selector or formal signature has no callable
+            // body in this view. Compare against the selected header.
             phase.selector.insert(arrival);
         } else {
             phase.observed_nominals.insert(arrival);
@@ -981,6 +1039,8 @@ pub(super) fn finish<T>(cx: &TypeContext<'_>, result: &Result<T, CheckStop>) {
     };
     let mut output = format!("unit\t{}\t{outcome}\n", unit.label);
     for (name, mut phase) in unit.phases {
+        phase.header_roots();
+        phase.reuse_operands();
         let fields = if name == "preflight" { &unit.fields[..unit.preflight_fields] } else { &unit.fields[..] };
         if phase.field_cache(cx, fields).is_err() || phase.predict(cx, &unit.patterns).is_err() {
             writeln!(output, "mismatch\t{name}\tmodel\tincomplete").unwrap();

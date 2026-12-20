@@ -124,7 +124,7 @@ impl Terms {
     // Collect each written subterm once. Child IDs precede parent IDs.
     // A substituted operand can refer to an entire shared tree. Do not
     // visit that tree or substitute inside it again.
-    fn substitute(&mut self, caller: &Key, pattern: &Key, site: Site) -> Result<Key, ConstError> {
+    pub(super) fn substitute(&mut self, caller: &Key, pattern: &Key, site: Site) -> Result<Key, ConstError> {
         let mut needed = BTreeSet::new();
         let mut todo = pattern.args.clone();
         while let Some(id) = todo.pop() {
@@ -238,6 +238,15 @@ impl Graph {
     pub(super) fn retain_ordinary(&mut self, active: &BTreeSet<Decl>) {
         self.roots.retain(|(origin, _)|
             !matches!(origin, Origin::Ordinary(target) if !active.contains(target)));
+    }
+
+    // Selector admission reads only signatures and the written argument
+    // lists it needs to form calls. Exclude other nominal sites in this
+    // view before computing either eligibility or reachability.
+    pub(super) fn omit_sites(&mut self, sites: &BTreeSet<Site>) {
+        for outgoing in &mut self.edges {
+            outgoing.retain(|edge| !matches!(edge, Edge::Apply { site, .. } if sites.contains(site)));
+        }
     }
 
     pub fn apply(&mut self, caller: Decl, site: Site, pattern: Key) {

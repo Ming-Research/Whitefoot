@@ -278,6 +278,41 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
         }
     }
     let mut sites = BTreeSet::new();
+    // A member of a free-standing interface has no FN-6 template. Its
+    // written signature can still request a generic nominal. Model the
+    // member as a signature-only declaration, activated in each view that
+    // forms it. Parameterized members need the containing group context.
+    let mut members: Vec<_> = cx.behavior.formals.values()
+        .flat_map(|group| group.members.iter().map(move |member| (member, group.parameters.is_empty())))
+        .collect();
+    members.sort_by_key(|((_, node, _), _)| node.index());
+    for ((declaration, member, name), closed) in members {
+        for usage in cx.declarations.resolved.lexical_uses_under(tree.path(*member)?.components()) {
+            let ResolvedTarget::Source { declaration: target, class: DeclarationClass::NominalType } =
+                usage.target() else { continue };
+            let kinds = reader.parameters(target);
+            if kinds.is_empty() {
+                continue;
+            }
+            if !closed {
+                *reader.names.unmodeled.entry("parameterized interface nominal".into()).or_default() += 1;
+                continue;
+            }
+            let node = tree.node_with_path(usage.origin().node()).unwrap();
+            let site = node.index();
+            if !sites.insert((*declaration, site, target.index())) {
+                continue;
+            }
+            let args = reader.arguments(scope, node, kinds)?;
+            reader.position(node)?;
+            reader.names.functions.insert(declaration.index(), name.clone());
+            reader.names.members.insert(member.index(), declaration.index());
+            reader.names.kinds.insert(site, "nominal");
+            reader.names.closed.insert(site);
+            reader.names.owners.insert(site, declaration.index());
+            reader.graph.apply(declaration.index(), site, Key { target: target.index(), args });
+        }
+    }
     for (caller, outgoing) in templates.iter().zip(edges) {
         let in_nominal = matches!(tree.production(caller.node)?, Production::StructDecl | Production::EnumDecl);
         let mut start = 0;
@@ -373,21 +408,42 @@ pub(super) fn capture(cx: &TypeContext<'_>, scope: &CheckContext<'_>, templates:
                 };
                 if nominal {
                     reader.names.owners.insert(site, caller.declaration.index());
-                    if !in_nominal && !caller.parameters.is_empty() {
+                    if !in_nominal {
+                        // Preflight forms parameter types, result types,
+                        // function-kind formals and explicit call arguments.
+                        // It skips ordinary constructors in bodies.
+                        let mut visible = false;
+                        let mut auxiliary = None;
                         let mut child = node;
                         while let Some(parent) = tree.parent(child)? {
                             if parent == caller.node {
                                 if matches!(tree.production(child)?, Production::ParamList | Production::ResultBinding) {
-                                    let owner = caller.declaration.index();
-                                    let formals = (0..caller.parameters.len())
-                                        .map(|i| reader.graph.terms.param(owner, i)).collect();
-                                    reader.names.headers.entry(owner).or_default().push((
-                                        Key { target: owner, args: formals }, site, Key { target, args: args.clone() }
-                                    ));
+                                    visible = true;
+                                    auxiliary = Some(caller.declaration);
                                 }
                                 break;
                             }
+                            match tree.production(parent)? {
+                                Production::FnSig => {
+                                    visible = true;
+                                    auxiliary = Some(cx.declarations.declaration_at(
+                                        parent, DeclarationRole::FunctionParameter)?.id());
+                                }
+                                Production::Call if tree.argument_list(parent)? == Some(child)
+                                    && reader.names.kinds.get(&parent.index()) == Some(&"call") => visible = true,
+                                _ => {}
+                            }
                             child = parent;
+                        }
+                        if !visible {
+                            reader.names.body_nominals.insert(site);
+                        }
+                        if let Some(signature) = auxiliary && !caller.parameters.is_empty() {
+                            let owner = caller.declaration.index();
+                            let formals = (0..caller.parameters.len()).map(|i| reader.graph.terms.param(owner, i)).collect();
+                            reader.names.headers.entry(signature.index()).or_default().push((
+                                Key { target: owner, args: formals }, site, Key { target, args: args.clone() }
+                            ));
                         }
                     }
                 }

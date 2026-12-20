@@ -80,10 +80,14 @@ index 5768973..7e42032 100644
 +        }
          let statements = if summary_source.is_some() {
 diff --git a/compiler/src/semantic/check/behavior.rs b/compiler/src/semantic/check/behavior.rs
-index 0f82a23..e04e185 100644
+index 0f82a23..369a670 100644
 --- a/compiler/src/semantic/check/behavior.rs
 +++ b/compiler/src/semantic/check/behavior.rs
-@@ -243,2 +243,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -173,2 +173,3 @@ impl<'unit> Checker<'_, 'unit> {
+     ) -> Result<FunctionSignature, CheckStop> {
++        super::expansion::selector_signature(declaration);
+         let key = GenericParameterKey::Source(declaration);
+@@ -243,2 +244,3 @@ impl<'unit> Checker<'_, 'unit> {
                          self.parse_function_binding(check_context, *binding, &context)?;
 +                    super::expansion::binding(self.types, *binding, argument)?;
                      self.materialize_function_argument(check_context, argument)?;
@@ -172,28 +176,32 @@ index 5e336fa..287bac6 100644
 +                                               source.projection == OperandProjection::Element)?;
              let Some(value) = self.project_operand_type(source.projection, operand)? else {
 diff --git a/compiler/src/semantic/check/nominal_instances.rs b/compiler/src/semantic/check/nominal_instances.rs
-index 9e4c25e..ae90789 100644
+index 9e4c25e..e1fe8f6 100644
 --- a/compiler/src/semantic/check/nominal_instances.rs
 +++ b/compiler/src/semantic/check/nominal_instances.rs
-@@ -400,2 +400,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -184,2 +184,3 @@ impl<'unit> Checker<'_, 'unit> {
+     ) -> Result<(), CheckStop> {
++        super::expansion::activate_member(function);
+         if self
+@@ -400,2 +401,3 @@ impl<'unit> Checker<'_, 'unit> {
                  )?;
 +                super::expansion::nominal(self.types, node, template.declaration, substitution, &instance)?;
                  self.ensure_source_nominal_instance(check_context, template_index, instance)?;
-@@ -481,2 +482,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -481,2 +483,3 @@ impl<'unit> Checker<'_, 'unit> {
          )?;
 +        super::expansion::nominal(self.types, node, template.declaration, caller, &substitution)?;
          self.ensure_source_nominal_instance(check_context, template_index, substitution)?;
-@@ -842,2 +844,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -842,2 +845,3 @@ impl<'unit> Checker<'_, 'unit> {
              .declaration;
 +        super::expansion::nominal(self.types, node, declaration, caller, &substitution)?;
          if let Some(existing) = self
-@@ -883,2 +886,5 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -883,2 +887,5 @@ impl<'unit> Checker<'_, 'unit> {
              .ok_or(SemanticCompilerFailure::InvalidResolution)?;
 +        if substitution.entries().is_empty() {
 +            super::expansion::ordinary_nominal(template.declaration);
 +        }
          let kind = (|| {
-@@ -1393,2 +1399,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -1393,2 +1400,3 @@ impl<'unit> Checker<'_, 'unit> {
          )?;
 +        super::expansion::nominal(self.types, node, template.declaration, caller, &substitution)?;
          let nominal = self
