@@ -8805,8 +8805,9 @@ probe of #1072 restored: node 5's valid `r` has the state alternative
 `.state "v"` and no path reaches it, while the run selects the local `x`
 and the strand holds nothing). A loop that begins the same statement twice
 (`statementInLoop`) and the loop inside a block (`branchAndLoopInBlock`)
-cover re-entry and the backedge. All pass `proof` (run 50643261556 at
-`a4e74e179`, the later runs at the head of this work).
+cover re-entry and the backedge. All pass `proof` (run 50645309993 at
+`2f1540652`, which includes `extraTarget`; run 50643261556 at `a4e74e179`
+had every other program).
 
 **What it refuses.** Reading the holders the analysis has invalidated too
 fails on `outsideBlock`: after its statement ends the store keeps `r`'s
