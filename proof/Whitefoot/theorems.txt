@@ -769,8 +769,17 @@ MemberJoinOrder L12 open
 MemberJoinStart L12 proved memberJoinStart
 # #1160 ConcurrencyProof/JoinPaths.lean
 MemberJoinPaths L12 proved memberJoinPaths
-# #1161 ConcurrencyProof/JoinInputs.lean
+# #1161 ConcurrencyProof/JoinInputs.lean composes it from the four statements
+# below (`memberJoinInputs_of`).
 MemberJoinInputs L12 open
+# #1595 ConcurrencyProof/JoinChildSources.lean
+MemberChildSources L12 open
+# #1596 ConcurrencyProof/JoinChildLocal.lean
+MemberChildLocal L12 open
+# #1597 ConcurrencyProof/JoinLaunchInputs.lean
+MemberJoinLaunchInputs L12 open
+# #1598 ConcurrencyProof/JoinSiblingsApart.lean
+MemberJoinSiblingsApart L12 open
 # #1162 ConcurrencyProof/JoinObjects.lean composes it from the six statements
 # below (`memberJoinObjects_of`). #1604 marks it proved once #1599 to #1602
 # have proved them.
