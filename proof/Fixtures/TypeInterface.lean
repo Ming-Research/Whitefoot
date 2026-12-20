@@ -1440,6 +1440,37 @@ example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
 
 end EntryOrigin
 
+-- The construction has no arguments for Tag<T>. Only opacity varies.
+private def constructTag (hidden : Bool) : NameScope :=
+  let d := fnView "f" {} [unitCallAt "Tag" [] 30] (cat 20 28)
+  let p := constructed [.decl { tag with isOpaque := hidden }, .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+private def candidate (sc : NameScope) (rule : String) (k : Nat) : Bool :=
+  (argumentFaults sc).any fun (stage, r) =>
+    stage == .semantic && r.rule == rule && r.site == cat 30 35 &&
+      r.payload.head? == some s!"condition {k}"
+
+#guard [true, false].all fun hidden =>
+  let sc := constructTag hidden
+  sc.p.unitModules.contains bundleModule && (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    nominalHeader sc tagId == some [.ty] && !fitsNominal sc tagId [] &&
+    candidate sc "TYPE-2" 1 == hidden && candidate sc "TYPE-5" 6 == !hidden
+
+-- A direct exchange's written arguments are refused by OP-10 even
+-- when the supplied prelude signature has no written parameters.
+private def exchangeCall (exchange : Bool) : NameScope :=
+  let d := fnView "f" {} [unitCallAt "swap" [tyP "u8"] 30] (cat 20 28)
+  let l3 := { l3Fixture with exchange := fun _ => exchange, prelSig := fun _ => some {} }
+  NameScope.of fixtureParams l3 (constructed [.decl d]) bundleModule constructedFile d
+
+#guard [true, false].all fun exchange =>
+  let sc := exchangeCall exchange
+  sc.p.unitModules.contains bundleModule && (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    candidate sc "FN-2" 4 == !exchange &&
+    ((argumentFaults sc).any fun (stage, r) =>
+      stage == .semantic && r.rule == "OP-10" && r.site == cat 30 35) == exchange
+
 -- Both parameters fall back to the member span. The error may differ
 -- in actual kinds, in target alone, or in neither.
 private def pairScope (second : TyW) : NameScope :=
