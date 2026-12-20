@@ -349,6 +349,7 @@ import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop
+import Whitefoot.OwnProofs.RowLastBinding
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.ExitQueue

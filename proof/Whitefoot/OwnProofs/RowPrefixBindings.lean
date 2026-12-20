@@ -227,7 +227,7 @@ theorem RowRun.last_not_transfer (d : RowRun C P Ty) :
     have no := List.any_eq_false.mp d.ordinary e (Ev.mem_of_getLast? h)
     simpa using no
 
-private theorem RowRun.nonargument_not_transfer (d : RowRun C P Ty) {x : String}
+theorem RowRun.nonargument_not_transfer (d : RowRun C P Ty) {x : String}
     (excluded : ∀ i, x ≠ tempName "arg" i) (ts : List Place) (base : Option Place) :
     transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
       d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts base = false := by
