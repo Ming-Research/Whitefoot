@@ -5343,6 +5343,16 @@ descriptor or selected slot directly. The static state contains no binding
 for the rejected formation, so `RowEventsAgree` and `FrameAgrees` have no
 bound reference to report there.
 
+The row fixtures also exercise rebinds and later exchange operands. An
+index through a rebound holder owes the new base's bound even when that
+base is separated from the exchange. Both operands of a later exchange
+are checked in the state before it writes either target. Separation of
+fixed projections of entry targets can carry an exchanged bound between
+reference parameters. The same capture of a joined reference receives the
+donor along every edge, and a later rebinding loses that correspondence.
+A page held at entry uses its captured length when an append leaves the
+page valid, including in a row with an unrelated exchange.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved
