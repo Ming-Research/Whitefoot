@@ -77,7 +77,7 @@ private theorem advance_count {P : Type} {r : StrandReach} {row next : Row P}
   unfold RowEvent.accesses at one ⊢
   rw [List.filterMap_append, one, List.length_append, List.length_singleton]
 
-theorem RowAccess.snapshot_after {C P : Type} [Code C P] {d : RowRun C P Ty}
+theorem RowAccess.snapshot_after {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty}
     (x : RowAccess d) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
   have after := (RowPrefix.step x.path x.advance).storeBefore
   rw [advance_count x.prior x.advance] at after

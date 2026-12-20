@@ -116,7 +116,7 @@ private theorem known_noProper (f : Facts c.tc c.proves val entry now act)
         simpa [rootsApartFor, RPlace.hasDeref, RPlace.extend] using structural
       have sep' : judge c.tc c.proves p w = .disjoint := by
         change ¬(p.root == w.root) = true at hroot
-        simp only [judge, if_neg hroot, same, if_true]
+        simp only [judge, ite_eq_right hroot, same, ite_true]
       exact noProper (swap (f.disjoint hx hw.cut sep'))
     · have apart : c.proves (.apart p (w.extend [.part t .filled])) = true := by
         cases h : c.proves (.apart p (w.extend [.part t .filled])) <;> simp [structural, h] at sep ⊢
@@ -177,7 +177,7 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
   | path p =>
     cases window with
     | path w =>
-      exact known_noProper (t := t) f comp roots (selected hh).cut (selected hw) knownParts
+      exact known_noProper (t := t) (p := p) f comp roots (selected hh).cut (selected hw) knownParts
         (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep) clear
     | cover w id ts => exact unchanged (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep)
   | cover p id ss =>
@@ -191,14 +191,14 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
       by_cases h : p.steps.length ≤ w.steps.length
       · have same : separatedBefore c.tc c.proves p w = true := by
           simpa [separatedBefore, len, Nat.min_eq_left h, Nat.min_eq_left (show p.steps.length ≤ w.steps.length + 1 by omega),
-            RPlace.take, RPlace.extend, List.take_append_of_le_length h] using cut
+            RPlace.take, RPlace.extend, RPlace.hasDeref, List.contains_append, List.take_append_of_le_length h] using cut
         exact unchanged (by simp [overlapsLoc, judgeLoc, same])
       · have hlen : w.steps.length + 1 ≤ p.steps.length := by omega
         have sep' := beq_iff_eq.mp (Bool.and_eq_true_iff.mp cut).2
         rw [len, Nat.min_eq_right hlen] at sep'
         have whole : (w.extend [.part t .filled]).take (w.steps.length + 1) = w.extend [.part t .filled] := by
-          cases w
-          simp [RPlace.take, RPlace.extend]
+          simp only [RPlace.take, RPlace.extend]
+          rw [List.take_of_length_le (by simp)]
         rw [whole] at sep'
         have parts := knownParts.subset (show (p.take (w.steps.length + 1)).steps ⊆ p.steps from
           (show p.steps.take (w.steps.length + 1) <+: p.steps from ⟨_, List.take_append_drop _ _⟩).subset)
