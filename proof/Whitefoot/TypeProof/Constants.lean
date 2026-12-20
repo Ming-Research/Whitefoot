@@ -58,6 +58,12 @@ private theorem format {bits : Nat} (ok : Applied inv (.float bits)) :
   rcases mem with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl <;>
     cases result <;> simp
 
+private theorem decimalDen (n : Nat) (e : Int) : 0 < (Ratio.ofDecimal n e).den := by
+  unfold Ratio.ofDecimal
+  split
+  · exact Nat.zero_lt_one
+  · exact Nat.pow_pos (by decide : 0 < 10)
+
 private theorem literal {s : String} {f : FloatFmt} {neg : Bool} {whole frac : List Char}
     {exp : Option (Bool × List Char)} (fmt : floatFormat? s = some f)
     (ok : floatLiteralValue? (.float neg whole frac exp s) = some v) : HasType inv f.ty v := by
@@ -77,11 +83,7 @@ private theorem literal {s : String} {f : FloatFmt} {neg : Bool} {whole frac : L
     cases eq
     apply Values.hasType_float inv
     apply Values.finBits_lt
-    refine Values.roundBinary_m_lt ?_ rounded
-    unfold Ratio.ofDecimal
-    split
-    · exact Nat.zero_lt_one
-    · exact Nat.pow_pos (by decide)
+    exact Values.roundBinary_m_lt (decimalDen _ _) rounded
 
 private theorem floatValue (text s : String) (f : FloatFmt) (fmt : floatFormat? s = some f)
     (ok : (numericShape (text ++ "_" ++ s)).bind floatLiteralValue? = some v) :
@@ -299,19 +301,17 @@ private theorem eval (decls : Declarations inv) (seed : Typed inv env) (c : CVal
     simp only [evalCV] at ok
     split at ok <;> try contradiction
     split at ok <;> try contradiction
-    · rename_i decl id ts cs row found shape
-      cases shape
+    · rename_i decl id ts cs _ _ found
       split at ok <;> try contradiction
       obtain ⟨vs, done, rfl⟩ := mapped ok
-      apply HasType.struct_ _ _ _ decl _ found row
+      apply HasType.struct_ id ts cs decl _ found (by assumption)
       exact fields ih (fieldTypes decls app found (fun _ h => List.mem_append_left _ h)) done
-    · rename_i decl id ts cs name row found shape
-      cases shape
+    · rename_i decl id ts cs name _ _ found
       split at ok <;> try contradiction
       rename_i tag a idx get
       split at ok <;> try contradiction
       obtain ⟨vs, done, rfl⟩ := mapped ok
-      apply HasType.enum_ _ _ _ decl _ a _ found row (tagAt idx get)
+      apply HasType.enum_ id ts cs decl tag a _ found (by assumption) (tagAt idx get)
       refine fields ih (fieldTypes decls app found ?_) done
       intro f hf
       exact List.mem_append_right _ (List.mem_flatMap.mpr
