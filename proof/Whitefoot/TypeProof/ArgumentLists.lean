@@ -12,9 +12,9 @@ variable {d : DeclView} {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
 /-- Each list is read at the point and enclosing site of its writer.
 An entry qualifier belongs to the introduction, outside its trailing list. -/
 inductive Actuals (d : DeclView) : Point → Site → List TyW → Prop where
-  | binding {s ws} : BindingList d s ws → Actuals d none s ws
+  | binding {s : Site} {ws : List TyW} : BindingList d s ws → Actuals d none s ws
   | initializer (c : CallW) : c ∈ d.initializerCalls → Actuals d none c.site c.bare
-  | call (i : Nat) (c : CallW) {ws} : (i, c) ∈ d.writtenCalls →
+  | call (i : Nat) (c : CallW) {ws : List TyW} : (i, c) ∈ d.writtenCalls →
       (ws = c.bare ∨ ws = c.targs) → Actuals d (some i) c.site ws
 
 theorem Actuals.complete (role : Actuals d pt s ws) (shape : SourceRecord.shape d = true) :

@@ -52,7 +52,7 @@ private theorem primitive {kw : String} (known : (primTy kw).isSome = true) :
   obtain ⟨a, atom, part⟩ := part
   have ok : elabTy sc pt s [.prim kw] = .ok t := by
     simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, hit]
-    rfl
+    all_goals rfl
   exact .inl ⟨[a], .noCallbacks (.atom _ _ _ _ _ _ (by simp) ok atom part) (by simp)⟩
 
 private theorem type_cases (t : Ty) :
@@ -65,6 +65,28 @@ private theorem type_cases (t : Ty) :
   | float b => exact .inr (.inr ⟨.float b, by simp, rfl⟩)
   | unit => exact .inr (.inr ⟨.unit, by simp, rfl⟩)
   | param j => exact .inr (.inr ⟨.typeParam j, by simp, rfl⟩)
+
+/-- At arity zero even an erased type position has a complete reading.
+In particular a bare Run would give FN-2 at this very token. -/
+private theorem nullary {found : Found} {site : Site}
+    (plain : groupTarget sc pt s q = none)
+    (hit : lookup sc (typeNameUse q pt s) = .ok found)
+    (ok : typeApplicationFault sc pt site q [] = none) :
+    ∃ xs, Tracked sc pt s [[.name q 0]] xs := by
+  have read : elabTy sc pt s [.name q 0] = .ok (namedTy found [] sc) := by
+    simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems,
+      Bool.false_eq_true, ↓reduceIte, hit]
+    all_goals rfl
+  rcases type_cases (namedTy found [] sc) with ⟨d, ts, cs, eq⟩ | ⟨b, e, eq⟩ | ⟨a, atom, part⟩
+  · rw [eq] at read
+    exact ⟨[.nominal d []], .noCallbacks
+      (.nominal sc pt s q 0 [] [] d ts cs [] plain rfl read (.nil ..)) (by simp)⟩
+  · have lookupOk : lookup sc (typeNameUse q pt site) = .ok found := hit
+    have empty : (expandArgs sc pt site []).1 = some [] :=
+      Scope.fromNil (sc := sc) (pt := pt) (s := site) []
+    simp [typeApplicationFault, lookupOk, empty, eq, kindsAgree] at ok
+  · exact ⟨[a], .noCallbacks (.atom _ _ _ _ _ _
+      (by intro p n more h; cases h; exact plain) read atom part) (by simp)⟩
 
 private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns : TypeColumns)
     (src : Slice sc.d pt s (.name q ws.length :: ws.flatten))
@@ -87,7 +109,12 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns 
       exact .inl ⟨forwards sc i g, .forward
         (.group _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) found) (introduction_names found)⟩
   | none =>
-    obtain ⟨resolved, _⟩ := pos.ordinary checks h.names group cut
+    obtain ⟨resolved, noFault⟩ := pos.ordinary checks h.names group cut
+    by_cases zero : ws.length = 0
+    · have nil := List.length_eq_zero_iff.mp zero
+      subst ws
+      obtain ⟨found, hit⟩ := resolved
+      exact .inl (nullary group hit noFault)
     obtain ⟨ty, read, types⟩ := columns sc pt s q ws children resolved
     rcases type_cases ty with ⟨d, ts, cs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
     · let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
@@ -99,11 +126,11 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns 
         have node : Expands sc pt s [.name q ws.length :: ws.flatten] [.nominal d args] :=
           .nominal _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) read inner.read
         exact .inl ⟨_, .typeName node inner (.inl ⟨d, rfl⟩)⟩
-      · refine .inr ⟨q, ws.length, ws.flatten, _, rfl, group, read, ?_⟩
+      · refine .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read, ?_⟩
         intro bad
         rw [noPlaceForms, List.append_eq_nil_iff] at bad
         exact legal bad.2
-    · exact .inr ⟨q, ws.length, ws.flatten, _, rfl, group, read, by simp [noPlaceForms]⟩
+    · exact .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read, by simp [noPlaceForms]⟩
     · have inner := pos.atomic checks h.names encoding group cut children read atom part
       have node : Expands sc pt s [.name q ws.length :: ws.flatten] [a] :=
         .atom _ _ _ _ _ _ (by intro p n more eq; cases eq; exact group) read atom part

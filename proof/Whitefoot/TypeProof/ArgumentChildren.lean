@@ -17,7 +17,7 @@ variable {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW} {w : TyW}
 carries a positive reading, not a default value on an elaboration error. -/
 def ItemResult (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : Prop :=
   (∃ xs, Tracked sc pt s [w] xs) ∨
-  ∃ q k rest t, w = WTok.name q k :: rest ∧ groupTarget sc pt s q = none ∧
+  ∃ q k rest t, w = WTok.name q k :: rest ∧ k ≠ 0 ∧ groupTarget sc pt s q = none ∧
     elabTy sc pt s w = .ok t ∧ noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t ≠ []
 
 def Children (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
@@ -38,9 +38,29 @@ theorem Children.placed (each : Children sc pt s ws)
   | cons w ws ih =>
     obtain ⟨ys, more⟩ := ih (fun v h => each v (List.mem_cons_of_mem _ h))
       (fun q k rest h => valid q k rest (List.mem_cons_of_mem _ h))
-    rcases each w List.mem_cons_self with ⟨xs, first⟩ | ⟨q, k, rest, t, rfl, plain, ok, bad⟩
+    rcases each w List.mem_cons_self with ⟨xs, first⟩ | ⟨q, k, rest, t, rfl, _, plain, ok, bad⟩
     · exact ⟨_, first.cons more⟩
     · exact (bad (valid q k rest List.mem_cons_self plain t ok)).elim
+
+/-- FN-3 matches each binder against a single name. A name with
+children cannot serve as a binder, even if the children have zero width. -/
+theorem ItemResult.binder (result : ItemResult sc pt s w) {n : String}
+    (name : itemName w = some n) : ∃ xs, Tracked sc pt s [w] xs := by
+  rcases result with done | ⟨q, k, rest, t, rfl, ne, _⟩
+  · exact done
+  cases k with
+  | zero => exact (ne rfl).elim
+  | succ => cases rest <;> cases name
+
+theorem Children.binders (each : Children sc pt s ws)
+    (names : ∀ w ∈ ws, ∃ n, itemName w = some n) : ∃ xs, Tracked sc pt s ws xs := by
+  induction ws with
+  | nil => exact ⟨[], .nil ..⟩
+  | cons w ws ih =>
+    obtain ⟨_, name⟩ := names w List.mem_cons_self
+    obtain ⟨_, first⟩ := (each w List.mem_cons_self).binder name
+    obtain ⟨_, more⟩ := ih (List.forall_mem_cons.mp each).2 (List.forall_mem_cons.mp names).2
+    exact ⟨_, first.cons more⟩
 
 /-- The ordinary type branch of expandItemAt leaves the binding
 memo intact. Reinsert these items around the other arguments, which
@@ -53,7 +73,7 @@ private theorem Children.stream (each : Children sc pt s ws) (site : Site) :
   | nil => exact ⟨[], [], .nil .., fun _ ys ok => ⟨ys, ok, fun _ => rfl⟩⟩
   | cons w ws ih =>
     obtain ⟨vs, xs, more, insert⟩ := ih (fun v hv => each v (List.mem_cons_of_mem _ hv))
-    rcases each w List.mem_cons_self with ⟨bs, head⟩ | ⟨q, k, rest, t, rfl, plain, ok, _⟩
+    rcases each w List.mem_cons_self with ⟨bs, head⟩ | ⟨q, k, rest, t, rfl, _, plain, ok, _⟩
     · refine ⟨w :: vs, bs ++ xs, head.cons more, ?_⟩
       intro m ys read
       obtain ⟨front, next, tail, first, later, rfl⟩ := Scope.splitExpansion read
