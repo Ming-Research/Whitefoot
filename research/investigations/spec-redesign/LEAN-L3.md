@@ -1775,7 +1775,7 @@ depending on the completed theorem.
 | Item | Result |
 | --- | --- |
 | 1 (#1283) | Keep the model fixes and controls, correct the statements, supply the source evidence at both field consumers and prove the conditional composition. |
-| 2 | Prove both directions of the binding cycle check, including the reported route. |
+| 2 (#1416) | Prove both directions of the binding cycle check, including the reported route. |
 | 3 | Prove the application reports and their correspondence to the written occurrences. |
 | 4 | Prove existence of ordered expansions from the independent checks, using the statements of 2 and 3 where needed. |
 | 5 | Prove kinds and scope, join the proofs with the laws of #1282 and discharge the remaining premises. |
@@ -1800,8 +1800,41 @@ the laws of #1282, which `theorems.txt` lists as proved (section
 “Instance and substitution laws (#1282)”). The four checks and
 `ExpandedArguments` remain open there. The examples in `Fixtures/TypeInterface.lean` pass the
 conditional result to `moduleFieldSources_of` and `partTypesFinite_of`.
-Both still take `LookupByRoleOnly`, and the latter also takes
-`LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` and `WrittenEdges`.
+Both still take `LookupByRoleOnly`. The latter also takes `WrittenEdges`
+and shares the resolution and graph premises of the binding cycle proof.
+
+**Binding cycles (#1416).** In
+[`BindingCycles.lean`](../../../proof/Whitefoot/TypeProof/BindingCycles.lean),
+`bindingCycleChecks_of` supplies the first input to `expandedArguments_of`
+for #1415 given `LookupExtendsResolve` and `InventoryConditionsGiveOnce`
+(#1058) and `Modules.AcceptedGraphAcyclic` (#515). Each reported path
+reverses a frontier path of actual `BindingStep` edges. Its first edge
+supplies the successor and the remaining `Route` ends at the starting
+binding, so a self-cycle has a one-name payload. The module report
+includes this list in declaration order. Neither direction needs FN-6
+or a completed expansion.
+
+For completeness the two module paths around a return force the same
+module at every step. Inventory uniqueness then identifies each binding
+in the search. Cut the return walk at its last visited vertex. Its
+remaining destinations are unseen. Each missed round discovers the next
+local declaration on this suffix, even if a different path reaches it
+first. Cutting again among the fresh heads restores the property. The
+count of unseen local declarations strictly decreases within the existing
+round bound even when the search also discovers imported bindings.
+
+**Which graph is acyclic.** The `libraryBackEdge` probe in
+[`Fixtures/Modules.lean`](../../../proof/Fixtures/Modules.lean)
+([proof run 50566347741](https://github.com/Ming-Research/Whitefoot/actions/runs/50566347741))
+forms the root graph with a dependency on the library. The library
+binds its parent, so the two dependency lists return to the root.
+Only `boundUnit` checks the selected library's graph and rejects that
+binding under MOD-10. The former L13 premise required acyclicity after
+forming the root graph alone. It now covers every graph module of the
+formed unit. A bundle's synthetic module has no row and may name any
+library module. Of two distinct unit modules at least one has a row,
+so a return between them would contradict acyclicity there. Part 13a
+uses the same argument.
 
 `ArgumentScopes.lean` recovers the selected binding's file and declaration
 kind in `binding_source`. `closedBindings_of_headers` follows the application
@@ -3019,8 +3052,8 @@ statements open for their respective proofs and the eventual L3 join.
   `GeneratedFinite` (13c) gives finitely many such terms without a
   call-target premise. Use the full vector to follow written uses and
   project only for the type. Do not invert the erased instance key.
-  `PartTypesFromFields` (13e) as stated takes a concrete root and cannot
-  be applied to an open instance.
+  `PartTypesFromFields` (13e) is stated for every `Applied` type, so it
+  also gives the finitely many owned parts of an open instance.
 
 The proposed cycle argument is structural induction on an applied
 type. A reachable cycle supplies an infinite walk by repeating the
@@ -3042,6 +3075,28 @@ between equal types has no internal repetition and supplies a
 open instance. `LayoutCyclesBelow` must then yield a module fault,
 excluded by the module verdicts. The diagnostic and the walk that finds
 the cycle belong to #1064.
+
+The proof of `RootCycleTransfer` (#1322, `TypeProof/RootCycles.lean`)
+takes a shorter route with no infinite walk. Every layout step is an
+owned step, and a layout step of a substituted type is the substituted
+step of the open type, as for 13e's `ownedStep_subst`. A path from a
+substituted program nominal therefore either reaches a parameter of
+the open instance and continues inside the actual argument, a smaller
+type for the induction, or stays a substituted path of the open
+instance. In the second case, the open types whose substitution is the
+returning type each descend to another such type, and they lie among
+the owned parts of the open instance, finitely many by 13e applied to
+that instance with 13c's `GeneratedFinite`. So one of them returns to
+itself. Cutting the loops out of that return leaves no repeated type,
+and the walk of `layoutCycles` finds it within its length. Fixed rows lead into their
+arguments, to the `Option` around a map's entries, or to leaves. The
+proof takes `LayoutCyclesBelow`, `ModuleVerdictSources`,
+`GeneratedFinite`, `ExpandedArguments` and `LookupByRoleOnly` as
+premises, and leaves the shared statement's field projection premise
+unused. It has 628 lines. Without FN-6 the open walk need not repeat:
+`struct R<const N: u64> { next: R<N + 0> }` has the concrete cycle
+`R<5>` to `R<5>`, while the open terms `R<N>`, `R<N + 0>`, … are all
+distinct.
 
 **Size estimate.** These are guesses in lines of Lean, including the
 checks and their examples. The lower ends assume the record and scope
@@ -3175,7 +3230,7 @@ nominals generate through their fields alone.
 
 | Part | Statement | Its prover's premises | Bound unit | Proof |
 | --- | --- | --- | --- | --- |
-| 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` | Requires formed module graphs. | `WrittenCycles.lean` |
+| 13a | `WrittenCyclesStayInModule` | `LookupExtendsResolve`, `Modules.AcceptedGraphAcyclic` | Requires a formed bound unit. | `WrittenCycles.lean` |
 | 13b | `WrittenUsesFinite` | None. Expansion is single-valued. | An empty module list gives no scopes. | `WrittenUses.lean` |
 | 13c | `GeneratedFinite` | 13a, 13b, `WrittenEdges` | With no unit module `Generated` and `FieldGenerated` are empty. | `Generated.lean` |
 | 13d | `CallsCovered` | None. `trace_written` uses `allCallTargetsSelected` and `subst_kind` proves kind preservation directly. | Requires a bound unit since otherwise an entry can be reachable while `Generated` is empty. | `Calls.lean` |
