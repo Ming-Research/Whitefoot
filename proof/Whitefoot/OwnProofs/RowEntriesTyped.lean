@@ -305,35 +305,6 @@ theorem inputFacts (d : RowContext C P Ty) :
   simp only [frameAgrees, refsTyped, Bool.and_eq_true] at agree
   exact ⟨agree.1.2.1.1, agree.1.2.1.2.1, agree.1.2.2⟩
 
-/-- The realized row checked the sources of state at its two ends. -/
-theorem atomicChecks (d : RowContext C P Ty) :
-    atomicSources d.context d.m.store d.store d.f.act d.input d.node
-      (callersOutsideState (nodeAt? d.R.tc d.R.prog d.R.pr) d.R.nodeOf (d.st.frames.drop 1) d.m.store) = true := by
-  obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
-  rw [d.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  have ok := d.result
-  unfold Realized.result at ok
-  rw [ok] at real
-  exact stepRealizes_atomicSources real (RowEditEvents.node_at d.toRowRun)
-
-/-- An entry naming a state excludes every location of the node rooted at
-a statement's binding. -/
-theorem atomicSources_noLocal {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
-    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
-    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
-    (target : q ∈ v.targets.getD []) (root : q.root = .state o)
-    {sa : SAccess Ty} (hsa : sa ∈ nodeAccesses c a node.evs) {l : Loc Ty} (hl : l ∈ sa.locs) {y : String}
-    (hy : l.root = .state y) : False := by
-  unfold atomicSources at sources
-  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 e mem
-  simp only [saved, Option.all_some, Held.allStates, Bool.and_eq_true] at h
-  have checked := List.all_eq_true.mp h.2 q target
-  simp only [root, Bool.and_eq_true] at checked
-  have ok := List.all_eq_true.mp (List.all_eq_true.mp checked.1.1.2 sa hsa) l hl
-  simp [hy] at ok
-
 /-- Activations are distinct along a reached stack. -/
 theorem stack_unique (d : RowContext C P Ty) {g h : Frame P} (hg : g ∈ d.st.frames) (hh : h ∈ d.st.frames)
     (eq : g.act = h.act) : g = h := by
@@ -464,7 +435,7 @@ theorem rootTy_kept (d : RowContext C P Ty) {x : String} (row : d.b.inRow x = tr
   | state o =>
     obtain ⟨e', he', hx'⟩ := List.any_eq_true.mp row
     have hx : e'.path.param = x := beq_iff_eq.mp hx'
-    obtain ⟨inA, outA⟩ := atomicSources_entry (atomicChecks d) he' (by rw [hx]; exact saved) (.inl hz) hr
+    obtain ⟨inA, outA⟩ := atomicSources_entry d.toRowRun.atomic_sources he' (by rw [hx]; exact saved) (.inl hz) hr
     exact stateTy_kept d inA outA
   | frozen o => rfl
   | word o => rfl
@@ -528,7 +499,8 @@ theorem protected_write (d : RowContext C P Ty) {x : String} (row : d.b.inRow x 
         obtain ⟨rfl, rfl, rfl⟩ := hat
         obtain ⟨e', he', hx'⟩ := List.any_eq_true.mp row
         have hx : e'.path.param = x := beq_iff_eq.mp hx'
-        exact (atomicSources_noLocal (atomicChecks d) he' (by rw [hx]; exact saved) hz hr hsa hl hy).elim
+        exact absurd hy ((atomicSources_noLocalState d.toRowRun.atomic_sources he'
+          (by rw [hx]; exact saved) (.inl hz) hr).2 sa hsa l hl y)
     | constant c => exact absurd (same.trans hr) (nc c)
     | frozen o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed
     | word o => simp [typedAt, hr, RowKept.startTy, Realized.rootTy, stackRootTy] at typed

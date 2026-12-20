@@ -155,7 +155,7 @@ and takes a parallel part's statement as a premise.
 | 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding`. Item 1580 proves `RowBindingOccupied`. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
 | 4d, shared corrections (item 1517) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEntries.lean`, affected proofs and fixtures | actual row selection, ancestor protection, atomic sources, `FramesDistinct`, the boundary projection and both uses of the new argument statement | `RowSharingInduction` and `RowPopShares` for the boundary, `RowTailSelections` in the two applications |
 | 4d, arguments (item 1572) | `OwnProofs/` | `RowTailSelections` | 4d's corrections and merged prefix proofs |
-| 4d, typed positions (item 1573) | `OwnProofs/` | `RowEntriesTyped` | 4d's corrections, 4a and `RowTailSelections` |
+| 4d, typed positions (item 1573) | `OwnProofs/RowEntriesTyped.lean`, `OwnProofs/Cover.lean` | `rowEntriesTyped_of_tails` derives `RowEntriesTyped` from `RowTailSelections` | 4d's corrections, 4a and `RowTailSelections` |
 | 4d, separation (item 1574) | `OwnProofs/` | `RowEntriesApart` | 4d's corrections, `RowTailSelections` and `RowBoundaryWitnesses` |
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
 | 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c4's `RowCoversApart` |
@@ -3803,6 +3803,52 @@ excludes it. #1516 also defers a waiting binder's fit until its statement
 takes effect (`Control.waitingBinder`). For the length-zero window of
 `stateOverField`, `RowEventsAgree` therefore no longer reports the begin's
 row. The lost fit still shows in `finalFit`.
+
+#### What part 4d's typed positions proved (#1573)
+
+`OwnProofs/RowEntriesTyped.lean` proves `rowEntriesTyped_of_tails :
+RowTailSelections → RowEntriesTyped`. #1572's statement is its only
+premise, so `theorems.txt` keeps `RowEntriesTyped` open with a note naming
+the proof. It reads the incoming frame's `rowsApartHeld`, `entriesTyped` and
+`heldWellFormed` from `frameAgrees`. It takes neither `RowEntriesApart` nor
+`RowEventsAgree`, no agreement of the output frame and no sequential
+premise. It follows obligation 2 above as follows:
+
+- The entry binding stays the same through the row, by
+  `RowPrefixReferences`.
+- Each target keeps its typed position by `RowKept.Edit.typed` at each
+  edit. A write in another activation keeps the place `writesUnderRow`
+  selected. On the same parameter it lies at or below a slot of that
+  parameter's held value, and `rangeHeldOk` gives every such slot one
+  depth. On another parameter `rowApartFrom_protected` excludes a strict
+  ancestor.
+- A write in this activation has another root (`ov_entry_outside`).
+- For a write rooted at a state, `Cover.lean` adds `stateWriteSource`. It
+  is the state counterpart of `stepWriteCover` and keeps the place a
+  parameter's `writes` entry selects. When no such entry covers the write,
+  it comes from a statement of the node, and `atomicSources_noLocalState`
+  excludes that.
+- A constant is never written (`RowKept.edit_of_advance`).
+- A state root keeps its declared type because this activation holds no
+  statement binding for it at either end (`atomicSources_entry`). The row
+  also writes no other activation's statement binding (`binder_kept`): that
+  binding is a reference variable, `framesDistinct` keeps its activation
+  apart, and a write there would lie under a typed entry target.
+- A prepared argument temporary takes `RowEdit.selectionTyped` and its fit
+  with no pending destination from `RowContext.tailTypingInput`. The fit
+  gives the selected place a value, which makes every parent on its route
+  occupied, and `RowKept.walk_field` and `walk_slot` give `typeUnder` layer
+  by layer (`route_walk`). A range's elements take their type from
+  `RowEdit.range_types`. A node with no self-tail call holds no prepared
+  reference (`noPreparedRefs` of `stepLeaves`).
+
+On `7119f8f9b`, [proof run 50637683422](https://github.com/Ming-Research/Whitefoot/actions/runs/50637683422)
+passed all six stages. The build includes `StandardAxioms`, and the
+theorem stage checks the table. After main's merge at `b6d975ec2`, the proof
+uses main's `RowRun.atomic_sources` and `atomicSources_noLocalState` in place
+of its own copies. The new file then has 613 lines, and the additions to
+`Cover.lean` have 77. No fixture changed, and every fixture kept its
+result.
 
 ### Block D's ownership after a row (#1013)
 
