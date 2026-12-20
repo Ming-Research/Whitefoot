@@ -300,7 +300,7 @@ impl Records {
                 .rev()
                 .find(|record| record.site == Site::TypeInvariant && record.node.as_ref() == Some(&declared.node))
                 .and_then(|record| record.new.clone().ok().map(|formed| TypeInvariant {
-                    formed,
+                    formed: Box::new(formed),
                     bound: record.type_bound.clone(),
                 }))
                 .ok_or_else(|| "the new formation formed no invariant for the name".to_owned()),

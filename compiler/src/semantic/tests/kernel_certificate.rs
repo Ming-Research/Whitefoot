@@ -499,7 +499,7 @@ fn named_step(found: &Formed<Read>, lexical: bool, by_type: bool, count: usize) 
                 checks: Vec::new(),
             }),
             lexical: lexical.then(|| Ok((NodePath { components: vec![8] }, found.clone()))),
-            by_type: by_type.then(|| Ok(certificate::TypeInvariant { formed: found.clone(), bound: None })),
+            by_type: by_type.then(|| Ok(certificate::TypeInvariant { formed: Box::new(found.clone()), bound: None })),
         }),
     }
 }

@@ -155,7 +155,7 @@ impl ContractTable {
                 .find(|contract| contract.node == named.node)
                 .ok_or_else(|| "the new formation formed no invariant for the name".to_owned())
                 .and_then(|contract| contract.formed.clone().map(|formed| TypeInvariant {
-                    formed,
+                    formed: Box::new(formed),
                     bound: contract.type_bound.clone(),
                 })),
         )

@@ -97,7 +97,7 @@ pub(crate) enum Premise {
 /// divisor, just as a written comparison step does [DER-1, PRF-1].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct TypeInvariant {
-    pub(crate) formed: Formed<Read>,
+    pub(crate) formed: Box<Formed<Read>>,
     pub(crate) bound: Option<Box<Bound<Read>>>,
 }
 
@@ -967,7 +967,7 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<Shape<'s>, Fault> {
         }
         (None, Some(found)) => {
             let invariant = found.as_ref().map_err(unsupported)?;
-            (&invariant.formed, None, invariant.bound.as_deref())
+            (invariant.formed.as_ref(), None, invariant.bound.as_deref())
         }
         (None, None) => {
             return Err(rejected(
