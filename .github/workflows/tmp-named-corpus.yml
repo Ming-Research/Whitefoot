@@ -1,0 +1,31 @@
+name: tmp-named-corpus
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Print the certificate rows with the named argument and repetition fixes
+        run: |
+          perl .github/run-check.pl named-rows cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib \
+            driver::tests::kernel_corpus::every_certificate_is_judged_beside_the_old_checker_and_its_target -- --exact --nocapture
+      - name: Check the other readers of the shared corpus
+        run: |
+          perl .github/run-check.pl shared-corpus cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- \
+            driver::tests::kernel_corpus:: \
+            driver::tests::redundancy_corpus::the_redundancy_judgments_repeat_over_the_corpus \
+            driver::tests::relation_formation::every_relation_the_active_checker_forms_the_new_formation_forms \
+            driver::tests::property_table::every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed \
+            --skip every_certificate_is_judged_beside_the_old_checker_and_its_target
+      - name: Check the draft verdict ledger
+        run: |
+          perl .github/run-check.pl named-ledger cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus \
+            conformance::adapter::ledger::the_ledger_reaches_its_target_under_the_draft_rules -- --exact
