@@ -1024,8 +1024,90 @@ def self_test():
     proof_table = Table("\n".join([
         "cpu big-1  Big CPU", "", "label             big-1  macos  windows",
         "proof-build        60     200    -", "proof-build-cached 30     200    -", ""]))
+    # The successful retry's two overruns need separate CLI assertions.
+    # Checking the job's verdict alone would pass when the case run is over
+    # and the tool cannot look up the wide build.
+    historical_log = "\n".join([
+        "2026-12-19T10:34:58.5524846Z model name\t: AMD EPYC 9V74 80-Core Processor",
+        "2026-12-19T10:43:48.3471195Z == END proof-build-cached-wide: 526.69 s, exit 0 ==",
+        "2026-12-19T10:43:48.3477357Z == OVER BUDGET: enforced: proof-build-cached-wide took 526.7 s, over its 205 s linux budget, held to row proof-build ==",
+        "2026-12-19T10:44:43.4311005Z == END proof-runs: 47.62 s, exit 0 ==",
+        "2026-12-19T10:44:43.4314277Z == OVER BUDGET: enforced: proof-runs took 47.6 s, over its 45 s linux budget ==",
+    ])
+    cpu, historical_stages = parse_log(historical_log)
+    assert cpu == "AMD EPYC 9V74 80-Core Processor", cpu
+    assert [(r["label"], r["cs"], r["exit"], r["budget"]) for r in historical_stages] == [
+        ("proof-build-cached-wide", 52669, 0, 205), ("proof-runs", 4762, 0, 45)], historical_stages
+    historical_samples = {"jobs": {"155750083697": {
+        "run": 50476813376, "branch": "main", "cpu": cpu, "rows": historical_stages}}}
+    historical_table = (
+        "cpu epyc-9v74 AMD EPYC 9V74 80-Core Processor\n"
+        "label         epyc-9v74  macos  windows\n"
+        "proof-build   205        -      -\n"
+        "proof-runs     45        -      -\n"
+    )
+    comparisons = []
+    with tempfile.TemporaryDirectory() as scratch:
+        samples_path = os.path.join(scratch, "samples.json")
+        table_path = os.path.join(scratch, "budgets.txt")
+        with open(samples_path, "w") as handle:
+            json.dump(historical_samples, handle)
+        with open(table_path, "w") as handle:
+            handle.write(historical_table)
+        shipped_build = "proof-build-cached-wide" if "proof-build-cached-wide" in shipped.rows else "proof-build"
+        for path, limits in ((table_path, (205, 45)),
+                             (BUDGETS, (table_budget(shipped, shipped_build, cpu),
+                                        table_budget(shipped, "proof-runs", cpu)))):
+            output = subprocess.check_output([sys.executable, "-B", __file__, "against",
+                                              "--samples", samples_path, "--from", "2026-12-19",
+                                              "--budgets", path], text=True)
+            details = [line.strip() for line in output.splitlines()
+                       if line.strip().startswith(("proof-build-cached-wide:", "proof-runs:"))]
+            expected = [f"{name}: {cs / 100:.1f} s over its logged {logged} s, "
+                        f"{cs / limit:.0f}% of the table's {limit} s"
+                        + (" (over it)" if cs > 100 * limit else "")
+                        for (name, cs, logged), limit in zip((("proof-build-cached-wide", 52669, 205),
+                                                              ("proof-runs", 4762, 45)), limits)]
+            comparisons.append((path, details, expected))
+
+        # Replay a wide event against strictly earlier cold or wide runs,
+        # depending on which row exists. --list must still name the wide event.
+        cold = ("proof-build", "Big CPU", 5000, 19, 0)
+        wide = ("proof-build-cached-wide", "Big CPU", 30000, 19, 0)
+        event = ("proof-build-cached-wide", "Big CPU", 25000, 20, 0)
+        replay_samples = sample([cold] * 20 + [wide] * 20 + [event], budget=235)
+        replay_samples["jobs"]["40"].update(branch="work", attempt=2)
+        with open(samples_path, "w") as handle:
+            json.dump(replay_samples, handle)
+        for row, expected in (("", "proof-build-cached-wide: 250.0 s over the rule's 55 s (logged 235 s)"),
+                              ("proof-build-cached-wide 300 200 -\n",
+                               "proof-build-cached-wide: 250.0 s over its logged 235 s, within the rule's 330 s")):
+            with open(table_path, "w") as handle:
+                handle.write("\n".join(proof_table.lines) + row)
+            output = subprocess.check_output([sys.executable, "-B", __file__, "replay", "--list",
+                                              "--samples", samples_path, "--from", "2026-10-20", "--every", "0",
+                                              "--branch", "work", "--attempt", "2", "--budgets", table_path], text=True)
+            details = [line.strip() for line in output.splitlines()
+                       if line.strip().startswith("proof-build-cached-wide:")]
+            comparisons.append(("replay " + (row or "legacy"), details, [expected]))
+
+    # A generic alias must be recovered from either kind of budget log line.
+    # The label's own row, even if unavailable on this CPU, takes precedence.
+    for log in (wide_within, wide_over):
+        cpu, stages = parse_log(log.replace("proof-build-cached-wide", "stage/alias"))
+        comparisons.append(("logged alias", [r.get("budget_row") for r in stages], ["proof-build"]))
+    alias_rows = flatten({"jobs": {"alias": {"run": 2, "branch": "main", "cpu": "Odd CPU", "rows": stages}}})
+    alias_result = against_table(alias_rows, proof_table, "2026-10-01")
+    comparisons.append(("unmapped CPU with alias", [status for _, status, *_ in alias_result], ["over"]))
+    unavailable = Table("\n".join(proof_table.lines + ["stage/alias - 200 -", ""]))
+    alias_result = against_table(alias_rows, unavailable, "2026-10-01")
+    comparisons.append(("unavailable alias cell", [status for _, status, *_ in alias_result], ["not judgeable"]))
+    failures = [(name, result, expected) for name, result, expected in comparisons if result != expected]
+    assert not failures, failures
+
     cpu, wide_stages = parse_log(wide_over)
     wide_rows = flatten({"jobs": {"1": {"run": 1, "branch": "main", "cpu": cpu, "rows": wide_stages}}})
+    wide_rows[0].pop("budget_row", None)   # Legacy collected sample before logging the row in JSON.
     legacy_judgment = against_table(wide_rows, proof_table, "2026-10-01")
     assert [status for _, status, *_ in legacy_judgment] == ["over"], legacy_judgment
     assert "the table's 60 s" in legacy_judgment[0][-1][0], legacy_judgment
