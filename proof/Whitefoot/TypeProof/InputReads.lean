@@ -67,9 +67,10 @@ theorem opsKnown (O : Operations l3) {op : String} {ts us : List Ty} {t : Ty}
 theorem inventory_of_nominal {n : ModId} {f : FileId} {d : DeclView}
     (h : (f, d) ∈ moduleDecls p n) (kind : d.kind = .struct ∨ d.kind = .enum) :
     (f, d) ∈ Modules.inventory p n := by
+  have notFn : (d.kind != .func) = true := by rcases kind with k | k <;> rw [k] <;> decide
   simp only [Modules.inventory]
   refine List.mem_filter.mpr ⟨h, ?_⟩
-  rcases kind with k | k <;> simp [k]
+  simp [notFn]
 
 theorem interface_inventory {n : ModId} {f : FileId} {d : DeclView}
     (h : (f, d) ∈ interfaceDecls p n) : (f, d) ∈ Modules.inventory p n :=

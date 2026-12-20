@@ -1,0 +1,306 @@
+import Whitefoot.TypeProof.InputReads
+import Whitefoot.TypeProof.Names
+
+/-! # What a covered lookup of a retained declaration finds (#1560)
+
+A lookup's target is what a resolution of its path gives in the record of
+its scope: a declaration that record sees in its own module, or one another
+registered module's interface record declares. With `Lookups.reached`, a
+found declaration is the target module's or a retained interface
+declaration, and a found type name's identity is in `key`. -/
+
+namespace Kernel.L3.ModuleInput
+
+open Modules (ModId FileId DeclView DeclRef Domain Target)
+
+variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
+
+/-! ## Resolution -/
+
+/-- A declaration record `f` of module `n` sees as module `k`'s: a
+declaration of its own module the record sees, or one the interface record
+of another registered module declares. -/
+def Seen (p : Modules.Program) (n : ModId) (f : FileId) (k : ModId) (d : DeclView) : Prop :=
+  (k = n ∧ d ∈ Modules.visibleDecls p n f) ∨
+    (k ≠ n ∧ p.isRegistered k = true ∧ d ∈ (p.view k.interfaceFile).decls)
+
+theorem domain_eq {a b : Domain} (h : (a == b) = true) : a = b := by
+  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
+
+theorem single_contains {x y : Domain} (h : [x].contains y = true) : x = y := by
+  cases x <;> cases y <;> first | rfl | exact absurd h (by decide)
+
+theorem seen_lookupIn {n : ModId} {f : FileId} {k : ModId} {name : String} {dom : Domain}
+    {d : DeclView} (reg : k ≠ n → p.isRegistered k = true)
+    (h : Modules.lookupIn p n f k name dom = some d) :
+    Seen p n f k d ∧ d.name = name ∧ d.kind.domain = dom := by
+  simp only [Modules.lookupIn] at h
+  have test := Bool.and_eq_true_iff.mp (List.find?_some h)
+  have mem := List.mem_of_find?_eq_some h
+  refine ⟨?_, eq_of_beq test.1, domain_eq test.2⟩
+  by_cases e : k = n
+  · subst e
+    simp only [beq_self_eq_true, ↓reduceIte] at mem
+    exact .inl ⟨rfl, mem⟩
+  · have ne : (k == n) = false := beq_eq_false_iff_ne.mpr e
+    simp only [ne, Bool.false_eq_true, ↓reduceIte] at mem
+    exact .inr ⟨e, reg e, mem⟩
+
+theorem aliasDecl_lookupIn {n : ModId} {f : FileId} {k : ModId} {name : String}
+    {doms : List Domain} {d : DeclView} (h : Modules.aliasDecl p n f k name doms = some d) :
+    ∃ dom ∈ doms, Modules.lookupIn p n f k name dom = some d := by
+  simp only [Modules.aliasDecl] at h
+  exact List.mem_filterMap.mp (List.mem_of_find?_eq_some h)
+
+theorem home_registered {n k : ModId} {a : Modules.AliasView} {s : Modules.AliasSlot}
+    (home : Modules.aliasHome p n a = some (k, s)) : p.isRegistered k = true := by
+  unfold Modules.aliasHome at home
+  obtain ⟨_, _, slot⟩ := Option.bind_eq_some_iff.mp home
+  try dsimp only at slot
+  split at slot
+  · rename_i whole
+    cases slot
+    exact (Bool.and_eq_true_iff.mp whole).2
+  split at slot
+  · rename_i registered
+    cases slot
+    exact registered
+  obtain ⟨_, _, variant⟩ := Option.bind_eq_some_iff.mp slot
+  try dsimp only at variant
+  split at variant
+  · rename_i registered
+    cases variant
+    exact registered
+  · cases variant
+
+theorem alias_decl {n : ModId} {f : FileId} {a : Modules.AliasView} {k : ModId} {name : String}
+    {d : DeclView} (h : Modules.aliasTarget p n f a = .target (.decl (.decl k name) d)) :
+    p.isRegistered k = true ∧ ∃ dom, Modules.lookupIn p n f k name dom = some d := by
+  simp only [Modules.aliasTarget] at h
+  repeat' split at h
+  all_goals cases h
+  all_goals refine ⟨home_registered (by assumption), ?_⟩
+  all_goals obtain ⟨dom, _, hit⟩ := aliasDecl_lookupIn (by assumption)
+  all_goals exact ⟨dom, hit⟩
+
+theorem alias_variant {n : ModId} {f : FileId} {a : Modules.AliasView} {k : ModId} {name v : String}
+    {d : DeclView} (h : Modules.aliasTarget p n f a = .target (.variant (.decl k name) d v)) :
+    p.isRegistered k = true ∧ Modules.lookupIn p n f k name .typeName = some d := by
+  simp only [Modules.aliasTarget] at h
+  repeat' split at h
+  all_goals cases h
+  all_goals refine ⟨home_registered (by assumption), ?_⟩
+  all_goals obtain ⟨dom, hdom, hit⟩ := aliasDecl_lookupIn (by assumption)
+  all_goals simp only [List.mem_singleton] at hdom
+  all_goals subst hdom
+  all_goals exact hit
+
+/-- The facts a resolution gives of a found declaration or variant. -/
+def Located (p : Modules.Program) (n : ModId) (f : FileId) (md : Domain) (t : Target) : Prop :=
+  ∀ k name d, (t = .decl (.decl k name) d ∨ ∃ v, t = .variant (.decl k name) d v) →
+    Seen p n f k d ∧ d.name = name ∧ (d.kind.domain = md ∨ d.kind.domain = .typeName)
+
+theorem name_located {n : ModId} {f : FileId} {md : Domain} {s : String} {t : Target}
+    (h : Modules.resolveName pr p n f md s = some t) : Located p n f md t := by
+  intro k name d ht
+  rcases ht with rfl | ⟨v, rfl⟩
+  · unfold Modules.resolveName at h
+    split at h
+    · split at h
+      · rename_i t0 ht0
+        split at h
+        · rename_i hc
+          cases h
+          obtain ⟨reg, dom, hit⟩ := alias_decl ht0
+          obtain ⟨seen, named, _⟩ := seen_lookupIn (fun _ => reg) hit
+          exact ⟨seen, named, .inl (single_contains hc)⟩
+        · cases h
+      · cases h
+    · split at h
+      · rename_i d0 hd0
+        cases h
+        have test := Bool.and_eq_true_iff.mp (List.find?_some hd0)
+        exact ⟨.inl ⟨rfl, List.mem_of_find?_eq_some hd0⟩, eq_of_beq test.1, .inl (domain_eq test.2)⟩
+      · split at h <;> cases h
+  · unfold Modules.resolveName at h
+    split at h
+    · split at h
+      · rename_i t0 ht0
+        split at h
+        · cases h
+          obtain ⟨reg, hit⟩ := alias_variant ht0
+          obtain ⟨seen, named, dom⟩ := seen_lookupIn (fun _ => reg) hit
+          exact ⟨seen, named, .inr dom⟩
+        · cases h
+      · cases h
+    · split at h
+      · cases h
+      · split at h <;> cases h
+
+theorem prefix_registered {n : ModId} {f : FileId} {root : Modules.Root} {comps : List String}
+    {k : ModId} (h : Modules.prefixModule p n f root comps = .module k) : p.isRegistered k = true := by
+  simp only [Modules.prefixModule, Modules.registeredOr] at h
+  repeat' split at h
+  all_goals cases h
+  all_goals assumption
+
+theorem path_located {n : ModId} {f : FileId} {md : Domain} {q : Modules.Path} {t : Target}
+    (h : Modules.resolvePath pr p n f md q = some t) : Located p n f md t := by
+  unfold Modules.resolvePath at h
+  split at h
+  · exact name_located h
+  · split at h <;> try contradiction
+    rename_i dest destEq
+    split at h <;> try contradiction
+    obtain ⟨a, ha, he⟩ := Option.map_eq_some_iff.mp h
+    intro k name d ht
+    rcases ht with rfl | ⟨v, rfl⟩
+    · cases he
+      obtain ⟨seen, named, dom⟩ := seen_lookupIn (fun _ => prefix_registered destEq) ha
+      exact ⟨seen, named, .inl dom⟩
+    · cases he
+
+theorem lookup_located {sc : NameScope} {u : NameUse} {t : Target} {c : DeclClass}
+    (h : lookup sc u = .ok (.target t c)) {k : ModId} {name : String} {d : DeclView}
+    (ht : t = .decl (.decl k name) d ∨ ∃ v, t = .variant (.decl k name) d v) :
+    ∃ md ∈ u.domain.moduleDomains, Seen sc.p sc.m sc.f k d ∧ d.name = name ∧
+      (d.kind.domain = md ∨ d.kind.domain = .typeName) := by
+  have origin := lookupExtendsResolve sc u t c h
+  split at origin
+  · obtain ⟨md, hmd, hres⟩ := origin
+    exact ⟨md, hmd, path_located hres k name d ht⟩
+  · rcases origin with ⟨md, hmd, hres⟩ | ⟨_, rfl⟩
+    · exact ⟨md, hmd, name_located hres k name d ht⟩
+    · rcases ht with e | ⟨_, e⟩ <;> cases e
+
+/-! ## Declarations in the restricted input -/
+
+theorem decls_file {n : ModId} {f : FileId} {d : DeclView} (h : (f, d) ∈ moduleDecls p n) :
+    f ∈ p.recordsOf n ∧ d ∈ (p.view f).decls := by
+  obtain ⟨g, hg, hm⟩ := List.mem_flatMap.mp h
+  obtain ⟨x, hx, e⟩ := List.mem_map.mp hm
+  cases e
+  exact ⟨hg, hx⟩
+
+theorem inventory_decls {n : ModId} {x : FileId × DeclView} (h : x ∈ Modules.inventory p n) :
+    x ∈ moduleDecls p n := by
+  simp only [Modules.inventory, List.mem_filter] at h
+  exact h.1
+
+theorem retained_decls {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
+    (f, d) ∈ moduleDecls p n := by
+  rcases h with ⟨e, hd⟩ | ⟨_, hd⟩
+  · exact e ▸ hd
+  · exact inventory_decls (List.mem_filter.mp hd).1
+
+theorem interface_of {k : ModId} {g : FileId} {d : DeclView} (hm : (g, d) ∈ moduleDecls p k)
+    (hi : (Modules.isInterface g || p.isBundleModule k) = true) : (g, d) ∈ interfaceDecls p k := by
+  refine List.mem_filter.mpr ⟨?_, hi⟩
+  simp only [Modules.inventory, List.mem_filter]
+  refine ⟨hm, ?_⟩
+  rcases Bool.or_eq_true_iff.mp hi with hi | hi <;> simp [hi]
+
+theorem visible_mem {n : ModId} {f : FileId} {d : DeclView} (hf : f ∈ p.recordsOf n)
+    (h : d ∈ Modules.visibleDecls p n f) :
+    ((Modules.isInterface f && !p.isBundleModule n) = true ∧ (f, d) ∈ moduleDecls p n) ∨
+      ((Modules.isInterface f && !p.isBundleModule n) = false ∧ ∃ g, (g, d) ∈ Modules.inventory p n) := by
+  unfold Modules.visibleDecls at h
+  split at h
+  · rename_i c
+    exact .inl ⟨c, List.mem_flatMap.mpr ⟨f, hf, List.mem_map.mpr ⟨d, h, rfl⟩⟩⟩
+  · rename_i c
+    obtain ⟨⟨g, a⟩, ha, e⟩ := List.mem_map.mp h
+    cases e
+    exact .inr ⟨by simpa only [Bool.not_eq_true] using c, g, ha⟩
+
+theorem interface_recorded (S : SourceFormat p) {k : ModId} {d : DeclView}
+    (reg : p.isRegistered k = true) (h : d ∈ (p.view k.interfaceFile).decls) :
+    k.interfaceFile ∈ p.recordsOf k := by
+  have file := S.interfaces k
+  have nonempty : (p.view k.interfaceFile).decls.isEmpty = false := by
+    cases e : (p.view k.interfaceFile).decls with
+    | nil => rw [e] at h; contradiction
+    | cons => rfl
+  simpa [SourceRecord.interfaceRecorded, reg, nonempty] using file
+
+/-- A covered lookup of a retained declaration finds a declaration of the
+target module, or one a requested module's interface declares. -/
+theorem found_retained {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {u : NameUse}
+    (cov : SourceRecord.roleCovered f (p.view f) u = true) {t : Target} {c : DeclClass}
+    {k : ModId} {name : String} {d' : DeclView}
+    (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target t c))
+    (ht : t = .decl (.decl k name) d' ∨ ∃ v, t = .variant (.decl k name) d' v) :
+    d'.name = name ∧ (∃ md ∈ u.domain.moduleDomains, d'.kind.domain = md ∨ d'.kind.domain = .typeName) ∧
+      ((k = m ∧ ∃ g, (g, d') ∈ moduleDecls p m) ∨
+        (k ≠ m ∧ k ∈ (read p m).interfaces ∧ ∃ g, (g, d') ∈ interfaceDecls p k)) := by
+  obtain ⟨md, hmd, seen, named, dom⟩ := lookup_located hl ht
+  have found : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) ∨
+      ∃ v, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.variant (.decl k name) d' v) c) := by
+    rcases ht with rfl | ⟨v, rfl⟩
+    · exact .inl hl
+    · exact .inr ⟨v, hl⟩
+  have reach := L.reached n f d h u cov k name d' c found
+  refine ⟨named, ⟨md, hmd, dom⟩, ?_⟩
+  change Seen p n f k d' at seen
+  have hf := (decls_file (retained_decls h)).1
+  rcases seen with ⟨e, vis⟩ | ⟨_, reg, mem⟩
+  · rcases visible_mem hf vis with ⟨c1, hm⟩ | ⟨c1, g, hg⟩
+    · by_cases km : k = m
+      · refine .inl ⟨km, f, ?_⟩
+        rw [← km, e]
+        exact hm
+      · refine .inr ⟨km, reach.resolve_left km, f, ?_⟩
+        rw [e]
+        refine interface_of hm ?_
+        rw [Bool.and_eq_true] at c1
+        simp [c1.1]
+    · by_cases km : k = m
+      · refine .inl ⟨km, g, ?_⟩
+        rw [← km, e]
+        exact inventory_decls hg
+      · refine .inr ⟨km, reach.resolve_left km, g, ?_⟩
+        rw [e]
+        obtain ⟨_, hfd⟩ := h.resolve_left fun ⟨e', _⟩ => km (e.trans e')
+        have pi : (Modules.isInterface f || p.isBundleModule n) = true := (List.mem_filter.mp hfd).2
+        have hb : p.isBundleModule n = true := by
+          revert c1 pi
+          cases Modules.isInterface f <;> cases p.isBundleModule n <;> simp
+        refine List.mem_filter.mpr ⟨hg, ?_⟩
+        simp [hb]
+  · have hrec := interface_recorded C.source reg mem
+    have hm : (k.interfaceFile, d') ∈ moduleDecls p k :=
+      List.mem_flatMap.mpr ⟨_, hrec, List.mem_map.mpr ⟨d', mem, rfl⟩⟩
+    by_cases km : k = m
+    · refine .inl ⟨km, _, ?_⟩
+      rw [← km]
+      exact hm
+    · exact .inr ⟨km, reach.resolve_left km, _,
+        interface_of hm (by simp [Modules.isInterface, Modules.ModId.interfaceFile])⟩
+
+/-- A covered type-name lookup of a retained declaration finds an
+identity in `key`. -/
+theorem found_key {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {u : NameUse}
+    (cov : SourceRecord.roleCovered f (p.view f) u = true)
+    (dom : u.domain.moduleDomains = [.typeName]) {t : Target} {c : DeclClass} {r : DeclRef}
+    {d' : DeclView} (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target t c))
+    (ht : t = .decl r d' ∨ ∃ v, t = .variant r d' v) :
+    key p m (DeclId.ofRef p.stdRoot r) := by
+  cases r with
+  | prel => trivial
+  | decl k name =>
+    simp only [DeclId.ofRef]
+    split
+    · trivial
+    · obtain ⟨named, ⟨md, hmd, hdom⟩, place⟩ := found_retained C L h cov hl ht
+      rw [dom, List.mem_singleton] at hmd
+      have tn : d'.kind.domain = .typeName := by
+        rcases hdom with e | e
+        · exact e.trans hmd
+        · exact e
+      rcases place with ⟨km, _⟩ | ⟨_, hk, _, hg⟩
+      · exact Or.inl km
+      · exact foundKey C L hk hg named tn
+
+end Kernel.L3.ModuleInput

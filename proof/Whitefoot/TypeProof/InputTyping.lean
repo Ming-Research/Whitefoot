@@ -965,7 +965,7 @@ theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals
     cases t with
     | named d ts cs =>
       simp only [lift_inv, lift_sc, fieldOf_eq A kt, R.singleMk, A.find d (known_named.mp kt).1]
-    | _ => simp only [lift_inv, lift_sc, fieldOf_eq A kt, R.singleMk]
+    | _ => simp only [lift_sc, R.singleMk]
   · rfl
 
 set_option maxHeartbeats 2000000 in
@@ -1141,8 +1141,8 @@ theorem fieldMem {d : Modules.DeclView} {f : Modules.FieldView} (hf : f ∈ d.fi
 
 theorem Reads.stmt {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) {i : Nat} {s : StmtW}
     (hs : (i, s) ∈ indexed b.d.stmts) : StmtReads key a b i s where
-  expr e he := {
-    atoms := fun x hx => suffixMem hs he hx
+  expr _e he := {
+    atoms := fun _x hx => suffixMem hs he hx
     calls := fun c hc => R.calls i c (List.mem_flatMap.mpr
       ⟨(i, s), hs, List.mem_map.mpr ⟨c, (call_iff s c).mpr (hc ▸ he), rfl⟩⟩) }
   destr := R.destrs i s hs
