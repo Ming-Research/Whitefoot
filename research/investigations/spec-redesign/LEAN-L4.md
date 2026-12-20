@@ -800,6 +800,36 @@ section "What a valid holder selects at the row's end (#1137)".
   `deadRooted`, `paramTargetRootFree` and `formationRootsTyped` are removed;
   their results stay above.
 
+### A state containing a reached target (#1518)
+
+The last case of “What a proof of `RowHeldFit` reads” needs a separate
+argument for object state. `OutsideActivation` in `OwnStatements.lean`
+requires a binding of another activation. `outsideAct`, used in
+`selectedIn`, also includes state. So `WritesUnderRow` does not give the
+claimed coverage for that case. Even without a write to the object, can
+the type of its state change in the row?
+
+`RowRun.result` in `OwnProofs/Interface.lean` asks for the result of
+`execRow`. A second atomic begin writes the new binding there, before
+`applyControl` in `Interpreter.lean` stops a nested statement.
+`Body.atomicsFormed` checks one body. The draft's [SHARE-2] excludes a
+call that may wait inside a statement, so this is a question about the
+domain of the Lean statement, not a source program. In `Realizes.lean`,
+`argsTyped` checks the mode of an owned argument and `argsMatch` checks
+its shape. `fitsF` in `Places.lean` accepts a handle at any handle type.
+`stackRootTy` reads the first matching atomic binding on the stack.
+
+The probe `stateOverField` in `Fixtures/OwnershipHeldFit.lean` passes the
+handle and a reference to a record field at the offsets of slot zero. The
+callee begins a statement with a handle declared to have a window as its
+state. The field is the one reached entry target. Compare length zero with
+length one, then keep zero and give the callee the caller's state type.
+Reject the proposed counterexample if the program or walk misses a
+realization premise, if the second begin is unreachable, if the input frame,
+target map, output selection, fits or other row obligations fail there,
+or if removing the exemption for the field does not lose fit precisely
+in the length-zero window. The control must stop for nesting in all three.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation

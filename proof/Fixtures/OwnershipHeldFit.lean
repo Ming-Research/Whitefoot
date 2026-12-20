@@ -1,0 +1,81 @@
+import Fixtures.OwnershipCounterexamples
+import Fixtures.OwnershipAtomicRealizesWalk
+
+/-! # A parameter and a second atomic binding of the same state
+
+At function 1 node 0 the row has written its binding. Applying its control
+would stop the strand. `RowHeldFit` speaks of the result of the row itself.
+The two declarations of the handle agree when `asWindow` is false. -/
+
+namespace OwnCounter
+
+open Kernel OwnFixture
+
+/-- The caller passes a reference to a field at the offsets of slot zero,
+and the handle by value. The record always has that field. In the window
+view the length must count it filled. -/
+def stateOverField (n : Nat) (asWindow : Bool) : Lowered :=
+  let ty := if asWindow then "Slots<u64>" else "WindowRecord"
+  let handle := if asWindow then "Shared<Slots<u64>>" else "Shared<WindowRecord>"
+  { prog := [
+    { locals := [("h", "Shared<WindowRecord>", .own), ("v", "WindowRecord", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (storage n 1 0 [some (u 7)]))) "WindowRecord"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.call 1 [.ref (via "v" [.field Layout.slots, .field 0]), .own (mv (B "h"))] [] none false] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("p", "u64", .ref), ("h", handle, .own)], row := [rowReads "p"],
+      locals := [("w", ty, .ref)],
+      nodes := [
+        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.read (via "p")] [2],
+        nd [.atomicEnd "w"] [3],
+        nd [.scopeExit [["w"]]] [4],
+        nd [.scopeExit [["h"]]] [5],
+        nd [retUnit] []] }] }
+
+private def casesAtBegin : List Lowered :=
+  [stateOverField 0 true, stateOverField 1 true, stateOverField 0 false]
+
+-- The decidable data of `realizes_of_walk`. The lowering uses the unpatched
+-- creation walk, the default entry, no cached analysis and no positive answers.
+#eval expectEq "state over field, program and constants" (casesAtBegin.map fun L =>
+    (staticPremises cells L.pr L.prog, premisesMissed L, noReboundHolders cells L.pr L.prog,
+      L.insAgree, rootFaults cells L))
+  (List.replicate 3 (true, [], true, true, []))
+#eval expectEq "state over field, realization at every reached machine" (casesAtBegin.map fun L =>
+    (walk L ({} : Env).unordered (realizedTest L) (fun _ _ => ()) (fun _ _ => true) 8 () (Machine.start L),
+      (checkRun L).of "realizes"))
+  (List.replicate 3 (true, []))
+
+/-- There is just one hole, the parameter's entry target. Check the input
+target map and the other row obligations beside `finalFit`. -/
+private def atSecondBegin (L : Lowered) :
+    Option (Option T × Bool × Bool × List Finding × Option (Bool × Bool × Bool)) := do
+  let (m, f, .ok s _ (.atomicBegin o _ _)) ← stepAt L (1, 0) | none
+  let (st, _) ← rootFrame m
+  let (c, a, _) ← nodeAt? cells L.prog L.pr 1 0
+  let q : Place := ⟨.state o, []⟩
+  guard (st.holding == [o] && m.ended.isNone && st.pending.isEmpty &&
+    frameTypes L st.frames m.store q.root == some "WindowRecord" &&
+    (match st.mode with | .run => true | _ => false) &&
+    (match stepStrand L {} m st.id with
+     | .stop (.stuck why) => why == "an atomic statement inside another"
+     | _ => false))
+  return (frameTypes L st.frames s q.root,
+    targetsShared cells Sym.own m.store (frameTypes L st.frames m.store) c.body f.act (fun _ => none) a,
+    rowHoles m.store c.body f.act [] == [q.below [Layout.slots, 0]] &&
+      entriesTyped cells s (frameTypes L st.frames s) c.body f.act,
+    rowFindings cells L [] m st f, finalFit L L.pr 1 0 "w" q)
+
+#eval expectEq "state over field, selection and fit" (casesAtBegin.map atSecondBegin)
+  [some (some "Slots<u64>", true, true, [], some (false, true, false)),
+   some (some "Slots<u64>", true, true, [], some (false, true, true)),
+   some (some "WindowRecord", true, true, [], some (false, true, true))]
+#eval expectEq "state over field, agreement after the row"
+  (casesAtBegin.map fun L => (checkRun L).of "RowEventsAgree") [["function 1 node 0"], [], []]
+
+end OwnCounter
