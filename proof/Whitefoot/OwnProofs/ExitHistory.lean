@@ -11,3 +11,100 @@ import Whitefoot.OwnProofs.Store
 over `Reaches` needs the source of pending work for every nonempty suffix.
 Only the head is exposed to the step proofs.
 -/
+
+namespace Kernel
+namespace ExitHistory
+
+open ExitFacts
+
+private theorem outside {act : ActId} {q : Place}
+    (apart : ∀ y, q.root ≠ .binding act y) : outsideAct act q = true := by
+  unfold outsideAct
+  cases hq : q.root with
+  | binding a x =>
+    apply own_bne_of_ne
+    intro eq
+    subst a
+    exact apart x hq
+  | _ => rfl
+
+/-- Even if the parameter and argument already held identical references,
+the event proving validity must be at or after the start of this row. -/
+theorem transferOfStack (stack : ExitStackOrigins) : TransferRecords := by
+  intro C P Ty _ _ R m s st f fn j b node store es n reach run point body atNode transfers res
+  obtain ⟨g, i, hg, hz⟩ := realizes_at reach.1 run
+  rw [point] at hg
+  obtain ⟨eg, ei⟩ := Prod.mk.inj (Option.some.inj hg)
+  subst g i
+  have exec := res
+  unfold Realized.result at exec
+  rw [exec] at hz
+  obtain ⟨c, input, nd, hat, acts, leaves⟩ := stepRealizes_ok hz
+  have formed := nodeFormed_of_programFormed reach.1.2.1 hat
+  obtain ⟨b', hb', hi, hn, rfl⟩ := nodeAt?_some hat
+  rw [body] at hb'
+  cases hb'
+  rw [atNode] at hn
+  cases hn
+  have one := SelfTransfer.singleton reach.1.2.2.2.1 body atNode formed transfers
+  let d := SelfTransfer.TransferRow.ofStep R s j reach.1 (recording reach) body transfers one res acts leaves
+  obtain ⟨_, hend, hs, _, _, callers, frames⟩ := run
+  have source := (stack C P Ty R m s st reach hend hs).2.2 f (by rw [frames]; simp)
+  have params := (source fn j b input point body (Realized.stateAt_of (R := R) body hi)).1
+  intro x t member
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp member
+  obtain ⟨v, arg, bound, _, ref⟩ := d.reference hk
+  obtain ⟨ts, ht⟩ := Option.isSome_iff_exists.mp ref
+  have roots := params k x t hk (tempName "arg" k) (by simp) v ts arg ht
+  refine ⟨v, ts, bound, ht, d.fresh member bound ht ?_ ?_⟩
+  · exact List.all_eq_true.mpr fun q hq => outside (roots.1 q hq).2
+  · cases base : v.base with
+    | none => rfl
+    | some q => exact outside (roots.2 q base).2
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+  {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+
+/-- All names in a scope end belong to the activation executing the row. -/
+theorem endingNames {store : Store} {es : List RowEvent} {ends : List Root}
+    {rs : List (Place × (Owned → List ObjId))} {n : P}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store es (.scopeExit ends rs n)) :
+    ∀ r ∈ ends, ∃ x, r = .binding f.act x := by
+  obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
+  unfold Realized.result at res
+  rw [res] at hz
+  obtain ⟨c, a, node, _, acts, _⟩ := stepRealizes_ok hz
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have control := acts.2
+  unfold controlMatches at control
+  generalize nodeReleases c a node.evs = released at control
+  obtain ⟨rels, names⟩ := released
+  simp only [Bool.and_eq_true, beq_iff_eq] at control
+  rw [control.1.1]
+  intro r hr
+  obtain ⟨x, _, rfl⟩ := List.mem_map.mp hr
+  exact ⟨x, rfl⟩
+
+theorem callerRecords {g : Frame P} {callers : List (Frame P)} {store : Store}
+    {es : List RowEvent} {ends : List Root} {rs : List (Place × (Owned → List ObjId))} {n : P}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (frames : st.frames = f :: callers) (mem : g ∈ callers)
+    (res : R.result m st f = .ok store es (.scopeExit ends rs n)) :
+    atFrame R g fun _ a => records store (m.afterRow s store es).trace g.act a (· ∉ ends) := by
+  have order := StackOrder.activationOrder reach (List.mem_of_find?_eq_some run.2.2.1)
+  rw [frames] at order
+  have older := ((List.pairwise_cons.mp order).1 g mem).2
+  have apart : ∀ r, accessible g.act r → r ∉ ends := by
+    intro r acc hr
+    obtain ⟨x, rfl⟩ := endingNames reach run res r hr
+    exact (Nat.not_le_of_lt older) acc.2
+  intro _ _ _ _ _ _ _ holder _ _
+  refine ⟨apart _ ⟨rfl, Nat.le_refl _⟩, ?_⟩
+  intro v ts hv ht
+  have selected := StackOrder.targetsAfterRow reach run res hv ht
+  exact ⟨recordedAfter reach run res _ _ _ hv ht,
+    fun q hq => apart _ (selected.1 q hq), fun q hq => apart _ (selected.2 q hq)⟩
+
+end ExitHistory
+end Kernel

@@ -524,6 +524,8 @@ private theorem kept (reach : R.Reached m) : Kept m := by
     have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
     exact h.strand hr hs
 
+theorem recording (reach : R.Reached m) : m.record = true := (kept reach).1
+
 theorem recordedAt (reach : R.Reached m) : Logged m.store m.trace := (kept reach).2
 
 theorem recordedAfter (reach : R.Reached m) {st : Strand P} {f : Frame P}
