@@ -146,7 +146,8 @@ value. The child's parameter and binder declare either the word's type or
 `u8`. Both scalar types accept the stored integer and release nothing, so
 only the declarations differ. By SHARE-2 and EXEC-2 the binder is a
 reference to the state of the object, whose type is fixed at its creation;
-the `u8` declarations disagree with it. -/
+the `u8` declarations disagree with it. The run checks the child's begin
+at each machine where it is next to run, so the finding is counted once. -/
 
 private def startedHandle (bad : Bool) : Lowered :=
   let handle := if bad then "Shared<u8>" else "Shared"
@@ -171,7 +172,7 @@ private def startedHandle (bad : Bool) : Lowered :=
   ([false, true].map fun bad =>
     let L := startedHandle bad
     let r := checkRun L
-    (premisesHold L, r.exit, r.of "realizes"))
+    (premisesHold L, r.exit, (r.of "realizes").eraseDups))
   [(true, some 0, []), (true, some 0, ["function 1 node 0: creation type"])]
 
 /-! ## Two objects of different types
