@@ -609,7 +609,11 @@ private theorem construction {id : DeclId} {v : Option String}
   · exact returnsPure True.intro
   rename_i d found
   split
-  · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
+  · refine returnsAfter fun _ => ?_
+    dsimp only
+    split
+    · exact returnsAfter fun _ => returnsPure True.intro
+    · exact returnsPure True.intro
   refine returnsAfter fun _ => ?_
   cases read : (expandArgs cx.sc pt c.site c.bare).1 with
   | none =>
