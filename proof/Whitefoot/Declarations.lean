@@ -102,15 +102,36 @@ def Ty.textList : List Ty → List String
   | t :: ts => Ty.text t :: Ty.textList ts
 end
 
+/-- The declaration a nominal type's identity names, as part L13 names it: a
+host module's declaration in its standard library module. -/
+def DeclId.toRef (stdRoot : Modules.DirId) : DeclId → DeclRef
+  | .program m n => .decl m n
+  | .prelude n => .prel n
+  | .host path =>
+    let cs := (path.splitOn "::").drop 1
+    .decl ⟨stdRoot, cs.dropLast⟩ (cs.getLast?.getD "")
+
 /-- The identity a lookup's target names: a prelude declaration, a host
 module's declaration by its path, or a program's own declaration by its
 module and name. -/
-def DeclId.ofRef (r : DeclRef) : DeclId :=
+def DeclId.ofRef (stdRoot : Modules.DirId) (r : DeclRef) : DeclId :=
   match r with
   | .prel n => .prelude n
   | .decl m n =>
     let path := "std::" ++ "::".intercalate (m.path ++ [n])
-    if (Host.decls.map (·.1)).contains (.host path) then .host path else .program m n
+    if (Host.decls.map (·.1)).contains (.host path) &&
+        decide ((DeclId.host path).toRef stdRoot = .decl m n) then .host path else .program m n
+
+theorem DeclId.toRef_ofRef (root : Modules.DirId) (r : DeclRef) :
+    (DeclId.ofRef root r).toRef root = r := by
+  cases r with
+  | prel => rfl
+  | decl m n =>
+    simp only [DeclId.ofRef]
+    split
+    · rename_i h
+      exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).2
+    · rfl
 
 /-! ## Elaboration of written types -/
 
@@ -379,7 +400,7 @@ def namedTy (f : Found) (args : List TArg) (sc : NameScope) : Ty :=
   let cs := args.filterMap fun | .c a => some a | _ => none
   match f with
   | .local l => .param (typeParamIndex sc.d l.name)
-  | .target (.decl r _) _ => .named (DeclId.ofRef r) ts cs
+  | .target (.decl r _) _ => .named (DeclId.ofRef sc.p.stdRoot r) ts cs
   | .target (.prelude "Run" _) _ => .run true (ts.headD .unit)
   | .target (.prelude n _) _ => .named (.prelude n) ts cs
   | .target _ _ => .unit
@@ -1033,15 +1054,15 @@ def Modules.Program.unitModules (p : Program) : List ModId :=
 /-- Every struct and enum a program's modules write, each with the module and
 record that declare it. -/
 def Modules.Program.nominals (p : Program) : List (ModId × FileId × DeclView) :=
-  p.unitModules.flatMap fun m => (p.recordsOf m).flatMap fun f =>
-    ((p.view f).decls.filter fun d => d.kind == .struct || d.kind == .enum).map fun d => (m, f, d)
+  p.unitModules.eraseDups.flatMap fun m =>
+    ((moduleDecls p m).filter fun x => x.2.kind == .struct || x.2.kind == .enum).map (m, ·)
 
 /-- A program's inventory: the prelude's and the host modules' declarations,
 and each struct and enum its modules write that is not a host module's,
 by its module and its name. -/
 def Inventory.ofProgram (pr : Modules.Params) (l3 : L3Params) (p : Program) : Inventory :=
   ⟨Prelude.decls ++ Host.decls ++ (p.nominals.filterMap fun (m, f, d) =>
-    match DeclId.ofRef (.decl m d.name) with
+    match DeclId.ofRef p.stdRoot (.decl m d.name) with
     | .program m' n => some (DeclId.program m' n, elaborate (NameScope.of pr l3 p m f d) d)
     | _ => none)⟩
 

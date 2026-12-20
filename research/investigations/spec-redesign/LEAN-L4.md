@@ -160,7 +160,7 @@ and takes a parallel part's statement as a premise.
 | 5c4d, conditions and statements (item 1337) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEdit.lean`, the affected proofs and fixtures | Distinct binders per selection, payload checks at each new selection, a single typed witness on both walks, and the three statements below | none of the three proofs |
 | 5c4d, one binding | `OwnProofs/` | `RowBindingShares` extends the incoming witness at one event | the two event boundaries and formation facts |
 | 5c4d, one walk | `OwnProofs/` | `RowEditWalk` derives the observations and transports the witness, with a known-path result for 5b and 6b | the edit and local protection conditions |
-| 5c4d, the accesses | `OwnProofs/` | derive those conditions and apply `RowEditWalk` to prove `RowEditShares` | the comparison and access facts, with `RowEditWalk` as a premise while parallel |
+| 5c4d, the accesses | `OwnProofs/` | derive those conditions and apply `RowEdit.rowEditWalk` to prove `RowEditShares` (`RowEditEvents.lean`, `RowEditClass.lean`, `RowEditShares.lean`); the end take's two window accesses are `RowPopShares`, open | the comparison and access facts |
 | 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
@@ -1658,8 +1658,8 @@ speaks of. It is now computed from the events (`Ev.refBounds`): the names
 they can bind, the roots their locations can have, and the steps they can
 add. Whether some body exceeds the bound as first written was not examined.
 
-No theorem says yet that the rounds settle within `summaryFuel`, and a case's
-verdict reads the rejections alone, so the fixtures check it of the bodies
+Before #916 there was no proof that the rounds settle within `summaryFuel`.
+A case's verdict reads the rejections alone, so the fixtures check it of the bodies
 they hold: every function of every transcribed case, accepted or rejected
 (`unsettled`, `proof/Fixtures/OwnershipCases.lean`), of every probe
 (`expectSettled`, `proof/Fixtures/OwnershipProbes.lean`) and of `afterLoop`;
@@ -1685,8 +1685,13 @@ delivered path, a cover of `h` at a delivered cover's anchor with no suffix,
 or the cover of a common prefix. A variable
 the head holds valid is valid on every entering edge and every backedge.
 
-What item 916 is to prove, as item 816's research left it; none of it is a
-theorem yet.
+### Block C's proofs (#916)
+
+`proof/Whitefoot/OwnProofs/Static.lean` proves all three statements
+without premises from other blocks. With just the three theorem table
+requirements, the `proof` check reported all three theorems missing
+(`774938de6`, run 50571019005). With the proofs it passed, including the
+exact types and standard axiom check (`668c6b712`, run 50573767291).
 
 `ReleaseTraversalTerminates`: for every fuel, worklist and list of types
 read, where the list has no duplicate, both lie in `univ`, each owned part
@@ -1697,9 +1702,8 @@ read and the worklist's and is closed under owned part types. A step that
 reads a type of `univ` lowers the second sum by at least what it adds to the
 worklist. `traversalFuel` meets the premise at the worklist `[t]`.
 
-`NodropNeverReleased`: `settle`'s pass is `runPass` of some summaries, and
-the rejections of the events of a node, run from the state the pass gives on
-entry to it, are among the pass's, so an accepted program has none. Then, one
+`NodropNeverReleased`: `event_not_rejected` in `OwnProofs/NodeAcceptance.lean`
+gives each event's successful check in the state its prefix left. Then, one
 event at a time along `nodeReleases`: an edge's release is of a live own-mode
 binding, whose type has drop where `scopeExitRejections` gives nothing
 [PROV-6]; a displaced value's type has drop wherever `targetJudgment` says
@@ -1712,14 +1716,17 @@ last is the remaining owner's node. For that last node use
 `consumeRejection_noDeclaredNodrop`. For every release with drop use
 `TypeCells.declaredNodrop_excludes_drop` to exclude a nodrop declaration.
 
-`HeaderSummaryConverges`:
-Let `N`, `R` and `G` be the names, roots and steps `summaryFuel` counts, `H`
-the nodes, `T = H * N * R` and `K = G * (T + 1)`. Every state of every pass
-holds reference variables with distinct names among the `N`, locations with
-roots among the `R`, and, where the summaries a pass starts from have
-locations of at most `m` known steps, locations of at most `m + G`: only a
-formation, a range formation and an arm through a reference bind a variable
-(`evStep`), each to locations `resolve` gives. A header's summary holds at
+`HeaderSummaryConverges` holds even for bodies that fail a check.
+Let `N`, `R` and `G` be the counts of names, roots and steps in
+`summaryFuel`, `H` the node count, `T = H * N * R` and `K = G * (T + 1)`.
+Starting with summaries of at most `m` known steps per location, the proof
+keeps every populated entry of both pass tables within `m` plus the growth
+of the events processed so far, at most `m + G`. Each node reads only
+accumulated outputs and the summaries. The holder names in each state
+are distinct and drawn from the `N`, and the roots come from the `R`.
+These inventories count reference parameters and the events themselves,
+including an atomic statement's binding and state root. Replacing selectors
+at a header preserves the known length. A header's summary holds at
 most `N` descriptions and each at most `R` roots; call a description's
 locations of one root a slot. A slot is absent, holds one path a backedge
 delivered, or is the header's one cover; `contribute` leaves a description as
@@ -1731,12 +1738,14 @@ locations have at most `G` times the number of filled slots known steps: a
 longer location than before fills a slot that was absent, and a cover's
 prefix is a prefix of a location its slot held or, where it filled an absent
 slot, of the delivered location. So every prefix is at most
-`K`, and the sum over the headers of `2` for an absent description, `1` for
-a valid one, and for each slot `K + 2` absent, `K + 1` holding a delivered
-path or the cover's prefix length, falls with every round that changes a
-summary. It starts at
-most `2 * H * N + T * (K + 2)`, which with the first round and the round
-that finds no change is the bound.
+`K`. An absent description or slot scores zero. A present description
+scores one if valid and two if invalid. Each of its slots adds one for a
+path or `K + 2` minus the prefix length for a cover. After the first round
+installs the list of heads, every change increases this sum. The proof
+shows equality of the ordered lists when the score stays fixed, including
+retention of the first invalidation reason. The sum is at most
+`2 * H * N + T * (K + 2)`. Adding the first round and the final equality
+check gives exactly `summaryFuel`.
 
 ### Block G's corrections
 
@@ -4685,6 +4694,156 @@ of `RealizesProgram`. For the corrected negative fixture require
 `missesOnly L ["callsTyped"]` and check the event itself.
 `premisesMissed` alone omits the judgment, program form and argument
 apartness that `missesOnly` also checks.
+
+#### The second address of an exchange (#1403)
+
+The [proof job on `8aceaec41`](https://github.com/Ming-Research/Whitefoot/actions/runs/49827987221/job/153528042313)
+ran `exchangeSlots` in `proof/Fixtures/OwnershipTargets.lean`. The patched
+row reads a ring and its first logical slot, then installs a replacement
+ring and writes a slot. All three variants pass the fixture's program
+premises. With the original head, the second read and write use slot 0
+and the step realizes. With the head advanced, writing the saved slot 0
+fails realization while writing the newly selected slot 1 realizes. The
+probe uses the actual row interpreter and realization checks. Its exchange
+operands are a ring and its descendant slot, which [OP-11] rules out.
+
+`evAccesses` lists the two operand reads before the two writes.
+`accessesHeldFrom` resolves each in its own snapshot. `eventSelectionsMatch`
+checks the saved selection for a take and a self-tail call, and leaves an
+exchange's two pairs of access records unconnected. Check the address of
+each exchange write against its operand read at that event's positions.
+The corrected proof can use both the address selected before the writes
+and the checked destination type at each write.
+
+#### The store of an operand at a later access of one event (#1403)
+
+`RowEditShares` takes `targetsShared` at the boundary store `s` before the
+event and `CompareAt` at the store `x.before` before the access. The
+comparison `CompareAt.2.1` asks `Loc.selectsUnder` of the access's own
+location at `x.before`. For an operand that names no reference variable
+`RowComparison.direct` gives it from `x.operandAt` and `x.before` alone. For
+an operand written through a reference variable `r`, `RowComparison.operand`
+reads `r`'s selection through `holder`, which asks `targetsShared` in the
+store of the access, and the statement supplies it only at `s`.
+
+An access after the first of its event sees a store the earlier accesses
+changed: an assignment consumes its operands before it writes, a call or
+`init` consumes its operands in order, and an update takes its target before
+it evaluates the other arguments. Keeping `r`'s selection across those
+accesses is `RowEditWalk` for `r` at each of them, with tests from `evStep`
+surviving `r`. `RowEditShares` receives the correspondence facts of one
+access only, so it cannot prove facts about the earlier ones. The statement
+therefore takes the selection of the access's own location at `x.before` as
+a premise, and the row induction (#1334) supplies it by advancing through the
+accesses of an event and applying its access theorems to earlier accesses.
+Per kind of access, in accepted programs:
+
+- After reads only the store is the boundary store, and `targetsShared` with
+  `RowComparison.operand` gives the selection. #1334 takes it from its
+  boundary invariant.
+- An assignment's write follows the consumption of its operands. The holder of
+  the written place survived them (`evStep` checks `accessRejection` after
+  `useLeaves`), so each consumption passed the tests for it and left the
+  descriptor words its selection reads (`wordsKept`). #1334 applies the
+  theorem to each consumption for that holder.
+- An end take's length write follows the take and the write of its target.
+  Its address is the one the first length read saved (`takeAddresses`), and
+  the result goes to a whole binding. #1334 carries the window's selection
+  across the last-slot consumption (`RowPopShares`) and the result write
+  (`RowEditShares`) to supply the premise at the saved length address.
+- An exchange's second write follows the first. Both reads leave the store
+  as it is, [OP-11] with decision `swap-excludes-possible-ancestry` excludes
+  the first target being a proper ancestor of the second, so the second
+  target still selects the address its read saved. #1334 uses the first
+  write's prefix protection when replaying the selection of the second.
+
+The conclusion about the store after the access is stated under
+`rootTy` of that store, and the proved walk gives it under `rootTy` of the
+store before. A read, including a read of an atomic binder on the way to
+an object's state, preserves the store (`RowAdvance.read_store`). For an
+edit, `stackRootTy` can change at an atomic state: it looks up the state's
+declared type through a binder of a frame that holds it. An atomic begin
+installs such a binder, and a write to a binder of another frame would also
+affect the lookup if the frames shared an activation. The access theorem
+takes equality of the root-type maps for writes and consumptions. It
+proves that a covered edit leaves the running activation's atomic binders
+untouched. A typed address starts from an owned binding or another kind of
+root. A whole-binding edit in the theorem installs a reference bound by the
+event, writes an own-mode declaration, or writes a machine temporary.
+Program formation keeps reference bindings separate from atomic binders,
+and every atomic binder has a reference declaration. #1334 uses this
+protection with `FramesDistinct` to establish root type equality. It handles
+the write that installs an atomic binder using its scope. The handle and
+path reads of that begin stay in the access theorem. `FramesDistinct`
+follows from `waitingStackOrder` (#1146).
+
+`proof/Whitefoot/OwnProofs/RowEditAccess.lean` proves what does not depend on
+the premises: the tests `keepsTests` of a write, a marked take and a
+consumption from the static comparison (`keeps_write`, `keeps_consume`,
+`write_tests`, `consume_tests`), the typing of every selected place and base
+(`targets_typed`), the primitive-write case of `writeEffect`
+(`primitive_no_proper`), roots with no declared type (`untyped_root_apart`)
+and the length word of a storage (`word_apart`).
+
+#### How `RowEditShares` is proved, and the end take's two accesses (#1403)
+
+The proof reads the tests an access passed from the event's judgment and
+not from the store. `evStep` of the event is a sequence of invalidations,
+bindings and deaths (`RowEditEvents.Steps`); a reference that is valid
+after it passed the test of every invalidating event on the way
+(`Steps.survive`), and the event raises no rejection in an accepted program.
+`RowEditEvents.cert_event` gives, for each access of the event's static list,
+what the judgment answered a surviving reference's location: the write test
+(`mayProperPrefix`, a marked take included), the consumption test
+(`mayPrefixOrSelf`, or the test at the whole binding for a consumption of a
+place of an own binding), or no question, for a place of a primitive type that
+is no measure and for a whole binding with no own-mode or a primitive
+declaration. `RowEditShares.lean` turns those answers and the selection
+premise (`CompareAt` asks the access's own location to select its place) into
+the tests `keepsTests` reads (`Apart`, `tests_of`), the descriptor words an
+access leaves (`slotWordsKept`), the bindings it leaves (`bindingsKept`) and
+its classification (`classified`), a typed address or a whole binding.
+The whole-binding certificate identifies an atomic binder write by the
+begin event that installs it. The access theorem covers the reads of that
+event. It then applies
+`RowEdit.rowEditWalk`. The pop clause is `pop_survives`. The proof uses no
+post-edit validity, no equality of descriptors, no `RowInvalidationSound` and
+no induction over nodes.
+
+`RowPopShares` states preservation for the end take's last-slot consumption
+and length write. `RowEditShares` covers its reads and result binding. The
+filled-slot test can protect the holder's selections from the consumed slot.
+For the length write, the missing fact excludes every storage step of the
+holder at the shortened window, even one that selects an empty range. A
+cover can also depend on that descriptor through its selected slot or range
+base (`slotWordsKept`). Preservation by earlier accesses gives the selection
+immediately before the write. Even the last-slot consumption can have left
+the length and the holder's selection intact. Those facts do not relate the
+selection's descriptor reads to the forthcoming write. `RowInvalidationSound`
+would be circular as a source, because its proof (#1139) uses what #1334
+delivers.
+
+[TYPE-10] rules out forming a reference to `next` or `free`, even though both
+parts compare apart from the filled slots. `partLocal` and `partAcrossTake`
+in `Fixtures/OwnershipCounterexamples.lean` use a `Slots<u64>` with one spare
+slot, form `r = &w.next` or `r = &w.free`, then take the last element and read
+through `r`. The formation passes `callsTyped` at type `u64`. The judgment
+gives `TYPE-10` at formation and `REF-2` at the read. A direct empty range of
+the window is invalidated by the take even at offset zero. With different
+reference parameters, the existing `emptyAtTake` cases distinguish an
+unsupported positive apart answer for two aliases from a grounded answer
+for different windows. The length at the range's bound is still available
+after the slot consumption and result write in both cases. It is the length
+write that can lose the bound at the same base.
+
+A source for a future proof is the reason the judgment returned separation
+from the filled part. [WIN-2] compares a range and the filled part at the
+same window as overlapping. Where separation comes from an `apart` answer,
+`AtComparedCut` and the first clause of `CompareAt` protect the range base
+against the enclosing window. To finish, connect the surviving holder's
+static answer to that clause or to the appropriate structural comparison,
+then account for all storage steps of the known path and cover suffix and
+the cover's `slotWordsKept` obligation. `RowPopShares` stays open.
 
 ### Block E's corrections (#818)
 

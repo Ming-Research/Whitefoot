@@ -1,3 +1,4 @@
+import Whitefoot.Realize
 import Fixtures.Examples
 import Fixtures.Relations
 

@@ -1,4 +1,6 @@
-import Whitefoot
+import Whitefoot.ArrayRows
+import Whitefoot.OpTable
+import Whitefoot.Rows
 
 /-!
 # Provisional parameters for the construct table's rows
@@ -12,9 +14,8 @@ It computes every operation of the table by part L5's rows, resolves a callee
 by the aliases and functions of the source, the prelude's variants and the few
 host and prelude functions those cases call, releases nothing, gives no field
 a path step and reads a propagated `Result`'s variant `Ok` as its success
-[ERR-3]. None of this is
-a definition of the specification; it lives outside the library `Whitefoot`
-and goes when those parts give the parameters.
+[ERR-3]. These fixture parameters stand in until those parts give the model
+its own parameters.
 -/
 
 namespace Fixture
@@ -30,8 +31,8 @@ def statusOf : Held → Option Int
   | _ => none
 
 /-- The provisional operation rows: the host function `exit_status` and the
-prelude function `array_filled`, the library's stand-in
-(`arrayFilledRow`, `Whitefoot/SecondCase.lean`); every operation of the table is part L5's
+prelude function `array_filled`, the model's stand-in
+(`arrayFilledRow`, `Whitefoot/ArrayRows.lean`); every operation of the table is part L5's
 (`tableOperation`), its NaN bits the canonical rule's. -/
 def operation (row : String) (targs : List String) (xs : List Owned) : Except String Owned :=
   match row, targs, xs with

@@ -225,7 +225,7 @@ private theorem depsEq (m : ModId) : (withEntries p es).deps m = p.deps m := by
     Program.pathModule, rootPackageEq]
 
 theorem inventoryEq (m : ModId) : inventory (withEntries p es) m = inventory p m := by
-  simp only [inventory, (sameData p es).recordsOfEq, viewEq, (sameData p es).bundleModuleEq]
+  simp only [inventory, moduleDecls, (sameData p es).recordsOfEq, viewEq, (sameData p es).bundleModuleEq]
 
 private theorem visibleEq (m : ModId) (f : FileId) :
     visibleDecls (withEntries p es) m f = visibleDecls p m f := by
@@ -371,7 +371,7 @@ theorem constEq (pt : Point) (site : Site) (c : ConstW) :
 
 private theorem namedEq (f : Found) (xs : List TArg) :
     namedTy f xs (inScope es sc) = namedTy f xs sc := by
-  simp only [namedTy, scDecl]
+  simp only [namedTy, scDecl, scProgram, stdEq]
 
 private theorem itemsEq (read : DeclRef → DeclView → ItemElab (List TArg))
     (pt : Point) (site : Site) (args : Bool) (fuel n : Nat) (ts : TyW) :
@@ -569,7 +569,7 @@ private theorem atomEq (pt : Point) (a : AtomW) :
 
 private theorem resolveEq (pt : Point) (c : CallW) :
     resolveCallee (inContext es cx) pt c = resolveCallee cx pt c := by
-  simp only [resolveCallee, typeCallee, cxScope, lookupEq, scDecl, scProgram, declSourceEq, scL3, ↓boolBranch]
+  simp only [resolveCallee, typeCallee, cxScope, lookupEq, scDecl, scProgram, stdEq, declSourceEq, scL3, ↓boolBranch]
 
 private theorem paramEq : paramMT (inScope es sc) = paramMT sc := by
   funext x
@@ -599,6 +599,10 @@ private theorem checkOperandsEq (pt : Point) (args : List (String × AtomW)) :
 private theorem inferredEq (pt : Point) (c : CallW) (n : String) :
     Prelude.inferredArgs (inContext es cx) pt c n = Prelude.inferredArgs cx pt c n := by
   simp only [Prelude.inferredArgs, cxScope, expandedEq, atomEq, checkOperandsEq]
+
+private theorem operandsEq (pt : Point) (c : CallW) :
+    operandTypes (inContext es cx) pt c = operandTypes cx pt c := by
+  simp only [operandTypes, atomEq]
 
 theorem inventoryScopeEq (pr : Modules.Params) (l3 : L3Params) (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) :
     L3.inventoryScope pr l3 (withEntries p es) m n accept =
@@ -649,7 +653,7 @@ private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
   simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
     formalEq, scPr, scProgram, ofEq, paramsEq, boundFaultsEq,
-    sourceSigEq, expandedEq, checkOperandsEq, inferredEq]
+    sourceSigEq, expandedEq, checkOperandsEq, inferredEq, operandsEq]
 
 private theorem exprEq (pt : Point) (e : ExprW) :
     exprTy (inContext es cx) pt e = exprTy cx pt e := by
@@ -675,7 +679,7 @@ private theorem destrEq (i : Nat) (block : List Nat) (site : Site) (q : Modules.
     (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
     destrTy (inContext es cx) i block site q binds rest src =
     destrTy cx i block site q binds rest src := by
-  simp only [destrTy, placeEq, cxScope, lookupEq, cxInv, noteEq]
+  simp only [destrTy, placeEq, cxScope, lookupEq, cxInv, noteEq, scProgram, stdEq]
 
 private theorem headerEq : headerTy (inScope es sc) = headerTy sc := by
   simp only [headerTy, scDecl, paramEq]

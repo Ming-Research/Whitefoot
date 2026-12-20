@@ -1713,7 +1713,7 @@ theorem preserve (tails : TailSelectorsOutside) (roots : RowSelectorRootsKept)
   obtain ⟨_, _, after⟩ := (RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b
     d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
     h w law wf x.advance (RowEdit.selected_resolved survives.1 before)
-    (bindings_kept before hput words) tests).1 (RowEdit.selected_known before) (classify x matched words)
+    (bindings_kept before hput words) (keepsPathTests_of_keepsTests tests)).1 (RowEdit.selected_known before) (classify x matched words)
   obtain ⟨root, places, member, selection, qualified, known⟩ := after
   rw [Realized.rootTy_store hseq d.st.frames x.before x.after] at qualified known
   have edit : Edit x.before x.after x.access.place := Or.inr ⟨value, hput⟩

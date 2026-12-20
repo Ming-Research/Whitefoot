@@ -185,9 +185,9 @@ relies on them.
 The rows' code cannot carry the ownership statements until #1225, so W has
 two codes. The rows and states read the same tree. The transcription is
 written by hand from it. The native runs compare the sum and exit status.
-Part 3 is to prove that the states cover the rows' arrivals. Coverage of
-the lowered transcription belongs to part 4. Both codes now use the array
-layout from #1358.
+Part 3 proves that the states cover the rows' arrivals. Part 4 proves
+coverage for the lowered transcription. Both codes use the array layout
+from #1358.
 
 **How the transcription gets its values.** Chapter 7 has no operation, so a
 transcribed `let v = base +wrap i` reads its operands and writes its result
@@ -216,8 +216,7 @@ Two other ways were weighed:
   that every block of part L4 matches on.
 
 Patched rows have one more cost. `lowering_creationsWalkTheirType` assumes
-no patch, so part 4 needs either its form for value-only patches or a
-direct proof, since W shares nothing.
+no patch. Part 4 checks directly that no running row creates a shared object.
 
 The lowering lays values out by its own `cells`. The library cannot import
 fixtures, so W's statements take a library table, `secondCaseCells`, for
@@ -255,8 +254,8 @@ with part L7's `firstUnderived`.
 - By composition: for any code that realizes W's transcription and whose
   arrivals the states cover, the named statements of part L4
   (`NoHoleObserved`, `ConsumedNotReused`, `ValidReferenceExists`) and the
-  bridge give W's ownership conclusions. The intended instance is the
-  lowered code. The gaps below prevent applying this statement today.
+  bridge give W's ownership conclusions. Part 4 supplies the lowered
+  code as the instance.
 
 **Stand-ins in part 1.** Source positions are in brackets. In a node
 pair the first number names the function, 0 for `main`, 1 for `fill`
@@ -396,8 +395,8 @@ subscript nodes exercise neither situation.
 ## Composition after the probes
 
 The observations above led to the following composition. The corrected
-statements are in `Whitefoot/SecondCaseStatements.lean`. The theorem table
-leaves them open along with `ProvesHoldsOfCover` in `StateAnswers.lean`.
+statements are in `Whitefoot/SecondCaseStatements.lean`. Part 1 left
+them open along with `ProvesHoldsOfCover` in `StateAnswers.lean`.
 
 ### What must be accepted
 
@@ -442,8 +441,7 @@ is owed even where the node asks no question. For every `RunningFrame`,
 `RunningCovered` requires an execution prefix reaching its machine.
 `Execution` in `StateCode.lean` uses `stepBy`, whereas `Reaches` in
 `Interpreter.lean` uses `stepAt`, which also admits host steps. For W the
-walk must establish that every prefix ending at a running frame can be
-recorded this way.
+walk establishes that every reachable running frame has such a prefix.
 
 `ProvesHolds` in `Realizes.lean` quantifies over **every** yes answer.
 The eight visits only test a finite set. `secondCasePrIn` limits the
@@ -455,7 +453,7 @@ those facts.
 For a generated question, local soundness requires that the derived
 obligation hold in the named frame whenever the state models that frame.
 `ArrivalAt.models_of_covers` supplies the model. This is an instance of
-what `DerivationSound` would give. Part 4 can prove it on the walk by
+what `DerivationSound` would give. Part 4 proves it on the walk by
 evaluating the obligation in the named frame, independently of the
 machine's answer. Translation then gives the machine's answer.
 
@@ -613,16 +611,7 @@ still has to match. On the edge to a return after a separate scope exit,
 by the predecessor. It retains facts about prior values. In particular
 `total` retains its result. Even a release with no handle work consumes
 the value (`edgeReleases` in `Release.lean`, `release` in `Objects.lean`).
-The fixture tests the phase, scalar values and surviving names. Part 4
-still has to establish coverage of all contents at every such position.
-
-Part 4 can use the walk infrastructure from #1224, merged in `652b0155b`.
-Its `realizes_of_walk` in `WalkRealizes.lean` fixes one valuation for the
-entire run, and `runPremises_of_walk` requires every answer false. W reads
-the binder anew on each visit. Use the per-machine step check with those
-values, prove `CapturesKept` for surviving targets and waiting frames,
-and supply `ProvesHolds` through the bridge. The walk also checks the
-machine's answers directly.
+The fixture tests the phase, scalar values and surviving names.
 
 ### Native checks of the corrected statements
 
@@ -657,8 +646,49 @@ through the terminal machine. It checks `noneStuck` under the unordered
 empty environment at each machine. Each machine records its trace and
 every event has the root strand ID `[]`. A conflict requires distinct
 strand IDs in `Execution.lean`, so this excludes a race on this execution.
-The status guard also requires the walk to reach its end. Part 3 still
-owes the proof over every reachable machine and environment.
+The status guard also requires the walk to reach its end. Part 3 proves
+the general statements for the rows in `Whitefoot/SecondCaseWalk.lean`.
+
+### Part 4. Ownership on the lowered execution
+
+`Fixtures/SecondCaseWalk.lean` checks the patched lowering from its start
+through a normal end with status 0. Only the root strand appears in the
+trace. Each running frame passes the step test from #1224 with the offset
+read from its own activation. The valuation can change between visits.
+No surviving reference target mentions a captured symbol, no valid
+holder is rebound at a loop header, and waiting callers have no captures.
+These checks give `RealizesProgram` in `Fixtures/SecondCaseRealizes.lean`.
+
+`SecondCasePrefixes.lean` follows the strand steps of each given execution
+in the walk. Opening its orders and using that the code reads no inputs
+keeps the same machines. A host termination precludes a running frame.
+At each index the accumulated records are precisely that execution's
+`arrivalRecords`. The witness keeps versions per activation, including the
+actual result supplied by a returning row even when the caller discards it.
+Every running frame must pass the cover check, including nodes that ask
+no questions. In [the phase and cleanup probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50556669512),
+using the preheader at (2, 5) lost the updated `sum` on all four visits.
+Before cleanup at (1, 7), the state still required `count` and `base`.
+
+`SecondCaseAnswers.lean` checks the machine answers directly and also
+derives them from the translated obligations. Each affirmative answer uses
+the named frame of that very prefix. The proof establishes `frameReads`
+and the truth of the obligation locally. It assumes no soundness result
+for the provisional interval theory. With the index missing at the first
+write, the [read check](https://github.com/Ming-Research/Whitefoot/actions/runs/50556311622)
+and the obligation both fail even though the state still derives the bound.
+At the second write, [substituting 0 for 1](https://github.com/Ming-Research/Whitefoot/actions/runs/50557229593)
+leaves both comparisons true. The operand check detects the change.
+For both the written and resolved bases the proof transports `i < 4`
+using equality to the captured index and the length in the store.
+
+`Whitefoot/SecondCaseOwnership.lean` combines coverage, local soundness
+and agreement for the same prefix. The fixture instance uses that bridge
+and `secondCaseAccepted` from `Whitefoot/SecondCaseProof/Acceptance.lean`.
+Only `NoHoleObserved`, `ConsumedNotReused` and `ValidReferenceExists`
+remain as chapter 7 premises. Coverage and status 0 on both executions
+do not establish realization of the construct rows. That connection
+remains with #1225.
 
 ## The split
 

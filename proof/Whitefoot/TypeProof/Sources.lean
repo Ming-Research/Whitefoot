@@ -32,8 +32,10 @@ def preludeResults (cx : TCtx) (n : String) (sig : Modules.Sig) : Bool :=
     x.kind != "&" && (elabTy sc none default x.ty).toOption.any
       (resultTemplate cx.inv (typeBinders sig.generics).length (constBinders sig.generics).length)
 
-/-- Check the inputs at the same uses as callTy and exprTy. A table
-disagreement is a failed premise about the supplier, never a diagnostic. -/
+/-- Check the inputs at the same uses as callTy and exprTy, each at the
+operand list they pass: both infix operands, or every operand of an
+operation call (`operandTypes`). A table disagreement is a failed premise
+about the supplier, never a diagnostic. -/
 def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
   let pt := some i
   let operand := fun a => (Id.run ((atomTy cx pt a).run {})).1.bind MT.ownedTy?
@@ -50,9 +52,9 @@ def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
     | some (.op n) =>
       -- callTy asks the supplier only for the list a complete expansion
       -- gives once it agrees with the family's arity.
-      match (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes n) with
-      | some args => agrees n args (c.args.filterMap fun x => operand x.2)
-      | none => true
+      match (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes n), operandTypes cx pt c with
+      | some args, some tys => agrees n args tys
+      | _, _ => true
     | some (.prelude n) =>
       match cx.sc.l3.prelSig n with
       | some sig => preludeResults cx n sig
@@ -272,14 +274,14 @@ def ForwardedNames (sc : NameScope) (pt : Point) (g : Modules.Generic) : Prop :=
   ∀ n ∈ g.binders, Modules.isTypeId n = false →
     ∃ l, lookup sc (constNameUse n pt default) = .ok (.local l)
 
-/-- Record occurrences distinguish declarations in different files. -/
-def constDeclarations (p : Program) : List (Modules.FileId × Modules.DeclView) :=
-  p.records.flatMap fun (f, v) => v.decls.map (f, ·)
+/-- The same finite cover used by the full argument reader, including
+distinct scopes of a declaration in a shared record. -/
+abbrev constDeclarations := FullArguments.keys
 
 /-- Local FN-3 inputs along the binding paths of a written list. Each
 descent removes the declaration it visits. Siblings may use it again.
 Expands.atom already excludes an ordinary reading of a group. -/
-inductive ConstSourceInputs : NameScope → Point → List (Modules.FileId × Modules.DeclView) →
+inductive ConstSourceInputs : NameScope → Point → List FullArguments.Key →
     List Modules.TyW → Prop where
   | nil {sc pt ds} : ConstSourceInputs sc pt ds []
   | ordinary {sc pt ds it rest} :
@@ -296,7 +298,7 @@ inductive ConstSourceInputs : NameScope → Point → List (Modules.FileId × Mo
       scopeOf sc r b = some src → b.bindsTo = some (target, args) →
       (∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
         lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)) →
-      ds = before ++ (src.f, b) :: after →
+      ds = before ++ FullArguments.key src :: after →
       ConstSourceInputs src none (before ++ after) args → ConstSourceInputs sc pt ds rest →
       ConstSourceInputs sc pt ds ([.name q 0] :: rest)
 

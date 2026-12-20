@@ -503,14 +503,14 @@ variable [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 private theorem kept_positions {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
-    (keep : keepsTests strand origin a w = true) (wr : a.kind ≠ .read) :
+    (keep : keepsPathTests strand origin a w = true) (wr : a.kind ≠ .read) :
     (∀ p ∈ w.targets, a.place.covers p = true → p.path.length ≤ a.place.path.length) ∧
     (∀ b ∈ w.held.base, a.place.covers b = false) := by
   have ofEvent (iv : InvEv Place Root)
       (hi : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some iv) :
       (∀ p ∈ w.targets, invalidates machineRel iv p = false) ∧
         (∀ b ∈ w.held.base, rangePathEnds iv b = false) := by
-    simp only [keepsTests, hi, Bool.and_eq_true, Bool.not_eq_true'] at keep
+    simp only [keepsPathTests, hi, Bool.and_eq_true, Bool.not_eq_true'] at keep
     constructor
     · intro p hp
       cases bad : invalidates machineRel iv p with
@@ -520,16 +520,7 @@ private theorem kept_positions {strand origin : StrandId} {a : Access} {w : RowS
         simp [yes] at keep
     · intro b hb
       have hb' : w.held.base = some b := by simpa using hb
-      have mem : b ∈ w.held.support.places := by simp [Held.support, RefSupport.places, hb']
-      have ends (bad : rangePathEnds iv b = true) : w.held.support.endedBy iv = true := by
-        cases iv with
-        | other hit => simp [rangePathEnds] at bad
-        | write x => exact List.any_eq_true.mpr ⟨b, mem, bad⟩
-        | consume x => exact List.any_eq_true.mpr ⟨b, mem, bad⟩
-        | scopeEnd x => exact List.any_eq_true.mpr ⟨b, mem, bad⟩
-      cases bad : rangePathEnds iv b with
-      | false => rfl
-      | true => simp [ends bad] at keep
+      simpa [hb'] using keep.2
   have wrote (he : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ =
       some (.write a.place)) :
       (∀ p ∈ w.targets, a.place.covers p = true → p.path.length ≤ a.place.path.length) ∧
@@ -974,7 +965,7 @@ private theorem encloses_after_step {q : Place} {a : StepR Ty} {w : RowSelection
 omit [DecidableEq Ty] in
 private theorem protected_ancestor {a : Access} {w : RowSelection Ty}
     {strand origin : StrandId} {q : Place}
-    (keep : keepsTests strand origin a w = true)
+    (keep : keepsPathTests strand origin a w = true)
     (ht : ∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length)
     (hb : ∀ b ∈ w.held.base, q.covers b = true)
     (held : w.held.targets = some w.targets) :
@@ -1021,7 +1012,7 @@ private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId
     (law : LawfulCells tc) (typed : basesTyped tc val s rt start ss = true)
     (hd : .deref ∉ ss) (checks : Checks tc val s start ss)
     (hen : Joins.Encloses (rawFrom tc val s start ss) w.targets w.held.base)
-    (held : w.held.targets = some w.targets) (keep : keepsTests strand origin a w = true)
+    (held : w.held.targets = some w.targets) (keep : keepsPathTests strand origin a w = true)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
     (root : rootSel s act w.loc.root = rootSel u act w.loc.root)
     (classified : RowEdit.classified tc s rt a uses)
@@ -1101,7 +1092,7 @@ private theorem slot_types_kept {rt : Root → Option Ty} {start : Option Sel}
     {ss : List (StepR Ty)} {w : RowSelection Ty} {a : Access} {strand origin : StrandId}
     (wf : rangesWellFormed s = true) (startSibs : SibsO start)
     (hd : .deref ∉ ss) (hen : Joins.Encloses (rawFrom tc val s start ss) w.targets w.held.base)
-    (hold : w.held.targets = some w.targets) (keep : keepsTests strand origin a w = true)
+    (hold : w.held.targets = some w.targets) (keep : keepsPathTests strand origin a w = true)
     (safe : ∀ q step, Uses tc val s start ss q step → a.kind ≠ .read → a.place.covers q = false)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read) :
     ∀ n step z, ss[n]? = some step → rawFrom tc val s start (ss.take n) = some z →
@@ -1145,7 +1136,7 @@ private theorem walk_kept {rt : Root → Option Ty} {a : Access} {act : ActId} {
     (typed : basesTyped tc val s rt start ss = true)
     (hd : .deref ∉ ss) (checks : Checks tc val s start ss)
     (hen : Joins.Encloses (rawFrom tc val s start ss) w.targets w.held.base)
-    (hold : w.held.targets = some w.targets) (keep : keepsTests strand origin a w = true)
+    (hold : w.held.targets = some w.targets) (keep : keepsPathTests strand origin a w = true)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
     (root : rootSel s act w.loc.root = rootSel u act w.loc.root)
     (classified : RowEdit.classified tc s rt a uses)
@@ -1239,7 +1230,7 @@ private theorem with_root_kept {act : ActId} {a : Access} {name : String} {r : S
 
 private theorem held_qualified_kept {rt : Root → Option Ty} {b : Body Ty} {h : Holder Ty}
     {w : RowSelection Ty} {a : Access} {strand origin : StrandId}
-    (keep : keepsTests strand origin a w = true) (targets : w.held.targets = some w.targets)
+    (keep : keepsPathTests strand origin a w = true) (targets : w.held.targets = some w.targets)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
     (qualified : w.held.qualified tc s rt b h.name = true) :
     w.held.qualified tc u rt b h.name = true := by
@@ -1386,7 +1377,7 @@ private theorem known_kept {rt : Root → Option Ty} {b : Body Ty} {h : Holder T
     {uses : Place → StepR Ty → Prop}
     (law : LawfulCells tc) (wf : rangesWellFormed s = true)
     (hd : .deref ∉ w.loc.known.steps) (bindings : RowEdit.bindingsKept act h.name w.loc.root a)
-    (keep : keepsTests strand origin a w = true) (before : w.Known tc val act s rt b h)
+    (keep : keepsPathTests strand origin a w = true) (before : w.Known tc val act s rt b h)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
     (classified : RowEdit.classified tc s rt a uses)
     (included : ∀ q step, w.loc.knownStorageStep tc val s act q step → uses q step) :
@@ -1432,7 +1423,7 @@ theorem rowEditKnown {P : Type} {reach : StrandReach} {row next : Row P} {a : Ac
     (law : LawfulCells tc) (wf : rangesWellFormed s = true)
     (step : RowAdvance reach row s a added next u)
     (hd : .deref ∉ w.loc.known.steps) (bindings : RowEdit.bindingsKept act h.name w.loc.root a)
-    (keep : keepsTests strand origin a w = true) (before : w.Known tc val act s rt b h)
+    (keep : keepsPathTests strand origin a w = true) (before : w.Known tc val act s rt b h)
     (classified : RowEdit.classified tc s rt a (w.loc.knownStorageStep tc val s act)) :
     wordsKept tc val s act h.name a w = true ∧
       w.observedAt tc val act (w.loc.knownStorageStep tc val s act) s u a ∧
@@ -1443,7 +1434,7 @@ private theorem suffix_kept {rt : Root → Option Ty} {act : ActId} {w : RowSele
     {strand origin : StrandId} {G : TargetMap}
     (law : LawfulCells tc) (wf : rangesWellFormed s = true)
     (hold : w.held.targets = some w.targets) (resolved : w.loc.suffixResolved)
-    (keep : keepsTests strand origin a w = true)
+    (keep : keepsPathTests strand origin a w = true)
     (old : w.loc.typedBelow tc val s rt G w.held = true)
     (effect : u = s ∨ ∃ v, s.put a.place v = some u ∧ a.kind ≠ .read)
     (root : rootSel s act w.loc.root = rootSel u act w.loc.root)
@@ -1622,12 +1613,11 @@ theorem selected_known {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent
 
 end
 
-/-- The proved walk discharges the access proof's premise. The row
-induction uses the resulting access theorem and the binding theorem. -/
+/-- The row induction combines the binding theorem with the two access theorems. -/
 theorem compose (induct : RowSharingInduction) (distinct : FramesDistinct)
     (compare : RowComparisonSound) (prefixes : RowPrefixCorrespondence)
-    (binding : RowBindingShares) (access : RowEditWalk → RowEditShares) :
+    (binding : RowBindingShares) (access : RowEditShares) (pops : RowPopShares) :
     RowKeepsSharing ∧ RowCoversApart ∧ RowCallApart :=
-  (induct distinct compare prefixes binding (access rowEditWalk)).2
+  (induct distinct compare prefixes binding access pops).2
 
 end Kernel.RowEdit

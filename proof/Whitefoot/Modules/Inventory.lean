@@ -12,7 +12,16 @@ establishes, one for each failing site, in no meaningful order; which one is
 reported is DIAG-4's choice (`Select`, `Composition.lean`).
 -/
 
-namespace Kernel.Modules
+namespace Kernel
+
+open Modules (Program ModId FileId DeclView)
+
+/-- Every declaration as written, including the bodies of functions whose
+interface declarations supply their inventory entries. -/
+def moduleDecls (p : Program) (m : ModId) : List (FileId × DeclView) :=
+  (p.recordsOf m).flatMap fun f => ((p.view f).decls).map (f, ·)
+
+namespace Modules
 
 /-- Whether a spelling is lowercase: its first character is a lowercase
 letter. -/
@@ -27,7 +36,7 @@ than an alias, an interface declaration of a function and its definition
 counting as one declaration, the interface's. Whether it declares a
 spelling once in each domain is TYPE-6's judgment (part L3). -/
 def inventory (p : Program) (m : ModId) : List (FileId × DeclView) :=
-  let all := (p.recordsOf m).flatMap fun f => ((p.view f).decls).map (f, ·)
+  let all := moduleDecls p m
   let declared := all.filter (fun x => isInterface x.1 && !p.isBundleModule m && x.2.kind == .func)
   all.filter fun x =>
     isInterface x.1 || p.isBundleModule m || x.2.kind != .func || !(declared.any (·.2.name == x.2.name))
@@ -271,4 +280,5 @@ def mod4 (pr : Params) (p : Program) (m : ModId) : List Rejection :=
       | .target t =>
         (aliasCollision pr p m f (als.take ia.1) a t).map fun why => rej "MOD-4" a.site [a.path.text, why]
 
-end Kernel.Modules
+end Modules
+end Kernel

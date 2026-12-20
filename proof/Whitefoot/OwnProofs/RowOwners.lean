@@ -2133,7 +2133,7 @@ private theorem pass_after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
   Joins.passEvents_fst c a es
 
 /-- `ok` at an event of a reached node, in the state its predecessors leave. -/
-private theorem evs_check {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem evs_check {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
     (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool) (hg : programEvsAll tc pr prog ok = true)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)

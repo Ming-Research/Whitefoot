@@ -18,7 +18,7 @@ import Whitefoot.SecondCase
 
 /-!
 `lake exe runs`, run from this directory, runs the machine of the model of
-`spec/next/` (the library `Whitefoot`) on the conformance cases of the older
+`spec/next/` (the modules under `Whitefoot`) on the conformance cases of the older
 model's fragment (`fragment-cases.txt`). Each case's source passes the
 syntactic stages of part L2 (`judgeRecord`), its derivation tree is read as
 a source (`readSource`), and the machine executes the construct table's rows
@@ -52,7 +52,7 @@ fragment reaches.
 
 Every accept and run case runs with a second monitor, whatever relations it
 writes. At every arrival of its run at a point, it decides STATE-1 for part
-L8's state there, computed by the library's rules over the symbolic code of
+L8's state there, computed by the model's rules over the symbolic code of
 `Fixtures/SourceStates.lean`, whose edges are those of the rows, under the
 witness valuation the run gives: each parameter's version its value at the
 activation's entry, each call's result the value its callee returned, each
@@ -563,7 +563,7 @@ structure Case (σ : StateSetting) where
   premises : Unit → List String × Nat
 
 /-- A case from the symbolic code of its source: each point's state by the
-library's rules under `derives`, numbered, and each edge with the point it
+model's rules under `derives`, numbered, and each edge with the point it
 arrives at. -/
 def Case.ofSym {σ : StateSetting} (code : SourceCode) (sym : SrcCode σ)
     (derives : State σ → Obligation → Bool) (referent : String → Option String) (history : σ.History)
@@ -1317,7 +1317,7 @@ def firstCaseProblems : List String × Nat := Id.run do
       ps := ps ++ [s!"the first case, {name}: STATE-1 does not hold at an arrival: {failures}"]
     unless w.cover.arrivals == w.seen && w.seen == (arrivalSteps sms).length do
       ps := ps ++ [s!"the first case, {name}: the monitor decided {w.cover.arrivals} arrivals, the machine " ++
-        s!"reports {w.seen}, the library reads {(arrivalSteps sms).length}"]
+        s!"reports {w.seen}, the model reads {(arrivalSteps sms).length}"]
     if let some why := disagreement failures (FirstCaseStates.walkCovers firstCaseSym sms) then
       ps := ps ++ [s!"the first case, {name}: {why}"]
   for (name, sym, second, expect) in firstCaseControls do

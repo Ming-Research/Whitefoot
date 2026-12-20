@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyLemmas
+import Whitefoot.OpStatements
 import Fixtures.Concurrency
 
 /-!

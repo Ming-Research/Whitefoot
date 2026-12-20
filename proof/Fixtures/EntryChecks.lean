@@ -1,5 +1,9 @@
+import Whitefoot.TypeProof.EntryConsts
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.EntryRows
+import Whitefoot.TypeProof.EntryVisits
+import Whitefoot.TypeProof.FullArguments
 import Fixtures.Chapter6Testing
-import Whitefoot
 
 /-! Independent CONST-1 checks, closure rows and nominal instance keys. -/
 

@@ -1229,8 +1229,10 @@ def Family.WritesEntries (T : Owned → Prop) : Family → Prop
   | .mark x => ∃ e, Sparse.pack (some x) = some e
 
 /-- The inputs the machine needs for reduction. Each target is separate
-from the child activations, including their copies. The cells refer to
-the store just after the launch row and before binding the children. -/
+from the child activations, including their copies. A child's first
+activation can be gone already: a self-tail transfer from its first frame
+drops it. The cells refer to the store just after the launch row and
+before binding the children. -/
 structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop)
     (m : Machine P) (y : StrandId) (st : Strand P) (b : MemberSite P) (ids : List StrandId) : Prop where
   live : m.ended = none
@@ -1253,7 +1255,7 @@ structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → 
   /-- A target that is a map entry receives only entries [PRE-1, PAR-4]. -/
   entries : ∀ cl ∈ b.cells, m.store.selectsEntry (st.reached cl.cell) = true →
     cl.family.WritesEntries (T cl.cell)
-  children : ∀ z ∈ ids, (z, 0) ∈ m.store.acts ∧
+  children : ∀ z ∈ ids,
     ∃ (child : Strand P) (key : MemberKey) (u : Machine P), child.completed = true ∧ child.resultTo = none ∧
       (z, key) ∉ b.before.members ∧ MemberPosition c env m z key child b.start u ∧
       ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
