@@ -122,6 +122,40 @@ theorem mem_dedup {α : Type} [BEq α] [LawfulBEq α] (x : α) (l : List α) :
   rw [mem_foldl_dedup x l []]
   simp
 
+theorem dedup_nodup {α : Type} [BEq α] [LawfulBEq α] (xs : List α) : (Modules.dedup xs).Nodup := by
+  suffices ∀ acc : List α, acc.Nodup →
+      (xs.foldl (fun a x => if a.contains x then a else a ++ [x]) acc).Nodup from
+    this [] (by simp)
+  induction xs with
+  | nil => exact fun _ h => h
+  | cons x xs ih =>
+    intro acc h
+    rw [List.foldl_cons]
+    apply ih
+    split
+    · exact h
+    · rename_i absent
+      refine List.nodup_append.mpr ⟨h, by simp, ?_⟩
+      intro a ha b hb eq
+      have : a = x := eq.trans (List.mem_singleton.mp hb)
+      exact absent (List.contains_iff_mem.mpr (this ▸ ha))
+
+theorem flatMap_agree {α β : Type} {xs : List α} {f g : α → List β}
+    (agree : ∀ a ∈ xs, f a = g a) : xs.flatMap f = xs.flatMap g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.flatMap_cons, List.flatMap_cons, agree x List.mem_cons_self,
+      ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
+
+theorem filterMap_agree {α β : Type} {xs : List α} {f g : α → Option β}
+    (agree : ∀ a ∈ xs, f a = g a) : xs.filterMap f = xs.filterMap g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.filterMap_cons, List.filterMap_cons, agree x List.mem_cons_self,
+      ih (fun a ha => agree a (List.mem_cons_of_mem _ ha))]
+
 theorem mem_succsOf {pr : Params} {p : Modules.Program} {i j : Inst} :
     j ∈ Modules.succsOf pr p i ↔ ∃ site, Modules.CallStep.inst j site ∈ Modules.callsOf pr p i := by
   unfold Modules.succsOf

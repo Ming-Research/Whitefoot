@@ -5,8 +5,9 @@ import Whitefoot.TypeProof.RootCycles
 
 The traversal terminates independently of the results here. Field
 retention (#1562), search (#1563) and reporting (#1564) are separate
-obligations. The L3 composition (#1043) supplies their proofs. The
-module comparison (#1558) needs only the two agreement clauses. -/
+obligations. `TypeProof/CycleReports.lean` proves reporting, and the L3
+composition (#1043) supplies the proofs of the other two. The module
+comparison (#1558) needs only the two agreement clauses. -/
 
 namespace Kernel
 

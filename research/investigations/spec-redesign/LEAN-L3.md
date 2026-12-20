@@ -357,7 +357,7 @@ supply, so its row names piece 11 as a whole.
 | 16.1 #1064 | `Cycles.lean` | [Layout cycles](#layout-cycles-1064), executable correction, termination, shared statements and composition | #1562 and #1563 for `LayoutCycleDecides`, all three for `LayoutCyclesBelow`, #1563 and #1564 for agreement used by #1558 |
 | 16.2 #1562 | `CycleFields.lean` | `LayoutFieldsRetained` for regular inventories | Written applications, lookup, FN-6 and the projection lemmas of 13 |
 | 16.3 #1563 | `CycleSearch.lean` | `LayoutSearchExact` for both queries, excluded fields, agreement of field decisions and traversals | Indexed steps and search of 16.1 |
-| 16.4 #1564 | `CycleReports.lean` | `LayoutReportsExact` for eligible fields, diagnostics and agreement of reports | Traces and reporting of 16.1, lookup |
+| 16.4 #1564 | `CycleReports.lean` | [`layoutReportsExact`](#reporting-proof-1564) proves `LayoutReportsExact`: eligible fields, diagnostics and agreement of reports | No open premise. Uses traces and reporting of 16.1 and `lookupByRoleOnly`. |
 | 17 #1065 | `Layout.lean` | `layoutDecides`, `ceilingWellFormed`, `allocSizeTotal` and `layoutAcyclicWellFormed_of` | Only the last takes `PartTypesFinite` (13f), using the cycle lemmas in `RootCycles.lean` (#1322). The decision uses `summaryFixedPoint` (4) and the parameter demand proof in `Capabilities.lean`. |
 | 18 #1066 | `Release.lean` | `releasePartsDecides_of` proves `ReleasePartsDecides` with substituted zero conditions | 13f (`PartTypesFinite`) |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
@@ -3912,9 +3912,9 @@ field keys before name resolution. D8 writes only T. The report still
 needs 512 ordered owners after the condition. These counts follow
 from the fixture, without a timing claim. Keeping the two lists costs
 space and membership checks even if all the fields are distinct.
-For #1564, prove the two membership equivalences with `CycleField`
-using `mem_dedup` in `TypeProof/Instances.lean` and prove the fold
-keeps a minimum. For #1558, compare corresponding records in order
+[The reporting proof](#reporting-proof-1564) gives the two membership
+equivalences with `CycleField` and the minimum the fold keeps. For
+#1558, compare corresponding records in order
 within each key so the choice on ties is preserved.
 
 #### What supplies termination
@@ -4080,16 +4080,18 @@ The regular-input corollary yields the report without this alternative.
    reachable obstruction alternative for missed cycles, and agreement
    under equal relevant inputs. It treats exact returns and cycles
    reached through a prefix separately.
-4. **#1564, `LayoutReportsExact`** must prove that a selected replayable cycle gives the
-   required staged diagnostic and that every report comes from such a
+4. **#1564, `LayoutReportsExact`**: a selected replayable cycle gives the
+   required staged diagnostic and every report comes from such a
    cycle. It covers positions, repairs and agreement under equal
-   resolved fields and source order.
+   resolved fields and source order. `layoutReportsExact` proves it
+   ([Reporting proof](#reporting-proof-1564)).
 
 All three proof items depend on #1064 and can merge independently.
 `layoutCycleDecides_of` takes the first two open statements.
 `layoutCyclesBelow_of` takes all three and joins replay to the
 diagnostic for the same returning segment. #1043 supplies the proofs
-before closing the two results in the theorem table.
+of the two open statements before closing the two results in the
+theorem table.
 
 #### Consumers of the shared statements
 
@@ -4133,9 +4135,10 @@ that it agrees with the bound unit on the eligible fields, as
 * #1064 composes these two clauses independently of field retention.
   #1558 proves that the module projection supplies the input
   equalities. Requiring `Declarations` from the report transfer here
-  would assume a downstream result. While #1563 and #1564 are open,
-  #1558 can take their named statements as premises and list them
-  for discharge before #1063 switches the module judgment.
+  would assume a downstream result. #1558 can use
+  `layoutReportsExact` directly. While #1563 is open, #1558 can take
+  its named statement as a premise and list it for discharge before
+  #1063 switches the module judgment.
 
 **Open roots (#1322, O5189).** In `TypeProof/RootCycles.lean`,
 `rootCycleTransfer_of` uses the third conjunct of `ModuleVerdictSources`
@@ -4185,14 +4188,59 @@ external premises are unchanged.
   `LayoutTrace`. Use `RootCycles.fieldSteps_fst` to convert a field
   trace into reachability. Show that a missed cycle requires a
   reachable excluded field even on raw records.
-* For #1564, recover an eligible field on the returned cycle.
-  A nonempty cycle must include a program field with a nominal head.
-  Otherwise every continuing step descends into a proper type argument
-  and strictly decreases depth. The head resolves to the next owner
-  on the cycle. This gives at least one candidate. Compare **all**
-  candidates of `CycleField` by record ordinal and start byte.
+* For #1564, see [Reporting proof](#reporting-proof-1564).
 * For traversal agreement, replay the same pending frames on the two
   inputs. The proof-only covers and their cardinalities may differ.
+
+#### Reporting proof (#1564)
+
+`TypeProof/CycleReports.lean` proves `LayoutReportsExact` as
+`layoutReportsExact`, with no open premise. It uses only the traces and
+reporting of #1064 and the proved `lookupByRoleOnly`. Its route:
+
+* **A written field on every returning cycle.** `step_kind` sorts each
+  layout step:
+  - a step from a program declaration's field whose elaborated type
+    starts with a nominal (`Written`);
+  - a step into a type argument of its owner, which is strictly
+    smaller by `sizeOf`;
+  - a step to a type with no layout step.
+
+  A fixed declaration's field is a parameter, an integer or a leaf,
+  by the `rfl` table of `PartTypes.fixed_step`, now public. A program
+  field that is a parameter enters an argument or reaches a bare
+  parameter, and any other non-nominal field reaches a type with no
+  step. On a nonempty `LayoutTrace inv u cycle u`, every child owns the
+  next step, so `written_step` rules out the third kind. If every step
+  were of the second kind, `trace_size` would give `sizeOf u` plus the
+  cycle's length at most `sizeOf u`. Substitution keeps the field's
+  head, so the head's identity is the owner of the next step.
+* **Back to the written field.** `program_entry` gives the declaring
+  record, and `elaborate_allFields` shows that the elaborated fields are
+  the written fields in `writtenFields` order, mapped one by one. So the
+  step's ordinal indexes the written field, which keeps apart two
+  variants' fields of one spelling. `type_site` with `lookupByRoleOnly`
+  moves the elaboration to the field's own site. `PartTypes.named_head`
+  now also states the head's identity (`TargetNames`, through
+  `namedTy_target`), so the written first name resolves to that owner
+  (`NamesNominal`). Hence `CycleField` holds, and by the membership
+  equivalence the eligible list is nonempty.
+* **The first minimum.** `first` folds with `pick`. For any strict weak
+  order (`earlier_trans`, `earlier_cotrans`), `fold_least` and
+  `fold_keep` give `first = some c ↔ FirstAt`. `first_least` turns
+  `FirstAt` into minimality over every `CycleField`, which
+  `CycleDiagnostic` asks for in the bound unit's order.
+* **Issued reports and stage.** `issued_law` reads `faults` through
+  `mem_dedup`, which needs the new `LawfulBEq` instances for the derived
+  equality of `Site` and `Rejection`. `RootCycles.cycle_staged` places
+  the report in the semantic stage of the module checking the start.
+* **Agreement.** Records equal on the cycle's keys give equal
+  `eligible` lists (`eligible_congr`). A fold whose comparisons agree on
+  its elements gives the same result (`fold_congr`). So equal searches
+  give equal `faults` whatever the absolute file ordinals.
+* **Shared lemmas.** `dedup_nodup` and `flatMap_agree`, which were
+  private to `ClosureWalk.lean`, are now generic in
+  `TypeProof/Instances.lean`, beside `filterMap_agree`.
 
 ### Evaluated values (#1320)
 
