@@ -18,7 +18,7 @@ module splits of the records' declarations bound its length. -/
 namespace Kernel
 namespace L3.ConstNames
 
-open Modules (Params ModId FileId DeclView DeclRef CVTok TyW WTok)
+open Modules (Params ModId FileId DeclView DeclRef CVTok TyW WTok Site)
 open SourceRecord
 
 /-! ## The reader's steps -/
@@ -65,11 +65,12 @@ private theorem ident_eval {inv : Inventory} {env : ConstEnv} {x : String} {t : 
   simp only [evalCV] at h
   split at h
   · rename_i y t' v hf
+    have hy := List.find?_some hf
     split at h
     · rename_i hc
-      cases h
-      exact ⟨(y, t', v), List.mem_of_find?_eq_some hf, eq_of_beq (List.find?_some hf),
-        (Bool.and_eq_true_iff.mp hc).2, rfl⟩
+      have hvw : v = w := Except.ok.inj h
+      exact ⟨(y, t', v), List.mem_of_find?_eq_some hf, eq_of_beq hy,
+        (Bool.and_eq_true_iff.mp hc).2, hvw⟩
     · contradiction
   · contradiction
 
@@ -205,7 +206,7 @@ private theorem nodup_length {α : Type} [DecidableEq α] :
     obtain ⟨notin, rest⟩ := List.nodup_cons.mp nd
     have am : a ∈ m := sub a List.mem_cons_self
     have sub' : ∀ b ∈ l, b ∈ m.erase a := fun b hb =>
-      (List.mem_erase_of_ne (fun e => notin (e ▸ hb))).mpr (sub b (List.mem_cons_of_mem _ hb))
+      (List.mem_erase_of_ne (fun (e : b = a) => notin (e ▸ hb))).mpr (sub b (List.mem_cons_of_mem _ hb))
     have ih := nodup_length rest sub'
     rw [List.length_erase_of_mem am] at ih
     have pos : 0 < m.length := by
@@ -464,8 +465,8 @@ private theorem source_of {p : Modules.Program} {n : ModId} {f : FileId} {d : De
     exact absurd yes (List.find?_eq_none.mp he f hf)
   | some g =>
     have hg := List.mem_of_find?_eq_some he
-    have hany : (p.view g).decls.any (fun b => b.name == d.name && decide (b = d)) = true :=
-      List.find?_some he
+    have found := List.find?_some he
+    have hany : (p.view g).decls.any (fun b => b.name == d.name && decide (b = d)) = true := found
     obtain ⟨b, hb, test⟩ := List.any_eq_true.mp hany
     have hbd : b = d := of_decide_eq_true (Bool.and_eq_true_iff.mp test).2
     rw [hbd] at hb
@@ -568,8 +569,8 @@ private theorem found_const {sc : NameScope} {u : NameUse} {x : Found} {name : S
   obtain ⟨hin, hadm⟩ := List.mem_filter.mp mem
   have adm : x.cls ∈ u.admits := List.contains_iff_mem.mp hadm
   rcases List.mem_append.mp hin with hl | ht
-  · obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hl
-    exact .inl ⟨l, rfl, (List.mem_filter.mp hl).1, adm⟩
+  · obtain ⟨l, hlf, rfl⟩ := List.mem_map.mp hl
+    exact .inl ⟨l, rfl, (List.mem_filter.mp hlf).1, adm⟩
   · right
     rw [dom] at ht
     unfold moduleCandidates at ht
@@ -697,8 +698,8 @@ private theorem decl_item {f : FileId} {d : DeclView} {v : CValue} {rest : List 
        value := v.renameIdents (spellOf pr l3 p n decls d.name) } : ConstItem) ∈
       (constProgramWith pr l3 p n decls other).items := by
   rw [items_eq]
-  refine List.mem_map.mpr ⟨{ name := d.name, ty := elabTy! (NameScope.of pr l3 p n f d) none d.constTy,
-    value := v }, ?_, rfl⟩
+  refine List.mem_map.mpr
+    ⟨{ name := d.name, ty := elabTy! (NameScope.of pr l3 p n f d) none d.constTy, value := v }, ?_, rfl⟩
   refine List.mem_filterMap.mpr ⟨(f, d), List.mem_filter.mpr ⟨hmem, kind_beq kind⟩, ?_⟩
   simp only [readItem, hv, Option.map_some]
 
@@ -794,19 +795,24 @@ private theorem iter_succ (inv : Inventory) (items : List ConstItem) (seed : Con
 private theorem step_cases (inv : Inventory) (env : ConstEnv) (c : ConstItem) :
     step inv env c = env ∨
       (env.any (·.1 == c.name) = false ∧ ∃ v, step inv env c = env ++ [(c.name, c.ty, v)]) := by
-  by_cases h1 : env.any (·.1 == c.name) = true
-  · left
-    simp [step, h1]
-  · by_cases h2 : c.value.idents.all (fun x => env.any (·.1 == x)) = true
-    · cases h3 : evalCV inv env c.value c.ty with
+  cases h1 : env.any (·.1 == c.name) with
+  | true =>
+    left
+    simp only [step, h1, eq_self_iff_true, ↓reduceIte]
+  | false =>
+    cases h2 : c.value.idents.all (fun x => env.any (·.1 == x)) with
+    | false =>
+      left
+      simp only [step, h1, h2, Bool.false_eq_true, ↓reduceIte]
+    | true =>
+      cases h3 : evalCV inv env c.value c.ty with
       | ok v =>
         right
-        exact ⟨by simpa using h1, v, by simp [step, h1, h2, h3]⟩
+        refine ⟨rfl, v, ?_⟩
+        simp only [step, h1, h2, h3, Bool.false_eq_true, eq_self_iff_true, ↓reduceIte]
       | error e =>
         left
-        simp [step, h1, h2, h3]
-    · left
-      simp [step, h1, h2]
+        simp only [step, h1, h2, h3, Bool.false_eq_true, eq_self_iff_true, ↓reduceIte]
 
 private theorem foldl_grows (inv : Inventory) : ∀ (l : List ConstItem) (env : ConstEnv),
     ∃ T, l.foldl (step inv) env = env ++ T ∧
@@ -1183,14 +1189,15 @@ private theorem visible_good (src : SourceFormat sc.p) (sub : ∀ x ∈ decls, x
     · cases hv
     · obtain ⟨⟨k0, t, w⟩, hfind, rfl⟩ := Option.map_eq_some_iff.mp hv
       obtain ⟨rfl, rfl, target⟩ := target_of facts (sub _ hmem) kind hx hl
-      have hk0 : k0 = d2.name := eq_of_beq (List.find?_some hfind)
+      have named := List.find?_some hfind
+      have hk0 : k0 = d2.name := eq_of_beq named
       subst hk0
       obtain ⟨f', hlisted'⟩ := target.listed
       obtain ⟨_, hd'⟩ := unlisted hlisted'
       have cname' := (const_shape (src.shape f' d2 hd') target.kind).1
       have holds := (others n2 target.unit _ (List.mem_of_find?_eq_some hfind)).1 cname'
-      refine ⟨fun bad => (text_name bad).elim, fun n'' k'' eq _ => ?_⟩
-      obtain ⟨rfl, rfl⟩ := Names.key_injective eq
+      refine ⟨fun bad => (text_name (n := n2) (k := d2.name) bad).elim, fun n'' k'' eq _ => ?_⟩
+      obtain ⟨rfl, rfl⟩ := Names.key_injective (m := n2) (s := d2.name) (n := n'') (t := k'') eq
       exact holds
   · cases hv
 
@@ -1336,10 +1343,13 @@ theorem constNameInt_module {pr : Params} {l3 : L3Params} {sel : Modules.Select}
   have good := env_good (sc := NameScope.of pr l3 p m f d) (inv := Inventory.ofProgram pr l3 p)
     (decls := Modules.inventory p n)
     (other := interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) (p.records.length + 1))
-    src (fun x hx => hx) (facts n hn) (interface_good src facts _) _ he
+    src (fun x hx => hx) (facts n hn)
+    (interface_good (sc := NameScope.of pr l3 p m f d) src facts _) _ he
   obtain ⟨f2, d2, hmem2, kind2, name2, ty2, reads2⟩ := good.1 cname'
   have same := once (f2, d2) hmem2 (f', d') listed' name2 (by simp only [kind2, kind'])
-  cases same
+  obtain ⟨hf2, hd2⟩ := Prod.mk.inj same
+  rw [hf2, hd2] at ty2
+  rw [hd2] at reads2
   have hint : ty = .int b sg := ty2.trans hty'
   subst hint
   obtain ⟨_, F, hF⟩ := reads2 ⟨b, sg, rfl⟩

@@ -5,9 +5,9 @@ import Fixtures.VerdictInputs
 A const argument's name is read along its chain of consts, each IDENT
 looked up in the record that declares the const (`namedConstValue`). The
 module's CONST-2 check evaluates the same consts in one pass. These cases
-compare the two: a direct read, a chain within a module, a chain that
-continues in another module through an alias, and the reads that give no
-value. -/
+compare the two: a direct read, a chain within a module, an alias read of
+another module's const, a chain that continues in another module through an
+alias, and the reads that give no value. -/
 
 namespace Kernel.Modules.Fixtures.ConstNames
 
@@ -53,6 +53,16 @@ def direct := rootConsts [three]
 #guard (moduleEnv direct rootMod).contains ("c", Ty.u64, .int 64 false 3)
 #guard readAt direct rootMod rootIface three "c" == some 3
 
+/-! ## A chain within one module -/
+
+def chainA := publicConst "a" u64 [.ident "b"] (ifaceAt 0 20)
+def chainB := publicConst "b" u64 [.num 5 "u64"] (ifaceAt 21 41)
+def chain := rootConsts [chainA, chainB]
+
+#guard accepted chain
+#guard (moduleEnv chain rootMod).contains ("a", Ty.u64, .int 64 false 5)
+#guard readAt chain rootMod rootIface chainA "a" == some 5
+
 /-! ## Reads that give no value -/
 
 -- A cycle of consts: CONST-2 refuses the module, and the reader finds no
@@ -70,6 +80,7 @@ def unresolved := publicConst "a" u64 [.ident "missing"] (ifaceAt 0 26)
 def unresolvedProgram := rootConsts [unresolved]
 
 #guard !clean fixtureParams l3Fixture unresolvedProgram
+#guard (VerdictInputs.reports fixtureParams l3Fixture unresolvedProgram).any (·.any (·.2.rule == "CONST-2"))
 #guard readAt unresolvedProgram rootMod rootIface unresolved "a" == none
 
 -- A const of a type that is no integer: its declared type is read, and no
@@ -145,7 +156,11 @@ def threeModules : Program :=
     namedConstValue sc 5 (.decl outerB "k1") k1 == some (.int 64 false 7)
 
 -- Each module reads the value its CONST-2 check gives.
+#guard (moduleEnv threeModules leaf).contains ("k1", Ty.u64, .int 64 false 7)
 #guard readAt threeModules leaf leafFile leafK1 "k1" == some 7
+-- The alias read directly: in the package at `b` it names the `k1` of the
+-- package at `b/z`.
+#guard readAt threeModules innerB shared k1 "z" == some 7
 #guard readAt threeModules innerB shared k1 "k1" == some 7
 #guard readAt threeModules outerB shared k1 "k1" == some 7
 
