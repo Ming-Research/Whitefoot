@@ -1,5 +1,6 @@
 import Fixtures.Chapter6
 import Whitefoot.TypeProof.Expansion
+import Whitefoot.TypeProof.FullArguments
 
 /-!
 # Tests of chapter 6's model against the draft specification
@@ -1680,19 +1681,51 @@ dependency (design decision `checking-work-never-grows-exponentially`). -/
 /-- `A.run = plain`, then `B.run = pair::<A, A>`, `C.run = pair::<B, B>`
 and `D.run = pair::<C, C>`. The order control replaces D's second C by A.
 The body of `pair` calls each parameter once in order. -/
-def sharedEntries (top second : String) : Program :=
+private def sharedDeclarations (second : String) : List DeclView :=
   let binding (name target : String) (args : List TyW) (a : Nat) :=
     let run : BindEntry := { member := "run", fn := here target, targs := args, site := mainAt (a + 2) (a + 12) }
     bindingView name "I" [] [run] (mainAt a (a + 1))
-  nestedProgram
-    [runIface, binding "A" "plain" [] 60, binding "B" "pair" [tyN "A", tyN "A"] 80,
+  [runIface, binding "A" "plain" [] 60, binding "B" "pair" [tyN "A", tyN "A"] 80,
      binding "C" "pair" [tyN "B", tyN "B"] 100, binding "D" "pair" [tyN "C", tyN second] 120,
      outer2Def,
      fnDef "pair" rootMain 260 261
        [letCall "first" (callW (here "left") (mainAt 263 270)) (mainAt 262 271),
         stmt (.ret [.call (callW (here "right") (mainAt 273 280))]) (mainAt 272 281)]
        { u8Sig with generics := [u8Formal "left", u8Formal "right"] }]
+
+def sharedEntries (top second : String) : Program :=
+  nestedProgram (sharedDeclarations second)
     (callW (here "outer2") (mainAt 403 419) [] [tyN top])
+
+-- FN-6 admits a closed binding. Wrapping the same binding and the
+-- caller's function parameter in pair leaves the actual open.
+private def sharedCycle (top : String) (wrap : Bool) : Program :=
+  let arg := if wrap then [.fnArg (here "pair") 2] ++ tyN top ++ [.fnArg (here "work") 0]
+             else tyN top
+  let f := returnsCall "f" [u8Formal "work"] (callW (here "f") (mainAt 303 308) [] [arg]) 300
+  nestedProgram (sharedDeclarations "C" ++ [f])
+    (callW (here "f") (mainAt 403 419) [] [[.fnArg (here "plain") 0]])
+
+#guard accepted (sharedCycle "C" false)
+#guard match runProbe (sharedCycle "C" true) with
+  | .reject r => r.rule == "FN-6" && r.site == mainAt 303 308
+  | _ => false
+
+-- Count the leaf in the changed argument required by ReportsChange.
+-- Reusing a binding twice must preserve both positions without printing
+-- its entire expansion twice.
+private def reportedLeaves (top : String) : Option Nat := do
+  let p := sharedCycle top true
+  let (m, file, d) ← definitionOf p (fnOf "f")
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p m file d
+  let (i, c) ← d.writtenCalls.head?
+  let [a] ← Kernel.L3.FullArguments.read sc (some i) c.site c.targs | none
+  return ((reprStr a).splitOn "plain").length - 1
+
+#eval show IO Unit from do
+  let counts := ["A", "B", "C", "D"].map reportedLeaves
+  unless counts == [some 1, some 1, some 1, some 1] do
+    throw (IO.userError s!"FN-6 occurrences of plain in the changed argument: {repr counts}")
 
 /-- Count the edges to `plain` and the arities of the edges to `pair` in
 `main`. Distinct entries naming the same function still need separate edges. -/
