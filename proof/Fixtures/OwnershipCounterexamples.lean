@@ -7670,19 +7670,21 @@ private def exchangeRowEntry : AState T :=
 
 #eval do
   let index := at_ "a" [.index "Array<u64>" 2]
-  let test := fun indexFirst facts => exchangeRowRules exchangeRowBody exchangeRowEntry facts
+  let test := fun (indexFirst : Bool) facts => exchangeRowRules exchangeRowBody exchangeRowEntry facts
     [.swap (B "a") (B "b"), if indexFirst then .swap index (B "x") else .swap (B "x") index]
   expectEq "both operands of the next exchange owe their formation bounds"
     (test true [.ltLen 2 (B "a")], test false [.ltLen 2 (B "a")], test false [.ltLen 2 (B "b")])
     (["OP-4"], ["OP-4"], [])
 
 #eval do
-  let body : Body T := { params := [("a", "Array<u64>", .ref), ("b", "Array<u64>", .ref)],
-      locals := [("item", "u64", .ref)], row := [rowWrites "a", rowWrites "b"] }
+  let body : Body T := {
+    params := [("a", "Array<u64>", .ref), ("b", "Array<u64>", .ref)]
+    locals := [("item", "u64", .ref)]
+    row := [rowWrites "a", rowWrites "b"] }
   let a : RPlace T := ⟨.refParam "a", []⟩
   let b : RPlace T := ⟨.refParam "b", []⟩
-  let test := fun apart => exchangeRowRules body { entryState body with refSubjects := [] }
-    (.ltLen 0 b :: if apart then [.apart a b, .apart b a] else [])
+  let test := fun (apart : Bool) => exchangeRowRules body { entryState body with refSubjects := [] }
+    (.ltLen 0 b :: (if apart then [.apart a b, .apart b a] else []))
     [.swap (via "a") (via "b"), .formRef "item" (via "a" [.index "Array<u64>" 0])]
   expectEq "exchange across separated reference parameters" (test true, test false) ([], ["OP-4"])
 
@@ -7690,15 +7692,17 @@ private def exchangeRowEntry : AState T :=
   let a := exchangeRowEntry
   let b := { a with holders := [{ name := "s", targets := [.path (B "b")] }] }
   let entry := { a with holders := joinEdges [a.holders, b.holders] }
-  let test := fun intervening => exchangeRowRules exchangeRowBody entry [.le 2 2, .leLen 2 (B "c")]
-    ([.swap (via "s") (B "c")] ++ intervening ++ [.formRange "slice" (via "s") 2 2])
+  let test := fun (intervening : List (Ev T)) =>
+    exchangeRowRules exchangeRowBody entry [.le 2 2, .leLen 2 (B "c")]
+      ([.swap (via "s") (B "c")] ++ intervening ++ [.formRange "slice" (via "s") 2 2])
   expectEq "the same joined reference receives the donor on each edge"
     (test [], test [.formRef "s" (B "b")]) ([], ["REF-4"])
 
 #eval do
   let body : Body T := { exchangeRowBody with
     locals := exchangeRowBody.locals ++ [("p", "Paged<u64>", .own), ("page", "Range<u64>", .ref)] }
-  let entry := { exchangeRowEntry with live := "p" :: exchangeRowEntry.live,
+  let entry := { exchangeRowEntry with
+    live := "p" :: exchangeRowEntry.live
     holders := [{ name := "page", targets := [.path (at_ "p" [.page "Paged<u64>" 0])] }] }
   let writes := [at_ "p" [.measure Layout.len], at_ "p" [.part "Paged<u64>" .next]]
   let test := fun facts => exchangeRowRules body entry facts
