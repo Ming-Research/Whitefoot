@@ -27,14 +27,14 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 /-! ## Expansion of one written item -/
 
 theorem expand_error {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {e : Option Modules.Rejection}
-    (item : expandItemAt (declCount sc.p + 1) sc pt s w = pure (.error e)) :
+    (item : expandItemAt (FullArguments.bound sc.p + 1) sc pt s w = pure (.error e)) :
     (expandArgs sc pt s [w]).1 = none := by
   simp only [expandArgs, expandArgsAt, List.mapM_cons, List.mapM_nil, item]
   all_goals rfl
 
 theorem expand_fails {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {e : Option Modules.Rejection}
     {ex : List XArg} (hx : (expandArgs sc pt s [w]).1 = some ex)
-    (item : expandItemAt (declCount sc.p + 1) sc pt s w = pure (.error e)) : False := by
+    (item : expandItemAt (FullArguments.bound sc.p + 1) sc pt s w = pure (.error e)) : False := by
   rw [expand_error item] at hx
   cases hx
 
@@ -56,7 +56,7 @@ theorem type_item {k : Nat} {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
 
 theorem expanded_ok {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {ex : List XArg}
     (hx : (expandArgs sc pt s [w]).1 = some ex)
-    (single : expandItemAt (declCount sc.p + 1) sc pt s w =
+    (single : expandItemAt (FullArguments.bound sc.p + 1) sc pt s w =
       pure ((elabTy sc pt s w).map fun a => [XArg.ty a])) :
     ∃ t, elabTy sc pt s w = .ok t := by
   cases h : elabTy sc pt s w with
@@ -410,15 +410,16 @@ theorem args_head {binding : DeclRef → DeclView → ItemElab (List TArg)} {sc 
 
 theorem elab_run {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {ty : Ty}
     (ok : elabTy sc pt s w = .ok ty) :
-    ∃ memo, (elabItems (fun r b => bindingItems (declCount sc.p) sc r b) sc pt s false (w.length + 1) 1 w).run [] =
-      .ok (([.ty ty], []), memo) := by
+    ∃ memo, (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc pt s false
+      (w.length + 1) 1 w).run [] = .ok (([.ty ty], []), memo) := by
   unfold elabTy at ok
   split at ok <;> try contradiction
   rename_i ty' he
   cases ok
   unfold elabArgs at he
   dsimp only at he
-  cases h : (elabItems (fun r b => bindingItems (declCount sc.p) sc r b) sc pt s false (w.length + 1) 1 w).run [] with
+  cases h : (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc pt s false
+      (w.length + 1) 1 w).run [] with
   | error e => rw [h] at he; cases he
   | ok res =>
     rw [h] at he
@@ -428,10 +429,10 @@ theorem elab_run {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {ty : Ty}
     exact ⟨memo, rfl⟩
 
 theorem run_head {sc : NameScope} {s : Site} {q : Modules.Path} {rest : TyW} {found : Found}
-    {as : List TArg} {memo : List (DeclRef × List TArg)}
+    {as : List TArg} {memo}
     (get : lookup sc (typeNameUse q none s) = .ok found)
-    (args : (elabItems (fun r b => bindingItems (declCount sc.p) sc r b) sc none s true (rest.length + 1) 1
-      rest).run [] = .ok ((as, []), memo)) :
+    (args : (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc none s true
+      (rest.length + 1) 1 rest).run [] = .ok ((as, []), memo)) :
     elabTy sc none s (WTok.name q 1 :: rest) = .ok (namedTy found as sc) := by
   unfold elabTy
   simp only [elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte, get]
@@ -459,10 +460,10 @@ theorem items_fn {binding : DeclRef → DeclView → ItemElab (List TArg)} {sc :
   all_goals rfl
 
 theorem items_binding {sc : NameScope} {s : Site} {q : Modules.Path} {r : DeclRef} {b : DeclView}
-    {app : List TArg} {memo : List (DeclRef × List TArg)}
+    {app : List TArg} {memo}
     (hg : groupTarget sc none s q = some (.binding r b))
-    (read : (bindingItems (declCount sc.p) sc r b).run [] = .ok (app, memo)) :
-    (elabItems (fun r b => bindingItems (declCount sc.p) sc r b) sc none s true
+    (read : (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (app, memo)) :
+    (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc none s true
       ([WTok.name q 0].length + 1) 1 [.name q 0]).run [] = .ok ((app ++ [], []), memo) := by
   simp only [List.length_cons, List.length_nil, elabItems, hg, bne_self_eq_false, Bool.false_eq_true,
     ↓reduceIte, pure_bind]
@@ -486,8 +487,8 @@ theorem items_iface {binding : DeclRef → DeclView → ItemElab (List TArg)} {s
 theorem binding_read {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path} {r : DeclRef} {b : DeclView}
     (hg : groupTarget sc pt s q = some (.binding r b)) {tail : TyW} {ex : List XArg}
     (hx : (expandArgs sc pt s [WTok.name q 0 :: tail]).1 = some ex) :
-    ∃ app memo, (bindingItems (declCount sc.p) sc r b).run [] = .ok (app, memo) := by
-  cases e : (bindingItems (declCount sc.p) sc r b).run [] with
+    ∃ app memo, (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (app, memo) := by
+  cases e : (bindingItems (FullArguments.bound sc.p) sc r b).run [] with
   | ok pair => exact ⟨pair.1, pair.2, rfl⟩
   | error err =>
     exfalso
@@ -501,7 +502,7 @@ theorem binding_read {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path}
 when its expansion succeeds. -/
 theorem referent_items {sc : NameScope} {s : Site} {rest : TyW} {ex : List XArg}
     (hx : (expandArgs sc none s [rest]).1 = some ex) (args : SourceRecord.arguments 1 rest = true) :
-    ∃ as memo, (elabItems (fun r b => bindingItems (declCount sc.p) sc r b) sc none s true
+    ∃ as memo, (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc none s true
       (rest.length + 1) 1 rest).run [] = .ok ((as, []), memo) := by
   cases rest with
   | nil => simp [SourceRecord.arguments] at args
@@ -569,7 +570,7 @@ theorem referent_items {sc : NameScope} {s : Site} {rest : TyW} {ex : List XArg}
               | none => exact (expand_fails hx (e := none) (by simp [expandItemAt, hg, ht, hi])).elim
               | some pair =>
                 obtain ⟨gi, g⟩ := pair
-                obtain ⟨own, h⟩ := items_iface (binding := fun r b => bindingItems (declCount sc.p) sc r b)
+                obtain ⟨own, h⟩ := items_iface (binding := bindingItems (FullArguments.bound sc.p) sc)
                   hg (takeItems_succ _ _ _ ht) hi
                 exact ⟨own, [], h⟩
 
@@ -668,7 +669,8 @@ theorem field_single {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
     (shape : SourceRecord.typeTokens w = true)
     (read : elabTy sc none s w = .ok t) (value : ∀ b e, t ≠ .run b e)
     (noGroup : ∀ q l, lookup sc (typeNameUse q none s) = .ok (.local l) → groupTarget sc none s q = none) :
-    referentBody sc none s w = w ∧ expandItemAt (declCount sc.p + 1) sc none s w = pure (.ok [.ty t]) := by
+    referentBody sc none s w = w ∧
+      expandItemAt (FullArguments.bound sc.p + 1) sc none s w = pure (.ok [.ty t]) := by
   cases w with
   | nil => contradiction
   | cons tok rest =>
