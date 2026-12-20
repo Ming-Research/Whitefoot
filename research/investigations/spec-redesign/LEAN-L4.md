@@ -6385,15 +6385,113 @@ node 3. After the end of life, `stateRelease` checked the single frame
 at node 4 with the state release pending. Agreement, target sharing and
 trace validity for `v` held. One `stepBy` consumed the state and left
 the execution unended with `v` invalid in the trace and the frame out
-of agreement. These are executable checks on the lowering, not a kernel
-proof of the universally quantified realization premises.
+of agreement.
 
-`ExitStackOrigins` and `PendingHeadOrigin` classify the reference and
-the release. They give no separation between those two state roots.
-`Realized.StepFrom` takes neither of the handle premises in
-`OwnStatements.lean`. The existing `Realized.CountHandles` in
-`OwnProofs/Handles.lean` requires a sequential program and
-`ReachableFrames`, the agreement the step induction is to establish.
+### Does the instance meet the quantified premises?
+
+Yes. The probe `OwnCounter.OwedProbe.premises` at
+[`019911b3a`](https://github.com/Ming-Research/Whitefoot/actions/runs/50588404415)
+proves `RunPremises` for every environment and every machine reached
+from the start of `earlyEnd`. The kernel checks the unordered walk
+to depth 16, including environment independence, recording, realization
+and race freedom at the leaves. The code asks for no positive proof
+answers. Induction on `RowFinishes` shows that changing the scope exit
+leaves the creation walks equal as functions, even for continuations the
+walk did not take. This discharges the premise that the lemma for a
+lowering without patches cannot supply. A stuck leaf needs no progress
+proof here.
+
+At [`5c8566c74`](https://github.com/Ming-Research/Whitefoot/actions/runs/50589747924)
+the kernel checked **`OwnCounter.OwedProbe.refuted : ¬ OwedStepAgrees`**
+with `#standard_axioms_only`. Eight successful steps of the root strand
+reach the source. The proof constructs `StepFrom`, including `AllAgree`
+and `AllShare` with the empty target map, exhibits nonempty pending work
+and contradicts `AllAgree` after the ninth step by reducing the only
+possible body and analysis state. This still passed at
+[`225ac78df`](https://github.com/Ming-Research/Whitefoot/actions/runs/50590352199)
+with #1515's fresh binding record check. The ordinary begin writes that
+record. The proof of the old statement's negation belongs to the trial
+revision. It cannot remain a build target when realization changes.
+
+### Would checking every walk at consumption suffice?
+
+In the second pair at `019911b3a`, `two` creates two objects, begins
+a statement on the first, moves the second handle to a local and exits
+the scope of the handles. `twice` changes only the value written by the
+move. It consumes the second handle but writes another copy of the first.
+Both releases now end a handle of the first object. Both use the ordinary
+derived walk on the handle they actually meet.
+
+| Change to the lowering | Row conservation finding | Exit walk finding | Pending state release |
+| --- | --- | --- | --- |
+| Neither, in either control | None | None | Both exit with status 0 without findings |
+| Walk on the remaining owner | None | Function 0 node 3 | Agreement lost at node 4 |
+| Handle written by the move | Function 0 node 3 | None | Agreement lost at node 5 |
+
+The second pair has executable checks of the program and rows, the
+source frame, target sharing and trace validity and the actual pending
+step. Only the first pair has the kernel refutation above. The two
+faults are in admissible model lowerings. Neither is a source program
+that can choose a release action or copy a handle.
+
+### The boundary to check
+
+One consequence of [EXEC-2] suffices to separate unfinished statements
+from zero counts. At every reached machine before termination require,
+for each object, at least as many outstanding handles as strands with a
+statement begun on it and still waiting or holding it. This is the last
+summand of `handlesHeld` in `Concurrency.lean`. Count each strand once
+for an identity. Enumerating just the identities in those two positions
+suffices, since every other lower bound is zero. A missing object gives
+zero. This proposed input to realization reads no references, analysis,
+store, trace or pending work. It must apply between pending steps too,
+where the strand supplies no `RunningFrame`.
+
+`coversStatements` at `5c8566c74` tested this condition. In both faulty
+runs it holds at the exit and after the first release, fails immediately
+after the second release with the object still live and zero handles,
+and remains false after end of life. Only the following consumption
+invalidates the reference. Testing just the live bit would miss the
+first failure. In a synthetic combination of the waiting and holding
+phases the check passes with two handles and fails with one or a missing
+object. The unordered walks of both controls, `atomicG` and `firstAtomic`
+pass. In `atomicG` completion ends the statement's last handle while its
+old binding is still stored. These count checks used evaluation. The
+kernel proof for the first concurrent instance would have to include
+the check in its existing subtree walks.
+
+`Realized.StepFrom` takes neither of the two release inputs in
+`OwnStatements.lean`. Deriving the bound by full handle conservation
+would need both kinds of evidence above, plus the effects of controls,
+result destinations, starts and joins and the walk of a potentially
+modified shared state. The count argument in [block H](#handles-at-termination-1039)
+uses the sequential fragment's one-handle bound. `Realized.CountHandles`
+also needs `ReachableFrames`, the agreement this induction is to prove.
+The open L12 statement `HeldObjectsLive` already requires
+`HandlesCountedIn` throughout the prefix. Equality there covers live
+objects only. Together with existence and liveness for unfinished
+statements it implies the proposed bound, providing a future way to
+discharge it. Neither result is available here.
+
+Another implementation of [EXEC-2] could refuse any ordinary end that
+would take a statement's handle. It would change the machine and its
+step and replay proofs. A check in every `endHandle` would also obstruct
+legitimate completion, since `completeStatement` ends the handle before
+the strand clears its holding. The proposed realization check leaves
+these transitions unchanged and makes the obligation explicit for
+each provider of a lowering. It only protects the statement count.
+The release and counting statements still need their own stronger inputs.
+
+### What the proof timings measure
+
+The [first job](https://github.com/Ming-Research/Whitefoot/actions/runs/50585479330/job/156087675642)
+restored no cache. Its 1,094.028 s against 235 s covered all 1,977 Lake
+jobs. The [refutation job](https://github.com/Ming-Research/Whitefoot/actions/runs/50589747924/job/156100862710)
+restored a cache, classified 142 of 664 modules for rebuilding and took
+193.338 s against 100 s for that stage. Both logs give 32 s for building
+`Fixtures.OwnershipCounterexamples` itself. The jobs have different
+sources and rebuild sets. They do not isolate the incremental cost of
+the witnesses or explain a same-source regression.
 
 ## Block E's proofs
 
