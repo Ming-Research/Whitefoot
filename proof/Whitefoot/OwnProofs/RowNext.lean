@@ -1061,7 +1061,8 @@ def TransferRow.ofStep {C : Type} [Code C P] [DecidableEq Ty] (R : Realized C P 
   simp only [stepActs, Bool.and_eq_true] at acts
   have ac := acts.1.2
   rw [single] at ac en tr
-  refine { c := ctxAt R.tc (R.pr fn) b j, fn, a, val := R.val m f, m, s, act := f.act,
+  refine {
+    c := ctxAt R.tc (R.pr fn) b j, fn, a, val := R.val m f, m, s, act := f.act,
     store, stores := rowStoreBefore R.code m st f, es := evs, reach := st.reach,
     row := Code.rowAt R.code f.point f.act, next := n, record, distinct := namesB.1,
     names := ?_, run := res, matchesRow := ?_, binds := ?_, entry := en, passed := tr }
