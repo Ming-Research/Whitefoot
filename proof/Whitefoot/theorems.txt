@@ -587,6 +587,10 @@ PendingHeadOrigin L4 proved pendingHeadOrigin
 
 # #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean
 AtomicStackHolds L4 open
+# #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
+# hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
+# parts (#1626, #1627, #1628, #1625) whose theorem has the type
+# AtomicStackHolds -> StateRootsHeld, so the row stays open.
 StateRootsHeld L4 open
 OtherExitStacksAgree L4 open
 ScopeExitStepAgrees L4 open

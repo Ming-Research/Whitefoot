@@ -8,6 +8,12 @@ fails while `design/log.md` exists. Older entries also record refused
 amendments and a mechanism since retired, and carry an `Owner-approved:` line,
 a field since retired.
 
+## 2026-12-20 L4's state origins have a checked reading and a proof in four parts
+
+Nodes: language/soundness-proof
+
+Summary: For #1585 the architect chose option 1 of the question scope-of-the-state-origin-proof for the owner: this work merges an executable reading of `StateRootsHeld` over every interleaving of the hand-written graphs, with its controls, and a research record, and the proof is four further parts joined by their statements. The decision l4-state-origins-are-proved-in-four-parts records them and the rejected approach of proving the whole statement in one item, where one review would cover two to three and a half thousand lines and a rework at joins and backedges would reach every part written.
+
 ## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
 
 Nodes: language/soundness-proof
