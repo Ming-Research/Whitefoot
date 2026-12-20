@@ -352,10 +352,11 @@ fn named_entries() -> Option<Vec<String>> {
 /// Judges the entries `names` names, one at a time and in the order given,
 /// saying of each, as the walk says of a case it was asked for by name
 /// (`.github/junit.py` reads these lines): that it started, what it said, and
-/// its verdict as a test named `ledger/<id>`. An entry the draft's rules
-/// cannot yet judge passes with what it said, as the ledger's whole walk
-/// lists it and fails nothing until the switch; an id no entry has is said
-/// and is no test.
+/// its verdict as a test named `ledger/<id>`, with the seconds the judging
+/// took (none for an entry with no target, which runs nothing). An entry the
+/// draft's rules cannot yet judge passes with what it said, as the ledger's
+/// whole walk lists it and fails nothing until the switch; an id no entry has
+/// is said and is no test.
 fn judge_named(
     entries: &[Entry],
     map: &RuleMap,
@@ -572,21 +573,35 @@ fn named_ledger_entries_are_judged_alone_and_said_by_name() {
             other => panic!("entry {other} is judged though the caller did not name it"),
         },
     );
+    // Each verdict line ends in the seconds its judging took, to the
+    // millisecond, except an entry with no target, which did no work.
     let tests = said
         .iter()
         .filter(|line| line.starts_with("test "))
         .map(String::as_str)
         .collect::<Vec<_>>();
-    assert_eq!(
-        tests,
-        [
-            "test ledger/gap ... ok",
-            "test ledger/merged ... ok",
-            "test ledger/differs ... FAILED",
-            "test ledger/gone ... ok",
-        ],
-        "{said:#?}"
-    );
+    let ends_in_seconds = |line: &str, head: &str| {
+        let rest = line
+            .strip_prefix(head)
+            .unwrap_or_else(|| panic!("{line:?} does not start {head:?}"));
+        let digits = rest
+            .strip_prefix(" <")
+            .and_then(|rest| rest.strip_suffix("s>"))
+            .unwrap_or_else(|| panic!("{line:?} does not end in its seconds"));
+        let (whole, fraction) = digits.split_once('.').expect("seconds with a fraction");
+        assert!(
+            !whole.is_empty()
+                && whole.bytes().all(|byte| byte.is_ascii_digit())
+                && fraction.len() == 3
+                && fraction.bytes().all(|byte| byte.is_ascii_digit()),
+            "{line:?}"
+        );
+    };
+    assert_eq!(tests.len(), 4, "{said:#?}");
+    ends_in_seconds(tests[0], "test ledger/gap ... ok");
+    ends_in_seconds(tests[1], "test ledger/merged ... ok");
+    ends_in_seconds(tests[2], "test ledger/differs ... FAILED");
+    assert_eq!(tests[3], "test ledger/gone ... ok", "{said:#?}");
     assert_eq!(said[0], "case ledger/gap started", "{said:#?}");
     assert!(
         said.iter().any(|line| line.starts_with("case ledger/gap said unsupported")),
