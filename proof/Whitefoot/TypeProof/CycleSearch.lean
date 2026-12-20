@@ -175,7 +175,7 @@ theorem step_mem {t u : Ty} {i : Nat} {name : Option String}
   exact List.mem_map.mpr ⟨(u, name), List.mem_of_getElem? get, rfl⟩
 
 theorem index_of_step {t u : Ty} (h : u ∈ layoutStepTys inv t) :
-    ∃ i name, (layoutFieldSteps inv t)[i]? = some (u, name) := by
+    ∃ (i : Nat) (name : Option String), (layoutFieldSteps inv t)[i]? = some (u, name) := by
   rw [← RootCycles.fieldSteps_fst] at h
   obtain ⟨⟨u', name⟩, hm, e⟩ := List.mem_map.mp h
   obtain ⟨i, get⟩ := List.mem_iff_getElem?.mp hm
@@ -258,7 +258,7 @@ theorem repeated_successors {id : DeclId} {ts : List Ty} {cs : List CArg}
     edges inv (.named id ts cs) = indexed inv (.named id ts cs) := by
   rcases cell with hL | hL | hL <;>
   ( cases ts with
-    | nil => simp [edges, indexed, layoutFieldSteps, layoutStepTys, hL, List.zipIdx]
+    | nil => simp [edges, indexed, layoutFieldSteps, layoutStepTys, hL]
     | cons u us => simp [edges, indexed, layoutFieldSteps, layoutStepTys, decision, hL, List.zipIdx] )
 
 /-- `Laws.successors`: the search's edges are the indexed layout steps. -/
@@ -276,7 +276,7 @@ theorem successors (inv : Inventory) (t : Ty) : edges inv t = indexed inv t := b
       | elementsRepeated => exact repeated_successors (.inl hL)
       | elementsRepeatedThenWord => exact repeated_successors (.inr (.inl hL))
       | elementsRepeatedThenTwoWords => exact repeated_successors (.inr (.inr hL))
-      | _ => simp [edges, indexed, layoutFieldSteps, layoutStepTys, hL, List.zipIdx]
+      | _ => simp [edges, indexed, layoutFieldSteps, layoutStepTys, hL]
     | _ => simp [expandable] at e
 
 theorem ok_mem {t : Ty} {e : LayoutStep} :
@@ -540,8 +540,7 @@ theorem walk_of {seen : List Ty} {blocked : Option Obstruction} {todo : List Fra
   induction d with
   | nil seen blocked =>
     intro ok
-    rw [walk]
-    cases blocked <;> rfl
+    cases blocked <;> (rw [walk]; try rfl)
   | ret h =>
     intro ok
     rw [walk]
@@ -550,7 +549,7 @@ theorem walk_of {seen : List Ty} {blocked : Option Obstruction} {todo : List Fra
     intro ok
     rw [walk]
     simp only [h]
-    rw [dif_pos fresh]
+    rw [dite_eq_left fresh]
     exact ih _
   | @pass seen blocked frame tail res n h fresh _ ih =>
     intro ok
@@ -559,7 +558,7 @@ theorem walk_of {seen : List Ty} {blocked : Option Obstruction} {todo : List Fra
     have stale : ¬ (expandable frame.current && unseen seen frame.current) = true := by
       rw [fresh]
       exact Bool.false_ne_true
-    rw [dif_neg stale]
+    rw [dite_eq_right stale]
     exact ih _
 
 theorem explores (q : Query) (seen : List Ty) (blocked : Option Obstruction) (todo : List Frame)
@@ -703,7 +702,7 @@ theorem sound_start (inv : Inventory) (t : Ty) : Sound inv t [] none [⟨t, []�
   constructor
   · intro f hf
     obtain rfl := List.mem_singleton.mp hf
-    exact ⟨rfl, fun _ h => by cases h, List.nodup_nil, fun _ h => by cases h⟩
+    exact ⟨rfl, (fun _ h => by cases h), List.nodup_nil, (fun _ h => by cases h)⟩
   · intro b h
     cases h
 
@@ -765,7 +764,7 @@ theorem sound_run {seen : List Ty} {blocked : Option Obstruction} {todo : List F
     (∀ S b, res = .fin S (some b) → LayoutObstruction inv start b) := by
   induction d with
   | nil seen blocked =>
-    refine ⟨fun r h => by cases h, ?_⟩
+    refine ⟨(fun r h => by cases h), ?_⟩
     intro S b h
     cases h
     exact s.obstructed b rfl
@@ -786,21 +785,21 @@ theorem exact_hit {frame : Frame} {r : Return} (h : hit .exactRoot start frame =
         some ⟨[], frame.rev.reverse⟩ else none := rfl
   rw [key] at h
   by_cases c : (!frame.rev.isEmpty && frame.current == start) = true
-  · rw [if_pos c] at h
+  · rw [ite_eq_left c] at h
     rw [Bool.and_eq_true] at c
     refine ⟨?_, Capabilities.eq_ty _ _ c.2, (Option.some.inj h).symm⟩
     intro e
     have c1 := c.1
     rw [e] at c1
     simp at c1
-  · rw [if_neg c] at h
+  · rw [ite_eq_right c] at h
     cases h
 
 theorem exact_hits {t : Ty} {s : LayoutStep} {rev : List LayoutStep} :
     hit .exactRoot t ⟨t, s :: rev⟩ = some ⟨[], (s :: rev).reverse⟩ := by
   have key : hit .exactRoot t ⟨t, s :: rev⟩ =
       if (!(s :: rev).isEmpty && t == t) = true then some ⟨[], (s :: rev).reverse⟩ else none := rfl
-  rw [key, if_pos]
+  rw [key, ite_eq_left]
   simp [RootCycles.ty_beq_refl]
 
 theorem below_hit {frame : Frame} {r : Return} (h : hit .belowRoot start frame = some r) :
@@ -813,9 +812,9 @@ theorem below_hit {frame : Frame} {r : Return} (h : hit .belowRoot start frame =
       else none := rfl
   rw [key] at h
   by_cases c : frame.rev.findIdx (fun s => s.owner == frame.current) < frame.rev.length
-  · rw [if_pos c] at h
+  · rw [ite_eq_left c] at h
     exact ⟨_, rfl, c, (Option.some.inj h).symm⟩
-  · rw [if_neg c] at h
+  · rw [ite_eq_right c] at h
     cases h
 
 theorem below_misses {frame : Frame} (h : hit .belowRoot start frame = none) :
@@ -829,7 +828,7 @@ theorem below_misses {frame : Frame} (h : hit .belowRoot start frame = none) :
         some ⟨(frame.rev.drop (frame.rev.findIdx (fun s => s.owner == frame.current) + 1)).reverse,
           (frame.rev.take (frame.rev.findIdx (fun s => s.owner == frame.current) + 1)).reverse⟩
       else none := rfl
-  rw [key, if_pos lt] at h
+  rw [key, ite_eq_left lt] at h
   cases h
 
 theorem replay_exact {seen : List Ty} {frame : Frame} {r : Return}
@@ -863,7 +862,7 @@ theorem replay_below {seen : List Ty} {frame : Frame} {r : Return}
   obtain ⟨own, -, -⟩ := first
   have hu : u = frame.current := own.symm.trans (Capabilities.eq_ty _ _ pa)
   subst hu
-  refine ⟨⟨fun e => by cases e, frame.current, stem, ?_, loop⟩, ?_⟩
+  refine ⟨⟨(fun e => by cases e), frame.current, stem, ?_, loop⟩, ?_⟩
   · show (frame.rev.take (n + 1)).reverse ≠ []
     rw [cut]
     simp
@@ -943,7 +942,7 @@ theorem cycles_mem {start : Ty} (steps : List LayoutStep) :
         rw [e]
         exact RootCycles.ty_beq_refl _
       dsimp only
-      rw [if_pos b]
+      rw [ite_eq_left b]
       exact List.mem_singleton.mpr rfl
     | cons s' rest' =>
       have own' : s'.owner = s.child := by
@@ -960,7 +959,7 @@ theorem cycles_mem {start : Ty} (steps : List LayoutStep) :
         obtain ⟨q, hq, e⟩ := List.any_eq_true.mp ha
         exact clear' q hq (List.mem_cons.mpr (.inl ((Capabilities.eq_ty _ _ e).trans own'.symm)))
       dsimp only
-      rw [if_neg c1, if_neg c2]
+      rw [ite_eq_right c1, ite_eq_right c2]
       have key := ih s.child (path ++ [(s.child, name)]) tr' (List.cons_ne_nil _ _)
         (List.nodup_cons.mp nodup').2
         (fun hm => fresh' (List.mem_cons_of_mem _ hm))
@@ -1023,7 +1022,7 @@ theorem fin_facts {seen : List Ty} {blocked : Option Obstruction} {todo : List F
   induction d with
   | nil seen blocked =>
     cases e
-    exact ⟨fun f hf => by cases hf, fun x hx => hx, fun y hy hn => absurd hy hn, fun h => h⟩
+    exact ⟨(fun f hf => by cases hf), fun x hx => hx, fun y hy hn => absurd hy hn, fun h => h⟩
   | ret _ => cases e
   | @grow seen blocked frame tail res n h fresh _ ih =>
     obtain ⟨f1, f2, f3, f4⟩ := ih e
@@ -1151,7 +1150,7 @@ theorem single_ok (t : Ty) (n : Nat) : SingleOK inv t n := by
       rw [List.append_nil] at d'
       have new : frame.current ∉ seen := not_seen fresh
       have outside : frame.current ∉ P := fun hm => new (sub _ hm)
-      have xe : expandable frame.current = true := (Bool.and_eq_true.mp fresh).1
+      have xe : expandable frame.current = true := (Bool.and_eq_true_iff.mp fresh).1
       have kids : ∀ f ∈ children (edges inv frame.current) frame.rev,
           f.rev.map (·.owner) = frame.current :: P := by
         intro f hf
@@ -1228,7 +1227,7 @@ theorem single_ok (t : Ty) (n : Nat) : SingleOK inv t n := by
 theorem below_complete {t : Ty} {S : List Ty} {B : Option Obstruction} {n : Nat} {r : Return}
     (d : Explores inv .belowRoot t [] none [⟨t, []⟩] (.fin S B) n)
     (rep : Replay inv t .belowRoot r) (keep : Retained inv r) : False := by
-  have st0 : Settled inv [] [] := ⟨fun _ h => by cases h, fun _ h => by cases h⟩
+  have st0 : Settled inv [] [] := ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
   obtain ⟨st, -, cur⟩ :=
     single_ok t n [] none ⟨t, []⟩ S B [] d rfl (fun _ h => by cases h) st0
   obtain ⟨-, u, stem, ne, cycle⟩ := rep
@@ -1275,7 +1274,7 @@ theorem replay_of_answers {t : Ty} {q : Query} (h : Answers inv t q) : ∃ r, Re
     obtain ⟨u, reach, cyc⟩ := (h : CyclicBelow inv t)
     obtain ⟨stem, hs⟩ := reach_trace reach
     obtain ⟨s, ss, tr⟩ := loop_of_cycle cyc
-    exact ⟨⟨stem, s :: ss⟩, fun e => by cases e, u, hs, List.cons_ne_nil _ _, tr⟩
+    exact ⟨⟨stem, s :: ss⟩, (fun e => by cases e), u, hs, List.cons_ne_nil _ _, tr⟩
 
 /-- `Laws.exhaustive`. -/
 theorem exhaustive_law (inv : Inventory) (q : Query) (t : Ty) (ans : Answers inv t q) :
@@ -1406,7 +1405,7 @@ theorem decision_agree {a b : Inventory} {t : Ty}
   | named i ts cs =>
     obtain ⟨hf, hb⟩ := h i ts cs rfl
     have row : rowOf a (.named i ts cs) = rowOf b (.named i ts cs) := by
-      unfold rowOf
+      simp only [rowOf]
       rw [hf]
     cases hd : a.find? i with
     | none => rw [decision_missing hd, decision_missing (hf.symm.trans hd)]
