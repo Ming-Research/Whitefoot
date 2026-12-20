@@ -121,7 +121,7 @@ open BundleSelection
 
 -- Count requested keys even when the interface record is absent.
 #guard requests (bundle []) rootMod == []
-#guard requests direct rootMod == [⟨stdDir, ["base"]⟩, x]
+#guard requests direct rootMod == [⟨x.pkg, ["base"]⟩, x]
 #guard (input direct rootMod).graphs == direct.graphs
 
 private def nextSite : Site := ⟨x.interfaceFile, 25, 36⟩
