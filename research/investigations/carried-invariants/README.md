@@ -602,8 +602,9 @@ retains the context, array and boxed field under separate owners.
 At both entries and at the call the ordered five paths map to groups
 of 1, 2 and 2, reducing the program thresholds to (2,1,1). The
 index introduces one binder, irrespective of the array's capacity.
-The same one ordinary relation proves and the same four range goals
-are unformed. The split preserves the written relations, with no
+The checker proves the same single ordinary relation. Four range claims form on
+each side and `One` declines all four, listed under `unformed` as
+`RangeClause`. The split preserves the written relations, with no
 write, effect, new proof, or change of unit result. It adds 166
 source bytes, two parameters and two reference arguments. Visits
 rise from 87 to 93. The range obligations still need a derivation
@@ -801,6 +802,57 @@ no positive-M doubling. Depths 2–12 have no elapsed samples. The
 registered linearity test concerns the counters, already falsified,
 and supplies no elapsed threshold to distinguish with a larger run.
 Neither build times a whole-source check inside these intervals.
+
+### Checking boundary identities, goals and written uses
+
+The [position controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50572053097/job/156046023036)
+at `e10239d14` showed that substituting a second observation of
+parameter 0 for parameter 1 could preserve the counts. An extra
+consultation for a record could even name a nonexistent launch.
+The [replay controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50572053097/job/156046023249)
+changed a declined clause's guard or roots and an answered goal in
+the split fork. All three comparisons still exited 0. The inventory
+also lacked the binding member used in the priority queue call.
+
+At `de2ce9dc1` the [model job](https://github.com/Ming-Research/Whitefoot/actions/runs/50572053863/job/156046025708)
+passed the slot and record controls. The
+[extraction job](https://github.com/Ming-Research/Whitefoot/actions/runs/50572053863/job/156046025463)
+checked the [revised observations](../../experiments/carried-invariants/README.md#positions-with-no-observed-list).
+The second argument of `need_both` had slot 1 at both launch points
+(0,3) and (0,8). Replacing slot 1 with slot 0 failed. Firn's nine
+additional list consultations matched the guarded boundaries, four
+for requirements, three for exits and two for constructions. The
+958 gaps remained. The per-type savings above did not change.
+
+Both alterations of the reversed replay now failed at `pass_row`
+with exit 101, even though the derivation declined the clause in
+both walks. The edited fork claim failed with exit 1. The job checked
+all 29 generated programs and compared the bound goals of the
+generated callers, the fork pair and the holder pair. The holder's
+five questions matched in original field
+order after checking each caller's bindings. This establishes the
+identity of the four declined questions and leaves their proofs open.
+
+For [indexed-store](../../../tests/programs/containers/indexed-store.wf),
+the declaration of `record_due_compare` on line 103 supplies the
+`compare` member on line 132 of `RecordDueOrder` on line 131. The
+call of `priority_queue_heapify` on line 194 uses the group at byte
+6899. Its expanded slot 2 takes the function from byte 3899. For
+example, in this dump concrete caller 23 selected callee 79 and
+symbolic caller 334 selected callee 338. Both selected function term
+2 for that slot. Removing the binding failed the join.
+
+| Composition | Distinct binding members | Symbolic member uses | Concrete member uses |
+| --- | ---: | ---: | ---: |
+| indexed-store with client | 9 | 123 | 128 |
+| Halo test | 3 | 49 | 98 |
+| Firn test | 13 | 146 | 284 |
+| Snowghost layout oracle | 0 | 0 | 0 |
+
+Uses count expansions at observed call requests, including repeated
+requests. They do not add written nodes. All requested function keys
+in these four compositions appeared in the signature snapshots.
+These observations concern the recorded entry compositions only.
 
 ## What sharing buys
 

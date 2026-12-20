@@ -6,8 +6,8 @@ what the checker can distinguish at a call. The [graph comparison](#extraction-g
 measures the work to decide each limit. The [calibration](#supplementary-observations)
 observes the checker on the same family of types.
 
-The [focused workflow](https://github.com/Ming-Research/Whitefoot/blob/53c441c515dc0b71fddf9b72f5ffdd4053519cfc/.github/workflows/tmp-carry-extract.yml)
-at `53c441c51` gives the commands for [run 50567403995](https://github.com/Ming-Research/Whitefoot/actions/runs/50567403995).
+The [focused workflow](https://github.com/Ming-Research/Whitefoot/blob/de2ce9dc1bfbed98a35d394e63148ec514e45a4f/.github/workflows/tmp-carry-extract.yml)
+at `de2ce9dc1` gives the commands for [run 50572053863](https://github.com/Ming-Research/Whitefoot/actions/runs/50572053863).
 Request `tmp-carry-extract.yml` at that revision through `run_tests`.
 The extraction job includes the pilot, the altered observations
 and duplicate lift, the small graphs, the boundary programs, the pinned
@@ -236,8 +236,9 @@ scratch copy; the repository's compiler has none of them.
   The argument to `graphs.py calibration` after the dump is the same
   comma-separated list of depths as `CARRY_CALIBRATE`. Missing rows,
   forms or calls and incomplete derivation counters fail the comparison.
-- [graphs.py](graphs.py) reads only those lines and graphs it builds
-  itself, with Python's standard library. It reproduces the walk on
+- [graphs.py](graphs.py) uses Python's standard library to read the dumps,
+  the scratch sources for caller locations and the indexed-store source
+  for the binding control. It reproduces the walk on
   every recorded root (list and prefix count), reconciles the written and
   carried roots both ways, runs each arm, computes each candidate's
   thresholds, generates the synthetic matrix and the Lean file for the
@@ -263,10 +264,20 @@ Calibration always does so. One replay reverses each level of the walk
 and restores path order by a stable sort. Another caches the list for
 each root type within that form. The third shares a derivation result
 only among equal goals at the same point in one batch of draft carried
-obligations. The batch publishes no intervening facts. Each occurrence
-still gets its own answer and payload. The comparison checks the whole
-result of the fact sources, including selected exits and repairs, and
-reports work and hits for each replay.
+obligations. The batch publishes no intervening facts. Each answered
+occurrence keeps its own outcome and payload. Compare the whole result
+of the fact sources, including selected exits and repairs. Report work
+and hits separately.
+
+Each list's `questions` links a goal to its item ordinal, hence to the
+original path, declaring instance and rank. Record the program point,
+sequence within the form, record or draft status, the complete goal
+given to the derivation and whether it answered. Compare these typed
+values across replays before rendering them. A declined clause retains
+its binders, guards, conclusions and bound values. The pilot also
+compares the actual declined goal with the earlier recording. In the
+negative runs `CARRY_ALTER_CLAUSE=guard` adds a false guard and
+`CARRY_ALTER_CLAUSE=root` clears the roots in the reversed walk only.
 
 [inputs/sharing.wf](inputs/sharing.wf) passes the same pair twice at one
 call, changes one field and repeats the call. This separates reuse within
@@ -328,6 +339,16 @@ The comparison checks field identities in the extracted type graphs,
 ordered results and the refutation at the last field. Its negative
 control redirects the first field to the second in a copy of the dump.
 
+For the generated callers, the fork and the derived holder, argument i
+refers to caller parameter i. Resolve each expected field against that
+parameter at the launch, including the write in `last_bad`. Compare
+the resulting relation with the actual claim. For a clause compare
+the entire lifted clause, point and root version with its bound value.
+Only then map the local field back to the original owner's ordinal
+and compare the problems in order. This keeps state-local value numbers
+out of the comparison between programs. In each dump the answered
+draft goals must also match the answers' claims and points in order.
+
 The additional [fork](inputs/fork-split.wf) splits the two branches
 of the declared depth-two calibration input. Compare the field names,
 declarations and answers at both entries and both launches in order.
@@ -379,6 +400,17 @@ and appear under `opaque`. Numbers in separate dumps are unrelated.
 The position comparison uses signatures from the same inventory,
 including supplied callees without forms. A missing type still owes a
 matching position of the same kind at that point.
+
+The `binding` rows record a named group's declaration and member site
+with the selected function term. A `use` records a generic call, a
+function supplied to a signature slot, or a call through that slot.
+Keep the symbolic and concrete discovery passes separate. Call rows
+link the caller and callee terms to each expanded argument's slot,
+term, written occurrence and supplying source. Each source location
+keeps the logical file, byte offset and syntax path. Check each argument
+against the ordered substitution, join group members by declaration
+and member site, and report requested function keys outside the
+signature snapshots. Repeated requests remain visible.
 
 For declarations in the union of the observed root graphs, count each
 instance and rank once. Check the ranks before using array positions,
@@ -443,10 +475,13 @@ convertible window and the type at its path. An unavailable window or
 path type leaves the signature position in the dump with that reason.
 The same applies to a missing checked value type or unreachable
 block. Record the signature's potential contribution separately.
-Only resolved positions match observations, with multiplicity, at
-their class, point and type. Thus an extra call at a gap fails as
-does a lost second argument. A signature with an unknown type still
-requires a call unless there is independent evidence of a gap.
+Match by form, boundary role, point and original zero-based parameter
+slot. The result, constructed value or held content uses slot −1.
+Check the type when known. Each gap consumes no observation. A missing
+signature cannot excuse an absent slot. Keep the proof instruction
+and the boundary it guards separately. Check the target against the
+analysis form and reconcile the full list of slots for each additional
+consultation independently of the walk at the boundary.
 
 ### Independent deep requests
 
