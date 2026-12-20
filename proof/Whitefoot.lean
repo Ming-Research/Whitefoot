@@ -428,6 +428,7 @@ import Whitefoot.Declarations
 import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.Chapter6
+import Whitefoot.ModuleInputs
 import Whitefoot.TypeProof.Domains
 import Whitefoot.TypeProof.SourceFormat
 import Whitefoot.TypeProof.Expansion

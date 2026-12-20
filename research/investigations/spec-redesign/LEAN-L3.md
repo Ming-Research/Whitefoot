@@ -2026,6 +2026,64 @@ singleton success and suppresses a role error when no accessible
 selected-domain target remains. On failure, check the exact classes and
 all reports at the use before the selector runs.
 
+### Restricted module checks (#1555)
+
+Piece 15 has eight parts. This part shares the computation and states
+the obligations in `TypeProof/Interfaces.lean`. Parts 2 through 7 supply
+the proofs below. Part 8 (#1063) switches the judgments and discharges
+the premises. The existing `ModuleReportSources` proof and the open
+`Chapter6ReadsOnlyInterfaces` statement still concern the original
+judgments.
+
+`ModuleInputs.lean` takes the first lookup for each file in
+`recordsOf` order, erases the result fields of those hits and keeps
+the original host and graph data with the main entry list cleared.
+Missing keys remain absent. Each requested interface retains its
+module identity even on a miss. The comparison view for MOD-8 can
+contain every registered library module. A bundle computes its actual
+requests with `bundleSeeds` and `stdClose` on its own records before
+looking up any library interface. A direct library query starts at the
+queried module. The graph still determines direct naming permissions.
+The explicit nominal list includes the fields of published types.
+It does not require the restricted records to form a new bound unit.
+
+Three conclusions have different domains.
+
+- For arbitrary records, `ModuleInput.readsOnly_of` needs just
+  `ModuleInputDetermined` (#1556). The latter must recover the ordered
+  first hits and show that every request is covered by the comparison
+  view. No success condition on a graph, supplier or program is available.
+- For two formed graphs, `moduleInputEntries` gives exact equality of
+  the three typed judgments. Erasing after a first lookup agrees with
+  looking up the erased record. Clearing entries twice removes the
+  change even before imposing formation.
+- For source records, `Passed.checked` extracts the selected modules,
+  chapter 5 checks and empty candidate components from a content-based
+  selection, successful binding and successful candidate unit verdict.
+  `moduleInputReportSources_of` then recovers `OriginalReports` by
+  joining the original components and applying `L3.details`. It needs
+  the following open statements, in addition to the merged lemmas.
+
+| Work | Statement | Inputs and use |
+| --- | --- | --- |
+| #1556 | `ModuleLookupSources` | Uses the selected source modules and their checked aliases and paths. Gives ordered declarations, interface-first lookup, misses, scope and inventory correspondence. |
+| #1557 | `ModuleExpansionSources` | Uses lookups and local FN-3 checks. Gives integer constants, field elaboration, binding and member expansion, memo and cycle reports before building the inventory. |
+| #1558 | `ModuleTableSources` | Uses lookup and expansion. Gives `InventoryAgreement`, ordinary and placement table lookups and ordered layout reports with #1064's decision. |
+| #1557 | `ModuleEnvironmentSources` | Uses lookup, expansion and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields. Compare the environments at the depths used by the readers. |
+| #1559 | `ModuleOperationSources` | Both typing reads must preserve actual scalar rows and introduce program types only from operands and type arguments. The effective reader still returns the raw result. `externalAt` checks the raw supplier independently. |
+| #1560 | `ModuleTypingSources` | Uses the preceding results for signatures, typing state, writes, slot and argument reports, TYPE-9 questions and transfer of clean per-declaration and CONST-2 checks. |
+| #1561 | `ModuleRecursionSources` | Uses lookup and expansion with #1060's supplier graph to preserve written edges and complete ordered FN-6 reports. |
+
+The full specialization still takes the original inventory and all
+unit suppliers. `fullInventory` and `fullStages` check its enumeration
+and concatenation by definitional equality. `Fixtures/ModuleLocality.lean`
+checks first hits, missing and reordered records, entry replacement,
+transitive field types, bundle requests and a direct library layout
+cycle with and without selection. The four failing guards from
+[#1063's proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/50569158728/job/156036806206)
+remain with #1063. In particular the short cycle here does not establish
+completeness for the long field path.
+
 ### Binding scopes and initializer resolution (#1328)
 
 Do the source conditions above suffice for part 4c?

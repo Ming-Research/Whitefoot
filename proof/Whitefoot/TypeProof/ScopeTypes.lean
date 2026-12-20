@@ -766,8 +766,8 @@ private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr
           | some targs =>
             simp only
             refine returnsPure ?_
-            change WhenSome (Results cx.sc cx.inv) ((cx.sc.l3.opResult name targs us).map fun u => [MT.owned u])
-            cases get : cx.sc.l3.opResult name targs us with
+            change WhenSome (Results cx.sc cx.inv) ((cx.sc.l3.readResult name targs us).map fun u => [MT.owned u])
+            cases get : cx.sc.l3.readResult name targs us with
             | none => exact True.intro
             | some t =>
               refine resultOne ((rows cx.inv decls.1).1 _ _ _ _ _ _ get ?_)
@@ -878,7 +878,7 @@ private theorem expression {e : ExprW} (decls : Declarations cx.inv) (rows : Row
       split
       · exact returnsAfter fun _ => returnsPure True.intro
       · refine returnsPure ?_
-        cases get : cx.sc.l3.opResult op [] [x,y] with
+        cases get : cx.sc.l3.readResult op [] [x,y] with
         | none => exact True.intro
         | some t =>
           refine (rows cx.inv decls.1).1 (boundsOf cx.sc cx.sc.d) (ncOf cx.sc) op [] [x,y] t get ?_
