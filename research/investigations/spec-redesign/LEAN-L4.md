@@ -2904,10 +2904,10 @@ such premise. This is a comparison of branch sources. The checks of
 #1517 do not build #930's call proof.
 
 For #1574 use the two locations from `tailComparisonInput` at the
-same cut, extending the write selection by its row steps. Return
+same cut, extending the write selection by its row steps. It returns
 `.deref ∉ (writtenSteps d.context p).2` alongside the actual path
-`p`. The proof already obtains this fact from `RowTailSelections`
-for `RowComparison.operand`. Keeping it with the witness lets
+`p`. This is the fact from `RowTailSelections` used by
+`RowComparison.operand`. Keeping it with the witness lets
 `argumentSuffix` use the same path and `RowEdit.prefix_good` without
 a second lookup. Apply `extendSuffix` on the write side.
 The comparison facts and unchanged parameter roots are at the next
@@ -2930,6 +2930,21 @@ statement. #1573 proves typing and #1574 proves separation, each
 using only the input frame and explicit outstanding premises.
 All three follow this change independently. No implication here
 closes any of their three statements.
+
+**Checking the argument statement.** In `Realizes.lean`, `argumentSources`
+starts at the call's access count and advances by `leafAccesses` for
+a value or `resolveAccesses` for a reference. Accordingly the snapshot
+for argument i in `RowTailSelections` counts just `args.take i` after
+the event prefix. Its `RowEdit.fresh` uses the prefix's recorded
+bindings. The call input and the store after evaluating all arguments
+use `resolveFormation` with the bindings in those stores. The latter
+store starts `RowRun.preparedAt`. The call's `evAccesses` then adds
+one temporary write per argument. `preparedRefsMatch` checks the
+resulting temporary and `tailArgsHeld` checks the final one.
+`RowTailSelections` requires both to hold the same `v`. The equation
+`v.sel? = some x` ties it to all three resolutions, including the base
+and ordered elements of a range. An argument with no accesses can
+share its snapshot with the next one.
 
 **Atomic scope.** #1516 at `925eb5985` records
 [proof run 50577931743](https://github.com/Ming-Research/Whitefoot/actions/runs/50577931743)
@@ -4715,24 +4730,12 @@ reached strand's stack that share the running frame's activation are that
 frame. `stackRootTy` finds the declared type of an atomic state by searching
 every frame of the stack for a binder holding it, so the write to the event's
 binders could change the search through another frame of the same
-activation. `FramesDistinct` is a statement about a reached machine and its
-running frame, not about a row, and is listed `open` in `theorems.txt`;
-`RowSharingInduction` and `RowEdit.compose` carry it as a premise.
+activation. `RowSharingInduction` and `RowEdit.compose` carry this
+premise. `framesDistinct` in `OwnProofs/RowEntries.lean` supplies it
+from `waitingStackOrder` for the reached machine at the cut before
+the running frame (see “Block D's entries after a row” above).
 
-No proved statement in `proof/` gives it for `Realized.Reached`, but the
-repository holds grounds for its truth. For sequential programs,
-`ReleaseOwners.lean` proves the whole-stack form `(fs.map Frame.act).Nodup`
-as the private field `Active.distinct` (line 1549), kept by `Active.push`
-and `Active.pop` and obtained for reached machines in `valid_reached`, under
-`hseq`. For the concurrent machine, `Lineage.Stack.nodup`
-(`ConcurrencyProof/MemberLineage/Origins.lean`) is the same form, the
-activation a call takes is fresh (`Stack.nextAct`, `Frames.lean`), and
-`Preserves.state` (`Paths.lean`) obtains the stack invariant for the machines
-on a path under `Preserves`, which `memberLineage` builds with
-`preservesOfRows` from the concurrency proof's `RowsStayLocalIn`. The item
-that proves `FramesDistinct` still owes either those premises or a proof from
-`Realized.Reached` alone; the whole-strand `Nodup` form implies the
-statement. The check on `523c82a00`
+The check on `523c82a00`
 ([run 50486401415](https://github.com/Ming-Research/Whitefoot/actions/runs/50486401415))
 built `RowBinding.lean`; its only failure was the theorem table asking for a
 closed `Prop` it did not list.

@@ -748,9 +748,8 @@ theorem outAt_of {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {o : AState Ty
     R.outAt fn j = some o := by
   simp [Realized.outAt, Realized.analysis, hb, ho]
 
-/-- The declared type of a root that is an own-mode binding of a frame of
-the stack `frames`, or the state an atomic statement of one holds, in store
-`store` (`stackRootTy`). -/
+/-- Look up the root's declared type using the stack and the statement
+bindings present in this store (`stackRootTy`). -/
 def rootTy (R : Realized C P Ty) (frames : List (Frame P)) (store : Store) : Root → Option Ty :=
   stackRootTy R.prog R.nodeOf frames store
 
@@ -1992,11 +1991,9 @@ def RowEditWalk : Prop :=
       wordsKept tc val s act h.name a w = true ∧ w.observations tc val act G s u a ∧
       w.Witness tc val act G u rt b h)
 
-/-- The frames of a reached strand's stack that share the running frame's
-activation are that frame. `stackRootTy` finds the declared type of an atomic
-state by searching every frame of the stack for a binder holding it, so a
-write to a binding of the running activation changes the declared types of
-the stack's roots only if another frame has that activation. -/
+/-- Only the running frame has its activation on the reached stack.
+A write to one of its bindings therefore leaves every older frame's
+statement bindings unchanged in the search by `stackRootTy`. -/
 def FramesDistinct : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P), R.Reached m → RunningFrame R.code R.env m s st f →

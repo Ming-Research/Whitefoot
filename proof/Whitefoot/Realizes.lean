@@ -1710,15 +1710,12 @@ def boundSoFar (act : ActId) (prior : List RowEvent) : List (String × Option Se
     | .refBind (.binding a x) ts base => if a == act then (x, recordSel ts base) :: acc else acc
     | _ => acc) []
 
-/-- The declared type of a root of a stack, in store `store`: of an own-mode
-binding of a frame of the stack, whose point `nodeOf` maps to a node of a body
-of the program; and of the state of an object an atomic statement of a
-frame's activation holds, the type the statement's binding is declared with,
-where the binding holds the reference to the whole state the statement wrote
-as it began [SHARE-2]. A constant takes its type from its declaration.
-The creation, a further handle and the statement's
-begin check that type against the declared handle type (`evTyped`). That
-check alone does not relate the types two frames give a handle. -/
+/-- A binding takes its type from its frame's own-mode declaration, a
+constant from its declaration. For an object, search the stack for a
+statement binding that still stores a reference to its whole state
+[SHARE-2]. A record can outlast its scope, so a match does not establish
+that the strand still holds the object. The local check of the declared
+handle type (`evTyped`) alone does not relate the types in two frames. -/
 def stackRootTy {P : Type} (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P))
     (store : Store) : Root → Option Ty
   | .binding a x =>
@@ -2635,10 +2632,10 @@ def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (v
           atomicSources c st store act st0 node)
     | .stuck _ => true
 
-/-- Whether one step of a frame at node `j` of function `fn` realizes the
-node: its own actions are the node's (`stepActs`), and what it leaves is
-what the node gives (`stepLeaves`). A step that is not defined makes no
-access; the statements say when that cannot happen. -/
+/-- A defined step of a frame at node `j` of function `fn` realizes the
+node when its actions and results match (`stepActs`, `stepLeaves`) and
+the sources of reference formations and state accesses agree with the
+node (`rowSources`, `atomicSources`). An undefined step makes no access. -/
 def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : Program Ty)
     (nodeOf : P → Option (Nat × Nat)) (pr : Nat → Nat → Query Ty → Bool) (fn j : Nat) (st : Store)
     (act : ActId) (before : Nat → Option Store) (frames : List (Frame P)) (res : RowResult P) : Bool :=

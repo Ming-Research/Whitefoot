@@ -29,8 +29,9 @@ theorem framesDistinct : FramesDistinct := by
   have outside := List.all_eq_true.mp (Bool.and_eq_true_iff.mp order).2 g older
   simp [same] at outside
 
-/-- The activation, comparisons, prefix, binding and single-edit proofs
-are on main or proved above. The end take and the induction remain inputs. -/
+/-- Project the boundary witnesses using stack order and the comparison,
+prefix, binding and single-edit lemmas. The end take needs its own argument
+because the slot consumption and length write belong to one operation. -/
 theorem rowBoundaries_of_induction (induct : RowSharingInduction) (pop : RowPopShares) :
     RowBoundaryWitnesses :=
   RowEdit.boundaries induct framesDistinct rowComparisonSound rowPrefixCorrespondence
@@ -49,10 +50,10 @@ theorem RowContext.sharedAtBoundary {C P Ty : Type} [Code C P] [DecidableEq Ty]
   apply List.all_eq_true.mpr
   intro h member
   cases hv : h.invalid with
-  | some reason => simp [hv]
+  | some _ => simp
   | none =>
     obtain ⟨w, ⟨root, places, loc, holds, qual, typed⟩, below⟩ := atCut h member hv
-    simp only [hv, Option.isSome_none, Bool.false_or, root, places, qual, Bool.true_and]
+    simp only [Option.isSome_none, Bool.false_or, root, places, qual, Bool.true_and]
     exact List.any_eq_true.mpr ⟨w.loc, loc, by simp only [holds, typed, below, Bool.true_and]⟩
 
 /-- A write below a selected write cannot replace a parent used by the
@@ -99,8 +100,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     {pre post : List (Ev Ty)} {fn : Nat} {args : List (Arg Ty)} {writes : List (RPlace Ty)}
     {dest : Option String} {s : Store} {prior : List RowEvent}
 
-/-- Input for #1573. Position and shape refer to the same final store.
-The walk from address type to occupied typed position remains to be proved. -/
+/-- The address type and shape refer to the same final store. The fit
+checks every temporary with no hole for a pending destination. -/
 theorem RowContext.tailTypingInput (tails : RowTailSelections)
     (call : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (cut : d.boundary pre s prior) :
@@ -115,8 +116,8 @@ theorem RowContext.tailTypingInput (tails : RowTailSelections)
   obtain ⟨_, v, x, _, stored, held, _, _, _, typed, _⟩ := selected i name t param
   exact ⟨v, x, stored, held, typed⟩
 
-/-- Input for #1574. Pick the map before picking either argument.
-Use the actual path in the substituted row, even for a projected range. -/
+/-- Pick the map before picking either argument. Keep the resolved suffix
+of the same path used for substitution, even for a projected range. -/
 theorem RowContext.tailComparisonInput (tails : RowTailSelections) (boundaries : RowBoundaryWitnesses)
     (call : d.node.evs = pre ++ .call fn args writes dest true :: post)
     (cut : d.boundary pre s prior) :
@@ -125,6 +126,7 @@ theorem RowContext.tailComparisonInput (tails : RowTailSelections) (boundaries :
       ∃ (p : RPlace Ty) (v : Held) (x : Sel), args[i]? = some (.ref p) ∧
         d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧ v.sel? = some x ∧
         (i, e.cat, e.path.subst p) ∈ substRow d.b args 0 ∧
+        .deref ∉ (writtenSteps d.context p).2 ∧
         ∃ l ∈ resolve (d.captures pre).input p,
           RowComparison.Selected d.R.tc (d.R.val d.m d.f) s d.f.act G l x := by
   obtain ⟨G, entry⟩ := d.shares
@@ -134,7 +136,7 @@ theorem RowContext.tailComparisonInput (tails : RowTailSelections) (boundaries :
   intro i e t mem param
   obtain ⟨_, selected⟩ := tails C P Ty d pre fn args writes dest post s prior call cut
   obtain ⟨p, v, x, actual, stored, held, formed, nd, valid, _⟩ := selected i _ t param
-  refine ⟨p, v, x, actual, stored, held, substRow_mem (off := 0) actual param mem rfl, ?_⟩
+  refine ⟨p, v, x, actual, stored, held, substRow_mem (off := 0) actual param mem rfl, nd, ?_⟩
   exact RowComparison.operand (c := d.context) (p := p) good shared nd valid formed
 
 end

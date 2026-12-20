@@ -910,7 +910,7 @@ def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (report the first failing clause among its actions, what it leaves and
-the sources it forms), that it meets the step premises of
+the sources of its formations and state accesses), that it meets the step premises of
 `ReleasedExactlyOnce` (`premiseFindings`), that the strand's frames agree with the
 analysis (`FramesAgree`, `stackChecks`), that after its row's events the
 frame agrees with the state after its node, but at the place its control
@@ -942,8 +942,9 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         let reason :=
           if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
           else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
-          else if !atomicSources c m.store store f.act st0 node then s!"{here}: atomic sources"
-          else s!"{here}: what it forms"
+          else if !rowSources c L.prog val m.store (stackRootTy L.prog some st.frames) f.act before
+              ⟨st0, 0, 0, []⟩ node.evs then s!"{here}: what it forms"
+          else s!"{here}: atomic sources"
         [("realizes", reason)]
       | _, _ => [("realizes", here)]
     let transfers := ((b.nodes[j]?).map Node.transfers).getD false
