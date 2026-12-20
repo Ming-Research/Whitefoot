@@ -482,6 +482,36 @@ fn a_named_argument_reads_an_element_at_a_constant_subscript() {
     assert_eq!(verdict(&valid(" {\n    use valid(a^[0_u64]);\n  }")), Outcome::Holds);
 }
 
+/// [OP-17, DER-1, PRF-1] Only the argument's subscript compares q with
+/// 10. Its upper bound selects the division fact at j = 9. With n < 11*d
+/// the quotient can equal 10 even though the target still follows at 0.
+#[test]
+fn the_subscript_of_a_named_argument_selects_the_quotient_bound() {
+    let items = "fn inner(a: &Array<u64, 10>, n: u64, d: u64) -> r: u64 reads(a) contract {
+  requires 1_u64 <= d;
+  requires d <= 100_u64;
+  requires n < 10_u64 * d;
+  requires forall low(k in 0_u64..10_u64): a^[k] <= 10_u64;
+} {
+  let q = n / d;
+  let x = a^[0_u64];
+  invariant bounded: x <= 10_u64 {
+    use low(a^[q]);
+  }
+  return x;
+}
+";
+    let weak = verdict(&items.replace("10_u64 * d", "11_u64 * d"));
+    let failure = prf1(&weak);
+    assert_eq!(failure.step.as_deref(), Some("use low(a^[q]);"));
+    assert_eq!(failure.condition, Condition::Derivation);
+    let judgment = failure.derivation.as_ref().expect("the argument's subscript is open");
+    assert_eq!(judgment.goal, "q < a^.len");
+    assert_eq!(judgment.disposition, Disposition::Unproved);
+    assert_eq!(judgment.residual, ["q < a^.len"]);
+    assert_eq!(verdict(items), Outcome::Holds);
+}
+
 /// [MSR-3] The postcondition gives both a frame and a separate bound.
 /// Neither alone proves both members of the caller's invariant.
 #[test]
