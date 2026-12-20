@@ -1576,12 +1576,18 @@ def forwardedGroup : Program :=
        (callW (here "outer") (mainAt 343 348) [] [[.fnArg (here "outer2") 1, .name (here "I") 0]]) 340]
     (callW (here "fwdI") (mainAt 403 419) [] [tyN "B"])
 
-/-- `h<fn work>`, `k<fn work>` and `g<fn work>`, each returning `work()`, and
+/-- Only the call through `work` returns from `k` to `f` (FN-6).
+The control calls `plain` with the same signature for `k`. -/
+private def nestedK (callsWork : Bool) : DeclView :=
+  if callsWork then applyDef "k" 220
+  else returnsCall "k" [u8Formal "work"] (callW (here "plain") (mainAt 223 228)) 220
+
+/-- `h<fn work>`, `k<fn work>` and `g<fn work>`, by default returning `work()`, and
 `f<fn w>`, whose body returns `h::<fn k::<fn f::<arg>>>()`: `f` names itself
 only inside a nested function actual; `main` calls `f::<fn plain>()`. -/
-def nestedRecursion (arg : TyW) : Program :=
+def nestedRecursion (arg : TyW) (callsWork : Bool := true) : Program :=
   nestedProgram
-    [applyDef "h" 200, applyDef "k" 220, applyDef "g" 240,
+    [applyDef "h" 200, nestedK callsWork, applyDef "g" 240,
      returnsCall "f" [u8Formal "w"]
        (callW (here "h") (mainAt 263 268) [] [[.fnArg (here "k") 1, .fnArg (here "f") 1] ++ arg]) 260]
     (callW (here "f") (mainAt 403 419) [] [[.fnArg (here "plain") 0]])
@@ -1598,10 +1604,10 @@ def directRecursion : Program :=
 /-- `main` calls `f::<B>()` with `B.run = plain`. Both `f` and `g` introduce
 `interface I`, whose only parameter is the function for `run`. The body of
 `f` returns `h::<fn k::<fn f::<arg>>>()` and `g` calls `I::run()`. -/
-def nestedGroupRecursion (arg : TyW) : Program :=
+def nestedGroupRecursion (arg : TyW) (callsWork : Bool := true) : Program :=
   let run : BindEntry := { member := "run", fn := here "plain", site := mainAt 62 80 }
   nestedProgram
-    [runIface, bindingView "B" "I" [] [run] (mainAt 60 61), applyDef "h" 200, applyDef "k" 220,
+    [runIface, bindingView "B" "I" [] [run] (mainAt 60 61), applyDef "h" 200, nestedK callsWork,
      returnsCall "g" [iGroup] (callW (here "I") (mainAt 243 248) (member := some "run")) 240,
      returnsCall "f" [iGroup]
        (callW (here "h") (mainAt 263 268) [] [[.fnArg (here "k") 1, .fnArg (here "f") 1] ++ arg]) 260]
@@ -1668,6 +1674,13 @@ private def expectNestedForwarding (label : String) (p : Program) : IO Unit := d
   | _ => false
 #eval expectNestedForwarding "group" (nestedGroupRecursion (tyN "I"))
 #guard runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "B")) == .accept
+
+-- With no return from k, f → f still checks its own argument (FN-6).
+-- Forwarding succeeds, wrapping the same formal in g fails.
+#guard accepted (nestedRecursion [.fnArg (here "w") 0] false)
+#guard rejectsBy (nestedRecursion [.fnArg (here "g") 1, .fnArg (here "w") 0] false) "FN-6"
+#guard accepted (nestedGroupRecursion (tyN "I") false)
+#guard rejectsBy (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "I") false) "FN-6"
 
 -- relay and invoke forward a slot in a cycle. Only invoke calls the
 -- formal. Two unused writers can independently supply that same slot.
