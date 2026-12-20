@@ -243,6 +243,10 @@ import Whitefoot.ConcurrencyProof.JoinStart
 import Whitefoot.ConcurrencyProof.JoinPaths
 import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.JoinObjects
+import Whitefoot.ConcurrencyProof.ObjectRoots
+import Whitefoot.ConcurrencyProof.JoinObjectInputs
+import Whitefoot.ConcurrencyProof.JoinFrozen
+import Whitefoot.ConcurrencyProof.JoinWords
 import Whitefoot.ConcurrencyProof.JoinSegments
 import Whitefoot.ConcurrencyProof.JoinStorage
 import Whitefoot.ConcurrencyProof.JoinOrder
@@ -350,6 +354,7 @@ import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.ExitFacts
+import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitPending
@@ -366,6 +371,7 @@ import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
+import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
