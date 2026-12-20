@@ -285,25 +285,33 @@ fn close(mut former: Former<'_, '_>, closing: Closing) -> Result<Option<Formed>,
     let Some((mut clauses, instances)) = former.range_clauses()? else {
         return Ok(None);
     };
-    // Step 1's families are instantiated at the values the goal's literals
-    // compare too, its negation's and its own alike; the state's clauses
-    // "when G:" are rules already (`Former::fact`).
+    // Reuse the read atoms of opened definitions when substituting the
+    // written values, including reads reached through a join.
+    if !instances.is_empty() || matches!(&closing, Closing::Instance(..)) {
+        former.open_values()?;
+    }
+    // Written instances are already part of the problem when step 1
+    // selects the values for each family [DER-1, PRF-1]. A goal's
+    // literals select values too, without being assumed as facts.
+    for (clause, tuple) in &instances {
+        let rules = former.problem.instance(clause, tuple);
+        former.problem.rules.extend(rules);
+    }
     let compared = match &closing {
         Closing::Sides((negated, held)) => negated.iter().chain(held).cloned().collect(),
-        Closing::Alone | Closing::Instance(..) | Closing::Clause(_) => Vec::new(),
+        // Each alternative names a conclusion's guards and its negation.
+        // This includes an argument's own read condition [REL-4].
+        Closing::Instance(clause, tuple) => former.problem.instance_fails(clause, tuple),
+        Closing::Alone | Closing::Clause(_) => Vec::new(),
     };
     former.open_with(&compared)?;
     let over_instances = former.over_instances;
     let mut base = std::mem::take(&mut former.problem);
-    for (clause, tuple) in &instances {
-        let rules = base.instance(clause, tuple);
-        base.rules.extend(rules);
-    }
     let mut negation = base.clone();
     let negated = match &closing {
         Closing::Alone => vec![Vec::new()],
         Closing::Sides((negated, _)) => negated.clone(),
-        Closing::Instance(clause, tuple) => negation.instance_fails(clause, tuple),
+        Closing::Instance(..) => compared,
         Closing::Clause(clause) => {
             // A counterexample chooses one tuple in the ranges where the
             // guards and definedness hold and a conclusion fails [REL-4].

@@ -756,10 +756,23 @@ impl<'s, 'f> Former<'s, 'f> {
     /// `goal`'s, after every definition is added [DER-1], then step 2 for the
     /// values the instances name.
     pub(crate) fn open_with(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
-        self.walk(Opening::All)?;
+        self.open_values()?;
         self.instantiate(goal)?;
         self.walk(Opening::All)?;
         self.bypasses()
+    }
+
+    /// Open the values reached so far [DER-1]. Written instances can add
+    /// read atoms between walks. Give each its base's type and definition,
+    /// keeping atom_keys in atom order as the walk adds further values.
+    pub(crate) fn open_values(&mut self) -> Result<(), StateFailure> {
+        for kind in &self.problem.atoms[self.atom_keys.len()..] {
+            let AtomKind::Read { base, .. } = kind else {
+                return Err(StateFailure("a written instance added a non-read atom".to_owned()));
+            };
+            self.atom_keys.push(self.read_key(*base)?);
+        }
+        self.walk(Opening::All)
     }
 
     /// The type range of every atom, with no definition opened [DER-3].
@@ -786,22 +799,28 @@ impl<'s, 'f> Former<'s, 'f> {
         Ok(())
     }
 
-    /// Open the reads step 1 added, including the goal's and written
-    /// instances'. Only a base accepted by read_base can occur here.
-    /// Its type is independent of the subscripts, and at copy 0 it is
-    /// a leaf of step 2. No new round of instantiation is needed.
+    /// Only a base accepted by read_base can occur in an instance. Its
+    /// type is independent of the subscripts and at copy 0 it is a leaf
+    /// of step 2.
+    fn read_key(&self, base: u32) -> Result<Key, StateFailure> {
+        let Some(&key) = self.read_keys.get(&base) else {
+            return Err(StateFailure("an instance read has no clause base".to_owned()));
+        };
+        Ok((0, key))
+    }
+
+    /// Open the reads step 1 added after the goal and written instances.
+    /// No new round of instantiation is needed.
     pub(crate) fn open_reads(&mut self, problem: &mut Problem) -> Result<(), StateFailure> {
         std::mem::swap(&mut self.problem, problem);
         for index in self.opened..self.problem.atoms.len() {
             let AtomKind::Read { base, .. } = &self.problem.atoms[index] else {
                 continue; // An arbitrary binder in a clause goal.
             };
-            let Some(&key) = self.read_keys.get(base) else {
-                return Err(StateFailure("an instance read has no clause base".to_owned()));
-            };
+            let key = self.read_key(*base)?;
             let atom = AtomId::try_from(index).map_err(|_| StateFailure("too many atoms".to_owned()))?;
-            self.range(atom, (0, key))?;
-            self.define(atom, (0, key), true)?;
+            self.range(atom, key)?;
+            self.define(atom, key, true)?;
         }
         std::mem::swap(&mut self.problem, problem);
         Ok(())
