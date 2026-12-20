@@ -1478,7 +1478,7 @@ private theorem boundsLength (sc : NameScope) :
   · repeat' split
     all_goals rfl
 
-private theorem indexBound {xs : List String} {n : String} (mem : n ∈ xs) :
+theorem indexBound {xs : List String} {n : String} (mem : n ∈ xs) :
     xs.findIdx (· == n) < xs.length := by
   induction xs with
   | nil => cases mem

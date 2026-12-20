@@ -25,9 +25,9 @@ open Modules (Generic Site ConstW CTerm)
 /-! ## Values over literals -/
 
 private theorem inU64_ok {x : Nat} (h : x < 2 ^ 64) : inU64 (x : Int) = .ok x := by
-  have lt : (x : Int) < 2 ^ 64 := by exact_mod_cast h
-  have nonneg : (0 : Int) ≤ x := Int.ofNat_zero_le x
-  simp [inU64, lt, nonneg]
+  have small : x < 18446744073709551616 := by simpa using h
+  simp [inU64, Int.natCast_nonneg x]
+  omega
 
 private theorem inU64_nat (v : Nat) :
     (v < 2 ^ 64 ∧ inU64 (v : Int) = .ok v) ∨
@@ -35,8 +35,9 @@ private theorem inU64_nat (v : Nat) :
   by_cases h : v < 2 ^ 64
   · exact .inl ⟨h, inU64_ok h⟩
   · refine .inr ⟨h, .outside (v : Int) Ty.u64, ?_⟩
-    have out : ¬ (v : Int) < 2 ^ 64 := fun c => h (by exact_mod_cast c)
-    simp [inU64, out]
+    have big : 18446744073709551616 ≤ v := by simpa using h
+    simp [inU64]
+    omega
 
 private theorem foldOp_lt {o : String} {x y v : Nat} (h : CArg.foldOp o x y = some v) :
     v < 2 ^ 64 := by
@@ -72,15 +73,16 @@ theorem foldOp_iff (named : String → Option Int) (o : String) (x y v : Nat) :
   unfold CArg.foldOp
   rcases inU64_nat x with ⟨hx, ox⟩ | ⟨hx, ex, ox⟩
   · rcases inU64_nat y with ⟨hy, oy⟩ | ⟨hy, ey, oy⟩
-    · rw [ox, oy, if_pos ⟨hx, hy⟩]
+    · rw [ox, oy, ite_eq_left ⟨hx, hy⟩]
       simp only [Except.bind]
       cases e : CArg.evalOp o x y with
       | none => simp
       | some w =>
         simp only [Option.bind_some]
         by_cases range : 0 ≤ w ∧ w < 2 ^ 64
-        · have ok : inU64 w = .ok w.toNat := by simp [inU64, range.1, range.2]
-          rw [if_pos range, ok]
+        · have small : w < 18446744073709551616 := by simpa using range.2
+          have ok : inU64 w = .ok w.toNat := by simp [inU64, range.1, small]
+          rw [ite_eq_left range, ok]
           simp
         · obtain ⟨e', bad⟩ : ∃ e, inU64 w = .error e := by
             unfold inU64
@@ -89,11 +91,11 @@ theorem foldOp_iff (named : String → Option Int) (o : String) (x y v : Nat) :
               simp only [Bool.and_eq_true, decide_eq_true_eq] at c
               exact absurd c range
             · exact ⟨_, rfl⟩
-          rw [if_neg range, bad]
+          rw [ite_eq_right range, bad]
           simp
-    · rw [ox, oy, if_neg (fun h => hy h.2)]
+    · rw [ox, oy, ite_eq_right (fun h => hy h.2)]
       simp [Except.bind]
-  · rw [ox, if_neg (fun h => hx h.1)]
+  · rw [ox, ite_eq_right (fun h => hx h.1)]
     simp [Except.bind]
 
 /-- An operation's value reads only its operands' values. -/
@@ -204,7 +206,7 @@ private theorem evaluates {nm : String → Option Int} {ty : Ty} {b : CArg} {bit
   rcases shape with ⟨v, rfl, value⟩ | ⟨e, value⟩
   · cases fits : inRange bits signed v with
     | true =>
-      exact ⟨v, rfl, by simp [evalConstArg, value, range, fits, Except.bind], rfl⟩
+      exact ⟨v, rfl, by simp [evalConstArg, value, range, fits, Except.bind], fits⟩
     | false =>
       exact (clean (.outside v ty) (by simp [evalConstArg, value, range, fits, Except.bind])).elim
   · exact (clean e (by simp [evalConstArg, value, Except.bind])).elim
@@ -263,7 +265,7 @@ theorem elabConst_shape {sc : NameScope} {pt : Point} {site : Site} {c : ConstW}
     | none =>
       rw [left, op] at h
       cases h
-      exact .inl ⟨left, op⟩
+      exact .inl ⟨rfl, rfl⟩
     | some pair =>
       obtain ⟨o, mode, r⟩ := pair
       cases right : elabCTerm sc pt site r with
@@ -274,14 +276,14 @@ theorem elabConst_shape {sc : NameScope} {pt : Point} {site : Site} {c : ConstW}
         exact .inr ⟨o, mode, r, x, y, rfl, rfl, right, rfl⟩
 
 private theorem term_shape {sc : NameScope} {pt : Point} {site : Site} {t : CTerm} {x : CArg}
-    {σ : List CArg} {n : Nat} (h : elabCTerm sc pt site t = .ok x) (scoped : ConstScoped n x)
+    {σ : List CArg} {n : Nat} (h : elabCTerm sc pt site t = .ok x) (bounded : ConstScoped n x)
     (lits : ∀ k, k < n → ∃ v, σ[k]? = some (.lit v))
     (names : ∀ s, t = .name s → (∃ tg cls, lookup sc (constNameUse s pt site) = .ok (.target tg cls)) →
       ∃ v, constNameInt sc pt site s = some v) :
     TermShape (constNameInt sc pt site) σ x := by
   rcases elabCTerm_cases h with ⟨v, rfl⟩ | ⟨k, rfl⟩ | ⟨s, rfl, rfl, found, neg⟩
   · exact Or.inl ⟨v, rfl⟩
-  · obtain ⟨v, get⟩ := lits k scoped
+  · obtain ⟨v, get⟩ := lits k bounded
     exact Or.inl ⟨v, by simp [CArg.subst, List.getD_eq_getElem?_getD, get]⟩
   · obtain ⟨v, get⟩ := names s rfl found
     refine Or.inr ⟨s, .outside v Ty.u64, rfl, ?_⟩
@@ -298,19 +300,8 @@ private theorem ready_of_scoped {n : Nat} {σ : List CArg}
     obtain ⟨v, get⟩ := lits k h
     simp [CArg.inputsReady, get, CArg.isValue]
   | op o x y ihx ihy =>
-    rw [ConstScoped] at h
-    simp only [CArg.inputsReady, ihx h.1, ihy h.2, Bool.and_self]
-
-private theorem findIdx_bound {xs : List String} {n : String} (mem : n ∈ xs) :
-    xs.findIdx (· == n) < xs.length := by
-  induction xs with
-  | nil => cases mem
-  | cons y ys ih =>
-    rw [List.findIdx_cons, List.length_cons]
-    split
-    · exact Nat.zero_lt_succ _
-    · rename_i ne
-      exact Nat.succ_lt_succ (ih ((List.mem_cons.mp mem).resolve_left fun e => ne (beq_iff_eq.mpr e.symm)))
+    have parts : ConstScoped n x ∧ ConstScoped n y := h
+    simp only [CArg.inputsReady, ihx parts.1, ihy parts.2, Bool.and_self]
 
 /-! ## The module's reports at a written argument -/
 
@@ -342,10 +333,10 @@ private theorem reports_clean {slot : ConstSlot} {ty : Ty} (h : WrittenReports s
   · cases h
   rename_i hm
   refine ⟨fun s mem tt typed => ?_, fun arg fault elaborated closed failed => ?_⟩
-  · have none := List.findSome?_eq_none_iff.mp hm _ mem
+  · have quiet := List.findSome?_eq_none_iff.mp hm _ mem
     by_cases ht : (tt == ty) = true
     · exact ConstTyping.sameType tt ty ht
-    · simp [typed, ht] at none
+    · simp [typed, ht] at quiet
   · cases h arg fault elaborated closed failed
 
 /-! ## Written evaluation -/
@@ -353,7 +344,9 @@ private theorem reports_clean {slot : ConstSlot} {ty : Ty} (h : WrittenReports s
 theorem writtenEvaluation_of (sources : ConstApplicationSources) (names : ConstNameValues)
     {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u) (inputs : ExternalResults pr l3 p) :
     WrittenEvaluation pr l3 p := by
-  intro m hm f d hd sc ρ hlen lits quiet src σ ctx slot ty use
+  intro m hm f d hd
+  dsimp only
+  intro ρ hlen lits quiet src σ ctx slot ty use
   have applications := sources pr l3 sel p u passed
   have original := moduleReportSources pr l3 sel p u passed
   obtain ⟨srcHome, srcListed, srcEq⟩ := context_record hm hd ctx
@@ -363,18 +356,21 @@ theorem writtenEvaluation_of (sources : ConstApplicationSources) (names : ConstN
   have use' : WrittenConst (NameScope.of pr l3 p src.m src.f src.d) slot ty := by
     rw [← srcEq]
     exact use
-  obtain ⟨⟨a, elaborated, scoped⟩, home, homeUnit, file, decl, homeDecl, sourceEq⟩ :=
+  obtain ⟨⟨a, elaborated, bounded⟩, home, homeUnit, file, decl, homeDecl, sourceEq⟩ :=
     Scope.writtenConst_of lookupByRoleOnly lookupUnique constArgumentSources moduleReportSources
       passed srcHome srcListed slot ty use'
-  have scoped' : ConstScoped (Scope.ncOf src) a := scoped
+  have bounded' : ConstScoped (Scope.ncOf src) a := by
+    rw [srcEq]
+    exact bounded
   -- The module checked the argument with its receiver.
   obtain ⟨member, reports⟩ := written_reports cover facts use elaborated
   obtain ⟨typedNames, closedClean⟩ := reports_clean reports
   -- The receiver is an integer type.
   have intRecv : integerReceivers src = true := by
     obtain ⟨own, groups⟩ := inputs.receivers hm hd
-    rcases ctx with ⟨rfl, rfl⟩ | ⟨gi, g, r, index, kind, group, rfl⟩
-    · exact own
+    rcases ctx with ⟨srcIs, _⟩ | ⟨gi, g, r, index, kind, group, _⟩
+    · rw [srcIs]
+      exact own
     · exact groups g (List.mem_of_getElem? index) kind r src group
   have hint : ty.intRange?.isSome = true := by
     unfold integerReceivers at intRecv
@@ -386,63 +382,67 @@ theorem writtenEvaluation_of (sources : ConstApplicationSources) (names : ConstN
       (∃ tg cls, lookup slot.source (constNameUse s slot.point slot.sites.argument) =
         .ok (.target tg cls)) →
       ∃ v, constNameInt slot.source slot.point slot.sites.argument s = some v := by
-    intro s mem ⟨tg, cls, found⟩
+    rintro s mem ⟨tg, cls, found⟩
     have typed := typedNames s mem
     rw [sourceEq] at found typed ⊢
     exact names pr l3 sel p u passed home homeUnit file decl homeDecl s slot.point
       slot.sites.argument tg cls ty found hint typed
   -- Every parameter of the source has a literal value.
   have sigma : ∀ k, k < Scope.ncOf src → ∃ v, σ[k]? = some (.lit v) := by
-    rcases ctx with ⟨rfl, rfl⟩ | ⟨gi, g, r, index, kind, group, rfl⟩
+    rcases ctx with ⟨srcIs, sigmaIs⟩ | ⟨gi, g, r, index, kind, group, sigmaIs⟩
     · intro k hk
+      rw [srcIs] at hk
       have bound : k < ρ.length := by
         rw [hlen]
         exact hk
       obtain ⟨v, eq⟩ := lits _ (List.getElem_mem bound)
-      exact ⟨v, by rw [List.getElem?_eq_getElem bound, eq]⟩
+      refine ⟨v, ?_⟩
+      rw [sigmaIs, List.getElem?_eq_getElem bound, eq]
     · intro k hk
       have hg := List.mem_of_getElem? index
       have count := Scope.introducedConstCount moduleReportSources passed hm hd hg group
       have binders : constBinders [g] = g.binders.filter (!Modules.isTypeId ·) := by
         simp [constBinders, kind]
       rw [count, ← binders] at hk
-      rw [constants_forwards sc gi g kind, List.map_map]
       obtain ⟨b, hb⟩ : ∃ b, (constBinders [g])[k]? = some b :=
         ⟨_, List.getElem?_eq_getElem hk⟩
-      have inG : b ∈ constBinders sc.d.header.generics := by
+      have inG : b ∈ constBinders (NameScope.of pr l3 p m f d).d.header.generics := by
         have mem := List.mem_of_getElem? hb
         unfold constBinders at mem ⊢
         obtain ⟨g', hg', inner⟩ := List.mem_flatMap.mp mem
         rw [List.mem_singleton.mp hg'] at inner
         exact List.mem_flatMap.mpr ⟨g, hg, inner⟩
-      have idx : constParamIndex sc.d b < ρ.length := by
+      have idx : constParamIndex (NameScope.of pr l3 p m f d).d b < ρ.length := by
         rw [hlen]
-        exact findIdx_bound inG
+        exact Scope.indexBound inG
       obtain ⟨v, eq⟩ := lits _ (List.getElem_mem idx)
       refine ⟨v, ?_⟩
-      simp [List.getElem?_map, hb, CArg.subst, List.getD_eq_getElem?_getD,
-        List.getElem?_eq_getElem idx, eq]
+      rw [sigmaIs, constants_forwards _ gi g kind, List.map_map, List.getElem?_map, hb]
+      show some (CArg.subst ρ (CArg.param (constParamIndex (NameScope.of pr l3 p m f d).d b))) =
+        some (CArg.lit v)
+      rw [CArg.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem idx, eq]
+      try rfl
   -- The substituted argument is a literal or a fault.
   have shape : Shape (constNameInt slot.source slot.point slot.sites.argument) (a.subst σ) := by
     rcases elabConst_shape elaborated with ⟨left, _⟩ | ⟨o, mode, r, x, y, op, left, right, rfl⟩
-    · refine single_shape (term_shape left scoped' sigma fun s eq found => ?_)
-      exact valued s (by rw [← eq]; exact List.mem_cons_self) found
-    · have parts : ConstScoped (Scope.ncOf src) x ∧ ConstScoped (Scope.ncOf src) y := scoped'
+    · refine single_shape (term_shape left bounded' sigma fun s eq found => ?_)
+      exact valued s (by rw [← eq]; exact List.mem_cons.mpr (.inl rfl)) found
+    · have parts : ConstScoped (Scope.ncOf src) x ∧ ConstScoped (Scope.ncOf src) y := bounded'
       refine op_shape (term_shape left parts.1 sigma fun s eq found => ?_)
         (term_shape right parts.2 sigma fun s eq found => ?_)
-      · exact valued s (by rw [← eq]; exact List.mem_cons_self) found
+      · exact valued s (by rw [← eq]; exact List.mem_cons.mpr (.inl rfl)) found
       · exact valued s (by rw [op, ← eq]; simp) found
   -- No check reports a fault.
   have clean : ∀ e, evalConstArg (some ty) (constNameInt slot.source slot.point slot.sites.argument)
       (a.subst σ) ≠ some (.error e) := by
     intro e failed
     cases closed : a.closed
-    · have ready : ConstInputs σ a := (inputsReady_iff σ a).mp (ready_of_scoped sigma scoped')
+    · have ready : ConstInputs σ a := (inputsReady_iff σ a).mp (ready_of_scoped sigma bounded')
       have fails : Fails σ slot ty (condRej "CONST-1" 4
           (slot.sites.instanceSite.getD slot.sites.argument) (slot.value.spelling :: e.payload)) :=
         ⟨a, e, elaborated, closed, ready, failed, rfl⟩
       have question := (local_failure cover facts σ _).mpr ⟨slot, ty, use, fails⟩
-      have bad := (constQuestions_mem sc ρ _).mpr ⟨src, σ, ctx, question⟩
+      have bad := (constQuestions_mem (NameScope.of pr l3 p m f d) ρ _).mpr ⟨src, σ, ctx, question⟩
       rw [quiet] at bad
       cases bad
     · have same : evalConstArg (some ty) (constNameInt slot.source slot.point slot.sites.argument)
