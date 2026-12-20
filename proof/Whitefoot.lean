@@ -536,6 +536,7 @@ import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.TypingPrefix
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.Constants
+import Whitefoot.TypeProof.ReadCongruence
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
@@ -560,6 +561,8 @@ import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.Interfaces
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
+import Whitefoot.TypeProof.ModuleInputView
+import Whitefoot.TypeProof.ModuleLookups
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
