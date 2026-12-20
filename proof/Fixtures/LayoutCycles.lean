@@ -202,7 +202,7 @@ private def checkGrowthOwner (p : Program) : IO Unit := do
   let faults := p.unitModules.flatMap fun m =>
     (moduleStaged fixtureParams l3Fixture p m).filterMap fun (stage, r) =>
       if r.rule == "FN-6" then some (m, stage, r) else none
-  let [(m, .semantic, r)] := faults
+  let [(m, Modules.Stage.semantic, r)] := faults
     | throw (IO.userError s!"expected one semantic FN-6 report for Grow.more, got {repr faults}")
   unless m == rootMod && r.site == signAt 13 39 && r.repair.isSome &&
       r.payload == [growId.text, growId.text, (growTy (.param 0)).text] do
