@@ -11,7 +11,7 @@ declaration, and a found type name's identity is in `key`. -/
 
 namespace Kernel.L3.ModuleInput
 
-open Modules (ModId FileId DeclView DeclRef Domain Target)
+open Modules (ModId FileId DeclView DeclRef Domain)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
@@ -35,15 +35,15 @@ theorem seen_lookupIn {n : ModId} {f : FileId} {k : ModId} {name : String} {dom 
     (h : Modules.lookupIn p n f k name dom = some d) :
     Seen p n f k d ∧ d.name = name ∧ d.kind.domain = dom := by
   simp only [Modules.lookupIn] at h
-  have test := Bool.and_eq_true_iff.mp (List.find?_some h)
+  have test := List.find?_some h
+  simp only [Bool.and_eq_true] at test
   have mem := List.mem_of_find?_eq_some h
   refine ⟨?_, eq_of_beq test.1, domain_eq test.2⟩
-  by_cases e : k = n
-  · subst e
-    simp only [beq_self_eq_true, ↓reduceIte] at mem
-    exact .inl ⟨rfl, mem⟩
-  · have ne : (k == n) = false := beq_eq_false_iff_ne.mpr e
-    simp only [ne, Bool.false_eq_true, ↓reduceIte] at mem
+  split at mem
+  · rename_i he
+    exact .inl ⟨eq_of_beq he, mem⟩
+  · rename_i ne
+    have e : k ≠ n := fun e => ne (by rw [e]; simp)
     exact .inr ⟨e, reg e, mem⟩
 
 theorem aliasDecl_lookupIn {n : ModId} {f : FileId} {k : ModId} {name : String}
@@ -96,11 +96,11 @@ theorem alias_variant {n : ModId} {f : FileId} {a : Modules.AliasView} {k : ModI
   all_goals exact hit
 
 /-- The facts a resolution gives of a found declaration or variant. -/
-def Located (p : Modules.Program) (n : ModId) (f : FileId) (md : Domain) (t : Target) : Prop :=
+def Located (p : Modules.Program) (n : ModId) (f : FileId) (md : Domain) (t : Modules.Target) : Prop :=
   ∀ k name d, (t = .decl (.decl k name) d ∨ ∃ v, t = .variant (.decl k name) d v) →
     Seen p n f k d ∧ d.name = name ∧ (d.kind.domain = md ∨ d.kind.domain = .typeName)
 
-theorem name_located {n : ModId} {f : FileId} {md : Domain} {s : String} {t : Target}
+theorem name_located {n : ModId} {f : FileId} {md : Domain} {s : String} {t : Modules.Target}
     (h : Modules.resolveName pr p n f md s = some t) : Located p n f md t := by
   intro k name d ht
   rcases ht with rfl | ⟨v, rfl⟩
@@ -119,7 +119,8 @@ theorem name_located {n : ModId} {f : FileId} {md : Domain} {s : String} {t : Ta
     · split at h
       · rename_i d0 hd0
         cases h
-        have test := Bool.and_eq_true_iff.mp (List.find?_some hd0)
+        have test := List.find?_some hd0
+        simp only [Bool.and_eq_true] at test
         exact ⟨.inl ⟨rfl, List.mem_of_find?_eq_some hd0⟩, eq_of_beq test.1, .inl (domain_eq test.2)⟩
       · split at h <;> cases h
   · unfold Modules.resolveName at h
@@ -144,7 +145,7 @@ theorem prefix_registered {n : ModId} {f : FileId} {root : Modules.Root} {comps 
   all_goals cases h
   all_goals assumption
 
-theorem path_located {n : ModId} {f : FileId} {md : Domain} {q : Modules.Path} {t : Target}
+theorem path_located {n : ModId} {f : FileId} {md : Domain} {q : Modules.Path} {t : Modules.Target}
     (h : Modules.resolvePath pr p n f md q = some t) : Located p n f md t := by
   unfold Modules.resolvePath at h
   split at h
@@ -160,7 +161,7 @@ theorem path_located {n : ModId} {f : FileId} {md : Domain} {q : Modules.Path} {
       exact ⟨seen, named, .inl dom⟩
     · cases he
 
-theorem lookup_located {sc : NameScope} {u : NameUse} {t : Target} {c : DeclClass}
+theorem lookup_located {sc : NameScope} {u : NameUse} {t : Modules.Target} {c : DeclClass}
     (h : lookup sc u = .ok (.target t c)) {k : ModId} {name : String} {d : DeclView}
     (ht : t = .decl (.decl k name) d ∨ ∃ v, t = .variant (.decl k name) d v) :
     ∃ md ∈ u.domain.moduleDomains, Seen sc.p sc.m sc.f k d ∧ d.name = name ∧
@@ -227,7 +228,7 @@ theorem interface_recorded (S : SourceFormat p) {k : ModId} {d : DeclView}
 target module, or one a requested module's interface declares. -/
 theorem found_retained {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {u : NameUse}
-    (cov : SourceRecord.roleCovered f (p.view f) u = true) {t : Target} {c : DeclClass}
+    (cov : SourceRecord.roleCovered f (p.view f) u = true) {t : Modules.Target} {c : DeclClass}
     {k : ModId} {name : String} {d' : DeclView}
     (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target t c))
     (ht : t = .decl (.decl k name) d' ∨ ∃ v, t = .variant (.decl k name) d' v) :
@@ -283,7 +284,7 @@ identity in `key`. -/
 theorem found_key {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {u : NameUse}
     (cov : SourceRecord.roleCovered f (p.view f) u = true)
-    (dom : u.domain.moduleDomains = [.typeName]) {t : Target} {c : DeclClass} {r : DeclRef}
+    (dom : u.domain.moduleDomains = [.typeName]) {t : Modules.Target} {c : DeclClass} {r : DeclRef}
     {d' : DeclView} (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target t c))
     (ht : t = .decl r d' ∨ ∃ v, t = .variant r d' v) :
     key p m (DeclId.ofRef p.stdRoot r) := by
