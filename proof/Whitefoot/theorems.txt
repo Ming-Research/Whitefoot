@@ -152,7 +152,7 @@ EqValueIsIdentity L3 open
 PlacementHoldsInInstances L3 open
 CeilingWellFormed L3 open
 AllocSizeTotal L3 open
-ConstEvalTyped L3 open
+ConstEvalTyped L3 proved constEvalTyped
 ReleaseCellCovers L3 open
 CopyDecides L3 open
 DropDecides L3 open
@@ -197,6 +197,8 @@ ArgumentEncoding L3 open
 ExpandedArguments L3 open
 HeapProjection L3 proved heapProjection
 SummaryFixedPoint L3 open
+# TypeProof/Constants.lean proves interfaceConstantsTyped_of from expansion,
+# lookup and module verdicts. The composition supplies these premises.
 InterfaceConstantsTyped L3 open
 ConstReadback L3 proved constReadback
 ConstArgumentSources L3 proved constArgumentSources
