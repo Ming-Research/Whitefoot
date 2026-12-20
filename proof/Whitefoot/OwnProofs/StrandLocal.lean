@@ -847,12 +847,16 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
         subst hs
         exact ⟨ho, fun _ => rfl⟩
       | some held =>
+        have hpath : ∀ ts, held.targets = some ts → path = [] := by
+          intro ts ht
+          cases path with
+          | nil => rfl
+          | cons x xs =>
+            obtain ⟨v, rfl⟩ := ov_get_deep (q := ⟨r, x :: xs⟩) (by simp) hg
+            cases ht
         have bindingOf : ∀ ts, held.targets = some ts → Z r := by
           intro ts ht
-          have hp : path = [] := by
-            by_contra hne
-            obtain ⟨v, rfl⟩ := ov_get_deep (q := ⟨r, path⟩) hne hg
-            cases ht
+          have hp := hpath ts ht
           subst hp
           have hr : s.root? r = some held := hg
           obtain ⟨a, n, rfl⟩ := hf.refs r held ts hr ht
@@ -868,25 +872,17 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
           simp only [selStep, hg, Option.some.injEq] at hs
           subst hs
           have hz := bindingOf [p] rfl
-          have hr : s.root? r = some (.ref p) := by
-            have hp : path = [] := by
-              by_contra hne
-              obtain ⟨v, hv⟩ := ov_get_deep (q := ⟨r, path⟩) hne hg
-              cases hv
-            subst hp
-            exact hg
+          have hp := hpath [p] rfl
+          subst hp
+          have hr : s.root? r = some (.ref p) := hg
           exact ⟨⟨hf.closed r _ hz hr, trivial⟩, fun hn => absurd hz hn⟩
         | range b es =>
           simp only [selStep, hg, Option.some.injEq] at hs
           subst hs
           have hz := bindingOf es rfl
-          have hr : s.root? r = some (.range b es) := by
-            have hp : path = [] := by
-              by_contra hne
-              obtain ⟨v, hv⟩ := ov_get_deep (q := ⟨r, path⟩) hne hg
-              cases hv
-            subst hp
-            exact hg
+          have hp := hpath es rfl
+          subst hp
+          have hr : s.root? r = some (.range b es) := hg
           exact ⟨⟨hf.closed r _ hz hr, hf.ranges r b es hr⟩, fun hn => absurd hz hn⟩
   · cases sel with
     | one q =>
@@ -975,8 +971,7 @@ theorem selWalk_good (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty
     cases init with
     | none => cases hw
     | some i0 =>
-      have e : some i0 = some fin := hw
-      cases e
+      obtain rfl : i0 = fin := Option.some.inj hw
       refine ⟨⟨i0, rfl, hz⟩, fun n => ⟨i0, ?_, hz, ?_⟩⟩
       · rw [List.take_nil]
         rfl
@@ -1001,10 +996,11 @@ theorem selWalk_good (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty
         obtain ⟨⟨j1, hj1, hz1⟩, hpre⟩ := ih (some i1) hok1 fin hw hz
         obtain rfl : i1 = j1 := Option.some.inj hj1
         have hz0 : Z (selRoot i0) := by
-          by_contra hn
-          have e := (selStep_ok hf i0 a hi hst).2 hn
-          rw [e] at hz1
-          exact hn hz1
+          by_cases hz0 : Z (selRoot i0)
+          · exact hz0
+          · have e := (selStep_ok hf i0 a hi hst).2 hz0
+            rw [e] at hz1
+            exact absurd hz1 hz0
         have hsame : selStep tc val s' i0 a = some i1 := by
           rw [selStep_same h i0 a hz0]
           exact hst
@@ -1021,6 +1017,12 @@ theorem selWalk_good (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty
           · rw [List.take_succ_cons, selWalk_cons]
             simp only [Option.bind_some, hsame]
             exact h3
+
+theorem rootSel_state (st : Store) (act : ActId) (x : String) :
+    rootSel st act (.state x) =
+      (match st.root? (.binding act x) with
+       | some (.ref ⟨.state o, []⟩) => some (Sel.one ⟨.state o, []⟩)
+       | _ => none) := rfl
 
 theorem rootSel_same (h : SameOn Z s s') {act : ActId} (hact : ∀ n, Z (.binding act n)) (r : SRoot) :
     rootSel s' act r = rootSel s act r := by
@@ -1050,9 +1052,9 @@ theorem rootSel_ok (hf : WalkFacts Z s) {act : ActId} (hact : ∀ n, Z (.binding
       | ref p => exact ⟨hc, trivial⟩
       | range b es => exact ⟨hc, hf.ranges _ b es hr⟩
   | state x =>
-    unfold rootSel
+    rw [rootSel_state]
     split
-    · exact ⟨Or.inr (NB.state _), trivial⟩
+    · exact SelOk.mk (Or.inr (NB.state _)) trivial
     · exact trivial
 
 theorem concretize_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} {act : ActId}
@@ -1195,7 +1197,7 @@ theorem matchesCapture_z {walk : Sel} {steps : List (StepR Ty)} {ts : List Place
     exact hts q (by rw [hm.1]; exact List.mem_singleton_self q)
   | elems b es =>
     simp only [Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at hm
-    exact hb b hm.2.symm
+    exact hb b hm.2
 
 theorem held_ne {held : Held} {ts : List Place} (ht : held.targets = some ts) :
     ts ≠ [] ∨ held.base ≠ none := by
@@ -1213,7 +1215,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
     ∃ fin, concretize tc val s act l.known = some fin ∧ Z (selRoot fin) := by
   cases l with
   | path p =>
-    unfold locSelects at hl
+    simp only [locSelects] at hl
     cases hc : concretize tc val s act p with
     | none => simp [hc] at hl
     | some walk =>
