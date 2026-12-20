@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.OccupiedSlots
 import Whitefoot.OwnProofs.Resolution
 import Fixtures.OwnershipCases
 import Whitefoot.OwnProofs.RowEditShares
+import Fixtures.OwnershipAtomic
 
 /-!
 # Instances the statements of part L4 did not hold of as first written
@@ -2193,6 +2194,226 @@ def walkOnShell : Lowered :=
   ["function 0 node 3"]
 #guard ((checkRun walkOnShell).of "RowsKeepHandles").isEmpty
 
+/-! ### A pending release inside an atomic statement
+
+The statement holds one handle of the object [EXEC-2]. Moving the original
+handle into `r` and taking the box leaves just that handle in the sibling
+field. The exit releases the field before the remaining owner. Compare the
+derived walk with the same change of walk as in `walkOnShell` at node 3.
+The latter also ends the statement's handle when it reaches the empty owner.
+The binding `v` still names the state at the entry to node 4 [SHARE-2].
+`RealizesProgram` requires that the object a strand's atomic statement
+holds or has begun on lives at every machine (`StatementObjectsLive`), which
+this lowering and `twice` below break at the end of life, before the
+statement completes. The step after the state release does not realize its
+node either, as the statement's state is gone at its row's end
+(`openStateFit`). -/
+
+private def atomicShell : Lowered := { prog := [{
+  locals := [("h", "Shared", .own), ("v", "u64", .ref), ("r", "BoxHandle", .own),
+    ("taken", "Box<u64>", .own)],
+  nodes := [
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+    nd [.atomicBegin "v" (B "h") []] [2],
+    nd [.init "r" (.agg false 0 [lit (boxed (u 1)), mv (B "h")])] [3],
+    nd [.init "taken" (.leaf (mv (at_ "r" [.field 0]))), .scopeExit []] [4],
+    nd [.atomicEnd "v"] [5],
+    nd [.scopeExit [["v"]]] [6],
+    nd [.scopeExit [["h", "r", "taken"]]] [7],
+    nd [retStatus 0] []] }] }
+
+private def earlyEnd : Lowered := { atomicShell with patch := walkOnShell.patch }
+
+-- Follow the exit, both releases and the end of life.
+-- Check the source of the state release with the empty target map (only
+-- an exact path), then take that single pending step [REF-2]. Neither
+-- machine checked begins a statement, so the checks read no creation.
+private def stateRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool × Bool) := do
+  let start := (checkRunUntil L (· == (0, j))).machine
+  let exit ← stepBy L {} start []
+  let first ← stepBy L {} exit []
+  let second ← stepBy L {} first []
+  let m ← stepBy L {} second []
+  let someBody ← L.prog[0]?
+  let a ← ((analyzeBody cells (L.pr 0) someBody).pass.ins[j + 1]?).bind id
+  let [st] := m.strands | none
+  let [f] := st.frames | none
+  let [.release p _] := st.pending | none
+  guard (m.record && m.ended.isNone && st.id == [] && st.holding == [([], 0)] &&
+    f.point == (0, j + 1) && p == ⟨.state ([], 0), []⟩ &&
+    a.holders.any fun h => h.name == "v" && h.invalid.isNone)
+  let r := Root.binding f.act "v"
+  guard (m.store.root? r == some (.ref p) && refValid m.trace r)
+  let rt := stackRootTy L.prog some st.frames m.store
+  let shared := targetsShared cells (valOf [] f.act) m.store rt someBody f.act (fun _ => none) a
+  let m' ← stepBy L {} m []
+  guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
+  return ((machineChecks cells L [] m []).isEmpty, shared, refValid m'.trace r,
+    ((machineChecks cells L [] m' []).filter (·.1 == "FrameAgrees")).isEmpty)
+
+#guard premisesHold atomicShell && stepPremisesHold atomicShell
+#guard (checkRun atomicShell).exit == some 0 && (checkRun atomicShell).findings.isEmpty
+#guard premisesHold earlyEnd
+-- The step after the state release is the only one that does not realize
+-- its node: the open statement's state is gone at the end of its row
+-- (`openStateFit`).
+#eval expectEq "earlyEnd's unrealized step" ((checkRun earlyEnd).of "realizes")
+  ["function 0 node 4: open state"]
+#guard ((checkRun earlyEnd).of "RowsKeepHandles").isEmpty
+#eval expectEq "earlyEnd's walk mismatch" ((checkRun earlyEnd).of "ExitsWalkTheirType")
+  ["function 0 node 3"]
+#eval expectEq "agreement, sharing, then validity and agreement after release" (stateRelease earlyEnd 3)
+  (some (true, true, false, false))
+
+namespace OwedExamples
+
+-- Both handles are released with the exact derived walk. Change just
+-- which object's handle moving k writes into u.
+private def two : Lowered := { prog := [{
+  locals := [("h", "Shared", .own), ("k", "Shared", .own), ("v", "u64", .ref), ("u", "Shared", .own)],
+  nodes := [
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+    nd [.share "k" (.leaf (lit (u 1))) "u64"] [2],
+    nd [.atomicBegin "v" (B "h") []] [3],
+    nd [.init "u" (.leaf (mv (B "k")))] [4],
+    nd [.scopeExit [["h", "k", "u"]]] [5],
+    nd [.atomicEnd "v"] [6],
+    nd [.scopeExit [["v"]]] [7],
+    nd [retStatus 0] []] }] }
+
+private def twice : Lowered := { two with
+  patch := [((0, 3), patchRow (fun _ _ => .owned (.handle ([], 0))) id)] }
+
+#guard premisesHold two && stepPremisesHold two
+#guard (checkRun two).exit == some 0 && (checkRun two).findings.isEmpty
+#guard premisesHold twice
+#eval expectEq "twice's unrealized step" ((checkRun twice).of "realizes")
+  ["function 0 node 5: open state"]
+#guard ((checkRun twice).of "ExitsWalkTheirType").isEmpty
+#eval expectEq "only the move writes the wrong handle" ((checkRun twice).of "RowsKeepHandles")
+  ["function 0 node 3"]
+
+#eval expectEq "unchanged walks, only the row differs" (stateRelease twice 4) (some (true, true, false, false))
+
+/-! ### A state release after which no row runs
+
+`earlyEnd` and `twice` fail realization at the row after the state release,
+which checks the open statement's state at its end (`openStateFit`). In
+`thrice` two moves write the handle of `h`'s object, so the exit ends that
+object's handles three times. The second end is the last. The object's end of
+life and its state's release come before the third end [EXEC-2], whose release
+is stuck. No row runs once the state is gone, and the pending state release
+still ends agreement. `three` is the control. -/
+
+private def three : Lowered := { prog := [{
+  locals := [("h", "Shared", .own), ("k", "Shared", .own), ("n", "Shared", .own), ("v", "u64", .ref),
+    ("u", "Shared", .own), ("w", "Shared", .own)],
+  nodes := [
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+    nd [.share "k" (.leaf (lit (u 1))) "u64"] [2],
+    nd [.share "n" (.leaf (lit (u 2))) "u64"] [3],
+    nd [.atomicBegin "v" (B "h") []] [4],
+    nd [.init "u" (.leaf (mv (B "k")))] [5],
+    nd [.init "w" (.leaf (mv (B "n")))] [6],
+    nd [.scopeExit [["h", "k", "n", "u", "w"]]] [7],
+    nd [.atomicEnd "v"] [8],
+    nd [.scopeExit [["v"]]] [9],
+    nd [retStatus 0] []] }] }
+
+private def thrice : Lowered := { three with
+  patch := [((0, 4), patchRow (fun _ _ => .owned (.handle ([], 0))) id),
+    ((0, 5), patchRow (fun _ _ => .owned (.handle ([], 0))) id)] }
+
+/-- The first machine from `m`, within `n` steps of its one strand, whose
+strand owes the release of an object's state next. -/
+private def toStateRelease (L : Lowered) : Nat → Machine Pt → Option (Machine Pt)
+  | 0, _ => none
+  | n + 1, m =>
+    match m.strands with
+    | [st] =>
+      match st.pending with
+      | .release ⟨.state _, []⟩ _ :: _ => some m
+      | _ => (stepBy L {} m []).bind (toStateRelease L n)
+    | _ => none
+
+-- As `stateRelease`, from the machine whose next step releases the state;
+-- last, whether the strand still owes a step after that release and that
+-- step is stuck.
+private def stuckRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool × Bool × Bool) := do
+  let start := (checkRunUntil L (· == (0, j))).machine
+  let m ← (stepBy L {} start []).bind (toStateRelease L 8)
+  let someBody ← L.prog[0]?
+  let a ← ((analyzeBody cells (L.pr 0) someBody).pass.ins[j + 1]?).bind id
+  let [st] := m.strands | none
+  let [f] := st.frames | none
+  let .release p _ :: _ := st.pending | none
+  guard (m.record && m.ended.isNone && st.id == [] && st.holding == [([], 0)] &&
+    f.point == (0, j + 1) && p == ⟨.state ([], 0), []⟩ &&
+    a.holders.any fun h => h.name == "v" && h.invalid.isNone)
+  let r := Root.binding f.act "v"
+  guard (m.store.root? r == some (.ref p) && refValid m.trace r)
+  let rt := stackRootTy L.prog some st.frames m.store
+  let shared := targetsShared cells (valOf [] f.act) m.store rt someBody f.act (fun _ => none) a
+  let m' ← stepBy L {} m []
+  guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
+  let [st'] := m'.strands | none
+  let stuck := match stepStrand L {} m' [] with
+    | .stop (.stuck _) => true
+    | _ => false
+  return ((machineChecks cells L [] m []).isEmpty, shared, refValid m'.trace r,
+    ((machineChecks cells L [] m' []).filter (·.1.startsWith "FrameAgrees")).isEmpty,
+    !st'.pending.isEmpty && stuck)
+
+#guard premisesHold three && stepPremisesHold three
+#eval expectEq "three's run" ((checkRun three).exit, (checkRun three).findings.map fun (k, w) => k ++ ": " ++ w)
+  (some 0, ([] : List String))
+#eval expectEq "thrice's premises and stop" [premisesHold thrice, (checkRun thrice).stuck thrice] [true, true]
+#eval expectEq "thrice's unrealized steps" ((checkRun thrice).of "realizes") []
+#eval expectEq "the moves write the wrong handle" ((checkRun thrice).of "RowsKeepHandles")
+  ["function 0 node 4", "function 0 node 5"]
+#eval expectEq "agreement, sharing, then validity, agreement and a stuck owed step after release"
+  (stuckRelease thrice 6) (some (true, true, false, false, true))
+
+/-- The walk of every interleaving of `L` under the empty environment, with
+`test` at each machine and no test at an end; false also where an
+interleaving takes 40 steps. -/
+private def walkTesting (test : Machine Pt → Bool) (L : Lowered) : Bool :=
+  walk L ({} : Env).unordered test (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
+
+-- With no test every walk is true, so 40 steps bound each execution.
+#eval expectEq "every walk ends within its bound"
+  ([atomicShell, earlyEnd, two, twice, three, thrice, atomicG].map (walkTesting fun _ => true))
+  [true, true, true, true, true, true, true]
+
+-- The liveness premise is false of the three faulty lowerings and true of
+-- the three controls and of `atomicG`, whose completion ends the statement's
+-- last handle, ended machines included.
+#eval expectEq "the objects of unfinished statements live"
+  ([atomicShell, earlyEnd, two, twice, three, thrice, atomicG].map (walkTesting statementObjectsLiveB))
+  [true, false, true, false, true, false, true]
+
+/-- Along the steps `stateRelease` takes from node `j` (the exit, both
+releases and the end of life), the liveness test at each machine, and
+whether after the end of life the strand still holds the object, which lived
+before that step and no longer lives. -/
+private def liveAlong (L : Lowered) (j : Nat) : Option (List Bool × Bool) := do
+  let start := (checkRunUntil L (· == (0, j))).machine
+  let exit ← stepBy L {} start []
+  let first ← stepBy L {} exit []
+  let second ← stepBy L {} first []
+  let dead ← stepBy L {} second []
+  let [st] := dead.strands | none
+  let o : ObjId := ([], 0)
+  let before ← second.obj? o
+  let after ← dead.obj? o
+  return ([start, exit, first, second, dead].map statementObjectsLiveB,
+    st.holding == [o] && before.live && !after.live)
+
+#eval expectEq "live up to the end of life, held after it"
+  [liveAlong earlyEnd 3, liveAlong twice 4] (List.replicate 2 (some ([true, true, true, true, false], true)))
+
+end OwedExamples
+
 /-! ## Owners a graph's scopes lose
 
 `ReleasedExactlyOnce` with its premises. The judgment agrees liveness at a
@@ -2781,11 +3002,10 @@ def transferCover : Lowered :=
 
 `RowOwnersLive`. `transferCover`'s selection in a node of
 its own, which a scope exit ends: the covered box is in a temporary no release
-of the node names. A selection names a variant its operand's type has
-(`evTyped`), so the program's events are not typed (`callsTyped`), and its
-covered temporary has no field type, so its node is not formed
-(`temporariesTyped`); "Release work after a row" and "Block D's part 4 on
-main's realization (#921)" below read its row. -/
+of the node names. The program's events are not typed (`callsTyped`):
+event typing requires a variant of the operand's type with the covered
+field (`armFieldsTyped`). "The owners after a selection that consumes a
+struct" below reads its row. -/
 
 def structArm : Lowered :=
   { prog := [{
@@ -5133,9 +5353,11 @@ wrong arm through a reference. The four programs here are the others that
 form a reference: after an end take in one node, a binding (`bindAfterPop`)
 and a reference argument (`callAfterPop`); a subscript below a loop head's
 cover (`indexThroughCover`); and a formation at an entry target whose variant
-the row changed (`directEntryTarget`). Each meets the judged premises, and the
-step whose event forms the reference does not realize its node; with the
-subscript in bounds the same program realizes every step. The two instances
+the row changed (`directEntryTarget`). Each met the judged premises, and the
+step whose event forms the reference does not realize its node. The two
+after an end take no longer meet them: the take writes the length that the
+row's entry fact describes, so the subscript is rejected [OP-4], in bounds or
+not. With the subscript in bounds the other two realize every step. The two instances
 after them, `structArm` and `writeAroundPrepare`, after whose rows a statement
 of part 4 is false, each miss a premise: the typing of an owned selection, and
 the node's form after a self-tail call or what a step leaves prepared for one.
@@ -5213,11 +5435,15 @@ def directEntryTarget : Lowered :=
 #eval expectEq "part 4's instances on main: the judged premises and the first unrealized step"
   ([bindAfterPop 1, callAfterPop 1, indexThroughCover 3, directEntryTarget].map fun L =>
     (judgedPremisesHold L, firstUnrealized L))
-  [(true, some "function 0 node 1: what it leaves"), (true, some "function 0 node 1: what it leaves"),
+  [(false, some "function 0 node 1: what it leaves"), (false, some "function 0 node 1: what it leaves"),
    (true, some "function 0 node 4: what it leaves"), (true, some "function 1 node 1: what it forms")]
 #eval expectEq "the same programs with the subscript in bounds: the first unrealized step and the findings"
   ([bindAfterPop 0, callAfterPop 0, indexThroughCover 0].map fun L => (firstUnrealized L, (checkRun L).findings))
-  [(none, []), (none, []), (none, [])]
+  [(some "function 0 node 1: what it leaves", [("realizes", "function 0 node 1: what it leaves")]),
+   (none, []), (none, [])]
+#eval expectEq "an end take writes the length its subscript is asked of, whatever the subscript"
+  ([bindAfterPop 0, bindAfterPop 1, callAfterPop 0, callAfterPop 1, indexThroughCover 0].map rejectionsOf)
+  [["OP-4 at node 1"], ["OP-4 at node 1"], ["OP-4 at node 1"], ["OP-4 at node 1"], []]
 
 /-! ### Last bindings in one node
 
@@ -5225,8 +5451,9 @@ def directEntryTarget : Lowered :=
 the store right after it. A binding, an end take and a rebinding of the same
 variable (`rebindAroundPop`), and a formation through a variable the node
 has just rebound (`formThroughRebound`). With the formation's place present
-each realizes every step with no finding; without it the step does not
-realize its node. -/
+the formation through a rebound variable realizes every step with no finding;
+without it the step does not realize its node. A formation after the end take
+is rejected [OP-4]: the take wrote the length the entry fact describes. -/
 
 /-- `r = &s[first]`, an end take, then `r = &s[second]`, in one node. -/
 def rebindAroundPop (first second : Nat) : Lowered :=
@@ -5269,7 +5496,8 @@ def bindingStatus (L : Lowered) : Bool × Option String × List Finding × List 
 
 #eval expectEq "last bindings in one node on main's realization"
   ([rebindAroundPop 1 0, rebindAroundPop 0 1, formThroughRebound 0, formThroughRebound 3].map bindingStatus)
-  [(true, none, [], []), (true, some "function 0 node 1: what it leaves", [], ["function 0 node 1"]),
+  [(false, some "function 0 node 1: what it leaves", [], []),
+   (false, some "function 0 node 1: what it leaves", [], []),
    (true, none, [], []), (true, some "function 0 node 2: what it leaves", [], ["function 0 node 2"])]
 
 /-- Whether the analysis holds reference variable `x` valid after node `j` of
@@ -5297,11 +5525,9 @@ the releases read the variant's fields (`evTempReleases`). After the row the
 temporary holds a value whose release does work, and no other clause fails.
 A selection of an owned operand now names a variant its type has, and a
 destructuring a struct, each binder and covered index a field of it
-(`evTyped`, `armFieldsTyped`) [OWN-13, TYPE-8], so `callsTyped` alone among
-the discharged premises refuses the program, and every accepted case meets
-it (`untyped` in `OwnershipCases.lean`); node formation refuses its node too
-(`temporariesTyped`). The harness, which does not read the premises, still
-reports the statement after the row. -/
+(`evTyped`, `armFieldsTyped`) [OWN-13, TYPE-8]. The program is formed and
+`callsTyped` refuses it. The harness still reports the statement after
+the unchecked row. -/
 
 /-- After the row at `pt`, against the analysis's state after its node: the
 fit, the owners, the entries apart with the references well formed, the
@@ -5319,7 +5545,6 @@ def rowClauses (L : Lowered) (pt : Pt) : Option (Bool × Bool × Bool × Bool ×
 
 #eval expectEq "structArm's clauses after node 1's row" (rowClauses structArm (0, 1))
   (some (true, false, true, true, true))
-#eval expectEq "structArm's missed premises" (premisesMissed structArm) ["callsTyped"]
 #eval expectEq "structArm's rows after which the owners are not live" ((checkRun structArm).of "RowOwnersLive")
   ["function 0 node 1"]
 
@@ -5421,6 +5646,43 @@ def refusedFieldLists : List (String × Lowered) :=
      evTyped cells [own] 0 own (.select (mv (B "e")) 0 bs []),
      evTyped cells [refs] 0 refs (.selectRef (via "r") 0 bs)))
   [(true, true, true), (false, false, false), (false, false, false)]
+
+/-- Select one of `E`'s arms through a local reference. -/
+private def referenceArm (v : Nat) (bs : List (String × Nat)) : Lowered :=
+  { prog := [{
+      locals := [("e", "E", .own), ("r", "E", .ref)] ++ bs.map fun (x, _) => (x, "u64", .ref),
+      nodes := [
+        nd [.init "e" (.agg false 0 [lit (u 1), lit (u 2)]), .formRef "r" (B "e")] [1],
+        nd [.selectRef (via "r") v bs] [2],
+        nd [.scopeExit [["e", "r"] ++ bs.map Prod.fst]] [3],
+        nd [retStatus 0] []] }] }
+
+-- O5233: the variant lookup runs for each binder's payload step.
+#eval expectEq "reference arm variant indices with and without binders"
+  ([(0, []), (2, []), (0, [("x", 0)]), (2, [("x", 0)])].map fun (v, bs) =>
+    let L := referenceArm v bs
+    let b := L.prog.getD 0 {}
+    (evTyped cells L.prog 0 b (.selectRef (via "r") v bs), callsTyped cells L.prog))
+  [(true, true), (true, true), (true, true), (false, false)]
+
+-- The ordinary fixture lowering has no row for this event.
+#eval expectEq "ordinary lowering at an empty reference arm"
+  (match stepAt (referenceArm 2 []) (0, 1) with
+   | some (_, _, .stuck why) => some why
+   | _ => none)
+  (some "an event this lowering does not lower")
+
+-- Supply the single reference read so the checks see a successful arm row.
+private def emptyReferenceArmRun (v : Nat) : Option (Bool × Option Nat × List Finding) := do
+  let L := referenceArm v []
+  let L := { L with patch := [((0, 1), fun _ => .read (Place.binding oneAct "r") fun _ => .finish (.goto (0, 2)))] }
+  let (_, f, .ok _ [.access a _] (.goto (0, 2))) ← stepAt L (0, 1) | none
+  guard (a.kind == .read && a.place == Place.binding f.act "r")
+  let r := checkRun L
+  return (premisesHold L && entryTakesNothing L.prog, r.exit, r.findings)
+
+#eval expectEq "checked execution of binderless reference arms"
+  ([0, 2].map emptyReferenceArmRun) (List.replicate 2 (some (true, some 0, [])))
 
 -- The unchecked rows alone do not detect these malformed field lists.
 #eval expectNone "unexpected findings in unchecked box field lists"
@@ -5587,7 +5849,7 @@ def entryHolderAt (extra : List (Holder T)) : Option Bool := do
   return entryHoldersKept f.act a { o with holders := extra ++ o.holders } evs
 
 #eval expectEq "the holders on entry at bindAfterPop 0's node 1, then with an unbound holder added"
-  [entryHolderAt [], entryHolderAt [⟨"ghost", [], none⟩]] [some true, some false]
+  [entryHolderAt [], entryHolderAt [{ name := "ghost", targets := [] }]] [some true, some false]
 
 /-! ### The roots of the references a state holds valid
 
@@ -6000,26 +6262,44 @@ def boxBeforeCall : Lowered :=
     | _, _ => false
   | _, _ => false)
 
-/-- Keep the argument, scope, result and typing premises separate from
-the new graph check so a rejection elsewhere cannot pass the test: the
-program misses the discharged premises `missed` and no others. -/
-def onlyNodeFormation (L : Lowered) (missed : List String := []) : Bool :=
+/-- Separate a node formation failure from the other program premises. -/
+def onlyNodeFormation (L : Lowered) : Bool :=
   accepted cells L.pr L.prog && programArgsApart cells L.pr L.prog &&
-    premisesMissed L == missed && L.prog.all Body.edgesFormed &&
+    (premisesMissed L).isEmpty && L.prog.all Body.edgesFormed &&
     scopesClosed cells L.pr L.prog && resultsLandDead cells L.pr L.prog && rowsOnRefParams L.prog &&
     !premisesHold L
 
--- A selection names a variant of its operand's type and a destructuring's
--- covered index a field of it (`armFieldsTyped`), so `callsTyped` refuses
--- both covers too; `unformedNodes` reads node formation alone.
+-- The field type belongs to event typing for both kinds of cover.
 #eval expectEq "a covered temporary without a variant field type"
-  (onlyNodeFormation structArm ["callsTyped"], unformedNodes structArm) (true, [(0, 1)])
+  (programFormed cells structArm.pr structArm.prog, unformedNodes structArm, callsTyped cells structArm.prog)
+  (true, [], false)
 #eval expectEq "a covered temporary without a struct field type"
-  (onlyNodeFormation missingStructField ["callsTyped"], unformedNodes missingStructField) (true, [(0, 1)])
+  (programFormed cells missingStructField.pr missingStructField.prog, unformedNodes missingStructField,
+    callsTyped cells missingStructField.prog)
+  (true, [], false)
+#guard missesOnly structArm ["callsTyped"] && missesOnly missingStructField ["callsTyped"]
 -- The layout premise of `callsTyped` [TYPE-2] refuses the field step of
 -- a `u64` binding too.
 #eval expectEq "a displaced temporary without a field type"
   (premisesMissed (displacedField "u64"), unformedNodes (displacedField "u64")) (["callsTyped"], [(0, 0)])
+
+/-- The assignment's root has no declaration. The typed edit check runs
+only on a successful row, so it cannot supply the missing formation fact. -/
+private def displacedUndeclared : Lowered :=
+  { prog := [{ nodes := [
+      nd [.assign (at_ "parcel" [.field 0]) (.leaf (lit (u 1)))] [1],
+      nd [retStatus 0] []] }] }
+
+#eval expectEq "the displaced field of an undeclared binding"
+  (let L := displacedUndeclared
+   let r := checkRun L
+   let stuckAtAssignment := (stepAt L (0, 0)).any fun
+     | (_, _, .stuck _) => true
+     | _ => false
+   (onlyNodeFormation L && L.prog.all Body.atomicsFormed,
+    unformedNodes L, stuckAtAssignment && r.stuck L, realizedThroughout r))
+  (true, [(0, 0)], true, true)
+
 #eval expectEq "a box awaiting overwrite by a call" (firstUnrealized boxBeforeCall)
   (some "function 0 node 0: what it leaves")
 
@@ -6734,6 +7014,24 @@ def unresolvedWrite : Lowered :=
       (m.store.get? x).map natOf == some 1 && (store.get? x).map natOf == some 7
   | _, _ => false)
 #eval expectEq "unresolvedWrite's missed row premises" (premisesMissed unresolvedWrite) ["rowsCover"]
+
+/-- Check the assignment's target and final write in the running row, using
+the actual store before that write and the frame's root types. -/
+private def unresolvedAssignmentTyping : Option (Bool × Bool × Bool) := do
+  let L := unresolvedWrite
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 1
+  let e ← node.evs.head?
+  let .assign p _ := e | none
+  let some (m, _, .ok _ es _) := stepAt L (1, 1) | none
+  let (st, _) ← rootFrame m
+  let accesses := RowEvent.accesses es
+  let write ← accesses.getLast?
+  let now ← stepStoreBefore L m (accesses.length - 1)
+  return (callsTyped cells L.prog, e.temporariesTyped c a,
+    RowEdit.editTyped c now (frameTypes L st.frames now) write p)
+
+#eval expectEq "an undeclared assignment target passes call typing but fails temporary and edit typing"
+  unresolvedAssignmentTyping (some (true, false, false))
 
 /-! ## A write through a loop-carried reference [REF-1, REF-2]
 
@@ -7635,18 +7933,16 @@ private def checkShortenedSlice (L : Lowered) (cover label : String) (count : Na
 /-- The loop joins the two fields of a in s. At node 4, r initially names
 the two-element c. It is rebound to s^ before an empty slice or page is
 formed. An exchange of s^ with b replaces the descriptor at a.0 [OP-11]. The
-slice is of what r holds after the rebinding, `s^`, so the judgment asks the
-bound of `s^`. It is stated only where a.0 has two elements at entry and no
-exchange precedes the rebinding, since a fact is read at row entry, across
-the exchange. The bound of the entry `r^`, two elements, is true in every run
-and authorizes no slice [REF-4]. -/
-private def sliceWithSwap (grow page : Bool) (prior later next : List (Ev T)) : Lowered :=
+entry fact names the storage that has two elements at entry. The formation
+must use the value that r names after the preceding events [REF-4]. -/
+private def sliceWithSwap (grow page : Bool) (prior later next : List (Ev T))
+    (lo : Nat := 2) : Lowered :=
   let short := full [u 1]
   let long := full [u 2, u 3]
   let t := if page then "Paged<u64>" else "Array<u64>"
   let pair := if page then "PagedPair" else "ArrayPair"
   let form : Ev T := if page then .formRef "z" (via "r" [.page t 0])
-                     else .formRange "z" (via "r") 2 2
+                     else .formRange "z" (via "r") lo 2
   { prog := [{
       locals := [("a", pair, .own), ("b", t, .own), ("c", t, .own), ("more", "bool", .own),
         ("s", t, .ref), ("r", t, .ref), ("z", "Range<u64>", .ref)],
@@ -7661,35 +7957,39 @@ private def sliceWithSwap (grow page : Bool) (prior later next : List (Ev T)) : 
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
         nd [.scopeExit [["a", "b", "c", "more", "s", "r", "z"]]] [8],
         nd [retStatus 0] []] }],
-    facts := if page then [] else [(0, .le 2 2)],
-    nodeFacts := if page then [] else [((0, 4), .leLen 2 (via "r"))] ++
-      (if grow || !prior.isEmpty then [] else [((0, 4), .leLen 2 (via "s"))]) }
+    facts := if page then [] else [(0, .le lo 2)],
+    nodeFacts := [((0, 4), if page then .ltPageCount t 0 (B "b")
+      else .leLen 2 (if grow then B "b" else via "s"))] }
 
 private def exchangeField : Ev T := .swap (via "s") (B "b")
 
 private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later : List (Ev T))
-    (finalLen : Nat) (realized : Bool) (next : List (Ev T) := []) : IO Unit := do
-  let L := sliceWithSwap grow page prior later next
+    (formationLen finalLen : Nat) (legal : Bool) (next : List (Ev T) := []) (lo : Nat := 2) : IO Unit := do
+  let L := sliceWithSwap grow page prior later next lo
   let run := checkRun L
-  -- The judgment states a bound of `s^` only where one is true at entry and
-  -- no exchange precedes the rebinding. A refused formation leaves its
-  -- reference unbound in the analysis' state, so the run reports its node
-  -- as unrealized even where the machine forms the slice.
-  let judged := page || (!grow && prior.isEmpty)
   expectEq (label ++ " premises, verdict, cover, facts and exit")
     (premisesBesideAcceptance L, accepted cells L.pr L.prog, coveredAt L 0 4 "s",
       factsHoldAt L (fun _ => true), run.exit)
-    (true, judged, true, true, some 0)
+    (true, legal, true, true, some 0)
+  expectEq (label ++ " static rejection") (rejectionsOf L)
+    (if legal then [] else ["REF-4 at node 4"])
   let some (m, f, .ok store rows _) := stepAt L (0, 4)
     | throw (IO.userError "missing exchange and formation")
   let some (.range q es) := store.root? (.binding f.act "z")
     | throw (IO.userError "missing selection after rebinding")
   let field := (Place.binding f.act "a").below [0]
   let val := ownAt L (0, 4)
-  expectEq (label ++ " entry lengths of r and s, final length of r and captured base")
+  let some (ctx, state, _) := nodeAt? cells L.prog L.pr 0 4
+    | throw (IO.userError "missing exchange node")
+  let before := stepStoreBefore L m
+  let earlier := capturesThrough ctx val f.act before state (prior ++ [.formRef "r" (via "s")])
+  let some atFormation := before earlier.accesses
+    | throw (IO.userError "missing formation store")
+  expectEq (label ++ " entry lengths, formation length, final length and captured base")
     (lenOf cells val m.store f.act (via "r"), lenOf cells val m.store f.act (via "s"),
+      lenOf cells val atFormation f.act (via "r"),
       lenOf cells val store f.act (via "r"), q == field)
-    (some 2, some (if grow then 1 else 2), some finalLen, true)
+    (some 2, some (if grow then 1 else 2), some formationLen, some finalLen, true)
   if page then
     let readLen := (RowEvent.accesses rows).any fun a =>
       a.kind == .read && a.place == field.below [Layout.len]
@@ -7700,19 +8000,22 @@ private def checkSliceWithSwap (label : String) (grow page : Bool) (prior later 
       (readLen, es.length, base == some (field, finalLen))
       (true, finalLen, true)
   else
-    expectEq (label ++ " empty slice") es.length 0
+    expectEq (label ++ " captured length") es.length (2 - lo)
+  if lo == 1 then
+    expectEq (label ++ " captured reference validity") (validAt L 0 5 "z") true
   expectEq label run.findings
-    (if realized && judged then [] else [("realizes", "function 0 node 4: what it leaves")])
+    (if legal then [] else [("realizes", "function 0 node 4: what it leaves")])
 
-#eval checkSliceWithSwap "empty at new end" true false [exchangeField] [] 2 true
-#eval checkSliceWithSwap "empty past new end" false false [exchangeField] [] 1 false
-#eval checkSliceWithSwap "empty at old end" false false [] [exchangeField] 1 true
-#eval checkSliceWithSwap "empty past old end" true false [] [exchangeField] 2 false
-#eval checkSliceWithSwap "shorter between exchanges" false false [exchangeField] [exchangeField] 2 false
-#eval checkSliceWithSwap "second exchange in next row" true false [exchangeField] [] 2 true [exchangeField]
+#eval checkSliceWithSwap "empty at new end" true false [exchangeField] [] 2 2 true
+#eval checkSliceWithSwap "empty past new end" false false [exchangeField] [] 1 1 false
+#eval checkSliceWithSwap "empty at old end" false false [] [exchangeField] 2 1 true
+#eval checkSliceWithSwap "empty past old end" true false [] [exchangeField] 1 2 false
+#eval checkSliceWithSwap "shorter between exchanges" false false [exchangeField] [exchangeField] 1 2 false
+#eval checkSliceWithSwap "second exchange in next row" true false [exchangeField] [] 2 2 true [exchangeField]
+#eval checkSliceWithSwap "earlier independent exchange" false false [.swap (B "b") (B "c")] [] 2 2 true
 #eval checkSliceWithSwap "later independent exchange" true false [exchangeField]
-  [.swap (B "b") (B "c")] 2 true
-#eval checkSliceWithSwap "page after exchange" true true [exchangeField] [] 2 true
+  [.swap (B "b") (B "c")] 2 2 true [] 1
+#eval checkSliceWithSwap "page after exchange" true true [exchangeField] [] 2 2 true
 
 /-- The loop joins a.0 and a.1 in s. Only the first iteration runs.
 The exchange replaces a full ring at a.0 by one with head 1 and length 1.
@@ -7732,14 +8035,17 @@ private def indexAfterSwap (n i : Nat) : Lowered :=
         nd [.assign (B "more") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
         nd [.scopeExit [["a", "b", "more", "s", "z"]]] [8],
         nd [retStatus 0] []] }],
-    nodeFacts := [((0, 4), .ltLen i (via "s"))] }
+    nodeFacts := [((0, 4), .ltLen i (if i == 0 then B "b" else via "s"))] }
 
 private def checkIndexAfterSwap (label : String) (n i slot : Nat) (legal : Bool) : IO Unit := do
   let L := indexAfterSwap n i
   let run := checkRun L
   expectEq (label ++ " premises, cover, facts and exit")
-    (premisesHold L, coveredAt L 0 4 "s", factsHoldAt L (fun _ => true), run.exit)
+    (premisesBesideAcceptance L, coveredAt L 0 4 "s", factsHoldAt L (fun _ => true), run.exit)
     (true, true, true, some 0)
+  expectEq (label ++ " entry facts and static rejection")
+    (L.pr 0 4 (.ltLen i (B "b")), L.pr 0 4 (.ltLen i (via "s")), rejectionsOf L)
+    (legal, !legal, if legal then [] else ["OP-4 at node 4"])
   let some (m, f, .ok store rows _) := stepAt L (0, 4)
     | throw (IO.userError "missing ring exchange")
   let some (.ref p) := store.root? (.binding f.act "z")
@@ -7759,9 +8065,9 @@ private def checkIndexAfterSwap (label : String) (n i slot : Nat) (legal : Bool)
       heldFits cells store [] (L.prog.getD 0 {}) "z" (.ref p))
     (true, true, true, occupied, occupied)
   if !occupied then
-    expectEq (label ++ " raw row and successor")
+    expectEq (label ++ " rejected binding supplies no row or frame claim")
       ((run.of "RowEventsAgree").head?, (run.of "FrameAgrees").head?)
-      (some "function 0 node 4", some "function 0 node 5")
+      (none, none)
   if legal then
     expectEq label run.findings []
   else
@@ -7774,23 +8080,239 @@ private def checkIndexAfterSwap (label : String) (n i slot : Nat) (legal : Bool)
 
 /-- No reference or index read separates these writes. The exchange must
 still count as a change to the descriptor at a. -/
-private def directSliceAfterSwap : Lowered :=
+private def directSliceAfterSwap (hi : Nat := 2) (overwrite : Bool := false) : Lowered :=
+  let short := full [u 3]
+  let long := full [u 1, u 2]
+  let prior : List (Ev T) := if overwrite then [.assign (B "b") (.leaf (lit short))] else []
+  let base := if hi == 1 || overwrite then B "b" else B "a"
   { prog := [{
       locals := [("a", "Array<u64>", .own), ("b", "Array<u64>", .own), ("z", "Range<u64>", .ref)],
       nodes := [
-        nd [.init "a" (.leaf (lit (full [u 1, u 2]))), .init "b" (.leaf (lit (full [u 3])))] [1],
-        nd [.swap (B "a") (B "b"), .formRange "z" (B "a") 2 2] [2],
+        nd [.init "a" (.leaf (lit long)), .init "b" (.leaf (lit (if overwrite then long else short)))] [1],
+        nd (prior ++ [.swap (B "a") (B "b"), .formRange "z" (B "a") hi hi]) [2],
         nd [.scopeExit [["a", "b", "z"]]] [3],
         nd [retStatus 0] []] }],
-    facts := [(0, .le 2 2)], nodeFacts := [((0, 1), .leLen 2 (B "a"))] }
+    facts := [(0, .le hi hi)], nodeFacts := [((0, 1), .leLen hi base)] }
 
-#guard premisesHold directSliceAfterSwap && factsHoldAt directSliceAfterSwap (fun _ => true)
+#guard premisesBesideAcceptance directSliceAfterSwap && factsHoldAt directSliceAfterSwap (fun _ => true)
 #guard rangeLenAfter directSliceAfterSwap (0, 1) "z" == some 0
--- With an exact path, the raw run also exposes the failed bound in the
--- resulting frame. The row must already fail the formation check.
-#eval expectEq "literal slice immediately after exchange" (checkRun directSliceAfterSwap).findings
-  [("realizes", "function 0 node 1: what it leaves"), ("RowEventsAgree", "function 0 node 1"),
-    ("FrameAgrees", "function 0 node 2")]
+
+#eval do
+  let L := directSliceAfterSwap
+  let some (m, f, .ok store _ _) := stepAt L (0, 1)
+    | throw (IO.userError "missing literal slice row")
+  let val := ownAt L (0, 1)
+  expectEq "literal slice's raw descriptor and rejected binding"
+    (lenOf cells val m.store f.act (B "a"), lenOf cells val store f.act (B "a"), (checkRun L).findings)
+    (some 2, some 1, [("realizes", "function 0 node 1: what it leaves")])
+
+#eval do
+  let L := directSliceAfterSwap 1
+  expectEq "literal empty slice at the new end"
+    (premisesHold L, factsHoldAt L (fun _ => true), rangeLenAfter L (0, 1) "z", (checkRun L).findings)
+    (true, true, some 0, [])
+
+#eval do
+  let L := directSliceAfterSwap 2 true
+  expectEq "exchange after overwriting the donor"
+    (premisesBesideAcceptance L, factsHoldAt L (fun _ => true), rejectionsOf L, (checkRun L).of "realizes")
+    (true, true, ["REF-4 at node 1"], ["function 0 node 1"])
+
+#eval do
+  let ring := indexAfterSwap 3 2
+  let observe := fun l => (premisesBesideAcceptance l, factsHoldAt l (fun _ => true),
+    rejectionsOf l, (checkRun l).of "realizes")
+  expectEq "formation bounds after a storage exchange"
+    (observe directSliceAfterSwap, observe ring)
+    ((true, true, ["REF-4 at node 1"], ["function 0 node 1: what it leaves"]),
+      (true, true, ["OP-4 at node 4"], ["function 0 node 4: what it leaves"]))
+
+/-- Check one row with exactly the given entry facts. -/
+private def exchangeRowRules (body : Body T) (entry : AState T) (facts : List (Query T))
+    (events : List (Ev T)) (tc : TypeCells T := cells) : List String :=
+  let ctx : Ctx T := { tc, pr := fun _ q => facts.contains q, body, node := 0 }
+  (passEvents ctx entry events).2.map (·.rule)
+
+private def exchangeRowBody : Body T :=
+  { locals := [("a", "Array<u64>", .own), ("b", "Array<u64>", .own),
+      ("c", "Array<u64>", .own), ("s", "Array<u64>", .ref), ("x", "u64", .own),
+      ("item", "u64", .ref), ("slice", "Range<u64>", .ref)] }
+
+private def exchangeRowEntry : AState T :=
+  { live := ["a", "b", "c", "x"], holders := [{ name := "s", targets := [.path (B "a")] }] }
+
+#eval do
+  let test := fun facts => exchangeRowRules exchangeRowBody exchangeRowEntry facts
+    [.swap (B "a") (B "b"), .formRef "s" (B "c"),
+      .formRef "item" (via "s" [.index "Array<u64>" 0])]
+  expectEq "subscript through a reference rebound after exchange"
+    (test [.ltLen 0 (via "s")], test [.ltLen 0 (B "c")]) (["OP-4"], [])
+
+#eval do
+  let index := at_ "a" [.index "Array<u64>" 2]
+  let test := fun (indexFirst : Bool) facts => exchangeRowRules exchangeRowBody exchangeRowEntry facts
+    [.swap (B "a") (B "b"), if indexFirst then .swap index (B "x") else .swap (B "x") index]
+  expectEq "both operands of the next exchange owe their formation bounds"
+    (test true [.ltLen 2 (B "a")], test false [.ltLen 2 (B "a")], test false [.ltLen 2 (B "b")])
+    (["OP-4"], ["OP-4"], [])
+
+#eval do
+  let range : StepR T := .range "Array<u64>" 0 2
+  let item := at_ "a" [range, .index "Range<u64>" 0]
+  let test := fun (left : Bool) (bound : RPlace T) => exchangeRowRules exchangeRowBody exchangeRowEntry
+    [.le 0 2, .leLen 2 bound, .ltLen 0 (at_ "b" [range])]
+    [.swap (B "a") (B "b"), if left then .swap item (B "x") else .swap (B "x") item]
+  expectEq "a bounded index does not discharge the range of an exchange operand"
+    (test true (B "a"), test false (B "a"), test false (B "b")) (["REF-4"], ["REF-4"], [])
+
+#eval do
+  let body : Body T := {
+    params := [("a", "Array<u64>", .ref), ("b", "Array<u64>", .ref)]
+    locals := [("item", "u64", .ref)]
+    row := [rowWrites "a", rowWrites "b"] }
+  let a : RPlace T := ⟨.refParam "a", []⟩
+  let b : RPlace T := ⟨.refParam "b", []⟩
+  let test := fun (apart : Bool) => exchangeRowRules body { entryState body with refSubjects := [] }
+    (.ltLen 0 b :: (if apart then [.apart a b, .apart b a] else []))
+    [.swap (via "a") (via "b"), .formRef "item" (via "a" [.index "Array<u64>" 0])]
+  expectEq "exchange across separated reference parameters" (test true, test false) ([], ["REF-2"])
+
+#eval do
+  let a := exchangeRowEntry
+  let b := { a with holders := [{ name := "s", targets := [.path (B "b")] }] }
+  let entry := { a with holders := joinEdges [a.holders, b.holders] }
+  let test := fun (intervening : List (Ev T)) =>
+    exchangeRowRules exchangeRowBody entry [.le 2 2, .leLen 2 (B "c")]
+      ([Ev.swap (via "s") (B "c")] ++ intervening ++ [Ev.formRange "slice" (via "s") 2 2])
+  expectEq "the same joined reference receives the donor on each edge"
+    (test [], test [.formRef "s" (B "b")]) ([], ["REF-4"])
+
+#eval do
+  let body : Body T := { exchangeRowBody with
+    locals := exchangeRowBody.locals ++
+      [("p", "Paged<u64>", BindMode.own), ("page", "Range<u64>", BindMode.ref)] }
+  let entry := { exchangeRowEntry with
+    live := "p" :: exchangeRowEntry.live
+    holders := [{ name := "page", targets := [.path (at_ "p" [.page "Paged<u64>" 0])] }] }
+  let writes := [at_ "p" [.measure Layout.len], at_ "p" [.part "Paged<u64>" .next]]
+  let test := fun facts => exchangeRowRules body entry facts
+    [.swap (B "a") (B "b"), .call 1 [.ref (B "p")] writes none false,
+      .formRange "slice" (via "page") 0 1]
+  expectEq "an append preserves a page's captured length"
+    (test [.le 0 1, .leLen 1 (via "page")], test [.le 0 1, .leLen 1 (B "p")]) ([], ["REF-4"])
+
+private def resliceFreshPage (exchangePage : Bool := false) (bound : Option String := some "p")
+    (hi : Nat := 1) (alias : Bool := false) : Lowered :=
+  let paged : T := "Paged<u64>"
+  let page := fun name => at_ name [.page paged 0]
+  let donor := if exchangePage then "b" else "p"
+  let rebind := if alias then [Ev.formRef "r" (via "r")] else []
+  { prog := [{
+      locals := [("a", paged, .own), ("b", paged, .own), ("p", paged, .own),
+        ("r", "Range<u64>", .ref), ("z", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1, u 2]))), .init "b" (.leaf (lit (full [u 3]))),
+            .init "p" (.leaf (lit (full [u 4, u 5])))] [1],
+        nd ([.swap (B (if exchangePage then "p" else "a")) (B "b"), .formRef "r" (page "p"),
+            .assign (at_ "p" [.index paged 0]) (.leaf (lit (u 7)))] ++ rebind ++
+            [.formRange "z" (via "r") 0 hi, .scopeExit []]) [2],
+        nd [.scopeExit [["a", "b", "p", "r", "z"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 hi)],
+    nodeFacts := [((0, 1), .ltPageCount paged 0 (B donor)), ((0, 1), .ltLen 0 (B "p"))] ++
+      (bound.toList.map fun name => ((0, 1), .leLen hi (page name))) }
+
+private def checkFreshPage (label : String) (L : Lowered) (len : Nat) : IO Unit := do
+  let run := checkRun L
+  expectEq label
+    (premisesBesideAcceptance L, factsHoldAt L (fun _ => true), rejectionsOf L, run.findings, run.exit,
+      rangeLenAfter L (0, 1) "r", rangeLenAfter L (0, 1) "z")
+    (true, true, [], [], some 0, some len, some 1)
+
+#eval checkFreshPage "a page captured inside the row survives an element write" resliceFreshPage 2
+#eval checkFreshPage "a fresh page captures the exchanged value's length"
+  (resliceFreshPage true (some "b")) 1
+#eval checkFreshPage "a rebinding to the same page keeps its original captured length"
+  (resliceFreshPage true (some "b") (alias := true)) 1
+
+#eval do
+  let missing := resliceFreshPage false none
+  let stale := resliceFreshPage true (some "p") 2
+  expectEq "a fresh page requires a bound true at capture"
+    (factsHoldAt missing (fun _ => true), rejectionsOf missing,
+      factsHoldAt stale (fun _ => true), rangeLenAfter stale (0, 1) "r", rejectionsOf stale)
+    (true, ["REF-4 at node 1"], true, some 1, ["REF-4 at node 1"])
+
+/-- The loop first uses page zero and then uses its one-element prefix. Both
+arrive at the same row, where an element write preserves their captured lengths. -/
+private def reslicePageCover (index : Bool := false) : Lowered :=
+  let page := at_ "p" [.page "Paged<u64>" 0]
+  let form : Ev T := if index then .formRef "z" (via "r" [.index "Range<u64>" 1])
+    else .formRange "z" (via "r") 0 1
+  { prog := [{
+      locals := [("a", "u64", .own), ("b", "u64", .own), ("p", "Paged<u64>", .own),
+        ("more", "bool", .own), ("again", "bool", .own), ("r", "Range<u64>", .ref),
+        ("z", if index then "u64" else "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (u 1))), .init "b" (.leaf (lit (u 2))),
+            .init "p" (.leaf (lit (full [u 3, u 4]))), .init "more" (.leaf (lit (bool true))),
+            .init "again" (.leaf (lit (bool true)))] [1],
+        nd [.formRef "r" page] [2],
+        nd [.branch (B "more")] [3, 6],
+        nd [.swap (B "a") (B "b"), .assign (at_ "p" [.index "Paged<u64>" 0]) (.leaf (lit (u 7))),
+            form, .scopeExit []] [4],
+        nd [.formRef "r" (page.extend [.range "Range<u64>" 0 1])] [5],
+        nd [.assign (B "more") (.leaf (bare (B "again"))), .assign (B "again") (.leaf (lit (bool false))),
+            .scopeExit []] [] (some 2),
+        nd [.scopeExit [["a", "b", "p", "more", "again", "r", "z"]]] [7],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 0 1)],
+    nodeFacts := [((0, 3), .ltLen 0 (B "p")), ((0, 3), .leLen 1 (via "r")),
+      ((0, 4), .leLen 1 page)] }
+
+#eval do
+  let L := reslicePageCover
+  let some (_, state, _) := nodeAt? cells L.prog L.pr 0 3
+    | throw (IO.userError "missing re-slice row")
+  let anchor := at_ "p" [.page "Paged<u64>" (.header 2 "r" (.binding "p") [.page] 0)]
+  let some holder := state.holders.find? (fun (h : Holder T) => h.name == "r")
+    | throw (IO.userError "missing range on entry to the re-slice row")
+  expectEq "the loop joins both range captures at the page prefix"
+    (holder.targets == [Loc.cover anchor (2, "r") []] && holder.invalid.isNone) true
+  let visits := (machinesFrom L 40 (Machine.start L) []).filterMap fun (m, vals) => do
+    let (strand, frame) ← rootFrame m
+    guard (frame.point == (0, 3) && strand.pending.isEmpty)
+    let .ok out _ _ := execRow strand.reach (L.rowAt (0, 3) frame.act) m.store [] | none
+    let val := valOf vals frame.act
+    let len := fun store name => lenOf cells val store frame.act (via name)
+    let slot := (Place.binding frame.act "p").below [Layout.slots, 0]
+    let written : Option Held := some (Held.owned (u 7))
+    return (len m.store "r", len out "r", len out "z", out.get? slot == written)
+  expectEq "both captures retain their length through the initialized element write"
+    visits [(some 2, some 2, some 1, true), (some 1, some 1, some 1, true)]
+  let run := checkRun L
+  expectEq "the re-slice of either capture is accepted and realizes the row"
+    (premisesBesideAcceptance L, factsHoldAt L (fun _ => true), rejectionsOf L, run.findings, run.exit)
+    (true, true, [], [], some 0)
+
+#eval expectEq "range capture does not prove an index below its length"
+  (rejectionsOf (reslicePageCover true)) ["OP-4 at node 3"]
+
+#eval do
+  let paged : T := "Paged<Array<u64>>"
+  let tc : TypeCells T := { cells with
+    elem := fun t => if t == paged then some "Array<u64>" else cells.elem t
+    window := fun t => t == paged || cells.window t
+    pageSize := fun t => if t == paged then 4 else cells.pageSize t
+    rangeKind := fun t => if t == paged then some .run else cells.rangeKind t }
+  let body : Body T := { exchangeRowBody with locals := ("p", paged, .own) :: exchangeRowBody.locals }
+  let entry := { exchangeRowEntry with
+    live := "p" :: exchangeRowEntry.live
+    holders := [{ name := "s", targets := [.cover (at_ "p" [.page paged 0]) (0, "s") []] }] }
+  let test := fun base => exchangeRowRules body entry [.le 2 2, .leLen 2 base]
+    [.swap (via "s") (B "b"), .formRange "slice" (via "s") 2 2] tc
+  expectEq "a window below a page cover uses the exchanged length"
+    (test (via "s"), test (B "b")) (["REF-4"], [])
 
 /-- Page zero is selected through a reference rebound earlier in the row.
 The entry binding names a one-element window. -/
@@ -8134,6 +8656,7 @@ def afterCleanup : Lowered :=
 
 #guard !releaseInputsFormed repeatedExit.prog
 #guard !releaseInputsFormed repeatedCover.prog
+#guard (repeatedCover.prog[0]?.bind (·.nodes[1]?)).any fun n => !releaseEventsFormed n.evs
 #guard !releaseInputsFormed reusedShell.prog
 #guard !releaseInputsFormed tailDestination.prog
 #guard releaseInputsFormed missingSibling.prog
@@ -8646,6 +9169,289 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
 #eval expectEq "window over a reached slot, final fit" ([false, true].map fun s =>
     finalFit (windowOverSlot s) (windowOverSlot s).pr 1 (if s then 0 else 1) "r" (Place.binding oneAct "w"))
   [some (false, true, true), some (false, true, true)]
+
+/-! ## Row histories against a model of the values the bindings hold
+
+Every sequence of up to three row events that contains an exchange or a write
+is followed by one formation, and the row is judged once for each entry fact
+about one binding's storage. The model follows each binding to the entry binding whose
+value it holds: an exchange moves the values, an overwrite or a call that
+writes a length leaves no entry value, and an element write leaves the value
+and its length. A bound is derivable at the formation exactly where its fact
+is about the entry value that the formed place holds [REF-4, OP-4]. A bound
+the history does not make derivable must be refused, and one it makes
+derivable through the binding's own name must be accepted. -/
+
+private inductive XOp where
+  | swap (x y : String)
+  | swapVia (x : String)
+  | overwrite (x : String)
+  | grow (x : String)
+  | touch (x : String)
+  | rebind (x : String)
+
+private def XOp.ev : XOp → Ev T
+  | .swap x y => .swap (B x) (B y)
+  | .swapVia x => .swap (via "s") (B x)
+  | .overwrite x => .assign (B x) (.leaf (lit (full [u 1, u 2])))
+  | .grow x => .call 1 [.ref (B x)] [at_ x [.measure Layout.len]] none false
+  | .touch x => .call 1 [.ref (B x)] [at_ x [.index "Array<u64>" 0]] none false
+  | .rebind x => .formRef "s" (B x)
+
+private def XOp.label : XOp → String
+  | .swap x y => s!"swap {x} {y}"
+  | .swapVia x => s!"swap s^ {x}"
+  | .overwrite x => s!"overwrite {x}"
+  | .grow x => s!"grow {x}"
+  | .touch x => s!"touch {x}"
+  | .rebind x => s!"s := {x}"
+
+private def XOp.exchanges : XOp → Bool
+  | .swap .. | .swapVia _ => true
+  | _ => false
+
+private def XOp.writes : XOp → Bool
+  | .overwrite _ | .grow _ | .touch _ => true
+  | _ => false
+
+/-- The entry binding each binding holds, and the binding `s` names. -/
+private structure XModel where
+  held : List (String × Option String)
+  ptr : String
+  /-- The bindings whose value an exchange moved. -/
+  moved : List String := []
+  /-- Whether the row bound `s` again. -/
+  rebound : Bool := false
+
+private def xSwapHeld (held : List (String × Option String)) (x y : String) :
+    List (String × Option String) :=
+  held.map fun (n, v) =>
+    if n == x then (n, (held.lookup y).getD none)
+    else if n == y then (n, (held.lookup x).getD none) else (n, v)
+
+private def XModel.apply (m : XModel) : XOp → XModel
+  | .swap x y => { m with held := xSwapHeld m.held x y, moved := x :: y :: m.moved }
+  | .swapVia x =>
+    if m.ptr == x then m
+    else { m with held := xSwapHeld m.held m.ptr x, moved := m.ptr :: x :: m.moved }
+  | .overwrite x | .grow x =>
+    { m with held := m.held.map (fun (n, v) => (n, if n == x then none else v)),
+             moved := m.moved.filter (· != x) }
+  | .touch _ => m
+  | .rebind x => { m with ptr := x, rebound := true }
+
+private def xSequences {α : Type} (ops : List α) : List (List α) :=
+  [[]] ++ ops.map (fun o => [o]) ++ ops.flatMap (fun o => ops.map fun p => [o, p]) ++
+    ops.flatMap fun o => ops.flatMap fun p => ops.map fun q => [o, p, q]
+
+/-- The histories that exchange or write, which the row's entry facts do not
+describe at the formation; a row that only binds a reference again is no
+history of this audit. -/
+private def xWriting (ops : List XOp) : List (List XOp) :=
+  (xSequences ops).filter fun (s : List XOp) => s.any fun o => o.exchanges || o.writes
+
+/-- A target is a formation and the binding whose held value it reads; a fact
+is a query, the entry binding it is about and whether a bound derivable from
+it must be accepted. The result lists the bounds accepted without being
+derivable and those derivable that were refused. -/
+private def xAudit (body : Body T) (entry : AState T) (ops : List XOp)
+    (targets : List (String × Ev T × (XModel → String)))
+    (facts : List (String × Query T × String × Bool)) (extra : List (Query T))
+    (start : List String) (ptr : String) (always : Bool := true) : List String × List String :=
+  let found := (xWriting ops).flatMap fun (seq : List XOp) =>
+    let model := seq.foldl XModel.apply
+      { held := start.map fun v => (v, some v), ptr := ptr }
+    targets.flatMap fun (tl, form, reads) => facts.filterMap fun (fl, q, entryVar, strict) =>
+      let rules := exchangeRowRules body entry (extra ++ [q]) (seq.map XOp.ev ++ [form])
+      let accepted := rules.isEmpty
+      let held := (model.held.lookup (reads model)).getD none
+      let derivable := held == some entryVar
+      -- A subscript or page bound is asked of the entry facts only where an
+      -- exchange moved the value, a write ended it or the row bound its
+      -- reference again, whose entry fact is about another target; elsewhere
+      -- the bound at the row's entry binds.
+      let derivable := if always then derivable
+        else held.isSome && (!(model.moved.contains (reads model) || model.rebound) || derivable)
+      let msg := s!"{seq.map XOp.label} then {tl} on the fact about {fl}: {rules}"
+      if accepted && !derivable then some (true, msg)
+      else if !accepted && derivable && strict then some (false, msg)
+      else none
+  ((found.filter (·.1)).map (·.2), (found.filter (!·.1)).map (·.2))
+
+private def xSplit (found : List (Bool × String)) : List String × List String :=
+  ((found.filter (·.1)).map (·.2), (found.filter (!·.1)).map (·.2))
+
+private def xAuditCheck (label : String) (audit : List String × List String) : IO Unit := do
+  expectEq (label ++ ": bounds accepted that no entry fact gives") (audit.1.take 5) []
+  expectEq (label ++ ": derivable bounds refused") (audit.2.take 5) []
+
+private def xPlain : List XOp :=
+  [.swap "a" "b", .swap "b" "a", .swap "b" "c", .swap "a" "c", .overwrite "a", .grow "b", .touch "c"]
+
+private def xPlainOther : List XOp :=
+  [.swap "c" "b", .swap "c" "a", .overwrite "c", .grow "a", .touch "b", .overwrite "b", .swap "a" "b"]
+
+private def xDirect (form : String → Ev T) : List (String × Ev T × (XModel → String)) :=
+  ["a", "b", "c"].map fun t => (t, form t, fun _ => t)
+
+private def xFacts (q : RPlace T → Query T) : List (String × Query T × String × Bool) :=
+  ["a", "b", "c"].map fun v => (v, q (B v), v, true)
+
+private def xRange (t : String) : Ev T := .formRange "slice" (B t) 2 2
+private def xIndex (t : String) : Ev T := .formRef "item" (at_ t [.index "Array<u64>" 0])
+
+#eval do
+  for ops in [xPlain, xPlainOther] do
+    xAuditCheck "slice after exchanges" (xAudit exchangeRowBody exchangeRowEntry ops
+      (xDirect xRange) (xFacts fun p => .leLen 2 p) [.le 2 2] ["a", "b", "c"] "a")
+    xAuditCheck "subscript after exchanges" (xAudit exchangeRowBody exchangeRowEntry ops
+      (xDirect xIndex) (xFacts fun p => .ltLen 0 p) [] ["a", "b", "c"] "a" false)
+
+private def xHolderOps : List XOp :=
+  [.swap "a" "b", .swap "b" "c", .swapVia "c", .swapVia "b", .rebind "b", .rebind "c",
+    .overwrite "a", .grow "c"]
+
+private def xHolderFacts (q : RPlace T → Query T) : List (String × Query T × String × Bool) :=
+  [("a", q (B "a"), "a", false), ("b", q (B "b"), "b", true), ("c", q (B "c"), "c", true),
+    ("s^", q (via "s"), "a", false)]
+
+#eval do
+  xAuditCheck "slice through a reference after exchanges and rebinding"
+    (xAudit exchangeRowBody exchangeRowEntry xHolderOps
+      [("via s", .formRange "slice" (via "s") 2 2, fun m => m.ptr)] (xHolderFacts fun p => .leLen 2 p)
+      [.le 2 2] ["a", "b", "c"] "a")
+  xAuditCheck "subscript through a reference after exchanges and rebinding"
+    (xAudit exchangeRowBody exchangeRowEntry xHolderOps
+      [("via s", .formRef "item" (via "s" [.index "Array<u64>" 0]), fun m => m.ptr)]
+      (xHolderFacts fun p => .ltLen 0 p) [] ["a", "b", "c"] "a" false)
+
+private def xPagedBody : Body T :=
+  { locals := [("x1", "Paged<u64>", .own), ("x2", "Paged<u64>", .own), ("x3", "Paged<u64>", .own),
+      ("slice", "Range<u64>", .ref)] }
+
+private def xPagedEntry : AState T := { live := ["x1", "x2", "x3"] }
+
+#eval do
+  let names := ["x1", "x2", "x3"]
+  let ops : List XOp := [.swap "x1" "x2", .swap "x2" "x1", .swap "x2" "x3", .swap "x1" "x3",
+    .overwrite "x1", .grow "x2"]
+  xAuditCheck "page selection after exchanges"
+    (xAudit xPagedBody xPagedEntry ops
+      (names.map fun t => (t, .formRef "slice" (at_ t [.page "Paged<u64>" 0]), fun _ => t))
+      (names.map fun v => (v, .ltPageCount "Paged<u64>" 0 (B v), v, true)) [] names "x1" false)
+
+#eval do
+  let rules := fun (fact : String) (events : List (Ev T)) =>
+    exchangeRowRules exchangeRowBody exchangeRowEntry [.le 2 2, .leLen 2 (B fact)] events
+  expectEq "the audit's own reading of one exchange, one formation"
+    (rules "a" [.swap (B "a") (B "b"), xRange "a"], rules "b" [.swap (B "a") (B "b"), xRange "a"])
+    (["REF-4"], [])
+  expectEq "the audit's sequences"
+    ((xWriting xPlain).length, (xSequences xHolderOps).length)
+    (399, 1 + 8 + 64 + 512)
+
+private inductive PairOp where
+  | whole
+  | swap (p q : String × Nat)
+  | overwrite (p : String × Nat)
+
+private def pairSlot (s : String × Nat) : RPlace T := at_ s.1 [.field s.2]
+private def pairName (s : String × Nat) : String := s!"{s.1}.{s.2}"
+
+private def PairOp.ev : PairOp → Ev T
+  | .whole => .swap (B "pa") (B "pb")
+  | .swap p q => .swap (pairSlot p) (pairSlot q)
+  | .overwrite p => .assign (pairSlot p) (.leaf (lit (full [u 1, u 2])))
+
+private def PairOp.label : PairOp → String
+  | .whole => "swap pa pb"
+  | .swap p q => s!"swap {pairName p} {pairName q}"
+  | .overwrite p => s!"overwrite {pairName p}"
+
+private def PairOp.apply (held : List ((String × Nat) × Option (String × Nat))) :
+    PairOp → List ((String × Nat) × Option (String × Nat))
+  | .whole => held.map fun (k, _) =>
+      (k, (held.lookup ((if k.1 == "pa" then "pb" else "pa"), k.2)).getD none)
+  | .swap p q => held.map fun (k, v) =>
+      if k == p then (k, (held.lookup q).getD none)
+      else if k == q then (k, (held.lookup p).getD none) else (k, v)
+  | .overwrite p => held.map fun (k, v) => (k, if k == p then none else v)
+
+/- The exchange of whole pairs and of their fields moves each field's value,
+so a formation over one field is derivable only from the entry fact about the
+field whose value it now holds. -/
+#eval do
+  let slots : List (String × Nat) := [("pa", 0), ("pa", 1), ("pb", 0), ("pb", 1)]
+  let body : Body T := { exchangeRowBody with locals := exchangeRowBody.locals ++
+    [("pa", "ArrayPair", BindMode.own), ("pb", "ArrayPair", BindMode.own)] }
+  let entry : AState T := { exchangeRowEntry with live := "pa" :: "pb" :: exchangeRowEntry.live }
+  let ops : List PairOp := [.whole, .swap ("pa", 0) ("pb", 0), .swap ("pa", 0) ("pa", 1),
+    .swap ("pb", 1) ("pa", 1), .swap ("pa", 0) ("pb", 1), .overwrite ("pb", 0)]
+  let found : List (Bool × String) :=
+    ((xSequences ops).filter fun (s : List PairOp) => !s.isEmpty).flatMap fun (seq : List PairOp) =>
+    let held := seq.foldl PairOp.apply (slots.map fun s => (s, some s))
+    slots.flatMap fun t => slots.filterMap fun v =>
+      let rules := exchangeRowRules body entry [.le 2 2, .leLen 2 (pairSlot v)]
+        (seq.map PairOp.ev ++ [Ev.formRange "slice" (pairSlot t) 2 2])
+      let derivable := ((held.lookup t).getD none) == some v
+      let msg := s!"{seq.map PairOp.label} then {pairName t} on the fact about {pairName v}: {rules}"
+      if rules.isEmpty && !derivable then some (true, msg)
+      else if !rules.isEmpty && derivable then some (false, msg)
+      else none
+  xAuditCheck "field slice after exchanges" (xSplit found)
+
+/- A call that writes a length ends the entry fact about it before the
+formation, whether or not an exchange is in the row [REF-4]. -/
+#eval do
+  let rules := fun (events : List (Ev T)) =>
+    exchangeRowRules exchangeRowBody exchangeRowEntry [.le 2 2, .leLen 2 (B "a")] events
+  expectEq "a length-writing call then a slice"
+    (rules [XOp.ev (.grow "a"), xRange "a"], rules [XOp.ev (.swap "b" "c"), XOp.ev (.grow "a"), xRange "a"])
+    (["REF-4"], ["REF-4"])
+  expectEq "an element write or a write elsewhere then a slice"
+    (rules [XOp.ev (.touch "a"), xRange "a"], rules [XOp.ev (.grow "b"), xRange "a"])
+    ([], [])
+
+/- The subscript and the page selection read the length as well [OP-4]. An
+overwrite or a call that writes the length ends the entry bound, while an
+element write or a write elsewhere leaves it. -/
+#eval do
+  let rules := fun (events : List (Ev T)) =>
+    exchangeRowRules exchangeRowBody exchangeRowEntry [.ltLen 0 (B "a")] events
+  expectEq "a length-writing call or an overwrite then a subscript"
+    (rules [XOp.ev (.grow "a"), xIndex "a"], rules [XOp.ev (.overwrite "a"), xIndex "a"],
+      rules [XOp.ev (.touch "a"), xIndex "a"], rules [XOp.ev (.grow "b"), xIndex "a"])
+    (["OP-4"], ["OP-4"], [], [])
+  let paged := fun (events : List (Ev T)) =>
+    exchangeRowRules xPagedBody xPagedEntry [.ltPageCount "Paged<u64>" 0 (B "x1")] events
+  let page : Ev T := .formRef "slice" (at_ "x1" [.page "Paged<u64>" 0])
+  expectEq "a length-writing call then a page selection"
+    (paged [XOp.ev (.grow "x1"), page], paged [XOp.ev (.grow "x2"), page])
+    (["OP-4"], [])
+
+/-- An end take in the row instead of an exchange. No reference or index read
+separates the take, and the entry bound at `s` stops describing it. -/
+private def sliceAfterTake (unrelated : Bool := false) : Lowered :=
+  { prog := [{
+      locals := [("s", "Slots<u64>", .own), ("o", "Slots<u64>", .own), ("y", "u64", .own),
+        ("z", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "s" (.leaf (lit (full [u 1, u 2]))), .init "o" (.leaf (lit (full [u 3, u 4])))] [1],
+        nd [.pop (B (if unrelated then "o" else "s")) "y", .formRange "z" (B "s") 2 2] [2],
+        nd [.scopeExit [["s", "o", "y", "z"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 2 2)], nodeFacts := [((0, 1), .leLen 2 (B "s"))] }
+
+#eval do
+  let observe := fun (L : Lowered) => (premisesBesideAcceptance L, factsHoldAt L (fun _ => true),
+    rejectionsOf L, (checkRun L).of "realizes")
+  let taken := sliceAfterTake false
+  let (ok, holds, rejected, unrealized) := observe taken
+  expectEq "a slice after an end take of its base, with no exchange in the row"
+    (ok, holds, rejected, !unrealized.isEmpty) (true, true, ["REF-4 at node 1"], true)
+  let other := sliceAfterTake true
+  expectEq "a slice after an end take of another window"
+    (observe other, rangeLenAfter other (0, 1) "z") ((true, true, [], []), some 0)
 
 /-- The writer and a reader of a nested field exchange elements at
 transfer [FN-10, EFF-5]. Compare each pair in its own activation.

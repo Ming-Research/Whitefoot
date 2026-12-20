@@ -302,8 +302,7 @@ def writtenIntTy : TyW → Option Ty
   | [.prim kw] => (primTy kw).bind fun t => if t matches .int _ _ then some t else none
   | _ => none
 
-/-- The number of declarations a program's records write: no chain of
-distinct consts is longer. -/
+/-- The number of declarations a program's records write. -/
 def declCount (p : Program) : Nat :=
   p.records.foldl (fun n (_, v) => n + v.decls.length) 0
 
@@ -322,7 +321,8 @@ const its lookup in `d`'s declaring record finds, and CONST-2's own step
 have P's integer type [CONST-1], whose Parts cell is `none`, so these are
 the only `cvalue`s that define their values, and evaluating them reads no
 inventory: the value is known before any type is elaborated. A chain longer
-than `fuel` repeats a const, a cycle that CONST-2 refuses, and gives none. -/
+than `fuel` repeats a const in a module, a cycle that CONST-2 refuses, and
+gives none. -/
 def namedConstValue (sc : NameScope) : Nat → DeclRef → DeclView → Option Owned
   | 0, _, _ => none
   | fuel + 1, r, d =>
@@ -339,9 +339,12 @@ def namedConstValue (sc : NameScope) : Nat → DeclRef → DeclView → Option O
       | _ => none
     | _, _, _ => none
 
-/-- The integer value CONST-2 gives the named const a lookup found. -/
+/-- The integer value CONST-2 gives the named const a lookup found. A record
+read by several modules gives each of them its consts, so a chain of
+distinct consts can pass one declaration once in each module; it is no
+longer than the module splits of the records' declarations count. -/
 def namedConstInt (sc : NameScope) (r : DeclRef) (d : DeclView) : Option Int :=
-  match namedConstValue sc (declCount sc.p + 1) r d with
+  match namedConstValue sc (L3.FullArguments.bound sc.p + 1) r d with
   | some (.int _ _ n) => some n
   | _ => none
 

@@ -14,8 +14,9 @@ entry selects from the callee's entry binding are the places the substituted
 path selects in the caller's store (`call_selects`), and so in the machine
 the call step leaves (`entry_places_selected`). Where every place a frame's
 `writes` entries select lies under a place selected at the call, the frame's
-step writes outside its activation only under such a place
-(`writes_under_call`). `Aliasing.lean` follows these selections through
+step writes to a binding of another activation only under such a place
+(`writes_under_call`). A write rooted at an object's state is not among
+these (`OutsideActivation`). `Aliasing.lean` follows these selections through
 the call's duration, including preparations and self transfers.
 -/
 
@@ -426,7 +427,7 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
   obtain rfl := Option.some.inj hnd
   unfold stepActs at hacts
   simp only [Bool.and_eq_true] at hacts
-  have hcam := (stepLeaves_parts hleaves).2.2.1
+  have hcam := (stepLeaves_parts hleaves).callArgsMatch
   obtain ⟨hentry, hnames⟩ := call_control hlast hcallee hacts.2
   obtain ⟨_, hform, _, _, _, _, hwrites, _, hnamesF, _⟩ := hreal
   cases hcb : R.prog[callee]? with
@@ -573,7 +574,8 @@ theorem entry_places_selected {R : Realized C P Ty} {m₀ m₁ : Machine P} {s :
 
 /-- Where every place a `writes` entry of a running frame's row selects lies
 under one of `writes`'s places in `store₀`, every write the frame's step
-makes outside its activation does (`EffectCover`): what remains of
+makes to a binding of another activation does (`EffectCover`), though not a
+write rooted at an object's state: what remains of
 `CallAliasing` once the places the callee's entries select are known to
 narrow from those `entry_places_selected` gives. -/
 theorem writes_under_call {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
