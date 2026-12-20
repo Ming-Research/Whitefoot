@@ -1201,6 +1201,24 @@ def ownFirst : Program :=
 -- The program's own graph is judged before the standard library's.
 #guard unitRule (boundUnit ownFirst) == some "MOD-9"
 
+-- The root lists the library, which illegally binds its parent back to
+-- the root. Checking the root's graph alone leaves both edges in deps.
+private def libraryBackEdge : Program :=
+  { main := .graph [], stdRoot := ["lib"], records := [], host := {},
+    graphs := [([], { rows := [row [] [stdP []]] }),
+      (["lib"], { bindings := [{ name := "app", location := "..", site := default }],
+                  rows := [row [] [⟨.ident "app", []⟩]] })] }
+
+#guard match graphFormation libraryBackEdge [] with
+  | .ok w => w.order == [[]] && registeredIn (libraryBackEdge.graphAt []) == [[]]
+  | _ => false
+
+#guard
+  let lib : ModId := ⟨["lib"], []⟩
+  libraryBackEdge.deps rootMod == [lib] && libraryBackEdge.deps lib == [rootMod]
+
+#guard unitRule (boundUnit libraryBackEdge) == some "MOD-10"
+
 /-! ## MOD-10 selection from written declarations
 
 Only the bundle's written items can select x. The unused row must stay
