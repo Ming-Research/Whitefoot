@@ -3983,8 +3983,8 @@ binder `N` of a type parameter and a module `const N`, the probe accepts
 the program and the item expands to the literal 4, a const of no slot, but
 the record is outside the source format, which `ModulesPass` requires.
 
-**Size.** `ConstsTraced.lean` has 1,439 lines and the probe 246; the
-other files of the model gain 49 lines. The estimate was 1,500 to
+**Size.** `ConstsTraced.lean` has 1,441 lines and the probe 246; the
+other files of the model gain 50 lines. The estimate was 1,500 to
 3,000 lines for the proof.
 
 ### Layout cycles (#1064)
