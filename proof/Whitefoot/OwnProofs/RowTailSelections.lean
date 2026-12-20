@@ -909,7 +909,7 @@ theorem args_clean (d : RowContext C P Ty) {pre post : List (Ev Ty)} {fn : Nat} 
       = [] := by
   let st := pre.foldl (fun s e => (evStep d.context s e).1) d.input
   have clean : (callStep d.context st args writes dest).2 = [] :=
-    event_not_rejected d.reached.1.1 d.binding_nodeAt pre _ post hsplit
+    event_not_rejected d.reached.1.1 d.nodeAtRow pre _ post hsplit
   have rs : (callStep d.context st args writes dest).2 =
       (RowEditEvents.argsFrom d.context args st []).2 ++
         (countedRejection d.context d.context.counted
@@ -1368,7 +1368,7 @@ its activation holding a reference [FN-10]. -/
 theorem RowContext.noPreparedRefs_of_noTail {C P Ty : Type} [Code C P] [DecidableEq Ty]
     (d : RowContext C P Ty) (none : d.node.evs.any Ev.isTailCall = false) :
     noPreparedRefs d.store d.f.act = true := by
-  have h := (stepLeaves_parts d.stepChecks.2).2.2.2.2.2.2.2.2
+  have h := (stepLeaves_parts d.stepChecks.2).noPreparedRefs
   rw [none, Bool.false_or] at h
   exact h
 

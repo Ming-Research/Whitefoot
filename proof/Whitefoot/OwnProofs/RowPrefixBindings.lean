@@ -190,13 +190,9 @@ private def RowRun.otherBinding (d : RowRun C P Ty)
     d.node.evs (RowEvent.accesses d.events) r ts base ||
   atomicBindMatches d.f.act d.node.evs r ts base
 
-theorem RowRun.binding_nodeAt (d : RowRun C P Ty) :
-    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
-  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
-
 theorem RowRun.binding_formed (d : RowRun C P Ty) :
     nodeFormed d.context d.input d.node.evs = true :=
-  nodeFormed_of_programFormed d.reached.1.2.1 d.binding_nodeAt
+  nodeFormed_of_programFormed d.reached.1.2.1 d.nodeAtRow
 
 omit [DecidableEq Ty] in
 private theorem Ev.boundRefs_named {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
@@ -275,7 +271,7 @@ private theorem RowRun.source_of_match (d : RowRun C P Ty) :
       ∃ (ts : List Place) (base : Option Place),
         records[i]? = some (RowEvent.refBind (.binding d.f.act b.name) ts base) ∧
         b.matchesRecord d.R.tc (d.R.val d.m d.f) d.m.store d.f.act ts base = true := by
-  have h := (stepLeaves_parts d.stepChecks.2).1
+  have h := (stepLeaves_parts d.stepChecks.2).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at h
   apply match_source_records (other := d.otherBinding) _ h.2
   intro b hb ts base
@@ -1113,7 +1109,7 @@ private theorem RowRun.source_name_of_occurrence (d : RowRun C P Ty)
   cases ev with
   | access => simp [sourceRecord] at source
   | refBind root ts base =>
-    have h := (stepLeaves_parts d.stepChecks.2).1
+    have h := (stepLeaves_parts d.stepChecks.2).refBindsMatch
     simp only [refBindsMatch, Bool.and_eq_true] at h
     rcases matchRefRecords_origin (transfer := d.otherBinding) h.2 mem with hit | other
     · obtain ⟨b, hb, eq, _⟩ := hit
@@ -1155,7 +1151,7 @@ theorem RowRun.binds_of_refWrites (d : RowRun C P Ty) {x : String}
     case atomicBegin y p g =>
       have eq : x = y := List.mem_singleton.mp atomic
       subst y
-      have check := (stepLeaves_parts d.stepChecks.2).1
+      have check := (stepLeaves_parts d.stepChecks.2).refBindsMatch
       simp only [refBindsMatch, Bool.and_eq_true] at check
       have recorded := check.1.1.1
       simp only [d.atomic_only he, atomicBindingRecorded] at recorded
@@ -1672,14 +1668,8 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 theorem RowRun.source_checks (d : RowRun C P Ty) :
     rowSources d.context d.R.prog (d.R.val d.m d.f) d.m.store
-      (d.R.rootTy d.st.frames) d.f.act d.snapshot (d.captures []) d.node.evs = true := by
-  obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
-  rw [d.point] at point
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-  have ok := d.result
-  unfold Realized.result at ok
-  rw [ok] at real
-  exact stepRealizes_sources real d.binding_nodeAt
+      (d.R.rootTy d.st.frames) d.f.act d.snapshot (d.captures []) d.node.evs = true :=
+  stepRealizes_sources d.stepRealized d.nodeAtRow
 
 theorem RowRun.event_source_checks (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
@@ -1749,7 +1739,7 @@ private theorem RowRun.no_entry_binding (d : RowRun C P Ty) {source : String}
     (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (name : String) (ts : List Place) (base : Option Place) :
     RowEvent.refBind (.binding d.f.act (entryName name)) ts base ∉ d.events := by
   intro mem
-  have h := (stepLeaves_parts d.stepChecks.2).1
+  have h := (stepLeaves_parts d.stepChecks.2).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at h
   rcases matchRefRecords_origin (transfer := d.otherBinding) h.2 mem with origin | other
   · obtain ⟨b, hb, eq, _⟩ := origin
