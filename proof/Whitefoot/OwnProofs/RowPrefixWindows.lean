@@ -15,7 +15,7 @@ namespace Kernel
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-private theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
+theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {l : Loc Ty} {x outer : Sel} {r : RPlace Ty}
     (resolved : l.known.hasDeref = false)
     (holds : locHolds tc val (formationStore entry now act l.known.root) act l x.places x.base? = true)

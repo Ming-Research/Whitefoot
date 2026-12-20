@@ -1662,17 +1662,28 @@ private def adjacentSelections : Option (Bool × Bool × Bool) := do
   adjacentSelections (some (true, true, true))
 
 private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool × Bool) := do
-  let (m, f, .ok store _ _) ← stepAt L (1, 1) | none
+  let (m, f, .ok store events _) ← stepAt L (1, 1) | none
   let (st, _) ← rootFrame m
-  let (c, a, _) ← nodeAt? cells L.prog L.pr 1 1
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 1
+  let some (.pop window dest) := node.evs.head? | none
   let out ← ((analyzeBody cells (L.pr 1) c.body).pass.outs[1]?).bind id
   let h ← out.holders.find? (·.name == "r")
   let some (.ref p) := m.store.root? (.binding f.act "p") | none
   let some (.range q []) := m.store.root? (.binding f.act "r") | none
   let some (.range q' []) := store.root? (.binding f.act "r") | none
   guard (q == q')
-  guard (wordAt m.store p Layout.len == some 1 && wordAt store p Layout.len == some 0)
   let val := ownAt L (1, 1)
+  let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses events).length
+  let [_, _, _, take, put, shorten] := steps.drop (resolveAccesses c a window).length | none
+  let last := p.below [Layout.slots, 0]
+  guard (take.access.kind == .consume && take.access.place == last &&
+    take.before.holds last && !take.after.holds last &&
+    put.access.kind == .write && put.access.place == Place.binding f.act dest)
+  guard (shorten.access.kind == .write && shorten.access.place == p.below [Layout.len] &&
+    wordAt take.after p Layout.len == some 1 && wordAt shorten.before p Layout.len == some 1 &&
+    wordAt shorten.after p Layout.len == some 0 &&
+    shorten.before.root? (.binding f.act "r") == some (.range q []) &&
+    (Loc.path endRange).boundedAt cells val shorten.before f.act)
   guard (targetsShared cells val m.store (frameTypes L st.frames m.store) c.body f.act (fun _ => none) a)
   let kept := targetsShared cells val store (frameTypes L st.frames store) c.body f.act (fun _ => none) out
   return (p == q, endApart.holds cells val m.store f.act, h.invalid.isNone,
@@ -1951,6 +1962,120 @@ private def wrappedTakeAccesses : Bool :=
 #eval expectEq "take inside a row: six accesses of a wrapped take" wrappedTakeAccesses true
 #eval expectEq "take inside a row: the wrapped take realizes its node"
   (runVerdict wrappedTake) ([], [], none, some 0)
+
+/-! ## The second write of an exchange [OP-11]
+
+The patched code intentionally gives an exchange a whole ring and a slot of
+that ring, so the program misses exactly the typing of its two places as one
+type [OP-11] (`callsTyped`) and meets every other premise. The first write
+installs a ring of the declared type and may advance its head. The second
+write uses either the slot read earlier or the slot selected by the changed
+head. A preceding read in the same node exercises the exchange's access
+offset. -/
+
+private def exchangeSlot (head slot : Nat) (precedingRead : Bool := false) : Lowered :=
+  let ring := "Ring<Slots<u64>>"
+  let left := B "w"
+  let right := at_ "w" [.index ring 0]
+  let w := Place.binding oneAct "w"
+  let readSlot := w.below [Layout.slots, 0]
+  let writeSlot := w.below [Layout.slots, slot]
+  let replacement := storage 2 2 head [some (full [u 3]), some (full [u 4])]
+  let swapEvents := (if precedingRead then [.read left] else []) ++ [.swap left right]
+  let exchange : Row Pt :=
+    .read (w.below [Layout.head]) fun _ =>
+    .read (w.below [Layout.cap]) fun _ =>
+    .read w fun _ =>
+    .read readSlot fun value =>
+    .write w (.owned replacement) (.write writeSlot value (.finish (.goto (0, 2))))
+  { prog := [{
+      locals := [("w", ring, .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [full [u 1], full [u 2]])))] [1],
+        nd swapEvents [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), fun _ => if precedingRead then .read w (fun _ => exchange) else exchange)] }
+
+private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (_, _, .ok _ events _) ← stepAt L (0, 1) | none
+  let [p, q, w, x] := (RowEvent.accesses events).drop 2 | none
+  guard (p.kind == .read && q.kind == .read && w.kind == .write && x.kind == .write && p.place == w.place)
+  return (missesOnly L ["callsTyped"], q.place == x.place, (firstUnrealized L).isNone)
+
+#eval expectEq "exchange: premises but the equal types, second operand at the same address, realization"
+  ([exchangeSlot 0 0, exchangeSlot 1 0, exchangeSlot 1 1].map exchangeSlots)
+  [some (true, true, true), some (true, true, false), some (true, false, false)]
+
+#eval expectEq "exchange: a redirected second write fails the saved-address check"
+  (firstUnrealized (exchangeSlot 1 1)) (some "function 0 node 1: what it leaves")
+
+#eval expectEq "exchange after a read: saved address realizes, redirected write fails"
+  ([exchangeSlot 0 0 true, exchangeSlot 1 1 true].map firstUnrealized)
+  [none, some "function 0 node 1: what it leaves"]
+
+private def exchangeBindings (same : Bool) : Lowered :=
+  let rhs := if same then "x" else "y"
+  let p := Place.binding oneAct "x"
+  let q := Place.binding oneAct rhs
+  { prog := [{
+      locals := [("x", "Slots<u64>", .own), ("y", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1]))), .init "y" (.leaf (lit (full [u 2])))] [1],
+        nd [.swap (B "x") (B rhs)] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), fun _ => .read p fun x => .read q fun y =>
+      .write p y (.write q x (.finish (.goto (0, 2)))))] }
+
+private def exchangedBindings (same : Bool) : Option (Bool × Bool) := do
+  let L := exchangeBindings same
+  guard (premisesHold L)
+  let (_, f, .ok store _ _) ← stepAt L (0, 1) | none
+  let expected := if same then [1, 2] else [2, 1]
+  return ((firstUnrealized L).isNone,
+    (["x", "y"].map fun x => store.root? (.binding f.act x)) ==
+      (expected.map fun i => some (.owned (full [u i]))))
+
+#eval expectEq "exchange: same place and disjoint places"
+  ([true, false].map exchangedBindings) [some (true, true), some (true, true)]
+
+-- Both alternatives of r are disjoint from z [OP-11]. The branch taken
+-- binds r to x, so the exchange must write back to x even though y is
+-- another possible target in the static state at the join. A write to y
+-- fails the check of the row's actions against the resolved referent.
+private def exchangeAfterJoin (redirect : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Slots<u64>", .own), ("y", "Slots<u64>", .own),
+        ("z", "Slots<u64>", .own), ("choose", "bool", .own), ("r", "Slots<u64>", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1]))), .init "y" (.leaf (lit (full [u 2]))),
+          .init "z" (.leaf (lit (full [u 3]))), .init "choose" (.leaf (lit (bool true))),
+          .branch (B "choose")] [1, 2],
+        nd [.formRef "r" (B "x")] [3],
+        nd [.formRef "r" (B "y")] [3],
+        nd [.read (B "choose"), .swap (B "z") (via "r")] [4],
+        nd [.scopeExit [["x", "y", "z", "choose", "r"]]] [5],
+        nd [retStatus 0] []] }],
+    patch := [((0, 3), fun _ =>
+      let root := Place.binding oneAct
+      .read (root "choose") fun _ => .read (root "r") fun _ =>
+      .read (root "z") fun left => .read (root "x") fun right =>
+      .write (root "z") right (.write (root (if redirect then "y" else "x")) left
+        (.finish (.goto (0, 4)))))] }
+
+private def exchangeAfterJoinResult (redirect : Bool) : Option (Bool × Option String) := do
+  let L := exchangeAfterJoin redirect
+  let (m, f, .ok after _ _) ← stepAt L (0, 3) | none
+  let root := Place.binding f.act
+  guard (premisesHold L && m.store.get? (root "r") == some (.ref (root "x")))
+  let expected := if redirect then [1, 3, 1] else [3, 2, 1]
+  return ((["x", "y", "z"].map fun name => after.get? (root name)) ==
+    (expected.map fun i => some (.owned (full [u i]))), firstUnrealized L)
+
+#eval expectEq "exchange at a join: the actions must use the resolved referent"
+  ([false, true].map exchangeAfterJoinResult)
+  [some (true, none), some (true, some "function 0 node 3")]
 
 /-! ## Two payloads selected through a loop cursor [GRAM-8, OWN-13]
 

@@ -1515,20 +1515,19 @@ theorem selected_known {h : Holder Ty} {w : RowSelection Ty} {es : List RowEvent
 
 end
 
-/-- The proved walk discharges the access proof's premise. The row
-induction uses the resulting access theorem and the binding theorem. -/
+/-- The row induction combines the binding theorem with the two access theorems. -/
 theorem compose (induct : RowSharingInduction) (distinct : FramesDistinct)
     (compare : RowComparisonSound) (prefixes : RowPrefixCorrespondence)
-    (binding : RowBindingShares) (access : RowEditWalk → RowEditShares) :
+    (binding : RowBindingShares) (access : RowEditShares) (pops : RowPopShares) :
     RowKeepsSharing ∧ RowCoversApart ∧ RowCallApart :=
-  (induct distinct compare prefixes binding (access rowEditWalk)).2
+  (induct distinct compare prefixes binding access pops).2
 
 /-- Calls also use the first conclusion, before the argument accesses
 and at the end of the row. -/
 theorem boundaries (induct : RowSharingInduction) (distinct : FramesDistinct)
     (compare : RowComparisonSound) (prefixes : RowPrefixCorrespondence)
-    (binding : RowBindingShares) (access : RowEditWalk → RowEditShares) :
+    (binding : RowBindingShares) (access : RowEditShares) (pops : RowPopShares) :
     RowBoundaryWitnesses :=
-  (induct distinct compare prefixes binding (access rowEditWalk)).1
+  (induct distinct compare prefixes binding access pops).1
 
 end Kernel.RowEdit

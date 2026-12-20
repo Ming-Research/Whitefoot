@@ -1,4 +1,5 @@
 import Fixtures.OwnershipCases
+import Whitefoot.OwnProofs.RowEditShares
 
 /-!
 # Instances the statements of part L4 did not hold of as first written
@@ -8302,6 +8303,69 @@ def pageUse (whole : Bool) (e : Ev T) : Bool :=
 #guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageAgain).prog
 #guard !callsTyped cells (pageLocal firstPage "Paged<u64>" pageTake).prog
 
+/-- A reference to a window's part `next` or `free`. Typing admits it with
+the element's type alone (`callsTyped`). The judgment refuses it: a place that
+names a window's part is no program's to reference [TYPE-10], which
+`formationRejection` raises through `accessRejection`. -/
+def partLocal (t : T) (part : WinPart) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("r", t, .ref)]
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 7])))] [1],
+        nd [.formRef "r" (at_ "w" [.part "Slots<u64>" part])] [2],
+        nd [.scopeExit [["w", "r"]]] [3],
+        nd [retStatus 0] []] }] }
+
+#guard [WinPart.next, .free].all fun part =>
+  callsTyped cells (partLocal "u64" part).prog &&
+  ["bool", "Slots<u64>", "Ring<u64>", "Paged<u64>", "Range<u64>", "Array<u64>"].all fun t =>
+    !callsTyped cells (partLocal t part).prog
+
+/-- A window of one filled slot and one spare slot, so that its part `next`
+and its part `free` each select a slot. -/
+def spareWindow : Owned :=
+  .agg false 0 (Parts.ofList [some (u 1), some (u 2), some (u 0),
+    some (.agg false 0 (Parts.ofList [some (u 7), none]))])
+
+/-- A reference `r` to the window's part `part`, then the end take of the
+window, then a read through `r`. -/
+def partAcrossTake (part : WinPart) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("r", "u64", .ref), ("x", "u64", .own)]
+      nodes := [
+        nd [.init "w" (.leaf (lit spareWindow))] [1],
+        nd [.formRef "r" (at_ "w" [.part "Slots<u64>" part])] [2],
+        nd [.pop (B "w") "x"] [3],
+        nd [.read (via "r")] [4],
+        nd [.scopeExit [["w", "r", "x"]]] [5],
+        nd [retStatus 0] []] }] }
+
+-- The judgment refuses the formation of the reference to the part, and the
+-- read through it after the end take.
+#guard [WinPart.next, .free].all fun part =>
+  fitsTy cells "Slots<u64>" spareWindow && callsTyped cells (partAcrossTake part).prog &&
+    rejectionsOf (partAcrossTake part) == ["TYPE-10 at node 1", "REF-2 at node 3"] &&
+    !premisesHold (partAcrossTake part)
+
+/-- `r = &w[i..i]` is valid before an end take of the same window. A
+later read of `r`'s length requires a new reference [OP-10, REF-2]. -/
+private def emptyRangeAcrossTake (i : Sym) : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("r", "Range<u64>", .ref), ("x", "u64", .own)]
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [u 7])))] [1],
+        nd [.formRange "r" (B "w") i i] [2],
+        nd [.pop (B "w") "x"] [3],
+        nd [.read (via "r" [.measure Layout.len])] [4],
+        nd [.scopeExit [["w", "r", "x"]]] [5],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le i i)], nodeFacts := [((0, 1), .leLen i (B "w"))] }
+
+#guard ([0, 1] : List Sym).all fun i =>
+  let L := emptyRangeAcrossTake i
+  callsTyped cells L.prog && validAt L 0 2 "r" &&
+    rejectionsOf L == ["REF-2 at node 3"] && !validAt L 0 3 "r"
+
 /-- A reference to the whole paged window survives the end take. After
 the slot is emptied, the length write is still to come [OP-10]. -/
 def wholeDuringTake : Option (Bool × Bool) := do
@@ -9130,6 +9194,30 @@ def payloadMove (tag i : Nat) (later : List Access) : Bool :=
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+-- Ordinary edits need root type equality, and reads discharge that
+-- premise by their kind, including reads on the way to an atomic state.
+-- Neither requires a separate fact about the edited address.
+example {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty} {s : Store}
+    {prior : List RowEvent} {G : TargetMap} {x : RowAccess d.toRowRun}
+    {sa : SAccess Ty} {h : Holder Ty} {w : RowSelection Ty}
+    (boundary : d.boundary pre s prior) (prefixFacts : d.prefixFacts pre s prior)
+    (event : x.atEvent pre e sa) (facts : x.factsAt sa)
+    (pop : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none)
+    (cmp : CompareAt d.context (d.R.val d.m d.f) d.m.store x.before d.f.act)
+    (sel : ∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧
+      l.selectsUnder d.R.tc (d.R.val d.m d.f) x.before d.f.act G y ∧ x.access.place ∈ y.places)
+    (roots : x.access.kind ≠ .read → d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before)
+    (begin : ∀ n p guard, e = .atomicBegin n p guard → x.access.kind = .read)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    (member : h ∈ (d.captures pre).input.holders)
+    (survives : h ∈ (evStep d.context (d.captures pre).input e).1.holders)
+    (valid : h.invalid = none) (unbound : h.name ∉ e.boundRefs)
+    (witness : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h) :
+    x.Keeps h w :=
+  (RowEditAccess.rowEditShares C P Ty d pre e s prior G x sa h w boundary prefixFacts event facts pop cmp sel
+    roots begin shared member survives valid unbound witness).1
 
 -- A prefix stops at the same access count for an update target as for
 -- an ordinary take, and preserves the mark that records the old value.

@@ -225,7 +225,7 @@ theorem classify (last : r.node.evs = pre ++ [e]) (callee : e.callee = some (fn,
   by_cases first : n - s.accesses < (leading r.context s.input e).length
   · rw [List.getElem?_append_left first] at atIndex
     rcases leading_kind _ _ atIndex with read | ⟨p, f, args, writes, rfl, index, rfl, take⟩
-    · exact .inl (RowBinding.read_store x.advance (kind.trans read)).symm
+    · exact .inl (x.advance.read_store (kind.trans read)).symm
     have marked : x.access.updateTarget = true := mark.trans take
     have dest : r.ctl.pendingDest = [x.access.place] := by simpa [marked] using matched.1.2
     have consume : x.access.kind = .consume := by simpa [targetAccess, take] using kind
@@ -235,7 +235,7 @@ theorem classify (last : r.node.evs = pre ++ [e]) (callee : e.callee = some (fn,
     omega
   · rw [List.getElem?_append_right (Nat.le_of_not_gt first)] at atIndex
     rcases operand_kind _ _ (List.mem_of_getElem? atIndex) with read | ⟨p, member, rfl⟩
-    · exact .inl (RowBinding.read_store x.advance (kind.trans read)).symm
+    · exact .inl (x.advance.read_store (kind.trans read)).symm
     exact .inr (.inr ⟨p, member, mark, taken operand rfl kind⟩)
 
 /-- The address reads of an update leave both the store and the
@@ -364,7 +364,7 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
     exact ⟨mem, after, .inl ⟨rfl, get, put, physical⟩⟩
   | false =>
     have kind : x.access.kind = .read := by simpa [take] using check.1.1.1
-    have same := (RowBinding.read_store x.advance kind).trans before
+    have same := (x.advance.read_store kind).trans before
     have initial : stateBeforeLast r.context r.input r.node.evs = (r.captures r.node.evs.dropLast).input :=
       (r.capturePositions r.node.evs.dropLast).2.2.1.symm
     have count := (r.capturePositions r.node.evs.dropLast).2.1
