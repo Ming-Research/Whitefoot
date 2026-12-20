@@ -281,7 +281,7 @@ private theorem requested_header (once : InventoryConditionsGiveOnce) (args : Ar
         simpa only [NominalDemand.term, fullArgument] using full)).1
   have noCapacity : hasRuntimeCapacity (.program d.scope.m d.scope.d.name) = false := rfl
   have program : d.scope.p = p := congrArg NameScope.p source.2.1
-  simp only [fitsNominal, nominalHeader, inventoryScope, program, noCapacity,
+  simp only [fitsNominal, nominalHeader, constructionHeader, inventoryScope, program, noCapacity,
     Bool.and_false, Bool.or_false] at fits
   cases get : (Modules.inventory p d.scope.m).find? (fun x =>
       x.2.name == d.scope.d.name && (x.2.kind == .struct || x.2.kind == .enum)) with
@@ -341,7 +341,7 @@ theorem entryConstChecksAt (verdicts : ModuleVerdictSources)
     ConstChecksAt e := by
   intro i reach
   obtain ⟨sel, u, passed⟩ := e.modules
-  have args := (verdicts _ _ sel _ u passed).1.2
+  have args := (verdicts _ _ sel _ u passed).1.arguments
   obtain ⟨_, headers, _, full, _⟩ := e.view e.r e.entry i reach
   constructor
   · intro sc selected

@@ -93,6 +93,20 @@ theorem RowAdvance.one_access {r : StrandReach} {row next : Row P} {s t : Store}
     split <;> rfl
   | _ => rfl
 
+/-- One instruction either leaves the store alone or puts one value or hole. -/
+theorem RowAdvance.storeEffect {r : StrandReach} {row next : Row P} {s t : Store}
+    {a : Access} {added : List RowEvent} (h : RowAdvance r row s a added next t) :
+    (t = s ∧ (a.kind = .write → ∃ v, s.get? a.place = some v)) ∨
+    ∃ v, s.put a.place v = some t ∧ a.kind ≠ .read ∧ (v = none → a.kind = .consume) := by
+  cases h with
+  | read ha _ _ => exact .inl ⟨rfl, by simp [ha]⟩
+  | consume ha _ _ hp => exact .inr ⟨none, hp, by simp [ha], by simp [ha]⟩
+  | write ha _ hp => exact .inr ⟨_, hp, by simp [ha], by simp⟩
+  | claim ha _ hg _ hp =>
+    split at hp
+    · exact .inl ⟨(Option.some.inj hp).symm, fun _ => ⟨_, hg⟩⟩
+    · exact .inr ⟨_, hp, by simp [ha], by simp⟩
+
 /-- An instruction's records begin with its access; a binding's record
 follows it. -/
 theorem RowAdvance.starts {r : StrandReach} {row next : Row P} {s t : Store}
@@ -408,7 +422,7 @@ section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- The action and result checks with the context and input of this row. -/
-theorem RowContext.stepChecks (d : RowContext C P Ty) :
+theorem RowRun.stepChecks (d : RowRun C P Ty) :
     stepActs d.context d.fn d.R.prog d.R.nodeOf d.st.frames (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
       d.input d.node d.store d.events d.ctl = true ∧
     stepLeaves d.context d.R.prog (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
@@ -427,9 +441,9 @@ theorem RowContext.stepChecks (d : RowContext C P Ty) :
 
 /-- The static access at this point is determined by the row's complete
 realization and the number of preceding accesses. -/
-theorem RowAccess.matched {d : RowContext C P Ty} (x : RowAccess d) : x.Matched := by
+theorem RowAccess.matched {d : RowRun C P Ty} (x : RowAccess d) : x.Matched := by
   have acts := d.stepChecks.1
-  unfold RowContext.snapshot RowContext.context stepActs at acts
+  unfold RowRun.snapshot RowRun.context stepActs at acts
   simp only [Bool.and_eq_true] at acts
   have hm := acts.1.2
   have hheld := acts.1.1.2
@@ -466,7 +480,7 @@ types. Sharing chooses the qualified location. Agreement supplies
 existence, validity, the typed position and the shape with no hole. -/
 private theorem selected_on_entry (d : RowContext C P Ty) (h : Holder Ty)
     (hin : h ∈ d.input.holders) (hv : h.invalid = none) :
-    ∃ w, RowSelected d h d.m.store [] w := by
+    ∃ w, RowSelected d.toRowRun h d.m.store [] w := by
   obtain ⟨v, ts, root, targets, _, existsAt, valid, fit⟩ := holder_of_frameAgrees d.agrees hin hv
   obtain ⟨G, shared⟩ := d.shares
   have hit := List.all_eq_true.mp shared h hin
@@ -494,10 +508,10 @@ access keeps those same witnesses by parts 5 and 6. -/
 theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
     (sound : RowInvalidationSound) (kept : RowSelectionKept) (d : RowContext C P Ty)
     (h : Holder Ty) (hm : h ∈ d.output.holders) (hv : h.invalid = none) :
-    ∃ w, RowSelected d h d.store d.events w := by
+    ∃ w, RowSelected d.toRowRun h d.store d.events w := by
   let root := Root.binding d.f.act h.name
   let Q := fun (s : Store) (es : List RowEvent) =>
-    ∀ tail, d.events = es ++ tail → ¬ BindsRoot root tail → ∃ w, RowSelected d h s es w
+    ∀ tail, d.events = es ++ tail → ¬ BindsRoot root tail → ∃ w, RowSelected d.toRowRun h s es w
   have finished : Q d.store d.events := by
     refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
       d.store d.events d.ctl d.result Q ?_ ?_
@@ -505,7 +519,7 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
       have noneHere : ¬ BindsRoot root d.events := by rw [he, List.nil_append]; exact noBind
       exact selected_on_entry d h (entry C P Ty d h hm hv noneHere) hv
     · intro row s acc a added next t pre move run ih tail he noLater
-      let x : RowAccess d := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
+      let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
       have survives : x.Survives h := ⟨hm, hv, tail, he, noLater⟩
       have matched := x.matched
       by_cases binds : BindsRoot root added
@@ -537,7 +551,7 @@ theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTar
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
     hr hrun hp hb hn ht ha ho hag hsh hok
   let d : RowContext C P Ty :=
-    ⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hag, hsh, hok⟩
+    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hag, hsh⟩
   have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
     exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩

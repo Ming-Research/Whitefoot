@@ -5,9 +5,10 @@
 Item #526 (C1b of #451) writes the rewrite steps of #451's conclusion 4.5,
 which take a function's analysis phase (`compiler/src/ir/analysis.rs`) to
 the run phase the backend reads. Today's lowering (`compiler/src/lowering/`)
-stays the path that generates code. The question is whether the rewrites
-give the same run-phase IR as today's lowering for every function that is
-lowered, and, where they cannot, which deliberate differences remain and why.
+stayed the path that generated code until #527 (the last section). The
+question is whether the rewrites give the same run-phase IR as today's
+lowering for every function that is lowered, and, where they cannot, which
+deliberate differences remain and why.
 
 ## The comparison
 
@@ -78,8 +79,8 @@ equality. It is admitted only when all of the following hold:
    still fails.
 
 Each normalization records its cause, the first function that showed it,
-and its count per program and mode. #527 resolves each one by image
-comparison and timing, or by removing the difference.
+and its count per program and mode. #527 removed the one difference
+admitted, by numbering values (the last section).
 
 ### Undefined value slots
 
@@ -91,7 +92,8 @@ comparison and timing, or by removing the difference.
 - Why it is counted: the backend walks every slot's type
   (`backend/emitter.rs` `value_types()`), so the slots can change what is
   emitted.
-- How #527 resolves it: compact the ids, or compare images.
+- How #527 resolved it: a numbering step compacts the ids on both paths
+  (the last section), and the normalization went with the comparator.
 - Admitted before any corpus run. Its tests are
   `undefined_value_slots_alone_compare_equal_under_their_normalization` and
   `undefined_value_slots_with_another_difference_still_fail` in
@@ -547,5 +549,281 @@ the analysis phase's builder sets, and no other work. The first request,
 `scenarios=cold-build,edit-function-body` on one CPU (run 48000632393), did
 not finish its six rounds within the slice's hour and was cancelled.
 
-The rewrites and the comparison run until #527, which makes the rewrites the
-one path and removes today's lowering and the comparator.
+The comparison ran until #527, which made the rewrites the one path and
+removed today's lowering and the comparator.
+
+## #527: generation switched to the rewrites
+
+Item #527 (C1c of #451) makes the rewrites the path that generates code,
+deletes today's lowering and the comparator, and takes out the records that
+repeat an instruction's source (`IrSourceCall.origin` and the lowering's
+table of call results by `NodePath`). The criteria below were committed
+before any measurement this work requests.
+
+### Why a numbering step comes first
+
+The rewrites and today's lowering agree on every function of the survey up
+to the numbering of values and the undefined slots (the table above). The
+backend reads value ids as they stand: it makes frame slots in id order
+(`backend/storage.rs`), orders a split part's parameters by id
+(`backend/emitter/dispatch.rs`, a `BTreeSet<IrValueId>`), sizes the transfer
+scratch and discovers the reachable types over the type of every id the
+values table holds (`backend/emitter.rs`, `backend/emitter/cleanup.rs`), and
+names an LLVM value by its id. So emitting the rewrites as they stand would
+change images for reasons that are not the code's meaning, and no difference
+could be traced to one cause.
+
+The first commit of the work (C1) adds a pass that numbers each function's
+values in definition order and drops the ids nothing defines or uses
+(`compiler/src/ir/number.rs`), as the last pass of the finish both lowering
+paths share. Today's lowering stays the emitted path in C1. With both sides
+numbered, the comparator needs no normalization, and the IR the rewrites
+give equals today's byte for byte on every function the survey compared. The
+switch that follows then changes no byte of any image, and the images of C1
+differ from main's only by that numbering.
+
+### Evidence and criteria
+
+1. Identity (E1). A temporary workflow builds the compilers of C1 and of the
+   work's head. For every conformance run case, plain and `--par`, and every
+   `tests/programs` program, it compares the `--emit-llvm` text of the two,
+   and the linked images of a program whose text differs. For the five
+   compute kernels, Firn-wf's firn-test and Halo-wf's halo-e2e at the commits
+   `.github/measure-programs.pin` names, and Snowghost-wf's entries, plain
+   and `--par`, it compares both the LLVM text and the linked image. The
+   criterion: every one is byte-identical; a difference is listed and
+   explained here one by one, or the work does not merge.
+2. Images against main. `firn-bytes` (`scenarios=cold-build`) on C1 and on
+   the head gives how many places firn-test's, halo-e2e's and Snowghost's
+   LLVM text and linked program differ from main's; C1 and the head must
+   read the same counts. Each such difference is the numbering's.
+3. Timing of images that differ from main. Where a program's image differs
+   from main's, its paired timing on the head is not told slower than the
+   base by the engine's interval: `compute-regression` for the five kernels,
+   `compiler-compare` for its cells, `compare-firn` for the Firn server if
+   firn-test's image differs. A slower reading rejects the numbering as it
+   stands; the work then measures why before it changes anything.
+4. Front-end time. `firn-build` `scenarios=cold-build` on the head, for
+   firn-test, halo-e2e and Snowghost's measured entry, and
+   `edit-function-body` for firn-test: `front_end` must not be told higher
+   than the base's by the engine's interval. The prediction is that it is
+   lower: every compiler measured and released is the `gate` profile with
+   debug assertions, which on main lowers each program twice and compares
+   the two (+3.8 in a hundred of firn-test's front end, the section above),
+   and after the switch lowers it once. A reading told higher rejects the
+   switch as it stands, and its profile goes to the owner.
+5. Correctness. The gate on the merge head with every expected output
+   unchanged, and `sanitizers.yml` and `io-hosts.yml` on the same revision.
+
+### Amendment to criterion 3, added after the first compare-firn reading
+
+The original criterion above would reject the numbering on the first
+`set-d16-c1` reading. The repeat on the same images disagreed. In the
+first request even the base and its byte-identical twin spent different
+numbers of rounds in the low-throughput mode (see Results). Machine
+variation is a possible explanation. The cause is unknown.
+
+The architect approved the following amendment for the owner. It was
+recorded in ac975134c after those readings and before the third request.
+Use the third `compare-firn` reading with `cpus=1 depths=16` for
+`set-d16-c1`, `get-d16-c1` and `mset-d16-c1`. Each must finish without
+a slowdown. Repeat any inconclusive piece on its own. If that request
+also runs out of time, give the owner all its readings for judgment.
+Investigate any measured slowdown by the method of `research/README.md`
+and take it to the owner with all the readings.
+
+### Snowghost's measured entry
+
+`renderer/modules.wfg` of Snowghost-wf has no one renderer executable: its
+entries are oracles and table tools. The build measurements take
+`layout_oracle` (`pkg::oracle::layout::run`), the entry whose module reaches
+the most of the graph: layout, its text, style, the CSS modules, the DOM,
+fonts and the page oracle. It has no edits, so a request for it names
+`cold-check`, `cold-build` or `none`.
+
+Fit, against decision firn-too-long-is-one-and-a-half-times-the-longest-requested-slice
+(a first slice may take at most 2,200 s): the temporary workflow on
+c56472100 (run 48525653558, job 149079570960, a hosted four-CPU runner)
+built the gate compiler in 117 s, built `layout_oracle` from nothing in 64 s
+and checked it from nothing in 25 s, so 18 builds and both compilers come to
+about 1,390 s there. On the NUC the first `cold-check` request (on
+a28c9d5c2, measure run 48531709696) took 893 s for its slice with the
+compilers kept, each check 41.7 s, 1.67 times the hosted runner's; at that
+ratio a `cold-build` slice is about 18 × 107 s plus the compilers, near
+2,100 s, inside the line but close to it. The first `cold-build` request
+gives the slice's measured minutes. The request ran the candidate's
+`.github/measure-firn.py`, which knows `snowghost`, so the measurement reads
+its scripts from the commit measured and the instrument needs no merge to
+main of its own first.
+
+The `cold-check` reading itself, C1 against main: 41.709 s over 41.654 s,
+-0.52 to +0.31 in a hundred, inside the 1-in-a-hundred resolution; the check
+does not lower, so the numbering moves nothing there.
+
+### Results
+
+- The debug comparison on C1 and C2. With both sides numbered and the
+  comparison requiring equal functions, the temporary workflow's corpus
+  parts and sanitized conformance cases passed on C1 (47c2202c4, run
+  48523070149, today's lowering emitted) and on C2 (c56472100, run
+  48525653558, the rewrites emitted): no function of either differed.
+  The unit tests that failed on C2 read the walk's own construction
+  (chunk construction counts, and a removed capture's undefined value
+  slot); f3a037b61 and 5d5e5eaaf say what each now reads.
+- Images of C1 against main (`firn-bytes` `scenarios=cold-build` on
+  a28c9d5c2, which is C1 with main merged in; runs 48525678831 and
+  48527904813): firn-test's LLVM text is 113,323 bytes shorter (32,620,294
+  against 32,733,617; value names are shorter once the undefined ids are
+  gone) and differs in 30,408,523 places; its linked program has the same
+  4,157,720 bytes and differs in 499,878. halo-e2e's text is 52,536 bytes
+  shorter and its program, of the same 1,824,656 bytes, differs in 3,900.
+  The twins read 0 for both. These differences are the numbering's alone:
+  C1 changes nothing else the backend reads.
+- Identity (criterion 1). The comparison used a28c9d5c2, C1 with main at
+  358b6a11a. The trees under `compiler/`, `lib/` and `runtime/` on main
+  were unchanged from there through edd13ac61. The temporary workflow
+  compared that C1 build with 346383d1a (run 48545431348) and again with
+  02b26dbf0 (run 48581363071). Every one of the 2,018 LLVM texts of the
+  corpus (1,009 conformance run cases and `tests/programs` programs, plain
+  and `--par`), the LLVM text and image of the five compute kernels (20),
+  of firn-test (4, plain and `--par --par-call-grain off`), of halo-e2e
+  (4) and of Snowghost's 26 entries (104) is byte-identical. The criterion
+  holds with no difference to explain.
+- Images against main (criterion 2), `firn-bytes` `scenarios=cold-build`
+  on 346383d1a (runs 48545505291, 48556143476, 48554580519): firn-test reads
+  30,408,523 and 499,878 places, and halo-e2e's text is 52,536 bytes
+  shorter with 3,900 places of its program, the counts C1 read. Snowghost's
+  layout oracle, not read on C1, has a text 60,127 bytes shorter
+  (28,519,942 against 28,580,069) differing in 24,515,064 places, and a
+  program of the same 2,433,456 bytes differing in 100,482; the identity
+  above makes them C1's too. Every difference from main is the numbering's.
+- Front end (criterion 4), `firn-build` on 346383d1a against main
+  (385b48b17), 6 rounds each: `cold-build` `front_end` of firn-test 56.06
+  against 56.78 s, -2.16 to -0.51 in a hundred (run 48558910410; `wall`
+  told lower, -1.28 to -0.14); of halo-e2e 29.20 against 29.61 s, -2.43 to
+  -0.94 (run 48566073750; `wall` lower, -1.39 to -0.33); of Snowghost
+  53.08 against 53.44 s, -0.91 to +0.83 (run 48570880162; `wall` within 1
+  in a hundred); firn-test's `edit-function-body` `front_end` 29.28
+  against 29.97 s, -3.61 to -0.11 (run 48548885542; `wall` -1.49 to +0.01,
+  not told apart when the time ran out). No front end is told higher, so
+  the criterion holds. The prediction held for firn-test and halo-e2e and
+  was not told apart for Snowghost, and the saving is less than the 3.8 in
+  a hundred the rewrites and the comparison added in #526: generation now
+  pays for the rewrites in place of the walk, and what they cost beyond the
+  walk is not measured here (guess).
+- Timing of images that differ from main (criterion 3). The five compute
+  kernels' images, plain and `--par`, are byte-identical to main's: their
+  LLVM texts differ only in value names (the temporary workflow on
+  02b26dbf0, run 48581363071, 10 images identical and 10 texts different).
+  So `compute-regression` times identical images and criterion 3 does not
+  reach them. Its first reading on 346383d1a (runs 48557048437,
+  48570510006, 48577728946) told `mandelbrot-w1` higher, +0.05 to +1.00 in
+  a hundred, left `fir-w1` without a conclusion and `quadrature-w4` ended
+  for time, with the other 12 pieces within 2 in a hundred; on 02b26dbf0
+  the three kernels again (runs 48585031782, 48587968912) read all 9
+  pieces within 2 in a hundred. `compiler-compare` on 346383d1a (runs
+  48547712673 to 48578882310): 22 of its 23 pieces within 2 in a hundred,
+  `remove-insert-1000000` lower; whether its programs' images differ from
+  main's was not checked.
+- Firn's ordinary build differs from main's as reported under criterion 2.
+  The server timing uses `--full-lto` (`measure/compare-firn`). The byte
+  counts above describe the ordinary build only. The default request
+  includes a two-server-CPU configuration and stopped before timing on the
+  NUC (run 48557586411, too few physical cores). With `cpus=1` on 02b26dbf0 (runs
+  48581385903, 48585577803, 48588207158, 48590430709), `get-d1-c1`,
+  `mset-d1-c1` and `set-d1-c1` read within 2 in a hundred; `set-d16-c1`
+  was told lower, 1,200,460 against 1,216,796 requests/s, -7.63 to -0.53
+  in a hundred over 24 rounds; `get-d16-c1` and `mset-d16-c1` ended for
+  time (-4.57 to +2.73 and -8.38 to +7.65). The depth-16 readings fall in
+  two modes about 8 in a hundred apart (near 1.21 and 1.12 million
+  requests/s for `set`) on every side: the low mode came in 2 of the
+  base's 24 rounds of `set-d16-c1`, 6 of the twin's and 10 of the
+  candidate's. Asked again for the two depth-16 pieces on 65e9b62e2,
+  whose image is 02b26dbf0's (runs 48593219238, 48595172918, 48596773596),
+  `set-d16-c1` read within 2 in a hundred, -1.03 to +0.15 over 24 rounds,
+  and `get-d16-c1` within, -1.37 to +0.52; the low mode of `set-d16-c1`
+  came in 4, 4 and 2 of the base's, the twin's and the candidate's rounds.
+  The amendment covers one server CPU. The third request
+  (`cpus=1 depths=16` on ac975134c, whose image is 02b26dbf0's; runs
+  48603397064, 48606097139, 48608287759): `set-d16-c1` within 2 in a
+  hundred, 1,204,623 against 1,206,284 requests/s, -1.20 to +1.72 over 24
+  rounds, its low mode in 5 of the base's rounds, 6 of the twin's and 5 of
+  the candidate's; `get-d16-c1` within, -1.65 to +1.19 over 24 rounds;
+  `mset-d16-c1` ended for time after 12 rounds, 323,746 against 328,989
+  requests/s, -3.69 to +2.14 (the twin -5.47 to +4.34), without a
+  conclusion. Asked alone (`cpus=1 depths=16 tests=mset` on a943dbfa3, runs
+  48610626603, 48612883076, 48614694098, 48617137561), it ran 48 rounds
+  until the hour ran out: 332,570 against 330,149 requests/s, -2.51 to
+  +2.08 (the twin -1.67 to +1.60), not told apart, the engine estimating 72
+  rounds more. Its low mode, below 310,000 requests/s, came in 5 of the
+  base's rounds, 7 of the twin's and 3 of the candidate's.
+- After the review of the run phase's sources. Each instruction now takes
+  the node of the instruction it rewrites, stores, releases, moved offsets
+  and the instructions a split inserts included, and pruning a chunk's
+  captures drops the sources of the reconstructions it removes. Only overlap
+  selection and the allocation diagnostic read these sources, and both
+  read calls, whose sites were already kept, so no emitted byte should move.
+  The temporary workflow compared 361f86690, whose compiler tree is
+  93c0b75b3's (main at 8ca18f0b3 merged in), with 9633bbe10, C1 merged with
+  the same main (run 50505103371): the 2,026 corpus LLVM texts, the kernels'
+  20 comparisons, firn-test's 6 (three modes, text and image), halo-e2e's 4
+  and Snowghost's 104 are byte-identical. Main changed nothing under
+  `compiler/`, `lib/` and `runtime/` from 8ca18f0b3 to a6accf207. The front
+  end was read again: on eb54148fe against main at 6a840c081, firn-test
+  56.16 against 56.60 s, -1.31 to -0.54 in a hundred (run 48998098701;
+  `wall` lower, -0.50 to -0.03), and halo-e2e 29.34 against 29.67 s, -1.44
+  to -1.06 (run 49012782050; `wall` lower, -0.94 to -0.47). Snowghost's
+  request on that commit stopped while preparing the base, whose compiler
+  build found the host's check lock held by another command (run
+  49034830563); on 93c0b75b3 against main at 8ca18f0b3 it read 51.82
+  against 52.42 s, -1.47 to +0.93 (run 50505449372; `wall` within 1 in a
+  hundred). No front end is told higher, so criterion 4 still holds.
+  Firn's and Halo's readings come before main at 8ca18f0b3 was merged,
+  which changed the checker on both sides, and were not repeated after it.
+
+### Decision on Firn's depth-16 throughput
+
+The engine placed `set` and `get` within 2% on the third request. It
+reached no conclusion for `mset` on that request or the separate repeat.
+Pooling their 12 and 48 rounds was a follow-up calculation made after
+both requests timed out. Both used the same images and base. The 95%
+interval for the median of the paired round ratios, computed from binomial
+order statistics, reproduces the engine's intervals for each request
+separately. Over the combined 60 rounds it gives −1.87% to +1.71% for the
+candidate and −1.63% to +1.76% for the twin.
+
+After reviewing all the readings, the architect accepted `mset` for the
+owner under the amendment to criterion 3. No request detected a slowdown
+for `mset`, and both pooled intervals lie within 2%. This judgment applies
+to this comparison on one server CPU. The pooled intervals are supporting
+evidence only. The engine's sequential result for `mset` remains inconclusive.
+
+### Tests after the comparator
+
+The comparison tests of `lowering/rewrite/tests.rs` fell in two classes.
+
+- Guards of defects #526 fixed, rewritten to assert the property the fix
+  established, each shown red through `run_tests` on a control commit
+  that undoes the fix: an atomic block over two objects whose returns
+  release before the objects are given up
+  (`returns_from_an_atomic_block_over_two_objects_release_before_giving_them_up`);
+  an exit through a lazily taken group whose releases sit on the exit's own
+  edge (`an_exit_through_a_lazily_taken_group_releases_on_its_edge`); a
+  bound spawn in a block control never leaves, never awaited
+  (`a_spawn_whose_block_never_reaches_its_end_is_never_awaited`); and roots
+  that keep no slot when every access takes their value
+  (`ordinary_statements_and_loops_keep_every_root_as_a_value`). The order
+  in which a function's helpers are numbered, which the sort of
+  `source_calls` and the comparison had held, has its own test
+  (`helpers_are_numbered_in_the_order_of_their_statements`), red on two
+  controls: every helper filed before the loop splits, and the helpers in
+  reverse order.
+- The other 38 all call `assert_rewritten`. They include 35 tests with
+  `rewritten` in their names and three that also check read-only captures
+  before a join, read-only parameters past a take, and the synthesis of
+  guard and split helpers. Each input is checked once for the six rewrites
+  in `lowering::tests::OVERLAP_MODES`, shared with the driver corner tests.
+  Each rewrite must provide the named functions and carry a recursion
+  budget exactly when overlap is enabled. Debug builds validate each
+  step. The split and group assertions reuse the result that offers every
+  permitted call. Unique step coverage per test was not measured.
