@@ -2067,9 +2067,9 @@ private def exchangeAfterJoinResult (redirect : Bool) : Option (Bool × Option S
   let L := exchangeAfterJoin redirect
   let (m, f, .ok after _ _) ← stepAt L (0, 3) | none
   let root := Place.binding f.act
-  guard (premisesHold L && m.store.root? (root "r") == some (.ref (root "x")))
+  guard (premisesHold L && m.store.get? (root "r") == some (.ref (root "x")))
   let expected := if redirect then [1, 3, 1] else [3, 2, 1]
-  return ((["x", "y", "z"].map fun name => after.root? (root name)) ==
+  return ((["x", "y", "z"].map fun name => after.get? (root name)) ==
     (expected.map fun i => some (.owned (full [u i]))), firstUnrealized L)
 
 #eval expectEq "exchange at a join: only the second operand's saved address realizes"
