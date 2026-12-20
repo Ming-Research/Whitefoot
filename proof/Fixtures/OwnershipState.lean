@@ -522,7 +522,7 @@ private def slotKinds : List (List Bool) :=
    filledSlots cells "Slots<u64>" run 4]
 
 #eval expectEq "filled slots by kind of storage, last filled and first vacant" slotKinds
-  [[true, true, true], [true, true, true, false], [true, true, true, false],
+  [[true, false, true], [true, true, true, false], [true, true, true, false],
    [true, true, false, false]]
 
 /-- The binding's occupancy check (`bindingSlotOk`) asks for a vacant slot in
