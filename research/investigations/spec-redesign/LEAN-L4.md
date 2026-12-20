@@ -154,7 +154,7 @@ and takes a parallel part's statement as a premise.
 | 5c4b, comparison at an access | `OwnProofs/RowComparison.lean` | `RowComparisonSound` for paths, covers and mixed pairs, including range bases, and `SharedTargetsApart` | B's walks and 5c3's suffix comparison |
 | 5c4c1 (item 1336), access positions | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowPrefixPositions.lean`, `Fixtures/OwnershipTargets.lean`, `Fixtures/Lowering.lean` | The two selection checks and controls, `RowPrefixPositions` and the statements for 5c4c2 through 5c4c4 | part 2's prefix and matching lemmas |
 | 5c4c2, source records | `OwnProofs/RowPrefixBindings.lean` | `RowPrefixBindings` gives source record positions, lookup agreement and formations | 5c4c1 |
-| 5c4c3, references before each access | `OwnProofs/RowPrefixReferences.lean` | `RowPrefixReferences` gives stable entry selections and `heldWellFormed` | 5c4c1, the source record facts of 5c4c2 and the open `TailSelectorsOutside` |
+| 5c4c3, references before each access | `OwnProofs/RowPrefixReferences.lean` | `RowPrefixReferences` gives stable entry selections and `heldWellFormed` | 5c4c1, the source record facts of 5c4c2 and the FN-10 derivation of `TailSelectorsOutside` |
 | 5c4c4, window and covering selections | `OwnProofs/RowPrefixWindows.lean` | `RowPrefixWindows` gives `endTake` at each pop and `RowComparisons` before every access and at the finish | 5c4c1 |
 | 5c4c5, execution prefixes | `OwnProofs/RowPrefixes.lean` | `RowPrefixCorrespondence` gives the event, access, store, operands and covering comparisons at a cut | 5c4c1 through 5c4c4, all merged |
 | 5c4d, conditions and statements (item 1337) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEdit.lean`, the affected proofs and fixtures | Distinct binders per selection, payload checks at each new selection, a single typed witness on both walks, and the three statements below | none of the three proofs |
@@ -164,7 +164,7 @@ and takes a parallel part's statement as a premise.
 | 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
-| 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use; the ranges' well-formedness comes from 5c4c3, so the sequential proof also takes the open `TailSelectorsOutside`, and it takes the open `RowSelectorRootsKept` for the roots of the key sets a reference records |
+| 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use. The sequential proof uses 5c4c3 for ranges and proves `RowSelectorRootsKept` for each recorded key set |
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied`, which item 1516 proves with `RowLastBinding`, and `ValidRootsLive`; and the harness's checks of both | none |
 | 6c2 (item 1518), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4a's `RowLiveFit`, `RowEntryTargetsFit`, `RowEntriesTyped` and `RowEntryHolder`, item 1516's `RowLastBinding` and `RowBindingOccupied`, part 5b's `RowInvalidationSound` and 6c3's `ValidRootsLive` |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
@@ -2559,10 +2559,9 @@ from the extended `RowPrefixReferences`. Then, beside each other, 4b proves
   `rowEntryTargetsFit` and `rowTemporariesFit` project `fitsIn` after the
   row, once `RowContext.output_after` shows that the analysis's state after
   the node is the fold of `evStep` over its events, and
-  `rowHeldWellFormed_of_prefixReferences` gives `RowHeldWellFormed`. With
-  PRE-1's key sets (#766) `RowPrefixReferences` is proved only from the open
-  `TailSelectorsOutside` (`rowPrefixReferences_of`), so `RowHeldWellFormed`
-  is `rowHeldWellFormed_of` that premise and stays open in the table.
+  `rowHeldWellFormed` obtains `RowHeldWellFormed` by applying
+  `rowHeldWellFormed_of_prefixReferences` to `rowPrefixReferences`. This
+  includes reference temporaries that carry key sets [PRE-1, FN-10].
 - The harness (`rowEstablishedFindings`) names each of part 4's statements
   other than `RowLastBinding` where it fails after a realized row. It reports
   `RowOwnersLive` at `structArm`'s function 0 node 1 and `RowEntriesTyped` at
@@ -4282,19 +4281,24 @@ premise. A temporary's write is tied to its own preparation batch, which
 keeps a later write to the same temporary from hiding an earlier wrong
 selection.
 
-Since #766 a reference also records the key sets its selection reads
-[PRE-1], and `passedOutside` requires an entry's or a temporary's key sets
-outside the activation. The transfer row needs that: it releases the
-activation's bindings, and a key-set release ends the selection in the
-trace. FN-10's second condition roots only the paths of a reference
-argument at reference parameters. So a self-tail call can pass `&m[ks]`
-with `m` a reference parameter and `ks` a local `KeySet`. Its temporary
-then records `ks` inside the activation, and `heldWellFormed` fails at the
-next cut. `rowPrefixReferences_of` therefore proves `RowPrefixReferences`
-from `TailSelectorsOutside`, the open statement that a self-tail
-temporary's recorded key sets lie outside its activation. The rest of the
-proof, entry sets and entries formations included, needs no further
-premise.
+A reference also records the key sets its selection reads [PRE-1].
+The self-tail transfer releases the activation's bindings before handing
+the arguments to the next invocation. For example, the draft case
+`fn10-neg-local-key-set-selection` passes `&m^[keys]` with `m` a reference
+parameter and `keys` a local set. Even the empty selection depends on that
+set. FN-10's second condition therefore checks the roots of all possible
+selectors as well as the roots of all possible targets.
+
+At ordinary calls and at self transfers, `argSelectorsMatch` relates the
+actual key sets to the original parameter bindings and the resolved
+selector paths, just as `argLocHolds` relates the actual targets to the
+resolved argument. `pathSelectors` fixes the list copied from the argument.
+For a self transfer, `tail_record` applies the root check to the static
+state at the call. Inherited sets lie outside the activation by the entry
+invariant. For a set selected in this activation, following a resolved
+parameter path stays under the original selection. This proves
+`TailSelectorsOutside` and supplies the key-set clause of
+`RowPrefixReferences` for every preparation of an argument.
 
 Part 6b's `RowKept.lean` was written before maps had entries. Since #766 an
 edit can also change a map's entries: `edit_keyed` splits it off,
@@ -4303,12 +4307,14 @@ edit can also change a map's entries: `edit_keyed` splits it off,
 fields and so no typed exemption below it (`under_fieldless`). A keyed
 lookup reads the map's capacity, so `selectionReads` lists a map's
 descriptor words before a byte-key or key-set step as it does before a
-segment step. `heldFits` also asks that the root of each key set a
-reference records hold release work (`selectorRootsLive`). `keepsTests`
-keeps the access from covering a key set, but a write elsewhere under the
-same root can change what that root owns, and nothing recorded says that
-the key set's own value owns it. `rowSelectionKept_of_sequential` therefore
-also takes the open `RowSelectorRootsKept`.
+segment step. `selectorRootsLive` checks for a heap-backed descriptor
+at each selecting set's own place. Release work belonging to a sibling
+would say nothing about that place. `RowOwners.selector_owner` lifts the
+descriptor's release work to its owner. `RowSelectorRootsKept` concerns
+the same held reference as `RowAccess.Keeps`. The access cannot write or
+consume the set or any enclosing place. Every other edit preserves the
+descriptor's allocation flag and tag (`SameHead.backed`). This is the
+key-set step of `rowSelectionKept_of_sequential`.
 
 #### A wrapped last slot inside a row (#1395)
 
@@ -4376,6 +4382,15 @@ selection, its base and its targets. An entry selection reads the map's and
 the key set's places and then the key set before its binder write
 (`binder_accesses`), and its holder's targets are the map's locations
 extended by the key-set step (`formed_source`).
+
+`RowBinding.BindingSelectors` transports agreement for the operands to
+the binder. An alias, range or payload projection inherits the source's
+selectors. A set selection adds the set's resolved place and its inherited
+selectors to each target. `EdgeKeepsSelectors` carries each concrete
+selector witness through the same `Joins.Transfer` as a target, including
+both incoming edges and backedges at a loop header. A rebound selector
+gets its own captured symbols. The summary combines paths only within
+a pair of target and selector roots.
 
 With the page bounds of #1372 the proof reads a binder's selection as a
 captured prefix of the walk the location selects (`Selected.exactPath` and the
@@ -6397,8 +6412,8 @@ Under PRE-1 (#766) `ExitFacts.rootsOf` and `ExitFacts.recorded` take a
 reference's `RefSupport`, its range base and the key sets it depends on,
 because a scope end of a key set's root ends the reference
 (`RefSupport.endedBy`). `parameterRoots` therefore also asks that a passed
-reference's key sets lie outside the activation, which FN-10 does not yet
-give (`TailSelectorsOutside`).
+reference's key sets lie outside the activation, as proved for each
+self-tail argument temporary by `TailSelectorsOutside` [FN-10].
 
 `startAgrees` uses `realizes_at` on the initial machine to obtain the entry
 body and its first node. By `entryTakesNothing` the body has no parameters.
