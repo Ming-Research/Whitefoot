@@ -463,7 +463,9 @@ private theorem below {a b : Store} {r : Root} {l : Path}
       | some x =>
         cases x with
         | owned v =>
-          simp only [Store.get?, h, rel_at?_append]
+          simp only [Store.get?, h]
+          change (v.at? ((i :: l) ++ d)).map Held.owned = _
+          rw [rel_at?_append]
           cases v.at? (i :: l) <;> rfl
         | ref | range => simp [Store.get?, h]
     rw [walk, walk b, same]
@@ -2067,7 +2069,8 @@ private theorem orderedLaunch (ok : Valid m)
       have acts := batch.acts a
       change a ∈ out.1.store.acts ↔ _ at acts
       rw [prior] at acts
-      simp only [Store.rootExists, Bool.eq_iff_iff, List.contains_iff_mem]
+      apply Bool.eq_iff_iff.mpr
+      simp only [Store.rootExists, List.contains_iff_mem]
       rw [acts]
       refine ⟨Or.inl, ?_⟩
       rintro (ha | ⟨j, hj, eq⟩)

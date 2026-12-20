@@ -1428,6 +1428,7 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   · obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
     exact ⟨z, key, a, hz, startsAt ready.wait born fresh, branch, Or.inl mine, write,
       Or.inl ⟨mine, same⟩⟩
+  have tail := Reaches.step _ _ _ _ step rest
   have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
   have checked := JoinWrites.Log.events (u := u) (v := v) log he
   rw [kind] at checked
@@ -1435,7 +1436,7 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   have named := fits.resolve_right (fun h => (h.resolve_left mine) cl hc same)
   obtain ⟨q, plain, hit⟩ := named
   have steps := preserves facts ready.live
-  have state := steps.state ⟨before, .step _ _ _ _ step rest⟩
+  have state := steps.state ⟨before, tail⟩
   have last := steps.state (show PassesThrough c env m m from ⟨facts.reached, .refl _⟩)
   have reach := (installedAt ready.wait).2.2.1
   have inner := (shaped state (Lineage.lookupSelf get) active).1
