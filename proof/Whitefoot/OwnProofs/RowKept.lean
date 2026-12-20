@@ -828,7 +828,15 @@ theorem entry (d : RowContext C P Ty) : Covered d d.m.store := by
   obtain ⟨e, he, _, r, hr, cover⟩ :=
     writesUnderRow C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.input d.store d.events d.ctl
       d.reached d.running d.point d.body d.state d.agrees d.result a ha hw ho
-  obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hr
+  obtain ⟨q, hq, eqr⟩ : ∃ q ∈ heldTargets d.m.store (.binding d.f.act (entryName e.path.param)),
+      r = q.below e.path.below := by
+    unfold heldTargets
+    cases root : d.m.store.root? (.binding d.f.act (entryName e.path.param)) with
+    | none => simp [root] at hr
+    | some v =>
+      rw [root] at hr
+      exact heldRowPlaces_target hr
+  subst r
   have rows : rowsOnRefParams d.R.prog = true :=
     (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp d.reached.1.2.1).2).1
   have inBody := List.mem_of_getElem? d.body
@@ -1141,6 +1149,7 @@ theorem bound_sym (b : Body Ty) (i : Sym) : AllBound (symRead b i) := by
   · exact .cons bound_binding .nil
   · exact .nil
 
+omit [DecidableEq Ty] in
 theorem bound_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (resolveAccesses c st p) := by
   unfold resolveAccesses
   dsimp only

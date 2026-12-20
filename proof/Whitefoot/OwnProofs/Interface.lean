@@ -60,7 +60,7 @@ def rowSels (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl 
 /-- The storage selected by an effect path [EFF-1]. The empty path
 keeps all the elements of a range in order. Its captured length is
 not stored inside any element. -/
-def rowPlaces (path : RowPath) (held : Option Held) : List Place :=
+def heldRowPlaces (path : RowPath) (held : Option Held) : List Place :=
   ((rowSels path.steps (held.bind Held.sel?)).map Sel.places).getD []
 
 theorem rowSels_none (steps : List RowStep) : rowSels steps none = none := by
@@ -77,20 +77,20 @@ theorem rowSels_one (steps : List RowStep) (q : Place) :
     rw [ih]
     simp [Place.below]
 
-@[simp] theorem rowPlaces_none (path : RowPath) : rowPlaces path none = [] := by
-  simp [rowPlaces, rowSels_none]
+@[simp] theorem heldRowPlaces_none (path : RowPath) : heldRowPlaces path none = [] := by
+  simp [heldRowPlaces, rowSels_none]
 
-@[simp] theorem rowPlaces_owned (path : RowPath) (v : Owned) :
-    rowPlaces path (some (.owned v)) = [] := by
-  simp [rowPlaces, Held.sel?, rowSels_none]
+@[simp] theorem heldRowPlaces_owned (path : RowPath) (v : Owned) :
+    heldRowPlaces path (some (.owned v)) = [] := by
+  simp [heldRowPlaces, Held.sel?, rowSels_none]
 
-theorem rowPlaces_ref (path : RowPath) (q : Place) :
-    rowPlaces path (some (.ref q)) = [q.below path.below] := by
-  simp [rowPlaces, Held.sel?, rowSels_one, Sel.places, RowPath.below]
+theorem heldRowPlaces_ref (path : RowPath) (q : Place) :
+    heldRowPlaces path (some (.ref q)) = [q.below path.below] := by
+  simp [heldRowPlaces, Held.sel?, rowSels_one, Sel.places, RowPath.below]
 
-theorem rowPlaces_range (path : RowPath) (b : Place) (es : List Place) :
-    rowPlaces path (some (.range b es)) = if path.steps.isEmpty then es else [] := by
-  unfold rowPlaces
+theorem heldRowPlaces_range (path : RowPath) (b : Place) (es : List Place) :
+    heldRowPlaces path (some (.range b es)) = if path.steps.isEmpty then es else [] := by
+  unfold heldRowPlaces
   cases path.steps with
   | nil => rfl
   | cons s ss =>
@@ -100,14 +100,14 @@ theorem rowPlaces_range (path : RowPath) (b : Place) (es : List Place) :
 
 /-- A selected write starts at a passed target. The converse would
 incorrectly turn a measure on a range into a part of each element. -/
-theorem rowPlaces_target {path : RowPath} {v : Held} {q : Place}
-    (hq : q ∈ rowPlaces path (some v)) :
+theorem heldRowPlaces_target {path : RowPath} {v : Held} {q : Place}
+    (hq : q ∈ heldRowPlaces path (some v)) :
     ∃ x ∈ v.targets.getD [], q = x.below path.below := by
   cases v with
   | owned => simp at hq
-  | ref x => exact ⟨x, by simp [Held.targets], by simpa [rowPlaces_ref] using hq⟩
+  | ref x => exact ⟨x, by simp [Held.targets], by simpa [heldRowPlaces_ref] using hq⟩
   | range b es =>
-    rw [rowPlaces_range] at hq
+    rw [heldRowPlaces_range] at hq
     cases h : path.steps with
     | nil => exact ⟨q, by simpa [h, Held.targets] using hq, by simp [RowPath.below, h, Place.below]⟩
     | cons => simp [h] at hq
@@ -123,7 +123,7 @@ compared these entries, substituted with its arguments, before it was made
 (`refArgsApart`) [EFF-5]. -/
 def rowsApartHeld (store : Store) (b : Body Ty) (act : ActId) : Bool :=
   let sel := fun (x : String) (e : RowEntry) =>
-    rowPlaces e.path (store.root? (.binding act x))
+    heldRowPlaces e.path (store.root? (.binding act x))
   let roots := fun (x : String) => entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList
   b.row.all fun e =>
     e.cat != .writes ||
@@ -396,7 +396,7 @@ def writeEntryPlaces (store : Store) (b : Body Ty) (act : ActId) : List Place :=
     if e.cat == .writes then
       let names := entryName e.path.param ::
         ((b.params.findIdx? (·.1 == e.path.param)).map (tempName "arg")).toList
-      names.flatMap fun x => rowPlaces e.path (store.root? (.binding act x))
+      names.flatMap fun x => heldRowPlaces e.path (store.root? (.binding act x))
     else []
 
 /-- One possible write of the frame above is local to the waiting
@@ -2080,7 +2080,7 @@ def RowCallApart : Prop :=
     (((d.b.placeTy d.R.tc (r.path.subst p)).map d.R.tc.primitive).getD false = false →
       ∀ l ∈ resolve a p, ∀ t ∈ h.targets,
         mayProperPrefix d.R.tc c.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
-    ∀ q ∈ rowPlaces r.path (some v), (∀ y ∈ held.targets.getD [],
+    ∀ q ∈ heldRowPlaces r.path (some v), (∀ y ∈ held.targets.getD [],
       machineRel.properPrefix q y = false) ∧ ∀ b ∈ held.base, q.covers b = false
 
 /-- Every event boundary keeps a common location witness for each
@@ -2318,7 +2318,7 @@ def WritesUnderRow : Prop :=
     R.result m st f = .ok store evs ctl →
     ∀ acc ∈ RowEvent.accesses evs, acc.writes = true → OutsideActivation f.act acc.place →
       ∃ e ∈ b.row, e.cat = .writes ∧
-        ∃ q ∈ rowPlaces e.path (m.store.root? (.binding f.act (entryName e.path.param))),
+        ∃ q ∈ heldRowPlaces e.path (m.store.root? (.binding f.act (entryName e.path.param))),
           q.covers acc.place = true
 
 /-! ## The obligations, one per kind of step -/

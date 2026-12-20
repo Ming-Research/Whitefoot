@@ -6411,12 +6411,12 @@ the current `RowStep` type projects no storage place. The implication
 `belowEntry` in `OwnProofs/Cover.lean` runs only from a selected place
 to membership in the mapped list. Its converse fails here.
 
-**Storage projection.** In `OwnProofs/Interface.lean`, `rowPlaces`
+**Storage projection.** In `OwnProofs/Interface.lean`, `heldRowPlaces`
 applies `rowSels` to the held selection once, then takes its places.
 Both frame checks use it on entry copies and prepared arguments.
 `RowCallApart` and `WritesUnderRow` quantify over the same places.
 `selPlaces_entry` and `selPlaces_subst` in `OwnProofs/Overlap.lean`
-relate them to the concrete walks. The containment `rowPlaces_target`
+relate them to the concrete walks. The containment `heldRowPlaces_target`
 is useful for attributing a write to a live root. Covering that write
 requires its actual selection. Both the step and the call use
 `selectedRowEntry` in `OwnProofs/Cover.lean` for this direction.

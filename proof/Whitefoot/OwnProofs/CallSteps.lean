@@ -2715,7 +2715,7 @@ private theorem CheckedCall.writeActual (h : CheckedCall c val st store act sa b
     (hq : q ∈ writeEntryPlaces (bindArgs store fresh args) b fresh) :
     ∃ e i p v l, e ∈ b.row ∧ e.cat = .writes ∧
       CallRowSelection c val st store act sa b written off e i p v l ∧
-      q ∈ rowPlaces e.path (some v) ∧ e.path.subst p ∈ ws ∧
+      q ∈ heldRowPlaces e.path (some v) ∧ e.path.subst p ∈ ws ∧
       underRow c.tc c.proves c.body.row true (l.extend (e.path.steps.map RowStep.toStepR)) = true ∧
       args[i + off]? = some (e.path.param, v) := by
   obtain ⟨e, he, hm⟩ := List.mem_flatMap.mp hq
@@ -2725,12 +2725,13 @@ private theorem CheckedCall.writeActual (h : CheckedCall c val st store act sa b
     have hs := ha.substituted he
     rw [hcat] at hs
     obtain ⟨hmem, hu⟩ := hw i _ hs
-    have htarget : q ∈ rowPlaces e.path (some v) := by
+    have htarget : q ∈ heldRowPlaces e.path (some v) := by
       cases hi : b.params.findIdx? (·.1 == e.path.param) <;>
         simpa [hcat, hi, hv, hb.temporary] using hm
     exact ⟨e, i, p, v, l, he, hcat, hl, htarget, hmem, hu _ hres, bound⟩
   · simp [hcat] at hm
 
+omit [DecidableEq Ty] in
 /-- An argument uses the holder found by the analysis before the
 last event, including a holder invalidated by the event itself. -/
 private theorem ArgumentOrigin.ready {p : RPlace Ty} (origin : ArgumentOrigin c.body sa p)
@@ -2782,7 +2783,7 @@ private theorem RowActual.operand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : 
     (good : Joins.Good (fun _ => True) sa)
     (shared : targetsShared c.tc val u rt c.body act G sa = true)
     (formed : resolveFormation c val u act [] p = v.sel?)
-    (hq : q ∈ rowPlaces e.path (some v)) :
+    (hq : q ∈ heldRowPlaces e.path (some v)) :
     ∃ l ∈ resolve sa p, ∃ y : Sel, q ∈ y.places ∧
       RowComparison.Selected c.tc val u act G (l.extend (e.path.steps.map RowStep.toStepR)) y := by
   obtain ⟨_, _, ht⟩ := a.param
@@ -3222,11 +3223,11 @@ case only the empty suffix projects storage and the captured elements
 are already selected by the path. A cover keeps its anchor. -/
 private theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place} {d : RowPath}
     (hit : locHolds tc val st act l (v.targets.getD []) v.base = true)
-    (hq : q ∈ rowPlaces d (some v)) :
+    (hq : q ∈ heldRowPlaces d (some v)) :
     concretizesB tc val st act (l.extend (d.steps.map RowStep.toStepR)) q = true := by
   cases l with
   | cover a t tail =>
-    obtain ⟨x, hx, rfl⟩ := rowPlaces_target hq
+    obtain ⟨x, hx, rfl⟩ := heldRowPlaces_target hq
     obtain ⟨y, hy, cov⟩ := Joins.under_iff.mp (locHolds_concretizesB hit x hx)
     exact Joins.under_iff.mpr ⟨y, hy, ov_covers_trans cov (ov_covers_below x _)⟩
   | path p =>
@@ -3240,7 +3241,8 @@ private theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place}
         | some w =>
           have pref : (Sel.one x).IsPrefix w :=
             Sel.matchesCapture_prefix (x := .one x) (walk := w) (steps := p.steps)
-              (by simpa only [locSelects, he] using hc)
+              (by simpa only [locSelects, he, Held.targets, Held.base, Option.getD_some,
+                Sel.places, Sel.base?] using hc)
           cases w with
           | elems => exact False.elim pref
           | one y => exact congrArg (fun z => some (Sel.one z)) (Eq.symm (show x = y from pref))
@@ -3248,7 +3250,7 @@ private theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place}
       rw [selPlaces_subst d p one]
       exact List.contains_iff_mem.mpr hq
     | range b es =>
-      rw [rowPlaces_range] at hq
+      rw [heldRowPlaces_range] at hq
       cases hd : d.steps with
       | cons => simp [hd] at hq
       | nil =>
@@ -3282,11 +3284,11 @@ the caller's row covers, just as for a direct write. -/
 private theorem attributedCover {act : ActId} {l : Loc Ty} {v : Held} {q : Place}
     {pr : Query Ty → Bool} {row : List RowEntry} {d : RowPath}
     (hit : locHolds tc val st act l (v.targets.getD []) v.base = true)
-    (hq : q ∈ rowPlaces d (some v))
+    (hq : q ∈ heldRowPlaces d (some v))
     (under : underRow tc pr row true (l.extend (d.steps.map RowStep.toStepR)) = true)
     (outside : OutsideActivation act q) :
     ∃ e ∈ row, e.cat = .writes ∧
-      ∃ z ∈ rowPlaces e.path (st.root? (.binding act (entryName e.path.param))), z.covers q = true := by
+      ∃ z ∈ heldRowPlaces e.path (st.root? (.binding act (entryName e.path.param))), z.covers q = true := by
   obtain ⟨e, he, hw, _, z, hz, covers⟩ :=
     selectedRowEntry under (writeSelection hit hq) outside
   rw [selPlaces_entry] at hz
@@ -3306,7 +3308,7 @@ private theorem rowParameter {prog : Program Ty} {b : Body Ty} {e : RowEntry}
 
 private theorem entryWrite {b : Body Ty} {e : RowEntry} {store : Store} {act : ActId}
     {z : Place} (he : e ∈ b.row) (hw : e.cat = .writes)
-    (hz : z ∈ rowPlaces e.path (store.root? (.binding act (entryName e.path.param)))) :
+    (hz : z ∈ heldRowPlaces e.path (store.root? (.binding act (entryName e.path.param)))) :
     z ∈ writeEntryPlaces store b act := by
   refine List.mem_flatMap.mpr ⟨e, he, ?_⟩
   simp only [hw, beq_self_eq_true, ↓reduceIte]
@@ -6315,11 +6317,11 @@ private theorem RowContext.sharedBeforeLast (d : RowContext C P Ty)
     apply List.all_eq_true.mpr
     intro h hm
     cases hi : h.invalid with
-    | some _ => simp [hi]
+    | some _ => simp
     | none =>
       obtain ⟨w, ⟨root, targets, member, holds, qual, known⟩, below⟩ :=
         boundaries C P Ty d G hg _ _ _ cut h hm hi
-      simp only [hi, Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true, List.any_eq_true]
+      simp only [Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true, List.any_eq_true]
       exact ⟨qual, w.loc, member, ⟨holds, known⟩, below⟩
 
 /-- The waiting frame's protection at a call, from `RowCallApart` on the
@@ -6349,7 +6351,7 @@ private theorem Realized.StepFrom.callProtect (apart : RowCallApart) (h : R.Step
         ∀ l' ∈ resolve (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) p, ∀ t ∈ g.targets,
           mayProperPrefix R.tc (ctxAt R.tc (R.pr fn) b j).proves
             (l'.extend (d.path.steps.map RowStep.toStepR)) t = false) →
-      ∀ q ∈ rowPlaces d.path (some v),
+      ∀ q ∈ heldRowPlaces d.path (some v),
         (∀ y ∈ w.targets.getD [], machineRel.properPrefix q y = false) ∧
         ∀ y ∈ w.base, q.covers y = false := by
   intro r hd cat i p v _ sel bound g prev hgo hv w hw tests
@@ -6396,7 +6398,7 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
       (((b.placeTy R.tc (d.path.subst p)).map R.tc.primitive).getD false = false →
         ∀ l' ∈ resolve before p, ∀ t ∈ g.targets,
           mayProperPrefix R.tc c.proves (l'.extend (d.path.steps.map RowStep.toStepR)) t = false) →
-      ∀ q ∈ rowPlaces d.path (some v),
+      ∀ q ∈ heldRowPlaces d.path (some v),
         (∀ y ∈ w.targets.getD [], machineRel.properPrefix q y = false) ∧
         ∀ y ∈ w.base, q.covers y = false) →
     (∀ g ∈ before.holders, g.invalid = none → ∀ r ∈ g.targets,
@@ -6425,8 +6427,8 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
       call.writeActual bind params attr hq
     have agreeIn := agree
     simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at agreeIn
-    obtain ⟨x, hx, rfl⟩ := rowPlaces_target hx
-    have localName := localWriteRoot (d := d.path) sel.holds hx under agreeIn.1.2.2.1 root
+    obtain ⟨x, target, rfl⟩ := heldRowPlaces_target hx
+    have localName := localWriteRoot (d := d.path) sel.holds target under agreeIn.1.2.2.1 root
     obtain ⟨_, _, typed⟩ := sel.param
     have src := call.origin sel.actual typed sel.selection
     have initial := src.live sel.resolved localName (fun g hg hv r mem => live g hg hv r mem name)
@@ -6746,7 +6748,7 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
         ∀ d ∈ u.body.row, d.cat = .writes → ∀ i p v r,
           CallRowSelection u.ctx val u.before.store u.store u.caller.act sa u.body u.actuals 1 d i p v r →
           rootsApart l.root r.root = false → ∀ x ∈ v.targets.getD [],
-            x.below d.path.below ∈ rowPlaces d.path (some v) →
+            x.below d.path.below ∈ heldRowPlaces d.path (some v) →
             let steps := if targetConsumed u.ctx u.target then [] else d.path.steps
             judgeLoc u.ctx.tc u.ctx.proves l (r.extend (steps.map RowStep.toStepR)) = .disjoint →
               u.dest.overlaps (x.below (steps.map RowStep.part)) = false) :
@@ -6777,7 +6779,7 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
   rw [store, act] at hw
   obtain ⟨d, i, p, v, r, hd, cat, sel, hwritten, _, under, _⟩ :=
     call.writeActual bind params attr hw
-  obtain ⟨q, hq, rfl⟩ := rowPlaces_target hwritten
+  obtain ⟨q, hq, rfl⟩ := heldRowPlaces_target hwritten
   have entry := sel.toRowActual.substituted hd
   rw [cat] at entry
   refine ⟨i, d.path.subst p, l, entry, hl, ?_⟩

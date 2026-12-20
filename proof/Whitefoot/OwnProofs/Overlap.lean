@@ -894,13 +894,13 @@ theorem concretize_entry (path : RowPath) :
 
 theorem selPlaces_entry (path : RowPath) :
     selPlaces tc val st act path.place =
-      rowPlaces path (st.root? (.binding act (entryName path.param))) := by
+      heldRowPlaces path (st.root? (.binding act (entryName path.param))) := by
   rw [selPlaces, concretize_entry]
   rfl
 
 theorem selPlaces_subst (path : RowPath) (p : RPlace Ty) {v : Held}
     (h : concretize tc val st act p = v.sel?) :
-    selPlaces tc val st act (path.subst p) = rowPlaces path (some v) := by
+    selPlaces tc val st act (path.subst p) = heldRowPlaces path (some v) := by
   rw [selPlaces, concretize_subst, h]
   rfl
 
