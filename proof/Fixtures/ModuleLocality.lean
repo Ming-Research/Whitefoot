@@ -15,6 +15,8 @@ show that the hypothesis can be met and is no stronger than needed.
   verdict changes from none to MOD-5.
 - Pair 3 changes a foreign recursive call in the records quantified over
   by chapter 6, including a call whose recorded site names the wrong file.
+- Pair 4 changes whether a bundle selects the module being judged.
+- Pair 5 changes the depth of a field in another module's private type.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -92,5 +94,67 @@ private def cycleSites (p : Program) (m : ModId) : List Site :=
   ScopeView.of closureScope (recursiveData (mainAt 20 40) true) rootMod
 #guard cycleSites (recursiveData (mainAt 20 40) false) rootMod == []
 #guard cycleSites (recursiveData (mainAt 20 40) true) rootMod == []
+
+/-! ## Pair 4: selection and an individual module judgment
+
+The field in `struct Loop { next: Loop; }` belongs to the standard
+library module in both records. Only the bundle's call changes. -/
+
+private def layoutSites (p : Program) (m : ModId) : List Site :=
+  (tagged (chapter6Judgments fixtureParams l3Fixture) p m).filterMap fun (_, r) =>
+    if r.rule == "TYPE-2" then some r.site else none
+
+private def loopField : Site := ⟨BundleSelection.x.interfaceFile, 25, 36⟩
+
+private def libraryLoop (selected : Bool) : Program :=
+  let p := BundleSelection.bundle (if selected then
+    [BundleSelection.body (callW BundleSelection.target BundleSelection.site)] else [])
+  let loop : DeclView :=
+    { kind := .struct, name := "Loop", site := ⟨loopField.file, 11, 24⟩,
+      fields := [{ name := "next", ty := tyN "Loop", site := loopField }] }
+  { p with records := p.records.map fun (f, r) =>
+      (f, if f == loopField.file then { r with items := r.items ++ [.decl loop] } else r) }
+
+#guard (libraryLoop true).unitModules == BundleSelection.expected
+#guard (libraryLoop false).unitModules == [rootMod]
+#guard ScopeView.of closureScope (libraryLoop true) BundleSelection.x ==
+  ScopeView.of closureScope (libraryLoop false) BundleSelection.x
+#guard layoutSites (libraryLoop true) BundleSelection.x == [loopField]
+#guard layoutSites (libraryLoop false) BundleSelection.x == [loopField]
+
+/-! ## Pair 5: layout in a selected module
+
+`Start` stores `D0<Start>`. Each generic wrapper stores two nested
+applications of the next wrapper, and the last stores its parameter.
+Following fields returns to Start after 512 steps. The other module's
+field has no part in the cycle. -/
+
+private def startField := mainAt 15 31
+
+private def nestedLayout (deep : Bool) : Program :=
+  let start : DeclView :=
+    { kind := .struct, name := "Start", site := mainAt 0 14,
+      fields := [{ name := "next", ty := tyN "D0" [tyN "Start"], site := startField }] }
+  let wrappers := (List.range 9).map fun i =>
+    let n := s!"D{i + 1}"
+    let inner := if i == 8 then tyN "T" else tyN n [tyN n [tyN "T"]]
+    let a := 40 + 40 * i
+    ItemView.decl { kind := .struct, name := s!"D{i}", site := mainAt a (a + 14),
+      generic := true, header := { generics := [{ name := "T" }] },
+      fields := [{ name := "value", ty := inner, site := mainAt (a + 15) (a + 34) }] }
+  let field := (List.range (if deep then 6 else 0)).foldl (fun t _ => tyN "Option" [t]) (tyP "u8")
+  let other : DeclView :=
+    { kind := .struct, name := "Other", site := signAt 0 14,
+      fields := [{ name := "value", ty := field, site := signAt 15 74 }] }
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, {}), (dataSign, { items := [.decl other] }), (rootIface, {}),
+     (rootMain, { items := .decl start :: wrappers })]
+
+#guard (nestedLayout false).unitModules == [dataMod, rootMod]
+#guard (nestedLayout true).unitModules == [dataMod, rootMod]
+#guard ScopeView.of closureScope (nestedLayout false) rootMod ==
+  ScopeView.of closureScope (nestedLayout true) rootMod
+#guard layoutSites (nestedLayout true) rootMod == [startField]
+#guard layoutSites (nestedLayout false) rootMod == [startField]
 
 end Kernel.Modules.Fixtures
