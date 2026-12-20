@@ -324,6 +324,7 @@ theorem fresh {C P : Type} [Code C P] {r : RowContext C P Ty} {pre : List (Ev Ty
     obtain rfl := Option.some.inj eq
     exact .inr (.inr ⟨g, List.mem_of_find?_eq_some found, valid, rfl, _, heldAt, mem⟩)
 
+omit [DecidableEq Ty] in
 /-- A place of a storage the roots' declared types give a type lies in a
 declared root. -/
 theorem storage_declared {b : Place} {t : Ty} (h : RowEdit.storageAt tc s rt b = some t) :

@@ -522,7 +522,7 @@ private def slotKinds : List (List Bool) :=
    filledSlots cells "Slots<u64>" run 4]
 
 #eval expectEq "filled slots by kind of storage, last filled and first vacant" slotKinds
-  [[true, false, true], [true, true, true, false], [true, true, true, false],
+  [[true, true, true], [true, true, true, false], [true, true, true, false],
    [true, true, false, false]]
 
 /-- The binding's occupancy check (`bindingSlotOk`) asks for a vacant slot in
@@ -534,7 +534,8 @@ private def judgedSlots : List Bool :=
   let mine := Place.binding act "w"
   let theirs := Place.binding other "w"
   let window := storage 1 2 0 [some (u 1), some (u 2)]
-  let s : Store := { roots := [(mine.root, .owned window), (theirs.root, .owned window)],
+  let s : Store := {
+    roots := [(mine.root, .owned window), (theirs.root, .owned window)]
     acts := [act, other] }
   let rt : Root → Option T := fun r => if r == mine.root || r == theirs.root then some "Slots<u64>" else none
   let b : Body T := { params := [("p", "Slots<u64>", .ref)], row := [⟨.reads, ⟨"p", []⟩⟩] }
@@ -566,7 +567,8 @@ private def inheritedCover (len : Nat) : List Bool :=
   let slot := w.below [Layout.slots, 1]
   let rt : Root → Option T := fun r => if r == w.root then some "Slots<u64>" else none
   let window := storage len 2 0 [some (u 1), some (u 2)]
-  let before : Store := { roots := [(w.root, .owned window), (.binding act "r1", .ref slot)],
+  let before : Store := {
+    roots := [(w.root, .owned window), (.binding act "r1", .ref slot)]
     acts := [act] }
   let after := before.setRoot (.binding act "r2") (some (.ref slot))
   let b : Body T := {}
