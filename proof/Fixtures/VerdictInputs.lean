@@ -873,6 +873,22 @@ private def signaturePair (q : Path) : Program :=
   | [r] => r.rule == "MOD-15" && r.site == ⟨impl, 0, 40⟩ && r.payload == ["parameter 1"]
   | _ => false
 
+-- WAIT-1 and FN-1 put waits in the callable boundary independently of
+-- the effect row. MOD-15 requires the definition to repeat it.
+private def waitingPair (declares defines : Bool) :=
+  let sig : DeclView :=
+    { kind := .func, name := "run", header := { u8Sig with waits := declares },
+      doc := true, site := ⟨rootIface, 0, 44⟩ }
+  let body := [retAtom (lit "0" "u8" (mainAt 50 54)) (mainAt 43 55)]
+  let defn := fnDef "run" rootMain 0 40 body { u8Sig with waits := defines }
+  let p := moduleProgram [[]] [graphFile, rootIface, rootMain] { rows := [row [] []] }
+    [(rootIface, { items := [.decl sig] }), (rootMain, { items := [.decl defn] })]
+  (mod15 fixtureParams p rootMod).map fun r => (r.rule, r.site)
+
+#guard waitingPair false false == [] && waitingPair true true == []
+#guard waitingPair false true == [("MOD-15", mainAt 0 40)]
+#guard waitingPair true false == [("MOD-15", mainAt 0 40)]
+
 end InventoryBoundaries
 
 /-- GRAM-2 takes a full targ at a group introduction. Compare the complete
