@@ -118,7 +118,16 @@ private theorem Head.checked (o : Head sc pt s root pre q k rest) (h : Clean sc)
     rcases o.position with pos | ⟨isType, _⟩
     · simp [pos]
     · simp [isType]
-  simpa only [List.drop_left, binding, outer, Bool.false_eq_true, ↓reduceIte] using head
+  simp only [List.drop_left, binding, outer, Bool.false_eq_true, ↓reduceIte] at head
+  cases g : groupTarget sc pt s q with
+  | none => simp only [g] at head; exact head
+  | some t =>
+    cases t with
+    | binding => simp only [g] at head; exact head
+    | iface r d =>
+      simp only [g] at head
+      cases i : (takeItems (rest.length + 1) k rest).bind
+          (fun (items, _) => introductionOf sc r items) <;> rw [i] at head <;> exact head
 
 theorem Head.binding (o : Head sc pt s root pre q k rest) (h : Clean sc) {r b}
     (group : groupTarget sc pt s q = some (.binding r b)) : k = 0 := by
@@ -180,7 +189,8 @@ theorem emptyKinds {found : Found} {args : List TArg} {as : List XArg} {a : Argu
           apply atom (.prelude name)
             (args.filterMap fun | .ty t => some t | _ => none)
             (args.filterMap fun | .c c => some c | _ => none)
-          simp [namedTy, run]
+          simp [namedTy]
+          constructor <;> apply congrArg (fun f => args.filterMap f) <;> funext x <;> cases x <;> rfl
   cases as with
   | nil => rfl
   | cons x xs =>
@@ -224,15 +234,19 @@ private theorem failed {miss : Miss}
     simp only [group, same] at silent
     cases hit : lookup sc (fnArgNameUse q pt s) with
     | error m =>
-      rw [hit] at silent
+      simp only [hit] at silent
       cases m with
       | qualified => exact (resolved hit).elim
-      | _ => unfold fnArgNameUse at silent; split at silent <;> cases silent
+      | _ =>
+        cases qual : q.memberQualifier? <;>
+          simp [fnArgNameUse, qual, groupUse, fnArgUse, missRejection] at silent
     | ok x =>
-      rw [hit] at silent
+      simp only [hit] at silent
       cases miss with
       | qualified => contradiction
-      | _ => unfold fnArgNameUse at silent; split at silent <;> cases silent
+      | _ =>
+        cases qual : q.memberQualifier? <;>
+          simp [fnArgNameUse, qual, groupUse, fnArgUse, missRejection] at silent
 
 def Selected (sc : NameScope) (q : Modules.Path) (pt : Point) (s : Site)
     (qualifier items : List TyW) : Prop :=
@@ -254,7 +268,8 @@ theorem raw_selection (reports : ApplicationReports sc) (ok : argumentFaults sc 
   | ok t =>
     rw [hit] at check
     refine .inl ⟨t, hit, fun noArgs => ?_⟩
-    by_contra extra
+    apply Classical.byContradiction
+    intro extra
     exact List.not_mem_nil (check.1 noArgs extra)
   | error miss =>
     simp only [hit] at check
@@ -275,7 +290,8 @@ theorem entry_selection (reports : ApplicationReports sc) (ok : argumentFaults s
   | ok t =>
     rw [hit] at check
     refine .inl ⟨t, hit, fun noArgs => ?_⟩
-    by_contra extra
+    apply Classical.byContradiction
+    intro extra
     exact List.not_mem_nil (check.1 noArgs extra)
   | error miss =>
     simp only [hit] at check

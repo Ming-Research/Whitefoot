@@ -1864,9 +1864,11 @@ private def ordinary (nested qualified : Bool) : BindEntry :=
 
 #guard !SourceRecord.shape (receiver (ordinary false true)).d
 #guard !SourceRecord.shape (receiver (ordinary true true)).d
-#guard
-  let e := { ordinary false false with fn := ⟨.here, ["lib", "leaf"]⟩, targs := [tyP "u8"] }
-  SourceRecord.shape (receiver e).d && !SourceRecord.shape (receiver { e with qualifier := e.targs }).d
+private def importedLeaf : BindEntry :=
+  { ordinary false false with fn := ⟨.ident "data", ["leaf"]⟩, targs := [tyP "u8"] }
+
+#guard SourceRecord.shape (receiver importedLeaf).d
+#guard !SourceRecord.shape (receiver { importedLeaf with qualifier := importedLeaf.targs }).d
 
 -- Root zero is the reference parameter. Distinguish its two child sites.
 private def runReference (args : List TyW) : NameScope :=
@@ -1912,8 +1914,15 @@ set_option maxRecDepth 4096 in
 example : elementAt [tyN "A", tyP "u8"] 2 (cat 38 40) := by
   refine ⟨?_, rfl⟩
   let sc := runReference [tyN "A", tyP "u8"]
+  let src := NameScope.of fixtureParams l3Fixture sc.p bundleModule constructedFile
+    (bindingView "A" "I" [] [] (cat 10 19))
+  let dst := NameScope.of fixtureParams l3Fixture sc.p bundleModule constructedFile
+    (ifaceView "I" [] (cat 2 9))
+  have empty : Expands sc none sc.d.site [tyN "A"] [] :=
+    .binding sc none sc.d.site (here "A") (.decl bundleModule "A") src.d src (here "I") [] dst [] []
+      rfl rfl rfl ⟨.decl bundleModule "I", dst.d, rfl, rfl⟩ (.nil ..) rfl rfl (.nil ..)
   exact Picks.later 1 (tyN "A") [tyP "u8"] [] 0 2 (tyP "u8") 0
-    (FullArguments.reads.1 sc none sc.d.site [tyN "A"] [] rfl)
+    empty
     (.first 2 (tyP "u8") [] [.int 8 false] 0
       (FullArguments.reads.1 sc none sc.d.site [tyP "u8"] _ rfl) (by decide))
 
