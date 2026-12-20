@@ -9,8 +9,7 @@ the state the node's events leave (`fitsAfter`), and that state is the
 analysis's after the node (`RowContext.output_after`). The fit of the live
 own-mode bindings, of the entry targets the row reaches and of the argument
 temporaries after the row are its three parts. `RowHeldWellFormed` is
-part 5c4c3's `RowPrefixReferences` at the row's end, so it also takes that
-proof's open `TailSelectorsOutside`.
+part 5c4c3's `RowPrefixReferences` at the row's end.
 -/
 
 namespace Kernel
@@ -69,9 +68,7 @@ theorem rowHeldWellFormed_of_prefixReferences (refs : RowPrefixReferences) :
   intro C P Ty _ _ d
   exact (refs C P Ty d (rowPrefixBindings C P Ty d).1).2.2
 
-/-- `RowHeldWellFormed` given that a self-tail temporary's key sets lie
-outside its activation, the premise `rowPrefixReferences_of` takes. -/
-theorem rowHeldWellFormed_of (tails : TailSelectorsOutside) : RowHeldWellFormed :=
-  rowHeldWellFormed_of_prefixReferences (rowPrefixReferences_of tails)
+theorem rowHeldWellFormed : RowHeldWellFormed :=
+  rowHeldWellFormed_of_prefixReferences rowPrefixReferences
 
 end Kernel

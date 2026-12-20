@@ -381,14 +381,13 @@ RowEventsAgreeShared L4 open
 HeldFitsWithHoles L4 proved heldFitsWithHoles
 
 # #921 OwnProofs/RowEstablished.lean, block D, part 4a: the three fits, and
-# RowHeldWellFormed from part 5c4c3's RowPrefixReferences at the row's end;
-# rowHeldWellFormed_of takes RowPrefixReferences' open TailSelectorsOutside.
+# RowHeldWellFormed from part 5c4c3's RowPrefixReferences at the row's end.
 RowLiveFit L4 proved rowLiveFit
 RowEntryTargetsFit L4 proved rowEntryTargetsFit
 RowTemporariesFit L4 proved rowTemporariesFit
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
-RowHeldWellFormed L4 open
+RowHeldWellFormed L4 proved rowHeldWellFormed
 
 # #1515 OwnProofs/RowEntryHolder.lean, block D, part 4b
 RowEntryHolder L4 proved rowEntryHolder
@@ -421,10 +420,8 @@ SharedTargetsApart L4 proved sharedTargetsApart
 # Parts 5c4c1 to 5c4c5, OwnProofs/RowPrefixPositions.lean through RowPrefixes.lean
 RowPrefixPositions L4 proved rowPrefixPositions
 RowPrefixBindings L4 proved rowPrefixBindings
-# RowPrefixReferences.lean proves rowPrefixReferences_of from
-# TailSelectorsOutside, which FN-10 does not yet give for key sets.
-RowPrefixReferences L4 open
-TailSelectorsOutside L4 open
+RowPrefixReferences L4 proved rowPrefixReferences
+TailSelectorsOutside L4 proved RowPrefixReferencesProof.tailSelectorsOutside
 RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 proved rowPrefixCorrespondence
 # Part 5c4d: binding, walk and access proofs in OwnProofs/.
@@ -457,10 +454,7 @@ AtomicEndStepShares L4 open
 
 # #1136 OwnProofs/RowKept.lean, block D, part 6b.
 # rowSelectionKept_of_sequential gives RowSelectionKept for each sequential
-# program from TailSelectorsOutside, through rowPrefixReferences_of, and from
-# RowSelectorRootsKept, that an access the row keeps leaves each recorded key
-# set's root holding release work; of a program that is not sequential it is
-# still to be proved (#1221).
+# program. The concurrent case is still to be proved (#1221).
 RowSelectionKept L4 open
 RowSelectorRootsKept L4 proved RowKept.rowSelectorRootsKept
 

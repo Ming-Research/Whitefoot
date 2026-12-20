@@ -1720,7 +1720,7 @@ theorem bindings_kept (before : RowSelected d.toRowRun h x.before x.prior w) {v 
 
 /-! ## Joining the clauses of the same selection -/
 
-theorem preserve (tails : TailSelectorsOutside)
+theorem preserve
     (hseq : d.R.prog.sequential = true)
     (matched : x.Matched) (survives : x.Survives h) (before : RowSelected d.toRowRun h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (keep : x.Keeps h w) :
@@ -1747,7 +1747,7 @@ theorem preserve (tails : TailSelectorsOutside)
     exact law
   have wf : rangesWellFormed x.before = true :=
     (Bool.and_eq_true_iff.mp
-      ((rowPrefixReferences_of tails C P Ty d (rowPrefixBindings C P Ty d).1).1 x).2).2
+      ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).2).2
   obtain ⟨_, _, after⟩ := (RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b
     d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
     h w law wf x.advance (RowEdit.selected_resolved survives.1 before)
@@ -1772,23 +1772,21 @@ theorem preserve (tails : TailSelectorsOutside)
 
 end RowKept
 
-/-- `RowSelectionKept` for each sequential program, from the open
-`TailSelectorsOutside` that `rowPrefixReferences_of` takes and
-`rowSelectorRootsKept` for the key sets a reference depends on. -/
-theorem rowSelectionKept_of_sequential (tails : TailSelectorsOutside) :
+/-- `RowSelectionKept` for each sequential program. -/
+theorem rowSelectionKept_of_sequential :
     ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.R.prog.sequential = true →
       ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
       ¬ BindsRoot (.binding d.f.act h.name) x.added →
       RowSelected d.toRowRun h x.before x.prior w → x.Keeps h w →
       RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
   intro C P Ty _ _ d hseq x h w matched survives free before keep
-  exact RowKept.preserve tails hseq matched survives before free keep
+  exact RowKept.preserve hseq matched survives before free keep
 
 /-- The conclusion is `RowSelectionKept`'s, for every sequential program. -/
-example (tails : TailSelectorsOutside)
+example
     (hseq : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
       d.R.prog.sequential = true) :
     RowSelectionKept :=
-  fun C P Ty _ _ d => rowSelectionKept_of_sequential tails C P Ty d (hseq C P Ty d)
+  fun C P Ty _ _ d => rowSelectionKept_of_sequential C P Ty d (hseq C P Ty d)
 
 end Kernel

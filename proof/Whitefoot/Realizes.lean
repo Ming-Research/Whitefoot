@@ -1663,6 +1663,26 @@ def pathSelectors (st : Store) (act : ActId) (prior : String → Option (List Pl
   | .refParam r, _ => ((st.root? (.binding act (entryName r))).map Held.selectors).getD []
   | _, _ => []
 
+/-- A parameter can bring in dependencies the callee cannot name. Read
+those from its original binding, even if the source variable was rebound. -/
+def inheritedSelector (entry : Store) (act : ActId) (q : Place) : SRoot → Bool
+  | .refParam x => (entry.root? (.binding act (entryName x))).any (fun h => h.selectors.contains q)
+  | _ => false
+
+/-- Just as the argument's targets have to realize a resolved location,
+each recorded key set must come from the parameter behind the argument,
+or from a selector on that path. A selector can itself be reached through
+an incoming reference with key sets of its own. The formation check fixes
+the actual list, including its order, among the alternatives of a join.
+This checks the lowering of ordinary and self calls alike [REF-1, PRE-1]. -/
+def argSelectorsMatch (tc : TypeCells Ty) (val : Valuation) (entry now : Store)
+    (act : ActId) (sa : AState Ty) (p : RPlace Ty) (selectors : List Place) : Bool :=
+  selectors.all fun q =>
+    (resolve sa p).any (fun l => inheritedSelector entry act q l.root) ||
+    (dependenciesOf sa p).any fun d =>
+      inheritedSelector entry act q d.selector.root ||
+      argLocHolds tc val (formationStore entry now act d.selector.known.root) act d.selector [q] none
+
 /-- A self-tail temporary stays under a resolved parameter path [REF-1,
 FN-10]. `eventSelectionsMatch` checks the exact selection at each
 preparation. A transfer copies a value read from its input store. -/
@@ -1677,6 +1697,7 @@ def transferBindMatches (c : Ctx Ty) (val : Valuation) (st store : Store) (act :
           x == tempName "arg" i &&
             (match args[i]? with
              | some (.ref p) => support.selectors == pathSelectors store act (fun _ => none) p &&
+                 argSelectorsMatch c.tc val st store act sa p support.selectors &&
                  (resolve sa p).any fun l =>
                    argLocHolds c.tc val (formationStore st store act l.known.root) act l ts support.base
              | _ => false)
@@ -2295,7 +2316,9 @@ def argsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (sa :
      | some ts' => (h.base.isNone || (c.tc.rangeElem? t).isSome) &&
          (resolve sa p).any fun l => argLocHolds c.tc val store act l ts' h.base
      | none => false) &&
-      ((resolveFormation c val store act [] p).any h.selects && h.selectors == pathSelectors store act (fun _ => none) p) &&
+      ((resolveFormation c val store act [] p).any h.selects &&
+        (h.selectors == pathSelectors store act (fun _ => none) p &&
+         argSelectorsMatch c.tc val store store act sa p h.selectors)) &&
       argsMatch c val store act sa ts as hs
   | _, _, _ => false
 
