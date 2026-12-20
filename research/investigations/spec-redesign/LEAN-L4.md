@@ -827,6 +827,108 @@ the word before `fitsAfter` reads the store. This isolates the shape
 clause at the binding. It does not establish that exempting the state
 would suffice to recover its shape at the end of the node.
 
+#### Which store must hold the state?
+
+`fitsAfter` does **not** check the state of the open statement. In
+`Whitefoot/Realizes.lean` it calls `fitsIn`, which checks live owners,
+reached entry targets and argument temporaries. A state root is outside
+the activation for `selectedIn` and is no parameter's entry target just
+because a statement holds it. `WritesUnderRow` concerns bindings of
+other activations. Adding an effect on the state would contradict
+[SHARE-2]. The following checks distinguish the consequences.
+
+In the same fixture file the clean-run expectations failed
+([740604e22, proof run 50576961260](https://github.com/Ming-Research/Whitefoot/actions/runs/50576961260)).
+All seven graphs passed the executable program and row checks and exited
+with status 0. None gave a handle-count finding.
+
+| Graph | What changes | Findings |
+| --- | --- | --- |
+| `stateExchange` | Initialize a local, swap with the whole state, bind through the statement reference, optionally swap back, end the local's scope. No assignment displaces a temporary. | Both word controls are clean. With an empty aggregate both swaps into the state give the same failures for `r` and `v` as above. Leaving it there also fails `RowEventsAgree` at 0:2 and frame checks downstream. |
+| `stateBegin` | Move a handle to a shared word to a binding declared with the same type or with the handle type of a ring. Begin on that binding. | The word case is clean. The ring case fails `RowLastBinding` for the statement reference itself and `RowEventsAgree` at 0:2, then `FrameAgrees` at 0:3. No write to the state is needed. Handle fit tests the representation, and the static begin check reads the declared handle type. |
+| `stateTake` | Pop the last element of a shared ring of two handles with head 1. | Only `RowSelectionKept` for the whole ring fails, at 0:6. Between the consume and the length write the descriptor still counts the vacated slot. |
+
+`stateShape` checks entry agreement, target sharing and the actual cut.
+Exempting just that state from value fit recovers the selection after
+the begin and between the two parts of the pop. `stateAtExit` looks up
+the statement open on entry (`Body.opensOnEntry`), its binding in the
+entry store and its declared type. It tests `holdsFitExcept` on the whole
+state in the final store with just `ctl.pendingDest` exempt. Both restored
+values and the completed pop pass. The unrestored aggregate fails.
+
+There is a separate timing problem even with two handles of the right
+type. In `stateDuringUpdate` the parent holds the object while it passes
+the ring to an identity function by an in-place update [OP-12]. The child
+begins a statement before or after the function returns, in both cases
+before the parent ends its statement. The clean expectation failed
+([ceac9027a, proof run 50577536882](https://github.com/Ming-Research/Whitefoot/actions/runs/50577536882)).
+The child's begin writes the correct reference in both cases. Only before
+the return is the state absent, with `RowLastBinding` for `w` and
+`RowEventsAgree` failing at 1:0. In both schedules the child cannot
+advance past the wait until the parent ends the statement. The state then
+fits and the child holds the object at 1:1 with no frame finding.
+`Interpreter.atomicStep` tests for a competing holder before evaluating
+the state guard, after any independent word reads [SHARE-3].
+
+[b2ba06e5f, proof run 50577931743](https://github.com/Ming-Research/Whitefoot/actions/runs/50577931743)
+passed with the diagnostic expectations, including the two scheduled
+prefixes in `waitingBegin`. This run checks the failures above. It does
+not prove the quantified premises of `RealizesProgram` or exhibit a source
+program that stores a malformed value. In particular the schedules use
+`stepBy` and the child's `frameChecks`, not an exhaustive walk.
+
+#### Consequences for the statements
+
+Checking every write to a state misses acquisition. Requiring the whole
+state to fit after each physical edit loses the pop. Checking a value
+written by a single store also says nothing about a consume. Requiring
+the state at every begin loses the first schedule. Conversely, exempting
+every state throughout would hide the unrestored aggregate and the bad
+handle. The construct rows for an atomic statement read the handle and
+write a reference to its object's whole state. They can supply that
+identity at begin independently of the contents. They do not read a
+complete state on that step.
+
+The proposed split of the shape obligation is as follows.
+
+* In `RowSelected` allow the one state of the open statement at intermediate
+  cuts, like storage the row may edit. Keep selection, typed position,
+  existence, bounds and trace validity throughout. Use the declared
+  binding and captured object, never all state references left in the
+  store. Require the whole state at row exit as in `stateAtExit`, including
+  before handback. A restored intermediate value is treated like a local
+  one. A stricter check after each completed state-changing event would
+  catch it too, but would need the intermediate store and the outstanding
+  destinations at each such boundary.
+* For a begin, postpone only the new binding's content fit through the
+  waiting interval. Keep the frame judged at the begin's input while it
+  waits. Require the state at the actual target and declared type before
+  any guard can examine it, even for a false guard. Keep pending control
+  destinations and release work unchanged. These two whole-state checks
+  would be new typed execution obligations. They read no selection
+  witness. Deriving them instead needs an invariant connecting creation,
+  all handles, exclusive edits and handback across strands.
+* At ordinary row exit `RowHeldFit` would project from the state as it
+  does from a writable root, using typed positions and filled slots.
+  Include strict descendants of this state in the occupancy lemma,
+  in addition to the present cases. `slotWordsKept` protects the
+  descriptor on the suffix. The new probes gave no further
+  `RowBindingOccupied` finding under the existing test. That test does
+  not cover the added case. The earlier `slotAtEntry 1` fails
+  `callsTyped` after #1137. `rowSelectionKept_of_sequential` excludes
+  atomic statements, so it cannot settle the concurrent case.
+
+There is an independent failure of `RowEntryHolder` on a second begin
+that reuses a stale reference without a binding record. The same name
+and object can survive in the store after the first scope ends.
+`atomicBindMatches` on existing records alone cannot show a record was
+made. Work #1515 already has the `atomicTwice` and `atomicClaim` pair
+and a proposed proof in `59ec009ea` using the record for each begin,
+`RowRun.binds_of_refWrites` and `EntryHolder.earlier_of_unbound`.
+That commit is outside the main revision merged here (`3516dbe8e`).
+Its statement can be shared unchanged. The parts table still assigns it
+to 4b, while #1516's brief assigns it to 4c.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
