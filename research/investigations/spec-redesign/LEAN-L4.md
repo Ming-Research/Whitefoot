@@ -999,11 +999,10 @@ must show that each qualifying target is filled. It need not obtain a
 witness from #1579. Neither statement supplies the creation or content
 premises. A proof for one program leaves #1225's general derivation open.
 
-* For each execution prefix start with no object types. Extend the
-  correspondence only on a successful creation, at the origin and
-  creation count used by `applyControl` in `Interpreter.lean`, with the type of
-  the corresponding `share` event. `CreationsWalkTheirType` identifies
-  that event. A proof of preservation through typed value transfers
+* Require a record for the captured object at begin and agreement with
+  the declared type of every successful creation of that identity leading
+  to this machine [EXEC-2]. The proof proposed below would supply a witness.
+  A proof of preservation through typed value transfers
   [TYPE-4, TYPE-5, FN-1] must connect it to the handle read by the
   statement [SHARE-2]. Even a closed binding that can determine
   `stackRootTy` must agree, but it confers no right to edit the object.
@@ -1016,11 +1015,46 @@ premises. A proof for one program leaves #1225's general derivation open.
   only `.run`. A node check for `.atomic` must cover each attempt just
   before `evalTest`, even a false test. The walk's `node` sees only the
   machine, and `carry` feeds the leaf. For `firstAtomic`, the sole
-  creation in `OwnershipAtomic.lean` is a word in `firstMain`. One can
-  prove the type correspondence for this instance by induction over
-  steps and use its existing subtree checks for the state contents.
+  creation in `OwnershipAtomic.lean` is a word in `firstMain`.
   `secondCaseProg` in `SecondCaseBodies.lean` has no statement or
   creation. Neither observation proves the general correspondence.
+
+#### Recovering the creation of a captured object
+
+At `1af237ecc`, `OwnProofs/WalkOrder.lean` proves by induction that for
+every machine `m` reached in a realized program, each pair `(o, w)` in
+`m.walks` has some type `t` with
+`w = releaseWalk tc t`. In the creation case `control_walks` gives the
+object identity and the function together. `WalkOrder.objects` keeps only
+the function equality. `CreationsWalkTheirType` gives the original
+`share` event and its declared type there.
+
+The proposed proof retains the successful step and the event in that
+induction. A witness starts at a reachable running frame whose row
+finishes with a creation. The strand takes that step under the same
+environment and its successor reaches `m`. The key is the frame's origin
+and its creation count before the step (`Machine.afterRow_counts`).
+For a new record the remaining execution has length zero. For an old one
+`Reaches.tail` extends that execution. Project the existing
+`ReleaseWalkOrder` result from the stronger lemma. This avoids maintaining
+a second induction over strand modes and controls.
+
+The premise at a begin row checks the key in `m.walks` and compares the
+declarations with every such earlier creation of that key. The key alone
+supplies neither a type nor permission to access the object. The stronger
+lemma uses `RealizesProgram`, so only consumers of realization may use it
+to obtain a witness. For `firstAtomic`, check key presence and the begin
+declarations in the existing walk and prove separately from its program
+that every creating node declares `u64`. For the second instance rule out
+begins and creations. Both instance proofs must stand without the lemma.
+
+Two proposed unit comparisons isolate the clauses. Remove just the
+captured key while retaining a different key. The record check must fail.
+Keep the key and vary the declaration between `u64` and `u8` for a
+`u64` creation. In the fixture cells both are primitive, so `fitsF`
+accepts the same integer and `walkF` releases no handles from it. Only the
+matching declaration should pass the type comparison. These are inputs
+to the checks, with no claim that a program reaches the altered stores.
 
 #### Where the binding and final fit proofs meet
 
@@ -6524,8 +6558,9 @@ at least `hi - lo` elements. A page takes its extent from the length
 word of the descriptor of that same selected base.
 
 For object walks, `WalkOrder.lean` uses `reached_strands` from
-`OwnProofs/Strands.lean`. Every strand runs rows or waits at a join, so the
-host cannot produce a waiting call's result. Host termination preserves
+`OwnProofs/Strands.lean`. The possible strand modes are running, joining
+and waiting at an atomic statement, so the host cannot produce a waiting
+call's result. Host termination preserves
 `walks`, as do pending steps and each write in a return's `writePairs`.
 Only creation appends a walk. `CreationsWalkTheirType` identifies the
 entire function because agreement at the initial value alone would
