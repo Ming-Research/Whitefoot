@@ -4542,15 +4542,30 @@ private theorem rootTy_eq {R : Realized C P Ty} {frames : List (Frame P)}
     simp only [e]
   | _ => rfl
 
-/-- Whether a place has a type under a stack whose frames lie below the view
-reads alike in both stores: a binding of a newer activation has no declared
-type in that stack. -/
-private theorem typedAt_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : List (Frame P)}
+/-- Below the view, walking to a slot's storage and reading its descriptor
+use only the unchanged root. A newer binding has no declared type in the
+waiting stack, so it fails the result check in both stores. -/
+private theorem pendingPosition_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : List (Frame P)}
     (hf : ∀ w ∈ frames, w.act.2 < n) (d : Place) (t : Ty) :
-    typedAt R.tc v (R.rootTy frames v) t d = typedAt R.tc u (R.rootTy frames u) t d := by
+    pendingPosition R.tc v (R.rootTy frames v) t d =
+      pendingPosition R.tc u (R.rootTy frames u) t d := by
   obtain ⟨r, p⟩ := d
   by_cases hd : RootBelow n r
-  · exact h.typedAt_eq (fun r' _ => h.rootTy_eq hf r') (d := ⟨r, p⟩) hd R.tc t
+  · have same (q : Place) (hr : q.root = r) : v.get? q = u.get? q :=
+      h.get (q := q) (hr.symm ▸ hd)
+    have storage (path : Path) :
+        RowEdit.storageAt R.tc v (R.rootTy frames v) ⟨r, path⟩ =
+          RowEdit.storageAt R.tc u (R.rootTy frames u) ⟨r, path⟩ := by
+      have walk (a : Ty) := RowEdit.route_eq (tc := R.tc) ⟨r, []⟩ a path same
+      simp only [RowEdit.storageAt, RowEdit.addressTy, h.rootTy_eq (R := R) hf r, walk]
+    have words (path : Path) : descriptor v ⟨r, path⟩ = descriptor u ⟨r, path⟩ := by
+      simp only [descriptor, h.word (q := ⟨r, path⟩) hd]
+    unfold pendingPosition
+    rw [h.typedAt_eq (fun r' _ => h.rootTy_eq (R := R) hf r') (d := ⟨r, p⟩) hd R.tc t]
+    unfold slotFilled
+    split
+    · simp only [storage, words]
+    · rfl
   · cases r with
     | binding a x =>
       have hnone : ∀ s, R.rootTy frames s (.binding a x) = none := by
@@ -4560,7 +4575,7 @@ private theorem typedAt_frames [DecidableEq Ty] {R : Realized C P Ty} {frames : 
           intro w hw he
           exact hd (show a.2 < n by rw [← beq_iff_eq.mp he]; exact hf w hw)
         simp [Realized.rootTy, stackRootTy, hn]
-      simp only [typedAt, hnone]
+      simp only [pendingPosition, typedAt, hnone, Bool.false_and]
     | _ => exact absurd trivial hd
 
 include ha in
@@ -6634,7 +6649,7 @@ private theorem BelowView.pendingHeld {x y : Machine P} {n : Nat} (view : BelowV
   · rw [view.root _ (show RootBelow n (.binding g.act w.name) from hs g List.mem_cons_self)] at hq
     exact apart w hw hvalid q hq
   · obtain ⟨fa, ja, b', t, h1, h2, h3, h4⟩ := typed d hd
-    exact ⟨fa, ja, b', t, h1, h2, h3, (view.typedAt_frames (R := R) hs d t).trans h4⟩
+    exact ⟨fa, ja, b', t, h1, h2, h3, (view.pendingPosition_frames (R := R) hs d t).trans h4⟩
 
 omit [Code C P] in
 /-- A changed point on the frame above a waiting stack preserves its
@@ -6687,7 +6702,7 @@ private theorem BelowView.suspended {x y : Machine P} {n : Nat}
       change fa' = fa2 at eq
       subst fa'
       refine ⟨fa2, ja', b2, t2, hn2, h2, h3, ?_⟩
-      exact (view.typedAt_frames (R := R) (frames := z :: zs) hs d t2).trans h4
+      exact (view.pendingPosition_frames (R := R) (frames := z :: zs) hs d t2).trans h4
     · exact ih (view.writes hz) (fun w hw => hs w (List.mem_cons_of_mem _ hw)) rfl rfl rfl tail
 
 /-- A call's new head has a node even if its first row gets stuck.
@@ -7461,7 +7476,7 @@ private theorem Realized.StepFrom.callResultTyped {fn j k fa : Nat} {b cb : Body
     (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
       node.evs store f.act (.call entry args dests resume) = true) (rs : Store) :
     ∀ d ∈ dests, ∃ fa' ja b' t, R.nodeOf entry = some (fa', ja) ∧ R.prog[fa']? = some b' ∧
-      b'.result = some t ∧ typedAt R.tc rs (R.rootTy ({ f with point := resume } :: fs) rs) t d = true := by
+      b'.result = some t ∧ pendingPosition R.tc rs (R.rootTy ({ f with point := resume } :: fs) rs) t d = true := by
   intro d hd
   unfold controlMatches at ctrl
   generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = z at ctrl
@@ -7493,7 +7508,7 @@ private theorem Realized.StepFrom.callResultTyped {fn j k fa : Nat} {b cb : Body
             exact typed.2
           subst eq
           refine ⟨fa, 0, cb, ty, hen, hcb, hres, ?_⟩
-          simp [typedAt, typeUnder, Place.binding, Realized.rootTy, stackRootTy, hk, hb, de,
+          simp [pendingPosition, slotFilled, typedAt, typeUnder, Place.binding, Realized.rootTy, stackRootTy, hk, hb, de,
             ov_covers_refl]
 
 /-- The last boundary is the store returned by the row, including

@@ -6303,6 +6303,45 @@ as fixtures):
   Removing the exemption for every ordinary result would require even
   a newly bound result to hold a value before the callee returns.
 
+The last case follows from the existing premises. On `05dc35cda`
+([run 50554610672](https://github.com/Ming-Research/Whitefoot/actions/runs/50554610672/job/155991095396),
+[repeat 50556004749](https://github.com/Ming-Research/Whitefoot/actions/runs/50556004749/job/155995448011)),
+Lean checked `Occupancy.present_at_call` and `callResultArgumentFit`.
+The first follows the ordered accesses up to the call. The second
+excludes a move of the live argument root and applies `pendingFit` to
+the value still there. This covers passing a reference through a holder
+too. For the separate question of references into a result binding,
+`qualifiedAfter` uses witnesses at the last boundary of the row and
+`primitiveClear` checks the range base even for an empty selection.
+These lemmas leave the boundary witnesses to the row induction.
+
+#### A pending result in a window slot
+
+`updateSlot` takes the only box out of a one-slot window and returns
+it unchanged [OP-12]. On `17ccf0e97`
+([run 50556002749](https://github.com/Ming-Research/Whitefoot/actions/runs/50556002749/job/155995442850))
+the lowered run met `premisesHold`, realized each step, agreed and
+exited with 0. The failing guard, `slotResultChecks`, tests the local
+writeback argument separately. After the callee drops its activation,
+compare the actual store with a copy whose length alone is set to 0.
+The latter is a constructed state. There is no claim that execution
+reaches it or that the fixture proves the quantified realization premises.
+
+Both stores have the same vacant destination, the same element type
+and an agreeing caller with that destination exempt. Both accept the
+same box there. In the original store all three checks pass. In the
+copy, `slotFilled` and agreement after writeback fail, yet the old
+`pendingPosition` passes. `typeAtPath` gives the element type without
+reading the window and `windowShapedExcept` skips an exempt slot.
+Writing the box into an empty window violates [WIN-1].
+
+`PendingHeld` therefore requires `slotFilled` alongside `typedAt` at
+the immediate callee's destinations. It checks the slot map against
+the current descriptor, allowing the taken value to be absent. A
+whole binding has no slot check. In a frame below an activation being
+installed or dropped, the same root supplies the route to the storage
+and all three descriptor words.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`

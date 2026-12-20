@@ -18,6 +18,34 @@ namespace Kernel.RowEdit
 
 variable {Ty : Type} {tc : TypeCells Ty} {val : Valuation} {s u : Store}
 
+/-- Walking an address depends only on the contents of its root.
+Binding a reference or removing a newer activation leaves every walk
+in an unchanged root intact. -/
+theorem route_eq (q : Place) (t : Ty) (ps : Path)
+    (same : ∀ p : Place, p.root = q.root → u.get? p = s.get? p) :
+    route tc u q t ps = route tc s q t ps := by
+  cases ps with
+  | nil => rfl
+  | cons i rest =>
+    simp only [RowEdit.route, same q rfl]
+    split
+    · rfl
+    · split
+      · split <;> try rfl
+        rename_i v _
+        cases h : partTy tc t v i with
+        | none => rfl
+        | some child =>
+          exact route_eq (q.below [i]) child rest (fun p hp => same p hp)
+      · cases rest with
+        | nil => rfl
+        | cons j tail =>
+          by_cases hi : (i == Layout.slots) = true
+          · simp only [hi, ite_true]
+            exact route_eq (q.below [i, j]) _ tail (fun p hp => same p hp)
+          · simp [hi]
+termination_by ps.length
+
 /-- A successfully typed prefix can be factored out of any longer route,
 including a route that fails after that prefix. -/
 theorem route_append {p : Path} {q : Place} {t a : Ty}

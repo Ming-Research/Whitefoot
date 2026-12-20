@@ -583,10 +583,11 @@ def slotFilled (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Pl
       | none => false
   | _ => true
 
-/-- The result position of a waiting call, judged in the current store
-under the root types of the waiting stack [FN-3, OP-12]. -/
+/-- A waiting call can install a result of type `t` here. A slot must
+still belong to its storage's window, even while the update has taken
+its contents [FN-3, OP-12, WIN-1]. -/
 def pendingPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) (d : Place) : Bool :=
-  typedAt tc s rt t d
+  typedAt tc s rt t d && slotFilled tc s rt d
 
 /-- The places a row of activation `act` of body `b` may leave without a value
 of its type's shape outside the activation: the places `dests` its control
@@ -718,10 +719,10 @@ def WaitsHeldAt (R : Realized C P Ty) (m : Machine P) (g above : Frame P) : Prop
 /-- Frame `g` of `m`, with the frames `rest` below it, waits below frames
 that write the places `holes` on their return: no reference its state holds
 valid selects anything strictly inside one of them (`Held.selectsInside`), and
-each place the frame `above` it writes has that frame's function's result type
-where the store now lays it out, under the declarations of `g` and the frames
-below it (`typedAt`) [OP-12, FN-3]. The call that saves a place gives both,
-and the return that writes it reads both. -/
+each place the frame `above` it writes has that function's result type and,
+for a slot, belongs to its current window. The check uses the declarations
+of `g` and the frames below it (`pendingPosition`) [OP-12, FN-3, WIN-1].
+The call that saves a place gives both facts and the return uses both. -/
 def PendingHeld (R : Realized C P Ty) (m : Machine P) (g : Frame P) (rest : List (Frame P))
     (holes : List Place) (above : Frame P) : Prop :=
   (∃ fn j b a, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧

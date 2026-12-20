@@ -366,33 +366,6 @@ section TypedWalk
 variable {tc : TypeCells Ty} {val : Valuation} {s u : Store} {rt : Root → Option Ty}
 
 omit [DecidableEq Ty] in
-/-- Only declared roots contribute to physical address types. -/
-private theorem route_eq (q : Place) (t : Ty) (ps : Path)
-    (same : ∀ p : Place, p.root = q.root → u.get? p = s.get? p) :
-    RowEdit.route tc u q t ps = RowEdit.route tc s q t ps := by
-  cases ps with
-  | nil => rfl
-  | cons i rest =>
-    simp only [RowEdit.route, same q rfl]
-    split
-    · rfl
-    · split
-      · split <;> try rfl
-        rename_i v _
-        cases h : partTy tc t v i with
-        | none => rfl
-        | some child =>
-          exact route_eq (q.below [i]) child rest (fun p hp => same p hp)
-      · cases rest with
-        | nil => rfl
-        | cons j tail =>
-          by_cases hi : (i == Layout.slots) = true
-          · simp only [hi, ite_true]
-            exact route_eq (q.below [i, j]) _ tail (fun p hp => same p hp)
-          · simp [hi]
-termination_by ps.length
-
-omit [DecidableEq Ty] in
 private theorem declared_get (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     {q : Place} (typed : (rt q.root).isSome = true) : u.get? q = s.get? q := by
   simp only [Store.get?, same q.root typed]
@@ -405,7 +378,7 @@ private theorem address_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s
   | none => rfl
   | some t =>
     simp only [Option.bind_some]
-    exact route_eq ⟨q.root, []⟩ t q.path (fun p hp => declared_get same (by simp [hp, h]))
+    exact RowEdit.route_eq ⟨q.root, []⟩ t q.path (fun p hp => declared_get same (by simp [hp, h]))
 
 omit [DecidableEq Ty] in
 private theorem storage_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)

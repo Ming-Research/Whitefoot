@@ -509,7 +509,7 @@ L4 checks an update target's field layout and newly selected variants and requir
 - rejected: an agent proposed assuming the active variant only in the return proof; the architect rejected it for the owner, because other blocks could still write back to a field of a different type and composition would have to change and recheck the return proof's interface.
 
 ### decision l4-waiting-frames-keep-result-places-ready
-L4's waiting frame invariant excludes valid references into the interior of pending destinations and checks the result type of the frame just above at its destinations in the current store.
+L4's waiting frames keep valid references out of pending destinations' interiors and check each destination of the frame just above for result type and, for a slot, current window membership.
 - rejected: an agent proposed giving each return agreement at all earlier machines and proving preservation through the call; the architect rejected it for the owner, because a return would need induction over the intervening steps and other steps might need the same history.
 - rejected: an agent proposed leaving two return cases as hypotheses; the architect rejected it for the owner, because writes through update targets and writes to bindings with references would still need an invariant and a separate proof.
 
