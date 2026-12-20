@@ -58,7 +58,7 @@ private theorem mem_rootPlaces :
     refine ⟨pre.length, List.mem_range.mpr ?_, ?_⟩
     · simp
     · simp only [ArgumentPosition.site] at read
-      simp only [List.drop_left, tokenPlaces, if_pos role, plain, take, read,
+      simp only [List.drop_left, tokenPlaces, ite_eq_left role, plain, take, read,
         List.mem_singleton, ArgumentPosition.site]
 
 private theorem type_root_lt (h : TypeAtRoot sc root s a o) : root < sc.d.constRoots.length := by
@@ -109,15 +109,17 @@ private theorem mem_places : (s, a, o) ∈ places sc ↔ ApplicationSite sc s a 
     rw [List.mem_append, Discovery.mem_calls FullArguments.reads,
       Discovery.mem_constructions FullArguments.reads] at h
     exact ⟨rfl, h⟩
-  · rintro ⟨rfl, h⟩
-    refine ⟨(s, a), ?_, rfl⟩
-    rw [List.mem_append, Discovery.mem_calls FullArguments.reads,
-      Discovery.mem_constructions FullArguments.reads]
-    exact h
+  · rintro ⟨eq, h⟩
+    refine ⟨(s, a), ?_, ?_⟩
+    · rw [List.mem_append, Discovery.mem_calls FullArguments.reads,
+        Discovery.mem_constructions FullArguments.reads]
+      exact h
+    · subst eq
+      rfl
 
 private theorem get_supplies (wanted : Argument) (xs : List Argument) (top : Argument)
     (h : top ∈ xs) :
-    get false (compute false (suppliesStep wanted) (order xs)) top = true ↔
+    get false (compute false (suppliesStep wanted) (visitList xs [])) top = true ↔
       Walk (fun x y : Argument => y ∈ x.children ∧ y.kind = .fn) top wanted := by
   classical
   let reaches := fun a => Walk (fun x y : Argument => y ∈ x.children ∧ y.kind = .fn) a wanted
@@ -137,37 +139,57 @@ private theorem get_supplies (wanted : Argument) (xs : List Argument) (top : Arg
       | refl => exact .inl rfl
       | next _ b _ link rest =>
         exact .inr ⟨b, link.1, link.2, (hf b link.1).trans (decide_eq_true rest)⟩
-  obtain ⟨ready, roots⟩ := order_ready xs
-  rw [get_compute false (suppliesStep wanted) spec step ready top (roots h)]
+  obtain ⟨ext, roots⟩ := visitList_ready xs [] .nil
+  rw [get_compute false (suppliesStep wanted) spec step ext.ready top (roots h)]
   exact decide_eq_true_iff
+
+private theorem mem_pick {hits : List Site} {P : Site → Prop} (h : ∀ u, u ∈ hits ↔ P u) :
+    o ∈ (if hits.isEmpty then [s] else distinct hits) ↔ P o ∨ (o = s ∧ ¬ ∃ t, P t) := by
+  cases hits with
+  | nil =>
+    have none (u : Site) : ¬ P u := fun pu => nomatch (h u).mpr pu
+    rw [ite_eq_left (show ([] : List Site).isEmpty = true from rfl), List.mem_singleton]
+    exact ⟨fun eq => .inr ⟨eq, fun ⟨t, pt⟩ => none t pt⟩,
+      fun | .inl po => absurd po (none o) | .inr ⟨eq, _⟩ => eq⟩
+  | cons t ts =>
+    have pt : P t := (h t).mp List.mem_cons_self
+    rw [ite_eq_right (show ¬ (t :: ts).isEmpty = true by simp), mem_distinct, h]
+    exact ⟨.inl, fun | .inl po => po | .inr ⟨_, no⟩ => absurd ⟨t, pt⟩ no⟩
+
+/-- Stated for any source list, so that the case analysis never
+unfolds the source records the list was read from. -/
+private theorem mem_origins_of {sources : List (Argument × Site)} {P : Site → Prop}
+    (hit : ∀ u, (∃ top, (top, u) ∈ sources ∧
+      Walk (fun x y : Argument => y ∈ x.children ∧ y.kind = .fn) top a) ↔ P u) :
+    o ∈ origins sources s a ↔ P o ∨ (o = s ∧ ¬ ∃ t, P t) := by
+  apply mem_pick
+  intro u
+  rw [← hit u, List.mem_filterMap]
+  constructor
+  · rintro ⟨⟨top, t⟩, h, yes⟩
+    have inXs : top ∈ sources.map Prod.fst := List.mem_map.mpr ⟨(top, t), h, rfl⟩
+    change (if get false (compute false (suppliesStep a) (visitList (sources.map Prod.fst) [])) top
+      then some t else none) = some u at yes
+    split at yes
+    · rename_i ok
+      cases yes
+      exact ⟨top, h, (get_supplies a _ top inXs).mp ok⟩
+    · cases yes
+  · rintro ⟨top, h, walk⟩
+    have ok := (get_supplies a _ top (List.mem_map.mpr ⟨(top, u), h, rfl⟩)).mpr walk
+    refine ⟨(top, u), h, ?_⟩
+    change (if get false (compute false (suppliesStep a) (visitList (sources.map Prod.fst) [])) top
+      then some u else none) = some u
+    rw [ite_eq_left ok]
 
 theorem mem_origins :
     o ∈ origins (atKey (places sc) s) s a ↔ OriginFor sc s a o := by
-  let rows := atKey (places sc) s
-  let table := compute false (suppliesStep a) (order (rows.map Prod.fst))
-  let hits := rows.filterMap fun row =>
-    if get false table row.1 then some row.2 else none
-  have hit (u : Site) : u ∈ hits ↔ SuppliedHere sc s a u := by
-    unfold hits
-    rw [List.mem_filterMap]
-    constructor
-    · rintro ⟨⟨top, t⟩, h, yes⟩
-      change (if get false table top then some t else none) = some u at yes
-      split at yes
-      · rename_i ok
-        cases yes
-        exact ⟨top, mem_places.mp (mem_atKey.mp h),
-          (get_supplies a (rows.map Prod.fst) top (List.mem_map.mpr ⟨(top, t), h, rfl⟩)).mp ok⟩
-      · contradiction
-    · rintro ⟨top, atTop, walk⟩
-      have h : (top, u) ∈ rows := mem_atKey.mpr (mem_places.mpr atTop)
-      have ok : get false table top = true :=
-        (get_supplies a (rows.map Prod.fst) top (List.mem_map.mpr ⟨(top, u), h, rfl⟩)).mpr walk
-      exact ⟨(top,u), h, if_pos ok⟩
-  change o ∈ (if hits.isEmpty then [s] else distinct hits) ↔ _
-  simp only [OriginFor, ← hit, List.isEmpty_iff]
-  cases hits with
-  | nil => simp
-  | cons t ts => simp [mem_distinct]
+  apply mem_origins_of
+  intro u
+  constructor
+  · rintro ⟨top, h, walk⟩
+    exact ⟨top, mem_places.mp (mem_atKey.mp h), walk⟩
+  · rintro ⟨top, atTop, walk⟩
+    exact ⟨top, mem_atKey.mpr (mem_places.mpr atTop), walk⟩
 
 end Kernel.L3.WrittenGraph

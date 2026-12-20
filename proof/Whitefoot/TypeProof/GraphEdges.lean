@@ -118,7 +118,8 @@ private theorem mem_edgesAt {s : Site} {roots : List Argument} {rows : List (Arg
       ∃ b ∈ order roots, ∃ u ∈ origins rows s b, application s u b = some e := by
   change e ∈ (order roots).flatMap (fun a => (origins rows s a).filterMap fun u =>
     application s u a) ↔ _
-  simp only [List.mem_flatMap, List.mem_filterMap]
+  rw [List.mem_flatMap]
+  exact exists_congr fun _ => and_congr_right fun _ => List.mem_filterMap
 
 theorem mem_edgesOf {sc : NameScope} {s o : Site} {r : DeclRef} {ys : List Argument} :
     ⟨r, ys, s, o⟩ ∈ edgesOf sc ↔ WrittenAt sc s o r ys := by
