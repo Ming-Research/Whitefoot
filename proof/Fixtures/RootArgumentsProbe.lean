@@ -2,15 +2,15 @@ import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Fixtures.Chapter6Testing
 
-/-! # Const arguments in the type of a constant (#1319)
+/-! # Const arguments in the type of a constant
 
-`Inferred.constant` reads the type written on a constant as it is
-elaborated, while every other source of a request substitutes the
-arguments of its use. `elabConst` keeps an operation over two literals
-unevaluated, so the request for the constant's type keeps the written
-operation. `Discovery.direct` and `Discovery.inferred` enumerate exactly
-`DirectRequest` and `Inferred` (`mem_direct`, `mem_inferred`, with the
-reader of `fullArgumentsRead`). -/
+A constant's scope has no parameters, so the type written on it is
+requested at the empty substitution, as every other source of a request is
+requested at the arguments of its use. `CArg.subst` folds an operation over
+two literals, so the request for the constant's type carries the value the
+operation gives. `Discovery.direct` and `Discovery.inferred` enumerate
+exactly `DirectRequest` and `Inferred` (`mem_direct`, `mem_inferred`, with
+the reader of `fullArgumentsRead`). -/
 
 namespace Kernel.Modules.Fixtures.RootArguments
 
@@ -56,11 +56,11 @@ private def markerAt (xs : List Kernel.L3.Argument) : Kernel.L3.Argument :=
 #guard runProbe (markerProgram four) == .accept
 #guard Kernel.L3.externalResults fixtureParams l3Fixture (markerProgram sum)
 
--- The constant's type is inferred at `main` with the operation kept, and
--- the request for `Marker` carries it: no request carries the value 4.
-#guard (inferred sum).any fun x => reprStr x.2 == reprStr (markerAt opArgs)
-#guard (requestArgs sum).contains (reprStr opArgs)
-#guard !(requestArgs sum).contains (reprStr fourArgs)
+-- The constant's type is inferred at `main` with the operation evaluated,
+-- and the request for `Marker` carries the value 4: none carries `2 + 2`.
+#guard (inferred sum).any fun x => reprStr x.2 == reprStr (markerAt fourArgs)
+#guard (requestArgs sum).contains (reprStr fourArgs)
+#guard !(requestArgs sum).contains (reprStr opArgs)
 #guard (requestArgs four).contains (reprStr fourArgs)
 
 -- The request passes the checks `EntrySuccess` and `RootChecks` read, and
