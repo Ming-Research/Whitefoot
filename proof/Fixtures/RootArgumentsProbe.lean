@@ -150,8 +150,7 @@ private def declaration (fields : List FieldView) : DeclView :=
     header := sig, fields, site := ⟨rootIface, 0, 30⟩ }
 
 private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] sig with
-    generic := true }
+  { fnDef "f" rootMain 0 20 [] sig with generic := true }
 
 private def program (fields : List FieldView) : Program :=
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
@@ -194,7 +193,7 @@ private theorem selector : ∃ sel, SelectsByContent sel := by
     | nil => simp [pick]
     | cons x xs =>
       have h : ∃ a t, (t, a) ∈ x :: xs := ⟨x.2, x.1, List.mem_cons_self⟩
-      simp only [pick, dif_pos h, reduceCtorEq]
+      simp only [pick, dite_eq_left h, reduceCtorEq]
 
 private theorem recorded (m : ModId) : SourceRecord.interfaceRecorded p m = true := by
   by_cases file : m.interfaceFile = rootIface
@@ -239,15 +238,20 @@ set_option maxHeartbeats 1200000 in
 private theorem passed : ∃ sel u, ModulesPass fixtureParams l3Fixture sel p u := by
   have unit : selectedModules = [rootMod] := by decide +kernel
   have five : (tagged (chapter5Judgments fixtureParams) typed rootMod).isEmpty = true := by decide +kernel
-  have six : (tagged judgments typed rootMod).isEmpty = true := by decide +kernel
+  have inv : (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty = true := by
+    decide +kernel
+  have sem : (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty = true := by
+    decide +kernel
+  have six : tagged judgments typed rootMod = [] := by
+    simp [tagged, judgments, chapter6Judgments, List.isEmpty_iff.mp inv, List.isEmpty_iff.mp sem]
   unfold selectedModules at unit
   split at unit <;> try contradiction
   rename_i u formed
   obtain ⟨sel, selects⟩ := selector
   refine ⟨sel, u, ⟨selects, formed, ?_⟩, formatOK⟩
   have empty : tagged (chapter5Judgments fixtureParams ++ judgments) typed rootMod = [] := by
-    unfold tagged
-    rw [List.flatMap_append, List.isEmpty_iff.mp five, List.isEmpty_iff.mp six]
+    unfold tagged at five six ⊢
+    rw [List.flatMap_append, List.isEmpty_iff.mp five, six]
     rfl
   have nil := (selects.2.2 []).mpr rfl
   change unitVerdicts fixtureParams sel judgments typed u.modules [] = none
@@ -274,8 +278,7 @@ example : ¬ BoundaryConstsQuiet := by
   have defined : Defined fixtureParams l3Fixture p ref sc := by
     refine ⟨rootMod, rootMain, implementation, ?_, rfl⟩
     have impl : p.implRecords rootMod = [rootMain] := by decide +kernel
-    unfold definitionOf
-    rw [impl]
+    simp only [ref, definitionOf, impl]
     rfl
   have bad : constQuestions sb [.lit 0] ≠ [] := by unfold sb; decide +kernel
   exact bad (transfer _ _ sel p u ok clean ref sc sb scope defined rfl [.lit 0] rfl
