@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.RowCreate
+import Whitefoot.OwnProofs.Overlap
 
 /-!
 # What a strand's frames read of the store (#1586)
@@ -747,6 +748,552 @@ theorem stackRootTy_congr {P : Type} (h : SameOn Z s s') {prog : Program Ty}
   | constant c => rfl
   | frozen o => rfl
   | word o => rfl
+
+/-! ## Walks through a store
+
+A walk (`concretize`) reads the store at the place it stands on: the binding
+of its activation that a reference parameter or atomic statement names, and
+the place a referent step or a descriptor step is applied to. A referent step
+leaves a binding only through a reference the binding holds, and only bindings
+hold references. So a walk that ends under roots a strand reads (`Z`) stood
+under them at every step, and two stores that agree on `Z` give it the same
+selections. -/
+
+/-- A root that is no binding. -/
+def NB (r : Root) : Prop := ∀ a n, r ≠ .binding a n
+
+theorem NB.state (o : ObjId) : NB (.state o) := by
+  intro a n h
+  cases h
+
+theorem NB.constant (c : String) : NB (.constant c) := by
+  intro a n h
+  cases h
+
+/-- The root a selection lies under. -/
+def selRoot : Sel → Root
+  | .one q => q.root
+  | .elems b _ => b.root
+
+/-- The elements of a range lie under its base's root. -/
+def SelWF : Sel → Prop
+  | .one _ => True
+  | .elems b es => ∀ e ∈ es, e.root = b.root
+
+/-- A selection under a root that is read or is no binding, whose elements lie
+under its base's root. -/
+structure SelOk (Z : Root → Prop) (sel : Sel) : Prop where
+  root : Z (selRoot sel) ∨ NB (selRoot sel)
+  wf : SelWF sel
+
+/-- The walk's starting selection, where there is one. -/
+def SelOkO (Z : Root → Prop) : Option Sel → Prop
+  | none => True
+  | some sel => SelOk Z sel
+
+/-- What a held value points to lies under a root that is read or is no binding. -/
+def HeldClosed (Z : Root → Prop) : Held → Prop
+  | .owned _ => True
+  | .ref p => Z p.root ∨ NB p.root
+  | .range b _ => Z b.root ∨ NB b.root
+
+/-- What the store gives a walk: only bindings hold references; what a
+binding that is read holds points under a root that is read or is no binding;
+the elements of a range lie under its base's root. -/
+structure WalkFacts (Z : Root → Prop) (s : Store) : Prop where
+  refs : ∀ r h ts, s.root? r = some h → h.targets = some ts → ∃ a n, r = .binding a n
+  closed : ∀ r h, Z r → s.root? r = some h → HeldClosed Z h
+  ranges : ∀ r b es, s.root? r = some (.range b es) → ∀ e ∈ es, e.root = b.root
+
+theorem get?_same (h : SameOn Z s s') {q : Place} (hz : Z q.root) : s'.get? q = s.get? q :=
+  h.get? q.path hz
+
+theorem wordAt_same (h : SameOn Z s s') {q : Place} (hz : Z q.root) (i : Nat) :
+    wordAt s' q i = wordAt s q i := by
+  unfold wordAt
+  rw [get?_same h (q := q.below [i]) hz]
+
+theorem descriptor_same (h : SameOn Z s s') {q : Place} (hz : Z q.root) :
+    descriptor s' q = descriptor s q := by
+  unfold descriptor
+  simp only [wordAt_same h hz]
+
+omit [DecidableEq Ty] in
+theorem selStep_same (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation} (sel : Sel) (a : StepR Ty)
+    (hz : Z (selRoot sel)) : selStep tc val s' sel a = selStep tc val s sel a := by
+  cases sel with
+  | elems b es => cases a <;> rfl
+  | one q =>
+    have hz' : Z q.root := hz
+    have hg := get?_same h hz'
+    have hd := descriptor_same h hz'
+    cases a <;> simp only [selStep, hg, hd]
+
+theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (sel : Sel) (a : StepR Ty)
+    (ho : SelOk Z sel) {sel' : Sel} (hs : selStep tc val s sel a = some sel') :
+    SelOk Z sel' ∧ (¬ Z (selRoot sel) → selRoot sel' = selRoot sel) := by
+  by_cases hd : a = .deref
+  · subst hd
+    cases sel with
+    | elems b es =>
+      simp only [selStep, Option.some.injEq] at hs
+      subst hs
+      exact ⟨ho, fun _ => rfl⟩
+    | one q =>
+      obtain ⟨r, path⟩ := q
+      cases hg : s.get? ⟨r, path⟩ with
+      | none =>
+        simp only [selStep, hg, Option.some.injEq] at hs
+        subst hs
+        exact ⟨ho, fun _ => rfl⟩
+      | some held =>
+        have bindingOf : ∀ ts, held.targets = some ts → Z r := by
+          intro ts ht
+          have hp : path = [] := by
+            by_contra hne
+            obtain ⟨v, rfl⟩ := ov_get_deep (q := ⟨r, path⟩) hne hg
+            cases ht
+          subst hp
+          have hr : s.root? r = some held := hg
+          obtain ⟨a, n, rfl⟩ := hf.refs r held ts hr ht
+          rcases ho.root with hz | hnb
+          · exact hz
+          · exact absurd rfl (hnb a n)
+        cases held with
+        | owned v =>
+          simp only [selStep, hg, Option.some.injEq] at hs
+          subst hs
+          exact ⟨ho, fun _ => rfl⟩
+        | ref p =>
+          simp only [selStep, hg, Option.some.injEq] at hs
+          subst hs
+          have hz := bindingOf [p] rfl
+          have hr : s.root? r = some (.ref p) := by
+            have hp : path = [] := by
+              by_contra hne
+              obtain ⟨v, hv⟩ := ov_get_deep (q := ⟨r, path⟩) hne hg
+              cases hv
+            subst hp
+            exact hg
+          exact ⟨⟨hf.closed r _ hz hr, trivial⟩, fun hn => absurd hz hn⟩
+        | range b es =>
+          simp only [selStep, hg, Option.some.injEq] at hs
+          subst hs
+          have hz := bindingOf es rfl
+          have hr : s.root? r = some (.range b es) := by
+            have hp : path = [] := by
+              by_contra hne
+              obtain ⟨v, hv⟩ := ov_get_deep (q := ⟨r, path⟩) hne hg
+              cases hv
+            subst hp
+            exact hg
+          exact ⟨⟨hf.closed r _ hz hr, hf.ranges r b es hr⟩, fun hn => absurd hz hn⟩
+  · cases sel with
+    | one q =>
+      rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨es, h0, hso⟩
+      · rw [h0] at hs
+        cases hs
+      · rw [h0] at hs
+        cases hs
+        exact ⟨⟨ho.root, trivial⟩, fun _ => rfl⟩
+      · rw [h0] at hs
+        cases hs
+        refine ⟨⟨ho.root, ?_⟩, fun _ => rfl⟩
+        intro e he
+        obtain ⟨k, rfl⟩ := hso e he
+        rfl
+    | elems b es =>
+      rcases ov_elems_shape (tc := tc) (val := val) (st := s) b es a hd with h0 | ⟨x, hx, h0⟩ | ⟨es', hsub, h0⟩
+      · rw [h0] at hs
+        cases hs
+      · rw [h0] at hs
+        cases hs
+        have hr : x.root = b.root := ho.wf x hx
+        refine ⟨⟨?_, trivial⟩, fun _ => hr⟩
+        change Z x.root ∨ NB x.root
+        rw [hr]
+        exact ho.root
+      · rw [h0] at hs
+        cases hs
+        exact ⟨⟨ho.root, fun e he => ho.wf e (hsub.subset he)⟩, fun _ => rfl⟩
+
+/-- A walk's selections: the steps' fold over a starting selection. -/
+def selWalk (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty))
+    (init : Option Sel) : Option Sel :=
+  ss.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) init
+
+theorem concretize_selWalk (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) :
+    concretize tc val st act p = selWalk tc val st p.steps (rootSel st act p.root) := rfl
+
+theorem selWalk_cons {tc : TypeCells Ty} {val : Valuation} {st : Store} (a : StepR Ty) (ss : List (StepR Ty))
+    (init : Option Sel) :
+    selWalk tc val st (a :: ss) init = selWalk tc val st ss (init.bind fun sel => selStep tc val st sel a) := rfl
+
+theorem selWalk_none {tc : TypeCells Ty} {val : Valuation} {st : Store} (ss : List (StepR Ty)) :
+    selWalk tc val st ss none = none := by
+  induction ss with
+  | nil => rfl
+  | cons a ss ih => exact ih
+
+theorem selWalk_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (ss : List (StepR Ty)) :
+    ∀ (init : Option Sel), SelOkO Z init → ∀ fin, selWalk tc val s ss init = some fin → SelOk Z fin := by
+  induction ss with
+  | nil =>
+    intro init hi fin hw
+    cases init with
+    | none => cases hw
+    | some i0 =>
+      have e : some i0 = some fin := hw
+      cases e
+      exact hi
+  | cons a rest ih =>
+    intro init hi fin hw
+    cases init with
+    | none =>
+      rw [selWalk_none] at hw
+      cases hw
+    | some i0 =>
+      rw [selWalk_cons] at hw
+      cases hst : selStep tc val s i0 a with
+      | none =>
+        simp only [Option.bind_some, hst] at hw
+        rw [selWalk_none] at hw
+        cases hw
+      | some i1 =>
+        simp only [Option.bind_some, hst] at hw
+        exact ih (some i1) (selStep_ok hf i0 a hi hst).1 fin hw
+
+theorem selWalk_good (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
+    (ss : List (StepR Ty)) :
+    ∀ (init : Option Sel), SelOkO Z init → ∀ fin, selWalk tc val s ss init = some fin → Z (selRoot fin) →
+      (∃ i0, init = some i0 ∧ Z (selRoot i0)) ∧
+      ∀ n, ∃ mid, selWalk tc val s (ss.take n) init = some mid ∧ Z (selRoot mid) ∧
+        selWalk tc val s' (ss.take n) init = some mid := by
+  induction ss with
+  | nil =>
+    intro init hi fin hw hz
+    cases init with
+    | none => cases hw
+    | some i0 =>
+      have e : some i0 = some fin := hw
+      cases e
+      refine ⟨⟨i0, rfl, hz⟩, fun n => ⟨i0, ?_, hz, ?_⟩⟩
+      · rw [List.take_nil]
+        rfl
+      · rw [List.take_nil]
+        rfl
+  | cons a rest ih =>
+    intro init hi fin hw hz
+    cases init with
+    | none =>
+      rw [selWalk_none] at hw
+      cases hw
+    | some i0 =>
+      rw [selWalk_cons] at hw
+      cases hst : selStep tc val s i0 a with
+      | none =>
+        simp only [Option.bind_some, hst] at hw
+        rw [selWalk_none] at hw
+        cases hw
+      | some i1 =>
+        simp only [Option.bind_some, hst] at hw
+        have hok1 : SelOk Z i1 := (selStep_ok hf i0 a hi hst).1
+        obtain ⟨⟨j1, hj1, hz1⟩, hpre⟩ := ih (some i1) hok1 fin hw hz
+        obtain rfl : i1 = j1 := Option.some.inj hj1
+        have hz0 : Z (selRoot i0) := by
+          by_contra hn
+          have e := (selStep_ok hf i0 a hi hst).2 hn
+          rw [e] at hz1
+          exact hn hz1
+        have hsame : selStep tc val s' i0 a = some i1 := by
+          rw [selStep_same h i0 a hz0]
+          exact hst
+        refine ⟨⟨i0, rfl, hz0⟩, ?_⟩
+        intro n
+        cases n with
+        | zero => exact ⟨i0, rfl, hz0, rfl⟩
+        | succ k =>
+          obtain ⟨mid, h1, h2, h3⟩ := hpre k
+          refine ⟨mid, ?_, h2, ?_⟩
+          · rw [List.take_succ_cons, selWalk_cons]
+            simp only [Option.bind_some, hst]
+            exact h1
+          · rw [List.take_succ_cons, selWalk_cons]
+            simp only [Option.bind_some, hsame]
+            exact h3
+
+theorem rootSel_same (h : SameOn Z s s') {act : ActId} (hact : ∀ n, Z (.binding act n)) (r : SRoot) :
+    rootSel s' act r = rootSel s act r := by
+  cases r with
+  | binding x => rfl
+  | constant c => rfl
+  | refParam x => simp only [rootSel, h.root _ (hact (entryName x))]
+  | state x => simp only [rootSel, h.root _ (hact x)]
+
+theorem rootSel_ok (hf : WalkFacts Z s) {act : ActId} (hact : ∀ n, Z (.binding act n)) (r : SRoot) :
+    SelOkO Z (rootSel s act r) := by
+  cases r with
+  | binding x =>
+    change SelOk Z (Sel.one (Place.binding act x))
+    exact ⟨Or.inl (hact x), trivial⟩
+  | constant c =>
+    change SelOk Z (Sel.one ⟨.constant c, []⟩)
+    exact ⟨Or.inr (NB.constant c), trivial⟩
+  | refParam x =>
+    rw [rootSel_refParam]
+    cases hr : s.root? (.binding act (entryName x)) with
+    | none => exact trivial
+    | some held =>
+      have hc := hf.closed _ held (hact _) hr
+      cases held with
+      | owned v => exact trivial
+      | ref p => exact ⟨hc, trivial⟩
+      | range b es => exact ⟨hc, hf.ranges _ b es hr⟩
+  | state x =>
+    unfold rootSel
+    split
+    · exact ⟨Or.inr (NB.state _), trivial⟩
+    · exact trivial
+
+theorem concretize_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    (hact : ∀ n, Z (.binding act n)) (p : RPlace Ty) {fin : Sel}
+    (hc : concretize tc val s act p = some fin) : SelOk Z fin :=
+  selWalk_ok hf p.steps _ (rootSel_ok hf hact p.root) fin hc
+
+/-- A walk that ends under `Z` stood under it at each prefix, and the prefixes
+select the same in both stores. -/
+def WalkSame (Z : Root → Prop) (s s' : Store) (tc : TypeCells Ty) (val : Valuation) (act : ActId)
+    (p : RPlace Ty) : Prop :=
+  ∀ n, ∃ mid, concretize tc val s act (p.take n) = some mid ∧ Z (selRoot mid) ∧
+    concretize tc val s' act (p.take n) = some mid
+
+theorem concretize_good (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
+    {act : ActId} (hact : ∀ n, Z (.binding act n)) (p : RPlace Ty) {fin : Sel}
+    (hc : concretize tc val s act p = some fin) (hz : Z (selRoot fin)) :
+    WalkSame Z s s' tc val act p := by
+  intro n
+  obtain ⟨mid, h1, h2, h3⟩ :=
+    (selWalk_good hf h p.steps _ (rootSel_ok hf hact p.root) fin hc hz).2 n
+  refine ⟨mid, h1, h2, ?_⟩
+  change selWalk tc val s' (p.steps.take n) (rootSel s' act p.root) = some mid
+  rw [rootSel_same h hact]
+  exact h3
+
+omit [DecidableEq Ty] in
+theorem lenOf_same (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation} {act : ActId} {p : RPlace Ty}
+    (hw : ∃ mid, concretize tc val s act p = some mid ∧ Z (selRoot mid) ∧
+      concretize tc val s' act p = some mid) :
+    lenOf tc val s' act p = lenOf tc val s act p := by
+  obtain ⟨mid, h1, hz, h2⟩ := hw
+  unfold lenOf
+  rw [h1, h2]
+  cases mid with
+  | one q => exact wordAt_same h hz Layout.len
+  | elems b es => rfl
+
+omit [DecidableEq Ty] in
+theorem pageBound_same (h : SameOn Z s s') {tc : TypeCells Ty} {sel : Sel} (hz : Z (selRoot sel))
+    (t : Ty) (k : Nat) : Sel.pageBound tc s' t k sel = Sel.pageBound tc s t k sel := by
+  cases sel with
+  | one q => simp only [Sel.pageBound, wordAt_same h (show Z q.root from hz)]
+  | elems b es => rfl
+
+omit [DecidableEq Ty] in
+theorem lenShaped_same (h : SameOn Z s s') {tc : TypeCells Ty} {sel : Sel} (hz : Z (selRoot sel))
+    (t : Ty) : Sel.lenShaped tc s' t sel = Sel.lenShaped tc s t sel := by
+  cases sel with
+  | one q => simp only [Sel.lenShaped, descriptor_same h (show Z q.root from hz)]
+  | elems b es => rfl
+
+omit [DecidableEq Ty] in
+theorem stepShaped_same (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation} {sel : Sel}
+    (hz : Z (selRoot sel)) (a : StepR Ty) :
+    Sel.stepShaped tc val s' sel a = Sel.stepShaped tc val s sel a := by
+  cases sel with
+  | elems b es => cases a <;> rfl
+  | one q =>
+    have hz' : Z q.root := hz
+    cases a <;> simp only [Sel.stepShaped, lenShaped_same h hz, descriptor_same h hz', get?_same h hz']
+
+omit [DecidableEq Ty] in
+theorem boundedIn_same (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    {p : RPlace Ty} (hw : WalkSame Z s s' tc val act p) :
+    boundedIn (fun q => q.holds tc val s' act) p = boundedIn (fun q => q.holds tc val s act) p := by
+  unfold boundedIn
+  apply own_all_congr
+  intro n _
+  try dsimp only
+  have hlen : lenOf tc val s' act (p.take n) = lenOf tc val s act (p.take n) := lenOf_same h (hw n)
+  cases hs : p.steps[n]? with
+  | none => rfl
+  | some st =>
+    cases st with
+    | deref => rfl
+    | field _ => rfl
+    | payload _ _ => rfl
+    | index t i => simp only [Query.holds, hlen]
+    | segment t i => simp only [Query.holds, hlen]
+    | range t lo hi => simp only [Query.holds, hlen]
+    | segAll _ => rfl
+    | page t i =>
+      obtain ⟨mid, h1, hz, h2⟩ := hw n
+      simp only [Query.holds, h1, h2, Option.any, pageBound_same h hz]
+    | part _ _ => rfl
+    | measure _ => rfl
+
+omit [DecidableEq Ty] in
+theorem shapedAlong_same (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    {p : RPlace Ty} (hw : WalkSame Z s s' tc val act p) :
+    shapedAlong tc val s' act p = shapedAlong tc val s act p := by
+  unfold shapedAlong
+  apply own_all_congr
+  intro n _
+  try dsimp only
+  cases hs : p.steps[n]? with
+  | none => rfl
+  | some st =>
+    obtain ⟨mid, h1, hz, h2⟩ := hw n
+    simp only [h1, h2, Option.all, stepShaped_same h hz]
+
+omit [DecidableEq Ty] in
+theorem boundedAt_same (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    {l : Loc Ty} (hw : WalkSame Z s s' tc val act l.known) :
+    l.boundedAt tc val s' act = l.boundedAt tc val s act := by
+  unfold Loc.boundedAt
+  rw [boundedIn_same h hw, shapedAlong_same h hw]
+
+theorem rplace_take_length (p : RPlace Ty) : p.take p.steps.length = p := by
+  cases p with
+  | mk r ss => simp [RPlace.take]
+
+theorem covers_root {p q : Place} (h : p.covers q = true) : q.root = p.root := (ov_covers_iff.mp h).1
+
+theorem sel_z_of_covers {fin : Sel} {t : Place} (ho : SelOk Z fin) (hz : Z t.root)
+    (hc : fin.places.any (·.covers t) = true) : Z (selRoot fin) := by
+  obtain ⟨e, he, hce⟩ := List.any_eq_true.mp hc
+  have hr : t.root = e.root := covers_root hce
+  cases fin with
+  | one q =>
+    have he' : e ∈ [q] := he
+    have : e = q := List.mem_singleton.mp he'
+    subst this
+    change Z e.root
+    rw [← hr]
+    exact hz
+  | elems b es =>
+    have hb : e.root = b.root := ho.wf e he
+    change Z b.root
+    rw [← hb, ← hr]
+    exact hz
+
+theorem matchesCapture_z {walk : Sel} {steps : List (StepR Ty)} {ts : List Place} {base : Option Place}
+    (hm : walk.matchesCapture steps ts base = true) (hts : ∀ q ∈ ts, Z q.root)
+    (hb : ∀ q, base = some q → Z q.root) : Z (selRoot walk) := by
+  cases walk with
+  | one q =>
+    simp only [Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at hm
+    exact hts q (by rw [hm.1]; exact List.mem_singleton_self q)
+  | elems b es =>
+    simp only [Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at hm
+    exact hb b hm.2.symm
+
+theorem held_ne {held : Held} {ts : List Place} (ht : held.targets = some ts) :
+    ts ≠ [] ∨ held.base ≠ none := by
+  cases held with
+  | owned v => cases ht
+  | ref p =>
+    cases ht
+    exact Or.inl (by simp)
+  | range b es => exact Or.inr (by simp [Held.base])
+
+theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} {act : ActId}
+    (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option Place}
+    (hts : ∀ q ∈ ts, Z q.root) (hb : ∀ q, base = some q → Z q.root) (hne : ts ≠ [] ∨ base ≠ none)
+    (hl : locSelects tc val s act l ts base = true) :
+    ∃ fin, concretize tc val s act l.known = some fin ∧ Z (selRoot fin) := by
+  cases l with
+  | path p =>
+    unfold locSelects at hl
+    cases hc : concretize tc val s act p with
+    | none => simp [hc] at hl
+    | some walk =>
+      rw [hc] at hl
+      exact ⟨walk, hc, matchesCapture_z hl hts hb⟩
+  | cover a t suf =>
+    unfold locSelects at hl
+    simp only [Bool.and_eq_true, List.all_eq_true] at hl
+    obtain ⟨hall, hbase⟩ := hl
+    cases hc : concretize tc val s act a with
+    | none =>
+      exfalso
+      have hnone : ∀ q, concretizesB tc val s act (.cover a t suf) q = false := by
+        intro q
+        simp [concretizesB, hc]
+      cases hbq : base with
+      | some b =>
+        rw [hbq] at hbase
+        simp only [hnone, hc] at hbase
+        simp at hbase
+      | none =>
+        rcases hne with hne | hne
+        · obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil ts hne
+          have := hall q hq
+          rw [hnone] at this
+          cases this
+        · exact hne hbq
+    | some fin =>
+      have hok := concretize_ok hf hact a hc
+      have hcov : ∀ q, concretizesB tc val s act (.cover a t suf) q = fin.places.any (·.covers q) := by
+        intro q
+        simp [concretizesB, hc]
+      refine ⟨fin, hc, ?_⟩
+      cases hbq : base with
+      | some b =>
+        rw [hbq] at hbase
+        have hzb : Z b.root := hb b hbq
+        rcases Bool.or_eq_true_iff.mp hbase with h1 | h2
+        · rw [hcov] at h1
+          exact sel_z_of_covers hok hzb h1
+        · simp only [hc] at h2
+          cases fin with
+          | one q => cases h2
+          | elems b' es' =>
+            have : b' = b := beq_iff_eq.mp h2
+            subst this
+            exact hzb
+      | none =>
+        rcases hne with hne | hne
+        · obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil ts hne
+          have h1 := hall q hq
+          rw [hcov] at h1
+          exact sel_z_of_covers hok (hts q hq) h1
+        · exact absurd hbq hne
+
+theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
+    {act : ActId} (hact : ∀ n, Z (.binding act n)) (l : Loc Ty) {ts : List Place} {base : Option Place}
+    (hts : ∀ q ∈ ts, Z q.root) (hb : ∀ q, base = some q → Z q.root) (hne : ts ≠ [] ∨ base ≠ none)
+    (hl : locHolds tc val s act l ts base = true) : locHolds tc val s' act l ts base = true := by
+  unfold locHolds at hl ⊢
+  obtain ⟨hls, hbd⟩ := Bool.and_eq_true_iff.mp hl
+  obtain ⟨fin, hc, hz⟩ := locSelects_z hf hact l hts hb hne hls
+  have hw := concretize_good hf h hact l.known hc hz
+  have hcc : concretize tc val s' act l.known = concretize tc val s act l.known := by
+    obtain ⟨mid, h1, _, h2⟩ := hw l.known.steps.length
+    rw [rplace_take_length] at h1 h2
+    rw [h1, h2]
+  have hsel : locSelects tc val s' act l ts base = locSelects tc val s act l ts base := by
+    cases l with
+    | path p =>
+      have hcp : concretize tc val s' act p = concretize tc val s act p := hcc
+      simp only [locSelects, hcp]
+    | cover a t suf =>
+      have hca : concretize tc val s' act a = concretize tc val s act a := hcc
+      have hfun : concretizesB tc val s' act (.cover a t suf) = concretizesB tc val s act (.cover a t suf) := by
+        funext q
+        simp only [concretizesB, hca]
+      simp only [locSelects, hfun, hca]
+  rw [hsel, boundedAt_same h hw]
+  exact Bool.and_eq_true_iff.mpr ⟨hls, hbd⟩
 
 end StrandLocal
 end Kernel
