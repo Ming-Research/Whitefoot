@@ -792,6 +792,31 @@ change only the call in `k` to `plain()`. Both forwarding cases then
 pass and both cases wrapping the formal in `g` still fail FN-6 on the
 self-edge. The two original acceptance checks remained red in that run.
 
+#### A nested type supplies the changed argument
+
+The `recursiveField` fixture in `proof/Fixtures/Chapter6Testing.lean`
+models the following declaration as a record. The source is a sketch.
+
+```whitefoot
+struct P<T> { item: T; rest: Box<P<Option<T>>>; }
+```
+
+[The fixture run](https://github.com/Ming-Research/Whitefoot/actions/runs/50588431494/job/156096786169)
+and [the reproduction after merging main](https://github.com/Ming-Research/Whitefoot/actions/runs/50589106087/job/156098853594)
+both rejected the self-edge. The second run reported the cycle `P → P`,
+the changed argument `Option<T>` and a repair at bytes [23, 47), the
+whole field. FN-6 selects the type supplying the argument. DIAG-1 gives
+that node's complete extent, [33, 45) for `P<Option<T>>`. The record
+gives this span at root 1, token 1, distinct from both the enclosing
+`Box` at [29, 46) and the argument at [35, 44).
+
+In the statement at `648d36cc4`, `Written` takes the site of the
+containing `Use` for every subterm. The direct branch of `DependencyIn`
+equates the origin to that site and `ReportsChange` requires the origin.
+For this field the only `Use` containing the application of `P` has
+the field's site. A report at the type's span alone therefore fails
+the completeness clause of `GraphDecides` as that statement stands.
+
 ### Name lookup and the inventory (#1058)
 
 Can the module verdicts supply the local checks, distinct identities and
