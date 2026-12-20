@@ -2754,7 +2754,7 @@ Three conclusions have different domains.
 
 | Work | Statement | Inputs and use |
 | --- | --- | --- |
-| #1556 | `ModuleLookupSources` | Proved by `moduleLookupSources` (below). Gives ordered declarations, interface-first lookup, misses, scope and inventory correspondence. |
+| #1556 | `ModuleLookupSources` | Proved by `moduleLookupSources` (below). Gives ordered declarations, interface-first lookup, misses, scope and inventory correspondence, and that a covered lookup reaches only the target and its requests. |
 | #1557 | `ModuleExpansionSources` | Uses lookups and local FN-3 checks. Gives integer constants, field elaboration, binding and member expansion, memo and cycle reports before building the inventory. |
 | #1558 | `ModuleTableSources` | Uses lookup and expansion. Gives `InventoryAgreement`, ordinary and placement table lookups and ordered layout reports with #1064's decision. |
 | #1557 | `ModuleEnvironmentSources` | Uses lookup, expansion and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields. Compare the environments at the depths used by the readers. |
@@ -2806,6 +2806,16 @@ not needed. The route has four parts.
   selected module are selected. A qualified use whose role admits no
   class of a module domain is a qualified miss in every program, so its
   coverage, which is vacuous, needs no written path.
+
+`Lookups.reached`, which #1560 reads, states that a covered lookup in a
+retained scope finds a declaration of the target or of a request, the
+modules whose nominals the restricted inventory holds. It follows from the
+requests, not from the records: `ModId.interfaceFile` gives the modules of
+two packages one interface record when one package's directory is the
+other's module directory. The found module is the scope's module or one it
+may name (`WrittenCycles.lookup_decl`), a dependency of a request is the
+target or a request, and in the bundle's own records `path_selected` and
+`name_selected` place the found module in the bound unit.
 
 The fixtures compare lookups in the restricted and source programs for a
 direct and a transitive dependency, a missing interface, an alias, a

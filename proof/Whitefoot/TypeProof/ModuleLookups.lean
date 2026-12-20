@@ -1,5 +1,8 @@
+import Whitefoot.Modules.ClosedWorld
 import Whitefoot.TypeProof.ModuleInputView
 import Whitefoot.TypeProof.ModuleResolution
+import Whitefoot.TypeProof.Names
+import Whitefoot.TypeProof.WrittenCycles
 
 /-!
 # The lookups of a module's restricted input (#1556)
@@ -970,6 +973,7 @@ restricted program reads as the source program does. -/
 structure Supply (p : Modules.Program) (m : ModId) : Prop where
   unit : ∀ n ∈ (read p m).interfaces, n ∈ p.unitModules
   plain : ∀ n ∈ (read p m).interfaces, p.isBundleModule n = false
+  near : ∀ n ∈ (read p m).interfaces, ∀ x ∈ p.deps n, x = m ∨ x ∈ (read p m).interfaces
   deps : ∀ n ∈ (read p m).interfaces, ∀ x ∈ p.deps n,
     ((read p m).program.view x.interfaceFile).decls = (p.view x.interfaceFile).decls
   aliases : ∀ f ∈ p.recordsOf m, ∀ a ∈ (p.view f).aliases, ∀ n slot,
@@ -980,22 +984,31 @@ structure Supply (p : Modules.Program) (m : ModId) : Prop where
     ∀ n, Modules.prefixModule p m f u.path.root u.path.comps.dropLast = .module n →
     p.mayName m n = true → (n == m) = false → n ∈ (read p m).interfaces
 
+/-- A dependency of a request of a module program is the module itself or
+a request. -/
+theorem plain_near {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {T : List ModId}
+    (sc : ClosedScope p m T) (hb : p.isBundleModule m = false) {n x : ModId}
+    (hn : n ∈ (read p m).interfaces) (hx : x ∈ p.deps n) : x = m ∨ x ∈ (read p m).interfaces := by
+  have hxc : x ∈ closureScope p m :=
+    closure_closed p T sc.closed (fun y hy => listed_of p (sc.listed y hy)) sc.self n (req_out hs hn).2.1 x hx
+  by_cases e : x = m
+  · exact .inl e
+  · exact .inr (req_plain hb hxc e)
+
 theorem plain_reads {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {T : List ModId}
     (sc : ClosedScope p m T) (hb : p.isBundleModule m = false) {n x : ModId}
     (hn : n ∈ (read p m).interfaces) (hx : x ∈ p.deps n) :
     ((read p m).program.view x.interfaceFile).decls = (p.view x.interfaceFile).decls := by
-  have hxc : x ∈ closureScope p m :=
-    closure_closed p T sc.closed (fun y hy => listed_of p (sc.listed y hy)) sc.self n (req_out hs hn).2.1 x hx
-  by_cases e : x = m
+  rcases plain_near hs sc hb hn hx with e | h
   · subst e
     exact self_decls hs (sc.registered _ sc.self)
-  · rw [view_read hs (.inr ⟨x, req_plain hb hxc e, rfl⟩)]
+  · rw [view_read hs (.inr ⟨x, h, rfl⟩)]
 
-theorem bundle_reads {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {files : List FileId}
+/-- A dependency of a request of a bundle is a request. -/
+theorem bundle_req {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {files : List FileId}
     (hmain : p.main = .bundle files) (he : m = ⟨p.ownRoot, []⟩)
     (hz : ∃ z, Modules.stdFormation p (stdList p (bundleSeeds p (p.recordsOf m))) = .ok z)
-    {n x : ModId} (hn : n ∈ (read p m).interfaces) (hx : x ∈ p.deps n) :
-    ((read p m).program.view x.interfaceFile).decls = (p.view x.interfaceFile).decls := by
+    {n x : ModId} (hn : n ∈ (read p m).interfaces) (hx : x ∈ p.deps n) : x ∈ (read p m).interfaces := by
   have hbm : p.isBundleModule m = true := by
     subst he
     simp [Modules.Program.isBundleModule, hmain]
@@ -1010,7 +1023,7 @@ theorem bundle_reads {p : Modules.Program} (hs : SourceFormat p) {m : ModId} {fi
     simp only [Modules.Program.deps, hbm, ↓reduceIte, Modules.Program.registered, hmain, ne, Bool.false_eq_true]
     exact List.mem_map.mpr ⟨x.path, hlx,
       (congrArg (fun d => (⟨d, x.path⟩ : ModId)) hpx).symm⟩
-  rw [view_read hs (.inr ⟨x, req_bundle hs hbm hxS (deps_reach p hdm) hne, rfl⟩)]
+  exact req_bundle hs hbm hxS (deps_reach p hdm) hne
 
 theorem supply {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) : Supply p m := by
   cases hb : p.isBundleModule m
@@ -1020,11 +1033,13 @@ theorem supply {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (hm : m �
     have named : ∀ n, p.mayName m n = true → (n == m) = false → n ∈ (read p m).interfaces :=
       fun n hmay hne => req_plain hb (deps_reach p (dep_of hmay hne)) (beq_eq_false_iff_ne.mp hne)
     exact ⟨fun n hn => sc.unit n (sound n hn), fun n hn => sc.plain n (sound n hn),
+      fun n hn x hx => plain_near hs sc hb hn hx,
       fun n hn x hx => plain_reads hs sc hb hn hx,
       fun _ _ _ _ n _ _ hmay hne => named n hmay hne,
       fun _ _ _ _ _ _ n _ hmay hne => named n hmay hne⟩
   · obtain ⟨he, ⟨files, hmain⟩, hz, hunit⟩ := bundle_of hm hb
-    refine ⟨fun n hn => ?_, fun n hn => ?_, fun n hn x hx => bundle_reads hs hmain he hz hn hx, ?_, ?_⟩
+    refine ⟨fun n hn => ?_, fun n hn => ?_, fun n hn x hx => .inr (bundle_req hs hmain he hz hn hx),
+      fun n hn x hx => by rw [view_read hs (.inr ⟨x, bundle_req hs hmain he hz hn hx, rfl⟩)], ?_, ?_⟩
     · rw [hunit]
       exact List.mem_cons_of_mem _ ((req_out hs hn).2.2 hb)
     · exact std_plain hmain (std_listed ((req_out hs hn).2.2 hb)).1
@@ -1034,6 +1049,60 @@ theorem supply {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (hm : m �
     · intro f hf u hu hr hq n hx hmay hne
       exact req_bundle hs hb (bundle_named hmain he hf (ref_module (covered_ref hu hr hq) hx) hmay hne)
         (deps_reach p (dep_of hmay hne)) (beq_eq_false_iff_ne.mp hne)
+
+/-! ## Where a covered lookup finds a declaration -/
+
+/-- In a record of the bundle's own module, a covered lookup finds a
+declaration of the bound unit: the record's alias or written path names
+its module. -/
+theorem bundle_found {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
+    {v : BoundUnit} (hu : boundUnit p = .ok v) (hm : m ∈ v.modules) {f : FileId}
+    (hf : f ∈ p.recordsOf m) {d : DeclView} {u : NameUse}
+    (hcov : SourceRecord.roleCovered f (p.view f) u = true) {k : ModId} {name : String}
+    {d' : DeclView} {c : DeclClass}
+    (hl : lookup (NameScope.of pr l3 p m f d) u = .ok (.target (.decl (.decl k name) d') c)) :
+    k ∈ v.modules := by
+  have hr := lookupExtendsResolve (NameScope.of pr l3 p m f d) u _ _ hl
+  split at hr
+  · obtain ⟨md, _, hp⟩ := hr
+    have hq : u.path.root = .here ∨ u.path ∈ (p.view f).references := by
+      by_cases hroot : u.path.root = .here
+      · exact .inl hroot
+      · refine .inr (covered_ref hcov hroot fun hnil => ?_)
+        rw [vacuous _ u hroot hnil] at hl
+        cases hl
+    exact Modules.path_selected hu hm hf hq hp
+  · rcases hr with ⟨md, _, hn⟩ | ⟨_, e⟩
+    · exact Modules.name_selected hu hm hf hn
+    · cases e
+
+/-- A covered lookup in a retained scope finds a declaration of the module
+or of a request. Its module is the scope's module or one the scope's
+module may name, so the closure facts above place it. -/
+theorem found_reached {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m) :
+    ∀ n f d, retained p m n f d → ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
+      ∀ k name d' c, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) →
+      k = m ∨ k ∈ (read p m).interfaces := by
+  intro n f d hret u hcov k name d' c hl
+  have hmay : p.mayName n k = true := WrittenCycles.lookup_decl lookupExtendsResolve hl
+  by_cases hk : k = n
+  · rcases hret with ⟨he, _⟩ | ⟨hn, _⟩
+    · exact .inl (hk.trans he)
+    · exact .inr (hk ▸ hn)
+  · have hd : k ∈ p.deps n := dep_of hmay (beq_eq_false_iff_ne.mpr hk)
+    rcases hret with ⟨he, hfd⟩ | ⟨hn, _⟩
+    · rw [he] at hd hk hl
+      right
+      cases hb : p.isBundleModule m
+      · exact req_plain hb (deps_reach p hd) hk
+      · obtain ⟨v, hu, hv⟩ := unit_ok hm
+        obtain ⟨_, _, _, hunit⟩ := bundle_of hm hb
+        have hkv : k ∈ v.modules :=
+          bundle_found hu (by rw [← hv]; exact hm) (mem_moduleDecls hfd).1 hcov hl
+        rw [← hv, hunit] at hkv
+        exact req_bundle hs hb ((List.mem_cons.mp hkv).resolve_left hk) (deps_reach p hd) hk
+    · exact sp.near n hn k hd
 
 /-! ## The lookups -/
 
@@ -1048,7 +1117,7 @@ theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u :
       (read p m).program.view n.interfaceFile = p.view n.interfaceFile :=
     fun n hn => view_read hs (.inr ⟨n, hn, rfl⟩)
   refine ⟨fun n hn => ⟨(req_out hs hn).2.1, sp.unit n hn⟩, fun f hf => ?_, fun n hn => ⟨?_, ?_⟩,
-    g.moduleDeclsEq ownV, ?_, ?_⟩
+    g.moduleDeclsEq ownV, ?_, ?_, found_reached hs hm sp⟩
   · rw [lookup_read (.inl hf), hit_eq hs]
   · rw [lookup_read (.inr ⟨n, hn, rfl⟩), hit_eq hs]
   · exact iface_declsEq g (sp.plain n hn) (foreign n hn)
