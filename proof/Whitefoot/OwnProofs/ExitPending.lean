@@ -335,11 +335,11 @@ private theorem DueBinding.concrete {f : Frame P} {u : Store} {q : Place}
   obtain ⟨dead, misses⟩ := safe fn j b a pt body state
   refine ⟨dead, ?_⟩
   intro g hg valid
-  obtain ⟨ne, away⟩ := misses g hg valid
+  obtain ⟨ne, away, awayKeys⟩ := misses g hg valid
   refine ⟨ne, ?_⟩
   intro held ts hv ht
   rw [eq]
-  exact (tracked fn j b a pt body state).away hg valid away hv ht
+  exact (tracked fn j b a pt body state).away hg valid away awayKeys hv ht
 
 theorem pendingOfAligned
     (frames : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty)

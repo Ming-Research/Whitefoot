@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.Joins
+import Whitefoot.OwnProofs.LiveSelectors
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.RowEstablished
@@ -12,7 +13,8 @@ import Whitefoot.OwnProofs.StackOrder
 
 For a scope end or a release of a binding, only the name of the local
 root matters. The analysis can shorten paths at a join and change target
-identities at a loop head. Both operations retain this name.
+identities at a loop head. Both operations retain this name, of a target
+and of a key set a reference depends on [PRE-1].
 -/
 
 namespace Kernel.ExitHistory
@@ -25,15 +27,18 @@ variable {C P Ty : Type} {act : ActId} {a o : AState Ty} {u v : Store}
 def Selects (ts : List Place) (base : Option Place) (r : Root) : Prop :=
   (∃ q ∈ ts, q.root = r) ∨ ∃ q, base = some q ∧ q.root = r
 
+/-- The reference held at `name` selects a place of binding `x`, or
+depends on a key set there [PRE-1]. -/
 def Points (store : Store) (act : ActId) (name x : String) : Prop :=
   ∃ held ts, store.root? (.binding act name) = some held ∧ held.targets = some ts ∧
-    Selects ts held.base (.binding act x)
+    (Selects ts held.base (.binding act x) ∨ ∃ q ∈ held.selectors, q.root = .binding act x)
 
-/-- Every local root a valid reference actually selects is among the
-possible targets the analysis retains for that holder. -/
+/-- Every local root a valid reference actually selects or depends on is
+among the possible targets or key sets the analysis retains for that holder. -/
 def Tracks (store : Store) (act : ActId) (a : AState Ty) : Prop :=
   ∀ h ∈ a.holders, h.invalid = none → ∀ x, Points store act h.name x →
-    Joins.Has (fun l => l.root = .binding x) h.targets
+    Joins.Has (fun l => l.root = .binding x) h.targets ∨
+      Joins.HasSet (fun l => l.root = .binding x) h.dependencies
 
 def Aligned [DecidableEq Ty] (R : Realized C P Ty) (store : Store) (f : Frame P) : Prop :=
   atFrame R f fun _ a => Tracks store f.act a
@@ -44,16 +49,20 @@ theorem Tracks.keep (h : Tracks u act a)
 
 theorem Tracks.away (h : Tracks u act a) {g : Holder Ty} (hg : g ∈ a.holders)
     (valid : g.invalid = none) {x : String} (miss : ∀ l ∈ g.targets, l.root ≠ .binding x)
+    (missKeys : ∀ d ∈ g.dependencies, d.selector.root ≠ .binding x)
     {held : Held} {ts : List Place} (hv : u.root? (.binding act g.name) = some held)
     (ht : held.targets = some ts) : rootsOf ts held.support (· ≠ .binding act x) := by
-  have no : ¬ Selects ts held.base (.binding act x) := by
+  have no : ¬ (Selects ts held.base (.binding act x) ∨
+      ∃ q ∈ held.selectors, q.root = .binding act x) := by
     intro sel
-    obtain ⟨l, hl, eq⟩ := h g hg valid x ⟨held, ts, hv, ht, sel⟩
-    exact miss l hl eq
-  refine ⟨fun q hq eq => no (.inl ⟨q, hq, eq⟩), fun q hq eq => ?_⟩
-  rcases List.mem_append.mp hq with hb | hk
-  · exact no (.inr ⟨q, by simpa [Held.support] using hb, eq⟩)
-  · sorry
+    rcases h g hg valid x ⟨held, ts, hv, ht, sel⟩ with ⟨l, hl, eq⟩ | ⟨d, hd, eq⟩
+    · exact miss l hl eq
+    · exact missKeys d hd eq
+  refine ⟨fun q hq eq => no (Or.inl (Or.inl ⟨q, hq, eq⟩)), fun q hq eq => ?_⟩
+  have hq' : q ∈ held.base.toList ++ held.selectors := hq
+  rcases List.mem_append.mp hq' with hb | hk
+  · exact no (Or.inl (Or.inr ⟨q, by simpa using hb, eq⟩))
+  · exact no (Or.inr ⟨q, hk, eq⟩)
 
 /-! ## The root selected at formation -/
 
@@ -89,6 +98,29 @@ private theorem selected_root {r : SRoot} {q : Place} (outside : passedRefsOutsi
         intro x eq
         simp [outsideAct, elems.1, eq] at out
 
+/-- A key set a parameter brings in lies outside this activation, as each
+entry copy's support does. -/
+private theorem inherited_apart {q : Place} {r : SRoot} {x : String}
+    (outside : passedRefsOutside u act = true) (inh : inheritedSelector u act q r = true) :
+    q.root ≠ .binding act x := by
+  cases r with
+  | refParam y =>
+    cases get : u.root? (.binding act (entryName y)) with
+    | none => simp [inheritedSelector, get] at inh
+    | some held =>
+      simp only [inheritedSelector, get, Option.any] at inh
+      have hq : q ∈ held.selectors := List.contains_iff_mem.mp inh
+      have h : passedOutside act (.binding act (entryName y), held) = true :=
+        List.all_eq_true.mp outside _ (ov_root?_mem get)
+      have hne : (act != act) = false := by simp
+      simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
+        Bool.false_or, Bool.and_eq_true] at h
+      have out : outsideAct act q = true :=
+        List.all_eq_true.mp h.2 q (by simp [Held.support, RefSupport.places, hq])
+      intro eq
+      simp [outsideAct, eq] at out
+  | _ => simp [inheritedSelector] at inh
+
 variable [DecidableEq Ty]
 
 /-- Following a reference parameter never supplies a local root, including
@@ -115,6 +147,22 @@ private theorem binding_source {l : Loc Ty} {tc : TypeCells Ty} {val : Valuation
   case constant => simp [RootOK] at ok
   case state => simp [RootOK] at ok
 
+/-- A key set a dependency location selects in a binding of this
+activation lies under that location's root. -/
+private theorem selector_source {l : Loc Ty} {tc : TypeCells Ty} {val : Valuation} {x : String}
+    {q : Place} (outside : passedRefsOutside u act = true)
+    (direct : argLocHolds tc val (formationStore u v act l.known.root) act l [q] none = true)
+    (root : q.root = .binding act x) : l.root = .binding x := by
+  have parts := direct
+  simp only [argLocHolds, Bool.and_eq_true] at parts
+  obtain ⟨⟨plain, _⟩, holds⟩ := parts
+  have resolved : Joins.Resolved l := by
+    intro s hs he
+    subst s
+    simp [RPlace.hasDeref] at plain
+    exact plain hs
+  exact binding_source outside resolved holds (Or.inl ⟨q, List.mem_singleton_self q, root⟩)
+
 end
 
 variable [DecidableEq Ty]
@@ -126,28 +174,42 @@ theorem Tracks.transfer {k : Nat} {rb : List String} (h : Tracks u act o)
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
   rw [Holder.atHeader_name] at eq
   rw [Holder.atHeader_invalid] at good
-  obtain ⟨l, hl, root⟩ := h z hz good x (eq.symm ▸ p)
-  apply keeps.1
-  · intro loc path same prefixRoot _
+  have stable : ∀ t : Nat × String, Joins.StableAt t (fun l : Loc Ty => l.root = .binding x) := by
+    intro t loc path same prefixRoot _
     exact prefixRoot.trans ((Joins.known_root loc).trans same)
-  · unfold Holder.atHeader
+  rcases h z hz good x (eq.symm ▸ p) with ⟨l, hl, root⟩ | ⟨d, hd, root⟩
+  · left
+    apply keeps.1 (stable _)
+    unfold Holder.atHeader
     split
     · exact ⟨_, List.mem_eraseDups.mpr (List.mem_map.mpr ⟨l, hl, rfl⟩),
         (Joins.root_atHeader _ _ l).trans root⟩
     · exact ⟨l, hl, root⟩
+  · right
+    apply keeps.2 (stable _)
+    unfold Holder.atHeader
+    split
+    · exact ⟨_, List.mem_eraseDups.mpr (List.mem_map.mpr ⟨d, hd, rfl⟩),
+        (Joins.root_atHeader _ _ d.selector).trans root⟩
+    · exact ⟨d, hd, root⟩
 
 private theorem misses_scope (c : Ctx Ty) (a : AState Ty) (scopes : List (List String))
     {x : String} (hx : x ∈ scopes.flatten) {g : Holder Ty}
     (hg : g ∈ (evStep c a (.scopeExit scopes)).1.holders) (valid : g.invalid = none) :
-    g.name ≠ x ∧ ∀ l ∈ g.targets, l.root ≠ .binding x := by
+    g.name ≠ x ∧ (∀ l ∈ g.targets, l.root ≠ .binding x) ∧
+      ∀ d ∈ g.dependencies, d.selector.root ≠ .binding x := by
   simp only [evStep, AState.exit, List.mem_filter] at hg
   obtain ⟨_, no⟩ := LiveTargets.mem_invalidate hg.1 valid
-  constructor
+  obtain ⟨_, keys⟩ := LiveSelectors.mem_invalidate_selectors hg.1 valid
+  refine ⟨?_, ?_, ?_⟩
   · intro eq
     have miss := hg.2
     simp [eq, hx] at miss
   · intro l hl eq
     have miss := List.any_eq_false.mp (no l hl) x hx
+    simp [staticRel, eq] at miss
+  · intro d hd eq
+    have miss := List.any_eq_false.mp (keys d hd) x hx
     simp [staticRel, eq] at miss
 
 variable {ts : List Place} {base : Option Place}
@@ -169,7 +231,9 @@ private theorem Accurate.event {s : CaptureState Ty} (h : Accurate s) (c : Ctx T
   refine ⟨good, ?_⟩
   intro g hg valid b found
   let captureOf := fun x => (⟨x, ((a.holders.find? (·.name == x)).map (·.targets)).getD [],
-    captureSelection c val act s (if e.boundRefs.isEmpty then none else before s.accesses) e x⟩ : RefCapture Ty)
+    captureSelection c val act s (if e.boundRefs.isEmpty then none else before s.accesses) e x,
+    captureSelectors c val act s (if e.boundRefs.isEmpty then none else before s.accesses) e x⟩ :
+      RefCapture Ty)
   let batch := (e.boundRefs.map captureOf).reverse
   change (batch ++ s.rev).find? (·.name == g.name) = some b at found
   cases hit : batch.find? (·.name == g.name) with
@@ -198,7 +262,8 @@ private theorem last_held {tc : TypeCells Ty} {val : Valuation} {name : String}
     (all : boundRefsHeld tc val u act v bs = true)
     (last : bs.reverse.find? (·.name == name) = some b)
     (get : v.root? (.binding act name) = some held) (ht : held.targets = some ts) :
-    ∃ now, ∃ l ∈ b.targets, locHolds tc val (formationStore u now act l.known.root) act l ts held.base = true := by
+    ∃ now sel reads, b.formed = some (now, sel, reads) ∧
+      ∃ l ∈ b.targets, locHolds tc val (formationStore u now act l.known.root) act l ts held.base = true := by
   induction bs with
   | nil => cases last
   | cons y ys ih =>
@@ -224,14 +289,47 @@ private theorem last_held {tc : TypeCells Ty} {val : Valuation} {name : String}
       | some data =>
         obtain ⟨now, sel, reads⟩ := data
         simp only [form, eq, miss, Bool.false_or, get, ht, Option.any, Bool.and_eq_true] at checked
-        exact ⟨now, List.any_eq_true.mp checked.2⟩
+        exact ⟨now, sel, reads, form, List.any_eq_true.mp checked.2.2⟩
+
+/-- The last binding of a name holds key sets its holder records. -/
+private theorem last_covered {tc : TypeCells Ty} {val : Valuation} {name : String}
+    {out : AState Ty} {bs : List (RefCapture Ty)} {b : RefCapture Ty} {held : Held} {g : Holder Ty}
+    {now : Store} {sel : Sel} {reads : List (Nat × Place)}
+    (all : boundSelectorsCovered tc val u v act out bs = true)
+    (last : bs.reverse.find? (·.name == name) = some b)
+    (form : b.formed = some (now, sel, reads))
+    (get : v.root? (.binding act name) = some held)
+    (hg : out.holders.find? (·.name == name) = some g) :
+    heldSelectorsCovered tc val u now act g held.selectors = true := by
+  induction bs with
+  | nil => cases last
+  | cons y ys ih =>
+    simp only [boundSelectorsCovered, Bool.and_eq_true] at all
+    cases hit : ys.reverse.find? (·.name == name) with
+    | some z =>
+      have same : z = b := by simpa [List.reverse_cons, List.find?_append, hit] using last
+      exact ih all.2 (same ▸ hit)
+    | none =>
+      have eq : b.name = name := by simpa using List.find?_some last
+      have only : y = b := by
+        by_cases he : y.name = name
+        · simpa [List.reverse_cons, List.find?_append, hit, he] using last
+        · simp [List.reverse_cons, List.find?_append, hit, he] at last
+      subst y
+      have miss : ys.any (·.name == name) = false := by
+        apply List.any_eq_false.mpr
+        intro z hz
+        simpa using List.find?_eq_none.mp hit z (List.mem_reverse.mpr hz)
+      have checked := all.1
+      simpa only [form, eq, miss, Bool.false_or, get, hg] using checked
 
 variable [Code C P]
 
 private theorem from_capture (d : RowRun C P Ty) {g : Holder Ty} (hg : g ∈ d.output.holders)
     (valid : g.invalid = none) (written : g.name ∈ d.node.evs.flatMap Ev.boundRefs)
     {x : String} (points : Points d.store d.f.act g.name x) :
-    Joins.Has (fun l => l.root = .binding x) g.targets := by
+    Joins.Has (fun l => l.root = .binding x) g.targets ∨
+      Joins.HasSet (fun l => l.root = .binding x) g.dependencies := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have lt := (List.getElem?_eq_some_iff.mp d.atNode).1
   have start := (pass.goodAt lt).1
@@ -267,10 +365,26 @@ private theorem from_capture (d : RowRun C P Ty) {g : Holder Ty} (hg : g ∈ d.o
   have targets := good.2 g mem valid b (by simpa only [bs, nodeCaptures, List.reverse_reverse,
     RowRun.captures] using last)
   obtain ⟨held, ts, get, ht, sel⟩ := points
-  obtain ⟨now, l, hl, holds⟩ := last_held (stepLeaves_parts d.stepChecks.2).2.1 last get ht
-  rw [targets] at hl
-  exact ⟨l, hl, binding_source (StackOrder.passedOutsideAt d.reached d.f.act)
-    (good.1.holders.paths g mem l hl).known holds sel⟩
+  obtain ⟨now, _, _, form, l, hl, holds⟩ :=
+    last_held (stepLeaves_parts d.stepChecks.2).2.1 last get ht
+  have outside := StackOrder.passedOutsideAt d.reached d.f.act
+  rcases sel with sel | ⟨q, hq, root⟩
+  · left
+    rw [targets] at hl
+    exact ⟨l, hl, binding_source outside (good.1.holders.paths g mem l hl).known holds sel⟩
+  · right
+    have lookup : (capturesThrough d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input
+        d.node.evs).input.holders.find? (·.name == g.name) = some g := good.1.holders.lookup mem
+    have covered := last_covered (stepLeaves_selectors d.stepChecks.2) last form get lookup
+    unfold heldSelectorsCovered at covered
+    have one := List.all_eq_true.mp covered q hq
+    rcases Bool.or_eq_true_iff.mp one with viaTarget | viaDep
+    · obtain ⟨_, _, inh⟩ := List.any_eq_true.mp viaTarget
+      exact (inherited_apart outside inh root).elim
+    · obtain ⟨dep, hdep, found⟩ := List.any_eq_true.mp viaDep
+      rcases Bool.or_eq_true_iff.mp found with inh | direct
+      · exact (inherited_apart outside inh root).elim
+      · exact ⟨dep, hdep, selector_source outside direct root⟩
 
 /-! ## Selections that were already in the store -/
 
@@ -281,6 +395,27 @@ theorem Selects.not_outside {x : String} (sel : Selects ts base (.binding act x)
   · have hit := List.all_eq_true.mp places q hq
     simp [outsideAct, eq] at hit
   · simp [hq, outsideAct, eq] at bottom
+
+omit [Code C P] [DecidableEq Ty] in
+/-- A reference whose targets and support lie outside an activation neither
+selects nor depends on a binding of it. -/
+theorem Points.not_outside {x : String} {held : Held}
+    (sel : Selects ts held.base (.binding act x) ∨ ∃ q ∈ held.selectors, q.root = .binding act x)
+    (places : ts.all (outsideAct act) = true)
+    (support : held.support.places.all (outsideAct act) = true) : False := by
+  have mem : ∀ q, q ∈ held.base.toList ∨ q ∈ held.selectors → q ∈ held.support.places := by
+    intro q hq
+    exact List.mem_append.mpr hq
+  rcases sel with sel | ⟨q, hq, root⟩
+  · have bottom : held.base.all (outsideAct act) = true := by
+      cases hb : held.base with
+      | none => rfl
+      | some q =>
+        have hit := List.all_eq_true.mp support q (mem q (.inl (by simp [hb])))
+        simpa using hit
+    exact sel.not_outside places bottom
+  · have hit := List.all_eq_true.mp support q (mem q (.inr hq))
+    simp [outsideAct, root] at hit
 
 /-- Only a source binder can introduce a reference to a local binding.
 A prepared argument selects outside this activation. An atomic reference
@@ -309,11 +444,14 @@ theorem inherited (d : RowRun C P Ty) {a : ActId} {name : String}
   · exact ih x ⟨held, ts, prior, ht, sel⟩
   rcases d.source_records.2 w _ _ _ record with tr | atomic |
       ⟨pre, e, post, i, y, split, binder, eq, _⟩
-  · obtain ⟨_, _, _, eq, _, outside, bottom, _⟩ :=
+  · obtain ⟨_, _, _, eq, _, outside, bottom, keys, _⟩ :=
       RowPrefixReferencesProof.tail_record d (StackOrder.passedOutsideAt d.reached d.f.act) tr
     have same := (Root.binding.inj eq).1
     subst a
-    exact (sel.not_outside outside bottom).elim
+    rcases sel with sel | ⟨q, hq, root⟩
+    · exact (sel.not_outside outside bottom).elim
+    · have hit := List.all_eq_true.mp keys q hq
+      simp [outsideAct, root] at hit
   · obtain ⟨y, p, guards, last, eq⟩ := atomicBindMatches_root atomic
     obtain ⟨ea, en⟩ := Root.binding.inj eq
     subst y
@@ -346,7 +484,7 @@ theorem run_tracks (d : RowRun C P Ty) (input : Tracks d.m.store d.f.act d.input
       rw [state] at get
       cases get
       cases ht
-      simp [Selects, Held.base] at sel
+      simp [Selects, Held.base, Held.selectors] at sel
     all_goals simp at atomic
   · rw [d.output_after] at hg
     have before := EntryHolder.earlier_of_unbound d.context d.node.evs write valid hg
@@ -358,7 +496,8 @@ theorem scope_names (d : RowRun C P Ty) {ends : List Root}
     {rs : List (Place × (Owned → List ObjId))} {n : P}
     (exit : d.ctl = .scopeExit ends rs n) {g : Holder Ty} (hg : g ∈ d.output.holders)
     (valid : g.invalid = none) {r : Root} (hr : r ∈ ends) :
-    ∃ x, r = .binding d.f.act x ∧ g.name ≠ x ∧ ∀ l ∈ g.targets, l.root ≠ .binding x := by
+    ∃ x, r = .binding d.f.act x ∧ g.name ≠ x ∧ (∀ l ∈ g.targets, l.root ≠ .binding x) ∧
+      ∀ dep ∈ g.dependencies, dep.selector.root ≠ .binding x := by
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true, exit] at acts
   have control := acts.2

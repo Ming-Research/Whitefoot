@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.DistinctReleases
 import Whitefoot.OwnProofs.ExitFacts
+import Whitefoot.OwnProofs.LiveSelectors
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.ReleaseOwners
@@ -20,7 +21,8 @@ open ExitFacts ReleaseOwners
 variable {C P Ty : Type} {b : Body Ty} {a : AState Ty}
 
 /-- A local release can affect neither a surviving holder nor any of its
-possible local targets. A release below the root leaves the root due. -/
+possible local targets or key sets. A release below the root leaves the root
+due. -/
 def DueBinding [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
     (p : Place) (tail : List Pending) : Prop :=
   ∃ x, p.root = .binding f.act x ∧
@@ -28,7 +30,7 @@ def DueBinding [DecidableEq Ty] (R : Realized C P Ty) (f : Frame P)
     (p.path ≠ [] → ∃ q ∈ pendingPlaces tail, q.root = p.root) ∧
     atFrame R f fun _ a =>
       x ∉ a.live ∧ ∀ h ∈ a.holders, h.invalid = none → h.name ≠ x ∧
-        ∀ l ∈ h.targets, l.root ≠ .binding x
+        (∀ l ∈ h.targets, l.root ≠ .binding x) ∧ ∀ d ∈ h.dependencies, d.selector.root ≠ .binding x
 
 /-- The pending work of one strand, with the remaining queue attached
 to each entry. Other strands' work never enters this queue. -/
@@ -163,7 +165,7 @@ private theorem disjoint {fn j k : Nat} {node : Node Ty} {o : AState Ty} {x : St
     (edge : k ∈ node.succ ∨ node.back = some k)
     (ha : R.stateAt fn k = some a) (hx : Eligible b o x) :
     x ∉ a.live ∧ ∀ h ∈ a.holders, h.invalid = none → h.name ≠ x ∧
-      ∀ l ∈ h.targets, l.root ≠ .binding x := by
+      (∀ l ∈ h.targets, l.root ≠ .binding x) ∧ ∀ d ∈ h.dependencies, d.selector.root ≠ .binding x := by
   obtain ⟨acc, form, _, typed, _, _, _, _, names, _⟩ := reach.1
   have source := ExitPlaces.sourceNames names (List.mem_of_getElem? hb)
   have ins := Realized.ins_of_stateAt hb ha
@@ -200,8 +202,9 @@ private theorem disjoint {fn j k : Nat} {node : Node Ty} {o : AState Ty} {x : St
       simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at formed
       exact ⟨formed.1.2 e he, formed.1.1.1.1.1.2 e he, et.1⟩
     have live := (LiveTargets.pass_live pass form hb nodes k lt).1
-    rw [Option.some.inj (Option.some.inj ((pass.atNode lt).before.symm.trans ins))] at live
-    exact fun l hl eq => dead (live h hm hv l hl x eq)
+    have keys := (LiveSelectors.pass_selectors_live pass form hb nodes k lt).1
+    rw [Option.some.inj (Option.some.inj ((pass.atNode lt).before.symm.trans ins))] at live keys
+    exact ⟨fun l hl eq => dead (live h hm hv l hl x eq), fun d hd eq => dead (keys h hm hv d hd x eq)⟩
 
 private theorem drop_queued (i : Nat) (rs : Releases) :
     (queued rs).drop i = queued (rs.drop i) := by

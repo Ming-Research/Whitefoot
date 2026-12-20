@@ -375,6 +375,7 @@ import Whitefoot.OwnProofs.ExitLanding
 import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.LiveTargets
+import Whitefoot.OwnProofs.LiveSelectors
 import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.ReleaseWork
 import Whitefoot.OwnProofs.RowOwners

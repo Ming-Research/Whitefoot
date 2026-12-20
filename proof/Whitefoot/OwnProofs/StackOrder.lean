@@ -427,6 +427,7 @@ private theorem argSelectors_keys {entry now : Store} (hc : Closed a entry) (hk 
   · exact inherited_keys hk ha inherited
   · exact (tail_targets hc ha direct).1 q List.mem_cons_self
 
+omit [DecidableEq Ty] in
 /-- The key sets a path inherits come from an earlier capture of the row or
 from a binding of the activation. -/
 private theorem pathSelectors_keys {st : Store} {act : ActId} {prior : String → Option (List Place)}
@@ -603,7 +604,7 @@ private theorem captureSelectors_keys {c : Ctx Ty} {act : ActId} {s0 : CaptureSt
     simp [captureSelectors] at hq
   | some now =>
     obtain ⟨cl, kc⟩ := closed now rfl
-    have inh := pathSelectors_keys (st := now) (act := act) kc ha prior
+    have inh := pathSelectors_keys (Ty := Ty) (st := now) (act := act) kc ha prior
     cases hp : e.formedPlace c x with
     | none =>
       intro q hq
@@ -1954,8 +1955,12 @@ theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   cases ctl : d.ctl <;> rw [ctl] at pushed <;> try exact True.intro
   case call =>
     intro z hz ts ht
-    have out := ((selected_iff (a := d.f.act) ht).mp (pushed.1 z hz).1).outside orig.symm lt
-    exact ⟨out.1, places_outside (support := z.2.support) out.2 ((pushed.1 z hz).2.outside orig.symm lt)⟩
+    have out : ts.all (outsideAct (d.f.origin, (d.m.counts d.f.origin).acts)) = true ∧
+        z.2.base.all (outsideAct (d.f.origin, (d.m.counts d.f.origin).acts)) = true :=
+      ((selected_iff (a := d.f.act) ht).mp (pushed.1 z hz).1).outside orig.symm lt
+    have keys : z.2.selectors.all (outsideAct (d.f.origin, (d.m.counts d.f.origin).acts)) = true :=
+      (pushed.1 z hz).2.outside orig.symm lt
+    exact ⟨out.1, places_outside (support := z.2.support) out.2 keys⟩
   case start =>
     intro a z hz ts ht
     rw [pushed z hz] at ht

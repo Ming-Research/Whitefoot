@@ -617,8 +617,21 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
       (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true := by
   unfold stepLeaves at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h.1
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, _⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h.1
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+
+/-- The key sets each name the node binds holds are those its holder after
+the node records. -/
+theorem stepLeaves_selectors {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
+    {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    {before : Nat → Option Store}
+    (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :
+    boundSelectorsCovered c.tc val st store act (capturesThrough c val act before st0 node.evs).input
+      (nodeCaptures c val act before st0 node.evs) = true := by
+  unfold stepLeaves at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, covered⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := h.1
+  exact covered
 
 /-- A record an atomic statement's begin accounts for writes the statement's
 binding of the step's activation, at a node whose last event begins it. -/

@@ -118,11 +118,11 @@ private theorem rowRecords (d : RowRun C P Ty) {ends : List Root}
   refine ⟨recordedAfter d.reached d.running d.result _ _ _ hv ht, ?_⟩
   constructor
   · intro q hq mem
-    obtain ⟨x, eq, _, miss⟩ := scope_names d exit hg valid mem
-    exact (tracks.away hg valid miss hv ht).1 q hq eq
+    obtain ⟨x, eq, _, miss, missKeys⟩ := scope_names d exit hg valid mem
+    exact (tracks.away hg valid miss missKeys hv ht).1 q hq eq
   · intro q hq mem
-    obtain ⟨x, eq, _, miss⟩ := scope_names d exit hg valid mem
-    exact (tracks.away hg valid miss hv ht).2 q hq eq
+    obtain ⟨x, eq, _, miss, missKeys⟩ := scope_names d exit hg valid mem
+    exact (tracks.away hg valid miss missKeys hv ht).2 q hq eq
 
 theorem scopeOfTracks
     (rows : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowRun C P Ty),

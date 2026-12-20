@@ -902,12 +902,15 @@ def namesDeadLocal (live : List String) (ls : List (Loc Ty)) : Bool :=
     | _ => false
 
 -- spec REF-1 4c5acd2ba36e1d9a
+-- spec PRE-1 ceeb7ea59a9e33a2
 /-- The description on entry to loop head `h` of each reference variable in
 scope on its entering edges: what the entering edges deliver in this round,
 the seed, joined with what the header's backedges added in the rounds before,
 `summary`'s, each location a contribution (`contribute`); it is valid where
 the entering edges hold it valid, no backedge ended it, and the summary names
-no local binding the head does not hold live (`live`) [REF-1]. The entering
+no local binding the head does not hold live (`live`) [REF-1]. A reference to
+a key set rooted there would not be valid at the head either, so the summary
+also depends on no such set [PRE-1]. The entering
 description is read anew in every round, so what an earlier or an enclosing
 loop's summary changes of it reaches the header [REF-1], and a location a
 round before delivered that the entering edges no longer deliver is not
@@ -927,6 +930,8 @@ def enterHolders (h : Nat) (live : List String) (enter : List (Holder Ty)) (summ
                    | none =>
                      if namesDeadLocal live g.targets then
                        some "its loop header summary names a binding not live at the header"
+                     else if namesDeadLocal live (g.dependencies.map (·.selector)) then
+                       some "its loop header summary depends on a key set not live at the header"
                      else none }
     | none => e
 

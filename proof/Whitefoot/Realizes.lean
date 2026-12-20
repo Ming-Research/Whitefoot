@@ -2244,6 +2244,30 @@ def boundRefsHeld (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActI
          | none => false) &&
     boundRefsHeld tc val st act store bs
 
+/-- Each key set a holder's reference depends on is one a parameter brings
+in, or lies at one of the holder's dependency locations, judged as its
+targets are in the snapshot of its formation [REF-1, PRE-1]. -/
+def heldSelectorsCovered (tc : TypeCells Ty) (val : Valuation) (st now : Store) (act : ActId)
+    (h : Holder Ty) (selectors : List Place) : Bool :=
+  selectors.all fun q =>
+    h.targets.any (fun l => inheritedSelector st act q l.root) ||
+    h.dependencies.any fun d =>
+      inheritedSelector st act q d.selector.root ||
+      argLocHolds tc val (formationStore st now act d.selector.known.root) act d.selector [q] none
+
+/-- The key sets the last binding of each name holds are those the
+analysis records for its holder after the node (`heldSelectorsCovered`),
+as `boundRefsHeld` checks the selection against its locations. -/
+def boundSelectorsCovered (tc : TypeCells Ty) (val : Valuation) (st store : Store) (act : ActId)
+    (out : AState Ty) : List (RefCapture Ty) → Bool
+  | [] => true
+  | b :: bs =>
+    (bs.any (·.name == b.name) ||
+      match b.formed, store.root? (.binding act b.name), out.holders.find? (·.name == b.name) with
+      | some (now, _, _), some held, some h => heldSelectorsCovered tc val st now act h held.selectors
+      | _, _, _ => true) &&
+    boundSelectorsCovered tc val st store act out bs
+
 /-- Resolve each argument and its selecting key sets in the same source
 store. The temporary must keep both, including the base and dependencies
 of a selection with no elements [REF-4, PRE-1]. -/
@@ -2669,7 +2693,8 @@ window, each exchange keeps its destinations, and each preparation keeps
 its arguments (`eventSelectionsMatch`),
 the references it writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), each reference variable the node binds holding one
-(`boundRefsHeld`), a self transfer passing each parameter what its argument
+(`boundRefsHeld`) with the key sets its holder records (`boundSelectorsCovered`),
+a self transfer passing each parameter what its argument
 temporary held and each reference parameter's entry target with it
 (`transferLeaves`, `entryHeld`), the values it leaves, passes and returns
 are of their types' shapes (`openStateFit`, `callArgsMatch`, `fitsAfter`, `pendingFit`, `retFits`), judged
@@ -2689,6 +2714,8 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) &&
     refBindsMatch c val st store act st0 node.evs evs captures &&
     boundRefsHeld c.tc val st act store captures &&
+    boundSelectorsCovered c.tc val st store act (capturesThrough c val act before st0 node.evs).input
+      captures &&
     callArgsMatch c prog val store act st0 node.evs evs ctl &&
     entryHeld c store act node.evs &&
     transferLeaves c st store act node.evs &&
