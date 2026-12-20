@@ -1,0 +1,138 @@
+import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.SelectedItems
+
+/-! # Complete written argument lists
+
+The binding induction follows the edges checked by FN-3. Within a
+declaration, each prefix is read with its original suffix still present.
+-/
+
+namespace Kernel.L3.ArgumentExpansion
+
+open Modules (DeclRef ModId Program Params Site TyW WTok)
+
+section Paths
+
+variable {α : Type} {step : α → α → Prop}
+
+/-- Removing the current vertex from the remaining inventory is local
+to this walk. Another child may visit the same binding again. -/
+private theorem accessible [DecidableEq α]
+    (acyclic : ∀ x y, step x y → Walk step y x → False)
+    (remaining : List α) (x : α)
+    (covers : ∀ z, Walk step x z → ∀ v, step z v → z ∈ remaining) :
+    Acc (fun y x => step x y) x := by
+  constructor
+  intro y edge
+  have mem := covers x (.refl x) y edge
+  apply accessible acyclic (remaining.erase x) y
+  intro z path v next
+  have ne : z ≠ x := by
+    rintro rfl
+    exact acyclic _ _ edge path
+  exact (List.mem_erase_of_ne ne).2 (covers z (.next _ _ _ edge path) v next)
+termination_by remaining.length
+decreasing_by
+  rw [List.length_erase_of_mem mem]
+  have := List.length_pos_of_mem mem
+  omega
+
+/-- A binding that can be entered is identified by its module and
+name, including when several modules share one record. -/
+theorem bindings {pr : Params} {l3 : L3Params} {p : Program}
+    (cycles : BindingCycleChecks) (pass : ArgumentsPass pr l3 p) :
+    WellFounded (fun y x => BindingStep pr l3 p x y) := by
+  let refs : List DeclRef := p.unitModules.flatMap fun m =>
+    (moduleDecls p m).map fun row => .decl m row.2.name
+  constructor
+  intro x
+  refine accessible (step := BindingStep pr l3 p) ?_ refs x ?_
+  · intro a b edge back
+    obtain ⟨m, hm, f, d, hd, kind, eq, selected⟩ := edge
+    subst a
+    have report := (cycles pr l3 p m hm (pass m hm).1).1 f d hd kind b
+      ⟨m, hm, f, d, hd, kind, rfl, selected⟩ back
+    obtain ⟨_, bad⟩ := report
+    rw [(pass m hm).2.1] at bad
+    contradiction
+  · intro z _ v edge
+    obtain ⟨m, hm, f, d, hd, _, rfl, _⟩ := edge
+    exact List.mem_flatMap.mpr ⟨m, hm, List.mem_map.mpr ⟨(f, d), hd, rfl⟩⟩
+
+end Paths
+
+namespace Prefix
+
+open SourceRecord (arguments)
+
+private def children : WTok → Nat
+  | .name _ k => k
+  | .fnArg _ k a => a + k
+  | .run => 1
+  | _ => 0
+
+private theorem head (t : WTok) (ts : TyW) (n : Nat) :
+    arguments (n + 1) (t :: ts) =
+      ((match t with
+       | .prim kw => (primTy kw).isSome
+       | .name q _ => SourceRecord.typePath q
+       | .fnArg q _ a => SourceRecord.callablePath q a
+       | .const c => SourceRecord.constArgument c
+       | .run => false) && arguments (n + children t) ts) := by
+  cases t <;> simp [arguments, children]
+
+theorem append {n : Nat} {ts : TyW} (ok : arguments n ts = true) (m : Nat) (tail : TyW) :
+    arguments (m + n) (ts ++ tail) = arguments m tail := by
+  induction ts generalizing n with
+  | nil =>
+    cases n with
+    | zero => rfl
+    | succ => simp [arguments] at ok
+  | cons t ts ih =>
+    cases n with
+    | zero => simp [arguments] at ok
+    | succ n =>
+      rw [head, Bool.and_eq_true] at ok
+      change arguments (m + n + 1) ((t :: ts) ++ tail) = _
+      rw [List.cons_append, head, ok.1, Bool.true_and, Nat.add_assoc]
+      exact ih ok.2
+
+/-- The first n positions cannot consume any of the m later ones.
+In particular every compact item obtained here has its own complete
+prefix even when the surrounding list is flattened again. -/
+theorem split {ts : TyW} {fuel n m : Nat}
+    (ok : arguments (m + n) ts = true) (room : ts.length < fuel) :
+    ∃ ws rest, takeItems fuel n ts = some (ws, rest) ∧ ws.length = n ∧
+      arguments n ws.flatten = true ∧ arguments m rest = true ∧
+      ∀ w ∈ ws, arguments 1 w = true := by
+  induction fuel generalizing ts n m with
+  | zero => omega
+  | succ fuel ih =>
+    cases n with
+    | zero => exact ⟨[], ts, rfl, rfl, by simp [arguments], ok, by simp⟩
+    | succ n =>
+      change arguments (m + n + 1) ts = true at ok
+      cases ts with
+      | nil => simp [arguments] at ok
+      | cons t ts =>
+        rw [head, Bool.and_eq_true] at ok
+        obtain ⟨sub, mid, first, _, subOk, midOk, _⟩ :=
+          ih ok.2 (by simpa using room)
+        have partition := Selection.partition_items first
+        have shorter : mid.length < fuel := by
+          rw [List.length_cons, ← partition, List.length_append] at room
+          omega
+        obtain ⟨ws, rest, later, size, wsOk, restOk, each⟩ := ih midOk shorter
+        have one : arguments 1 (t :: sub.flatten) = true := by
+          rw [head, ok.1, Bool.true_and, Nat.zero_add]
+          exact subOk
+        refine ⟨(t :: sub.flatten) :: ws, rest, ?_, by simp [size], ?_, restOk,
+          List.forall_mem_cons.mpr ⟨one, each⟩⟩
+        · rw [takeItems]
+          cases t <;> simp only [children] at first <;> simp only [first, later]
+        · rw [List.flatten_cons, append one]
+          exact wsOk
+
+end Prefix
+
+end Kernel.L3.ArgumentExpansion
