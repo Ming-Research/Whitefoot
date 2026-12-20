@@ -30,7 +30,7 @@ private theorem reachedSteps (L : Lowered) {ss : List StrandId} {m n : Machine P
   | nil =>
     change some m = some n at h
     cases Option.some.inj h
-    exact Reaches.refl m
+    exact Reaches.refl _
   | cons s ss ih =>
     cases he : stepBy L env m s with
     | none => simp [steps, he] at h
@@ -101,7 +101,7 @@ private theorem toSingle {tc : TypeCells T} {L : Lowered} {m : Machine Pt} {st :
   change L.prog[fn]? = some b at hb
   unfold single
   rw [hf]
-  simp only [hp', hb, ha, Bool.not_false, Bool.or_true, Bool.and_true]
+  simp only [hp', hb, ha, Bool.not_false, Bool.true_or, Bool.and_true]
   exact hh
 
 private theorem extract {α : Type} {o : Option α} {p : α → Bool} (h : o.any p = true) :
@@ -158,11 +158,19 @@ theorem stateWrite : ¬ ScopeExitStepAgrees := by
     (fun _ h => reached cells_lawful (lowering_creationsWalkTheirType _ rfl) (fun _ _ _ => rfl)
       (by decide +kernel) (by decide +kernel) h) (by decide +kernel)
 
+private theorem status_lawful : LawfulCells statusCells :=
+  ⟨cells_lawful.1, cells_lawful.2.1, cells_lawful.2.2.1, cells_lawful.2.2.2.1,
+    cells_lawful.2.2.2.2.1, cells_lawful.2.2.2.2.2⟩
+
+private theorem backedge_walk : realized statusCells (interference true) = true := by
+  decide +kernel
+
 theorem backedge : ¬ ScopeExitStepAgrees := by
   refine fails (tc := statusCells) (L := interference true)
     (ss := List.replicate 13 [] ++ [[0], [0]]) (s := [0])
-    (fun _ h => reached cells_lawful (creates _ rfl) (fun _ _ _ => rfl)
-      (by decide +kernel) (by decide +kernel) h) (by decide +kernel)
+    (fun _ h => reached (tc := statusCells) (L := interference true)
+      status_lawful (creates (interference true) rfl) (fun _ _ _ => rfl)
+      (by decide +kernel) backedge_walk h) (by decide +kernel)
 
 #standard_axioms_only OwnFixture.ScopeExitResearch.stateWrite OwnFixture.ScopeExitResearch.backedge
 
