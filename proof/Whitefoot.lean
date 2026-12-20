@@ -347,6 +347,8 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.RowPopComparison
+import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.LiveTargets

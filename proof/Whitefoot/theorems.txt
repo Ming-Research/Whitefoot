@@ -450,7 +450,7 @@ FramesDistinct L4 open
 RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 proved RowEditAccess.rowEditShares
-RowPopShares L4 open
+RowPopShares L4 proved RowPop.rowPopShares
 # Part 5c4e, OwnProofs/RowShares.lean
 RowSharingInduction L4 open
 RowKeepsSharing L4 open
