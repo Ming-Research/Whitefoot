@@ -1911,12 +1911,14 @@ def RowBindingShares : Prop :=
         RowSelection.Witness d.R.tc val d.f.act G s' (d.R.rootTy d.st.frames s') d.b h w
 
 /-- No final survival hypothesis. The holder may be ended or rebound
-in the very next event. A marked take uses the write test. An end take's
-consumption of its last slot and its length write are the accesses of
-`RowPopShares`; this statement covers every other access, the take's reads
-and the write of its destination included, and its third conclusion holds of
-every access of the take. Neither the tests nor the equality of descriptors
-are inputs. The access
+in the very next event. A marked take uses the write test.
+This statement covers the end take's reads and destination write, and the
+path and handle reads of an atomic begin. `RowPopShares` handles the end
+take's last-slot consumption and length write. The third conclusion here
+applies to every access of the take. The row induction handles the write
+that installs an atomic binder.
+
+Neither the tests nor the equality of descriptors are inputs. The access
 kept (`RowAccess.Keeps`) also writes no descriptor word of a storage a cover
 selects a slot of, nor of a cover's range base (`slotWordsKept`).
 
@@ -1942,8 +1944,7 @@ declared root types. For writes and consumptions the row induction (#1334)
 supplies root type equality using `FramesDistinct` and the protection of the
 running activation's atomic binders proved from the matched event and access.
 `stackRootTy` reads the type of an atomic statement's state from the binders
-that hold it. The row induction handles the write that installs an atomic
-binder separately because it can change that lookup. -/
+that hold it. The binder-installing write can change that lookup. -/
 def RowEditShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
