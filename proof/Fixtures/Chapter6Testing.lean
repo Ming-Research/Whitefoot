@@ -2258,7 +2258,8 @@ private def sharedConstChain (closed : Bool) : NameScope × DeclView :=
   let file : FileId := (["lib"], "module.wfm")
   let const := fun (name : String) (v : List CVTok) (a : Nat) =>
     ({ kind := .constDecl, name, constTy := tyP "u64", cvalue := v, site := ⟨file, a, a + 9⟩ } : DeclView)
-  let first := const "a" [.ident "b"] 0
+  -- The alias binds a const of another module only if it is public [MOD-4].
+  let first := { const "a" [.ident "b"] 0 with isPublic := true }
   let last := const "x" (if closed then [.num 7 ""] else [.ident "a"]) 30
   let ds := [first, const "b" [.ident "c"] 10, const "c" [.ident "x"] 20, last]
   let bridge : DeclView :=
@@ -2275,27 +2276,6 @@ private def sharedConstChain (closed : Bool) : NameScope × DeclView :=
   let (sc, first) := sharedConstChain true
   (sc.p.records.map (·.2.decls.length)).sum == 5 &&
     namedConstInt sc (.decl rootMod "a") first == some 7
-private def dbgFound (sc : NameScope) (x : String) : String :=
-  match lookup sc (cvalueIdentUse x default) with
-  | .ok (.target (.decl r d) _) => s!"{x}: decl {repr r} {repr d.site}"
-  | .ok (.target t _) => s!"{x}: target {match t with | .module _ => "module" | .variant .. => "variant" | .prelude n _ => n | .decl .. => "decl"}"
-  | .ok (.local _) => s!"{x}: local"
-  | .error _ => s!"{x}: miss"
-#eval
-  let (sc, first) := sharedConstChain true
-  let file : FileId := (["lib"], "module.wfm")
-  let p := sc.p
-  let std : ModId := ⟨["lib"], []⟩
-  let bundleFile := NameScope.of fixtureParams l3Fixture p rootMod file first
-  let stdFile := NameScope.of fixtureParams l3Fixture p std file first
-  let bridgeScope := NameScope.of fixtureParams l3Fixture p rootMod rootMain first
-  [s!"count {(p.records.map (·.2.decls.length)).sum}",
-   s!"scope {(scopeOf sc (.decl rootMod "a") first).isSome}",
-   dbgFound bundleFile "b", dbgFound bundleFile "c", dbgFound bundleFile "x",
-   dbgFound bridgeScope "y", dbgFound stdFile "b", dbgFound stdFile "c", dbgFound stdFile "x",
-   s!"v20 {(namedConstValue sc 20 (.decl rootMod "a") first).isSome}",
-   s!"std {(namedConstValue sc 20 (.decl std "a") first).isSome}",
-   s!"bound {Kernel.L3.FullArguments.bound p}"]
 
 -- A chain that returns to its start has no value at any depth.
 #guard
