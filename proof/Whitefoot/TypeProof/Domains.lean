@@ -228,6 +228,12 @@ def values : Nat → List CVTok → Bool
     | .unitLit | .str _ => values n ts
 termination_by _ ts => ts.length
 
+/-- GRAM-2 ends every `fn_decl` and `fn_sig` in its `effects`, which EFF-1
+starts with `pure` or with an effect's `reads` or `writes`. -/
+def effectRow : List Modules.STok → Bool
+  | .lit w :: _ => w == "pure" || w == "reads" || w == "writes"
+  | _ => false
+
 /-- Each GRAM-2 gparam carries the fields of its own alternative.
 A named bound need only be a TYPEID. FN-3 checks its meaning and
 whether a group argument can serve as a fresh binder. -/
@@ -238,7 +244,7 @@ def genericParam (g : Modules.Generic) : Bool :=
       token [.typeid] b || (production? "capability_bound").any (fun p => p.rhs.atoms.contains b)
   | "const", none, ty, none, none, [] => token [.ident] g.name && typeTokens ty
   | "fn", none, [], some s, none, [] =>
-    token [.ident] g.name && !s.results.isEmpty && signature s.params s.results
+    token [.ident] g.name && !s.results.isEmpty && signature s.params s.results && effectRow s.row
   | "interface", none, [], none, some q, bs =>
     token [.typeid] g.name && typePath q &&
       bs.all fun b => token [.typeid, .ident] b || concreteArg b
@@ -285,8 +291,9 @@ of which names a variant, its capability modifier and `opaque`; an
 `enum_decl` its variants, payload fields that each name one of them, and
 its capability modifier; an `interface_decl` its member signatures; a
 `binding_decl` its interface application and entries; a `const_decl` its
-type and value. Every part of another form is empty. Typing results and
-written sites are not parts of a form. -/
+type and value. Every part of another form is empty. A function's row and
+each member signature's row are its `effects`. Typing results and written
+sites are not parts of a form. -/
 def kindShape (d : DeclView) : Bool :=
   let fnParts := d.header.params.isEmpty && d.header.results.isEmpty && d.header.row.isEmpty &&
     !d.header.waits && d.header.clauses.isEmpty && !d.body && !d.doc && d.stmts.isEmpty
@@ -295,14 +302,16 @@ def kindShape (d : DeclView) : Bool :=
   let bindingParts := d.bindsTo.isNone && d.entries.isEmpty
   let constParts := d.constTy.isEmpty && d.cvalue.isEmpty
   match d.kind with
-  | .func => (d.body || d.stmts.isEmpty) && typeParts && ifaceParts && bindingParts && constParts
+  | .func =>
+    effectRow d.header.row && (d.body || d.stmts.isEmpty) && typeParts && ifaceParts && bindingParts &&
+      constParts
   | .struct =>
     fnParts && d.fields.all (·.variant.isNone) && d.variants.isEmpty && ifaceParts && bindingParts &&
       constParts
   | .enum =>
     fnParts && d.fields.all (fun f => f.variant.any d.variants.contains) && !d.isOpaque && ifaceParts &&
       bindingParts && constParts
-  | .interface => fnParts && typeParts && bindingParts && constParts
+  | .interface => fnParts && d.members.all (effectRow ·.sig.row) && typeParts && bindingParts && constParts
   | .binding => fnParts && typeParts && ifaceParts && constParts
   | .constDecl => fnParts && typeParts && ifaceParts && bindingParts
 
