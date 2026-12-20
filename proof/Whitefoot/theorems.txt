@@ -455,8 +455,13 @@ RowEntriesApart L4 open
 # SecondCaseRuns.LoweredWalk.realizes rules out creations and statements.
 # The general derivation from translation and execution remains open
 # (#1225, part 3). See LEAN-L4.md, "Evidence for the state obligations".
-# #1579 must exhibit a selection immediately after the last binding.
+# OwnProofs/RowLastBinding.lean proves RowLastBinding from FramesDistinct,
+# RowSharingInduction and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of).
+# The entry stays open while those premises are.
 RowLastBinding L4 open
+# #1611 proves that the places a source binding records exist at its access
+# (RowFormedPlacesPresent), the third premise of RowLastBinding.rowLastBinding_of.
+RowFormedPlacesPresent L4 open
 # #1580 shows occupancy for every qualifying target of any such selection
 # from the occupancy of each event boundary: RowOccupied.occupied_of_boundary,
 # and RowOccupied.rowBindingOccupied_of_boundaries as the hookup. Its premise is
