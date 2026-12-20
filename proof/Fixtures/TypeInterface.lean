@@ -117,6 +117,8 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
 
 end FixtureRows
 
+example : SummaryFixedPoint → PlacementDecides := placementDecides_of
+
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
     ModuleVerdictSources → RawExchangeSources → ScopeTypeSources := scopeTypeSources_of
