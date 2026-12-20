@@ -193,7 +193,7 @@ coverage gaps and the job that produced each table.
 
 These carry the comparison past the pilot, as
 [Where each comparison runs](../../investigations/carried-invariants/README.md#where-each-comparison-runs)
-divides it. [prepare.sh](prepare.sh) stages three more files in the same
+divides it. [prepare.sh](prepare.sh) stages the instruments in the same
 scratch copy; the repository's compiler has none of them.
 
 - [probe.rs](probe.rs) becomes a child of the compiler's invariant module,
@@ -209,7 +209,7 @@ scratch copy; the repository's compiler has none of them.
 - [extract.rs](extract.rs) becomes a child of the adversarial invariant
   tests, so that it checks that fixture's own programs as its tests
   compose them. `carry_extract` checks each input of
-  [inputs/list.tsv](inputs/list.tsv) with every form kept, walks each
+  [inputs/list.tsv](inputs/list.tsv) with every form observed, walks each
   form again under the compiler's one derivation with the probe on, and
   writes JSON lines: each carried set, each written root (the roots the
   function's and its callees' signatures name at each boundary position,
@@ -322,3 +322,52 @@ checksums, and checks the named entry. The probe records the entry
 composition separately from the ordinary verdict. Each module verdict
 has a separate instance inventory. Combining its local identifiers with
 the composition's would conflate different types.
+
+### Borrowed forms and instance identity
+
+[stream.rs](stream.rs) lends the extraction one function's analysis
+form and the checker's tables until that observation is complete. This
+removes the original recorder's copy of the unit's inventories per
+function and its separate state and derivation exercises. The calibration
+still keeps two functions and rebuilds their states for replay.
+
+[inventory.rs](inventory.rs) follows #1095's `expansion.rs` at
+`31abf224faeb5b7c556e8179d79265a2cc647963`. Count resolved syntax
+nodes before expansion, with the prelude, once per checked unit.
+Record each function's declaration, source file and byte offset, its
+ordered argument term and the symbolic or concrete analysis in which
+the form is visited. Function arguments recurse into the supplied
+declaration and substitution. Constants retain their type and derived
+operations. Keep the region axis when present. Each term references
+earlier terms by number. Source nominal declarations and their actual
+arguments identify the nominal nodes of the owned graph. Compiler-owned
+types outside the modeled constructors keep their unit-local identity
+and appear under `opaque`. Numbers in separate dumps are unrelated.
+The position comparison uses signatures from the same inventory,
+including supplied callees without forms. A missing type still owes a
+matching position of the same kind at that point.
+
+[problems.rs](problems.rs) uses the derivation tests' quotient family
+and typed values. Reusing by claim alone loses both an unrelated
+contradiction and the change from 256 to 257 instances. A new batch
+at the same point starts with no reusable answers. The focused command
+also runs the compiler's separate two-round, ceiling, repair and named
+lookup controls. They exercise those stages in isolation. The carried
+range goal itself still has no answer.
+
+### Elapsed controls
+
+[elapsed.sh](elapsed.sh) prepares separate builds using [meter.rs](meter.rs)
+and [plain.rs](plain.rs) on identical sources. A hosted smoke comparison
+requires identical non-allocation observations and no elapsed samples.
+Null allocation fields in the control indicate an absent instrument.
+The NUC request alone sets `CARRY_ELAPSED`. For each measurement double
+the metered build's batch from one invocation until it takes at least
+1 ms or reaches 65,536. Replay that sequence of warmups in the plain
+build. Each phase stores the batch count followed by eleven durations
+in ns including disposal of results. Report the minimum, median and
+maximum per invocation. A run without the same source digests, batch
+sizes and answers cannot establish a cost. Compilation, source checking,
+the three replays and the timing CSV's control command are outside those
+intervals. The details include the generated sources, instrument digests,
+run ID, toolchain pin, candidate revision and checksums of the rows.

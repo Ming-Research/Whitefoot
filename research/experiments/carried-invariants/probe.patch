@@ -213,3 +213,40 @@
              self.sources.unformed.push(Unsupported::RangeClause);
              return Ok(None);
          };
+--- a/compiler/src/semantic/check.rs
++++ b/compiler/src/semantic/check.rs
+@@ -1,3 +1,5 @@
+ mod acceptance;
+ mod behavior;
++#[cfg(test)]
++pub(crate) mod carry;
+ mod cleanup;
+@@ -956,2 +958,4 @@
+         declarations.check_entry_positions()?;
++        #[cfg(test)]
++        carry::begin(resolved);
+         let mut types = TypeContext::new(&declarations);
+--- a/compiler/src/semantic/check/schedule.rs
++++ b/compiler/src/semantic/check/schedule.rs
+@@ -65,3 +65,5 @@
+     ) -> Result<PostconditionSchedule, CheckStop> {
++        #[cfg(test)]
++        super::carry::snapshot(self.types, if judged.is_some() { "symbolic" } else { "concrete" })?;
+         #[cfg(test)]
+         self.open_permission_group(functions, callees);
+--- a/compiler/src/semantic/kernel/state/recording.rs
++++ b/compiler/src/semantic/kernel/state/recording.rs
+@@ -13,3 +13,5 @@
+ use std::cell::RefCell;
+ use std::collections::HashMap;
++pub(crate) mod stream;
++
+ use std::sync::{Arc, Mutex, PoisonError};
+@@ -303,4 +305,7 @@
+         elements: inputs.elements,
+     };
++    if keep && stream::emit(function, form, inputs) {
++        return;
++    }
+     if waits {
+         if census {

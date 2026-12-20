@@ -19,6 +19,8 @@ Each subcommand prints its rows and exits nonzero when a check fails.
   calibration F DEPTHS [both|empty|leaf]
                         check exactly the requested rows and growth rates
   duplicate F EXTRA     compare depth 1 with a discarded extra invocation
+  batches METER         give the metered batch sizes to the plain executable
+  paired DIR DEPTHS MODE  compare both executables, in smoke or elapsed mode
 
 A graph is a list of types. A type has an id, whether it is nominal, its
 owned-part steps in order, each (place, kind, target) with kind one of
@@ -1246,6 +1248,8 @@ def criteria(deep):
 
 def load(path):
     types, calls, written, forms, inputs = [], [], [], {}, []
+    units, terms, instances, nominal_keys, elements = [], [], {}, {}, {}
+    origins = {}
     with open(path) as handle:
         for line in handle:
             row = json.loads(line)
@@ -1254,11 +1258,33 @@ def load(path):
                 steps = [(s["k"], s["kind"], s["to"]) for s in row["steps"]]
                 types.append(Type(row["id"], row["key"], row["nominal"], steps, [d["own"] for d in row["declares"]]))
                 types[-1].formed = [d["formed"] for d in row["declares"]]
+                if row["nominal"]:
+                    nominal_keys[row["id"]] = row.get("term")
+            elif kind == "unit":
+                units.append(row)
+            elif kind == "term":
+                check(row["id"] == len(terms) and all(0 <= i < len(terms) for i in row["args"]),
+                      f"{path}: missing or forward argument of term {row['id']}")
+                terms.append((row["head"], tuple(row["args"])))
+            elif kind in ("instance", "nominal"):
+                origin = (row["file"], row["offset"])
+                decl = row["declaration"]
+                check(origins.setdefault(decl, origin) == origin, f"{path}: conflicting origin for {decl}")
+                if kind == "instance":
+                    slot = (row["phase"], row["fid"])
+                    key = row["key"]
+                    check(0 <= key < len(terms) and terms[key][0] == f"fn {decl}", f"{path}: wrong key for {slot}")
+                    check(instances.setdefault(slot, key) == key, f"{path}: conflicting instance {slot}")
+            elif kind == "element":
+                key = row["key"]
+                check(0 <= key < len(terms) and elements.setdefault(row["index"], key) == key,
+                      f"{path}: inconsistent element key")
             elif kind == "call":
                 calls.append(row)
             elif kind == "written":
                 written.append(row)
             elif kind == "form":
+                check(row["form"] not in forms, f"{path}: duplicate form")
                 forms[row["form"]] = row
             elif kind == "input":
                 inputs.append(row)
@@ -1267,11 +1293,29 @@ def load(path):
     check(len(inputs) == 1, f"{path}: expected one input record")
     if inputs:
         meta = inputs[0]
+        check(len(units) == 1 and units[0]["nodes"] > 0, f"{path}: missing or ambiguous written size")
+        files = set(units[0]["files"]) if units else set()
+        check(all(f in files and start >= 0 for f, start in origins.values()), f"{path}: unknown source")
+        check(len(terms) == len(set(terms)), f"{path}: duplicated structural key")
+        check(all(isinstance(i, int) and 0 <= i < len(terms) for i in nominal_keys.values()),
+              f"{path}: missing nominal key")
+        check(len(nominal_keys) == len(set(nominal_keys.values())), f"{path}: merged nominal keys")
+        used = set()
         check(meta["forms"] == len(forms), f"{path}: missing forms")
         per_form = collections.Counter(c["form"] for c in calls)
         for index, form in forms.items():
+            slot = (form.get("phase"), form["fid"])
+            if check(slot in instances and slot[0] in ("symbolic", "concrete"), f"{path}: no instance of form {index}"):
+                used.add((slot[0], instances[slot]))
             check(form.get("calls", 0) == per_form[index], f"{path}: missing calls of form {index}")
+        check(len({(c["form"], c["ordinal"]) for c in calls}) == len(calls)
+              and all(0 <= c["ordinal"] < per_form[c["form"]] for c in calls), f"{path}: missing or repeated site ordinal")
         check(all(c["form"] in forms for c in calls + written), f"{path}: unknown form")
+        if units:
+            meta["size"] = (f"nodes={units[0]['nodes']} files={len(files)} origins={len(origins)} "
+                            f"terms={len(terms)} opaque={sum(head.startswith('other ') for head, _ in terms)} "
+                            f"nominals={len(nominal_keys)} symbolic={sum(p == 'symbolic' for p, _ in used)} "
+                            f"concrete={sum(p == 'concrete' for p, _ in used)} written={len(written)}")
     return Graph(types), calls, written, forms, inputs[0] if inputs else None
 
 
@@ -1449,17 +1493,51 @@ def lost_site(calls, written, source, label):
     return "detected" if p else "missed"
 
 
+def holder_trace(path, calls, forms, split):
+    """Map root-local paths back to the original field names. Only
+    compare the answers the draft actually supplies."""
+    with open(path) as handle:
+        nodes = {r["id"]: r for r in map(json.loads, handle) if r["kind"] == "type"}
+    by_site = collections.defaultdict(list)
+    sizes = collections.defaultdict(list)
+    for call in calls:
+        if not call["items"]:
+            continue
+        site = (forms[call["form"]]["function"], call["class"])
+        sizes[site].append(len(call["items"]))
+        for item in call["items"]:
+            node, labels = nodes[call["root"]], []
+            for index in item["path"]:
+                edge = node["steps"][index]
+                labels.append(edge["label"])
+                node = nodes[edge["to"]]
+            check(node["id"] == item["declaring"], "holder declaring instance")
+            clause = node["declares"][item["rank"]]
+            by_site[site].append((labels, node["key"].split("#")[0], item["rank"], clause["spelling"]))
+    positions = {("look", "entry"), ("pass", "entry"), ("pass", "launch")}
+    check(by_site.keys() == positions, "holder positions")
+    for site, counts in sizes.items():
+        check(counts == ([1, 2, 2] if split else [5]), f"holder {site} item counts {counts}")
+    answers = {f["function"]: (f["unformed"], [(a["order"], a["outcome"], a["payload"]) for a in f["answers"]])
+               for f in forms.values() if f["function"] in ("pass", "look")}
+    check(set(answers) == {"pass", "look"} and len(answers["pass"][1]) == 1
+          and answers["pass"][1][0][1] == "proved", "holder relation answer")
+    print(f"holder split={split} sites={dict(sizes)} answers={answers}")
+    return by_site, answers
+
+
 def dumps(paths, source):
     print("## extracted inputs")
     check(bool(paths), "no dumps to compare")
     header = ("input\trefusal\tforms\tcalls\troots\tV\tE\tD\tuses\tproductive\tdirect\tzero_calls\tanswers\tproved\tnot_proved"
               "\tunformed\tskipped\tconflicts\tcache_saving\twalk_prefixes")
-    rows = []
+    rows, holders = [], {}
     for path in paths:
         g, calls, written, forms, meta = load(path)
         label = meta["name"] if meta else os.path.basename(path)
         if meta:
             print(f"{label} extraction: refusal={str(meta['refusal'])[:400]} failures={meta['failures']}")
+            print(f"{label} inventory: {meta.get('size')}")
             check(bool(forms), f"{label}: no recorded forms")
             check(not meta["failures"], f"{label}: some forms were not judged")
         problems = reproduce(g, calls, label)
@@ -1467,6 +1545,9 @@ def dumps(paths, source):
             fail(f"{label}: {p}")
         check(not problems, f"{label}: {len(problems)} carried sets differ from the tool's walk")
         rec, unresolved = reconcile(calls, written, source, label)
+        if label in ("derived", "derived-split"):
+            check(meta["refusal"] is None, f"{label} refused")
+            holders[label] = holder_trace(path, calls, forms, label == "derived-split")
         for p in rec[:20]:
             fail(f"{label}: {p}")
         check(not rec, f"{label}: {len(rec)} reconciliation mismatches")
@@ -1517,6 +1598,8 @@ def dumps(paths, source):
                 V, E, D = g.size(r)
                 print(f"{label} root {r} {g[r].key}: V={V} E={E} D={D} M={t['M']} Dr={Dr} max_m={t['max_m']} "
                       f"K_A={t['A']} K_B={t['B']} K_C={t['C']} sites={per_type[r]}")
+    if len(holders) == 2:
+        check(holders["derived"] == holders["derived-split"], "holder paths or answers changed")
     print(header)
     for row in rows:
         print(row)
@@ -1716,7 +1799,7 @@ def validate_lifts(p, label, role, depth, count):
     check(sites == expected, f"{label}: lift sites {sites} expected {expected}")
 
 
-def calibration_rows(rows, depths, variants=VARIANTS["both"]):
+def calibration_rows(rows, depths, variants=VARIANTS["both"], plain=False):
     wanted = [(n, flag) for n in depths for flag in variants]
     actual = [(r["depth"], r["declared"]) for r in rows]
     check(bool(wanted) and actual == wanted and depths == sorted(set(depths)),
@@ -1743,14 +1826,51 @@ def calibration_rows(rows, depths, variants=VARIANTS["both"]):
             work = work_counters(p["work"])
             for phase in ("enumerate", "lift", "walk"):
                 requests, size, samples = p[phase]
-                check(natural(requests) and natural(size) and all(map(natural, samples)), f"{label}: malformed {phase}")
+                allocation = [requests, size] == [None, None] if plain else natural(requests) and natural(size)
+                check(allocation and all(map(natural, samples)), f"{label}: malformed {phase}")
             if not r["declared"]:
-                check(p["lift"][:2] == [0, 0] and not any(work.values()), f"{label}: nonzero empty work")
+                check((plain or p["lift"][:2] == [0, 0]) and not any(work.values()), f"{label}: nonzero empty work")
 
 
 def read_sweep(path):
     with open(path) as handle:
         return [json.loads(line) for line in handle if line.strip()]
+
+
+PHASES = ("enumerate", "lift", "walk")
+
+
+def batches(rows):
+    # The scratch test visits need before pass.
+    return [row[role][phase][2][0] for row in rows for role in ("need", "pass") for phase in PHASES]
+
+
+def paired(meter, plain, depths, mode):
+    check(mode in ("smoke", "elapsed"), "unknown sampling mode")
+    calibration_rows(meter, depths)
+    calibration_rows(plain, depths, plain=True)
+    if FAILURES:
+        return
+    for a, b in zip(meter, plain):
+        for role in ("need", "pass"):
+            left, right = a[role], b[role]
+            label = f"depth={a['depth']} declared={a['declared']} {role}"
+            semantics = lambda p: {k: v for k, v in p.items() if k not in PHASES}
+            check(semantics(left) == semantics(right), f"{label}: different checker results")
+            for phase in PHASES:
+                x, y = left[phase][2], right[phase][2]
+                if mode == "smoke":
+                    check(not x and not y, "unexpected hosted timing")
+                    continue
+                if not check(len(x) == len(y) == 12 and min(x + y) > 0 and x[0] == y[0]
+                             and x[0] <= 65536 and x[0].bit_count() == 1, f"{label} {phase}: mismatched batches"):
+                    continue
+                if QUIET[0]:
+                    continue
+                for side, values in (("meter", x), ("plain", y)):
+                    readings = sorted(n / values[0] for n in values[1:])
+                    print(f"{label} {phase} {side} batch={values[0]} ns min={readings[0]:.2f} "
+                          f"median={readings[5]:.2f} max={readings[-1]:.2f}")
 
 
 def calibration(path, depths, variant):
@@ -1878,6 +1998,23 @@ def selftest():
     with open(os.path.join(os.path.dirname(__file__), "first-sweep.jsonl")) as saved:
         old = [json.loads(line) for line in saved]
     expect_fail("missing lifts", lambda: calibration_rows(old, list(range(5))), ("missing lifts",))
+    with open(os.path.join(os.path.dirname(__file__), "supplementary-sweep.jsonl")) as saved:
+        control = [row for row in map(json.loads, saved) if row["depth"] == 1]
+    plain = json.loads(json.dumps(control))
+    for row in plain:
+        for role in ("need", "pass"):
+            for phase in PHASES:
+                row[role][phase] = [None, None, []]
+    paired(control, plain, [1], "smoke")
+    expect_fail("missing batches", lambda: paired(control, plain, [1], "elapsed"), ("mismatched batches",))
+    for rows in (control, plain):
+        for row in rows:
+            for role in ("need", "pass"):
+                for phase in PHASES:
+                    row[role][phase][2] = [4] + [100] * 11
+    check(batches(control) == [4] * 12, "batch plan")
+    plain[0]["need"]["walk"][2][0] = 8
+    expect_fail("changed batch", lambda: paired(control, plain, [1], "elapsed"), ("mismatched batches",))
     check(adjacent(0, 0, 6) and not adjacent(0, 1, 6), "zero denominator")
     check(adjacent(None, 1, 11) is None and adjacent(1, None, 11) is None, "missing observation")
     check(adjacent(5, 11, 11) and not adjacent(50000, 110001, 11), "2.2 exact and rounded breach")
@@ -1967,6 +2104,12 @@ def main(argv):
         calibration(argv[2], [int(n) for n in argv[3].split(",")], argv[4] if len(argv) > 4 else "both")
     elif command == "duplicate":
         duplicate_control(argv[2], argv[3])
+    elif command == "batches":
+        print(*batches(read_sweep(argv[2])))
+        return 0
+    elif command == "paired":
+        meter, plain = (read_sweep(os.path.join(argv[2], name + ".jsonl")) for name in ("meter", "plain"))
+        paired(meter, plain, [int(n) for n in argv[3].split(",")], argv[4])
     else:
         raise SystemExit(f"unknown command {command}")
     held = sum(1 for ok, _ in VERDICTS if ok)

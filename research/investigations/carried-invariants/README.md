@@ -343,3 +343,150 @@ each function. Reject the joint hypothesis on any breach. Require exactly
 the requested rows. Preserve partial logs and mark incomplete or untried
 depths and stages over 0–12 with reasons. Never bridge a gap or compare
 different inputs, instruments or environments as one series.
+
+## Results of the supplementary comparison
+
+The [control run](https://github.com/Ming-Research/Whitefoot/actions/runs/50557454081/job/156000008783)
+at `8ccb4fff3` found ten errors. The old checks let an absent lift
+observation through and omitted the reachability scan, acyclicity
+edges, declaration seeding and pair collection at depths 4 and 5.
+The [model job](https://github.com/Ming-Research/Whitefoot/actions/runs/50557453927/job/156000008816)
+at `3e0dc048b` caught 67 mutations and agreed with the Lean model on all
+52 item lists. The array of nodes retained the prefix difference recorded
+in the [first comparison](../../experiments/carried-invariants/RESULTS.md).
+
+### Cost of empty branches and refusal
+
+All four pruning methods fail the original empty criterion. Each builds
+the reverse edges on each invocation. Construction and the newly counted
+reachability pass each go from 3 to 8 and then add five per level.
+Each method makes one probe after setup throughout depths 0–12.
+These linear scans avoid the baseline's doubling on the empty fork.
+On a cycle, a suffix reaching a declaration only through an already
+visited nominal can still fool whole-graph pruning. The blocked fork
+demonstrates this with 65 visited prefixes for two outputs. Repeating
+its parallel edges above the blocked return doubles that wasted work.
+
+The [component tables](../../experiments/carried-invariants/supplementary-graphs.txt)
+give each adjacent ratio, the depths at which it fails, and every count.
+Here are the maxima from 4→5 through 15→16. Each cell shows original
+and supplemented totals' ratios. The three rules agree on this fork
+because all paths reach one pair.
+
+| Method | K = 1 | K = 2 | K = 4 |
+| --- | ---: | ---: | ---: |
+| Stack | 1.217 / 1.2143 | 1.200 / 1.2018 | 1.176 / 1.1832 |
+| Priority queue | 1.303 / 1.2742 | 1.298 / 1.2745 | 1.300 / 1.2811 |
+| Saturated counts | 1.218 / 1.2061 | 1.218 / 1.2061 | 1.218 / 1.2061 |
+
+The three K = 2 stack series change from passing to failing, taking
+failures from 21 to 24 of 27. Their first pair goes from 160→192,
+exactly at the inclusive limit, to 183→220 with reachability alone,
+and 218→262 with all charges. The last comparison is 1,310 > 1,308
+after cross multiplication. The saturated decision still adds a
+constant per level. The two enumerators stop on three actual items
+at K = 2 even at depth 16. Neither result requires an exponential
+search for excess. The bound above counts productive expansions,
+with graph scans, retained steps and order comparisons charged apart.
+
+### Calibration coverage
+
+The [extraction job](https://github.com/Ming-Research/Whitefoot/actions/runs/50557453927/job/156000008453)
+on the same revision used the pinned nightly and gate profile on a
+hosted Linux runner. It failed. The table distinguishes the completed
+observations from the interrupted requests. The [22 complete rows](../../experiments/carried-invariants/supplementary-sweep.jsonl)
+give the ordered call counts, lift sites, facts, goals, answers,
+derivation counters and three allocation samples of each function.
+No hosted row measures elapsed time.
+
+| Run and command | Variant and depths | `need` | `pass` |
+| --- | --- | --- | --- |
+| 50554392581, first sweep | both 0–4 | all except actual lifts | all except actual lifts |
+| 50557453927, `sweep.sh controls`, `early`, `five` | both 0–5 | complete | complete |
+| 50557453927, `sweep.sh empty` | empty 6–12 | complete | complete |
+| 50557453927, `sweep.sh leaf` | declared 6–8 | complete | complete |
+| same command, `CARRY_CALIBRATE=9` | declared 9 | unreached | incomplete, last log from cached replay |
+| same command | declared 10–12 | unattempted | unattempted |
+
+The depth 9 command hit its 90 s deadline and exited 124. The expected
+row was missing and the check failed. The loop stopped there. The
+earlier combined job 50517845141 had no usable log, so no depth is
+inferred from its cancellation. The failures of the other steps in
+50557453927 were a prelude name collision in `shapes` (TYPE-6, line
+22, after the first FORM-3 refusal) and the 240 s deadline during
+recording of the pinned Halo composition. The ordinary Halo entry
+check accepted its 106 sources. The last recording message named the
+entry. Exit 124 gives no cause or path counts.
+
+Empty inputs had zero lifts, facts, goals and derivation work. The
+declared depth-zero case gave one direct fact lift per function and
+two direct claims in `pass` before the calls, discharged by the active
+records. At positive measured depths `need` made M fact lifts and
+`pass` made M fact lifts and M claims at each of two calls. At depth
+1 the extra discarded lift changed the first claim count from 2 to
+3 and only its total with it. The items, facts, answers and isolated
+sample were unchanged. The ordinary check rejected this record.
+
+The [per-series comparisons](../../experiments/carried-invariants/supplementary-growth.txt)
+give all seven adjacent doublings and mark missing pairs. The positive
+counts of lifts, facts, goals, answers and derivation work doubled.
+Nine allocation series breach 2.2, rejecting the joint hypothesis.
+Enumeration requests and bytes, isolated lifting bytes and walk bytes
+breach it in both functions, and walk requests also do in `pass`.
+At depth 8 the 512 answers were proved. A fresh replay of `pass`
+requested 7,384,145,769 bytes on the calling thread, 7.1156 times
+the depth 7 reading. This sum includes derivation. It establishes
+neither peak live memory, a whole-source ratio, a particular cause,
+nor a prediction of checking time.
+
+### Boundaries and repairs
+
+The [27 generated programs](../../experiments/carried-invariants/transitions.py)
+and their [extracted results](../../experiments/carried-invariants/transitions.txt)
+use a single group with fields in digit order. Equal digits denote
+the same declaring type and rank. Each leaf declares one bound on
+its own field. Minimal sources retain just the reference parameter
+beside the entry point. The table gives the least positive K. For
+each entry above one, the immediately smaller K refuses the root.
+
+| Fields | A | B | C | At K = 2 |
+| --- | ---: | ---: | ---: | --- |
+| 0 | 1 | 1 | 1 | all admit |
+| 00 | 2 | 2 | 2 | all admit |
+| 01 | 2 | 1 | 1 | all admit |
+| 012 | 3 | 1 | 1 | A refuses |
+| 000, also with an unreachable extra declaration | 3 | 3 | 3 | all refuse |
+| 0001 or 0100 | 4 | 3 | 2 | A and B refuse |
+| 0011 | 4 | 2 | 2 | A refuses |
+| 00001 | 5 | 4 | 3 | all refuse |
+
+With two fields no rule refuses at K = 2. Three independent fields
+first separate A from B and C. Three identical fields first exceed
+the single-pair allowance. A fourth field of another type is the
+smallest way to make C admit that multiplicity while B still refuses.
+The fifth field in 00001 takes C back across its two-pair limit.
+In general A bounds the whole list by K. B bounds each multiplicity
+and C bounds their average. Both B and C admit up to K·Dᵣ items,
+but C allows one pair to consume capacity gained from unrelated
+reachable declarations. Reordering declarations does not affect the
+thresholds. No reading selects K.
+
+For each group with more than two fields the split program puts
+field i in parameter ⌊i/2⌋ at local ordinal i mod 2. Keeping singleton
+wrappers preserves the nonempty path of every leaf. The original entry
+facts and call obligations correspond in order. Both callers own their
+parameters and only the negative one writes the last field before
+passing references. The callees have no writes, every exit returns
+unit, and no relation connects groups. The checker proved every good
+call and refuted exactly the last bad obligation, with REL-6 and
+`31_u64 <= 9_u64`. Redirecting the first field to its sibling in
+a dump failed the comparison.
+
+Each additional group adds 74 source bytes in these complete examples,
+one more root prefix in `need` and two in each caller. It adds no
+proof clause or path guarantee. It adds an owned argument at each
+caller boundary and a reference at the callee. There is no additional
+source allocation or dynamic check. Runtime cost was not measured.
+The examples do not justify splitting a joint invariant, an aliased
+owner or a whole-value result without a way to retain the original
+relation and ownership at recombination.

@@ -3,15 +3,17 @@
 //! tests in a throwaway copy of the sources, beside probe.rs and
 //! probe.patch, so that it can check that fixture's own sources.
 //!
-//! `carry_extract` checks each input named in `$CARRY_INPUTS`, keeps every
-//! function's analysis form, walks each form's fact sources again under the
+//! `carry_extract` checks each input named in `$CARRY_INPUTS`, borrows each
+//! analysis form, walks its fact sources again under the
 //! compiler's one derivation with the probe started, and writes one JSON
 //! line per type instance, carried set, written root and form to
 //! `$CARRY_DUMP/<input>.jsonl`. `carry_calibrate` runs the boxed fork of
 //! the investigation through the same walk and writes its counters to
 //! `$CARRY_DUMP/calibration.jsonl`.
 
-use std::collections::HashMap;
+use std::sync::Mutex;
+use crate::semantic::check::carry;
+use crate::semantic::kernel::state::recording::stream::{self, View};
 use std::fmt::Write as _;
 use std::hint::black_box;
 use std::path::Path;
@@ -28,7 +30,7 @@ use crate::semantic::kernel::relation::recording::Recording as Relations;
 use crate::semantic::kernel::relation::{Root, Version};
 use crate::semantic::kernel::sources::obligations::DraftKind;
 use crate::semantic::kernel::sources::{Answer, Sources};
-use crate::semantic::kernel::state::recording::{KeptForm, Recording};
+use crate::semantic::kernel::state::recording::Recording;
 use crate::semantic::kernel::state::{Point, State};
 use crate::semantic::model::{CheckedMode, CheckedType, FunctionId};
 use crate::{CompilerLimits, SourceInput};
@@ -99,7 +101,7 @@ fn check_input(kind: &str, paths: &[&str]) -> Option<String> {
 }
 
 /// The node path of the instruction at `point`, as text.
-fn site(form: &KeptForm, point: Option<Point>) -> String {
+fn site(form: &View<'_>, point: Option<Point>) -> String {
     let Some(point) = point else {
         return "none".to_owned();
     };
@@ -121,7 +123,7 @@ fn point_text(point: Option<Point>) -> String {
 
 /// A written root a boundary position names: the class of boundary function
 /// that owes or gives it, its point, and its type, `None` where the callee's
-/// signature is not among the kept forms.
+/// signature is not among the observed signatures.
 struct Written {
     class: &'static str,
     point: Option<Point>,
@@ -136,7 +138,7 @@ struct Written {
 /// state's type. The positions the walk does not judge are counted apart:
 /// range and run parameters and arguments, and calls through a
 /// function-kind formal.
-fn written(form: &KeptForm, state: &State<'_>, signatures: &HashMap<FunctionId, (Vec<(CheckedMode, CheckedType)>, CheckedMode, CheckedType)>) -> (Vec<Written>, usize) {
+fn written(form: &View<'_>, state: &State<'_>, signatures: &carry::Signatures) -> (Vec<Written>, usize) {
     let function = &form.function;
     let mut roots = Vec::new();
     let mut skipped = 0;
@@ -246,7 +248,7 @@ fn carried_answers(sources: &Sources) -> Vec<(Point, &Answer)> {
         .collect()
 }
 
-fn answer_text(form: &KeptForm, point: Point, answer: &Answer) -> String {
+fn answer_text(form: &View<'_>, point: Point, answer: &Answer) -> String {
     let payload = answer.payload.as_ref().map_or_else(|| "null".to_owned(), |payload| quoted(&format!("{payload:?}")));
     format!(
         "{{\"point\":{},\"site\":{},\"order\":{},\"outcome\":\"{}\",\"claim\":{},\"payload\":{payload}}}",
@@ -262,7 +264,7 @@ fn answer_text(form: &KeptForm, point: Point, answer: &Answer) -> String {
 /// the complete source records, including guards, unanswered goals, selected
 /// exits, draft order, the residual in the payload and all repairs.
 fn compare_arms(
-    form: &KeptForm,
+    form: &View<'_>,
     calls: &[probe::Call],
     sources: &Sources,
     work: crate::semantic::kernel::derive::search::Work,
@@ -291,6 +293,96 @@ fn compare_arms(
     }
 }
 
+#[derive(Default)]
+struct Collector {
+    name: String,
+    count: usize,
+    graphs: Graphs,
+    failures: usize,
+    out: String,
+}
+
+static COLLECTOR: Mutex<Option<Collector>> = Mutex::new(None);
+
+fn collect(form: &View<'_>) {
+    let mut collector = COLLECTOR.lock().unwrap();
+    let Collector { name, count, graphs, failures, out } = collector.as_mut().unwrap();
+    let index = *count;
+    *count += 1;
+    let active = carry::ACTIVE.lock().unwrap();
+    let inventory = active.as_ref().unwrap();
+    let phase = inventory.phase;
+    if index % 50 == 0 {
+        eprintln!("{name} form {index} {}", form.function.name);
+    }
+    graphs.next_form();
+    let types = form.types();
+    let mut state = match form.state() {
+        Ok(state) => state,
+        Err(failure) => {
+            *failures += 1;
+            writeln!(out, "{{\"kind\":\"form\",\"form\":{index},\"phase\":\"{phase}\",\"function\":{},\"fid\":{},\"state\":{}}}", quoted(&form.function.name), form.function.id.0, quoted(&failure.0)).unwrap();
+            return;
+        }
+    };
+    probe::start();
+    let judged = form.judged(&mut state, Shortcuts::On);
+    let calls = probe::finish();
+    let (sources, work) = match judged {
+        Ok(judged) => judged,
+        Err(failure) => {
+            *failures += 1;
+            writeln!(out, "{{\"kind\":\"form\",\"form\":{index},\"phase\":\"{phase}\",\"function\":{},\"fid\":{},\"walk\":{}}}", quoted(&form.function.name), form.function.id.0, quoted(&failure.0)).unwrap();
+            return;
+        }
+    };
+    if std::env::var_os("CARRY_COMPARE").is_some() {
+        compare_arms(form, &calls, &sources, work);
+    }
+    for (ordinal, call) in calls.iter().enumerate() {
+        let root = graphs.intern(call.root, types, form.contracts);
+        let mut items = String::new();
+        for (position, (path, declaring, rank)) in call.items.iter().enumerate() {
+            let declaring = graphs.intern(CheckedType::Nominal(*declaring), types, form.contracts);
+            let places = probe::ordinals(call.root, path, types)
+                .map_or_else(|| "null".to_owned(), |places| format!("{places:?}"));
+            if position > 0 {
+                items.push(',');
+            }
+            let rank = rank.map_or_else(|| "null".to_owned(), |rank| rank.to_string());
+            write!(items, "{{\"path\":{places},\"declaring\":{declaring},\"rank\":{rank}}}").unwrap();
+        }
+        writeln!(
+            out,
+            "{{\"kind\":\"call\",\"form\":{index},\"ordinal\":{ordinal},\"file\":{},\"line\":{},\"point\":{},\"site\":{},\"root\":{root},\"prefixes\":{},\"items\":[{items}]}}",
+            quoted(call.file),
+            call.line,
+            point_text(call.point),
+            quoted(&site(form, call.point)),
+            call.prefixes,
+        )
+        .unwrap();
+    }
+    let (roots, skipped) = written(form, &state, &inventory.signatures);
+    for root in &roots {
+        let id = root.root.map_or_else(|| "null".to_owned(), |ty| graphs.intern(ty, types, form.contracts).to_string());
+        writeln!(out, "{{\"kind\":\"written\",\"form\":{index},\"class\":\"{}\",\"point\":{},\"root\":{id}}}", root.class, point_text(root.point)).unwrap();
+    }
+    let answers = carried_answers(&sources);
+    let texts: Vec<String> = answers.iter().map(|(point, answer)| answer_text(form, *point, answer)).collect();
+    writeln!(
+        out,
+        "{{\"kind\":\"form\",\"form\":{index},\"phase\":\"{phase}\",\"function\":{},\"fid\":{},\"calls\":{},\"skipped\":{skipped},\"unformed\":{},\"work\":{},\"answers\":[{}]}}",
+        quoted(&form.function.name),
+        form.function.id.0,
+        calls.len(),
+        quoted(&format!("{:?}", sources.unformed)),
+        quoted(&format!("{work:?}")),
+        texts.join(","),
+    )
+    .unwrap();
+}
+
 #[test]
 fn carry_extract() {
     let Some(list) = std::env::var_os("CARRY_INPUTS") else {
@@ -306,98 +398,20 @@ fn carry_extract() {
             let verdict = check_input("verdict", paths);
             eprintln!("ordinary entry verdict for {name}: {verdict:?}");
         }
+        *COLLECTOR.lock().unwrap() = Some(Collector { name: name.into(), ..Collector::default() });
+        *carry::ACTIVE.lock().unwrap() = Some(carry::Inventory::default());
+        *stream::CONSUMER.lock().unwrap() = Some(collect);
         let relations = Relations::start();
         let recording = Recording::keeping_all();
         let refusal = check_input(kind, paths);
-        let (_, mut forms) = recording.finish();
+        let (_, kept) = recording.finish();
         drop(relations.finish());
-        eprintln!("walking {name}: {} forms", forms.len());
-        forms.sort_by_key(|form| (form.function.name.clone(), form.function.id.0));
-        let signatures: HashMap<FunctionId, _> = forms
-            .iter()
-            .map(|form| {
-                let function = &form.function;
-                (
-                    function.id,
-                    (function.parameters.iter().map(|parameter| (parameter.mode, parameter.ty)).collect::<Vec<_>>(), function.result_mode, function.result),
-                )
-            })
-            .collect();
-        let mut graphs = Graphs::default();
-        let mut out = String::new();
-        let mut failures = 0_usize;
-        for (index, form) in forms.iter().enumerate() {
-            if index % 50 == 0 {
-                eprintln!("{name} form {index} {}", form.function.name);
-            }
-            graphs.next_form();
-            let types = form.types();
-            let mut state = match form.state() {
-                Ok(state) => state,
-                Err(failure) => {
-                    failures += 1;
-                    writeln!(out, "{{\"kind\":\"form\",\"form\":{index},\"function\":{},\"fid\":{},\"state\":{}}}", quoted(&form.function.name), form.function.id.0, quoted(&failure.0)).unwrap();
-                    continue;
-                }
-            };
-            probe::start();
-            let judged = form.judged(&mut state, Shortcuts::On);
-            let calls = probe::finish();
-            let (sources, work) = match judged {
-                Ok(judged) => judged,
-                Err(failure) => {
-                    failures += 1;
-                    writeln!(out, "{{\"kind\":\"form\",\"form\":{index},\"function\":{},\"fid\":{},\"walk\":{}}}", quoted(&form.function.name), form.function.id.0, quoted(&failure.0)).unwrap();
-                    continue;
-                }
-            };
-            if std::env::var_os("CARRY_COMPARE").is_some() {
-                compare_arms(form, &calls, &sources, work);
-            }
-            for (ordinal, call) in calls.iter().enumerate() {
-                let root = graphs.intern(call.root, types, &form.contracts);
-                let mut items = String::new();
-                for (position, (path, declaring, rank)) in call.items.iter().enumerate() {
-                    let declaring = graphs.intern(CheckedType::Nominal(*declaring), types, &form.contracts);
-                    let places = probe::ordinals(call.root, path, types)
-                        .map_or_else(|| "null".to_owned(), |places| format!("{places:?}"));
-                    if position > 0 {
-                        items.push(',');
-                    }
-                    let rank = rank.map_or_else(|| "null".to_owned(), |rank| rank.to_string());
-                    write!(items, "{{\"path\":{places},\"declaring\":{declaring},\"rank\":{rank}}}").unwrap();
-                }
-                writeln!(
-                    out,
-                    "{{\"kind\":\"call\",\"form\":{index},\"ordinal\":{ordinal},\"file\":{},\"line\":{},\"point\":{},\"site\":{},\"root\":{root},\"prefixes\":{},\"items\":[{items}]}}",
-                    quoted(call.file),
-                    call.line,
-                    point_text(call.point),
-                    quoted(&site(form, call.point)),
-                    call.prefixes,
-                )
-                .unwrap();
-            }
-            let (roots, skipped) = written(form, &state, &signatures);
-            for root in &roots {
-                let id = root.root.map_or_else(|| "null".to_owned(), |ty| graphs.intern(ty, types, &form.contracts).to_string());
-                writeln!(out, "{{\"kind\":\"written\",\"form\":{index},\"class\":\"{}\",\"point\":{},\"root\":{id}}}", root.class, point_text(root.point)).unwrap();
-            }
-            let answers = carried_answers(&sources);
-            let texts: Vec<String> = answers.iter().map(|(point, answer)| answer_text(form, *point, answer)).collect();
-            writeln!(
-                out,
-                "{{\"kind\":\"form\",\"form\":{index},\"function\":{},\"fid\":{},\"calls\":{},\"skipped\":{skipped},\"unformed\":{},\"work\":{},\"answers\":[{}]}}",
-                quoted(&form.function.name),
-                form.function.id.0,
-                calls.len(),
-                quoted(&format!("{:?}", sources.unformed)),
-                quoted(&format!("{work:?}")),
-                texts.join(","),
-            )
-            .unwrap();
-        }
-        for row in graphs.rows() {
+        assert!(kept.is_empty());
+        *stream::CONSUMER.lock().unwrap() = None;
+        let inventory = carry::ACTIVE.lock().unwrap().take().unwrap();
+        let Collector { mut out, graphs, failures, count, .. } = COLLECTOR.lock().unwrap().take().unwrap();
+        out.push_str(&inventory.rows);
+        for row in graphs.rows(&inventory) {
             writeln!(out, "{{\"kind\":\"type\",{}", &row[1..]).unwrap();
         }
         writeln!(
@@ -406,13 +420,13 @@ fn carry_extract() {
             quoted(name),
             quoted(&paths.join(" ")),
             refusal.as_deref().map_or_else(|| "null".to_owned(), quoted),
-            forms.len(),
+            count,
             quoted(&graphs.conflicts.join(" | ")),
         )
         .unwrap();
         let target = Path::new(&dump).join(format!("{name}.jsonl"));
         std::fs::write(&target, out).unwrap_or_else(|error| panic!("{}: {error}", target.display()));
-        eprintln!("extracted {name}: {} forms, refusal {:?}, {failures} failures", forms.len(), refusal.as_deref().map(|text| text.lines().next().unwrap_or("")));
+        eprintln!("extracted {name}: {} forms, refusal {:?}, {failures} failures", count, refusal.as_deref().map(|text| text.lines().next().unwrap_or("")));
     }
 }
 
@@ -426,19 +440,38 @@ fn fork(depth: usize, declared: bool) -> String {
     )
 }
 
-/// One allocation count. Only the measurement job asks for elapsed samples.
-fn sample<T>(mut run: impl FnMut() -> T) -> (usize, usize, Vec<u128>) {
+/// A single allocation reading, followed only on the NUC by 11 batches.
+/// Choose the batch in the first executable and replay its size verbatim
+/// in the control. Each repetition includes dropping the fresh result.
+fn sample<T>(plan: &mut std::collections::VecDeque<usize>, mut run: impl FnMut() -> T) -> String {
     let (result, (requests, bytes)) = carry_meter::measure(&mut run);
     drop(black_box(result));
-    let repeats = if std::env::var_os("CARRY_ELAPSED").is_some() { 3 } else { 0 };
-    let times = (0..repeats).map(|_| {
-        let start = Instant::now();
-        let result = black_box(run());
-        let elapsed = start.elapsed().as_nanos();
-        drop(result);
-        elapsed
-    }).collect();
-    (requests, bytes, times)
+    let allocated = if carry_meter::ENABLED { format!("{requests},{bytes}") } else { "null,null".into() };
+    let mut times = Vec::new();
+    if std::env::var_os("CARRY_ELAPSED").is_some() {
+        let mut batch = |count: usize| {
+            let start = Instant::now();
+            for _ in 0..count {
+                drop(black_box(run()));
+            }
+            start.elapsed().as_nanos()
+        };
+        let mut count = 1;
+        if carry_meter::ENABLED {
+            while batch(count) < 1_000_000 && count < 65536 { count *= 2; }
+        } else {
+            count = plan.pop_front().expect("one batch length per sample");
+            assert!(count.is_power_of_two() && count <= 65536);
+            let mut warm = 1;
+            while warm <= count {
+                batch(warm);
+                warm *= 2;
+            }
+        }
+        times.push(count as u128);
+        times.extend((0..11).map(|_| batch(count)));
+    }
+    format!("[{allocated},{times:?}]")
 }
 
 #[test]
@@ -451,7 +484,9 @@ fn carry_calibrate() {
     assert_eq!(carry_meter::measure(|| ()).1, (0, 0));
     let (bytes, reading) = carry_meter::measure(|| Vec::<u8>::with_capacity(black_box(41)));
     drop(black_box(bytes));
-    assert_eq!(reading, (1, 41));
+    assert_eq!(reading, if carry_meter::ENABLED { (1, 41) } else { (0, 0) });
+    let mut plan = std::env::var("CARRY_BATCH_PLAN").unwrap_or_default()
+        .split_whitespace().map(|count| count.parse::<usize>().unwrap()).collect();
     let target = Path::new(&dump).join("calibration.jsonl");
     std::fs::write(&target, "").unwrap();
     let variants: &[bool] = match std::env::var("CARRY_VARIANT").as_deref() {
@@ -464,6 +499,7 @@ fn carry_calibrate() {
         for &declared in variants {
             eprintln!("forming fork depth={depth} declared={declared}");
             let source = fork(depth, declared);
+            std::fs::write(Path::new(&dump).join(format!("fork-{depth}-{declared}.wf")), &source).unwrap();
             let relations = Relations::start();
             let recording = Recording::keeping(&["pass", "need"]);
             let refusal = with_semantics(source.as_bytes(), |outcome| match outcome {
@@ -534,27 +570,24 @@ fn carry_calibrate() {
                     version: Version::Entry,
                     referent: form.function.parameters[0].mode == CheckedMode::Reference,
                 };
-                let enumerate = sample(|| carried(root, types, &form.contracts));
-                let lifting = sample(|| items.iter().map(|item| lift(item, &subject).unwrap().unwrap()).collect::<Vec<_>>());
-                let walk = sample(|| {
+                let enumerate = sample(&mut plan, || carried(root, types, &form.contracts));
+                let lifting = sample(&mut plan, || items.iter().map(|item| lift(item, &subject).unwrap().unwrap()).collect::<Vec<_>>());
+                let walk = sample(&mut plan, || {
                     let mut state = form.state().unwrap();
                     form.judged(&mut state, Shortcuts::On).unwrap()
                 });
                 write!(
                     line,
-                    ",\"{name}\":{{\"lifts\":{lifts},\"entry\":{entry_point},\"launches\":[{launches}],\"records\":[{records}],\"calls\":[{}],\"items\":{},\"goals\":{goals:?},\"answers\":{},\"refuted\":{refuted},\"facts\":{facts},\"unformed\":{},\"work\":{},\"enumerate\":[{},{},{:?}],\"lift\":[{},{},{:?}],\"walk\":[{},{},{:?}]}}",
+                    ",\"{name}\":{{\"lifts\":{lifts},\"entry\":{entry_point},\"launches\":[{launches}],\"records\":[{records}],\"calls\":[{}],\"items\":{},\"goals\":{goals:?},\"answers\":{},\"refuted\":{refuted},\"facts\":{facts},\"unformed\":{},\"work\":{},\"enumerate\":{enumerate},\"lift\":{lifting},\"walk\":{walk}}}",
                     calls_text.join(","),
                     items.len(),
                     answers.len(),
                     quoted(&format!("{:?}", sources.unformed)),
                     quoted(&format!("{work:?}")),
-                    enumerate.0, enumerate.1, enumerate.2,
-                    lifting.0, lifting.1, lifting.2,
-                    walk.0, walk.1, walk.2,
                 )
                 .unwrap();
                 eprintln!("before replay {line}}}");
-                compare_arms(form, &calls, &sources, work);
+                compare_arms(&View::kept(form), &calls, &sources, work);
             }
             line.push('}');
             eprintln!("calibration {line}");
@@ -563,4 +596,5 @@ fn carry_calibrate() {
             writeln!(output, "{line}").unwrap();
         }
     }
+    assert!(plan.is_empty(), "unused control batches");
 }

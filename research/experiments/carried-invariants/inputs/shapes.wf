@@ -19,18 +19,18 @@ struct Node {
   invariant capped(node): node.v <= 7_u64;
 }
 
-struct Ring {
+struct CycleLink {
   v: u64;
   around: Option<Box<Hub>>;
   invariant ring(r): r.v <= 5_u64;
 }
 
 struct Hub {
-  back: Box<Ring>;
+  back: Box<CycleLink>;
 }
 
 struct Top {
-  ring: Ring;
+  ring: CycleLink;
   hub: Hub;
 }
 

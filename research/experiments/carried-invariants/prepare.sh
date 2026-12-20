@@ -18,6 +18,10 @@ export RUSTFLAGS="--extern carry_meter=$root/libcarry_meter.rlib"
 export CARGO_INCREMENTAL=0
 module=compiler/src/semantic/kernel/sources/tests/invariants
 stage=${1:-sample}
+case ${CARRY_ALLOCATOR:-meter} in
+    meter|plain) instrument=${CARRY_ALLOCATOR:-meter} ;;
+    *) exit 2 ;;
+esac
 if [[ "$stage" == build || "$stage" == sample ]]; then
     mkdir -p "$root"
     # The toolchain pin and cargo settings come too, so the copy builds with the
@@ -27,21 +31,43 @@ if [[ "$stage" == build || "$stage" == sample ]]; then
     tar -xf "$MEASURE_SCRATCH/src.tar" -C "$root"
     cd "$root"
     cp "$input"/pilot.{rs,wf} "$module/"
+    mkdir -p "$module/../one"
+    cp "$input/problems.rs" "$module/../one/problems.rs"
+    printf '\nmod problems;\n' >> "$module/../one.rs"
     printf '\nmod pilot;\n' >> "$module.rs"
     cp "$input/probe.rs" compiler/src/semantic/kernel/invariant/probe.rs
+    cp "$input/inventory.rs" compiler/src/semantic/check/carry.rs
+    mkdir -p compiler/src/semantic/kernel/state/recording
+    cp "$input/stream.rs" compiler/src/semantic/kernel/state/recording/stream.rs
     git apply "$input/probe.patch"
     mkdir -p "$module/adversarial"
     cp "$input/extract.rs" "$module/adversarial/extract.rs"
     printf '\nmod extract;\n' >> "$module/adversarial.rs"
     echo "toolchain in the copy: $(rustc --version)"
     perl .github/run-check.pl carry-meter rustc --edition 2024 -O --crate-name carry_meter \
-        --crate-type rlib "$input/meter.rs" -o "$root/libcarry_meter.rlib"
+        --crate-type rlib "$input/$instrument.rs" -o "$root/libcarry_meter.rlib"
     perl .github/run-check.pl carry-build cargo test --locked --manifest-path compiler/Cargo.toml \
         --profile gate --lib --no-run
 fi
 cd "$root"
 case "$stage" in
 build) ;;
+problems)
+    filters=(
+        carry_problems
+        instances_are_formed_in_two_rounds_and_no_third
+        instances_of_two_rounds_count_together_against_the_ceiling
+        atoms_past_the_instances_ceiling_are_counted_before_it_is_named
+        an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition
+        the_type_lookup_reads_the_first_value_s_type
+        an_unknown_name_rejects_before_redundancy
+        a_named_step_whose_lookups_pass_stops_after_the_count
+    )
+    perl .github/run-check.pl carry-problems cargo test --locked --offline \
+        --manifest-path compiler/Cargo.toml --profile gate --lib -- "${filters[@]}" --nocapture --test-threads=1 \
+        2>&1 | tee "$MEASURE_SCRATCH/problems.log"
+    grep -F "test result: ok. ${#filters[@]} passed" "$MEASURE_SCRATCH/problems.log"
+    ;;
 pilot|sample)
     export CARRY_REPORT="$MEASURE_SCRATCH/observations"
     if [[ "${MEASURE_ARGUMENTS:-}" == carry-pilot=negative ]]; then

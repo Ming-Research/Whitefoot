@@ -366,13 +366,18 @@ impl Graphs {
     }
 
     /// Every type described, in number order, as JSON objects.
-    pub(crate) fn rows(&self) -> Vec<String> {
+    pub(crate) fn rows(&self, inventory: &crate::semantic::check::carry::Inventory) -> Vec<String> {
+        let mut terms = vec![None; self.rows.len()];
+        for (&ty, &id) in &self.ids {
+            terms[id] = inventory.term(ty);
+        }
         self.rows
             .iter()
             .enumerate()
             .map(|(id, row)| {
                 let row = row.as_deref().unwrap_or("{\"key\":\"undescribed\",\"nominal\":false,\"shape\":\"none\",\"steps\":[],\"declares\":[]}");
-                format!("{{\"id\":{id},{}", &row[1..])
+                let key = terms[id].map_or_else(|| "null".to_owned(), |k| k.to_string());
+                format!("{{\"id\":{id},\"term\":{key},{}", &row[1..])
             })
             .collect()
     }

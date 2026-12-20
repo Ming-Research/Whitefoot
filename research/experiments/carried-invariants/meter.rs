@@ -4,6 +4,8 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
+pub const ENABLED: bool = true;
+
 thread_local! {
     static COUNTS: Cell<Option<(usize, usize)>> = const { Cell::new(None) };
 }

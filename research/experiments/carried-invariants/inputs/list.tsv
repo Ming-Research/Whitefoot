@@ -12,3 +12,4 @@ range-paged	files	tests/conformance/cases/ent5-pos-grow-paged-snowghost-invarian
 range-dispatch	files	tests/conformance/cases/range2-pos-module-boxed-dispatch-backedge.wf
 derived	files	research/experiments/carried-invariants/inputs/derived.wf
 shapes	files	research/experiments/carried-invariants/inputs/shapes.wf
+derived-split	files	research/experiments/carried-invariants/inputs/derived-split.wf
