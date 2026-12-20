@@ -7686,7 +7686,7 @@ private def exchangeRowEntry : AState T :=
   let test := fun (apart : Bool) => exchangeRowRules body { entryState body with refSubjects := [] }
     (.ltLen 0 b :: (if apart then [.apart a b, .apart b a] else []))
     [.swap (via "a") (via "b"), .formRef "item" (via "a" [.index "Array<u64>" 0])]
-  expectEq "exchange across separated reference parameters" (test true, test false) ([], ["OP-4"])
+  expectEq "exchange across separated reference parameters" (test true, test false) ([], ["REF-2"])
 
 #eval do
   let a := exchangeRowEntry
