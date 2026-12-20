@@ -3133,8 +3133,18 @@ serves both `EdgeArg.admitted` and `LayoutSearch.typeOK`. It checks
 the const expressions at each nested nominal using `CArg.closed`.
 FN-6 must reject the open argument at `A.b` with a repair. Changing
 the inner argument to `A<2>` permits this edge under FN-6 and leaves
-the layout cycle for TYPE-2 to reject. #1060 still owns the proof of
-the full written graph and its reports.
+the layout cycle for TYPE-2 to reject.
+
+In `threeNominals` the written cycle is A → B → C → A. The last
+field stores a Box, so only FN-6 rejects. The [first report](https://github.com/Ming-Research/Whitefoot/actions/runs/50584836879/job/156085721511)
+gave A, B and the argument `Array<u8, N0>`, losing C. For each edge
+`fn6Faults` now starts the breadth-first walk `bindingCycle` at that
+edge's destination and searches for its source. A shortest return
+has no repeated vertex. The source followed by that path gives the
+closed sequence of names in `ReportsChange`, including both occurrences
+of the source for a self-edge. The final entry retains the changed
+argument's spelling. #1060 still owns the full written graph, the
+correspondence of its arguments to the payload and the report proof.
 
 #### Which declaration supplies a dependency
 
