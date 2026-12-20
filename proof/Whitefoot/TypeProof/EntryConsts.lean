@@ -253,7 +253,7 @@ private theorem const_length {xs : List Argument} (kinds : xs.map Argument.kind 
   rw [(PartsWalk.counts xs).2, kinds, PartTypes.header_consts]
   rfl
 
-private theorem requested_source {i : Instance} {d : NominalDemand}
+theorem requested_source {i : Instance} {d : NominalDemand}
     (request : Requested pr l3 p i d) : ∃ a, Demands pr l3 p a d := by
   cases request with
   | argument _ _ _ h _ | inferred _ _ _ _ h _ | written _ _ _ _ _ _ _ _ h _
@@ -261,7 +261,7 @@ private theorem requested_source {i : Instance} {d : NominalDemand}
 
 /-- A program nominal has no omitted capacity. The inventory entry
 selected by fullArgument is the very declaration carried by the request. -/
-private theorem requested_header (once : InventoryConditionsGiveOnce) (args : ArgumentsPass pr l3 p)
+theorem requested_header (once : InventoryConditionsGiveOnce) (args : ArgumentsPass pr l3 p)
     {a : Argument} {d : NominalDemand} (source : Demands pr l3 p a d)
     (full : fullArgument d.scope [] d.term = true) :
     d.args.map Argument.kind = header d.scope := by

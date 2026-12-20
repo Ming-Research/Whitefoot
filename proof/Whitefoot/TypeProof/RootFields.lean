@@ -2,6 +2,9 @@ import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.Roots
+import Whitefoot.TypeProof.RootCycles
+import Whitefoot.TypeProof.EntryConsts
+import Whitefoot.TypeProof.Generated
 
 /-! # Field types of successful roots (#1321)
 
@@ -478,8 +481,10 @@ theorem items_iface {binding : DeclRef → DeclView → ItemElab (List TArg)} {s
     (hi : introductionOf sc r items = some (gi, g)) :
     ∃ own, (elabItems binding sc none s true ((WTok.name q k :: tail).length + 1) 1 (.name q k :: tail)).run [] =
       .ok ((own, []), []) := by
-  simp only [List.length_cons, elabItems, hg, ht, hi]
-  all_goals exact ⟨_, rfl⟩
+  refine ⟨g.binders.map (fun b => if Modules.isTypeId b then TArg.ty (.param (typeParamIndex sc.d b))
+    else .c (.param (constParamIndex sc.d b))) ++ [], ?_⟩
+  simp only [List.length_cons, elabItems, hg, ht, hi, ↓reduceIte]
+  all_goals rfl
 
 /-- A binding whose expansion succeeds supplies its application's items. -/
 theorem binding_read {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path} {r : DeclRef} {b : DeclView}
@@ -542,8 +547,7 @@ theorem referent_items {sc : NameScope} {s : Site} {rest : TyW} {ex : List XArg}
       | none =>
         obtain ⟨ty, ok⟩ := expanded_ok hx (by simp [expandItemAt, hg])
         obtain ⟨memo, h⟩ := elab_run ok
-        refine ⟨_, memo, ?_⟩
-        rw [List.length_cons] at h ⊢
+        refine ⟨[.ty ty], memo, ?_⟩
         rw [args_head hg]
         exact h
       | some gt =>
@@ -771,6 +775,416 @@ theorem substitute_exists (ea : ExpandedArguments) {sc : NameScope} {xs : List A
     obtain ⟨b, hb⟩ := head full.1
     obtain ⟨zs, hz⟩ := tail full.2
     exact ⟨b :: zs, by simp [substituteList, hb, hz]⟩
+
+
+/-! ## Nodes of an argument's type part -/
+
+theorem subterm_trans {a b c : Argument} (h : Subterm a b) (k : Subterm b c) : Subterm a c := by
+  induction h with
+  | self => exact k
+  | nominal d xs x _ hx _ ih => exact .nominal d xs x _ hx (ih k)
+  | function r xs x _ hx _ ih => exact .function r xs x _ hx (ih k)
+  | left o x y _ _ ih => exact .left o x y _ (ih k)
+  | right o x y _ _ ih => exact .right o x y _ (ih k)
+
+mutual
+/-- A type part holds no run, and each nominal node in it is the part of
+a nominal subterm. -/
+theorem part_node (a : Argument) (w x : Ty) (h : typePart a = some w) (hx : x ∈ w.withArgs) :
+    (∀ b e, x ≠ .run b e) ∧ ∀ id ts cs, x = .named id ts cs →
+      ∃ ys, Subterm a (.nominal id ys) ∧ typeParts ys = ts ∧ constants ys = cs := by
+  cases a with
+  | nominal d ys =>
+    simp only [typePart, Option.some.injEq] at h
+    subst h
+    rw [Ty.withArgs] at hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨fun _ _ e => by cases e, fun _ _ _ e => by cases e; exact ⟨ys, .self _, rfl, rfl⟩⟩
+    · obtain ⟨y, hy, run, named⟩ := list_node ys x hx
+      refine ⟨run, fun id ts cs e => ?_⟩
+      obtain ⟨zs, sub, h1, h2⟩ := named id ts cs e
+      exact ⟨zs, .nominal d ys y _ hy sub, h1, h2⟩
+  | typeParam j =>
+    simp only [typePart, Option.some.injEq] at h
+    subst h
+    obtain rfl := List.mem_singleton.mp hx
+    exact ⟨fun _ _ e => by cases e, fun _ _ _ e => by cases e⟩
+  | int b s =>
+    simp only [typePart, Option.some.injEq] at h
+    subst h
+    obtain rfl := List.mem_singleton.mp hx
+    exact ⟨fun _ _ e => by cases e, fun _ _ _ e => by cases e⟩
+  | float b =>
+    simp only [typePart, Option.some.injEq] at h
+    subst h
+    obtain rfl := List.mem_singleton.mp hx
+    exact ⟨fun _ _ e => by cases e, fun _ _ _ e => by cases e⟩
+  | unit =>
+    simp only [typePart, Option.some.injEq] at h
+    subst h
+    obtain rfl := List.mem_singleton.mp hx
+    exact ⟨fun _ _ e => by cases e, fun _ _ _ e => by cases e⟩
+  | constant _ => simp [typePart] at h
+  | fnParam _ => simp [typePart] at h
+  | function _ _ => simp [typePart] at h
+
+theorem list_node (ys : List Argument) (x : Ty) (hx : x ∈ Ty.withArgsList (typeParts ys)) :
+    ∃ y ∈ ys, (∀ b e, x ≠ .run b e) ∧ ∀ id ts cs, x = .named id ts cs →
+      ∃ zs, Subterm y (.nominal id zs) ∧ typeParts zs = ts ∧ constants zs = cs := by
+  cases ys with
+  | nil => simp [typeParts, Ty.withArgsList] at hx
+  | cons y ys =>
+    rw [typeParts, withArgsList_eq, List.flatMap_append, List.mem_append] at hx
+    rcases hx with hx | hx
+    · cases hy : typePart y with
+      | none => simp [hy, Option.toList] at hx
+      | some t =>
+        simp only [hy, Option.toList, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hx
+        exact ⟨y, List.mem_cons_self, part_node y t x hy hx⟩
+    · rw [← withArgsList_eq] at hx
+      obtain ⟨z, hz, part⟩ := list_node ys x hx
+      exact ⟨z, List.mem_cons_of_mem y hz, part⟩
+end
+
+/-! ## Consts of a substituted argument -/
+
+theorem const_whole {xs : List Argument} {a : Argument} {v c : CArg}
+    (hs : substitute xs a = some (.constant v)) (sub : Subterm (.constant v) (.constant c)) :
+    (∃ x ∈ xs, Subterm x (.constant c)) ∨
+      ∃ c0, Subterm a (.constant c0) ∧ Subterm (.constant (c0.subst (constants xs))) (.constant c) := by
+  cases a with
+  | typeParam j => exact .inl ⟨_, GeneratedProof.actual_mem (k := .ty) (j := j) hs, sub⟩
+  | fnParam j => exact .inl ⟨_, GeneratedProof.actual_mem (k := .fn) (j := j) hs, sub⟩
+  | constant c0 =>
+    simp only [substitute, Option.some.injEq, Argument.constant.injEq] at hs
+    subst hs
+    exact .inr ⟨c0, .self _, sub⟩
+  | nominal d ys =>
+    rw [substitute] at hs
+    obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hs
+    cases e
+  | function r ys =>
+    rw [substitute] at hs
+    obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hs
+    cases e
+  | int _ _ => simp [substitute] at hs
+  | float _ => simp [substitute] at hs
+  | unit => simp [substitute] at hs
+
+/-- A const inside a substituted argument lies in an actual or below the
+substitution of a written const. -/
+theorem const_origin {xs : List Argument} {a b t : Argument} (hp : Subterm b t) {c : CArg}
+    (ht : t = .constant c) (hs : substitute xs a = some b) :
+    (∃ x ∈ xs, Subterm x (.constant c)) ∨
+      ∃ c0, Subterm a (.constant c0) ∧ Subterm (.constant (c0.subst (constants xs))) (.constant c) := by
+  induction hp generalizing a with
+  | self b =>
+    rw [ht] at hs
+    exact const_whole hs (.self _)
+  | nominal id l y t hy hp ih =>
+    rcases GeneratedProof.subst_head (d := .nominal id) (bs := l) hs with hm | ⟨zs, rfl, hz⟩
+    · exact .inl ⟨_, hm, ht ▸ Subterm.nominal id l y t hy hp⟩
+    obtain ⟨x, hx, he⟩ := GeneratedProof.substituted_mem hz hy
+    rcases ih ht he with h | ⟨c0, sub, val⟩
+    · exact .inl h
+    · exact .inr ⟨c0, .nominal id zs x _ hx sub, val⟩
+  | function r l y t hy hp ih =>
+    rcases GeneratedProof.subst_head (d := .function r) (bs := l) hs with hm | ⟨zs, rfl, hz⟩
+    · exact .inl ⟨_, hm, ht ▸ Subterm.function r l y t hy hp⟩
+    obtain ⟨x, hx, he⟩ := GeneratedProof.substituted_mem hz hy
+    rcases ih ht he with h | ⟨c0, sub, val⟩
+    · exact .inl h
+    · exact .inr ⟨c0, .function r zs x _ hx sub, val⟩
+  | left o x y t hp _ =>
+    subst t
+    exact const_whole hs (.left o x y _ hp)
+  | right o x y t hp _ =>
+    subst t
+    exact const_whole hs (.right o x y _ hp)
+
+/-- Literal actuals and literal written consts leave only literals. -/
+theorem subst_literal {xs : List Argument} {a b : Argument} (hs : substitute xs a = some b)
+    (actuals : LiteralArguments xs)
+    (written : ∀ c0, Subterm a (.constant c0) → ∃ n, c0.subst (constants xs) = .lit n) :
+    ∀ c, Subterm b (.constant c) → ∃ n, c = .lit n := by
+  intro c sub
+  rcases const_origin sub rfl hs with ⟨x, hx, h⟩ | ⟨c0, h0, h⟩
+  · exact actuals x hx c h
+  · obtain ⟨n, hn⟩ := written c0 h0
+    rw [hn] at h
+    cases h
+    exact ⟨n, rfl⟩
+
+theorem part_concrete {inv : Inventory} {b : Argument} {w : Ty} (h : typePart b = some w)
+    (ok : Applied inv w ∧ Scoped 0 0 w) (lits : ∀ c, Subterm b (.constant c) → ∃ n, c = .lit n) :
+    Concrete inv w := by
+  refine ⟨ok.1, ok.2, fun paged elem mem => (part_node b w _ h mem).1 paged elem rfl, ?_⟩
+  intro id ts cs mem c hc
+  obtain ⟨ys, sub, -, rfl⟩ := (part_node b w _ h mem).2 id ts cs rfl
+  exact lits c (subterm_trans sub (GeneratedProof.child (.nominal id) (GeneratedProof.constant_mem hc)))
+
+/-- Each program nominal of a field's part is a nested request. -/
+theorem part_witness (e : SuccessfulEntry) {i : Instance} {d : NominalDemand}
+    (reach : e.reaches i) (req : Requested e.pr e.l3 e.p i d) {s : Site} {a b : Argument}
+    (use : Use d.scope s a) (hs : substitute d.args a = some b) {w : Ty} (h : typePart b = some w)
+    (applied : Applied e.inv w) :
+    ∀ x ∈ rootNominals w, ∃ a', Needed e.pr e.l3 e.p e.r a' ∧ typePart a' = some x := by
+  intro x hx
+  obtain ⟨mem, prog⟩ := List.mem_filter.mp hx
+  cases x with
+  | named id ts cs =>
+    cases id with
+    | program m name =>
+      obtain ⟨ys, sub, rfl, rfl⟩ := (part_node b w _ h mem).2 _ _ _ rfl
+      obtain ⟨decl, found, -⟩ := applied.2.2 _ _ _ mem
+      obtain ⟨file, dv, hn, rfl⟩ := RootCycles.nominal_of_find found
+      let d' : NominalDemand := ⟨NameScope.of e.pr e.l3 e.p m file dv, ys, d.request⟩
+      have demand : Demands e.pr e.l3 e.p b d' := ⟨hn, rfl, sub⟩
+      exact ⟨d'.term, ⟨i, d', reach, .nested d s a b d' req use hs demand rfl, rfl⟩, rfl⟩
+    | _ => simp at prog
+  | _ => simp at prog
+
+/-! ## Steps of a layout walk -/
+
+theorem arg_node {id : DeclId} {ts : List Ty} {cs : List CArg} {x y : Ty} (hx : x ∈ ts)
+    (hy : y ∈ x.withArgs) : y ∈ (Ty.named id ts cs).withArgs := by
+  rw [Ty.withArgs, withArgsList_eq]
+  exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨x, hx, hy⟩)
+
+/-- Each node of a substituted type is a node of an actual at a parameter
+of the type, or the substitution of a node of the type. -/
+theorem subst_node (σ : List Ty) (ρ : List CArg) (t : Ty) :
+    ∀ x ∈ (t.subst σ ρ).withArgs, (∃ j, Ty.param j ∈ t.withArgs ∧ x ∈ (σ.getD j (.param j)).withArgs) ∨
+      ∃ y ∈ t.withArgs, (∀ j, y ≠ .param j) ∧ x = y.subst σ ρ := by
+  induction t using tyInduction with
+  | param j => exact fun x hx => .inl ⟨j, List.mem_cons_self, hx⟩
+  | int b s => exact fun x hx => .inr ⟨_, List.mem_cons_self, fun _ e => by cases e, List.mem_singleton.mp hx⟩
+  | float b => exact fun x hx => .inr ⟨_, List.mem_cons_self, fun _ e => by cases e, List.mem_singleton.mp hx⟩
+  | unit => exact fun x hx => .inr ⟨_, List.mem_cons_self, fun _ e => by cases e, List.mem_singleton.mp hx⟩
+  | named d ts cs ih =>
+    intro x hx
+    rw [Ty.subst, Ty.withArgs, withArgsList_eq, substList_eq_map] at hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact .inr ⟨_, List.mem_cons_self, fun _ e => by cases e, by rw [Ty.subst, substList_eq_map]⟩
+    · obtain ⟨u', hu', hx⟩ := List.mem_flatMap.mp hx
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hu'
+      rcases ih u hu x hx with ⟨j, hj, h⟩ | ⟨y, hy, np, e⟩
+      · exact .inl ⟨j, arg_node hu hj, h⟩
+      · exact .inr ⟨y, arg_node hu hy, np, e⟩
+  | run b t ih =>
+    intro x hx
+    rw [Ty.subst, Ty.withArgs] at hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact .inr ⟨_, List.mem_cons_self, fun _ e => by cases e, rfl⟩
+    · rcases ih x hx with ⟨j, hj, h⟩ | ⟨y, hy, np, e⟩
+      · exact .inl ⟨j, List.mem_cons_of_mem _ hj, h⟩
+      · exact .inr ⟨y, List.mem_cons_of_mem _ hy, np, e⟩
+
+/-- A step that keeps its nodes among the nodes above it keeps their facts. -/
+theorem nodes_below {inv : Inventory} {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    {r : DeclRef} {v w : Ty} (cv : Concrete inv v)
+    (wv : ∀ x ∈ rootNominals v, ∃ a, Needed pr l3 p r a ∧ typePart a = some x)
+    (ok : Applied inv w ∧ Scoped 0 0 w) (sub : ∀ y ∈ w.withArgs, y ∈ v.withArgs) :
+    Concrete inv w ∧ ∀ x ∈ rootNominals w, ∃ a, Needed pr l3 p r a ∧ typePart a = some x := by
+  refine ⟨⟨ok.1, ok.2, fun paged elem mem => cv.2.2.1 paged elem (sub _ mem),
+    fun id ts cs mem => cv.2.2.2 id ts cs (sub _ mem)⟩, fun x hx => wv x ?_⟩
+  obtain ⟨mem, prog⟩ := List.mem_filter.mp hx
+  exact List.mem_filter.mpr ⟨sub x mem, prog⟩
+
+theorem option_below {inv : Inventory} {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    {r : DeclRef} {id : DeclId} {ts : List Ty} {cs : List CArg} {x : Ty} (hx : x ∈ ts)
+    (cv : Concrete inv (.named id ts cs))
+    (wv : ∀ y ∈ rootNominals (.named id ts cs), ∃ a, Needed pr l3 p r a ∧ typePart a = some y)
+    (ok : Applied inv x.option ∧ Scoped 0 0 x.option) :
+    Concrete inv x.option ∧ ∀ y ∈ rootNominals x.option, ∃ a, Needed pr l3 p r a ∧ typePart a = some y := by
+  have nodes : ∀ y ∈ x.option.withArgs, y = x.option ∨ y ∈ (Ty.named id ts cs).withArgs := by
+    intro y hy
+    have e : x.option.withArgs = x.option :: (x.withArgs ++ []) := rfl
+    rw [e] at hy
+    rcases List.mem_cons.mp hy with h | h
+    · exact .inl h
+    · exact .inr (arg_node hx (by simpa using h))
+  refine ⟨⟨ok.1, ok.2, fun paged elem mem => ?_, fun id' ts' cs' mem => ?_⟩, fun y hy => ?_⟩
+  · rcases nodes _ mem with h | h
+    · simp [Ty.option, Ty.prelude] at h
+    · exact cv.2.2.1 paged elem h
+  · rcases nodes _ mem with h | h
+    · simp only [Ty.option, Ty.prelude, Ty.named.injEq] at h
+      obtain ⟨-, -, rfl⟩ := h
+      intro c hc
+      cases hc
+    · exact cv.2.2.2 id' ts' cs' h
+  · obtain ⟨mem, prog⟩ := List.mem_filter.mp hy
+    rcases nodes _ mem with rfl | h
+    · simp [Ty.option, Ty.prelude] at prog
+    · exact wv y (List.mem_filter.mpr ⟨h, prog⟩)
+
+/-- The nodes of a fixed declaration's field types: parameters, integers
+and nominal leaves of the prelude and the host with no const argument. -/
+private def fixedNode : Ty → Bool
+  | .param _ | .int .. => true
+  | .named (.program ..) _ _ => false
+  | .named _ _ cs => cs.isEmpty
+  | _ => false
+
+private theorem fixed_nodes : (Prelude.decls ++ Host.decls).all
+    (fun q => q.2.allFields.all fun f => f.ty.withArgs.all fixedNode) = true := by rfl
+
+theorem fixed_below {inv : Inventory} {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    {r : DeclRef} {id : DeclId} {ts : List Ty} {cs : List CArg} {d : Decl} {f : Field}
+    (cv : Concrete inv (.named id ts cs))
+    (wv : ∀ y ∈ rootNominals (.named id ts cs), ∃ a, Needed pr l3 p r a ∧ typePart a = some y)
+    (hd : (id, d) ∈ Prelude.decls ++ Host.decls) (hf : f ∈ d.allFields)
+    (ok : Applied inv (f.ty.subst ts cs) ∧ Scoped 0 0 (f.ty.subst ts cs)) :
+    Concrete inv (f.ty.subst ts cs) ∧
+      ∀ y ∈ rootNominals (f.ty.subst ts cs), ∃ a, Needed pr l3 p r a ∧ typePart a = some y := by
+  have shape : ∀ y ∈ f.ty.withArgs, fixedNode y = true :=
+    List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp fixed_nodes _ hd) f hf)
+  have nodes : ∀ x ∈ (f.ty.subst ts cs).withArgs, x ∈ (Ty.named id ts cs).withArgs ∨
+      (∃ j, x = .param j) ∨ (∃ b s, x = .int b s) ∨
+      ∃ i us, x = .named i us [] ∧ ∀ m n, i ≠ .program m n := by
+    intro x hx
+    rcases subst_node ts cs f.ty x hx with ⟨j, _, hj⟩ | ⟨y, hy, np, rfl⟩
+    · by_cases lt : j < ts.length
+      · exact .inl (arg_node (getD_mem lt _) hj)
+      · have out : ts.getD j (.param j) = .param j := by
+          simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.le_of_not_gt lt),
+            Option.getD_none]
+        rw [out] at hj
+        exact .inr (.inl ⟨j, List.mem_singleton.mp hj⟩)
+    · have fy := shape y hy
+      cases y with
+      | param j => exact (np j rfl).elim
+      | int b s => exact .inr (.inr (.inl ⟨b, s, rfl⟩))
+      | named i us ds =>
+        cases i with
+        | program m n => simp [fixedNode] at fy
+        | _ =>
+          cases ds with
+          | nil => exact .inr (.inr (.inr ⟨_, _, rfl, fun _ _ e => by cases e⟩))
+          | cons _ _ => simp [fixedNode] at fy
+      | _ => simp [fixedNode] at fy
+  refine ⟨⟨ok.1, ok.2, fun paged elem mem => ?_, fun id' ts' cs' mem => ?_⟩, fun y hy => ?_⟩
+  · rcases nodes _ mem with h | ⟨_, h⟩ | ⟨_, _, h⟩ | ⟨_, _, h, _⟩
+    · exact cv.2.2.1 paged elem h
+    all_goals cases h
+  · rcases nodes _ mem with h | ⟨_, h⟩ | ⟨_, _, h⟩ | ⟨_, _, h, _⟩
+    · exact cv.2.2.2 id' ts' cs' h
+    · cases h
+    · cases h
+    · cases h
+      intro c hc
+      cases hc
+  · obtain ⟨mem, prog⟩ := List.mem_filter.mp hy
+    rcases nodes _ mem with h | ⟨_, rfl⟩ | ⟨_, _, rfl⟩ | ⟨i, us, rfl, np⟩
+    · exact wv y (List.mem_filter.mpr ⟨h, prog⟩)
+    · simp at prog
+    · simp at prog
+    · cases i with
+      | program m n => exact (np m n rfl).elim
+      | _ => simp at prog
+
+/-- An owned step of a nominal: an argument, the Option around one, or a
+field of the declaration, fixed or written in the program. -/
+theorem step_kinds {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {u : Ty}
+    (program : ProgramInventory inv) (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
+    u ∈ ts ∨ (∃ v ∈ ts, u = v.option) ∨
+      ∃ d, inv.find? id = some d ∧ ∃ f ∈ d.allFields, u = f.ty.subst ts cs ∧
+        ((id, d) ∈ Prelude.decls ++ Host.decls ∨ ∃ m name, id = .program m name) := by
+  rcases PartTypes.step_cases edge with ⟨_, field⟩ | mem | entry
+  · simp only [declFieldTys, Inventory.declOf] at field
+    cases hd : inv.find? id with
+    | none => simp [hd] at field
+    | some d =>
+      rw [hd] at field
+      obtain ⟨f, hf, rfl⟩ := List.mem_map.mp field
+      have mem := find_mem hd
+      obtain ⟨own, eq⟩ := program
+      rw [eq] at mem
+      refine .inr (.inr ⟨d, rfl, f, hf, rfl, ?_⟩)
+      rcases List.mem_append.mp mem with fixed | source
+      · exact .inl fixed
+      · obtain ⟨⟨m, name, decl⟩, _, e⟩ := List.mem_map.mp source
+        exact .inr ⟨m, name, (congrArg Prod.fst e).symm⟩
+  · exact .inl mem
+  · exact .inr (.inl entry)
+
+/-- The inventory's entry of a demanded nominal is its scope's elaboration. -/
+theorem demand_decl {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (decls : Declarations (Inventory.ofProgram pr l3 p)) {a : Argument} {d : NominalDemand}
+    (h : Demands pr l3 p a d) {decl : Decl}
+    (found : (Inventory.ofProgram pr l3 p).find? (.program d.scope.m d.scope.d.name) = some decl) :
+    decl = elaborate d.scope d.scope.d := by
+  obtain ⟨hn, hsc, -⟩ := h
+  obtain ⟨ref, -, -⟩ := PartTypes.program_source found
+  apply PartTypes.unique_decl decls.2.1.1 (find_mem found)
+  apply List.mem_append.mpr
+  right
+  refine List.mem_filterMap.mpr ⟨(d.scope.m, d.scope.f, d.scope.d), hn, ?_⟩
+  simp only [ref]
+  rw [← hsc]
+
+theorem reach_inv {next : Ty → List Ty} {P : Ty → Prop} (step : ∀ v w, P v → w ∈ next v → P w)
+    {t u : Ty} (path : Reach next t u) (ht : P t) : P u := by
+  induction path with
+  | refl => exact ht
+  | step x y z edge _ ih => exact ih (step x y ht edge)
+
+/-- One layout step below a concrete, witnessed type. Only the consts the
+field items write need `spine`. -/
+theorem layout_step (e : SuccessfulEntry) (decls : Declarations e.inv)
+    (projection : FieldProjection e.pr e.l3 e.p) (once : InventoryConditionsGiveOnce)
+    (args : ArgumentsPass e.pr e.l3 e.p) (literals : EntryLiterals e)
+    (spine : ∀ i d, e.reaches i → Requested e.pr e.l3 e.p i d → ∀ x ∈ d.scope.d.fields, ∀ a,
+      ItemAt d.scope none x.site x.ty a → ∀ c, Subterm a (.constant c) →
+        ∃ n, c.subst (constants d.args) = .lit n)
+    {v w : Ty}
+    (hv : Concrete e.inv v ∧ ∀ x ∈ rootNominals v, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x)
+    (edge : w ∈ layoutStepTys e.inv v) :
+    Concrete e.inv w ∧ ∀ x ∈ rootNominals w, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x := by
+  obtain ⟨cv, wv⟩ := hv
+  have ok := RootCycles.layoutStep_applied decls ⟨cv.1, cv.2.1⟩ edge
+  have owned := RootCycles.layout_owned edge
+  cases v with
+  | named id ts cs =>
+    rcases step_kinds decls.1 owned with
+      mem | ⟨x, hx, rfl⟩ | ⟨decl, found, f, hf, rfl, fixed | ⟨m, name, rfl⟩⟩
+    · exact nodes_below cv wv ok (fun y hy => arg_node mem hy)
+    · exact option_below hx cv wv ok
+    · exact fixed_below cv wv fixed hf ok
+    · obtain ⟨a0, ⟨i0, d0, reach0, req0, rfl⟩, part0⟩ :=
+        wv _ (List.mem_filter.mpr ⟨List.mem_cons_self, rfl⟩)
+      simp only [NominalDemand.term, typePart, Option.some.injEq, Ty.named.injEq,
+        DeclId.program.injEq] at part0
+      obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := part0
+      obtain ⟨src, demand0⟩ := requested_source req0
+      have hdecl := demand_decl decls demand0 found
+      have full := (e.view e.r e.entry i0 reach0).2.2.2.1 d0 req0
+      have kinds := requested_header once args demand0 full
+      obtain ⟨hn0, hsc0, -⟩ := demand0
+      have proj := projection d0.scope.m d0.scope.f d0.scope.d hn0
+      try dsimp only at proj
+      rw [← hsc0] at proj
+      obtain ⟨x, hx, a, b, -, item, use, -, hs, part⟩ :=
+        proj d0.args kinds f (by rw [← hdecl]; exact hf)
+      have lits := subst_literal hs ((literals i0 reach0).2 d0 req0) (spine i0 d0 reach0 req0 x hx a item)
+      exact ⟨part_concrete part ok lits, part_witness e reach0 req0 use hs part ok.1⟩
+  | _ => simp [ownedStepTys] at owned
+
+/-- `LayoutDescendants` once the consts written in field items evaluate to
+literals at each requested nominal. -/
+theorem layoutDescendants_of (e : SuccessfulEntry) (decls : Declarations e.inv)
+    (projection : FieldProjection e.pr e.l3 e.p) (once : InventoryConditionsGiveOnce)
+    (args : ArgumentsPass e.pr e.l3 e.p) (literals : EntryLiterals e)
+    (spine : ∀ i d, e.reaches i → Requested e.pr e.l3 e.p i d → ∀ x ∈ d.scope.d.fields, ∀ a,
+      ItemAt d.scope none x.site x.ty a → ∀ c, Subterm a (.constant c) →
+        ∃ n, c.subst (constants d.args) = .lit n) :
+    LayoutDescendants e := by
+  intro i reach t root concrete u path
+  exact reach_inv (P := fun v => Concrete e.inv v ∧
+      ∀ x ∈ rootNominals v, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x)
+    (fun _ _ hv edge => layout_step e decls projection once args literals spine hv edge) path
+    ⟨concrete, (e.view e.r e.entry i reach).2.2.2.2.1 t root⟩
 
 end Kernel.L3.RootFields
 

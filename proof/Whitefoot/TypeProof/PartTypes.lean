@@ -41,7 +41,7 @@ private theorem field_domain (decls : Declarations inv) (arity : Arity inv id ts
   · rw [rowOf, hr] at cell
     exact (named_not_fields hr cell).elim
 
-private theorem step_cases (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
+theorem step_cases (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
     (Fields (rowOf inv (.named id ts cs)).parts ∧
       u ∈ declFieldTys inv (.named id ts cs) ts cs) ∨
     u ∈ ts ∨ ∃ v ∈ ts, u = v.option := by
@@ -332,7 +332,7 @@ theorem scope_of_demand {a : Argument} {d : NominalDemand} (h : Demands pr l3 p 
   rw [h.2.1]
   exact scope_nominal hm hd kind
 
-private theorem program_source {d : Decl}
+theorem program_source {d : Decl}
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
     DeclId.ofRef (.decl m name) = .program m name ∧ m ∈ p.unitModules ∧
       ∃ sc, ScopeOf pr l3 p (.decl m name) sc ∧ Nominal sc.d ∧ d = elaborate sc sc.d := by
@@ -357,7 +357,7 @@ private theorem program_source {d : Decl}
     rcases ref with h | ⟨_, h⟩ <;> rw [h] at eq <;> cases eq
     exact ⟨h, hm, _, scope_nominal hm source kind, kind, rfl⟩
 
-private theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
+theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
     (nd : (ds.map Prod.fst).Nodup) (hd : (id, d) ∈ ds) (he : (id, e) ∈ ds) : d = e := by
   induction ds with
   | nil => cases hd
