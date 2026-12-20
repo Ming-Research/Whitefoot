@@ -106,6 +106,7 @@ theorem fold_root (t : Nat × String) (rs : List (Loc Ty)) :
       · exact .inr ⟨r, List.mem_cons_self, h'⟩
     · exact .inr ⟨l, List.mem_cons_of_mem _ hl, he⟩
 
+omit [DecidableEq Ty] in
 theorem live_of_names {live : List String} {ls : List (Loc Ty)} (h : namesDeadLocal live ls = false)
     {l : Loc Ty} (hl : l ∈ ls) : LiveRoot live l.root := by
   intro y hy
@@ -506,6 +507,10 @@ theorem TrackedLive.events {a : AState Ty} (ha : TrackedLive track a) (c : Ctx T
     (es : List (Ev Ty)) (hf : ∀ e ∈ es, FormedFor track c e) :
     TrackedLive track (es.foldl (fun s e => (evStep c s e).1) a) :=
   fold_inv (TrackedLive track) ha (fun _ h e he => h.event c e (hf e he))
+
+theorem TargetsLive.leaves {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (ls : List (Leaf Ty)) :
+    TargetsLive (useLeaves c a ls).1 :=
+  (ha.tracked.leaves c ls).all
 
 theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {prog : Program Ty} {fn : Nat}
     (e : Ev Ty) (hf : EvFormed c prog fn e) : TargetsLive (evStep c a e).1 :=
