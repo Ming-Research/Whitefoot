@@ -1,9 +1,10 @@
-//! [OP-5, PRF-1, EFF-1, EFF-2, DER-3] the new checker's redundancy
-//! judgments on the stand-in's facts: a condition is redundant when its
-//! basis decides it, never because a join probe does, and a certificate when
-//! the fact sources' walk finds it so; a contradictory state admits its
-//! condition; a condition whose edges no fact source states is not posed;
-//! and the repair names the statements its deletion leaves unreachable.
+//! [OP-5, PRF-1, EFF-1, EFF-2, DER-3] The redundancy check uses the
+//! stand-in's facts for conditions. A condition is redundant when its
+//! basis decides it. A join probe alone does not suffice. A contradictory
+//! state admits its condition, and a condition without an edge relation is
+//! not posed. The repair names the statements deletion leaves unreachable.
+//! Certificate redundancy comes from the fact sources' walk at the local
+//! invariant's entering state.
 //!
 //! [`judge_unit`] judges every function a check builds, for the deletion
 //! request's tests; [`judge_forms`] judges the forms a check kept, for the
@@ -29,8 +30,8 @@ use super::{MAIN, block_id, checked, with_semantics};
 use crate::semantic::kernel::derive::basis;
 use crate::semantic::kernel::redundancy::EdgeRelations;
 
-/// What the new checker judged of every function a check built, on the
-/// stand-in's facts.
+/// The combined condition and certificate results for every function a
+/// check built.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub(crate) struct Judged {
     /// Each redundant rejection, by function in build order.

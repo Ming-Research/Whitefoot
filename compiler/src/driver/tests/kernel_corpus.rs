@@ -60,12 +60,8 @@ fn case_records(path: &Path) -> CaseRecords {
     let relations = Relations::start();
     let states = States::with_sources_and_forms();
     let permissions = Permissions::start();
-    // Recorded while the case is checked, for the derivation's recording to
-    // read whether a certificate is written after each local invariant.
-    let certificates = Certificates::start();
     let refusal = check_case(path);
     let (properties, relations, permissions) = (properties.finish(), relations.finish(), permissions.finish());
-    drop(certificates);
     let (states, kept) = states.finish();
     // Judged once every recording has finished, so that forming the kept
     // forms' states again records nothing.

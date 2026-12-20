@@ -1,8 +1,7 @@
-//! A stand-in, for the compiler's tests alone, for the facts the
-//! redundancy judgments' tests need. The fact sources (`sources`) give these
-//! facts by the one derivation, and the derivation's own tests walk them;
-//! the redundancy tests read the stand-in until they read the fact sources'
-//! walk, and it is deleted then.
+//! The compiler's redundancy tests use this stand-in for the facts at
+//! branch conditions. They take certificate verdicts from the fact sources'
+//! walk (`sources`). The stand-in can go once that walk also supplies the
+//! facts and edge relations for the condition checks.
 //!
 //! It walks one function in program order and gives four kinds of fact:
 //! each requirement of the function at its entry, over the parameters'
