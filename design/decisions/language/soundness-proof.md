@@ -298,7 +298,7 @@ Part L4's exit history admits constants, shared state and bindings on the same s
 
 ### decision l4-pending-step-is-proved-in-three-parts
 L4's pending work has three parts: the premise that the objects of unfinished statements live, the end of life before a state release, then `OwedStepAgrees` in items of its own.
-- replaced: The end of life before a state release and `OwedStepAgrees` as one item was on main; the owner changed it, because the lemma that a consumption keeps the frames is not on main, the proofs of the other strands' scope exits need it too, and the proved end-of-life fact would wait for the whole proof.
+- replaced: The end of life before a state release and `OwedStepAgrees` as one item was on main; the owner changed it, because the lemma that a consumption keeps the frames is not on main, other proofs of scope exits need it too, and the proved end-of-life fact would wait for the whole proof.
 - rejected: an agent proposed one item for the premise and the proof; the architect rejected it for the owner, because the shared premise would reach main only with the whole proof, which waits for the held-state statement, and works begun meanwhile on the old premises would rework more.
 
 ### decision l4-block-f-is-proved-in-four-parts
