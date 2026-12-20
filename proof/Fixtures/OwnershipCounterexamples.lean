@@ -5133,9 +5133,11 @@ wrong arm through a reference. The four programs here are the others that
 form a reference: after an end take in one node, a binding (`bindAfterPop`)
 and a reference argument (`callAfterPop`); a subscript below a loop head's
 cover (`indexThroughCover`); and a formation at an entry target whose variant
-the row changed (`directEntryTarget`). Each meets the judged premises, and the
-step whose event forms the reference does not realize its node; with the
-subscript in bounds the same program realizes every step. The two instances
+the row changed (`directEntryTarget`). Each met the judged premises, and the
+step whose event forms the reference does not realize its node. The two
+after an end take no longer meet them: the take writes the length that the
+row's entry fact describes, so the subscript is rejected [OP-4], in bounds or
+not. With the subscript in bounds the other two realize every step. The two instances
 after them, `structArm` and `writeAroundPrepare`, after whose rows a statement
 of part 4 is false, each miss a premise: the typing of an owned selection, and
 the node's form after a self-tail call or what a step leaves prepared for one.
@@ -5213,11 +5215,15 @@ def directEntryTarget : Lowered :=
 #eval expectEq "part 4's instances on main: the judged premises and the first unrealized step"
   ([bindAfterPop 1, callAfterPop 1, indexThroughCover 3, directEntryTarget].map fun L =>
     (judgedPremisesHold L, firstUnrealized L))
-  [(true, some "function 0 node 1: what it leaves"), (true, some "function 0 node 1: what it leaves"),
+  [(false, some "function 0 node 1: what it leaves"), (false, some "function 0 node 1: what it leaves"),
    (true, some "function 0 node 4: what it leaves"), (true, some "function 1 node 1: what it forms")]
 #eval expectEq "the same programs with the subscript in bounds: the first unrealized step and the findings"
   ([bindAfterPop 0, callAfterPop 0, indexThroughCover 0].map fun L => (firstUnrealized L, (checkRun L).findings))
-  [(none, []), (none, []), (none, [])]
+  [(some "function 0 node 1: what it leaves", [("realizes", "function 0 node 1: what it leaves")]),
+   (none, []), (none, [])]
+#eval expectEq "an end take writes the length its subscript is asked of, whatever the subscript"
+  ([bindAfterPop 0, bindAfterPop 1, callAfterPop 0, callAfterPop 1, indexThroughCover 0].map rejectionsOf)
+  [["OP-4 at node 1"], ["OP-4 at node 1"], ["OP-4 at node 1"], ["OP-4 at node 1"], []]
 
 /-! ### Last bindings in one node
 
@@ -5225,8 +5231,9 @@ def directEntryTarget : Lowered :=
 the store right after it. A binding, an end take and a rebinding of the same
 variable (`rebindAroundPop`), and a formation through a variable the node
 has just rebound (`formThroughRebound`). With the formation's place present
-each realizes every step with no finding; without it the step does not
-realize its node. -/
+the formation through a rebound variable realizes every step with no finding;
+without it the step does not realize its node. A formation after the end take
+is rejected [OP-4]: the take wrote the length the entry fact describes. -/
 
 /-- `r = &s[first]`, an end take, then `r = &s[second]`, in one node. -/
 def rebindAroundPop (first second : Nat) : Lowered :=
@@ -5269,7 +5276,8 @@ def bindingStatus (L : Lowered) : Bool × Option String × List Finding × List 
 
 #eval expectEq "last bindings in one node on main's realization"
   ([rebindAroundPop 1 0, rebindAroundPop 0 1, formThroughRebound 0, formThroughRebound 3].map bindingStatus)
-  [(true, none, [], []), (true, some "function 0 node 1: what it leaves", [], ["function 0 node 1"]),
+  [(false, some "function 0 node 1: what it leaves", [], []),
+   (false, some "function 0 node 1: what it leaves", [], []),
    (true, none, [], []), (true, some "function 0 node 2: what it leaves", [], ["function 0 node 2"])]
 
 /-- Whether the analysis holds reference variable `x` valid after node `j` of
@@ -9148,17 +9156,9 @@ private def sliceAfterOverwrite (unrelated : Bool := false) : Lowered :=
   let observe := fun (L : Lowered) => (premisesBesideAcceptance L, factsHoldAt L (fun _ => true),
     rejectionsOf L, (checkRun L).of "realizes")
   expectEq "a slice after overwriting its base, with no exchange in the row"
-    (observe (sliceAfterOverwrite false)) (true, true, ["REF-4 at node 1"], ["function 0 node 1: what it leaves"])
+    (observe (sliceAfterOverwrite false)) (true, true, ["REF-4 at node 1"], ["function 0 node 1"])
   expectEq "a slice after overwriting another array"
     (observe (sliceAfterOverwrite true), rangeLenAfter (sliceAfterOverwrite true) (0, 1) "z")
     ((true, true, [], []), some 0)
-
-/- A row that only binds its reference again, read through that reference. The
-two answers are for the entry fact about the old target and about the new one. -/
-#eval do
-  let rules := fun (fact : String) =>
-    exchangeRowRules exchangeRowBody exchangeRowEntry [.ltLen 0 (B fact)]
-      [XOp.ev (.rebind "b"), .formRef "item" (via "s" [.index "Array<u64>" 0])]
-  IO.println s!"rebinding only, then a subscript through the reference: old {rules "a"}, new {rules "b"}"
 
 end OwnCounter
