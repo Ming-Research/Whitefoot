@@ -1,7 +1,7 @@
-# Temporary (item 1606): measures how long a scope's cgroup.events keeps
-# `populated 1` after its only process has exited on a hosted runner, and runs
-# the three reservation tests that failed there in a loop under CPU load.
-# Removed before the full check.
+# Temporary (item 1606): drives the measurement guard's release on hosted
+# runners under CPU load, with the fixed guard and with the guard before the
+# fix as a control, and counts the transient scope states its drain check
+# absorbed or refused. Removed before the full check.
 name: W1606 measure-lock probe
 
 on:
@@ -12,38 +12,46 @@ permissions:
   contents: read
 
 jobs:
-  micro:
+  stress:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Host facts
-        run: |
-          uname -a
-          systemctl --version | head -1
-          cat /proc/cpuinfo | grep -m1 'model name'; nproc
-          systemctl --user is-system-running || true
-          cat /proc/self/cgroup
-      - name: Exit to populated 0 latency
-        run: python3 -I -B .github/tmp-measure-lock-latency.py 90
-
-  selftest:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        guard: [fixed, before]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Whole self-test once, timed
+      - name: Host facts
         run: |
-          uname -r
-          time python3 -B .github/test-measure-lock.py 2>&1 | tail -20
+          uname -a
+          grep -m1 'model name' /proc/cpuinfo
+      - name: Drive the guard under load
+        run: |
+          if [ "${{ matrix.guard }}" = before ]; then
+            git show a87fa6c5323a:ci/measure-lock.py > "$RUNNER_TEMP/measure-lock-before.py"
+            guard="$RUNNER_TEMP/measure-lock-before.py"
+          else
+            guard=ci/measure-lock.py
+          fi
+          for i in 1 2 3 4; do python3 -c 'while True: pass' & done
+          python3 -I -B .github/tmp-measure-lock-stress.py "$guard" 480
+          kill $(jobs -p) || true
+
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: The failing tests in a loop under load
         run: |
           for i in 1 2 3 4; do python3 -c 'while True: pass' & done
-          pids=$!
           fail=0
-          end=$((SECONDS + 480))
+          end=$((SECONDS + 300))
           n=0
           while [ $SECONDS -lt $end ]; do
             n=$((n+1))
