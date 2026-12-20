@@ -3422,7 +3422,10 @@ the different declarations, the second begins of `shadowStateType`,
 `deeperShadow`, `handleOnlyShadow` and the window view of `stateOverField`
 therefore also report `creation type`. With the same declarations,
 `beginAtType` admits the nested begin, and only the frames-below check
-excludes it.
+excludes it. #1516 also defers a waiting binder's fit until its statement
+takes effect (`Control.waitingBinder`). For the length-zero window of
+`stateOverField`, `RowEventsAgree` therefore no longer reports the begin's
+row. The lost fit still shows in `finalFit`.
 
 ### Block D's ownership after a row (#1013)
 

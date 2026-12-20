@@ -77,8 +77,11 @@ private def atSecondBegin (L : Lowered) :
   [some (some "Slots<u64>", true, true, [], some (false, true, false)),
    some (some "Slots<u64>", true, true, [], some (false, true, true)),
    some (some "WindowRecord", true, true, [], some (false, true, true))]
+-- Agreement after a begin defers the new binding's fit until the statement
+-- takes effect (`Control.waitingBinder`), so the length-zero window's lost
+-- fit shows only in `finalFit` above.
 #eval expectEq "state over field, agreement after the row"
-  (casesAtBegin.map fun L => (checkRun L).of "RowEventsAgree") [["function 1 node 0"], [], []]
+  (casesAtBegin.map fun L => (checkRun L).of "RowEventsAgree") [[], [], []]
 
 /-- Isolate each boundary of the realization check by using an ordinary
 parameter read, which does not begin, so the frames below are not read.
