@@ -705,7 +705,7 @@ MemberJoinReplay L12 open
 # below (`memberJoinOrder_of`).
 MemberJoinOrder L12 open
 # #1159 ConcurrencyProof/JoinStart.lean
-MemberJoinStart L12 open
+MemberJoinStart L12 proved memberJoinStart
 # #1160 ConcurrencyProof/JoinPaths.lean
 MemberJoinPaths L12 open
 # #1161 ConcurrencyProof/JoinInputs.lean
