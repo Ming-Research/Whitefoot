@@ -38,9 +38,16 @@ theorem Named.move {r r' : StrandReach} {p : Place} (h : Named r p) (e : r.redir
 def Apart (b : MemberSite P) (p : Place) : Prop :=
   ∀ cl ∈ b.cells, p.root ≠ (b.starter.reached cl.cell).root
 
+/-- The whole root of an object that is apart from the targets and is not
+the state of an object the starter's statement holds: what an end of life
+releases. -/
+def Released (b : MemberSite P) (p : Place) : Prop :=
+  Apart b p ∧ ∃ (kind : ObjKind) (o : ObjId), p = ⟨kind.root o, []⟩ ∧
+    (kind = .shared → o ∉ b.starter.reach.holding)
+
 /-- What a strand below child `z`, reaching `r`, may write. -/
 def Fits (b : MemberSite P) (z : StrandId) (r : StrandReach) (p : Place) : Prop :=
-  Named r p ∨ OwnRoot z p.root ∨ Apart b p
+  Named r p ∨ OwnRoot z p.root ∨ Released b p
 
 theorem Fits.move {b : MemberSite P} {z : StrandId} {r r' : StrandReach} {p : Place}
     (h : Fits b z r p) (e : r.redirect = r'.redirect) : Fits b z r' p :=
@@ -834,7 +841,7 @@ theorem pendingMoves {u w : Machine P} {t : Strand P} {p : Pending} {rest : List
     (life : ∀ o r, p = .endOfLife o r →
       r = none ∧ ∃ ob, u.obj? o = some ob ∧ ob.live = true ∧ ob.handles = 0)
     (zero : ∀ o ob, u.obj? o = some ob → ob.live = true → ob.handles = 0 →
-      Apart b ⟨ob.kind.root o, []⟩)
+      Released b ⟨ob.kind.root o, []⟩)
     (step : pendingStep u { t with steps := n, pending := rest } p = .next w e) :
     Log (Fits b z t.reach) u.trace w.trace ∧ ∀ x ∈ w.strands, x ∈ u.strands ∨ Good b z x := by
   have kept : ∀ q w', Pending.release q w' ∈ rest → Fits b z t.reach q :=
@@ -899,7 +906,7 @@ structure Stepping [Code C P] (c : C) (b : MemberSite P) (z : StrandId) (u : Mac
   life : ∀ o r rest, t.pending = .endOfLife o r :: rest →
     r = none ∧ ∃ ob, u.obj? o = some ob ∧ ob.live = true ∧ ob.handles = 0
   zero : ∀ o ob, u.obj? o = some ob → ob.live = true → ob.handles = 0 →
-    Apart b ⟨ob.kind.root o, []⟩
+    Released b ⟨ob.kind.root o, []⟩
   joined : ∀ js cells next, t.mode = .joining js cells next →
     ∀ i ∈ js, ∀ x, u.strand? i = some x → x.resultTo = none
 

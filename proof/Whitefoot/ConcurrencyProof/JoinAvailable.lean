@@ -622,6 +622,101 @@ private theorem incompatible (facts : MemberFacts c env J V den T m)
   have bad := ov_apart_of_covers disjoint (ov_covers_trans xa ap) (ov_covers_trans td dp)
   simp [Place.overlaps, ov_covers_refl] at bad
 
+/-- Two places that cover a common place overlap. -/
+theorem overlapsOfCommon {p q x : Place} (hp : p.covers x = true) (hq : q.covers x = true) :
+    p.overlaps q = true := by
+  obtain ⟨rp, pp⟩ := ov_covers_iff.mp hp
+  obtain ⟨rq, pq⟩ := ov_covers_iff.mp hq
+  rcases ov_prefix_total p.path q.path x.path pp pq with h | h
+  · exact Bool.or_eq_true_iff.mpr (.inl (ov_covers_iff.mpr ⟨rq.symm.trans rp, h⟩))
+  · exact Bool.or_eq_true_iff.mpr (.inr (ov_covers_iff.mpr ⟨rp.symm.trans rq, h⟩))
+
+/-- Two writes of different children of the launch, each covered by its
+member's view, do not overlap when the second is at a root its child owns or
+away from every cell. Each cover may be judged at its own machine, the
+actual one or an isolated one, as long as it lists the launch's members. -/
+theorem writesApart (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m)
+    {n₁ n₂ : Machine P} (atOne : ∀ x ∈ b.start.members, x ∈ n₁.members)
+    (atTwo : ∀ x ∈ b.start.members, x ∈ n₂.members)
+    {z z' : StrandId} {k l : MemberKey} {a d : Access}
+    (xz : b.Starts z k) (xw : b.Starts z' l) (different : z ≠ z')
+    (ac : AccessCovered V den n₁ z k a) (dc : AccessCovered V den n₂ z' l d)
+    (aw : a.writes = true) (dw : d.writes = true)
+    (reach : OwnRoot z' d.place.root ∨ ∀ cl ∈ b.cells, cl.cell.covers d.place ≠ true) :
+    a.place.overlaps d.place = false := by
+  cases over : a.place.overlaps d.place with
+  | false => rfl
+  | true =>
+  exfalso
+  have same : d.place.root = a.place.root := by
+    apply Classical.byContradiction
+    intro ne
+    rw [ov_overlaps_of_root (fun e => ne e.symm)] at over
+    cases over
+  have oldA : ¬ OwnRoot z a.place.root :=
+    fun own => ownApart (m := n₂) atTwo xz xw different own dc same
+  have oldD : ¬ OwnRoot z' d.place.root :=
+    fun own => ownApart (m := n₁) atOne xw xz (Ne.symm different) own ac same.symm
+  have away := reach.resolve_left oldD
+  obtain ⟨x, ap, dp⟩ : ∃ x : Place, a.place.covers x = true ∧ d.place.covers x = true := by
+    rcases Bool.or_eq_true_iff.mp over with h | h
+    · exact ⟨d.place, h, ov_covers_refl _⟩
+    · exact ⟨a.place, ov_covers_refl _, h⟩
+  obtain ⟨pre, current, run, pending, ⟨fs, stack⟩, ⟨evs, row⟩, choice, step, rest⟩ := launch
+  have through : PassesThrough c env m b.before :=
+    ⟨pre, .step _ _ _ (.strand b.starter.id) step rest⟩
+  obtain ⟨fits, numbers, cells⟩ := facts.faithful.sites.1 _ _ _ _ _ _ _ _ _
+    through (List.mem_of_find?_eq_some current) run pending stack row
+  rw [choice] at fits
+  obtain ⟨ko, ks, _, ki, kz, _⟩ := xz
+  obtain ⟨lo, ls, _, li, lw, _⟩ := xw
+  rw [ko] at ks kz
+  rw [lo] at ls lw
+  have ne : k.index ≠ l.index := by
+    intro eq
+    rw [eq] at kz
+    exact different (kz.trans lw.symm)
+  obtain ⟨_, fa, hu, ownU, wu, locU⟩ := ac.resolve_left oldA
+  obtain ⟨_, fb, hv, ownV, wv, locV⟩ := dc.resolve_left oldD
+  rw [ko, ks] at hu locU
+  rw [lo, ls] at hv locV
+  obtain ⟨sep, ok, reflects⟩ := pairAt fits (facts.permitted _ _ choice) ki li ne hu hv
+  have noAcc : accumulatingPair ((V b.frame.origin
+      (b.before.counts b.frame.origin).sites).acc J) fa.use fb.use = false := by
+    cases useV : fb.use.cell? with
+    | none => cases useU : fa.use.cell? <;> simp [accumulatingPair, useU, useV]
+    | some j =>
+      by_cases h : j < b.cells.length
+      · have entry := List.getElem?_eq_getElem h
+        obtain ⟨q, eq, cell⟩ := (cells j _ entry).2 l.index fb hv useV
+        rcases locV with absent | ⟨q', t, someQ, dt, covers⟩
+        · simp [eq] at absent
+        · have same := Option.some.inj (someQ.symm.trans eq)
+          subst q'
+          rw [cell t dt] at covers
+          exact (away _ (List.getElem_mem h) covers).elim
+      · have miss := numbers j
+        simp [h] at miss
+        cases useU : fa.use.cell? with
+        | none => simp [accumulatingPair, useU, useV]
+        | some i =>
+          by_cases hij : i = j
+          · subst hij
+            simp [accumulatingPair, useU, useV, miss]
+          · simp [accumulatingPair, useU, useV, hij]
+  have left := wu aw
+  have right := wv dw
+  simp only [pairOk, ownU, ownV, left, right, noAcc, Bool.false_or, Bool.true_or,
+    Bool.not_true, Bool.false_eq_true, ↓reduceIte] at ok
+  rcases locU with absent | ⟨q, x', hq, dx, xa⟩
+  · simp [absent] at ok
+  rcases locV with absent | ⟨r, t, hr, dt, td⟩
+  · simp [absent] at ok
+  have proof : sep q r = .proved := by simpa [hq, hr] using ok
+  have disjoint := facts.separation _ _ _ _ _ _ _ _ ne dx dt (reflects q r proof)
+  have bad := ov_apart_of_covers disjoint (ov_covers_trans xa ap) (ov_covers_trans td dp)
+  simp [Place.overlaps, ov_covers_refl] at bad
+
 /-- A path on which the endpoints disagree has a step that fails to
 preserve the place. -/
 private theorem changed {start : Machine P} (path : Reaches c env start m)
@@ -1202,29 +1297,43 @@ private theorem initialRecord (wait : MemberWaiting c env m y k st b ids n)
       (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries).2 x prior
     exact added.resolve_left (fun h => fresh x (old ▸ h) below)
 
-/-- A pending end of life cannot queue a release of a target. A state
-target still has the handle of the enclosing atomic statement. -/
+/-- An object the statement around the site holds keeps the handle of
+that statement. -/
+private theorem heldCounted (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {u : Machine P}
+    (state : Lineage.State c env m u) (here : u.strand? y = some st)
+    (through : PassesThrough c env m u) {o : ObjId} {ob : Obj}
+    (look : u.obj? o = some ob) (live : ob.live = true)
+    (held : o ∈ b.starter.reach.holding) : ob.handles ≠ 0 := by
+  intro zero
+  rw [← (installedAt ready.wait).2.2.1] at held
+  obtain ⟨holder, mem, _, has⟩ := state.holder (Lineage.lookupSelf here) ready.running o held
+  have counted := facts.faithful.counted u through o ob look live
+  have present : holder ∈ u.strands.filter (fun t => t.holding.contains o || t.mode.begun o) :=
+    List.mem_filter.mpr ⟨mem, by simp [has]⟩
+  have positive := List.length_pos_of_mem present
+  unfold handlesHeld at counted
+  omega
+
+/-- A pending end of life cannot queue a release of a target, nor of the
+state of an object the statement around the site holds, which still has
+that statement's handle. -/
 private theorem zeroApart (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u : Machine P}
     (state : Lineage.State c env m u) (here : u.strand? y = some st)
     (through : PassesThrough c env m u) {o : ObjId} {ob : Obj}
     (look : u.obj? o = some ob) (live : ob.live = true) (zero : ob.handles = 0) :
-    JoinWrites.Apart b ⟨ob.kind.root o, []⟩ := by
+    JoinWrites.Released b ⟨ob.kind.root o, []⟩ := by
+  refine ⟨?_, ob.kind, o, rfl,
+    fun _ held => heldCounted facts ready state here through look live held zero⟩
   intro cl hc eq
   obtain ⟨ord, holds⟩ := targetKind (facts.sites b ready.wait.launch).1 hc
   have root : (b.starter.reached cl.cell).root = ob.kind.root o := eq.symm
   cases kind : ob.kind with
   | frozen | word => rw [root, kind] at ord; cases ord
   | shared =>
-    have held := holds o (by rw [root, kind]; rfl)
-    rw [← (installedAt ready.wait).2.2.1] at held
-    obtain ⟨holder, mem, _, has⟩ := state.holder (Lineage.lookupSelf here) ready.running o held
-    have counted := facts.faithful.counted u through o ob look live
-    have present : holder ∈ u.strands.filter (fun t => t.holding.contains o || t.mode.begun o) :=
-      List.mem_filter.mpr ⟨mem, by simp [has]⟩
-    have positive := List.length_pos_of_mem present
-    unfold handlesHeld at counted
-    omega
+    exact heldCounted facts ready state here through look live
+      (holds o (by rw [root, kind]; rfl)) zero
 
 private theorem branchStep (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
@@ -1444,7 +1553,7 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   have checked := JoinWrites.Log.events (u := u) (v := v) log he
   rw [kind] at checked
   have fits : JoinWrites.Fits b z t.reach a.place := checked write
-  have named := fits.resolve_right (fun h => (h.resolve_left mine) cl hc same)
+  have named := fits.resolve_right (fun h => (h.resolve_left mine).1 cl hc same)
   obtain ⟨q, plain, hit⟩ := named
   have steps := preserves facts ready.live
   have state := steps.state ⟨before, tail⟩
@@ -1466,6 +1575,67 @@ private theorem internal (facts : MemberFacts c env J V den T m)
     plain hit inner outer maps ?_
   intro x hx eq
   exact mine ((eq.trans same.symm) ▸ own x hx)
+
+/-- A program write of a step below the waiting starter between the launch
+and the join belongs to one child's branch, is covered by that child's view,
+and is at a root the child owns or away from every cell. A release at an
+object's whole root is no ordinary write the statement around the site
+holds. -/
+theorem actualWrite (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
+    (path : Reaches c env b.start u) (step : stepAt c env u src = some v)
+    (rest : Reaches c env v m) (inside : y <+: u.originOf src.concerns)
+    {e : Event} (he : e ∈ stepEvents u v) {d : Access} (kind : e.kind = .access d)
+    (write : d.writes = true) (ord : OrdinaryRoot d.place.root)
+    (held : ∀ o, d.place.root = .state o → o ∈ b.starter.reach.holding) :
+    ∃ z ∈ ids, ∃ key, b.Starts z key ∧ z <+: u.originOf src.concerns ∧
+      AccessCovered V den m z key d ∧
+      (OwnRoot z d.place.root ∨ ∀ cl ∈ b.cells, cl.cell.covers d.place ≠ true) := by
+  obtain ⟨t, get, active, z, hz, sub, branch, front, redirects, maps, _⟩ :=
+    branchOfStep facts ready path step rest inside
+  have launch := ready.wait.launch
+  have before := Lineage.append (fromStart launch) path
+  have onPath := Ordinary.onPath facts (Ordinary.advances facts ready.live)
+  have during := onPath.step u v src before step rest
+  obtain ⟨origin, i, record⟩ := during.recorded e he
+  have members := membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2
+  obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
+  have starts := startsAt ready.wait born fresh
+  have reach := (installedAt ready.wait).2.2.1
+  have program : m.objectReleaseAt i = false := by
+    apply Ordinary.notCleanup record kind ord
+    intro o root
+    have hold := held o root
+    rw [← reach] at hold
+    exact (onPath.point m ⟨facts.reached, .refl _⟩).live st
+      (List.mem_of_find?_eq_some ready.wait.current) ready.running o hold
+  have cov := facts.faithful.covered i e d z key record kind program (members _ born)
+    (origin.symm ▸ branch)
+  refine ⟨z, hz, key, starts, branch, cov, ?_⟩
+  by_cases mine : OwnRoot z d.place.root
+  · exact .inl mine
+  right
+  have tail := Reaches.step _ _ _ _ step rest
+  have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
+  have checked := JoinWrites.Log.events (u := u) (v := v) log he
+  rw [kind] at checked
+  have fits : JoinWrites.Fits b z t.reach d.place := checked write
+  rcases fits with named | owned | ⟨_, obKind, o, eq, notHeld⟩
+  · obtain ⟨q, _, hit⟩ := named
+    have steps := preserves facts ready.live
+    have state := steps.state ⟨before, tail⟩
+    have inner := (shaped state (Lineage.lookupSelf get) active).1
+    rw [redirects] at inner hit
+    intro cl hc
+    obtain ⟨dest, mem⟩ := maps cl hc
+    rw [hit]
+    exact awayFromCells inner ⟨dest, List.mem_append.mpr (.inl mem)⟩ (cellNames facts launch cl hc)
+  · exact (mine owned).elim
+  · exfalso
+    rw [eq] at ord held
+    cases obKind with
+    | frozen | word => simp [ObjKind.root, OrdinaryRoot] at ord
+    | shared => exact notHeld rfl (held o rfl)
 
 /-- Split the isolated trace at each step. In particular, equal lookups
 of an empty slot would not alone imply that the slot still exists. -/
