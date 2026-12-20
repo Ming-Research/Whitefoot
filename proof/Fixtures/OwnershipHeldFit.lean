@@ -127,7 +127,8 @@ inside another statement that supplied a reached reference parameter.
 An ordinary helper can use the state through its parameters [SHARE-2,
 WAIT-1]. The check concerns live references, since old bindings may
 remain in the store after their scopes end. -/
-def atomicSources (c : Ctx Ty) (st : Store) (act : ActId) (a : AState Ty) (node : Node Ty) : Bool :=
+def atomicSources {Ty : Type} [DecidableEq Ty] (c : Ctx Ty) (st : Store) (act : ActId)
+    (a : AState Ty) (node : Node Ty) : Bool :=
   let names := fun x => (st.root? (.binding act x)).any namesState
   let begins := node.evs.any fun
     | .atomicBegin .. => true
