@@ -1,0 +1,41 @@
+name: tmp-range-tests
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Check the two regressions against independent faults in the trial checkout
+        shell: bash
+        run: |
+          kernel=compiler/src/semantic/kernel
+          # Include the upper endpoint. The pair test uses only interior values.
+          sed -i '/premises.push(Literal::below(&value, &upper));/s/Literal::below/Literal::at_most/' "$kernel/derive/instances.rs"
+          # Ignore an instance overflow on closing a problem. The single-step
+          # test selects only one value and cannot reach this arm.
+          sed -i '/match negation.ceiling(&clauses) {/a\        Some(Ceiling::Instances) => {},' "$kernel/derive.rs"
+          git diff -- "$kernel"
+          named=semantic::tests::kernel_certificate::named
+          clauses=semantic::kernel::sources::tests::clauses
+          derive=semantic::kernel::derive::tests
+          status=0
+          perl .github/run-check.pl range-controls cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --exact \
+            "$named::an_instance_outside_the_range_is_vacuous" \
+            "$named::a_named_step_states_the_instance_step_1_does_not_form" \
+            "$clauses::a_state_clause_counts_selected_pairs_against_the_instances_ceiling" \
+            "$clauses::a_range_requirement_is_instantiated_at_the_read_a_goal_compares" \
+            "$derive::a_fact_with_257_instances_is_over_the_instances_ceiling" \
+            "$derive::instances_of_two_rounds_count_together_against_the_ceiling" \
+            2>&1 | tee "$RUNNER_TEMP/controls.log" || status=$?
+          test "$status" -eq 101
+          grep -F "test $named::an_instance_outside_the_range_is_vacuous ... FAILED" "$RUNNER_TEMP/controls.log"
+          grep -F "test $clauses::a_state_clause_counts_selected_pairs_against_the_instances_ceiling ... FAILED" "$RUNNER_TEMP/controls.log"
+          grep -F '4 passed; 2 failed' "$RUNNER_TEMP/controls.log"
