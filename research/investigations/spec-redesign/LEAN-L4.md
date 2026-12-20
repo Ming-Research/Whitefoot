@@ -800,6 +800,33 @@ section "What a valid holder selects at the row's end (#1137)".
   `deadRooted`, `paramTargetRootFree` and `formationRootsTyped` are removed;
   their results stay above.
 
+### A binding between writes to shared state (#1516)
+
+Does the shape outside the activation that `RowSelected` requires hold
+between writes? In `proof/Fixtures/OwnershipCounterexamples.lean`,
+`stateAtBinding` creates a shared word, enters an atomic statement and
+writes its state through the statement's binding `v`. It forms `r` through
+`v` and writes a word through `v` again in the same node. Only the first
+write varies, a word or an empty aggregate. These are chapter 7 graphs
+and their lowered rows. The aggregate is not a source value of type `u64`.
+
+On 2026-12-19 the expectation of two clean runs failed
+([5532520b2, proof run 50575609881](https://github.com/Ming-Research/Whitefoot/actions/runs/50575609881)).
+Both runs passed the program checks, realized each step and exited with
+status 0. Only the aggregate gave findings, all at function 0 node 2:
+`RowLastBinding` for `r`, `RowSelectionKept` for `v` and `RowsKeepHandles`.
+The last is a premise for release, absent from `RowContext`.
+
+`stateBindingChecks` checked both entry invariants and the binding record
+([b6e8538e4, proof run 50576207600](https://github.com/Ming-Research/Whitefoot/actions/runs/50576207600)).
+The shared state is outside the activation and the row has no holes.
+At the binding, `heldFits` and the selection both hold for the word and
+both fail for the aggregate. Exempting only the selected place in the
+probe makes the selection hold in both runs. The final write restores
+the word before `fitsAfter` reads the store. This isolates the shape
+clause at the binding. It does not establish that exempting the state
+would suffice to recover its shape at the end of the node.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
