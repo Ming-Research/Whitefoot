@@ -164,7 +164,7 @@ and takes a parallel part's statement as a premise.
 | 5c4d, conditions and statements (item 1337) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEdit.lean`, the affected proofs and fixtures | Distinct binders per selection, payload checks at each new selection, a single typed witness on both walks, and the three statements below | none of the three proofs |
 | 5c4d, one binding | `OwnProofs/` | `RowBindingShares` extends the incoming witness at one event | the two event boundaries and formation facts |
 | 5c4d, one walk | `OwnProofs/` | `RowEditWalk` derives the observations and transports the witness, with a known-path result for 5b and 6b | the edit and local protection conditions |
-| 5c4d, the accesses | `OwnProofs/` | derive those conditions and apply `RowEdit.rowEditWalk` to prove `RowEditShares` (`RowEditEvents.lean`, `RowEditClass.lean`, `RowEditShares.lean`); the end take's two window accesses are `RowPopShares`, open | the comparison and access facts |
+| 5c4d, the accesses | `OwnProofs/` | `RowEditShares` and `RowPopShares` derive the protection conditions for `RowEditWalk`. The latter covers consumption of the last slot and the length write in `RowPop.lean`. | the comparison and access facts |
 | 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
@@ -5195,7 +5195,208 @@ same window as overlapping. Where separation comes from an `apart` answer,
 against the enclosing window. To finish, connect the surviving holder's
 static answer to that clause or to the appropriate structural comparison,
 then account for all storage steps of the known path and cover suffix and
-the cover's `slotWordsKept` obligation. `RowPopShares` stays open.
+the cover's `slotWordsKept` obligation. #1403 left `RowPopShares` open.
+
+#### Comparing the window before the end take (#1530)
+
+On `b64ce9cf8` the statement in `OwnProofs/Interface.lean` is unchanged
+from #1403. The following is a derivation to formalize. The execution
+results below are from the fixtures. They do not certify the derivation.
+
+**Which selection to compare.** Let `s` be the store at the start of the
+pop, after the preceding events of this node. Let `q` be the place in
+`RowRun.endTake`, and `y` the selection of the value held at the surviving
+reference's binding in `s`. The useful public conclusion is
+`RowComparison.NoProper (.one q) y`. A target may equal the window. A
+range base may neither equal it nor be below it, even for zero elements.
+This is the comparison requested in #1139's research at `b9e7f6168`.
+
+The access premise supplies a location extended by `last` or `len`.
+Removing the extension from a cover leaves its anchor unchanged. Enclosing
+the last slot at that anchor alone does not establish a selection of the
+parent window. Instead use the first length read. In `take_agrees` in
+`RowPrefixWindows.lean` the address reads and the three word reads
+leave the store and the reference lookup table unchanged. Keep the
+length read's operand evidence at this cut. Split `RowEdit.fresh` at its
+final measure step. The prefix resolves to `.one q` by
+`RowEdit.fresh_resolves` and uniqueness of the resolution in `endTake`.
+The step's `parentFits` gives `storageAt` there.
+
+Use `RowBinding`'s source-location argument with the actual `boundSoFar`
+at this cut. The prefix supplies the newest binding, and the first
+read supplies agreement on the saved parameter roots. The pop passed
+`accessRejection`. Its `evTyped` checks the path ending in `last`, so
+`slotStepTyped` permits a referent step only at position zero on a
+reference binding. Thus the source argument gives one resolved location
+`l` selecting the window under the boundary map. From `targetsShared`
+take one qualified witness of the holder with location `r` selecting
+`y` under **that map**, including its mapped suffix. Keep the two checks
+on the same candidate through a join. `take_agrees` uses `positionFacts`.
+Apply `rowPrefixCorrespondence` to the first length read to get the
+full `factsAt`, including the root, range and comparison facts at `s`
+for `rowComparisonSound`.
+
+**Where separation occurred.** Apply `RowEditAccess.pop_survives` to
+this pair. For `atOrAbove r l`, `RowComparison.above` bounds the depth
+of `y` by the depth of the singleton and gives the sibling condition
+for `noProper_depth`. Otherwise `judgeLoc` separated `r` from `l` extended
+by `filled`. If it also separates `r` from `l`, the overlap implication
+of the second clause of `CompareAt`, with the result reversed, suffices.
+The following cases exhaust what appending that one step can change
+(`Places.lean`, [OWN-7, WIN-2] in `spec/next/kernel-spec.md`).
+
+| holder, window | comparison that can change |
+|---|---|
+| two paths | full paths |
+| cover, path | common-length cuts of anchor and path |
+| path, cover or covers of different identities | none, since the window anchor stays fixed |
+| covers of one identity | relative suffixes from the same mapped selection |
+
+For the mixed cut, write `m` for the length of the window path. Only
+an anchor longer than `m` changes the cut. It is then cut at `m + 1`,
+including the position beside `filled`. Distinct roots separated by
+`rootsApartFor` remain separated on the resolved shorter paths. For
+a positive `.apart` keep the **original ordered question**, including
+that longer cut on the holder side. Use `Selected.cut` or
+`Selected.shorten` and `Cut.comparedAt` for the holder. On the other
+side use the second alternative of `AtComparedCut` with the unextended
+location and `.one q`. As in `Cut.comparedAt`, presence of the known
+selection and `formation_lookups` transport `locHolds` to the formation
+store. The first clause of `CompareAt` now puts `y` beside `.one q`.
+Reverse this and apply `noProper`. No answer on a shorter pair is needed.
+The final clause, `filledPart`, only excludes coverage by individual slots.
+
+**Stopping the common walk at the window.** Factor the induction of
+`ov_besideFrom` in `OwnProofs/Overlap.lean`, keeping that theorem's
+statement. Write `walk o xs` for `xs.foldl (ovStep tc val s) o`.
+Take the same hypotheses on the common start `o`, the cells, the entry
+answers and the current store, with `OkFrom` for `as` and `bs` alone.
+The proposed helper has the following implication.
+
+```text
+judgeSteps tc pr base as (bs ++ tail) same = .disjoint →
+  let x := walk o as
+  let y := walk o bs
+  let rs := as.drop bs.length
+  (ApartBaseO x y ∧ ApartBaseO y x) ∨
+    (x = walk y rs ∧ ∃ base' same', judgeSteps tc pr base' rs tail same' = .disjoint)
+```
+
+When `bs` ends, the second alternative holds with the current `base` and
+`same`. An empty left list cannot give a disjoint judgment. For two
+nonempty lists, `.separates` and transparent index or segment pairs with
+unequal offsets already give the first alternative by `ov_beside_tails`
+on the remaining **unextended** walks. An identical pair or a transparent
+pair with equal offsets gives equal next selections. Reuse
+`continueWalk`'s transport of sibling, distinctness and bound facts and
+extend the comparison base on the left. Dropping a step on each side
+leaves `rs` unchanged. The `.overlaps` verdict contradicts the hypothesis.
+With `tail = []` the residual judgment cannot be disjoint, giving the
+original theorem for all its callers.
+
+For `tail = [.part t .filled]`, keep the holder steps as compared and
+remove just the appended step from the window walk. In the mixed case
+that includes the step, the holder list is still cut at `m + 1`.
+For paths start at `rootSel`, use `Cut.facts` at the actual holder cut
+and the unextended window, and use `Selected.exactPath` for the window.
+For suffixes start at the same well-formed mapped selection and use
+`ov_stepsFrom`. In each case the holder walk encloses the targets and
+base, and `Sel.matchesCapture_prefix` for a singleton fixes the end of
+the window walk at `some (.one q)`. The first alternative therefore
+gives separation by
+`beside_of_walk` and `beside_under`. In the second, `rs` must be nonempty.
+The right list has just one step, so its pair must separate immediately.
+Inspecting `stepJudge` leaves only a part (`next` or `free`) or
+`.measure i` with `i < Layout.slots` on the holder side. Even an empty
+range overlaps `filled`.
+
+* Carry absence of part steps on the known path and the cover suffix
+  in the proof of `Joins.PathFacts`. `Good.resolve` gets it for the
+  written steps from `accessRejection = none` and `namesPart` [TYPE-10].
+  Substitution appends the remaining steps. Range and payload formation
+  append a range and a payload, respectively. Parameter and state roots
+  start with no steps. Joins retain candidates or take a prefix
+  (`anchor_pre`). `asOwn` and conversion of a rebound cover at a header
+  discard its suffix, and `headerSteps` changes offsets only. These
+  cases carry the property through the existing induction over passes.
+* For a measure, the second alternative starts `rs` at `.one q` itself.
+  Use `Joins.enclose_prefix` on the steps after the measure, which contain
+  no dereference. The word `q.below [i]` then covers every target and any
+  base. This contradicts `RowEditAccess.word_apart` using `storageAt` at
+  `q` and `targets_typed` for the qualified holder. A range supplies a
+  typed storage base even when it supplies no element. This uses no
+  claim about measures in provisional loop summaries.
+
+This would change the internal induction used for ordinary comparisons.
+Keeping that proof separate and tracking `Inv2` in a second induction
+would leave it untouched, but would repeat the analysis of transparent
+steps and require a further equal-or-apart argument at the measure.
+The shared induction also avoids reconstructing a shorter judgment on
+the holder anchor. The different-root `.apart` case above still needs the
+original question.
+
+**What passes to another witness.** Counting from the length read,
+the two accesses in `RowPopShares` are at offsets 3 and 5. Offset 4
+writes the result binding and belongs to `RowEditShares`. Align stores
+by the prefix snapshots. For offset 5, follow the held reference back
+through 4 and 3 by `reference_after_put`. The destination has own mode
+and the holder has reference mode. The consumed place has a nonempty
+path. At offset 3 the store is already `s`. Uniqueness of `root?` and
+`Held.targets` now transfers both exclusions to any `RowSelected` for
+that binding in the relevant pre-access store. It gives no equality
+of locations or of descriptor reads.
+
+Both edits are strictly below `q`, hence neither covers a target or a
+base. To classify the length write, suppose a storage step of the
+requested witness starts at `.one q`. The prefix argument of
+`RowEdit.observe_walk` through `encloses_after_step` puts every target
+strictly below `q` and any base at or below it. Either a reference target
+or a range base contradicts the transferred exclusions. Apply this
+argument to the known walk and, for a mapped witness, also to its
+suffix. For the consumption, the slot itself has a typed address. For
+the length write, `fresh_measure` on its operand gives the typed parent
+in the store immediately before the write. Use the address of this
+parent and both exclusions in the coverage argument of
+`RowEditClass.slot_words_kept`. A word missed by the parent is also
+missed by its length child. This covers `len`, `head` and `cap` of
+the storages behind a cover's slots and base, including an empty range.
+`RowEditWalk` then handles the descriptor reads and segment
+extents of that witness. This needs no whole-window write, restored
+frame invariant or post-edit selection as input.
+
+The implementation exposes `RowPop.window_noProper` at the operation
+entry and `RowPop.window_noProper_selected` at either window edit.
+`RowEdit.projected_encloses` supplies the same projection argument to the
+edit replay and the window's descriptor exclusion.
+
+**Execution evidence.** The [proof run on
+`be75b42f2`](https://github.com/Ming-Research/Whitefoot/actions/runs/50583440798)
+checked `takeGround`, `takeSelection` and the separate `ApartGround`
+diagnostic in `Fixtures/OwnershipTargets.lean`. The merge at `b64ce9cf8`
+changed only imports in that file and `OwnershipCounterexamples.lean`.
+For the three `takeCases` the actual range is empty at offset 1. The
+last column follows from the observed bases by the definition of
+`NoProper`.
+
+| window and range base | positive answer | ground failure | holder survives | window misses base |
+|---|---|---|---|---|
+| same | yes | yes | yes | no |
+| same | no | no | no | no |
+| distinct | yes | no | yes | yes |
+
+All three executions exit with zero and satisfy the query on the
+range and filled slots. The first loses sharing at the length write
+and lacks the covering read. Adding both entries for the aliases fails
+the caller comparison. The second lacks survival. The third keeps
+sharing. In `OwnershipCounterexamples.lean`, both `emptyRangeAcrossTake`
+offsets 0 and 1 give [REF-2] on the later read, and `wholeDuringTake`
+keeps the window target even while `heldFits` is false between edits.
+The [shared cursor execution in
+#1139](https://github.com/Ming-Research/Whitefoot/actions/runs/50573294838)
+also distinguishes a surviving window from an invalidated slot. The
+substituted slot and empty range at that cursor's anchor fail
+`readsBelow`. None of these executions refutes the comparison under
+all its premises.
 
 ### Block E's corrections (#818)
 

@@ -304,6 +304,9 @@ WrittenConstsEvaluate L3 open
 # InventoryConditionsGiveOnce.
 RootArgumentsLiteral L3 open
 RootValuesConcrete L3 open
+# #1321 TypeProof/RootFields.lean proves rootFieldsConcrete_of from
+# ExpandedArguments, LookupByRoleOnly, ModuleVerdictSources,
+# InventoryConditionsGiveOnce and ConstsTraced.
 RootFieldsConcrete L3 open
 # #1322 TypeProof/RootCycles.lean proves rootCycleTransfer_of from
 # LayoutCyclesBelow, ModuleVerdictSources, GeneratedFinite,
@@ -447,7 +450,7 @@ FramesDistinct L4 open
 RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 proved RowEditAccess.rowEditShares
-RowPopShares L4 open
+RowPopShares L4 proved RowPop.rowPopShares
 # Part 5c4e, OwnProofs/RowShares.lean
 RowSharingInduction L4 open
 RowKeepsSharing L4 open
