@@ -498,5 +498,6 @@ theorem mod7 (p : Modules.Program) (n : ModId) : Modules.mod7 p.untyped n = Modu
     show ∀ f, p.untyped.isInterfaceOf n f = p.isInterfaceOf n f from fun _ => rfl,
     show p.untyped.isBundleModule n = p.isBundleModule n from rfl, view, decls, List.filter_map,
     List.filterMap_map, Function.comp_def, DeclView.untyped]
+  rfl
 
 end Kernel.ReportModules

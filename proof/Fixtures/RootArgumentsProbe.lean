@@ -358,4 +358,82 @@ example : ¬ SourceFormat p := fun fmt => by
 
 end RowSplit
 
+/-! ## A contract definition named like a function parameter
+
+MOD-15's `normalize` replaces every binder token of a signature that a
+one-atom contract definition names by that atom, the tokens of the header's
+types included. TYPE-6 lets a contract definition share a function
+parameter's spelling, since the two have different use classes. So the
+interface declaration can write the const argument `n - g`, where `g` is
+both the function parameter `g` and the definition `define g = m`, and the
+definition write `n - m`: one stream. A const argument's lookup admits no
+function parameter and sees no contract definition, so the declaration's
+`g` resolves to the alias `use pkg::data::k as g`, a named const of value
+1, and at `[0, 0]` only the interface declaration's `n - g` leaves `u64`,
+against `BoundaryConstsQuiet`. -/
+
+namespace AtomDefine
+
+open Kernel.L3
+
+/-- `public const k: u64 = 1;` in `data`. -/
+private def konst : DeclView :=
+  { kind := .constDecl, name := "k", isPublic := true, constTy := tyP "u64", cvalue := [.num 1 "u64"],
+    site := ⟨dataIface, 0, 25⟩ }
+
+private def formal : Generic :=
+  { name := "g", kind := "fn", fnSig := some { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] } }
+
+/-- `fn f<const n: u64, const m: u64, fn g() -> r: unit pure>(x: Array<u8, n - right>) -> result: u8 pure`
+with `clauses`. -/
+private def sig (right : String) (clauses : List Clause) : Sig :=
+  { u8Sig with
+    params := [{ name := "x", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.name right)] }],
+    generics := [{ name := "n", kind := "const", ty := tyP "u64" }, { name := "m", kind := "const", ty := tyP "u64" },
+                 formal],
+    clauses }
+
+private def declaration : DeclView :=
+  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+    header := sig "g" [.define "g" [.binder "m"]], site := ⟨rootIface, 30, 90⟩ }
+
+private def implementation : DeclView :=
+  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "m" []) with
+    generic := true }
+
+private def p : Program :=
+  { host := { dirs := [[], ["data"]], files := [graphFile, rootIface, rootMain, dataIface] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [row ["data"] [], row [] [pkgP ["data"]]] })], main := .graph [],
+    records := [(rootIface, { items := [pathAlias "g" false ["data", "k"] rootIface 0 22, .decl declaration] }),
+                (rootMain, { items := [.decl implementation] }),
+                (dataIface, { items := [.decl konst] })] }
+
+private def ref : DeclRef := .decl rootMod "f"
+
+private def scopes : Option (NameScope × NameScope) := do
+  let sc ← instanceScope fixtureParams l3Fixture p ref
+  let sb ← boundaryScope fixtureParams l3Fixture p ref
+  return (sc, sb)
+
+private def typed := p.typed fixtureParams l3Fixture
+
+#guard p.unitModules.length == 2 && p.unitModules.contains rootMod && p.unitModules.contains dataMod
+#guard p.unitModules.all fun m => mod15 fixtureParams p m == []
+-- At `[0, 0]` the definition's `n - m` is `0 - 0`, the interface
+-- declaration's `n - g` is `0 - 1`.
+#guard match scopes with
+  | some (sc, sb) => sc.d == implementation && sb.d == declaration && constQuestions sc [.lit 0, .lit 0] == [] &&
+      constQuestions sb [.lit 0, .lit 0] == [condRej "CONST-1" 4 declaration.site ["n - g", "-1", "u64"]]
+  | none => false
+#guard p.records.all fun (f, r) => r.decls.all fun d =>
+  SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
+#guard match boundUnit typed with
+  | .ok u => u.modules.length == 2
+  | _ => false
+#guard p.unitModules.all fun m => (tagged (chapter5Judgments fixtureParams) typed m).isEmpty
+#guard p.unitModules.all fun m => (type6Inventory fixtureParams l3Fixture typed.untyped m).isEmpty
+#guard p.unitModules.all fun m => (moduleStaged fixtureParams l3Fixture typed.untyped m).isEmpty
+
+end AtomDefine
+
 end Kernel.Modules.Fixtures.RootArguments
