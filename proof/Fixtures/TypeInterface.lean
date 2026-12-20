@@ -1823,6 +1823,71 @@ private def reported (nested : Bool) : Bool :=
 #guard reported false
 #guard reported true
 
+-- A bare IDENT cannot carry a member qualifier in a source record.
+private def ordinary (nested qualified : Bool) : BindEntry :=
+  let qs := if qualified then [tyP "u8"] else []
+  if nested then
+    { member := "run", fn := here "relay", site := cat 50 62,
+      targs := [.fnArg (here "leaf") 0 qs.length :: qs.flatten] }
+  else { member := "run", fn := here "leaf", qualifier := qs, site := cat 50 62 }
+
+#guard [false, true].all fun nested =>
+  let e := ordinary nested false
+  let sc := receiver e
+  ready sc && (argumentFaults sc).isEmpty && (FullArguments.read sc none e.site [entryItem e]).isSome
+
+#guard !SourceRecord.shape (receiver (ordinary false true)).d
+#guard !SourceRecord.shape (receiver (ordinary true true)).d
+
+#eval [false, true].map fun nested =>
+  let e := ordinary nested true
+  let sc := receiver e
+  (ready sc, SourceRecord.shape sc.d, argumentFaults sc, FullArguments.read sc none e.site [entryItem e])
+
+-- Root zero is the reference parameter. Distinguish its two child sites.
+private def runReference (args : List TyW) : NameScope :=
+  let i := ifaceView "I" [] (cat 2 9) []
+  let a := bindingView "A" "I" [] [] (cat 10 19)
+  let f := fnView "f" { params := [{ name := "xs", kind := "&", ty := tyN "Run" args }] } [] (cat 20 49)
+  let d := { f with argumentSites := [((0, 1), { argument := cat 34 36 }), ((0, 2), { argument := cat 38 40 })] }
+  let p := bundleProgram constructedFile { items := [.decl i, .decl a, .decl d] }
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+private def runChecked (args : List TyW) : Bool :=
+  let sc := runReference args
+  let s := sc.d.site
+  ready sc && (typeApplicationFault sc none s (here "Run") args).isNone &&
+    (elabTy sc none s (tyN "Run" args)).toOption == some (.run true Ty.u8) &&
+    match FullArguments.read sc none s args with
+    | some [.int 8 false] => true
+    | _ => false
+
+private def readsElement (args : List TyW) : Bool :=
+  let sc := runReference args
+  let s := sc.d.site
+  match FullArguments.read sc none s [referentBody sc none s (tyN "Run" args)] with
+  | some [.int 8 false] => true
+  | _ => false
+
+#guard runChecked [tyP "u8"] && readsElement [tyP "u8"]
+#guard runChecked [tyN "A", tyP "u8"]
+#guard runChecked [tyP "u8", tyN "A"]
+#guard readsElement [tyN "A", tyP "u8"]
+#guard readsElement [tyP "u8", tyN "A"]
+#guard
+  let args := [tyP "u8", tyP "u64"]
+  let sc := runReference args
+  match typeApplicationFault sc none sc.d.site (here "Run") args with
+  | some (.semantic, r) => r.rule == "FN-2" && !(argumentFaults sc).isEmpty
+  | _ => false
+
+#eval [[tyP "u8"], [tyN "A", tyP "u8"], [tyP "u8", tyN "A"], [tyP "u8", tyP "u64"]].map fun args =>
+  let sc := runReference args
+  let s := sc.d.site
+  (ready sc, argumentFaults sc, (typeDecl sc (Inventory.ofProgram sc.pr sc.l3 sc.p)).1,
+    (elabTy sc none s (tyN "Run" args)).toOption, FullArguments.read sc none s args,
+    FullArguments.read sc none s [referentBody sc none s (tyN "Run" args)])
+
 end ForwardedEntry
 
 #guard
