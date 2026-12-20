@@ -349,6 +349,7 @@ import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.LiveTargets
+import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
@@ -480,6 +481,7 @@ import Whitefoot.TypeProof.BindingCycles
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
+import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.ModuleVerdicts
 import Whitefoot.TypeProof.ReportModules
 import Whitefoot.TypeProof.ReportStages
@@ -499,6 +501,7 @@ import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ConstApplications
+import Whitefoot.TypeProof.RootArguments
 import Whitefoot.TypeProof.ConstPaths
 import Whitefoot.TypeProof.ForwardedTokens
 import Whitefoot.TypeProof.ConstPositions
