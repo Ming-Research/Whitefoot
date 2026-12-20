@@ -440,6 +440,7 @@ import Whitefoot.TypeProof.ArgumentHeads
 import Whitefoot.TypeProof.ArgumentOccurrences
 import Whitefoot.TypeProof.ArgumentBindings
 import Whitefoot.TypeProof.ArgumentCallables
+import Whitefoot.TypeProof.ArgumentInduction
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames
