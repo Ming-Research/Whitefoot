@@ -63,7 +63,7 @@ private theorem depth_or_apart {same : Bool}
         · intro k m n hm hn
           apply le.cons (.segment u i) k m n hm
           cases k <;> exact hn
-      · exact .inl rfl
+      · exact .inl trivial
       · contradiction
 
 /-- The two walks start together. The left may be the anchor covering the
@@ -109,10 +109,11 @@ private theorem shorter {b : Place} {es : List Place} {name : String} {write : B
     by_cases le : n ≤ q.steps.length
     · exact le
     obtain ⟨tail, eq⟩ := take_extra q.steps extra n (by omega)
+    have same := ov_judge_same (beq_iff_eq.mp cover.2)
     have steps : (e.path.place (Ty := Ty)).steps = q.steps ++ tail :=
-      (congrArg RPlace.steps (ov_judge_same (beq_iff_eq.mp cover.2))).trans eq
+      (congrArg RPlace.steps same).trans eq
     have root : (e.path.place (Ty := Ty)).root = q.root :=
-      congrArg RPlace.root (ov_judge_same (beq_iff_eq.mp cover.2))
+      (congrArg RPlace.root same).trans rfl
     have present : concretize tc val now act e.path.place = some v := by
       rw [ov_conc_fold] at selects ⊢
       rw [show (e.path.place (Ty := Ty)).root = .refParam e.path.param from rfl, roots]
@@ -255,7 +256,7 @@ theorem projected {b : Place} {es : List Place}
 
 /-- A resolved reference argument contributes only projections below a
 shared target identity. -/
-theorem argumentSuffix {sa : AState Ty} (good : Good (fun _ => True) sa)
+theorem argumentSuffix {sa : AState Ty} (good : Joins.Good (fun _ => True) sa)
     (hd : .deref ∉ (writtenSteps c p).2) (mem : l ∈ resolve sa p) : l.suffixResolved := by
   unfold resolve at mem
   split at mem
@@ -269,9 +270,9 @@ theorem argumentSuffix {sa : AState Ty} (good : Good (fun _ => True) sa)
       have suffix := (good.holders.paths holder (List.mem_of_find?_eq_some found) a ha).suffix
       cases a <;> simp [Loc.extend, Loc.suffixResolved, nd] at suffix ⊢
       exact suffix
-    · cases List.mem_singleton.mp mem
+    · obtain rfl := List.mem_singleton.mp mem
       trivial
-  · cases List.mem_singleton.mp mem
+  · obtain rfl := List.mem_singleton.mp mem
     trivial
 
 omit [DecidableEq Ty] in

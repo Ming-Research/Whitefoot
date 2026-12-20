@@ -6596,6 +6596,10 @@ the same range against writes to its container, its element and the next
 slot, then checks a container write beside an empty range. It probes
 entry copies and prepared pairs independently. These are comparisons of
 constructed bindings, with no claim of reachability.
+[Run 50584749747](https://github.com/Ming-Research/Whitefoot/actions/runs/50584749747/job/156085447172)
+on `77f479045` returned four true results for each pair. Only the
+container write in the nonempty case should have failed. This was the
+only failing assertion. Both `CallSteps` and `CallPosition` built.
 
 `CallProjection` uses the judgment on the full substituted paths.
 For two walks from the same root or mapped target, either they separate
