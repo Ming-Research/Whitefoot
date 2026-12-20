@@ -2540,6 +2540,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     retFits c ctl &&
     tailArgsHeld c val store act st0 node.evs &&
     (node.evs.any Ev.isTailCall || noPreparedRefs store act) &&
+    true &&
     pendingFit c store st0 node.evs ctl.pendingDest
 
 /-- At the boundary where a source is evaluated, check its actual route
