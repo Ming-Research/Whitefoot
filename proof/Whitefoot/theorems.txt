@@ -214,7 +214,9 @@ ConstArgumentSources L3 proved constArgumentSources
 ConstApplicationExpansions L3 open
 # #1418 supplies the child lists omitted by Expands.atom for #1383.
 ParameterHeadExpansions L3 open
-ConstApplicationPositions L3 open
+# #1384 TypeProof/ConstPositions.lean uses ConstArgumentSources and
+# ModuleReportSources. The proof needs no open chapter premise.
+ConstApplicationPositions L3 proved constApplicationPositions
 ConstApplicationReceivers L3 open
 ConstApplicationSources L3 open
 InventorySources L3 open
