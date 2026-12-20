@@ -133,19 +133,22 @@ theorem ordered_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
     (old : ok (tempName "old" k)) (covered : ∀ i, ok (coverName k i)) :
     Ordered ok (evTempReleases c a k e) := by
   have leaf : ∀ l ∈ e.operands, Ordered ok (leafSiblings c l) := by
-    rintro (_ | p sp) hl
-    · exact .empty
-    cases sp with
-    | bare => exact .empty
-    | move => exact siblings c p (move p hl)
+    intro l hl
+    cases l with
+    | lit => exact .empty
+    | use p sp =>
+      cases sp with
+      | bare => exact .empty
+      | move => exact siblings c p (move p hl)
   have args (xs : List (Arg Ty)) (eq : e.operands = ownOperands xs) :
       Ordered ok (xs.flatMap fun
         | .own l => leafSiblings c l
         | .ref _ => []) := by
     apply flat
-    rintro (l | p) hm
-    · exact leaf l (by rw [eq]; exact List.mem_filterMap.mpr ⟨.own l, hm, rfl⟩)
-    · exact .empty
+    intro arg hm
+    cases arg with
+    | own l => exact leaf l (by rw [eq]; exact List.mem_filterMap.mpr ⟨.own l, hm, rfl⟩)
+    | ref => exact .empty
   cases e with
   | init | share | start => exact flat _ _ leaf
   | call _ xs _ _ _ | update _ _ xs _ => exact args xs rfl
@@ -166,6 +169,7 @@ theorem ordered_event (c : Ctx Ty) (a : AState Ty) (k : Nat) (e : Ev Ty)
     · exact .empty
   | _ => exact .empty
 
+omit [DecidableEq Ty] in
 theorem ordered_edge (b : Body Ty) (a : AState Ty) (scopes : List (List String))
     (exit : ∀ x ∈ scopes.flatten, b.isOwn x = true → ok x) :
     Ordered ok ((edgeReleases b a scopes).map fun (x, t) => (bindingLoc x, t)) := by

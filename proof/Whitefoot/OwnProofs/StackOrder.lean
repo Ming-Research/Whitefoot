@@ -1679,6 +1679,11 @@ theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
     ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) :=
   (reached h).1.accessible hv ht
 
+/-- Even a location referring to an entry copy by name, without the
+parameter's position, reads a selection outside this activation. -/
+theorem passedOutsideAt {m : Machine P} (h : R.Reached m) (act : ActId) :
+    passedRefsOutside m.store act = true := (reached h).1.passed act
+
 /-- The entry and preparation copies cannot point into their activation.
 This holds independently of the body, even between the prepare and transfer
 rows and while another strand is running. -/

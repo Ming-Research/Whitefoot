@@ -172,7 +172,7 @@ private theorem captureFold_names (c : Ctx Ty) (val : Valuation) (act : ActId)
     rw [List.foldl_cons, ih, captureEvent_names]
     simp [List.reverse_append, List.append_assoc]
 
-private theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
+theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
     (before : Nat → Option Store) (a : AState Ty) (evs : List (Ev Ty)) :
     (nodeCaptures c val act before a evs).map RefCapture.name = evs.flatMap Ev.boundRefs := by
   simpa [nodeCaptures, capturesThrough, List.map_reverse] using
@@ -631,7 +631,7 @@ theorem reference_after_put {s t : Store} {p : Place} {w : Option Held} {r : Roo
 
 variable {P : Type}
 
-private theorem RowAdvance.reference_origin {reach : StrandReach} {row next : Row P} {s t : Store}
+theorem RowAdvance.reference_origin {reach : StrandReach} {row next : Row P} {s t : Store}
     {a : Access} {added : List RowEvent}
     (step : RowAdvance reach row s a added next t)
     (claims : ∀ a value, RowEvent.access a value ∈ added → a.claim = true →
@@ -1128,7 +1128,7 @@ theorem RowRun.source_name_written (d : RowRun C P Ty) {x : String}
   obtain ⟨b, hb, rfl⟩ := List.mem_map.mp hx
   exact d.source_binding_written hb
 
-private theorem RowRun.atomic_only (d : RowRun C P Ty) {x : String}
+theorem RowRun.atomic_only (d : RowRun C P Ty) {x : String}
     {p : RPlace Ty} {g : List (RPlace Ty)} (h : Ev.atomicBegin x p g ∈ d.node.evs) :
     d.node.evs = [.atomicBegin x p g] := by
   have alone : d.node.evs.any Ev.standsAlone = true := List.any_eq_true.mpr ⟨_, h, rfl⟩
