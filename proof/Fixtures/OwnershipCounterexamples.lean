@@ -2193,6 +2193,65 @@ def walkOnShell : Lowered :=
   ["function 0 node 3"]
 #guard ((checkRun walkOnShell).of "RowsKeepHandles").isEmpty
 
+/-! ### A pending release inside an atomic statement
+
+The statement holds one handle of the object [EXEC-2]. Moving the original
+handle into `r` and taking the box leaves just that handle in the sibling
+field. The exit releases the field before the remaining owner. Compare the
+derived walk with the same change of walk as in `walkOnShell` at node 3.
+The latter also ends the statement's handle when it reaches the empty owner.
+The binding `v` still names the state at the entry to node 4 [SHARE-2]. -/
+
+private def atomicShell : Lowered := { prog := [{
+  locals := [("h", "Shared", .own), ("v", "u64", .ref), ("r", "BoxHandle", .own),
+    ("taken", "Box<u64>", .own)],
+  nodes := [
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+    nd [.atomicBegin "v" (B "h") []] [2],
+    nd [.init "r" (.agg false 0 [lit (boxed (u 1)), mv (B "h")])] [3],
+    nd [.init "taken" (.leaf (mv (at_ "r" [.field 0]))), .scopeExit []] [4],
+    nd [.atomicEnd "v"] [5],
+    nd [.scopeExit [["v"]]] [6],
+    nd [.scopeExit [["h", "r", "taken"]]] [7],
+    nd [retStatus 0] []] }] }
+
+private def earlyEnd : Lowered := { atomicShell with patch := walkOnShell.patch }
+
+-- Follow the exit, the sibling and owner releases and the end of life.
+-- Check the source of the state release with the empty target map (only
+-- an exact path), then take that single pending step [REF-2].
+private def stateRelease : Option (Bool × Bool × Bool × Bool) := do
+  let start := (checkRunUntil earlyEnd (· == (0, 3))).machine
+  let exit ← stepBy earlyEnd {} start []
+  let field ← stepBy earlyEnd {} exit []
+  let owner ← stepBy earlyEnd {} field []
+  let m ← stepBy earlyEnd {} owner []
+  let someBody ← earlyEnd.prog[0]?
+  let a ← ((analyzeBody cells (earlyEnd.pr 0) someBody).pass.ins[4]?).bind id
+  let [st] := m.strands | none
+  let [f] := st.frames | none
+  let [.release p _] := st.pending | none
+  guard (m.record && m.ended.isNone && st.id == [] && st.holding == [([], 0)] &&
+    f.point == (0, 4) && p == ⟨.state ([], 0), []⟩ &&
+    a.holders.any fun h => h.name == "v" && h.invalid.isNone)
+  let r := Root.binding f.act "v"
+  guard (m.store.root? r == some (.ref p) && refValid m.trace r)
+  let rt := stackRootTy earlyEnd.prog some st.frames m.store
+  let shared := targetsShared cells (valOf [] f.act) m.store rt someBody f.act (fun _ => none) a
+  let m' ← stepBy earlyEnd {} m []
+  guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
+  return ((machineChecks cells earlyEnd [] m).isEmpty, shared, refValid m'.trace r,
+    ((machineChecks cells earlyEnd [] m').filter (·.1 == "FrameAgrees")).isEmpty)
+
+#guard premisesHold atomicShell && stepPremisesHold atomicShell
+#guard (checkRun atomicShell).exit == some 0 && (checkRun atomicShell).findings.isEmpty
+#guard premisesHold earlyEnd && realizedThroughout (checkRun earlyEnd)
+#guard ((checkRun earlyEnd).of "RowsKeepHandles").isEmpty
+#eval expectEq "earlyEnd's walk mismatch" ((checkRun earlyEnd).of "ExitsWalkTheirType")
+  ["function 0 node 3"]
+#eval expectEq "agreement, sharing, then validity and agreement after release" stateRelease
+  (some (true, true, false, false))
+
 /-! ## Owners a graph's scopes lose
 
 `ReleasedExactlyOnce` with its premises. The judgment agrees liveness at a
