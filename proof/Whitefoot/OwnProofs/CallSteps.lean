@@ -3149,6 +3149,34 @@ private theorem moveApart {e : Ev Ty} {q p : RPlace Ty}
   intro l hl r hr
   simpa [overlapsLoc] using List.all_eq_true.mp (List.all_eq_true.mp pair l hl) r hr
 
+/-- A later written move is compared to argument zero even when
+the target was also taken. Its filtered argument index is positive. -/
+private theorem updateMoveApart {fa : Nat} {ws : List (RPlace Ty)} {p q : RPlace Ty}
+    (apart : argumentsApart c sa (.update p fa written ws) = true)
+    (member : Arg.own (.use q .move) ∈ written) :
+    ∀ l ∈ resolve sa q, ∀ r ∈ resolve sa p, judgeLoc c.tc c.proves l r = .disjoint := by
+  let places := (Ev.update p fa written ws).argPlaces c
+  let sel := places.map fun (k, a) => (k, resolve sa a)
+  have head : sel[0]? = some (targetConsumed c p, resolve sa p) := by
+    simp [sel, places, Ev.argPlaces]
+  have mem : (true, resolve sa q) ∈ sel.tail := by
+    simp only [sel, places, Ev.argPlaces, List.map_cons, List.tail_cons]
+    refine List.mem_map.mpr ⟨(true, q), ?_, rfl⟩
+    exact List.mem_filterMap.mpr ⟨.own (.use q .move), member, rfl⟩
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
+  have other : sel[i + 1]? = some (true, resolve sa q) := by
+    simpa only [sel, places, Ev.argPlaces, List.map_cons, List.tail_cons,
+      List.getElem?_cons_succ] using hi
+  obtain ⟨h₀, _⟩ := List.getElem?_eq_some_iff.mp head
+  obtain ⟨h₁, _⟩ := List.getElem?_eq_some_iff.mp other
+  unfold argumentsApart at apart
+  have pair := List.all_eq_true.mp (List.all_eq_true.mp apart (i + 1) (List.mem_range.mpr h₁))
+    0 (List.mem_range.mpr h₀)
+  dsimp only [sel, places] at head other
+  simp only [head, other, show (i + 1 == 0) = false by simp, Bool.false_or] at pair
+  intro l hl r hr
+  simpa [overlapsLoc] using List.all_eq_true.mp (List.all_eq_true.mp pair l hl) r hr
+
 /-- Read both checks at the end of the node, in the state left by
 its preceding events. No temporary release can be pending at a call. -/
 private theorem lastCallChecks {es : List (Ev Ty)} {e : Ev Ty} {fn : Nat} {ws : List (RPlace Ty)}
@@ -3507,17 +3535,12 @@ private theorem writeSelection {act : ActId} {l : Loc Ty} {v : Held} {q : Place}
         have hx : q ∈ es := by simpa [hd] using hq
         simpa [Loc.extend, RPlace.extend, hd] using locHolds_concretizesB hit q hx
 
-/-- An entry reference points outside this activation. A local
-write therefore comes from a location with that same binding root. -/
-private theorem localWriteRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
-    {x : Place} {pr : Query Ty → Bool} {row : List RowEntry} {d : RowPath} {name : String}
+private theorem localSelectionRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+    {x : Place} {name : String} (hd : Joins.Resolved l)
     (hit : locHolds tc val st act l ts base = true) (hx : x ∈ ts)
-    (under : underRow tc pr row true (l.extend (d.steps.map RowStep.toStepR)) = true)
-    (passed : passedRefsOutside st act = true) (root : (x.below d.below).root = .binding act name) :
+    (passed : passedRefsOutside st act = true) (root : x.root = .binding act name) :
     l.root = .binding name := by
-  have hd := resolvedBeforeRow (l := l) (d := d) (Bool.and_eq_true_iff.mp under).1
   have ok := selectedRoot passed hd (locHolds_concretizesB hit x hx)
-  change x.root = .binding act name at root
   rw [root] at ok
   cases eq : l.root with
   | binding n =>
@@ -3528,6 +3551,17 @@ private theorem localWriteRoot {act : ActId} {l : Loc Ty} {ts : List Place} {bas
   | refParam n => rw [eq] at ok; exact (ok name rfl).elim
   | constant n => rw [eq] at ok; cases ok
   | state n => rw [eq] at ok; obtain ⟨o, he⟩ := ok; cases he
+
+/-- An entry reference points outside this activation. A local
+write therefore comes from a location with that same binding root. -/
+private theorem localWriteRoot {act : ActId} {l : Loc Ty} {ts : List Place} {base : Option Place}
+    {x : Place} {pr : Query Ty → Bool} {row : List RowEntry} {d : RowPath} {name : String}
+    (hit : locHolds tc val st act l ts base = true) (hx : x ∈ ts)
+    (under : underRow tc pr row true (l.extend (d.steps.map RowStep.toStepR)) = true)
+    (passed : passedRefsOutside st act = true) (root : (x.below d.below).root = .binding act name) :
+    l.root = .binding name := by
+  have hd := resolvedBeforeRow (l := l) (d := d) (Bool.and_eq_true_iff.mp under).1
+  exact localSelectionRoot hd hit hx passed root
 
 /-- Follow the successful substituted selection back to the prefix
 the caller's row covers, just as for a direct write. -/
@@ -6545,6 +6579,124 @@ private theorem CheckedCall.writtenMove
   obtain ⟨t, ty, _⟩ := take.typed
   obtain ⟨name, own, rfl⟩ := h.movedBinding empty member ty
   exact .inr ⟨name, member, own, take.binding, take.put⟩
+
+/-- Reads and the whole-binding moves of written arguments preserve
+any root that the static argument check kept out of those moves. -/
+private theorem CheckedCall.writtenRoot
+    (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (snapshot : d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast) e) = some now)
+    (root : Root) (avoid : ∀ name, Arg.own (.use (wholeOf name) .move) ∈ callActuals e →
+      ownRoot d.context (wholeOf name) = some name → root ≠ .binding d.f.act name) :
+    d.store.root? root = now.root? root := by
+  obtain ⟨_, limit⟩ := CallAccess.bounds (r := d.toRowRun) (split_last last) callee 0
+  obtain ⟨_, _, _, path, _⟩ := d.finalBoundary
+  have interval : CallReplay.Interval d (argumentStart d.context (d.captures d.node.evs.dropLast) e)
+      (RowEvent.accesses d.events).length now d.store :=
+    ⟨snapshot, path.storeBefore, Nat.le_trans (Nat.le_add_right _ _) limit, Nat.le_refl _⟩
+  apply interval.forward (fun u => u.root? root = now.root? root) rfl
+  intro x lo _ old
+  rcases h.writtenMove (d := d) last callee x lo with read | ⟨name, member, own, atRoot, put⟩
+  · exact read ▸ old
+  rw [atRoot] at put
+  have eq : x.before.setRoot (.binding d.f.act name) none = x.after := Option.some.inj put
+  rw [← eq, Store.root?_setRoot_other _ _ (avoid name member own)]
+  exact old
+
+/-- For an update, the target's root is unchanged from immediately
+after the read or take until the call. The selection at the event
+boundary determines which of a holder's possible roots to use. -/
+private theorem CheckedCall.updateRoot {p : RPlace Ty} {actuals : List (Arg Ty)}
+    {l : Loc Ty} {G : TargetMap} {sel : Sel} {dest : Place}
+    (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args actuals 1)
+    (last : d.node.evs.getLast? = some (.update p fa actuals ws))
+    (snapshot : d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast)
+      (.update p fa actuals ws)) = some now)
+    (member : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p)
+    (chosen : RowComparison.Selected d.R.tc (d.R.val d.m d.f) before d.f.act G l sel)
+    (target : dest ∈ sel.places) (held : heldWellFormed before d.f.act = true) :
+    d.store.root? dest.root = now.root? dest.root := by
+  have callee : (Ev.update p fa actuals ws).callee = some (fa, ws) := rfl
+  have formed := Creation.formed_at d.reached.1.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode
+  have apart := d.reached.comparedArguments d.body d.atNode d.state
+  have pairs := (lastCallChecks formed apart last callee).1
+  refine CheckedCall.writtenRoot (d := d) (e := .update p fa actuals ws) h last callee snapshot dest.root ?_
+  intro name move _ localRoot
+  have root := localSelectionRoot chosen.resolved chosen.holds target
+    (Bool.and_eq_true_iff.mp held).1 localRoot
+  have disjoint := updateMoveApart (c := d.context) pairs (q := wholeOf name) move
+    _ List.mem_cons_self l member
+  exact wholeOverlaps (c := d.context) root disjoint
+
+/-- The stores before the event, immediately after its first operand
+and at the call. The record identifies the old value in the first
+store. The written arguments leave the affected root alone. -/
+private structure UpdateRead (tc : TypeCells Ty) (rt : Root → Option Ty)
+    (s t u : Store) (dest : Place) (ty : Ty) (old : Owned) (take : Bool) : Prop where
+  read : s.get? dest = some (.owned old)
+  first : (take = true ∧ s.put dest none = some t ∧ RowEdit.addressTy tc s rt dest = some ty) ∨
+    (take = false ∧ t = s)
+  same : u.root? dest.root = t.root? dest.root
+
+/-- Only the read branch of `editTyped` lacks a type check. Once the
+fresh operand supplies it, the same reasoning handles both branches.
+The slot obligation concerns the actual pre-operand descriptor. -/
+private theorem UpdateRead.positions {tc : TypeCells Ty} {rt : Root → Option Ty}
+    {s t u : Store} {dest : Place} {ty : Ty} {old : Owned} {take : Bool}
+    (h : UpdateRead tc rt s t u dest ty old take)
+    (copy : take = false → RowEdit.addressTy tc s rt dest = some ty)
+    (slot : slotFilled tc s rt dest = true) :
+    pendingPosition tc t rt ty dest = true ∧ RowEdit.addressTy tc u rt dest = some ty ∧
+      pendingPosition tc u rt ty dest = true := by
+  have addr : RowEdit.addressTy tc s rt dest = some ty :=
+    h.first.elim (fun taken => taken.2.2) (fun copied => copy copied.1)
+  have change : RowKept.Edit s t dest :=
+    h.first.elim (fun taken => .inr ⟨none, taken.2.1⟩) (fun copied => .inl copied.2.symm)
+  have typed := change.typed (RowKept.protect (fun _ => Nat.le_refl _))
+    (CallFill.typed_of_read h.read addr)
+  have ready : pendingPosition tc t rt ty dest = true :=
+    Bool.and_eq_true_iff.mpr ⟨typed, (CallFill.slot_eq change).trans slot⟩
+  obtain ⟨same, position⟩ := CallFill.position_root (tc := tc) (rt := rt) (t := ty) h.same
+  refine ⟨ready, same.trans ?_, position.trans ready⟩
+  rcases change with rfl | ⟨_, put⟩
+  · exact addr
+  · rw [RowEdit.addressTy_put put (fun _ => Nat.le_refl _)]
+    exact addr
+
+private theorem CheckedCall.updateRead {p : RPlace Ty} {actuals : List (Arg Ty)}
+    {dest : Place} {old : Owned} {ty : Ty} {G : TargetMap}
+    (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args actuals 1)
+    (last : d.node.evs.getLast? = some (.update p fa actuals ws))
+    (cut : d.boundary d.node.evs.dropLast before prior)
+    (good : Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs))
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before)
+      d.b d.f.act G (stateBeforeLast d.context d.input d.node.evs) = true)
+    (held : heldWellFormed before d.f.act = true)
+    (ready : FirstEvent.Ready d.context (stateBeforeLast d.context d.input d.node.evs) p)
+    (type : d.b.placeTy d.R.tc p = some ty)
+    (pending : d.ctl.pendingDest = [dest])
+    (selected : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest))
+    (matched : updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
+      (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true) :
+    ∃ t, d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast)
+      (.update p fa actuals ws)) = some t ∧
+      UpdateRead d.R.tc (d.R.rootTy d.st.frames before) before t d.store dest ty old
+        (targetConsumed d.context p) := by
+  obtain ⟨l, hl, sel, mem, chosen⟩ := CallAccess.selectedTarget (d := d)
+    (split_last last) cut good shared ready pending selected matched
+  obtain ⟨_, t, _, _, atT, first⟩ := CallAccess.target (r := d.toRowRun)
+    (split_last last) cut pending selected matched
+  have same := h.updateRoot (d := d) last atT hl chosen mem held
+  refine ⟨t, atT, ?_⟩
+  rcases first with ⟨take, get, put, a, declared, addr⟩ | ⟨copy, eq, get⟩
+  · have eq := Option.some.inj (declared.symm.trans type)
+    subst a
+    exact ⟨get, .inl ⟨take, put, addr⟩, same⟩
+  · have read := (StateProof.get?_of_same_root dest same).symm.trans get
+    exact ⟨eq ▸ read, .inr ⟨copy, eq⟩, same⟩
 
 /-- At a reference argument the earlier part of the event can contain
 a marked take. From its snapshot onwards every move is whole. -/

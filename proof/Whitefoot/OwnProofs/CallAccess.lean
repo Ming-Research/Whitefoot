@@ -322,7 +322,9 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
     ∃ sel t, RowEdit.fresh r.context (r.R.val r.m r.f) r.m.store s (r.R.rootTy r.st.frames s)
         r.f.act (boundSoFar r.f.act prior) p = some sel ∧ dest ∈ sel.places ∧
       r.snapshot (argumentStart r.context a (.update p fn args ws)) = some t ∧
-      ((targetConsumed r.context p = true ∧ s.get? dest = some (.owned old) ∧ s.put dest none = some t) ∨
+      ((targetConsumed r.context p = true ∧ s.get? dest = some (.owned old) ∧ s.put dest none = some t ∧
+        ∃ ty, r.b.placeTy r.R.tc p = some ty ∧
+          RowEdit.addressTy r.R.tc s (r.R.rootTy r.st.frames s) dest = some ty) ∨
        (targetConsumed r.context p = false ∧ t = s ∧ r.store.get? dest = some (.owned old))) := by
   let a := r.captures r.node.evs.dropLast
   obtain ⟨x, index, event, before, refs, _, check, _, operand⟩ := targetAt (r := r) last cut
@@ -357,7 +359,9 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
     rw [atDest] at mem
     rw [before, atDest, oldEq] at get
     rw [before, atDest] at put
-    exact ⟨mem, after, .inl ⟨rfl, get, put⟩⟩
+    have physical := (taken (x := x) operand (p := p) rfl kind).typed
+    rw [before, atDest] at physical
+    exact ⟨mem, after, .inl ⟨rfl, get, put, physical⟩⟩
   | false =>
     have kind : x.access.kind = .read := by simpa [take] using check.1.1.1
     have same := (RowBinding.read_store x.advance kind).trans before

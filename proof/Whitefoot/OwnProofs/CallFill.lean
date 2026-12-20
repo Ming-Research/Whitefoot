@@ -167,6 +167,55 @@ private theorem below {v : Owned} (get : s.get? q = some (.owned v)) (l : Path) 
     rw [← List.cons_append, ov_at?_append, read]
     rfl
 
+/-- A successful read gives the parents the value-based walk needs.
+The physical route itself can skip the parents of storage slots. -/
+private theorem walk_of_route {v : Owned}
+    (get : s.get? (q.below l) = some (.owned v))
+    (path : RowEdit.route tc s q t l = some e) : walk tc s q t l = some e := by
+  classical
+  cases l with
+  | nil => exact path
+  | cons i tail =>
+    obtain ⟨root, found, deep⟩ := rel_get?_owned (r := q.root) (path := q.path ++ i :: tail) get
+    rw [ov_at?_append] at deep
+    obtain ⟨parent, atParent, _⟩ := Option.bind_eq_some_iff.mp deep
+    have read : s.get? q = some (.owned parent) := rel_get?_of_root found atParent
+    rw [RowEdit.route] at path
+    split at path
+    · contradiction
+    cases el : tc.elem t with
+    | none =>
+      simp only [el, read] at path
+      obtain ⟨child, decl, route⟩ := Option.bind_eq_some_iff.mp path
+      rw [walk_field el]
+      simp only [fieldType, read, decl, Option.bind_some]
+      exact walk_of_route (v := v) (by simpa [Place.below] using get) route
+    | some child =>
+      cases tail with
+      | nil => simp [el] at path
+      | cons j rest =>
+        by_cases hi : i = Layout.slots
+        · subst i
+          simp only [el, beq_self_eq_true, ↓reduceIte] at path
+          have here : Layout.slots = Layout.slots ∧ ∃ a, s.get? q = some (.owned a) :=
+            ⟨rfl, parent, read⟩
+          rw [walk_slot el, ite_eq_left here]
+          exact walk_of_route (v := v) (by simpa [Place.below] using get) path
+        · simp [el, hi] at path
+termination_by l.length
+
+/-- The update operand was present at its read, including in a marked
+take. Recover the frame's position test there, before erasing the value. -/
+theorem typed_of_read [DecidableEq Ty] {v : Owned}
+    (get : s.get? d = some (.owned v)) (addr : RowEdit.addressTy tc s rt d = some t) :
+    typedAt tc s rt t d = true := by
+  obtain ⟨a, decl, path⟩ := Option.bind_eq_some_iff.mp addr
+  have ty : typeUnder tc s a ⟨d.root, []⟩ d = some t := by
+    rw [walk_root]
+    exact walk_of_route (v := v) get path
+  obtain ⟨r, l⟩ := d
+  cases r <;> first | rfl | simp only [typedAt, decl, ty, beq_self_eq_true]
+
 private theorem slot_child {hp tag a b c sh st xs rest w}
     (get : (storage hp tag a b c sh st xs rest).at? (Layout.slots :: j :: l) = some w) :
     ∃ v, Parts.get? xs j = some (some v) ∧ v.at? l = some w := by
@@ -331,6 +380,37 @@ theorem slot_eq (edit : Edit s u d) :
         simp only [base] at addr desc
         simp only [addr, desc]
       · simp [hk]
+
+/-- Argument moves of different bindings preserve both the physical
+type and the window test, even when the saved slot itself is vacant. -/
+theorem position_root [DecidableEq Ty] (same : u.root? d.root = s.root? d.root) :
+    RowEdit.addressTy tc u rt d = RowEdit.addressTy tc s rt d ∧
+      pendingPosition tc u rt t d = pendingPosition tc s rt t d := by
+  obtain ⟨r, p⟩ := d
+  have reads (q : Place) (hr : q.root = r) : u.get? q = s.get? q :=
+    StateProof.get?_of_same_root q (by rw [hr]; exact same)
+  have physical (l : Path) :
+      RowEdit.addressTy tc u rt ⟨r, l⟩ = RowEdit.addressTy tc s rt ⟨r, l⟩ := by
+    have path (a : Ty) := RowEdit.route_eq (tc := tc) ⟨r, []⟩ a l reads
+    simp only [RowEdit.addressTy, path]
+  have storage (l : Path) :
+      RowEdit.storageAt tc u rt ⟨r, l⟩ = RowEdit.storageAt tc s rt ⟨r, l⟩ := by
+    unfold RowEdit.storageAt
+    rw [physical]
+  have words (l : Path) : descriptor u ⟨r, l⟩ = descriptor s ⟨r, l⟩ := by
+    have word (i : Nat) : wordAt u ⟨r, l⟩ i = wordAt s ⟨r, l⟩ i := by
+      unfold wordAt
+      rw [reads _ rfl]
+    simp only [descriptor, word]
+  have filled : slotFilled tc u rt ⟨r, p⟩ = slotFilled tc s rt ⟨r, p⟩ := by
+    unfold slotFilled
+    split
+    · simp only [storage, words]
+    · rfl
+  refine ⟨physical p, ?_⟩
+  rw [pendingPosition, pendingPosition, filled]
+  have root := reads ⟨r, []⟩ rfl
+  cases r <;> simp only [typedAt, typeUnder, root]
 
 variable [DecidableEq Ty] {act : ActId} {name : String} {holes : List Place}
 
