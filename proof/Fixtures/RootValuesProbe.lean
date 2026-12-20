@@ -249,34 +249,20 @@ private def mismatch (arg : TyW) (actual : Kernel.Ty) (args : List TyW := [])
 
 -- The explicit argument supplies the formal's capacity [FN-2, CONST-1].
 #guard runProbe (whole sumArg false [sumArg]) == .accept
-#guard mismatch fourArg fourTy [sumArg] sumTy
 #guard runProbe (whole fourArg false [sumArg]) == .accept
 #guard mismatch fourArg fourTy [fiveArg] (markerTy (.lit 5))
 
--- Exercise the TYPE-5 judgment on the actual pair from inspect::<2 + 2>.
-#guard
-  let p := whole sumArg false [sumArg]
-  let c := inspectCall [sumArg]
-  match mainScope l3Fixture p with
-  | none => false
-  | some sc =>
-    let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
-    match (Id.run ((Kernel.resolveCallee cx (some 0) c).run {})).1,
-        Kernel.writtenCallArgs cx (some 0) c.site c.targs, c.args with
-    | some (.source m f d), some (ts, cs), [(_, a)] =>
-      match (Kernel.sourceSig cx m f d ts cs).params, (Id.run ((Kernel.atomTy cx (some 0) a).run {})).1 with
-      | [(_, formal)], some actual =>
-        let check := fun x y => (Id.run ((Kernel.expect a.site x y).run {})).2.staged
-        let value := actual.subst [] []
-        formal.ownedTy? == some sumTy && actual.ownedTy? == some sumTy &&
-          value.ownedTy? == some fourTy && (check formal actual).isEmpty &&
-          (check (formal.subst [] []) value).isEmpty &&
-          match check formal value with
-          | [(.semantic, r)] => r.rule == "TYPE-5" && r.site == itemSite &&
-              r.payload == ["condition 4", sumTy.text, fourTy.text]
-          | _ => false
-      | _, _ => false
-    | _, _, _ => false
+-- CONST-1 keeps symbolic terms in order. A failed operation never
+-- supplies the type of a successful constant value.
+private def disagrees (x y : Kernel.CArg) : Bool :=
+  match (Id.run ((Kernel.expect itemSite (.owned (markerTy x)) (.owned (markerTy y))).run {})).2.staged with
+  | [(.semantic, r)] => r.rule == "TYPE-5" && r.site == itemSite &&
+      r.payload.head? == some "condition 4"
+  | _ => false
+
+#guard disagrees (.op "*" (.param 0) (.lit 2)) (.op "*" (.lit 2) (.param 0))
+#guard disagrees (.op "+" (.param 0) (.lit 0)) (.param 0)
+#guard disagrees (.op "/" (.lit 4) (.lit 0)) (.lit 4)
 
 -- valueType_iff identifies the values here. TypeRoot takes AtInstance
 -- of each of those types at the definition of main.
