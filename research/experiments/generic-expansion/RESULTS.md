@@ -224,6 +224,16 @@ revision with the [observation patch](probe.patch), generated against main
 at `9f5d3cb7c`. Both builds use the gate profile. Only the temporary copy
 includes the observation modules.
 
+For the version that records request kinds at the compiler entry points,
+use trial `24fd8ba394b540c272078bb6dd4beafe12a6c010` against
+`b3d4e3dd7ac56781697ef654236d682bb17e68c1`. Its base preparation also
+[replays the original download](replay.sh). The [download controls](download_controls.py)
+remove a closed nominal request that shares its destination with a cached
+field, change the concrete and preflight event counts independently and
+compare the size table with the recorded products. Use the reader from
+the trial on its new downloads. The original run in [the comparison](COMPARISON.md)
+predates the per-request event counts.
+
 The [written side](written.rs) reads resolved FN-6 edges and arguments
 after cycle checking, before the discovery of concrete functions. It
 models these request kinds.
