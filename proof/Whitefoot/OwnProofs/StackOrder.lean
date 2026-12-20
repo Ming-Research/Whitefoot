@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.Strands
@@ -5,10 +6,10 @@ import Whitefoot.OwnProofs.Strands
 /-!
 # Stack order for the waiting frames of block F
 
-Activations are ordered by `Le`: on one origin by number, and every
-activation of an origin before every activation of a context it started,
-however deep. A reference the store holds is in a binding and names places
-at most as new as that binding's activation (`Refs`). On one strand the
+Activations of one origin are ordered by number. A start passes only
+values, so references in a binding can name only bindings of the same
+origin at most as new as that activation, constants or shared state
+(`Refs`). On one strand the
 frames share an origin and their numbers fall from the top, and each saved
 destination lies strictly below its frame's activation (`Frames`). A row
 forms its references in the snapshot of its row before their first access,
@@ -24,46 +25,22 @@ variable {C P Ty : Type}
 
 /-! ## An order on activations -/
 
-/-- Activation `b` is at most `a`: an earlier or the same activation of one
-origin, or any activation of an origin that started `a`'s, however deep. -/
-private def Le (b a : ActId) : Prop :=
-  (b.1 = a.1 ∧ b.2 ≤ a.2) ∨ (b.1 <+: a.1 ∧ b.1 ≠ a.1)
+/-- Activation `b` is the same as or earlier than `a` on the same origin. -/
+private def Le (b a : ActId) : Prop := b.1 = a.1 ∧ b.2 ≤ a.2
 
-private theorem Le.refl (a : ActId) : Le a a := .inl ⟨rfl, Nat.le_refl _⟩
+private theorem Le.refl (a : ActId) : Le a a := ⟨rfl, Nat.le_refl _⟩
 
-private theorem Le.trans {a b c : ActId} (h : Le c b) (h' : Le b a) : Le c a := by
-  rcases h with ⟨e, l⟩ | ⟨p, n⟩ <;> rcases h' with ⟨e', l'⟩ | ⟨p', n'⟩
-  · exact .inl ⟨e.trans e', Nat.le_trans l l'⟩
-  · right
-    rw [e]
-    exact ⟨p', n'⟩
-  · right
-    rw [← e']
-    exact ⟨p, n⟩
-  · refine .inr ⟨p.trans p', fun eq => n' ?_⟩
-    rw [eq] at p
-    exact p'.eq_of_length (Nat.le_antisymm p'.length_le p.length_le)
+private theorem Le.trans {a b c : ActId} (h : Le c b) (h' : Le b a) : Le c a :=
+  ⟨h.1.trans h'.1, Nat.le_trans h.2 h'.2⟩
 
 private theorem Le.of_lt {a b : ActId} (e : b.1 = a.1) (lt : b.2 < a.2) : Le b a :=
-  .inl ⟨e, Nat.le_of_lt lt⟩
+  ⟨e, Nat.le_of_lt lt⟩
 
-/-- Nothing at most `b` is a later activation `a` of `b`'s origin. -/
-private theorem Le.ne_above {a b c : ActId} (h : Le c b) (e : b.1 = a.1) (lt : b.2 < a.2) :
-    c ≠ a := by
-  rintro rfl
-  rcases h with ⟨_, l⟩ | ⟨_, n⟩
-  · exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt l lt)
-  · exact n e.symm
-
-/-- A root whose bindings are at most activation `a`; every other root. -/
-private def Before (a : ActId) : Root → Prop
-  | .binding b _ => Le b a
-  | _ => True
+private def Before (a : ActId) (r : Root) : Prop := ExitFacts.accessible a r
 
 /-- A root whose bindings are strictly below activation `a`. -/
-private def Below (a : ActId) : Root → Prop
-  | .binding b _ => Le b a ∧ b ≠ a
-  | _ => True
+private def Below (a : ActId) (r : Root) : Prop :=
+  Before a r ∧ ∀ x, r ≠ .binding a x
 
 private theorem Before.trans {a b : ActId} {r : Root} (h : Before b r) (le : Le b a) :
     Before a r := by
@@ -71,31 +48,26 @@ private theorem Before.trans {a b : ActId} {r : Root} (h : Before b r) (le : Le 
   | binding c _ =>
     have h' : Le c b := h
     exact h'.trans le
-  | _ => trivial
+  | _ => exact h
 
 private theorem Before.below {a b : ActId} {r : Root} (h : Before b r) (e : b.1 = a.1)
     (lt : b.2 < a.2) : Below a r := by
-  cases r with
-  | binding c _ =>
-    have h' : Le c b := h
-    exact ⟨h'.trans (Le.of_lt e lt), Le.ne_above h' e lt⟩
-  | _ => trivial
+  refine ⟨h.trans (Le.of_lt e lt), ?_⟩
+  rintro x rfl
+  have le : Le a b := h
+  exact Nat.not_le_of_lt lt le.2
 
-private theorem Below.before {a : ActId} {r : Root} (h : Below a r) : Before a r := by
-  cases r with
-  | binding b _ =>
-    have h' : Le b a ∧ b ≠ a := h
-    exact h'.1
-  | _ => trivial
+private theorem Below.before {a : ActId} {r : Root} (h : Below a r) : Before a r := h.1
 
 private theorem Below.outside {a : ActId} {p : Place} (h : Below a p.root) :
     outsideAct a p = true := by
   unfold outsideAct
   cases he : p.root with
   | binding b x =>
-    rw [he] at h
-    have h' : Le b a ∧ b ≠ a := h
-    simp [h'.2]
+    have ne : b ≠ a := by
+      rintro rfl
+      exact h.2 x he
+    simp [ne]
   | _ => rfl
 
 /-! ## Where a selection can point -/
@@ -992,6 +964,14 @@ private def Frames : List (Frame P) → Prop
   | f :: fs => f.origin = f.act.1 ∧ (∀ d ∈ f.dests, Below f.act d.root) ∧
       (∀ g ∈ fs, g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) ∧ Frames fs
 
+private theorem Frames.order {fs : List (Frame P)} (h : Frames fs) :
+    fs.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) := by
+  induction fs with
+  | nil => exact .nil
+  | cons _ _ ih =>
+    obtain ⟨_, _, older, rest⟩ := h
+    exact List.pairwise_cons.mpr ⟨older, ih rest⟩
+
 private theorem Frames.dests {fs : List (Frame P)} (h : Frames fs) :
     ∀ g ∈ fs, ∀ d ∈ g.dests, Below g.act d.root := by
   induction fs with
@@ -1659,6 +1639,33 @@ private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
     refine ⟨by rw [hst]; exact inv.1, ?_⟩
     rw [hs]
     exact fun x hx => (inv.2 x hx).grow (fun y => (rel.grow y).1)
+
+/-- The activation numbers strictly decrease along a strand's stack. -/
+theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
+  ((reached h).2 st mem).frames.order
+
+private theorem Refs.accessible {s : Store} (refs : Refs s) {a : ActId} {x : String}
+    {v : Held} {ts : List Place} (hv : s.root? (.binding a x) = some v) (ht : v.targets = some ts) :
+    ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) := by
+  obtain ⟨b, y, eq, tg⟩ := refs _ _ (ov_root?_mem hv) ts ht
+  obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
+  exact tg
+
+/-- The bound includes a range's base even if the range is empty. -/
+theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
+    {v : Held} {ts : List Place} (hv : m.store.root? (.binding a x) = some v) (ht : v.targets = some ts) :
+    ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) :=
+  (reached h).1.accessible hv ht
+
+/-- The same bound holds before the row's control runs. -/
+theorem targetsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
+    {a : ActId} {x : String} {v : Held} {ts : List Place}
+    (hv : t.root? (.binding a x) = some v) (ht : v.targets = some ts) :
+    ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) :=
+  (rowRefs h run (reached h).1 res).accessible hv ht
 
 /-- The frames of a strand of a reached machine are in stack order. -/
 theorem atStrand {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :

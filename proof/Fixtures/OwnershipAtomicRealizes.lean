@@ -267,6 +267,12 @@ private def atomicSelection : Option (ActId × Root) := do
 example (act : ActId) (o : ObjId) : ExitFacts.accessible act (.state o) := by
   simp [ExitFacts.accessible]
 
+-- The shared state is accessible across strands, the other strand's
+-- binding of that state is not. A caller cannot reach a callee's binding.
+example : ¬ ExitFacts.accessible ([], 0) (.binding ([0], 0) valueW) ∧
+    ¬ ExitFacts.accessible ([], 0) (.binding ([], 1) valueM) := by
+  simp [ExitFacts.accessible]
+
 /-- The transcription with the further handle, at node 3 of `main`, written
 to `cell`'s binding in place of `handle`'s, which `stepRealizes` refuses
 (`controlMatches`). -/
