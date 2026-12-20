@@ -8647,6 +8647,86 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
     finalFit (windowOverSlot s) (windowOverSlot s).pr 1 (if s then 0 else 1) "r" (Place.binding oneAct "w"))
   [some (false, true, true), some (false, true, true)]
 
+/-- The writer and a reader of a nested field exchange elements at
+transfer [FN-10, EFF-5]. Compare each pair in its own activation.
+The value argument occupies index one even though it has no row. -/
+private def crossedRangeRows : List Bool :=
+  let base := Place.binding ([], 1) "xs"
+  let x := base.below [Layout.slots, 0]
+  let y := base.below [Layout.slots, 1]
+  let root := Root.binding oneAct
+  let arg := fun i => root (tempName "arg" i)
+  let s : Store := { roots := [
+    (root (entryName "p"), .range base [x, y]), (arg 0, .range base [x]),
+    (root (entryName "q"), .ref y), (arg 2, .ref x),
+    (root (entryName "r"), .ref x), (arg 3, .ref y)] }
+  let b : Body T := {
+    params := [("p", "Range<Outer>", .ref), ("flag", "bool", .own),
+      ("q", "Outer", .ref), ("r", "Outer", .ref)]
+    row := [rowWrites "q", rowReads "r" [.field 0, .field 0], rowReads "p" [.measure Layout.len]] }
+  let apart := fun store => rowsApartHeld store b oneAct
+  let writes := fun steps => writeEntryPlaces s { b with row := [rowWrites "p" steps] } oneAct
+  [apart s, apart (s.setRoot (arg 3) (some (.ref x))),
+    apart (s.setRoot (root (entryName "r")) (some (.ref y))),
+    rowsApartHeld (s.setRoot (arg 0) none) { b with row := [rowWrites "q", rowReads "p"] } oneAct,
+    writes [] == [x, y, x], writes [.measure Layout.len] == []]
+
+#eval expectEq "captured length, crossed nested reads and exact range writes [REF-4]"
+  crossedRangeRows [true, false, false, false, true, true]
+
+/-- Vary the saved bindings around the branch after the atomic scope
+in atomicTwice. These are inputs to the realization predicate only.
+An empty range still names the object through a nested base [REF-4].
+Only the second parameter and second statement binding can conflict. -/
+private def savedRangeState : Option (List Bool) := do
+  let l := atomicTwice
+  let (m, f, .ok _ events ctl) ← stepAt l (0, 7) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 7
+  let b := { c.body with
+    params := [("p", "bool", .ref), ("q", "Range<u64>", .ref)]
+    row := [rowReads "p", rowReads "q" [.measure Layout.len]]
+    locals := ("w", "ArrayPair", .ref) :: c.body.locals
+    nodes := c.body.nodes ++ [nd [.atomicBegin "w" (B "g") []] []] }
+  let q : Place := ⟨.state ([], 0), []⟩
+  let other : Place := ⟨.state ([1], 0), []⟩
+  let saved := Root.binding f.act (entryName "q")
+  let plain := (m.store.setRoot (.binding f.act (entryName "p"))
+    (some (.ref (Place.binding f.act "again")))).setRoot (.binding f.act "v") (some (.ref ⟨.state ([], 1), []⟩))
+  let input := plain.setRoot saved (some (.range (q.below [1]) []))
+  let bind := fun (s : Store) act => s.setRoot (.binding act "w") (some (.ref q))
+  let conflict := bind input f.act
+  let foreign := bind input (1 :: f.act.1, f.act.2)
+  let changed := conflict.setRoot saved (some (.range (other.below [1]) []))
+  let check := fun before after =>
+    stepRealizesAt (some ({ c with body := b }, a, node)) (valOf [] f.act) l.prog some 0 before
+      f.act (fun _ => some before) st.frames (.ok after events ctl)
+  return [check input input, check foreign foreign, check conflict input,
+    check input changed, check changed conflict]
+
+#eval expectEq "empty state range at two boundaries, strand identity and changed entry"
+  savedRangeState (some [true, true, false, false, true])
+
+/-- Keep the same stored state binding and the same recorded begin.
+Only a still-valid holder excludes this begin [REF-2, SHARE-2]. -/
+private def holderAtBegin : Option (List Bool) := do
+  let l := atomicTwice
+  let (m, f, .ok s events ctl) ← stepAt l (0, 3) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 3
+  let root := Root.binding f.act "v"
+  let .ref q ← s.root? root | none
+  let entry := m.store.setRoot root (some (.ref q))
+  let h : Holder T := { name := "v", targets := [.path ⟨.state "v", []⟩] }
+  let check := fun invalid =>
+    let input := { a with holders := a.holders ++ [{ h with invalid := invalid }] }
+    stepRealizesAt (some (c, input, node)) (valOf [] f.act) l.prog some 0 entry f.act
+      (stepStoreBefore l { m with store := entry }) st.frames (.ok s events ctl)
+  return [check none, check (some "scope exit")]
+
+#eval expectEq "valid and invalid state holder at a recorded begin"
+  holderAtBegin (some [false, true])
+
 /-! ## A captured length beside an element at self transfer (#1517)
 
 The effect row of the next activation is compared at the self-call.
