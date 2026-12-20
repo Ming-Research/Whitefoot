@@ -2481,8 +2481,9 @@ private def aRun : Modules.Path := ⟨.here, ["A", "run"]⟩
 -- FN-6 follows the selected entry of A.run to swap.
 #guard
   let sc := sharedFileScope true
-  let edges := fnArgEdges sc (fun _ => pure (.fn (here "swap") none true)) 0 default 1 [.raw aRun []]
-  (edges.run' {}).head?.any (·.dst == .prel "swap")
+  let d := fnView "caller" {} [callStmt "f" [[.fnArg aRun 0]] 50] default
+  let edges := Kernel.L3.WrittenGraph.edgesOf (NameScope.of sc.pr sc.l3 sc.p sc.m sc.f d)
+  edges.head?.any (·.dst == .prel "swap")
 
 -- FN-4 reads A while expanding the list, or A.run while resolving a raw
 -- function. Give the fixture's swap the member signature for this comparison.
