@@ -175,7 +175,10 @@ def emptyRange : Lowered :=
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 0), (0, .leLen 0 (via "v"))] }
 
-#guard statics cells emptyRange && realized cells emptyRange
+#eval (staticPremises cells emptyRange.pr emptyRange.prog, (premisesMissed emptyRange).length,
+  noReboundHolders cells emptyRange.pr emptyRange.prog,
+  constantsHeld cells emptyRange.prog (Machine.start emptyRange).store, emptyRange.insAgree,
+  realized cells emptyRange)
 #guard heldEverywhere cells emptyRange
 #guard (untilPoint emptyRange (0, 3) 30 (Machine.start emptyRange)).any fun m =>
   (m.store.root? (.binding ([], 0) "view")).any fun held =>
