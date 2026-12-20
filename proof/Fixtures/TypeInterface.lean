@@ -117,6 +117,11 @@ private theorem signatures (program : ProgramInventory inv) (n : String) (sig : 
 
 end FixtureRows
 
+example : ConstEvalTyped := Kernel.constEvalTyped
+
+example : ExpandedArguments → LookupUnique → LookupByRoleOnly → InventorySources →
+    ModuleVerdictSources → InterfaceConstantsTyped := Kernel.interfaceConstantsTyped_of
+
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
     ModuleVerdictSources → RawExchangeSources → ScopeTypeSources := scopeTypeSources_of
