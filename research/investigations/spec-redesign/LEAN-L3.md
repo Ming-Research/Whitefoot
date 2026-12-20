@@ -3366,6 +3366,29 @@ instances and to `Formed`. It does not show that a parser emits this
 record or that every algorithm for the raw cycle question is impossible.
 The trial comparisons that asserted defects remain at that commit.
 
+#### Which module reports a recursive argument
+
+Removing the incomplete field leaves `Grow<T>` with `more: Grow<Grow<T>>`
+and `value: T`. The hand-built record in `Fixtures/LayoutCycles.lean`
+keeps the site of `more` in `data/sign.wf` and the declaration in
+`main.wf`. All names are single names, so `SourceRecord.paths` needs
+no qualified use. The guards check source shape, paths, TYPE-6, the
+argument check, the two-step layout return and the exclusion of `more`.
+The site alone cannot establish which module supplied the argument.
+At `9ee030904`, `moduleStaged` selected FN-6 reports by membership of
+the site file in the module's records. The two cases for
+`checkGrowthOwner` distinguish a file absent from the unit from a file
+belonging to another selected module.
+
+`moduleStaged` now gives `fn6Faults` the templates of the module being
+judged. This matches the single-module dependency relation in
+`GraphDecides`. A written cycle stays in one module under the premises
+of `writtenCyclesStayInModule_of_lookup` in `TypeProof/WrittenCycles.lean`.
+The rejection retains the supplied site. Both Grow records now have an
+FN-6 rejection in the declaring module, so neither witnesses a missed
+cycle under `PassesFN6`. The raw layout search still records the
+obstruction independently of that rejection.
+
 #### A const parameter inside a recursive type argument
 
 The source sketch below corresponds to `constLayout` in
