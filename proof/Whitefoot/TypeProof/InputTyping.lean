@@ -111,8 +111,8 @@ structure SigReads (key : DeclId → Prop) (sa sb : NameScope) (d : Modules.Decl
 /-- An interface's member signatures, read in its scope in each program. -/
 structure MemberReads (key : DeclId → Prop) (a b : NameScope) (r : Modules.DeclRef)
     (iface : Modules.DeclView) : Prop where
-  none : scopeOf b r iface = none → scopeOf a r iface = none
-  some : ∀ isb, scopeOf b r iface = some isb → ∃ isa, scopeOf a r iface = some isa ∧
+  miss : scopeOf b r iface = none → scopeOf a r iface = none
+  hit : ∀ isb, scopeOf b r iface = some isb → ∃ isa, scopeOf a r iface = some isa ∧
     ∀ mem ∈ iface.members, ∀ x ∈ mem.sig.params ++ mem.sig.results, paramMT isa x = paramMT isb x
   known : ∀ isb, scopeOf b r iface = some isb → ∀ mem ∈ iface.members, ∀ x ∈ mem.sig.results,
     KnownMT key (paramMT isb x)
@@ -211,8 +211,8 @@ theorem Reads.constParam (R : Reads key a b ia ib) (name : String) :
 theorem Reads.bounds (R : Reads key a b ia ib) : boundsOf a a.d = boundsOf b b.d := by
   simp only [boundsOf, R.d, R.params]
 
-theorem Reads.headerTy (R : Reads key a b ia ib) : headerTy a = headerTy b := by
-  unfold headerTy
+theorem Reads.headerLocals (R : Reads key a b ia ib) : headerTy a = headerTy b := by
+  unfold Kernel.headerTy
   rw [R.d]
   exact List.map_congr_left fun x hx => by simp only [R.header x hx]
 
@@ -362,6 +362,10 @@ def AtomSrc (d : Modules.DeclView) (pt : Point) : AtomW → Prop
   | .lit _ w site => w.isEmpty = false → (pt, w, site) ∈ rawItems d
   | _ => True
 
+theorem elabEq (R : Reads key a cx.sc ia cx.inv) {w : TyW} {s : Site}
+    (mem : (pt, w, s) ∈ rawItems cx.sc.d) : (lift a ia cx).elab pt s w = cx.elab pt s w := by
+  simp only [TCtx.elab, lift_sc, R.written _ _ _ mem]
+
 theorem suffixKnown {w : TyW} {s : Site} (R : Reads key a cx.sc ia cx.inv)
     (mem : (pt, w, s) ∈ rawItems cx.sc.d) :
     Returns (cx.elab pt s w) (WhenSome (Known key)) := by
@@ -409,11 +413,12 @@ theorem atomEq {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals ke
   have A := R.inv
   cases x with
   | lit text suffix site =>
-    simp only [atomTy, TCtx.elab, lift_sc, lift_bounds]
+    unfold atomTy
     split
     · rfl
     · rename_i hne
-      rw [R.written _ _ _ (src (by simpa using hne))]
+      rw [elabEq R (src (by simpa using hne))]
+      all_goals rfl
   | read p => simp only [atomTy, placeEq R L]
   | move p => simp only [atomTy, placeEq R L]
   | borrow p =>
@@ -597,9 +602,9 @@ theorem memberEq (R : Reads key a cx.sc ia cx.inv) {r : Modules.DeclRef} {iface 
   · rename_i mem hm
     have hmem := List.mem_of_find?_eq_some hm
     cases hs : scopeOf cx.sc r iface with
-    | none => simp only [M.none hs]
+    | none => simp only [M.miss hs]
     | some isb =>
-      obtain ⟨isa, ha, same⟩ := M.some isb hs
+      obtain ⟨isa, ha, same⟩ := M.hit isb hs
       simp only [ha]
       cases memberApp cx.sc r c pt with
       | error rej => rfl
@@ -1278,16 +1283,24 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
         | split
   case ret es =>
     refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩
-    refine Eq.trans (bind_left (forIn_congr_mem fun e he y => ?_)) ?_
-    · simp only [exprEq R' hL (E e he)]
-    · apply sameBind
-      intro u
-      rfl
+    dsimp only
+    rw [postBind]
+    refine bind_both (forIn_congr_mem fun e he y => ?_) fun _ => rfl
+    simp only [exprEq R' hL (E e he)]
   case give e =>
     have Ee := E e List.mem_cons_self
     refine ⟨?_, ?_⟩
     · simp only [exprEq R' hL Ee, lift_locals]
-      repeat' first | rfl | (apply sameBind; intro m) | split
+      apply sameBind
+      intro m
+      split
+      · rename_i b0 x xpt xsc heq
+        by_cases hn : (c.locals.lookup (x, xpt, .block xsc)).isNone = true
+        · rw [if_pos hn, if_pos hn]
+          cases m <;> rfl
+        · rw [if_neg hn, if_neg hn]
+          rfl
+      · rfl
     · refine returnsBind (exprKnown R' hL Ee) ?_
       rintro (_ | mt) valid
       all_goals repeat' first
@@ -1340,10 +1353,6 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
 
 /-! ## The header and the declaration -/
 
-theorem elabEq (R : Reads key a cx.sc ia cx.inv) {w : TyW} {s : Site}
-    (mem : (pt, w, s) ∈ rawItems cx.sc.d) : (lift a ia cx).elab pt s w = cx.elab pt s w := by
-  simp only [TCtx.elab, lift_sc, R.written _ _ _ mem]
-
 set_option maxHeartbeats 2000000 in
 theorem headerFaultsEq (R : Reads key a cx.sc ia cx.inv) :
     headerFaults (lift a ia cx) = headerFaults cx := by
@@ -1388,7 +1397,7 @@ theorem headerFaultsEq (R : Reads key a cx.sc ia cx.inv) :
 
 theorem ctxEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) :
     TCtx.of a ia = lift a ia (TCtx.of b ib) := by
-  simp only [TCtx.of, lift, R.bounds, R.headerTy]
+  simp only [TCtx.of, lift, R.bounds, R.headerLocals]
 
 theorem headerKnownLocals {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) :
     KnownLocals key (headerTy b) := by
