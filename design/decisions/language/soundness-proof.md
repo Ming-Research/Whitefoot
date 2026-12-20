@@ -121,7 +121,7 @@ L3's successful root types have one item for the model corrections, six shared s
 
 ### decision l3-evaluated-values-are-corrected-before-their-proof
 L3's proof that evaluated root types are concrete follows a separate item that corrects operation results and value binder visibility in the model and guards them.
-- rejected: an agent proposed the corrections and the proof in one item; the architect rejected it for the owner, because the corrections would merge only with two to three thousand lines of proof and one review would cover both.
+- replaced: the evaluated values proof as one item with the corrections its research found was on main; the architect changed it for the owner, because the corrections would merge only with two to three thousand lines of proof and one review would cover both.
 - rejected: an agent proposed four items, the corrections with three shared statements first and then three proofs at once; the architect rejected it for the owner, because three more works add their overhead and the induction principle would have to be stated correctly before its proof.
 
 ### decision lean-entry-walks-report-unfinished
