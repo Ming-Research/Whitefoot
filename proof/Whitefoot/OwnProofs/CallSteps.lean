@@ -1706,7 +1706,7 @@ private theorem TargetAt.followPath (law : LawfulCells tc) :
         subst i
         simp only [el, beq_self_eq_true, ↓reduceIte] at route
         have base : RowEdit.storageAt tc store rt q = some t := by
-          simp [RowEdit.storageAt, addr, outer, el]
+          simp [RowEdit.storageAt, addr, hp, hh, el]
         have step : RowEdit.route tc store q t [Layout.slots, j] = some e := by
           simp [RowEdit.route, outer, el]
         have sub : SlotsReady tc store rt ((q.below [Layout.slots, j]).below tail) := by
