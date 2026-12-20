@@ -3093,6 +3093,53 @@ induction in `ScopeTypes.lean` and gives it the supplied results at
 their uses. `ScopeTypeSources` derives them from `RowsInDomain`, and the
 new proof from `ExternalResults` with the walk's prefix property.
 
+### Whole constant reads and evaluated types (#1552)
+
+The question was whether the type of a constant with a closed arithmetic
+argument agrees with its value at a call and at a root. The guards in
+`proof/Fixtures/RootValuesProbe.lean` check the source grammar separately
+from the hand-built chapter 6 records. They exercise the judgments below
+without establishing every premise of `SuccessfulEntry`.
+
+```wf
+struct Marker<const n: u64> { size: u8; }
+const item: Marker<2 + 2> = Marker<2 + 2>(size: 1_u8);
+fn inspect(v: Marker<4>) -> r: unit pure { return unit; }
+```
+
+With `inspect(v: item);`,
+[`proof` run 50582461735](https://github.com/Ming-Research/Whitefoot/actions/runs/50582461735)
+at `3b560f777` reproduced TYPE-5 condition 4 at `item` in both
+`checkArgs` and the program verdict. The expected argument was 4 and
+the actual one was the sum. Changing both occurrences in the constant to
+4 passed and changing both to 5 gave the expected rejection. In a body
+with `let x = item;` the sum survived in the binding and in `valueTypes`.
+The empty substitution of `AtInstance` already yielded 4. The connection
+to `TypeRoot` is `valueType_iff` and the definition in `TypeProof/Sources.lean`.
+
+With a generic `inspect<const k: u64>(v: Marker<k>)` and
+`inspect::<2 + 2>(v: item);`,
+[`proof` run 50584370307](https://github.com/Ming-Research/Whitefoot/actions/runs/50584370307)
+at `0f9d9c966` showed the reverse mismatch when the constant used 4.
+The call with the sum on both sides passed.
+[`proof` run 50585031231](https://github.com/Ming-Research/Whitefoot/actions/runs/50585031231)
+at `44b2dab2a` isolated the comparison by passing the pair from
+`sourceSig` and `atomTy` to `expect`. Evaluating the actual alone
+reproduced the mismatch. Evaluating both sides gave no diagnostic.
+These probes included a failing acceptance guard to expose the discrepancy.
+
+Under CONST-1, CONST-2, FN-2 and TYPE-5, `placeTy` now takes the empty
+substitution when reading a named constant. Its declaration retains the
+written term. A substituted parameter can also supply a closed operation,
+so `expect` evaluates both sides before comparing the mode and type.
+The permanent guards failed on the two calls and the unannotated binding
+in [run 50585959842](https://github.com/Ming-Research/Whitefoot/actions/runs/50585959842)
+at `96a820259` and passed in
+[run 50587133235](https://github.com/Ming-Research/Whitefoot/actions/runs/50587133235)
+at `2c1e5d776`. Both controls with unequal capacities still report
+condition 4 with the two types in order. The comparison still separates
+`n * 2` from `2 * n`, `n + 0` from `n` and `4 / 0` from `4`.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed

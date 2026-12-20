@@ -32,14 +32,19 @@ private theorem initialOutputs : Outputs {} := by simp [Outputs, Stages]
 private structure Grows (m : TM α) : Prop where
   run : ∀ s : TState, s.staged <+: (m.run s).2.staged
   keeps : ∀ s, Outputs s → Outputs (m.run s).2
+  result : ∀ s t, (m.run s).1 = (m.run t).1
 
 private theorem growsPure (x : α) : Grows (pure x) :=
-  ⟨fun s => List.prefix_refl s.staged, fun _ h => h⟩
+  ⟨fun s => List.prefix_refl s.staged, fun _ h => h, fun _ _ => rfl⟩
 
 private theorem growsBind {m : TM α} {f : α → TM β}
     (hm : Grows m) (hf : ∀ a, Grows (f a)) : Grows (m >>= f) :=
   ⟨fun s => (hm.run s).trans ((hf (m.run s).1).run (m.run s).2),
-   fun s h => (hf (m.run s).1).keeps _ (hm.keeps s h)⟩
+   fun s h => (hf (m.run s).1).keeps _ (hm.keeps s h), by
+     intro s t
+     change ((f (m.run s).1).run (m.run s).2).1 = ((f (m.run t).1).run (m.run t).2).1
+     rw [hm.result s t]
+     exact (hf _).result _ _⟩
 
 private theorem growsMap (f : α → β) {m : TM α} (h : Grows m) : Grows (f <$> m) := by
   rw [map_eq_pure_bind]
@@ -58,7 +63,7 @@ private theorem growsLoop (xs : List α) (b : β) {f : α → β → TM (ForInSt
 
 private theorem growsEmit {st : Modules.Stage} {r} (ok : st = .resolution ∨ st = .semantic) :
     Grows (emit st r) := by
-  refine ⟨fun s => List.prefix_append s.staged [(st, r)], ?_⟩
+  refine ⟨fun s => List.prefix_append s.staged [(st, r)], ?_, fun _ _ => rfl⟩
   intro s h
   refine ⟨?_, h.2⟩
   intro x hx
@@ -69,7 +74,7 @@ private theorem growsEmit {st : Modules.Stage} {r} (ok : st = .resolution ∨ st
 
 private theorem growsNote {sc : NameScope} {owner : DeclId} {k : Modules.DeclRef → Modules.UseKind}
     {site} (ok : (k (owner.toRef sc.p.stdRoot)).path? = none) : Grows (note sc owner k site) := by
-  refine ⟨fun s => List.prefix_refl s.staged, ?_⟩
+  refine ⟨fun s => List.prefix_refl s.staged, ?_, fun _ _ => rfl⟩
   intro s h
   refine ⟨h.1, ?_⟩
   intro u hu
@@ -89,6 +94,7 @@ private theorem growsModify {f : TState → TState} (h : ∀ s, (f s).staged = s
   · intro s hs
     change Outputs (f s)
     simpa only [Outputs, h, u] using hs
+  · exact fun _ _ => rfl
 
 /-- Split the control flow only after taking apart the monadic operations.
 A pure result can contain arbitrary matches on the types being checked. -/
@@ -122,6 +128,12 @@ private theorem growsAtom {cx pt a} : Grows (atomTy cx pt a) := by
     | with_reducible exact growsPlace
     | with_reducible exact growsElab
     | grow_step
+
+/-- The right operand of an infix is checked after the left, whereas
+`externalAt` reads both from an empty diagnostic state. -/
+theorem atomResult (cx : TCtx) (pt : Point) (a : Modules.AtomW) (s : TState) :
+    ((atomTy cx pt a).run s).1 = ((atomTy cx pt a).run {}).1 :=
+  (growsAtom (cx := cx) (pt := pt) (a := a)).result s {}
 
 private theorem growsExpect {site m n} : Grows (expect site m n) := by
   unfold expect

@@ -466,7 +466,10 @@ import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
+import Whitefoot.TypeProof.RootRows
+import Whitefoot.TypeProof.RootValues
 import Whitefoot.TypeProof.TypingState
+import Whitefoot.TypeProof.TypingPrefix
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.Constants
 import Whitefoot.TypeProof.EntryCongruence
