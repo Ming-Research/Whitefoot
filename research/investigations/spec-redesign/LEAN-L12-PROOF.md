@@ -2621,7 +2621,13 @@ needs. What they need, by reading:
   `paused.alone`, `first`, `input.earlier` and the given path, whose
   filters weaken to `True`; its `MemberStart` at `b.before` holds at `m`
   because `b.Occurs` reaches `m` from `b.start`. The child's `MemberStart`
-  at `b.start` comes from `memberJoinAvailable` (`JoinAvailable.children`).
+  at `b.start` comes from `MemberWaiting.children` with `b.Occurs`, and
+  `startsAt` in `JoinAvailable.lean` gives its `b.Starts`. Two private
+  lemmas already prove the rest: `soloStep` in `JoinLaunch.lean` gives the
+  next step from these facts and mode `.run`, and `soloReady` in
+  `MemberPlaceSources.lean` gives mode `.run` along a solo run from a
+  site's launch (`b.Occurs`, `b.Starts`). For the starter, `memberLineage`
+  supplies that site (`MemberHistory.launch`).
 - *The events of the actual-copy run.* Every machine of the child's run
   from `b.start` has `SoloRow`, so no row control on it waits. The only
   `.close` event comes from `close` (`Objects.lean` line 301), a waiting
