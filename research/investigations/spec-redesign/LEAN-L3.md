@@ -2961,6 +2961,36 @@ names and a present repair, as represented by `Repair.given` in
 `Judgments.lean`. DIAG-5 owns the alternatives. The reset guard at
 `2f935334d` also forced absence and has been corrected accordingly.
 
+#### Repeated fields in one report
+
+The two existential tests of `CycleField` in `TypeProof/Domains.lean`
+can use different steps. One asks whether a program declaration and
+field ordinal occur together on the cycle. The other asks whether a
+name in that source field resolves to any nominal identity on the
+cycle. Neither test counts occurrences or compares actual arguments.
+The payload `cycleNames` does count occurrences and preserves order.
+
+After splitting off the prefix, keep the complete indexed cycle for
+replay and the payload. For site selection only, take the distinct
+nominal identities (including prelude owners) and distinct pairs of
+program identity and field ordinal. Keep first occurrence order.
+Each pair contributes every matching original declaration record with
+that ordinal, in record order, even on raw inputs with duplicate keys.
+Resolve the field in each such record once. Fold over eligible fields
+by record ordinal and start byte, keeping the earlier candidate on a
+tie. This also avoids sorting all the candidates.
+
+In `Fixtures/ModuleLocality.lean`, `nestedLayout` has one field each
+in Start and D0 through D8. The 512 steps therefore give ten distinct
+field keys before name resolution. D8 writes only T. The report still
+needs 512 ordered owners after the condition. These counts follow
+from the fixture, without a timing claim. Keeping the two lists costs
+space and membership checks even if all the fields are distinct.
+For #1564, prove the two membership equivalences with `CycleField`
+using `mem_dedup` in `TypeProof/Instances.lean` and prove the fold
+keeps a minimum. For #1558, compare corresponding records in order
+within each key so the choice on ties is preserved.
+
 #### What supplies termination
 
 `PartTypesFinite` gives a proposition with an existential list.
