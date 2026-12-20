@@ -485,7 +485,7 @@ private abbrev report (ds : Rows) (row : NameScope × DeclView) : Option Staged 
 
 private theorem staged {bad : Staged} (h : bad ∈ bindingCycleFaults pr l3 p m) :
     bad ∈ moduleStaged pr l3 p m := by
-  simp only [moduleStaged, List.mem_append]
+  simp only [moduleStaged, ModuleChecks.staged, moduleChecks, List.mem_append]
   exact .inl (.inl (.inl (.inr h)))
 
 end L3.BindingCycles

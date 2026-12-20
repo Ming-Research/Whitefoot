@@ -23,7 +23,7 @@ private theorem fixed_find {id : DeclId} {d : Decl}
   unfold Inventory.find? Inventory.of at found
   simp only [List.map_nil, List.append_nil] at found
   obtain ⟨pair, h, rfl⟩ := Option.map_eq_some_iff.mp found
-  unfold Inventory.find? Inventory.ofProgram
+  unfold Inventory.find? Inventory.ofProgram Inventory.ofNominals
   rw [List.find?_append, h]
   rfl
 
@@ -340,7 +340,7 @@ theorem moduleFieldSources_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) :
     ModuleFieldSources := by
   intro pr l3 sel p u passed original args inv id d hd f hf
   change (id, d) ∈ (Inventory.ofProgram pr l3 p).decls at hd
-  unfold Inventory.ofProgram at hd
+  unfold Inventory.ofProgram Inventory.ofNominals at hd
   rcases List.mem_append.mp hd with fixed | own
   · exact ModuleFields.fixed_field (pr := pr) (l3 := l3) (p := p) fixed hf
   obtain ⟨⟨m, file, view⟩, src, eq⟩ := List.mem_filterMap.mp own

@@ -1,9 +1,10 @@
 import Whitefoot.TypeProof.EntryConsts
 
-/-! # Declaration facts for symbolic const applications (L3, piece 14.4.2)
+/-! # Declaration facts for const applications (L3, piece 14.4.2)
 
-Every part sees the same source program and both ways to locate a slot.
-Only the last part reads the parameter that receives it. -/
+Every part sees the same source program and both ways to locate a slot,
+for a symbolic argument and a closed one alike. Only the last part reads
+the parameter that receives it. -/
 
 namespace Kernel
 namespace L3
@@ -16,7 +17,6 @@ def AtConstApplications
       let sc := NameScope.of pr l3 p m f d
       ∀ (slot : ConstSlot) a,
         elabConst slot.source slot.point slot.sites.argument slot.value = .ok a →
-        a.closed = false →
         (slot ∈ sc.d.constSlots sc ∨ ∃ ty, WrittenConst sc slot ty) →
         ∀ pt s dom q items, ConstApplication sc slot.root slot.head pt s dom q items →
           P sc slot pt s dom q items
@@ -61,13 +61,13 @@ def ConstApplicationReceivers : Prop :=
 theorem constApplicationSources_of_parts (expansions : ConstApplicationExpansions)
     (positions : ConstApplicationPositions) (receivers : ConstApplicationReceivers) :
     ConstApplicationSources := by
-  intro pr l3 sel p u pass m hm f d hd slot a hel opened origin pt s dom q items app
+  intro pr l3 sel p u pass m hm f d hd slot a hel origin pt s dom q items app
   obtain ⟨xs, ex⟩ :=
-    expansions pr l3 sel p u pass m hm f d hd slot a hel opened origin pt s dom q items app
+    expansions pr l3 sel p u pass m hm f d hd slot a hel origin pt s dom q items app
   obtain ⟨inputs, pos⟩ :=
-    positions pr l3 sel p u pass m hm f d hd slot a hel opened origin pt s dom q items app xs ex
+    positions pr l3 sel p u pass m hm f d hd slot a hel origin pt s dom q items app xs ex
   obtain ⟨agrees, recv⟩ :=
-    receivers pr l3 sel p u pass m hm f d hd slot a hel opened origin pt s dom q items app xs ex pos
+    receivers pr l3 sel p u pass m hm f d hd slot a hel origin pt s dom q items app xs ex pos
   exact ⟨agrees, inputs, ⟨xs, ex⟩, recv⟩
 
 example (expansions : ConstApplicationExpansions) (positions : ConstApplicationPositions)
