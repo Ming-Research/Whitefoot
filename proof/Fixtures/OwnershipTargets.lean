@@ -2040,6 +2040,42 @@ private def exchangedBindings (same : Bool) : Option (Bool × Bool) := do
 #eval expectEq "exchange: same place and disjoint places"
   ([true, false].map exchangedBindings) [some (true, true), some (true, true)]
 
+-- Both alternatives of r are disjoint from z [OP-11]. The branch taken
+-- binds r to x, so the exchange must write back to x even though y is
+-- another possible target in the static state at the join.
+private def exchangeAfterJoin (redirect : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Slots<u64>", .own), ("y", "Slots<u64>", .own),
+        ("z", "Slots<u64>", .own), ("choose", "bool", .own), ("r", "Slots<u64>", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1]))), .init "y" (.leaf (lit (full [u 2]))),
+          .init "z" (.leaf (lit (full [u 3]))), .init "choose" (.leaf (lit (bool true))),
+          .branch (B "choose")] [1, 2],
+        nd [.formRef "r" (B "x")] [3],
+        nd [.formRef "r" (B "y")] [3],
+        nd [.read (B "choose"), .swap (B "z") (via "r")] [4],
+        nd [.scopeExit [["x", "y", "z", "choose", "r"]]] [5],
+        nd [retStatus 0] []] }],
+    patch := [((0, 3), fun _ =>
+      let root := Place.binding oneAct
+      .read (root "choose") fun _ => .read (root "r") fun _ =>
+      .read (root "z") fun left => .read (root "x") fun right =>
+      .write (root "z") right (.write (root (if redirect then "y" else "x")) left
+        (.finish (.goto (0, 4)))))] }
+
+private def exchangeAfterJoinResult (redirect : Bool) : Option (Bool × Option String) := do
+  let L := exchangeAfterJoin redirect
+  let (m, f, .ok after _ _) ← stepAt L (0, 3) | none
+  let root := Place.binding f.act
+  guard (premisesHold L && m.store.root? (root "r") == some (.ref (root "x")))
+  let expected := if redirect then [1, 3, 1] else [3, 2, 1]
+  return ((["x", "y", "z"].map fun name => after.root? (root name)) ==
+    (expected.map fun i => some (.owned (full [u i]))), firstUnrealized L)
+
+#eval expectEq "exchange at a join: only the second operand's saved address realizes"
+  ([false, true].map exchangeAfterJoinResult)
+  [some (true, none), some (true, some "function 0 node 3: what it leaves")]
+
 /-! ## Two payloads selected through a loop cursor [GRAM-8, OWN-13]
 
 The fixture lowering has no selectRef row. Read the cursor once and
