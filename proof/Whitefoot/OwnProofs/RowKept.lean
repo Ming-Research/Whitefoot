@@ -953,10 +953,11 @@ theorem exempt {a : Place} {xs : List Place} (mem : a ∈ xs) (cover : a.covers 
     exact List.mem_filterMap.mpr ⟨a, mem, by simp [rev, List.drop_eq_nil_of_le len]⟩
   · exact List.mem_filterMap.mpr ⟨a, mem, by simp [rev, cover]⟩
 
-theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun) (out : outsideAct d.f.act q = true)
+theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun)
+    {extra : List Place} (out : outsideAct d.f.act q = true)
     (typed : typedAt d.R.tc x.before (startTy d) ty q = true)
-    (fit : holdsFitExcept d.R.tc x.before ty q (holes d) = true) :
-    holdsFitExcept d.R.tc x.after ty q (holes d) = true := by
+    (fit : holdsFitExcept d.R.tc x.before ty q (holes d ++ extra) = true) :
+    holdsFitExcept d.R.tc x.after ty q (holes d ++ extra) = true := by
   rcases edit_of_advance x.advance with eq | ⟨wr, he, nc⟩
   · rw [← eq]; exact fit
   have cov := (covered_here x).1
@@ -971,13 +972,13 @@ theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun)
     | frozen o => simp [typedAt, hq, startTy, Realized.rootTy, stackRootTy] at typed
     | word o => simp [typedAt, hq, startTy, Realized.rootTy, stackRootTy] at typed
   unfold holdsFitExcept at fit ⊢
-  by_cases free : (exemptUnder q (holes d)).contains [] = true
+  by_cases free : (exemptUnder q (holes d ++ extra)).contains [] = true
   · exact Bool.or_eq_true_iff.mpr (.inl free)
   have notAbove : x.access.place.covers q ≠ true := by
     intro above
     have out' := outside (ov_covers_iff.mp above).1.symm
     obtain ⟨z, hz, za, _⟩ := cov _ (covered_here x).2 wr out'
-    exact free (exempt hz (ov_covers_trans za above))
+    exact free (exempt (List.mem_append_left extra hz) (ov_covers_trans za above))
   rcases he.at_place notAbove with same | ⟨v, v', l, val, hv, hv', addr, edit⟩
   · rw [← same]; exact fit
   have root : x.access.place.root = q.root := by rw [addr]; rfl
@@ -989,13 +990,14 @@ theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun)
   have qa : q.covers a = true := by
     rcases ov_prefix_total _ _ _ (ov_covers_iff.mp (ov_covers_below q l)).2 pref with pq | pa
     · exact ov_covers_iff.mpr ⟨ra.symm, pq⟩
-    · exact False.elim (free (exempt mem (ov_covers_iff.mpr ⟨ra, pa⟩)))
+    · exact False.elim (free (exempt (List.mem_append_left extra mem) (ov_covers_iff.mpr ⟨ra, pa⟩)))
   obtain ⟨path, hp, htype⟩ := relative (root.symm.trans hr) typed ht qa hv
   obtain ⟨rest, eq⟩ := pref
   change a.path ++ rest = q.path ++ l at eq
   rw [hp, List.append_assoc] at eq
-  have rel : Under d.R.tc ty (exemptUnder q (holes d)) v v' :=
-    .inr ⟨path, exemption mem ra.symm hp, rest, val, e, htype, by rw [List.append_cancel_left eq]; exact edit⟩
+  have rel : Under d.R.tc ty (exemptUnder q (holes d ++ extra)) v v' :=
+    .inr ⟨path, exemption (List.mem_append_left extra mem) ra.symm hp, rest, val, e, htype,
+      by rw [List.append_cancel_left eq]; exact edit⟩
   rw [hv] at fit
   rw [hv']
   exact Bool.or_eq_true_iff.mpr (.inr
@@ -1007,8 +1009,11 @@ theorem fit_held (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun) 
     (root : x.before.root? (.binding d.f.act h.name) = some held)
     (typed : holderTyped d.R.tc x.before (startTy d) d.b d.f.act h = true)
     (outside : ∀ q ∈ held.targets.getD [], outsideAct d.f.act q = true)
-    (fit : heldFits d.R.tc x.before (holes d) d.b h.name held = true) :
-    heldFits d.R.tc x.after (holes d) d.b h.name held = true := by
+    (fit : heldFits d.R.tc x.before (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name)
+      d.b h.name held = true) :
+    heldFits d.R.tc x.after (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name)
+      d.b h.name held = true := by
+  unfold selectionHoles at fit ⊢
   unfold heldFits at fit ⊢
   unfold holderTyped at typed
   split at fit

@@ -10,7 +10,9 @@ the empty environment with every order open (`walk`, `Walk.lean`). At each
 machine it tests that no strand's next step reads the environment
 (`envFree`), that the machine records its trace, and that the step of every
 running frame realizes its node (`realizedAt`, reading the states on entry to
-the nodes from the list `firstAtomic.ins`); at each machine where no strand
+the nodes from the list `firstAtomic.ins`). The walk also checks begin
+records and declarations, each guard attempt and the state returned by
+each row inside the statement. At each machine where no strand
 has a step, that the trace has no race by events (`racesE`). No execution
 takes 34 steps.
 
@@ -33,7 +35,7 @@ open Kernel
 /-- The test at each machine of the walk of a lowering: no strand's next
 step reads the environment, the machine records its trace, and every running
 frame's step realizes its node (`realizedAt`) under the valuation that gives a
-symbol its own number, the states on entry read from the lowering's list. -/
+symbol its own number. Begins are checked against all creating nodes. -/
 def realizedTest (L : Lowered) (m : Machine Pt) : Bool :=
   envFree L m && m.record && realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m
 
