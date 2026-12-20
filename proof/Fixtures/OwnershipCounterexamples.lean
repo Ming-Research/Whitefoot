@@ -8871,11 +8871,11 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
     finalFit (windowOverSlot s) (windowOverSlot s).pr 1 (if s then 0 else 1) "r" (Place.binding oneAct "w"))
   [some (false, true, true), some (false, true, true)]
 
-/-! ## Exchange histories against a model of the values the bindings hold
+/-! ## Row histories against a model of the values the bindings hold
 
-Every sequence of up to three row events that contains an exchange is followed
-by one formation, and the row is judged once for each entry fact about one
-binding's storage. The model follows each binding to the entry binding whose
+Every sequence of up to three row events that contains an exchange or a write
+is followed by one formation, and the row is judged once for each entry fact
+about one binding's storage. The model follows each binding to the entry binding whose
 value it holds: an exchange moves the values, an overwrite or a call that
 writes a length leaves no entry value, and an element write leaves the value
 and its length. A bound is derivable at the formation exactly where its fact
@@ -8911,6 +8911,10 @@ private def XOp.exchanges : XOp → Bool
   | .swap .. | .swapVia _ => true
   | _ => false
 
+private def XOp.writes : XOp → Bool
+  | .overwrite _ | .grow _ | .touch _ => true
+  | _ => false
+
 /-- The entry binding each binding holds, and the binding `s` names. -/
 private structure XModel where
   held : List (String × Option String)
@@ -8941,8 +8945,11 @@ private def xSequences {α : Type} (ops : List α) : List (List α) :=
   [[]] ++ ops.map (fun o => [o]) ++ ops.flatMap (fun o => ops.map fun p => [o, p]) ++
     ops.flatMap fun o => ops.flatMap fun p => ops.map fun q => [o, p, q]
 
-private def xExchanging (ops : List XOp) : List (List XOp) :=
-  (xSequences ops).filter fun (s : List XOp) => s.any XOp.exchanges
+/-- The histories that exchange or write, which the row's entry facts do not
+describe at the formation; a row that only binds a reference again is no
+history of this audit. -/
+private def xWriting (ops : List XOp) : List (List XOp) :=
+  (xSequences ops).filter fun (s : List XOp) => s.any fun o => o.exchanges || o.writes
 
 /-- A target is a formation and the binding whose held value it reads; a fact
 is a query, the entry binding it is about and whether a bound derivable from
@@ -8952,7 +8959,7 @@ private def xAudit (body : Body T) (entry : AState T) (ops : List XOp)
     (targets : List (String × Ev T × (XModel → String)))
     (facts : List (String × Query T × String × Bool)) (extra : List (Query T))
     (start : List String) (ptr : String) (always : Bool := true) : List String × List String :=
-  let found := (xExchanging ops).flatMap fun (seq : List XOp) =>
+  let found := (xWriting ops).flatMap fun (seq : List XOp) =>
     let model := seq.foldl XModel.apply
       { held := start.map fun v => (v, some v), ptr := ptr }
     targets.flatMap fun (tl, form, reads) => facts.filterMap fun (fl, q, entryVar, strict) =>
@@ -8961,9 +8968,9 @@ private def xAudit (body : Body T) (entry : AState T) (ops : List XOp)
       let held := (model.held.lookup (reads model)).getD none
       let derivable := held == some entryVar
       -- A subscript or page bound is asked of the entry facts only where an
-      -- exchange moved the value or the row bound its reference again, whose
-      -- entry fact is about another target; elsewhere the bound at the row's
-      -- entry binds.
+      -- exchange moved the value, a write ended it or the row bound its
+      -- reference again, whose entry fact is about another target; elsewhere
+      -- the bound at the row's entry binds.
       let derivable := if always then derivable
         else held.isSome && (!(model.moved.contains (reads model) || model.rebound) || derivable)
       let msg := s!"{seq.map XOp.label} then {tl} on the fact about {fl}: {rules}"
@@ -9041,8 +9048,8 @@ private def xPagedEntry : AState T := { live := ["x1", "x2", "x3"] }
     (rules "a" [.swap (B "a") (B "b"), xRange "a"], rules "b" [.swap (B "a") (B "b"), xRange "a"])
     (["REF-4"], [])
   expectEq "the audit's sequences"
-    ((xExchanging xPlain).length, (xSequences xHolderOps).length)
-    (360, 1 + 8 + 64 + 512)
+    ((xWriting xPlain).length, (xSequences xHolderOps).length)
+    (399, 1 + 8 + 64 + 512)
 
 private inductive PairOp where
   | whole
@@ -9061,10 +9068,6 @@ private def PairOp.label : PairOp → String
   | .whole => "swap pa pb"
   | .swap p q => s!"swap {pairName p} {pairName q}"
   | .overwrite p => s!"overwrite {pairName p}"
-
-private def PairOp.exchanges : PairOp → Bool
-  | .overwrite _ => false
-  | _ => true
 
 private def PairOp.apply (held : List ((String × Nat) × Option (String × Nat))) :
     PairOp → List ((String × Nat) × Option (String × Nat))
@@ -9086,7 +9089,7 @@ field whose value it now holds. -/
   let ops : List PairOp := [.whole, .swap ("pa", 0) ("pb", 0), .swap ("pa", 0) ("pa", 1),
     .swap ("pb", 1) ("pa", 1), .swap ("pa", 0) ("pb", 1), .overwrite ("pb", 0)]
   let found : List (Bool × String) :=
-    ((xSequences ops).filter fun (s : List PairOp) => s.any PairOp.exchanges).flatMap fun (seq : List PairOp) =>
+    ((xSequences ops).filter fun (s : List PairOp) => !s.isEmpty).flatMap fun (seq : List PairOp) =>
     let held := seq.foldl PairOp.apply (slots.map fun s => (s, some s))
     slots.flatMap fun t => slots.filterMap fun v =>
       let rules := exchangeRowRules body entry [.le 2 2, .leLen 2 (pairSlot v)]
@@ -9106,5 +9109,56 @@ formation, whether or not an exchange is in the row [REF-4]. -/
   expectEq "a length-writing call then a slice"
     (rules [XOp.ev (.grow "a"), xRange "a"], rules [XOp.ev (.swap "b" "c"), XOp.ev (.grow "a"), xRange "a"])
     (["REF-4"], ["REF-4"])
+  expectEq "an element write or a write elsewhere then a slice"
+    (rules [XOp.ev (.touch "a"), xRange "a"], rules [XOp.ev (.grow "b"), xRange "a"])
+    ([], [])
+
+/- The subscript and the page selection read the length as well [OP-4]. An
+overwrite or a call that writes the length ends the entry bound, while an
+element write or a write elsewhere leaves it. -/
+#eval do
+  let rules := fun (events : List (Ev T)) =>
+    exchangeRowRules exchangeRowBody exchangeRowEntry [.ltLen 0 (B "a")] events
+  expectEq "a length-writing call or an overwrite then a subscript"
+    (rules [XOp.ev (.grow "a"), xIndex "a"], rules [XOp.ev (.overwrite "a"), xIndex "a"],
+      rules [XOp.ev (.touch "a"), xIndex "a"], rules [XOp.ev (.grow "b"), xIndex "a"])
+    (["OP-4"], ["OP-4"], [], [])
+  let paged := fun (events : List (Ev T)) =>
+    exchangeRowRules xPagedBody xPagedEntry [.ltPageCount "Paged<u64>" 0 (B "x1")] events
+  let page : Ev T := .formRef "slice" (at_ "x1" [.page "Paged<u64>" 0])
+  expectEq "a length-writing call then a page selection"
+    (paged [XOp.ev (.grow "x1"), page], paged [XOp.ev (.grow "x2"), page])
+    (["OP-4"], [])
+
+/-- An overwrite in the row instead of an exchange. No reference or index read
+separates the write, and the entry bound at `a` stops describing it. -/
+private def sliceAfterOverwrite (unrelated : Bool := false) : Lowered :=
+  let short := full [u 3]
+  let long := full [u 1, u 2]
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("b", "Array<u64>", .own), ("z", "Range<u64>", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit long)), .init "b" (.leaf (lit long))] [1],
+        nd [.assign (B (if unrelated then "b" else "a")) (.leaf (lit short)), .formRange "z" (B "a") 2 2] [2],
+        nd [.scopeExit [["a", "b", "z"]]] [3],
+        nd [retStatus 0] []] }],
+    facts := [(0, .le 2 2)], nodeFacts := [((0, 1), .leLen 2 (B "a"))] }
+
+#eval do
+  let observe := fun (L : Lowered) => (premisesBesideAcceptance L, factsHoldAt L (fun _ => true),
+    rejectionsOf L, (checkRun L).of "realizes")
+  expectEq "a slice after overwriting its base, with no exchange in the row"
+    (observe (sliceAfterOverwrite false)) (true, true, ["REF-4 at node 1"], ["function 0 node 1: what it leaves"])
+  expectEq "a slice after overwriting another array"
+    (observe (sliceAfterOverwrite true), rangeLenAfter (sliceAfterOverwrite true) (0, 1) "z")
+    ((true, true, [], []), some 0)
+
+/- A row that only binds its reference again, read through that reference. The
+two answers are for the entry fact about the old target and about the new one. -/
+#eval do
+  let rules := fun (fact : String) =>
+    exchangeRowRules exchangeRowBody exchangeRowEntry [.ltLen 0 (B fact)]
+      [XOp.ev (.rebind "b"), .formRef "item" (via "s" [.index "Array<u64>" 0])]
+  IO.println s!"rebinding only, then a subscript through the reference: old {rules "a"}, new {rules "b"}"
 
 end OwnCounter
