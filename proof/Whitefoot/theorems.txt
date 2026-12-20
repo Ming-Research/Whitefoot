@@ -148,12 +148,12 @@ EveryTypeOneRow L3 proved everyTypeOneRow
 CellsCommuteWithSubstitution L3 proved cellsCommuteWithSubstitution
 CopyImpliesDrop L3 proved copyImpliesDrop
 EqualityTypeIsCopy L3 proved equalityTypeIsCopy
-EqValueIsIdentity L3 open
+EqValueIsIdentity L3 proved eqValueIsIdentity
 PlacementHoldsInInstances L3 open
 CeilingWellFormed L3 open
 AllocSizeTotal L3 open
 ConstEvalTyped L3 open
-ReleaseCellCovers L3 open
+ReleaseCellCovers L3 proved releaseCellCovers
 CopyDecides L3 open
 DropDecides L3 open
 EqTypeDecides L3 open
