@@ -16,7 +16,7 @@ variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m n : ModId} {f : 
 
 /-! ## Qualified paths -/
 
-private theorem path_eq {u : Modules.UseKind} {dom : Domain}
+theorem path_eq {u : Modules.UseKind} {dom : Domain}
     (h : (u == .path dom q) = true) : u = .path dom q := by
   cases u with
   | path md a =>
@@ -33,7 +33,7 @@ private theorem path_eq {u : Modules.UseKind} {dom : Domain}
     rw [this, eq_of_beq hs]
   | _ => contradiction
 
-private theorem accessible {dom : Domain} {site : Site}
+theorem accessible {dom : Domain} {site : Site}
     (root : q.root ≠ .here) (std : q.root = .std → m.pkg ≠ p.stdRoot)
     (h : Modules.mod5Path p m f dom q site = none) :
     Modules.mod5Path p m f dom q default = none ∧
@@ -55,9 +55,9 @@ private theorem accessible {dom : Domain} {site : Site}
   refine ⟨?_, _, rfl⟩
   split at h <;> first | contradiction | simp_all
 
-private def Proper (q : Modules.Path) : Prop := q.single? = none → q.root ≠ .here
+def Proper (q : Modules.Path) : Prop := q.single? = none → q.root ≠ .here
 
-private theorem proper (h : pathShape q = true) : Proper q := by
+theorem proper (h : pathShape q = true) : Proper q := by
   intro miss eq
   simp [pathShape, eq, miss] at h
 
@@ -68,7 +68,7 @@ private theorem callable_proper (h : callablePath q = true) : Proper (q.memberQu
     simp only [callablePath, e, Option.getD_some, Bool.and_eq_true, typePath] at h ⊢
     exact proper h.1.1
 
-private theorem noMiss {u : NameUse} {dom : Domain}
+theorem noMiss {u : NameUse} {dom : Domain}
     (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
     (valid : Proper u.path) (cov : covered f (p.view f) dom u.path = true)
     (one : u.domain.qualifiedDomains u.admits = [dom]) :

@@ -377,6 +377,42 @@ private theorem cleanHeader (cx : TCtx) :
         exact cleanLeft cleanEmit (fun _ => growsPure _)
   · repeat' first | with_reducible exact growsElab | grow_step
 
+/-! ## A field's failed lookup is reported -/
+
+private def FieldElab (cx : TCtx) (fl : FieldView) : Prop :=
+  ∀ r, elabTy cx.sc none fl.site fl.ty ≠ .error (some r)
+
+private theorem cleanWeaken {m : TM α} {P : Prop} (h : Clean m False) : Clean m P :=
+  ⟨fun s empty => (h.run s empty).elim⟩
+
+/-- The field loop emits every rejection a field's elaboration gives, so a
+clean header leaves only a success or a failure without a report. -/
+set_option maxHeartbeats 800000 in
+private theorem cleanHeaderElab (cx : TCtx) :
+    Clean (headerFaults cx) (∀ fl ∈ cx.sc.d.fields, FieldElab cx fl) := by
+  unfold headerFaults
+  refine cleanRight fun _ => cleanRight fun _ => cleanLeft ?_ (fun _ => ?_)
+  · refine cleanLoop (P := FieldElab cx) ?_ ?_ ?_
+    · intro fl b
+      repeat' first | with_reducible exact growsElab | grow_step
+    · intro fl b
+      repeat' first
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible exact returnsPure ⟨_, rfl⟩
+        | dsimp only
+        | split
+    · intro fl b
+      cases h : elabTy cx.sc none fl.site fl.ty with
+      | ok t => exact ⟨fun _ _ r e => by rw [h] at e; cases e⟩
+      | error e =>
+        cases e with
+        | none => exact ⟨fun _ _ r e => by rw [h] at e; cases e⟩
+        | some r =>
+          simp only [TCtx.elab, h, bind_assoc]
+          refine cleanWeaken (cleanLeft cleanEmit (fun _ => ?_))
+          repeat' first | with_reducible exact growsElab | grow_step
+  · repeat' first | with_reducible exact growsElab | grow_step
+
 /-! ## TYPE-8 at all argument depths -/
 
 mutual
@@ -416,6 +452,15 @@ theorem noReferenceStored : NoReferenceStored := by
   obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
   have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
   exact noRun inv t ((cleanHeader (TCtx.of sc inv)).run {} h fl mem t ok)
+
+/-- A declaration with no typing report elaborates none of its fields to a
+reported failure. -/
+theorem fieldElabReported (sc : NameScope) (inv : Inventory) (clean : (typeDecl sc inv).1 = []) :
+    ∀ fl ∈ sc.d.fields, ∀ r, elabTy sc none fl.site fl.ty ≠ .error (some r) := by
+  intro fl mem
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  exact (cleanHeaderElab (TCtx.of sc inv)).run {} h fl mem
 
 namespace TypingState
 
