@@ -3783,7 +3783,15 @@ witness no longer passes their modules premise.
 **Remaining premises for #1043.** These remain open:
 - `ConstsTraced` (#1553);
 - `BoundaryConstsQuiet` and `BoundaryConstTypes`, both for #1554 after that correction;
-- `ConstApplicationSources`, `ModuleVerdictSources` and `ExpandedArguments`;
+- `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
+  joins from `ConstApplicationExpansions` (#1383),
+  `ConstApplicationPositions` (proved by #1384) and
+  `ConstApplicationReceivers` (#1385);
+- `ModuleVerdictSources`, stated by #1269 and finished by #1326 from the
+  parts #1327 to #1330;
+- `ExpandedArguments`, which #1415 closes by joining kinds and scope with
+  binding cycles (#1416), application reports (#1417) and expansion
+  existence (#1418);
 - the field projection of `RootFieldsConcrete`, whose `rootFieldsConcrete_of` (#1321) is itself conditional. `RootValuesConcrete` stays open in
 `proof/Whitefoot/theorems.txt` until they are proved.
 
