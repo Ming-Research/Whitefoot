@@ -1213,8 +1213,10 @@ structure JoinReady [Code C P] (c : C) (env : Env) (m : Machine P) (y : StrandId
   targets : TargetsProtected c env m y b
 
 /-- The inputs the machine needs for reduction. Each target is separate
-from the child activations, including their copies. The cells refer to
-the store just after the launch row and before binding the children. -/
+from the child activations, including their copies. A child's first
+activation can be gone already: a self-tail transfer from its first frame
+drops it. The cells refer to the store just after the launch row and
+before binding the children. -/
 structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop)
     (m : Machine P) (y : StrandId) (st : Strand P) (b : MemberSite P) (ids : List StrandId) : Prop where
   live : m.ended = none
@@ -1234,7 +1236,7 @@ structure JoinAvailable [Code C P] (c : C) (env : Env) (T : Place → Owned → 
     (∀ z ∈ ids, ∀ name, p.root ≠ .binding (z, 0) name) ∧
     ∀ a ∈ cl.reductionAccesses st.reach,
       a.defined m.store (if a.writes then st.writes else st.reach.holding) = true
-  children : ∀ z ∈ ids, (z, 0) ∈ m.store.acts ∧
+  children : ∀ z ∈ ids,
     ∃ (child : Strand P) (key : MemberKey) (u : Machine P), child.completed = true ∧ child.resultTo = none ∧
       (z, key) ∉ b.before.members ∧ MemberPosition c env m z key child b.start u ∧
       ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
