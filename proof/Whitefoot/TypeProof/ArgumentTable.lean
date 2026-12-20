@@ -93,6 +93,59 @@ theorem check_eq (ks ds : List Kind) (xs : List Argument) (i : Nat) (a : Argumen
     check ks ds (get false (closedTable xs)) i a = admitted ks ds i a := by
   simp only [check, admitted, closed_correct xs a ha] <;> rfl
 
+private theorem at_index {b : Argument} {xs : List Argument} (h : b ∈ xs) :
+    xs[index b xs]? = some b := by
+  induction xs with
+  | nil => cases h
+  | cons a xs ih =>
+    rw [index]
+    split
+    · subst b
+      rfl
+    · rw [List.getElem?_cons_succ]
+      exact ih ((List.mem_cons.mp h).resolve_left (by assumption))
+
+private theorem recover_children (xs cs : List Argument) (h : cs ⊆ xs) :
+    (cs.map (fun b => index b xs)).mapM (fun i => xs[i]?) = some cs := by
+  induction cs with
+  | nil => rfl
+  | cons b cs ih =>
+    rw [List.map_cons, List.mapM_cons, at_index (h List.mem_cons_self),
+        ih (fun _ hm => h (List.mem_cons_of_mem b hm))] <;> rfl
+
+def recoverRows : List Row → Option (List Argument)
+  | [] => some []
+  | (a, ids) :: rest => do
+    let xs ← recoverRows rest
+    let prior := xs.reverse
+    let cs ← ids.mapM (fun i => prior[i]?)
+    return withChildren a cs :: xs
+
+def recover (rs : List Row) : Option Argument := do
+  let xs ← recoverRows rs.reverse
+  xs.head?
+
+private theorem recover_rows {xs : List Argument} (h : Ready xs) :
+    recoverRows (rows xs) = some xs := by
+  induction h with
+  | nil => rfl
+  | @cons a xs _ hc ih =>
+    have hc' : a.children ⊆ xs.reverse := fun _ hb => List.mem_reverse.mpr (hc hb)
+    rw [rows, recoverRows, ih]
+    change (do
+      let cs ← (a.children.map (fun b => index b xs.reverse)).mapM (fun i => xs.reverse[i]?)
+      return withChildren (withChildren a []) cs :: xs) = some (a :: xs)
+    rw [recover_children _ _ hc']
+    cases a <;> rfl
+
+/-- FN-6's compact payload retains the full argument, including the order
+and multiplicity of repeated actuals. -/
+theorem recover_compact (a : Argument) : recover (compact a) = some a := by
+  unfold recover compact
+  rw [List.reverse_reverse, recover_rows (order_ready [a]).1]
+  change (visit a []).head? = some a
+  cases a <;> rfl
+
 end ArgumentTable
 
 namespace Discovery

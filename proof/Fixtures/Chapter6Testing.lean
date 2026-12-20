@@ -1654,7 +1654,8 @@ def tysOf (p : Program) (n : String) : List (List TyRef) :=
 -- at the same position, and g::<B> uses the closed binding (FN-6).
 #guard match runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "I")) with
   | .reject r => r.rule == "FN-6" && r.site == mainAt 263 268 &&
-      r.payload == [(fnOf "f").text, (fnOf "f").text, "fn g"]
+      r.repair.isSome &&
+      r.payload == [(fnOf "f").text, (fnOf "f").text, Kernel.L3.ArgumentTable.render (fnArgument "g" [.fnParam 0])]
   | _ => false
 #guard runProbe (nestedGroupRecursion (tyN "I")) == .accept
 #guard runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "B")) == .accept
@@ -1726,12 +1727,21 @@ private def recursiveActual (top : String) (wrap : Bool) : Option Kernel.L3.Argu
 
 private def reportedLeaves (top : String) : Option Nat := do
   let a ← recursiveActual top true
-  return ((reprStr a).splitOn "plain").length - 1
+  let .reject r := runProbe (sharedCycle top true) | none
+  let [src, dst, arg] := r.payload | none
+  guard (src == (fnOf "f").text && dst == src && r.repair.isSome)
+  guard (arg == Kernel.L3.ArgumentTable.render a)
+  return (arg.splitOn "plain").length - 1
 
 #eval show IO Unit from do
   let counts := sharedLevels.map reportedLeaves
   unless counts == [some 1, some 1, some 1, some 1] do
     throw (IO.userError s!"FN-6 occurrences of plain in the changed argument: {repr counts}")
+
+-- A, B, C and D need one row each. Both child slots of each pair
+-- refer to the preceding row. No second copy of its subtree is needed.
+#guard (recursiveActual "D" false).any fun a =>
+  (Kernel.L3.ArgumentTable.compact a).map Prod.snd == [[], [0, 0], [1, 1], [2, 2]]
 
 open Kernel.L3 in
 private def closingWork (top : String) (wrap : Bool) : Option Nat := do
@@ -1748,20 +1758,25 @@ private def closingWork (top : String) (wrap : Bool) : Option Nat := do
 
 -- J.see mentions Holder<C> in its signature. The introducing declaration
 -- contributes this dependency even though its own body has no such use.
-open Kernel.L3 in
-private def memberWork (top : String) : Option (Nat × Nat) := do
-  let holder : DeclView := { kind := .struct, name := "Holder", generic := true,
-    header := { generics := [iGroup] }, site := mainAt 300 306,
+private def memberProgram (top : String) : Program :=
+  let holder : DeclView := {
+    kind := .struct, name := "Holder", generic := true
+    header := { generics := [iGroup] }, site := mainAt 300 306
     fields := [{ name := "value", ty := tyP "u8", site := mainAt 307 312 }] }
-  let x : Param := { name := "x", kind := "&", ty := tyN "Holder" [tyN top] }
-  let j := ifaceView "J" [{ name := "see", site := mainAt 320 330,
-    sig := { u8FnSig with params := [x] } }] (mainAt 314 315)
+  let x : Modules.Param := { name := "x", kind := "&", ty := tyN "Holder" [tyN top] }
+  let see : MemberView := { name := "see", site := mainAt 320 330, sig := { u8FnSig with params := [x] } }
+  let j := ifaceView "J" [see] (mainAt 314 315)
   let g : Generic := { name := "J", kind := "interface", group := some (here "J") }
   let f := returnsCall "f" [g] (callW (here "plain") (mainAt 343 348)) 340
-  let p := nestedProgram (sharedDeclarations "C" ++ [holder, j, f])
+  nestedProgram (sharedDeclarations "C" ++ [holder, j, f])
     (callW (here "plain") (mainAt 403 419))
-  guard (accepted p)
-  let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod rootMain f
+
+open Kernel.L3 in
+private def memberWork (top : String) : Option (Nat × Nat) := do
+  let p := memberProgram top
+  let (m, file, f) ← definitionOf p (fnOf "f")
+  let [g] := f.header.generics | none
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p m file f
   let (_, isc) ← Kernel.groupScope sc g
   let inputs := Discovery.memberInputs FullArguments.read isc
   let (out, t) := Discovery.renamed (forwards sc 0 g) inputs
@@ -1771,6 +1786,12 @@ private def memberWork (top : String) : Option (Nat × Nat) := do
     | .nominal (.program _ "Holder") [_] => true
     | _ => false
   return (fns.length, holders.length)
+
+#eval show IO Unit from do
+  for top in sharedLevels do
+    let v := runProbe (memberProgram top)
+    unless v == .accept do
+      throw (IO.userError s!"FN-6 member signature at {top}: {repr v}")
 
 #eval show IO Unit from do
   let counts := sharedLevels.map memberWork

@@ -94,5 +94,30 @@ def check (caller receiver : List Kind) (closed : Argument → Bool) (i : Nat) (
     | some j => ordinal? caller a.kind j == some i
     | none => closed a
 
+/- The FN-6 payload numbers rows from zero, children first and root last.
+An application records its resolved head and one reference per position.
+Two occurrences of a child thus cost two indices, even at great depth. -/
+
+abbrev Row := Argument × List Nat
+
+def withChildren : Argument → List Argument → Argument
+  | .nominal d _, cs => .nominal d cs
+  | .function r _, cs => .function r cs
+  | a, _ => a
+
+def index (b : Argument) : List Argument → Nat
+  | [] => 0
+  | a :: xs => if b = a then 0 else index b xs + 1
+
+def rows : List Argument → List Row
+  | [] => []
+  | a :: xs =>
+    let prior := xs.reverse
+    (withChildren a [], a.children.map (fun b => index b prior)) :: rows xs
+
+def compact (a : Argument) := (rows (order [a])).reverse
+
+def render (a : Argument) : String := reprStr (compact a)
+
 end ArgumentTable
 end Kernel.L3
