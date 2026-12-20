@@ -806,3 +806,46 @@ inventory comparison agreed on the judgment summary and reported three
 more draft declarations with the combined layout. A restored trial
 repeats just these outstanding comparisons and lists the declaration
 names in both layouts.
+
+[Run 50575230547](https://github.com/Ming-Research/Whitefoot/actions/runs/50575230547)
+restored the same archive in separate jobs. It captured each Lean
+command's output separately from the wrapper's progress messages. The
+following runs agreed with the cold build's judgment and monitor summary.
+
+| Job | CPU | Predicted / built | Fixtures | Build / whole job (s) | Build peak (B) | Build spare (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [Draft theorem](https://github.com/Ming-Research/Whitefoot/actions/runs/50575230547/job/156056000883) | EPYC 7763 | 4 / 4 | 0 | 8.09 / 99 | 550,305,792 | 13,411.07 |
+| [Alternate array length reader](https://github.com/Ming-Research/Whitefoot/actions/runs/50575230547/job/156056000829) | Xeon 6975P-C | 28 / 30 | 16 | 72.50 / 250 | 7,490,224,128 | 6,510.32 |
+| [Wide `View` theorem](https://github.com/Ming-Research/Whitefoot/actions/runs/50575230547/job/156056000947) | EPYC 9V74 | 552 / 552 | 107 | 672.38 / 766 | 10,013,691,904 | 4,386.08 |
+
+Each job recorded six exits of 0, at least 2,048 MiB spare at each
+stage, disabled swap and zero `max`, `oom` and `oom_kill` events. The
+wide build exceeded its existing 205 s stage budget and completed
+within the 1,260 s build limit. The array job also spent 104 s listing
+declarations separately from the six checks. The proof tree since the
+source-graph screen includes `WaitRestoration`, one more fixture
+consumer of the provisional rows. The array edit built `Whitefoot.SecondCase`,
+`Fixtures.Provisional` and `Fixtures.SecondCase` and reached none of
+the seven ownership walks. The alternate proof still returns the
+equality to `String.toNat?` and its job counted one fewer draft
+declaration. The theorem probes each added one declaration.
+
+The [module and declaration comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/50575230547/job/156056674917)
+checked both layouts for the same model sources, aside from the
+extractions. The active axiom check enumerated 7,316 declarations in
+each. The original layout had 636 modules and 78,770 draft declarations.
+The combined layout added `Whitefoot.ArrayRows` and
+`Fixtures.FirstCaseExecution` and counted 78,773 draft declarations.
+The difference consists of generated match declarations only. Lean
+placed three private `Break.runK.match_1` declarations under `ArrayRows`
+instead of `SecondCase`, and replaced `secondCaseParams.match_4` with
+`secondCaseParams.match_7` and three `secondCaseParams._sparseCasesOn_*`
+declarations. Both layouts reported the same theorem inventory of 508
+statements, 273 proved, and the same conformance and syntax judgments.
+
+The [later-main replay](https://github.com/Ming-Research/Whitefoot/actions/runs/50575230547/job/156056000683)
+at `62febfc43` predicted 580 of 646 module builds from the cold archive.
+On Xeon 6973P-C it exited 1 in the build at 599.49 s. The newly merged
+`Fixtures.SecondCaseWalk` had relied on the broad fixture imports for
+`frameRealizedB` and now imports `Whitefoot.WalkRealizes` directly.
+This failed command is excluded from successful wide timings.
