@@ -261,9 +261,12 @@ program execution.
   READMEs under the
   [guide's convention](docs/guide/README.md#writing-examples). `make check-groups`
   lists the groups. `gate.yml` and `io-hosts.yml` check a push to `main` that
-  is not the merge of a work of the wf-agents engine (a commit with two
-  parents whose tree is its second parent's, from a `work-*` branch of this
-  repository: the engine checked that commit by hand before merging it), a
+  is not the merge of a work of the wf-agents engine (a push whose last commit
+  carries a successful `wf-agents check` check run that the engine's GitHub App
+  completed before the push and `.github/lot-check.py` verifies against the
+  engine's runs of the full workflows, as `publish_runs` of `ci.full` in
+  `wf-agents.toml` enables: the engine checked that commit by hand before
+  merging it), a
   push to a branch with an open ready pull request, the opening or reopening
   of a ready pull request, the event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and
@@ -339,8 +342,10 @@ program execution.
   line and column) when named; a request names the commit to check, so an
   earlier commit of a branch is checked by a request of its own. GitHub restores
   separate test and lint builds that `fast-state.yml` saves on each push to `main`.
-  A fast Lean check can also reuse the first successful cold or broad build
-  of its work for the same Lean configuration. Formal checks use only main's cache.
+  Fast Lean checks keep successful cold or broad builds per work, Lean
+  configuration and source tree. They prefer an exact main build, then an
+  exact work build, then the newest compatible work build and finally a
+  compatible main build. Formal checks use only main's cache.
   Before it merges a work, it starts `gate.yml`, `io-hosts.yml`,
   `sanitizers.yml`, `proof.yml`, `map-sanitizers.yml` and
   `design-readiness.yml` by hand on the commit to merge. Each such run reports
@@ -411,6 +416,16 @@ overruns against the work before merge. Those reports do not block a merge.
 On a self-hosted runner, inspect an existing lock owner's PID
 instead of starting another heavy command, and after an uncatchable stop
 inspect the recorded PID and command before removing a stale lock.
+On a measurement host, hold the measurement guard's transition `flock` for
+both the inspection and the manual removal of its host lock. The file is
+`${lock}.measure/transition`, where `lock` is the check lock directory. If
+`${lock}.measure` does not exist, create it with mode `0700` as the runner
+user before taking the lock. Keep the transition file in place so that
+guards and operators always lock the same inode. A measurement reservation
+can outlive its recorded PID. Before removing it manually, confirm that its
+writers have exited and that the directory still belongs to that reservation.
+The measurement lock is a symbolic link to `${lock}.measure/active`; remove
+the confirmed link itself. The guard checks and cleans up the detached record.
 
 The architect is authorized to handle slow checks, timeouts and budget
 changes under these rules. Examine what the change adds to the stage, the

@@ -17,6 +17,10 @@ namespace RowBinding
 
 variable {Ty : Type} [DecidableEq Ty]
 
+private theorem distinct_binders {bs : List (String × Nat)} (hf : fieldBindersFormed bs = true) :
+    (bs.map Prod.fst).Nodup :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp hf).1
+
 omit [DecidableEq Ty] in
 private theorem bind_targets {a : AState Ty} {name : String} {ls : List (Loc Ty)}
     {subjects : List (Loc Ty × RPlace Ty)}
@@ -81,7 +85,8 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
         exact ⟨bind_targets hm eq, FirstEvent.formation check,
           extended (by simp) (by simpa [Ev.referentFormed] using formed)⟩
   | selectRef q tag bs =>
-    have unique : (bs.map Prod.fst).Nodup := of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1
+    have unique : (bs.map Prod.fst).Nodup :=
+      distinct_binders (Bool.and_eq_true_iff.mp typed).1
     simp only [evStep] at clean hm
     cases check : accessRejection c a q with
     | some _ => simp [check] at clean
@@ -155,16 +160,6 @@ private theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row 
         rw [hp, Store.put_root] at put
         exact (Option.some.inj put).symm.trans (by rw [record_held ht pick])
 
-private theorem snapshot_after {C P : Type} [Code C P] {d : RowContext C P Ty}
-    (x : RowAccess d.toRowRun) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
-  have h := (RowPrefix.step x.path x.advance).storeBefore
-  have appended : RowEvent.accesses (x.prior ++ x.added) =
-      RowEvent.accesses x.prior ++ [x.access] := by
-    have split : RowEvent.accesses (x.prior ++ x.added) =
-        RowEvent.accesses x.prior ++ RowEvent.accesses x.added := List.filterMap_append
-    rw [split, x.advance.one_access]
-  simpa only [RowRun.snapshot, appended, List.length_append, List.length_singleton] using h
-
 /-- Proofs about the store across an interval can follow the actual access
 at each index. The first and last observations may be at event boundaries. -/
 private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
@@ -180,7 +175,7 @@ private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
     have before : d.snapshot (start + n) = some x.before := by
       rw [← index]
       exact x.path.storeBefore
-    have after := snapshot_after x
+    have after := x.snapshot_after
     rw [index] at after
     rw [Nat.add_succ, after, Option.map_some, kept x (by omega) (by omega)]
     simpa only [before, Option.map_some] using ih (by omega) (fun y lo hi => kept y lo (by omega))
@@ -215,14 +210,8 @@ private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev T
         by simp [Ev.boundRefs]⟩
   | selectRef p _ bs =>
     exact ⟨p, by simp [evAccesses, Ev.boundRefs, binderWrite, List.map_map, Function.comp_def],
-      of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1⟩
+      distinct_binders (Bool.and_eq_true_iff.mp typed).1⟩
   | _ => simp [Ev.boundRefs] at member
-
-private theorem read_store {P : Type} {reach : StrandReach} {row next : Row P}
-    {s u : Store} {a : Access} {added : List RowEvent} (step : RowAdvance reach row s a added next u)
-    (kind : a.kind = .read) : u = s := by
-  cases step <;> try rfl
-  all_goals simp_all
 
 private theorem unique_index {xs : List String} (unique : xs.Nodup) {i j : Nat} {name : String}
     (hi : xs[i]? = some name) (hj : xs[j]? = some name) : i = j := by
@@ -247,10 +236,10 @@ private theorem same_access_stores (x y : RowAccess d.toRowRun)
     x.before = y.before ∧ x.after = y.after := by
   have before := x.path.storeBefore
   rw [index] at before
-  have after := snapshot_after x
+  have after := x.snapshot_after
   rw [index] at after
   exact ⟨Option.some.inj (before.symm.trans y.path.storeBefore),
-    Option.some.inj (after.symm.trans (snapshot_after y))⟩
+    Option.some.inj (after.symm.trans y.snapshot_after)⟩
 
 /-- An event's operand reads and whole-reference writes determine the
 root lookups at the next boundary, independently of the choice of holder. -/
@@ -321,7 +310,7 @@ private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Sto
       have kind := resolution_reads _ _ _ (List.mem_of_getElem? atBatch)
       have matchKind := (x.positions.2 _ _ _ atEvent).2.1
       simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matchKind
-      exact .inl (read_store x.advance (matchKind.1.1.1.trans kind))
+      exact .inl (x.advance.read_store (matchKind.1.1.1.trans kind))
     · rw [List.getElem?_append_right (Nat.le_of_not_gt first), List.getElem?_map] at atBatch
       obtain ⟨n, nn, _⟩ := Option.map_eq_some_iff.mp atBatch
       obtain ⟨w, sel, _, index, _, write⟩ := emit nn
@@ -339,7 +328,7 @@ private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Sto
   · intro n hn
     obtain ⟨i, atName⟩ := List.mem_iff_getElem?.mp hn
     obtain ⟨w, sel, pageReads, index, capture, write⟩ := emit atName
-    have next := snapshot_after w
+    have next := w.snapshot_after
     rw [index] at next
     let cut := start + reads.length + i + 1
     have bound : cut ≤ stop := by have := (List.getElem?_eq_some_iff.mp atName).1; omega
@@ -939,7 +928,7 @@ variable {C P : Type} [Code C P] {d : RowContext C P Ty}
 private theorem nodeAt_binding : nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
   simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
 
-private theorem binding_declared {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
+theorem binding_declared {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : ∃ t, d.b.decl? name = some (t, .ref) := by
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) ev).1
   cases e with
@@ -981,7 +970,8 @@ private theorem binding_user_name {e : Ev Ty} {name : String} (ev : e ∈ d.node
     List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode, List.mem_flatMap.mpr ⟨e, ev, inNames⟩⟩
   simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 name (List.mem_append.mpr (.inr h))
 
-private theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
+/-- The program's atomic binders are distinct from the references bound by any event. -/
+theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : name ∉ d.b.atomicBinders := by
   have form := d.reached.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
@@ -1065,6 +1055,31 @@ private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name :
   · have eq := List.mem_singleton.mp loc
     subst l
     exact direct
+
+/-- A location of a valid reference in the state before an event of the
+node, rooted at an object's state, is rooted at the binding of an atomic
+statement. -/
+theorem state_root_at {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty} (hp : pre <+: d.node.evs)
+    (member : h ∈ (d.captures pre).input.holders) (loc : l ∈ h.targets) :
+    ∀ name, l.known.root = .state name → name ∈ d.b.atomicBinders := by
+  have roots : ∀ n ∈ d.b.nodes, ∀ ev ∈ n.evs, Joins.FormationRoot (StateRoot d.b) ev :=
+    fun _ hn _ he => event_state_root hn he
+  obtain ⟨_, pass⟩ := Joins.final_pass_for d.reached.1.1 d.reached.1.2.1 d.body (by simp [StateRoot]) roots
+  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have hi := Realized.ins_of_stateAt d.body d.state
+  rw [(pass.atNode hj).before] at hi
+  have start : Joins.Good (StateRoot d.b) d.input := Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
+  have good : Joins.Good (StateRoot d.b) (d.captures pre).input := by
+    unfold RowRun.captures capturesThrough
+    apply Joins.fold_inv (fun a : CaptureState Ty => Joins.Good (StateRoot d.b) a.input) start
+    intro a hg ev mem
+    have hm : ev ∈ ((d.b.nodes[d.j]?).getD {}).evs := by rw [d.atNode]; exact hp.subset mem
+    exact hg.event d.context ev (pass.formed.2 d.j hj ev hm)
+  have hroot := (good.holders.paths h member l loc).root
+  intro name hn
+  apply hroot name
+  have same : l.root = l.known.root := by cases l <;> rfl
+  rw [same, hn]
 
 private theorem symbolic_root_kept {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {name : String}
     {p : RPlace Ty} {l : Loc Ty} (hp : pre <+: d.node.evs) (ev : e ∈ d.node.evs)
@@ -1291,6 +1306,100 @@ private theorem event_clean {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.nod
     (evStep d.context (d.captures pre).input e).2 = [] := by
   have yes := event_not_rejected d.reached.1.1 (nodeAt_binding (d := d)) pre e post split
   rwa [(d.capturePositions pre).2.2.1]
+
+private theorem slot_written_resolved {c : Ctx Ty} {p : RPlace Ty} {t : Ty}
+    (typed : stepsTyped c.tc c.body (p.extend [.part t .last]) = true) :
+    .deref ∉ (writtenSteps c p).2 := by
+  let full := p.extend [.part t .last]
+  have slot : full.steps.any StepR.isSlot = true :=
+    List.any_eq_true.mpr ⟨.part t .last, by simp [full, RPlace.extend], rfl⟩
+  have all : (List.range full.steps.length).all (slotStepTyped c.tc c.body full) = true := by
+    have checked : stepsTyped c.tc c.body full = true := typed
+    simp only [stepsTyped, slot, Bool.not_true, Bool.false_or, Bool.and_eq_true] at checked
+    exact checked.2
+  have atDeref (i : Nat) (hi : p.steps[i]? = some .deref) :
+      i = 0 ∧ ∃ x, p.root = .binding x ∧ c.body.isRef x = true := by
+    have lt := (List.getElem?_eq_some_iff.mp hi).1
+    have fullAt : full.steps[i]? = some .deref := by
+      simpa only [full, RPlace.extend, List.getElem?_append_left lt] using hi
+    have checked := List.all_eq_true.mp all i (List.mem_range.mpr
+      (show i < full.steps.length by simpa [full, RPlace.extend] using Nat.lt_succ_of_lt lt))
+    unfold slotStepTyped at checked
+    rw [fullAt] at checked
+    cases hb : c.body.placeTy c.tc (full.take i) with
+    | none => simp [hb] at checked
+    | some u =>
+      simp only [hb, Bool.and_eq_true, beq_iff_eq] at checked
+      refine ⟨checked.1, ?_⟩
+      cases hr : p.root <;> simp [full, RPlace.extend, hr] at checked
+      case binding x => exact ⟨x, rfl, checked.2⟩
+  cases hh : holderOf c p with
+  | none =>
+    intro hm
+    have mem : .deref ∈ p.steps := by simpa [writtenSteps, hh] using hm
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨rfl, x, root, ref⟩ := atDeref i hi
+    have hasHolder : holderOf c p = some x := by
+      rcases p with ⟨r, steps⟩
+      change r = .binding x at root
+      subst r
+      cases steps with
+      | nil => simp at hi
+      | cons first rest =>
+        have eq : first = .deref := Option.some.inj hi
+        subst first
+        simp [holderOf, ref]
+    simp [hasHolder] at hh
+  | some x =>
+    cases hs : p.steps with
+    | nil => simp [writtenSteps, hs, hh]
+    | cons first rest =>
+      intro hm
+      have mem : .deref ∈ rest := by simpa [writtenSteps, hh, hs] using hm
+      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
+      have next : p.steps[i + 1]? = some .deref := by simpa [hs] using hi
+      have zero := (atDeref (i + 1) next).1
+      omega
+
+theorem take_checked {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
+    (events : d.node.evs = pre ++ .pop p dest :: post) :
+    accessRejection d.context (d.captures pre).input p = none := by
+  have clean := event_clean (d := d) events
+  cases h : accessRejection d.context (d.captures pre).input p with
+  | none => rfl
+  | some reject => simp [evStep, popStep, h] at clean
+
+/-- Resolve the window of a checked take in the store at the event boundary,
+using the reference bindings recorded by that execution prefix. -/
+theorem take_location {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
+    {s : Store} {prior : List RowEvent} {G : TargetMap} {q : Place} {t : Ty}
+    (events : d.node.evs = pre ++ .pop p dest :: post)
+    (boundary : d.boundary pre s prior) (type : d.b.placeTy d.R.tc p = some t)
+    (roots : ∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    (fresh : RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store s (d.R.rootTy d.st.frames s) d.f.act
+      (boundSoFar d.f.act prior) p = some (.one q)) :
+    ∃ l ∈ resolve (d.captures pre).input p, l.selectsUnder d.R.tc (d.R.val d.m d.f) s d.f.act G (.one q) := by
+  have ready := FirstEvent.access (take_checked (d := d) events)
+  have mem : .pop p dest ∈ d.node.evs := by simp [events]
+  have checked := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem).1
+  have typed : stepsTyped d.context.tc d.context.body (p.extend [.part t .last]) = true := by
+    change stepsTyped d.R.tc d.b (p.extend [.part t .last]) = true
+    simpa only [evTyped, type] using checked
+  have good := RowEdit.prefix_good (d := d.toRowRun) boundary.1
+  obtain ⟨row, path, _⟩ := boundary.2.2
+  have lookup (name : String) (sel : Sel) (_ : p.root = .binding name)
+      (stored : s.root? (.binding d.f.act name) = some (heldOf sel)) :
+      (boundSoFar d.f.act prior).lookup name = none ∨ (boundSoFar d.f.act prior).lookup name = some (some sel) :=
+    prefix_newest path (d.cut_claims boundary) d.f.act name stored
+  obtain ⟨l, member, hl⟩ := source_location (c := d.context) good shared ready (slot_written_resolved typed)
+    (fun name _ => (roots name).symm) lookup fresh
+  refine ⟨l, member, ?_, hl.selection.holds, ?_⟩
+  · simpa [RPlace.hasDeref] using show .deref ∉ l.known.steps from fun h => hl.selection.resolved _ h rfl
+  · cases l with
+    | path => trivial
+    | cover p id ss => exact ⟨hl.resolved, hl.selection.mapped⟩
 
 /-- What the event's check recorded about one binder's formation. -/
 private theorem binding_formation {pre : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : List RowEvent}

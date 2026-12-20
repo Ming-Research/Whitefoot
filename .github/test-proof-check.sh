@@ -19,7 +19,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
-unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE
+unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
@@ -146,6 +146,27 @@ proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
 ! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed the failed-stages line"
 
+# WHITEFOOT_CHECK_TIMEOUT is every stage's limit; WHITEFOOT_PROOF_BUILD_TIMEOUT,
+# where set, is the build stage's alone, and with it unset every stage keeps the
+# limit it inherits (proof.yml sets neither, so its stages keep run-check.pl's
+# default).
+limits() {
+    # limits FILE: the limit each stage's start line printed, in stage order.
+    sed -n 's/^== START \(proof-[a-z-]*\) (limit \([0-9]*\)s).*/\1=\2/p' "$1" | tr '\n' ' '
+}
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 \
+    || fail "a check with a build limit exited non-zero"
+[ "$(limits "$work/limit.txt")" = "proof-coverage=900 proof-build=1260 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
+    || fail "the build limit did not reach the build stage alone: $(limits "$work/limit.txt")"
+WHITEFOOT_CHECK_TIMEOUT=900 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 \
+    || fail "a check with no build limit exited non-zero"
+[ "$(limits "$work/limit.txt")" = "proof-coverage=900 proof-build=900 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
+    || fail "a build with no limit of its own did not keep the inherited limit: $(limits "$work/limit.txt")"
+FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 || fail "a check with no limit exited non-zero"
+[ "$(limits "$work/limit.txt")" = "proof-coverage=1800 proof-build=1800 proof-theorems=1800 proof-conformance=1800 proof-runs=1800 proof-syntax=1800 " ] \
+    || fail "a check with no limit set did not keep run-check.pl's default: $(limits "$work/limit.txt")"
+
 # The workflows set WHITEFOOT_PROOF_CACHE=restored after restoring the kept
 # Lake build directory: the build stage then runs under its own label (here the
 # directory has no record of its sources, so it is the wide one), the other
@@ -188,6 +209,14 @@ grep -q '^proof-build 0$' "$work/logs-stray/stages" || fail "a stray proof/.lake
 for f in lib/lean/Gone.olean ir/Gone.c; do
     [ -e "proof/.lake/build/$f" ] || fail "a directory the variable does not name as restored lost $f"
 done
+# The build's limit follows the build stage under its restored-cache label too.
+WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 FAKE_LAKE_FAILS= \
+    bash "$script" "$work/logs-limit-cached" > "$work/limit-cached.txt" 2>&1 || fail "a restored check with a build limit exited non-zero"
+# The label is the restored build's own, whichever class the directory's record gives.
+cached_label=$(sed -n 2p "$work/logs-limit-cached/stages" | cut -d' ' -f1)
+case $cached_label in proof-build-cached*) ;; *) fail "the restored build ran as $cached_label, not under a restored label" ;; esac
+[ "$(limits "$work/limit-cached.txt")" = "proof-coverage=900 $cached_label=1260 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
+    || fail "the build limit did not follow the restored build's label: $(limits "$work/limit-cached.txt")"
 rm -rf proof/.lake
 
 # How much a restored build rebuilds sets its label and its budget row. A model
@@ -446,10 +475,12 @@ check_estimate() {
         grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/$name.txt" \
             || fail "$name was not held to the wide budget: $(grep '^== BUDGET proof-build-cached-wide:' "$work/$name.txt")"
         test ! -s "$work/$name-record" || fail "$name left an unexpected overrun"
+        expect_recorded_build "$name" "$label" 600
     else
         [ -s "$work/$name-record" ] \
             && grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/$name-record" \
             || fail "$name did not record an overrun of the narrow budget"
+        expect_recorded_build "$name" "$label" 0
     fi
 }
 
@@ -571,6 +602,30 @@ time_boundary() {
 }
 timing_case time_boundary time-third 1 narrow 1.000 3.000 'narrow by count and estimated time'
 timing_case time_boundary time-over 1.004 wide 1.004 3.001 'wide by estimated time'
+
+absolute_chain() {
+    local name=$1 duration=$2 kind=$3 reason=$4
+    timed_model 16
+    time_pairs 125 M{01..16}
+    time_pairs "$duration" M01
+    keep_timed "$name"
+    edit_modules M01
+    check_estimate "$name" "$kind" 1 1 16 \
+        "estimated rebuild $duration s of 500.000 s (4 processors, 16 of 16 previous module timings); $reason"
+}
+timing_case absolute_chain absolute-equal 125.000 narrow 'narrow by count and estimated time'
+timing_case absolute_chain absolute-chain-over 125.001 wide 'wide by estimated time over 125 s'
+
+absolute_parallel() {
+    timed_model 16
+    time_pairs 100 M{01..16}
+    time_pairs 100.004 M01
+    keep_timed absolute-parallel-over
+    edit_modules M01 M02 M03 M04 M05
+    check_estimate absolute-parallel-over wide 5 5 16 \
+        'estimated rebuild 125.001 s of 400.001 s (4 processors, 16 of 16 previous module timings); wide by estimated time over 125 s'
+}
+timing_case absolute_parallel
 
 shared_predecessor() {
     timed_model 12
