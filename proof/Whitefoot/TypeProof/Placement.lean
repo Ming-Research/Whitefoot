@@ -39,8 +39,7 @@ private theorem steps (decls : Declarations inv) (ok : Applied inv (.named id ts
   cases e : (rowOf inv (.named id ts cs)).parts
   case fieldsOwned | payloadFieldsOwned =>
     simp only [e, partsStepTys] at owned
-    rw [owned, List.map_map, List.map_map]
-    rfl
+    simp only [owned, List.map_map, Function.comp_def]
   all_goals cases ts <;> rfl
 
 private theorem replay (decls : Declarations inv) (ok : ArgumentType inv ctx nc t)
@@ -60,7 +59,7 @@ private def variables (n : Nat) := (List.range n).map Ty.param
 
 private theorem variables_get (n j : Nat) :
     (variables n).getD j (.param j) = .param j := by
-  by_cases h : j < n
+  by_cases h : j < (List.range n).length
   · simp [variables, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem h]
   · simp [variables, List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.le_of_not_gt h)]
 
@@ -74,13 +73,15 @@ private theorem recover (decls : Declarations inv) (ok : ArgumentType inv ctx nc
   generalize hj : Ty.param j = y at path
   induction path generalizing t with
   | refl =>
-    subst y
+    rw [← hj] at h ⊢
     cases t <;> simp only [Ty.subst, variables_get] at h <;> cases h
     exact .refl _ _
   | step x a y b z c mem _ ih =>
     subst x
     cases t with
-    | param => simp [Ty.subst, variables_get, placeStepTys] at mem
+    | param =>
+      rw [Ty.subst, variables_get] at mem
+      cases mem
     | named =>
       rw [steps decls ok.1] at mem
       obtain ⟨⟨child, site⟩, edge, eq⟩ := List.mem_map.mp mem
@@ -110,7 +111,7 @@ private theorem key_mem (ok : Applied inv (.named id ts cs)) :
     have mem := mask_mem ((a :: cs).map CArg.isZero)
     rw [List.length_map, h] at mem
     have pos : d.cparams ≠ 0 := by rw [← h]; simp
-    simp [capOf, capsOf, pos, mem]
+    simpa [capOf, capsOf, pos] using mem
 
 private theorem cap_length (cs : List CArg) : (capArgs (capOf cs)).length = cs.length := by
   cases cs <;> simp [capArgs, capOf]
@@ -175,7 +176,7 @@ private theorem instances : PlacementHoldsInInstances := by
   have r := replay decls (key_domain ok) σ cs
     (recover decls (key_domain ok) σ.length cs path)
   rw [key_subst ok σ rfl, Ty.subst] at r
-  simpa only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem bound] using r
+  simpa only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem bound, Option.getD_some] using r
 
 /-! ## Reading the two folds in a summary -/
 
@@ -315,7 +316,7 @@ private theorem Sound.join (ha : Sound inv t s a) (hb : Sound inv t s b) :
   · intro n hn
     exact ((mem_union n a.needs b.needs).mp hn).elim (ha.need n) (hb.need n)
 
-private theorem Sound.combine {α : Type} {f : α → PlaceSum} {xs : List α}
+private theorem Sound.fold {α : Type} {f : α → PlaceSum} {xs : List α}
     (start : Sound inv t s a) (next : ∀ x ∈ xs, Sound inv t s (f x)) :
     Sound inv t s (combine f a xs) := by
   unfold combine
@@ -357,13 +358,13 @@ private theorem site_sound (decls : Declarations inv) (table : TableSound inv S)
     exact ⟨j, s, List.mem_singleton.mp hn, .refl _ _⟩
   | named id ts cs ih =>
     rw [named]
-    refine own_sound.join (Sound.combine ?_ ?_)
+    refine own_sound.join (Sound.fold ?_ ?_)
     · refine ⟨?_, by intros; contradiction⟩
       intro u p eq
       obtain ⟨⟨v, q⟩, hv, same⟩ := Option.map_eq_some_iff.mp eq
-      cases same
       have key := key_domain ok
       obtain ⟨path, no⟩ := (table _ (key_mem ok) _ _ key s).fault v q hv
+      cases same
       have r := replay decls key ts cs path
       rw [key_subst ok ts rfl] at r
       refine ⟨r, ?_⟩
@@ -386,7 +387,7 @@ private theorem round_sound (decls : Declarations inv) (table : TableSound inv S
   intro k hk ctx nc ok s
   have old := table k hk ctx nc ok s
   have new : Sound inv (keyTy inv k) s (found inv S k) := by
-    apply Sound.combine empty_sound
+    apply Sound.fold empty_sound
     rintro ⟨u, p⟩ mem
     exact Sound.before (.step _ _ _ _ _ _ mem (.refl _ _))
       (site_sound decls table (Scope.part decls ok mem).1 p)
