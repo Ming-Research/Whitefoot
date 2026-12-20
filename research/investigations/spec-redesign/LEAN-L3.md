@@ -1741,6 +1741,66 @@ strips a named Run only at written arity one. Keeping the whole child
 list preserves the two distinct positions of `u8` at tokens 2 and 1
 respectively, even though both give output position 0.
 
+### Member dependencies before a binding publishes its table (#1418)
+
+In [BindingMemberCycle.lean](../../../proof/Fixtures/BindingMemberCycle.lean),
+`I` has no header parameters and one member, `run`. The hand-built
+records represent these two declarations (a sketch, uncompiled).
+
+```whitefoot
+binding B: I<C> { run = leaf; }
+binding C: I { run = B::run; }
+```
+
+The [branch check](https://github.com/Ming-Research/Whitefoot/actions/runs/50575710638/job/156057514960)
+on `7e3f4f855` and the [isolated check](https://github.com/Ming-Research/Whitefoot/actions/runs/50575709090/job/156057509833)
+on `7deb2ed2d` failed only the two guards requiring module rejection.
+Both the direct entry and `run = relay::<fn B::run>;` passed the fixture's
+source checks and `VerdictInputs.judgedClean`. The trace showed only
+`B → C`, no cycle reports and no argument faults in any declaration.
+Reading the entry returned no list. By `FullArguments.absent`, the
+entry has no `Expands` witness. These checks do not construct a proof
+of `ModulesPass`.
+
+The isolated check also verified that the qualifier resolves to a
+binding, its interface table is unavailable, selecting the function
+fails and reading `[C]` fails. In `Declarations.lean`, `bindingItems`
+withholds B's table because C supplies a function. Consequently
+`fnArgTarget` cannot select B's member. Both `bindingDeps` in
+`Generics.lean` and `BindingStep` in `TypeProof/NominalOrigins.lean`
+require a successful selection for the return edge. Meanwhile
+`fnArgNameFaults` leaves the unavailable table to B's own checks, and
+`bindingFaults` cannot compare the kinds at B because resolving C's
+entry failed. The two directions of `BindingChecks` agree on the same
+incomplete graph.
+
+Replacing C in B's application with the empty binding A made the entry
+readable and the module checks stayed clean. Replacing the reference
+to B's member with `leaf` made C readable and exposed FN-3 condition 3
+at B. Both controls passed for direct and nested entries.
+
+### Entry boundaries and non-nominal heads (#1418)
+
+The isolated check above also built `Fixtures.ConstSources` with the
+entry from #1417 and the parameter head from #1383.
+
+* The stored lists `[[], [u8, u8]]` and `[[u8], [u8]]` have the same
+  `entryItem`. Only the second passes `SourceRecord.shape` and reads
+  as a list of two items. Reads through the flattened entry, the binding
+  and the selected member succeeded for both records. For the existence
+  proof, `CompleteRecords` supplies shape again at each declaring record.
+  The branch check verified `Prefix.replay` and `Prefix.entry` in
+  `TypeProof/ArgumentExpansion.lean` recover the original lists and
+  preserve an arbitrary suffix. Report statements on incomplete records
+  do not have this premise.
+* In `T<Run<u8>, n>` the record passed the source check, the list had
+  no reading and FN-2 refused the application. Appending a raw `g` with
+  a stored qualifier `u8` still left one const slot and no reading.
+  The source check now refused the record and the module reports
+  included semantic FN-3 condition 6 at `g`. The ordinary IDENT has
+  no qualifier position in GRAM-5. The `Work<T>::run` control in
+  `Fixtures.ExtraGenericArguments` passed with its member qualifier.
+
 ### Typing's statements (#1059)
 
 #1059's research read piece 11's five statements against the model of

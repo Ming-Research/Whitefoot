@@ -47,17 +47,6 @@ private def sources (sc : NameScope) : Bool :=
         (rawTokens d).all (fun (pt, s, q, _, _, _) =>
           (lookup src (fnArgNameUse q pt s)).toOption.isSome)
 
-private def cycleTrace (nested : Bool) :=
-  let sc := source true true nested
-  (sources sc, VerdictInputs.judgedClean sc.p, reads sc (entry true nested),
-    bindingCycleFaults sc.pr sc.l3 sc.p sc.m,
-    (moduleDecls sc.p sc.m).map fun (f, d) =>
-      let src := NameScope.of sc.pr sc.l3 sc.p sc.m f d
-      (d.name, bindingDeps src d, argumentFaults src))
-
-#eval cycleTrace false
-#eval cycleTrace true
-
 -- Replacing C in B's application with the empty group breaks the cycle.
 #guard [false, true].all fun nested =>
   let sc := source false true nested
@@ -73,6 +62,8 @@ private def cycleTrace (nested : Bool) :=
       d.name == "B" && (argumentFaults src).any fun (stage, r) =>
         stage == .semantic && r.rule == "FN-3" && r.payload.head? == some "condition 3"
 
+-- The member selection cannot produce an entry. Both forms must be
+-- refused even though the application has no completed list to compare.
 #guard [false, true].all fun nested =>
   let sc := source true true nested
   sources sc && !reads sc (entry true nested)
