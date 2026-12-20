@@ -1,0 +1,18 @@
+# Temporary: parse gate.yml as a called workflow, named as weekly.yml is, and
+# show its first job's decision. Removed before the full check.
+name: weekly
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  gate:
+    name: gate
+    uses: ./.github/workflows/gate.yml
