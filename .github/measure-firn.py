@@ -1028,6 +1028,7 @@ class SelfTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
+        self.compiler_text_ids = {}
         patch = mock.patch.dict(os.environ, {"MEASURE_CACHE_ROOT": str(self.tmp / "kept")})
         patch.start()
         self.addCleanup(patch.stop)
@@ -1077,7 +1078,8 @@ class SelfTest(unittest.TestCase):
         """The environment of one side of a run, whose compiler tree holds the stand-in compiler."""
         scratch = self.tmp / "scratch" / "m" / name
         scratch.mkdir(parents=True, exist_ok=True)
-        tree = self.tmp / "trees" / f"tree-{name}-{abs(hash(compiler_text)) % 1000}" / "tree"
+        compiler_id = self.compiler_text_ids.setdefault(compiler_text, len(self.compiler_text_ids))
+        tree = self.tmp / "trees" / f"tree-{name}-{compiler_id}" / "tree"
         compiler = tree / "compiler" / "target" / "gate" / "whitefootc"
         compiler.parent.mkdir(parents=True, exist_ok=True)
         compiler.write_text(compiler_text)
