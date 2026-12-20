@@ -487,6 +487,7 @@ import Whitefoot.TypeProof.Rows
 import Whitefoot.TypeProof.ArgumentColumns
 import Whitefoot.TypeProof.ArgumentEncoding
 import Whitefoot.TypeProof.Arguments
+import Whitefoot.TypeProof.Placement
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.InstanceFiniteness
