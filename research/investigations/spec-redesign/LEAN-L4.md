@@ -3029,23 +3029,42 @@ every kind of access, which overlaps `RowHeldFit`, and to prove existence only
 for field and payload targets, which leaves most references to array
 elements unproved.
 
-**The check.** `formedPlacesFindings` in `Fixtures/Lowering.lean` judges
+**The check.** `formedPlacesJudged` in `Fixtures/Lowering.lean` judges
 `RowFormedPlacesPresent`'s own definition at each access of a row's
 execution: for each record of a variable the node binds in the activation,
 the existence of the record's places in `x.before` and, outside the
-activation, `heldFits` there with the variable's holes. `rowFindings` reports
-it and `Report.rowStatements` lists its name. The check is shown to detect
-the failure in `Fixtures/OwnershipHeldFit.lean`, by a binding access that
-selects `v[1]` of a window whose slots are cut to one part (a finding), the
-same access over the whole window (none), the same record of a variable the
-node does not bind (none), and a reference to an object's state holding an
-empty record where the declared type is `u64` (a finding on the fit; none for
-a number). The proof check of `d614667c9`
-([run 50634095176](https://github.com/Ming-Research/Whitefoot/actions/runs/50634095176))
+activation, `heldFits` there with the variable's holes. `rowFormedJudged`
+takes the accesses, the bound variables and the holes (`selectionHoles`) of
+a frame's row from the machine, `rowFindings` reports the findings of
+exactly its records, and `Report.rowStatements` lists the name.
+`Fixtures/OwnershipHeldFit.lean` shows that the check detects the failure and
+that the wiring is not empty:
+
+- Handmade accesses, through `formedPlacesFindings`: `v[1]` of a window whose
+  slots are cut to one part (a finding), the same access over the whole
+  window (none), the same record of a variable the node does not bind (none),
+  and a reference to an object's state holding an empty record where the
+  declared type is `u64` (a finding on the fit; none for a number).
+- Machine runs, through `rowFormedJudged` and `rowFindings`: the accepted
+  case `contentWrite` and a whole array bind `p` to `a[1]` and judge one
+  record each (`("p", true, true)`, no finding). The same program over an
+  array whose descriptor counts two elements and whose slots hold one forms
+  the reference from the descriptor words alone, and the run judges
+  `("p", false, true)` and reports `RowFormedPlacesPresent` at
+  `function 0 node 1: p`. A callee binds `r` to the vacant slot its caller
+  passed, which lies outside its activation under the target its row
+  reaches; the run judges `("r", true, true)`, and the same records judged
+  with no hole give `("r", true, false)`, so the holes `rowFormedJudged`
+  passes are those that decide the result.
+
+The proof check of `c7c66bf7e`
+([run 50636170339](https://github.com/Ming-Research/Whitefoot/actions/runs/50636170339))
 passed with every earlier expectation unchanged, `emptyRangeTransfer`,
 `emptyRangeAcrossTake`, `stateDuringUpdate`, `stateReopen`, `stateBegin` and
-`handleAtCall` among them, and no run that `rowFindings` judges in the
-fixtures reports `RowFormedPlacesPresent`.
+`handleAtCall` among them, and with the cases above. No run that
+`rowFindings` judges in the fixtures reports `RowFormedPlacesPresent` beyond
+the cut array. The count of fixture runs that contain a source binding was
+not taken, so what the check judged on the other fixtures is not known.
 
 ### Covered field types and reference-arm variants (#1523)
 
