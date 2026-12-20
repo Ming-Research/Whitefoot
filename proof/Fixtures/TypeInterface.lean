@@ -1315,9 +1315,11 @@ private def headerCount : Staged :=
     [tagId.text, "1 type and 0 const parameters", "0 type and 0 const arguments"])
 
 -- The header's projected counts cannot witness the token's ordered kinds.
-example (o : ArgumentPosition) : ¬ NominalReport [headerCount] o tagId [.ty] [] :=
-  fun h => (by decide : (nominalRejection (cat 30 33) tagId [.ty] []).2.payload ≠ headerCount.2.payload)
-    (congrArg (fun r : Staged => r.2.payload) (List.mem_singleton.mp h.reported))
+example (o : ArgumentPosition) : ¬ NominalReport [headerCount] o tagId [.ty] [] := by
+  intro h
+  have same := congrArg (fun r : Staged => r.2.payload) (List.mem_singleton.mp h.reported)
+  change (nominalRejection (cat 30 33) tagId [.ty] []).2.payload = headerCount.2.payload at same
+  exact (by decide : (nominalRejection (cat 30 33) tagId [.ty] []).2.payload ≠ headerCount.2.payload) same
 
 -- A consumes one token and contributes no expanded position. The other
 -- child is output zero in both orders, at token two or one respectively.
@@ -1363,6 +1365,32 @@ example {src : NameScope} {s id sel} (h : SelectedUse src s (.nominal id []) id 
     simp at hit
 
 end RunPositions
+
+-- B has no usable table. The invalid qualifier B<Tag> and the
+-- independent error inside Tag have different source spans.
+private def qualifierChild (nested : Bool) : Bool :=
+  let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 12 15 }] (cat 10 17)
+  let b := bindingView "B" "I" [] [] (cat 18 24)
+  let relay := unitFnAt "relay" 25 [{ name := "g", kind := "fn", fnSig := some unitSigW }]
+  let q : Path := ⟨.here, ["B", "run"]⟩
+  let e : BindEntry := if nested then
+      { member := "run", fn := here "relay", site := cat 42 70, targs := [.fnArg q 0 1 :: tyN "Tag"] }
+    else
+      { member := "run", fn := q, site := cat 42 70, qualifier := [tyN "Tag"], qualifierSite := some (cat 50 56) }
+  let d := { bindingView "C" "I" [] [e] (cat 32 76) with
+    rawArgSites := if nested then [(0, cat 50 61)] else []
+    rawQualifierSites := if nested then [(0, cat 50 56)] else []
+    argumentSites := [((1, if nested then 2 else 1), { argument := cat 52 55 })] }
+  let p := constructed [.decl tag, .decl i, .decl b, .decl relay, .decl d]
+  let src := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let bad := nominalRejection (cat 52 55) tagId [.ty] []
+  (bindingInterface src (.decl bundleModule "B") b).isNone &&
+    (FullArguments.read src none e.site [entryItem e]).isNone &&
+    applicationFaults src d == [bad] && (argumentFaults src).contains bad &&
+    (moduleStaged src.pr src.l3 p src.m).contains bad
+
+#guard qualifierChild false
+#guard qualifierChild true
 
 set_option maxRecDepth 4096 in
 example : MemberUse (sc introFn) introFn.site (.nominal tagId []) := by
