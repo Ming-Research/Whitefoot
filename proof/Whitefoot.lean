@@ -165,6 +165,7 @@ import Whitefoot.SecondCaseBodies
 import Whitefoot.SecondCaseStatements
 import Whitefoot.SecondCaseProof.Parses
 import Whitefoot.SecondCaseProof.Acceptance
+import Whitefoot.SecondCaseWalk
 import Whitefoot.FirstCaseProbe
 import Whitefoot.FirstCaseProof.Tokens
 import Whitefoot.FirstCaseProof.Items
@@ -474,6 +475,7 @@ import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
+import Whitefoot.TypeProof.Rows
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
@@ -595,6 +597,9 @@ combines the judgments and states what the three readings are to meet.
 `SecondCaseProof/Parses.lean` proves the parses with and without the
 requirement. `SecondCaseProof/Acceptance.lean` proves that the program
 passes and that removing the requirement loses only the write's bound.
+`SecondCaseWalk.lean` proves safety, exit status and coverage of every
+ready frame for the construct rows, carrying the call results and arrival
+records along the walk.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no

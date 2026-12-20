@@ -107,13 +107,16 @@ def secondCaseOverItems : List CTree := lit% CTree.ofTreeList (judgedItems (line
 /-- The variant passing the count 5, as its readings read it. -/
 def secondCaseOverSource : Source := readSource (.node "program" (CTree.toTreeList secondCaseOverItems))
 
-/-- Read an array length with `String.toNat?`'s validation and fold.
-The kernel can reduce both traversals over a character list. -/
+/-- Read an array length using the list forms of the string traversals,
+which the kernel can reduce when it executes the rows and symbolic code.
+The equality keeps the entire decimal syntax of `String.toNat?`. -/
 def arrayCount (s : String) : { n : Option Nat // n = s.toNat? } := by
-  apply Subtype.mk
-  simp only [String.toNat?, String.Slice.toNat?, String.Slice.isNat,
-    String.Slice.forIn_eq_forIn_toList, String.Slice.foldl_eq_foldl_toList, String.copy_toSlice]
-  rfl
+  have h := Eq.refl s.toNat?
+  conv at h =>
+    lhs
+    simp only [String.toNat?, String.Slice.toNat?, String.Slice.isNat,
+      String.Slice.forIn_eq_forIn_toList, String.Slice.foldl_eq_foldl_toList, String.copy_toSlice]
+  exact ⟨_, h⟩
 
 /-- The prelude function `array_filled::<T, N>(value: v)`: an array of `N`
 elements of the integer type `T`, each `v` [OP-13]. It stands in for the
