@@ -77,6 +77,12 @@ private theorem advance_count {P : Type} {r : StrandReach} {row next : Row P}
   unfold RowEvent.accesses at one ⊢
   rw [List.filterMap_append, one, List.length_append, List.length_singleton]
 
+theorem RowAccess.snapshot_after {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowRun C P Ty}
+    (x : RowAccess d) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
+  have after := (RowPrefix.step x.path x.advance).storeBefore
+  rw [advance_count x.prior x.advance] at after
+  exact after
+
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 theorem RowRun.capturePositions (d : RowRun C P Ty) (pre : List (Ev Ty)) :
@@ -221,7 +227,7 @@ private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev T
     ⟨d.input, 0, 0, []⟩ pre e post ?_
   rw [← events]
   have mem : e ∈ d.node.evs := by rw [events]; simp
-  exact enabled_check check mem kind
+  exact enabled_check check.2 mem kind
 
 private theorem same_access_places {accs : List Access} {i j : Nat}
     (ok : sameAccessPlace accs i j = true) :
