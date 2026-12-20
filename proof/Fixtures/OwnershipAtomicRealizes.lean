@@ -6,6 +6,7 @@ import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.BoundContextSchedules
 import Fixtures.LoweringWalks
+import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.WalkOrder
 
 /-!
@@ -265,6 +266,31 @@ theorem firstAtomic_releaseWalkOrder (env : Env) (m : Machine Pt)
   releaseWalkOrder Lowered Pt T (firstRealized env) m (firstAtomic_premises env m hr)
 
 /-! ## Controls -/
+
+-- At the first point inside main's atomic block [SHARE-2], the analysis
+-- keeps the binding valid and the machine holds the object's state there.
+private def atomicSelection : Option (ActId × Root) := do
+  let m := (checkRunUntil firstAtomic (· == (0, 6))).machine
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  guard (m.ended.isNone && f.point == (0, 6))
+  let a ← (firstRealized {}).stateAt 0 6
+  guard (a.holders.any fun h => h.name == valueM && h.invalid.isNone)
+  let held ← m.store.root? (.binding f.act valueM)
+  let [q] ← held.targets | none
+  return (f.act, q.root)
+
+#guard atomicSelection == some (([], 0), .state ([], 0))
+
+-- ExitStackOrigins asks for accessibility of that selection.
+example (act : ActId) (o : ObjId) : ExitFacts.accessible act (.state o) := by
+  simp [ExitFacts.accessible]
+
+-- The shared state is accessible across strands, the other strand's
+-- binding of that state is not. A caller cannot reach a callee's binding.
+example : ¬ ExitFacts.accessible ([], 0) (.binding ([0], 0) valueW) ∧
+    ¬ ExitFacts.accessible ([], 0) (.binding ([], 1) valueM) := by
+  simp [ExitFacts.accessible]
 
 /-- The transcription with the further handle, at node 3 of `main`, written
 to `cell`'s binding in place of `handle`'s, which `stepRealizes` refuses

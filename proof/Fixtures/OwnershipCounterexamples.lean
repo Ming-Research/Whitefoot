@@ -2202,10 +2202,12 @@ field. The exit releases the field before the remaining owner. Compare the
 derived walk with the same change of walk as in `walkOnShell` at node 3.
 The latter also ends the statement's handle when it reaches the empty owner.
 The binding `v` still names the state at the entry to node 4 [SHARE-2].
-`RealizesProgram` now requires that the object a strand's atomic statement
+`RealizesProgram` requires that the object a strand's atomic statement
 holds or has begun on lives at every machine (`StatementObjectsLive`), which
 this lowering and `twice` below break at the end of life, before the
-statement completes. -/
+statement completes. The step after the state release does not realize its
+node either, as the statement's state is gone at its row's end
+(`openStateFit`). -/
 
 private def atomicShell : Lowered := { prog := [{
   locals := [("h", "Shared", .own), ("v", "u64", .ref), ("r", "BoxHandle", .own),
@@ -2224,7 +2226,8 @@ private def earlyEnd : Lowered := { atomicShell with patch := walkOnShell.patch 
 
 -- Follow the exit, both releases and the end of life.
 -- Check the source of the state release with the empty target map (only
--- an exact path), then take that single pending step [REF-2].
+-- an exact path), then take that single pending step [REF-2]. Neither
+-- machine checked begins a statement, so the checks read no creation.
 private def stateRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool × Bool) := do
   let start := (checkRunUntil L (· == (0, j))).machine
   let exit ← stepBy L {} start []
@@ -2245,12 +2248,17 @@ private def stateRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool 
   let shared := targetsShared cells (valOf [] f.act) m.store rt someBody f.act (fun _ => none) a
   let m' ← stepBy L {} m []
   guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
-  return ((machineChecks cells L [] m).isEmpty, shared, refValid m'.trace r,
-    ((machineChecks cells L [] m').filter (·.1 == "FrameAgrees")).isEmpty)
+  return ((machineChecks cells L [] m []).isEmpty, shared, refValid m'.trace r,
+    ((machineChecks cells L [] m' []).filter (·.1 == "FrameAgrees")).isEmpty)
 
 #guard premisesHold atomicShell && stepPremisesHold atomicShell
 #guard (checkRun atomicShell).exit == some 0 && (checkRun atomicShell).findings.isEmpty
-#guard premisesHold earlyEnd && realizedThroughout (checkRun earlyEnd)
+#guard premisesHold earlyEnd
+-- The step after the state release is the only one that does not realize
+-- its node: the open statement's state is gone at the end of its row
+-- (`openStateFit`).
+#eval expectEq "earlyEnd's unrealized step" ((checkRun earlyEnd).of "realizes")
+  ["function 0 node 4: open state"]
 #guard ((checkRun earlyEnd).of "RowsKeepHandles").isEmpty
 #eval expectEq "earlyEnd's walk mismatch" ((checkRun earlyEnd).of "ExitsWalkTheirType")
   ["function 0 node 3"]
@@ -2278,7 +2286,9 @@ private def twice : Lowered := { two with
 
 #guard premisesHold two && stepPremisesHold two
 #guard (checkRun two).exit == some 0 && (checkRun two).findings.isEmpty
-#guard premisesHold twice && realizedThroughout (checkRun twice)
+#guard premisesHold twice
+#eval expectEq "twice's unrealized step" ((checkRun twice).of "realizes")
+  ["function 0 node 5: open state"]
 #guard ((checkRun twice).of "ExitsWalkTheirType").isEmpty
 #eval expectEq "only the move writes the wrong handle" ((checkRun twice).of "RowsKeepHandles")
   ["function 0 node 3"]
