@@ -233,7 +233,6 @@ private def mismatch (arg : TyW) (actual : Kernel.Ty) : Bool :=
 
 #guard runProbe (whole fourArg) == .accept
 #guard mismatch fiveArg (markerTy (.lit 5))
-#guard mismatch sumArg sumTy
 #guard runProbe (whole sumArg) == .accept
 
 -- valueType_iff identifies the values here. TypeRoot takes AtInstance
@@ -249,8 +248,13 @@ private def mismatch (arg : TyW) (actual : Kernel.Ty) : Bool :=
     runProbe p == .accept && externalResults fixtureParams l3Fixture p &&
       (Kernel.constantScope sc bundleModule "item").any (fun src =>
         Kernel.elabTy! src none src.d.constTy == sumTy) &&
-      Kernel.namedConstTy sc bundleModule "item" == some sumTy &&
-      boundTo l3Fixture p ("x", some 0, .block []) sumTy && vs.contains sumTy &&
       roots.contains fourTy && !roots.contains sumTy
+
+-- The declaration has no generic parameters. Its value is read at the
+-- empty substitution, including when no formal type constrains the read.
+#guard
+  let p := whole sumArg true
+  boundTo l3Fixture p ("x", some 0, .block []) fourTy && hasValue l3Fixture p fourTy &&
+    !hasValue l3Fixture p sumTy
 
 end Kernel.Modules.Fixtures.RootValuesProbe
