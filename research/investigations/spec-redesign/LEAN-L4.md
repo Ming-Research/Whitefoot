@@ -3750,6 +3750,55 @@ from the guard to protection. The call comparisons still have to establish
 the guard. The merge at `f4c13ef43` brought in the new library, fixture
 imports and cache rules. It did not change the L4 statements.
 
+#### Separation of the entries after a row (#1574)
+
+`OwnProofs/RowEntriesApart.lean` proves `rowEntriesApart_of`, which takes
+`RowTailSelections` (#1572) and `RowBoundaryWitnesses` to `RowEntriesApart`.
+The table still lists the statement as open: the first premise is #1572's,
+and the second projects the open `RowSharingInduction`
+(`rowBoundaries_of_induction`). The proof reads neither `RowEntriesTyped`,
+nor `RowEventsAgree`, nor the frame's agreement after the row.
+
+`rowsApartHeld` pairs an entry copy only with an entry copy and an
+argument temporary only with an argument temporary. Its two pairs are
+proved separately:
+
+* Entry copies. `RowPrefixReferences` keeps each entry's selection to the
+  row's end, and the conjunct reads a held value only through `Held.sel?`.
+  The frame's agreement on entry therefore decides the pair.
+* Temporaries without a self-tail call. `noPreparedRefs` leaves no
+  temporary with a target, so the pair is empty.
+* Temporaries at a self-tail call. `tailComparisonInput` gives, under
+  one map at the boundary before the call, each reference parameter's
+  location and the selection its final temporary holds. `refArgsApart`
+  at the call judges each pair of substituted entries apart, in the state
+  before the event, with offset zero for the callee `d.b` (`fn = d.fn` by
+  `callsTyped`). `resolve_row_subst` puts the two extended locations among
+  those it judged. `RowContext.comparisonAt` gives the comparison facts
+  and unchanged roots at that boundary, and `RowContext.grounded` gives the
+  entry answers.
+
+One lemma, `RowComparison.heldApart` in `OwnProofs/CallProjection.lean`,
+turns such a judged pair into the `rowApartFrom` conjunct. It needs no
+premise for the same or different targets, path and cover mixes, an
+ordinary length, a whole range or an empty range. When the other entry
+projects from captured elements, it selects no machine place, and
+`RowComparison.projected` excludes every strict ancestor of those
+elements. #930's ordinary call checks the same conjunct and can use the
+same lemma.
+
+The shared pieces are copied from #930's branch at `1dfa96735`:
+`CallProjection.lean`, `groundedComparison` and `RowContext.grounded` in
+`RowPrefixWindows.lean`, and `comparisonAt`, `stepsFrom_row` and
+`resolve_row_subst` made public. #930 also moved `capturePositions`,
+`access_count` and the two `output_after` into `RowSteps.lean` and added
+`finalBoundary` there. Its `rowSelected_at_finish` hunk in the same file
+was not taken, because it needs #930's `RowAccess.SurvivesTo`. `comparisonAt`
+is public in `RowPrefixes.lean`, which `CallSteps.lean` can import.
+
+[Proof run 50640005701](https://github.com/Ming-Research/Whitefoot/actions/runs/50640005701)
+on `c7b86dbeb` passed all six stages. The cached wide build took 202.745 s.
+
 #### Reached state objects at the two boundaries (#1517, #1518)
 
 The architect chose option 1 of #1518's `state-origins`. Compare
