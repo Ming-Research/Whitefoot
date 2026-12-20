@@ -59,7 +59,8 @@ private theorem Frontier.trim (h : Frontier inv ctx root seen pending) :
       have step : Frontier inv ctx root seen xs :=
         ⟨skip _ h.first, fun y hy => h.reached y (List.mem_cons_of_mem _ hy),
           fun y hy => ⟨(h.visited y hy).1, fun z hz => skip z ((h.visited y hy).2 z hz)⟩⟩
-      simpa only [List.dropWhile, List.contains_iff, mem, if_true] using ih step
+      have found : seen.contains x = true := List.contains_iff_mem.mpr mem
+      simpa only [List.dropWhile, found] using ih step
     · have keep : (x :: xs).dropWhile seen.contains = x :: xs := by
         simp [List.dropWhile, mem]
       rw [keep]
@@ -111,7 +112,7 @@ private theorem finish (left : List Ty) (h : Frontier inv ctx root seen pending)
     have mem := cover x (owned path) (fresh x xs eq)
     by_cases hit : releaseAction inv ctx x = true
     · exact ⟨true, ite_eq_left hit, ⟨fun _ => ⟨x, path, hit⟩, fun _ => rfl⟩⟩
-    · rw [ite_eq_right hit]
+    · simp only [ite_eq_right hit]
       refine finish (left.erase x) (trimmed.advance hit) ?_
       intro y part hy
       simp only [List.mem_cons, not_or] at hy
