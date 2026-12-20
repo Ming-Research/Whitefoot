@@ -548,7 +548,7 @@ WaitingDestApart L4 open
 CreateKeepsSuspended L4 open
 
 # #1147 OwnProofs/Aliasing.lean, using the call's selection for its callee (#1148, OwnProofs/CallCover.lean)
-CallAliasing L4 open
+CallAliasing L4 proved callAliasing
 
 # #820 and #934 OwnProofs/Consequences.lean
 ConsumedNotReused L4 open
