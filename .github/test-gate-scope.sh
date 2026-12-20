@@ -568,6 +568,27 @@ for line, reason in [(f"    uses: ./.github/workflows/{name}\n", "calls") for na
             raise
     else:
         raise SystemExit(f"{workflow}: wiring check accepted removal of {line.strip()}")
+
+# The caller supplies no inputs. The reusable workflows must let it omit runner.
+def check_runner(name, text):
+    event = re.search(r"^  workflow_call:\n((?:^    .*\n)*)", text, re.M)
+    runner = re.search(r"^      runner:\n((?:^        .*\n)*)", event[1], re.M) if event else None
+    fields = dict(re.findall(r"^        (\w+): +(\S+)", runner[1], re.M)) if runner else {}
+    if fields.get("required") != "false" or fields.get("default", "").strip("'\"") != "github":
+        raise ValueError(f"{name}: workflow_call needs an optional runner with default github for {workflow}")
+    return event.start(1) + runner.start(1), event.start(1) + runner.end(1)
+
+for name in calls:
+    called = (root / ".github" / "workflows" / name).read_text()
+    start, end = check_runner(name, called)
+    for field, value in [("required", "true"), ("default", "other")]:
+        changed = re.sub(rf"^        {field}: .*", f"        {field}: {value}", called[start:end], flags=re.M)
+        try:
+            check_runner(name, called[:start] + changed + called[end:])
+        except ValueError:
+            pass
+        else:
+            raise SystemExit(f"{name}: wiring check accepted changing runner {field} to {value}")
 PY
 
 echo "gate-scope: every event decided as expected"
