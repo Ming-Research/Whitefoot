@@ -193,6 +193,15 @@ private def indirectCount (n : Nat) (target : Option Nat := none)
 #guard (indirectCount 4 (some 4) ["  set m = 5_u64;"]).any fun t =>
   fillCheck t "main" [6] false (countIs 5)
 
+-- The rebind captures the index. The call reads the new contents at
+-- that index even after the binding supplying the index has changed.
+#guard (replaceFill [
+  "  let counts = array_filled::<u64, 4>(value: 5_u64);",
+  "  let n = 5_u64;", "  let p = &n;", "  let i = 1_u64;",
+  "  set p = &counts[i];", "  set counts[i] = 4_u64;", "  set i = 0_u64;",
+  "  fill(values: &values, count: p^, base: 3_u64);"]).any fun t =>
+  fillCheck t "main" [8] true (countIs 4)
+
 private def countRelay (params : String) (body : List String) : Option Tree := do
   let lines := secondCaseLines ++ ["fn relay(" ++ params ++ ") -> result: unit pure {",
     "  let a = array_filled::<u64, 4>(value: 0_u64);"] ++ body ++ ["  return unit;", "}"]
