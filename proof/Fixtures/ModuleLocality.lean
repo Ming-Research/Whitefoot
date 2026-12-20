@@ -139,9 +139,10 @@ private def nestedLayout (deep : Bool) : Program :=
     let n := s!"D{i + 1}"
     let inner := if i == 8 then tyN "T" else tyN n [tyN n [tyN "T"]]
     let a := 40 + 40 * i
-    ItemView.decl { kind := .struct, name := s!"D{i}", site := mainAt a (a + 14),
-      generic := true, header := { generics := [{ name := "T" }] },
-      fields := [{ name := "value", ty := inner, site := mainAt (a + 15) (a + 34) }] }
+    ItemView.decl
+      { kind := .struct, name := s!"D{i}", site := mainAt a (a + 14),
+        generic := true, header := { generics := [{ name := "T" }] },
+        fields := [{ name := "value", ty := inner, site := mainAt (a + 15) (a + 34) }] }
   let field := (List.range (if deep then 6 else 0)).foldl (fun t _ => tyN "Option" [t]) (tyP "u8")
   let other : DeclView :=
     { kind := .struct, name := "Other", site := signAt 0 14,
@@ -156,5 +157,11 @@ private def nestedLayout (deep : Bool) : Program :=
   ScopeView.of closureScope (nestedLayout true) rootMod
 #guard layoutSites (nestedLayout true) rootMod == [startField]
 #guard layoutSites (nestedLayout false) rootMod == [startField]
+
+#eval [false, true].map fun deep =>
+  let inv := Inventory.ofProgram fixtureParams l3Fixture (nestedLayout deep)
+  let t := Ty.named (.program rootMod "Start") [] []
+  let path (n : Nat) := ((layoutCycles inv t n [] t).head?).map List.length
+  ((keys inv).length, inv.fieldDepth, path 511, path 512, (decideLayoutCycle inv t).map List.length)
 
 end Kernel.Modules.Fixtures
