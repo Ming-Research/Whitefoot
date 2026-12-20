@@ -328,9 +328,9 @@ private def threeNominals (capacity : CTerm) : Program :=
     | throw (IO.userError s!"expected FN-6 at A.b, got {repr verdict}")
   unless r.rule == "FN-6" && r.site == cat 31 52 && r.repair.isSome do
     throw (IO.userError s!"expected FN-6 with a repair at A.b, got {repr r}")
-  let names := ["A", "B", "C"].map fun n => (DeclRef.decl bundleModule n).text
+  let names := ["A", "B", "C", "A"].map fun n => (DeclRef.decl bundleModule n).text
   let arg := Ty.prelude "Array" [Ty.u8] [.param 0]
-  unless names.all (r.payload.contains ·) && r.payload.contains arg.text do
+  unless r.payload == names ++ [arg.text] do
     throw (IO.userError s!"expected the cycle A → B → C → A and the changed argument, got {repr r.payload}")
 
 -- The specification's own example: `struct P<T> { item: T; rest:
@@ -376,6 +376,10 @@ private def constLayout (inner : TyW) : Program :=
     | throw (IO.userError s!"expected FN-6 on B<n, A<n>>, got {repr verdict}")
   unless r.rule == "FN-6" && r.site == cat 35 48 && r.repair.isSome do
     throw (IO.userError s!"expected FN-6 with a repair at A.b, got {repr r}")
+  let names := ["A", "B", "A"].map fun n => (DeclRef.decl bundleModule n).text
+  let arg := Ty.named (.program bundleModule "A") [] [.param 0]
+  unless r.payload == names ++ [arg.text] do
+    throw (IO.userError s!"expected the cycle A → B → A and the changed argument, got {repr r.payload}")
 
 #guard match runProbe (constLayout (cTerm (.num 2))) with
   | .reject r => r.rule == "TYPE-2" && r.site == cat 35 48 && r.repair.isSome
