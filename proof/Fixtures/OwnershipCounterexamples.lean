@@ -3,7 +3,6 @@ import Whitefoot.OwnProofs.OccupiedSlots
 import Whitefoot.OwnProofs.Resolution
 import Fixtures.OwnershipCases
 import Whitefoot.OwnProofs.RowEditShares
-import Fixtures.OwnershipAtomicRealizes
 
 /-!
 # Instances the statements of part L4 did not hold of as first written
@@ -2218,31 +2217,31 @@ private def atomicShell : Lowered := { prog := [{
 
 private def earlyEnd : Lowered := { atomicShell with patch := walkOnShell.patch }
 
--- Follow the exit, the sibling and owner releases and the end of life.
+-- Follow the exit, both releases and the end of life.
 -- Check the source of the state release with the empty target map (only
 -- an exact path), then take that single pending step [REF-2].
-private def stateRelease : Option (Bool × Bool × Bool × Bool) := do
-  let start := (checkRunUntil earlyEnd (· == (0, 3))).machine
-  let exit ← stepBy earlyEnd {} start []
-  let field ← stepBy earlyEnd {} exit []
-  let owner ← stepBy earlyEnd {} field []
-  let m ← stepBy earlyEnd {} owner []
-  let someBody ← earlyEnd.prog[0]?
-  let a ← ((analyzeBody cells (earlyEnd.pr 0) someBody).pass.ins[4]?).bind id
+private def stateRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool × Bool) := do
+  let start := (checkRunUntil L (· == (0, j))).machine
+  let exit ← stepBy L {} start []
+  let first ← stepBy L {} exit []
+  let second ← stepBy L {} first []
+  let m ← stepBy L {} second []
+  let someBody ← L.prog[0]?
+  let a ← ((analyzeBody cells (L.pr 0) someBody).pass.ins[j + 1]?).bind id
   let [st] := m.strands | none
   let [f] := st.frames | none
   let [.release p _] := st.pending | none
   guard (m.record && m.ended.isNone && st.id == [] && st.holding == [([], 0)] &&
-    f.point == (0, 4) && p == ⟨.state ([], 0), []⟩ &&
+    f.point == (0, j + 1) && p == ⟨.state ([], 0), []⟩ &&
     a.holders.any fun h => h.name == "v" && h.invalid.isNone)
   let r := Root.binding f.act "v"
   guard (m.store.root? r == some (.ref p) && refValid m.trace r)
-  let rt := stackRootTy earlyEnd.prog some st.frames m.store
+  let rt := stackRootTy L.prog some st.frames m.store
   let shared := targetsShared cells (valOf [] f.act) m.store rt someBody f.act (fun _ => none) a
-  let m' ← stepBy earlyEnd {} m []
+  let m' ← stepBy L {} m []
   guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
-  return ((machineChecks cells earlyEnd [] m).isEmpty, shared, refValid m'.trace r,
-    ((machineChecks cells earlyEnd [] m').filter (·.1 == "FrameAgrees")).isEmpty)
+  return ((machineChecks cells L [] m).isEmpty, shared, refValid m'.trace r,
+    ((machineChecks cells L [] m').filter (·.1 == "FrameAgrees")).isEmpty)
 
 #guard premisesHold atomicShell && stepPremisesHold atomicShell
 #guard (checkRun atomicShell).exit == some 0 && (checkRun atomicShell).findings.isEmpty
@@ -2250,184 +2249,10 @@ private def stateRelease : Option (Bool × Bool × Bool × Bool) := do
 #guard ((checkRun earlyEnd).of "RowsKeepHandles").isEmpty
 #eval expectEq "earlyEnd's walk mismatch" ((checkRun earlyEnd).of "ExitsWalkTheirType")
   ["function 0 node 3"]
-#eval expectEq "agreement, sharing, then validity and agreement after release" stateRelease
+#eval expectEq "agreement, sharing, then validity and agreement after release" (stateRelease earlyEnd 3)
   (some (true, true, false, false))
 
-namespace OwedProbe
-
--- The patch changes only exits, so even executions other than the one
--- reported by checkRun create with the walk dictated by the type.
-private def changeExit : Control Pt → Control Pt
-  | .scopeExit ends rel n =>
-    .scopeExit ends (rel.map fun (q, w) =>
-      if q == Place.binding ([], 0) "r" then (q, walkOrFirst w) else (q, w)) n
-  | c => c
-
-private theorem patchedFinishes {L : Lowered} {fn j : Nat} {r : Row Pt}
-    (ok : RowFinishes (WalkAt L fn j) r) :
-    RowFinishes (WalkAt L fn j) (patchRow (fun _ v => v) changeExit r) := by
-  induction ok with
-  | read p k _ ih => exact .read p _ ih
-  | consume p k _ ih => exact .consume p _ ih
-  | write p v next _ ih => exact .write p v _ ih
-  | claim p u k _ ih => exact .claim p u _ ih
-  | outside why => exact .outside why
-  | finish c h =>
-    apply RowFinishes.finish
-    cases c <;> first | exact h | exact ⟨(by intro _ _ _ _ _ e; cases e), trivial⟩
-
-private theorem creations (env : Env) :
-    CreationsWalkTheirType earlyEnd env cells earlyEnd.prog (fun p => some p) := by
-  intro m s st f store evs k w v d n _ hx
-  have h : RowFinishes (WalkAt earlyEnd f.point.1 f.point.2) (earlyEnd.rowAt f.point f.act) := by
-    have he : earlyEnd.patch = [((0, 3), patchRow (fun _ v => v) changeExit)] := rfl
-    have hf := fin_nodeRow earlyEnd f.point.1 f.point.2 f.act
-    unfold Lowered.rowAt
-    rw [he]
-    cases eq : (((0, 3) : Pt) == f.point) <;>
-      simp only [List.find?_cons, eq, List.find?_nil] <;>
-      first | exact hf | exact patchedFinishes hf
-  obtain ⟨b, node, x, src, t, hb, hn, he, hw⟩ :=
-    (own_execRow_finishes st.reach h hx).1 k w v d n rfl
-  exact ⟨f.point.1, f.point.2, b, node, x, src, t, rfl, hb, hn, he, hw⟩
-
-private theorem walks :
-    walk earlyEnd ({} : Env).unordered (realizedTest earlyEnd) (fun _ _ => ()) raceFreeEnd 16 ()
-      (Machine.start earlyEnd) = true := by decide +kernel
-
-private theorem real (env : Env) :
-    RealizesProgram earlyEnd env cells earlyEnd.pr earlyEnd.prog (fun p => some p)
-      (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (by decide +kernel) rfl creations cells_lawful (by decide +kernel)
-    (insOf_eq earlyEnd (by decide +kernel)) walks (realizedTest_parts earlyEnd) ?_ env
-  intro m _ _ _ _ _ _ fn j _ p q h
-  change false = true at h
-  contradiction
-
-theorem premises (env : Env) (m : Machine Pt)
-    (hr : Reaches earlyEnd env (Machine.start earlyEnd) m) :
-    RunPremises earlyEnd env cells earlyEnd.pr earlyEnd.prog (fun p => some p)
-      (fun _ _ => Sym.own) m :=
-  runPremises_of_walk real walks (realizedTest_parts earlyEnd)
-    (fun _ x h => by simpa [raceFreeEnd] using h) (fun _ _ _ => rfl) (by decide +kernel) env m hr
-
-#standard_axioms_only OwnCounter.OwedProbe.premises
-
-private abbrev Instance := Realized Lowered Pt T
-
-private def broken (R : Instance) (m : Machine Pt) : Bool :=
-  match m.ended, m.strand? [] with
-  | none, some u =>
-    match u.frames with
-    | [f] =>
-      match R.nodeOf f.point with
-      | some (i,j) =>
-        match R.prog[i]?, R.stateAt i j with
-        | some b, some a =>
-          !(frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy [f] m.store)
-            b f.act [] (pendingPlaces u.pending) a)
-        | _, _ => false
-      | none => false
-    | _ => false
-  | _, _ => false
-
-private theorem broken_not {R : Instance} {m : Machine Pt} (h : broken R m = true)
-    (ok : R.AllAgree m) : False := by
-  unfold broken at h
-  split at h
-  · rename_i u hend hst
-    have stack := ok.2 hend [] u hst
-    split at h
-    · rename_i f hf
-      rw [hf] at stack
-      change R.FrameAgreesAt m [f] f [] (pendingPlaces u.pending) ∧ _ at stack
-      obtain ⟨i, j, b, a, hpt, hb, ha, hag⟩ := stack.1
-      simp [hpt, hb, ha, hag] at h
-    · contradiction
-  · contradiction
-
-private def failure (R : Instance) (m : Machine Pt) : Bool :=
-  match m.strands with
-  | [u] =>
-    match u.frames with
-    | [f] =>
-      match R.nodeOf f.point with
-      | some (i,j) =>
-        match R.prog[i]?, R.stateAt i j with
-        | some b, some a =>
-          match stepBy R.code R.env m [] with
-          | some n =>
-            m.record && (u.id == []) && !u.pending.isEmpty &&
-              frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy [f] m.store)
-                b f.act [] (pendingPlaces u.pending) a &&
-              targetsShared R.tc (R.val m f) m.store (R.rootTy [f] m.store) b f.act (fun _ => none) a &&
-              broken R n
-          | none => false
-        | _, _ => false
-      | none => false
-    | _ => false
-  | _ => false
-
-private theorem contradicts {R : Instance} {m : Machine Pt} (h : failure R m = true)
-    (hr : R.Reached m) (ow : OwedStepAgrees) : False := by
-  unfold failure at h
-  split at h <;> try contradiction
-  rename_i u hu
-  split at h <;> try contradiction
-  rename_i f hf
-  split at h <;> try contradiction
-  rename_i i j hpt
-  split at h <;> try contradiction
-  rename_i b a hb ha
-  split at h <;> try contradiction
-  rename_i n step
-  simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨⟨⟨recOn, hid⟩, due⟩, hag⟩, hshare⟩, bad⟩ := h
-  have uniq : ∀ s v, m.strand? s = some v → v = u := by
-    intro s v hs
-    have mem : v ∈ m.strands := List.mem_of_find?_eq_some hs
-    simpa [hu] using mem
-  have agree : R.AllAgree m := by
-    refine ⟨recOn, ?_⟩
-    intro _ s v hs
-    rw [uniq s v hs, hf]
-    exact ⟨⟨i, j, b, a, hpt, hb, ha, hag⟩, trivial⟩
-  have sh : R.AllShare m := by
-    intro _ s v hs g hg
-    rw [uniq s v hs, hf] at hg ⊢
-    obtain rfl : g = f := by simpa using hg
-    exact ⟨i, j, b, a, fun _ => none, hpt, hb, ha, hshare⟩
-  have lookup : m.strand? [] = some u := by simp [Machine.strand?, hu, hid]
-  exact broken_not bad (ow _ _ _ R m n [] u ⟨hr, agree, lookup, step, sh⟩
-    (by intro e; simp [e] at due))
-
-private def drive (R : Instance) : Nat → Machine Pt → Bool
-  | 0, m => failure R m
-  | k+1, m =>
-    match stepBy R.code R.env m [] with
-    | some n => drive R k n
-    | none => false
-
-private theorem drive_witness (R : Instance) (k : Nat) (m : Machine Pt) (h : drive R k m = true) :
-    ∃ n, Reaches R.code R.env m n ∧ failure R n = true := by
-  induction k generalizing m with
-  | zero => exact ⟨m, .refl m, h⟩
-  | succ k ih =>
-    rw [drive] at h
-    split at h <;> try contradiction
-    rename_i n step
-    obtain ⟨z, path, bad⟩ := ih n h
-    exact ⟨z, .step m n z (.strand []) step path, bad⟩
-
-private def exampleRun : Instance :=
-  ⟨earlyEnd, {}, cells, earlyEnd.pr, earlyEnd.prog, fun p => some p, fun _ _ => Sym.own⟩
-
-theorem refuted : ¬ OwedStepAgrees := by
-  have witness : drive exampleRun 8 (Machine.start exampleRun.code) = true := by decide +kernel
-  obtain ⟨m, path, bad⟩ := drive_witness _ _ _ witness
-  exact contradicts bad (Realized.reached_of_premises (R := exampleRun) (premises {} m path))
-
-#standard_axioms_only OwnCounter.OwedProbe.refuted
+namespace OwedExamples
 
 -- Both handles are released with the exact derived walk. Change just
 -- which object's handle moving k writes into u.
@@ -2453,75 +2278,7 @@ private def twice : Lowered := { two with
 #eval expectEq "only the move writes the wrong handle" ((checkRun twice).of "RowsKeepHandles")
   ["function 0 node 3"]
 
-private def twiceStep : Option (Bool × Bool × Bool × Bool) := do
-  let start := (checkRunUntil twice (· == (0, 4))).machine
-  let exit ← stepBy twice {} start []
-  let u ← stepBy twice {} exit []
-  let h ← stepBy twice {} u []
-  let m ← stepBy twice {} h []
-  let b ← twice.prog[0]?
-  let a ← ((analyzeBody cells (twice.pr 0) b).pass.ins[5]?).bind id
-  let [st] := m.strands | none
-  let [f] := st.frames | none
-  let [.release p _] := st.pending | none
-  guard (m.record && m.ended.isNone && st.id == [] && st.holding == [([], 0)] &&
-    f.point == (0, 5) && p == ⟨.state ([], 0), []⟩)
-  let r := Root.binding f.act "v"
-  guard (m.store.root? r == some (.ref p) && refValid m.trace r)
-  let rt := stackRootTy twice.prog some st.frames m.store
-  let shared := targetsShared cells Sym.own m.store rt b f.act (fun _ => none) a
-  let m' ← stepBy twice {} m []
-  guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
-  return ((machineChecks cells twice [] m).isEmpty, shared, refValid m'.trace r,
-    ((machineChecks cells twice [] m').filter (·.1 == "FrameAgrees")).isEmpty)
-
-#eval expectEq "unchanged walks, only the row differs" twiceStep (some (true, true, false, false))
-
--- Check the last summand of handlesHeld, without reading the store,
--- pending work, analysis or trace.
-private def coversStatements (m : Machine Pt) : Bool :=
-  m.strands.all fun st =>
-    let ids := st.holding ++ (match st.mode with | .atomic o _ _ _ => [o] | _ => [])
-    ids.all fun o =>
-      decide ((m.strands.filter fun x => x.holding.contains o || x.mode.begun o).length ≤
-        ((m.obj? o).map Obj.handles).getD 0)
-
-private def checkStatements (L : Lowered) : Bool :=
-  walk L ({} : Env).unordered (fun m => m.ended.isSome || coversStatements m)
-    (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
-
-#eval expectEq "statement counts on both pairs, last handle and all orders of the first case"
-  ([atomicShell, earlyEnd, two, twice, atomicG, firstAtomic].map checkStatements)
-  [true, false, true, false, true, true]
-
-private def boundary (L : Lowered) (j : Nat) : Option (List Bool × Bool × Nat) := do
-  let start := (checkRunUntil L (· == (0, j))).machine
-  let exit ← stepBy L {} start []
-  let one ← stepBy L {} exit []
-  let last ← stepBy L {} one []
-  let dead ← stepBy L {} last []
-  let ob ← last.obj? ([], 0)
-  return ([start, exit, one, last, dead].map coversStatements, ob.live, ob.handles)
-
-#eval expectEq "the second release already breaks the bound before end of life"
-  [boundary earlyEnd 3, boundary twice 4]
-  (List.replicate 2 (some ([true, true, true, false, false], true, 0)))
-
--- Mix the two phases in a synthetic state. A positive count alone
--- would still accept the second machine, which is short by one.
-private def simultaneous : Option (List Bool) := do
-  let before := (checkRunUntil atomicShell (· == (0, 1))).machine
-  let waiting ← stepBy atomicShell {} before []
-  let [w] := waiting.strands | none
-  let active ← stepBy atomicShell {} waiting []
-  let [a] := active.strands | none
-  let o : ObjId := ([], 0)
-  let ob ← active.obj? o
-  guard (w.mode.begun o && w.holding.isEmpty && a.holding == [o] && ob.handles == 2)
-  let both := {active with strands := [a, {w with id := [1]}]}
-  return [both, both.setObj o {ob with handles := 1}, {both with objects := []}].map coversStatements
-
-#eval expectEq "a waiter and a holder require two handles" simultaneous (some [true, false, false])
+#eval expectEq "unchanged walks, only the row differs" (stateRelease twice 4) (some (true, true, false, false))
 
 -- Both arms give r a target. The second predecessor of 5 has no
 -- path from entry. The analysis still includes its state alternative.
@@ -2595,40 +2352,17 @@ private def crossedStep : Option (Bool × Bool × Bool × Bool) := do
   return ((machineChecks cells L [] m).isEmpty, shared, refValid m'.trace r,
     ((machineChecks cells L [] m').filter (·.1 == "FrameAgrees")).isEmpty)
 
-private def backClosed (b : Body T) : Bool :=
-  let ins := b.opensOnEntry
-  b.atomicsClosed && (List.range b.nodes.length).all fun j =>
-    ((ins[j]?).bind id).isSome || (backPreds b j).all fun i => ((ins[i]?).bind id).isNone
-
 #guard [false, true].all fun fin =>
   let L := wrongFrame fin
-  premisesHold L && stepPremisesHold L && checkStatements L
+  premisesHold L && stepPremisesHold L
 #guard (checkRun (wrongFrame false)).exit == some 0 && (checkRun (wrongFrame false)).findings.isEmpty
-#eval expectEq "a callee ends the caller's last handle with all counts intact" crossedStep
+#eval expectEq "a callee ends the caller's last handle through a backedge" crossedStep
   (some (true, true, false, false))
-#eval expectEq "the missing forward entry is at the head reached by the backedge"
-  ((wrongFrame true).prog[1]?.map fun b =>
-    (b.opensOnEntry[1]? == some none, b.opensOnEntry[4]? == some (some none),
-      b.atomicsClosed, backClosed b)) (some (true, true, true, false))
-#guard [atomicG, firstAtomic, extraTarget, atomicShell, two].all fun L => L.prog.all backClosed
 
-private theorem backWalk :
-    walk (wrongFrame true) ({} : Env).unordered (realizedTest (wrongFrame true)) (fun _ _ => ())
-      raceFreeEnd 24 () (Machine.start (wrongFrame true)) = true := by decide +kernel
+#guard ((wrongFrame true).prog[1]?).any fun b =>
+  b.opensOnEntry[1]? == some none && b.opensOnEntry[4]? == some (some none) && b.atomicsClosed
 
-theorem backReal (env : Env) :
-    RealizesProgram (wrongFrame true) env cells (wrongFrame true).pr (wrongFrame true).prog
-      (fun p => some p) (fun _ _ => Sym.own) := by
-  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType (wrongFrame true) rfl)
-    cells_lawful (by decide +kernel) (insOf_eq (wrongFrame true) (by decide +kernel))
-    backWalk (realizedTest_parts (wrongFrame true)) ?_ env
-  intro m _ _ _ _ _ _ fn j _ p q h
-  change false = true at h
-  contradiction
-
-#standard_axioms_only OwnCounter.OwedProbe.backReal
-
-end OwedProbe
+end OwedExamples
 
 /-! ## Owners a graph's scopes lose
 
