@@ -236,7 +236,9 @@ private theorem failed {miss : Miss}
           ∃ j, i.members.findIdx? (·.name == q.comps.getLast?.getD "") = some j := by
         cases idx : i.members.findIdx? (·.name == q.comps.getLast?.getD "") with
         | some j => exact ⟨j, rfl⟩
-        | none => simp [decl, idx] at silent
+        | none =>
+          rw [decl, Option.any_some, idx] at silent
+          cases silent
       refine ⟨eq, r, b, group, ?_, ?_⟩
       · cases table : bindingInterface sc r b with
         | none => rfl
