@@ -2019,22 +2019,53 @@ private def construction : StmtW :=
   let call : CallW := { callW (here "G") (cat 40 48) [] with bare := [[.const { left := .name "m" }]] }
   stmt (.letE "v" (.call call)) (cat 39 49)
 
-private def rootProbes : List (String × Program) :=
-  [("parameter", withFn (pureSig [intro] [{ name := "x", ty := gm }] unitResult)),
-   ("result", withFn (pureSig [intro] [] [{ name := "r", ty := gm }])),
-   ("const formal", withFn (pureSig [intro, { name := "k", kind := "const", ty := gm }] [] unitResult)),
-   ("fn formal", withFn (pureSig [intro, { name := "cb", kind := "fn", fnSig := some cbSig }] [] unitResult)),
-   ("member", constructed [.decl gIface, .decl { ifaceView "H" [member] (cat 10 19) [intro] with generic := true },
-      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]),
-   ("construction", withFn (pureSig [intro] [] unitResult) (construction :: unitBody))]
+private def fnFormalDecl : DeclView :=
+  let fn := fnView "f" (pureSig [intro, { name := "cb", kind := "fn", fnSig := some cbSig }] [] unitResult)
+    unitBody (cat 20 30)
+  { fn with generic := true }
 
-private def shownReports (p : Program) : List (String × String × String × List String) :=
-  ((VerdictInputs.reports fixtureParams l3Fixture p).getD []).map fun (x : Stage × Rejection) =>
-    (reprStr x.1, x.2.rule, reprStr x.2.site, x.2.payload)
+private def fnFormal : Program :=
+  constructed [.decl gIface, .decl fnFormalDecl, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
-#eval show IO Unit from do
-  let shown := rootProbes.map fun (name, p) => (name, VerdictInputs.sourceRecords p, shownReports p)
-  throw (IO.userError (toString shown))
+private def interfaceAsMember : Rejection :=
+  { rule := "FN-3", site := cat 10 19, payload := ["condition 8", "H", "G"] }
+
+private def interfaceConstructed : Rejection :=
+  { rule := "TYPE-6", site := cat 40 48,
+    payload := ["condition 8", "G", "construction type name", "struct constructor", "enum variant"] }
+
+-- A parameter, a result and a const formal are elaborated as types, and
+-- TYPE-5 refuses the interface at the declaration.
+#guard [withFn (pureSig [intro] [{ name := "x", ty := gm }] unitResult),
+    withFn (pureSig [intro] [] [{ name := "r", ty := gm }]),
+    withFn (pureSig [intro, { name := "k", kind := "const", ty := gm }] [] unitResult)].all fun p =>
+  VerdictInputs.sourceRecords p && VerdictInputs.reports fixtureParams l3Fixture p == some [(.resolution, interfaceAsType)]
+
+-- An interface header holds no group, so no member signature has an
+-- introduction to apply.
+#guard
+  let p := constructed [.decl gIface, .decl { ifaceView "H" [member] (cat 10 19) [intro] with generic := true },
+    .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+  VerdictInputs.sourceRecords p && VerdictInputs.reports fixtureParams l3Fixture p == some [(.semantic, interfaceAsMember)]
+
+-- An interface is no construction type name.
+#guard
+  let p := withFn (pureSig [intro] [] unitResult) (construction :: unitBody)
+  VerdictInputs.sourceRecords p && VerdictInputs.reports fixtureParams l3Fixture p == some [(.resolution, interfaceConstructed)]
+
+-- The parameter type of a function formal's signature is a type name
+-- too, which admits no interface [TYPE-5], yet the model reports nothing.
+-- The application's item, the introduction's binder, still expands.
+#guard VerdictInputs.sourceRecords fnFormal && VerdictInputs.judgedClean fnFormal
+#guard !(slotsOf fixtureParams l3Fixture fnFormal "f").isEmpty
+#guard (FullArguments.read
+  (Kernel.NameScope.of fixtureParams l3Fixture fnFormal Kernel.bundleModule constructedFile fnFormalDecl)
+  none (cat 20 30) [[.const { left := .name "m" }]]).isSome
+
+example : ConstApplication
+    (Kernel.NameScope.of fixtureParams l3Fixture fnFormal Kernel.bundleModule constructedFile fnFormalDecl)
+    1 0 none (cat 20 30) .typeName (here "G") [[.const { left := .name "m" }]] :=
+  ⟨_, [], [.const { left := .name "m" }], [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
 
 /-- `fn f<T, const k: u64>() -> r: unit pure` called as `f::<Run<u8>, 3>()`,
 or `struct Wrap<T, const k: u64> { v: u8 }` constructed as
