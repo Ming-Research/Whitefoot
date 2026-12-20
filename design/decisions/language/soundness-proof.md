@@ -525,7 +525,7 @@ Part L4's self-tail call captures each reference argument and hands it to its pa
 ### decision l4-atomic-entry-excludes-live-state-references
 L4 excludes an atomic begin while any frame of its strand holds a typed reference into state, and a begin or local state access when the row reaches state through a parameter.
 - rejected: an agent proposed tracking each handle's origin and state type through the run; the architect rejected it for the owner, because that must cover moves, aggregates and calls and still permits nested statements with matching declarations.
-- rejected: an agent proposed checking only the frame that begins and giving the statement that waiting frames keep their agreement a premise of its own; the architect rejected it for the owner, because that statement is false under the shared premises and every proof reading it would pass the premise on.
+- rejected: an agent proposed checking only the frame that begins and giving the statement that waiting frames keep agreement its own premise; the architect rejected it for the owner, because that statement is false under the shared premises and every proof reading it would pass the premise on.
 
 ### decision l4-atomic-entry-requires-a-binding-record
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
