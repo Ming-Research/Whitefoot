@@ -14,6 +14,9 @@
 set -eu
 LC_ALL=C
 export LC_ALL
+# check-spec-archives.sh checks an engine's batch manifest against the HEAD of
+# the repository it runs in; the fixtures below are repositories of their own.
+unset WHITEFOOT_LOT_MANIFEST
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$here/.." && pwd)
 script=$here/merge-base.sh
