@@ -2238,7 +2238,7 @@ requires agreement at the eventual join.
 | --- | --- |
 | #1159 | Relate the two launches already given. Supply initial target agreement and existence, the continuation, the fresh child origins and the counts outside their subtrees through readiness. |
 | #1160 | Describe the effect on each path of writes, redirection, activation changes and cleanup on the actual and isolated paths. Retain the observations of section 4 at strict ancestors and give reconstruction from the observations. |
-| #1161 | At each prefix supply the next child's activation and arguments, and agreement with the actual launch store at the ordinary non-copy program accesses of the child's isolated return from that launch (`JoinAvailable.children`). Include held state. |
+| #1161 | At each prefix supply the next child's activation and arguments, and agreement with the actual launch store at the ordinary non-copy program accesses of the child's isolated return from that launch (`MemberPosition` from `b.start`). Include held state. |
 | #1162 | At the same prefix, against the same launch and return and given #1161's ordinary agreement, supply the frozen and private word accesses. At any completed prefix compare protected objects under the shared lifetime and confinement conditions, allowing different cleanup steps. Five parts (**What #1162 found**, below): #1162 the correction, the statements and their composition; #1599 the lifetime facts of objects; #1600 the inputs at a cut; #1601 the frozen values and #1602 the starter's private words after the last child; #1604 proves the statement from them. |
 | #1163 | Move both input results once to a varied legal start and its return: `CopyStarts` leaves the launch store's other roots and activations unchanged, and `Contributions` gives the same trace, object records and completed strand. With them and the supplied one-child replay, build a completed prefix with legal copy starts, target existence at each boundary, one sequence of segments, descendant counts and resumed control. For no entries the endpoint is `after`. |
 | #1164 | Given that completed prefix and indexed target equality, establish agreement at all protected ordinary places, including enclosing records. Account for removed activations and protection over each child's own interval. |
@@ -2323,6 +2323,65 @@ step outside the starter keeps that value (`frozen_outside`), so the old
 `MemberJoinTransfers` is contradicted (`old_fails`). Under
 `MemberRetained`, `MemberResume` holds at the same join (`resumes`).
 This refutes the old statement, not the implication `MemberJoinOrder`.
+
+**The ordinary inputs of a later child (#1161).** The architect chose five
+parts for the owner. The first states four statements in `ConcurrencyLemmas.lean` and
+proves in `JoinInputs.lean` that they give `MemberJoinInputs`
+(`memberJoinInputs_of`); the other four prove one statement each, reading
+the others only as premises:
+
+| Item | File | Statement |
+| --- | --- | --- |
+| #1595 | `JoinChildSources.lean` | `MemberChildSources`: over the whole isolated run of a child from the actual launch, the run keeps the launch's members, an ordinary access is to the child's own storage or to a place the starter's redirects reach, accessed state is held by the starter, no cleanup releases held state, no access overlaps a target and no ordinary access is to a sibling's own storage (`ChildSources`). |
+| #1596 | `JoinChildLocal.lean` | `MemberChildLocal`: a binding the run accesses outside the child's own storage lies on the starter's side of every context. |
+| #1597 | `JoinLaunchInputs.lean` | `MemberJoinLaunchInputs`: the isolated launch `after` agrees with the actual launch at every ordinary access of the child's return outside its copies. |
+| #1598 | `JoinSiblingsApart.lean` | `MemberJoinSiblingsApart`: neither the child's argument bindings nor those accesses are under the footprint of a sibling's run from the actual launch (`SiblingApart`). |
+
+The composition inducts over `JoinPrefix`, carrying the remaining entries'
+distinctness and the inputs of every child still to replay. At the launch,
+`JoinLaunch.stack` gives the child's activation and arguments and #1597
+its accesses. Across an earlier sibling, `JoinReplayed.other` keeps a
+place that is member storage of the starter (state through #1595's
+holding, since the record at `out` keeps `current`'s reach), is not
+rooted at the sibling's activation (#1595's sibling roots;
+`JoinAvailable.targets` for the arguments), is clear of the targets and
+is outside the footprint of the sibling's varied return. That return has
+the trace and activations of the sibling's return from the actual launch
+(`JoinContribution`), and `stepEvents` reads only the trace, so #1598's
+footprint is the one `JoinReplayed.other` asks about.
+
+The research for this division read the following from the sources; none
+of it is proved yet. `ObligationsSound` covers every access of any solo
+run of a child from `b.start` by the enclosing views, the starter's and
+its ancestors' keys included, for whatever key the child is born with.
+`MemberSite.Contributions` (`Cell.copyAccess`) keeps every such access
+off the targets, so no later child reads a place covering or under an
+earlier child's target, and the statement needs no correction; an
+accumulated cell's footprint place denotes the cell itself, which
+excludes the accumulating case of the pair judgment for an access of the
+form `b.starter.reached p` clear of the targets. The writes of a solo run
+are classified by `JoinWrites.stepMoves`, its reads not yet. Across a
+sibling, every change of activation its run makes is below the sibling
+(`PlaceSource.soloActivations` in `MemberPlaceSources.lean`), and
+`Access.admitted` admits an access to a state root only where the strand
+holds the object, so the holding of a child's accessed state comes from
+its admission. At the launch, `Launch.launch` in `JoinLaunch.lean`
+publishes, away from the children's activations, only equal lookups and
+existence from the actual store after the launch row to `after`, one way;
+its private `common` and `orderedLaunch` give the comparison of the two
+rows (`Compared`) and `PlaceAgrees` between that store and `after` away
+from the children. The isolated pause `n` agrees with `b.before` through
+`MemberPosition.control` where `OutsidePreserves` holds from the
+starter's birth, which the private `Ordinary.protect` in
+`MemberOrdinaryPlaces.lean` gives from a `Selected` record: its cover
+comes from `ObligationsSound` as above, its ordinary root is given and its
+holding comes from admission, while its source form and locality are
+facts of the child's whole run. What no
+lemma states is a fact of the child's whole run: where each access lies,
+and that the references the run holds stay within the starter's context.
+The second is a condition of the statement and not of the proof: another
+context may write its own bindings, and only the rule that a start passes
+only values [WAIT-3] keeps them away from the child's reads.
 
 **What #1162 found.** As #1131 stated it, the second half of
 `MemberJoinObjects` could not be proved for a frozen object that a child
