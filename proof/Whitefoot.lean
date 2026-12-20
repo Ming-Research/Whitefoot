@@ -374,9 +374,11 @@ import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
+import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.RowEntries
+import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
