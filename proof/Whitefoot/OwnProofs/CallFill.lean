@@ -169,13 +169,12 @@ private theorem below {v : Owned} (get : s.get? q = some (.owned v)) (l : Path) 
 
 /-- A successful read gives the parents the value-based walk needs.
 The physical route itself can skip the parents of storage slots. -/
-private theorem walk_of_route {v : Owned}
-    (get : s.get? (q.below l) = some (.owned v))
-    (path : RowEdit.route tc s q t l = some e) : walk tc s q t l = some e := by
-  classical
-  cases l with
-  | nil => exact path
-  | cons i tail =>
+private theorem walk_of_route {v : Owned} : ∀ (l : Path) {q : Place} {t : Ty},
+    s.get? (q.below l) = some (.owned v) →
+    RowEdit.route tc s q t l = some e → walk tc s q t l = some e
+  | [], _, _, _, path => path
+  | i :: tail, q, t, get, path => by
+    classical
     obtain ⟨root, found, deep⟩ := rel_get?_owned (r := q.root) (path := q.path ++ i :: tail) get
     rw [ov_at?_append] at deep
     obtain ⟨parent, atParent, _⟩ := Option.bind_eq_some_iff.mp deep
@@ -189,7 +188,8 @@ private theorem walk_of_route {v : Owned}
       obtain ⟨child, decl, route⟩ := Option.bind_eq_some_iff.mp path
       rw [walk_field el]
       simp only [fieldType, read, decl, Option.bind_some]
-      exact walk_of_route (v := v) (by simpa [Place.below] using get) route
+      exact walk_of_route tail (q := q.below [i]) (t := child)
+        (by simpa [Place.below] using get) route
     | some child =>
       cases tail with
       | nil => simp [el] at path
@@ -200,9 +200,9 @@ private theorem walk_of_route {v : Owned}
           have here : Layout.slots = Layout.slots ∧ ∃ a, s.get? q = some (.owned a) :=
             ⟨rfl, parent, read⟩
           rw [walk_slot el, ite_eq_left here]
-          exact walk_of_route (v := v) (by simpa [Place.below] using get) path
+          exact walk_of_route rest (q := q.below [Layout.slots, j]) (t := child)
+            (by simpa [Place.below] using get) path
         · simp [el, hi] at path
-termination_by l.length
 
 /-- The update operand was present at its read, including in a marked
 take. Recover the frame's position test there, before erasing the value. -/
@@ -212,7 +212,7 @@ theorem typed_of_read [DecidableEq Ty] {v : Owned}
   obtain ⟨a, decl, path⟩ := Option.bind_eq_some_iff.mp addr
   have ty : typeUnder tc s a ⟨d.root, []⟩ d = some t := by
     rw [walk_root]
-    exact walk_of_route (v := v) get path
+    exact walk_of_route (v := v) d.path (q := ⟨d.root, []⟩) (t := a) get path
   obtain ⟨r, l⟩ := d
   cases r <;> first | rfl | simp only [typedAt, decl, ty, beq_self_eq_true]
 
