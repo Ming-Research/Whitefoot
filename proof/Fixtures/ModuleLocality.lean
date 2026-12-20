@@ -192,6 +192,15 @@ private def seesLoop (p : Program) : Bool :=
   !own.isEmpty && own == layoutCycleFaults fixtureParams l3Fixture p
     (Inventory.ofProgram fixtureParams l3Fixture p) p.nominals p.unitOrdinal x
 
+-- The build that does not select the library: the direct query of x
+-- reports the loop once, at Loop.next, on the input's explicit inventory,
+-- nominals and record order. The whole program has no report to compare
+-- with, since its unit omits x.
+#guard
+  let i := L3.ModuleInput.read (withLoop (bundle [])) x
+  (layoutCycleFaults fixtureParams l3Fixture i.program (i.inventory fixtureParams l3Fixture)
+      i.nominals i.order x).map (·.site) == [nextSite]
+
 -- TYPE-2 orders eligible fields by the bound unit's records. x's
 -- interface precedes its implementation record, against the offsets of
 -- Wrap.value and S.w on the cycle S → Wrap<S> → Option<S> → S. The input
@@ -441,5 +450,24 @@ private def expectedOwners : List String :=
           (fun (_, r) => r.rule == "TYPE-2") ==
         (tagged (chapter6Judgments fixtureParams l3Fixture) p rootMod).filter
           (fun (_, r) => r.rule == "TYPE-2")
+
+
+-- The summary and placement tables of the input's explicit inventory
+-- equal the whole program's at every key the input declares, the queried
+-- module's own among them.
+private def tablesAgree (p : Program) (m : ModId) : Bool :=
+  let own := (L3.ModuleInput.read p m).inventory fixtureParams l3Fixture
+  let whole := Inventory.ofProgram fixtureParams l3Fixture p
+  let tables := [copyFollow, dropFollow, eqFollow, constFollow].map fun P =>
+    (summaries P own, summaries P whole)
+  let places := (placeSummaries own, placeSummaries whole)
+  let ks := Kernel.keys own
+  ks.any (fun k => match k.1 with | .program n _ => n == m | _ => false) &&
+    ks.all fun k => tables.all (fun (s, t) => Table.get s k == Table.get t k) &&
+      PlaceTable.get places.1 k == PlaceTable.get places.2 k
+
+#guard tablesAgree (nestedLayout false) rootMod && tablesAgree (nestedLayout true) rootMod
+#guard tablesAgree (InputChecks.acrossRecords BundleSelection.direct) BundleSelection.x
+#guard tablesAgree (InputChecks.withLoop BundleSelection.direct) BundleSelection.x
 
 end Kernel.Modules.Fixtures

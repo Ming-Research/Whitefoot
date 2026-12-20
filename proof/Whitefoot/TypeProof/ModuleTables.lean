@@ -31,11 +31,21 @@ include h
 theorem rowOf_eq : rowOf a t = rowOf b t := by
   cases t with
   | named d ts cs => simp only [rowOf, h d ts cs rfl]
-  | int => rfl
-  | float => rfl
+  | int bits s =>
+    by_cases h8 : bits = 8
+    · subst h8; first | rfl | simp [rowOf]
+    by_cases h16 : bits = 16
+    · subst h16; first | rfl | simp [rowOf]
+    by_cases h32 : bits = 32
+    · subst h32; first | rfl | simp [rowOf]
+    first | simp [rowOf, h8, h16, h32] | (unfold rowOf; split <;> simp_all)
+  | float bits =>
+    by_cases h32 : bits = 32
+    · subst h32; first | rfl | simp [rowOf]
+    first | simp [rowOf, h32] | (unfold rowOf; split <;> simp_all)
   | unit => rfl
   | param => rfl
-  | run => rfl
+  | run paged => cases paged <;> first | rfl | simp [rowOf]
 
 theorem declOf_eq : a.declOf t = b.declOf t := by
   cases t with
@@ -132,7 +142,7 @@ theorem layoutFieldSteps_eq : layoutFieldSteps a t = layoutFieldSteps b t := by
   rw [rowOf_eq h]
   generalize (rowOf b t).layout = c
   cases c <;> cases t <;>
-    first | rfl | (simp only [declOf_eq h]) | (simp only [layoutStepTys_eq h])
+    first | rfl | simp only [declOf_eq h, layoutStepTys_eq h]
 
 /-- The four follows of the summary tables read a type through its head. -/
 theorem hitAt_eq (P : Follow) (hP : P ∈ [copyFollow, dropFollow, eqFollow, constFollow]) :
@@ -481,9 +491,9 @@ private theorem iterateRounds_iter {α : Type} [BEq α] (step : α → α) :
     intro s
     rw [iterateRounds]
     by_cases hs : (step s == s) = true
-    · rw [if_pos hs]
+    · rw [ite_eq_left hs]
       exact ⟨0, Nat.zero_le _, rfl⟩
-    · rw [if_neg hs]
+    · rw [ite_eq_right hs]
       obtain ⟨j, hj, e⟩ := ih (step s)
       exact ⟨j + 1, Nat.succ_le_succ hj, e.trans (iter_comm step s j)⟩
 
@@ -527,7 +537,7 @@ def value (P : Follow) (inv : Inventory) (S : Table) (k : DeclId × Cap) : Summa
 
 theorem get_round (P : Follow) (inv : Inventory) (S : Table) (k : DeclId × Cap) :
     Table.get (round P inv S) k = if k ∈ keys inv then value P inv S k else {} :=
-  get_rows {} (keys inv) (value P inv S) k
+  get_rows ({} : Summary) (keys inv) (value P inv S) k
 
 theorem get_init (inv : Inventory) (k : DeclId × Cap) : Table.get (initTable inv) k = {} :=
   (get_rows ({} : Summary) (keys inv) (fun _ => {}) k).trans (by split <;> rfl)
@@ -598,9 +608,9 @@ theorem rounds_agree (P : Follow) (hP : P ∈ [copyFollow, dropFollow, eqFollow,
       Table.get (round P b (iter (round P b) n (initTable b))) (i, c)
     rw [get_round, get_round]
     by_cases ka : (i, c) ∈ keys a
-    · rw [if_pos ka, if_pos ((h.keys_iff hi c).mp ka)]
+    · rw [ite_eq_left ka, ite_eq_left ((h.keys_iff hi c).mp ka)]
       exact value_eq h P hP ih hi c
-    · rw [if_neg ka, if_neg fun kb => ka ((h.keys_iff hi c).mpr kb)]
+    · rw [ite_eq_right ka, ite_eq_right fun kb => ka ((h.keys_iff hi c).mpr kb)]
 
 theorem summaries_agree (pa : FieldParams a) (pb : FieldParams b) (P : Follow)
     (hP : P ∈ [copyFollow, dropFollow, eqFollow, constFollow]) {i : DeclId} (hi : rel i) (c : Cap) :
@@ -633,7 +643,7 @@ def placeValue (inv : Inventory) (S : PlaceTable) (k : DeclId × Cap) : PlaceSum
 
 theorem get_placeRound (inv : Inventory) (S : PlaceTable) (k : DeclId × Cap) :
     PlaceTable.get (placeRound inv S) k = if k ∈ keys inv then placeValue inv S k else {} :=
-  get_rows {} (keys inv) (placeValue inv S) k
+  get_rows ({} : PlaceSum) (keys inv) (placeValue inv S) k
 
 theorem get_placeInit (inv : Inventory) (k : DeclId × Cap) :
     PlaceTable.get ((keys inv).map fun k => (k, ({} : PlaceSum))) k = {} :=
@@ -712,9 +722,9 @@ theorem placeRounds_agree : ∀ n i c, rel i →
       PlaceTable.get (placeRound b (iter (placeRound b) n _)) (i, c)
     rw [get_placeRound, get_placeRound]
     by_cases ka : (i, c) ∈ keys a
-    · rw [if_pos ka, if_pos ((h.keys_iff hi c).mp ka)]
+    · rw [ite_eq_left ka, ite_eq_left ((h.keys_iff hi c).mp ka)]
       exact placeValue_eq h ih hi c
-    · rw [if_neg ka, if_neg fun kb => ka ((h.keys_iff hi c).mpr kb)]
+    · rw [ite_eq_right ka, ite_eq_right fun kb => ka ((h.keys_iff hi c).mpr kb)]
 
 theorem places_agree (pa : FieldParams a) (pb : FieldParams b) {i : DeclId} (hi : rel i) (c : Cap) :
     PlaceTable.get (placeSummaries a) (i, c) = PlaceTable.get (placeSummaries b) (i, c) := by
@@ -754,7 +764,7 @@ theorem starts_known {inv : Inventory} {ds : List (Modules.ModId × Modules.File
   change (if m == n then (inv.find? (.program n d.name)).map (ownInstance (.program n d.name))
     else none) = some t at e
   by_cases same : (m == n) = true
-  · rw [if_pos same] at e
+  · rw [ite_eq_left same] at e
     have hn : m = n := Modules.modId_eq_of_beq same
     subst hn
     cases found : inv.find? (.program m d.name) with
@@ -765,7 +775,7 @@ theorem starts_known {inv : Inventory} {ds : List (Modules.ModId × Modules.File
       refine known_named.mpr ⟨own d.name, fun u hu => ?_⟩
       obtain ⟨j, _, rfl⟩ := List.mem_map.mp hu
       exact known_param j
-  · rw [if_neg same] at e
+  · rw [ite_eq_right same] at e
     cases e
 
 /-- What the module's input gives the agreement above: `key p m` is closed
