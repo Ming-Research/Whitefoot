@@ -373,6 +373,7 @@ import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.RowEntries
 import Whitefoot.OwnProofs.SlotFilled
+import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
