@@ -1989,16 +1989,46 @@ private def groupHead : Program :=
 #guard !(slotsOf fixtureParams l3Fixture groupHead "Holder").isEmpty
 #guard !VerdictInputs.judgedClean groupHead
 
-#eval show IO Unit from do
-  let rs := (VerdictInputs.reports fixtureParams l3Fixture groupHead).getD []
-  throw (IO.userError (toString (rs.map fun (stage, r) => (reprStr stage, r.rule, r.payload))))
+#guard VerdictInputs.reports fixtureParams l3Fixture groupHead ==
+  some [(.resolution, { rule := "TYPE-5", site := cat 20 30,
+    payload := ["condition 1", "G", "type name", "generic type", "nominal type", "interface"] })]
 
--- The head of the field is an application of the root, though its
--- derivation (`Expands.group`) holds none of its items.
-example : ConstApplication
-    (Kernel.NameScope.of fixtureParams l3Fixture groupHead Kernel.bundleModule constructedFile groupDecl)
-    0 0 none (cat 20 30) .typeName (here "G") [[.const { left := .name "m" }]] :=
-  ⟨_, [], [.const { left := .name "m" }], [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
+/-! The same interface application at the head of the other roots a
+declaration writes outside a binding. -/
+
+private def gIface := ifaceView "G" [] (cat 6 9) [{ name := "n", kind := "const", ty := tyP "u64" }]
+private def intro : Generic := { name := "G", kind := "interface", group := some (here "G"), binders := ["m"] }
+private def gm : TyW := tyN "G" [[.const { left := .name "m" }]]
+private def unitResult : List Param := [{ name := "r", ty := tyP "unit" }]
+private def unitBody : List StmtW := [stmt (.ret [.atom (lit "unit" "" (cat 32 36))]) (cat 31 37)]
+
+private def withFn (header : Sig) (stmts : List StmtW := unitBody) : Program :=
+  let fn := fnView "f" header stmts (cat 20 30)
+  constructed [.decl gIface, .decl { fn with generic := true }, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+private def rootProbes : List (String × Program) :=
+  [("parameter", withFn { generics := [intro], params := [{ name := "x", ty := gm }], results := unitResult,
+      row := [.lit "pure"] }),
+   ("result", withFn { generics := [intro], results := [{ name := "r", ty := gm }], row := [.lit "pure"] }),
+   ("const formal", withFn { generics := [intro, { name := "k", kind := "const", ty := gm }],
+      results := unitResult, row := [.lit "pure"] }),
+   ("fn formal", withFn { generics := [intro, { name := "cb", kind := "fn",
+      fnSig := some { params := [{ name := "x", ty := gm }], results := unitResult } }],
+      results := unitResult, row := [.lit "pure"] }),
+   ("member", constructed [.decl gIface,
+      .decl { (ifaceView "H" [{ name := "run", sig := { params := [{ name := "x", ty := gm }], results := unitResult },
+               site := cat 12 18 }] (cat 10 19) [intro]) with generic := true },
+      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]),
+   ("construction", withFn { generics := [intro], results := unitResult, row := [.lit "pure"] }
+      ([stmt (.letE "v" (.call { callW (here "G") (cat 40 48) [] with bare := [[.const { left := .name "m" }]] }))
+         (cat 39 49)] ++ unitBody))]
+
+#eval show IO Unit from do
+  let shown := rootProbes.map fun (name, p) =>
+    (name, VerdictInputs.sourceRecords p,
+      ((VerdictInputs.reports fixtureParams l3Fixture p).getD []).map fun (stage, r) =>
+        (reprStr stage, r.rule, reprStr r.site, r.payload))
+  throw (IO.userError (toString shown))
 
 /-- `fn f<T, const k: u64>() -> r: unit pure` called as `f::<Run<u8>, 3>()`,
 or `struct Wrap<T, const k: u64> { v: u8 }` constructed as
