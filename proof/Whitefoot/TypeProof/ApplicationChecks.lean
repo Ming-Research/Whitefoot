@@ -29,6 +29,10 @@ theorem applicationReportChecks_of (subst : ArgumentSubstitution) (encoding : Ar
   · intro s a id xs sel ks use expected wrong
     exact origins encoding subst record use expected wrong
 
+/-- Both laws are proved, so the reports hold of every program. -/
+theorem applicationReportChecks : ApplicationReportChecks :=
+  applicationReportChecks_of argumentSubstitution argumentEncoding
+
 -- The remaining checks can use the two laws already supplied to the composition.
 example (cycles : BindingCycleChecks) (expand : ArgumentExpansionExists)
     (kinds : ArgumentKindsAndScope) (numbering : ArgumentNumbering) (sources : ParameterOrigins)
@@ -40,7 +44,7 @@ example (cycles : BindingCycleChecks) (expand : ArgumentExpansionExists)
 -- With the proved laws and the expansion witnesses, only the cycle and
 -- kind checks stay open for ExpandedArguments.
 example (cycles : BindingCycleChecks) (kinds : ArgumentKindsAndScope) : ExpandedArguments :=
-  let reports := applicationReportChecks_of argumentSubstitution argumentEncoding
+  let reports := applicationReportChecks
   expandedArguments_of cycles reports (argumentExpansionExists_of cycles reports) kinds
     argumentNumbering parameterOrigins argumentSubstitution instantiationArity argumentEncoding
 
