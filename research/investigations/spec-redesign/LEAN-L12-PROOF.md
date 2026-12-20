@@ -873,13 +873,18 @@ unchanged. It uses the single-part update lemmas in
 `OpProof/WindowFacts.lean`.
 
 In `ConcurrencyProof/MemberPlaceFrame.lean`, `put_shape` also preserves the
-full lookup on a separate branch. Separation passes to every descendant
-by `ov_apart_of_covers`. This gives both parts of `PlaceAgrees` without
-assuming `FrameWrites`.
+full lookup on a separate branch. Since #1160, `put_held` and
+`put_observe` keep the heap bit and tag as well, so a write keeps
+`Store.observe` at every path it does not cover. Equal observations at
+every path under a place give `PlaceAgrees` there (`observe_agrees`),
+without assuming `FrameWrites`.
 
 `Progress` follows the trace suffix from the start of one step. Each
-store update preserves agreement away from the writes and consumptions
-in that suffix for roots live at both ends. Within a step the activation
+store update keeps the observation of every path that no write or
+consumption in that suffix covers, for roots live at both ends. A place
+outside the footprint has no such write at or below it, since a write
+covering a path under it would overlap it (`ov_apart_of_covers`), so
+`Progress.finish` gives its agreement. Within a step the activation
 and child counters only grow. Each binding that a call, a tail transfer,
 a start or a member begins is therefore outside the set live on entry,
 even after an earlier drop in the same step. A return, a join or an owed
@@ -2266,8 +2271,23 @@ created and left alive included, selected or not. #1163 takes both
 input conclusions. `memberJoinOrder_of` in `JoinOrder.lean` proves that
 the six give `MemberJoinOrder`, and `Fixtures/JoinOrderParts.lean` uses
 it through `memberJoinTransfers_of`. The fixture's `atOneJoin` supplies
-`memberJoinStart` directly. The other five parts and `MemberJoinOrder`
-remain open.
+`memberJoinStart` and `memberJoinPaths` directly. The other four parts
+and `MemberJoinOrder` remain open.
+
+**Each step and each path (#1160).** `JoinPaths.lean` proves
+`MemberJoinPaths` from two results of `MemberPlaceFrame.lean`.
+`observe_agrees` rebuilds a lookup from the observations below it, by
+mutual induction over a value and its parts (`owned_of_shapes`,
+`parts_of_shapes`); a root holding a reference or no value is compared
+whole. `Progress.observes` is a finish of the walk over every kind of
+step. Its relation now keeps observations wherever no write covers the
+path, so one walk gives both this and the footprint agreement of #1118.
+Every store edit of a step names its place in an access event: a row's
+redirected access, a lifecycle write, a creation's root, a release, a
+close and an end of life's consume and write. Binding and dropping
+activations change membership, which the statement's premise excludes.
+A machine one strand reaches alone keeps the walk's invariant
+(`JoinPaths.solo_valid`).
 
 **Launch through readiness (#1159).** `JoinStart.lean` uses the birth
 of the supplied pause. The argument protecting a pending target from
