@@ -444,6 +444,9 @@ import Whitefoot.Declarations
 import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Generics
+import Whitefoot.TypeLayers
+import Whitefoot.LayoutSearch
+import Whitefoot.LayoutReports
 import Whitefoot.Chapter6
 import Whitefoot.ModuleInputs
 import Whitefoot.TypeProof.Domains
@@ -531,6 +534,7 @@ import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
+import Whitefoot.TypeProof.Cycles
 import Whitefoot.TypeProof.BoundaryConsts
 
 /-!

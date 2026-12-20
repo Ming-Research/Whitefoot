@@ -979,10 +979,6 @@ def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
     | _ => []
   nominal ++ calls
 
-/-- Whether a type argument is closed: no type parameter of the caller
-occurs in it at any depth. -/
-def Ty.closed (t : Ty) : Bool := t.paramsIn.isEmpty
-
 -- spec FN-6 d6536124b7de98df
 -- spec FN-6 1a4b61b2ae3d5769
 -- spec FN-6 1b046819f7be569b
@@ -1014,32 +1010,28 @@ def EdgeArg.text : EdgeArg → String
   | .c a => a.text
   | .fn q _ _ => s!"fn {q.text}"
 
-/-- The templates a template reaches through edges within `fuel` steps. -/
-def reachNodes (edges : InstNode → List Edge) : Nat → List InstNode → List InstNode
-  | 0, seen => seen
-  | fuel + 1, seen =>
-    let new := (seen.flatMap fun n => (edges n).map (·.dst)).filter (!seen.contains ·)
-    if new.isEmpty then seen else reachNodes edges fuel (seen ++ new)
-
 -- spec FN-6 2b19aadefcab17d0
 -- spec FN-6 549124de5248f861
 -- spec FN-6 0888c86fc6517fec
 -- spec FN-6 52b576ad75051afe
 -- spec FN-6 22b538a12d51fbbc
 -- spec FN-6 9467d5c464795320
-/-- FN-6 over a program's templates: within every recursive component, each
-argument an edge supplies is admitted at its position, so no recursion
-forms ever more instances; another is rejected at the call or the type that
-supplies it, payload the cycle and the changed argument. -/
-def fn6Faults (nodes : List (InstNode × List Edge)) : List Staged :=
-  let edges (n : InstNode) : List Edge := ((nodes.lookup n)).getD []
-  let fuel := nodes.length + 1
-  nodes.flatMap fun (n, es) =>
+/-- FN-6 checks each edge with a return path whose source `owned` keeps;
+the whole graph supplies the paths back. Start the breadth-first
+walk at this edge's destination so its witness includes the offending
+edge. A shortest return visits each template at most once. Prepending
+the source closes the cycle, including for a self-edge. -/
+def fn6Faults (owned : InstNode → Bool) (nodes : List (InstNode × List Edge)) : List Staged :=
+  let deps (n : InstNode) := ((nodes.lookup n).getD []).map (·.dst)
+  (nodes.filter fun x => owned x.1).flatMap fun (n, es) =>
     es.flatMap fun e =>
-      if (reachNodes edges fuel [e.dst]).contains n then
+      match bindingCycle deps n (nodes.length + 1) [[e.dst]] [e.dst] with
+      | none => []
+      | some path =>
+        let cycle := (n :: path).map DeclRef.text
         e.positioned.filterMap fun (k, a) =>
           if a.admitted k then none
-          else some (Modules.Stage.semantic, plainRej "FN-6" e.site [n.text, e.dst.text, a.text])
-      else []
+          else some (Modules.Stage.semantic,
+            { plainRej "FN-6" e.site (cycle ++ [a.text]) with repair := some (reprStr Repair.given) })
 
 end Kernel
