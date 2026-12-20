@@ -69,7 +69,7 @@ example {sc : NameScope} {pt : Point} {s : Site} {q : Path} {found : Found}
     | prelude name dom =>
       by_cases run : name = "Run"
       · subst name; intro eq; cases eq
-      · simp [namedTy, run]
+      · simp [namedTy]
 
 private def nested (first : TyW) : TyW :=
   let swap := fun t => WTok.fnArg (here "swap") 1 :: t

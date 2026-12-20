@@ -45,10 +45,10 @@ theorem Tracked.name_referent {k : Nat} {rest : TyW} {xs : List Argument}
 theorem Tracked.referent {xs : List Argument} (tr : Tracked sc pt s [w] xs)
     (full : arguments 1 w = true) : Referent sc pt s w := by
   cases w with
-  | nil => contradiction
+  | nil => simp [arguments] at full
   | cons tok rest =>
     cases tok with
-    | run => contradiction
+    | run => simp [arguments] at full
     | name => exact tr.name_referent
     | fnArg q n a => exact ⟨xs, tr, fun _ ok => (elabTy_fnArg_ne_ok sc pt s q n a rest _ ok).elim⟩
     | const c =>

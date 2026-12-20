@@ -64,7 +64,8 @@ theorem no_run (clean : Clean sc)
   obtain ⟨left, p, n, ts, right, b, t, inside, ok⟩ := path.position
   have pos : (0 + (pre ++ left).length == 0) = false := by
     apply Bool.eq_false_iff.mpr
-    rw [beq_iff_eq, List.length_append]
+    intro zero
+    rw [beq_iff_eq, List.length_append] at zero
     have : pre.length ≠ 0 := fun h => ne (List.length_eq_zero_iff.mp h)
     omega
   obtain ⟨site, absent⟩ := names clean g mem (pre ++ left) p n (ts ++ (right ++ after))
