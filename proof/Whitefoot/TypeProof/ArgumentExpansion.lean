@@ -171,6 +171,24 @@ theorem replay {ws : List TyW} {fuel : Nat} (each : ∀ w ∈ ws, arguments 1 w 
         simp only [List.length_cons, List.flatten_cons, List.cons_append, List.append_assoc,
           take_cons, first, later]
 
+/-- The two lists of a function token occupy disjoint complete
+prefixes, including when another sibling follows the token. -/
+theorem callable {qualifier items : List TyW}
+    (each : ∀ w ∈ qualifier ++ items, arguments 1 w = true) (tail : TyW) :
+    fnArgumentItems items.length qualifier.length ((qualifier ++ items).flatten ++ tail) =
+      some (qualifier, items, tail) := by
+  have read : takeItems (((qualifier ++ items).flatten ++ tail).length + 1)
+      (qualifier.length + items.length) ((qualifier ++ items).flatten ++ tail) =
+      some (qualifier ++ items, tail) := by
+    simpa only [List.length_append] using
+      replay (fuel := ((qualifier ++ items).flatten ++ tail).length + 1)
+        each (by rw [List.length_append]; omega) tail
+  unfold fnArgumentItems
+  rw [read]
+  change some ((qualifier ++ items).take qualifier.length,
+    (qualifier ++ items).drop qualifier.length, tail) = _
+  rw [List.take_left, List.drop_left]
+
 /-- In a checked source record, an entry's qualifier and trailing list
 survive the flattening in entryItem. This also covers entries reached
 through a binding in another module, using the declaring record's shape. -/
@@ -182,18 +200,7 @@ theorem entry {d : Modules.DeclView} {e : Modules.BindEntry}
   obtain ⟨_, _, _, _, _, _, _, entries, _, _⟩ := shape
   have ok := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp entries e mem)).2
   have each : ∀ w ∈ e.qualifier ++ e.targs, arguments 1 w = true := List.all_eq_true.mp ok
-  have read : takeItems (((e.qualifier ++ e.targs).flatten ++ tail).length + 1)
-      (e.qualifier.length + e.targs.length) ((e.qualifier ++ e.targs).flatten ++ tail) =
-      some (e.qualifier ++ e.targs, tail) := by
-    simpa only [List.length_append] using
-      replay (fuel := ((e.qualifier ++ e.targs).flatten ++ tail).length + 1)
-        each (by rw [List.length_append]; omega) tail
-  change fnArgumentItems _ _ ((e.qualifier ++ e.targs).flatten ++ tail) = _
-  unfold fnArgumentItems
-  rw [read]
-  change some ((e.qualifier ++ e.targs).take e.qualifier.length,
-    (e.qualifier ++ e.targs).drop e.qualifier.length, tail) = _
-  rw [List.take_left, List.drop_left]
+  exact callable each tail
 
 end Prefix
 
