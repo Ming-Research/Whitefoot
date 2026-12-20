@@ -126,7 +126,8 @@ private theorem application_root {d : DeclView} {x : ConstRoot} (h : x ∈ d.app
   simp only [Modules.DeclView.constRoots, List.mem_append, h, or_true, true_or]
 
 private theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.entries) :
-    appRoot none e.site (WTok.fnArg e.fn) e.targs ∈ d.constRoots := by
+    appRoot none e.site (fun _ => WTok.fnArg e.fn e.targs.length e.qualifier.length)
+      (e.qualifier ++ e.targs) ∈ d.constRoots := by
   apply application_root
   simp only [Modules.DeclView.applicationRoots, List.mem_append]
   exact .inr (List.mem_map.mpr ⟨e, he, rfl⟩)
@@ -144,7 +145,7 @@ private theorem call_item {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, 
     refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))
     apply List.mem_append_right
     simp [nonempty bare]
-  · apply argument_root (WTok.fnArg c.callee) targs
+  · apply argument_root (fun n => WTok.fnArg c.callee n) targs
     apply application_root
     simp only [Modules.DeclView.applicationRoots, List.mem_append]
     refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), h, ?_⟩)))
@@ -200,8 +201,8 @@ private theorem signature_root {d : DeclView} {s : Site} {sig : Modules.FnSigW} 
   · exact List.mem_map.mpr ⟨(s, p, true), includeSig _ (List.mem_append_right _
       (List.mem_map.mpr ⟨p, result, rfl⟩)), rfl⟩
 
-private theorem raw_item {d : DeclView} {x : ConstRoot} (h : x ∈ rawItems d) : Rooted d x := by
-  simp only [rawItems, List.mem_append] at h
+private theorem expansion_item {d : DeclView} {x : ConstRoot} (h : x ∈ expansionItems d) : Rooted d x := by
+  simp only [expansionItems, nonInitializerItems, List.mem_append] at h
   rcases h with ((((types | formal) | member) | entry) | binding) | init
   · exact written_type types
   · obtain ⟨w, hw, rfl⟩ := List.mem_map.mp formal
@@ -229,16 +230,31 @@ private theorem raw_item {d : DeclView} {x : ConstRoot} (h : x ∈ rawItems d) :
       have hdr : appRoot none d.site (WTok.name q) args ∈ d.constHeader := by
         simp [Modules.DeclView.constHeader, Modules.DeclView.constHeaderPrefix, hb]
       simp only [Modules.DeclView.constRoots, List.mem_append, hdr, true_or]
-  · obtain ⟨c, hc, rfl⟩ := List.mem_map.mp init
-    apply whole
+  · obtain ⟨c, hc, mem⟩ := List.mem_flatMap.mp init
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp mem
+    apply argument_root (WTok.name c.callee) hw
     apply application_root
     simp only [Modules.DeclView.applicationRoots, List.mem_append]
     exact .inl (.inl (.inl (List.mem_map.mpr ⟨c, hc, rfl⟩)))
 
+/-- Splitting initializer actuals leaves every original const token
+covered, even in a stream with no successful expansion. -/
+theorem raw_const_root {d : DeclView} {pt : Point} {w : TyW} {s : Site}
+    (h : (pt, w, s) ∈ rawItems d) : Rooted d (pt, w, s) := by
+  rcases List.mem_append.mp h with other | init
+  · exact expansion_item (List.mem_append.mpr (.inl other))
+  obtain ⟨c, hc, eq⟩ := List.mem_map.mp init
+  cases eq
+  intro k hk
+  obtain ⟨a, ha, hka⟩ := List.mem_flatten.mp ((List.mem_cons.mp hk).resolve_left (by intro e; cases e))
+  have item : (none, a, c.site) ∈ expansionItems d :=
+    List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨c, hc, List.mem_map.mpr ⟨a, ha, rfl⟩⟩))
+  exact expansion_item item k hka
+
 private theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
     (hw : WrittenItem sc pt s w) : Rooted sc.d (pt, w, s) := by
   rcases hw with raw | ⟨rfl, e, he, rfl, rfl⟩
-  · exact raw_item raw
+  · exact expansion_item raw
   · exact whole (entry_root he)
 
 /-! ## Semantic diagnostics at an existing slot -/
@@ -540,14 +556,17 @@ theorem constApplication_of_mem {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)
   obtain ⟨hr, hh⟩ := (head_block sc pt s root pre.length t rest).2 a here
   rw [hr, hh]
   cases t with
-  | fnArg q k =>
-    cases take : takeItems (rest.length + 1) k rest with
-    | none => simp [slotsAt, take] at here
-    | some pair =>
-      obtain ⟨items, tail⟩ := pair
-      obtain rfl := taken_count take
-      exact ⟨pt, s, .callable, q, items, _, pre, rest, tail, indexed_iff.mp listed,
-        rfl, take, .inl ⟨rfl, rfl⟩⟩
+  | fnArg q k a =>
+    cases a with
+    | succ => simp [slotsAt] at here
+    | zero =>
+      cases take : takeItems (rest.length + 1) k rest with
+      | none => simp [slotsAt, take] at here
+      | some pair =>
+        obtain ⟨items, tail⟩ := pair
+        obtain rfl := taken_count take
+        exact ⟨pt, s, .callable, q, items, _, pre, rest, tail, indexed_iff.mp listed,
+          rfl, take, .inl ⟨rfl, rfl⟩⟩
   | name q k =>
     cases take : takeItems (rest.length + 1) k rest with
     | none => simp [slotsAt, take] at here
@@ -838,9 +857,11 @@ private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
   | nominal sc pt s q n rest _ _ _ _ _ plain take read _ ih =>
     rw [group_site] at plain
     exact .nominal _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans plain) take (read_at read t) ih
-  | formal _ _ _ _ _ found => exact .formal _ _ _ _ _ found
-  | function _ _ _ _ _ _ _ _ _ missing found take _ ih =>
-    exact .function _ _ _ _ _ _ _ _ _ missing found take ih
+  | formal _ _ _ _ _ _ _ _ take found => exact .formal _ _ _ _ _ _ _ _ take found
+  | function _ _ _ _ _ _ _ _ _ _ found ref valid take _ ih =>
+    exact .function _ _ _ _ _ _ _ _ _ _ found ref valid take ih
+  | boundMember _ _ _ _ _ _ _ _ _ _ found src _ selected kind ih =>
+    exact .boundMember _ _ _ _ _ _ _ _ _ _ found src ih selected kind
   | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds members entries _ _ =>
     rw [group_site] at group
     exact .binding _ _ _ _ _ _ _ _ _ _ _ _ ((group_site _ _ _ _).trans group)
@@ -924,6 +945,11 @@ private theorem single_of (e : Expands sc pt s items xs) :
     rintro _ ⟨⟩
     exact .other (by intro _ _ _ h; cases h)
       (by intro _ h; cases h) (by intro _ h; cases h)
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ _ kind _ =>
+    rintro _ ⟨⟩
+    refine .other (by intro _ _ _ h; cases h) (by intro _ h; cases h) ?_
+    rintro c rfl
+    cases kind
   | binding _ _ _ _ _ _ _ _ _ _ _ _ group scope target dst nested kinds _ entries _ _ =>
     rintro _ ⟨⟩
     rw [group_site] at group
