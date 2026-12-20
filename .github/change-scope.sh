@@ -78,6 +78,7 @@ README.zh-CN.md                           read        read        corpus
 .github/workflows/sanitizers.yml          read        -
 .github/workflows/io-hosts.yml            -           read
 .github/gate-scope.sh                     read        read
+.github/gate-matrix.sh                    read        read
 .github/change-scope.sh                   read        read
 .github/lot-check.py                      read        read
 .github/lot_manifest.py                   read        read
