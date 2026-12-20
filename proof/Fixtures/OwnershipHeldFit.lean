@@ -52,9 +52,9 @@ private def casesAtBegin : List Lowered :=
 #eval expectEq "state over field, realization excludes only the second begin" (casesAtBegin.map fun L =>
     (walk L ({} : Env).unordered (realizedTest L) (fun _ _ => ()) (fun _ _ => true) 8 () (Machine.start L),
       (checkRun L).of "realizes"))
-  [(false, ["function 1 node 0: atomic sources", "function 1 node 0: creation type"]),
-   (false, ["function 1 node 0: atomic sources", "function 1 node 0: creation type"]),
-   (false, ["function 1 node 0: atomic sources"])]
+  (let found := "function 1 node 0: atomic sources"
+   let typed := "function 1 node 0: creation type"
+   [(false, [found, typed]), (false, [found, typed]), (false, [found])])
 
 /-- There is just one hole, the parameter's entry target. Check the input
 target map and the other row obligations beside `finalFit`. -/
@@ -120,42 +120,9 @@ def stateOverSlot : Lowered :=
 
 namespace CompareOrigins
 
-/-- The caller passes the whole object state. The second handle either
-agrees on its type or gives it a ring type. -/
-def shadowStateType (mismatch : Bool) : Lowered :=
-  let handle := if mismatch then "Shared<Ring<Shared>>" else "Shared"
-  let state := if mismatch then "Ring<Shared>" else "u64"
-  { prog := [{
-      locals := [("h", "Shared", .own), ("v", "u64", .ref)],
-      nodes := [
-        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
-        nd [.atomicEnd "v"] [4],
-        nd [.scopeExit [["v"]]] [5],
-        nd [.scopeExit [["h"]]] [6],
-        nd [retStatus 0] []] },
-    { params := [("cell", handle, .own), ("p", "u64", .ref)],
-      locals := [("w", state, .ref)],
-      row := [rowReads "p"],
-      nodes := [
-        nd [.atomicBegin "w" (B "cell") []] [1],
-        nd [.atomicEnd "w"] [2],
-        nd [.scopeExit [["w"]]] [3],
-        nd [.scopeExit [["cell", "p"]]] [4],
-        nd [retUnit] []] }] }
-
-/-- The same caller passes the state to a helper that reads it directly. -/
-def readPassedState : Lowered :=
-  let l := shadowStateType false
-  let helper : Body T := {
-    params := [("cell", "Shared", .own), ("p", "u64", .ref)],
-    row := [rowReads "p"],
-    nodes := [
-      nd [.read (via "p")] [1],
-      nd [.scopeExit [["cell", "p"]]] [2],
-      nd [retUnit] []] }
-  { l with prog := l.prog.set 1 helper }
+-- `shadowStateType` and `readPassedState` are those of
+-- `Fixtures.OwnershipCounterexamples`: the caller passes the whole object
+-- state, and the second handle agrees on its type or gives it a ring type.
 
 /-- Begin on the same handle, stored at its own type or at the handle
 type of a ring. Both handles have the same representation. -/
@@ -215,7 +182,8 @@ private def conflicts (l : Lowered) : List Pt :=
     let ([], .run) := (st.pending, st.mode) | none
     let (c, a, node) ← nodeAt? cells l.prog l.pr f.point.1 f.point.2
     let .ok s _ _ := execRow st.reach (l.rowAt f.point f.act) m.store [] | none
-    guard (!atomicSources c m.store s f.act a node)
+    guard (!atomicSources c m.store s f.act a node
+      (callersOutsideState (nodeAt? cells l.prog l.pr) some (st.frames.drop 1) m.store))
     return f.point
 
 private def nested : List Lowered :=
@@ -261,7 +229,7 @@ private def readAtBoundary : Option (List Bool) := do
   let row := evsRow l c c.body 1 f.act read [] [] 0 a read.evs
   let .ok _ evs ctl := execRow st.reach row m.store [] | none
   let check := fun entry after =>
-    stepRealizesAt (some (c, a, read)) (valOf [] f.act) l.prog some 1 entry f.act
+    stepRealizesAt (some (c, a, read)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 1 entry f.act
       (fun _ => some entry) st.frames (.ok after evs ctl)
   return [check m.store m.store, check s m.store, check m.store s, check s s]
 
@@ -296,7 +264,7 @@ private def isolate : Option (List Bool) := do
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let read := nd [.read (via "p")] [1]
   let localRead := nd [.read ⟨.state "w", []⟩] [1]
-  let both := fun entry after => atomicSources c entry after f.act a read
+  let both := fun entry after => atomicSources c entry after f.act a read true
   let incoming := Root.binding f.act (entryName "p")
   let here := Root.binding f.act "w"
   let q : Place := ⟨.state o, []⟩
@@ -309,11 +277,11 @@ private def isolate : Option (List Bool) := do
   return [
     both s m.store, both m.store s, both s s, both e (s.setRoot incoming none),
     both u u, both v v, both m.store (s.setRoot here (some (.ref (q.below [0])))),
-    atomicSources noRow s s f.act a read,
-    atomicSources c m.store m.store f.act a localRead,
-    atomicSources noRow m.store s f.act a node,
-    atomicSources c m.store m.store f.act noHolders node,
-    atomicSources noRow m.store s f.act noHolders node,
+    atomicSources noRow s s f.act a read true,
+    atomicSources c m.store m.store f.act a localRead true,
+    atomicSources noRow m.store s f.act a node true,
+    atomicSources c m.store m.store f.act noHolders node true,
+    atomicSources noRow m.store s f.act noHolders node true,
     both (m.store.setRoot incoming none) s]
 
 #eval expectEq "independent clauses, input selection, object and activation"
@@ -344,7 +312,7 @@ private def rangeOrigins : List Bool :=
   let bind := fun (s : Store) (x : String) (q : Place) =>
     s.setRoot (.binding act x) (some (.ref q))
   let check := fun (s : Store) (res : RowResult Pt) =>
-    stepRealizesAt (some (c, {}, node)) (valOf [] act) [body] some 0 s act (fun _ => some s) [] res
+    stepRealizesAt (some (c, {}, node)) (fun _ _ => none) (valOf [] act) [body] some 0 s act (fun _ => some s) [] res
   let finish := fun (s : Store) => RowResult.ok s [] (.goto (0, 1))
   let after := bind empty "x" other
   [check saved (finish after),
@@ -357,23 +325,27 @@ private def rangeOrigins : List Bool :=
   rangeOrigins [true, false, false, false, true]
 
 /-- At a begin with no row entries, only valid holders matter. Keep an
-invalid holder first and vary the validity of a second, empty range. -/
+invalid holder first and vary the validity of a second, empty range.
+The first two take the frames below to hold no state. The whole relation
+reads them, and the caller's open statement refuses this begin. -/
 private def holderOrigins : Option (List Bool) := do
   let l := stateOverField 0 true
   let (m, f, res) ← stepAt l (1, 0)
-  let .ok _ _ (.atomicBegin o ..) := res | none
+  let .ok s _ (.atomicBegin o ..) := res | none
   let (st, _) ← rootFrame m
   let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
   let ctx := { c with body := { c.body with row := [] } }
   let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨.state o, []⟩ []))
+  let input := fun (invalid : Option String) =>
+    { a with holders := [⟨"p", [], some "ended"⟩, ⟨"r", [], invalid⟩] }
   let check := fun (invalid : Option String) =>
-    let holders : List (Holder T) := [⟨"p", [], some "ended"⟩, ⟨"r", [], invalid⟩]
-    stepRealizesAt (some (ctx, { a with holders }, node)) (valOf [] f.act) l.prog some 1
-      entry f.act (rowStoreBefore l m st f) st.frames res
-  return [check (some "ended"), check none]
+    atomicSources ctx entry s f.act (input invalid) node true
+  return [check (some "ended"), check none,
+    stepRealizesAt (some (ctx, input (some "ended"), node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act)
+      l.prog some 1 entry f.act (rowStoreBefore l m st f) st.frames res]
 
 #eval expectEq "invalid state holder followed by an invalid or valid empty state range"
-  holderOrigins (some [true, false])
+  holderOrigins (some [true, false, false])
 
 end CompareOrigins
 
@@ -406,5 +378,110 @@ example (occupied : RowOuterEntryOccupied) (ext : outsideAct d.f.act q = true)
   all_goals simp [entries, strict]
 
 end
+
+/-! ## A second begin below a frame that holds the state (#1517)
+
+The same nesting as `shadowStateType`, with the reference into the state
+held by a frame that waits below the one that begins: a helper's entry,
+or the first statement's own binding. The draft excludes the second
+begin: an atomic statement counts as a waiting call, and the first
+statement's block reaches it [SHARE-2, WAIT-1]. A statement that has
+ended before the call is no such nesting. -/
+
+/-- Function 0 begins on `h` and passes its state to function 1, which
+reads it and passes the handle on to function 2. Function 2 begins on
+the same object with the declaration `mismatch` selects. -/
+def deeperShadow (mismatch : Bool) : Lowered :=
+  let handle := if mismatch then "Shared<Ring<Shared>>" else "Shared"
+  let state := if mismatch then "Ring<Shared>" else "u64"
+  { prog := [
+    { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("cell", handle, .own), ("p", "u64", .ref)],
+      row := [rowReads "p"],
+      nodes := [
+        nd [.read (via "p")] [1],
+        nd [.call 2 [.own (mv (B "cell"))] [] none false] [2],
+        nd [.scopeExit [["cell", "p"]]] [3],
+        nd [retUnit] []] },
+    { params := [("cell", handle, .own)],
+      locals := [("w", state, .ref)],
+      nodes := [
+        nd [.atomicBegin "w" (B "cell") []] [1],
+        nd [.atomicEnd "w"] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [.scopeExit [["cell"]]] [4],
+        nd [retUnit] []] }] }
+
+/-- The frame that holds the statement passes only the handle, straight
+to the function that begins again. Its own statement binding is the
+reference into the state. -/
+def handleOnlyShadow (mismatch : Bool) : Lowered :=
+  let l := deeperShadow mismatch
+  let caller := l.prog.getD 0 {}
+  let caller := { caller with nodes := caller.nodes.set 2 (nd [.call 2 [.own (mv (B "h"))] [] none false] [3]) }
+  { l with prog := l.prog.set 0 caller }
+
+/-- At function 2's begin: the type of what binding `x` of the frame at
+`k` on the stack selects before and after the row, whether that is the
+begun object's whole state, and the realization findings up to that step. -/
+private def waitingAtBegin (l : Lowered) (k : Nat) (x : String) :
+    Option (Option T × Option T × Bool × List String) := do
+  let (m, _, .ok s _ (.atomicBegin o _ _)) ← stepAt l (2, 0) | none
+  let (st, _) ← rootFrame m
+  let waiting ← st.frames[k]?
+  let .ref p ← m.store.root? (.binding waiting.act x) | none
+  return (frameTypes l st.frames m.store p.root, frameTypes l st.frames s p.root,
+    p == ⟨.state o, []⟩, (checkRunUntil l (· == (2, 0))).of "realizes")
+
+#eval expectEq "second begin below a held state, program premises"
+  ([deeperShadow false, deeperShadow true, handleOnlyShadow false, handleOnlyShadow true].map fun l =>
+    (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l, entryTakesNothing l.prog))
+  (List.replicate 4 ([], [], true, [], true))
+
+-- The waiting frame's entry type, or that of its statement binding,
+-- changes only with the different declaration. Realization must exclude
+-- the nested begin in all four, as it does one call higher (`shadowStateType`).
+#eval expectEq "second begin below a held state, waiting type and realization"
+  ([false, true].flatMap fun mismatch =>
+    [waitingAtBegin (deeperShadow mismatch) 1 (entryName "p"), waitingAtBegin (handleOnlyShadow mismatch) 1 "v"])
+  (let found := ["function 2 node 0: atomic sources"]
+   let typed := found ++ ["function 2 node 0: creation type"]
+   [some (some "u64", some "u64", true, found), some (some "u64", some "u64", true, found),
+    some (some "u64", some "Ring<Shared>", true, typed), some (some "u64", some "Ring<Shared>", true, typed)])
+
+/-- The caller ends its statement before it passes the handle on, so the
+helper's statement begins on a strand that holds nothing, while the ended
+statement's binding still stores its reference into the state. -/
+def statementsInTurn : Lowered :=
+  let l := deeperShadow false
+  let first : Body T := {
+    locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicEnd "v"] [3],
+      nd [.scopeExit [["v"]]] [4],
+      nd [.call 2 [.own (mv (B "h"))] [] none false] [5],
+      nd [.scopeExit [["h"]]] [6],
+      nd [retStatus 0] []] }
+  { l with prog := l.prog.set 0 first }
+
+#eval expectEq "statements in turn, the stored binding, program and run"
+  (let r := checkRun statementsInTurn
+   (show Option Bool from do
+      let (m, _, .ok _ _ (.atomicBegin o _ _)) ← stepAt statementsInTurn (2, 0) | none
+      let (st, _) ← rootFrame m
+      let caller ← st.frames[1]?
+      return m.store.root? (.binding caller.act "v") == some (.ref ⟨.state o, []⟩),
+    premisesHold statementsInTurn, r.exit, r.findings))
+  (some true, true, some 0, [])
 
 end OwnCounter

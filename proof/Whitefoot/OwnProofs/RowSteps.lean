@@ -448,7 +448,8 @@ theorem RowRun.stepRealized (d : RowRun C P Ty) :
 
 /-- The state-source check uses the input and output stores of the same row. -/
 theorem RowRun.atomic_sources (d : RowRun C P Ty) :
-    atomicSources d.context d.m.store d.store d.f.act d.input d.node = true :=
+    atomicSources d.context d.m.store d.store d.f.act d.input d.node
+      (callersOutsideState (nodeAt? d.R.tc d.R.prog d.R.pr) d.R.nodeOf (d.st.frames.drop 1) d.m.store) = true :=
   stepRealizes_atomicSources d.stepRealized d.nodeAtRow
 
 /-- The holes used for projection are selected by reached parameters.

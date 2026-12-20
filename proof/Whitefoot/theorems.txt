@@ -418,12 +418,16 @@ HeldFitsWithHoles L4 proved heldFitsWithHoles
 RowLiveFit L4 proved rowLiveFit
 RowEntryTargetsFit L4 proved rowEntryTargetsFit
 RowTemporariesFit L4 proved rowTemporariesFit
-RowEntriesApart L4 open
-RowEntriesTyped L4 open
 RowHeldWellFormed L4 proved rowHeldWellFormed
 
 # #1515 OwnProofs/RowEntryHolder.lean, block D, part 4b
 RowEntryHolder L4 proved rowEntryHolder
+
+# #1517, part 4d. RowEntries.lean checks both uses of #1572's statement.
+RowTailSelections L4 open
+# #1573 proves typing and #1574 proves separation, independently.
+RowEntriesTyped L4 open
+RowEntriesApart L4 open
 
 # Block D, part 4c. The two statements below concern one realized row.
 # #1516 covers their shared premises and both program instances.
@@ -466,13 +470,16 @@ RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 proved rowPrefixCorrespondence
 # Part 5c4d: binding, walk and access proofs in OwnProofs/.
 # RowPopShares covers the consumption and length write of an end take.
-FramesDistinct L4 open
+# #1517 OwnProofs/RowEntries.lean, from WaitingStackOrder.
+FramesDistinct L4 proved framesDistinct
 RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
 RowEditShares L4 proved RowEditAccess.rowEditShares
 RowPopShares L4 proved RowPop.rowPopShares
 # Part 5c4e, OwnProofs/RowShares.lean
 RowSharingInduction L4 open
+# RowEdit.boundaries projects the first conclusion of the same induction.
+RowBoundaryWitnesses L4 open
 RowKeepsSharing L4 open
 RowCoversApart L4 open
 RowCallApart L4 open
@@ -531,7 +538,10 @@ ScopeExitRecords L4 proved scopeExitRecords
 TransferRecords L4 proved transferRecords
 PendingHeadOrigin L4 proved pendingHeadOrigin
 
-# #1071 OwnProofs/Exits.lean
+# #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean
+AtomicStackHolds L4 open
+StateRootsHeld L4 open
+OtherExitStacksAgree L4 open
 ScopeExitStepAgrees L4 open
 
 # #1072 OwnProofs/Owed.lean
@@ -761,8 +771,20 @@ MemberJoinStart L12 proved memberJoinStart
 MemberJoinPaths L12 proved memberJoinPaths
 # #1161 ConcurrencyProof/JoinInputs.lean
 MemberJoinInputs L12 open
-# #1162 ConcurrencyProof/JoinObjects.lean
+# #1162 ConcurrencyProof/JoinObjects.lean composes it from the six statements
+# below (`memberJoinObjects_of`). #1604 marks it proved once #1599 to #1602
+# have proved them.
 MemberJoinObjects L12 open
+# #1599 ConcurrencyProof/ObjectRoots.lean
+ObjectRootSteps L12 open
+AbsentRootsEmpty L12 open
+JoinChildrenFresh L12 open
+# #1600 ConcurrencyProof/JoinObjectInputs.lean
+JoinObjectInputsHold L12 open
+# #1601 ConcurrencyProof/JoinFrozen.lean
+JoinFrozenAgree L12 open
+# #1602 ConcurrencyProof/JoinWords.lean
+JoinWordsAgree L12 open
 # #1163 ConcurrencyProof/JoinSegments.lean
 MemberJoinSegments L12 open
 # #1164 ConcurrencyProof/JoinStorage.lean

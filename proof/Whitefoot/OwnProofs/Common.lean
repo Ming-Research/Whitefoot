@@ -172,7 +172,7 @@ theorem stepRealizes_atomicSources {P : Type} {tc : TypeCells Ty} {val : Valuati
     {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
     (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
     (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
-    atomicSources c st store act a n = true := by
+    atomicSources c st store act a n (callersOutsideState (nodeAt? tc prog pr) nodeOf (frames.drop 1) st) = true := by
   simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
   exact h.2.2
 
@@ -190,22 +190,25 @@ theorem Held.allStates_at {v : Held} {test : ObjId → Bool} {q : Place} {o : Ob
 /-- A valid holder at a begin cannot already name state, even when
 the effect row is empty. -/
 theorem atomicSources_holder {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {h : Holder Ty} {v : Held} {q : Place}
-    (sources : atomicSources c entry after act a node = true) (beginning : node.beginsAtomic = true)
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {h : Holder Ty} {v : Held} {q : Place}
+    (sources : atomicSources c entry after act a node callers = true) (beginning : node.beginsAtomic = true)
     (mem : h ∈ a.holders) (valid : h.invalid = none) (saved : entry.root? (.binding act h.name) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (o : ObjId) : q.root ≠ .state o := by
   unfold atomicSources at sources
-  have holders := (Bool.and_eq_true_iff.mp sources).1
-  simp only [beginning, Bool.not_true, Bool.false_or] at holders
-  have checked := List.all_eq_true.mp holders h mem
+  have begun := (Bool.and_eq_true_iff.mp sources).1
+  simp only [beginning, Bool.not_true, Bool.false_or, Bool.and_eq_true] at begun
+  have holders := begun.1
+  unfold Body.refsOutsideState at holders
+  simp only [Bool.and_eq_true] at holders
+  have checked := List.all_eq_true.mp holders.2 h mem
   simp only [valid, Option.isSome_none, Bool.false_or, saved, Option.all_some] at checked
   intro root
   have impossible : false = true := Held.allStates_at checked target root
   contradiction
 
 private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
-    (sources : atomicSources c entry after act a node = true) (mem : e ∈ c.body.row)
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
     (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
     node.noLocalState c a = true ∧
@@ -220,8 +223,8 @@ private theorem atomicSources_entry_checks {c : Ctx Ty} {entry after : Store} {a
 /-- Both lookups are about the object of the saved input reference.
 The output may already have replaced the entry binding. -/
 theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
-    (sources : atomicSources c entry after act a node = true) (mem : e ∈ c.body.row)
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
     (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true :=
@@ -230,8 +233,8 @@ theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
 /-- A reached entry naming state excludes a begin and all accesses
 through local statement bindings, including a different object's. -/
 theorem atomicSources_noLocalState {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
-    (sources : atomicSources c entry after act a node = true) (mem : e ∈ c.body.row)
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
     (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
     node.beginsAtomic = false ∧
