@@ -2086,13 +2086,15 @@ private def indirectArray (length : CTerm) (runSecond : Bool) : Program :=
 -- P<Option<T>> supplies the changed argument. DIAG-1 (lines 2171–2172)
 -- and FN-6 (line 1205) select that type inside the field.
 private def recursiveField : Program :=
-  withMain [.decl { kind := .struct, name := "P", generic := true, site := cat 7 8,
-    header := { generics := [{ name := "T" }] },
-    fields := [{ name := "item", ty := tyN "T", site := cat 14 22 },
-      { name := "rest", ty := tyN "Box" [tyN "P" [tyN "Option" [tyN "T"]]], site := cat 23 47 }],
-    argumentSites := [((0, 0), { argument := cat 20 21 }), ((1, 0), { argument := cat 29 46 }),
-      ((1, 1), { argument := cat 33 45 }), ((1, 2), { argument := cat 35 44 }),
-      ((1, 3), { argument := cat 42 43 })] }]
+  let p : DeclView :=
+    { kind := .struct, name := "P", generic := true, site := cat 7 8
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "item", ty := tyN "T", site := cat 14 22 },
+        { name := "rest", ty := tyN "Box" [tyN "P" [tyN "Option" [tyN "T"]]], site := cat 23 47 }]
+      argumentSites := [((0, 0), { argument := cat 20 21 }), ((1, 0), { argument := cat 29 46 }),
+        ((1, 1), { argument := cat 33 45 }), ((1, 2), { argument := cat 35 44 }),
+        ((1, 3), { argument := cat 42 43 })] }
+  withMain [.decl p]
 
 #eval show IO Unit from do
   let v := runProbe recursiveField
