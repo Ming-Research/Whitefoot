@@ -6139,6 +6139,21 @@ reference the row bound again reads its entry fact about the target it had at
 entry, and is not changed here (`formThroughRebound`, whose index three is out
 of bounds at the second node and meets the judged premises).
 
+The page fixtures of `Fixtures/OwnershipTesting.lean` that formed a page in
+the take's own row, `pageAfterPop`, `passShortPage` and `tailPageAfterPop`,
+meet the same reading: the take writes the window's length, the entry facts no
+longer describe it at the capture, and the first formation is OP-4's
+rejection. The take removes exactly one element, but a fact names a captured
+symbol and the model has no arithmetic on one, so it keeps no fact across the
+take. Each fixture now has a `split` form with the take in a row of its own and
+the capture at the next row's entry, where the facts describe the shortened
+window. The split forms keep every record, store, bound and realization
+check the one-row forms had, and the take's own row stays in place with its
+dynamic guards (`popCaptures`, `shortenedTemporary`) and the judgment's verdict
+that it is refused. What the split forms no longer exercise is a descriptor
+write inside the capture's own row that the checker accepts; an exchange before
+the formation, whose donor supplies the bound, is the accepted row of that kind.
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved

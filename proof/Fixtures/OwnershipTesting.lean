@@ -2002,18 +2002,26 @@ def pageLengths : Option (Nat × Nat) := do
 #eval expectEq "page extent at formation" pageLengths (some (2, 2))
 
 /-- The pop shortens y before s captures page zero [REF-4]. An optional
-re-slice overwrites s while preserving its first element. -/
-def pageAfterPop (reslice : Bool) : Lowered :=
+re-slice overwrites s while preserving its first element. A take writes y's
+length, and the model has no fact about y after it: the capture is judged in
+the row after the take (`split`), where the row's entry facts describe y. In
+the take's own row the bound is asked of the state before the capture, which
+the entry facts no longer describe, and the judgment refuses it [OP-4, REF-4]. -/
+def pageAfterPop (reslice : Bool) (split : Bool := false) : Lowered :=
   let page := at_ "y" [.page "Paged<u64>" 0]
-  let events : List (Ev T) := [.pop (B "y") "x", .formRef "s" page] ++
+  let take : Ev T := .pop (B "y") "x"
+  let capture : List (Ev T) := .formRef "s" page ::
     (if reslice then [.formRange "s" (via "s") 0 1] else [])
+  let exit : Ev T := .scopeExit [["y", "x", "s"]]
   { prog := [{
       locals := [("y", "Paged<u64>", .own), ("x", "u64", .own), ("s", "Range<u64>", .ref)],
-      nodes := [
-        nd [.init "y" (.leaf (lit (full [u 1, u 2])))] [1],
-        nd events [2],
-        nd [.scopeExit [["y", "x", "s"]]] [3],
-        nd [retStatus 0] []] }],
+      nodes :=
+        if split then
+          [nd [.init "y" (.leaf (lit (full [u 1, u 2])))] [1], nd [take] [2], nd capture [3],
+            nd [exit] [4], nd [retStatus 0] []]
+        else
+          [nd [.init "y" (.leaf (lit (full [u 1, u 2])))] [1], nd (take :: capture) [2],
+            nd [exit] [3], nd [retStatus 0] []] }],
     facts := if reslice then [(0, .le 0 1), (0, .leLen 1 page)] else [] }
 
 /-- Change only the first range write. The subsequent slice still takes
@@ -2025,17 +2033,23 @@ def keepRemovedSlot : Row Pt → Row Pt
   | .write p v next => .write p v (keepRemovedSlot next)
   | row => row
 
-def stalePageAfterPop : Lowered :=
-  { pageAfterPop true with patch := [((0, 1), keepRemovedSlot)] }
+/-- The capture's row is node 1, or node 2 where the take has its own row. -/
+def captureNode (split : Bool) : Nat := if split then 2 else 1
 
-def popCaptures (L : Lowered) : Option (List (List Place)) := do
-  let (m, f, .ok store rows _) ← stepAt L (0, 1) | none
+def stalePageAfterPop (split : Bool := false) : Lowered :=
+  { pageAfterPop true split with patch := [((0, captureNode split), keepRemovedSlot)] }
+
+/-- The capture's row: y's length before and after it, the page's slot, and the
+records it writes. -/
+def popCaptures (L : Lowered) (split : Bool := false) : Option (List (List Place)) := do
+  let j := captureNode split
+  let (m, f, .ok store rows _) ← stepAt L (0, j) | none
   let y := Place.binding f.act "y"
   let s := Root.binding f.act "s"
   let some (.range q es) := store.root? s | none
   guard (q == y && es == [y.below [Layout.slots, 0]] &&
-    wordAt m.store y Layout.len == some 2 && wordAt store y Layout.len == some 1 &&
-    !store.holds (y.below [Layout.slots, 1]) && factsHoldAt L (· == 1))
+    wordAt m.store y Layout.len == some (if split then 1 else 2) && wordAt store y Layout.len == some 1 &&
+    !store.holds (y.below [Layout.slots, 1]) && factsHoldAt L (· == j))
   return rows.filterMap fun
     | .refBind r ts (some b) => if r == s && b == y then some ts else none
     | _ => none
@@ -2046,14 +2060,24 @@ def popCaptures (L : Lowered) : Option (List (List Place)) := do
   let b := y.below [Layout.slots, 1]
   popCaptures (pageAfterPop false) == some [[a]] &&
     popCaptures (pageAfterPop true) == some [[a], [a]] &&
-    popCaptures stalePageAfterPop == some [[a, b], [a]])
+    popCaptures (stalePageAfterPop) == some [[a, b], [a]] &&
+    popCaptures (pageAfterPop false true) true == some [[a]] &&
+    popCaptures (pageAfterPop true true) true == some [[a], [a]] &&
+    popCaptures (stalePageAfterPop true) true == some [[a, b], [a]])
 
-#eval expectEq "capture the shortened page" (realizesAt (pageAfterPop false) 1) (some true)
-#eval expectEq "slice the shortened page" (realizesAt (pageAfterPop true) 1) (some true)
-#eval expectEq "overwrite a page containing the removed slot" (realizesAt stalePageAfterPop 1) (some false)
+#eval expectEq "capture the shortened page" (realizesAt (pageAfterPop false true) 2) (some true)
+#eval expectEq "slice the shortened page" (realizesAt (pageAfterPop true true) 2) (some true)
+#eval expectEq "overwrite a page containing the removed slot" (realizesAt (stalePageAfterPop true) 2) (some false)
 #eval expectEq "page records and final store after pop"
-  ([pageAfterPop false, pageAfterPop true, stalePageAfterPop].map (bindingChecks 1))
+  ([pageAfterPop false true, pageAfterPop true true, stalePageAfterPop true].map (bindingChecks 2))
   [some (true, true), some (true, true), some (false, true)]
+
+/-- The same captures in the take's own row are refused at the capture: the
+bound the entry facts give describes y before the take. -/
+#eval expectEq "a page captured in the row of the take that shortens its base"
+  ([pageAfterPop false, pageAfterPop true, stalePageAfterPop].map fun L =>
+    (judgedPremisesHold L, (rejectionsOf L).take 1))
+  [(false, ["OP-4 at node 1"]), (false, ["OP-4 at node 1"]), (false, ["OP-4 at node 1"])]
 
 def poppedPageLen : Option Nat := do
   let L := pageAfterPop false
@@ -2066,18 +2090,22 @@ def poppedPageLen : Option Nat := do
 #eval expectEq "page descriptor after pop" poppedPageLen (some 1)
 
 /-- The callee receives the single slot left by the removal, through
-the page formed in the same node [OP-10, REF-1, REF-4]. -/
-def passShortPage : Lowered :=
-  let b := (pageAfterPop false).prog.getD 0 {}
-  let es := (b.nodes.getD 1 {}).evs
-  let call := nd (es ++ [.call 1 [.ref (via "s")] [] none false]) [2]
-  { prog := [{ b with nodes := b.nodes.set 1 call },
+the page formed after the take's row [OP-10, REF-1, REF-4]. -/
+def passShortPage (split : Bool := false) : Lowered :=
+  let k := captureNode split
+  let b := (pageAfterPop false split).prog.getD 0 {}
+  let es := (b.nodes.getD k {}).evs
+  let call := nd (es ++ [.call 1 [.ref (via "s")] [] none false]) [k + 1]
+  { prog := [{ b with nodes := b.nodes.set k call },
       { params := [("p", "Range<u64>", .ref)], nodes := [nd [retUnit] []] }] }
 
-#guard popCaptures passShortPage == some [[(Place.binding ([], 0) "y").below [Layout.slots, 0]]]
-#guard bindingChecks 1 passShortPage == some (true, true)
-#guard exactArgument passShortPage (0, 1) 0 == some (false, true)
-#eval expectEq "pass the page formed after pop" (realizesAt passShortPage 1) (some true)
+#guard popCaptures (passShortPage) == some [[(Place.binding ([], 0) "y").below [Layout.slots, 0]]]
+#guard popCaptures (passShortPage true) true == some [[(Place.binding ([], 0) "y").below [Layout.slots, 0]]]
+#guard bindingChecks 2 (passShortPage true) == some (true, true)
+#guard exactArgument (passShortPage true) (0, 2) 0 == some (false, true)
+#eval expectEq "pass the page formed after pop" (realizesAt (passShortPage true) 2) (some true)
+#eval expectEq "pass the page formed in the take's row"
+  (judgedPremisesHold passShortPage, (rejectionsOf passShortPage).take 1) (false, ["OP-4 at node 1"])
 
 /-- Equal lengths let a read of the other descriptor give the same page.
 Check the access itself as well as the captured range [EXEC-5, REF-4]. -/
@@ -2215,8 +2243,15 @@ def passesCapturedPage (L : Lowered) : Bool := Id.run do
 
 /-- The page passed to s captures the new length of p. Its temporary
 and the subsequent transfer must both keep the one remaining slot
-[OP-10, REF-4, FN-10]. -/
-def tailPageAfterPop : Lowered :=
+[OP-10, REF-4, FN-10]. The take of p's last element writes p's length, so the
+call that passes the page is judged in the row after it (`split`); in the
+take's own row the bound is asked of the state before the argument, which the
+entry facts no longer describe, and the judgment refuses it [OP-4]. -/
+def tailPageAfterPop (split : Bool := false) : Lowered :=
+  let take : Ev T := .pop (via "p") "last"
+  let pass : Ev T := .call 1 [.own (lit (bool false)), .ref (via "p"),
+    .ref (via "p" [.page "Paged<u64>" 0])] [via "p"] none true
+  let exit : Ev T := .scopeExit [["more", "p", "s", "last"]]
   { prog := [{
       locals := [("x", "Paged<u64>", .own), ("y", "Paged<u64>", .own)],
       nodes := [
@@ -2226,26 +2261,33 @@ def tailPageAfterPop : Lowered :=
         nd [.scopeExit [["x", "y"]]] [3], nd [retStatus 0] []] },
     { params := [("more", "bool", .own), ("p", "Paged<u64>", .ref), ("s", "Range<u64>", .ref)],
       locals := [("last", "u64", .own)], row := [rowWrites "p"],
-      nodes := [
-        nd [.branch (B "more")] [1, 3],
-        nd [.pop (via "p") "last",
-          .call 1 [.own (lit (bool false)), .ref (via "p"),
-            .ref (via "p" [.page "Paged<u64>" 0])] [via "p"] none true,
-          .scopeExit [["more", "p", "s", "last"]]] [2],
-        nd [.transfer 1 3] [], nd [retUnit] []] }] }
+      nodes :=
+        if split then
+          [nd [.branch (B "more")] [1, 4], nd [take] [2], nd [pass, exit] [3],
+            nd [.transfer 1 3] [], nd [retUnit] []]
+        else
+          [nd [.branch (B "more")] [1, 3], nd [take, pass, exit] [2],
+            nd [.transfer 1 3] [], nd [retUnit] []] }] }
 
-def shortenedTemporary : Bool := Id.run do
-  let some (m, f, .ok store _ _) := stepAt tailPageAfterPop (1, 1) | return false
+/-- The call at node `call` of the callee passes the page of the shortened p:
+its argument temporary holds just slot zero, whose length was `before` when the
+step began, and the transfer after it copies that page to s. -/
+def shortenedTemporary (L : Lowered) (call before : Nat) : Bool := Id.run do
+  let some (m, f, .ok store _ _) := stepAt L (1, call) | return false
   let some (.range base slots) := store.root? (.binding f.act (tempName "arg" 2)) | return false
-  let some (_, _, .ok passed _ _) := stepAt tailPageAfterPop (1, 2) | return false
+  let some (_, _, .ok passed _ _) := stepAt L (1, call + 1) | return false
   let some (.range q es) := passed.root? (.binding f.act "s") | return false
-  return base == Place.binding ([], 0) "x" && wordAt m.store base Layout.len == some 2 &&
+  return base == Place.binding ([], 0) "x" && wordAt m.store base Layout.len == some before &&
     wordAt store base Layout.len == some 1 && slots == [base.below [Layout.slots, 0]] &&
-    q == base && es == slots && exactArgument tailPageAfterPop (1, 1) 2 == some (false, true)
+    q == base && es == slots && exactArgument L (1, call) 2 == some (false, true)
 
-#guard shortenedTemporary && premisesHold tailPageAfterPop
-#guard realizesAtPoint tailPageAfterPop (1, 2) == some true
-#eval expectEq "self-tail page bounds after pop" (realizesAtPoint tailPageAfterPop (1, 1)) (some true)
+#guard shortenedTemporary (tailPageAfterPop true) 2 1 && premisesHold (tailPageAfterPop true)
+#guard realizesAtPoint (tailPageAfterPop true) (1, 3) == some true
+#eval expectEq "self-tail page bounds after pop" (realizesAtPoint (tailPageAfterPop true) (1, 2)) (some true)
+#eval expectEq "a self-tail page formed in the row of the take"
+  (shortenedTemporary tailPageAfterPop 1 2, judgedPremisesHold tailPageAfterPop,
+    (rejectionsOf tailPageAfterPop).take 1)
+  (true, false, ["OP-4 at node 1"])
 
 /-- Passing s uses the page already captured. A second referent step is
 invalid even when the callee has no row and the selection agrees [TYPE-7]. -/
