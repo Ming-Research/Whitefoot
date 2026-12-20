@@ -370,6 +370,7 @@ import Whitefoot.OwnProofs.ExitLanding
 import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.StrandLocal
+import Whitefoot.OwnProofs.ExitSeparate
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.RowOwners

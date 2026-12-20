@@ -159,6 +159,12 @@ theorem all_roots (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup) (nd' : (
       exact H x (mem_of_root? hr)
     · exact hf x hz
 
+theorem refl (s : Store) : SameOn Z s s := ⟨fun _ _ => rfl, fun _ _ _ => Iff.rfl⟩
+
+theorem trans {s'' : Store} (h1 : SameOn Z s s') (h2 : SameOn Z s' s'') : SameOn Z s s'' :=
+  ⟨fun r hr => (h2.root r hr).trans (h1.root r hr),
+   fun a n hn => (h2.act a n hn).trans (h1.act a n hn)⟩
+
 end SameOn
 
 /-! ## What a frame's references select -/

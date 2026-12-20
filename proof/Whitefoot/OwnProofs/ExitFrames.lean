@@ -433,4 +433,34 @@ theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
   have ready := reached reach live st mem
   exact fun g hg => ((ready.running (ready.pending due)) g hg).2.2
 
+/-- Every frame of a strand of a machine a realized run reaches is an
+activation of that strand. -/
+theorem frame_ids (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, g.act.1 = st.id := by
+  intro g hg
+  have ready := reached reach live st mem
+  unfold Ready at ready
+  have viaResume : ∀ p : P, Frames R m.store st.id (resume p st.frames) → g.act.1 = st.id := by
+    intro p fr
+    cases hf : st.frames with
+    | nil => rw [hf] at hg; cases hg
+    | cons h rest =>
+      rw [hf] at hg fr
+      rcases List.mem_cons.mp hg with rfl | hr
+      · exact (fr { g with point := p } (List.mem_cons_self ..)).1
+      · exact (fr g (List.mem_cons_of_mem _ hr)).1
+  cases hm : st.mode with
+  | run =>
+    simp only [hm] at ready
+    exact (ready g hg).1
+  | joining ids cells p =>
+    simp only [hm] at ready
+    exact viaResume p ready.2
+  | atomic o h seen p =>
+    simp only [hm] at ready
+    exact viaResume p ready.2
+  | host k d w p r =>
+    simp only [hm] at ready
+    exact ready.elim
+
 end Kernel.ExitHistory
