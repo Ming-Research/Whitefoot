@@ -50,6 +50,7 @@ private theorem rowApartFrom_of_sel {a b : Option Held} (h : a.bind Held.sel? = 
     cases steps <;> simp_all [rowApartFrom, Held.sel?]
 
 /-- With distinct parameter names, the first parameter of a name is the one. -/
+omit [DecidableEq Ty] in
 private theorem param_index {ps : List (String × Ty × BindMode)}
     (hd : (ps.map Prod.fst).Nodup) {x : String} {t : Ty} {mode : BindMode}
     (hp : (x, t, mode) ∈ ps) :
@@ -96,6 +97,7 @@ private theorem entry_param_at (d : RowContext C P Ty) {e : RowEntry} (he : e �
 
 /-- Both pairs of roots of a `writes` entry and an entry of another
 parameter, read off `rowsApartHeld`. -/
+omit [DecidableEq Ty] in
 private theorem pairs_of_rowsApartHeld {store : Store} {b : Body Ty} {act : ActId}
     (h : rowsApartHeld store b act = true) {e e' : RowEntry} (he : e ∈ b.row)
     (hw : e.cat = .writes) (he' : e' ∈ b.row) (hn : e'.path.param ≠ e.path.param) {i j : Nat}
@@ -112,6 +114,7 @@ private theorem pairs_of_rowsApartHeld {store : Store} {b : Body Ty} {act : ActI
 
 /-- `rowsApartHeld` from both pairs of roots of each compared pair of
 entries. -/
+omit [DecidableEq Ty] in
 private theorem rowsApartHeld_of_pairs {store : Store} {b : Body Ty} {act : ActId}
     (found : ∀ e ∈ b.row, ∃ i, b.params.findIdx? (·.1 == e.path.param) = some i)
     (pairs : ∀ e ∈ b.row, e.cat = .writes → ∀ e' ∈ b.row, e'.path.param ≠ e.path.param →
@@ -223,7 +226,9 @@ private theorem temps_at_tail (tails : RowTailSelections) (boundaries : RowBound
   have against := List.all_eq_true.mp (List.all_eq_true.mp other _ ml) _ mr
   have hjudge : judgeLoc d.context.tc d.context.proves (l.extend (e.path.steps.map RowStep.toStepR))
       (r.extend (e'.path.steps.map RowStep.toStepR)) = .disjoint := by
-    simpa [overlapsLoc] using against
+    have judged := against
+    simp [overlapsLoc] at judged
+    exact judged
   have apart := RowComparison.heldApart (c := d.context) (e := e.path) (e' := e'.path) facts roots
     (fun p q answer => d.grounded p q answer) lx ry dx dy sx sy hjudge
   unfold pairApart
