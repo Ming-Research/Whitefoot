@@ -157,25 +157,33 @@ def litRels {σ : StateSetting} (st : State σ) : List Rel :=
     | .val (.lit (.int b s z)) => some (.cmp .eq (.name n.name) (.lit b s z))
     | _ => none
 
-/-- Open a whole version only when the read already selects its input.
-Other cases can use a named read with bounds in the current context. -/
-def readTerm {σ : StateSetting} (st : State σ) (cond : Cond) (path : SPath) : Nat → String → Option Term
+/-- Follow the version input determined by the read's target. A write at
+the read's path supplies the new value. Otherwise a named read can give
+bounds in the current context. -/
+def readTerm {σ : StateSetting} (st : State σ) (target : RefTarget) (path : SPath) : Nat → String → Option Term
   | 0, _ => none
   | fuel + 1, version =>
     let named : Option Term := st.nodes.findSome? fun n =>
       match n.kind with
       | .val (.read ver p) => if ver == version && p == path then some (.name n.name) else none
       | _ => none
-    if !path.isEmpty then named else
-      match st.node? version with
-      | some ⟨_, .ver (.value x), _⟩ => some (st.termOf x)
-      | some ⟨_, .ver (.joined j ins), _⟩ =>
-        ((cond.find? (·.join == j)).bind fun choice =>
-          (ins[choice.input]?).bind (readTerm st cond path fuel)) <|> named
-      | _ => named
+    match st.node? version with
+    | some ⟨_, .ver (.value x), _⟩ => if path.isEmpty then some (st.termOf x) else named
+    | some ⟨_, .ver (.write _ written (.value x)), _⟩ =>
+      if written == path then some (st.termOf x) else named
+    | some ⟨_, .ver (.joined j ins), _⟩ =>
+      ((target.cond.find? (·.join == j)).bind fun choice =>
+        (ins[choice.input]?).bind (readTerm st target path fuel)) <|> named
+    | some ⟨_, .ver (.cond c choice updated old), _⟩ =>
+      if c.all target.cond.contains && (choice.isNone || choice == target.choice) then
+        readTerm st target path fuel updated <|> named
+      else if c.any fun w => target.cond.any fun r => w.join == r.join && w.input != r.input then
+        readTerm st target path fuel old <|> named
+      else named
+    | _ => named
 
 def alternativeBounds (σ : StateSetting) (st : State σ) (facts : List Rel) (r : RefRead) : Option (Int × Int) := do
-  let term ← readTerm st r.target.cond r.path st.nodes.length r.version
+  let term ← readTerm st r.target r.path st.nodes.length r.version
   let affine ← Term.lin σ.toRelSetting term
   let selected := st.facts.filterMap fun f =>
     if f.cond.isEmpty || f.route.isSome || !(f.cond.all r.target.cond.contains) then none

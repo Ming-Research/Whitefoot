@@ -555,6 +555,21 @@ state exists and that contract and flow diagnostics are empty before
 judging the requirement. Removing a continuation from the symbolic
 order separately checks the exact occurrence reported by `missingCalls`.
 
+[Fast proof run 50570454884](https://github.com/Ming-Research/Whitefoot/actions/runs/50570454884/job/156040946455)
+on `dc8c8e9ca` checked two joined-reference cases. Both had a complete
+call projection and rejected requirement 0. The guard `p^ <= 4_u64`
+bounded the first read, and the call used a fresh value for the same
+read. In the alias case the call already read 2 or 4 on its incoming
+edges, and the interval theory could not open the versions produced by
+`set q^ = 4_u64`.
+
+Repeated reads now share a value when their selectors, versions and
+paths agree. For each target, interval derivation follows a conditional
+version when the target determines its input and obtains a written value
+at the same path. The fixture checks both calls and the corresponding
+rejections after storing 5. Each rejection checks that a bound on
+earlier contents supplies no bound on the later read.
+
 ### Control flow and the targets of call writes
 
 In [proof run 49778117870](https://github.com/Ming-Research/Whitefoot/actions/runs/49778117870/job/153353980401)

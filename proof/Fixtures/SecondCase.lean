@@ -230,18 +230,16 @@ private def guardedCount (write : List String := []) : Option Tree :=
     "  if p^ <= 4_u64 {"] ++ write ++
     ["    fill(values: &a, count: p^, base: 3_u64);", "  }"])
 
-private def aliasedCount (value : Nat) : Option Tree :=
+private def aliasedCount (before after : Nat) : Option Tree :=
   countRelay "flag: u64" [
-    "  let n = 2_u64;", "  let m = 5_u64;", "  let p = &n;", "  let q = &m;",
+    "  let n = 2_u64;", s!"  let m = {before}_u64;", "  let p = &n;", "  let q = &m;",
     "  if flag <= 4_u64 {", "    set p = &m;", "  }",
-    s!"  set q^ = {value}_u64;", "  fill(values: &a, count: p^, base: 3_u64);"]
+    s!"  set q^ = {after}_u64;", "  fill(values: &a, count: p^, base: 3_u64);"]
 
-#eval (guardedCount []).any fun t => fillCheck t "relay" [3, 0, 0] false
-#eval (aliasedCount 4).any fun t => fillCheck t "relay" [7] false (branchCounts 5 2 4)
 #guard (guardedCount []).any fun t => fillCheck t "relay" [3, 0, 0] true
 #guard (guardedCount ["    set m = 5_u64;"]).any fun t => fillCheck t "relay" [3, 0, 1] false
-#guard (aliasedCount 4).any fun t => fillCheck t "relay" [7] true (branchCounts 5 2 4)
-#guard (aliasedCount 5).any fun t => fillCheck t "relay" [7] false (branchCounts 5 2 5)
+#guard (aliasedCount 5 4).any fun t => fillCheck t "relay" [7] true (branchCounts 5 2 4)
+#guard (aliasedCount 4 5).any fun t => fillCheck t "relay" [7] false (branchCounts 5 2 5)
 
 -- The expression has no result when selection is absent or ambiguous.
 #guard

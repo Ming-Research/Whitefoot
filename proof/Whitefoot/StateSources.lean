@@ -1089,15 +1089,23 @@ def refReads (st : State σ) (ref : String) (suffix : SPath) : Option (σ.Ty × 
     return ({ target, version, path } : RefRead)
   return (ty, reads)
 
+/-- Two reads with the same selection, versions and paths share one value.
+Changing a selected root's version leaves the earlier read's facts on it. -/
 def readThrough (st : State σ) (name ref : String) (path : SPath) : State σ :=
-  match st.refReads ref path with
-  | none => st
-  | some (ty, reads) =>
-    match reads with
-    | [r] =>
-      if r.target.cond.isEmpty && r.target.choice.isNone then st.readVer name r.version r.path
-      else st.addValue name (.refRead reads) ty
-    | _ => st.addValue name (.refRead reads) ty
+  if let some (ty, reads) := st.refReads ref path then Id.run do
+    if let [r] := reads then
+      if r.target.cond.isEmpty && r.target.choice.isNone then
+        return st.readVer name r.version r.path
+    let sameReads := fun (r s : RefRead) =>
+      r.version == s.version && r.path == s.path &&
+        r.target.cond == s.target.cond && r.target.choice == s.target.choice
+    if let some older := st.nodes.find? (fun n => match n.kind with
+      | .val (.refRead rs) => reads.length == rs.length &&
+        (reads.zip rs).all (fun (r, s) => sameReads r s) && σ.sameTy ty n.ty
+      | _ => false) then
+      return st.alias name older.name
+    return st.addValue name (.refRead reads) ty
+  else st
 
 /-- The private observation used by both the extent fact and its source check. -/
 def formationTarget (st : State σ) (name : String) : String :=
