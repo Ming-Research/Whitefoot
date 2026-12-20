@@ -1109,7 +1109,7 @@ theorem binder_param (locals : sc.locals = localsOf sc.d) {g : Modules.Generic}
     | error miss => rw [e] at term; cases term
     | ok y =>
       obtain ⟨l, cand⟩ := binder_candidate locals hg kind hb lower site
-      obtain rfl := found_local rfl rfl e cand
+      obtain rfl := found_local (u := constNameUse b none site) (n := b) rfl rfl e cand
       rw [e] at term
       cases term
       exact ⟨_, rfl⟩
