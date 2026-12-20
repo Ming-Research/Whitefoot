@@ -1582,13 +1582,14 @@ def takeOtherTarget : Lowered :=
       | _ => row)] }
 
 def takesAtJoin (L : Lowered) (name : String) (n : Nat) : Bool := Id.run do
-  let some (m, f, .ok _ rows (.call (1, 0) [("old", .owned v)] [dest] (0, 6))) :=
+  let some (m, f, .ok store rows (.call (1, 0) [("old", .owned v)] [dest] (0, 6))) :=
     stepAt L (0, 5) | return false
   let some (.ref held) := m.store.root? (.binding f.act "r") | return false
   let [read, take] := RowEvent.accesses rows | return false
   return held == Place.binding f.act "x" && read.place == Place.binding f.act "r" &&
     take.kind == .consume && take.updateTarget && take.place == dest &&
-    dest == Place.binding f.act name && decide (v = strct [u n]) && updateArgMatches rows v
+    dest == Place.binding f.act name && m.store.holds dest && !store.holds dest &&
+    decide (v = strct [u n]) && updateArgMatches rows v
 
 #guard takesAtJoin updateAtJoin "x" 1 && runPremises updateAtJoin
 #guard takesAtJoin takeOtherTarget "y" 2

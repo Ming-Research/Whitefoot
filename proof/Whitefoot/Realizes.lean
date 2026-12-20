@@ -2152,7 +2152,18 @@ def tailArgsHeld (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId) (s
   | some (_, args) => preparedRefsMatch c val act args store store
   | none => true
 
-/-- The two length accesses of a take use one window [OP-10]. Each
+/-- Events whose accesses must agree across different snapshots. -/
+def Ev.checksSavedSelections : Ev Ty → Bool
+  | .pop .. | .call _ _ _ _ true | .swap .. => true
+  | _ => false
+
+def sameAccessPlace (accs : List Access) (i j : Nat) : Bool :=
+  match accs[i]?, accs[j]? with
+  | some first, some later => first.place == later.place
+  | _, _ => false
+
+/-- The two length accesses of a take use one window [OP-10]. An
+exchange writes the places its two operands read [OP-11]. Each
 self-tail call ends with one temporary write per argument. Resolve its
 references just before these writes and check what they leave [FN-10],
 even if a later event overwrites the temporaries. -/
@@ -2164,9 +2175,10 @@ def eventSelectionsMatch (c : Ctx Ty) (val : Valuation) (act : ActId)
     let ok := match e with
       | .pop base _ =>
         let first := n + (resolveAccesses c a base).length
-        match accs[first]?, accs[first + 5]? with
-        | some read, some write => read.place == write.place
-        | _, _ => false
+        sameAccessPlace accs first (first + 5)
+      | .swap p q =>
+        let first := n + (resolveAccesses c a p).length + (resolveAccesses c a q).length
+        sameAccessPlace accs first (first + 2) && sameAccessPlace accs (first + 1) (first + 3)
       | .call _ args _ _ true =>
         match before (stop - args.length), before stop with
         | some source, some prepared => preparedRefsMatch c val act args source prepared
@@ -2483,7 +2495,8 @@ def noPreparedRefs (store : Store) (act : ActId) : Bool :=
     | _ => true
 
 /-- Whether what a step leaves is what its node gives: each take uses one
-window and each preparation keeps its arguments (`eventSelectionsMatch`),
+window, each exchange keeps its destinations, and each preparation keeps
+its arguments (`eventSelectionsMatch`),
 the references it writes and passes are those the node forms (`refBindsMatch`,
 `callArgsMatch`), each reference variable the node binds holding one
 (`boundRefsHeld`), a self transfer passing each parameter what its argument
@@ -2501,7 +2514,7 @@ def stepLeaves {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st
     (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Bool :=
   let captures := nodeCaptures c val act before st0 node.evs
-  (!node.evs.any (fun e => match e with | .pop .. | .call _ _ _ _ true => true | _ => false) ||
+  (!node.evs.any Ev.checksSavedSelections ||
     eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) &&
     refBindsMatch c val st store act st0 node.evs evs captures &&
     boundRefsHeld c.tc val st act store captures &&
