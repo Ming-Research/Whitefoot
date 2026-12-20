@@ -2388,6 +2388,74 @@ gives the targets and both storage clauses of `JoinReplayed`. This
 fixes one birth, one path for all cells and one endpoint for every
 clause.
 
+**The starter's step beside the child's (#1167).** The starter is a
+taken member (`JoinReady.member`, `taken`). Its run alone from its own
+birth reaches every machine `w` the statement names: `MemberPosition.alone`
+to the pause `n`, the in-order launch `after`, the earlier siblings to `q`
+and the given path to `w`. `ObligationsSound` for the starter therefore
+gives, at `w`, a step that is not stuck and `SoloRow`, with `.proved`
+obtained from the starter's own launch as `pause` in `JoinLaunch.lean`
+obtains it. `Env.solo` orders nothing and never terminates, so a step
+that is not stuck is taken. The checks of a step that read no access of
+the child, the release work of the returning activation's bindings
+(`Store.held`), a share's or an atomic statement's count and a
+lifecycle write's admission, then need no comparison with the child's
+execution. `SoloRow` excludes every waiting control, a close and a start
+included (`Control.waits`), so on that run the starter's mode stays
+`.run`, and by `ReplayRunning.stack` so does the child's. What remains is
+that the two rows take the same control and that the storage comparison
+survives the step.
+
+**A transfer from a child's first activation (#1167).** No premise keeps
+a taken child's bottom frame at its first activation. PAR-1 bars a member
+one of whose rows leaves it other than by its normal continuation, and a
+self-tail transfer is a return statement [FN-10]. The model records that
+bar as `Member.leaves` in `Permission.lean`, and `MemberSite.unbarred`
+gives `leaves = false` for each taken entry. Unlike `mayWait`, which
+`SitesFaithfulIn` ties to a waiting control and `SoloRow` excludes on a
+run alone, `leaves` is tied to no step of the machine. `tailMembers` in
+`MemberSteps.lean` has taken children transfer from their first activation
+and passes `obligationsSoundB`.
+
+After such a transfer the child returns from `(z, n)` with `n ≥ 1`. A
+return with no caller keeps its activation, and the join drops only each
+`(z, 0)` (`Interpreter.lean`), so `(z, n)` and its bindings stay in the
+actual store. Executed in order, the same return has a frame below it and
+drops `(z, n)`. `MemberJoinStorage` (#1164) compares every ordinary place
+`MemberRetained` keeps, every binding among them, under
+`OutsidePreserves`, which holds there since only the child's subtree
+names `(z, n)`. Whether such a place exists already differs, with no
+write. `JoinReplayed.other` (#1165, #1170) and `ReplayStorage.written`
+(#1167) compare each place under a program write of the child outside
+`(z, 0)`, which fails at the child's return once the child writes a
+binding of `(z, n)`. `ReplayStorage.untouched` leaves `(z, n)` out, as the
+child's footprint begins it.
+
+`tailWrites` in [`Fixtures/MemberTail.lean`](../../../proof/Fixtures/MemberTail.lean)
+is `tailMembers` with each inner child writing `x` in the activation it
+transfers to. Its guards check, with and without the transfer, the decided
+forms `obligationsSoundB`, `takenMembersDefined` and `premisesHold`; the
+transfer from `([0, 0], 0)`; with the transfer, that the actual join keeps
+each `(z, 1)` with `x` holding 5, that the starter alone has dropped both
+when it resumes after the site, and that the first child alone returns
+with `([0, 0], 1)` while the starter's replay of it has dropped it; and,
+without the transfer, that both executions drop every child activation.
+If any guard failed, the transfer would not be the cause shown here.
+
+Three corrections were compared. A premise could state on the machine
+what `leaves = false` states of the view: on a taken member's run alone
+from its launch, no row of its first activation ends in a tail transfer,
+beside `SoloRow`'s exclusion of waiting controls. It changes no statement
+and excludes `tailMembers`. A change of the machine could end a
+non-first activation at a return with no caller. That also brings started
+contexts in line with the draft's lifetime of bindings (a binding exists
+until the step that ends its activation, the join only for the first),
+but it changes the completion step that every proof of a return reads.
+A change of the statements could leave every activation of the child's
+subtree out of these comparisons. It changes `MemberJoinStorage`,
+`JoinReplayed`, `ReplayStorage` and the positions built on
+`MemberRetained`, and the actual store keeps the activation.
+
 **A launch selected by a read (#1127).** The question is whether the
 two invocations of `execRow` reach the same `overlap`.
 `MemberSite.Occurs` gives only the actual invocation. In
