@@ -60,9 +60,8 @@ theorem TrackedLive.bind {a : AState Ty} (ha : TrackedLive track a) (x : String)
   · exact List.mem_append_left _ hy
 
 theorem TrackedLive.bindRef {a : AState Ty} (ha : TrackedLive track a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, TrackedRoot track a.live l.root) {subjects : List (Loc Ty × RPlace Ty)}
-    {deps : List (SelectionDep Ty)} :
-    TrackedLive track (a.bindRef x ls subjects deps) := by
+    (hl : ∀ l ∈ ls, TrackedRoot track a.live l.root) (subjects : RefSubjects Ty := {})
+    {capturedRange : Bool} {deps : List (SelectionDep Ty)} : TrackedLive track (a.bindRef x ls subjects capturedRange deps) := by
   intro h hm hv l hl'
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨hm, _⟩ | rfl
@@ -256,7 +255,8 @@ theorem TrackedLive.pop {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) 
   · exact ha
   · split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · exact ((ha.invalidate _ _ _).write _ _).bind _
+    · have noted : TrackedLive track (a.recordWrite (resolve a p)) := ha
+      exact ((noted.invalidate _ _ _).write _ _).bind _
 
 /-! ## What a formation binds -/
 
@@ -348,7 +348,7 @@ theorem TrackedLive.form {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty}
   split
   · exact ha
   · rename_i hok
-    exact ha.bindRef x (formed_live ha hok hd hdecl)
+    exact ha.bindRef x (formed_live ha hok hd hdecl) _
 
 /-- An entry set's locations extend its map's, which are formed like a
 reference's [PRE-1]. -/
@@ -359,7 +359,7 @@ theorem TrackedLive.entries {a : AState Ty} (ha : TrackedLive track a) {c : Ctx 
       (c.body.isRef y = true ∧ (m.steps ≠ [] → m.steps.head? = some .deref))) :
     TrackedLive track (a.bindEntries x m keys i) := by
   unfold AState.bindEntries
-  refine ha.bindRef x ?_
+  refine ha.bindRef x ?_ _
   intro l hl
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hl
   rw [root_extend]

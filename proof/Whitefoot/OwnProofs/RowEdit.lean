@@ -1548,7 +1548,7 @@ theorem select_source [DecidableEq Ty] (st : AState Ty) (p : RPlace Ty) (v : Nat
       h.dependencies = dependenciesOf st (p.extend [.payload v i]) := by
   let put := fun (s : AState Ty) (b : String × Nat) =>
     let step := [.payload v b.2]
-    s.bindRef b.1 ((resolve st p).map (·.extend step)) (lengthSubjects st (p.extend step))
+    s.bindRef b.1 ((resolve st p).map (·.extend step)) { places := lengthSubjects st (p.extend step) } false
       (dependenciesOf st (p.extend step))
   have untouched : ∀ (xs : List (String × Nat)) (s : AState Ty), h.name ∉ xs.map Prod.fst →
       h ∈ (xs.foldl put s).holders → h ∈ s.holders := by

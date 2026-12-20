@@ -826,32 +826,36 @@ private def ringSelection (v : Owned) : Option (Nat × Bool × Bool × Bool) := 
 
 /-! ## An intermediate descriptor
 
-The row starts and ends with two slots. In between, form y through x,
-write through x and read through y before replacing the ring. Compare
-the trace and the analysis just before that read, while y is still needed.
-The last replacement invalidates y in both runs. -/
+The ring starts and ends with two slots. In between, a row of its own
+installs another ring, and the next row forms y through x, writes through x
+and reads through y before replacing the ring. The installation overwrites
+x's descriptor, the model has no fact about the length it gives (OP-4), and so
+the formation is judged at the next row's entry. The installation row ends
+with its scope exit, which releases the ring it displaces. Compare the trace and the
+analysis just before that read, while y is still needed. The last replacement
+invalidates y in both runs. -/
 
 private def middleRing (cap : Nat) : Lowered :=
   let mid := storage 2 cap 0 [some (outerOf 1), some (outerOf 2)]
+  let install := nd [.assign (via "x") (.leaf (lit mid)), .scopeExit []] [7]
   let body := nd [
-    .assign (via "x") (.leaf (lit mid)),
     .formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0]),
     .assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))),
     .read (via "y"),
-    .assign (via "x") (.leaf (lit outerRing)), .scopeExit []] [7]
+    .assign (via "x") (.leaf (lit outerRing)), .scopeExit []] [8]
   { ringWithin with prog := ringWithin.prog.map fun b =>
       { b with nodes := b.nodes.take 5 ++ [
-          nd [.branch (B "again")] [6, 9], body,
-          nd [.formRef "x" (at_ "top" [.field 1])] [8],
+          nd [.branch (B "again")] [6, 10], install, body,
+          nd [.formRef "x" (at_ "top" [.field 1])] [9],
           nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit []] [] (some 5),
-          nd [.scopeExit [["top", "spare", "again", "x", "y"]]] [10],
+          nd [.scopeExit [["top", "spare", "again", "x", "y"]]] [11],
           nd [retStatus 0] []] } }
 
 private def beforeRead (L : Lowered) : Option (Bool × Bool × Bool) := do
-  let (m, f, .ok _ es _) ← stepAt L (0, 6) | none
+  let (m, f, .ok _ es _) ← stepAt L (0, 7) | none
   let (st, _) ← rootFrame m
-  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 6
-  let pre := node.evs.take 3
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 7
+  let pre := node.evs.take 2
   let sa := pre.foldl (fun u e => (evStep c u e).1) a
   let y ← sa.holders.find? (·.name == "y")
   let n := (nodeAccesses c a pre).length
@@ -864,21 +868,19 @@ private def beforeRead (L : Lowered) : Option (Bool × Bool × Bool) := do
     refValid (m.afterRow st.id s x.prior).trace (.binding f.act "y"))
 
 private def firstRingSelection (L : Lowered) : Option (Nat × Nat × Bool) := do
-  let (m, f, _) ← stepAt L (0, 6)
-  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 6
-  let now ← stepStoreBefore L m (nodeAccesses c a (node.evs.take 1)).length
-  let some (.ref q _) := now.root? (.binding f.act "x") | none
-  let (n, _, cap) ← descriptor now q
+  let (m, f, _) ← stepAt L (0, 7)
+  let some (.ref q _) := m.store.root? (.binding f.act "x") | none
+  let (n, _, cap) ← descriptor m.store q
   let s : StepR T := .index "Ring<Outer>" 0
-  guard ((selStep cells Sym.own now (.one q) s).map Sel.places == some [q.below [Layout.slots, 0]])
-  return (n, cap, (formationStep cells Sym.own now (.one q) s).isSome)
+  guard ((selStep cells Sym.own m.store (.one q) s).map Sel.places == some [q.below [Layout.slots, 0]])
+  return (n, cap, (formationStep cells Sym.own m.store (.one q) s).isSome)
 
 #eval expectEq "first selection after installing the ring: length, capacity and formation of y"
   ([2, 1].map fun cap => firstRingSelection (middleRing cap))
   [some (2, 2, true), some (2, 1, false)]
 #eval expectEq "intermediate ring, ordinary and shortened capacity: program and row checks"
   ([2, 1].map fun cap => runVerdict (middleRing cap))
-  [([], [], none, some 0), ([], [], some "function 0 node 6", some 0)]
+  [([], [], none, some 0), ([], [], some "function 0 node 6: what it leaves", some 0)]
 #eval expectEq "before reading through y: shape, analysis validity and trace validity"
   ([2, 1].map fun cap => beforeRead (middleRing cap))
   [some (true, true, true), some (false, true, false)]

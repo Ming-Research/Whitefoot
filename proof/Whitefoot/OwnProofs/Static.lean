@@ -489,17 +489,18 @@ theorem Fits.append (hx : Fits b m xs) (hy : Fits b m ys)
 
 theorem Fits.bindWith (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
     {ds : List (SelectionDep Ty)} (hl : Within b m ls) (hd : DepsWithin b m ds)
-    (subj : List (Loc Ty × RPlace Ty)) :
-    Fits b m (a.bindRef r ls subj ds).holders := by
-  apply (h.filter (·.name != r)).append (ys := [{name := r, targets := ls, dependencies := ds}])
+    (subj : RefSubjects Ty := {}) {capturedRange : Bool} :
+    Fits b m (a.bindRef r ls subj capturedRange ds).holders := by
+  apply (h.filter (·.name != r)).append
+    (ys := [{name := r, targets := ls, capturedRange, dependencies := ds}])
   · exact ⟨by simp, by simpa using hr, by simpa using hl, by simpa using hd⟩
   · intro x hx y hy
     rw [List.mem_singleton.mp hy]
     simpa using (List.mem_filter.mp hx).2
 
 theorem Fits.bindRef (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
-    (hl : Within b m ls) (subj : List (Loc Ty × RPlace Ty) := []) :
-    Fits b m (a.bindRef r ls subj).holders :=
+    (hl : Within b m ls) (subj : RefSubjects Ty := {}) {capturedRange : Bool} :
+    Fits b m (a.bindRef r ls subj capturedRange).holders :=
   h.bindWith hr hl (by simp [DepsWithin]) subj
 
 theorem extend_bound {l : Loc Ty} (h : Bounded b m l) (ss : List (StepR Ty)) :
@@ -766,7 +767,7 @@ theorem Holds.form (ha : Holds b m a) (c : Ctx Ty) (x : String) (p : RPlace Ty)
   split
   · exact ha.mono (Nat.le_add_right _ _)
   · exact Fits.bindWith (ha.mono (Nat.le_add_right _ _)) hx (Fits.resolve ha p hp)
-      (Fits.dependencies ha p) (lengthSubjects a p)
+      (Fits.dependencies ha p) _
 
 theorem Holds.select (ha : Holds b m a) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat))
     (hn : ∀ x ∈ bs, x.1 ∈ vars b) (hp : p.root ∈ roots b) :
@@ -777,7 +778,7 @@ theorem Holds.select (ha : Holds b m a) (p : RPlace Ty) (v : Nat) (bs : List (St
   have he : 1 ≤ bs.length := List.length_pos_of_mem hx
   have hg := Nat.mul_le_mul_right (p.steps.length + 1) he
   rw [Nat.one_mul] at hg
-  refine Fits.bindWith hs (hn _ hx) ?_ ?_ (lengthSubjects a (p.extend [.payload v i]))
+  refine Fits.bindWith hs (hn _ hx) ?_ ?_ _
   · intro l hl
     obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
     exact (extend_bound (Fits.resolve ha p hp u hu) [.payload v i]).mono
@@ -795,7 +796,7 @@ theorem Holds.entries (ha : Holds b m a) (p keys : RPlace Ty) (x : String) (i : 
     exact (extend_bound (Fits.resolve ha p hp u hu) [.keys i]).mono
       (by simp only [cap, List.length_singleton]; omega)
   unfold AState.bindEntries
-  refine Fits.bindWith (ha.mono (Nat.le_add_right _ _)) hn targets ?_ (lengthSubjects a (p.extend [.keys i]))
+  refine Fits.bindWith (ha.mono (Nat.le_add_right _ _)) hn targets ?_ _
   intro d hd
   rcases List.mem_append.mp (List.mem_eraseDups.mp hd) with old | fresh
   · exact (Fits.dependencies ha (p.extend [.keys i])).mono
@@ -862,13 +863,14 @@ theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
   | call => exact ha.call _ _ _ _
   | ret s r =>
     cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
-  | pop =>
+  | pop p _ =>
     simp only [evStep, popStep]
     split
     · exact ha
     split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · exact ((ha.invalidate _ _ _).write _ _).bind _
+    · have noted : Holds b m (a.recordWrite (resolve a p)) := ha
+      exact ((noted.invalidate _ _ _).write _ _).bind _
   | scopeExit => exact Fits.filter (ha.invalidate _ _ _) _
 
 omit [DecidableEq Ty] in
@@ -1436,7 +1438,8 @@ variable {Ty : Type} {b : Body Ty} {j n k : Nat} {old cur : List (Holder Ty)}
 def occupied (x : Holder Ty) := x.targets.length + 2 * x.dependencies.length
 
 def holderScore (k : Nat) (x : Holder Ty) :=
-  total (locScore k) x.targets + total (depScore k) x.dependencies + (if x.invalid.isSome then 2 else 1)
+  total (locScore k) x.targets + total (depScore k) x.dependencies + (if x.invalid.isSome then 2 else 1) +
+    (if x.capturedRange then 0 else 1)
 
 def Stored (b : Body Ty) (j n : Nat) (x : Holder Ty) :=
   x.name ∈ vars b ∧ Slots b (j, x.name) n x.targets ∧ DepSlots b (j, x.name) n x.dependencies
@@ -1467,15 +1470,18 @@ theorem Header.lookup (h : Header b j n old) (hx : x ∈ old) :
     · have ne : y.name ≠ x.name := fun e => fresh (e.symm ▸ List.mem_map_of_mem hx)
       simp [ne, ih hx tail]
 
-/-- After the only possible change of validity, even the reason is kept.
-This is needed for equality of the lists compared by `settle`. -/
+/-- Invalidity keeps its reason, and the captured-range guarantee can only
+be lost. Both changes, as the targets' and dependencies' growth, advance the
+summary's score. This is needed for equality of the lists compared by `settle`. -/
 theorem update_holder {ls : List (Loc Ty)} {ds : List (SelectionDep Ty)} {why : Option String}
+    {capturedRange : Bool}
     (h : Stored b j n x)
     (p : Progress List.length (total (locScore k)) (Slots b (j, x.name)) n x.targets ls)
     (q : Progress List.length (total (depScore k)) (DepSlots b (j, x.name)) n x.dependencies ds)
-    (keep : ∀ w, x.invalid = some w → why = some w) :
+    (keep : ∀ w, x.invalid = some w → why = some w)
+    (keepRange : capturedRange = true → x.capturedRange = true) :
     Progress occupied (holderScore k) (Stored b j) n x
-      {x with targets := ls, dependencies := ds, invalid := why} := by
+      {x with targets := ls, dependencies := ds, invalid := why, capturedRange} := by
   have pl := p.more
   have ql := q.more
   refine ⟨by simp only [occupied]; omega, ?_, ⟨h.1, p.valid, q.valid⟩, ?_⟩
@@ -1484,8 +1490,12 @@ theorem update_holder {ls : List (Loc Ty)} {ds : List (SelectionDep Ty)} {why : 
       cases hi : x.invalid with
       | some w => exact .inl (keep w hi).symm
       | none => cases why <;> simp
+    have rangeFlag : x.capturedRange = capturedRange ∨
+        (if x.capturedRange then 0 else 1 : Nat) < (if capturedRange then 0 else 1 : Nat) := by
+      cases hx : x.capturedRange <;> cases hr : capturedRange <;> simp_all
     simp only [holderScore]
-    rcases p.strict with rfl | pt <;> rcases q.strict with rfl | qt <;> rcases flag with rfl | wt
+    rcases p.strict with rfl | pt <;> rcases q.strict with rfl | qt <;> rcases flag with rfl | wt <;>
+      rcases rangeFlag with rfl | rt
     · exact .inl rfl
     all_goals right; omega
   · intro eq d hd
@@ -1522,9 +1532,11 @@ theorem add_progress (hk : n ≤ k) (h : Stored b j n x) (name : x.name = g.name
     exact dep_progress hk hu (hy' d (List.mem_filter.mp hd).1)
   · intro w hw
     simp [hw]
+  · intro kept
+    exact (Bool.and_eq_true_iff.mp kept).1
 
 def previous (old : List (Holder Ty)) (g : Holder Ty) :=
-  (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
+  (old.find? (·.name == g.name)).getD { name := g.name, targets := [], capturedRange := true }
 
 theorem summary_progress (hk : n ≤ k) (h : Header b j n old) (hn : g.name ∈ vars b)
     (hb : ∀ s ∈ backs, Holds b n s) :
@@ -1621,7 +1633,7 @@ def grow (b : Body Ty) := growth (b.nodes.flatMap (·.evs))
 def ceiling (b : Body Ty) := grow b * (slots b + 1)
 
 def limit (b : Body Ty) :=
-  2 * b.nodes.length * (vars b).length + slots b * (ceiling b + 2)
+  3 * b.nodes.length * (vars b).length + slots b * (ceiling b + 2)
 
 def depth (b : Body Ty) (ex : Joins.Summaries Ty) := grow b * total filled ex
 
@@ -1696,7 +1708,7 @@ theorem depth_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
 
 theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
     total (points (ceiling b)) (rows b f) ≤ limit b := by
-  let cap := width b * (ceiling b + 2) + 2
+  let cap := width b * (ceiling b + 2) + 3
   have per : ∀ r ∈ rows b f, points (ceiling b) r ≤ (vars b).length * cap := by
     intro r hr
     have hd : Header b r.1 _ r.2 := h r hr
@@ -1714,7 +1726,7 @@ theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
         rw [Nat.two_mul]
         exact Nat.add_le_add (unit d.target) (unit d.selector)))
     unfold holderScore cap
-    split <;> omega
+    split <;> split <;> omega
   have he : b.nodes.length * ((vars b).length * cap) = limit b := by
     unfold limit slots cap
     rw [← Nat.mul_assoc, Nat.mul_add, ← Nat.mul_assoc, Nat.add_comm]

@@ -34,6 +34,9 @@ theorem Restricts.refl (a : AState Ty) : Restricts a a :=
 theorem Restricts.trans (h : Restricts a s) (k : Restricts s u) : Restricts a u :=
   ⟨k.names.trans h.names, fun x hv => h.valid x (k.valid x hv), fun x hl => h.live x (k.live x hl)⟩
 
+theorem Restricts.recordWrite (h : Restricts a s) (ws : List (Loc Ty)) : Restricts a (s.recordWrite ws) :=
+  ⟨h.names, h.valid, h.live⟩
+
 theorem valid_map (f : Holder Ty → Holder Ty) (hn : ∀ h, (f h).name = h.name)
     (hv : ∀ h, (f h).invalid = none → h.invalid = none) (hs : List (Holder Ty)) (x : String) :
     Valid (hs.map f) x → Valid hs x := by
@@ -66,10 +69,12 @@ theorem consumes (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   unfold consumeEffect
   split
   · rename_i x _
+    apply Restricts.recordWrite
     apply ((Restricts.refl a).invalidate c (.consume (.path (wholeOf x)))
       s!"a consumption of {x} or a part of it").trans
     exact ⟨rfl, fun _ h => h, fun _ h => List.mem_of_mem_erase h⟩
-  · exact Joins.fold_inv (Restricts a) (.refl a) (fun _ h _ _ => h.invalidate _ _ _)
+  · apply Restricts.recordWrite
+    exact Joins.fold_inv (Restricts a) (.refl a) (fun _ h _ _ => h.invalidate _ _ _)
 
 /-- A whole owned operand must also be live. A substituted write may
 project from such an operand even when the argument names the whole. -/
@@ -376,8 +381,8 @@ theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
     rename_i hx hy
     simp [Ev.places] at hp
     rcases hp with rfl | rfl
-    · exact (access hx).place
-    · exact (access hy).place
+    · exact (access (swapOperandAccess hx)).place
+    · exact (access (swapOperandAccess hy)).place
   | read q | test q _ | branch q =>
     obtain rfl := List.mem_singleton.mp hp
     exact (access (by simpa [evStep] using h)).place
@@ -495,8 +500,8 @@ theorem Declared.restrict (h : Declared b a) (hs : Restricts a s) : Declared b s
   exact h y hy
 
 theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty))
-    {subjects : List (Loc Ty × RPlace Ty)} {deps : List (SelectionDep Ty)} :
-    Declared b (a.bindRef x ls subjects deps) := by
+    (subjects : RefSubjects Ty := {}) {capturedRange : Bool} {deps : List (SelectionDep Ty)} :
+    Declared b (a.bindRef x ls subjects capturedRange deps) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact h g (List.mem_filter.mp hm).1
@@ -562,14 +567,15 @@ theorem Declared.pop (h : Declared b a) (c : Ctx Ty) (p : RPlace Ty) (x : String
   · exact h
   · split
     · exact (h.window _ _ _ _).write _ _
-    · exact (h.restrict ((Restricts.refl a).invalidate _ _ _)).write _ _
+    · have noted := (Restricts.refl a).recordWrite (resolve a p)
+      exact (h.restrict (noted.invalidate _ _ _)).write _ _
 
 theorem Declared.form (h : Declared b a) (c : Ctx Ty) {x : String} (hx : b.isRef x = true)
     (p : RPlace Ty) : Declared b (formRef c a x p).1 := by
   unfold formRef
   split
   · exact h
-  · exact h.bindRef hx _
+  · exact h.bindRef hx _ _
 
 theorem Declared.event {prog : Program Ty} {fn : Nat} {c : Ctx Ty} (h : Declared c.body a)
     (e : Ev Ty) (ht : evTyped c.tc prog fn c.body e = true) : Declared c.body (evStep c a e).1 := by

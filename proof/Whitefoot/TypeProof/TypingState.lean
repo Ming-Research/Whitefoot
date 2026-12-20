@@ -533,41 +533,58 @@ theorem field_forms {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv
   have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
   exact (cleanHeader (TCtx.of sc inv)).run {} h fl mem t read
 
-/-! ## A field's failed lookup is reported -/
+/-! ## Elaborations whose failure typing reports -/
 
-private def FieldElab (cx : TCtx) (fl : FieldView) : Prop :=
-  ∀ r, elabTy cx.sc none fl.site fl.ty ≠ .error (some r)
+/-- An elaboration that typing would report fails with no rejection. -/
+def NoReport (cx : TCtx) (pt : Point) (site : Modules.Site) (t : Modules.TyW) : Prop :=
+  ∀ r, elabTy cx.sc pt site t ≠ .error (some r)
 
-private theorem cleanWeaken {m : TM α} {P : Prop} (h : Clean m False) : Clean m P :=
-  ⟨fun s empty => (h.run s empty).elim⟩
+/-- Every type `headerFaults` elaborates, at the site it elaborates it. -/
+def HeaderElabs (cx : TCtx) : Prop :=
+  (∀ x ∈ cx.sc.d.header.params, NoReport cx none cx.sc.d.site x.ty) ∧
+  (∀ x ∈ cx.sc.d.header.results, NoReport cx none cx.sc.d.site x.ty) ∧
+  (∀ f ∈ cx.sc.d.fields, NoReport cx none f.site f.ty) ∧
+  ∀ root ∈ headerTypeRoots cx.sc.d, NoReport cx none root.1 root.2
+
+private theorem cleanElab (cx : TCtx) (pt : Point) (site : Modules.Site) (t : Modules.TyW) :
+    Clean (cx.elab pt site t) (NoReport cx pt site t) := by
+  constructor
+  intro s empty r eq
+  simp only [TCtx.elab, eq] at empty
+  exact (cleanLeft cleanEmit (fun _ => growsPure _)).run s empty
+
+private theorem cleanBoth {m : TM α} {f : α → TM β} {P Q : Prop}
+    (h : Clean m P) (k : ∀ a, Clean (f a) Q) (g : ∀ a, Grows (f a)) : Clean (m >>= f) (P ∧ Q) :=
+  ⟨fun s empty => ⟨(cleanLeft h g).run s empty, (cleanRight k).run s empty⟩⟩
+
+/-- A loop whose body starts by elaborating the type of its element. -/
+local macro "elab_loop" : tactic => `(tactic| (
+  refine cleanLoop ?_ ?_ ?_
+  · intro _ _
+    repeat' first | with_reducible exact growsElab | grow_step
+  · intro _ _
+    repeat' first
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible exact returnsPure ⟨_, rfl⟩
+      | dsimp only
+      | split
+  · intro _ _
+    exact cleanLeft (cleanElab _ _ _ _) (fun _ => by
+      repeat' first | with_reducible exact growsElab | grow_step)))
 
 set_option maxHeartbeats 800000 in
-/-- The field loop emits every rejection a field's elaboration gives, so a
-clean header leaves only a success or a failure without a report. -/
-private theorem cleanHeaderElab (cx : TCtx) :
-    Clean (headerFaults cx) (∀ fl ∈ cx.sc.d.fields, FieldElab cx fl) := by
-  unfold headerFaults
-  refine cleanRight fun _ => cleanRight fun _ => cleanLeft ?_ (fun _ => ?_)
-  · refine cleanLoop (P := FieldElab cx) ?_ ?_ ?_
-    · intro fl b
-      repeat' first | with_reducible exact growsElab | grow_step
-    · intro fl b
-      repeat' first
-        | with_reducible refine returnsAfter (fun _ => ?_)
-        | with_reducible exact returnsPure ⟨_, rfl⟩
-        | dsimp only
-        | split
-    · intro fl b
-      cases h : elabTy cx.sc none fl.site fl.ty with
-      | ok t => exact ⟨fun _ _ r e => by rw [h] at e; cases e⟩
-      | error e =>
-        cases e with
-        | none => exact ⟨fun _ _ r e => by rw [h] at e; cases e⟩
-        | some r =>
-          simp only [TCtx.elab, h, bind_assoc]
-          refine cleanWeaken (cleanLeft cleanEmit (fun _ => ?_))
-          repeat' first | with_reducible exact growsElab | grow_step
-  · repeat' first | with_reducible exact growsElab | grow_step
+private theorem cleanElabs (cx : TCtx) : Clean (headerFaults cx) (HeaderElabs cx) := by
+  unfold headerFaults HeaderElabs
+  refine cleanBoth ?_ (fun _ => cleanBoth ?_ (fun _ => cleanBoth ?_ (fun _ => ?_) ?_) ?_) ?_
+  · elab_loop
+  · elab_loop
+  · elab_loop
+  · first
+    | elab_loop
+    | (refine cleanLeft ?_ (fun _ => growsPure _); elab_loop)
+  all_goals
+    intro _
+    repeat' first | with_reducible exact growsElab | grow_step
 
 /-! ## TYPE-8 at all argument depths -/
 
@@ -603,6 +620,14 @@ end TypingState
 
 open TypingState
 
+/-- A declaration whose typing reports nothing elaborates each header type
+without a reportable failure. -/
+theorem headerElabs {sc : NameScope} {inv : Inventory} (clean : (typeDecl sc inv).1 = []) :
+    HeaderElabs (TCtx.of sc inv) := by
+  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
+  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
+  exact (cleanElabs (TCtx.of sc inv)).run {} h
+
 theorem noReferenceStored : NoReferenceStored := by
   intro sc inv clean fl mem t ok
   exact noRun inv t (field_forms clean mem ok)
@@ -611,10 +636,7 @@ theorem noReferenceStored : NoReferenceStored := by
 reported failure. -/
 theorem fieldElabReported (sc : NameScope) (inv : Inventory) (clean : (typeDecl sc inv).1 = []) :
     ∀ fl ∈ sc.d.fields, ∀ r, elabTy sc none fl.site fl.ty ≠ .error (some r) := by
-  intro fl mem
-  obtain ⟨tail, eq⟩ := staged_header_prefix sc inv
-  have h := (List.append_eq_nil_iff.mp (eq.trans clean)).1
-  exact (cleanHeaderElab (TCtx.of sc inv)).run {} h fl mem
+  exact (headerElabs clean).2.2.1
 
 namespace TypingState
 

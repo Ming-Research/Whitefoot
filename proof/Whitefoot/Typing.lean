@@ -1354,9 +1354,16 @@ def type8Faults (inv : Inventory) (position : Option String) (site : Site) (t : 
 def type8ParameterPosition (p : Param) : Option String :=
   if p.kind == "&" then none else some "value parameter"
 
-/-- Elaborate header and field types, emitting lookup failures and each
-type's TYPE-8 reports. FN-2 is judged where each nominal is written, since
-a type a binding supplies carries no site of its own. -/
+/-- A const formal's type is written at the declaration. A nested
+signature type uses the site of its function formal or member. -/
+def headerTypeRoots (d : Modules.DeclView) : List (Modules.Site × Modules.TyW) :=
+  (d.header.generics.filter (·.kind == "const")).map (fun g => (d.site, g.ty)) ++
+    d.signatureTypeRoots.map fun root => (root.1, root.2.1.ty)
+
+/-- Elaborate header and field types, emitting lookup failures [TYPE-5].
+TYPE-8 checks parameters, results and fields here and nested signatures
+in `writtenType8Faults`. FN-2 is judged where each nominal is written,
+since a type a binding supplies carries no site of its own. -/
 def headerFaults (cx : TCtx) : TM Unit := do
   let d := cx.sc.d
   let site := d.site
@@ -1378,10 +1385,9 @@ def headerFaults (cx : TCtx) : TM Unit := do
       for r in type8Faults cx.inv (some (if f.payload then "payload field" else "field")) f.site t do
         emit .semantic r
     | none => pure ()
-  for g in d.header.generics do
-    if g.kind == "const" then
-      let _ ← cx.elab none site g.ty
-      pure ()
+  for root in headerTypeRoots d do
+    let _ ← cx.elab none root.1 root.2
+    pure ()
 
 /-- A declaration's typing context. -/
 def TCtx.of (sc : NameScope) (inv : Inventory) : TCtx :=

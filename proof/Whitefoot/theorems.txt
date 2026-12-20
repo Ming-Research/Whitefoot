@@ -239,6 +239,10 @@ ConstReadback L3 proved constReadback
 ConstArgumentSources L3 proved constArgumentSources
 # #1379 TypeProof/ConstApplications.lean joins the three declaration
 # statements in constApplicationSources_of_parts for #1342.
+# #1383 TypeProof/ConstExpansions.lean gives constApplicationExpansions_of
+# from ArgumentExpansionExists and ParameterHeadExpansions (#1418), and
+# constApplicationExpansions_of_checks from BindingCycleChecks and
+# ApplicationReportChecks.
 ConstApplicationExpansions L3 open
 # #1418 parameterHeadExpansions_of has the same premises as
 # argumentExpansionExists_of. It supplies the children omitted by Expands.atom.
@@ -248,9 +252,9 @@ ParameterHeadExpansions L3 open
 ConstApplicationPositions L3 proved constApplicationPositions
 ConstApplicationReceivers L3 open
 ConstApplicationSources L3 open
-# #1318 TypeProof/Sources.lean. writtenConstsEvaluate_of reads the values
-# CONST-2 gives the names of const arguments; #1551 proves it after #1318.
-ConstNameValues L3 open
+# #1318 TypeProof/Sources.lean states it and writtenConstsEvaluate_of reads
+# it; #1551 TypeProof/ConstNames.lean proves it.
+ConstNameValues L3 proved constNameValues
 InventorySources L3 proved inventorySources
 TypedViewSources L3 open
 WrittenEdges L3 proved writtenEdges
@@ -316,7 +320,8 @@ SuccessfulRootsHold L3 open
 # ModuleVerdictSources.
 RootInstanceChecks L3 open
 # #1318 TypeProof/WrittenConsts.lean: writtenConstsEvaluate_of derives it
-# from ConstApplicationSources and ConstNameValues.
+# from ConstApplicationSources and ConstNameValues; ConstApplicationSources
+# is the open one.
 WrittenConstsEvaluate L3 open
 # #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
@@ -455,7 +460,13 @@ RowEntriesApart L4 open
 # (#1225, part 3). See LEAN-L4.md, "Evidence for the state obligations".
 # #1579 must exhibit a selection immediately after the last binding.
 RowLastBinding L4 open
-# #1580 must show occupancy for every qualifying target of any such selection.
+# #1580 shows occupancy for every qualifying target of any such selection
+# from the occupancy of each event boundary: RowOccupied.occupied_of_boundary,
+# and RowOccupied.rowBindingOccupied_of_boundaries as the hookup. Its premise is
+# RowOccupied.BoundaryOccupied (each valid holder's qualifying slots are filled
+# at the boundary, which #930's RowBoundarySelected states and #1575 proves) and
+# RowOccupied.EntryInnerFilled, not yet derived from anything. The statement
+# stays open until both are proved and composed (#1577).
 RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b

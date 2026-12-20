@@ -264,9 +264,6 @@ private theorem declSourceEq (r : DeclRef) (d : DeclView) :
     declSource (withEntries p es) r d = declSource p r d := by
   simp only [declSource, (sameData p es).recordsOfEq, viewEq]
 
-theorem countEq : declCount (withEntries p es) = declCount p := by
-  simp only [declCount, recordsEq]
-
 theorem bindingBoundEq :
     L3.FullArguments.bound (withEntries p es) = L3.FullArguments.bound p := by
   simp only [L3.FullArguments.bound, recordsEq]
@@ -363,7 +360,7 @@ private theorem constValueEq (n : Nat) (r : DeclRef) (d : DeclView) :
 
 theorem constIntEq (r : DeclRef) (d : DeclView) :
     namedConstInt (inScope es sc) r d = namedConstInt sc r d := by
-  simp only [namedConstInt, scProgram, countEq, constValueEq]
+  simp only [namedConstInt, scProgram, bindingBoundEq, constValueEq]
 
 private theorem cTermEq (pt : Point) (site : Site) (c : CTerm) :
     elabCTerm (inScope es sc) pt site c = elabCTerm sc pt site c := by

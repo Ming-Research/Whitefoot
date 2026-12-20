@@ -39,9 +39,9 @@ theorem SelectorsLive.bind {a : AState Ty} (ha : SelectorsLive a) (x : String) :
   · exact List.mem_append_left _ hy
 
 theorem SelectorsLive.bindRef {a : AState Ty} (ha : SelectorsLive a) (x : String) (ls : List (Loc Ty))
-    (subjects : List (Loc Ty × RPlace Ty)) {deps : List (SelectionDep Ty)}
+    (subjects : RefSubjects Ty) {capturedRange : Bool} {deps : List (SelectionDep Ty)}
     (hd : ∀ d ∈ deps, LiveRoot a.live d.selector.root) :
-    SelectorsLive (a.bindRef x ls subjects deps) := by
+    SelectorsLive (a.bindRef x ls subjects capturedRange deps) := by
   intro h hm hv d hd'
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨hm, _⟩ | rfl
@@ -188,7 +188,8 @@ theorem SelectorsLive.pop {a : AState Ty} (ha : SelectorsLive a) (c : Ctx Ty) (p
   · exact ha
   · split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · exact ((ha.invalidate _ _ _).write _ _).bind _
+    · have noted : SelectorsLive (a.recordWrite (resolve a p)) := ha
+      exact ((noted.invalidate _ _ _).write _ _).bind _
 
 /-! ## What a formation depends on -/
 

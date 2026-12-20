@@ -150,6 +150,9 @@ def AState.invalidate (c : Ctx Ty) (st : AState Ty) (e : InvEv (Loc Ty) String) 
       if h.invalid.isNone && h.endedBy c e then { h with invalid := some why }
       else h }
 
+def AState.recordWrite (st : AState Ty) (targets : List (Loc Ty)) : AState Ty :=
+  { st with boundWrites := .write targets :: st.boundWrites }
+
 -- spec REF-2 5af961cdd2b75e9e
 /-- A write of a written place: a structural write invalidates every
 reference that it may be a proper prefix of, a summarized location's witness
@@ -159,8 +162,10 @@ leaf cannot remove a selected path, so it preserves every witness; a read
 through it afterwards reads the write's new version, and facts about the old
 contents stay facts about the old values [STATE-3]. -/
 def writeEffect (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AState Ty :=
-  if ((c.body.placeTy c.tc p).map c.tc.primitive).getD false then st
-  else (resolve st p).foldl (fun s w => s.invalidate c (.write w) "a write of a proper prefix of its path") st
+  let ws := resolve st p
+  let out := if ((c.body.placeTy c.tc p).map c.tc.primitive).getD false then st
+    else ws.foldl (fun s w => s.invalidate c (.write w) "a write of a proper prefix of its path") st
+  out.recordWrite ws
 
 -- spec REF-2 447e62c73a11532a
 /-- A consumption of a written place. Rooted in an own-mode binding, the
@@ -170,8 +175,13 @@ place that received the value. Otherwise it invalidates the references into
 the places it consumes. -/
 def consumeEffect (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AState Ty :=
   match ownRoot c p with
-  | some x => (st.invalidate c (.consume (.path (wholeOf x))) s!"a consumption of {x} or a part of it").kill x
-  | none => (resolve st p).foldl (fun s l => s.invalidate c (.consume l) "a consumption of a prefix of its path") st
+  | some x =>
+    let w := Loc.path (wholeOf x)
+    ((st.invalidate c (.consume w) s!"a consumption of {x} or a part of it").kill x).recordWrite [w]
+  | none =>
+    let ws := resolve st p
+    let out := ws.foldl (fun s l => s.invalidate c (.consume l) "a consumption of a prefix of its path") st
+    out.recordWrite ws
 
 /-- A use of an operand: a copy of a bare place, or a consumption. -/
 def useLeaf (c : Ctx Ty) (st : AState Ty) : Leaf Ty → AState Ty × List OwnRejection
@@ -249,7 +259,7 @@ def lengthSubjects (st : AState Ty) (p : RPlace Ty) : List (Loc Ty × RPlace Ty)
     match st.holders.find? (·.name == r) with
     | none => [(.path p, p)]
     | some h =>
-      let known := (st.refSubjects.lookup r).getD []
+      let known := (st.refSubjects.lookup r).map RefSubjects.places |>.getD []
       h.targets.map fun l =>
         let target := l.extend rest
         let captured := (known.lookup l).getD ⟨.binding r, [.deref]⟩
@@ -259,6 +269,144 @@ def lengthSubjects (st : AState Ty) (p : RPlace Ty) : List (Loc Ty × RPlace Ty)
           | .cover .. => captured.extend rest
         (target, subject)
   | _, _ => [(.path p, p)]
+
+private def captureOf (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option (BoundCapture Ty) :=
+  (holderOf c p).map fun r => ⟨r, st.refSubjects.countP (·.1 == r), p.steps.drop 1⟩
+
+private def boundOperand (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : BoundOperand Ty :=
+  ⟨lengthSubjects st p, captureOf c st p⟩
+
+/-- The suffix below a definite target, through a path or one captured
+target. A cover alone does not identify the target. -/
+private def boundSuffix (target place : Loc Ty) : Option (List (StepR Ty)) :=
+  match target, place with
+  | .path a, .path b =>
+    if a.root == b.root && a.steps.isPrefixOf b.steps then some (b.steps.drop a.steps.length) else none
+  | .cover a i s, .cover b j t =>
+    if a == b && i == j && s.isPrefixOf t then some (t.drop s.length) else none
+  | _, _ => none
+
+/-- A storage length depends on its length word and on the selections
+leading to it. An index uses its base's descriptor, and a segment can
+depend on the shape of its entire base. -/
+private def boundSupport (place : Loc Ty) : List (Loc Ty) :=
+  let (root, steps) := match place with
+    | .path p => (Loc.path { p with steps := [] }, p.steps)
+    | .cover a i s => (Loc.cover a i [], s)
+  let (_, supports) := steps.foldl (fun ((base, acc) : Loc Ty × List (Loc Ty)) step =>
+    let acc := match step with
+      | .index .. => base.extend [.measure Layout.len] :: base.extend [.measure Layout.head] ::
+          base.extend [.measure Layout.cap] :: acc
+      | .segment .. | .segAll .. | .part .. => base :: acc
+      | .range .. | .page .. => base.extend [.measure Layout.len] :: acc
+      | _ => acc
+    (base.extend [step], acc)) (root, [])
+  (if steps.getLast?.any StepR.selectsElems then place else place.extend [.measure Layout.len]) :: supports
+
+private def fixedPrefix (p : RPlace Ty) : RPlace Ty :=
+  { p with steps := p.steps.takeWhile fun
+      | .field .. | .payload .. | .measure .. => true
+      | _ => false }
+
+/-- Captured offsets and fixed projections of entry targets keep their
+identities during the row. A separation there also separates descendants. -/
+private def boundSeparation (c : Ctx Ty) : Query Ty → Bool
+  | .apart a b =>
+    match a.root, b.root with
+    | .refParam _, .refParam _ | .refParam _, .constant _ | .constant _, .refParam _ =>
+      !a.hasDeref && !b.hasDeref &&
+        (c.proves (.apart (fixedPrefix a) (fixedPrefix b)) || c.proves (.apart (a.take 0) (b.take 0)))
+    | _, _ => false
+  | .ne a b => c.proves (.ne a b)
+  | .lt a b => c.proves (.lt a b)
+  | .le a b => c.proves (.le a b)
+  | _ => false
+
+private def boundApart (c : Ctx Ty) (place write : Loc Ty) : Bool :=
+  (boundSupport place).all fun q => !overlapsLoc c.tc (boundSeparation c) q write
+
+private def exchangeSubject (c : Ctx Ty) (place : Loc Ty) (capture : Option (BoundCapture Ty))
+    (target donor : BoundOperand Ty) : Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty)) := do
+  let [source] := donor.subjects | none
+  let separate := fun dest => judgeLoc c.tc (boundSeparation c) dest source.1 != .overlap
+  let suffix ← match target.subjects with
+    | [dest] => if separate dest.1 then boundSuffix dest.1 place else none
+    | _ => do
+      let current ← capture
+      let written ← target.capture
+      guard (current.holder == written.holder && current.generation == written.generation &&
+        written.suffix.isPrefixOf current.suffix && target.subjects.all (fun p => separate p.1))
+      some (current.suffix.drop written.suffix.length)
+  guard (!suffix.contains .deref)
+  return ((source.1.extend suffix, source.2.extend suffix),
+    donor.capture.map fun origin => { origin with suffix := origin.suffix ++ suffix })
+
+/-- Follow a length to its predecessor, recording whether the exchange
+changed its source. Each bound follows at most one predecessor per write. -/
+private def boundBefore (c : Ctx Ty) (subject : Loc Ty × RPlace Ty)
+    (capture : Option (BoundCapture Ty)) (exchanged : Bool) :
+    BoundWrite Ty → Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty) × Bool)
+  | .write ws => if ws.all (boundApart c subject.1) then some (subject, capture, exchanged) else none
+  | .exchange left right =>
+    let same := match left.subjects, right.subjects with
+      | [p], [q] => p.1 == q.1
+      | _, _ => left.capture.isSome && left.capture == right.capture
+    if same then some (subject, capture, exchanged)
+    else if let some (source, origin) := exchangeSubject c subject.1 capture left right then
+      some (source, origin, true)
+    else if let some (source, origin) := exchangeSubject c subject.1 capture right left then
+      some (source, origin, true)
+    else if left.subjects.all (fun w => boundApart c subject.1 w.1) &&
+            right.subjects.all (fun w => boundApart c subject.1 w.1) then
+      some (subject, capture, exchanged)
+    else none
+
+/-- Whether the row has written anything before the step. The entry answer
+about a length speaks of the row's entry, so a row with an earlier write, an
+exchange or an overwrite or a call that writes the length included, reads it
+only through the history. -/
+private def AState.hasWrites (st : AState Ty) : Bool := !st.boundWrites.isEmpty
+
+private def capturedLength (st : AState Ty) (capture : BoundCapture Ty) : Option (CapturedLength Ty) := do
+  guard capture.suffix.isEmpty
+  let holder ← st.holders.find? (·.name == capture.holder)
+  guard (holder.invalid.isNone && holder.capturedRange)
+  if capture.generation == 0 then
+    let base : RPlace Ty := ⟨.binding capture.holder, [.deref]⟩
+    some ⟨⟨holder.targets.map (fun l => (l, base)), some capture⟩, 0⟩
+  else (st.refSubjects.lookup capture.holder).bind (·.lengthOrigin)
+
+private def provesBoundBefore (c : Ctx Ty) (writes : List (BoundWrite Ty))
+    (subject : Loc Ty × RPlace Ty) (capture : Option (BoundCapture Ty))
+    (query : RPlace Ty → Query Ty) (needsBound : Bool) : Bool :=
+  let source : Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty) × Bool) :=
+    writes.foldlM (fun (s, origin, changed) w => boundBefore c s origin changed w) (subject, capture, false)
+  source.any fun (entry, _, changed) => !(needsBound || changed) || c.proves (query entry.2)
+
+private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
+    (query : RPlace Ty → Query Ty) (onlyExchanged : Bool := false) : Bool :=
+  let capture := captureOf c st base
+  let needsBound := !onlyExchanged || capture.any (·.generation != 0)
+  let written := st.hasWrites
+  let capturedProof := if written then capture.bind fun r => do
+    let origin ← capturedLength st r
+    let writesAtCapture := st.boundWrites.drop (st.boundWrites.length - origin.writeCount)
+    let proved := origin.operand.subjects.all fun subject =>
+      provesBoundBefore c writesAtCapture subject origin.operand.capture query true
+    if r.generation != 0 || proved then some proved else none
+  else none
+  match capturedProof with
+  | some proved => proved
+  | none => (lengthSubjects st base).all fun subject =>
+      if written then
+        -- An exact entry page keeps its captured length. A page prefix may
+        -- also describe a descendant with a length of its own.
+        let heldPage := match subject.1 with
+          | .path p => p.steps.getLast?.any StepR.isPage && subject.2.steps == [StepR.deref]
+          | .cover .. => false
+        if heldPage then !needsBound || c.proves (query subject.2)
+        else provesBoundBefore c st.boundWrites subject capture query needsBound
+      else onlyExchanged || c.proves (query subject.2)
 
 /-- The obligations of each range step a formation newly writes, over the
 locations of the place before the step: the base type's reference-origin
@@ -278,7 +426,7 @@ def rangeRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRej
       | none => some (c.reject "REF-4" "a range step over a base whose row gives no range kind")
       | some _ =>
         let base : RPlace Ty := p.take (d + n)
-        let bounded := (lengthSubjects st base).all fun (_, subject) => c.proves (.leLen hi subject)
+        let bounded := boundAtFormation c st base (.leLen hi)
         if c.proves (.le lo hi) && bounded then none
         else some (c.reject "REF-4" "the range obligation lo <= hi <= len is not proved")
     | _ => none
@@ -298,6 +446,22 @@ def selectorRejection (c : Ctx Ty) (p : RPlace Ty) : Option OwnRejection :=
       if 0 < c.tc.pageSize t then none
       else some (c.reject "REF-4" "a page selection over a base that is not paged")
     | _ => none
+
+/-- The element and page bounds whose proof source may change inside the row
+[OP-4]: an exchange moves it, and an overwrite or a call that writes the length
+ends it. A bound the row's entry gives is asked of the entry only through the
+row's earlier writes (`boundAtFormation`). -/
+def indexAtFormationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
+  let (d, steps) := writtenSteps c p
+  (List.range steps.length).findSome? fun n =>
+    let base := p.take (d + n)
+    let query : Option (RPlace Ty → Query Ty) := match steps[n]? with
+      | some (.index _ i) | some (.segment _ i) => some (.ltLen i)
+      | some (.page t i) => some (.ltPageCount t i)
+      | _ => none
+    if query.any (fun q => !boundAtFormation c st base q true) then
+      some (c.reject "OP-4" "the subscript's bound at formation is not proved")
+    else none
 
 /-- The checks of a formation of a reference to a written place, made
 wherever the formation is written, a call argument included [REF-4]: it names
@@ -319,14 +483,28 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
       | none =>
         match rangeRejection c st p with
         | some x => some x
-        | none => selectorRejection c p
+        | none => (selectorRejection c p).orElse fun _ => indexAtFormationRejection c st p
 
 /-- The state with a reference variable bound to locations, valid. -/
 def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
-    (subjects : List (Loc Ty × RPlace Ty) := [])
+    (subjects : RefSubjects Ty := {}) (capturedRange : Bool := false)
     (dependencies : List (SelectionDep Ty) := []) : AState Ty :=
-  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls, dependencies }],
-            refSubjects := (r, subjects) :: st.refSubjects.filter (·.1 != r) }
+  { st with holders := st.holders.filter (·.name != r) ++
+              [{ name := r, targets := ls, capturedRange, dependencies }],
+            refSubjects := (r, subjects) :: st.refSubjects }
+
+private def formationCapturesRange (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Bool :=
+  match (writtenSteps c p).2.getLast? with
+  | some step => step.selectsElems
+  | none => (holderOf c p).any fun r => (st.holders.find? (·.name == r)).any (·.capturedRange)
+
+private def formationSubjects (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : RefSubjects Ty :=
+  let operand := boundOperand c st p
+  let lengthOrigin := match (writtenSteps c p).2.getLast? with
+    | some step =>
+      if step.selectsElems then some ⟨operand, st.boundWrites.length⟩ else none
+    | none => operand.capture.bind (capturedLength st)
+  { places := operand.subjects, lengthOrigin }
 
 -- spec PRE-1 ceeb7ea59a9e33a2
 /-- The selection path and selector are resolved in the same input state.
@@ -335,7 +513,7 @@ def AState.bindEntries (st : AState Ty) (r : String) (map keys : RPlace Ty) (i :
   let targets := (resolve st map).map (·.extend [.keys i])
   let sets := resolve st keys ++ (dependenciesOf st keys).map (·.selector)
   let fresh := targets.flatMap fun t => sets.map fun k => SelectionDep.mk t k
-  st.bindRef r targets (lengthSubjects st (map.extend [.keys i]))
+  st.bindRef r targets { places := lengthSubjects st (map.extend [.keys i]) } false
     (dependenciesOf st (map.extend [.keys i]) ++ fresh).eraseDups
 
 -- spec REF-1 defaa6c7f111bee1
@@ -355,7 +533,8 @@ and each newly written range step its obligations. -/
 def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List OwnRejection :=
   match formationRejection c st p with
   | some x => (st, [x])
-  | none => (st.bindRef r (resolve st p) (lengthSubjects st p) (dependenciesOf st p), [])
+  | none => (st.bindRef r (resolve st p) (formationSubjects c st p) (formationCapturesRange c st p)
+      (dependenciesOf st p), [])
 
 -- spec REF-4 2e05072e12a54198
 -- spec REF-4 255041a4e4ba6297
@@ -399,7 +578,7 @@ valid after the arm ends: only an event of REF-2 ends it. -/
 def selectRef (st : AState Ty) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat)) : AState Ty :=
   bs.foldl (fun s (x, i) =>
     let step := [.payload v i]
-    s.bindRef x ((resolve st p).map (·.extend step)) (lengthSubjects st (p.extend step))
+    s.bindRef x ((resolve st p).map (·.extend step)) { places := lengthSubjects st (p.extend step) } false
       (dependenciesOf st (p.extend step))) st
 
 /-- The type of an operand, when it is a place. -/
@@ -446,8 +625,10 @@ def windowBound (x t : Loc Ty) : Option (Query Ty) :=
 of type `w`, made invalid, except where `keeps` keeps it [OP-10]. -/
 def endWindowRefs (c : Ctx Ty) (st : AState Ty) (x : RPlace Ty) (w : Ty)
     (keeps : Loc Ty → Loc Ty → Bool) : AState Ty :=
-  (resolve st x).foldl (fun s xl =>
+  let ws := resolve st x
+  let out := ws.foldl (fun s xl =>
     s.invalidate c (.other fun t => intoWindow c w xl t && !keeps xl t) "a window operation ended its bound") st
+  out.recordWrite ws
 
 /-- What a call's substituted row may do to the filled slots of a window
 whose `len` it writes [WIN-2]: remove elements, or insert them among the
@@ -534,8 +715,20 @@ def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState 
     | some w => ((writeEffect c (endWindowRefs c st b w fun _ _ => false) (wholeOf x)).bind x, [])
     | none =>
       let hit := fun t => (resolve st b).any (overlapsLoc c.tc c.proves t)
-      ((writeEffect c (st.invalidate c (.other hit) "a window operation destroyed its selection") (wholeOf x)).bind x,
+      let st := (st.recordWrite (resolve st b)).invalidate c (.other hit) "a window operation destroyed its selection"
+      ((writeEffect c st (wholeOf x)).bind x,
         [])
+
+/-- An exchange operand forms its place in the state before either write. -/
+def swapOperandRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
+  (accessRejection c st p).orElse fun _ =>
+    (rangeRejection c st p).orElse fun _ => indexAtFormationRejection c st p
+
+theorem swapOperandAccess {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    (h : swapOperandRejection c st p = none) : accessRejection c st p = none := by
+  cases he : accessRejection c st p with
+  | none => rfl
+  | some r => simp [swapOperandRejection, he] at h
 
 -- spec OWN-1 21ecc9441b4e2467
 -- spec OWN-13 a2309c4330f73041
@@ -583,10 +776,12 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
       | some r => (st, rs ++ [r])
       | none => (writeEffect c st p, rs)
   | .swap p q =>
-    match accessRejection c st p, accessRejection c st q with
+    match swapOperandRejection c st p, swapOperandRejection c st q with
     | some r, _ => (st, [r])
     | none, some r => (st, [r])
-    | none, none => (writeEffect c (writeEffect c st p) q, [])
+    | none, none =>
+      let out := writeEffect c (writeEffect c st p) q
+      ({ out with boundWrites := .exchange (boundOperand c st p) (boundOperand c st q) :: st.boundWrites }, [])
   | .read p => (st, (accessRejection c st p).toList)
   | .formRef r p => formRef c st r p
   | .formRange r b lo hi => formRange c st r b lo hi
@@ -666,6 +861,7 @@ def entryState (b : Body Ty) : AState Ty :=
 def mergeHolder (a b : Holder Ty) : Holder Ty :=
   { a with targets := (a.targets ++ b.targets).eraseDups,
            dependencies := (a.dependencies ++ b.dependencies).eraseDups,
+           capturedRange := a.capturedRange && b.capturedRange,
            invalid := match a.invalid with
              | some w => some w
              | none => b.invalid }
@@ -673,7 +869,8 @@ def mergeHolder (a b : Holder Ty) : Holder Ty :=
 /-- A reference variable's description on an edge into a join that does not
 bind it: no longer valid, since that edge gives it no reference. -/
 def unboundOnEdge (h : Holder Ty) : Holder Ty :=
-  { h with invalid := match h.invalid with
+  { h with capturedRange := false,
+           invalid := match h.invalid with
              | some w => some w
              | none => some "an incoming edge does not bind it" }
 
@@ -859,6 +1056,7 @@ def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder
   { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
              dependencies := (b.dependencies.filter fun d => !g.dependencies.contains d).foldl
                (contributeDep h g.name) acc.dependencies,
+             capturedRange := acc.capturedRange && b.capturedRange,
              invalid := match acc.invalid, g.invalid with
                | some w, _ => some w
                | none, none => b.invalid
@@ -866,7 +1064,8 @@ def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder
 
 /-- Update the previous summary at the name of a holder at this head. -/
 def summarizeHolder (old : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) (g : Holder Ty) :=
-  let was : Holder Ty := (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
+  let was : Holder Ty := (old.find? (·.name == g.name)).getD
+    { name := g.name, targets := [], capturedRange := true }
   backs.foldl (addBack g h) was
 
 -- spec REF-1 6de942247a5ca78e
@@ -922,6 +1121,7 @@ def enterHolders (h : Nat) (live : List String) (enter : List (Holder Ty)) (summ
     | some g =>
       { e with targets := g.targets.foldl (contribute (h, e.name)) e.targets,
                dependencies := g.dependencies.foldl (contributeDep h e.name) e.dependencies,
+               capturedRange := e.capturedRange && g.capturedRange,
                invalid := match e.invalid with
                  | some w => some w
                  | none =>
@@ -939,8 +1139,8 @@ def enterHolders (h : Nat) (live : List String) (enter : List (Holder Ty)) (summ
 each variable the head held (`headerHolders`), and, as it was, the summary of
 each variable the head did not hold in this round. None is dropped, so a
 round adds a variable, adds a root to one, turns a root's shape into a cover,
-shortens a cover or ends a validity, and does not narrow what the backedges
-added [REF-1]. -/
+shortens a cover, ends a validity or loses the guarantee of a captured range.
+It does not narrow what the backedges added [REF-1]. -/
 def keepHolders (old new : List (Holder Ty)) : List (Holder Ty) :=
   old.map (fun g => (new.find? (·.name == g.name)).getD g) ++ new.filter fun n => !old.any (·.name == n.name)
 
@@ -963,14 +1163,14 @@ def passInput (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty)) 
   if c.node == 0 then
     let s := entryState c.body
     ({ s with holders := enterHolders c.node s.live (s.holders.map (Holder.atHeader c.node (reboundAt c.body c.node)))
-                           summary, refSubjects := [] }, [])
+                           summary, refSubjects := [], boundWrites := [] }, [])
   else
     let joined := joinEdges (ps.map (·.holders))
     let live := joinLive c ps
     let hs := if (heads c.body).contains c.node then
         enterHolders c.node live.1.live (joined.map (Holder.atHeader c.node (reboundAt c.body c.node))) summary
       else joined
-    ({ live.1 with holders := hs, refSubjects := [] }, live.2)
+    ({ live.1 with holders := hs, refSubjects := [], boundWrites := [] }, live.2)
 
 /-- The state and rejections after the events of one node. -/
 def passEvents (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) : AState Ty × List OwnRejection :=
@@ -1055,7 +1255,8 @@ events bind, with locations of at most `roots` roots, the reference
 parameters' targets and the roots the binding events write. Each holder has
 one slot per root and two per pair of target and selector roots.
 A round that changes a summary adds a
-variable, ends a validity, adds a root to a description, turns a root's shape
+variable, ends a validity, loses the guarantee of a captured range,
+adds a root to a description, turns a root's shape
 into a cover once, or shortens a cover's prefix. A location a pass delivers
 is at most `grow` steps longer than the longest location of the summaries the
 pass started from, a shape enters a summary only where a root is added, a
@@ -1072,7 +1273,7 @@ def summaryFuel (b : Body Ty) : Nat :=
   -- For each pair of target and selector roots two more prefixes can
   -- grow and shorten, each bounded by the same argument as a target.
   let slots := b.nodes.length * names * (roots + 2 * roots * roots)
-  2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
+  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
 
 /-- The contribution of a pass to each head's summary: what each backedge's
 state delivers, each variable the loop may rebind with opaque captured
