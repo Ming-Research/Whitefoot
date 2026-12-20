@@ -430,21 +430,62 @@ theorem heldFitsWithHoles : HeldFitsWithHoles := by
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-/-- The action and result checks with the context and input of this row. -/
-theorem RowRun.stepChecks (d : RowRun C P Ty) :
-    stepActs d.context d.fn d.R.prog d.R.nodeOf d.st.frames (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
-      d.input d.node d.store d.events d.ctl = true ∧
-    stepLeaves d.context d.R.prog (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
-      d.input d.node d.store d.events d.ctl = true := by
+theorem RowRun.nodeAtRow (d : RowRun C P Ty) :
+    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
+  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
+
+/-- Realization for the successful execution recorded by this row. -/
+theorem RowRun.stepRealized (d : RowRun C P Ty) :
+    stepRealizes d.R.tc (d.R.val d.m d.f) d.R.prog d.R.nodeOf d.R.pr d.fn d.j d.m.store d.f.act
+      d.snapshot d.st.frames (.ok d.store d.events d.ctl) = true := by
   obtain ⟨fn, j, point, real⟩ := realizes_at d.reached.1 d.running
   rw [d.point] at point
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
   have ok := d.result
   unfold Realized.result at ok
   rw [ok] at real
-  obtain ⟨c, st, node, atNode, acts, leaves⟩ := stepRealizes_ok real
-  have ins := Realized.ins_of_stateAt d.body d.state
-  simp only [nodeAt?, d.body, ins, Option.bind_some, id, d.atNode, Option.some.injEq, Prod.mk.injEq] at atNode
+  exact real
+
+/-- The state-source check uses the input and output stores of the same row. -/
+theorem RowRun.atomic_sources (d : RowRun C P Ty) :
+    atomicSources d.context d.m.store d.store d.f.act d.input d.node
+      (callersOutsideState (nodeAt? d.R.tc d.R.prog d.R.pr) d.R.nodeOf (d.st.frames.drop 1) d.m.store) = true :=
+  stepRealizes_atomicSources d.stepRealized d.nodeAtRow
+
+/-- The holes used for projection are selected by reached parameters.
+At a state target this gives both endpoint lookups and rules out a
+write through a statement of the running frame. -/
+theorem RowRun.entry_state (d : RowRun C P Ty) {q : Place} {o : ObjId}
+    (mem : q ∈ rowHoles d.m.store d.b d.f.act []) (root : q.root = .state o) :
+    (d.b.stateApart d.f.act d.m.store o = true ∧ d.b.stateApart d.f.act d.store o = true) ∧
+    d.node.beginsAtomic = false ∧
+    ∀ sa ∈ nodeAccesses d.context d.input d.node.evs, ∀ l ∈ sa.locs, ∀ x, l.root ≠ .state x := by
+  simp only [rowHoles, List.nil_append, List.mem_flatMap] at mem
+  obtain ⟨⟨x, t, mode⟩, _, target⟩ := mem
+  change q ∈ (if mode == .ref && d.b.inRow x then
+    heldTargets d.m.store (.binding d.f.act (entryName x)) else []) at target
+  split at target
+  · rename_i reached
+    have row := (Bool.and_eq_true_iff.mp reached).2
+    simp only [Body.inRow, List.any_eq_true, beq_iff_eq] at row
+    obtain ⟨e, he, rfl⟩ := row
+    cases saved : d.m.store.root? (.binding d.f.act (entryName e.path.param)) with
+    | none => simp [heldTargets, saved] at target
+    | some v =>
+      have atTarget : q ∈ v.targets.getD [] := by simpa [heldTargets, saved] using target
+      exact ⟨atomicSources_entry d.atomic_sources he saved (.inl atTarget) root,
+        atomicSources_noLocalState d.atomic_sources he saved (.inl atTarget) root⟩
+  · simp at target
+
+/-- The action and result checks with the context and input of this row. -/
+theorem RowRun.stepChecks (d : RowRun C P Ty) :
+    stepActs d.context d.fn d.R.prog d.R.nodeOf d.st.frames (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
+      d.input d.node d.store d.events d.ctl = true ∧
+    stepLeaves d.context d.R.prog (d.R.val d.m d.f) d.m.store d.f.act d.snapshot
+      d.input d.node d.store d.events d.ctl = true := by
+  obtain ⟨c, st, node, atNode, acts, leaves⟩ := stepRealizes_ok d.stepRealized
+  rw [d.nodeAtRow] at atNode
+  simp only [Option.some.injEq, Prod.mk.injEq] at atNode
   obtain ⟨rfl, rfl, rfl⟩ := atNode
   exact ⟨acts, leaves⟩
 
