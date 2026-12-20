@@ -895,8 +895,8 @@ end Complete
 
 /-! ## One interface record in two package scopes
 
-The outer package registers child as a module and also binds the package
-rooted there as lib. Both read child/module.wfm. Its B names pkg::s::X,
+The outer package registers child as a module and names the standard
+library rooted there. Both read child/module.wfm. Its B names pkg::s::X,
 so the second visit to B continues in a different module. -/
 
 namespace SharedRecord
@@ -908,7 +908,7 @@ private def inner : ModId := ⟨["child"], []⟩
 private def first : ModId := ⟨[], ["s"]⟩
 private def lastMod : ModId := ⟨["child"], ["s"]⟩
 private def nextX := pkgP ["s", "X"]
-private def nextB : Path := ⟨.ident "lib", ["B"]⟩
+private def nextB := stdP ["B"]
 
 private def param (n : String) : Generic := { kind := "const", name := n, ty := tyP "u64" }
 private def publicBinding (f : FileId) (name : String) (arg : TyW) : DeclView :=
@@ -934,11 +934,10 @@ private def program : Program :=
   let pair : DeclView :=
     { kind := .struct, name := "Pair", generic := true, site := ⟨f, 56, 89⟩,
       header := { generics := [param "a", param "b"] } }
-  { main := .graph [], stdRoot := Kernel.Modules.Reader.stdDir,
+  { main := .graph [], stdRoot := ["child"],
     host := { dirs := [[], ["s"], ["child"], ["child", "s"]],
               files := [graphFile, (["child"], "modules.wfg"), f, g, h] },
-    graphs := [([], { bindings := [{ name := "lib", location := "child", site := default }],
-                      rows := [row ["s"] [⟨.ident "lib", []⟩], row ["child"] [pkgP ["s"]]] }),
+    graphs := [([], { rows := [row ["s"] [stdP []], row ["child"] [pkgP ["s"]]] }),
                (["child"], { rows := [row ["s"] [], row [] [pkgP ["s"]]] })],
     records := [(f, { shared with items := shared.items ++ [.decl pair, .decl owner] }),
                 (g, groupRecord g "X" [.name nextB 0] [sigUse g nextB 40 46]),
