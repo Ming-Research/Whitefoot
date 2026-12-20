@@ -238,7 +238,9 @@ ConstArgumentSources L3 proved constArgumentSources
 # #1379 TypeProof/ConstApplications.lean joins the three declaration
 # statements in constApplicationSources_of_parts for #1342.
 # #1383 TypeProof/ConstExpansions.lean gives constApplicationExpansions_of
-# from ArgumentExpansionExists and ParameterHeadExpansions (#1418).
+# from ArgumentExpansionExists and ParameterHeadExpansions (#1418), and
+# constApplicationExpansions_of_checks from BindingCycleChecks and
+# ApplicationReportChecks.
 ConstApplicationExpansions L3 open
 # #1418 parameterHeadExpansions_of has the same premises as
 # argumentExpansionExists_of. It supplies the children omitted by Expands.atom.

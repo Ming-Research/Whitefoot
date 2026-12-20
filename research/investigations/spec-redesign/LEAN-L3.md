@@ -5623,10 +5623,21 @@ still needs `ConstApplicationExpansions` (#1383) and
 
 #### Expansion at the selected const application (#1383)
 
-`ModulesPass.expansionWitnesses` uses the original module reports and
-`ModuleResolutionSources` to recover `ArgumentsPass`. The source shape
-supplies `CompleteRecords` to `ArgumentExpansionExists`. Both inputs
-matter. In `shortField`, the head announces two items but only one
+[constApplicationExpansions_of](../../../proof/Whitefoot/TypeProof/ConstExpansions.lean)
+proves `ConstApplicationExpansions` from two statements of #1418:
+`ArgumentExpansionExists` for the written items and their whole lists,
+and `ParameterHeadExpansions` for the items on a head whose expansion
+reads none of them. `constApplicationExpansions_of_checks` supplies both
+through `argumentExpansionExists_of` and `parameterHeadExpansions_of`.
+The premises left for #1043 are therefore `BindingCycleChecks` and
+`ApplicationReportChecks`. `constApplication_read` adds that
+`FullArguments.read` returns that expansion, the only one the list has.
+
+`ModulesPass.expansionWitnesses` recovers `ArgumentsPass` from the
+original module reports (`moduleReportSources`) and the name resolution
+`moduleResolutionSources_of_inventory inventoryConditionsGiveOnce`. Both
+are proved. The source shape supplies `CompleteRecords` to
+`ArgumentExpansionExists`. Both inputs matter. In `shortField`, the head announces two items but only one
 follows it. The argument checks pass, the shape check fails, and the
 reader finds no expansion of the field.
 
@@ -5647,8 +5658,8 @@ in the expanded list stays 1. The reader returns the literal 4 for
 the closed call `f::<4>()` at the call site. In `T<n>`, elaboration
 gives the type parameter and the child list reads as one const parameter.
 
-The remaining composition needs the complete written lists from #1418.
-The table distinguishes whole applications from types that enclose them.
+`root_items` takes each root's list from one of #1418's witnesses. The
+table distinguishes whole applications from types that enclose them.
 
 | Source root | Evidence for the selected list |
 | --- | --- |
@@ -5672,7 +5683,7 @@ Each passes `VerdictInputs.sourceRecords` and has one const slot.
 | Record | Module verdict | `FullArguments.read` of the items | Run |
 | --- | --- | --- | --- |
 | `struct Holder<T, const n: u64> { x: T<Run<u8>, n> }` | refused, FN-2 at `T` | none | [8500d01f6](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633) |
-| the same, with `g` stored with the qualifier `u8` after `n` | clean | none | [d3c63a5b8](https://github.com/Ming-Research/Whitefoot/actions/runs/50570618689), [cb2cafc3d](https://github.com/Ming-Research/Whitefoot/actions/runs/50572666137) |
+| the same, with `g` stored with the qualifier `u8` after `n` | clean before #1418; refused by the source-record check after it, FN-3 at `g` | none | [d3c63a5b8](https://github.com/Ming-Research/Whitefoot/actions/runs/50570618689), [cb2cafc3d](https://github.com/Ming-Research/Whitefoot/actions/runs/50572666137), [after #1418](https://github.com/Ming-Research/Whitefoot/actions/runs/50630782045) |
 | `struct Holder<interface G: G<m>> { x: G<m> }` | refused, TYPE-5 at the field | one const parameter | [verdict](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633), [reader](https://github.com/Ming-Research/Whitefoot/actions/runs/50592857899) |
 | `f::<Run<u8>, 3>()` and `Wrap<Run<u8>, 3>(v: 1_u8)` | refused, TYPE-8 at the call | none for both lists | [verdict](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633), [reader](https://github.com/Ming-Research/Whitefoot/actions/runs/50592857899) |
 
@@ -5683,9 +5694,10 @@ and to `ParameterHeadExpansions`. The type parameter `T` closes its item
 by `Expands.atom`. `fnArgTarget` misses `g` with `.qualified`, which
 `missRejection` does not report. Chapter 6's `expandArgs` fails at `g`, so
 FN-2 has no list to compare at `T`. GRAM-5 has no place for a qualifier on
-a bare IDENT. #1418's source-record check of a callable path against its
-qualifier count refuses the record. It is on that work's branch at
-`a82779804`, not on main.
+a bare IDENT. #1418 added a source-record check of a callable path
+against its qualifier count, and an FN-3 report for that miss. On main
+`VerdictInputs.sourceRecords` refuses the record, and its guards now say
+so. The counterexample no longer holds against either statement.
 
 A run written as a call's type argument makes the item's witness
 expand only the run's element (`referentBody`). Source shape excludes

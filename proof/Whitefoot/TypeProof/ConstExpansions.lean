@@ -17,6 +17,8 @@ the expansion of the written items (`ArgumentExpansionExists`) and of the
 items written on a head whose expansion reads none of them
 (`ParameterHeadExpansions`). The name resolution the argument checks
 need is `moduleResolutionSources_of_inventory`.
+`constApplicationExpansions_of_checks` takes both premises from the
+binding cycle and application report checks.
 
 Each const root is a written type, a binding's interface application, an
 initializer's construction, a call's explicit or construction list, a
@@ -27,7 +29,7 @@ shape gives every item complete boundaries. -/
 namespace Kernel
 namespace L3
 
-open Modules (Program Params ModId FileId DeclView Site TyW WTok)
+open Modules (Params ModId FileId DeclView Site TyW WTok)
 open ArgumentExpansion.Prefix (children)
 
 /-! ## Item boundaries
@@ -644,7 +646,7 @@ end
 
 section Roots
 
-variable {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p : Program}
+variable {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p : Modules.Program}
   {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d : DeclView}
 
 /-- Every header type is written outside the statements. -/
@@ -657,7 +659,8 @@ theorem headerTypes_point {row : ConstRoot} (mem : row ∈ ArgumentExpansion.hea
   · rfl
   · split at ct
     · cases ct
-    · rw [List.mem_singleton.mp ct]
+    · obtain rfl := List.mem_singleton.mp ct
+      rfl
 
 private theorem outside {i : Nat} (h : i ≠ 0 ∨ d.bindsTo = none) :
     ¬(i = 0 ∧ d.bindsTo.isSome = true) := by
@@ -705,8 +708,7 @@ theorem root_items (expand : ArgumentExpansionExists) (heads : ParameterHeadExpa
       obtain ⟨ys, exp⟩ := wit.binding_at_root bind
       exact .of_list exp hs each (ArgumentExpansion.Prefix.whole each)
     · -- Parameter, result, signature, field and const declaration types.
-      have point := headerTypes_point ordinary
-      dsimp only at point
+      have point : pt = none := headerTypes_point ordinary
       subst point
       obtain ⟨written, rowShape⟩ := ArgumentExpansion.header_row shaped ordinary
       obtain ⟨i, hi, typeRoot, other⟩ := ArgumentExpansion.header_at ordinary
@@ -818,6 +820,13 @@ theorem constApplicationExpansions_of (expand : ArgumentExpansionExists)
   dsimp only
   intro slot a _ _ pt s dom q items app
   exact app.expand_of_roots fun ts hw => root_items expand heads pass hm hd hw
+
+/-- Both premises follow from the binding cycle and application report
+checks, the premises of the written argument witnesses. -/
+theorem constApplicationExpansions_of_checks (cycles : BindingCycleChecks)
+    (reports : ApplicationReportChecks) : ConstApplicationExpansions :=
+  constApplicationExpansions_of (argumentExpansionExists_of cycles reports)
+    (parameterHeadExpansions_of cycles reports)
 
 /-- The full reader returns that expansion, the only one the list has. -/
 theorem constApplication_read (expand : ArgumentExpansionExists) (heads : ParameterHeadExpansions) :
