@@ -830,6 +830,48 @@ target map, output selection, fits or other row obligations fail there,
 or if removing the exemption for the field does not lose fit precisely
 in the length-zero window. The control must stop for nesting in all three.
 
+**Result.** [Proof run 50580560797](https://github.com/Ming-Research/Whitefoot/actions/runs/50580560797)
+on `272bfb5f4` passed. These are executable checks of the judgments, not
+a theorem negating the statement. `staticPremises`, `noReboundHolders`,
+`insAgree`, the initial constants check and the walk with `realizedTest`
+pass in all three runs. These are the data used by `realizes_of_walk`
+in `WalkRealizes.lean` with `cells_lawful` and the unpatched lowering's
+creation walk. The facts lists are empty, so no positive answer needs
+justification. The walk tests realization at every machine, including the
+one with the stopped control. It does not demand progress.
+
+At function 1 node 0 the running frame agrees and shares targets with
+the empty map. The entry target lies at `[Layout.slots, 0]`. The input
+state type is `WindowRecord`. The row leaves the state itself unchanged,
+the entry typed, the new binding valid and its selection at the whole
+state. `finalFit` checks `RowSelected` and `fitsIn` with no pending
+destination. `rowFindings` and `rootFaults` report nothing.
+
+| Callee's state type after the row | First word | `heldFits` | `RowEventsAgree` finding |
+| --- | --- | --- | --- |
+| `Slots<u64>` | 0 | false | function 1 node 0 |
+| `Slots<u64>` | 1 | true | none |
+| `WindowRecord` | 0 | true | none |
+
+In the first row `windowShapedExcept` skips slot zero because its path
+is exempt. Restoring the slot's value and type gives no evidence that
+`len` counts it filled [WIN-1]. The two controls isolate that missing
+fact. In particular, no write through a state root is needed.
+
+**Comparison to make.** Can the model separate the two origins of a
+state without excluding a reference to a handle or a write through a
+reference to state? Compare requiring an empty holding list at an atomic
+begin with requiring the following separation. When an entry target of a
+parameter the row reaches is rooted at an object state, no atomic binding
+of this activation names that same state in the input or output store.
+The latter test uses only the stores, body and activation of the row.
+Include a range's base for an empty range. Reject a candidate if it
+admits the conflicting begin in any of the three runs, or if it refuses
+an ordinary callee writing the state, a callee beginning a statement on a
+handle passed by reference, a repeated statement or the containing window
+with only a slot written, in a binding and in state. The second test
+should distinguish entry from exit at the conflicting begin.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation

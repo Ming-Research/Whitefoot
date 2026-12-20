@@ -1,5 +1,6 @@
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipAtomicRealizesWalk
+import Fixtures.OwnershipAtomicTesting
 
 /-! # A parameter and a second atomic binding of the same state
 
@@ -77,5 +78,80 @@ private def atSecondBegin (L : Lowered) :
    some (some "WindowRecord", true, true, [], some (false, true, true))]
 #eval expectEq "state over field, agreement after the row"
   (casesAtBegin.map fun L => (checkRun L).of "RowEventsAgree") [["function 1 node 0"], [], []]
+
+/-- As in `windowOverSlot`, only the slot parameter is reached. The
+window is the caller's object state and the callee writes the slot
+through the reference parameter, without opening another statement. -/
+def stateOverSlot : Lowered :=
+  let slot := via "v" [.index "Slots<u64>" 1]
+  { prog := [
+    { locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.call 1 [.ref (via "v"), .ref slot] [slot] none false] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retStatus 0] []] },
+    (windowOverSlot true).prog.getD 1 {}] }
+
+#eval expectEq "state over slot, program and run"
+  (let r := checkRun stateOverSlot
+   (premisesHold stateOverSlot, r.exit, r.findings)) (true, some 0, [])
+#eval expectEq "state over slot, selected window and changed element"
+  (show Option (Bool × Bool × Option (Bool × Bool × Bool)) from do
+    let (m, _, .ok s _ _) ← stepAt stateOverSlot (1, 0) | none
+    let (st, _) ← rootFrame m
+    let [o] := st.holding | none
+    let q : Place := ⟨.state o, []⟩
+    let slot := q.below [Layout.slots, 1]
+    return (holesAt stateOverSlot (1, 0) == some [slot],
+      m.store.get? slot == some (.owned (u 2)) && s.get? slot == some (.owned (u 9)),
+      finalFit stateOverSlot stateOverSlot.pr 1 0 "r" q))
+  (some (true, true, some (false, true, true)))
+
+/-- A state supplied by a reached parameter cannot also come from a
+statement binding of this same activation. Check the base even when the
+range selects no elements. -/
+private def separate (b : Body T) (act : ActId) (entry now : Store) : Bool :=
+  let away := fun (q : Place) =>
+    match q.root with
+    | .state o => b.atomicBinders.all fun x => now.root? (.binding act x) != some (.ref ⟨.state o, []⟩)
+    | _ => true
+  b.params.all fun (x, _, mode) =>
+    mode != .ref || !b.inRow x ||
+      match entry.root? (.binding act (entryName x)) with
+      | some v => v.base.all away && (v.targets.getD []).all away
+      | none => true
+
+private def alternatives (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
+    Bool × Bool × Bool :=
+  match L.prog[f.point.1]?, execRow st.reach (L.rowAt f.point f.act) m.store [] with
+  | some b, .ok s _ ctl =>
+    let first := match ctl with
+      | .atomicBegin .. => st.reach.holding.isEmpty
+      | _ => true
+    (first, separate b f.act m.store m.store, separate b f.act m.store s)
+  | _, _ => (true, true, true)
+
+#eval expectEq "second begin, empty holding and separation before and after"
+  (casesAtBegin.map fun L => show Option (Bool × Bool × Bool) from do
+    let (m, f, _) ← stepAt L (1, 0)
+    let (st, _) ← rootFrame m
+    pure (alternatives L m st f))
+  (List.replicate 3 (some (false, true, false)))
+
+private def permits (L : Lowered) (m : Machine Pt) : Bool :=
+  m.ended.isSome || m.strands.all fun st =>
+    match st.pending, st.mode, st.frames with
+    | [], .run, f :: _ => alternatives L m st f == (true, true, true)
+    | _, _, _ => true
+
+#eval expectEq "state origins, ordinary calls and repeated statements"
+  ([calleeWritesState, statementThroughRefParam, statementInLoop, stateOverSlot,
+    windowOverSlot true, windowOverSlot false].map fun L =>
+      walk L ({} : Env).unordered (permits L) (fun _ _ => ()) (fun _ _ => true) 48 () (Machine.start L))
+  (List.replicate 6 true)
 
 end OwnCounter
