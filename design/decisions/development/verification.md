@@ -111,9 +111,9 @@ Branch checks share the merge base of origin/main and HEAD, and batch dispatches
 - rejected: an agent proposed taking the local origin/main as it stands and naming the base in the output; the owner rejected it, because a stale origin/main puts the base before the fork point once the branch has merged newer main, so the same false reports stay and the base can differ from CI's.
 
 ### decision works-are-merged-in-lots-the-declaration-sizes
-The wf-agents engine checks the works it merges into this repository in lots, each checked once on its last commit, and the project's declaration sets how many works a lot holds.
-- replaced: Checking and merging one work at a time was on main; the architect changed it for the owner, because 16 working slots asked for 11 to 16 merges an hour while one check at a time merged about 7 an hour at most, whatever the slots.
-- rejected: an agent proposed a merge queue that pre-runs several works at once, each on main plus those before it; the architect rejected it for the owner, because the jobs running at once grow with the works, about 30 for 16 slots, 65 for 32 and 170 for 64, past GitHub's concurrency.
+The wf-agents engine can take a single ready work or a larger lot up to the declared limit and merges a lot only after its last commit passes the full check.
+- replaced: Checking and merging one work at a time was on main; the architect changed it for the owner, because serial full checks limited merge throughput below what the working slots needed.
+- rejected: an agent proposed a merge queue that pre-runs several works at once, each on main plus those before it; the architect rejected it for the owner, because as the number of working slots grew the simultaneous jobs would exceed GitHub's concurrency limit.
 - rejected: an agent proposed first running real lots in a repository apart from main and raising the lot size to 4 only once unrelated failures stayed under 3%; the owner rejected it, because that repository needed the owner's separate authorization, which was never given.
 
 ### decision research-stays-out-of-daily-ci
@@ -191,12 +191,16 @@ Linux jobs that install the pinned LLVM take it from apt.llvm.org without recomm
 - rejected: an agent proposed writing the sanitizer's install command in its own workflow file; the owner rejected it, because the version logic would then be written in two places, and the self-test would not cover the sanitizer install command.
 
 ### decision gate-runs-where-a-merge-is-decided
-The gate and the I/O host checks run for a push to main unless an engine merge, a push to a ready pull request's branch, a ready pull request's opening or reopening, the ready event and a manual run.
+Gate and I/O hosts check ready pull request openings, reopenings and branch pushes, ready events and manual runs, and follow decision main-pushes-reuse-verified-batch-checks on main pushes.
 - replaced: Running the gate for every push was on main; the owner changed it, because about a third of the gate runs for branch pushes were for a branch with no open pull request, whose results nobody uses (data: `research/investigations/test-economy/time-budgets.md`).
 - replaced: Running the gate for every push of a draft pull request was on main; the owner changed it, because pushes to a draft check revisions the author is still changing, up to 10 runs on one branch (data: `research/investigations/test-economy/time-budgets.md`).
-- replaced: Running them for every push to main, the engine's merges included, was on main; the owner changed it, because the engine had already checked the merged commit by hand, and the push repeated the whole check for the same tree.
 - rejected: an agent proposed skipping branches by name, such as `research/`; the owner rejected it, because research and code work share `claude/` branch names, and a research branch with an open pull request still needs its gate.
 - rejected: an agent proposed triggering on pull request events alone; the owner rejected it, because GitHub sends no pull request event while it conflicts with its base, so pushes to a conflicting branch would go unchecked.
+
+### decision main-pushes-reuse-verified-batch-checks
+On a push to main, Gate, I/O hosts and sanitizers reuse prior checks only when they verify a successful `wf-agents check` from the engine's GitHub App on the lot's last commit.
+- replaced: Recognizing engine merges by a two-parent commit that kept its second parent's tree and a merged work-branch pull request was on main; the architect changed it for the owner, because the App's record ties the push's base and head to the successful workflow attempts used.
+- replaced: Running Gate and I/O hosts for every push to main was on main; the owner changed it, because the engine had already checked the merged commit by hand, and the push repeated the whole check for the same tree.
 
 ### decision io-hosts-and-sanitizers-check-what-a-change-touches
 A selected I/O host or sanitizer run checks a revision on main whole outside batch dispatches, including the weekly run, and scopes other checks to paths their jobs read.

@@ -68,8 +68,8 @@ paths = [
 expected = ["tests/conformance/manifest.jsonl"]
 
 # The batch manifest input for the workflows in [ci.fast] and [ci.full].
-# The engine checks a lot of works once on its last commit and merges them
-# together. `lot_most` in [pull_request] sets the maximum size.
+# The engine checks a lot's last commit before merging its works together.
+# `lot_most` in [pull_request] sets the maximum size.
 [ci]
 lot_input = "batch_manifest"
 
