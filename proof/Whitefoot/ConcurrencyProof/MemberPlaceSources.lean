@@ -2696,6 +2696,14 @@ private theorem sources {start : Machine P} {y : StrandId} {k : MemberKey} {st :
   · refine Or.inl ⟨act, name, place, ?_, diff⟩
     exact Classical.byContradiction (fun outside => diff (acts act outside))
 
+/-- A member's run alone from its actual launch keeps every member the
+launch lists. -/
+theorem soloMembers {b : MemberSite P} {y : StrandId} {k : MemberKey}
+    (occ : b.Occurs c env m) (starts : b.Starts y k)
+    (path : StepsAlone c env.solo y (fun _ => True) b.start n) :
+    ∀ x ∈ b.start.members, x ∈ n.members :=
+  (soloInv (launchInv occ starts) path).members
+
 end PlaceSource
 
 /-- The sources of every prospective place follow from the member history,
