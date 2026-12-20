@@ -251,6 +251,12 @@ def lengthSubjects (st : AState Ty) (p : RPlace Ty) : List (Loc Ty × RPlace Ty)
         (target, subject)
   | _, _ => [(.path p, p)]
 
+private def captureOf (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option (BoundCapture Ty) :=
+  (holderOf c p).map fun r => ⟨r, st.refSubjects.countP (·.1 == r), p.steps.drop 1⟩
+
+private def boundOperand (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : BoundOperand Ty :=
+  ⟨lengthSubjects st p, captureOf c st p⟩
+
 /-- The suffix below a definite target, through a path or one captured
 target. A cover alone does not identify the target. -/
 private def boundSuffix (target place : Loc Ty) : Option (List (StepR Ty)) :=
@@ -278,45 +284,81 @@ private def boundSupport (place : Loc Ty) : List (Loc Ty) :=
     (base.extend [step], acc)) (root, [])
   (if steps.getLast?.any StepR.selectsElems then place else place.extend [.measure Layout.len]) :: supports
 
-/-- Structural separation suffices here. A derivation at the row entry
-cannot answer a comparison over another version of a descriptor. -/
-private def boundApart (c : Ctx Ty) (place write : Loc Ty) : Bool :=
-  (boundSupport place).all fun q => !overlapsLoc c.tc (fun _ => false) q write
+private def fixedPrefix (p : RPlace Ty) : RPlace Ty :=
+  { p with steps := p.steps.takeWhile fun
+      | .field .. | .payload .. | .measure .. => true
+      | _ => false }
 
-private def exchangeSubject (c : Ctx Ty) (place : Loc Ty)
-    (target donor : Loc Ty × RPlace Ty) : Option (Loc Ty × RPlace Ty) := do
-  let suffix ← boundSuffix target.1 place
-  let relation := judgeLoc c.tc (fun _ => false) target.1 donor.1
-  guard (relation != .overlap && !suffix.contains .deref)
-  return (donor.1.extend suffix, donor.2.extend suffix)
+/-- Captured offsets and fixed projections of entry targets keep their
+identities during the row. A separation there also separates descendants. -/
+private def boundSeparation (c : Ctx Ty) : Query Ty → Bool
+  | .apart a b =>
+    match a.root, b.root with
+    | .refParam _, .refParam _ | .refParam _, .constant _ | .constant _, .refParam _ =>
+      !a.hasDeref && !b.hasDeref &&
+        (c.proves (.apart (fixedPrefix a) (fixedPrefix b)) || c.proves (.apart (a.take 0) (b.take 0)))
+    | _, _ => false
+  | .ne a b => c.proves (.ne a b)
+  | .lt a b => c.proves (.lt a b)
+  | .le a b => c.proves (.le a b)
+  | _ => false
+
+private def boundApart (c : Ctx Ty) (place write : Loc Ty) : Bool :=
+  (boundSupport place).all fun q => !overlapsLoc c.tc (boundSeparation c) q write
+
+private def exchangeSubject (c : Ctx Ty) (place : Loc Ty) (capture : Option (BoundCapture Ty))
+    (target donor : BoundOperand Ty) : Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty)) := do
+  let [source] := donor.subjects | none
+  let separate := fun dest => judgeLoc c.tc (boundSeparation c) dest source.1 != .overlap
+  let suffix ← match target.subjects with
+    | [dest] => if separate dest.1 then boundSuffix dest.1 place else none
+    | _ => do
+      let current ← capture
+      let written ← target.capture
+      guard (current.holder == written.holder && current.generation == written.generation &&
+        written.suffix.isPrefixOf current.suffix && target.subjects.all (fun p => separate p.1))
+      some (current.suffix.drop written.suffix.length)
+  guard (!suffix.contains .deref)
+  return ((source.1.extend suffix, source.2.extend suffix),
+    donor.capture.map fun origin => { origin with suffix := origin.suffix ++ suffix })
 
 /-- Follow a length to its predecessor, recording whether the exchange
 changed its source. Each bound follows at most one predecessor per write. -/
-private def boundBefore (c : Ctx Ty) (subject : Loc Ty × RPlace Ty) (exchanged : Bool) :
-    BoundWrite Ty → Option ((Loc Ty × RPlace Ty) × Bool)
-  | .write ws => if ws.all (boundApart c subject.1) then some (subject, exchanged) else none
-  | .exchange ls rs =>
-    match ls, rs with
-    | [p], [q] =>
-      if p.1 == q.1 then some (subject, exchanged)
-      else if let some source := exchangeSubject c subject.1 p q then some (source, true)
-      else if let some source := exchangeSubject c subject.1 q p then some (source, true)
-      else if boundApart c subject.1 p.1 && boundApart c subject.1 q.1 then some (subject, exchanged)
-      else none
-    | _, _ =>
-      if ls.all (fun w => boundApart c subject.1 w.1) && rs.all (fun w => boundApart c subject.1 w.1)
-      then some (subject, exchanged) else none
+private def boundBefore (c : Ctx Ty) (subject : Loc Ty × RPlace Ty)
+    (capture : Option (BoundCapture Ty)) (exchanged : Bool) :
+    BoundWrite Ty → Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty) × Bool)
+  | .write ws => if ws.all (boundApart c subject.1) then some (subject, capture, exchanged) else none
+  | .exchange left right =>
+    let same := match left.subjects, right.subjects with
+      | [p], [q] => p.1 == q.1
+      | _, _ => left.capture.isSome && left.capture == right.capture
+    if same then some (subject, capture, exchanged)
+    else if let some (source, origin) := exchangeSubject c subject.1 capture left right then
+      some (source, origin, true)
+    else if let some (source, origin) := exchangeSubject c subject.1 capture right left then
+      some (source, origin, true)
+    else if left.subjects.all (fun w => boundApart c subject.1 w.1) &&
+            right.subjects.all (fun w => boundApart c subject.1 w.1) then
+      some (subject, capture, exchanged)
+    else none
 
 private def AState.hasExchange (st : AState Ty) : Bool :=
   st.boundWrites.any fun | .exchange .. => true | .write _ => false
 
 private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
     (query : RPlace Ty → Query Ty) (onlyExchanged : Bool := false) : Bool :=
+  let capture := captureOf c st base
+  let needsBound := !onlyExchanged || capture.any (·.generation != 0)
   (lengthSubjects st base).all fun subject =>
     if st.hasExchange then
-      let source : Option ((Loc Ty × RPlace Ty) × Bool) :=
-        st.boundWrites.foldlM (fun (s, changed) w => boundBefore c s changed w) (subject, false)
-      source.any fun (entry, changed) => (onlyExchanged && !changed) || c.proves (query entry.2)
+      -- A valid held page has its captured length, even after its window grows.
+      if subject.1.known.steps.getLast?.any StepR.isPage && subject.2.steps == [.deref] then
+        !needsBound || c.proves (query subject.2)
+      else
+        let source : Option ((Loc Ty × RPlace Ty) × Option (BoundCapture Ty) × Bool) :=
+          st.boundWrites.foldlM (fun (s, origin, changed) w => boundBefore c s origin changed w)
+            (subject, capture, false)
+        source.any fun (entry, _, changed) => !(needsBound || changed) || c.proves (query entry.2)
     else onlyExchanged || c.proves (query subject.2)
 
 /-- The obligations of each range step a formation newly writes, over the
@@ -398,7 +440,7 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
 def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
     (subjects : List (Loc Ty × RPlace Ty) := []) : AState Ty :=
   { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls }],
-            refSubjects := (r, subjects) :: st.refSubjects.filter (·.1 != r) }
+            refSubjects := (r, subjects) :: st.refSubjects }
 
 -- spec REF-1 defaa6c7f111bee1
 -- spec REF-1 9ec65e18f02968c4
@@ -601,6 +643,16 @@ def popStep (c : Ctx Ty) (st : AState Ty) (b : RPlace Ty) (x : String) : AState 
       ((writeEffect c st (wholeOf x)).bind x,
         [])
 
+/-- An exchange operand forms its place in the state before either write. -/
+def swapOperandRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnRejection :=
+  (accessRejection c st p).orElse fun _ => indexAfterExchangeRejection c st p
+
+theorem swapOperandAccess {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    (h : swapOperandRejection c st p = none) : accessRejection c st p = none := by
+  cases he : accessRejection c st p with
+  | none => rfl
+  | some r => simp [swapOperandRejection, he] at h
+
 -- spec OWN-1 21ecc9441b4e2467
 -- spec OWN-13 a2309c4330f73041
 /-- The judgments and the effect of one event. A binding an event
@@ -647,12 +699,12 @@ def evStep (c : Ctx Ty) (st : AState Ty) : Ev Ty → AState Ty × List OwnReject
       | some r => (st, rs ++ [r])
       | none => (writeEffect c st p, rs)
   | .swap p q =>
-    match accessRejection c st p, accessRejection c st q with
+    match swapOperandRejection c st p, swapOperandRejection c st q with
     | some r, _ => (st, [r])
     | none, some r => (st, [r])
     | none, none =>
       let out := writeEffect c (writeEffect c st p) q
-      ({ out with boundWrites := .exchange (lengthSubjects st p) (lengthSubjects st q) :: st.boundWrites }, [])
+      ({ out with boundWrites := .exchange (boundOperand c st p) (boundOperand c st q) :: st.boundWrites }, [])
   | .read p => (st, (accessRejection c st p).toList)
   | .formRef r p => formRef c st r p
   | .formRange r b lo hi => formRange c st r b lo hi

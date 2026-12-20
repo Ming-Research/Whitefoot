@@ -212,12 +212,24 @@ structure Holder (Ty : Type) where
   invalid : Option String := none
   deriving DecidableEq, Repr
 
+/-- The binding occurrence a row reads through, with the steps it adds. -/
+structure BoundCapture (Ty : Type) where
+  holder : String
+  generation : Nat
+  suffix : List (StepR Ty)
+  deriving DecidableEq, Repr
+
+/-- The resolved locations and proof subjects of one exchange operand. -/
+structure BoundOperand (Ty : Type) where
+  subjects : List (Loc Ty × RPlace Ty)
+  capture : Option (BoundCapture Ty)
+  deriving DecidableEq, Repr
+
 /-- A write that can change a length, or an exchange that carries the
-values and their lengths to the other targets. The paired places in an
-exchange are their resolved location and entry-relative proof subject. -/
+values and their lengths to the other targets. -/
 inductive BoundWrite (Ty : Type) where
   | write (targets : List (Loc Ty))
-  | exchange (left right : List (Loc Ty × RPlace Ty))
+  | exchange (left right : BoundOperand Ty)
   deriving DecidableEq, Repr
 
 /-- The state at a program point: the own-mode bindings in scope in
@@ -227,7 +239,8 @@ structure AState (Ty : Type) where
   scope : List String := []
   live : List String := []
   holders : List (Holder Ty) := []
-  /-- The entry-relative subjects for length proofs through bindings made in this node. -/
+  /-- Reference bindings made in this node, newest first. Each keeps its
+  entry-relative proof subjects and advances that holder's generation. -/
   refSubjects : List (String × List (Loc Ty × RPlace Ty)) := []
   /-- The writes since the node's entry, newest first. -/
   boundWrites : List (BoundWrite Ty) := []
@@ -515,7 +528,6 @@ def AState.exit (st : AState Ty) (names : List String) : AState Ty :=
   { st with scope := st.scope.filter (!names.contains ·),
             live := st.live.filter (!names.contains ·),
             holders := st.holders.filter (!names.contains ·.name),
-            refSubjects := st.refSubjects.filter (!names.contains ·.1),
             boundWrites := .write (names.map fun x => .path (wholeOf x)) :: st.boundWrites }
 
 -- spec WIN-3 628288e4f8f5ca22

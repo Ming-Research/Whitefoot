@@ -381,8 +381,8 @@ theorem event_ready {prog : Program Ty} {fn : Nat} {e : Ev Ty}
     rename_i hx hy
     simp [Ev.places] at hp
     rcases hp with rfl | rfl
-    · exact (access hx).place
-    · exact (access hy).place
+    · exact (access (swapOperandAccess hx)).place
+    · exact (access (swapOperandAccess hy)).place
   | read q | test q _ | branch q =>
     obtain rfl := List.mem_singleton.mp hp
     exact (access (by simpa [evStep] using h)).place
