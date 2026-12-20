@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.InitializerValues
+import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.OpProof.Values
 import Whitefoot.SyntaxProof.FloatLeast
@@ -353,16 +354,6 @@ open Modules (ModId FileId DeclView Params)
 
 variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {f : FileId} {d : DeclView}
 
-/-- Inventory membership gives both the source record and the local check.
-The inventory stage concatenates the reports for exactly these declarations. -/
-private theorem checked (formed : L3.Formed pr l3 p) (hm : m ∈ p.unitModules)
-    (mem : (f, d) ∈ Modules.inventory p m) :
-    CheckedScope (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p) := by
-  have clear := (formed.arguments m hm).1
-  refine ⟨hm, (List.mem_filter.mp mem).1, rfl, ?_, clear, rfl⟩
-  have localChecks := (List.append_eq_nil_iff.mp clear).2
-  exact List.flatMap_eq_nil_iff.mp localChecks d (List.mem_map.mpr ⟨(f, d), mem, rfl⟩)
-
 /-- A successful initializer lookup, including through an alias, can
 only draw a foreign value from a module in the bound unit. -/
 private theorem selected (hm : m ∈ p.unitModules) (mem : (f, d) ∈ Modules.inventory p m)
@@ -404,7 +395,9 @@ private theorem program (ea : ExpandedArguments) (unique : LookupUnique) (lr : L
     obtain ⟨item, generated, rfl⟩ := List.mem_map.mp mem
     obtain ⟨⟨file, decl⟩, listed, value⟩ := List.mem_filterMap.mp generated
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp value
-    have scope := checked formed hm (sub _ (List.mem_filter.mp listed).1)
+    have mem := sub (file, decl) (List.mem_filter.mp listed).1
+    have scope := L3.Names.checkedScope (f := file) (d := decl) hm (formed.arguments m hm).1
+      (List.mem_filter.mp mem).1
     exact Scope.constantApplied ea unique lr scope formed
 
 theorem interfaces (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)

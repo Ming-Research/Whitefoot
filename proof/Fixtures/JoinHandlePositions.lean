@@ -1,3 +1,6 @@
+import Whitefoot.ConcurrencyProof.JoinReduce
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.WalkClosure
 import Fixtures.JoinHandleProof
 
 /-! # The positions and the join of the frozen-handle example (#1131)

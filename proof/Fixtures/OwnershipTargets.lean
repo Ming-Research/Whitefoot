@@ -1,3 +1,4 @@
+import Whitefoot.WalkRealizes
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipProbes

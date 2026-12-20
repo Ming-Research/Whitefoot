@@ -14,22 +14,6 @@ namespace L3
 
 open Modules (Program Params ModId FileId DeclView Site TyW WTok indexed)
 
-private theorem indexed_iff {α : Type} {xs : List α} {i : Nat} {x : α} :
-    (i, x) ∈ indexed xs ↔ xs[i]? = some x := by
-  unfold indexed
-  constructor
-  · intro h
-    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp h
-    obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp hj
-    have bound : j < xs.length := by simpa using lt
-    rw [List.getElem_zip, List.getElem_range] at eq
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    exact List.getElem?_eq_getElem bound
-  · intro h
-    obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp h
-    have bound : i < ((List.range xs.length).zip xs).length := by simpa using lt
-    simpa [List.getElem_zip] using List.getElem_mem bound
-
 /-! ## Module reports -/
 
 -- Both lists survive the filtering of coarser diagnostics in argumentReports.
