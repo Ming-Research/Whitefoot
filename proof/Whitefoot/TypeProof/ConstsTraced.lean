@@ -3,6 +3,8 @@ import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.ArgumentScopes
 import Whitefoot.TypeProof.SelectedCalls
+import Whitefoot.TypeProof.WrittenConsts
+import Whitefoot.TypeProof.ForwardedTokens
 
 /-! # Where every const of a use comes from (#1553)
 
@@ -354,11 +356,18 @@ def Placed (sc : NameScope) (pt : Point) (w : TyW) : Prop :=
   ∃ (root : Nat) (ws : TyW) (s : Site) (pre tail : TyW),
     sc.d.constRoots[root]? = some (pt, ws, s) ∧ ws = pre ++ w ++ tail
 
+/-- A const item of a record with parameters that elaborates only to a
+parameter: a qualifier's name of a binder its introduction declares. -/
+def ParamItem (sc : NameScope) (pt : Point) (w : TyW) : Prop :=
+  sc.d.header.generics ≠ [] ∧ ∃ c, w = [.const c] ∧
+    ∀ s a, elabConst sc pt s c = .ok a → ∃ k, a = .param k
+
 /-- Where a written item of an expansion sits: at an application's
-position; in a root, when it is no const item; or a bare name, which
-has no items of its own. -/
+position; in a root, when it is no const item; a bare name, which has no
+items of its own; or a qualifier's name of a const binder. -/
 def Seat (sc : NameScope) (pt : Point) (w : TyW) : Prop :=
-  AppItem sc pt w ∨ ((w ≠ [] → Placed sc pt w) ∧ ∀ c, w ≠ [.const c]) ∨ ∃ q, w = [.name q 0]
+  AppItem sc pt w ∨ ((w ≠ [] → Placed sc pt w) ∧ ∀ c, w ≠ [.const c]) ∨ (∃ q, w = [.name q 0]) ∨
+    ParamItem sc pt w
 
 def Seats (sc : NameScope) (pt : Point) (ws : List TyW) : Prop := ∀ w ∈ ws, Seat sc pt w
 
@@ -416,7 +425,7 @@ theorem nested_function {q : Modules.Path} {n : Nat} {rest : TyW} {items : List 
 theorem nominal_seats {q : Modules.Path} {n : Nat} {rest : TyW} {items : List TyW}
     (seat : Seat sc pt (.name q n :: rest)) (plain : groupTarget sc pt s q = none)
     (take : takeItems (rest.length + 1) n rest = some (items, [])) : Seats sc pt items := by
-  rcases seat with app | ⟨placed, _⟩ | ⟨q', e⟩
+  rcases seat with app | ⟨placed, _⟩ | ⟨q', e⟩ | ⟨_, c, e, _⟩
   · exact nested_nominal app.placed plain take
   · exact nested_nominal (placed (by simp)) plain take
   · simp only [List.cons.injEq, WTok.name.injEq] at e
@@ -424,13 +433,15 @@ theorem nominal_seats {q : Modules.Path} {n : Nat} {rest : TyW} {items : List Ty
     obtain rfl : items = [] := List.eq_nil_of_length_eq_zero (taken_count take)
     intro w hw
     cases hw
+  · simp at e
 
 theorem function_seats {q : Modules.Path} {n : Nat} {rest : TyW} {items : List TyW}
     (seat : Seat sc pt (.fnArg q n :: rest))
     (take : takeItems (rest.length + 1) n rest = some (items, [])) : Seats sc pt items := by
-  rcases seat with app | ⟨placed, _⟩ | ⟨q', e⟩
+  rcases seat with app | ⟨placed, _⟩ | ⟨q', e⟩ | ⟨_, c, e, _⟩
   · exact nested_function app.placed take
   · exact nested_function (placed (by simp)) take
+  · simp at e
   · simp at e
 
 /-! ## Scopes whose consts are traced -/
@@ -475,12 +486,19 @@ variable {base : NameScope}
 theorem Admits.direct {P : CArg → Prop} (adm : Admits base sc P) (good : Good base)
     {c : Modules.ConstW} {a : CArg} (seat : Seat sc pt [.const c])
     (ok : elabConst sc pt s c = .ok a) : P a := by
-  rcases seat with ⟨root, head, s0, dom, q, items, i, app, hi⟩ | ⟨_, notConst⟩ | ⟨q, e⟩
+  rcases seat with ⟨root, head, s0, dom, q, items, i, app, hi⟩ | ⟨_, notConst⟩ | ⟨q, e⟩ |
+      ⟨nonempty, c', e, param⟩
   · obtain ⟨facts, errors, cov⟩ := good sc adm.record
     obtain ⟨slot, ty, hw, hel⟩ := direct_written facts cov app hi ok
     exact adm.written slot ty a hw hel
   · exact absurd rfl (notConst c)
   · simp at e
+  · simp only [List.cons.injEq, WTok.const.injEq, and_true] at e
+    subst e
+    obtain ⟨k, rfl⟩ := param s a ok
+    rcases adm.params with empty | all
+    · exact absurd empty nonempty
+    · exact all k
 
 theorem record_shape (fmt : SourceFormat base.p) {dst : NameScope} (rd : Scope.RecordAt base dst) :
     SourceRecord.shape dst.d = true := by
@@ -621,7 +639,7 @@ theorem expansion (good : Good base) (fmt : SourceFormat base.p)
     refine ih P adm ?_ hw x (List.mem_of_getElem? hp) t top
     intro v hv
     rw [List.mem_singleton.mp hv]
-    exact .inr (.inr ⟨_, rfl⟩)
+    exact .inr (.inr (.inl ⟨_, rfl⟩))
   | binding sc pt s q r b bsc target items dst args entries hg hb ht _ _ _ _ _ ia ie =>
     intro P adm _ written x hx t top
     have hq := written (.name q 0) (by simp) q (by simp [WTok.paths, WTok.path?])
@@ -998,48 +1016,157 @@ theorem type_seat (d : Shaped sc.d) {w : TyW} (h : (pt, w, s) ∈ sc.d.writtenTy
     · exact seat_of_arg ((call_roots hc).2 (List.ne_nil_of_mem ht)) (.inl ⟨rfl, rfl⟩)
         (items_args targs) ht _
 
-/-- A record whose binding entries write no qualifier: the only written
-items with no application of their own are then roots. -/
-def Unqualified (d : DeclView) : Prop := ∀ e ∈ d.entries, e.qualifier = []
+/-- How a record's binding entries are written: with no qualifier, or with
+a qualifier of bare names and const binder names and no trailing list. -/
+def EntriesSeated (sc : NameScope) : Prop :=
+  ∀ e ∈ sc.d.entries, e.qualifier = [] ∨
+    (e.targs = [] ∧ ∀ w ∈ e.qualifier, (∃ q, w = [.name q 0]) ∨ ParamItem sc none w)
 
-/-- A qualified callable selects a member of an introduction in scope
-[FN-3]; a record with no parameters has none. -/
-theorem qualified_fails {q : Modules.Path} {qualifier : List TyW} {target : FnArgTarget}
-    (empty : sc.d.header.generics = []) (ne : qualifier.isEmpty = false)
-    (hit : fnArgTarget sc q pt s qualifier = .ok target) : False := by
+/-- A qualified callable selects the formal member of an introduction in
+scope that its qualifier names [FN-3]. -/
+theorem qualified_target {q : Modules.Path} {qualifier : List TyW} {target : FnArgTarget}
+    (ne : qualifier.isEmpty = false) (hit : fnArgTarget sc q pt s qualifier = .ok target) :
+    (∃ j, target = .formal j) ∧ ∃ r gi g, introductionOf sc r qualifier = some (gi, g) := by
   unfold fnArgTarget at hit
   dsimp only at hit
   split at hit
   · simp [ne] at hit
   · rename_i r iface group
     simp only [fnArgIntroduction, ne, Bool.false_eq_true, ↓reduceIte] at hit
-    rw [no_introduction empty] at hit
-    simp at hit
+    cases introEq : introductionOf sc r qualifier with
+    | none => simp [introEq] at hit
+    | some introPair =>
+      obtain ⟨gi, g⟩ := introPair
+      cases idx : iface.members.findIdx? (·.name == q.comps.getLast?.getD "") with
+      | none => simp [introEq, idx] at hit
+      | some j =>
+        simp only [introEq, idx] at hit
+        split at hit <;> try contradiction
+        rename_i k pos
+        cases hit
+        exact ⟨⟨k, rfl⟩, r, gi, g, introEq⟩
   · simp [ne] at hit
 
-/-- An entry of a record with no parameters that the module check
-accepts writes no qualifier: its target fails and FN-3 reports it. -/
-theorem entry_unqualified (empty : sc.d.header.generics = []) (ok : argumentFaults sc = [])
-    (names : ArgumentNamesResolved sc) {e : Modules.BindEntry} (he : e ∈ sc.d.entries) :
-    e.qualifier = [] := by
+/-- A lookup that succeeds finds its one candidate, so a local candidate
+is what it finds. -/
+theorem found_local {u : NameUse} {n : String} {x : Found} {l : LocalDecl}
+    (single : u.path.single? = some n) (notLabel : (u.domain == .label) = false)
+    (hit : lookup sc u = .ok x) (cand : Found.local l ∈ sc.candidates u) : x = .local l := by
+  unfold lookup at hit
+  rw [single] at hit
+  simp only [notLabel, Bool.false_eq_true, ↓reduceIte] at hit
+  generalize sc.candidates u = cs at hit cand
+  rcases cs with _ | ⟨y, _ | ⟨z, zs⟩⟩
+  · dsimp only at hit
+    split at hit <;> cases hit
+  · simp only [Except.ok.injEq] at hit
+    subst hit
+    exact (List.mem_singleton.mp cand).symm
+  · dsimp only at hit
+    split at hit <;> cases hit
+
+/-- The binder a group introduction of the record declares under a const
+name is a candidate of a const name use of that name in the header. -/
+theorem binder_candidate (locals : sc.locals = localsOf sc.d) {g : Modules.Generic}
+    (hg : g ∈ sc.d.header.generics) (kind : g.kind = "interface") {b : String} (hb : b ∈ g.binders)
+    (lower : Modules.isTypeId b = false) (site : Site) :
+    ∃ l, Found.local l ∈ sc.candidates (constNameUse b none site) := by
+  have group : Modules.groupBinder b = (.constParam, .value) := by
+    simp [Modules.groupBinder, lower]
+  have mem : ∃ ln ∈ sc.d.localDecls, ln.name = b ∧ ln.sort = .constParam ∧ ln.pos = .header := by
+    refine ⟨{ name := b, domain := some (Modules.groupBinder b).2, sort := (Modules.groupBinder b).1,
+      pos := .header, site := sc.d.site }, ?_, rfl, by rw [group], rfl⟩
+    unfold Modules.DeclView.localDecls
+    simp only [List.mem_append]
+    refine .inl (.inl (.inl (.inl (.inl ?_))))
+    refine List.mem_flatMap.mpr ⟨g, hg, ?_⟩
+    simp only [kind, beq_self_eq_true, ↓reduceIte]
+    exact List.mem_map.mpr ⟨b, hb, rfl⟩
+  obtain ⟨ln, hln, name, sort, pos⟩ := mem
+  refine ⟨ln.decl, ?_⟩
+  unfold NameScope.candidates
+  have single : (constNameUse b none site).path.single? = some b := rfl
+  rw [single]
+  dsimp only
+  refine List.mem_filter.mpr ⟨List.mem_append_left _ (List.mem_map.mpr ⟨ln.decl, List.mem_filter.mpr ⟨?_, ?_⟩, rfl⟩), ?_⟩
+  · rw [locals]
+    exact List.mem_map.mpr ⟨ln, hln, rfl⟩
+  · simp [Modules.LocalName.decl, pos, sort, name, localClass, localSort, DeclSort.region, DeclClass.domain,
+      Region.covers, Region.coversHeader, constNameUse]
+  · simp only [Found.cls, Modules.LocalName.decl, pos, sort, localClass, constNameUse]
+    all_goals first | rfl | decide
+
+/-- A const name of such a binder elaborates to a parameter. -/
+theorem binder_param (locals : sc.locals = localsOf sc.d) {g : Modules.Generic}
+    (hg : g ∈ sc.d.header.generics) (kind : g.kind = "interface") {b : String} (hb : b ∈ g.binders)
+    (lower : Modules.isTypeId b = false) :
+    ParamItem sc none [.const ⟨.name b, none⟩] := by
+  refine ⟨List.ne_nil_of_mem hg, ⟨.name b, none⟩, rfl, fun site a ok => ?_⟩
+  rcases elabConst_shape ok with ⟨term, _⟩ | ⟨_, _, _, _, _, hop, _⟩
+  · change elabCTerm sc none site (.name b) = .ok a at term
+    rw [elabCTerm] at term
+    cases e : lookup sc (constNameUse b none site) with
+    | error miss => rw [e] at term; cases term
+    | ok y =>
+      obtain ⟨l, cand⟩ := binder_candidate locals hg kind hb lower site
+      obtain rfl := found_local rfl rfl e cand
+      rw [e] at term
+      cases term
+      exact ⟨_, rfl⟩
+  · cases hop
+
+/-- A const item that is one name is an IDENT, so no TYPEID [GRAM-1]. -/
+theorem const_name_item {n : String} (args : SourceRecord.arguments 1 [.const ⟨.name n, none⟩] = true) :
+    Modules.isTypeId n = false := by
+  simp only [SourceRecord.arguments, Bool.and_eq_true] at args
+  have valid : SourceRecord.constArgument ⟨.name n, none⟩ = true := by
+    first | exact args.1 | exact args
+  exact ForwardedTokens.ident_kind (Bool.and_eq_true_iff.mp valid).1
+
+/-- The entries of a record the module check accepts are seated: a
+qualified entry selects a formal member, so it has no trailing list, and
+its qualifier writes the binder names of an introduction. -/
+theorem entries_seated (locals : sc.locals = localsOf sc.d) (shape : Shaped sc.d)
+    (ok : argumentFaults sc = []) (names : ArgumentNamesResolved sc) : EntriesSeated sc := by
+  intro e he
   cases ne : e.qualifier.isEmpty with
-  | true => exact List.isEmpty_iff.mp ne
+  | true => exact .inl (List.isEmpty_iff.mp ne)
   | false =>
     have check := (ArgumentExpansion.clean ok).entries e he
     unfold entryArgumentFaults at check
     cases hit : fnArgTarget sc e.fn none e.site e.qualifier with
-    | ok t => exact (qualified_fails empty ne hit).elim
     | error miss =>
       simp only [hit] at check
-      exact (ArgumentExpansion.missingTable_of_failed hit (names.2.2.2 e he) check).1
+      exact .inl (ArgumentExpansion.missingTable_of_failed hit (names.2.2.2 e he) check).1
+    | ok t =>
+      obtain ⟨⟨j, rfl⟩, r, gi, g, intro⟩ := qualified_target ne hit
+      simp only [hit] at check
+      have noTargs : e.targs = [] := by
+        cases ht : e.targs.isEmpty with
+        | true => exact List.isEmpty_iff.mp ht
+        | false => simp [extraFnArgs, FnArgTarget.takesArguments, ht] at check
+      have equal : g.binders.map some = e.qualifier.map itemName := eq_of_beq (List.find?_some intro)
+      have chosen : (gi, g) ∈ introductions sc r := List.mem_of_find?_eq_some intro
+      have hg : g ∈ sc.d.header.generics :=
+        List.mem_of_getElem? (indexed_iff.mp (List.mem_filter.mp chosen).1)
+      have kind : g.kind = "interface" := by
+        have h := (List.mem_filter.mp chosen).2
+        simp only [Bool.and_eq_true, beq_iff_eq] at h
+        exact h.1
+      refine .inr ⟨noTargs, fun w hw => ?_⟩
+      have inside : itemName w ∈ e.qualifier.map itemName := List.mem_map.mpr ⟨w, hw, rfl⟩
+      rw [← equal] at inside
+      obtain ⟨b, hb, named⟩ := List.mem_map.mp inside
+      have args := items_args (shape.entries e he) w (List.mem_append_left _ hw)
+      unfold itemName at named
+      split at named
+      · rename_i q
+        exact .inl ⟨q, rfl⟩
+      · cases named
+        exact .inr (binder_param locals hg kind hb (const_name_item args))
+      · cases named
 
-/-- A binding's entries write no qualifier. -/
-theorem binding_unqualified (fmt : SourceFormat base.p) (rd : Scope.RecordAt base sc)
-    (ok : argumentFaults sc = []) (names : ArgumentNamesResolved sc) (bound : sc.d.bindsTo.isSome = true) :
-    Unqualified sc.d :=
-  fun _ he => entry_unqualified (rd.noGenerics fmt (.inr bound)) ok names he
-
-theorem expansion_seat (d : Shaped sc.d) (plain : Unqualified sc.d) {w : TyW}
+theorem expansion_seat (d : Shaped sc.d) (plain : EntriesSeated sc) {w : TyW}
     (h : (pt, w, s) ∈ expansionItems sc.d) : Seats sc pt (referentItems sc pt s w) := by
   simp only [expansionItems, nonInitializerItems, List.mem_append] at h
   rcases h with ((((types | formal) | member) | entry) | binding) | init
@@ -1059,11 +1186,19 @@ theorem expansion_seat (d : Shaped sc.d) (plain : Unqualified sc.d) {w : TyW}
   · obtain ⟨e, he, item⟩ := List.mem_flatMap.mp entry
     obtain ⟨w', hw, eq⟩ := List.mem_map.mp item
     cases eq
-    have root := entry_root he
-    have flat : entryItem e = .fnArg e.fn (e.qualifier ++ e.targs).length :: (e.qualifier ++ e.targs).flatten := by
-      simp [entryItem, plain e he]
-    rw [flat] at root
-    exact seat_of_arg root (.inl ⟨rfl, rfl⟩) (items_args (d.entries e he)) hw _
+    rcases plain e he with bare | ⟨noTargs, named⟩
+    · have root := entry_root he
+      have flat : entryItem e = .fnArg e.fn (e.qualifier ++ e.targs).length :: (e.qualifier ++ e.targs).flatten := by
+        simp [entryItem, bare]
+      rw [flat] at root
+      exact seat_of_arg root (.inl ⟨rfl, rfl⟩) (items_args (d.entries e he)) hw _
+    · rw [noTargs, List.append_nil] at hw
+      refine referent_seats ?_ (fun rest isRun => ?_) _
+      · rcases named _ hw with ⟨q, rfl⟩ | param
+        · exact .inr (.inr (.inl ⟨q, rfl⟩))
+        · exact .inr (.inr (.inr param))
+      · subst isRun
+        rcases named _ hw with ⟨q, bad⟩ | ⟨_, c, bad, _⟩ <;> simp at bad
   · cases hb : sc.d.bindsTo with
     | none => simp [hb] at binding
     | some pair =>
@@ -1095,7 +1230,7 @@ theorem entry_item_seat {e : Modules.BindEntry} (he : e ∈ sc.d.entries) (s : S
   rw [List.mem_singleton.mp hv]
   exact .inr (.inl ⟨fun _ => ⟨k, _, e.site, [], [], hk, by simp⟩, fun c eq => by simp [entryItem] at eq⟩)
 
-theorem written_seat (d : Shaped sc.d) (plain : Unqualified sc.d) {w : TyW}
+theorem written_seat (d : Shaped sc.d) (plain : EntriesSeated sc) {w : TyW}
     (hw : WrittenItem sc pt s w) : Seats sc pt (referentItems sc pt s w) := by
   rcases hw with item | ⟨rfl, e, he, rfl, rfl⟩
   · exact expansion_seat d plain item
@@ -1204,7 +1339,7 @@ theorem member_traced (good : Good base) (fmt : SourceFormat base.p) (rd : Scope
     exact .param k
 
 theorem use_traced (good : Good base) (fmt : SourceFormat base.p) (rd : Scope.RecordAt base sc)
-    (plain : Unqualified sc.d) {a : Argument} (h : (∃ s, Use sc s a) ∨ SignatureItem sc a)
+    (plain : EntriesSeated sc) {a : Argument} (h : (∃ s, Use sc s a) ∨ SignatureItem sc a)
     {t : CArg} (top : Top a t) : ConstFrom sc t := by
   have d := shaped (record_shape fmt rd)
   have adm := selfAdmits rd
@@ -1273,14 +1408,8 @@ end Traced
 end L3
 
 open L3 L3.Traced in
-/-- #1553, from the declaration facts and with one premise more: only a
-binding's record carries binding entries. A binding's entries write no
-qualifier (`binding_unqualified`); an entry of a record with an interface
-parameter can write one, and its qualifier's const items have no slot. -/
-theorem constsTraced_of (sources : ConstApplicationSources)
-    (bound : ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
-      ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m → d.entries ≠ [] → d.bindsTo.isSome = true) :
-    ConstsTraced := by
+/-- #1553, from the declaration facts. -/
+theorem constsTraced_of (sources : ConstApplicationSources) : ConstsTraced := by
   intro pr l3 sel p u pass m hm f d hd sc
   have home : Scope.RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
   have good : Good sc := by
@@ -1290,14 +1419,9 @@ theorem constsTraced_of (sources : ConstApplicationSources)
       _, (constArgumentSources pr l3 p m' hm' f' d' hd').2.2.2⟩
   have fmt : SourceFormat sc.p := pass.source
   have reports := (moduleReportSources pr l3 sel p u pass m hm).2
-  have plain : Unqualified sc.d := by
-    by_cases noEntries : d.entries = []
-    · intro e he
-      change e ∈ d.entries at he
-      rw [noEntries] at he
-      cases he
-    · exact binding_unqualified fmt home (reports.declarations f d hd).arguments
-        (Resolution.names pass.source reports hd) (bound pr l3 sel p u pass m hm f d hd noEntries)
+  have plain : EntriesSeated sc :=
+    entries_seated rfl (shaped (record_shape fmt home)) (reports.declarations f d hd).arguments
+      (Resolution.names pass.source reports hd)
   refine ⟨?_, ?_⟩
   · intro a use c sub
     obtain ⟨t, top, op⟩ := split_subterm sub c rfl
@@ -1305,5 +1429,11 @@ theorem constsTraced_of (sources : ConstApplicationSources)
   · intro s src hs a item c sub
     obtain ⟨t, top, op⟩ := split_subterm sub c rfl
     exact op.closed (constant_traced good fmt home rfl hs item top)
+
+/-- `RootArgumentsLiteral` from the premises still open: the application
+sources (#1379), quiet boundary consts (#1554) and the module verdicts. -/
+example (sources : ConstApplicationSources) (boundary : BoundaryConstsQuiet)
+    (verdicts : ModuleVerdictSources) : RootArgumentsLiteral :=
+  rootArgumentsLiteral_of (constsTraced_of sources) boundary verdicts inventoryConditionsGiveOnce
 
 end Kernel

@@ -180,70 +180,67 @@ private def qualifiedTokens : List (String × Nat × Nat) :=
 
 The source grammar writes entries only in a binding, but a record of the
 model can carry them elsewhere. A function with an interface parameter
-selects the formal member a qualified entry names [FN-3], and the
-qualifier's const item, the name of a type binder, reads the module's
-constant of that name. -/
+selects the formal member a qualified entry names [FN-3], so its qualifier's
+const item is a binder's name, which no slot covers. Written as an IDENT,
+the binder is a const parameter, and the item expands to that parameter
+(`Traced.binder_param`). A TYPEID const item, which would read a module
+constant of the same name, is outside the source format. -/
 
 /-- `fn run() -> r: unit pure` as `L`'s member. -/
 private def lMember : MemberView := { name := "run", sig := unitSigW, site := cat 122 128 }
 
-/-- `interface L<N>` as a parameter of `h`: its binder is a type name. -/
-private def lGroup : Generic := { name := "L", kind := "interface", group := some (here "L"), binders := ["N"] }
-
-/-- `run = L<N>.run`, the qualifier written as the const name `N`. -/
-private def formalEntry : BindEntry :=
-  { member := "run", fn := ⟨.here, ["L", "run"]⟩, qualifier := [[.const { left := .name "N" }]],
+/-- `run = L<x>.run`, the qualifier written as the const name `x`. -/
+private def formalEntry (x : String) : BindEntry :=
+  { member := "run", fn := ⟨.here, ["L", "run"]⟩, qualifier := [[.const { left := .name x }]],
     qualifierSite := some (cat 141 144), site := cat 140 150 }
 
-/-- `const N: u64 = 4`, `interface L<T> { fn run() -> r: unit pure; }`,
-`fn h<interface L<N>>()` whose record carries the entry `run = L<N>.run`,
-and `main`. -/
-def entryProgram : Program :=
+/-- `const N: u64 = 4` when `withConst`, `interface L<p>` with the generic
+`p`, `fn h<interface L<x>>()` whose record carries the entry
+`run = L<x>.run`, and `main`. -/
+def entryProgram (x : String) (p : Generic) (withConst : Bool) : Program :=
   constructed
-    [constU64 "N" [.num 4 "u64"] 110,
-     .decl (ifaceView "L" [lMember] (cat 120 129) [{ name := "T" }]),
-     .decl { unitFnAt "h" 130 [lGroup] with entries := [formalEntry] },
-     .decl (mainCalling [])]
+    ((if withConst then [constU64 "N" [.num 4 "u64"] 110] else []) ++
+     [.decl (ifaceView "L" [lMember] (cat 120 129) [p]),
+      .decl { unitFnAt "h" 130 [{ name := "L", kind := "interface", group := some (here "L"), binders := [x] }]
+              with entries := [formalEntry x] },
+      .decl (mainCalling [])])
 
-private def entryDecls : List DeclView := (entryProgram.view constructedFile).decls
-
-private def entryScope (d : DeclView) : Kernel.NameScope :=
-  Kernel.NameScope.of fixtureParams l3Fixture entryProgram bundleModule constructedFile d
-
-/-- The items `h`'s qualifier item `N` expands to in `h`. -/
-private def entryQualifierItems : List Kernel.L3.Argument :=
-  match entryDecls.find? (·.name == "h") with
-  | some d => Kernel.L3.Discovery.items Kernel.L3.FullArguments.read (entryScope d) none
-      formalEntry.site [.const { left := .name "N" }]
-  | none => []
-
-private def entrySlots : List (String × Nat) :=
-  entryDecls.flatMap fun d => (d.constSlots (entryScope d)).map fun a => (d.name, a.root)
-
-private def entryTokens : List (String × Nat) :=
-  entryDecls.flatMap fun d =>
+/-- What a probe of `entryProgram` reads: its verdict, whether every record
+has the source format's shape, the items `h`'s qualifier item expands to in
+`h`, the program's const slots, and its const tokens by record and offset. -/
+private def entryFacts (x : String) (p : Generic) (withConst : Bool) :
+    String × Bool × List Kernel.L3.Argument × List (String × Nat) × List (String × Nat) :=
+  let prog := entryProgram x p withConst
+  let decls := (prog.view constructedFile).decls
+  let scope (d : DeclView) := Kernel.NameScope.of fixtureParams l3Fixture prog bundleModule constructedFile d
+  let verdict := match runProbe prog with
+    | .accept => "accept"
+    | .reject r => s!"{r.rule} {reprStr r.payload}"
+    | _ => "other"
+  let items := match decls.find? (·.name == "h") with
+    | some d => Kernel.L3.Discovery.items Kernel.L3.FullArguments.read (scope d) none
+        (formalEntry x).site [.const { left := .name x }]
+    | none => []
+  let slots := decls.flatMap fun d => (d.constSlots (scope d)).map fun a => (d.name, a.root)
+  let tokens := decls.flatMap fun d =>
     (indexed d.constRoots).flatMap fun (_, _, w, _) =>
       (indexed w).filterMap fun (i, tok) =>
         match tok with
         | .const _ => some (d.name, i)
         | _ => none
+  (verdict, decls.all Kernel.L3.SourceRecord.shape, items, slots, tokens)
 
--- The program is accepted. Its one const token is the qualifier's `N`, at
--- offset 1 of `h`'s entry root, whose head writes a qualifier and so heads
--- no const application; no record has a slot. The qualifier item expands to
--- the literal 4, which no `ConstFrom` constructor names: no slot gives a
--- written, forwarded or closed source, and 4 is no parameter.
-/-- info: "accept" -/
-#guard_msgs in #eval match runProbe entryProgram with
-  | .accept => "accept"
-  | .reject r => s!"{r.rule} {reprStr r.payload}"
-  | _ => "other"
-#guard entryDecls.all Kernel.L3.SourceRecord.shape
-/-- info: [Kernel.L3.Argument.constant (Kernel.CArg.lit 4)] -/
-#guard_msgs in #eval entryQualifierItems
-/-- info: [] -/
-#guard_msgs in #eval entrySlots
-/-- info: [("h", 1)] -/
-#guard_msgs in #eval entryTokens
+-- The binder `N` of a type parameter `T`, and the module's `const N`: the
+-- probe accepts the program and the qualifier's `N` expands to the literal
+-- 4, a const of no slot, but `N` is no IDENT, so the record is outside the
+-- source format and the module check `ModulesPass` reads does not hold.
+/-- info: ("accept", false, [Kernel.L3.Argument.constant (Kernel.CArg.lit 4)], [], [("h", 1)]) -/
+#guard_msgs in #eval entryFacts "N" { name := "T" } true
+
+-- The binder `n` of a const parameter `m`: the program has the source
+-- format, the probe accepts it, and the qualifier's `n` expands to `h`'s
+-- const parameter.
+/-- info: ("accept", true, [Kernel.L3.Argument.constant (Kernel.CArg.param 0)], [], [("h", 1)]) -/
+#guard_msgs in #eval entryFacts "n" { name := "m", kind := "const", ty := tyP "u64" } false
 
 end Kernel.Modules.Fixtures.ConstsTraced
