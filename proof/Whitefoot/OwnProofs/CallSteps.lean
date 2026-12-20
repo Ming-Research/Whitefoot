@@ -2908,6 +2908,90 @@ private def callOffset : Ev Ty → Nat
   | .update .. => 1
   | _ => 0
 
+/-- A snapshot index counts the actual reads and moves of the preceding
+arguments, including the reads needed to resolve a reference. -/
+private def earlierAccesses (c : Ctx Ty) (s : AState Ty) (xs : List (Arg Ty)) (i : Nat) :=
+  (xs.take i).flatMap fun
+    | .own l => leafAccesses c s l
+    | .ref q => resolveAccesses c s q
+
+private def argumentStart (c : Ctx Ty) (s : CaptureState Ty) : Ev Ty → Nat
+  | .update p .. => s.accesses + (resolveAccesses c s.input p).length + 1
+  | _ => s.accesses
+
+private theorem argumentSources_at {before : Nat → Option Store} {rt : Store → Root → Option Ty}
+    {s : CaptureState Ty} {n i : Nat} {ts : List Ty} {xs : List (Arg Ty)} {p : RPlace Ty} {t : Ty}
+    (h : argumentSources c val st rt act before s n ts xs = true)
+    (hi : xs[i]? = some (.ref p)) (ht : ts[i]? = some t) :
+    ∃ now x, before (n + (earlierAccesses c s.input xs i).length) = some now ∧
+      RowEdit.fresh c val st now (rt now) act s.refs p = some x ∧
+      RowEdit.selectionTyped c.tc now (rt now) t x = true := by
+  induction xs generalizing i n ts with
+  | nil => simp at hi
+  | cons a xs ih =>
+    cases ts with
+    | nil => simp at ht
+    | cons u ts =>
+      cases i with
+      | zero =>
+        simp only [List.getElem?_cons_zero, Option.some.injEq] at hi ht
+        subst a u
+        rw [argumentSources] at h
+        obtain ⟨now, snap, source⟩ := any_witness (Bool.and_eq_true_iff.mp h).1
+        unfold sourceTyped at source
+        obtain ⟨x, fresh, ty⟩ := any_witness source
+        exact ⟨now, x, by simpa [earlierAccesses] using snap, fresh, ty⟩
+      | succ i =>
+        simp only [List.getElem?_cons_succ] at hi ht
+        cases a with
+        | own l =>
+          rw [argumentSources] at h
+          simpa only [earlierAccesses, List.take_succ_cons, List.flatMap_cons, List.length_append,
+            Nat.add_assoc] using ih h hi ht
+        | ref q =>
+          rw [argumentSources] at h
+          simpa only [earlierAccesses, List.take_succ_cons, List.flatMap_cons, List.length_append,
+            Nat.add_assoc] using ih (Bool.and_eq_true_iff.mp h).2 hi ht
+
+/-- Recover the checked formation at a written argument, even when the
+call invalidates its holder. Parameter zero of an update has already
+been read or taken, and has no position in the written list. -/
+private theorem RowRun.referenceSource [Code C P] (d : RowRun C P Ty)
+    {e : Ev Ty} {fa i : Nat} {ws : List (RPlace Ty)} {p : RPlace Ty} {t : Ty} {name : String}
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (body : d.R.prog[fa]? = some b)
+    (hi : (callActuals e)[i]? = some (.ref p))
+    (ht : b.params[i + callOffset e]? = some (name, t, BindMode.ref)) :
+    let s := d.captures d.node.evs.dropLast
+    let n := argumentStart d.context s e + (earlierAccesses d.context s.input (callActuals e) i).length
+    ∃ now x, d.snapshot n = some now ∧
+      RowEdit.fresh d.context (d.R.val d.m d.f) d.m.store now (d.R.rootTy d.st.frames now)
+        d.f.act s.refs p = some x ∧
+      RowEdit.selectionTyped d.R.tc now (d.R.rootTy d.st.frames now) t x = true := by
+  let s := d.captures d.node.evs.dropLast
+  have source := d.event_source_checks (pre := d.node.evs.dropLast) (post := []) (split_last last)
+  have check : argumentSources d.context (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames)
+      d.f.act d.snapshot s (argumentStart d.context s e) ((paramTys d.R.prog fa).drop (callOffset e))
+      (callActuals e) = true := by
+    cases e with
+    | call f xs _ _ tail =>
+      cases tail with
+      | true => cases callee
+      | false =>
+        simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
+        obtain ⟨rfl, rfl⟩ := callee
+        exact source
+    | update q f xs _ =>
+      simp only [Ev.callee, Option.some.injEq, Prod.mk.injEq] at callee
+      obtain ⟨rfl, rfl⟩ := callee
+      have one (ts : List Ty) : ts.drop 1 = ts.tail := by cases ts <;> rfl
+      simpa only [eventSources, argumentStart, callOffset, callActuals, one, s] using source
+    | _ => cases callee
+  have ty : ((paramTys d.R.prog fa).drop (callOffset e))[i]? = some t := by
+    rw [List.getElem?_drop, Nat.add_comm]
+    simp only [paramTys, body, Option.map_some, Option.getD_some, List.getElem?_map, ht]
+  exact argumentSources_at check hi ty
+
 omit [DecidableEq Ty] in
 /-- The written arguments and offset of an event that calls, in the
 shape `RowCallApart` reads them. -/

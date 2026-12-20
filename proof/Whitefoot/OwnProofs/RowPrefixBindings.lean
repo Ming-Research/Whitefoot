@@ -1624,7 +1624,9 @@ private theorem RowRun.source_checks (d : RowRun C P Ty) :
   rw [ok] at real
   exact stepRealizes_sources real d.binding_nodeAt
 
-private theorem RowRun.event_source_checks (d : RowRun C P Ty) {pre post : List (Ev Ty)}
+/-- The source checks of an event use the captures of the exact prefix
+that precedes it, including the access count for its first operand. -/
+theorem RowRun.event_source_checks (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
     eventSources d.context d.R.prog (d.R.val d.m d.f) d.m.store
       (d.R.rootTy d.st.frames) d.f.act d.snapshot (d.captures pre) e = true := by
