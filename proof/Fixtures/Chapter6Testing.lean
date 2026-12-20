@@ -86,9 +86,9 @@ def constS : ItemView :=
 
 /-! ## TYPE-2 condition 4: layout cycles
 
-TYPE-2 (lines 715 and 727): a nominal type is never among its own proper
+TYPE-2 condition 4: a nominal type is never among its own proper
 owned parts other than below a part whose Layout ceiling cell is a pair;
-the table (lines 856, 859, 867) gives `Box<T>` the pair (8, 8), an enum `tag
+the TYPE-12 table gives `Box<T>` the pair (8, 8), an enum `tag
 then payloads` and `Array<T, N>` `elements repeated`. -/
 
 def withMain (ds : List ItemView) : Program := constructed (ds ++ [mainWith []])
@@ -109,7 +109,7 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
 #guard rejectsBy (withMain [structOf "S" [("next", tyN "Option" [tyN "S"])] 10]) "TYPE-2"
 #guard rejectsBy (withMain [structOf "S" [("items", tyN "Array" [tyN "S", cTerm (.num 2)])] 10]) "TYPE-2"
 -- Two structs that hold each other: reported at the first field in source
--- order on the cycle, `A.b` [TYPE-2 condition 4, line 727].
+-- order on the cycle, `A.b` [TYPE-2 condition 4].
 #guard match runProbe (withMain [structOf "A" [("x", tyP "u8"), ("b", tyN "B")] 10,
                                  structOf "B" [("a", tyN "A")] 30]) with
   | .reject r => r.rule == "TYPE-2" && r.site == cat 19 21
@@ -126,7 +126,8 @@ private def resetProgram (boxed : Bool) : Program :=
 
 #guard accepted (resetProgram true)
 #guard match runProbe (resetProgram false) with
-  | .reject r => r == condRej "TYPE-2" 4 (cat 21 40) [(DeclId.program bundleModule "Reset").text]
+  | .reject r => r.repair.isSome &&
+      { r with repair := none } == condRej "TYPE-2" 4 (cat 21 40) [(DeclId.program bundleModule "Reset").text]
   | _ => false
 
 -- TYPE-6 permits the same name in two variants. Only Node.next is
