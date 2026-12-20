@@ -34,7 +34,8 @@ theorem fullInventory (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program
 
 theorem fullStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     moduleStaged pr l3 p m =
-      let c := moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.unitModules
+      let c := moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal
+        p.unitModules
       c.perDecl ++ bindingCycleFaults pr l3 p m ++ c.layout ++ c.constants ++ c.recursion := rfl
 
 theorem sameReports (pr : Modules.Params) (l3 : L3Params)
@@ -165,7 +166,7 @@ theorem Passed.checked {pr : Modules.Params} {l3 : L3Params} {sel : Select}
   have res := six _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have sem := six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   let i := read p m
-  have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) [m]) res sem
+  have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) i.nominals i.order [m]) res sem
   exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged⟩
 
 /-! ## The readers of one module
@@ -174,7 +175,7 @@ All equalities below run from the restricted program to the original.
 Neither program is reconstructed by erasing the other one's diagnostics. -/
 
 def original (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :=
-  moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.unitModules
+  moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal p.unitModules
 
 def retained (p : Modules.Program) (m n : ModId) (f : FileId) (d : DeclView) : Prop :=
   (n = m ∧ (f, d) ∈ moduleDecls p m) ∨
@@ -277,12 +278,13 @@ theorem InventoryAgreement.fieldReads {pr : Modules.Params} {l3 : L3Params}
   have child := h.fields id ts cs root d full f field
   exact ⟨child, h.rows _ child⟩
 
+/-- Release work has no summary table: `releaseSearch` reads the types themselves. -/
 structure Tables (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where
   inventory : InventoryAgreement pr l3 p m
   properties : ∀ id, key p m id → ∀ cap,
     let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
-    (∀ follow ∈ [copyFollow, dropFollow, eqFollow, releaseFollow, constFollow],
+    (∀ follow ∈ [copyFollow, dropFollow, eqFollow, constFollow],
       Table.get (summaries follow a) (id, cap) = Table.get (summaries follow b) (id, cap)) ∧
     PlaceTable.get (placeSummaries a) (id, cap) = PlaceTable.get (placeSummaries b) (id, cap)
   layout : ((read p m).checks pr l3).layout = (original pr l3 p m).layout
