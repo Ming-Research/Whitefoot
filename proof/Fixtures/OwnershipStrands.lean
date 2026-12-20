@@ -1,5 +1,5 @@
 import Fixtures.OwnershipCases
-import Fixtures.FirstCase
+import Fixtures.FirstCaseExecution
 
 /-!
 # Realization for several strands: starts and joins (#1221)

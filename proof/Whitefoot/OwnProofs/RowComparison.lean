@@ -168,6 +168,10 @@ theorem lookups_hold {a b : Store} (h : a.root? = b.root?) (l : Loc Ty) :
   have concrete : concretizesB tc val a act = concretizesB tc val b act := by
     funext k w
     cases k <;> simp only [concretizesB, conc]
+  have page : ∀ t k, Sel.pageBound tc a t k = Sel.pageBound tc b t k := by
+    intro t k
+    funext z
+    cases z <;> simp only [Sel.pageBound, wordAt, Store.get?, h]
   have bound : ∀ p, boundedIn (fun q => q.holds tc val a act) p =
       boundedIn (fun q => q.holds tc val b act) p := by
     intro p
@@ -175,7 +179,7 @@ theorem lookups_hold {a b : Store} (h : a.root? = b.root?) (l : Loc Ty) :
     apply congrArg (List.all _)
     funext i
     split
-    all_goals simp only [Query.holds, lenOf, conc, wordAt, Store.get?, h]
+    all_goals simp only [Query.holds, lenOf, conc, wordAt, Store.get?, h, page]
   simp only [locHolds, Loc.boundedAt, shapedAlong, bound, conc, shape]
   cases l <;> simp only [locSelects, concrete, conc]
 
@@ -298,7 +302,8 @@ structure Selected (tc : TypeCells Ty) (val : Valuation) (now : Store) (act : Ac
   mapped : match l with
     | .path _ => True
     | .cover _ id ss => ∃ start, G id = some start ∧ start.wellFormed = true ∧
-        stepsFrom tc val now start ss = some x
+        ∃ walk, stepsFrom tc val now start ss = some walk ∧
+          walk.matchesCapture ss x.places x.base? = true
 
 theorem selected (h : l.selectsUnder tc val now act G x) : Selected tc val now act G l x := by
   refine ⟨?_, h.2.1, ?_⟩
@@ -319,12 +324,12 @@ theorem Selected.shorten (h : Selected tc val now act G l x) (n : Nat) :
 
 omit [DecidableEq Ty] in
 theorem Selected.exactPath (h : Selected tc val now act G (.path p) x) :
-    concretize tc val now act p = some x := by
+    ∃ walk, concretize tc val now act p = some walk ∧
+      walk.matchesCapture p.steps x.places x.base? = true := by
   have hs := (Bool.and_eq_true_iff.mp h.holds).1
   cases he : concretize tc val now act p with
   | none => simp [locSelects, he] at hs
-  | some a =>
-    cases a <;> cases x <;> simp [locSelects, he, Sel.places, Sel.base?] at hs ⊢ <;> simp_all
+  | some a => exact ⟨a, rfl, by simpa [locSelects, he] using hs⟩
 
 theorem Selected.apartBefore (hx : Selected tc val now act G l x)
     (hy : Selected tc val now act G r y) (f : Facts tc pr val entry now act)
@@ -383,7 +388,7 @@ theorem snoc_bound {a : StepR Ty} (hc : concretize tc val now act p = some x)
     (hs : shapedAlong tc val now act p = true) :
     boundsHold tc val now act (p.extend [a]) = true ∧
     shapedAlong tc val now act (p.extend [a]) = true := by
-  have ok : x.stepBound val now a = true ∧ x.stepShaped tc val now a = true := by
+  have ok : x.stepBound tc val now a = true ∧ x.stepShaped tc val now a = true := by
     unfold formationStep at he
     split at he
     · exact Bool.and_eq_true_iff.mp ‹_›
@@ -404,7 +409,7 @@ theorem snoc_bound {a : StepR Ty} (hc : concretize tc val now act p = some x)
     have len : lenOf tc val now act p = x.len? now := by
       cases x <;> simp [lenOf, hc, Sel.len?]
     cases a <;> cases hl : x.len? now <;>
-      simp [Query.holds, len, Sel.stepBound, hl] at hb' ⊢ <;> exact hb'
+      simp [Query.holds, len, Sel.stepBound, hl, hc] at hb' ⊢ <;> exact hb'
   · rw [show (p.extend [a]).steps[i]? = p.steps[i]? from List.getElem?_append_left lt, take _ (Nat.le_of_lt lt)]
     exact hs i lt
   · have eq : i = p.steps.length := by simp [RPlace.extend] at hi; omega
@@ -419,24 +424,33 @@ theorem Selected.step {a : StepR Ty} (h : Selected tc val now act G l x)
     (resolved_extend (l := l) (ss := [a]) (allow := fun _ => True)
       ⟨h.resolved, trivial⟩ (by simpa using hd)).1
   obtain ⟨hs, hb⟩ := Bool.and_eq_true_iff.mp h.holds
+  have captured (steps : List (StepR Ty)) :
+      y.matchesCapture (steps ++ [a]) y.places y.base? = true := by
+    apply Sel.matchesCapture_self
+    intro page
+    exact page_formation_nonempty (by simpa using page) he
   cases l with
   | path p =>
-    have hc := h.exactPath
+    obtain ⟨walk, hc, hm⟩ := h.exactPath
+    have he' := formationStep_prefix (Sel.matchesCapture_prefix hm) hd he
     have h' : concretize tc val now act (p.extend [a]) = some y := by
       rw [show p.extend [a] = ⟨p.root, p.steps ++ [a]⟩ from rfl, ov_conc_snoc, hc]
-      exact (formation_ok he).1
+      exact (formation_ok he').1
     obtain ⟨bound, shape⟩ := Bool.and_eq_true_iff.mp hb
     refine ⟨hr, Bool.and_eq_true_iff.mpr ⟨?_, Bool.and_eq_true_iff.mpr
-      (snoc_bound hc he bound shape)⟩, trivial⟩
-    cases y <;> simp [Loc.extend, locSelects, h', Sel.places, Sel.base?]
+      (snoc_bound hc he' bound shape)⟩, trivial⟩
+    change locSelects tc val now act (.path (p.extend [a])) y.places y.base? = true
+    simp only [locSelects, h']
+    exact captured p.steps
   | cover anchor id ss =>
-    obtain ⟨z, hz, hw, walk⟩ := h.mapped
+    obtain ⟨z, hz, hw, walk, hwalk, hm⟩ := h.mapped
+    have he' := formationStep_prefix (Sel.matchesCapture_prefix hm) hd he
     refine ⟨hr, Bool.and_eq_true_iff.mpr ⟨cover_iff.mpr
-      (encloses_step hd he (cover_iff.mp hs)), hb⟩, z, hz, hw, ?_⟩
+      (encloses_step hd he (cover_iff.mp hs)), hb⟩, z, hz, hw, y, ?_, captured ss⟩
     change stepsFrom tc val now z (ss ++ [a]) = some y
-    unfold stepsFrom at walk ⊢
-    rw [List.foldl_append, walk]
-    exact he
+    unfold stepsFrom at hwalk ⊢
+    rw [List.foldl_append, hwalk]
+    exact he'
 
 theorem Selected.extend (h : Selected tc val now act G l x)
     (hd : .deref ∉ s) (he : stepsFrom tc val now x s = some y) :
@@ -499,14 +513,28 @@ theorem prefix_depth (hwf : rangesWellFormed now = true) (hu : SibsO (some u))
   obtain ⟨_, n, _, len⟩ := ov_suffixDepth hwf sy hd.2 hx
   omega
 
+theorem capture_sibs {x walk : Sel} (h : x.IsPrefix walk) (hs : SibsO (some walk)) : SibsO (some x) := by
+  cases x with
+  | one => trivial
+  | elems b xs =>
+    cases walk with
+    | one => contradiction
+    | elems c ys =>
+      have members := h.places_subset
+      obtain ⟨rfl, _⟩ := h
+      exact fun q hq => hs q (members hq)
+
+theorem capture_depth {x walk : Sel} (h : x.IsPrefix walk) : x.pathDepth = walk.pathDepth := by
+  cases x <;> cases walk <;> simp_all [Sel.IsPrefix, Sel.pathDepth]
+
 theorem Selected.origin (h : Selected tc val now act G (.path p) x) :
-    ∃ z, rootSel now act p.root = some z ∧
-      p.steps.foldl (ovStep tc val now) (some z) = some x := by
-  have he := h.exactPath
+    ∃ z walk, rootSel now act p.root = some z ∧
+      p.steps.foldl (ovStep tc val now) (some z) = some walk ∧ x.IsPrefix walk := by
+  obtain ⟨walk, he, hp⟩ := h.exactPath
   rw [ov_conc_fold] at he
   cases hz : rootSel now act p.root with
   | none => rw [hz, ov_none] at he; contradiction
-  | some z => exact ⟨z, rfl, by rwa [hz] at he⟩
+  | some z => exact ⟨z, walk, rfl, by rwa [hz] at he, Sel.matchesCapture_prefix hp⟩
 
 omit [DecidableEq Ty] in
 theorem Selected.noDeref (h : Selected tc val now act G (.path p) x) :
@@ -557,8 +585,8 @@ theorem path_depth (f : Facts tc pr val entry now act)
     SibsO (some x) ∧ SibsO (some y) ∧ (q.steps <+: p.steps → y.pathDepth ≤ x.pathDepth) ∧
     ∀ cmp : Nat → Nat → Bool, (∀ k m n, cmp (k + m) (k + n) = cmp m n) →
       pathDepthMayReach cmp p.root p.steps q.steps = false → cmp x.pathDepth y.pathDepth = false := by
-  obtain ⟨u, hu, ex⟩ := hx.origin
-  obtain ⟨v, hv, ey⟩ := hy.origin
+  obtain ⟨u, x', hu, ex, px⟩ := hx.origin
+  obtain ⟨v, y', hv, ey, py⟩ := hy.origin
   obtain ⟨offset, kind, param⟩ := origins hd hu hv
   have su := (ov_root_sibs (act := act) f.ranges p.root).1
   have sv := (ov_root_sibs (act := act) f.ranges q.root).1
@@ -566,8 +594,9 @@ theorem path_depth (f : Facts tc pr val entry now act)
   rw [hv] at sv
   obtain ⟨sx, m, hm, lx⟩ := ov_suffixDepth f.ranges su hx.noDeref ex
   obtain ⟨sy, n, hn, ly⟩ := ov_suffixDepth f.ranges sv hy.noDeref ey
-  refine ⟨sx, sy, ?_, ?_⟩
+  refine ⟨capture_sibs px sx, capture_sibs py sy, ?_, ?_⟩
   · intro hp
+    rw [capture_depth px, capture_depth py]
     have full := ex
     obtain ⟨rest, hrest⟩ := hp
     rw [← hrest, List.foldl_append] at ex
@@ -582,7 +611,7 @@ theorem path_depth (f : Facts tc pr val entry now act)
         full e
       omega
   · intro cmp add fail
-    rw [lx, ly, offset, add]
+    rw [capture_depth px, capture_depth py, lx, ly, offset, add]
     rw [← kind] at hn
     obtain ⟨one, elems⟩ := Bool.or_eq_false_iff.mp fail
     cases h : u.base?.isSome with
@@ -648,16 +677,23 @@ theorem sameTarget (f : Facts tc pr val entry now act) {id : Nat × String}
     (hx : Selected tc val now act G (.cover p id s) x)
     (hy : Selected tc val now act G (.cover q id t) y) :
     Compares tc pr (.cover p id s) (.cover q id t) x y := by
-  obtain ⟨z, hz, wf, ex⟩ := hx.mapped
-  obtain ⟨z', hz', _, ey⟩ := hy.mapped
+  obtain ⟨z, hz, wf, x', ex, mx⟩ := hx.mapped
+  obtain ⟨z', hz', _, y', ey, my⟩ := hy.mapped
+  have px := Sel.matchesCapture_prefix mx
+  have py := Sel.matchesCapture_prefix my
   have eq := Option.some.inj (hz'.symm.trans hz)
   subst z'
   have sx := shaped ex
   have sy := shaped ey
-  have pref := suffixJudgmentAtAccess Ty tc pr val entry now act z x y p q id s t
+  have pref := suffixJudgmentAtAccess Ty tc pr val entry now act z x' y' p q id s t
     f.cells f.ranges f.answers wf sx sy ex ey
-  refine ⟨fun h => ⟨fun w hw => (pref.1 h w hw).1, fun w hw => (pref.1 h w hw).2⟩,
-    fun h => ⟨fun w hw => (pref.2.1 h w hw).1, fun w hw => (pref.2.1 h w hw).2⟩, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
+  · intro h
+    exact ⟨fun w hw u hu => (pref.1 h w (px.places_subset hw)).1 u (py.places_subset hu),
+      fun w hw b hb => (pref.1 h w (px.places_subset hw)).2 b (py.base_eq ▸ hb)⟩
+  · intro h
+    exact ⟨fun w hw u hu => (pref.2.1 h w (px.places_subset hw)).1 u (py.places_subset hu),
+      fun w hw b hb => (pref.2.1 h w (px.places_subset hw)).2 b (py.base_eq ▸ hb)⟩
   intro h
   have hj : judgeSteps tc pr p s t true = .disjoint := by simpa [overlapsLoc, judgeLoc] using h
   have start : SibsO (some z) ∧ NodupO (some z) := by
@@ -668,7 +704,10 @@ theorem sameTarget (f : Facts tc pr val entry now act) {id : Nat × String}
   obtain ⟨ay, oy⟩ := ov_stepsFrom ey sy
   have both := ov_besideFrom f.cells f.answers f.ranges hj start.1 (fun _ => start.2) ox oy
   rw [ax, ay] at both
-  exact beside_of_walk both
+  have apart := beside_of_walk both
+  exact ⟨fun w hw u hu => apart.1 w (px.places_subset hw) u (py.places_subset hu),
+    fun w hw b hb => apart.2.1 w (px.places_subset hw) b (py.base_eq ▸ hb),
+    fun u hu b hb => apart.2.2 u (py.places_subset hu) b (px.base_eq ▸ hb)⟩
 
 theorem compare (f : Facts tc pr val entry now act)
     (hx : Selected tc val now act G l x) (hy : Selected tc val now act G r y) :
@@ -717,13 +756,15 @@ theorem above (hwf : rangesWellFormed now = true)
     | path q =>
       obtain ⟨hr, hp⟩ := Bool.and_eq_true_iff.mp ha
       have root : q.root = p.root := beq_iff_eq.mp hr
-      obtain ⟨z, hz, ex⟩ := ax.origin
+      obtain ⟨z, x', hz, ex, px⟩ := ax.origin
       have sy := (ov_root_sibs (act := act) hwf p.root).1
       rw [hz] at sy
-      have ey := ay.exactPath
+      obtain ⟨y', ey, my⟩ := ay.exactPath
+      have py := Sel.matchesCapture_prefix my
       rw [ov_conc_fold, root, hz] at ey
-      exact ⟨(ov_suffixDepth hwf sy ay.noDeref ey).1,
-        prefix_depth hwf sy ax.noDeref (List.isPrefixOf_iff_prefix.mp hp) ex ey⟩
+      refine ⟨capture_sibs py (ov_suffixDepth hwf sy ay.noDeref ey).1, ?_⟩
+      rw [capture_depth px, capture_depth py]
+      exact prefix_depth hwf sy ax.noDeref (List.isPrefixOf_iff_prefix.mp hp) ex ey
   | cover p i s =>
     cases r with
     | path => cases ha
@@ -731,8 +772,10 @@ theorem above (hwf : rangesWellFormed now = true)
       simp only [atOrAbove, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at ha
       obtain ⟨⟨_, eq⟩, hp⟩ := ha
       subst j
-      obtain ⟨hd, z, hz, wf, ex⟩ := hx.2.2
-      obtain ⟨hd', z', hz', _, ey⟩ := hy.2.2
+      obtain ⟨hd, z, hz, wf, x', ex, mx⟩ := hx.2.2
+      obtain ⟨hd', z', hz', _, y', ey, my⟩ := hy.2.2
+      have px := Sel.matchesCapture_prefix mx
+      have py := Sel.matchesCapture_prefix my
       have eq := Option.some.inj (hz'.symm.trans hz)
       subst z'
       have sz : SibsO (some z) := by
@@ -741,7 +784,9 @@ theorem above (hwf : rangesWellFormed now = true)
         | elems b es => exact (ov_range_ok (r := b.root) wf).1
       have fx := (ov_stepsFrom ex (shaped ex)).1
       have fy := (ov_stepsFrom ey (shaped ey)).1
-      exact ⟨(ov_suffixDepth hwf sz hd' fy).1, prefix_depth hwf sz hd hp fx fy⟩
+      refine ⟨capture_sibs py (ov_suffixDepth hwf sz hd' fy).1, ?_⟩
+      rw [capture_depth px, capture_depth py]
+      exact prefix_depth hwf sz hd hp fx fy
 
 theorem filledPart (f : Facts tc pr val entry now act) {w : Place} {a : Ty} {filled : Sel}
     (hx : l.selectsUnder tc val now act G (.one w)) (hy : r.selectsUnder tc val now act G y)
@@ -815,10 +860,7 @@ theorem holder {rt : Root → Option Ty} {b : Body Ty} (good : Joins.Good (fun _
           | none => simp [hg, hs] at hb
           | some v =>
             simp only [hg, hs, Bool.and_eq_true] at hb
-            have eq : held.sel? = some v := by
-              have hsel := hb.2
-              cases held <;> cases v <;> simp [Held.selects, Held.sel?] at hsel ⊢ <;> exact hsel
-            exact ⟨z, hg, hb.1, hs.trans (eq.symm.trans hy)⟩
+            exact ⟨z, hg, hb.1, v, hs, by simpa only [ht', he', ht, Option.any_some] using hb.2⟩
 
 theorem direct (hd : .deref ∉ p.steps)
     (he : p.steps.foldl (fun o s => o.bind fun z => formationStep tc val now z s)
@@ -829,7 +871,7 @@ theorem direct (hd : .deref ∉ p.steps)
     rw [hr] at he
     have start : Selected tc val now act G (.path ⟨p.root, []⟩) z := by
       refine ⟨by simp [Joins.Resolved, Loc.known], Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩, trivial⟩
-      · cases z <;> simp [locSelects, concretize, hr, Sel.places, Sel.base?]
+      · cases z <;> simp [locSelects, Sel.matchesCapture, concretize, hr, Sel.places, Sel.base?]
       · simp [Loc.boundedAt, Loc.known, boundedIn, shapedAlong]
     exact start.extend hd he
 

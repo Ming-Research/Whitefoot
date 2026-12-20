@@ -15,7 +15,7 @@ namespace Kernel
 section
 variable {Ty : Type} [DecidableEq Ty]
 
-private theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
+theorem cut_enclosed {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
     {l : Loc Ty} {x outer : Sel} {r : RPlace Ty}
     (resolved : l.known.hasDeref = false)
     (holds : locHolds tc val (formationStore entry now act l.known.root) act l x.places x.base? = true)
@@ -219,7 +219,7 @@ end
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem access_at_static (d : RowContext C P Ty) {i : Nat} {sa : SAccess Ty}
+private theorem access_at_static (d : RowRun C P Ty) {i : Nat} {sa : SAccess Ty}
     (static : (nodeAccesses d.context d.input d.node.evs)[i]? = some sa) :
     ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i ∧
       (RowEvent.accesses d.events)[i]? = some x.access ∧ x.positionFacts sa := by
@@ -261,7 +261,7 @@ private theorem read_keeps {r : StrandReach} {row next : Row P} {before after : 
   | claim h => rw [h] at kind; cases kind
 
 /-- Each cut in the read block has the incoming store and reference lookup. -/
-private theorem read_prefix (d : RowContext C P Ty) {row : Row P} {s : Store}
+private theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
     {origin : List RowEvent} (start : RowPrefix d.st.reach
       (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s origin)
     (n : Nat) (reads : ∀ i < n, ∃ sa,
@@ -351,7 +351,7 @@ private theorem measure_at {tc : TypeCells Ty} {val : Valuation} {entry s : Stor
   exact eq
 
 /-- The comparison uses the place component of the checked operand. -/
-private theorem operand_selected {d : RowContext C P Ty} {x : RowAccess d} {sa : SAccess Ty}
+private theorem operand_selected {d : RowRun C P Ty} {x : RowAccess d} {sa : SAccess Ty}
     {p : RPlace Ty} (checked : x.operandAt sa) (place : sa.place = some p) :
     ∃ sel, resolvePlaceWith (formationStep d.R.tc (d.R.val d.m d.f) x.before) d.b
       (formationStore d.m.store x.before d.f.act p.root) d.f.act (boundSoFar d.f.act x.prior) p = some sel ∧
@@ -374,7 +374,7 @@ private theorem take_from_get {α : Type} (xs ys : List α)
       congr 1
       exact ih xs (fun i lt => same (i + 1) (by simpa using lt))
 
-private theorem take_agrees (d : RowContext C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
+private theorem take_agrees (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (post : List (Ev Ty)) (events : d.node.evs = pre ++ .pop p dest :: post)
     (s : Store) (prior : List RowEvent) (boundary : d.boundary pre s prior) :
     d.endTake pre p dest s prior := by
@@ -521,7 +521,7 @@ theorem rowPrefixWindows : RowPrefixWindows := by
     rw [d.body] at lookup
     cases lookup
     exact answer'
-  exact ⟨fun pre s prior boundary p dest post events => take_agrees d pre p dest post events s prior boundary,
+  exact ⟨fun pre s prior boundary p dest post events => take_agrees d.toRowRun pre p dest post events s prior boundary,
     fun x => current x.before, current d.store⟩
 
 end
