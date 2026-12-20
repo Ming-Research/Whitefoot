@@ -1,7 +1,7 @@
 import Fixtures.FirstCaseStates
 import Whitefoot.WalkSafe
 import Fixtures.Lowering
-import Whitefoot.SecondCaseStatements
+import Whitefoot.SecondCaseWalk
 
 /-!
 # The second whole program's runs
@@ -10,9 +10,8 @@ import Whitefoot.SecondCaseStatements
 `Whitefoot/SecondCaseState.lean` its symbolic code. The recorded execution
 under the empty environment supplies every machine for the safety checks, the exit and
 the STATE-1 walk. Chapter 7 checks ownership, chapter 8 the indexed read
-and write, and chapter 9's calls owe REL-6 requirements. On the lowered
-walk we check the scalar values and the actual named frames at the two
-accesses. Coverage of all lowered positions remains a separate obligation.
+and write, and chapter 9's calls owe REL-6 requirements. The lowered walk
+checks the state at each running frame, including the two access sites.
 -/
 
 namespace SecondCaseRuns
@@ -56,35 +55,13 @@ def secondMachines : List (Machine SourcePt) :=
 #guard !secondCaseSym.table.isEmpty
 #guard secondCaseSym.table.all fun (q, _) => secondCaseStates.any (·.1 == q)
 
-/-- A call result is a value of its own even when the caller discards
-it. Read it from the returning row before advancing the caller's witness
-over the continuation [CALL-6]. -/
-private def returnedWitness (c : SrcCode secondCaseStateSetting) (k : FactsCarry) (sa : StepArrival SourcePt) :
-    Option (ActId × Wit) := do
-  let .back := sa.how | none
-  let act := sa.frame.act
-  let w ← k.wits.lookup act
-  let [edge] := c.arrive w.last sa.frame.point | none
-  let name ← edge.result
-  let f ← sa.stepped
-  let st ← k.prev.strand? sa.strand
-  let .ok _ _ (.ret [v]) := execRow st.reach (Code.rowAt secondCaseCode f.point f.act) k.prev.store [] | none
-  return (act, { w with own := (name, .owned v) :: w.own.filter (·.1 != name) })
-
 /-- Check each ready frame using the library's arrival records and
 witnesses, supplying each returned value at the call's continuation. -/
 private def walkCovers (c : SrcCode secondCaseStateSetting) : List String :=
-  let F : FactsSpec secondCaseStateSetting :=
-    { src := secondCaseSource, sym := c, derives := secondCaseDerives,
-      hist := fun _ => (), referent := referentBinding }
   match secondMachines with
   | [] => ["no starting machine"]
   | m :: rest =>
-    let last := rest.foldl (fun (k : FactsCarry) next =>
-      let arrivals := stepArrivals k.prev next
-      let results := arrivals.filterMap (returnedWitness c k)
-      let wits := results ++ k.wits.filter (fun w => (results.lookup w.1).isNone)
-      factsFrom F k.records wits k.problems arrivals next) (factsStart F m)
+    let last := rest.foldl (SecondCaseWalk.advance c) (factsStart (SecondCaseWalk.spec c) m)
     last.problems.map FirstCaseStates.problemText
 
 /-- STATE-1 decided at every arrival of the execution. -/
@@ -152,43 +129,6 @@ private def changeCount : List (Act secondCaseStateSetting) :=
 #guard (countCall true false changeCount).isNone
 #guard (countCall true true changeCount).isSome
 
--- The argument is a read through a local reference. An empty list of
--- rejections is meaningful only if the call reached the symbolic code.
-private def indirectCount (n : Nat) (rebind : Bool := false) : Option Tree := do
-  let lines := secondCaseLines.flatMap fun l =>
-    if l.startsWith "  fill(" then
-      ["  let n = " ++ toString n ++ "_u64;", "  let p = &n;"] ++
-      (if rebind then ["  let m = 5_u64;", "  set p = &m;"] else []) ++
-      ["  fill(values: &values, count: p^, base: 3_u64);"]
-    else [l]
-  let .derived tree _ := judgeRecord .source (linesBytes lines) | none
-  return tree
-
-#guard (indirectCount 4).isSome && (indirectCount 5).isSome
-#guard (indirectCount 4).any fun tree =>
-  let c := secondCaseSymOf (readSource tree)
-  (c.order.any fun q =>
-    match SymCode.into c q with
-    | .continuation p _ info _ =>
-      p.fn == "main" && p.pos == [3] && info.callee == "fill" && info.site == "[3].0 call"
-    | _ => false) && (callRejections c secondCaseDerives).isEmpty
-#guard (indirectCount 5).any fun tree =>
-  match callRejections (secondCaseSymOf (readSource tree)) secondCaseDerives with
-  | [⟨"[3].0 call", .holds .requirement 0 _ none, .semantic⟩] => true
-  | _ => false
-#guard (indirectCount 5).any fun tree =>
-  let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
-  let d := secondCaseChecks tree (secondCasePrIn states)
-  d.missingCalls.isEmpty && !d.accepts
-
--- Rebinding p makes the initializer's target unusable for this call.
--- The incomplete projection must identify the call that owes the bound.
-#guard (indirectCount 4 true).isSome
-#guard (indirectCount 4 true).any fun tree =>
-  let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
-  let d := secondCaseChecks tree (secondCasePrIn states)
-  !d.accepts && d.missingCalls.contains ({ fn := "main", pos := [5] }, "fill")
-
 private def replaceFill (lines : List String) : Option Tree := do
   let source := secondCaseLines.flatMap fun l => if l.startsWith "  fill(" then lines else [l]
   let .derived tree _ := judgeRecord .source (linesBytes source) | none
@@ -198,18 +138,229 @@ private def checkTree (tree : Tree) : SecondCaseJudgment :=
   let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
   secondCaseChecks tree (secondCasePrIn states)
 
--- The false arm still reaches fill when projection of the last write
--- on the true arm fails. STATE-4 needs both inputs to the join.
+private abbrev CountCode := SrcCode secondCaseStateSetting
+private abbrev CountState := State secondCaseStateSetting
+
+private def fillsIn (c : CountCode) (fn : String) :
+    List (SPt × SPt × List (Act secondCaseStateSetting) × CallInfo secondCaseStateSetting) :=
+  c.order.filterMap fun q =>
+    match SymCode.into c q with
+    | .continuation p before info _ =>
+      if p.fn == fn && info.callee == "fill" then some (q, p, before, info) else none
+    | _ => none
+
+-- Check the state and projection before treating a REL-6 decision as evidence.
+private def fillCheck (tree : Tree) (fn : String) (pos : SPos) (passes : Bool)
+    (observe : CountCode → CountState → String → Bool := fun _ _ _ => true) : Bool := Id.run do
+  let c := secondCaseSymOf (readSource tree)
+  let states := statesOf c secondCaseDerives
+  let d := secondCaseChecks tree (secondCasePrIn states)
+  let [(_, p, before, info)] := fillsIn c fn | return false
+  let site := s!"{pos}.0 call"
+  if p != { fn, pos } || info.site != site || !d.unreadableContracts.isEmpty ||
+      !d.incompleteFlow.isEmpty || !d.missingCalls.isEmpty || !d.unformedCalls.isEmpty then return false
+  let some st := states.lookup p | return false
+  let some count := info.values.lookup "count" | return false
+  let here := st.applyAll before
+  let (_, args) := callArgView here info
+  let some actual := (info.contract.params.zip args).lookup "count" | return false
+  let [.holds .requirement 0 (.rel (.cmp .le value (.lit 64 false 4))) none] :=
+    owedAtCall info.contract args | return false
+  if !value.beq actual || !observe c here count || d.accepts != passes then return false
+  match callRejections c secondCaseDerives with
+  | [] => return passes
+  | [⟨atSite, .holds .requirement 0 (.rel (.cmp .le v (.lit 64 false 4))) none, .semantic⟩] =>
+    return !passes && atSite == site && v.beq actual
+  | _ => return false
+
+private def countAt (st : CountState) (name : String) (took : String → Option Nat) : Option Int :=
+  let v : SValuation := { base := fun _ => none, own := fun _ => none, took, place := fun _ => none }
+  intIn (evalAll secondCaseStateSetting v st) (st.canon name)
+
+private def countIs (n : Int) (_ : CountCode) (st : CountState) (name : String) : Bool :=
+  countAt st name (fun _ => none) == some n
+
+private def indirectCount (n : Nat) (target : Option Nat := none)
+    (write : List String := []) : Option Tree :=
+  replaceFill (["  let n = " ++ toString n ++ "_u64;", "  let p = &n;"] ++
+    (target.toList.flatMap fun m => ["  let m = " ++ toString m ++ "_u64;", "  set p = &m;"]) ++ write ++
+    ["  fill(values: &values, count: p^, base: 3_u64);"])
+
+#guard (indirectCount 4).any fun t => fillCheck t "main" [3] true (countIs 4)
+#guard (indirectCount 5).any fun t => fillCheck t "main" [3] false (countIs 5)
+#guard (indirectCount 4 (some 5)).any fun t => fillCheck t "main" [5] false (countIs 5)
+#guard (indirectCount 5 (some 4)).any fun t => fillCheck t "main" [5] true (countIs 4)
+#guard (indirectCount 4 (some 4) ["  set m = 5_u64;"]).any fun t =>
+  fillCheck t "main" [6] false (countIs 5)
+
+-- The rebind captures the index. The call reads the new contents at
+-- that index even after the binding supplying the index has changed.
+#guard (replaceFill [
+  "  let counts = array_filled::<u64, 4>(value: 5_u64);",
+  "  let n = 5_u64;", "  let p = &n;", "  let i = 1_u64;",
+  "  set p = &counts[i];", "  set counts[i] = 4_u64;", "  set i = 0_u64;",
+  "  fill(values: &values, count: p^, base: 3_u64);"]).any fun t =>
+  fillCheck t "main" [8] true (countIs 4)
+
+private def countRelay (params : String) (body : List String) : Option Tree := do
+  let lines := secondCaseLines ++ ["fn relay(" ++ params ++ ") -> result: unit pure {",
+    "  let a = array_filled::<u64, 4>(value: 0_u64);"] ++ body ++ ["  return unit;", "}"]
+  let .derived tree _ := judgeRecord .source (linesBytes lines) | none
+  return tree
+
+private def branchCount (n m : Nat) (between : List String := []) : Option Tree :=
+  countRelay "flag: u64" ([
+    "  let n = " ++ toString n ++ "_u64;", "  let m = " ++ toString m ++ "_u64;",
+    "  let p = &n;", "  if flag <= 4_u64 {", "    set p = &m;", "  }"] ++ between ++
+    ["  fill(values: &a, count: p^, base: 3_u64);"])
+
+private def branchCounts (branch : Nat) (n m : Int) (c : CountCode) (st : CountState) (name : String) : Bool :=
+  let site : SourcePt := { fn := "relay", pos := [branch + 1] }
+  let readFrom := fun (pos : SPos) join inputs expected =>
+    match c.arrive { fn := "relay", pos } site with
+    | [edge] => edge.join.any fun (j, i) =>
+      j == join && (inputs : List Nat).contains i &&
+        countAt st name (fun q => if q == j then some i else none) == some expected
+    | _ => false
+  match c.joinOf site, st.joins with
+  | some j, [([], actual, [i, k])] =>
+    j == actual && (c.preds site).length == 2 &&
+      readFrom [branch, 0, 0] j [i, k] m && readFrom [branch] j [i, k] n
+  | _, _ => false
+
+#guard (branchCount 2 4).isSome && (branchCount 4 5).isSome
+#guard (branchCount 2 4).any fun t => fillCheck t "relay" [5] true (branchCounts 4 2 4)
+#guard (branchCount 4 5).any fun t => fillCheck t "relay" [5] false (branchCounts 4 4 5)
+-- The earlier read's type facts hold on only one input to the second join.
+#guard (branchCount 2 4 ["  if flag <= 3_u64 {", "    let saved = p^;", "  }"]).any fun t =>
+  fillCheck t "relay" [6] true
+
+/-- Starting with a projected reference join, add joins where one edge
+copies the reference and the other keeps its holder's previous version. -/
+private def sharedReadState (layers m : Nat) : Option (CountState × String × String × Nat) := do
+  let tree ← branchCount 2 m
+  let c := secondCaseSymOf (readSource tree)
+  let site : SourcePt := { fn := "relay", pos := [5] }
+  let st ← (statesOf c secondCaseDerives).lookup (SPt.of site)
+  let first ← c.joinOf site
+  let [arm] := c.arrive { fn := "relay", pos := [4, 0, 0] } site | none
+  let (j, rebind) ← arm.join
+  guard (j == first)
+  let root ← st.names.lookup "p"
+  let st := (List.range layers).foldl (fun (st : CountState) i =>
+    let j := s!"copy join {i}"
+    let saved := j ++ " reference"
+    let base := st.readInto saved root []
+    let copies := base.write root [] (.value (base.canon saved)) (j ++ " version")
+    join secondCaseStateSetting j base [copies, base]) st
+  let st := st.readInto "shared reference" root []
+  return (st, st.canon "shared reference", first, rebind)
+
+private def sharedReadCheck (layers m : Nat) (passes : Bool) : Bool := Id.run do
+  let some (st, ref, first, rebind) := sharedReadState layers m | return false
+  let some (_, selection, reads) := st.refReads ref [] | return false
+  let here := st.readThrough "shared count" ref []
+  let call := callRejection secondCaseDerives (some here) []
+    { callee := "fill", site := "shared call", result := "ret", resultTy := MT.owned .unit,
+      contract := { params := ["count"], result := "out", ensures := [], requires := [countBound (.name "count")] },
+      values := [("count", "shared count")] }
+  if reads.length != 2 || selection.joins.length != layers + 1 then return false
+  let verdict := match call with
+    | none => passes
+    | some ⟨"shared call", .holds .requirement 0 _ none, .semantic⟩ => !passes
+    | _ => false
+  if !verdict then return false
+  return [0, 1].all fun edge =>
+    let value := countAt here "shared count" (fun j => some (if j == first then edge else 0))
+    value == some (if edge == rebind then m else 2) &&
+    value == countAt here "shared count" (fun j => some (if j == first then edge else 1))
+
+#guard sharedReadCheck 0 4 true
+#guard sharedReadCheck 12 4 true
+#guard sharedReadCheck 3 5 false
+
+private def guardedCount (write : List String := []) : Option Tree :=
+  countRelay "flag: u64, n: u64, m: u64" ([
+    "  let p = &n;", "  if flag <= 4_u64 {", "    set p = &m;", "  }",
+    "  if p^ <= 4_u64 {"] ++ write ++
+    ["    fill(values: &a, count: p^, base: 3_u64);", "  }"])
+
+private def aliasedCount (before after : Nat) : Option Tree :=
+  countRelay "flag: u64" [
+    "  let n = 2_u64;", s!"  let m = {before}_u64;", "  let p = &n;", "  let q = &m;",
+    "  if flag <= 4_u64 {", "    set p = &m;", "  }",
+    s!"  set q^ = {after}_u64;", "  fill(values: &a, count: p^, base: 3_u64);"]
+
+private def singleAliasWrites (before after : Nat) : List String :=
+  [ "  let n = 2_u64;", s!"  let m = {before}_u64;", "  let p = &n;", "  let q = &m;",
+    "  set p = &m;", s!"  set q^ = {after}_u64;"]
+
+private def singleAliasedCount (before after : Nat) (between : List String := []) : Option Tree :=
+  replaceFill (singleAliasWrites before after ++ between ++
+    ["  fill(values: &values, count: p^, base: 3_u64);"])
+
+private def singleAliasAfterJoin (written : Nat) : Option Tree :=
+  countRelay "flag: u64" (singleAliasWrites 5 written ++
+    ["  if flag <= 4_u64 {", "    let saved = p^;", "  }",
+      "  fill(values: &a, count: p^, base: 3_u64);"])
+
+#guard (guardedCount []).any fun t => fillCheck t "relay" [3, 0, 0] true
+#guard (guardedCount ["    set m = 5_u64;"]).any fun t => fillCheck t "relay" [3, 0, 1] false
+#guard (aliasedCount 5 4).any fun t => fillCheck t "relay" [7] true (branchCounts 5 2 4)
+#guard (aliasedCount 4 5).any fun t => fillCheck t "relay" [7] false (branchCounts 5 2 5)
+#guard (singleAliasedCount 5 4).any fun t => fillCheck t "main" [7] true (countIs 4)
+#guard (singleAliasedCount 4 5).any fun t => fillCheck t "main" [7] false (countIs 5)
+
+#guard (singleAliasAfterJoin 4).any fun t => fillCheck t "relay" [8] true (branchCounts 7 4 4)
+#guard (singleAliasAfterJoin 5).any fun t => fillCheck t "relay" [8] false (branchCounts 7 5 5)
+#guard (singleAliasedCount 5 4 ["  set q^ = p^;"]).any fun t =>
+  fillCheck t "main" [8] true (countIs 4)
+#guard (singleAliasedCount 4 5 ["  set q^ = p^;"]).any fun t =>
+  fillCheck t "main" [8] false (countIs 5)
+
+-- The expression has no result when selection is absent or ambiguous.
+#guard
+  let target : RefTarget := { cond := [⟨"j", 0⟩], root := "n", ver := "first", path := [] }
+  let read : RefRead := { target, version := "current", path := [] }
+  let current : Held := .owned (u64V 5)
+  let memo := [("first", some (.owned (u64V 4))), ("current", some current)]
+  let v : SValuation := { base := fun _ => none, own := fun _ => none, took := fun _ => some 0, place := fun _ => none }
+  let selection : RefSelection := { root := "choice", joins := [("choice", ⟨"k", [(0, "")]⟩)] }
+  let value := fun v reads => nodeContent secondCaseStateSetting v memo (fun _ => none)
+    ⟨"count", .val (.refRead reads selection), MT.owned (.int 64 false)⟩
+  value v [read] == some current &&
+    (value { v with took := fun j => if j == "k" then none else some 0 } [read]).isNone &&
+    (value { v with took := fun j => if j == "j" then none else some 0 } [read]).isNone &&
+    (value v [read, read]).isNone
+
+-- Keep the source and graph while removing the continuation from the REL-6 walk.
+#guard (indirectCount 4).any fun t =>
+  let src := readSource t
+  let c := secondCaseSymOf src
+  match fillsIn c "main" with
+  | [(q, p, _, _)] =>
+    let broken := { c with order := c.order.filter (· != q) }
+    missingCalls secondCaseParams (secondCaseStateParams src) src broken == [(p, "fill")]
+  | _ => false
+
+-- A write through the rebound value must reach the join.
 private def lostInput := replaceFill [
   "  let n = 4_u64;", "  let m = 5_u64;", "  let p = &n;",
   "  if n == 4_u64 {", "    set p = &m;", "    set n = p^;", "  }",
   "  fill(values: &values, count: n, base: 3_u64);"]
 
-#guard lostInput.isSome
+#guard lostInput.any fun t => fillCheck t "main" [5] false
 #guard lostInput.any fun t =>
-  let d := checkTree t
-  !d.accepts && d.missingCalls.isEmpty &&
-    d.incompleteFlow == [{ fn := "main", pos := [4, 0, 1] }]
+  let src := readSource t
+  let c := secondCaseSymOf src
+  let states := statesOf c secondCaseDerives
+  let write : SourcePt := { fn := "main", pos := [4, 0, 1] }
+  let call : SourcePt := { fn := "main", pos := [5] }
+  let broken := { c with arrivals := c.arrivals.filter fun (edge, _) => edge.1 != write }
+  !(c.arrive write call).isEmpty &&
+    broken.arrivals.any (fun (edge, _) => edge.2 == call) &&
+    missingCalls secondCaseParams (secondCaseStateParams src) src broken == [] &&
+    incompleteFlow secondCaseParams src broken states == [write]
 
 -- A rebound parameter no longer names its entry referent [REF-1].
 private def parameterCall (rebind : Bool) : Option Tree := do
@@ -221,11 +372,8 @@ private def parameterCall (rebind : Bool) : Option Tree := do
   let .derived tree _ := judgeRecord .source (linesBytes (secondCaseLines ++ extra)) | none
   return tree
 
-#guard (parameterCall true).isSome
-#guard (parameterCall false).any fun t => (checkTree t).accepts
-#guard (parameterCall true).any fun t =>
-  let d := checkTree t
-  !d.accepts && d.missingCalls.contains ({ fn := "relay", pos := [4] }, "fill")
+#guard (parameterCall false).any fun t => fillCheck t "relay" [1] true
+#guard (parameterCall true).any fun t => fillCheck t "relay" [4] false (countIs 5)
 
 -- The first call writes a through p. The next call cannot use the
 -- branch's pre-call bound on a[i] [CALL-6, STATE-3].
@@ -663,9 +811,23 @@ def answersHold (u : IndexUse) (b : Body String) (st : State secondCaseStateSett
     (u.questions.all fun q =>
       secondCasePr u.fn u.node q &&
       match q.toObligation b u.node st with
-      | some o => o.decideIn secondCaseRelSetting (a.frameOf st)
+      | some o => frameReads secondCaseStateSetting (a.frameOf st) o.rootReads &&
+                  o.decideIn secondCaseRelSetting (a.frameOf st)
       | none => false) &&
     queryAgreesAt secondCaseCells b u.node st a val a.store act u.questions
+
+/-- Both spellings of the bound must compare the same operands as the
+translated obligation `i < 4`, even when two different offsets both fit. -/
+def boundOperands (fr : RelFrame secondCaseRelSetting) (store : Store)
+    (act : ActId) (val : Valuation) : Query String → Bool
+  | .ltLen offset base =>
+    evalInt secondCaseRelSetting fr (.name "i") == some (Int.ofNat (val offset)) &&
+    lenOf secondCaseCells val store act base == some 4
+  | _ => false
+
+def operandsMatch (u : IndexUse) (st : State secondCaseStateSetting)
+    (a : ArrivalAt secondCaseStateSetting) (act : ActId) (val : Valuation) : Bool :=
+  u.questions.all (boundOperands (a.frameOf st) a.store act val)
 
 /-- Read the actual captured offset before testing both translations. -/
 def checksAt (u : IndexUse) (v : Visit) (st : State secondCaseStateSetting) (i : Nat) : Bool := Id.run do
@@ -674,7 +836,7 @@ def checksAt (u : IndexUse) (v : Visit) (st : State secondCaseStateSetting) (i :
   let a := v.arrival
   let some (.owned (.int 64 false z)) := a.store.get? (Place.binding v.frame.act x) | return false
   let val : Valuation := fun s => if s == u.offset then z.toNat else s.own
-  return z == (i : Int) && answersHold u b st a v.frame.act val
+  return z == (i : Int) && answersHold u b st a v.frame.act val && operandsMatch u st a v.frame.act val
 
 /-- Require four actual visits per site, each in its own iteration. -/
 def visitsAgree : Bool :=
@@ -686,7 +848,7 @@ def visitsAgree : Bool :=
 
 /-- Remove the named offset and supply an out-of-bounds valuation. Both
 readers now answer false. The obligation must fail even though they agree. -/
-def missingOffset : Option (Bool × Bool) := do
+def missingOffset : Option (Bool × Bool × Bool × Bool) := do
   let u ← secondCaseIndices.head?
   let b ← secondCaseProg[u.fn]?
   let st ← secondCaseStateAt u.fn u.node
@@ -694,12 +856,29 @@ def missingOffset : Option (Bool × Bool) := do
   let x ← st.names.lookup "i"
   let a := v.arrival
   let missing := { a with place := fun r => if r == x then none else a.place r }
+  let q ← u.questions.head?
+  let o ← q.toObligation b u.node st
+  guard (secondCaseDerives st o)
   let val : Valuation := fun _ => 4
-  return (queryAgreesAt secondCaseCells b u.node st missing val a.store v.frame.act u.questions,
+  return (frameReads secondCaseStateSetting (missing.frameOf st) o.rootReads,
+          o.decideIn secondCaseRelSetting (missing.frameOf st),
+          queryAgreesAt secondCaseCells b u.node st missing val a.store v.frame.act u.questions,
           answersHold u b st missing v.frame.act val)
 
+/-- At the second write, retaining the first offset preserves the truth
+of both bounds but changes which element is selected. -/
+def staleOffset : Option (Bool × Bool) := do
+  let u ← secondCaseIndices.head?
+  let b ← secondCaseProg[u.fn]?
+  let st ← secondCaseStateAt u.fn u.node
+  let v ← (visitsTo (u.fn, u.node))[1]?
+  guard (v.hasValue st "i" iF 1)
+  let val : Valuation := fun s => if s == u.offset then 0 else s.own
+  return (answersHold u b st v.arrival v.frame.act val, operandsMatch u st v.arrival v.frame.act val)
+
 #guard visitsAgree
-#guard missingOffset == some (true, false)
+#guard staleOffset == some (true, false)
+#guard missingOffset == some (false, false, true, false)
 -- Even at the start, the current store cannot replace a missing record.
 #guard match readyOf (Machine.start secondCaseLowered) with
   | [(s, f)] => ((secondCaseReading (P := Pt)).readAt [] s f (Machine.start secondCaseLowered)).isNone

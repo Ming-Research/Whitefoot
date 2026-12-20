@@ -475,10 +475,12 @@ check_estimate() {
         grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/$name.txt" \
             || fail "$name was not held to the wide budget: $(grep '^== BUDGET proof-build-cached-wide:' "$work/$name.txt")"
         test ! -s "$work/$name-record" || fail "$name left an unexpected overrun"
+        expect_recorded_build "$name" "$label" 600
     else
         [ -s "$work/$name-record" ] \
             && grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/$name-record" \
             || fail "$name did not record an overrun of the narrow budget"
+        expect_recorded_build "$name" "$label" 0
     fi
 }
 
@@ -600,6 +602,30 @@ time_boundary() {
 }
 timing_case time_boundary time-third 1 narrow 1.000 3.000 'narrow by count and estimated time'
 timing_case time_boundary time-over 1.004 wide 1.004 3.001 'wide by estimated time'
+
+absolute_chain() {
+    local name=$1 duration=$2 kind=$3 reason=$4
+    timed_model 16
+    time_pairs 125 M{01..16}
+    time_pairs "$duration" M01
+    keep_timed "$name"
+    edit_modules M01
+    check_estimate "$name" "$kind" 1 1 16 \
+        "estimated rebuild $duration s of 500.000 s (4 processors, 16 of 16 previous module timings); $reason"
+}
+timing_case absolute_chain absolute-equal 125.000 narrow 'narrow by count and estimated time'
+timing_case absolute_chain absolute-chain-over 125.001 wide 'wide by estimated time over 125 s'
+
+absolute_parallel() {
+    timed_model 16
+    time_pairs 100 M{01..16}
+    time_pairs 100.004 M01
+    keep_timed absolute-parallel-over
+    edit_modules M01 M02 M03 M04 M05
+    check_estimate absolute-parallel-over wide 5 5 16 \
+        'estimated rebuild 125.001 s of 400.001 s (4 processors, 16 of 16 previous module timings); wide by estimated time over 125 s'
+}
+timing_case absolute_parallel
 
 shared_predecessor() {
     timed_model 12
