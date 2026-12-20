@@ -138,7 +138,7 @@ theorem ownedPart_subst (decls : Declarations inv) (ok : Applied inv t ∧ Scope
 
 /-! ## Fixed declarations and finite covers -/
 
-private theorem option_step (program : ProgramInventory inv) (t : Ty) :
+theorem option_step (program : ProgramInventory inv) (t : Ty) :
     ownedStepTys inv t.option = [t] := by
   rcases inv with ⟨ds⟩
   obtain ⟨own, eq⟩ := program
@@ -176,7 +176,7 @@ private theorem fixed_step (program : ProgramInventory inv) {d : Decl} {f : Fiel
 
 /-- A step that can continue outside the arguments comes from a program
 field, or from the Option around the entry of a map. -/
-private theorem child (program : ProgramInventory inv) (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
+theorem child (program : ProgramInventory inv) (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
     u ∈ ts ∨ (∃ v ∈ ts, u = v.option) ∨ ownedStepTys inv u = [] ∨
       ∃ m name d, id = .program m name ∧ inv.find? id = some d ∧
         ∃ f ∈ d.allFields, u = f.ty.subst ts cs := by
@@ -692,7 +692,7 @@ theorem construction_arity (decls : Declarations (Inventory.ofProgram pr l3 p))
       rw [← h, same]
       exact ⟨header_types _, header_consts _⟩
 
-private theorem vars_subst (us : List Ty) (ds : List CArg) :
+theorem vars_subst (us : List Ty) (ds : List CArg) :
     Ty.substList us ds ((List.range us.length).map Ty.param) = us ∧
     ((List.range ds.length).map CArg.param).map (CArg.subst ds) = ds := by
   rw [substList_eq_map]
