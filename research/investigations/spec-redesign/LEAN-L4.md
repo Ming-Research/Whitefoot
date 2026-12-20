@@ -5872,14 +5872,40 @@ assignment checks the holder of its written place after the operands' uses
 (`evStep`, `References.lean:536`). An exchange's second holder survives the
 first write if [OP-11] (decision `swap-excludes-possible-ancestry`) implies a
 negative `mayProperPrefix` against that holder's own location, which is still
-to be confirmed. The open case is the end take's length write. The write of its
-whole result binding (`writeEffect` of `wholeOf x` in `popStep`,
-`References.lean:498`) may end the window's holder statically, and then no
-access theorem carries that holder to the length write. A write of a whole
-binding changes only the places rooted at that binding. Either the window's
-walk is rooted elsewhere and stays as it was, or the length address lies under
-the result binding, and every holder that survives was compared apart from
-that binding.
+to be confirmed.
+
+**What the implementation found (#1334).** A referent step fails `parentFits`
+(`Realizes.lean:1835`), so the fresh resolution `accessHeld` checks shows that
+an access's written steps hold no referent step. The other findings are these:
+- The end take. A probe lowered `x = take_back(x.w)`, with `x` a node whose
+  window holds one node that itself holds two. It also lowered the same take
+  through `r = &x.w`. It ran on commit `ae39c0cfe` (GitHub Actions run
+  50632715821) and was then deleted. For both programs the judgment accepts,
+  `programFormed` and `callsTyped` hold, and `checkRun` reports the take's node
+  unrealized, with `RowEventsAgree` and `FrameAgrees` findings. After the take's
+  row the new value's window has length 0 while slots 0 and 1 still hold their
+  nodes. The length write lands in the value the result write put there. The
+  model writes the result binding before the length (`Realizes.lean:253-262`).
+  The specification makes `take_back` write the window's length
+  (`spec/next/kernel-appendix.md:168`, `spec/next/kernel-spec.md:1482`), and
+  `set` evaluates its right side before its target (`spec/next/kernel-spec.md:497`).
+  `RowPopShares` asks no selection of its access's location: its proof never
+  read that premise. Both of its accesses are at the window the take's first
+  length read resolved at the event boundary (`takeAddresses`).
+- The assignment. `writeEffect` (`References.lean:142`) ends every holder that
+  some location of the written place may be a proper prefix of. That includes
+  the written place's own holder: a reference whose targets are `x` and
+  `x.w[i]`, as a join can leave them, is ended by `r^ = y`. `RowEditShares`
+  does not carry such a holder. An assignment can consume a moved operand, or
+  write the displaced value's temporary, before its write (`evAccesses`,
+  `Realizes.lean:212`). When it does, no merged theorem gives that holder's
+  witness at the write. `RowEditAccess.Case` reads the holder's survival of the
+  whole event only in `Case.pop` and `Case.conclude`. In `Case.conclude` that
+  survival gives the judgment's answers for the access (`Answers.of_in`).
+- The exchange. It checks both holders before either write (`evStep`,
+  `References.lean:554`). [OP-11] is judged only by L5's `judgeOp11`
+  (`OpJudgments.lean:631`), and no L4 premise reads it. So nothing in L4 keeps
+  the second write's holder through the first write.
 
 **The atomic begin.** `evStep` binds the statement's binding by `bindRef`
 (`References.lean:595`), and `Ev.boundRefs` does not list it

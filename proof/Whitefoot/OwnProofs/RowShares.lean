@@ -1,6 +1,7 @@
 import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.StackOrder
+import Whitefoot.OwnProofs.RowEntries
 
 /-!
 # Part L4, block D, part 5c4e. The node induction
@@ -85,7 +86,7 @@ private theorem put_shape {s t : Store} {p : Place} {v : Option Held} (hp : s.pu
           | some v1 =>
             simp [Store.put, hs, hv] at hp
             subst hp
-            exact ⟨some (.owned v1), rfl, fun _ => ⟨⟨v0, hs⟩, v1, rfl⟩⟩
+            exact ⟨some (.owned v1), rfl, fun _ => ⟨⟨v0, rfl⟩, v1, rfl⟩⟩
         | some x =>
           cases x with
           | owned x =>
@@ -94,7 +95,7 @@ private theorem put_shape {s t : Store} {p : Place} {v : Option Held} (hp : s.pu
             | some v1 =>
               simp [Store.put, hs, hv] at hp
               subst hp
-              exact ⟨some (.owned v1), rfl, fun _ => ⟨⟨v0, hs⟩, v1, rfl⟩⟩
+              exact ⟨some (.owned v1), rfl, fun _ => ⟨⟨v0, rfl⟩, v1, rfl⟩⟩
           | _ => simp [Store.put, hs] at hp
       | _ => simp [Store.put, hs] at hp
 
@@ -174,7 +175,7 @@ private theorem ordered_pairwise {store : Store} :
     ∀ frames : List (Frame P), StackOrdered store frames → frames.Pairwise (fun g g' => g'.act ≠ g.act)
   | [], _ => List.Pairwise.nil
   | f :: rest, order => by
-    refine List.Pairwise.cons ?_ (ordered_pairwise rest ?_)
+    refine List.Pairwise.cons ?_ (ordered_pairwise (store := store) rest ?_)
     · intro g hg
       have outside := order [] f rest rfl
       have older := List.all_eq_true.mp (Bool.and_eq_true_iff.mp outside).2 g hg
@@ -189,13 +190,15 @@ private theorem pairwise_unique {frames : List (Frame P)}
   | nil => intro g hg; cases hg
   | @cons f rest head _ ih =>
     intro g hg g' hg' same
-    rcases List.mem_cons.mp hg with rfl | hg
-    · rcases List.mem_cons.mp hg' with rfl | hg'
-      · rfl
-      · exact absurd same.symm (head g' hg')
-    · rcases List.mem_cons.mp hg' with rfl | hg'
-      · exact absurd same (head g hg)
-      · exact ih g hg g' hg' same
+    rcases List.mem_cons.mp hg with first | later
+    · rcases List.mem_cons.mp hg' with first' | later'
+      · exact first.trans first'.symm
+      · subst first
+        exact absurd same.symm (head g' later')
+    · rcases List.mem_cons.mp hg' with first' | later'
+      · subst first'
+        exact absurd same (head g later)
+      · exact ih g later g' later' same
 
 /-- Two frames of the running strand's stack with one activation are one
 frame [EXEC-2]. -/
@@ -505,7 +508,7 @@ theorem walk (ob : Obligations d G) {pre : List (Ev Ty)} {e : Ev Ty} {post : Lis
 `RowBindingShares`, an atomic begin's binder by the obligations, and every
 other one, valid before the event (`EntryHolder.earlier_of_unbound`), by the
 walk along its accesses. -/
-theorem event_step (distinct : FramesDistinct) (ob : Obligations d G) {pre : List (Ev Ty)} {e : Ev Ty}
+theorem event_step (ob : Obligations d G) {pre : List (Ev Ty)} {e : Ev Ty}
     {post : List (Ev Ty)} (events : d.node.evs = pre ++ e :: post) {s : Store} {prior : List RowEvent}
     (boundary : d.boundary pre s prior) {s' : Store} {later : List RowEvent}
     (boundary' : d.boundary (pre ++ [e]) s' later) (atBoundary : Witnessed d G s (d.captures pre).input) :
@@ -518,7 +521,7 @@ theorem event_step (distinct : FramesDistinct) (ob : Obligations d G) {pre : Lis
   by_cases bound : h.name ∈ e.boundRefs
   · have prefixFacts := (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary
     have formations := (prefixFacts.2.2.2.2.2.2 e post events).1
-    obtain ⟨_, _, w, _, _, _, _, hw⟩ := RowBinding.rowBindingShares distinct C P Ty d pre e s s' prior later G
+    obtain ⟨_, _, w, _, _, _, _, hw⟩ := RowBinding.rowBindingShares framesDistinct C P Ty d pre e s s' prior later G
       boundary boundary' prefixFacts formations (shared_of_witnesses atBoundary) h member valid bound
     exact ⟨w, hw⟩
   by_cases opens : ∃ n p guard, e = .atomicBegin n p guard ∧ h.name = n
@@ -549,7 +552,7 @@ theorem event_step (distinct : FramesDistinct) (ob : Obligations d G) {pre : Lis
   exact walk ob events boundary atBoundary _ (Nat.le_refl _) s' snap h ⟨before, member, valid, free⟩
 
 /-- Every event boundary has a witness for each holder valid there. -/
-theorem boundaries_of (distinct : FramesDistinct) (ob : Obligations d G)
+theorem boundaries_of (ob : Obligations d G)
     (entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
       d.input = true) :
     ∀ pre s prior, d.boundary pre s prior → Witnessed d G s (d.captures pre).input := by
@@ -578,22 +581,23 @@ theorem boundaries_of (distinct : FramesDistinct) (ob : Obligations d G)
     intro pre len s' later boundary'
     rcases List.eq_nil_or_concat pre with rfl | ⟨init, e, rfl⟩
     · simp at len
-    · obtain ⟨post, whole⟩ := boundary'.1
+    · rw [List.concat_eq_append] at boundary' len ⊢
+      obtain ⟨post, whole⟩ := boundary'.1
       have events : d.node.evs = init ++ e :: post := whole.symm.trans (by simp)
       obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondence C P Ty d).1 init ⟨e :: post, events.symm⟩
-      exact event_step distinct ob events boundary boundary'
+      exact event_step ob events boundary boundary'
         (ih init (by simpa using len) s prior boundary)
 
 /-- The witness of a carried holder in the store before each access of its
 event. -/
-theorem accessWitnesses_of (distinct : FramesDistinct) (ob : Obligations d G)
+theorem accessWitnesses_of (ob : Obligations d G)
     (entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
       d.input = true)
     {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} {x : RowAccess d.toRowRun} (atEvent : x.atEvent pre e sa)
     {h : Holder Ty} (hc : Carried d pre e h) : ∃ w, WitnessIn d G x.before h w := by
   obtain ⟨post, left, right, events, inside, count⟩ := atEvent
   obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondence C P Ty d).1 pre ⟨e :: post, events.symm⟩
-  have atBoundary := boundaries_of distinct ob entry pre s prior boundary
+  have atBoundary := boundaries_of ob entry pre s prior boundary
   have le : left.length ≤ (evAccesses d.context (d.captures pre).input pre.length e).length := by
     rw [inside, List.length_append, List.length_cons]
     omega
@@ -604,12 +608,12 @@ theorem accessWitnesses_of (distinct : FramesDistinct) (ob : Obligations d G)
 
 /-- The state after the node reads below the frame's target identities in
 the store the row leaves. -/
-theorem keeps_of (distinct : FramesDistinct) (ob : Obligations d G)
+theorem keeps_of (ob : Obligations d G)
     (entry : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
       d.input = true) :
     targetsShared d.R.tc (d.R.val d.m d.f) d.store (d.R.rootTy d.st.frames d.store) d.b d.f.act G
       d.output = true := by
-  have atEnd := boundaries_of distinct ob entry d.node.evs d.store d.events (final_boundary d)
+  have atEnd := boundaries_of ob entry d.node.evs d.store d.events (final_boundary d)
   have out : d.output = (d.captures d.node.evs).input :=
     ((d.capturePositions d.node.evs).2.2.1.trans d.output_after.symm).symm
   rw [out]
