@@ -200,7 +200,8 @@ The five place statements are premises of `memberPlacesStable_of` in
 `ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
 `ConcurrencyProof/MemberPlaceFrame.lean` shows that a step from a reachable
 state preserves the existence and subtree contents of every place outside
-its write footprint. `ConcurrencyProof/MemberLineage.lean`
+its write footprint, from the observation at each path that no write
+covers. `ConcurrencyProof/MemberLineage.lean`
 proves `MemberLineage` directly from the actual execution and
 `MemberFacts` (#1119). `ConcurrencyProof/MemberPlaceSources.lean` proves
 `MemberPlaceSources` from the member facts, history, position and
@@ -240,11 +241,12 @@ the join itself open in the table.
 step on a place's observations, the ordinary and the object inputs of
 each child, the completed prefix of segments, and the ordinary protected
 places. `ConcurrencyProof/JoinStart.lean` proves `MemberJoinStart` (#1159),
-including the initial targets and the counts through readiness.
+including the initial targets and the counts through readiness, and
+`ConcurrencyProof/JoinPaths.lean` proves `MemberJoinPaths` (#1160).
 `ConcurrencyProof/JoinSegments.lean` proves `MemberJoinSegments` (#1163):
 each child replays from the cut's target values as its varied copy starts,
 and each target exists at the next cut because the child's first
-activation outlives its return. The other four statements and
+activation outlives its return. The other three statements and
 `MemberJoinOrder` stay open in the table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
