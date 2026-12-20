@@ -409,10 +409,12 @@ Before a nested join, targets stay live with unchanged contents and access right
 - replaced: requiring every child's first activation to remain live until the join was on main; the architect changed it for the owner, because a tail transfer can end it before a defined join (data: `research/investigations/spec-redesign/LEAN-L12-PROOF.md`).
 - rejected: an agent proposed keeping each child's first activation until the join in the Lean machine; the architect rejected it for the owner, because this would delay cleanup on a tail transfer and require rechecking the release rules.
 
-### decision one-child-replay-proof-has-seven-parts
-One child's replay on its starter's stack has seven parts: the premise correction with the composition, a correction of the replay position, then entry, accesses, control, cleanup and return storage.
+### decision one-child-replay-proof-has-eight-parts
+One child's replay on its starter's stack has eight parts: premise correction and composition, position correction, entry, the two runs' shared lemmas, accesses, control, cleanup, return storage.
 - rejected: an agent proposed the premise correction and all five proofs in one change; the architect rejected it for the owner, because the other concurrency proofs would wait for the corrected premise, and review and rework would fall on one change.
 - rejected: an agent proposed correcting the replay position in the cleanup part's own change; the architect rejected it for the owner, because the correction would reach main only with a cleanup proof of 2,000 to 3,000 lines, and entry and access proofs written meanwhile would need rework.
+- replaced: one item for the accesses, written after the activation-end correction and the storage facts merge, was on main; the architect changed it for the owner, because the cleanup proof would wait for it or write the shared lemmas again.
+- rejected: an agent proposed three access parts, the shared lemmas, the starter's defined step with the same control and the kept storage, joined by a new statement; the architect rejected it for the owner, because both halves need the same row pairing and a new statement costs more than it saves.
 
 ### decision replay-queues-compare-through-the-copys-target
 The one-child replay compares the two release queues with each release place of the child mapped from its copy to the target it stands for; the cleanup statement pairs queue heads by the same map.
