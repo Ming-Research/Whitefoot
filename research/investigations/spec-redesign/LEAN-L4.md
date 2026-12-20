@@ -7085,6 +7085,15 @@ measured kernel time alone, one theorem after another in one process, so its
 The proof is the second of two parts. It starts once the liveness premise
 and #1071's `StateRootsHeld` are on main. Its obligations follow.
 
+0. Since PR1021's `openStateFit`, the faulty runs above no longer meet
+   `RealizesProgram`, so no counterexample at current main shows the
+   premise needed. Before relying on it, build the inferred case as a
+   fixture: a caller inside a statement waits under a callee that does
+   not return, and a pending release in the callee's strand frees the
+   statement's state. If the fixture's run meets every other premise and
+   loses agreement, record it as the reason for the premise. If it does
+   not, record which check refuses it, and report whether the premise is
+   still needed.
 1. #1070's `ExitFacts.accessible` admits `.state` roots on main
    (`OwnProofs/ExitFacts.lean`), so `ExitStackOrigins` can hold of a run
    that forms a reference through a statement's binding, and an
