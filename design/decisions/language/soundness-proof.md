@@ -127,6 +127,11 @@ L3's scope proof takes the types of raw exchange operands as an open shared stat
 L3's successful root types have one item for the model corrections, six shared statements and their composition, and one item for each proof, using the other statements only as premises.
 - rejected: an agent proposed merging the corrections and all six proofs together; the architect rejected it for the owner, because the corrections would wait for the longest proof while other proofs could still rely on definitions with counterexamples.
 
+### decision l3-root-fields-take-traced-consts
+L3's proof that layout descendants of a concrete root stay concrete uses the shared statement `ConstsTraced` to locate the sources of const arguments in written field types.
+- rejected: an agent proposed proving the sources of field consts in the field proof itself; the architect rejected it for the owner, because it would duplicate the work on nested applications, forwarded interfaces and bindings in the proof of `ConstsTraced`.
+- rejected: an agent proposed a separate open statement for field consts; the architect rejected it for the owner, because it would state the same fact twice and the field proof would have to switch to `ConstsTraced` later.
+
 ### decision l3-literal-arguments-are-proved-in-three-parts
 L3's literal-argument proof has one item for the constant-type correction, two shared statements and the proof from them, and one item for each statement.
 - rejected: an agent proposed two items, with the nested-const coverage proof in the first; the architect rejected it for the owner, because the correction would reach main only after the longest proof while other items wrote against a definition with a counterexample.
@@ -220,7 +225,8 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
 ### decision l4-block-d-is-proved-in-thirty-two-parts
-Part L4's block D has thirty-two parts, one of them ownership after a row, each reading merged lemmas directly and parallel results only as premises.
+L4's block D has thirty-two parts using merged lemmas directly and parallel results only as premises, with 4c's shared state checks followed by independent selection and occupancy proofs.
+- rejected: an agent proposed proving selection and occupancy in one item after the shared corrections and instances; the architect rejected it for the owner, because each proof would wait for the other at delivery, though parallel proofs cost an interface and a check of their composition.
 - replaced: part 4, the facts a row establishes, as one item was on main; the architect changed it for the owner, because the corrections would reach main only with all nine proofs, while other parts prove against definitions with counterexamples, and three of its proofs can be written at once.
 - rejected: an agent proposed part 4's corrections with its three fits as one item and its six other proofs as another; the architect rejected it for the owner, because those six proofs would be written one after another and the longest would set the time.
 - replaced: part 6c, the shape at the row's end, as one item was on main; the architect changed it for the owner, because its corrections reach the parts that read `RowAccess.Keeps` first, and the proofs of the shape, of live roots and of occupancy at a binding are written at once.
@@ -250,6 +256,10 @@ L4's eight exit parts cover definitions, history, pending work, the scope exit i
 ### decision l4-atomic-backedges-reach-labelled-heads
 In an L4 body with an atomic begin or end, every backedge from a node labelled by the forward pass reaches a labelled head whose input equals the source's output.
 - rejected: an agent proposed propagating atomic labels over all edges to a fixed point; the architect rejected it for the owner, because keeping more irregular graphs would require another propagation procedure, a termination proof and changes to the proofs that use the labels.
+
+### decision l4-exit-history-bounds-reference-roots
+Part L4's exit history admits constants, shared state and bindings on the same strand up to the current activation, with a strict bound for entry copies and prepared arguments.
+- rejected: an agent proposed also relating every valid state reference to an unfinished atomic statement; the architect rejected it for the owner, because this would add tracking through calls and widen the interface of the parallel exit proofs.
 
 ### decision l4-block-f-is-proved-in-four-parts
 L4 block F's four parts use merged lemmas and take parallel results as premises, the last split into shared fixes, waiting (stack order, rows, creation) and aliasing (cell law, one call, induction).
@@ -510,6 +520,10 @@ Part L4's self-tail call captures each reference argument and hands it to its pa
 ### decision l4-atomic-entry-requires-a-binding-record
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
+
+### decision l4-shared-state-evidence-is-a-realization-premise
+L4 takes agreement with the creation at begin and state fit at guard evaluation and row exit as premises, allowing a consumed update destination only until its result arrives.
+- rejected: an agent proposed proving preservation through creation, calls, moves, edits and handback before the binding proofs; the architect rejected it for the owner, because those proofs can proceed with explicit premises that each instance checks while the general derivation remains separate.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
 Part L4's program form requires a type for each covered field a consuming arm or destructuring sets aside and for each old value an assignment displaces after evaluating its right side.

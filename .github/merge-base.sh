@@ -57,6 +57,9 @@ resolve() {
 }
 
 self_test() {
+    # The fixtures are not the checkout an engine batch names, and the
+    # specification check below reads the batch from the environment.
+    unset WHITEFOOT_LOT_MANIFEST
     work=$(mktemp -d "${TMPDIR:-/tmp}/merge-base-test.XXXXXX")
     trap 'rm -rf "$work"' EXIT
     here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

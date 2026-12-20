@@ -90,6 +90,9 @@ def storeResult (v : Owned) (ok : Bool) : Bool :=
 #guard statics cells (storeState (strct []))
 -- The raw machine keeps the reference valid but the value fails heldFits.
 #guard storeResult (strct []) false
+-- Realization refuses the ill-shaped state at the row's exit. Restored,
+-- waiting and pending-update controls are in `OwnershipState.lean`.
+#guard !realized cells (storeState (strct []))
 
 /-! ## A callee enters an end solely by a backedge -/
 
