@@ -2859,13 +2859,13 @@ program premise to recover formations. The comparison itself has no
 such premise. This is a comparison of branch sources. The checks of
 #1517 do not build #930's call proof.
 
-For #1574 the intended use is to supply the two locations from
-`tailComparisonInput` at the same cut, extending the write selection
-by its row steps. For each location, `RowTailSelections` excludes
-a residual dereference on the actual path. Its path agrees with the
-one in `tailComparisonInput` by lookup at that index in `args`.
-Use `RowEdit.prefix_good` with
-`argumentSuffix` and `extendSuffix` for the resolved suffixes.
+For #1574 use the two locations from `tailComparisonInput` at the
+same cut, extending the write selection by its row steps. Return
+`.deref ∉ (writtenSteps d.context p).2` alongside the actual path
+`p`. The proof already obtains this fact from `RowTailSelections`
+for `RowComparison.operand`. Keeping it with the witness lets
+`argumentSuffix` use the same path and `RowEdit.prefix_good` without
+a second lookup. Apply `extendSuffix` on the write side.
 The comparison facts and unchanged parameter roots are at the next
 access or the final cut, as in #930's `RowContext.comparisonAt`.
 That lemma is private there and accepts any event boundary. Share
