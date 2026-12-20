@@ -261,9 +261,12 @@ program execution.
   READMEs under the
   [guide's convention](docs/guide/README.md#writing-examples). `make check-groups`
   lists the groups. `gate.yml` and `io-hosts.yml` check a push to `main` that
-  is not the merge of a work of the wf-agents engine (a commit with two
-  parents whose tree is its second parent's, from a `work-*` branch of this
-  repository: the engine checked that commit by hand before merging it), a
+  is not the merge of a work of the wf-agents engine (a push whose last commit
+  carries a successful `wf-agents check` check run that the engine's GitHub App
+  completed before the push and `.github/lot-check.py` verifies against the
+  engine's runs of the full workflows, as `publish_runs` of `ci.full` in
+  `wf-agents.toml` enables: the engine checked that commit by hand before
+  merging it), a
   push to a branch with an open ready pull request, the opening or reopening
   of a ready pull request, the event of marking one ready and a manual run;
   any other push, a draft pull request's included, skips their checks, and

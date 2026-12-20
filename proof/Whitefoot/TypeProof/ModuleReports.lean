@@ -72,10 +72,10 @@ private theorem noQuestion {α β : Type} {xs : List α} {f : α → Option β}
   | none => rfl
   | some _ => rw [e] at h; contradiction
 
-private theorem details {p : Modules.Program} {m : ModId} (h : moduleStaged pr l3 p m = []) :
+theorem details {p : Modules.Program} {m : ModId} (h : moduleStaged pr l3 p m = []) :
     bindingCycleFaults pr l3 p m = [] ∧
     ∀ f d, (f, d) ∈ moduleDecls p m → DeclarationReports (NameScope.of pr l3 p m f d) := by
-  simp only [moduleStaged] at h
+  simp only [moduleStaged, ModuleChecks.staged, moduleChecks] at h
   obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp h
   obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp rest
   obtain ⟨rest, _⟩ := List.append_eq_nil_iff.mp rest
@@ -92,13 +92,13 @@ private theorem details {p : Modules.Program} {m : ModId} (h : moduleStaged pr l
   intro _ q s mem
   exact noQuestion (List.map_eq_nil_iff.mp questions) (q, s) mem
 
-private theorem allStages {p : Modules.Program} {m : ModId}
-    (res : ((moduleStaged pr l3 p m).filter (·.1 == .resolution)).map (·.2) = [])
-    (sem : ((moduleStaged pr l3 p m).filter (·.1 == .semantic)).map (·.2) = []) :
-    moduleStaged pr l3 p m = [] := by
+theorem allStages {xs : List Staged} (stages : TypingState.Stages xs)
+    (res : (xs.filter (·.1 == .resolution)).map (·.2) = [])
+    (sem : (xs.filter (·.1 == .semantic)).map (·.2) = []) :
+    xs = [] := by
   apply noMembers
   intro x hx
-  rcases ReportStages.moduleStages pr l3 p m x hx with h | h
+  rcases stages x hx with h | h
   · exact List.filter_eq_nil_iff.mp (List.map_eq_nil_iff.mp res) x hx (by rw [h]; rfl)
   · exact List.filter_eq_nil_iff.mp (List.map_eq_nil_iff.mp sem) x hx (by rw [h]; rfl)
 
@@ -124,7 +124,7 @@ private theorem erasedReports (selects : Modules.SelectsByContent sel)
   have inv := six _ List.mem_cons_self
   have res := six _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have sem := six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
-  have staged := allStages (pr := pr) (l3 := l3) (p := q.untyped) (m := m) res sem
+  have staged := allStages (ReportStages.moduleStages pr l3 q.untyped m) res sem
   obtain ⟨cycles, decls⟩ := details staged
   exact ⟨member, aliases, access, prefixes, ReportModules.checkedPaths access prefixes,
     inv, staged, cycles, decls⟩

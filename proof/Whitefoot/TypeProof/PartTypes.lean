@@ -313,7 +313,7 @@ private theorem nominal_iff (d : DeclView) :
 theorem nominal_source {d : DeclView} {file : FileId} :
     (m, file, d) ∈ p.nominals ↔
       m ∈ p.unitModules ∧ (file, d) ∈ moduleDecls p m ∧ (d.kind = .struct ∨ d.kind = .enum) := by
-  unfold Modules.Program.nominals
+  unfold Modules.Program.nominals nominalsFrom
   constructor
   · intro h
     obtain ⟨_, hm, mem⟩ := List.mem_flatMap.mp h
@@ -345,7 +345,7 @@ theorem program_entry {d : Decl}
       ∃ file dv, (m, file, dv) ∈ p.nominals ∧ dv.name = name ∧
         d = elaborate (NameScope.of pr l3 p m file dv) dv := by
   have mem := find_mem found
-  rw [Inventory.ofProgram] at mem
+  rw [Inventory.ofProgram, Inventory.ofNominals] at mem
   rcases List.mem_append.mp mem with fixed | own
   · have table : (Prelude.decls ++ Host.decls).all
         (fun x => match x.1 with | .program .. => false | _ => true) = true := by rfl
@@ -657,7 +657,7 @@ private theorem fixed_arity (decls : Declarations (Inventory.ofProgram pr l3 p))
   have mem := find_mem get
   have same : d = e := by
     apply unique_decl decls.2.1.1 (find_mem found)
-    rw [Inventory.ofProgram]
+    rw [Inventory.ofProgram, Inventory.ofNominals]
     simp only [Inventory.of, List.map_nil, List.append_nil] at mem
     exact List.mem_append_left _ mem
   subst same
@@ -893,7 +893,7 @@ its arguments after group expansion. -/
 theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
     {sc : NameScope} {s : Site} {ys : List Argument} {w : TyW}
     (exp : Expands sc none s [w] ys)
-    (single : expandItemAt (declCount sc.p + 1) sc none s w = pure (.ok [.ty t])) :
+    (single : expandItemAt (FullArguments.bound sc.p + 1) sc none s w = pure (.ok [.ty t])) :
     ∃ a ∈ ys, typePart a = some t := by
   obtain ⟨xs, hx, types, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ exp
   have eq : expandArgs sc none s [w] = (some [.ty t], []) := by
