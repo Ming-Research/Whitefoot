@@ -388,9 +388,10 @@ Before a nested join, targets stay live with unchanged contents and access right
 - replaced: requiring every child's first activation to remain live until the join was on main; the architect changed it for the owner, because a tail transfer can end it before a defined join (data: `research/investigations/spec-redesign/LEAN-L12-PROOF.md`).
 - rejected: an agent proposed keeping each child's first activation until the join in the Lean machine; the architect rejected it for the owner, because this would delay cleanup on a tail transfer and require rechecking the release rules.
 
-### decision one-child-replay-proof-has-six-parts
-The proof that one child replays on its starter's stack has six parts: the shared premise correction with the composition, then entry, accesses, control, cleanup and the return storage comparison.
+### decision one-child-replay-proof-has-seven-parts
+One child's replay on its starter's stack has seven parts: the premise correction with the composition, a correction of the replay position, then entry, accesses, control, cleanup and return storage.
 - rejected: an agent proposed the premise correction and all five proofs in one change; the architect rejected it for the owner, because the other concurrency proofs would wait for the corrected premise, and review and rework would fall on one change.
+- rejected: an agent proposed correcting the replay position in the cleanup part's own change; the architect rejected it for the owner, because the correction would reach main only with a cleanup proof of 2,000 to 3,000 lines, and entry and access proofs written meanwhile would need rework.
 
 ### decision solo-prefixes-keep-handles-live-and-counted
 `MemberFacts` requires stored-handle liveness and live-object counts at every solo prefix from an actual member birth, and the one-child replay keeps its full storage conclusion.

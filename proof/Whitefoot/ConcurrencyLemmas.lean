@@ -1443,13 +1443,24 @@ def PlaceProjects (s : Store) (p : Place) (t : Store) (p' : Place) : Prop :=
   s.placeExists p = t.placeExists p' ∧
     ∀ path, s.get? ⟨p.root, p.path ++ path⟩ = t.get? ⟨p'.root, p'.path ++ path⟩
 
+/-- No root of an object older than the replay of child `z` holds a handle
+of an object born in `z`'s subtree, but the state of an object in
+`holding`, which the statement around the site holds through the replay.
+An older object's cleanup on one side alone then ends no handle of the
+child's objects. -/
+def OlderRootsApart (z : StrandId) (holding : List ObjId) (s : Store) : Prop :=
+  ∀ (o x : ObjId) (r : Root) (h : Held), ¬ z <+: o.1 → o ∉ holding →
+    (r = .state o ∨ r = .frozen o ∨ r = .word o) → s.root? r = some h →
+    z <+: x.1 → x ∉ h.handleList
+
 /-- The storage of a position, `u` the child's machine and `w` the
 starter's. Each target holds the child's copy. Each later program access of
 the child's execution `v` names a place the two stores agree on, so a field
 the child writes keeps a sibling it did not write. A compared place the child
 has not changed is on the starter as on entry, one under a program write of
 the child agrees in both, and an object of the child's subtree has the same
-record in both, from its birth through its cleanup. -/
+record and walk in both, from its birth through its cleanup. No root of an
+older object but the held state holds a handle of one in either store. -/
 structure ReplayStorage (b : MemberSite P) (z : StrandId) (v q : Machine P) (current : Strand P)
     (u w : Machine P) : Prop where
   copies : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
@@ -1471,7 +1482,9 @@ structure ReplayStorage (b : MemberSite P) (z : StrandId) (v q : Machine P) (cur
     ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
       e.kind = .access a → u.objectReleaseAt i = false → a.writes = true →
       a.place.covers p = true → PlaceAgrees u.store w.store p
-  fresh : ∀ o : ObjId, z <+: o.1 → w.obj? o = u.obj? o
+  fresh : ∀ o : ObjId, z <+: o.1 → w.obj? o = u.obj? o ∧ w.walk? o = u.walk? o
+  older : OlderRootsApart z current.reach.holding u.store ∧
+    OlderRootsApart z current.reach.holding w.store
 
 /-- A step a strand owes other than the cleanup of an object older than the
 replay of child `z`: a program release, a drop, or the end of life or the
@@ -1563,7 +1576,7 @@ def MemberReplayAccess : Prop :=
           ∃ store' evs', execRow s.reach (Code.rowAt c f.point f.act) w.store [] = .ok store' evs' ctl) ∧
         ReplayStorage b z v q current u' w'
 
-/-- #1169. The steps a running child owes. The starter's cleanup of objects
+/-- #1614. The steps a running child owes. The starter's cleanup of objects
 older than the replay ends after finitely many steps; the child's cleanup of
 such an object needs no step of the starter; and every other step the child
 owes has the same step of the starter beside it, which leaves the two queues

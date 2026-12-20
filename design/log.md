@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-20 The one-child replay corrects its position before the cleanup proof
+
+Nodes: language/soundness-proof
+
+Summary: For #1169 the architect chose option 1 of `split` for the owner. The decision one-child-replay-proof-has-seven-parts, renamed from one-child-replay-proof-has-six-parts, adds a part: the correction of the replay position (the same walks for the child's objects, and no handle of one in an older object's root but the held state), which merges before #1614's cleanup proof. It records the rejected correction inside the cleanup part's own change.
+
 ## 2026-12-19 an empty waiting-frame spare leaves the heap count
 
 Nodes: library/system-interface/memory-statistics

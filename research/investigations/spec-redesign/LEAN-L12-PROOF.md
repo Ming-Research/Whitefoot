@@ -2389,7 +2389,8 @@ If either fails, a correction of the comparison of words changes merged
 proofs and goes to the owner.
 
 **One child on the starter's stack (#1165).** The architect chose
-six parts for the owner. The first (#1130) keeps the counterexample
+six parts for the owner, and then a seventh, #1169's correction of the
+position, which merges before the cleanup proof. The first (#1130) keeps the counterexample
 in section 4, extends stored-handle liveness and counting to solo
 prefixes from actual births (`MemberFacts.soloHandles`), proves
 `FrozenRootKept` and states the five parts below in
@@ -2397,7 +2398,8 @@ prefixes from actual births (`MemberFacts.soloHandles`), proves
 `ConcurrencyProof/JoinReplay.lean` proves `MemberJoinReplay` from
 those five statements. The implication is checked; the five
 statements and `MemberJoinReplay` stay open in `theorems.txt` until
-#1166 to #1170 prove them, each depending only on #1130.
+#1166, #1167, #1168, #1614 and #1170 prove them, on #1130 and on the
+position as #1169 corrects it.
 
 `ReplayGiven` fixes all the inputs of one application, including the
 supplied `JoinLaunch`, the varied child return, the starter's current
@@ -2428,20 +2430,23 @@ following evidence.
   `FrozenRootKept` keeps, and an older object's state or word, whose
   cleanup can come at different steps in the two executions. Only
   objects born in the child's subtree have a lifetime record, the same
-  in both from creation through cleanup (`ReplayStorage.fresh`).
+  in both from creation through cleanup, with the same walk
+  (`ReplayStorage.fresh`). On each side no root of an older object but
+  the held state holds a handle of one (`OlderRootsApart`,
+  `ReplayStorage.older`).
 
 | Item | Statement | Evidence it supplies |
 | --- | --- | --- |
 | #1166 | `MemberReplayEntry` | Initialize the position using the two given launches and the earlier-sibling path. Supply identity, freshness, holding and birth facts. Use #1127's correspondence already in `JoinLaunch`. |
 | #1167 | `MemberReplayAccess` | For a step of the running child that owes nothing, give the starter's step beside it, the starter's row reaching each operand at the target in place of the copy, with the child's control, and keep the storage relation through the control's destinations, releases and creations. It may take `FrozenRootKept`, with `liveRoot` from `HandleSources` on the starter's side. |
 | #1168 | `MemberReplayControl` | Given `FrozenRootKept` and the access and cleanup statements, advance one varied step to a new position by a finite starter segment. Handle calls, nested in-order entries, origin-indexed effects and both kinds of return. |
-| #1169 | `MemberReplayCleanup` | Supply the pending-step transfer and the lifetime facts of objects born during the replay. Allow finite unmatched cleanup of older objects on either side: the starter's ends after finitely many steps, and the child's needs no starter step. Carry no lifetime agreement for older objects. |
+| #1614 | `MemberReplayCleanup` | Supply the pending-step transfer and the lifetime facts of objects born during the replay. Allow finite unmatched cleanup of older objects on either side: the starter's ends after finitely many steps, and the child's needs no starter step. Carry no lifetime agreement for older objects. |
 | #1170 | `MemberReplayStorage` | From the completed position recover the copy values and both other-storage clauses at that endpoint. It takes `FrozenRootKept` as a premise, liveness at the endpoint from `MemberFacts.soloHandles` on the starter's solo path from its birth, and the selection through `Store.handleAtRoot`. |
 
 `memberJoinReplay_of` initializes the position with #1166 and inducts
 over the finite `StepsAlone` derivation in
 `JoinReplayInput.isolated`. It gives #1168 `frozenRootKept` and the
-statements of #1167 and #1169 as premises. At each step it passes the
+statements of #1167 and #1614 as premises. At each step it passes the
 position to #1168, appends the segment to the starter's path and
 continues at its endpoint. Cleanup owed only by the isolated child may
 correspond to an empty segment, and each starter step in a segment has
@@ -2501,13 +2506,16 @@ definitions; no Lean proof checks them yet.
   (`RootsExist`, which the private `Valid` of `JoinLaunch.lean`
   keeps). Observation 5352 records the machine's loss of the copies.
 
-Proposed correction: `ReplayStorage.fresh` also equates
-`Machine.walk?` for the subtree's objects. A new clause says that on
-each side, no root of an object older than the replay holds a handle
-of an object born in the subtree; the state of an object held by the
-statement around the site is excepted. #1166 gives both at entry,
-where the subtree has no objects. #1167 keeps them through rows,
-whose writes reach an old root only at the held state.
+The position now holds both facts. `ReplayStorage.fresh` also
+equates `Machine.walk?` for the subtree's objects, and
+`ReplayStorage.older` requires `OlderRootsApart` of both stores: no
+root of an object older than the replay holds a handle of an object
+born in the subtree, the state of an object held by the statement
+around the site excepted. #1166 gives both at entry, where the subtree
+has no objects. #1167 keeps them through rows, whose writes reach an
+old root only at the held state. #1168 passes them on, and #1170 does
+not read them. #1614 proves the cleanup statement on this position,
+along the route of the other findings above.
 
 **A launch selected by a read (#1127).** The question is whether the
 two invocations of `execRow` reach the same `overlap`.
