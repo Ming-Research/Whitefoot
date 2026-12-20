@@ -80,22 +80,47 @@ def frameRealizedB (c : C) (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat →
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store [])
   | none => false
 
-/-- Whether strand `st`, where it is about to run the row of its first
-frame, realizes that frame's node (`frameRealizedB`). -/
+/-- A finite upper bound for a walk that does not carry creation history.
+An instance can give a tighter bound per object. -/
+def Program.creationTypes (prog : Program Ty) : List Ty :=
+  prog.flatMap fun b => b.nodes.filterMap fun node =>
+    match node.evs.getLast? with
+    | some (.share _ _ t) => some t
+    | _ => none
+
+theorem CreatedAs.declared {env : Env} {m : Machine P} {o : ObjId} {t : Ty}
+    {c : C} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    (h : CreatedAs c env prog nodeOf m o t) : t ∈ prog.creationTypes := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, b, node, _, _, _, _, _, hb, hn, share, _⟩ := h
+  exact List.mem_flatMap.mpr ⟨b, List.mem_of_getElem? hb,
+    List.mem_filterMap.mpr ⟨node, List.mem_of_getElem? hn, by simp [share]⟩⟩
+
+/-- A walk checks the object record at begin and the contents when a
+guard can be evaluated. It needs no contents to begin waiting. -/
+def strandStatesB (c : C) (tc : TypeCells Ty) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
+    (types : ObjId → List Ty) (m : Machine P) (st : Strand P) : Bool :=
+  guardStateFit tc prog nodeOf m st &&
+    match beginCapture c m st with
+    | none => true
+    | some (f, after, o) =>
+      m.walks.any (·.1 == o) && (types o).all (beginAtType tc prog nodeOf st.frames f after o)
+
+/-- Realization at running frames and at all guard attempts. -/
 def strandRealizedB (c : C) (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query Ty → Bool)
     (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
-    (m : Machine P) (st : Strand P) : Bool :=
-  match st.pending, st.mode, st.frames with
-  | [], .run, f :: _ => frameRealizedB c tc prog pr nodeOf v ins m st f
-  | _, _, _ => true
+    (m : Machine P) (st : Strand P) (types : ObjId → List Ty := fun _ => prog.creationTypes) : Bool :=
+  strandStatesB c tc prog nodeOf types m st &&
+    match st.pending, st.mode, st.frames with
+    | [], .run, f :: _ => frameRealizedB c tc prog pr nodeOf v ins m st f
+    | _, _, _ => true
 
 /-- Whether every frame of `m` that runs a row (`RunningFrame`) realizes its
 node under the valuation `v`, with the states on entry read from `ins`; a
 machine whose execution has ended runs none. -/
 def realizedAt (c : C) (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query Ty → Bool)
     (nodeOf : P → Option (Nat × Nat)) (v : Valuation) (ins : Nat → Body Ty → List (Option (AState Ty)))
-    (m : Machine P) : Bool :=
-  m.ended.isSome || m.strands.all (strandRealizedB c tc prog pr nodeOf v ins m)
+    (m : Machine P) (types : ObjId → List Ty := fun _ => prog.creationTypes) : Bool :=
+  m.ended.isSome || m.strands.all fun st => strandRealizedB c tc prog pr nodeOf v ins m st types
 
 /-- Whether no reference variable the analysis holds valid on entry to a
 node is one the loop whose head the node is may rebind (`reboundAt`): then a
@@ -115,7 +140,7 @@ def noReboundHolders (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool
 
 variable {α : Type}
 variable {c : C} {tc : TypeCells Ty} {prog : Program Ty} {pr : Nat → Nat → Query Ty → Bool}
-  {nodeOf : P → Option (Nat × Nat)} {v : Valuation}
+  {nodeOf : P → Option (Nat × Nat)} {v : Valuation} {types : ObjId → List Ty}
 
 /-- Where `ins` gives the analysis's states, `nodeAtIns` is `nodeAt?`. -/
 theorem nodeAtIns_eq {ins : Nat → Body Ty → List (Option (AState Ty))}
@@ -160,7 +185,7 @@ running frames. -/
 theorem realizedAt_running {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
     {env : Env} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
-    (h : realizedAt c tc prog pr nodeOf v ins m = true) (hrun : RunningFrame c env m s st f) :
+    (h : realizedAt c tc prog pr nodeOf v ins m types = true) (hrun : RunningFrame c env m s st f) :
     ∃ fn j, nodeOf f.point = some (fn, j) ∧
       stepRealizes tc v prog nodeOf pr fn j m.store f.act (rowStoreBefore c m st f) st.frames
         (execRow st.reach (Code.rowAt c f.point f.act) m.store []) = true ∧
@@ -170,9 +195,8 @@ theorem realizedAt_running {ins : Nat → Body Ty → List (Option (AState Ty))}
   have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hf
   unfold realizedAt at h
   rw [hend] at h
-  have hall : m.strands.all (strandRealizedB c tc prog pr nodeOf v ins m) = true := by simpa using h
-  have hs : strandRealizedB c tc prog pr nodeOf v ins m st = true := List.all_eq_true.mp hall st hmem
-  unfold strandRealizedB at hs
+  have hall := (Bool.or_eq_true_iff.mp h).resolve_left (by decide)
+  have hs := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hall st hmem)).2
   rw [hpend, hmode, hframes] at hs
   exact frameRealizedB_spec hins (f := f) hs
 
@@ -221,7 +245,7 @@ theorem stepClause_of_walk {node : Machine P → Bool} {carry : α → Machine P
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
     (hnode : ∀ x, node x = true →
-      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
+      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x types = true)
     (hground : ∀ x, node x = true → answersGroundedAt c tc prog pr nodeOf v x)
     (env : Env) {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
     (hrun : RunningFrame c env m s st f) :
@@ -281,19 +305,34 @@ theorem realizes_of_walk {node : Machine P → Bool} {carry : α → Machine P �
     {leaf : α → Machine P → Bool} {n : Nat} {a : α}
     (hstatic : staticPremises tc pr prog = true) (hentry : nodeOf (Code.entry c) = some (0, 0))
     (hcreate : ∀ env, CreationsWalkTheirType c env tc prog nodeOf) (hcells : LawfulCells tc)
+    (hcover : ∀ env m o t, CreatedAs c env prog nodeOf m o t → t ∈ types o)
     (hcap : noReboundHolders tc pr prog = true) {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hins : ∀ fn b, prog[fn]? = some b → ins fn b = (analyzeBody tc (pr fn) b).pass.ins)
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
     (hnode : ∀ x, node x = true →
-      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
+      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x types = true)
     (hground : ∀ x, node x = true → answersGroundedAt c tc prog pr nodeOf v x)
     (env : Env) : RealizesProgram c env tc pr prog nodeOf (fun _ _ => v) := by
   unfold staticPremises at hstatic
   simp only [Bool.and_eq_true] at hstatic
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := hstatic
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hentry, h11,
+  refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hentry, h11,
     fun _ _ _ _ hrun => stepClause_of_walk hins hw hnode hground env hrun,
-    hcreate env, capturesKept_const hcap, hcells⟩
+    ⟨hcreate env, ?_⟩, capturesKept_const hcap, hcells⟩
+  intro m reach live st mem
+  have hx := walk_live_node hw (fun x h => (hnode x h).1) (reaches_unordered reach) live
+  have checked := (hnode m hx).2.2
+  unfold realizedAt at checked
+  rw [live] at checked
+  have hall := (Bool.or_eq_true_iff.mp checked).resolve_left (by decide)
+  have ok := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hall st mem)).1
+  have state := Bool.and_eq_true_iff.mp ok
+  refine ⟨state.1, ?_⟩
+  intro f after o beginAt
+  have capture := state.2
+  rw [beginAt] at capture
+  exact ⟨(Bool.and_eq_true_iff.mp capture).1, fun t ht =>
+    List.all_eq_true.mp (Bool.and_eq_true_iff.mp capture).2 t (hcover env m o t ht)⟩
 
 /-- With a test at each end of the walk that the trace has no race by
 `racesE`, a derivation that answers nothing and the named constants held at
@@ -304,7 +343,7 @@ theorem runPremises_of_walk {node : Machine P → Bool} {carry : α → Machine 
     {ins : Nat → Body Ty → List (Option (AState Ty))}
     (hw : walk c ({} : Env).unordered node carry leaf n a (Machine.start c) = true)
     (hnode : ∀ x, node x = true →
-      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x = true)
+      envFree c x = true ∧ x.record = true ∧ realizedAt c tc prog pr nodeOf v ins x types = true)
     (hleaf : ∀ b x, leaf b x = true → racesE x.trace.toList = false)
     (hpr : ∀ fn j q, pr fn j q = false)
     (hconst : constantsHeld tc prog (Machine.start c).store = true)

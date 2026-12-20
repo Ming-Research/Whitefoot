@@ -224,8 +224,9 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed four items, the static blocks together, the frame invariant's three together, and its consequences with the release once; the owner rejected it, because only three items could be in progress at once and the frame invariant's item, the longest, would set the time.
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
-### decision l4-block-d-is-proved-in-thirty-five-parts
-Part L4's block D has thirty-five parts, four for 4d's shared corrections, argument selection, typing and separation, each using merged lemmas directly and parallel results only as premises.
+### decision l4-block-d-is-proved-in-thirty-two-parts
+L4's block D has thirty-two parts using merged lemmas directly and parallel results only as premises; in 4c and in 4d, shared checks reach main before independent proofs.
+- rejected: an agent proposed proving selection and occupancy in one item after the shared corrections and instances; the architect rejected it for the owner, because each proof would wait for the other at delivery, though parallel proofs cost an interface and a check of their composition.
 - replaced: part 4d as one item was on main; the architect changed it for the owner, because the shared corrections would wait for all three proofs while other proofs used conditions with counterexamples.
 - rejected: an agent proposed one item for the corrections and one for all three proofs; the architect rejected it for the owner, because argument selection, entry typing and separation could not proceed and merge independently.
 - replaced: part 4, the facts a row establishes, as one item was on main; the architect changed it for the owner, because the corrections would reach main only with all nine proofs, while other parts prove against definitions with counterexamples, and three of its proofs can be written at once.
@@ -516,10 +517,15 @@ Part L4's self-tail call captures each reference argument and hands it to its pa
 ### decision l4-atomic-entry-excludes-live-state-references
 L4 excludes an atomic begin while any frame of its strand holds a typed reference into state, and a begin or local state access when the row reaches state through a parameter.
 - rejected: an agent proposed tracking each handle's origin and state type through the run; the architect rejected it for the owner, because that must cover moves, aggregates and calls and still permits nested statements with matching declarations.
+- rejected: an agent proposed checking only the frame that begins and giving the statement that waiting frames keep their agreement a premise of its own; the architect rejected it for the owner, because that statement is false under the shared premises and every proof reading it would pass the premise on.
 
 ### decision l4-atomic-entry-requires-a-binding-record
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
+
+### decision l4-shared-state-evidence-is-a-realization-premise
+L4 takes agreement with the creation at begin and state fit at guard evaluation and row exit as premises, allowing a consumed update destination only until its result arrives.
+- rejected: an agent proposed proving preservation through creation, calls, moves, edits and handback before the binding proofs; the architect rejected it for the owner, because those proofs can proceed with explicit premises that each instance checks while the general derivation remains separate.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
 Part L4's program form requires a type for each covered field a consuming arm or destructuring sets aside and for each old value an assignment displaces after evaluating its right side.

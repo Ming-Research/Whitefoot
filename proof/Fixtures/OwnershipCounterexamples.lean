@@ -8925,7 +8925,8 @@ private def checkStateType (mismatch : Bool) : IO Unit := do
       stateSourceChecks l, run.of "realizes", run.stuck l)
     ([], [], true, [], true, true, some (some "u64", some after, true),
       some (true, true, true, !mismatch, !mismatch), some (true, true, true, false),
-      ["function 1 node 0: atomic sources"], true)
+      ["function 1 node 0: atomic sources"] ++ (if mismatch then ["function 1 node 0: creation type"] else []),
+      true)
 
 #eval checkStateType false
 #eval checkStateType true

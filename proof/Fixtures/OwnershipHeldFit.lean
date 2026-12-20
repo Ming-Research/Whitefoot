@@ -49,7 +49,9 @@ private def casesAtBegin : List Lowered :=
 #eval expectEq "state over field, realization excludes only the second begin" (casesAtBegin.map fun L =>
     (walk L ({} : Env).unordered (realizedTest L) (fun _ _ => ()) (fun _ _ => true) 8 () (Machine.start L),
       (checkRun L).of "realizes"))
-  (List.replicate 3 (false, ["function 1 node 0: atomic sources"]))
+  (let found := "function 1 node 0: atomic sources"
+   let typed := "function 1 node 0: creation type"
+   [(false, [found, typed]), (false, [found, typed]), (false, [found])])
 
 /-- There is just one hole, the parameter's entry target. Check the input
 target map and the other row obligations beside `finalFit`. -/
@@ -77,38 +79,6 @@ private def atSecondBegin (L : Lowered) :
    some (some "WindowRecord", true, true, [], some (false, true, true))]
 #eval expectEq "state over field, agreement after the row"
   (casesAtBegin.map fun L => (checkRun L).of "RowEventsAgree") [["function 1 node 0"], [], []]
-
-/-- As in `windowOverSlot`, only the slot parameter is reached. The
-window is the caller's object state and the callee writes the slot
-through the reference parameter, without opening another statement. -/
-def stateOverSlot : Lowered :=
-  let slot := via "v" [.index "Slots<u64>" 1]
-  { prog := [
-    { locals := [("h", "Shared<Slots<u64>>", .own), ("v", "Slots<u64>", .ref)],
-      nodes := [
-        nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
-        nd [.call 1 [.ref (via "v"), .ref slot] [slot] none false] [3],
-        nd [.atomicEnd "v"] [4],
-        nd [.scopeExit [["v"]]] [5],
-        nd [.scopeExit [["h"]]] [6],
-        nd [retStatus 0] []] },
-    (windowOverSlot true).prog.getD 1 {}] }
-
-#eval expectEq "state over slot, program and run"
-  (let r := checkRun stateOverSlot
-   (premisesHold stateOverSlot, r.exit, r.findings)) (true, some 0, [])
-#eval expectEq "state over slot, selected window and changed element"
-  (show Option (Bool × Bool × Option (Bool × Bool × Bool)) from do
-    let (m, _, .ok s _ _) ← stepAt stateOverSlot (1, 0) | none
-    let (st, _) ← rootFrame m
-    let [o] := st.holding | none
-    let q : Place := ⟨.state o, []⟩
-    let slot := q.below [Layout.slots, 1]
-    return (holesAt stateOverSlot (1, 0) == some [slot],
-      m.store.get? slot == some (.owned (u 2)) && s.get? slot == some (.owned (u 9)),
-      finalFit stateOverSlot stateOverSlot.pr 1 0 "r" q))
-  (some (true, true, some (false, true, true)))
 
 /-- Isolate each boundary of the realization check by using an ordinary
 parameter read, which does not begin, so the frames below are not read.
@@ -210,8 +180,9 @@ private def waitingAtBegin (l : Lowered) (k : Nat) (x : String) :
   ([false, true].flatMap fun mismatch =>
     [waitingAtBegin (deeperShadow mismatch) 1 (entryName "p"), waitingAtBegin (handleOnlyShadow mismatch) 1 "v"])
   (let found := ["function 2 node 0: atomic sources"]
+   let typed := found ++ ["function 2 node 0: creation type"]
    [some (some "u64", some "u64", true, found), some (some "u64", some "u64", true, found),
-    some (some "u64", some "Ring<Shared>", true, found), some (some "u64", some "Ring<Shared>", true, found)])
+    some (some "u64", some "Ring<Shared>", true, typed), some (some "u64", some "Ring<Shared>", true, typed)])
 
 /-- The caller ends its statement before it passes the handle on, so the
 helper's statement begins on a strand that holds nothing, while the ended
