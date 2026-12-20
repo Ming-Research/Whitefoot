@@ -2844,6 +2844,53 @@ locals of several scopes and the steps to a selected field.
 | 7. Transfer of a layout cycle to an open instance | 900–1,700 |
 | Total | 5,400–10,400 |
 
+#### Instance readback and placement (#1317)
+
+`rootInstanceChecks_of` in `TypeProof/RootInstances.lean` derives item 2,
+`RootInstanceChecks`, from `ModuleVerdictSources` alone. The placement
+half takes `PlacementDecides` from `placementDecides_of summaryFixedPoint`,
+so it is not a premise. The statement stays open in `theorems.txt` until
+`ModuleVerdictSources` is proved.
+
+Readback follows `functionReadback`. `EntrySuccess` makes the instance
+report and each requested nominal's faults empty, and each empty list
+gives its const questions and every TYPE-9 question accepted. For
+placement, each `ValueType` of the final typing context other than a run
+is asked about. A question places the type at its instance, or one
+question asks each `placeStepTys` step at the place that step gives. In
+the first case the accepted question gives `PlacementHolds` at its site.
+In the second, the outer row admits the content of a cell, which only a
+run's row refuses, and each step is accepted. Parameters and results are
+asked in the header list. A local is asked at the statement that binds
+it, except two kinds of statement. A moved binding is asked through the
+move's question. A value initializer's binding is asked at the delivery
+that records it. Intermediate values are asked through
+`intermediateQuestions`.
+
+The questions retype a statement in the final context, while the walk
+recorded its locals in the context before that statement. The proof
+shows that the two typings agree. Typing reads a local only through a
+lookup at the statement's point. Every key the walk adds from that
+statement on is outside the lookup's region [TYPE-6].
+
+That needed a correction to the model. A value initializer's binder was
+visible inside its own initializer block. A binder whose region is a
+block was visible before the statement that declares it. TYPE-6 rows
+start each such region after the complete statement
+(`spec/next/kernel-spec.md`, lines 1009–1015). The probe guards in
+`proof/Fixtures/Chapter6Testing.lean` failed four times at `37c78c04b`
+([`proof` run 50569037473](https://github.com/Ming-Research/Whitefoot/actions/runs/50569037473)).
+A delivery inside the initializer's block found the binder. A statement
+before a `match` found an arm's binder. A binding and an arm binder that
+reuse the initializer binder's name inside its block were rejected by
+TYPE-6 as shadowing. The other guards passed in that run. At
+`5502d2f19`
+([`proof` run 50569038875](https://github.com/Ming-Research/Whitefoot/actions/runs/50569038875))
+`Region` carries the statement that opens a block. `coversStmt` excludes
+the initializer's own block and every statement up to the declaring one.
+All guards passed and every conformance and ledger verdict was unchanged.
+Lookup and TYPE-6 conditions 2 and 5 read the corrected regions.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed

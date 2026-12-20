@@ -487,6 +487,7 @@ import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.FunctionChecks
+import Whitefoot.TypeProof.RootInstances
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
