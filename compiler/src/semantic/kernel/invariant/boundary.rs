@@ -118,7 +118,7 @@ fn fact(
         Err(unsupported) => Err(unsupported),
         Ok(FormedRelation::Plain(relation)) => binder.instance(state, &relation)?.map(Fact::Relation),
         Ok(FormedRelation::Forall(clause)) => {
-            clause_roots(state, binder, &clause)?.map(|roots| Fact::Clause { clause, at, roots })
+            clause_roots(state, binder, &clause)?.map(|roots| Fact::Clause { lexical: None, clause, at, roots })
         }
     })
 }
