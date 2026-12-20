@@ -9,7 +9,7 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 
 Nodes: language/soundness-proof
 
-Summary: For #1605 the owner took option 1 of `pending-step-split` (by the recommendation). The decision l4-pending-step-is-proved-in-two-parts is renamed l4-pending-step-is-proved-in-three-parts: the end of life before a state release is an item of its own, which proves that a queued release of an object's root names an object whose life has ended, and `OwedStepAgrees` follows in items of its own, with the lemma that a consumption keeps the frames agreed with #1586 and #1587. The one item for both is recorded as replaced.
+Summary: For #1605 the architect chose option 1 of `pending-step-split` for the owner. The decision l4-pending-step-is-proved-in-two-parts is renamed l4-pending-step-is-proved-in-three-parts: the end of life before a state release is an item of its own, which proves that a queued release of an object's root names an object whose life has ended, and `OwedStepAgrees` follows in items of its own, with the lemma that a consumption keeps the frames agreed with #1586 and #1587. The one item for both is recorded as replaced.
 
 ## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
 
