@@ -46,11 +46,12 @@ private theorem measure_separates {pr : Query Ty → Bool} {tc : TypeCells Ty}
     split at separated
     · contradiction
     cases step <;> try contradiction
-    case part a part => exact (parts a part List.mem_cons_self).elim
-    case measure i =>
+    case part => exact (parts _ _ List.mem_cons_self).elim
+    case measure i _ _ _ =>
       have hi : i < Layout.slots := by
-        by_contra hn
-        simp [StepR.isSlot, hn] at separated
+        by_cases h : i < Layout.slots
+        · exact h
+        · simp [StepR.isSlot, h] at separated
       exact ⟨i, rest, rfl, hi⟩
 
 private theorem walk_noProper (f : Facts c.tc c.proves val entry now act)
@@ -105,6 +106,7 @@ private theorem known_noProper (f : Facts c.tc c.proves val entry now act)
     have eq := singleton_walk (Sel.matchesCapture_prefix captured)
     rw [eq, ov_conc_fold, ← root] at atWindow
     rw [ov_conc_fold] at held
+    change OkFrom c.tc val now (rootSel now act w.root) w.steps at bok
     rw [← root] at bok
     have start := ov_root_sibs (act := act) f.ranges p.root
     exact walk_noProper f sep start.1 (fun _ => start.2) aok bok hd parts held atWindow clear
@@ -112,7 +114,10 @@ private theorem known_noProper (f : Facts c.tc c.proves val entry now act)
     by_cases structural : rootsApartFor p (w.extend [.part t .filled]) = true
     · have same : rootsApartFor p w = true := by
         simpa [rootsApartFor, RPlace.hasDeref, RPlace.extend] using structural
-      exact noProper (swap (f.disjoint hx hw.cut (by simp [judge, hroot, same])))
+      have sep' : judge c.tc c.proves p w = .disjoint := by
+        change ¬(p.root == w.root) = true at hroot
+        simp only [judge, if_neg hroot, same, if_true]
+      exact noProper (swap (f.disjoint hx hw.cut sep'))
     · have apart : c.proves (.apart p (w.extend [.part t .filled])) = true := by
         cases h : c.proves (.apart p (w.extend [.part t .filled])) <;> simp [structural, h] at sep ⊢
       exact noProper (swap (comp.1 _ _ y (.one q) apart (hx.comparedAt roots) (appended_cut hw roots)))
@@ -171,7 +176,8 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
   cases holder with
   | path p =>
     cases window with
-    | path w => exact known_noProper f comp roots (selected hh).cut (selected hw) knownParts
+    | path w =>
+      exact known_noProper (t := t) f comp roots (selected hh).cut (selected hw) knownParts
         (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep) clear
     | cover w id ts => exact unchanged (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep)
   | cover p id ss =>
@@ -196,11 +202,11 @@ theorem noProper_of_survival (f : Facts c.tc c.proves val entry now act)
         rw [whole] at sep'
         have parts := knownParts.subset (show (p.take (w.steps.length + 1)).steps ⊆ p.steps from
           (show p.steps.take (w.steps.length + 1) <+: p.steps from ⟨_, List.take_append_drop _ _⟩).subset)
-        exact known_noProper f comp roots ((selected hh).shorten _) (selected hw) parts sep' clear
+        exact known_noProper (t := t) f comp roots ((selected hh).shorten _) (selected hw) parts sep' clear
     | cover w id' ts =>
       by_cases h : id = id'
       · subst id'
-        exact suffix_noProper f hh hw suffixParts (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep) clear
+        exact suffix_noProper (t := t) f hh hw suffixParts (by simpa [overlapsLoc, judgeLoc, Loc.extend] using sep) clear
       · exact unchanged (by simpa [overlapsLoc, judgeLoc, Loc.extend, h] using sep)
 
 end Kernel.RowPop

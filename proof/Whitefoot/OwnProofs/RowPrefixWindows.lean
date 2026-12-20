@@ -219,6 +219,19 @@ end
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
+theorem RowAccess.traceAccess {d : RowRun C P Ty} (x : RowAccess d) :
+    (RowEvent.accesses d.events)[(RowEvent.accesses x.prior).length]? = some x.access := by
+  obtain ⟨tail, records⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
+  have accessList : RowEvent.accesses d.events =
+      RowEvent.accesses x.prior ++ x.access :: RowEvent.accesses tail := by
+    rw [records]
+    have one := x.advance.one_access
+    unfold RowEvent.accesses at one ⊢
+    rw [List.filterMap_append, List.filterMap_append, one, List.append_assoc]
+    rfl
+  rw [accessList, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+  rfl
+
 private theorem access_at_static (d : RowRun C P Ty) {i : Nat} {sa : SAccess Ty}
     (static : (nodeAccesses d.context d.input d.node.evs)[i]? = some sa) :
     ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i ∧
@@ -231,17 +244,7 @@ private theorem access_at_static (d : RowRun C P Ty) {i : Nat} {sa : SAccess Ty}
   rw [count, static] at same
   have atStatic := facts pre e other atEvent
   rw [← Option.some.inj same] at atStatic
-  obtain ⟨tail, records⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  have accessList : RowEvent.accesses d.events =
-      RowEvent.accesses x.prior ++ x.access :: RowEvent.accesses tail := by
-    rw [records]
-    have one := x.advance.one_access
-    unfold RowEvent.accesses at one ⊢
-    rw [List.filterMap_append, List.filterMap_append, one, List.append_assoc]
-    rfl
-  refine ⟨x, count, ?_, atStatic⟩
-  rw [accessList, ← count, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-  rfl
+  exact ⟨x, count, by simpa only [count] using x.traceAccess, atStatic⟩
 
 omit [DecidableEq Ty] in
 private theorem access_marks {tc : TypeCells Ty} {val : Valuation} {entry now : Store}
@@ -397,6 +400,9 @@ structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPla
     (RowEvent.accesses x.prior).length = start + 3 ∨ (RowEvent.accesses x.prior).length = start + 5
   agrees : d.endTake pre p dest s prior
   windowTy : Ty
+  takeOperand : take.operandAt ⟨.consume, (resolve (d.captures pre).input p).map
+      (·.extend [.part windowTy .last]), false, some (p.extend [.part windowTy .last])⟩
+  shortenOperand : shorten.operandAt { wordRead (resolve (d.captures pre).input p) p Layout.len with kind := .write }
   window : Place
   type : d.b.placeTy d.R.tc p = some windowTy
   resolves : resolvePlaceWith (formationStep d.R.tc (d.R.val d.m d.f) s) d.b
@@ -557,7 +563,8 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     change words[i]? = some sa at onList
     have index : (RowEvent.accesses x.prior).length = n + i := by
       change (RowEvent.accesses x.prior).length = a.accesses + addr.length + (left.length - addr.length)
-      omega
+      rw [Nat.add_assoc, Nat.add_sub_of_le (Nat.le_of_not_gt inAddress)]
+      exact atIndex
     rcases pos with hi | hi | hi | hi | hi | hi <;> rw [hi] at onList index
     · exact False.elim (kind (congrArg SAccess.kind (Option.some.inj onList).symm))
     · exact False.elim (kind (congrArg SAccess.kind (Option.some.inj onList).symm))
@@ -570,7 +577,7 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
   have shortenKind := (access_marks wFacts.2.1).1
   have shortenPlace := samePlace.symm.trans lPlace
   refine ⟨⟨n, l, k, u, w, by simpa only [Nat.add_zero] using lIndex,
-    kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, edits, ?_, t, q, type,
+    kIndex, uIndex, wIndex, atLength, lStore, lRefs, kStore, edits, ?_, t, kFacts.2.2.2, wFacts.2.2.2, q, type,
     resolved, ⟨last, lastSel, lastPlace⟩, takeKind, takeMark, updated, shortenKind, shortenPlace⟩⟩
   exact ⟨t, q, last, l.access, h.access, c.access, k.access, u.access, w.access,
     type, resolved, lastSel, block, lPlace, measure_at resolved headHeld, measure_at resolved capHeld,

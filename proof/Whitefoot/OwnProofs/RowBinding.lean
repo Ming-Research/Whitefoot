@@ -155,16 +155,6 @@ private theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row 
         rw [hp, Store.put_root] at put
         exact (Option.some.inj put).symm.trans (by rw [record_held ht pick])
 
-private theorem snapshot_after {C P : Type} [Code C P] {d : RowContext C P Ty}
-    (x : RowAccess d.toRowRun) : d.snapshot ((RowEvent.accesses x.prior).length + 1) = some x.after := by
-  have h := (RowPrefix.step x.path x.advance).storeBefore
-  have appended : RowEvent.accesses (x.prior ++ x.added) =
-      RowEvent.accesses x.prior ++ [x.access] := by
-    have split : RowEvent.accesses (x.prior ++ x.added) =
-        RowEvent.accesses x.prior ++ RowEvent.accesses x.added := List.filterMap_append
-    rw [split, x.advance.one_access]
-  simpa only [RowRun.snapshot, appended, List.length_append, List.length_singleton] using h
-
 /-- Proofs about the store across an interval can follow the actual access
 at each index. The first and last observations may be at event boundaries. -/
 private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
@@ -180,7 +170,7 @@ private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
     have before : d.snapshot (start + n) = some x.before := by
       rw [← index]
       exact x.path.storeBefore
-    have after := snapshot_after x
+    have after := x.snapshot_after
     rw [index] at after
     rw [Nat.add_succ, after, Option.map_some, kept x (by omega) (by omega)]
     simpa only [before, Option.map_some] using ih (by omega) (fun y lo hi => kept y lo (by omega))
@@ -241,10 +231,10 @@ private theorem same_access_stores (x y : RowAccess d.toRowRun)
     x.before = y.before ∧ x.after = y.after := by
   have before := x.path.storeBefore
   rw [index] at before
-  have after := snapshot_after x
+  have after := x.snapshot_after
   rw [index] at after
   exact ⟨Option.some.inj (before.symm.trans y.path.storeBefore),
-    Option.some.inj (after.symm.trans (snapshot_after y))⟩
+    Option.some.inj (after.symm.trans y.snapshot_after)⟩
 
 /-- An event's operand reads and whole-reference writes determine the
 root lookups at the next boundary, independently of the choice of holder. -/
@@ -333,7 +323,7 @@ private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Sto
   · intro n hn
     obtain ⟨i, atName⟩ := List.mem_iff_getElem?.mp hn
     obtain ⟨w, sel, pageReads, index, capture, write⟩ := emit atName
-    have next := snapshot_after w
+    have next := w.snapshot_after
     rw [index] at next
     let cut := start + reads.length + i + 1
     have bound : cut ≤ stop := by have := (List.getElem?_eq_some_iff.mp atName).1; omega
@@ -1390,6 +1380,7 @@ theorem take_location {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
   have mem : .pop p dest ∈ d.node.evs := by simp [events]
   have checked := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem).1
   have typed : stepsTyped d.context.tc d.context.body (p.extend [.part t .last]) = true := by
+    change stepsTyped d.R.tc d.b (p.extend [.part t .last]) = true
     simpa only [evTyped, type] using checked
   have good := RowEdit.prefix_good (d := d.toRowRun) boundary.1
   obtain ⟨row, path, _⟩ := boundary.2.2
