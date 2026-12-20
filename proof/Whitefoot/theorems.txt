@@ -735,8 +735,19 @@ MemberJoinStart L12 proved memberJoinStart
 MemberJoinPaths L12 open
 # #1161 ConcurrencyProof/JoinInputs.lean
 MemberJoinInputs L12 open
-# #1162 ConcurrencyProof/JoinObjects.lean
+# #1162 ConcurrencyProof/JoinObjects.lean composes it from the six statements
+# below (`memberJoinObjects_of`).
 MemberJoinObjects L12 open
+# Part 2 of #1162, ConcurrencyProof/ObjectRoots.lean
+ObjectRootSteps L12 open
+AbsentRootsEmpty L12 open
+JoinChildrenFresh L12 open
+# Part 3 of #1162, ConcurrencyProof/JoinObjectInputs.lean
+JoinObjectInputsHold L12 open
+# Part 4 of #1162, ConcurrencyProof/JoinFrozen.lean
+JoinFrozenAgree L12 open
+# Part 5 of #1162, ConcurrencyProof/JoinWords.lean
+JoinWordsAgree L12 open
 # #1163 ConcurrencyProof/JoinSegments.lean
 MemberJoinSegments L12 open
 # #1164 ConcurrencyProof/JoinStorage.lean

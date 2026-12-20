@@ -10,7 +10,9 @@ owes for cleanup (#1169) and the storage at the return (#1170). It starts
 the position at the child's turn, extends the starter's path by one segment,
 possibly empty, for each step of the child's execution, and reads every
 clause of the return at that path's one endpoint. The frozen roots of older
-objects take `frozenRootKept`.
+objects take `frozenRootKept`. The return also keeps, for frozen values and
+words, the storage relation of that endpoint, which the comparison of
+objects after the last child reads (#1162).
 -/
 
 namespace Kernel
@@ -48,6 +50,12 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry) (access : MemberReplayAc
   have same : t = child := Option.some.inj (here.symm.trans found)
   subst same
   have returned := back complete
-  exact ⟨out, path, returned.stack, returned.acts, returned.dropped, final.counts, targets, other⟩
+  refine ⟨out, { path, stack := returned.stack, acts := returned.acts, dropped := returned.dropped,
+    counts := final.counts, targets, other, born := final.storage.fresh, untouched := ?_,
+    written := ?_ }⟩
+  · intro p ord apart compared outside
+    exact final.storage.untouched p (OrdinaryRoot.not_binding ord _) apart compared outside
+  · intro p ord apart compared
+    exact final.storage.written p (OrdinaryRoot.not_binding ord _) apart compared
 
 end Kernel
