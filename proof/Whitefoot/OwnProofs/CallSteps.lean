@@ -7463,20 +7463,18 @@ private theorem Realized.Reached.goodOut {fn j : Nat} {b : Body Ty} {node : Node
   rw [Option.some.inj out]
   exact (pass.goodAt hj).2
 
-/-- A call's result is written to the caller's whole result binding,
-whose declared type is the callee's result type [FN-3]. The type at a
-root reads no value of the store. -/
-private theorem Realized.StepFrom.callResultTyped {fn j k fa : Nat} {b cb : Body Ty}
+/-- Every destination of an ordinary call is the declared result binding,
+of the callee's result type [FN-3]. A discarded result has no destination. -/
+private theorem Realized.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a : AState Ty} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)}
     {name : Option String} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (h : R.StepFrom m s st m') (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (he : node.evs.getLast? = some (.call fa actuals writes name false))
-    (hcb : R.prog[fa]? = some cb) (hen : R.nodeOf entry = some (fa, 0))
-    (hk : R.nodeOf resume = some (fn, k))
+    (hcb : R.prog[fa]? = some cb)
     (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
-      node.evs store f.act (.call entry args dests resume) = true) (rs : Store) :
-    ∀ d ∈ dests, ∃ fa' ja b' t, R.nodeOf entry = some (fa', ja) ∧ R.prog[fa']? = some b' ∧
-      b'.result = some t ∧ pendingPosition R.tc rs (R.rootTy ({ f with point := resume } :: fs) rs) t d = true := by
+      node.evs store f.act (.call entry args dests resume) = true) :
+    ∀ d ∈ dests, ∃ y t, name = some y ∧ d = Place.binding f.act y ∧
+      b.decl? y = some (t, .own) ∧ cb.result = some t := by
   intro d hd
   unfold controlMatches at ctrl
   generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = z at ctrl
@@ -7507,9 +7505,7 @@ private theorem Realized.StepFrom.callResultTyped {fn j k fa : Nat} {b cb : Body
             simp only [evTyped, hcb, de, hres, Bool.and_eq_true, beq_iff_eq] at typed
             exact typed.2
           subst eq
-          refine ⟨fa, 0, cb, ty, hen, hcb, hres, ?_⟩
-          simp [pendingPosition, slotFilled, typedAt, typeUnder, Place.binding, Realized.rootTy, stackRootTy, hk, hb, de,
-            ov_covers_refl]
+          exact ⟨y, ty, rfl, rfl, de, rfl⟩
 
 /-- The last boundary is the store returned by the row, including
 the records of the final access. Its surviving holders therefore have
@@ -7670,6 +7666,49 @@ private theorem Realized.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty
     · have ne := (ap q rfl).2
       simp [Held.selectsInside, Place.covers, Place.binding, ne]
     · simp [Held.base] at hb'
+
+/-- The new waiting link for an ordinary call. At the resume node the
+binding still has its declared type, even before its first value arrives.
+Both obligations quantify over the destinations saved by this call. -/
+private theorem Realized.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
+    {node : Node Ty} {a o u : AState Ty} {name : Option String} {actuals : List (Arg Ty)}
+    {writes : List (RPlace Ty)} {entry resume : P} {args : List (String × Held)}
+    {dests : List Place}
+    (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
+    (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
+    (hr : R.result m st f = .ok store evs (.call entry args dests resume))
+    (point : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b)
+    (hn : b.nodes[j]? = some node) (hed : k ∈ node.succ ∨ node.back = some k)
+    (he : node.evs.getLast? = some (.call fa actuals writes name false))
+    (hk : R.nodeOf resume = some (fn, k)) (hu : R.stateAt fn k = some u)
+    (ho : R.outAt fn j = some o) (hcb : R.prog[fa]? = some cb)
+    (hen : R.nodeOf entry = some (fa, 0))
+    (ctrl : controlMatches (ctxAt R.tc (R.pr fn) b j) fn R.prog R.nodeOf (R.val m f) a
+      node.evs store f.act (.call entry args dests resume) = true)
+    (qualified : ∀ y ∈ o.holders, y.invalid = none → ∀ v, store.root? (.binding f.act y.name) = some v →
+      v.qualified R.tc store (R.rootTy st.frames store) b y.name = true)
+    (hag : frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+      (R.rootTy st.frames store) b f.act dests [] o = true) :
+    let row := m.afterRow st.id store evs
+    let act : ActId := (f.origin, (row.counts f.origin).acts)
+    R.PendingHeld m' { f with point := resume } fs dests
+      { point := entry, act, dests, origin := f.origin } := by
+  intro row act
+  have site := h.callResultTyped hb hn he hcb ctrl
+  refine ⟨⟨fn, k, b, u, hk, hb, hu, ?_⟩, ?_⟩
+  · intro z hz valid x hx
+    refine List.all_eq_true.mpr fun d hd => ?_
+    obtain ⟨y, t, rfl, rfl, decl, _⟩ := site d hd
+    have bound := (h.callControl hseq hp hm hs hr).2.1
+    have lt : f.act.2 < act.2 := (h.rowBound hseq hp hm hs hr).2 f (by rw [hs]; exact List.mem_cons_self)
+    have clear := h.callResultClear hseq hp hm hs hr hb hn hed he hk hu ho decl point
+      (fun _ => qualified) hag bound lt z hz valid x hx
+    simp only [clear, Bool.not_false]
+  · intro d hd
+    obtain ⟨y, t, _, rfl, decl, result⟩ := site d hd
+    refine ⟨fa, 0, cb, t, hen, hcb, result, ?_⟩
+    simp [pendingPosition, slotFilled, typedAt, typeUnder, Place.binding, Realized.rootTy,
+      stackRootTy, hk, hb, decl, ov_covers_refl]
 
 /-- A single-place holder can keep naming the binding. A range with
 that base would lose its selection, including when the range is empty. -/

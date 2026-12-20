@@ -6342,6 +6342,16 @@ whole binding has no slot check. In a frame below an activation being
 installed or dropped, the same root supplies the route to the storage
 and all three descriptor words.
 
+The [repeat on the original check](https://github.com/Ming-Research/Whitefoot/actions/runs/50557768535/job/156001014018)
+gave the same single failure. On `847c8b6f3`,
+[proof and static passed](https://github.com/Ming-Research/Whitefoot/actions/runs/50557766313)
+with the fixture unchanged. The triples for window membership,
+pending position and agreement after writeback were
+`(true, true, true)` and `(false, false, false)` respectively.
+This distinguishes the stores at the waiting condition. Establishing
+the condition on entry to an update and preserving it through the
+callee's steps remain proof obligations.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
