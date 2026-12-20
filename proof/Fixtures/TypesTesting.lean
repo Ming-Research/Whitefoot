@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Judgments
 
 /-!
 # Tests of part L3 against chapter 6 of the draft and its conformance cases
