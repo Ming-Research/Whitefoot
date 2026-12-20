@@ -29,7 +29,8 @@
 //! `make conformance-run` selects it for focused use; the full gate reaches
 //! it once through the normal corpus tests, with no ignored opt-in. The
 //! adapter prints the complete tally of its selection. The Linux gate
-//! partitions the ordinary walk with `WHITEFOOT_CONFORMANCE_SHARD`. A focused
+//! partitions the ordinary walk with `WHITEFOOT_CONFORMANCE_SHARD`, which
+//! also selects the cases of the receipt path coverage test. A focused
 //! caller can name cases by id with `WHITEFOOT_CONFORMANCE_CASES`. The shared
 //! proof-receipt test walks its whole selection in one test process.
 
@@ -316,25 +317,6 @@ fn execute(module: &str, arrange: Option<&Arrangement>) -> Verdict {
     )
 }
 
-/// The part of the manifest this process walks: every case by default, or
-/// with `WHITEFOOT_CONFORMANCE_SHARD=INDEX/COUNT` every COUNT-th case from
-/// the INDEX-th, counting from 1, so that COUNT processes together walk each
-/// case once. The sanitizer workflow splits its slow walk this way
-/// (compiler/sanitized-builds).
-fn shard() -> (usize, usize) {
-    let Ok(selection) = std::env::var("WHITEFOOT_CONFORMANCE_SHARD") else {
-        return (0, 1);
-    };
-    let parsed = selection
-        .split_once('/')
-        .and_then(|(index, count)| Some((index.parse().ok()?, count.parse().ok()?)))
-        .filter(|&(index, count): &(usize, usize)| (1..=count).contains(&index));
-    let (index, count) = parsed.unwrap_or_else(|| {
-        panic!("WHITEFOOT_CONFORMANCE_SHARD names INDEX/COUNT with 1 <= INDEX <= COUNT, not {selection:?}")
-    });
-    (index - 1, count)
-}
-
 /// The cases this process walks when a caller names them:
 /// `WHITEFOOT_CONFORMANCE_CASES` holds case ids apart by white space, and
 /// only the cases with one of them are walked, in manifest order. The fast
@@ -538,13 +520,12 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
             }
         }
     }
-    let (shard, shards) = shard();
-    let walked: Vec<_> = cases
-        .iter()
-        .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id)))
-        .skip(shard)
-        .step_by(shards)
-        .collect();
+    // The part of the manifest this process walks (`corpus::shard`).
+    let walked: Vec<_> = corpus::shard(
+        cases
+            .iter()
+            .filter(|case| named.as_ref().is_none_or(|named| named.contains(&case.id))),
+    );
     let mut checked = (named.is_none() && sanitizer().is_some()).then(|| {
         // The cases can also use threads inside their --par executables.
         let workers = std::thread::available_parallelism()
