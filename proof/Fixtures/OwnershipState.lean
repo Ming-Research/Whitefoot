@@ -376,7 +376,7 @@ private def guardInputs (fit : Bool) : Option (List (Bool × Bool)) := do
     store := if fit then s else s.setRoot (.state o) (some (.owned (strct []))) }
   let no : Atomic := { test := fun _ => .result false }
   let retry := { no with words := [p] }
-  let atGuard := fun header seen =>
+  let atGuard := fun (header : Atomic) (seen : List (Held × Nat)) =>
     waiting.setStrand { st with mode := .atomic o header seen next }
   let changed := atGuard retry [(.owned (u 0), 0)]
   let again ← stepBy l {} changed []
