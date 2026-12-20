@@ -3107,6 +3107,31 @@ instances and to `Formed`. It does not show that a parser emits this
 record or that every algorithm for the raw cycle question is impossible.
 The trial comparisons that asserted defects remain at that commit.
 
+#### A const parameter inside a recursive type argument
+
+The source sketch below corresponds to `constLayout` in
+`Fixtures/Chapter6Testing.lean`. The Lean record ran through `runProbe`.
+
+```whitefoot
+struct A<const n: u64> { b: B<n, A<n>>; }
+struct B<const n: u64, T> { a: A<n>; }
+```
+
+The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/50581518023/job/156075513194)
+at `97fee8e36` returned `accept`. The reference walk returned to
+`A<n>` through `B<n, A<n>>` in two steps. The guarded walk recorded
+the excluded field `b`. The old FN-6 check counted only type parameters
+inside the argument `A<n>`, so it missed the const parameter and
+admitted the edge. This left the program without either rejection.
+
+The projected type check in `TypeArguments.lean`, `Ty.closed`, now
+serves both `EdgeArg.admitted` and `LayoutSearch.typeOK`. It checks
+the const expressions at each nested nominal using `CArg.closed`.
+FN-6 must reject the open argument at `A.b` with a repair. Changing
+the inner argument to `A<2>` permits this edge under FN-6 and leaves
+the layout cycle for TYPE-2 to reject. #1060 still owns the proof of
+the full written graph and its reports.
+
 #### Which declaration supplies a dependency
 
 `Inventory.find?` in `Types.lean` selects the first row with the
@@ -3248,9 +3273,8 @@ external premises are unchanged.
 * For #1562, prove retention under `Regular` using the source projection
   of `TypeProof/PartTypes.lean`, the written cycle proof and
   `GeneratedProof.cycle_admitted`. Apply #1060's `WrittenEdges` only
-  under `Formed`. The traversal's `fixed` checks const indices inside
-  types as well as type parameters. The older `Ty.closed` in
-  `Generics.lean` checks type parameters alone. A returning arc between
+  under `Formed`. Use the shared `Ty.closed` check for const indices
+  inside types as well as type parameters. A returning arc between
   program declarations projects from a written use. Fixed declarations
   lead only to fixed types or parameters.
 * For #1563, replay successful returns against `layoutCycles` and

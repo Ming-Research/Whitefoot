@@ -977,10 +977,6 @@ def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
     | _ => []
   nominal ++ calls
 
-/-- Whether a type argument is closed: no type parameter of the caller
-occurs in it at any depth. -/
-def Ty.closed (t : Ty) : Bool := t.paramsIn.isEmpty
-
 -- spec FN-6 d6536124b7de98df
 -- spec FN-6 1a4b61b2ae3d5769
 -- spec FN-6 1b046819f7be569b
@@ -1037,7 +1033,8 @@ def fn6Faults (nodes : List (InstNode × List Edge)) : List Staged :=
       if (reachNodes edges fuel [e.dst]).contains n then
         e.positioned.filterMap fun (k, a) =>
           if a.admitted k then none
-          else some (Modules.Stage.semantic, plainRej "FN-6" e.site [n.text, e.dst.text, a.text])
+          else some (Modules.Stage.semantic,
+            { plainRej "FN-6" e.site [n.text, e.dst.text, a.text] with repair := some (reprStr Repair.given) })
       else []
 
 end Kernel

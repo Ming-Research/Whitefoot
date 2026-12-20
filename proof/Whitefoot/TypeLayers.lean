@@ -6,21 +6,7 @@ The generated-argument proof and the layout traversal both use a rank
 on declaration identities, with a finite set of vectors at each rank.
 These lemmas depend only on types and directed graphs. -/
 
-namespace Kernel
-
-mutual
-/-- A type and every type argument in it, at any depth. -/
-def Ty.withArgs : Ty → List Ty
-  | .named d ts cs => .named d ts cs :: Ty.withArgsList ts
-  | .run p e => .run p e :: Ty.withArgs e
-  | t => [t]
-
-def Ty.withArgsList : List Ty → List Ty
-  | [] => []
-  | t :: ts => Ty.withArgs t ++ Ty.withArgsList ts
-end
-
-namespace L3
+namespace Kernel.L3
 
 theorem find_mem {inv : Inventory} {id : DeclId} {d : Decl}
     (found : inv.find? id = some d) : (id, d) ∈ inv.decls := by
@@ -185,5 +171,4 @@ theorem same_types (ts : List Ty) : Ty.beqList ts ts = true := by
   | cons t ts => simp [Ty.beqList, same_type t, same_types ts]
 end
 
-end L3
-end Kernel
+end Kernel.L3

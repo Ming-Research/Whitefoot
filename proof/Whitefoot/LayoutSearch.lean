@@ -118,16 +118,9 @@ theorem route_exists (h : Walk (Arc inv) x y) : ∃ path, route inv x y = some p
     have miss := List.find?_eq_none.mp get pair hm
     simp [e] at miss
 
-/-- A closed type has no parameter in its const operations either. -/
-def fixed (t : Ty) : Bool :=
-  t.withArgs.all fun
-    | .param _ => false
-    | .named _ _ cs => cs.all CArg.closed
-    | _ => true
-
 def typeOK : Ty → Bool
   | .param _ => true
-  | t => fixed t
+  | t => t.closed
 
 def constOK : CArg → Bool
   | .param _ => true
@@ -191,16 +184,16 @@ its own identity. Along an arc back into the same component an argument
 is copied or comes from a closed substitution. On an increasing arc
 one further layer of substitutions is available. -/
 
-private theorem fixed_subst (σ : List Ty) (ρ : List CArg) (t : Ty) (h : fixed t = true) :
+private theorem closed_subst (σ : List Ty) (ρ : List CArg) (t : Ty) (h : t.closed = true) :
     t.subst σ ρ = t.subst [] [] := by
   induction t using tyInduction with
   | int | float | unit => rfl
-  | param => simp [fixed, Ty.withArgs] at h
+  | param => simp [Ty.closed, Ty.withArgs] at h
   | run b t ih =>
-    simp only [fixed, Ty.withArgs, List.all_cons, Bool.true_and] at h
+    simp only [Ty.closed, Ty.withArgs, List.all_cons, Bool.true_and] at h
     rw [Ty.subst, Ty.subst, ih h]
   | named i ts cs ih =>
-    simp only [fixed, Ty.withArgs, withArgsList_eq, List.all_cons, Bool.and_eq_true,
+    simp only [Ty.closed, Ty.withArgs, withArgsList_eq, List.all_cons, Bool.and_eq_true,
       List.all_eq_true, List.mem_flatMap] at h
     rw [Ty.subst, Ty.subst, substList_eq_map, substList_eq_map]
     congr 1
@@ -313,8 +306,8 @@ private theorem same_args (hm : Ty.named x ts cs ∈ roots)
       · exact fits.1 _ hv
       · rw [hv]
         exact base.1 _ (List.mem_append_left _ hu')
-    · have closed : fixed u = true := by cases u <;> first | exact good | simp at hp
-      rw [fixed_subst σ ρ u closed]
+    · have closed : u.closed = true := by cases u <;> first | exact good | simp at hp
+      rw [closed_subst σ ρ u closed]
       exact base.1 _ (List.mem_append_right _ (List.mem_map.mpr ⟨_, hu', rfl⟩))
   · intro c hc
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hc
