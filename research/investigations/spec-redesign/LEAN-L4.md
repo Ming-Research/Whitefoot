@@ -180,7 +180,7 @@ and takes a parallel part's statement as a premise.
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied` (part 4c) and `ValidRootsLive` and the harness's checks of both | none |
 | 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
 | 6c2b (item 1575), occupancy at a selected place | `OwnProofs/` | `RowSelectedOccupied` for projection from a binding, a reached target or the state of an open statement | 4b's proved `rowEntryHolder`, 4c's `RowLastBinding` and `RowBindingOccupied`, 5b's `RowInvalidationSound` and 6b's `RowSelectionKept` |
-| 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/` | `RowOuterEntryOccupied` for restoring the shape of a containing value | The prefix, coverage and state source lemmas in “Preserving an outermost entry slot with the input root types” below |
+| 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/` | `RowOuterEntryOccupied` for restoring the shape of a containing value | 4b's proved `rowEntryHolder`, 5c4c2's `RowPrefixBindings`, 5c4c3's `RowPrefixReferences`, F's `WritesUnderRow` and the prefix, coverage and state source lemmas in “Preserving an outermost entry slot with the input root types” below |
 | 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, the fits of 4a, 4c's state premises and 6c3's proved `validRootsLive` |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
@@ -1153,6 +1153,52 @@ that binding would need an input entry target rooted there, which
 consulted for the object stay unchanged. This argument still needs
 Lean verification. It makes no assertion about the machine's type
 lookup at an intermediate edit or about a reference's formation there.
+
+**Where the initial count comes from, through a parameter the row does
+not reach.** In `windowOverSlot` and `stateOverSlot` the callee forms
+`r` through `p`, which its row does not name, and `fitsIn` checks only
+the entry targets of reached parameters (`entryTargetsFit`). Does the
+frame on entry to the node still give the shape of the window `r`
+selects? Read from the definitions at `b6d975ec2`; no run was made.
+
+- `entryState` (`References.lean`) binds every reference parameter `x`
+  as a reference variable with location `.path ⟨.refParam x, []⟩`. Its
+  own binding is a holder like any other.
+- The probes form `r` through `via "p"`, the binding `p` followed by a
+  referent step (`Fixtures/Lowering.lean`). A formation rooted at
+  `.refParam y` itself needs `b.inRow y` (`slotRootTyped`, checked for
+  every event by `callsTyped`), so it lies under a member of `E`.
+- `formationRejection` refuses a formation through `p^` unless the
+  state before its event holds `p` valid (`accessRejection`). If no
+  earlier event of the node binds `p`, the static steps of
+  `RowEntryHolder.lean` give `p` valid on entry to the node.
+- `RowContext.agrees` has no holes, so its last conjunct gives each
+  valid holder's binding `heldFits` with no place exempt, and `refsTyped`
+  gives its typed position. The window `p` holds thus has its whole
+  shape when the row starts, and the slot `s` was passed, present by
+  `entryTargetsFit`, is among the slots its descriptor counts.
+
+So no premise is missing for this case. The proposed source argument
+covers every binding the row makes. The selection a valid output holder
+has at the end is the one its binding held at the start
+(`RowPrefix.reference_origin` with no record of it), or one a record
+gives. Every record of this activation is a source binding, a transfer
+copy or a statement's binding (`sourceRecords`). A source binding's
+selection is the resolution of its formed place (`RowRun.formations`).
+That place starts at an earlier record of the node, at the binding of a
+holder valid on entry, at a reached parameter's entry target, at an own
+binding or at a constant. Only the second applies to a selected place
+outside the activation that no member of `E` covers and that is not
+rooted at a constant. A formation adds no referent step after the first
+(`freshStep`), so the place lies under a target of that holder's start
+binding. The proof of preservation above then applies unchanged. A
+write to a state root comes through a reached parameter: when the entry
+target names state, `atomicSources_noLocalState` excludes any location
+rooted at a statement of this activation. The record of a caller's
+statement binding stays as it was, since `callsTyped` declares every
+atomic binder in reference mode, so no typed entry target is rooted
+there (`RowKept.Covered`). These steps are inferred from the
+definitions. Item 1576 proves them.
 
 ### A binding between writes to shared state (#1516)
 
