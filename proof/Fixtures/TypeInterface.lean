@@ -1825,10 +1825,29 @@ private def ready (sc : NameScope) : Bool :=
 private def reported (nested : Bool) : Bool :=
   let e := selected "missing" nested
   let sc := receiver e
-  (argumentFaults sc).any fun (_, r) => r.rule == "FN-3" && r.site == e.site
+  argumentFaults sc == [(.semantic, condRej "FN-3" 6 e.site ["B::missing", "no such member"])]
 
 #guard reported false
 #guard reported true
+
+-- A nested selection has its own occurrence, distinct from the entry.
+#guard
+  let sc := receiver (selected "missing" true)
+  let s := cat 54 61
+  let d := { sc.d with rawArgSites := [(0, s)] }
+  rawArgsOf { sc with d } d == [(.semantic, condRej "FN-3" 6 s ["B::missing", "no such member"])]
+
+-- A binding cannot take a qualifier list. An interface needs a unique
+-- introduction, even when the writer leaves the qualifier list empty.
+#guard
+  let s := cat 51 55
+  let e := { selected "run" false with qualifier := [tyP "u8"], qualifierSite := some s }
+  entryArgumentFaults (receiver e) e ==
+    [(.semantic, condRej "FN-3" 3 s ["B<u8>", "a binding name takes no arguments"])]
+#guard
+  let e := { selected "run" false with fn := ⟨.here, ["I", "run"]⟩ }
+  entryArgumentFaults (receiver e) e ==
+    [(.semantic, condRej "FN-3" 3 e.site ["I", "the application names no introduction in scope"])]
 
 -- A bare IDENT cannot carry a member qualifier in a source record.
 private def ordinary (nested qualified : Bool) : BindEntry :=
@@ -1845,6 +1864,9 @@ private def ordinary (nested qualified : Bool) : BindEntry :=
 
 #guard !SourceRecord.shape (receiver (ordinary false true)).d
 #guard !SourceRecord.shape (receiver (ordinary true true)).d
+#guard
+  let e := { ordinary false false with fn := ⟨.here, ["lib", "leaf"]⟩, targs := [tyP "u8"] }
+  SourceRecord.shape (receiver e).d && !SourceRecord.shape (receiver { e with qualifier := e.targs }).d
 
 -- Root zero is the reference parameter. Distinguish its two child sites.
 private def runReference (args : List TyW) : NameScope :=
@@ -1879,9 +1901,9 @@ private def readsElement (args : List TyW) : Bool :=
 #guard
   let args := [tyP "u8", tyP "u64"]
   let sc := runReference args
-  match typeApplicationFault sc none sc.d.site (here "Run") args with
-  | some (.semantic, r) => r.rule == "FN-2" && !(argumentFaults sc).isEmpty
-  | _ => false
+  let bad := (Stage.semantic, condRej "FN-2" 1 sc.d.site ["Run", "[type]", "[type, type]"])
+  typeApplicationFault sc none sc.d.site (here "Run") args == some bad &&
+    argumentFaults sc == [bad]
 
 end ForwardedEntry
 
