@@ -188,6 +188,42 @@ theorem Answers.of_in {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {h : Holder Ty} {
 theorem loc_root_known (l : Loc Ty) : l.root = l.known.root := by
   cases l <;> rfl
 
+private theorem typed_root_apart (d : RowContext C P Ty) {s : Store} {p : Place} {t : Ty} {n : String}
+    (typed : RowEdit.addressTy d.R.tc s (d.R.rootTy d.st.frames s) p = some t)
+    (nonown : ∀ t', d.b.decl? n ≠ some (t', .own)) :
+    p.root ≠ Root.binding d.f.act n := by
+  intro eq
+  unfold RowEdit.addressTy at typed
+  rw [eq, rootTy_none d _ nonown] at typed
+  simp at typed
+
+/-- A typed address protects the bindings read by a surviving selection
+from edits at the same root. -/
+theorem typed_bindings_kept {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
+    {x : RowAccess d.toRowRun} {h : Holder Ty} {w : RowSelection Ty} {a : Place} {t : Ty}
+    (events : d.node.evs = pre ++ e :: post)
+    (member : h ∈ (d.captures pre).input.holders)
+    (known : w.Known d.R.tc (d.R.val d.m d.f) d.f.act x.before (d.R.rootTy d.st.frames x.before) d.b h)
+    (root : x.access.place.root = a.root)
+    (typed : RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) a = some t) :
+    RowEdit.bindingsKept d.f.act h.name w.loc.root x.access := by
+  have apart (n : String) (nonown : ∀ u, d.b.decl? n ≠ some (u, .own)) :
+      x.access.place.root ≠ .binding d.f.act n :=
+    fun eq => typed_root_apart d typed nonown (root.symm.trans eq)
+  obtain ⟨_, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
+  refine .inr ⟨apart h.name (by intro u hu; rw [decl] at hu; cases hu), ?_⟩
+  cases hr : w.loc.root with
+  | refParam n =>
+    have none : d.b.decl? (entryName n) = none :=
+      (RowEditEvents.ev_facts d events).machine _ (Creation.entry_machine n)
+    exact apart _ (by intro u hu; rw [none] at hu; cases hu)
+  | state n =>
+    have mem := RowBinding.state_root_at (d := d) ⟨e :: post, events.symm⟩ member known.2.2.1 n
+      (by rw [← loc_root_known w.loc]; exact hr)
+    obtain ⟨_, ref⟩ := RowEditEvents.atomic_ref d.toRowRun mem
+    exact apart n (by intro u hu; rw [ref] at hu; cases hu)
+  | binding | constant => trivial
+
 /-- What an access that writes or consumes leaves of the places a selection holds: the tests of
 REF-2 in the forms the writes, the consumptions and the descriptor words read. -/
 structure Apart {d : RowContext C P Ty} (k : Case d) : Prop where
@@ -417,16 +453,6 @@ theorem binder_ne (k : Case d) (nonread : k.x.access.kind ≠ .read) {y0 : Strin
     · rw [eq, ov_isEntryName] at hn
       cases hn
 
-private theorem typed_root_apart (k : Case d) {t : Ty} {n : String}
-    (typed : RowEdit.addressTy d.R.tc k.x.before (d.R.rootTy d.st.frames k.x.before)
-      k.x.access.place = some t)
-    (nonown : ∀ t', d.b.decl? n ≠ some (t', .own)) :
-    k.x.access.place.root ≠ Root.binding d.f.act n := by
-  intro eq
-  unfold RowEdit.addressTy at typed
-  rw [eq, rootTy_none d _ nonown] at typed
-  simp at typed
-
 /-- A covered edit cannot touch any atomic binder of the running activation.
 This protection is available before proving equality of the stack root types. -/
 theorem atomicBinderRootApart (k : Case d) {evs : List (InvEv (Loc Ty) String)}
@@ -435,7 +461,7 @@ theorem atomicBinderRootApart (k : Case d) {evs : List (InvEv (Loc Ty) String)}
     k.x.access.place.root ≠ Root.binding d.f.act n := by
   rcases k.place_cases cert nonread with ⟨t, typed⟩ | ⟨y0, place, write⟩
   · obtain ⟨_, ref⟩ := RowEditEvents.atomic_ref d.toRowRun hn
-    exact k.typed_root_apart typed (fun t eq => by rw [ref] at eq; cases eq)
+    exact typed_root_apart d typed (fun t eq => by rw [ref] at eq; cases eq)
   · intro eq
     rw [place] at eq
     exact (k.binder_ne nonread write).2.2 n hn (Root.binding.inj eq).2
@@ -446,28 +472,11 @@ theorem binds (k : Case d) {evs : List (InvEv (Loc Ty) String)}
     RowEdit.bindingsKept d.f.act k.h.name k.w.loc.root k.x.access := by
   by_cases nr : k.x.access.kind = .read
   · exact Or.inl nr
-  right
-  obtain ⟨tn, hdecl⟩ := RowEditClass.qualified_ref k.witness.1.2.2.2.2.1
-  have atomic : ∀ x, k.w.loc.root = SRoot.state x → x ∈ d.b.atomicBinders := by
-    intro x hr
-    exact RowBinding.state_root_at (d := d) k.prefix_of k.member k.witness.1.2.2.1 x
-      (by rw [← loc_root_known k.w.loc]; exact hr)
-  have stateApart : ∀ x, k.w.loc.root = SRoot.state x → k.x.access.place.root ≠ Root.binding d.f.act x :=
-    fun x hr => k.atomicBinderRootApart cert nr x (atomic x hr)
   rcases k.place_cases cert nr with ⟨t0, ad⟩ | ⟨y0, hplace, clause⟩
-  · refine ⟨k.typed_root_apart ad (fun t h => by rw [hdecl] at h; cases h), ?_⟩
-    cases hr : k.w.loc.root with
-    | refParam x =>
-      show k.x.access.place.root ≠ Root.binding d.f.act (entryName x)
-      refine k.typed_root_apart ad (fun t h => ?_)
-      have nodecl : d.b.decl? (entryName x) = none := k.evFacts.machine _ (Creation.entry_machine x)
-      rw [nodecl] at h
-      cases h
-    | state x => exact stateApart x hr
-    | binding x => exact trivial
-    | constant x => exact trivial
-  · obtain ⟨hn1, hn2, _⟩ := k.binder_ne nr clause
-    refine ⟨fun eq => ?_, ?_⟩
+  · obtain ⟨_, _, _, events, _⟩ := k.atEvent
+    exact typed_bindings_kept events k.member k.witness.1 rfl ad
+  · obtain ⟨hn1, hn2, hn3⟩ := k.binder_ne nr clause
+    refine .inr ⟨fun eq => ?_, ?_⟩
     · rw [hplace] at eq
       exact hn1 (Root.binding.inj eq).2
     · cases hr : k.w.loc.root with
@@ -476,7 +485,12 @@ theorem binds (k : Case d) {evs : List (InvEv (Loc Ty) String)}
         intro eq
         rw [hplace] at eq
         exact hn2 x (Root.binding.inj eq).2
-      | state x => exact stateApart x hr
+      | state x =>
+        have atomic := RowBinding.state_root_at (d := d) k.prefix_of k.member k.witness.1.2.2.1 x
+          (by rw [← loc_root_known k.w.loc]; exact hr)
+        intro eq
+        rw [hplace] at eq
+        exact hn3 x atomic (Root.binding.inj eq).2
       | binding x => exact trivial
       | constant x => exact trivial
 
