@@ -1013,15 +1013,6 @@ private def ArgTemp (b : Body Ty) (x : String) : Prop :=
 /-- A binding whose whole value a node's releases release. -/
 private def Owed (rels : List (Loc Ty × Ty)) (x : String) : Prop := ∃ t, (bindingLoc x, t) ∈ rels
 
-/-- The bindings an event writes a reference to: the reference variables it
-binds and an atomic statement's binding, which its begin binds to the
-object's state [SHARE-2]. -/
-private def refWrites (e : Ev Ty) : List String :=
-  e.boundRefs ++
-    match e with
-    | .atomicBegin x _ _ => [x]
-    | _ => []
-
 section
 variable [DecidableEq Ty]
 
