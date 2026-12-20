@@ -1,4 +1,5 @@
 import Whitefoot.ArgumentTable
+import Whitefoot.BindingKeys
 import Whitefoot.Typing
 
 /-! # Ordered arguments at written uses
@@ -74,20 +75,7 @@ structure Dependency where
 
 namespace FullArguments
 
-open Modules (DeclView FileId ModId)
-
-/-- Within one program a binding's own scope determines both its lists.
-Keep the declaration itself even when the inventory has duplicate names. -/
-structure Key where
-  m : ModId
-  f : FileId
-  d : DeclView
-  deriving DecidableEq
-
-def key (sc : NameScope) : Key := ⟨sc.m, sc.f, sc.d⟩
-
-def Key.scope (k : Key) (sc : NameScope) : NameScope :=
-  NameScope.of sc.pr sc.l3 sc.p k.m k.f k.d
+open Modules (DeclView)
 
 structure Table where
   known : List Key := []
@@ -258,11 +246,6 @@ def settle (sc : NameScope) (root : Table → Answer) : Nat → Table → Answer
     match advance sc t a with
     | none => (a, t)
     | some t' => settle sc root n t'
-
-/-- A record belongs either to the bundle or to a module whose package
-is a prefix of the directory. Count all splits even on an unverified graph. -/
-def bound (p : Modules.Program) : Nat :=
-  (p.records.map fun (f, v) => (f.1.length + 2) * v.decls.length).sum
 
 def run (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Answer × Table :=
   let root := fun t => readList t sc pt s ws
