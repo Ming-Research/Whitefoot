@@ -4,7 +4,8 @@
 //! ([`crate::semantic::check::repairs`]).
 
 use super::super::derive::instances::Ceiling;
-use super::super::derive::{Judgment, Outcome as Derived};
+use super::super::derive::Outcome as Derived;
+use super::super::sources::derivation::Judged;
 use super::super::relation::{Refusal, Relation};
 use super::Target;
 use crate::NodePath;
@@ -214,7 +215,7 @@ impl Rel6 {
     /// certificate's steps do not derive [REL-6]. The first atom not derived
     /// is the first part of the judgment's residual, as the target's parts
     /// are written; the whole target where the residual is the goal.
-    pub(crate) fn of(target: &Target, place: &str, judgment: &Judgment) -> Self {
+    pub(crate) fn of(target: &Target, place: &str, judgment: &Judged) -> Self {
         let disposition = match &judgment.outcome {
             Derived::Refuted => Disposition::Refuted,
             Derived::OverCeiling(ceiling) => Disposition::OverCeiling(*ceiling),
