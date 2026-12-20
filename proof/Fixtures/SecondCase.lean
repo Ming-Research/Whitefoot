@@ -200,11 +200,11 @@ private def countRelay (params : String) (body : List String) : Option Tree := d
   let .derived tree _ := judgeRecord .source (linesBytes lines) | none
   return tree
 
-private def branchCount (n m : Nat) : Option Tree :=
-  countRelay "flag: u64" [
+private def branchCount (n m : Nat) (between : List String := []) : Option Tree :=
+  countRelay "flag: u64" ([
     "  let n = " ++ toString n ++ "_u64;", "  let m = " ++ toString m ++ "_u64;",
-    "  let p = &n;", "  if flag <= 4_u64 {", "    set p = &m;", "  }",
-    "  fill(values: &a, count: p^, base: 3_u64);"]
+    "  let p = &n;", "  if flag <= 4_u64 {", "    set p = &m;", "  }"] ++ between ++
+    ["  fill(values: &a, count: p^, base: 3_u64);"])
 
 private def branchCounts (branch : Nat) (n m : Int) (c : CountCode) (st : CountState) (name : String) : Bool :=
   let site : SourcePt := { fn := "relay", pos := [branch + 1] }
@@ -223,6 +223,9 @@ private def branchCounts (branch : Nat) (n m : Int) (c : CountCode) (st : CountS
 #guard (branchCount 2 4).isSome && (branchCount 4 5).isSome
 #guard (branchCount 2 4).any fun t => fillCheck t "relay" [5] true (branchCounts 4 2 4)
 #guard (branchCount 4 5).any fun t => fillCheck t "relay" [5] false (branchCounts 4 4 5)
+-- The earlier read's type facts hold on only one input to the second join.
+#guard (branchCount 2 4 ["  if flag <= 3_u64 {", "    let saved = p^;", "  }"]).any fun t =>
+  fillCheck t "relay" [6] true
 
 private def guardedCount (write : List String := []) : Option Tree :=
   countRelay "flag: u64, n: u64, m: u64" ([
