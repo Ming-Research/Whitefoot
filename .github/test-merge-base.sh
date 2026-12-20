@@ -14,6 +14,9 @@
 set -eu
 LC_ALL=C
 export LC_ALL
+# The fixtures are not the checkout an engine batch names, and the
+# specification check reads the batch from the environment.
+unset WHITEFOOT_LOT_MANIFEST
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$here/.." && pwd)
 script=$here/merge-base.sh
