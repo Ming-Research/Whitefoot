@@ -215,8 +215,11 @@ _repository-files:
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test
 	@sh .github/test-gate-matrix.sh
-	@sh .github/merge-base.sh --self-test
-	@sh .github/test-merge-base.sh
+	@# The self-tests build their own fixture repositories, so they must not read
+	@# the batch an engine check names in WHITEFOOT_LOT_MANIFEST; a value that no
+	@# fixture satisfies makes a self-test that reads it fail.
+	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test
+	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh
 	@sh .github/test-gate-scope.sh
 	@sh .github/test-completion-scratch.sh
 	@sh .github/test-gate-both-platforms.sh
