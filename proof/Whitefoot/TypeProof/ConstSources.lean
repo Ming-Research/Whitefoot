@@ -802,6 +802,15 @@ private theorem header_receiver (agree : ConstHeadAgrees sc pt s dom q) (j : Nat
       cases sig : sc.l3.prelSig n <;> simp [sig, receiver_iff]
     | module _ | variant _ _ _ => simp [slotReceiver]
 
+/-- Read the collector's actual receiving header, even if the
+independent description of the receiving declaration is not needed. -/
+theorem ConstApplication.callReceiver
+    (app : ConstApplication sc root head pt s .callable q items)
+    {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc) (hr : a.root = root) (hh : a.head = head) :
+    a.receiver = slotReceiver (functionParams sc (fnArgUse q pt s)) a.position := by
+  obtain ⟨_, _, hs⟩ := app_mem.mp ((application_mem app hr hh).mp mem)
+  exact (step_fields hs).2.2.2.2
+
 private theorem slot_receiver (app : ConstApplication sc root head pt s dom q items)
     (agree : ConstHeadAgrees sc pt s dom q) {a : ConstSlot} (mem : a ∈ sc.d.constSlots sc)
     (hr : a.root = root) (hh : a.head = head) (ty : Ty) :
@@ -829,7 +838,7 @@ theorem elabTy_at_site {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
   cases h : elabTy sc pt t it <;> rw [h] at same <;> cases same
   rfl
 
-private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
+theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
     Expands sc pt t items xs := by
   induction e with
   | nil => exact .nil _ _ _

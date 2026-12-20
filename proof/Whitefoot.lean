@@ -474,6 +474,7 @@ import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
 import Whitefoot.TypeProof.RootBoundary
+import Whitefoot.TypeProof.RootReceivers
 import Whitefoot.TypeProof.RootProjection
 import Whitefoot.TypeProof.RootRows
 import Whitefoot.TypeProof.RootValues

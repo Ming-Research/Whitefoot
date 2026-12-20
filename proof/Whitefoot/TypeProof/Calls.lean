@@ -94,7 +94,7 @@ private theorem nominal_source {xs zs : List Argument} {a : Argument} {d : DeclI
     contradiction
   all_goals cases h
 
-private theorem constant_no_function {c : CArg} {f : DeclRef} {zs : List Argument}
+theorem constant_no_function {c : CArg} {f : DeclRef} {zs : List Argument}
     (h : Subterm (.constant c) (.function f zs)) : False := by
   induction c with
   | op _ _ _ ih₁ ih₂ =>
@@ -105,7 +105,7 @@ private theorem constant_no_function {c : CArg} {f : DeclRef} {zs : List Argumen
 
 /-- A function at any depth either comes from the written term, with
 its own arguments substituted, or occurs intact in a caller argument. -/
-private theorem function_origin {xs zs : List Argument} {a b : Argument} {f : DeclRef}
+theorem function_origin {xs zs : List Argument} {a b : Argument} {f : DeclRef}
     (h : substitute xs a = some b) (hs : Subterm b (.function f zs)) :
     (∃ ys, Subterm a (.function f ys) ∧ substituteList xs ys = some zs) ∨
     ∃ x ∈ xs, Subterm x (.function f zs) := by

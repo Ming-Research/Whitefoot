@@ -399,13 +399,13 @@ private theorem cleanOwned {cx : TCtx} {p : Modules.Param} {m : TM α}
       Clean m False) : Clean m (OwnedOK cx p) :=
   ⟨fun s empty owned b u ok => (h owned b u ok).run s empty⟩
 
-private theorem cleanRun {inv : Inventory} {site pos b u rs}
+private theorem cleanRun {inv : Inventory} {site pos b u}
     {y : β} {f : Modules.Rejection → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
-    Clean (forIn (type8Faults inv (some pos) site (.run b u) ++ rs) y f) False := by
+    Clean (forIn (type8Faults inv (some pos) site (.run b u)) y f) False := by
   constructor
   intro s empty
-  have eq := (List.append_eq_nil_iff.mp ((cleanEmitLoop g reject).run s empty)).1
+  have eq := (cleanEmitLoop g reject).run s empty
   cases b <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
 
 set_option maxHeartbeats 1200000 in

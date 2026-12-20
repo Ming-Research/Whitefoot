@@ -176,7 +176,7 @@ theorem sourceBoundary {inv : Inventory} {pt : Point} {c : CallW}
     (file : sc.f ∈ sc.p.recordsOf sc.m) (unique : Modules.InventoryOnce sc.p m)
     (get : Scope.resolved sc inv pt c = some (.source m f d)) :
     boundaryScope sc.pr sc.l3 sc.p (.decl m d.name) = some (NameScope.of sc.pr sc.l3 sc.p m f d) := by
-  obtain ⟨use, _, lex, admits, r, cls, lookupOk, src⟩ :=
+  obtain ⟨use, _, _, lex, admits, r, cls, lookupOk, src⟩ :=
     Selection.calleeLookup (cx := TCtx.of sc inv) (pt := pt) (c := c) get
   have kind := lexicalClass lex admits lookupOk
   have mem := sourceMember file kind lookupOk src
