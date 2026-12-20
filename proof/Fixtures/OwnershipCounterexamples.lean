@@ -5685,6 +5685,44 @@ def claimKeepsRef : Lowered :=
 #eval expectEq "claim leaves the target unchanged without recording its formation"
   (firstUnrealized claimKeepsRef) (some "function 0 node 2")
 
+/-- Enter the same atomic statement twice through two handles of the same
+object. The first binding has left scope by the second entry. -/
+def atomicTwice : Lowered :=
+  { prog := [{
+      locals := [("h", "Shared", .own), ("g", "Shared", .own), ("r", "Shared", .ref),
+        ("v", "u64", .ref), ("again", "bool", .own)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.handle "g" (B "h")] [2],
+        nd [.init "again" (.leaf (lit (bool true))), .formRef "r" (B "h")] [3],
+        nd [.atomicBegin "v" (via "r") []] [4],
+        nd [.read (via "v")] [5],
+        nd [.atomicEnd "v"] [6],
+        nd [.scopeExit [["v"]]] [7],
+        nd [.branch (B "again")] [8, 9],
+        nd [.formRef "r" (B "g"), .assign (B "again") (.leaf (lit (bool false))), .scopeExit []] [] (some 3),
+        nd [.scopeExit [["r", "again", "g", "h"]]] [10],
+        nd [retStatus 0] []] }] }
+
+/-- On the visit through g, leave the old reference in place with no
+binding record. Only the write of the atomic binding differs. -/
+def atomicClaim : Lowered :=
+  { atomicTwice with patch := [((0, 3), fun
+      | .read p k => .read p fun r =>
+        match k r with
+        | .read q next => .read q fun h =>
+          match q.root, next h with
+          | .binding _ "g", .write dest _ rest => .claim dest (fun _ => none) (fun _ => rest)
+          | _, row => row
+        | row => row
+      | row => row)] }
+
+#eval expectEq "atomic entry through the same object twice: ordinary write and claim"
+  ([atomicTwice, atomicClaim].map fun L =>
+    let r := checkRun L 40
+    (judgedPremisesHold L, premisesMissed L, r.findings, r.machine.ended.isSome))
+  [(true, [], [], true), (true, [], [("realizes", "function 0 node 3")], true)]
+
 /- A claim on the value written by an assignment has no reference to
 record. This checks the scope of the ownership premise alone [REF-1]. -/
 def scalarClaim (n : Nat) (result : Held → Option Held) : Lowered :=
