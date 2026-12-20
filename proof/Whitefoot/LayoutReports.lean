@@ -48,7 +48,7 @@ def resolved (sc : NameScope) (f : FieldView) : List DeclId :=
   f.ty.filterMap fun
     | .name q _ =>
       match lookup sc (typeNameUse q none f.site) with
-      | .ok (.target (.decl r _) _) => some (DeclId.ofRef r)
+      | .ok (.target (.decl r _) _) => some (DeclId.ofRef sc.p.stdRoot r)
       | .ok (.target (.prelude n _) _) => some (.prelude n)
       | _ => none
     | _ => none

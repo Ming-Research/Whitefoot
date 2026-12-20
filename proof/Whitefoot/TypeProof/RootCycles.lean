@@ -593,12 +593,7 @@ theorem rootCycleTransfer_of (below : LayoutCyclesBelow) (verdicts : ModuleVerdi
     have kinds : ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] :=
       fun m hm => (reports m hm).2.inventory
     obtain ⟨r, hr, -⟩ := layoutReportOfRegular below pr l3 p unit hunit fn6 regular kinds m file d hn decl hfind cyc
-    have hm : m ∈ p.unitModules := by
-      obtain ⟨n, hmem, rest⟩ := List.mem_flatMap.mp hn
-      obtain ⟨f, _, rest⟩ := List.mem_flatMap.mp rest
-      obtain ⟨_, _, eq⟩ := List.mem_map.mp rest
-      cases eq
-      exact hmem
+    have hm : m ∈ p.unitModules := (PartTypes.nominal_source.mp hn).1
     have staged := RootCycles.cycle_staged hr
     rw [(reports m hm).2.staged] at staged
     cases staged
