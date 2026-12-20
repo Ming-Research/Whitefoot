@@ -72,9 +72,58 @@ private def markerAt (xs : List Kernel.L3.Argument) : Kernel.L3.Argument :=
   | some sc => (inferred sum).all fun x => Kernel.L3.fullArgument sc [] x.2
   | none => false
 
--- Substituting the empty vector, as a use of a declaration with no
--- parameters is substituted, gives the instance the type names.
-#guard (inferred sum).any fun x =>
-  ((Kernel.L3.substitute [] x.2).map reprStr) == some (reprStr (markerAt fourArgs))
+/-- The items of the types written on the constants `main` reads, before
+substitution. -/
+private def writtenItems (arg : TyW) : List Kernel.L3.Argument :=
+  match Kernel.L3.Discovery.definition fixtureParams l3Fixture (markerProgram arg) mainRef with
+  | some sc => (Kernel.L3.constantSources sc).flatMap fun x =>
+      Kernel.L3.Discovery.items Kernel.L3.FullArguments.read x.2 none x.2.d.site x.2.d.constTy
+  | none => []
+
+-- The written type elaborates with the operation kept: the empty
+-- substitution is what evaluates it.
+#guard (writtenItems sum).any fun x => reprStr x == reprStr (markerAt opArgs)
+
+/-! ## A const of a field's written type
+
+`RootArguments.field_use` reads a field's written type as a written item of
+its declaration, so `ConstsTraced` traces its consts. Substitution alone
+leaves an operation whose value leaves `u64`; only the silent const
+questions that `WrittenEvaluation` takes exclude that instance. -/
+
+/-- `struct S<const n: u64> { items: Array<u8, n - 1> }` beside `main`. -/
+private def fieldProgram : Program :=
+  withMain [.decl { kind := .struct, name := "S", generic := true,
+    header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
+    fields := [{ name := "items", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)],
+                 site := cat 16 20 }],
+    site := cat 10 15 }]
+
+private def fieldScope : Option Kernel.NameScope :=
+  ((fieldProgram.view constructedFile).decls.find? (·.name == "S")).map fun d =>
+    Kernel.NameScope.of fixtureParams l3Fixture fieldProgram bundleModule constructedFile d
+
+/-- The const arguments of the field's elaborated type at `ρ`. -/
+private def fieldConsts (ρ : List Kernel.CArg) : Option (List Kernel.CArg) :=
+  fieldScope.bind fun sc => sc.d.fields.head?.bind fun w =>
+    match (Kernel.elabTy! sc none w.ty).subst [] ρ with
+    | .named _ _ cs => some cs
+    | _ => none
+
+/-- Whether `S` asks no failed const question at `ρ`. -/
+private def fieldQuiet (ρ : List Kernel.CArg) : Option Bool :=
+  fieldScope.map fun sc => (Kernel.L3.constQuestions sc ρ).isEmpty
+
+-- The field's written type is an expansion item of `S`.
+#guard match fieldScope with
+  | some sc => sc.d.fields.any fun w => (Kernel.L3.expansionItems sc.d).contains (none, w.ty, w.site)
+  | none => false
+-- At 0 the substituted capacity keeps `0 - 1`, and CONST-1 refuses that
+-- instance.
+#guard fieldConsts [.lit 0] == some [.op "-" (.lit 0) (.lit 1)]
+#guard fieldQuiet [.lit 0] == some false
+-- At 1 the questions are silent and the capacity is 0.
+#guard fieldQuiet [.lit 1] == some true
+#guard fieldConsts [.lit 1] == some [.lit 0]
 
 end Kernel.Modules.Fixtures.RootArguments

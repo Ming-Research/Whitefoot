@@ -487,6 +487,7 @@ import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ConstApplications
+import Whitefoot.TypeProof.RootArguments
 import Whitefoot.TypeProof.FunctionChecks
 
 /-!
