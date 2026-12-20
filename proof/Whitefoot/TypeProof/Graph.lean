@@ -7,9 +7,9 @@ in Formed let us isolate these reports in chapter 6's ordered list. -/
 
 namespace Kernel
 namespace L3.WrittenGraph
-open Modules (Params Program ModId DeclRef Rejection Stage)
+open Modules (ModId DeclRef)
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
+variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
   {es : List Dependency} {e : Dependency} {i : Nat} {a : Argument}
 
 theorem mem_changes : (i, a) ∈ changes e ↔
@@ -56,7 +56,7 @@ private theorem routes (edges : ∀ e, e ∈ es ↔ DependencyIn pr l3 p [m] e)
 
 theorem report_complete (edges : ∀ e, e ∈ es ↔ DependencyIn pr l3 p [m] e)
     (bad : Invalid pr l3 p e i) (hm : e.scope.m = m) :
-    ∃ r, (Stage.semantic, r) ∈ faults es m ∧ ReportsChange pr l3 p e i r := by
+    ∃ r, (Modules.Stage.semantic, r) ∈ faults es m ∧ ReportsChange pr l3 p e i r := by
   subst m
   obtain ⟨he, back, a, ha, no⟩ := bad
   have hc := mem_candidates.mpr ⟨(edges e).mpr he, rfl, ha, no⟩
@@ -96,14 +96,12 @@ private theorem slotRule (slot : ConstSlot) {x : Staged} (hx : x ∈ slot.faults
     x.2.rule = "CONST-1" := by
   simp only [ConstSlot.faults, constSemantics] at hx
   split at hx
-  · rw [List.mem_singleton.mp hx]
-    rfl
+  · rw [List.mem_singleton.mp hx] <;> rfl
   split at hx
   · obtain ⟨_, _, ht⟩ := List.mem_filterMap.mp (List.mem_of_mem_take hx)
     split at ht <;> try contradiction
     split at ht <;> try contradiction
-    rw [← Option.some.inj ht]
-    rfl
+    rw [← Option.some.inj ht] <;> rfl
   split at hx
   · contradiction
   split at hx
@@ -114,7 +112,7 @@ private theorem slotRule (slot : ConstSlot) {x : Staged} (hx : x ∈ slot.faults
     rfl
   · contradiction
 
-private theorem placementRule {inv : Inventory} {qs : List LocatedQuestion} {r : Rejection}
+private theorem placementRule {inv : Inventory} {qs : List LocatedQuestion} {r : Modules.Rejection}
     (h : r ∈ placementReports inv qs) : r.rule = "TYPE-9" := by
   rw [placementReports, Option.mem_toList] at h
   obtain ⟨⟨q, site⟩, _, hx⟩ := List.exists_of_findSome?_eq_some h
@@ -139,7 +137,7 @@ private theorem from_dedup {α : Type} [BEq α] {xs : List α} {x : α}
         · exact .inr (List.mem_cons.mpr (.inl (List.mem_singleton.mp new)))
     · exact .inr (List.mem_cons_of_mem _ rest)
 
-private theorem layoutRule {inv : Inventory} {ds : List Modules.DeclView} {r : Rejection}
+private theorem layoutRule {inv : Inventory} {ds : List Modules.DeclView} {r : Modules.Rejection}
     (h : r ∈ layoutCycleFaults inv m ds) : r.rule = "TYPE-2" := by
   obtain ⟨_, _, eq⟩ := List.mem_filterMap.mp (from_dedup h)
   split at eq <;> try contradiction
@@ -174,12 +172,12 @@ theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) 
   rw [ignoreLeft, all]
   intro x hx
   rcases List.mem_append.mp hx with earlier | c2
-  · rcases List.mem_append.mp earlier with earlier | cycle
-    · rcases List.mem_append.mp earlier with per | bindings
-      · obtain ⟨row, hrow, hx⟩ := List.mem_flatMap.mp per
+  · rcases List.mem_append.mp earlier with decls | cycle
+    · rcases List.mem_append.mp decls with per | bindings
+      · obtain ⟨row, hrow, atDecl⟩ := List.mem_flatMap.mp per
         obtain ⟨pair, hp, rfl⟩ := List.mem_map.mp hrow
         obtain ⟨⟨f, d⟩, hd, rfl⟩ := List.mem_map.mp hp
-        rcases List.mem_append.mp hx with prev | t9
+        rcases List.mem_append.mp atDecl with prev | t9
         · rcases List.mem_append.mp prev with early | slots
           · change x ∈ argumentFaults (NameScope.of pr l3 p m f d) at early
             rw [(facts.2.2 f d hd).2.2] at early

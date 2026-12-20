@@ -8,7 +8,7 @@ Only the final join requires a receiving template. In particular the
 writer of a callback and the template that calls it need not coincide. -/
 
 namespace Kernel.L3.WrittenGraph
-open Modules (Params Program ModId Site DeclRef)
+open Modules (ModId Site DeclRef)
 open ArgumentTable GeneratedProof
 
 section Applications
@@ -95,12 +95,13 @@ theorem mem_edgesOf {sc : NameScope} {s : Site} {r : DeclRef} {ys : List Argumen
   have origin (a : Argument) : a ∈ atKey us s ↔ Use sc s a :=
     mem_atKey.trans (Discovery.mem_uses FullArguments.reads)
   constructor
-  · intro h
-    obtain ⟨⟨t, roots⟩, hg, ha⟩ := List.mem_flatMap.mp h
+  · intro edge
+    obtain ⟨⟨t, roots⟩, hg, ha⟩ := List.mem_flatMap.mp edge
     obtain ⟨_, rfl⟩ := mem_groups.mp hg
     obtain ⟨b, hb, eq⟩ := List.mem_filterMap.mp ha
-    obtain ⟨rfl, h⟩ := application_eq.mp eq
-    rcases h with rfl | ⟨m, n, rfl, rfl⟩
+    obtain ⟨siteEq, source⟩ := application_eq.mp eq
+    subst t
+    rcases source with rfl | ⟨m, n, rfl, rfl⟩
     · obtain ⟨a, ha, sub⟩ := (mem_order (.function r) ys).mp hb
       exact ⟨a, (origin a).mp ha, .inl sub⟩
     · obtain ⟨a, ha, sub⟩ := (mem_order (.nominal (.program m n)) ys).mp hb
@@ -115,7 +116,7 @@ theorem mem_edgesOf {sc : NameScope} {s : Site} {r : DeclRef} {ys : List Argumen
 
 end Applications
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {ms : List ModId}
+variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {ms : List ModId}
   {r dst : DeclRef} {sc : NameScope} {s : Site} {xs : List Argument}
 
 theorem mem_templates :
@@ -137,8 +138,8 @@ theorem mem_writes :
     ScopeOf pr l3 p r sc ∧ sc.m ∈ ms ∧ Written sc s dst xs := by
   constructor
   · intro h
-    obtain ⟨t, ht, he⟩ := List.mem_flatMap.mp h
-    obtain ⟨e, he, eq⟩ := List.mem_map.mp he
+    obtain ⟨t, ht, mapped⟩ := List.mem_flatMap.mp h
+    obtain ⟨e, he, eq⟩ := List.mem_map.mp mapped
     cases eq
     exact ⟨(mem_templates.mp ht).1, (mem_templates.mp ht).2, mem_edgesOf.mp he⟩
   · rintro ⟨hr, hm, hw⟩
@@ -154,10 +155,10 @@ private theorem mem_slots {w : WrittenUse} {j : Nat} {a : Argument} {ws : List W
   · rintro ⟨hw, ha⟩
     exact ⟨w, hw, j, a, ha, rfl, rfl, rfl⟩
 
-private abbrev entries (pr : Params) (l3 : L3Params) (p : Program) (ms : List ModId) :=
+private abbrev entries (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (ms : List ModId) :=
   slots (writes (templates pr l3 p ms))
 
-private def Link (pr : Params) (l3 : L3Params) (p : Program) (ms : List ModId) (x y : Slot) : Prop :=
+private def Link (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (ms : List ModId) (x y : Slot) : Prop :=
   (x, y) ∈ forwardsTo (entries pr l3 p ms)
 
 private theorem propagate {owner : NameScope} {origin : Site} {a : Argument} {x y : Slot}
@@ -231,12 +232,12 @@ private theorem mem_calls {j : Nat} :
   constructor
   · intro h
     obtain ⟨⟨d, sc⟩, ht, hc⟩ := List.mem_flatMap.mp h
-    obtain ⟨⟨t, a⟩, h, eq⟩ := List.mem_filterMap.mp hc
+    obtain ⟨⟨t, a⟩, written, eq⟩ := List.mem_filterMap.mp hc
     cases a with
     | fnParam =>
       cases eq
       exact ⟨sc, (mem_templates.mp ht).1, (mem_templates.mp ht).2,
-        (Discovery.mem_calls FullArguments.reads).mp h⟩
+        (Discovery.mem_calls FullArguments.reads).mp written⟩
     | _ => cases eq
   · rintro ⟨sc, hr, hm, hc⟩
     exact List.mem_flatMap.mpr ⟨(r, sc), mem_templates.mpr ⟨hr, hm⟩, List.mem_filterMap.mpr
