@@ -1310,6 +1310,15 @@ private def context (first : Bool) (w : TyW) : NameScope :=
   let p := constructed [.decl tag, .decl i, .decl a, .decl d]
   NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
 
+private def headerCount : Staged :=
+  (.semantic, condRej "FN-2" 1 (cat 20 50)
+    [tagId.text, "1 type and 0 const parameters", "0 type and 0 const arguments"])
+
+-- The header's projected counts cannot witness the token's ordered kinds.
+example (o : ArgumentPosition) : ¬ NominalReport [headerCount] o tagId [.ty] [] :=
+  fun h => (by decide : (nominalRejection (cat 30 33) tagId [.ty] []).2.payload ≠ headerCount.2.payload)
+    (congrArg (fun r : Staged => r.2.payload) (List.mem_singleton.mp h.reported))
+
 -- A consumes one token and contributes no expanded position. The other
 -- child is output zero in both orders, at token two or one respectively.
 private def check (first : Bool) (w : TyW) (nominal : Bool) : Bool :=
@@ -1317,6 +1326,7 @@ private def check (first : Bool) (w : TyW) (nominal : Bool) : Bool :=
   let ws := children first w
   let site := if first then cat 35 38 else cat 30 33
   let faults := if nominal then [nominalRejection site tagId [.ty] []] else []
+  let typed := if nominal then [headerCount] else []
   let output := match FullArguments.read sc none sc.d.site ws with
     | some [.int 8 false] => !nominal
     | some [.nominal id []] => nominal && id == tagId
@@ -1326,11 +1336,13 @@ private def check (first : Bool) (w : TyW) (nominal : Bool) : Bool :=
     sc.d.constRoots[0]? == some (none, tyN "Run" ws, sc.d.site) &&
     (sc.d.sitesAt 0 (if first then 2 else 1) sc.d.site).argument == site &&
     applicationFaults sc sc.d == faults &&
-    (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == faults &&
-    faults.all (moduleStaged sc.pr sc.l3 sc.p sc.m).contains
+    ((typeDecl sc (Inventory.ofProgram sc.pr sc.l3 sc.p)).1.filter (fun x => x.2.rule == "FN-2")) == typed &&
+    (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == typed ++ faults &&
+    (typed ++ faults).all (moduleStaged sc.pr sc.l3 sc.p sc.m).contains
 
 #guard [true, false].all fun first => check first (tyP "u8") false
-#guard [true, false].all fun first => check first (tyN "Tag") true
+#guard check true (tyN "Tag") true
+#guard check false (tyN "Tag") true
 
 -- A primitive has no nominal subterm to select.
 example {src : NameScope} {s id args sel} :
