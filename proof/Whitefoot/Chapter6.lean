@@ -861,10 +861,11 @@ structure ModuleChecks where
 def ModuleChecks.staged (c : ModuleChecks) : List Staged :=
   c.perDecl ++ c.bindings ++ c.layout ++ c.constants ++ c.recursion
 
-/-- `inv` is the inventory of the nominal declarations `ds`, which also
-supply TYPE-2's starts and source fields. -/
+/-- `inv` is the inventory of the nominal declarations `nominals`, which
+also supply TYPE-2's starts and source fields. -/
 def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
-    (inv : Inventory) (ds : List (ModId × FileId × DeclView)) (suppliers : List ModId) : ModuleChecks :=
+    (inv : Inventory) (nominals : List (ModId × FileId × DeclView)) (suppliers : List ModId) :
+    ModuleChecks :=
   let ds := moduleDecls p m
   let scopes := ds.map fun (f, d) => (NameScope.of pr l3 p m f d, d)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
@@ -873,7 +874,7 @@ def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
     let t9 := (placementReports inv (type9Questions sc cx)).map
       fun r => (Modules.Stage.semantic, r)
     argumentReports sc inv st.staged ++ consts ++ t9
-  let cycles := (layoutCycleFaults pr l3 p inv ds m).map fun r => (Modules.Stage.semantic, r)
+  let cycles := (layoutCycleFaults pr l3 p inv nominals m).map fun r => (Modules.Stage.semantic, r)
   let written := typedAll.flatMap fun (_, _, st, _) => st.constWrites
   let cp := constProgramOf pr l3 p inv m written
   let constSite (name : String) : Site :=
