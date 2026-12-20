@@ -489,6 +489,7 @@ import Whitefoot.TypeProof.Placement
 import Whitefoot.TypeProof.Values
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.Capabilities
+import Whitefoot.TypeProof.Layout
 import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
