@@ -74,7 +74,7 @@ private theorem raw_iff :
   · rintro ⟨⟨pt, s, q, k, a, rest⟩, ht, h⟩
     cases a with
     | zero => exact ⟨pt, s, q, k, rest, ht, member_iff.mp h⟩
-    | succ a => exact False.elim (Option.noConfusion (show none = some y from h))
+    | succ a => simp at h
   · rintro ⟨pt, s, q, k, rest, ht, h⟩
     exact ⟨(pt, s, q, k, 0, rest), ht, member_iff.mpr h⟩
 
