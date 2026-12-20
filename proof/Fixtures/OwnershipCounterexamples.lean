@@ -5602,6 +5602,48 @@ def overlappingRangeArgs (readSlot : Bool) : Lowered :=
 #guard realizedThroughout (checkRun (overlappingRangeArgs false))
 #guard rowsMissed (overlappingRangeArgs true) == ["refArgsApart"]
 
+/-! ### The captured length and a write to the first element
+
+The caller passes the same one-element range to p and its first element
+to q. The row permits a read of p's captured length [EFF-1]. Giving it
+the whole range as a read instead includes the slot q writes [EFF-5]. -/
+
+def rangeLengthArgs (whole : Bool) : Lowered :=
+  let r := at_ "xs" [.range "Array<u64>" 0 1]
+  let q := r.extend [.index "Slots<u64>" 0]
+  { prog := [{
+      locals := [("xs", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "xs" (.leaf (lit (full [u 3])))] [1],
+        nd [.call 1 [.ref r, .ref q] [q] none false] [2],
+        nd [.scopeExit [["xs"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Range<u64>", .ref), ("q", "u64", .ref)],
+      row := [rowReads "p" (if whole then [] else [.measure Layout.len]), rowWrites "q"],
+      nodes := [
+        nd [.assign (via "q") (.leaf (lit (u 9))), .scopeExit []] [1],
+        nd [retUnit] []] }],
+    facts := [(0, .le 0 1), (0, .leLen 1 (B "xs"))] }
+
+def rangeLengthEntry : Option Bool := do
+  let l := rangeLengthArgs false
+  let (m, f, _) ← stepAt l (1, 0)
+  let cb ← l.prog[1]?
+  let base := Place.binding ([], 0) "xs"
+  let slot := base.below [Layout.slots, 0]
+  let some (.range b es) := m.store.root? (.binding f.act (entryName "p")) | none
+  guard (b == base && es == [slot] && heldTargets m.store (.binding f.act (entryName "q")) == [slot])
+  guard (writeEntryPlaces m.store cb f.act == [slot])
+  return rowsApartHeld m.store cb f.act
+
+#guard judgedPremisesHold (rangeLengthArgs false)
+#eval expectEq "captured length and element write, missing premises" (premisesMissed (rangeLengthArgs false)) []
+#guard realizedThroughout (checkRun (rangeLengthArgs false))
+#guard (checkRun (rangeLengthArgs false)).exit == some 0
+#eval expectEq "whole range and element write" (rowsMissed (rangeLengthArgs true)) ["refArgsApart"]
+#eval expectEq "captured length and element write at entry" rangeLengthEntry (some true)
+#eval expectEq "captured length and element write, frames" ((checkRun (rangeLengthArgs false)).of "FrameAgrees") []
+
 /-! ## Block D's row obligations (#1010)
 
 ### A claim in place of a reference binding
