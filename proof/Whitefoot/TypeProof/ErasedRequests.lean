@@ -418,10 +418,10 @@ private theorem inferredUse (run : Run e ds) (hi : e.reaches i) (inputs : Inputs
     {s : Modules.Site} (inf : Inferred e.pr e.l3 e.p i s b) : Covered e ds b := by
   obtain ⟨j, fn, agree, seeds⟩ := seeded run hi
   cases inf with
-  | constant sc s src _ defined mem item =>
+  | constant sc s src a _ defined mem item sub =>
     intro d hd
     exact seeds { d with request := s }
-      (.inr (.inl ⟨b, .constant sc s src b (fn ▸ defined) mem item, atSite hd⟩))
+      (.inr (.inl ⟨b, .constant sc s src a b (fn ▸ defined) mem item sub, atSite hd⟩))
   | signature sc a b boundary item sub =>
     apply transport (agree sc (.inr boundary)) inputs sub
     intro b' sub' d hd
