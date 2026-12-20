@@ -197,7 +197,7 @@ InstantiationArity L3 proved instantiationArity
 ArgumentEncoding L3 proved argumentEncoding
 ExpandedArguments L3 open
 HeapProjection L3 proved heapProjection
-SummaryFixedPoint L3 open
+SummaryFixedPoint L3 proved summaryFixedPoint
 InterfaceConstantsTyped L3 open
 ConstReadback L3 proved constReadback
 ConstArgumentSources L3 proved constArgumentSources
