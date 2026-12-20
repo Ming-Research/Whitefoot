@@ -2965,6 +2965,66 @@ after #1319 merges. #1552, which carries #1320's proof of the value
 types, may use the latter for the consts of a result type written at an
 interface.
 
+**The correction.** `Inferred.constant` in `TypeProof/Dependencies.lean`
+now infers the term `substitute []` gives from the constant's written
+item, and `Discovery.constantsRead` in `TypeProof/EntryRequests.lean`
+enumerates the same terms. The merged proofs that take `Inferred` apart
+carry the substitution: `mem_inferred`, `inferredUse` in
+`TypeProof/ErasedRequests.lean`, and `good_inferred` in
+`TypeProof/Generated.lean` through `good_root_nil`, which bounds a root
+substituted at the empty vector by `layer_subst`. The guards of
+`proof/Fixtures/RootArgumentsProbe.lean` now expect the request for
+`Marker` at `.lit 4` and none at `2 + 2`. A further guard shows that the
+written item itself still elaborates to the operation, so the
+substitution is what evaluates it.
+
+**The two statements.** `ConstFrom` in `TypeProof/Sources.lean` names six
+sources of a const of a use of `sc`: a parameter, the elaboration of a
+`WrittenConst` slot of `sc`, that of a slot of an introduced interface
+substituted by the introduction's forwarding, a `ClosedConst` (a slot of a
+unit declaration with no generics), and either operand of one of these.
+The operand cases let `ConstsTraced` quantify over every `Subterm`, the
+form `LiteralArguments` reads. `literal_of_from` in
+`TypeProof/RootArguments.lean` gives each source a literal value at a
+literal vector of the header's length at which the scope asks no failed
+const question, or names a parameter beyond the vector, which the closed
+arguments and full requests of `ViewOf` exclude. For an introduced
+interface `constSubst_comp` composes the two substitutions; its scoping
+premise follows from the literal result (`scoped_of_lit`). A closed slot
+is evaluated at the empty vector, where its declaration asks no question
+(`constQuestions_nil` in `TypeProof/EntryConsts.lean`).
+
+`ConstsTraced` (#1553) asks that a const inside a nested
+`Expands.nominal` or `Expands.function` derivation be located as a slot
+of the application at the nested head token, a const of a binding entry
+as a slot of the binding's own record, which has no generics, and a
+forwarded binder as a parameter. A closed slot reaches
+`ConstSourceInputs` and `ConstHeadAgrees` only through #1318's
+generalized `ConstApplicationFacts`. The types of the constants a
+declaration reads are written types of the constants' own records.
+`BoundaryConstsQuiet` (#1554) asks that the const slots of an interface
+declaration and of its definition correspond under MOD-15's equality of
+normalized headers, up to binder renaming and alias spelling, and that
+each pair elaborates and evaluates alike.
+
+`rootArgumentsLiteral_of` takes `ConstsTraced`, `BoundaryConstsQuiet`,
+`ModuleVerdictSources` and `InventoryConditionsGiveOnce`. The last two give
+`ArgumentsPass` and the arity of a nested request through
+`requested_header`. Interface silence comes from `RootChecks` when the
+function is pending and from `BoundaryConstsQuiet` with `Entry`'s MOD-15
+premise when it is defined.
+
+**Field types for #1321.** `field_use` makes a field's written type a
+`Use` of its declaration through `expansionItems`, and
+`field_consts_from` gives each of its consts a `ConstFrom` source. An
+example in `TypeProof/RootArguments.lean` combines it with
+`literal_of_from` at a request's scope. In the fixture,
+`struct S<const n: u64> { items: Array<u8, n - 1> }` has its field type
+among the expansion items of `S`. At `[.lit 0]` the substituted capacity
+stays `.op "-" (.lit 0) (.lit 1)` and `constQuestions` is not empty; at
+`[.lit 1]` it is empty and the capacity is `.lit 0`. Substitution alone
+gives no literal; the silent questions that `WrittenEvaluation` takes do.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
