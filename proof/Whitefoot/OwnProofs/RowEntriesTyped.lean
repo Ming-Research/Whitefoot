@@ -172,7 +172,7 @@ theorem route_walk {tc : TypeCells Ty} {s : Store} (l : Path) (a : Place) (u t :
           by_cases hi : i == Layout.slots
           · simp only [el, hi, ite_true] at h
             obtain ⟨w, hw⟩ := occ
-            rw [RowKept.walk_slot el, if_pos ⟨beq_iff_eq.mp hi, get_owned_of_below (by simp) hw⟩]
+            rw [RowKept.walk_slot el, ite_eq_left ⟨beq_iff_eq.mp hi, get_owned_of_below (by simp) hw⟩]
             exact route_walk tail (a.below [i, j]) e t h ⟨w, by simpa [Place.below] using hw⟩
           · simp [el, hi] at h
 termination_by l.length
