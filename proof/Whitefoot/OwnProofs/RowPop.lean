@@ -211,6 +211,7 @@ theorem window_noProper_selected (k : d.toRowRun.TakeAccesses pre p dest s prior
   window_noProper_known k events boundary shared member survives valid (k.accesses x sa atEvent kind place)
     (RowEdit.selected_known selected)
 
+omit [DecidableEq Ty] in
 private theorem below_excluded {q a : Place} {w : RowSelection Ty}
     (targets : ∀ z ∈ w.targets, machineRel.properPrefix q z = false)
     (base : ∀ b ∈ w.held.base, q.covers b = false)
@@ -261,6 +262,7 @@ private theorem take_bindings {x : RowAccess d.toRowRun} {w : RowSelection Ty} {
     exact apart x (by intro u hu; rw [ref] at hu; cases hu)
   | binding | constant => trivial
 
+omit [DecidableEq Ty] in
 private theorem no_projection {q : Place} {w : RowSelection Ty}
     (held : w.held.targets = some w.targets)
     (targets : ∀ z ∈ w.targets, machineRel.properPrefix q z = false)
@@ -354,7 +356,8 @@ private theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior)
     change q.path ++ [Layout.len] = k.window.path ++ [Layout.len] at path
     have equalPath := List.append_cancel_right path
     change Place.mk q.root q.path = Place.mk k.window.root k.window.path
-    exact Place.mk.injEq.mpr ⟨root, equalPath⟩
+    rw [Place.mk.injEq]
+    exact ⟨root, equalPath⟩
   subst q
   exact Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp fits).1
 
@@ -414,12 +417,12 @@ theorem rowPopShares : RowPopShares := by
     obtain ⟨t, storage⟩ := shorten_storage k
     rw [← before] at storage
     have typed := (RowEdit.storage_facts storage).1
+    have sameRoot := congrArg Place.root eq
     have covers : k.window.covers x.access.place = true := by rw [eq]; exact ov_covers_below _ _
     obtain ⟨targets, base⟩ := below_excluded htargets hbase covers (by simp [eq, Place.below])
     exact finish (RowEditAccess.keeps_write (.inl kind) w _ _
       (fun z hz => RowEditClass.proper_of_covers (targets z hz)) base)
-      (take_bindings (a := k.window) events boundary member witness.1
-        (show x.access.place.root = k.window.root from congrArg Place.root eq) typed)
+      (take_bindings (a := k.window) events boundary member witness.1 sameRoot typed)
       (slots_below kind typed covers htargets hbase)
       (.inr (.inr (.inr ⟨k.window, t, kind, eq, storage, storage_excluded witness hd nd htargets hbase⟩)))
 

@@ -520,14 +520,16 @@ theorem PartFree.subset {as bs : List (StepR Ty)} (h : PartFree bs) (hs : as ⊆
 theorem PartFree.append {as bs : List (StepR Ty)} (ha : PartFree as) (hb : PartFree bs) :
     PartFree (as ++ bs) := fun t part hm => (List.mem_append.mp hm).elim (ha t part) (hb t part)
 
+def SuffixPartFree : Loc Ty → Prop
+  | .path _ => True
+  | .cover _ _ ss => PartFree ss
+
 structure PathFacts (allow : SRoot → Prop) (l : Loc Ty) : Prop where
   known : Resolved l
   root : allow l.root
   suffix : l.suffixResolved
   knownParts : PartFree l.known.steps
-  suffixParts : match l with
-    | .path _ => True
-    | .cover _ _ ss => PartFree ss
+  suffixParts : SuffixPartFree l
 
 def Paths (allow : SRoot → Prop) (xs : List (Loc Ty)) :=
   ∀ l ∈ xs, PathFacts allow l
@@ -910,7 +912,8 @@ theorem asOwn_paths {l : Loc Ty} (h : PathFacts allow l) (t : Nat × String) :
   cases l with
   | path => exact h
   | cover =>
-    exact ⟨h.known, h.root, by simp [Loc.asOwn, Loc.suffixResolved], h.knownParts, by simp [Loc.asOwn, PartFree]⟩
+    exact ⟨h.known, h.root, by simp [Loc.asOwn, Loc.suffixResolved], h.knownParts,
+      by simp [Loc.asOwn, SuffixPartFree, PartFree]⟩
 
 theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
     (h : PathFacts allow l)
@@ -936,7 +939,8 @@ theorem Paths.add {ls : List (Loc Ty)} (hl : Paths allow ls) {l : Loc Ty}
     · rw [List.mem_singleton.mp hm]
       have hp := (anchor_pre same l.known.steps).1
       exact ⟨stable_resolved h.known (known_root l).symm hp, h.root,
-        by simp [cov, Loc.suffixResolved], h.knownParts.subset hp.subset, by simp [cov, PartFree]⟩
+        by simp [cov, Loc.suffixResolved], h.knownParts.subset hp.subset,
+        by simp [cov, SuffixPartFree, PartFree]⟩
 
 theorem Paths.fold {ls rs : List (Loc Ty)} (hl : Paths allow ls) (hr : Paths allow rs) (t : Nat × String) :
     Paths allow (rs.foldl (contribute t) ls) :=
@@ -1055,7 +1059,7 @@ theorem Paths.atHeader {ls : List (Loc Ty)} (hl : Paths allow ls) (h : Nat) (g :
   exact ⟨resolved_atHeader facts.known, by rw [root_atHeader]; exact facts.root,
     by cases u <;> simp [Loc.atHeader, Loc.suffixResolved],
     by rw [known_atHeader]; exact headerSteps_partFree h g _ [] _ facts.knownParts,
-    by cases u <;> simp [Loc.atHeader, PartFree]⟩
+    by cases u <;> simp [Loc.atHeader, SuffixPartFree, PartFree]⟩
 
 /-- A loop head's conversion of the reference variables it may rebind
 (`Holder.atHeader`) keeps each variable's name and its locations' resolution
