@@ -108,7 +108,7 @@ Chapter 6 erases derived calls, types and access uses before judging each module
 - rejected: an agent proposed proving each lookup, typing operation and check independent of the added results; the architect rejected it for the owner, because avoiding a pass over the records would require maintaining those proofs through every change to the readers.
 
 ### decision lean-prelude-classes-follow-the-declarations
-L3 checks advertised prelude types against fixed declarations and Run. It admits extra classes only for constructors and built-in bounds. A fixed prelude enum must declare each extra variant.
+L3 checks advertised prelude types against fixed declarations and Run, gives advertised values no class, and admits extra classes only for constructors and built-in bounds, variants of fixed enums.
 - rejected: an agent proposed requiring evidence that the toolchain's prelude classes agree with the language declarations; the architect rejected it for the owner, because each user of the module theorem would carry that premise through to the safety proof.
 
 ### decision lean-declaration-text-preserves-identity
@@ -120,7 +120,7 @@ L3's module verdict proof supplies the scope proof with the original program's T
 - rejected: an agent proposed proving the transfer of placement reports in the scope work; the architect rejected it for the owner, because that would repeat the module selection proof.
 
 ### decision l3-scope-takes-raw-exchange-operand-types
-L3's scope proof takes the types of raw exchange operands as an open shared statement, for the argument expansion proofs to prove.
+L3's argument expansion proof supplies the scope proof with the types of raw exchange operands from the written callback paths and the module verdicts.
 - rejected: an agent proposed proving in the scope work that raw exchange arguments correspond to their expanded arguments; the architect rejected it for the owner, because that correspondence belongs to the argument expansion proofs and would add an estimated 600 to 1200 lines here.
 
 ### decision const-application-expansions-take-non-nominal-heads-as-a-statement
@@ -132,6 +132,11 @@ L3's const application proof takes expansion of the items on a non-nominal type 
 L3's successful root types have one item for the model corrections, six shared statements and their composition, and one item for each proof, using the other statements only as premises.
 - rejected: an agent proposed merging the corrections and all six proofs together; the architect rejected it for the owner, because the corrections would wait for the longest proof while other proofs could still rely on definitions with counterexamples.
 
+### decision l3-root-fields-take-traced-consts
+L3's proof that layout descendants of a concrete root stay concrete uses the shared statement `ConstsTraced` to locate the sources of const arguments in written field types.
+- rejected: an agent proposed proving the sources of field consts in the field proof itself; the architect rejected it for the owner, because it would duplicate the work on nested applications, forwarded interfaces and bindings in the proof of `ConstsTraced`.
+- rejected: an agent proposed a separate open statement for field consts; the architect rejected it for the owner, because it would state the same fact twice and the field proof would have to switch to `ConstsTraced` later.
+
 ### decision l3-literal-arguments-are-proved-in-three-parts
 L3's literal-argument proof has one item for the constant-type correction, two shared statements and the proof from them, and one item for each statement.
 - rejected: an agent proposed two items, with the nested-const coverage proof in the first; the architect rejected it for the owner, because the correction would reach main only after the longest proof while other items wrote against a definition with a counterexample.
@@ -142,9 +147,18 @@ L3's proof that evaluated root types are concrete follows a separate item that c
 - replaced: the evaluated values proof as one item with the corrections its research found was on main; the architect changed it for the owner, because the corrections would merge only with two to three thousand lines of proof and one review would cover both.
 - rejected: an agent proposed four items, the corrections with three shared statements first and then three proofs at once; the architect rejected it for the owner, because three more works add their overhead and the induction principle would have to be stated correctly before its proof.
 
+### decision written-const-evaluation-takes-named-const-values
+L3's written const evaluation is proved from a shared statement on the values CONST-2 gives named consts, which a later item proves after it merges.
+- rejected: an agent proposed the corrections and that statement as one item, then the two proofs in parallel; the architect rejected it for the owner, because a new item would redo this research and plan, while only the final composition reads the values.
+- rejected: an agent proposed proving both in one item; the architect rejected it for the owner, because two unrelated proofs of 1,500 to 2,400 lines would be reviewed together and the corrections would reach main last.
+
 ### decision lean-entry-walks-report-unfinished
 The Lean model passes fuel separately to entry walks, and both `check` and `composes` return `unfinished` without a verdict when a required walk does not finish.
 - rejected: an agent proposed well-founded walks under a structural bound from chapter 6, proved never to cut a walk after module checks pass; the architect rejected it for the owner, because chapter 6 would also state a rank bound and each of three walks would need a bound and a termination proof.
+
+### decision lean-release-search-uses-finite-owned-parts
+L3 decides release work on substituted types and guarantees termination for applied types in regular inventories, with no termination promise for unchecked recursive growth.
+- rejected: an agent proposed computing a structural bound that also ends the search on invalid declarations; the architect rejected it for the owner, because the callers need only the finite closure of owned parts and computing a bound would need a further proof.
 
 ### decision entry-walk-completion-uses-typed-interfaces
 For L3's parts and entry walks, only the sufficient-fuel proof needs operations to preserve complete, in-scope types and prelude signatures to elaborate to such types in their own scope.
@@ -155,19 +169,41 @@ L3 proves const reports even for incomplete records, traces sources under comple
 - rejected: an agent proposed requiring complete expansion, valid groups, acyclic binding paths and lookup agreement throughout the program for every guarantee; the architect rejected it for the owner, because a missing argument elsewhere would block even the lookup failure guarantee.
 
 ### decision const-application-sources-are-proved-separately
-L3 gives the instance proof one statement about symbolic const applications, composed from separate statements about expansion, source positions and receiving declarations.
+L3 gives the instance and written evaluation proofs one statement about open and closed const applications, composed from statements about expansion, source positions and receiving declarations.
 - rejected: an agent proposed adding these facts to the binding and application proof; the architect rejected it for the owner, because that proof would also have to establish lookup agreement and the kind of each receiving parameter.
 - rejected: an agent proposed proving the declaration facts together with the instance checks; the architect rejected it for the owner, because those proofs can proceed in parallel through one shared statement.
 - rejected: an agent proposed delivering the model corrections and all three proofs together; the architect rejected it for the owner, because other proofs would wait for the corrections and one review would cover all the proofs.
+- replaced: a statement about symbolic const applications only was on main; the architect changed it for the owner, because the written evaluation of closed arguments needs the same facts at their applications, which the proofs read without closedness.
+- rejected: an agent proposed a separate statement for closed arguments; the architect rejected it for the owner, because a new item would prove the same three facts again for another kind of argument.
 
 ### decision lean-unresolved-constructors-keep-their-children
 L3 reads a complete constant construction whose head or arguments fail as an unevaluable value with its field names and children.
 - rejected: an agent proposed recording failed constructions and their dependencies separately; the architect rejected it for the owner, because the module check would have to join those records and prove that they correspond to every nested occurrence.
 
+### decision l3-layout-cycles-are-proved-in-four-parts
+L3 piece 16 combines the corrected traversal, termination and composition in one item and gives field retention, search and reporting separate proofs against shared statements.
+- rejected: an agent proposed merging the four parts together; the architect rejected it for the owner, because every consumer of the corrected model would wait for the longest proof and the three proofs can proceed independently.
+
+### decision l3-layout-search-accounts-for-excluded-fields
+For a reachable layout cycle L3 requires a report or, only outside `Regular`, an excluded reachable field with a potentially growing argument and a dependency path back to its owner.
+- rejected: an agent proposed requiring completeness only for well-formed source records with valid generic recursion; the architect rejected it for the owner, because a missed cycle on incomplete records would need no explanation and every consumer would first have to establish source formation.
+
+### decision l3-layout-reports-keep-the-whole-cycle
+L3 checks the draft's full ordered layout cycle even when its length grows exponentially, leaving structural limits on expansion and the cost proof to the work on generics.
+- rejected: an agent proposed waiting for structural limits before correcting the layout model; the architect rejected it for the owner, because that would delay the fixes for missed cycles and wrong sites and the proofs will still apply to programs within those limits.
+
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks in nine parts and MOD-9.
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.
 - rejected: an agent proposed one item for all instance checks; the architect rejected it for the owner, because the corrections and shared statements would wait for the last proof, and one review would have to cover all nine parts.
+
+### decision l3-module-checks-share-a-restricted-input
+L3's candidate module checks share an input that limits record reads to the module and reachable interfaces, with a separate obligation to recover the original program's reports on success.
+- rejected: an agent proposed passing the whole program to each check and proving its independence from other modules' bodies separately; the architect rejected it for the owner, because every new or changed read would need that proof even for malformed inputs.
+
+### decision l3-piece-15-has-eight-parts
+L3 piece 15 has eight parts, one for the shared input and statements, six for parallel proofs and a final part for composing them and switching from the active whole-program judgments.
+- rejected: an agent proposed merging all corrections and proofs together; the architect rejected it for the owner, because every correction would wait for the longest proof while other work relied on judgments with known counterexamples.
 
 ### decision l3-piece-2-is-proved-in-four-parts
 Part L3's piece 2 covers the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`, in four parts.
@@ -210,7 +246,8 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 - rejected: an agent proposed proving all 21 statements of part L4 in one item; the owner rejected it, because one long item uses none of the parallel work the three accounts allow.
 
 ### decision l4-block-d-is-proved-in-thirty-two-parts
-Part L4's block D has thirty-two parts, one of them ownership after a row, each reading merged lemmas directly and parallel results only as premises.
+L4's block D has thirty-two parts using merged lemmas directly and parallel results only as premises, with 4c's shared state checks followed by independent selection and occupancy proofs.
+- rejected: an agent proposed proving selection and occupancy in one item after the shared corrections and instances; the architect rejected it for the owner, because each proof would wait for the other at delivery, though parallel proofs cost an interface and a check of their composition.
 - replaced: part 4, the facts a row establishes, as one item was on main; the architect changed it for the owner, because the corrections would reach main only with all nine proofs, while other parts prove against definitions with counterexamples, and three of its proofs can be written at once.
 - rejected: an agent proposed part 4's corrections with its three fits as one item and its six other proofs as another; the architect rejected it for the owner, because those six proofs would be written one after another and the longest would set the time.
 - replaced: part 6c, the shape at the row's end, as one item was on main; the architect changed it for the owner, because its corrections reach the parts that read `RowAccess.Keeps` first, and the proofs of the shape, of live roots and of occupancy at a binding are written at once.
@@ -231,10 +268,19 @@ Part L4's block D has thirty-two parts, one of them ownership after a row, each 
 - rejected: an agent proposed proving block D in one item; the owner rejected it, because it is the slowest way, and the corrections the other blocks wait for would reach main only with all of its proofs.
 - rejected: an agent proposed part 5c3's three corrections as one item and its proof as another; the architect rejected it for the owner, because parts 5c2, 5c4 and 5c5 had not begun, so the corrections reaching main early would spare no part any rework.
 
-### decision l4-exit-proofs-have-four-parts
-Part L4's exit proofs have four parts, the shared definitions followed by parallel proofs of the history facts, the scope exit and the pending step, joined through their statements.
+### decision l4-exit-proofs-have-eight-parts
+L4's eight exit parts cover definitions, history, pending work, the scope exit interfaces and parallel proofs of holding, state origins, other stacks and the full exit step.
+- replaced: the scope exit as one of four parts was on main; the architect changed it for the owner, because the atomic correction would wait for all four proofs across strands, which can proceed and be reviewed independently at the cost of three shared statements.
 - rejected: an agent proposed one proof item after the corrections, with no separate interface for the history facts; the architect rejected it for the owner, because the three proofs could not proceed in parallel.
 - rejected: an agent proposed one item for the definitions and all three proofs; the architect rejected it for the owner, because this delays the shared corrections and leaves no parallel work.
+
+### decision l4-atomic-backedges-reach-labelled-heads
+In an L4 body with an atomic begin or end, every backedge from a node labelled by the forward pass reaches a labelled head whose input equals the source's output.
+- rejected: an agent proposed propagating atomic labels over all edges to a fixed point; the architect rejected it for the owner, because keeping more irregular graphs would require another propagation procedure, a termination proof and changes to the proofs that use the labels.
+
+### decision l4-exit-history-bounds-reference-roots
+Part L4's exit history admits constants, shared state and bindings on the same strand up to the current activation, with a strict bound for entry copies and prepared arguments.
+- rejected: an agent proposed also relating every valid state reference to an unfinished atomic statement; the architect rejected it for the owner, because this would add tracking through calls and widen the interface of the parallel exit proofs.
 
 ### decision l4-block-f-is-proved-in-four-parts
 L4 block F's four parts use merged lemmas and take parallel results as premises, the last split into shared fixes, waiting (stack order, rows, creation) and aliasing (cell law, one call, induction).
@@ -352,6 +398,11 @@ The proof that one child replays on its starter's stack has six parts: the share
 ### decision ordered-replay-proof-has-seven-parts
 The ordered replay at a nested join has seven parts: the counterexample to the old comparison, six statements and their composition, then proofs of launch, paths, inputs, objects, segments, storage.
 - rejected: an agent proposed proving the whole ordered replay with the correction in one item; the architect rejected it for the owner, because the correction would reach main only with every proof, and a stalled part would hold up the others.
+
+### decision object-comparison-at-a-nested-join-has-five-parts
+The objects at a nested join have five parts: the replay's handed-on relation with the statements and composition, then proofs of lifetime facts, inputs at a cut, frozen values and private words.
+- rejected: an agent proposed three parts, the correction with the lifetime facts, the inputs with the frozen values, and the words; the architect rejected it for the owner, because the correction would wait for the lifetime proofs and the inputs and frozen values could not be written at once.
+- rejected: an agent proposed doing the correction and all four proofs in one item, in order; the architect rejected it for the owner, because the correction would reach main only with every proof, and a stalled proof of the words would hold up the rest.
 
 ### decision member-transfers-keep-the-launch
 The ordinary and join statements keep the member's launch through steps and nested joins, and the prefix family assigns each child the launch its starter saved.
@@ -495,6 +546,10 @@ Part L4's self-tail call captures each reference argument and hands it to its pa
 ### decision l4-atomic-entry-requires-a-binding-record
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
 - rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
+
+### decision l4-shared-state-evidence-is-a-realization-premise
+L4 takes agreement with the creation at begin and state fit at guard evaluation and row exit as premises, allowing a consumed update destination only until its result arrives.
+- rejected: an agent proposed proving preservation through creation, calls, moves, edits and handback before the binding proofs; the architect rejected it for the owner, because those proofs can proceed with explicit premises that each instance checks while the general derivation remains separate.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
 Part L4's program form requires a type for each covered field a consuming arm or destructuring sets aside and for each old value an assignment displaces after evaluating its right side.

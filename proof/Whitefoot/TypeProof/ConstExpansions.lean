@@ -1,161 +1,56 @@
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.ArgumentWitnesses
 import Whitefoot.TypeProof.ApplicationItems
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.ModuleVerdicts
 import Whitefoot.TypeProof.ConstSources
+import Whitefoot.TypeProof.Names
+import Whitefoot.TypeProof.RootFields
 
 /-! # Complete expansion of const applications (L3, piece 14.4.2, #1383)
 
 `constApplicationExpansions_of` derives `ConstApplicationExpansions` from
-the expansion of the written items (`ArgumentExpansionExists`), the name
-resolution before it (`ModuleResolutionSources`) and the items written on a
-head whose expansion reads none of them (`ParameterHeadExpansions`).
+the expansion of the written items (`ArgumentExpansionExists`) and of the
+items written on a head whose expansion reads none of them
+(`ParameterHeadExpansions`). The name resolution the argument checks
+need is `moduleResolutionSources_of_inventory`.
 
-Each const root is a written item, a binding's interface application, an
-initializer's construction, a call's explicit or construction list, or a
-binding entry. A head inside an item is found again in the derivation of
-the item's expansion. The source shape gives every item complete boundaries. -/
+Each const root is a written type, a binding's interface application, an
+initializer's construction, a call's explicit or construction list, a
+destructuring, a binding entry or a literal suffix. A head inside a root
+is found again in the derivation of the root's expansion. The source
+shape gives every item complete boundaries. -/
 
 namespace Kernel
 namespace L3
 
 open Modules (Program Params ModId FileId DeclView Site TyW WTok)
+open ArgumentExpansion.Prefix (children)
 
-/-! ## Item boundaries -/
+/-! ## Item boundaries
 
-/-- The number of items a token takes after it, as `takeItems` reads it. -/
-def itemWidth : WTok → Nat
-  | .name _ k => k
-  | .fnArg _ k a => a + k
-  | .run => 1
-  | _ => 0
+`SourceRecord.arguments n ts` counts `n` complete items in `ts`, and
+`SourceRecord.shape` requires it of every list of written arguments.
+`ArgumentExpansion.Prefix` splits and replays such a stream. -/
 
 theorem takeItems_zero (f : Nat) (ts : TyW) : takeItems f 0 ts = some ([], ts) := by
   cases f <;> simp only [takeItems]
 
-theorem takeItems_cons {f n : Nat} {tok : WTok} {rest : TyW} {ws : List TyW} {r : TyW} :
-    takeItems (f + 1) (n + 1) (tok :: rest) = some (ws, r) ↔
-      ∃ subs r1 more, takeItems f (itemWidth tok) rest = some (subs, r1) ∧
-        takeItems f n r1 = some (more, r) ∧ ws = (tok :: subs.flatten) :: more := by
-  have unfolded : takeItems (f + 1) (n + 1) (tok :: rest) =
-      match takeItems f (itemWidth tok) rest with
-      | none => none
-      | some (subs, r1) =>
-        match takeItems f n r1 with
-        | none => none
-        | some (more, r2) => some ((tok :: subs.flatten) :: more, r2) := by
-    cases tok <;> rfl
-  rw [unfolded]
-  constructor
-  · intro h
-    split at h
-    · cases h
-    · rename_i subs r1 inner
-      split at h
-      · cases h
-      · rename_i more r2 sibling
-        cases h
-        exact ⟨subs, r1, more, inner, sibling, rfl⟩
-  · rintro ⟨subs, r1, more, inner, sibling, rfl⟩
-    simp only [inner, sibling]
-
-/-! ## Complete items in the source shape
-
-`SourceRecord.arguments n ts` counts `n` complete items in `ts`, and
-`SourceRecord.shape` requires it of every list of written arguments. -/
-
-open SourceRecord in
-/-- The condition `arguments` puts on a single token. -/
-def tokenOk : WTok → Bool
-  | .prim kw => (primTy kw).isSome
-  | .name q _ => typePath q
-  | .fnArg q _ _ => callablePath q
-  | .const c => constArgument c
-  | .run => false
-
-theorem arguments_zero {ts : TyW} : SourceRecord.arguments 0 ts = true ↔ ts = [] := by
-  cases ts <;> simp [SourceRecord.arguments]
-
-theorem arguments_nil {n : Nat} : SourceRecord.arguments n [] = true ↔ n = 0 := by
-  cases n <;> simp [SourceRecord.arguments]
-
-theorem arguments_cons (n : Nat) (tok : WTok) (ts : TyW) :
-    SourceRecord.arguments (n + 1) (tok :: ts) =
-      (tokenOk tok && SourceRecord.arguments (n + itemWidth tok) ts) := by
-  cases tok <;> simp [SourceRecord.arguments, tokenOk, itemWidth]
-
-theorem arguments_append {a b : Nat} {x y : TyW} (hx : SourceRecord.arguments a x = true)
-    (hy : SourceRecord.arguments b y = true) : SourceRecord.arguments (a + b) (x ++ y) = true := by
-  induction x generalizing a with
-  | nil =>
-    obtain rfl := arguments_nil.mp hx
-    simpa using hy
-  | cons t x ih =>
-    cases a with
-    | zero => cases (arguments_zero.mp hx)
-    | succ a =>
-      rw [arguments_cons, Bool.and_eq_true] at hx
-      rw [show a + 1 + b = (a + b) + 1 by omega, List.cons_append, arguments_cons, Bool.and_eq_true]
-      refine ⟨hx.1, ?_⟩
-      have more := ih hx.2
-      rwa [show a + itemWidth t + b = a + b + itemWidth t by omega] at more
-
-/-- A stream of `n + m` complete items reads `n` of them, each complete, and
-leaves `m`. -/
-theorem arguments_take {f : Nat} : ∀ {n m : Nat} {ts : TyW}, ts.length < f →
-    SourceRecord.arguments (n + m) ts = true →
-    ∃ ws r, takeItems f n ts = some (ws, r) ∧ SourceRecord.arguments m r = true ∧
-      SourceRecord.arguments n ws.flatten = true ∧ ∀ w ∈ ws, SourceRecord.arguments 1 w = true := by
-  induction f with
-  | zero => intro n m ts lt; omega
-  | succ f ih =>
-    intro n m ts lt h
-    cases n with
-    | zero =>
-      refine ⟨[], ts, takeItems_zero _ _, by simpa using h, by simp [SourceRecord.arguments], ?_⟩
-      intro w hw
-      cases hw
-    | succ n =>
-      cases ts with
-      | nil =>
-        rw [arguments_nil] at h
-        omega
-      | cons tok rest =>
-        rw [show n + 1 + m = (n + m) + 1 by omega, arguments_cons, Bool.and_eq_true] at h
-        obtain ⟨ok, inner⟩ := h
-        have lt' : rest.length < f := by simp at lt; omega
-        rw [show n + m + itemWidth tok = itemWidth tok + (n + m) by omega] at inner
-        obtain ⟨subs, r1, take1, args1, own1, items1⟩ := ih lt' inner
-        have shorter : r1.length ≤ rest.length := by
-          have whole := Selection.partition_items take1
-          rw [← whole, List.length_append]
-          omega
-        obtain ⟨more, r, take2, args2, own2, items2⟩ := ih (by omega) args1
-        refine ⟨(tok :: subs.flatten) :: more, r,
-          takeItems_cons.mpr ⟨subs, r1, more, take1, take2, rfl⟩, args2, ?_, ?_⟩
-        · rw [List.flatten_cons, List.cons_append, arguments_cons, Bool.and_eq_true]
-          refine ⟨ok, ?_⟩
-          have joined := arguments_append own1 own2
-          rwa [show itemWidth tok + n = n + itemWidth tok by omega] at joined
-        · intro w hw
-          rcases List.mem_cons.mp hw with rfl | later
-          · rw [arguments_cons, Bool.and_eq_true]
-            exact ⟨ok, by simpa using own1⟩
-          · exact items2 w later
+theorem children_fn (q : Modules.Path) (k : Nat) : children (.fnArg q k) = k := Nat.zero_add k
 
 /-- A complete item reads its own children to the end. -/
 theorem own_items {tok : WTok} {r : TyW} (h : SourceRecord.arguments 1 (tok :: r) = true) :
-    ∃ its, takeItems (r.length + 1) (itemWidth tok) r = some (its, []) ∧
+    ∃ its, takeItems (r.length + 1) (children tok) r = some (its, []) ∧
       ∀ v ∈ its, SourceRecord.arguments 1 v = true := by
-  rw [arguments_cons, Bool.and_eq_true] at h
-  have counted : SourceRecord.arguments (itemWidth tok + 0) r = true := by simpa using h.2
-  obtain ⟨ws, r', take, done, _, each⟩ := arguments_take (Nat.lt_succ_self r.length) counted
-  obtain rfl := arguments_zero.mp done
-  exact ⟨ws, take, each⟩
+  rw [ArgumentExpansion.Prefix.head tok r 0, Bool.and_eq_true] at h
+  obtain ⟨its, rest, take, _, _, done, each⟩ :=
+    ArgumentExpansion.Prefix.split (m := 0) (n := children tok) h.2 (Nat.lt_succ_self r.length)
+  have empty : rest = [] := by simpa [SourceRecord.arguments] using done
+  rw [empty] at take
+  exact ⟨its, take, each⟩
 
 /-! ## Heads inside an expansion -/
 
@@ -176,40 +71,6 @@ theorem itemName_arity {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {x : S
   all_goals
     obtain rfl := List.mem_singleton.mp mem
     cases hit
-
-theorem introductionOf_names {sc : NameScope} {r : Modules.DeclRef} {items : List TyW}
-    {p : Nat × Modules.Generic} (h : introductionOf sc r items = some p) :
-    ∀ w ∈ items, ∃ x, itemName w = some x := by
-  obtain ⟨gi, g⟩ := p
-  have eq : g.binders.map some = items.map itemName := by
-    unfold introductionOf at h
-    simpa using List.find?_some h
-  intro w hw
-  have seen : itemName w ∈ g.binders.map some := eq.symm ▸ List.mem_map_of_mem hw
-  obtain ⟨b, _, named⟩ := List.mem_map.mp seen
-  exact ⟨b, named.symm⟩
-
-/-- A formal's qualifier names an introduction by its binders. -/
-theorem formal_qualifier {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
-    {qualifier : List TyW} {j : Nat} (h : fnArgTarget sc q pt site qualifier = .ok (.formal j)) :
-    ∀ w ∈ qualifier, ∃ x, itemName w = some x := by
-  intro w hw
-  have nonempty : qualifier.isEmpty = false := by
-    cases e : qualifier with
-    | nil => rw [e] at hw; cases hw
-    | cons _ _ => rfl
-  unfold fnArgTarget at h
-  cases hg : fnArgGroup sc q pt site with
-  | none => simp [hg, nonempty] at h
-  | some target =>
-    cases target with
-    | binding r b => simp [hg, nonempty] at h
-    | iface r i =>
-      cases hi : fnArgIntroduction sc r qualifier with
-      | none => simp [hg, hi] at h
-      | some p =>
-        simp only [fnArgIntroduction, nonempty, Bool.false_eq_true, ↓reduceIte] at hi
-        exact introductionOf_names hi w hw
 
 /-- Only ask for the children of an atom in the selected token stream.
 The prefix and suffix put that atom back at its original root and offset. -/
@@ -320,9 +181,11 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
           simp only [List.length_cons] at short
           omega
         | fnArg q0 k0 a0 => exact absurd read (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _)
-        | run => simp [arguments_cons, tokenOk] at cw
-        | prim kw => simp [itemWidth, takeItems_zero] at take
-        | const c => simp [itemWidth, takeItems_zero] at take
+        | run =>
+          rw [ArgumentExpansion.Prefix.head _ _ 0] at cw
+          simp at cw
+        | prim kw => simp [children, takeItems_zero] at take
+        | const c => simp [children, takeItems_zero] at take
     | nominal sc pt s q0 n0 rest0 items0 d ts cs args _ take0 _ e0 ih0 =>
       intro heads complete short pre tok k rest h hit
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at heads h short
@@ -360,7 +223,8 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
           rw [List.append_nil] at flat
           have mem : tok ∈ qualifier.flatten := by rw [flat, hr]; simp
           obtain ⟨w, hw, hmem⟩ := List.mem_flatten.mp mem
-          obtain ⟨x, hx⟩ := formal_qualifier found w hw
+          obtain ⟨x, hx⟩ :=
+            (ArgumentExpansion.qualified found (by rintro rfl; cases hw)).2 w hw
           exact (itemName_arity hx hit hmem).elim
     | function sc pt s q0 n0 rest0 items0 target r args _ _ _ take0 e0 ih0 =>
       intro heads complete short pre tok k rest h hit
@@ -376,7 +240,7 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
         have cw := complete _ (List.mem_singleton_self _)
         obtain ⟨its, take, each⟩ := own_items cw
         have take' : takeItems (rest0.length + 1) n0 rest0 = some (its, []) := by
-          simpa [itemWidth] using take
+          simpa [children] using take
         have same : its = items0 := (Prod.mk.inj (Option.some.inj (take'.symm.trans take0))).1
         subst same
         have flat := Selection.partition_items take0
@@ -412,7 +276,7 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
           rw [List.append_nil] at flat
           have mem : tok ∈ items0.flatten := by rw [flat, hr]; simp
           obtain ⟨w, hw, hmem⟩ := List.mem_flatten.mp mem
-          obtain ⟨x, hx⟩ := introductionOf_names found w hw
+          obtain ⟨x, hx⟩ := ArgumentExpansion.introduction_names found w hw
           exact (itemName_arity hx hit hmem).elim
 
 /-! ## Interface heads outside a binding's root
@@ -495,207 +359,41 @@ theorem no_interface_head {sc : NameScope} (clean : argumentFaults sc = [])
   rw [no_introduction groups noneHere] at intro
   cases intro
 
-/-- TYPE-5 reports every failed lookup of a type name but the inaccessible
-qualified path, which MOD-5 judges. -/
-theorem type_miss_reported {q : Modules.Path} {pt : Point} {s : Site} {miss : Miss}
-    (h : miss ≠ .qualified) : ∃ r, missRejection (typeNameUse q pt s) miss = some r := by
-  cases miss <;> first | exact absurd rfl h | simp (config := { decide := true }) [missRejection, typeNameUse]
-
-/-- At the head of a type, a failed lookup is the elaboration's failure. -/
-theorem elabTy_miss {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Path} {k : Nat}
-    {rest : TyW} {miss : Miss} (h : lookup sc (typeNameUse q pt site) = .error miss) :
-    elabTy sc pt site (.name q k :: rest) = .error (missRejection (typeNameUse q pt site) miss) := by
-  have e : elabArgs sc pt site false 1 (.name q k :: rest) =
-      .error (missRejection (typeNameUse q pt site) miss) := by
-    simp only [elabArgs, elabItems, Bool.false_eq_true, ↓reduceIte, h] <;> rfl
-  simp only [elabTy, e]
-
 section RootNames
 
 variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {f : FileId}
-  {d : DeclView} {pt : Point} {s : Site} {q : Modules.Path} {x : Modules.LocalName}
-
-private theorem record_of_decl (hd : (f, d) ∈ moduleDecls p m) :
-    f ∈ p.recordsOf m ∧ d ∈ (p.view f).decls := by
-  obtain ⟨_, hf, row⟩ := List.mem_flatMap.mp hd
-  obtain ⟨_, ha, eq⟩ := List.mem_map.mp row
-  cases eq
-  exact ⟨hf, ha⟩
-
-/-- MOD-4 compares an alias with the locals of its own record, including
-the type binders an interface introduction adds. -/
-private theorem alias_shadow (aliases : Modules.mod4 pr p m = [])
-    (hd : (f, d) ∈ moduleDecls p m) (hx : x ∈ d.localDecls)
-    (sort : x.sort = .typeParam) (domain : x.domain = some .typeName)
-    {a : Modules.AliasView} (ha : a ∈ (p.view f).aliases) (name : a.name = x.name)
-    {t : Modules.Target} (target : Modules.aliasTarget p m f a = .target t)
-    (dom : t.domains.contains .typeName = true) : False := by
-  obtain ⟨hf, hdv⟩ := record_of_decl hd
-  rw [← PartTypes.indexed_snd (p.view f).aliases] at ha
-  obtain ⟨⟨i, a'⟩, hi, eq⟩ := List.mem_map.mp ha
-  dsimp only at eq
-  subst a
-  unfold Modules.mod4 at aliases
-  have row := List.flatMap_eq_nil_iff.mp aliases f hf
-  have one := List.filterMap_eq_nil_iff.mp row (i, a') hi
-  simp only [target] at one
-  have coll := Option.map_eq_none_iff.mp one
-  have hloc : (x.name, Modules.Domain.typeName) ∈ (p.view f).locals := by
-    unfold Modules.RecordView.locals
-    refine List.mem_flatMap.mpr ⟨d, hdv, List.mem_filterMap.mpr ⟨x, hx, ?_⟩⟩
-    rw [domain, sort]
-    rfl
-  have any : ((p.view f).locals.any fun (n, k) => n == a'.name && t.domains.contains k) = true :=
-    List.any_eq_true.mpr ⟨_, hloc, by simp [name, dom]⟩
-  unfold Modules.aliasCollision at coll
-  simp only [any, ↓reduceIte] at coll
-  split at coll
-  · cases coll
-  split at coll
-  · cases coll
-  split at coll <;> cases coll
-
-/-- TYPE-6 condition 5 is reached for every accepted type parameter. -/
-private theorem no_shadow {stmts : List Modules.StmtW} {inv : List DeclView}
-    {all : List LocalDecl} {k : Nat} {l : LocalDecl}
-    (h : localCondition pr l3 stmts inv all k l = none) (sort : l.sort = .typeParam) :
-    shadowed stmts (all.eraseIdx k) inv false l = [] := by
-  unfold localCondition at h
-  dsimp only at h
-  rw [sort] at h
-  simp only [show (DeclSort.typeParam == DeclSort.result) = false from rfl,
-    Bool.false_eq_true, ↓reduceIte] at h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  split at h
-  · cases h
-  assumption
-
-/-- The inventory holds the visible group. The local check reads the
-declaration record itself, even for the definition of a declared function. -/
-private theorem decl_shadow (inventory : type6Inventory pr l3 p m = [])
-    (hd : (f, d) ∈ moduleDecls p m) (hx : x ∈ d.localDecls) (sort : x.sort = .typeParam)
-    {a : DeclView} (hv : a ∈ Modules.visibleDecls p m f) (name : a.name = x.name)
-    {c : DeclClass} (hc : c ∈ kindClasses a.kind) (group : c ∈ [DeclClass.interface, .binding]) :
-    False := by
-  have inv : a ∈ (Modules.inventory p m).map (·.2) := by
-    unfold Modules.visibleDecls at hv
-    split at hv
-    · rename_i hint
-      refine List.mem_map.mpr ⟨(f, a), ?_, rfl⟩
-      unfold Modules.inventory
-      refine List.mem_filter.mpr ⟨List.mem_flatMap.mpr
-        ⟨f, (record_of_decl hd).1, List.mem_map.mpr ⟨a, hv, rfl⟩⟩, ?_⟩
-      simp only [Bool.and_eq_true] at hint
-      simp [hint.1]
-    · exact hv
-  have faults : recordLocalFaults pr l3 ((Modules.inventory p m).map (·.2)) d = [] := by
-    unfold type6Inventory at inventory
-    dsimp only at inventory
-    exact List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp inventory).2 (f, d) hd
-  have hl : x.decl ∈ localsOf d := List.mem_map.mpr ⟨x, hx, rfl⟩
-  rw [← PartTypes.indexed_snd (localsOf d)] at hl
-  obtain ⟨⟨k, l⟩, hk, eq⟩ := List.mem_map.mp hl
-  dsimp only at eq
-  subst l
-  unfold recordLocalFaults at faults
-  dsimp only at faults
-  have clean := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp faults).2 (k, x.decl) hk
-  dsimp only at clean
-  have lsort : x.decl.sort = .typeParam := by
-    cases hp : x.pos <;> simp [Modules.LocalName.decl, hp, sort, localSort]
-  have lname : x.decl.name = x.name := by cases hp : x.pos <;> simp [Modules.LocalName.decl, hp]
-  have lcls : x.decl.cls = .genericType := by
-    cases hp : x.pos <;> simp [Modules.LocalName.decl, hp, sort, localClass]
-  have live := no_shadow clean lsort
-  have bad : (c, a.name) ∈ shadowed d.stmts ((localsOf d).eraseIdx k)
-      ((Modules.inventory p m).map (·.2)) false x.decl := by
-    unfold shadowed
-    refine List.mem_append_right _ (List.mem_flatMap.mpr
-      ⟨a, List.mem_filter.mpr ⟨inv, by simp [name, lname]⟩, ?_⟩)
-    refine List.mem_map.mpr ⟨c, List.mem_filter.mpr ⟨hc, ?_⟩, rfl⟩
-    rw [lcls]
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at group
-    rcases group with rfl | rfl <;> rfl
-  rw [live] at bad
-  cases bad
+  {d : DeclView} {s : Site} {q : Modules.Path}
 
 /-- The two roles cannot both succeed. A nonlocal type and a group would
 have to come from one target. A local type parameter would shadow the
 group's alias (MOD-4) or its module declaration (TYPE-6). -/
-theorem type_not_group (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
-    (hd : (f, d) ∈ moduleDecls p m) {v : Found}
-    (get : lookup (NameScope.of pr l3 p m f d) (typeNameUse q pt s) = .ok v) :
-    groupTarget (NameScope.of pr l3 p m f d) pt s q = none := by
+theorem type_not_group (checks : ModuleReports pr l3 p m) (hd : (f, d) ∈ moduleDecls p m)
+    {v : Found} (get : lookup (NameScope.of pr l3 p m f d) (typeNameUse q none s) = .ok v) :
+    groupTarget (NameScope.of pr l3 p m f d) none s q = none := by
   cases v with
   | target => exact PartTypes.ordinary_target get
-  | «local» l =>
-    obtain ⟨mem, allowed, spelling⟩ := Resolution.local_class get rfl
-    change l ∈ localsOf d at mem
-    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
-    have sort : y.sort = .typeParam := by
-      have c : localClass y.sort ∈ [DeclClass.genericType, .nominalType] := by
-        cases hp : y.pos <;> simpa [Modules.LocalName.decl, hp, typeNameUse] using allowed
-      cases h : y.sort <;> simp [h, localClass] at c <;> rfl
-    have single : q.single? = some y.name := by
-      cases hp : y.pos <;> simpa [Modules.LocalName.decl, hp, typeNameUse] using spelling
-    unfold groupTarget
-    split
-    · rename_i r a c found
-      obtain ⟨res, hc, adm⟩ := PartTypes.target_source rfl found
-      have resolved : Modules.resolveName pr p m f .typeName y.name = some (.decl r a) := by
-        simpa [PartTypes.resolved, groupUse, single, NameScope.of] using res
-      exfalso
-      unfold Modules.resolveName at resolved
-      split at resolved
-      · rename_i al hfind
-        split at resolved
-        · rename_i t ht
-          split at resolved
-          · rename_i hdom
-            cases resolved
-            have valid := src.genericParams (sc := NameScope.of pr l3 p m f d) hd
-            have domain := (ModuleFields.local_binder_facts valid hy sort).1
-            exact alias_shadow checks.aliases hd hy sort domain (List.mem_of_find?_eq_some hfind)
-              (by simpa using List.find?_some hfind) ht hdom
-          · cases resolved
-        · cases resolved
-      · split at resolved
-        · rename_i a' hfind
-          cases resolved
-          have pred := List.find?_some hfind
-          simp only [Bool.and_eq_true, beq_iff_eq] at pred
-          exact decl_shadow checks.inventory hd hy sort (List.mem_of_find?_eq_some hfind)
-            pred.1 (c := c) hc adm
-        · split at resolved <;> cases resolved
-    · rfl
+  | «local» l => exact RootFields.no_group checks hd get
 
 /-- TYPE-5 reports an interface or binding at the head of a written type.
 The path's actual root and position supply MOD-5 coverage even when the
 group lookup succeeds. -/
 theorem group_head_reported (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
     (hd : (f, d) ∈ moduleDecls p m) {root k : Nat} {rest : TyW}
-    (hw : d.constRoots[root]? = some (pt, .name q k :: rest, s)) (typeRoot : d.isTypeRoot root = true)
-    {g : GroupTarget} (grp : groupTarget (NameScope.of pr l3 p m f d) pt s q = some g) :
-    ∃ r, elabTy (NameScope.of pr l3 p m f d) pt s (.name q k :: rest) = .error (some r) := by
-  obtain ⟨hf, mem⟩ := record_of_decl hd
+    (hw : d.constRoots[root]? = some (none, .name q k :: rest, s)) (typeRoot : d.isTypeRoot root = true)
+    {g : GroupTarget} (grp : groupTarget (NameScope.of pr l3 p m f d) none s q = some g) :
+    ∃ r, elabTy (NameScope.of pr l3 p m f d) none s (.name q k :: rest) = .error (some r) := by
+  obtain ⟨hf, mem⟩ := RootFields.record_of hd
   have access := Resolution.root_type_names checks hf (src.shape f d mem) (src.paths f d mem)
     hw (j := 0) rfl (.inr typeRoot)
-  cases get : lookup (NameScope.of pr l3 p m f d) (typeNameUse q pt s) with
+  cases get : lookup (NameScope.of pr l3 p m f d) (typeNameUse q none s) with
   | ok v =>
-    rw [type_not_group src checks hd get] at grp
+    rw [type_not_group checks hd get] at grp
     cases grp
   | error miss =>
     rw [get] at access
-    obtain ⟨r, hr⟩ := type_miss_reported (q := q) (pt := pt) (s := s) (miss := miss)
-      (fun e => access (congrArg Except.error e))
-    exact ⟨r, (elabTy_miss get).trans (by rw [hr])⟩
+    cases hr : missRejection (typeNameUse q none s) miss with
+    | none => exact (access (by rw [RootFields.miss_qualified hr])).elim
+    | some r => exact ⟨r, (RootFields.head_miss get).trans (by rw [hr])⟩
 
 end RootNames
 
@@ -764,175 +462,22 @@ theorem header_not_interface {pr : Params} {l3 : L3Params} {p : Modules.Program}
   have noReport : ∀ bad, elabTy (NameScope.of pr l3 p m f d) none s (.name q k :: rest) ≠
       .error (some bad) := by
     rcases mem with header | formal
-    · rcases header_checked (src.shape f d (record_of_decl hd).2) elabs header with empty | ok
+    · rcases header_checked (src.shape f d (RootFields.record_of hd).2) elabs header with empty | ok
       · exact (no_interface_head clean.arguments (.inl empty) hw other grp).elim
       · exact ok
     · exact elabs.2.2.2 (s, .name q k :: rest) formal
   obtain ⟨bad, err⟩ := group_head_reported src checks hd hw typeRoot grp
   exact noReport bad err
 
-/-! ## Bare construction heads
-
-A member call has a nominal qualifier and may name an introduction.
-A bare construction reads the constructor domain. Only a single name
-can also name a constructor supplied separately by the prelude. -/
-
-section Constructions
-
-variable {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path}
-  {r : Modules.DeclRef} {d : DeclView}
-
-def ExtraConstructor (l3 : L3Params) (q : Modules.Path) : Prop :=
-  ∃ n c, q.single? = some n ∧ (n, c) ∈ l3.prelExtra ∧ c.domain = .constructor ∧
-    c.hasVariantOwner n = true
-
-private theorem interface_target (grp : groupTarget sc pt s q = some (.iface r d)) :
-    PartTypes.resolved sc q = some (.decl r d) ∧ d.kind = .interface := by
-  unfold groupTarget at grp
-  split at grp
-  · rename_i ref a c found
-    split at grp
-    · cases grp
-    split at grp
-    · rename_i kind
-      have iface : a.kind = .interface := by
-        cases k : a.kind <;> rw [k] at kind <;> first | rfl | cases kind
-      cases grp
-      exact ⟨(PartTypes.target_source rfl found).1, iface⟩
-    · cases grp
-  · cases grp
-
-private theorem qualified_construction {u : NameUse} (dom : u.domain = .constructor)
-    (adm : u.admits = [.structCtor, .enumVariant]) (hs : u.path.single? = none)
-    (res : Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName u.path = some (.decl r d))
-    (kind : d.kind = .interface) (access : lookup sc u ≠ .error .qualified) :
-    lookup sc u = .error (.absent []) := by
-  have fail : lookup sc u = .error (qualifiedMiss sc u) := by
-    simp only [lookup, hs, dom, NameDomain.moduleDomains, List.filterMap_cons,
-      List.filterMap_nil, res, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      targetClasses, kind, kindClasses, adm]
-    rfl
-  have either : qualifiedMiss sc u = .qualified ∨ qualifiedMiss sc u = .absent [] := by
-    unfold qualifiedMiss
-    split
-    · exact .inl rfl
-    have one : u.domain.qualifiedDomains u.admits = [.typeName] := by rw [dom, adm]; rfl
-    rw [one]
-    simp only [List.filterMap_cons, List.filterMap_nil, res, dom]
-    cases h : (Modules.mod5Path sc.p sc.m sc.f .typeName u.path default).isSome
-    · right
-      simp [targetClasses, kind, kindClasses, DeclClass.domain, List.mergeSort]
-    · exact .inl rfl
-  rcases either with h | h
-  · rw [h] at fail
-    exact (access fail).elim
-  · rw [fail, h]
-
-private theorem single_construction {n : String} (hs : q.single? = some n)
-    (res : Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n = some (.decl r d))
-    (kind : d.kind = .interface) (locals : sc.locals = localsOf sc.d)
-    (only : ¬ ExtraConstructor sc.l3 q) :
-    lookup sc (typeCalleeUse q pt none s) = .error (.absent []) := by
-  have extra : (sc.l3.prelExtra.filter fun x => x.1 == n && x.2.domain == .constructor &&
-      x.2.hasVariantOwner x.1) = [] := by
-    apply List.filter_eq_nil_iff.mpr
-    intro x hx
-    have no : ¬(x.1 = n ∧ x.2.domain = .constructor ∧ x.2.hasVariantOwner x.1 = true) := by
-      rintro ⟨eq, cls, owner⟩
-      exact only ⟨x.1, x.2, by rw [eq, hs], hx, cls, owner⟩
-    simpa [and_assoc] using no
-  have fromModule : moduleCandidates sc .constructor n = [] := by
-    simp only [moduleCandidates, NameDomain.moduleDomains, List.filterMap_cons,
-      List.filterMap_nil, res, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      targetClasses, kind, kindClasses, extra]
-    rfl
-  have localFree (test : LocalDecl → Bool) :
-      (sc.locals.filter fun l => l.name == n && l.cls.domain == .constructor && test l) = [] := by
-    apply List.filter_eq_nil_iff.mpr
-    intro l hl
-    rw [locals] at hl
-    obtain ⟨x, _, rfl⟩ := List.mem_map.mp hl
-    cases hp : x.pos <;> cases k : x.sort <;>
-      simp [Modules.LocalName.decl, hp, k, localClass, DeclClass.domain]
-  have mine : (sc.locals.filter fun l => l.name == n && l.cls.domain == .constructor) = [] := by
-    simpa using localFree (fun _ => true)
-  simp only [lookup, typeCalleeUse, hs, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-    NameScope.candidates, localFree, fromModule, mine]
-  simp [List.mergeSort]
-
-/-- TYPE-6 condition 8 at a bare construction whose nominal name is an
-interface. Retain the alternative of an independent prelude constructor
-for a single spelling. Neither case adds a premise to argument expansion. -/
-theorem interface_construction {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
-    {f : FileId} {owner : DeclView} (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
-    (hd : (f, owner) ∈ moduleDecls p m) {i : Nat} {c : Modules.CallW}
-    (hc : (i, c) ∈ owner.writtenCalls) (written : c.bare.isEmpty = false)
-    (bare : c.member = none)
-    (grp : groupTarget (NameScope.of pr l3 p m f owner) (some i) c.site c.callee = some (.iface r d)) :
-    ExtraConstructor l3 c.callee ∨
-      ∀ cx : TCtx, cx.sc = NameScope.of pr l3 p m f owner → ∀ st : TState,
-        let bad := type6Rej 8 c.site
-          [c.callee.text, "construction type name", "struct constructor", "enum variant"]
-        ((resolveCallee cx (some i) c).run st).2.staged = st.staged ++ [(.resolution, bad)] ∧
-          (Modules.Stage.resolution, bad) ∈ ((callTy cx (some i) c).run st).2.staged := by
-  by_cases extra : ExtraConstructor l3 c.callee
-  · exact .inl extra
-  right
-  obtain ⟨hf, mem⟩ := record_of_decl hd
-  have fmt := src.shape f owner mem
-  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at fmt
-  have call := List.all_eq_true.mp fmt.2.2.2.2.2.2.2.2.1 (i, c) hc
-  have path : SourceRecord.typePath c.callee = true := by
-    simp only [written, Bool.false_eq_true, Bool.and_eq_true, and_assoc] at call
-    exact call.1
-  have access := Resolution.constructor_access checks hf (src.paths f owner mem) hc path
-  obtain ⟨res, kind⟩ := interface_target grp
-  have miss : lookup (NameScope.of pr l3 p m f owner) (typeCalleeUse c.callee (some i) none c.site)
-      = .error (.absent []) := by
-    cases hs : c.callee.single? with
-    | none =>
-      simp only [PartTypes.resolved, hs] at res
-      exact qualified_construction rfl rfl hs res kind access
-    | some name =>
-      simp only [PartTypes.resolved, hs] at res
-      exact single_construction hs res kind rfl extra
-  intro cx eq st
-  apply TypingState.constructionMiss (miss := .absent []) (Bool.and_eq_true_iff.mp path).2
-  · rw [eq, bare, typeCallee, miss]
-  · rw [bare]
-    rfl
-
-end Constructions
-
-end L3
-
-/-- A type-name head that elaborates to a type parameter, or to the unit
-`namedTy` gives a target that names no type, closes by `Expands.atom`
-without reading the items written on it (`Declarations.lean`, `namedTy`).
-Only FN-2 at that head (`typeApplicationFault`) refuses items that do not
-expand, and it reads chapter 6's own expansion (`expandArgs`). The guard is
-exactly what the atom supplies; a `Run` head has no `typePart` and is left
-out. `ArgumentExpansionExists`'s proof also proves this statement. -/
-def ParameterHeadExpansions : Prop :=
-  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
-    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
-      let sc := NameScope.of pr l3 p m f d
-      ∀ root head pt s q items, L3.ConstApplication sc root head pt s .typeName q items →
-        (∃ t a, elabTy sc pt s (.name q items.length :: items.flatten) = .ok t ∧
-          (∀ id ts cs, t ≠ .named id ts cs) ∧ L3.typePart a = some t) →
-        ∃ xs, L3.Expands sc pt s items xs
-
-namespace L3
-open Modules (Params ModId FileId DeclView Site TyW WTok)
-
 /-- Use the original inventory, the argument checks of that program and
 the shape of its own files to recover the written expansions. -/
 theorem ModulesPass.expansionWitnesses {pr : Params} {l3 : L3Params} {sel p u}
     (pass : ModulesPass pr l3 sel p u) (expand : ArgumentExpansionExists)
-    (resolution : ModuleResolutionSources) {m : ModId} (hm : m ∈ p.unitModules)
+    {m : ModId} (hm : m ∈ p.unitModules)
     {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
     ExpansionWitnesses (NameScope.of pr l3 p m f d) := by
-  have checks := argumentsPass_of_sources moduleReportSources resolution pass
+  have checks := argumentsPass_of_sources moduleReportSources
+    (moduleResolutionSources_of_inventory inventoryConditionsGiveOnce) pass
   exact expand pr l3 p m hm (checks m hm).1 f d hd checks pass.source.shape
 
 /-- Reattach the trailing tokens when exhibiting the actual application.
@@ -996,7 +541,7 @@ For later tokens only the first token of the original stream is skipped. -/
 theorem RootItems.of_list {tok : WTok} (exp : Expands sc pt s ws xs)
     (heads : HeadItems sc pt s (tok :: w))
     (each : ∀ v ∈ ws, SourceRecord.arguments 1 v = true)
-    (read : takeItems (w.length + 1) (itemWidth tok) w = some (ws, [])) :
+    (read : takeItems (w.length + 1) (children tok) w = some (ws, [])) :
     RootItems sc pt s (tok :: w) := by
   intro pre t k rest eq hit
   cases pre with
@@ -1005,9 +550,9 @@ theorem RootItems.of_list {tok : WTok} (exp : Expands sc pt s ws xs)
     obtain ⟨ht, hr⟩ := eq
     subst t
     subst rest
-    have width : itemWidth tok = k := by
+    have width : children tok = k := by
       rcases hit with h | ⟨_, q, eq⟩
-      · cases h <;> simp [itemWidth]
+      · cases h <;> simp [children]
       · rw [eq]; rfl
     rw [width] at read
     exact ⟨ws, [], xs, read, exp⟩
@@ -1022,7 +567,7 @@ theorem RootItems.of_list {tok : WTok} (exp : Expands sc pt s ws xs)
 /-- Source shape leaves a destructuring head with zero arguments. The
 same case handles a literal suffix consisting of a single type name. -/
 theorem RootItems.leaf {tok : WTok} (heads : HeadItems sc pt s [tok])
-    (width : itemWidth tok = 0) : RootItems sc pt s [tok] :=
+    (width : children tok = 0) : RootItems sc pt s [tok] :=
   .of_list (.nil _ _ _) heads (by simp) (by simp [width, takeItems_zero])
 
 theorem RootItems.literal {text : String} (heads : HeadItems sc pt s w)
@@ -1054,8 +599,237 @@ theorem ConstApplication.expand_of_roots {root head : Nat} {dom : Modules.Domain
     · exact .inr ⟨List.length_eq_zero_iff.mp zero, q, rfl⟩
     · exact .inl (.typeName q (by intro r i; simp [hg]))
 
+/-- A written type row. Its witness expands the referent list, which is
+the row itself except for a run or the prelude `Run`. The outer type name
+of the row itself is no interface. -/
+theorem RootItems.of_written (exp : Expands sc pt s (referentItems sc pt s w) xs)
+    (heads : HeadItems sc pt s w) (shape : ArgumentExpansion.TypeRowShape w)
+    (outer : ∀ q n ts, w = .name q n :: ts → ∀ r i, groupTarget sc pt s q ≠ some (.iface r i)) :
+    RootItems sc pt s w := by
+  rcases shape with complete | ⟨ts, rfl, complete⟩
+  · by_cases same : referentItems sc pt s w = [w]
+    · rw [same] at exp
+      exact .of_item exp heads complete outer
+    cases w with
+    | nil => simp [SourceRecord.arguments] at complete
+    | cons tok rest =>
+      cases tok
+      case name q k =>
+        rw [referentItems] at same
+        split at same
+        · rename_i dom cls get
+          split at same
+          · rename_i items take
+            have eq : referentItems sc pt s (.name q k :: rest) = items := by
+              simp [referentItems, get, take]
+            rw [eq] at exp
+            obtain ⟨its, own, each⟩ := own_items complete
+            obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj (own.symm.trans take))
+            exact .of_list exp heads each own
+          · exact (same rfl).elim
+        · exact (same rfl).elim
+      case run =>
+        rw [ArgumentExpansion.Prefix.head _ _ 0] at complete
+        simp at complete
+      all_goals exact (same rfl).elim
+  · have each : ∀ v ∈ [ts], SourceRecord.arguments 1 v = true := by simpa using complete
+    have read : takeItems (ts.length + 1) (children .run) ts = some ([ts], []) := by
+      simpa [children] using ArgumentExpansion.Prefix.whole each
+    have exp' : Expands sc pt s [ts] xs := exp
+    exact .of_list exp' heads each read
+
 end
 
+/-! ## Each root of a declaration -/
+
+section Roots
+
+variable {pr : Params} {l3 : L3Params} {sel : Modules.Select} {p : Program}
+  {u : Modules.BoundUnit} {m : ModId} {f : FileId} {d : DeclView}
+
+/-- Every header type is written outside the statements. -/
+theorem headerTypes_point {row : ConstRoot} (mem : row ∈ ArgumentExpansion.headerTypes d) :
+    row.1 = none := by
+  simp only [ArgumentExpansion.headerTypes, List.mem_append, List.mem_map] at mem
+  rcases mem with (((⟨_, _, rfl⟩ | ⟨⟨_, _, _⟩, _, rfl⟩) | ⟨_, _, rfl⟩) | ct)
+  · rfl
+  · rfl
+  · rfl
+  · split at ct
+    · cases ct
+    · rw [List.mem_singleton.mp ct]
+
+private theorem outside {i : Nat} (h : i ≠ 0 ∨ d.bindsTo = none) :
+    ¬(i = 0 ∧ d.bindsTo.isSome = true) := by
+  rintro ⟨rfl, b⟩
+  rcases h with h | h
+  · exact h rfl
+  · simp [h] at b
+
+/-- A binding entry is one complete item in its declaring record. -/
+theorem entry_complete (shaped : SourceRecord.shape d = true) {e : Modules.BindEntry}
+    (he : e ∈ d.entries) : SourceRecord.arguments 1 (entryItem e) = true := by
+  have fmt := shaped
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at fmt
+  obtain ⟨_, _, _, _, _, _, _, entries, _⟩ := fmt
+  have ok := List.all_eq_true.mp entries e he
+  simp only [Bool.and_eq_true] at ok
+  have full := ArgumentExpansion.Prefix.complete (List.all_eq_true.mp ok.2)
+  rw [List.length_append] at full
+  unfold entryItem
+  rw [ArgumentExpansion.Prefix.head _ _ 0]
+  simp only [ok.1.2, children, Nat.zero_add, full, Bool.true_and]
+
+/-- At each const root of a declaration that passes the module checks, the
+expansion of the root gives the items at each of its application heads. -/
+theorem root_items (expand : ArgumentExpansionExists) (heads : ParameterHeadExpansions)
+    (pass : ModulesPass pr l3 sel p u) (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
+    {root : Nat} {pt : Point} {w : TyW} {s : Site} (hw : d.constRoots[root]? = some (pt, w, s)) :
+    RootItems (NameScope.of pr l3 p m f d) pt s w := by
+  have wit := pass.expansionWitnesses expand hm hd
+  have hs := headItems_of_root heads pass hm hd hw
+  have shaped : SourceRecord.shape d = true := pass.source.shape f d (RootFields.record_of hd).2
+  have checks : ModuleReports pr l3 p m := (moduleReportSources pr l3 sel p u pass m hm).2
+  have mem := List.mem_of_getElem? hw
+  simp only [DeclView.constRoots, List.mem_append] at mem
+  rcases mem with ((header | app) | generic) | suffix
+  · rw [ArgumentExpansion.header_eq, List.mem_append] at header
+    rcases header with binding | ordinary
+    · -- The interface application a binding declares, at root zero.
+      obtain ⟨⟨q, xs⟩, hx, eq⟩ := List.mem_map.mp binding
+      have bind : d.bindsTo = some (q, xs) := by simpa using hx
+      simp only [appRoot, Prod.mk.injEq] at eq
+      obtain ⟨rfl, rfl, rfl⟩ := eq
+      have role : ArgumentExpansion.Actuals d none d.site xs := .binding (.inl ⟨rfl, q, bind⟩)
+      have each := role.complete shaped
+      obtain ⟨ys, exp⟩ := wit.binding_at_root bind
+      exact .of_list exp hs each (ArgumentExpansion.Prefix.whole each)
+    · -- Parameter, result, signature, field and const declaration types.
+      have point := headerTypes_point ordinary
+      dsimp only at point
+      subst point
+      obtain ⟨written, rowShape⟩ := ArgumentExpansion.header_row shaped ordinary
+      obtain ⟨i, hi, typeRoot, other⟩ := ArgumentExpansion.header_at ordinary
+      obtain ⟨xs, exp, -, -⟩ := wit.written none s w (.inl written)
+      refine .of_written exp hs rowShape ?_
+      intro q n ts eq
+      subst eq
+      exact header_not_interface pass.source checks hd hi typeRoot (outside other)
+        (.inl (by rw [ArgumentExpansion.header_eq]; exact List.mem_append_right _ ordinary))
+  · simp only [DeclView.applicationRoots, List.mem_append] at app
+    rcases app with (((init | call) | destr) | entry)
+    · -- An initializer's construction.
+      obtain ⟨c, hc, eq⟩ := List.mem_map.mp init
+      simp only [appRoot, Prod.mk.injEq] at eq
+      obtain ⟨rfl, rfl, rfl⟩ := eq
+      have each := (ArgumentExpansion.Actuals.initializer c hc).complete shaped
+      obtain ⟨_, xs, _, exp⟩ := wit.initializer c hc
+      exact .of_list exp hs each (ArgumentExpansion.Prefix.whole each)
+    · -- The explicit and the construction list of a written call.
+      obtain ⟨⟨i, c⟩, hc, inside⟩ := List.mem_flatMap.mp call
+      try dsimp only at inside
+      obtain ⟨⟨xs, targs⟩, ⟨ys, bare⟩⟩ := wit.call i c hc
+      rcases List.mem_append.mp inside with explicit | construction
+      · split at explicit <;> try contradiction
+        have eq := List.mem_singleton.mp explicit
+        simp only [appRoot, Prod.mk.injEq] at eq
+        obtain ⟨rfl, rfl, rfl⟩ := eq
+        have each := (ArgumentExpansion.Actuals.call i c hc (.inr rfl)).complete shaped
+        refine .of_list targs hs each ?_
+        rw [children_fn]
+        exact ArgumentExpansion.Prefix.whole each
+      · split at construction <;> try contradiction
+        have eq := List.mem_singleton.mp construction
+        simp only [appRoot, Prod.mk.injEq] at eq
+        obtain ⟨rfl, rfl, rfl⟩ := eq
+        have each := (ArgumentExpansion.Actuals.call i c hc (.inl rfl)).complete shaped
+        exact .of_list bare hs each (ArgumentExpansion.Prefix.whole each)
+    · -- A destructuring head, which the source shape gives no arguments.
+      obtain ⟨⟨i, st⟩, hi, hr⟩ := List.mem_flatMap.mp destr
+      have fmt := shaped
+      simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at fmt
+      obtain ⟨_, _, _, _, _, _, _, _, _, stmts⟩ := fmt
+      have ok := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stmts st (List.of_mem_zip hi).2)).2
+      try dsimp only at hr
+      split at hr <;> try contradiction
+      rename_i q args _ _ _ _ eq
+      have e := List.mem_singleton.mp hr
+      simp only [appRoot, Prod.mk.injEq] at e
+      obtain ⟨rfl, rfl, rfl⟩ := e
+      simp only [eq, Bool.and_eq_true, List.isEmpty_iff] at ok
+      obtain rfl := ok.2
+      simp only [List.length_nil, List.flatten_nil] at hs ⊢
+      exact .leaf hs rfl
+    · -- A binding entry, a written function item with its qualifier.
+      obtain ⟨e, he, eq⟩ := List.mem_map.mp entry
+      simp only [Prod.mk.injEq] at eq
+      obtain ⟨rfl, rfl, rfl⟩ := eq
+      obtain ⟨xs, exp, -, -⟩ := wit.written none e.site (entryItem e) (.inr ⟨rfl, e, he, rfl, rfl⟩)
+      have exp' : Expands (NameScope.of pr l3 p m f d) none e.site [entryItem e] xs := exp
+      refine .of_item exp' hs (entry_complete shaped he) ?_
+      intro q n ts eq
+      simp [entryItem] at eq
+  · -- A const formal's type.
+    obtain ⟨g, hg, eq⟩ := List.mem_map.mp generic
+    simp only [Prod.mk.injEq] at eq
+    obtain ⟨rfl, rfl, rfl⟩ := eq
+    obtain ⟨i, hi, typeRoot, other⟩ := ArgumentExpansion.generic_at (d := d)
+      (row := (none, g.ty, d.site)) (List.mem_map.mpr ⟨g, hg, rfl⟩)
+    have written : ((none : Point), g.ty, d.site) ∈ expansionItems d := by
+      apply ArgumentExpansion.type_written
+      simp only [DeclView.writtenTypes, List.mem_append]
+      exact .inl (.inl (.inl (.inl (.inr (List.mem_map.mpr ⟨g, hg, rfl⟩)))))
+    obtain ⟨hmem, kind⟩ := List.mem_filter.mp hg
+    have fmt := shaped
+    simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at fmt
+    have full := ArgumentExpansion.argument_of_type
+      (Resolution.generic_const_ok (SourceRecord.generic_ok fmt.1 hmem) (eq_of_beq kind))
+    obtain ⟨xs, exp, -, -⟩ := wit.written none d.site g.ty (.inl written)
+    refine .of_written exp hs (.inl full) ?_
+    intro q n ts eq
+    rw [eq] at hi
+    exact header_not_interface pass.source checks hd hi typeRoot (outside other)
+      (.inr (by rw [← eq]; exact List.mem_append_left _ (List.mem_map.mpr ⟨g, hg, rfl⟩)))
+  · -- A literal suffix.
+    obtain ⟨⟨i, st⟩, hi, hr⟩ := List.mem_flatMap.mp suffix
+    obtain ⟨atom, ha, eq⟩ := List.mem_filterMap.mp hr
+    have fmt := shaped
+    simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at fmt
+    obtain ⟨_, _, _, _, _, _, _, _, _, stmts⟩ := fmt
+    have ok := List.all_eq_true.mp
+      (Bool.and_eq_true_iff.mp (List.all_eq_true.mp stmts st (List.of_mem_zip hi).2)).1 atom ha
+    cases atom <;> try contradiction
+    dsimp only at eq
+    split at eq <;> cases eq
+    change SourceRecord.literal _ _ = true at ok
+    exact .literal hs ok
+
+end Roots
+
 end L3
+
+open L3
+
+/-- Every const application of a program that passes the module checks
+has a complete expansion of its list. -/
+theorem constApplicationExpansions_of (expand : ArgumentExpansionExists)
+    (heads : ParameterHeadExpansions) : ConstApplicationExpansions := by
+  intro pr l3 sel p u pass m hm f d hd
+  dsimp only
+  intro slot a _ _ pt s dom q items app
+  exact app.expand_of_roots fun ts hw => root_items expand heads pass hm hd hw
+
+/-- The full reader returns that expansion, the only one the list has. -/
+theorem constApplication_read (expand : ArgumentExpansionExists) (heads : ParameterHeadExpansions) :
+    AtConstApplications fun sc _ pt s _ _ items =>
+      ∃ xs, FullArguments.read sc pt s items = some xs ∧ Expands sc pt s items xs ∧
+        ∀ ys, Expands sc pt s items ys → ys = xs := by
+  intro pr l3 sel p u pass m hm f d hd
+  dsimp only
+  intro slot a hel origin pt s dom q items app
+  obtain ⟨xs, exp⟩ := constApplicationExpansions_of expand heads pr l3 sel p u pass m hm f d hd
+    slot a hel origin pt s dom q items app
+  exact ⟨xs, (FullArguments.reads.exactly _ _ _ _ _).mpr exp, exp,
+    fun ys other => expands_functional other exp⟩
 
 end Kernel

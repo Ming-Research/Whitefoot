@@ -85,9 +85,9 @@ def constS : ItemView :=
 
 /-! ## TYPE-2 condition 4: layout cycles
 
-TYPE-2 (lines 715 and 727): a nominal type is never among its own proper
+TYPE-2 condition 4: a nominal type is never among its own proper
 owned parts other than below a part whose Layout ceiling cell is a pair;
-the table (lines 856, 859, 867) gives `Box<T>` the pair (8, 8), an enum `tag
+the TYPE-12 table gives `Box<T>` the pair (8, 8), an enum `tag
 then payloads` and `Array<T, N>` `elements repeated`. -/
 
 def withMain (ds : List ItemView) : Program := constructed (ds ++ [mainWith []])
@@ -96,6 +96,23 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
   .decl { kind := .struct, name, site := cat a (a + 5),
           fields := (Modules.indexed fields).map fun (i, (n, t)) =>
             { name := n, ty := t, site := cat (a + 6 + 3 * i) (a + 8 + 3 * i) } }
+
+-- TYPE-2 condition 4. P enters B → A → B. Its earlier field names B
+-- but lies outside the cycle. Starting at B repeats that report, while
+-- starting at A gives a different payload at the same site.
+#eval show IO Unit from do
+  let p := withMain [structOf "P" [("entry", tyN "B")] 10,
+                     structOf "A" [("b", tyN "B")] 30,
+                     structOf "B" [("a", tyN "A")] 50]
+  let faults := (moduleStaged fixtureParams l3Fixture p bundleModule).filter (·.2.rule == "TYPE-2")
+  let a := (DeclId.program bundleModule "A").text
+  let b := (DeclId.program bundleModule "B").text
+  let expected := fun names => condRej "TYPE-2" 4 (cat 36 38) names
+  let [(.semantic, x), (.semantic, y)] := faults
+    | throw (IO.userError s!"expected two distinct TYPE-2 reports, got {repr faults}")
+  unless x.repair.isSome && y.repair.isSome &&
+      { x with repair := none } == expected [b, a] && { y with repair := none } == expected [a, b] do
+    throw (IO.userError s!"expected B,A then A,B at A.b with repairs, got {repr faults}")
 
 -- A cycle through `Box`, whose cell is a pair, is no layout cycle.
 #guard accepted (withMain [structOf "S" [("next", tyN "Box" [tyN "S"])] 10])
@@ -108,10 +125,34 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
 #guard rejectsBy (withMain [structOf "S" [("next", tyN "Option" [tyN "S"])] 10]) "TYPE-2"
 #guard rejectsBy (withMain [structOf "S" [("items", tyN "Array" [tyN "S", cTerm (.num 2)])] 10]) "TYPE-2"
 -- Two structs that hold each other: reported at the first field in source
--- order on the cycle, `A.b` [TYPE-2 condition 4, line 727].
+-- order on the cycle, `A.b` [TYPE-2 condition 4].
 #guard match runProbe (withMain [structOf "A" [("x", tyP "u8"), ("b", tyN "B")] 10,
                                  structOf "B" [("a", tyN "A")] 30]) with
   | .reject r => r.rule == "TYPE-2" && r.site == cat 19 21
+  | _ => false
+
+-- TYPE-2 condition 4 applies at each instance. Reset<T> reaches the
+-- self-cycle of Reset<u8> unless the field's layout stops at Box.
+private def resetProgram (boxed : Bool) : Program :=
+  let inner := tyN "Reset" [tyP "u8"]
+  withMain [.decl { kind := .struct, name := "Reset", generic := true,
+                    header := { generics := [{ name := "T" }] }, site := cat 10 20,
+                    fields := [{ name := "next", ty := if boxed then tyN "Box" [inner] else inner,
+                                 site := cat 21 40 }] }]
+
+#guard accepted (resetProgram true)
+#guard match runProbe (resetProgram false) with
+  | .reject r => r.repair.isSome &&
+      { r with repair := none } == condRej "TYPE-2" 4 (cat 21 40) [(DeclId.program bundleModule "Reset").text]
+  | _ => false
+
+-- TYPE-6 permits the same name in two variants. Only Node.next is
+-- on the TYPE-2 cycle, even though Leaf.next also names E.
+#guard match runProbe (withMain
+  [.decl { kind := .enum, name := "E", variants := ["Leaf", "Node"], site := cat 10 15,
+           fields := [{ name := "next", ty := tyN "Box" [tyN "E"], variant := some "Leaf", site := cat 16 26 },
+                      { name := "next", ty := tyN "E", variant := some "Node", site := cat 30 36 }] }]) with
+  | .reject r => r.rule == "TYPE-2" && r.site == cat 30 36
   | _ => false
 
 /-! ## TYPE-6: domains, competition, redeclaration and visibility -/
@@ -265,6 +306,32 @@ is rejected at the call or type that supplies it. -/
 -- A const argument built from the caller's const parameter on a cycle.
 #guard rejectsBy (constructed [unitGeneric "f" [{ name := "n", kind := "const", ty := tyP "u64" }] 100
     [callStmt "f" [cOp (.name "n") "+" (.num 1)] 102], mainWith []]) "FN-6"
+-- FN-6 requires the cycle and changed argument. The only route back
+-- from B to A passes through C. Box stops TYPE-2 at C.a but leaves the
+-- written dependency on A intact. A literal capacity closes the argument.
+private def threeNominals (capacity : CTerm) : Program :=
+  withMain
+    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 30,
+             header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
+             fields := [{ name := "b", site := cat 31 52,
+                          ty := tyN "B" [tyN "Array" [tyP "u8", cTerm capacity]] }] },
+     .decl { kind := .struct, name := "B", generic := true, site := cat 60 74,
+             header := { generics := [{ name := "T" }] },
+             fields := [{ name := "c", ty := tyN "C", site := cat 75 81 }] },
+     structOf "C" [("a", tyN "Box" [tyN "A" [cTerm (.num 2)]])] 90]
+
+#guard accepted (threeNominals (.num 2))
+#eval show IO Unit from do
+  let verdict := runProbe (threeNominals (.name "n"))
+  let .reject r := verdict
+    | throw (IO.userError s!"expected FN-6 at A.b, got {repr verdict}")
+  unless r.rule == "FN-6" && r.site == cat 31 52 && r.repair.isSome do
+    throw (IO.userError s!"expected FN-6 with a repair at A.b, got {repr r}")
+  let names := ["A", "B", "C", "A"].map fun n => (DeclRef.decl bundleModule n).text
+  let arg := Ty.prelude "Array" [Ty.u8] [.param 0]
+  unless r.payload == names ++ [arg.text] do
+    throw (IO.userError s!"expected the cycle A → B → C → A and the changed argument, got {repr r.payload}")
+
 -- The specification's own example: `struct P<T> { item: T; rest:
 -- Option<Box<P<Option<T>>>>; }` is rejected, and with `P<T>` it is admitted
 -- [FN-6 lines 1192-1196].
@@ -276,6 +343,51 @@ def nested (inner : TyW) : Program :=
                         { name := "rest", ty := tyN "Option" [tyN "Box" [tyN "P" [inner]]], site := cat 21 40 }] }]
 #guard rejectsBy (nested (tyN "Option" [tyN "T"])) "FN-6"
 #guard accepted (nested (tyN "T"))
+
+-- FN-6 and TYPE-2. The edge A → B supplies A<n> as a type argument.
+-- It contains the caller's const parameter even though it has no type
+-- parameters. Replacing the inner n by 2 makes that argument closed.
+private def constLayout (inner : TyW) : Program :=
+  let n : Generic := { name := "n", kind := "const", ty := tyP "u64" }
+  let arg := cTerm (.name "n")
+  withMain
+    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 34,
+             header := { generics := [n] },
+             fields := [{ name := "b", ty := tyN "B" [arg, tyN "A" [inner]], site := cat 35 48 }] },
+     .decl { kind := .struct, name := "B", generic := true, site := cat 50 77,
+             header := { generics := [n, { name := "T" }] },
+             fields := [{ name := "a", ty := tyN "A" [arg], site := cat 78 86 }] }]
+
+-- The reference walk returns in two steps. The guarded walk records
+-- the excluded field, leaving the semantic rejection to FN-6.
+#guard
+  let p := constLayout (cTerm (.name "n"))
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  let a := Ty.named (.program bundleModule "A") [] [.param 0]
+  let b := Ty.named (.program bundleModule "B") [a] [.param 0]
+  layoutCycles inv a 2 [] a == [[(b, some "b"), (a, some "a")]] &&
+    L3.LayoutSearch.search inv .belowRoot a ==
+      .blocked ⟨a, 0, ⟨b, .ty a, [.program bundleModule "B"]⟩⟩
+
+#eval show IO Unit from do
+  let verdict := runProbe (constLayout (cTerm (.name "n")))
+  let .reject r := verdict
+    | throw (IO.userError s!"expected FN-6 on B<n, A<n>>, got {repr verdict}")
+  unless r.rule == "FN-6" && r.site == cat 35 48 && r.repair.isSome do
+    throw (IO.userError s!"expected FN-6 with a repair at A.b, got {repr r}")
+  let names := ["A", "B", "A"].map fun n => (DeclRef.decl bundleModule n).text
+  let arg := Ty.named (.program bundleModule "A") [] [.param 0]
+  unless r.payload == names ++ [arg.text] do
+    throw (IO.userError s!"expected the cycle A → B → A and the changed argument, got {repr r.payload}")
+
+#guard match runProbe (constLayout (cTerm (.num 2))) with
+  | .reject r => r.rule == "TYPE-2" && r.site == cat 35 48 && r.repair.isSome
+  | _ => false
+
+#guard
+  let arg := fun c => EdgeArg.ty (Ty.option (Ty.prelude "Array" [Ty.u8] [c]))
+  !((arg (.op "+" (.param 0) (.lit 1))).admitted 0) &&
+    (arg (.op "+" (.lit 2) (.lit 1))).admitted 0
 
 /-! ## TYPE-8: forms with no place
 
@@ -503,6 +615,158 @@ def valueNested (f : String) : Program :=
 
 #guard accepted (valueNested "t16")
 #guard rejectsBy (valueNested "t8") "TYPE-5"
+
+/-! ## Where a body's binder starts
+
+A local binding is visible after the complete statement that declares it,
+and a value initializer's statement includes its block; an arm's field
+binder is visible in its arm's body after the complete binder list
+[TYPE-6 lines 1009-1010]. A nested declaration shadows only a competing
+declaration live where it is declared [TYPE-6 line 1023]. -/
+
+/-- The lookup of the value name `n` in `main` at statement `j`. -/
+def valueLookup (p : Program) (n : String) (j : Nat) : Option (Except Miss Found) :=
+  p.unitModules.head?.bind fun m => ((p.view constructedFile).decls.find? (·.name == "main")).map fun d =>
+    Kernel.lookup (Kernel.NameScope.of fixtureParams l3Fixture p m constructedFile d)
+      { path := here n, domain := .lexical, admits := [.value], role := "value", point := some j,
+        site := cat 0 0 }
+
+/-- `main`: `let x = value { inner }`, then `after`. -/
+def ownInitializer (inner after : List StmtW) : Program :=
+  constructed [mainWith ([stmt (.letValue "x" 0) (cat 800 810)] ++ inner ++ after)]
+
+/-- `give 1_u8;` in the initializer's block. -/
+def giveOne : StmtW := stmt (.give (.atom (lit "1" "u8" (cat 812 817)))) (cat 811 818) [0]
+
+-- A delivery in the binder's own block does not find the binder.
+#guard match valueLookup (ownInitializer [stmt (.give (.atom (rd "x" (cat 812 813)))) (cat 811 814) [0]] [])
+    "x" 1 with
+  | some (.error _) => true
+  | _ => false
+
+/-- `let x = value { give 1_u8; }` and then `let y = x;`. -/
+def readAfter : Program :=
+  ownInitializer [giveOne] [stmt (.letE "y" (.atom (rd "x" (cat 825 826)))) (cat 820 827)]
+
+-- After the block a statement finds the binder.
+#guard match valueLookup readAfter "x" 2 with
+  | some (.ok (.local l)) => l.point == some 0
+  | _ => false
+#guard accepted readAfter
+
+-- A binding of the binder's spelling in its own block shadows nothing.
+#guard accepted (ownInitializer
+  [stmt (.letE "x" (.atom (lit "1" "u8" (cat 812 817)))) (cat 811 818) [0],
+   stmt (.give (.atom (rd "x" (cat 821 822)))) (cat 820 823) [0]] [])
+
+-- After the block a nested binding of its spelling shadows it.
+#guard rejectsBy (ownInitializer [giveOne]
+  [ifTrue 820 1 2, stmt (.letE "x" (.atom (lit "2" "u8" (cat 832 837)))) (cat 831 838) [1]]) "TYPE-6"
+
+/-- `main` binds `e = E::B(b: 1_u16)`, then `let x = value { match e {
+A(a: v) => { give 1_u16; } B(b: v) => { give v; } } }`, the binder `v`
+spelled `bv`. -/
+def armInitializer (bv : String) : Program :=
+  nestedBinders
+    [stmt (.letE "e" (.call (callW (here "E") (cat 800 815) [("b", lit "1" "u16" (cat 805 810))]
+        (member := some "B")))) (cat 800 816),
+     stmt (.letValue "x" 0) (cat 817 820),
+     stmt (.matchS (.atom (rd "e" (cat 826 827))) [
+       { head := .variant "A" [("a", bv)] false, inner := 0, site := cat 828 835 },
+       { head := .variant "B" [("b", bv)] false, inner := 1, site := cat 836 843 }]) (cat 826 844) [0],
+     stmt (.give (.atom (lit "1" "u16" (cat 846 851)))) (cat 845 852) [0, 0],
+     stmt (.give (.atom (rd bv (cat 854 855)))) (cat 853 856) [0, 1]]
+
+-- An arm's field binder of the binder's spelling in its own block is fresh.
+#guard accepted (armInitializer "v")
+#guard accepted (armInitializer "x")
+
+/-- A record whose statement in an arm's block precedes the `match`: `main`
+binds `e`, then reads `v` in block `[0]`, then matches `e` with arms whose
+blocks are `[0]` and `[1]`, each binding `v`. -/
+def armBeforeMatch : Program :=
+  nestedBinders
+    [stmt (.letE "e" (.call (callW (here "E") (cat 800 815) [("b", lit "1" "u16" (cat 805 810))]
+        (member := some "B")))) (cat 800 816),
+     stmt (.letE "w" (.atom (rd "v" (cat 821 822)))) (cat 817 823) [0],
+     stmt (.matchS (.atom (rd "e" (cat 826 827))) [
+       { head := .variant "A" [("a", "v")] false, inner := 0, site := cat 828 835 },
+       { head := .variant "B" [("b", "v")] false, inner := 1, site := cat 836 843 }]) (cat 826 844)]
+
+-- A statement before the `match` does not find its arm's binder, which is
+-- visible only after the complete binder list.
+#guard match valueLookup armBeforeMatch "v" 1 with
+  | some (.error _) => true
+  | _ => false
+
+/-! TYPE-6 lines 1009 and 1023. The record can return to the parent
+between two branches of a value initializer. Even if one branch has
+delivered, the declaration is incomplete until the other branch ends. -/
+
+def splitValue (between after : List StmtW) : List StmtW :=
+  [stmt (.letValue "x" 0) (cat 800 805), ifTrue 806 0 1 [0],
+   stmt (.give (.atom (lit "1" "u8" (cat 816 820)))) (cat 815 821) [0, 0]] ++ between ++
+  [stmt (.give (.atom (lit "2" "u8" (cat 851 855)))) (cat 850 856) [0, 1]] ++ after
+
+def splitRead : Program :=
+  constructed [mainWith (splitValue
+    [stmt (.letE "y" (.atom (rd "x" (cat 830 831)))) (cat 825 832)]
+    [ifTrue 857 1 2, stmt (.letE "z" (.atom (rd "x" (cat 871 872)))) (cat 866 873) [1]])]
+
+-- The name exists but is invisible in the gap. The later sibling block
+-- [1] sees the outer binding even though the last branch also ends in 1.
+#guard match valueLookup splitRead "x" 3 with
+  | some (.error (.invisible [_])) => true
+  | _ => false
+#guard match valueLookup splitRead "x" 6 with
+  | some (.ok (.local l)) => l.point == some 0
+  | _ => false
+
+-- Check the inventory alone. A field binder and an ordinary local in
+-- distinct child blocks need a live competitor for conditions 2 and 5.
+-- A second declaration in the parent needs none for condition 4.
+def nestedNames (a : Nat) : List StmtW :=
+  [ifTrue a 1 2,
+   stmt (.letDestr (here "P") [] [("y", "x")] false (place "p" (cat (a + 10) (a + 11))) true)
+     (cat (a + 9) (a + 12)) [1],
+   stmt (.letE "x" (.atom (lit "1" "u8" (cat (a + 14) (a + 18))))) (cat (a + 13) (a + 19)) [2]]
+
+def splitConflicts (body : List StmtW) :=
+  let d := mainView body (cat 780 790)
+  (Kernel.recordLocalFaults fixtureParams l3Fixture [d] d).map fun r =>
+    (r.site, r.rule, r.payload.take 2)
+
+#guard splitConflicts (splitValue (nestedNames 822) []) == []
+#guard splitConflicts (splitValue [] (nestedNames 857)) ==
+  [(cat 866 869, "TYPE-6", ["condition 2", "x"]), (cat 870 876, "TYPE-6", ["condition 5", "x"])]
+#guard splitConflicts (splitValue
+  [stmt (.letE "x" (.atom (lit "1" "u8" (cat 843 847)))) (cat 842 848)] []) ==
+    [(cat 842 848, "TYPE-6", ["condition 4", "x"])]
+
+-- A loop's label exists but does not enclose an earlier jump even in a
+-- descendant of the body. The same jump after the opening is valid
+-- [TYPE-6 lines 1013 and 1042, condition 7].
+def orderedJump (early : Bool) : Program :=
+  let jump := stmt (.brk (some "outer")) (cat 820 832) [0, 1]
+  let loops := [stmt (.loop (some "outer") 0) (cat 800 809), stmt (.loop none 1) (cat 810 815) [0]]
+  constructed [mainWith (if early then jump :: loops else loops ++ [jump])]
+
+#guard match runProbe (orderedJump true) with
+  | .reject r => r.rule == "TYPE-6" && r.site == cat 820 832 &&
+      r.payload.take 2 == ["condition 7", "outer"]
+  | _ => false
+#guard accepted (orderedJump false)
+
+-- Check body visibility directly for the two sorts that LocalSort does
+-- not carry [TYPE-6 lines 1012 and 1014]. The same nested scope occurs
+-- before and after the opening, followed by a sibling of the body.
+def blockVisibility (sort : Kernel.DeclSort) : List Bool :=
+  let stmts := [ifTrue 800 3 4 [0, 1, 2], stmt (.loop none 1) (cat 810 815) [0],
+                ifTrue 820 3 4 [0, 1, 2], ifTrue 830 3 4 [0, 2]]
+  [0, 1, 2, 3].map (Kernel.Region.coversStmt stmts (sort.region 1 [0] 1))
+
+#guard blockVisibility .headerInvariant == [false, false, true, false]
+#guard blockVisibility .atomicBinder == [false, false, true, false]
 
 /-! ## MOD-17: a call's result released unbound
 

@@ -1,3 +1,5 @@
+import Whitefoot.TypeProof.ArgumentStream
+import Whitefoot.TypeProof.ArgumentTraces
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.PartTypes
@@ -272,7 +274,7 @@ private theorem constScope {n : Nat} {a : CArg} (h : constInScope n a = true) : 
   | _ => trivial
 
 structure Items (sc : NameScope) (inv : Inventory) : Prop where
-  expand : ∀ pt s w, WrittenItem sc pt s w → ∃ as, Expands sc pt s [referentBody sc pt s w] as
+  expand : WrittenExpansions sc
   full : ∀ s a, ArgumentUse sc s a → Projectable sc a
   valid : ∀ s a, ArgumentUse sc s a → ∀ u, typePart a = some u → domain sc inv u
 
@@ -290,49 +292,6 @@ theorem items (ea : ExpandedArguments) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
   have h := uses.projectedType site a (.inr ha) (source.useBindings valid site a) a (.self _) u hu
   rw [nconst] at h
   exact eq.symm ▸ h
-
-/-- The binding memo is shared by siblings. Keep its initial value explicit
-when splitting an expansion, and use the empty memo at a written root. -/
-private def fromMemo (sc : NameScope) (pt : Point) (s : Site) (m : BindingMemo)
-    (ws : List TyW) : Option (List XArg) :=
-  ((expandArgsAt (FullArguments.bound sc.p + 1) sc pt s ws).run m).1.1
-
-private theorem fromNil (m : BindingMemo) : fromMemo sc pt s m [] = some [] := by
-  simp only [fromMemo, expandArgsAt, List.mapM_nil]
-  all_goals rfl
-
-private theorem fromCons {m m' : BindingMemo} {w : TyW}
-    {v : Except (Option Modules.Rejection) (List XArg)}
-    (step : (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run m = (v, m')) (ws : List TyW) :
-    fromMemo sc pt s m (w :: ws) =
-      v.toOption.bind (fun xs => (fromMemo sc pt s m' ws).map (xs ++ ·)) := by
-  let f := expandItemAt (FullArguments.bound sc.p + 1) sc pt s
-  change (f w).run m = (v, m') at step
-  have first : (((w :: ws).mapM f).run m).1 = v :: ((ws.mapM f).run m').1 := by
-    rw [List.mapM_cons]
-    change ((f w).run m).1 :: ((ws.mapM f).run ((f w).run m).2).1 = _
-    rw [step]
-  simp only [fromMemo, expandArgsAt]
-  change ((((w :: ws).mapM f).run m).1.mapM Except.toOption).map List.flatten =
-    v.toOption.bind (fun xs =>
-      ((((ws.mapM f).run m').1.mapM Except.toOption).map List.flatten).map (xs ++ ·))
-  rw [first, List.mapM_cons]
-  cases v <;> cases ((ws.mapM f).run m').1.mapM Except.toOption <;> rfl
-
-private theorem splitExpansion {m : BindingMemo} {w : TyW} {ws : List TyW} {xs : List XArg}
-    (read : fromMemo sc pt s m (w :: ws) = some xs) :
-    ∃ ys m' zs, (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run m = (.ok ys, m') ∧
-      fromMemo sc pt s m' ws = some zs ∧ xs = ys ++ zs := by
-  cases step : (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run m with
-  | mk v next =>
-    rw [fromCons step] at read
-    cases v with
-    | error => cases read
-    | ok ys =>
-      change (fromMemo sc pt s next ws).map (ys ++ ·) = some xs at read
-      obtain ⟨zs, tail, rfl⟩ := Option.map_eq_some_iff.mp read
-      refine ⟨ys, next, zs, ?_, tail, rfl⟩
-      first | exact step | rfl
 
 private theorem Items.list (items : Items sc inv) (ea : ExpandedArguments)
     {ws : List TyW} {as : List Argument} (exp : Expands sc pt s ws as)
@@ -363,10 +322,12 @@ private def ExpandedItem (sc : NameScope) (inv : Inventory) (pt : Point) (s : Si
 
 private theorem Items.body (items : Items sc inv) (ea : ExpandedArguments)
     {w : TyW} (written : WrittenItem sc pt s w) :
-    ExpandedItem sc inv pt s (referentBody sc pt s w) := by
-  obtain ⟨as, exp⟩ := items.expand pt s w written
+    ∀ v, referentItems sc pt s w = [v] → ExpandedItem sc inv pt s v := by
+  intro v single
+  obtain ⟨as, exp, _⟩ := items.expand pt s w written
   have use (a : Argument) (ha : a ∈ as) : ArgumentUse sc s a :=
     .inr (.inl ⟨pt, w, written, as, exp, ha⟩)
+  rw [single] at exp
   obtain ⟨xs, ok, valid⟩ := items.list ea exp use
   obtain ⟨ys, m, zs, step, tail, rfl⟩ := splitExpansion ok
   rw [fromNil] at tail
@@ -777,8 +738,8 @@ private theorem call (decls : Declarations cx.inv) (rows : RowsInDomain cx.sc.pr
           | some us =>
             simp only
             refine returnsPure ?_
-            change WhenSome (Results cx.sc cx.inv) ((cx.sc.l3.opResult name targs us).map fun u => [MT.owned u])
-            cases get : cx.sc.l3.opResult name targs us with
+            change WhenSome (Results cx.sc cx.inv) ((cx.sc.l3.readResult name targs us).map fun u => [MT.owned u])
+            cases get : cx.sc.l3.readResult name targs us with
             | none => exact True.intro
             | some t =>
               refine resultOne ((rows cx.inv decls.1).1 _ _ _ _ _ _ get ?_)
@@ -889,7 +850,7 @@ private theorem expression {e : ExprW} (decls : Declarations cx.inv) (rows : Row
       split
       · exact returnsAfter fun _ => returnsPure True.intro
       · refine returnsPure ?_
-        cases get : cx.sc.l3.opResult op [] [x,y] with
+        cases get : cx.sc.l3.readResult op [] [x,y] with
         | none => exact True.intro
         | some t =>
           refine (rows cx.inv decls.1).1 (boundsOf cx.sc cx.sc.d) (ncOf cx.sc) op [] [x,y] t get ?_
@@ -1489,7 +1450,7 @@ private theorem boundsLength (sc : NameScope) :
   · repeat' split
     all_goals rfl
 
-private theorem indexBound {xs : List String} {n : String} (mem : n ∈ xs) :
+theorem indexBound {xs : List String} {n : String} (mem : n ∈ xs) :
     xs.findIdx (· == n) < xs.length := by
   induction xs with
   | nil => cases mem
@@ -1749,14 +1710,15 @@ private theorem suppliedToken {a : ConstSlot} {root start j pos : Nat} {ws : Lis
     · exact ⟨hw, found, .inr fromBinding⟩
 
 /-- The argument's site belongs to the application. Its names belong
-to the source of the supplied token, even through a chain of bindings. -/
-private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
+to the source of the supplied token, even through a chain of bindings,
+and that source is a declaration of the unit. -/
+private theorem writtenConstSource (lr : LookupByRoleOnly) (unique : LookupUnique)
     (origin : RecordAt sc sc)
     (sources : ∀ dst, RecordAt sc dst → (dst = sc ∨ dst.d.bindsTo.isSome = true) →
       CheckedScope dst inv ∧ ConstLookups dst [] ∧ ncOf dst ≤ ncOf sc)
     (slot : ConstSlot) (ty : Ty) (written : WrittenConst sc slot ty) :
-    ∃ a, elabConst slot.source slot.point slot.sites.argument slot.value = .ok a ∧
-      ConstScoped (ncOf sc) a := by
+    (∃ a, elabConst slot.source slot.point slot.sites.argument slot.value = .ok a ∧
+      ConstScoped (ncOf sc) a) ∧ RecordAt sc slot.source := by
   obtain ⟨_, pt, s, dom, q, ws, app, supplies, _, _⟩ := written
   obtain ⟨w, pre, rest, tail, root, _, read, how⟩ := app
   have parts := (Selection.partition_items read).symm
@@ -1772,7 +1734,16 @@ private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
     rcases how with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> cases pre <;> simp [hr]
   obtain ⟨hwritten, selected, src⟩ := suppliedToken supplies origin args inside
   obtain ⟨checked, clean, bound⟩ := sources slot.source selected src
-  exact scopedAtToken lr unique checked bound clean hwritten
+  exact ⟨scopedAtToken lr unique checked bound clean hwritten, selected⟩
+
+private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
+    (origin : RecordAt sc sc)
+    (sources : ∀ dst, RecordAt sc dst → (dst = sc ∨ dst.d.bindsTo.isSome = true) →
+      CheckedScope dst inv ∧ ConstLookups dst [] ∧ ncOf dst ≤ ncOf sc)
+    (slot : ConstSlot) (ty : Ty) (written : WrittenConst sc slot ty) :
+    ∃ a, elabConst slot.source slot.point slot.sites.argument slot.value = .ok a ∧
+      ConstScoped (ncOf sc) a :=
+  (writtenConstSource (inv := inv) lr unique origin sources slot ty written).1
 
 /-! ## The two spellings of a run referent -/
 
@@ -1782,12 +1753,6 @@ private theorem ExpandedItem.one {w : TyW} (item : ExpandedItem sc inv pt s w)
   rw [e] at h
   cases h
   exact valid _ List.mem_cons_self
-
-private theorem oneType {w : TyW} (read : elabTy sc pt s w = .ok t) :
-    elabArgs sc pt s false 1 w = .ok ([.ty t], []) := by
-  unfold elabTy at read
-  split at read <;> cases read
-  assumption
 
 /-- At a type position the head does not expand a group. In the case
 of a local type parameter, read its index directly from the header. -/
@@ -1839,204 +1804,34 @@ private theorem fromIntro {r i g} (h : (i, g) ∈ introductions sc r) :
   simp only [Bool.and_eq_true, beq_iff_eq] at ok
   exact ⟨(List.of_mem_zip mem).2, ok.1⟩
 
-private theorem stateResult {α β : Type} (x : StateM BindingMemo α)
-    (f : α → StateM BindingMemo β) (m : BindingMemo) :
-    ((x >>= f).run m).1 = ((f (x.run m).1).run (x.run m).2).1 := rfl
-
-private theorem freshBinding (r : BindingKey)
-    (f : Unit → StateM BindingMemo (Option (List XArg))) :
-    ((readBinding r f).run []).1 = ((f ()).run [(r, none)]).1 := rfl
-
-/-- The first visit starts with an empty memo. The binding's application
-precedes its function entries, regardless of their nested arguments. -/
-private theorem bindingPrefix {r b as memo xs}
-    (actual : (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (as, memo))
-    (read : ((bindingArgsAt (FullArguments.bound sc.p + 1) sc r b).run []).1 = some xs) :
-    ∃ more, xs = as.map TArg.toXArg ++ more := by
-  rw [bindingArgsAt, freshBinding] at read
-  cases scope : scopeOf sc r b with
-  | none => rw [scope] at read; cases read
-  | some dst =>
-    simp only [scope, actual, Except.toOption, stateResult] at read
-    repeat' first | contradiction | split at read | rw [stateResult] at read
-    cases read
-    exact ⟨_, rfl⟩
-
-private theorem projectedBinding {q k rest r b args}
-    (item : ExpandedItem sc inv pt s (.name q k :: rest))
-    (group : groupTarget sc pt s q = some (.binding r b))
-    (get : elabArgs sc pt s true 1 (.name q k :: rest) = .ok (args, []))
-    (mem : TArg.ty t ∈ args) : domain sc inv t := by
-  obtain ⟨xs, _, expanded, valid⟩ := item
-  have result : ((expandItemAt (FullArguments.bound sc.p + 1) sc pt s (.name q k :: rest)).run []).1 =
-      .ok xs := congrArg Prod.fst expanded
-  have read : ((bindingArgsAt (FullArguments.bound sc.p + 1) sc r b).run []).1 = some xs := by
-    simp only [expandItemAt, group] at result
-    split at result <;> try contradiction
-    rw [stateResult] at result
-    cases e : ((bindingArgsAt (FullArguments.bound sc.p + 1) sc r b).run []).1 <;>
-      rw [e] at result <;> cases result
-    rfl
-  simp only [elabArgs, List.length_cons, elabItems, ↓reduceIte, group] at get
-  split at get <;> try contradiction
-  rw [StateT.run_bind] at get
-  cases actual : (bindingItems (FullArguments.bound sc.p) sc r b).run [] with
-  | error => rw [actual] at get; cases get
-  | ok data =>
-    obtain ⟨as, memo⟩ := data
-    rw [actual] at get
-    cases get
-    simp only [List.append_nil] at mem
-    obtain ⟨more, rfl⟩ := bindingPrefix actual read
-    exact valid (.ty t) (List.mem_append_left _ (List.mem_map.mpr ⟨TArg.ty t, mem, rfl⟩))
-
-/-- The argument of prelude Run is elaborated in argument mode.
-A binding may supply several positions, and an interface forwards
-its own binders. Only type positions enter the element projection. -/
-private theorem projectedRun {w : TyW} {args : List TArg}
-    (item : ExpandedItem sc inv pt s w)
-    (read : elabArgs sc pt s true 1 w = .ok (args, []))
-    (mem : TArg.ty t ∈ args) : domain sc inv t := by
-  cases w with
-  | nil => cases read
-  | cons tok rest =>
-    simp only [elabArgs, List.length_cons] at read
-    rw [elabItems.eq_def] at read
-    cases tok <;> dsimp only at read
-    case const =>
-      split at read <;> cases read
-      simp at mem
-    case fnArg =>
-      split at read <;> cases read
-      cases mem
-    case prim kw =>
-      split at read <;> try contradiction
-      rename_i prim h
-      cases read
-      have ht := TArg.ty.inj (List.mem_singleton.mp mem)
-      subst prim
-      apply item.one
-      have e : elabTy sc pt s [.prim kw] = .ok t := by
-        simp only [elabTy, elabArgs, List.length_cons, elabItems, h]
-        rfl
-      simp [expandItemAt, e]
-      all_goals rfl
-    case run =>
-      rw [StateT.run_bind] at read
-      let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
-      cases e : (elabItems binding sc pt s false (rest.length + 1) 1 rest).run [] with
-      | error => rw [e] at read; cases read
-      | ok data =>
-        obtain ⟨⟨es, tail⟩, memo⟩ := data
-        rw [e] at read
-        rcases es with _ | ⟨x, es⟩
-        · cases read
-        cases x <;> cases es <;> cases read
-        have ht := TArg.ty.inj (List.mem_singleton.mp mem)
-        subst t
-        apply item.one
-        simp only [expandItemAt, elabTy, elabArgs, List.length_cons, elabItems, StateT.run_bind]
-        rw [e]
-        rfl
-    case name q k =>
-      cases group : groupTarget sc pt s q with
-      | some g =>
-        cases g with
-        | binding r b =>
-          apply projectedBinding item group _ mem
-          simpa only [elabArgs, List.length_cons, elabItems] using read
-        | iface r d =>
-          simp only [group, ↓reduceIte] at read
-          split at read <;> try contradiction
-          split at read <;> try contradiction
-          rename_i gi g found
-          cases read
-          obtain ⟨hg, kind⟩ := fromIntro (sc := sc) (r := r) (List.mem_of_find?_eq_some found)
-          simp only [List.append_nil] at mem
-          obtain ⟨n, hn, e⟩ := List.mem_map.mp mem
-          split at e <;> cases e
-          exact binderType hg kind hn (by assumption)
-      | none =>
-        simp only [group, ↓reduceIte] at read
-        split at read <;> try contradiction
-        rename_i found lookupOk
-        rw [StateT.run_bind] at read
-        let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
-        cases e : (elabItems binding sc pt s true (rest.length + 1) k rest).run [] with
-        | error => rw [e] at read; cases read
-        | ok data =>
-          obtain ⟨⟨as, tail⟩, memo⟩ := data
-          rw [e] at read
-          cases read
-          have ht := TArg.ty.inj (List.mem_singleton.mp mem)
-          subst t
-          apply item.one
-          simp only [expandItemAt, group, elabTy, elabArgs, List.length_cons, elabItems,
-            Bool.false_eq_true, ↓reduceIte, lookupOk, StateT.run_bind]
-          rw [e]
-          rfl
-
-private theorem contiguous {rest : TyW}
-    (read : elabTy sc pt s (.run :: rest) = .ok t) :
-    ∃ u, t = .run false u ∧ elabTy sc pt s rest = .ok u := by
-  have get := oneType read
-  simp only [elabArgs, List.length_cons, elabItems, StateT.run_bind] at get
-  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
-  cases e : (elabItems binding sc pt s false (rest.length + 1) 1 rest).run [] with
-  | error => rw [e] at get; cases get
-  | ok data =>
-    obtain ⟨⟨es, tail⟩, memo⟩ := data
-    rw [e] at get
-    rcases es with _ | ⟨x, es⟩
-    · cases get
-    cases x <;> cases es <;> cases get
-    refine ⟨_, rfl, ?_⟩
-    simp only [elabTy, elabArgs]
-    rw [e]
-    rfl
-
-private theorem paged {q : Modules.Path} {rest : TyW} {dom : Modules.Domain} {cls : DeclClass}
-    (get : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls))
-    (item : ExpandedItem sc inv pt s rest)
-    (read : elabTy sc pt s (.name q 1 :: rest) = .ok t) : domain sc inv t := by
-  have h := oneType read
-  simp only [elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte,
-    get, StateT.run_bind] at h
-  let binding := fun r b => bindingItems (FullArguments.bound sc.p) sc r b
-  cases e : (elabItems binding sc pt s true (rest.length + 1) 1 rest).run [] with
-  | error => rw [e] at h; cases h
-  | ok data =>
-    obtain ⟨⟨as, tail⟩, memo⟩ := data
-    rw [e] at h
-    cases h
-    apply ArgumentType.run.mpr
-    let ts := as.filterMap fun | .ty u => some u | _ => none
-    change domain sc inv (ts.headD .unit)
-    have raw : elabArgs sc pt s true 1 rest = .ok (as, []) := by
-      simp only [elabArgs]
-      rw [e]
-      rfl
-    cases types : ts with
-    | nil => exact ArgumentType.unit
-    | cons u us =>
-      have hu : u ∈ ts := by rw [types]; exact List.mem_cons_self
-      obtain ⟨x, hx, eq⟩ := List.mem_filterMap.mp hu
-      cases x <;> cases eq
-      exact projectedRun item raw hx
+/-- The same element is selected by the complete child list and by
+the type projection, even if several written items supply it. -/
+private theorem paged {w : TyW} {u : Ty} (items : Items sc inv)
+    (written : WrittenItem sc pt s w) (read : elabTy sc pt s w = .ok (.run true u)) :
+    domain sc inv (.run true u) := by
+  obtain ⟨xs, exp, element, _⟩ := items.expand pt s w written
+  obtain ⟨a, rfl, part⟩ := element u read
+  exact ArgumentType.run.mpr (items.valid s a
+    (.inr (.inl ⟨pt, w, written, [a], exp, List.mem_cons_self⟩)) u part)
 
 private theorem readType {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
     (checked : CheckedScope sc inv) (items : Items sc inv)
     (written : WrittenItem sc pt s w) (read : elabTy sc pt s w = .ok t) :
     domain sc inv t := by
-  have h : ExpandedItem sc inv pt s (referentBody sc pt s w) := items.body ea written
-  unfold referentBody at h
+  have h := items.body ea written
+  unfold referentItems at h
   split at h
   · obtain ⟨u, rfl, ok⟩ := contiguous read
-    exact ArgumentType.run.mpr (ordinary unique checked h ok)
+    exact ArgumentType.run.mpr (ordinary unique checked (h _ rfl) ok)
   · split at h
-    · exact paged (by assumption) h read
-    · exact ordinary unique checked h read
-  · exact ordinary unique checked h read
+    · rename_i found
+      obtain ⟨dst, args, get, eq⟩ := elabTy_name read
+      rw [found] at get
+      cases get
+      subst t
+      exact paged items written read
+    · exact ordinary unique checked (h _ rfl) read
+  · exact ordinary unique checked (h _ rfl) read
 
 private theorem writtenType {w : TyW} (ea : ExpandedArguments) (unique : LookupUnique)
     (lr : LookupByRoleOnly) (checked : CheckedScope sc inv) (items : Items sc inv)
@@ -2067,8 +1862,8 @@ private theorem argumentStream {ws : List TyW} (ea : ExpandedArguments) (unique 
   | cons w ws ih =>
     obtain ⟨vs, as, exp, uses, keep⟩ := ih (fun v hv => written v (List.mem_cons_of_mem _ hv))
     have source := written w List.mem_cons_self
-    by_cases same : referentBody sc pt s w = w
-    · obtain ⟨bs, head⟩ := items.expand pt s w source
+    by_cases same : referentItems sc pt s w = [w]
+    · obtain ⟨bs, head, _⟩ := items.expand pt s w source
       have use (a : Argument) (ha : a ∈ bs) : ArgumentUse sc s a :=
         .inr (.inl ⟨pt, w, source, bs, head, ha⟩)
       rw [same] at head
@@ -2086,7 +1881,7 @@ private theorem argumentStream {ws : List TyW} (ea : ExpandedArguments) (unique 
       exact (valid x later).imp_left (List.mem_append_right _)
     · have run : expandItemAt (FullArguments.bound sc.p + 1) sc pt s w =
           pure ((elabTy sc pt s w).map fun t => [XArg.ty t]) := by
-        unfold referentBody at same
+        unfold referentItems at same
         split at same
         · simp only [expandItemAt]
         · split at same <;> try contradiction
@@ -2298,13 +2093,13 @@ private theorem groupDecl {g : Generic} {r dst}
   obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp source
   exact ⟨q, rfl, by simp [kind]; rfl, kind⟩
 
-private theorem groupChecks {g : Generic} {r dst} (reads : Readings sc inv)
+private theorem groupChecks {g : Generic} {r dst} (groups : groupFaults sc sc.d = [])
     (mem : g ∈ sc.d.header.generics) (scope : groupScope sc g = some (r, dst)) :
     g.binders.length = (dst.d.header.generics.filter (·.kind != "interface")).length ∧
     ((dst.d.header.generics.zip g.binders).any fun (h, b) =>
       (h.kind == "") != Modules.isTypeId b) = false := by
   obtain ⟨q, path, found, _⟩ := groupDecl scope
-  have clean := reads.groups
+  have clean := groups
   unfold groupFaults at clean
   have gs := (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).1).1
   have ok := (List.append_eq_nil_iff.mp (List.flatMap_eq_nil_iff.mp gs g mem)).2
@@ -2341,16 +2136,16 @@ private theorem binderLengths {gs : List Generic} {bs : List String}
         cases id : Modules.isTypeId b <;>
         simp [name, id, Nat.add_comm] at kinds ⊢
 
-private theorem groupLengths {g : Generic} {r dst} (reads : Readings sc inv)
+private theorem groupLengths {g : Generic} {r dst} (groups : groupFaults sc sc.d = [])
     (mem : g ∈ sc.d.header.generics) (scope : groupScope sc g = some (r, dst))
     (legal : ∀ h ∈ dst.d.header.generics,
       h.kind = "" ∨ h.kind = "const" ∨ h.kind = "fn" ∨ h.kind = "interface")
-    (other : Readings dst inv) :
+    (other : groupFaults dst dst.d = []) :
     (boundsOf dst dst.d).length = (g.binders.filter Modules.isTypeId).length ∧
     ncOf dst = (g.binders.filter (!Modules.isTypeId ·)).length := by
-  obtain ⟨len, kinds⟩ := groupChecks reads mem scope
+  obtain ⟨len, kinds⟩ := groupChecks groups mem scope
   obtain ⟨_, _, _, iface⟩ := groupDecl scope
-  have ok := other.groups
+  have ok := other
   unfold groupFaults at ok
   have hdr := (List.append_eq_nil_iff.mp ok).2
   rw [ite_eq_left iface] at hdr
@@ -2800,13 +2595,71 @@ private theorem groupRecord {g : Generic} {r dst} (origin : RecordAt sc sc)
   cases eq
   exact origin.follow source other
 
+/-- A written const argument elaborates in its source's scope within the
+receiving declaration's const parameters, and that source is a declaration
+of the unit. This reads the inventory, the module reports and the const
+sources alone, with no typing input (#1318). -/
+theorem writtenConst_of (lr : LookupByRoleOnly) (unique : LookupUnique)
+    (consts : ConstArgumentSources) (inventory : InventorySources)
+    (reports : ModuleReportSources)
+    {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
+    {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
+    (slot : ConstSlot) (ty : Ty) (written : WrittenConst (NameScope.of pr l3 p m f d) slot ty) :
+    (∃ a, elabConst slot.source slot.point slot.sites.argument slot.value = .ok a ∧
+      ConstScoped (ncOf (NameScope.of pr l3 p m f d)) a) ∧
+    ∃ n ∈ p.unitModules, ∃ file decl, (file, decl) ∈ moduleDecls p n ∧
+      slot.source = NameScope.of pr l3 p n file decl := by
+  let sc := NameScope.of pr l3 p m f d
+  let inv := Inventory.ofProgram pr l3 p
+  have original := reports pr l3 sel p u passed
+  have scopes := (inventory.2 pr l3 sel p u passed).2.2.2
+  have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
+  have known (dst : NameScope) (src : RecordAt sc dst) :
+      CheckedScope dst inv ∧ ConstLookups dst [] := by
+    obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
+    have checked := ((scopes n hn).2.2 file decl mem).2
+    have names := (consts pr l3 p n hn file decl mem).1
+    rw [(original n hn).2.staged] at names
+    exact ⟨checked, names⟩
+  have sources (dst : NameScope) (selected : RecordAt sc dst)
+      (src : dst = sc ∨ dst.d.bindsTo.isSome = true) :
+      CheckedScope dst inv ∧ ConstLookups dst [] ∧ ncOf dst ≤ ncOf sc := by
+    obtain ⟨checked, names⟩ := known dst selected
+    refine ⟨checked, names, ?_⟩
+    by_cases eq : dst = sc
+    · exact Nat.le_of_eq (congrArg ncOf eq)
+    · have empty := selected.noGenerics passed.source (.inr (src.resolve_left eq))
+      unfold ncOf
+      rw [empty]
+      exact Nat.zero_le _
+  exact writtenConstSource (inv := inv) lr unique current sources slot ty written
+
+/-- An introduced interface declares one const parameter for each const
+binder its introduction writes [FN-3]. Read from the group checks of the
+two declarations' reports (#1318). -/
+theorem introducedConstCount (reports : ModuleReportSources)
+    {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
+    {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
+    {g : Generic} {r dst} (hg : g ∈ d.header.generics)
+    (get : groupScope (NameScope.of pr l3 p m f d) g = some (r, dst)) :
+    ncOf dst = (g.binders.filter (!Modules.isTypeId ·)).length := by
+  let sc := NameScope.of pr l3 p m f d
+  have original := reports pr l3 sel p u passed
+  have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
+  have groups (x : NameScope) (rec : RecordAt sc x) : groupFaults x x.d = [] := by
+    obtain ⟨n, hn, file, decl, mem, rfl⟩ := rec
+    exact noGroupsFault ((original n hn).2.declarations file decl mem).arguments
+  have src := groupRecord current hg get
+  obtain ⟨_, _, _, iface⟩ := groupDecl get
+  have legal := src.genericKinds passed.source iface
+  exact (groupLengths (groups sc current) hg get legal (groups dst src)).2
+
 /-- All three conclusions concern the original declaration. The only
 TYPE-9 input from part 4 is the absence of a rejection. -/
 theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
     (res : LookupExtendsResolve)
     (decides : PlacementDecides) (consts : ConstArgumentSources)
     (inventory : InventorySources) (reports : ModuleReportSources) (verdicts : ModuleVerdictSources)
-    (raws : RawExchangeSources)
     {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
     (rows : RowsInDomain pr l3)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
@@ -2832,7 +2685,7 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     obtain ⟨_, _, _, iface⟩ := groupDecl get
     have legal := src.genericKinds passed.source iface
     have other := (known dst src).1
-    obtain ⟨nt, nc⟩ := groupLengths reads hg get legal other
+    obtain ⟨nt, nc⟩ := groupLengths reads.groups hg get legal other.groups
     exact ⟨hg, kind, other, nt, nc⟩
   have localInputs : Inputs sc inv := by
     refine inputs reads groups ?_ ?_
@@ -2847,7 +2700,8 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
       exact (known _ (callRecord v hc get)).1
   have typed := values decls rows localInputs
   have clear := ((original m hm).2.declarations f d hd).type9
-  have valid := questions decls rows localInputs reads.field (raws pr l3 sel p u passed m hm f d hd)
+  have valid := questions decls rows localInputs reads.field
+    (rawExchangeSources_of ea verdicts pr l3 sel p u passed m hm f d hd)
   refine ⟨typed, placements decides decls (fun q s mem => valid (q, s) mem) clear,
     writtenConst (inv := inv) lr unique current ?_⟩
   intro dst selected src
@@ -2872,11 +2726,11 @@ placement conclusion is required of the source records. -/
 theorem scopeTypeSources_of (ea : ExpandedArguments) (unique : LookupUnique)
     (lr : LookupByRoleOnly) (res : LookupExtendsResolve) (decides : PlacementDecides)
     (consts : ConstArgumentSources) (inventory : InventorySources)
-    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) (raws : RawExchangeSources) :
+    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) :
     ScopeTypeSources := by
   intro pr l3 sel p u passed _ rows
   exact fun _ hm _ _ hd =>
-    L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts raws
+    L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts
       passed rows hm hd
 
 end Kernel

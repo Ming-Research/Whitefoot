@@ -1,0 +1,4 @@
+fn forward<fn work() -> result: u8 pure>() -> result: u8 pure {
+  let code = work();
+  return code;
+}

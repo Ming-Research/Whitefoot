@@ -23,7 +23,7 @@ private theorem fixed_find {id : DeclId} {d : Decl}
   unfold Inventory.find? Inventory.of at found
   simp only [List.map_nil, List.append_nil] at found
   obtain ⟨pair, h, rfl⟩ := Option.map_eq_some_iff.mp found
-  unfold Inventory.find? Inventory.ofProgram
+  unfold Inventory.find? Inventory.ofProgram Inventory.ofNominals
   rw [List.find?_append, h]
   rfl
 
@@ -74,7 +74,7 @@ private theorem fixed_type {n c : Nat} (t : Ty)
       exact ⟨⟨⟨d, fixed_find get, eq_of_beq ht, .inl (eq_of_beq hc).symm⟩,
         fun u hu => (parts u hu).1⟩, fun u hu => (parts u hu).2, by simp⟩
 
-private theorem fixed_field {id : DeclId} {d : Decl} {f : Field}
+theorem fixed_field {id : DeclId} {d : Decl} {f : Field}
     (hd : (id, d) ∈ Prelude.decls ++ Host.decls) (hf : f ∈ d.allFields) :
     Applied (Inventory.ofProgram pr l3 p) f.ty ∧ Scoped d.tparams.length d.cparams f.ty := by
   have table : (Prelude.decls ++ Host.decls).all (fun row =>
@@ -127,28 +127,25 @@ theorem type_count (sc : NameScope)
       | true => simp only [eq_of_beq fn]; rfl
       | false => simp only [generic_kind (valid g hg) group c fn]; rfl
 
-/-- Only the generic list contributes type parameters to localDecls.
-Both an ordinary binder and a group binder enter MOD-4's type domain. -/
-theorem local_binder_facts {d : DeclView} {x : LocalName}
+/-- Only the generic list contributes type parameters to localDecls. -/
+theorem local_binder {d : DeclView} {x : LocalName}
     (valid : ∀ g ∈ d.header.generics, SourceRecord.genericParam g = true)
     (mem : x ∈ d.localDecls) (sort : x.sort = .typeParam) :
-    x.domain = some .typeName ∧ x.name ∈ typeBinders d.header.generics := by
+    x.name ∈ typeBinders d.header.generics := by
   obtain ⟨name, dom, k, pos, fld, site⟩ := x
   change k = .typeParam at sort
   subst k
   simp only [DeclView.localDecls, List.mem_append] at mem
   rcases mem with (((((gens | sigs) | ps) | rs) | defs) | body)
   · obtain ⟨g, hg, h⟩ := List.mem_flatMap.mp gens
-    suffices dom = some .typeName ∧ name ∈ typeBinders [g] by
-      refine ⟨this.1, List.mem_flatMap.mpr ⟨g, hg, ?_⟩⟩
-      simpa only [typeBinders, List.flatMap_cons, List.flatMap_nil, List.append_nil] using this.2
-    simp only [typeBinders, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    refine List.mem_flatMap.mpr ⟨g, hg, ?_⟩
+    dsimp only
     cases group : g.kind == "interface" with
     | true =>
       simp only [group, ↓reduceIte] at h
       obtain ⟨b, hb, e⟩ := List.mem_map.mp h
       cases ty : Modules.isTypeId b <;> simp [Modules.groupBinder, ty] at e
-      simp [← e.1, ← e.2.1, hb, ty]
+      simp [← e.1, hb, ty]
     | false =>
       cases c : g.kind == "const" with
       | true => simp [group, c] at h
@@ -157,7 +154,7 @@ theorem local_binder_facts {d : DeclView} {x : LocalName}
         | true => simp [group, c, fn] at h
         | false =>
           simp [group, c, fn] at h
-          simp [generic_kind (valid g hg) group c fn, h.1, h.2.1]
+          simp [generic_kind (valid g hg) group c fn, h.1]
   · obtain ⟨⟨_, g⟩, _, h⟩ := List.mem_flatMap.mp sigs
     dsimp only at h
     cases sig : g.fnSig <;> simp [sig] at h
@@ -173,12 +170,6 @@ theorem local_binder_facts {d : DeclView} {x : LocalName}
     case matchS =>
       obtain ⟨arm, _, h⟩ := h
       cases eq : arm.head <;> simp [eq] at h
-
-theorem local_binder {d : DeclView} {x : LocalName}
-    (valid : ∀ g ∈ d.header.generics, SourceRecord.genericParam g = true)
-    (mem : x ∈ d.localDecls) (sort : x.sort = .typeParam) :
-    x.name ∈ typeBinders d.header.generics :=
-  (local_binder_facts valid mem sort).2
 
 private theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDecl}
     (locals : sc.locals = localsOf sc.d)
@@ -229,19 +220,6 @@ private theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : 
 
 /-! ## Written fields -/
 
-mutual
-private theorem same_type (t : Ty) : t.beq t = true := by
-  cases t with
-  | named id ts cs => simp [Ty.beq, same_types ts]
-  | run p e => simp [Ty.beq, same_type e]
-  | _ => simp [Ty.beq]
-
-private theorem same_types (ts : List Ty) : Ty.beqList ts ts = true := by
-  cases ts with
-  | nil => rfl
-  | cons t ts => simp [Ty.beqList, same_type t, same_types ts]
-end
-
 /-- At a field's head elaboration reads a type, even when its spelling
 can also be read as a group in argument position. Handle a local binder
 directly. For a module target the two lookups cannot both succeed. -/
@@ -252,7 +230,7 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
     (read : elabTy sc none s w = .ok t)
     (value : ∀ b e, t ≠ .run b e) :
     (∃ j, t = .param j ∧ j < (boundsOf sc sc.d).length) ∨
-    (referentBody sc none s w = w ∧
+    (referentItems sc none s w = [w] ∧
       expandItemAt (FullArguments.bound sc.p + 1) sc none s w = pure (.ok [.ty t])) := by
   cases w with
   | nil => contradiction
@@ -268,14 +246,11 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
       | «local» l => exact .inl ⟨_, rfl, local_index locals valid get⟩
       | target dst cls =>
         refine .inr ⟨?_, ?_⟩
-        · match k with
-          | 0 | _ + 2 => rfl
-          | 1 =>
-            rw [referentBody, get]
-            split <;> try rfl
-            rename_i eq
-            cases eq
-            exact (value _ _ rfl).elim
+        · rw [referentItems, get]
+          split <;> try rfl
+          rename_i eq
+          cases eq
+          exact (value _ _ rfl).elim
         · simp [expandItemAt, ordinary_target get, read]
           all_goals rfl
 
@@ -302,7 +277,7 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
       exact noReferenceStored sc _ typed.typing x hx _ read _ List.mem_cons_self b u (same_type _)
     rcases field_item locals valid shape read value with ⟨j, rfl, lt⟩ | ⟨body, single⟩
     · simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, lt]
-    obtain ⟨ys, exp⟩ := (checks.complete args source.shape).1 none x.site x.ty item
+    obtain ⟨ys, exp, _⟩ := (checks.complete args source.shape).1 none x.site x.ty item
     have whole := exp
     rw [body] at whole
     obtain ⟨a, ha, part⟩ := expanded_type faithful whole single
@@ -352,7 +327,7 @@ theorem moduleFieldSources_of (ea : ExpandedArguments) (lr : LookupByRoleOnly) :
     ModuleFieldSources := by
   intro pr l3 sel p u passed original args inv id d hd f hf
   change (id, d) ∈ (Inventory.ofProgram pr l3 p).decls at hd
-  unfold Inventory.ofProgram at hd
+  unfold Inventory.ofProgram Inventory.ofNominals at hd
   rcases List.mem_append.mp hd with fixed | own
   · exact ModuleFields.fixed_field (pr := pr) (l3 := l3) (p := p) fixed hf
   obtain ⟨⟨m, file, view⟩, src, eq⟩ := List.mem_filterMap.mp own

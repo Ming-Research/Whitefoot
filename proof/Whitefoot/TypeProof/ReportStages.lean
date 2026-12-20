@@ -209,7 +209,8 @@ private theorem argumentStages (sc : NameScope) (inv : Inventory) (typed : List 
     | with_reducible exact writtenStages _ _
     | stage_step
 
-private theorem fnStages (nodes : List (InstNode × List Edge)) : Stages (fn6Faults nodes) := by
+private theorem fnStages (owned : InstNode → Bool) (nodes : List (InstNode × List Edge)) :
+    Stages (fn6Faults owned nodes) := by
   unfold fn6Faults
   repeat' stage_step
 
@@ -219,10 +220,12 @@ private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
   simp only [judgeConst2] at h
   repeat' first | contradiction | (cases h; first | exact .inl rfl | exact .inr rfl) | split at h
 
-theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
-    Stages (moduleStaged pr l3 p m) := by
-  simp only [moduleStaged]
-  refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (filter _ (fnStages _))
+theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (inv : Inventory) (ds : List (ModId × Modules.FileId × DeclView)) (order : Modules.FileId → Nat)
+    (suppliers : List ModId) :
+    Stages (moduleChecks pr l3 p m inv ds order suppliers).staged := by
+  simp only [ModuleChecks.staged, moduleChecks]
+  refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (fnStages _ _)
   · intro x hx
     obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp hx
     obtain ⟨⟨sc, d⟩, _, rfl⟩ := List.mem_map.mp ha
@@ -236,5 +239,9 @@ theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     · rename_i h
       exact cons (const2Stage _ _ h) empty
     · exact empty
+
+theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
+    Stages (moduleStaged pr l3 p m) :=
+  checks pr l3 p m (Inventory.ofProgram pr l3 p) p.nominals p.unitOrdinal p.unitModules
 
 end Kernel.ReportStages
