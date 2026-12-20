@@ -3611,6 +3611,42 @@ over the third recipe alone across the sampled models. Use hosted jobs
 only for these comparisons, with one unfiltered job and the others
 doing the work only on the two affected models.
 
+**EPYC 9V74.** [Run 50567004939](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939)
+at `236f65284` drew four of these runners and no 7763. The unfiltered
+job ran on a Xeon 6973P-C. All timed commands exited 0. Each job
+compared sorted shell traces (exit code and first 75 characters of
+each command, including nested `uname` calls). They matched between
+the three schedules on `077619f20`. All values below are seconds.
+
+| CPU and job | Order | `19ca0ae44` | `59404adc8` | Current | Third recipe | Third recipe starting with wrapper |
+|---|---|---:|---:|---:|---:|---:|
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939/job/156030066373) | forward | 27.63 | 26.76 | 31.49 | 23.20 | 23.99 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939/job/156030066391) | reverse | 25.71 | 25.77 | 29.73 | 21.18 | 25.55 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939/job/156030066411) | reverse | 26.78 | 26.52 | 31.52 | 23.52 | 25.90 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939/job/156030066493) | reverse | 25.88 | 25.91 | 31.67 | 21.50 | 26.11 |
+| [6973P-C](https://github.com/Ming-Research/Whitefoot/actions/runs/50567004939/job/156030066466) | forward | — | — | 32.56 | 20.19 | 20.83 |
+
+The 9V74 tree difference ranged from −0.87 to +0.06 s. The original
+40.38 s did not recur. On `59404adc8` files finished in 23.66–25.90 s
+and tools in 25.69–26.75 s. The cache test took 4.10–4.35 s, the scope
+test 3.13–3.79 s and the JUnit command 2.48–2.92 s. Both paths were
+slower in the original job. Variation among runs fits those observations.
+There is no measurement of that runner's load that identifies a cause.
+
+On the current tree the 9V74 files path took 29.73–31.67 s against
+20.23–21.24 s for tools. With the third recipe the last files command
+finished in 21.17–23.52 s, tools in 21.12–22.58 s and the new recipe in
+11.11–12.19 s. Moving the wrapper as well lost time on every host.
+The unchanged input scan took 6.07–6.30 s in the current schedule and
+5.73–6.32 s with the third recipe. Changing its path recognition would
+add a separate correctness burden and does not explain either overrun.
+
+The outstanding comparison is the 7763 pair and the two retained
+schedules. Target only that model for the timings. Check failure
+propagation on one host by breaking the cache key and the refusal
+status separately in temporary copies. Require a nonzero stage exit
+at the corresponding assertion in each case.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
