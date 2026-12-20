@@ -297,7 +297,8 @@ theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.in
           exact L.lookup hlt
         · cases initial
     · obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
-      exact (R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2 u hu
+      exact InputInventory.Known.subst ((R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2 u hu)
+        (fun _ h => nomatch h)
     · cases initial
   refine returnsBind (Scope.loop (P := placeOK key) base ?_) ?_
   · rintro step _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
@@ -349,7 +350,8 @@ theorem placeEq {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
           · rename_i s0 initial
             obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
             congr 1
-            exact loop_congr (P := placeOK key) (nc.2 u hu) (by place_step A)
+            exact loop_congr (P := placeOK key)
+              (InputInventory.Known.subst (nc.2 u hu) (fun _ h => nomatch h)) (by place_step A)
         all_goals rfl
       · rfl
     · rfl
@@ -413,7 +415,7 @@ theorem atomEq {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals ke
   have A := R.inv
   cases x with
   | lit text suffix site =>
-    unfold atomTy
+    simp only [atomTy]
     split
     · rfl
     · rename_i hne
@@ -1296,10 +1298,10 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
       split
       · rename_i b0 x xpt xsc heq
         by_cases hn : (c.locals.lookup (x, xpt, .block xsc)).isNone = true
-        · rw [if_pos hn, if_pos hn]
-          cases m <;> rfl
-        · rw [if_neg hn, if_neg hn]
-          rfl
+        · simp only [hn, ↓reduceIte, eq_self_iff_true, Bool.false_eq_true]
+          all_goals cases m <;> rfl
+        · simp only [hn, ↓reduceIte, eq_self_iff_true, Bool.false_eq_true]
+          all_goals rfl
       · rfl
     · refine returnsBind (exprKnown R' hL Ee) ?_
       rintro (_ | mt) valid

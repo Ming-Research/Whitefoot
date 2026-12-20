@@ -558,6 +558,7 @@ import Whitefoot.TypeProof.InputInventory
 import Whitefoot.TypeProof.InputTables
 import Whitefoot.TypeProof.InputRecords
 import Whitefoot.TypeProof.InputTyping
+import Whitefoot.TypeProof.InputReads
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields
