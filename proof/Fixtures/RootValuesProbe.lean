@@ -1,5 +1,7 @@
 import Whitefoot.Front
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.FullArguments
 import Whitefoot.OpTable
 import Fixtures.Chapter6Testing
 
@@ -285,5 +287,57 @@ private def disagrees (x y : Kernel.CArg) : Bool :=
   let p := whole sumArg true
   boundTo l3Fixture p ("x", some 0, .block []) fourTy && hasValue l3Fixture p fourTy &&
     !hasValue l3Fixture p sumTy
+
+-- The whole read, like the field read in RootArgumentsProbe, must
+-- request the evaluated instance. Check the read site and the projection
+-- of the full request, including its agreement with the binder.
+#guard
+  let p := whole sumArg true
+  let i := root key.fn
+  let inferred := Discovery.inferred FullArguments.read fixtureParams l3Fixture p i
+  let requests := Discovery.direct FullArguments.read fixtureParams l3Fixture p i
+  (inferred.any fun x => x.1 == itemSite && typePart x.2 == some fourTy) &&
+    (requests.any fun d => d.request == itemSite && typePart d.term == some fourTy &&
+      boundTo l3Fixture p ("x", some 0, .block []) fourTy) &&
+    !(requests.any fun d => typePart d.term == some sumTy)
+
+/-! ## Result of a declared function with a separate definition
+
+The only head in the result of `reserve::<n>()` is the prelude's
+`Slots<u8, n - 1>`. Check the two scopes and the actual call judgment.
+These records exercise the header and call, without checking the body.
+-/
+
+private def reserveSig : Sig :=
+  { generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
+    results := [{ name := "r", ty := tyN "Slots" [tyP "u8", cOp (.name "n") "-" (.num 1)] }],
+    row := [.lit "pure"] }
+
+private def boundaryCase (n : Nat) (capacity : Kernel.CArg) (quiet : Bool) : Bool :=
+  let c := callW (here "reserve") ⟨rootMain, 91, 104⟩ [] [cTerm (.num n)]
+  let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "main" false)
+    [(rootIface, { items := (rootInterface rootIface).items ++
+       [.decl { kind := .func, name := "reserve", generic := true, header := reserveSig,
+                isPublic := true, doc := true, site := ⟨rootIface, 120, 200⟩ }] }),
+     (rootMain, { items := [.decl { fnDef "reserve" rootMain 1 65 [] reserveSig with generic := true },
+       .decl (mainDef rootMain 70 80 [stmt (.letE "x" (.call c)) ⟨rootMain, 81, 105⟩])] })]
+  let r := DeclRef.decl rootMod "reserve"
+  match boundaryScope fixtureParams l3Fixture p r, instanceScope fixtureParams l3Fixture p r,
+      instanceScope fixtureParams l3Fixture p (.decl rootMod "main") with
+  | some boundary, some body, some caller =>
+    let cx := Kernel.TCtx.of caller (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)
+    match (Id.run ((Kernel.resolveCallee cx (some 0) c).run {})).1,
+        (Id.run ((Kernel.callTy cx (some 0) c).run {})).1.1 with
+    | some (.source _ f _), some [.owned t] =>
+      f == rootIface && boundary.f == f && body.f == rootMain &&
+        t == Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [capacity] &&
+        (constQuestions boundary [.lit n]).isEmpty == quiet &&
+        (constQuestions body [.lit n]).isEmpty == quiet
+    | _, _ => false
+  | _, _, _ => false
+
+-- CONST-1 refuses the underflow even though typing produces a result.
+#guard boundaryCase 0 (.op "-" (.lit 0) (.lit 1)) false
+#guard boundaryCase 1 (.lit 0) true
 
 end Kernel.Modules.Fixtures.RootValuesProbe

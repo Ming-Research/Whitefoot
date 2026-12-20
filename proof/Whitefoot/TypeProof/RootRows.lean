@@ -109,7 +109,7 @@ theorem template (build : Builders inv P C) {σ : List Ty} {ρ : List CArg}
     | prelude n | host n =>
       try dsimp only at ok
       obtain ⟨arity, consts⟩ := head build.lit args ok σ
-      exact build.named _ _ _ (by intros; contradiction) arity children consts
+      exact build.named _ _ _ (by intro m name eq; cases eq) arity children consts
 
 /-! ## The Result cells of the scalar rows -/
 
@@ -228,32 +228,20 @@ private theorem scalar (h : Fixed P) : ∀ row ∈ scalarRows, Preserves P row.a
   have narrow := (fromInput (P := P) (f := fun t => Ty.result t Ty.narrowError) h.narrowError).2.2.2.2.2
   obtain ⟨eq, bool, fconst, swap⟩ := fixedRows h
   simp only [scalarRows, List.forall_mem_cons]
-  repeat' apply And.intro
-  all_goals first
-    | exact two
-    | exact signed
-    | exact shift
-    | exact twoB
-    | exact signedB
-    | exact shiftB
-    | exact over.1
-    | exact div
-    | exact over.2.2.1
-    | exact one
-    | exact count
-    | exact swap
-    | exact eq
-    | exact bitcastInt
-    | exact bitcastFloat
-    | exact float _
-    | exact floatB _
-    | exact fconst
-    | exact bool _
-    | exact cast _
-    | exact narrow _
-    | exact convB _
-    | exact conv _
-    | exact fun _ mem => nomatch mem
+  -- In table order. The common row constructors reduce to the same
+  -- admission test regardless of the operation's domain or value cell.
+  exact ⟨two, two, two, two, two, signed, signed, shift, shift,
+    two, two, two, signed, signed, shift, shift,
+    twoB, signedB, shiftB, over.1, div, over.2.2.1,
+    two, two, two, two, two, two, two, two, two,
+    one, shift, count, count, count, swap, eq, twoB,
+    bitcastInt, bitcastFloat, float 2, float 1, float 3, float 1, float 1,
+    float 2, float 2, float 1, float 2, floatB 2, floatB 2, fconst, bool 2, bool 1,
+    cast (selectsClass .same), cast (selectsClass .intInt), cast (selectsClass .intFloat),
+    cast (selectsClass .floatInt), cast (selectsClass .f32f64), cast (selectsClass .f64f32),
+    narrow (fun _ _ => true), convB (fun _ _ => true),
+    conv (fun s d => s.isInt && d.isInt), conv (fun _ d => !d.isInt),
+    fun _ mem => False.elim (List.not_mem_nil mem)⟩
 
 /-- A row agreement is used only after typing obtained this result on
 these complete operands. -/

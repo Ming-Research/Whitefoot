@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.Roots
+import Whitefoot.TypeProof.RootProjection
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.RootRows
 
@@ -10,16 +10,6 @@ open Modules (CallW ExprW StmtW)
 
 variable {e : SuccessfulEntry} {i : Instance} {sc : NameScope} {t : Ty}
 
-/-- Retain full requests even for receivers that occur only between
-place steps. A projected type alone cannot recover function arguments. -/
-def Witness (e : SuccessfulEntry) (t : Ty) : Prop :=
-  ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some t
-
-structure Closed (e : SuccessfulEntry) (t : Ty) : Prop where
-  concrete : Concrete e.inv t
-  requests : ∀ m n ts cs, Ty.named (.program m n) ts cs ∈ t.withArgs →
-    Witness e (.named (.program m n) ts cs)
-
 /-- Keep the open type for projection and substitution, and the closed
 type for the checks made at this instance. -/
 structure Ready (e : SuccessfulEntry) (sc : NameScope) (i : Instance) (t : Ty) : Prop where
@@ -29,44 +19,31 @@ structure Ready (e : SuccessfulEntry) (sc : NameScope) (i : Instance) (t : Ty) :
 def Constant (sc : NameScope) (i : Instance) (a : CArg) : Prop :=
   ConstScoped (Scope.ncOf sc) a ∧ ∃ n, a.subst (constants i.args) = .lit n
 
+theorem Facts.argument (facts : Facts e) (reach : e.reaches i)
+    (defined : Defined e.pr e.l3 e.p i.fn sc) (items : Scope.Items sc e.inv)
+    {s : Modules.Site} {a : Argument} (used : ArgumentUse sc s a) (proj : typePart a = some t) :
+    Ready e sc i t := by
+  have kinds := (RootArguments.definition_facts e facts.checks i sc reach defined).2.1
+  have domain := items.valid s a used t proj
+  obtain ⟨b, sub⟩ := substitute_exists facts.expanded kinds (items.full s a used)
+  have src := facts.written reach defined (.inr used) sub
+  exact ⟨domain, src.atInstance facts.expanded reach kinds proj sub domain⟩
+
+theorem Facts.constArgument (facts : Facts e) (reach : e.reaches i)
+    (defined : Defined e.pr e.l3 e.p i.fn sc) {s : Modules.Site} {a : CArg}
+    (used : Use sc s (.constant a)) (scope : ConstScoped (Scope.ncOf sc) a) :
+    Constant sc i a := by
+  obtain ⟨_, _, passed⟩ := e.modules
+  obtain ⟨home, kinds, quiet⟩ := RootArguments.definition_facts e facts.checks i sc reach defined
+  have fromUse := (RootArguments.traced_at facts.traced passed home).1 _ (.inl ⟨s, used⟩) a (.self _)
+  refine ⟨scope, ?_⟩
+  rcases RootArguments.literal_of_from home (RootArguments.consts_literal (facts.lits i reach).1)
+      (const_length kinds) quiet facts.evals fromUse with lit | ⟨k, rfl, le⟩
+  · exact lit
+  · rw [const_length kinds] at le
+    exact (Nat.not_lt_of_ge le scope).elim
+
 variable {id : DeclId} {ts : List Ty} {cs : List CArg}
-
-theorem Closed.arg (h : Closed e (.named id ts cs)) (ht : t ∈ ts) : Closed e t := by
-  have sub : ∀ u ∈ t.withArgs, u ∈ (Ty.named id ts cs).withArgs := by
-    intro u hu
-    rw [Ty.withArgs, withArgsList_eq]
-    exact List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨t, ht, hu⟩)
-  obtain ⟨⟨app, scope, runs, lits⟩, asks⟩ := h
-  exact ⟨⟨(applied_named.mp app).2 _ ht, (scoped_named.mp scope).1 _ ht,
-    fun b u mem => runs b u (sub _ mem), fun d us vs mem => lits d us vs (sub _ mem)⟩,
-    fun m n us vs mem => asks m n us vs (sub _ mem)⟩
-
-theorem Closed.named (arity : Arity e.inv id ts cs) (tys : ∀ u ∈ ts, Closed e u)
-    (lits : ∀ a ∈ cs, ∃ n, a = .lit n)
-    (top : ∀ m n, id = .program m n → Witness e (.named id ts cs)) :
-    Closed e (.named id ts cs) := by
-  refine ⟨⟨applied_named.mpr ⟨arity, fun u hu => (tys u hu).concrete.1⟩,
-    scoped_named.mpr ⟨fun u hu => (tys u hu).concrete.2.1, ?_⟩, ?_, ?_⟩, ?_⟩
-  · intro a ha
-    obtain ⟨n, rfl⟩ := lits a ha
-    trivial
-  · intro b u mem
-    simp only [Ty.withArgs, withArgsList_eq, List.mem_cons, List.mem_flatMap] at mem
-    rcases mem with impossible | ⟨v, hv, inside⟩
-    · cases impossible
-    · exact (tys v hv).concrete.2.2.1 b u inside
-  · intro d us ds mem
-    rw [Ty.withArgs, withArgsList_eq, List.mem_cons, List.mem_flatMap] at mem
-    rcases mem with same | ⟨v, hv, inside⟩
-    · cases same
-      exact lits
-    · exact (tys v hv).concrete.2.2.2 d us ds inside
-  · intro m n us ds mem
-    rw [Ty.withArgs, withArgsList_eq, List.mem_cons, List.mem_flatMap] at mem
-    rcases mem with same | ⟨v, hv, inside⟩
-    · cases same
-      exact top m n rfl
-    · exact (tys v hv).requests m n us ds inside
 
 theorem Ready.arg (h : Ready e sc i (.named id ts cs)) (ht : t ∈ ts) :
     Ready e sc i t := by

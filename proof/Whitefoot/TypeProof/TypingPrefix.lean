@@ -36,7 +36,7 @@ private theorem lookup_append {ls more : Locals} {k v}
   | cons x xs ih =>
     obtain ⟨key, lt⟩ := x
     cases same : k == key <;>
-      simp only [List.cons_append, List.lookup, same, Bool.false_eq_true, ↓reduceIte] at found ⊢
+      simp only [List.cons_append, List.lookup, same] at found ⊢
     · exact ih found
     · exact found
 
@@ -52,12 +52,15 @@ private theorem place_append (more : Locals) (p : PlaceW) (pt : Point) (w : Bool
   · exact .inl rfl
   rename_i found _
   cases found with
-  | target => exact .inl rfl
+  | target t cls =>
+    cases t with
+    | decl r _ => cases r <;> cases cls <;> exact .inl rfl
+    | _ => exact .inl rfl
   | «local» l =>
     by_cases generic : (l.cls == .constGeneric) = true
-    · simp only [generic, ↓reduceIte]
-      exact .inl rfl
-    simp only [generic, ↓reduceIte, TCtx.localTy]
+    · left
+      simp only [generic, ↓reduceIte]
+    simp only [generic, TCtx.localTy]
     cases get : cx.locals.lookup (l.name, l.point, l.scope) with
     | none => exact .inr rfl
     | some lt =>

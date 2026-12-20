@@ -363,7 +363,7 @@ private theorem const_scoped {c : CArg} (h : c.closed = true) : ConstScoped 0 c 
     rw [CArg.closed, Bool.and_eq_true] at h
     exact ⟨left h.1, right h.2⟩
 
-private theorem constants_scoped {xs : List Argument} (h : closedArgs xs = true) :
+theorem constants_scoped {xs : List Argument} (h : closedArgs xs = true) :
     ∀ c ∈ constants xs, ConstScoped 0 c := by
   induction xs with
   | nil => intro c hc; cases hc
@@ -392,7 +392,7 @@ private theorem part_scoped (a : Argument) (h : a.closed = true) :
     obtain rfl := List.mem_singleton.mp ht
     exact scoped_named.mpr ⟨types_scoped xs h, constants_scoped (xs := xs) h⟩
 
-private theorem types_scoped (xs : List Argument) (h : closedArgs xs = true) :
+theorem types_scoped (xs : List Argument) (h : closedArgs xs = true) :
     ∀ t ∈ typeParts xs, Scoped 0 0 t := by
   cases xs with
   | nil => intro t ht; cases ht
