@@ -207,6 +207,7 @@ _repository-files:
 	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
 	@bash .github/test-measure-build-cache.sh
+	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
 	@bash .github/test-measurement-details.sh
 	@$(PY) .github/measure-firn.py --self-test
 	@$(PY) .github/recompute-time-budgets.py --self-test
