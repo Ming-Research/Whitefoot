@@ -219,7 +219,7 @@ theorem controlRecord {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Fra
   case ret results =>
     rcases ReplaySteps.ret_member ok.member h with same | ⟨_, res, eq⟩ | ⟨g, rest, eqc, eq⟩
     · exact .inl same
-    · exact line _ eq rfl ⟨ok.member, fun d => by cases d, fun _ hg => by cases hg, ok.drops⟩
+    · exact line _ eq rfl ⟨ok.member, fun d => (by cases d), fun _ hg => (by cases hg), ok.drops⟩
     · subst eqc
       exact line _ eq rfl ⟨ok.member, fun _ => List.cons_ne_nil _ _, below, ok.drops⟩
   case tail entry args rel =>
@@ -246,7 +246,7 @@ theorem controlRecord {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Fra
     exact line _ eq rfl ⟨ok.member, fun _ => List.cons_ne_nil _ _, heads _ rfl rfl, ok.drops⟩
   case overlap members cells next =>
     refine line _ (ReplaySteps.inOrder_strands (order _ _) h) rfl
-      ⟨ok.member, fun _ eq => by simp at eq, ?_, ok.drops⟩
+      ⟨ok.member, fun _ eq => (by simp at eq), ?_, ok.drops⟩
     intro x hx
     rcases List.mem_append.mp hx with new | old
     · obtain ⟨j, origin, act⟩ := ReplaySteps.inOrder_frames _ _ _ _ _ x new
@@ -474,7 +474,7 @@ theorem childStart
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, indexed⟩ := given.launch.stack
   obtain ⟨_, _, _, _, _, _, _, _, ⟨child, look, _, frames, _, member, pending, _⟩, _⟩ :=
     indexed j z entry args hj ha
-  refine ⟨child, look, ⟨member, fun _ => by rw [frames]; exact List.cons_ne_nil _ _, ?_, ?_⟩⟩
+  refine ⟨child, look, ⟨member, fun _ => (by rw [frames]; exact List.cons_ne_nil _ _), ?_, ?_⟩⟩
   · intro g hg
     rw [frames] at hg
     rw [List.mem_singleton.mp hg]

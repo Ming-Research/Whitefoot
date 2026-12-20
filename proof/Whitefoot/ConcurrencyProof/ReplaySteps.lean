@@ -51,8 +51,9 @@ variable {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P} {caller
 theorem tail_strands {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
     (h : applyControl env m1 st f callers (.tail entry args rel) accs eff = .next m₂ e) :
     m₂.strands = setL m1.strands { st with
-      frames := { point := entry, act := (f.origin, (m1.counts f.origin).acts), dests := f.dests,
-        origin := f.origin } :: callers,
+      frames :=
+        { point := entry, act := (f.origin, (m1.counts f.origin).acts), dests := f.dests,
+          origin := f.origin } :: callers,
       pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map
         (fun x => Pending.release x.1 x.2) ++ [Pending.drop f.act] } := by
   simp only [applyControl] at h
@@ -127,7 +128,8 @@ of the statement's handle owes. -/
 theorem atomicEnd_pend {next : P}
     (h : applyControl env m1 st f callers (.atomicEnd next) accs eff = .next m₂ e) :
     ∃ m' pend, completeStatement m1 st.id st.holding = .ok (m', pend) ∧
-      m₂.strands = setL m1.strands { st with holding := [], readOnly := false,
+      m₂.strands = setL m1.strands { st with
+        holding := [], readOnly := false,
         frames := { f with point := next } :: callers, pending := pend ++ st.pending } := by
   simp only [applyControl] at h
   split at h
@@ -169,7 +171,8 @@ theorem ret_member {r : List Owned} (member : st.member = true)
 through the strand's redirects. -/
 theorem scopeExit_exact {ends : List Root} {rel : List (Place × (Owned → List ObjId))} {next : P}
     (h : applyControl env m1 st f callers (.scopeExit ends rel next) accs eff = .next m₂ e) :
-    m₂.strands = setL m1.strands { st with frames := { f with point := next } :: callers,
+    m₂.strands = setL m1.strands { st with
+      frames := { f with point := next } :: callers,
       pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map
         (fun x => Pending.release x.1 x.2) } := by
   simp only [applyControl] at h
@@ -251,7 +254,7 @@ theorem pending_strands {st : Strand P} {p : Pending} {e : List Effect}
     · rename_i m' pend rel
       cases h
       obtain ⟨_, same, ends⟩ := JoinWrites.releaseLog (W := fun _ => True) rel trivial
-      refine .inl ⟨pend, fun a mem => ?_, fun _ eq => by cases eq, ?_⟩
+      refine .inl ⟨pend, fun a mem => ?_, fun _ eq => (by cases eq), ?_⟩
       · obtain ⟨_, _, eq⟩ := ends _ mem
         cases eq
       · rw [Strands.setStrand_strands, same]
@@ -261,7 +264,7 @@ theorem pending_strands {st : Strand P} {p : Pending} {e : List Effect}
     split at h
     · rename_i m' pend life
       cases h
-      refine .inl ⟨pend, fun a mem => ?_, fun _ eq => by cases eq, ?_⟩
+      refine .inl ⟨pend, fun a mem => ?_, fun _ eq => (by cases eq), ?_⟩
       · simp only [endOfLife] at life
         repeat' split at life
         all_goals first
@@ -332,7 +335,7 @@ theorem joining_strands [Code C P] {c : C} {env : Env} {s : StrandId} {st : Stra
     · rename_i m₄ h₄
       cases h
       (simp only [Strands.setStrand_strands, Machine.dropActivations, Machine.emit_strands,
-        Strands.joinResults_strands _ _ _ h₄, Strands.reduceCells_strands _ _ _ _ h₃]) <;> rfl
+        Strands.joinResults_strands _ _ _ h₄, Strands.reduceCells_strands _ _ _ _ h₃, hp, hc]) <;> rfl
     · cases h
   · cases h
 
@@ -349,7 +352,8 @@ theorem resume_strands [Code C P] {c : C} {env : Env} {s : StrandId} {st : Stran
   · split at h
     · rename_i m' write
       cases h
-      (rw [Strands.setStrand_strands, lifecycleWrite_strands write, Machine.emit_strands]) <;> rfl
+      (simp only [Strands.setStrand_strands, lifecycleWrite_strands write, Machine.emit_strands, hp,
+        hc]) <;> rfl
     · cases h
 
 end
