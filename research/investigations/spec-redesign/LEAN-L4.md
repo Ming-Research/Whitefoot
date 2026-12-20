@@ -926,8 +926,7 @@ made. Work #1515 already has the `atomicTwice` and `atomicClaim` pair
 and a proposed proof in `59ec009ea` using the record for each begin,
 `RowRun.binds_of_refWrites` and `EntryHolder.earlier_of_unbound`.
 That commit is outside the main revision merged here (`3516dbe8e`).
-Its statement can be shared unchanged. The parts table still assigns it
-to 4b, while #1516's brief assigns it to 4c.
+Part 4b keeps that proof and its original statement. Part 4c uses it.
 
 #### Can a completed statement still supply the root type?
 
@@ -948,6 +947,34 @@ exempt. To distinguish the type failure from the shape failure, require
 the typed position alone to fail in the latter case and to hold after
 removing the first binding from the lookup. The control without an
 earlier statement must still have a selection with the state exempt.
+
+[Proof run 50583426684](https://github.com/Ming-Research/Whitefoot/actions/runs/50583426684)
+on `205b41fa3` confirmed this distinction. Both executions passed the
+program and step checks and exited with status 0. At 0:6 neither held
+the object yet. With matching declarations both lookups gave `u64`.
+With the second declaration naming a ring, the selection still failed
+with the state exempt. Removing only the earlier binding from the lookup
+changed the root type from `u64` to `Ring<Shared>` and restored the typed
+position. It left the wrong contents untouched.
+
+In contrast, `stateBegin` moves the handle locally and has no earlier
+statement. The first begin already fails on shape. Passing the handle
+by value has the same problem without any state parameter. In #1518's
+`handleAtCall` at `fa0f15d60`
+([proof run 50582026734](https://github.com/Ming-Research/Whitefoot/actions/runs/50582026734)),
+only the window declaration for a handle to a word failed
+`RowLastBinding` at 1:0. Neither exclusion of nesting caught it.
+These comparisons concern lowered graphs.
+
+Proposed correction to the timing above: at begin, require the handle's
+declared state type and every declaration that can supply the captured
+object's stack lookup to agree with its creation type. Use the actual
+creation in the execution prefix [EXEC-2], including after a move or
+argument transfer [TYPE-4, TYPE-5, FN-1]. A release walk or a value's
+shape does not identify a type. This correspondence needs evidence
+independent of the holder proof. It reads no state contents while another
+strand holds the object. The first content check remains immediately
+before the guard can examine state [SHARE-3].
 
 ## The frame invariant
 
