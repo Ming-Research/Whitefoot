@@ -223,12 +223,6 @@ private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev T
       distinct_binders (Bool.and_eq_true_iff.mp typed).1⟩
   | _ => simp [Ev.boundRefs] at member
 
-private theorem read_store {P : Type} {reach : StrandReach} {row next : Row P}
-    {s u : Store} {a : Access} {added : List RowEvent} (step : RowAdvance reach row s a added next u)
-    (kind : a.kind = .read) : u = s := by
-  cases step <;> try rfl
-  all_goals simp_all
-
 private theorem unique_index {xs : List String} (unique : xs.Nodup) {i j : Nat} {name : String}
     (hi : xs[i]? = some name) (hj : xs[j]? = some name) : i = j := by
   induction xs generalizing i j with
@@ -326,7 +320,7 @@ private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Sto
       have kind := resolution_reads _ _ _ (List.mem_of_getElem? atBatch)
       have matchKind := (x.positions.2 _ _ _ atEvent).2.1
       simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matchKind
-      exact .inl (read_store x.advance (matchKind.1.1.1.trans kind))
+      exact .inl (x.advance.read_store (matchKind.1.1.1.trans kind))
     · rw [List.getElem?_append_right (Nat.le_of_not_gt first), List.getElem?_map] at atBatch
       obtain ⟨n, nn, _⟩ := Option.map_eq_some_iff.mp atBatch
       obtain ⟨w, sel, _, index, _, write⟩ := emit nn
@@ -944,7 +938,7 @@ variable {C P : Type} [Code C P] {d : RowContext C P Ty}
 private theorem nodeAt_binding : nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.node) := by
   simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atNode, RowRun.context, ctxAt]
 
-private theorem binding_declared {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
+theorem binding_declared {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : ∃ t, d.b.decl? name = some (t, .ref) := by
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) ev).1
   cases e with
@@ -986,7 +980,8 @@ private theorem binding_user_name {e : Ev Ty} {name : String} (ev : e ∈ d.node
     List.mem_flatMap.mpr ⟨d.node, List.mem_of_getElem? d.atNode, List.mem_flatMap.mpr ⟨e, ev, inNames⟩⟩
   simpa using List.all_eq_true.mp (Bool.and_eq_true_iff.mp body).2 name (List.mem_append.mpr (.inr h))
 
-private theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
+/-- The program's atomic binders are distinct from the references bound by any event. -/
+theorem binder_not_atomic {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : name ∉ d.b.atomicBinders := by
   have form := d.reached.1.2.1
   simp only [programFormed, Bool.and_eq_true] at form
@@ -1070,6 +1065,31 @@ private theorem state_root_of_formation {pre : List (Ev Ty)} {e : Ev Ty} {name :
   · have eq := List.mem_singleton.mp loc
     subst l
     exact direct
+
+/-- A location of a valid reference in the state before an event of the
+node, rooted at an object's state, is rooted at the binding of an atomic
+statement. -/
+theorem state_root_at {pre : List (Ev Ty)} {h : Holder Ty} {l : Loc Ty} (hp : pre <+: d.node.evs)
+    (member : h ∈ (d.captures pre).input.holders) (loc : l ∈ h.targets) :
+    ∀ name, l.known.root = .state name → name ∈ d.b.atomicBinders := by
+  have roots : ∀ n ∈ d.b.nodes, ∀ ev ∈ n.evs, Joins.FormationRoot (StateRoot d.b) ev :=
+    fun _ hn _ he => event_state_root hn he
+  obtain ⟨_, pass⟩ := Joins.final_pass_for d.reached.1.1 d.reached.1.2.1 d.body (by simp [StateRoot]) roots
+  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have hi := Realized.ins_of_stateAt d.body d.state
+  rw [(pass.atNode hj).before] at hi
+  have start : Joins.Good (StateRoot d.b) d.input := Option.some.inj (Option.some.inj hi) ▸ (pass.goodAt hj).1
+  have good : Joins.Good (StateRoot d.b) (d.captures pre).input := by
+    unfold RowRun.captures capturesThrough
+    apply Joins.fold_inv (fun a : CaptureState Ty => Joins.Good (StateRoot d.b) a.input) start
+    intro a hg ev mem
+    have hm : ev ∈ ((d.b.nodes[d.j]?).getD {}).evs := by rw [d.atNode]; exact hp.subset mem
+    exact hg.event d.context ev (pass.formed.2 d.j hj ev hm)
+  have hroot := (good.holders.paths h member l loc).root
+  intro name hn
+  apply hroot name
+  have same : l.root = l.known.root := by cases l <;> rfl
+  rw [same, hn]
 
 private theorem symbolic_root_kept {pre : List (Ev Ty)} {e : Ev Ty} {s u : Store} {name : String}
     {p : RPlace Ty} {l : Loc Ty} (hp : pre <+: d.node.evs) (ev : e ∈ d.node.evs)
