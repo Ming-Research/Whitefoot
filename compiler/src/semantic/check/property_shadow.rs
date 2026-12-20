@@ -240,7 +240,25 @@ impl TypeContext<'_> {
         old: bool,
         new: impl Fn(&Resolver<'_, PropertyView<'_, '_>>) -> Option<bool>,
     ) {
-        self.record_property_at(question, ty, site, None, old, new);
+        self.record_property_at(question, ty, site, None, old, new, false);
+    }
+
+    fn record_formed_property(
+        &self,
+        question: Question,
+        ty: CheckedType,
+        site: Option<String>,
+        old: bool,
+        new: impl Fn(&Resolver<'_, PropertyView<'_, '_>>) -> Option<bool>,
+    ) {
+        static ONCE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            match std::env::var("WF_WALK").as_deref() {
+                Ok("repeat") => false,
+                Ok("once") => true,
+                _ => panic!("unknown reachability comparison"),
+            }
+        });
+        self.record_property_at(question, ty, site, None, old, new, *ONCE);
     }
 
     /// [`Self::record_property`] for a property decided at a site, with the
@@ -253,16 +271,27 @@ impl TypeContext<'_> {
         refused: Option<(String, Place)>,
         old: bool,
         new: impl Fn(&Resolver<'_, PropertyView<'_, '_>>) -> Option<bool>,
+        checked_in_formed_loop: bool,
     ) {
-        if !recording::active() || !self.property_concrete(ty) {
+        if !recording::active() || (!checked_in_formed_loop && !self.property_concrete(ty)) {
             return;
         }
         let view = PropertyView(self);
-        let answer = |table: &Table| new(&Resolver { table, types: &view });
+        let calls = std::cell::Cell::new(0);
+        let answer = |table: &Table| {
+            calls.set(calls.get() + 1);
+            new(&Resolver { table, types: &view })
+        };
+        let base = &super::super::kernel::property::TABLE;
+        let reuse = recording::reuse_answer().then(|| answer(base));
         let under = recording::EXPECTED
             .iter()
             .zip(recording::expected_tables())
             .map(|(expected, table)| match expected.change {
+                Change::Active(deviation) if reuse.is_some() => {
+                    self.deviation_answer(deviation, question, ty, reuse.unwrap(), base)
+                }
+                Change::Site { .. } if reuse.is_some() => reuse.unwrap(),
                 Change::Active(deviation) => {
                     self.deviation_answer(deviation, question, ty, answer(table), table)
                 }
@@ -277,9 +306,10 @@ impl TypeContext<'_> {
             site,
             refused,
             old,
-            new: answer(&super::super::kernel::property::TABLE),
+            new: reuse.unwrap_or_else(|| answer(base)),
             under,
         });
+        assert_eq!(calls.get(), if reuse.is_some() { 2 } else { 4 });
     }
 
     /// The answer the active checker gives under `deviation`, from the
@@ -376,10 +406,10 @@ impl TypeContext<'_> {
                 &self.elements,
                 &|_| None,
             ) {
-                self.record_property(Question::Copy, ty, None, old, |r| r.copy(ty));
+                self.record_formed_property(Question::Copy, ty, None, old, |r| r.copy(ty));
             }
             if let Ok(class) = self.linearity_class(&context, ty) {
-                self.record_property(
+                self.record_formed_property(
                     Question::Drop,
                     ty,
                     None,
@@ -388,20 +418,20 @@ impl TypeContext<'_> {
                 );
             }
             if let Ok(old) = self.has_nonempty_release(&context, ty) {
-                self.record_property(Question::ReleaseDoesWork, ty, None, old, |r| {
+                self.record_formed_property(Question::ReleaseDoesWork, ty, None, old, |r| {
                     r.release_does_work(ty)
                 });
             }
             if let Ok(part) = self.first_non_equality_part(&context, ty) {
-                self.record_property(Question::Equality, ty, None, part.is_none(), |r| {
+                self.record_formed_property(Question::Equality, ty, None, part.is_none(), |r| {
                     r.equality(ty)
                 });
             }
             if let Ok(old) = self.const_eligible_type(ty) {
-                self.record_property(Question::ConstItem, ty, None, old, |r| r.const_item(ty));
+                self.record_formed_property(Question::ConstItem, ty, None, old, |r| r.const_item(ty));
             }
             if let Some(shape) = self.container_shape(ty) {
-                self.record_property(
+                self.record_formed_property(
                     Question::HeapStorage,
                     ty,
                     None,
@@ -480,6 +510,6 @@ impl TypeContext<'_> {
         let admitted = refused.is_none();
         self.record_property_at(Question::Placement, ty, site, refused, admitted, |r| {
             r.refused_placement(ty, at).map(|refused| refused.is_none())
-        });
+        }, false);
     }
 }

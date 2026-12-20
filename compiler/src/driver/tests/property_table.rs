@@ -139,13 +139,23 @@ fn line(case: &str, record: &Record) -> String {
 /// research record.
 #[test]
 fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed() {
+    let _reader_time = super::kernel_corpus::CorpusReaderTime::start();
     // The one shared check of every case.
     let corpus = super::kernel_corpus::corpus();
     assert!(corpus.len() > 1000, "the corpus is read: {} cases", corpus.len());
-    let results = corpus
-        .iter()
-        .map(|case| (case.case.clone(), case_records(case)))
-        .collect::<Vec<_>>();
+    let owned;
+    let results = if std::env::var("WF_PROPERTY_ARM").unwrap() == "both" {
+        corpus.iter().map(|case| {
+            let mut seen = std::collections::HashSet::with_capacity(case.properties.len());
+            let distinct = case.properties.iter().filter(|&record| seen.insert(record)).collect::<Vec<_>>();
+            (&case.case, (&case.refusal, distinct))
+        }).collect::<Vec<_>>()
+    } else {
+        owned = corpus.iter().map(|case| (case.case.clone(), case_records(case))).collect::<Vec<_>>();
+        owned.iter().map(|(path, (refusal, records))| {
+            (path, (refusal, records.iter().collect::<Vec<_>>()))
+        }).collect::<Vec<_>>()
+    };
     let rejecting = rejecting_rules();
     let mut used = vec![0_usize; EXPECTED.len()];
     let mut compared = BTreeMap::<String, (usize, usize)>::new();
@@ -153,7 +163,7 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
     let mut unresolved = Vec::new();
     let mut decided = BTreeSet::new();
     let mut decided_cases = BTreeSet::new();
-    for (path, (refusal, records)) in &results {
+    for &(path, (refusal, ref records)) in &results {
         let case = case_id(path);
         for record in records {
             let counts = compared.entry(format!("{:?}", record.question)).or_default();
@@ -244,4 +254,37 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
         compared.values().map(|(records, _)| records).sum::<usize>() > 1000,
         "the corpus forms types: {compared:?}"
     );
+    drop(_reader_time);
+    use std::fmt::Write;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    fn fingerprint(values: impl IntoIterator<Item = impl Hash>) -> u64 {
+        let mut hash = DefaultHasher::new();
+        for value in values {
+            value.hash(&mut hash);
+        }
+        hash.finish()
+    }
+    let mut trace = String::new();
+    assert_eq!(corpus.len(), results.len());
+    let mut total = 0_usize;
+    let mut whole = 0_usize;
+    use crate::semantic::kernel::property::recording::Question;
+    for (raw, (path, (refusal, distinct))) in corpus.iter().zip(&results) {
+        assert_eq!(&raw.case, *path);
+        assert_eq!(&raw.refusal, *refusal);
+        total += raw.properties.len();
+        whole += raw.properties.iter().filter(|record| matches!(record.question,
+            Question::Copy | Question::Drop | Question::ReleaseDoesWork |
+            Question::Equality | Question::ConstItem | Question::HeapStorage
+        )).count();
+        writeln!(trace, "{:?}\t{refusal:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            path.file_name(), raw.properties.len(), fingerprint(&raw.properties),
+            distinct.len(), fingerprint(distinct), raw.relations.len(),
+            raw.states.len(), raw.permissions.len()).unwrap();
+    }
+    writeln!(trace, "{compared:?} {used:?} {decided:?} {decided_cases:?}").unwrap();
+    let calls = if crate::semantic::kernel::property::recording::reuse_answer() { 2 } else { 4 };
+    assert!(whole > 0 && whole < total);
+    super::kernel_corpus::write_corpus_timing(format_args!("properties count={total} whole={whole} asserted_table_calls_per_record={calls}"));
+    std::fs::write(std::env::var_os("WF_PROPERTY_TRACE").unwrap(), trace).unwrap();
 }
