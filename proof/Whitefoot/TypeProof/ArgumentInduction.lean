@@ -8,9 +8,9 @@ or equality of declarations with the same spelling is required. -/
 
 namespace Kernel.L3.ArgumentExpansion
 
-open Modules (BoundUnit DeclRef DeclView ModId FileId Site TyW WTok Program Params)
+open Modules (BoundUnit DeclRef DeclView ModId FileId Site TyW WTok Params)
 
-variable {u : BoundUnit} {pr : Params} {l3 : L3Params} {p : Program} {sc : NameScope}
+variable {u : BoundUnit} {pr : Params} {l3 : L3Params} {p : Modules.Program} {sc : NameScope}
   {r : DeclRef} {b : DeclView} {pt : Point} {s : Site} {q : Modules.Path} {ws : List TyW}
 
 /-- Lists consumed in the construction of the binding itself. Other
@@ -50,7 +50,7 @@ theorem CanEnter.slice {w v : TyW} (can : CanEnter sc pt s w)
   obtain ⟨zs, read⟩ := can path (inside _ mem) ref decl group
   exact ⟨zs, expansion_at read site⟩
 
-def SuppliedAt (pr : Params) (l3 : L3Params) (p : Program) (u : BoundUnit) (r : DeclRef) : Prop :=
+def SuppliedAt (pr : Params) (l3 : L3Params) (p : Modules.Program) (u : BoundUnit) (r : DeclRef) : Prop :=
   ∀ (m : ModId) (f : FileId) (d : DeclView), r = .decl m d.name → d.kind = .binding →
     Checked u (NameScope.of pr l3 p m f d) →
     ∃ zs, Supplied (NameScope.of pr l3 p m f d) zs

@@ -196,8 +196,15 @@ private theorem exchange_at {input : Except Miss Found} {exchange : String → B
         Option (Point × Option Nat × LocatedQuestion)) = some row) :
     ∃ qualifier items tail t, cut = some (qualifier, items, tail) ∧ project items = some [.ty t] ∧
       row = (pt, owner, ⟨.value t, .exchangeOperand, .targ⟩, s) := by
-  split at h <;> try contradiction
-  rename_i n dom cls hit
+  rcases input with miss | found
+  · cases h
+  rcases found with l | ⟨target, cls⟩
+  · cases h
+  rcases target with m | ⟨r, d⟩ | ⟨r, d, v⟩ | ⟨n, dom⟩
+  · cases h
+  · cases h
+  · cases h
+  dsimp only at h
   cases en : exchange n with
   | false => rw [en] at h; cases h
   | true =>
@@ -210,8 +217,8 @@ private theorem exchange_at {input : Except Miss Found} {exchange : String → B
         | some [.ty t] => some (pt, owner, PlaceQuestion.mk (.value t) .exchangeOperand .targ, s)
         | _ => none) = some row at h
       split at h <;> try contradiction
-      rename_i t one
-      exact ⟨qualifier, items, tail, t, rfl, one, (Option.some.inj h).symm⟩
+      refine ⟨qualifier, items, tail, _, rfl, ?_, (Option.some.inj h).symm⟩
+      assumption
 
 theorem Correspondence.exchanges (corr : Correspondence sc) (encoding : ArgumentEncoding)
     (checks : UseChecks sc) (closed : ∀ site x, UseBindings sc site x) :
