@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.ArgumentWitnesses
 import Whitefoot.TypeProof.BindingCycles
 import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.Constants
@@ -450,13 +451,24 @@ example (acyclic : AcceptedGraphAcyclic) (p : Program) (u : BoundUnit)
     (row : p.isBundleModule m = false) : ¬ Reaches (DependsOn p) m m :=
   acyclic p u ok m mem row
 
+-- The existence proof receives the projections before any kind or
+-- field theorem. The const application proof consumes this same interface.
+example : BindingCycleChecks → ApplicationReportChecks → ArgumentEncoding →
+    ArgumentExpansion.BodyProjection → ArgumentExpansion.TypeColumns → ParameterHeadExpansions :=
+  parameterHeadExpansions_of
+
+example : ExpandedArguments → ModuleVerdictSources → ArgumentExpansion.BodyProjection →
+    ArgumentExpansion.TypeColumns → RawExchangeSources := rawExchangeSources_of
+
 example (once : InventoryConditionsGiveOnce) (reports : ApplicationReportChecks)
-    (lists : ArgumentExpansionExists) (kinds : ArgumentKindsAndScope)
+    (project : ArgumentExpansion.BodyProjection) (columns : ArgumentExpansion.TypeColumns)
+    (kinds : ArgumentKindsAndScope)
     (num : ArgumentNumbering) (params : ParameterOrigins) (sub : ArgumentSubstitution)
     (arity : InstantiationArity) (enc : ArgumentEncoding) (roles : LookupByRoleOnly)
     (resolve : LookupExtendsResolve) (acyclic : AcceptedGraphAcyclic) (edges : WrittenEdges) :
     ModuleFieldSources ∧ PartTypesFinite := by
   have cycles : BindingCycleChecks := bindingCycleChecks_of resolve once acyclic
+  have lists : ArgumentExpansionExists := argumentExpansionExists_of cycles reports enc project columns
   have ea := expandedArguments_of cycles reports lists kinds num params sub arity enc
   exact ⟨moduleFieldSources_of ea roles, partTypesFinite_of resolve acyclic edges ea roles⟩
 

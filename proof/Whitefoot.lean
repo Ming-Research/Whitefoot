@@ -465,6 +465,7 @@ import Whitefoot.TypeProof.ArgumentRows
 import Whitefoot.TypeProof.ArgumentReaders
 import Whitefoot.TypeProof.ArgumentReferents
 import Whitefoot.TypeProof.ArgumentParameters
+import Whitefoot.TypeProof.ArgumentWitnesses
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames
