@@ -59,6 +59,7 @@ private theorem fold_formation :
       rw [hy]
       exact fold_formation rest (some y) sel h'
 
+omit [DecidableEq Ty] in
 /-- A reference formation that succeeds, a reference argument's included,
 selects what its place selects. -/
 theorem concretize_of_resolveFormation {c : Ctx Ty} {p : RPlace Ty} {sel : Sel}

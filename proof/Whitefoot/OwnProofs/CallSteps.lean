@@ -6979,15 +6979,26 @@ private theorem marked_value {rows : List RowEvent} {a : Access} {v : Option Hel
     | .access a w => if a.updateTarget then some w else none
     | .refBind .. => none
   have mem : v ∈ taken := List.mem_filterMap.mpr ⟨_, seen, by simp [marked]⟩
-  change (match (generalizing := false) taken with
-          | [some (.owned x)] => decide (old = x)
-          | _ => false) = true at matchArg
-  split at matchArg
-  · rename_i x eq
-    rw [eq] at mem
-    rw [of_decide_eq_true matchArg]
-    exact List.mem_singleton.mp mem
-  · contradiction
+  suffices aux : ∀ xs : List (Option Held), v ∈ xs →
+      (match xs with
+       | [some (.owned x)] => decide (old = x)
+       | _ => false) = true → v = some (.owned old) from aux taken mem matchArg
+  intro xs hv ok
+  cases xs with
+  | nil => cases hv
+  | cons h rest =>
+    cases h with
+    | none => cases ok
+    | some x =>
+      cases x with
+      | owned v' =>
+        cases rest with
+        | nil =>
+          have eq : old = v' := of_decide_eq_true ok
+          rw [eq]
+          exact List.mem_singleton.mp hv
+        | cons => cases ok
+      | _ => cases ok
 
 /-- The target and each reference argument are compared at the same
 boundary, with the same interpretation of covers. Taking a value compares

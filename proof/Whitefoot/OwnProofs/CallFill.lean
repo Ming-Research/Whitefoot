@@ -26,7 +26,7 @@ private theorem other (ne : i ≠ j) : pathsUnder ((i :: l) :: ps) j = pathsUnde
 private theorem free (i : Nat) (l : Path) (ps : List Path) :
     ((i :: l) :: ps).contains [] = ps.contains [] := by
   apply Bool.eq_iff_iff.mpr
-  simp [List.contains_iff_mem]
+  simp
 
 /-- The occupied and vacant cases of a single field. -/
 private def check (tc : TypeCells Ty) (n : Nat) (t : Ty) (ps : List Path)
@@ -95,7 +95,8 @@ private theorem child_size {xs : Parts} {v : Owned} (get : xs.get? i = some (som
   | zero =>
     cases xs <;> simp [Parts.get?] at get
     subst v
-    simp [Parts.size]
+    simp only [Parts.size]
+    omega
   | succ i ih =>
     cases xs <;> simp [Parts.get?] at get
     all_goals
@@ -261,7 +262,8 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
               have eq := yes.1
               subst i
               have base : RowEdit.storageAt tc s rt q = some t := by
-                simp [RowEdit.storageAt, addr, outer, el]
+                simp only [RowEdit.storageAt, addr, Option.bind_some, outer, Bool.false_eq_true,
+                  ↓reduceIte, el, Option.map_some]
               have step : RowEdit.route tc s q t [Layout.slots, j] = some a := by
                 simp [RowEdit.route, outer, el]
               simp only [el, same, Bool.and_eq_true] at data ⊢
@@ -327,7 +329,7 @@ theorem slot_eq (edit : Edit s u d) :
           rw [sameWord Layout.len (by decide), sameWord Layout.head (by decide),
             sameWord Layout.cap (by decide)]
         simp only [base] at addr desc
-        rw [addr, desc]
+        simp only [addr, desc]
       · simp [hk]
 
 variable [DecidableEq Ty] {act : ActId} {name : String} {holes : List Place}
@@ -376,7 +378,7 @@ theorem fill {w : Owned} (edit : Edit s u d) (root : d.root = .binding act name)
   by_cases under : q.covers d = true
   · have hr := (ov_covers_iff.mp under).1
     have binding := hr.symm.trans root
-    have ht := edit.typed (protect (fun h => by rw [safe h])) here
+    have ht := edit.typed (protect (fun h => by rw [safe h]; exact Nat.le_refl _)) here
     have hd := edit.typed (protect (fun _ => Nat.le_refl _)) there
     by_cases eq : q = d
     · subst q
@@ -420,7 +422,6 @@ theorem fill {w : Owned} (edit : Edit s u d) (root : d.root = .binding act name)
       rw [dest, below get] at value
       obtain ⟨v', read, same⟩ := Option.map_eq_some_iff.mp value
       cases same
-      rw [get]
       rw [← slot_eq (tc := tc) (rt := rt) edit, dest] at filled
       exact close _ fit get physical ((walk_owned get _ _ _).trans ty) filled read
         (Nat.lt_succ_self _) (Bool.or_eq_true_iff.mpr (.inr old))
