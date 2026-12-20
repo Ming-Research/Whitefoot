@@ -152,10 +152,10 @@ and takes a parallel part's statement as a premise.
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
 | 4a (item 921), the corrections and the fits | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowEstablished.lean`, `Fixtures/Lowering.lean`, the affected proofs and fixtures | the four corrections of "Block D's new bindings and owners after a row (#921)" below, the harness's check of each of part 4's statements, `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, and `RowHeldWellFormed` (conjunct 9) from `RowPrefixReferences` | part 5c4c3's `RowPrefixReferences` |
 | 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `OwnProofs/RowEntryHolder.lean`, `OwnProofs/RowPrefixBindings.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` covers the binding roots and pending destination (#1013). `rowEntryHolder` recovers the same valid holder on entry when the row has no binding record for it (#1515). | 4a, B's lemmas and part 5c4c2's `RowPrefixBindings` |
-| 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding`. Item 1580 proves occupancy at a binding from the occupancy of each event boundary (`RowOccupied.occupied_of_boundary`, `rowBindingOccupied_of_boundaries`); `RowBindingOccupied` stays open until the boundary statement is proved. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
+| 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding` conditionally, from `FramesDistinct`, `RowSharingInduction` and `RowFormedPlacesPresent` ("Block D's last binding of a valid holder (#1579)" below). Item 1580 proves occupancy at a binding from the occupancy of each event boundary (`RowOccupied.occupied_of_boundary`, `rowBindingOccupied_of_boundaries`); `RowBindingOccupied` stays open until the boundary statement is proved. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
 | 4d, shared corrections (item 1517) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEntries.lean`, affected proofs and fixtures | actual row selection, ancestor protection, atomic sources, `FramesDistinct`, the boundary projection and both uses of the new argument statement | `RowSharingInduction` and `RowPopShares` for the boundary, `RowTailSelections` in the two applications |
 | 4d, arguments (item 1572) | `OwnProofs/` | `RowTailSelections` | 4d's corrections and merged prefix proofs |
-| 4d, typed positions (item 1573) | `OwnProofs/` | `RowEntriesTyped` | 4d's corrections, 4a and `RowTailSelections` |
+| 4d, typed positions (item 1573) | `OwnProofs/RowEntriesTyped.lean`, `OwnProofs/Cover.lean` | `rowEntriesTyped_of_tails` derives `RowEntriesTyped` from `RowTailSelections` | 4d's corrections, 4a and `RowTailSelections` |
 | 4d, separation (item 1574) | `OwnProofs/` | `RowEntriesApart` | 4d's corrections, `RowTailSelections` and `RowBoundaryWitnesses` |
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
 | 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c4's `RowCoversApart` |
@@ -3383,6 +3383,111 @@ it stays valid, scope exit only removes holders, and a binding of a
 different name cannot have introduced it. This gives the same holder,
 including its targets, in the entry state.
 
+### Block D's last binding of a valid holder (#1579)
+
+**What is proved.** `RowLastBinding.rowLastBinding_of`, in
+`OwnProofs/RowLastBinding.lean`, has the type
+`FramesDistinct → RowSharingInduction → RowFormedPlacesPresent →
+RowLastBinding`. The statement `RowLastBinding` is as it was. `FramesDistinct`
+is proved on main (`framesDistinct`), and the other hypotheses of
+`RowSharingInduction` are supplied inside the proof by `rowComparisonSound`,
+`rowPrefixCorrespondence`, `RowBinding.rowBindingShares`,
+`RowEditAccess.rowEditShares` and `RowPop.rowPopShares`. The table keeps
+`RowLastBinding` open, because the theorem does not have the statement's type,
+and lists `RowFormedPlacesPresent` as open. The theorem reads none of
+`RowInvalidationSound`, `RowSelectionKept`, `RowEventsAgree`, `RowHeldFit`.
+
+**The three kinds of record.** `RowRun.sourceRecords` says that a binding
+record of the node is a transfer's, an atomic begin's or a source event's, at
+the position the capture counts give. For a holder valid after the node:
+
+- A transfer's records bind argument temporaries only
+  (`nonargument_not_transfer`), and the name of a holder of the output state is
+  no machine name (`RowRun.output_user`), so a transfer's record is ruled out.
+- An atomic begin is the node's one event, and its binder is written by the
+  last access of the row (`RowAccess.atomic_last`), so the cut after the
+  access is the row's end store. `controlMatches` gives the binder holding
+  the reference to the object's state (`atomic_control`). The reference
+  selects an existing, typed place and is valid by the record the access made
+  (`RowAccess.valid_at_bind`). The state lies outside the activation, so its
+  shape is asked, and `selectionHoles` exempts the state a waiting
+  statement's binder names (`Control.waitingBinder`).
+- A source event writes the name at one access of its batch. The cut after
+  that access is inside the batch, where later binders are not yet written.
+  `RowBinding.binding_witness_at` gives the coherent witness there: its
+  `binding_lookups` now also says that every cut of the batch holds the roots
+  other than the batch's binders as they were before the event, and
+  `root_interval` carries that to the cut. Following the holder back through
+  the later events (`EntryHolder.earlier_of_unbound`) shows that it is the
+  one the event output, since no later record binds the name. A range keeps
+  its base in the held reference (`heldOf`, `heldOf_record`), which is what
+  the selection's location reads when the range has no element, as in
+  `emptyRangeTransfer` and `emptyRangeAcrossTake`.
+
+**What the premises and the formation do not give.** `RowSelected` asks
+that every place of the selection exists in the store the binding leaves, and,
+outside the activation, that it holds a value of the variable's declared shape
+but at the places the row exempts. The formation does not give either for a
+slot. `Sel.lenShaped` checks `len ≤ cap` and the types along the path, and
+its comment leaves the occupancy of other slots to the values' fit.
+`RowEdit.route` reads the store at a field's parent, not at a storage's slot
+components. `Store.placeExists` needs the physical part count of the
+aggregate the slot is in, and no proved statement says that count at a cut
+inside a row: `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` are
+about the row's end, the entry agreement is about the entry, and
+`RowHeldFit`, which would carry the entry's fit to the row's end, takes
+`RowLastBinding` as a premise. The minimal witness is a node that writes a local
+window `v` and then binds `r = &v[1]`: the places `r` selects exist only if
+`v`'s slots still have two parts at the binding's access. No program that
+makes it false was found, and none was proved to make it true. The statement
+`RowFormedPlacesPresent` is that obligation, at the formation's cut: the
+places the record selects exist in the store before the access, and, where
+they and a range's base lie outside the activation, they fit the variable's
+declared shape but at `selectionHoles`. The binding's write changes only the
+binder's root and no target is rooted at it (`binding_witness_at`), so the
+facts carry to the store after the access. Item 1611 proves it. The
+alternatives were to prove the part counts in this item by an induction over
+every kind of access, which overlaps `RowHeldFit`, and to prove existence only
+for field and payload targets, which leaves most references to array
+elements unproved.
+
+**The check.** `formedPlacesJudged` in `Fixtures/Lowering.lean` judges
+`RowFormedPlacesPresent`'s own definition at each access of a row's
+execution: for each record of a variable the node binds in the activation,
+the existence of the record's places in `x.before` and, outside the
+activation, `heldFits` there with the variable's holes. `rowFormedJudged`
+takes the accesses, the bound variables and the holes (`selectionHoles`) of
+a frame's row from the machine, `rowFindings` reports the findings of
+exactly its records, and `Report.rowStatements` lists the name.
+`Fixtures/OwnershipHeldFit.lean` shows that the check detects the failure and
+that the wiring is not empty:
+
+- Handmade accesses, through `formedPlacesFindings`: `v[1]` of a window whose
+  slots are cut to one part (a finding), the same access over the whole
+  window (none), the same record of a variable the node does not bind (none),
+  and a reference to an object's state holding an empty record where the
+  declared type is `u64` (a finding on the fit; none for a number).
+- Machine runs, through `rowFormedJudged` and `rowFindings`: the accepted
+  case `contentWrite` and a whole array bind `p` to `a[1]` and judge one
+  record each (`("p", true, true)`, no finding). The same program over an
+  array whose descriptor counts two elements and whose slots hold one forms
+  the reference from the descriptor words alone, and the run judges
+  `("p", false, true)` and reports `RowFormedPlacesPresent` at
+  `function 0 node 1: p`. A callee binds `r` to the vacant slot its caller
+  passed, which lies outside its activation under the target its row
+  reaches; the run judges `("r", true, true)`, and the same records judged
+  with no hole give `("r", true, false)`, so the holes `rowFormedJudged`
+  passes are those that decide the result.
+
+The proof check of `c7c66bf7e`
+([run 50636170339](https://github.com/Ming-Research/Whitefoot/actions/runs/50636170339))
+passed with every earlier expectation unchanged, `emptyRangeTransfer`,
+`emptyRangeAcrossTake`, `stateDuringUpdate`, `stateReopen`, `stateBegin` and
+`handleAtCall` among them, and with the cases above. No run that
+`rowFindings` judges in the fixtures reports `RowFormedPlacesPresent` beyond
+the cut array. The count of fixture runs that contain a source binding was
+not taken, so what the check judged on the other fixtures is not known.
+
 ### Covered field types and reference-arm variants (#1523)
 
 For an owned selection or destructuring, `writes_owned` reads the covered
@@ -3880,6 +3985,52 @@ excludes it. #1516 also defers a waiting binder's fit until its statement
 takes effect (`Control.waitingBinder`). For the length-zero window of
 `stateOverField`, `RowEventsAgree` therefore no longer reports the begin's
 row. The lost fit still shows in `finalFit`.
+
+#### What part 4d's typed positions proved (#1573)
+
+`OwnProofs/RowEntriesTyped.lean` proves `rowEntriesTyped_of_tails :
+RowTailSelections → RowEntriesTyped`. #1572's statement is its only
+premise, so `theorems.txt` keeps `RowEntriesTyped` open with a note naming
+the proof. It reads the incoming frame's `rowsApartHeld`, `entriesTyped` and
+`heldWellFormed` from `frameAgrees`. It takes neither `RowEntriesApart` nor
+`RowEventsAgree`, no agreement of the output frame and no sequential
+premise. It follows obligation 2 above as follows:
+
+- The entry binding stays the same through the row, by
+  `RowPrefixReferences`.
+- Each target keeps its typed position by `RowKept.Edit.typed` at each
+  edit. A write in another activation keeps the place `writesUnderRow`
+  selected. On the same parameter it lies at or below a slot of that
+  parameter's held value, and `rangeHeldOk` gives every such slot one
+  depth. On another parameter `rowApartFrom_protected` excludes a strict
+  ancestor.
+- A write in this activation has another root (`ov_entry_outside`).
+- For a write rooted at a state, `Cover.lean` adds `stateWriteSource`. It
+  is the state counterpart of `stepWriteCover` and keeps the place a
+  parameter's `writes` entry selects. When no such entry covers the write,
+  it comes from a statement of the node, and `atomicSources_noLocalState`
+  excludes that.
+- A constant is never written (`RowKept.edit_of_advance`).
+- A state root keeps its declared type because this activation holds no
+  statement binding for it at either end (`atomicSources_entry`). The row
+  also writes no other activation's statement binding (`binder_kept`): that
+  binding is a reference variable, `framesDistinct` keeps its activation
+  apart, and a write there would lie under a typed entry target.
+- A prepared argument temporary takes `RowEdit.selectionTyped` and its fit
+  with no pending destination from `RowContext.tailTypingInput`. The fit
+  gives the selected place a value, which makes every parent on its route
+  occupied, and `RowKept.walk_field` and `walk_slot` give `typeUnder` layer
+  by layer (`route_walk`). A range's elements take their type from
+  `RowEdit.range_types`. A node with no self-tail call holds no prepared
+  reference (`noPreparedRefs` of `stepLeaves`).
+
+On `7119f8f9b`, [proof run 50637683422](https://github.com/Ming-Research/Whitefoot/actions/runs/50637683422)
+passed all six stages. The build includes `StandardAxioms`, and the
+theorem stage checks the table. After main's merge at `b6d975ec2`, the proof
+uses main's `RowRun.atomic_sources` and `atomicSources_noLocalState` in place
+of its own copies. The new file then has 613 lines, and the additions to
+`Cover.lean` have 77. No fixture changed, and every fixture kept its
+result.
 
 ### Block D's ownership after a row (#1013)
 
@@ -4634,7 +4785,16 @@ store is a local input, with no claim that the run reached it.
 **Inside the row.** `middleRing` installs a ring of length two through
 the cursor, forms a reference to a field of element 0, writes element 1,
 reads through the reference and replaces the ring. Both runs passed the
-program checks, realized every step and returned status 0.
+program checks and returned status 0. The installation
+overwrites the cursor's referent, so the formation that follows it in the same
+row is OP-4's rejection: the model has no fact about the length the overwrite
+gives. The installation is a row of its own (node 6, ending with its scope
+exit, which releases the ring it displaces) and the formation, the
+write, the read and the replacement are the next row (node 7). The capacity 2
+run realizes every step. In the capacity 1 run the installation row is the
+first step that does not realize its node: it leaves a ring whose capacity is
+below its length, which is not a ring of its type (`function 0 node 6: what it
+leaves`).
 
 | Capacity installed at node 6 | `lenShaped` before the read | Valid in the analysis | Valid in the trace |
 | --- | --- | --- | --- |
@@ -6866,20 +7026,17 @@ the fixtures check their lengths separately from the step judgment.
 In `sliceWithSwap` the loop joins `a.0` and `a.1` in the cover for
 `s`. At node 4, `s` names `a.0` and `r` names the two-element `c`.
 The row exchanges `s^` and `b` [OP-11], binds `r = &s^`, then forms
-`z = &r^[2..2]` [REF-4]. The bound on `r^` holds at row entry in
-both runs, but `r` holds `s^` when the slice is formed, so the judgment
-asks the bound of `s^`. The fixture states it only where `a.0` has two
-elements at entry and no exchange precedes the rebinding: a fact is read at row
-entry, across the exchange, and would admit the exchange from two to one that
-puts the slice past the end, as `directSliceAfterSwap` shows for an exact path.
-There the judgment accepts exactly the slice the machine can form. Where `a.0`
-has one element at entry no true bound of two is stated of it, and the judgment
-refuses a slice the machine can form after the exchange from one to two. The
-fixtures read the premises beside the judgment's acceptance and check its
-verdict apart. A refused formation leaves its reference unbound in the
-analysis' state, so the run reports node 4 as unrealized for every refused
-slice, whether or not the machine forms it; only the accepted slice and the
-page pass the run with no finding.
+`z = &r^[2..2]` [REF-4]. The bound on `r^` held at row entry in the
+original fixtures. At formation `r` held `s^`, so the judgment asked for
+the bound of `s^`. The original fixture gave that fact only if `a.0`
+had two elements at entry and no exchange preceded rebinding. The static
+answer used the entry descriptor. An exchange from two to one would let
+that answer admit an invalid slice, as `directSliceAfterSwap` showed on an
+exact path. An exchange from one to two could make the slice valid even
+though its old base supplied no such fact. The fixture checks the companion
+premises separately from static acceptance. A refused formation leaves
+its reference unbound in the analysis, so the realization check can also
+report the difference from the machine's raw selection.
 Following the new binding gives the right place, `a.0`.
 Reading its entry descriptor would still give the wrong length.
 The exchange from one to two makes the slice legal, and the exchange
@@ -6947,6 +7104,139 @@ three elements and forms index 2 after the same exchange. That index
 wraps onto slot 1 too, so even checking that the slot holds a value
 would miss the failed bound. The check belongs to the realization of
 the formation. It adds no read to the machine row.
+
+#### Static bounds after exchange (#1524)
+
+The [Lean regression at `a65c563b1`](https://github.com/Ming-Research/Whitefoot/actions/runs/50556092082/job/155995712996)
+reports empty static rejection lists for `directSliceAfterSwap` and
+`indexAfterSwap 3 2`. Both programs satisfy the other checked premises and
+their facts hold at row entry. Realization reports `what it leaves` at
+node 1 and node 4, respectively. `rangeRejection` resolves the current base,
+then `Ctx.proves` answers from the row's entry derivation. The exchange
+updates reference validity and leaves the proof answer indexed by row entry.
+`formationRejection` checks access, payload, range and selector kind. It omits
+the element bound at this position. Concrete formation catches both failures.
+
+The [active compiler probe at `68057ba6`](https://github.com/Ming-Research/Whitefoot/actions/runs/50556705191/job/155997643938)
+checks references after exchange of two `Slots<u64, 4>` windows whose entry
+lengths are one and zero. The formations are `&a^[0_u64]` and
+`&a^[1_u64..1_u64]`. With `swap` and `let` on one physical line, both exit 1
+under FORM-2 at the space after the semicolon. Active GRAM-4 treats these as
+separate statements, and GRAM-5 takes atoms as call operands. With canonical
+line breaks, both exit 1 on formation, at `0_u64 < a^.len` (OP-4) and
+`1_u64 <= a^.len` (REF-4). For each positive control, the requirement on
+the second window's length is dropped and a test of `a^.len == 1_u64`
+guards formation after the exchange. Both exit 0. The probe records the
+source verdicts, the full input generator and the compiler invocation.
+
+The static judgment follows each bound over the preceding writes, newest
+first. A definite exchange target maps the bound to the other operand's
+value [OP-11, STATE-3]. A separated write leaves the read unchanged. A
+write that may change the read and supplies no definite predecessor leaves
+the obligation unproved. A successful walk asks the existing derivation
+for the bound at row entry over the resulting subject. All alternatives of
+a reference must pass, and both exchange operands are resolved before the
+exchange. The realization check still selects the storage in the actual
+formation store.
+
+The [extended pre-fix fixtures](https://github.com/Ming-Research/Whitefoot/actions/runs/50558478853/job/156003292900)
+admitted the slice between two exchanges using its true entry bound of two,
+and rejected the legal slices whose bound came only from the donor. The
+fixtures check the intermediate length even where the row's entry and exit
+lengths agree. They also check an unrelated exchange before formation, a
+captured slice across an unrelated later exchange, loss of a donor bound
+after a write, and an in-bounds Ring reference whose only proof is the
+donor's. The two negative Ring offsets distinguish the logical length
+from whether the wrapped slot holds a value.
+
+The [proof check at `543d0af61`](https://github.com/Ming-Research/Whitefoot/actions/runs/50562633992/job/156016435463)
+passed the static verdicts and realization controls. Each rejected case
+still executes as a raw row in the fixture. The fixture checks the raw
+descriptor or selected slot directly. The static state contains no binding
+for the rejected formation, so `RowEventsAgree` and `FrameAgrees` have no
+bound reference to report there.
+
+The row fixtures also exercise rebinds and later exchange operands. An
+index through a rebound holder owes the new base's bound even when that
+base is separated from the exchange. Both operands of a later exchange
+are checked in the state before it writes either target, including the
+range bound of a range followed by a subscript. Separation of
+fixed projections of entry targets can carry an exchanged bound between
+reference parameters. The same capture of a joined reference receives the
+donor along every edge, and a later rebinding loses that correspondence.
+A range held at entry keeps its captured length while the reference stays
+valid. A loop that takes a page on entry and a subrange on its backedge can
+summarize the target by their common page prefix. The guarantee that each
+incoming binding captured a range lets the length fact survive a write to
+an initialized element even with that summary. A page prefix also admits
+a window below the page, whose bound follows its own exchanged value.
+
+The same loop fixture reported REF-4 at the re-slice in the
+[pre-fix proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/50582186924/job/156077581606).
+The [corrected check](https://github.com/Ming-Research/Whitefoot/actions/runs/50582188390/job/156077584545)
+accepted and realized both visits, with captured lengths two and one.
+An element at offset one is out of bounds on the second visit. The fixture
+with that subscript was [wrongly accepted](https://github.com/Ming-Research/Whitefoot/actions/runs/50585954643/job/156089140876)
+when the capture alone sufficed for OP-4. Requiring a proof of the subscript
+bound gives [OP-4 at the formation](https://github.com/Ming-Research/Whitefoot/actions/runs/50585955221/job/156089142248).
+
+A page can also be captured in the same row as the re-slice. In the
+[pre-fix run](https://github.com/Ming-Research/Whitefoot/actions/runs/50592734305/job/156110021192),
+an unrelated exchange followed by a page capture and an initialized element
+write left the page's length at two. Static judgment refused the one-element
+re-slice. The captured length now uses the writes up to capture, and a
+binding to that same range keeps its original length source. The controls
+require a bound for the page, including when an exchange before capture
+changes which window supplies it.
+
+#### A write other than an exchange before a formation
+
+The earlier writes of a row end the entry answer about a length as an
+exchange does. A call that writes the length, or an overwrite, left the
+bound the row's entry gave in use when no exchange was in the row. The
+[tester's check](https://github.com/Ming-Research/Whitefoot/actions/runs/50619628957/job/156194087042)
+and the extended audit [accepted](https://github.com/Ming-Research/Whitefoot/actions/runs/50620583049/job/156197093205)
+the slice `[2..2]` of a two-element `a` after `a` was overwritten with one
+element, and a subscript at zero after a call wrote the length, on entry facts
+about `a`. A whole program with an end take of its two-element base and then
+that slice, with no exchange in the row, has the same shape: the entry fact
+holds at the row's entry and the raw slice runs past the one element that is
+left, so the step does not realize its node. A take of another window leaves
+the slice valid and realized. The formation now reads the entry
+answer through the history of every earlier write of the row, not only of a
+row with an exchange. A write the subject's support is apart from leaves the
+answer; a write that overlaps it makes the answer unavailable. An element
+write or a write elsewhere leaves the bound, which the controls check, and the
+audit covers every history of up to three exchanges and writes.
+
+The same reading rejects an index after an end take in one node, since the take
+writes the length. Four of part 4's instances in this section change: the two
+programs after the take, `bindAfterPop` and `callAfterPop`, no longer meet the
+judged premises, and `rebindAroundPop` with either order of its indices is
+rejected as well. An in-bounds subscript after the take was accepted only
+because the entry fact was read after the write; the model has no fact about
+the length after the take, so it rejects those too. A formation through a
+reference the row bound again reads its entry fact about the target it had at
+entry, and is not changed here (`formThroughRebound`, whose index three is out
+of bounds at the second node and meets the judged premises).
+
+The page fixtures of `Fixtures/OwnershipTesting.lean` that formed a page in
+the take's own row, `pageAfterPop`, `passShortPage` and `tailPageAfterPop`,
+meet the same reading: the take writes the window's length, the entry facts no
+longer describe it at the capture, and the first formation is OP-4's
+rejection. The take removes exactly one element, but a fact names a captured
+symbol and the model has no arithmetic on one, so it keeps no fact across the
+take. Each fixture now has a `split` form with the take in a row of its own and
+the capture at the next row's entry, where the facts describe the shortened
+window. The split forms repeat each record, store, bound and realization
+check of the one-row forms. The page a tail call's argument names already
+selects the temporary's one slot before the call's step, where it selected two
+slots in the one-row form. The take's own row stays in place with its dynamic
+guards (`popCaptures`, `shortenedTemporary`) and a check of the judgment's
+verdict that it is refused. What the split forms no longer exercise is a
+descriptor write inside the capture's own row that the checker accepts; an
+exchange before the formation, whose donor supplies the bound, is the accepted
+row of that kind.
 
 ### Block B's corrections (#815)
 
