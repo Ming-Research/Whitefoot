@@ -198,6 +198,46 @@ structure RefTarget where
 def RefTarget.operands (t : RefTarget) : List String :=
   t.capture.operands ++ t.projection.toList ++ choiceReads t.choice
 
+/-- The inputs of a reference join, indexed as in its version. An input
+names the next join or the node where the reference's targets were stored. -/
+structure RefJoin where
+  choice : String
+  inputs : List (Nat × String)
+  deriving DecidableEq
+
+/-- The reachable reference joins of a read, in newest-first order. An
+arrival follows only one route through the shared joins to its origin. -/
+structure RefSelection where
+  root : String
+  joins : List (String × RefJoin) := []
+  deriving DecidableEq
+
+def RefJoin.follow (took : String → Option Nat) (origin : Option String)
+    (entry : String × RefJoin) : Option String := do
+  let node ← origin
+  if node == entry.1 then
+    let i ← took entry.2.choice
+    entry.2.inputs.lookup i
+  else some node
+
+def RefSelection.origin (s : RefSelection) (took : String → Option Nat) : Option String :=
+  s.joins.foldl (RefJoin.follow took) (some s.root)
+
+def RefSelection.namesJoin (s : RefSelection) (j : String) : Bool :=
+  s.joins.any (·.2.choice == j)
+
+/-- A read of the current version at one possible target of a reference.
+`target.ver` is the version its path captured when it was formed. -/
+structure RefRead where
+  target : RefTarget
+  version : String
+  path : SPath
+  origin : String := ""
+  deriving DecidableEq
+
+def RefRead.operands (r : RefRead) : List String :=
+  r.version :: (r.path.subscripts ++ choiceReads r.target.choice)
+
 /-- A selected element is stored either under the ordinary backing
 root or at an offset of a formal's private projection. For a subrange
 the projection can name a larger capture than the reference itself. -/
@@ -220,6 +260,8 @@ inductive SVal where
   | row (r : String) (args : List String)
   /-- The read of a version along a path [STATE-3]. -/
   | read (ver : String) (path : SPath)
+  /-- The current read of the one target selected at this arrival. -/
+  | refRead (alternatives : List RefRead) (selection : RefSelection)
   /-- A read at an offset of an ordered capture, with its suffix. -/
   | slot (ver : String) (src : RangeSource) (path : SPath)
   /-- An immutable projection for subscripts in a relation. -/
