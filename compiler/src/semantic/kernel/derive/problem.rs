@@ -166,6 +166,8 @@ pub(crate) struct Former<'s, 'f> {
     keys: HashMap<Key, AtomId>,
     atom_keys: Vec<Key>,
     bases: HashMap<Base, u32>,
+    /// The value with holes for each base used by a clause.
+    read_keys: HashMap<u32, AtomKey>,
     domains: HashMap<(SelectedRow, Vec<Lin>), u32>,
     /// The atoms each join's guarded facts name, and the atom of each value
     /// it defines, by iteration.
@@ -204,6 +206,7 @@ impl<'s, 'f> Former<'s, 'f> {
             keys: HashMap::new(),
             atom_keys: Vec::new(),
             bases: HashMap::new(),
+            read_keys: HashMap::new(),
             domains: HashMap::new(),
             join_names: HashMap::new(),
             joins: BTreeMap::new(),
@@ -780,6 +783,27 @@ impl<'s, 'f> Former<'s, 'f> {
                 self.define(atom, key, opening == Opening::All)?;
             }
         }
+        Ok(())
+    }
+
+    /// Open the reads step 1 added, including the goal's and written
+    /// instances'. Only a base accepted by read_base can occur here.
+    /// Its type is independent of the subscripts, and at copy 0 it is
+    /// a leaf of step 2. No new round of instantiation is needed.
+    pub(crate) fn open_reads(&mut self, problem: &mut Problem) -> Result<(), StateFailure> {
+        std::mem::swap(&mut self.problem, problem);
+        for index in self.opened..self.problem.atoms.len() {
+            let AtomKind::Read { base, .. } = &self.problem.atoms[index] else {
+                continue; // An arbitrary binder in a clause goal.
+            };
+            let Some(&key) = self.read_keys.get(base) else {
+                return Err(StateFailure("an instance read has no clause base".to_owned()));
+            };
+            let atom = AtomId::try_from(index).map_err(|_| StateFailure("too many atoms".to_owned()))?;
+            self.range(atom, (0, key))?;
+            self.define(atom, (0, key), true)?;
+        }
+        std::mem::swap(&mut self.problem, problem);
         Ok(())
     }
 

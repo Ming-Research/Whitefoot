@@ -16,8 +16,8 @@
 //! A clause whose read names a value the state gives no such read for, such
 //! as an element of storage some subscripts of which a write has replaced
 //! since that version, or whose relation is no conjunction of comparisons,
-//! forms no instance: the problem holds less than the clause states, never
-//! more.
+//! stops the judgment as unsupported. Leaving a clause out would also
+//! leave its instances out of the structural ceilings.
 
 use super::super::super::relation::{Atom, CompareOp, Linear, RangeClause, Read, Relation, Root, Step as ReadStep};
 use super::super::super::state::facts::{ClauseRoots, Instance};
@@ -72,11 +72,11 @@ impl Former<'_, '_> {
     /// The state's range clauses and the instances the facts state, over
     /// the problem's atoms, each under the conditions of the joins that guard
     /// it.
-    pub(crate) fn range_clauses(&mut self) -> Result<RangeClauses, StateFailure> {
+    pub(crate) fn range_clauses(&mut self) -> Result<Option<RangeClauses>, StateFailure> {
         let mut clauses = Vec::new();
         for fact in std::mem::take(&mut self.range_facts) {
             let Some(mut clause) = self.guarded_clause(&fact.guards, &fact.clause, fact.at, &fact.roots)? else {
-                continue;
+                return Ok(None);
             };
             if let Some(route) = fact.route {
                 let Some((alternatives, _)) = self.plain(&route)? else {
@@ -92,11 +92,11 @@ impl Former<'_, '_> {
         let mut instances = Vec::new();
         for (guards, instance) in std::mem::take(&mut self.instances) {
             let Some(clause) = self.guarded_clause(&guards, &instance.clause, instance.at, &instance.roots)? else {
-                continue;
+                return Ok(None);
             };
             instances.push((clause, self.values(&instance.values)?));
         }
-        Ok((clauses, instances))
+        Ok(Some((clauses, instances)))
     }
 
     /// The instance `instance` states, as a goal: its clause over the
@@ -132,7 +132,7 @@ impl Former<'_, '_> {
     }
 
     /// `clause`, read at `at` with `roots`, over the problem's atoms.
-    fn clause(&mut self, clause: &RangeClause<Read>, at: Point, roots: &ClauseRoots) -> Result<Option<Clause>, StateFailure> {
+    pub(crate) fn clause(&mut self, clause: &RangeClause<Read>, at: Point, roots: &ClauseRoots) -> Result<Option<Clause>, StateFailure> {
         let mut ranges = Vec::with_capacity(clause.binders.len());
         for (lower, upper) in &clause.binders {
             let (Some(lower), Some(upper)) = (self.linear(at, roots, lower)?, self.linear(at, roots, upper)?) else {
@@ -351,7 +351,8 @@ impl Former<'_, '_> {
         // compare the very same tag, including below a bound subscript.
         let mut untagged;
         let tag = read.steps.last() == Some(&ReadStep::Tag);
-        let read = if tag {
+        let whole = read.steps.last() == Some(&ReadStep::WholeSelection);
+        let read = if tag || whole {
             untagged = read.clone();
             untagged.steps.pop();
             &untagged
@@ -369,8 +370,13 @@ impl Former<'_, '_> {
         let Some(value) = self.unbound_read(at, roots, read)? else {
             return Ok(None);
         };
+        // An integer selection is its own whole read [MSR-3]. A frame
+        // over an aggregate needs projected reads of the two versions.
+        if whole && !matches!(self.state.type_of(value), Some(CheckedType::Integer(_))) {
+            return Ok(None);
+        }
+        let key = if tag { AtomKey::Tag(value) } else { AtomKey::Value(value) };
         if indexes.is_empty() {
-            let key = if tag { AtomKey::Tag(value) } else { AtomKey::Value(value) };
             return Ok(Some(lin_template(&self.lin(key)?)));
         }
         let Some((base, path)) = self.read_base(0, tag, value) else {
@@ -395,10 +401,9 @@ impl Former<'_, '_> {
             };
             subscripts.push(subscript);
         }
-        Ok(Some(Template::key(Key::Read {
-            base: self.base_id(base),
-            subscripts,
-        })))
+        let base = self.base_id(base);
+        self.read_keys.insert(base, key);
+        Ok(Some(Template::key(Key::Read { base, subscripts })))
     }
 }
 

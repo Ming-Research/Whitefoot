@@ -35,7 +35,6 @@ pub(crate) struct Judged {
 impl Judged {
     /// `outcome` of `goal`, whose residual is the whole goal where it is not
     /// proved.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the exhaustive audit runs answer a goal as a whole"))]
     pub(crate) fn whole(outcome: Outcome, goal: &Goal) -> Self {
         let residual = match (&outcome, &goal.claim) {
             (Outcome::Proved, _) | (_, Claim::Clause { .. } | Claim::Instance(_)) => Vec::new(),
@@ -57,10 +56,8 @@ pub(crate) trait Derivation {
     ) -> Result<Option<(i128, i128)>, StateFailure>;
 
     /// The outcome of `goal` in the state at `point`, with what remains of
-    /// it [DER-1]; `None` where the derivation declines the goal, as the one
-    /// derivation declines a range clause's: it derives a clause's instance
-    /// at given values, never the clause at every value of its range, and an
-    /// instance whose clause forms over none of the problem's atoms.
+    /// it [DER-1]. A fact or goal the problem cannot express gives
+    /// `None`, which the walk records as an unsupported stop.
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure>;
 
     /// Whether the facts at `point` are contradictory by the theory step
@@ -185,20 +182,17 @@ impl Derivation for One {
     /// cells as well [OP-17]; what remains is spelled as the goal is. An
     /// instance of a range clause at written values is derived whole [PRF-2].
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
+        let mut range = |posed| -> Result<Option<Judged>, StateFailure> {
+            let Some((outcome, work)) = derive::decide_goal(state, point, &goal.assuming, posed, self.shortcuts)? else {
+                return Ok(None);
+            };
+            self.work = derive::add(self.work, work);
+            Ok(Some(Judged::whole(outcome, goal)))
+        };
         let relation = match &goal.claim {
             Claim::Relation(relation) => relation,
-            Claim::Instance(instance) => {
-                let Some(judgment) = derive::judge_instance(state, point, &goal.assuming, instance, self.shortcuts)?
-                else {
-                    return Ok(None);
-                };
-                self.work = derive::add(self.work, judgment.work);
-                return Ok(Some(Judged {
-                    outcome: judgment.outcome,
-                    residual: Vec::new(),
-                }));
-            }
-            Claim::Clause { .. } => return Ok(None),
+            Claim::Instance(instance) => return range(derive::Posed::Instance(instance)),
+            Claim::Clause { clause, at, roots } => return range(derive::Posed::Clause(clause, *at, roots)),
         };
         let parts = match relation {
             Relation::And(parts) => parts.clone(),
@@ -212,7 +206,9 @@ impl Derivation for One {
             Relation::And(_) => Relation::And(derived.clone()),
             _ => derived[0].clone(),
         };
-        let judgment = derive::judge_with(state, point, &goal.assuming, &posed, self.shortcuts)?;
+        let Some(judgment) = derive::try_judge_with(state, point, &goal.assuming, &posed, self.shortcuts)? else {
+            return Ok(None);
+        };
         self.work = derive::add(self.work, judgment.work);
         let residual = judgment
             .residual

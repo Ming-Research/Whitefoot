@@ -161,9 +161,7 @@ pub(crate) enum Unsupported {
     /// A call through a function-kind formal, whose contract is the
     /// formal's, which the contract table does not hold.
     FormalContract,
-    /// A range clause's goal, which the one derivation declines: it derives
-    /// a clause's instance at given values, never the clause at every value
-    /// of its range.
+    /// A range goal or fact the derivation cannot express.
     RangeClause,
     /// A local invariant with a written certificate the certificate checker
     /// does not judge, and why: a range clause's target, a certificate the
