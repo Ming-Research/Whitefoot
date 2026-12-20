@@ -6290,20 +6290,68 @@ faults, which `ModuleReportSources` gives, in place of their `Readings`.
 
 #### What #1551 proves
 
-- The `ctermTy = none` case is unreachable. `constNameUse` admits
-  `.namedConst` and `.constGeneric`. Only a `.constDecl` record gives
-  `.namedConst`, and no prelude entry gives it now. A declaration
-  target is always `.decl (.decl m name) d`. So `ctermTy` reads
-  `namedConstTy sc m name`, whose `constantScope` finds the const in
-  `Modules.inventory p m`. If the case is reachable, that is a
-  counterexample, to be reported and fixed minimally.
-- From condition 3 and `constantScope`, the declared type is the
-  receiver's (`writtenIntTy`).
-- CONST-2 acceptance (`const_accept`, `item_value`, `preserveConstEnv`,
-  `evalConsts`) gives a finite derivation along the deterministic lookup
-  chain, over distinct declarations, within the fuel `declCount + 1`.
-- Renaming, and the interface environment of other modules.
-- Estimated 600 to 1,100 lines.
+[ConstNames.lean](../../../proof/Whitefoot/TypeProof/ConstNames.lean)
+proves `ConstNameValues` as `constNameValues` from `ModulesPass` alone.
+`constNameInt_module` states more: the reader's value is the value
+CONST-2's evaluation of the const's own module gives that const.
+
+- The target. `constNameUse` admits `.namedConst` and `.constGeneric`.
+  A prelude entry gives neither, a variant gives `.enumVariant` and a
+  module no class, so the lookup finds a declaration of kind
+  `.constDecl`. `name_located` and `SourceFormat.interfaces` place it in
+  a record of its module, and `InUnit.declaration` places that module
+  in the unit.
+- The declared type. `constantScope` finds the const by its module's
+  `InventoryOnce`, so `ctermTy` reads `elabTy!` of the declared type and
+  never returns `none` for such a target. A type that elaborates to an
+  integer type is written as its keyword (`typeTokens` from
+  `SourceFormat.shape`), so `writtenIntTy` gives the receiver's type.
+- The shape. `SourceFormat.shape` requires `values 1`, so an integer
+  const's `cvalue` is one literal or one IDENT, the two forms the reader
+  takes. The fixture `twoValues` shows the case the source format
+  refuses: CONST-2 reads the first of two values and the reader none.
+- The values. In an accepted module every const item has an entry
+  (`all_present`: a pass that adds nothing leaves no item whose IDENTs
+  all have entries). Every entry of an environment `evalConsts` builds,
+  the module's own by name and another module's by its identity's
+  text, is at an integer type the reader's value of that const
+  (`env_good`). The interface environments satisfy the same invariant
+  by induction on their depth (`interface_good`), with no acyclicity
+  premise: `interfaceConstEnv` recurses at decreasing depth, so
+  `AcceptedGraphAcyclic`, still open, is not needed.
+- The bound. One record can be read by several modules: the fixture
+  `threeModules` has a directory that is module `b` of the root
+  package and the root module of the package at `b`. Reading `k1` in
+  the first module follows five consts over three declarations, so
+  `namedConstInt` at the fuel `declCount + 1`, four, gave none while
+  CONST-2 gave the module 7. `namedConstInt` now uses
+  `L3.FullArguments.bound + 1`, the bound #1384 gave the binding reader,
+  which counts each record's declarations once for every module split of
+  its directory (`bindingKeys`). A chain of the reader enters no
+  reference and declaration twice before its literal (`value_path`), so
+  that fuel reaches every value (`value_bound`). This changes the model
+  only, not the specification, the compiler or a conformance verdict.
+  With the fixture and the old fuel, at `cf262d5ac`, the `proof` check
+  failed on exactly the guard that reads `k1` in the first module
+  ([run 50621759297](https://github.com/Ming-Research/Whitefoot/actions/runs/50621759297));
+  with the new fuel, at `93b0992e3`, it passed
+  ([run 50621760449](https://github.com/Ming-Research/Whitefoot/actions/runs/50621760449)).
+- [Fixtures/ConstNames.lean](../../../proof/Fixtures/ConstNames.lean)
+  compares the reader with the module's CONST-2 environment for a direct
+  read, a chain within a module, an alias read of another module's
+  const and chains that continue in another module, and checks no value
+  for a cycle, an unresolved IDENT (with CONST-2's rejection), a `f64`
+  const and two written values. The proof and the fixtures passed the
+  `proof` check at `baa517fbd`
+  ([run 50634632311](https://github.com/Ming-Research/Whitefoot/actions/runs/50634632311)).
+  Expecting 8 for the five-const chain failed that guard alone
+  ([run 50634630175](https://github.com/Ming-Research/Whitefoot/actions/runs/50634630175)).
+- `WrittenConstsEvaluate` stays open for #1043 while
+  `ConstApplicationSources` is: `ConstApplicationExpansions` (#1383)
+  and `ConstApplicationReceivers` (#1385) are its open parts.
+  `ConstNameValues` itself leaves no chapter premise.
+- Size: `ConstNames.lean` has 1,374 lines and the fixture 167, against
+  the estimate of 600 to 1,100 for the proof.
 
 ## Cost of visiting instances
 
