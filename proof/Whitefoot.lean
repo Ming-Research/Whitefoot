@@ -296,6 +296,7 @@ import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
 import Whitefoot.TypeArguments
+import Whitefoot.ArgumentTable
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
 import Whitefoot.Layout
@@ -424,6 +425,7 @@ import Whitefoot.Names
 import Whitefoot.Declarations
 import Whitefoot.Typing
 import Whitefoot.Generics
+import Whitefoot.WrittenArguments
 import Whitefoot.Chapter6
 import Whitefoot.TypeProof.Domains
 import Whitefoot.TypeProof.SourceFormat
@@ -432,6 +434,7 @@ import Whitefoot.TypeProof.ArgumentScopes
 import Whitefoot.TypeProof.NominalOrigins
 import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.ArgumentTable
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames

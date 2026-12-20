@@ -13,7 +13,7 @@ namespace Argument
 
 mutual
 private def equal (a b : Argument) : Decidable (a = b) := by
-  cases a <;> cases b <;> try exact isFalse (fun h => nomatch h)
+  cases a <;> cases b <;> try (apply isFalse; intro h; contradiction)
   · rename_i x y
     exact decidable_of_iff (x = y) (by simp)
   · rename_i x y
