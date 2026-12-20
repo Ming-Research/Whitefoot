@@ -1,5 +1,6 @@
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipAtomicRealizesWalk
+import Fixtures.OwnershipAtomicTesting
 
 /-! # A parameter and a second atomic binding of the same state
 
@@ -109,5 +110,201 @@ def stateOverSlot : Lowered :=
       m.store.get? slot == some (.owned (u 2)) && s.get? slot == some (.owned (u 9)),
       finalFit stateOverSlot stateOverSlot.pr 1 0 "r" q))
   (some (true, true, some (false, true, true)))
+
+namespace CompareOrigins
+
+-- Read #1517 at 65c4af094 in isolation while neither work depends on the other.
+/-- A reference into a shared state, including the base of an empty range. -/
+def namesState (h : Held) : Bool :=
+  let state := fun p : Place => match p.root with
+    | .state _ => true
+    | _ => false
+  h.base.any state || (h.targets.getD []).any state
+
+/-- A statement cannot begin while this frame has a live reference
+into a state. An access through a statement's own binding cannot be
+inside another statement that supplied a reached reference parameter.
+An ordinary helper can use the state through its parameters [SHARE-2,
+WAIT-1]. The check concerns live references, since old bindings may
+remain in the store after their scopes end. -/
+def atomicSources (c : Ctx Ty) (st : Store) (act : ActId) (a : AState Ty) (node : Node Ty) : Bool :=
+  let names := fun x => (st.root? (.binding act x)).any namesState
+  let begins := node.evs.any fun
+    | .atomicBegin .. => true
+    | _ => false
+  (!begins || a.holders.all fun h => h.invalid.isSome || !names h.name) &&
+    ((c.body.row.all fun e => !names (entryName e.path.param)) ||
+      (!begins && (nodeAccesses c a node.evs).all fun sa =>
+        sa.locs.all fun l => match l.root with
+          | .state _ => false
+          | _ => true))
+
+def shadowStateType (mismatch : Bool) : Lowered :=
+  let handle := if mismatch then "Shared<Ring<Shared>>" else "Shared"
+  let state := if mismatch then "Ring<Shared>" else "u64"
+  { prog := [{
+      locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("cell", handle, .own), ("p", "u64", .ref)],
+      locals := [("w", state, .ref)],
+      row := [rowReads "p"],
+      nodes := [
+        nd [.atomicBegin "w" (B "cell") []] [1],
+        nd [.atomicEnd "w"] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [.scopeExit [["cell", "p"]]] [4],
+        nd [retUnit] []] }] }
+
+/-- The same caller passes the state to a helper that reads it directly. -/
+def readPassedState : Lowered :=
+  let l := shadowStateType false
+  let helper : Body T := {
+    params := [("cell", "Shared", .own), ("p", "u64", .ref)],
+    row := [rowReads "p"],
+    nodes := [
+      nd [.read (via "p")] [1],
+      nd [.scopeExit [["cell", "p"]]] [2],
+      nd [retUnit] []] }
+  { l with prog := l.prog.set 1 helper }
+
+-- Read #1516 at 205b41fa3. Keep the lookup and the statement status separate.
+/-- Begin on the same handle, stored at its own type or at the handle
+type of a ring. Both handles have the same representation. -/
+def stateBegin (ring : Bool) : Lowered :=
+  let t := if ring then "Shared<Ring<Shared>>" else "Shared"
+  let s := if ring then "Ring<Shared>" else "u64"
+  { prog := [{
+    locals := [("h", "Shared", .own), ("k", t, .own), ("v", s, .ref)]
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+      nd [.init "k" (.leaf (mv (B "h")))] [2],
+      nd [.atomicBegin "v" (B "k") []] [3],
+      nd [.atomicEnd "v"] [4],
+      nd [.scopeExit [["v"]]] [5],
+      nd [.scopeExit [["h", "k"]]] [6],
+      nd [retStatus 0] []] }] }
+
+/-- As in `stateBegin`, but first open the object at its original type
+and close that statement, including the scope of its binding. -/
+private def stateReopen (ring : Bool) : Lowered :=
+  let b := (stateBegin ring).prog.getD 0 {}
+  { prog := [{ b with
+      locals := ("earlier", "u64", .ref) :: b.locals
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.atomicBegin "earlier" (B "h") []] [2],
+        nd [.read (via "earlier")] [3],
+        nd [.atomicEnd "earlier"] [4],
+        nd [.scopeExit [["earlier"]]] [5],
+        nd [.init "k" (.leaf (mv (B "h")))] [6],
+        nd [.atomicBegin "v" (B "k") []] [7],
+        nd [.atomicEnd "v"] [8],
+        nd [.scopeExit [["v"]]] [9],
+        nd [.scopeExit [["h", "k"]]] [10],
+        nd [retStatus 0] []] }] }
+
+/-- Change only the store used to look up the root type. The binding
+record, the state and the store used for the typed position stay fixed. -/
+private def reopenedType (L : Lowered) : Option (Option T × Bool × Option T × Bool) := do
+  let (m, f, .ok s _ (.atomicBegin o _ _)) ← stepAt L (0, 6) | none
+  let (st, _) ← rootFrame m
+  let b ← L.prog[0]?
+  let (t, .ref) ← b.decl? "v" | none
+  let q : Place := ⟨.state o, []⟩
+  let old := Root.binding f.act "earlier"
+  guard (st.holding.isEmpty && m.store.root? old == some (.ref q) &&
+    s.root? (.binding f.act "v") == some (.ref q))
+  let original := frameTypes L st.frames s
+  let removed := frameTypes L st.frames (s.setRoot old none)
+  return (original q.root, typedAt cells s original t q, removed q.root, typedAt cells s removed t q)
+
+/-- Candidate extra requirement, evaluated separately at each boundary.
+The names used for lookup are exactly the ones stackRootTy can inspect. -/
+private def separate (b : Body T) (act : ActId) (entry now : Store) : Bool :=
+  let away := fun (q : Place) =>
+    match q.root with
+    | .state o => b.atomicBinders.all fun x =>
+        now.root? (.binding act x) != some (.ref ⟨.state o, []⟩)
+    | _ => true
+  b.row.all fun e =>
+    match entry.root? (.binding act (entryName e.path.param)) with
+    | some h => h.base.all away && (h.targets.getD []).all away
+    | none => true
+
+private def conditions (c : Ctx T) (a : AState T) (node : Node T) (act : ActId)
+    (entry after : Store) : List Bool :=
+  [atomicSources c entry act a node, separate c.body act entry entry, separate c.body act entry after]
+
+-- The single-strand runs stop at their own controls. Inspect every successful
+-- row before applying its control, even if the first condition already fails.
+private def conflicts (l : Lowered) : List (Pt × List Bool) :=
+  (machinesFrom l 80 (Machine.start l) []).filterMap fun (m, _) => do
+    let (st, f) ← rootFrame m
+    let ([], .run) := (st.pending, st.mode) | none
+    let (c, a, node) ← nodeAt? cells l.prog l.pr f.point.1 f.point.2
+    let .ok s _ _ := execRow st.reach (l.rowAt f.point f.act) m.store [] | none
+    let checks := conditions c a node f.act m.store s
+    if checks.contains false then some (f.point, checks) else none
+
+#eval expectEq "same and different views, first failing clauses"
+  ((casesAtBegin ++ [shadowStateType true, shadowStateType false]).map fun l =>
+    (realizedThroughout (checkRun l), conflicts l))
+  (List.replicate 5 (true, [((1, 0), [false, true, false])]))
+
+#eval expectEq "ordinary callee, statement on a handle and repeated statement"
+  ([readPassedState, calleeWritesState, statementThroughRefParam, statementInLoop, stateOverSlot,
+    windowOverSlot true, windowOverSlot false].map fun l => (conflicts l, (checkRun l).exit))
+  (List.replicate 7 ([], some 0))
+
+#eval expectEq "closed binding at a later begin, with or without a type change"
+  ([false, true].map fun ring =>
+    let l := stateReopen ring
+    let r := checkRun l
+    (premisesHold l, realizedThroughout r, r.exit, conflicts l, reopenedType l, r.rowStatements))
+  [(true, true, some 0, [], some (some "u64", true, some "u64", true), []),
+   (true, true, some 0, [], some (some "u64", false, some "Ring<Shared>", true),
+     [("RowLastBinding", "function 0 node 6: v")])]
+
+/-- Unit inputs only. Keep the reached stores and vary just the named
+roots or the node. These are not additional claims of reachability. -/
+private def isolate : Option (List (List Bool)) := do
+  let l := stateOverField 0 true
+  let (m, f, .ok s _ (.atomicBegin o _ _)) ← stepAt l (1, 0) | none
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
+  let read := nd [.read (via "p")] [1]
+  let localRead := nd [.read ⟨.state "w", []⟩] [1]
+  let both := conditions c a read f.act
+  let incoming := Root.binding f.act (entryName "p")
+  let here := Root.binding f.act "w"
+  let q : Place := ⟨.state o, []⟩
+  let other : Place := ⟨.state (o.1, o.2 + 1), []⟩
+  let e := m.store.setRoot incoming (some (.range q []))
+  let u := m.store.setRoot here (some (.ref other))
+  let v := m.store.setRoot (.binding (f.act.1, f.act.2 + 1) "w") (some (.ref q))
+  let noRow := { c with body := { c.body with row := [] } }
+  let noHolders := { a with holders := [] }
+  return [
+    both s m.store, both m.store s, both s s, both e (s.setRoot incoming none),
+    both u u, both v v, both m.store (s.setRoot here (some (.ref (q.below [0])))),
+    conditions noRow a read f.act s s,
+    conditions c a localRead f.act m.store m.store,
+    conditions noRow a node f.act m.store s,
+    conditions c noHolders node f.act m.store m.store,
+    conditions noRow noHolders node f.act m.store s]
+
+#eval expectEq "independent clauses, input selection, object and activation"
+  isolate (some [[true, false, true], [true, true, false], [true, false, false],
+    [true, true, false], [true, true, true], [true, true, true], [true, true, true],
+    [true, true, true], [false, true, true], [false, true, true], [false, true, true],
+    [true, true, true]])
+
+end CompareOrigins
 
 end OwnCounter

@@ -953,6 +953,40 @@ executable comparisons above do not prove them.
    below a projection (`exemptUnder`). Do this per selected element,
    keeping the range type check even for an empty range.
 
+#### What the atomic source check already supplies (#1517 and #1518)
+
+At #1517's `65c4af094`, `Held.namesState` inspects the base as well as
+the targets, so an empty range rooted in state counts. Its answer forgets
+the object identity. The first clause of `atomicSources` excludes any
+valid input holder naming state at a begin. The second looks up each
+row parameter's saved entry selection. If one names state, the node
+cannot begin a statement and no access can have a local state location.
+`Body.inRow` is membership by parameter name, and `rowsOnRefParams`
+gives the reference mode. Thus the second clause already excludes a
+local state write in the coverage argument above. There is no need to
+derive that exclusion by reconstructing all the holder locations.
+
+Neither clause compares a particular object's identity with the local
+binding records used by `stackRootTy`. The check takes only the input
+store. Test the two boundary comparisons separately against the same
+saved input selections, without short circuiting on #1517. For the three
+`stateOverField` and two `shadowStateType` runs, expect no earlier
+conflict, then a refusal by #1517 and by the output comparison alone
+of the two new comparisons. Also vary just the stores at a parameter
+read to separate input from output, the two objects, activations and
+the base of an empty range. These last inputs test logical implication
+between local checks, not reachability in a program.
+
+At #1516's `205b41fa3`, `stateReopen` ends a statement and the scope
+of its binding before another begin. `scopeExit` records a scope end
+without necessarily clearing the stored reference. `reopenedType` checks
+that the holding list is empty while the old record is still present.
+Require both source checks and both comparisons to allow the matching
+declaration. A mismatched declaration should still expose the separate
+last-binding failure. Reject a rule that infers a live statement from a
+record alone. Retain normal calls through a parameter, a handle passed
+by reference, repeated statements and the containing-window controls.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
