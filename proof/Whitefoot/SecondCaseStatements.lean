@@ -5,12 +5,14 @@ import Whitefoot.OwnStatements
 /-!
 # The second whole program's statements
 
-Part 2 covers parsing and acceptance. Part 3 (`SecondCaseWalk.lean`) proves
-safety, exit and coverage of the rows. Part 4 proves the conditional
-ownership statement in `SecondCaseOwnership.lean`. Its instance in
-`Fixtures/SecondCaseOwnership.lean` uses the lowered transcription, with
-the offset captured at each access and the recorded arrivals at every
-running frame. Both codes use the machine array layout [WIN-1].
+`SecondCaseProof/` proves parsing and acceptance for the program and
+identifies the failed bound when the requirement is removed.
+`SecondCaseWalk.lean` proves safety, exit and coverage of the rows.
+`SecondCaseOwnership.lean` proves the conditional ownership statement.
+Its instance in `Fixtures/SecondCaseOwnership.lean` uses the lowered
+transcription, with the offset captured at each access and the recorded
+arrivals at every running frame. Both codes use the machine array
+layout [WIN-1].
 See `research/investigations/places-and-progress/SECOND-CASE.md`.
 -/
 

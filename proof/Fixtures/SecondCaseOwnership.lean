@@ -5,7 +5,7 @@ import Fixtures.SecondCaseRealizes
 /-!
 # Ownership of the second whole program's lowered code
 
-Only acceptance and the three named chapter results remain parameters.
+The acceptance proof leaves only the three named chapter 7 results as premises.
 The execution, answers and realization here belong to the transcription
 with its operation patches. They say nothing about realization of the
 construct rows.
@@ -38,7 +38,7 @@ private theorem clean {m : M} (reach : Reaches secondCaseLowered inputs start m)
 
 /-- Every indexed selection has contents, each live binding has a value,
 and every valid reference names existing places. -/
-theorem ownership (accepted : SecondCaseAccepted) (holes : NoHoleObserved)
+theorem ownership (holes : NoHoleObserved)
     (live : ConsumedNotReused) (refs : ValidReferenceExists) (env : Env)
     (m : M) (s : StrandId) (st : Strand Pt) (f : F)
     (run : RunningFrame secondCaseLowered env m s st f) :
@@ -57,9 +57,9 @@ theorem ownership (accepted : SecondCaseAccepted) (holes : NoHoleObserved)
   have reach := live_empty run.1 run.2.1
   have record := walk_reaches walked reach
   simp only [node, Bool.and_eq_true] at record
-  exact secondCaseOwnership Lowered Pt secondCaseLowered env some valuation accepted holes live refs
-    provesHoldsOfCover (realizes env) (covered env) (sound env) (agrees env) m s st f f.point.1 f.point.2
-    run.1 record.1.1.2 (clean reach) run rfl
+  exact secondCaseOwnership Lowered Pt secondCaseLowered env some valuation secondCaseAccepted
+    holes live refs provesHoldsOfCover (realizes env) (covered env) (sound env) (agrees env)
+    m s st f f.point.1 f.point.2 run.1 record.1.1.2 (clean reach) run rfl
 
 end SecondCaseRuns.LoweredWalk
 

@@ -682,10 +682,12 @@ For both the written and resolved bases the proof transports `i < 4`
 using equality to the captured index and the length in the store.
 
 `Whitefoot/SecondCaseOwnership.lean` combines coverage, local soundness
-and agreement for the same prefix. The fixture instance applies that
-bridge and the three named chapter 7 results, with acceptance supplied
-separately. Coverage and status 0 on both executions do not establish
-realization of the construct rows. That connection remains with #1225.
+and agreement for the same prefix. The fixture instance uses that bridge
+and `secondCaseAccepted` from `Whitefoot/SecondCaseProof/Acceptance.lean`.
+Only `NoHoleObserved`, `ConsumedNotReused` and `ValidReferenceExists`
+remain as chapter 7 premises. Coverage and status 0 on both executions
+do not establish realization of the construct rows. That connection
+remains with #1225.
 
 ## The split
 
