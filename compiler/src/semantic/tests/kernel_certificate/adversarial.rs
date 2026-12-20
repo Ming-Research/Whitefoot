@@ -7,7 +7,7 @@
 
 use super::verdict;
 use crate::semantic::kernel::certificate::Outcome;
-use crate::semantic::kernel::certificate::rejection::{Condition, Rejection};
+use crate::semantic::kernel::certificate::rejection::{Condition, Disposition, Rejection};
 
 /// [PRF-1, DER-1] Substituting 0 leaves x - 10 and 2x - 20.
 /// Only the theory step divides by the common factor. In contrast,
@@ -76,6 +76,10 @@ fn a_named_argument_owes_its_own_subscript() {
     let failure = super::prf1(&outcome);
     assert_eq!(failure.step.as_deref(), Some("use low(a^[1_u64]);"));
     assert_eq!(failure.condition, Condition::Derivation);
+    let judgment = failure.derivation.as_ref().expect("the argument's read failed");
+    assert_eq!(judgment.goal, "1_u64 < a^.len");
+    assert_eq!(judgment.disposition, Disposition::Refuted);
+    assert_eq!(judgment.residual, ["1_u64 < a^.len"]);
 }
 
 /// [STATE-1, PRF-2] The entry clause still supports the step, but
