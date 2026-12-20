@@ -708,6 +708,8 @@ own substitution determines whether the element is reachable. The search
 checks each type's own action under the original bounds. It skips a visited
 prefix and adds the fresh head's children before the tail. This order
 decides existence only. STOR-3 still orders the machine's actions.
+No release summary table remains, so `ModuleTableSources` (#1558) asks
+agreement only of the four summary tables and the placement table.
 
 `ReleaseParts.search` uses the finite list from the owned-part closure
 only in the proof. Each recursive call removes one fresh type from that
