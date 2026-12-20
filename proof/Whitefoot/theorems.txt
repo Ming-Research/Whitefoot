@@ -187,6 +187,21 @@ ConstArgInRange L3 proved constArgInRange
 ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 Chapter6ReadsOnlyInterfaces L3 open
 
+# #1555 TypeProof/Interfaces.lean. The candidate judgments read only the
+# comparison scope by ModuleInput.readsOnly_of given #1556's statement.
+ModuleInputDetermined L3 open
+ModuleInputEntries L3 proved moduleInputEntries
+# moduleInputReportSources_of takes the following reader statements.
+# Expansion precedes the tables, which supply the const environment.
+ModuleLookupSources L3 open
+ModuleExpansionSources L3 open
+ModuleTableSources L3 open
+ModuleEnvironmentSources L3 open
+ModuleOperationSources L3 open
+ModuleTypingSources L3 open
+ModuleRecursionSources L3 open
+ModuleInputReportSources L3 open
+
 # L3 shared statements and their composition (TypeProof/Interface.lean)
 # TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
 # four checks and the five laws below, which TypeProof/Arguments.lean
@@ -220,6 +235,9 @@ ConstApplicationExpansions L3 open
 ConstApplicationPositions L3 proved constApplicationPositions
 ConstApplicationReceivers L3 open
 ConstApplicationSources L3 open
+# #1318 TypeProof/Sources.lean. writtenConstsEvaluate_of reads the values
+# CONST-2 gives the names of const arguments; #1551 proves it after #1318.
+ConstNameValues L3 open
 InventorySources L3 proved inventorySources
 TypedViewSources L3 open
 WrittenEdges L3 open
@@ -277,7 +295,11 @@ ViewSources L3 open
 # #1272 TypeProof/Roots.lean, piece 11's part 7. successfulRootsHold_of_parts
 # derives SuccessfulRootsHold from the following six open statements.
 SuccessfulRootsHold L3 open
+# #1317 TypeProof/RootInstances.lean proves rootInstanceChecks_of from
+# ModuleVerdictSources.
 RootInstanceChecks L3 open
+# #1318 TypeProof/WrittenConsts.lean: writtenConstsEvaluate_of derives it
+# from ConstApplicationSources and ConstNameValues.
 WrittenConstsEvaluate L3 open
 # #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
@@ -530,7 +552,7 @@ WaitingDestApart L4 open
 CreateKeepsSuspended L4 open
 
 # #1147 OwnProofs/Aliasing.lean, using the call's selection for its callee (#1148, OwnProofs/CallCover.lean)
-CallAliasing L4 open
+CallAliasing L4 proved callAliasing
 
 # #820 and #934 OwnProofs/Consequences.lean
 ConsumedNotReused L4 open
@@ -710,7 +732,7 @@ MemberJoinReplay L12 open
 # below (`memberJoinOrder_of`).
 MemberJoinOrder L12 open
 # #1159 ConcurrencyProof/JoinStart.lean
-MemberJoinStart L12 open
+MemberJoinStart L12 proved memberJoinStart
 # #1160 ConcurrencyProof/JoinPaths.lean
 MemberJoinPaths L12 open
 # #1161 ConcurrencyProof/JoinInputs.lean
