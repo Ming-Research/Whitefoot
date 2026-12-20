@@ -2042,11 +2042,14 @@ private def interfaceConstructed : Rejection :=
   VerdictInputs.sourceRecords p && VerdictInputs.reports fixtureParams l3Fixture p == some [(.resolution, interfaceAsType)]
 
 -- An interface header holds no group, so no member signature has an
--- introduction to apply.
+-- introduction to apply. The member's parameter type is refused as a type
+-- name at the member.
 #guard
   let p := constructed [.decl gIface, .decl { ifaceView "H" [member] (cat 10 19) [intro] with generic := true },
     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
-  VerdictInputs.sourceRecords p && VerdictInputs.reports fixtureParams l3Fixture p == some [(.semantic, interfaceAsMember)]
+  let rs := (VerdictInputs.reports fixtureParams l3Fixture p).getD []
+  VerdictInputs.sourceRecords p && rs.length == 2 && rs.contains (.semantic, interfaceAsMember) &&
+    rs.contains (.resolution, { interfaceAsType with site := cat 12 18 })
 
 -- An interface is no construction type name.
 #guard
