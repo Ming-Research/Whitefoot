@@ -1,9 +1,31 @@
-name: Lean rebuild implementation
+name: Lean restored proof comparisons
 on:
   push:
     branches: ['wf-try/**']
 permissions:
   contents: read
+  actions: read
+env:
+  COLD_RUN: '50572614298'
+  COLD_COMMIT: ba227931a44d2390d762d582acf362d5cb748a22
+  BASE_COMMIT: 1f77c71a9711b773ec149a8d0ff737d14c2be088
+  PRODUCTS: 8f4288c8a48d0c8f10315754c75f40f8468217cfd2d46d280d14a9d995e274dc
+  DECLARATION_READER: |
+    import Lean
+    import WhitefootProof
+    import Whitefoot
+
+    open Lean Elab Command
+
+    elab "#list_model_declarations" : command => do
+      let env ← getEnv
+      for i in [0:env.header.moduleNames.size] do
+        let m := env.header.moduleNames[i]!
+        if (`Whitefoot).isPrefixOf m || (`WhitefootProof).isPrefixOf m then
+          for name in env.header.moduleData[i]!.constNames do
+            liftIO <| IO.println s!"DECL\t{m}\t{name}"
+
+    #list_model_declarations
 jobs:
   inventory:
     runs-on: ubuntu-24.04
@@ -15,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.layout == 'original' && '1f77c71a9711b773ec149a8d0ff737d14c2be088' || github.sha }}
+          ref: ${{ matrix.layout == 'original' && env.BASE_COMMIT || env.COLD_COMMIT }}
           persist-credentials: false
       - name: Install the pinned Lean toolchain
         working-directory: proof
@@ -34,125 +56,45 @@ jobs:
           key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
           restore-keys: |
             proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
-      - name: Record the inputs and prepare the stage report
-        env:
-          LAYOUT: ${{ matrix.layout }}
-          MAIN_KEY: ${{ steps.main.outputs.cache-matched-key }}
-          CONFIG: ${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
-          SOURCE: ${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
-        run: |
-          mkdir "$RUNNER_TEMP/trial"
-          git rev-parse HEAD HEAD:proof | tee "$RUNNER_TEMP/trial/source"
-          printf 'Layout %s, config %s, Lean sources %s, main cache %s\n' "$LAYOUT" "$CONFIG" "$SOURCE" "${MAIN_KEY:-none}"
-          grep -m1 '^model name' /proc/cpuinfo
-          nproc
-          if [[ -f proof/.lake/whitefoot-sources ]]; then
-            git hash-object proof/.lake/whitefoot-sources
-          fi
-          python3 - <<'PY'
-          from pathlib import Path
-          import os
-
-          driver = Path(".github/proof-check.sh").read_text()
-          mark = "        if ! sudo -n rmdir"
-          assert driver.count(mark) == 1
-          counters = '''
-                  echo "Counters for $label"
-                  cat "$cg/memory.max" "$cg/memory.swap.max" "$cg/memory.peak"
-                  cat "$cg/memory.events"
-          '''
-          Path(os.environ["RUNNER_TEMP"], "trial", "trial.sh").write_text(driver.replace(mark, counters + mark))
-          PY
-          cat > "$RUNNER_TEMP/trial/report.py" <<'PY'
-          import collections
-          import re
-          import sys
-          from pathlib import Path
-
-          logs = Path(sys.argv[1])
-          report = logs.with_suffix(".txt").read_text()
-          status = int(sys.argv[2])
-          result = re.compile(r"^(coverage of |theorems:|conformance:|runs[:,]|states:|syntax:)")
-          semantic = [re.sub(r" in \d+ ms:", ":", line) for line in report.splitlines()
-                      if result.match(line) and not line.startswith("runs: the slowest cases:")]
-          logs.with_suffix(".semantic").write_text("\n".join(semantic) + "\n")
-          axioms = re.findall(r"(\d+) declarations of (Whitefoot(?:Proof)?) depend on no axiom", report)
-          logs.with_suffix(".axioms").write_text("".join(f"{root} {count}\n" for count, root in axioms))
-          for line in report.splitlines():
-              if re.match(r"^(proof-check: (?:\d|nothing restored|the kept directory|estimated|using module count)|== END|== OVER BUDGET|info: StandardAxioms)", line) or result.match(line):
-                  print(line)
-          stages = (logs / "stages").read_text().splitlines()
-          print(logs.name, stages, "driver exit", status)
-          if status:
-              for line in dict.fromkeys(line for line in report.splitlines() if "error:" in line or "failed to build" in line):
-                  print(line)
-              raise SystemExit(status)
-
-          jobs = re.findall(r" Built (\S+) \((\d+(?:\.\d+)?)(m?s)\)", report)
-          built = {name for name, _, _ in jobs if ":" not in name}
-          print("Built Lean modules", len(built), dict(collections.Counter(name.split(".")[0] for name in built)))
-          if len(built) < 80:
-              print("Built module names", sorted(built))
-          print("Native jobs", dict(collections.Counter(name.partition(":")[2] for name, _, _ in jobs if ":" in name)))
-          print("Ownership walks", sorted(name for name in built if name.startswith("Fixtures.OwnershipAtomicRealizesWalk")))
-          logs.with_suffix(".built").write_text("\n".join(sorted(built)) + "\n")
-          assert len(stages) == 6 and all(line.endswith(" 0") for line in stages)
-          assert {root for _, root in axioms} == {"Whitefoot", "WhitefootProof"} and len(axioms) == 2
-          readings = re.findall(r"^Counters for (\S+)\n(\d+)\n(\d+)\n(\d+)$", report, re.M)
-          assert len(readings) == 6
-          for stage, cap, swap, peak in readings:
-              spare = (int(cap) - int(peak)) / 2**20
-              print(f"{stage} cap {cap} peak {peak} swap {swap} spare {spare:.2f} MiB")
-              assert int(swap) == 0 and int(peak) > 0 and spare >= 2048
-          for event in ("max", "oom", "oom_kill"):
-              values = re.findall(rf"^{event} (\d+)$", report, re.M)
-              print(event, values)
-              assert values == ["0"] * 6
-          PY
-          cat > "$RUNNER_TEMP/trial/check.sh" <<'SH'
-          run_proof() {
-            local logs="$RUNNER_TEMP/trial/$1" status=0
-            WHITEFOOT_PROOF_CACHE="$2" WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 WHITEFOOT_CHECK_TIMEOUT=900 \
-              bash "$RUNNER_TEMP/trial/trial.sh" "$logs" > "$logs.txt" 2>&1 || status=$?
-            python3 "$RUNNER_TEMP/trial/report.py" "$logs" "$status"
-          }
-          SH
-      - name: Check the model inventories and measure the build
-        env:
-          LAYOUT: ${{ matrix.layout }}
-          MAIN_KEY: ${{ steps.main.outputs.cache-matched-key }}
-        run: |
-          source "$RUNNER_TEMP/trial/check.sh"
-          cache=cold
-          if [[ -n $MAIN_KEY ]]; then
-            cache=restored
-          fi
-          if [[ "$LAYOUT" == combined ]]; then
-            test ! -d proof/.lake/build
-          fi
-          run_proof "$LAYOUT" "$cache"
-          git hash-object proof/.lake/whitefoot-sources
-          find proof/.lake/build/lib/lean -name '*.olean' -printf '%P\n' | sort > "$RUNNER_TEMP/trial/$LAYOUT.inventory"
-      - name: Pack the verified combined build
+      - uses: actions/download-artifact@v4
+        if: matrix.layout == 'combined'
+        with:
+          name: combined
+          run-id: ${{ env.COLD_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/trial
+      - name: Restore verified combined products
         if: matrix.layout == 'combined'
         run: |
-          tar -C proof --zstd -cf "$RUNNER_TEMP/trial/products.tar.zst" .lake
-          cd "$RUNNER_TEMP/trial"
-          sha256sum products.tar.zst | tee products.sha256
-          wc -c products.tar.zst
+          test "$(git rev-parse HEAD HEAD:proof)" = "$(cat "$RUNNER_TEMP/trial/source")"
+          test "$(cat "$RUNNER_TEMP/trial/products.sha256")" = "$PRODUCTS  products.tar.zst"
+          (cd "$RUNNER_TEMP/trial" && sha256sum -c products.sha256)
+          tar -C proof --zstd -xf "$RUNNER_TEMP/trial/products.tar.zst"
+          git hash-object proof/.lake/whitefoot-sources
+      - name: Prepare the original build if its exact archive is absent
+        if: matrix.layout == 'original' && steps.main.outputs.cache-hit != 'true'
+        env:
+          MATCHED: ${{ steps.main.outputs.cache-matched-key }}
+        run: |
+          if [[ -n "$MATCHED" ]]; then
+            export WHITEFOOT_PROOF_CACHE=restored
+          fi
+          WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 WHITEFOOT_CHECK_TIMEOUT=900 bash .github/proof-check.sh "$RUNNER_TEMP/original-logs"
+      - name: List both model inventories
+        env:
+          DECLARATIONS: ${{ runner.temp }}/evidence/declarations
+        working-directory: proof
+        run: |
+          mkdir "$RUNNER_TEMP/evidence"
+          printf '%s\n' "$DECLARATION_READER" > TrialDeclarations.lean
+          perl ../.github/run-check.pl proof-theorems lake env lean TrialDeclarations.lean > "$RUNNER_TEMP/declarations.log" 2>&1 || { tail -30 "$RUNNER_TEMP/declarations.log"; exit 1; }
+          LC_ALL=C awk -F '\t' '$1 == "DECL" { print $2 "\t" $3 }' "$RUNNER_TEMP/declarations.log" | LC_ALL=C sort > "$DECLARATIONS"
+          wc -l "$DECLARATIONS"
+          find .lake/build/lib/lean -name '*.olean' -printf '%P\n' | LC_ALL=C sort > "$RUNNER_TEMP/evidence/modules"
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: ${{ matrix.layout }}
-          path: ${{ runner.temp }}/trial
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.layout }}-inventory
-          path: |
-            ${{ runner.temp }}/trial/${{ matrix.layout }}.semantic
-            ${{ runner.temp }}/trial/${{ matrix.layout }}.axioms
-            ${{ runner.temp }}/trial/${{ matrix.layout }}.inventory
+          name: names-${{ matrix.layout }}
+          path: ${{ runner.temp }}/evidence
           retention-days: 7
   compare:
     needs: inventory
@@ -161,34 +103,45 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: '*-inventory'
+          pattern: 'names-*'
           path: ${{ runner.temp }}/inventories
-      - name: Compare the original and combined inventories and results
+      - name: Compare original and combined model inventories
         working-directory: ${{ runner.temp }}/inventories
         run: |
-          diff -u original-inventory/original.semantic combined-inventory/combined.semantic
-          diff -u original-inventory/original.axioms combined-inventory/combined.axioms
           python3 - <<'PY'
+          from collections import Counter
           from pathlib import Path
 
-          original = set(Path("original-inventory/original.inventory").read_text().splitlines())
-          combined = set(Path("combined-inventory/combined.inventory").read_text().splitlines())
-          print("Modules", len(original), len(combined), "removed", sorted(original - combined),
-                "added", sorted(combined - original))
+          def read(layout):
+              directory = Path(f"names-{layout}")
+              modules = set((directory / "modules").read_text().splitlines())
+              rows = [tuple(line.split("\t")) for line in (directory / "declarations").read_text().splitlines()]
+              counts = Counter(module.split(".")[0] for module, _ in rows)
+              print(layout, len(modules), counts)
+              assert counts["WhitefootProof"] == 7316
+              assert counts["Whitefoot"] == (78770 if layout == "original" else 78773)
+              return modules, Counter(name for _, name in rows)
+
+          original, before = read("original")
+          combined, after = read("combined")
+          print("Removed modules", sorted(original - combined))
+          print("Added modules", sorted(combined - original))
+          print("Removed declaration names", sorted((before - after).elements()))
+          print("Added declaration names", sorted((after - before).elements()))
           assert original <= combined
           assert combined - original == {"Fixtures/FirstCaseExecution.olean", "Whitefoot/ArrayRows.olean"}
           PY
   probes:
-    needs: inventory
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     strategy:
       fail-fast: false
       matrix:
-        edit: [wide, draft-theorem, draft-definition, active-theorem, active-definition, example, array, inventory-guards]
+        edit: [wide, draft-theorem, array, latest]
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ matrix.edit == 'latest' && github.sha || env.COLD_COMMIT }}
           persist-credentials: false
       - name: Install the pinned Lean toolchain
         working-directory: proof
@@ -200,32 +153,49 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: combined
+          run-id: ${{ env.COLD_RUN }}
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/trial
       - name: Restore an independent copy of the cold products
+        env:
+          EDIT: ${{ matrix.edit }}
         run: |
-          test "$(git rev-parse HEAD HEAD:proof)" = "$(cat "$RUNNER_TEMP/trial/source")"
+          git rev-parse HEAD HEAD:proof
+          cat "$RUNNER_TEMP/trial/source"
+          if [[ "$EDIT" != latest ]]; then
+            test "$(git rev-parse HEAD HEAD:proof)" = "$(cat "$RUNNER_TEMP/trial/source")"
+          fi
           test ! -d proof/.lake
+          test "$(cat "$RUNNER_TEMP/trial/products.sha256")" = "$PRODUCTS  products.tar.zst"
           (cd "$RUNNER_TEMP/trial" && sha256sum -c products.sha256)
           tar -C proof --zstd -xf "$RUNNER_TEMP/trial/products.tar.zst"
           git hash-object proof/.lake/whitefoot-sources
           grep -m1 '^model name' /proc/cpuinfo
           nproc
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          driver = Path(os.environ["RUNNER_TEMP"], "trial", "trial.sh")
+          source = driver.read_text()
+          needle = '"${words[@]:1}") 2>&1 | tee "$logs/$label.log" || status=$?'
+          assert source.count(needle) == 1
+          isolate = '''bash -c 'output=$1; shift; exec "$@" > "$output" 2>&1' proof-trial "$logs/$label.output" ''' + needle + '''
+                  if [ -f "$logs/$label.output" ]; then
+                      tee -a "$logs/$label.log" < "$logs/$label.output"
+                  fi'''
+          driver.write_text(source.replace(needle, isolate))
+          PY
       - name: Check the edit's rebuild and judgments
-        if: matrix.edit != 'inventory-guards'
         env:
           EDIT: ${{ matrix.edit }}
         run: |
           theorem='theorem rebuildProbe (n : Nat) : n = n := rfl'
-          definition='def rebuildProbe (n : Nat) : Nat := n + 1'
           draft=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
-          active=proof/WhitefootProof/SealingSound.lean
           case "$EDIT" in
             wide) printf '\n%s\n' "$theorem" >> proof/Whitefoot/Modules/View.lean ;;
             draft-theorem) printf '\n%s\n' "$theorem" >> "$draft" ;;
-            draft-definition) printf '\n%s\n' "$definition" >> "$draft" ;;
-            active-theorem) printf '\n%s\n' "$theorem" >> "$active" ;;
-            active-definition) printf '\n%s\n' "$definition" >> "$active" ;;
-            example) printf '\n%s\n' "$theorem" >> proof/Whitefoot/SecondCase.lean ;;
+            latest) ;;
             array)
               python3 - <<'PY'
           from pathlib import Path
@@ -245,6 +215,9 @@ jobs:
           git diff -- proof
           source "$RUNNER_TEMP/trial/check.sh"
           run_proof "$EDIT" restored
+          if [[ "$EDIT" == latest ]]; then
+            exit 0
+          fi
           cd "$RUNNER_TEMP/trial"
           diff -u combined.semantic "$EDIT.semantic"
           python3 - <<'PY'
@@ -256,39 +229,31 @@ jobs:
           stages = Path(edit, "stages").read_text().splitlines()
           if edit == "wide":
               assert "proof-build-cached-wide 0" in stages
-          elif edit in {"example", "array"}:
+          elif edit == "array":
               assert {"Whitefoot.SecondCase", "Fixtures.SecondCase"} <= built
-              assert ("Fixtures.Provisional" in built) == (edit == "array")
+              assert "Fixtures.Provisional" in built
               assert not any(name.startswith("Fixtures.OwnershipAtomicRealizesWalk") for name in built)
           else:
-              leaf = "WhitefootProof.SealingSound" if edit.startswith("active") else "Whitefoot.TypeProof.ModuleVerdicts"
-              assert leaf in built
+              assert "Whitefoot.TypeProof.ModuleVerdicts" in built
               assert not any(name.split(".")[0] == "Fixtures" for name in built)
           before = dict(line.split() for line in Path("combined.axioms").read_text().splitlines())
           after = dict(line.split() for line in Path(edit + ".axioms").read_text().splitlines())
           delta = {root: int(after[root]) - int(count) for root, count in before.items()}
           print("Declaration deltas", delta)
-          assert delta["WhitefootProof"] == int(edit.startswith("active"))
-          assert delta["Whitefoot"] == int(edit not in {"active-theorem", "active-definition", "array"})
+          assert delta["WhitefootProof"] == 0
+          assert delta["Whitefoot"] == (-1 if edit == "array" else 1)
           PY
-      - name: Require coverage and build to catch omitted inventory and false fixture guards
-        if: matrix.edit == 'inventory-guards'
+      - name: List declarations from the alternate array proof
+        if: matrix.edit == 'array'
+        env:
+          DECLARATIONS: ${{ runner.temp }}/trial/array.declarations
         working-directory: proof
         run: |
-          sed -i '/^import Fixtures.FloatVectors$/d' Fixtures.lean
-          status=0
-          perl ../.github/run-check.pl proof-coverage lake exe coverage > "$RUNNER_TEMP/omitted.log" 2>&1 || status=$?
-          cat "$RUNNER_TEMP/omitted.log"
-          test "$status" = 1
-          grep -F 'Fixtures/FloatVectors.lean is not imported by Fixtures.lean' "$RUNNER_TEMP/omitted.log"
-
-          printf '\n#guard false\n' >> Fixtures/FloatVectors.lean
-          guard_line=$(awk 'END {print NR}' Fixtures/FloatVectors.lean)
-          status=0
-          perl ../.github/run-check.pl proof-build-cached lake build > "$RUNNER_TEMP/guard.log" 2>&1 || status=$?
-          cat "$RUNNER_TEMP/guard.log"
-          test "$status" = 1
-          grep -F "error: Fixtures/FloatVectors.lean:$guard_line:" "$RUNNER_TEMP/guard.log"
+          printf '%s\n' "$DECLARATION_READER" > TrialDeclarations.lean
+          perl ../.github/run-check.pl proof-theorems lake env lean TrialDeclarations.lean > "$RUNNER_TEMP/declarations.log" 2>&1 || { tail -30 "$RUNNER_TEMP/declarations.log"; exit 1; }
+          LC_ALL=C awk -F '\t' '$1 == "DECL" { print $2 "\t" $3 }' "$RUNNER_TEMP/declarations.log" | LC_ALL=C sort > "$DECLARATIONS"
+          wc -l "$DECLARATIONS"
+          awk -F '\t' '$1 == "Whitefoot.ArrayRows" {print $2}' "$DECLARATIONS"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -298,19 +263,3 @@ jobs:
             ${{ runner.temp }}/trial/${{ matrix.edit }}/
             ${{ runner.temp }}/*.log
           retention-days: 7
-  cleanup:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install the pinned Lean toolchain
-        working-directory: proof
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
-          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-          "$HOME/.elan/bin/lake" --version
-      - name: Check cache cleanup with Lake artifacts
-        run: bash .github/test-proof-cache.sh

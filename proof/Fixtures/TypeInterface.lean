@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.BindingCycles
 import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.Constants
 import Whitefoot.TypeProof.EntryRequests

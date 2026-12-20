@@ -757,3 +757,52 @@ exited 1 after 1,157.82 s because `TypeInterface` could not see
 commands also exited 1. `TypeInterface` now imports
 `Whitefoot.TypeProof.Constants` directly. These builds are failed import
 checks, outside the cold-build timing comparisons.
+
+[Run 50572614298](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298)
+checked `ba227931a` (proof tree `3cb70dda77553a58d3b781cb17b618199021eac6`)
+against its original-layout main source `1f77c71a9`. The combined cold job
+used Lean 4.35.0 and four processors. It started with no restored products.
+The Lake configuration hash was
+`a74721c5951e50dd906eab37b79cb21df096fd0536fe7d9521e5a6a5204183d9`
+and the Lean source hash was
+`789dedd8b9dd035c549b97f5d5dba93d0bcf264120b9393ef4ebc0cfefb460ea`.
+The independent restores read the cold job's 534,204,159-byte archive,
+SHA-256 `8f4288c8a48d0c8f10315754c75f40f8468217cfd2d46d280d14a9d995e274dc`.
+The original layout restored its exact main build, whose source record's
+Git blob is `caca7b0da59806d566b5def0125251d2d1334e13`.
+
+| Job | CPU | Predicted / built | Fixtures | Build / whole job (s) | Build peak (B) | Build spare (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [Original exact restore](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156047792325) | EPYC 7763 | 0 / 0 | 0 | 0.70 / 90 | 137,240,576 | 13,805.00 |
+| [Combined cold](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156047792641) | Xeon 6975P-C | all / 638 | 115 | 766.21 / 852 | 10,865,262,592 | 3,291.64 |
+| [Active theorem](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156051621517) | Xeon 6975P-C | 4 / 4 | 0 | 4.56 / 108 | 396,931,072 | 13,275.02 |
+| [Active definition](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156051621516) | EPYC 9V74 | 4 / 7 | 0 | 8.55 / 98 | 1,197,760,512 | 12,793.61 |
+| [Draft definition](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156051621557) | Xeon 6973P-C | 4 / 7 | 0 | 8.63 / 85 | 1,028,526,080 | 12,954.02 |
+| [Example theorem](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156051621535) | EPYC 9V45 | 13 / 13 | 2 | 60.80 / 135 | 7,462,060,032 | 6,819.51 |
+
+All six commands in each listed job exited 0 with swap disabled, zero
+`max`, `oom` and `oom_kill` events and at least 2,048 MiB spare at every
+stage. The cold job ran 637 C object jobs, 627 module link jobs, one
+shared library link and five executable links. The active definition
+reached three checker modules beyond the theorem edit (`Runs`, `Theorems`
+and `Syntax`). The example theorem rebuilt `Fixtures.SecondCase` and the
+fixture root. `Fixtures.Provisional` and the seven ownership walks stayed
+out. These job times are individual observations on different CPUs.
+
+The [coverage and guard controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156051621539)
+observed coverage exit 1 for an omitted `Fixtures.FloatVectors` import
+and build exit 1 at a false guard appended to that same fixture while it
+was omitted. Thus the glob still checks an unlisted fixture. The
+[restored-artifact cleanup regression](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156047792498)
+also passed. The [wide job](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156051621562)
+reported six exits of 0, with 552 of 638 modules both predicted and built
+and 5,128.11 MiB spare at its 573.45 s peak on Xeon 6975P-C. The engine's
+25-minute overall limit cancelled the step at its close, after the
+checks printed their results. The draft theorem and alternate array
+body likewise reached six zero exits in their respective jobs, but the
+trial's text comparison failed where the wrapper's periodic progress
+line landed in the middle of the model's section A output. The separate
+inventory comparison agreed on the judgment summary and reported three
+more draft declarations with the combined layout. A restored trial
+repeats just these outstanding comparisons and lists the declaration
+names in both layouts.
