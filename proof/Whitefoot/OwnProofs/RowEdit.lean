@@ -943,6 +943,25 @@ private def Uses (tc : TypeCells Ty) (val : Valuation) (s : Store)
     (start : Option Sel) (ss : List (StepR Ty)) (q : Place) (a : StepR Ty) : Prop :=
   a.isSlot = true ∧ ∃ n, ss[n]? = some a ∧ rawFrom tc val s start (ss.take n) = some (.one q)
 
+/-- A projection from one place puts the selected targets strictly below
+it and keeps every captured range base at or below it. -/
+theorem projected_encloses {start : Option Sel} {ss : List (StepR Ty)} {w : RowSelection Ty}
+    {q : Place} {a : StepR Ty} {n : Nat}
+    (hd : .deref ∉ ss)
+    (hen : Joins.Encloses (ss.foldl (ovStep tc val s) start) w.targets w.held.base)
+    (held : w.held.targets = some w.targets)
+    (step : ss[n]? = some a)
+    (base : (ss.take n).foldl (ovStep tc val s) start = some (.one q)) :
+    (∀ p ∈ w.targets, q.covers p = true ∧ q.path.length < p.path.length) ∧
+    (∀ b ∈ w.held.base, q.covers b = true) := by
+  have after := encloses_at_prefix (s := s) (tc := tc) (val := val) (start := start)
+    (show ss = ss.take (n + 1) ++ ss.drop (n + 1) from (List.take_append_drop _ _).symm) hd hen
+  rw [take_step step, rawFrom, List.foldl_append] at after
+  change Joins.Encloses (ovStep tc val s ((ss.take n).foldl (ovStep tc val s) start) a)
+    w.targets w.held.base at after
+  rw [base, ov_step_some] at after
+  exact encloses_after_step (fun he => hd (he ▸ List.mem_of_getElem? step)) after held
+
 private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId} {w : RowSelection Ty}
     {strand origin : StrandId} {start : Option Sel} {ss : List (StepR Ty)}
     {uses : Place → StepR Ty → Prop}
@@ -961,15 +980,7 @@ private theorem observe_walk {rt : Root → Option Ty} {a : Access} {act : ActId
       ((∃ p ∈ w.targets, q.covers p = true) ∨ ∃ b ∈ w.held.base, q.covers b = true) ∧
       SlotObserved tc val s u a q step := by
     obtain ⟨slot, n, hn, hq⟩ := use
-    have after := encloses_at_prefix
-      (s := s) (tc := tc) (val := val) (start := start)
-      (show ss = ss.take (n + 1) ++ ss.drop (n + 1) from (List.take_append_drop _ _).symm) hd hen
-    rw [take_step hn, rawFrom, List.foldl_append] at after
-    change Joins.Encloses (ovStep tc val s (rawFrom tc val s start (ss.take n)) step)
-      w.targets w.held.base at after
-    rw [hq, ov_step_some] at after
-    have hnd : step ≠ .deref := fun he => hd (he ▸ List.mem_of_getElem? hn)
-    obtain ⟨ht, hb⟩ := encloses_after_step hnd after held
+    obtain ⟨ht, hb⟩ := projected_encloses hd hen held hn hq
     have ⟨covers, safe⟩ := protected_ancestor keep ht hb held
     obtain ⟨t, ht⟩ := ov_baseTy_of_isSlot slot
     have bt : storageAt tc s rt q = some t := by
@@ -1243,7 +1254,7 @@ private theorem words_of_known {act : ActId} {a : Access} {h : Holder Ty} {w : R
             exact word rfl (by simpa [eq, hk] using hp)
 
 omit [DecidableEq Ty] in
-private theorem held_selection {w : RowSelection Ty} (held : w.held.targets = some w.targets) :
+theorem held_selection {w : RowSelection Ty} (held : w.held.targets = some w.targets) :
     ∃ x, w.held.sel? = some x ∧ x.places = w.targets ∧ x.base? = w.held.base := by
   cases h : w.held with
   | owned => simp [h, Held.targets] at held

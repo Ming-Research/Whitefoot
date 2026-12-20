@@ -3,6 +3,7 @@ import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipProbes
 import Whitefoot.OwnProofs.RowEdit
+import Whitefoot.OwnProofs.RowPop
 import Whitefoot.TypeProof.Segments
 
 /-!
@@ -1703,6 +1704,20 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
 #eval expectEq "end take: rows losing the last witness"
   (takeCases.map fun L => findingsOfKind (targetFindings L) "RowKeepsSharing")
   [["function 1 node 1"], [], []]
+
+example {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+    {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String} {s : Store} {prior : List RowEvent}
+    {G : TargetMap} {h : Holder Ty} {y : Sel}
+    (k : d.toRowRun.TakeAccesses pre p dest s prior)
+    (events : d.node.evs = pre ++ .pop p dest :: post) (boundary : d.boundary pre s prior)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    (member : h ∈ (d.captures pre).input.holders)
+    (survives : h ∈ (evStep d.context (d.captures pre).input (.pop p dest)).1.holders)
+    (valid : h.invalid = none)
+    (selected : (s.root? (.binding d.f.act h.name)).bind Held.sel? = some y) :
+    RowComparison.NoProper (.one k.window) y :=
+  RowPop.window_noProper k events boundary shared member survives valid selected
 
 /-! ## A temporary overwritten before handoff
 

@@ -368,7 +368,7 @@ theorem Interval.forward (h : Interval r i j s u) (prop : Store → Prop) (start
       intro t ht
       have within := h.within
       obtain ⟨a, atIndex⟩ := r.access_at (i + n) (by omega)
-      have after := RowBinding.snapshot_after (d := r) a
+      have after := a.snapshot_after
       rw [atIndex] at after
       have eq : t = a.after := Option.some.inj (ht.symm.trans after)
       rw [eq]
