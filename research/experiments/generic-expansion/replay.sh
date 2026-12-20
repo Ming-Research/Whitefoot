@@ -23,6 +23,7 @@ read_expansion_download() {
     1 6 expansion-probe
 }
 read_expansion_download
+python3 -I -B "$input/download_controls.py" "$dest/download"
 # Negative control on a scratch copy of this slice. Retain both leaf
 # sites, the key inventory and every row count. Only change main's call.
 sed -i 's/\["call",56,"main","fork",2,0\]/["call",56,"main","leaf",2,1]/' "$dest/download/expansion-candidate.jsonl"
