@@ -48,6 +48,13 @@
 +    super::probe::begin_batch();
      let (block, index) = site.key;
      let node = site_at(state, site.point);
+@@ -173,4 +178,5 @@
+         match formed(state, owed, binder, site.kind, node.clone(), guarded)? {
+-            Ok(formed) => {
++            Ok(mut formed) => {
++                super::probe::alter_clause(&mut formed.goal);
+                 walk.draft(state, derivation, site.point, DraftKind::CarriedInvariant, formed)?;
+             }
 @@ -229,6 +231,7 @@
 
  /// The invariants a call of `call` owes as requirements: each its own

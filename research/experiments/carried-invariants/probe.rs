@@ -47,6 +47,21 @@ pub(crate) enum Arm {
     Grouped,
 }
 
+/// Negative control on the actual replay input, before One can decline it.
+pub(crate) fn alter_clause(goal: &mut Goal) {
+    let super::super::sources::Claim::Clause { clause, roots, .. } = &mut goal.claim else { return };
+    if arm() != Arm::Reverse {
+        return;
+    }
+    let Ok(change) = std::env::var("CARRY_ALTER_CLAUSE") else { return };
+    match change.as_str() {
+        "guard" => clause.guards.push(super::super::relation::Relation::False),
+        "root" => { assert!(!roots.is_empty()); roots.clear(); }
+        _ => panic!("unknown change"),
+    }
+    eprintln!("altered replay clause {change}");
+}
+
 #[derive(Default)]
 struct Probe {
     point: Option<Point>,

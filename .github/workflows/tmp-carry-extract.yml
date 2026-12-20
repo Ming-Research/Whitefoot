@@ -1,0 +1,99 @@
+# Temporary carried invariant comparison for #1106.
+name: tmp-carry-extract
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_TERM_COLOR: never
+      TOOL: research/experiments/carried-invariants/graphs.py
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: The graph tool's self-tests
+        run: python3 -I "$TOOL" selftest
+  extract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    env:
+      CARGO_TERM_COLOR: never
+      TOOL: research/experiments/carried-invariants/graphs.py
+      PREPARE: research/experiments/carried-invariants/prepare.sh
+      MEASURE_CORE: '0'
+      STUDY: research/experiments/carried-invariants
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the scratch copy
+        id: build
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: '480'
+        run: |
+          rustup show active-toolchain
+          rustc --version
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          export MEASURE_CANDIDATE=$GITHUB_WORKSPACE
+          export MEASURE_SCRATCH=$RUNNER_TEMP/carry/base
+          echo "MEASURE_CANDIDATE=$MEASURE_CANDIDATE" >> "$GITHUB_ENV"
+          echo "MEASURE_SCRATCH=$MEASURE_SCRATCH" >> "$GITHUB_ENV"
+          echo "CARRY_DUMP=$RUNNER_TEMP/carry/dump" >> "$GITHUB_ENV"
+          bash "$PREPARE" build
+      - name: Extract and replay the small inputs
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          list=research/experiments/carried-invariants/inputs/list.tsv
+          awk -F '\t' '$1 != "indexed-store"' "$list" > "$RUNNER_TEMP/small.tsv"
+          awk -F '\t' '$1 == "indexed-store"' "$list" > "$RUNNER_TEMP/indexed.tsv"
+          awk -F '\t' '!/^#/ && $2 == "files" {for(i=3;i<=NF;i++) print $i}' "$list" | xargs sha256sum
+          WHITEFOOT_CHECK_TIMEOUT=90 CARRY_COMPARE=yes CARRY_INPUTS="$RUNNER_TEMP/small.tsv" bash "$PREPARE" extract
+      - name: Compare each small input
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          sha256sum "$CARRY_DUMP"/*.jsonl
+          python3 -I "$TOOL" dumps --source "$MEASURE_SCRATCH/probe" "$CARRY_DUMP"/*.jsonl
+      - name: Extract the indexed store
+        if: always() && steps.build.outcome == 'success'
+        run: WHITEFOOT_CHECK_TIMEOUT=180 CARRY_INPUTS="$RUNNER_TEMP/indexed.tsv" bash "$PREPARE" extract
+      - name: Compare the indexed store
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          sha256sum "$CARRY_DUMP/indexed-store.jsonl"
+          WHITEFOOT_CHECK_TIMEOUT=60 perl .github/run-check.pl carry-graphs python3 -I "$TOOL" dumps --source "$MEASURE_SCRATCH/probe" "$CARRY_DUMP/indexed-store.jsonl"
+      - name: Detect guard and value changes even when One declines both problems
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          awk '$1=="pilot"' "$STUDY/inputs/list.tsv" > "$RUNNER_TEMP/row.tsv"
+          failed=0
+          for change in guard root; do
+            status=0
+            log="$RUNNER_TEMP/$change.log"
+            CARRY_DUMP="$RUNNER_TEMP/changed" CARRY_INPUTS="$RUNNER_TEMP/row.tsv" CARRY_COMPARE=yes CARRY_ALTER_CLAUSE="$change" WHITEFOOT_CHECK_TIMEOUT=45 bash "$PREPARE" extract > "$log" 2>&1 || status=$?
+            echo "$change exit=$status"
+            grep -F "altered replay clause $change" "$log" || { tail -20 "$log"; failed=1; }
+            test "$status" = 101 && grep -F "carried problems differ" "$log" || failed=1
+          done
+          exit "$failed"
+      - name: Detect a changed answered goal on the split side
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          sed 's/"claim":"/"claim":"altered /g' "$CARRY_DUMP/fork-split.jsonl" > "$RUNNER_TEMP/goal.jsonl"
+          grep -q '"claim":"altered ' "$RUNNER_TEMP/goal.jsonl"
+          status=0
+          python3 -I "$TOOL" dumps --source "$MEASURE_SCRATCH/probe" "$CARRY_DUMP/fork-whole.jsonl" "$RUNNER_TEMP/goal.jsonl" > "$RUNNER_TEMP/goal.log" || status=$?
+          echo "split claim exit=$status"
+          test "$status" = 1
+          grep -F "answered claim" "$RUNNER_TEMP/goal.log"
+      - name: Check the concrete priority queue binding and its written argument
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          file="$CARRY_DUMP/indexed-store.jsonl"
+          grep -F '"kind":"binding"' "$file" | grep -F RecordDueOrder | grep -F record_due_compare
+          grep -F '"kind":"use"' "$file" | grep -F RecordDueOrder | grep -F priority_queue_heapify | grep -F record_due_compare

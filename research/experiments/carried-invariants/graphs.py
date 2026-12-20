@@ -2085,7 +2085,7 @@ def selftest():
         check_prefix_bound(g, root, items, c, arm.__name__)
     # Losing an observation must also fail when its callee's signature
     # is unavailable. The type is unknown but the position still exists.
-    missing = [{"class": "launch", "point": [0, 1], "form": 0, "root": None}]
+    missing = [{"class": "launch", "point": [0, 1], "form": 0, "slot": 0, "root": None}]
     problems, _ = reconcile([], missing, "", "self-test")
     check(bool(problems), "self-test: lost call with unknown root went undetected")
 
@@ -2111,13 +2111,22 @@ def selftest():
         # observations can account for such a missing launch.
         with open(os.path.join(directory, "launch.rs"), "w") as handle:
             print("fn launch() {}", file=handle)
-        call = dict(form=0, point=[2, 1], file="launch.rs", line=1, root=7)
-        position = dict(form=0, point=[2, 1], root=7, **{"class": "launch"})
+            print("fn requirement_goal() {}", file=handle)
+        call = dict(form=0, point=[2, 1], file="launch.rs", line=1, root=7, slot=0, guard=None)
+        position = dict(form=0, point=[2, 1], root=7, slot=0, **{"class": "launch"})
         gap = dict(position, gap="no-window")
         def matches(observed, expected):
             problems, unknown = reconcile(observed, expected, directory, "control")
             return not problems and unknown == 0
         check(matches([call], [position]), "resolved launch")
+        both = [position, dict(position, slot=1)]
+        check(matches([call, dict(call, slot=1)], both), "two identical argument types")
+        check(not matches([call, dict(call)], both), "duplicate first argument hid missing second")
+        record_call = dict(call, line=2, point=[2, 0], guard=[2, 1])
+        check(matches([record_call, call], [position]), "record before its launch")
+        check(not matches([dict(record_call, guard=[2, 5]), call], [position]), "record at absent launch")
+        check(not matches([record_call, dict(record_call), call, dict(call, slot=1)], both),
+              "record duplicated first argument and lost second")
         check(matches([], [gap]), "reference without a window counted as a lost launch")
         check(not matches([call], [gap]), "false window gap hid a call")
         check(not matches([], [dict(gap, gap="missing")]), "unclassified absence")
