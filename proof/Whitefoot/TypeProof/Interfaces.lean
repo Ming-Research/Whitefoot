@@ -210,8 +210,8 @@ def bindingReads (a b : NameScope) (n : ModId) (d : DeclView) : Prop :=
   (bindingItems (declCount a.p) a r d).run [] = (bindingItems (declCount b.p) b r d).run [] ∧
   (bindingArgsAt (declCount a.p + 1) a r d).run [] =
     (bindingArgsAt (declCount b.p + 1) b r d).run [] ∧
-  ∀ j, (bindingConst (declCount a.p) a j).map (fun (sc, k, x) => ({ sc with p := b.p }, k, x)) =
-    bindingConst (declCount b.p) b j
+  ∀ j, (bindingConst (FullArguments.bound a.p) a j).map
+    (fun (sc, k, x) => ({ sc with p := b.p }, k, x)) = bindingConst (FullArguments.bound b.p) b j
 
 /-- These reads precede inventory construction. In particular the
 integer reader has no premise about evaluation of constructed values. -/
