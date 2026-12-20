@@ -169,7 +169,7 @@ def applied (xs : List Argument) (us : List (Site × Argument)) : List (Site × 
 
 def constantsRead (sc : NameScope) : List (Site × Argument) :=
   (constantSources sc).flatMap fun x =>
-    atSite x.1 (items read x.2 none x.2.d.site x.2.d.constTy)
+    atSite x.1 ((items read x.2 none x.2.d.site x.2.d.constTy).filterMap (substitute []))
 
 def signature (sc : NameScope) : List Argument :=
   members read sc ++
@@ -329,12 +329,12 @@ theorem mem_inferred : (s, a) ∈ inferred read pr l3 p i ↔ Inferred pr l3 p i
   simp only [inferred, List.mem_append, mem_through, definition_iff, constantsRead,
     List.mem_flatMap, existsPair, mem_atSite, mem_items hr, List.mem_filterMap, mem_signature hr]
   constructor
-  · rintro (⟨sc, hd, t, src, h, rfl, ha⟩ | ⟨sc, hb, rfl, b, hs, hsub⟩)
-    · exact .constant sc _ src a hd h ha
+  · rintro (⟨sc, hd, t, src, h, rfl, b, hb, hsub⟩ | ⟨sc, hb, rfl, b, hs, hsub⟩)
+    · exact .constant sc _ src b a hd h hb hsub
     · exact .signature sc b a hb hs hsub
   · intro h
     cases h with
-    | constant sc _ src _ hd hc hi => exact .inl ⟨sc, hd, s, src, hc, rfl, hi⟩
+    | constant sc _ src b _ hd hc hi hsub => exact .inl ⟨sc, hd, s, src, hc, rfl, b, hi, hsub⟩
     | signature sc b x hb hs hsub => exact .inr ⟨sc, hb, rfl, b, hs, hsub⟩
 
 theorem mem_direct : d ∈ direct read pr l3 p i ↔ DirectRequest pr l3 p i d := by

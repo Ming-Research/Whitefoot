@@ -12,9 +12,8 @@
 //! deleting too and the request lists for a person. A condition's carries
 //! the facts that decide it, spelled as source.
 //!
-//! The relation each branch edge publishes [STATE-2] comes from its fact
-//! source through [`EdgeRelations`]. Until the fact sources are built, only
-//! the compiler's tests supply them.
+//! The compiler's tests supply the relation each branch edge publishes
+//! [STATE-2] through the stand-in's implementation of [`EdgeRelations`].
 
 use super::certificate::Outcome as Certificate;
 use super::certificate::recording::NotPosed as CertificateNotPosed;
@@ -511,6 +510,7 @@ pub(crate) fn spell_fact(state: &State<'_>, form: &IrFunction, function: &Checke
             crate::diagnostic_repairs::described("a fact a row's result states for each integer from zero up")
         }
         Fact::Clause { .. } => crate::diagnostic_repairs::described("a range clause of the contract"),
+        Fact::Instance(_) => crate::diagnostic_repairs::described("an instance of a range clause a certificate step names"),
     }
 }
 
