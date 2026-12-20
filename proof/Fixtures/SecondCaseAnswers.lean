@@ -34,7 +34,7 @@ private theorem generated (h : checkQuestions m f st a = true)
   · cases h
   · rename_i b hb
     have all := List.all_eq_true.mp h u hu
-    rw [if_pos hsite] at all
+    rw [ite_eq_left hsite] at all
     exact ⟨b, hb, List.all_eq_true.mp all q (List.contains_iff_mem.mp hmem)⟩
 
 private theorem checked (run : RunningFrame secondCaseLowered env m s strand f)
@@ -139,7 +139,8 @@ theorem agrees (env : Env) :
   have lt : Int.ofNat (valuation m f offset) < 4 :=
     of_decide_eq_true ((holds_cmp_ints (op := .lt) hi (evalInt_lit (b := 64) (s := false) (z := 4))).mp cmp)
   simp only [Query.holds, hlen, decide_eq_true_eq]
-  omega
+  apply Int.ofNat_lt.mp
+  exact lt
 
 theorem answers (env : Env) :
     ProvesHolds secondCaseLowered env secondCaseCells secondCasePr some valuation :=

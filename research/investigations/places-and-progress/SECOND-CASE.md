@@ -184,9 +184,9 @@ relies on them.
 The rows' code cannot carry the ownership statements until #1225, so W has
 two codes. The rows and states read the same tree. The transcription is
 written by hand from it. The native runs compare the sum and exit status.
-Part 3 is to prove that the states cover the rows' arrivals. Coverage of
-the lowered transcription belongs to part 4. Both codes now use the array
-layout from #1358.
+Part 3 proves that the states cover the rows' arrivals. Part 4 proves
+coverage for the lowered transcription. Both codes use the array layout
+from #1358.
 
 **How the transcription gets its values.** Chapter 7 has no operation, so a
 transcribed `let v = base +wrap i` reads its operands and writes its result
@@ -440,8 +440,7 @@ is owed even where the node asks no question. For every `RunningFrame`,
 `RunningCovered` requires an execution prefix reaching its machine.
 `Execution` in `StateCode.lean` uses `stepBy`, whereas `Reaches` in
 `Interpreter.lean` uses `stepAt`, which also admits host steps. For W the
-walk must establish that every prefix ending at a running frame can be
-recorded this way.
+walk establishes that every reachable running frame has such a prefix.
 
 `ProvesHolds` in `Realizes.lean` quantifies over **every** yes answer.
 The eight visits only test a finite set. `secondCasePrIn` limits the
@@ -453,7 +452,7 @@ those facts.
 For a generated question, local soundness requires that the derived
 obligation hold in the named frame whenever the state models that frame.
 `ArrivalAt.models_of_covers` supplies the model. This is an instance of
-what `DerivationSound` would give. Part 4 can prove it on the walk by
+what `DerivationSound` would give. Part 4 proves it on the walk by
 evaluating the obligation in the named frame, independently of the
 machine's answer. Translation then gives the machine's answer.
 
