@@ -363,7 +363,7 @@ private theorem constValueEq (n : Nat) (r : DeclRef) (d : DeclView) :
 
 theorem constIntEq (r : DeclRef) (d : DeclView) :
     namedConstInt (inScope es sc) r d = namedConstInt sc r d := by
-  simp only [namedConstInt, scProgram, countEq, constValueEq]
+  simp only [namedConstInt, scProgram, bindingBoundEq, constValueEq]
 
 private theorem cTermEq (pt : Point) (site : Site) (c : CTerm) :
     elabCTerm (inScope es sc) pt site c = elabCTerm sc pt site c := by
