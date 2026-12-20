@@ -82,7 +82,7 @@ private theorem visit_size (sc : NameScope) (inv : Inventory) (root start : Nat)
     cases head <;> rw [constType8Faults.visit]
     all_goals first
       | (intro _ _ _ eq; cases eq)
-      | (simp only [ih, rawIn, record_size, Array.size_push, List.length_cons]; omega)
+      | (simp only [ih, rawIn, record_size, Array.size_push, List.length_cons] <;> omega)
 
 private theorem visit_clear {spans : Spans} {seen : ConstType8}
     (safe : Safe spans seen.raw.size)

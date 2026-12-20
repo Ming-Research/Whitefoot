@@ -63,16 +63,18 @@ private theorem items (read : DeclRef → DeclView → ItemElab (List TArg))
       cases w with
       | nil => exact failed
       | cons tok rest =>
-        rw [List.cons_append, Nat.add_succ, elabItems.eq_def read sc pt s inside (fuel + 1),
+        rw [List.cons_append, ← Nat.add_assoc extra fuel 1, elabItems.eq_def read sc pt s inside (fuel + 1),
           elabItems.eq_def read sc pt s inside (extra + fuel + 1)]
         cases tok with
         | const c =>
           dsimp only
-          apply follow (unchanged _)
-          intro a
-          apply follow (ih _ _ _)
-          rintro ⟨ys, tail⟩
-          exact returned _ _
+          cases elabConst sc pt s c with
+          | error => intro _ _ _ ok; cases ok
+          | ok a =>
+            simp only [pure_bind]
+            apply follow (ih _ _ _)
+            rintro ⟨ys, tail⟩
+            exact returned _ _
         | prim kw =>
           dsimp only
           cases primTy kw
@@ -96,7 +98,9 @@ private theorem items (read : DeclRef → DeclView → ItemElab (List TArg))
           | none => exact failed
           | some pair =>
             obtain ⟨xs, mid⟩ := pair
-            rw [extend cut extra suffix]
+            have extended := extend cut extra suffix
+            rw [← Nat.add_assoc extra fuel 1] at extended
+            rw [extended]
             dsimp only
             split
             · exact ih _ _ _
@@ -105,7 +109,7 @@ private theorem items (read : DeclRef → DeclView → ItemElab (List TArg))
           dsimp only
           split
           · split
-            · exact failed
+            · intro _ _ _ ok; cases ok
             · apply follow (unchanged _)
               intro xs
               apply follow (ih _ _ _)
@@ -115,7 +119,9 @@ private theorem items (read : DeclRef → DeclView → ItemElab (List TArg))
             | none => exact failed
             | some pair =>
               obtain ⟨xs, mid⟩ := pair
-              rw [extend cut extra suffix]
+              have extended := extend cut extra suffix
+              rw [← Nat.add_assoc extra fuel 1] at extended
+              rw [extended]
               dsimp only
               split
               · exact failed
@@ -137,7 +143,7 @@ theorem type {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {t : Ty}
     unfold elabTy at ok
     split at ok <;> cases ok
     assumption
-  unfold elabArgs at arg ⊢
+  simp only [elabArgs] at arg ⊢
   let read := fun r b => bindingItems (declCount sc.p) sc r b
   cases step : (elabItems read sc pt s false (w.length + 1) 1 w).run [] with
   | error => rw [step] at arg; cases arg

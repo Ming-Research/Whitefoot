@@ -14,15 +14,17 @@ open SourceRecord
 variable {d : DeclView} {pt : Point} {w : TyW} {s : Site}
 
 inductive WrittenRow (d : DeclView) : Point → TyW → Site → Prop where
-  | header {w s} : (none, w, s) ∈ headerTypes d → WrittenRow d none w s
+  | header {w : TyW} {s : Site} : (none, w, s) ∈ headerTypes d → WrittenRow d none w s
   | generic (g : Modules.Generic) : g ∈ d.header.generics.filter (·.kind == "const") →
       WrittenRow d none g.ty d.site
-  | actual {pt w s ws} : Actuals d pt s ws → w ∈ ws → WrittenRow d pt w s
-  | qualifier (e : Modules.BindEntry) {w} : e ∈ d.entries → w ∈ e.qualifier →
+  | actual {pt : Point} {w : TyW} {s : Site} {ws : List TyW} :
+      Actuals d pt s ws → w ∈ ws → WrittenRow d pt w s
+  | qualifier (e : Modules.BindEntry) {w : TyW} : e ∈ d.entries → w ∈ e.qualifier →
       WrittenRow d none w e.site
-  | keyword {pt kw s} : Slice d pt s [.prim kw] → (primTy kw).isSome = true →
+  | keyword {pt : Point} {kw : String} {s : Site} : Slice d pt s [.prim kw] → (primTy kw).isSome = true →
       WrittenRow d pt [.prim kw] s
-  | identity {pt q s} : Slice d pt s [.name q 0] → WrittenRow d pt [.name q 0] s
+  | identity {pt : Point} {q : Modules.Path} {s : Site} : Slice d pt s [.name q 0] →
+      WrittenRow d pt [.name q 0] s
 
 private theorem signature_row {sig : Modules.FnSigW}
     (mem : w ∈ signatureTypes sig)
