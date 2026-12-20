@@ -39,6 +39,11 @@ def MT.agrees : MT → MT → Bool
   | .ref a, .ref b => a.agrees b
   | _, _ => false
 
+def MT.subst (σ : List Ty) (ρ : List CArg) : MT → MT
+  | .owned t => .owned (t.subst σ ρ)
+  | .ref (.one t) => .ref (.one (t.subst σ ρ))
+  | .ref (.run p e) => .ref (.run p (e.subst σ ρ))
+
 def RefKind.text : RefKind → String
   | .one t => s!"&{t.text}"
   | .run false e => s!"&[{e.text}]"
@@ -284,7 +289,10 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
                      else .ownedValue }
           | none => none
       | .target (.decl (.decl m n) _) .namedConst =>
-        (namedConstTy cx.sc m n).map fun t => { mt := .owned t, root := .constItem, writable := false }
+        -- A named constant has no binders. Read its value at the empty
+        -- substitution, leaving its declaration available as written.
+        (namedConstTy cx.sc m n).map fun t =>
+          { mt := .owned (t.subst [] []), root := .constItem, writable := false }
       | .target _ _ => none
     match start with
     | none => pure none
@@ -432,6 +440,10 @@ TYPE-5's condition 4, payload the expected and the actual pair, except a
 reference binding used where a value of its referent type is required,
 which is TYPE-7's condition 1, so TYPE-5 forms no rejection for it. -/
 def expect (site : Site) (expected actual : MT) : TM Unit := do
+  -- A substituted parameter can itself supply a closed expression.
+  -- Evaluate such arguments on both sides before comparing [CONST-1].
+  let expected := expected.subst [] []
+  let actual := actual.subst [] []
   if expected.agrees actual then pure ()
   else
     match expected, actual with
@@ -542,11 +554,6 @@ structure CallSig where
 def paramMT (sc : NameScope) (x : Param) : MT :=
   let t := elabTy! sc none x.ty
   if x.kind == "&" then .ref (RefKind.ofReferent t) else .owned t
-
-def MT.subst (σ : List Ty) (ρ : List CArg) : MT → MT
-  | .owned t => .owned (t.subst σ ρ)
-  | .ref (.one t) => .ref (.one (t.subst σ ρ))
-  | .ref (.run p e) => .ref (.run p (e.subst σ ρ))
 
 /-- The type and const arguments a written list gives after FN-3's expansion,
 elaborated in the caller. Chapter 6 reports each failed lookup at its

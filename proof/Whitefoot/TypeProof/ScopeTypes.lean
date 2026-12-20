@@ -427,7 +427,7 @@ named-constant declaration. All other roots are in the local table. -/
 structure Roots (sc : NameScope) (inv : Inventory) (pt : Point) (p : PlaceW) : Prop where
   param : ∀ name, domain sc inv ((constParamTy sc name).getD Ty.u64)
   item : ∀ m n d, lookup sc (placeBaseUse p pt) = .ok (.target (.decl (.decl m n) d) .namedConst) →
-    ∀ t, namedConstTy sc m n = some t → domain sc inv t
+    ∀ t, namedConstTy sc m n = some t → domain sc inv (t.subst [] [])
 
 private abbrev PlaceAcc := PlaceTy × Bool × Nat
 private def placeOK (sc : NameScope) (inv : Inventory) (acc : PlaceAcc) : Prop :=
@@ -2275,9 +2275,14 @@ private theorem weaken {dst : NameScope}
     fun d ts cs mem a ha => weakenConst consts (h.2.2 d ts cs mem a ha)⟩
 
 private theorem closed {dst : NameScope} (none : dst.d.header.generics = [])
-    (h : domain dst inv t) : domain sc inv t :=
-  weaken (by rw [boundsLength, none]; exact Nat.zero_le _)
-    (by unfold ncOf; rw [none]; exact Nat.zero_le _) h
+    (h : domain dst inv t) : domain sc inv (t.subst [] []) := by
+  have scope : Scoped 0 0 t := by
+    have s := h.2
+    unfold ncOf at s
+    rw [boundsLength, none] at s
+    exact s
+  exact ⟨h.1.subst (σ := []) (by simp) [],
+    Scoped.subst (σ := []) (ρ := []) scope (by simp) (by simp)⟩
 
 private theorem groupDecl {g : Generic} {r dst}
     (scope : groupScope sc g = some (r, dst)) :
