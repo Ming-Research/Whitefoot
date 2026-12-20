@@ -605,4 +605,115 @@ private def formedAtHole :
 #eval expectEq "a binding under a hole, judged through the row" formedAtHole
   (some (true, [("r", true, true)], [("r", true, false)], []))
 
+/-! ## An end take beside an unreached parameter, and rows that write a place again (#1611)
+
+`RowOccupied.EntryInnerFilled` asks, at each event boundary, that each place
+of every reference parameter's entry target lying strictly under a reached
+entry target is a filled slot. `g(&v, &v[1])`, whose row writes `p` and has
+no entry for `r`, takes `p`'s last element, after which `r`'s target lies
+outside the window; the same clause over the parameters the row reaches only
+holds. A row's code is any `Row`, and a value it writes is checked against a
+type only where the step's realization asks it (the fit after the row, an
+argument, a result). Two rows write a value of another shape than the
+place's, bind a reference into it and write the place again: a local array,
+whose second write ends the binding, and a field of an object's state, whose
+second write is at the binding's target and keeps it valid. -/
+
+/-- `g(&v, &v[1])`; `g` writes `p` and takes its last element. -/
+def popBesideUnreached : Lowered :=
+  { prog := [{
+      locals := [("v", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "v" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.call 1 [.ref (B "v"), .ref (at_ "v" [.index "Slots<u64>" 1])] [B "v"] none false] [2],
+        nd [.scopeExit [["v"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("p", "Slots<u64>", .ref), ("r", "u64", .ref)], locals := [("y", "u64", .own)],
+      row := [rowWrites "p"],
+      nodes := [
+        nd [.pop (via "p") "y"] [1],
+        nd [.scopeExit [["y"]]] [2],
+        nd [retUnit] []] }] }
+
+/-- `EntryInnerFilled` in store `s` over the reference parameters `names`, of
+activation `act` of body `b` at node `j`, whose row started from `entry`. -/
+private def entryInnerIn (b : Body T) (act : ActId) (j : Nat) (entry s : Store) (rt : Root → Option T)
+    (names : List String) : Bool :=
+  names.all fun name =>
+    match rootSel s act (.refParam name) with
+    | some x =>
+      x.places.all fun q =>
+        !(!outsideAct act q || (rowEntryTargets entry b act j).any fun t => t.covers q && t != q) ||
+          slotFilled cells s rt q
+    | none => true
+
+/-- At `g`'s node, `EntryInnerFilled` before and after the take, over every
+reference parameter and over those the row reaches. -/
+private def entryInnerAround : Option (List Bool × List Bool) := do
+  let (m, f, .ok s _ _) ← stepAt popBesideUnreached (1, 0) | none
+  let (st, _) ← rootFrame m
+  let b ← popBesideUnreached.prog[1]?
+  let rt := fun (x : Store) => stackRootTy popBesideUnreached.prog (fun p => some p) st.frames x
+  let all := b.params.map (·.1)
+  let reached := all.filter b.inRow
+  return ([m.store, s].map fun x => entryInnerIn b f.act 0 m.store x (rt x) all,
+    [m.store, s].map fun x => entryInnerIn b f.act 0 m.store x (rt x) reached)
+
+#eval expectEq "an end take beside an unreached parameter: premises, run, EntryInnerFilled"
+  (premisesHold popBesideUnreached, realizedThroughout (checkRun popBesideUnreached),
+    (checkRun popBesideUnreached).exit, entryInnerAround)
+  (true, true, some 0, some ([true, false], [true, true]))
+
+/-- `a` holds two elements; then, in one node, `a` takes an array whose
+descriptor counts two elements and whose slots hold one, `p = &a[1]`, and `a`
+takes two elements again. -/
+def rewrittenUnderBinding : Lowered :=
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("p", "u64", .ref)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 1, u 2])))] [1],
+        nd [.assign (B "a") (.leaf (lit (storage 2 2 0 [some (u 1)]))),
+            .formRef "p" (at_ "a" [.index "Array<u64>" 1]),
+            .assign (B "a") (.leaf (lit (full [u 3, u 4]))), .scopeExit []] [2],
+        nd [.scopeExit [["a", "p"]]] [3],
+        nd [retStatus 0] []] }] }
+
+/-- Within an atomic statement over an `Outer` state: `v^.0 = 9`, a number
+where `Inner` is declared, `y = &v^.0`, `v^.0 = Inner(3)`, then a read
+through `y`. -/
+def stateRewrittenUnderBinding : Lowered :=
+  { prog := [{
+      locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref), ("y", "Inner", .ref), ("seen", "u64", .own)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.assign (via "v" [.field 0]) (.leaf (lit (u 9))), .formRef "y" (via "v" [.field 0]),
+            .assign (via "v" [.field 0]) (.leaf (lit (strct [u 3]))), .scopeExit []] [3],
+        nd [.init "seen" (.leaf (bare (via "y" [.field 0]))), .scopeExit [["y", "seen"]]] [4],
+        nd [.atomicEnd "v"] [5],
+        nd [.scopeExit [["v"]]] [6],
+        nd [.scopeExit [["h"]]] [7],
+        nd [retStatus 0] []] }] }
+
+/-- Whether the reference variable `x` is valid after node `j` of the root
+function, and the findings `rowFindings` gives at that node of `RowFormedPlacesPresent`
+and `RowLastBinding`. -/
+private def rewrittenAt (L : Lowered) (j : Nat) (x : String) : Option (Bool × List Finding) := do
+  let (m, f, .ok _ _ _) ← stepAt L (0, j) | none
+  let (st, _) ← rootFrame m
+  let b ← L.prog[0]?
+  let out ← ((analyzeBody cells (L.pr 0) b).pass.outs[j]?).bind id
+  let h ← out.holders.find? (·.name == x)
+  return (h.invalid.isNone, (rowFindings cells L [] m st f).filter fun k =>
+    k.1 == "RowFormedPlacesPresent" || k.1 == "RowLastBinding")
+
+#eval expectEq "a row writes a place again under a binding: premises, run, validity and findings"
+  ([rewrittenUnderBinding, stateRewrittenUnderBinding].map fun L =>
+    (premisesHold L, realizedThroughout (checkRun L), (checkRun L).exit))
+  [(true, true, some 0), (true, true, some 0)]
+#eval expectEq "a row writes a place again under a binding: validity and findings"
+  [rewrittenAt rewrittenUnderBinding 1 "p", rewrittenAt stateRewrittenUnderBinding 2 "y"]
+  [some (false, [("RowFormedPlacesPresent", "function 0 node 1: p")]),
+   some (true, [("RowFormedPlacesPresent", "function 0 node 2: y fit"), ("RowLastBinding", "function 0 node 2: y")])]
+
 end OwnCounter
