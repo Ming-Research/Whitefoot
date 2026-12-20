@@ -349,8 +349,13 @@ private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
     (query : RPlace Ty → Query Ty) (onlyExchanged : Bool := false) : Bool :=
   let capture := captureOf c st base
   let needsBound := !onlyExchanged || capture.any (·.generation != 0)
+  let entryRange := capture.any fun r =>
+    r.generation == 0 && r.suffix.isEmpty &&
+      (st.holders.find? (·.name == r.holder)).any (·.capturedRange)
+  let exchanged := st.hasExchange
+  if exchanged && entryRange && (!needsBound || c.proves (query base)) then true else
   (lengthSubjects st base).all fun (subject : Loc Ty × RPlace Ty) =>
-    if st.hasExchange then
+    if exchanged then
       -- A held page keeps its captured length. A cover anchored at a page
       -- describes an unknown descendant with a length of its own.
       let heldPage : Bool := match subject.1 with
@@ -442,9 +447,14 @@ def formationRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option Ow
 
 /-- The state with a reference variable bound to locations, valid. -/
 def AState.bindRef (st : AState Ty) (r : String) (ls : List (Loc Ty))
-    (subjects : List (Loc Ty × RPlace Ty) := []) : AState Ty :=
-  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls }],
+    (subjects : List (Loc Ty × RPlace Ty) := []) (capturedRange : Bool := false) : AState Ty :=
+  { st with holders := st.holders.filter (·.name != r) ++ [{ name := r, targets := ls, capturedRange }],
             refSubjects := (r, subjects) :: st.refSubjects }
+
+private def formationCapturesRange (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Bool :=
+  match (writtenSteps c p).2.getLast? with
+  | some step => step.selectsElems
+  | none => (holderOf c p).any fun r => (st.holders.find? (·.name == r)).any (·.capturedRange)
 
 -- spec REF-1 defaa6c7f111bee1
 -- spec REF-1 9ec65e18f02968c4
@@ -463,7 +473,7 @@ and each newly written range step its obligations. -/
 def formRef (c : Ctx Ty) (st : AState Ty) (r : String) (p : RPlace Ty) : AState Ty × List OwnRejection :=
   match formationRejection c st p with
   | some x => (st, [x])
-  | none => (st.bindRef r (resolve st p) (lengthSubjects st p), [])
+  | none => (st.bindRef r (resolve st p) (lengthSubjects st p) (formationCapturesRange c st p), [])
 
 -- spec REF-4 2e05072e12a54198
 -- spec REF-4 255041a4e4ba6297
@@ -784,6 +794,7 @@ def entryState (b : Body Ty) : AState Ty :=
 /-- Two descriptions of one reference variable joined. -/
 def mergeHolder (a b : Holder Ty) : Holder Ty :=
   { a with targets := (a.targets ++ b.targets).eraseDups,
+           capturedRange := a.capturedRange && b.capturedRange,
            invalid := match a.invalid with
              | some w => some w
              | none => b.invalid }
@@ -791,7 +802,8 @@ def mergeHolder (a b : Holder Ty) : Holder Ty :=
 /-- A reference variable's description on an edge into a join that does not
 bind it: no longer valid, since that edge gives it no reference. -/
 def unboundOnEdge (h : Holder Ty) : Holder Ty :=
-  { h with invalid := match h.invalid with
+  { h with capturedRange := false,
+           invalid := match h.invalid with
              | some w => some w
              | none => some "an incoming edge does not bind it" }
 
@@ -942,6 +954,7 @@ def contribute (tgt : Nat × String) (cur : List (Loc Ty)) (l : Loc Ty) : List (
 def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder Ty :=
   let b := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge { name := g.name, targets := [] })
   { acc with targets := (b.targets.filter fun l => !g.targets.contains l).foldl (contribute (h, g.name)) acc.targets,
+             capturedRange := acc.capturedRange && b.capturedRange,
              invalid := match acc.invalid, g.invalid with
                | some w, _ => some w
                | none, none => b.invalid
@@ -949,7 +962,8 @@ def addBack (g : Holder Ty) (h : Nat) (acc : Holder Ty) (s : AState Ty) : Holder
 
 /-- Update the previous summary at the name of a holder at this head. -/
 def summarizeHolder (old : List (Holder Ty)) (h : Nat) (backs : List (AState Ty)) (g : Holder Ty) :=
-  let was : Holder Ty := (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
+  let was : Holder Ty := (old.find? (·.name == g.name)).getD
+    { name := g.name, targets := [], capturedRange := true }
   backs.foldl (addBack g h) was
 
 -- spec REF-1 6de942247a5ca78e
@@ -1001,6 +1015,7 @@ def enterHolders (h : Nat) (live : List String) (enter : List (Holder Ty)) (summ
     match summary.find? (·.name == e.name) with
     | some g =>
       { e with targets := g.targets.foldl (contribute (h, e.name)) e.targets,
+               capturedRange := e.capturedRange && g.capturedRange,
                invalid := match e.invalid with
                  | some w => some w
                  | none =>
@@ -1016,8 +1031,8 @@ def enterHolders (h : Nat) (live : List String) (enter : List (Holder Ty)) (summ
 each variable the head held (`headerHolders`), and, as it was, the summary of
 each variable the head did not hold in this round. None is dropped, so a
 round adds a variable, adds a root to one, turns a root's shape into a cover,
-shortens a cover or ends a validity, and does not narrow what the backedges
-added [REF-1]. -/
+shortens a cover, ends a validity or loses the guarantee of a captured range.
+It does not narrow what the backedges added [REF-1]. -/
 def keepHolders (old new : List (Holder Ty)) : List (Holder Ty) :=
   old.map (fun g => (new.find? (·.name == g.name)).getD g) ++ new.filter fun n => !old.any (·.name == n.name)
 
@@ -1129,7 +1144,8 @@ most `names` reference variables, the reference parameters and the names the
 events bind, with locations of at most `roots` roots, the reference
 parameters' targets and the roots the binding events write: `slots`
 descriptions of one root in all. A round that changes a summary adds a
-variable, ends a validity, adds a root to a description, turns a root's shape
+variable, ends a validity, loses the guarantee of a captured range,
+adds a root to a description, turns a root's shape
 into a cover once, or shortens a cover's prefix. A location a pass delivers
 is at most `grow` steps longer than the longest location of the summaries the
 pass started from, a shape enters a summary only where a root is added, a
@@ -1144,7 +1160,7 @@ def summaryFuel (b : Body Ty) : Nat :=
   let roots := (b.params.filter (·.2.2 == .ref)).length + (evs.map fun e => e.refBounds.2.1.length).foldl (· + ·) 0
   let grow := (evs.map fun e => e.refBounds.2.2).foldl (· + ·) 0
   let slots := b.nodes.length * names * roots
-  2 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
+  3 * b.nodes.length * names + slots * (grow * (slots + 1) + 2) + 2
 
 /-- The contribution of a pass to each head's summary: what each backedge's
 state delivers, each variable the loop may rebind with opaque captured

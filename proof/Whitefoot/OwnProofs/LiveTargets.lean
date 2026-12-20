@@ -43,8 +43,8 @@ theorem TargetsLive.bind {a : AState Ty} (ha : TargetsLive a) (x : String) : Tar
   · exact List.mem_append_left _ hy
 
 theorem TargetsLive.bindRef {a : AState Ty} (ha : TargetsLive a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, LiveRoot a.live l.root) (subjects : List (Loc Ty × RPlace Ty) := []) :
-    TargetsLive (a.bindRef x ls subjects) := by
+    (hl : ∀ l ∈ ls, LiveRoot a.live l.root) (subjects : List (Loc Ty × RPlace Ty) := []) {capturedRange : Bool} :
+    TargetsLive (a.bindRef x ls subjects capturedRange) := by
   intro h hm hv l hl'
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨hm, _⟩ | rfl

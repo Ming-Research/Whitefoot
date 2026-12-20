@@ -5351,10 +5351,12 @@ range bound of a range followed by a subscript. Separation of
 fixed projections of entry targets can carry an exchanged bound between
 reference parameters. The same capture of a joined reference receives the
 donor along every edge, and a later rebinding loses that correspondence.
-A page held at entry uses its captured length when an append leaves the
-page valid, including in a row with an unrelated exchange. A cover anchored
-at a page can name a window below the page. Such a window's bound follows
-its own exchanged value.
+A range held at entry keeps its captured length while the reference stays
+valid. A loop that takes a page on entry and a subrange on its backedge can
+summarize the target by their common page prefix. The guarantee that each
+incoming binding captured a range lets the length fact survive a write to
+an initialized element even with that summary. A page prefix also admits
+a window below the page, whose bound follows its own exchanged value.
 
 ### Block B's corrections (#815)
 

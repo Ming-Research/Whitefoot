@@ -495,8 +495,8 @@ theorem Declared.restrict (h : Declared b a) (hs : Restricts a s) : Declared b s
   exact h y hy
 
 theorem Declared.bindRef (h : Declared b a) {x : String} (hx : b.isRef x = true) (ls : List (Loc Ty))
-    (subjects : List (Loc Ty × RPlace Ty) := []) :
-    Declared b (a.bindRef x ls subjects) := by
+    (subjects : List (Loc Ty × RPlace Ty) := []) {capturedRange : Bool} :
+    Declared b (a.bindRef x ls subjects capturedRange) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact h g (List.mem_filter.mp hm).1

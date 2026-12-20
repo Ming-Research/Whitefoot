@@ -210,6 +210,8 @@ structure Holder (Ty : Type) where
   name : String
   targets : List (Loc Ty)
   invalid : Option String := none
+  /-- Every incoming binding captured a range of elements. -/
+  capturedRange : Bool := false
   deriving DecidableEq, Repr
 
 /-- The binding occurrence a row reads through, with the steps it adds. -/

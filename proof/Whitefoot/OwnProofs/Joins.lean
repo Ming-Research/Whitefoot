@@ -597,8 +597,8 @@ theorem Good.exit (ha : Good allow a) (ns : List String) : Good allow (a.exit ns
   exact List.mem_filter.mpr ⟨ha.liveScope x hm, hn⟩
 
 theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls)
-    (subjects : List (Loc Ty × RPlace Ty) := []) :
-    Good allow (a.bindRef x ls subjects) := by
+    (subjects : List (Loc Ty × RPlace Ty) := []) {capturedRange : Bool} :
+    Good allow (a.bindRef x ls subjects capturedRange) := by
   refine ⟨ha.liveScope, ha.liveNodup, (ha.holders.filter _).append ?_ ?_⟩
   · exact ⟨by simp, by simpa using hl⟩
   · intro u hu v hv

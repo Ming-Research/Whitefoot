@@ -40,8 +40,8 @@ theorem IdsBelow.exit (ha : IdsBelow n a) (ns : List String) : IdsBelow n (a.exi
   fun x hx => ha x (List.mem_filter.mp hx).1
 
 theorem IdsBelow.bindRef (ha : IdsBelow n a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, Below n l) (subjects : List (Loc Ty × RPlace Ty) := []) :
-    IdsBelow n (a.bindRef x ls subjects) := by
+    (hl : ∀ l ∈ ls, Below n l) (subjects : List (Loc Ty × RPlace Ty) := []) {capturedRange : Bool} :
+    IdsBelow n (a.bindRef x ls subjects capturedRange) := by
   intro g hg
   rcases List.mem_append.mp hg with hm | hm
   · exact ha g (List.mem_filter.mp hm).1
