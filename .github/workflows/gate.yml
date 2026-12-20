@@ -117,7 +117,7 @@ on:
         default: ''
       runner:
         description: The machine the engine picked for the run, which the run's name holds; this workflow's jobs run on GitHub's machines
-        # The default is there only so that an engine installed before wf-agents PR694 can dispatch this workflow; it is removed once the installed engine is at or after PR694.
+        # An optional input: the engine sends it with `call` and the run's name holds it; a manual dispatch may omit it and gets `github`. The jobs' `runs-on` still names the machine.
         required: false
         default: 'github'
 

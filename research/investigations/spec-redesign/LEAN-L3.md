@@ -337,7 +337,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1327 | `ModuleReports.lean`, `ReportModules.lean`, `ReportStages.lean` | Part 4b, `moduleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
 | 11 #1328 | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
-| 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources`, `RawExchangeSources` |
+| 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
@@ -1890,7 +1890,7 @@ depending on the completed theorem.
 | 1 (#1283) | Keep the model fixes and controls, correct the statements, supply the source evidence at both field consumers and prove the conditional composition. |
 | 2 (#1416) | Prove both directions of the binding cycle check, including the reported route. |
 | 3 | Prove the application reports and their correspondence to the written occurrences. |
-| 4 | Prove existence of ordered expansions from the independent checks, using the statements of 2 and 3 where needed. |
+| 4 (#1418) | [Recover ordered lists](#ordered-lists-and-raw-callbacks-1418) from the independent checks, using the statements of 2 and 3. |
 | 5 | Prove kinds and scope, join the proofs with the laws of #1282 and discharge the remaining premises. |
 
 The four inputs to `expandedArguments_of` in
@@ -1902,7 +1902,7 @@ in the unit and an empty TYPE-6 inventory report.
 | --- | --- |
 | `BindingCycleChecks` | Both directions of `BindingChecks`, using the unexpanded graph even when no expansion exists. |
 | `ApplicationReportChecks` | Local reports, their inclusion in module reports and the supplier of each selected nominal mismatch. No source format or successful parent is needed for a local judgment. |
-| `ArgumentExpansionExists` | `ArgumentsPass` and `CompleteRecords` give `ExpansionWitnesses`. `WrittenExpansions.list` joins the recovered written arguments of one list for #1383. Recovering the items of a particular nested const application remains separate. |
+| `ArgumentExpansionExists` | `ArgumentsPass` and `CompleteRecords` give the four fields of `ExpansionWitnesses` for written items, binding applications, initializers and calls. |
 | `ArgumentKindsAndScope` | With `ArgumentsPass`, compare the kinds of existing expansions. Scope conclusions also take `ClosedBindings` for the lists they read and the introduction kind for a forwarded member. Full callable checks use signature availability, while field projection uses `Projectable`. |
 
 `applicationChecks_of` takes one witness per binding or initializer and
@@ -2018,6 +2018,193 @@ Keep the old records without spans as controls.
 These are proof obligations. A green fixture run leaves
 `ExpandedArguments` open until the checks and the laws compose and
 all premises have proofs.
+
+### Forwarded members in written arguments (#1418)
+
+Does resolving the group suffice to expand a function selected from it?
+`ForwardedEntry` in `proof/Fixtures/TypeInterface.lean` gives interface
+`I` one member `run`, and binding `B` selects `leaf` for it. Change just
+the member selected from `B` in another binding's entry.
+
+| Entry in the record | Argument reports | Full argument reader |
+| --- | --- | --- |
+| `run = B::run;` | none | `leaf` |
+| `run = B::missing;` | none | no list |
+| `run = relay::<fn B::run>;` | none | `relay` with `leaf` |
+| `run = relay::<fn B::missing>;` | none | no list |
+
+At `c24590ecb`, the [proof build](https://github.com/Ming-Research/Whitefoot/actions/runs/50567361704/job/156031165918)
+exited 1 on just the two guards expecting FN-3. All four records passed
+the fixture's shape, inventory, cycle and name checks. The fixture
+uses hand-built records and does not test a compiler verdict.
+
+In `Declarations.lean`, `fnArgNameUse` looks up the qualifier and
+`fnArgTarget` then selects the member. In `Generics.lean` the binding
+branch of `fnArgNameFaults` returns no report for a failed selection.
+Both `entryArgumentFaults` and `rawArgFaults` use it. The missing
+member leaves the entry without a derivation by `FullArguments.absent`.
+FN-3 requires a selected function even when no caller uses the binding.
+
+### Qualifiers and empty groups in references (#1418)
+
+The [proof build on fb940a226](https://github.com/Ming-Research/Whitefoot/actions/runs/50568676119/job/156035266690)
+failed the two missing-member guards above and four more guards in
+`ForwardedEntry`. The ordinary function `leaf` resolves. Give its bare
+name a stored qualifier containing `u8`, either in the entry or inside
+`relay`. Both records passed `SourceRecord.shape` with no argument
+reports, yet `FullArguments.read` returned no list. Removing the
+qualifier restored both readings. GRAM-2 and GRAM-5 distinguish a
+member qualifier from trailing arguments. A bare IDENT has no place
+for the stored qualifier. These are constructed record tests.
+
+In a reference parameter, let `A` bind a zero-member interface with no
+parameters. The two readers below take the same scope and site.
+
+| Written parameter | Argument reports | Reader on the arguments | Reader on the old singleton referent |
+| --- | --- | --- | --- |
+| `&Run<u8>` | none | `[u8]` | `[u8]` |
+| `&Run<A, u8>` | none | `[u8]` | no list |
+| `&Run<u8, A>` | none | `[u8]` | no list |
+| `&Run<u8, u64>` | FN-2 condition 1 | `[u8, u64]` | no list |
+
+All four elaborate to the same paged run of `u8`. The FN-2 check
+compares expanded kinds, while `referentBody` in `Dependencies.lean`
+strips a named Run only at written arity one. Keeping the whole child
+list preserves the two distinct positions of `u8` at tokens 2 and 1
+respectively, even though both give output position 0.
+
+### Member dependencies before a binding publishes its table (#1418)
+
+In [BindingMemberCycle.lean](../../../proof/Fixtures/BindingMemberCycle.lean),
+`I` has no header parameters and one member, `run`. The hand-built
+records represent these two declarations (a sketch, uncompiled).
+
+```whitefoot
+binding B: I<C> { run = leaf; }
+binding C: I { run = B::run; }
+```
+
+The [branch check](https://github.com/Ming-Research/Whitefoot/actions/runs/50575710638/job/156057514960)
+on `7e3f4f855` and the [isolated check](https://github.com/Ming-Research/Whitefoot/actions/runs/50575709090/job/156057509833)
+on `7deb2ed2d` failed only the two guards requiring module rejection.
+Both the direct entry and `run = relay::<fn B::run>;` passed the fixture's
+source checks and `VerdictInputs.judgedClean`. The trace showed only
+`B → C`, no cycle reports and no argument faults in any declaration.
+Reading the entry returned no list. By `FullArguments.absent`, the
+entry has no `Expands` witness. These checks do not construct a proof
+of `ModulesPass`.
+
+The isolated check also verified that the qualifier resolves to a
+binding, its interface table is unavailable, selecting the function
+fails and reading `[C]` fails. In `Declarations.lean`, `bindingItems`
+withholds B's table because C supplies a function. Consequently
+`fnArgTarget` cannot select B's member. Both `bindingDeps` in
+`Generics.lean` and `BindingStep` in `TypeProof/NominalOrigins.lean`
+require a successful selection for the return edge. Meanwhile
+`fnArgNameFaults` leaves the unavailable table to B's own checks, and
+`bindingFaults` cannot compare the kinds at B because resolving C's
+entry failed. The two directions of `BindingChecks` agree on the same
+incomplete graph.
+
+Replacing C in B's application with the empty binding A made the entry
+readable and the module checks stayed clean. Replacing the reference
+to B's member with `leaf` made C readable and exposed FN-3 condition 3
+at B. Both controls passed for direct and nested entries.
+
+The [member and qualifier probes](https://github.com/Ming-Research/Whitefoot/actions/runs/50577763256/job/156063880729)
+on `1a67c3649` distinguish the reason for a failed selection. Six guards
+failed. For each direct and nested `B::run`, the module remained clean
+and the expected FN-3 condition 7 reports were absent. B at [40, 64)
+should report `[C, B]` and C at [65, 92) should report `[B, C]`.
+Changing the name to `B::missing` gave the other two failures. Both
+records passed the source and module checks, with no reading, return
+edge, cycle or argument report. The declaration of I already establishes
+the absence of that member, independently of B's table. Both forms of
+`B<u8>::run` gave condition 3 and no return edge as expected.
+
+Use the resolved binding and the member declared by its interface
+to recognize a written dependency before publication [FN-3]. Keep the
+complete table check for obtaining the actual function. Counting every
+resolved binding prefix would invent a cycle for `B::missing`. Treating
+every unavailable table as a missing member would misdiagnose `B::run`.
+
+The [proof check on the repair](https://github.com/Ming-Research/Whitefoot/actions/runs/50582232887/job/156077727174)
+at `512e9242a` passed the six guards and their controls. Both forms of
+`B::run` give the two routes above at the declaration sites. Both forms
+of `B::missing` give semantic FN-3 condition 6 at the use without a
+return edge. The proof of `bindingCycleChecks_of` relates the new
+declaration lookup to the written step in both directions, with the
+same module and inventory premises. This run also passed the earlier
+member, qualifier and Run reference guards. Its wide rebuild took
+389.337 seconds against a budget of 290 seconds.
+
+### Entry boundaries and non-nominal heads (#1418)
+
+The isolated check above also built `Fixtures.ConstSources` with the
+entry from #1417 and the parameter head from #1383.
+
+* The stored lists `[[], [u8, u8]]` and `[[u8], [u8]]` have the same
+  `entryItem`. Only the second passes `SourceRecord.shape` and reads
+  as a list of two items. Reads through the flattened entry, the binding
+  and the selected member succeeded for both records. For the existence
+  proof, `CompleteRecords` supplies shape again at each declaring record.
+  The branch check verified `Prefix.replay` and `Prefix.entry` in
+  `TypeProof/ArgumentExpansion.lean` recover the original lists and
+  preserve an arbitrary suffix. Report statements on incomplete records
+  do not have this premise.
+* In `T<Run<u8>, n>` the record passed the source check, the list had
+  no reading and FN-2 refused the application. Appending a raw `g` with
+  a stored qualifier `u8` still left one const slot and no reading.
+  The source check now refused the record and the module reports
+  included semantic FN-3 condition 6 at `g`. The ordinary IDENT has
+  no qualifier position in GRAM-5. The `Work<T>::run` control in
+  `Fixtures.ExtraGenericArguments` passed with its member qualifier.
+
+### Ordered lists and raw callbacks (#1418)
+
+In [ArgumentWitnesses.lean](../../../proof/Whitefoot/TypeProof/ArgumentWitnesses.lean),
+`argumentExpansionExists_of` and `parameterHeadExpansions_of` take
+`BindingCycleChecks` and `ApplicationReportChecks`. Both use the proved
+`argumentEncoding` of #1282. Neither needs kinds and scope, field
+formation or the const application proofs.
+
+* At each binding edge, enter the supplier's own declaring file and
+  recover its record shape and reports there. A return to a binding on
+  the current path contradicts the cycle check. Siblings may use the
+  same supplier. Once the application and entries have been derived,
+  `BindingProjection.binding_application` establishes that the checker
+  can publish the table. The selected member keeps its ordinal after
+  the application prefix.
+* Within a record, split the complete prefix into complete children
+  and keep its suffix. `TypeInputs` retains the type reading of an
+  ordinary name containing a Run until the enclosing check excludes
+  it. Joining these readings in the stable table of #1282 and replaying
+  them with the checker's memo gives the ordered type column. At a
+  parameter head the proof first derives child success. Only then can
+  an empty FN-2 report establish zero width. The proof for #1383 uses
+  the original `ConstApplication` root, token, site and positive guard.
+* `WrittenExpansions.list` concatenates items whose referents are the
+  items themselves. For a reference to a paged Run, the written list
+  also identifies its single expanded element. At a call this would
+  lose the difference between a whole `Run<u8>` and its element.
+  `ExpansionWitnesses.call` therefore gives both `c.targs` and `c.bare`
+  as whole lists at the statement index and call site. Both use the
+  TYPE-8 judgment at that call, including when one list is empty.
+* For a raw callback, `raw_at` recovers the original ordinal, row and
+  suffix. `Tracks` keeps a path to the function node and its trailing
+  arguments. Written offsets advance by tokens and output indices
+  by expanded widths. An entry's synthetic callee adds no raw token.
+
+[WrittenArguments.lean](../../../proof/Fixtures/WrittenArguments.lean)
+uses constructed records. In the [proof build on 5f5583370](https://github.com/Ming-Research/Whitefoot/actions/runs/50590647153/job/156103633242),
+`T<A>` with an empty binding gave a successful empty child list.
+`T<fn p::<u8>>` also elaborated to parameter zero with no FN-2 report,
+but the child read failed and FN-3 condition 9 marked [80, 90).
+A type-name lookup excludes the module and variant branches that
+could produce the fallback unit. Two equal `swap<T>` operands under
+`relay` kept ordinals 1 and 2 at [80, 95) and [100, 115). An unresolved
+first operand left the second at [100, 115). Other proof modules still
+failed in that run.
 
 ### Typing's statements (#1059)
 
@@ -2862,8 +3049,8 @@ and `ScopeTypeSources` add the external result condition of #1272 and
 `scopeTypeSources_of` applies `Scope.ofReports` in `TypeProof/ScopeTypes.lean`
 with `ExpandedArguments`, `LookupUnique`, `LookupByRoleOnly`,
 `LookupExtendsResolve`, `PlacementDecides`, `ConstArgumentSources`,
-`InventorySources`, `ModuleReportSources`, `ModuleVerdictSources` and
-`RawExchangeSources`. The statement stays open for the final composition.
+`InventorySources`, `ModuleReportSources` and `ModuleVerdictSources`.
+The statement stays open for the final composition.
 
 Since #1272, `type9Questions` asks in source order about the header's
 owned parameters and results, the raw exchanges of the declaration,
@@ -2871,10 +3058,13 @@ the bindings, moved operands, the parts of places and call results,
 and the operands of exchange calls. `Scope.questions` proves that each
 value these questions place is in the domain. The operand of a raw
 exchange is the type `expandArgs` gives for the declaration's raw
-tokens, not a type of the typed body. The open statement
-`RawExchangeSources` in `TypeProof/Sources.lean` states that this type
-is in the domain. Its proof belongs with the argument expansion
-proofs. The type invariant includes owned types, single referents and
+tokens. In [ArgumentTraces.lean](../../../proof/Whitefoot/TypeProof/ArgumentTraces.lean),
+`rawExchangeSources_of` derives `RawExchangeSources` from two existing
+inputs, `ExpandedArguments` and `ModuleVerdictSources`. It projects
+the singleton operand from the trailing list at the raw site and
+uses the enclosing argument at the parent site. `SourceFormat.useBindings`
+and `UseChecks.projectedType` give the domain there. The type invariant
+includes owned types, single referents and
 run elements, and holds through the body fold and the final
 reevaluation of expressions.
 
