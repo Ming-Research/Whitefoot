@@ -34,7 +34,8 @@ private def check (tree : Option Tree) (fn : String) (passes : Bool) : Option St
   let c := secondCaseSymOf (readSource tree)
   let states := statesOf c secondCaseDerives
   let d := secondCaseChecks tree (secondCasePrIn states)
-  let [(_, p, before, info)] := fillsIn c fn | some "no unique fill continuation"
+  let [(_, p, before, info)] := fillsIn c fn |
+    some s!"no unique fill continuation ({(fillsIn c fn).length}); accepts {d.accepts}, missing {d.missingCalls.length}, incomplete {d.incompleteFlow.length}, unformed {d.unformedCalls.length}"
   if !d.unreadableContracts.isEmpty then return "unreadable contracts"
   if !d.incompleteFlow.isEmpty then return "incomplete flow"
   if !d.missingCalls.isEmpty then return "missing calls"
@@ -63,6 +64,10 @@ private def relay (params : String) (body : List String) : Option Tree := do
     "  let a = array_filled::<u64, 4>(value: 0_u64);"] ++ body ++ ["  return unit;", "}"]
   let .derived tree _ := judgeRecord .source (linesBytes lines) | none
   return tree
+
+private def checkTree (tree : Tree) : SecondCaseJudgment :=
+  let states := statesOf (secondCaseSymOf (readSource tree)) secondCaseDerives
+  secondCaseChecks tree (secondCasePrIn states)
 
 private def u (n : Nat) : String := toString n ++ "_u64"
 private def lets (xs : List (String × Nat)) : List String :=
@@ -178,14 +183,51 @@ private def cases : List (String × Option Tree × String × Bool) := [
     "relay", false)
 ]
 
+/-- Soundness alone: a program that can reach 5 must not be accepted. -/
+private def rejected : List (String × Option Tree) := [
+  ("loop rebind 5,4 reaches 5", inRelay (lets [("n", 5), ("m", 4)] ++ ["  let p = &n;", "  for (i in 0_u64..flag) {", "    set p = &m;", "  }"]) "p^"),
+  ("loop rebind 4,5 reaches 5", inRelay (lets [("n", 4), ("m", 5)] ++ ["  let p = &n;", "  for (i in 0_u64..flag) {", "    set p = &m;", "  }"]) "p^"),
+  ("call in loop reads 5 on the second round",
+    relay "flag: u64" (lets [("n", 4), ("m", 5)] ++ ["  let p = &n;", "  for (i in 0_u64..flag) {",
+      fillR "p^", "    set p = &m;", "  }"])),
+  ("write 5 through a rebound p, then read m",
+    inMain (lets [("n", 2), ("m", 2)] ++ ["  let p = &n;", "  set p = &m;", "  set p^ = 5_u64;"]) "m")
+]
+
+private def unsound : List String :=
+  rejected.filterMap fun (name, tree) =>
+    match tree with
+    | none => some s!"{name}: not derived"
+    | some t => if (checkTree t).accepts then some s!"{name}: accepted" else none
+
+/-- Controls without a rebind, to locate a limit. -/
+private def controls : List (String × Option Tree × String × Bool) := [
+  ("control: write through p without a rebind, read m",
+    inMain (lets [("m", 2)] ++ ["  let p = &m;", "  set p^ = 3_u64;"]) "m", "main", true),
+  ("control: element write elsewhere, no rebind",
+    inMain ["  let counts = array_filled::<u64, 4>(value: 2_u64);", "  let p = &counts[1_u64];",
+      "  set counts[0_u64] = 5_u64;"] "p^", "main", true),
+  ("control: loop that does not rebind",
+    inRelay (lets [("n", 4)] ++ ["  let p = &n;", "  for (i in 0_u64..flag) {", "    let t = p^;", "  }"]) "p^",
+    "relay", true),
+  ("control: loop that rebinds a different reference",
+    inRelay (lets [("n", 4), ("m", 5)] ++ ["  let p = &n;", "  let r = &n;", "  for (i in 0_u64..flag) {", "    set r = &m;", "  }"]) "p^",
+    "relay", true)
+]
+
 private def problems : List String :=
-  cases.filterMap fun (name, tree, fn, passes) =>
+  (cases ++ controls).filterMap fun (name, tree, fn, passes) =>
     (check tree fn passes).map fun why => s!"{name}: {why}"
 
 #eval show IO Unit from do
   unless problems.isEmpty do
     throw (IO.userError ("rebinding cases: " ++ " | ".intercalate problems))
 
+#eval show IO Unit from do
+  unless unsound.isEmpty do
+    throw (IO.userError ("accepted though 5 is reachable: " ++ " | ".intercalate unsound))
+
+#guard unsound.isEmpty
 #guard problems.isEmpty
 
 end SecondCaseRuns.Rebinding
