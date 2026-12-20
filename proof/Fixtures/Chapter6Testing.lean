@@ -2102,6 +2102,33 @@ private def recursiveField : Program :=
     if r.rule == "FN-6" && r.site == cat 33 45 then return
   throw (IO.userError s!"FN-6 at P<Option<T>>: {repr v}")
 
+#eval show IO Unit from do
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture recursiveField [bundleModule]
+  let origins := (es.filter fun e => e.src == .decl bundleModule "P" && e.dst == e.src).map
+    fun e => (e.site, e.origin)
+  unless origins == [(cat 23 47, cat 33 45)] do
+    throw (IO.userError s!"FN-6 enclosing field and supplying type: {repr origins}")
+
+-- The same Pair<T> is written in apply's header and in an introduced
+-- member as Pair<X>. The member's X becomes T at index 1 (FN-3, FN-6).
+#eval show IO Unit from do
+  let member : MemberView := { name := "pick", site := cat 30 56,
+    sig := { params := [{ name := "x", ty := tyN "Pair" [tyN "X"] }] } }
+  let iface := { ifaceView "Pick" [member] (cat 20 24) [{ name := "X" }] with
+    argumentSites := [((0, 0), { argument := cat 42 49 })] }
+  let g : Generic := { name := "Pick", kind := "interface", group := some (here "Pick"), binders := ["T"] }
+  let f := { fnView "apply" { generics := [{ name := "U" }, g],
+      params := [{ name := "y", ty := tyN "Pair" [tyN "T"] }] } [] (cat 60 65) with
+    argumentSites := [((0, 0), { argument := cat 83 90 })] }
+  let p := constructed [pairOfT, .decl iface, .decl f]
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
+  let sites := (es.filter fun e => e.src == .decl bundleModule "apply" &&
+    e.dst == .decl bundleModule "Pair" && decide (e.args = [.typeParam 1])).map
+    fun e => (e.site, e.origin)
+  unless sites.length == 2 && sites.contains (f.site, cat 42 49) &&
+      sites.contains (f.site, cat 83 90) do
+    throw (IO.userError s!"FN-6 member and header: {repr sites}")
+
 -- In Box<Result<P<Option<T>>, P<Option<T>>>> both occurrences supply
 -- a changed argument (FN-6, DIAG-1). Replacing the second with P<T>
 -- keeps its dependency but removes just its rejection.
