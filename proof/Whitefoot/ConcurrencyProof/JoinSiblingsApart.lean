@@ -241,10 +241,10 @@ theorem memberJoinSiblingsApart : MemberJoinSiblingsApart := by
     intro name _ foot
     rcases foot with ⟨e', he', d, hk, hw, hov⟩ | ⟨act, name', hroot, hchg⟩
     · obtain ⟨i', hge', hi'⟩ := mem_stepEvents he'
-      have same : d.place.root = (Place.binding (z, 0) name).root := by
-        by_contra hne
-        rw [ov_overlaps_of_root hne] at hov
-        cases hov
+      have same : d.place.root = (Place.binding (z, 0) name).root :=
+        Classical.byContradiction fun hne => by
+          rw [ov_overlaps_of_root hne] at hov
+          cases hov
       have same' : d.place.root = Root.binding (z, 0) name := same
       have ordD : OrdinaryRoot d.place.root := by rw [same']; trivial
       have rel : u'.objectReleaseAt i' = false :=
@@ -263,10 +263,10 @@ theorem memberJoinSiblingsApart : MemberJoinSiblingsApart := by
       (srcZ.origin i e hge hi) hka hra
     rcases foot with ⟨e', he', d, hk, hw, hov⟩ | ⟨act, name', hroot, hchg⟩
     · obtain ⟨i', hge', hi'⟩ := mem_stepEvents he'
-      have same : d.place.root = a.place.root := by
-        by_contra hne
-        rw [ov_overlaps_of_root hne] at hov
-        cases hov
+      have same : d.place.root = a.place.root :=
+        Classical.byContradiction fun hne => by
+          rw [ov_overlaps_of_root hne] at hov
+          cases hov
       cases hrel : u'.objectReleaseAt i' with
       | false =>
         have covD := coverAt facts launch starts1 pos1.birth pos'.alone srcZ'.members hi'
@@ -281,9 +281,7 @@ theorem memberJoinSiblingsApart : MemberJoinSiblingsApart := by
           exact srcZ'.kept i' e' d hge' hi' hk hrel o hso (srcZ.held a accA o hsa)
         · exact notOrd (by rw [same]; exact ord)
     · obtain ⟨o, j⟩ := act
-      have hpre : z' <+: o := by
-        by_contra hn
-        exact hchg (acts' (o, j) hn)
+      have hpre : z' <+: o := Classical.byContradiction fun hn => hchg (acts' (o, j) hn)
       have noOwn := Ordinary.notOtherRoot starts0 starts1 idx covA (srcZ.members _ born1)
       rw [hroot] at noOwn
       apply noOwn
