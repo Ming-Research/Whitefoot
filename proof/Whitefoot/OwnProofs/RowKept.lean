@@ -1311,7 +1311,8 @@ private theorem selector_not_covered {a : Access} {strand origin : StrandId}
   | consume =>
     cases hu : a.updateTarget with
     | true => exact ends _ written (by simp [invEvOf, hk, hu])
-    | false => exact ends (.consume a.place) (List.any_eq_true.mpr ⟨q, part, covers⟩)
+    | false =>
+      exact ends (.consume a.place) (List.any_eq_true.mpr ⟨q, part, covers⟩)
         (by simp [invEvOf, hk, hu])
 
 private theorem SameHead.backed {a b : Option Held} (head : SameHead a b)

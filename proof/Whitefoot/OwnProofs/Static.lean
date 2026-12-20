@@ -801,9 +801,9 @@ theorem Holds.entries (ha : Holds b m a) (p keys : RPlace Ty) (x : String) (i : 
   · exact (Fits.dependencies ha (p.extend [.keys i])).mono
       (by simp only [RPlace.extend, List.length_append, List.length_singleton]; omega) d old
   obtain ⟨t, ht, hs⟩ := List.mem_flatMap.mp fresh
-  obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hs
+  obtain ⟨s, chosen, rfl⟩ := List.mem_map.mp hs
   refine ⟨targets t ht, ?_⟩
-  rcases List.mem_append.mp hs with direct | inherited
+  rcases List.mem_append.mp chosen with direct | inherited
   · exact (Fits.resolve ha keys hk s direct).mono (by unfold cap; omega)
   obtain ⟨u, hu, rfl⟩ := List.mem_map.mp inherited
   exact (Fits.dependencies ha keys u hu).2.mono (by unfold cap; omega)
