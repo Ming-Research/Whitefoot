@@ -2,13 +2,14 @@
 //! (`spec/next/`), built beside the active checker, which stays the
 //! acceptance path until one merge makes the new specification active.
 //!
-//! Under the draft's rules [`crate::RuleSet::Draft`] the relation formation
-//! judges a unit and the new checker's answers decide the records it
-//! answers.
+//! Under [`crate::RuleSet::Draft`] the new relation formation judges the
+//! unit. The front end uses only some of the walk's answers to decide
+//! functions. It keeps the active verdict for functions with invariants
+//! or range clauses even when the walk answers all their records.
 
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "certificates are judged beside the active checker, and only the compiler's tests read their verdicts; the checker records them as written")
+    expect(dead_code, reason = "the walk judges certificates beside the active checker, and only the compiler's tests read their verdicts, their formation with no state and their recording")
 )]
 pub(crate) mod certificate;
 pub(crate) mod derive;

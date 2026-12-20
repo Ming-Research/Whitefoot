@@ -1,26 +1,22 @@
-//! [OP-4, OP-17, REF-4, REL-6] under the draft's rules
-//! [`crate::RuleSet::Draft`], the new checker's answers decide the records
-//! it answers: an operation's domain, a subscript's bounds, a range
-//! formation, a call's requirements, and each postcondition at the exits.
-//! Every other record keeps the active checker's answer. A requirement's
-//! reads are defined in the callee's entry state after its earlier
-//! requirements [REL-3, REL-4], which the callee's own records answer, so
-//! the walk's draft-only goal that a call's requirement reads are defined
-//! decides nothing.
+//! Under [`crate::RuleSet::Draft`], [`decides`] selects the records whose
+//! answers may decide a function. These cover subscript bounds [OP-4],
+//! operation and conversion domains [OP-17], range formation [REF-4],
+//! written call requirements and postconditions [REL-6]. The walk also
+//! judges invariants, local certificates and range clauses. A function
+//! with any of these keeps the active verdict even when the walk answers
+//! every record (decision `draft-shared-state-rules-run-beside-the-active-ones`).
 //!
-//! A function takes the new answers only where every record of its kinds is
-//! answered, every fact source its walk reads is formed, and every other
-//! record is one the active checker answered and discharged; a function with
-//! a construct the new checker does not judge yet, a loop or local
-//! invariant, a type invariant's record, a range clause, a certified loop or
-//! a contract it forms no fact of, or a parameter whose type invariant it
-//! requires at entry [INV-2], keeps the whole active verdict, as do one with
-//! a postcondition no exit selects [REL-5] and one the active checker
-//! stopped in (decision
-//! `draft-shared-state-rules-run-beside-the-active-ones`). A return the
-//! active rules admit no postcondition datum for [FN-9] is the new
-//! checker's to judge [REL-6]; a function it does not decide is rejected
-//! there as the active rules reject it.
+//! The front end uses the selected answers only when the walk formed its
+//! fact sources, answered its records and found an exit for each
+//! postcondition [REL-5]. The active checker must have discharged every
+//! remaining condition or source record. A certified loop or an inconclusive
+//! range check also keeps the active verdict.
+//!
+//! The callee's own records check reads in its requirements at entry after
+//! the earlier requirements [REL-3, REL-4]. The walk's draft-only goals
+//! for those reads at a call do not decide the verdict. A return without
+//! an admitted postcondition datum [FN-9] is judged under REL-6 when the
+//! new checker decides the function. Otherwise the active rejection stands.
 
 use super::{CheckStop, TypeContext};
 use crate::semantic::kernel::derive::Outcome;
@@ -57,14 +53,13 @@ pub(crate) enum Kept {
     /// A postcondition no exit of the body selects, which the active rules
     /// reject [REL-5].
     Unselected(u32),
-    /// A requirement a parameter's type invariant gives at entry [INV-2],
-    /// whose facts are the invariants' block's (#474): its ordinal.
+    /// The ordinal of a requirement from a parameter's type invariant [INV-2].
     TypeInvariant(usize),
     /// A record the range walk left inconclusive, a range clause, or a
     /// certified loop.
     Range,
-    /// A record of an invariant: a loop header or local invariant, or a
-    /// type invariant's, at a construction, a call or an exit.
+    /// A record outside the draft verdict's selection, including an
+    /// invariant record even when the walk answered it.
     NotJudged(usize),
     /// A record the active checker left unanswered or did not discharge.
     Active(usize),
