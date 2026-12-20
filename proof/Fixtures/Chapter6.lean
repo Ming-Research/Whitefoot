@@ -1374,7 +1374,8 @@ def fn5Whole : Rejection :=
 def fn6Whole : Rejection :=
   let f := caseFile "fn6-neg-growing-function-argument"
   let nested := (DeclRef.decl Kernel.bundleModule "nested").text
-  { rule := "FN-6", site := ⟨f, 169, 201⟩, payload := [nested, nested, "fn nested"] }
+  { rule := "FN-6", site := ⟨f, 169, 201⟩, payload := [nested, nested, "fn nested"],
+    repair := some (reprStr Kernel.Repair.given) }
 
 def wholeRejections : List (Probe × Rejection) :=
   [(boxConstructorCall, type2Whole), (boxDestructuring, type2DestructuringWhole),

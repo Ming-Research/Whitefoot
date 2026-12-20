@@ -15,6 +15,11 @@ Summary: In #1518 the architect chose option 1 for the owner in state-origins ve
 Nodes: library/system-interface/memory-statistics
 
 Summary: For #1535 the owner chose option 2 of `spare-chunk-counting`. The decision an-empty-frame-spare-leaves-the-heap-count records the exclusion of an idle grant and the reason to keep reusing it, and heap-in-use-counts-requests now says the pool's live blocks are counted by granted size.
+## 2026-12-20 The gate before a merge selects its groups from the changed paths
+
+Nodes: development/verification
+
+Summary: For #852 the architect chose option 1 of which-runs-use-path-scope and option 1 of where-skipped-groups-run for the owner. Engine candidates and automatic pull request checks run the static group and the groups their changed paths need, against one review base that static and the verdict also use; author, main, weekly and release runs take every group. The decision a-green-hosted-gate-is-make-check records the scope and the rejected narrower and wider scopings. The decision main-is-checked-whole-each-week now has weekly.yml call the gate in full, and records the rejected daily gate run. The decisions branch-checks-share-one-merge-base, macos-joins-only-hand-started-gates, ready-event-reuses-a-manual-run and slowest-gate-groups-run-in-parts-on-linux follow the selection and the pinned base. The decision ready-event-reuses-a-manual-run also requires that a reused gate run held every job of a full gate, because a manual run on the branch can carry a `call` and select fewer groups.
 
 ## 2026-12-19 The engine merges this repository's works in lots
 
