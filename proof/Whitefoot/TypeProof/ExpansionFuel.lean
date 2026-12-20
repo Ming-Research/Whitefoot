@@ -553,8 +553,6 @@ past the key count a chain has stopped before its fuel runs out. -/
 
 section Positions
 
-open FullArguments (Key key keys)
-
 private theorem item_scope {sc : NameScope} {pt : Point} {tok t k : Nat} {next : NameScope}
     {it : Modules.TyW} (hx : ConstStep.binding t next k ∈ Kernel.constItemSteps sc pt tok it) :
     ∃ r b, scopeOf sc r b = some next := by
@@ -613,18 +611,18 @@ theorem steps_scope {sc : NameScope} {pt : Point} {start t k : Nat} {items : Lis
 /-- From a chain whose read keys are distinct keys of the program, a read
 `e` units deeper reads the same once the fuel and the keys read reach the
 key count. -/
-theorem position_settles {p : Modules.Program} : ∀ (n e : Nat) (seen : List Key) (src : NameScope)
-    (j : Nat), src.p = p → seen.Nodup → (∀ x ∈ seen, x ∈ keys p) → key src ∈ keys p →
-    (keys p).length ≤ n + seen.length →
+theorem position_settles {p : Modules.Program} : ∀ (n e : Nat) (seen : List FullArguments.Key) (src : NameScope)
+    (j : Nat), src.p = p → seen.Nodup → (∀ x ∈ seen, x ∈ FullArguments.keys p) → FullArguments.key src ∈ FullArguments.keys p →
+    (FullArguments.keys p).length ≤ n + seen.length →
     bindingConstFrom (n + e) seen src j = bindingConstFrom n seen src j := by
   intro n
   induction n with
   | zero =>
     intro e seen src j _ nd sub mem len
-    have old : key src ∈ seen := by
+    have old : FullArguments.key src ∈ seen := by
       refine Classical.byContradiction fun fresh => ?_
-      have nd' : (key src :: seen).Nodup := List.nodup_cons.mpr ⟨fresh, nd⟩
-      have sub' : (key src :: seen) ⊆ keys p := by
+      have nd' : (FullArguments.key src :: seen).Nodup := List.nodup_cons.mpr ⟨fresh, nd⟩
+      have sub' : (FullArguments.key src :: seen) ⊆ FullArguments.keys p := by
         intro x hx
         rcases List.mem_cons.mp hx with h | h
         · exact h ▸ mem
@@ -634,11 +632,11 @@ theorem position_settles {p : Modules.Program} : ∀ (n e : Nat) (seen : List Ke
       omega
     cases e with
     | zero => rfl
-    | succ e => simp only [Nat.zero_add, bindingConstFrom, old, ↓reduceIte]
+    | succ e => simp only [bindingConstFrom, old, ↓reduceIte]
   | succ n ih =>
     intro e seen src j same nd sub mem len
     rw [show n + 1 + e = (n + e) + 1 by omega]
-    by_cases old : key src ∈ seen
+    by_cases old : FullArguments.key src ∈ seen
     · simp only [bindingConstFrom, old, ↓reduceIte]
     · simp only [bindingConstFrom, old, ↓reduceIte]
       cases hb : src.d.bindsTo with
@@ -665,7 +663,7 @@ theorem position_settles {p : Modules.Program} : ∀ (n e : Nat) (seen : List Ke
 
 /-- A const position read at any fuel from the program's key count reads
 what it reads at that count, from a scope among the program's keys. -/
-theorem position_settled {src : NameScope} (mem : key src ∈ keys src.p) {n : Nat}
+theorem position_settled {src : NameScope} (mem : FullArguments.key src ∈ FullArguments.keys src.p) {n : Nat}
     (big : FullArguments.bound src.p ≤ n) (j : Nat) :
     bindingConst n src j = bindingConst (FullArguments.bound src.p) src j := by
   obtain ⟨e, rfl⟩ := Nat.exists_eq_add_of_le big
