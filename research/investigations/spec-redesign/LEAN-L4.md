@@ -938,12 +938,11 @@ executable comparisons above do not prove them.
    by `D`. Presence alone fails the length-zero comparison. Follow
    the formation back to a fitting input selection containing the place.
    The input entry target holds a value there. Show the descriptor
-   counted it and keep that descriptor and its typed path through
-   the row. For state, exclude a local statement at this object using
-   separation and `RowBinding.state_root_at`. Derive coverage for writes
-   via resolved parameter paths. Prove stability of the particular
-   state lookup along the accesses, including the intermediate stores.
-   `RowBinding.root_types_kept` treats a binding event only.
+   counted it. For state, exclude a local statement at this object
+   using separation and `RowBinding.state_root_at`. Derive coverage for
+   writes via resolved parameter paths. Keep the input root types fixed
+   in the proof of preservation below. Compare the relevant root lookup
+   only at the two ends of the row.
 3. Project the final fits of live owners and reached targets, aligning
    the typed paths at their common root. For constants use the declared
    root, since `typedAt` accepts every constant path. Elsewhere start
@@ -1047,6 +1046,55 @@ Items 1575 and 1576 prove obligations 1 and 2 above. Item 1577 uses
 their statements for obligation 3. All three can proceed independently
 after the statements merge. The comparisons establish no general
 occupancy or fit theorem.
+
+#### Preserving an outermost entry slot with the input root types (#1576)
+
+Proposed proof for obligation 2. Fix `rt = RowKept.startTy d` and an
+outermost entry target `e` on an external nonconstant root. Separate
+the proof that the descriptor initially counts the slot from the proof
+that `slotFilled` gives the same answer at the end. Only the former
+needs the history of the containing reference.
+
+For the latter, consider a path ending in `[Layout.slots, j]` under
+`p`. Every write to this root lies under some `z` in `E`. For a binding
+of another activation use `writesUnderRow`. For state use the access
+restriction above and the parameter path in `matchedNodeWrite`.
+No write can cover `p`, since then `z` would be a strict ancestor of
+`e`. Thus `RowEdit.storageAt_put` (private in `OwnProofs/RowEdit.lean`)
+applies with the same `rt` at each edit, including edits to `e` itself.
+If `p` has no storage type at entry the test stays vacuous.
+
+Otherwise no write can cover any of the three descriptor words.
+The covering `z` would either cover `p` or be the word itself.
+`RowKept.entry_typed` gives `typedAt` for `z` in the input store.
+`storageAt` uses `RowEdit.route`, while `typedAt` here uses
+`RowKept.walk` by `walk_root`. The bridge needed is only
+
+```text
+RowEdit.route tc s a t path = some u  and  tc.elem u = some v
+  imply  RowKept.walk tc s a t (path ++ [i]) = none.
+```
+
+Induct on the successful route. At a field, `walk_field` uses the same
+parent and field type. At a slot, `walk_slot` either fails or continues
+after the same two components. At the storage itself `walk_short`
+excludes the one remaining component. This rules out the word as a
+typed entry target without assuming both walks coincide at vacant
+places. Apply `RowKept.edit_of_advance` and `Edit.head` to each word.
+Their `SameHead` result preserves `wordAt` even for an edit below the
+word, so the descriptor stays equal.
+
+Finally `storageAt` at `p` reads only `rt p.root`. The lookup of a
+binding's type is independent of the store. For state use
+`atomicSources_entry` at both boundaries for the running frame.
+For each older frame use `StackOrder.atStrand` to distinguish its
+activation and identify it in the stack lookup. Its atomic binder is
+declared in reference mode by the begin's `evTyped` check. A write to
+that binding would need an input entry target rooted there, which
+`typedAt` permits only for an own-mode binding. Thus the older records
+consulted for the object stay unchanged. This argument still needs
+Lean verification. It makes no assertion about the machine's type
+lookup at an intermediate edit or about a reference's formation there.
 
 ## The frame invariant
 
