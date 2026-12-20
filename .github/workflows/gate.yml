@@ -232,7 +232,7 @@ jobs:
             fi
             printf 'head=%s\nbase=%s\n' "$head" "$base" >> "$GITHUB_OUTPUT"
             printf 'Gate runs: %s\nChecked revision: %s\nReview base: %s\n' \
-              "$reason" "$head" "$base" >> "$GITHUB_STEP_SUMMARY"
+              "$reason" "$head" "$base" | tee -a "$GITHUB_STEP_SUMMARY"
           else
             echo "Gate skipped: $reason" >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -262,7 +262,7 @@ jobs:
             echo "Skipped groups: $(echo "$selected" | sed -n 's/^skipped=//p')"
             echo "Jobs: $(echo "$selected" | sed -n 's/^jobs=//p')"
             echo "The weekly run checks every group on main."
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   # A temporary workflow (`tmp-` file) is the author's quick check while
   # writing; it never merges, so the run that decides a merge fails while one

@@ -1,5 +1,6 @@
-# Temporary: parse gate.yml as a called workflow, named as weekly.yml is, and
-# show its first job's decision. Removed before the full check.
+# Temporary: gate.yml called under the name `weekly`, as weekly.yml calls it,
+# and the production selection scripts run with the context a weekly dispatch
+# gives them. Removed before the full check.
 name: weekly
 
 on:
@@ -16,3 +17,27 @@ jobs:
   gate:
     name: gate
     uses: ./.github/workflows/gate.yml
+
+  weekly-selection:
+    name: weekly-selection
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select as a weekly dispatch does
+        run: |
+          set -eu
+          head=$(git rev-parse HEAD)
+          base=$(git rev-parse HEAD~1)
+          echo "GITHUB_WORKFLOW=$GITHUB_WORKFLOW"
+          env GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/main sh .github/gate-scope.sh
+          env GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/main \
+            sh .github/gate-matrix.sh '["ubuntu-24.04"]' --run "$head" "$base" > weekly.out
+          sed -n 's/^\(reason\|selected\|skipped\)=/\1: /p' weekly.out
+          echo "weekly jobs: $(sed -n 's/^jobs=//p' weekly.out | jq 'length')"
+          echo "weekly macOS jobs: $(sed -n 's/^jobs=//p' weekly.out | jq 'map(select(endswith("(macos-15)"))) | length')"
+          echo "== the same script for a proof-only change, as an engine candidate selects"
+          printf 'proof/Whitefoot.lean\n' | sh .github/gate-matrix.sh '["ubuntu-24.04"]' --changed > proof.out
+          sed -n 's/^\(reason\|selected\|skipped\)=/\1: /p' proof.out
+          echo "proof-only jobs: $(sed -n 's/^jobs=//p' proof.out)"
