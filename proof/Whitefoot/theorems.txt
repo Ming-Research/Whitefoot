@@ -511,10 +511,10 @@ StartAgrees L4 proved startAgrees
 EdgeKeepsAgreement L4 proved edgeKeepsAgreement
 
 # #1070 OwnProofs/ExitHistory.lean (statements in OwnProofs/ExitFacts.lean)
-ExitStackOrigins L4 open
-ScopeExitRecords L4 open
-TransferRecords L4 open
-PendingHeadOrigin L4 open
+ExitStackOrigins L4 proved exitStackOrigins
+ScopeExitRecords L4 proved scopeExitRecords
+TransferRecords L4 proved transferRecords
+PendingHeadOrigin L4 proved pendingHeadOrigin
 
 # #1071 OwnProofs/Exits.lean
 ScopeExitStepAgrees L4 open
