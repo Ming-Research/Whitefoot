@@ -186,7 +186,7 @@ private def seesLoop (p : Program) : Bool :=
 -- Wrap.value and S.w on the cycle S → Wrap<S> → Option<S> → S. The input
 -- of x cannot form that unit: the bundle's selection reads the bundle's
 -- records, which the input lacks.
-private def xImpl : FileId := (stdDir ++ ["x"], "a.wf")
+private def xImpl : FileId := (x.dir, "a.wf")
 private def wrapValue : Site := ⟨x.interfaceFile, 60, 80⟩
 
 private def acrossRecords (p : Program) : Program :=
