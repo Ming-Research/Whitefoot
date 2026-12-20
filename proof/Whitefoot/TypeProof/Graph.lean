@@ -124,6 +124,7 @@ private theorem from_dedup {α : Type} [BEq α] {xs : List α} {x : α}
   suffices ∀ acc : List α, x ∈ xs.foldl (fun a b => if a.contains b then a else a ++ [b]) acc →
       x ∈ acc ∨ x ∈ xs by
     exact (this [] h).resolve_left (by simp)
+  clear h
   induction xs with
   | nil => exact fun _ hx => .inl hx
   | cons a xs ih =>
@@ -139,6 +140,7 @@ private theorem from_dedup {α : Type} [BEq α] {xs : List α} {x : α}
 
 private theorem layoutRule {inv : Inventory} {ds : List Modules.DeclView} {r : Modules.Rejection}
     (h : r ∈ layoutCycleFaults inv m ds) : r.rule = "TYPE-2" := by
+  simp only [layoutCycleFaults] at h
   obtain ⟨_, _, eq⟩ := List.mem_filterMap.mp (from_dedup h)
   split at eq <;> try contradiction
   split at eq <;> try contradiction
@@ -153,11 +155,37 @@ private theorem constRule {inv : Inventory} {cp : ConstProgram} {rule st site pa
 
 def isFN6 (x : Staged) := x.2.rule == "FN-6"
 
-private theorem ignoreLeft {xs ys : List Staged} (h : ∀ x ∈ xs, x.2.rule ≠ "FN-6") :
-    (xs ++ ys).filter isFN6 = ys.filter isFN6 := by
+private def Other (xs : List Staged) : Prop := ∀ x ∈ xs, x.2.rule ≠ "FN-6"
+
+private theorem otherEmpty {xs : List Staged} (h : xs = []) : Other xs := by
+  subst xs
+  simp [Other]
+
+private theorem otherSingle {x : Staged} (h : x.2.rule ≠ "FN-6") : Other [x] := by
+  simpa [Other] using h
+
+private theorem otherAppend {xs ys : List Staged} (h : Other xs) (k : Other ys) :
+    Other (xs ++ ys) :=
+  fun x hx => (List.mem_append.mp hx).elim (h x) (k x)
+
+private theorem otherFlat {α : Type} {xs : List α} {f : α → List Staged}
+    (h : ∀ a ∈ xs, Other (f a)) : Other (xs.flatMap f) := by
+  intro x hx
+  obtain ⟨a, ha, mem⟩ := List.mem_flatMap.mp hx
+  exact h a ha x mem
+
+private theorem otherSemantic {rs : List Modules.Rejection}
+    (h : ∀ r ∈ rs, r.rule ≠ "FN-6") :
+    Other (rs.map fun r => (Modules.Stage.semantic, r)) := by
+  intro x hx
+  obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hx
+  exact h r hr
+
+private theorem onlyFinal {xs ys : List Staged} (h : Other xs)
+    (all : ys.filter isFN6 = ys) : ys = (xs ++ ys).filter isFN6 := by
   have empty : xs.filter isFN6 = [] :=
     List.filter_eq_nil_iff.mpr fun x hx yes => h x hx (beq_iff_eq.mp yes)
-  rw [List.filter_append, empty, List.nil_append]
+  rw [List.filter_append, empty, List.nil_append, all]
 
 theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) :
     faults (build pr l3 p [m]) m = (moduleStaged pr l3 p m).filter isFN6 := by
@@ -169,38 +197,29 @@ theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) 
       (fun _ => mem_build) hx
     exact beq_iff_eq.mpr rep.1
   simp only [moduleStaged]
-  rw [ignoreLeft, all]
-  intro x hx
-  rcases List.mem_append.mp hx with earlier | c2
-  · rcases List.mem_append.mp earlier with decls | cycle
-    · rcases List.mem_append.mp decls with per | bindings
-      · obtain ⟨row, hrow, atDecl⟩ := List.mem_flatMap.mp per
-        obtain ⟨pair, hp, rfl⟩ := List.mem_map.mp hrow
-        obtain ⟨⟨f, d⟩, hd, rfl⟩ := List.mem_map.mp hp
-        rcases List.mem_append.mp atDecl with prev | t9
-        · rcases List.mem_append.mp prev with early | slots
-          · change x ∈ argumentFaults (NameScope.of pr l3 p m f d) at early
-            rw [(facts.2.2 f d hd).2.2] at early
-            contradiction
-          · obtain ⟨slot, _, hs⟩ := List.mem_flatMap.mp slots
-            rw [slotRule slot hs]
-            decide
-        · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp t9
-          change r.rule ≠ "FN-6"
-          rw [placementRule hr]
-          decide
-      · change x ∈ bindingCycleFaults pr l3 p m at bindings
-        rw [facts.2.1] at bindings
-        contradiction
-    · obtain ⟨r, hr, rfl⟩ := List.mem_map.mp cycle
-      change r.rule ≠ "FN-6"
-      rw [layoutRule hr]
+  refine onlyFinal (otherAppend (otherAppend (otherAppend ?_ (otherEmpty facts.2.1)) ?_) ?_) all
+  · refine otherFlat ?_
+    intro row hrow
+    obtain ⟨pair, hp, rfl⟩ := List.mem_map.mp hrow
+    obtain ⟨⟨f, d⟩, hd, rfl⟩ := List.mem_map.mp hp
+    refine otherAppend (otherAppend (otherEmpty (facts.2.2 f d hd).2.2) ?_) ?_
+    · refine otherFlat ?_
+      intro slot _ x hx
+      rw [slotRule slot hx]
       decide
-  · split at c2
+    · refine otherSemantic ?_
+      intro r hr
+      rw [placementRule hr]
+      decide
+  · refine otherSemantic ?_
+    intro r hr
+    rw [layoutRule hr]
+    decide
+  · split
     · rename_i h
-      rw [List.mem_singleton.mp c2]
-      exact (constRule h).symm ▸ (by decide : "CONST-2" ≠ "FN-6")
-    · contradiction
+      refine otherSingle ?_
+      exact fun eq => (by decide : "CONST-2" ≠ "FN-6") ((constRule h).symm.trans eq)
+    · exact otherEmpty rfl
 
 def decision : GraphOps := ⟨build, faults⟩
 
