@@ -493,8 +493,7 @@ private theorem consume_keep (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) {y : S
     have he : ((resolve a p).foldl (fun s l => s.invalidate c (.consume l)
         "a consumption of a prefix of its path") a).live = a.live :=
       Joins.fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-    rw [he]
-    exact h
+    simpa only [AState.recordWrite, he] using h
 
 /-- What an operand's use keeps live. -/
 private theorem leaf_keep (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) {y : String} (h : y ∈ a.live) :
