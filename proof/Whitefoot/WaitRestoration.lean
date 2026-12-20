@@ -379,7 +379,7 @@ structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
 source tree. -/
 def SourceModelAgreement (c : SourceCodeK) (view : Judgment SourcePt)
     (meaning : Interpretation SourcePt) : Prop :=
-  ModelAgreement c view meaning
+  ModelAgreement c view { meaning with hasWhen := sourceHasWhen c.source }
 
 /-- Candidate SAFE-4. The agreement accounts for shared effects through
 checked atomic exits or preservation by unheld writes. It also links the
