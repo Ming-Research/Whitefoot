@@ -323,6 +323,29 @@ question. The scope of the map and proof checks in particular must
 match before comparing sums. An isolated experiment cannot establish
 a change in the 4,802 s total.
 
+Six recent first attempts with the same counts of jobs per workflow
+illustrate the limits of a comparison between revisions. Join the
+engine's `timed` and `timed_jobs` by work and at for Whitefoot full
+checks, `again = 0`, grouped by work, asking and commit. Each has
+14 Gate, 5 I/O, 11 sanitizer and 2 each proof, map and design jobs.
+All 36 jobs per round passed and have durations. The Gate run identifies
+the round. Equal counts alone cannot establish identical work.
+
+| Gate run | Revision | Part 1 | Other jobs | Total runner seconds |
+|---|---|---:|---:|---:|
+| 50556923245 | `4fa035863` | 222 | 4733 | 4955 |
+| 50520441143 | `9f5d3cb7c` | 222 | 4618 | 4840 |
+| 50517332664 | `206da0f98` | 276 | 4449 | 4725 |
+| 50507792139 | `a6accf207` | 224 | 4167 | 4391 |
+| 50482943390 | `d9e2cb752` | 213 | 4365 | 4578 |
+| 50479806240 | `5516c8839` | 234 | 4430 | 4664 |
+
+In the first two rows part 1 took the same time while the total differed
+by 115 s, more than the entire saving sought in that job. The spread
+across all six is 564 s. Hosts, revisions, selection within jobs and
+test inventories can all change between rounds. For attribution use
+the same revision and inspect the other jobs separately.
+
 ## Decision and checks for the implementation
 
 Use the single original answer and compare borrowed records by value.
@@ -340,39 +363,46 @@ there is a separate weakness in comparing them. The fallback arm
 The runs above do not establish that this happened. A focused test of
 the result pair can expose it without another corpus walk.
 
-Separate attribution to the change from checking the total cost of
-ordinary rounds. For attribution, pin the part 1 corpus, revision and
-inventory including the short regressions in both arms. Restore only
-the old property work and old build setting in the control workload.
-Compare cold, uninstrumented checks. A traced comparison of the records
-belongs in a separate check. Use the current manifest and listing for
-that comparison rather than fixing the counts in these historical samples.
+Separate what a comparison can establish before merge from longer-term
+evidence on the slow models. Pin the revision, base, scope, corpus and
+inventory including the short regressions in both arms. As in the
+[previous round comparison](unit-and-receipt-job-costs.md#how-to-distinguish-the-two-arms),
+restore only the old property work and old build setting in the control
+workload after scope selection. The short regressions exercise the
+same optimized helpers in both arms. Compare cold, uninstrumented
+checks. A traced comparison of the records belongs in a separate check.
+Use the current manifest and listing rather than fixing historical counts.
 
 * Verify the build choice in both orders on the same property code.
   Retain `s` only if it still passes the cold screen. In the full jobs
   account for any newly exposed toolchain wait. A shorter Rust build
   can uncover part of the parallel installation.
-* For the first part take job start to completion, including setup and
-  reporting. Record every first attempt, CPU, image, revision, build,
-  tests, group and job. Require each candidate job under 300 s. Compare
-  by model on the same image, including 7763, 9V74 and 8370C. Seek two
-  independent candidate readings and a control on each slow model.
-  Keep unmatched readings visible and use subsequent ordinary Gate
-  records for missing models. One sample or an estimate cannot establish
-  stability on a model.
-* Use the [round accounting](merge-rounds.md#comparison-and-criteria)
-  on the nearest three complete, passing ordinary rounds before the change
-  and the first three with it at the same scope, starting with the merge
-  check. Match all six workflows and actual job roles, including scope,
-  platforms and result jobs. Report inventory differences, incomplete
-  rounds, failures and retry cost separately. Report each sum, part 1
-  and the remainder. Require the median runner total to stay level or
-  fall. This comparison can detect growth but cannot attribute it on
-  its own when revisions or hosts differ. Investigate growth by job and
-  model. Use a pinned, matched replay of an affected check to resolve
-  ambiguous attribution. Avoid rerunning six whole rounds just to sample
-  machines. If the combination misses, reopen the choice using the measured
-  build, wait and test components. Keep time budgets and coverage intact.
+* Before merge, compare one complete control and candidate round using
+  the [round accounting](merge-rounds.md#comparison-and-criteria) at
+  the actual change scope. Match the jobs of all six workflows, including
+  platforms, selection and result jobs, and verify the tests and outcomes.
+  Retain failures, incomplete rounds and retries separately. Show each
+  sum, part 1 and the remainder, with the CPU and image where reported.
+  Investigate any increase by job. If attribution remains unclear, take
+  one reverse pair and report both. Require the candidate median runner
+  total across the usable pairs to be no greater than the control median.
+  A mismatch of hosts limits attribution even in a complete pair.
+* Measure the first part from job start to completion, including setup
+  and reporting. Require all candidate first attempts below 300 s,
+  including the comparison and the ordinary Gate on the revision for
+  merge. Record build, wait, tests, group and whole-job times. Compare
+  like models and images directly. Keep unmatched readings visible.
+  If the combination misses, reopen the choice using the measured
+  components. Keep time budgets and coverage intact.
+* The 34-job sample contains only one Xeon 8370C. Waiting for two such
+  jobs or three future merges would make the pre-merge decision depend
+  on future work. Use the next ten ordinary Gate runs, following the
+  [part balance study](corpus-walk-and-unit-part-balance.md#unit-jobs),
+  to track every crossing and the distribution by model. Report a
+  slow model (7763, 9V74 or 8370C) as confirmed only with two independent
+  candidate jobs below 300 s, no crossing and a lower median than a
+  same-image control on that model. State which models lack evidence.
+  Do not repeat full rounds to obtain a particular CPU.
 
 ## Does the whole-type recording need a second walk of reachable types?
 
@@ -394,3 +424,38 @@ Require less preparation time and a shorter test stage in each order,
 and matching evidence. Use the size of any gain to assess whether
 level 3 alone merits a cold comparison on slow hosts. A difference on
 one machine cannot establish that a whole job meets the target.
+
+### Results on EPYC 9V74
+
+[Run 50560424935](https://github.com/Ming-Research/Whitefoot/actions/runs/50560424935/job/156009492149)
+at `2be1c295d` used four logical processors on Ubuntu 24.04. The cold
+build took 142.24 s. All four processes used that executable. The 424 s
+job includes all four checks. Each initialized once for 3,292 cases and
+passed the same 11 of 3,826 tests. The inventory, per-case trace and
+passed names matched byte for byte. Of 3,816,644 raw properties,
+1,392,370 came from the six whole-type questions. The once path
+avoided a repeat walk for each such record. Each question still made
+two table calls. The trace has the same fingerprint limitations as in
+the first property comparison.
+
+| Order and walk | Preparation | Check worker sum | Property reader | Relation reader | Test stage |
+|---|---:|---:|---:|---:|---:|
+| 1, repeat | 59.996606 | 236.893253 | 2.037 | 4.899 | 65.22 |
+| 1, once | 58.343246 | 230.295176 | 2.288 | 4.893 | 63.78 |
+| 2, once | 60.192251 | 237.660398 | 2.264 | 4.932 | 65.44 |
+| 2, repeat | 60.216579 | 237.725410 | 2.221 | 4.944 | 65.48 |
+
+Preparation fell by 1.653 and 0.024 s, the test stage by 1.44 and
+0.04 s. Both orders meet the stated screen, but the second difference
+is too small to distinguish from ordinary variation. Remove the
+repeated walks by sharing the private recording body between two
+already guarded paths. Keep the outer check per formed type and the
+ordinary guard for all other callers. This needs no persistent state,
+switch or second recording algorithm.
+
+Even applying the larger proportional stage reduction to the less
+favorable level 3 estimate for the 308 s job gives
+`308 - 97.71 × (1 - (55.49 / 58.91) × (63.78 / 65.22)) = 300.3` s.
+This mixes observations from different hosts and is only a sensitivity
+check. There is no measured basis to drop the cold build comparison.
+Recheck level 3 against `s` with the complete set of property changes.
