@@ -29,7 +29,7 @@ section
 variable {P : Type} {a m n u : Machine P} {o : ObjId} {b : Obj} {s : StrandId}
 
 /-- The parts of an object record a step keeps. -/
-private def Progress : Option Obj → Option Obj → Prop
+def Progress : Option Obj → Option Obj → Prop
   | none, none => True
   | none, some y => y.live = true
   | some _, none => False
@@ -56,15 +56,19 @@ private theorem Progress.trans {x y z : Option Obj} (h : Progress x y) (g : Prog
     obtain ⟨gk, gz, gd, _⟩ := g
     exact ⟨gk.trans hk, gz ∘ hz, gd ∘ hd, he ∘ live⟩
 
-private def Life (m n : Machine P) : Prop := ∀ o, Progress (m.obj? o) (n.obj? o)
+/-- Every object record progresses from `m` to `n`. -/
+def Life (m n : Machine P) : Prop := ∀ o, Progress (m.obj? o) (n.obj? o)
 
-private def DeadZero (m : Machine P) : Prop :=
+/-- A dead object has no handle. -/
+def DeadZero (m : Machine P) : Prop :=
   ∀ o b, m.obj? o = some b → b.live = false → b.handles = 0
 
-private def Zero (m : Machine P) (o : ObjId) : Prop :=
+/-- Object `o` exists and has no handle. -/
+def Zero (m : Machine P) (o : ObjId) : Prop :=
   ∃ b, m.obj? o = some b ∧ b.handles = 0
 
-private def Clean (m : Machine P) (p : Place) : Prop :=
+/-- Place `p` is the root of a dead object with no handle. -/
+def Clean (m : Machine P) (p : Place) : Prop :=
   ∃ o b, m.obj? o = some b ∧ b.live = false ∧ b.handles = 0 ∧ p = ⟨b.kind.root o, []⟩
 
 private theorem Life.refl (m : Machine P) : Life m m := fun _ => .refl _
@@ -99,7 +103,7 @@ private theorem Life.clean (h : Life m n) {p : Place} (hp : Clean m p) : Clean n
     exact ⟨i, b, hb, g.2.2.1 da, g.2.1 za, by rw [g.1]⟩
 
 /-- An object whose life has not ended keeps it. -/
-private theorem Life.alive (h : Life m n) (later : (n.obj? o).all Obj.live = true) :
+theorem Life.alive (h : Life m n) (later : (n.obj? o).all Obj.live = true) :
     (m.obj? o).all Obj.live = true := by
   have g := h o
   cases hm : m.obj? o with
@@ -136,13 +140,14 @@ private theorem cleanup_iff (p : Place) : (m.cleanupObject? p).isNone = false �
 /-- What strand `t` owes keeps at `m`: a release is of the root an end of
 life left, or one the strand's own writes admit while it runs; an end of life
 is of an object with no handle left. -/
-private def Owed (m : Machine P) (t : Strand P) : Pending → Prop
+def Owed (m : Machine P) (t : Strand P) : Pending → Prop
   | .release p _ => Clean m p ∨
       (t.completed = false ∧ ({ kind := .consume, place := p } : Access).admitted t.writes = true)
   | .endOfLife i _ => Zero m i
   | .drop _ => True
 
-private def Owes (m : Machine P) (t : Strand P) : Prop := ∀ q ∈ t.pending, Owed m t q
+/-- Every step strand `t` owes is one `Owed` admits. -/
+def Owes (m : Machine P) (t : Strand P) : Prop := ∀ q ∈ t.pending, Owed m t q
 
 private theorem Owed.life {t : Strand P} {q : Pending} (h : Owed m t q) (l : Life m n) : Owed n t q := by
   cases q with
@@ -461,7 +466,7 @@ private theorem end_life (z : Zero m o) (h : endOfLife m s o r = .ok (n, ps)) :
 /-- What a step from `a` keeps in the machine `m` it has built so far:
 dead objects at `a` have no handle; the objects progress; and each strand
 owes only what `Owed` admits. -/
-private structure Rel (a m : Machine P) : Prop where
+structure Rel (a m : Machine P) : Prop where
   dead : DeadZero a
   life : Life a m
   owes : ∀ t ∈ m.strands, Owes m t
@@ -670,16 +675,16 @@ private theorem relHost (s : StrandId) : HostWalk s (Rel (P := P)) where
   hostEnded := fun h => h.same rfl rfl
 
 /-- What every machine an execution reaches keeps. -/
-private structure Inv (m : Machine P) : Prop where
+structure Inv (m : Machine P) : Prop where
   dead : DeadZero m
   owes : ∀ t ∈ m.strands, Owes m t
 
-private theorem Inv.rel (h : Inv m) : Rel m m := ⟨h.dead, .refl _, h.owes⟩
+theorem Inv.rel (h : Inv m) : Rel m m := ⟨h.dead, .refl _, h.owes⟩
 
-private theorem Rel.next (h : Rel a n) : Inv n :=
+theorem Rel.next (h : Rel a n) : Inv n :=
   ⟨fun _ _ hb db => (h.life.dead h.dead hb db).1, h.owes⟩
 
-private theorem Inv.start (c : C) : Inv (Machine.start c : Machine P) := by
+theorem Inv.start (c : C) : Inv (Machine.start c : Machine P) := by
   refine ⟨?_, ?_⟩
   · intro o b hb
     simp [Machine.start, Machine.obj?] at hb
@@ -688,11 +693,11 @@ private theorem Inv.start (c : C) : Inv (Machine.start c : Machine P) := by
     subst ht
     simp at hq
 
-private theorem Inv.step {c : C} {env : Env} {src : StepSource} (h : Inv m)
+theorem Inv.step {c : C} {env : Env} {src : StepSource} (h : Inv m)
     (step : stepAt c env m src = some n) : Rel m n :=
   (relWalk c env src.concerns).source (relHost src.concerns) h.rel step
 
-private theorem Inv.path {c : C} {env : Env} (path : Reaches c env m n) (h : Inv m) : Inv n := by
+theorem Inv.path {c : C} {env : Env} (path : Reaches c env m n) (h : Inv m) : Inv n := by
   induction path with
   | refl => exact h
   | step _ _ _ _ first _ ih => exact ih (Inv.step h first).next
