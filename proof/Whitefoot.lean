@@ -157,6 +157,7 @@ import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
 import Whitefoot.IntervalTheory
+import Whitefoot.ArrayRows
 import Whitefoot.SecondCase
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
