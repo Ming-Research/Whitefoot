@@ -69,10 +69,10 @@ private theorem Ready.preserve (h : Ready R u st)
     Ready R v st := by
   unfold Ready at *
   cases mode : st.mode <;> simp only [mode] at h
-  · exact h.preserve fun g _ => keep g.act
-  · exact ⟨h.1, h.2.preserve fun g _ => keep g.act⟩
-  · exact h
-  · exact ⟨h.1, h.2.preserve fun g _ => keep g.act⟩
+  all_goals first
+    | exact h.preserve fun g _ => keep g.act
+    | exact ⟨h.1, h.2.preserve fun g _ => keep g.act⟩
+    | exact False.elim h
 
 private def All (R : Realized C P Ty) (u : Store) (xs : List (Strand P)) :=
   ∀ y ∈ xs, Ready R u y
@@ -255,6 +255,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     · cases hc
   all_goals exact False.elim land
 
+omit [Code C P] in
 private theorem pending {p : Pending} (old : Others R m.store m.strands st.id)
     (mode : st.mode = .run) (frames : Frames R m.store st.id st.frames)
     (due : Due R st.id st.frames (p :: st.pending))
@@ -281,7 +282,7 @@ private theorem pending {p : Pending} (old : Others R m.store m.strands st.id)
         repeat' split at hy
         all_goals first
           | (cases hy; done)
-          | (cases hy; rw [Machine.emit_store]; rfl)
+          | (cases hy; rw [Machine.emit_store] <;> rfl)
       rw [installed, same, setStrand_strands, endOfLife_strands hy]
       exact old.set rfl (Ready.run mode frames)
     · cases step
@@ -298,9 +299,11 @@ private theorem pending {p : Pending} (old : Others R m.store m.strands st.id)
 private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} {eff : List Effect}
     (h : All R m.store m.strands) (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
     (stack : st.frames = f :: fs) (res : R.result m st f = .ok u es ctl)
-    (hc : applyControl R.env (m.afterRow st.id u es) { st with steps := st.steps + 1 }
+    (hc : applyControl R.env (m.afterRow st.id u es) { st with steps := st.steps + 1, frames := f :: fs }
       f fs ctl accs eff = .next n e) (live : n.ended = none) : All R n.store n.strands := by
-  obtain ⟨_, _, found, empty, mode, _⟩ := run
+  have found := run.2.2.1
+  have empty := run.2.2.2.1
+  have mode := run.2.2.2.2.1
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
   have all := (h st mem).running mode
   have order := StackOrder.activationOrder reach mem
@@ -319,7 +322,8 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
     exact other_row reach run res (fun eq => ne (ha.symm.trans ((congrArg Prod.fst eq).trans id)))
   obtain ⟨land, passed⟩ := row_landing reach run res input
   have count : (m.afterRow st.id u es).counts = m.counts := funext (Machine.afterRow_counts _ _ _ _)
-  refine control reach ?_ mode empty stack id origin ?_ ?_ ?_ hc live
+  refine control (st := { st with steps := st.steps + 1, frames := f :: fs })
+    reach ?_ mode empty rfl id origin ?_ ?_ ?_ hc live
   · rw [Machine.afterRow_store, Machine.afterRow_strands]
     exact old
   · rw [Machine.afterRow_store]

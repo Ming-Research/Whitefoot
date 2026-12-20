@@ -237,7 +237,8 @@ theorem row_landing {es : List RowEvent} {ctl : Control P}
     generalize nodeReleases (ctxAt R.tc (R.pr fn) b j) a node.evs = pair at control
     obtain ⟨_, _⟩ := pair
     cases ctl <;> try simp [single] at control
-    case create kind walk value dest n => cases kind <;> simp [single] at control
+    case create kind walk value dest n => cases kind <;> simp at control
+    case scopeExit => simp [Ev.goesOn, Ev.endsStep] at control
     case goto n =>
       obtain ⟨k, target, kind⟩ := SelfTransfer.target hn checked.2 (fun _ => single)
       have zero : k = 0 := kind.elim (fun h => by simp [tr] at h) And.right

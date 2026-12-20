@@ -53,6 +53,7 @@ theorem transferOfStack (stack : ExitStackOrigins) : TransferRecords := by
   obtain ⟨_, hend, hs, _, _, callers, frames⟩ := run
   have source := (stack C P Ty R m s st reach hend hs).2.2 f (by rw [frames]; simp)
   have params := (source fn j b input point body (Realized.stateAt_of (R := R) body hi)).1
+  dsimp only
   intro x t member
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp member
   obtain ⟨v, arg, bound, _, ref⟩ := d.reference hk
@@ -168,10 +169,14 @@ theorem exitStackOrigins : ExitStackOrigins := by
 
 theorem transferRecords : TransferRecords := ExitHistory.transferOfStack exitStackOrigins
 
-theorem scopeExitRecords : ScopeExitRecords :=
-  ExitHistory.scopeOfTracks fun _ _ _ _ _ d => ExitHistory.tracked_row d
+theorem scopeExitRecords : ScopeExitRecords := by
+  apply ExitHistory.scopeOfTracks
+  intro C P Ty _ _ d
+  exact ExitHistory.tracked_row d
 
-theorem pendingHeadOrigin : PendingHeadOrigin :=
-  ExitHistory.pendingOfAligned fun _ _ _ _ _ _ _ _ => ExitHistory.aligned_pending
+theorem pendingHeadOrigin : PendingHeadOrigin := by
+  apply ExitHistory.pendingOfAligned
+  intro C P Ty _ _ R m st reach live mem due
+  exact ExitHistory.aligned_pending reach live mem due
 
 end Kernel

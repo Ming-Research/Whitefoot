@@ -270,7 +270,8 @@ private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
           have post : Queues R (m.afterRow st.id store es).strands := by
             rw [Machine.afterRow_strands]
             exact h
-          refine post.control (st := { st with steps := st.steps + 1 }) hp shape.redirect (controlMatches_realizable acts.2) ?_ step
+          refine post.control (st := { st with steps := st.steps + 1, frames := f :: callers })
+            hp shape.redirect (controlMatches_realizable acts.2) ?_ step
           intro ends rs next eq
           subst ctl
           exact scope_due reach run res callers
@@ -285,7 +286,7 @@ private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
           simp only [setStrand_strands, Machine.dropActivations, Machine.emit_strands,
             joinResults_strands _ _ _ h₄, reduceCells_strands _ _ _ _ h₃]
           apply h.empty
-          simp [Strand.goto, hfr, hp]
+          simp [Strand.goto, hfr]
         · cases step
       · cases step
     · simp only [stepStrand, hend, hs, hc, hex, hp, mode, Bool.false_eq_true, ↓reduceIte,
@@ -296,7 +297,7 @@ private theorem Queues.strand (h : Queues R m.strands) (reach : R.Reached m)
         | (cases step
            simp only [setStrand_strands, Machine.emit_strands]
            apply h.empty
-           simp [Strand.goto, hfr, hp])
+           simp [Strand.goto, hfr])
 
 theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
     Due R st.id st.frames st.pending := by
@@ -324,6 +325,7 @@ theorem due_at (reach : R.Reached m) (found : m.strand? s = some st) :
       exact h.strand (n := z) hr hs
     · cases step
 
+omit [Code C P] in
 private theorem DueBinding.concrete {f : Frame P} {u : Store} {q : Place}
     (h : DueBinding R f q ps) (tracked : Aligned R u f) :
     ExitFacts.bindingRelease R u f q ps := by
