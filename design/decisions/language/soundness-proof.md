@@ -175,6 +175,18 @@ L3 gives the instance and written evaluation proofs one statement about open and
 L3 reads a complete constant construction whose head or arguments fail as an unevaluable value with its field names and children.
 - rejected: an agent proposed recording failed constructions and their dependencies separately; the architect rejected it for the owner, because the module check would have to join those records and prove that they correspond to every nested occurrence.
 
+### decision l3-layout-cycles-are-proved-in-four-parts
+L3 piece 16 combines the corrected traversal, termination and composition in one item and gives field retention, search and reporting separate proofs against shared statements.
+- rejected: an agent proposed merging the four parts together; the architect rejected it for the owner, because every consumer of the corrected model would wait for the longest proof and the three proofs can proceed independently.
+
+### decision l3-layout-search-accounts-for-excluded-fields
+For a reachable layout cycle L3 requires a report or, only outside `Regular`, an excluded reachable field with a potentially growing argument and a dependency path back to its owner.
+- rejected: an agent proposed requiring completeness only for well-formed source records with valid generic recursion; the architect rejected it for the owner, because a missed cycle on incomplete records would need no explanation and every consumer would first have to establish source formation.
+
+### decision l3-layout-reports-keep-the-whole-cycle
+L3 checks the draft's full ordered layout cycle even when its length grows exponentially, leaving structural limits on expansion and the cost proof to the work on generics.
+- rejected: an agent proposed waiting for structural limits before correcting the layout model; the architect rejected it for the owner, because that would delay the fixes for missed cycles and wrong sites and the proofs will still apply to programs within those limits.
+
 ### decision l3-piece-14-is-proved-in-five-parts
 L3 piece 14 joins five parts through their statements as premises, covering the walk correction and composition, the closure, the parts walk, instance checks in nine parts and MOD-9.
 - rejected: an agent proposed proving piece 14 in one item; the architect rejected it for the owner, because the correction would reach main only with all its proofs, written one after another, while other pieces used the incorrect statements.

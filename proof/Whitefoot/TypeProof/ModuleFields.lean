@@ -74,7 +74,7 @@ private theorem fixed_type {n c : Nat} (t : Ty)
       exact ⟨⟨⟨d, fixed_find get, eq_of_beq ht, .inl (eq_of_beq hc).symm⟩,
         fun u hu => (parts u hu).1⟩, fun u hu => (parts u hu).2, by simp⟩
 
-private theorem fixed_field {id : DeclId} {d : Decl} {f : Field}
+theorem fixed_field {id : DeclId} {d : Decl} {f : Field}
     (hd : (id, d) ∈ Prelude.decls ++ Host.decls) (hf : f ∈ d.allFields) :
     Applied (Inventory.ofProgram pr l3 p) f.ty ∧ Scoped d.tparams.length d.cparams f.ty := by
   have table : (Prelude.decls ++ Host.decls).all (fun row =>
@@ -219,19 +219,6 @@ private theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : 
     cases e
 
 /-! ## Written fields -/
-
-mutual
-theorem same_type (t : Ty) : t.beq t = true := by
-  cases t with
-  | named id ts cs => simp [Ty.beq, same_types ts]
-  | run p e => simp [Ty.beq, same_type e]
-  | _ => simp [Ty.beq]
-
-theorem same_types (ts : List Ty) : Ty.beqList ts ts = true := by
-  cases ts with
-  | nil => rfl
-  | cons t ts => simp [Ty.beqList, same_type t, same_types ts]
-end
 
 /-- At a field's head elaboration reads a type, even when its spelling
 can also be read as a group in argument position. Handle a local binder
