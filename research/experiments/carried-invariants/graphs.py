@@ -2209,7 +2209,7 @@ def duplicate_control(control, repeated):
 def selftest():
     """Each fixture's expected result, and a mutated copy that must fail."""
     print("## self-test")
-    cases = 0
+    caught = 0
     g, root = mixed_binders()
     check(walk(g, root) == [((0, 0, 0), 0, 0)], "self-test: only the leaf fits two subscripts")
     g, root = blocked_fork(4)
@@ -2226,7 +2226,7 @@ def selftest():
     check(bool(problems), "self-test: lost call with unknown root went undetected")
 
     def expect_fail(label, run, messages=()):
-        nonlocal cases
+        nonlocal caught
         before = len(FAILURES)
         QUIET[0] += 1
         try:
@@ -2238,7 +2238,8 @@ def selftest():
         check(bool(errors), f"self-test: the mutated {label} was not caught")
         for msg in messages:
             check(any(msg in error for error in errors), f"{label}: missing failure {msg}")
-        cases += 1
+        if len(FAILURES) == before:
+            caught += 1
 
     # Only the function supplied by the group comes from its binding member.
     # The group's type and the separately written function come from the call.
@@ -2434,7 +2435,7 @@ def selftest():
     types.append(Type(copy, "A2", True, list(g[1].steps), [0]))
     types[2].steps = [(0, "inner", copy)]
     expect_fail("blocked cycle", lambda: check(walk(Graph(types), root) == items, "the back step to another instance"))
-    print(f"self-test: {cases} mutated fixtures caught")
+    print(f"self-test: {caught} mutated fixtures caught")
 
 
 def main(argv):
