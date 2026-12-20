@@ -66,6 +66,7 @@ import Fixtures.Chapter6Testing
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs
+import Fixtures.BindingMemberCycle
 import Fixtures.TypeInterface
 import Fixtures.BindingApplicationProbes
 import Fixtures.Roots
