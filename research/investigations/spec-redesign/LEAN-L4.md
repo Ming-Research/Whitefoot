@@ -3936,6 +3936,18 @@ each of the three calls. A temporary written with the other entry binding
 `a`, at argument 0 before the consumption or at argument 2 after it, fails
 the check for each kind. It also fails realization at function 1 node 4.
 
+On `320521d44`,
+[proof run 50641525727](https://github.com/Ming-Research/Whitefoot/actions/runs/50641525727)
+passed all six stages. These include the theorem table with
+`RowTailSelections` proved and `StandardAxioms`, a default target of the
+build. In the control commit `351a0b643`, argument 2's stale temporary was
+expected to pass.
+[Proof run 50641526876](https://github.com/Ming-Research/Whitefoot/actions/runs/50641526876)
+failed its build there, and the only error was that expectation at
+`Fixtures/TailSelections.lean:119`. The next commit restored the expectation.
+Main's merge at `7066a98f6` added `Steps.withBoundWrites`, and
+`steps_valid` takes it as one more case.
+
 ### Block D's ownership after a row (#1013)
 
 Do the program and step premises imply both clauses of `RowOwnersLive`?

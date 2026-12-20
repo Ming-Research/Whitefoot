@@ -792,6 +792,7 @@ theorem steps_valid {c : Ctx Ty} {a b : AState Ty} {evs : List (InvEv (Loc Ty) S
     · exact hx
   | bind s x ih => exact ih h
   | kill s x ih => exact ih h
+  | withBoundWrites s writes ih => exact ih h
 
 end Selections
 
