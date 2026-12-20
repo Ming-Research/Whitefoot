@@ -13,7 +13,9 @@
 # draft skip, as does any other push, to a branch with no open pull request or
 # to a tag. The event of marking a pull request ready
 # skips when its head already has a successful manual run of the same
-# workflow, and for gate.yml its static job used the same review base.
+# workflow, and for gate.yml its static job used the same review base and the
+# run held a successful job for every job of a full gate on Linux (a manual run
+# that selected only some groups, by a `call` or a batch input, is not reused).
 # A manual run never skips here, so a successful one checked what the change
 # needs (.github/change-scope.sh); the runs of other events do not count,
 # because a run that skipped also succeeds. The weekly run of weekly.yml, which
@@ -167,6 +169,21 @@ case "$GITHUB_EVENT_NAME" in
                             and any(.steps[]?; .name == $step and .conclusion == "success"))')
                     if [ "$matches" != true ]; then
                         decide true "pull request $number marked ready, and manual gate run $manual has no successful static job for review base $GATE_REVIEW_BASE"
+                        exit 0
+                    fi
+                    # A manual run may have selected only some groups (a `call`
+                    # or a batch input on the branch), and its static job then
+                    # matches too. It counts only when every job of a full
+                    # gate on Linux, which gate-matrix.sh gives for this
+                    # checkout's inventory, succeeded in it; a macOS run holds
+                    # those jobs as well.
+                    full=$(sh "$here/gate-matrix.sh" '["ubuntu-24.04"]' | sed -n 's/^jobs=//p')
+                    [ -n "$full" ] || { echo 'gate-matrix.sh gave no jobs for a full gate' >&2; exit 1; }
+                    missing=$(printf '%s\n' "$jobs" | jq -s -r --argjson full "$full" '
+                        ([.[].jobs[] | select(.conclusion == "success") | .name]) as $ok
+                        | $full - $ok | join(", ")')
+                    if [ -n "$missing" ]; then
+                        decide true "pull request $number marked ready, and manual gate run $manual did not run every group: no successful job for $missing"
                         exit 0
                     fi
                 fi
