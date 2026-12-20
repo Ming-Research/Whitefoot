@@ -826,9 +826,45 @@ pub(super) fn select(phase: &'static str) {
     });
 }
 
+// A separate diagnostic invocation for the branching family stops here,
+// at the FN-6 written graph, before any inventory, body, or complete walk.
+// Exit 86 identifies this research stop. It is never a source verdict.
+fn early_stop(graph: &Graph, names: &Names, nodes: usize, argument: &str) -> ! {
+    let limit = match argument {
+        "A" => Limit::A,
+        _ => {
+            let k = argument[1..].parse().unwrap();
+            match &argument[..1] {
+                "B" => Limit::B(k),
+                "C" => Limit::C(k),
+                _ => panic!("unknown limit"),
+            }
+        }
+    };
+    assert!(names.unmodeled.is_empty());
+    assert!(names.operands.is_empty(), "this family writes all arguments");
+    let started = std::time::Instant::now();
+    let walk = graph.bounded(limit).unwrap();
+    let ns = started.elapsed().as_nanos();
+    let excess = walk.excess.as_ref().expect("the branching prefix must exceed this limit");
+    let work = &walk.work;
+    let paths = walk.paths().iter().map(|path| path.iter()
+        .map(|site| names.positions[site].1.to_string()).collect::<Vec<_>>().join(">"))
+        .collect::<Vec<_>>().join(";");
+    println!("excess\t{}\t{nodes}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{ns}\t{paths}",
+        names.functions[&excess.target], work.distinct_keys, work.expanded_keys, work.expansions,
+        work.edges, work.attempts, work.repeats, work.new_terms, walk.pending,
+        walk.eligible[&excess.target].len(), excess.vectors.len());
+    std::process::exit(86);
+}
+
 pub(super) fn written(mut graph: Graph, names: Names, sites: usize, symbolic: Vec<Key>, errors: Vec<ConstError>) {
     AUDIT.with_borrow_mut(|audit| {
         let unit = audit.as_mut().unwrap();
+        if let Ok(argument) = std::env::var("EXPANSION_EARLY") {
+            assert!(errors.is_empty() && unit.phases.is_empty());
+            early_stop(&graph, &names, unit.nodes, &argument);
+        }
         if unit.current == "preflight" {
             graph.retain_ordinary(&names.callables);
             graph.omit_sites(&names.body_nominals);
