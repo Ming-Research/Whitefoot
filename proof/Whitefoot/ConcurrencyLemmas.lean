@@ -1815,7 +1815,9 @@ def MemberJoinPaths : Prop :=
     u.store.observe p = v.store.observe p
 
 /-- #1161. At every cut, the next child's ordinary inputs from the actual
-launch, against its isolated return from that launch. -/
+launch, against its isolated return from that launch.
+`memberJoinInputs_of` (`ConcurrencyProof/JoinInputs.lean`) gives it from
+the four statements below. -/
 def MemberJoinInputs : Prop :=
   MemberJoinStart → MemberJoinPaths →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
@@ -1824,6 +1826,106 @@ def MemberJoinInputs : Prop :=
     ∀ done z rest q, JoinPrefix c env T m st b ids after done (z :: rest) q →
     ∀ child key u, MemberPosition c env m z key child b.start u →
       JoinOrdinaryInput b q z u
+
+/-! #### The four parts of a later child's ordinary inputs
+
+`MemberJoinInputs` follows by induction over the cuts of `JoinPrefix`. At
+the launch, `JoinLaunch` gives the child's activation and arguments and
+`MemberJoinLaunchInputs` its other accesses. Across each earlier sibling,
+`JoinReplayed.other` keeps every place outside the sibling's footprint, and
+`MemberJoinSiblingsApart` puts there the child's arguments and accesses. The
+footprint is that of the sibling's return from the actual launch, since
+`JoinContribution` gives the varied return the same trace and activations.
+`MemberChildSources` gives the side conditions of `JoinReplayed.other`. -/
+
+/-- An access event of a child's isolated return `u` after the launch that
+is not an object's cleanup. -/
+def ChildAccess (b : MemberSite P) (u : Machine P) (a : Access) : Prop :=
+  ∃ i e, b.start.trace.size ≤ i ∧ u.trace[i]? = some e ∧ e.kind = .access a ∧
+    u.objectReleaseAt i = false
+
+/-- Such an access of child `z` at an ordinary root outside its copies: one
+that `JoinOrdinaryInput` compares. -/
+def ChildOrdinaryAccess (b : MemberSite P) (z : StrandId) (u : Machine P) (a : Access) : Prop :=
+  ChildAccess b u a ∧ OrdinaryRoot a.place.root ∧
+    ∀ j, j < b.cells.length → a.place.root ≠ (copyPlace (z, 0) j).root
+
+/-- Where the accesses of child `z`'s isolated return `u` from the actual
+launch lie, over the whole run. -/
+structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
+    (u : Machine P) : Prop where
+  /-- The run keeps the members the launch lists. -/
+  members : ∀ x ∈ b.start.members, x ∈ u.members
+  /-- An ordinary access is to storage the child owns or to a place the
+  starter's redirects reach. -/
+  own : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+    OwnRoot z a.place.root ∨ ∃ p, a.place = b.starter.reached p
+  /-- The object state it accesses is held by the starter's statement. -/
+  held : ∀ a, ChildAccess b u a → ∀ o, a.place.root = .state o →
+    o ∈ b.starter.reach.holding
+  /-- No object cleanup of the run releases the state the starter holds. -/
+  kept : ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
+    e.kind = .access a → u.objectReleaseAt i = true → ∀ o, a.place.root = .state o →
+      o ∉ b.starter.reach.holding
+  /-- No access overlaps a target of the site. -/
+  targets : ∀ a, ChildAccess b u a → ∀ cl ∈ b.cells,
+    a.place.overlaps (b.starter.reached cl.cell) = false
+  /-- No ordinary access is to storage a sibling owns. -/
+  siblings : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+    ∀ z' ∈ ids, z' ≠ z → ¬ OwnRoot z' a.place.root
+
+/-- #1595 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
+accesses lie over its whole isolated run from the actual launch. -/
+def MemberChildSources : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
+      ChildSources b ids z u
+
+/-- #1596 (`ConcurrencyProof/JoinChildLocal.lean`). A binding that a child's
+isolated run accesses outside the child's own storage lies on the starter's
+side of every context. A start passes only values [WAIT-3], so the
+references the run holds stay within the starter's context. -/
+def MemberChildLocal : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
+      ∀ a, ChildOrdinaryAccess b z u a → ¬ OwnRoot z a.place.root →
+        ∀ act name, a.place.root = .binding act name →
+          ∀ x, IsContext m x → (x <+: b.starter.id ↔ x <+: act.1)
+
+/-- #1597 (`ConcurrencyProof/JoinLaunchInputs.lean`). Before any child is
+replayed, the isolated launch agrees with the actual one at every ordinary
+access of a child's return outside its copies. -/
+def MemberJoinLaunchInputs : Prop :=
+  MemberChildSources → MemberChildLocal →
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
+      ∀ a, ChildOrdinaryAccess b z u a → PlaceAgrees after.store b.start.store a.place
+
+/-- Neither child `z`'s arguments nor its ordinary accesses outside its
+copies in `u` are under the footprint of a sibling's isolated run to `u'`
+from the actual launch. -/
+def SiblingApart (b : MemberSite P) (z : StrandId) (u u' : Machine P) : Prop :=
+  (∀ name : String, name.startsWith copyPrefix = false →
+    ¬ InFootprint b.start u' (Place.binding (z, 0) name)) ∧
+  ∀ a, ChildOrdinaryAccess b z u a → ¬ InFootprint b.start u' a.place
+
+/-- #1598 (`ConcurrencyProof/JoinSiblingsApart.lean`). Each sibling's
+isolated run from the actual launch leaves a child's inputs alone
+(`SiblingApart`). -/
+def MemberJoinSiblingsApart : Prop :=
+  MemberChildSources →
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ z ∈ ids, ∀ z' ∈ ids, z ≠ z' → ∀ child key u child' key' u',
+      MemberPosition c env m z key child b.start u →
+      MemberPosition c env m z' key' child' b.start u' → SiblingApart b z u u'
 
 /-- #1162. At every cut, the next child's frozen and word inputs, given its
 ordinary ones; and after every child, the starter's protected frozen values
