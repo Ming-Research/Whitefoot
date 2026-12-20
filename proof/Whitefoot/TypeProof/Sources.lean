@@ -388,6 +388,34 @@ def ConstContext (sc : NameScope) (ρ : List CArg) (src : NameScope) (σ : List 
   ∃ gi : Nat, ∃ g r, sc.d.header.generics[gi]? = some g ∧ g.kind = "interface" ∧
     groupScope sc g = some (r, src) ∧ σ = (constants (forwards sc gi g)).map (CArg.subst ρ)
 
+/-- The elaboration of a written const argument of a unit declaration
+with no generic parameters, which the empty substitution instantiates,
+and each operand of such an expression. -/
+inductive ClosedConst (pr : Params) (l3 : L3Params) (p : Program) : CArg → Prop where
+  | written (m f d slot ty c) : m ∈ p.unitModules → (f, d) ∈ moduleDecls p m →
+      d.header.generics = [] → WrittenConst (NameScope.of pr l3 p m f d) slot ty →
+      elabConst slot.source slot.point slot.sites.argument slot.value = .ok c → ClosedConst pr l3 p c
+  | left (o x y) : ClosedConst pr l3 p (.op o x y) → ClosedConst pr l3 p x
+  | right (o x y) : ClosedConst pr l3 p (.op o x y) → ClosedConst pr l3 p y
+
+/-- Where a const of an expanded use of `sc` comes from: a parameter of
+`sc`; the elaboration of one of its written const arguments; the
+elaboration of a written const argument of an introduced interface,
+substituted by that introduction's forwarding; a const of a declaration
+with no parameters; or an operand of one of these. The cases follow the
+two branches of `ConstContext` and the empty vector. -/
+inductive ConstFrom (sc : NameScope) : CArg → Prop where
+  | param (k : Nat) : ConstFrom sc (.param k)
+  | written (slot ty c) : WrittenConst sc slot ty →
+      elabConst slot.source slot.point slot.sites.argument slot.value = .ok c → ConstFrom sc c
+  | member (gi g r src slot ty c) : sc.d.header.generics[gi]? = some g → g.kind = "interface" →
+      groupScope sc g = some (r, src) → WrittenConst src slot ty →
+      elabConst slot.source slot.point slot.sites.argument slot.value = .ok c →
+      ConstFrom sc (c.subst (constants (forwards sc gi g)))
+  | closed (c) : ClosedConst sc.pr sc.l3 sc.p c → ConstFrom sc c
+  | left (o x y) : ConstFrom sc (.op o x y) → ConstFrom sc x
+  | right (o x y) : ConstFrom sc (.op o x y) → ConstFrom sc y
+
 /-- Field faults depend only on the instantiated declaration. Attach a
 request to the report after choosing one visit for this key. -/
 def nominalFaults (inv : Inventory) (d : NominalDemand) : List Rejection :=
@@ -499,6 +527,30 @@ def ConstNameValues : Prop :=
         lookup sc (constNameUse s pt site) = .ok (.target t cls) → ty.intRange?.isSome = true →
         (∀ tt, ctermTy sc pt site (.name s) = some tt → tt = ty) →
         ∃ n, constNameInt sc pt site s = some n
+
+/-- #1553. In an accepted program every const of a written use or a
+signature item of a unit declaration, at any depth, nested applications,
+binding entries and forwarded groups included, has a source `ConstFrom`
+names; every const of the type of a constant the declaration reads is a
+const of that constant's declaration (`ClosedConst`). -/
+def ConstsTraced : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      let sc := NameScope.of pr l3 p m f d
+      (∀ a, ((∃ s, L3.Use sc s a) ∨ L3.SignatureItem sc a) →
+        ∀ c, L3.Subterm a (.constant c) → L3.ConstFrom sc c) ∧
+      ∀ s src, (s, src) ∈ L3.constantSources sc →
+        ∀ a, L3.ItemAt src none src.d.site src.d.constTy a →
+          ∀ c, L3.Subterm a (.constant c) → L3.ClosedConst pr l3 p c
+
+/-- #1554. Under MOD-15 a defined function's interface declaration, which
+callers and `Inferred.signature` read, has no failed const question at a
+literal vector at which its definition has none. -/
+def BoundaryConstsQuiet : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
+    ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
+      ∀ ρ : List CArg, ρ.length = (constBinders sc.d.header.generics).length →
+        (∀ c ∈ ρ, ∃ n, c = .lit n) → L3.constQuestions sc ρ = [] → L3.constQuestions sb ρ = []
 
 /-- Even when a work queue is too short, its one-step projections must
 agree with Storage and Parts on each complete encoding. -/
