@@ -1,0 +1,84 @@
+name: Compare type property work and cold builds in Linux unit part 1
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+jobs:
+  unit-corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up the hosted check
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          rustup component add clippy rustfmt
+          cargo --version
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sudo sysctl -w kernel.core_pattern=core
+          uname -a
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+      - name: Run the same eleven tests per process and compare the evidence
+        shell: bash
+        env:
+          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: |
+          set -euo pipefail
+          first=
+          for arm in 3-base 3-table 3-both s-both; do
+            export WF_PROPERTY_ARM="${arm#*-}"
+            export CARGO_PROFILE_GATE_OPT_LEVEL="${arm%-*}"
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$CARGO_PROFILE_GATE_OPT_LEVEL"
+            root="$RUNNER_TEMP/$arm"
+            export WHITEFOOT_SHARED_CORPUS_TIMING="$root.times"
+            export WF_PROPERTY_TRACE="$root.records"
+            export WF_UNIT_INVENTORY="$root.inventory"
+            echo "Checking $arm in $CARGO_TARGET_DIR"
+            make check-group GROUP=unit SHARD=1/4 2>&1 | tee "$root.log" | grep -E '^== (START|END)|^test result:|^test shards:|^(user|sys) |^error|^failures:|panicked at|^ *Finished ' || {
+              tail -120 "$root.log"
+              exit 1
+            }
+            export TOOLCHAIN_READY=:
+            grep -E '^test .* \.\.\. ok ' "$root.log" | cut -d' ' -f2 | sort > "$root.passed"
+            grep '^selected ' "$root.inventory" | cut -d' ' -f2 | sort > "$root.selected"
+            cmp "$root.passed" "$root.selected"
+            test "$(wc -l < "$root.passed")" -eq 11
+            awk '
+              $1 == "prepare" { preparations++; print }
+              $1 == "properties" { print }
+              $1 == "acquire" { acquire[$2] += $3 }
+              $1 == "reader" { total[$2] = $3; count[$2]++ }
+              END {
+                for (reader in total) {
+                  printf "%s total=%.6f acquire=%.6f outside=%.6f\n", reader, total[reader], acquire[reader], total[reader] - acquire[reader]
+                  if (!(reader in acquire) || count[reader] != 1 || total[reader] < acquire[reader]) errors++
+                  readers++
+                }
+                if (preparations != 1 || readers != 11 || errors) exit 1
+              }
+            ' "$root.times"
+            wc -l "$root.inventory" "$root.records"
+            sha256sum "$root.inventory" "$root.records" "$root.passed"
+            if [[ -n "$first" ]]; then
+              for evidence in inventory records passed; do
+                cmp "$first.$evidence" "$root.$evidence" || {
+                  diff -U0 "$first.$evidence" "$root.$evidence" | head -c 1500 || true
+                  exit 1
+                }
+              done
+            else
+              first="$root"
+            fi
+          done
