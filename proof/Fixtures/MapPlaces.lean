@@ -194,6 +194,20 @@ private def aliasMatches (v : Held) : Bool :=
 #guard !(argsMatch ctx (fun _ => 0) incoming act (entryState body) [item] [.ref viaArg] [element second])
 #guard !entryArgsMatch body [("argument", element first), (entryName "argument", element second)]
 
+-- Both the argument and its temporary agree on the key set. The incoming
+-- parameter's entry binding is the independent witness for inheritance.
+private def passingSelector (q : Place) :=
+  let s := incoming.setRoot (.binding act "argument") (some (element q))
+  let support := (element q).support
+  let prep : Ev Ty := .call 0 [.ref viaArg] [] none true
+  let input := entryState body
+  (argsMatch ctx (fun _ => 0) s act input [item] [.ref viaArg] [element q],
+   transferBindMatches ctx (fun _ => 0) s s act input [prep] []
+     (.binding act (tempName "arg" 0)) [entry] support)
+
+#guard passingSelector first == (true, true)
+#guard passingSelector second == (false, false)
+
 -- Both self-tail preparations read the same reference. The second
 -- overwrites the temporary with the correct selector. A wrong first
 -- selector must still fail at the first write, even with equal targets.

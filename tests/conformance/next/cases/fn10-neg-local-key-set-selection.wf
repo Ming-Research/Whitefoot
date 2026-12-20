@@ -1,0 +1,4 @@
+fn walk(m: &ConcurrentHashMap<u8>, entries: &Entries<u8>) -> result: unit reads(m), reads(entries) {
+  let keys = key_set_new(capacity: 0_u64);
+  return musttail walk(m: m, entries: &m^[keys]);
+}
