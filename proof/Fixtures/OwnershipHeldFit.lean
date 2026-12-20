@@ -135,12 +135,14 @@ private def stateOriginInputs : Option (List Bool) := do
 #eval expectEq "saved entry, both boundaries, object and activation" stateOriginInputs
   (some [false, false, false, false, true, true, true, true, true])
 
-/-! ## A second begin one call further down (#1517)
+/-! ## A second begin below a frame that holds the state (#1517)
 
-The same nesting as `shadowStateType`, with an ordinary helper between
-the frame that holds the passed state and the frame that begins. The
-draft excludes the second begin: an atomic statement counts as a waiting
-call, and the first statement's block reaches it [SHARE-2, WAIT-1]. -/
+The same nesting as `shadowStateType`, with the reference into the state
+held by a frame that waits below the one that begins: a helper's entry,
+or the first statement's own binding. The draft excludes the second
+begin: an atomic statement counts as a waiting call, and the first
+statement's block reaches it [SHARE-2, WAIT-1]. A statement that has
+ended before the call is no such nesting. -/
 
 /-- Function 0 begins on `h` and passes its state to function 1, which
 reads it and passes the handle on to function 2. Function 2 begins on
@@ -174,29 +176,66 @@ def deeperShadow (mismatch : Bool) : Lowered :=
         nd [.scopeExit [["cell"]]] [4],
         nd [retUnit] []] }] }
 
-/-- At function 2's begin: the type of the waiting frame's entry target
-before and after the row, whether that target is the begun object's
-whole state, and the realization findings up to that step. -/
-private def deeperShadowAtBegin (l : Lowered) :
+/-- The frame that holds the statement passes only the handle, straight
+to the function that begins again. Its own statement binding is the
+reference into the state. -/
+def handleOnlyShadow (mismatch : Bool) : Lowered :=
+  let l := deeperShadow mismatch
+  let caller := l.prog.getD 0 {}
+  { l with prog := l.prog.set 0
+      { caller with nodes := caller.nodes.set 2 (nd [.call 2 [.own (mv (B "h"))] [] none false] [3]) } }
+
+/-- At function 2's begin: the type of what binding `x` of the frame at
+`k` on the stack selects before and after the row, whether that is the
+begun object's whole state, and the realization findings up to that step. -/
+private def waitingAtBegin (l : Lowered) (k : Nat) (x : String) :
     Option (Option T × Option T × Bool × List String) := do
   let (m, _, .ok s _ (.atomicBegin o _ _)) ← stepAt l (2, 0) | none
   let (st, _) ← rootFrame m
-  let waiting ← st.frames[1]?
-  let .ref p ← m.store.root? (.binding waiting.act (entryName "p")) | none
+  let waiting ← st.frames[k]?
+  let .ref p ← m.store.root? (.binding waiting.act x) | none
   return (frameTypes l st.frames m.store p.root, frameTypes l st.frames s p.root,
     p == ⟨.state o, []⟩, (checkRunUntil l (· == (2, 0))).of "realizes")
 
-#eval expectEq "deeper second begin, program premises" ([false, true].map fun mismatch =>
-    let l := deeperShadow mismatch
+#eval expectEq "second begin below a held state, program premises"
+  ([deeperShadow false, deeperShadow true, handleOnlyShadow false, handleOnlyShadow true].map fun l =>
     (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l, entryTakesNothing l.prog))
-  (List.replicate 2 ([], [], true, [], true))
+  (List.replicate 4 ([], [], true, [], true))
 
--- The waiting frame's entry type changes only with the different
--- declaration. Realization must exclude the nested begin in both, as it
--- does one call higher (`shadowStateType`).
-#eval expectEq "deeper second begin, waiting entry type and realization" ([false, true].map fun mismatch =>
-    (deeperShadowAtBegin (deeperShadow mismatch)).map fun (before, after, same, found) =>
-      (before, after, same, !found.isEmpty))
-  [some (some "u64", some "u64", true, true), some (some "u64", some "Ring<Shared>", true, true)]
+-- The waiting frame's entry type, or that of its statement binding,
+-- changes only with the different declaration. Realization must exclude
+-- the nested begin in all four, as it does one call higher (`shadowStateType`).
+#eval expectEq "second begin below a held state, waiting type and realization"
+  ([false, true].flatMap fun mismatch =>
+    [waitingAtBegin (deeperShadow mismatch) 1 (entryName "p"), waitingAtBegin (handleOnlyShadow mismatch) 1 "v"])
+  (let found := ["function 2 node 0: atomic sources"]
+   [some (some "u64", some "u64", true, found), some (some "u64", some "u64", true, found),
+    some (some "u64", some "Ring<Shared>", true, found), some (some "u64", some "Ring<Shared>", true, found)])
+
+/-- The caller ends its statement before it passes the handle on, so the
+helper's statement begins on a strand that holds nothing, while the ended
+statement's binding still stores its reference into the state. -/
+def statementsInTurn : Lowered :=
+  let l := deeperShadow false
+  { l with prog := l.prog.set 0
+      { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+        nodes := [
+          nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+          nd [.atomicBegin "v" (B "h") []] [2],
+          nd [.atomicEnd "v"] [3],
+          nd [.scopeExit [["v"]]] [4],
+          nd [.call 2 [.own (mv (B "h"))] [] none false] [5],
+          nd [.scopeExit [["h"]]] [6],
+          nd [retStatus 0] []] } }
+
+#eval expectEq "statements in turn, the stored binding, program and run"
+  (let r := checkRun statementsInTurn
+   (show Option Bool from do
+      let (m, _, .ok _ _ (.atomicBegin o _ _)) ← stepAt statementsInTurn (2, 0) | none
+      let (st, _) ← rootFrame m
+      let caller ← st.frames[1]?
+      return m.store.root? (.binding caller.act "v") == some (.ref ⟨.state o, []⟩),
+    premisesHold statementsInTurn, r.exit, r.findings))
+  (some true, true, some 0, [])
 
 end OwnCounter
