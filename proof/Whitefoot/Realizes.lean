@@ -1129,10 +1129,15 @@ entry, or `none` where an event cannot stand (`Ev.openAfter`). -/
 def Node.openAfter (node : Node Ty) (o : Option String) : Option (Option String) :=
   node.evs.foldlM (fun o e => Ev.openAfter o e) o
 
-/-- The atomic statement open on entry to each node, in one pass in source
-order: none at the entry node, and at another node what the first of its
-forward predecessors that is reached leaves open; `none` at a node no such
-predecessor reaches. -/
+/-- A body needs atomic pairing even if it contains only an end. -/
+def Body.hasAtomic (b : Body Ty) : Bool :=
+  b.nodes.any fun node => node.evs.any fun
+    | .atomicBegin .. | .atomicEnd .. => true
+    | _ => false
+
+/-- One forward pass labels the entry with `some none` (closed) and each
+later node with the first available output of a forward predecessor.
+An absent label means the forward pass did not reach the node. -/
 def Body.opensOnEntry (b : Body Ty) : List (Option (Option String)) :=
   (List.range b.nodes.length).foldl (fun acc j =>
     let into : Option (Option String) :=
@@ -1141,22 +1146,30 @@ def Body.opensOnEntry (b : Body Ty) : List (Option (Option String)) :=
         ((acc[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)).head?
     acc ++ [into]) []
 
-/-- Whether a body's atomic statements are closed as the construct table's
-blocks are, on every path: a begin is reached with no statement open, an end
-with its own statement open, and a return or a transfer with none open
-(`Ev.openAfter`); the forward predecessors of a node that are reached leave
-one statement open, and each backedge leaves open what enters its loop's
-head. So every path from a begin reaches its statement's end before another
-begin, the end of another statement or the activation's exit, and an end
-completes the statement whose binding it names [SHARE-2, SHARE-3]. -/
+/-- Each labelled node admits its events and all labelled forward
+predecessors agree on its input. In a body with a begin or end, every
+backedge from a labelled node must also reach a labelled node with the
+same open statement (or both closed). This keeps a backedge from entering
+an unchecked end that would release a caller's holding [SHARE-2, SHARE-3]. -/
 def Body.atomicsClosed (b : Body Ty) : Bool :=
   let ins := b.opensOnEntry
+  let atomic := b.hasAtomic
   let outAt := fun (i : Nat) => ((ins[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)
   let leaves := fun (o : Option String) (i : Nat) => ((ins[i]?).bind id).isNone || outAt i == some o
   (List.range b.nodes.length).all fun j =>
     match (ins[j]?).bind id with
     | none => true
-    | some o => (outAt j).isSome && (preds b j).all (leaves o) && (backPreds b j).all (leaves o)
+    | some o =>
+      match outAt j with
+      | none => false
+      | some out =>
+        (preds b j).all (leaves o) &&
+          match (b.nodes[j]?).bind (·.back) with
+          | none => true
+          | some k =>
+            match (ins[k]?).bind id with
+            | none => !atomic
+            | some head => out == head
 
 /-- Whether a body's atomic statements have the form the construct table gives
 them. No place an event names or a guard reads is rooted at an object's state:
