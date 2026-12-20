@@ -54,7 +54,7 @@ theorem Executing.waitHost {fn : HostFn} {args : List Owned} {dest : Place}
     by simp [running, Queue], ?_, by simp, by simp⟩
   intro _ _ _ _ _ eq
   cases eq
-  refine ⟨?_, ?_, by simp⟩
+  refine ⟨?_, ?_, by simp, r.waits rfl⟩
   · change Local st.origin dest
     rw [r.origin]
     exact r.operands.places _ List.mem_cons_self
