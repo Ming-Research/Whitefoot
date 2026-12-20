@@ -1,6 +1,7 @@
 import Fixtures.Select
 import Fixtures.GraphReader
 import Whitefoot.Chapter6
+import Whitefoot.Modules.Statements
 
 /-!
 # Probes of chapter 5's judgments on conformance cases
@@ -1200,6 +1201,22 @@ def ownFirst : Program :=
 
 -- The program's own graph is judged before the standard library's.
 #guard unitRule (boundUnit ownFirst) == some "MOD-9"
+
+-- The root lists the library, which illegally binds its parent back to
+-- the root. Checking the root's graph alone leaves both edges in deps.
+private def libraryBackEdge : Program :=
+  { main := .graph [], stdRoot := ["lib"], records := [], host := {},
+    graphs := [([], { rows := [row [] [stdP []]] }),
+      (["lib"], { bindings := [{ name := "app", location := "..", site := default }],
+                  rows := [row [] [⟨.ident "app", []⟩]] })] }
+
+example : ∃ w, graphFormation libraryBackEdge [] = .ok w ∧
+    [] ∈ w.order ∧ [] ∈ registeredIn (libraryBackEdge.graphAt []) ∧
+    Reaches (DependsOn libraryBackEdge) rootMod rootMod := by
+  refine ⟨{ order := [[]], binds := [([], [])] }, rfl, by decide, by decide, ?_⟩
+  exact .trans (b := ⟨["lib"], []⟩) (by unfold DependsOn; decide) (.step (by unfold DependsOn; decide))
+
+#guard unitRule (boundUnit libraryBackEdge) == some "MOD-10"
 
 /-! ## MOD-10 selection from written declarations
 
