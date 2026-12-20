@@ -157,12 +157,17 @@ import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
 import Whitefoot.IntervalTheory
+import Whitefoot.ArrayRows
 import Whitefoot.SecondCase
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance
 import Whitefoot.SecondCaseBodies
 import Whitefoot.SecondCaseStatements
+import Whitefoot.SecondCaseProof.Parses
+import Whitefoot.SecondCaseProof.Acceptance
+import Whitefoot.SecondCaseWalk
+import Whitefoot.SecondCaseOwnership
 import Whitefoot.FirstCaseProbe
 import Whitefoot.FirstCaseProof.Tokens
 import Whitefoot.FirstCaseProof.Items
@@ -225,8 +230,14 @@ import Whitefoot.ConcurrencyProof.MemberRows
 import Whitefoot.ConcurrencyProof.MemberPending
 import Whitefoot.ConcurrencyProof.MemberTransfer
 import Whitefoot.ConcurrencyProof.JoinLaunch
+import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.JoinReduce
+import Whitefoot.ConcurrencyProof.ReplayEntry
+import Whitefoot.ConcurrencyProof.ReplayAccess
+import Whitefoot.ConcurrencyProof.ReplayControl
+import Whitefoot.ConcurrencyProof.ReplayCleanup
+import Whitefoot.ConcurrencyProof.ReplayStorage
 import Whitefoot.ConcurrencyProof.JoinReplay
 import Whitefoot.ConcurrencyProof.JoinStart
 import Whitefoot.ConcurrencyProof.JoinPaths
@@ -248,6 +259,7 @@ import Whitefoot.FirstCaseSchedules
 import Whitefoot.FirstCaseProgress
 import Whitefoot.FirstCaseWalk
 import Whitefoot.FirstCaseSafety
+import Whitefoot.WaitRestoration
 import Whitefoot.WaitingChild
 import Whitefoot.WaitingChildKept
 import Whitefoot.RelayCase
@@ -281,6 +293,7 @@ import Whitefoot.PremiseWalk
 import Whitefoot.OverlapCasePremisesWalk
 import Whitefoot.OverlapCasePremises
 import Whitefoot.OverlapCaseTrees
+import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
@@ -311,6 +324,11 @@ import Whitefoot.OwnProofs.ConstantsKept
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.RowEdit
+import Whitefoot.OwnProofs.RowEditAccess
+import Whitefoot.OwnProofs.RowEditFacts
+import Whitefoot.OwnProofs.RowEditClass
+import Whitefoot.OwnProofs.RowEditEvents
+import Whitefoot.OwnProofs.RowEditShares
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.SuffixOverlap
 import Whitefoot.OwnProofs.Static
@@ -320,7 +338,9 @@ import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowPrefixWindows
+import Whitefoot.OwnProofs.RowPrefixes
 import Whitefoot.OwnProofs.RowEstablished
+import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.RowKept
@@ -330,6 +350,7 @@ import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.LiveTargets
+import Whitefoot.OwnProofs.ValidRootsLive
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
@@ -412,9 +433,11 @@ import Whitefoot.Modules.Statements
 import Whitefoot.Modules.ClosedWorld
 import Whitefoot.Names
 import Whitefoot.Declarations
+import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.Chapter6
+import Whitefoot.ModuleInputs
 import Whitefoot.TypeProof.Domains
 import Whitefoot.TypeProof.SourceFormat
 import Whitefoot.TypeProof.Expansion
@@ -433,10 +456,17 @@ import Whitefoot.TypeProof.SelectedCalls
 import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.FixedPoint
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ClosureWalk
 import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.BindingTable
+import Whitefoot.TypeProof.ApplicationItems
+import Whitefoot.TypeProof.BindingApplications
+import Whitefoot.TypeProof.ExpansionMemo
+import Whitefoot.TypeProof.ArgumentResolution
+import Whitefoot.TypeProof.ArgumentProjection
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.ErasedRequests
@@ -445,6 +475,8 @@ import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
 import Whitefoot.TypeProof.TypingState
+import Whitefoot.TypeProof.ScopeTypes
+import Whitefoot.TypeProof.Constants
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
@@ -453,24 +485,42 @@ import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
 import Whitefoot.TypeProof.WrittenCycles
+import Whitefoot.TypeProof.BindingCycles
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
+import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.ModuleVerdicts
 import Whitefoot.TypeProof.ReportModules
 import Whitefoot.TypeProof.ReportStages
 import Whitefoot.TypeProof.ModuleReports
+import Whitefoot.TypeProof.Interfaces
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
+import Whitefoot.TypeProof.Rows
+import Whitefoot.TypeProof.ArgumentColumns
+import Whitefoot.TypeProof.ArgumentEncoding
+import Whitefoot.TypeProof.Arguments
+import Whitefoot.TypeProof.Placement
+import Whitefoot.TypeProof.Values
 import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.Capabilities
+import Whitefoot.TypeProof.Layout
 import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ConstApplications
+import Whitefoot.TypeProof.WrittenConsts
+import Whitefoot.TypeProof.RootArguments
+import Whitefoot.TypeProof.ConstPaths
+import Whitefoot.TypeProof.ForwardedTokens
+import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.FunctionChecks
+import Whitefoot.TypeProof.RootInstances
+import Whitefoot.TypeProof.RootCycles
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
@@ -583,6 +633,14 @@ indexed accesses for chapter 8's OP-4 judgment. Part L8's states answer
 the questions at each node (`StateAnswers.lean`). `StateAcceptance.lean`
 checks requirements at chapter 9's calls. `SecondCaseStatements.lean`
 combines the judgments and states what the three readings are to meet.
+`SecondCaseProof/Parses.lean` proves the parses with and without the
+requirement. `SecondCaseProof/Acceptance.lean` proves that the program
+passes and that removing the requirement loses only the write's bound.
+`SecondCaseWalk.lean` proves safety, exit status and coverage of every
+ready frame for the construct rows, carrying the call results and arrival
+records along the walk.
+`SecondCaseOwnership.lean` proves the bridge from covered arrivals to
+ownership answers and applies chapter 7's statements to a realization.
 `Whitefoot/coverage.txt` lists what each part covers, and
 `Whitefoot/theorems.txt` its statements and which are proved.
 `RaceByEvents.lean`, proof machinery over L1's traces that formalizes no

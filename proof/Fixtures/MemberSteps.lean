@@ -1,3 +1,9 @@
+import Whitefoot.ConcurrencyProof.JoinLaunch
+import Whitefoot.ConcurrencyProof.MemberJoin
+import Whitefoot.ConcurrencyProof.MemberOtherSteps
+import Whitefoot.ConcurrencyProof.MemberPlaces
+import Whitefoot.ConcurrencyProof.MemberPrefixes
+import Whitefoot.ConcurrencyProof.MemberRestrict
 import Fixtures.ConcurrencyLemmas
 
 /-! # Premises of the taken-member statement on the executable machine
@@ -62,12 +68,22 @@ example {birth : StrandId → MemberKey → Machine P} (family : MemberPrefixFam
   family.completed member taken current done
 end
 
-example (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
-    (restrict : MemberFactsRestrict) (births : MemberBirths) (other : MemberOtherSteps)
+-- The launch implication must supply the join for every paused position.
+example (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (available : MemberJoinAvailable) (reduce : MemberJoinReduce)
+    (replay : MemberJoinReplay) (order : MemberJoinOrder) : MemberJoinTransfers :=
+  memberJoinTransfers_of (memberJoinLaunch_of restrict places) available reduce replay order
+
+-- Both premises of the launch implication are proved, so it holds outright.
+example : MemberJoinLaunch :=
+  memberJoinLaunch_of memberFactsRestrict memberPlacesStable
+
+example (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
+    (restrict : MemberFactsRestrict) (births : MemberBirths)
     (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
       MemberPlacesStable → MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions) :
     TakenMemberStepsDefined :=
-  takenMemberStepsDefined_of_induction places ordinary join restrict births other induct
+  takenMemberStepsDefined_of_induction memberPlacesStable ordinary join restrict births memberOtherSteps induct
 
 /-- Former cover, kept only to reproduce the failed implications. A private
 view could witness a non-owned access and an unresolved view bypassed
@@ -374,6 +390,16 @@ def nextAt (c : Script) (env : Env) (m : Machine Pt) (y : StrandId) (turn : Bool
     (stepBy ordered inTurnOrder.solo m [1]).any fun n =>
       heldSame (n.store.get? (v ([1], 0) "x")) (some (outcomes [1] 0))
 #guard (afterSteps ordered inTurnOrder [[], [0]]).any fun m => nextAt ordered inTurnOrder m [1] true
+
+/-- The host terminates once no host effect has taken effect. The member's
+host call is then no strand's turn, but the member run alone still takes it:
+the count the termination names also counts effects of strands that do not
+run alone, and the places of that step are the ones to protect. -/
+def terminatedOrder : Env :=
+  { inTurnOrder with inputs := { inTurnOrder.inputs with termination := some (0, .owned .unit) } }
+
+#guard (afterSteps ordered terminatedOrder [[]]).any fun m =>
+  (stepBy ordered terminatedOrder m [0]).isNone && (stepBy ordered terminatedOrder.solo m [0]).isSome
 def inputEnv : Env := { takeAll with inputs := { inputValue := byOrigin } }
 
 #guard (afterSteps memberInput inputEnv [[], []]).any fun m =>
@@ -867,5 +893,46 @@ def isolatedChild (reads : Bool) (sched : List StrandId) (steps : Nat) : Bool :=
       (m.strand? [1, 0]).any fun st =>
         st.frames.head?.any (·.point == (4, 1)) &&
         soloLocations (launchOrder reads) takeAll.solo m st != reads
+
+/-! ## A ready join after the members ended their first activations -/
+
+/-- The first outer member launches a site with no cells. Each inner
+member makes a tail transfer from its first frame, whose owed drop ends
+the member's first activation before the member returns. -/
+def tailMembers : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((3, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.tail (3, 0) [] []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def tailSites : Sites :=
+  { privateSites with view := fun o n =>
+      if (o.isEmpty || o == [0]) && n == 0 then .run two else .run [] }
+
+/-- Both launches, then each inner member's transfer, owed drop and return. -/
+def tailReady : List StrandId :=
+  [[], [0], [0, 0], [0, 0], [0, 0], [0, 1], [0, 1], [0, 1]]
+
+/-- The starter can join both members, and neither first activation exists. -/
+def joinsWithout (m : Machine Pt) : Bool :=
+  let ids : List StrandId := [[0, 0], [0, 1]]
+  waitingAtJoin m ids == none &&
+    ((m.strand? [0]).any fun st => st.member && !st.completed && st.pending.isEmpty &&
+      match st.mode with
+      | .joining js [] _ => js == ids
+      | _ => false) &&
+    ids.all fun z => (m.strand? z).any (·.completed) && !m.store.acts.contains (z, 0)
+
+#guard obligationsSoundB pathJudges tailSites tailMembers takeAll tailReady.length
+#guard takenMembersDefined pathJudges tailSites tailMembers takeAll tailReady.length
+-- `JoinAvailable.children` once required each `(z, 0)` to exist here.
+#guard (afterSteps tailMembers takeAll tailReady).any joinsWithout
+-- The join is defined without them and resumes the starter after the site.
+#guard (afterSteps tailMembers takeAll tailReady).any fun m =>
+  (stepBy tailMembers takeAll m [0]).any fun n =>
+    (n.strand? [0]).any fun st => st.frames.head?.any (·.point == (1, 1))
 
 end Probe.MemberSteps

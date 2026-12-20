@@ -88,10 +88,10 @@ private theorem pure_result (x : Option CalleeIs) :
     (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
 
 /-- Only lookup of a lexical name can return a source function. -/
-private theorem callee {cx : TCtx} {c : CallW} {m f d}
+theorem callee {cx : TCtx} {c : CallW} {m f d}
     (v : InUnit u cx.sc) (hq : c.callee ∈ cx.sc.d.paths)
     (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.source m f d)) :
-    m ∈ u.modules := by
+    m ∈ u.modules ∧ f ∈ cx.sc.p.recordsOf m ∧ d ∈ (cx.sc.p.view f).decls := by
   simp only [resolveCallee] at h
   split at h
   · cases hl : lookup cx.sc (typeCalleeUse c.callee pt c.member c.site) with
@@ -109,7 +109,7 @@ private theorem callee {cx : TCtx} {c : CallW} {m f d}
       next n g hg =>
         simp only [pure_result] at h
         cases h
-        exact (source hg (v.declaration (Or.inr hq) hl)).1
+        exact source hg (v.declaration (Or.inr hq) hl)
       · simp only [pure_result] at h; cases h
     · simp only [pure_result] at h; cases h
     · simp only [pure_result] at h; cases h
@@ -128,7 +128,7 @@ private theorem call (v : InUnit u sc) (h : Call sc s a) : Covered u a := by
     exact .fnParam _
   next m f d he =>
     obtain ⟨args, hx, rfl⟩ := ht
-    exact .function _ _ (callee (c := c) v (written_callee hc) he) (expansion hx v hw)
+    exact .function _ _ (callee (c := c) v (written_callee hc) he).1 (expansion hx v hw)
   · obtain ⟨_, args, hx, rfl⟩ := ht
     exact .function _ _ trivial (expansion hx v hw)
   · contradiction
