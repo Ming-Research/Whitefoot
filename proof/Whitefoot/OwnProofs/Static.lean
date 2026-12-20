@@ -145,9 +145,9 @@ theorem sibling_type (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List (StepR Ty
     all_goals try contradiction
     all_goals try exact deeper _ hm
     all_goals try
-      rcases hm with hm | hm
-      · apply Or.inl
-      · exact .inr (deeper _ hm)
+      refine Or.imp ?_ (deeper _) hm
+      clear hm
+      intro hm
     all_goals
       obtain ⟨k, _, hk⟩ := List.mem_filterMap.mp hm
       split at hk
@@ -335,6 +335,7 @@ theorem temporary (k : Nat) (e : Ev Ty) (ok : (evStep c a e).2 = [])
       exact of_drop (displaces hd ht)
     · exact from_leaves hs hm
 
+omit [DecidableEq Ty] in
 theorem edge (scopes : List (List String)) (ok : scopeExitRejections c a scopes.flatten = [])
     (hm : lt ∈ (edgeReleases c.body a scopes).map fun z => (bindingLoc z.1, z.2)) :
     c.tc.drop lt.2 = true := by
@@ -447,7 +448,7 @@ theorem Fits.map (h : Fits b m xs) (f : Holder Ty → Holder Ty)
     (name : ∀ x ∈ xs, (f x).name = x.name)
     (limits : ∀ x ∈ xs, Within b m (f x).targets) : Fits b m (xs.map f) := by
   refine ⟨?_, ?_, ?_⟩
-  · rw [List.map_map, List.map_congr_left (g := Holder.name) name]
+  · rw [List.map_map, List.map_congr_left (f := Holder.name ∘ f) (g := Holder.name) name]
     exact h.distinct
   · intro x hx
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
@@ -464,10 +465,11 @@ theorem Fits.append (hx : Fits b m xs) (hy : Fits b m ys)
   rw [List.map_append]
   apply List.nodup_append.mpr
   refine ⟨hx.distinct, hy.distinct, ?_⟩
-  intro i hi hj
+  intro i hi j hj
   obtain ⟨x, h, rfl⟩ := List.mem_map.mp hi
   obtain ⟨y, k, e⟩ := List.mem_map.mp hj
-  exact sep x h y k e.symm
+  cases e
+  exact sep x h y k
 
 theorem Fits.bindRef (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
     (hl : Within b m ls) (subj : List (Loc Ty × RPlace Ty) := []) :
@@ -546,6 +548,7 @@ theorem Within.contribute (h : Within b m ls) (t : Nat × String) {l : Loc Ty} (
   unfold Kernel.contribute
   split
   · exact h
+  dsimp only
   split
   · intro z hz
     rcases List.mem_append.mp hz with hz | hz
@@ -573,6 +576,7 @@ theorem Fits.enter (hx : Fits b m xs) (hy : Fits b m ys) (j : Nat) (live : List 
     exact fun _ ha _ hl => ha.contribute _ (hy.limits y (List.mem_of_find?_eq_some he) _ hl)
   · exact hx.limits x h
 
+omit [DecidableEq Ty] in
 theorem entry (b : Body Ty) (m : Nat) : Fits b m (entryState b).holders := by
   unfold entryState
   apply Joins.fold_inv (fun s : AState Ty => Fits b m s.holders) Fits.nil
@@ -621,7 +625,7 @@ theorem Holds.invalidate (ha : Holds b m a) (c : Ctx Ty) (e : InvEv (Loc Ty) Str
     Holds b m (a.invalidate c e w) := by
   apply Fits.map ha
   · intro x _; split <;> rfl
-  · intro x hx; split <;> exact Fits.limits ha _ hx
+  · intro x hx; split <;> exact Fits.limits ha x hx
 
 theorem Holds.write (ha : Holds b m a) (c : Ctx Ty) (p : RPlace Ty) :
     Holds b m (writeEffect c a p) := by
@@ -677,7 +681,6 @@ theorem Holds.form (ha : Holds b m a) (c : Ctx Ty) (x : String) (p : RPlace Ty)
   · exact ha.mono (Nat.le_add_right _ _)
   · exact Fits.bindRef (ha.mono (Nat.le_add_right _ _)) hx (Fits.resolve ha p hp) (lengthSubjects a p)
 
-omit [DecidableEq Ty] in
 theorem Holds.select (ha : Holds b m a) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat))
     (hn : ∀ x ∈ bs, x.1 ∈ vars b) (hp : p.root ∈ roots b) :
     Holds b (m + bs.length * (p.steps.length + 1)) (selectRef a p v bs) := by
@@ -846,5 +849,277 @@ theorem pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) 
     exact List.mem_flatMap.mpr ⟨_, List.getElem_mem (List.mem_range.mp hj), hm⟩
   exact ⟨hp.ins.set (Nat.le_add_right _ _) (hi.mono (Nat.le_add_right _ _)) j,
     hp.outs.set (Nat.le_add_right _ _) (events hi c _ he) j⟩
+
+end Kernel.Static
+
+namespace Kernel.Static
+
+/-! ## Progress of a round
+
+Count the occupied positions (header, holder, root) separately from
+the score. Only a fresh position can raise the maximum known length.
+A change in the actual ordered lists must raise the score. -/
+
+variable {α β Ty : Type} {m n k : Nat}
+
+def total (f : α → Nat) (xs : List α) := (xs.map f).sum
+
+theorem total_le (f : α → Nat) (xs : List α) (h : ∀ x ∈ xs, f x ≤ n) :
+    total f xs ≤ xs.length * n := by
+  induction xs with
+  | nil => simp [total]
+  | cons x xs ih =>
+    have ht := ih (fun u hu => h u (List.mem_cons_of_mem _ hu))
+    have hx := h x List.mem_cons_self
+    simp only [total, List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul] at *
+    omega
+
+def Every (P : Nat → α → Prop) (m : Nat) (xs : List α) := ∀ x ∈ xs, P m x
+
+structure Progress (count score : α → Nat) (P : Nat → α → Prop) (n : Nat) (x y : α) : Prop where
+  more : count x ≤ count y
+  strict : x = y ∨ score x < score y
+  valid : P n y
+  kept : count x = count y → ∀ d, P d x → P d y
+
+variable {count score : α → Nat} {P : Nat → α → Prop} {x y z : α}
+
+theorem Progress.same (h : P n x) : Progress count score P n x x :=
+  ⟨Nat.le_refl _, .inl rfl, h, fun _ _ hx => hx⟩
+
+theorem Progress.trans (h : Progress count score P n x y) (g : Progress count score P n y z) :
+    Progress count score P n x z := by
+  have a := h.more
+  have b := g.more
+  refine ⟨Nat.le_trans a b, ?_, g.valid, fun he d hx => g.kept (by omega) d (h.kept (by omega) d hx)⟩
+  rcases h.strict with rfl | h'
+  · exact g.strict
+  rcases g.strict with rfl | g'
+  · exact .inr h'
+  · exact .inr (Nat.lt_trans h' g')
+
+theorem Progress.fold {xs : List β} {f : α → β → α} (init : P n x)
+    (step : ∀ u, P n u → ∀ v ∈ xs, Progress count score P n u (f u v)) :
+    Progress count score P n x (xs.foldl f x) :=
+  Joins.fold_inv (Progress count score P n x) (.same init) fun u hu v hv =>
+    hu.trans (step u hu.valid v hv)
+
+theorem Progress.map (f : α → α) (xs : List α)
+    (step : ∀ u ∈ xs, Progress count score P n u (f u)) :
+    Progress (total count) (total score) (Every P) n xs (xs.map f) := by
+  induction xs with
+  | nil => exact .same (by simp [Every])
+  | cons u us ih =>
+    have a := step u List.mem_cons_self
+    have b := ih (fun v hv => step v (List.mem_cons_of_mem _ hv))
+    rw [List.map_cons]
+    have hc := a.more
+    have ht := b.more
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · simpa only [total, List.map_cons, List.sum_cons] using Nat.add_le_add hc ht
+    · rcases a.strict with eq | lt <;> rcases b.strict with eq' | lt'
+      · exact .inl (congrArg₂ List.cons eq eq')
+      · right
+        simp only [total, List.map_cons, List.sum_cons] at *
+        rw [← eq]
+        omega
+      · right
+        simp only [total, List.map_cons, List.sum_cons] at *
+        rw [← eq']
+        omega
+      · right
+        simpa only [total, List.map_cons, List.sum_cons] using Nat.add_lt_add lt lt'
+    · intro v hv
+      rcases List.mem_cons.mp hv with rfl | h
+      · exact a.valid
+      · exact b.valid v h
+    · intro he d hd v hv
+      simp only [total, List.map_cons, List.sum_cons] at he
+      unfold total at ht
+      rcases List.mem_cons.mp hv with rfl | h
+      · exact a.kept (by omega) d (hd _ List.mem_cons_self)
+      · exact b.kept (by unfold total; omega) d (fun w hw => hd w (List.mem_cons_of_mem _ hw)) v h
+
+/-- Appending a new name always increases the score. If it has no
+locations, its length bound is vacuous. -/
+theorem Progress.append {xs ys : List α}
+    (h : Progress (total count) (total score) (Every P) n xs ys) (zs : List α)
+    (hz : ∀ v ∈ zs, P n v ∧ 0 < score v ∧ (count v = 0 → ∀ d, P d v)) :
+    Progress (total count) (total score) (Every P) n xs (ys ++ zs) := by
+  apply h.trans
+  refine ⟨by simp [total, List.sum_append], ?_, ?_, ?_⟩
+  · cases zs with
+    | nil => exact .inl (by simp)
+    | cons u us =>
+      have hp := (hz u List.mem_cons_self).2.1
+      right
+      simp only [total, List.map_append, List.sum_append, List.map_cons, List.sum_cons]
+      omega
+  · intro v hv
+    exact (List.mem_append.mp hv).elim (h.valid v) (fun hm => (hz v hm).1)
+  · intro he d hd v hv
+    rcases List.mem_append.mp hv with hm | hm
+    · exact hd v hm
+    apply (hz v hm).2.2 _ d
+    obtain ⟨as, bs, rfl⟩ := List.append_of_mem hm
+    simp only [total, List.map_append, List.sum_append, List.map_cons, List.sum_cons] at he
+    omega
+
+/-! ### The positions of one holder -/
+
+def locScore (k : Nat) : Loc Ty → Nat
+  | .path _ => 1
+  | .cover p _ _ => k + 2 - p.steps.length
+
+def Canonical (t : Nat × String) : Loc Ty → Prop
+  | .path _ => True
+  | .cover _ id ss => id = t ∧ ss = []
+
+structure Slots (b : Body Ty) (t : Nat × String) (m : Nat) (ls : List (Loc Ty)) : Prop where
+  distinct : (ls.map Loc.root).Nodup
+  bounds : Within b m ls
+  form : ∀ l ∈ ls, Canonical t l
+
+variable {b : Body Ty} {t : Nat × String} {ls : List (Loc Ty)} {l : Loc Ty}
+
+theorem Slots.empty : Slots b t m [] := ⟨by simp, by simp [Within], by simp⟩
+
+theorem Slots.push (h : Slots b t m ls) (hl : Bounded b m l) (hc : Canonical t l)
+    (fresh : ∀ z ∈ ls, z.root ≠ l.root) : Slots b t m (ls ++ [l]) := by
+  refine ⟨?_, ?_, ?_⟩
+  · rw [List.map_append, List.map_singleton]
+    apply List.nodup_append.mpr
+    refine ⟨h.distinct, by simp, ?_⟩
+    intro i hi j hj
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hi
+    rw [List.mem_singleton.mp hj]
+    exact fresh z hz
+  · intro z hz
+    rcases List.mem_append.mp hz with hz | hz
+    · exact h.bounds z hz
+    · rwa [List.mem_singleton.mp hz]
+  · intro z hz
+    rcases List.mem_append.mp hz with hz | hz
+    · exact h.form z hz
+    · rwa [List.mem_singleton.mp hz]
+
+theorem Slots.filter (h : Slots b t m ls) (p : Loc Ty → Bool) : Slots b t m (ls.filter p) :=
+  ⟨h.distinct.sublist (List.filter_sublist.map _),
+    fun z hz => h.bounds z (List.mem_filter.mp hz).1,
+    fun z hz => h.form z (List.mem_filter.mp hz).1⟩
+
+/-- Splitting by a root preserves every additive count, independently of
+the position of that root in the list. -/
+theorem split_root (r : SRoot) (f : Loc Ty → Nat) (ls : List (Loc Ty)) :
+    total f ls = total f (ls.filter (·.root != r)) + total f (ls.filter (·.root == r)) := by
+  induction ls with
+  | nil => rfl
+  | cons x xs ih =>
+    by_cases he : x.root = r <;>
+      simp [total, he] at ih ⊢ <;> omega
+
+theorem split_length (r : SRoot) (ls : List (Loc Ty)) :
+    ls.length = (ls.filter (·.root != r)).length + (ls.filter (·.root == r)).length := by
+  induction ls with
+  | nil => rfl
+  | cons x xs ih => by_cases he : x.root = r <;> simp [he] <;> omega
+
+theorem Slots.single (h : Slots b t m ls) (r : SRoot) :
+    (ls.filter (·.root == r)).length ≤ 1 := by
+  have sub : ((ls.filter (·.root == r)).map Loc.root) ⊆ [r] := by
+    intro u hu
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hu
+    exact List.mem_singleton.mpr (by simpa using (List.mem_filter.mp hz).2)
+  simpa using (h.filter (·.root == r)).distinct.length_le_of_subset sub
+
+variable [DecidableEq Ty]
+
+/-- The replacement cover has a shorter prefix or replaces an exact
+path. At equal length a prefix is the original sequence, so a canonical
+cover would have triggered the unchanged-list branch. -/
+theorem replace_score (hk : n ≤ k) {p : RPlace Ty} {z : Loc Ty}
+    (valid : Bounded b n z) (canon : Canonical t z) (root : z.root = p.root)
+    (pre : p.steps <+: z.known.steps) (ne : z ≠ .cover p t []) :
+    locScore k z < locScore k (.cover p t []) := by
+  have h := valid.2
+  have le := pre.length_le
+  cases z with
+  | path q => simp only [locScore]; omega
+  | cover q id ss =>
+    obtain ⟨rfl, rfl⟩ := canon
+    have diff : p.steps ≠ q.steps := by
+      intro he
+      have same : q = p := by
+        cases p; cases q
+        simp only [Loc.root] at root
+        simp_all
+      exact ne (by rw [same])
+    have lt : p.steps.length < q.steps.length := by
+      obtain ⟨s, hs⟩ := pre
+      change p.steps ++ s = q.steps at hs
+      cases s with
+      | nil => exact (diff (by simpa using hs)).elim
+      | cons a s => rw [← hs, List.length_append, List.length_cons]; omega
+    simp only [locScore]
+    omega
+
+theorem contribute_progress (hk : n ≤ k) (h : Slots b t n ls) (hl : Bounded b n l) :
+    Progress List.length (total (locScore k)) (Slots b t) n ls (contribute t ls l) := by
+  unfold contribute
+  split
+  · exact .same h
+  let same := ls.filter (·.root == l.root)
+  let rest := ls.filter (·.root != l.root)
+  let p : RPlace Ty := ⟨l.root, Joins.anchor same l.known.steps⟩
+  let cov := Loc.cover p t []
+  change Progress _ _ _ _ _ (if same.isEmpty then ls ++ [l.asOwn t] else
+    if same == [cov] then ls else rest ++ [cov])
+  split
+  · rename_i he
+    have fresh : ∀ z ∈ ls, z.root ≠ (l.asOwn t).root := by
+      intro z hz eq
+      have hr : (l.asOwn t).root = l.root := by cases l <;> rfl
+      have hm : z ∈ same := List.mem_filter.mpr ⟨hz, by simp [eq, hr]⟩
+      rw [List.isEmpty_iff.mp he] at hm
+      contradiction
+    have pos : 0 < locScore k (l.asOwn t) := by
+      have hlen := hl.2
+      cases l <;> simp only [Loc.known, Loc.asOwn, locScore] at * <;> omega
+    refine ⟨by simp, .inr ?_, h.push (by cases l <;> exact hl) (by cases l <;> simp [Canonical, Loc.asOwn])
+      fresh, by simp⟩
+    simpa [total, List.sum_append] using pos
+  split
+  · exact .same h
+  rename_i nonempty changed
+  have one : ∃ z, same = [z] := by
+    have len : same.length ≤ 1 := h.single _
+    cases same with
+    | nil => simp_all
+    | cons z zs =>
+      have e : zs = [] := List.length_eq_zero_iff.mp (by rw [List.length_cons] at len; omega)
+      exact ⟨z, by rw [e]⟩
+  obtain ⟨z, hz⟩ := one
+  have mem : z ∈ same := by simp [hz]
+  have info := List.mem_filter.mp mem
+  have hr : z.root = l.root := by simpa using info.2
+  have pre : p.steps <+: z.known.steps := (Joins.anchor_pre same l.known.steps).2 _ mem
+  have replace : ∀ d, Slots b t d ls → Slots b t d (rest ++ [cov]) := by
+    intro d hd
+    have hb := hd.bounds z info.1
+    apply (hd.filter (·.root != l.root)).push
+    · exact ⟨hr ▸ hb.1, Nat.le_trans pre.length_le hb.2⟩
+    · exact ⟨rfl, rfl⟩
+    · intro u hu
+      exact bne_iff_ne.mp (List.mem_filter.mp hu).2
+  refine ⟨?_, .inr ?_, replace n h, fun _ => replace⟩
+  · have he : ls.length = rest.length + same.length := split_length _ _
+    rw [he, hz, List.length_append]
+  · have ne : z ≠ cov := by intro e; exact changed (by simp [hz, e])
+    have lt : locScore k z < locScore k cov :=
+      replace_score hk (h.bounds _ info.1) (h.form _ info.1) hr pre ne
+    have he : total (locScore k) ls = total (locScore k) rest + total (locScore k) same :=
+      split_root _ _ _
+    rw [he, hz]
+    simpa [total, List.sum_append] using lt
 
 end Kernel.Static
