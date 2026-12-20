@@ -1190,7 +1190,7 @@ structure JoinLaunch (b : MemberSite P) (ids : List StrandId) (n after : Machine
       (z, 0) ∉ b.before.store.acts ∧ (z, 0) ∉ n.store.acts ∧
       (z, 0) ∈ b.start.store.acts ∧ (z, 0) ∈ after.store.acts ∧
       (∃ child, b.start.strand? z = some child ∧ child.id = z ∧ child.frames = [frame] ∧
-        child.starter = b.starter.id ∧ child.member = true ∧
+        child.starter = b.starter.id ∧ child.member = true ∧ child.pending = [] ∧
         child.redirect = (((List.range b.cells.length).zip b.cells).map fun (i, cl) =>
           (cl.cell, copyPlace (z, 0) i)) ++ b.starter.reach.redirect) ∧
       ∀ name : String, name.startsWith copyPrefix = false →

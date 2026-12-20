@@ -650,7 +650,7 @@ theorem launch : JoinLaunch site [childId] (mach outerS) soloLaunch where
       refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
         by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
         ⟨childBorn, childBorn_eq, by decide +kernel, by decide +kernel, by decide +kernel,
-          by decide +kernel, by decide +kernel⟩, ?_⟩
+          by decide +kernel, List.isEmpty_iff.mp (by decide +kernel), by decide +kernel⟩, ?_⟩
       intro name _
       exact ⟨bindings_of (by decide +kernel) name, bindings_of (by decide +kernel) name⟩
     · simp at hz
