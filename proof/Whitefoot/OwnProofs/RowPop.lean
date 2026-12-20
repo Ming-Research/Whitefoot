@@ -58,7 +58,7 @@ private theorem entry_witness
 /-- At the operation's entry the actual window is neither a strict
 ancestor of a surviving reference's selection nor an ancestor of its
 range base. Both selections use the same target map. -/
-theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
+private theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     (events : d.node.evs = pre ++ .pop p dest :: post) (boundary : d.boundary pre s prior)
     (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true)
