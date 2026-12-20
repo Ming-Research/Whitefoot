@@ -1,3 +1,17 @@
+--- a/compiler/src/driver.rs
++++ b/compiler/src/driver.rs
+@@ -11,3 +11,3 @@
+ mod diagnostic;
+-mod draft_rules;
++pub(crate) mod draft_rules;
+ mod entry_records;
+--- a/compiler/src/driver/draft_rules.rs
++++ b/compiler/src/driver/draft_rules.rs
+@@ -110,3 +110,3 @@
+ #[cfg(test)]
+-pub(super) fn record_wait_restoration_entry(
++pub(crate) fn record_wait_restoration_entry(
+     graph: &crate::ModuleGraph,
 --- a/compiler/src/semantic/kernel/invariant/boundary.rs
 +++ b/compiler/src/semantic/kernel/invariant/boundary.rs
 @@ -39,6 +39,7 @@
@@ -8,7 +22,27 @@
  fn owed_of(walk: &Walk<'_>, state: &State<'_>, ty: CheckedType, subject: &Subject) -> Vec<Owed> {
      carried(ty, state.types(), walk.context.contracts)
          .into_iter()
-@@ -165,4 +166,5 @@
+@@ -87,5 +88,8 @@
+ /// The relation `owed` asserts, its invariant lifted to its path below its
+ /// subject.
+-fn lifted(owed: &Owed) -> Result<FormedRelation<Read>, Unsupported> {
++fn lifted(owed: &Owed, role: &'static str) -> Result<FormedRelation<Read>, Unsupported> {
++    if super::probe::consumer(role) {
++        let _ = std::hint::black_box(lift(&owed.carried, &owed.subject));
++    }
+     match lift(&owed.carried, &owed.subject) {
+         Ok(Ok(formed)) => Ok(formed),
+@@ -98,3 +102,3 @@
+ fn claim(state: &mut State<'_>, owed: &Owed, binder: &Binder<'_>) -> Result<Result<Claim, Unsupported>, StateFailure> {
+-    Ok(match lifted(owed) {
++    Ok(match lifted(owed, "claim") {
+         Err(unsupported) => Err(unsupported),
+@@ -116,3 +120,3 @@
+ ) -> Result<Result<Fact, Unsupported>, StateFailure> {
+-    Ok(match lifted(owed) {
++    Ok(match lifted(owed, "fact") {
+         Err(unsupported) => Err(unsupported),
+@@ -165,4 +169,5 @@
      binder: &Binder<'_>,
  ) -> Result<(), StateFailure> {
 +    super::probe::begin_batch();
@@ -97,6 +131,11 @@
      carried
  }
 
+@@ -216,3 +236,4 @@
+ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Result<Formed<Read>, String>, OverI128> {
++    probe::lift_enter(carried.path.is_empty());
+     let formed = match &carried.invariant.formed {
+         Ok(formed) => formed,
 --- a/compiler/src/semantic/kernel/sources.rs
 +++ b/compiler/src/semantic/kernel/sources.rs
 @@ -90,7 +90,7 @@

@@ -76,7 +76,7 @@ extract)
     # absolute path, the fixture's programs by name.
     awk -F '\t' -v base="$MEASURE_CANDIDATE" 'BEGIN { OFS = "\t" }
         /^#/ || NF == 0 { next }
-        { if ($2 != "fixture") for (i = 3; i <= NF; i++) $i = base "/" $i; print }' \
+        { if ($2 == "files") for (i = 3; i <= NF; i++) if ($i !~ /^\//) $i = base "/" $i; print }' \
         "$CARRY_INPUTS" > "$MEASURE_SCRATCH/inputs.tsv"
     CARRY_INPUTS="$MEASURE_SCRATCH/inputs.tsv" perl .github/run-check.pl carry-extract cargo test --locked --offline \
         --manifest-path compiler/Cargo.toml --profile gate --lib carry_extract -- --nocapture --test-threads=1

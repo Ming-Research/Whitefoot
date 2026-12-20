@@ -49,7 +49,7 @@ fn same(duo: &Duo<Leaf, Leaf>) -> r: unit pure {
   return unit;
 }
 
-fn apart(duo: &Duo<Leaf, Mark>) -> r: unit pure {
+fn distinct_duo(duo: &Duo<Leaf, Mark>) -> r: unit pure {
   return unit;
 }
 

@@ -20,7 +20,7 @@ use std::time::Instant;
 use super::super::super::{MAIN, TYPES, with_semantics};
 use super::super::{LEAVES, NEED, RUNS};
 use super::{CHOICE, LOOK, MEND, NESTED, TWICE};
-use crate::ir::{IrAnalysisInstruction, IrInstruction, IrTerminator};
+use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof, IrTerminator};
 use crate::semantic::kernel::derive::{Outcome, Shortcuts};
 use crate::semantic::kernel::invariant::probe::{self, Arm, Graphs, quoted};
 use crate::semantic::kernel::invariant::{Subject, carried, lift};
@@ -69,27 +69,30 @@ fn check_input(kind: &str, paths: &[&str]) -> Option<String> {
             let inputs: Vec<_> = read.iter().map(|(name, bytes)| SourceInput::new(name, bytes)).collect();
             crate::check(&inputs, limits).err().map(|failure| failure.to_string())
         }
-        "module" => {
+        "module" | "verdict" => {
             let directory = Path::new(paths[0]);
             let graph = match crate::form_module_program_graph(&directory.join("modules.wfg"), limits) {
                 Ok(graph) => graph,
-                Err(_) => return Some("the module graph does not form".to_owned()),
+                Err(error) => return Some(format!("the module graph does not form {error:?}")),
             };
             let sources = match crate::discover_module_sources(directory, &graph) {
                 Ok(sources) => sources,
-                Err(_) => return Some("the module sources are not found".to_owned()),
+                Err(error) => return Some(format!("the module sources are not found {error}")),
             };
             let inputs: Vec<_> = sources
                 .iter()
                 .map(|source| SourceInput::new(&source.logical_path, &source.bytes).in_module(source.module, source.role))
                 .collect();
-            let mut refusal = crate::check_module_program(&graph, &inputs, limits).err().map(|failure| failure.to_string());
-            for entry in graph.entries() {
-                if let Err(failure) = crate::check_module_entry(&graph, &inputs, crate::ModuleEntry::Named(entry.name()), limits) {
-                    refusal.get_or_insert(failure.to_string());
-                }
-            }
-            refusal
+            let entry = crate::ModuleEntry::Named(paths[1]);
+            eprintln!("{} {} sources={} entry={}", directory.display(), kind, sources.len(), paths[1]);
+            // Each module verdict has its own instance inventory. Observe
+            // only the selected entry composition, as the wait census does.
+            let result = if kind == "verdict" {
+                crate::check_module_entry(&graph, &inputs, entry, limits)
+            } else {
+                crate::driver::draft_rules::record_wait_restoration_entry(&graph, &inputs, entry, limits, crate::RuleSet::Active)
+            };
+            result.err().map(|failure| failure.to_string())
         }
         other => panic!("unknown input kind {other}"),
     }
@@ -299,6 +302,10 @@ fn carry_extract() {
         let fields: Vec<&str> = line.split('\t').collect();
         let (name, kind, paths) = (fields[0], fields[1], &fields[2..]);
         eprintln!("checking {name} ({kind})");
+        if kind == "module" {
+            let verdict = check_input("verdict", paths);
+            eprintln!("ordinary entry verdict for {name}: {verdict:?}");
+        }
         let relations = Relations::start();
         let recording = Recording::keeping_all();
         let refusal = check_input(kind, paths);
@@ -447,8 +454,14 @@ fn carry_calibrate() {
     assert_eq!(reading, (1, 41));
     let target = Path::new(&dump).join("calibration.jsonl");
     std::fs::write(&target, "").unwrap();
+    let variants: &[bool] = match std::env::var("CARRY_VARIANT").as_deref() {
+        Ok("empty") => &[false],
+        Ok("leaf") => &[true],
+        Err(_) | Ok("both") => &[false, true],
+        other => panic!("unknown variant {other:?}"),
+    };
     for &depth in &depths {
-        for declared in [false, true] {
+        for &declared in variants {
             eprintln!("forming fork depth={depth} declared={declared}");
             let source = fork(depth, declared);
             let relations = Relations::start();
@@ -469,9 +482,19 @@ fn carry_calibrate() {
                 eprintln!("judging fork depth={depth} declared={declared} {name}");
                 let types = form.types();
                 let mut state = form.state().expect("the state forms");
-                probe::start();
+                probe::start_lifts(std::env::var_os("CARRY_DUPLICATE").is_some());
                 let (sources, work) = form.judged(&mut state, Shortcuts::On).expect("the walk forms");
+                let lifts = probe::lift_report();
                 let calls = probe::finish();
+                for call in calls.iter().filter(|call| call.root == root) {
+                    assert_eq!(call.items.len(), if declared { 1 << depth } else { 0 });
+                    for (i, (path, owner, rank)) in call.items.iter().enumerate() {
+                        let expected: Vec<_> = (0..depth).rev().flat_map(|j| [(i >> j) & 1, 0]).collect();
+                        assert_eq!(probe::ordinals(root, path, types), Some(expected));
+                        assert_eq!(*rank, Some(0));
+                        assert_eq!(types.nominals[owner.0 as usize].name, "Leaf");
+                    }
+                }
                 compare_arms(form, &calls, &sources, work);
                 let answers = carried_answers(&sources);
                 let calls_text: Vec<String> = calls.iter().map(|call| format!("[{},{},{}]", call.line, call.prefixes, call.items.len())).collect();
@@ -489,6 +512,21 @@ fn carry_calibrate() {
                 let goals: Vec<usize> = call_points.iter().map(|at| answers.iter().filter(|(point, _)| point == at).count()).collect();
                 let refuted = answers.iter().filter(|(_, answer)| answer.outcome != Outcome::Proved).count();
                 let entry = calls.first().and_then(|call| call.point).expect("entry point");
+                let entry_point = point_text(Some(entry));
+                let launches = call_points.iter().map(|&p| point_text(Some(p))).collect::<Vec<_>>().join(",");
+                // The depth-zero parameter is itself Leaf. Its two active
+                // obligations occur before the corresponding call points.
+                let mut records = Vec::new();
+                for (block, ir) in form.form.blocks.iter().enumerate() {
+                    for (index, instruction) in ir.instructions.iter().enumerate() {
+                        if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record })) = instruction {
+                            let slot = &sources.answers[*record as usize];
+                            assert!(matches!(slot, crate::semantic::kernel::sources::Slot::One(a) if a.outcome == Outcome::Proved));
+                            records.push(point_text(Point::at(block, index).ok()));
+                        }
+                    }
+                }
+                let records = records.join(",");
                 let facts = state.facts(entry).expect("entry facts").len();
                 let items = carried(root, types, &form.contracts);
                 let subject = Subject {
@@ -504,7 +542,7 @@ fn carry_calibrate() {
                 });
                 write!(
                     line,
-                    ",\"{name}\":{{\"calls\":[{}],\"items\":{},\"goals\":{goals:?},\"answers\":{},\"refuted\":{refuted},\"facts\":{facts},\"unformed\":{},\"work\":{},\"enumerate\":[{},{},{:?}],\"lift\":[{},{},{:?}],\"walk\":[{},{},{:?}]}}",
+                    ",\"{name}\":{{\"lifts\":{lifts},\"entry\":{entry_point},\"launches\":[{launches}],\"records\":[{records}],\"calls\":[{}],\"items\":{},\"goals\":{goals:?},\"answers\":{},\"refuted\":{refuted},\"facts\":{facts},\"unformed\":{},\"work\":{},\"enumerate\":[{},{},{:?}],\"lift\":[{},{},{:?}],\"walk\":[{},{},{:?}]}}",
                     calls_text.join(","),
                     items.len(),
                     answers.len(),

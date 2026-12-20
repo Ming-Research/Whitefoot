@@ -281,3 +281,44 @@ with `actions: read` can download another run's artifact by run ID:
 downloaded slice 1's `measurement` artifact and printed the same CSV and
 digest as above. No run has yet published and downloaded this pilot's
 details file.
+
+## Supplementary observations
+
+The [supplementary convention](../../investigations/carried-invariants/README.md#supplementary-accounting)
+defines the new units. In the synthetic tables a leading `+` identifies
+a previously uncounted operation. Summing the other components must
+reproduce every historical refusal total in [first-graphs.txt](first-graphs.txt).
+For the empty comparison, consumption excludes reverse adjacency and
+supplementary setup. The arm's decision includes both. In a ratio row
+each position compares one depth with its successor. A dash marks
+missing evidence. The tool tests the inequalities on integers.
+
+[sweep.sh](sweep.sh) runs the new lift controls and the deeper rows in
+the same scratch build. In each calibration object `lifts.sites` lists
+consumer, [block, instruction], direct count and nonempty count in order
+of first invocation. The `records` points identify the direct obligations
+and `launches` the calls. The isolated `lift` sample still measures
+allocations. [first-sweep.jsonl](first-sweep.jsonl) has no actual lift
+observations and must fail the current completeness check. With
+`CARRY_DUPLICATE` set, the first claim is lifted twice in the original
+observation interval. The second walk for the allocation sample runs
+with recording off. The duplicate must change just the first claim's
+count and the corresponding total.
+
+[boundaries.sh](boundaries.sh) runs [transitions.py](transitions.py)
+with the compiler and graph tool. Each digit of a case names one leaf
+type in field order, so `0001` and `0100` have the same multiplicities.
+The latter also reverses declaration order. The suffix `extra` adds an
+unreachable type. The minimal programs have a single reference boundary
+besides the entry point. The whole and split variants also have a caller
+that preserves all fields and one that changes the last value to 31.
+The comparison checks field identities in the extracted type graphs,
+ordered results and the refutation at the last field. Its negative
+control redirects the first field to the second in a copy of the dump.
+
+[downstream.sh](downstream.sh) takes a checkout at the repository pin,
+prints the module graph digest and a digest of the sorted source
+checksums, and checks the named entry. The probe records the entry
+composition separately from the ordinary verdict. Each module verdict
+has a separate instance inventory. Combining its local identifiers with
+the composition's would conflate different types.

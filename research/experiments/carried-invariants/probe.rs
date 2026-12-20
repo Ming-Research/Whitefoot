@@ -55,6 +55,16 @@ struct Probe {
     lists: HashMap<CheckedType, Vec<Carried>>,
     judgments: Vec<(Point, Goal, Judged)>,
     hits: usize,
+    lifts: Option<Lifts>,
+}
+
+#[derive(Default)]
+struct Lifts {
+    consumer: Option<&'static str>,
+    duplicate_claim: bool,
+    total: usize,
+    // In order of first invocation, keyed by consumer and instruction.
+    sites: Vec<(&'static str, Point, usize, usize)>,
 }
 
 thread_local! {
@@ -69,6 +79,59 @@ pub(crate) fn start() {
 pub(crate) fn start_arm(arm: Arm) {
     let fresh = Probe { arm, ..Probe::default() };
     PROBE.with(|probe| assert!(probe.replace(Some(fresh)).is_none(), "the probe was already started"));
+}
+
+/// Opt in for the original calibration walk only. The duplicate control
+/// discards the result of one additional call at the first claim.
+pub(crate) fn start_lifts(duplicate_claim: bool) {
+    start();
+    PROBE.with(|slot| {
+        slot.borrow_mut().as_mut().unwrap().lifts = Some(Lifts { duplicate_claim, ..Lifts::default() });
+    });
+}
+
+pub(crate) fn consumer(role: &'static str) -> bool {
+    PROBE.with(|slot| {
+        let mut probe = slot.borrow_mut();
+        let Some(lifts) = probe.as_mut().and_then(|p| p.lifts.as_mut()) else {
+            return false;
+        };
+        lifts.consumer = Some(role);
+        role == "claim" && std::mem::take(&mut lifts.duplicate_claim)
+    })
+}
+
+/// Executed at lift entry, before inspecting the formation result.
+pub(crate) fn lift_enter(direct: bool) {
+    PROBE.with(|slot| {
+        let mut probe = slot.borrow_mut();
+        let Some(Probe { point, lifts: Some(lifts), .. }) = probe.as_mut() else {
+            return;
+        };
+        let at = point.expect("lift outside the walk");
+        let role = lifts.consumer.expect("untagged lift");
+        lifts.total += 1;
+        let index = lifts.sites.iter().position(|s| (s.0, s.1) == (role, at)).unwrap_or_else(|| {
+            lifts.sites.push((role, at, 0, 0));
+            lifts.sites.len() - 1
+        });
+        if direct {
+            lifts.sites[index].2 += 1;
+        } else {
+            lifts.sites[index].3 += 1;
+        }
+    });
+}
+
+pub(crate) fn lift_report() -> String {
+    PROBE.with(|slot| {
+        let probe = slot.borrow();
+        let lifts = probe.as_ref().unwrap().lifts.as_ref().expect("lift counting started");
+        let sites: Vec<_> = lifts.sites.iter().map(|(role, at, direct, nonempty)| {
+            format!(r#"["{role}",[{},{}],{direct},{nonempty}]"#, at.block.index(), at.index)
+        }).collect();
+        format!(r#"{{"total":{},"sites":[{}]}}"#, lifts.total, sites.join(","))
+    })
 }
 
 /// Stops keeping and gives what was kept.

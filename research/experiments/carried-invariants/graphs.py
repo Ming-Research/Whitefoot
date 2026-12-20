@@ -16,8 +16,9 @@ Each subcommand prints its rows and exits nonzero when a check fails.
   lean-compare LOG [F...]
                         the model's items, as Lean printed them, against
                         the tool's
-  calibration F DEPTHS  the calibration sweep's criteria, for exactly the
-                        comma-separated depths requested
+  calibration F DEPTHS [both|empty|leaf]
+                        check exactly the requested rows and growth rates
+  duplicate F EXTRA     compare depth 1 with a discarded extra invocation
 
 A graph is a list of types. A type has an id, whether it is nominal, its
 owned-part steps in order, each (place, kind, target) with kind one of
@@ -85,10 +86,13 @@ class Graph:
     def __getitem__(self, id):
         return self.types[id]
 
-    def reachable(self, root):
+    def reachable(self, root, counters=None):
         seen, stack = {root}, [root]
         while stack:
-            for _, _, v in self.types[stack.pop()].steps:
+            steps = self.types[stack.pop()].steps
+            if counters is not None:
+                counters["+reach"] += 1 + len(steps)
+            for _, _, v in steps:
                 if v not in seen:
                     seen.add(v)
                     stack.append(v)
@@ -101,7 +105,7 @@ class Graph:
         pairs = sum(len(self.types[u].declares) for u in nodes if self.types[u].nominal)
         return len(nodes), edges, pairs
 
-    def acyclic(self, root):
+    def acyclic(self, root, counters):
         state, order = {}, []
 
         def visit(u):
@@ -111,7 +115,9 @@ class Graph:
                 node, children = stack[-1]
                 advanced = False
                 for _, _, v in children:
+                    counters["+acyclic_edges"] += 1
                     if state.get(v) == 1:
+                        counters["+unfinished"] += len(stack)
                         return False
                     if v not in state:
                         state[v] = 1
@@ -205,8 +211,10 @@ def needs(g, nodes, counters):
     buckets = [collections.deque() for _ in range(LIMIT + 1)]
     best = {}
     for v in nodes:
+        counters["+seed"] += 1
         t = g[v]
         if t.nominal and t.declares:
+            counters["+seed_decl"] += len(t.declares)
             cost = min(t.declares)
             if cost <= LIMIT:
                 best[v] = cost
@@ -227,7 +235,7 @@ def needs(g, nodes, counters):
 
 
 def walk_pruned(g, root, counters):
-    nodes = g.reachable(root)
+    nodes = g.reachable(root, counters)
     req = needs(g, nodes, counters)
     items = []
     counters["probes"] += 1
@@ -258,18 +266,22 @@ def walk_pruned(g, root, counters):
 
 # -------------------------------------------------- shared suffixes, links
 
-def nominal_reach(g, nodes):
+def nominal_reach(g, nodes, counters):
     """The nominal types each node reaches by one or more steps."""
     reach = {}
     for u in nodes:
+        counters["+nominal_scan"] += 1 + len(g[u].steps)
         seen, stack = set(), [v for _, _, v in g[u].steps]
         while stack:
             v = stack.pop()
             if v in seen:
                 continue
             seen.add(v)
+            counters["+nominal_scan"] += 1 + len(g[v].steps)
             stack.extend(w for _, _, w in g[v].steps)
         reach[u] = frozenset(v for v in seen if g[v].nominal)
+        # Stored nominals already contribute to setup.
+        counters["+filtered"] += len(seen) - len(reach[u])
     return reach
 
 
@@ -277,12 +289,12 @@ def walk_shared(g, root, counters):
     """Suffix states keyed by node, subscripts and the prefix's nominals
     that the node can still reach, shared between prefixes; the ordered
     list is read back through parent links, one link per prefix."""
-    nodes = g.reachable(root)
+    nodes = g.reachable(root, counters)
     req = needs(g, nodes, counters)
     if req.get(root, LIMIT + 1) > LIMIT:
         counters["probes"] += 1
         return [], 0
-    reach = nominal_reach(g, nodes)
+    reach = nominal_reach(g, nodes, counters)
     counters["setup"] += sum(len(r) for r in reach.values())
     states = {}
     table = []  # state id -> (node, subs, own items, [(place, child state)])
@@ -297,6 +309,7 @@ def walk_shared(g, root, counters):
         table.append(None)
         counters["states"] += 1
         t = g[u]
+        counters["+suffix_decl"] += len(t.declares)
         own = [rank for rank, b in enumerate(t.declares) if t.nominal and b + subs <= LIMIT]
         children = []
         for k, kind, v in t.steps:
@@ -314,6 +327,7 @@ def walk_shared(g, root, counters):
     @functools.lru_cache(maxsize=None)
     def count(sid):
         u, subs, own, children = table[sid]
+        counters["+suffix_count"] += 1 + len(children)
         return len(own) + sum(count(child) for _, child in children)
 
     total = count(top) - len(table[top][2])
@@ -351,6 +365,7 @@ def reach_pairs(g, root, counters):
     the root left out; a shortest walk repeats no type, so it is a path."""
     best = {}
     queue = collections.deque()
+    counters["+pair_start"] += 1
     for _, kind, v in g[root].steps:
         counters["setup"] += 1
         s = int(kind == "index")
@@ -372,12 +387,23 @@ def reach_pairs(g, root, counters):
                 (queue.append if kind == "index" else queue.appendleft)(v)
     pairs = set()
     for u, s in best.items():
+        counters["+collect"] += 1
         t = g[u]
         if t.nominal:
             for rank, own in enumerate(t.declares):
+                counters["+pair_decl"] += 1
                 if own + s <= LIMIT:
                     pairs.add((u, rank))
     return pairs
+
+
+def fits(t, capacity, counters):
+    if t.nominal:
+        for own in t.declares:
+            counters["+fit_decl"] += 1
+            if own <= capacity:
+                return True
+    return False
 
 
 def distances(g, nodes, counters):
@@ -394,7 +420,8 @@ def distances(g, nodes, counters):
     for v in nodes:
         t = g[v]
         for c in range(LIMIT + 1):
-            if t.nominal and any(own <= c for own in t.declares):
+            counters["+init"] += 1
+            if fits(t, c, counters):
                 dist[(v, c)] = 0
                 queue.append((v, c))
     while queue:
@@ -409,6 +436,7 @@ def distances(g, nodes, counters):
     # More bound variables left never lengthen a completion.
     for v in nodes:
         for c in range(1, LIMIT + 1):
+            counters["+adjust"] += 1
             if (v, c - 1) in dist and dist.get((v, c), math.inf) > dist[(v, c - 1)]:
                 dist[(v, c)] = dist[(v, c - 1)]
     return dist
@@ -426,7 +454,7 @@ def completion(g, v, c, blocked, counters):
         for u, left in level:
             counters["distances"] += 1
             t = g[u]
-            if t.nominal and any(own <= left for own in t.declares):
+            if fits(t, left, counters):
                 return length
             for _, kind, w in t.steps:
                 counters["distances"] += 1
@@ -467,7 +495,7 @@ def bounded_queue(g, root, candidate, K, counters, acyclic=None):
     """Ordered enumeration by attainable length, then the steps: refuses at
     the first excess, giving the canonical witness, or admits with the
     complete list in walk order."""
-    nodes = g.reachable(root)
+    nodes = g.reachable(root, counters)
     dist = distances(g, nodes, counters)
     counters["probes"] += 1
     if dist.get((root, LIMIT), math.inf) == math.inf:
@@ -475,7 +503,7 @@ def bounded_queue(g, root, candidate, K, counters, acyclic=None):
     pairs = reach_pairs(g, root, counters)
     Dr = len(pairs)
     if acyclic is None:
-        acyclic, order = g.acyclic(root)
+        acyclic, order = g.acyclic(root, counters)
         counters["setup"] += len(order)
     stop = over(candidate, K, Dr)
     heap = []
@@ -538,12 +566,12 @@ def bounded_stack(g, root, candidate, K, counters):
     can give another witness than the ordered one, and sorts a complete
     admitted list into walk order before any consumer reads it. A prefix is
     one parent link; a path is read back only for an item."""
-    nodes = g.reachable(root)
+    nodes = g.reachable(root, counters)
     req = needs(g, nodes, counters)
     counters["probes"] += 1
     if req.get(root, LIMIT + 1) > LIMIT:
         return "admit", [], 0
-    acyclic, order = g.acyclic(root)
+    acyclic, order = g.acyclic(root, counters)
     counters["setup"] += len(order)
     pairs = reach_pairs(g, root, counters)
     Dr = len(pairs)
@@ -605,11 +633,15 @@ def saturated(g, root, candidate, K, counters):
     """On an acyclic graph, counts at each (node, subscripts) saturated at
     the limit plus one, adding a target once per edge, decide excess
     without forming a path; B counts one terminal pair at a time."""
-    acyclic, order = g.acyclic(root)
+    acyclic, order = g.acyclic(root, counters)
     counters["setup"] += len(order)
     if not acyclic:
         return None
-    pairs = sorted(reach_pairs(g, root, counters))
+    def compare_pairs(a, b):
+        counters["+pair_comparisons"] += 1
+        return (a > b) - (a < b)
+
+    pairs = sorted(reach_pairs(g, root, counters), key=functools.cmp_to_key(compare_pairs))
     Dr = len(pairs)
 
     def total_for(limit, wanted):
@@ -619,6 +651,7 @@ def saturated(g, root, candidate, K, counters):
                 t = g[u]
                 n = 0
                 if t.nominal:
+                    counters["+count_decl"] += len(t.declares)
                     n += sum(1 for rank, own in enumerate(t.declares)
                              if own + subs <= LIMIT and wanted(u, rank))
                 for _, kind, v in t.steps:
@@ -629,6 +662,7 @@ def saturated(g, root, candidate, K, counters):
                 memo[(u, subs)] = min(limit, n)
                 counters["states"] += 1
         n = 0
+        counters["+nonempty"] += 1 + len(g[root].steps)
         for _, kind, v in g[root].steps:
             s2 = int(kind == "index")
             if s2 <= LIMIT:
@@ -960,7 +994,7 @@ def judge_candidates(g, root, items, label):
     sides of each candidate's threshold."""
     Dr_walk = len(multiplicities(items))
     pairs = reach_pairs(g, root, collections.Counter())
-    check(len(pairs) == Dr_walk, f"{label}: Dᵣ by reachability {len(pairs)} != {Dr_walk} from the list")
+    check(pairs == set(multiplicities(items)), f"{label}: reachable pairs disagree with {Dr_walk} pairs from the list")
     t = thresholds(items, len(pairs))
     rows = []
     for candidate in "ABC":
@@ -981,11 +1015,16 @@ def judge_candidates(g, root, items, label):
                     verdict, Dr = got
                     out = None
                 check(verdict == expected, f"{label}: {arm} {candidate} K={K} gives {verdict}, threshold {K0}")
+                check(Dr == Dr_walk, f"{label}: {arm} Dᵣ {Dr} != {Dr_walk}")
                 if out is not None:
                     check_prefix_bound(g, root, out, c, f"{label}: {arm} {candidate} K={K}")
                     if verdict == "admit":
                         check(out == items, f"{label}: {arm} {candidate} K={K} changed the admitted list")
                 if verdict == "refuse" and out is not None:
+                    limit = K + 1 if candidate == "A" else K * Dr + 1
+                    check(len(nonempty(out)) <= limit, f"{label}: {arm} exceeded witness bound {limit}")
+                    check(not valid_witness(g, root, candidate, K, Dr, out[:-1], items),
+                          f"{label}: {arm} continued after first excess")
                     check(valid_witness(g, root, candidate, K, Dr, out, items),
                           f"{label}: {arm} {candidate} K={K} witness is not an excess")
                     if arm == "queue":
@@ -994,16 +1033,32 @@ def judge_candidates(g, root, items, label):
     return t, rows
 
 
-def growth(values):
-    out = []
-    for a, b in zip(values, values[1:]):
-        if a == 0 and b == 0:
-            out.append(1.0)
-        elif a == 0:
-            out.append(math.inf)
-        else:
-            out.append(b / a)
-    return out
+def adjacent(a, b, numerator):
+    """Compare before rounding. Missing observations never bridge a gap."""
+    if a is None or b is None:
+        return None
+    return 5 * b <= numerator * a
+
+
+def series(label, by_depth, start, end, numerator):
+    bad, missing, ratios = [], [], []
+    for n in range(start, end):
+        a, b = by_depth.get(n), by_depth.get(n + 1)
+        ok = adjacent(a, b, numerator)
+        if ok is None:
+            missing.append(n)
+            ratios.append("-")
+            continue
+        if not ok:
+            bad.append(n)
+        ratio = b / a if a else (1.0 if b == 0 else math.inf)
+        ratios.append(f"{ratio:.4f}")
+    maximum = max((float(r) for r in ratios if r != "-"), default=None)
+    print(f"ratios {label} from={start} " + " ".join(ratios)
+          + f" max={maximum} offending_from={bad} unmeasured_from={missing}")
+    if bad or not missing:
+        return criterion(not bad, label)
+    return None
 
 
 def synthetic(deep):
@@ -1058,89 +1113,133 @@ def transitions():
     check(seen["3+unreached"] == seen["3"], "an unreachable pair changes no verdict")
 
 
-def criteria(deep):
-    """The investigation's falsifiers on the fork: pruning arms' counters on
-    the empty variant, and bounded refusal work at fixed K."""
-    print("## empty variant: pruning arms' counters by depth")
-    depths = list(range(0, 13))
-    readings = []
-    for n in depths:
-        g, root = fork(n, declared=False)
-        reading = {}
-        for arm in ("prune", "shared", "queue", "stack", "saturated"):
+def original(c):
+    return sum(v for key, v in c.items() if not key.startswith("+"))
+
+
+def require_fork_charges(c, arm, n, declared):
+    """Closed forms for the actual passes on this one graph family."""
+    v, e = 2 * n + 2, 3 * n + 1
+    expected = {}
+    if arm != "saturated":
+        expected.update({"construction": v + e, "+reach": v + e})
+        if arm == "queue":
+            expected.update({"+init": 3 * v, "+adjust": 2 * v})
+            if declared:
+                expected["+fit_decl"] = 3
+        else:
+            expected["+seed"] = v
+            if declared:
+                expected["+seed_decl"] = 1
+    if arm == "saturated" or declared and arm in ("stack", "queue"):
+        expected.update({"+acyclic_edges": e, "+pair_start": 1, "+collect": v - 1})
+        if declared:
+            expected["+pair_decl"] = 1
+        if arm == "saturated":
+            expected["+nonempty"] = 1 + (2 if n else 1)
+            if declared:
+                expected["+count_decl"] = 3
+    for key, value in expected.items():
+        check(c.get(key) == value, f"{arm} depth {n}: {key} expected {value}, got {c.get(key)}")
+
+
+def empty_criteria():
+    print("## empty variant by depth 0..12, + marks supplementary setup")
+    for arm in ("prune", "shared", "queue", "stack", "saturated", "walk"):
+        rows = []
+        for n in range(13):
+            g, root = fork(n, declared=False)
             c = collections.Counter()
-            if arm == "prune":
-                walk_pruned(g, root, c)
+            if arm == "walk":
+                check(not walk(g, root, counters=c), "empty walk emitted items")
+                check(c["prefixes"] == 5 * 2 ** n - 3, f"walk depth {n} empty prefixes")
+            elif arm == "prune":
+                check(not walk_pruned(g, root, c), "empty pruned walk emitted items")
             elif arm == "shared":
-                walk_shared(g, root, c)
-            elif arm == "queue":
-                bounded_queue(g, root, "A", 2, c)
-            elif arm == "stack":
-                bounded_stack(g, root, "A", 2, c)
+                check(walk_shared(g, root, c) == ([], 0), "empty suffix walk emitted items")
+            elif arm == "saturated":
+                check(saturated(g, root, "A", 2, c) == ("admit", 0), "empty saturation")
             else:
-                saturated(g, root, "A", 2, c)
-            for key, value in c.items():
-                reading[(arm, key)] = value
-            reading[(arm, "total without construction")] = sum(v for k, v in c.items() if k != "construction")
-        c = collections.Counter()
-        walk(g, root, counters=c)
-        reading[("walk", "prefixes")] = c["prefixes"]
-        readings.append(reading)
-    keys = sorted(set().union(*readings))
-    print("arm\tcounter\t" + "\t".join(map(str, depths)) + "\tmax growth\tjudged")
-    for arm, key in keys:
-        values = [reading.get((arm, key), 0) for reading in readings]
-        rates = growth(values)
-        worst = max(rates) if rates else 1.0
-        # The walk's own prefixes are the baseline; the graph's construction,
-        # shared by every root of a program, is reported apart.
-        judged = arm in ("prune", "shared", "queue", "stack") and key != "construction"
-        print(f"{arm}\t{key}\t" + "\t".join(map(str, values)) + f"\t{worst:.3f}\t{judged}")
-        if judged:
-            criterion(worst <= 1.2, f"empty variant: {arm} {key} grows at most {worst:.3f} times in one level")
-    check([r[("walk", "prefixes")] for r in readings] == [5 * 2 ** n - 3 for n in depths], "the walk's empty prefixes are 5·2^n−3")
-    print(f"## refusal at fixed K on the fork with a leaf declaration, depths 1..{deep}")
-    print("candidate\tK\tarm\t" + "\t".join(str(n) for n in range(1, deep + 1)) + "\tmax growth from 4")
-    breakdown = {}
-    for candidate in "ABC":
-        for K in (1, 2, 4):
-            for arm in ("queue", "stack", "saturated"):
-                works = []
-                for n in range(1, deep + 1):
-                    g, root = fork(n, declared=True)
-                    c = collections.Counter()
-                    if arm == "saturated":
-                        verdict, Dr = saturated(g, root, candidate, K, c)
-                        out = None
-                    else:
-                        run = bounded_queue if arm == "queue" else bounded_stack
-                        verdict, out, Dr = run(g, root, candidate, K, c)
-                    if candidate == "A" and K == 2 and n in (4, 5, 8, 16):
-                        breakdown[(arm, n)] = dict(c)
-                    # One declaring pair, reached 2^n times: every candidate
-                    # refuses exactly where 2^n exceeds K.
-                    M = 2 ** n
-                    limit = K + 1 if candidate == "A" else K * Dr + 1
-                    expected = "refuse" if M > K else "admit"
-                    check(verdict == expected, f"fork {n}: {arm} {candidate} K={K} gives {verdict}")
-                    if verdict == "refuse" and out is not None:
-                        # All of this fork's paths have the same length.
-                        # Their field choices are the bits of their ordinal,
-                        # each followed by the one step down through the box.
-                        witness = [(tuple(step for bit in reversed(range(n))
-                                          for step in ((i >> bit) & 1, 0)), 1, 0)
-                                   for i in range(K + 1)]
-                        check(Dr == 1 and out == witness and len(out) <= limit,
-                              f"fork {n}: {arm} {candidate} K={K} invalid excess witness {out}")
-                        check_prefix_bound(g, root, out, c, f"fork {n}: {arm} {candidate} K={K}")
-                    works.append(sum(c.values()))
-                rates = growth(works[3:])  # from depth 4 to 5 on
-                worst = max(rates) if rates else 1.0
-                print(f"{candidate}\t{K}\t{arm}\t" + "\t".join(map(str, works)) + f"\t{worst:.3f}")
-                criterion(worst <= 1.2, f"refusal work of {arm} {candidate} K={K} grows at most {worst:.3f} times in one level from depth 4")
-    print("arm\tdepth\tcounters of A at K = 2")
-    for (arm, n), c in sorted(breakdown.items()):
-        print(f"{arm}\t{n}\t{c}")
+                run = bounded_queue if arm == "queue" else bounded_stack
+                check(run(g, root, "A", 2, c) == ("admit", [], 0), f"empty {arm}")
+            if arm != "walk":
+                require_fork_charges(c, arm, n, False)
+            if arm not in ("walk", "saturated"):
+                check(c.get("probes") == 1, f"{arm} depth {n}: missing root probe")
+                old = original(c)
+                c["supplement"] = sum(c.values()) - old
+                c["consumption"] = old - c["construction"]
+                c["historical"] = old
+                c["inclusive"] = old + c["supplement"]
+            rows.append(c)
+        outcomes = []
+        for key in sorted(set().union(*rows)):
+            values = {n: row[key] for n, row in enumerate(rows)}
+            print(f"empty\t{arm}\t{key}\t" + "\t".join(map(str, values.values())))
+            if arm not in ("walk", "saturated"):
+                outcomes.append(series(f"empty {arm} {key}", values, 0, 12, 6))
+        if outcomes:
+            criterion(all(outcomes), f"empty {arm} all counters")
+
+
+def first_refusals():
+    rows = {}
+    with open(os.path.join(os.path.dirname(__file__), "first-graphs.txt")) as saved:
+        for line in saved:
+            if line.startswith(("A\t", "B\t", "C\t")):
+                candidate, k, arm, *values, _ = line.split("\t")
+                rows[candidate, int(k), arm] = list(map(int, values))
+    check(len(rows) == 27, "missing historical series")
+    return rows
+
+
+def criteria(deep):
+    empty_criteria()
+    saved = first_refusals()
+    failed = collections.Counter()
+    print("## refusal work by depth, component columns with + are additional charges")
+    for (candidate, k, arm), first in sorted(saved.items()):
+        label = f"{candidate} K={k} {arm}"
+        rows = []
+        for n in range(1, deep + 1):
+            g, root = fork(n)
+            c = collections.Counter()
+            if arm == "saturated":
+                verdict, dr = saturated(g, root, candidate, k, c)
+                out = None
+            else:
+                run = bounded_queue if arm == "queue" else bounded_stack
+                verdict, out, dr = run(g, root, candidate, k, c)
+            require_fork_charges(c, arm, n, True)
+            expected = "refuse" if 2 ** n > k else "admit"
+            check(dr == 1 and verdict == expected, f"fork {n}: {label} gives {verdict} Dᵣ={dr}")
+            if out is not None:
+                # The first paths have the binary digits of their ordinals
+                # as field choices, each followed by the one Box step.
+                witness = [(tuple(step for bit in reversed(range(n))
+                                  for step in ((i >> bit) & 1, 0)), 1, 0)
+                           for i in range(min(2 ** n, k + 1))]
+                check(out == witness, f"fork {n}: {label} invalid prefix {out}")
+                check_prefix_bound(g, root, out, c, f"fork {n}: {label}")
+            if n <= 16:
+                check(original(c) == first[n - 1], f"{label} depth {n} historical counters changed")
+            rows.append(c)
+        old = {n: original(c) for n, c in enumerate(rows, 1)}
+        full = {n: sum(c.values()) for n, c in enumerate(rows, 1)}
+        keys = sorted(set().union(*rows))
+        print(f"components {label}\tdepth\told\tfull\t" + "\t".join(keys))
+        for n, c in enumerate(rows, 1):
+            print(f"{candidate}\t{k}\t{arm}\t{n}\t{old[n]}\t{full[n]}\t" + "\t".join(str(c[key]) for key in keys))
+        if deep >= 5:
+            before = series(label + " original", old, 4, deep, 6)
+            after = series(label + " inclusive", full, 4, deep, 6)
+            failed["original"] += not before
+            failed["inclusive"] += not after
+            if before != after:
+                print(f"CHANGED {label} original={before} inclusive={after}")
+    if deep == 16:
+        check(failed["original"] == 21, f"historical verdicts changed: {failed}")
+        print(f"refusal failures out of 27: {dict(failed)}")
 
 
 # ---------------------------------------------------------------- dumps
@@ -1361,7 +1460,7 @@ def dumps(paths, source):
         label = meta["name"] if meta else os.path.basename(path)
         if meta:
             print(f"{label} extraction: refusal={str(meta['refusal'])[:400]} failures={meta['failures']}")
-            check(bool(forms) or meta["refusal"] is not None, f"{label}: no recorded forms")
+            check(bool(forms), f"{label}: no recorded forms")
             check(not meta["failures"], f"{label}: some forms were not judged")
         problems = reproduce(g, calls, label)
         for p in problems[:20]:
@@ -1581,10 +1680,47 @@ def work_counters(text):
     return out
 
 
-def calibration_rows(rows, depths):
-    wanted = [(n, flag) for n in depths for flag in (False, True)]
+VARIANTS = {"empty": (False,), "leaf": (True,), "both": (False, True)}
+
+
+def natural(n):
+    return type(n) is int and n >= 0
+
+
+def validate_lifts(p, label, role, depth, count):
+    reading = p.get("lifts")
+    if not check(isinstance(reading, dict), f"{label}: missing lifts"):
+        return
+    points = p["launches"]
+    records = p["records"]
+    direct = bool(count and depth == 0)
+    check(len(points) == (2 if role == "pass" else 0), f"{label}: wrong number of calls")
+    check(len(records) == (len(points) if direct else 0), f"{label}: wrong active obligations")
+    for site in [p["entry"], *points, *records]:
+        check(isinstance(site, list) and len(site) == 2 and all(map(natural, site)), f"{label}: invalid point")
+    check(len(set(map(tuple, points))) == len(points), f"{label}: repeated call point")
+    if direct:
+        check(all(r[0] == p[0] and r[1] < p[1] for r, p in zip(records, points)),
+              f"{label}: active proof must precede the call")
+    expected = []
+    if count:
+        for consumer, point in [("fact", p["entry"]), *(("claim", at) for at in (records if direct else points))]:
+            expected.append([consumer, point, count if direct else 0, 0 if direct else count])
+    sites = reading.get("sites")
+    if not check(isinstance(sites, list) and natural(reading.get("total")), f"{label}: malformed lift counters"):
+        return
+    for consumer, point, own, carried in sites:
+        check(consumer in ("fact", "claim") and len(point) == 2 and all(map(natural, point))
+              and natural(own) and natural(carried), f"{label}: invalid lift site")
+    check(reading["total"] == sum(s[2] + s[3] for s in sites), f"{label}: lift total disagrees with sites")
+    check(sites == expected, f"{label}: lift sites {sites} expected {expected}")
+
+
+def calibration_rows(rows, depths, variants=VARIANTS["both"]):
+    wanted = [(n, flag) for n in depths for flag in variants]
     actual = [(r["depth"], r["declared"]) for r in rows]
-    check(bool(wanted) and actual == wanted, f"calibration depths {actual} / expected {wanted}")
+    check(bool(wanted) and actual == wanted and depths == sorted(set(depths)),
+          f"calibration depths {actual} / expected {wanted}")
     for r in rows:
         n = r["depth"]
         total = 2 ** n if r["declared"] else 0
@@ -1595,63 +1731,101 @@ def calibration_rows(rows, depths):
             label = f"depth {n} declared={r['declared']} {role}"
             if not check(p is not None and p["calls"], f"{label}: missing form or entry"):
                 continue
+            validate_lifts(p, label, role, n, total)
             check(p["calls"][0][1:] == [prefixes, total], f"{label}: entry {p['calls'][0]}")
             check(p["items"] == total, f"{label}: carried list length {p['items']} / {total}")
             check(p["facts"] == total, f"{label}: entry facts {p['facts']} / {total}")
-            # At depth zero the declaration has an active checker record.
-            # All positive depths owe only nonempty paths.
             goals = [total if n else 0] * (2 if role == "pass" else 0)
             check(p["goals"] == goals and p["answers"] == sum(goals),
                   f"{label}: goals {p['goals']}, answers {p['answers']} / expected {goals}")
             check(p["refuted"] == 0 and p["unformed"] == "[]",
                   f"{label}: {p['refuted']} not proved, unformed {p['unformed']}")
+            work = work_counters(p["work"])
+            for phase in ("enumerate", "lift", "walk"):
+                requests, size, samples = p[phase]
+                check(natural(requests) and natural(size) and all(map(natural, samples)), f"{label}: malformed {phase}")
+            if not r["declared"]:
+                check(p["lift"][:2] == [0, 0] and not any(work.values()), f"{label}: nonzero empty work")
 
 
-def calibration(path, depths):
+def read_sweep(path):
     with open(path) as handle:
-        rows = [json.loads(line) for line in handle if line.strip()]
-    calibration_rows(rows, depths)
+        return [json.loads(line) for line in handle if line.strip()]
+
+
+def calibration(path, depths, variant):
+    rows = read_sweep(path)
+    calibration_rows(rows, depths, VARIANTS[variant])
+    if FAILURES:
+        return
     print("## calibration sweep through the walk")
-    for declared in (False, True):
-        sub = sorted((r for r in rows if r["declared"] == declared), key=lambda r: r["depth"])
-        print(f"### {'leaf invariant' if declared else 'no invariant'}")
-        print("depth\trefusal\tpass_prefixes\titems\tfacts\tgoals\tanswers\trefuted\tlift_req\tlift_bytes\twalk_req\twalk_bytes\twork")
-        series = collections.defaultdict(list)
-        for r in sub:
-            p = r.get("pass")
-            if p is None:
-                fail(f"depth {r['depth']}: pass has no form; refusal {r['refusal']}")
-                continue
-            entry = [c for c in p["calls"]]
-            prefixes = entry[0][1] if entry else 0
-            w = work_counters(p["work"])
-            values = {"prefixes": prefixes, "items": p["items"], "facts": p["facts"], "goals": sum(p["goals"]),
-                      "enumerate_req": p["enumerate"][0], "enumerate_bytes": p["enumerate"][1],
-                      "answers": p["answers"], "lift_req": p["lift"][0], "lift_bytes": p["lift"][1],
-                      "walk_req": p["walk"][0], "walk_bytes": p["walk"][1]}
-            for key, value in w.items():
+    measured = collections.defaultdict(dict)
+    for r in rows:
+        n = r["depth"]
+        for role in ("pass", "need"):
+            p = r[role]
+            values = {"items": p["items"], "facts": p["facts"], "goals": sum(p["goals"]),
+                      "answers": p["answers"], "lifts": p["lifts"]["total"]}
+            for consumer in ("fact", "claim"):
+                values["lifts." + consumer] = sum(a + b for k, _, a, b in p["lifts"]["sites"] if k == consumer)
+            for phase in ("enumerate", "lift", "walk"):
+                values[phase + "_req"], values[phase + "_bytes"] = p[phase][:2]
+            for key, value in work_counters(p["work"]).items():
                 values["work." + key] = value
-            for key, value in values.items():
-                series[key].append((r["depth"], value))
-            print(f"{r['depth']}\t{r['refusal'] is not None}\t{prefixes}\t{p['items']}\t{p['facts']}\t{sum(p['goals'])}\t{p['answers']}"
-                  f"\t{p['refuted']}\t{p['lift'][0]}\t{p['lift'][1]}\t{p['walk'][0]}\t{p['walk'][1]}\t{dict(w)}")
-            if not declared:
-                criterion(prefixes == 5 * 2 ** r["depth"] - 3, f"empty depth {r['depth']}: {prefixes} prefixes, 5·2^n−3 = {5 * 2 ** r['depth'] - 3}")
-                for key in ("items", "facts", "goals", "answers", "lift_req", "lift_bytes"):
-                    criterion(values[key] == 0, f"empty depth {r['depth']}: {key} = {values[key]}")
-                criterion(all(v == 0 for v in w.values()), f"empty depth {r['depth']}: derivation work {dict(w)}")
-        if declared:
-            print("counter\tgrowth per doubling of M from depth 1")
-            for key, points in sorted(series.items()):
-                values = [v for d, v in points if d >= 1]
-                rates = growth(values)
-                if not rates:
-                    print(f"{key}\tno adjacent positive depths")
-                    continue
-                worst = max(rates)
-                print(f"{key}\t" + "\t".join(f"{x:.3f}" for x in rates) + f"\tmax {worst:.3f}")
-                if key != "prefixes":
-                    criterion(worst <= 2.2, f"calibration: {key} grows at most {worst:.3f} times when M doubles")
+            print(f"measured depth={n} declared={r['declared']} {role} prefixes={p['calls'][0][1]} "
+                  f"sites={p['lifts']['sites']} {values}")
+            if r["declared"] and n:
+                for key, value in values.items():
+                    measured[role + "." + key][n] = value
+    if any(n > 0 and n + 1 in depths for n in depths):
+        outcomes = [series(label, by_depth, 1, 12, 11) for label, by_depth in sorted(measured.items())]
+        if False in outcomes:
+            criterion(False, "joint linearity (observed breach)")
+        elif outcomes and None not in outcomes:
+            criterion(True, "joint linearity")
+        else:
+            print("joint linearity unmeasured over the full interval")
+
+
+def duplicate_control(control, repeated):
+    """Run on fresh depth-1 observations, including an actual extra claim
+    lift in the second run. All mismatches must be specific to the lift."""
+    good, bad = read_sweep(control), read_sweep(repeated)
+    calibration_rows(good, [1])
+    if FAILURES:
+        return
+
+    def detected(label, changed, expected):
+        before = len(FAILURES)
+        QUIET[0] += 1
+        try:
+            calibration_rows(changed, [1])
+        finally:
+            QUIET[0] -= 1
+        errors = FAILURES[before:]
+        del FAILURES[before:]
+        check(len(errors) == 1 and expected in errors[0], f"{label}: unexpected failures {errors}")
+        print(f"control {label} detected {errors}")
+
+    changed = read_sweep(control)
+    del changed[1]["need"]["lifts"]
+    detected("missing lift count", changed, "missing lifts")
+    changed = read_sweep(control)
+    empty = changed[0]["pass"]
+    empty["lifts"] = {"total": 1, "sites": [["fact", empty["entry"], 0, 1]]}
+    detected("nonzero empty", changed, "lift sites")
+    changed = read_sweep(control)
+    lifts = changed[1]["pass"]["lifts"]
+    lifts["total"] -= 1
+    lifts["sites"][1][3] -= 1
+    detected("lost claim lift", changed, "lift sites")
+    detected("discarded duplicate", bad, "lift sites")
+    actual = bad[1]["pass"]["lifts"]
+    expected = good[1]["pass"]["lifts"]
+    expected["total"] += 1
+    expected["sites"][1][3] += 1
+    check(actual == expected, "extra invocation must affect only the first claim")
+    check(good == bad, "duplicate changed a list, semantic observation or isolated sample")
 
 
 # ---------------------------------------------------------------- self-test
@@ -1697,6 +1871,11 @@ def selftest():
     with open(os.path.join(os.path.dirname(__file__), "first-sweep.jsonl")) as saved:
         old = [json.loads(line) for line in saved]
     expect_fail("missing lifts", lambda: calibration_rows(old, list(range(5))), ("missing lifts",))
+    check(adjacent(0, 0, 6) and not adjacent(0, 1, 6), "zero denominator")
+    check(adjacent(None, 1, 11) is None and adjacent(1, None, 11) is None, "missing observation")
+    check(adjacent(5, 11, 11) and not adjacent(50000, 110001, 11), "2.2 exact and rounded breach")
+    check(adjacent(160, 192, 6) and not adjacent(183, 220, 6), "1.2 exact and reachability control")
+    print("A K=2 stack 4->5: 160->192 holds, adding only reachability 183->220 fails")
     for n, old_count, scan in [(4, 160, 23), (5, 192, 28)]:
         g, root = fork(n)
         c = collections.Counter()
@@ -1706,6 +1885,17 @@ def selftest():
         check(c.get("+acyclic_edges") == 3 * n + 1, f"stack depth {n}: missing acyclicity edges")
         check(c.get("+seed") == 2 * n + 2 and c.get("+seed_decl") == 1, "missing declaration seeding")
         check(c.get("+collect") == 2 * n + 1 and c.get("+pair_decl") == 1, "missing pair collection")
+        for key in ("construction", "+reach", "+acyclic_edges", "+collect"):
+            changed = c.copy()
+            del changed[key]
+            expect_fail(f"missing {key}", lambda: require_fork_charges(changed, "stack", n, True), (key,))
+    g, root = fork(1, declared=False)
+    c = collections.Counter()
+    bounded_queue(g, root, "A", 2, c)
+    require_fork_charges(c, "queue", 1, False)
+    del c["construction"]
+    expect_fail("empty construction", lambda: require_fork_charges(c, "queue", 1, False), ("construction",))
+    check(not adjacent(3, 8, 6), "empty construction misclassified")
     # Closed forms of the fork, and a fork with one more edge.
     g, root = fork(3)
     c = collections.Counter()
@@ -1767,7 +1957,9 @@ def main(argv):
     elif command == "lean-compare":
         lean_compare(argv[3:], argv[2])
     elif command == "calibration":
-        calibration(argv[2], [int(n) for n in argv[3].split(",")])
+        calibration(argv[2], [int(n) for n in argv[3].split(",")], argv[4] if len(argv) > 4 else "both")
+    elif command == "duplicate":
+        duplicate_control(argv[2], argv[3])
     else:
         raise SystemExit(f"unknown command {command}")
     held = sum(1 for ok, _ in VERDICTS if ok)
