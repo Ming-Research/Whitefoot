@@ -25,13 +25,15 @@ jobs:
           systemctl --user is-system-running || true
           cat /proc/self/cgroup
       - name: Exit to populated 0 latency
-        run: python3 -I -B .github/tmp-measure-lock-latency.py
+        run: python3 -I -B .github/tmp-measure-lock-latency.py 90
 
   selftest:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Whole self-test once, timed
         run: |
           uname -r
@@ -41,7 +43,7 @@ jobs:
           for i in 1 2 3 4; do python3 -c 'while True: pass' & done
           pids=$!
           fail=0
-          end=$((SECONDS + 600))
+          end=$((SECONDS + 480))
           n=0
           while [ $SECONDS -lt $end ]; do
             n=$((n+1))
