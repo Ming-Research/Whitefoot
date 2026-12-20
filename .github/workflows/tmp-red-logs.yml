@@ -1,0 +1,45 @@
+# Temporary: prints the failure lists of two earlier static runs and the
+# forecast of one earlier fast proof run from their raw job logs. It is removed
+# in the same work, before the full check.
+name: tmp-red-logs
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Print the failure lists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          strip() { sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g'; }
+          fetch() {
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?per_page=100" --jq ".jobs[] | select(.name == \"$2\") | \"\(.id) \(.conclusion) \(.head_sha)\"")
+            echo "job: $found"
+            job=${found%% *}
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | strip > "$job.log"
+            echo "log lines: $(wc -l < "$job.log")"
+          }
+          for run in 50590920516 50593963193
+          do
+            echo "######## static run $run"
+            fetch $run static
+            echo "-- test-proof-check lines"
+            grep -n 'test-proof-check:' "$job.log" | cut -c1-500 | head -n 40
+            echo "-- traceback lines"
+            grep -n -E 'Traceback|recompute-time-budgets.py|AssertionError' "$job.log" | cut -c1-300 | head -n 20
+            echo "-- failure list"
+            n=$(grep -n 'AssertionError' "$job.log" | head -n 1 | cut -d: -f1)
+            if [ -n "$n" ]; then
+              sed -n "${n},$((n + 60))p" "$job.log" | cut -c1-14000
+            fi
+          done
+          echo "######## proof run 50592853801"
+          fetch 50592853801 proof
+          grep -E 'Cache restored from|== (START|END|BUDGET|OVER)|proof-check: [0-9]+ of|proof-check: estimated|proof-check: nothing|proof check failed' "$job.log" | cut -c1-300
