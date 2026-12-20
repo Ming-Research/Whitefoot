@@ -22,7 +22,7 @@ def Same (r : Root) (s t : Store) : Prop := t.root? r = s.root? r
 theorem Same.refl (r : Root) (s : Store) : Same r s s := rfl
 
 theorem Same.trans {r : Root} {s t u : Store} (h₁ : Same r s t) (h₂ : Same r t u) : Same r s u :=
-  h₂.trans h₁
+  Eq.trans (h₂ : u.root? r = t.root? r) (h₁ : t.root? r = s.root? r)
 
 theorem Same.of_eq {r : Root} {s t : Store} (h : t = s) : Same r s t := by
   subst h
@@ -58,7 +58,10 @@ theorem dropActivation_same (s : Store) (act : ActId) {r : Root} (hr : ∀ y, r 
   have e : r' = r := by simpa using hq
   cases r' with
   | binding a n =>
-    exact own_bne_of_ne fun ea => hr n (by rw [← e, ea])
+    have hne : a ≠ act := by
+      intro ea
+      exact hr n (by rw [← e, ea])
+    exact own_bne_of_ne hne
   | _ => rfl
 
 /-- Each step of a fold that keeps the root keeps it. -/

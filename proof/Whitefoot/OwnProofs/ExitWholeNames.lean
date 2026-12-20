@@ -28,7 +28,7 @@ theorem machineName_dollar (x : String) : machineName ("$" ++ x) = true := by
 theorem machineName_tempName (kind : String) (i : Nat) : machineName (tempName kind i) = true := by
   have eq : tempName kind i = "$" ++ (kind ++ toString i) := by
     change "$" ++ kind ++ toString i = "$" ++ (kind ++ toString i)
-    exact String.append_assoc _ _ _
+    exact String.append_assoc
   rw [eq]
   exact machineName_dollar _
 
