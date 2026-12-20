@@ -354,9 +354,9 @@ ContentWriteKeepsValidity L4 proved contentWriteKeepsValidity
 WindowPartsSound L4 proved windowPartsSound
 
 # #916 OwnProofs/Static.lean
-HeaderSummaryConverges L4 open
-ReleaseTraversalTerminates L4 open
-NodropNeverReleased L4 open
+HeaderSummaryConverges L4 proved headerSummaryConverges
+ReleaseTraversalTerminates L4 proved releaseTraversalTerminates
+NodropNeverReleased L4 proved nodropNeverReleased
 
 # #1010 OwnProofs/RowSteps.lean, block D, part 2: rowEventsAgree_of_obligations
 # gives RowEventsAgreeShared from parts 4 to 6, and RowEventsAgree follows from
