@@ -1115,8 +1115,9 @@ theorem interface_decl {q : Modules.Program} {n : ModId} {f : FileId} {d : DeclV
 
 theorem retained_decl {p : Modules.Program} {m n : ModId} {f : FileId} {d : DeclView}
     (h : retained p m n f d) : (f, d) ∈ moduleDecls p n := by
-  rcases h with ⟨_, own⟩ | ⟨_, hf⟩
-  · exact own
+  rcases h with ⟨e, own⟩ | ⟨_, hf⟩
+  · rw [e]
+    exact own
   · exact interface_decl hf
 
 /-- A retained declaration's record reads the same at module level in both
