@@ -179,7 +179,7 @@ private theorem fresh_iff {α β : Type} (f : α → β) (xs : List α) :
           (h i x hx)
 
 private theorem tops (pr : Params) (l3 : L3Params) (xs : List DeclView) :
-    ((indexed xs).filterMap fun z => topCondition pr l3 (xs.take z.1) z.2) = [] ↔
+    ((indexed xs).filterMap fun (i, x) => topCondition pr l3 (xs.take i) x) = [] ↔
     (∀ x ∈ xs, topCondition pr l3 [] x = none) ∧ (xs.map key).Nodup := by
   rw [List.filterMap_eq_nil_iff, ← fresh_iff]
   constructor
@@ -241,8 +241,10 @@ private theorem edit (rs : List (FileId × RecordView)) (f g : FileId) (items : 
     · subst k
       by_cases b : g = f <;> simp [List.lookup, b]
     · have ne : (g == k) = false := by simp [a]
-      by_cases b : k = f <;> simp only [List.map_cons, b, ↓reduceIte, List.lookup, ne,
-        Bool.false_eq_true, ih]
+      by_cases b : k = f
+      · subst k
+        simp [List.lookup, ne, ih, a]
+      · simp [List.lookup, ne, ih, b, a]
 
 private theorem written (p : Program) (m : ModId) (f : FileId) (r : RecordView)
     (items : List ItemView) (atFile : p.records.lookup f = some r) (order : items.Perm r.items) :
@@ -266,8 +268,8 @@ private theorem written (p : Program) (m : ModId) (f : FileId) (r : RecordView)
     exact ((decls g).map _).append ih
 
 private theorem retained {p q : Program} {m : ModId}
-    (same : q.isBundleModule m = p.isBundleModule m)
-    (raw : (moduleDecls q m).Perm (moduleDecls p m)) :
+    (raw : (moduleDecls q m).Perm (moduleDecls p m))
+    (same : q.isBundleModule m = p.isBundleModule m) :
     (Modules.inventory q m).Perm (Modules.inventory p m) := by
   let paired := fun x : FileId × DeclView =>
     Modules.isInterface x.1 && !p.isBundleModule m && x.2.kind == .func
@@ -347,8 +349,8 @@ private theorem clean {p q : Program} {m : ModId} {pr : Params} {l3 : L3Params}
     (inv : (Modules.inventory q m).Perm (Modules.inventory p m))
     (ok : type6Inventory pr l3 q m = []) : type6Inventory pr l3 p m = [] := by
   have perm := inv.map Prod.snd
-  simp only [type6Inventory, List.append_eq_nil_iff, tops, List.flatMap_eq_nil_iff,
-    recordLocalFaults, List.filterMap_eq_nil_iff] at ok ⊢
+  simp only [type6Inventory, List.append_eq_nil_iff, tops, List.flatMap_eq_nil_iff] at ok ⊢
+  simp only [recordLocalFaults, List.append_eq_nil_iff, List.filterMap_eq_nil_iff] at ok ⊢
   refine ⟨⟨fun x hx => ok.1.1 x (perm.mem_iff.mpr hx), (perm.map key).nodup ok.1.2⟩, ?_⟩
   intro x hx
   have check := ok.2 x (raw.mem_iff.mpr hx)
@@ -359,7 +361,7 @@ end L3.Names
 theorem inventoryOrderFree : InventoryOrderFree := by
   intro pr l3 p m f r items atFile order
   have raw := L3.Names.written p m f r items atFile order
-  have inv := L3.Names.retained rfl raw
+  have inv := L3.Names.retained raw rfl
   rw [Bool.eq_iff_iff, List.isEmpty_iff, List.isEmpty_iff]
   exact ⟨L3.Names.clean raw inv, L3.Names.clean raw.symm inv.symm⟩
 
@@ -463,7 +465,7 @@ private theorem nominalKeys {pr : Params} {l3 : L3Params} {p : Program}
         refine List.nodup_append.mpr ⟨moduleKeys (ok m (sub List.mem_cons_self)), ?_, ?_⟩
         · apply ih
           · exact Nat.le_trans (List.length_filter_le _ _) (Nat.le_of_succ_le_succ le)
-          · exact fun _ hx => sub (List.mem_cons_of_mem _ (List.mem_filter.mp hx).1)
+          · exact fun {_} hx => sub (List.mem_cons_of_mem _ (List.mem_filter.mp hx).1)
         · intro x hx y hy eq
           obtain ⟨a, _, rfl⟩ := List.mem_map.mp hx
           obtain ⟨n, hn, mem⟩ := List.mem_flatMap.mp hy
@@ -472,7 +474,7 @@ private theorem nominalKeys {pr : Params} {l3 : L3Params} {p : Program}
           rw [List.mem_eraseDups, List.mem_filter] at hn
           simp [same] at hn
   simpa only [Modules.Program.nominals, List.map_flatMap, List.map_map, Function.comp_def,
-    sourceKey, rows, nominal] using all _ p.unitModules (Nat.le_refl _) (fun _ h => h)
+    sourceKey, rows, nominal] using all _ p.unitModules (Nat.le_refl _) (fun {_} h => h)
 
 private abbrev Own := ModId × String × Decl
 

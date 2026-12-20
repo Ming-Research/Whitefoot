@@ -488,7 +488,7 @@ theorem mod15 (pr : Modules.Params) (p : Modules.Program) (n : ModId) :
     erase, DeclView.untyped]
   congr 1
   funext d
-  cases h : (bodies p).filter (·.2.name == d.name) <;>
-    unfold bodies at h <;> simp only [h, List.map_cons, List.map_nil, List.map_map, Function.comp_def]
+  cases (bodies p).filter (·.2.name == d.name) <;>
+    simp only [List.map_cons, List.map_nil, List.map_map, Function.comp_def] <;> rfl
 
 end Kernel.ReportModules
