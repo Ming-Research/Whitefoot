@@ -167,7 +167,21 @@ esac
     def check_surviving_writer(self, wrapper, *, check_bad_records):
         candidate, scratch, setup, cleanup, prepare = self.workflow(wrapper)
         base = self.root / "tmp/base"
+        twin = self.root / "tmp/twin"
         harness = self.root / "harness"
+        previous_files = [path / "previous-job-state" for path in (candidate, base, twin, scratch, harness)]
+        for file in previous_files:
+            file.write_bytes(file.parent.name.encode())
+
+        def previous_state():
+            state = {}
+            for file in previous_files:
+                self.assertTrue(file.is_file(), f"previous job's file disappeared: {file}")
+                info = file.parent.stat()
+                state[file] = (info.st_dev, info.st_ino, info.st_ctime_ns, file.read_bytes())
+            return state
+
+        original_state = previous_state()
         targets = (candidate / "late", base / "late", scratch / "late", harness / "late",
                    self.root / "cache-entry/late")
         targets[-1].parent.mkdir()
@@ -193,8 +207,11 @@ esac
                 # reservation. The child can write after both attempts finish.
                 next_env = self.env | {"GITHUB_RUN_ID": "next", "RUNNER_NAME": "second"}
                 self.assert_status(self.invoke("bash", "-c", prepare, env=next_env), 75, "live processes")
+                self.assertEqual(previous_state(), original_state)
                 self.assert_status(self.invoke("bash", "-c", setup), 75, "live processes")
+                self.assertEqual(previous_state(), original_state)
                 self.assert_status(self.invoke("bash", "-c", cleanup), 0, "deferred cleanup")
+                self.assertEqual(previous_state(), original_state)
                 self.assertTrue((candidate / "tracked").is_file())
                 self.assertTrue((harness / "ci/measure.py").is_file())
                 self.assertEqual(self.files(), snapshot)
@@ -220,7 +237,6 @@ esac
                 self.assertTrue((scratch / "prepared").is_file())
                 # Leave Git's initializing marker for both possible results of
                 # runner cleanup: a worktree still on disk, and one removed.
-                twin = self.root / "tmp/twin"
                 for path in (base, twin):
                     self.assert_status(self.invoke("git", "-C", str(candidate), "worktree", "lock",
                                                    "--reason", "initializing", str(path)), 0)

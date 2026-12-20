@@ -271,7 +271,9 @@ MEASUREMENT
     touch -t 202001010000 "$entry/done" "$workflow/original-done"
     status=0
     (cd "$workflow" && bash prepare) > "$workflow/prepare.log" 2>&1 || status=$?
-    [ ! "$entry/done" -nt "$workflow/original-done" ] || die "blocked prepare refreshed the completion marker"
+    [ -f "$entry/done" ] || die "blocked prepare removed the completion marker"
+    [[ ! "$entry/done" -nt "$workflow/original-done" && ! "$workflow/original-done" -nt "$entry/done" ]] ||
+        die "blocked prepare changed the completion marker's timestamp"
     [ "$status" -ne 0 ] || die "prepare used a completed entry while a check owned the host lock"
 )
 
