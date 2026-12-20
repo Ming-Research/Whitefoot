@@ -519,7 +519,7 @@ private def projectedFlags (t : Ty) : Bool × Bool :=
 #guard projectedFlags (Ty.prelude "Shared" [Ty.u64]) == (false, true)
 #guard projectedFlags Ty.bool == (false, false)
 
--- The release walk descends through map entries and array elements.
+-- The owned-part projection includes map entries and array element types.
 -- A readonly measure and a borrowed entries view add no owned child.
 private def cells := actualCells (Inventory.of []) (fun _ => none)
 
@@ -528,6 +528,75 @@ private def cells := actualCells (Inventory.of []) (fun _ => none)
 #guard ownedPartTypes cells (Ty.prelude "Box" [Ty.u8]) == [Ty.u8]
 #guard ownedPartTypes cells (Ty.prelude "Entries" [Ty.u8]) == []
 #guard !(cells.subscript (Ty.prelude "Entries" [Ty.u8])).injective
+
+namespace ReleaseProjection
+
+local instance : DecidableEq Ty := fun a b =>
+  if h : a.beq b = true then isTrue (Capabilities.eq_ty a b h)
+  else isFalse (by rintro rfl; exact h (RootCycles.ty_beq_self a))
+
+private def boxedByte : Ty := Ty.prelude "Box" [Ty.u8]
+
+private def boxedOption : Ty := Ty.option boxedByte
+
+private def sized (shape : String) (elem : Ty) (n : Nat) : Ty :=
+  Ty.prelude shape [elem] [.lit n]
+
+private def readFile : Ty := .named (.host "std::fs::ReadFile") [] []
+
+private def buffer (n : Nat) : Ty :=
+  .named (.program bundleModule "ReleaseBuffer") [] [.lit n]
+
+private def bufferWithLivePart : Ty :=
+  .named (.program bundleModule "ReleasePair") [] []
+
+private def inventory : Inventory :=
+  Inventory.of [
+    ("ReleaseBuffer", { cparams := 1, fields := [
+      { name := "items", ty := Ty.prelude "Array" [boxedOption] [.op "-" (.param 0) (.lit 1)] }
+    ] }),
+    ("ReleasePair", { fields := [
+      { name := "buffer", ty := buffer 1 }, { name := "live", ty := boxedOption }
+    ] })]
+
+private def projected := actualCells inventory (fun _ => none)
+
+private def runtimeArray : Ty := Ty.prelude "Array" [boxedByte]
+
+private def releaseTypes : List Ty :=
+  [Ty.u8, boxedByte, boxedOption, readFile, buffer 1, buffer 2, bufferWithLivePart, runtimeArray,
+    sized "Array" boxedOption 0, sized "Array" boxedOption 1,
+    Ty.prelude "Box" [sized "Array" boxedByte 0],
+    sized "Array" Ty.u8 1, sized "Array" readFile 0] ++
+  ["Array", "Slots", "Ring"].flatMap fun shape =>
+    [sized shape boxedByte 0, sized shape boxedByte 1]
+
+private def doesWork (t : Ty) : Bool := releaseDoesWork projected releaseTypes t
+
+-- STOR-3's finite type walk has every root and its owned-part types.
+#guard releaseTypes.all (fun t => (ownedPartTypes projected t).all releaseTypes.contains)
+#guard projected.fields (buffer 1) == [sized "Array" boxedOption 0]
+#guard projected.fields (buffer 2) == [sized "Array" boxedOption 1]
+
+-- TYPE-12 counts only element releases possible at the type's capacity.
+#guard !doesWork (sized "Array" boxedByte 0)
+#guard !doesWork (sized "Slots" boxedByte 0)
+#guard !doesWork (sized "Ring" boxedByte 0)
+#guard ["Array", "Slots", "Ring"].all (fun s => doesWork (sized s boxedByte 1))
+#guard !doesWork (buffer 1)
+#guard doesWork (buffer 2)
+#guard doesWork bufferWithLivePart
+#guard doesWork runtimeArray
+#guard doesWork (Ty.prelude "Box" [sized "Array" boxedByte 0])
+#guard !doesWork (sized "Array" Ty.u8 1)
+
+-- Drop still reads the element type even when no release can reach it.
+#guard ownedPartTypes projected (sized "Array" readFile 0) == [readFile]
+#guard !projected.drop (sized "Array" readFile 0)
+#guard projected.drop (sized "Array" boxedByte 0)
+#guard !doesWork (sized "Array" readFile 0)
+
+end ReleaseProjection
 
 -- A shared handle's state type is its type argument; a frozen handle, a box
 -- and a primitive have none.
