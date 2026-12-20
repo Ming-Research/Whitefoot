@@ -935,4 +935,44 @@ def joinsWithout (m : Machine Pt) : Bool :=
   (stepBy tailMembers takeAll m [0]).any fun n =>
     (n.strand? [0]).any fun st => st.frames.head?.any (·.point == (1, 1))
 
+/-! ## A mark written before a member's self-tail transfer (#1169)
+
+The first member writes the mark `M[0]` through its reference, then
+transfers to a new activation of itself, which returns. In order the write
+reaches `M[0]` and the entry exits with 1. Taken, the write reaches the
+member's copy, a binding of its first activation, and the transfer's drop of
+that activation removes the copy, so the join finds no mark and the entry
+exits with 0. -/
+def tailMark : Script := ⟨[
+  [ fun a => .write (v a "M") (.owned (Owned.agg false 0 (.full (Owned.bool false) .nil)))
+      (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("m", .ref ⟨.binding a "M", [0]⟩), ("x", .owned (u8 1))]), ((2, 0), [])]
+      [{ cell := ⟨.binding a "M", [0]⟩, family := .mark (Owned.bool true) }] (0, 2)),
+    fun a => .read ⟨.binding a "M", [0]⟩ fun y =>
+      match y with
+      | .owned w => .finish (.ret [(statusOwned (if w.isTrue then 1 else 0))])
+      | _ => .outside "not a mark" ],
+  [ fun a => .read (v a "x") fun x =>
+      if heldSame (some x) (some (.owned (u8 1))) then
+        .read (v a "m") fun r =>
+          match r with
+          | .ref p => .write p (.owned (Owned.bool true)) (.finish (.goto (1, 1)))
+          | _ => .outside "not a reference"
+      else .finish (.ret []),
+    fun a => .read (v a "m") fun r => .finish (.tail (1, 0) [("m", r), ("x", .owned (u8 0))] []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def tailMarkViews : List (Member Path') :=
+  [{ accesses := [{ use := .markWrite 0 "true" true, place := some ["M", "0"] }] }, { accesses := [] }]
+
+#guard (pathJudges).runPermits tailMarkViews
+#guard premisesHold pathJudges (oneSite tailMarkViews) tailMark {}
+#guard premisesHold pathJudges (oneSite tailMarkViews) tailMark takeAll
+#guard obligationsSoundB pathJudges (oneSite tailMarkViews) tailMark takeAll
+#guard takenMembersDefined pathJudges (oneSite tailMarkViews) tailMark takeAll
+#guard (finals tailMark {}).map (·.ended) == [some (renderHeld (status 1))]
+#guard (finals tailMark takeAll).map (·.ended) == [some (renderHeld (status 0))]
+
 end Probe.MemberSteps
