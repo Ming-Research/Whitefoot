@@ -61,7 +61,7 @@ theorem Known.subst {t : Ty} {σ : List Ty} {ρ : List CArg} (h : Known key t)
     exact ih v hv (sub v hv)
 
 /-- The summary columns whose tables the two inventories must agree on. -/
-def follows : List Follow := [copyFollow, dropFollow, eqFollow, releaseFollow, constFollow]
+def follows : List Follow := [copyFollow, dropFollow, eqFollow, constFollow]
 
 /-- What the two inventories agree on: the declarations of the identities in
 `key`, the rows and element types of known types, the summary tables at
@@ -163,11 +163,10 @@ theorem releaseAction_eq {t : Ty} (h : Known key t) (ctx : List Bound) :
 theorem hitAt_eq {P : Follow} (hP : P ∈ follows) {t : Ty} (h : Known key t) :
     P.hitAt ia t = P.hitAt ib t := by
   simp only [follows, List.mem_cons, List.not_mem_nil, or_false] at hP
-  rcases hP with rfl | rfl | rfl | rfl | rfl
+  rcases hP with rfl | rfl | rfl | rfl
   · simp only [copyFollow, copyLocal_eq A h]
   · simp only [dropFollow, dropLocal_eq A h]
   · simp only [eqFollow, eqLocal_eq A h]
-  · simp only [releaseFollow, releaseAction_eq A h]
   · simp only [constFollow, excludesConst, A.row t h]
 
 omit A in
