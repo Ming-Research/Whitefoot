@@ -1,6 +1,5 @@
 import Whitefoot.TypeProof.ArgumentChildren
-import Whitefoot.TypeProof.ArgumentInduction
-import Whitefoot.TypeProof.ArgumentSlices
+import Whitefoot.TypeProof.ArgumentLists
 
 /-! # Local induction over a complete written prefix
 
@@ -178,5 +177,47 @@ theorem Checked.item (h : Checked u sc) (reports : ApplicationReportChecks)
       subst ts a k
       exact function h reports pass records members placements loc each
         (fun v mem => children v (List.mem_append_right _ mem))
+
+/-- Whole lists use TYPE-8 at the same site as the written arguments.
+Each occurrence gets only those binding hypotheses available to its list. -/
+theorem Checked.actuals (h : Checked u sc) (reports : ApplicationReportChecks)
+    (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
+    (encoding : ArgumentEncoding) (columns : TypeColumns) (members : MemberResults sc)
+    (placements : RawPlacements sc) (role : Actuals sc.d pt s ws)
+    (can : CanEnter sc pt s ws.flatten) : ∃ xs, Tracked sc pt s ws xs := by
+  have each : Children sc pt s ws := by
+    intro v mem
+    exact h.item reports pass records encoding columns members placements
+      (role.slice mem) (role.complete h.shape v mem)
+      (can.slice (fun t ht => List.mem_flatten.mpr ⟨v, mem, ht⟩) s)
+  apply each.placed
+  intro path k rest mem _ t ok
+  exact role.placed (clean h.ok) mem ok
+
+/-- Close the dependency induction using the local prefix proof for
+the application and every entry, including the zero-entry case. -/
+theorem suppliers {pr l3 p} (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+    (encoding : ArgumentEncoding) (project : BodyProjection) (columns : TypeColumns)
+    (placements : ∀ sc, Checked u sc → RawPlacements sc)
+    (pass : ArgumentsPass pr l3 p) (records : CompleteRecords p) :
+    ∀ ref, SuppliedAt pr l3 p u ref := by
+  apply supply_all cycles reports encoding project pass records
+  intro m f d sc h members site items role can
+  obtain ⟨xs, tr⟩ := h.actuals reports pass records encoding columns members (placements sc h)
+    (.binding role) can
+  exact ⟨xs, tr.read⟩
+
+theorem Checked.ordered (h : Checked u sc) (reports : ApplicationReportChecks)
+    (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
+    (encoding : ArgumentEncoding) (columns : TypeColumns) (members : MemberResults sc)
+    (placements : RawPlacements sc)
+    (done : ∀ ref, SuppliedAt sc.pr sc.l3 sc.p u ref)
+    (role : Actuals sc.d pt s ws) : ∃ xs, Tracked sc pt s ws xs := by
+  have source : Selection.Written sc.d ws.flatten := by
+    intro tok ht
+    obtain ⟨v, mem, inside⟩ := List.mem_flatten.mp ht
+    exact Selection.written_expansion (role.written mem) tok inside
+  exact h.actuals reports pass records encoding columns members placements role
+    (h.can_enter reports pass records source (fun _ _ ref _ _ => done ref))
 
 end Kernel.L3.ArgumentExpansion
