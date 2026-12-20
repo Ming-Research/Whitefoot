@@ -588,7 +588,7 @@ def visitsTo (p : Pt) : List Visit :=
 /-- The source edge supplies fresh versions once, even where successive
 lowered nodes share a header or split cleanup from a return. A returning
 row supplies the value even when the caller discards it. -/
-private def loweredWitness (st : State secondCaseStateSetting) (a : ArrivalAt secondCaseStateSetting)
+def loweredWitness (st : State secondCaseStateSetting) (a : ArrivalAt secondCaseStateSetting)
     (pt : SourcePt) (prev : Option Wit) (result : Option Owned) : Option Wit := do
   let some w := prev | return { last := pt }
   if w.last == pt then return w
@@ -721,14 +721,16 @@ def answersHold (u : IndexUse) (b : Body String) (st : State secondCaseStateSett
 
 /-- Both spellings of the bound must compare the same operands as the
 translated obligation `i < 4`, even when two different offsets both fit. -/
+def boundOperands (fr : RelFrame secondCaseRelSetting) (store : Store)
+    (act : ActId) (val : Valuation) : Query String → Bool
+  | .ltLen offset base =>
+    evalInt secondCaseRelSetting fr (.name "i") == some (Int.ofNat (val offset)) &&
+    lenOf secondCaseCells val store act base == some 4
+  | _ => false
+
 def operandsMatch (u : IndexUse) (st : State secondCaseStateSetting)
     (a : ArrivalAt secondCaseStateSetting) (act : ActId) (val : Valuation) : Bool :=
-  u.questions.all fun q =>
-    match q with
-    | .ltLen offset base =>
-      evalInt secondCaseRelSetting (a.frameOf st) (.name "i") == some (Int.ofNat (val offset)) &&
-      lenOf secondCaseCells val a.store act base == some 4
-    | _ => false
+  u.questions.all (boundOperands (a.frameOf st) a.store act val)
 
 /-- Read the actual captured offset before testing both translations. -/
 def checksAt (u : IndexUse) (v : Visit) (st : State secondCaseStateSetting) (i : Nat) : Bool := Id.run do
