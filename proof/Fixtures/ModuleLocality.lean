@@ -181,6 +181,40 @@ private def seesLoop (p : Program) : Bool :=
 #guard seesLoop (withLoop BundleSelection.direct)
 #guard seesLoop (withLoop (bundle []))
 
+-- TYPE-2 orders eligible fields by the bound unit's records. x's
+-- interface precedes its implementation record, against the offsets of
+-- Wrap.value and S.w on the cycle S → Wrap<S> → Option<S> → S. The input
+-- of x cannot form that unit: the bundle's selection reads the bundle's
+-- records, which the input lacks.
+private def xImpl : FileId := (stdDir ++ ["x"], "a.wf")
+private def wrapValue : Site := ⟨x.interfaceFile, 60, 80⟩
+
+private def acrossRecords (p : Program) : Program :=
+  let wrap : DeclView :=
+    { kind := .struct, name := "Wrap", isPublic := true, site := ⟨x.interfaceFile, 40, 59⟩,
+      generic := true, header := { generics := [{ name := "T" }] },
+      fields := [{ name := "value", ty := tyN "Option" [tyN "T"], site := wrapValue }] }
+  let s : DeclView :=
+    { kind := .struct, name := "S", site := ⟨xImpl, 0, 10⟩,
+      fields := [{ name := "w", ty := tyN "Wrap" [tyN "S"], site := ⟨xImpl, 11, 30⟩ }] }
+  { p with
+    host := { p.host with files := p.host.files ++ [xImpl] }
+    records := (p.records.map fun (f, r) =>
+      (f, if f == x.interfaceFile then { r with items := r.items ++ [.decl wrap] } else r)) ++
+      [(xImpl, { items := [.decl s] })] }
+
+private def type2Sites (js : List ModuleJudgment) (p : Program) : List Site :=
+  (tagged js p x).filterMap fun (_, r) => if r.rule == "TYPE-2" then some r.site else none
+
+#guard
+  let p := acrossRecords BundleSelection.direct
+  p.recordsOf x == [x.interfaceFile, xImpl] && p.unitModules == BundleSelection.expected &&
+    ordinalsOf p x.interfaceFile < ordinalsOf p xImpl &&
+    !((input p x).unitModules.contains x) &&
+    type2Sites (chapter6Judgments fixtureParams l3Fixture) p == [wrapValue]
+#guard type2Sites judgments (acrossRecords BundleSelection.direct) == [wrapValue]
+#guard type2Sites judgments (acrossRecords (bundle [])) == [wrapValue]
+
 namespace Boundaries
 
 -- The first record uses x.f as a module alias. The shadow record uses
