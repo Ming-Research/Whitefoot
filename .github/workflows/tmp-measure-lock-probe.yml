@@ -37,7 +37,7 @@ jobs:
             guard=ci/measure-lock.py
           fi
           for i in 1 2 3 4; do python3 -c 'while True: pass' & done
-          python3 -I -B .github/tmp-measure-lock-stress.py "$guard" 480
+          python3 -I -B .github/tmp-measure-lock-stress.py "$guard" 480 2>/dev/null
           kill $(jobs -p) || true
 
   smoke:

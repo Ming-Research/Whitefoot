@@ -63,13 +63,15 @@ guard.scope_drain_evidence = counting_evidence
 guard.drained = counting_drained
 with tempfile.TemporaryDirectory() as root:
     lock = Path(root) / "host.lock"
+    os.environ["WHITEFOOT_CHECK_LOCK_DIR"] = str(lock)
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         counts["iterations"] += 1
         try:
             status = guard.run(lock, "run", "stress", ["true"])
         except Exception as error:
-            print(f"run raised {error!r}", flush=True)
+            if counts["bad_status"] < 3:
+                print(f"run raised {error!r}", flush=True)
             status = -1
         if status != 0:
             counts["bad_status"] += 1
