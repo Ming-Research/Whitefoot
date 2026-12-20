@@ -76,6 +76,7 @@ import Fixtures.TypeInterface
 import Fixtures.BindingApplicationProbes
 import Fixtures.BindingReports
 import Fixtures.Roots
+import Fixtures.RootArgumentsProbe
 import Fixtures.RootValuesProbe
 import Fixtures.ValueBinderScope
 import Fixtures.EntryChecks
