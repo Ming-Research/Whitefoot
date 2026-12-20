@@ -1,4 +1,6 @@
 import Whitefoot.OwnProofs.Consequences
+import Whitefoot.OwnProofs.RowNext
+import Whitefoot.Determinism
 
 /-!
 # Part L4, block G, part 7. Derived release walks [STOR-3]
@@ -275,27 +277,36 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
     · cases h
   all_goals simp [Control.realizable, Control.concurrent] at hc
 
-/-- A later state of an object may differ from its initial value. The
-creation premise identifies the entire function retained for that object. -/
-private theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+/-- Each recorded walk comes from a successful creation of this object.
+Retain its declared type even when distinct types have equal walks. -/
+theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
     (hreal : RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val)
     (hr : Reaches R.code R.env (Machine.start R.code) m) :
-    ∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk R.tc t := by
+    ∀ o w, (o, w) ∈ m.walks →
+      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t := by
   have creates : CreationsWalkTheirType R.code R.env R.tc R.prog R.nodeOf := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, h, _⟩ := hreal
-    exact h
-  refine reaches_invariant (fun m => ∀ o w, (o, w) ∈ m.walks → ∃ t, w = releaseWalk R.tc t)
+    exact h.1
+  refine reaches_invariant (fun m => ∀ o w, (o, w) ∈ m.walks →
+      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m o t ∧ w = releaseWalk R.tc t)
     (by simp [Machine.start]) ?_ hr
   intro m m' s hrm ih hstep o w hw
+  have oldRecord (mem : (o, w) ∈ m.walks) :
+      ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m' o t ∧ w = releaseWalk R.tc t := by
+    obtain ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
+      run, result, point, hb, hn, share, key, step, tail⟩, eq⟩ := ih o w mem
+    exact ⟨t, ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src,
+      run, result, point, hb, hn, share, key, step, tail.tail hstep⟩, eq⟩
   cases s
   case host => exact (Strands.StrandsShape.no_production (reached_strands hreal hrm) hstep).elim
   case terminate =>
     simp only [stepAt, terminateStep] at hstep
     repeat' split at hstep
     all_goals cases hstep
-    all_goals exact ih o w hw
+    all_goals exact oldRecord hw
   rename_i s
   change stepBy R.code R.env m s = some m' at hstep
+  have taken := hstep
   obtain ⟨m₂, e, hss⟩ := stepBy_next hstep
   unfold stepBy at hstep
   simp only [hss] at hstep
@@ -306,7 +317,7 @@ private theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
   | cons p rest =>
     rw [stepStrand_pending hend hs hcomp hexh hp] at hss
     rw [pending_walks hss] at hw
-    exact ih o w hw
+    exact oldRecord hw
   | nil =>
     cases hmode : st.mode with
     | run =>
@@ -326,11 +337,15 @@ private theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
           simp only [hfr, hex] at hss
           rw [control_walks (stepRealizes_controls hrz) hss, claims_walks, emit_walks] at hw
           rcases List.mem_append.mp hw with old | fresh
-          · exact ih o w old
+          · exact oldRecord old
           split at fresh
-          · obtain ⟨_, _, _, _, _, _, t, _, _, _, _, ht⟩ :=
+          · obtain ⟨fn, j, b, node, x, src, t, point, hb, hn, share, ht⟩ :=
               creates m s st f store evs _ _ _ _ _ hrun hex
-            exact ⟨t, (congrArg Prod.snd (List.mem_singleton.mp fresh)).trans ht⟩
+            obtain ⟨key, same⟩ := Prod.mk.inj (List.mem_singleton.mp fresh)
+            change o = (f.origin, ((m.afterRow st.id store evs).counts f.origin).creations) at key
+            rw [Machine.afterRow_counts] at key
+            exact ⟨t, ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
+              hrun, hex, point, hb, hn, share, key, taken, .refl _⟩, same.trans ht⟩
           · contradiction
     | joining ids cells next =>
       have same : m₂.walks = m.walks := by
@@ -348,7 +363,7 @@ private theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
           · cases hss
         · cases hss
       rw [same] at hw
-      exact ih o w hw
+      exact oldRecord hw
     | host k dest writes next produced =>
       have same : m₂.walks = m.walks := by
         cases produced with
@@ -365,12 +380,12 @@ private theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
             simp only [Machine.setStrand, emit_walks, write_walks h₃]
           · cases hss
       rw [same] at hw
-      exact ih o w hw
+      exact oldRecord hw
     | atomic target hd seen next =>
       simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true,
         ↓reduceIte] at hss
       rw [atomic_walks hss] at hw
-      exact ih o w hw
+      exact oldRecord hw
 
 end WalkOrder
 
@@ -378,7 +393,10 @@ end WalkOrder
 the release walk of its type [STOR-3]. -/
 theorem releaseWalkOrder : ReleaseWalkOrder := by
   intro C P Ty _ _ R m hp
-  refine ⟨WalkOrder.objects (R := R) hp.1 hp.2.2.1, ?_⟩
+  refine ⟨?_, ?_⟩
+  · intro o w hw
+    obtain ⟨t, _, eq⟩ := WalkOrder.objects (R := R) hp.1 hp.2.2.1 o w hw
+    exact ⟨t, eq⟩
   intro st f fn j hr store evs ends rel n hres b node a hb hn ha
   exact releaseWalkOrder_edges hr hres hb hn ha
 
