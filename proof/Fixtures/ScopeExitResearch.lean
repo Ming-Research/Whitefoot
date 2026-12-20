@@ -1,4 +1,5 @@
 import Fixtures.OwnershipAtomicRealizes
+import Fixtures.OwnershipAtomicTesting
 
 /-!
 # Scope exit and the state of an atomic statement (#1071)
@@ -163,5 +164,90 @@ def otherStep (whole : Bool) : Bool :=
 #guard otherStep true
 #guard statics statusCells (interference false) && realized statusCells (interference false)
 #guard otherStep false
+
+/-- Keep the start and the join outside the statement. The parent writes
+the field the guard reads before the call. Let the child write as soon
+as the callee has completed the wrong statement, while the caller waits. -/
+def outsideBlock (whole : Bool) (callee : Body T) : Lowered :=
+  let w := writer whole
+  { prog := [
+      { locals := [("h", "Shared", .own), ("g", "Shared", .own), ("x", "Status", .ref), ("r", "u8", .ref)],
+        nodes := [
+          nd [.share "h" (.leaf (lit (status 0))) "Status"] [1],
+          nd [.handle "g" (B "h")] [2],
+          nd [.start 1 [mv (B "g")] none] [3],
+          nd [.atomicBegin "x" (B "h") []] [4],
+          nd [.assign (via "x" [.field 0]) (.leaf (lit (.int 8 false 2))), .scopeExit []] [5],
+          nd [.formRef "r" (via "x" [.field 0])] [6],
+          nd [.call 2 [] [] none false] [7],
+          nd [.atomicEnd "x"] [8],
+          nd [.scopeExit [["x"]]] [9],
+          nd [.join] [10],
+          nd [.scopeExit [["r", "h", "g"]]] [11],
+          nd [retStatus 0] []] },
+      { w with nodes := w.nodes.set 0 (nd [.atomicBegin "w" (B "c") [via "w" [.field 0]]] [1]) },
+      callee], guards := [((1, "w"), nonzero)] }
+
+def untilPoint (L : Lowered) (pt : Pt) : Nat → Machine Pt → Option (Machine Pt)
+  | 0, _ => none
+  | n + 1, m =>
+    if ((m.strand? []).bind (·.frames.head?)).any (·.point == pt) then some m
+    else (stepBy L env m []).bind (untilPoint L pt n)
+
+def waitingCaller (whole : Bool) : Bool :=
+  let L := outsideBlock whole skippedEnd
+  (untilPoint L (2, 1) 18 (Machine.start L)).any fun before =>
+    beforeEnd before && source statusCells L before &&
+    (steps L before [[], [0], [0]]).any fun m =>
+      source statusCells L m && exits L m [0] (1, 1) &&
+      ((m.strand? []).any fun st =>
+        st.holding.isEmpty && st.frames.map (·.point) == [(2, 2), (0, 7)]) &&
+      (stepBy L env m [0]).any fun n =>
+        n.record && n.ended.isNone && refValid n.trace parentRef == !whole &&
+        ((n.strand? []).any fun st => agrees statusCells L n st == !whole) &&
+        ((n.strand? [0]).any (agrees statusCells L n))
+
+/-- Cache the analysis of each body for the longer interleavings. -/
+def fullWalk (L : Lowered) : Bool :=
+  let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody statusCells (L.pr i) b).pass.ins
+  walk L env (fun m => envFree L m && m.record &&
+    realizedAt L statusCells L.prog L.pr (fun p => some p) Sym.own
+      (fun fn _ => ins.getD fn []) m)
+    (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
+
+#guard statics statusCells (outsideBlock true skippedEnd)
+#guard fullWalk (outsideBlock true skippedEnd)
+#guard waitingCaller true
+#guard statics statusCells (outsideBlock false skippedEnd)
+#guard fullWalk (outsideBlock false skippedEnd)
+#guard waitingCaller false
+
+/-- With just the spurious end removed, the guard cannot take effect
+while the caller still holds the state. -/
+def ordinary : Body T := { skippedEnd with nodes := skippedEnd.nodes.set 1 (nd [] [2]) }
+
+#guard statics statusCells (outsideBlock true ordinary)
+#guard fullWalk (outsideBlock true ordinary)
+#guard (let L := outsideBlock true ordinary
+        (untilPoint L (2, 1) 18 (Machine.start L)).any fun before =>
+          (steps L before [[], [0]]).any fun m =>
+            ((m.strand? []).any fun st => st.holding == [([], 0)]) &&
+              (stepBy L env m [0]).isNone)
+
+/-- Proposed extra test for the missing-entry case of atomicsClosed. -/
+def labelledBackedges (b : Body T) : Bool :=
+  let ins := b.opensOnEntry
+  let missing := fun i : Nat => ((ins[i]?).bind id).isNone
+  (List.range b.nodes.length).all fun j => !missing j || (backPreds b j).all missing
+
+def unreachable : Body T := { skippedEnd with nodes := skippedEnd.nodes.set 0 (nd [] [4]) }
+
+#guard !labelledBackedges skippedEnd
+#guard unreachable.atomicsClosed && labelledBackedges unreachable
+#guard [firstAtomic, statementInLoop, branchAndLoopInBlock].all fun L => L.prog.all labelledBackedges
+
+-- A non-atomic body can also enter solely by a backedge. Do not reject
+-- it merely because the extra test would be false.
+#guard ordinary.atomicsClosed && !labelledBackedges ordinary
 
 end OwnFixture.ScopeExitResearch
