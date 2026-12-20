@@ -298,15 +298,17 @@ private def mixedCycle (grouped swapped : Bool) : Program :=
     [unitGeneric "f" [binder "T", c "n"] 100 [callStmt "g" args 102],
      unitGeneric "g" gs 200 [callStmt "f" [arg "U", cTerm (.name "m")] 202], mainWith []])
 
-private def rejectsReordered (grouped : Bool) : Bool :=
-  match runProbe (mixedCycle grouped true) with
-  | .reject r => r.rule == "FN-6" && r.site == cat 102 107
-  | _ => false
+private def expectCycle (label : String) (p : Program)
+    (details : Rejection → Bool := fun _ => true) : IO Unit := do
+  let verdict := runProbe p
+  if let .reject r := verdict then
+    if r.rule == "FN-6" && r.site == cat 102 107 && details r then return
+  throw (IO.userError s!"{label}: expected FN-6 at the first call, got {repr verdict}")
 
 #guard accepted (mixedCycle false false)
 #guard accepted (mixedCycle true false)
-#guard rejectsReordered false
-#guard rejectsReordered true
+#eval expectCycle "mixed order" (mixedCycle false true)
+#eval expectCycle "expanded order" (mixedCycle true true)
 
 -- FN-6 closedness descends into the const arguments of a type. Only
 -- the bare n in the second position is unchanged forwarding.
@@ -315,18 +317,14 @@ private def arrayCycle (size : CTerm) : Program :=
     [callStmt "f" [tyN "Array" [tyP "u8", cTerm size], cTerm (.name "n")] 102], mainWith []]
 
 #guard accepted (arrayCycle (.num 1))
-#guard match runProbe (arrayCycle (.name "n")) with
-  | .reject r => r.rule == "FN-6" && r.site == cat 102 107
-  | _ => false
+#eval expectCycle "open array length" (arrayCycle (.name "n"))
 
 -- FN-6 and DIAG-5 require the cycle, changed argument and a repair.
-#guard match runProbe (constructed [
+#eval expectCycle "cycle report" (constructed [
     unitGeneric "f" [{ name := "T" }] 100 [callStmt "g" [tyN "Option" [tyN "T"]] 102],
-    unitGeneric "g" [{ name := "U" }] 200 [callStmt "f" [tyN "U"] 202], mainWith []]) with
-  | .reject r => r.rule == "FN-6" && r.site == cat 102 107 && r.repair.isSome &&
-      r.payload.take 3 == (["f", "g", "f"].map fun n => (DeclRef.decl rootMod n).text) &&
-      r.payload.length == 4
-  | _ => false
+    unitGeneric "g" [{ name := "U" }] 200 [callStmt "f" [tyN "U"] 202], mainWith []]) fun r =>
+  r.repair.isSome && r.payload.length == 4 &&
+    r.payload.take 3 == (["f", "g", "f"].map fun n => (DeclRef.decl rootMod n).text)
 
 /-! ## TYPE-8: forms with no place
 
