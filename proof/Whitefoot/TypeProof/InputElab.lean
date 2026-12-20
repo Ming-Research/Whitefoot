@@ -112,15 +112,16 @@ theorem taken_mem {fuel n : Nat} {ts rest : TyW} {ws : List TyW}
 identities in `key`, and whose covered bindings expand to known
 arguments, gives known arguments and leaves covered tokens. -/
 theorem items_known (prel : ∀ n, key (.prelude n)) {sc : NameScope} {pt : Point} {site : Site}
+    {Cov : WTok → Prop}
     {binding : DeclRef → DeclView → ItemElab (List TArg)}
-    (look : ∀ q k, Covered sc (.name q k) → ∀ r d c,
+    (look : ∀ q k, Cov (.name q k) → ∀ r d c,
       lookup sc (typeNameUse q pt site) = .ok (.target (.decl r d) c) → key (DeclId.ofRef sc.p.stdRoot r))
-    (bind : ∀ q k, Covered sc (.name q k) → ∀ r b, groupTarget sc pt site q = some (.binding r b) →
+    (bind : ∀ q k, Cov (.name q k) → ∀ r b, groupTarget sc pt site q = some (.binding r b) →
       ∀ memo, MemoOK key memo → ∀ xs memo', (binding r b).run memo = .ok (xs, memo') →
         ArgsKnown key xs ∧ MemoOK key memo') :
-    ∀ fuel inArgs n ts, (∀ tok ∈ ts, Covered sc tok) → ∀ memo, MemoOK key memo →
+    ∀ fuel inArgs n ts, (∀ tok ∈ ts, Cov tok) → ∀ memo, MemoOK key memo →
       ∀ xs rest memo', (elabItems binding sc pt site inArgs fuel n ts).run memo = .ok ((xs, rest), memo') →
-        ArgsKnown key xs ∧ (∀ tok ∈ rest, Covered sc tok) ∧ MemoOK key memo' := by
+        ArgsKnown key xs ∧ (∀ tok ∈ rest, Cov tok) ∧ MemoOK key memo' := by
   intro fuel
   induction fuel with
   | zero =>
@@ -136,8 +137,8 @@ theorem items_known (prel : ∀ n, key (.prelude n)) {sc : NameScope} {pt : Poin
       cases ts with
       | nil => cases ok
       | cons tok ts =>
-        have tail : ∀ x ∈ ts, Covered sc x := fun x hx => cov x (List.mem_cons_of_mem _ hx)
-        have here : Covered sc tok := cov tok List.mem_cons_self
+        have tail : ∀ x ∈ ts, Cov x := fun x hx => cov x (List.mem_cons_of_mem _ hx)
+        have here : Cov tok := cov tok List.mem_cons_self
         rw [elabItems.eq_def] at ok
         cases tok with
         | const c =>

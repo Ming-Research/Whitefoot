@@ -86,7 +86,8 @@ theorem source_of {k : ModId} {name : String} {d : DeclView} {g0 : FileId}
   | none => exact absurd sat (List.find?_eq_none.mp hf g0 hg0)
   | some g =>
     refine ⟨g, rfl, List.mem_of_find?_eq_some hf, ?_, ?_⟩
-    · obtain ⟨x, hx, e⟩ := List.any_eq_true.mp (List.find?_some hf)
+    · have test := List.find?_some hf
+      obtain ⟨x, hx, e⟩ := List.any_eq_true.mp test
       simp only [Bool.and_eq_true, decide_eq_true_eq] at e
       rw [← e.2]
       exact hx
@@ -101,7 +102,7 @@ theorem source_of {k : ModId} {name : String} {d : DeclView} {g0 : FileId}
         exact hf.symm
 
 /-- A found declaration's scope is a retained declaration's. -/
-theorem source_retained {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) {k : ModId} {name : String}
+theorem source_retained {k : ModId} {name : String}
     {d : DeclView} (named : d.name = name)
     (place : (k = m ∧ ∃ g, (g, d) ∈ moduleDecls p m) ∨
       (k ≠ m ∧ k ∈ (read p m).interfaces ∧ ∃ g, (g, d) ∈ interfaceDecls p k)) :
@@ -167,7 +168,7 @@ theorem bind_good {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups
       rw [group_covered]
       exact cov
     obtain ⟨named, _, place⟩ := found_retained C L hret cov' hl (.inl rfl)
-    obtain ⟨g, src', hret'⟩ := source_retained C named place
+    obtain ⟨g, src', hret'⟩ := source_retained named place
     simp only [scopeOf, NameScope.of] at hs
     rw [src'] at hs
     cases hs
@@ -241,8 +242,9 @@ theorem step_known {K : DeclId → Prop} {read : NameScope → DeclRef → DeclV
           dsimp only at done
           split at done
           · cases done
-          · cases done
-            exact child src loc q args bt memo hm ys tail mid (BindingProjection.use_ok.mp got)
+          · have res := child src loc q args bt memo hm ys tail mid (BindingProjection.use_ok.mp got)
+            cases done
+            exact res
       · cases ok
     · cases ok
 
@@ -277,6 +279,7 @@ theorem binding_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Loo
           subst e
           rfl
         refine (items_known (key := key p m) prel (sc := src) (pt := none) (site := b.site)
+          (Cov := Covered src)
           (binding := bindingItems depth src) ?_ ?_ _ true _ _ ?_ memo0 hm0 xs0 tail0 memo1 run).imp_right
           (fun x => x.2)
         · intro q' k' cov' r' d' c' hl
@@ -324,6 +327,7 @@ theorem written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Loo
   obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
   cases e
   obtain ⟨ka, _, _⟩ := items_known (key := key p m) key_prelude (sc := NameScope.of pr l3 p n f d)
+    (Cov := Covered (NameScope.of pr l3 p n f d))
     (pt := pt) (site := s)
     (binding := fun r b => bindingItems (FullArguments.bound p) (NameScope.of pr l3 p n f d) r b)
     (fun q k cov r d' c hl => found_key C L h (u := typeNameUse q pt s) cov rfl hl (.inl rfl))
