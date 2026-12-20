@@ -343,8 +343,9 @@ the round. Equal counts alone cannot establish identical work.
 In the first two rows part 1 took the same time while the total differed
 by 115 s, more than the entire saving sought in that job. The spread
 across all six is 564 s. Hosts, revisions, selection within jobs and
-test inventories can all change between rounds. For attribution use
-the same revision and inspect the other jobs separately.
+test inventories can all change between rounds. Use the same revision
+to isolate the effect on part 1. For the whole round, inspect the actual
+jobs and their scope before comparing the recorded totals.
 
 ## Decision and checks for the implementation
 
@@ -363,42 +364,38 @@ there is a separate weakness in comparing them. The fallback arm
 The runs above do not establish that this happened. A focused test of
 the result pair can expose it without another corpus walk.
 
-Separate what a comparison can establish before merge from longer-term
-evidence on the slow models. Pin the revision, base, scope, corpus and
-inventory including the short regressions in both arms. As in the
-[previous round comparison](unit-and-receipt-job-costs.md#how-to-distinguish-the-two-arms),
-restore only the old property work and old build setting in the control
-workload after scope selection. The short regressions exercise the
-same optimized helpers in both arms. Compare cold, uninstrumented
-checks. A traced comparison of the records belongs in a separate check.
-Use the current manifest and listing rather than fixing historical counts.
+Limit the same-revision comparison to unit part 1. Pin the corpus and
+test inventory, including the short regressions, in both arms. Restore
+only the old property work and old build setting in the control workload.
+Keep the short regressions on the same optimized helpers in both arms.
+Compare cold, uninstrumented checks. Separately compare the full records
+using the current manifest and listing. Run the short tests and static
+checks in CI and the ordinary Gate on the revision for merge.
 
 * Verify the build choice in both orders on the same property code.
   Retain `s` only if it still passes the cold screen. In the full jobs
   account for any newly exposed toolchain wait. A shorter Rust build
   can uncover part of the parallel installation.
-* Before merge, compare one complete control and candidate round using
-  the [round accounting](merge-rounds.md#comparison-and-criteria) at
-  the actual change scope. Match the jobs of all six workflows, including
-  platforms, selection and result jobs, and verify the tests and outcomes.
-  Retain failures, incomplete rounds and retries separately. Show each
-  sum, part 1 and the remainder, with the CPU and image where reported.
-  Investigate any increase by job. If attribution remains unclear, take
-  one reverse pair and report both. Require the candidate median runner
-  total across the usable pairs to be no greater than the control median.
-  A mismatch of hosts limits attribution even in a complete pair.
-* Measure the first part from job start to completion, including setup
-  and reporting. Require all candidate first attempts below 300 s,
-  including the comparison and the ordinary Gate on the revision for
-  merge. Record build, wait, tests, group and whole-job times. Compare
-  like models and images directly. Keep unmatched readings visible.
-  If the combination misses, reopen the choice using the measured
-  components. Keep time budgets and coverage intact.
+* Require the first attempt of unit part 1 in the ordinary Gate on the
+  revision for merge to take less than 300 s from job start to completion,
+  including setup and reporting. Record CPU, image, cold build, toolchain
+  wait, tests, group and whole-job times. If it misses, investigate the
+  measured components. Keep time budgets and coverage intact.
+* Use only existing records and ordinary merge checks for whole-round
+  occupancy. Group by the jobs actually run across all six workflows,
+  platforms and check scope, including selection and result jobs. Count
+  each job once per run. Show part 1, the rest and their sum for each
+  round, with medians for each comparable group. Report queues, failures,
+  missing jobs and retries separately. Aim to keep the total from rising.
+  Investigate any increase job by job, including host and revision
+  differences. Mark the evidence insufficient where rounds cannot be
+  compared. Do not start extra full rounds, even in reverse order.
 * The 34-job sample contains only one Xeon 8370C. Waiting for two such
   jobs or three future merges would make the pre-merge decision depend
-  on future work. Use the next ten ordinary Gate runs, following the
-  [part balance study](corpus-walk-and-unit-part-balance.md#unit-jobs),
-  to track every crossing and the distribution by model. Report a
+  on future work. Follow the
+  [part balance study](corpus-walk-and-unit-part-balance.md#unit-jobs)
+  and track every crossing and the distribution by model in the first
+  ten ordinary Gate runs after merge. Report a
   slow model (7763, 9V74 or 8370C) as confirmed only with two independent
   candidate jobs below 300 s, no crossing and a lower median than a
   same-image control on that model. State which models lack evidence.
