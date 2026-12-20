@@ -5644,6 +5644,45 @@ def rangeLengthEntry : Option Bool := do
 #eval expectEq "captured length and element write at entry" rangeLengthEntry (some true)
 #eval expectEq "captured length and element write, frames" ((checkRun (rangeLengthArgs false)).of "FrameAgrees") []
 
+/-- Compare the declared writes with a copying update's destination
+[OP-12]. The body only returns the word. The length entry exercises the
+abstract row interface, without assuming a source operation changes the
+length of a held range. -/
+def rangeLengthUpdate (whole : Bool) : Lowered :=
+  let r := at_ "xs" [.range "Array<u64>" 0 1]
+  let q := r.extend [.index "Slots<u64>" 0]
+  let w := rowWrites "p" (if whole then [] else [.measure Layout.len])
+  { prog := [{
+      locals := [("xs", "Array<u64>", .own)],
+      nodes := [
+        nd [.init "xs" (.leaf (lit (full [u 3])))] [1],
+        nd [.update q 1 [.ref r] [w.path.subst r]] [2],
+        nd [.scopeExit [["xs"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("old", "u64", .own), ("p", "Range<u64>", .ref)], result := some "u64",
+      row := [w], nodes := [nd [.ret (some (.leaf (bare (B "old")))) none] []] }],
+    facts := [(0, .le 0 1), (0, .leLen 1 (B "xs"))] }
+
+def rangeUpdateWrites (whole : Bool) : Option (Bool × Bool) := do
+  let l := rangeLengthUpdate whole
+  let (m, f, _) ← stepAt l (1, 0)
+  let cb ← l.prog[1]?
+  let base := Place.binding ([], 0) "xs"
+  let slot := base.below [Layout.slots, 0]
+  let some (.range b es) := m.store.root? (.binding f.act (entryName "p")) | none
+  guard (b == base && es == [slot] && f.dests == [slot])
+  let ws := writeEntryPlaces m.store cb f.act
+  return (ws == (if whole then [slot] else []), ws.all (apartFromDest f.dests))
+
+#guard judgedPremisesHold (rangeLengthUpdate false)
+#eval expectEq "captured length at update, missing premises" (premisesMissed (rangeLengthUpdate false)) []
+#guard realizedThroughout (checkRun (rangeLengthUpdate false))
+#guard (checkRun (rangeLengthUpdate false)).exit == some 0
+#eval expectEq "whole range at update" (rowsMissed (rangeLengthUpdate true)) ["refArgsApart"]
+#eval expectEq "whole range writes and destination" (rangeUpdateWrites true) (some (true, false))
+#eval expectEq "captured length writes and destination" (rangeUpdateWrites false) (some (true, true))
+#eval expectEq "captured length at update, frames" ((checkRun (rangeLengthUpdate false)).of "FrameAgrees") []
+
 /-! ## Block D's row obligations (#1010)
 
 ### A claim in place of a reference binding
