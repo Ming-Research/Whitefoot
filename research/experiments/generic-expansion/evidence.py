@@ -1118,7 +1118,85 @@ def run_fixture(scratch, stock, instrument, name):
     return result
 
 
+def deep_source(n, order):
+    # One ordinary root, n binary steps, and no operand-directed call.
+    parts = []
+    for level in range(n + 1):
+        calls = "" if level == n else "".join(
+            f"  step{level + 1}::<{head}<T>>();\n" for head in order)
+        parts.append(f"fn step{level}<T>() -> result: unit pure {{\n{calls}  return unit;\n}}\n")
+    parts.append("""fn main() -> status: std::process::ExitStatus pure {
+  step0::<u8>();
+  return std::process::exit_status(code: 0_u8);
+}
+""")
+    return "\n".join(parts).encode()
+
+
+def early_controls(scratch, instrument):
+    root = scratch / "early"
+    root.mkdir()
+    reports = []
+    # Always run the tiny sentinel first. With an absent hook it finishes
+    # normally and the missing stop prevents starting the larger inputs.
+    for n in (2, 8, 32, 96):
+        for order in (("Box", "Option"), ("Option", "Box")):
+            source = deep_source(n, order)
+            (root / "deep.wf").write_bytes(source)
+            for limit in ("A", "B2", "C2", "B4", "C4", "B8", "C8"):
+                if n == 2 and limit != "A":
+                    continue
+                done = subprocess.run(["taskset", "-c", os.environ["MEASURE_CORE"], instrument,
+                                       "--check", "deep.wf"], cwd=root, capture_output=True,
+                                      env=dict(os.environ, EXPANSION_TRACE=str(root), EXPANSION_EARLY=limit))
+                expect("stop before inventory", done.returncode, 86)
+                fields = done.stdout.decode().strip().split("\t")
+                decision, target, *counts, paths = fields
+                row = dict(n=n, first=order[0], limit=limit, decision=decision, target=target,
+                           source=sha256(source).hexdigest(), paths=paths.split(";"))
+                row.update(zip(("nodes", "distinct_keys", "expanded_keys", "expansions", "edges",
+                                "attempts", "repeats", "new_terms", "pending", "eligible", "vectors", "ns"),
+                               map(int, counts), strict=True))
+                reports.append(row)
+    expect("early inventory files", list(root.glob("unit-*.tsv")), [])
+    check_early(reports)
+    return reports
+
+
+def check_early(reports):
+    expected = {(n, first, limit) for n in (2, 8, 32, 96) for first in ("Box", "Option")
+                for limit in (["A"] if n == 2 else ["A", "B2", "C2", "B4", "C4", "B8", "C8"])}
+    same_members("early cases", {(r["n"], r["first"], r["limit"]) for r in reports}, expected)
+    expect("early records", len(reports), len(expected))
+    costs = {}
+    for row in reports:
+        order = ("Box", "Option") if row["first"] == "Box" else ("Option", "Box")
+        source = deep_source(row["n"], order)
+        expect("early source", row["source"], sha256(source).hexdigest())
+        k = 1 if row["limit"] == "A" else int(row["limit"][1:])
+        depth = k.bit_length()
+        expect("early outcome", (row["decision"], row["target"]), ("excess", f"step{depth}"))
+        expect("early allowance", (row["eligible"], row["vectors"]), (1, k + 1))
+        paths = row["paths"]
+        expect("early witness count", len(paths), k + 1)
+        expect("early distinct paths", len(set(paths)), k + 1)
+        for path in paths:
+            sites = list(map(int, path.split(">")))
+            expect("early witness length", len(sites), depth + 1)
+            for i, offset in enumerate(sites):
+                if not source[offset:].startswith(f"step{i}::<".encode()):
+                    raise Mismatch("early witness site")
+        # Work in the prefix is independent of the size of the remaining
+        # binary tree. Parsing, graph extraction and eligibility read it once.
+        prefix = [row[key] for key in ("distinct_keys", "expanded_keys", "expansions", "edges",
+                                       "attempts", "repeats", "new_terms", "pending")]
+        expect("early prefix", prefix, costs.setdefault(k, prefix))
+        if not row["nodes"] or not row["ns"] or row["expanded_keys"] >= row["distinct_keys"]:
+            raise Mismatch("early counters")
+
+
 def probe_pilot(scratch, stock, instrument, module):
+    early = early_controls(scratch, instrument)
     # A trace pass can allocate and compare sets. The separate timing
     # passes perform no graph extraction or serialization of requests.
     def emit(binary, **extra):
@@ -1170,7 +1248,7 @@ def probe_pilot(scratch, stock, instrument, module):
     summary = {name: dict(result, units=summarize(result["units"])) for name, result in fixtures.items()}
     record = {"stock_trace": "absent", "trace_sha256": traced["sha256"], "outcome": unit["outcome"],
               "phases": unit["phases"],
-              "trials": trials, "fixtures": summary, "workloads": programs}
+              "trials": trials, "early": early, "fixtures": summary, "workloads": programs}
     # Preparation delivers the observations. Only the reader of the
     # downloaded files may count them as evidence.
     failures = []
@@ -1267,6 +1345,7 @@ def verify_slice(directory, identity, *, downloaded):
     check_pilot(records, downloaded)
     if identity["piece"] == PROBE and downloaded:
         probe = records["candidate", "pilot"]["probe"]
+        check_early(probe["early"])
         controls = list(fixture_controls(fixture_traces(directory, probe["fixtures"])))
         expect("fixture controls", probe["fixture_controls"], controls)
         check_workloads(directory, probe["workloads"])
