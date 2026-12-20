@@ -39,6 +39,7 @@ deriving instance Lean.ToExpr for StepR
 deriving instance Lean.ToExpr for RPlace
 deriving instance Lean.ToExpr for Loc
 deriving instance Lean.ToExpr for Holder
+deriving instance Lean.ToExpr for BoundWrite
 deriving instance Lean.ToExpr for AState
 
 /-- The fixtures' types, named. -/
