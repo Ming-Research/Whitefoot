@@ -76,15 +76,20 @@ private def direct : Program :=
 
 /-! ## How much a check over hand-built records can assume
 
-The first field changes T to Grow<T>. Only its site varies. The last
-field is an incomplete token stream with an unresolved head. -/
+The first field changes T to Grow<T>. Its recorded site can disagree
+with the module supplying the argument, even with complete types. -/
 
-private def growth (s : Site) : DeclView :=
+private def completeGrowth (s : Site) : DeclView :=
   { kind := .struct, name := "Grow", site := mainAt 0 12, generic := true,
     header := { generics := [{ name := "T" }] },
     fields := [{ name := "more", ty := tyN "Grow" [tyN "Grow" [tyN "T"]], site := s },
-               { name := "value", ty := tyN "T", site := mainAt 40 54 },
-               { name := "other", ty := [.name (here "Missing") 1], site := mainAt 55 70 }] }
+               { name := "value", ty := tyN "T", site := mainAt 40 54 }] }
+
+-- Add an incomplete token stream with an unresolved head.
+private def growth (s : Site) : DeclView :=
+  let d := completeGrowth s
+  { d with fields := d.fields ++
+      [{ name := "other", ty := [.name (here "Missing") 1], site := mainAt 55 70 }] }
 
 private def raw (s : Site) := bundleProgram rootMain { items := [.decl (growth s)] }
 
@@ -169,6 +174,42 @@ example : L3.Declarations (Inventory.ofProgram fixtureParams l3Fixture (raw (sig
     decide
 
 open L3.LayoutSearch
+
+private def misplaced : RecordView := { items := [.decl (completeGrowth (signAt 13 39))] }
+private def outside := bundleProgram rootMain misplaced
+private def foreignSite :=
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, {}), (dataSign, {}), (rootIface, {}), (rootMain, misplaced)]
+
+-- Source shape and argument checking accept the complete record. The
+-- reference return still exists, and the layout guard still excludes more.
+#guard
+  let d := completeGrowth (signAt 13 39)
+  let sc := NameScope.of fixtureParams l3Fixture outside rootMod rootMain d
+  let inv := Inventory.ofProgram fixtureParams l3Fixture outside
+  let t := growTy (.param 0)
+  outside.unitModules == [rootMod] && !(outside.recordsOf rootMod).contains dataSign &&
+    L3.SourceRecord.shape d && L3.SourceRecord.paths rootMain misplaced d &&
+    (type6Inventory fixtureParams l3Fixture outside rootMod).isEmpty &&
+    (L3.argumentFaults sc).isEmpty && !(layoutCycles inv t 2 [] t).isEmpty &&
+    search inv .belowRoot t == .blocked ⟨t, 0, ⟨growTy t, .ty t, []⟩⟩
+
+#guard foreignSite.unitModules == [dataMod, rootMod] && (foreignSite.recordsOf dataMod).contains dataSign
+
+-- Only the declaration's module reports FN-6. The diagnostic keeps the
+-- field's original site, whether absent from the unit or in another module.
+private def checkGrowthOwner (p : Program) : IO Unit := do
+  let faults := p.unitModules.flatMap fun m =>
+    (moduleStaged fixtureParams l3Fixture p m).filterMap fun (stage, r) =>
+      if r.rule == "FN-6" then some (m, stage, r) else none
+  let [(m, .semantic, r)] := faults
+    | throw (IO.userError s!"expected one semantic FN-6 report for Grow.more, got {repr faults}")
+  unless m == rootMod && r.site == signAt 13 39 && r.repair.isSome &&
+      r.payload == [growId.text, growId.text, (growTy (.param 0)).text] do
+    throw (IO.userError s!"expected FN-6 in the module declaring Grow, got {repr faults}")
+
+#eval checkGrowthOwner outside
+#eval checkGrowthOwner foreignSite
 
 -- The obstruction carries the reachable instance, the original field
 -- index, the growing application, its argument and the zero-edge route
