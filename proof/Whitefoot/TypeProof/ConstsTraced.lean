@@ -1074,8 +1074,8 @@ theorem binder_candidate (locals : sc.locals = localsOf sc.d) {g : Modules.Gener
   have group : Modules.groupBinder b = (.constParam, .value) := by
     simp [Modules.groupBinder, lower]
   have mem : ∃ ln ∈ sc.d.localDecls, ln.name = b ∧ ln.sort = .constParam ∧ ln.pos = .header := by
-    refine ⟨{ name := b, domain := some (Modules.groupBinder b).2, sort := (Modules.groupBinder b).1,
-      pos := .header, site := sc.d.site }, ?_, rfl, by rw [group], rfl⟩
+    refine ⟨⟨b, some (Modules.groupBinder b).2, (Modules.groupBinder b).1, .header, none, sc.d.site⟩,
+      ?_, rfl, by rw [group], rfl⟩
     unfold Modules.DeclView.localDecls
     simp only [List.mem_append]
     refine .inl (.inl (.inl (.inl (.inl ?_))))
@@ -1145,7 +1145,9 @@ theorem entries_seated (locals : sc.locals = localsOf sc.d) (shape : Shaped sc.d
         cases ht : e.targs.isEmpty with
         | true => exact List.isEmpty_iff.mp ht
         | false => simp [extraFnArgs, FnArgTarget.takesArguments, ht] at check
-      have equal : g.binders.map some = e.qualifier.map itemName := eq_of_beq (List.find?_some intro)
+      unfold introductionOf at intro
+      have test := List.find?_some intro
+      have equal : g.binders.map some = e.qualifier.map itemName := eq_of_beq test
       have chosen : (gi, g) ∈ introductions sc r := List.mem_of_find?_eq_some intro
       have hg : g ∈ sc.d.header.generics :=
         List.mem_of_getElem? (indexed_iff.mp (List.mem_filter.mp chosen).1)

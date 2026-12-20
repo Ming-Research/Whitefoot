@@ -3953,8 +3953,9 @@ interface and substituted by the introduction's forwarding
 `Foo<B>`, and `fn g<interface I>`. The program is accepted, its one const
 token is `B`'s `2 + 2`, its one slot is `B`'s, and `g`'s substituted
 member item holds the literal 4, because `CArg.subst` folds an operation
-over two literals. No source the statement named covered 4: run
-RUN_PROBE at `152794d52` passed with those guards and no correction.
+over two literals. No source the statement named covered 4: the
+[`proof` run 50622817861](https://github.com/Ming-Research/Whitefoot/actions/runs/50622817861)
+at `152794d52` passed with those guards and no correction.
 `ConstFrom.memberClosed` names a `ClosedConst` read in an introduced
 interface and substituted by its forwarding, and `literal_of_from`
 evaluates it as the closed const it is, since substitution leaves a
