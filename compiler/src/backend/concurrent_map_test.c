@@ -220,14 +220,8 @@ void wf__watch_unit(void *watch, wf_watch_list *list) {
  * there until it is let go. */
 static wf_cmap *pause_map;
 static _Atomic int pause_armed, pause_reached, pause_released;
-
-static void finishing(struct wf_cmap *map) {
-    if (map != pause_map || test_driver != 1 || !atomic_exchange(&pause_armed, 0))
-        return;
-    atomic_store(&pause_reached, 1);
-    while (!atomic_load(&pause_released))
-        sched_yield();
-}
+static cell *old_update_cell;
+static uint64_t old_update_key;
 
 #define THREADS 4
 
@@ -266,6 +260,22 @@ static uint64_t mix64(uint64_t z) {
 static void fail(const char *what, unsigned long long a, unsigned long long b) {
     printf("concurrent-map-test: %s (%llu, %llu)\n", what, a, b);
     exit(1);
+}
+
+static void finishing(struct wf_cmap *map) {
+    if (old_update_cell != NULL) {
+        /* The updater still publishes the old table here. Check before
+         * helping the move, which can wait for this very cell. */
+        uint64_t key = atomic_load(&old_update_cell->key);
+        if (key != old_update_key)
+            fail("a non-inserting update did not restore the old cell before helping the move", key, old_update_key);
+        old_update_cell = NULL;
+    }
+    if (map != pause_map || test_driver != 1 || !atomic_exchange(&pause_armed, 0))
+        return;
+    atomic_store(&pause_reached, 1);
+    while (!atomic_load(&pause_released))
+        sched_yield();
 }
 
 /* What a thread that has run its quota owes another thread's first act:
@@ -1925,6 +1935,56 @@ static void move_at_lock(struct cell *c) {
     table *t = atomic_load(&map->current);
     start_move(map, t);
     help(map, t);
+}
+
+/* An existing-entry writer can meet a move at its cell lock or after
+ * finding the entry. Both paths must give back the old cell. */
+static void present_update_follows_move(int after_found) {
+    test_driver = 0;
+    wf_cmap *map = wf_cmap_create_entries(16, 8, 0);
+    other_user = wf_cmap_user_at(map, 1);
+    uint64_t capacity = atomic_load(&map->current)->capacity;
+    wf_table_entry entry;
+    cell *first_cell = NULL;
+    /* Insert the target first, so even with narrowed hashes its cell is
+     * the first match. Fill to half so the forced move grows the table. */
+    for (uint64_t key = 0; key < capacity / 2; key++) {
+        uint64_t *slot = wf__table_lock_entry(map, (const unsigned char *)&key, sizeof key, 0, &entry);
+        slot[0] = 1;
+        slot[1] = 11 + key;
+        if (key == 0)
+            first_cell = entry.inner.cell;
+        wf__table_unlock_entry(&entry, 1);
+    }
+    if (first_cell == NULL)
+        fail("the growth test did not seed its existing entry", 0, 1);
+
+    const uint64_t zero = 0;
+    const unsigned char *key = (const unsigned char *)&zero;
+    old_update_key = tag_of(key, sizeof zero);
+    old_update_cell = first_cell;
+    if (after_found)
+        read_found_map = map;
+    else
+        at_lock = move_at_lock;
+    uint64_t *slot = wf__table_lock_entry(map, key, sizeof zero, 4, &entry);
+    table *current = atomic_load(&map->current);
+    if (at_lock != NULL || read_found_map != NULL || old_update_cell != NULL || current->capacity <= capacity)
+        fail("a non-inserting update did not follow the forced growth", current->capacity, capacity);
+    cell *updated = entry.inner.cell;
+    if (updated == NULL || entry.inner.table != current || entry.inner.fresh || entry.inner.upgraded ||
+        !(atomic_load(&updated->key) & LOCKED) || slot[0] != 1 || slot[1] != 11)
+        fail("a non-inserting update did not lock its existing entry in the new table", slot[0], slot[1]);
+    slot[1] = 77;
+    wf__table_unlock_entry(&entry, 1);
+
+    test_driver = 1;
+    const uint64_t *read = wf__table_lock_entry(map, key, sizeof zero, 1, &entry);
+    if (read[0] != 1 || read[1] != 77 || wf_cmap_count(map) != capacity / 2)
+        fail("a non-inserting update was not retained after growth", read[1], wf_cmap_count(map));
+    wf__table_unlock_entry(&entry, 1);
+    test_driver = 0;
+    wf_cmap_destroy(map);
 }
 
 /* A statement that locks its key's cell in a table a move has left reads
@@ -5059,6 +5119,12 @@ int main(int argc, char **argv) {
      * than at the gate's limit. */
     alarm(120);
     set_patience(PATIENCE, PATIENCE);
+    if (argc == 3 && strcmp(argv[1], "present-update-move") == 0 &&
+        (strcmp(argv[2], "before-lock") == 0 || strcmp(argv[2], "after-found") == 0)) {
+        present_update_follows_move(strcmp(argv[2], "after-found") == 0);
+        printf("concurrent-map-test: present update move %s passed\n", argv[2]);
+        return 0;
+    }
     if (argc == 2 && strcmp(argv[1], "key-set-bytes") == 0) {
         key_set_retained_bytes(wf__key_set_bytes);
         puts("concurrent-map-test: retained-byte checks passed");
@@ -5127,6 +5193,8 @@ int main(int argc, char **argv) {
     if (argc != 1) return 2;
     entries_noninserting();
     if (ENTRY_TESTS) {
+        present_update_follows_move(0);
+        present_update_follows_move(1);
         heap_accounting();
         entries_huge_capacity();
         entries_sequential();
