@@ -398,6 +398,11 @@ structure ExpansionWitnesses (sc : NameScope) : Prop where
   written : WrittenExpansions sc
   binding : ∀ q items, sc.d.bindsTo = some (q, items) → ∃ dst xs, BindingResult sc q items dst xs
   initializer : ∀ c ∈ sc.d.initializerCalls, ∃ id xs, InitializerResult sc c id xs
+  /-- A call consumes whole arguments. In particular its type positions
+  do not strip a reference wrapper as a signature can. -/
+  call : ∀ i c, (i, c) ∈ sc.d.writtenCalls →
+    (∃ xs, Expands sc (some i) c.site c.targs xs) ∧
+    (∃ ys, Expands sc (some i) c.site c.bare ys)
 
 def ListScope (sc : NameScope) (s : Site) (ws : List Modules.TyW) (xs : List Argument) : Prop :=
   ClosedBindings sc none s ws → ListHeaders sc xs → fullList sc (header sc) xs = true

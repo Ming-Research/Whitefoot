@@ -81,35 +81,6 @@ private theorem take_cons (fuel n : Nat) (t : WTok) (ts : TyW) :
         | some (ys, tail) => some ((t :: xs.flatten) :: ys, tail) := by
   cases t <;> rfl
 
-/-- The splitter also runs in type elaboration, which can succeed
-before a source record has been checked. Preserve any successful cut
-without requiring source shape for the items or the suffix. -/
-theorem extend {fuel n : Nat} {ts rest : TyW} {ws : List TyW}
-    (cut : takeItems fuel n ts = some (ws, rest)) (extra : Nat) (suffix : TyW) :
-    takeItems (extra + fuel) n (ts ++ suffix) = some (ws, rest ++ suffix) := by
-  induction fuel generalizing n ts ws rest with
-  | zero =>
-    cases n with
-    | zero => cases cut; rw [takeItems]
-    | succ => contradiction
-  | succ fuel ih =>
-    cases n with
-    | zero => cases cut; rw [takeItems]
-    | succ n =>
-      cases ts with
-      | nil => contradiction
-      | cons t ts =>
-        rw [take_cons] at cut
-        split at cut
-        · contradiction
-        next xs mid first =>
-          split at cut
-          · contradiction
-          next ys tail later =>
-            cases cut
-            rw [List.cons_append, Nat.add_succ, take_cons, ih first]
-            simp only [ih later]
-
 private theorem head (t : WTok) (ts : TyW) (n : Nat) :
     arguments (n + 1) (t :: ts) =
       ((match t with

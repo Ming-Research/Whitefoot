@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentCallables
+import Whitefoot.TypeProof.BindingApplications
 
 /-! # Expansion in the declaring scope of every binding
 
@@ -71,13 +72,19 @@ theorem Checked.supplier (h : Checked u sc) (reports : ApplicationReportChecks)
 
 /-- Only after construction of the complete body do we use the checker's
 application projection to justify publication of its interface. -/
-def BodyProjection : Prop :=
-  ∀ (sc : NameScope) r b src zs, scopeOf sc r b = some src → FullArguments.Body src zs →
-    ∃ app memo, (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (app, memo)
+private theorem Supplied.application {src : NameScope} {zs : List Argument}
+    (body : Supplied src zs) (loc : scopeOf sc r b = some src) :
+    ∃ app memo, (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (app, memo) := by
+  have decl : src.d = b := by
+    obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
+    rfl
+  obtain ⟨_, _, _, xs, _, written, dest, args, kinds, members, _⟩ := body.body
+  rw [decl] at written args members
+  exact ⟨BindingProjection.project xs,
+    BindingProjection.binding_application loc written dest args kinds members⟩
 
 theorem Checked.member_results (h : Checked u sc) (reports : ApplicationReportChecks)
     (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
-    (project : BodyProjection)
     (prior : ∀ ref, (sc.d.kind = .binding →
       BindingStep sc.pr sc.l3 sc.p (.decl sc.m sc.d.name) ref) →
       SuppliedAt sc.pr sc.l3 sc.p u ref) : MemberResults sc := by
@@ -86,7 +93,7 @@ theorem Checked.member_results (h : Checked u sc) (reports : ApplicationReportCh
   obtain ⟨src, zs, loc, body⟩ := h.supplier reports pass records (use.path long) group
     (prior ref (fun kind => h.member_step kind use member))
   obtain ⟨iface, found⟩ := h.declaredInterface reports pass records use member.1
-  obtain ⟨app, memo, ok⟩ := project sc ref decl src zs loc body.body
+  obtain ⟨app, memo, ok⟩ := body.application loc
   exact ⟨src, zs, iface, loc, body, by simp [bindingInterface, found, ok]⟩
 
 theorem Checked.can_enter (h : Checked u sc) (reports : ApplicationReportChecks)
@@ -120,7 +127,7 @@ private theorem Checked.binding_step (h : Checked u sc) (kind : sc.d.kind = .bin
 /-- The local prefix proof only needs the suppliers actually called by
 the binding list. The induction hypothesis can be reused by both siblings. -/
 theorem supply_all (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
-    (encoding : ArgumentEncoding) (project : BodyProjection) (pass : ArgumentsPass pr l3 p)
+    (encoding : ArgumentEncoding) (pass : ArgumentsPass pr l3 p)
     (records : CompleteRecords p)
     (localList : ∀ (m : ModId) (f : FileId) (d : DeclView), let sc := NameScope.of pr l3 p m f d
       Checked u sc → MemberResults sc → ∀ s ws, BindingList d s ws →
@@ -131,7 +138,7 @@ theorem supply_all (cycles : BindingCycleChecks) (reports : ApplicationReportChe
   intro key ih m f d same kind h
   subst key
   let sc := NameScope.of pr l3 p m f d
-  have members := h.member_results reports pass records project (fun y edge => ih y (edge kind))
+  have members := h.member_results reports pass records (fun y edge => ih y (edge kind))
   have expand (site : Site) (ws : List TyW) (role : BindingList d site ws) :
       ∃ xs, Expands sc none site ws xs := by
     apply localList m f d h members site ws role

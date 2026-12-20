@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.ArgumentStream
+import Whitefoot.TypeProof.ArgumentReplay
 import Whitefoot.TypeProof.ArgumentTraces
 
 /-! # Children of a type argument
@@ -109,13 +109,34 @@ inductive TypeInputs (sc : NameScope) (pt : Point) (s : Site) : List TyW → Lis
       TypeInputs sc pt s ws ts → TypeInputs sc pt s vs us →
       TypeInputs sc pt s (ws ++ vs) (ts ++ us)
 
-/-- The ordered type column of the flattened application. This is a
-projection of existing derivations, independent of the enclosing name,
-the argument checks and any placement judgment. -/
-def TypeColumns : Prop :=
-  ∀ {sc pt s ws ts}, TypeInputs sc pt s ws ts →
+/-- Concatenate the projections in the stable table before returning
+to the checker. This preserves the memo shared between siblings. -/
+private theorem TypeInputs.parsed {ts : List Ty} (inputs : TypeInputs sc pt s ws ts) :
+    ∃ args, BindingProjection.Parsed sc pt s true ws.length ws.flatten args [] ∧
+      args.filterMap (fun | .ty t => some t | _ => none) = ts := by
+  induction inputs with
+  | @expanded ws xs read =>
+    exact ⟨_, BindingProjection.parsed read s, (BindingProjection.projected_columns xs).1⟩
+  | @plain q k rest t group read =>
+    obtain ⟨_, ok⟩ := BindingProjection.scan_type (by
+      intro q k rest eq
+      cases eq
+      exact group) read
+    refine ⟨[.ty t], ?_, rfl⟩
+    simpa using BindingProjection.parsed_of ok
+  | append _ _ left right =>
+    obtain ⟨a, first, ta⟩ := left
+    obtain ⟨b, next, tb⟩ := right
+    refine ⟨a ++ b, ?_, ?_⟩
+    · rw [List.length_append, List.flatten_append]
+      exact BindingProjection.join first next
+    · rw [List.filterMap_append, ta, tb]
+
+theorem TypeInputs.columns {ts : List Ty} (inputs : TypeInputs sc pt s ws ts) :
     ∃ args, elabArgs sc pt s true ws.length ws.flatten = .ok (args, []) ∧
-      args.filterMap (fun | .ty t => some t | _ => none) = ts
+      args.filterMap (fun | .ty t => some t | _ => none) = ts := by
+  obtain ⟨args, result, types⟩ := inputs.parsed
+  exact ⟨args, result.elaborates, types⟩
 
 def ContainsTypes (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) (ts : List Ty) : Prop :=
   ∀ q k rest, WTok.name q k :: rest ∈ ws → groupTarget sc pt s q = none →

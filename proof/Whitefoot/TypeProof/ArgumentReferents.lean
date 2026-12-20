@@ -83,10 +83,9 @@ private theorem run_position {as : List XArg}
   · contradiction
 
 private theorem TypeInputs.paged {ts : List Ty} (inputs : TypeInputs sc pt s ws ts)
-    (columns : TypeColumns)
     (hit : lookup sc (typeNameUse q pt s) = .ok (.target (.prelude "Run" dom) cls)) :
     elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok (.run true (ts.headD .unit)) := by
-  obtain ⟨args, read, eq⟩ := inputs.named columns hit
+  obtain ⟨args, read, eq⟩ := inputs.named hit
   rw [← eq]
   exact read
 
@@ -105,7 +104,7 @@ private theorem sole_type {ts : List Ty} {t : Ty} (le : ts.length ≤ 1) (mem : 
     rw [List.length_eq_zero_iff.mp empty] at mem ⊢
     rw [List.mem_singleton.mp mem]
 
-private theorem Readers.paged (r : Readers sc) (columns : TypeColumns)
+private theorem Readers.paged (r : Readers sc)
     (src : Slice sc.d none s (.name q ws.length :: ws.flatten))
     (each : ∀ v ∈ ws, arguments 1 v = true)
     (hit : lookup sc (typeNameUse q none s) = .ok (.target (.prelude "Run" dom) cls))
@@ -125,7 +124,7 @@ private theorem Readers.paged (r : Readers sc) (columns : TypeColumns)
     have present : ∃ t, typePart a = some t := by
       cases a <;> first | exact ⟨_, rfl⟩ | cases kind
     obtain ⟨t, part⟩ := present
-    have projected := (TypeInputs.expanded tr.read).paged columns hit
+    have projected := (TypeInputs.expanded tr.read).paged hit
     simp only [typeParts, part, Option.toList_some, List.append_nil] at projected
     refine ⟨[a], ?_, ?_⟩
     · rw [referentItems, hit, Prefix.whole each]
@@ -137,7 +136,7 @@ private theorem Readers.paged (r : Readers sc) (columns : TypeColumns)
     have count := congrArg List.length (run_position atSite success ok)
     simp only [List.length_map, List.length_cons, List.length_nil] at count
     have eq := sole_type (by rw [count] at bound; exact bound) (contains p k rest mem plain t read)
-    have projected := inputs.paged columns hit
+    have projected := inputs.paged hit
     rw [eq] at projected
     exact (bad (below _ projected ⟨ws, rfl, each, _, mem, path⟩)).elim
 
@@ -167,7 +166,7 @@ theorem Readers.contiguous (r : Readers sc)
       ⟨[w], by simp, by simpa using full, w, List.mem_cons_self, path⟩
     exact (bad.unplaced (below _ (ArgumentExpansion.contiguous read) nested)).elim
 
-theorem Readers.typeRow (r : Readers sc) (columns : TypeColumns)
+theorem Readers.typeRow (r : Readers sc)
     (src : Slice sc.d none s w) (shape : TypeRowShape w) (below : Below sc s w) :
     Referent sc none s w := by
   rcases shape with full | ⟨ts, rfl, full⟩
@@ -180,14 +179,14 @@ theorem Readers.typeRow (r : Readers sc) (columns : TypeColumns)
       split at eq <;> try contradiction
       simp only [arguments, Bool.and_eq_true, Nat.zero_add] at full
       obtain ⟨items, rfl, rfl, each⟩ := Prefix.children_of full.2
-      exact r.paged columns src each hit below
+      exact r.paged src each hit below
     | child each mem path =>
       have clear := below _ read ⟨_, rfl, each, _, mem, path⟩
       rcases bad with ⟨b, u, rfl⟩ | bad
       · obtain ⟨found, args, hit, eq⟩ := elabTy_name read
         unfold namedTy at eq
         split at eq <;> try contradiction
-        exact r.paged columns src each hit below
+        exact r.paged src each hit below
       · exact (bad clear).elim
   · exact r.contiguous src full below
 

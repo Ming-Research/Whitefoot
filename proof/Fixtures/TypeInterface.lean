@@ -451,24 +451,30 @@ example (acyclic : AcceptedGraphAcyclic) (p : Program) (u : BoundUnit)
     (row : p.isBundleModule m = false) : ¬ Reaches (DependsOn p) m m :=
   acyclic p u ok m mem row
 
--- The existence proof receives the projections before any kind or
--- field theorem. The const application proof consumes this same interface.
-example : BindingCycleChecks → ApplicationReportChecks → ArgumentEncoding →
-    ArgumentExpansion.BodyProjection → ArgumentExpansion.TypeColumns → ParameterHeadExpansions :=
+-- Both list results use only the cycle and report premises.
+example : BindingCycleChecks → ApplicationReportChecks → ArgumentExpansionExists :=
+  argumentExpansionExists_of
+
+example : BindingCycleChecks → ApplicationReportChecks → ParameterHeadExpansions :=
   parameterHeadExpansions_of
 
 example : ExpandedArguments → ModuleVerdictSources → RawExchangeSources := rawExchangeSources_of
 
+#print axioms Kernel.bindingCycleChecks_of
+#print axioms Kernel.argumentExpansionExists_of
+#print axioms Kernel.parameterHeadExpansions_of
+#print axioms Kernel.rawExchangeSources_of
+#print axioms Kernel.scopeTypeSources_of
+
 example (once : InventoryConditionsGiveOnce) (reports : ApplicationReportChecks)
-    (project : ArgumentExpansion.BodyProjection) (columns : ArgumentExpansion.TypeColumns)
     (kinds : ArgumentKindsAndScope)
-    (num : ArgumentNumbering) (params : ParameterOrigins) (sub : ArgumentSubstitution)
-    (arity : InstantiationArity) (enc : ArgumentEncoding) (roles : LookupByRoleOnly)
+    (roles : LookupByRoleOnly)
     (resolve : LookupExtendsResolve) (acyclic : AcceptedGraphAcyclic) (edges : WrittenEdges) :
     ModuleFieldSources ∧ PartTypesFinite := by
   have cycles : BindingCycleChecks := bindingCycleChecks_of resolve once acyclic
-  have lists : ArgumentExpansionExists := argumentExpansionExists_of cycles reports enc project columns
-  have ea := expandedArguments_of cycles reports lists kinds num params sub arity enc
+  have lists : ArgumentExpansionExists := argumentExpansionExists_of cycles reports
+  have ea := expandedArguments_of cycles reports lists kinds argumentNumbering parameterOrigins
+    argumentSubstitution instantiationArity argumentEncoding
   exact ⟨moduleFieldSources_of ea roles, partTypesFinite_of resolve acyclic edges ea roles⟩
 
 example (src : NameScope) (checks : ApplicationChecks src)

@@ -17,10 +17,10 @@ variable {sc : NameScope} {u : BoundUnit} {pt : Point} {s : Site}
 /-- The first token uses one recursion step. Its child read therefore
 starts with exactly the same fuel and empty memo as the list projection. -/
 theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc pt s ws ts)
-    (columns : TypeColumns) (hit : lookup sc (typeNameUse q pt s) = .ok found) :
+    (hit : lookup sc (typeNameUse q pt s) = .ok found) :
     ∃ args, elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok (namedTy found args sc) ∧
       args.filterMap (fun | .ty t => some t | _ => none) = ts := by
-  obtain ⟨args, read, types⟩ := columns inputs
+  obtain ⟨args, read, types⟩ := inputs.columns
   refine ⟨args, ?_, types⟩
   simp only [elabArgs] at read
   simp only [elabTy, elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte, hit,
@@ -35,12 +35,12 @@ theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc 
     first | rfl | (rw [step] <;> rfl)
 
 private theorem Children.named (children : Children sc pt s ws) (encoding : ArgumentEncoding)
-    (columns : TypeColumns) (resolved : ∃ found, lookup sc (typeNameUse q pt s) = .ok found) :
+    (resolved : ∃ found, lookup sc (typeNameUse q pt s) = .ok found) :
     ∃ t, elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok t ∧
       ∀ d ts cs, t = .named d ts cs → ContainsTypes sc pt s ws ts := by
   obtain ⟨found, hit⟩ := resolved
   obtain ⟨_, ts, _, inputs, contains, _⟩ := children.project encoding s
-  obtain ⟨args, ok, rfl⟩ := inputs.named columns hit
+  obtain ⟨args, ok, rfl⟩ := inputs.named hit
   refine ⟨_, ok, ?_⟩
   intro d us cs eq
   unfold namedTy at eq
@@ -111,7 +111,7 @@ private theorem nullary {found : Found} {site : Site}
   · exact ⟨[a], .noCallbacks (.atom _ _ _ _ _ _
       (by intro p n more h; cases h; exact plain) read atom part) (by simp)⟩
 
-private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns : TypeColumns)
+private theorem named (h : Checked u sc) (encoding : ArgumentEncoding)
     (src : Slice sc.d pt s (.name q ws.length :: ws.flatten))
     (ok : ∀ v ∈ ws, SourceRecord.arguments 1 v = true)
     (can : CanEnter sc pt s (.name q ws.length :: ws.flatten))
@@ -138,7 +138,7 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns 
       subst ws
       obtain ⟨found, hit⟩ := resolved
       exact .inl (nullary group hit noFault)
-    obtain ⟨ty, read, types⟩ := children.named encoding columns resolved
+    obtain ⟨ty, read, types⟩ := children.named encoding resolved
     rcases type_cases ty with ⟨d, ts, cs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
     · rcases children.inspect with ⟨args, inner⟩ | ⟨p, k, more, t, mem, plain, okTy, path, bad⟩
       · have node : Expands sc pt s [.name q ws.length :: ws.flatten] [.nominal d args] :=
@@ -159,10 +159,10 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns 
 spelling is judged by FORM-5. Reading it only needs the arity and
 the checks at this occurrence, including FN-2 for a bare Run. -/
 theorem Checked.zeroName (h : Checked u sc) (encoding : ArgumentEncoding)
-    (columns : TypeColumns) (src : Slice sc.d pt s [.name q 0])
+    (src : Slice sc.d pt s [.name q 0])
     (can : CanEnter sc pt s [.name q 0]) :
     ∃ xs, Tracked sc pt s [[.name q 0]] xs := by
-  have result := named (ws := []) (q := q) h encoding columns src (by simp) can
+  have result := named (ws := []) (q := q) h encoding src (by simp) can
     (by intro _ mem; contradiction)
   rcases result with done | ⟨p, k, rest, t, eq, ne, _⟩
   · exact done
@@ -191,7 +191,7 @@ private theorem function (h : Checked u sc) (reports : ApplicationReportChecks)
 Recursion at a function visits just its trailing arguments. -/
 theorem Checked.item (h : Checked u sc) (reports : ApplicationReportChecks)
     (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
-    (encoding : ArgumentEncoding) (columns : TypeColumns) (members : MemberResults sc)
+    (encoding : ArgumentEncoding) (members : MemberResults sc)
     (placements : RawPlacements sc) (src : Slice sc.d pt s w)
     (ok : SourceRecord.arguments 1 w = true) (can : CanEnter sc pt s w) :
     ItemResult sc pt s w := by
@@ -229,7 +229,7 @@ theorem Checked.item (h : Checked u sc) (reports : ApplicationReportChecks)
       obtain ⟨items, eq, size, each⟩ := Prefix.children_of valid.2
       have children := nested eq each
       subst ts k
-      exact named h encoding columns loc each allowed children
+      exact named h encoding loc each allowed children
     | fnArg path k a =>
       simp only [SourceRecord.arguments, Bool.and_eq_true, Nat.zero_add] at valid
       obtain ⟨qual, args, eq, qlen, len, each⟩ := Prefix.function_of valid.2
@@ -242,12 +242,12 @@ theorem Checked.item (h : Checked u sc) (reports : ApplicationReportChecks)
 Each occurrence gets only those binding hypotheses available to its list. -/
 theorem Checked.actuals (h : Checked u sc) (reports : ApplicationReportChecks)
     (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
-    (encoding : ArgumentEncoding) (columns : TypeColumns) (members : MemberResults sc)
+    (encoding : ArgumentEncoding) (members : MemberResults sc)
     (placements : RawPlacements sc) (role : Actuals sc.d pt s ws)
     (can : CanEnter sc pt s ws.flatten) : ∃ xs, Tracked sc pt s ws xs := by
   have each : Children sc pt s ws := by
     intro v mem
-    exact h.item reports pass records encoding columns members placements
+    exact h.item reports pass records encoding members placements
       (role.slice mem) (role.complete h.shape v mem)
       (can.slice (fun t ht => List.mem_flatten.mpr ⟨v, mem, ht⟩) s)
   apply each.placed
@@ -257,19 +257,19 @@ theorem Checked.actuals (h : Checked u sc) (reports : ApplicationReportChecks)
 /-- Close the dependency induction using the local prefix proof for
 the application and every entry, including the zero-entry case. -/
 theorem suppliers {pr l3 p} (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
-    (encoding : ArgumentEncoding) (project : BodyProjection) (columns : TypeColumns)
+    (encoding : ArgumentEncoding)
     (placements : ∀ sc, Checked u sc → RawPlacements sc)
     (pass : ArgumentsPass pr l3 p) (records : CompleteRecords p) :
     ∀ ref, SuppliedAt pr l3 p u ref := by
-  apply supply_all cycles reports encoding project pass records
+  apply supply_all cycles reports encoding pass records
   intro m f d sc h members site items role can
-  obtain ⟨xs, tr⟩ := h.actuals reports pass records encoding columns members (placements sc h)
+  obtain ⟨xs, tr⟩ := h.actuals reports pass records encoding members (placements sc h)
     (.binding role) can
   exact ⟨xs, tr.read⟩
 
 theorem Checked.ordered (h : Checked u sc) (reports : ApplicationReportChecks)
     (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
-    (encoding : ArgumentEncoding) (columns : TypeColumns) (members : MemberResults sc)
+    (encoding : ArgumentEncoding) (members : MemberResults sc)
     (placements : RawPlacements sc)
     (done : ∀ ref, SuppliedAt sc.pr sc.l3 sc.p u ref)
     (role : Actuals sc.d pt s ws) : ∃ xs, Tracked sc pt s ws xs := by
@@ -277,7 +277,7 @@ theorem Checked.ordered (h : Checked u sc) (reports : ApplicationReportChecks)
     intro tok ht
     obtain ⟨v, mem, inside⟩ := List.mem_flatten.mp ht
     exact Selection.written_expansion (role.written mem) tok inside
-  exact h.actuals reports pass records encoding columns members placements role
+  exact h.actuals reports pass records encoding members placements role
     (h.can_enter reports pass records source (fun _ _ ref _ _ => done ref))
 
 end Kernel.L3.ArgumentExpansion

@@ -196,10 +196,8 @@ Chapter6ReadsOnlyInterfaces L3 open
 BindingCycleChecks L3 open
 ApplicationReportChecks L3 open
 # #1418 TypeProof/ArgumentWitnesses.lean gives argumentExpansionExists_of
-# from BindingCycleChecks, ApplicationReportChecks, ArgumentEncoding and
-# the projections BodyProjection and TypeColumns on constructed readings.
-L3.ArgumentExpansion.BodyProjection L3 open
-L3.ArgumentExpansion.TypeColumns L3 open
+# from BindingCycleChecks and ApplicationReportChecks. The four witnesses
+# include both ordered lists at each written call.
 ArgumentExpansionExists L3 open
 ArgumentKindsAndScope L3 open
 ArgumentNumbering L3 proved argumentNumbering

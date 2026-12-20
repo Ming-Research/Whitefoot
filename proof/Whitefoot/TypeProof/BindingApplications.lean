@@ -46,7 +46,7 @@ theorem project_forwards (sc : NameScope) (i : Nat) (g : Modules.Generic) :
     unfold project at *
     cases h : Modules.isTypeId b <;> simp [h, column, typePart, ih]
 
-private theorem projected_columns (xs : List Argument) :
+theorem projected_columns (xs : List Argument) :
     ((project xs).filterMap fun | .ty t => some t | _ => none) = typeParts xs ∧
     ((project xs).filterMap fun | .c c => some c | _ => none) = constants xs := by
   induction xs with
@@ -158,7 +158,7 @@ private theorem supplies_none (h : Expands sc pt s ws xs) (point : pt = none)
 
 /-! ## Type heads -/
 
-private theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none)
+theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → groupTarget sc pt s q = none)
     (ok : elabTy sc pt s w = .ok t) :
     ∃ m, (scan sc pt s true (w.length + 1) 1 w).run [] = .ok (([.ty t], []), m) := by
   have same : scan sc pt s true (w.length + 1) 1 w = scan sc pt s false (w.length + 1) 1 w := by
@@ -188,12 +188,12 @@ private theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → group
       (r := []) (empty sc) run
     exact ⟨m, done⟩
 
-private theorem parsed_of {m m' : Memo} {n fuel : Nat} {ts : TyW} {as : List TArg}
+theorem parsed_of {m m' : Memo} {n fuel : Nat} {ts : TyW} {as : List TArg}
     (ok : (scan sc pt s true fuel n ts).run m = .ok ((as, []), m')) :
     Parsed sc pt s true n ts as [] := by
   simpa only [List.append_nil] using (continues ok).replay []
 
-private theorem join {ts us : TyW} {n k : Nat} {as bs : List TArg}
+theorem join {ts us : TyW} {n k : Nat} {as bs : List TArg}
     (first : Parsed sc pt s true n ts as []) (next : Parsed sc pt s true k us bs []) :
     Parsed sc pt s true (n + k) (ts ++ us) (as ++ bs) [] :=
   continues (first.run (ts.length + 1) (Nat.lt_succ_self _) []) us next

@@ -336,7 +336,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1327 | `ModuleReports.lean`, `ReportModules.lean`, `ReportStages.lean` | Part 4b, `moduleReportSources`, including original TYPE-9 checks | No formation or resolution premise |
 | 11 #1328 | `InitializerValues.lean`, `ModuleResolution.lean` | Part 4c, `moduleResolutionSources_of_inventory` gives `ModuleResolutionSources` | `InventoryConditionsGiveOnce` of 10 |
 | 11 field types | `ModuleFields.lean` | Part 4d, `ModuleFieldSources`, field application and scope given the original reports and `ArgumentsPass` | Written expansion and argument type clauses of 2, 10, `NoReferenceStored` (#1267) |
-| 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources`, `RawExchangeSources` |
+| 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
 | 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
@@ -1853,7 +1853,7 @@ depending on the completed theorem.
 | 1 (#1283) | Keep the model fixes and controls, correct the statements, supply the source evidence at both field consumers and prove the conditional composition. |
 | 2 (#1416) | Prove both directions of the binding cycle check, including the reported route. |
 | 3 | Prove the application reports and their correspondence to the written occurrences. |
-| 4 | Prove existence of ordered expansions from the independent checks, using the statements of 2 and 3 where needed. |
+| 4 (#1418) | [Recover ordered lists](#ordered-lists-and-raw-callbacks-1418) from the independent checks, using the statements of 2 and 3. |
 | 5 | Prove kinds and scope, join the proofs with the laws of #1282 and discharge the remaining premises. |
 
 The four inputs to `expandedArguments_of` in
@@ -1865,7 +1865,7 @@ in the unit and an empty TYPE-6 inventory report.
 | --- | --- |
 | `BindingCycleChecks` | Both directions of `BindingChecks`, using the unexpanded graph even when no expansion exists. |
 | `ApplicationReportChecks` | Local reports, their inclusion in module reports and the supplier of each selected nominal mismatch. No source format or successful parent is needed for a local judgment. |
-| `ArgumentExpansionExists` | `ArgumentsPass` and `CompleteRecords` give `ExpansionWitnesses`. `WrittenExpansions.list` joins the recovered written arguments of one list for #1383. Recovering the items of a particular nested const application remains separate. |
+| `ArgumentExpansionExists` | `ArgumentsPass` and `CompleteRecords` give the four fields of `ExpansionWitnesses` for written items, binding applications, initializers and calls. |
 | `ArgumentKindsAndScope` | With `ArgumentsPass`, compare the kinds of existing expansions. Scope conclusions also take `ClosedBindings` for the lists they read and the introduction kind for a forwarded member. Full callable checks use signature availability, while field projection uses `Projectable`. |
 
 `applicationChecks_of` takes one witness per binding or initializer and
@@ -2122,6 +2122,52 @@ entry from #1417 and the parameter head from #1383.
   included semantic FN-3 condition 6 at `g`. The ordinary IDENT has
   no qualifier position in GRAM-5. The `Work<T>::run` control in
   `Fixtures.ExtraGenericArguments` passed with its member qualifier.
+
+### Ordered lists and raw callbacks (#1418)
+
+In [ArgumentWitnesses.lean](../../../proof/Whitefoot/TypeProof/ArgumentWitnesses.lean),
+`argumentExpansionExists_of` and `parameterHeadExpansions_of` take
+`BindingCycleChecks` and `ApplicationReportChecks`. Both use the proved
+`argumentEncoding` of #1282. Neither needs kinds and scope, field
+formation or the const application proofs.
+
+* At each binding edge, enter the supplier's own declaring file and
+  recover its record shape and reports there. A return to a binding on
+  the current path contradicts the cycle check. Siblings may use the
+  same supplier. Once the application and entries have been derived,
+  `BindingProjection.binding_application` establishes that the checker
+  can publish the table. The selected member keeps its ordinal after
+  the application prefix.
+* Within a record, split the complete prefix into complete children
+  and keep its suffix. `TypeInputs` retains the type reading of an
+  ordinary name containing a Run until the enclosing check excludes
+  it. Joining these readings in the stable table of #1282 and replaying
+  them with the checker's memo gives the ordered type column. At a
+  parameter head the proof first derives child success. Only then can
+  an empty FN-2 report establish zero width. The proof for #1383 uses
+  the original `ConstApplication` root, token, site and positive guard.
+* `WrittenExpansions.list` concatenates items whose referents are the
+  items themselves. For a reference to a paged Run, the written list
+  also identifies its single expanded element. At a call this would
+  lose the difference between a whole `Run<u8>` and its element.
+  `ExpansionWitnesses.call` therefore gives both `c.targs` and `c.bare`
+  as whole lists at the statement index and call site. Both use the
+  TYPE-8 judgment at that call, including when one list is empty.
+* For a raw callback, `raw_at` recovers the original ordinal, row and
+  suffix. `Tracks` keeps a path to the function node and its trailing
+  arguments. Written offsets advance by tokens and output indices
+  by expanded widths. An entry's synthetic callee adds no raw token.
+
+[WrittenArguments.lean](../../../proof/Fixtures/WrittenArguments.lean)
+uses constructed records. In the [proof build on 5f5583370](https://github.com/Ming-Research/Whitefoot/actions/runs/50590647153/job/156103633242),
+`T<A>` with an empty binding gave a successful empty child list.
+`T<fn p::<u8>>` also elaborated to parameter zero with no FN-2 report,
+but the child read failed and FN-3 condition 9 marked [80, 90).
+A type-name lookup excludes the module and variant branches that
+could produce the fallback unit. Two equal `swap<T>` operands under
+`relay` kept ordinals 1 and 2 at [80, 95) and [100, 115). An unresolved
+first operand left the second at [100, 115). Other proof modules still
+failed in that run.
 
 ### Typing's statements (#1059)
 
@@ -2905,8 +2951,8 @@ and `ScopeTypeSources` add the external result condition of #1272 and
 `scopeTypeSources_of` applies `Scope.ofReports` in `TypeProof/ScopeTypes.lean`
 with `ExpandedArguments`, `LookupUnique`, `LookupByRoleOnly`,
 `LookupExtendsResolve`, `PlacementDecides`, `ConstArgumentSources`,
-`InventorySources`, `ModuleReportSources`, `ModuleVerdictSources` and
-`RawExchangeSources`. The statement stays open for the final composition.
+`InventorySources`, `ModuleReportSources` and `ModuleVerdictSources`.
+The statement stays open for the final composition.
 
 Since #1272, `type9Questions` asks in source order about the header's
 owned parameters and results, the raw exchanges of the declaration,
@@ -2914,10 +2960,13 @@ the bindings, moved operands, the parts of places and call results,
 and the operands of exchange calls. `Scope.questions` proves that each
 value these questions place is in the domain. The operand of a raw
 exchange is the type `expandArgs` gives for the declaration's raw
-tokens, not a type of the typed body. The open statement
-`RawExchangeSources` in `TypeProof/Sources.lean` states that this type
-is in the domain. Its proof belongs with the argument expansion
-proofs. The type invariant includes owned types, single referents and
+tokens. In [ArgumentTraces.lean](../../../proof/Whitefoot/TypeProof/ArgumentTraces.lean),
+`rawExchangeSources_of` derives `RawExchangeSources` from two existing
+inputs, `ExpandedArguments` and `ModuleVerdictSources`. It projects
+the singleton operand from the trailing list at the raw site and
+uses the enclosing argument at the parent site. `SourceFormat.useBindings`
+and `UseChecks.projectedType` give the domain there. The type invariant
+includes owned types, single referents and
 run elements, and holds through the body fold and the final
 reevaluation of expressions.
 
