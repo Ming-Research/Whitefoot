@@ -1015,13 +1015,14 @@ def EdgeArg.text : EdgeArg → String
 -- spec FN-6 52b576ad75051afe
 -- spec FN-6 22b538a12d51fbbc
 -- spec FN-6 9467d5c464795320
-/-- FN-6 checks each edge with a return path. Start the breadth-first
+/-- FN-6 checks each edge with a return path whose source `owned` keeps;
+the whole graph supplies the paths back. Start the breadth-first
 walk at this edge's destination so its witness includes the offending
 edge. A shortest return visits each template at most once. Prepending
 the source closes the cycle, including for a self-edge. -/
-def fn6Faults (nodes : List (InstNode × List Edge)) : List Staged :=
+def fn6Faults (owned : InstNode → Bool) (nodes : List (InstNode × List Edge)) : List Staged :=
   let deps (n : InstNode) := ((nodes.lookup n).getD []).map (·.dst)
-  nodes.flatMap fun (n, es) =>
+  (nodes.filter fun x => owned x.1).flatMap fun (n, es) =>
     es.flatMap fun e =>
       match bindingCycle deps n (nodes.length + 1) [[e.dst]] [e.dst] with
       | none => []
