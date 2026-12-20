@@ -290,11 +290,11 @@ variable {α β : Type}
 /-- A computation that fails only without a report. -/
 def Quiet (x : ItemElab α) : Prop := ∀ l e, x.run l = .error e → e = none
 
-theorem Quiet.throw : Quiet (throw (none : Option Modules.Rejection) : ItemElab α) := by
+theorem Quiet.fails : Quiet (throw (none : Option Modules.Rejection) : ItemElab α) := by
   intro l e h
   cases h <;> rfl
 
-theorem Quiet.pure (x : α) : Quiet (pure x : ItemElab α) := by
+theorem Quiet.ret (x : α) : Quiet (pure x : ItemElab α) := by
   intro l e h
   cases h
 
@@ -323,21 +323,21 @@ theorem step_quiet (read : NameScope → Reader) (sc : NameScope) (r : DeclRef) 
     Quiet (bindingStep read sc r d) := by
   unfold bindingStep
   cases scopeOf sc r d with
-  | none => exact Quiet.throw
+  | none => exact Quiet.fails
   | some src =>
     dsimp only
     split
     · split
       · split
-        · exact Quiet.throw
+        · exact Quiet.fails
         · apply Quiet.bind (Quiet.caught _)
           rintro ⟨xs, tail⟩
           dsimp only
           split
-          · exact Quiet.throw
-          · exact Quiet.pure _
-      · exact Quiet.throw
-    · exact Quiet.throw
+          · exact Quiet.fails
+          · exact Quiet.ret _
+      · exact Quiet.fails
+    · exact Quiet.fails
 
 /-- A failed read of a binding's application carries no report. -/
 theorem items_quiet (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
@@ -423,14 +423,14 @@ def Agree (V : Memo → Prop) (a b : ItemElab α) : Prop :=
 
 variable {V : Memo → Prop}
 
-theorem Agree.pure (x : α) : Agree V (pure x) (pure x) := by
+theorem Agree.ret (x : α) : Agree V (pure x) (pure x) := by
   intro l v
   refine ⟨rfl, fun y l' h => ?_⟩
   change (Except.ok (x, l) : Except (Option Modules.Rejection) _) = .ok (y, l') at h
   cases h
   exact v
 
-theorem Agree.throw (e : Option Modules.Rejection) : Agree V (throw e : ItemElab α) (throw e) :=
+theorem Agree.fails (e : Option Modules.Rejection) : Agree V (throw e : ItemElab α) (throw e) :=
   fun _ _ => ⟨rfl, fun _ _ h => by cases h⟩
 
 theorem Agree.bind {a b : ItemElab α} {f g : α → ItemElab β}
@@ -452,14 +452,14 @@ theorem items_agree {a b : Reader} (child : ∀ r d, Agree V (a r d) (b r d))
   induction fuel generalizing inside n w with
   | zero =>
     cases n
-    · exact Agree.pure _
-    · exact Agree.throw _
+    · exact Agree.ret _
+    · exact Agree.fails _
   | succ fuel ih =>
     cases n with
-    | zero => exact Agree.pure _
+    | zero => exact Agree.ret _
     | succ n =>
       cases w with
-      | nil => exact Agree.throw _
+      | nil => exact Agree.fails _
       | cons tok rest =>
         rw [elabItems.eq_def a, elabItems.eq_def b]
         cases tok with
@@ -467,24 +467,24 @@ theorem items_agree {a b : Reader} (child : ∀ r d, Agree V (a r d) (b r d))
           dsimp only
           cases elabConst sc pt s c with
           | error e =>
-            apply Agree.bind (Agree.throw e)
+            apply Agree.bind (Agree.fails e)
             intro y
             apply Agree.bind (ih _ _ _)
             rintro ⟨more, r⟩
-            exact Agree.pure _
+            exact Agree.ret _
           | ok x =>
-            apply Agree.bind (Agree.pure x)
+            apply Agree.bind (Agree.ret x)
             intro y
             apply Agree.bind (ih _ _ _)
             rintro ⟨more, r⟩
-            exact Agree.pure _
+            exact Agree.ret _
         | prim kw =>
           dsimp only
           cases primTy kw
-          · exact Agree.throw _
+          · exact Agree.fails _
           · apply Agree.bind (ih _ _ _)
             rintro ⟨more, r⟩
-            exact Agree.pure _
+            exact Agree.ret _
         | run =>
           dsimp only
           apply Agree.bind (ih _ _ _)
@@ -493,39 +493,39 @@ theorem items_agree {a b : Reader} (child : ∀ r d, Agree V (a r d) (b r d))
           rintro ⟨more, t⟩
           dsimp only
           split
-          · exact Agree.pure _
-          · exact Agree.throw _
+          · exact Agree.ret _
+          · exact Agree.fails _
         | fnArg q k =>
           dsimp only
           split
           · split
             · exact ih _ _ _
-            · exact Agree.throw _
-          · exact Agree.throw _
+            · exact Agree.fails _
+          · exact Agree.fails _
         | name q k =>
           dsimp only
           split
           · split
-            · exact Agree.throw _
+            · exact Agree.fails _
             · apply Agree.bind (child _ _)
               intro xs
               apply Agree.bind (ih _ _ _)
               rintro ⟨more, r⟩
-              exact Agree.pure _
+              exact Agree.ret _
           · split
             · split
-              · exact Agree.throw _
+              · exact Agree.fails _
               · apply Agree.bind (ih _ _ _)
                 rintro ⟨more, r⟩
-                exact Agree.pure _
-            · exact Agree.throw _
+                exact Agree.ret _
+            · exact Agree.fails _
           · split
-            · exact Agree.throw _
+            · exact Agree.fails _
             · apply Agree.bind (ih _ _ _)
               rintro ⟨as, r⟩
               apply Agree.bind (ih _ _ _)
               rintro ⟨more, t⟩
-              exact Agree.pure _
+              exact Agree.ret _
 
 theorem items_settled {sc : NameScope} {n : Nat} (big : FullArguments.bound sc.p ≤ n)
     (u : DeclRef) (v : DeclView) :
