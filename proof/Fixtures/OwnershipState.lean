@@ -523,4 +523,89 @@ private def stateEntryShape : Option (List (Bool × Bool)) := do
 #eval expectEq "open state on entry to a row inside it, as run and with a slot outside its window"
   stateEntryShape (some [(true, true), (false, false)])
 
+/-- Which physical slots of `w`, a storage of type `t` holding `v`, its
+descriptor counts filled (`slotFilled`), from the slot at offset zero up. -/
+private def filledSlots (tc : TypeCells T) (t : T) (v : Owned) (n : Nat) : List Bool :=
+  let w := Place.binding oneAct "w"
+  let s : Store := { roots := [(w.root, .owned v)], acts := [oneAct] }
+  let rt : Root → Option T := fun r => if r == w.root then some t else none
+  (List.range n).map fun j => slotFilled tc s rt (w.below [Layout.slots, j])
+
+/-- A ring of capacity three holding two elements from head two wraps: its
+offsets zero and one are the physical slots two and zero, so slot zero is the
+last filled slot and slot one, the first slot past the elements, is vacant. A
+paged storage of length three fills its slots zero to two, and a run of two
+segments over three elements counts the element total, not the segment count,
+so slots zero to two are filled and slot three is the first vacant one, which
+the same value in a storage that is not segmented does not agree on. -/
+private def slotKinds : List (List Bool) :=
+  let segmented : TypeCells T := { cells with segmented := fun t => t == "Slots<u64>" }
+  let run := segmentRunOf 2 [0, 2, 3] [u 1, u 2, u 3]
+  [filledSlots cells "Ring<u64>" (storage 2 3 2 [some (u 1), some (u 2), some (u 3)]) 3,
+   filledSlots cells "Paged<u64>" (storage 3 4 0 [some (u 1), some (u 2), some (u 3), some (u 4)]) 4,
+   filledSlots segmented "Slots<u64>" run 4,
+   filledSlots cells "Slots<u64>" run 4]
+
+#eval expectEq "filled slots by kind of storage, last filled and first vacant" slotKinds
+  [[true, false, true], [true, true, true, false], [true, true, true, false],
+   [true, true, false, false]]
+
+/-- The binding's occupancy check (`bindingSlotOk`) asks for a vacant slot in
+the activation and for one strictly under a reached entry target, but not for
+the entry target itself or for a slot elsewhere. -/
+private def judgedSlots : List Bool :=
+  let act := oneAct
+  let other : ActId := ([], 7)
+  let mine := Place.binding act "w"
+  let theirs := Place.binding other "w"
+  let window := storage 1 2 0 [some (u 1), some (u 2)]
+  let s : Store := {
+    roots := [(mine.root, .owned window), (theirs.root, .owned window)]
+    acts := [act, other] }
+  let rt : Root → Option T := fun r => if r == mine.root || r == theirs.root then some "Slots<u64>" else none
+  let b : Body T := { params := [("p", "Slots<u64>", .ref)], row := [⟨.reads, ⟨"p", []⟩⟩] }
+  let f : Frame Pt := { point := (0, 1), act := act, origin := [] }
+  let entryOf : Place → Store := fun target =>
+    { roots := [(.binding act (entryName "p"), .ref target)], acts := [act] }
+  let vacant := theirs.below [Layout.slots, 1]
+  [bindingSlotOk cells (entryOf theirs) b f s rt (mine.below [Layout.slots, 1]),
+   bindingSlotOk cells (entryOf theirs) b f s rt vacant,
+   bindingSlotOk cells (entryOf vacant) b f s rt vacant,
+   bindingSlotOk cells (entryOf theirs) b f s rt (theirs.below [Layout.slots, 0]),
+   bindingSlotOk cells (entryOf theirs) b f s rt ((Place.binding ([], 9) "z").below [Layout.slots, 1])]
+
+#eval expectEq "occupancy asked in the activation and strictly under an entry target" judgedSlots
+  [false, false, true, true, true]
+
+/-- A reference `r1` holds slot one of the window `w` through a loop head's
+cover rooted at `w`, and a binding takes `r2 = &r1^`, which checks no
+subscript: the slot `r2` selects is as filled as `r1`'s was when the event
+began. With the slot counted (length two) the occupancy check on `r1` before,
+the cover's selection check after (`locHolds`) and the occupancy check on
+`r2`'s slot after all hold. With the slot the first vacant offset (length one)
+the cover still selects it, so the selection check passes, and the occupancy
+checks fail. The path `w[1]` bounds the subscript by the length, so its check
+fails there too: only a cover leaves the slot to the earlier event. -/
+private def inheritedCover (len : Nat) : List Bool :=
+  let act := oneAct
+  let w := Place.binding act "w"
+  let slot := w.below [Layout.slots, 1]
+  let rt : Root → Option T := fun r => if r == w.root then some "Slots<u64>" else none
+  let window := storage len 2 0 [some (u 1), some (u 2)]
+  let before : Store := {
+    roots := [(w.root, .owned window), (.binding act "r1", .ref slot)]
+    acts := [act] }
+  let after := before.setRoot (.binding act "r2") (some (.ref slot))
+  let b : Body T := {}
+  let f : Frame Pt := { point := (0, 1), act := act, origin := [] }
+  let cover : Loc T := .cover (B "w") (0, "cur") []
+  let path : Loc T := .path (at_ "w" [.index "Slots<u64>" 1])
+  [bindingSlotOk cells before b f before rt slot,
+   locHolds cells Sym.own after act cover [slot] none,
+   bindingSlotOk cells before b f after rt slot,
+   locHolds cells Sym.own after act path [slot] none]
+
+#eval expectEq "inherited cover, slot counted" (inheritedCover 2) [true, true, true, true]
+#eval expectEq "inherited cover, first vacant offset" (inheritedCover 1) [false, true, false, false]
+
 end OwnCounter.SharedState
