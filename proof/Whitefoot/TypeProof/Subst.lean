@@ -19,21 +19,6 @@ theorem tyInduction {P : Ty → Prop}
     (fun _ h => nomatch h)
     (fun _ _ ih rest y h => (List.mem_cons.mp h).elim (fun e => e.symm ▸ ih) (rest y)) t
 
-/-- Structural comparison distinguishes the entire instance, including
-the arguments inside its type arguments. -/
-theorem ty_beq_iff (a b : Ty) : a.beq b = true ↔ a = b := by
-  induction a using tyInduction generalizing b with
-  | named id ts cs ih =>
-    have lists (us : List Ty) : Ty.beqList ts us = true ↔ ts = us := by
-      induction ts generalizing us with
-      | nil => cases us <;> simp [Ty.beqList]
-      | cons t ts rest =>
-        have tail := rest (fun x hx => ih x (List.mem_cons_of_mem _ hx))
-        cases us <;> simp [Ty.beqList, ih t List.mem_cons_self, tail]
-    cases b <;> simp [Ty.beq, lists, and_assoc]
-  | run p e ih => cases b <;> simp [Ty.beq, ih]
-  | _ => cases b <;> simp [Ty.beq]
-
 theorem substList_eq_map (σ : List Ty) (ρ : List CArg) (ts : List Ty) :
     Ty.substList σ ρ ts = ts.map (Ty.subst σ ρ) := by
   induction ts <;> simp [Ty.substList, *]

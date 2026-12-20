@@ -1,5 +1,5 @@
 import Whitefoot.TypeProof.Interface
-import Whitefoot.TypeProof.Subst
+import Whitefoot.TypeProof.RootCycles
 
 /-! # Release work after substitution (TYPE-12)
 
@@ -14,8 +14,8 @@ open L3
 namespace ReleaseParts
 
 local instance : LawfulBEq Ty where
-  eq_of_beq h := (ty_beq_iff _ _).mp h
-  rfl := (ty_beq_iff _ _).mpr rfl
+  eq_of_beq h := Capabilities.eq_ty _ _ h
+  rfl := RootCycles.ty_beq_refl _
 
 variable {inv : Inventory} {ctx : List Bound} {root t u : Ty} {seen pending : List Ty}
 

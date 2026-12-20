@@ -549,6 +549,24 @@ theorem boundGrantsCapability_of (fp : SummaryFixedPoint) : BoundGrantsCapabilit
 
 namespace Capabilities
 
+mutual
+theorem eq_ty (x y : Ty) (h : x.beq y = true) : x = y := by
+  cases x <;> cases y <;> simp only [Ty.beq, Bool.and_eq_true, beq_iff_eq] at h <;>
+    try contradiction
+  · rcases h with ⟨rfl, rfl⟩
+    rfl
+  · rw [h]
+  · rfl
+  · rcases h with ⟨⟨rfl, same⟩, rfl⟩
+    rw [eq_tys _ _ same]
+  · rw [h]
+  · rw [h.1, eq_ty _ _ h.2]
+
+theorem eq_tys (xs ys : List Ty) (h : Ty.beqList xs ys = true) : xs = ys := by
+  cases xs <;> cases ys <;> simp only [Ty.beqList, Bool.and_eq_true] at h <;>
+    first | contradiction | rfl | rw [eq_ty _ _ h.1, eq_tys _ _ h.2]
+end
+
 private theorem checked_arg {inv : Inventory} {ctx : List Bound} {site : Modules.Site} {t : Ty}
     (ok : instantiationFaults inv ctx site t = []) :
     ∀ x ∈ t.withArgs, instantiationFaults inv ctx site x = [] := by
@@ -589,7 +607,7 @@ end Capabilities
 theorem instantiationPreservesWellFormed : InstantiationPreservesWellFormed := by
   intro inv ctx nc site t _ _ ok x hx d ts cs decl eq hd k b a hb ha
   have checks := checked_arg ok x hx
-  rw [(ty_beq_iff _ _).mp eq, instantiationFaults, List.append_eq_nil_iff] at checks
+  rw [eq_ty _ _ eq, instantiationFaults, List.append_eq_nil_iff] at checks
   have own := checks.1
   simp only [hd] at own
   split at own
