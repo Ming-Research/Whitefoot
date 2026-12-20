@@ -482,11 +482,13 @@ Keep the build budgets pending comparable main samples and treat the new
 classifier as a boundary for future build windows.
 
 For `proof-runs`, 6975P-C reaches 30 eligible observations (16 from the
-original cohort and 14 from the extension). The median is 23.19 s, the
-maximum 23.70 s, and the rule gives 30 s versus the current 45 s. For the
-8573C owner column there are six observations, with median 30.655 s and
-maximum 31.27 s. Its own rule gives 40 s, greater than the 6975P-C result.
-These are candidates for the architect's review. The 6975P-C `proof-syntax`,
+original cohort and 14 from the extension). The median is 23.19 s and the
+maximum 23.70 s. The rule gives 26.58 s before rounding up to 30 s. For
+the 8573C owner column there are six observations, with median 30.655 s
+and maximum 31.27 s. Its rule gives 35.012 s before rounding up to 40 s,
+greater than the 6975P-C result. The architect independently recomputed
+the two windows and approved the values of 30 s and 40 s in place of 45 s.
+The 6975P-C `proof-syntax`,
 `proof-theorems` and `proof-coverage` windows have 30, 28 and 43 eligible
 observations and give the existing 10 s floor in all three. On 7763 the
 27 coverage exits also give 10 s. Only 12 of the 20 later 7763 case
@@ -500,7 +502,7 @@ report 25 of 30 on 6975P-C and 3 of 6 on 8573C, compared with zero under
 45 s. The 8573C additions are 50585479330, 50588389910 and 50588739240.
 For 6975P-C the five that still fit are 50584592857, 50585134892,
 50587645979, 50587996821 and 50589171928. Doubling reports all observations
-at either allowance. These case-stage candidates have no effect on the
+at either allowance. The two case-stage budgets have no effect on the
 37-build replay. Replaying the implemented 125 s threshold on the original
 37 gives the same 16 moves and the same crossings as the comparison above.
 
