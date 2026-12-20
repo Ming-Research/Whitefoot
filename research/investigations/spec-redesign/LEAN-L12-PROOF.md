@@ -2709,7 +2709,9 @@ merged (#1169's position is on main), so that it and the cleanup proof
 and they do not compare rows, so neither the copy-to-target map of #1168
 (`MemberSite.onStack`) nor a form of `rowControl` is among them; the access
 proof compares two reaches through that map and will state the form it
-needs. What they prove:
+needs. Lean checks them with Lean's three standard axioms only (`proof`
+run [50640586804](https://github.com/Ming-Research/Whitefoot/actions/runs/50640586804)
+on commit 985cb15c0). What they prove:
 
 - *A member's run alone.* `Launch.fromBirth` (`JoinLaunch.lean`) derives
   `.proved` from a `MemberStart`, through the step's `StepFacts.birth` and
