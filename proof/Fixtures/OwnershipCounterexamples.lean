@@ -1,4 +1,5 @@
 import Fixtures.OwnershipCases
+import Whitefoot.OwnProofs.RowEditShares
 
 /-!
 # Instances the statements of part L4 did not hold of as first written
@@ -8091,6 +8092,27 @@ def payloadMove (tag i : Nat) (later : List Access) : Bool :=
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+-- Any read, including the read of an atomic binder, needs only the
+-- ordinary access premises. The store itself supplies root protection.
+example {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty} {s : Store}
+    {prior : List RowEvent} {G : TargetMap} {x : RowAccess d.toRowRun}
+    {sa : SAccess Ty} {h : Holder Ty} {w : RowSelection Ty}
+    (boundary : d.boundary pre s prior) (prefix : d.prefixFacts pre s prior)
+    (event : x.atEvent pre e sa) (facts : x.factsAt sa) (read : x.access.kind = .read)
+    (pop : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none)
+    (cmp : CompareAt d.context (d.R.val d.m d.f) d.m.store x.before d.f.act)
+    (sel : ∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧
+      l.selectsUnder d.R.tc (d.R.val d.m d.f) x.before d.f.act G y ∧ x.access.place ∈ y.places)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    (member : h ∈ (d.captures pre).input.holders)
+    (survives : h ∈ (evStep d.context (d.captures pre).input e).1.holders)
+    (valid : h.invalid = none) (unbound : h.name ∉ e.boundRefs)
+    (witness : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h) :
+    x.Keeps h w :=
+  (RowEditAccess.rowEditShares C P Ty d pre e s prior G x sa h w boundary prefix event facts pop cmp sel
+    (fun nonread => (nonread read).elim) shared member survives valid unbound witness).1
 
 -- A prefix stops at the same access count for an update target as for
 -- an ordinary take, and preserves the mark that records the old value.
