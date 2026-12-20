@@ -247,11 +247,10 @@ objects after the last child, `MemberJoinObjects`, from six statements
 `ObjectRootSteps`, `AbsentRootsEmpty` and `JoinChildrenFresh` (#1599), the
 inputs at a cut `JoinObjectInputsHold` (#1600), the frozen values
 `JoinFrozenAgree` (#1601) and the starter's private words `JoinWordsAgree`
-(#1602), all six open in the table. For that comparison `JoinReplayed` now hands on the replay's
-own relation for the frozen values and words the replay compares, not only
-for those the starter selects. The other five statements of the ordered
-replay, the six of the object comparison and `MemberJoinOrder` stay open in
-the table.
+(#1602). For that comparison `JoinReplayed` now hands on the replay's own
+relation for the frozen values and words the replay compares, not only for
+those the starter selects. The other five statements of the ordered replay,
+these six and `MemberJoinOrder` stay open in the table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
