@@ -10,9 +10,8 @@ import Whitefoot.SecondCaseWalk
 `Whitefoot/SecondCaseState.lean` its symbolic code. The recorded execution
 under the empty environment supplies every machine for the safety checks, the exit and
 the STATE-1 walk. Chapter 7 checks ownership, chapter 8 the indexed read
-and write, and chapter 9's calls owe REL-6 requirements. On the lowered
-walk we check the scalar values and the actual named frames at the two
-accesses. Coverage of all lowered positions remains a separate obligation.
+and write, and chapter 9's calls owe REL-6 requirements. The lowered walk
+checks the state at each running frame, including the two access sites.
 -/
 
 namespace SecondCaseRuns
@@ -743,9 +742,23 @@ def answersHold (u : IndexUse) (b : Body String) (st : State secondCaseStateSett
     (u.questions.all fun q =>
       secondCasePr u.fn u.node q &&
       match q.toObligation b u.node st with
-      | some o => o.decideIn secondCaseRelSetting (a.frameOf st)
+      | some o => frameReads secondCaseStateSetting (a.frameOf st) o.rootReads &&
+                  o.decideIn secondCaseRelSetting (a.frameOf st)
       | none => false) &&
     queryAgreesAt secondCaseCells b u.node st a val a.store act u.questions
+
+/-- Both spellings of the bound must compare the same operands as the
+translated obligation `i < 4`, even when two different offsets both fit. -/
+def boundOperands (fr : RelFrame secondCaseRelSetting) (store : Store)
+    (act : ActId) (val : Valuation) : Query String → Bool
+  | .ltLen offset base =>
+    evalInt secondCaseRelSetting fr (.name "i") == some (Int.ofNat (val offset)) &&
+    lenOf secondCaseCells val store act base == some 4
+  | _ => false
+
+def operandsMatch (u : IndexUse) (st : State secondCaseStateSetting)
+    (a : ArrivalAt secondCaseStateSetting) (act : ActId) (val : Valuation) : Bool :=
+  u.questions.all (boundOperands (a.frameOf st) a.store act val)
 
 /-- Read the actual captured offset before testing both translations. -/
 def checksAt (u : IndexUse) (v : Visit) (st : State secondCaseStateSetting) (i : Nat) : Bool := Id.run do
@@ -754,7 +767,7 @@ def checksAt (u : IndexUse) (v : Visit) (st : State secondCaseStateSetting) (i :
   let a := v.arrival
   let some (.owned (.int 64 false z)) := a.store.get? (Place.binding v.frame.act x) | return false
   let val : Valuation := fun s => if s == u.offset then z.toNat else s.own
-  return z == (i : Int) && answersHold u b st a v.frame.act val
+  return z == (i : Int) && answersHold u b st a v.frame.act val && operandsMatch u st a v.frame.act val
 
 /-- Require four actual visits per site, each in its own iteration. -/
 def visitsAgree : Bool :=
@@ -766,7 +779,7 @@ def visitsAgree : Bool :=
 
 /-- Remove the named offset and supply an out-of-bounds valuation. Both
 readers now answer false. The obligation must fail even though they agree. -/
-def missingOffset : Option (Bool × Bool) := do
+def missingOffset : Option (Bool × Bool × Bool × Bool) := do
   let u ← secondCaseIndices.head?
   let b ← secondCaseProg[u.fn]?
   let st ← secondCaseStateAt u.fn u.node
@@ -774,12 +787,29 @@ def missingOffset : Option (Bool × Bool) := do
   let x ← st.names.lookup "i"
   let a := v.arrival
   let missing := { a with place := fun r => if r == x then none else a.place r }
+  let q ← u.questions.head?
+  let o ← q.toObligation b u.node st
+  guard (secondCaseDerives st o)
   let val : Valuation := fun _ => 4
-  return (queryAgreesAt secondCaseCells b u.node st missing val a.store v.frame.act u.questions,
+  return (frameReads secondCaseStateSetting (missing.frameOf st) o.rootReads,
+          o.decideIn secondCaseRelSetting (missing.frameOf st),
+          queryAgreesAt secondCaseCells b u.node st missing val a.store v.frame.act u.questions,
           answersHold u b st missing v.frame.act val)
 
+/-- At the second write, retaining the first offset preserves the truth
+of both bounds but changes which element is selected. -/
+def staleOffset : Option (Bool × Bool) := do
+  let u ← secondCaseIndices.head?
+  let b ← secondCaseProg[u.fn]?
+  let st ← secondCaseStateAt u.fn u.node
+  let v ← (visitsTo (u.fn, u.node))[1]?
+  guard (v.hasValue st "i" iF 1)
+  let val : Valuation := fun s => if s == u.offset then 0 else s.own
+  return (answersHold u b st v.arrival v.frame.act val, operandsMatch u st v.arrival v.frame.act val)
+
 #guard visitsAgree
-#guard missingOffset == some (true, false)
+#guard staleOffset == some (true, false)
+#guard missingOffset == some (false, false, true, false)
 -- Even at the start, the current store cannot replace a missing record.
 #guard match readyOf (Machine.start secondCaseLowered) with
   | [(s, f)] => ((secondCaseReading (P := Pt)).readAt [] s f (Machine.start secondCaseLowered)).isNone
