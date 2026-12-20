@@ -752,7 +752,7 @@ MemberJoinOrder L12 open
 # #1159 ConcurrencyProof/JoinStart.lean
 MemberJoinStart L12 proved memberJoinStart
 # #1160 ConcurrencyProof/JoinPaths.lean
-MemberJoinPaths L12 open
+MemberJoinPaths L12 proved memberJoinPaths
 # #1161 ConcurrencyProof/JoinInputs.lean
 MemberJoinInputs L12 open
 # #1162 ConcurrencyProof/JoinObjects.lean
