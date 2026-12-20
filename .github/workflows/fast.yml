@@ -586,7 +586,15 @@ jobs:
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
         run: |
           bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
-          if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then
+          # The driver says in build-class whether the build was cold, wide or
+          # narrow. A commit with an older driver has no such file and is told
+          # by its build stage's label.
+          logs=$RUNNER_TEMP/proof-logs
+          if [ -f "$logs/build-class" ]; then
+            if [ "$(cat "$logs/build-class")" != narrow ] && grep -Eq '^proof-build(-cached|-unestimated)? 0$' "$logs/stages"; then
+              echo 'wide=true' >> "$GITHUB_OUTPUT"
+            fi
+          elif grep -Eq '^proof-build(-cached-wide|-unestimated)? 0$' "$logs/stages"; then
             echo 'wide=true' >> "$GITHUB_OUTPUT"
           fi
 
