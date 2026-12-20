@@ -260,7 +260,8 @@ inductive Region where
   | postconditions
   /-- Through the later definitions and clauses of its contract. -/
   | contract
-  /-- After the complete statement `i`, through the end of block `b`. -/
+  /-- After the complete statement `i`, through the end of block `b`: a
+  block that statement opens is still part of it. -/
   | afterStmt (i : Nat) (b : List Nat)
   /-- In block `b`, a loop's or an arm's body, after statement `i` that
   opens it. -/
@@ -322,8 +323,11 @@ def Region.initializerBlock (stmts : List StmtW) (i : Nat) : Option (List Nat) :
   | none => none
 
 /-- Whether a region covers statement `j` of a body. A region that starts
-at a statement covers only later statements, and none of a value
-initializer's own block, wherever the record places them. -/
+at a statement covers only later statements. A local binding is visible
+after the complete statement that declares it, so a value initializer's
+binder covers none of the block it opens, wherever the record places that
+block's statements (TYPE-6, the visibility table's row for a local
+binding). -/
 def Region.coversStmt (stmts : List StmtW) (r : Region) (j : Nat) : Bool :=
   let sc := (stmts[j]?.map (·.scope)).getD []
   match r with

@@ -369,13 +369,17 @@ theorem checkOperandsEq (args) :
     checkOperands (withLocals cx L) pt args = checkOperands (withLocals cx L') pt args := by
   simp only [checkOperands, atomEq same]
 
+theorem operandsEq (c : CallW) :
+    operandTypes (withLocals cx L) pt c = operandTypes (withLocals cx L') pt c := by
+  simp only [operandTypes, atomEq same]
+
 theorem constructEq (c id v) :
     constructionTy (withLocals cx L) pt c id v = constructionTy (withLocals cx L') pt c id v := by
   simp only [constructionTy, wInv, wSc, checkOperandsEq same, checkArgsEq same, ↓boolBranch]
 
 theorem callEq (c : CallW) : callTy (withLocals cx L) pt c = callTy (withLocals cx L') pt c := by
   simp only [callTy, resolveEq, constructEq same, atomEq same, wSc, memberEq, checkArgsEq same,
-    formalEq, boundFaultsEq, sourceSigEq, checkOperandsEq same] <;> rfl
+    formalEq, boundFaultsEq, sourceSigEq, checkOperandsEq same, operandsEq same] <;> rfl
 
 theorem exprEq (e : ExprW) : exprTy (withLocals cx L) pt e = exprTy (withLocals cx L') pt e := by
   cases e <;> simp only [exprTy, atomEq same, wInv, wBounds, wSc, callEq same]
