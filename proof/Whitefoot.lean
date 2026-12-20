@@ -568,6 +568,8 @@ import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.Cycles
+import Whitefoot.TypeProof.CycleRoutes
+import Whitefoot.TypeProof.CycleSearch
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per

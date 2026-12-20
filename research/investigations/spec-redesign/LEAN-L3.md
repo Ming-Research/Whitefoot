@@ -356,7 +356,7 @@ supply, so its row names piece 11 as a whole.
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16.1 #1064 | `Cycles.lean` | [Layout cycles](#layout-cycles-1064), executable correction, termination, shared statements and composition | #1562 and #1563 for `LayoutCycleDecides`, all three for `LayoutCyclesBelow`, #1563 and #1564 for agreement used by #1558 |
 | 16.2 #1562 | `CycleFields.lean` | `LayoutFieldsRetained` for regular inventories | Written applications, lookup, FN-6 and the projection lemmas of 13 |
-| 16.3 #1563 | `CycleSearch.lean` | `LayoutSearchExact` for both queries, excluded fields, agreement of field decisions and traversals | Indexed steps and search of 16.1 |
+| 16.3 #1563 | `CycleSearch.lean`, `CycleRoutes.lean` | `layoutSearchExact` proves [`LayoutSearchExact`](#layout-search-1563) for both queries on every inventory: replay, the exact path in `layoutCycles`, completeness, excluded fields, and agreement of field decisions and traversals (`layoutSearchAgreement`) | No open premise. Uses the indexed steps and search of 16.1 and the cycle lemmas in `RootCycles.lean` (#1322) |
 | 16.4 #1564 | `CycleReports.lean` | `LayoutReportsExact` for eligible fields, diagnostics and agreement of reports | Traces and reporting of 16.1, lookup |
 | 17 #1065 | `Layout.lean` | `layoutDecides`, `ceilingWellFormed`, `allocSizeTotal` and `layoutAcyclicWellFormed_of` | Only the last takes `PartTypesFinite` (13f), using the cycle lemmas in `RootCycles.lean` (#1322). The decision uses `summaryFixedPoint` (4) and the parameter demand proof in `Capabilities.lean`. |
 | 18 #1066 | `Release.lean` | `releasePartsDecides_of` proves `ReleasePartsDecides` with substituted zero conditions | 13f (`PartTypesFinite`) |
@@ -4133,9 +4133,10 @@ that it agrees with the bound unit on the eligible fields, as
 * #1064 composes these two clauses independently of field retention.
   #1558 proves that the module projection supplies the input
   equalities. Requiring `Declarations` from the report transfer here
-  would assume a downstream result. While #1563 and #1564 are open,
-  #1558 can take their named statements as premises and list them
-  for discharge before #1063 switches the module judgment.
+  would assume a downstream result. `layoutSearchAgreement` in
+  `TypeProof/CycleSearch.lean` proves the first clause. While #1564
+  is open, #1558 can take its named statement as a premise and list
+  it for discharge before #1063 switches the module judgment.
 
 **Open roots (#1322, O5189).** In `TypeProof/RootCycles.lean`,
 `rootCycleTransfer_of` uses the third conjunct of `ModuleVerdictSources`
@@ -4181,10 +4182,11 @@ external premises are unchanged.
   inside types as well as type parameters. A returning arc between
   program declarations projects from a written use. Fixed declarations
   lead only to fixed types or parameters.
-* For #1563, replay successful returns against `layoutCycles` and
-  `LayoutTrace`. Use `RootCycles.fieldSteps_fst` to convert a field
-  trace into reachability. Show that a missed cycle requires a
-  reachable excluded field even on raw records.
+* #1563 replays successful returns against `layoutCycles` and
+  `LayoutTrace`, converting a field trace into reachability with
+  `RootCycles.fieldSteps_fst`, and shows that a missed cycle requires
+  a reachable excluded field even on raw records
+  ([Layout search](#layout-search-1563)).
 * For #1564, recover an eligible field on the returned cycle.
   A nonempty cycle must include a program field with a nominal head.
   Otherwise every continuing step descends into a proper type argument
@@ -4193,6 +4195,85 @@ external premises are unchanged.
   candidates of `CycleField` by record ordinal and start byte.
 * For traversal agreement, replay the same pending frames on the two
   inputs. The proof-only covers and their cardinalities may differ.
+
+### Layout search (#1563)
+
+`TypeProof/CycleSearch.lean` proves `LayoutSearchExact` as
+`layoutSearchExact`, with no premise and for every inventory, including
+raw records. No executable definition changed, and the guards of 16.1
+in `Fixtures/LayoutCycles.lean`, `Fixtures/TypesTesting.lean` and
+`Fixtures/ModuleLocality.lean` still run unchanged.
+
+**One relation for the walk.** `walk` recurses on a decreasing cover
+and carries the pending invariant as an argument. The proof replaces
+it by `Explores`, an inductive relation with one rule for each step of
+`walk` and the number of steps as an index. `walk_of` shows that a
+derivation gives the result of `walk` for any pending proof, and
+`explores` that a derivation exists. Every later argument is an
+induction on derivations, and `explores_append` splits the run of
+`xs ++ rest` into the run of `xs` and the run of `rest` that follows.
+The step count orders the subtrees for the argument below the start.
+
+**Invariants.**
+
+* Soundness (`Placed`, `Sound`): each pending frame's reversed path is a
+  trace from the start through retained steps, and its owners are
+  distinct and already expanded. A recorded obstruction is an excluded
+  field of an expanded instance, so `LayoutObstruction` follows from
+  the trace to its owner and from the stored route.
+* A run that ends without a return (`fin_facts`): every pending frame
+  was inspected without a hit, every expandable current instance was
+  visited, and each visited instance pushed all its retained children.
+  Its visited set is therefore closed under retained steps into
+  nominal instances, and it records an obstruction once it expands an
+  instance with an excluded field.
+* Below the start (`Settled`, `SingleOK`): after the subtree of a frame
+  whose owners are `P`, the visited instances outside `P` are closed
+  under retained steps, stay outside `P`, and lie on no retained cycle.
+  A child in `P` is a hit, because the hit test precedes the visited
+  test. When an instance finishes, its children are settled, so a cycle
+  through it would have to leave the settled set.
+
+**Results.** An exact hit replays as the reversed path of its frame,
+and its distinct owners make it a path of `layoutCycles` of its own
+length (`cycles_mem`), which `RootCycles.cycles_found` alone did not
+give. A hit below the start splits the path at the first step owned by
+the current instance. A retained return to the start needs a visited
+owner whose child frame was inspected without a hit, which is
+impossible. A missed cycle has a first excluded step; its owner is
+reached by retained steps, so it was expanded and the search ends
+blocked.
+
+A child that is not nominal, such as `u8`, has no layout steps and no
+successors, so it lies on no cycle; the proofs set it aside instead of
+requiring it to be visited.
+
+**What `excluded` does not state.** Item #1563 asked for the first
+excluded reachable field. The shared statement of #1064 requires only
+a reachable excluded field with its dependency evidence, and has no
+minimality clause. The search returns the first obstruction in
+traversal order, and agreement fixes that choice on two inventories
+with the same relevant records, so no further statement was added.
+
+**Agreement.** `saturate` reads `dependencies` only at the vertices it
+has stored, so on lookups that agree on a closed relevant set its
+routes, and hence `route` and `fieldBlock`, agree (`fields_agree`).
+Equal lookups and field decisions give equal edges through the indexed
+form (`order_agree`), and equal edges at reachable instances give the
+same derivation on both inventories (`search_agree`).
+`layoutSearchAgreement` exports the clause for #1558.
+
+**Routes.** `route_dependencyBack` in `TypeProof/CycleRoutes.lean`
+proves that a stored route is a chain of written dependencies back to
+its start. It is the one proof of that fact in `proof/`. The module
+imports only `Domains.lean` and `LayoutSearch.lean`, so #1562 can use
+it without the search proof.
+
+**Premises left for #1043.** `layoutCycleDecides_of_fields` gives
+`LayoutCycleDecides` from `LayoutFieldsRetained` (#1562) alone, and
+`layoutCyclesBelow_of_parts` gives `LayoutCyclesBelow` from
+`LayoutFieldsRetained` and `LayoutReportsExact` (#1564). #1043
+discharges both premises.
 
 ### Evaluated values (#1320)
 

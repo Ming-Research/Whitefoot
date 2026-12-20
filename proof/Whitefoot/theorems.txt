@@ -173,10 +173,13 @@ InventoryOrderFree L3 proved inventoryOrderFree
 ModifierRemovesCapability L3 proved modifierRemovesCapability
 # TypeProof/Cycles.lean (#1064) proves layoutCycleDecides_of from
 # field retention (#1562) and search (#1563). With reporting (#1564)
-# layoutCyclesBelow_of gives LayoutCyclesBelow. #1043 supplies the premises.
-# layoutFaultsAgree uses only the two agreement clauses for #1558.
+# layoutCyclesBelow_of gives LayoutCyclesBelow. TypeProof/CycleSearch.lean
+# (#1563) proves search, so layoutCycleDecides_of_fields takes only #1562
+# and layoutCyclesBelow_of_parts only #1562 and #1564; #1043 discharges
+# them. layoutFaultsAgree uses only the two agreement clauses for #1558,
+# and layoutSearchAgreement proves the first.
 LayoutFieldsRetained L3 open
-LayoutSearchExact L3 open
+LayoutSearchExact L3 proved layoutSearchExact
 LayoutReportsExact L3 open
 LayoutCycleDecides L3 open
 # TypeProof/Layout.lean proves layoutAcyclicWellFormed_of from PartTypesFinite.
