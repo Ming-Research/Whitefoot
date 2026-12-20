@@ -404,7 +404,8 @@ private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Ar
   · intro k f args hk
     obtain ⟨y, hy, he⟩ := subst_actual eq hk
     rcases function_source he with ⟨bs, rfl, _⟩ | ⟨j, rfl, hj⟩
-    · exact ⟨sc, s, bs, .binds i.fn sc s g ys k f bs scope (scope_selected scope) written hy⟩
+    · obtain ⟨origin, atUse⟩ := written_iff_located.mp written
+      exact ⟨sc, origin, bs, .binds i.fn sc origin g ys k f bs scope (scope_selected scope) ⟨s, atUse⟩ hy⟩
     · obtain ⟨owner, origin, bs, supply⟩ := caller.supplied j f args hj
       exact ⟨owner, origin, bs, .forward i.fn sc s g ys k j owner origin _
         scope (scope_selected scope) written hy supply⟩
@@ -456,7 +457,7 @@ private theorem request_edge {i j : Instance} {s : Site} {sc : NameScope}
   rcases function_source eq with ⟨ys, rfl, _⟩ | ⟨k, rfl, hk⟩
   · exact ⟨⟨i.fn, j.fn, s, s, ys, caller, sc⟩,
       ⟨caller, fromScope, toScope, scope_selected fromScope, scope_selected toScope,
-        .inl ⟨rfl, rfl, _, .inl call, .inl (.self _)⟩⟩, rfl, rfl, rfl⟩
+        .inl ⟨rfl, Call.writtenAt call⟩⟩, rfl, rfl, rfl⟩
   · obtain ⟨owner, origin, ys, supply⟩ := src.head.supplied k j.fn j.args hk
     exact ⟨⟨i.fn, j.fn, s, origin, ys, owner, sc⟩,
       ⟨caller, fromScope, toScope, scope_selected fromScope, scope_selected toScope,

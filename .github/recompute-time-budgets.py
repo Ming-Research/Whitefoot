@@ -82,7 +82,9 @@ MODEL = re.compile(r"^\S+ [Mm]odel name[ \t]*:[ \t]*(.*?)[ \t]*$", re.M)
 END = re.compile(r"^(\S+) == END (\S+): (\d+)\.(\d\d) s, exit (\d+) ==$", re.M)
 BUDGET = re.compile(r"== BUDGET (\S+): [\d.]+ s of (\d+) s(?: \([^,\n)]+, held to row ([^\s)]+)\))?")
 OVER = re.compile(r"== OVER BUDGET: [\w-]+: (\S+) took [\d.]+ s, over its (\d+) s(?: \S+ budget, held to row (\S+))?")
-# Samples collected before parse_log retained the row have only the label.
+# Samples collected before parse_log retained the row have only the label, and
+# a table from before 2026-12-20, with no row for the wide label, held a wide
+# build to the row of a build from nothing.
 LEGACY_BUDGET_ROWS = {"proof-build-cached-wide": "proof-build"}
 
 
@@ -1022,10 +1024,12 @@ def self_test():
     # (.github/proof-check.sh): proof-build from nothing, proof-build-cached
     # when at most a third of the model rebuilds by count and estimated time
     # and the estimate is at most 125 s, and proof-build-cached-wide. The
-    # shipped table uses the cold row for wide. Its log gives both identities.
-    # The rows are recomputed from their own labels' runs, so the wide runs,
-    # which are slower than a build from nothing's share of them, change
-    # neither row and get none.
+    # shipped table gives each label a row of its own; a table from before
+    # 2026-12-20 held a wide build to the row of proof-build, and the log of
+    # such a build gives both identities. The rows are recomputed from their own
+    # labels' runs, so in a table with no wide row the wide runs, which are
+    # slower than a build from nothing's share of them, change neither row and
+    # get none, and in a table with one they recompute that row alone.
     # The two kinds of line are read apart: a stage's budget is taken from its
     # label's last line of either kind, so a log with both for one label would
     # not show a kind that failed to parse.
@@ -1076,7 +1080,8 @@ def self_test():
             json.dump(historical_samples, handle)
         with open(table_path, "w") as handle:
             handle.write(historical_table)
-        shipped_build = "proof-build-cached-wide" if "proof-build-cached-wide" in shipped.rows else "proof-build"
+        assert "proof-build-cached-wide" in shipped.rows, "the shipped table has no row for the wide build"
+        shipped_build = "proof-build-cached-wide"
         for path, limits in ((table_path, (205, 45)),
                              (BUDGETS, (table_budget(shipped, shipped_build, cpu),
                                         table_budget(shipped, "proof-runs", cpu)))):
@@ -1175,6 +1180,31 @@ def self_test():
         (proof_table.cells("proof-build"), proof_table.cells("proof-build-cached"))
     assert "proof-build-cached-wide" not in proof_table.rows
     assert not any(entry[0] == "proof-build-cached-wide" for entry in proof_report), proof_report
+    # With a row of its own the wide build is recomputed from its own runs
+    # alone: 25 wide runs of 200 to 224 s (median 212 s) give 260 s, and the
+    # five builds from nothing, too few for their row, leave its cell as it is.
+    # In the other direction 25 builds from nothing change their row and five
+    # wide runs, too few, leave the wide cell. Neither label's runs feed the
+    # other's row.
+    own_text = "\n".join([
+        "cpu big-1  Big CPU", "", "label                    big-1  macos  windows",
+        "proof-build               60     200    -",
+        "proof-build-cached        30     200    -",
+        "proof-build-cached-wide   70     200    -", ""])
+    own_table = Table(own_text)
+    recompute(own_table, flatten(sample(
+        [("proof-build", "Big CPU", 5000, 1 + i // 3, 0) for i in range(5)]
+        + [("proof-build-cached-wide", "Big CPU", 20000 + 100 * i, 1 + i // 3, 0) for i in range(25)])),
+        DEFAULT_WINDOW)
+    assert [own_table.cells(row)["big-1"] for row in ("proof-build", "proof-build-cached", "proof-build-cached-wide")] \
+        == ["60", "30", "260"], own_table.text()
+    own_table = Table(own_text)
+    recompute(own_table, flatten(sample(
+        [("proof-build", "Big CPU", 5000, 1 + i // 3, 0) for i in range(25)]
+        + [("proof-build-cached-wide", "Big CPU", 30000, 1 + i // 3, 0) for i in range(5)])),
+        DEFAULT_WINDOW)
+    assert [own_table.cells(row)["big-1"] for row in ("proof-build", "proof-build-cached", "proof-build-cached-wide")] \
+        == ["55", "30", "70"], own_table.text()
     print("recompute-time-budgets self-test passed")
 
 

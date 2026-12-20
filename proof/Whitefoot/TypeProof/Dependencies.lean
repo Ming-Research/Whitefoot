@@ -40,32 +40,6 @@ def TargetOf (sc : NameScope) (i : Nat) (c : Modules.CallW) (target : Argument) 
 def Call (sc : NameScope) (site : Site) (target : Argument) : Prop :=
   ∃ i c, (i, c) ∈ sc.d.writtenCalls ∧ site = c.site ∧ TargetOf sc i c target
 
-/-- External prelude signatures write a single element directly.
-Source declarations can abbreviate the list with groups. -/
-def referentBody (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Modules.TyW :=
-  match w with
-  | .run :: rest => rest
-  | .name q 1 :: rest =>
-    match lookup sc (typeNameUse q pt s) with
-    | .ok (.target (.prelude "Run" _) _) => rest
-    | _ => w
-  | _ => w
-
-/-- Remove only a reference wrapper. FN-2 counts expanded positions,
-so the one element of Run can have empty groups on either side.
-A short prefix or an extra tail retains the unreadable wrapper. -/
-def referentItems (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : List Modules.TyW :=
-  match w with
-  | .run :: rest => [rest]
-  | .name q k :: rest =>
-    match lookup sc (typeNameUse q pt s) with
-    | .ok (.target (.prelude "Run" _) _) =>
-      match takeItems (rest.length + 1) k rest with
-      | some (items, []) => items
-      | _ => [w]
-    | _ => [w]
-  | _ => [w]
-
 def ItemAt (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) (a : Argument) : Prop :=
   ∃ xs, Expands sc pt s (referentItems sc pt s w) xs ∧ a ∈ xs
 
@@ -202,10 +176,6 @@ structure Selection where
   path : List Nat
   original : Argument
   via : Option (Nat × Nat × Nat × List Argument) := none
-
-def memberRoot (d : Modules.DeclView) (mi pi : Nat) : Nat :=
-  d.constHeaderPrefix.length + (formalTypes d).length +
-    ((d.members.take mi).flatMap fun mem => signatureTypes mem.sig).length + pi
 
 /-- A call or construction enters its written argument list below the
 callee. A member begins at its own signature, before substitution. -/
@@ -472,32 +442,82 @@ def Written (sc : NameScope) (s : Site) (dst : DeclRef) (args : List Argument) :
   ∃ a, Use sc s a ∧ (Subterm a (.function dst args) ∨
     ∃ m n, dst = .decl m n ∧ Subterm a (.nominal (.program m n) args))
 
+/-- A nominal head in a particular written root. The enclosing site alone
+does not distinguish parameters of a signature, or siblings in a type. -/
+def TypeAtRoot (sc : NameScope) (root : Nat) (s : Site) (a : Argument) (o : Site) : Prop :=
+  ∃ pt tok q items id xs,
+    let pos : ArgumentPosition := ⟨sc, pt, s, root, tok⟩
+    pos.site = o ∧ NominalToken pos q items id xs ∧ a = .nominal id xs
+
+/-- Read member positions in the original signature. Only the argument
+is renamed into the scope of the introduction. -/
+def MemberTypeAt (sc : NameScope) (s : Site) (a : Argument) (o : Site) : Prop :=
+  s = sc.d.site ∧ ∃ gi : Nat, ∃ g, sc.d.header.generics[gi]? = some g ∧
+    ∃ r src, groupScope sc g = some (r, src) ∧
+    ∃ mi : Nat, ∃ mem, src.d.members[mi]? = some mem ∧
+    ∃ pi : Nat, ∃ w, (signatureTypes mem.sig)[pi]? = some w ∧
+    ∃ parent b, TypeAtRoot src (memberRoot src.d mi pi) parent b o ∧
+      substitute (forwards sc gi g) b = some a
+
+def ApplicationSite (sc : NameScope) (s : Site) (a : Argument) (o : Site) : Prop :=
+  (∃ root, TypeAtRoot sc root s a o) ∨ MemberTypeAt sc s a o ∨
+  (o = s ∧ (Call sc s a ∨ ∃ id xs, Construction sc s id xs ∧ a = .nominal id xs))
+
+/-- A function argument inherits its supplying call or type. Crossing
+a nominal child starts another supplying type at its own span. -/
+def SuppliedHere (sc : NameScope) (s : Site) (a : Argument) (o : Site) : Prop :=
+  ∃ top, ApplicationSite sc s top o ∧
+    Walk (fun x y : Argument => y ∈ x.children ∧ y.kind = .fn) top a
+
+/-- An expanded item without its own written application in this scope
+retains the use site. A separate occurrence always takes precedence. -/
+def OriginFor (sc : NameScope) (s : Site) (a : Argument) (o : Site) : Prop :=
+  SuppliedHere sc s a o ∨ (o = s ∧ ¬ ∃ t, SuppliedHere sc s a t)
+
+def WrittenAt (sc : NameScope) (s o : Site) (dst : DeclRef) (args : List Argument) : Prop :=
+  ∃ a, Use sc s a ∧
+    ((Subterm a (.function dst args) ∧ OriginFor sc s (.function dst args) o) ∨
+      ∃ m n, dst = .decl m n ∧ Subterm a (.nominal (.program m n) args) ∧
+        OriginFor sc s (.nominal (.program m n) args) o)
+
+theorem written_iff_located {sc s dst args} :
+    Written sc s dst args ↔ ∃ o, WrittenAt sc s o dst args := by
+  have locate (a : Argument) : ∃ o, OriginFor sc s a o := by
+    by_cases h : ∃ o, SuppliedHere sc s a o
+    · obtain ⟨o, ho⟩ := h
+      exact ⟨o, .inl ho⟩
+    · exact ⟨s, .inr ⟨rfl, h⟩⟩
+  constructor
+  · rintro ⟨a, use, h | ⟨m, n, rfl, h⟩⟩
+    · obtain ⟨o, ho⟩ := locate (.function dst args)
+      exact ⟨o, a, use, .inl ⟨h, ho⟩⟩
+    · obtain ⟨o, ho⟩ := locate (.nominal (.program m n) args)
+      exact ⟨o, a, use, .inr ⟨m, n, rfl, h, ho⟩⟩
+  · rintro ⟨_, a, use, ⟨h, _⟩ | ⟨m, n, eq, h, _⟩⟩
+    · exact ⟨a, use, .inl h⟩
+    · exact ⟨a, use, .inr ⟨m, n, eq, h⟩⟩
+
+theorem Call.writtenAt {sc s dst args} (h : Call sc s (.function dst args)) :
+    WrittenAt sc s s dst args :=
+  ⟨_, .inl h, .inl ⟨.self _, .inl ⟨_, .inr (.inr ⟨rfl, .inl h⟩), .refl _⟩⟩⟩
+
 /-- Resolve forwarding by a finite derivation over supplies. Keep the
 supplier's scope for the variables in the term it wrote. -/
 inductive Supplies (pr : Params) (l3 : L3Params) (p : Program) (ms : List Modules.ModId) :
     DeclRef → Nat → NameScope → Site → Argument → Prop where
   | binds (r sc site dst xs j f ys) :
-      ScopeOf pr l3 p r sc → sc.m ∈ ms → Written sc site dst xs →
+      ScopeOf pr l3 p r sc → sc.m ∈ ms → (∃ parent, WrittenAt sc parent site dst xs) →
       actual xs .fn j = some (.function f ys) → Supplies pr l3 p ms dst j sc site (.function f ys)
   | forward (r sc site dst xs j k owner origin a) :
       ScopeOf pr l3 p r sc → sc.m ∈ ms → Written sc site dst xs →
       actual xs .fn j = some (.fnParam k) → Supplies pr l3 p ms r k owner origin a →
       Supplies pr l3 p ms dst j owner origin a
 
-structure Dependency where
-  src : DeclRef
-  dst : DeclRef
-  site : Site
-  origin : Site
-  args : List Argument
-  scope : NameScope
-  receiver : NameScope
-
 def DependencyIn (pr : Params) (l3 : L3Params) (p : Program) (ms : List Modules.ModId)
     (e : Dependency) : Prop :=
   ∃ src, ScopeOf pr l3 p e.src src ∧ ScopeOf pr l3 p e.dst e.receiver ∧
     src.m ∈ ms ∧ e.receiver.m ∈ ms ∧
-    ((e.scope = src ∧ e.origin = e.site ∧ Written src e.site e.dst e.args) ∨
+    ((e.scope = src ∧ WrittenAt src e.site e.origin e.dst e.args) ∨
       ∃ j, Call src e.site (.fnParam j) ∧
         Supplies pr l3 p ms e.src j e.scope e.origin (.function e.dst e.args))
 
@@ -541,7 +561,7 @@ def ReportsChange (pr : Params) (l3 : L3Params) (p : Program) (e : Dependency)
     (k : Nat) (r : Modules.Rejection) : Prop :=
   r.rule = "FN-6" ∧ r.site = e.origin ∧ r.repair.isSome = true ∧
   ∃ path a, Route (Arc pr l3 p e.scope.m) e.src e.dst path ∧ e.args[k]? = some a ∧
-    r.payload = (e.src :: e.dst :: path).map Modules.DeclRef.text ++ [reprStr a]
+    r.payload = (e.src :: e.dst :: path).map Modules.DeclRef.text ++ [ArgumentTable.render a]
 
 /-- The decision takes the finite written graph alone. The equality
 below connects its result to the module that reports the error. -/

@@ -247,15 +247,17 @@ and a budget row by that:
 |---|---|---|
 | nothing restored | `proof-build` | `proof-build` |
 | restored, with a record of the restored directory's sources, and `3k <= n` | `proof-build-cached` | `proof-build-cached` |
-| restored, and `3k > n` or no record | `proof-build-cached-wide` | `proof-build` (`run-check.pl --row proof-build`) |
+| restored, and `3k > n` or no record | `proof-build-cached-wide` | `proof-build-cached-wide` (item 1610; `proof-build` before) |
 
 `n` is the number of module files (every `*.lean` under `proof/` outside `.lake`, without `lakefile.lean`). `k` counts
 the modules whose source differs from the record or is absent from it, with every module that imports one of them,
 directly or not, read from the `import` lines. The record is `proof/.lake/whitefoot-sources`, one line `SHA-1 PATH` for
 each module file, which a build stage that passed writes and one that failed deletes; it is saved with the directory.
-A wide build is a part of the work of a build from nothing, so the row of a build from nothing bounds it; it keeps its
-own label so that the row of `proof-build` is recomputed from builds from nothing only (`.github/recompute-time-budgets.py`
-groups by label). Lake's own `--no-build` cannot give the count: it exited 3 and named 5 to 13 modules whatever the edit
+A wide build was held to the row of a build from nothing, as a part of its work, and kept its own label so that the row
+of `proof-build` was recomputed from builds from nothing only (`.github/recompute-time-budgets.py` groups by label). Item
+1610 gave it a row of its own: builds from nothing are rare, so that row could never reach the 20 readings a class needs,
+while wide builds are the most frequent stage (402 of 503 readings in 25 hours), so a row of their own follows the model as
+it grows (`lean-stage-budgets.md`, "Lean stage readings after the model grew"). Lake's own `--no-build` cannot give the count: it exited 3 and named 5 to 13 modules whatever the edit
 (above). The threshold is a third of the modules, the owner's choice among the ways to split the row: the replayed merges and
 edits that rebuilt at most a third took 1% to 27% of their machine's build from nothing, those that rebuilt between a third
 and a half 25% to 36%, and more than half 34% to 65% (the table above), so no measured break lies at a third; the share

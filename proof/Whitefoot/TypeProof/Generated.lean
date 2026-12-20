@@ -309,8 +309,9 @@ theorem cycle_admitted (hcyc : WrittenCyclesStayInModule) (hf : Formed pr l3 p)
     | true => rfl
     | false =>
       apply False.elim
-      apply valid ⟨x, y, s, s, ys, sc, dst⟩ k
-      refine ⟨⟨sc, hx, hy, by simp, ?_, Or.inl ⟨rfl, rfl, hw⟩⟩, ?_, a, ha, had⟩
+      obtain ⟨origin, located⟩ := written_iff_located.mp hw
+      apply valid ⟨x, y, s, origin, ys, sc, dst⟩ k
+      refine ⟨⟨sc, hx, hy, by simp, ?_, Or.inl ⟨rfl, located⟩⟩, ?_, a, ha, had⟩
       · exact List.mem_singleton.mpr (hym.trans hxm.symm)
       · rw [← hxm] at path
         exact path

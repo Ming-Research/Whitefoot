@@ -307,6 +307,7 @@ import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
 import Whitefoot.TypeArguments
+import Whitefoot.ArgumentTable
 import Whitefoot.PropertyTable
 import Whitefoot.Summaries
 import Whitefoot.Layout
@@ -454,6 +455,8 @@ import Whitefoot.Declarations
 import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Generics
+import Whitefoot.WrittenArguments
+import Whitefoot.WrittenGraph
 import Whitefoot.TypeLayers
 import Whitefoot.LayoutSearch
 import Whitefoot.LayoutReports
@@ -466,6 +469,7 @@ import Whitefoot.TypeProof.ArgumentScopes
 import Whitefoot.TypeProof.NominalOrigins
 import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.ArgumentTable
 import Whitefoot.TypeProof.ArgumentExpansion
 import Whitefoot.TypeProof.ArgumentReplay
 import Whitefoot.TypeProof.ArgumentHeads
@@ -540,6 +544,10 @@ import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
 import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.GraphPaths
+import Whitefoot.TypeProof.GraphSites
+import Whitefoot.TypeProof.GraphEdges
+import Whitefoot.TypeProof.Graph
 import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances
