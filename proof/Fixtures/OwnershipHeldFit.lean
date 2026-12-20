@@ -249,7 +249,8 @@ private def readAtBoundary : Option (List Bool) := do
 
 -- The source check passes both. Only the state checks refuse the ring
 -- declaration: its creation type and guard state at the begin and its
--- open state at the end. A closed binding's type does not hide it.
+-- open state at the end. A closed binding's type does not hide it. The walk
+-- over every boundary reports `v` at the begin's boundary as well.
 #eval expectEq "closed binding at a later begin, with or without a type change"
   ([false, true].map fun ring =>
     let l := stateReopen ring
@@ -258,7 +259,7 @@ private def readAtBoundary : Option (List Bool) := do
   [(true, [], some 0, [], some (some "u64", true, some "u64", true), []),
    (true, ["function 0 node 6: creation type", "function 0 node 6: guard state",
       "function 0 node 7: open state"], some 0, [], some (some "u64", false, some "Ring<Shared>", true),
-     [("RowLastBinding", "function 0 node 6: v")])]
+     [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")])]
 
 /-- Unit inputs only. Keep the reached stores and vary just the named
 roots or the node. These are not additional claims of reachability. -/

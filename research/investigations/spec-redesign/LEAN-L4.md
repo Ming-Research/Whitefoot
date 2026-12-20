@@ -8337,7 +8337,11 @@ The first case of "state over field, selection and fit" in
 at function 1 node 0 on ad6818683
 ([run 50636357849](https://github.com/Ming-Research/Whitefoot/actions/runs/50636357849)).
 Its window of length zero leaves the selected slot outside the window, as
-`finalFit` reports, and the realization check excludes that begin.
+`finalFit` reports, and the realization check excludes that begin. The ring
+case of "closed binding at a later begin, with or without a type change" in
+the same file gained the finding for `v` at function 0 node 6 on 13635e743
+([run 50638321388](https://github.com/Ming-Research/Whitefoot/actions/runs/50638321388)),
+beside its `RowLastBinding` finding, as `stateReopen true` did above.
 
 **The open state at a row's start.** The architect asked (O5351) whether a
 reference valid on entry, selecting a slot under the open atomic

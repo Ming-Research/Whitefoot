@@ -1443,7 +1443,7 @@ private theorem field_at_except {ex : List Path} {ts : List Ty} {ps : Parts} {k 
       cases ps with
       | nil => simp [partsFitF] at hf
       | vacant r =>
-        have nm : [] ∉ pathsUnder ex k := fun mem => by simp [List.contains_iff_mem.mpr mem] at kept
+        have nm : [] ∉ pathsUnder ex k := fun mem => by simp at kept; exact kept mem
         simp [partsFitF, nm] at hf
       | full w r =>
         simp only [partsFitF, kept, Bool.false_or, Bool.and_eq_true] at hf
