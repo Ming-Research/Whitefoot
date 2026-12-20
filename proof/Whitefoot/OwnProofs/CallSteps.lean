@@ -7965,6 +7965,367 @@ private theorem RowContext.sharedBeforeLast (d : RowContext C P Ty)
       simp only [Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true, List.any_eq_true]
       exact ⟨qual, w.loc, member, ⟨holds, known⟩, below⟩
 
+/-- Whether a place lies outside an activation depends on its root alone. -/
+private theorem outsideAct_of_root {act : ActId} {p q : Place} (h : p.root = q.root) :
+    outsideAct act p = outsideAct act q := by
+  unfold outsideAct
+  rw [h]
+
+private theorem outside_root {act : ActId} {q : Place} (h : outsideAct act q = true) (y : String) :
+    q.root ≠ .binding act y := by
+  intro eq
+  simp [outsideAct, eq] at h
+
+/-- Holes of other roots exempt nothing. -/
+private theorem exempt_apart {q : Place} {holes : List Place} (apart : ∀ H ∈ holes, H.root ≠ q.root) :
+    exemptUnder q holes = [] := by
+  apply List.filterMap_eq_nil_iff.mpr
+  intro H hH
+  have outer : q.covers H = false :=
+    Bool.eq_false_iff.mpr fun c => apart H hH (ov_covers_iff.mp c).1
+  have inner : H.covers q = false :=
+    Bool.eq_false_iff.mpr fun c => apart H hH (ov_covers_iff.mp c).1.symm
+  simp [outer, inner]
+
+/-- Where no hole covers the place, no exemption is the place itself. -/
+private theorem exempt_free {q : Place} {holes : List Place}
+    (apart : ∀ H ∈ holes, H.covers q = false) : (exemptUnder q holes).contains [] = false := by
+  apply Bool.eq_false_iff.mpr
+  intro hc
+  obtain ⟨H, hH, hf⟩ := List.mem_filterMap.mp (List.contains_iff_mem.mp hc)
+  have hq := apart H hH
+  simp only [hq, Bool.false_eq_true, ↓reduceIte] at hf
+  split at hf
+  · rename_i under
+    obtain ⟨same, rest, eq⟩ := ov_covers_iff.mp under
+    have hd := Option.some.inj hf
+    rw [← eq, List.drop_left] at hd
+    subst hd
+    have self : H = q := by
+      obtain ⟨r, p⟩ := H
+      obtain ⟨r', p'⟩ := q
+      simp only [List.append_nil] at eq
+      simp only [Place.mk.injEq]
+      exact ⟨same, eq.symm⟩
+    rw [self, ov_covers_refl] at hq
+    cases hq
+  · cases hf
+
+private theorem holdsFitExcept_congr {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
+    {holes holes' : List Place} (h : exemptUnder q holes = exemptUnder q holes') :
+    holdsFitExcept tc s t q holes = holdsFitExcept tc s t q holes' := by
+  unfold holdsFitExcept
+  rw [h]
+
+private theorem holdsFitExcept_root {tc : TypeCells Ty} {s s' : Store} {t : Ty} {q : Place}
+    {holes : List Place} (same : s.root? q.root = s'.root? q.root) :
+    holdsFitExcept tc s t q holes = holdsFitExcept tc s' t q holes := by
+  unfold holdsFitExcept
+  rw [StateProof.get?_of_same_root q same]
+
+/-- A hole neither above nor below the place exempts nothing there. -/
+private theorem holdsFitExcept_drop {tc : TypeCells Ty} {s : Store} {t : Ty} {q H : Place}
+    {holes : List Place} (outer : q.covers H = false) (inner : H.covers q = false) :
+    holdsFitExcept tc s t q (H :: holes) = holdsFitExcept tc s t q holes := by
+  apply holdsFitExcept_congr
+  simp only [exemptUnder, List.filterMap_cons, outer, inner, Bool.false_eq_true, ↓reduceIte]
+
+private theorem read_fit {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place}
+    (h : holdsFitExcept tc s t q [] = true) :
+    ∃ w, s.get? q = some (.owned w) ∧ fitsTy tc t w = true := by
+  obtain ⟨w, get⟩ := FirstEvent.owned_fit h
+  refine ⟨w, get, ?_⟩
+  simpa [holdsFitExcept, exemptUnder, get, fitsTy, fitsTyExcept] using h
+
+/-- A place no hole covers holds an owned value where it fits. -/
+private theorem read_of_free {tc : TypeCells Ty} {s : Store} {t : Ty} {q : Place} {holes : List Place}
+    (h : holdsFitExcept tc s t q holes = true) (free : (exemptUnder q holes).contains [] = false) :
+    ∃ w, s.get? q = some (.owned w) := by
+  unfold holdsFitExcept at h
+  simp only [free, Bool.false_or] at h
+  cases hg : s.get? q with
+  | none => simp [hg] at h
+  | some held => cases held <;> first | exact ⟨_, rfl⟩ | simp [hg] at h
+
+/-- The place of a fitting selection, typed as the selection is. -/
+private theorem selFits_member {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {holes : List Place}
+    {t : Ty} {x : Sel} {q : Place} (fit : selFitsExcept tc s holes t (some x) = true)
+    (typed : RowEdit.selectionTyped tc s rt t x = true) (mem : q ∈ x.places) :
+    ∃ a, RowEdit.addressTy tc s rt q = some a ∧ holdsFitExcept tc s a q holes = true := by
+  cases x with
+  | one p =>
+    have eq : q = p := List.mem_singleton.mp mem
+    subst eq
+    exact ⟨t, beq_iff_eq.mp typed, fit⟩
+  | elems b es =>
+    obtain ⟨_, a, _, _, he, _, elems⟩ := RowEdit.range_types typed
+    simp only [selFitsExcept, he] at fit
+    exact ⟨a, elems q mem, List.all_eq_true.mp fit q mem⟩
+
+/-- Fill the holes strictly inside a place with the fitting values they
+hold, one at a time, and drop each hole apart from it. -/
+private theorem fillNested {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {t : Ty} {q : Place}
+    {act : ActId} {name : String} (root : q.root = .binding act name) (here : typedAt tc s rt t q = true)
+    (addr : RowEdit.addressTy tc s rt q = some t) :
+    ∀ holes : List Place, (∀ H ∈ holes, H.covers q = false) →
+      (∀ H ∈ holes, q.covers H = true → ∃ e w, pendingPosition tc s rt e H = true ∧
+        s.get? H = some (.owned w) ∧ fitsTy tc e w = true) →
+      holdsFitExcept tc s t q holes = true → holdsFitExcept tc s t q [] = true
+  | [], _, _, fit => fit
+  | H :: rest, apart, inner, fit => by
+    have tail := fillNested root here addr rest (fun K hK => apart K (List.mem_cons_of_mem _ hK))
+      (fun K hK => inner K (List.mem_cons_of_mem _ hK))
+    by_cases under : q.covers H = true
+    · obtain ⟨e, w, pos, get, fits⟩ := inner H List.mem_cons_self under
+      have rootH : H.root = .binding act name := (ov_covers_iff.mp under).1.trans root
+      exact tail (CallFill.fill (show RowKept.Edit s s H from Or.inl rfl) rootH pos get fits here
+        (fun _ _ => addr) (fun cover => by rw [apart H List.mem_cons_self] at cover; cases cover) fit)
+    · rw [holdsFitExcept_drop (Bool.eq_false_iff.mpr under) (apart H List.mem_cons_self)] at fit
+      exact tail fit
+
+/-- A reference parameter's root selects what its entry binding holds. -/
+private theorem rootSel_entry {s : Store} {act : ActId} {x : String} {sel : Sel}
+    (h : rootSel s act (.refParam x) = some sel) :
+    ∃ held, s.root? (.binding act (entryName x)) = some held ∧ held.sel? = some sel := by
+  simp only [rootSel] at h
+  split at h
+  · rename_i p hp
+    exact ⟨_, hp, h⟩
+  · rename_i b es hp
+    exact ⟨_, hp, h⟩
+  · cases h
+
+/-- A reached entry target outside the activation holds a value of the
+shape its parameter's type gives, typed so, in any store that keeps its
+root as the row leaves it. The row's own agreement gives both: the
+pending destinations of the step lie in the activation. -/
+private theorem RowContext.entryTarget (d : RowContext C P Ty) (seq : d.R.prog.sequential = true)
+    (row : RowEventsAgreeShared) (dests : ∀ t ∈ d.ctl.pendingDest, outsideAct d.f.act t = false)
+    {E : Place} (hole : E ∈ rowHoles d.m.store d.b d.f.act []) (outside : outsideAct d.f.act E = true)
+    {s : Store} (same : d.store.root? E.root = s.root? E.root) :
+    ∃ t, typedAt d.R.tc s (d.R.rootTy d.st.frames s) t E = true ∧
+      holdsFitExcept d.R.tc s t E [] = true := by
+  have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
+    d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
+    d.state d.out d.agrees d.shares d.result
+  simp only [frameAgrees, fitsIn, refsTyped, Bool.and_eq_true] at ag
+  have fit := ag.1.1.1.1.2
+  have typed := ag.1.2.1.2.1
+  simp only [entryTargetsFit] at fit
+  simp only [entriesTyped] at typed
+  rw [Realized.rootTy_store seq d.st.frames s d.store]
+  simp only [rowHoles, List.nil_append, List.mem_flatMap] at hole
+  obtain ⟨⟨x, t, mode⟩, param, here⟩ := hole
+  dsimp only at here
+  split at here
+  · rename_i reached
+    obtain ⟨isRef, inRow⟩ := Bool.and_eq_true_iff.mp reached
+    obtain rfl : mode = .ref := beq_iff_eq.mp isRef
+    have own : (BindMode.ref == BindMode.own) = false := by decide
+    have entry := List.all_eq_true.mp fit (x, t, .ref) param
+    simp only [own, inRow, Bool.not_true, Bool.false_or] at entry
+    have roots := (d.comparisonAt d.finalBoundary).2 x
+    rw [roots] at entry
+    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp param
+    have lt := (List.getElem?_eq_some_iff.mp hk).1
+    have ty := List.all_eq_true.mp typed k (List.mem_range.mpr lt)
+    simp only [hk, inRow, Bool.not_true, Bool.false_or, Bool.and_eq_true] at ty
+    have apart : ∀ H ∈ d.ctl.pendingDest, H.root ≠ E.root := fun H hH eq => by
+      have inside := dests H hH
+      rw [outsideAct_of_root eq, outside] at inside
+      cases inside
+    have noDest (a : Ty) :
+        holdsFitExcept d.R.tc d.store a E d.ctl.pendingDest = holdsFitExcept d.R.tc d.store a E [] :=
+      holdsFitExcept_congr (by rw [exempt_apart apart]; rfl)
+    unfold heldTargets at here
+    cases hr : d.m.store.root? (.binding d.f.act (entryName x)) with
+    | none => simp [hr] at here
+    | some held =>
+      cases held with
+      | owned _ => simp [hr, Held.targets] at here
+      | ref p =>
+        simp only [hr, Option.bind_some, Held.targets, Option.getD_some, List.mem_singleton] at here
+        subst here
+        have selE : rootSel d.m.store d.f.act (.refParam x) = some (.one E) := by
+          simp only [rootSel, hr]
+        obtain ⟨held', root', sel'⟩ := rootSel_entry (roots.trans selE)
+        obtain rfl : held' = .ref E := by
+          cases held' <;> simp [Held.sel?] at sel' ⊢ <;> exact sel'
+        rw [selE] at entry
+        simp only [selFitsExcept] at entry
+        simp only [bindingTyped, root'] at ty
+        exact ⟨t, (CallFill.typed_root same.symm).trans ty.1,
+          (holdsFitExcept_root same.symm).trans ((noDest t).symm.trans entry)⟩
+      | range base es =>
+        simp only [hr, Option.bind_some, Held.targets, Option.getD_some] at here
+        have selE : rootSel d.m.store d.f.act (.refParam x) = some (.elems base es) := by
+          simp only [rootSel, hr]
+        obtain ⟨held', root', sel'⟩ := rootSel_entry (roots.trans selE)
+        obtain rfl : held' = .range base es := by
+          cases held' <;> simp [Held.sel?] at sel' ⊢ <;> exact sel'
+        rw [selE] at entry
+        simp only [selFitsExcept] at entry
+        cases he : d.R.tc.rangeElem? t with
+        | none => simp [he] at entry
+        | some a =>
+          simp only [he, List.all_eq_true] at entry
+          simp only [bindingTyped, root', rangeElem_eq he, List.all_eq_true] at ty
+          exact ⟨a, (CallFill.typed_root same.symm).trans (ty.1 E here),
+            (holdsFitExcept_root same.symm).trans ((noDest a).symm.trans (entry E here))⟩
+  · cases here
+
+/-- Each reached entry target that is a slot of a storage is among the
+storage's filled slots in the store `s`. -/
+private def EntrySlotsFilled (d : RowContext C P Ty) (s : Store) : Prop :=
+  ∀ E ∈ rowHoles d.m.store d.b d.f.act [], slotFilled d.R.tc s (d.R.rootTy d.st.frames s) E = true
+
+/-- What the holders an ordinary call passes give at the boundary before
+its event (`PassedReady`), from their selection and occupancy there
+(`RowBoundarySelected`). A place in the activation exists and is filled.
+A place under a reached entry target fits as that target does in the store
+the row leaves, which the event changes only at the activation's own
+bindings. A place under none fits but at the reached entry targets
+strictly inside it, each of which holds a fitting value and is among its
+storage's filled slots (`EntrySlotsFilled`). A named constant needs only
+its read. -/
+private theorem RowContext.passedReady (d : RowContext C P Ty) (seq : d.R.prog.sequential = true)
+    (row : RowEventsAgreeShared) (selected : RowBoundarySelected) {e : Ev Ty} {G : TargetMap}
+    {before : Store} {prior : List RowEvent} (cut : d.boundary d.node.evs.dropLast before prior)
+    (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
+    (dests : ∀ t ∈ d.ctl.pendingDest, outsideAct d.f.act t = false)
+    (same : ∀ r, (∀ y, r ≠ .binding d.f.act y) → d.store.root? r = before.root? r)
+    (filled : EntrySlotsFilled d before) :
+    PassedReady d e before G := by
+  unfold PassedReady
+  intro g _ _ mem valid _ _ _ x lookup _ q target u addr
+  have mem' : g ∈ (d.captures d.node.evs.dropLast).input.holders := by
+    rw [(d.toRowRun.capturePositions _).2.2.1]
+    exact mem
+  obtain ⟨w, sel, occ⟩ := selected C P Ty d _ _ _ cut g mem' valid
+  rw [sel.root, Option.bind_some] at lookup
+  have places : w.targets = x.places := by
+    have hp := sel.places
+    cases hw : w.held with
+    | owned _ => simp [hw, Held.sel?] at lookup
+    | ref p =>
+      simp only [hw, Held.sel?, Option.some.injEq] at lookup
+      simp only [hw, Held.targets, Option.some.injEq] at hp
+      rw [← hp, ← lookup]
+      rfl
+    | range b es =>
+      simp only [hw, Held.sel?, Option.some.injEq] at lookup
+      simp only [hw, Held.targets, Option.some.injEq] at hp
+      rw [← hp, ← lookup]
+      rfl
+  have qw : q ∈ w.targets := by
+    rw [places]
+    exact target
+  have present := List.all_eq_true.mp sel.existsAt q qw
+  have law := facts.cells
+  obtain ⟨_, path, _⟩ := cut.2.2
+  have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
+  cases hout : outsideAct d.f.act q with
+  | false =>
+    rw [if_neg (by simp [hout])]
+    exact ⟨present, .inr (occ q qw (.inl hout))⟩
+  | true =>
+    have allOut : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true := by
+      have hp := sel.places
+      have root := sel.root
+      cases hw : w.held with
+      | owned _ => simp [hw, Held.targets] at hp
+      | ref p =>
+        simp only [hw, Held.targets, Option.some.injEq] at hp
+        rw [← hp] at qw ⊢
+        have qp : q = p := List.mem_singleton.mp qw
+        subst qp
+        simp [Held.base, hout]
+      | range b es =>
+        simp only [hw, Held.targets, Option.some.injEq] at hp
+        rw [hw] at root
+        rw [← hp] at qw ⊢
+        obtain ⟨slots, _⟩ := ov_root_range facts.ranges root
+        have rootOf (p : Place) (hp : p ∈ es) : p.root = b.root := by
+          obtain ⟨k, rfl⟩ := slots p hp
+          rfl
+        have outOf (p : Place) (hp : p.root = b.root) : outsideAct d.f.act p = true := by
+          rw [outsideAct_of_root (hp.trans (rootOf q qw).symm), hout]
+        simp only [Held.base, Option.all_some, Bool.and_eq_true, List.all_eq_true]
+        exact ⟨fun p hp => outOf p (rootOf p hp), outOf b rfl⟩
+    have fits := sel.fits allOut
+    have qual := sel.2.1
+    unfold heldFits at fits
+    unfold Held.qualified at qual
+    cases hd : d.b.decl? g.name with
+    | none => simp [hd] at fits
+    | some pair =>
+      obtain ⟨t, mode⟩ := pair
+      cases mode with
+      | own => simp [hd] at fits
+      | ref =>
+        simp only [hd, lookup] at fits qual
+        obtain ⟨a, addrq, fitq⟩ := selFits_member fits qual target
+        obtain rfl : u = a := Option.some.inj (addr.symm.trans addrq)
+        have holeOf (H : Place) (hH : H ∈ rowHoles d.m.store d.b d.f.act d.ctl.pendingDest) :
+            H ∈ d.ctl.pendingDest ∨ H ∈ rowHoles d.m.store d.b d.f.act [] := by
+          simp only [rowHoles, List.mem_append, List.nil_append] at hH ⊢
+          exact hH
+        have destApart (H : Place) (hH : H ∈ d.ctl.pendingDest) : H.root ≠ q.root := fun eq => by
+          have inside := dests H hH
+          rw [outsideAct_of_root eq, hout] at inside
+          cases inside
+        by_cases cov : ∃ E ∈ rowHoles d.m.store d.b d.f.act [], E.covers q = true
+        · obtain ⟨E, hole, cover⟩ := cov
+          have rootE : q.root = E.root := (ov_covers_iff.mp cover).1
+          have outE : outsideAct d.f.act E = true := (outsideAct_of_root rootE).symm.trans hout
+          obtain ⟨tE, typedE, fitE⟩ :=
+            d.entryTarget seq row dests hole outE (same E.root (outside_root outE))
+          have heldE := holds_of_holdsFitExcept_nil fitE
+          have last : before.holds q = true ∨
+              slotFilled d.R.tc before (d.R.rootTy d.st.frames before) q = true := by
+            by_cases eq : E = q
+            · subst eq
+              exact .inl heldE
+            · exact .inr (occ q qw (.inr ⟨E, hole, cover, eq⟩))
+          cases hr : q.root with
+          | binding act' y =>
+            rw [if_pos (by simp [Root.isConstant])]
+            have addrE := CallFill.address_prefix (rootE.symm.trans hr) typedE cover addr
+            have full := TargetAt.of_fit bound addrE fitE
+            exact (full.follow law addrE cover addr (slotsReady_of_exists present last)).1.fits
+          | constant _ =>
+            rw [if_neg (by simp [Root.isConstant])]
+            exact ⟨present, last⟩
+          | state o => simp [RowEdit.addressTy, hr, RowKept.state_untyped seq] at addr
+          | frozen _ | word _ => simp [RowEdit.addressTy, hr, Realized.rootTy, stackRootTy] at addr
+        · have apartAll (H : Place) (hH : H ∈ rowHoles d.m.store d.b d.f.act d.ctl.pendingDest) :
+              H.covers q = false := by
+            rcases holeOf H hH with hd | he
+            · exact Bool.eq_false_iff.mpr fun c => destApart H hd (ov_covers_iff.mp c).1.symm
+            · exact Bool.eq_false_iff.mpr fun c => cov ⟨H, he, c⟩
+          obtain ⟨v, get⟩ := read_of_free fitq (exempt_free apartAll)
+          cases hr : q.root with
+          | binding act' y =>
+            rw [if_pos (by simp [Root.isConstant])]
+            have here := CallFill.typed_of_read get addr
+            refine fillNested hr here addr _ apartAll ?_ fitq
+            intro H hH inner
+            have rootH : H.root = q.root := (ov_covers_iff.mp inner).1
+            have hole : H ∈ rowHoles d.m.store d.b d.f.act [] := by
+              rcases holeOf H hH with hd | he
+              · exact absurd rootH (destApart H hd)
+              · exact he
+            have outH : outsideAct d.f.act H = true := (outsideAct_of_root rootH).trans hout
+            obtain ⟨tH, typedH, fitH⟩ :=
+              d.entryTarget seq row dests hole outH (same H.root (outside_root outH))
+            obtain ⟨wH, getH, fitsH⟩ := read_fit fitH
+            exact ⟨tH, wH, by simp [pendingPosition, typedH, filled H hole], getH, fitsH⟩
+          | constant _ =>
+            rw [if_neg (by simp [Root.isConstant])]
+            exact ⟨present, .inl (by simp [Store.holds, get])⟩
+          | state o => simp [RowEdit.addressTy, hr, RowKept.state_untyped seq] at addr
+          | frozen _ | word _ => simp [RowEdit.addressTy, hr, Realized.rootTy, stackRootTy] at addr
+
 /-- Both sides of the callee's comparison use the same map at the
 last event boundary. The additional parameter-root equalities let a
 projected range use the covering entry even when its length has no
@@ -9531,12 +9892,13 @@ private theorem callDests {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AS
 
 /-- Block F, part 3, at an ordinary call: the callee's frame agrees on
 entry, the caller waits on it and every older frame keeps agreeing. The
-one input not yet proved is what the passed holders' selections supply
-before the call's event (`PassedReady`). -/
+passed holders' selections come from `RowBoundarySelected` at the
+boundary before the call's event. The one input not yet proved is the
+window membership of the reached entry targets there (`EntrySlotsFilled`). -/
 private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
-    (apart : RowCallApart) (boundaries : RowBoundaryWitnesses)
-    (ready : ∀ (d : RowContext C P Ty) (e : Ev Ty) (before : Store) (prior : List RowEvent) (G : TargetMap),
-      d.boundary d.node.evs.dropLast before prior → PassedReady d e before G)
+    (apart : RowCallApart) (boundaries : RowBoundaryWitnesses) (selected : RowBoundarySelected)
+    (slots : ∀ (d : RowContext C P Ty) (before : Store) (prior : List RowEvent),
+      d.boundary d.node.evs.dropLast before prior → EntrySlotsFilled d before)
     (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
@@ -9568,10 +9930,26 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     h.checkedEntry hseq hp hm hs hr hb hn ha he hc hnames hargs
   let ctx := h.callContext hp hm hs hr hfn hb hn ha ho he hc
   obtain ⟨G, before, prior, _, cut, good, shared, facts, _⟩ := ctx.sharedBeforeLast boundaries he
-  have initial : FirstOperand ctx before (.call fa actuals ws name false) :=
-    .call (callDests (R := R) he ctrl)
+  have pend : ctx.ctl.pendingDest = (name.map (Place.binding ctx.f.act)).toList := callDests (R := R) he ctrl
+  have initial : FirstOperand ctx before (.call fa actuals ws name false) := .call pend
+  have dests : ∀ t ∈ ctx.ctl.pendingDest, outsideAct ctx.f.act t = false := by
+    intro t ht
+    rw [pend] at ht
+    have inAct : ∃ y, t = Place.binding ctx.f.act y := by
+      cases hn : name with
+      | none => simp [hn] at ht
+      | some y =>
+        simp only [hn, Option.map_some, Option.toList_some, List.mem_singleton] at ht
+        exact ⟨y, ht⟩
+    obtain ⟨y, rfl⟩ := inAct
+    simp [outsideAct, Place.binding]
+  have same : ∀ r, (∀ y, r ≠ .binding ctx.f.act y) → ctx.store.root? r = before.root? r :=
+    fun r hr => call.writtenRoot (d := ctx) he hc (ctx.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1 r
+      (fun y _ _ => hr y)
+  have passed : PassedReady ctx (.call fa actuals ws name false) before G :=
+    ctx.passedReady hseq row selected cut facts dests same (slots ctx before prior cut)
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
-    (h.targetsBeforeLast hb hn ha) facts shared (ready ctx (.call fa actuals ws name false) before prior G cut)
+    (h.targetsBeforeLast hb hn ha) facts shared passed
   have values := CheckedCall.valuesAtCall (d := ctx) call hseq he hc hcb cut good shared facts bind roots
   have head := h.calleeFrame hseq hp hm hs hr (h.callEnded hp hm hs hr) hfn hk hen hcb hag values
     bind outside (CheckedCall.entryApart (d := ctx) call hseq boundaries he hc hcb sub bind)
