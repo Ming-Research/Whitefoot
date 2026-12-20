@@ -157,6 +157,7 @@ import Whitefoot.ReadyArrivals
 import Whitefoot.FirstCase
 import Whitefoot.FirstCaseState
 import Whitefoot.IntervalTheory
+import Whitefoot.ArrayRows
 import Whitefoot.SecondCase
 import Whitefoot.SecondCaseState
 import Whitefoot.StateAnswers
@@ -430,6 +431,7 @@ import Whitefoot.Modules.Statements
 import Whitefoot.Modules.ClosedWorld
 import Whitefoot.Names
 import Whitefoot.Declarations
+import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.Chapter6
@@ -478,6 +480,7 @@ import Whitefoot.TypeProof.BindingCycles
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
+import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.ModuleVerdicts
 import Whitefoot.TypeProof.ReportModules
 import Whitefoot.TypeProof.ReportStages
@@ -497,6 +500,9 @@ import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ConstApplications
+import Whitefoot.TypeProof.ConstPaths
+import Whitefoot.TypeProof.ForwardedTokens
+import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootCycles
 
