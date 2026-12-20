@@ -72,12 +72,12 @@ theorem binding_scope (source : Selection.InUnit u sc) (path : q ∈ sc.d.paths)
 
 /-- The two places where a binding member can be supplied. An entry's
 own callee is separate from the raw tokens of its arguments. -/
-def MemberUse (d : DeclView) (pt : Point) (s : Site) (q : Modules.Path) : Prop :=
+def MemberOccurrence (d : DeclView) (pt : Point) (s : Site) (q : Modules.Path) : Prop :=
   (pt = none ∧ ∃ e ∈ d.entries, e.qualifier = [] ∧ s = e.site ∧ q = e.fn) ∨
     ∃ k rest, (pt, s, q, k, 0, rest) ∈ rawTokens d
 
-theorem MemberUse.raw {qs : Site} {items : List TyW}
-    (atRaw : RawFunction sc pt s qs q [] items) : MemberUse sc.d pt s q := by
+theorem MemberOccurrence.raw {qs : Site} {items : List TyW}
+    (atRaw : RawFunction sc pt s qs q [] items) : MemberOccurrence sc.d pt s q := by
   obtain ⟨ordinal, k, a, rest, tail, token, _, read⟩ := atRaw
   cases take : takeItems (rest.length + 1) (a + k) rest with
   | none => simp [fnArgumentItems, take] at read
@@ -92,7 +92,7 @@ theorem MemberUse.raw {qs : Site} {items : List TyW}
     subst a
     exact .inr ⟨k, rest, List.mem_of_getElem? token⟩
 
-theorem MemberUse.path {d : DeclView} (use : MemberUse d pt s q)
+theorem MemberOccurrence.path {d : DeclView} (use : MemberOccurrence d pt s q)
     (long : ¬ q.comps.length < 2) :
     { q with comps := q.comps.dropLast } ∈ d.paths := by
   have inPath : { q with comps := q.comps.dropLast } ∈ q.callablePaths := by
@@ -103,7 +103,7 @@ theorem MemberUse.path {d : DeclView} (use : MemberUse d pt s q)
     exact Selection.written_raw hw _ hm _ inPath
 
 theorem Checked.member_step (h : Checked u sc) (kind : sc.d.kind = .binding)
-    (use : MemberUse sc.d pt s q) {j : Nat} (mem : DeclaredMember sc pt s q r b j) :
+    (use : MemberOccurrence sc.d pt s q) {j : Nat} (mem : DeclaredMember sc pt s q r b j) :
     BindingStep sc.pr sc.l3 sc.p (.decl sc.m sc.d.name) r := by
   have home : sc.m ∈ sc.p.unitModules := by
     simpa [Modules.Program.unitModules, h.source.formed] using h.source.home
@@ -122,7 +122,7 @@ theorem Checked.member_step (h : Checked u sc) (kind : sc.d.kind = .binding)
 interface. Neither its application nor its entries have been expanded. -/
 theorem Checked.declaredInterface (h : Checked u sc) (reports : ApplicationReportChecks)
     (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
-    (use : MemberUse sc.d pt s q) (group : fnArgGroup sc q pt s = some (.binding r b)) :
+    (use : MemberOccurrence sc.d pt s q) (group : fnArgGroup sc q pt s = some (.binding r b)) :
     ∃ i, declaredBindingInterface sc r b = some i := by
   obtain ⟨long, target⟩ := fnArgGroup_member_prefix group
   have path := use.path long
@@ -141,7 +141,7 @@ theorem Checked.declaredInterface (h : Checked u sc) (reports : ApplicationRepor
 induction can still descend along the declared member. -/
 theorem Checked.missing_member (h : Checked u sc) (reports : ApplicationReportChecks)
     (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
-    {qualifier : List TyW} (use : qualifier = [] → MemberUse sc.d pt s q)
+    {qualifier : List TyW} (use : qualifier = [] → MemberOccurrence sc.d pt s q)
     (missing : MissingTable sc q pt s qualifier) :
     qualifier = [] ∧ ∃ r b j, DeclaredMember sc pt s q r b j ∧ bindingInterface sc r b = none := by
   obtain ⟨empty, r, b, group, absent, member⟩ := missing
@@ -309,5 +309,88 @@ theorem Checked.publish (h : Checked u sc) (reports : ApplicationReportChecks)
   have table := h.table other binds ⟨ref, iface, group, loc⟩ (args := args) (by rw [success])
   refine ⟨q, items, dst, xs, ys, binds, ⟨ref, iface, group, loc⟩, app, ?_, table, entries, rfl⟩
   simpa only [← kinds, List.map_map, Function.comp_def] using ok
+
+/-- Keep the function at each entry position when assembling the body.
+This uses the original entry list, including its order and multiplicity. -/
+private theorem entry_list {es : List Modules.BindEntry}
+    (each : ∀ e ∈ es, ∃ a, Expands sc none e.site [entryItem e] [a] ∧ a.kind = .fn) :
+    ∃ ys, Expands sc none sc.d.site (es.map entryItem) ys ∧ ys.length = es.length ∧
+      ∀ a ∈ ys, a.kind = .fn := by
+  induction es with
+  | nil => exact ⟨[], .nil _ _ _, rfl, fun _ h => (List.not_mem_nil h).elim⟩
+  | cons e es ih =>
+    obtain ⟨a, one, fn⟩ := each e List.mem_cons_self
+    obtain ⟨ys, more, len, fns⟩ := ih (fun x hx => each x (List.mem_cons_of_mem _ hx))
+    exact ⟨a :: ys, .append _ _ _ _ _ [a] ys (expansion_at one _) more,
+      congrArg Nat.succ len, List.forall_mem_cons.mpr ⟨fn, fns⟩⟩
+
+/-- The binding induction returns both the whole group and the ability
+to use any of its entries by ordinal. -/
+structure Supplied (src : NameScope) (zs : List Argument) : Prop where
+  body : FullArguments.Body src zs
+  member : ∀ j, j < src.d.entries.length →
+    ∃ a, bindingMemberArg src.d j zs = some a ∧ a.kind = .fn
+
+theorem Checked.supply (h : Checked u sc) (reports : ApplicationReportChecks)
+    (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
+    (encoding : ArgumentEncoding) {items : List TyW} {xs : List Argument}
+    (binds : sc.d.bindsTo = some (q, items))
+    (app : Expands sc none (sc.d.sitesAt 0 0 sc.d.site).argument items xs)
+    (each : ∀ e ∈ sc.d.entries, ∃ a, Expands sc none e.site [entryItem e] [a] ∧ a.kind = .fn) :
+    ∃ zs, Supplied sc zs := by
+  obtain ⟨ys, entries, len, fns⟩ := entry_list each
+  refine ⟨xs ++ ys, h.publish reports pass records encoding binds app entries, ?_⟩
+  intro j lt
+  have valid : j < ys.length := by rw [len]; exact lt
+  refine ⟨ys[j], ?_, fns _ (List.getElem_mem valid)⟩
+  unfold bindingMemberArg
+  rw [List.length_append, len, Nat.add_sub_cancel, List.getElem?_append_right (by omega),
+    Nat.add_sub_cancel_left, List.getElem?_eq_getElem valid]
+
+private theorem index_lt {α : Type} {xs : List α} {p : α → Bool} {j : Nat}
+    (hit : xs.findIdx? p = some j) : j < xs.length := by
+  induction xs generalizing j with
+  | nil => contradiction
+  | cons x xs ih =>
+    cases hx : p x with
+    | true =>
+      simp [List.findIdx?_cons, hx] at hit
+      subst j
+      simp
+    | false =>
+      simp only [List.findIdx?_cons, hx, Bool.false_eq_true, ↓reduceIte] at hit
+      obtain ⟨k, found, rfl⟩ := Option.map_eq_some_iff.mp hit
+      exact Nat.succ_lt_succ (ih found)
+
+/-- Lookup and expansion read the same declared interface. Use its
+member ordinal in the suffix after all application arguments. -/
+theorem Supplied.boundMember {src : NameScope} {zs : List Argument} {j : Nat}
+    (body : Supplied src zs) (loc : scopeOf sc r b = some src)
+    (hit : fnArgTarget sc q pt s = .ok (.member r b j)) :
+    ∃ a, Expands sc pt s [[.fnArg q 0]] [a] ∧ a.kind = .fn := by
+  obtain ⟨group, other, target, args, ir, iface, source, app, dest, idx⟩ :=
+    DeclaredMember.of_target hit
+  have prefixTarget := (fnArgGroup_member_prefix group).2
+  have whole := FullArguments.binding_expands prefixTarget loc body.body
+  have decl : src.d = b := by
+    obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp loc
+    rfl
+  have same : other = src := Option.some.inj (source.symm.trans loc)
+  subst other
+  obtain ⟨name, items, dst, _, _, written, ⟨ref, i, found, scope⟩, _, _, members, _, _⟩ := body.body
+  rw [decl, app] at written
+  have sameName := (Prod.mk.inj (Option.some.inj written)).1
+  subst name
+  rw [decl, dest] at found
+  have sameInterface := (GroupTarget.iface.inj (Option.some.inj found)).2
+  subst i
+  have view : dst.d = iface := by
+    obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp scope
+    rfl
+  have len := congrArg List.length members
+  rw [List.length_map, List.length_map, view] at len
+  obtain ⟨a, pick, fn⟩ := body.member j (by rw [len]; exact index_lt idx)
+  rw [decl] at pick
+  exact ⟨a, .boundMember _ _ _ _ _ _ _ _ _ _ hit loc whole pick fn, fn⟩
 
 end Kernel.L3.ArgumentExpansion
