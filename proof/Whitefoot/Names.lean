@@ -260,10 +260,11 @@ inductive Region where
   | postconditions
   /-- Through the later definitions and clauses of its contract. -/
   | contract
-  /-- After statement `i`, through the end of block `b`. -/
+  /-- After the complete statement `i`, through the end of block `b`. -/
   | afterStmt (i : Nat) (b : List Nat)
-  /-- In block `b`, a loop's or an arm's body. -/
-  | inBlock (b : List Nat)
+  /-- In block `b`, a loop's or an arm's body, after statement `i` that
+  opens it. -/
+  | inBlock (i : Nat) (b : List Nat)
   /-- Nowhere by an unqualified name. -/
   | nowhere
   deriving DecidableEq, Repr, Inhabited
@@ -308,15 +309,29 @@ def DeclSort.region (s : DeclSort) (i : Nat) (b : List Nat) (inner : Nat) : Regi
   | .result => .postconditions
   | .contractDef => .contract
   | .localBinding | .localInvariant => .afterStmt i b
-  | .armBinder | .loopBinder | .label | .headerInvariant | .atomicBinder => .inBlock (b ++ [inner])
+  | .armBinder | .loopBinder | .label | .headerInvariant | .atomicBinder => .inBlock i (b ++ [inner])
 
-/-- Whether a region covers statement `j` of a body. -/
+/-- The block a value initializer at statement `i` opens. Its statement
+is complete only after every statement of that block. -/
+def Region.initializerBlock (stmts : List StmtW) (i : Nat) : Option (List Nat) :=
+  match stmts[i]? with
+  | some s =>
+    match s.kind with
+    | .letValue _ inner => some (s.scope ++ [inner])
+    | _ => none
+  | none => none
+
+/-- Whether a region covers statement `j` of a body. A region that starts
+at a statement covers only later statements, and none of a value
+initializer's own block, wherever the record places them. -/
 def Region.coversStmt (stmts : List StmtW) (r : Region) (j : Nat) : Bool :=
   let sc := (stmts[j]?.map (·.scope)).getD []
   match r with
   | .module | .record | .generic | .body => true
-  | .afterStmt i b => decide (i < j) && b.isPrefixOf sc
-  | .inBlock b => b.isPrefixOf sc
+  | .afterStmt i b =>
+    decide (i < j) && b.isPrefixOf sc &&
+      (Region.initializerBlock stmts i).all fun blk => (stmts.drop j).all fun s => !blk.isPrefixOf s.scope
+  | .inBlock i b => decide (i < j) && b.isPrefixOf sc
   | _ => false
 
 /-- Whether a region covers the header: a type or const parameter's
