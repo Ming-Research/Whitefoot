@@ -258,21 +258,11 @@ impl TypeContext<'_> {
             return;
         }
         let view = PropertyView(self);
-        let calls = std::cell::Cell::new(0);
-        let answer = |table: &Table| {
-            calls.set(calls.get() + 1);
-            new(&Resolver { table, types: &view })
-        };
-        let base = &super::super::kernel::property::TABLE;
-        let reuse = recording::reuse_answer().then(|| answer(base));
+        let answer = |table: &Table| new(&Resolver { table, types: &view });
         let under = recording::EXPECTED
             .iter()
             .zip(recording::expected_tables())
             .map(|(expected, table)| match expected.change {
-                Change::Active(deviation) if reuse.is_some() => {
-                    self.deviation_answer(deviation, question, ty, reuse.unwrap(), base)
-                }
-                Change::Site { .. } if reuse.is_some() => reuse.unwrap(),
                 Change::Active(deviation) => {
                     self.deviation_answer(deviation, question, ty, answer(table), table)
                 }
@@ -287,10 +277,9 @@ impl TypeContext<'_> {
             site,
             refused,
             old,
-            new: reuse.unwrap_or_else(|| answer(base)),
+            new: answer(&super::super::kernel::property::TABLE),
             under,
         });
-        assert_eq!(calls.get(), if reuse.is_some() { 2 } else { 4 });
     }
 
     /// The answer the active checker gives under `deviation`, from the
