@@ -872,6 +872,29 @@ handle passed by reference, a repeated statement or the containing window
 with only a slot written, in a binding and in state. The second test
 should distinguish entry from exit at the conflicting begin.
 
+[Proof run 50581415099](https://github.com/Ming-Research/Whitefoot/actions/runs/50581415099)
+on `71ef1fd9c` passed both comparisons in `Fixtures/OwnershipHeldFit.lean`.
+At the second begin, the holding list was nonempty, separation held on
+input and failed on output, in all three variants. The walk accepted
+both tests at every running frame of `calleeWritesState`,
+`statementThroughRefParam`, `statementInLoop`, `stateOverSlot` and both
+forms of `windowOverSlot`. In `stateOverSlot` the caller holds the state.
+The callee forms a reference to the whole window through a parameter its
+row does not reach and writes the slot through one it reaches. The slot
+is the sole exemption. It changes from 2 to 9, the whole window fits and
+the program exits with status 0 without a finding. So a check ruling out
+all parameters into state, or every state write outside an activation,
+would lose a working case.
+
+**Separate question about the last binding.** Remove the caller's
+statement and reference argument. Pass just a handle to a word as an
+owned argument. Does interpreting that handle as one to a window on
+the first begin already break `RowLastBinding`? Compare the same code
+with the callee declaring a handle to a word. Reject this explanation
+if either version misses a realization or input premise, fails either
+candidate check or fails to terminate normally, or the last binding
+does not fail only for the mismatched declaration.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation

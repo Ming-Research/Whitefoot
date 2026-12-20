@@ -154,4 +154,42 @@ private def permits (L : Lowered) (m : Machine Pt) : Bool :=
       walk L ({} : Env).unordered (permits L) (fun _ _ => ()) (fun _ _ => true) 48 () (Machine.start L))
   (List.replicate 6 true)
 
+/-- No incoming state and just one begin. The caller passes a handle
+to a word. Only the callee's declarations change. -/
+private def handleAtCall (asWindow : Bool) : Lowered :=
+  let ty := if asWindow then "Slots<u64>" else "u64"
+  let handle := if asWindow then "Shared<Slots<u64>>" else "Shared"
+  { prog := [
+    { locals := [("h", "Shared", .own)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 7))) "u64"] [1],
+        nd [.call 1 [.own (mv (B "h"))] [] none false] [2],
+        nd [.scopeExit [["h"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("h", handle, .own)], locals := [("w", ty, .ref)],
+      nodes := [
+        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.atomicEnd "w"] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [.scopeExit [["h"]]] [4],
+        nd [retUnit] []] }] }
+
+private def firstBegin (L : Lowered) : Option (Bool × Bool × List Finding) := do
+  let (m, f, .ok _ _ (.atomicBegin ..)) ← stepAt L (1, 0) | none
+  let (st, _) ← rootFrame m
+  let (c, a, _) ← nodeAt? cells L.prog L.pr 1 0
+  let rt := frameTypes L st.frames m.store
+  return (frameAgrees cells Sym.own m.store m.trace rt c.body f.act [] [] a,
+    targetsShared cells Sym.own m.store rt c.body f.act (fun _ => none) a,
+    rowFindings cells L [] m st f)
+
+#eval expectEq "state of an owned handle, premises and exit" ([true, false].map fun w =>
+    let L := handleAtCall w
+    (staticPremises cells L.pr L.prog, premisesHold L, noReboundHolders cells L.pr L.prog,
+      walk L ({} : Env).unordered (fun m => realizedTest L m && permits L m)
+        (fun _ _ => ()) (fun _ _ => true) 24 () (Machine.start L), (checkRun L).exit))
+  (List.replicate 2 (true, true, true, true, some 0))
+#eval expectEq "state of an owned handle, first begin" ([true, false].map fun w => firstBegin (handleAtCall w))
+  [some (true, true, [("RowLastBinding", "function 1 node 0: w")]), some (true, true, [])]
+
 end OwnCounter
