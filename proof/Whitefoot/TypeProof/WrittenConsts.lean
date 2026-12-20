@@ -357,8 +357,8 @@ theorem writtenEvaluation_of (sources : ConstApplicationSources) (names : ConstN
     rw [← srcEq]
     exact use
   obtain ⟨⟨a, elaborated, bounded⟩, home, homeUnit, file, decl, homeDecl, sourceEq⟩ :=
-    Scope.writtenConst_of lookupByRoleOnly lookupUnique constArgumentSources moduleReportSources
-      passed srcHome srcListed slot ty use'
+    Scope.writtenConst_of lookupByRoleOnly lookupUnique constArgumentSources inventorySources
+      moduleReportSources passed srcHome srcListed slot ty use'
   have bounded' : ConstScoped (Scope.ncOf src) a := by
     rw [srcEq]
     exact bounded

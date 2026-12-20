@@ -4480,14 +4480,14 @@ The proof takes `LookupUnique` and `LookupByRoleOnly` from #1058's
 added that file with only those two theorems, as at #1058's commit
 `820d65e523fd`; merging main took #1058's whole file.
 
-`InventorySources` was open when this work began, so `localName`,
-`constTerm`, `scopedAtToken` and `writtenConst` in `ScopeTypes.lean`
-take the scope equation, `CheckedScope`'s third conjunct, in place of
-`CheckedScope`, and the group lemmas take the declaration's group faults.
-These lemmas read only that conjunct, so they keep this form now that
-#1058 proves `inventorySources`. `Scope.writtenConst_of` obtains the
-equation and the empty lookup reports from `ConstArgumentSources` and
-`ModuleReportSources`. `scopeTypeSources_of` keeps its statement.
+#1058 proves `inventorySources`, so `localName`, `constTerm`,
+`scopedAtToken` and `writtenConst` in `ScopeTypes.lean` keep their
+`CheckedScope` premises. `Scope.writtenConst_of` reads `CheckedScope` at
+each declaration of the unit from `InventorySources`, as `Scope.ofReports`
+does, and the empty lookup reports from `ConstArgumentSources` and
+`ModuleReportSources`. The group lemmas take the declarations' group
+faults, which `ModuleReportSources` gives, in place of their `Readings`.
+`scopeTypeSources_of` keeps its statement.
 
 #### What #1551 proves
 

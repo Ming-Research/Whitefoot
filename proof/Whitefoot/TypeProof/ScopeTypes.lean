@@ -1579,7 +1579,7 @@ private theorem headerName {d : DeclView} {l : LocalName}
       | split at h
 
 private theorem localName {u : NameUse} {l : LocalDecl}
-    (unique : LookupUnique) (scope : sc = NameScope.of sc.pr sc.l3 sc.p sc.m sc.f sc.d)
+    (unique : LookupUnique) (checked : CheckedScope sc inv)
     (domain : u.domain ≠ .label) (get : lookup sc u = .ok (.local l)) :
     ∃ n, u.path.single? = some n ∧ l.name = n ∧ l.cls ∈ u.admits ∧
       (l.cls = .genericType → n ∈ typeNames sc.d.header.generics) ∧
@@ -1609,7 +1609,7 @@ private theorem localName {u : NameUse} {l : LocalDecl}
       have name : l.name = n := ok.1.1
       refine ⟨n, rfl, name, by simpa [Found.cls] using cls, ?_⟩
       rw [← name]
-      have ls : sc.locals = localsOf sc.d := congrArg NameScope.locals scope
+      have ls : sc.locals = localsOf sc.d := congrArg NameScope.locals checked.2.2.1
       rw [ls] at hl
       obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hl
       have source := headerName hx
@@ -1622,8 +1622,7 @@ private theorem localName {u : NameUse} {l : LocalDecl}
 /-! ## Const arguments, including arguments written by a binding -/
 
 private theorem constTerm {n : Nat} {site : Site} {t : Modules.CTerm}
-    (unique : LookupUnique) (scope : sc = NameScope.of sc.pr sc.l3 sc.p sc.m sc.f sc.d)
-    (bound : ncOf sc ≤ n)
+    (unique : LookupUnique) (checked : CheckedScope sc inv) (bound : ncOf sc ≤ n)
     (resolve : ∀ name, t = .name name → ∃ x, lookup sc (constNameUse name pt site) = .ok x) :
     ∃ a, elabCTerm sc pt site t = .ok a ∧ ConstScoped n a := by
   cases t with
@@ -1634,7 +1633,7 @@ private theorem constTerm {n : Nat} {site : Site} {t : Modules.CTerm}
     cases x with
     | «local» l =>
       obtain ⟨k, hk, _, cls, _, binder, other, _⟩ :=
-        localName unique scope (by intro h; cases h) get
+        localName unique checked (by intro h; cases h) get
       change some name = some k at hk
       cases hk
       change l.cls ∈ [DeclClass.namedConst, .constGeneric] at cls
@@ -1644,8 +1643,7 @@ private theorem constTerm {n : Nat} {site : Site} {t : Modules.CTerm}
       cases target <;> repeat' first | exact ⟨_, rfl, True.intro⟩ | contradiction | dsimp only | split
 
 private theorem scopedAtToken {n : Nat} {c : Modules.ConstW} {site : Site}
-    (lr : LookupByRoleOnly) (unique : LookupUnique)
-    (scope : sc = NameScope.of sc.pr sc.l3 sc.p sc.m sc.f sc.d)
+    (lr : LookupByRoleOnly) (unique : LookupUnique) (checked : CheckedScope sc inv)
     (bound : ncOf sc ≤ n) (clean : ConstLookups sc [])
     (written : ∃ w s, (pt, w, s) ∈ sc.d.constRoots ∧ WTok.const c ∈ w) :
     ∃ a, elabConst sc pt site c = .ok a ∧ ConstScoped n a := by
@@ -1663,14 +1661,14 @@ private theorem scopedAtToken {n : Nat} {c : Modules.ConstW} {site : Site}
     | error miss =>
       obtain ⟨_, _, mem⟩ := clean root tok pt w s c atRoot atTok name use here miss e
       cases mem
-  obtain ⟨a, ha, ca⟩ := constTerm (pt := pt) (site := site) (t := c.left) unique scope bound
+  obtain ⟨a, ha, ca⟩ := constTerm (pt := pt) (site := site) (t := c.left) unique checked bound
     (fun name eq => nameOk name _ (.inl ⟨eq, rfl⟩))
   unfold elabConst
   cases hop : c.op with
   | none => exact ⟨a, by rw [ha]; rfl, ca⟩
   | some op =>
     obtain ⟨o, mode, right⟩ := op
-    obtain ⟨b, hb, cb⟩ := constTerm (pt := pt) (site := site) (t := right) unique scope bound
+    obtain ⟨b, hb, cb⟩ := constTerm (pt := pt) (site := site) (t := right) unique checked bound
       (fun name eq => nameOk name _ (.inr ⟨o, mode, by rw [hop, eq], rfl⟩))
     exact ⟨.op (o ++ mode) a b, by simp only [ha, hb]; rfl, And.intro ca cb⟩
 
@@ -1756,8 +1754,7 @@ and that source is a declaration of the unit. -/
 private theorem writtenConstSource (lr : LookupByRoleOnly) (unique : LookupUnique)
     (origin : RecordAt sc sc)
     (sources : ∀ dst, RecordAt sc dst → (dst = sc ∨ dst.d.bindsTo.isSome = true) →
-      dst = NameScope.of dst.pr dst.l3 dst.p dst.m dst.f dst.d ∧ ConstLookups dst [] ∧
-        ncOf dst ≤ ncOf sc)
+      CheckedScope dst inv ∧ ConstLookups dst [] ∧ ncOf dst ≤ ncOf sc)
     (slot : ConstSlot) (ty : Ty) (written : WrittenConst sc slot ty) :
     (∃ a, elabConst slot.source slot.point slot.sites.argument slot.value = .ok a ∧
       ConstScoped (ncOf sc) a) ∧ RecordAt sc slot.source := by
@@ -1775,18 +1772,17 @@ private theorem writtenConstSource (lr : LookupByRoleOnly) (unique : LookupUniqu
     have hr : tok ∈ rest := by rw [parts]; exact List.mem_append_left _ ht
     rcases how with ⟨_, rfl⟩ | ⟨_, rfl, _⟩ <;> cases pre <;> simp [hr]
   obtain ⟨hwritten, selected, src⟩ := suppliedToken supplies origin args inside
-  obtain ⟨scope, clean, bound⟩ := sources slot.source selected src
-  exact ⟨scopedAtToken lr unique scope bound clean hwritten, selected⟩
+  obtain ⟨checked, clean, bound⟩ := sources slot.source selected src
+  exact ⟨scopedAtToken lr unique checked bound clean hwritten, selected⟩
 
 private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
     (origin : RecordAt sc sc)
     (sources : ∀ dst, RecordAt sc dst → (dst = sc ∨ dst.d.bindsTo.isSome = true) →
-      dst = NameScope.of dst.pr dst.l3 dst.p dst.m dst.f dst.d ∧ ConstLookups dst [] ∧
-        ncOf dst ≤ ncOf sc)
+      CheckedScope dst inv ∧ ConstLookups dst [] ∧ ncOf dst ≤ ncOf sc)
     (slot : ConstSlot) (ty : Ty) (written : WrittenConst sc slot ty) :
     ∃ a, elabConst slot.source slot.point slot.sites.argument slot.value = .ok a ∧
       ConstScoped (ncOf sc) a :=
-  (writtenConstSource lr unique origin sources slot ty written).1
+  (writtenConstSource (inv := inv) lr unique origin sources slot ty written).1
 
 /-! ## The two spellings of a run referent -/
 
@@ -1817,7 +1813,7 @@ private theorem ordinary {w : TyW} (unique : LookupUnique) (checked : CheckedSco
       cases found with
       | «local» l =>
         obtain ⟨n, _, name, cls, binder, _, _, other⟩ :=
-          localName unique checked.2.2.1 (by intro h; cases h) get
+          localName unique checked (by intro h; cases h) get
         change l.cls ∈ [DeclClass.genericType, .nominalType] at cls
         have h := binder ((List.mem_cons.mp cls).resolve_right fun e => other (List.mem_singleton.mp e))
         apply ArgumentType.param
@@ -2816,10 +2812,11 @@ private theorem groupRecord {g : Generic} {r dst} (origin : RecordAt sc sc)
 
 /-- A written const argument elaborates in its source's scope within the
 receiving declaration's const parameters, and that source is a declaration
-of the unit. This reads the module reports and the const sources alone,
-with no typing input (#1318). -/
+of the unit. This reads the inventory, the module reports and the const
+sources alone, with no typing input (#1318). -/
 theorem writtenConst_of (lr : LookupByRoleOnly) (unique : LookupUnique)
-    (consts : ConstArgumentSources) (reports : ModuleReportSources)
+    (consts : ConstArgumentSources) (inventory : InventorySources)
+    (reports : ModuleReportSources)
     {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m)
     (slot : ConstSlot) (ty : Ty) (written : WrittenConst (NameScope.of pr l3 p m f d) slot ty) :
@@ -2828,27 +2825,29 @@ theorem writtenConst_of (lr : LookupByRoleOnly) (unique : LookupUnique)
     ∃ n ∈ p.unitModules, ∃ file decl, (file, decl) ∈ moduleDecls p n ∧
       slot.source = NameScope.of pr l3 p n file decl := by
   let sc := NameScope.of pr l3 p m f d
+  let inv := Inventory.ofProgram pr l3 p
   have original := reports pr l3 sel p u passed
+  have scopes := (inventory.2 pr l3 sel p u passed).2.2.2
   have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
   have known (dst : NameScope) (src : RecordAt sc dst) :
-      dst = NameScope.of dst.pr dst.l3 dst.p dst.m dst.f dst.d ∧ ConstLookups dst [] := by
+      CheckedScope dst inv ∧ ConstLookups dst [] := by
     obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
+    have checked := ((scopes n hn).2.2 file decl mem).2
     have names := (consts pr l3 p n hn file decl mem).1
     rw [(original n hn).2.staged] at names
-    exact ⟨rfl, names⟩
+    exact ⟨checked, names⟩
   have sources (dst : NameScope) (selected : RecordAt sc dst)
       (src : dst = sc ∨ dst.d.bindsTo.isSome = true) :
-      dst = NameScope.of dst.pr dst.l3 dst.p dst.m dst.f dst.d ∧ ConstLookups dst [] ∧
-        ncOf dst ≤ ncOf sc := by
-    obtain ⟨scope, names⟩ := known dst selected
-    refine ⟨scope, names, ?_⟩
+      CheckedScope dst inv ∧ ConstLookups dst [] ∧ ncOf dst ≤ ncOf sc := by
+    obtain ⟨checked, names⟩ := known dst selected
+    refine ⟨checked, names, ?_⟩
     by_cases eq : dst = sc
     · exact Nat.le_of_eq (congrArg ncOf eq)
     · have empty := selected.noGenerics passed.source (.inr (src.resolve_left eq))
       unfold ncOf
       rw [empty]
       exact Nat.zero_le _
-  exact writtenConstSource lr unique current sources slot ty written
+  exact writtenConstSource (inv := inv) lr unique current sources slot ty written
 
 /-- An introduced interface declares one const parameter for each const
 binder its introduction writes [FN-3]. Read from the group checks of the
@@ -2919,15 +2918,15 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
   have clear := ((original m hm).2.declarations f d hd).type9
   have valid := questions decls rows localInputs reads.field (raws pr l3 sel p u passed m hm f d hd)
   refine ⟨typed, placements decides decls (fun q s mem => valid (q, s) mem) clear,
-    writtenConst lr unique current ?_⟩
+    writtenConst (inv := inv) lr unique current ?_⟩
   intro dst selected src
   by_cases eq : dst = sc
   · rw [eq]
-    exact ⟨(known sc current).2.1.2.2.1, (known sc current).2.2, Nat.le_refl _⟩
+    exact ⟨(known sc current).2.1, (known sc current).2.2, Nat.le_refl _⟩
   · have binding := src.resolve_left eq
     have empty := selected.noGenerics passed.source (.inr binding)
     obtain ⟨_, checked, names⟩ := known _ selected
-    refine ⟨checked.2.2.1, names, ?_⟩
+    refine ⟨checked, names, ?_⟩
     unfold ncOf
     rw [empty]
     exact Nat.zero_le _
