@@ -381,7 +381,9 @@ RowLiveFit L4 proved rowLiveFit
 RowEntryTargetsFit L4 proved rowEntryTargetsFit
 RowTemporariesFit L4 proved rowTemporariesFit
 RowHeldWellFormed L4 proved rowHeldWellFormed
-RowEntryHolder L4 open
+
+# #1515 OwnProofs/RowEntryHolder.lean, block D, part 4b
+RowEntryHolder L4 proved rowEntryHolder
 
 # #1517, part 4d. RowEntries.lean checks both uses of #1572's statement.
 RowTailSelections L4 open
