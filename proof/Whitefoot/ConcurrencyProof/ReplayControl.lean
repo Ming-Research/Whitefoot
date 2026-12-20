@@ -113,7 +113,7 @@ theorem keepsStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
   obtain ⟨s, look, mode, holding, readOnly⟩ := keeps
   obtain ⟨n', e, raw, rfl⟩ := soloStepBy step
   obtain ⟨hend, ⟨s', look', active⟩, room⟩ := stepStrand_next_shape raw
-  obtain rfl : s' = s := Option.some.inj (look'.symm.trans look)
+  obtain rfl : s = s' := Option.some.inj (look.symm.trans look')
   have done : ∀ X : Strand P, n'.strands = Strands.setL x.strands X → X.id = s.id →
       X.mode = s.mode → X.holding = s.holding → X.readOnly = s.readOnly →
       Keeps y current (commit n' e) :=
@@ -252,7 +252,7 @@ theorem controlRecord {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Fra
     · obtain ⟨j, origin, act⟩ := ReplaySteps.inOrder_frames _ _ _ _ _ x new
       rw [origin, act]
       exact ⟨top.1.trans (List.prefix_append _ _), rfl⟩
-    · exact heads _ rfl rfl x old
+    · exact heads { f with point := next } rfl rfl x old
   case create kind walk value dest next =>
     exact line _ (Strands.ctlCreate_strands h) rfl
       ⟨ok.member, fun _ => List.cons_ne_nil _ _, heads _ rfl rfl, ok.drops⟩
@@ -311,7 +311,7 @@ theorem childStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {z : StrandI
     ∃ t', x'.strand? z = some t' ∧ ChildRecord z t' := by
   obtain ⟨n', e, raw, rfl⟩ := soloStepBy step
   obtain ⟨hend, ⟨t₀, look₀, active⟩, room⟩ := stepStrand_next_shape raw
-  obtain rfl : t₀ = t := Option.some.inj (look₀.symm.trans look)
+  obtain rfl : t = t₀ := Option.some.inj (look.symm.trans look₀)
   have tid : t.id = z := ReplaySteps.foundId look
   have set : ∀ X : Strand P, n'.strands = Strands.setL x.strands X → X.id = t.id →
       ChildRecord z X → ∃ t', (commit n' e).strand? z = some t' ∧ ChildRecord z t' :=

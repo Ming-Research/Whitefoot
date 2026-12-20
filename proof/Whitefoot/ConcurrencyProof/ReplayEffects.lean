@@ -396,8 +396,8 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
         rw [setStrand_counts, StepWalk.counts_emit]
         by_cases ho : o = f.origin
         · subst ho
-          (rw [if_pos rfl, inOrder_counts_self, StepWalk.counts_setCounts]) <;> rfl
-        · (rw [if_neg ho, inOrder_counts_other _ _ ho, StepWalk.counts_setCounts_other _ _ ho]) <;> rfl
+          (rw [ite_eq_left rfl, inOrder_counts_self, StepWalk.counts_setCounts]) <;> rfl
+        · (rw [ite_eq_right ho, inOrder_counts_other _ _ ho, StepWalk.counts_setCounts_other _ _ ho]) <;> rfl
       · intro a
         (rw [setStrand_store, Machine.emit_store, inOrder_acts, frames]) <;> rfl
       · intro x hx
