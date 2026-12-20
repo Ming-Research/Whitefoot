@@ -127,6 +127,11 @@ L3's scope proof takes the types of raw exchange operands as an open shared stat
 L3's successful root types have one item for the model corrections, six shared statements and their composition, and one item for each proof, using the other statements only as premises.
 - rejected: an agent proposed merging the corrections and all six proofs together; the architect rejected it for the owner, because the corrections would wait for the longest proof while other proofs could still rely on definitions with counterexamples.
 
+### decision l3-literal-arguments-are-proved-in-three-parts
+L3's literal-argument proof has one item for the constant-type correction, two shared statements and the proof from them, and one item for each statement.
+- rejected: an agent proposed two items, with the nested-const coverage proof in the first; the architect rejected it for the owner, because the correction would reach main only after the longest proof while other items wrote against a definition with a counterexample.
+- rejected: an agent proposed proving everything in one item; the architect rejected it for the owner, because the three proofs would be written one after another, the correction would reach main last and one review would cover them all.
+
 ### decision l3-evaluated-values-are-corrected-before-their-proof
 L3's proof that evaluated root types are concrete follows a separate item that corrects operation results and value binder visibility in the model and guards them.
 - replaced: the evaluated values proof as one item with the corrections its research found was on main; the architect changed it for the owner, because the corrections would merge only with two to three thousand lines of proof and one review would cover both.

@@ -551,6 +551,31 @@ theorem good_root (ha : a ∈ B.roots)
   · intro y dst _ _
     exact ⟨length_le ha hp, fun _ hx => layer_part (root_layer ha _) (trans hp (child d hx))⟩
 
+/-- A root substituted at the empty vector, as a constant's type is:
+each application of the result has a written occurrence in the root. -/
+theorem good_root_nil (ha : a ∈ B.roots)
+    (hsel : ∀ m n ys,
+      Subterm a (.function (.decl m n) ys) → m ∈ p.unitModules)
+    (hs : substitute [] a = some b) : Good B b := by
+  have noArgs : ∀ x ∈ ([] : List Argument), Layer B.roots 0 x := fun _ h => by cases h
+  refine ⟨layer_mono (layer_subst (k := 0) (root_layer ha 0) (Nat.zero_le _) noArgs hs) (by omega), ?_⟩
+  intro d ys hp
+  rcases origin (d := d) (ys := ys) hp rfl hs with ⟨v, hv, _⟩ | ⟨zs, hw, hz⟩
+  · cases hv
+  · constructor
+    · rintro m n rfl
+      exact hsel m n zs hw
+    · intro y dst _ _
+      obtain ⟨hlen, hpos⟩ := substituted_args hz
+      refine ⟨by rw [hlen]; exact length_le ha hw, ?_⟩
+      intro v hv
+      obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hv
+      obtain ⟨u, hu, hsub⟩ := hpos k v hk
+      have hu0 : Layer B.roots 0 u :=
+        layer_part (root_layer ha 0) (trans hw (child d (List.mem_of_getElem? hu)))
+      exact layer_mono (layer_subst (k := 0) hu0 (Nat.zero_le _) noArgs hsub)
+        (Nat.succ_le_succ (Nat.zero_le _))
+
 theorem selected_source (hsc : ScopeOf pr l3 p r sc) (ha : Source sc a)
     (hp : Subterm a (d.term ys)) : SelectedHead p d := by
   rintro m n rfl
@@ -633,11 +658,11 @@ theorem good_inferred {i : Instance}
     (h : Good B (.function i.fn i.args)) (hi : Inferred pr l3 p i s b) : Good B b := by
   have hlocal := (h.2 (.function i.fn) i.args (.self _)).1
   cases hi with
-  | constant sc _ source _ hd hm ht =>
+  | constant sc _ source a _ hd hm ht hs =>
     have hx := definition_scope hlocal hd
-    have hc : ConstantItem sc b := ⟨s, source, hm, ht⟩
-    exact good_root (B.root i.fn sc hx b (Or.inr (Or.inr hc)))
-      (fun m n ys hp => allCallTargetsSelected pr l3 p i.fn sc hx b m n ys (Or.inr hc) hp)
+    have hc : ConstantItem sc a := ⟨s, source, hm, ht⟩
+    exact good_root_nil (B.root i.fn sc hx a (Or.inr (Or.inr hc)))
+      (fun m n ys hp => allCallTargetsSelected pr l3 p i.fn sc hx a m n ys (Or.inr hc) hp) hs
   | signature sc a b hb ht hs =>
     have hx := boundary_scope hlocal hb
     obtain ⟨s, hu⟩ := B.signature i.fn sc hx a ht
