@@ -119,15 +119,15 @@ def passState (viaHolder : Bool) : Lowered := { prog := [
 
 /-- The callee's frame sits above the caller's in the waiting frame check:
 changing the strand's holding or the object a selection names is refused. -/
-def tampered (L : Lowered) (change : Strand Pt → Strand Pt) : Bool :=
+def tampered (L : Lowered) (pt : Pt) (change : Strand Pt → Strand Pt) : Bool :=
   let ins := entries cells L
-  (untilPoint L (1, 0) 30 (Machine.start L)).any fun m =>
+  (untilPoint L pt 30 (Machine.start L)).any fun m =>
     heldAt L ins true m && !(heldAt L ins true
       { m with strands := m.strands.map fun st => if st.id == [] then change st else st })
 
-#guard tampered (passState true) fun st => { st with holding := [] }
-#guard tampered (passState true) fun st => { st with holding := [([0], 0)] }
-#guard tampered (passState false) fun st => { st with holding := [] }
+#guard tampered (passState true) (1, 0) fun st => { st with holding := [] }
+#guard tampered (passState true) (1, 0) fun st => { st with holding := [([0], 0)] }
+#guard tampered (passState false) (1, 0) fun st => { st with holding := [] }
 
 /-! ## A self transfer that passes a state reference on -/
 
@@ -175,21 +175,12 @@ def emptyRange : Lowered :=
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 0), (0, .leLen 0 (via "v")), (0, .leLen 0 ⟨.state "v", []⟩)] }
 
-#eval show IO Unit from throw (IO.userError
-  (reprStr (checkOwnership cells emptyRange.pr emptyRange.prog)))
-#guard accepted cells emptyRange.pr emptyRange.prog
-#guard programFormed cells emptyRange.pr emptyRange.prog
-#guard programArgsApart cells emptyRange.pr emptyRange.prog
-#guard entryTakesNothing emptyRange.prog
-#guard emptyRange.prog.all (·.atomicsClosed) && emptyRange.prog.all (·.atomicsFormed)
-#guard (premisesMissed emptyRange).length == 0
-#guard noReboundHolders cells emptyRange.pr emptyRange.prog
-#guard constantsHeld cells emptyRange.prog (Machine.start emptyRange).store
-#guard emptyRange.insAgree
-#guard realized cells emptyRange
+#guard statics cells emptyRange && realized cells emptyRange
 #guard heldEverywhere cells emptyRange
 #guard (untilPoint emptyRange (0, 3) 30 (Machine.start emptyRange)).any fun m =>
   (m.store.root? (.binding ([], 0) "view")).any fun held =>
     held.targets == some [] && held.base.isSome
+-- With nothing held the reading refuses, though the range selects no element.
+#guard tampered emptyRange (0, 3) fun st => { st with holding := [] }
 
 end OwnFixture.StateRootsHeld
