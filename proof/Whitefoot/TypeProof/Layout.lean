@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.Capabilities
+import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.FixedPoint
 
 /-! # Layout ceilings and allocation sizes
@@ -706,12 +706,6 @@ private theorem body_short (de : Declarations inv) (ar : Arity inv id ts cs)
   obtain ⟨m,lt,b,c⟩ := least big
   exact ⟨m, count_lt (Nat.le_of_lt lt) key c big, short_shape de gen sh b⟩
 
-private theorem trans {v : Ty} (path : Reach (layoutStepTys inv) t u)
-    (rest : Reach (layoutStepTys inv) u v) : Reach (layoutStepTys inv) t v := by
-  induction path with
-  | refl => exact rest
-  | step _ _ _ h _ ih => exact .step _ _ _ h (ih rest)
-
 private theorem exit_path (de : Declarations inv) (app : Applied inv t) (σ : List Ty)
     (path : Reach (layoutStepTys inv) t u) :
     Reach (layoutStepTys inv) (fill σ t) (fill σ u) := by
@@ -835,7 +829,7 @@ private theorem complete (de : Declarations inv) (D : Nat) (wide : max inv.field
         simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem b,
           Option.map_some, Option.getD_some] at ha
         rw [actual_get _ _ _ _ _ _ _ b, ite_eq_left need]
-        refine ih (n := n) σ env (fun i r => good i (trans reach r))
+        refine ih (n := n) σ env (fun i r => good i (RootCycles.reach_trans reach r))
           ((applied_named.mp app).2 _ (List.getElem_mem b)) (short_along short reach) ?_ ha
         have := arg_depth (List.getElem_mem b)
         rw [Ty.depth] at fits
@@ -887,7 +881,7 @@ theorem layoutDecides : LayoutDecides :=
 namespace LayoutProof
 
 variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg}
-  {t u root : Ty}
+  {t : Ty}
 
 /-! ## Existence on acyclic storage demands -/
 
@@ -987,142 +981,36 @@ private theorem exists_step (de : Declarations inv) (con : Concrete inv t)
     unfold rowOf
     split <;> first | contradiction | exact ⟨_,rfl⟩
 
-private theorem edge_info (e : u ∈ layoutStepTys inv t) :
-    u ∈ ownedStepTys inv t ∧ ∃ name, (u,name) ∈ layoutFieldSteps inv t := by
-  cases t with
-  | named d ts cs =>
-    have ok := named_ok inv d ts cs
-    unfold RowOK at ok
-    have project (h : u ∈ declFieldTys inv (.named d ts cs) ts cs) :
-        ∃ name : Option String, (u,name) ∈ (match inv.declOf (.named d ts cs) with
-          | some decl => decl.allFields.map fun (f : Field) => (f.ty.subst ts cs, some f.name)
-          | none => []) := by
-      unfold declFieldTys at h
-      cases hd : inv.declOf (.named d ts cs) <;> rw [hd] at h
-      · contradiction
-      · obtain ⟨f,hf,rfl⟩ := List.mem_map.mp h
-        exact ⟨some f.name,List.mem_map.mpr ⟨f,hf,rfl⟩⟩
-    rw [layoutFieldSteps.eq_def]
-    rw [layoutStepTys.eq_def] at e
-    cases c : (rowOf inv (.named d ts cs)).layout <;> rw [c] at e ok <;> try contradiction
-    · refine ⟨e,project ?_⟩
-      rw [ownedStepTys, show (rowOf inv (.named d ts cs)).parts = .fieldsOwned from ok] at e
-      exact e
-    · refine ⟨e,project ?_⟩
-      rw [ownedStepTys, show (rowOf inv (.named d ts cs)).parts = .payloadFieldsOwned from ok] at e
-      exact e
-    all_goals
-      constructor
-      · rw [ownedStepTys, show (rowOf inv (.named d ts cs)).parts = .elementsOwned from ok]
-        exact e
-      · exact ⟨none, List.mem_map.mpr ⟨u,by rw [layoutStepTys.eq_def,c]; exact e,rfl⟩⟩
-  | _ => rw [leaf_steps _ _ (by simp)] at e; contradiction
-
-private theorem same (t : Ty) : (t == t) = true := by
-  change Ty.beq t t = true
-  induction t using tyInduction with
-  | named d ts cs ih =>
-    have ys : Ty.beqList ts ts = true := by
-      induction ts with
-      | nil => rfl
-      | cons x xs rest =>
-        simp [Ty.beqList, ih x (by simp), rest (fun u hu => ih u (by simp [hu]))]
-    simp [Ty.beq, ys]
-  | run b t ih => simp [Ty.beq, ih]
-  | _ => simp [Ty.beq]
-
-/-- For every ancestor, a return found from here also witnesses a
-cycle starting at that ancestor. The paths include the current node. -/
-private def Trails (inv : Inventory) (seen : List Ty) (t : Ty) : Prop :=
-  ∀ x ∈ t :: seen, ∃ path : List (Ty × Option String),
-    (∀ v ∈ path, v.1 ∈ t :: seen) ∧
-    ∀ n, layoutCycles inv x n path t ≠ [] → LayoutCycle inv x
-
-private theorem here (inv : Inventory) (seen : List Ty) (t : Ty) :
-    ∃ path : List (Ty × Option String), (∀ v ∈ path, v.1 ∈ t :: seen) ∧
-      ∀ n, layoutCycles inv t n path t ≠ [] → LayoutCycle inv t :=
-  ⟨[], by simp, fun n h => ⟨n,h⟩⟩
-
-private theorem extend {seen : List Ty} (tr : Trails inv seen t)
-    (e : u ∈ layoutStepTys inv t) (no : ¬ LayoutCycle inv u) :
-    u ∉ t :: seen ∧ Trails inv (t :: seen) u := by
-  obtain ⟨name,edge⟩ := (edge_info e).2
-  have fresh : u ∉ t :: seen := by
-    intro hu
-    obtain ⟨path,_,back⟩ := tr u hu
-    apply no
-    apply back 1
-    rw [layoutCycles]
-    intro empty
-    have h := List.flatMap_eq_nil_iff.mp empty _ edge
-    simp [same] at h
-  refine ⟨fresh, ?_⟩
-  intro x hx
-  rcases List.mem_cons.mp hx with rfl | hx
-  · exact here ..
-  obtain ⟨path,sub,back⟩ := tr x hx
-  refine ⟨path ++ [(u,name)], ?_, ?_⟩
-  · intro v hv
-    rcases List.mem_append.mp hv with hv | hv
-    · exact List.mem_cons_of_mem _ (sub v hv)
-    · obtain rfl := List.mem_singleton.mp hv
-      simp
-  · intro n hn
-    apply back (n+1)
-    rw [layoutCycles]
-    intro empty
-    have h := List.flatMap_eq_nil_iff.mp empty _ edge
-    have ne : (u == x) ≠ true := fun eq => fresh (Capabilities.eq_ty _ _ eq ▸ hx)
-    have notSeen : path.any (fun y => y.1 == u) ≠ true := by
-      intro a
-      obtain ⟨y,hy,eq⟩ := List.any_eq_true.mp a
-      exact fresh (Capabilities.eq_ty _ _ eq ▸ sub y hy)
-    exact hn (by simpa only [ite_eq_right ne, ite_eq_right notSeen] using h)
-
-private theorem exists_raw (de : Declarations inv) (stored : Stored inv root)
-    (acyc : ¬ CyclicBelow inv root) (remaining seen : List Ty) (n : Nat)
-    (length : remaining.length ≤ n)
-    (cover : ∀ x, OwnedPart inv root x → x ∉ seen → x ∈ remaining)
-    (reach : Reach (layoutStepTys inv) root t) (owned : OwnedPart inv root t)
-    (fresh : t ∉ seen) (tr : Trails inv seen t) : ∃ p, raw inv t = some p := by
-  induction n generalizing remaining seen t with
-  | zero =>
-    have mem := cover t owned fresh
-    have e := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero length)
-    rw [e] at mem
-    contradiction
-  | succ n ih =>
-    apply exists_step de (stored.2 _ reach)
-    intro u edge
-    have ru := trans reach (.step t u u edge (.refl _))
-    obtain ⟨next,tr'⟩ := extend tr edge (fun c => acyc ⟨u,ru,c⟩)
-    obtain ⟨a,b,rfl⟩ := List.append_of_mem (cover _ owned fresh)
-    have ou : OwnedPart inv root u := by
-      have join {x y : Ty} (r : OwnedPart inv x y) (s : u ∈ ownedStepTys inv y) :
-          OwnedPart inv x u := by
-        induction r with
-        | refl => exact .step _ _ _ s (.refl _)
-        | step _ _ _ h _ ind => exact .step _ _ _ h (ind s)
-      exact join owned (edge_info edge).1
-    refine ih (a ++ b) (t :: seen) ?_ ?_ ru ou next tr'
-    · simp only [List.length_append, List.length_cons] at length ⊢
-      omega
-    · intro x ox notin
-      simp only [List.mem_cons, not_or] at notin
-      have mem := cover x ox notin.2
-      simpa [notin.1] using mem
+/-- If a concrete type lacks a pair, some child lacks one too. In the
+finite cover of owned parts this would give a cycle below the root. -/
+private theorem exists_raw (finite : PartTypesFinite) (reg : Regular inv)
+    (stored : Stored inv t) (no : ¬ CyclicBelow inv t) : ∃ p, raw inv t = some p := by
+  obtain ⟨xs,_,mem⟩ := finite inv t reg (stored.2 t (.refl _)).1
+  let missing := fun u => Reach (layoutStepTys inv) t u ∧ ¬ ∃ p, raw inv u = some p
+  have cover : ∀ u, missing u → u ∈ xs :=
+    fun u h => (mem u).mpr (RootCycles.layoutReach_owned h.1)
+  have next : ∀ u, missing u → ∃ v, missing v ∧ RootCycles.Descends inv u v := by
+    rintro u ⟨path, absent⟩
+    apply Classical.byContradiction
+    intro stop
+    apply absent
+    apply exists_step reg.1 (stored.2 u path)
+    intro v edge
+    apply Classical.byContradiction
+    intro miss
+    have down : RootCycles.Descends inv u v := ⟨v, edge, .refl _⟩
+    exact stop ⟨v, ⟨RootCycles.reach_trans path down.reach, miss⟩, down⟩
+  apply Classical.byContradiction
+  intro absent
+  have start : missing t := ⟨.refl _, absent⟩
+  obtain ⟨x, hx, loop⟩ := RootCycles.cycle_of_cover cover start next
+  exact no ⟨x, hx.1, RootCycles.layoutCycle_of_descends loop⟩
 
 end LayoutProof
 
 theorem layoutAcyclicWellFormed_of (finite : PartTypesFinite) : LayoutAcyclicWellFormed := by
   intro inv t reg stored no
-  obtain ⟨xs,_,mem⟩ := finite inv t reg (stored.2 t (.refl _)).1
-  have tr : LayoutProof.Trails inv [] t := by
-    intro x hx
-    obtain rfl := List.mem_singleton.mp hx
-    exact LayoutProof.here ..
-  obtain ⟨p,h⟩ := LayoutProof.exists_raw reg.1 stored no xs [] xs.length (Nat.le_refl _)
-    (fun x o _ => (mem x).mpr o) (.refl _) (.refl _) (by simp) tr
+  obtain ⟨p,h⟩ := LayoutProof.exists_raw finite reg stored no
   rw [(layoutDecides.1 inv reg t p (stored.2 t (.refl _)).1).mpr (LayoutProof.raw_iff.mp h)]
   rfl
 
