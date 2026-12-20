@@ -614,6 +614,16 @@ concurrent-map-test-sanitized: $(CONCURRENT_MAP_SOURCES) Makefile
 	$(CC) $(COMPLETION_BASE_CFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 		src/backend/concurrent_map_test.c -o "$(COMPLETION_TMP)/concurrent-map-test-sanitized"
 	ASAN_OPTIONS=detect_leaks=0 "$(COMPLETION_TMP)/concurrent-map-test-sanitized"
+# A reader of a kept spare cell array is a use of poisoned memory, in the
+# pool's small arrays and in the host's mapped ones alike. It must stop with
+# that report: another failure, or none, is not the check passing.
+	@for storage in pool mapped; do \
+		log="$(COMPLETION_TMP)/concurrent-map-spare-$$storage.log"; status=0; \
+		ASAN_OPTIONS=detect_leaks=0 "$(COMPLETION_TMP)/concurrent-map-test-sanitized" read-spare-cell $$storage \
+			> "$$log" 2>&1 || status=$$?; \
+		test "$$status" -ne 0 && grep -q 'AddressSanitizer: use-after-poison' "$$log" || { \
+			cat "$$log"; echo "concurrent-map-test: a read of a kept spare ($$storage) was not reported as use-after-poison (exit $$status)"; exit 1; }; \
+	done
 concurrent-map-test-tsan: $(CONCURRENT_MAP_SOURCES) Makefile
 	@mkdir -p "$(COMPLETION_TMP)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -fsanitize=thread \
