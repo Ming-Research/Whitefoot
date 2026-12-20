@@ -142,8 +142,8 @@ private def sig : Sig :=
   { u8Sig with generics := [{ name := "n", kind := "const", ty := tyP "u64" }] }
 
 private def member : MemberView :=
-  { name := "get", sig := { results := [{ name := "items",
-      ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)] }] },
+  let ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)]
+  { name := "get", sig := { results := [{ name := "items", ty }] },
     site := ⟨rootIface, 12, 24⟩ }
 
 private def declaration (members : List MemberView) : DeclView :=
@@ -227,9 +227,10 @@ private theorem formatOK : SourceFormat p := by
   · cases List.mem_singleton.mp tail
     rfl
 
-#guard (moduleStaged fixtureParams l3Fixture p rootMod).isEmpty
 private def typed := p.typed fixtureParams l3Fixture
 private def judgments := chapter6Judgments fixtureParams l3Fixture
+
+#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
 private def selectedModules :=
   match boundUnit typed with
@@ -244,7 +245,10 @@ private theorem passed : ∃ sel u, ModulesPass fixtureParams l3Fixture sel p u 
   have inv : (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty = true := by
     decide +kernel
   have sem : (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty = true := by
-    decide +kernel
+    apply List.isEmpty_iff.mpr
+    unfold moduleStaged
+    simp only [List.append_eq_nil_iff]
+    repeat' first | constructor | decide +kernel
   have six : tagged judgments typed rootMod = [] := by
     simp [tagged, judgments, chapter6Judgments, List.isEmpty_iff.mp inv, List.isEmpty_iff.mp sem]
   unfold selectedModules at unit
