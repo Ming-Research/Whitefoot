@@ -1660,6 +1660,33 @@ def tysOf (p : Program) (n : String) : List (List TyRef) :=
 #guard runProbe (nestedGroupRecursion (tyN "I")) == .accept
 #guard runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "B")) == .accept
 
+-- relay and invoke forward a slot in a cycle. Only invoke calls the
+-- formal. Two unused writers can independently supply that same slot.
+private def forwardedSlots (seeded : Bool) : Program :=
+  let forward (n : String) (a : Nat) :=
+    callW (here n) (mainAt a (a + 5)) [] [[.fnArg (here "work") 0]]
+  let relay := returnsCall "relay" [u8Formal "work"] (forward "invoke" 103) 100
+  let invoke := fnDef "invoke" rootMain 120 121
+    [letCall "v" (forward "relay" 123) (mainAt 122 129),
+     stmt (.ret [.call (callW (here "work") (mainAt 133 138))]) (mainAt 132 139)]
+    { u8Sig with generics := [u8Formal "work"] }
+  let writer (name leaf : String) (a : Nat) :=
+    returnsCall name [] (callW (here "relay") (mainAt (a + 3) (a + 8)) [] [[.fnArg (here leaf) 0]]) a
+  let writers := if seeded then [writer "first" "plain" 200, writer "second" "boxed" 220] else []
+  nestedProgram ([relay, invoke] ++ writers) (callW (here "plain") (mainAt 403 419))
+
+private def slotSources (seeded : Bool) : Bool :=
+  let p := forwardedSlots seeded
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [rootMod]
+  let fromInvoke := es.filter fun e => e.src == fnOf "invoke"
+  let through := fromInvoke.filter fun e => e.site == mainAt 133 138
+  let origins := through.map fun e => (e.scope.d.name, e.origin, e.dst, e.args.length)
+  fromInvoke.any (fun e => e.dst == fnOf "relay") &&
+    origins == (if seeded then [("first", mainAt 203 208, fnOf "plain", 0),
+      ("second", mainAt 223 228, fnOf "boxed", 0)] else [])
+
+#guard slotSources false && slotSources true
+
 -- The keys at depth are `Kernel.L3.encoding`'s.
 #guard keyedOnce deepNested "outer" [fnArgument "mid" [fnArgument "inner" [fnArgument "boxed"]]] &&
   keyedOnce deepNested "mid" [fnArgument "inner" [fnArgument "boxed"]]
@@ -1758,7 +1785,7 @@ private def closingWork (top : String) (wrap : Bool) : Option Nat := do
 
 -- J.see mentions Holder<C> in its signature. The introducing declaration
 -- contributes this dependency even though its own body has no such use.
-private def memberProgram (top : String) : Program :=
+private def memberProgram (top : String) (left : String := "C") (right : String := "C") : Program :=
   let holder : DeclView := {
     kind := .struct, name := "Holder", generic := true
     header := { generics := [iGroup] }, site := mainAt 300 306
@@ -1768,7 +1795,11 @@ private def memberProgram (top : String) : Program :=
   let j := ifaceView "J" [see] (mainAt 314 315)
   let g : Generic := { name := "J", kind := "interface", group := some (here "J") }
   let f := returnsCall "f" [g] (callW (here "plain") (mainAt 343 348)) 340
-  nestedProgram (sharedDeclarations "C" ++ [holder, j, f])
+  let decls := (sharedDeclarations right).map fun d =>
+    if d.name == "D" then
+      { d with entries := d.entries.map fun e => { e with targs := [tyN left, tyN right] } }
+    else d
+  nestedProgram (decls ++ [holder, j, f])
     (callW (here "plain") (mainAt 403 419))
 
 open Kernel.L3 in
@@ -1798,6 +1829,53 @@ private def memberWork (top : String) : Option (Nat × Nat) := do
   unless counts == [1, 2, 3, 4].map (fun n => some (n, 1)) do
     throw (IO.userError s!"FN-6 member substitutions (function, Holder): {repr counts}")
 
+-- Check the actual renamed tree against independently constructed terms,
+-- including both orders of unequal children and repeated positions.
+open Kernel.L3 in
+private def orderedMember (left right : String) (children : List Argument) : Bool := Id.run do
+  let p := memberProgram "D" left right
+  let some (m, file, f) := definitionOf p (fnOf "f") | return false
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p m file f
+  let expected := fnArgument "pair" children
+  let actual := Discovery.members FullArguments.read sc
+  let holder := Argument.nominal (.program rootMod "Holder") [expected]
+  return decide (holder ∈ actual) &&
+    (WrittenGraph.edgesOf sc).any (fun e => e.dst == fnOf "Holder" && decide (e.args = [expected]))
+
+open Kernel.L3 in
+#guard
+  let a := fnArgument "plain"
+  let b := fnArgument "pair" [a, a]
+  let c := fnArgument "pair" [b, b]
+  let ca := fnArgument "pair" [c, a]
+  let ac := fnArgument "pair" [a, c]
+  orderedMember "C" "C" [c, c] && orderedMember "C" "A" [c, a] && orderedMember "A" "C" [a, c] &&
+    (ArgumentTable.compact ca).map Prod.snd == [[], [0, 0], [1, 1], [2, 0]] &&
+    (ArgumentTable.compact ac).map Prod.snd == [[], [0, 0], [1, 1], [0, 2]] &&
+    ArgumentTable.render ca != ArgumentTable.render ac
+
+-- The same interface parameter X is T at offset zero or one in f.
+open Kernel.L3 in
+private def memberOffset (preceding : Bool) : Bool :=
+  let param : Modules.Param := { name := "x", ty := tyN "X" }
+  let member : MemberView := { name := "pick", site := cat 15 24, sig := { params := [param] } }
+  let iface := ifaceView "Pick" [member] (cat 10 14) [{ name := "X" }]
+  let g : Generic := { name := "Pick", kind := "interface", group := some (here "Pick"), binders := ["T"] }
+  let gs := if preceding then [{ name := "U" }, g] else [g]
+  let f := fnView "apply" { generics := gs } [] (cat 25 31)
+  let p := constructed [.decl iface, .decl f]
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile f
+  decide (Discovery.members FullArguments.read sc = [.typeParam (if preceding then 1 else 0)])
+
+#guard memberOffset false && memberOffset true
+
+open Kernel.L3 in
+#guard
+  let missing := fnArgument "pair" [.fnParam 0, .fnParam 0]
+  let present := fnArgument "plain"
+  let (out, table) := Discovery.renamed [] [missing, present, missing]
+  table.length == 3 && decide (out = [present])
+
 /-- Count the edges to `plain` and the arities of the edges to `pair` in
 `main`. Distinct entries naming the same function still need separate edges. -/
 def sharedEdges (top : String) : Nat × List Nat :=
@@ -1805,7 +1883,7 @@ def sharedEdges (top : String) : Nat × List Nat :=
   match definitionOf p (fnOf "main") with
   | none => (0, [])
   | some (m, f, d) =>
-    let es := Kernel.edgesOf (Kernel.NameScope.of fixtureParams l3Fixture p m f d) d
+    let es := Kernel.L3.WrittenGraph.edgesOf (Kernel.NameScope.of fixtureParams l3Fixture p m f d)
     ((es.filter (·.dst == fnOf "plain")).length, (es.filter (·.dst == fnOf "pair")).map (·.args.length))
 
 #eval show IO Unit from do

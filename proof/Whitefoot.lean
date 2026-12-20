@@ -427,6 +427,7 @@ import Whitefoot.Declarations
 import Whitefoot.Typing
 import Whitefoot.Generics
 import Whitefoot.WrittenArguments
+import Whitefoot.WrittenGraph
 import Whitefoot.Chapter6
 import Whitefoot.TypeProof.Domains
 import Whitefoot.TypeProof.SourceFormat
@@ -466,6 +467,9 @@ import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
 import Whitefoot.TypeProof.EntryRequests
+import Whitefoot.TypeProof.GraphPaths
+import Whitefoot.TypeProof.GraphEdges
+import Whitefoot.TypeProof.Graph
 import Whitefoot.TypeProof.EntryRequestTransport
 import Whitefoot.TypeProof.Cells
 import Whitefoot.TypeProof.Instances

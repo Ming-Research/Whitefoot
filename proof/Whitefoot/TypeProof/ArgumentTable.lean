@@ -27,10 +27,14 @@ theorem visit_ready (a : Argument) (xs : List Argument) (h : Ready xs) :
   | nominal d cs | function d cs =>
     obtain ⟨ext, hc⟩ := visitList_ready cs xs h
     rw [visit]
-    exact cons_ready ext hc
+    split
+    · exact ⟨⟨h, fun _ h' => h'⟩, by assumption⟩
+    · exact cons_ready ext hc
   | _ =>
     rw [visit]
-    · exact cons_ready ⟨h, fun _ h' => h'⟩ (by simp [Argument.children])
+    · split
+      · exact ⟨⟨h, fun _ h' => h'⟩, by assumption⟩
+      · exact cons_ready ⟨h, fun _ h' => h'⟩ (by simp [Argument.children])
     all_goals simp
 
 theorem visitList_ready (as xs : List Argument) (h : Ready xs) :

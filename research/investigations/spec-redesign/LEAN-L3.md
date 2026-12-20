@@ -339,7 +339,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources`, `RawExchangeSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
-| 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
+| 12 #1060 | `Graph.lean`, `GraphEdges.lean`, `GraphPaths.lean` | [Written graph](#the-written-graph-1060), `writtenEdges` proves `WrittenEdges` including rejection sites | Merged reader and discovery lemmas, no other statement assumed |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
 | 13a to 13e | [Instance finiteness](#instance-finiteness-1061) | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields` | 2, 10, 12, L13 |
 | 13f #1273 | `InstanceFiniteness.lean` | `instancesFinite_of` proves `InstancesFinite` and `partTypesFinite_of` proves `PartTypesFinite` | Both take 10 (`LookupExtendsResolve`), 12 (`WrittenEdges`) and L13 (`Modules.AcceptedGraphAcyclic`). Only the latter takes 2 (`ExpandedArguments`) and 10's `LookupByRoleOnly`. |
@@ -689,6 +689,63 @@ comparison commits. The seven guards in the first run belong to #1050
 type), #1064 (both layout cycles) and #1066 (release). The three further
 guards belong to #1060 (plain and grouped) and #1062 (the entry). Each repair
 must exercise the same required answers before and after the change.
+
+### The written graph (#1060)
+
+FN-6 uses the entire expanded sequence for parameter positions. In
+[the comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/50567331876/job/156031071751)
+the old per-kind counters admitted both permutations, with and without
+the group. The type projection also admitted the free const in
+`Array<u8, n>`. For the growing mutual call the report gave only the
+first two vertices and no repair. The new slot check uses the writer's
+and receiver's headers, with `ArgumentTable.check_eq` relating it to
+`admitted`. No execution closure or bound on instances enters this proof.
+
+The following are the reuse points for the restricted-input proof
+(#1561). Names are in `Kernel.L3.WrittenGraph` unless qualified.
+
+- `build pr l3 p ms` selects scopes by module membership. `mem_templates`
+  retains both a declared signature and a definition. `mem_edgesOf` uses
+  `Discovery.mem_uses` with `FullArguments.reads` for each scope.
+  `mem_build` gives both directions of `DependencyIn` for any module list,
+  hence `DependencyOf` for the unit. The singleton version is the one
+  that `moduleStaged` uses.
+- `supply_origin` exposes a concrete seed and a path of forwarded
+  function slots. `mem_supplies` recovers exactly `Supplies` at queried
+  slots. `supplier_module` and `dependency_module` put the writer in the
+  selected modules and the unit. The origin site locates the report even
+  if an arbitrary record puts it in an unrelated file. The site does
+  not establish module membership.
+- `paths_spec` supplies predecessor walks and forward route evidence.
+  `report_complete` and `report_sound` relate `faults` to `Invalid` and
+  `ReportsChange` given exact membership for the module's graph.
+  None of these lemmas requires `Formed`. Membership alone does not give
+  equality of the ordered report lists for two different inputs.
+- `module_filter` uses `ArgumentsPass` and module membership to isolate
+  the exact FN-6 subsequence of `moduleStaged`. `decides` and `passes_iff`
+  use `ArgumentsPass`, supplied by `Formed.arguments` in
+  `Kernel.writtenEdges`. This work does not assume a source projection
+  for the raw-record comparison or prove invariance under input restriction.
+
+The repeated binding chain in `Fixtures/Chapter6Testing.lean` exposed
+two distinct costs. The original `ReportsChange` required `reprStr` on
+the expanded argument. Its [counterexample](https://github.com/Ming-Research/Whitefoot/actions/runs/50568148629/job/156033606228)
+printed `plain` 1, 2, 4 and 8 times for A through D. The executable
+report previously printed just the outer function name. Only this field
+of the shared statement now uses `ArgumentTable.render`. Its table has
+the root last and zero-based child indices. `ArgumentTable.recover_compact`
+reconstructs the exact argument. `reportedLeaves` reads the emitted field
+and checks both its contents and the single leaf. The default `Repr`
+is unchanged.
+
+[Without reuse](https://github.com/Ming-Research/Whitefoot/actions/runs/50570998858/job/156042672984),
+both closedness and member-signature substitution completed 1, 3, 7 and
+15 function nodes. The open wrapper added two nodes and the signature
+one holder. `ArgumentTable.visit` checks membership before visiting
+children. The table is local to one substitution environment or slot
+list. `Discovery.renamed_eq` preserves the ordered optional substitution,
+including failed children. The work counters measure completed rows
+before any output filtering, without a time threshold.
 
 ### Reports inside unused binding entries
 

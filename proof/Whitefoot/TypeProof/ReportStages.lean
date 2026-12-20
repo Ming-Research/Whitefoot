@@ -200,9 +200,12 @@ private theorem argumentStages (sc : NameScope) (inv : Inventory) (typed : List 
     | with_reducible exact writtenStages _ _
     | stage_step
 
-private theorem fnStages (nodes : List (InstNode × List Edge)) : Stages (fn6Faults nodes) := by
-  unfold fn6Faults
-  repeat' stage_step
+private theorem fnStages (es : List L3.Dependency) (m : ModId) :
+    Stages (L3.WrittenGraph.faults es m) := by
+  unfold L3.WrittenGraph.faults
+  apply flat
+  rintro ⟨e, i, a⟩
+  exact mapped _ fun _ => .inr rfl
 
 private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
     {rule st site payload repair} (h : judgeConst2 inv cp = .reject rule st site payload repair) :
@@ -213,7 +216,7 @@ private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
 theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     Stages (moduleStaged pr l3 p m) := by
   simp only [moduleStaged]
-  refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (filter _ (fnStages _))
+  refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (fnStages _ _)
   · intro x hx
     obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp hx
     obtain ⟨⟨sc, d⟩, _, rfl⟩ := List.mem_map.mp ha

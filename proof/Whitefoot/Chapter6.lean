@@ -1,4 +1,4 @@
-import Whitefoot.WrittenArguments
+import Whitefoot.WrittenGraph
 import Whitefoot.Generics
 import Whitefoot.Judgments
 
@@ -646,11 +646,6 @@ def constProgramOf (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : In
 
 /-! ## The judgments of a module -/
 
-/-- Every declaration a module's records write, each with its record:
-definitions with their bodies, so typing reads every body. -/
-def moduleDecls (p : Program) (m : ModId) : List (FileId × DeclView) :=
-  (p.recordsOf m).flatMap fun f => ((p.view f).decls).map (f, ·)
-
 /-- FN-3 checks each raw function token at its own position, even
 inside a constructor argument. FN-4 checks the call's refinement. -/
 def rawArgsOf (sc : NameScope) (d : DeclView) : List Staged :=
@@ -911,11 +906,7 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
         | _ => default
       [(st, { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr })]
     | _ => []
-  let nodes := p.unitModules.flatMap fun n => (moduleDecls p n).filterMap fun (f, d) =>
-    if d.kind == .func || d.kind == .struct || d.kind == .enum then
-      some (DeclRef.decl n d.name, edgesOf (NameScope.of pr l3 p n f d) d)
-    else none
-  let fn6 := (fn6Faults nodes).filter fun (_, r) => (p.recordsOf m).contains r.site.file
+  let fn6 := L3.WrittenGraph.faults (L3.WrittenGraph.build pr l3 p [m]) m
   perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6
 
 /-- A declaration without the view fields typing fills (`typedDecl`). -/

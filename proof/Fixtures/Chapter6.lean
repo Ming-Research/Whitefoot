@@ -1515,10 +1515,13 @@ def growing : Program :=
 
 -- FN-6's table: at position 0, the caller's parameter 0 forwarded unchanged
 -- and a closed term are admitted; another parameter, or a term over one, is not.
-#guard [Kernel.EdgeArg.ty (.param 0), .ty Kernel.Ty.u64, .ty (Kernel.Ty.option Kernel.Ty.u64), .c (.lit 3),
-    .c (.param 0)].all (·.admitted 0)
-#guard ![Kernel.EdgeArg.ty (.param 1), .ty (Kernel.Ty.option (.param 0)), .c (.param 1),
-    .c (.op "*" (.param 0) (.lit 2))].any (·.admitted 0)
+private def slotZero (a : L3.Argument) : Bool :=
+  L3.admitted [a.kind, a.kind] [a.kind] 0 a
+
+#guard [L3.Argument.typeParam 0, .int 64 false, .nominal (.prelude "Option") [.int 64 false],
+    .constant (.lit 3), .constant (.param 0)].all slotZero
+#guard ![L3.Argument.typeParam 1, .nominal (.prelude "Option") [.typeParam 0], .constant (.param 1),
+    .constant (.op "*" (.param 0) (.lit 2))].any slotZero
 
 -- CONST-1: a symbolic argument is identified by its operation and ordered
 -- terms, so `n * 2` and `2 * n` are two arguments and two instances.

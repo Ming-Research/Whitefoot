@@ -454,7 +454,7 @@ def ReportsChange (pr : Params) (l3 : L3Params) (p : Program) (e : Dependency)
     (k : Nat) (r : Modules.Rejection) : Prop :=
   r.rule = "FN-6" ∧ r.site = e.origin ∧ r.repair.isSome = true ∧
   ∃ path a, Route (Arc pr l3 p e.scope.m) e.src e.dst path ∧ e.args[k]? = some a ∧
-    r.payload = (e.src :: e.dst :: path).map Modules.DeclRef.text ++ [reprStr a]
+    r.payload = (e.src :: e.dst :: path).map Modules.DeclRef.text ++ [ArgumentTable.render a]
 
 /-- The decision takes the finite written graph alone. The equality
 below connects its result to the module that reports the error. -/

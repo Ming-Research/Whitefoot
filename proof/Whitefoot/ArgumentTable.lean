@@ -57,9 +57,9 @@ namespace ArgumentTable
 
 mutual
 def visit : Argument → List Argument → List Argument
-  | a@(.nominal _ xs), acc => a :: visitList xs acc
-  | a@(.function _ xs), acc => a :: visitList xs acc
-  | a, acc => a :: acc
+  | a@(.nominal _ xs), acc => if a ∈ acc then acc else a :: visitList xs acc
+  | a@(.function _ xs), acc => if a ∈ acc then acc else a :: visitList xs acc
+  | a, acc => if a ∈ acc then acc else a :: acc
 
 def visitList : List Argument → List Argument → List Argument
   | [], acc => acc
