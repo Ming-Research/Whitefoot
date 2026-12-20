@@ -137,7 +137,7 @@ private theorem at_use {a b : ItemElab α} (h : Sim R a b) :
   obtain ⟨r', out, next⟩ := h rel (use_ok.mp ok)
   exact ⟨r', use_ok.mpr out, next⟩
 
-private theorem step_sim {a b : NameScope → Reader} {sc : NameScope} {r : DeclRef} {d : DeclView}
+theorem step_sim {a b : NameScope → Reader} {sc : NameScope} {r : DeclRef} {d : DeclView}
     (child : ∀ src, scopeOf sc r d = some src → ∀ u v, Sim R (a src u v) (b src u v)) :
     Sim R (bindingStep a sc r d) (bindingStep b sc r d) := by
   unfold bindingStep
@@ -331,7 +331,7 @@ private theorem publish {m : Memo} {k : BindingKey} {xs : List TArg}
     rw [eq_of_beq eq]
     exact ok
 
-private theorem execute (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) (m : Memo) :
+theorem execute (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) (m : Memo) :
     (bindingItems (n + 1) sc u v).run m =
       match m.lookup (BindingKey.mk u v) with
       | some xs => .ok (xs, m)

@@ -1,4 +1,5 @@
 import Whitefoot.BindingKeys
+import Whitefoot.TypeProof.BindingTable
 
 /-! # Depths past which the declaration readers read nothing new
 
@@ -270,5 +271,273 @@ theorem const_settled (sc : NameScope) {n : Nat} (big : FullArguments.bound sc.p
   fuel_settles (f := fun n => namedConstValue sc n r d)
     (fun n big => (constSteps sc).stable (constLive sc)
       (by rw [FullArguments.bindingKeys_length]; exact big) ⟨r, d⟩) n big
+
+/-! ## The binding application reader
+
+A read of a binding's application either finds a result of the fixed
+point or computes one, which the fixed point then holds
+(`BindingProjection.sound`, `complete`). Neither depends on the depth
+once it reaches the program's bound, and a failed read carries no
+report, so from a memo of the fixed point the reads past the bound give
+the same result. -/
+
+section Items
+
+open BindingProjection (Memo Reader Sim Valid)
+
+variable {α β : Type}
+
+/-- A computation that fails only without a report. -/
+def Quiet (x : ItemElab α) : Prop := ∀ l e, x.run l = .error e → e = none
+
+theorem Quiet.throw : Quiet (throw none : ItemElab α) := by
+  intro l e h
+  cases h <;> rfl
+
+theorem Quiet.pure (x : α) : Quiet (pure x : ItemElab α) := by
+  intro l e h
+  cases h
+
+theorem Quiet.bind {a : ItemElab α} {f : α → ItemElab β} (ha : Quiet a) (hf : ∀ x, Quiet (f x)) :
+    Quiet (a >>= f) := by
+  intro l e h
+  rw [StateT.run_bind] at h
+  cases ra : a.run l with
+  | error e' =>
+    rw [ra] at h
+    cases h
+    exact ha l _ ra
+  | ok v =>
+    obtain ⟨x, l'⟩ := v
+    rw [ra] at h
+    exact hf x l' e h
+
+theorem Quiet.caught (a : ItemElab α) : Quiet (tryCatch a (fun _ => throw none)) := by
+  intro l e h
+  change Except.tryCatch (a.run l) (fun _ => .error none) = _ at h
+  cases ra : a.run l with
+  | error => rw [ra] at h; cases h <;> rfl
+  | ok => rw [ra] at h; cases h
+
+theorem step_quiet (read : NameScope → Reader) (sc : NameScope) (r : DeclRef) (d : DeclView) :
+    Quiet (bindingStep read sc r d) := by
+  unfold bindingStep
+  cases scopeOf sc r d with
+  | none => exact Quiet.throw
+  | some src =>
+    dsimp only
+    split
+    · split
+      · split
+        · exact Quiet.throw
+        · apply Quiet.bind (Quiet.caught _)
+          rintro ⟨xs, tail⟩
+          dsimp only
+          split
+          · exact Quiet.throw
+          · exact Quiet.pure _
+      · exact Quiet.throw
+    · exact Quiet.throw
+
+/-- A failed read of a binding's application carries no report. -/
+theorem items_quiet (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
+    Quiet (bindingItems n sc u v) := by
+  cases n with
+  | zero => intro l e h; cases h <;> rfl
+  | succ n =>
+    intro l e h
+    rw [BindingProjection.execute] at h
+    cases hit : l.lookup (BindingKey.mk u v) with
+    | some xs => rw [hit] at h; cases h
+    | none =>
+      rw [hit] at h
+      cases run : (bindingStep (bindingItems n) sc u v).run l with
+      | error e' =>
+        rw [run] at h
+        cases h
+        exact step_quiet _ sc u v l _ run
+      | ok pair => rw [run] at h; cases h
+
+/-- A read that succeeds succeeds the same way at every greater depth. -/
+theorem items_mono (n : Nat) : ∀ e sc u v,
+    Sim (fun a b => a = b) (bindingItems n sc u v) (bindingItems (n + e) sc u v) := by
+  induction n with
+  | zero => intro e sc u v l r _ xs m h; cases h
+  | succ n ih =>
+    intro e sc u v l r rel xs m ok
+    have same : l = r := rel
+    subst same
+    rw [BindingProjection.execute] at ok
+    rw [show n + 1 + e = (n + e) + 1 by omega, BindingProjection.execute]
+    cases hit : l.lookup (BindingKey.mk u v) with
+    | some ys =>
+      rw [hit] at ok ⊢
+      cases ok
+      exact ⟨l, rfl, rfl⟩
+    | none =>
+      rw [hit] at ok ⊢
+      have sim : Sim (fun a b => a = b) (bindingStep (bindingItems n) sc u v)
+          (bindingStep (bindingItems (n + e)) sc u v) :=
+        BindingProjection.step_sim fun src _ j d => ih e src j d
+      cases run : (bindingStep (bindingItems n) sc u v).run l with
+      | error => rw [run] at ok; cases ok
+      | ok pair =>
+        obtain ⟨ys, l'⟩ := pair
+        rw [run] at ok
+        cases ok
+        obtain ⟨r', done, eq⟩ := sim (l := l) (r := l) rfl run
+        have same : l' = r' := eq
+        subst same
+        exact ⟨(⟨u, v⟩, ys) :: l', by rw [done]; try rfl, rfl⟩
+
+/-- From a memo of the fixed point, a read past the program's bound reads
+what the read at the bound reads. -/
+theorem items_settle {sc : NameScope} {n : Nat} (big : FullArguments.bound sc.p ≤ n)
+    (u : DeclRef) (v : DeclView) {l : Memo} (valid : Valid sc l) :
+    (bindingItems n sc u v).run l = (bindingItems (FullArguments.bound sc.p) sc u v).run l := by
+  have up := items_mono (FullArguments.bound sc.p) (n - FullArguments.bound sc.p) sc u v
+  rw [Nat.add_sub_of_le big] at up
+  cases hb : (bindingItems (FullArguments.bound sc.p) sc u v).run l with
+  | ok pair =>
+    obtain ⟨xs, l'⟩ := pair
+    obtain ⟨r', done, eq⟩ := up (l := l) (r := l) rfl hb
+    have same : l' = r' := eq
+    rw [done, same]
+  | error e =>
+    cases hn : (bindingItems n sc u v).run l with
+    | error e' =>
+      rw [items_quiet n sc u v l e' hn, items_quiet _ sc u v l e hb]
+    | ok pair =>
+      obtain ⟨xs, l'⟩ := pair
+      obtain ⟨r, get, _⟩ := BindingProjection.sound n sc u v (l := l) (r := []) valid hn
+      have hit := (BindingProjection.read_ok.mp get).1
+      obtain ⟨r', done, _⟩ := BindingProjection.complete (FullArguments.bound sc.p) sc u v
+        (l := []) (r := l) valid (BindingProjection.read_ok.mpr ⟨hit, rfl⟩)
+      rw [hb] at done
+      cases done
+
+/-- Two runs that agree from every memo `V` admits, the first leaving an
+admitted memo. -/
+def Agree (V : Memo → Prop) (a b : ItemElab α) : Prop :=
+  ∀ l, V l → a.run l = b.run l ∧ ∀ x l', a.run l = .ok (x, l') → V l'
+
+variable {V : Memo → Prop}
+
+theorem Agree.pure (x : α) : Agree V (pure x) (pure x) := by
+  intro l v
+  refine ⟨rfl, fun y l' h => ?_⟩
+  change (Except.ok (x, l) : Except (Option Modules.Rejection) _) = .ok (y, l') at h
+  cases h
+  exact v
+
+theorem Agree.throw (e : Option Modules.Rejection) : Agree V (throw e : ItemElab α) (throw e) :=
+  fun _ _ => ⟨rfl, fun _ _ h => by cases h⟩
+
+theorem Agree.bind {a b : ItemElab α} {f g : α → ItemElab β}
+    (first : Agree V a b) (next : ∀ x, Agree V (f x) (g x)) : Agree V (a >>= f) (b >>= g) := by
+  intro l v
+  obtain ⟨same, keep⟩ := first l v
+  rw [StateT.run_bind, StateT.run_bind, ← same]
+  cases ha : a.run l with
+  | error e => exact ⟨rfl, fun _ _ h => by cases h⟩
+  | ok pair =>
+    obtain ⟨x, l'⟩ := pair
+    obtain ⟨same', keep'⟩ := next x l' (keep x l' ha)
+    exact ⟨same', keep'⟩
+
+/-- Readers that agree give elaborations that agree. -/
+theorem items_agree {a b : Reader} (child : ∀ r d, Agree V (a r d) (b r d))
+    (sc : NameScope) (pt : Point) (s : Modules.Site) (inside : Bool) (fuel n : Nat) (w : Modules.TyW) :
+    Agree V (elabItems a sc pt s inside fuel n w) (elabItems b sc pt s inside fuel n w) := by
+  induction fuel generalizing inside n w with
+  | zero =>
+    cases n
+    · exact Agree.pure _
+    · exact Agree.throw _
+  | succ fuel ih =>
+    cases n with
+    | zero => exact Agree.pure _
+    | succ n =>
+      cases w with
+      | nil => exact Agree.throw _
+      | cons tok rest =>
+        rw [elabItems.eq_def a, elabItems.eq_def b]
+        cases tok with
+        | const c =>
+          dsimp only
+          apply Agree.bind
+          · cases elabConst sc pt s c with
+            | error e => exact Agree.throw e
+            | ok x => exact Agree.pure x
+          · intro y
+            apply Agree.bind (ih _ _ _)
+            rintro ⟨more, r⟩
+            exact Agree.pure _
+        | prim kw =>
+          dsimp only
+          cases primTy kw
+          · exact Agree.throw _
+          · apply Agree.bind (ih _ _ _)
+            rintro ⟨more, r⟩
+            exact Agree.pure _
+        | run =>
+          dsimp only
+          apply Agree.bind (ih _ _ _)
+          rintro ⟨es, r⟩
+          apply Agree.bind (ih _ _ _)
+          rintro ⟨more, t⟩
+          dsimp only
+          split
+          · exact Agree.pure _
+          · exact Agree.throw _
+        | fnArg q k =>
+          dsimp only
+          split
+          · split
+            · exact ih _ _ _
+            · exact Agree.throw _
+          · exact Agree.throw _
+        | name q k =>
+          dsimp only
+          split
+          · split
+            · exact Agree.throw _
+            · apply Agree.bind (child _ _)
+              intro xs
+              apply Agree.bind (ih _ _ _)
+              rintro ⟨more, r⟩
+              exact Agree.pure _
+          · split
+            · split
+              · exact Agree.throw _
+              · apply Agree.bind (ih _ _ _)
+                rintro ⟨more, r⟩
+                exact Agree.pure _
+            · exact Agree.throw _
+          · split
+            · exact Agree.throw _
+            · apply Agree.bind (ih _ _ _)
+              rintro ⟨as, r⟩
+              apply Agree.bind (ih _ _ _)
+              rintro ⟨more, t⟩
+              exact Agree.pure _
+
+theorem items_settled {sc : NameScope} {n : Nat} (big : FullArguments.bound sc.p ≤ n)
+    (u : DeclRef) (v : DeclView) :
+    Agree (Valid sc) (bindingItems n sc u v) (bindingItems (FullArguments.bound sc.p) sc u v) := by
+  intro l valid
+  refine ⟨items_settle big u v valid, fun xs l' ok => ?_⟩
+  obtain ⟨_, _, next⟩ := BindingProjection.sound n sc u v (l := l) (r := []) valid ok
+  exact next
+
+/-- An elaboration whose application reads run deeper than the program's
+bound reads what `elabArgs` reads. -/
+theorem args_settled (sc : NameScope) {n : Nat} (big : FullArguments.bound sc.p ≤ n)
+    (pt : Point) (site : Modules.Site) (inside : Bool) (k : Nat) (ts : Modules.TyW) :
+    (elabItems (bindingItems n sc) sc pt site inside (ts.length + 1) k ts).run [] =
+      (elabItems (bindingItems (FullArguments.bound sc.p) sc) sc pt site inside (ts.length + 1) k ts).run [] :=
+  (items_agree (fun u v => items_settled big u v) sc pt site inside _ k ts [] (BindingProjection.empty sc)).1
+
+end Items
 
 end Kernel.L3.ExpansionFuel

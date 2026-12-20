@@ -536,6 +536,7 @@ import Whitefoot.TypeProof.ReportStages
 import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.Interfaces
 import Whitefoot.TypeProof.ExpansionFuel
+import Whitefoot.TypeProof.ExpansionSteps
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleFields
