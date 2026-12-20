@@ -59,9 +59,6 @@ def origins (sc : NameScope) : List (Nat × Nat) :=
 def parameters (sc : NameScope) : List (Position × Nat × Nat) :=
   (positions (header sc)).zip (origins sc)
 
-def constants (xs : List Argument) : List CArg :=
-  xs.filterMap fun | .constant c => some c | _ => none
-
 mutual
 /-- The part used for property lookup. It holds no function argument a
 nominal argument writes; instance identity is taken up to the same
@@ -78,36 +75,6 @@ def typeParts : List Argument → List Ty
   | [] => []
   | a :: xs => (typePart a).toList ++ typeParts xs
 end
-
-def actual (xs : List Argument) (k : Kind) (j : Nat) : Option Argument :=
-  (xs.filter fun x => x.kind == k)[j]?
-
-mutual
-def substitute (xs : List Argument) : Argument → Option Argument
-  | .typeParam j => actual xs .ty j
-  | .fnParam j => actual xs .fn j
-  | .constant c => some (.constant (c.subst (constants xs)))
-  | .function r ys => (substituteList xs ys).map (.function r)
-  | .nominal d ys => (substituteList xs ys).map (.nominal d)
-  | a => some a
-
-def substituteList (xs : List Argument) : List Argument → Option (List Argument)
-  | [] => some []
-  | a :: ys => do
-    let b ← substitute xs a
-    let zs ← substituteList xs ys
-    return b :: zs
-end
-
-/-- An interface use forwards the binders followed by its member
-parameters. The binding case of Expands instead reads each entry in
-the declaring scope of the binding. -/
-def forwards (sc : NameScope) (gi : Nat) (g : Modules.Generic) : List Argument :=
-  g.binders.map (fun b =>
-    if Modules.isTypeId b then Argument.typeParam (typeParamIndex sc.d b)
-    else .constant (.param (constParamIndex sc.d b))) ++
-  (Modules.indexed (fnBinders sc)).filterMap fun (j, n) =>
-    if n.startsWith s!"#{gi}." then some (.fnParam j) else none
 
 /-- A relation on the written items, independent of the instance
 encoder. Reading a binding in its own scope and a nested argument at
