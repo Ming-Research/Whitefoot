@@ -353,6 +353,11 @@ the composition's would conflate different types.
 
 ### Borrowed forms and instance identity
 
+In [the first inventory](inventory-observations.txt) and
+[the reconciled positions](resolved-positions.txt), paths under
+`research/` are relative to the checkout. Paths under `carry/dump/`
+and `dump-*/` are relative to the runner's temporary directory.
+
 [stream.rs](stream.rs) lends the extraction one function's analysis
 form and the checker's tables until that observation is complete. This
 removes the original recorder's copy of the unit's inventories per

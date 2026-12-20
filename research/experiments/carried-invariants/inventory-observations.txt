@@ -24,11 +24,11 @@ ffaccb372c1921fccc72009314f6ade09f6afcb679e550a1365da4adde6b3fcb  probe.rs
 a568c5a50b2021a73be07816dd7559ea47550c07259538f7fae20f831f950a3e  graphs.py
 23e4d8aa0f4858ec48d628462a35e73c7f9f648b78516af407c820d0a0dd91e4  pilot.wf
 23e4d8aa0f4858ec48d628462a35e73c7f9f648b78516af407c820d0a0dd91e4  compiler/src/semantic/kernel/sources/tests/invariants/pilot.wf
-a730fb5a2dc529871b2043ff1b6c8542abe7d9e76a94e8c7bd0ffe0f1b6250b9  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/pilot.rs
-70e6ac3cd6e9275a6b92cd59d370b87d25c0b943dd68446b44c30535fe88398e  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/meter.rs
-ffaccb372c1921fccc72009314f6ade09f6afcb679e550a1365da4adde6b3fcb  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/probe.rs
-2b12b3de81158856ef1e33f60ccf663e1ae0e6dacf09645c762109dc66b6ae91  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/probe.patch
-ad961ae4d09a1179b7377ccd1218d87129866b2105aa90a6ca2eee727818f5e2  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/extract.rs
+a730fb5a2dc529871b2043ff1b6c8542abe7d9e76a94e8c7bd0ffe0f1b6250b9  research/experiments/carried-invariants/pilot.rs
+70e6ac3cd6e9275a6b92cd59d370b87d25c0b943dd68446b44c30535fe88398e  research/experiments/carried-invariants/meter.rs
+ffaccb372c1921fccc72009314f6ade09f6afcb679e550a1365da4adde6b3fcb  research/experiments/carried-invariants/probe.rs
+2b12b3de81158856ef1e33f60ccf663e1ae0e6dacf09645c762109dc66b6ae91  research/experiments/carried-invariants/probe.patch
+ad961ae4d09a1179b7377ccd1218d87129866b2105aa90a6ca2eee727818f5e2  research/experiments/carried-invariants/extract.rs
 23e4d8aa0f4858ec48d628462a35e73c7f9f648b78516af407c820d0a0dd91e4  research/experiments/carried-invariants/pilot.wf
 e0a352e894fb71642452958ff4b376117e7214880fd69a9242046b6cc8eb04d1  research/experiments/carried-invariants/inputs/sharing.wf
 71081f8e8564221cbd41e4900eb0a619e485a067fd4393860de8e51e2c131eac  tests/programs/containers/indexed-store.wf
@@ -38,19 +38,19 @@ e5165f8d3c38e8cc24305f6f66b604e6e7f35ede5e08706950431c855c11ddd1  tests/conforma
 b2b4d1bcd9a46ee445856318d27fcfdca715f5d48c5e63d709387a629f4866cc  research/experiments/carried-invariants/inputs/derived.wf
 181acdf668abc845572dd9245d20512fe6a08f784188cdcbd8f98c65085e987b  research/experiments/carried-invariants/inputs/shapes.wf
 c1f589b136e3cd19ed953f2ca43af286bea9ee7b47cc359e1273038ffd7eec3e  research/experiments/carried-invariants/inputs/derived-split.wf
-581df6eb894a7e2ae8cc4b2663912abd92521fd0abf333a0921c9f285cbcb3b7  /home/runner/work/_temp/carry/dump/derived-split.jsonl
-004570405dcd63af8469b060b8c27579fd4428eae6320e290be70170cf29781c  /home/runner/work/_temp/carry/dump/derived.jsonl
-ecbc4133050ea549fa8ee98744690a47c59db7b31d7e699374e57fa1ed3a5396  /home/runner/work/_temp/carry/dump/fixture-choice.jsonl
-6e7519276a43dcc4cbe1c73eb32ba7d0e8dd10b2a26a2c5370da30b82310eae3  /home/runner/work/_temp/carry/dump/fixture-look.jsonl
-ae9803e28311de36a3e4311197fed25395f30a15413204bad13cb43f87cdacea  /home/runner/work/_temp/carry/dump/fixture-mend.jsonl
-7292d57c446ee26f7c473a2997e32527a260f4f9b2f8d11e2efce8fd6e5d13e6  /home/runner/work/_temp/carry/dump/fixture-need.jsonl
-ec7854b696e4d1b645107fe51231116060a500a2a4bbfaed7760ec8420eb11d8  /home/runner/work/_temp/carry/dump/fixture-nested.jsonl
-44390af5f0708322733322c5e7c7b1c0265fa0e826e57994145e5b3e6de326fc  /home/runner/work/_temp/carry/dump/fixture-twice.jsonl
-2b2090ff925d00a68e7f6012412bb0c82ddb0a98ca29501c3cd705f8c7b619ba  /home/runner/work/_temp/carry/dump/pilot.jsonl
-b1a96955d70480d540794001860891697b7fab7b20ab0cd58c3cb4bd5f204250  /home/runner/work/_temp/carry/dump/range-dispatch.jsonl
-23976dff0e334308a09bfc34409db6d7e3e1f36675de12e4720142f06fc915b9  /home/runner/work/_temp/carry/dump/range-paged.jsonl
-32a485b1a15c654249ee84d565b835e447177ac59154b54b568847a6130cbcc4  /home/runner/work/_temp/carry/dump/shapes.jsonl
-b82162978496979d02f804410bd148d1f89e8d225f248615838ca266d4dbf6c2  /home/runner/work/_temp/carry/dump/sharing.jsonl
+581df6eb894a7e2ae8cc4b2663912abd92521fd0abf333a0921c9f285cbcb3b7  carry/dump/derived-split.jsonl
+004570405dcd63af8469b060b8c27579fd4428eae6320e290be70170cf29781c  carry/dump/derived.jsonl
+ecbc4133050ea549fa8ee98744690a47c59db7b31d7e699374e57fa1ed3a5396  carry/dump/fixture-choice.jsonl
+6e7519276a43dcc4cbe1c73eb32ba7d0e8dd10b2a26a2c5370da30b82310eae3  carry/dump/fixture-look.jsonl
+ae9803e28311de36a3e4311197fed25395f30a15413204bad13cb43f87cdacea  carry/dump/fixture-mend.jsonl
+7292d57c446ee26f7c473a2997e32527a260f4f9b2f8d11e2efce8fd6e5d13e6  carry/dump/fixture-need.jsonl
+ec7854b696e4d1b645107fe51231116060a500a2a4bbfaed7760ec8420eb11d8  carry/dump/fixture-nested.jsonl
+44390af5f0708322733322c5e7c7b1c0265fa0e826e57994145e5b3e6de326fc  carry/dump/fixture-twice.jsonl
+2b2090ff925d00a68e7f6012412bb0c82ddb0a98ca29501c3cd705f8c7b619ba  carry/dump/pilot.jsonl
+b1a96955d70480d540794001860891697b7fab7b20ab0cd58c3cb4bd5f204250  carry/dump/range-dispatch.jsonl
+23976dff0e334308a09bfc34409db6d7e3e1f36675de12e4720142f06fc915b9  carry/dump/range-paged.jsonl
+32a485b1a15c654249ee84d565b835e447177ac59154b54b568847a6130cbcc4  carry/dump/shapes.jsonl
+b82162978496979d02f804410bd148d1f89e8d225f248615838ca266d4dbf6c2  carry/dump/sharing.jsonl
 derived-split inventory: nodes=5747 files=66 origins=176 terms=336 opaque=6 nominals=13 symbolic=1 concrete=3 written=15
 derived-split mutations: dropped step detected, merged instances detected, reordered declaration detected, lost site detected
 derived-split unresolved written roots: 0
@@ -263,7 +263,7 @@ boundary-012-whole mutations: dropped step detected, merged instances detected, 
 boundary-012-whole unresolved written roots: 0
 boundary-012-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
 boundary-012-whole root 1 Group0#17: V=5 E=6 D=3 M=3 Dr=3 max_m=1 K_A=3 K_B=1 K_C=1 sites=5
-9f267ff3378d49cac831535b0c3d817c7741c61b3dbed7bfa2adb520c761871f  /home/runner/work/_temp/carry/dump/indexed-store.jsonl
+9f267ff3378d49cac831535b0c3d817c7741c61b3dbed7bfa2adb520c761871f  carry/dump/indexed-store.jsonl
 indexed-store inventory: nodes=34484 files=73 origins=346 terms=2169 opaque=6 nominals=406 symbolic=125 concrete=281 written=8715
 indexed-store mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
 indexed-store unresolved written roots: 0
@@ -271,7 +271,7 @@ indexed-store carried sets by boundary function: {'construction': 663, 'deliver'
 halo-e2e https://github.com/Ming-Research/Halo-wf 555dac4f918ae1234ca0e6e3b17e175123933683 tests/halo-e2e test
 1864e66c8d405d070744243f1276de987d2904d7ffaf9633fda2db22217c9af9  tests/halo-e2e/modules.wfg
 991abec8448f276fae301221c244427a36a4236fdba047a3ad08a9fb59cafb0d  -
-e7358cfbe24ac13772931388ecf79567f326ad5f2b7b15ca6ae9b7642880a982  /home/runner/work/_temp/dump-halo-e2e/halo-e2e.jsonl
+e7358cfbe24ac13772931388ecf79567f326ad5f2b7b15ca6ae9b7642880a982  dump-halo-e2e/halo-e2e.jsonl
 halo-e2e inventory: nodes=362463 files=171 origins=1295 terms=11359 opaque=6 nominals=180 symbolic=147 concrete=1248 written=76449
 halo-e2e mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
 halo-e2e unresolved written roots: 0
@@ -279,7 +279,7 @@ halo-e2e carried sets by boundary function: {'construction': 4522, 'deliver': 18
 firn-test https://github.com/Ming-Research/Firn-wf 97b419016c6759161e8b990f5812fba67166b579 firn firn
 a3891046e5aae766531b860a870cda7dc59af1706721e22e5d60f344eb78c3eb  firn/modules.wfg
 c89dc3216a23007b9363fa4aa359f9674059953b5e79dfb0d24950ea530834b2  -
-86c85f6ae0713d5b2b1ca22d4c0f37dfafddcff5ca5431c0cb93f80d001effe7  /home/runner/work/_temp/dump-firn-test/firn-test.jsonl
+86c85f6ae0713d5b2b1ca22d4c0f37dfafddcff5ca5431c0cb93f80d001effe7  dump-firn-test/firn-test.jsonl
 firn-test inventory: nodes=737004 files=247 origins=2927 terms=14923 opaque=6 nominals=882 symbolic=302 concrete=2574 written=102941
 FAIL firn-test: form 296: written ('launch', (22, 4), 1221) has no carried set
 FAIL firn-test: form 296: written ('launch', (44, 9), 1221) has no carried set
@@ -308,7 +308,7 @@ firn-test carried sets by boundary function: {'construction': 4426, 'constructio
 snowghost https://github.com/Ming-Research/Snowghost-wf d807aa7831a5a0808a6306666d47dd210c5bfb0a renderer layout_oracle
 3271d4dfb50468f768b569ce043da416e523074f3bbaaf717fb838d3d70fb181  renderer/modules.wfg
 acd23564a56d543ce29f8b0472ec97717745e31aac4065284ee0805221cfbc5a  -
-6235f72940188bc617db1050fb49f7e5cc2a86940b38315e1433bd396be94e35  /home/runner/work/_temp/dump-snowghost/snowghost.jsonl
+6235f72940188bc617db1050fb49f7e5cc2a86940b38315e1433bd396be94e35  dump-snowghost/snowghost.jsonl
 snowghost inventory: nodes=950493 files=259 origins=2886 terms=4524 opaque=94 nominals=800 symbolic=21 concrete=2635 written=77958
 snowghost mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
 snowghost unresolved written roots: 0
