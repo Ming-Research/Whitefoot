@@ -239,7 +239,9 @@ the join itself open in the table.
 (`memberJoinOrder_of`, #1131): the launch correspondence, the effect of a
 step on a place's observations, the ordinary and the object inputs of
 each child, the completed prefix of segments, and the ordinary protected
-places. The six and `MemberJoinOrder` stay open in the table.
+places. `ConcurrencyProof/JoinStart.lean` proves `MemberJoinStart` (#1159),
+including the initial targets and the counts through readiness. The other
+five statements and `MemberJoinOrder` stay open in the table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
