@@ -1,4 +1,6 @@
-import Whitefoot
+import Lean
+import Whitefoot.OwnProofs.Interface
+import Whitefoot.Walk
 
 /-!
 # A lowering of checked bodies to the machine, for the fixtures of part L4
