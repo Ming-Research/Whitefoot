@@ -6588,6 +6588,24 @@ When only the prepared pair shares an element, a whole-range write
 conflicts and a length projection still contributes no element write.
 This probes the two frame predicates directly.
 
+**A projected range on the right (#1517).** Reading its length permits
+a write to one of its elements. Replacing a strict ancestor of that
+element could change its type. `rowApartFrom` retains this second check
+even when the effect projects no place. `lengthAgainstWrite` compares
+the same range against writes to its container, its element and the next
+slot, then checks a container write beside an empty range. It probes
+entry copies and prepared pairs independently. These are comparisons of
+constructed bindings, with no claim of reachability.
+
+`CallProjection` uses the judgment on the full substituted paths.
+For two walks from the same root or mapped target, either they separate
+before the projection or the write reaches at least the depth of the
+elements. A cut at a cover anchor can only make the write shallower.
+For a separation answer between roots the covering row entries must
+select at entry. Such an entry cannot project past the range, since the
+first row step from elements selects nothing. This uses the unchanged
+entry bindings at the boundary before the last event.
+
 #### Live roots at an event boundary (#930)
 
 `ValidRootsLive` includes the states after prefixes of a node's events

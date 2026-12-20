@@ -112,6 +112,14 @@ theorem heldRowPlaces_target {path : RowPath} {v : Held} {q : Place}
     | nil => exact ⟨q, by simpa [h, Held.targets] using hq, by simp [RowPath.below, h, Place.below]⟩
     | cons => simp [h] at hq
 
+/-- A projected range has no address under any element. A reached
+parameter still needs each element to keep its type, so a write on
+another parameter must miss its strict ancestors [REF-2, EFF-5]. -/
+def rowApartFrom (w : Place) (held : Option Held) (path : RowPath) : Bool :=
+  match held, path.steps with
+  | some (.range _ es), _ :: _ => es.all fun z => !machineRel.properPrefix w z
+  | _, _ => (heldRowPlaces path held).all fun z => !w.overlaps z
+
 /-- Whether, in activation `act` of body `b`, the places two different
 reference parameters' entries of `b`'s effect row select are apart where one
 entry writes: each `writes` entry of a parameter, read below the target that
@@ -122,15 +130,14 @@ temporaries pass the next activation, against `b`'s own row. Every call
 compared these entries, substituted with its arguments, before it was made
 (`refArgsApart`) [EFF-5]. -/
 def rowsApartHeld (store : Store) (b : Body Ty) (act : ActId) : Bool :=
-  let sel := fun (x : String) (e : RowEntry) =>
-    heldRowPlaces e.path (store.root? (.binding act x))
+  let held := fun (x : String) => store.root? (.binding act x)
   let roots := fun (x : String) => entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList
   b.row.all fun e =>
     e.cat != .writes ||
       b.row.all fun e' =>
         e'.path.param == e.path.param ||
           ((roots e.path.param).zip (roots e'.path.param)).all fun (r, r') =>
-            (sel r e).all fun q => (sel r' e').all fun q' => !q.overlaps q'
+            (heldRowPlaces e.path (held r)).all fun q => rowApartFrom q (held r') e'.path
 
 /-- Whether the reference `held` that reference variable `x` of body `b` holds
 selects places of `x`'s declared referent type's shape, or elements of its

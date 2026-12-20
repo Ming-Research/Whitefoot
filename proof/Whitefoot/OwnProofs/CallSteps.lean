@@ -10,6 +10,7 @@ import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.CallAccess
 import Whitefoot.OwnProofs.CallFill
 import Whitefoot.OwnProofs.CallReplay
+import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
@@ -2961,6 +2962,8 @@ private theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b a
     (good : Joins.Good (fun _ => True) sa)
     (shared : targetsShared c.tc val u rt c.body act G sa = true)
     (facts : RowComparison.Facts c.tc c.proves val st u act)
+    (roots : ∀ name, rootSel u act (.refParam name) = rootSel st act (.refParam name))
+    (ground : RowComparison.Ground c val st act)
     (formed : ∀ e i p v, RowActual c val st store act sa b written off e i p v →
       resolveFormation c val u act [] p = v.sel?) :
     rowsApartHeld (bindArgs store fresh args) b fresh = true := by
@@ -2987,17 +2990,41 @@ private theorem CheckedCall.rowsApart (h : CheckedCall c val st store act sa b a
     constructor
     · apply List.all_eq_true.mpr
       intro a ha
-      apply List.all_eq_true.mpr
-      intro d hd'
       obtain ⟨l, hl, x, ha', lx⟩ := hv.operand h good shared (formed _ _ _ _ hv) ha
-      obtain ⟨r, hr, y, hd, ry⟩ := hv'.operand h good shared (formed _ _ _ _ hv') hd'
-      have tested := hcomp _ _ _ _ _ hs (hv'.substituted he') hne
-        (l.extend (e.path.steps.map RowStep.toStepR))
-          (by rw [resolve_row_subst]; exact List.mem_map_of_mem hl)
-        (r.extend (e'.path.steps.map RowStep.toStepR))
-          (by rw [resolve_row_subst]; exact List.mem_map_of_mem hr)
-      have beside := (RowComparison.compare facts lx ry).2.2 (by simp [overlapsLoc, tested])
-      simp only [beside.1 a ha' d hd, Bool.not_false]
+      have tested (r : Loc Ty) (hr : r ∈ resolve sa p') :=
+        hcomp _ _ _ _ _ hs (hv'.substituted he') hne
+          (l.extend (e.path.steps.map RowStep.toStepR))
+            (by rw [resolve_row_subst]; exact List.mem_map_of_mem hl)
+          (r.extend (e'.path.steps.map RowStep.toStepR))
+            (by rw [resolve_row_subst]; exact List.mem_map_of_mem hr)
+      have apart : (heldRowPlaces e'.path (some v')).all (fun z => !a.overlaps z) = true := by
+        apply List.all_eq_true.mpr
+        intro z hz
+        obtain ⟨r, hr, y, hd, ry⟩ := hv'.operand h good shared (formed _ _ _ _ hv') hz
+        have beside := (RowComparison.compare facts lx ry).2.2 (by simp [overlapsLoc, tested r hr])
+        simp only [beside.1 a ha' z hd, Bool.not_false]
+      cases v' with
+      | owned | ref => exact apart
+      | range base es =>
+        have safe : es.all (fun z => !machineRel.properPrefix a z) = true := by
+          obtain ⟨r, hr, y, hy, ry⟩ := hv'.baseOperand h good shared (formed _ _ _ _ hv')
+          have eq : Sel.elems base es = y := Option.some.inj hy
+          subst y
+          obtain ⟨_, _, left⟩ := hv.param
+          obtain ⟨_, _, right⟩ := hv'.param
+          have dl := RowComparison.argumentSuffix (c := c) good
+            ((h.origin hv.actual left hv.selection).ready good).1 hl
+          have dr := RowComparison.argumentSuffix (c := c) good
+            ((h.origin hv'.actual right hv'.selection).ready good).1 hr
+          apply List.all_eq_true.mpr
+          intro z hz
+          have miss := RowComparison.projected facts roots ground lx ry
+            (RowComparison.extendSuffix dl _) dr (tested r hr) a ha' z hz
+          simp only [miss, Bool.not_false]
+        unfold rowApartFrom
+        cases heq : e'.path.steps with
+        | nil => exact apart
+        | cons => exact safe
     · cases b.params.findIdx? (·.1 == e.path.param) <;>
         cases b.params.findIdx? (·.1 == e'.path.param) <;> simp [hb.temporary]
   · simp [hw]
@@ -6884,14 +6911,17 @@ end
 left by the row. In both cases compare against the same entry answers. -/
 private theorem RowContext.comparisonAt (d : RowContext C P Ty) {pre : List (Ev Ty)}
     {u : Store} {prior : List RowEvent} (cut : d.boundary pre u prior) :
-    RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store u d.f.act := by
+    RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store u d.f.act ∧
+      ∀ name, rootSel u d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
   have refs := rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1
   have windows := (rowPrefixWindows C P Ty d).2
   have facts (now : Store)
       (roots : ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
       (held : heldWellFormed now d.f.act = true)
       (compared : RowComparisons d.context (d.R.val d.m d.f) d.m.store now d.f.act) :
-      RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store now d.f.act := by
+      RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store now d.f.act ∧
+        ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
+    refine ⟨?_, roots⟩
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact ⟨law, held, d.reached.2.1 _ _ _ _ _ _ d.running d.point, fun _ _ _ _ ha hx hy =>
       RowComparison.compared compared ha (hx.comparedAt roots) (hy.comparedAt roots)⟩
@@ -6919,7 +6949,8 @@ private theorem RowContext.sharedBeforeLast (d : RowContext C P Ty)
       Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs) ∧
       targetsShared d.R.tc (d.R.val d.m d.f) u (d.R.rootTy d.st.frames u) d.b d.f.act G
         (stateBeforeLast d.context d.input d.node.evs) = true ∧
-      RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store u d.f.act := by
+      RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store u d.f.act ∧
+      ∀ name, rootSel u d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
   obtain ⟨G, hg⟩ := d.shares
   have hp : d.node.evs.dropLast <+: d.node.evs := ⟨[e], (split_last last).symm⟩
   obtain ⟨u, prior, cut⟩ := d.toRowRun.boundary_exists _ hp
@@ -7407,7 +7438,7 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
   obtain ⟨_, out, _⟩ := u.step.1.edgeStates hb hn ha u.last edge
   let row := u.step.callContext u.pending u.mode u.frames u.result u.point hb hn ha out
     u.last (fa := u.fa) (ws := u.written) rfl
-  obtain ⟨G, now, prior, _, cut, good, shared, facts⟩ := row.sharedBeforeLast boundaries u.last
+  obtain ⟨G, now, prior, _, cut, good, shared, facts, _⟩ := row.sharedBeforeLast boundaries u.last
   have ready := updateReady (accepted_last_event u.step.1.1.1 u.lookup u.last)
   rw [ctx] at ready
   obtain ⟨_, _, old, _, _, _, _, _, _, valid⟩ := u.oldValue
@@ -8157,7 +8188,7 @@ private theorem RowContext.updateClear (d : RowContext C P Ty) (boundaries : Row
   | false =>
     rw [out] at hz
     obtain ⟨live, passed⟩ := survivesUpdate ok hz hv
-    obtain ⟨G, s, prior, _, cut, good, shared, facts⟩ := d.sharedBeforeLast boundaries last
+    obtain ⟨G, s, prior, _, cut, good, shared, facts, _⟩ := d.sharedBeforeLast boundaries last
     obtain ⟨l, hl, left, mem, chosen⟩ := CallAccess.selectedTarget (d := d)
       (split_last last) cut good shared (updateReady ok) pending selected matched
     obtain ⟨r, hr, right, held, other⟩ := RowComparison.holder good shared live hv
