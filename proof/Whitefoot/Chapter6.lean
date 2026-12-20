@@ -901,10 +901,20 @@ def argumentReports (sc : NameScope) (inv : Inventory) (typed : List Staged) : L
   (coarse.filter fun (stage, r) => !(stage == .resolution && r.rule == "CONST-1" &&
     names.any fun (_, precise) => precise.payload == r.payload)) ++ names
 
-/-- Every rejection chapter 6's judgments give in a module's records, other
-than the inventory stage's, each with its stage. -/
-def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
-  let inv := Inventory.ofProgram pr l3 p
+/-- The components of the resolution and semantic stages, before filtering.
+Their boundaries let a transport proof account for each report once. -/
+structure ModuleChecks where
+  perDecl : List Staged
+  bindings : List Staged
+  layout : List Staged
+  constants : List Staged
+  recursion : List Staged
+
+def ModuleChecks.staged (c : ModuleChecks) : List Staged :=
+  c.perDecl ++ c.bindings ++ c.layout ++ c.constants ++ c.recursion
+
+def moduleChecks (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
+    (inv : Inventory) : ModuleChecks :=
   let ds := moduleDecls p m
   let scopes := ds.map fun (f, d) => (NameScope.of pr l3 p m f d, d)
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
@@ -934,7 +944,11 @@ def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId)
       [(st, { rule, site, payload := [at_, reprStr payload], repair := repair.map reprStr })]
     | _ => []
   let fn6 := L3.WrittenGraph.faults (L3.WrittenGraph.build pr l3 p [m]) m
-  perDecl ++ bindingCycles scopes ++ cycles ++ const2 ++ fn6
+  ⟨perDecl, bindingCycles scopes, cycles, const2, fn6⟩
+
+/-- The original program's staged reports, with its own inventory. -/
+def moduleStaged (pr : Modules.Params) (l3 : L3Params) (p : Program) (m : ModId) : List Staged :=
+  (moduleChecks pr l3 p m (Inventory.ofProgram pr l3 p)).staged
 
 /-- A declaration without the view fields typing fills (`typedDecl`). -/
 def Modules.DeclView.untyped (d : DeclView) : DeclView := { d with calls := [], types := [], written := [] }

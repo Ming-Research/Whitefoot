@@ -419,12 +419,12 @@ private theorem reductionWrite (cl : Cell) (st : Strand P) :
 
 /-- Even if no child contributes, the launch specifies the target of
 the possible write. This also protects the old value an operation reads. -/
-private theorem pending {m start n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+theorem pendingFromBirth {m start n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
     (facts : MemberFacts c env J V den T m) (path : OnPath c env m)
     (hist : MemberHistory c env start m y k st) (b : MemberSite P) (ids : List StrandId)
     (wait : MemberWaiting c env m y k st b ids n) (through : Reaches c env start b.before)
     (targets : b.Targets V den T) (cl : Cell) (mem : cl ∈ b.cells) :
-    OutsideFootprint c env b.start m y (b.starter.reached cl.cell) := by
+    OutsideFootprint c env start m y (b.starter.reached cl.cell) := by
   obtain ⟨_, paused⟩ := wait.paused
   obtain ⟨before, present, _, _, ⟨fs, frames⟩, _, _, step, after⟩ := wait.launch
   have tail := Reaches.step _ _ _ (.strand _) step after
@@ -455,9 +455,7 @@ private theorem pending {m start n : Machine P} {y : StrandId} {k : MemberKey} {
       fun z key hz taken pre => covered z key hz taken (ov_prefix_trans pre above),
       .inl ⟨cl.cell, by change b.starter.reached _ = _; unfold Strand.reached; rw [same]⟩,
       localAt, ord, held⟩
-  intro u v src pre move post outside
-  exact protect facts path hist sel u v src (appendPath (through.tail (s := .strand _) step) pre)
-    move post outside
+  exact protect facts path hist sel
 
 end Kernel.Ordinary
 
@@ -467,7 +465,10 @@ open Ordinary in
 theorem memberOrdinaryPlaces : MemberOrdinaryPlaces := by
   intro C P Q _ c env J V den T m facts y k st start hist
   have path := onPath facts (advances facts hist.running)
-  exact ⟨fun _ pos src => ordinary facts path hist pos src,
-    fun b ids _ wait => pending facts path hist b ids wait⟩
+  refine ⟨fun _ pos src => ordinary facts path hist pos src, ?_⟩
+  intro b ids n wait through targets cl mem u v src pre move post outside
+  have step := wait.launch.2.2.2.2.2.2.2.1
+  exact pendingFromBirth facts path hist b ids wait through targets cl mem
+    u v src (appendPath (through.tail (s := .strand _) step) pre) move post outside
 
 end Kernel
