@@ -127,25 +127,28 @@ theorem type_count (sc : NameScope)
       | true => simp only [eq_of_beq fn]; rfl
       | false => simp only [generic_kind (valid g hg) group c fn]; rfl
 
-/-- Only the generic list contributes type parameters to localDecls. -/
-theorem local_binder {d : DeclView} {x : LocalName}
+/-- Only the generic list contributes type parameters to localDecls.
+Both an ordinary binder and a group binder enter MOD-4's type domain. -/
+theorem local_binder_facts {d : DeclView} {x : LocalName}
     (valid : ∀ g ∈ d.header.generics, SourceRecord.genericParam g = true)
     (mem : x ∈ d.localDecls) (sort : x.sort = .typeParam) :
-    x.name ∈ typeBinders d.header.generics := by
+    x.domain = some .typeName ∧ x.name ∈ typeBinders d.header.generics := by
   obtain ⟨name, dom, k, pos, fld, site⟩ := x
   change k = .typeParam at sort
   subst k
   simp only [DeclView.localDecls, List.mem_append] at mem
   rcases mem with (((((gens | sigs) | ps) | rs) | defs) | body)
   · obtain ⟨g, hg, h⟩ := List.mem_flatMap.mp gens
-    refine List.mem_flatMap.mpr ⟨g, hg, ?_⟩
-    dsimp only
+    suffices dom = some .typeName ∧ name ∈ typeBinders [g] by
+      refine ⟨this.1, List.mem_flatMap.mpr ⟨g, hg, ?_⟩⟩
+      simpa only [typeBinders, List.flatMap_cons, List.flatMap_nil, List.append_nil] using this.2
+    simp only [typeBinders, List.flatMap_cons, List.flatMap_nil, List.append_nil]
     cases group : g.kind == "interface" with
     | true =>
       simp only [group, ↓reduceIte] at h
       obtain ⟨b, hb, e⟩ := List.mem_map.mp h
       cases ty : Modules.isTypeId b <;> simp [Modules.groupBinder, ty] at e
-      simp [← e.1, hb, ty]
+      simp [← e.1, ← e.2.1, hb, ty]
     | false =>
       cases c : g.kind == "const" with
       | true => simp [group, c] at h
@@ -154,7 +157,7 @@ theorem local_binder {d : DeclView} {x : LocalName}
         | true => simp [group, c, fn] at h
         | false =>
           simp [group, c, fn] at h
-          simp [generic_kind (valid g hg) group c fn, h.1]
+          simp [generic_kind (valid g hg) group c fn, h.1, h.2.1]
   · obtain ⟨⟨_, g⟩, _, h⟩ := List.mem_flatMap.mp sigs
     dsimp only at h
     cases sig : g.fnSig <;> simp [sig] at h
@@ -170,6 +173,12 @@ theorem local_binder {d : DeclView} {x : LocalName}
     case matchS =>
       obtain ⟨arm, _, h⟩ := h
       cases eq : arm.head <;> simp [eq] at h
+
+theorem local_binder {d : DeclView} {x : LocalName}
+    (valid : ∀ g ∈ d.header.generics, SourceRecord.genericParam g = true)
+    (mem : x ∈ d.localDecls) (sort : x.sort = .typeParam) :
+    x.name ∈ typeBinders d.header.generics :=
+  (local_binder_facts valid mem sort).2
 
 private theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDecl}
     (locals : sc.locals = localsOf sc.d)

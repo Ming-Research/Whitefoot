@@ -2,6 +2,8 @@ import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.ModuleResolution
+import Whitefoot.TypeProof.ModuleFields
+import Whitefoot.TypeProof.ConstSources
 
 /-! # Complete expansion of const applications (L3, piece 14.4.2, #1383)
 
@@ -232,16 +234,23 @@ theorem own_items {tok : WTok} {r : TyW} (h : SourceRecord.arguments 1 (tok :: r
 
 /-! ## Heads inside an expansion -/
 
+/-- The two tokens that can head a const application inside an expanded
+list. A nested group forwards to the enclosing application. A qualified
+function argument stores its qualifier count separately. -/
+inductive ApplicationToken (sc : NameScope) (pt : Point) (s : Site) (k : Nat) : WTok → Prop where
+  | typeName (q) : (∀ r i, groupTarget sc pt s q ≠ some (.iface r i)) →
+      ApplicationToken sc pt s k (.name q k)
+  | callable (q) : ApplicationToken sc pt s k (.fnArg q k)
+
 /-- An item `itemName` reads is one token, so no head in it takes items. -/
-theorem itemName_arity {w : TyW} {x : String} (h : itemName w = some x) :
-    ∀ q k, WTok.name q k ∈ w → k = 0 := by
+theorem itemName_arity {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {x : String}
+    {k : Nat} {tok : WTok} (h : itemName w = some x)
+    (hit : ApplicationToken sc pt s (k + 1) tok) (mem : tok ∈ w) : False := by
   unfold itemName at h
   split at h <;> try contradiction
-  · intro q k mem
-    simp only [List.mem_singleton, WTok.name.injEq] at mem
-    exact mem.2
-  · intro q k mem
-    simp at mem
+  all_goals
+    obtain rfl := List.mem_singleton.mp mem
+    cases hit
 
 theorem introductionOf_names {sc : NameScope} {r : Modules.DeclRef} {items : List TyW}
     {p : Nat × Modules.Generic} (h : introductionOf sc r items = some p) :
@@ -277,14 +286,29 @@ theorem formal_qualifier {sc : NameScope} {q : Modules.Path} {pt : Point} {site 
         simp only [fnArgIntroduction, nonempty, Bool.false_eq_true, ↓reduceIte] at hi
         exact introductionOf_names hi w hw
 
-/-- The heads whose own derivation holds no derivation of their items:
-a type-name head closed by `Expands.atom`, and an interface application. -/
-def HeadItems (sc : NameScope) (pt : Point) (s : Site) : Prop :=
-  ∀ q k rest items, takeItems (rest.length + 1) k rest = some (items, []) →
-    ((∃ t a, elabTy sc pt s (.name q k :: rest) = .ok t ∧ (∀ d ts cs, t ≠ .named d ts cs) ∧
-        typePart a = some t) ∨
-      ∃ r d, groupTarget sc pt s q = some (.iface r d)) →
-    ∃ ys, Expands sc pt s items ys
+/-- Only ask for the children of an atom in the selected token stream.
+The prefix and suffix put that atom back at its original root and offset. -/
+def HeadItems (sc : NameScope) (pt : Point) (s : Site) (ts : TyW) : Prop :=
+  ∀ pre q k rest post items, ts = pre ++ (WTok.name q k :: rest) ++ post →
+    groupTarget sc pt s q = none → takeItems (rest.length + 1) k rest = some (items, []) →
+    (∃ t a, elabTy sc pt s (.name q k :: rest) = .ok t ∧ (∀ d ts cs, t ≠ .named d ts cs) ∧
+        typePart a = some t) → ∃ ys, Expands sc pt s items ys
+
+section
+variable {sc : NameScope} {pt : Point} {s : Site} {xs ys : TyW}
+
+theorem HeadItems.left (h : HeadItems sc pt s (xs ++ ys)) : HeadItems sc pt s xs := by
+  intro pre q k rest post items eq
+  exact h pre q k rest (post ++ ys) items (by rw [eq, List.append_assoc (pre ++ _)])
+
+theorem HeadItems.right (h : HeadItems sc pt s (xs ++ ys)) : HeadItems sc pt s ys := by
+  intro pre q k rest post items eq
+  exact h (xs ++ pre) q k rest post items (by rw [eq]; simp only [List.append_assoc])
+
+theorem HeadItems.tail {t : WTok} (h : HeadItems sc pt s (t :: xs)) : HeadItems sc pt s xs :=
+  HeadItems.right (xs := [t]) h
+
+end
 
 /-- The `k` items after a head, read from its tail, and their expansion. -/
 def ItemsAt (sc : NameScope) (pt : Point) (s : Site) (k : Nat) (rest : TyW) : Prop :=
@@ -293,13 +317,14 @@ def ItemsAt (sc : NameScope) (pt : Point) (s : Site) (k : Nat) (rest : TyW) : Pr
 theorem zero_items (sc : NameScope) (pt : Point) (s : Site) (rest : TyW) : ItemsAt sc pt s 0 rest :=
   ⟨[], rest, [], takeItems_zero _ _, .nil _ _ _⟩
 
-/-- Every type-name head inside complete expanded items has an expansion
-of its own items. The derivation holds it, except at the heads
-`HeadItems` covers, whose expansion is then searched in turn. -/
+/-- Descend through the expanded list, keeping the tokens after a
+selected item for the caller's read. At an atom, descend through the
+children supplied by `HeadItems` on the strictly shorter stream. -/
 theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW}
-    {xs : List Argument}, Expands sc pt s ws xs → HeadItems sc pt s →
+    {xs : List Argument}, Expands sc pt s ws xs → HeadItems sc pt s ws.flatten →
     (∀ w ∈ ws, SourceRecord.arguments 1 w = true) → ws.flatten.length < N →
-    ∀ pre q k rest, ws.flatten = pre ++ WTok.name q k :: rest → ItemsAt sc pt s k rest := by
+    ∀ pre tok k rest, ws.flatten = pre ++ tok :: rest →
+      ApplicationToken sc pt s k tok → ItemsAt sc pt s k rest := by
   intro N
   induction N with
   | zero => intro _ _ _ _ _ _ _ _ short; exact absurd short (Nat.not_lt_zero _)
@@ -307,21 +332,21 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
     intro sc pt s ws xs e
     induction e with
     | nil =>
-      intro _ _ _ pre q k rest h
+      intro _ _ _ pre tok k rest h
       simp only [List.flatten_nil] at h
       cases pre <;> simp at h
     | append sc pt s x xs ys zs first more ihx ihxs =>
-      intro heads complete short pre q k rest h
+      intro heads complete short pre tok k rest h hit
       have cxs : ∀ w ∈ xs, SourceRecord.arguments 1 w = true :=
         fun w hw => complete w (List.mem_cons_of_mem _ hw)
-      rw [List.flatten_cons] at h short
+      rw [List.flatten_cons] at heads h short
       rw [List.length_append] at short
       rcases List.append_eq_append_iff.mp h with ⟨a', _, hxs⟩ | ⟨c', hx, hrest⟩
-      · exact ihxs heads cxs (by omega) a' q k rest hxs
+      · exact ihxs heads.right cxs (by omega) a' tok k rest hxs hit
       · cases c' with
         | nil =>
           simp only [List.nil_append] at hrest
-          exact ihxs heads cxs (by omega) [] q k rest (by rw [← hrest]; rfl)
+          exact ihxs heads.right cxs (by omega) [] tok k rest (by rw [← hrest]; rfl) hit
         | cons c0 c'' =>
           simp only [List.cons_append, List.cons.injEq] at hrest
           obtain ⟨rfl, rfl⟩ := hrest
@@ -329,36 +354,43 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
             intro w hw
             rw [List.mem_singleton.mp hw]
             exact complete x (List.mem_cons_self ..)
-          obtain ⟨items, tail, ws', take, exp⟩ := ihx heads cx
-            (by simp only [List.flatten_cons, List.flatten_nil, List.append_nil]; omega) pre q k c''
-            (by simp only [List.flatten_cons, List.flatten_nil, List.append_nil]; exact hx)
+          have one : [x].flatten = x := by simp
+          obtain ⟨items, tail, ws', take, exp⟩ := ihx (by rw [one]; exact heads.left) cx
+            (by rw [one]; omega) pre _ k c'' (one.trans hx) hit
           refine ⟨items, tail ++ xs.flatten, ws', ?_, exp⟩
           exact takeItems_mono (takeItems_append take _) (by rw [List.length_append]; omega)
     | const sc pt s c a _ =>
-      intro _ _ _ pre q k rest h
+      intro _ _ _ pre tok k rest h hit
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
-      cases pre <;> simp at h
-    | atom sc pt s w t a _ read ne part =>
-      intro heads complete short pre q k rest h
-      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h short
+      cases pre with
+      | nil => cases h; cases hit
+      | cons => simp at h
+    | atom sc pt s w t a ordinary read ne part =>
+      intro heads complete short pre tok k rest h hit
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at heads h short
       have cw := complete w (List.mem_singleton_self _)
       cases pre with
       | nil =>
         simp only [List.nil_append] at h
         subst h
-        obtain ⟨its, take, _⟩ := own_items cw
-        obtain ⟨ys, exp⟩ := heads q k rest its take (.inl ⟨t, a, read, ne, part⟩)
-        exact ⟨its, [], ys, take, exp⟩
+        cases hit with
+        | typeName q _ =>
+          obtain ⟨its, take, _⟩ := own_items cw
+          obtain ⟨ys, exp⟩ := heads [] q k rest [] its (by simp) (ordinary _ _ _ rfl)
+            take ⟨t, a, read, ne, part⟩
+          exact ⟨its, [], ys, take, exp⟩
+        | callable => exact absurd read (elabTy_fnArg_ne_ok _ _ _ _ _ _ _ _)
       | cons p0 pre' =>
         simp only [List.cons_append] at h
         subst h
         obtain ⟨its, take, each⟩ := own_items cw
         cases p0 with
         | name q0 k0 =>
-          obtain ⟨ys, exp⟩ := heads q0 k0 _ its take (.inl ⟨t, a, read, ne, part⟩)
+          obtain ⟨ys, exp⟩ := heads [] q0 k0 _ [] its (by simp) (ordinary _ _ _ rfl)
+            take ⟨t, a, read, ne, part⟩
           have flat := Selection.partition_items take
           rw [List.append_nil] at flat
-          refine outer exp heads each ?_ pre' q k rest flat
+          refine outer exp (by rw [flat]; exact heads.tail) each ?_ pre' tok k rest flat hit
           rw [flat]
           simp only [List.length_cons] at short
           omega
@@ -367,8 +399,8 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
         | prim kw => simp [itemWidth, takeItems_zero] at take
         | const c => simp [itemWidth, takeItems_zero] at take
     | nominal sc pt s q0 n0 rest0 items0 d ts cs args _ take0 _ e0 ih0 =>
-      intro heads complete short pre q k rest h
-      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h short
+      intro heads complete short pre tok k rest h hit
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at heads h short
       have cw := complete _ (List.mem_singleton_self _)
       obtain ⟨its, take, each⟩ := own_items cw
       have take' : takeItems (rest0.length + 1) n0 rest0 = some (its, []) := take
@@ -378,38 +410,41 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
       rw [List.append_nil] at flat
       cases pre with
       | nil =>
-        simp only [List.nil_append, List.cons.injEq, WTok.name.injEq] at h
-        obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+        cases h
+        cases hit
         exact ⟨its, [], args, take0, e0⟩
       | cons p0 pre' =>
         simp only [List.cons_append, List.cons.injEq] at h
         obtain ⟨_, hr⟩ := h
-        refine ih0 heads each ?_ pre' q k rest (flat.trans hr)
+        refine ih0 (by rw [flat]; exact heads.tail) each ?_ pre' tok k rest (flat.trans hr) hit
         rw [flat]
         simp only [List.length_cons] at short
         omega
     | formal sc pt s q0 a0 rest0 qualifier j take0 found =>
-      intro _ _ _ pre q k rest h
+      intro _ _ _ pre tok k rest h hit
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
       cases k with
       | zero => exact zero_items _ _ _ _
       | succ k =>
         cases pre with
-        | nil => simp at h
+        | nil => cases h; cases hit
         | cons p0 pre' =>
           simp only [List.cons_append, List.cons.injEq] at h
           obtain ⟨_, hr⟩ := h
           have flat := Selection.partition_items take0
           rw [List.append_nil] at flat
-          have mem : WTok.name q (k + 1) ∈ qualifier.flatten := by rw [flat, hr]; simp
+          have mem : tok ∈ qualifier.flatten := by rw [flat, hr]; simp
           obtain ⟨w, hw, hmem⟩ := List.mem_flatten.mp mem
           obtain ⟨x, hx⟩ := formal_qualifier found w hw
-          exact absurd (itemName_arity hx q (k + 1) hmem) (Nat.succ_ne_zero k)
+          exact (itemName_arity hx hit hmem).elim
     | function sc pt s q0 n0 rest0 items0 target r args _ _ _ take0 e0 ih0 =>
-      intro heads complete short pre q k rest h
-      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h short
+      intro heads complete short pre tok k rest h hit
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at heads h short
       cases pre with
-      | nil => simp at h
+      | nil =>
+        cases h
+        cases hit
+        exact ⟨items0, [], args, take0, e0⟩
       | cons p0 pre' =>
         simp only [List.cons_append, List.cons.injEq] at h
         obtain ⟨rfl, hr⟩ := h
@@ -421,29 +456,27 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
         subst same
         have flat := Selection.partition_items take0
         rw [List.append_nil] at flat
-        refine ih0 heads each ?_ pre' q k rest (flat.trans hr)
+        refine ih0 (by rw [flat]; exact heads.tail) each ?_ pre' tok k rest (flat.trans hr) hit
         rw [flat]
         simp only [List.length_cons] at short
         omega
-    | boundMember =>
-      intro _ _ _ pre q k rest h
-      simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
-      cases pre <;> simp at h
-    | binding =>
-      intro _ _ _ pre q k rest h
+    | boundMember | binding =>
+      intro _ _ _ pre tok k rest h hit
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
       cases k with
       | zero => exact zero_items _ _ _ _
-      | succ k => cases pre <;> simp at h
+      | succ k =>
+        cases pre with
+        | nil => cases h; cases hit
+        | cons => simp at h
     | group sc pt s q0 n0 rest0 items0 r d gi g grp take0 found =>
-      intro heads _ _ pre q k rest h
+      intro _ _ _ pre tok k rest h hit
       simp only [List.flatten_cons, List.flatten_nil, List.append_nil] at h
       cases pre with
       | nil =>
-        simp only [List.nil_append, List.cons.injEq, WTok.name.injEq] at h
-        obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
-        obtain ⟨ys, exp⟩ := heads _ _ _ items0 take0 (.inr ⟨r, d, grp⟩)
-        exact ⟨items0, [], ys, take0, exp⟩
+        cases h
+        cases hit with
+        | typeName _ free => exact (free _ _ grp).elim
       | cons p0 pre' =>
         cases k with
         | zero => exact zero_items _ _ _ _
@@ -452,10 +485,10 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
           obtain ⟨_, hr⟩ := h
           have flat := Selection.partition_items take0
           rw [List.append_nil] at flat
-          have mem : WTok.name q (k + 1) ∈ items0.flatten := by rw [flat, hr]; simp
+          have mem : tok ∈ items0.flatten := by rw [flat, hr]; simp
           obtain ⟨w, hw, hmem⟩ := List.mem_flatten.mp mem
           obtain ⟨x, hx⟩ := introductionOf_names found w hw
-          exact absurd (itemName_arity hx q (k + 1) hmem) (Nat.succ_ne_zero k)
+          exact (itemName_arity hx hit hmem).elim
 
 /-! ## Interface heads outside a binding's root
 
@@ -534,65 +567,262 @@ theorem elabTy_miss {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Pat
     simp only [elabArgs, elabItems, Bool.false_eq_true, ↓reduceIte, h] <;> rfl
   simp only [elabTy, e]
 
-/-- A qualified path names one declaration in the type-name domain. When
-a group's lookup finds it, its class is an interface or a binding, which
-no type name admits [TYPE-5]. -/
-theorem qualified_group_miss {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path}
-    {g : GroupTarget} (single : q.single? = none) (grp : groupTarget sc pt s q = some g) :
-    ∃ miss, lookup sc (typeNameUse q pt s) = .error miss := by
-  unfold groupTarget at grp
-  split at grp
-  · rename_i r d c hget
-    have kind : d.kind = .interface ∨ d.kind = .binding := by
-      split at grp
-      · rename_i isB
-        exact .inr (by cases e : d.kind <;> rw [e] at isB <;> first | rfl | cases isB)
-      · split at grp
-        · rename_i isI
-          exact .inl (by cases e : d.kind <;> rw [e] at isI <;> first | rfl | cases isI)
-        · cases grp
-    simp only [lookup, single, groupUse, typeNameUse, NameDomain.moduleDomains, List.filterMap_cons,
-      List.filterMap_nil] at hget ⊢
-    cases hr : Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName q with
-    | none => simp [hr] at hget
-    | some t =>
-      simp only [hr, List.flatMap_cons, List.flatMap_nil, List.append_nil] at hget ⊢
-      split at hget
-      · rename_i x listed
-        cases hget
-        have mem := (congrArg (Found.target (.decl r d) c ∈ ·) listed).mpr (List.mem_singleton_self _)
-        obtain ⟨_, _, e⟩ := List.mem_map.mp mem
-        cases e
-        have empty : (targetClasses sc.pr sc.l3 (.decl r d)).filter
-            [DeclClass.genericType, .nominalType].contains = [] := by
-          rcases kind with k | k <;> simp only [targetClasses, kindClasses, k] <;> decide
-        rw [empty]
-        exact ⟨_, rfl⟩
-      · cases hget
-  · cases grp
+section RootNames
 
-/-- TYPE-5 refuses a qualified interface or binding at the head of a type
-root. The module checks leave the path accessible, so its miss is reported. -/
-theorem qualified_head_reported {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {f : FileId}
-    {d : DeclView} (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
-    (hd : SourceRecord.shape d = true) (hp : SourceRecord.paths f (p.view f) d = true)
-    {root : Nat} {pt : Point} {q : Modules.Path} {k : Nat} {rest : TyW} {site : Site}
-    (hw : d.constRoots[root]? = some (pt, .name q k :: rest, site)) (typeRoot : d.isTypeRoot root = true)
-    (single : q.single? = none) {g : GroupTarget}
-    (grp : groupTarget (NameScope.of pr l3 p m f d) pt site q = some g) :
-    ∃ r, elabTy (NameScope.of pr l3 p m f d) pt site (.name q k :: rest) = .error (some r) := by
-  obtain ⟨miss, get⟩ := qualified_group_miss single grp
-  have access := Resolution.root_type_names checks hf hd hp hw (j := 0) rfl (.inr typeRoot)
-  rw [get] at access
-  obtain ⟨r, hr⟩ := type_miss_reported (q := q) (pt := pt) (s := site) (miss := miss)
-    (fun e => access (congrArg Except.error e))
-  exact ⟨r, (elabTy_miss get).trans (by rw [hr])⟩
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {f : FileId}
+  {d : DeclView} {pt : Point} {s : Site} {q : Modules.Path} {x : Modules.LocalName}
+
+private theorem record_of_decl (hd : (f, d) ∈ moduleDecls p m) :
+    f ∈ p.recordsOf m ∧ d ∈ (p.view f).decls := by
+  obtain ⟨_, hf, row⟩ := List.mem_flatMap.mp hd
+  obtain ⟨_, ha, eq⟩ := List.mem_map.mp row
+  cases eq
+  exact ⟨hf, ha⟩
+
+/-- MOD-4 compares an alias with the locals of its own record, including
+the type binders an interface introduction adds. -/
+private theorem alias_shadow (aliases : Modules.mod4 pr p m = [])
+    (hd : (f, d) ∈ moduleDecls p m) (hx : x ∈ d.localDecls)
+    (sort : x.sort = .typeParam) (domain : x.domain = some .typeName)
+    {a : Modules.AliasView} (ha : a ∈ (p.view f).aliases) (name : a.name = x.name)
+    {t : Modules.Target} (target : Modules.aliasTarget p m f a = .target t)
+    (dom : t.domains.contains .typeName = true) : False := by
+  obtain ⟨hf, hdv⟩ := record_of_decl hd
+  rw [← PartTypes.indexed_snd (p.view f).aliases] at ha
+  obtain ⟨⟨i, a'⟩, hi, eq⟩ := List.mem_map.mp ha
+  dsimp only at eq
+  subst a
+  unfold Modules.mod4 at aliases
+  have row := List.flatMap_eq_nil_iff.mp aliases f hf
+  have one := List.filterMap_eq_nil_iff.mp row (i, a') hi
+  simp only [target] at one
+  have coll := Option.map_eq_none_iff.mp one
+  have hloc : (x.name, Modules.Domain.typeName) ∈ (p.view f).locals := by
+    unfold Modules.RecordView.locals
+    refine List.mem_flatMap.mpr ⟨d, hdv, List.mem_filterMap.mpr ⟨x, hx, ?_⟩⟩
+    rw [domain, sort]
+    rfl
+  have any : ((p.view f).locals.any fun (n, k) => n == a'.name && t.domains.contains k) = true :=
+    List.any_eq_true.mpr ⟨_, hloc, by simp [name, dom]⟩
+  unfold Modules.aliasCollision at coll
+  simp only [any, ↓reduceIte] at coll
+  split at coll
+  · cases coll
+  split at coll
+  · cases coll
+  split at coll <;> cases coll
+
+/-- TYPE-6 condition 5 is reached for every accepted type parameter. -/
+private theorem no_shadow {stmts : List Modules.StmtW} {inv : List DeclView}
+    {all : List LocalDecl} {k : Nat} {l : LocalDecl}
+    (h : localCondition pr l3 stmts inv all k l = none) (sort : l.sort = .typeParam) :
+    shadowed stmts (all.eraseIdx k) inv false l = [] := by
+  unfold localCondition at h
+  dsimp only at h
+  rw [sort] at h
+  simp only [show (DeclSort.typeParam == DeclSort.result) = false from rfl,
+    Bool.false_eq_true, ↓reduceIte] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  assumption
+
+/-- The inventory holds the visible group. The local check reads the
+declaration record itself, even for the definition of a declared function. -/
+private theorem decl_shadow (inventory : type6Inventory pr l3 p m = [])
+    (hd : (f, d) ∈ moduleDecls p m) (hx : x ∈ d.localDecls) (sort : x.sort = .typeParam)
+    {a : DeclView} (hv : a ∈ Modules.visibleDecls p m f) (name : a.name = x.name)
+    {c : DeclClass} (hc : c ∈ kindClasses a.kind) (group : c ∈ [DeclClass.interface, .binding]) :
+    False := by
+  have inv : a ∈ (Modules.inventory p m).map (·.2) := by
+    unfold Modules.visibleDecls at hv
+    split at hv
+    · rename_i hint
+      refine List.mem_map.mpr ⟨(f, a), ?_, rfl⟩
+      unfold Modules.inventory
+      refine List.mem_filter.mpr ⟨List.mem_flatMap.mpr
+        ⟨f, (record_of_decl hd).1, List.mem_map.mpr ⟨a, hv, rfl⟩⟩, ?_⟩
+      simp only [Bool.and_eq_true] at hint
+      simp [hint.1]
+    · exact hv
+  have faults : recordLocalFaults pr l3 ((Modules.inventory p m).map (·.2)) d = [] := by
+    unfold type6Inventory at inventory
+    dsimp only at inventory
+    exact List.flatMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp inventory).2 (f, d) hd
+  have hl : x.decl ∈ localsOf d := List.mem_map.mpr ⟨x, hx, rfl⟩
+  rw [← PartTypes.indexed_snd (localsOf d)] at hl
+  obtain ⟨⟨k, l⟩, hk, eq⟩ := List.mem_map.mp hl
+  dsimp only at eq
+  subst l
+  unfold recordLocalFaults at faults
+  dsimp only at faults
+  have clean := List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp faults).2 (k, x.decl) hk
+  dsimp only at clean
+  have lsort : x.decl.sort = .typeParam := by
+    cases hp : x.pos <;> simp [Modules.LocalName.decl, hp, sort, localSort]
+  have lname : x.decl.name = x.name := by cases hp : x.pos <;> simp [Modules.LocalName.decl, hp]
+  have lcls : x.decl.cls = .genericType := by
+    cases hp : x.pos <;> simp [Modules.LocalName.decl, hp, sort, localClass]
+  have live := no_shadow clean lsort
+  have bad : (c, a.name) ∈ shadowed d.stmts ((localsOf d).eraseIdx k)
+      ((Modules.inventory p m).map (·.2)) false x.decl := by
+    unfold shadowed
+    refine List.mem_append_right _ (List.mem_flatMap.mpr
+      ⟨a, List.mem_filter.mpr ⟨inv, by simp [name, lname]⟩, ?_⟩)
+    refine List.mem_map.mpr ⟨c, List.mem_filter.mpr ⟨hc, ?_⟩, rfl⟩
+    rw [lcls]
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at group
+    rcases group with rfl | rfl <;> rfl
+  rw [live] at bad
+  cases bad
+
+/-- The two roles cannot both succeed. A nonlocal type and a group would
+have to come from one target. A local type parameter would shadow the
+group's alias (MOD-4) or its module declaration (TYPE-6). -/
+theorem type_not_group (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
+    (hd : (f, d) ∈ moduleDecls p m) {v : Found}
+    (get : lookup (NameScope.of pr l3 p m f d) (typeNameUse q pt s) = .ok v) :
+    groupTarget (NameScope.of pr l3 p m f d) pt s q = none := by
+  cases v with
+  | target => exact PartTypes.ordinary_target get
+  | «local» l =>
+    obtain ⟨mem, allowed, spelling⟩ := Resolution.local_class get rfl
+    change l ∈ localsOf d at mem
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp mem
+    have sort : y.sort = .typeParam := by
+      have c : localClass y.sort ∈ [DeclClass.genericType, .nominalType] := by
+        cases hp : y.pos <;> simpa [Modules.LocalName.decl, hp, typeNameUse] using allowed
+      cases h : y.sort <;> simp [h, localClass] at c <;> rfl
+    have single : q.single? = some y.name := by
+      cases hp : y.pos <;> simpa [Modules.LocalName.decl, hp, typeNameUse] using spelling
+    unfold groupTarget
+    split
+    · rename_i r a c found
+      obtain ⟨res, hc, adm⟩ := PartTypes.target_source rfl found
+      have resolved : Modules.resolveName pr p m f .typeName y.name = some (.decl r a) := by
+        simpa [PartTypes.resolved, groupUse, single, NameScope.of] using res
+      exfalso
+      unfold Modules.resolveName at resolved
+      split at resolved
+      · rename_i al hfind
+        split at resolved
+        · rename_i t ht
+          split at resolved
+          · rename_i hdom
+            cases resolved
+            have valid := src.genericParams (sc := NameScope.of pr l3 p m f d) hd
+            have domain := (ModuleFields.local_binder_facts valid hy sort).1
+            exact alias_shadow checks.aliases hd hy sort domain (List.mem_of_find?_eq_some hfind)
+              (by simpa using List.find?_some hfind) ht hdom
+          · cases resolved
+        · cases resolved
+      · split at resolved
+        · rename_i a' hfind
+          cases resolved
+          have pred := List.find?_some hfind
+          simp only [Bool.and_eq_true, beq_iff_eq] at pred
+          exact decl_shadow checks.inventory hd hy sort (List.mem_of_find?_eq_some hfind)
+            pred.1 (c := c) hc adm
+        · split at resolved <;> cases resolved
+    · rfl
+
+/-- TYPE-5 reports an interface or binding at the head of a written type.
+The path's actual root and position supply MOD-5 coverage even when the
+group lookup succeeds. -/
+theorem group_head_reported (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
+    (hd : (f, d) ∈ moduleDecls p m) {root k : Nat} {rest : TyW}
+    (hw : d.constRoots[root]? = some (pt, .name q k :: rest, s)) (typeRoot : d.isTypeRoot root = true)
+    {g : GroupTarget} (grp : groupTarget (NameScope.of pr l3 p m f d) pt s q = some g) :
+    ∃ r, elabTy (NameScope.of pr l3 p m f d) pt s (.name q k :: rest) = .error (some r) := by
+  obtain ⟨hf, mem⟩ := record_of_decl hd
+  have access := Resolution.root_type_names checks hf (src.shape f d mem) (src.paths f d mem)
+    hw (j := 0) rfl (.inr typeRoot)
+  cases get : lookup (NameScope.of pr l3 p m f d) (typeNameUse q pt s) with
+  | ok v =>
+    rw [type_not_group src checks hd get] at grp
+    cases grp
+  | error miss =>
+    rw [get] at access
+    obtain ⟨r, hr⟩ := type_miss_reported (q := q) (pt := pt) (s := s) (miss := miss)
+      (fun e => access (congrArg Except.error e))
+    exact ⟨r, (elabTy_miss get).trans (by rw [hr])⟩
+
+end RootNames
 
 /-- GRAM-2 gives a const item and a binding no generic list. -/
 theorem shape_generics {d : DeclView} (shaped : SourceRecord.shape d = true)
     (kind : d.kind = .constDecl ∨ d.kind = .binding) : d.header.generics = [] := by
   simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shaped
   rcases kind with k | k <;> simpa only [SourceRecord.genericHeader, k, List.isEmpty_iff] using shaped.1
+
+/-- The ordinary types in the header are elaborated at the enclosing
+declaration, field or member. A const declaration's type and a binding's
+own application have no generic list from which to forward an interface. -/
+private theorem header_checked {cx : TCtx} {w : TyW} {s : Site}
+    (shaped : SourceRecord.shape cx.sc.d = true) (clean : TypingState.HeaderElabs cx)
+    (mem : (none, w, s) ∈ cx.sc.d.constHeader) :
+    cx.sc.d.header.generics = [] ∨ TypingState.NoReport cx none s w := by
+  have fmt := shaped
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at fmt
+  obtain ⟨_, _, _, _, const, binding, _⟩ := fmt
+  simp only [DeclView.constHeader, DeclView.constHeaderPrefix, List.mem_append] at mem
+  rcases mem with ((((b | param) | sig) | field) | ct)
+  · obtain ⟨⟨q, xs⟩, h, _⟩ := List.mem_map.mp b
+    have someB : cx.sc.d.bindsTo = some (q, xs) := by simpa using h
+    rw [someB] at binding
+    left
+    apply shape_generics shaped
+    right
+    cases k : cx.sc.d.kind <;> rw [k] at binding <;> first | rfl | cases binding
+  · obtain ⟨x, hx, eq⟩ := List.mem_map.mp param
+    cases eq
+    rcases List.mem_append.mp hx with hp | hr
+    · exact .inr (clean.1 x hp)
+    · exact .inr (clean.2.1 x hr)
+  · obtain ⟨⟨site, a, result⟩, ha, eq⟩ := List.mem_map.mp sig
+    cases eq
+    exact .inr (clean.2.2.2 (site, a.ty)
+      (List.mem_append_right _ (List.mem_map.mpr ⟨(site, a, result), ha, rfl⟩)))
+  · obtain ⟨x, hx, eq⟩ := List.mem_map.mp field
+    cases eq
+    exact .inr (clean.2.2.1 x hx)
+  · split at const
+    · rename_i kind
+      left
+      apply shape_generics shaped
+      left
+      cases k : cx.sc.d.kind <;> rw [k] at kind <;> first | rfl | cases kind
+    · rw [const.1] at ct
+      contradiction
+
+/-- An interface head of a header type or a const formal's type would
+either fail FN-3 for lack of an introduction, or produce the TYPE-5
+report that `headerFaults` would emit at this root. -/
+theorem header_not_interface {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
+    {f : FileId} {d : DeclView} (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
+    (hd : (f, d) ∈ moduleDecls p m) {root k : Nat} {s : Site} {q : Modules.Path} {rest : TyW}
+    (hw : d.constRoots[root]? = some (none, .name q k :: rest, s))
+    (typeRoot : d.isTypeRoot root = true) (other : ¬(root = 0 ∧ d.bindsTo.isSome = true))
+    (mem : (none, WTok.name q k :: rest, s) ∈ d.constHeader ∨
+      (s, WTok.name q k :: rest) ∈ headerTypeRoots d) :
+    ∀ r i, groupTarget (NameScope.of pr l3 p m f d) none s q ≠ some (.iface r i) := by
+  intro r i grp
+  have clean := checks.declarations f d hd
+  have elabs := headerElabs clean.typing
+  obtain ⟨bad, err⟩ := group_head_reported src checks hd hw typeRoot grp
+  rcases mem with header | formal
+  · rcases header_checked (src.shape f d (record_of_decl hd).2) elabs header with empty | ok
+    · exact no_interface_head (applications_clean clean.arguments) empty hw (j := 0) rfl
+        (fun h => other ⟨h.1, h.2.2⟩) grp
+    · exact ok bad err
+  · exact elabs.2.2.2 (s, .name q k :: rest) formal bad err
 
 end L3
 
@@ -611,5 +841,42 @@ def ParameterHeadExpansions : Prop :=
         (∃ t a, elabTy sc pt s (.name q items.length :: items.flatten) = .ok t ∧
           (∀ id ts cs, t ≠ .named id ts cs) ∧ L3.typePart a = some t) →
         ∃ xs, L3.Expands sc pt s items xs
+
+namespace L3
+open Modules (Params ModId FileId DeclView Site TyW WTok)
+
+/-- Reattach the trailing tokens when exhibiting the actual application.
+The head ordinal counts the entire prefix, including earlier siblings. -/
+theorem headItems_of_root (heads : ParameterHeadExpansions)
+    {pr : Params} {l3 : L3Params} {sel p u} (pass : ModulesPass pr l3 sel p u)
+    {m : ModId} (hm : m ∈ p.unitModules) {f : FileId} {d : DeclView}
+    (hd : (f, d) ∈ moduleDecls p m) {root : Nat} {pt : Point} {w : TyW} {s : Site}
+    (hw : d.constRoots[root]? = some (pt, w, s)) :
+    HeadItems (NameScope.of pr l3 p m f d) pt s w := by
+  intro pre q k rest post items split free take guard
+  have count := taken_count take
+  have flat := Selection.partition_items take
+  rw [List.append_nil] at flat
+  apply heads pr l3 sel p u pass m hm f d hd root pre.length pt s q items
+  · refine ⟨w, pre, rest ++ post, post, hw, rfl, ?_, .inr ⟨rfl, ?_, .inr free⟩⟩
+    · rw [count]
+      have longer := takeItems_append take post
+      rw [List.nil_append] at longer
+      exact takeItems_mono longer (by rw [List.length_append]; omega)
+    · rw [count, split, List.append_assoc, List.cons_append]
+  · rw [count, flat]
+    exact guard
+
+/-- The reader of the enclosing application may have consumed trailing
+tokens after this item. Determinism identifies the selected list. -/
+theorem ItemsAt.expands {sc : NameScope} {pt : Point} {s : Site} {k : Nat} {rest tail : TyW}
+    {items : List TyW} (h : ItemsAt sc pt s k rest)
+    (take : takeItems (rest.length + 1) k rest = some (items, tail)) :
+    ∃ ys, Expands sc pt s items ys := by
+  obtain ⟨ws, after, ys, read, exp⟩ := h
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (takeItems_unique read take)
+  exact ⟨ys, exp⟩
+
+end L3
 
 end Kernel

@@ -645,9 +645,9 @@ private theorem declared_scope {r : DeclRef} {a : DeclView}
     simp [yes] at no
   | some k => exact ⟨_,rfl⟩
 
-private theorem local_class {u : NameUse} {l : LocalDecl}
+theorem local_class {u : NameUse} {l : LocalDecl}
     (found : lookup sc u = .ok (.local l)) (dom : u.domain = .nominal) :
-    l ∈ sc.locals ∧ l.cls ∈ u.admits := by
+    l ∈ sc.locals ∧ l.cls ∈ u.admits ∧ u.path.single? = some l.name := by
   cases hn : u.path.single? with
   | none =>
     simp only [lookup, hn] at found
@@ -664,11 +664,14 @@ private theorem local_class {u : NameUse} {l : LocalDecl}
       exact List.mem_cons_self
     simp only [NameScope.candidates, hn] at mem
     obtain ⟨hc,adm⟩ := List.mem_filter.mp mem
-    refine ⟨?_, by simpa [Found.cls] using adm⟩
+    suffices l ∈ sc.locals ∧ l.name = name from
+      ⟨this.1, by simpa [Found.cls] using adm, congrArg some this.2.symm⟩
     rcases List.mem_append.mp hc with loc | mod
     · obtain ⟨b,hb,he⟩ := List.mem_map.mp loc
       cases he
-      exact (List.mem_filter.mp hb).1
+      obtain ⟨mem, visible⟩ := List.mem_filter.mp hb
+      simp only [Bool.and_eq_true, beq_iff_eq] at visible
+      exact ⟨mem, visible.1.1⟩
     · unfold moduleCandidates at mod
       have orig := (PartTypes.candidate_mem _ _ [] mod).resolve_left (by simp)
       simp [dom] at orig
@@ -716,7 +719,7 @@ private theorem as_interface {x : Found}
       a.kind = .interface := by
   cases x with
   | «local» l =>
-    obtain ⟨mem,adm⟩ := local_class h rfl
+    obtain ⟨mem,adm,_⟩ := local_class h rfl
     exact ((local_classes mem).1 (List.mem_singleton.mp adm)).elim
   | target t cls =>
     obtain ⟨res,kind,adm⟩ := PartTypes.target_source rfl h
