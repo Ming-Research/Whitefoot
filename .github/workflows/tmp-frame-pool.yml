@@ -31,3 +31,25 @@ jobs:
           cmp "$RUNNER_TEMP/bridge-without-marks.o" "$RUNNER_TEMP/bridge-with-marks.o"
           wc -c "$RUNNER_TEMP/bridge-with-marks.o"
           echo 'Ordinary bridge objects match after stripping debug information.'
+
+  asan-waiting-programs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set the scratch root
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+      - name: Start the host toolchain installation
+        run: sh .github/host-toolchain.sh start sanitizers
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Wait for and check the host toolchain
+        run: sh .github/host-toolchain.sh wait sanitizers
+      - name: Decline core dumps
+        run: sudo sysctl -w kernel.core_pattern=core
+      - name: Waiting-context programs under AddressSanitizer
+        run: |
+          make -C compiler test-corpus-asan SANITIZER_STAGE=programs \
+            SANITIZER_FILTER="programs::memory:: programs::contexts:: programs::stream:: programs::driver_count::"
