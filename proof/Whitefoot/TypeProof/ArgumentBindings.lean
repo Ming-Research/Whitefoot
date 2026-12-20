@@ -194,7 +194,7 @@ theorem Checked.table (h : Checked u sc) {dst : NameScope} (other : Checked u ds
     repeat' split at good <;> try contradiction
     rename_i size order
     have lt : k < (iface.members.map (·.name)).length := Nat.lt_of_not_ge size
-    rw [decl, List.getElem?_eq_getElem lt]
+    rw [decl, List.getElem?_eq_getElem lt, List.getElem_map]
     simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem lt] at order
     exact congrArg some order
   · split at ok <;> try contradiction

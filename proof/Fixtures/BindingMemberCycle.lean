@@ -53,7 +53,7 @@ private def cycleTrace (nested : Bool) :=
     bindingCycleFaults sc.pr sc.l3 sc.p sc.m,
     (moduleDecls sc.p sc.m).map fun (f, d) =>
       let src := NameScope.of sc.pr sc.l3 sc.p sc.m f d
-      (d.name, (bindingDeps src d).map (·.name), argumentFaults src))
+      (d.name, bindingDeps src d, argumentFaults src))
 
 #eval cycleTrace false
 #eval cycleTrace true

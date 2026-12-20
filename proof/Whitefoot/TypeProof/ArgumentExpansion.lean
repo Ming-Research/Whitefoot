@@ -71,6 +71,16 @@ private def children : WTok → Nat
   | .run => 1
   | _ => 0
 
+private theorem take_cons (fuel n : Nat) (t : WTok) (ts : TyW) :
+    takeItems (fuel + 1) (n + 1) (t :: ts) =
+      match takeItems fuel (children t) ts with
+      | none => none
+      | some (xs, r) =>
+        match takeItems fuel n r with
+        | none => none
+        | some (ys, tail) => some ((t :: xs.flatten) :: ys, tail) := by
+  cases t <;> rfl
+
 private theorem head (t : WTok) (ts : TyW) (n : Nat) :
     arguments (n + 1) (t :: ts) =
       ((match t with
@@ -128,17 +138,62 @@ theorem split {ts : TyW} {fuel n m : Nat}
           exact subOk
         refine ⟨(t :: sub.flatten) :: ws, rest, ?_, by simp [size], ?_, restOk,
           List.forall_mem_cons.mpr ⟨one, each⟩⟩
-        · have eq : takeItems (fuel + 1) (n + 1) (t :: ts) =
-              match takeItems fuel (children t) ts with
-              | none => none
-              | some (xs, r) =>
-                match takeItems fuel n r with
-                | none => none
-                | some (ys, tail) => some ((t :: xs.flatten) :: ys, tail) := by
-            cases t <;> rfl
-          simp only [eq, first, later]
+        · simp only [take_cons, first, later]
         · rw [List.flatten_cons, append one]
           exact wsOk
+
+/-- Completeness of each stored item recovers the original list, even
+when another item follows the list in the same token stream. -/
+theorem replay {ws : List TyW} {fuel : Nat} (each : ∀ w ∈ ws, arguments 1 w = true)
+    (room : ws.flatten.length < fuel) (tail : TyW) :
+    takeItems fuel ws.length (ws.flatten ++ tail) = some (ws, tail) := by
+  induction fuel generalizing ws tail with
+  | zero => omega
+  | succ fuel ih =>
+    cases ws with
+    | nil => rfl
+    | cons w ws =>
+      obtain ⟨one, more⟩ := List.forall_mem_cons.mp each
+      cases w with
+      | nil => simp [arguments] at one
+      | cons t ts =>
+        simp only [List.flatten_cons, List.length_append, List.length_cons] at room
+        rw [head t ts 0, Bool.and_eq_true] at one
+        obtain ⟨sub, rest, read, size, _, done, subOk⟩ :=
+          Prefix.split (m := 0) (n := children t) (fuel := fuel) one.2 (by omega)
+        have part := Selection.partition_items read
+        have empty : rest = [] := by simpa [arguments] using done
+        rw [empty, List.append_nil] at part
+        subst ts
+        have first := ih subOk (by omega) (ws.flatten ++ tail)
+        rw [size] at first
+        have later := ih more (by omega) tail
+        simp only [List.length_cons, List.flatten_cons, List.cons_append, List.append_assoc,
+          take_cons, first, later]
+
+/-- In a checked source record, an entry's qualifier and trailing list
+survive the flattening in entryItem. This also covers entries reached
+through a binding in another module, using the declaring record's shape. -/
+theorem entry {d : Modules.DeclView} {e : Modules.BindEntry}
+    (shape : SourceRecord.shape d = true) (mem : e ∈ d.entries) (tail : TyW) :
+    fnArgumentItems e.targs.length e.qualifier.length ((entryItem e).tail ++ tail) =
+      some (e.qualifier, e.targs, tail) := by
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
+  obtain ⟨_, _, _, _, _, _, _, entries, _, _⟩ := shape
+  have ok := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp entries e mem)).2
+  have each : ∀ w ∈ e.qualifier ++ e.targs, arguments 1 w = true := List.all_eq_true.mp ok
+  have read : takeItems (((e.qualifier ++ e.targs).flatten ++ tail).length + 1)
+      (e.qualifier.length + e.targs.length) ((e.qualifier ++ e.targs).flatten ++ tail) =
+      some (e.qualifier ++ e.targs, tail) := by
+    simpa only [List.length_append] using
+      replay (fuel := ((e.qualifier ++ e.targs).flatten ++ tail).length + 1)
+        each (by rw [List.length_append]; omega) tail
+  change fnArgumentItems _ _ ((e.qualifier ++ e.targs).flatten ++ tail) = _
+  unfold fnArgumentItems
+  rw [read]
+  change some ((e.qualifier ++ e.targs).take e.qualifier.length,
+    (e.qualifier ++ e.targs).drop e.qualifier.length, tail) = _
+  rw [List.take_left, List.drop_left]
 
 end Prefix
 
