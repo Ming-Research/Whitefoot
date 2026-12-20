@@ -1967,11 +1967,13 @@ private def wrappedTakeAccesses : Bool :=
 
 The patched code intentionally gives an exchange a whole ring and a slot of
 that ring, so the program misses exactly the typing of its two places as one
-type [OP-11] (`callsTyped`) and meets every other premise. The first write installs a ring of the declared type, and may
-advance its head. The second write either uses the slot read earlier or
-uses the slot selected by the changed head. -/
+type [OP-11] (`callsTyped`) and meets every other premise. The first write
+installs a ring of the declared type and may advance its head. The second
+write uses either the slot read earlier or the slot selected by the changed
+head. A preceding read in the same node exercises the exchange's access
+offset. -/
 
-private def exchangeSlot (head slot : Nat) : Lowered :=
+private def exchangeSlot (head slot : Nat) (precedingRead : Bool := false) : Lowered :=
   let ring := "Ring<Slots<u64>>"
   let left := B "w"
   let right := at_ "w" [.index ring 0]
@@ -1979,19 +1981,21 @@ private def exchangeSlot (head slot : Nat) : Lowered :=
   let readSlot := w.below [Layout.slots, 0]
   let writeSlot := w.below [Layout.slots, slot]
   let replacement := storage 2 2 head [some (full [u 3]), some (full [u 4])]
+  let swapEvents := (if precedingRead then [.read left] else []) ++ [.swap left right]
+  let exchange : Row Pt :=
+    .read (w.below [Layout.head]) fun _ =>
+    .read (w.below [Layout.cap]) fun _ =>
+    .read w fun _ =>
+    .read readSlot fun value =>
+    .write w (.owned replacement) (.write writeSlot value (.finish (.goto (0, 2))))
   { prog := [{
       locals := [("w", ring, .own)],
       nodes := [
         nd [.init "w" (.leaf (lit (full [full [u 1], full [u 2]])))] [1],
-        nd [.swap left right] [2],
+        nd swapEvents [2],
         nd [.scopeExit [["w"]]] [3],
         nd [retStatus 0] []] }],
-    patch := [((0, 1), fun _ =>
-      .read (w.below [Layout.head]) fun _ =>
-      .read (w.below [Layout.cap]) fun _ =>
-      .read w fun _ =>
-      .read readSlot fun value =>
-      .write w (.owned replacement) (.write writeSlot value (.finish (.goto (0, 2)))))] }
+    patch := [((0, 1), fun _ => if precedingRead then .read w (fun _ => exchange) else exchange)] }
 
 private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool) := do
   let (_, _, .ok _ events _) ← stepAt L (0, 1) | none
@@ -2005,6 +2009,10 @@ private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool) := do
 
 #eval expectEq "exchange: a redirected second write fails the saved-address check"
   (firstUnrealized (exchangeSlot 1 1)) (some "function 0 node 1: what it leaves")
+
+#eval expectEq "exchange after a read: saved address realizes, redirected write fails"
+  ([exchangeSlot 0 0 true, exchangeSlot 1 1 true].map firstUnrealized)
+  [none, some "function 0 node 1: what it leaves"]
 
 private def exchangeBindings (same : Bool) : Lowered :=
   let rhs := if same then "x" else "y"
