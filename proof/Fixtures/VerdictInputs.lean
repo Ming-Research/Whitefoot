@@ -807,4 +807,71 @@ private def groupArgumentSpelling (src : String) : Option (String × Bool) := do
 #guard groupArgumentSpelling "struct D<interface G<T<u8>>> {}\n" == some ("T<u8>", false)
 #guard groupArgumentSpelling "struct D<interface G<pkg::T>> {}\n" == some ("pkg::T", false)
 
+namespace InventoryInputs
+
+-- MOD-3 counts run once. TYPE-6 still checks both let bindings in its body.
+private def paired (second : String) : Program :=
+  let bind (s : Site) (x : String) := stmt (.letE x (.atom (lit "1" "u8" s))) s
+  let body := [bind (mainAt 30 43) "x", bind (mainAt 44 57) second,
+    retAtom (lit "0" "u8" (mainAt 65 69)) (mainAt 58 70)]
+  let sig : DeclView := { kind := .func, name := "run", doc := true, header := u8Sig,
+    site := ⟨rootIface, 0, 44⟩ }
+  moduleProgram [[]] [graphFile, rootIface, rootMain] { rows := [row [] []] }
+    [(rootIface, { items := [.decl sig] }),
+     (rootMain, { items := [.decl (fnDef "run" rootMain 0 29 body)] })]
+
+#guard sourceRecords (paired "x") && (inventory (paired "x") rootMod).length == 1
+#guard clean fixtureParams l3Fixture (paired "y")
+#eval clean fixtureParams l3Fixture (paired "x")
+#guard
+  let p := paired "x"
+  let ds := (inventory p rootMod).map Prod.snd
+  let faults := (p.view rootMain).decls.flatMap (recordLocalFaults fixtureParams l3Fixture ds)
+  faults.map (fun r => (r.rule, r.site, r.payload.head?)) ==
+    [("TYPE-6", mainAt 44 57, some "condition 4")]
+#guard
+  (reports fixtureParams l3Fixture (paired "x")).map (fun rs =>
+    rs.map fun (stage, r) => (stage, r.rule, r.site, r.payload.head?)) ==
+    some [(.inventory, "TYPE-6", mainAt 44 57, some "condition 4")]
+
+private def nominal (f : FileId) (name : String) : RecordView :=
+  { items := [.decl { kind := .struct, name, site := ⟨f, 0, 11⟩ }] }
+
+-- A hand-built declaration name can contain a path separator.
+private def twoNames (name : String) : Program :=
+  moduleProgram [[], ["data"]] [graphFile, rootIface, dataIface]
+    { rows := [row ["data"] [], row [] []] }
+    [(rootIface, nominal rootIface name), (dataIface, nominal dataIface "T")]
+
+private def ids (p : Program) : List DeclId :=
+  (Inventory.ofProgram fixtureParams l3Fixture p).decls.map Prod.fst
+
+#guard sourceRecords (twoNames "T") && clean fixtureParams l3Fixture (twoNames "T")
+#guard
+  let p := twoNames "data::T"
+  let a := DeclId.program rootMod "data::T"
+  let b := DeclId.program dataMod "T"
+  sourceRecords p && clean fixtureParams l3Fixture p &&
+    a != b && (ids p).contains a && (ids p).contains b && a.text == b.text
+
+-- One package root reached by a binding and selected through std.
+private def boundLibrary (listed : Bool) : Program :=
+  let lib := ["library"]
+  let f : FileId := (lib, "module.wfm")
+  let g : GraphRecord := { bindings := [{ name := "other", location := "library", site := default }],
+    rows := [row [] (if listed then [stdP []] else [])] }
+  { main := .graph [], stdRoot := lib, host := { dirs := [[], lib],
+      files := [graphFile, rootIface, (lib, "modules.wfg"), f] },
+    graphs := [([], g), (lib, { rows := [row [] []] })], records := [(f, nominal f "T")] }
+
+private def copies (p : Program) : Nat :=
+  (ids p).count (.program ⟨["library"], []⟩ "T")
+
+#guard copies (boundLibrary false) == 1
+#eval copies (boundLibrary true)
+#guard sourceRecords (boundLibrary true) && clean fixtureParams l3Fixture (boundLibrary true)
+#guard copies (boundLibrary true) == 1
+
+end InventoryInputs
+
 end Kernel.Modules.Fixtures.VerdictInputs
