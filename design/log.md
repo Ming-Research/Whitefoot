@@ -5,6 +5,11 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-16 L3 compares instance keys under the nominal argument order
+
+Nodes: language/soundness-proof
+
+Summary: For #1282 the architect chose option 1 of nominal-order for the owner. The decision lean-instance-identity-assumes-nominal-argument-order records the order premise and the rejected alternative of storing kind order in the key. The premise still permits comparison of both capacity forms.
 ## 2026-12-10 Code is generated from the rewrites of the analysis phase
 
 Nodes: compiler/ir, development/measurements
