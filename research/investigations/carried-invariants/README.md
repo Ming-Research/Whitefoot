@@ -490,3 +490,81 @@ source allocation or dynamic check. Runtime cost was not measured.
 The examples do not justify splitting a joint invariant, an aliased
 owner or a whole-value result without a way to retain the original
 relation and ownership at recombination.
+
+### Isolated retry
+
+[Run 50559800164](https://github.com/Ming-Research/Whitefoot/actions/runs/50559800164/job/156007515037)
+at `56525e9df` used a different runner (Xeon Platinum 8573C) and
+observed `need` first. Each request ran
+`CARRY_VARIANT=leaf CARRY_CALIBRATE=n bash "$PREPARE" calibrate`
+in the same build. Keep this series separate from the EPYC readings.
+
+| Declared n, in request order | Command | `need` | `pass` |
+| --- | --- | --- | --- |
+| 9 | exit 0 | complete | complete |
+| 8 | exit 0 | complete | complete |
+| 10 | exit 124 at the 635 s deadline | all counters and replays | all counters, replays incomplete |
+| 11–12 | unattempted in this job | outside request | outside request |
+
+The [two complete rows](../../experiments/carried-invariants/retry-sweep.jsonl)
+are ordered by depth. The [depth 10 checkpoint](../../experiments/carried-invariants/depth-10-before-replay.jsonl)
+was printed before the comparison arms of `pass`. The file for the
+completed request had no row and failed the depth check. At that
+checkpoint, each function had lifted 1,024 facts. The two calls had
+each lifted 1,024 claims and all 2,048 answers proved. The fresh
+`pass` walk requested 434,628,746,361 bytes cumulatively. There is no
+comparison of replay answers for that function in this job.
+
+### Extracted inputs and checker comparisons
+
+The [inventory comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/50559799941/job/156007514837)
+at `955451c68` records [counts](../../experiments/carried-invariants/inventory-inputs.tsv),
+[source and dump digests, roles, thresholds and controls](../../experiments/carried-invariants/inventory-observations.txt)
+and [Lean comparisons](../../experiments/carried-invariants/model.tsv).
+All 75 ordered lists agreed, including the 52 synthetic graphs.
+Besides the array of nodes, `shapes` root 7 had four model prefixes
+and five under INV-2. Both returned the same one item. Stopping at
+the repeated array saves a prefix here. Continuing down the only
+element edge would return to a nominal already on that path.
+
+The job failed on Firn. The ordinary entry check succeeded and all
+101,994 recorded lists reproduced, but 960 discrepancies remained
+between the signature positions and the walk. The Firn row is
+provisional. The earlier missing signatures in indexed-store were
+resolved. The borrowed-form run completed on Halo. Its 76,449
+observations, the 8,715 in indexed-store and the 77,958 in the pinned
+Snowghost renderer contained no carried item. These are controls for
+empty work only. The two range controls have direct declarations
+and no productive nonempty paths. The adversarial fixtures `mend`
+and `need` still give active FN-9 and OP-2 refusals respectively.
+Their observations describe only the forms reached.
+
+The accepted [derived composition](../../experiments/carried-invariants/inputs/derived.wf)
+has multiplicities (1,2,2) and thresholds (5,2,2). The
+[split](../../experiments/carried-invariants/inputs/derived-split.wf)
+retains the context, array and boxed field under separate owners.
+At both entries and at the call the ordered five paths map to groups
+of 1, 2 and 2, reducing the program thresholds to (2,1,1). The
+index introduces one binder, irrespective of the array's capacity.
+The same one ordinary relation proves and the same four range goals
+are unformed. The split preserves the written relations, with no
+write, effect, new proof, or change of unit result. It adds 166
+source bytes, two parameters and two reference arguments. Visits
+rise from 87 to 93. The range obligations still need a derivation
+before their guarantees can be checked. No runtime speed follows.
+
+In [the repeated-read case](../../experiments/carried-invariants/inputs/sharing.wf)
+the two arguments denote the same value. After the write both
+left-field claims fail. The per-function type cache cuts visits from
+28 to 6 with the same work. Reusing four answers within their own
+batches halves shortcut decisions, theory calls and literals from
+6/12/54 to 3/6/27. A separate derivation control also halves 2/12/44.
+Its four hits preserve complete goals. Looking at the claim alone
+gives six hits and loses a contradiction and the instance ceiling.
+The two tuple rounds, repairs and named proof lookups have separate
+compiler controls. These do not supply missing carried range
+discharge, atomic exits, proof roots, certificates or DIAG-4 selection.
+Carried answers are draft observations outside the verdict. Only
+the replay arms compare them inside the checker. For the other
+complete graph arms, identical consumer answers are inferred from
+ordered list equality.

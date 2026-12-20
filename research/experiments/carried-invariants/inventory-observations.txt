@@ -1,0 +1,343 @@
+5ac8980c4c1b7a558543739605e3d2cfed01eb18993c88f1d053be99e9f843b4  slice.txt
+9026c2cd341fbfe00b866a3d676838c0851d4bf30b3f0b6b66c87def899772c0  instruments.sha256
+4e14622085e74c177dd2b2ba7118096a4c698ef913fef22c2835be0574232f4f  fork-0-false.wf
+ffa77235fcd374dd20ad681dfad8aa767720a6c89f1314320d07661aaf1e3ca9  fork-0-true.wf
+26356b3ed02b134e779e08790be8e1b1c7b2849475a1c08d607085654bef0139  fork-1-false.wf
+41c76e4c0f8bf7981c5a41bcb23848d585456dd739e99e4f8489a65740062758  fork-1-true.wf
+38afe86038516d2c32a6b0346a754060888e9b0642ccbde15a699dae708a11db  meter.jsonl
+b6efdc971405902ae6cf2009238dbfd6d267781491526fd961eb4f78047f0e84  plain.jsonl
+9f4779645bd98ca7e8670b8ad779c65725b859b0d07fadbe0685fa1dd46de1a4  comparison.txt
+ad961ae4d09a1179b7377ccd1218d87129866b2105aa90a6ca2eee727818f5e2  extract.rs
+4bd0ee06c1ed2c8b1ba2ce0be96e916f3556d7cf7ef98f7eca1ab17d724ba096  inventory.rs
+70e6ac3cd6e9275a6b92cd59d370b87d25c0b943dd68446b44c30535fe88398e  meter.rs
+a730fb5a2dc529871b2043ff1b6c8542abe7d9e76a94e8c7bd0ffe0f1b6250b9  pilot.rs
+6cff9da61ffb13155bf073991ab7db26ad784f60fea22c12d25bb68e03ac36d8  plain.rs
+ffaccb372c1921fccc72009314f6ade09f6afcb679e550a1365da4adde6b3fcb  probe.rs
+1520939dcc2c5b6f3de59a4a6633a57a5326c7a38bdbd19900a90fa50a563405  problems.rs
+29aa385688101b5cccccad602df8d26ac0bf8ea7bfbd1439215898ecdca3407a  stream.rs
+23637359e3219a5ab96cc6b6220b954325ecf03a38d9aed64c09d268f1d0d09f  boundaries.sh
+465437ff35a4c53b58cf688b798188e5e73a7c48b8d52a8f2215704b0667a809  downstream.sh
+4f31d6051d67d35f2a4cc0d417cd0afffbd58faa5c36d011e8417a5a323a154f  elapsed.sh
+85d34eed2bc41a13e0c25f07bb7abed01b7c9cdd217d60901068485581273c65  prepare.sh
+8c452d330a639a3cedcbc9ffe88dd44f5a5db9b206f5e83f9f41791d1248ad6c  sweep.sh
+2b12b3de81158856ef1e33f60ccf663e1ae0e6dacf09645c762109dc66b6ae91  probe.patch
+a568c5a50b2021a73be07816dd7559ea47550c07259538f7fae20f831f950a3e  graphs.py
+23e4d8aa0f4858ec48d628462a35e73c7f9f648b78516af407c820d0a0dd91e4  pilot.wf
+23e4d8aa0f4858ec48d628462a35e73c7f9f648b78516af407c820d0a0dd91e4  compiler/src/semantic/kernel/sources/tests/invariants/pilot.wf
+a730fb5a2dc529871b2043ff1b6c8542abe7d9e76a94e8c7bd0ffe0f1b6250b9  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/pilot.rs
+70e6ac3cd6e9275a6b92cd59d370b87d25c0b943dd68446b44c30535fe88398e  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/meter.rs
+ffaccb372c1921fccc72009314f6ade09f6afcb679e550a1365da4adde6b3fcb  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/probe.rs
+2b12b3de81158856ef1e33f60ccf663e1ae0e6dacf09645c762109dc66b6ae91  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/probe.patch
+ad961ae4d09a1179b7377ccd1218d87129866b2105aa90a6ca2eee727818f5e2  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/extract.rs
+23e4d8aa0f4858ec48d628462a35e73c7f9f648b78516af407c820d0a0dd91e4  research/experiments/carried-invariants/pilot.wf
+e0a352e894fb71642452958ff4b376117e7214880fd69a9242046b6cc8eb04d1  research/experiments/carried-invariants/inputs/sharing.wf
+71081f8e8564221cbd41e4900eb0a619e485a067fd4393860de8e51e2c131eac  tests/programs/containers/indexed-store.wf
+69a5052f9fd948c131f17e308efd09b48c281c8c8e0f6609401e66ffb5286e79  tests/programs/containers/indexed-membership-program.wf
+e5165f8d3c38e8cc24305f6f66b604e6e7f35ede5e08706950431c855c11ddd1  tests/conformance/cases/ent5-pos-grow-paged-snowghost-invariant.wf
+8d7d88d0a64f45747ad735c0bac4dbaf455edc8f2b55e97cc3c139d87fdc7eb6  tests/conformance/cases/range2-pos-module-boxed-dispatch-backedge.wf
+b2b4d1bcd9a46ee445856318d27fcfdca715f5d48c5e63d709387a629f4866cc  research/experiments/carried-invariants/inputs/derived.wf
+181acdf668abc845572dd9245d20512fe6a08f784188cdcbd8f98c65085e987b  research/experiments/carried-invariants/inputs/shapes.wf
+c1f589b136e3cd19ed953f2ca43af286bea9ee7b47cc359e1273038ffd7eec3e  research/experiments/carried-invariants/inputs/derived-split.wf
+581df6eb894a7e2ae8cc4b2663912abd92521fd0abf333a0921c9f285cbcb3b7  /home/runner/work/_temp/carry/dump/derived-split.jsonl
+004570405dcd63af8469b060b8c27579fd4428eae6320e290be70170cf29781c  /home/runner/work/_temp/carry/dump/derived.jsonl
+ecbc4133050ea549fa8ee98744690a47c59db7b31d7e699374e57fa1ed3a5396  /home/runner/work/_temp/carry/dump/fixture-choice.jsonl
+6e7519276a43dcc4cbe1c73eb32ba7d0e8dd10b2a26a2c5370da30b82310eae3  /home/runner/work/_temp/carry/dump/fixture-look.jsonl
+ae9803e28311de36a3e4311197fed25395f30a15413204bad13cb43f87cdacea  /home/runner/work/_temp/carry/dump/fixture-mend.jsonl
+7292d57c446ee26f7c473a2997e32527a260f4f9b2f8d11e2efce8fd6e5d13e6  /home/runner/work/_temp/carry/dump/fixture-need.jsonl
+ec7854b696e4d1b645107fe51231116060a500a2a4bbfaed7760ec8420eb11d8  /home/runner/work/_temp/carry/dump/fixture-nested.jsonl
+44390af5f0708322733322c5e7c7b1c0265fa0e826e57994145e5b3e6de326fc  /home/runner/work/_temp/carry/dump/fixture-twice.jsonl
+2b2090ff925d00a68e7f6012412bb0c82ddb0a98ca29501c3cd705f8c7b619ba  /home/runner/work/_temp/carry/dump/pilot.jsonl
+b1a96955d70480d540794001860891697b7fab7b20ab0cd58c3cb4bd5f204250  /home/runner/work/_temp/carry/dump/range-dispatch.jsonl
+23976dff0e334308a09bfc34409db6d7e3e1f36675de12e4720142f06fc915b9  /home/runner/work/_temp/carry/dump/range-paged.jsonl
+32a485b1a15c654249ee84d565b835e447177ac59154b54b568847a6130cbcc4  /home/runner/work/_temp/carry/dump/shapes.jsonl
+b82162978496979d02f804410bd148d1f89e8d225f248615838ca266d4dbf6c2  /home/runner/work/_temp/carry/dump/sharing.jsonl
+derived-split inventory: nodes=5747 files=66 origins=176 terms=336 opaque=6 nominals=13 symbolic=1 concrete=3 written=15
+derived-split mutations: dropped step detected, merged instances detected, reordered declaration detected, lost site detected
+derived-split unresolved written roots: 0
+derived-split carried sets by boundary function: {'deliver': 1, 'entry': 7, 'exit': 3, 'launch': 4}
+derived-split root 1 ContextOwner#17: V=10 E=10 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=3
+derived-split root 11 ArrayOwner#23: V=9 E=8 D=2 M=2 Dr=2 max_m=1 K_A=2 K_B=1 K_C=1 sites=3
+derived-split root 20 BoxOwner#27: V=9 E=8 D=2 M=2 Dr=2 max_m=1 K_A=2 K_B=1 K_C=1 sites=3
+derived inventory: nodes=5725 files=66 origins=174 terms=334 opaque=6 nominals=11 symbolic=1 concrete=3 written=9
+derived mutations: dropped step detected, merged instances detected, reordered declaration detected, lost site detected
+derived unresolved written roots: 0
+derived carried sets by boundary function: {'deliver': 1, 'entry': 3, 'exit': 3, 'launch': 2}
+derived root 1 Holder#17: V=19 E=20 D=3 M=5 Dr=3 max_m=2 K_A=5 K_B=2 K_C=2 sites=3
+fixture-choice inventory: nodes=5626 files=66 origins=174 terms=325 opaque=6 nominals=3 symbolic=1 concrete=2 written=9
+fixture-choice mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+fixture-choice unresolved written roots: 0
+fixture-choice carried sets by boundary function: {'construction': 3, 'construction_goal': 1, 'entry': 2, 'exit': 3, 'exit_goal': 2, 'launch': 1}
+fixture-choice root 2 Choice#17: V=3 E=2 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=6
+fixture-look inventory: nodes=5597 files=66 origins=173 terms=326 opaque=6 nominals=3 symbolic=1 concrete=3 written=8
+fixture-look mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+fixture-look unresolved written roots: 0
+fixture-look carried sets by boundary function: {'entry': 4, 'exit': 3, 'launch': 1}
+fixture-look root 1 Runs#17: V=6 E=6 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=2
+fixture-mend inventory: nodes=5695 files=66 origins=174 terms=326 opaque=6 nominals=3 symbolic=1 concrete=3 written=19
+fixture-mend mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+fixture-mend unresolved written roots: 0
+fixture-mend carried sets by boundary function: {'construction': 4, 'construction_goal': 1, 'deliver': 2, 'entry': 4, 'exit': 6, 'exit_goal': 4, 'launch': 3, 'requirement_goal': 2}
+fixture-need inventory: nodes=5645 files=66 origins=174 terms=325 opaque=6 nominals=4 symbolic=1 concrete=3 written=12
+fixture-need mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+fixture-need unresolved written roots: 0
+fixture-need carried sets by boundary function: {'deliver': 1, 'entry': 5, 'exit': 3, 'launch': 3, 'requirement_goal': 2}
+fixture-need root 1 Top#17: V=4 E=5 D=2 M=3 Dr=2 max_m=2 K_A=3 K_B=2 K_C=2 sites=4
+fixture-nested inventory: nodes=5615 files=66 origins=173 terms=324 opaque=6 nominals=3 symbolic=1 concrete=2 written=7
+fixture-nested mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+fixture-nested unresolved written roots: 0
+fixture-nested carried sets by boundary function: {'construction': 2, 'construction_goal': 2, 'entry': 2, 'exit': 2, 'exit_goal': 1, 'launch': 1}
+fixture-nested root 3 Mid#17: V=3 E=3 D=2 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=4
+fixture-twice inventory: nodes=5618 files=66 origins=175 terms=326 opaque=6 nominals=4 symbolic=1 concrete=2 written=5
+fixture-twice mutations: dropped step detected, merged instances detected, reordered declaration detected, lost site detected
+fixture-twice unresolved written roots: 0
+fixture-twice carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+fixture-twice root 1 Either#17: V=4 E=6 D=3 M=4 Dr=3 max_m=2 K_A=4 K_B=2 K_C=2 sites=1
+pilot inventory: nodes=5723 files=66 origins=179 terms=330 opaque=6 nominals=6 symbolic=1 concrete=8 written=25
+pilot mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+pilot unresolved written roots: 0
+pilot carried sets by boundary function: {'deliver': 4, 'entry': 8, 'exit': 8, 'launch': 5}
+pilot root 5 Row#19: V=4 E=3 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=3
+pilot root 8 Pair#17: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=7
+range-dispatch inventory: nodes=5922 files=66 origins=170 terms=327 opaque=6 nominals=4 symbolic=1 concrete=3 written=24
+range-dispatch mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+range-dispatch unresolved written roots: 0
+range-dispatch carried sets by boundary function: {'construction': 1, 'construction_goal': 1, 'deliver': 2, 'entry': 5, 'exit': 5, 'launch': 11, 'requirement_goal': 4}
+range-paged inventory: nodes=5653 files=66 origins=171 terms=327 opaque=6 nominals=6 symbolic=1 concrete=2 written=9
+range-paged mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+range-paged unresolved written roots: 0
+range-paged carried sets by boundary function: {'entry': 3, 'exit': 3, 'launch': 3}
+shapes inventory: nodes=5899 files=66 origins=183 terms=347 opaque=6 nominals=15 symbolic=1 concrete=8 written=25
+shapes mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+shapes unresolved written roots: 0
+shapes carried sets by boundary function: {'construction': 2, 'construction_goal': 1, 'deliver': 3, 'entry': 8, 'exit': 8, 'exit_goal': 1, 'launch': 4}
+shapes root 1 Duo<instance:19>#19: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=3
+shapes root 5 Duo<instance:21>#21: V=4 E=4 D=2 M=2 Dr=2 max_m=1 K_A=2 K_B=1 K_C=1 sites=1
+shapes root 7 Window { shape: Slots, element: CheckedElement(0), capacity: Some(Value(2)) }: V=4 E=4 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=1
+shapes root 10 Top#24: V=7 E=8 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=1
+shapes root 16 Cube#30: V=10 E=11 D=2 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=1
+sharing inventory: nodes=5591 files=66 origins=171 terms=322 opaque=6 nominals=3 symbolic=1 concrete=3 written=14
+sharing mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+sharing unresolved written roots: 0
+sharing carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 3, 'launch': 5}
+sharing root 1 Pair#17: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=7
+boundary-0-minimal inventory: nodes=5536 files=66 origins=170 terms=321 opaque=6 nominals=3 symbolic=1 concrete=2 written=5
+boundary-0-minimal mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0-minimal unresolved written roots: 0
+boundary-0-minimal carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+boundary-0-minimal root 1 Group0#17: V=3 E=2 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=1
+boundary-0-whole inventory: nodes=5590 files=66 origins=172 terms=323 opaque=6 nominals=3 symbolic=1 concrete=4 written=13
+boundary-0-whole mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0-whole unresolved written roots: 0
+boundary-0-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
+boundary-0-whole root 1 Group0#17: V=3 E=2 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=5
+boundary-00-minimal inventory: nodes=5538 files=66 origins=170 terms=321 opaque=6 nominals=3 symbolic=1 concrete=2 written=5
+boundary-00-minimal mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-00-minimal unresolved written roots: 0
+boundary-00-minimal carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+boundary-00-minimal root 1 Group0#17: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=1
+boundary-00-whole inventory: nodes=5592 files=66 origins=172 terms=323 opaque=6 nominals=3 symbolic=1 concrete=4 written=13
+boundary-00-whole mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-00-whole unresolved written roots: 0
+boundary-00-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
+boundary-00-whole root 1 Group0#17: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=5
+boundary-000-extra-minimal inventory: nodes=5559 files=66 origins=171 terms=322 opaque=6 nominals=3 symbolic=1 concrete=2 written=5
+boundary-000-extra-minimal mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-000-extra-minimal unresolved written roots: 0
+boundary-000-extra-minimal carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+boundary-000-extra-minimal root 1 Group0#17: V=3 E=4 D=1 M=3 Dr=1 max_m=3 K_A=3 K_B=3 K_C=3 sites=1
+boundary-000-extra-split inventory: nodes=5631 files=66 origins=174 terms=325 opaque=6 nominals=4 symbolic=1 concrete=4 written=18
+boundary-000-extra-split mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-000-extra-split unresolved written roots: 0
+boundary-000-extra-split carried sets by boundary function: {'deliver': 2, 'entry': 7, 'exit': 4, 'launch': 5}
+boundary-000-extra-split root 1 Group0#17: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=5
+boundary-000-extra-split root 4 Group1#19: V=3 E=2 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=5
+boundary-000-extra-whole inventory: nodes=5613 files=66 origins=173 terms=324 opaque=6 nominals=3 symbolic=1 concrete=4 written=13
+boundary-000-extra-whole mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-000-extra-whole unresolved written roots: 0
+boundary-000-extra-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
+boundary-000-extra-whole root 1 Group0#17: V=3 E=4 D=1 M=3 Dr=1 max_m=3 K_A=3 K_B=3 K_C=3 sites=5
+boundary-000-minimal inventory: nodes=5540 files=66 origins=170 terms=321 opaque=6 nominals=3 symbolic=1 concrete=2 written=5
+boundary-000-minimal mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-000-minimal unresolved written roots: 0
+boundary-000-minimal carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+boundary-000-minimal root 1 Group0#17: V=3 E=4 D=1 M=3 Dr=1 max_m=3 K_A=3 K_B=3 K_C=3 sites=1
+boundary-000-split inventory: nodes=5612 files=66 origins=173 terms=324 opaque=6 nominals=4 symbolic=1 concrete=4 written=18
+boundary-000-split mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-000-split unresolved written roots: 0
+boundary-000-split carried sets by boundary function: {'deliver': 2, 'entry': 7, 'exit': 4, 'launch': 5}
+boundary-000-split root 1 Group0#17: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=5
+boundary-000-split root 4 Group1#19: V=3 E=2 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=5
+boundary-000-whole inventory: nodes=5594 files=66 origins=172 terms=323 opaque=6 nominals=3 symbolic=1 concrete=4 written=13
+boundary-000-whole mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-000-whole unresolved written roots: 0
+boundary-000-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
+boundary-000-whole root 1 Group0#17: V=3 E=4 D=1 M=3 Dr=1 max_m=3 K_A=3 K_B=3 K_C=3 sites=5
+boundary-00001-minimal inventory: nodes=5563 files=66 origins=171 terms=322 opaque=6 nominals=4 symbolic=1 concrete=2 written=5
+boundary-00001-minimal mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-00001-minimal unresolved written roots: 0
+boundary-00001-minimal carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+boundary-00001-minimal root 1 Group0#17: V=4 E=7 D=2 M=5 Dr=2 max_m=4 K_A=5 K_B=4 K_C=3 sites=1
+boundary-00001-split inventory: nodes=5653 files=66 origins=175 terms=326 opaque=6 nominals=6 symbolic=1 concrete=4 written=23
+boundary-00001-split mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-00001-split unresolved written roots: 0
+boundary-00001-split carried sets by boundary function: {'deliver': 2, 'entry': 10, 'exit': 4, 'launch': 7}
+boundary-00001-split root 1 Group0#17: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=5
+boundary-00001-split root 4 Group1#19: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=5
+boundary-00001-split root 5 Group2#20: V=3 E=2 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=5
+boundary-00001-whole inventory: nodes=5617 files=66 origins=173 terms=324 opaque=6 nominals=4 symbolic=1 concrete=4 written=13
+boundary-00001-whole mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-00001-whole unresolved written roots: 0
+boundary-00001-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
+boundary-00001-whole root 1 Group0#17: V=4 E=7 D=2 M=5 Dr=2 max_m=4 K_A=5 K_B=4 K_C=3 sites=5
+boundary-0001-minimal inventory: nodes=5561 files=66 origins=171 terms=322 opaque=6 nominals=4 symbolic=1 concrete=2 written=5
+boundary-0001-minimal mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0001-minimal unresolved written roots: 0
+boundary-0001-minimal carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+boundary-0001-minimal root 1 Group0#17: V=4 E=6 D=2 M=4 Dr=2 max_m=3 K_A=4 K_B=3 K_C=2 sites=1
+boundary-0001-split inventory: nodes=5633 files=66 origins=174 terms=325 opaque=6 nominals=5 symbolic=1 concrete=4 written=18
+boundary-0001-split mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0001-split unresolved written roots: 0
+boundary-0001-split carried sets by boundary function: {'deliver': 2, 'entry': 7, 'exit': 4, 'launch': 5}
+boundary-0001-split root 1 Group0#17: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=5
+boundary-0001-split root 4 Group1#19: V=4 E=4 D=2 M=2 Dr=2 max_m=1 K_A=2 K_B=1 K_C=1 sites=5
+boundary-0001-whole inventory: nodes=5615 files=66 origins=173 terms=324 opaque=6 nominals=4 symbolic=1 concrete=4 written=13
+boundary-0001-whole mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0001-whole unresolved written roots: 0
+boundary-0001-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
+boundary-0001-whole root 1 Group0#17: V=4 E=6 D=2 M=4 Dr=2 max_m=3 K_A=4 K_B=3 K_C=2 sites=5
+boundary-0011-minimal inventory: nodes=5561 files=66 origins=171 terms=322 opaque=6 nominals=4 symbolic=1 concrete=2 written=5
+boundary-0011-minimal mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0011-minimal unresolved written roots: 0
+boundary-0011-minimal carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+boundary-0011-minimal root 1 Group0#17: V=4 E=6 D=2 M=4 Dr=2 max_m=2 K_A=4 K_B=2 K_C=2 sites=1
+boundary-0011-split inventory: nodes=5633 files=66 origins=174 terms=325 opaque=6 nominals=5 symbolic=1 concrete=4 written=18
+boundary-0011-split mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0011-split unresolved written roots: 0
+boundary-0011-split carried sets by boundary function: {'deliver': 2, 'entry': 7, 'exit': 4, 'launch': 5}
+boundary-0011-split root 1 Group0#17: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=5
+boundary-0011-split root 4 Group1#19: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=5
+boundary-0011-whole inventory: nodes=5615 files=66 origins=173 terms=324 opaque=6 nominals=4 symbolic=1 concrete=4 written=13
+boundary-0011-whole mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0011-whole unresolved written roots: 0
+boundary-0011-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
+boundary-0011-whole root 1 Group0#17: V=4 E=6 D=2 M=4 Dr=2 max_m=2 K_A=4 K_B=2 K_C=2 sites=5
+boundary-01-minimal inventory: nodes=5557 files=66 origins=171 terms=322 opaque=6 nominals=4 symbolic=1 concrete=2 written=5
+boundary-01-minimal mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-01-minimal unresolved written roots: 0
+boundary-01-minimal carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+boundary-01-minimal root 1 Group0#17: V=4 E=4 D=2 M=2 Dr=2 max_m=1 K_A=2 K_B=1 K_C=1 sites=1
+boundary-01-whole inventory: nodes=5611 files=66 origins=173 terms=324 opaque=6 nominals=4 symbolic=1 concrete=4 written=13
+boundary-01-whole mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-01-whole unresolved written roots: 0
+boundary-01-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
+boundary-01-whole root 1 Group0#17: V=4 E=4 D=2 M=2 Dr=2 max_m=1 K_A=2 K_B=1 K_C=1 sites=5
+boundary-0100-minimal inventory: nodes=5561 files=66 origins=171 terms=322 opaque=6 nominals=4 symbolic=1 concrete=2 written=5
+boundary-0100-minimal mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0100-minimal unresolved written roots: 0
+boundary-0100-minimal carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+boundary-0100-minimal root 1 Group0#17: V=4 E=6 D=2 M=4 Dr=2 max_m=3 K_A=4 K_B=3 K_C=2 sites=1
+boundary-0100-split inventory: nodes=5633 files=66 origins=174 terms=325 opaque=6 nominals=5 symbolic=1 concrete=4 written=18
+boundary-0100-split mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0100-split unresolved written roots: 0
+boundary-0100-split carried sets by boundary function: {'deliver': 2, 'entry': 7, 'exit': 4, 'launch': 5}
+boundary-0100-split root 1 Group0#17: V=4 E=4 D=2 M=2 Dr=2 max_m=1 K_A=2 K_B=1 K_C=1 sites=5
+boundary-0100-split root 5 Group1#20: V=3 E=3 D=1 M=2 Dr=1 max_m=2 K_A=2 K_B=2 K_C=2 sites=5
+boundary-0100-whole inventory: nodes=5615 files=66 origins=173 terms=324 opaque=6 nominals=4 symbolic=1 concrete=4 written=13
+boundary-0100-whole mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-0100-whole unresolved written roots: 0
+boundary-0100-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
+boundary-0100-whole root 1 Group0#17: V=4 E=6 D=2 M=4 Dr=2 max_m=3 K_A=4 K_B=3 K_C=2 sites=5
+boundary-012-minimal inventory: nodes=5578 files=66 origins=172 terms=323 opaque=6 nominals=5 symbolic=1 concrete=2 written=5
+boundary-012-minimal mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-012-minimal unresolved written roots: 0
+boundary-012-minimal carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+boundary-012-minimal root 1 Group0#17: V=5 E=6 D=3 M=3 Dr=3 max_m=1 K_A=3 K_B=1 K_C=1 sites=1
+boundary-012-split inventory: nodes=5650 files=66 origins=175 terms=326 opaque=6 nominals=6 symbolic=1 concrete=4 written=18
+boundary-012-split mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-012-split unresolved written roots: 0
+boundary-012-split carried sets by boundary function: {'deliver': 2, 'entry': 7, 'exit': 4, 'launch': 5}
+boundary-012-split root 1 Group0#17: V=4 E=4 D=2 M=2 Dr=2 max_m=1 K_A=2 K_B=1 K_C=1 sites=5
+boundary-012-split root 5 Group1#20: V=3 E=2 D=1 M=1 Dr=1 max_m=1 K_A=1 K_B=1 K_C=1 sites=5
+boundary-012-whole inventory: nodes=5632 files=66 origins=174 terms=325 opaque=6 nominals=5 symbolic=1 concrete=4 written=13
+boundary-012-whole mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+boundary-012-whole unresolved written roots: 0
+boundary-012-whole carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 4, 'launch': 3}
+boundary-012-whole root 1 Group0#17: V=5 E=6 D=3 M=3 Dr=3 max_m=1 K_A=3 K_B=1 K_C=1 sites=5
+9f267ff3378d49cac831535b0c3d817c7741c61b3dbed7bfa2adb520c761871f  /home/runner/work/_temp/carry/dump/indexed-store.jsonl
+indexed-store inventory: nodes=34484 files=73 origins=346 terms=2169 opaque=6 nominals=406 symbolic=125 concrete=281 written=8715
+indexed-store mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+indexed-store unresolved written roots: 0
+indexed-store carried sets by boundary function: {'construction': 663, 'deliver': 2199, 'entry': 1150, 'exit': 1597, 'launch': 3106}
+halo-e2e https://github.com/Ming-Research/Halo-wf 555dac4f918ae1234ca0e6e3b17e175123933683 tests/halo-e2e test
+1864e66c8d405d070744243f1276de987d2904d7ffaf9633fda2db22217c9af9  tests/halo-e2e/modules.wfg
+991abec8448f276fae301221c244427a36a4236fdba047a3ad08a9fb59cafb0d  -
+e7358cfbe24ac13772931388ecf79567f326ad5f2b7b15ca6ae9b7642880a982  /home/runner/work/_temp/dump-halo-e2e/halo-e2e.jsonl
+halo-e2e inventory: nodes=362463 files=171 origins=1295 terms=11359 opaque=6 nominals=180 symbolic=147 concrete=1248 written=76449
+halo-e2e mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+halo-e2e unresolved written roots: 0
+halo-e2e carried sets by boundary function: {'construction': 4522, 'deliver': 18732, 'entry': 6757, 'exit': 15934, 'launch': 30504}
+firn-test https://github.com/Ming-Research/Firn-wf 97b419016c6759161e8b990f5812fba67166b579 firn firn
+a3891046e5aae766531b860a870cda7dc59af1706721e22e5d60f344eb78c3eb  firn/modules.wfg
+c89dc3216a23007b9363fa4aa359f9674059953b5e79dfb0d24950ea530834b2  -
+86c85f6ae0713d5b2b1ca22d4c0f37dfafddcff5ca5431c0cb93f80d001effe7  /home/runner/work/_temp/dump-firn-test/firn-test.jsonl
+firn-test inventory: nodes=737004 files=247 origins=2927 terms=14923 opaque=6 nominals=882 symbolic=302 concrete=2574 written=102941
+FAIL firn-test: form 296: written ('launch', (22, 4), 1221) has no carried set
+FAIL firn-test: form 296: written ('launch', (44, 9), 1221) has no carried set
+FAIL firn-test: form 296: written ('launch', (59, 10), 55) has no carried set
+FAIL firn-test: form 296: written ('launch', (59, 14), 55) has no carried set
+FAIL firn-test: form 296: written ('launch', (60, 14), 55) has no carried set
+FAIL firn-test: form 296: written ('launch', (60, 18), 55) has no carried set
+FAIL firn-test: form 296: written ('launch', (68, 2), 1189) has no carried set
+FAIL firn-test: form 296: written ('deliver', (68, 2), 1189) has no carried set
+FAIL firn-test: form 296: written ('launch', (72, 12), 1137) has no carried set
+FAIL firn-test: form 296: written ('launch', (72, 12), 1189) has no carried set
+FAIL firn-test: form 296: written ('launch', (72, 12), 55) has no carried set
+FAIL firn-test: form 296: written ('deliver', (72, 12), 1137) has no carried set
+FAIL firn-test: form 296: written ('deliver', (72, 12), 1189) has no carried set
+FAIL firn-test: form 296: written ('deliver', (72, 12), 55) has no carried set
+FAIL firn-test: form 296: written ('launch', (76, 4), 58) has no carried set
+FAIL firn-test: form 296: written ('deliver', (76, 4), 58) has no carried set
+FAIL firn-test: form 296: written ('launch', (79, 4), 58) has no carried set
+FAIL firn-test: form 296: written ('deliver', (79, 4), 58) has no carried set
+FAIL firn-test: form 296: written ('launch', (84, 3), 55) has no carried set
+FAIL firn-test: form 296: written ('deliver', (84, 3), 55) has no carried set
+FAIL firn-test: 960 reconciliation mismatches
+firn-test mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+firn-test unresolved written roots: 0
+firn-test carried sets by boundary function: {'construction': 4426, 'construction_goal': 2, 'deliver': 25937, 'entry': 10365, 'exit': 22657, 'exit_goal': 3, 'hold': 342, 'launch': 38258, 'requirement_goal': 4}
+snowghost https://github.com/Ming-Research/Snowghost-wf d807aa7831a5a0808a6306666d47dd210c5bfb0a renderer layout_oracle
+3271d4dfb50468f768b569ce043da416e523074f3bbaaf717fb838d3d70fb181  renderer/modules.wfg
+acd23564a56d543ce29f8b0472ec97717745e31aac4065284ee0805221cfbc5a  -
+6235f72940188bc617db1050fb49f7e5cc2a86940b38315e1433bd396be94e35  /home/runner/work/_temp/dump-snowghost/snowghost.jsonl
+snowghost inventory: nodes=950493 files=259 origins=2886 terms=4524 opaque=94 nominals=800 symbolic=21 concrete=2635 written=77958
+snowghost mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+snowghost unresolved written roots: 0
+snowghost carried sets by boundary function: {'construction': 7899, 'deliver': 14967, 'entry': 7485, 'exit': 19642, 'launch': 27965}
+test semantic::kernel::sources::tests::one::problems::carry_problems ... contradiction and 256/257 instances reduced key=true hits=6 original=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 12, literals: 44 } } grouped=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 4, literals: 12 } }
+contradiction and 256/257 instances reduced key=false hits=4 original=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 2, theory: TheoryWork { calls: 12, literals: 44 } } grouped=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 1, theory: TheoryWork { calls: 6, literals: 22 } }
+replay repeat Reverse hits=0 prefixes=28 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 6, theory: TheoryWork { calls: 12, literals: 54 } }
+replay repeat Cached hits=6 prefixes=6 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 6, theory: TheoryWork { calls: 12, literals: 54 } }
+replay repeat Grouped hits=4 prefixes=28 work=Work { probes_root: 0, probes_below: 0, decided_by_probes: 0, splits: 0, shortcut: 3, theory: TheoryWork { calls: 6, literals: 27 } }
+derived-split extraction: refusal=None failures=0
+holder split=True sites={('look', 'entry'): [1, 2, 2], ('pass', 'entry'): [1, 2, 2], ('pass', 'launch'): [1, 2, 2]} answers={'look': ('[]', []), 'pass': ('[RangeClause, RangeClause, RangeClause, RangeClause]', [(1, 'proved', None)])}
+derived extraction: refusal=None failures=0
+holder split=False sites={('look', 'entry'): [5], ('pass', 'entry'): [5], ('pass', 'launch'): [5]} answers={'look': ('[]', []), 'pass': ('[RangeClause, RangeClause, RangeClause, RangeClause]', [(1, 'proved', None)])}
+fixture-choice extraction: refusal=None failures=0
+fixture-look extraction: refusal=None failures=0
+fixture-mend extraction: refusal=SourceIssue { issue: SemanticIssue { rule: Fn9, location: SourceNode(NodePath { components: [5, 0, 4, 0] }, SyntaxCoordinate { source: SourceId(0), start: ByteOffset(389), end: ByteOffset(419) }), kind: UndischargedPostcondition(UndischargedPostconditionDetail { concrete_function: "mend", postcondition: SourceNode(NodePath { components: [2, 0, 1] }, SyntaxCoordinate { source: SourceId(0), start: B failures=0
+fixture-need extraction: refusal=SourceIssue { issue: SemanticIssue { rule: Op2, location: SourceNode(NodePath { components: [5, 0, 5, 0, 0, 0] }, SyntaxCoordinate { source: SourceId(0), start: ByteOffset(391), end: ByteOffset(396) }), kind: UndischargedIntegerDomainObligation { residual: "a +defined b", disposition: Unproved, mechanical_fix: "add `requires a +defined b;` to the `contract` of `need`, which each caller then establ failures=0
+fixture-nested extraction: refusal=None failures=0
+fixture-twice extraction: refusal=None failures=0
+pilot extraction: refusal=None failures=0
+pilot not proved: right_bad [7, 0, 5, 0, 0] order 2 refuted Payload { rule: "REL-6", place: Some(TypeInvariant(Call)), construct: "need(pair: &pair)", obligation: "31_u64 <= 9_u64", disposition: Refuted, clause: Some("leaf.v <= 9_u64"), instance: Some("need"), first_not_derived: Some("31_u64 <= 9_u64"), repairs: ["change what reaches `need(pair: &pair)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `31_u64 <= 9_u64` holds there, or change the operation or clause that poses it"] }
+pilot not proved: both_bad [8, 0, 5, 0, 0] order 1 refuted Payload { rule: "REL-6", place: Some(TypeInvariant(Call)), construct: "need(pair: &pair)", obligation: "30_u64 <= 9_u64", disposition: Refuted, clause: Some("leaf.v <= 9_u64"), instance: Some("need"), first_not_derived: Some("30_u64 <= 9_u64"), repairs: ["change what reaches `need(pair: &pair)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `30_u64 <= 9_u64` holds there, or change the operation or clause that poses it"] }
+pilot not proved: both_bad [8, 0, 5, 0, 0] order 2 refuted Payload { rule: "REL-6", place: Some(TypeInvariant(Call)), construct: "need(pair: &pair)", obligation: "31_u64 <= 9_u64", disposition: Refuted, clause: Some("leaf.v <= 9_u64"), instance: Some("need"), first_not_derived: Some("31_u64 <= 9_u64"), repairs: ["change what reaches `need(pair: &pair)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `31_u64 <= 9_u64` holds there, or change the operation or clause that poses it"] }
+range-dispatch extraction: refusal=None failures=0
+range-paged extraction: refusal=None failures=0
+shapes extraction: refusal=None failures=0
+sharing extraction: refusal=None failures=0
+sharing not proved: repeat [3, 0, 5, 0, 0] order 5 refuted Payload { rule: "REL-6", place: Some(TypeInvariant(Call)), construct: "need_both(a: &pair, b: &pair)", obligation: "31_u64 <= 9_u64", disposition: Refuted, clause: Some("leaf.v <= 9_u64"), instance: Some("need_both"), first_not_derived: Some("31_u64 <= 9_u64"), repairs: ["change what reaches `need_both(a: &pair, b: &pair)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `31_u64 <= 9_u64` holds there, or change the operation or clause that poses it"] }
+sharing not proved: repeat [3, 0, 5, 0, 0] order 7 refuted Payload { rule: "REL-6", place: Some(TypeInvariant(Call)), construct: "need_both(a: &pair, b: &pair)", obligation: "31_u64 <= 9_u64", disposition: Refuted, clause: Some("leaf.v <= 9_u64"), instance: Some("need_both"), first_not_derived: Some("31_u64 <= 9_u64"), repairs: ["change what reaches `need_both(a: &pair, b: &pair)`: its operands, arguments or returned value, or the statements and requirements that fix them, so that `31_u64 <= 9_u64` holds there, or change the operation or clause that poses it"] }
+ordinary entry verdict for halo-e2e: None
+ordinary entry verdict for firn-test: None
+ordinary entry verdict for snowghost: None
