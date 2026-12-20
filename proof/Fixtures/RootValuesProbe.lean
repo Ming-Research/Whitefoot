@@ -20,14 +20,6 @@ open Kernel.L3
 
 def key : Inst := ⟨.decl bundleModule "main", [], []⟩
 
-def acceptedWith (l3 : Kernel.L3Params) (p : Program) : Bool :=
-  check fixtureParams probeFuel (selectFor p) (Kernel.chapter6Judgments fixtureParams l3)
-    (perFunction (Kernel.chapter6InstanceCheck fixtureParams l3)) fixtureSupplied
-    (p.typed fixtureParams l3) == .accept
-
-def moduleClean (l3 : Kernel.L3Params) (p : Program) : Bool :=
-  (Kernel.moduleStaged fixtureParams l3 (p.typed fixtureParams l3) bundleModule).isEmpty
-
 def mainScope (l3 : Kernel.L3Params) (p : Program) : Option Kernel.NameScope :=
   (definitionOf p key.fn).map fun (m, f, d) => Kernel.NameScope.of fixtureParams l3 p m f d
 
@@ -130,32 +122,42 @@ def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.li
 #guard !hasValue (badAt unscoped) selfDelivery unscoped
 #guard !hasValue (badAt folded) selfDelivery folded
 
--- An arm's or a loop's block is covered by its binder's region whatever
--- its position in the record. When the statement that reads `x` is typed
--- the loop has not bound it, so the call has no operand list and no
--- result, and the bad table is never asked.
-#guard visibleAt loopFirst "x" 0
-#guard runProbe loopFirst == .accept
+-- A loop's binder is visible only after the statement that opens its
+-- block [TYPE-6], wherever the record places the block's statements, so
+-- a body statement recorded before the loop does not find `x`. The read
+-- is TYPE-5's condition 2, a failed lookup, and the call has no operand
+-- list in either context. The program is rejected for that lookup, so
+-- neither bad table is judged by acceptance here: the call takes no
+-- result from either, and ExternalResults asks neither.
+#guard !visibleAt loopFirst "x" 0
+#guard match runProbe loopFirst with
+  | .reject r => r.rule == "TYPE-5" && r.site == cat 806 807 &&
+      r.payload.take 3 == ["condition 2", "x", "place base"]
+  | _ => false
 #guard boundTo l3Fixture loopFirst ("x", some 1, .loopHeader 1) Kernel.Ty.u64
 #guard operandsFirst loopFirst 0 loopCall == some none
+#guard operandsLast loopFirst 0 loopCall == some none
 #guard unbound loopFirst ("z", some 0, .block [0])
 #guard externalResults fixtureParams (badAt unscoped) loopFirst
-#guard acceptedWith (badAt unscoped) loopFirst
 #guard !hasValue (badAt unscoped) loopFirst unscoped
 #guard externalResults fixtureParams (badAt folded) loopFirst
-#guard acceptedWith (badAt folded) loopFirst
 #guard !hasValue (badAt folded) loopFirst folded
 
 -- A borrowed operand types as a reference, so the call has no operand
--- list and no result.
+-- list and no result, although `a` is visible: no result comes from an
+-- incomplete operand list, apart from any failed lookup.
+#guard visibleAt refOperand "a" 1
 #guard operandsLast refOperand 1 refCall == some none
 #guard unbound refOperand ("z", some 1, .block [])
 #guard !boundTo l3Fixture refOperand ("z", some 1, .block []) Kernel.Ty.u8
 #guard externalResults fixtureParams (badAt unscoped) refOperand
 #guard !hasValue (badAt unscoped) refOperand unscoped
+#guard externalResults fixtureParams (badAt folded) refOperand
+#guard !hasValue (badAt folded) refOperand folded
 
 -- Controls: with every operand an owned value, the call has its list and
--- the table's result, and a supplier wrong at that list fails ExternalResults.
+-- the table's result, and a supplier giving either bad result at that list
+-- fails ExternalResults.
 def valueCall : CallW := imin (cat 818 840) (rd "a" (cat 823 824))
 
 def valueOperand : Program :=
@@ -169,5 +171,8 @@ def valueOperand : Program :=
 #guard !externalResults fixtureParams
   { l3Fixture with opResult := fun op targs tys =>
     if op == "imin" then some unscoped else l3Fixture.opResult op targs tys } valueOperand
+#guard !externalResults fixtureParams
+  { l3Fixture with opResult := fun op targs tys =>
+    if op == "imin" then some folded else l3Fixture.opResult op targs tys } valueOperand
 
 end Kernel.Modules.Fixtures.RootValuesProbe
