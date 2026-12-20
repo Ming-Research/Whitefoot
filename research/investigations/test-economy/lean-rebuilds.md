@@ -180,6 +180,23 @@ reporting 517 previous module timings. They actually built 594, 599 and
 took 116, 137 and 126 s. The observations do not isolate a cost of the
 compiler merge.
 
+The earlier median can be reproduced to a millisecond by grouping the
+71 pre-boundary fast observations on this CPU and image by main ancestor.
+Use the `proof` command and unit, step `proof-build-cached-wide`, jobs
+created before the report (1797709171908 ms since the epoch), and
+`base_time` below 1797701229000. Of 71 jobs, 19 passed and 28 failed in
+the interval 900 to 903 s for the build. Taking all 71 build times
+together gives 770.283 s. Taking a median per ancestor and then its
+median gives the 18th of 35 ancestors, `80de6beda`. Its two readings were
+[578.717 s](https://github.com/Ming-Research/Whitefoot/actions/runs/50482708535/job/155768048845)
+from main, 17 changed, 253/585 predicted, exit 1 with fixture errors,
+and [902.114 s](https://github.com/Ming-Research/Whitefoot/actions/runs/50482162835/job/155766382520)
+from w1282, 206 changed, 556/591 predicted, exit 124. Their midpoint
+is 740.4155 s. Neither is a successful completion. The later midpoint
+of the two completed w766 builds is 1,192.752 s. For #1432 use actual
+exit-0 times for budgets and retain the stopped runs separately for
+deadline analysis.
+
 Compare the source hashes by path (`git ls-tree -r`, current paths only)
 and propagate changes through the checked tree's reverse imports as above.
 Use the main ancestor and the preceding successful w766 build in this
@@ -291,3 +308,45 @@ control, its main ancestor. Use the successful result as a seed for
 `b9c20cc8a6`. Compare against a compatible main or old work cache where
 available. Include the time and size of saving a replacement. Log each
 cache match and never treat an unavailable entry as a comparison.
+
+### Direct fixture imports and the first work replay
+
+[Run 50557691710](https://github.com/Ming-Research/Whitefoot/actions/runs/50557691710)
+at `6e54e412a` used four Xeon 6975P-C processors per build job.
+[Job 156000764629](https://github.com/Ming-Research/Whitefoot/actions/runs/50557691710/job/156000764629)
+applied the corrected imports in 46 fixtures. The six stages passed on
+that seed and each edit, with the cold control's inventories, monitor
+counts and verdicts, and the additional declaration on each edit. All
+stages met the memory criterion.
+
+| Edit | Predicted / built | Fixtures | Walks | Build / budget (s) | Spare (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Change imports | 90 / 90 | 89 | 7 | 210.26 / 100 | 10,985.07 |
+| Draft theorem | 4 / 4 | 0 | 0 | 5.48 / 100 | 13,134.30 |
+| Draft definition | 4 / 119 | 113 | 7 | 235.94 / 100 | 10,754.33 |
+
+The theorem rebuilt the module, draft root, axiom check and theorem
+checker. The definition still relinked the shared library. The source
+classifier missed 115 modules. Reject direct imports alone for the
+compiled edit. The [temporary workflow at the measured revision](https://github.com/Ming-Research/Whitefoot/blob/6e54e412a05e4bb7040326418a36eb0be97f16b9/.github/workflows/tmp-lean-rebuilds.yml)
+contains the import replacements. The 2026-12-16 and current screens
+agree on which edits still rebuild the walks.
+
+[Job 156000764766](https://github.com/Ming-Research/Whitefoot/actions/runs/50557691710/job/156000764766)
+restored the `206da0f98` control into `1d50f3d393`. The 158 changed
+sources gave 593 predicted and 593 built of 643 modules, including all
+119 fixtures. The six stages passed. The build took 725.16 s against
+290 s and left 5,199.14 MiB spare. Packing the result took 6 s and
+uploading the 511,935,015-byte artifact took 5 s. These are artifact
+costs. The [lookup job](https://github.com/Ming-Research/Whitefoot/actions/runs/50557691710/job/156000764397)
+found both the old w766 build and the exact main ancestor of the next
+checked commit, `9f5d3cb7c8`. Try both and the archived recent work
+result, always from independent directories on one host.
+
+For storage scale, the engine's fast checks with a main ancestor at
+or after `80de6beda` and jobs created by the report time above include
+131 successful wide checks on distinct commits in 31 works, 23 with
+more than one and a maximum of 15 in one. Saving by commit on every
+success would permit 131 saves in that sample. The sequence of hits,
+evictions and thus broad builds would itself change under that policy.
+The count is not a prediction of storage consumed.

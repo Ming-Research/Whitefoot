@@ -6,31 +6,9 @@ permissions:
   contents: read
   actions: read
 jobs:
-  available:
+  layout:
     runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 9f5d3cb7c85197ea46e4adbd9d7c52ce2f59584e
-          persist-credentials: false
-          sparse-checkout: proof
-      - uses: actions/cache/restore@v4
-        with:
-          path: proof/.lake
-          lookup-only: true
-          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
-      - uses: actions/cache/restore@v4
-        with:
-          path: proof/.lake
-          lookup-only: true
-          key: fast-proof-v1-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-w766-
-  replay:
-    strategy:
-      fail-fast: false
-      matrix:
-        trial: [imports, work]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 28
+    timeout-minutes: 56
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,21 +22,10 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           "$HOME/.elan/bin/lake" --version
           "$HOME/.elan/bin/lean" --version
-      - uses: actions/download-artifact@v4
-        with:
-          name: control
-          run-id: 50554184953
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/seed
-      - name: Verify the seed and prepare the trial
+      - name: Prepare the trial
         run: |
           git rev-parse HEAD HEAD:proof
           nproc
-          (cd "$RUNNER_TEMP/seed" && sha256sum -c products.sha256)
-          test "$(git rev-parse HEAD HEAD:proof)" = "$(cat "$RUNNER_TEMP/seed/source")"
-          test ! -d proof/.lake/build
-          tar -C proof --zstd -xf "$RUNNER_TEMP/seed/products.tar.zst"
-          test -s proof/.lake/whitefoot-sources
           python3 - <<'PY'
           from pathlib import Path
           import os
@@ -112,13 +79,13 @@ jobs:
           PY
           cat > "$RUNNER_TEMP/run.sh" <<'SH'
           function run_stages {
-            local logs="$RUNNER_TEMP/logs/$1" status=0
-            WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 WHITEFOOT_CHECK_TIMEOUT=900 \
+            local logs="$RUNNER_TEMP/logs/$1" status=0 cache=${2:-restored}
+            WHITEFOOT_PROOF_CACHE="$cache" WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 WHITEFOOT_CHECK_TIMEOUT=900 \
               bash "$RUNNER_TEMP/trial.sh" "$logs" > "$logs.txt" 2>&1 || status=$?
             python3 "$RUNNER_TEMP/report.py" "$logs" "$status"
           }
           function fresh_seed {
-            mv proof/.lake "$RUNNER_TEMP/previous-$1"
+            python3 -c 'import shutil; shutil.rmtree("proof/.lake")'
             tar -C proof --zstd -xf "$RUNNER_TEMP/seed/products.tar.zst"
           }
           mkdir -p "$RUNNER_TEMP/logs"
@@ -127,11 +94,11 @@ jobs:
           draft=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
           active=proof/WhitefootProof/SealingSound.lean
           SH
-      - name: Apply direct imports and check the fixture and leaf changes
-        if: matrix.trial == 'imports'
+      - name: Apply the same direct imports and combine the three library roots
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/run.sh"
+          test ! -d proof/.lake/build
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -192,48 +159,211 @@ jobs:
           assert not any("import Whitefoot" in f.read_text().splitlines() for f in Path("proof/Fixtures").glob("*.lean"))
           PY
           git diff -- proof/Fixtures > "$RUNNER_TEMP/logs/imports.patch"
-          run_stages imports
-          tar -C proof --zstd -cf "$RUNNER_TEMP/seed/products.tar.zst" .lake
-          printf '\n%s\n' "$probe" >> "$draft"
-          run_stages narrow-theorem
-          fresh_seed theorem
-          git show "HEAD:$draft" > "$draft"
-          printf '\n%s\n' "$definition" >> "$draft"
-          run_stages narrow-definition
-      - name: Set the main products aside
-        if: matrix.trial == 'work'
-        run: mv proof/.lake "$RUNNER_TEMP/main"
-      - uses: actions/checkout@v4
-        if: matrix.trial == 'work'
+          python3 - <<'PY'
+          from pathlib import Path
+          f = Path('proof/lakefile.lean')
+          s = f.read_text()
+          a = s.index('lean_lib WhitefootProof')
+          b = s.index('-- Building `StandardAxioms`')
+          f.write_text(s[:a] + '''lean_lib Whitefoot where
+            roots := #[`WhitefootProof, `Whitefoot, `Fixtures]
+            globs := #[.one `WhitefootProof, .one `Whitefoot, .andSubmodules `Fixtures]
+            precompileModules := true
+
+          ''' + s[b:])
+          PY
+          git diff -- proof > "$RUNNER_TEMP/layout.patch"
+          run_stages combined cold
+      - name: Archive the new seed
+        run: |
+          test -s proof/.lake/whitefoot-sources
+          out="$RUNNER_TEMP/seed"
+          mkdir "$out"
+          cp "$RUNNER_TEMP/layout.patch" "$out/"
+          git rev-parse HEAD HEAD:proof > "$out/source"
+          tar -C proof --zstd -cf "$out/products.tar.zst" .lake
+          (cd "$out" && sha256sum layout.patch products.tar.zst | tee products.sha256 && du -h products.tar.zst)
+      - uses: actions/upload-artifact@v4
         with:
-          ref: 1d50f3d393fe2e71eb6dfe759b1727a56610f10c
-          persist-credentials: false
-      - name: Rebuild the first work commit from its main ancestor
-        if: matrix.trial == 'work'
+          name: combined
+          path: ${{ runner.temp }}/seed
+          compression-level: 0
+      - name: Verify the two model leaves and the compiled edit
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/run.sh"
-          test "$(git rev-parse HEAD:proof)" = 743d763bafd76ea090e16b8f582a1e0ef5e2fbc3
-          test ! -d proof/.lake
-          mv "$RUNNER_TEMP/main" proof/.lake
-          run_stages work
-      - name: Archive the successful work result
-        if: matrix.trial == 'work'
+          printf '\n%s\n' "$probe" >> "$active"
+          run_stages active
+          git show "HEAD:$active" > "$active"
+          fresh_seed active
+          printf '\n%s\n' "$probe" >> "$draft"
+          run_stages theorem
+          git show "HEAD:$draft" > "$draft"
+          fresh_seed theorem
+          printf '\n%s\n' "$definition" >> "$draft"
+          run_stages definition
+          git show "HEAD:$draft" > "$draft"
+      - name: Pair the cold control when its previous host model differs
         run: |
-          test -s proof/.lake/whitefoot-sources
-          out="$RUNNER_TEMP/recent"
-          mkdir "$out"
-          git rev-parse HEAD HEAD:proof > "$out/source"
-          tar -C proof --zstd -cf "$out/products.tar.zst" .lake
-          (cd "$out" && sha256sum products.tar.zst | tee products.sha256 && du -h products.tar.zst)
-      - uses: actions/upload-artifact@v4
-        if: matrix.trial == 'work'
-        with:
-          name: recent
-          path: ${{ runner.temp }}/recent
-          compression-level: 0
+          set -euo pipefail
+          source "$RUNNER_TEMP/run.sh"
+          if ! grep -q '6973P-C' /proc/cpuinfo; then
+            git apply -R "$RUNNER_TEMP/layout.patch"
+            git diff --exit-code -- proof
+            mv proof/.lake "$RUNNER_TEMP/combined"
+            run_stages original cold
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ matrix.trial }}-logs
+          name: layout-logs
+          path: ${{ runner.temp }}/logs
+  restores:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b9c20cc8a6cbee97526e8ed94d220c2c08fa3051
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+          "$HOME/.elan/bin/lean" --version
+      - name: Prepare the trial
+        run: |
+          git rev-parse HEAD HEAD:proof
+          nproc
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          driver = Path(".github/proof-check.sh").read_text()
+          mark = "        if ! sudo -n rmdir"
+          assert driver.count(mark) == 1
+          Path(os.environ["RUNNER_TEMP"], "trial.sh").write_text(driver.replace(mark, '''
+                  echo "Counters for $label"
+                  cat "$cg/memory.max" "$cg/memory.swap.max" "$cg/memory.peak"
+                  cat "$cg/memory.events"
+          ''' + mark))
+          PY
+          cat > "$RUNNER_TEMP/report.py" <<'PY'
+          import collections, re, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          report = path.with_suffix(".txt").read_text()
+          stages = (path / "stages").read_text().splitlines()
+          print(path.name, stages, "driver exit", sys.argv[2])
+          for line in report.splitlines():
+              if re.match(r"^(model name|proof-check: [0-9]|proof-check: estimated|== END|== OVER BUDGET|coverage of |theorems:|conformance:|runs: [0-9]|states: the state monitor|syntax: [0-9]+ cases judged|info: StandardAxioms)", line):
+                  print(line)
+          jobs = re.findall(r" Built (\S+) \((\d+(?:\.\d+)?)(m?s)\)", report)
+          built = {m for m, _, _ in jobs if ":" not in m}
+          print("Built", len(built), collections.Counter(m.split(".")[0] for m in built))
+          if len(built) < 30:
+              print(sorted(built))
+          print("Native jobs", collections.Counter(m.partition(":")[2] for m, _, _ in jobs if ":" in m))
+          print("Longest jobs", sorted(((float(t) / (1000 if u == "ms" else 1), m) for m,t,u in jobs), reverse=True)[:8])
+          print("Walk modules", sorted(m for m in built if m.startswith("Fixtures.OwnershipAtomicRealizesWalk")))
+          readings = re.findall(r"^Counters for (\S+)\n(\d+)\n(\d+)\n(\d+)$", report, re.M)
+          for stage, cap, swap, peak in readings:
+              print(f"{stage} cap {cap} peak {peak} swap {swap} spare {(int(cap) - int(peak)) / 2**20:.2f} MiB")
+          if sys.argv[2] != "0":
+              errs = list(dict.fromkeys(l for l in report.splitlines() if "error:" in l or "failed to build" in l))
+              counts = collections.Counter()
+              for line in errs:
+                  key = line.split(".lean:")[0]
+                  counts[key] += 1
+                  if counts[key] <= 5:
+                      print(line[:240])
+              print(report[-650:])
+              raise SystemExit(int(sys.argv[2]))
+          assert len(stages) == 6 and all(line.endswith(" 0") for line in stages)
+          assert len(readings) == 6
+          for event in ("max", "oom", "oom_kill"):
+              values = re.findall(rf"^{event} (\d+)$", report, re.M)
+              print(event, values)
+              assert values == ["0"] * 6
+          assert all(int(s) == 0 and 0 < int(p) <= int(c) - 2048 * 2**20 for _,c,s,p in readings)
+          PY
+          cat > "$RUNNER_TEMP/run.sh" <<'SH'
+          function run_stages {
+            local logs="$RUNNER_TEMP/logs/$1" status=0 cache=${2:-restored}
+            WHITEFOOT_PROOF_CACHE="$cache" WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 WHITEFOOT_CHECK_TIMEOUT=900 \
+              bash "$RUNNER_TEMP/trial.sh" "$logs" > "$logs.txt" 2>&1 || status=$?
+            python3 "$RUNNER_TEMP/report.py" "$logs" "$status"
+          }
+          function fresh_seed {
+            python3 -c 'import shutil; shutil.rmtree("proof/.lake")'
+            tar -C proof --zstd -xf "$RUNNER_TEMP/seed/products.tar.zst"
+          }
+          mkdir -p "$RUNNER_TEMP/logs"
+          probe='theorem rebuildProbe (n : Nat) : n = n := rfl'
+          definition='def rebuildProbe (n : Nat) : Nat := n + 1'
+          draft=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
+          active=proof/WhitefootProof/SealingSound.lean
+          SH
+      - uses: actions/cache/restore@v4
+        id: work
+        with:
+          path: proof/.lake
+          key: fast-proof-v1-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-w766-
+      - name: Set aside the old work restore
+        if: steps.work.outputs.cache-hit == 'true'
+        run: |
+          test -s proof/.lake/whitefoot-sources
+          mv proof/.lake "$RUNNER_TEMP/old"
+      - uses: actions/cache/restore@v4
+        id: main
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-4ff1e307e551ebb2dfdb67ebfa47a823c921bd64f254d086ccc00139d99f2a90
+      - name: Set aside the main restore
+        if: steps.main.outputs.cache-hit == 'true'
+        run: |
+          test -s proof/.lake/whitefoot-sources
+          mv proof/.lake "$RUNNER_TEMP/main"
+      - uses: actions/download-artifact@v4
+        with:
+          name: recent
+          run-id: 50557691710
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/seed
+      - name: Check the recent work restore and the same input again
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/run.sh"
+          test ! -d proof/.lake
+          test "$(git rev-parse HEAD:proof)" = 0eb3d624aeb1923c83ddf0587946d5e86d79e9d7
+          (cd "$RUNNER_TEMP/seed" && sha256sum -c products.sha256 && cat source)
+          grep -Fx '1d50f3d393fe2e71eb6dfe759b1727a56610f10c' "$RUNNER_TEMP/seed/source"
+          tar -C proof --zstd -xf "$RUNNER_TEMP/seed/products.tar.zst"
+          test -s proof/.lake/whitefoot-sources
+          run_stages recent
+          run_stages repeat
+      - name: Compare the main and old work restores
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          source "$RUNNER_TEMP/run.sh"
+          status=0
+          for seed in main old; do
+            if [[ -d "$RUNNER_TEMP/$seed" ]]; then
+              if [[ -d proof/.lake ]]; then
+                python3 -c 'import shutil; shutil.rmtree("proof/.lake")'
+              fi
+              mv "$RUNNER_TEMP/$seed" proof/.lake
+              run_stages "$seed" || status=1
+            else
+              echo "No exact $seed cache"
+            fi
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: restore-logs
           path: ${{ runner.temp }}/logs
