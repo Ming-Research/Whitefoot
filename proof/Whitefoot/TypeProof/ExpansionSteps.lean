@@ -136,8 +136,8 @@ theorem retained_source {n : ModId} {f : FileId} {d : DeclView} (h : retained p 
   have e2 : g = f' := (Prod.mk.inj eq').2
   rw [← e1, ← e2]
   have mem := List.mem_of_find?_eq_some hg
-  have hp : ((p.view g).decls.any fun x => x.name == d.name && decide (x = d)) = true :=
-    List.find?_some hg
+  have found := List.find?_some hg
+  have hp : ((p.view g).decls.any fun x => x.name == d.name && decide (x = d)) = true := found
   obtain ⟨d', hd', same⟩ := List.any_eq_true.mp hp
   simp only [Bool.and_eq_true, decide_eq_true_eq] at same
   have hd : d ∈ (p.view g).decls := same.2 ▸ hd'
