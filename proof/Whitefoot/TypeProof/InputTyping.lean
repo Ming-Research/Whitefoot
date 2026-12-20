@@ -140,10 +140,10 @@ structure CallReads (key : DeclId → Prop) (a b : NameScope) (pt : Point) (c : 
   typeUse : typeNamed c = true → lookup a (typeCalleeUse c.callee pt c.member c.site) =
     lookup b (typeCalleeUse c.callee pt c.member c.site)
   fnUse : typeNamed c = false → lookup a (calleeUse c pt) = lookup b (calleeUse c pt)
-  source : ∀ r dv cls, lookup b (calleeUse c pt) = .ok (.target (.decl r dv) cls) →
+  source : typeNamed c = false → ∀ r dv cls, lookup b (calleeUse c pt) = .ok (.target (.decl r dv) cls) →
     declSource a.p r dv = declSource b.p r dv
-  typed : ∀ x, typeCallee b pt c.callee c.member c.site = .ok x → CalleeOK key a b x
-  callee : ∀ r dv cls m f, lookup b (calleeUse c pt) = .ok (.target (.decl r dv) cls) →
+  typed : typeNamed c = true → ∀ x, typeCallee b pt c.callee c.member c.site = .ok x → CalleeOK key a b x
+  callee : typeNamed c = false → ∀ r dv cls m f, lookup b (calleeUse c pt) = .ok (.target (.decl r dv) cls) →
     declSource b.p r dv = some (m, f) → CalleeOK key a b (some (.source m f dv))
   targs : expandArgs a pt c.site c.targs = expandArgs b pt c.site c.targs
   bare : expandArgs a pt c.site c.bare = expandArgs b pt c.site c.bare
@@ -646,25 +646,35 @@ theorem resolveEq (R : Reads key a cx.sc ia cx.inv) (C : CallReads key a cx.sc p
   · rename_i h
     rw [typeCalleeEq (C.typeUse h) R.std]
   · rename_i h
-    have hu := C.fnUse (by simpa [typeNamed] using h)
+    have hf : typeNamed c = false := by simpa [typeNamed] using h
+    have hu := C.fnUse hf
     simp only [calleeUse] at hu
     simp only [hu, R.d, R.l3]
     split
     all_goals first
       | rfl
-      | rw [C.source _ _ _ ‹_›]
+      | rw [C.source hf _ _ _ ‹_›]
 
 theorem resolveOK (C : CallReads key a cx.sc pt c) :
     Returns (resolveCallee cx pt c) (CalleeOK key a cx.sc) := by
   unfold resolveCallee
   dsimp only
-  all_goals repeat' first
-    | exact returnsPure (C.typed _ ‹_›)
-    | exact returnsPure (List.mem_of_find?_eq_some ‹_›)
-    | exact returnsPure (C.callee _ _ _ _ _ ‹_› ‹_›)
-    | exact returnsPure True.intro
-    | with_reducible refine returnsAfter (fun _ => ?_)
-    | split
+  split
+  · rename_i h
+    have ht : typeNamed c = true := by simpa [typeNamed] using h
+    all_goals repeat' first
+      | exact returnsPure (C.typed ht _ ‹_›)
+      | exact returnsPure True.intro
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | split
+  · rename_i h
+    have hf : typeNamed c = false := by simpa [typeNamed] using h
+    all_goals repeat' first
+      | exact returnsPure (List.mem_of_find?_eq_some ‹_›)
+      | exact returnsPure (C.callee hf _ _ _ _ _ ‹_› ‹_›)
+      | exact returnsPure True.intro
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | split
 
 /-! ## Constructions and calls -/
 

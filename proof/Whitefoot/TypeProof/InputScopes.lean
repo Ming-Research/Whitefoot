@@ -37,7 +37,7 @@ theorem insertBy_mem {α : Type} {lt : α → α → Bool} {x y : α} {ys : List
 theorem sortBy_mem {α : Type} {lt : α → α → Bool} {l : List α} {y : α}
     (h : y ∈ Modules.sortBy lt l) : y ∈ l := by
   induction l with
-  | nil => simpa [Modules.sortBy] using h
+  | nil => simp [Modules.sortBy] at h
   | cons z zs ih =>
     simp only [Modules.sortBy, List.foldr_cons] at h
     rcases insertBy_mem h with e | e
@@ -67,12 +67,12 @@ theorem interface_head {k : ModId} {g : FileId} (nb : p.isBundleModule k = false
     (hg : g ∈ p.recordsOf k) (hi : Modules.isInterface g = true) :
     g = k.interfaceFile ∧ ∃ rest, p.recordsOf k = k.interfaceFile :: rest := by
   unfold Modules.Program.recordsOf at hg ⊢
-  rw [if_neg (show ¬(p.isBundleModule k = true) by simp [nb])] at hg ⊢
+  rw [ite_eq_right (show ¬(p.isBundleModule k = true) by simp [nb])] at hg ⊢
   have hi' : g.2 = "module.wfm" := eq_of_beq hi
   obtain ⟨e, hc⟩ := first_interface hg hi'
   refine ⟨e, ?_⟩
   dsimp only
-  rw [if_pos hc]
+  rw [ite_eq_left hc]
   exact ⟨_, rfl⟩
 
 theorem source_of {k : ModId} {name : String} {d : DeclView} {g0 : FileId}

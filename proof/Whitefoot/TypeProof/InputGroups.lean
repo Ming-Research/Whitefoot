@@ -66,7 +66,7 @@ theorem group_some {sc : NameScope} {g : Generic} {q : Modules.Path} (hq : g.gro
 variable {u0 : Modules.BoundUnit}
 
 /-- A group of a retained declaration's header is covered. -/
-theorem group_covered' (C : Checked pr l3 p u0) {n : ModId} {f : FileId} {d : DeclView}
+theorem group_covered' (C : Checked pr l3 p u0) {f : FileId} {d : DeclView}
     (hd : d ∈ (p.view f).decls) {g : Generic} (hg : g ∈ d.header.generics) {q : Modules.Path}
     (hq : g.group = some q) (s : Site) :
     SourceRecord.roleCovered f (p.view f) (Resolution.bindUse q s) = true := by
