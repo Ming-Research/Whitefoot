@@ -8,7 +8,7 @@ removal of duplicate candidates to the resolution that supplied it. -/
 
 namespace Kernel
 
-open Modules (Target DeclKind DeclView FileId ModId Program Params indexed)
+open Modules (Target DeclView FileId ModId Program Params indexed)
 
 theorem lookupUnique : LookupUnique := by
   intro sc u x ne single h
@@ -133,7 +133,7 @@ namespace Names
 top-level kinds all provide a type name, even when they add a constructor. -/
 def key (d : DeclView) := (d.name, d.kind.domain == .typeName)
 
-private theorem compete (a b : DeclKind) :
+private theorem compete (a b : Modules.DeclKind) :
     ((kindClasses a).any fun c => (kindClasses b).any fun c' => competes c c' true) = true ↔
     (a.domain == .typeName) = (b.domain == .typeName) := by
   cases a <;> cases b <;> decide
@@ -142,7 +142,8 @@ private theorem fresh (xs : List DeclView) (d : DeclView) :
     (xs.find? fun x => x.name == d.name &&
       (kindClasses x.kind).any fun c => (kindClasses d.kind).any fun c' => competes c c' true) = none ↔
     key d ∉ xs.map key := by
-  simp [List.find?_eq_none, key, compete]
+  simp only [List.find?_eq_none, Bool.and_eq_true, beq_iff_eq, compete]
+  simp [key]
 
 private theorem top (pr : Params) (l3 : L3Params) (xs : List DeclView) (d : DeclView) :
     topCondition pr l3 xs d = none ↔ topCondition pr l3 [] d = none ∧ key d ∉ xs.map key := by
@@ -153,7 +154,8 @@ private theorem top (pr : Params) (l3 : L3Params) (xs : List DeclView) (d : Decl
   · simp
   split
   · simp
-  split <;> simp_all
+  cases xs.find? (fun x => x.name == d.name &&
+    (kindClasses x.kind).any fun c => (kindClasses d.kind).any fun c' => competes c c' true) <;> simp
 
 private theorem fresh_iff {α β : Type} (f : α → β) (xs : List α) :
     (∀ i x, xs[i]? = some x → f x ∉ (xs.take i).map f) ↔ (xs.map f).Nodup := by
@@ -208,11 +210,12 @@ theorem unique {α β : Type} {xs : List α} {f : α → β} {x y : α}
   | nil => contradiction
   | cons a xs ih =>
     rw [List.map_cons, List.nodup_cons] at nd
-    rcases List.mem_cons.mp hx with rfl | hx <;> rcases List.mem_cons.mp hy with rfl | hy
+    rw [List.mem_cons] at hx hy
+    rcases hx with rfl | xt <;> rcases hy with rfl | yt
     · rfl
-    · exact (nd.1 (List.mem_map.mpr ⟨_, hy, same.symm⟩)).elim
-    · exact (nd.1 (List.mem_map.mpr ⟨_, hx, same⟩)).elim
-    · exact ih nd.2 hx hy
+    · exact (nd.1 (List.mem_map.mpr ⟨_, yt, same.symm⟩)).elim
+    · exact (nd.1 (List.mem_map.mpr ⟨_, xt, same⟩)).elim
+    · exact ih nd.2 xt yt
 end Names
 end L3
 
@@ -244,19 +247,20 @@ private theorem edit (rs : List (FileId × RecordView)) (f g : FileId) (items : 
       by_cases b : k = f
       · subst k
         simp [List.lookup, ne, ih, a]
-      · simp [List.lookup, ne, ih, b, a]
+      · simp [List.lookup, ne, ih, b]
 
 private theorem written (p : Program) (m : ModId) (f : FileId) (r : RecordView)
     (items : List ItemView) (atFile : p.records.lookup f = some r) (order : items.Perm r.items) :
     (moduleDecls { p with records := p.records.map fun (g, x) =>
         if g = f then (g, { x with items }) else (g, x) } m).Perm (moduleDecls p m) := by
-  let q := { p with records := p.records.map fun (g, x) =>
+  let q : Program := { p with records := p.records.map fun (g, x) =>
         if g = f then (g, { x with items }) else (g, x) }
   have decls (g : FileId) : (q.view g).decls.Perm (p.view g).decls := by
     simp only [Modules.Program.view, q, edit]
     by_cases h : g = f
     · subst g
-      simp only [atFile, Option.map_some, if_true, Option.getD_some, RecordView.decls, Modules.itemDecls]
+      simp only [atFile, Option.map_some, ite_eq_left (rfl : f = f), Option.getD_some,
+        RecordView.decls, Modules.itemDecls]
       exact order.filterMap _
     · cases p.records.lookup g <;> simp [h]
   change ((p.recordsOf m).flatMap fun g => (q.view g).decls.map (g, ·)).Perm
@@ -319,30 +323,21 @@ private theorem localCheck {xs ys : List DeclView} (perm : xs.Perm ys)
       rw [hx] at present
       contradiction
   simp only [localCondition]
-  intro h
-  split at h
-  · contradiction
-  rename_i first
-  simp only [first]
-  split at h
-  · contradiction
-  rename_i e
-  simp only [c2.mp e]
-  split at h
-  next e => simpa only [e, ↓reduceIte] using h
-  next e =>
-    rw [ite_eq_right e]
-    split at h
-    · contradiction
-    rename_i hp
-    simp only [hp]
-    split at h
-    · contradiction
-    rename_i hr
-    simp only [hr]
-    split at h
-    · contradiction
-    next hx => simp only [empty hx]
+  split
+  · exact fun h => h
+  cases e : cond2 (shadowed stmts (all.eraseIdx k) xs true l) l with
+  | some => intro h; contradiction
+  | none =>
+    simp only [c2.mp e]
+    split
+    · exact fun h => h
+    split
+    · exact fun h => h
+    split
+    · exact fun h => h
+    split
+    · intro h; contradiction
+    next hx => simp [empty hx]
 
 private theorem clean {p q : Program} {m : ModId} {pr : Params} {l3 : L3Params}
     (raw : (moduleDecls q m).Perm (moduleDecls p m))
@@ -473,8 +468,8 @@ private theorem nominalKeys {pr : Params} {l3 : L3Params} {p : Program}
           have same := (Prod.mk.inj eq).1
           rw [List.mem_eraseDups, List.mem_filter] at hn
           simp [same] at hn
-  simpa only [Modules.Program.nominals, List.map_flatMap, List.map_map, Function.comp_def,
-    sourceKey, rows, nominal] using all _ p.unitModules (Nat.le_refl _) (fun {_} h => h)
+  simp only [Modules.Program.nominals, List.map_flatMap, List.map_map, Function.comp_def, sourceKey]
+  exact all _ p.unitModules (Nat.le_refl _) (fun {_} h => h)
 
 private abbrev Own := ModId × String × Decl
 
@@ -494,7 +489,7 @@ private theorem rows (pr : Params) (l3 : L3Params) (p : Program) :
   funext x
   obtain ⟨m, f, d⟩ := x
   simp only [own]
-  split <;> rfl
+  cases DeclId.ofRef p.stdRoot (.decl m d.name) <;> rfl
 
 private theorem ownKey {pr : Params} {l3 : L3Params} {p : Program} {x : Source} {a : Own}
     (h : own pr l3 p x = some a) : sourceKey x = (a.1, a.2.1) := by
@@ -538,7 +533,7 @@ private theorem texts {pr : Params} {l3 : L3Params} {p : Program}
   have different := List.all_eq_true.mp fixed s hs
   obtain ⟨a, _, rfl⟩ := List.mem_map.mp ht
   rw [same] at different
-  simp [Function.comp_def, row, DeclId.text, Modules.DeclRef.text, declarationKey,
+  simp [row, DeclId.text, Modules.DeclRef.text, declarationKey,
     String.toList_append, show ":".toList = [':'] by rfl] at different
 
 private theorem find {inv : Inventory} (nd : (inv.decls.map Prod.fst).Nodup)
