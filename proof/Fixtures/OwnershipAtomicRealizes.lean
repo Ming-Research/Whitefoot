@@ -30,8 +30,10 @@ symbol its own number, the program naming none a loop rebinds:
 - the kernel's walk of every interleaving (`firstAtomic_walk`), checked as
   its top to depth 16 (`firstAtomic_top`) and 102 subtrees
   (`OwnershipAtomicRealizesWalk1.lean` to `OwnershipAtomicRealizesWalk6.lean`)
-  joined by `walk_of_split_at` (`WalkSplit.lean`), gives the step clause
-  (`realizes_of_walk`, `WalkRealizes.lean`).
+  joined by `walk_of_split_at` (`WalkSplit.lean`), gives the step clause and,
+  by its test that every object a strand's atomic statement holds or has
+  begun on lives, `StatementObjectsLive` (`realizes_of_walk`,
+  `WalkRealizes.lean`).
 
 Every machine an execution reaches then meets the premises of the
 statements about runs (`firstAtomic_premises`), its trace free of races by
@@ -200,7 +202,13 @@ theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m 
     envFree L m = true ∧ m.record = true ∧
       realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m = true := by
   simp only [realizedTest, Bool.and_eq_true] at h
-  exact ⟨h.1.1, h.1.2, h.2⟩
+  exact ⟨h.1.1.1, h.1.1.2, h.1.2⟩
+
+/-- The test at each machine of the walk gives `statementObjectsLiveB`. -/
+theorem realizedTest_live (L : Lowered) (m : Machine Pt) (h : realizedTest L m = true) :
+    statementObjectsLiveB m = true := by
+  simp only [realizedTest, Bool.and_eq_true] at h
+  exact h.2
 
 /-- The first case's transcription, lowered, realizes its program under
 every environment. -/
@@ -209,7 +217,7 @@ theorem firstAtomic_realizes (env : Env) :
       (fun _ _ => Sym.own) := by
   refine realizes_of_walk firstAtomic_static rfl (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
     firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
-    (realizedTest_parts firstAtomic) ?_ env
+    (realizedTest_parts firstAtomic) (realizedTest_live firstAtomic) ?_ env
   -- This program supplies no positive answers, at any node.
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
@@ -275,8 +283,10 @@ def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
   OwnFixture.firstAtomic_insAgree OwnFixture.firstAtomic_rebound OwnFixture.firstAtomic_consts
   OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_realizes OwnFixture.firstAtomic_premises
   OwnFixture.firstAtomic_releaseWalkOrder OwnFixture.firstAtomic_top OwnFixture.firstAtomic_subtrees
-  OwnFixture.subtreesFrom_end Kernel.realizes_of_walk Kernel.runPremises_of_walk
+  OwnFixture.subtreesFrom_end OwnFixture.realizedTest_parts OwnFixture.realizedTest_live
+  Kernel.realizes_of_walk Kernel.runPremises_of_walk
   Kernel.capturesKept_const Kernel.stepClause_of_walk Kernel.nodeAtIns_eq Kernel.stepRealizes_eq_at
-  Kernel.walk_of_split Kernel.walk_of_split_at
+  Kernel.walk_of_split Kernel.walk_of_split_at Kernel.statementObjectsLive_of_walk
+  Kernel.statementObjectsLiveB_iff Kernel.terminate_objects
 
 end OwnFixture

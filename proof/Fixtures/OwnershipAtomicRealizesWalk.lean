@@ -8,10 +8,12 @@ import Whitefoot.WalkSplit
 The kernel follows every interleaving of `firstAtomic` from its start under
 the empty environment with every order open (`walk`, `Walk.lean`). At each
 machine it tests that no strand's next step reads the environment
-(`envFree`), that the machine records its trace, and that the step of every
+(`envFree`), that the machine records its trace, that the step of every
 running frame realizes its node (`realizedAt`, reading the states on entry to
-the nodes from the list `firstAtomic.ins`); at each machine where no strand
-has a step, that the trace has no race by events (`racesE`). No execution
+the nodes from the list `firstAtomic.ins`), and that every object a strand's
+atomic statement holds or has begun on lives (`statementObjectsLiveB`); at
+each machine where no strand has a step, that the trace has no race by
+events (`racesE`). No execution
 takes 34 steps.
 
 One kernel check of the whole walk, 4765 machines, needs more memory than a
@@ -31,11 +33,14 @@ namespace OwnFixture
 open Kernel
 
 /-- The test at each machine of the walk of a lowering: no strand's next
-step reads the environment, the machine records its trace, and every running
+step reads the environment, the machine records its trace, every running
 frame's step realizes its node (`realizedAt`) under the valuation that gives a
-symbol its own number, the states on entry read from the lowering's list. -/
+symbol its own number, the states on entry read from the lowering's list, and
+every object a strand's atomic statement holds or has begun on lives
+(`statementObjectsLiveB`). -/
 def realizedTest (L : Lowered) (m : Machine Pt) : Bool :=
-  envFree L m && m.record && realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m
+  envFree L m && m.record && realizedAt L cells L.prog L.pr (fun p => some p) Sym.own L.insOf m &&
+    statementObjectsLiveB m
 
 /-- The test at each machine where no strand has a step: the trace has no
 race by events. -/

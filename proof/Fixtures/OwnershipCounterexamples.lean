@@ -3,6 +3,7 @@ import Whitefoot.OwnProofs.OccupiedSlots
 import Whitefoot.OwnProofs.Resolution
 import Fixtures.OwnershipCases
 import Whitefoot.OwnProofs.RowEditShares
+import Fixtures.OwnershipAtomic
 
 /-!
 # Instances the statements of part L4 did not hold of as first written
@@ -2200,7 +2201,11 @@ handle into `r` and taking the box leaves just that handle in the sibling
 field. The exit releases the field before the remaining owner. Compare the
 derived walk with the same change of walk as in `walkOnShell` at node 3.
 The latter also ends the statement's handle when it reaches the empty owner.
-The binding `v` still names the state at the entry to node 4 [SHARE-2]. -/
+The binding `v` still names the state at the entry to node 4 [SHARE-2].
+`RealizesProgram` now requires that the object a strand's atomic statement
+holds or has begun on lives at every machine (`StatementObjectsLive`), which
+this lowering and `twice` below break at the end of life, before the
+statement completes. -/
 
 private def atomicShell : Lowered := { prog := [{
   locals := [("h", "Shared", .own), ("v", "u64", .ref), ("r", "BoxHandle", .own),
@@ -2280,87 +2285,43 @@ private def twice : Lowered := { two with
 
 #eval expectEq "unchanged walks, only the row differs" (stateRelease twice 4) (some (true, true, false, false))
 
--- Both arms give r a target. The second predecessor of 5 has no
--- path from entry. The analysis still includes its state alternative.
-private def extraTarget : Lowered := { prog := [{
-  locals := [("h", "Shared", .own), ("x", "u64", .own), ("v", "u64", .ref), ("r", "u64", .ref)],
-  nodes := [
-    nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-    nd [.init "x" (.leaf (lit (u 1))), .formRef "r" (B "x")] [5],
-    nd [.share "h" (.leaf (lit (u 0))) "u64"] [3],
-    nd [.atomicBegin "v" (B "h") []] [4],
-    nd [.init "x" (.leaf (lit (u 1))), .formRef "r" (via "v")] [5],
-    nd [.scopeExit [["r", "x", "h"]]] [6],
-    nd [retStatus 0] []] }] }
+/-- The walk of every interleaving of `L` under the empty environment, with
+`test` at each machine and no test at an end; false also where an
+interleaving takes 40 steps. -/
+private def walkTesting (test : Machine Pt → Bool) (L : Lowered) : Bool :=
+  walk L ({} : Env).unordered test (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
 
-private def extraChoice : Option (Bool × Bool × Bool × Bool) := do
-  let b ← extraTarget.prog[0]?
-  let a ← ((analyzeBody cells (extraTarget.pr 0) b).pass.ins[5]?).bind id
-  let h ← a.holders.find? (·.name == "r")
-  let m := (checkRunUntil extraTarget (· == (0, 5))).machine
-  let [st] := m.strands | none
-  let [f] := st.frames | none
-  guard (f.point == (0, 5) && st.holding.isEmpty)
-  return (b.opensOnEntry[5]? == some (some none), h.invalid.isNone,
-    h.targets.any (fun l => l.root == .state "v"),
-    m.store.root? (.binding f.act "r") == some (.ref (Place.binding f.act "x")))
+-- With no test every walk is true, so 40 steps bound each execution.
+#eval expectEq "every walk ends within its bound"
+  ([atomicShell, earlyEnd, two, twice, atomicG].map (walkTesting fun _ => true))
+  [true, true, true, true, true]
 
-#guard premisesHold extraTarget && stepPremisesHold extraTarget
-#guard (checkRun extraTarget).exit == some 0 && (checkRun extraTarget).findings.isEmpty
-#eval expectEq "closed join, valid r has a state alternative but selects x" extraChoice
-  (some (true, true, true, true))
+-- The liveness premise is false of both faulty lowerings and true of both
+-- controls and of `atomicG`, whose completion ends the statement's last
+-- handle, ended machines included.
+#eval expectEq "the objects of unfinished statements live"
+  ([atomicShell, earlyEnd, two, twice, atomicG].map (walkTesting statementObjectsLiveB))
+  [true, false, true, false, true]
 
--- An entered loop head with no forward predecessor. The callee has
--- no statement, but its atomic end completes its caller's statement.
-private def wrongFrame (finish : Bool) : Lowered := { prog := [
-  { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
-    nodes := [
-      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
-      nd [.scopeExit [["h"]]] [3],
-      nd [.call 1 [] [] none false] [4],
-      nd [.atomicEnd "v"] [5],
-      nd [.scopeExit [["v"]]] [6],
-      nd [retStatus 0] []] },
-  { locals := [("z", "u64", .ref)],
-    nodes := [
-      nd [] [4],
-      nd (if finish then [.atomicEnd "z"] else []) [2],
-      nd [.scopeExit [["z"]]] [3],
-      nd [retUnit] [],
-      nd [] [] (some 1)] }] }
+/-- Along the steps `stateRelease` takes from node `j` (the exit, both
+releases and the end of life), the liveness test at each machine, and
+whether after the end of life the strand still holds the object, which lived
+before that step and no longer lives. -/
+private def liveAlong (L : Lowered) (j : Nat) : Option (List Bool × Bool) := do
+  let start := (checkRunUntil L (· == (0, j))).machine
+  let exit ← stepBy L {} start []
+  let first ← stepBy L {} exit []
+  let second ← stepBy L {} first []
+  let dead ← stepBy L {} second []
+  let [st] := dead.strands | none
+  let o : ObjId := ([], 0)
+  let before ← second.obj? o
+  let after ← dead.obj? o
+  return ([start, exit, first, second, dead].map statementObjectsLiveB,
+    st.holding == [o] && before.live && !after.live)
 
-private def crossedStep : Option (Bool × Bool × Bool × Bool) := do
-  let L := wrongFrame true
-  let start := (checkRunUntil L (· == (1, 1))).machine
-  let finish ← stepBy L {} start []
-  let m ← stepBy L {} finish []
-  let [st] := m.strands | none
-  let [f,g] := st.frames | none
-  let [.release p _] := st.pending | none
-  guard (m.record && m.ended.isNone && st.id == [] && st.holding.isEmpty &&
-    f.point == (1, 2) && g.point == (0, 4) && p == ⟨.state ([], 0), []⟩)
-  let r := Root.binding g.act "v"
-  guard (m.store.root? r == some (.ref p) && refValid m.trace r)
-  let rt := stackRootTy L.prog some st.frames m.store
-  let shared := st.frames.all fun x =>
-    match L.prog[x.point.1]?, entryAt cells L x.point.1 x.point.2 with
-    | some b, some (a, _) => targetsShared cells Sym.own m.store rt b x.act (fun _ => none) a
-    | _, _ => false
-  let m' ← stepBy L {} m []
-  guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
-  return ((machineChecks cells L [] m).isEmpty, shared, refValid m'.trace r,
-    ((machineChecks cells L [] m').filter (·.1 == "FrameAgrees")).isEmpty)
-
-#guard [false, true].all fun fin =>
-  let L := wrongFrame fin
-  premisesHold L && stepPremisesHold L
-#guard (checkRun (wrongFrame false)).exit == some 0 && (checkRun (wrongFrame false)).findings.isEmpty
-#eval expectEq "a callee ends the caller's last handle through a backedge" crossedStep
-  (some (true, true, false, false))
-
-#guard ((wrongFrame true).prog[1]?).any fun b =>
-  b.opensOnEntry[1]? == some none && b.opensOnEntry[4]? == some (some none) && b.atomicsClosed
+#eval expectEq "live up to the end of life, held after it"
+  [liveAlong earlyEnd 3, liveAlong twice 4] (List.replicate 2 (some ([true, true, true, true, false], true)))
 
 end OwedExamples
 

@@ -6436,20 +6436,22 @@ that can choose a release action or copy a handle.
 
 ### What the scope exit items already cover
 
-A third probe, `wrongFrame` in `OwedExamples`, has a callee whose only
-statement end lies at a loop head that no forward edge reaches. The
-callee's end completes its caller's statement and ends the last handle.
-The pending state release then invalidates the caller's valid binding `v`
-and breaks agreement (`crossedStep`, passed in
+A third probe, `wrongFrame` in `OwedExamples` at `1d99c9386`, has a
+callee whose only statement end lies at a loop head that no forward edge
+reaches. The callee's end completes its caller's statement and ends the
+last handle. The pending state release then invalidates the caller's valid
+binding `v` and breaks agreement (`crossedStep`, passed in
 [proof run 50594063746](https://github.com/Ming-Research/Whitefoot/actions/runs/50594063746)
 at `1d99c9386`). This is the fault of #1071's `skippedEnd`. #1071's
 backedge check in `Body.atomicsClosed` refuses it, so the pending step
 needs no correction of its own for this case. By that check's definition
 the callee's backedge from node 4 reaches the unlabelled node 1, so
-`wrongFrame true` fails `premisesHold` once the check is on main and its
-guard must go.
+`wrongFrame true` fails `premisesHold` once the check is on main. The
+probe repeats `skippedEnd` and stays at that revision; the fixture no
+longer has it.
 
-The probe `extraTarget` (`cd31580e8`) asks whether the analysis alone
+The probe `extraTarget` (`cd31580e8`, also at `1d99c9386` and removed
+since, as nothing reads it) asks whether the analysis alone
 can tie a valid state selection to an open statement. It cannot. At a
 join whose second predecessor has no path from the entry, the valid `r`
 keeps a state alternative from that predecessor, while the run selects
@@ -6523,6 +6525,39 @@ transitions unchanged and makes the obligation explicit for each
 provider of a lowering. It only protects the objects of unfinished
 statements. The release and counting statements still need their own
 stronger inputs.
+
+### The premise in `RealizesProgram`
+
+The chosen form is `StatementObjectsLive` in `proof/Whitefoot/Realizes.lean`.
+At every machine an execution reaches, ended ones included, each object `o`
+with `o ∈ st.holding ∨ st.mode.begun o = true` for a strand `st` has a live
+entry (`Machine.statementsLive`, `HeldObjectsLive`'s conclusion word for
+word). `statementObjectsLiveB` decides it at one machine
+(`statementObjectsLiveB_iff`). The premise is the second half of
+`RealizesProgram`'s 15th conjunct, paired with `CapturesKept`. The proofs
+that bind that position by pattern are `capturesKept_of_realizes` and the new
+`statementObjectsLive_of_realizes`, and those that read `LawfulCells` after
+it keep their patterns. `StepFrom` reaches it through `Reached`, so
+`OwedStepAgrees` keeps its statement. `Mode.begun` moved unchanged from
+`Concurrency.lean` to `Strand.lean`, which `Realizes.lean` reaches. The L12
+fixtures' `framesAndInvariants` reads the same Bool in place of its own
+`heldLiveB`.
+
+A walk whose test at each machine includes the Bool gives the premise under
+every environment (`statementObjectsLive_of_walk` in `WalkRealizes.lean`).
+The host's termination keeps the strands and the objects
+(`terminate_shape`, `terminate_objects`). `realizes_of_walk` takes that
+test. Both instances of `RealizesProgram` add it to their walks:
+`realizedTest`, which the kernel checks over the 102 subtrees of
+`firstAtomic`, and the second case's `node` in `SecondCaseWalk.lean`. The
+counterexamples fixture walks every interleaving with exactly the Bool as
+its test. The results are false for `earlyEnd` and `twice` and true for
+`atomicShell`, `two` and `atomicG`, and the same walks with no test are all
+true, so the bound of 40 steps is not the cause of either false result.
+Along the actual steps of each faulty run (`liveAlong`), the test is true at
+the exit, after both releases and before the end of life. It is false at
+the machine after the end of life, where the strand's `holding` still names
+the object.
 
 ### The pending step's proof after the premise
 
