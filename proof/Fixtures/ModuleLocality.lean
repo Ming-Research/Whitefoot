@@ -133,9 +133,12 @@ private def boundWithEntries : Program :=
   let p := BundleSelection.unbound
   let app := { p.graphAt [] with entries := [entryOf "app" ["main"] false] }
   let lib := { p.graphAt hostModule.pkg with entries := [libraryEntry] }
-  { p with main := .graph [], stdRoot := BundleSelection.direct.stdRoot,
-    host := { p.host with files := rootIface :: stdBundleFile :: p.host.files },
-    graphs := [([], app), (hostModule.pkg, lib)], records := (rootIface, {}) :: p.records }
+  { p with
+    main := .graph []
+    stdRoot := BundleSelection.direct.stdRoot
+    host := { p.host with files := rootIface :: stdBundleFile :: p.host.files }
+    graphs := [([], app), (hostModule.pkg, lib)]
+    records := (rootIface, {}) :: p.records }
 
 #guard match boundUnit boundWithEntries with
   | .ok u => u.walk.bound [] "other" == some hostModule.pkg && u.modules == [rootMod, hostModule]
