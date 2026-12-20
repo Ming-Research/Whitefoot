@@ -509,7 +509,7 @@ Part L4's self-tail call captures each reference argument and hands it to its pa
 - rejected: an agent proposed checking the trace for matching new bindings after each transfer; the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
 
 ### decision l4-atomic-entry-excludes-live-state-references
-L4 excludes a valid state reference in the frame at atomic begin and excludes both a begin and local atomic state accesses when the row reaches state through a parameter.
+L4 excludes an atomic begin while any frame of its strand holds a typed reference into state, and a begin or local state access when the row reaches state through a parameter.
 - rejected: an agent proposed tracking each handle's origin and state type through the run; the architect rejected it for the owner, because that must cover moves, aggregates and calls and still permits nested statements with matching declarations.
 
 ### decision l4-atomic-entry-requires-a-binding-record

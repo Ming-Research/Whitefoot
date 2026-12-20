@@ -8913,7 +8913,7 @@ private def stateSourceChecks (l : Lowered) : Option (Bool × Bool × Bool × Bo
   return (stepActs c 1 l.prog some st.frames val m.store f.act before a node s evs ctl,
     stepLeaves c l.prog val m.store f.act before a node s evs ctl,
     rowSources c l.prog val m.store (frameTypes l st.frames) f.act before ⟨a, 0, 0, []⟩ node.evs,
-    atomicSources c m.store s f.act a node)
+    atomicSources c m.store s f.act a node (callersOutsideState (nodeAt? cells l.prog l.pr) some (st.frames.drop 1) m.store))
 
 private def checkStateType (mismatch : Bool) : IO Unit := do
   let l := shadowStateType mismatch
@@ -8947,9 +8947,10 @@ def readPassedState : Lowered :=
     (checkRun readPassedState).findings, (checkRun readPassedState).exit)
   (true, true, some (true, true, true, true), [], some 0)
 
-/-- Isolate the two inputs of the state check at the reached begin.
-The last two cases use a direct state location as a unit test of
-the premise alone, with and without a reached parameter. -/
+/-- Isolate the inputs of the state check at the reached begin, the
+frames below taken to hold no state but in the last case. Two cases use a
+direct state location as a unit test of the premise alone, with and
+without a reached parameter. -/
 private def stateSourceInputs : Option (List Bool) := do
   let l := shadowStateType false
   let (m, f, _) ← stepAt l (1, 0)
@@ -8958,9 +8959,9 @@ private def stateSourceInputs : Option (List Bool) := do
   let noHolders := { a with holders := [] }
   let localRead := nd [.read ⟨.state "w", []⟩] [1]
   let check := fun (ctx : Ctx T) => atomicSources ctx m.store m.store f.act
-  return [check noRow a node, check c noHolders node, check noRow noHolders node,
-    check c a localRead, check noRow a localRead]
+  return [check noRow a node true, check c noHolders node true, check noRow noHolders node true,
+    check c a localRead true, check noRow a localRead true, check noRow noHolders node false]
 
-#guard stateSourceInputs == some [false, false, true, false, true]
+#guard stateSourceInputs == some [false, false, true, false, true, false]
 
 end OwnCounter

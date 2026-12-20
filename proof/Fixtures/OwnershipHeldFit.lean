@@ -111,15 +111,16 @@ def stateOverSlot : Lowered :=
   (some (true, true, some (false, true, true)))
 
 /-- Isolate each boundary of the realization check by using an ordinary
-parameter read. These are variations of a reached store, not claims about
-which stores are reachable. A reference to a field is not a statement
-binding to the whole state. -/
+parameter read, which does not begin, so the frames below are not read.
+These are variations of a reached store, not claims about which stores
+are reachable. A reference to a field is not a statement binding to the
+whole state. -/
 private def stateOriginInputs : Option (List Bool) := do
   let l := stateOverField 0 true
   let (m, f, .ok s _ (.atomicBegin o _ _)) ← stepAt l (1, 0) | none
   let (c, a, _) ← nodeAt? cells l.prog l.pr 1 0
   let read := nd [.read (via "p")] [1]
-  let both := fun before after => atomicSources c before after f.act a read
+  let both := fun before after => atomicSources c before after f.act a read true
   let incoming := Root.binding f.act (entryName "p")
   let here := Root.binding f.act "w"
   let q : Place := ⟨.state o, []⟩
@@ -130,7 +131,7 @@ private def stateOriginInputs : Option (List Bool) := do
   let noRow := { c with body := { c.body with row := [] } }
   return [both s m.store, both m.store s, both s s, both empty (s.setRoot incoming none),
     both different different, both caller caller, both m.store (s.setRoot here (some (.ref (q.below [0])))),
-    atomicSources noRow s s f.act a read, both (m.store.setRoot incoming none) s]
+    atomicSources noRow s s f.act a read true, both (m.store.setRoot incoming none) s]
 
 #eval expectEq "saved entry, both boundaries, object and activation" stateOriginInputs
   (some [false, false, false, false, true, true, true, true, true])

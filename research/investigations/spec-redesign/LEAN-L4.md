@@ -3072,6 +3072,39 @@ The build ran without a restored cache on an AMD EPYC 7763 and exited
 0 after 1210.872 s against 235 s. This gives no marginal cost for
 the extra check.
 
+#### A begin below a frame that holds the state (#1517)
+
+The test of this work's `deeperShadow` puts an ordinary helper between
+the frame holding the passed state and the frame that begins. On
+`f5d34fea6` [proof run 50616048307](https://github.com/Ming-Research/Whitefoot/actions/runs/50616048307)
+and on `d767cfb6d` [proof run 50616050250](https://github.com/Ming-Research/Whitefoot/actions/runs/50616050250)
+reported no realization finding at function 2's begin. The waiting
+helper's entry still selected the whole state. Its type changed from
+`u64` to `Ring<Shared>` after the row. `SuspendedFramesAgree` judges the
+waiting frames in the row's store with the whole stack's root types, so
+the graph refutes it under the realization premise. The frame that
+begins holds no valid state reference and its row is empty. The
+condition on that frame alone therefore cannot see the helper below.
+Passing only the handle from the first statement's frame gives the same
+graph without the helper. There the waiting frame's own statement binding
+is the reference that changes type.
+
+Trial: at a begin, judge every frame of the strand by the references
+whose selections the frame invariant types (`refsTyped`). For each frame
+these are the entries of the reference parameters its row reaches, the
+argument temporaries of its reference parameters and the holders valid
+in the state on entry to its node. Read a frame below from the analysis
+at its own node, as `FrameAgreesAt` does. Do not search stored statement
+bindings, since an ended statement's binding still stores its
+reference. `statementsInTurn` ends the first statement before the call
+and checks that the record remains. Expect `deeperShadow` and
+`handleOnlyShadow` to fail realization at function 2 node 0, reported
+as `atomic sources`, with both declarations. Expect the waiting type to
+change only with the different declaration. Expect `statementsInTurn`
+to exit 0 without findings, and every earlier fixture and instance walk
+to keep its result. A finding in a lawful case or a failing walk rejects
+the trial.
+
 ### Block D's ownership after a row (#1013)
 
 Do the program and step premises imply both clauses of `RowOwnersLive`?

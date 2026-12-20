@@ -172,15 +172,15 @@ theorem stepRealizes_atomicSources {P : Type} {tc : TypeCells Ty} {val : Valuati
     {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
     (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
     (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
-    atomicSources c st store act a n = true := by
+    atomicSources c st store act a n (callersOutsideState (nodeAt? tc prog pr) nodeOf (frames.drop 1) st) = true := by
   simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
   exact h.2.2
 
 /-- Both lookups are about the object of the saved input reference.
 The output may already have replaced the entry binding. -/
 theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
-    {a : AState Ty} {node : Node Ty} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
-    (sources : atomicSources c entry after act a node = true) (mem : e ∈ c.body.row)
+    {a : AState Ty} {node : Node Ty} {callers : Bool} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node callers = true) (mem : e ∈ c.body.row)
     (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
     (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
     c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true := by
