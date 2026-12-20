@@ -1209,17 +1209,12 @@ def RowAccess.Keeps {d : RowRun C P Ty} (x : RowAccess d) (h : Holder Ty) (w : R
   keepsAccess d.R.tc (d.R.val d.m d.f) x.before (d.R.rootTy d.st.frames x.before) d.f.act d.strand
     (d.m.originOf d.strand) h.name x.access w = true
 
-/-- Part 6b's case for the key sets a reference depends on [PRE-1]: an
-access a row keeps for `h` leaves the root of each key set the reference
-records holding release work. `keepsTests` keeps the access from covering
-a key set, but a write elsewhere under the same root can change what that
-root owns, so this needs a fact of reachable stores that `selectorRootsLive`
-does not record. -/
+/-- An access which preserves a selection also preserves the storage
+backing each of that selection's key sets [PRE-1]. -/
 def RowSelectorRootsKept : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : RowAccess d.toRowRun)
-    (h : Holder Ty) (w : RowSelection Ty) (held : Held),
-    x.before.root? (.binding d.f.act h.name) = some held → x.Keeps h w →
-    selectorRootsLive x.before held = true → selectorRootsLive x.after held = true
+    (h : Holder Ty) (w : RowSelection Ty), x.Keeps h w →
+    selectorRootsLive x.before w.held = true → selectorRootsLive x.after w.held = true
 
 /-- The static access the access matches, by the witnesses of
 `RowAccess.Matched`, has a location that is a cover of a target identity one

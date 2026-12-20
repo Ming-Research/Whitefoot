@@ -17,29 +17,6 @@ including work introduced earlier in this row.
 
 namespace Kernel.RowOwners
 
-private def EmptyParts (ps : Parts) : Prop := ps.handles = [] ∧ ps.allocations = 0
-
-private theorem empty_agg {h t ps} :
-    (Owned.agg h t ps).releaseWork = false ↔ h = false ∧ EmptyParts ps := by
-  cases h <;> simp [Owned.releaseWork, Owned.handles, Owned.allocations, EmptyParts]
-
-private theorem empty_full {v ps} :
-    EmptyParts (.full v ps) ↔ v.releaseWork = false ∧ EmptyParts ps := by
-  simp [EmptyParts, Parts.handles, Parts.allocations, Owned.releaseWork, and_assoc,
-    and_left_comm, and_comm]
-
-private theorem empty_get {ps : Parts} {i : Nat} {v : Owned}
-    (he : EmptyParts ps) (hg : ps.get? i = some (some v)) : v.releaseWork = false := by
-  induction i generalizing ps with
-  | zero =>
-    cases ps <;> cases hg
-    exact (empty_full.mp he).1
-  | succ i ih =>
-    cases ps with
-    | nil => cases hg
-    | vacant ps => exact ih (ps := ps) he hg
-    | full _ ps => exact ih (empty_full.mp he).2 hg
-
 private theorem empty_set {ps qs : Parts} {i : Nat} {w : Option Owned}
     (he : EmptyParts ps) (hw : w.any Owned.releaseWork = false)
     (hs : ps.set? i w = some qs) : EmptyParts qs := by
@@ -68,53 +45,6 @@ private theorem empty_set {ps qs : Parts} {i : Nat} {w : Option Owned}
       rw [Parts.set?] at hs
       obtain ⟨_, h, rfl⟩ := Option.map_eq_some_iff.mp hs
       exact empty_full.mpr ⟨hv, ih ht h⟩
-
-/-- The entries of a map with no release work hold none. -/
-private def EmptySparse (s : Sparse) : Prop := s.handles = [] ∧ s.allocations = 0
-
-private theorem empty_keyed {s : Sparse} : (Owned.keyed s).releaseWork = false ↔ EmptySparse s := by
-  simp [Owned.releaseWork, Owned.handles, Owned.allocations, EmptySparse]
-
-private theorem empty_cell {k ps tail} :
-    EmptySparse (.cell k ps tail) ↔ EmptyParts ps ∧ EmptySparse tail := by
-  simp [EmptySparse, EmptyParts, Sparse.handles, Sparse.allocations, and_assoc, and_left_comm, and_comm]
-
-private theorem empty_find : ∀ {s : Sparse} {i : Nat} {ps : Parts}, EmptySparse s →
-    s.find? i = some ps → EmptyParts ps
-  | .nil, _, _, _, hf => by simp [Sparse.find?] at hf
-  | .cell k qs tail, i, ps, he, hf => by
-    obtain ⟨hq, ht⟩ := empty_cell.mp he
-    simp only [Sparse.find?] at hf
-    split at hf
-    · cases hf
-    split at hf
-    · cases hf
-      exact hq
-    · exact empty_find ht hf
-
-/-- An entry of such a map, or the default of an absent key, holds none. -/
-private theorem empty_entry {s : Sparse} {i : Nat} {x : Owned} (he : EmptySparse s)
-    (hg : s.get i = some x) : x.releaseWork = false := by
-  unfold Sparse.get at hg
-  cases hf : s.find? i with
-  | none =>
-    rw [hf] at hg
-    have hx : Owned.agg false 0 .nil = x := Option.some.inj hg
-    subst hx
-    exact empty_agg.mpr ⟨rfl, by simp [EmptyParts, Parts.handles, Parts.allocations]⟩
-  | some ps =>
-    rw [hf] at hg
-    have hp := empty_find he hf
-    cases ps with
-    | nil => simp [Sparse.unpack] at hg
-    | vacant r =>
-      have hx : Owned.agg false 1 (.vacant r) = x := Option.some.inj hg
-      subst hx
-      exact empty_agg.mpr ⟨rfl, hp⟩
-    | full v r =>
-      have hx : Owned.agg false 1 (.full v r) = x := Option.some.inj hg
-      subst hx
-      exact empty_agg.mpr ⟨rfl, hp⟩
 
 private theorem empty_skip {n : Nat} {s : Sparse} (he : EmptySparse s) : EmptySparse (Sparse.skip n s) := by
   cases s with

@@ -1651,8 +1651,8 @@ private theorem selection (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : He
     intro q hq
     have off := List.all_eq_true.mp (d.argument_outside hh).2 q
       (List.mem_append_right h.base.toList hq)
-    rw [d.outside_root off]
-    exact List.all_eq_true.mp pair.2 q hq
+    simpa only [Store.get?, d.outside_root off] using
+      (show selectorBacked (d.m.store.get? q) = true from List.all_eq_true.mp pair.2 q hq)
   replace fit := pair.1
   rw [← and_assoc]
   refine ⟨?_, live⟩

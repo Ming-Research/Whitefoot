@@ -1,3 +1,4 @@
+import Whitefoot.OwnProofs.ReleaseWork
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.Joins
@@ -2002,7 +2003,7 @@ theorem selector_roots {x : Held}
   have free := List.all_eq_true.mp (Bool.and_eq_true_iff.mp own).2 _ List.mem_cons_self
   have away : ∀ q ∈ x.selectors, Untouched o act name q.root := by
     intro q hq
-    have work := List.all_eq_true.mp live q hq
+    have work := RowOwners.selector_owner (s := u) (q := q) (List.all_eq_true.mp live q hq)
     constructor
     · intro eq
       rw [eq, h.tracked.empty] at work
@@ -2016,7 +2017,7 @@ theorem selector_roots {x : Held}
         simp [Store.get?, Place.binding, hr, work] at free
   refine ⟨away, List.all_eq_true.mpr ?_⟩
   intro q hq
-  rw [h.root (away q hq)]
+  rw [h.get (away q hq)]
   exact List.all_eq_true.mp live q hq
 
 theorem temporaries (own : ownersLive u b act [Place.binding act name] [] out = true)

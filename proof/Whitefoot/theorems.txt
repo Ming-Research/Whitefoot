@@ -462,7 +462,7 @@ AtomicEndStepShares L4 open
 # set's root holding release work; of a program that is not sequential it is
 # still to be proved (#1221).
 RowSelectionKept L4 open
-RowSelectorRootsKept L4 open
+RowSelectorRootsKept L4 proved RowKept.rowSelectorRootsKept
 
 # #1518 OwnProofs/RowHeldFit.lean, block D, part 6c2
 RowHeldFit L4 open

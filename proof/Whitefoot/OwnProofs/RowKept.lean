@@ -1294,19 +1294,57 @@ theorem fit_place (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun)
 
 /-! ## Joining the clauses of the same selection -/
 
-theorem fit_held (roots : RowSelectorRootsKept) (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun)
-    {held : Held} (root : x.before.root? (.binding d.f.act h.name) = some held) (keep : x.Keeps h w)
+omit [DecidableEq Ty] in
+private theorem selector_not_covered {a : Access} {strand origin : StrandId}
+    (keep : keepsTests strand origin a w = true) (wr : a.writes = true)
+    (mem : q ∈ w.held.selectors) : a.place.covers q ≠ true := by
+  intro covers
+  have part : q ∈ w.held.support.places := List.mem_append_right _ mem
+  have ends (inv : InvEv Place Root) (bad : w.held.support.endedBy inv = true)
+      (event : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some inv) : False := by
+    simp [keepsTests, event, bad] at keep
+  have written : w.held.support.endedBy (.write a.place) = true :=
+    List.any_eq_true.mpr ⟨q, part, covers⟩
+  cases hk : a.kind with
+  | read => simp [Access.writes, hk] at wr
+  | write => exact ends _ written (by simp [invEvOf, hk])
+  | consume =>
+    cases hu : a.updateTarget with
+    | true => exact ends _ written (by simp [invEvOf, hk, hu])
+    | false => exact ends (.consume a.place) (List.any_eq_true.mpr ⟨q, part, covers⟩)
+        (by simp [invEvOf, hk, hu])
+
+private theorem SameHead.backed {a b : Option Held} (head : SameHead a b)
+    (backed : selectorBacked a = true) : selectorBacked b = true := by
+  cases head with
+  | same => exact backed
+  | @agg hp tag _ _ _ => cases hp <;> cases tag <;> exact backed
+  | keyed => contradiction
+
+theorem rowSelectorRootsKept : RowSelectorRootsKept := by
+  intro C P Ty _ _ d x h w keep live
+  rcases edit_of_advance x.advance with same | ⟨wr, edit, _⟩
+  · rw [← same]
+    exact live
+  have tests := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
+  apply List.all_eq_true.mpr
+  intro q mem
+  exact (edit.head (selector_not_covered tests wr mem)).backed (List.all_eq_true.mp live q mem)
+
+theorem fit_held (hseq : d.R.prog.sequential = true) (x : RowAccess d.toRowRun)
+    (root : x.before.root? (.binding d.f.act h.name) = some w.held) (keep : x.Keeps h w)
     (typed : holderTyped d.R.tc x.before (startTy d) d.b d.f.act h = true)
-    (outside : ∀ q ∈ held.targets.getD [], outsideAct d.f.act q = true)
-    (fit : heldFits d.R.tc x.before (holes d) d.b h.name held = true) :
-    heldFits d.R.tc x.after (holes d) d.b h.name held = true := by
+    (outside : ∀ q ∈ w.held.targets.getD [], outsideAct d.f.act q = true)
+    (fit : heldFits d.R.tc x.before (holes d) d.b h.name w.held = true) :
+    heldFits d.R.tc x.after (holes d) d.b h.name w.held = true := by
   unfold heldFits at fit ⊢
   unfold holderTyped at typed
   split at fit
   · rename_i u decl
     simp only [decl, bindingTyped, root] at typed ⊢
     obtain ⟨fit, live⟩ := Bool.and_eq_true_iff.mp fit
-    refine Bool.and_eq_true_iff.mpr ⟨?_, roots C P Ty d x h w held root keep live⟩
+    refine Bool.and_eq_true_iff.mpr ⟨?_, rowSelectorRootsKept C P Ty d x h w keep live⟩
+    generalize w.held = held at typed outside fit ⊢
     cases held with
     | owned => simp [Held.sel?, selFitsExcept] at fit
     | ref q => exact fit_place hseq x (outside q (by simp [Held.targets])) typed fit
@@ -1682,7 +1720,7 @@ theorem bindings_kept (before : RowSelected d.toRowRun h x.before x.prior w) {v 
 
 /-! ## Joining the clauses of the same selection -/
 
-theorem preserve (tails : TailSelectorsOutside) (roots : RowSelectorRootsKept)
+theorem preserve (tails : TailSelectorsOutside)
     (hseq : d.R.prog.sequential = true)
     (matched : x.Matched) (survives : x.Survives h) (before : RowSelected d.toRowRun h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (keep : x.Keeps h w) :
@@ -1728,29 +1766,29 @@ theorem preserve (tails : TailSelectorsOutside) (roots : RowSelectorRootsKept)
     rw [before.places]
     exact fun q m _ => edit.typed (safe q m)
   · intro out
-    refine fit_held roots hseq x before.root keep typed ?_ (before.fits out)
+    refine fit_held hseq x before.root keep typed ?_ (before.fits out)
     rw [before.places]
     exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp out).1
 
 end RowKept
 
 /-- `RowSelectionKept` for each sequential program, from the open
-`TailSelectorsOutside` that `rowPrefixReferences_of` takes and the open
-`RowSelectorRootsKept` for the key sets a reference depends on. -/
-theorem rowSelectionKept_of_sequential (tails : TailSelectorsOutside) (roots : RowSelectorRootsKept) :
+`TailSelectorsOutside` that `rowPrefixReferences_of` takes and
+`rowSelectorRootsKept` for the key sets a reference depends on. -/
+theorem rowSelectionKept_of_sequential (tails : TailSelectorsOutside) :
     ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.R.prog.sequential = true →
       ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
       ¬ BindsRoot (.binding d.f.act h.name) x.added →
       RowSelected d.toRowRun h x.before x.prior w → x.Keeps h w →
       RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
   intro C P Ty _ _ d hseq x h w matched survives free before keep
-  exact RowKept.preserve tails roots hseq matched survives before free keep
+  exact RowKept.preserve tails hseq matched survives before free keep
 
 /-- The conclusion is `RowSelectionKept`'s, for every sequential program. -/
-example (tails : TailSelectorsOutside) (roots : RowSelectorRootsKept)
+example (tails : TailSelectorsOutside)
     (hseq : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
       d.R.prog.sequential = true) :
     RowSelectionKept :=
-  fun C P Ty _ _ d => rowSelectionKept_of_sequential tails roots C P Ty d (hseq C P Ty d)
+  fun C P Ty _ _ d => rowSelectionKept_of_sequential tails C P Ty d (hseq C P Ty d)
 
 end Kernel

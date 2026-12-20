@@ -2443,10 +2443,15 @@ def selFitsExcept (tc : TypeCells Ty) (store : Store) (holes : List Place) (t : 
     | none => false
   | none => false
 
-/-- Every selecting key set owns its backing storage, including an empty
-set. Its enclosing owner is live independently of the selected targets. -/
+/-- A selecting set has its own heap-backed descriptor, even when empty.
+Formation checks the contents. Only the descriptor's allocation matters
+for liveness, independently of the other fields of its owner. -/
+def selectorBacked : Option Held → Bool
+  | some (.owned (.agg true 0 _)) => true
+  | _ => false
+
 def selectorRootsLive (store : Store) (h : Held) : Bool :=
-  h.selectors.all fun q => (store.root? q.root).any Held.releaseWork
+  h.selectors.all fun q => selectorBacked (store.get? q)
 
 /-- Live own-mode bindings have their declared shapes. -/
 def liveFit (tc : TypeCells Ty) (store : Store) (b : Body Ty) (act : ActId) (holes : List Place) (a : AState Ty) :
