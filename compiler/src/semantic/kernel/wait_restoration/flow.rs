@@ -213,7 +213,9 @@ impl Flow<'_> {
         }).collect::<HashSet<_>>();
         for (block, body) in form.blocks.iter().enumerate() {
             for (index, instruction) in body.instructions.iter().enumerate() {
-                if let IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) = instruction {
+                if let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }
+                    | IrAnalysisInstruction::ContextStart { call, .. }) = instruction
+                {
                     if let Some(signature) = self.protocol.signatures.get(&call.callee) {
                         for &(parameter, _) in &signature.enters {
                             if let Some(argument) = call.arguments.get(parameter) {
@@ -221,7 +223,9 @@ impl Flow<'_> {
                             }
                         }
                     }
-                    if self.supplied(call, "shared_new") && let [initial] = call.arguments.as_slice() {
+                    if let IrInstruction::Analysis(IrAnalysisInstruction::Call { result, .. }) = instruction
+                        && self.supplied(call, "shared_new") && let [initial] = call.arguments.as_slice()
+                    {
                         let value = self.state.class(initial.value)?;
                         let initial_type = self.state.type_of(value);
                         for (condition, declaration) in self.protocol.conditions.iter().enumerate()
@@ -336,7 +340,9 @@ impl Flow<'_> {
     fn instruction(&mut self, point: Point, node: IrNodeId, instruction: &IrAnalysisInstruction, pending: &mut Pending) -> Result<(), StateFailure> {
         match instruction {
             IrAnalysisInstruction::Await { .. } => self.barrier(node, "guarded wait", &pending.owed),
-            IrAnalysisInstruction::Call { call, .. } => self.call(point, call, pending)?,
+            IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => {
+                self.call(point, call, pending)?;
+            }
             IrAnalysisInstruction::Take { place, result, .. } if !self.transferred.contains(result) => {
                 self.change(point, node, *place, pending, "handle is consumed while restoration is owed")?;
             }
