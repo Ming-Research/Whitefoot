@@ -10,18 +10,9 @@ use File::Basename qw(dirname);
 use POSIX qw(WNOHANG setpgid);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
 
-my $usage = "usage: run-check.pl [--row ROW] LABEL COMMAND [ARG ...] | --budget-verdict RECORD [RECORD ...]\n";
-# --row ROW holds the stage to the budget row ROW of the table instead of the
-# row of its LABEL: the stage still prints, records and is told apart in the
-# logs by LABEL, and only the seconds it is compared with come from ROW.
-my $row;
-if (@ARGV && $ARGV[0] eq '--row') {
-    shift;
-    $row = shift // '';
-    $row =~ /^[A-Za-z0-9][A-Za-z0-9_\/.-]*$/ or die $usage;
-}
+my $usage = "usage: run-check.pl LABEL COMMAND [ARG ...] | --budget-verdict RECORD [RECORD ...]\n";
 @ARGV >= 2 or die $usage;
-if (!defined $row && $ARGV[0] eq '--budget-verdict') {
+if ($ARGV[0] eq '--budget-verdict') {
     shift;
     die $usage if grep { $_ eq '' } @ARGV;
     budget_verdict(@ARGV);
@@ -232,12 +223,12 @@ exit $code;
 sub check_budget {
     my ($label, $elapsed) = @_;
     return if defined $cancelled && $budget_record eq '';
-    my ($budget, $problem, $note) = budget_for($row // $label);
+    my ($budget, $problem, $note) = budget_for($label);
+    ($budget, $problem) = scaled_budget($label, $budget, $problem);
     record_stage($label, $elapsed, !defined $problem && defined $budget && $budget ne '-' ? $budget : '');
     # The stop already supplies the command's failure. Keep its timing for
     # the engine without adding an entry to the job's budget verdict.
     return if defined $cancelled;
-    my $held = defined $row ? ", held to row $row" : '';
     if (defined $note) {
         print "== BUDGET NOTE: $note ==\n";
         record_budget('NOTE', $note);
@@ -248,15 +239,13 @@ sub check_budget {
         $kind = 'TABLE';
     } elsif (!defined $budget || $budget eq '-') {
         return if $budget_record eq '';
-        $verdict = defined $row
-            ? sprintf "%s is held to row %s, which has no %s budget in %s", $label, $row, $host, $budget_file
-            : sprintf "%s has no %s budget in %s", $label, $host, $budget_file;
+        $verdict = sprintf "%s has no %s budget in %s", $label, $host, $budget_file;
         $kind = 'TABLE';
     } elsif ($elapsed > $budget) {
-        $verdict = sprintf "%s took %.1f s, over its %d s %s budget%s", $label, $elapsed, $budget, $host, $held;
+        $verdict = sprintf "%s took %.1f s, over its %d s %s budget", $label, $elapsed, $budget, $host;
         $kind = 'REPORT-ONLY' if $host eq 'macos' || $report_only{$label};
     } else {
-        printf "== BUDGET %s: %.1f s of %d s (%s%s) ==\n", $label, $elapsed, $budget, $host, $held;
+        printf "== BUDGET %s: %.1f s of %d s (%s) ==\n", $label, $elapsed, $budget, $host;
         return;
     }
     warn "== OVER BUDGET: " . lc($kind) . ": $verdict ==\n";
@@ -297,15 +286,29 @@ sub append_record {
     return $problem;
 }
 
+# The rows the table declares scaled: `scale ROW OFFSET REFERENCE` above the
+# header, whole seconds. The cells of such a row are the seconds a stage
+# allows when its estimate plus OFFSET is REFERENCE seconds, and its budget is
+# the cell scaled to the estimate the caller gives in WHITEFOOT_BUDGET_ESTIMATE
+# (see scaled_budget).
+my %scales;
+
 # Returns a budget (undef for no row), a table problem, and a fallback note.
 sub budget_for {
     my ($label) = @_;
     open my $file, '<', $budget_file or return (undef, "cannot read $budget_file: $!");
     my (@columns, %cpu_classes);
+    %scales = ();
     while (my $line = <$file>) {
         next if $line =~ /^\s*(#|$)/;
         if (!@columns && $line =~ /^cpu\s+(\S+)\s+(.+?)\s*$/) {
             $cpu_classes{$2} = $1;
+            next;
+        }
+        if (!@columns && $line =~ /^scale(?:\s|$)/) {
+            return (undef, "$budget_file: a scale line is `scale ROW OFFSET REFERENCE`, in whole seconds above 0")
+                if $line !~ /^scale\s+(\S+)\s+([1-9]\d*)\s+([1-9]\d*)\s*$/;
+            $scales{$1} = [$2, $3];
             next;
         }
         my ($name, @values) = split ' ', $line;
@@ -342,6 +345,26 @@ sub budget_for {
         return ($slowest, undef, $note);
     }
     return (undef, undef);
+}
+
+# The budget of a stage whose row is scaled: the cell times the estimate plus
+# the row's OFFSET, over its REFERENCE, rounded up to a whole second, in integer
+# milliseconds so that no float error moves an exact result. A stage with no
+# budget (`-`, no row or a problem) keeps what it has. A scaled row needs the
+# estimate in seconds, up to three decimals, in WHITEFOOT_BUDGET_ESTIMATE; a
+# missing or malformed one is a table problem, and a stage of any other row
+# ignores the variable.
+sub scaled_budget {
+    my ($label, $budget, $problem) = @_;
+    return ($budget, $problem) if defined $problem || !defined $budget || $budget eq '-' || !$scales{$label};
+    my $estimate = $ENV{WHITEFOOT_BUDGET_ESTIMATE} // '';
+    my ($whole, $fraction) = $estimate =~ /^(\d+)(?:\.(\d{1,3}))?$/
+        or return (undef, "$label is a scaled row of $budget_file and needs WHITEFOOT_BUDGET_ESTIMATE, its estimate in seconds"
+            . ($estimate eq '' ? '' : ", not '$estimate'"));
+    my $milliseconds = $whole * 1000 + substr(($fraction // '') . '000', 0, 3);
+    my ($offset, $reference) = @{ $scales{$label} };
+    my $scaled = $budget * ($offset * 1000 + $milliseconds);
+    return (int(($scaled + $reference * 1000 - 1) / ($reference * 1000)), undef);
 }
 
 # The final verdict of a job. An overrun of a stage's budget is listed and

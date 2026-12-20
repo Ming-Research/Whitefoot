@@ -28,10 +28,9 @@
 # toolchain and lakefile, and the build then compiles only the modules whose
 # source or imports changed, and the whole model when none is restored. Only a
 # run on main that no engine request started saves one, and the build stage of a
-# run that restored one is held to `proof-build-cached` when at most a third
-# rebuilds by both module count and estimated time and the estimate is at most
-# 125 seconds. A larger rebuild or a cache
-# without a source record is held to `proof-build-cached-wide`
+# run that restored one runs as `proof-build-cached`, whose budget follows the
+# estimated time of the modules it rebuilds, or as `proof-build-unestimated`
+# when the cache has no source record or there is no estimate
 # (.github/proof-check.sh).
 # The log names the CPU model.
 #
@@ -186,10 +185,9 @@ jobs:
       # or whose imports, changed since (Lake compares content hashes). With
       # none restored the build starts from nothing, as it did before, and
       # its stage keeps the row `proof-build`; with one it runs as
-      # `proof-build-cached`, or as `proof-build-cached-wide`, which has a
-      # row of its own, when the count or time estimate exceeds a third,
-      # the estimate exceeds 125 seconds or the cache has no source record
-      # (.github/proof-check.sh).
+      # `proof-build-cached`, held to a budget that follows the estimated time of
+      # what it rebuilds, or as `proof-build-unestimated` when the cache has no
+      # source record or there is no estimate (.github/proof-check.sh).
       - name: Restore the kept Lake build directory
         id: lake-cache
         uses: actions/cache/restore@v4
