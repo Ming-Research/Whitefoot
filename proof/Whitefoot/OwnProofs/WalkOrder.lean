@@ -102,7 +102,7 @@ private theorem pending_walks {st : Strand P} {p : Pending} {e : List Effect}
   cases p <;> simp only [pendingStep] at h
   case drop =>
     split at h <;> cases h
-    simp [Machine.setStrand, emit_walks]
+    simp [Machine.setStrand, Machine.dropActivation, Machine.dropActivations, emit_walks]
   all_goals split at h
   all_goals
     first
@@ -222,7 +222,8 @@ private theorem control_walks {env : Env} {st : Strand P} {f : Frame P} {callers
       | (cases h; simp [Machine.setStrand, emit_walks]; done)
       | (rename_i hw; have eq := write_walks hw; cases h
          simpa only [Machine.setStrand, List.append_nil] using eq)
-      | (rename_i _ hw; have eq := writes_walks hw; cases h; simp [Machine.setStrand, eq, emit_walks])
+      | (rename_i _ hw; have eq := writes_walks hw; cases h
+         simp [Machine.setStrand, Machine.dropActivation, Machine.dropActivations, eq, emit_walks])
   case scopeExit =>
     simp only [applyControl] at h
     repeat' split at h
@@ -342,7 +343,8 @@ private theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized 
           split at hss
           · rename_i m₄ h₄
             cases hss
-            simp only [Machine.setStrand, emit_walks, results_walks ids _ _ h₄, cells_walks cells 0 _ _ h₃]
+            simp only [Machine.setStrand, Machine.dropActivations, emit_walks,
+              results_walks ids _ _ h₄, cells_walks cells 0 _ _ h₃]
           · cases hss
         · cases hss
       rw [same] at hw
