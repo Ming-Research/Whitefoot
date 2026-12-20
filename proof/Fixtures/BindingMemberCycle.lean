@@ -99,12 +99,6 @@ private def noReturn (e : BindEntry) (condition : Nat) (payload : List String) :
 private def absentMember (nested : Bool) : Bool :=
   noReturn (selectEntry ⟨.here, ["B", "missing"]⟩ nested) 6 ["B::missing", "no such member"]
 
-#eval [false, true].map fun nested =>
-  let e := selectEntry ⟨.here, ["B", "missing"]⟩ nested
-  let sc := scopeWith true e
-  (sources sc, reads sc e, bindingDeps sc sc.d, bindingCycleFaults sc.pr sc.l3 sc.p sc.m,
-    argumentFaults sc, VerdictInputs.judgedClean sc.p)
-
 #guard absentMember false
 #guard absentMember true
 #guard [false, true].all fun nested =>

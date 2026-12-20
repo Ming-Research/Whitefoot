@@ -1779,6 +1779,23 @@ readable and the module checks stayed clean. Replacing the reference
 to B's member with `leaf` made C readable and exposed FN-3 condition 3
 at B. Both controls passed for direct and nested entries.
 
+The [member and qualifier probes](https://github.com/Ming-Research/Whitefoot/actions/runs/50577763256/job/156063880729)
+on `1a67c3649` distinguish the reason for a failed selection. Six guards
+failed. For each direct and nested `B::run`, the module remained clean
+and the expected FN-3 condition 7 reports were absent. B at [40, 64)
+should report `[C, B]` and C at [65, 92) should report `[B, C]`.
+Changing the name to `B::missing` gave the other two failures. Both
+records passed the source and module checks, with no reading, return
+edge, cycle or argument report. The declaration of I already establishes
+the absence of that member, independently of B's table. Both forms of
+`B<u8>::run` gave condition 3 and no return edge as expected.
+
+Use the resolved binding and the member declared by its interface
+to recognize a written dependency before publication [FN-3]. Keep the
+complete table check for obtaining the actual function. Counting every
+resolved binding prefix would invent a cycle for `B::missing`. Treating
+every unavailable table as a missing member would misdiagnose `B::run`.
+
 ### Entry boundaries and non-nominal heads (#1418)
 
 The isolated check above also built `Fixtures.ConstSources` with the
