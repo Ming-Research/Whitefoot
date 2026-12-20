@@ -33,7 +33,7 @@ jobs:
             job=${rest%%:*}
             kind=${rest#*:}
             echo "######## run $run job $job ($kind)"
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | strip > "$job.log"
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | strip > "$job.log"
             echo "status ${PIPESTATUS[0]}; log lines: $(wc -l < "$job.log")"
             echo "-- stage lines"
             grep -E '== (START|END|BUDGET)|proof-check:|proof check failed' "$job.log" | cut -c1-260
