@@ -243,7 +243,7 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
     (read : elabTy sc none s w = .ok t)
     (value : ∀ b e, t ≠ .run b e) :
     (∃ j, t = .param j ∧ j < (boundsOf sc sc.d).length) ∨
-    (referentBody sc none s w = w ∧
+    (referentItems sc none s w = [w] ∧
       expandItemAt (declCount sc.p + 1) sc none s w = pure (.ok [.ty t])) := by
   cases w with
   | nil => contradiction
@@ -259,14 +259,11 @@ private theorem field_item {sc : NameScope} {w : TyW} {s : Site} {t : Ty}
       | «local» l => exact .inl ⟨_, rfl, local_index locals valid get⟩
       | target dst cls =>
         refine .inr ⟨?_, ?_⟩
-        · match k with
-          | 0 | _ + 2 => rfl
-          | 1 =>
-            rw [referentBody, get]
-            split <;> try rfl
-            rename_i eq
-            cases eq
-            exact (value _ _ rfl).elim
+        · rw [referentItems, get]
+          split <;> try rfl
+          rename_i eq
+          cases eq
+          exact (value _ _ rfl).elim
         · simp [expandItemAt, ordinary_target get, read]
           all_goals rfl
 
@@ -293,7 +290,7 @@ private theorem written_type {sc : NameScope} {enc : Encoding} (faithful : Encod
       exact noReferenceStored sc _ typed.typing x hx _ read _ List.mem_cons_self b u (same_type _)
     rcases field_item locals valid shape read value with ⟨j, rfl, lt⟩ | ⟨body, single⟩
     · simp [ArgumentType, Applied, Inventory.Applies, Scoped, Ty.namedIn, Ty.paramsIn, Ty.withArgs, lt]
-    obtain ⟨ys, exp⟩ := (checks.complete args source.shape).1 none x.site x.ty item
+    obtain ⟨ys, exp, _⟩ := (checks.complete args source.shape).1 none x.site x.ty item
     have whole := exp
     rw [body] at whole
     obtain ⟨a, ha, part⟩ := expanded_type faithful whole single

@@ -607,7 +607,7 @@ private def signatureWords : List TyW :=
     results := [{ name := "r", ty := tyN "Box" [tyP "u8"] }] }
   let d := fnView "apply" { generics := [{ name := "pick", kind := "fn", fnSig := some sig }] } [] (cat 2 9)
   let sc := NameScope.of fixtureParams l3Fixture (constructed [.decl d]) bundleModule constructedFile d
-  (formalTypes d).map (referentBody sc none d.site)
+  (formalTypes d).flatMap (referentItems sc none d.site)
 
 #guard signatureWords == [tyN "Option" [tyP "u8"], tyN "Box" [tyP "u8"]]
 
@@ -1529,7 +1529,7 @@ private def runScope := constantHeader runTy
 
 #guard SourceRecord.shape runScope.d && runScope.p.unitModules == [bundleModule] &&
   (FullArguments.read runScope none runScope.d.site
-    [referentBody runScope none runScope.d.site runTy]).isNone
+    (referentItems runScope none runScope.d.site runTy)).isNone
 #guard
   let bad := (Stage.semantic, plainRej "TYPE-8" runScope.d.site ["Run<u8>", "type argument"])
   (argumentFaults runScope).contains bad &&
@@ -1889,7 +1889,7 @@ private def runChecked (args : List TyW) : Bool :=
 private def readsElement (args : List TyW) : Bool :=
   let sc := runReference args
   let s := sc.d.site
-  match FullArguments.read sc none s [referentBody sc none s (tyN "Run" args)] with
+  match FullArguments.read sc none s (referentItems sc none s (tyN "Run" args)) with
   | some [.int 8 false] => true
   | _ => false
 
@@ -1898,6 +1898,40 @@ private def readsElement (args : List TyW) : Bool :=
 #guard runChecked [tyP "u8", tyN "A"]
 #guard readsElement [tyN "A", tyP "u8"]
 #guard readsElement [tyP "u8", tyN "A"]
+
+-- The output index is zero in both orders. Only the written token
+-- advances past an empty binding.
+private def elementAt (args : List TyW) (tok : Nat) (site : Site) : Prop :=
+  let sc := runReference args
+  let w := tyN "Run" args
+  let o := bodyStart ⟨sc, none, sc.d.site, 0, 0⟩ w
+  Picks sc none sc.d.site o.tok (referentItems sc none sc.d.site w) 0 tok (tyP "u8") 0 ∧
+    (o.atToken tok).site = site
+
+set_option maxRecDepth 4096 in
+example : elementAt [tyN "A", tyP "u8"] 2 (cat 38 40) := by
+  refine ⟨?_, rfl⟩
+  let sc := runReference [tyN "A", tyP "u8"]
+  exact Picks.later 1 (tyN "A") [tyP "u8"] [] 0 2 (tyP "u8") 0
+    (FullArguments.reads.1 sc none sc.d.site [tyN "A"] [] rfl)
+    (.first 2 (tyP "u8") [] [.int 8 false] 0
+      (FullArguments.reads.1 sc none sc.d.site [tyP "u8"] _ rfl) (by decide))
+
+set_option maxRecDepth 4096 in
+example : elementAt [tyP "u8", tyN "A"] 1 (cat 34 36) := by
+  refine ⟨?_, rfl⟩
+  let sc := runReference [tyP "u8", tyN "A"]
+  exact Picks.first 1 (tyP "u8") [tyN "A"] [.int 8 false] 0
+    (FullArguments.reads.1 sc none sc.d.site [tyP "u8"] _ rfl) (by decide)
+
+#guard
+  let sc := runReference []
+  let short : TyW := [.name (here "Run") 2, .prim "u8"]
+  let extra : TyW := [.name (here "Run") 1, .prim "u8", .prim "u64"]
+  let read := fun w => FullArguments.read sc none sc.d.site (referentItems sc none sc.d.site w)
+  (read short).isNone && (read extra).isNone &&
+    referentItems sc none sc.d.site [.run, .prim "u8"] == [tyP "u8"] &&
+    referentItems sc none sc.d.site (tyN "Option" [tyP "u8"]) == [tyN "Option" [tyP "u8"]]
 #guard
   let args := [tyP "u8", tyP "u64"]
   let sc := runReference args

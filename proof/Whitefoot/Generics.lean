@@ -552,21 +552,33 @@ def extraFnArgs (sc : NameScope) (site : Site) (spelling : String) (target : FnA
     some (condRej "FN-3" 9 site (spelling :: items.map argumentSpelling))
   else none
 
-/-- A written interface qualifier names an in-scope introduction [FN-3].
-An ordinary lookup failure still belongs to the name that failed to resolve. -/
+/-- Group lookup alone does not select a callable. An unavailable
+binding table is judged at its declaration, a malformed qualifier at
+the application, and a missing member at the entry or raw argument. -/
 def fnArgNameFaults (sc : NameScope) (q : Modules.Path) (pt : Point) (site qualifierSite : Site)
     (qualifier : List TyW) (miss : Miss) : List Staged :=
   let use := fnArgNameUse q pt (if qualifier.isEmpty then site else qualifierSite)
+  let missing := [(Modules.Stage.semantic, condRej "FN-3" 6 site
+    [qualifiedCalleeSpelling q (qualifier.map argumentSpelling), "no such member"])]
   match fnArgGroup sc q pt site with
   | some (.iface r _) =>
-    if !qualifier.isEmpty && (fnArgIntroduction sc r qualifier).isNone then
+    if (fnArgIntroduction sc r qualifier).isNone then
       [(.semantic, condRej "FN-3" 3 qualifierSite
         [qualifierSpelling q (qualifier.map argumentSpelling), "the application names no introduction in scope"])]
+    else missing
+  | some (.binding r b) =>
+    if !qualifier.isEmpty then
+      [(.semantic, condRej "FN-3" 3 qualifierSite
+        [qualifierSpelling q (qualifier.map argumentSpelling), "a binding name takes no arguments"])]
+    else if (bindingInterface sc r b).isSome then missing
     else []
-  | some (.binding ..) => []
   | none =>
-    let miss := match lookup sc use with | .error found => found | _ => miss
-    ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
+    match lookup sc use with
+    | .error found => ((missRejection use found).map fun r => (Modules.Stage.resolution, r)).toList
+    | .ok _ =>
+      match miss with
+      | .qualified => [(.semantic, condRej "FN-3" 6 site [q.text, "not a function argument"])]
+      | _ => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
 
 /-- Resolve each selected function independently of the binding's
 header and member table. Its instantiation is checked at the entry

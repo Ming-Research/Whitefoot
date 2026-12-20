@@ -94,7 +94,7 @@ def calls (sc : NameScope) : List (Site × Argument) :=
   sc.d.writtenCalls.flatMap fun ic => atSite ic.2.site (targets read sc ic.1 ic.2)
 
 def items (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : List Argument :=
-  through (read sc pt s [referentBody sc pt s w]) id
+  through (read sc pt s (referentItems sc pt s w)) id
 
 def written (sc : NameScope) : List (Site × Argument) :=
   let ws := expansionItems sc.d ++ sc.d.entries.map fun e => (none, entryItem e, e.site)

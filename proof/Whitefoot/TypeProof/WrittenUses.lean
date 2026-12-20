@@ -263,7 +263,7 @@ private theorem Cover.atSite {P : Argument → Prop} (h : Cover P) (site : Site)
 
 private theorem itemsCovered (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
     Cover (ItemAt sc pt s w) := by
-  by_cases h : ∃ xs, Expands sc pt s [referentBody sc pt s w] xs
+  by_cases h : ∃ xs, Expands sc pt s (referentItems sc pt s w) xs
   · obtain ⟨xs, hx⟩ := h
     refine ⟨xs, ?_⟩
     rintro a ⟨ys, hy, ha⟩

@@ -142,16 +142,13 @@ private theorem forwardsEq (sc : NameScope) (i : Nat) (g : Modules.Generic) :
   simp only [forwards, scDecl, bindersEq]
 
 private theorem bodyEq (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
-    referentBody (inScope [] sc) pt s w = referentBody sc pt s w := by
-  unfold referentBody
+    referentItems (inScope [] sc) pt s w = referentItems sc pt s w := by
+  unfold referentItems
   cases w with
   | nil => rfl
   | cons t rest =>
     cases t <;> try rfl
-    rename_i q n
-    cases n with
-    | zero => rfl
-    | succ n => cases n <;> simp only [lookupEq]
+    simp only [lookupEq]
 
 private theorem constantsEq (sc : NameScope) :
     constantSources (inScope [] sc) =

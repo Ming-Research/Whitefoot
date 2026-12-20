@@ -61,9 +61,11 @@ private theorem proper (h : pathShape q = true) : Proper q := by
   intro miss eq
   simp [pathShape, eq, miss] at h
 
-private theorem callable_proper (h : callablePath q = true) : Proper (q.memberQualifier?.getD q) := by
+private theorem callable_proper {n : Nat} (h : callablePath q n = true) : Proper (q.memberQualifier?.getD q) := by
   cases e : q.memberQualifier? with
-  | none => exact proper (by simpa [callablePath, e] using h)
+  | none =>
+    simp only [callablePath, e, Bool.and_eq_true] at h
+    exact proper h.1
   | some group =>
     simp only [callablePath, e, Option.getD_some, Bool.and_eq_true, typePath] at h ⊢
     exact proper h.1.1
