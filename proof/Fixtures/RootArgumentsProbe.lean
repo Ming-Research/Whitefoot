@@ -364,13 +364,15 @@ MOD-15's `normalize` replaces every binder token of a signature that a
 one-atom contract definition names by that atom, the tokens of the header's
 types included. TYPE-6 lets a contract definition share a function
 parameter's spelling, since the two have different use classes. So the
-interface declaration can write the const argument `n - g`, where `g` is
+interface declaration could write the const argument `n - g`, where `g` is
 both the function parameter `g` and the definition `define g = m`, and the
 definition write `n - m`: one stream. A const argument's lookup admits no
 function parameter and sees no contract definition, so the declaration's
-`g` resolves to the alias `use pkg::data::k as g`, a named const of value
-1, and at `[0, 0]` only the interface declaration's `n - g` leaves `u64`,
-against `BoundaryConstsQuiet`. -/
+`g` would have to resolve at module level, here to the alias
+`use pkg::data::k as g`, a named const of value 1; at `[0, 0]` only the
+interface declaration's `n - g` would leave `u64`. MOD-4 refuses that
+alias, which the function parameter `g` shadows, and every other module
+level `g` is a declaration the definition `g` competes with under TYPE-6. -/
 
 namespace AtomDefine
 
@@ -430,9 +432,10 @@ private def typed := p.typed fixtureParams l3Fixture
 #guard match boundUnit typed with
   | .ok u => u.modules.length == 2
   | _ => false
-#eval p.unitModules.map fun m => (m, (tagged (chapter5Judgments fixtureParams) typed m).map fun x =>
-  (x.2.rule, x.2.site, x.2.payload))
-#guard p.unitModules.all fun m => (tagged (chapter5Judgments fixtureParams) typed m).isEmpty
+-- MOD-4 is the one report of either module's chapter 5 judgments.
+#guard (tagged (chapter5Judgments fixtureParams) typed rootMod).map (fun x => (x.2.rule, x.2.site, x.2.payload)) ==
+  [("MOD-4", ⟨rootIface, 0, 22⟩, ["pkg::data::k", "a local declaration would shadow the alias"])]
+#guard (tagged (chapter5Judgments fixtureParams) typed dataMod).isEmpty
 #guard p.unitModules.all fun m => (type6Inventory fixtureParams l3Fixture typed.untyped m).isEmpty
 #guard p.unitModules.all fun m => (moduleStaged fixtureParams l3Fixture typed.untyped m).isEmpty
 
