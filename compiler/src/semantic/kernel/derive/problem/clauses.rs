@@ -281,18 +281,7 @@ impl Former<'_, '_> {
                 let mut owed = Vec::new();
                 match step {
                     ReadStep::Index(offset) => {
-                        let Some(measured) = self.measured(at, roots, &prefix)? else {
-                            return Ok(None);
-                        };
-                        // [MSR-1] a length its cell fixes is that constant.
-                        let length = match fixed_measure(measured, CheckedMeasure::Length) {
-                            Some(constant) => Some(Template::constant(Num::from(i128::from(constant)))),
-                            None => {
-                                let mut length = prefix;
-                                length.steps.push(ReadStep::Measure(CheckedMeasure::Length));
-                                self.read(at, roots, &length)?
-                            }
-                        };
+                        let length = self.length(at, roots, prefix)?;
                         let (Some(subscript), Some(length)) = (self.linear(at, roots, offset)?, length) else {
                             return Ok(None);
                         };
@@ -327,16 +316,25 @@ impl Former<'_, '_> {
         Ok(Some(defined))
     }
 
-    /// The type of what `read` names, read with every subscript of unknown
-    /// value, where it has a length [REL-4].
-    fn measured(&mut self, at: Point, roots: &ClauseRoots, read: &Read) -> Result<Option<CheckedType>, StateFailure> {
-        let Some(value) = self.unbound_read(at, roots, read)? else {
+    /// [MSR-1, REL-4] A fixed length is its constant. Otherwise read the
+    /// length of the storage or run that the subscript selects from.
+    fn length(&mut self, at: Point, roots: &ClauseRoots, mut read: Read) -> Result<Option<Template>, StateFailure> {
+        let Some(value) = self.unbound_read(at, roots, &read)? else {
             return Ok(None);
         };
-        Ok(self.state.type_of(value).filter(|ty| {
-            ty.measured()
-                .is_some_and(|measured| CheckedMeasure::Length.cell(measured) != MeasureCell::Absent)
-        }))
+        if let Some(ty) = self.state.type_of(value) {
+            let Some(measured) = ty.measured() else { return Ok(None) };
+            if CheckedMeasure::Length.cell(measured) == MeasureCell::Absent {
+                return Ok(None);
+            }
+            if let Some(constant) = fixed_measure(ty, CheckedMeasure::Length) {
+                return Ok(Some(Template::constant(Num::from(i128::from(constant)))));
+            }
+        } else if !self.state.is_run(value) {
+            return Ok(None);
+        }
+        read.steps.push(ReadStep::Measure(CheckedMeasure::Length));
+        self.read(at, roots, &read)
     }
 
     /// The value `read` names at `at` with every subscript of unknown value.

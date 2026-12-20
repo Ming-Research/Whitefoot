@@ -227,6 +227,31 @@ fn returned(kept: &KeptForm, state: &mut State<'_>) -> ValueId {
     state.class(value).expect("a class")
 }
 
+/// [CALL-6, REL-4] The callee reads the length of the run passed at the
+/// call and subscripts that same run. The element has no length of its own.
+#[test]
+fn a_forwarded_range_retains_its_length_and_element_type() {
+    let items = "fn need(a: &[u64]) -> r: unit pure contract {
+  requires forall small(k in 0_u64..a^.len): a^[k] <= 10_u64;
+} {
+  return unit;
+}
+
+fn inner(a: &[u64]) -> r: unit pure contract {
+  requires forall bounded(k in 0_u64..a^.len): a^[k] <= 10_u64;
+} {
+  need(a: a);
+  return unit;
+}
+";
+    with_sources_of(items, "inner", &mut one(), |_, _, sources| {
+        let goal = sources.draft_only.iter()
+            .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+            .expect("the range requirement is judged");
+        assert_eq!(goal.answer.outcome, Outcome::Proved, "{goal:?}");
+    });
+}
+
 /// Where the one local invariant record of `kept` is owed.
 fn local_invariant_point(kept: &KeptForm) -> Point {
     instructions(&kept.form)

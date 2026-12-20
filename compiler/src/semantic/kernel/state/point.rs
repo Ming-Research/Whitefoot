@@ -4,7 +4,6 @@
 use super::super::relation::{Linear, Read, Root, Step as ReadStep, Version};
 use super::facts::ClauseRoots;
 use super::table::Subscripts;
-use super::types::Named;
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
@@ -230,8 +229,8 @@ impl State<'_> {
     ) -> Result<Option<ValueId>, StateFailure> {
         let mut subscripts = subscripts.iter().copied();
         let (mut at, mut path) = match &base {
-            ReadBase::Value(value) => match self.values.ty(*value) {
-                Some(ty) => (Named::Value(ty), Vec::new()),
+            ReadBase::Value(value) => match self.values.named(*value) {
+                Some(named) => (named, Vec::new()),
                 None if steps.is_empty() => return Ok(Some(*value)),
                 None => return Ok(None),
             },

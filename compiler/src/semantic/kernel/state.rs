@@ -259,6 +259,12 @@ impl<'f> State<'f> {
         self.values.ty(value)
     }
 
+    /// A run has a length and subscriptable elements but no checked type
+    /// of its own [MSR-1].
+    pub(crate) fn is_run(&self, value: ValueId) -> bool {
+        matches!(self.values.named(value), Some(types::Named::Run(_)))
+    }
+
     /// Records the checked type a value a source formed is read at.
     pub(crate) fn note_type(&mut self, value: ValueId, ty: CheckedType) -> Result<(), StateFailure> {
         self.values.note_type(value, ty)
