@@ -126,6 +126,22 @@ def Generic.toks (gens : List String) (g : Generic) : List STok :=
   g.bound.toList.map STok.lit ++ g.ty.toks gens ++ (g.fnSig.map (·.toks gens)).getD [] ++
     g.group.toList.map STok.path ++ g.binders.map STok.binder
 
+/-- A generic parameter's normalized tokens, in `Generic.toks`'s order. Its
+written types, a function parameter's parameter and result types included,
+are read with the binders `gensT` and through `tyN`; a function parameter's
+effect row and contract clauses through `other`; every other token through
+`tyN`. -/
+def Generic.ntoks (gensT : List String) (tyN other : List STok → List NTok) (g : Generic) : List NTok :=
+  let param (x : Param) : List NTok := tyN [.lit x.name, .lit x.kind] ++ tyN (x.ty.toks gensT)
+  let sig : List NTok :=
+    match g.fnSig with
+    | some s =>
+      s.params.flatMap param ++ tyN [.lit "->"] ++ s.results.flatMap param ++ other s.row ++
+        tyN (if s.waits then [.lit "waits"] else []) ++ other (s.clauses.flatMap Clause.toks)
+    | none => []
+  tyN (g.bound.toList.map STok.lit) ++ tyN (g.ty.toks gensT) ++ sig ++
+    tyN (g.group.toList.map STok.path ++ g.binders.map STok.binder)
+
 def binderNames (ts : List STok) : List String :=
   ts.filterMap fun
     | .binder b => some b
@@ -138,9 +154,21 @@ generic binders by their order and contract-local binders, compound
 definitions included, by their first use, while parameter and result names
 stay as written; `doc` is not compared, a definition whose expression is
 one atom is erased sharing, each use of it the atom, and a compound
-definition stays at its position. -/
+definition stays at its position.
+
+In a written type a name is renamed by the generic binder it names: a type
+name a type binder, a const argument's name a const binder. A function
+parameter is a callable that neither names, so its name is masked in
+`typeGens` at its position; two const binders of one spelling compete and a
+type binder is a TYPEID [TYPE-6, FN-3], so the first binder of a spelling in
+`typeGens` is the one a name names. A contract definition is visible only in
+its contract, so a written type takes no atom. An effect row and a contract
+clause, a function parameter's own included, may name every generic binder,
+a function parameter included, and are renamed over all of them. -/
 def normalize (res : Path → String) (s : Sig) : NSig :=
   let gens := genericBinders s.generics
+  let typeGens := s.generics.flatMap fun g =>
+    if g.kind == "interface" then g.binders else if g.kind == "fn" then [""] else [g.name]
   let named := (s.params ++ s.results).map (·.name)
   let atoms : List (String × STok) := s.clauses.filterMap fun
     | .define n [t] => some (n, t)
@@ -153,15 +181,17 @@ def normalize (res : Path → String) (s : Sig) : NSig :=
     !gens.contains b && !named.contains b && !(atoms.any (·.1 == b)))
   let ns : Names := { gens, named, locals, atoms }
   let tys (ts : List STok) : List NTok := ts.map (ntok res ns)
+  let tysT (ts : List STok) : List NTok := ts.map (ntok res { ns with gens := typeGens, atoms := [] })
+  let tysS (ts : List STok) : List NTok := ts.map (ntok res { ns with atoms := [] })
   let clause (c : Clause) : Option NClause :=
     match c with
     | .requires e => some (.requires (tys e))
     | .ensures e => some (.ensures (tys e))
     | .define n e =>
       if atoms.any (·.1 == n) then none else some (.define (gens.length + indexOf n locals) (tys e))
-  { params := s.params.map (fun x => { name := x.name, kind := x.kind, ty := tys (x.ty.toks gens) }),
-    results := s.results.map (fun x => { name := x.name, kind := "", ty := tys (x.ty.toks gens) }),
-    generics := s.generics.map (fun g => { kind := g.kind, bounds := tys (g.toks gens) }),
+  { params := s.params.map (fun x => { name := x.name, kind := x.kind, ty := tysT (x.ty.toks typeGens) }),
+    results := s.results.map (fun x => { name := x.name, kind := "", ty := tysT (x.ty.toks typeGens) }),
+    generics := s.generics.map (fun g => { kind := g.kind, bounds := g.ntoks typeGens tysT tysS }),
     row := tys s.row,
     waits := s.waits,
     clauses := s.clauses.filterMap clause }

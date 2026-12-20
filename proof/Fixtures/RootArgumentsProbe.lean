@@ -443,14 +443,16 @@ end AtomDefine
 
 /-! ## A const argument spelled like a function parameter
 
-MOD-15's `ConstW.toks` makes a const argument's name a binder whenever a
-generic list declares that spelling, and `normalize` gives a binder the
-position of the first generic of its spelling. A const argument's lookup
-admits a const generic or a named const and no function parameter, and
-TYPE-6 lets a function parameter share a named const's or a const
-generic's spelling, since callables and values compete apart. So two
-headers can normalize alike while their const arguments name different
-values. -/
+A const argument's lookup admits a const generic or a named const and no
+function parameter, and TYPE-6 lets a function parameter share a named
+const's or a const generic's spelling, since callables and values compete
+apart. When MOD-15 read a const argument's name as a binder whenever the
+generic list declared its spelling, at the position of the first generic of
+that spelling, two headers could normalize alike while their const
+arguments named different values, and only the interface declaration
+failed CONST-1 at an instance. `normalize` now reads a written type with
+each function parameter's name masked, so MOD-15 refuses both
+definitions. -/
 
 /-- `fn g() -> r: unit pure`. -/
 private def unitFormal (name : String) : Generic :=
@@ -465,9 +467,9 @@ private def arraySig (generics : List Generic) (c : TyW) : Sig :=
 /-! The interface declaration writes `fn f<const n: u64, fn g() -> r: unit
 pure>(x: Array<u8, n - g>)` and the definition the same with `h` for `g`.
 The module declares `public const g: u64 = 1;` and `public const h: u64 =
-0;`, which the two const arguments' `g` and `h` name. MOD-15 gives both the
-second generic's position, and at `[0]` only the interface declaration's
-`n - g` leaves `u64`. -/
+0;`, which the two const arguments' `g` and `h` name, so their identities
+differ; at `[0]` only the interface declaration's `n - g` would leave
+`u64`. -/
 
 namespace FnParamConst
 
@@ -503,7 +505,8 @@ private def scopes : Option (NameScope × NameScope) := do
 
 private def typed := p.typed fixtureParams l3Fixture
 
-#guard mod15 fixtureParams p rootMod == []
+#guard (mod15 fixtureParams p rootMod).map (fun r => (r.rule, r.site, r.payload)) ==
+  [("MOD-15", implementation.site, ["parameter 1"])]
 -- At `[0]` the definition's `n - h` is `0 - 0`, the interface
 -- declaration's `n - g` is `0 - 1`.
 #guard match scopes with
@@ -525,9 +528,10 @@ end FnParamConst
 u64, const g: u64>(x: Array<u8, g - 1>)`, the definition `fn f<fn h() -> r:
 unit pure, const h: u64, const m: u64>(x: Array<u8, h - 1>)`. Each const
 argument names its header's const generic, the interface declaration's `g`
-const binder 1 and the definition's `h` const binder 0, while MOD-15 gives
-both the function parameter's position 0. At `[1, 0]` only the interface
-declaration's `g - 1` leaves `u64`. -/
+const binder 1 at generic 2 and the definition's `h` const binder 0 at
+generic 1, where the function parameter at generic 0 shares each one's
+spelling. At `[1, 0]` only the interface declaration's `g - 1` would leave
+`u64`. -/
 
 namespace FnParamBinder
 
@@ -558,7 +562,8 @@ private def scopes : Option (NameScope × NameScope) := do
 
 private def typed := p.typed fixtureParams l3Fixture
 
-#guard mod15 fixtureParams p rootMod == []
+#guard (mod15 fixtureParams p rootMod).map (fun r => (r.rule, r.site, r.payload)) ==
+  [("MOD-15", implementation.site, ["parameter 1"])]
 #guard match scopes with
   | some (sc, sb) => constBinders sc.d.header.generics == ["h", "m"] && constBinders sb.d.header.generics == ["m", "g"]
   | none => false
@@ -578,5 +583,45 @@ private def typed := p.typed fixtureParams l3Fixture
 #guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
 end FnParamBinder
+
+/-! A function parameter's signature may name an earlier function parameter
+in its contract, and MOD-15 renames it there by its position. The interface
+declaration writes `fn f<fn a() -> r: u64 pure, fn c() -> r: u64 pure, fn
+b() -> s: u64 pure ensures s == a()>() -> result: u8 pure`, the definition
+the same with `a` and `c` swapped, so its `a()` calls the second function
+argument where the interface declaration's calls the first. Masking a
+function parameter's name in that contract too would read both as the name
+`a` and make the two correspond. -/
+
+namespace NestedClause
+
+private def u64Formal (name : String) (clauses : List Clause := []) : Generic :=
+  { name, kind := "fn",
+    fnSig := some { results := [{ name := if clauses.isEmpty then "r" else "s", ty := tyP "u64" }],
+                    row := [.lit "pure"], clauses } }
+
+private def calling : Generic :=
+  u64Formal "b" [.ensures [.binder "s", .lit "==", .binder "a", .lit "(", .lit ")"]]
+
+private def sig (first second : String) : Sig :=
+  { u8Sig with generics := [u64Formal first, u64Formal second, calling] }
+
+private def declaration : DeclView :=
+  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+    header := sig "a" "c", site := ⟨rootIface, 0, 30⟩ }
+
+private def implementation : DeclView :=
+  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "c" "a") with
+    generic := true }
+
+private def p : Program :=
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [row [] []] })], main := .graph [],
+    records := [(rootIface, { items := [.decl declaration] }), (rootMain, { items := [.decl implementation] })] }
+
+#guard (mod15 fixtureParams p rootMod).map (fun r => (r.rule, r.site, r.payload)) ==
+  [("MOD-15", implementation.site, ["generic 3"])]
+
+end NestedClause
 
 end Kernel.Modules.Fixtures.RootArguments
