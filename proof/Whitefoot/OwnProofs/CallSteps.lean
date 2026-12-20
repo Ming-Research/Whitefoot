@@ -6921,7 +6921,7 @@ private theorem UpdatePush.oldValue (u : UpdatePush R) :
       (act := u.caller.act) (sa := stateBeforeLast u.ctx u.input u.node.evs) (written := u.actuals)
       (updateMatches u.ctx (R.val u.before u.caller) u.store u.caller.act u.input
         (stateBeforeLast u.ctx u.input u.node.evs) u.node.evs u.events u.target [u.dest])
-      (u.body.params.map (·.2.1)) (u.args.take u.body.params.length) matched.1.1).2.2
+      (u.body.params.map (fun x : String × Ty × BindMode => x.2.1)) (u.args.take u.body.params.length) matched.1.1).2.2
   have positive := (List.getElem?_eq_some_iff.mp param).1
   rw [List.length_map] at positive
   rw [List.getElem?_take_of_lt positive] at arg
@@ -6962,7 +6962,7 @@ private theorem marked_value {rows : List RowEvent} {a : Access} {v : Option Hel
     | .access a w => if a.updateTarget then some w else none
     | .refBind .. => none
   have mem : v ∈ taken := List.mem_filterMap.mpr ⟨_, seen, by simp [marked]⟩
-  change (match taken with
+  change (match (generalizing := false) taken with
           | [some (.owned x)] => decide (old = x)
           | _ => false) = true at matchArg
   split at matchArg
