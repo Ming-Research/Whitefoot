@@ -6285,7 +6285,8 @@ The agreement after the row exempts the control's destinations, and four
 cases need more than it gives (inferred from the definitions, not yet run
 as fixtures):
 - An update's consumed target is a hole. A reference argument from the
-  same root needs the walk below that root to carry the exemption.
+  same root cannot start the full-fit walk in that store. The section
+  on recovering an origin below considers starting before the take.
 - An update's copy target needs the value that `updateMatches` reads at
   the call.
 - Separation for a cover needs the same target identity for both walks.
@@ -6410,7 +6411,8 @@ the current `RowStep` type projects no storage place. The implication
 `belowEntry` in `OwnProofs/Cover.lean` runs only from a selected place
 to membership in the mapped list. Its converse fails here.
 
-**Proposed correction.** Use that selection for the two frame checks,
+**Chosen correction, pending implementation.** Use that selection for
+the two frame checks,
 the prepared arguments of a self transfer, and the places quantified
 over in call protection and write coverage. Keep the static row,
 substitution, access matching, and the range's captured base and order.
@@ -6458,6 +6460,72 @@ node entry, using the universal static comparisons on the chosen
 locations. This avoids transporting *every* candidate through a
 take or assuming that every holder survives the call. The boundary
 statement does not by itself supply fit or window membership.
+
+#### Recovering an argument's origin before a marked take (#930)
+
+At `d0305e1ac`, the access order gives a way to share the return proof
+with entry. This is a proof proposal checked against the definitions.
+The recovery and transport lemmas below have yet to be checked in Lean.
+
+Let `S` be the store at the boundary before the update, `T` the store
+just after the marked take at `d`, and `U` the store the row leaves.
+`resolveAccesses` in `Realizes.lean` only reads. The take starts in `S`.
+`RowAdvance.consume` gives the read and the clear. `accessMatches` ties
+the mark to the saved destination. `updateArgMatches` requires exactly
+one marked record with the owned first argument. `callArgsMatch` checks
+its fit, and `evTyped` equates its type with the target and result types.
+Retain these facts together before `checked_update` in `CallSteps.lean`
+drops the matching conjunct. This uses the actual old value, even when an
+earlier event of the node replaced it.
+
+For a part of a root the required inverse on values is
+
+```
+v.at? path = some old
+v.setAt path none = some v'
+-----------------------------------------
+v'.setAt path (some old) = some v
+```
+
+Induct on the path using `Parts.get?` and `Parts.set?` at the changed
+index (`Value.lean`). Treat a whole root by `Store.setRoot`. Putting the
+old value into `T` then recovers the lookups of `S` and its activation
+list. Equality of stores is too strong. `Store.setRoot` filters out the
+old entry and puts the new one first. For example, restoring the second
+of two distinct roots puts it first. And a later argument can move a
+different owner between `T` and `U`.
+
+Obtain the destination type and current slot membership independently
+of the fit being recovered. The shortened-window control above rules
+out inferring membership from the exempt fit. For each required origin
+use the access order and whole-move comparison to carry its exempt fit
+from `U` to `T` on the relevant root. Apply the same filling lemma as
+at return, with the checked old value, and use lookup equality to get
+full fit in `S`. This does not imply frame agreement at this intermediate
+store. In particular, other arguments may have moved unrelated roots.
+
+For an origin above the destination this fills the missing part. For
+an origin equal to it this uses the old value directly. Rule out an
+origin strictly inside the take before using the lemma. After the
+initial dereference, a successful walk stays below its starting place
+or retains a range base. `Sel.beside` protects that base even for an
+empty final selection. A captured range's elements are direct slots
+of its base by `rangeHeldOk`. A take strictly above one such slot but
+below the base would name the slots component alone, which has no
+element type at that path (`RowEdit.route`). An individual slot can
+itself be the missing part of an intermediate range.
+
+Reuse the successful prefix selections, bounds and current payload tags
+in `S` needed by the comparison. Apply `TypedArgument.fromBase` there
+and carry just the final targets forward through the take and the later
+moves. For disjoint targets `RowKept.Edit.at_place` gives the same read
+after excluding the enclosing case, and `Edit.existsAt` and `Edit.typed`
+preserve their positions. The ordered list and its base come from the
+selection proof. Check first a consumed field beside a sibling and a
+range containing the taken slot whose final index selects another slot.
+If an origin cannot be recovered, restrict the exemption-aware walk to
+the unresolved case. A copying update keeps its old value and admits
+overlapping reads, as in `OwnTesting.readDestination`.
 
 ### Block H's instances in item 942
 
