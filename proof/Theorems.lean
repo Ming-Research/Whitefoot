@@ -3,16 +3,15 @@ import Whitefoot
 
 /-!
 `lake exe theorems`, run from this directory, checks the theorem table of
-the model of `spec/next/`, `Whitefoot/theorems.txt`, against the built
-library `Whitefoot`. Each line is `STATEMENT PART proved THEOREM` or
+the model of `spec/next/`, `Whitefoot/theorems.txt`, against the declarations
+under `Whitefoot`. Each line is `STATEMENT PART proved THEOREM` or
 `STATEMENT PART open`. The check fails when a line has another form or a part
 outside L1 to L14; when a listed statement is not a definition of namespace
 `Kernel` whose type is `Prop`; when a closed `Prop` definition of the library
 is not listed; when a `proved` line's theorem is missing or its type is not
 exactly its statement; and when a statement is listed twice.
 
-It also checks the library's data against the draft's text, which only a
-program linked with the built library can read: each row of TYPE-1's table
+It also checks the model's data against the draft's text: each row of TYPE-1's table
 of primitive types against `Kernel.primitiveTable`, cell by cell; each row of the type property
 table in chapter 6 and in appendix B against `Kernel.table` and
 `Kernel.hostTable`, cell by cell; each column's values against the table of
@@ -83,7 +82,7 @@ def unticked (s : String) : String :=
 def sameSet (a b : List String) : Bool :=
   a.length == b.length && a.all (b.contains ·) && b.all (a.contains ·) && a.eraseDups.length == a.length
 
-/-- The problems of one table's rows against the library's rows. -/
+/-- The problems of one table's rows against the model's rows. -/
 def rowProblems (place : String) (spec : Array (List String)) (model : List Kernel.TypeRow) :
     Array String := Id.run do
   let mut problems : Array String := #[]
@@ -153,7 +152,7 @@ def libraryDecl (name : String) : Option Kernel.Decl :=
 def modifierText : Kernel.Modifier → String
   | .none => "" | .nocopy => "nocopy" | .nodrop => "nodrop"
 
-/-- The problems of the library's prelude and host declarations against the
+/-- The problems of the model's prelude and host declarations against the
 appendices' declaration lines: each opaque struct the appendices declare, and
 each enum of appendix A, has a library declaration of its kind, modifier,
 type parameters' bounds and number of const parameters, and the library
@@ -178,18 +177,18 @@ def declProblems (appendix : String) : Array String := Id.run do
       | some d =>
         let kind := match d.kind with | .struct => "struct" | .enum => "enum"
         if kind != dl.kind then
-          problems := problems.push s!"{place}: {dl.name} is a {dl.kind}, the library's a {kind}"
+          problems := problems.push s!"{place}: {dl.name} is a {dl.kind}, the model's a {kind}"
         if dl.kind == "struct" && !d.isOpaque then
-          problems := problems.push s!"{place}: the library's {dl.name} is not opaque"
+          problems := problems.push s!"{place}: the model's {dl.name} is not opaque"
         if modifierText d.modifier != dl.modifier then
           problems := problems.push
-            s!"{place}: {dl.name} carries `{dl.modifier}`, the library's `{modifierText d.modifier}`"
+            s!"{place}: {dl.name} carries `{dl.modifier}`, the model's `{modifierText d.modifier}`"
         if d.tparams.map boundText != dl.bounds then
           problems := problems.push
-            s!"{place}: {dl.name}'s type parameters are bounded {dl.bounds}, the library's {d.tparams.map boundText}"
+            s!"{place}: {dl.name}'s type parameters are bounded {dl.bounds}, the model's {d.tparams.map boundText}"
         if d.cparams != dl.consts then
           problems := problems.push
-            s!"{place}: {dl.name} has {dl.consts} const parameters, the library's {d.cparams}"
+            s!"{place}: {dl.name} has {dl.consts} const parameters, the model's {d.cparams}"
   for (d, _) in Kernel.Prelude.decls ++ Kernel.Host.decls do
     let name := match d with
       | .prelude n => n
@@ -199,7 +198,7 @@ def declProblems (appendix : String) : Array String := Id.run do
       problems := problems.push s!"the library declares {name}, which the appendices do not"
   return problems
 
-/-- The problems of the library's host declarations against appendix B's
+/-- The problems of the model's host declarations against appendix B's
 module tables of the column Changes by itself: each row names one host opaque
 struct whose `changes` is its cell, `yes` or `no`, and each host opaque struct
 has exactly one row. -/
@@ -212,13 +211,13 @@ def changesProblems (appendix : String) : Array String := Id.run do
       let cell := cells.getD 1 ""
       named := named.push name
       match libraryDecl name with
-      | none => problems := problems.push s!"../spec/next/kernel-appendix.md: a table of Changes by itself names {name}, which the library does not declare"
+      | none => problems := problems.push s!"../spec/next/kernel-appendix.md: a table of Changes by itself names {name}, which the model does not declare"
       | some d =>
         if cell != "yes" && cell != "no" then
           problems := problems.push s!"../spec/next/kernel-appendix.md: {name}'s cell of Changes by itself is `{cell}`, neither yes nor no"
         else if d.changes != (cell == "yes") then
           problems := problems.push
-            s!"../spec/next/kernel-appendix.md: {name} changes by itself `{cell}`, the library's `{if d.changes then "yes" else "no"}`"
+            s!"../spec/next/kernel-appendix.md: {name} changes by itself `{cell}`, the model's `{if d.changes then "yes" else "no"}`"
   for (d, _) in Kernel.Host.decls do
     let name := match d with
       | .host p => (p.splitOn "::").getLastD p
@@ -229,7 +228,7 @@ def changesProblems (appendix : String) : Array String := Id.run do
         s!"../spec/next/kernel-appendix.md: the tables of Changes by itself have {rows} rows of {name}, not one"
   return problems
 
-/-- The problems of the library's primitive types against TYPE-1's table:
+/-- The problems of the model's primitive types against TYPE-1's table:
 each row's keyword, class and width, in order, a width of `none` being no
 width. -/
 def primitiveProblems (spec : String) : Array String := Id.run do
@@ -238,7 +237,7 @@ def primitiveProblems (spec : String) : Array String := Id.run do
   | #[(_, rows)] =>
     let mut problems : Array String := #[]
     if rows.size != Kernel.primitiveTable.length then
-      problems := problems.push s!"{label}: {rows.size} rows, the library's table {Kernel.primitiveTable.length}"
+      problems := problems.push s!"{label}: {rows.size} rows, the model's table {Kernel.primitiveTable.length}"
     for (row, lib) in rows.toList.zip Kernel.primitiveTable do
       let width := match lib.2.2 with
         | some n => toString n
@@ -246,11 +245,11 @@ def primitiveProblems (spec : String) : Array String := Id.run do
       let libRow := [lib.1, lib.2.1, width]
       let specRow := row.map unticked
       if specRow != libRow then
-        problems := problems.push s!"{label}: the row {specRow} is not the library's {libRow}"
+        problems := problems.push s!"{label}: the row {specRow} is not the model's {libRow}"
     return problems
   | ts => return #[s!"{label}: {ts.size} tables of primitive types, not one"]
 
-/-- The problems of the library's property table against the draft's text. -/
+/-- The problems of the model's property table against the draft's text. -/
 def tableProblems (spec appendix : String) : Array String := Id.run do
   let mut problems : Array String := #[]
   let head := "| Type form |"
@@ -258,7 +257,7 @@ def tableProblems (spec appendix : String) : Array String := Id.run do
   | #[(h, rows)], #[(_, hostRows)] =>
     if h.drop 1 != Kernel.columnValues.map (·.1) then
       problems := problems.push
-        s!"../spec/next/kernel-spec.md: the property table's columns {h.drop 1} are not the library's {Kernel.columnValues.map (·.1)}"
+        s!"../spec/next/kernel-spec.md: the property table's columns {h.drop 1} are not the model's {Kernel.columnValues.map (·.1)}"
     problems := problems ++ rowProblems "../spec/next/kernel-spec.md, TYPE-12" rows Kernel.table
     problems := problems ++ rowProblems "../spec/next/kernel-appendix.md, appendix B" hostRows
       Kernel.hostTable
@@ -276,7 +275,7 @@ def tableProblems (spec appendix : String) : Array String := Id.run do
       let column := r.headD ""
       if !(Kernel.columnValues.any (·.1 == column)) then
         problems := problems.push
-          s!"../spec/next/kernel-spec.md: the table of values names a column {column} the library lacks"
+          s!"../spec/next/kernel-spec.md: the table of values names a column {column} the model lacks"
   | a =>
     problems := problems.push s!"the draft has {a.size} tables of values, not one"
   return problems ++ declProblems appendix ++ changesProblems appendix
@@ -288,7 +287,7 @@ def main : IO UInt32 := do
   initSearchPath (← findSysroot)
   let env ← importModules #[{ module := `Whitefoot }] {}
   let mut problems : Array String := #[]
-  -- Every closed `Prop` definition of the library: a statement.
+  -- Every closed `Prop` definition under the draft root: a statement.
   let mut statements : Array Name := #[]
   for i in [0:env.header.moduleNames.size] do
     if (`Whitefoot).isPrefixOf env.header.moduleNames[i]! then
@@ -325,9 +324,9 @@ def main : IO UInt32 := do
         if !d.type.isProp then
           problems := problems.push s!"{place}: {name} is a definition whose type is not Prop"
         else if !statements.contains name then
-          problems := problems.push s!"{place}: {name} is not a definition of the library Whitefoot"
+          problems := problems.push s!"{place}: {name} is not a definition under Whitefoot"
       | some _ => problems := problems.push s!"{place}: {name} is not a definition"
-      | none => problems := problems.push s!"{place}: the library has no statement {name}"
+      | none => problems := problems.push s!"{place}: the draft model has no statement {name}"
       if let some t := proof? then
         let tname := kernelName t
         match env.find? tname with
@@ -338,10 +337,10 @@ def main : IO UInt32 := do
             problems := problems.push
               s!"{place}: the theorem {tname} does not have exactly the type {name}"
         | some _ => problems := problems.push s!"{place}: {tname} is not a theorem"
-        | none => problems := problems.push s!"{place}: the library has no theorem {tname}"
+        | none => problems := problems.push s!"{place}: the draft model has no theorem {tname}"
   for n in statements do
     if !listed.contains n then
-      problems := problems.push s!"{n} is a closed Prop definition of the library that Whitefoot/theorems.txt does not list"
+      problems := problems.push s!"{n} is a closed Prop definition of the draft model that Whitefoot/theorems.txt does not list"
   let tables := tableProblems (← IO.FS.readFile "../spec/next/kernel-spec.md")
     (← IO.FS.readFile "../spec/next/kernel-appendix.md")
   problems := problems ++ tables

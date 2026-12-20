@@ -1,3 +1,5 @@
+import Whitefoot.OwnProofs.TerminalHandles
+import Whitefoot.OwnProofs.Waiting
 import Fixtures.OwnershipCounterexamples
 
 /-!

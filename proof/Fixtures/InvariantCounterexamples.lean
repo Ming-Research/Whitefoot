@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Carried
 
 /-!
 # An instance the walk of part L11 did not hold of as first written

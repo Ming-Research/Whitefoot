@@ -1,3 +1,5 @@
+import Whitefoot.ConcurrencyProof.MemberRestrict
+import Whitefoot.PremiseWalk
 import Fixtures.MemberOrigins
 
 /-! # The frozen object at the return from an inner site, over every path (#1131)
