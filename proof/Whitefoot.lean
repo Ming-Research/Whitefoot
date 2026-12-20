@@ -340,6 +340,7 @@ import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowPrefixWindows
 import Whitefoot.OwnProofs.RowPrefixes
 import Whitefoot.OwnProofs.RowEstablished
+import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.RowKept
@@ -459,6 +460,12 @@ import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ClosureWalk
 import Whitefoot.TypeProof.InstanceChecks
 import Whitefoot.TypeProof.FullArguments
+import Whitefoot.TypeProof.BindingTable
+import Whitefoot.TypeProof.ApplicationItems
+import Whitefoot.TypeProof.BindingApplications
+import Whitefoot.TypeProof.ExpansionMemo
+import Whitefoot.TypeProof.ArgumentResolution
+import Whitefoot.TypeProof.ArgumentProjection
 import Whitefoot.TypeProof.EntryRows
 import Whitefoot.TypeProof.EntryVisits
 import Whitefoot.TypeProof.ErasedRequests
@@ -493,6 +500,9 @@ import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.Rows
+import Whitefoot.TypeProof.ArgumentColumns
+import Whitefoot.TypeProof.ArgumentEncoding
+import Whitefoot.TypeProof.Arguments
 import Whitefoot.TypeProof.Placement
 import Whitefoot.TypeProof.Values
 import Whitefoot.TypeProof.PartTypes

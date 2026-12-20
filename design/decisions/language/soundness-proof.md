@@ -183,6 +183,10 @@ Shared fixes and composition let the proofs of binding cycles, reports and origi
 Part L3's instance key and nominal checks identify two instances that differ only in function arguments their nominal arguments write, as the model's types hold none.
 - rejected: an agent proposed giving the model's nominal types their function arguments first, so the key and type agreement tell such instances apart; the architect rejected it for the owner, because it changes about 177 lines in 45 files, part L5's proofs among them, and later parts wait for it.
 
+### decision lean-instance-identity-assumes-nominal-argument-order
+L3's key stores types and consts separately, so its identity law assumes matching kind order inside nominal arguments of the same declaration and retained length.
+- rejected: an agent proposed storing the kind order in the key; the architect rejected it for the owner, because distinguishing orders FN-2 already refuses would change the type representation and its readers and require their proofs to be checked again.
+
 ### decision lean-reachable-instance-keys-agree-across-views
 Every L3 view assigns each reachable instance the model's concrete key, so the same full request can be traced to the same closure row in every view.
 - rejected: an agent proposed tracing requests only in the view used to recover the closure rows; the architect rejected it for the owner, because another view could assign the request to another row and the report proof would lose its guarantee about the requester.
@@ -487,6 +491,10 @@ Part L4's graph keeps a field move's owner free of whole writes until the row's 
 ### decision l4-self-transfers-record-reference-bindings
 Part L4's self-tail call captures each reference argument and hands it to its parameter with ordinary writes that record both bindings, allowing claims at unrelated places.
 - rejected: an agent proposed checking the trace for matching new bindings after each transfer; the architect rejected it for the owner, because ordinary writes already record them and a separate check would need its own proof relating the trace to writes and validity.
+
+### decision l4-atomic-entry-requires-a-binding-record
+Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
+- rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
 Part L4's program form requires a type for each covered field a consuming arm or destructuring sets aside and for each old value an assignment displaces after evaluating its right side.
