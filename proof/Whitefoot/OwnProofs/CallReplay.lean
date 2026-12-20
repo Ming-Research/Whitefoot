@@ -154,7 +154,7 @@ private theorem whole_observed (put : s.put d none = some u) (whole : d.path = [
     RowEdit.Observed u s q a := by
   have ne : q.root ≠ d.root := by
     intro eq
-    have bad := ov_covers_iff.mpr (p := d) (q := q) ⟨eq, q.path, by simp [whole]⟩
+    have bad : d.covers q = true := ov_covers_iff.mpr ⟨eq, q.path, by simp [whole]⟩
     simp [safe] at bad
   have same (p : Place) (hp : p.root = q.root) : u.get? p = s.get? p := by
     apply StateProof.get?_put_apart put
@@ -262,8 +262,9 @@ theorem Projection.before [DecidableEq Ty] (law : LawfulCells tc) (take : Clear 
 The intermediate selections are kept even for an empty range. -/
 inductive Walk (tc : TypeCells Ty) (val : Valuation) (s : Store) (rt : Root → Option Ty) :
     Sel → List (StepR Ty) → Sel → Prop where
-  | nil (x) : Walk tc val s rt x [] x
-  | cons {x y z a ss} (head : Projection tc val s rt x a y) (rest : Walk tc val s rt y ss z) :
+  | nil (x : Sel) : Walk tc val s rt x [] x
+  | cons {x y z : Sel} {a : StepR Ty} {ss : List (StepR Ty)}
+      (head : Projection tc val s rt x a y) (rest : Walk tc val s rt y ss z) :
       Walk tc val s rt x (a :: ss) z
 
 theorem Walk.of_fresh [DecidableEq Ty] (h : ss.foldl
@@ -478,6 +479,7 @@ theorem Evaluation.direct (e : Evaluation r rt i j k s now u) (law : LawfulCells
   obtain ⟨eq, path⟩ := e.walk (x := x) (ss := p.steps) (val := val) law nd fresh finalSel
   exact ⟨eq, path.steps, path.checked (p := ⟨p.root, []⟩) ⟨root s, rfl, rfl, rfl⟩⟩
 
+omit [DecidableEq Ty] in
 private theorem held_start (tc : TypeCells Ty) (val : Valuation) (act : ActId)
     (held : (s.root? (.binding act name)).bind Held.sel? = some x) :
     Checked tc val s act ⟨.binding name, [.deref]⟩ x := by
@@ -512,9 +514,10 @@ theorem Evaluation.through (e : Evaluation r rt i j k s now u) (law : LawfulCell
     have atSource : ss.foldl (fun (o : Option Sel) a => o.bind fun w =>
         RowEdit.freshStep r.R.tc val now rt w a) (some start) = some z := by
       rcases RowBinding.boundary_lookup (d := r) cut before with absent | captured
-      · simpa only [RowEdit.fresh, resolvePlaceWith, formationStore, hr, ↓reduceIte, absent,
-          middle] using fresh
-      · simpa only [RowEdit.fresh, resolvePlaceWith, formationStore, hr, ↓reduceIte, captured] using fresh
+      · simp only [RowEdit.fresh, resolvePlaceWith, formationStore, hr, ↓reduceIte, absent, middle] at fresh
+        exact fresh
+      · simp only [RowEdit.fresh, resolvePlaceWith, formationStore, hr, ↓reduceIte, captured] at fresh
+        exact fresh
     obtain ⟨eq, path⟩ := e.walk (ss := ss) (val := val) law nd atSource finalSel
     refine ⟨eq, ?_, path.checked (held_start r.R.tc val r.f.act before)⟩
     simp only [resolveFormation, resolvePlaceWith, hr, ↓reduceIte, List.lookup, before]

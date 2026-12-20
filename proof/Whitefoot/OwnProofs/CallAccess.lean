@@ -19,8 +19,6 @@ def callActuals : Ev Ty → List (Arg Ty)
   | .call _ xs .. | .update _ _ xs _ => xs
   | _ => []
 
-variable [DecidableEq Ty]
-
 /-- A snapshot index counts the actual reads and moves of the preceding
 arguments, including the reads needed to resolve a reference. -/
 def earlierAccesses (c : Ctx Ty) (s : AState Ty) (xs : List (Arg Ty)) (i : Nat) :=
@@ -89,7 +87,7 @@ private theorem leading_kind (c : Ctx Ty) (s : AState Ty) {e : Ev Ty} {a : SAcce
     | false => exact .inl (by simp [sa, targetAccess, take])
   | _ => simp [leading] at atLead
 
-variable [Code C P] {r : RowRun C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
+variable [Code C P] [DecidableEq Ty] {r : RowRun C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
   {fn : Nat} {ws : List (RPlace Ty)}
 
 private theorem accesses (last : r.node.evs = pre ++ [e]) (callee : e.callee = some (fn, ws)) :
@@ -103,6 +101,7 @@ private theorem accesses (last : r.node.evs = pre ++ [e]) (callee : e.callee = s
   | call _ _ _ _ tail =>
     cases tail
     · simp [evAccesses, leading, operands, callActuals]
+      rfl
     · cases callee
   | _ => cases callee
 
@@ -361,16 +360,19 @@ theorem target {p : RPlace Ty} {args : List (Arg Ty)} {s : Store} {prior : List 
   | false =>
     have kind : x.access.kind = .read := by simpa [take] using check.1.1.1
     have same := (RowBinding.read_store x.advance kind).trans before
-    have initial : stateBeforeLast r.context r.input r.node.evs = a.input :=
+    have initial : stateBeforeLast r.context r.input r.node.evs = (r.captures r.node.evs.dropLast).input :=
       (r.capturePositions r.node.evs.dropLast).2.2.1.symm
     have count := (r.capturePositions r.node.evs.dropLast).2.1
-    simp only [take, Bool.false_eq_true, ↓reduceIte, initial, ← count, event] at matched
+    simp only [take, Bool.false_eq_true, ↓reduceIte, initial, ← count] at matched
     split at matched
-    · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at matched
+    · rename_i access value found get
+      have eq := Option.some.inj (found.symm.trans event)
+      subst access
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at matched
       rw [matched.1.2] at mem
       refine ⟨mem, after, .inr ⟨rfl, same, ?_⟩⟩
       rw [matched.2]
-      assumption
+      exact get
     · contradiction
 
 end Kernel.CallAccess
