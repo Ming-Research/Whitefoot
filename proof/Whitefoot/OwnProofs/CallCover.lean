@@ -27,58 +27,6 @@ section
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
 
 omit [DecidableEq Ty] in
-theorem ovStep_rowStep (o : Option Sel) (s : RowStep) :
-    ovStep tc val st o (RowStep.toStepR s) = rowSel o s := by
-  cases o with
-  | none => rfl
-  | some sel => cases sel <;> cases s <;> rfl
-
-omit [DecidableEq Ty] in
-theorem fold_rowSteps (steps : List RowStep) (o : Option Sel) :
-    (steps.map RowStep.toStepR).foldl (ovStep tc val st) o = rowSels steps o := by
-  induction steps generalizing o with
-  | nil => rfl
-  | cons s ss ih =>
-    simp only [List.map_cons, List.foldl_cons, ovStep_rowStep]
-    exact ih _
-
-/-- A substituted row path selects what its steps select from what the
-argument's place selects. -/
-theorem concretize_subst (path : RowPath) (p : RPlace Ty) :
-    concretize tc val st act (path.subst p) = rowSels path.steps (concretize tc val st act p) :=
-  (ov_conc_append p.root p.steps (path.steps.map RowStep.toStepR)).trans (fold_rowSteps _ _)
-
-/-- A row path selects what its steps select from what its parameter's
-entry binding holds. -/
-theorem concretize_entry (path : RowPath) :
-    concretize tc val st act path.place =
-      rowSels path.steps ((st.root? (.binding act (entryName path.param))).bind Held.sel?) := by
-  rw [ov_conc_fold]
-  show (path.steps.map RowStep.toStepR).foldl (ovStep tc val st) (rootSel st act (.refParam path.param)) = _
-  rw [fold_rowSteps]
-  congr 1
-  simp only [rootSel]
-  cases st.root? (.binding act (entryName path.param)) with
-  | none => rfl
-  | some h => cases h <;> rfl
-
-omit [DecidableEq Ty] in
-private theorem rowSels_none : ∀ steps, rowSels steps none = none
-  | [] => rfl
-  | _ :: rest => rowSels_none rest
-
-/-- The frame and call coverage use exactly the same selection, including
-an absent binding and a projection from a captured range. -/
-theorem rowPlacesHeld_entry (path : RowPath) :
-    rowPlacesHeld (st.root? (.binding act (entryName path.param))) path.steps =
-      selPlaces tc val st act path.place := by
-  unfold selPlaces
-  rw [concretize_entry]
-  cases st.root? (.binding act (entryName path.param)) with
-  | none => simp [rowPlacesHeld, rowSels_none]
-  | some h => rfl
-
-omit [DecidableEq Ty] in
 private theorem fold_none (f : Sel → StepR Ty → Option Sel) :
     ∀ steps : List (StepR Ty), steps.foldl (fun acc s => acc.bind fun x => f x s) none = none
   | [] => rfl
@@ -111,6 +59,7 @@ private theorem fold_formation :
       rw [hy]
       exact fold_formation rest (some y) sel h'
 
+omit [DecidableEq Ty] in
 /-- A reference formation that succeeds, a reference argument's included,
 selects what its place selects. -/
 theorem concretize_of_resolveFormation {c : Ctx Ty} {p : RPlace Ty} {sel : Sel}

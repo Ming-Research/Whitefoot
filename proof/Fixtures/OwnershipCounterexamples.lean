@@ -8635,14 +8635,38 @@ private def checkTailLength (label : String) (l : Lowered) (same : Bool) : IO Un
 replacing the enclosing value would also destroy the slot's position. -/
 private def lengthComparisons : List Bool :=
   let z := pageRoot.below [Layout.slots, 0]
-  let length := [RowStep.measure Layout.len]
+  let bare : RowPath := ⟨"p", []⟩
+  let length : RowPath := ⟨"p", [.measure Layout.len]⟩
   let h := some heldPage
-  [rowApartFrom z h [], rowApartFrom z h length, rowApartFrom pageRoot h length,
-   rowApartFrom z (some (.range pageRoot [])) [],
-   rowPlacesHeld h length == [], rowPlacesHeld h [] == [z],
-   rowPlacesHeld (some (.ref pageRoot)) length == [pageRoot.below [Layout.len]]]
+  let empty := some (Held.range pageRoot [])
+  [rowApartFrom z h bare, rowApartFrom z h length, rowApartFrom pageRoot h length,
+   rowApartFrom z empty bare, rowApartFrom pageRoot empty length,
+   heldRowPlaces length h == [], heldRowPlaces bare h == [z],
+   heldRowPlaces length (some (.ref pageRoot)) == [pageRoot.below [Layout.len]]]
 
-#guard lengthComparisons == [false, true, false, true, true, true, true]
+#guard lengthComparisons == [false, true, false, true, true, true, true, true]
+
+/-- Exercise the two pairs of roots separately. These are tests of the
+frame clause only. A write of the enclosing object would destroy a slot
+even if the compared read selected no storage. -/
+private def rangeFrameCases (prepared : Bool) : List Bool :=
+  let base := Place.binding ([], 0) "a"
+  let z := base.below [Layout.slots, 0]
+  let separate := Place.binding ([], 0) "x"
+  let p := if prepared then tempName "arg" 0 else entryName "p"
+  let q := if prepared then tempName "arg" 1 else entryName "q"
+  let test := fun (es : List Place) (steps : List RowStep) (w : Place) =>
+    let store : Store := { roots := [(.binding oneAct p, .range base es), (.binding oneAct q, .ref w)] }
+    let b : Body T := {
+      params := [("p", "Range<u64>", .ref), ("q", if w == base then "Array<u64>" else "u64", .ref)]
+      row := [rowReads "p" steps, rowWrites "q"] }
+    rowsApartHeld store b oneAct
+  let len := [RowStep.measure Layout.len]
+  [test [z] len z, test [z] len base, test [z] len separate, test [z] [] z,
+    test [] [] z, test [] len z]
+
+#guard rangeFrameCases false == [true, false, true, false, true, true]
+#guard rangeFrameCases true == [true, false, true, false, true, true]
 
 /-! ## The type of a reached state at another begin (#1517)
 

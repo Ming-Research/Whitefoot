@@ -72,7 +72,7 @@ defect of a rule of `spec/next/` itself is amended there as a draft rule is.
 Item 817 estimated about four thousand lines of Lean from its count of
 lemmas. Each constructor of `Ev` in `proof/Whitefoot/Ownership.lean` is judged
 against every conjunct of the invariant. The three statements were false as
-written at six places ("Block D's instances" below). The proof plan has thirty-two
+written at six places ("Block D's instances" below). The proof plan has thirty-five
 parts, each an item but part 4b, which items 1013 and 1515 prove. Parts 2 and 3a follow part 1. Parts 4a, 4b, 5a and 6a
 follow part 2, parts 4c and 4d follow 4a, parts 3b and 3c follow 3a, parts 6b
 and 6c1 follow 6a, and parts 6c2 and 6c3 follow 6c1.
@@ -124,8 +124,10 @@ research found two shared premises that admit a row after which
 owners after a row (#921)" below); the architect split it in four for the
 owner (item 921's question `split`, option 1), so that the corrections reach
 main first and three of its proofs are written at once. Parts 4b to 4d are
-items 1515 to 1517; item 1013 had already proved 4b's `RowOwnersLive`. Part
-6c was one item, 1137, until its
+items 1515 to 1517 in that division. Item 1013 had already proved 4b's
+`RowOwnersLive`. The architect split 4d in four for the owner (item 1517,
+`split` version 3, option 1). Items 1572 to 1574 follow 1517 independently.
+Part 6c was one item, 1137, until its
 research found `RowHeldFit` false under the shared definitions ("What the
 end of a row cannot give, on main (#1137)" below); the architect split it in
 four for the owner (item 1137's question `split`, option 1), so that its
@@ -144,7 +146,10 @@ and takes a parallel part's statement as a premise.
 | 4a (item 921), the corrections and the fits | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowEstablished.lean`, `Fixtures/Lowering.lean`, the affected proofs and fixtures | the four corrections of "Block D's new bindings and owners after a row (#921)" below, the harness's check of each of part 4's statements, `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, and `RowHeldWellFormed` (conjunct 9) from `RowPrefixReferences` | part 5c4c3's `RowPrefixReferences` |
 | 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `References.lean`, `Realizes.lean` | item 1013's `rowOwnersLive` proves `RowOwnersLive`, both the binding roots and the pending destination, with the header rule and the exchange's typing of "Block D's ownership after a row" below; item 1515 proves `RowEntryHolder` | 4a; B's lemmas; part 5c4c2's `RowPrefixBindings` |
 | 4c (item 1516), the last binding | `OwnProofs/RowLastBinding.lean` | `RowLastBinding`, and part 6c's `RowBindingOccupied` | 4a; part 5c4c2's `RowPrefixBindings` |
-| 4d (item 1517), entries and temporaries | `OwnProofs/RowEntries.lean` | `RowEntriesTyped` and `RowEntriesApart` | 4a; the merged lemmas of parts 5c3 and 5c4b; part 5c4c3's `RowPrefixReferences` |
+| 4d, shared corrections (item 1517) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEntries.lean`, affected proofs and fixtures | actual row selection, ancestor protection, atomic sources, `FramesDistinct`, the boundary projection and both uses of the new argument statement | `RowSharingInduction` and `RowPopShares` for the boundary, `RowTailSelections` in the two applications |
+| 4d, arguments (item 1572) | `OwnProofs/` | `RowTailSelections` | 4d's corrections and merged prefix proofs |
+| 4d, typed positions (item 1573) | `OwnProofs/` | `RowEntriesTyped` | 4d's corrections, 4a and `RowTailSelections` |
+| 4d, separation (item 1574) | `OwnProofs/` | `RowEntriesApart` | 4d's corrections, `RowTailSelections` and `RowBoundaryWitnesses` |
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
 | 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c4's `RowCoversApart` |
 | 5c1 (item 1140), the access bound and the statements | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/RowNext.lean`, `OwnProofs/RowCreate.lean`, `Fixtures/OwnershipTargets.lean` | the bound on each written step of an access ("Block D's part 5c" below); the second invariant, what each target identity of a frame stands for (`targetsShared`, `Realized.AllShare`), beside the frame invariant; `RowEventsAgreeShared`; the statements of parts 5c2 to 5c5; the induction of both invariants (`allAgree_of_reached`); and the harness's checks of them | none |
@@ -2761,6 +2766,141 @@ inputs are discharged (`proof/Theorems.lean` checks exact types).
 The neighboring prefix-reference, comparison and binding proofs have
 1,021, 952 and 1,439 lines on this revision. These are comparisons for
 planning, not measurements of the new proofs.
+
+#### One comparison at both call boundaries (#1517, #930)
+
+On main at `23cf406cd`, PR993 has proved `RowEditAccess.rowEditShares`
+and added `RowPopShares` to the inputs of `RowSharingInduction`. Keep
+the proved activation and access results together when joining the
+theorem lists. Project #930's `RowBoundaryWitnesses` by
+`RowEdit.boundaries` from the induction with the remaining end-take
+premise. `sharedAtBoundary` takes this projection and the map on entry.
+It keeps that very map for all arguments, including holders rebound
+earlier in the node. A call that is last can still use #930's
+`sharedBeforeLast`. A self-call can precede scope exits.
+
+**Comparison with #930 at `f1df5dffa`.** Its
+[proof run 50572050821](https://github.com/Ming-Research/Whitefoot/actions/runs/50572050821/job/156046021428)
+on `fd787e203` checked the ordinary and update controls in “What a range
+parameter's row selects at a call” on that branch. The ordinary
+`rangeLengthEntry` gave `some true`. The update with a declared length
+write gave `some (true, true)` for empty writes and destination
+separation. A whole-range write gave `some (true, false)` for the
+expected slot list and separation. Both whole-range controls missed
+`refArgsApart`. Reuse that evidence. It does not check the stronger
+frame condition or prove a general call theorem.
+
+Use #930's `rowSel`, `rowSels`, `heldRowPlaces`, the four cases and
+`heldRowPlaces_target` in `Interface.lean`. The two `selPlaces` equalities
+in `Overlap.lean` replace the trial's entry equality. This also lets
+`WritesUnderRow` retain the selected place. The old containment lost it
+by mapping each path over all targets. Keep a single selection for
+`writeEntryPlaces`, `RowCallApart` and the actual writes of `rowsApartHeld`.
+The last predicate adds a requirement on the **other** parameter.
+An element of its range remains a typed position even if the row
+mentions only the captured length. A write replacing a parent could
+change the type walk. When the projection selects nothing, comparing
+two lists alone accepts such a pair. Checking strict ancestors admits
+the slot itself. Testing overlap with every slot would lose the
+same-slot control. Range-base protection in the validity and query
+judgments still applies separately, even to an empty range.
+
+`rangeFrameCases` isolates this distinction for entry copies and
+argument temporaries separately. In order, expect a length read
+beside a write of the slot, its parent or an independent binding to
+give true, false, true. Expect a whole-range read beside the same slot
+to give false and either read of an empty range beside it to give true.
+These are tests of a frame predicate. They do not assert that a
+caller can pass the ancestor case. `rowApartFrom_protected` tests the
+direction needed by #1573 in Lean. If the selected write covers an
+edit, this guard excludes the edit from all strict parents in
+`RowKept.Edit.typed`. Stability of the root type is still separate.
+
+**Deriving the guard is a proof obligation.** In #930's
+`CheckedCall.rowsApart`, the inner loop obtains a place of the
+second projection before it calls `RowActual.operand`. That loop is
+vacuous for a projected range. `RowCallApart` protects holders that
+survive the call. An arbitrary pair of new arguments need not be two
+such holders. Use the following inputs to one comparison proof.
+
+* For an ordinary call or update, #930 has the entry copies,
+  `ComparedRows` from `refArgsApart`, the boundary store and witnesses,
+  and the formations there. Keep `RowActual.operand` for the concrete
+  write. Use `RowActual.baseOperand` on the right before testing
+  whether its projection selects. The fresh frame's temporaries are
+  empty. #930 owns the ordinary application, including the offset of
+  an update and any needed access to the node's grounded answers.
+* At preparation #1574 uses the input before the self-call and
+  `tailComparisonInput` on both parameters under one map. Distinct
+  parameter names give distinct indices. Use the resolved substituted
+  paths in `refArgsApart` with offset zero. Existing entry copies
+  follow from `RowPrefixReferences`. Without preparation
+  `noPreparedRefs` suffices. The transfer already copies the paired
+  temporaries in `RowNext`. No entry is compared to a temporary.
+
+Both uses need the same implication, independent of the call kind.
+Use the first available shared lemma in `OwnProofs/`, keeping a
+parallel proof as an explicit premise. Its inputs are the selected
+write walk, the unextended right walk and the disjoint judgment
+against its extension, with the boundary comparisons, resolution of
+the walks, fixed parameter roots and grounded answers. A successful
+projection uses `Selected.extend` and `RowComparison.compare`. For
+the missing projection, the following argument remains to formalize.
+
+1. In `judgeSteps`, compare the left walk with the right walk followed
+   by the row suffix. Stop the induction at the end of the actual
+   right walk. A previous separation or unequal transparent position
+   gives disjoint descendants by `ov_beside_tails`. Otherwise the
+   common selection has siblings of equal depth. Each remaining left
+   result descends from one of them by `ov_fold_covers_nd`, so cannot
+   be strictly above another. For equal target identities use the
+   two mapped walks, with the same start and `matchesCapture` prefixes.
+   The holder suffix is resolved by `Joins.Good` and the argument
+   suffix by operand readiness. `Selected.resolved` alone covers only
+   the anchor. For different covers the anchors are unchanged. For a
+   left cover against an exact right path use the common-length cut,
+   shortening both walks if the cut ends before the suffix. If it
+   reaches the suffix, apply the same argument to the left anchor's
+   cut and pass protection to its descendants.
+2. Root separation uses the actual roots before extension. For an
+   answer about different parameter roots or a constant, a failed
+   projection can make `Query.holds` vacuous. Use `apartGround` with
+   `coveringPathsApart` as in `RowPrefixWindows`. Both covering
+   selections must exist. The covering row path is a prefix by
+   `entryCovers`. It cannot enter the failed projection because
+   the right walk has selected elements, and the first row step
+   from elements gives none. Use unchanged parameter roots and
+   `row_path_selection_eq` for this argument. Thus the covering
+   pair encloses the actual selections, and `query_beside` gives
+   separation. No new answer or source check is needed.
+
+**The four parts.** This item publishes the corrected premises, cases,
+`framesDistinct`, boundary lemmas and the statement of
+`RowTailSelections`. The statement compares one selection at the
+event input, the actual operand offset, the start and end of
+preparation and the final reference temporary. This preserves the
+base and ordered elements even for an empty or shortened capture.
+The two conditional uses check that #1573 gets the final address type
+with the fit free of pending destinations, and #1574 gets a selected
+location for each substituted entry in one map. #1572 proves that
+statement. #1573 proves typing and #1574 proves separation, each
+using only the input frame and explicit outstanding premises.
+All three follow this change independently. No implication here
+closes any of their three statements.
+
+**Atomic scope.** #1516 at `925eb5985` records
+[proof run 50577931743](https://github.com/Ming-Research/Whitefoot/actions/runs/50577931743)
+on `b2ba06e5f`. In both `waitingBegin` schedules the child bound the
+right object. Before the parent's update returned the state was
+absent, and after the return it fit. The child waited in both cases
+and held a fitting state on acquisition. Those diagnostic controls
+distinguish object identity from content fit. The restrictions in
+`atomicSources` concern simultaneous routes to state and nested
+begins in one call chain. They require no whole-state fit at begin
+and do not bar another strand from waiting. This work checks the
+specific graphs and the realization clause. #1225 owns deriving
+that clause from the complete rules. #1516's content obligations
+remain separate.
 
 ### Block D's ownership after a row (#1013)
 

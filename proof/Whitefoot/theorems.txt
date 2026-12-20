@@ -371,10 +371,14 @@ HeldFitsWithHoles L4 proved heldFitsWithHoles
 RowLiveFit L4 proved rowLiveFit
 RowEntryTargetsFit L4 proved rowEntryTargetsFit
 RowTemporariesFit L4 proved rowTemporariesFit
-RowEntriesApart L4 open
-RowEntriesTyped L4 open
 RowHeldWellFormed L4 proved rowHeldWellFormed
 RowEntryHolder L4 open
+
+# #1517, part 4d. RowEntries.lean checks both uses of #1572's statement.
+RowTailSelections L4 open
+# #1573 proves typing and #1574 proves separation, independently.
+RowEntriesTyped L4 open
+RowEntriesApart L4 open
 
 # #1516, block D, part 4's last binding: the selection a last binding
 # establishes and the slots it holds filled
@@ -417,6 +421,8 @@ RowEditShares L4 proved RowEditAccess.rowEditShares
 RowPopShares L4 open
 # Part 5c4e, OwnProofs/RowShares.lean
 RowSharingInduction L4 open
+# RowEdit.boundaries projects the first conclusion of the same induction.
+RowBoundaryWitnesses L4 open
 RowKeepsSharing L4 open
 RowCoversApart L4 open
 RowCallApart L4 open
