@@ -8977,9 +8977,9 @@ private def xIndex (t : String) : Ev T := .formRef "item" (at_ t [.index "Array<
 #eval do
   for ops in [xPlain, xPlainOther] do
     xAuditCheck "slice after exchanges" (xAudit exchangeRowBody exchangeRowEntry ops
-      (xDirect xRange) (xFacts (.leLen 2)) [.le 2 2] ["a", "b", "c"] "a")
+      (xDirect xRange) (xFacts fun p => .leLen 2 p) [.le 2 2] ["a", "b", "c"] "a")
     xAuditCheck "subscript after exchanges" (xAudit exchangeRowBody exchangeRowEntry ops
-      (xDirect xIndex) (xFacts (.ltLen 0)) [] ["a", "b", "c"] "a")
+      (xDirect xIndex) (xFacts fun p => .ltLen 0 p) [] ["a", "b", "c"] "a")
 
 private def xHolderOps : List XOp :=
   [.swap "a" "b", .swap "b" "c", .swapVia "c", .swapVia "b", .rebind "b", .rebind "c",
@@ -8992,12 +8992,12 @@ private def xHolderFacts (q : RPlace T → Query T) : List (String × Query T ×
 #eval do
   xAuditCheck "slice through a reference after exchanges and rebinding"
     (xAudit exchangeRowBody exchangeRowEntry xHolderOps
-      [("via s", .formRange "slice" (via "s") 2 2, fun m => m.ptr)] (xHolderFacts (.leLen 2))
+      [("via s", .formRange "slice" (via "s") 2 2, fun m => m.ptr)] (xHolderFacts fun p => .leLen 2 p)
       [.le 2 2] ["a", "b", "c"] "a")
   xAuditCheck "subscript through a reference after exchanges and rebinding"
     (xAudit exchangeRowBody exchangeRowEntry xHolderOps
       [("via s", .formRef "item" (via "s" [.index "Array<u64>" 0]), fun m => m.ptr)]
-      (xHolderFacts (.ltLen 0)) [] ["a", "b", "c"] "a")
+      (xHolderFacts fun p => .ltLen 0 p) [] ["a", "b", "c"] "a")
 
 private def xPagedBody : Body T :=
   { locals := [("x1", "Paged<u64>", .own), ("x2", "Paged<u64>", .own), ("x3", "Paged<u64>", .own),
