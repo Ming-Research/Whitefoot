@@ -416,7 +416,9 @@ both the inspection and the manual removal of its host lock. The file is
 `${lock}.measure/transition`, where `lock` is the check lock directory. If
 `${lock}.measure` does not exist, create it with mode `0700` as the runner
 user before taking the lock. Keep the transition file in place so that
-guards and operators always lock the same inode.
+guards and operators always lock the same inode. A measurement reservation
+can outlive its recorded PID. Before removing it manually, confirm that its
+writers have exited and that the directory still belongs to that reservation.
 
 The architect is authorized to handle slow checks, timeouts and budget
 changes under these rules. Examine what the change adds to the stage, the
