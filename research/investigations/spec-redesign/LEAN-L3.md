@@ -2834,13 +2834,13 @@ instance. In the second case, the open types whose substitution is the
 returning type each descend to another such type, and they lie among
 the owned parts of the open instance, finitely many by 13e applied to
 that instance with 13c's `GeneratedFinite`. So one of them returns to
-itself. A shortest return has no repeated type and the walk of
-`layoutCycles` finds it within its length. Fixed rows lead into their
+itself. Cutting the loops out of that return leaves no repeated type,
+and the walk of `layoutCycles` finds it within its length. Fixed rows lead into their
 arguments, to the `Option` around a map's entries, or to leaves. The
 proof takes `LayoutCyclesBelow`, `ModuleVerdictSources`,
 `GeneratedFinite`, `ExpandedArguments` and `LookupByRoleOnly` as
 premises, and leaves the shared statement's field projection premise
-unused. It is 640 lines. Without FN-6 the open walk need not repeat:
+unused. It has 628 lines. Without FN-6 the open walk need not repeat:
 `struct R<const N: u64> { next: R<N + 0> }` has the concrete cycle
 `R<5>` to `R<5>`, while the open terms `R<N>`, `R<N + 0>`, … are all
 distinct.

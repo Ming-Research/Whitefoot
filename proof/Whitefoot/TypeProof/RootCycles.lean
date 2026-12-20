@@ -254,46 +254,34 @@ theorem chain_of_reach {v e : Ty} (edge : v ∈ layoutStepTys inv t)
     obtain ⟨ys, y, chain, last⟩ := ih hw
     exact ⟨x :: ys, y, .cons edge chain, last⟩
 
-/-- Cutting out the loops of a chain keeps its ends and drops no avoided
-type into it. -/
-theorem simple_chain {start : Ty} {avoid : Ty → Prop} {y : Ty} {ys : List Ty}
-    (chain : Chain inv t ys y) :
-    start ∈ layoutStepTys inv y → (∀ x ∈ ys, ¬ avoid x) →
-      ∃ zs z, Chain inv t zs z ∧ start ∈ layoutStepTys inv z ∧ (∀ x ∈ zs, ¬ avoid x) ∧
-        start ∉ zs ∧ zs.Nodup := by
+/-- Cutting out the loops of a chain keeps its ends and leaves no repeated
+type and no return to `start` inside it. -/
+theorem simple_chain {start : Ty} {y : Ty} {ys : List Ty} (chain : Chain inv t ys y) :
+    start ∈ layoutStepTys inv y →
+      ∃ zs z, Chain inv t zs z ∧ start ∈ layoutStepTys inv z ∧ start ∉ zs ∧ zs.Nodup := by
   induction chain with
   | nil t =>
-    intro last _
-    exact ⟨[], t, .nil t, last, by simp, by simp, List.nodup_nil⟩
+    intro last
+    exact ⟨[], t, .nil t, last, by simp, List.nodup_nil⟩
   | @cons t u xs v edge rest ih =>
-    intro last clear
-    obtain ⟨zs, z, chain, last', clear', fresh, nodup⟩ :=
-      ih last (fun x hx => clear x (List.mem_cons_of_mem _ hx))
+    intro last
+    obtain ⟨zs, z, chain, last', fresh, nodup⟩ := ih last
     by_cases hu : u = start
     · subst hu
-      exact ⟨[], t, .nil t, edge, by simp, by simp, List.nodup_nil⟩
-    · have head : ¬ avoid u := clear u List.mem_cons_self
-      by_cases mem : u ∈ zs
+      exact ⟨[], t, .nil t, edge, by simp, List.nodup_nil⟩
+    · by_cases mem : u ∈ zs
       · obtain ⟨as, bs, rfl⟩ := List.append_of_mem mem
         have nd : (u :: bs).Nodup := (List.pairwise_append.mp nodup).2.1
-        refine ⟨u :: bs, z, .cons edge chain.suffix, last', ?_, ?_, nd⟩
-        · intro x hx
-          rcases List.mem_cons.mp hx with rfl | hx
-          · exact head
-          · exact clear' x (List.mem_append_right _ (List.mem_cons_of_mem _ hx))
-        · intro hs
-          rcases List.mem_cons.mp hs with e | hs
-          · exact hu e.symm
-          · exact fresh (List.mem_append_right _ (List.mem_cons_of_mem _ hs))
-      · refine ⟨u :: zs, z, .cons edge chain, last', ?_, ?_, List.nodup_cons.mpr ⟨mem, nodup⟩⟩
-        · intro x hx
-          rcases List.mem_cons.mp hx with rfl | hx
-          · exact head
-          · exact clear' x hx
-        · intro hs
-          rcases List.mem_cons.mp hs with e | hs
-          · exact hu e.symm
-          · exact fresh hs
+        refine ⟨u :: bs, z, .cons edge chain.suffix, last', ?_, nd⟩
+        intro hs
+        rcases List.mem_cons.mp hs with e | hs
+        · exact hu e.symm
+        · exact fresh (List.mem_append_right _ (List.mem_cons_of_mem _ hs))
+      · refine ⟨u :: zs, z, .cons edge chain, last', ?_, List.nodup_cons.mpr ⟨mem, nodup⟩⟩
+        intro hs
+        rcases List.mem_cons.mp hs with e | hs
+        · exact hu e.symm
+        · exact fresh hs
 
 mutual
 theorem ty_beq_self : (t : Ty) → t.beq t = true
@@ -412,8 +400,7 @@ theorem recurs_of_cyclicBelow (h : CyclicBelow inv t) : Recurs inv t := by
 theorem layoutCycle_of_descends {w : Ty} (h : Descends inv w w) : LayoutCycle inv w := by
   obtain ⟨v, hv, back⟩ := h
   obtain ⟨ys, y, chain, last⟩ := chain_of_reach hv back
-  obtain ⟨zs, z, chain', last', -, fresh, nodup⟩ :=
-    simple_chain (avoid := fun _ => False) chain last (fun _ _ h => h)
+  obtain ⟨zs, z, chain', last', fresh, nodup⟩ := simple_chain chain last
   exact ⟨zs.length + 1, cycles_found zs chain' last' fresh nodup (fun _ _ _ hq => by cases hq)
     (Nat.lt_succ_self _)⟩
 
