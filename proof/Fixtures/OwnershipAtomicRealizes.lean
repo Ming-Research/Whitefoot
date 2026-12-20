@@ -6,6 +6,7 @@ import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.BoundContextSchedules
 import Fixtures.LoweringWalks
+import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.WalkOrder
 
 /-!
@@ -202,14 +203,24 @@ theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m 
   simp only [realizedTest, Bool.and_eq_true] at h
   exact ⟨h.1.1, h.1.2, h.2⟩
 
+/-- The only creating node of the two bodies shares a word. This bound
+comes from the program, independently of the realization proof. -/
+theorem firstAtomic_creationTypes : firstAtomic.prog.creationTypes = ["u64"] := by
+  decide +kernel
+
 /-- The first case's transcription, lowered, realizes its program under
 every environment. -/
 theorem firstAtomic_realizes (env : Env) :
     RealizesProgram firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
       (fun _ _ => Sym.own) := by
-  refine realizes_of_walk firstAtomic_static rfl (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
-    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
-    (realizedTest_parts firstAtomic) ?_ env
+  have checked := realizedTest_parts firstAtomic
+  simp only [firstAtomic_creationTypes] at checked
+  refine realizes_of_walk (types := fun _ => ["u64"]) firstAtomic_static rfl
+    (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful ?_
+    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk checked ?_ env
+  · intro _ _ _ _ created
+    rw [← firstAtomic_creationTypes]
+    exact created.declared
   -- This program supplies no positive answers, at any node.
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
@@ -247,6 +258,31 @@ theorem firstAtomic_releaseWalkOrder (env : Env) (m : Machine Pt)
 
 /-! ## Controls -/
 
+-- At the first point inside main's atomic block [SHARE-2], the analysis
+-- keeps the binding valid and the machine holds the object's state there.
+private def atomicSelection : Option (ActId × Root) := do
+  let m := (checkRunUntil firstAtomic (· == (0, 6))).machine
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  guard (m.ended.isNone && f.point == (0, 6))
+  let a ← (firstRealized {}).stateAt 0 6
+  guard (a.holders.any fun h => h.name == valueM && h.invalid.isNone)
+  let held ← m.store.root? (.binding f.act valueM)
+  let [q] ← held.targets | none
+  return (f.act, q.root)
+
+#guard atomicSelection == some (([], 0), .state ([], 0))
+
+-- ExitStackOrigins asks for accessibility of that selection.
+example (act : ActId) (o : ObjId) : ExitFacts.accessible act (.state o) := by
+  simp [ExitFacts.accessible]
+
+-- The shared state is accessible across strands, the other strand's
+-- binding of that state is not. A caller cannot reach a callee's binding.
+example : ¬ ExitFacts.accessible ([], 0) (.binding ([0], 0) valueW) ∧
+    ¬ ExitFacts.accessible ([], 0) (.binding ([], 1) valueM) := by
+  simp [ExitFacts.accessible]
+
 /-- The transcription with the further handle, at node 3 of `main`, written
 to `cell`'s binding in place of `handle`'s, which `stepRealizes` refuses
 (`controlMatches`). -/
@@ -273,7 +309,8 @@ def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
 
 #standard_axioms_only OwnFixture.cells_lawful OwnFixture.insOf_eq OwnFixture.firstAtomic_static
   OwnFixture.firstAtomic_insAgree OwnFixture.firstAtomic_rebound OwnFixture.firstAtomic_consts
-  OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_realizes OwnFixture.firstAtomic_premises
+  OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_creationTypes OwnFixture.firstAtomic_realizes
+  OwnFixture.firstAtomic_premises
   OwnFixture.firstAtomic_releaseWalkOrder OwnFixture.firstAtomic_top OwnFixture.firstAtomic_subtrees
   OwnFixture.subtreesFrom_end Kernel.realizes_of_walk Kernel.runPremises_of_walk
   Kernel.capturesKept_const Kernel.stepClause_of_walk Kernel.nodeAtIns_eq Kernel.stepRealizes_eq_at
