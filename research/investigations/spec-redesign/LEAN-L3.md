@@ -3730,10 +3730,29 @@ different record. `BoundaryConstTypes`, open in `TypeProof/Sources.lean`
 for #1554, states that under MOD-15 the two headers expand to the same
 const parameter types.
 
-**Remaining premises for #1043.** `ConstsTraced` (#1553),
-`BoundaryConstsQuiet` and `BoundaryConstTypes` (#1554),
-`ConstApplicationSources`, `ModuleVerdictSources`, `ExpandedArguments`
-and `RootFieldsConcrete` remain open. `RootValuesConcrete` stays open in
+**A shared counterexample.** `BoundaryConstTypes` fails in the current
+model on #1554's witness for `BoundaryConstsQuiet`, for the same cause.
+In that program, an interface group introduction names a binding, the
+interface declaration writes the binder `T` and the definition writes `t`.
+`expandParams` classes a binding introduction's binders by spelling.
+The `BindingGroup` guards in `proof/Fixtures/RootValuesProbe.lean` show
+that `mod15` is empty and that the instance scope is the definition while
+the boundary scope is the interface declaration. At position 0,
+`slotReceiver` gives a receiver for the definition and none for the
+interface
+([`proof` run 50619873865](https://github.com/Ming-Research/Whitefoot/actions/runs/50619873865)
+at `a872bbb50`). The witness passes `ModulesPass` by #1554's `passed`
+lemma on its branch. The statement stays as written. Narrowing it to the
+positions the proof uses would not help, because position 0 is a const
+position the body reads. Both statements rest on #1554's planned FN-3
+correction, which refuses an introduction that names a binding, so the
+witness no longer passes their modules premise.
+
+**Remaining premises for #1043.** These remain open:
+- `ConstsTraced` (#1553);
+- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both for #1554 after that correction;
+- `ConstApplicationSources`, `ModuleVerdictSources` and `ExpandedArguments`;
+- the field projection of `RootFieldsConcrete`, whose `rootFieldsConcrete_of` (#1321) is itself conditional. `RootValuesConcrete` stays open in
 `proof/Whitefoot/theorems.txt` until they are proved.
 
 ### Instance finiteness (#1061)

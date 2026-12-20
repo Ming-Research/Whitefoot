@@ -323,7 +323,9 @@ ConstsTraced L3 open
 # #1554 proves it after #1319 merges.
 BoundaryConstsQuiet L3 open
 # The const parameter types of that interface declaration and of the
-# definition, position by position, under MOD-15 (#1552). #1554 proves it.
+# definition, position by position, under MOD-15 (#1552). Like
+# BoundaryConstsQuiet it fails on an introduction naming a binding until
+# #1554's FN-3 correction refuses one; #1554 then proves both.
 BoundaryConstTypes L3 open
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2

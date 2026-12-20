@@ -554,7 +554,11 @@ def BoundaryConstsQuiet : Prop :=
 
 /-- #1554. Under MOD-15 a defined function's interface declaration, whose
 header a caller's const arguments are checked against, expands to a const
-parameter of the same type at each position as its definition does. -/
+parameter of the same type at each position as its definition does.
+Like `BoundaryConstsQuiet` it fails in the current model on an interface
+group introduction naming a binding, whose binders `expandParams` classes
+by spelling (`BindingGroup` in `Fixtures/RootValuesProbe.lean`). Both hold
+once FN-3 refuses that introduction. -/
 def BoundaryConstTypes : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
