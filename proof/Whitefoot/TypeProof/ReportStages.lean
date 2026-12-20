@@ -184,6 +184,14 @@ private theorem initializerStages (sc : NameScope) (inv : Inventory) :
   obtain ⟨found, st⟩ := pair
   repeat' first | exact ok | stage_step
 
+private theorem boundStages (sc : NameScope) (inv : Inventory) (d : DeclView) :
+    Stages (applicationBoundFaults sc inv d) := by
+  intro x hx
+  unfold applicationBoundFaults at hx
+  dsimp only at hx
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
+  exact .inr rfl
+
 private theorem argumentStages (sc : NameScope) (inv : Inventory) (typed : List Staged)
     (h : Stages typed) : Stages (argumentReports sc inv typed) := by
   unfold argumentReports
@@ -192,6 +200,7 @@ private theorem argumentStages (sc : NameScope) (inv : Inventory) (typed : List 
     | with_reducible exact constStages _
     | with_reducible exact groupStages _ _
     | with_reducible exact applicationStages _ _
+    | with_reducible exact boundStages _ _ _
     | with_reducible exact entryArgStages _ _
     | with_reducible exact bindingStages _ _
     | with_reducible exact entryStages _ _
@@ -210,9 +219,10 @@ private theorem const2Stage (inv : Inventory) (cp : ConstProgram)
   simp only [judgeConst2] at h
   repeat' first | contradiction | (cases h; first | exact .inl rfl | exact .inr rfl) | split at h
 
-theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
-    Stages (moduleStaged pr l3 p m) := by
-  simp only [moduleStaged]
+theorem checks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+    (inv : Inventory) (suppliers : List ModId) :
+    Stages (moduleChecks pr l3 p m inv suppliers).staged := by
+  simp only [ModuleChecks.staged, moduleChecks]
   refine append (append (append (append ?_ (cycleStages _)) ?_) ?_) (filter _ (fnStages _))
   · intro x hx
     obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp hx
@@ -227,5 +237,9 @@ theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     · rename_i h
       exact cons (const2Stage _ _ h) empty
     · exact empty
+
+theorem moduleStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
+    Stages (moduleStaged pr l3 p m) :=
+  checks pr l3 p m (Inventory.ofProgram pr l3 p) p.unitModules
 
 end Kernel.ReportStages

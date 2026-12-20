@@ -137,7 +137,7 @@ theorem constApplicationPosition {pr l3 sel p u} (pass : ModulesPass pr l3 sel p
   exact ⟨inputs, app.position origin inputs e⟩
 
 theorem constApplicationPositions : ConstApplicationPositions := by
-  intro pr l3 sel p u pass m hm f d hd _sc slot _ _ _ origin
+  intro pr l3 sel p u pass m hm f d hd _sc slot _ _ origin
   exact constApplicationPosition pass hm hd slot origin
 
 end Kernel
