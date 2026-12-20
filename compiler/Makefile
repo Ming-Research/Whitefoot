@@ -711,6 +711,27 @@ driver-service-test: $(COMPLETION_TMP)/driver-service-test
 	$(NO_CORE_DUMPS) WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=0 "$(COMPLETION_TMP)/driver-service-test"
 driver-service-sanitize: $(COMPLETION_TMP)/driver-service-sanitize
 	$(NO_CORE_DUMPS) WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=0 ASAN_OPTIONS=detect_leaks=0 "$(COMPLETION_TMP)/driver-service-sanitize"
+
+FRAME_POOL_POISON_TEST_OBJECTS := \
+	$(patsubst src/backend/%.c,$(COMPLETION_TMP)/objects/bridge-default-probe-sanitize/%.o,$(filter-out $(COMPLETION_DIR)/bridge.c,$(COMPLETION_RUNTIME_SOURCES))) \
+	$(COMPLETION_TMP)/objects/bridge-default-probe-sanitize/completion/frame_pool_poison_test.o
+$(COMPLETION_TMP)/objects/bridge-default-probe-sanitize/completion/frame_pool_poison_test.o: $(COMPLETION_DIR)/bridge.c
+$(COMPLETION_TMP)/frame-pool-poison-test: $(FRAME_POOL_POISON_TEST_OBJECTS)
+	$(CC) $(COMPLETION_SANITIZE_FLAGS) $^ -o "$@"
+.PHONY: frame-pool-poison-sanitize
+frame-pool-poison-sanitize: $(COMPLETION_TMP)/frame-pool-poison-test
+	ASAN_OPTIONS=detect_leaks=0:exitcode=86 "$(COMPLETION_TMP)/frame-pool-poison-test" live
+	@failed=0; \
+	for probe in uncarved returned arena-tail arena-spare; do \
+		log="$(COMPLETION_TMP)/frame-pool-$$probe.log"; \
+		status=0; \
+		ASAN_OPTIONS=detect_leaks=0:exitcode=86 "$(COMPLETION_TMP)/frame-pool-poison-test" "$$probe" > "$$log" 2>&1 || status=$$?; \
+		printf '%s: exit %s\n' "$$probe" "$$status"; \
+		cat "$$log"; \
+		if [ "$$status" -ne 86 ] || ! grep -q 'ERROR: AddressSanitizer: use-after-poison' "$$log" || \
+			! grep -Eq '#0 .*frame_pool_poison_test\.c:' "$$log"; then failed=1; fi; \
+	done; exit "$$failed"
+
 driver-service-tsan: $(COMPLETION_TMP)/driver-service-tsan
 	$(NO_CORE_DUMPS) WF_IO_NO_NATIVE_RING=1 WF_IO_HELPERS=0 TSAN_OPTIONS=halt_on_error=1 "$(COMPLETION_TMP)/driver-service-tsan"
 

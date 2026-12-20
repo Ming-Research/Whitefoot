@@ -1,0 +1,13 @@
+name: Frame pool coverage probe
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  frame-pool:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check frame pool address coverage
+        run: perl .github/run-check.pl linux-asan-ubsan make -C compiler frame-pool-poison-sanitize CC=/usr/bin/clang

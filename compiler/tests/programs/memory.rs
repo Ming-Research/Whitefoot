@@ -86,6 +86,17 @@ fn owned_element_assignments_release_displaced_boxes_at_commit_and_scope_exit() 
 }
 
 #[test]
+fn recursive_waiting_calls_return_to_the_initial_heap_reading() {
+    let program = build_program(&compile_program("memory_frame_spare.wf"));
+    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "status 8 identifies an 8192-byte first increase and zero second increase: {output:?}"
+    );
+}
+
+#[test]
 fn concurrent_contexts_return_to_their_initial_heap_reading() {
     // Warm the same wave first: driver records and the caller's frame arena
     // remain live for the execution, and must count on both sides. The
