@@ -140,7 +140,7 @@ private theorem bundle {p : Modules.Program} {u : BoundUnit} {fs : List FileId}
 private theorem same (p : Modules.Program) : EntryChange.SameGraphData p.untyped p :=
   ⟨rfl, rfl, rfl, fun _ => rfl, rfl⟩
 
-private theorem formation (p : Modules.Program) (d : Modules.DirId) :
+theorem formation (p : Modules.Program) (d : Modules.DirId) :
     Modules.graphFormation p.untyped d = Modules.graphFormation p d := by
   simp only [Modules.graphFormation, (same p).walkEq, (same p).rows, (same p).rowsEq]
   <;> rfl

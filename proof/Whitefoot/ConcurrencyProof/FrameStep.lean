@@ -283,10 +283,8 @@ def emitted (m : Machine P) (y : StrandId) (ks : List EvKind) : List Event :=
   ks.map fun k => { strand := y, kind := k, origin := m.originOf y }
 
 theorem emit_eq (m : Machine P) (y : StrandId) (ks : List EvKind) (hr : m.record = true) :
-    m.emit y ks = { m with trace := m.trace ++ (emitted m y ks).toArray } := by
-  unfold Machine.emit
-  rw [ite_eq_left hr]
-  rfl
+    m.emit y ks = { m.noteBindings ks with trace := m.trace ++ (emitted m y ks).toArray } := by
+  simp [Machine.emit, Machine.noteBindings, emitted, hr]
 
 theorem trace_toList_append (b : Array Event) (l : List Event) : (b ++ l.toArray).toList = b.toList ++ l := by
   simp
@@ -611,10 +609,11 @@ theorem Rel.write (h : Rel s a m) {hs : List ObjId} {p : Place} {v : Held}
     (fun q hq => ⟨_, access_mem_ofWrite _ _ _, rfl, put_overlaps put hq⟩)
 
 theorem Rel.drop (h : Rel s a m) (act : ActId) :
-    Rel s a { m with store := m.store.dropActivation act } := by
+    Rel s a (m.dropActivation act) := by
   refine ⟨h.old, ?_, h.trace, h.strands, h.objects, h.counts, h.grow, h.members, ?_⟩
   · refine ⟨h.now.record, ?_, ?_, h.now.ids, h.now.frames, h.now.first⟩
     · intro act' name hs
+      change ((m.store.dropActivation act).root? (.binding act' name)).isSome = true at hs
       by_cases e : act' = act
       · subst e
         rw [root?_drop_self] at hs

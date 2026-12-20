@@ -764,10 +764,26 @@ def pointScopeBy (info : PosLookup) (f : SourceFn) (pos : SPos) (phase : Nat) : 
   | none => scopeOfPoint f pos phase
 
 /-- Bindings that leave on an edge [REF-2]. The source includes bindings
-established by the row. At a phase-zero destination the statement has yet
-to establish its own bindings, even when a loop reenters their declaration. -/
+established by the row. A value initializer's entry to its branch has yet
+to establish the receiver. The delivery establishes it in the initializer's
+block, after the inner bindings in release order [GIVE-1, STOR-3]. At a
+phase-zero destination the statement has yet to establish its own bindings,
+even when a loop reenters their declaration. -/
 def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase : Nat)
     (toPos : SPos) (toPhase : Nat) : List String :=
+  let here := pointScopeBy info f fromPos fromPhase
+  let outgoing := match info f fromPos with
+    | some i =>
+      if (valueForm? i.stmt).isSome then here.drop (bindsAfter i.stmt).length
+      else if i.stmt.prod == "give_stmt" then
+        match enclosingInit f.body fromPos with
+        | some (init, name) =>
+          let outer := rootsBefore f init
+          let inner := here.takeWhile fun root => !outer.contains root
+          inner ++ (binderName name init :: here.drop inner.length)
+        | none => here
+      else here
+    | none => here
   let there :=
     if toPhase == 0 then
       match info f toPos with
@@ -776,7 +792,7 @@ def leavingRootsBy (info : PosLookup) (f : SourceFn) (fromPos : SPos) (fromPhase
         i.here.filter fun b => !entering.contains b
       | none => rootsBefore f toPos
     else pointScopeBy info f toPos toPhase
-  (pointScopeBy info f fromPos fromPhase).filter fun b => !there.contains b
+  outgoing.filter fun b => !there.contains b
 
 /-- The bindings in scope at a point, as `scopeOfPoint` gives them, from the
 memo. -/
@@ -1108,8 +1124,8 @@ def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src
       .finish (.call (mk e passed) args dest.toList r)
     | none => .outside whyNormalExit
 
-/-- Where to resume after a call, a run of calls or an object operation.
-When the statement's normal edge ends bindings, phase 1 takes it after
+/-- Where to resume after a call, a run of calls, a whole-statement start or
+an object operation. When the edge ends bindings, phase 1 takes it after
 the operation has finished writing any result. -/
 def stmtContinuation (info : PosLookup) (f : SourceFn) (pos : SPos) (target : Arrival) : Arrival :=
   if (leavingRootsBy info f pos 0 target.1.1 target.1.2).isEmpty then target
@@ -1265,8 +1281,8 @@ conditional or match produces no value. A match evaluates its scrutinee
 once and enters the arm `selectArm` gives [GRAM-12]. A starting call
 evaluates its arguments and moves or copies each into the call [WAIT-3].
 A reference argument leaves that row undefined. The call starts a context
-at its callee's entry and continues at its statement's successor. A binding
-statement's call is joined at its join point (phase 5), which writes the
+at its callee's entry and takes its statement's edge to the successor.
+A binding statement's call is joined at its join point (phase 5), which writes the
 binding, and the site's edge follows
 (phase 6), so at a block's end the join comes before the releases of its
 scope exit; a function that starts a call as a whole statement joins every
@@ -1522,7 +1538,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
                 | some vs => returnWith (.owned (packResults vs))
                 | none => .outside "a result list holding a reference waits for part L4"
         else resumed returnWith
-      | "give_stmt", _ =>
+      | "give_stmt", ph =>
         match enclosingInit f.body pt.pos, expr? s with
         | some (q, x), some e =>
           let place := Place.binding act (binderName x q)
@@ -1530,9 +1546,12 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
           -- holds it leaves that block.
           if (atomicAround f.body pt.pos).any (fun a => !inBlock (a ++ [0]) q) then .outside leavingAtomic
           else
-            match callOf prm src e with
-            | some (g, as) => callTo g as (some place) ((followingWith f.body q).map point)
-            | none => withExpr prm src act scope fuel e fun h => .write place h (jump (followingWith f.body q))
+            let target := followingWith f.body q
+            if ph == 1 then jump target
+            else
+              match callOf prm src e with
+              | some (g, as) => callTo g as (some place) (target.map resumePoint)
+              | none => withExpr prm src act scope fuel e fun h => .write place h (jump target)
         | none, _ => .outside "a delivery outside a value initializer"
         | _, none => .outside "a delivery with no expression"
       | "if_stmt", ph =>

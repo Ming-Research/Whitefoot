@@ -27,8 +27,8 @@ CHECK_GROUPS := static unit corpus runtime
 # once, each part compiling for itself. The parts are named here and nowhere
 # else, with no host in the list: which host runs the parts and which the whole
 # group is the workflow's choice (.github/gate-matrix.sh). A part is `I/N` of
-# the unit tests by shared setup and sorted name, `walk-I/N` of the conformance
-# walk and ledger (with full changed-path receipt coverage in `walk-2/3`),
+# the unit tests by shared setup, recorded seconds and sorted name, `walk-I/N`
+# of the conformance walk, ledger and changed-path receipt coverage,
 # the shared proof-receipt test alone (`receipts`) or every other test
 # (`rest`); `all` is the whole group, which every group accepts and `make
 # check` runs. .github/shard-tests.pl runs the parts.
@@ -125,6 +125,10 @@ ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
 ifneq ($(SHARD),all)
 _check-unit: export CARGO_PROFILE_GATE_LTO := off
 endif
+ifeq ($(SHARD),1/4)
+# The shared corpus part's smaller cold build more than pays for the slower run.
+_check-unit: export CARGO_PROFILE_GATE_OPT_LEVEL := s
+endif
 endif
 _check-unit:
 	@$(MAKE) -C compiler test-build-unit
@@ -203,6 +207,8 @@ _repository-files:
 	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
 	@bash .github/test-measure-build-cache.sh
+	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
+	@bash .github/test-measurement-details.sh
 	@$(PY) .github/measure-firn.py --self-test
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test
