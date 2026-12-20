@@ -348,8 +348,10 @@ private theorem expands_named (res : LookupExtendsResolve) {ws : List Modules.Ty
   | nominal _ _ _ _ _ _ _ _ _ _ _ _ _ he _ ih =>
     exact ArgsFrom.singleton (.nominal (nominal_from res he) ih)
   | formal => exact ArgsFrom.singleton (.fnParam _)
-  | function _ _ _ _ _ _ _ _ _ _ hr _ _ ih =>
-    exact ArgsFrom.singleton (.function (fn_ref res hr) ih)
+  | function _ _ _ _ _ _ _ _ _ _ ht hr _ _ _ ih =>
+    exact ArgsFrom.singleton (.function (fn_ref res (fnArgTarget_ordinary_ref ht hr)) ih)
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ hp _ ih =>
+    exact ArgsFrom.singleton (ih _ (List.mem_of_getElem? hp))
   | binding sc _ _ _ _ _ bsc _ _ _ _ _ ht hs _ _ _ _ _ _ ih ie =>
     obtain ⟨hp, hm⟩ := binding_from res ht hs
     have hb := ih.append ie
