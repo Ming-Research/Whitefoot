@@ -564,6 +564,11 @@ PendingHeadOrigin L4 proved pendingHeadOrigin
 AtomicStackHolds L4 open
 StateRootsHeld L4 open
 OtherExitStacksAgree L4 open
+# #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
+# from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
+# every program: edgeKeepsAgreement, exitStackOrigins and scopeExitRecords are
+# used as proved. It stays open until #814 discharges those three statements,
+# the last through AtomicStackHolds and StateRootsHeld.
 ScopeExitStepAgrees L4 open
 
 # #1072 OwnProofs/Owed.lean
