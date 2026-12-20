@@ -170,7 +170,7 @@ impl Former<'_, '_> {
             return Ok(None);
         };
         let position = check.selection.steps.len() - 1;
-        let Some(literal) = self.condition(at, roots, &check.selection, position, check.condition)? else {
+        let Some(literal) = self.read_condition(at, roots, &check.selection, position, check.condition)? else {
             return Ok(None);
         };
         goal.conclusions.push(Conclusion { literal, defined: Vec::new() });
@@ -314,7 +314,7 @@ impl Former<'_, '_> {
         for read in reads {
             for (position, step) in read.steps.iter().enumerate() {
                 for &condition in step.conditions() {
-                    let Some(literal) = self.condition(at, roots, read, position, condition)? else {
+                    let Some(literal) = self.read_condition(at, roots, read, position, condition)? else {
                         return Ok(None);
                     };
                     if !defined.contains(&literal) {
@@ -328,7 +328,7 @@ impl Former<'_, '_> {
 
     /// The same [REL-4] atom, whether owed before a range goal or
     /// guarding a conclusion in an instance.
-    fn condition(
+    fn read_condition(
         &mut self,
         at: Point,
         roots: &ClauseRoots,
