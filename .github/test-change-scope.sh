@@ -423,6 +423,21 @@ if package_reads "$work/synthetic/proof.rs" | audit_gate 'an integration test' c
 fi
 package_reads "$work/synthetic/cases.rs" | audit_gate 'a library test' none ||
     fail 'the audit refused a library test that reads the conformance cases'
+# The same read in the other shapes a source gives a path: a chain of joins on
+# one line, a chain over several lines, and a bare file name joined to the
+# repository root. A library test that reads any of them must be refused, since
+# a change to the guide, the manual or a README skips the unit group.
+printf '%s\n' 'let guide = repository.join("docs").join("guide").join("README.md");' > "$work/synthetic/chain.rs"
+printf '%s\n' 'let manual = repository' '    .join("docs")' '    .join("manual");' > "$work/synthetic/lines.rs"
+printf '%s\n' 'let readme = repository.join("README.md");' > "$work/synthetic/readme.rs"
+printf '%s\n' 'let research = repository.join("research").join("experiments");' > "$work/synthetic/research.rs"
+for shape in chain lines readme research; do
+    package_reads "$work/synthetic/$shape.rs" > "$work/synthetic/$shape.paths"
+    [ -s "$work/synthetic/$shape.paths" ] || fail "the audit does not see the read in the $shape shape"
+    if audit_gate "a library test ($shape)" none < "$work/synthetic/$shape.paths" 2> /dev/null; then
+        fail "the audit accepted a library test that reads a corpus-only or static-only path in the $shape shape"
+    fi
+done
 
 if [ "$failures" -gt 0 ]; then
     echo "change-scope: $failures failures" >&2

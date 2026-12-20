@@ -319,4 +319,80 @@ gate GATE_JOBS="$static_only" GATE_REVIEW_BASE=new
 want review-base '^ok      static (ubuntu-24.04)$'
 [ "$(grep -c '^ok  ' "$work/out")" -eq 1 ] || fail 'an unselected job took part in the verdict'
 
+# The stand-in above prints rows as gh's --jq would, so the filter the script
+# hands gh, which picks each job's review step, never ran. This stand-in holds
+# the API's own JSON (FAKE_RAW_JOBS, one object a page) and applies the filter
+# the script passes with real jq, as gh does.
+mkdir "$work/bin-raw"
+cat > "$work/bin-raw/gh" <<'STANDIN'
+#!/bin/sh
+filter=.
+path=
+previous=
+for arg in "$@"; do
+    [ "$previous" != --jq ] || filter=$arg
+    case "$arg" in repos/*) path=$arg ;; esac
+    previous=$arg
+done
+case "$path" in
+    *actions/workflows/gate.yml/runs\?head_sha=abc123\&*) echo '{"workflow_runs":[{"id":101}]}' | jq -r "$filter" ;;
+    *actions/runs/101/jobs\?filter=latest\&*) printf '%s\n' "$FAKE_RAW_JOBS" | jq -r "$filter" ;;
+    *) echo "gh: unexpected query: $*" >&2; exit 2 ;;
+esac
+STANDIN
+chmod +x "$work/bin-raw/gh"
+newcase raw
+static_and_unit='["static (ubuntu-24.04)","unit (ubuntu-24.04)"]'
+raw_gate() { # raw_gate JOBS-JSON [ENV=VALUE ...] -- the script over the API's JSON
+    raw_jobs=$1
+    shift
+    status=0
+    env FAKE_DIR="$FAKE_DIR" FAKE_RAW_JOBS="$raw_jobs" PATH="$work/bin-raw:$PATH" GH_TOKEN=x HEAD_SHA=abc123 \
+        GATE_JOBS="$static_and_unit" GITHUB_REPOSITORY=org/repo RUNNER_TEMP="$work" \
+        GATE_RETRY_WAIT=0 GATE_RELIST_WAIT=0 GATE_REVIEW_BASE=new "$@" \
+        sh "$script" > "$work/out" 2> "$work/err" || status=$?
+}
+# raw_job NAME CONCLUSION COMPLETED STEP-NAME STEP-CONCLUSION: a job as the API
+# lists it; an empty COMPLETED is a job still running.
+raw_job() {
+    jq -cn --arg name "$1" --arg conclusion "$2" --arg completed "$3" --arg step "$4" --arg sc "$5" '
+        {name: $name, conclusion: $conclusion, completed_at: (if $completed == "" then null else $completed end),
+         steps: [{name: "Set up job", conclusion: "success"}, {name: $step, conclusion: $sc}]}'
+}
+raw_page() { printf '{"jobs":[%s,%s]}' "$1" "$2"; }
+good_review='Review abc123 against new'
+done_at=2026-10-13T10:00:00Z
+unit_job=$(raw_job 'unit (ubuntu-24.04)' success "$done_at" 'Run tests' success)
+
+raw_gate "$(raw_page "$(raw_job 'static (ubuntu-24.04)' success "$done_at" "$good_review" success)" "$unit_job")"
+[ "$status" -eq 0 ] || fail 'raw: a static job whose review step names this head and base was refused'
+want raw '^ok      static (ubuntu-24.04)$'
+# Each near miss leaves the static job out of the verdict, as a job with no entry.
+raw_near_miss() { # raw_near_miss LABEL JOB-CONCLUSION COMPLETED STEP-NAME STEP-CONCLUSION
+    raw_gate "$(raw_page "$(raw_job 'static (ubuntu-24.04)' "$2" "$3" "$4" "$5")" "$unit_job")"
+    [ "$status" -ne 0 ] || fail "raw: a static job whose review step is '$1' decided the current gate"
+    want raw '^MISSING static (ubuntu-24.04): no gate job$'
+}
+raw_near_miss 'failed' success "$done_at" "$good_review" failure
+raw_near_miss 'skipped' success "$done_at" "$good_review" skipped
+raw_near_miss 'for another head' success "$done_at" 'Review def456 against new' success
+raw_near_miss 'for another base' success "$done_at" 'Review abc123 against old' success
+raw_near_miss 'for a longer base' success "$done_at" 'Review abc123 against newer' success
+raw_near_miss 'absent' success "$done_at" 'Run tests' success
+raw_near_miss 'on a job still running' '' '' "$good_review" success
+# A static job with no steps at all is no match, and does not break the filter.
+raw_gate '{"jobs":[{"name":"static (ubuntu-24.04)","conclusion":"success","completed_at":"2026-10-13T10:00:00Z"}]}'
+[ "$status" -ne 0 ] || fail 'raw: a static job with no steps decided the current gate'
+want raw '^MISSING static (ubuntu-24.04): no gate job$'
+# The base binds only static jobs: a unit job of any run counts, whatever steps it has.
+raw_gate "$(raw_page "$(raw_job 'static (ubuntu-24.04)' success "$done_at" "$good_review" success)" "$(raw_job 'unit (ubuntu-24.04)' success "$done_at" 'Review abc123 against old' success)")"
+[ "$status" -eq 0 ] || fail 'raw: a unit job was held to the review base'
+# A static job of an engine run, named for its commit, is held to the base too.
+raw_gate "$(raw_page "$(raw_job 'static (ubuntu-24.04) of abc123' success "$done_at" 'Review abc123 against old' success)" "$unit_job")" \
+    GATE_JOBS='["static (ubuntu-24.04) of abc123","unit (ubuntu-24.04)"]'
+[ "$status" -ne 0 ] || fail 'raw: an engine static job at another base decided the current gate'
+# Without a review base every static job counts, as before the pair was recorded.
+raw_gate "$(raw_page "$(raw_job 'static (ubuntu-24.04)' success "$done_at" 'Run tests' success)" "$unit_job")" GATE_REVIEW_BASE=
+[ "$status" -eq 0 ] || fail 'raw: without a review base a static job was refused'
+
 echo 'test-gate-both-platforms: ok'

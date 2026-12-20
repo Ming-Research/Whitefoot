@@ -148,6 +148,8 @@ selects_all() { # selects_all EVENT REF WORKFLOW [CALL]
 selects_static workflow_dispatch refs/heads/main gate batch-call
 selects_static pull_request refs/pull/5/merge gate
 selects_static push refs/heads/feature gate
+# The engine's candidate on a branch ref selects as a pull request does.
+selects_static workflow_dispatch refs/heads/feature gate engine-call
 selects_all workflow_dispatch refs/heads/feature gate
 selects_all push refs/heads/main gate
 selects_all workflow_dispatch refs/heads/main weekly
@@ -177,6 +179,17 @@ grep -q '^skipped=\["corpus","runtime","unit"\]$' "$work/out" || fail 'the selec
 if (cd "$repo" && sh "$script" "$linux" --run onlyone) > "$work/out" 2> "$work/err"; then
     fail '--run accepted a missing base'
 fi
+# The head named on the command line is the commit whose changes are read: the
+# script diffs the checkout's HEAD, so a head that is not the checked-out commit
+# would select groups for a revision other than the one named. The first job
+# names the checked-out commit, and a mismatch is a wrong input, not a choice.
+earlier=$(batch_git rev-parse "$tip^")
+[ "$earlier" != "$tip" ] || fail 'the mismatch fixture has no earlier commit'
+if (cd "$repo" && env -u GATE_CALL GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/5/merge GITHUB_WORKFLOW=gate \
+    sh "$script" "$linux" --run "$earlier" "$selected_base") > "$work/out" 2> "$work/err"; then
+    fail '--run read the changes of the checked-out commit for a head that is not the checked-out commit'
+fi
+[ ! -s "$work/out" ] || fail '--run printed a matrix for a head that is not the checked-out commit'
 
 batch_git mv compiler/example.rs proof/example.rs
 batch_commit move
@@ -188,6 +201,38 @@ if (cd "$repo" && sh "$script" "$linux" --changed missing-base) > "$work/out" 2>
     fail 'an unreadable diff produced a matrix'
 fi
 [ ! -s "$work/out" ] && grep -q 'bad revision' "$work/err" || fail 'an unreadable diff failed for an unexpected reason'
+
+# A change to the manual and a proof file, read through the same net diff as a
+# real run, selects static and every part of the corpus group and nothing else.
+docs_repo=$work/docs-change
+git init -q -b main "$docs_repo"
+docs_git() { git -C "$docs_repo" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
+mkdir -p "$docs_repo/compiler" "$docs_repo/docs/manual" "$docs_repo/proof"
+printf 'source\n' > "$docs_repo/compiler/example.rs"
+printf 'manual\n' > "$docs_repo/docs/manual/a.md"
+docs_git add -A
+docs_git commit -qm base
+docs_base=$(docs_git rev-parse HEAD)
+printf 'edited\n' >> "$docs_repo/docs/manual/a.md"
+printf 'proof\n' > "$docs_repo/proof/Whitefoot.lean"
+docs_git add -A
+docs_git commit -qm docs
+docs_tip=$(docs_git rev-parse HEAD)
+(cd "$docs_repo" && env -u GATE_CALL GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/5/merge GITHUB_WORKFLOW=gate \
+    sh "$script" "$linux" --run "$docs_tip" "$docs_base") > "$work/out" || fail 'could not select a manual change by its net diff'
+matrix=$(sed -n 's/^matrix=//p' "$work/out")
+has "$matrix" 'map(.group) | unique == ["corpus","static"]' 'a manual and proof change by its net diff needs static and the corpus'
+has "$matrix" 'map(select(.group == "corpus") | .shard) | sort == ["receipts","rest","walk-1/3","walk-2/3","walk-3/3"]' 'the net diff lost a corpus part'
+grep -q '^skipped=\["runtime","unit"\]$' "$work/out" || fail 'the net diff did not name the skipped groups'
+# The same edit made in a compiler file next to it needs everything.
+printf 'edited\n' >> "$docs_repo/compiler/example.rs"
+docs_git add -A
+docs_git commit -qm compiler
+docs_tip=$(docs_git rev-parse HEAD)
+(cd "$docs_repo" && env -u GATE_CALL GITHUB_EVENT_NAME=pull_request GITHUB_REF=refs/pull/5/merge GITHUB_WORKFLOW=gate \
+    sh "$script" "$linux" --run "$docs_tip" "$docs_base") > "$work/out" || fail 'could not select a compiler change by its net diff'
+matrix=$(sed -n 's/^matrix=//p' "$work/out")
+has "$matrix" "map(del(.os)) == $inventory" 'a compiler change beside a manual change did not select the whole inventory'
 
 # A stand-in inventory with one split group between two whole groups, so the
 # order and the one-whole-run-per-group rule do not depend on today's groups.
