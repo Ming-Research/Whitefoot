@@ -128,12 +128,12 @@ private theorem Logged.row {reach : StrandReach} {row : Row P} {es : List RowEve
   | consume _ _ _ hp =>
     exact (ih.plain hp (by intros; contradiction)).quiet _ (by simp [RowEvent.toEvKind])
   | write _ _ hp => exact ih.write (acc := acc) hp
-  | @claim p update k _ a' old value _ ha _ _ _ hp =>
+  | @claim p update k _ _ old value _ ha _ _ _ hp =>
     refine Logged.quiet ?_ _ (by simp [RowEvent.toEvKind])
     cases value with
     | none => cases hp; exact ih
     | some x =>
-      have hx := claims a' x (by rw [he]; simp) (by rw [ha])
+      have hx := claims acc x (by rw [he]; simp) (by rw [ha])
       exact ih.plain hp (by rintro _ ⟨⟩; exact hx)
 
 private theorem Logged.drop (h : Logged u t) (act : ActId) : Logged (u.dropActivation act) t :=
@@ -308,9 +308,17 @@ private theorem Kept.ret (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
     all_goals first
       | (cases hc; done)
       | (cases hc; exact h)
-      | (cases hc; exact h.lifecycle ‹lifecycleWrite _ _ _ _ _ = .ok _›)
-      | (cases hc; exact (h.drop _ _).pairs ‹writePairs _ _ _ _ = .ok _›)
+      | (rename_i he; cases hc; have kept := h.lifecycle he; exact kept)
+      | (rename_i he; cases hc; have kept := (h.drop st.id f.act).pairs he; exact kept)
       | (cases hc; refine Kept.emit ?_ _ _ (by simp); exact h)
+
+private theorem Kept.beginAtomic (h : Kept m) {o : ObjId}
+    (he : beginStatement m s o = .ok n) : Kept n := by
+  simp only [beginStatement] at he
+  repeat' split at he
+  all_goals first
+    | (cases he; done)
+    | (cases he; exact (h.replace _ _).emit _ _ (by simp))
 
 private theorem Logged.startArgs (h : Logged u t) (child : StrandId) (args : List (String × Held)) :
     Logged (bindArgs u (child, 0) args)
@@ -349,7 +357,8 @@ private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame
     split at hc
     · rename_i he
       cases hc
-      exact h.created he
+      have kept := h.created he
+      exact kept
     · cases hc
   case start entry args dest next walk =>
     simp only [applyControl] at hc
@@ -371,19 +380,21 @@ private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame
     split at hc
     · rename_i he
       cases hc
+      apply Kept.install
       exact h.shared he
     · cases hc
   case atomicBegin =>
-    simp only [applyControl, beginStatement] at hc
+    simp only [applyControl] at hc
     repeat' split at hc
     all_goals first
       | (cases hc; done)
-      | (cases hc; apply Kept.install; exact (h.replace _ _).emit _ _ (by simp))
+      | (rename_i he; cases hc; apply Kept.install; exact h.beginAtomic he)
   case atomicEnd =>
     simp only [applyControl] at hc
     split at hc
     · rename_i he
       cases hc
+      apply Kept.install
       exact h.complete he
     · cases hc
   all_goals simp [Control.realizable, Control.concurrent] at ok
@@ -429,12 +440,13 @@ private theorem Kept.strand (h : Kept m) (reach : R.Reached m) {e : List Effect}
     rw [stepStrand_pending hend hs hc hex hp] at step
     cases p with
     | release q walk =>
-      cases he : release walk m st.id q with
+      cases he : Kernel.release walk m st.id q with
       | error err => simp [pendingStep, he] at step
       | ok pair =>
         obtain ⟨y, ys⟩ := pair
         simp only [pendingStep, he] at step
         cases step
+        apply Kept.install
         exact h.release he
     | endOfLife o recv =>
       cases he : endOfLife m st.id o recv with
@@ -443,6 +455,7 @@ private theorem Kept.strand (h : Kept m) (reach : R.Reached m) {e : List Effect}
         obtain ⟨y, ys⟩ := pair
         simp only [pendingStep, he] at step
         cases step
+        apply Kept.install
         exact h.life reach he
     | drop act =>
       simp only [pendingStep] at step
@@ -522,7 +535,7 @@ private theorem kept (reach : R.Reached m) : Kept m := by
       · cases step
     subst eq
     have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
-    exact h.strand hr hs
+    exact h.strand (n := z) hr hs
 
 theorem recording (reach : R.Reached m) : m.record = true := (kept reach).1
 

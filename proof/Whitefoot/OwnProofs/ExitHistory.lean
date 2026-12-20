@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.ExitTrace
+import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.Store
@@ -105,6 +106,54 @@ theorem callerRecords {g : Frame P} {callers : List (Frame P)} {store : Store}
   have selected := StackOrder.targetsAfterRow reach run res hv ht
   exact ⟨recordedAfter reach run res _ _ _ hv ht,
     fun q hq => apart _ (selected.1 q hq), fun q hq => apart _ (selected.2 q hq)⟩
+
+private theorem rowRecords (d : RowRun C P Ty) {ends : List Root}
+    {rs : List (Place × (Owned → List ObjId))} {n : P}
+    (exit : d.ctl = .scopeExit ends rs n) (tracks : Tracks d.store d.f.act d.output) :
+    records d.store (d.m.afterRow d.strand d.store d.events).trace d.f.act d.output (· ∉ ends) := by
+  intro g hg valid
+  constructor
+  · intro mem
+    obtain ⟨x, eq, ne, _⟩ := scope_names d exit hg valid mem
+    exact ne (Root.binding.inj eq).2
+  intro held ts hv ht
+  refine ⟨recordedAfter d.reached d.running d.result _ _ _ hv ht, ?_⟩
+  constructor
+  · intro q hq mem
+    obtain ⟨x, eq, _, miss⟩ := scope_names d exit hg valid mem
+    exact (tracks.away hg valid miss hv ht).1 q hq eq
+  · intro q hq mem
+    obtain ⟨x, eq, _, miss⟩ := scope_names d exit hg valid mem
+    exact (tracks.away hg valid miss hv ht).2 q hq eq
+
+theorem scopeOfTracks
+    (rows : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowRun C P Ty),
+      Tracks d.store d.f.act d.output) : ScopeExitRecords := by
+  intro C P Ty _ _ R m s st f callers fn j o store es ends rs n reach run frames point out res
+  refine ⟨?_, fun _ mem => callerRecords reach run frames mem res⟩
+  obtain ⟨fn', j', pt, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fg, ik⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans point))
+  subst fn' j'
+  have exec := res
+  unfold Realized.result at exec
+  rw [exec] at hz
+  obtain ⟨c, input, node, hat, acts, _⟩ := stepRealizes_ok hz
+  have formed := nodeFormed_of_programFormed reach.1.2.1 hat
+  obtain ⟨b, hb, hi, hn, rfl⟩ := nodeAt?_some hat
+  have ordinary : node.transfers = false := by
+    cases ht : node.transfers with
+    | false => rfl
+    | true =>
+      have single := SelfTransfer.singleton reach.1.2.2.2.1 hb hn formed ht
+      simp only [stepActs, Bool.and_eq_true] at acts
+      have control := acts.2
+      simp [controlMatches, single, nodeReleases, nodeReleasesFrom, Ev.goesOn, Ev.endsStep] at control
+  let d : RowRun C P Ty :=
+    { R := R, m := m, strand := s, st := st, f := f, fn := fn, j := j, b := b
+      node := node, input := input, output := o, store := store, events := es, ctl := .scopeExit ends rs n
+      reached := reach, running := run, point := pt, body := hb, atNode := hn, ordinary := ordinary
+      state := Realized.stateAt_of hb hi, out := out, result := res }
+  exact rowRecords d rfl (rows C P Ty d)
 
 end ExitHistory
 
