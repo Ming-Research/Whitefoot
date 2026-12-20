@@ -740,6 +740,7 @@ impl Former<'_> {
         }
         Ok(RangeClause {
             binders,
+            path_reads: Vec::new(),
             guards,
             conclusions,
             guard_reads,

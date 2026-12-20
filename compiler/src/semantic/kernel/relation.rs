@@ -56,6 +56,9 @@ pub(crate) enum Formed<K> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RangeClause<K> {
     pub(crate) binders: Vec<(Linear<K>, Linear<K>)>,
+    /// [INV-2] A lifted invariant holds only where the path to its
+    /// declaring part is defined, even if its comparison is constant.
+    pub(crate) path_reads: Vec<K>,
     pub(crate) guards: Vec<Relation<K>>,
     pub(crate) conclusions: Vec<Relation<K>>,
     /// [REL-4] A comparison may lose a subscript or payload selection
@@ -406,6 +409,7 @@ impl<K: Ord + Clone> Formed<K> {
                     .iter()
                     .map(|guard| guard.map_keys(map))
                     .collect::<Result<_, _>>()?,
+                path_reads: mapped_reads(&clause.path_reads, map),
                 guard_reads: mapped_reads(&clause.guard_reads, map),
                 conclusion_reads: clause.conclusion_reads.iter().map(|reads| mapped_reads(reads, map)).collect(),
                 conclusions: clause

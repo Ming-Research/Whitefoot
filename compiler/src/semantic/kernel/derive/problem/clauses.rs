@@ -34,6 +34,21 @@ use crate::semantic::model::{CheckedMeasure, CheckedType, MeasureCell};
 /// written values, each with its values' expressions.
 pub(crate) type RangeClauses = (Vec<Clause>, Vec<(Clause, Vec<Lin>)>);
 
+impl RangeClause<Read> {
+    /// [REL-3, REL-4] Endpoint reads in written order, with the number
+    /// of binders in scope at each. Guards and conclusions owe no reads.
+    pub(crate) fn endpoint_reads(&self) -> impl Iterator<Item = (usize, Vec<Read>)> + '_ {
+        self.binders.iter().enumerate().flat_map(|(scope, (lower, upper))| {
+            [lower, upper].into_iter().filter_map(move |endpoint| {
+                let mut reads = Vec::new();
+                linear_reads(endpoint, &mut reads);
+                reads.retain(|read| read.steps.iter().any(|step| matches!(step, ReadStep::Index(_) | ReadStep::Payload { .. })));
+                (!reads.is_empty()).then_some((scope, reads))
+            })
+        })
+    }
+}
+
 impl Former<'_, '_> {
     /// [PRF-1] the first repetition among named range steps. Compare the
     /// substituted rules, so different declarations and different binders
@@ -131,21 +146,59 @@ impl Former<'_, '_> {
         Ok(Some(formed))
     }
 
-    /// `clause`, read at `at` with `roots`, over the problem's atoms.
-    pub(crate) fn clause(&mut self, clause: &RangeClause<Read>, at: Point, roots: &ClauseRoots) -> Result<Option<Clause>, StateFailure> {
-        let mut ranges = Vec::with_capacity(clause.binders.len());
-        for (lower, upper) in &clause.binders {
+    /// A lifted clause and its endpoint obligations apply only along
+    /// the carrying path [INV-2]. Only earlier ranges constrain a binder
+    /// endpoint, even when the binder's own range is empty [REL-3].
+    fn prefix(
+        &mut self,
+        clause: &RangeClause<Read>,
+        at: Point,
+        roots: &ClauseRoots,
+        scope: usize,
+    ) -> Result<Option<Clause>, StateFailure> {
+        let mut ranges = Vec::with_capacity(scope);
+        for (lower, upper) in &clause.binders[..scope] {
             let (Some(lower), Some(upper)) = (self.linear(at, roots, lower)?, self.linear(at, roots, upper)?) else {
                 return Ok(None);
             };
             ranges.push((lower, upper));
         }
-        let mut guards = Vec::new();
+        let Some(guards) = self.defined(at, roots, &clause.path_reads)? else {
+            return Ok(None);
+        };
+        Ok(Some(Clause { ranges, guards, cancelled: Vec::new(), conclusions: Vec::new() }))
+    }
+
+    /// The endpoint's definedness is itself owed. None of the written
+    /// guards or conclusions can discharge it [REL-4, REL-6].
+    pub(crate) fn endpoint(
+        &mut self,
+        clause: &RangeClause<Read>,
+        at: Point,
+        roots: &ClauseRoots,
+        scope: usize,
+        reads: &[Read],
+    ) -> Result<Option<Clause>, StateFailure> {
+        let Some(mut goal) = self.prefix(clause, at, roots, scope)? else {
+            return Ok(None);
+        };
+        let Some(owed) = self.defined(at, roots, reads)? else {
+            return Ok(None);
+        };
+        goal.conclusions = owed.into_iter().map(|literal| Conclusion { literal, defined: Vec::new() }).collect();
+        Ok(Some(goal))
+    }
+
+    /// `clause`, read at `at` with `roots`, over the problem's atoms.
+    pub(crate) fn clause(&mut self, clause: &RangeClause<Read>, at: Point, roots: &ClauseRoots) -> Result<Option<Clause>, StateFailure> {
+        let Some(mut formed) = self.prefix(clause, at, roots, clause.binders.len())? else {
+            return Ok(None);
+        };
         for guard in &clause.guards {
             let Some(literals) = self.literals(at, roots, guard, true)? else {
                 return Ok(None);
             };
-            guards.extend(literals);
+            formed.guards.extend(literals);
         }
         // The reads of the ranges and the guards are owed by every
         // conclusion.
@@ -157,36 +210,29 @@ impl Former<'_, '_> {
         for guard in &clause.guards {
             relation_reads(guard, &mut shared);
         }
-        let mut cancelled = Vec::new();
-        if !self.keep_reads(at, roots, &clause.guard_reads, &mut shared, &mut cancelled)? {
+        if !self.keep_reads(at, roots, &clause.guard_reads, &mut shared, &mut formed.cancelled)? {
             return Ok(None);
         }
-        let mut conclusions = Vec::new();
         for (index, conclusion) in clause.conclusions.iter().enumerate() {
             let Some(literals) = self.literals(at, roots, conclusion, true)? else {
                 return Ok(None);
             };
             let mut reads = shared.clone();
             relation_reads(conclusion, &mut reads);
-            if !self.keep_reads(at, roots, &clause.conclusion_reads[index], &mut reads, &mut cancelled)? {
+            if !self.keep_reads(at, roots, &clause.conclusion_reads[index], &mut reads, &mut formed.cancelled)? {
                 return Ok(None);
             }
             let Some(defined) = self.defined(at, roots, &reads)? else {
                 return Ok(None);
             };
             for literal in literals {
-                conclusions.push(Conclusion {
+                formed.conclusions.push(Conclusion {
                     literal,
                     defined: defined.clone(),
                 });
             }
         }
-        Ok(Some(Clause {
-            ranges,
-            guards,
-            cancelled,
-            conclusions,
-        }))
+        Ok(Some(formed))
     }
 
     /// Restore reads absent from the normalized comparison. A tag,

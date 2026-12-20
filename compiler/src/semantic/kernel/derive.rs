@@ -134,6 +134,13 @@ pub(crate) enum Posed<'g> {
     Relation(&'g Relation<ValueId>),
     Instance(&'g Instance),
     Clause(&'g RangeClause<Read>, Point, &'g ClauseRoots),
+    Endpoint {
+        clause: &'g RangeClause<Read>,
+        at: Point,
+        roots: &'g ClauseRoots,
+        scope: usize,
+        reads: &'g [Read],
+    },
 }
 
 /// A fact or goal outside the template language stops the whole judgment.
@@ -145,7 +152,23 @@ pub(crate) fn decide_goal(
     shortcuts: Shortcuts,
 ) -> Result<Option<(Outcome, Work)>, StateFailure> {
     let facts = facts_with(state, point, extra)?;
-    decide_with(state, point, &facts, Some(goal), shortcuts)
+    // Each endpoint is owed before the clause, in the same state and
+    // with its own DER-2 ceilings. Neither an assumed fact nor a written
+    // instance has this obligation again [REL-4, REL-6, PRF-2].
+    let mut work = Work::default();
+    if let Posed::Clause(clause, at, roots) = goal {
+        for (scope, reads) in clause.endpoint_reads() {
+            let endpoint = Posed::Endpoint { clause, at, roots, scope, reads: &reads };
+            let Some((outcome, more)) = decide_with(state, point, &facts, Some(endpoint), shortcuts)? else {
+                return Ok(None);
+            };
+            work = add(work, more);
+            if outcome != Outcome::Proved {
+                return Ok(Some((outcome, work)));
+            }
+        }
+    }
+    Ok(decide_with(state, point, &facts, Some(goal), shortcuts)?.map(|(outcome, more)| (outcome, add(work, more))))
 }
 
 fn facts_with(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<Vec<Fact>, StateFailure> {
@@ -208,6 +231,10 @@ fn form(state: &mut State<'_>, point: Point, facts: &[Fact], goal: Option<Posed<
             None => return Ok(None),
         },
         Some(Posed::Clause(clause, at, roots)) => match former.clause(clause, at, roots)? {
+            Some(clause) => Closing::Clause(clause),
+            None => return Ok(None),
+        },
+        Some(Posed::Endpoint { clause, at, roots, scope, reads }) => match former.endpoint(clause, at, roots, scope, reads)? {
             Some(clause) => Closing::Clause(clause),
             None => return Ok(None),
         },
