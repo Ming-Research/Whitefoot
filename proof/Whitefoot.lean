@@ -163,6 +163,8 @@ import Whitefoot.StateAnswers
 import Whitefoot.StateAcceptance
 import Whitefoot.SecondCaseBodies
 import Whitefoot.SecondCaseStatements
+import Whitefoot.SecondCaseProof.Parses
+import Whitefoot.SecondCaseProof.Acceptance
 import Whitefoot.SecondCaseWalk
 import Whitefoot.FirstCaseProbe
 import Whitefoot.FirstCaseProof.Tokens
@@ -441,6 +443,7 @@ import Whitefoot.TypeProof.SelectedCalls
 import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.FixedPoint
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ClosureWalk
 import Whitefoot.TypeProof.InstanceChecks
@@ -593,6 +596,9 @@ indexed accesses for chapter 8's OP-4 judgment. Part L8's states answer
 the questions at each node (`StateAnswers.lean`). `StateAcceptance.lean`
 checks requirements at chapter 9's calls. `SecondCaseStatements.lean`
 combines the judgments and states what the three readings are to meet.
+`SecondCaseProof/Parses.lean` proves the parses with and without the
+requirement. `SecondCaseProof/Acceptance.lean` proves that the program
+passes and that removing the requirement loses only the write's bound.
 `SecondCaseWalk.lean` proves safety, exit status and coverage of every
 ready frame for the construct rows, carrying the call results and arrival
 records along the walk.
