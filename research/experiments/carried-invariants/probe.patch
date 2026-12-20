@@ -14,12 +14,13 @@
      graph: &crate::ModuleGraph,
 --- a/compiler/src/semantic/kernel/invariant/boundary.rs
 +++ b/compiler/src/semantic/kernel/invariant/boundary.rs
-@@ -39,6 +39,7 @@
+@@ -39,6 +39,8 @@
  }
 
  /// Each invariant `ty` carries, read of `subject`.
 +#[track_caller]
  fn owed_of(walk: &Walk<'_>, state: &State<'_>, ty: CheckedType, subject: &Subject) -> Vec<Owed> {
++    super::probe::subject(&subject.root);
      carried(ty, state.types(), walk.context.contracts)
          .into_iter()
 @@ -87,5 +88,8 @@
@@ -71,6 +72,12 @@
  fn call_postconditions(
      walk: &Walk<'_>,
      state: &mut State<'_>,
+@@ -331,4 +331,5 @@
+     if call.callee != *callee {
+         return Ok(Err(Unsupported::NoInstruction));
+     }
++    super::probe::guard(Point { index, ..point });
+     let owed = call_requirements(walk, state, call)?;
 @@ -430,6 +434,7 @@
  /// result's type carries, then each the referent of each reference it
  /// writes carries, in parameter order; none where the build supplies its
@@ -79,6 +86,12 @@
  fn exit_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Vec<Owed> {
      let function = walk.context.function;
      if walk.context.names.supplied.contains(&function.id) {
+@@ -528,4 +528,5 @@
+         None => (Root::Result(0), result_paths(selector.ordinal, selector.route)),
+     };
++    super::probe::guard(state.end(point.block));
+     let owed = exit_postconditions(walk, state);
+     let site = (point.block.index(), state.end(point.block).index);
 @@ -613,6 +618,7 @@
  }
 
@@ -87,6 +100,17 @@
  fn formed_value(walk: &Walk<'_>, state: &State<'_>, nominal: NominalId) -> Vec<Owed> {
      let subject = Subject {
          root: Root::Result(0),
+@@ -686,4 +686,5 @@
+             continue;
+         }
++        super::probe::guard(at);
+         let owed = formed_value(walk, state, *nominal);
+         let Some((claimed, owed)) = owed.iter().enumerate().find(|(claimed, owed)| {
+@@ -739,3 +739,4 @@
+     let Some(ty) = value_type(state, content) else { return Ok(Vec::new()) };
++    super::probe::guard(Point { index: point.index - 1, ..point });
+     let owed = owed_of(walk, state, ty, &Subject { root: Root::Result(0), version: Version::Exit, referent: false });
+     let value = state.class(content)?;
 --- a/compiler/src/semantic/kernel/invariant.rs
 +++ b/compiler/src/semantic/kernel/invariant.rs
 @@ -12,6 +12,7 @@

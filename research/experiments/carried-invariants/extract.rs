@@ -122,10 +122,39 @@ fn point_text(point: Option<Point>) -> String {
     point.map_or_else(|| "null".to_owned(), |point| format!("[{},{}]", point.block.index(), point.index))
 }
 
+/// Recover the guarded boundary from the analysis form too. The proof
+/// instruction is where the extra walk starts, not the boundary itself.
+fn check_guard(form: &View<'_>, state: &State<'_>, call: &probe::Call) {
+    let Some(target) = call.guard else { return };
+    let point = call.point.expect("a record has an instruction");
+    assert_eq!(point.block, target.block);
+    let block = &form.form.blocks[point.block.index()];
+    let IrInstruction::Analysis(instruction) = &block.instructions[point.index] else {
+        panic!("record outside analysis")
+    };
+    match instruction {
+        IrAnalysisInstruction::Proof(IrProof::Postcondition { .. }) => assert_eq!(target, state.end(point.block)),
+        IrAnalysisInstruction::Hold { .. } => assert_eq!(target, point),
+        IrAnalysisInstruction::Proof(IrProof::Obligation { record }) => {
+            assert!(target.index > point.index);
+            if let IrInstruction::Analysis(IrAnalysisInstruction::Construct { .. }) = &block.instructions[target.index] {
+                let node = &form.form.analysis.nodes[block.origins[target.index].node.index()];
+                let site = &form.function.obligations[*record as usize].site;
+                assert!(node.components().starts_with(site.components()) || site.components().starts_with(node.components()));
+            } else {
+                let (index, _, _) = crate::semantic::kernel::sources::contracts::next_call(state, point).unwrap();
+                assert_eq!(index, target.index);
+            }
+        }
+        _ => panic!("unexpected guard at {point:?}"),
+    }
+}
+
 /// A written root a boundary position names: the class of boundary function
 /// that owes or gives it, its point, and its type, `None` where the callee's
 /// signature is not among the observed signatures.
 struct Written {
+    slot: Option<usize>,
     class: &'static str,
     point: Option<Point>,
     root: Option<CheckedType>,
@@ -157,9 +186,9 @@ fn written(form: &View<'_>, state: &mut State<'_>, signatures: &carry::Signature
         let ir = form.form.blocks.get(*block)?;
         Point::at(*block, crate::semantic::kernel::invariant::boundary::entry_index(ir)).ok()
     });
-    for parameter in &function.parameters {
+    for (position, parameter) in function.parameters.iter().enumerate() {
         match parameter.mode {
-            CheckedMode::Own | CheckedMode::Reference => roots.push(Written { class: "entry", point: entry, root: Some(parameter.ty), gap: None }),
+            CheckedMode::Own | CheckedMode::Reference => roots.push(Written { slot: Some(position), class: "entry", point: entry, root: Some(parameter.ty), gap: None }),
             CheckedMode::Range | CheckedMode::Run => skipped += 1,
         }
     }
@@ -168,11 +197,11 @@ fn written(form: &View<'_>, state: &mut State<'_>, signatures: &carry::Signature
     let mut exit_roots = Vec::new();
     if !supplied(function.id) {
         if function.result_mode == CheckedMode::Own {
-            exit_roots.push(function.result);
+            exit_roots.push((None, function.result));
         }
         for (position, parameter) in function.parameters.iter().enumerate() {
             if parameter.mode == CheckedMode::Reference && own_writes.get(position).is_some_and(|writes| !writes.is_empty()) {
-                exit_roots.push(parameter.ty);
+                exit_roots.push((Some(position), parameter.ty));
             }
         }
     }
@@ -226,20 +255,21 @@ fn written(form: &View<'_>, state: &mut State<'_>, signatures: &carry::Signature
                                     continue;
                                 }
                             };
-                            roots.push(Written { class: "launch", point, root: parameter(position), gap });
+                            roots.push(Written { slot: Some(position), class: "launch", point, root: parameter(position), gap });
                         }
                     }
                     if let Some(result) = result.filter(|_| !supplied(call.callee)) {
                         if call.returned_borrow_argument.is_none() {
                             let gap = inactive.or_else(|| state.checked(form.form.values[result.index()])
                                 .is_none().then_some("no-value-type"));
-                            roots.push(Written { class: "deliver", point, root: signature.map(|(_, _, result)| *result), gap });
+                            roots.push(Written { slot: None, class: "deliver", point, root: signature.map(|(_, _, result)| *result), gap });
                         }
                         for (position, argument) in call.arguments.iter().enumerate() {
                             if modes.get(position) == Some(&CheckedMode::Reference)
                                 && argument.reference.as_ref().is_some_and(|reference| reference.written)
                             {
                                 roots.push(Written {
+                                    slot: Some(position),
                                     class: "deliver",
                                     point,
                                     root: parameter(position),
@@ -250,19 +280,19 @@ fn written(form: &View<'_>, state: &mut State<'_>, signatures: &carry::Signature
                     }
                 }
                 IrAnalysisInstruction::Construct { nominal, .. } => {
-                    roots.push(Written { class: "construction", point, root: Some(CheckedType::Nominal(*nominal)), gap: inactive });
+                    roots.push(Written { slot: None, class: "construction", point, root: Some(CheckedType::Nominal(*nominal)), gap: inactive });
                 }
                 IrAnalysisInstruction::Hold { new_content, .. } => {
                     let ty = form.form.values.get(new_content.index()).and_then(|ty| state.checked(*ty));
-                    roots.push(Written { class: "hold", point, root: ty, gap: inactive });
+                    roots.push(Written { slot: None, class: "hold", point, root: ty, gap: inactive });
                 }
                 _ => {}
             }
         }
         if let IrTerminator::Return { .. } = &ir.terminator {
             let end = Point::at(block, ir.instructions.len()).ok();
-            for root in &exit_roots {
-                roots.push(Written { class: "exit", point: end, root: Some(*root), gap: inactive });
+            for &(slot, root) in &exit_roots {
+                roots.push(Written { slot, class: "exit", point: end, root: Some(root), gap: inactive });
             }
         }
     }
@@ -319,6 +349,7 @@ fn compare_arms(
         assert_eq!(replay.len(), calls.len());
         for (old, new) in calls.iter().zip(&replay) {
             assert_eq!((old.point, old.line, old.root), (new.point, new.line, new.root));
+            assert_eq!((old.slot, old.guard), (new.slot, new.guard));
             assert_eq!(old.items, new.items, "{arm:?} {}", form.function.name);
         }
         assert_eq!(&actual, sources, "{arm:?} {}", form.function.name);
@@ -396,6 +427,7 @@ fn collect(form: &View<'_>) {
         compare_arms(form, &calls, &sources, work);
     }
     for (ordinal, call) in calls.iter().enumerate() {
+        check_guard(form, &state, call);
         let root = graphs.intern(call.root, types, form.contracts);
         let mut items = String::new();
         for (position, (path, declaring, rank)) in call.items.iter().enumerate() {
@@ -410,7 +442,9 @@ fn collect(form: &View<'_>) {
         }
         writeln!(
             out,
-            "{{\"kind\":\"call\",\"form\":{index},\"ordinal\":{ordinal},\"file\":{},\"line\":{},\"point\":{},\"site\":{},\"root\":{root},\"prefixes\":{},\"items\":[{items}]}}",
+            "{{\"kind\":\"call\",\"form\":{index},\"ordinal\":{ordinal},\"slot\":{},\"guard\":{},\"file\":{},\"line\":{},\"point\":{},\"site\":{},\"root\":{root},\"prefixes\":{},\"items\":[{items}]}}",
+            call.slot.map_or(-1, i64::from),
+            point_text(call.guard),
             quoted(call.file),
             call.line,
             point_text(call.point),
@@ -423,7 +457,7 @@ fn collect(form: &View<'_>) {
     for (position, root) in roots.iter().enumerate() {
         let id = root.root.map_or_else(|| "null".to_owned(), |ty| graphs.intern(ty, types, form.contracts).to_string());
         let gap = root.gap.map_or_else(|| "null".to_owned(), quoted);
-        writeln!(out, "{{\"kind\":\"written\",\"form\":{index},\"position\":{position},\"class\":\"{}\",\"point\":{},\"root\":{id},\"gap\":{gap}}}", root.class, point_text(root.point)).unwrap();
+        writeln!(out, "{{\"kind\":\"written\",\"form\":{index},\"position\":{position},\"slot\":{},\"class\":\"{}\",\"point\":{},\"root\":{id},\"gap\":{gap}}}", root.slot.map_or(-1, |n| n as i64), root.class, point_text(root.point)).unwrap();
     }
     let answers = carried_answers(&sources);
     let texts: Vec<String> = answers.iter().map(|(point, answer)| answer_text(form, *point, answer)).collect();

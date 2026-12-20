@@ -1409,42 +1409,46 @@ def reconcile(calls, written, source, label):
         by_form[row["form"]][1].append(row)
     unresolved = 0
     for form, (observed, expected) in sorted(by_form.items()):
-        drafted = collections.Counter((c["class"], tuple(c["point"] or ()), c["root"])
-                                      for c in observed if c["function_name"] not in BY_RECORD)
-        wild = collections.Counter()
+        # Position has an identity even when its signature is unavailable.
+        # -1 is the result (or construction/hold), distinct from parameter 0.
+        sites = collections.defaultdict(dict)
         for row in expected:
-            key = (row["class"], tuple(row["point"] or ()), row["root"])
-            if row.get("gap") is not None:
-                reason = row["gap"]
-                if reason != "unreachable" and (key[0] not in ("launch", "deliver")
-                        or reason not in ("no-window", "no-path-type", "no-value-type")):
-                    problems.append(f"form {form}: invalid gap {reason} at {key}")
-                unresolved += row["root"] is None
-                continue
-            if row["root"] is None:
-                unresolved += 1
-                wild[key[:2]] += 1
-                continue
-            if drafted[key] > 0:
-                drafted[key] -= 1
-            else:
-                problems.append(f"form {form}: written {key} has no carried set")
-        for (cls, point, root), count in list(drafted.items()):
-            while count > 0 and wild[(cls, point)] > 0:
-                wild[(cls, point)] -= 1
-                count -= 1
-            if count > 0:
-                problems.append(f"form {form}: carried set {(cls, point, root)} x{count} is no written root")
-        for key, count in wild.items():
-            if count:
-                problems.append(f"form {form}: written {key} of unknown type x{count} has no carried set")
-        roots = {(row["class"], row["root"]) for row in expected if row.get("gap") is None}
-        classes = {cls for cls, root in roots if root is None}
+            site = (row["class"], tuple(row["point"] or ()))
+            slot = row["slot"]
+            if slot in sites[site]:
+                problems.append(f"form {form}: duplicate written slot {slot} at {site}")
+            sites[site][slot] = row
+            unresolved += row["root"] is None
+            reason = row.get("gap")
+            if reason not in (None, "unreachable") and (site[0] not in ("launch", "deliver")
+                    or reason not in ("no-window", "no-path-type", "no-value-type")):
+                problems.append(f"form {form}: invalid gap {reason} at {site}")
+
+        # One traversal of the whole boundary per record, distinct from
+        # the traversal at the boundary itself, even for identical types.
+        groups = collections.defaultdict(list)
         for c in observed:
-            if c["class"] == "?":
-                problems.append(f"form {form}: carried set from {c['function_name']} line {c['line']}")
-            elif c["function_name"] in BY_RECORD and (c["class"], c["root"]) not in roots and c["class"] not in classes:
-                problems.append(f"form {form}: a record's carried set {(c['class'], c['root'])} is no written root")
+            point, guard = tuple(c["point"] or ()), c["guard"]
+            extra = c["function_name"] in BY_RECORD
+            if extra != (guard is not None) or c["class"] == "?":
+                problems.append(f"form {form}: unexpected guard or caller {c['function_name']} at {point}")
+                continue
+            if extra and (len(point) != 2 or len(guard) != 2 or guard[0] != point[0]
+                          or (tuple(guard) != point if c["class"] == "hold" else guard[1] <= point[1])):
+                problems.append(f"form {form}: invalid record target {guard} from {point}")
+                continue
+            site = (c["class"], tuple(guard) if extra else point)
+            groups[site, point if extra else None].append(c)
+        for site in sites:
+            groups.setdefault((site, None), [])
+        for (site, record), observations in groups.items():
+            wanted = {slot: row for slot, row in sites[site].items() if row.get("gap") is None}
+            for c in observations:
+                row = wanted.pop(c["slot"], None)
+                if row is None or row["root"] not in (None, c["root"]):
+                    problems.append(f"form {form}: {site} record {record} slot {c['slot']} type {c['root']} is no written root")
+            for slot, row in wanted.items():
+                problems.append(f"form {form}: written {site} record {record} slot {slot} type {row['root']} has no carried set")
     return problems, unresolved
 
 

@@ -25,6 +25,8 @@ use crate::semantic::model::{CheckedNominalKind, CheckedReleaseClass, CheckedTyp
 
 /// One carried set the walk computed.
 pub(crate) struct Call {
+    pub(crate) slot: Option<u32>,
+    pub(crate) guard: Option<Point>,
     /// The line in the compiler's source of the function that asked.
     pub(crate) line: u32,
     pub(crate) file: &'static str,
@@ -64,6 +66,8 @@ pub(crate) fn alter_clause(goal: &mut Goal) {
 
 #[derive(Default)]
 struct Probe {
+    slot: Option<u32>,
+    guard: Option<Point>,
     point: Option<Point>,
     calls: Vec<Call>,
     arm: Arm,
@@ -221,6 +225,32 @@ pub(crate) fn at(point: Point) {
     PROBE.with(|probe| {
         if let Some(probe) = probe.borrow_mut().as_mut() {
             probe.point = Some(point);
+            probe.guard = None;
+        }
+    });
+}
+
+/// A record walks all the roots at the boundary it guards. Keep the
+/// record point and that boundary's point separately.
+pub(crate) fn guard(point: Point) {
+    PROBE.with(|probe| {
+        if let Some(probe) = probe.borrow_mut().as_mut() {
+            probe.guard = Some(point);
+        }
+    });
+}
+
+/// A parameter keeps its original ordinal even if earlier slots were
+/// skipped. Results, constructed values and held content have no ordinal.
+pub(crate) fn subject(root: &super::super::relation::Root) {
+    use super::super::relation::Root;
+    PROBE.with(|probe| {
+        if let Some(probe) = probe.borrow_mut().as_mut() {
+            probe.slot = match root {
+                Root::Parameter(slot) => Some(*slot),
+                Root::Result(0) => None,
+                _ => panic!("unknown carried subject {root:?}"),
+            };
         }
     });
 }
@@ -246,6 +276,8 @@ pub(crate) fn record(location: &'static Location<'static>, root: CheckedType, ta
             })
             .collect();
         probe.calls.push(Call {
+            slot: probe.slot.take(),
+            guard: probe.guard,
             line: location.line(),
             file: location.file(),
             point: probe.point,
