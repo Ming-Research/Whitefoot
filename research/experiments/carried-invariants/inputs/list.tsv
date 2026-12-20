@@ -1,0 +1,19 @@
+# name	kind	paths, relative to the repository's root (the adversarial fixture's are its program names)
+pilot	files	research/experiments/carried-invariants/pilot.wf
+sharing	files	research/experiments/carried-invariants/inputs/sharing.wf
+fixture-twice	fixture	twice
+fixture-choice	fixture	choice
+fixture-nested	fixture	nested
+fixture-mend	fixture	mend
+fixture-need	fixture	need
+fixture-look	fixture	look
+indexed-store	files	tests/programs/containers/indexed-store.wf	tests/programs/containers/indexed-membership-program.wf
+range-paged	files	tests/conformance/cases/ent5-pos-grow-paged-snowghost-invariant.wf
+range-dispatch	files	tests/conformance/cases/range2-pos-module-boxed-dispatch-backedge.wf
+derived	files	research/experiments/carried-invariants/inputs/derived.wf
+shapes	files	research/experiments/carried-invariants/inputs/shapes.wf
+derived-split	files	research/experiments/carried-invariants/inputs/derived-split.wf
+fork-whole	fixture	fork
+fork-split	files	research/experiments/carried-invariants/inputs/fork-split.wf
+need-split	files	research/experiments/carried-invariants/inputs/need-split.wf
+twice-split	files	research/experiments/carried-invariants/inputs/twice-split.wf
