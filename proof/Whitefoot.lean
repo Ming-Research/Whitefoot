@@ -435,6 +435,7 @@ import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ArgumentExpansion
 import Whitefoot.TypeProof.ArgumentHeads
+import Whitefoot.TypeProof.ArgumentBindings
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames
