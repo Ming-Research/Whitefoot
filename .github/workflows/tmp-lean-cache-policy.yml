@@ -1,0 +1,373 @@
+name: Fast Lean cache policy
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  CONFIG: trial-w1433-${{ github.run_id }}-${{ github.run_attempt }}
+jobs:
+  seed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      LEGACY_KEY: fast-proof-v1-Linux-trial-w1433-${{ github.run_id }}-${{ github.run_attempt }}-w1-
+    steps:
+      - name: Prepare the isolated markers
+        run: |
+          mkdir -p proof/.lake "$RUNNER_TEMP/proof-logs"
+          echo 'cache policy trial' > proof/.lake/marker
+      - name: Write the first source
+        run: echo first > legacy-marker
+      - name: Attempt to save the first source under the immutable legacy key
+        uses: actions/cache/save@v4
+        with:
+          path: legacy-marker
+          key: ${{ env.LEGACY_KEY }}
+      - name: Write the second source
+        run: echo second > legacy-marker
+      - name: Attempt to save the second source under the immutable legacy key
+        uses: actions/cache/save@v4
+        with:
+          path: legacy-marker
+          key: ${{ env.LEGACY_KEY }}
+      - name: Restore the legacy source
+        uses: actions/cache/restore@v4
+        with:
+          path: legacy-marker
+          key: ${{ env.LEGACY_KEY }}
+      - name: Confirm the legacy key still contains only the first source
+        run: |
+          cat legacy-marker
+          test "$(cat legacy-marker)" = first
+      - name: Name the Lake cache keys
+        id: lake-keys-main-source
+        env:
+          WORK: '1'
+          CONFIG: ${{ env.CONFIG }}
+          SOURCE: main-source
+        run: |
+          main_prefix="proof-lake-$RUNNER_OS-${CONFIG:?}-"
+          echo "main_prefix=$main_prefix" >> "$GITHUB_OUTPUT"
+          echo "main_key=$main_prefix${SOURCE:?}" >> "$GITHUB_OUTPUT"
+          if [[ -n $WORK ]]; then
+            [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
+            work_prefix="fast-proof-v2-$RUNNER_OS-$CONFIG-w$WORK-"
+            echo "work_prefix=$work_prefix" >> "$GITHUB_OUTPUT"
+            echo "work_key=$work_prefix$SOURCE" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore the kept Lake build directory
+        id: lake-cache-main-source
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          lookup-only: true
+          key: ${{ steps.lake-keys-main-source.outputs.main_key }}
+          restore-keys: |
+            ${{ steps.lake-keys-main-source.outputs.work_key }}
+            ${{ steps.lake-keys-main-source.outputs.work_prefix }}
+            ${{ steps.lake-keys-main-source.outputs.main_prefix }}
+      - name: proof
+        id: stage-main-source
+        continue-on-error: true
+        env:
+          BUILD_STAGE: proof-build 0
+          PROOF_STATUS: '0'
+        run: |
+          bash -e -c 'printf "proof-coverage 0\n%s\nproof-theorems 0\nproof-conformance 0\nproof-runs 0\nproof-syntax 0\n" "$1" > "$2/stages"; cat "$2/stages"; exit "$3"' \
+            trial "$BUILD_STAGE" "$RUNNER_TEMP/proof-logs" "$PROOF_STATUS"
+          if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then
+            echo 'wide=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save this work's Lake build
+        id: save-main-source
+        if: >-
+          steps.stage-main-source.outcome == 'success' &&
+          steps.stage-main-source.outputs.wide == 'true' &&
+          steps.lake-keys-main-source.outputs.work_key != '' &&
+          steps.lake-cache-main-source.outputs.cache-hit != 'true' &&
+          steps.lake-cache-main-source.outputs.cache-matched-key != steps.lake-keys-main-source.outputs.work_key
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.lake-keys-main-source.outputs.work_key }}
+      - name: Require a successful save for main-source
+        env:
+          SAVED: ${{ steps.save-main-source.outcome }}
+        run: test "$SAVED" = success
+      - name: Name the Lake cache keys
+        id: lake-keys-first
+        env:
+          WORK: '1'
+          CONFIG: ${{ env.CONFIG }}
+          SOURCE: first
+        run: |
+          main_prefix="proof-lake-$RUNNER_OS-${CONFIG:?}-"
+          echo "main_prefix=$main_prefix" >> "$GITHUB_OUTPUT"
+          echo "main_key=$main_prefix${SOURCE:?}" >> "$GITHUB_OUTPUT"
+          if [[ -n $WORK ]]; then
+            [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
+            work_prefix="fast-proof-v2-$RUNNER_OS-$CONFIG-w$WORK-"
+            echo "work_prefix=$work_prefix" >> "$GITHUB_OUTPUT"
+            echo "work_key=$work_prefix$SOURCE" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore the kept Lake build directory
+        id: lake-cache-first
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          lookup-only: true
+          key: ${{ steps.lake-keys-first.outputs.main_key }}
+          restore-keys: |
+            ${{ steps.lake-keys-first.outputs.work_key }}
+            ${{ steps.lake-keys-first.outputs.work_prefix }}
+            ${{ steps.lake-keys-first.outputs.main_prefix }}
+      - name: proof
+        id: stage-first
+        continue-on-error: true
+        env:
+          BUILD_STAGE: proof-build-cached-wide 0
+          PROOF_STATUS: '0'
+        run: |
+          bash -e -c 'printf "proof-coverage 0\n%s\nproof-theorems 0\nproof-conformance 0\nproof-runs 0\nproof-syntax 0\n" "$1" > "$2/stages"; cat "$2/stages"; exit "$3"' \
+            trial "$BUILD_STAGE" "$RUNNER_TEMP/proof-logs" "$PROOF_STATUS"
+          if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then
+            echo 'wide=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save this work's Lake build
+        id: save-first
+        if: >-
+          steps.stage-first.outcome == 'success' &&
+          steps.stage-first.outputs.wide == 'true' &&
+          steps.lake-keys-first.outputs.work_key != '' &&
+          steps.lake-cache-first.outputs.cache-hit != 'true' &&
+          steps.lake-cache-first.outputs.cache-matched-key != steps.lake-keys-first.outputs.work_key
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.lake-keys-first.outputs.work_key }}
+      - name: Require a successful save for first
+        env:
+          SAVED: ${{ steps.save-first.outcome }}
+        run: test "$SAVED" = success
+      - name: Name the Lake cache keys
+        id: lake-keys-second
+        env:
+          WORK: '1'
+          CONFIG: ${{ env.CONFIG }}
+          SOURCE: second
+        run: |
+          main_prefix="proof-lake-$RUNNER_OS-${CONFIG:?}-"
+          echo "main_prefix=$main_prefix" >> "$GITHUB_OUTPUT"
+          echo "main_key=$main_prefix${SOURCE:?}" >> "$GITHUB_OUTPUT"
+          if [[ -n $WORK ]]; then
+            [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
+            work_prefix="fast-proof-v2-$RUNNER_OS-$CONFIG-w$WORK-"
+            echo "work_prefix=$work_prefix" >> "$GITHUB_OUTPUT"
+            echo "work_key=$work_prefix$SOURCE" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore the kept Lake build directory
+        id: lake-cache-second
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          lookup-only: true
+          key: ${{ steps.lake-keys-second.outputs.main_key }}
+          restore-keys: |
+            ${{ steps.lake-keys-second.outputs.work_key }}
+            ${{ steps.lake-keys-second.outputs.work_prefix }}
+            ${{ steps.lake-keys-second.outputs.main_prefix }}
+      - name: proof
+        id: stage-second
+        continue-on-error: true
+        env:
+          BUILD_STAGE: proof-build-cached-wide 0
+          PROOF_STATUS: '0'
+        run: |
+          bash -e -c 'printf "proof-coverage 0\n%s\nproof-theorems 0\nproof-conformance 0\nproof-runs 0\nproof-syntax 0\n" "$1" > "$2/stages"; cat "$2/stages"; exit "$3"' \
+            trial "$BUILD_STAGE" "$RUNNER_TEMP/proof-logs" "$PROOF_STATUS"
+          if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then
+            echo 'wide=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save this work's Lake build
+        id: save-second
+        if: >-
+          steps.stage-second.outcome == 'success' &&
+          steps.stage-second.outputs.wide == 'true' &&
+          steps.lake-keys-second.outputs.work_key != '' &&
+          steps.lake-cache-second.outputs.cache-hit != 'true' &&
+          steps.lake-cache-second.outputs.cache-matched-key != steps.lake-keys-second.outputs.work_key
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.lake-keys-second.outputs.work_key }}
+      - name: Require a successful save for second
+        env:
+          SAVED: ${{ steps.save-second.outcome }}
+        run: test "$SAVED" = success
+      - name: Name the Lake cache keys
+        id: lake-keys-third
+        env:
+          WORK: '10'
+          CONFIG: ${{ env.CONFIG }}
+          SOURCE: third
+        run: |
+          main_prefix="proof-lake-$RUNNER_OS-${CONFIG:?}-"
+          echo "main_prefix=$main_prefix" >> "$GITHUB_OUTPUT"
+          echo "main_key=$main_prefix${SOURCE:?}" >> "$GITHUB_OUTPUT"
+          if [[ -n $WORK ]]; then
+            [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
+            work_prefix="fast-proof-v2-$RUNNER_OS-$CONFIG-w$WORK-"
+            echo "work_prefix=$work_prefix" >> "$GITHUB_OUTPUT"
+            echo "work_key=$work_prefix$SOURCE" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore the kept Lake build directory
+        id: lake-cache-third
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          lookup-only: true
+          key: ${{ steps.lake-keys-third.outputs.main_key }}
+          restore-keys: |
+            ${{ steps.lake-keys-third.outputs.work_key }}
+            ${{ steps.lake-keys-third.outputs.work_prefix }}
+            ${{ steps.lake-keys-third.outputs.main_prefix }}
+      - name: proof
+        id: stage-third
+        continue-on-error: true
+        env:
+          BUILD_STAGE: proof-build 0
+          PROOF_STATUS: '0'
+        run: |
+          bash -e -c 'printf "proof-coverage 0\n%s\nproof-theorems 0\nproof-conformance 0\nproof-runs 0\nproof-syntax 0\n" "$1" > "$2/stages"; cat "$2/stages"; exit "$3"' \
+            trial "$BUILD_STAGE" "$RUNNER_TEMP/proof-logs" "$PROOF_STATUS"
+          if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then
+            echo 'wide=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save this work's Lake build
+        id: save-third
+        if: >-
+          steps.stage-third.outcome == 'success' &&
+          steps.stage-third.outputs.wide == 'true' &&
+          steps.lake-keys-third.outputs.work_key != '' &&
+          steps.lake-cache-third.outputs.cache-hit != 'true' &&
+          steps.lake-cache-third.outputs.cache-matched-key != steps.lake-keys-third.outputs.work_key
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.lake-keys-third.outputs.work_key }}
+      - name: Require a successful save for third
+        env:
+          SAVED: ${{ steps.save-third.outcome }}
+        run: test "$SAVED" = success
+      - name: Save a matching main source
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ env.CONFIG }}-main-source
+  policy:
+    needs: seed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: 'exact-main', work: '1', source: 'main-source', suffix: '', match: 'main-source', build: 'proof-build 0', status: '0'}
+          - {name: 'exact-work', work: '1', source: 'first', suffix: '', match: 'w1-first', build: 'proof-build 0', status: '0'}
+          - {name: 'newest-work', work: '1', source: 'third', suffix: '', match: 'w1-second', build: 'proof-build-cached 0', status: '0'}
+          - {name: 'main-fallback', work: '100', source: 'third', suffix: '', match: 'main-source', build: 'proof-build-cached 0', status: '0'}
+          - {name: 'other-config', work: '1', source: 'first', suffix: '-other', match: '', build: 'proof-build-cached 0', status: '0'}
+          - {name: 'unnamed', work: '', source: 'third', suffix: '', match: 'main-source', build: 'proof-build-cached-wide 0', status: '0'}
+          - {name: 'failed', work: '1', source: 'third', suffix: '', match: 'w1-second', build: 'proof-build-cached-wide 0', status: '1'}
+    steps:
+      - name: Prepare the isolated markers
+        run: |
+          mkdir -p proof/.lake "$RUNNER_TEMP/proof-logs"
+          echo 'cache policy trial' > proof/.lake/marker
+      - name: Name the Lake cache keys
+        id: lake-keys
+        env:
+          WORK: ${{ matrix.work }}
+          CONFIG: ${{ env.CONFIG }}${{ matrix.suffix }}
+          SOURCE: ${{ matrix.source }}
+        run: |
+          main_prefix="proof-lake-$RUNNER_OS-${CONFIG:?}-"
+          echo "main_prefix=$main_prefix" >> "$GITHUB_OUTPUT"
+          echo "main_key=$main_prefix${SOURCE:?}" >> "$GITHUB_OUTPUT"
+          if [[ -n $WORK ]]; then
+            [[ $WORK =~ ^[0-9]+$ ]] || { echo 'Expected a numeric work number' >&2; exit 1; }
+            work_prefix="fast-proof-v2-$RUNNER_OS-$CONFIG-w$WORK-"
+            echo "work_prefix=$work_prefix" >> "$GITHUB_OUTPUT"
+            echo "work_key=$work_prefix$SOURCE" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore the kept Lake build directory
+        id: lake-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          lookup-only: true
+          key: ${{ steps.lake-keys.outputs.main_key }}
+          restore-keys: |
+            ${{ steps.lake-keys.outputs.work_key }}
+            ${{ steps.lake-keys.outputs.work_prefix }}
+            ${{ steps.lake-keys.outputs.main_prefix }}
+      - name: proof
+        id: stage
+        continue-on-error: true
+        env:
+          BUILD_STAGE: ${{ matrix.build }}
+          PROOF_STATUS: ${{ matrix.status }}
+        run: |
+          bash -e -c 'printf "proof-coverage 0\n%s\nproof-theorems 0\nproof-conformance 0\nproof-runs 0\nproof-syntax 0\n" "$1" > "$2/stages"; cat "$2/stages"; exit "$3"' \
+            trial "$BUILD_STAGE" "$RUNNER_TEMP/proof-logs" "$PROOF_STATUS"
+          if grep -Eq '^proof-build(-cached-wide)? 0$' "$RUNNER_TEMP/proof-logs/stages"; then
+            echo 'wide=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save this work's Lake build
+        id: save
+        if: >-
+          steps.stage.outcome == 'success' &&
+          steps.stage.outputs.wide == 'true' &&
+          steps.lake-keys.outputs.work_key != '' &&
+          steps.lake-cache.outputs.cache-hit != 'true' &&
+          steps.lake-cache.outputs.cache-matched-key != steps.lake-keys.outputs.work_key
+        uses: actions/cache/save@v4
+        with:
+          path: proof/.lake
+          key: ${{ steps.lake-keys.outputs.work_key }}
+      - name: Verify the cache choice and save outcome
+        if: always()
+        env:
+          MATCH: ${{ steps.lake-cache.outputs.cache-matched-key }}
+          MAIN_HIT: ${{ steps.lake-cache.outputs.cache-hit }}
+          WORK_KEY: ${{ steps.lake-keys.outputs.work_key }}
+          WORK_PREFIX: ${{ steps.lake-keys.outputs.work_prefix }}
+          OUTCOME: ${{ steps.stage.outcome }}
+          SAVED: ${{ steps.save.outcome }}
+          MODE: ${{ matrix.name }}
+          EXPECT: ${{ matrix.match }}
+        run: |
+          printf 'Matched %s, main hit %s, work key %s, proof %s, save %s\n' \
+            "$MATCH" "$MAIN_HIT" "$WORK_KEY" "$OUTCOME" "$SAVED"
+          case "$EXPECT" in
+            main-source) test "$MATCH" = "proof-lake-$RUNNER_OS-$CONFIG-main-source" ;;
+            w1-*) test "$MATCH" = "fast-proof-v2-$RUNNER_OS-$CONFIG-$EXPECT" ;;
+            '') test -z "$MATCH" ;;
+            *) exit 1 ;;
+          esac
+          test "$SAVED" = skipped
+          if [[ "$MODE" == unnamed ]]; then
+            test -z "$WORK_KEY"
+            test -z "$WORK_PREFIX"
+          fi
+          if [[ "$MODE" == exact-main ]]; then
+            test "$MAIN_HIT" = true
+          else
+            test "$MAIN_HIT" != true
+          fi
+          if [[ "$MODE" == failed ]]; then
+            test "$OUTCOME" = failure
+          else
+            test "$OUTCOME" = success
+          fi

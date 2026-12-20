@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.layout == 'original' && '1f7bb8e8be1109c9f83c356753295538995da580' || github.sha }}
+          ref: ${{ matrix.layout == 'original' && '3fc99229e17a6c6671d3e7662d94c9c2f909c49c' || github.sha }}
           persist-credentials: false
       - name: Install the pinned Lean toolchain
         working-directory: proof
@@ -61,9 +61,9 @@ jobs:
                   cat "$cg/memory.max" "$cg/memory.swap.max" "$cg/memory.peak"
                   cat "$cg/memory.events"
           '''
-          Path(os.environ["RUNNER_TEMP"], "trial.sh").write_text(driver.replace(mark, counters + mark))
+          Path(os.environ["RUNNER_TEMP"], "trial", "trial.sh").write_text(driver.replace(mark, counters + mark))
           PY
-          cat > "$RUNNER_TEMP/report.py" <<'PY'
+          cat > "$RUNNER_TEMP/trial/report.py" <<'PY'
           import collections
           import re
           import sys
@@ -73,8 +73,11 @@ jobs:
           report = logs.with_suffix(".txt").read_text()
           status = int(sys.argv[2])
           result = re.compile(r"^(coverage of |theorems:|conformance:|runs[:,]|states:|syntax:)")
-          semantic = [line for line in report.splitlines() if result.match(line)]
+          semantic = [re.sub(r" in \d+ ms:", ":", line) for line in report.splitlines()
+                      if result.match(line) and not line.startswith("runs: the slowest cases:")]
           logs.with_suffix(".semantic").write_text("\n".join(semantic) + "\n")
+          axioms = re.findall(r"(\d+) declarations of (Whitefoot(?:Proof)?) depend on no axiom", report)
+          logs.with_suffix(".axioms").write_text("".join(f"{root} {count}\n" for count, root in axioms))
           for line in report.splitlines():
               if re.match(r"^(proof-check: (?:\d|nothing restored|the kept directory|estimated|using module count)|== END|== OVER BUDGET|info: StandardAxioms)", line) or result.match(line):
                   print(line)
@@ -88,10 +91,13 @@ jobs:
           jobs = re.findall(r" Built (\S+) \((\d+(?:\.\d+)?)(m?s)\)", report)
           built = {name for name, _, _ in jobs if ":" not in name}
           print("Built Lean modules", len(built), dict(collections.Counter(name.split(".")[0] for name in built)))
+          if len(built) < 80:
+              print("Built module names", sorted(built))
           print("Native jobs", dict(collections.Counter(name.partition(":")[2] for name, _, _ in jobs if ":" in name)))
           print("Ownership walks", sorted(name for name in built if name.startswith("Fixtures.OwnershipAtomicRealizesWalk")))
           logs.with_suffix(".built").write_text("\n".join(sorted(built)) + "\n")
           assert len(stages) == 6 and all(line.endswith(" 0") for line in stages)
+          assert {root for _, root in axioms} == {"Whitefoot", "WhitefootProof"} and len(axioms) == 2
           readings = re.findall(r"^Counters for (\S+)\n(\d+)\n(\d+)\n(\d+)$", report, re.M)
           assert len(readings) == 6
           for stage, cap, swap, peak in readings:
@@ -103,12 +109,12 @@ jobs:
               print(event, values)
               assert values == ["0"] * 6
           PY
-          cat > "$RUNNER_TEMP/check.sh" <<'SH'
+          cat > "$RUNNER_TEMP/trial/check.sh" <<'SH'
           run_proof() {
             local logs="$RUNNER_TEMP/trial/$1" status=0
             WHITEFOOT_PROOF_CACHE="$2" WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 WHITEFOOT_CHECK_TIMEOUT=900 \
-              bash "$RUNNER_TEMP/trial.sh" "$logs" > "$logs.txt" 2>&1 || status=$?
-            python3 "$RUNNER_TEMP/report.py" "$logs" "$status"
+              bash "$RUNNER_TEMP/trial/trial.sh" "$logs" > "$logs.txt" 2>&1 || status=$?
+            python3 "$RUNNER_TEMP/trial/report.py" "$logs" "$status"
           }
           SH
       - name: Check the model inventories and measure the build
@@ -116,7 +122,7 @@ jobs:
           LAYOUT: ${{ matrix.layout }}
           MAIN_KEY: ${{ steps.main.outputs.cache-matched-key }}
         run: |
-          source "$RUNNER_TEMP/check.sh"
+          source "$RUNNER_TEMP/trial/check.sh"
           cache=cold
           if [[ -n $MAIN_KEY ]]; then
             cache=restored
@@ -139,6 +145,158 @@ jobs:
         with:
           name: ${{ matrix.layout }}
           path: ${{ runner.temp }}/trial
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.layout }}-inventory
+          path: |
+            ${{ runner.temp }}/trial/${{ matrix.layout }}.semantic
+            ${{ runner.temp }}/trial/${{ matrix.layout }}.axioms
+            ${{ runner.temp }}/trial/${{ matrix.layout }}.inventory
+          retention-days: 7
+  compare:
+    needs: inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-inventory'
+          path: ${{ runner.temp }}/inventories
+      - name: Compare the original and combined inventories and results
+        working-directory: ${{ runner.temp }}/inventories
+        run: |
+          diff -u original-inventory/original.semantic combined-inventory/combined.semantic
+          diff -u original-inventory/original.axioms combined-inventory/combined.axioms
+          python3 - <<'PY'
+          from pathlib import Path
+
+          original = set(Path("original-inventory/original.inventory").read_text().splitlines())
+          combined = set(Path("combined-inventory/combined.inventory").read_text().splitlines())
+          print("Modules", len(original), len(combined), "removed", sorted(original - combined),
+                "added", sorted(combined - original))
+          assert original <= combined
+          assert combined - original == {"Fixtures/FirstCaseExecution.olean", "Whitefoot/ArrayRows.olean"}
+          PY
+  probes:
+    needs: inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        edit: [wide, draft-theorem, draft-definition, active-theorem, active-definition, example, array, inventory-guards]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - uses: actions/download-artifact@v4
+        with:
+          name: combined
+          path: ${{ runner.temp }}/trial
+      - name: Restore an independent copy of the cold products
+        run: |
+          test "$(git rev-parse HEAD HEAD:proof)" = "$(cat "$RUNNER_TEMP/trial/source")"
+          test ! -d proof/.lake
+          (cd "$RUNNER_TEMP/trial" && sha256sum -c products.sha256)
+          tar -C proof --zstd -xf "$RUNNER_TEMP/trial/products.tar.zst"
+          git hash-object proof/.lake/whitefoot-sources
+          grep -m1 '^model name' /proc/cpuinfo
+          nproc
+      - name: Check the edit's rebuild and judgments
+        if: matrix.edit != 'inventory-guards'
+        env:
+          EDIT: ${{ matrix.edit }}
+        run: |
+          theorem='theorem rebuildProbe (n : Nat) : n = n := rfl'
+          definition='def rebuildProbe (n : Nat) : Nat := n + 1'
+          draft=proof/Whitefoot/TypeProof/ModuleVerdicts.lean
+          active=proof/WhitefootProof/SealingSound.lean
+          case "$EDIT" in
+            wide) printf '\n%s\n' "$theorem" >> proof/Whitefoot/Modules/View.lean ;;
+            draft-theorem) printf '\n%s\n' "$theorem" >> "$draft" ;;
+            draft-definition) printf '\n%s\n' "$definition" >> "$draft" ;;
+            active-theorem) printf '\n%s\n' "$theorem" >> "$active" ;;
+            active-definition) printf '\n%s\n' "$definition" >> "$active" ;;
+            example) printf '\n%s\n' "$theorem" >> proof/Whitefoot/SecondCase.lean ;;
+            array)
+              python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("proof/Whitefoot/ArrayRows.lean")
+          source = path.read_text()
+          start = source.index("  have h := Eq.refl s.toNat?")
+          end = source.index("\n\n", start)
+          alternate = '''  apply Subtype.mk
+            simp only [String.toNat?, String.Slice.toNat?, String.Slice.isNat,
+              String.Slice.forIn_eq_forIn_toList, String.Slice.foldl_eq_foldl_toList, String.copy_toSlice]
+            rfl'''
+          path.write_text(source[:start] + alternate + source[end:])
+          PY
+              ;;
+          esac
+          git diff -- proof
+          source "$RUNNER_TEMP/trial/check.sh"
+          run_proof "$EDIT" restored
+          cd "$RUNNER_TEMP/trial"
+          diff -u combined.semantic "$EDIT.semantic"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          edit = os.environ["EDIT"]
+          built = set(Path(edit + ".built").read_text().splitlines())
+          stages = Path(edit, "stages").read_text().splitlines()
+          if edit == "wide":
+              assert "proof-build-cached-wide 0" in stages
+          elif edit in {"example", "array"}:
+              assert {"Whitefoot.SecondCase", "Fixtures.SecondCase"} <= built
+              assert ("Fixtures.Provisional" in built) == (edit == "array")
+              assert not any(name.startswith("Fixtures.OwnershipAtomicRealizesWalk") for name in built)
+          else:
+              leaf = "WhitefootProof.SealingSound" if edit.startswith("active") else "Whitefoot.TypeProof.ModuleVerdicts"
+              assert leaf in built
+              assert not any(name.split(".")[0] == "Fixtures" for name in built)
+          before = dict(line.split() for line in Path("combined.axioms").read_text().splitlines())
+          after = dict(line.split() for line in Path(edit + ".axioms").read_text().splitlines())
+          delta = {root: int(after[root]) - int(count) for root, count in before.items()}
+          print("Declaration deltas", delta)
+          assert delta["WhitefootProof"] == int(edit.startswith("active"))
+          assert delta["Whitefoot"] == int(edit not in {"active-theorem", "active-definition", "array"})
+          PY
+      - name: Require coverage and build to catch omitted inventory and false fixture guards
+        if: matrix.edit == 'inventory-guards'
+        working-directory: proof
+        run: |
+          sed -i '/^import Fixtures.FloatVectors$/d' Fixtures.lean
+          status=0
+          perl ../.github/run-check.pl proof-coverage lake exe coverage > "$RUNNER_TEMP/omitted.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/omitted.log"
+          test "$status" = 1
+          grep -F 'Fixtures/FloatVectors.lean is not imported by Fixtures.lean' "$RUNNER_TEMP/omitted.log"
+
+          printf '\n#guard false\n' >> Fixtures/FloatVectors.lean
+          guard_line=$(awk 'END {print NR}' Fixtures/FloatVectors.lean)
+          status=0
+          perl ../.github/run-check.pl proof-build-cached lake build > "$RUNNER_TEMP/guard.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/guard.log"
+          test "$status" = 1
+          grep -F "error: Fixtures/FloatVectors.lean:$guard_line:" "$RUNNER_TEMP/guard.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-${{ matrix.edit }}
+          path: |
+            ${{ runner.temp }}/trial/${{ matrix.edit }}.*
+            ${{ runner.temp }}/trial/${{ matrix.edit }}/
+            ${{ runner.temp }}/*.log
           retention-days: 7
   cleanup:
     runs-on: ubuntu-24.04
