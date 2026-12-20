@@ -3569,6 +3569,48 @@ the Windows join group only in a control. Attribute the present delay
 to that group only if it finishes last and removing it shortens the
 script. No control counts as correctness evidence or a budget sample.
 
+**First pairs.** Both jobs of [run 50566452893](https://github.com/Ming-Research/Whitefoot/actions/runs/50566452893)
+at `fc7e11cf6` got four processors on Xeon 6975P-C. All commands exited
+0. Times in seconds come from the stage wrapper and the last command
+of each parallel recipe. The second job ran the rows in reverse order.
+
+| Tree or control | [Forward](https://github.com/Ming-Research/Whitefoot/actions/runs/50566452893/job/156028368588) stage / files / tools / cache | [Reverse](https://github.com/Ming-Research/Whitefoot/actions/runs/50566452893/job/156028368383) stage / files / tools / cache |
+|---|---|---|
+| `19ca0ae44` | 23.41 / 19.31 / 23.40 / — | 23.28 / 18.77 / 23.27 / — |
+| `59404adc8` | 23.18 / 18.63 / 23.18 / — | 23.34 / 18.89 / 23.33 / — |
+| `ee7db565a` without lock test | 21.58 / 21.57 / 17.86 / — | 19.28 / 19.27 / 17.69 / — |
+| `ee7db565a` | 23.57 / 23.57 / 17.74 / — | 23.94 / 23.94 / 17.92 / — |
+| `077619f20` | 23.28 / 23.27 / 17.67 / — | 23.98 / 23.97 / 18.17 / — |
+| Same with cache and lock tests parallel to files and tools | 18.02 / 16.34 / 18.02 / 8.68 | 19.60 / 19.21 / 19.54 / 12.29 |
+
+The two early trees changed order. On both, tools finished last. Their
+host toolchain test took 6.43–6.64 s, compared with 0.19–0.90 s on
+the later trees (see the [isolated comparison](../host-toolchain-self-test/README.md)
+for the change in `4fa035863`). The lock command took 4.43 and 4.48 s.
+Its net cost was 1.99 and 4.66 s. In the forward pair the cache test
+itself took 5.83 s in the control and 3.36 s in the full run. The lock
+test's cost alone on this model does not consistently cover the 7763's
+excess. The input scan took 4.92–5.38 s across the twelve passes.
+
+Running the cache and lock tests alongside the other two recipes saved
+5.26 and 4.38 s even though the cache test itself grew from 3.24 to
+4.14 and 3.42 to 6.98 s. Tools finished last in both trials. The
+standalone wrapper test took 7.01 and 7.04 s. In each job `windows_join`
+finished last, at 7.00 and 7.03 s. Without it the same test took 1.15
+and 1.17 s. This explains the present cost of the wrapper test on
+this model. Neither historical overrun waited for tools.
+
+**Next comparison.** Repeat each historical pair on its original CPU
+model where available. For the current stage compare the original
+schedule, the third recipe above and starting that recipe with the
+wrapper test moved from tools. This would overlap the Windows waits
+with the proof test and defer cache work until after the wrapper's
+initial burst of processes. Require the same successful command list in
+each schedule. Prefer the extra move only if it also saves elapsed time
+over the third recipe alone across the sampled models. Use hosted jobs
+only for these comparisons, with one unfiltered job and the others
+doing the work only on the two affected models.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused

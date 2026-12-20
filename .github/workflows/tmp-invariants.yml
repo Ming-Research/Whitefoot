@@ -13,12 +13,23 @@ jobs:
       fail-fast: false
       matrix:
         order: [forward, reverse]
+        slot: [1, 2, 3, 4]
     steps:
+      - name: Identify the processor before preparing a comparison
+        id: host
+        run: |
+          cpu=$(grep -m 1 'model name' /proc/cpuinfo)
+          echo "$cpu"
+          case "$cpu" in
+            *'EPYC 7763 '*|*'EPYC 9V74 '*) echo 'target=yes' >> "$GITHUB_OUTPUT" ;;
+          esac
       - uses: actions/checkout@v4
+        if: steps.host.outputs.target == 'yes' || (matrix.order == 'forward' && matrix.slot == 1)
         with:
           fetch-depth: 0
           submodules: true
       - name: Prepare the hosted tools
+        if: steps.host.outputs.target == 'yes' || (matrix.order == 'forward' && matrix.slot == 1)
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "OUT=$RUNNER_TEMP/invariants" >> "$GITHUB_ENV"
@@ -32,6 +43,7 @@ jobs:
           grep -m 1 'model name' /proc/cpuinfo
           python3 --version
       - name: Compare stage and recipe times
+        if: steps.host.outputs.target == 'yes' || (matrix.order == 'forward' && matrix.slot == 1)
         env:
           ORDER: ${{ matrix.order }}
           WHITEFOOT_CHECK_TIMEOUT: 900
@@ -57,7 +69,7 @@ jobs:
               earlier) rev=19ca0ae44b1cd6817865a5816e423f946947088d ;;
               slow9) rev=59404adc87ed209723330453da9754a1beeae384 ;;
               slow7|without-lock) rev=ee7db565a3d1f8e7bcf854669fe5b0d38487c93c ;;
-              current|parallel) rev=077619f203fb8c145ad9ad7f973b94bbbb9ee00e ;;
+              current|parallel|overlap) rev=077619f203fb8c145ad9ad7f973b94bbbb9ee00e ;;
             esac
             git worktree add --quiet --detach "$OUT/$arm" "$rev"
             git -C design/skill archive HEAD | tar -x -C "$OUT/$arm/design/skill"
@@ -67,15 +79,19 @@ jobs:
               without-lock)
                 test "$(grep -c 'test-measure-lock.py' Makefile)" = 1
                 sed -i '/test-measure-lock\.py/d' Makefile ;;
-              parallel)
+              parallel|overlap)
                 sed -n '/test-measure-build-cache\.sh/p; /test-measure-lock\.py/p' Makefile > "$OUT/cache"
                 test "$(wc -l < "$OUT/cache")" = 2
                 sed -i -e '/test-measure-build-cache\.sh/d' -e '/test-measure-lock\.py/d' \
                   -e 's/-j2 _repository-tools _repository-files/-j3 _repository-tools _repository-files _repository-cache/' Makefile
                 printf '\n.PHONY: _repository-cache\n_repository-cache:\n' >> Makefile
+                if [ "$arm" = overlap ]; then
+                  sed -i '/test-run-check\.sh/d' Makefile
+                  printf '\t@sh .github/test-run-check.sh\n' >> Makefile
+                fi
                 cat "$OUT/cache" >> Makefile ;;
             esac
-            git diff -- Makefile
+            git diff --unified=0 -- Makefile | grep '^[+-][^+-]' || true
             export TIMES="$OUT/$arm.tsv"
             status=0
             perl .github/run-check.pl --row repository-invariants "probe-$arm" \
@@ -85,37 +101,20 @@ jobs:
             echo "start end seconds exit command"
             sort -n "$TIMES" | awk -F '\t' '
               NR == 1 { first = $1 }
-              { printf "%.3f %.3f %.3f %s %s\n", $1-first, $2-first, $2-$1, $3, $4 }
+              $4 != "uname -s" { printf "%.3f %.3f %.3f %s %s\n", $1-first, $2-first, $2-$1, $3, $4 }
               END { if (!NR) exit 1 }'
           )
-          if [ "$ORDER" = forward ]; then
-            arms='earlier slow9 without-lock slow7 current parallel'
-          else
-            arms='parallel current slow7 without-lock slow9 earlier'
-          fi
+          case "$(grep -m 1 'model name' /proc/cpuinfo)" in
+            *'EPYC 7763 '*) history='without-lock slow7' ;;
+            *'EPYC 9V74 '*) history='earlier slow9' ;;
+            *) history='' ;;
+          esac
+          arms="$history current parallel overlap"
+          if [ "$ORDER" = reverse ]; then arms=$(printf '%s\n' $arms | tac); fi
           for arm in $arms; do compare_stage "$arm"; done
-      - name: Time concurrent wrapper groups and isolate the join group
-        env:
-          ORDER: ${{ matrix.order }}
-        run: |
-          set -eu
-          cd "$OUT/current"
-          script=.github/test-run-check.sh
-          sed -i '/^        "group_\$group"$/i\        start=$(date +%s.%N)
-                  /^        "group_\$group"$/a\        echo "$group $start $(date +%s.%N)" >> "$GROUP_TIMES"
-                  ' "$script"
-          cp "$script" "$OUT/all"
-          sed 's/windows_verdict windows_join verdict_mode/windows_verdict verdict_mode/' "$OUT/all" > "$OUT/without-join"
-          arms='all without-join'
-          if [ "$ORDER" = reverse ]; then arms='without-join all'; fi
-          for arm in $arms; do
-            cp "$OUT/$arm" "$script"
-            export GROUP_TIMES="$OUT/$arm.groups"
-            perl .github/run-check.pl --row repository-invariants "wrapper-$arm" sh "$script"
-            sort -nk2 "$GROUP_TIMES" | awk 'NR == 1 { first = $2 }
-              { printf "%s %.3f %.3f\n", $1, $3-$2, $3-first }'
+          for arm in current parallel overlap; do
+            awk -F '\t' '{print $3, $4}' "$OUT/$arm.tsv" | sort > "$OUT/$arm.entries"
           done
-          grep '^windows_join ' "$OUT/all.groups"
-          if grep '^windows_join ' "$OUT/without-join.groups"; then exit 1; fi
-          diff <(cut -d' ' -f1 "$OUT/all.groups" | grep -v '^windows_join$' | sort) \
-               <(cut -d' ' -f1 "$OUT/without-join.groups" | sort)
+          diff "$OUT/current.entries" "$OUT/parallel.entries"
+          diff "$OUT/current.entries" "$OUT/overlap.entries"
+          wc -l "$OUT"/*.entries
