@@ -380,7 +380,10 @@ of the window. -/
 structure RowRun.TakeAccesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlace Ty)
     (dest : String) (s : Store) (prior : List RowEvent) where
   start : Nat
-  len take put shorten : RowAccess d
+  len : RowAccess d
+  take : RowAccess d
+  put : RowAccess d
+  shorten : RowAccess d
   lenIndex : (RowEvent.accesses len.prior).length = start
   takeIndex : (RowEvent.accesses take.prior).length = start + 3
   putIndex : (RowEvent.accesses put.prior).length = start + 4
@@ -549,10 +552,11 @@ theorem RowRun.take_accesses (d : RowRun C P Ty) (pre : List (Ev Ty)) (p : RPlac
     have within := (List.getElem?_eq_some_iff.mp onList).1
     let i := left.length - addr.length
     change i < words.length at within
+    rw [six] at within
     have pos : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 := by omega
     change words[i]? = some sa at onList
     have index : (RowEvent.accesses x.prior).length = n + i := by
-      dsimp only [n, i]
+      change (RowEvent.accesses x.prior).length = a.accesses + addr.length + (left.length - addr.length)
       omega
     rcases pos with hi | hi | hi | hi | hi | hi <;> rw [hi] at onList index
     · exact False.elim (kind (congrArg SAccess.kind (Option.some.inj onList).symm))
