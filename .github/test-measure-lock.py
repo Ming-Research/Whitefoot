@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the workflow reservation on hosted Linux with real scopes and checks."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stderr
 import errno
 import importlib.util
 import io
@@ -619,8 +619,10 @@ esac
         self.assert_status(self.guard("true"), 0, "recovered")
 
     def test_release_failures_report_the_operation_and_keep_payload_status(self):
+        guard = load_guard()
         self.assert_status(self.guard("sh", "-c", "exit 42"), 42, "released")
         inject = """
+from contextlib import contextmanager
 import errno, runpy, sys
 from unittest.mock import patch
 
@@ -630,23 +632,65 @@ method, status = sys.argv[2:]
 def fail(*args):
     raise OSError(errno.ENODEV, 'injected I/O failure')
 
-with patch.dict(guard['run'].__globals__, {method: fail}):
+def fail_published_read(lock, state):
+    if lock.is_symlink():
+        raise OSError(errno.EIO, 'injected I/O failure')
+    return guard['read_lock'](lock, state)
+
+@contextmanager
+def fail_on_exit(lock):
+    with guard['transitions'](lock) as state:
+        yield state
+    fail()
+
+target, fault = {
+    'read': ('read_lock', fail_published_read),
+    'leave': ('transitions', fail_on_exit),
+}.get(method, (method, fail))
+with patch.dict(guard['run'].__globals__, {target: fault}):
     raise SystemExit(guard['main'](['run', 'prepare', 'sh', '-c', f'exit {status}']))
 """
-        for method, operation, status in (("transitions", "enter transition", 0),
-                                           ("drained", "inspect cgroup", 42),
-                                           ("retire", "retire reservation", 0)):
+        cases = (("read", "read reservation", 42, "release refused", True),
+                 ("transitions", "enter transition", 0, "retained", True),
+                 ("drained", "inspect cgroup", 42, "retained", True),
+                 ("retire", "retire reservation", 0, "retained", True),
+                 ("retire_record", "clean detached reservation", 42, "release cleanup failed", False),
+                 ("leave", "leave transition", 0, "release cleanup failed", False))
+        for method, operation, status, event, linked in cases:
             with self.subTest(operation=operation):
                 result = self.invoke(*PYTHON, "-c", inject, str(GUARD), method, str(status))
-                self.assert_status(result, status or 75, "measure-lock: retained")
-                self.assertTrue(self.lock.is_symlink())
-                reservation = json.loads((self.lock / "measurement.json").read_text())
-                self.assert_status(self.guard("true"), 0, "recovered")
-                retained = next(line for line in result.stdout.splitlines() if line.startswith("measure-lock: retained"))
-                self.assertIn(f'"id": "{reservation["id"]}"', retained)
-                self.assertIn('"phase": "prepare"', retained)
-                self.assertIn(f'"operation": "{operation}"', retained)
-                self.assertIn("[Errno 19] injected I/O failure", retained)
+                had_link = self.lock.is_symlink()
+                detached = (guard.state_directory(self.lock) / "active").is_dir()
+                self.assert_status(self.guard("true"), 0, "recovered" if had_link or detached else "released")
+                self.assert_status(result, status or 75, f"measure-lock: {event}")
+                self.assertEqual(had_link, linked, result.stdout)
+                acquired = self.guard_events(result.stdout, "acquired")[0]
+                [failure] = self.guard_events(result.stdout, event)
+                self.assertEqual(failure["id"], acquired["id"])
+                self.assertEqual(failure["phase"], "prepare")
+                self.assertEqual(failure["operation"], operation)
+                error = errno.EIO if method == "read" else errno.ENODEV
+                self.assertEqual(failure["reason"], f"[Errno {error}] injected I/O failure")
+
+        result = self.invoke(*PYTHON, "-c", inject, str(GUARD), "read", "42")
+        old = json.loads((self.lock / "measurement.json").read_text())
+        self.assertEqual(self.guard_events(result.stdout, "acquired")[0]["id"], old["id"])
+        pid = os.getpid()
+        _, started = guard.process_identity(pid)
+        claimant = {"pid": pid, "start": started}
+        output = io.StringIO()
+        with redirect_stderr(output), patch.object(guard, "retire_record", side_effect=OSError(errno.EIO, "record cleanup failed")):
+            with self.assertRaisesRegex((guard.Refusal, OSError), "record cleanup failed"):
+                guard.reserve(self.lock, claimant, ["true"])
+        self.assertFalse(self.lock.is_symlink())
+        self.assert_status(self.guard("true"), 0, "recovered")
+        [failure] = self.guard_events(output.getvalue(), "release cleanup failed")
+        self.assertEqual(failure["id"], old["id"])
+        self.assertEqual(failure["operation"], "clean detached reservation")
+
+    def guard_events(self, output, event):
+        prefix = f"measure-lock: {event} {self.lock} "
+        return [json.loads(line[len(prefix):]) for line in output.splitlines() if line.startswith(prefix)]
 
     def test_interruption_before_publication(self):
         guard = load_guard()
