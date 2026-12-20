@@ -3923,7 +3923,7 @@ private theorem attributedCover {act : ActId} {l : Loc Ty} {v : Held} {q : Place
     ∃ e ∈ row, e.cat = .writes ∧
       ∃ z ∈ heldRowPlaces e.path (st.root? (.binding act (entryName e.path.param))), z.covers q = true := by
   obtain ⟨e, he, hw, _, z, hz, covers⟩ :=
-    selectedRowEntry under (writeSelection hit hq) outside
+    selectedEntry under (writeSelection hit hq) (.inl outside)
   rw [selPlaces_entry] at hz
   exact ⟨e, he, hw, z, hz, covers⟩
 

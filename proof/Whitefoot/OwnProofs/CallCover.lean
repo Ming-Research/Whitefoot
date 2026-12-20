@@ -15,8 +15,8 @@ path selects in the caller's store (`call_selects`), and so in the machine
 the call step leaves (`entry_places_selected`). Where every place a frame's
 `writes` entries select lies under a place selected at the call, the frame's
 step writes outside its activation only under such a place
-(`writes_under_call`). The proof over the call's duration (#1147) has left
-to show that a self-tail transfer only narrows the places the entries select.
+(`writes_under_call`). `Aliasing.lean` follows these selections through
+the call's duration, including preparations and self transfers.
 -/
 
 namespace Kernel
@@ -109,7 +109,7 @@ theorem Held.isSome_of_sameRef {a b : Held} (h : a.sameRef b = true) : b.targets
   rw [← h.1.2]
   exact h.1.1
 
-private theorem bind_fold_other {act : ActId} {x : String} :
+theorem bind_fold_other {act : ActId} {x : String} :
     ∀ (args : List (String × Held)) (s : Store), x ∉ args.map Prod.fst →
       (args.foldl (fun s nv => s.setRoot (.binding act nv.1) (some nv.2)) s).root? (.binding act x) =
         s.root? (.binding act x)
@@ -409,7 +409,8 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
     (hres : R.result m₀ st₀ g₀ = .ok store₀ evs₀ (.call entry args dests resume))
     (hb : R.prog[fn']? = some b') (hn : b'.nodes[j']? = some node') (hlast : node'.evs.getLast? = some e)
     (hcallee : e.callee = some (callee, writes)) :
-    ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ (args.map Prod.fst).Nodup ∧
+    ∃ cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧ args.map Prod.fst = cb.boundNames ∧
+      (args.map Prod.fst).Nodup ∧
       ∀ r ∈ cb.row, r.cat = .writes → ∃ h w, (entryName r.path.param, h) ∈ args ∧ w ∈ writes ∧
         concretize R.tc (R.val m₀ g₀) store₀ g₀.act w = rowSels r.path.steps h.sel? := by
   obtain ⟨fn, j, hn0, hz⟩ := realizes_at hreal hrun
@@ -440,7 +441,7 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
       rw [hnames]
       have h := List.all_eq_true.mp hnamesF cb (List.mem_of_getElem? hcb)
       exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
-    refine ⟨cb, rfl, hentry, hnd, ?_⟩
+    refine ⟨cb, rfl, hentry, hnames, hnd, ?_⟩
     intro r hr hw
     have hon : rowsOnRefParams R.prog = true := by
       unfold programFormed at hform
@@ -515,7 +516,8 @@ theorem call_machine {c : C} {env : Env} {m₀ m₁ : Machine P} {s : StrandId} 
     (hstep : stepBy c env m₀ s = some m₁) :
     ∃ st₁ f₁, m₁.strand? s = some st₁ ∧ st₁.frames.head? = some f₁ ∧
       st₁.frames.length = st₀.frames.length + 1 ∧ f₁.point = entry ∧
-      m₁.store = bindArgs store₀ f₁.act args := by
+      m₁.store = bindArgs store₀ f₁.act args ∧
+      f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧ m₁.strands = Strands.setL m₀.strands st₁ := by
   obtain ⟨callers, m'', e, hfr, rfl, hac⟩ := call_applied hrun hres hstep
   have hs : m₀.strand? s = some st₀ := hrun.2.2.1
   have hstrands : (m₀.afterRow s store₀ evs₀).strands = m₀.strands := by
@@ -528,10 +530,14 @@ theorem call_machine {c : C} {env : Env} {m₀ m₁ : Machine P} {s : StrandId} 
     show Strands.strandAt m''.strands s = _
     rw [Strands.call_strands hac, hstrands]
     exact Strands.strandAt_setL_self hs rfl
-  refine ⟨_, _, h₁, rfl, ?_, rfl, ?_⟩
+  refine ⟨_, _, h₁, rfl, ?_, rfl, ?_, ?_, ?_⟩
   · simp [hfr]
   · show m''.store = _
     simp only [call_store hac, hstore]
+  · simp only [Machine.afterRow, Strands.noteClaims_counts, StepWalk.counts_emit]
+    rfl
+  · show m''.strands = _
+    rw [Strands.call_strands hac, hstrands]
 
 /-- The places each `writes` entry of the callee selects in the machine the
 call step leaves are the places one of the call's written paths selects in
@@ -548,12 +554,14 @@ theorem entry_places_selected {R : Realized C P Ty} {m₀ m₁ : Machine P} {s :
     (hcallee : e.callee = some (callee, writes)) (hstep : stepBy R.code R.env m₀ s = some m₁) :
     ∃ st₁ f₁ cb, m₁.strand? s = some st₁ ∧ st₁.frames.head? = some f₁ ∧
       st₁.frames.length = st₀.frames.length + 1 ∧ R.nodeOf f₁.point = some (callee, 0) ∧
-      R.prog[callee]? = some cb ∧
+      R.prog[callee]? = some cb ∧ args.map Prod.fst = cb.boundNames ∧
+      m₁.store = bindArgs store₀ f₁.act args ∧
+      f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧ m₁.strands = Strands.setL m₀.strands st₁ ∧
       ∀ r ∈ cb.row, r.cat = .writes → ∃ w ∈ writes, ∀ val : Valuation,
         selPlaces R.tc val m₁.store f₁.act r.path.place = selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act w := by
-  obtain ⟨cb, hcb, hentry, hnd, hsel⟩ := call_selects hreal hrun hnode hres hb hn hlast hcallee
-  obtain ⟨st₁, f₁, hs₁, hf₁, hlen, hpt, hstore⟩ := call_machine hrun hres hstep
-  refine ⟨st₁, f₁, cb, hs₁, hf₁, hlen, by rw [hpt]; exact hentry, hcb, ?_⟩
+  obtain ⟨cb, hcb, hentry, names, hnd, hsel⟩ := call_selects hreal hrun hnode hres hb hn hlast hcallee
+  obtain ⟨st₁, f₁, hs₁, hf₁, hlen, hpt, hstore, fresh, stacks⟩ := call_machine hrun hres hstep
+  refine ⟨st₁, f₁, cb, hs₁, hf₁, hlen, by rw [hpt]; exact hentry, hcb, names, hstore, fresh, stacks, ?_⟩
   intro r hr hw
   obtain ⟨h, w, hm, hw', hc⟩ := hsel r hr hw
   refine ⟨w, hw', fun val => ?_⟩
