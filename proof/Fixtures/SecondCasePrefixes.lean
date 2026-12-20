@@ -92,8 +92,9 @@ private theorem snapshot_at {ms : List M} (ex : Execution secondCaseLowered env 
   | 0, x, hx => by
     rw [(execution_steps ex).1] at hx
     cases hx
-    exact ⟨128, initial, walked, rfl, arrivalRecords_zero (execution_steps ex).1,
-      fun h => (Bool.and_eq_true_iff.mp h).2⟩
+    refine ⟨128, initial, walked, rfl, arrivalRecords_zero (execution_steps ex).1, ?_⟩
+    intro h
+    simpa only [initial, visit, Bool.true_and] using h
   | i + 1, y, hy => by
     obtain ⟨x, hx⟩ := prev_some hy
     obtain ⟨id, hs⟩ := (execution_steps ex).2 i x y hx hy
