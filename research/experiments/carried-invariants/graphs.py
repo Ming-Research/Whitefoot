@@ -1298,11 +1298,15 @@ def check_links(meta, records, terms, origins, instances, bindings, uses):
                 source = location(arg["source"])
                 check(at[0] == site[0] and at[1][:len(site[1])] == site[1],
                       f"{label} argument outside the call at {site}")
-                if at == source:
+                # A binding supplies its functions at the member declarations.
+                # Decide which source is required before comparing locations.
+                if "group" not in arg or not function(arg["target"]):
+                    check(arg["source"] == arg["at"], f"{label} wrong argument source at {site}")
                     continue
-                member = members.get((arg.get("group"), source))
-                if not check(member and member["target"] == arg["target"] and member["name"] == arg["name"]
-                             and member["function"] == arg.get("function") and member["member"] == arg["source"],
+                member = members.get((arg["group"], source))
+                if not check(at != source and member and member["target"] == arg["target"]
+                             and member["name"] == arg.get("name") and member["function"] == arg.get("function")
+                             and member["member"] == arg["source"],
                              f"{label} missing or different binding member at {site}"):
                     continue
                 counts[phase, "expanded members"] += 1
@@ -1999,6 +2003,7 @@ def validate_lifts(p, label, role, depth, count):
         check(isinstance(site, list) and len(site) == 2 and all(map(natural, site)), f"{label}: invalid point")
     check(len(set(map(tuple, points))) == len(points), f"{label}: repeated call point")
     if direct:
+        check(len(set(map(tuple, records))) == len(records), f"{label}: repeated active proof point")
         check(all(r[0] == p[0] and r[1] < p[1] for r, p in zip(records, points)),
               f"{label}: active proof must precede the call")
     expected = []
