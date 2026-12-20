@@ -139,7 +139,7 @@ private theorem record_held {held : Held} {ts : List Place} {sel : Sel}
   all_goals subst sel
   all_goals rfl
 
-private theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row P}
+theorem recorded_write {P : Type} {reach : StrandReach} {row next : Row P}
     {s u : Store} {a : Access} {added : List RowEvent} {root : Root} {sel : Sel}
     (step : RowAdvance reach row s a added next u)
     {ts : List Place} {base : Option Place} (record : .refBind root ts base ∈ added)
@@ -181,7 +181,7 @@ private theorem root_interval {C P : Type} [Code C P] (d : RowContext C P Ty)
     simpa only [before, Option.map_some] using ih (by omega) (fun y lo hi => kept y lo (by omega))
 
 omit [DecidableEq Ty] in
-private theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
+theorem resolution_reads (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
     {access : SAccess Ty} (h : access ∈ resolveAccesses c a p) : access.kind = .read := by
   have symbol (i : Sym) : ∀ x ∈ symRead (Ty := Ty) c.body i, (x : SAccess Ty).kind = .read := by
     intro x hx

@@ -119,7 +119,7 @@ private theorem binding_of_write {a : Access} {p : Place} {v : Held}
 
 /-- A write's binding record belongs to that access, which writes the
 whole root in the record. -/
-private theorem RowAdvance.binding_write {P : Type} {r : StrandReach} {row next : Row P}
+theorem RowAdvance.binding_write {P : Type} {r : StrandReach} {row next : Row P}
     {s t : Store} {a : Access} {added : List RowEvent}
     (step : RowAdvance r row s a added next t) {root : Root} {ts : List Place} {base : Option Place}
     (h : RowEvent.refBind root ts base ∈ added) :
@@ -1363,14 +1363,14 @@ variable {P : Type}
 
 /-- A continuation starts at an instruction boundary. Its contribution
 to the records is empty, or starts with the new instruction's access. -/
-private theorem remaining_records (reach : StrandReach) (row : Row P)
+theorem remaining_records (reach : StrandReach) (row : Row P)
     {s final : Store} {prior events : List RowEvent} {ctl : Control P}
     (h : execRow reach row s prior = .ok final events ctl) :
-    events = prior ∨ ∃ a value tail, events = prior ++ .access a value :: tail := by
+    (events = prior ∧ final = s) ∨ ∃ a value tail, events = prior ++ .access a value :: tail := by
   cases row with
   | finish ctl' =>
     simp only [execRow, RowResult.ok.injEq] at h
-    exact .inl h.2.1.symm
+    exact .inl ⟨h.2.1.symm, h.1.symm⟩
   | outside => simp [execRow] at h
   | read p k =>
     simp only [execRow] at h
@@ -1454,7 +1454,7 @@ private theorem RowRun.cut_occurrences (d : RowRun C P Ty) {s : Store} {prior : 
   have keep : (bindingOccurrences d.otherBinding 0 prior).filter (fun p => p.1 < n) =
       bindingOccurrences d.otherBinding 0 prior :=
     List.filter_eq_self.mpr (fun p h => decide_eq_true (path.occurrences_lt d.otherBinding p h))
-  rcases remaining_records _ _ rest with none | ⟨a, value, tail, more⟩
+  rcases remaining_records _ _ rest with ⟨none, _⟩ | ⟨a, value, tail, more⟩
   · simpa [none] using keep
   · have out : (bindingOccurrences d.otherBinding n (.access a value :: tail)).filter
         (fun p => p.1 < n) = [] := by
