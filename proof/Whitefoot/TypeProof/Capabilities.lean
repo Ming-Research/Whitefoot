@@ -82,7 +82,8 @@ private theorem eval_named (id : DeclId) (ts : List Ty) (cs : List CArg) (G : Na
       Good ((ts.map (sumTy P inv S)).getD j {}) G ↔
         Args ts (fun t => Good (sumTy P inv S t) G) j := by
     cases h : ts[j]? <;> simp [Args, List.getD_eq_getElem?_getD, h, Good]
-  simp only [arg, Good, List.not_mem_nil, false_implies, implies_true, and_true]
+  simp only [arg]
+  simp only [Good, List.not_mem_nil, false_implies, implies_true, and_true]
 
 private theorem eval_congr {n c : Nat} {G H : Nat → Prop} {t : Ty}
     (scope : Scoped n c t) (agree : ∀ j, j < n → (G j ↔ H j)) :
@@ -128,8 +129,8 @@ private theorem eval_params (col : Column P) (same : Uniform S)
     Eval P inv S G (t.subst (params n) cs) ↔ Eval P inv S G t := by
   have get (j : Nat) : (params n).getD j (.param j) = .param j := by
     by_cases h : j < n
-    · simp [params, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem, h]
-    · simp [params, List.getD_eq_getElem?_getD, List.getElem?_eq_none, Nat.le_of_not_gt h]
+    · simp [params, List.getD_eq_getElem?_getD, h]
+    · simp [params, List.getD_eq_getElem?_getD, Nat.le_of_not_gt h]
   rw [eval_subst col same]
   simp only [get, eval_param]
 
@@ -161,6 +162,7 @@ private theorem mem_keys (id : DeclId) (cs : List CArg) :
     (id, capOf cs) ∈ keys inv ↔
       ∃ d, (id, d) ∈ inv.decls ∧ (cs.length = 0 ∨ cs.length = d.cparams) := by
   simp [keys, mem_caps]
+  exact ⟨fun ⟨_, d, m, l, rfl⟩ => ⟨d, m, l⟩, fun ⟨d, m, l⟩ => ⟨id, d, m, l, rfl⟩⟩
 
 private theorem rep_length (cs : List CArg) : (capArgs (capOf cs)).length = cs.length := by
   cases cs <;> simp [capOf, capArgs]
@@ -184,8 +186,7 @@ private theorem mapped_get (ks : List (DeclId × Cap)) (f : DeclId × Cap → Su
     by_cases h : i = k
     · subst i
       simp [Table.get]
-    · simp only [Table.get] at *
-      simp [List.find?, h, Ne.symm h, ih]
+    · simpa [Table.get, h, Ne.symm h] using ih
 
 private theorem key_of_arity {id : DeclId} {ts : List Ty} {cs : List CArg}
     (ar : Arity inv id ts cs) : (id, capOf cs) ∈ keys inv := by
@@ -215,20 +216,23 @@ private theorem head_steps (program : ProgramInventory inv) (ts : List Ty) (cs d
     have param : Applied inv (.param 0) ∧ Scoped (x :: xs).length nc (.param 0) := by
       simp [Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, Scoped, Ty.paramsIn]
     cases entry with
-    | false => exact ⟨[.param 0], by simpa using param, rfl, by simp [params, List.range_succ_eq_map]⟩
+    | false => exact ⟨[.param 0], by simpa using param, rfl,
+        by simp [params, List.range_succ_eq_map, Ty.subst, List.getD_eq_getElem?_getD]⟩
     | true =>
       have ar : Arity inv (.prelude "Option") [.param 0] [] := by
         obtain ⟨own, eq⟩ := program
-        unfold Arity Inventory.find?
+        let d : Decl :=
+          { kind := .enum, tparams := [.none],
+            variants := [{ name := "None" }, { name := "Some", fields := [{ name := "value", ty := .param 0 }] }] }
+        refine ⟨d, ?_, rfl, .inl rfl⟩
+        unfold Inventory.find?
         rw [eq]
-        exact ⟨{ kind := .enum, tparams := [.none],
-          variants := [{ name := "None" }, { name := "Some", fields := [{ name := "value", ty := .param 0 }] }] },
-          rfl, rfl, .inl rfl⟩
+        rfl
       have ok : Applied inv (Ty.param 0).option ∧ Scoped (x :: xs).length nc (Ty.param 0).option :=
         ⟨applied_named.mpr ⟨ar, by simpa using param.1⟩,
           scoped_named.mpr ⟨by simpa using param.2, by simp⟩⟩
       exact ⟨[(Ty.param 0).option], by simpa using ok, rfl, by simp [params, List.range_succ_eq_map,
-        Ty.option, Ty.prelude, Ty.subst, Ty.substList]⟩
+        Ty.option, Ty.prelude, Ty.subst, Ty.substList, List.getD_eq_getElem?_getD]⟩
 
 private theorem first_steps (program : ProgramInventory inv) (ts : List Ty) (cs ds : List CArg)
     (nc : Nat) :
@@ -292,14 +296,17 @@ private theorem same_hit (col : Column P) (inv : Inventory) (id : DeclId) (ts us
   rcases col with rfl | rfl | rfl | rfl <;>
     simp only [copyFollow, dropFollow, eqFollow, constFollow, copyLocal, dropLocal, eqLocal,
       excludesConst, row, Inventory.modifierOf, Inventory.declOf]
+  · cases (rowOf inv (.named id us ds)).copy <;> rfl
+  · cases (rowOf inv (.named id us ds)).drop <;> rfl
+  · cases (rowOf inv (.named id us ds)).eq <;> rfl
 
 private theorem round_at {id : DeclId} {cs : List CArg} (mem : (id, capOf cs) ∈ keys inv)
     {d : Decl} (hd : inv.find? id = some d) (G : Nat → Prop) :
-    let t := Ty.named id (params d.tparams.length) (capArgs (capOf cs))
     Good ((round P inv S).get (id, capOf cs)) G ↔
-      P.hitAt inv t = false ∧ ∀ u ∈ P.steps inv t, Eval P inv S G u := by
+      P.hitAt inv (.named id (params d.tparams.length) (capArgs (capOf cs))) = false ∧
+      ∀ u ∈ P.steps inv (.named id (params d.tparams.length) (capArgs (capOf cs))), Eval P inv S G u := by
   unfold round
-  rw [mapped_get, if_pos mem, good_fold]
+  rw [mapped_get, ite_eq_left mem, good_fold]
   simp [keyTy, hd, params, Eval, Good]
 
 private theorem all_map {α β : Type} (f : α → β) (xs : List α) (A : β → Prop) :
@@ -327,7 +334,7 @@ private theorem uniform_round (col : Column P) (decls : Declarations inv) (same 
     simp only [n, all_map, eval_params col same]
   · have k := mt iff.mpr h
     unfold round
-    rw [mapped_get, mapped_get, if_neg h, if_neg k]
+    rw [mapped_get, mapped_get, ite_eq_right h, ite_eq_right k]
 
 /-- From a key at its representative arguments, recover the templates
 that each actual step instantiates. -/
@@ -461,8 +468,9 @@ private theorem decision (fp : SummaryFixedPoint) (col : Column P) (decls : Decl
   intro ctx t app
   obtain ⟨same, res⟩ := computed col decls ctx
   have interp : (!reaches P inv ctx t) = true ↔ Eval P inv (summaries P inv) (grants P ctx) t := by
-    simp [reaches, Eval, Good, grants, Bool.or_eq_false_iff]
+    simp [reaches, Eval, Good, grants]
   rw [interp]
+  clear interp
   constructor
   · intro pass u path
     induction path with
@@ -492,24 +500,33 @@ theorem copyDecides_of (fp : SummaryFixedPoint) : CopyDecides := by
   obtain ⟨fixed, decide⟩ := decision fp (P := copyFollow) (by simp [Column]) decls
   refine ⟨fixed, fun ctx _ t app => (decide ctx t app.1).trans ?_⟩
   have local_ok (u : Ty) : Local copyFollow inv ctx u ↔ copyLocal inv ctx u = true := by
-    cases u <;> simp [Local, copyFollow, copyLocal, rowOf, Rows.param]
-  simp only [Safe, local_ok, HasCopy, OwnedPart, copyFollow]
+    cases u with
+    | param j => simp [Local, copyFollow, copyLocal, rowOf, Rows.param]
+    | _ => simp [Local, copyFollow, copyLocal] <;> split <;> rfl
+  simp only [Safe, local_ok]
+  rfl
 
 theorem dropDecides_of (fp : SummaryFixedPoint) : DropDecides := by
   intro inv decls
   obtain ⟨fixed, decide⟩ := decision fp (P := dropFollow) (by simp [Column]) decls
   refine ⟨fixed, fun ctx _ t app => (decide ctx t app.1).trans ?_⟩
   have local_ok (u : Ty) : Local dropFollow inv ctx u ↔ dropLocal inv ctx u = true := by
-    cases u <;> simp [Local, dropFollow, dropLocal, rowOf, Rows.param]
-  simp only [Safe, local_ok, HasDrop, dropFollow]
+    cases u with
+    | param j => simp [Local, dropFollow, dropLocal, rowOf, Rows.param]
+    | _ => simp [Local, dropFollow, dropLocal] <;> split <;> rfl
+  simp only [Safe, local_ok]
+  rfl
 
 theorem eqTypeDecides_of (fp : SummaryFixedPoint) : EqTypeDecides := by
   intro inv decls
   obtain ⟨fixed, decide⟩ := decision fp (P := eqFollow) (by simp [Column]) decls
   refine ⟨fixed, fun ctx _ t app => (decide ctx t app.1).trans ?_⟩
   have local_ok (u : Ty) : Local eqFollow inv ctx u ↔ eqLocal inv ctx u = true := by
-    cases u <;> simp [Local, eqFollow, eqLocal, rowOf, Rows.param]
-  simp only [Safe, local_ok, IsEqType, OwnedPart, eqFollow]
+    cases u with
+    | param j => simp [Local, eqFollow, eqLocal, rowOf, Rows.param]
+    | _ => simp [Local, eqFollow, eqLocal] <;> split <;> rfl
+  simp only [Safe, local_ok]
+  rfl
 
 theorem constAdmittedDecides_of (fp : SummaryFixedPoint) : ConstAdmittedDecides := by
   intro inv decls
@@ -518,7 +535,8 @@ theorem constAdmittedDecides_of (fp : SummaryFixedPoint) : ConstAdmittedDecides 
   have local_ok (u : Ty) :
       Local constFollow inv [] u ↔ (rowOf inv u).placement.admits .constItem = true := by
     cases u <;> simp [Local, constFollow, excludesConst, rowOf, Rows.param, PlacementCell.admits]
-  simp only [Safe, local_ok, ConstAdmitted, OwnedPart, constFollow]
+  simp only [Safe, local_ok]
+  rfl
 
 theorem boundGrantsCapability_of (fp : SummaryFixedPoint) : BoundGrantsCapability := by
   intro inv ctx nc t decls app
@@ -593,13 +611,7 @@ theorem instantiationPreservesWellFormed : InstantiationPreservesWellFormed := b
   simp only [hd] at own
   split at own
   · contradiction
-  · by_contra fail
-    have mem := in_zip hb ha
-    have bad : condRej "FN-2" 2 site [d.text, reprStr b, a.text] ∈
-        ((decl.tparams.zip ts).filterMap fun (p, y) =>
-          if p.admits inv ctx y then none else some (condRej "FN-2" 2 site [d.text, reprStr p, y.text])) :=
-      List.mem_filterMap.mpr ⟨(b, a), mem, by simp [fail]⟩
-    rw [own] at bad
-    cases bad
+  · have check := List.filterMap_eq_nil_iff.mp own (b, a) (in_zip hb ha)
+    simpa using check
 
 end Kernel
