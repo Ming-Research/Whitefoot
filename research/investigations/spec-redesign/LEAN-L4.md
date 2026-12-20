@@ -8032,8 +8032,9 @@ its selection despite their disjoint machine paths. Prove its preservation
 or coverage of its base, including for the length write paired with the
 last-slot consumption in `evAccesses` for `pop`. Neither disjointness of
 the leaves nor `CapturesKept` proves this. Recover a successful selection
-from `effectCover` or the shared proof in `OwnProofs/Cover.lean`. Its
-`belowEntry` goes from that selection to a held target. The converse for
+from `effectCover` or the shared proof in `OwnProofs/Cover.lean`.
+`selPlaces_entry` in `OwnProofs/Overlap.lean` and `heldRowPlaces_target`
+in `OwnProofs/Interface.lean` go from that selection to a held target. The converse for
 arbitrary paths would apply a field step to a range, which `selStep`
 does not do.
 
