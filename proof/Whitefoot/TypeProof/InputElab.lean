@@ -76,7 +76,7 @@ theorem filtered_known {xs : List TArg} (h : ArgsKnown key xs) :
   cases a with
   | ty u =>
     cases e
-    exact h u ha
+    exact h _ ha
   | c _ => cases e
 
 theorem head_known {l : List Ty} (h : ∀ t ∈ l, Known key t) : Known key (l.headD .unit) := by
@@ -103,7 +103,7 @@ theorem group_of {inArgs : Bool} {g : Option GroupTarget} {y : GroupTarget}
     (h : (if inArgs then g else none) = some y) : g = some y := by
   cases inArgs <;> simp_all
 
-theorem taken_mem {fuel n : Nat} {ts ws rest : TyW}
+theorem taken_mem {fuel n : Nat} {ts rest : TyW} {ws : List TyW}
     (h : takeItems fuel n ts = some (ws, rest)) {tok : WTok} (ht : tok ∈ rest) : tok ∈ ts := by
   rw [← Selection.partition_items h]
   exact List.mem_append_right _ ht
@@ -148,8 +148,8 @@ theorem items_known (prel : ∀ n, key (.prelude n)) {sc : NameScope} {pt : Poin
             rw [ec] at ok
             simp only [pure_bind] at ok
             obtain ⟨⟨as, r⟩, mid, got, done⟩ := split_run ok
-            cases done
             obtain ⟨ka, cr, hmid⟩ := ih inArgs n ts tail memo hm as r mid got
+            cases done
             exact ⟨ka.cons_c, cr, hmid⟩
         | prim kw =>
           dsimp only at ok
@@ -158,8 +158,8 @@ theorem items_known (prel : ∀ n, key (.prelude n)) {sc : NameScope} {pt : Poin
           | some t =>
             rw [e] at ok
             obtain ⟨⟨as, r⟩, mid, got, done⟩ := split_run ok
-            cases done
             obtain ⟨ka, cr, hmid⟩ := ih inArgs n ts tail memo hm as r mid got
+            cases done
             exact ⟨ka.cons_ty (prim_known e), cr, hmid⟩
         | run =>
           dsimp only at ok
@@ -189,9 +189,9 @@ theorem items_known (prel : ∀ n, key (.prelude n)) {sc : NameScope} {pt : Poin
             · cases ok
             · obtain ⟨own, mid, child, ok⟩ := split_run ok
               obtain ⟨⟨as, r⟩, last, got, done⟩ := split_run ok
-              cases done
               obtain ⟨ko, hmid⟩ := bind q k here u b (group_of target) memo hm own mid child
               obtain ⟨ka, cr, hlast⟩ := ih inArgs n ts tail mid hmid as r last got
+              cases done
               exact ⟨ko.append ka, cr, hlast⟩
           · rename_i u d target
             split at ok
@@ -200,13 +200,12 @@ theorem items_known (prel : ∀ n, key (.prelude n)) {sc : NameScope} {pt : Poin
               · cases ok
               · rename_i gi g introEq
                 obtain ⟨⟨as, t⟩, mid, got, done⟩ := split_run ok
-                cases done
                 obtain ⟨ka, ct, hmid⟩ :=
                   ih inArgs n r (fun x hx => tail x (taken_mem take hx)) memo hm as t mid got
+                cases done
                 refine ⟨ArgsKnown.append ?_ ka, ct, hmid⟩
                 intro t' ht'
                 obtain ⟨bdr, _, e⟩ := List.mem_map.mp ht'
-                dsimp only at e
                 split at e
                 · cases e
                   exact known_param
@@ -218,9 +217,9 @@ theorem items_known (prel : ∀ n, key (.prelude n)) {sc : NameScope} {pt : Poin
               obtain ⟨⟨as, r⟩, mid, sub, ok⟩ := split_run ok
               dsimp only at ok
               obtain ⟨⟨moreArgs, t⟩, last, got, done⟩ := split_run ok
-              cases done
               obtain ⟨ka, cr, hmid⟩ := ih true k ts tail memo hm as r mid sub
               obtain ⟨km, ct, hlast⟩ := ih inArgs n r cr mid hmid moreArgs t last got
+              cases done
               refine ⟨ArgsKnown.cons_ty (named_known prel ka ?_) km, ct, hlast⟩
               intro r' d' c' e
               subst e
