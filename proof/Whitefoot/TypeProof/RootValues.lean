@@ -798,7 +798,7 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
       exact RootRows.template builders tys consts le valid
     · have read : elabTy dst none default ([.prim "unit"] : TyW) = .ok .unit := by
         simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems,
-          show primTy "unit" = some .unit by decide]
+          show primTy "unit" = some .unit by rfl]
         all_goals rfl
       rw [unit, read] at ok
       cases ok
