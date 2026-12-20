@@ -273,6 +273,109 @@ private def arrayConstant : Program :=
 
 end Boundaries
 
+/-! ## Lookups of retained declarations (#1556)
+
+Each control looks a path up from a retained record in the restricted
+program and in the source program, and again in the restricted program
+without the interface record that the lookup reads. -/
+
+private def lookupKey : Except Kernel.Miss Kernel.Found → String
+  | .ok f => s!"found {f.key}"
+  | .error .qualified => "qualified"
+  | .error _ => "miss"
+
+private def probeDecl (f : FileId) : DeclView := { kind := .func, name := "probe", site := ⟨f, 0, 0⟩ }
+
+/-- A lookup from record `f` of module `n` in program `q`. -/
+private def lookAt (q : Program) (n : ModId) (f : FileId) (u : Kernel.NameUse) : String :=
+  lookupKey (Kernel.lookup (Kernel.NameScope.of fixtureParams l3Fixture q n f (probeDecl f)) u)
+
+private def calleeUse (q : Path) : Kernel.NameUse :=
+  { path := q, domain := .lexical, admits := [.function, .fnParam], role := "callee", point := none,
+    site := default }
+
+private def typeNameAt (q : Path) : Kernel.NameUse :=
+  { path := q, domain := .nominal, admits := [.genericType, .nominalType, .interface, .binding],
+    role := "type name", point := none, site := default }
+
+/-- A program without the records of one file. -/
+private def without (q : Program) (f : FileId) : Program :=
+  { q with records := q.records.filter (·.1 != f) }
+
+-- A direct dependency: the caller's record names `pkg::data::later`.
+#guard
+  let u := calleeUse (pkgP ["data", "later"])
+  let k := lookAt (input pendingChecks rootMod) rootMod rootMain u
+  k.startsWith "found" && k == lookAt pendingChecks rootMod rootMain u
+#guard
+  let u := calleeUse (pkgP ["data", "later"])
+  lookAt (without (input pendingChecks rootMod) dataIface) rootMod rootMain u !=
+    lookAt (input pendingChecks rootMod) rootMod rootMain u
+
+-- A transitive dependency: data's interface names `pkg::leaf::Leaf`, which
+-- the caller may not name.
+#guard
+  let u := typeNameAt (pkgP ["leaf", "Leaf"])
+  let k := lookAt (input throughData rootMod) dataMod dataIface u
+  k.startsWith "found" && k == lookAt throughData dataMod dataIface u
+#guard
+  let u := typeNameAt (pkgP ["leaf", "Leaf"])
+  lookAt (without (input throughData rootMod) leaf.interfaceFile) dataMod dataIface u !=
+    lookAt (input throughData rootMod) dataMod dataIface u
+
+-- A missing interface record: the miss is a miss in both programs.
+private def pendingMissing : Program := without pendingChecks dataIface
+
+#guard
+  let u := calleeUse (pkgP ["data", "later"])
+  let k := lookAt (input pendingMissing rootMod) rootMod rootMain u
+  !k.startsWith "found" && k == lookAt pendingMissing rootMod rootMain u
+#guard
+  let u := calleeUse (pkgP ["data", "later"])
+  lookAt (input pendingMissing rootMod) rootMod rootMain u !=
+    lookAt (input pendingChecks rootMod) rootMod rootMain u
+
+-- An alias: the bundle's record names `std::x::f` by an item alias `g`.
+private def itemAlias : Program :=
+  bundle [.aliasItem { name := "g", upper := false, path := BundleSelection.target, site := BundleSelection.site }]
+
+#guard
+  let k := lookAt (input itemAlias rootMod) rootMod stdBundleFile (calleeUse (here "g"))
+  k.startsWith "found" && k == lookAt itemAlias rootMod stdBundleFile (calleeUse (here "g"))
+#guard
+  lookAt (without (input itemAlias rootMod) x.interfaceFile) rootMod stdBundleFile (calleeUse (here "g")) !=
+    lookAt (input itemAlias rootMod) rootMod stdBundleFile (calleeUse (here "g"))
+
+-- A bound package: the caller names `other::x::f` through its graph's binding.
+#guard
+  let k := lookAt (input boundWithEntries rootMod) rootMod stdBundleFile (calleeUse otherPath)
+  k.startsWith "found" && k == lookAt boundWithEntries rootMod stdBundleFile (calleeUse otherPath)
+#guard
+  lookAt (without (input boundWithEntries rootMod) hostModule.interfaceFile) rootMod stdBundleFile
+      (calleeUse otherPath) !=
+    lookAt (input boundWithEntries rootMod) rootMod stdBundleFile (calleeUse otherPath)
+
+-- A function with an interface header and a body is found at its header,
+-- whose record the restricted program holds without the body's.
+private def signScope (q : Program) : Option (ModId × FileId × Bool) :=
+  (Kernel.L3.inventoryScope fixtureParams l3Fixture q dataMod "sign_of" (· == .func)).map
+    fun s => (s.m, s.f, s.d.body)
+
+#guard
+  signScope (input pendingChecks rootMod) == some (dataMod, dataIface, false) &&
+    signScope (input pendingChecks rootMod) == signScope pendingChecks
+#guard signScope (without (input pendingChecks rootMod) dataIface) != signScope (input pendingChecks rootMod)
+
+-- A bundle that selects no library module requests no interface. A
+-- qualified use whose role admits no module domain is a qualified miss in
+-- both programs, although the source program's library declares the path.
+#guard
+  let p := bundle []
+  let u : Kernel.NameUse := { calleeUse BundleSelection.target with admits := [.nominalType] }
+  requests p rootMod == [] && lookAt (input p rootMod) rootMod stdBundleFile u == "qualified" &&
+    lookAt p rootMod stdBundleFile u == "qualified" &&
+    (lookAt p rootMod stdBundleFile (calleeUse BundleSelection.target)).startsWith "found"
+
 end InputChecks
 
 /-- An entry's composition, when the program's bound unit forms. -/

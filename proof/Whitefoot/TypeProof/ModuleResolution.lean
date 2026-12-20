@@ -16,7 +16,7 @@ variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m n : ModId} {f : 
 
 /-! ## Qualified paths -/
 
-private theorem path_eq {u : Modules.UseKind} {dom : Domain}
+theorem path_eq {u : Modules.UseKind} {dom : Domain}
     (h : (u == .path dom q) = true) : u = .path dom q := by
   cases u with
   | path md a =>

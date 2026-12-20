@@ -2349,9 +2349,8 @@ types. Its records need not form a new bound unit.
 Three conclusions have different domains.
 
 - For arbitrary records, `ModuleInput.readsOnly_of` needs just
-  `ModuleInputDetermined` (#1556). The latter must recover the ordered
-  first hits and show that every request is covered by the comparison
-  view. No success condition on a graph, supplier or program is available.
+  `ModuleInputDetermined`, which #1556 proves, so `moduleInputReadsOnly`
+  holds with no success condition on a graph, supplier or program.
 - For two formed graphs, `moduleInputEntries` gives exact equality of
   the three typed judgments. Erasing after a first lookup agrees with
   looking up the erased record. Clearing entries twice removes the
@@ -2365,7 +2364,7 @@ Three conclusions have different domains.
 
 | Work | Statement | Inputs and use |
 | --- | --- | --- |
-| #1556 | `ModuleLookupSources` | Uses the selected source modules and their checked aliases and paths. Gives ordered declarations, interface-first lookup, misses, scope and inventory correspondence. |
+| #1556 | `ModuleLookupSources` | Proved by `moduleLookupSources` (below). Gives ordered declarations, interface-first lookup, misses, scope and inventory correspondence. |
 | #1557 | `ModuleExpansionSources` | Uses lookups and local FN-3 checks. Gives integer constants, field elaboration, binding and member expansion, memo and cycle reports before building the inventory. |
 | #1558 | `ModuleTableSources` | Uses lookup and expansion. Gives `InventoryAgreement`, ordinary and placement table lookups and ordered layout reports with #1064's decision. |
 | #1557 | `ModuleEnvironmentSources` | Uses lookup, expansion and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields. Compare the environments at the depths used by the readers. |
@@ -2382,6 +2381,47 @@ cycle with and without selection. The four failing guards from
 [#1063's proof run](https://github.com/Ming-Research/Whitefoot/actions/runs/50569158728/job/156036806206)
 remain with #1063. In particular the short cycle here does not establish
 completeness for the long field path.
+
+#### The module input view and its lookups (#1556)
+
+`TypeProof/ModuleInputView.lean` proves `ModuleInputDetermined` with no
+premise. The own view of `withEntries p []` is the comparison view with
+the own graph's entries cleared and its records erased, the closure
+scope reads only graph data and row counts, and every request lies in
+the closure scope, whose interface hits the comparison view holds.
+
+`TypeProof/ModuleLookups.lean` proves `ModuleLookupSources`. It uses
+only `SourceFormat` and the formation of the source program's unit that
+`m ∈ p.unitModules` implies; the chapter 5 checks in `LocalChecks` are
+not needed. The route has four parts.
+
+- The restricted program stores only first hits of the source program,
+  so each own record and each request's interface reads as the source
+  stores it, and an unlisted record reads as empty.
+- `TypeProof/ReadCongruence.lean` states once what name resolution
+  reads: graph data, the record, the records its module sees, and the
+  interface declarations of each other module an alias or a qualified
+  prefix names and may name. `EntryChange` instantiates it with every
+  record agreeing.
+- A module program requests every other module of the closure scope.
+  The walk stays in any list closed under dependencies, and its fuel
+  suffices because the closed list of the unit's registered modules is
+  no longer than the graphs' rows, so the closure scope holds the
+  dependencies of each of its modules. A dependency back on the module
+  itself reads its own interface, which `SourceFormat.interfaces` makes
+  agree.
+- A bundle requests the library modules its records select. An alias or
+  a written path of its records names a seed, and the dependencies of a
+  selected module are selected. A qualified use whose role admits no
+  class of a module domain is a qualified miss in every program, so its
+  coverage, which is vacuous, needs no written path.
+
+The fixtures compare lookups in the restricted and source programs for a
+direct and a transitive dependency, a missing interface, an alias, a
+bound package and an interface-first function, each against a
+restricted program without the interface it reads, and a bundle that
+selects no library module. #1063 still needs the statements from #1557
+to #1561 in the table above.
 
 ### Binding scopes and initializer resolution (#1328)
 
