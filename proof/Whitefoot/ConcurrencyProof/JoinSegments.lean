@@ -116,7 +116,7 @@ theorem notCopy {a a' : ActId} {name : String} (plain : name.startsWith copyPref
 /-- A copy exists while its activation does. -/
 theorem copyExists {t : Store} {a : ActId} (h : a ∈ t.acts) (i : Nat) :
     t.placeExists (copyPlace a i) = true := by
-  simp [Store.placeExists, Store.rootExists, copyPlace, Place.binding, List.contains_iff_mem, h]
+  simp [Store.placeExists, Store.rootExists, copyPlace, Place.binding, h]
 
 /-! ## Legal starts -/
 
@@ -200,6 +200,11 @@ theorem dropAt {α : Type} {l : List α} {k : Nat} {x : α} (h : l[k]? = some x)
   obtain ⟨lt, e⟩ := List.getElem?_eq_some_iff.mp h
   rw [List.drop_eq_getElem_cons lt, e]
 
+theorem atLength {α : Type} (l : List α) (x : α) (r : List α) : (l ++ x :: r)[l.length]? = some x := by
+  induction l with
+  | nil => simp
+  | cons a l ih => simpa using ih
+
 theorem if_prefix {α : Type} {z o : StrandId} {x y : α} (h : z <+: o) :
     (if z.isPrefixOf o then x else y) = x :=
   if_pos (List.isPrefixOf_iff_prefix.mpr h)
@@ -233,7 +238,12 @@ end
 
 theorem objectReleaseAt_congr {u v : Machine P} (trace : v.trace = u.trace)
     (objects : v.objects = u.objects) (i : Nat) : v.objectReleaseAt i = u.objectReleaseAt i := by
-  simp only [Machine.objectReleaseAt, Machine.cleanupObject?, Machine.obj?, trace, objects]
+  cases u
+  cases v
+  dsimp only at trace objects
+  subst trace
+  subst objects
+  rfl
 
 theorem memberControl_of {m n : Machine P} {t s : Strand P} (frames : t.frames = s.frames)
     (completed : t.completed = false) (sCompleted : s.completed = false) (reach : t.reach = s.reach)
@@ -263,7 +273,7 @@ theorem firstKept {b : MemberSite P} {T : Place → Owned → Prop} {z : StrandI
     (contributions : b.Contributions c env T) (born : (z, key) ∈ b.start.members)
     (fresh : (z, key) ∉ b.before.members) (inv : FrameStep.Inv b.start)
     (inStart : (z, 0) ∈ b.start.store.acts)
-    (samples : ∀ j cl, b.cells[j]? = some cl →
+    (samples : ∀ (j : Nat) (cl : Cell), b.cells[j]? = some cl →
       Legal (T cl.cell) cl.family (some (.owned (sample cl.family))))
     (alone : StepsAlone c env.solo z (fun _ => True) b.start u)
     (hu : u.strand? z = some tc) (finished : tc.completed = true) (hi : b.cells[i]? = some cl) :
@@ -335,7 +345,7 @@ theorem memberJoinSegments : MemberJoinSegments := by
       (FrameStep.inv_reaches reached (FrameStep.inv_start c))
   have reach : ∀ p, st.reached p = b.starter.reached p := fun p => by
     simp only [Strand.reached, ctx.available.reach]
-  have samples : ∀ j cl, b.cells[j]? = some cl →
+  have samples : ∀ (j : Nat) (cl : Cell), b.cells[j]? = some cl →
       Legal (T cl.cell) cl.family (some (.owned (sample cl.family))) := by
     intro j cl hj
     have mem := List.mem_of_getElem? hj
@@ -368,7 +378,7 @@ theorem memberJoinSegments : MemberJoinSegments := by
       rw [same.2 _ (ov_covers_refl _)]
       exact (markTargets siteTargets mem hf).2 }
   -- One more child.
-  have extend : ∀ done z rest q,
+  have extend : ∀ (done : List StrandId) (z : StrandId) (rest : List StrandId) (q : Machine P),
       ReplayCut c env T m st b ids after t₀ frames resume done (z :: rest) q →
       ∃ out, ReplayCut c env T m st b ids after t₀ frames resume (done ++ [z]) rest out := by
     intro done z rest q cut
@@ -392,8 +402,8 @@ theorem memberJoinSegments : MemberJoinSegments := by
     obtain ⟨⟨actIn, argsIn, ordAccess⟩, objectIn⟩ := inputs done z rest q cut.chain child key u pos
     -- Its entry and its frame on the starter's stack.
     have hk : ids[done.length]? = some z := by
-      rw [cut.parts, List.getElem?_append_right (Nat.le_refl _)]
-      simp
+      rw [cut.parts]
+      exact atLength done z rest
     have klt : done.length < b.entries.length := by
       rw [← ctx.launched.size]
       exact (List.getElem?_eq_some_iff.mp hk).1
@@ -405,7 +415,7 @@ theorem memberJoinSegments : MemberJoinSegments := by
     -- The varied start: each copy holds what its target holds at the cut.
     obtain ⟨varied, hvaried⟩ :
         ∃ s : Store, s = copyStore b.start.store z (entryInit b q) b.cells.length := ⟨_, rfl⟩
-    have variedCopy : ∀ i cl, b.cells[i]? = some cl →
+    have variedCopy : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
         varied.get? (copyPlace (z, 0) i) = q.store.get? (b.starter.reached cl.cell) := by
       intro i cl hi
       rw [hvaried, copyStore_get_copy (List.getElem?_eq_some_iff.mp hi).1]
@@ -425,7 +435,7 @@ theorem memberJoinSegments : MemberJoinSegments := by
       run _ _ actual variedLegal u pos.alone
     have contribution : JoinContribution b T z b.start.store varied u v :=
       ⟨strand', trace', origins', objects', acts', other', fun i cl hi => leaves tc hu tcDone i cl hi⟩
-    have leavesAt : ∀ i cl, b.cells[i]? = some cl →
+    have leavesAt : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
         cl.family.Leaves (T cl.cell) (b.start.store.get? (copyPlace (z, 0) i))
           (varied.get? (copyPlace (z, 0) i)) (u.store.get? (copyPlace (z, 0) i))
           (v.store.get? (copyPlace (z, 0) i)) :=
@@ -477,9 +487,10 @@ theorem memberJoinSegments : MemberJoinSegments := by
         (m.store.get? (copyPlace (z, 0) i)) (out.store.get? (st.reached cl.cell))
       rw [reach]
       exact h
-    have kept : ∀ i cl, b.cells[i]? = some cl → (z, 0) ∈ v.store.acts := fun i cl hi => by
-      rw [acts']
-      exact firstKept contributions born fresh invStart inStart samples pos.alone hu tcDone hi
+    have kept : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl → (z, 0) ∈ v.store.acts :=
+      fun i cl hi => by
+        rw [acts']
+        exact firstKept contributions born fresh invStart inStart samples pos.alone hu tcDone hi
     have before : StepsAlone c env.solo b.starter.id
         (fun a => ∀ x ∈ rest, ¬ x <+: a.originOf b.starter.id) after q :=
       weaken (fun _ h x hx => h x (List.mem_cons_of_mem _ hx)) cut.path
@@ -522,7 +533,7 @@ theorem memberJoinSegments : MemberJoinSegments := by
         rw [variedCopy i cl hi]
         exact cut.legal i cl hi }⟩
   -- Every child in entry order.
-  have finish : ∀ rest done q,
+  have finish : ∀ (rest done : List StrandId) (q : Machine P),
       ReplayCut c env T m st b ids after t₀ frames resume done rest q →
       ∃ u, ReplayCut c env T m st b ids after t₀ frames resume ids [] u := by
     intro rest
@@ -553,8 +564,8 @@ theorem memberJoinSegments : MemberJoinSegments := by
   rw [e2, e3] at xMember xResult
   obtain ⟨stMember, stResult⟩ := JoinProtection.waitingRecord ctx.ready.wait
   have stFrames : st.frames = b.frame :: callers := started.frames.trans starterFrames
-  have resumed : t = { st with mode := .run, steps := st.steps + 1,
-      frames := { b.frame with point := b.next } :: callers } := by
+  have resumed : t = { st with
+      mode := .run, steps := st.steps + 1, frames := { b.frame with point := b.next } :: callers } := by
     rw [ctx.reduced.resumed]
     simp only [Strand.goto, stFrames]
   refine ⟨u, cut.chain, ?_, { t₀ with frames := frames.drop ids.length ++ resume, steps := s' },
