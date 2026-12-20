@@ -1864,6 +1864,13 @@ def selftest():
             check(any(msg in error for error in errors), f"{label}: missing failure {msg}")
         cases += 1
 
+    import tempfile
+    with tempfile.TemporaryDirectory() as directory:
+        path = os.path.join(directory, "missing-unit.jsonl")
+        with open(path, "w") as handle:
+            print(json.dumps(dict(kind="input", forms=1)), file=handle)
+            print(json.dumps(dict(kind="form", form=0, fid=3, calls=0)), file=handle)
+        expect_fail("missing inventory", lambda: load(path), ("written size", "instance of form"))
     expect_fail("missing sweep", lambda: calibration_rows([], [0]), ("calibration depths",))
     expect_fail("truncated work", lambda: work_counters("Work { shortcut: 0 }"), ("incomplete Work",))
     # The first sweep contains isolated allocations but no observed lift
