@@ -109,9 +109,9 @@ def starved : Nat → Machine Pt := execution code env starvingTurns start
 /-- The served execution. -/
 def served : Nat → Machine Pt := execution code env servingTurns start
 
-theorem starvingTurns_ne {k : Nat} (h : k ≠ 3) : starvingTurns k = .strand [] := if_neg h
+theorem starvingTurns_ne {k : Nat} (h : k ≠ 3) : starvingTurns k = .strand [] := ite_eq_right h
 
-theorem servingTurns_late {k : Nat} (h : 9 ≤ k) : servingTurns k = .strand [] := if_neg (by omega)
+theorem servingTurns_late {k : Nat} (h : 9 ≤ k) : servingTurns k = .strand [] := ite_eq_right (by omega)
 
 theorem starved_succ (n : Nat) (h : 7 ≤ n) : starved (n + 1) = stepOrStay code env [] (starved n) := by
   have e := execution_succ code env starvingTurns start n

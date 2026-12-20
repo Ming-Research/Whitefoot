@@ -39,6 +39,11 @@ def MT.agrees : MT → MT → Bool
   | .ref a, .ref b => a.agrees b
   | _, _ => false
 
+def MT.subst (σ : List Ty) (ρ : List CArg) : MT → MT
+  | .owned t => .owned (t.subst σ ρ)
+  | .ref (.one t) => .ref (.one (t.subst σ ρ))
+  | .ref (.run p e) => .ref (.run p (e.subst σ ρ))
+
 def RefKind.text : RefKind → String
   | .one t => s!"&{t.text}"
   | .run false e => s!"&[{e.text}]"
@@ -292,7 +297,10 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
                      else .ownedValue }
           | none => none
       | .target (.decl (.decl m n) _) .namedConst =>
-        (namedConstTy cx.sc m n).map fun t => { mt := .owned t, root := .constItem, writable := false }
+        -- A named constant has no binders. Read its value at the empty
+        -- substitution, leaving its declaration available as written.
+        (namedConstTy cx.sc m n).map fun t =>
+          { mt := .owned (t.subst [] []), root := .constItem, writable := false }
       | .target _ _ => none
     match start with
     | none => pure none
@@ -440,6 +448,10 @@ TYPE-5's condition 4, payload the expected and the actual pair, except a
 reference binding used where a value of its referent type is required,
 which is TYPE-7's condition 1, so TYPE-5 forms no rejection for it. -/
 def expect (site : Site) (expected actual : MT) : TM Unit := do
+  -- A substituted parameter can itself supply a closed expression.
+  -- Evaluate such arguments on both sides before comparing [CONST-1].
+  let expected := expected.subst [] []
+  let actual := actual.subst [] []
   if expected.agrees actual then pure ()
   else
     match expected, actual with
@@ -550,11 +562,6 @@ structure CallSig where
 def paramMT (sc : NameScope) (x : Param) : MT :=
   let t := elabTy! sc none x.ty
   if x.kind == "&" then .ref (RefKind.ofReferent t) else .owned t
-
-def MT.subst (σ : List Ty) (ρ : List CArg) : MT → MT
-  | .owned t => .owned (t.subst σ ρ)
-  | .ref (.one t) => .ref (.one (t.subst σ ρ))
-  | .ref (.run p e) => .ref (.run p (e.subst σ ρ))
 
 /-- The type and const arguments a written list gives after FN-3's expansion,
 elaborated in the caller. Chapter 6 reports each failed lookup at its
@@ -1283,9 +1290,16 @@ def type8Faults (inv : Inventory) (position : Option String) (site : Site) (t : 
 def type8ParameterPosition (p : Param) : Option String :=
   if p.kind == "&" then none else some "value parameter"
 
-/-- Elaborate header and field types, emitting lookup failures and each
-type's TYPE-8 reports. FN-2 is judged where each nominal is written, since
-a type a binding supplies carries no site of its own. -/
+/-- A const formal's type is written at the declaration. A nested
+signature type uses the site of its function formal or member. -/
+def headerTypeRoots (d : Modules.DeclView) : List (Modules.Site × Modules.TyW) :=
+  (d.header.generics.filter (·.kind == "const")).map (fun g => (d.site, g.ty)) ++
+    d.signatureTypeRoots.map fun root => (root.1, root.2.1.ty)
+
+/-- Elaborate header and field types, emitting lookup failures [TYPE-5].
+TYPE-8 checks parameters, results and fields here and nested signatures
+in `writtenType8Faults`. FN-2 is judged where each nominal is written,
+since a type a binding supplies carries no site of its own. -/
 def headerFaults (cx : TCtx) : TM Unit := do
   let d := cx.sc.d
   let site := d.site
@@ -1307,10 +1321,9 @@ def headerFaults (cx : TCtx) : TM Unit := do
       for r in type8Faults cx.inv (some (if f.payload then "payload field" else "field")) f.site t do
         emit .semantic r
     | none => pure ()
-  for g in d.header.generics do
-    if g.kind == "const" then
-      let _ ← cx.elab none site g.ty
-      pure ()
+  for root in headerTypeRoots d do
+    let _ ← cx.elab none root.1 root.2
+    pure ()
 
 /-- A declaration's typing context. -/
 def TCtx.of (sc : NameScope) (inv : Inventory) : TCtx :=
