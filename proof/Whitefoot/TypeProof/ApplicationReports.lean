@@ -320,7 +320,8 @@ theorem raw_checks_of (encoding : ArgumentEncoding) (headers : CallableHeaders s
     next ordinary =>
       intro bad h
       refine raw_mem token ?_ (name_fault_rule h)
-      simpa only [rawArgFaults, parsed, Option.getD_some, selected, ordinary, ↓reduceIte] using h
+      simpa only [rawArgFaults, parsed, Option.getD_some, selected, ordinary,
+        Bool.false_eq_true, ↓reduceIte] using h
   | ok target =>
     constructor
     · intro closed written

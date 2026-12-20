@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ConstSources
+import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.SelectedItems
 
 /-! # From an expanded nominal to its written arguments -/
@@ -27,9 +28,81 @@ theorem Subterm.nominalPath {a id xs} (sub : Subterm a (.nominal id xs)) :
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
     obtain ⟨path, step⟩ := ih eq
     exact ⟨i :: path, .function r ys i it path _ hi step⟩
-  | left | right => intro eq; cases eq
+  | left _ _ _ _ _ ih | right _ _ _ _ _ ih =>
+    intro eq
+    obtain ⟨_, path⟩ := ih eq
+    cases path
 
 namespace ApplicationReports
+
+open GeneratedProof (Head)
+
+/-! ## The member signature before forwarding -/
+
+-- A forwarded binder renames a parameter. It cannot supply the head of
+-- an application, including at an intermediate step of a child path.
+theorem noForwardHead (sc : NameScope) (gi : Nat) (g : Modules.Generic)
+    (d : Head) (ys : List Argument) : d.term ys ∉ forwards sc gi g := by
+  intro mem
+  rcases List.mem_append.mp mem with param | member
+  · obtain ⟨b, _, eq⟩ := List.mem_map.mp param
+    change (if Modules.isTypeId b then Argument.typeParam (typeParamIndex sc.d b)
+      else .constant (.param (constParamIndex sc.d b))) = d.term ys at eq
+    split at eq <;> cases d <;> cases eq
+  · obtain ⟨⟨i, n⟩, _, eq⟩ := List.mem_filterMap.mp member
+    change (if n.startsWith s!"#{gi}." then some (Argument.fnParam i) else none) =
+      some (d.term ys) at eq
+    split at eq <;> cases d <;> cases eq
+
+private theorem forwardedHead {sc : NameScope} {gi : Nat} {g : Modules.Generic}
+    {a : Argument} (d : Head) (ys : List Argument)
+    (h : substitute (forwards sc gi g) a = some (d.term ys)) :
+    ∃ zs, a = d.term zs ∧ substituteList (forwards sc gi g) zs = some ys :=
+  (GeneratedProof.subst_head (d := d) (bs := ys) h).resolve_left (noForwardHead sc gi g d ys)
+
+/-- Recover the very same indices, even when two parameters are sent
+to identical arguments in the receiving declaration. -/
+private theorem originalPath {sc : NameScope} {gi : Nat} {g : Modules.Generic}
+    {a b t path id xs} (steps : ChildPath a path t) (last : t = .nominal id xs)
+    (sub : substitute (forwards sc gi g) b = some a) :
+    ∃ before, ChildPath b path (.nominal id before) ∧
+      substituteList (forwards sc gi g) before = some xs := by
+  induction steps generalizing b with
+  | self =>
+    rw [last] at sub
+    obtain ⟨before, rfl, args⟩ := forwardedHead (.nominal id) xs sub
+    exact ⟨before, .self _, args⟩
+  | nominal d ys i y path _ hit _ ih =>
+    obtain ⟨zs, rfl, args⟩ := forwardedHead (.nominal d) ys sub
+    obtain ⟨x, hx, child⟩ := (GeneratedProof.substituted_args args).2 i y hit
+    obtain ⟨before, rest, inside⟩ := ih last child
+    exact ⟨before, .nominal d zs i x path _ hx rest, inside⟩
+  | function r ys i y path _ hit _ ih =>
+    obtain ⟨zs, rfl, args⟩ := forwardedHead (.function r) ys sub
+    obtain ⟨x, hx, child⟩ := (GeneratedProof.substituted_args args).2 i y hit
+    obtain ⟨before, rest, inside⟩ := ih last child
+    exact ⟨before, .function r zs i x path _ hx rest, inside⟩
+
+private theorem originalKinds (law : ArgumentSubstitution) {as' xs ys : List Argument}
+    (sub : substituteList as' xs = some ys) : xs.map Argument.kind = ys.map Argument.kind := by
+  induction xs generalizing ys with
+  | nil => rw [substituteList] at sub; cases sub; rfl
+  | cons x xs ih =>
+    obtain ⟨y, zs, first, rest, rfl⟩ := subst_cons sub
+    rw [List.map_cons, List.map_cons, (law _ _ _ first).1, ih rest]
+
+theorem beforeForward (law : ArgumentSubstitution) {sc : NameScope} {gi : Nat}
+    {g : Modules.Generic} {a b path id xs}
+    (sub : substitute (forwards sc gi g) b = some a)
+    (steps : ChildPath a path (.nominal id xs)) :
+    ∃ before, ChildPath b path (.nominal id before) ∧
+      substitute (forwards sc gi g) (.nominal id before) = some (.nominal id xs) ∧
+      before.map Argument.kind = xs.map Argument.kind := by
+  obtain ⟨before, original, args⟩ := originalPath steps rfl sub
+  refine ⟨before, original, ?_, originalKinds law args⟩
+  rw [substitute, args, Option.map_some]
+
+/-! ## The local token judgment -/
 
 /-- A split already read from the record survives changing the unused
 suffix. In particular a child may be read alone, even in a short parent. -/
@@ -133,7 +206,7 @@ theorem nominalChildren {o : ArgumentPosition} {q items id xs}
     | prelude n dom =>
       by_cases run : n = "Run"
       · subst n; cases named
-      · simp [namedTy, run] at named ⊢
+      · simp [namedTy] at named ⊢
         exact named.1.symm
     | _ => cases named
 
