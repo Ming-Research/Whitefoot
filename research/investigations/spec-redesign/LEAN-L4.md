@@ -1774,6 +1774,13 @@ A path to the same action through a field that can hold it still counts.
 The reproduced defect is in the type-level judgment. The model's
 program decisions do not call it at the reproduced revision.
 
+The correction shares the constant-zero test with L3's `holdingStepTys`.
+The L4 judgment uses the element projection for both the traversal and its
+fuel. The full owned-part list remains closed under this projection because
+the projection only removes element links. The
+[proof check on `71fc2ea4e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50579189709/job/156068305097)
+passed all four formerly failing guards, the controls and #916's proof.
+
 ### Block G's corrections
 
 The fifth table's instances were found by item 820 (block G) before its
