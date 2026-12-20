@@ -305,6 +305,61 @@ private def isolate : Option (List Bool) := do
   isolate (some [false, false, false, false, true, true, true, true,
     false, false, false, true, true])
 
+/-- Unit inputs for the quantifiers in the state-origin rule. The two
+parameters and the two statement bindings are independent lists. A mixed
+range isolates the last target from its base without claiming that a
+source range can span objects. Both output ranges have been replaced. -/
+private def rangeOrigins : List Bool :=
+  let act : ActId := ([], 1)
+  let node := nd [] [1]
+  let body : Body T := {
+    params := [("p", "Range<u64>", .ref), ("r", "Range<u64>", .ref)]
+    row := [rowReads "p", rowWrites "r"]
+    nodes := [node, nd [.atomicBegin "x" (B "h") []] [2], nd [.atomicEnd "x"] [3],
+      nd [.atomicBegin "y" (B "k") []] [4], nd [.atomicEnd "y"] []] }
+  let c : Ctx T := { tc := cells, pr := fun _ _ => false, body, node := 0 }
+  let base := Place.binding ([], 0) "buffer"
+  let first : Place := ⟨.state ([], 0), []⟩
+  let last : Place := ⟨.state ([1], 0), []⟩
+  let other : Place := ⟨.state ([2], 0), []⟩
+  let ranges := fun (p r : Held) => ({ roots := [
+    (.binding act (entryName "p"), p), (.binding act (entryName "r"), r)] } : Store)
+  let saved := ranges (.range first []) (.range base [base.below [0], last.below [1]])
+  let empty := ranges (.range base []) (.range base [])
+  let bind := fun (s : Store) (x : String) (q : Place) =>
+    s.setRoot (.binding act x) (some (.ref q))
+  let check := fun (s : Store) (res : RowResult Pt) =>
+    stepRealizesAt (some (c, {}, node)) (valOf [] act) [body] some 0 s act (fun _ => some s) [] res
+  let finish := fun (s : Store) => RowResult.ok s [] (.goto (0, 1))
+  let after := bind empty "x" other
+  [check saved (finish after),
+   check saved (finish (bind after "y" last)),
+   check saved (finish (bind after "y" first)),
+   check (bind saved "x" last) (finish after),
+   check (bind saved "x" last) (.stuck "undefined row")]
+
+#eval expectEq "later range target, crossed parameters and binders, undefined row"
+  rangeOrigins [true, false, false, false, true]
+
+/-- At a begin with no row entries, only valid holders matter. Keep an
+invalid holder first and vary the validity of a second, empty range. -/
+private def holderOrigins : Option (List Bool) := do
+  let l := stateOverField 0 true
+  let (m, f, res) ← stepAt l (1, 0)
+  let .ok _ _ (.atomicBegin o ..) := res | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
+  let ctx := { c with body := { c.body with row := [] } }
+  let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨.state o, []⟩ []))
+  let check := fun (invalid : Option String) =>
+    let holders : List (Holder T) := [⟨"p", [], some "ended"⟩, ⟨"r", [], invalid⟩]
+    stepRealizesAt (some (ctx, { a with holders }, node)) (valOf [] f.act) l.prog some 1
+      entry f.act (rowStoreBefore l m st f) st.frames res
+  return [check (some "ended"), check none]
+
+#eval expectEq "invalid state holder followed by an invalid or valid empty state range"
+  holderOrigins (some [true, false])
+
 end CompareOrigins
 
 section
