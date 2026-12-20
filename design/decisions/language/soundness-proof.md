@@ -686,3 +686,8 @@ L4's `RowEditShares` takes the selection of the access's own location in the sto
 L4's `RowEditShares` takes equal stack root types for edits and derives atomic binder protection from each access; the node induction handles the binder write at atomic begin.
 - rejected: an agent proposed deriving root type equality inside `RowEditShares` from `FramesDistinct`; the architect rejected it for the owner, because proving it needs a new invariant about atomic binders before begin and in other frames, and that invariant needs its own item.
 - rejected: an agent proposed concluding the witness under the root types before the access; the architect rejected it for the owner, because the next access starts from the root types after it, so the induction would transport them itself and the premise states the same obligation at the statement.
+
+### decision l4-occupancy-at-a-binding-follows-the-boundary-clause
+L4 proves a binding leaves its selected slots filled if valid references' and entry parameters' qualifying slots are filled at its event's start, and `RowBindingOccupied` if so at every boundary.
+- rejected: an agent proposed proving the same step but writing every valid reference's event-start occupancy into `RowBindingOccupied` itself; the architect rejected it for the owner, because the statement would be weaker than its name says and its other users would read it changed.
+- rejected: an agent proposed carrying occupancy from the row's entry through every access here; the architect rejected it for the owner, because it must wait for the boundary statement's survival conditions to be relaxed, repeats most of its induction, and needs a premise on the open atomic state.
