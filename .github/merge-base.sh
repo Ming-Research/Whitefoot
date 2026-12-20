@@ -57,9 +57,8 @@ resolve() {
 }
 
 self_test() {
-    # check-spec-archives.sh checks an engine's batch manifest against the HEAD
-    # of the repository it runs in; the cases below run in repositories of
-    # their own.
+    # The fixtures are not the checkout an engine batch names, and the
+    # specification check below reads the batch from the environment.
     unset WHITEFOOT_LOT_MANIFEST
     work=$(mktemp -d "${TMPDIR:-/tmp}/merge-base-test.XXXXXX")
     trap 'rm -rf "$work"' EXIT
