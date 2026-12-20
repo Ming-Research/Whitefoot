@@ -35,9 +35,10 @@ use crate::semantic::kernel::state::{Point, State};
 use crate::semantic::model::{CheckedMode, CheckedType, FunctionId};
 use crate::{CompilerLimits, SourceInput};
 
-/// The adversarial fixture's programs, composed as its tests compose them.
+/// The calibration source and the invariant tests' own compositions.
 fn fixture(name: &str) -> Option<String> {
     let items = match name {
+        "fork" => return Some(fork(2, true)),
         "twice" => format!("{LEAVES}{TWICE}"),
         "choice" => format!("{LEAVES}{CHOICE}"),
         "nested" => format!("{LEAVES}{NESTED}"),

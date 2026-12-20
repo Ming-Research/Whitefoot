@@ -62,6 +62,7 @@ struct Probe {
 struct Lifts {
     consumer: Option<&'static str>,
     duplicate_claim: bool,
+    report_progress: bool,
     total: usize,
     // In order of first invocation, keyed by consumer and instruction.
     sites: Vec<(&'static str, Point, usize, usize)>,
@@ -86,7 +87,11 @@ pub(crate) fn start_arm(arm: Arm) {
 pub(crate) fn start_lifts(duplicate_claim: bool) {
     start();
     PROBE.with(|slot| {
-        slot.borrow_mut().as_mut().unwrap().lifts = Some(Lifts { duplicate_claim, ..Lifts::default() });
+        slot.borrow_mut().as_mut().unwrap().lifts = Some(Lifts {
+            duplicate_claim,
+            report_progress: std::env::var_os("CARRY_PROGRESS").is_some(),
+            ..Lifts::default()
+        });
     });
 }
 
@@ -119,6 +124,12 @@ pub(crate) fn lift_enter(direct: bool) {
             lifts.sites[index].2 += 1;
         } else {
             lifts.sites[index].3 += 1;
+        }
+        // Identify the last consumer reached even when the original walk
+        // does not return. Only the final report supplies a complete count.
+        let count = lifts.sites[index].2 + lifts.sites[index].3;
+        if lifts.report_progress && count.is_power_of_two() {
+            eprintln!("lift entered {role} at [{},{}] count={count}", at.block.index(), at.index);
         }
     });
 }

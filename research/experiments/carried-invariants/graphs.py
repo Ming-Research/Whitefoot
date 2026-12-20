@@ -1257,9 +1257,17 @@ def load(path):
             row = json.loads(line)
             kind = row.pop("kind")
             if kind == "type":
+                check(row["id"] == len(types), f"{path}: missing or repeated type id {row['id']}")
                 steps = [(s["k"], s["kind"], s["to"]) for s in row["steps"]]
+                check([s[0] for s in steps] == list(range(len(steps))), f"{path}: step ordinals of {row['key']}")
+                for rank, d in enumerate(row["declares"]):
+                    where = f"{path}: {row['key']} declaration {rank}"
+                    check(natural(d.get("rank")) and rank == d["rank"], f"{where}: wrong declaration rank")
+                    check(d.get("formed") in ("plain", "forall", "error"), f"{where}: missing or invalid formation")
+                    check(natural(d["own"]) and (d["formed"] == "forall" or d["own"] == 0),
+                          f"{where}: invalid binder count")
                 types.append(Type(row["id"], row["key"], row["nominal"], steps, [d["own"] for d in row["declares"]]))
-                types[-1].formed = [d["formed"] for d in row["declares"]]
+                types[-1].formed = [d.get("formed") for d in row["declares"]]
                 if row["nominal"]:
                     nominal_keys[row["id"]] = row.get("term")
             elif kind == "unit":
@@ -1519,7 +1527,7 @@ def lost_site(calls, written, source, label):
     return "detected" if p else "missed"
 
 
-def holder_trace(path, calls, forms, split):
+def owner_trace(path, calls, forms, label):
     """Map root-local paths back to the original field names. Only
     compare the answers the draft actually supplies."""
     with open(path) as handle:
@@ -1537,19 +1545,44 @@ def holder_trace(path, calls, forms, split):
                 edge = node["steps"][index]
                 labels.append(edge["label"])
                 node = nodes[edge["to"]]
-            check(node["id"] == item["declaring"], "holder declaring instance")
+            check(node["id"] == item["declaring"], f"{label} declaring instance")
             clause = node["declares"][item["rank"]]
             by_site[site].append((labels, node["key"].split("#")[0], item["rank"], clause["spelling"]))
-    positions = {("look", "entry"), ("pass", "entry"), ("pass", "launch")}
-    check(by_site.keys() == positions, "holder positions")
-    for site, counts in sizes.items():
-        check(counts == ([1, 2, 2] if split else [5]), f"holder {site} item counts {counts}")
     answers = {f["function"]: (f["unformed"], [(a["order"], a["outcome"], a["payload"]) for a in f["answers"]])
-               for f in forms.values() if f["function"] in ("pass", "look")}
-    check(set(answers) == {"pass", "look"} and len(answers["pass"][1]) == 1
-          and answers["pass"][1][0][1] == "proved", "holder relation answer")
-    print(f"holder split={split} sites={dict(sizes)} answers={answers}")
+               for f in forms.values() if any(site[0] == f["function"] for site in by_site)}
+    print(f"{label} sites={dict(sizes)} answers={answers}")
+    for site, trace in by_site.items():
+        print(f"{label} {site} paths={trace}")
+    if label in ("derived", "derived-split", "fork-whole", "fork-split"):
+        forked = label.startswith("fork-")
+        callee = "need" if forked else "look"
+        positions = {(callee, "entry"), ("pass", "entry"), ("pass", "launch")}
+        check(by_site.keys() == positions, f"{label} positions")
+        groups = [2, 2] if forked else [1, 2, 2]
+        if not label.endswith("-split"):
+            groups = [sum(groups)]
+        for site, counts in sizes.items():
+            repeats = 2 if forked and site[1] == "launch" else 1
+            check(counts == groups * repeats, f"{label} {site} item counts {counts}")
+        check(set(answers) == {"pass", callee} and len(answers["pass"][1]) == (8 if forked else 1)
+              and all(a[1] == "proved" for a in answers["pass"][1]), f"{label} relation answers")
+        if forked:
+            caller, = [f for f in forms.values() if f["function"] == "pass"]
+            launches = [c["point"] for c in calls if c["form"] == caller["form"]
+                        and c["class"] == "launch" and c["items"]]
+            expected = [point for point, size in zip(launches, groups * 2) for _ in range(size)]
+            check(len(set(map(tuple, launches))) == 2 and expected == [a["point"] for a in caller["answers"]],
+                  f"{label} answers at the wrong launch")
     return by_site, answers
+
+
+def declaration_counts(g, nodes, seen, label):
+    # A declaration can be in the owned graph but beyond the path
+    # limit on every visit. A formation error is different again.
+    declared = {(u, rank) for u in nodes for rank in range(len(g[u].declares))}
+    failed = {(u, rank) for u, rank in declared if g[u].formed[rank] == "error"}
+    check(not (failed & seen), f"{label}: no threshold for unformed declarations {sorted(failed & seen)}")
+    return len(seen - failed), len(declared - failed - seen), sorted(failed)
 
 
 def dumps(paths, source):
@@ -1557,7 +1590,7 @@ def dumps(paths, source):
     check(bool(paths), "no dumps to compare")
     header = ("input\trefusal\tforms\tcalls\troots\tV\tE\tD\tuses\tproductive\tdirect\tzero_calls\tanswers\tproved\tnot_proved"
               "\tunformed\tskipped\tconflicts\tcache_saving\twalk_prefixes")
-    rows, holders = [], {}
+    rows, owners = [], {}
     for path in paths:
         g, calls, written, forms, meta = load(path)
         label = meta["name"] if meta else os.path.basename(path)
@@ -1582,9 +1615,11 @@ def dumps(paths, source):
                   f"signature items={len(items) if items is not None else 'unknown'}")
         for w in gaps[:5]:
             print(f"{label} gap {forms[w['form']]['function']} {w}")
-        if label in ("derived", "derived-split"):
-            check(meta["refusal"] is None, f"{label} refused")
-            holders[label] = holder_trace(path, calls, forms, label == "derived-split")
+        if label in ("derived", "derived-split", "fork-whole", "fork-split",
+                     "fixture-need", "need-split", "fixture-twice", "twice-split"):
+            if label not in ("fixture-need", "need-split"):
+                check(meta["refusal"] is None, f"{label} refused")
+            owners[label] = owner_trace(path, calls, forms, label)
         for p in rec[:20]:
             fail(f"{label}: {p}")
         if len(rec) > 20:
@@ -1598,6 +1633,12 @@ def dumps(paths, source):
             nodes |= g.reachable(r)
         edges = sum(len(g[u].steps) for u in nodes)
         pairs = sum(len(g[u].declares) for u in nodes if g[u].nominal)
+        seen = {(i["declaring"], i["rank"]) for c in calls for i in c["items"]}
+        selected, inactive_count, failed = declaration_counts(g, nodes, seen, label)
+        print(f"{label} declaration pairs: formed and selected={selected} "
+              f"formed and inactive={inactive_count} failed formation={failed}")
+        if seen.intersection(failed):
+            continue
         productive = sum(len([i for i in c["items"] if i["path"]]) for c in calls)
         direct = sum(len([i for i in c["items"] if not i["path"]]) for c in calls)
         zero = sum(1 for c in calls if not c["items"])
@@ -1639,8 +1680,9 @@ def dumps(paths, source):
                 V, E, D = g.size(r)
                 print(f"{label} root {r} {g[r].key}: V={V} E={E} D={D} M={t['M']} Dr={Dr} max_m={t['max_m']} "
                       f"K_A={t['A']} K_B={t['B']} K_C={t['C']} sites={per_type[r]}")
-    if len(holders) == 2:
-        check(holders["derived"] == holders["derived-split"], "holder paths or answers changed")
+    for before, after in (("derived", "derived-split"), ("fork-whole", "fork-split")):
+        if before in owners and after in owners:
+            check(owners[before] == owners[after], f"{before} paths or answers changed")
     print(header)
     for row in rows:
         print(row)
@@ -2102,7 +2144,12 @@ def selftest():
                                            dict(rank=1, own=0, formed="plain")])):
                     print(json.dumps(row), file=handle)
             return load(path)
-        declaration_dump()
+        valid = declaration_dump()[0]
+        check(declaration_counts(valid, [0], {(0, 1)}, "control") == (1, 1, []), "inactive declaration")
+        invalid = declaration_dump(formed="error")[0]
+        check(declaration_counts(invalid, [0], {(0, 1)}, "control") == (1, 0, [(0, 0)]), "failed formation")
+        expect_fail("charging failed declaration", lambda: declaration_counts(invalid, [0], {(0, 0)}, "control"),
+                    ("no threshold",))
         expect_fail("duplicate declaration rank", lambda: declaration_dump(rank=1), ("declaration rank",))
         expect_fail("missing formation", lambda: declaration_dump(formed=None), ("formation",))
         expect_fail("binders on plain declaration", lambda: declaration_dump(own=1), ("binder count",))

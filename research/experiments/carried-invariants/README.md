@@ -1,11 +1,12 @@
-# Can the checker distinguish sibling obligations?
+# Comparing carried invariant obligations
 
-This is the first sample of the
-[carried invariant comparison](../../investigations/carried-invariants/README.md).
-It tests what can be observed at a call. It does not compare the cost of
-the proposed limits.
+The [investigation](../../investigations/carried-invariants/README.md)
+gives the questions, criteria and conclusions. The pilot below tests
+what the checker can distinguish at a call. The [graph comparison](#extraction-graph-tool-and-calibration)
+measures the work to decide each limit. The [calibration](#supplementary-observations)
+observes the checker on the same family of types.
 
-## Reproduce
+## Reproduce the pilot
 
 The manual trial commit is `9bfeb8bc0e55f2710f79e3e4f7f55921a4a4980c`.
 Its parent `cd496ee81c40e7800f5b11bb0c92bc265781b283` specifies the
@@ -279,8 +280,8 @@ elapsed reading on the NUC needs a measurement request with
 with `actions: read` can download another run's artifact by run ID:
 [job 155861333697](https://github.com/Ming-Research/Whitefoot/actions/runs/50513032454/job/155861333697)
 downloaded slice 1's `measurement` artifact and printed the same CSV and
-digest as above. No run has yet published and downloaded this pilot's
-details file.
+digest as above. The [calibration details](#elapsed-controls) use this
+route for the separate samples.
 
 ## Supplementary observations
 
@@ -309,12 +310,21 @@ count and the corresponding total.
 with the compiler and graph tool. Each digit of a case names one leaf
 type in field order, so `0001` and `0100` have the same multiplicities.
 The latter also reverses declaration order. The suffix `extra` adds an
-unreachable type. The minimal programs have a single reference boundary
+unreachable type. Split two-field roots at K = 1 and larger ones at K = 2.
+The minimal programs have a single reference boundary
 besides the entry point. The whole and split variants also have a caller
 that preserves all fields and one that changes the last value to 31.
 The comparison checks field identities in the extracted type graphs,
 ordered results and the refutation at the last field. Its negative
 control redirects the first field to the second in a copy of the dump.
+
+The additional [fork](inputs/fork-split.wf) splits the two branches
+of the declared depth-two calibration input. Compare the field names,
+declarations and answers at both entries and both launches in order.
+The [nested](inputs/need-split.wf) and [payload](inputs/twice-split.wf)
+trials expose limits of splitting. Print their paths and compare them
+with `fixture-need` and `fixture-twice`, including the original variant
+guards. Field names alone cannot establish that two tags agree.
 
 [downstream.sh](downstream.sh) takes a checkout at the repository pin,
 prints the module graph digest and a digest of the sorted source
@@ -347,6 +357,15 @@ The position comparison uses signatures from the same inventory,
 including supplied callees without forms. A missing type still owes a
 matching position of the same kind at that point.
 
+For declarations in the union of the observed root graphs, count each
+instance and rank once. Check the ranks before using array positions,
+and distinguish formed declarations that occur in at least one list
+(including direct items), formed declarations never reached on an
+eligible path, and failures of declaration formation. A list containing
+the last kind cannot establish a threshold. This differs from an
+unformed goal in a function, which can occur even for a fully formed
+declaration.
+
 [problems.rs](problems.rs) uses the derivation tests' quotient family
 and typed values. Reusing by claim alone loses both an unrelated
 contradiction and the change from 256 to 257 instances. A new batch
@@ -371,6 +390,21 @@ sizes and answers cannot establish a cost. Compilation, source checking,
 the three replays and the timing CSV's control command are outside those
 intervals. The details include the generated sources, instrument digests,
 run ID, toolchain pin, candidate revision and checksums of the rows.
+
+At `0ea8d19d408c64d76aa6c1e03a911598798fa29e`, request
+`firn-check-time` with `arguments=carry-pilot=calibrate`,
+`publish_details=yes` and wall resolution 0.5. The dispatch belongs
+only to that experiment. The [measurement](https://github.com/Ming-Research/Whitefoot/actions/runs/50562378569/job/156015672055)
+used base `1dd59ab28efa25206236f4c159b104c1cec2655d`.
+The [retrieval job](https://github.com/Ming-Research/Whitefoot/actions/runs/50564465329/job/156022186427)
+at `2408a09a2` compared all 18 rows of [measurement.csv](nuc/measurement.csv)
+with the engine's copy and checked the [slice](nuc/slice.txt), the
+[file manifest](nuc/files.sha256) and the [instruments](nuc/instruments.sha256)
+at the measured revision. The CSV times the separate ordinary compiler
+check of `pilot.wf`. Only [meter.jsonl](nuc/meter.jsonl) and
+[plain.jsonl](nuc/plain.jsonl) hold the fork samples.
+The `paired nuc 0,1 elapsed` command of [graphs.py](graphs.py)
+reproduces the [comparison](nuc/comparison.txt) in CI.
 
 ### Positions with no observed list
 
@@ -412,3 +446,8 @@ completeness check rejects those rows as a substitute for either
 function's walk. Match the first five positive allocation readings
 against the complete observations in the same job before relying
 on this control at deeper levels.
+
+`CARRY_PROGRESS=1` prints entry to the lift at powers of two for each
+consumer and point in the original walk. These messages can locate an
+interruption. A message precedes the result of that invocation and
+cannot establish an answer or replace a completed calibration row.

@@ -13,3 +13,7 @@ range-dispatch	files	tests/conformance/cases/range2-pos-module-boxed-dispatch-ba
 derived	files	research/experiments/carried-invariants/inputs/derived.wf
 shapes	files	research/experiments/carried-invariants/inputs/shapes.wf
 derived-split	files	research/experiments/carried-invariants/inputs/derived-split.wf
+fork-whole	fixture	fork
+fork-split	files	research/experiments/carried-invariants/inputs/fork-split.wf
+need-split	files	research/experiments/carried-invariants/inputs/need-split.wf
+twice-split	files	research/experiments/carried-invariants/inputs/twice-split.wf

@@ -1,8 +1,8 @@
 """Generate boundary witnesses and compare their independently extracted rows.
 
 Each digit names the invariant-bearing type of one field. Splitting a root
-keeps the fields in order, in groups of two or fewer, including singleton
-wrappers so that all obligations still take the nonempty-path route.
+keeps the fields in order. Use K=1 for the two-field cases and K=2 for
+larger ones. Singleton wrappers keep every path nonempty.
 """
 
 import collections
@@ -15,6 +15,10 @@ import sys
 CASES = ("0", "00", "01", "012", "000", "000-extra", "0001", "0100", "0011", "00001")
 
 
+def split_width(fields):
+    return 1 if len(fields) == 2 else 2
+
+
 def source(spec, split, minimal):
     fields = spec.split("-")[0]
     declarations = set(fields)
@@ -23,7 +27,7 @@ def source(spec, split, minimal):
     parts = []
     for name in sorted(declarations, reverse=spec == "0100"):
         parts.append(f"struct Leaf{name} {{\n  v: u64;\n  invariant small{name}(leaf): leaf.v <= 9_u64;\n}}")
-    size = 2 if split else len(fields)
+    size = split_width(fields) if split else len(fields)
     roots = []
     for start in range(0, len(fields), size):
         group = len(roots)
@@ -44,7 +48,7 @@ def source(spec, split, minimal):
 def cases():
     for spec in CASES:
         for variant in ("minimal", "whole", "split"):
-            if variant == "split" and len(spec.split("-")[0]) <= 2:
+            if variant == "split" and len(spec.split("-")[0]) == 1:
                 continue
             yield spec, variant, f"boundary-{spec}-{variant}"
 
@@ -73,7 +77,8 @@ def compare(directory):
         by_type = {r["id"]: r for r in rows if r["kind"] == "type"}
         forms = {r["function"]: r for r in rows if r["kind"] == "form"}
         fields = spec.split("-")[0]
-        size = 2 if variant == "split" else len(fields)
+        limit = split_width(fields)
+        size = limit if variant == "split" else len(fields)
         groups = [fields[i:i + size] for i in range(0, len(fields), size)]
         thresholds = []
         for group in groups:
@@ -81,7 +86,7 @@ def compare(directory):
             thresholds.append((len(group), max(counts.values()), (len(group) + len(counts) - 1) // len(counts)))
         minimum = tuple(map(max, zip(*thresholds)))
         if variant == "split":
-            require(max(minimum) <= 2, f"{name} split still exceeds K=2")
+            require(max(minimum) <= limit, f"{name} split still exceeds K={limit}")
         print(f"{name} groups={groups} minK={minimum} bytes={len(data)} sha256={hashlib.sha256(data).hexdigest()}")
         for function in (["need"] if variant == "minimal" else ["need", "good", "last_bad"]):
             form = forms[function]

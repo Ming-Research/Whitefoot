@@ -441,8 +441,8 @@ nor a prediction of checking time.
 
 ### Boundaries and repairs
 
-The [27 generated programs](../../experiments/carried-invariants/transitions.py)
-and their [extracted results](../../experiments/carried-invariants/transitions.txt)
+The [first 27 programs](../../experiments/carried-invariants/transitions.txt)
+from the [generator](../../experiments/carried-invariants/transitions.py)
 use a single group with fields in digit order. Equal digits denote
 the same declaring type and rank. Each leaf declares one bound on
 its own field. Minimal sources retain just the reference parameter
@@ -644,3 +644,58 @@ All three `pass` replays retained 2,048 shortcut decisions, 2,048
 theory calls and 8,192 literals. Within the form, four cache hits
 cut visits from 15,354 to 5,118. Grouping had no hits. The depth
 10 row is a replication, separate from the preceding ratio series.
+
+The [next controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50564465512/job/156022187118)
+at `0e5b0aea7` found that checking the first launch missed a lost
+second one, a repeated work field could overwrite the first reading,
+and an earlier failed check could suppress a batch comparison.
+At `0200814d2` the [model job](https://github.com/Ming-Research/Whitefoot/actions/runs/50564465679/job/156022187568)
+caught 79 mutations and reproduced the supplementary graph table.
+The [extraction job](https://github.com/Ming-Research/Whitefoot/actions/runs/50564465679/job/156022187383)
+reproduced all 75 model comparisons and the pinned compositions.
+The pilot through `One` exited 0, the altered observations exited 101
+with all three mismatches, and a discarded duplicate changed only the
+first call's lift count and the total.
+
+In that job `CARRY_VARIANT=leaf CARRY_ISOLATED=1` completed declared
+depths 1–12 with exit 0 on an EPYC 9V45. The [caller samples](../../experiments/carried-invariants/isolated-sweep.jsonl)
+matched the complete caller's enumeration and isolated lift allocations
+at every depth 1–5 in the same job. The [eleven comparisons](../../experiments/carried-invariants/isolated-growth.txt)
+reject 2.2 for enumeration requests, enumeration bytes and isolated
+lifting bytes. Isolated lifting requests meet it throughout.
+The 10→11 enumeration byte ratio of 2.2004 still exceeds the limit.
+These are independent list operations before any derivation.
+
+[Run 50564465836](https://github.com/Ming-Research/Whitefoot/actions/runs/50564465836/job/156022187858)
+at `24dc5e402` requested the declared depth 11 alone with
+`CARRY_PARALLEL_REPLAY=1` on an EPYC 7763. The entry walk recorded
+2,048 fact lifts and all three replays completed. After the message
+`judging fork depth=11 declared=true pass` the command reached its
+1,070 s deadline with exit 124. The required row was absent and the
+comparison failed. This log does not identify the responsible operation.
+
+### Elapsed samples on the NUC
+
+The [calibration and retrieval](../../experiments/carried-invariants/README.md#elapsed-controls)
+match the measured revision and sources to run 50562378569. The
+[full table](../../experiments/carried-invariants/nuc/comparison.txt)
+gives eleven batches per phase on each build for both variants and
+both functions at depths 0 and 1. For the two-call function at depth
+1 with a leaf declaration, the readings in nanoseconds per invocation
+were as follows.
+
+| Phase | Batch | Meter min / median / max | Plain min / median / max |
+| --- | ---: | ---: | ---: |
+| List | 1,024 | 1,358.91 / 1,361.41 / 1,411.03 | 1,384.52 / 1,386.17 / 1,388.91 |
+| One lift per item | 256 | 5,340.50 / 5,343.98 / 5,500.50 | 4,726.26 / 4,748.69 / 4,888.28 |
+| Fresh walk including derivation | 16 | 107,370.25 / 107,820.88 / 110,322.56 | 99,708.38 / 100,254.56 / 112,307.75 |
+
+The walk intervals overlap. Removing the allocator instrumentation
+moved the list and isolated lifting medians in opposite directions.
+Each build used the same warmup schedule, with the metered build
+first. The samples do not isolate a cause of the allocation growth.
+Depth zero has only a direct declaration, so this timing sample gives
+no positive-M doubling. Depths 2–12 have no elapsed samples. The
+registered linearity test concerns the counters, already falsified,
+and supplies no elapsed threshold to distinguish with a larger run.
+Neither build times a whole-source check inside these intervals.
