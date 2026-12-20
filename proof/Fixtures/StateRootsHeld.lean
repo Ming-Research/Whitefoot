@@ -175,7 +175,11 @@ def emptyRange : Lowered :=
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 0), (0, .leLen 0 (via "v"))] }
 
-#guard staticPremises cells emptyRange.pr emptyRange.prog
+#guard accepted cells emptyRange.pr emptyRange.prog
+#guard programFormed cells emptyRange.pr emptyRange.prog
+#guard programArgsApart cells emptyRange.pr emptyRange.prog
+#guard entryTakesNothing emptyRange.prog
+#guard emptyRange.prog.all (·.atomicsClosed) && emptyRange.prog.all (·.atomicsFormed)
 #guard (premisesMissed emptyRange).length == 0
 #guard noReboundHolders cells emptyRange.pr emptyRange.prog
 #guard constantsHeld cells emptyRange.prog (Machine.start emptyRange).store
