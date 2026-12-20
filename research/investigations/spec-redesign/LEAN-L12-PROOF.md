@@ -2341,14 +2341,16 @@ correction, states the other four parts in `ConcurrencyLemmas.lean` and
 proves in `ConcurrencyProof/JoinObjects.lean` that they give
 `MemberJoinObjects` (`memberJoinObjects_of`). The second half splits on
 the root, since a place that is not ordinary lies under a frozen value or a
-word. Each part reads the others only through their statements as premises.
+word. Each part reads the others only through their statements as premises,
+and #1604 applies `memberJoinObjects_of` to their proofs once all four have
+merged.
 
-| Part | Statements | File |
-| --- | --- | --- |
-| 2 | `ObjectRootSteps`: how one step can change an object's record, frozen root and word, its creation, death and the later release of its root, and a claim. `AbsentRootsEmpty`: an object with no record has empty roots on actual paths and on a member's run alone. `JoinChildrenFresh`: no object of a child's subtree exists at the launch or at a cut before its turn | `ObjectRoots.lean` |
-| 3 | `JoinObjectInputsHold`: the frozen and word inputs of the next child at a cut | `JoinObjectInputs.lean` |
-| 4 | `JoinFrozenAgree`: the frozen values after the last child, older ones and those a child created | `JoinFrozen.lean` |
-| 5 | `JoinWordsAgree`: the starter's private words after the last child | `JoinWords.lean` |
+| Part | Item | Statements | File |
+| --- | --- | --- | --- |
+| 2 | #1599 | `ObjectRootSteps`: how one step can change an object's record, frozen root and word, its creation, death and the later release of its root, and a claim. `AbsentRootsEmpty`: an object with no record has empty roots on actual paths and on a member's run alone. `JoinChildrenFresh`: no object of a child's subtree exists at the launch or at a cut before its turn | `ObjectRoots.lean` |
+| 3 | #1600 | `JoinObjectInputsHold`: the frozen and word inputs of the next child at a cut | `JoinObjectInputs.lean` |
+| 4 | #1601 | `JoinFrozenAgree`: the frozen values after the last child, older ones and those a child created | `JoinFrozen.lean` |
+| 5 | #1602 | `JoinWordsAgree`: the starter's private words after the last child | `JoinWords.lean` |
 
 A member's isolated word read or claim needs a word private to that
 member (`SoloRow`, `Machine.privateWord`, whose `handlesConfined` requires
