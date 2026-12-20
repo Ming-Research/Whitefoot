@@ -548,14 +548,12 @@ end Case
 
 /-- A reference that survives the whole event has the judgment's answers for each location of
 each of its static accesses. -/
-theorem answers_of_survives {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty}
-    {x : RowAccess d.toRowRun} {sa : SAccess Ty} {h : Holder Ty}
-    (atEvent : x.atEvent pre e sa)
+theorem answers_of_survives {d : RowContext C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
+    {sa : SAccess Ty} {h : Holder Ty} (events : d.node.evs = pre ++ e :: post)
+    (mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e)
     (popOnly : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none)
     (survives : h ∈ (evStep d.context (d.captures pre).input e).1.holders) (valid : h.invalid = none) :
     ∀ l' ∈ sa.locs, Answers d.context h sa l' := by
-  obtain ⟨post, _, _, events, access, _⟩ := atEvent
-  have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by simp [access]
   have ev : e ∈ d.node.evs := by rw [events]; simp
   have notTransfer : ∀ f n, e ≠ .transfer f n := by
     have no := List.any_eq_false.mp d.ordinary e ev
@@ -610,8 +608,10 @@ theorem rowEditShares : RowEditShares := by
   dsimp only
   intro boundary prefixFacts atEvent facts popOnly compare select roots beginReads shared member survives
     valid named witness
+  obtain ⟨post, _, _, events, access, _⟩ := id atEvent
+  have mem : sa ∈ evAccesses d.context (d.captures pre).input pre.length e := by simp [access]
   exact sharesOfAnswers d pre e s prior G x sa h w boundary prefixFacts atEvent facts popOnly compare select
-    roots beginReads shared member (answers_of_survives atEvent popOnly survives valid)
+    roots beginReads shared member (answers_of_survives events mem popOnly survives valid)
     (fun _ _ _ => survives) valid named witness
 
 end Kernel.RowEditAccess
