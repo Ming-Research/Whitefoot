@@ -77,13 +77,9 @@ private theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
       case deref =>
         simp only [resolve, RowPath.subst, RPlace.extend, List.cons_append] at hl ⊢
         split at hl
-        · rename_i holder hh
-          obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
-          rw [hh]
+        · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
           exact List.mem_map.mpr ⟨u, hu, by cases u <;> simp [Loc.extend, RPlace.extend]⟩
-        · rename_i hh
-          obtain rfl := List.mem_singleton.mp hl
-          rw [hh]
+        · obtain rfl := List.mem_singleton.mp hl
           exact List.mem_singleton_self _
 
 /-- A captured prefix suffices for an exact path. For a cover the anchor
@@ -213,6 +209,7 @@ private theorem ordinary (d : RowRun C P Ty) (old : Within chosen d.b d.f.act d.
       rw [← (Root.binding.inj eq).2, reserved] at hy
       contradiction
 
+omit [Code C P] in
 private theorem transfer {R : Realized C P Ty} {fn : Nat} {t : Store} {c : Ctx Ty}
     (old : Within chosen b act s) (hb : R.prog[fn]? = some b)
     (form : programFormed R.tc R.pr R.prog = true) (body : c.body = b)
@@ -312,5 +309,545 @@ private theorem Within.row (old : Within chosen b act m.store) (hb : R.prog[fn]?
     rw [single] at ent copy empty
     exact transfer (R := R) old hb reach.1.2.1 rfl ent copy empty e he hw x slot h hr q hq
 
+private theorem Within.plain (old : Within chosen b act s) (steps : StackOrder.Plain s t) :
+    Within chosen b act t := by
+  induction steps with
+  | refl => exact old
+  | put_plain _ put plain ih =>
+    intro e he hw x slot h hr q hq
+    obtain ⟨ts, ht⟩ := has_targets hq
+    rcases reference_after_put put hr ht with prior | ⟨_, eq⟩
+    · exact ih e he hw x slot h prior q hq
+    · rw [plain h eq] at ht
+      contradiction
+  | drop _ a ih =>
+    intro e he hw x slot h hr
+    by_cases eq : act = a
+    · subst a
+      rw [FrameStep.root?_drop_self] at hr
+      contradiction
+    · rw [FrameStep.root?_drop_other _ _ (fun _ he => eq (Root.binding.inj he).1)] at hr
+      exact ih e he hw x slot h hr
+
+private theorem Within.bind (old : Within chosen b act s) {a : ActId} (ne : act ≠ a)
+    (args : List (String × Held)) : Within chosen b act (bindArgs s a args) := by
+  intro e he hw x slot h hr
+  rw [(FrameStep.bindArgs_roots s a args).2 _ (fun _ he => ne (Root.binding.inj he).1)] at hr
+  exact old e he hw x slot h hr
+
+/-! ## The frame above the original caller -/
+
+open Strands
+
+private structure Call where
+  strand : StrandId
+  depth : Nat
+  act : ActId
+  fn : Nat
+  positive : 0 < act.2
+
+variable {w : Call} {nodes : P → Option (Nat × Nat)} {xs : List (Strand P)}
+  {fs gs : List (Frame P)} {x y : Strand P}
+
+private def Away (w : Call) (fs : List (Frame P)) : Prop :=
+  ∀ f ∈ fs, f.act ≠ w.act
+
+private def Marked (w : Call) (nodes : P → Option (Nat × Nat)) (fs : List (Frame P)) : Prop :=
+  ∃ above g below, fs = above ++ g :: below ∧ below.length = w.depth ∧ Away w above ∧
+    g.act = w.act ∧ ∃ j, nodes g.point = some (w.fn, j)
+
+private def Located (w : Call) (nodes : P → Option (Nat × Nat)) (xs : List (Strand P)) : Prop :=
+  (∃ x, strandAt xs w.strand = some x ∧ Marked w nodes x.frames) ∧
+  ∀ y ∈ xs, y.id ≠ w.strand → Away w y.frames
+
+private def Deep (w : Call) (xs : List (Strand P)) : Prop :=
+  ∀ y, strandAt xs w.strand = some y → w.depth < y.frames.length
+
+private theorem Located.top (loc : Located w nodes xs) (hs : strandAt xs sid = some st)
+    (fr : st.frames = f :: fs) (eq : f.act = w.act) : ∃ j, nodes f.point = some (w.fn, j) := by
+  obtain ⟨mem, id⟩ := strandAt_some hs
+  have same : sid = w.strand := by
+    by_contra ne
+    exact loc.2 st mem (by rwa [id]) f (by rw [fr]; exact List.mem_cons_self) eq
+  obtain ⟨x, hx, above, g, below, shape, _, away, _, point⟩ := loc.1
+  rw [same, hx] at hs
+  cases Option.some.inj hs
+  rw [fr] at shape
+  cases above with
+  | nil => cases shape; exact point
+  | cons a l =>
+    cases shape
+    exact (away _ List.mem_cons_self eq).elim
+
+private theorem Located.counted (loc : Located w R.nodeOf m.strands) (reach : R.Reached m) :
+    w.act.2 < (m.counts w.act.1).acts := by
+  obtain ⟨x, hx, above, g, below, shape, _, _, eq, _⟩ := loc.1
+  have mem : g ∈ x.frames := by simp [shape]
+  rw [← eq]
+  exact StackOrder.counted reach (strandAt_some hx).1 mem
+
+/-- How a control can change a stack. A pushed frame has a fresh
+activation. The depth bound below will rule out popping the marked frame. -/
+private inductive Move (w : Call) (nodes : P → Option (Nat × Nat)) :
+    List (Frame P) → List (Frame P) → Prop where
+  | same {fs} : Move w nodes fs fs
+  | top {f g : Frame P} {rest} (act : g.act = f.act)
+      (point : ∀ n j, nodes f.point = some (n, j) → ∃ k, nodes g.point = some (n, k)) :
+      Move w nodes (f :: rest) (g :: rest)
+  | push {fs gs} {g : Frame P} (prev : Move w nodes fs gs) (size : gs.length = fs.length)
+      (fresh : g.act ≠ w.act) : Move w nodes fs (g :: gs)
+  | pop {f rest} : Move w nodes (f :: rest) rest
+
+private theorem Move.away (move : Move w nodes fs gs) (old : Away w fs) : Away w gs := by
+  induction move with
+  | same => exact old
+  | top act _ =>
+    intro z hz
+    rcases List.mem_cons.mp hz with rfl | hz
+    · rw [act]
+      exact old _ List.mem_cons_self
+    · exact old z (List.mem_cons_of_mem _ hz)
+  | push _ _ fresh ih =>
+    intro z hz
+    rcases List.mem_cons.mp hz with rfl | hz
+    · exact fresh
+    · exact ih old z hz
+  | pop => exact fun z hz => old z (List.mem_cons_of_mem _ hz)
+
+private theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs)
+    (deep : w.depth < gs.length) : Marked w nodes gs := by
+  induction move with
+  | same => exact old
+  | @top f g rest act point =>
+    obtain ⟨above, a, below, shape, len, away, eq, j, hj⟩ := old
+    cases above with
+    | nil =>
+      cases shape
+      exact ⟨[], g, rest, rfl, len, away, act.trans eq, point _ _ hj⟩
+    | cons a' tail =>
+      cases shape
+      refine ⟨g :: tail, a, below, rfl, len, ?_, eq, j, hj⟩
+      intro z hz
+      rcases List.mem_cons.mp hz with rfl | hz
+      · rw [act]
+        exact away _ List.mem_cons_self
+      · exact away z (List.mem_cons_of_mem _ hz)
+  | @push fs gs g prev size fresh ih =>
+    have lt : w.depth < gs.length := by
+      obtain ⟨above, a, below, shape, len, _⟩ := old
+      rw [size, shape, List.length_append, List.length_cons, len]
+      omega
+    obtain ⟨above, a, below, shape, len, away, eq, here⟩ := ih old lt
+    refine ⟨g :: above, a, below, by rw [shape]; rfl, len, ?_, eq, here⟩
+    intro z hz
+    rcases List.mem_cons.mp hz with rfl | hz
+    · exact fresh
+    · exact away z hz
+  | pop =>
+    obtain ⟨above, a, below, shape, len, away, eq, here⟩ := old
+    cases above with
+    | nil => cases shape; omega
+    | cons _ tail =>
+      cases shape
+      exact ⟨tail, a, below, rfl, len, fun z hz => away z (List.mem_cons_of_mem _ hz), eq, here⟩
+
+private theorem Located.set (loc : Located w nodes xs) (hs : strandAt xs sid = some x)
+    (id : y.id = x.id) (move : Move w nodes x.frames y.frames)
+    (deep : Deep w (setL xs y)) : Located w nodes (setL xs y) := by
+  obtain ⟨⟨z, hz, mark⟩, other⟩ := loc
+  constructor
+  · by_cases same : z.id = y.id
+    · have new := strandAt_setL_self hz same
+      have eq : w.strand = sid := (strandAt_some hz).2.symm.trans
+        (same.trans (id.trans (strandAt_some hs).2))
+      rw [← eq, hz] at hs
+      cases Option.some.inj hs
+      exact ⟨y, new, move.marked mark (deep y new)⟩
+    · exact ⟨z, strandAt_setL_other hz same, mark⟩
+  · intro u hu
+    obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+    dsimp only
+    split
+    · intro ne
+      exact move.away (other x (strandAt_some hs).1 (by rwa [← id]))
+    · exact other v hv
+
+private theorem Located.append (loc : Located w nodes xs) (away : Away w y.frames) :
+    Located w nodes (xs ++ [y]) := by
+  obtain ⟨⟨z, hz, mark⟩, other⟩ := loc
+  refine ⟨⟨z, FrameStep.find?_append_some hz, mark⟩, ?_⟩
+  intro u hu ne
+  rcases List.mem_append.mp hu with hu | hu
+  · exact other u hu ne
+  · cases List.mem_singleton.mp hu
+    exact away
+
+private theorem nextPoint {p q : P} {n j : Nat}
+    (here : nodes p = some (n, j)) (next : ∃ k, nodes q = some (n, k)) :
+    ∀ n' j', nodes p = some (n', j') → ∃ k, nodes q = some (n', k) := by
+  intro n' j' h
+  rw [here] at h
+  cases h
+  exact next
+
+/-! ## The control after the row -/
+
+variable {u : Machine P} {effects : List Effect}
+
+/-- Repointing includes a self transfer. A join and an atomic begin
+keep their point until the corresponding waiting step finishes. -/
+private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Access}
+    {eff : List Effect} (old : Within chosen b w.act m.store)
+    (loc : Located w nodes m.strands) (count : w.act.2 < (m.counts w.act.1).acts)
+    (hs : strandAt m.strands sid = some st) (fr : st.frames = f :: fs)
+    (id : x.id = st.id) (xf : x.frames = st.frames)
+    (point : nodes f.point = some (g, j)) (stays : ControlStays nodes g node ctl)
+    (hc : applyControl env m x f fs ctl accs eff = .next u effects) (deep : Deep w u.strands) :
+    Within chosen b w.act u.store ∧ Located w nodes u.strands := by
+  have replace (y : Strand P) (shape : u.strands = setL m.strands y) (hid : y.id = st.id)
+      (move : Move w nodes (f :: fs) y.frames) : Located w nodes u.strands := by
+    rw [shape] at deep ⊢
+    exact loc.set hs hid (by rw [fr]; exact move) deep
+  cases ctl
+  case goto n =>
+    refine ⟨?_, replace _ (goto_strands hc) id (.top rfl (nextPoint point stays))⟩
+    simp only [applyControl] at hc
+    cases hc
+    exact old
+  case scopeExit ends rel n =>
+    obtain ⟨ps, h⟩ := scopeExit_strands hc
+    refine ⟨?_, replace _ h id (.top rfl (nextPoint point stays))⟩
+    simp only [applyControl] at hc
+    split at hc
+    · cases hc
+      simp only [Machine.setStrand]
+      split
+      · exact old
+      · simpa only [Machine.emit_store] using old
+    · cases hc
+  case call entry args dests resume =>
+    have fresh : (f.origin, (m.counts f.origin).acts) ≠ w.act := by
+      intro eq
+      rw [← eq] at count
+      exact Nat.lt_irrefl _ count
+    refine ⟨?_, replace _ (call_strands hc) id
+      (.push (.top rfl (nextPoint point stays.2)) rfl fresh)⟩
+    simp only [applyControl] at hc
+    cases hc
+    simp only [Machine.setStrand, Machine.setCounts, Machine.emit_store]
+    exact old.bind fresh.symm args
+  case ret r =>
+    refine ⟨old.plain (StackOrder.ret_store .refl hc), ?_⟩
+    rcases ret_strands hc with h | ⟨eq, _, _, h⟩ | ⟨eq, _, _, h⟩ | ⟨_, _, _, h⟩
+    · rw [h]; exact loc
+    · subst fs; exact replace _ h id .pop
+    · subst fs; exact replace _ h id .pop
+    · subst fs; exact replace _ h id .pop
+  case create kind walk value dest n =>
+    cases kind <;> try contradiction
+    refine ⟨?_, replace _ (ctlCreate_strands hc) id (.top rfl (nextPoint point stays))⟩
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i mc he
+      cases hc
+      apply old.plain
+      exact .put_plain (.put_plain .refl (Store.put_root _ _ _) (fun _ e => by cases e; rfl))
+        (create_ok_store he) (fun _ e => by cases e; rfl)
+    · cases hc
+  case start entry args dest n walk =>
+    obtain ⟨z, hz, _, start, _⟩ := start_strands hc
+    have fresh (o : StrandId) : (o, 0) ≠ w.act := by
+      intro eq
+      have pos := w.positive
+      rw [← eq] at pos
+      exact Nat.lt_irrefl _ pos
+    constructor
+    · simp only [applyControl] at hc
+      cases hc
+      simp only [Machine.setStrand, Machine.emit_store, Machine.setCounts]
+      exact old.bind (fresh _).symm args
+    · have away : Away w z.frames := by
+        intro a ha
+        rw [start] at ha
+        cases List.mem_singleton.mp ha
+        exact fresh _
+      rw [hz] at deep ⊢
+      refine (loc.append away).set (sid := sid) (FrameStep.find?_append_some hs) id ?_ deep
+      rw [fr]
+      exact .top rfl (nextPoint point stays)
+  case join n =>
+    refine ⟨?_, replace _ (join_strands hc) id (.top rfl (fun _ j h => ⟨j, h⟩))⟩
+    simp only [applyControl] at hc
+    cases hc
+    exact old
+  case joinOne dest n =>
+    obtain ⟨_, _, _, _, _, h⟩ := joinOne_strands hc
+    refine ⟨?_, replace _ h id (.top rfl (fun _ j h => ⟨j, h⟩))⟩
+    simp only [applyControl] at hc
+    split at hc <;> cases hc
+    exact old
+  case share o dest n =>
+    refine ⟨?_, replace _ (ctlShare_strands hc) id (.top rfl (nextPoint point stays))⟩
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i _ he
+      cases hc
+      exact old.plain (StackOrder.Plain.share .refl he)
+    · cases hc
+  case atomicBegin o hd n =>
+    refine ⟨?_, replace _ (ctlAtomicBegin_strands hc).2 id ?_⟩
+    · simp only [applyControl] at hc
+      split at hc
+      · cases hc
+      · split at hc
+        · rename_i _ he
+          cases hc
+          simp only [Machine.setStrand, StackOrder.begin_store he]
+          exact old
+        · cases hc
+    · change Move w nodes (f :: fs) x.frames
+      rw [xf, fr]
+      exact .same
+  case atomicEnd n =>
+    obtain ⟨_, h⟩ := ctlAtomicEnd_strands hc
+    refine ⟨?_, replace _ h id (.top rfl (nextPoint point stays))⟩
+    simp only [applyControl] at hc
+    split at hc
+    · rename_i _ _ he
+      cases hc
+      simp only [Machine.setStrand, StackOrder.complete_store _ he]
+      exact old
+    · cases hc
+  all_goals contradiction
+
+/-! ## Following the call through the execution -/
+
+private def Live (w : Call) (R : Realized C P Ty) (chosen : Place → Prop) (b : Body Ty)
+    (m : Machine P) : Prop :=
+  Within chosen b w.act m.store ∧ Located w R.nodeOf m.strands
+
+private theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
+    (hb : R.prog[w.fn]? = some b) (hu : stepStrand R.code R.env m sid = .next u effects)
+    (deep : Deep w u.strands) : Live w R chosen b u := by
+  obtain ⟨old, loc⟩ := live
+  have shape := reached_strands h.1 h.2.2.1
+  obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape hu
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have change (y : Strand P) (strands : u.strands = setL m.strands y) (id : y.id = st.id)
+      (move : Move w R.nodeOf st.frames y.frames) : Located w R.nodeOf u.strands := by
+    rw [strands] at deep ⊢
+    exact loc.set hs id move deep
+  cases hp : st.pending with
+  | cons p ps =>
+    rw [stepStrand_pending hend hs hc hex hp] at hu
+    cases p with
+    | release q walk =>
+      cases hr : release walk m st.id q with
+      | error err => simp [pendingStep, hr] at hu
+      | ok res =>
+        obtain ⟨m₃, pend⟩ := res
+        simp only [pendingStep, hr] at hu
+        cases hu
+        refine ⟨old.plain (StackOrder.Plain.release .refl hr), ?_⟩
+        rw [setStrand_strands, release_strands hr] at deep ⊢
+        exact loc.set hs rfl .same deep
+    | endOfLife o recv =>
+      cases hr : endOfLife m st.id o recv with
+      | error err => simp [pendingStep, hr] at hu
+      | ok res =>
+        obtain ⟨m₃, pend⟩ := res
+        simp only [pendingStep, hr] at hu
+        cases hu
+        refine ⟨old.plain (StackOrder.life_plain h hr), ?_⟩
+        rw [setStrand_strands, endOfLife_strands hr] at deep ⊢
+        exact loc.set hs rfl .same deep
+    | drop a =>
+      simp only [pendingStep] at hu
+      split at hu
+      · cases hu
+      · cases hu
+        constructor
+        · simp only [Machine.setStrand, Machine.dropActivation_store, Machine.emit_store]
+          exact old.plain (.drop .refl a)
+        · rw [setStrand_strands, Machine.dropActivation_strands, Machine.emit_strands] at deep ⊢
+          exact loc.set hs rfl .same deep
+  | nil =>
+    rcases (shape.2.2 st mem).mode with hmode | ⟨g, rest, ids, next, hfr, hmode, wait⟩ |
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, _, wait⟩
+    · rw [stepStrand_row hend hs hc hex hp hmode] at hu
+      have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+      unfold rowStep at hu
+      rw [hreach] at hu
+      cases hfr : st.frames with
+      | nil => simp [hfr] at hu
+      | cons f callers =>
+        have run : RunningFrame R.code R.env m sid st f := ⟨h.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
+        cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+        | stuck why => simp [hfr, res] at hu
+        | ok t evs ctl =>
+          have post := old.row hb h run (loc.top hs hfr) res
+          obtain ⟨fn, j, point, hrz⟩ := realizes_at h.1 run
+          rw [res] at hrz
+          obtain ⟨cx, st0, node, hat, hacts, _⟩ := stepRealizes_ok hrz
+          obtain ⟨body, hbody, _, hnd, rfl⟩ := nodeAt?_some hat
+          simp only [stepActs, Bool.and_eq_true] at hacts
+          have typed : ∀ f' k, node.evs.getLast? = some (.transfer f' k) → f' = fn := by
+            intro f' k hl
+            have hty := (callsTyped_at h.1.2.2.2.1 hbody (List.mem_of_getElem? hnd)
+              (Ev.mem_of_getLast? hl)).1
+            simp only [evTyped, Bool.and_eq_true, beq_iff_eq] at hty
+            exact hty.1
+          have stays := controlMatches_stays hnd typed hacts.2
+          simp only [hfr, res] at hu
+          obtain ⟨M, accs, eff, hMs, hMc, hMt, applyCtl⟩ : ∃ (M : Machine P)
+              (accs : List Access) (eff : List Effect), M.strands = m.strands ∧
+              (∀ o, M.counts o = m.counts o) ∧ M.store = t ∧
+              applyControl R.env M { st with frames := f :: callers, steps := st.steps + 1 }
+                f callers ctl accs eff = .next u effects :=
+            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+              fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
+              by simp only [Machine.noteClaims_store, Machine.emit_store], hu⟩
+          exact control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
+            (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact loc.counted h)
+            (by rw [hMs]; exact hs) hfr rfl hfr.symm point stays applyCtl deep
+    · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait
+      obtain ⟨st', h2, id, _, _, _, _, _, _, _, hfr'⟩ :=
+        joining_strands hend hs hc hex hp hmode hfr hu
+      refine ⟨old.plain (StackOrder.joining_store hend hs hc hex hp hmode .refl
+        (StackOrder.result_plain h) hu), change st' h2 id ?_⟩
+      rw [hfr, hfr']
+      exact .top rfl (nextPoint point ⟨k, nextAt⟩)
+    · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait
+      obtain ⟨st', h2, id, _, _, _, _, _, hcase⟩ := atomic_strands hend hs hc hex hp hmode hfr hu
+      refine ⟨by rw [StackOrder.atomic_store hend hs hc hex hp hmode hu]; exact old, change st' h2 id ?_⟩
+      rcases hcase with ⟨_, same, _⟩ | ⟨_, _, moved⟩
+      · rw [same]; exact .same
+      · rw [hfr, moved]; exact .top rfl (nextPoint point ⟨k, nextAt⟩)
+
+private theorem duration (hb : R.prog[w.fn]? = some b) (h : R.Reached m)
+    (live : Live w R chosen b m) (path : ReachesAbove R.code R.env w.strand w.depth m u) :
+    Live w R chosen b u := by
+  induction path with
+  | refl => exact live
+  | step m m' n src step deep _ ih =>
+    refine ih ⟨h.1, h.2.1, h.2.2.1.tail step, h.2.2.2⟩ ?_
+    cases src with
+    | strand s =>
+      have byStep : stepBy R.code R.env m s = some m' := step
+      obtain ⟨u, eff, hu⟩ := stepBy_next byStep
+      unfold stepBy at byStep
+      simp only [hu] at byStep
+      split at byStep
+      · cases byStep
+        exact strandStep h live hb hu deep
+      · cases byStep
+    | host s => exact (StrandsShape.no_production (reached_strands h.1 h.2.2.1) step).elim
+    | terminate =>
+      obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
+      unfold Live
+      rw [hs, hst]
+      exact live
+
+/-! ## The two ends of the duration -/
+
+private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
+    {args : List (String × Held)} {entry resume : P} {dests : List Place}
+    (reach : R.Reached m₀) (run : RunningFrame R.code R.env m₀ w.strand st₀ g₀)
+    (row : R.result m₀ st₀ g₀ = .ok t evs (.call entry args dests resume))
+    (hs : m.strand? w.strand = some st) (hf : st.frames.head? = some f)
+    (len : st.frames.length = w.depth + 1) (point : R.nodeOf f.point = some (w.fn, 0))
+    (hb : R.prog[w.fn]? = some b) (names : args.map Prod.fst = b.boundNames)
+    (store : m.store = bindArgs t w.act args) (act : f.act = w.act)
+    (fresh : w.act = (g₀.origin, (m₀.counts g₀.origin).acts))
+    (stacks : m.strands = setL m₀.strands st)
+    (selected : ∀ r ∈ b.row, r.cat = .writes →
+      ∀ q ∈ selPlaces R.tc (R.val m₀ g₀) m.store w.act r.path.place, chosen q) :
+    Live w R chosen b m := by
+  constructor
+  · intro e he hw x slot h root q hq
+    rcases slot with rfl | ⟨i, _, _, rfl⟩
+    · refine ⟨q, selected e he hw q ?_, ov_covers_refl q⟩
+      rw [ov_selPlaces, concretize_entry, root, Option.bind_some]
+      exact hq
+    · obtain ⟨_, _, _, _, _, _, _, _, formed, _⟩ := reach.1
+      have missing := ReleaseOwners.no_argument (R := R) (args := args) formed point
+        (by simp [hb, names]) i
+      have eq : (bindArgs t w.act args).root? (.binding w.act (tempName "arg" i)) =
+          t.root? (.binding w.act (tempName "arg" i)) :=
+        bind_fold_other args (t.beginActivation w.act) missing
+      rw [store, eq] at root
+      have inv := FrameStep.inv_reaches run.1 (FrameStep.inv_start R.code)
+      obtain ⟨bound, acts, _⟩ := FrameStep.execRow_frame _ _ _ _ _ _ row inv.bound
+      have mem := bound w.act (tempName "arg" i) (by rw [root]; rfl)
+      rw [acts] at mem
+      have lt := (inv.acts w.act mem).1
+      rw [fresh] at lt
+      exact (Nat.lt_irrefl _ lt).elim
+  · refine ⟨⟨st, hs, ?_⟩, ?_⟩
+    · cases shape : st.frames with
+      | nil => simp [shape] at hf
+      | cons a rest =>
+        simp only [shape, List.head?_cons, Option.some.injEq] at hf
+        subst a
+        exact ⟨[], f, rest, rfl, by simpa [shape] using len, by simp [Away], act, 0, point⟩
+    · intro y hy ne
+      rw [stacks] at hy
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
+      split at ne
+      · exact (ne (strandAt_some hs).2).elim
+      · intro a ha eq
+        have lt := StackOrder.counted reach hz ha
+        rw [eq, fresh] at lt
+        exact Nat.lt_irrefl _ lt
+
+private theorem finish {j : Nat} (live : Live w R chosen b m)
+    (run : RunningFrame R.code R.env m w.strand st f) (point : R.nodeOf f.point = some (fn, j))
+    (len : st.frames.length = w.depth + 1) :
+    fn = w.fn ∧ Within chosen b f.act m.store := by
+  obtain ⟨y, hy, above, a, below, shape, size, _, eq, k, here⟩ := live.2.1
+  have hs : strandAt m.strands w.strand = some st := run.2.2.1
+  rw [hs] at hy
+  cases Option.some.inj hy
+  rw [shape, List.length_append, List.length_cons] at len
+  have empty : above = [] := List.length_eq_zero_iff.mp (by omega)
+  obtain ⟨rest, fr⟩ := run.2.2.2.2.2
+  rw [empty, List.nil_append, fr] at shape
+  have same := (List.cons.inj shape).1
+  rw [← same, point] at here
+  exact ⟨(Prod.mk.inj (Option.some.inj here)).1, by rw [same, eq]; exact live.1⟩
+
 end CallScope
+
+open CallScope in
+/-- OWN-9 and EFF-5. Each external write of the callee is covered by
+a declared path selected in the store and valuation of the original call. -/
+theorem callAliasing : CallAliasing := by
+  intro C P Ty _ _ R m₀ m₁ m s st₀ st g₀ f fn' j' fn j store₀ evs₀ entry resume args dests
+    b' node' e callee writes run₀ point₀ row hb' hn' last called step path hr run len
+    store evs ctl res a ha hw ho
+  have reach := Realized.reached_of_premises hr.1
+  obtain ⟨st₁, f₁, b, hs, hf, size, point, hb, names, bound, fresh, stacks, selected⟩ :=
+    entry_places_selected reach.1 run₀ point₀ row hb' hn' last called step
+  have pos : 0 < f₁.act.2 := by
+    rw [fresh]
+    exact (FrameStep.inv_reaches run₀.1 (FrameStep.inv_start R.code)).first _
+  let w : Call := ⟨s, st₀.frames.length, f₁.act, callee, pos⟩
+  let chosen := fun p => ∃ path ∈ writes, p ∈ selPlaces R.tc (R.val m₀ g₀) store₀ g₀.act path
+  have before : R.Reached m₀ := ⟨reach.1, reach.2.1, run₀.1, reach.2.2.2⟩
+  have after : R.Reached m₁ :=
+    ⟨reach.1, reach.2.1, run₀.1.tail (s := .strand s) step, reach.2.2.2⟩
+  have start : Live w R chosen b m₁ := by
+    refine initial before run₀ row hs hf size point hb names bound rfl fresh stacks ?_
+    intro r he wr q hq
+    obtain ⟨p, hp, eq⟩ := selected r he wr
+    rw [eq] at hq
+    exact ⟨p, hp, hq⟩
+  have live := duration (w := w) hb after start path
+  obtain ⟨same, within⟩ := finish live run hr.2.2 len
+  have body : R.prog[fn]? = some b := by rw [same]; exact hb
+  refine writes_under_call hr body ?_ res ha hw ho
+  intro r he wr q hq
+  obtain ⟨p, ⟨written, mem, hp⟩, covers⟩ := within.entry R.tc (R.val m f) he wr hq
+  exact ⟨written, mem, p, hp, covers⟩
+
 end Kernel
