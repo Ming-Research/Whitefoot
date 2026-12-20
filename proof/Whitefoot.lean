@@ -445,6 +445,7 @@ import Whitefoot.TypeProof.ArgumentHeads
 import Whitefoot.TypeProof.ArgumentOccurrences
 import Whitefoot.TypeProof.ArgumentBindings
 import Whitefoot.TypeProof.ArgumentCallables
+import Whitefoot.TypeProof.ArgumentSlices
 import Whitefoot.TypeProof.ArgumentInduction
 import Whitefoot.TypeProof.ArgumentTraces
 import Whitefoot.TypeProof.ArgumentStream

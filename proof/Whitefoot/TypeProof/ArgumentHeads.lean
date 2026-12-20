@@ -46,10 +46,10 @@ private theorem term {t : Modules.CTerm}
 
 /-- Each operand is resolved at its own span. A successful lookup
 has the same result at the enclosing argument's site. -/
-theorem Clean.constant (h : Clean sc) {c : Modules.ConstW} (written : WrittenItem sc pt s w)
+theorem Clean.constant (h : Clean sc) {c : Modules.ConstW} (written : (pt, w, s) ∈ rawItems sc.d)
     (mem : WTok.const c ∈ w) (site : Site) :
     ∃ a, Expands sc pt site [[.const c]] [.constant a] := by
-  obtain ⟨ts, parent, root, tok⟩ := written_root sc pt s w written c mem
+  obtain ⟨ts, parent, root, tok⟩ := raw_const_root written c mem
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp root
   obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp tok
   have checks := const_lookups sc i j pt ts parent c hi hj

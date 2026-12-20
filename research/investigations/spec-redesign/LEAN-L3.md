@@ -1796,6 +1796,16 @@ complete table check for obtaining the actual function. Counting every
 resolved binding prefix would invent a cycle for `B::missing`. Treating
 every unavailable table as a missing member would misdiagnose `B::run`.
 
+The [proof check on the repair](https://github.com/Ming-Research/Whitefoot/actions/runs/50582232887/job/156077727174)
+at `512e9242a` passed the six guards and their controls. Both forms of
+`B::run` give the two routes above at the declaration sites. Both forms
+of `B::missing` give semantic FN-3 condition 6 at the use without a
+return edge. The proof of `bindingCycleChecks_of` relates the new
+declaration lookup to the written step in both directions, with the
+same module and inventory premises. This run also passed the earlier
+member, qualifier and Run reference guards. Its wide rebuild took
+389.337 seconds against a budget of 290 seconds.
+
 ### Entry boundaries and non-nominal heads (#1418)
 
 The isolated check above also built `Fixtures.ConstSources` with the
