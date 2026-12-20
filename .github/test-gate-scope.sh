@@ -629,24 +629,39 @@ for line, reason in [(f"    uses: ./.github/workflows/{name}\n", "calls") for na
     else:
         raise SystemExit(f"{workflow}: wiring check accepted removal of {line.strip()}")
 
-# The called gate takes every group, which only its own selection step decides:
-# it must accept the call and treat the weekly caller as a full run.
+# The called gate takes every group, which only the one place that selects the
+# jobs decides: gate.yml must accept the call, keep the weekly caller's runs
+# apart from a manual run of the same commit, and hand the checked head and
+# base to .github/gate-matrix.sh, which treats the weekly caller as a full run
+# (.github/test-gate-matrix.sh runs that choice).
 gate = (root / ".github" / "workflows" / "gate.yml").read_text()
+matrix = (root / ".github" / "gate-matrix.sh").read_text()
 
-def check_gate(text):
-    if not re.search(r"^  workflow_call:$", text, re.M):
+def check_gate(gate, matrix):
+    if not re.search(r"^  workflow_call:$", gate, re.M):
         raise ValueError("gate.yml has no workflow_call trigger, so weekly.yml cannot call it")
-    if '"$GITHUB_WORKFLOW" = weekly' not in text:
-        raise ValueError("gate.yml does not select every group for the weekly caller")
+    if "github.workflow == 'weekly' && 'weekly-'" not in gate:
+        raise ValueError("gate.yml has no concurrency group of its own for the weekly caller")
+    if '--run "$CHECKED_HEAD" "$REVIEW_BASE"' not in gate:
+        raise ValueError("gate.yml does not select its jobs by the run's context")
+    if '[ "${GITHUB_WORKFLOW:-}" = weekly ]' not in matrix:
+        raise ValueError("gate-matrix.sh does not select every group for the weekly caller")
 
-check_gate(gate)
-for line in ["  workflow_call:\n", '[ "$GITHUB_WORKFLOW" = weekly ] || ']:
+check_gate(gate, matrix)
+for line in ["  workflow_call:\n", "github.workflow == 'weekly' && 'weekly-'", '--run "$CHECKED_HEAD" "$REVIEW_BASE"']:
     try:
-        check_gate(gate.replace(line, "", 1))
+        check_gate(gate.replace(line, "", 1), matrix)
     except ValueError:
         pass
     else:
         raise SystemExit(f"gate.yml: wiring check accepted removal of {line.strip()}")
+line = '[ "${GITHUB_WORKFLOW:-}" = weekly ]'
+try:
+    check_gate(gate, matrix.replace(line, "false", 1))
+except ValueError:
+    pass
+else:
+    raise SystemExit(f"gate-matrix.sh: wiring check accepted removal of {line}")
 PY
 
 echo "gate-scope: every event decided as expected"

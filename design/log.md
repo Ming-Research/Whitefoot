@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-20 The gate before a merge selects its groups from the changed paths
+
+Nodes: development/verification
+
+Summary: For #852 the architect chose option 1 of which-runs-use-path-scope and option 1 of where-skipped-groups-run for the owner. Engine candidates and automatic pull request checks run the static group and the groups their changed paths need, against one review base that static and the verdict also use; author, main, weekly and release runs take every group. The decision a-green-hosted-gate-is-make-check records the scope and the rejected narrower and wider scopings. The decision main-is-checked-whole-each-week now has weekly.yml call the gate in full, and records the rejected daily gate run. The decisions branch-checks-share-one-merge-base, macos-joins-only-hand-started-gates, ready-event-reuses-a-manual-run and slowest-gate-groups-run-in-parts-on-linux follow the selection and the pinned base.
+
 ## 2026-12-19 The engine merges this repository's works in lots
 
 Nodes: development/verification

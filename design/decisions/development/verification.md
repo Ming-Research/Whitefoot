@@ -101,14 +101,14 @@ Local correctness checks and the hosted correctness jobs use one Makefile group 
 - replaced: A CI command list written apart from the local one was on main; the owner changed it, because separately written workflow commands can drop a local check or add an unreported extra even when both call Make targets (data: `research/investigations/test-economy/redesign.md`).
 
 ### decision a-green-hosted-gate-is-make-check
-A hosted gate requires its path-selected groups on the exact head and base for engine and PR runs and the full `make check` for author, main, weekly and release runs; a local run can stand in.
+A hosted gate requires its path-selected groups on the exact head and base for engine and PR checks and the full `make check` otherwise; a local run reproduces a failure or stands in when CI is down.
 - replaced: Running the full inventory in every hosted gate was on main; the architect changed it for the owner, because both kinds of automatic pre-merge check can save CI work and authors can keep their full manual check.
 - rejected: an agent proposed scoping engine checks alone; the architect rejected it for the owner, because automatic PR checks would still run the full inventory.
 - rejected: an agent proposed scoping author runs by default with a separate full-check setting; the architect rejected it for the owner, because authors would have to opt in to the full check.
 - rejected: an agent proposed that every author run the full gate locally before handing work back; the owner rejected it, because the hosted jobs run the same Makefile groups and recipes, while a local run repeats them on one host at the author's cost.
 
 ### decision branch-checks-share-one-merge-base
-Branch checks share the merge base of origin/main and HEAD; batch dispatches use the verified manifest base and compare each landing with its predecessor; the gate pins its base for static.
+Branch checks share the merge base of origin/main and HEAD; batch dispatches use the verified manifest base and compare the specification at each landing with its predecessor; the gate pins its base.
 - replaced: Taking the specification archives' and the README translation's merge base with the local branch main was on main; the owner changed it, because a stale local main charged a branch that had merged newer origin/main with archives and log entries it never added.
 - replaced: Comparing the specification's readiness with origin/main's latest commit was on main; the owner changed it, because main's later changes then read as the branch's own and asked it for log entries it did not owe.
 - rejected: an agent proposed taking the local origin/main as it stands and naming the base in the output; the owner rejected it, because a stale origin/main puts the base before the fork point once the branch has merged newer main, so the same false reports stay and the base can differ from CI's.
@@ -238,7 +238,7 @@ A failed GitHub scope query fails the run unless it returns HTTP 404 or 410 for 
 - rejected: an agent proposed skipping the checks when the query fails; the owner rejected it, because a silent skip would leave a mergeable revision unchecked.
 
 ### decision macos-joins-only-hand-started-gates
-The gate runs its selected groups on Linux; a manual run started with its `macos` input runs every group on macOS too, as a release needs on its commit.
+The gate runs its selected groups on Linux; a manual run started with its `macos` input runs every group on macOS too, and a release needs such a run on its commit.
 - replaced: Running every group on both platforms in every push was on main; the owner changed it, because macOS jobs waited far longer than Linux jobs for hosted runners, and nothing could make sessions push less (data: `research/investigations/test-economy/time-budgets.md`).
 - replaced: Running both platforms in every run that checks a revision was on main; the owner changed it, because the hosted macOS runners take five jobs at a time, and a run's macOS jobs waited about 43 minutes while each ran under 10 minutes, holding merges back.
 - rejected: an agent proposed running macOS on each push to the main line; the owner rejected it, because the queue moves behind the merge, every main commit spends four macOS jobs though few are released, and a macOS-only fault turns the main line red.
