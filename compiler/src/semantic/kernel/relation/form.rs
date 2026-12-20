@@ -42,6 +42,8 @@ pub(crate) trait Env {
     fn binder_declaration(&self, binder: NodeId) -> Option<DeclarationId>;
     /// The declaration a place base uses, where it uses one.
     fn used_declaration(&self, pbase: NodeId) -> Option<DeclarationId>;
+    /// A resolved name unavailable at this proof point [REL-3].
+    fn pending_read(&self, pbase: NodeId) -> Option<super::PendingRead>;
     /// What a place base names, other than a range binder.
     fn name(&self, place: NodeId, pbase: NodeId) -> Result<Name, Unanswered>;
     /// A numeric literal's value and type; a generic numeric identity at a
@@ -232,6 +234,7 @@ struct Failure {
 }
 
 enum FailureKind {
+    Pending(Box<super::PendingRead>),
     Refused(Refusal),
     Preceded(&'static str),
     Unsupported(Limit),
@@ -284,6 +287,7 @@ impl Failure {
                 components: Vec::new(),
             });
         match self.kind {
+            FailureKind::Pending(read) => FormationFailure::Pending(read),
             FailureKind::Refused(reason) => FormationFailure::Refused { node, reason },
             FailureKind::Preceded(rule) => FormationFailure::Preceded { node, rule },
             FailureKind::Unsupported(limit) => FormationFailure::Unsupported { node, limit },
@@ -1258,6 +1262,9 @@ impl Former<'_> {
                 domain: self.domain,
             };
             return Ok(Value::Integer(Sum::term(read), ty));
+        }
+        if let Some(read) = self.env.pending_read(pbase) {
+            return Err(Failure { node: Some(pbase), kind: FailureKind::Pending(Box::new(read)) });
         }
         match self
             .env
