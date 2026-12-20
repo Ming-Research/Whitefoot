@@ -159,5 +159,154 @@ theorem all_roots (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup) (nd' : (
 
 end SameOn
 
+/-! ## What a frame's references select -/
+
+/-- A held value whose selection lies under roots `Z` names. -/
+def HeldIn (Z : Root → Prop) : Held → Prop
+  | .owned _ => True
+  | .ref p => Z p.root
+  | .range b es => Z b.root ∧ ∀ q ∈ es, Z q.root
+
+/-- A selection under roots `Z` names. -/
+def SelIn (Z : Root → Prop) : Option Sel → Prop
+  | some (.one q) => Z q.root
+  | some (.elems _ es) => ∀ q ∈ es, Z q.root
+  | none => True
+
+/-- Whatever binding `x` of activation `act` holds in `s` selects under `Z`. -/
+def NamedIn (Z : Root → Prop) (s : Store) (act : ActId) (x : String) : Prop :=
+  ∀ held, s.root? (.binding act x) = some held → HeldIn Z held
+
+theorem selIn_sel? {held : Held} (h : HeldIn Z held) : SelIn Z held.sel? := by
+  cases held with
+  | owned v => exact trivial
+  | ref p => exact h
+  | range b es => exact h.2
+
+theorem selIn_rootSel_refParam {act : ActId} {x : String} (hn : NamedIn Z s act (entryName x)) :
+    SelIn Z (rootSel s act (.refParam x)) := by
+  unfold rootSel
+  cases hr : s.root? (.binding act (entryName x)) with
+  | none => exact trivial
+  | some held =>
+    have hh := hn held hr
+    cases held with
+    | owned v => exact trivial
+    | ref p => exact hh
+    | range b es => exact hh.2
+
+variable {Ty : Type} [DecidableEq Ty]
+
+/-! ## Values of the right shape -/
+
+theorem holdsFitExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {q : Place}
+    {holes : List Place} (hq : Z q.root) :
+    holdsFitExcept tc s' t q holes = holdsFitExcept tc s t q holes := by
+  obtain ⟨r, path⟩ := q
+  unfold holdsFitExcept
+  simp only [h.get? path hq]
+
+theorem selFitsExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {holes : List Place}
+    {o : Option Sel} (ho : SelIn Z o) :
+    selFitsExcept tc s' holes t o = selFitsExcept tc s holes t o := by
+  cases o with
+  | none => rfl
+  | some sel =>
+    cases sel with
+    | one q =>
+      unfold selFitsExcept
+      exact holdsFitExcept_congr h ho
+    | elems b es =>
+      unfold selFitsExcept
+      cases tc.rangeElem? t with
+      | none => rfl
+      | some e =>
+        apply all_congr_of_mem (fun _ => Iff.rfl)
+        intro q hq
+        exact holdsFitExcept_congr h (ho q hq)
+
+theorem liveFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
+    {holes : List Place} {a : AState Ty} (hact : ∀ n, Z (.binding act n)) :
+    liveFit tc s' b act holes a = liveFit tc s b act holes a := by
+  unfold liveFit
+  apply all_congr_of_mem (fun _ => Iff.rfl)
+  intro x _
+  cases hd : b.decl? x with
+  | none => rfl
+  | some d =>
+    obtain ⟨t, m⟩ := d
+    cases m with
+    | own => exact holdsFitExcept_congr h (hact x)
+    | ref => rfl
+
+theorem entryTargetsFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
+    {holes : List Place} (hact : ∀ n, Z (.binding act n))
+    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x)) :
+    entryTargetsFit tc s' b act holes = entryTargetsFit tc s b act holes := by
+  unfold entryTargetsFit
+  apply all_congr_of_mem (fun _ => Iff.rfl)
+  rintro ⟨x, t, m⟩ hm
+  cases m with
+  | own => rfl
+  | ref =>
+    cases hin : b.inRow x with
+    | false => simp
+    | true =>
+      have hroot : rootSel s' act (.refParam x) = rootSel s act (.refParam x) := by
+        unfold rootSel
+        rw [h.root _ (hact _)]
+      have hsel := selIn_rootSel_refParam (hent x t hm hin)
+      simp only [hroot, selFitsExcept_congr h hsel]
+
+theorem temporariesFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
+    {holes : List Place} (hact : ∀ n, Z (.binding act n))
+    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedIn Z s act (tempName "arg" i)) :
+    temporariesFit tc s' b act holes = temporariesFit tc s b act holes := by
+  unfold temporariesFit
+  apply all_congr_of_mem (h.activationRoots act hact)
+  intro r hr
+  obtain ⟨n, rfl, _⟩ := (SameOn.mem_activationRoots s act r).mp hr
+  simp only [h.root _ (hact n)]
+  cases hrt : s.root? (.binding act n) with
+  | none => simp
+  | some held =>
+    cases hfi : (List.range b.params.length).find? (fun i => tempName "arg" i == n) with
+    | none => simp
+    | some i =>
+      have hn : tempName "arg" i = n := beq_iff_eq.mp (List.find?_some hfi)
+      cases held with
+      | owned v =>
+        cases hp : b.params[i]? with
+        | none => simp
+        | some p =>
+          obtain ⟨x, t, m⟩ := p
+          cases m with
+          | own => simp [holdsFitExcept_congr h (hact n)]
+          | ref => simp
+      | ref q =>
+        cases hp : b.params[i]? with
+        | none => simp
+        | some p =>
+          obtain ⟨x, t, m⟩ := p
+          cases m with
+          | own => simp
+          | ref =>
+            have hh := htemp i x t hp
+            rw [hn] at hh
+            have hq := hh _ hrt
+            simp [selFitsExcept_congr h (selIn_sel? hq)]
+      | range b' es =>
+        cases hp : b.params[i]? with
+        | none => simp
+        | some p =>
+          obtain ⟨x, t, m⟩ := p
+          cases m with
+          | own => simp
+          | ref =>
+            have hh := htemp i x t hp
+            rw [hn] at hh
+            have hq := hh _ hrt
+            simp [selFitsExcept_congr h (selIn_sel? hq)]
+
 end StrandLocal
 end Kernel
