@@ -1366,6 +1366,14 @@ row and in an exit walk respectively.
   handles after it, with those its control carries, are those before it, as
   a multiset, counted by `Held.handleList`), and an owned value it leaves in a
   temporary its node releases fits that release's type.
+  For a consuming arm or destructuring, the proof can read `callsTyped_at`
+  at the event to recover distinct binder indices, their types and the
+  covered fields as the complement of the bound fields. L3's typing relates
+  the fields checked by L2's [GRAM-8] judgment to these indices [OWN-13].
+  The L2 construct-row correspondence must show that the lowered cover list
+  writes each omitted field once and that each write carries the value at
+  its index. `releaseEventsFormed` separately checks for distinct indices
+  in the release inputs.
 - `ExitsWalkTheirType`: a scope exit's `k`th release carries the derived walk
   of its node's `k`th release's type, as a function, and that walk ends
   exactly the handles of the value it meets, the value its place holds after
