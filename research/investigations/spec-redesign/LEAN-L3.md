@@ -2072,7 +2072,7 @@ Three conclusions have different domains.
 | #1557 | `ModuleEnvironmentSources` | Uses lookup, expansion and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields. Compare the environments at the depths used by the readers. |
 | #1559 | `ModuleOperationSources` | Both typing reads must preserve actual scalar rows and introduce program types only from operands and type arguments. The effective reader still returns the raw result. `externalAt` checks the raw supplier independently. |
 | #1560 | `ModuleTypingSources` | Uses the preceding results for signatures, typing state, writes, slot and argument reports, TYPE-9 questions and transfer of clean per-declaration and CONST-2 checks. |
-| #1561 | `ModuleRecursionSources` | Uses lookup and expansion with #1060's supplier graph to preserve written edges and complete ordered FN-6 reports. |
+| #1561 | `ModuleRecursionSources` | Uses lookup and expansion with #1060's supplier graph to preserve the complete ordered FN-6 reports, including argument origins and receiver positions. |
 
 The full specialization still takes the original inventory and all
 unit suppliers. `fullInventory` and `fullStages` check its enumeration

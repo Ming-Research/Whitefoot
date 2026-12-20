@@ -64,7 +64,7 @@ private def requests (p : Program) (m : ModId) :=
 private def input (p : Program) (m : ModId) := (L3.ModuleInput.read p m).program
 
 private def invOf (p : Program) (m : ModId) :=
-  (L3.ModuleInput.read p m).inventory fixtureParams l3Fixture m
+  (L3.ModuleInput.read p m).inventory fixtureParams l3Fixture
 
 private def judgments := L3.ModuleInput.judgments fixtureParams l3Fixture
 

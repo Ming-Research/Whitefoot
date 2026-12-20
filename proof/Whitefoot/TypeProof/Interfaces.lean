@@ -47,21 +47,30 @@ theorem readsOnly_of (determined : ModuleInputDetermined) (pr : Modules.Params) 
   intro j hj p q m h
   rw [sameReports pr l3 j hj p q m (determined p q m h)]
 
+/-- The fixture observes every key used by the interface lookup map,
+including misses. The candidate performs no further selection. -/
+theorem requested (p : Modules.Program) (m : ModId) :
+    (read p m).interfaces = (ofView m (ownView (withEntries p []) m)).requests := by
+  simp [read, readView, ofView, Function.comp_def]
+
+theorem ownView_eq (p : Modules.Program) (m : ModId) :
+    ownView p m = ScopeView.of (fun _ _ => []) p.untyped m := by
+  simp only [ownView, ScopeView.of, List.map_map, Function.comp_def,
+    Modules.Program.untyped, ReportModules.lookupRecord] <;> rfl
+
 /-- A proof equation only. Moving erasure past each first lookup makes
 the existing erasure and entry lemmas applicable without changing what
 the executable reader fetches. -/
 private theorem normalized (p : Modules.Program) (m : ModId) :
     read p m =
       let q := withEntries p.untyped []
-      ofView (readView { q with records := [] } m (fun f => q.records.lookup f)) := by
-  have base : metadata p = { (withEntries p.untyped []) with records := [] } := by
-    cases hm : p.main <;> simp [metadata, withEntries, Modules.Program.untyped, hm]
+      ofView m (readView m (ScopeView.of (fun _ _ => []) q m) (fun f => q.records.lookup f)) := by
   have hits : hit p = fun f => (withEntries p.untyped []).records.lookup f := by
     funext f
     rw [EntryChange.recordsEq]
     exact (ReportModules.lookupRecord p.records f).symm
   unfold read
-  rw [base, hits]
+  rw [ownView_eq, EntryChange.untypedEntries, hits]
 
 theorem typedRead (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     read (p.typed pr l3) m = read p m := by
@@ -120,7 +129,7 @@ structure LocalChecks (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program
   access : Modules.mod5 p m = []
   prefixes : Modules.mod10StdPrefix p m = []
   inventory : type6Inventory pr l3 (read p m).program m = []
-  clean : Clean ((read p m).checks pr l3 m)
+  clean : Clean ((read p m).checks pr l3)
 
 /-- Selection and the checks on every supplier are available together.
 In particular a binding in another interface has its own FN-3 check. -/
@@ -154,7 +163,7 @@ theorem Passed.checked {pr : Modules.Params} {l3 : L3Params} {sel : Select}
   have res := six _ (List.mem_cons_of_mem _ List.mem_cons_self)
   have sem := six _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   let i := read p m
-  have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3 m) [m]) res sem
+  have staged := allStages (ReportStages.checks pr l3 i.program m (i.inventory pr l3) [m]) res sem
   exact ⟨member, aliases, access, prefixes, inv, (clean_iff _).mpr staged⟩
 
 /-! ## The readers of one module
@@ -207,7 +216,7 @@ def bindingReads (a b : NameScope) (n : ModId) (d : DeclView) : Prop :=
 /-- These reads precede inventory construction. In particular the
 integer reader has no premise about evaluation of constructed values. -/
 structure Expansions (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where
-  cycles : ((read p m).checks pr l3 m).bindings = (original pr l3 p m).bindings
+  cycles : ((read p m).checks pr l3).bindings = (original pr l3 p m).bindings
   scopes : ∀ n f d, retained p m n f d →
     let a := NameScope.of pr l3 (read p m).program n f d
     let b := NameScope.of pr l3 p n f d
@@ -219,12 +228,13 @@ structure Expansions (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
       argumentsAgree a b (some j) c.site c.targs ∧ argumentsAgree a b (some j) c.site c.bare) ∧
     ∀ c ∈ d.initializerCalls, argumentsAgree a b none c.site c.bare
 
-/-- An unrecognized own key may have no declaration in either inventory.
-A foreign program key must be supplied by a retained nominal declaration.
+/-- Include misses in both the own and foreign modules. A foreign
+nominal, if declared, must be visible in the retained interface.
 Prelude and host rows are fixed for both inventories. -/
 def key (p : Modules.Program) (m : ModId) : DeclId → Prop
   | .program n k => n = m ∨ (n ∈ (read p m).interfaces ∧
-      ∃ f d, (f, d) ∈ interfaceDecls p n ∧ d.name = k ∧ (d.kind = .struct ∨ d.kind = .enum))
+      ∀ f d, (f, d) ∈ moduleDecls p n → d.name = k → (d.kind = .struct ∨ d.kind = .enum) →
+        (f, d) ∈ interfaceDecls p n)
   | _ => True
 
 def known (p : Modules.Program) (m : ModId) (t : Ty) : Prop :=
@@ -235,9 +245,9 @@ initial types come from actual const items. Evaluation can subsequently
 enter a type argument, array element or substituted struct or enum field. -/
 structure InventoryAgreement (pr : Modules.Params) (l3 : L3Params)
     (p : Modules.Program) (m : ModId) : Prop where
-  find : ∀ id, key p m id → ((read p m).inventory pr l3 m).find? id = (Inventory.ofProgram pr l3 p).find? id
+  find : ∀ id, key p m id → ((read p m).inventory pr l3).find? id = (Inventory.ofProgram pr l3 p).find? id
   rows : ∀ t, known p m t →
-    let a := (read p m).inventory pr l3 m
+    let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
     rowOf a t = rowOf b t ∧ a.declOf t = b.declOf t ∧ elementType a t = elementType b t
   items : ∀ n ∈ (read p m).interfaces, ∀ other,
@@ -248,22 +258,39 @@ structure InventoryAgreement (pr : Modules.Params) (l3 : L3Params)
     ∀ d, (Inventory.ofProgram pr l3 p).find? id = some d →
     ∀ f ∈ d.allFields, known p m (f.ty.subst ts cs)
 
+/-- At a constructed value, a successful candidate lookup suffices for
+the recursive evaluation at each substituted field type. This covers
+both the struct and the selected enum payload in evalCV. -/
+theorem InventoryAgreement.fieldReads {pr : Modules.Params} {l3 : L3Params}
+    {p : Modules.Program} {m : ModId} (h : InventoryAgreement pr l3 p m)
+    {id : DeclId} {ts : List Ty} {cs : List CArg} {d : Decl} {f : Field}
+    (root : known p m (.named id ts cs))
+    (hit : ((read p m).inventory pr l3).declOf (.named id ts cs) = some d)
+    (field : f ∈ d.allFields) :
+    let t := f.ty.subst ts cs
+    let a := (read p m).inventory pr l3
+    let b := Inventory.ofProgram pr l3 p
+    known p m t ∧ rowOf a t = rowOf b t ∧ a.declOf t = b.declOf t ∧ elementType a t = elementType b t := by
+  have full := (h.rows _ root).2.1.symm.trans hit
+  have child := h.fields id ts cs root d full f field
+  exact ⟨child, h.rows _ child⟩
+
 structure Tables (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where
   inventory : InventoryAgreement pr l3 p m
   properties : ∀ id, key p m id → ∀ cap,
-    let a := (read p m).inventory pr l3 m
+    let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
     (∀ follow ∈ [copyFollow, dropFollow, eqFollow, releaseFollow, constFollow],
       Table.get (summaries follow a) (id, cap) = Table.get (summaries follow b) (id, cap)) ∧
     PlaceTable.get (placeSummaries a) (id, cap) = PlaceTable.get (placeSummaries b) (id, cap)
-  layout : ((read p m).checks pr l3 m).layout = (original pr l3 p m).layout
+  layout : ((read p m).checks pr l3).layout = (original pr l3 p m).layout
 
 /-- Compare the values actually passed to CONST-2, even when the two
 record counts differ. #1557 can change their common depth at the reader. -/
 def Environments (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop :=
   let i := read p m
   ∀ n ∈ i.interfaces,
-    interfaceConstEnv pr l3 i.program (i.inventory pr l3 m) (i.program.records.length + 1) n =
+    interfaceConstEnv pr l3 i.program (i.inventory pr l3) (i.program.records.length + 1) n =
     interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) (p.records.length + 1) n
 
 /-- #1559 must establish this even for a supplier that fails externalAt.
@@ -295,22 +322,19 @@ structure Typing (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m 
     let i := read p m
     let a := NameScope.of pr l3 i.program n f d
     let b := NameScope.of pr l3 p n f d
-    ∀ σ ρ, sourceSig (TCtx.of a (i.inventory pr l3 m)) n f d σ ρ =
+    ∀ σ ρ, sourceSig (TCtx.of a (i.inventory pr l3)) n f d σ ρ =
       sourceSig (TCtx.of b (Inventory.ofProgram pr l3 p)) n f d σ ρ
   declarations : ∀ f d, (f, d) ∈ moduleDecls p m →
     let i := read p m
     declarationReads (NameScope.of pr l3 i.program m f d) (NameScope.of pr l3 p m f d)
-      (i.inventory pr l3 m) (Inventory.ofProgram pr l3 p)
-  perDecl : ((read p m).checks pr l3 m).perDecl = [] → (original pr l3 p m).perDecl = []
-  constants : ((read p m).checks pr l3 m).constants = [] → (original pr l3 p m).constants = []
+      (i.inventory pr l3) (Inventory.ofProgram pr l3 p)
+  perDecl : ((read p m).checks pr l3).perDecl = [] → (original pr l3 p m).perDecl = []
+  constants : ((read p m).checks pr l3).constants = [] → (original pr l3 p m).constants = []
 
-/-- The written inputs stay in declaration order. The conclusion
-compares the lists, including every occurrence, site and payload. -/
-structure Recursion (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where
-  edges : ∀ f d, (f, d) ∈ moduleDecls p m →
-    edgesOf (NameScope.of pr l3 (read p m).program m f d) d =
-      edgesOf (NameScope.of pr l3 p m f d) d
-  reports : ((read p m).checks pr l3 m).recursion = (original pr l3 p m).recursion
+/-- Keep #1060's choice of graph representation private to the builder.
+The ordered reports retain every occurrence, site and argument payload. -/
+def Recursion (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop :=
+  ((read p m).checks pr l3).recursion = (original pr l3 p m).recursion
 
 end L3.ModuleInput
 
@@ -376,7 +400,7 @@ theorem moduleInputReportSources_of (lookupSources : ModuleLookupSources)
   have staged : moduleStaged pr l3 p m = [] :=
     (ModuleInput.clean_iff (ModuleInput.original pr l3 p m)).mp
       ⟨typing.perDecl h.perDecl, expand.cycles.symm.trans h.bindings,
-       tables.layout.symm.trans h.layout, typing.constants h.constants, recs.reports.symm.trans h.recursion⟩
+       tables.layout.symm.trans h.layout, typing.constants h.constants, (Eq.symm recs).trans h.recursion⟩
   obtain ⟨cycles, decls⟩ := L3.details staged
   exact ⟨member, localChecks.aliases, localChecks.access, localChecks.prefixes,
     ReportModules.checkedPaths localChecks.access localChecks.prefixes,
