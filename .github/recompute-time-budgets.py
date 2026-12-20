@@ -29,10 +29,11 @@ comparison in `run-check.pl`.
             have kept it green, with --branch and --attempt narrowing the
             jobs judged
   against   hold each job that went red as it ran to the budgets the table
-            itself gives its CPU model (the largest Linux cell of the stage
-            for a model with no column, as run-check.pl does), where `replay`
-            judges it by the runs before it; --branch and --attempt narrow
-            the jobs judged
+            itself gives its CPU model (the largest Linux cell of the row
+            for a model with no column, as run-check.pl does). Use the stage's
+            own row where present, otherwise its recorded budget row. `replay`
+            judges by the earlier runs of that row; --branch and --attempt
+            narrow the jobs judged
   --self-test   check the parsing, the rules, the table rewrite, the replay
             and the judgment against a table on synthetic data (no network)
 
@@ -53,6 +54,7 @@ test-economy/time-budgets.md, "The margin of the budget rule"); `--rule`
 selects one for `table`, `headroom` and `replay`.
 """
 import argparse
+import bisect
 import collections
 import concurrent.futures
 import contextlib
@@ -78,8 +80,10 @@ DEFAULT_WINDOW = 50
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 MODEL = re.compile(r"^\S+ [Mm]odel name[ \t]*:[ \t]*(.*?)[ \t]*$", re.M)
 END = re.compile(r"^(\S+) == END (\S+): (\d+)\.(\d\d) s, exit (\d+) ==$", re.M)
-BUDGET = re.compile(r"== BUDGET (\S+): [\d.]+ s of (\d+) s")
-OVER = re.compile(r"== OVER BUDGET: [\w-]+: (\S+) took [\d.]+ s, over its (\d+) s")
+BUDGET = re.compile(r"== BUDGET (\S+): [\d.]+ s of (\d+) s(?: \([^,\n)]+, held to row ([^\s)]+)\))?")
+OVER = re.compile(r"== OVER BUDGET: [\w-]+: (\S+) took [\d.]+ s, over its (\d+) s(?: \S+ budget, held to row (\S+))?")
+# Samples collected before parse_log retained the row have only the label.
+LEGACY_BUDGET_ROWS = {"proof-build-cached-wide": "proof-build"}
 
 
 def margin_rule(percent):
@@ -120,13 +124,13 @@ def parse_log(text):
     """(CPU model or None, one dict per finished stage) of one job's log."""
     text = ANSI.sub("", text)
     model = MODEL.search(text)
-    logged = {m.group(1): int(m.group(2)) for m in BUDGET.finditer(text)}
-    logged.update({m.group(1): int(m.group(2)) for m in OVER.finditer(text)})
+    logged = {m[1]: (int(m[2]), m[3]) for pattern in (BUDGET, OVER) for m in pattern.finditer(text)}
     rows = []
     for m in END.finditer(text):
         ts, label, whole, frac, code = m.groups()
+        budget, budget_row = logged.get(label, (None, None))
         rows.append({"label": label, "cs": int(whole) * 100 + int(frac), "exit": int(code),
-                     "ts": ts, "budget": logged.get(label)})
+                     "ts": ts, "budget": budget, "budget_row": budget_row})
     return (model.group(1) if model else None), rows
 
 
@@ -243,12 +247,21 @@ def moment(stamp):
     return datetime.datetime.fromisoformat(stamp[:19])
 
 
+def target_budget_row(table, stage):
+    """Select a comparison row while leaving the sample's stage label intact."""
+    label = stage["label"]
+    if label in table.rows:
+        return label
+    return stage.get("budget_row") or LEGACY_BUDGET_ROWS.get(label, label)
+
+
 class Judgment:
     """The stages of recorded jobs, each judged by the rule as a table would have.
 
-    `every` > 0 recomputes the table every `every` days with runs: a stage is
-    judged against the `size` runs of its class that finished before the start
-    of its period. `every` == 0 recomputes it just before each stage. `age`
+    `every` > 0 recomputes the table every `every` days with eligible samples:
+    a stage is judged against the `size` runs of its class that finished before
+    the start of its period. A stage borrowing a row uses the latest period
+    started by those samples. `every` == 0 recomputes before each stage. `age`
     days make the table that much older than the stage it judges. The judged
     jobs are those finishing from the day `since` on, of `branch` and of
     `attempt` where given; the runs the rule is applied to are those of every
@@ -266,32 +279,39 @@ class Judgment:
         self.size = size
         self.every = every
         self.age = age
-        self.table = table
         self.owner_columns = owner_columns
         self.column_of = {model: column for column, model in table.classes.items()}
-        labels = [label for label in table.rows if label not in keep]
-        rows = [r for r in rows if r["label"] in labels and r["cpu"] in self.column_of and r["exit"] == 0]
-        days = sorted({r["day"] for r in rows})
+        self.cells_by_label = {label: table.cells(label) for label in table.rows if label not in keep}
+        events = []
         self.series = collections.defaultdict(list)
         for r in rows:
-            self.series[(r["label"], r["cpu"])].append(r)
+            column = self.column_of.get(r["cpu"])
+            if column is None or r["exit"] != 0 or r["label"] in keep:
+                continue
+            label = target_budget_row(table, r)
+            cells = self.cells_by_label.get(label)
+            if cells is not None:
+                events.append((r, label))
+                if r["label"] == label and cells.get(column, "-") != "-":
+                    self.series[(label, r["cpu"])].append(r)
+        starts = sorted({r["day"] for history in self.series.values() for r in history})[::every] if every else []
         self.stamps = {key: [moment(r["ts"]) for r in history] for key, history in self.series.items()}
         # One entry per judged stage: the stage's row, its budget in seconds
         # (None when it cannot be judged), the reason when it cannot, and the
         # kind of budget.
         self.stages = []
-        for (label, model), history in self.series.items():
-            for r in history:
-                if r["day"] < since or (branch is not None and r["branch"] != branch) \
-                        or (attempt is not None and r.get("attempt") != attempt):
-                    continue
-                if every:
-                    start = days[(days.index(r["day"]) // every) * every]
-                    cutoff = moment(start + "T00:00:00")
-                else:
-                    cutoff = moment(r["ts"])
-                budget, why = self.budget(label, model, cutoff - datetime.timedelta(days=age))
-                self.stages.append((r, budget, why))
+        for r, label in events:
+            if r["day"] < since or (branch is not None and r["branch"] != branch) \
+                    or (attempt is not None and r.get("attempt") != attempt):
+                continue
+            if every:
+                index = bisect.bisect_right(starts, r["day"])
+                start = starts[index - 1] if index else r["day"]
+                cutoff = moment(start + "T00:00:00")
+            else:
+                cutoff = moment(r["ts"])
+            budget, why = self.budget(label, r["cpu"], cutoff - datetime.timedelta(days=age))
+            self.stages.append((r, budget, why))
 
     def earlier(self, label, model, cutoff):
         history = self.series.get((label, model), [])
@@ -302,13 +322,15 @@ class Judgment:
         return history[max(0, count - self.size):count]
 
     def budget(self, label, model, cutoff):
+        column = self.column_of[model]
+        cells = self.cells_by_label[label]
+        if cells.get(column, "-") == "-":
+            return None, "the table has no budget for its CPU model"
         used = self.earlier(label, model, cutoff)
         if len(used) >= MINIMUM_RUNS:
             return budget_for([h["cs"] for h in used], self.rule), None
-        column = self.column_of[model]
         if column not in self.owner_columns:
             return None, f"{len(used)} earlier runs of its class, {MINIMUM_RUNS} needed"
-        cells = self.table.cells(label)
         others = []
         for other_model, other_column in self.column_of.items():
             if other_model == model or cells.get(other_column, "-") == "-":
@@ -435,7 +457,7 @@ def against_table(rows, table, since, branch=None, attempt=None):
             continue
         details, over, blind = [], False, False
         for r in red:
-            budget = table_budget(table, r["label"], r["cpu"])
+            budget = table_budget(table, target_budget_row(table, r), r["cpu"])
             if budget is None:
                 blind = True
                 details.append(f"{r['label']}: {r['cs'] / 100:.1f} s over its logged {r['budget']} s; "
@@ -998,9 +1020,9 @@ def self_test():
 
     # The build stage of the Lean models runs under three labels
     # (.github/proof-check.sh): proof-build from nothing, proof-build-cached
-    # when at most a third of the model rebuilds by count and estimated time,
-    # and proof-build-cached-wide, which is held to the row of proof-build and
-    # has no row of its own. A wide run's lines name the row after the budget.
+    # when at most a third of the model rebuilds by count and estimated time
+    # and the estimate is at most 125 s, and proof-build-cached-wide. The
+    # shipped table uses the cold row for wide. Its log gives both identities.
     # The rows are recomputed from their own labels' runs, so the wide runs,
     # which are slower than a build from nothing's share of them, change
     # neither row and get none.
@@ -1024,6 +1046,126 @@ def self_test():
     proof_table = Table("\n".join([
         "cpu big-1  Big CPU", "", "label             big-1  macos  windows",
         "proof-build        60     200    -", "proof-build-cached 30     200    -", ""]))
+    # The successful retry's two overruns need separate CLI assertions.
+    # Checking the job's verdict alone would pass when the case run is over
+    # and the tool cannot look up the wide build.
+    historical_log = "\n".join([
+        "2026-12-19T10:34:58.5524846Z model name\t: AMD EPYC 9V74 80-Core Processor",
+        "2026-12-19T10:43:48.3471195Z == END proof-build-cached-wide: 526.69 s, exit 0 ==",
+        "2026-12-19T10:43:48.3477357Z == OVER BUDGET: enforced: proof-build-cached-wide took 526.7 s, over its 205 s linux budget, held to row proof-build ==",
+        "2026-12-19T10:44:43.4311005Z == END proof-runs: 47.62 s, exit 0 ==",
+        "2026-12-19T10:44:43.4314277Z == OVER BUDGET: enforced: proof-runs took 47.6 s, over its 45 s linux budget ==",
+    ])
+    cpu, historical_stages = parse_log(historical_log)
+    assert cpu == "AMD EPYC 9V74 80-Core Processor", cpu
+    assert [(r["label"], r["cs"], r["exit"], r["budget"]) for r in historical_stages] == [
+        ("proof-build-cached-wide", 52669, 0, 205), ("proof-runs", 4762, 0, 45)], historical_stages
+    historical_samples = {"jobs": {"155750083697": {
+        "run": 50476813376, "branch": "main", "cpu": cpu, "rows": historical_stages}}}
+    historical_table = (
+        "cpu epyc-9v74 AMD EPYC 9V74 80-Core Processor\n"
+        "label         epyc-9v74  macos  windows\n"
+        "proof-build   205        -      -\n"
+        "proof-runs     45        -      -\n"
+    )
+    comparisons = []
+    with tempfile.TemporaryDirectory() as scratch:
+        samples_path = os.path.join(scratch, "samples.json")
+        table_path = os.path.join(scratch, "budgets.txt")
+        with open(samples_path, "w") as handle:
+            json.dump(historical_samples, handle)
+        with open(table_path, "w") as handle:
+            handle.write(historical_table)
+        shipped_build = "proof-build-cached-wide" if "proof-build-cached-wide" in shipped.rows else "proof-build"
+        for path, limits in ((table_path, (205, 45)),
+                             (BUDGETS, (table_budget(shipped, shipped_build, cpu),
+                                        table_budget(shipped, "proof-runs", cpu)))):
+            output = subprocess.check_output([sys.executable, "-B", __file__, "against",
+                                              "--samples", samples_path, "--from", "2026-12-19",
+                                              "--budgets", path], text=True)
+            details = [line.strip() for line in output.splitlines()
+                       if line.strip().startswith(("proof-build-cached-wide:", "proof-runs:"))]
+            expected = [f"{name}: {cs / 100:.1f} s over its logged {logged} s, "
+                        f"{cs / limit:.0f}% of the table's {limit} s"
+                        + (" (over it)" if cs > 100 * limit else "")
+                        for (name, cs, logged), limit in zip((("proof-build-cached-wide", 52669, 205),
+                                                              ("proof-runs", 4762, 45)), limits)]
+            comparisons.append((path, details, expected))
+
+        # Replay a wide event against strictly earlier cold or wide runs,
+        # depending on which row exists. --list must still name the wide event.
+        cold = ("proof-build", "Big CPU", 5000, 19, 0)
+        wide = ("proof-build-cached-wide", "Big CPU", 30000, 19, 0)
+        event = ("proof-build-cached-wide", "Big CPU", 25000, 20, 0)
+
+        def replay_build_details(samples, budgets, since, every, *filters):
+            with open(samples_path, "w") as handle:
+                json.dump(samples, handle)
+            with open(table_path, "w") as handle:
+                handle.write(budgets)
+            output = subprocess.check_output([sys.executable, "-B", __file__, "replay", "--list",
+                                              "--samples", samples_path, "--from", since, "--every", str(every),
+                                              "--budgets", table_path, *filters], text=True)
+            return [line.strip() for line in output.splitlines()
+                    if line.strip().startswith(("proof-build:", "proof-build-cached-wide:"))]
+
+        replay_samples = sample([cold] * 20 + [wide] * 20 + [event], budget=235)
+        replay_samples["jobs"]["40"].update(branch="work", attempt=2)
+        for row, expected in (("", "proof-build-cached-wide: 250.0 s over the rule's 55 s (logged 235 s)"),
+                              ("proof-build-cached-wide 300 200 -\n",
+                               "proof-build-cached-wide: 250.0 s over its logged 235 s, within the rule's 330 s")):
+            details = replay_build_details(replay_samples, proof_table.text() + row, "2026-10-20", 0,
+                                           "--branch", "work", "--attempt", "2")
+            comparisons.append(("replay " + (row or "legacy"), details, [expected]))
+
+        # A disabled cell cannot supply a budget, even with twenty earlier runs.
+        unavailable_cold = proof_table.text().replace("proof-build        60", "proof-build         -")
+        unavailable_wide = proof_table.text() + "proof-build-cached-wide - 200 -\n"
+        for budgets in (unavailable_cold, unavailable_wide):
+            details = replay_build_details(replay_samples, budgets, "2026-10-20", 0)
+            comparisons.append(("replay disabled cell", details, [
+                "proof-build-cached-wide: 250.0 s over its logged 235 s; "
+                "not judgeable: the table has no budget for its CPU model"]))
+
+        # A date with only an alias is inside the period that the actual budget
+        # samples establish. It starts counting only with its own budget row.
+        cold = ("proof-build", "Big CPU", 5000, 17, 0)
+        alias = ("proof-build-cached-wide", "Big CPU", 7000, 18, 0)
+        next_cold = ("proof-build", "Big CPU", 7000, 19, 0)
+        replay_samples = sample([cold] * 20 + [alias, next_cold], budget=60)
+        early = replay_build_details(replay_samples, proof_table.text(), "2026-10-18", 2)
+        ending = "70.0 s over its logged 60 s; not judgeable: 0 earlier runs of its class, 20 needed"
+        comparisons.append(("replay alias-only day", early, [
+            "proof-build-cached-wide: " + ending, "proof-build: " + ending]))
+        independent = replay_build_details(replay_samples, proof_table.text() + "proof-build-cached-wide 60 200 -\n",
+                                           "2026-10-19", 2)
+        comparisons.append(("replay independent wide day", independent, [
+            "proof-build: 70.0 s over the rule's 55 s (logged 60 s)"]))
+
+    # A generic alias must be recovered from either kind of budget log line.
+    # The label's own row, even if unavailable on this CPU, takes precedence.
+    for log in (wide_within, wide_over):
+        cpu, stages = parse_log(log.replace("proof-build-cached-wide", "stage/alias"))
+        comparisons.append(("logged alias", [r.get("budget_row") for r in stages], ["proof-build"]))
+    alias_rows = flatten({"jobs": {"alias": {"run": 2, "branch": "main", "cpu": "Odd CPU", "rows": stages}}})
+    alias_result = against_table(alias_rows, proof_table, "2026-10-01")
+    comparisons.append(("unmapped CPU with alias", [status for _, status, *_ in alias_result], ["over"]))
+    unavailable = Table("\n".join(proof_table.lines + ["stage/alias - 200 -", ""]))
+    alias_result = against_table(alias_rows, unavailable, "2026-10-01")
+    comparisons.append(("unavailable alias cell", [status for _, status, *_ in alias_result], ["not judgeable"]))
+    failures = [(name, result, expected) for name, result, expected in comparisons if result != expected]
+    assert not failures, failures
+
+    cpu, wide_stages = parse_log(wide_over)
+    wide_rows = flatten({"jobs": {"1": {"run": 1, "branch": "main", "cpu": cpu, "rows": wide_stages}}})
+    wide_rows[0].pop("budget_row", None)   # Legacy collected sample before logging the row in JSON.
+    legacy_judgment = against_table(wide_rows, proof_table, "2026-10-01")
+    assert [status for _, status, *_ in legacy_judgment] == ["over"], legacy_judgment
+    assert "the table's 60 s" in legacy_judgment[0][-1][0], legacy_judgment
+    independent_table = Table("\n".join(proof_table.lines + ["proof-build-cached-wide 300 200 -", ""]))
+    independent_judgment = against_table(wide_rows, independent_table, "2026-10-01")
+    assert [status for _, status, *_ in independent_judgment] == ["within"], independent_judgment
+    assert "the table's 300 s" in independent_judgment[0][-1][0], independent_judgment
     proof_rows = flatten(sample(
         [("proof-build", "Big CPU", 5000, 1 + i // 3, 0) for i in range(20)]
         + [("proof-build-cached", "Big CPU", 2000, 1 + i // 3, 0) for i in range(20)]
