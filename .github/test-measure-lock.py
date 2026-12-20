@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Check the workflow reservation on hosted Linux with real scopes and checks."""
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager, redirect_stderr
+import errno
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -345,6 +347,174 @@ esac
             self.assertFalse(self.lock.exists())
             self.assertFalse((self.root / "unexpected-write").exists())
 
+    def test_scope_removed_during_population_read(self):
+        guard = load_guard()
+        entered = "import os, sys; open('ready', 'w').write(str(os.getpid())); sys.stdin.buffer.read(1)"
+        with ExitStack() as children:
+            process = children.enter_context(subprocess.Popen(
+                [*PYTHON, str(GUARD), "run", "prepare", *PYTHON, "-c", entered],
+                cwd=self.root, env=self.env, stdin=subprocess.PIPE,
+            ))
+            children.callback(process.stdin.close)
+            self.ready(self.root / "ready", process)
+            record = json.loads((self.lock / "measurement.json").read_text())
+            scope = guard.scope_path(guard.scope_name(record["id"]), record["scope"]["path"])
+            events_path = scope / "cgroup.events"
+            process.kill()
+            process.wait(timeout=5)
+
+            open_file = io.open
+            read_errors = []
+
+            def open_before_removal(path, *args, **kwargs):
+                events = open_file(path, *args, **kwargs)
+                if path != events_path:
+                    return events
+                try:
+                    process.stdin.close()
+                    for _ in range(200):
+                        try:
+                            scope.lstat()
+                        except FileNotFoundError:
+                            break
+                        time.sleep(0.02)
+                    else:
+                        self.fail("systemd did not remove the scope while cgroup.events was open")
+                    with self.assertRaises(OSError) as read:
+                        events.read()
+                    read_errors.append(read.exception.errno)
+                    return events
+                except BaseException:
+                    events.close()
+                    raise
+
+            with patch.object(io, "open", open_before_removal):
+                self.assertEqual(guard.drained(record), "recorded cgroup removed from its verified parent")
+            self.assertEqual(read_errors, [errno.ENODEV])
+            self.assert_status(self.guard("true"), 0, "recovered")
+
+    def scope_fixture(self, population):
+        guard = load_guard()
+        guard.CGROUP = self.root
+        host = {"fixture": "host"}
+        self.enterContext(patch.object(guard, "host_identity", return_value=host))
+        token = uuid.uuid4().hex
+        scope = self.root / "parent" / guard.scope_name(token)
+        scope.mkdir(parents=True)
+        (scope / "cgroup.events").write_text(f"populated {population}\n")
+        record = {"host": host, "uid": os.getuid(), "id": token,
+                  "scope": {"path": f"/parent/{scope.name}", "identity": guard.directory_identity(scope),
+                            "parent": guard.directory_identity(scope.parent)}}
+        return guard, record, scope
+
+    @contextmanager
+    def substitute_parent(self, parent, other):
+        saved = self.root / "saved"
+        parent.rename(saved)
+        try:
+            other.rename(parent)
+            try:
+                yield
+            finally:
+                parent.rename(other)
+        finally:
+            saved.rename(parent)
+
+    def test_population_read_uses_the_verified_scope(self):
+        guard, record, scope = self.scope_fixture(1)
+        events = scope / "cgroup.events"
+        parent = scope.parent
+        other = self.root / "other"
+        (other / scope.name).mkdir(parents=True)
+        (other / scope.name / events.name).write_text("populated 0\n")
+        open_file = io.open
+        substitutions = []
+
+        def open_during_substitution(path, *args, **kwargs):
+            if path != events:
+                return open_file(path, *args, **kwargs)
+            with self.substitute_parent(parent, other):
+                substitutions.append(path)
+                return open_file(path, *args, **kwargs)
+
+        with patch.object(io, "open", open_during_substitution):
+            with self.assertRaisesRegex(guard.Refusal, "live processes"):
+                guard.drained(record)
+        self.assertEqual(substitutions, [events])
+
+    def test_missing_scope_lookup_uses_the_verified_parent(self):
+        guard, record, scope = self.scope_fixture(1)
+        events = scope / "cgroup.events"
+        other = self.root / "other"
+        other.mkdir()
+        open_file = io.open
+        reads = []
+        substitutions = []
+
+        def unavailable(path, *args, **kwargs):
+            if path == events:
+                reads.append(path)
+                raise OSError(errno.ENODEV, "injected population error")
+            return open_file(path, *args, **kwargs)
+
+        def substitute_on_lookup(lookup):
+            def inspect(path, *args, **kwargs):
+                if not reads or path not in (scope.name, scope, str(scope)):
+                    return lookup(path, *args, **kwargs)
+                with self.substitute_parent(scope.parent, other):
+                    substitutions.append(path)
+                    return lookup(path, *args, **kwargs)
+            return inspect
+
+        with (
+            patch.object(io, "open", unavailable),
+            patch.object(os, "stat", substitute_on_lookup(os.stat)),
+            patch.object(os, "lstat", substitute_on_lookup(os.lstat)),
+        ):
+            with self.assertRaisesRegex(guard.Refusal, "injected population error"):
+                guard.drained(record)
+        self.assertEqual(reads, [events])
+        self.assertEqual(len(substitutions), 1)
+
+    def test_drain_requires_positive_evidence(self):
+        guard, record, scope = self.scope_fixture(0)
+        events = scope / "cgroup.events"
+        self.assertEqual(guard.drained(record), "recorded cgroup reports populated 0")
+        open_file = io.open
+
+        def unavailable(path, *args, **kwargs):
+            if path == events:
+                raise OSError(errno.ENODEV, "No such device")
+            return open_file(path, *args, **kwargs)
+
+        with patch.object(io, "open", unavailable):
+            with self.assertRaisesRegex(guard.Refusal, r"cgroup\.events"):
+                guard.drained(record)
+        saved = self.root / "saved"
+        scope.rename(saved)
+        scope.mkdir()
+        (scope / events.name).write_text("populated 0\n")
+        with self.assertRaisesRegex(guard.Refusal, "cgroup was replaced"):
+            guard.drained(record)
+
+    def test_drain_rechecks_parent_after_population_read(self):
+        guard, record, scope = self.scope_fixture(0)
+        events = scope / "cgroup.events"
+        parent = scope.parent
+        saved = self.root / "saved"
+        open_file = io.open
+
+        def open_before_parent_replacement(path, *args, **kwargs):
+            stream = open_file(path, *args, **kwargs)
+            if path == events:
+                parent.rename(saved)
+                parent.mkdir()
+            return stream
+
+        with patch.object(io, "open", open_before_parent_replacement):
+            with self.assertRaisesRegex(guard.Refusal, "cgroup parent was replaced"):
+                guard.drained(record)
+
     def test_interrupted_checkout_reuses_one_repository(self):
         wrapper = ROOT / ".github/run-check.pl"
         candidate, _, setup, _, _ = self.workflow(wrapper)
@@ -491,6 +661,142 @@ esac
                     process.stdin.close()
                     process.kill()
         self.assert_status(self.guard("true"), 0, "recovered")
+
+    def test_release_failures_report_the_operation_and_keep_payload_status(self):
+        guard = load_guard()
+        self.assert_status(self.guard("sh", "-c", "exit 42"), 42, "released")
+        inject = """
+from contextlib import ExitStack, contextmanager
+import errno, io, runpy, sys
+from pathlib import Path
+from unittest.mock import patch
+
+guard = runpy.run_path(sys.argv[1])
+method, status = sys.argv[2:]
+
+def fail(*args):
+    raise OSError(errno.ENODEV, 'injected I/O failure')
+
+def fail_published_read(lock, state):
+    if lock.is_symlink():
+        raise OSError(errno.EIO, 'injected I/O failure')
+    return guard['read_lock'](lock, state)
+
+open_file = io.open
+
+def open_population_file(path, *args, **kwargs):
+    stream = open_file(path, *args, **kwargs)
+    if isinstance(path, Path) and path.name == 'cgroup.events':
+        def fail_population_read():
+            raise OSError(errno.EIO, 'injected I/O failure')
+        stream.read = fail_population_read
+    return stream
+
+@contextmanager
+def fail_on_exit(lock):
+    with guard['transitions'](lock) as state:
+        yield state
+    fail()
+
+target, fault = {
+    'read': ('read_lock', fail_published_read),
+    'leave': ('transitions', fail_on_exit),
+}.get(method, (method, fail))
+with ExitStack() as controls:
+    if method == 'population':
+        controls.enter_context(patch.object(io, 'open', open_population_file))
+        command = [sys.executable, '-IB', 'hold-population.py', status]
+    else:
+        controls.enter_context(patch.dict(guard['run'].__globals__, {target: fault}))
+        command = ['sh', '-c', f'exit {status}']
+    raise SystemExit(guard['main'](['run', 'prepare', *command]))
+"""
+        cases = (("read", "read reservation", 42, "release refused", True),
+                 ("transitions", "enter transition", 0, "retained", True),
+                 ("population", "inspect cgroup", 42, "retained", True),
+                 ("retire", "retire reservation", 0, "retained", True),
+                 ("retire_record", "clean detached reservation", 42, "release cleanup failed", False),
+                 ("leave", "leave transition", 0, "release cleanup failed", False))
+        for method, operation, status, event, linked in cases:
+            with self.subTest(operation=operation):
+                command = [*PYTHON, "-c", inject, str(GUARD), method, str(status)]
+                if method == "population":
+                    result = self.invoke_with_population_writer(*command)
+                else:
+                    result = self.invoke(*command)
+                had_link = self.lock.is_symlink()
+                detached = (guard.state_directory(self.lock) / "active").is_dir()
+                self.assert_status(self.guard("true"), 0, "recovered" if had_link or detached else "released")
+                self.assert_status(result, status or 75, f"measure-lock: {event}")
+                self.assertEqual(had_link, linked, result.stdout)
+                acquired = self.guard_events(result.stdout, "acquired")[0]
+                [failure] = self.guard_events(result.stdout, event)
+                self.assertEqual(failure["id"], acquired["id"])
+                self.assertEqual(failure["phase"], "prepare")
+                self.assertEqual(failure["operation"], operation)
+                if method == "population":
+                    scope = guard.scope_path(guard.scope_name(acquired["id"]), acquired["scope"]["path"])
+                    events = scope / "cgroup.events"
+                    self.assertIn(f"[Errno {errno.EIO}] read cgroup population: injected I/O failure",
+                                  failure["reason"])
+                    self.assertIn(str(events), failure["reason"])
+                else:
+                    error = errno.EIO if method == "read" else errno.ENODEV
+                    self.assertEqual(failure["reason"], f"[Errno {error}] injected I/O failure")
+
+        result = self.invoke(*PYTHON, "-c", inject, str(GUARD), "read", "42")
+        old = json.loads((self.lock / "measurement.json").read_text())
+        self.assertEqual(self.guard_events(result.stdout, "acquired")[0]["id"], old["id"])
+        pid = os.getpid()
+        _, started = guard.process_identity(pid)
+        claimant = {"pid": pid, "start": started}
+        output = io.StringIO()
+        with redirect_stderr(output), patch.object(guard, "retire_record", side_effect=OSError(errno.EIO, "record cleanup failed")):
+            with self.assertRaisesRegex((guard.Refusal, OSError), "record cleanup failed"):
+                guard.reserve(self.lock, claimant, ["true"])
+        self.assertFalse(self.lock.is_symlink())
+        self.assert_status(self.guard("true"), 0, "recovered")
+        [failure] = self.guard_events(output.getvalue(), "release cleanup failed")
+        self.assertEqual(failure["id"], old["id"])
+        self.assertEqual(failure["operation"], "clean detached reservation")
+
+    def invoke_with_population_writer(self, *command):
+        # Keep a descendant in the scope after the payload returns its status.
+        helper = self.root / "hold-population.py"
+        helper.write_text("""
+from pathlib import Path
+import subprocess, sys, time
+
+if len(sys.argv) == 1:
+    for _ in range(500):
+        if Path('population-writer.stop').exists():
+            break
+        time.sleep(0.02)
+else:
+    writer = subprocess.Popen([sys.executable, '-IB', __file__], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    Path('population-writer.pid').write_text(str(writer.pid))
+    raise SystemExit(int(sys.argv[1]))
+""")
+        pid_file = self.root / "population-writer.pid"
+        stop_file = self.root / "population-writer.stop"
+        fd = None
+        try:
+            result = self.invoke(*command)
+            self.assertTrue(pid_file.is_file(), result.stdout)
+            fd = os.pidfd_open(int(pid_file.read_text()))
+            return result
+        finally:
+            stop_file.touch()
+            if fd is not None:
+                try:
+                    self.assertTrue(select.select([fd], [], [], 5)[0], "population writer did not exit")
+                finally:
+                    os.close(fd)
+
+    def guard_events(self, output, event):
+        prefix = f"measure-lock: {event} {self.lock} "
+        return [json.loads(line[len(prefix):]) for line in output.splitlines() if line.startswith(prefix)]
 
     def test_interruption_before_publication(self):
         guard = load_guard()

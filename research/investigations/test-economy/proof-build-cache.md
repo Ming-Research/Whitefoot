@@ -843,13 +843,14 @@ The first took [289.51 s](https://github.com/Ming-Research/Whitefoot/actions/run
 and the second [303.45 s](https://github.com/Ming-Research/Whitefoot/actions/runs/49094496386).
 An entry for each request would repeat the same data.
 
-A fast check now tries the exact main key, then one key for its work, runner OS,
-Lean toolchain and lakefile, then the newest compatible main entry. It saves the
-first cold or broad build only when all six stages pass. A narrow build,
-a check without a work number and a hit on the work key save nothing.
-The work entry has no commit suffix. Later edits leave that entry in place
-until GitHub evicts it. Lake still checks the current inputs and the script
-still prunes deleted modules. Formal checks read only the main namespace.
+The first work-cache policy tried the exact main key, then one key for the
+work, runner OS, Lean toolchain and lakefile, then the newest compatible main
+entry. It saved the first cold or broad build after all six stages passed.
+Later edits left that entry in place until GitHub evicted it. The
+[source-specific policy](lean-rebuilds.md#checking-source-specific-work-caches)
+allows several builds for the same work and configuration. Lake checks the
+current inputs, the script prunes deleted modules and formal checks read only
+the main namespace.
 
 To repeat the comparison, dispatch `fast.yml` twice on the same workflow revision
 with `runner=github`, `work=505`, `checks=["proof"]` and distinct call names.

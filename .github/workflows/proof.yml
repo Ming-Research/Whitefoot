@@ -1,7 +1,6 @@
 # The Lean models of the specification and their proofs, `proof/`
-# (design/language/soundness-proof.md): `WhitefootProof`, the model of the
-# active specification, and `Whitefoot`, the model of the redesigned one
-# drafted in spec/next/. The sentence coverage check fails when a covered
+# (design/decisions/language/soundness-proof.md): `WhitefootProof` models
+# the active specification and `Whitefoot` models the draft in spec/next/. The sentence coverage check fails when a covered
 # rule's text and a model's coverage list disagree, or when a block of the
 # draft has no entry in its list; the build fails when a proof does not check,
 # when any declaration of either model depends on an axiom beyond Lean's

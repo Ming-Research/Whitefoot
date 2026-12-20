@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.TypeProof.Storage
 
 /-!
 # Facts of part L3 a case's doc states
