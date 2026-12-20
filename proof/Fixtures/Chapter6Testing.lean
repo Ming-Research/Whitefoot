@@ -2112,13 +2112,13 @@ private def recursiveField : Program :=
 -- The same Pair<T> is written in apply's header and in an introduced
 -- member as Pair<X>. The member's X becomes T at index 1 (FN-3, FN-6).
 #eval show IO Unit from do
-  let member : MemberView := { name := "pick", site := cat 30 56,
-    sig := { params := [{ name := "x", ty := tyN "Pair" [tyN "X"] }] } }
+  let x : Modules.Param := { name := "x", ty := tyN "Pair" [tyN "X"] }
+  let member : MemberView := { name := "pick", site := cat 30 56, sig := { params := [x] } }
   let iface := { ifaceView "Pick" [member] (cat 20 24) [{ name := "X" }] with
     argumentSites := [((0, 0), { argument := cat 42 49 })] }
   let g : Generic := { name := "Pick", kind := "interface", group := some (here "Pick"), binders := ["T"] }
-  let f := { fnView "apply" { generics := [{ name := "U" }, g],
-      params := [{ name := "y", ty := tyN "Pair" [tyN "T"] }] } [] (cat 60 65) with
+  let y : Modules.Param := { name := "y", ty := tyN "Pair" [tyN "T"] }
+  let f := { fnView "apply" { generics := [{ name := "U" }, g], params := [y] } [] (cat 60 65) with
     argumentSites := [((0, 0), { argument := cat 83 90 })] }
   let p := constructed [pairOfT, .decl iface, .decl f]
   let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
