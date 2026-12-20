@@ -949,6 +949,33 @@ private def program : Program :=
 private def context (m : ModId) (d : DeclView) :=
   Kernel.NameScope.of fixtureParams l3Fixture program m m.interfaceFile d
 
+-- Insert five links in the shared record. Both modules traverse them,
+-- so the path visits fourteen bindings in thirteen written declarations.
+private def linked (cycle : Bool) : Program :=
+  let f := outer.interfaceFile
+  let link := fun name arg => ItemView.decl (publicBinding f name arg)
+  let chain := if cycle then [link "B" (tyN "B")] else
+    [link "B" (tyN "B1"), link "B1" (tyN "B2"), link "B2" (tyN "B3"),
+     link "B3" (tyN "B4"), link "B4" (tyN "B5"), link "B5" [.name nextX 0]]
+  let r := program.view f
+  { program with records := (f, { r with items := r.items.take 1 ++ chain ++ r.items.drop 2 }) ::
+      program.records.drop 1 }
+
+private def linkedSlots (p : Program) :=
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p outer outer.interfaceFile owner
+  (owner.constSlots sc).map fun a => (a.position, a.source.m, a.value)
+
+#guard
+  let p := linked false
+  Kernel.declCount p == 13 &&
+    linkedSlots p == [(0, lastMod, three), (1, outer, { left := .name "n" })]
+
+#guard
+  let p := linked true
+  linkedSlots p == [(1, outer, { left := .name "n" })] &&
+    (bindingCycleFaults fixtureParams l3Fixture p outer).any fun bad =>
+      bad.2.rule == "FN-3" && bad.2.payload == ["condition 7", "B"]
+
 #guard
   let sc := context outer owner
   (owner.constSlots sc).map (fun a =>
