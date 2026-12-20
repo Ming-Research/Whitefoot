@@ -817,7 +817,7 @@ theorem Facts.constInteger (facts : Facts e) (reach : e.reaches i)
         exact facts.once e.pr e.l3 e.p m (facts.args m hm).1
       have hb : boundaryScope e.pr e.l3 e.p i.fn = some (NameScope.of sc'.pr sc'.l3 sc'.p m1 f1 d) := by
         rw [fn, ← pr', ← l3', ← p', ← module, ← named]
-        exact lookupBoundary v.file unique rfl rfl looked src1
+        exact lookupBoundary (u := fnArgUse q pt s) v.file unique rfl rfl looked src1
       obtain ⟨sel, u, passed⟩ := e.modules
       obtain ⟨_, _, _, clean⟩ := e.entry
       have agree := facts.types e.pr e.l3 sel e.p u passed clean i.fn sc _ scope body hb j
