@@ -213,6 +213,23 @@ distinct differences. No K table uses this slice.
   follow the observed canonical requests under that renaming even though
   the body checker makes no new request.
 
+### Trials stopped before checkout
+
+All four `firn-check-time` jobs below failed in the setup step that
+creates the checkouts and scratch directory. Each log shows
+`Failed to connect to user scope bus via local transport: No such file or directory`
+followed by the [reservation guard](../../../ci/measure-lock.py) refusing
+setup. Neither the research controls nor the compiler ran.
+These attempts give no verdict on the changed reader, observer or size
+table and contribute no samples.
+
+| Run and job | Trial revision | Intended comparison |
+| --- | --- | --- |
+| [50563413193](https://github.com/Ming-Research/Whitefoot/actions/runs/50563413193/job/156018885184) | `c7a45a3d5` | Pilot with the original reader and damaged downloads |
+| [50563448648](https://github.com/Ming-Research/Whitefoot/actions/runs/50563448648/job/156019009431) | `76852da19` | Probe with the original observer and a changed request kind |
+| [50563491871](https://github.com/Ming-Research/Whitefoot/actions/runs/50563491871/job/156019141294) | `970cc826f` | Probe with independent kinds and per-request counts |
+| [50563623703](https://github.com/Ming-Research/Whitefoot/actions/runs/50563623703/job/156019553833) | `c7a45a3d5` | Repeat of the original reader control |
+
 ### Request probe on the same input and the small fixtures
 
 After reconciling the delivery pilot, use `arguments=generic-expansion=probe`
