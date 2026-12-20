@@ -215,7 +215,8 @@ theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) 
     intro r hr
     rw [layoutRule hr]
     decide
-  · split
+  · simp only [moduleChecks]
+    split
     · rename_i h
       refine otherSingle ?_
       exact fun eq => (by decide : "CONST-2" ≠ "FN-6") ((constRule h).symm.trans eq)
