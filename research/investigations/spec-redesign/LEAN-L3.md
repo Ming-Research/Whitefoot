@@ -4259,10 +4259,12 @@ The regular-input corollary yields the report without this alternative.
    resolved fields and source order.
 
 All three proof items depend on #1064 and can merge independently.
-`layoutCycleDecides_of` takes the first two open statements.
+`layoutCycleDecides_of` takes the first two statements.
 `layoutCyclesBelow_of` takes all three and joins replay to the
-diagnostic for the same returning segment. #1043 supplies the proofs
-before closing the two results in the theorem table.
+diagnostic for the same returning segment. `layoutSearchExact` proves
+search ([Layout search](#layout-search-1563)), so #1043 supplies
+`LayoutFieldsRetained` (#1562) and `LayoutReportsExact` (#1564) before
+closing the two results in the theorem table.
 
 #### Consumers of the shared statements
 
