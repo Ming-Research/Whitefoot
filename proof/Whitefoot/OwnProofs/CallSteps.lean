@@ -2874,7 +2874,9 @@ private theorem checked_update (matched : Owned → Bool)
           | _, _ => false) = true) :
     (∀ k < 1, ∀ t v, ts[k]? = some t → (front.map Prod.snd)[k]? = some v →
       ∃ w, v = .owned w ∧ fitsTy c.tc t w = true) ∧
-    argsMatch c val store act sa (ts.drop 1) written ((front.map Prod.snd).drop 1) = true := by
+    argsMatch c val store act sa (ts.drop 1) written ((front.map Prod.snd).drop 1) = true ∧
+    ∃ t name old, ts[0]? = some t ∧ front[0]? = some (name, .owned old) ∧
+      fitsTy c.tc t old = true ∧ matched old = true := by
   cases ts with
   | nil => cases h
   | cons t ts =>
@@ -2885,7 +2887,7 @@ private theorem checked_update (matched : Owned → Bool)
       cases held with
       | owned w =>
         simp only [Bool.and_eq_true] at h
-        refine ⟨?_, h.2⟩
+        refine ⟨?_, h.2, t, x, w, rfl, rfl, h.1⟩
         intro k hk u v hu hv
         have he : k = 0 := by omega
         subst k
@@ -3271,7 +3273,7 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
       (updateMatches c val store act a (stateBeforeLast c a evs) evs rows p dests)
       (b.params.map (fun p : String × Ty × BindMode => p.2.1)) (args.take b.params.length) hm.1.1
     exact ⟨hm.2, by simp [Ev.calledRow, hb, callActuals, callOffset], hty, hk,
-      update_actuals hn, hu.1, hu.2⟩
+      update_actuals hn, hu.1, hu.2.1⟩
   | _ => cases hc
 
 end
@@ -6899,6 +6901,76 @@ private theorem UpdatePush.checkedArgs (u : UpdatePush R) :
   obtain ⟨rels, ends⟩ := z
   simp only [u.last, Bool.and_eq_true] at ctrl
   exact ⟨beq_iff_eq.mp ctrl.2.1.1.2, (stepLeaves_parts leaves).2.2.1⟩
+
+/-- The first parameter, saved result and written target have the same
+type. The fitting value of parameter zero is the one recorded by the
+marked consumption, or the one still present after a copying update. -/
+private theorem UpdatePush.oldValue (u : UpdatePush R) :
+    ∃ t name old, u.ctx.body.placeTy u.ctx.tc u.target = some t ∧
+      argumentLayoutTyped u.ctx.tc u.ctx.body u.target = true ∧ u.body.result = some t ∧
+      (u.body.params[0]?).map (·.2.1) = some t ∧ u.args[0]? = some (name, Held.owned old) ∧
+      fitsTy u.ctx.tc t old = true ∧
+      (targetConsumed u.ctx u.target = true → updateArgMatches u.events old = true) ∧
+      (targetConsumed u.ctx u.target = false → u.store.get? u.dest = some (.owned old)) := by
+  have matched := u.checkedArgs.2
+  have selected := u.selected
+  simp only [callArgsMatch, u.last, paramTys, u.declared, Option.map_some, Option.getD_some,
+    List.length_map, Bool.and_eq_true] at matched
+  obtain ⟨t, name, old, param, arg, fit, same⟩ :=
+    (checked_update (c := u.ctx) (val := R.val u.before u.caller) (store := u.store)
+      (act := u.caller.act) (sa := stateBeforeLast u.ctx u.input u.node.evs) (written := u.actuals)
+      (updateMatches u.ctx (R.val u.before u.caller) u.store u.caller.act u.input
+        (stateBeforeLast u.ctx u.input u.node.evs) u.node.evs u.events u.target [u.dest])
+      (u.body.params.map (·.2.1)) (u.args.take u.body.params.length) matched.1.1).2.2
+  have positive := (List.getElem?_eq_some_iff.mp param).1
+  rw [List.length_map] at positive
+  rw [List.getElem?_take_of_lt positive] at arg
+  rw [List.getElem?_map] at param
+  have types : u.ctx.body.placeTy u.ctx.tc u.target = some t ∧
+      argumentLayoutTyped u.ctx.tc u.ctx.body u.target = true ∧ u.body.result = some t := by
+    obtain ⟨b, hb, _, hn, ctx⟩ := nodeAt?_some u.lookup
+    have h := typed_last_event u.step.1.1.2.2.2.1 hb hn u.last
+    rw [ctx]
+    change b.placeTy R.tc u.target = some t ∧ argumentLayoutTyped R.tc b u.target = true ∧ _
+    cases hp : b.placeTy R.tc u.target with
+    | none => simp [evTyped, u.declared, hp] at h
+    | some v =>
+      simp only [evTyped, u.declared, hp, param, Bool.and_eq_true] at h
+      obtain rfl := Option.some.inj (beq_iff_eq.mp h.1.2)
+      exact ⟨rfl, h.1.1.1, beq_iff_eq.mp h.1.1.2⟩
+  refine ⟨t, name, old, types.1, types.2.1, types.2.2, param, arg, fit, ?_⟩
+  simp only [updateMatches, selected] at same
+  have checked := (Bool.and_eq_true_iff.mp same).2
+  constructor
+  · intro take
+    simpa only [take, ↓reduceIte] using checked
+  · intro copy
+    simp only [copy, Bool.false_eq_true, ↓reduceIte] at checked
+    split at checked
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at checked
+      rw [checked.2]
+      assumption
+    · contradiction
+
+/-- A marked access supplies parameter zero even if a preceding event
+changed the target in the very same node. -/
+private theorem marked_value {rows : List RowEvent} {a : Access} {v : Option Held} {old : Owned}
+    (matchArg : updateArgMatches rows old = true)
+    (seen : RowEvent.access a v ∈ rows) (marked : a.updateTarget = true) :
+    v = some (.owned old) := by
+  let taken := rows.filterMap fun
+    | .access a w => if a.updateTarget then some w else none
+    | .refBind .. => none
+  have mem : v ∈ taken := List.mem_filterMap.mpr ⟨_, seen, by simp [marked]⟩
+  change (match taken with
+          | [some (.owned x)] => decide (old = x)
+          | _ => false) = true at matchArg
+  split at matchArg
+  · rename_i x eq
+    rw [eq] at mem
+    rw [of_decide_eq_true matchArg]
+    exact List.mem_singleton.mp mem
+  · contradiction
 
 /-- The target and each reference argument are compared at the same
 boundary, with the same interpretation of covers. Taking a value compares
