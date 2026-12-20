@@ -172,9 +172,28 @@ theorem stepRealizes_atomicSources {P : Type} {tc : TypeCells Ty} {val : Valuati
     {before : Nat → Option Store} {frames : List (Frame P)} {c : Ctx Ty} {a : AState Ty} {n : Node Ty}
     (h : stepRealizes tc val prog nodeOf pr fn j st act before frames (.ok store evs ctl) = true)
     (hn : nodeAt? tc prog pr fn j = some (c, a, n)) :
-    atomicSources c st act a n = true := by
+    atomicSources c st store act a n = true := by
   simp only [stepRealizes, stepRealizesAt, hn, Bool.and_eq_true] at h
   exact h.2.2
+
+/-- Both lookups are about the object of the saved input reference.
+The output may already have replaced the entry binding. -/
+theorem atomicSources_entry {c : Ctx Ty} {entry after : Store} {act : ActId}
+    {a : AState Ty} {node : Node Ty} {e : RowEntry} {v : Held} {q : Place} {o : ObjId}
+    (sources : atomicSources c entry after act a node = true) (mem : e ∈ c.body.row)
+    (saved : entry.root? (.binding act (entryName e.path.param)) = some v)
+    (target : q ∈ v.targets.getD [] ∨ v.base = some q) (root : q.root = .state o) :
+    c.body.stateApart act entry o = true ∧ c.body.stateApart act after o = true := by
+  unfold atomicSources at sources
+  have h := List.all_eq_true.mp (Bool.and_eq_true_iff.mp sources).2 e mem
+  simp only [saved, Option.all_some, Held.allStates, Bool.and_eq_true] at h
+  rcases target with hm | hb
+  · have checked := List.all_eq_true.mp h.2 q hm
+    simp only [root, Bool.and_eq_true] at checked
+    exact ⟨checked.1.2, checked.2⟩
+  · have checked := h.1
+    simp only [hb, Option.all_some, root, Bool.and_eq_true] at checked
+    exact ⟨checked.1.2, checked.2⟩
 
 /-- A defined step that realizes its node ends with a control a realized step
 ends with, or a concurrent one (`Control.concurrent`). -/

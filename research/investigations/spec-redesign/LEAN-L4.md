@@ -2902,6 +2902,65 @@ specific graphs and the realization clause. #1225 owns deriving
 that clause from the complete rules. #1516's content obligations
 remain separate.
 
+[Proof run 50584824029](https://github.com/Ming-Research/Whitefoot/actions/runs/50584824029)
+on `440699f1b` passed all six stages, including the new frame comparisons,
+`rowApartFrom_protected`, the shared boundaries and both conditional uses.
+The wide rebuild took 499.638 s against 290 s. This checks the implication
+from the guard to protection. The call comparisons still have to establish
+the guard. The merge at `f4c13ef43` brought in the new library, fixture
+imports and cache rules. It did not change the L4 statements.
+
+#### Reached state objects at the two boundaries (#1517, #1518)
+
+The architect chose option 1 of #1518's `state-origins`. Compare
+the objects as well as the two ways of accessing state. #1518 at
+`a3989e800` has the isolated comparison in a fixture. The implementation
+of the check belongs in `Realizes.lean` once, whichever branch merges
+first. The three input conditions are distinct.
+
+* A begin cannot have a valid holder into state. This includes a
+  holder whose name does not occur in the row. A record left after
+  scope exit alone does not make a holder valid.
+* If any reached entry names state, there can be neither a begin nor
+  an access at a local state root. The object of such an access need
+  not equal the incoming object for this prohibition to apply.
+* The object of an incoming place, including a proper descendant or
+  the base of an empty range, must have no whole-state binding of this
+  activation among the names `stackRootTy` searches, both before and
+  after the row. Look up the parameter in the input store for both
+  tests. A reference to a handle in an ordinary binding does not name
+  the state. A different activation's binding may supply the state type.
+
+**Evidence from #1518.** On `272bfb5f4`,
+[proof run 50580560797](https://github.com/Ming-Research/Whitefoot/actions/runs/50580560797)
+checked three `stateOverField` graphs. At function 1 node 0 the caller's
+record field lies at the offsets of slot zero. After the second begin
+the entry is still typed. Only the window view of length zero loses
+fit when the hole at that field is removed. Thus stability of the
+type of the selected slot does not imply the surrounding value fits.
+On `71ef1fd9c`,
+[proof run 50581415099](https://github.com/Ming-Research/Whitefoot/actions/runs/50581415099)
+found the local whole-state binding on output alone in all three
+graphs. In `stateOverSlot` the helper wrote the slot from 2 to 9
+through its parameter, with neither local binding, and exited 0.
+
+**Combined trial.** Reuse those graphs and the three type rows, with no
+copy of the fixture's candidate source check. Project both object tests
+from `atomicSources` for an arbitrary target or base in
+`Kernel.atomicSources_entry` in `Common.lean`.
+Expect the three second begins to miss realization only at the new
+clause, while preserving their original raw fit observations. Require
+`stateOverSlot` and `readPassedState` to run cleanly. At an ordinary
+read, vary a reached input to test the input and output conflicts in
+isolation. Removing the parameter from the output must not suppress
+a conflict at the saved empty range's base. Adding it only in the
+output must not create a conflict. Distinguish the object, activation,
+whole-state path and row membership. These variations are unit tests
+of the clause. They are not executions. #1225 must justify the shared
+premise from the full rules, including the status of stored bindings.
+Neither the timing of a state's fit nor `RowHeldFit` is a conclusion
+of this trial.
+
 ### Block D's ownership after a row (#1013)
 
 Do the program and step premises imply both clauses of `RowOwnersLive`?

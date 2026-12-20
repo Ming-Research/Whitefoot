@@ -8718,7 +8718,7 @@ private def stateSourceChecks (l : Lowered) : Option (Bool × Bool × Bool × Bo
   return (stepActs c 1 l.prog some st.frames val m.store f.act before a node s evs ctl,
     stepLeaves c l.prog val m.store f.act before a node s evs ctl,
     rowSources c l.prog val m.store (frameTypes l st.frames) f.act before ⟨a, 0, 0, []⟩ node.evs,
-    atomicSources c m.store f.act a node)
+    atomicSources c m.store s f.act a node)
 
 private def checkStateType (mismatch : Bool) : IO Unit := do
   let l := shadowStateType mismatch
@@ -8762,9 +8762,9 @@ private def stateSourceInputs : Option (List Bool) := do
   let noRow := { c with body := { c.body with row := [] } }
   let noHolders := { a with holders := [] }
   let localRead := nd [.read ⟨.state "w", []⟩] [1]
-  return [atomicSources noRow m.store f.act a node, atomicSources c m.store f.act noHolders node,
-    atomicSources noRow m.store f.act noHolders node,
-    atomicSources c m.store f.act a localRead, atomicSources noRow m.store f.act a localRead]
+  let check := fun (ctx : Ctx T) => atomicSources ctx m.store m.store f.act
+  return [check noRow a node, check c noHolders node, check noRow noHolders node,
+    check c a localRead, check noRow a localRead]
 
 #guard stateSourceInputs == some [false, false, true, false, true]
 

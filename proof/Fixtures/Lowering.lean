@@ -145,7 +145,10 @@ def rows : List TRow := [
   { name := "Ring<Slots<u64>>", elem := some "Slots<u64>", window := true, ring := true },
   { name := "PairE", fields := ["E", "E"] },
   { name := "EB", variants := [["Box<u64>"], ["u64"]] },
-  { name := "PairEB", fields := ["EB", "EB"] }]
+  { name := "PairEB", fields := ["EB", "EB"] },
+  { name := "WindowRecord", fields := ["u64", "u64", "u64", "Cell"] },
+  { name := "Shared<WindowRecord>", handle := true, releaseAction := true, state := some "WindowRecord" },
+  { name := "Shared<Slots<u64>>", handle := true, releaseAction := true, state := some "Slots<u64>" }]
 
 /-- The row of a type, or the default row. -/
 def row (t : T) : TRow := (rows.find? (·.name == t)).getD { name := t }
@@ -939,7 +942,7 @@ def frameChecks (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         let reason :=
           if !stepActs c fn L.prog some st.frames val m.store f.act before st0 node store evs ctl then here
           else if !stepLeaves c L.prog val m.store f.act before st0 node store evs ctl then s!"{here}: what it leaves"
-          else if !atomicSources c m.store f.act st0 node then s!"{here}: atomic sources"
+          else if !atomicSources c m.store store f.act st0 node then s!"{here}: atomic sources"
           else s!"{here}: what it forms"
         [("realizes", reason)]
       | _, _ => [("realizes", here)]

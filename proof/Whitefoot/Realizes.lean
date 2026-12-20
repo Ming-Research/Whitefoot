@@ -2568,30 +2568,40 @@ def rowSources (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (entry : Store
     eventSources c prog val entry rt act before s e &&
       rowSources c prog val entry rt act before (captureEvent c val act before s e) es
 
-/-- A reference into a shared state, including the base of an empty range. -/
-def Held.namesState (h : Held) : Bool :=
-  let state := fun p : Place => match p.root with
-    | .state _ => true
-    | _ => false
-  h.base.any state || (h.targets.getD []).any state
+/-- Inspect the object even for a reference to a part of its state.
+A range names its base even when it has no elements. -/
+def Held.allStates (h : Held) (test : ObjId → Bool) : Bool :=
+  let check := fun p : Place => match p.root with
+    | .state o => test o
+    | _ => true
+  h.base.all check && (h.targets.getD []).all check
 
-/-- A statement cannot begin while this frame has a live reference
-into a state. An access through a statement's own binding cannot be
-inside another statement that supplied a reached reference parameter.
-An ordinary helper can use the state through its parameters [SHARE-2,
-WAIT-1]. The check concerns live references, since old bindings may
-remain in the store after their scopes end. -/
-def atomicSources (c : Ctx Ty) (st : Store) (act : ActId) (a : AState Ty) (node : Node Ty) : Bool :=
-  let names := fun x => (st.root? (.binding act x)).any Held.namesState
+/-- A saved entry target cannot get its type from a statement binding
+of this activation. Inspect the same whole-state references as
+`stackRootTy`, including a binding still stored after a scope exit. -/
+def Body.stateApart (b : Body Ty) (act : ActId) (s : Store) (o : ObjId) : Bool :=
+  b.atomicBinders.all fun x => s.root? (.binding act x) != some (.ref ⟨.state o, []⟩)
+
+/-- A statement cannot begin with a valid reference into state. A state
+passed at a reached parameter excludes a begin or an access through a
+local statement. Compare its object with this activation's statement
+bindings on both sides of the row, using the input selection both times.
+A helper may still read or write through the parameter [SHARE-2, WAIT-1]. -/
+def atomicSources (c : Ctx Ty) (entry after : Store) (act : ActId) (a : AState Ty)
+    (node : Node Ty) : Bool :=
   let begins := node.evs.any fun
     | .atomicBegin .. => true
     | _ => false
-  (!begins || a.holders.all fun h => h.invalid.isSome || !names h.name) &&
-    ((c.body.row.all fun e => !names (entryName e.path.param)) ||
-      (!begins && (nodeAccesses c a node.evs).all fun sa =>
-        sa.locs.all fun l => match l.root with
-          | .state _ => false
-          | _ => true))
+  let lookup := fun x => entry.root? (.binding act x)
+  let noLocalState := !begins && (nodeAccesses c a node.evs).all fun sa =>
+    sa.locs.all fun l => match l.root with
+      | .state _ => false
+      | _ => true
+  (!begins || a.holders.all fun h =>
+    h.invalid.isSome || (lookup h.name).all fun v => v.allStates fun _ => false) &&
+    (c.body.row.all fun e => (lookup (entryName e.path.param)).all fun v =>
+      v.allStates fun o =>
+        noLocalState && c.body.stateApart act entry o && c.body.stateApart act after o)
 
 /-- `stepRealizes` with the node and the state on entry to it given: what
 `stepRealizes` asks once `nodeAt?` has given them. -/
@@ -2606,7 +2616,7 @@ def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (v
       stepActs c fn prog nodeOf frames val st act before st0 node store evs ctl &&
         stepLeaves c prog val st act before st0 node store evs ctl &&
         (rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨st0, 0, 0, []⟩ node.evs &&
-          atomicSources c st act st0 node)
+          atomicSources c st store act st0 node)
     | .stuck _ => true
 
 /-- Whether one step of a frame at node `j` of function `fn` realizes the
