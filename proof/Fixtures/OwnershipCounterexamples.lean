@@ -5683,6 +5683,29 @@ def rangeUpdateWrites (whole : Bool) : Option (Bool × Bool) := do
 #eval expectEq "captured length writes and destination" (rangeUpdateWrites false) (some (true, true))
 #eval expectEq "captured length at update, frames" ((checkRun (rangeLengthUpdate false)).of "FrameAgrees") []
 
+/-- At a self transfer compare entry copies with entry copies and
+prepared arguments with prepared arguments. The two pairs swap slots.
+Changing only the prepared read to the prepared range's own element
+makes the whole-range write conflict, but leaves its length apart. -/
+def preparedRangeRow (whole same : Bool) : Bool × Bool :=
+  let base := Place.binding oneAct "xs"
+  let x := base.below [Layout.slots, 0]
+  let y := base.below [Layout.slots, 1]
+  let act : ActId := ([], 1)
+  let b : Body T := {
+    params := [("p", "Range<u64>", .ref), ("q", "u64", .ref)]
+    row := [rowWrites "p" (if whole then [] else [.measure Layout.len]), rowReads "q"] }
+  let s : Store := {
+    acts := [act, oneAct]
+    roots := [(.binding act (entryName "p"), .range base [x]), (.binding act (entryName "q"), .ref y),
+      (.binding act (tempName "arg" 0), .range base [y]),
+      (.binding act (tempName "arg" 1), .ref (if same then y else x))] }
+  (rowsApartHeld s b act, writeEntryPlaces s b act == (if whole then [x, y] else []))
+
+#eval expectEq "prepared range length, swapped ranges, overlapping prepared pair"
+  [preparedRangeRow false true, preparedRangeRow true false, preparedRangeRow true true]
+  [(true, true), (true, true), (false, true)]
+
 /-! ## Block D's row obligations (#1010)
 
 ### A claim in place of a reference binding
