@@ -43,16 +43,18 @@
 -    Ok(match lifted(owed) {
 +    Ok(match lifted(owed, "fact") {
          Err(unsupported) => Err(unsupported),
-@@ -165,4 +169,5 @@
+@@ -165,4 +169,6 @@
      binder: &Binder<'_>,
  ) -> Result<(), StateFailure> {
 +    super::probe::begin_batch();
++    let width = owed.len();
      let (block, index) = site.key;
      let node = site_at(state, site.point);
-@@ -173,4 +178,5 @@
+@@ -173,4 +178,6 @@
          match formed(state, owed, binder, site.kind, node.clone(), guarded)? {
 -            Ok(formed) => {
 +            Ok(mut formed) => {
++                super::probe::select(width, position, owed);
 +                super::probe::alter_clause(&mut formed.goal);
                  walk.draft(state, derivation, site.point, DraftKind::CarriedInvariant, formed)?;
              }
@@ -72,12 +74,20 @@
  fn call_postconditions(
      walk: &Walk<'_>,
      state: &mut State<'_>,
-@@ -331,4 +331,5 @@
+@@ -331,5 +331,7 @@
      if call.callee != *callee {
          return Ok(Err(Unsupported::NoInstruction));
      }
 +    super::probe::guard(Point { index, ..point });
      let owed = call_requirements(walk, state, call)?;
++    let width = owed.len();
+     let block = point.block.index();
+@@ -342,4 +342,5 @@
+         return Ok(Err(Unsupported::NoContract));
+     };
++    super::probe::select(width, claimed, owed);
+     walk.carried.insert((block, index, claimed));
+     let binder = Binder::Call {
 @@ -430,6 +434,7 @@
  /// result's type carries, then each the referent of each reference it
  /// writes carries, in parameter order; none where the build supplies its
@@ -86,12 +96,19 @@
  fn exit_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Vec<Owed> {
      let function = walk.context.function;
      if walk.context.names.supplied.contains(&function.id) {
-@@ -528,4 +528,5 @@
+@@ -528,4 +528,6 @@
          None => (Root::Result(0), result_paths(selector.ordinal, selector.route)),
      };
 +    super::probe::guard(state.end(point.block));
      let owed = exit_postconditions(walk, state);
++    let width = owed.len();
      let site = (point.block.index(), state.end(point.block).index);
+@@ -538,4 +538,5 @@
+         return Ok(Err(Unsupported::NoContract));
+     };
++    super::probe::select(width, claimed, owed);
+     walk.carried.insert((site.0, site.1, claimed));
+     let returned = state.class(value)?;
 @@ -613,6 +618,7 @@
  }
 
@@ -100,12 +117,19 @@
  fn formed_value(walk: &Walk<'_>, state: &State<'_>, nominal: NominalId) -> Vec<Owed> {
      let subject = Subject {
          root: Root::Result(0),
-@@ -686,4 +686,5 @@
+@@ -686,4 +686,6 @@
              continue;
          }
 +        super::probe::guard(at);
          let owed = formed_value(walk, state, *nominal);
++        let width = owed.len();
          let Some((claimed, owed)) = owed.iter().enumerate().find(|(claimed, owed)| {
+@@ -694,4 +694,5 @@
+             continue;
+         };
++        super::probe::select(width, claimed, owed);
+         walk.carried.insert((block, index, claimed));
+         let value = state.class(*result)?;
 @@ -739,3 +739,4 @@
      let Some(ty) = value_type(state, content) else { return Ok(Vec::new()) };
 +    super::probe::guard(Point { index: point.index - 1, ..point });
@@ -230,7 +254,16 @@
          if entry == Some(ir.instructions.len()) {
              invariant::boundary::entry(self, state, end)?;
          }
-@@ -688,7 +690,12 @@
+@@ -642,5 +642,7 @@
+         match obligations::record_goal(self, state, point, record)? {
+             Ok(formed) => {
+-                let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
++                let judged = derivation.judge(state, point, &formed.goal)?;
++                invariant::probe::question(point, &formed.goal, judged.is_some(), false);
++                let Some(judged) = judged else {
+                     self.stops.insert(record, Unsupported::RangeClause);
+                     return Ok(());
+@@ -688,7 +690,15 @@
          kind: DraftKind,
          drafted: obligations::Formed,
      ) -> Result<Option<Outcome>, StateFailure> {
@@ -240,10 +273,22 @@
 +        } else {
 +            derivation.judge(state, point, &drafted.goal)?
 +        };
++        if kind == DraftKind::CarriedInvariant {
++            invariant::probe::question(point, &drafted.goal, judged.is_some(), true);
++        }
 +        let Some(judged) = judged else {
              self.sources.unformed.push(Unsupported::RangeClause);
              return Ok(None);
          };
+@@ -742,5 +742,7 @@
+             Ok(None) => ExitAnswer::NotSelected { point },
+             Ok(Some(formed)) => {
+-                let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
++                let judged = derivation.judge(state, point, &formed.goal)?;
++                invariant::probe::question(point, &formed.goal, judged.is_some(), false);
++                let Some(judged) = judged else {
+                     self.stops.insert(record, Unsupported::RangeClause);
+                     return Ok(());
 --- a/compiler/src/semantic/check.rs
 +++ b/compiler/src/semantic/check.rs
 @@ -1,3 +1,5 @@

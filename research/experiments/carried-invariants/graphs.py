@@ -1531,18 +1531,51 @@ def lost_site(calls, written, source, label):
     return "detected" if p else "missed"
 
 
+def check_questions(calls, forms, label):
+    # A declined goal has no answer slot. Its position in the sequence
+    # and its original carried item still have to survive the replay.
+    by_form = collections.defaultdict(list)
+    for call in calls:
+        seen = set()
+        for q in call["questions"]:
+            item = q["item"]
+            check(natural(item) and item < len(call["items"]) and item not in seen
+                  and q["point"] == call["point"] and q["goal"], f"{label} question without its path")
+            seen.add(item)
+            by_form[call["form"]].append(q)
+    for index, form in forms.items():
+        questions = sorted(by_form[index], key=lambda q: q["sequence"])
+        check([q["sequence"] for q in questions] == list(range(len(questions))), f"{label} question order")
+        drafts = [q for q in questions if q["draft"]]
+        answered = [(q["point"], q["goal"]) for q in drafts if q["answered"]]
+        check(answered == [(a["point"], a["claim"]) for a in form.get("answers", [])],
+              f"{label} {index} answered claim changed")
+        if label in ("derived", "derived-split") and form["function"] == "pass":
+            declined = [q for q in drafts if not q["answered"]]
+            check(len(drafts) == 5 and len(declined) == 4 and form["unformed"].count("RangeClause") == 4
+                  and all("Clause {" in q["goal"] for q in declined), f"{label} missing range questions")
+            print(f"{label} {len(drafts)} carried questions, {len(declined)} declined by One")
+
+
 def owner_trace(path, calls, forms, label):
-    """Map root-local paths back to the original field names. Only
-    compare the answers the draft actually supplies."""
+    """Map paths back to field names and compare the checked caller
+    bindings in the coordinates of the original owner."""
     with open(path) as handle:
         nodes = {r["id"]: r for r in map(json.loads, handle) if r["kind"] == "type"}
     by_site = collections.defaultdict(list)
     sizes = collections.defaultdict(list)
+    questions = collections.defaultdict(list)
     for call in calls:
         if not call["items"]:
             continue
         site = (forms[call["form"]]["function"], call["class"])
         sizes[site].append(len(call["items"]))
+        if label in ("derived", "derived-split", "fork-whole", "fork-split") and call["class"] == "launch":
+            check([q["item"] for q in call["questions"]] == list(range(len(call["items"]))),
+                  f"{label} missing or reordered question at {site}")
+            for q in call["questions"]:
+                check(bool(q["mapped"]), f"{label} missing binding check")
+                questions[site].append((q["sequence"], q["mapped"], q["answered"]))
         for item in call["items"]:
             node, labels = nodes[call["root"]], []
             for index in item["path"]:
@@ -1577,7 +1610,7 @@ def owner_trace(path, calls, forms, label):
             expected = [point for point, size in zip(launches, groups * 2) for _ in range(size)]
             check(len(set(map(tuple, launches))) == 2 and expected == [a["point"] for a in caller["answers"]],
                   f"{label} answers at the wrong launch")
-    return by_site, answers
+    return by_site, answers, questions
 
 
 def declaration_counts(g, nodes, seen, label):
@@ -1609,6 +1642,7 @@ def dumps(paths, source):
             fail(f"{label}: {p}")
         check(not problems, f"{label}: {len(problems)} carried sets differ from the tool's walk")
         rec, unresolved = reconcile(calls, written, source, label)
+        check_questions(calls, forms, label)
         gaps = [w for w in written if w["gap"] is not None]
         reasons = collections.Counter((w["class"], w["gap"]) for w in gaps)
         print(f"{label} gaps by class and reason: {dict(sorted(reasons.items()))}")

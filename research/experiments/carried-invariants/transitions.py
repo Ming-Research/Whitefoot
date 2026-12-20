@@ -67,6 +67,7 @@ def require(condition, message):
 
 
 def compare(directory):
+    whole = {}
     for spec, variant, name in cases():
         path = directory / (name + ".jsonl")
         rows = [json.loads(line) for line in path.read_text().splitlines()]
@@ -105,6 +106,15 @@ def compare(directory):
                 expected = [(f"field f{i * size + j}", [j], f"Leaf{leaf}", 0) for j, leaf in enumerate(groups[i])]
                 require(trace == expected, f"{name} {function} {trace} expected {expected}")
             answers = form["answers"]
+            questions = [q for c in productive[len(groups):] for q in c["questions"]]
+            require([(q["point"], q["goal"]) for q in questions if q["answered"]] ==
+                    [(a["point"], a["claim"]) for a in answers], f"{name} {function} changed answered claim")
+            mapped = [(q["sequence"], q["mapped"], q["answered"]) for q in questions]
+            require(all(goal and answered for _, goal, answered in mapped), f"{name} unmapped or declined")
+            if variant == "whole":
+                whole[spec, function] = mapped
+            if variant == "split":
+                require(mapped == whole[spec, function], f"{name} {function} changed bound problems")
             outcomes = ["proved"] * (len(fields) if function != "need" else 0)
             if function == "last_bad":
                 outcomes[-1] = "refuted"

@@ -11,11 +11,12 @@ struct Counting {
     one: One,
     calls: usize,
     declined: usize,
+    declined_goals: Vec<(Point, Goal)>,
 }
 
 impl Counting {
     fn new() -> Self {
-        Self { one: One::new(Shortcuts::On), calls: 0, declined: 0 }
+        Self { one: One::new(Shortcuts::On), calls: 0, declined: 0, declined_goals: Vec::new() }
     }
 }
 
@@ -30,6 +31,9 @@ impl Derivation for Counting {
         self.calls += 1;
         let judged = self.one.judge(state, at, goal)?;
         self.declined += usize::from(judged.is_none());
+        if judged.is_none() {
+            self.declined_goals.push((at, goal.clone()));
+        }
         Ok(judged)
     }
 
@@ -133,6 +137,7 @@ fn carry_observation_pilot() {
     let row_goal = altered.draft_only.iter_mut().find(|d| d.point == site && d.kind == DraftKind::CarriedInvariant).unwrap();
     let Claim::Clause { clause, .. } = &mut row_goal.answer.goal.claim else { panic!("missing clause") };
     clause.guards.push(crate::semantic::kernel::relation::Relation::False);
+    let changed_goal = row_goal.answer.goal.clone();
     assert_ne!(recorded, altered, "altered clause guard was missed");
     writeln!(report, "recorded clause guard mutation detected before derivation").unwrap();
     let facts = state.facts(site).unwrap();
@@ -144,6 +149,8 @@ fn carry_observation_pilot() {
     assert_eq!(declined.unformed, vec![Unsupported::RangeClause]);
     assert!(answers_unchecked(&declined, site).is_empty(), "a clause received an answer");
     assert_eq!((counting.calls, counting.declined), (1, 1));
+    assert_eq!(counting.declined_goals, [(site, clauses[0].goal.clone())]);
+    assert_ne!(counting.declined_goals[0].1, changed_goal);
     writeln!(report, "row facts=1 clauses=1 asked=1 declined=1 unformed={:?} roots=NA", declined.unformed).unwrap();
 
     let mut controls = Vec::new();

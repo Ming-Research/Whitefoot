@@ -330,6 +330,66 @@ fn answer_text(form: &View<'_>, point: Point, answer: &Answer) -> String {
     )
 }
 
+/// These rewrites pass their own parameters by reference in ordinal
+/// order. Resolve the original reads on the caller's storage independently
+/// of the actual argument window. Only after checking the bound problem
+/// may we express it in the single owner's coordinates for comparison.
+fn mapped_goal(
+    name: &str, form: &View<'_>, state: &mut State<'_>, call: &probe::Call, question: &probe::Question,
+) -> Option<String> {
+    use crate::semantic::kernel::invariant::Carried;
+    use crate::semantic::kernel::relation::{DomainSide, Formed, Linear, Read, Step};
+    use crate::semantic::kernel::sources::Claim;
+    let width = if let Some(spec) = name.strip_prefix("boundary-") {
+        if spec.split('-').next().unwrap().len() == 2 { 1 } else { 2 }
+    } else if matches!(name, "derived" | "derived-split" | "fork-whole" | "fork-split") {
+        1
+    } else {
+        return None;
+    };
+    let slot = call.slot.expect("owner parameter");
+    let subject = Subject { root: Root::Parameter(slot), version: Version::Entry, referent: true };
+    let (path, declaring, rank) = &call.items[question.item];
+    let mut item = Carried {
+        path: path.clone(), declaring: *declaring,
+        invariant: form.contracts.invariants(*declaring)[rank.expect("declaration")].clone(),
+    };
+    assert!(question.draft && question.goal.assuming.is_empty());
+    assert_eq!(Some(question.at), call.point);
+    match (lift(&item, &subject).unwrap().unwrap(), &question.goal.claim) {
+        (Formed::Plain(relation), Claim::Relation(actual)) => {
+            let expected = relation.map_keys(&mut |read| {
+                assert_eq!(read.root, subject.root);
+                let storage = Read { version: Version::AtPoint, ..read.clone() };
+                let value = state.value_of(question.at, &storage).unwrap().expect("owner field");
+                Linear { terms: vec![(value, 1)], constant: 0 }
+            }).unwrap();
+            assert_eq!(actual, &expected, "{name} wrong claim binding");
+        }
+        (Formed::Forall(expected), Claim::Clause { clause, at, roots }) => {
+            assert_eq!(clause, &expected, "{name} changed clause");
+            assert_eq!(*at, question.at);
+            let storage = Read {
+                root: subject.root.clone(), steps: vec![], version: Version::AtPoint, domain: DomainSide::HoldsWhereDefined,
+            };
+            let value = state.value_of(*at, &storage).unwrap().expect("owner storage");
+            assert_eq!(roots, &vec![(subject.root.clone(), Version::Entry, value)], "{name} wrong clause binding");
+        }
+        _ => panic!("{name} changed claim kind"),
+    }
+    let Step::Field(field) = &mut item.path[0] else { panic!("missing owner field") };
+    *field += slot * width;
+    let whole = Subject { root: Root::Parameter(0), ..subject };
+    Some(format!("{:?}", lift(&item, &whole).unwrap().unwrap()))
+}
+
+fn question_text(question: &probe::Question, mapped: Option<String>) -> String {
+    let mapped = mapped.as_deref().map_or_else(|| "null".to_owned(), quoted);
+    format!(r#"{{"sequence":{},"item":{},"point":{},"draft":{},"answered":{},"goal":{},"mapped":{mapped}}}"#,
+        question.sequence, question.item, point_text(Some(question.at)), question.draft, question.answered,
+        quoted(&format!("{:?}", question.goal)))
+}
+
 /// Change one thing at a time, always starting with a fresh state. Compare
 /// the complete source records, including guards, unanswered goals, selected
 /// exits, draft order, the residual in the payload and all repairs.
@@ -351,6 +411,7 @@ fn compare_arms(
             assert_eq!((old.point, old.line, old.root), (new.point, new.line, new.root));
             assert_eq!((old.slot, old.guard), (new.slot, new.guard));
             assert_eq!(old.items, new.items, "{arm:?} {}", form.function.name);
+            assert_eq!(old.questions, new.questions, "carried problems differ for {arm:?} {}", form.function.name);
         }
         assert_eq!(&actual, sources, "{arm:?} {}", form.function.name);
         if arm != Arm::Grouped || hits == 0 {
@@ -428,6 +489,9 @@ fn collect(form: &View<'_>) {
     }
     for (ordinal, call) in calls.iter().enumerate() {
         check_guard(form, &state, call);
+        let questions = call.questions.iter().map(|q| {
+            question_text(q, mapped_goal(name, form, &mut state, call, q))
+        }).collect::<Vec<_>>().join(",");
         let root = graphs.intern(call.root, types, form.contracts);
         let mut items = String::new();
         for (position, (path, declaring, rank)) in call.items.iter().enumerate() {
@@ -442,7 +506,7 @@ fn collect(form: &View<'_>) {
         }
         writeln!(
             out,
-            "{{\"kind\":\"call\",\"form\":{index},\"ordinal\":{ordinal},\"slot\":{},\"guard\":{},\"file\":{},\"line\":{},\"point\":{},\"site\":{},\"root\":{root},\"prefixes\":{},\"items\":[{items}]}}",
+            "{{\"kind\":\"call\",\"form\":{index},\"ordinal\":{ordinal},\"slot\":{},\"guard\":{},\"file\":{},\"line\":{},\"point\":{},\"site\":{},\"root\":{root},\"prefixes\":{},\"items\":[{items}],\"questions\":[{questions}]}}",
             call.slot.map_or(-1, i64::from),
             point_text(call.guard),
             quoted(call.file),

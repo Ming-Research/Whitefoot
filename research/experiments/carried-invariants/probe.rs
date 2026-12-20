@@ -25,6 +25,7 @@ use crate::semantic::model::{CheckedNominalKind, CheckedReleaseClass, CheckedTyp
 
 /// One carried set the walk computed.
 pub(crate) struct Call {
+    pub(crate) questions: Vec<Question>,
     pub(crate) slot: Option<u32>,
     pub(crate) guard: Option<Point>,
     /// The line in the compiler's source of the function that asked.
@@ -38,6 +39,16 @@ pub(crate) struct Call {
     /// Each carried invariant: its path, its declaring type and its place
     /// among that type's invariants.
     pub(crate) items: Vec<(Vec<Step>, NominalId, Option<usize>)>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct Question {
+    pub(crate) sequence: usize,
+    pub(crate) item: usize,
+    pub(crate) at: Point,
+    pub(crate) goal: Goal,
+    pub(crate) draft: bool,
+    pub(crate) answered: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -66,6 +77,8 @@ pub(crate) fn alter_clause(goal: &mut Goal) {
 
 #[derive(Default)]
 struct Probe {
+    selected: Option<(usize, usize)>,
+    sequence: usize,
     slot: Option<u32>,
     guard: Option<Point>,
     point: Option<Point>,
@@ -226,6 +239,7 @@ pub(crate) fn at(point: Point) {
         if let Some(probe) = probe.borrow_mut().as_mut() {
             probe.point = Some(point);
             probe.guard = None;
+            probe.selected = None;
         }
     });
 }
@@ -255,6 +269,45 @@ pub(crate) fn subject(root: &super::super::relation::Root) {
     });
 }
 
+// The walk concatenates the most recent lists in boundary order. Count
+// backwards from their end, including positions already claimed by records.
+pub(crate) fn select(width: usize, position: usize, owed: &super::boundary::Owed) {
+    PROBE.with(|slot| {
+        let mut probe = slot.borrow_mut();
+        let Some(probe) = probe.as_mut() else { return };
+        let mut left = width - position;
+        for (index, call) in probe.calls.iter().enumerate().rev() {
+            if left <= call.items.len() {
+                let item = call.items.len() - left;
+                assert_eq!(call.point, probe.point);
+                assert_eq!(&call.items[item].0, &owed.carried.path);
+                assert_eq!(call.items[item].1, owed.carried.declaring);
+                probe.selected = Some((index, item));
+                return;
+            }
+            left -= call.items.len();
+        }
+        panic!("missing carried set");
+    });
+}
+
+// Save the actual input to the derivation before the walk turns None
+// into Unsupported::RangeClause. Record goals can also carry assumptions.
+pub(crate) fn question(at: Point, goal: &Goal, answered: bool, draft: bool) {
+    PROBE.with(|slot| {
+        let mut probe = slot.borrow_mut();
+        let Some(probe) = probe.as_mut() else { return };
+        let Some((index, item)) = probe.selected.take() else {
+            assert!(!draft, "carried draft without its path");
+            return;
+        };
+        probe.calls[index].questions.push(Question {
+            sequence: probe.sequence, item, at, goal: goal.clone(), draft, answered,
+        });
+        probe.sequence += 1;
+    });
+}
+
 /// Keeps one carried set, where the probe is started.
 pub(crate) fn record(location: &'static Location<'static>, root: CheckedType, table: &ContractTable, carried: &[Carried], prefixes: usize) {
     PROBE.with(|probe| {
@@ -276,6 +329,7 @@ pub(crate) fn record(location: &'static Location<'static>, root: CheckedType, ta
             })
             .collect();
         probe.calls.push(Call {
+            questions: Vec::new(),
             slot: probe.slot.take(),
             guard: probe.guard,
             line: location.line(),
