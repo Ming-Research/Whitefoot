@@ -276,10 +276,14 @@ done
 grep -v -E '^[[:space:]]*#' compiler/Makefile |
     grep -oE "(^|[[:space:](=\"'])\\.\\./[A-Za-z0-9_./-]+" |
     sed -E "s#^[[:space:](=\"']?##; s#^(\\.\\./)+##" > "$work/package"
+cp "$work/package" "$work/makefile-paths"
 grep -E '^compiler/.*\.(rs|c|h)$' "$work/tracked" > "$work/sources"
+grep -E '^compiler/tests/' "$work/sources" > "$work/test-sources" || true
+grep -v -E '^compiler/tests/' "$work/sources" > "$work/other-sources" || true
 # Each source is read line by line: a chain of `.join` may go on over the
 # next lines, each beginning with `.join`.
-# shellcheck disable=SC2046
+# The repository paths the given sources name outside the package.
+package_reads() { # package_reads SOURCE...
 awk -v tracked="$work/tracked" -v top="$top" '
     # The path a relative path names from a directory, or "" above the root.
     function resolve(directory, relative,   parts, n, i, out, m, path) {
@@ -365,19 +369,60 @@ awk -v tracked="$work/tracked" -v top="$top" '
         }
     }
     END { if (pending != "") chain(pending) }
-' $(cat "$work/sources") >> "$work/package"
+' "$@"
+}
+# shellcheck disable=SC2046
+package_reads $(cat "$work/sources") >> "$work/package"
 for workflow in $workflows; do
     reads "$workflow" 'the compiler package' < "$work/package"
 done
 
-# These inputs need a compiler test. The documentation examples run in
-# corpus, and the gate table assigns the rest of these inputs to all groups.
-sh "$script" --gate-groups < "$work/package" > /dev/null 2> "$work/err" ||
-    fail 'the compiler inputs could not be scoped for gate'
-sed -n 's/^  \(.*\): gate static$/\1/p' "$work/err" > "$work/unread"
-while read -r path; do
-    fail "the compiler package names a gate input marked static: $path"
-done < "$work/unread"
+# The gate table lets a change to a path skip the groups that never read it:
+# a path marked static is read by no group's tests, and a path marked corpus
+# only by the corpus group, which runs the integration tests and the binaries
+# (`cargo test --bins --test '*'`). The library tests (unit), the build script
+# and the compiler Makefile's recipes (runtime) belong to groups that a change
+# to such a path would skip, so none of them may name one.
+# audit_gate WHERE ALLOWED: paths on standard input; ALLOWED is corpus where
+# the corpus group runs the reader and none where another group does.
+audit_gate() {
+    sh "$script" --gate-groups > /dev/null 2> "$work/audit-err" || return 2
+    marks=static
+    [ "$2" = corpus ] || marks='static|corpus'
+    sed -n -E "s/^  (.*): gate ($marks)\$/\\1/p" "$work/audit-err" > "$work/audit-bad"
+    [ ! -s "$work/audit-bad" ] && return 0
+    while read -r path; do
+        echo "change-scope: $1 names $path, which the gate table marks for fewer groups than read it" >&2
+    done < "$work/audit-bad"
+    return 1
+}
+# shellcheck disable=SC2046
+package_reads $(cat "$work/test-sources") | audit_gate 'the integration tests' corpus ||
+    fail 'the integration tests name a path the gate table marks static'
+# shellcheck disable=SC2046
+package_reads $(cat "$work/other-sources") | audit_gate 'the library or the build script' none ||
+    fail 'the library or the build script names a path the gate table marks static or corpus'
+audit_gate 'compiler/Makefile' none < "$work/makefile-paths" ||
+    fail 'compiler/Makefile names a path the gate table marks static or corpus'
+
+# The audit must fail on a reader the table does not cover. Each source below
+# reads a tracked path as a compiler source would, and the verdicts are the
+# ones the table gives its group.
+mkdir "$work/synthetic"
+printf '%s\n' 'const GUIDE: &str = include_str!("../docs/guide/README.md");' > "$work/synthetic/guide.rs"
+printf '%s\n' 'const PROOF: &str = include_str!("../proof/Whitefoot.lean");' > "$work/synthetic/proof.rs"
+printf '%s\n' 'const CASES: &str = include_str!("../tests/conformance/manifest.jsonl");' > "$work/synthetic/cases.rs"
+package_reads "$work/synthetic/guide.rs" | grep -qxF docs/guide/README.md || fail 'the audit fixture does not name the guide'
+if package_reads "$work/synthetic/guide.rs" | audit_gate 'a library test' none 2> /dev/null; then
+    fail 'the audit accepted a library test that reads the guide'
+fi
+package_reads "$work/synthetic/guide.rs" | audit_gate 'an integration test' corpus ||
+    fail 'the audit refused an integration test that reads the guide'
+if package_reads "$work/synthetic/proof.rs" | audit_gate 'an integration test' corpus 2> /dev/null; then
+    fail 'the audit accepted an integration test that reads the proof directory'
+fi
+package_reads "$work/synthetic/cases.rs" | audit_gate 'a library test' none ||
+    fail 'the audit refused a library test that reads the conformance cases'
 
 if [ "$failures" -gt 0 ]; then
     echo "change-scope: $failures failures" >&2
