@@ -942,7 +942,9 @@ transfers to a new activation of itself, which returns. In order the write
 reaches `M[0]` and the entry exits with 1. Taken, the write reaches the
 member's copy, a binding of its first activation, and the transfer's drop of
 that activation removes the copy, so the join finds no mark and the entry
-exits with 0. -/
+exits with 0. The checked premises below hold of both choices; the copy
+lost at the return makes `MemberSite.Contributions` false at this site, so
+`MemberFacts` does not hold of it. -/
 def tailMark : Script := ⟨[
   [ fun a => .write (v a "M") (.owned (Owned.agg false 0 (.full (Owned.bool false) .nil)))
       (.finish (.goto (0, 1))),
