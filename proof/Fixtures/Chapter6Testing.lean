@@ -2128,6 +2128,25 @@ private def recursiveField : Program :=
       sites.contains (f.site, cat 83 90) do
     throw (IO.userError s!"FN-6 member and header: {repr sites}")
 
+-- Holder<fn work> supplies the function inside Box. Both the nominal
+-- and the function dependency retain the supplying type (FN-6).
+#eval show IO Unit from do
+  let action : Generic := { kind := "fn", name := "action", fnSig := some (i32Member "action" default).sig }
+  let holder : DeclView :=
+    { kind := .struct, name := "Holder", generic := true, site := cat 10 16
+      header := { generics := [action] } }
+  let ty := tyN "Box" [tyN "Holder" [[.fnArg (here "work") 0]]]
+  let host : DeclView :=
+    { kind := .struct, name := "Host", site := cat 41 45
+      fields := [{ name := "x", ty, site := cat 48 72 }]
+      argumentSites := [((0, 0), { argument := cat 51 71 }), ((0, 1), { argument := cat 55 70 })] }
+  let p := constructed [.decl holder, .decl (constantFn "work" "0" (cat 21 25) (cat 30 31)), .decl host]
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
+  let deps := (es.filter fun e => e.src == .decl bundleModule "Host").map
+    fun e => (e.dst.name, e.site, e.origin)
+  unless deps.length == 2 && ["Holder", "work"].all (fun n => deps.contains (n, cat 48 72, cat 55 70)) do
+    throw (IO.userError s!"FN-6 function supplied by a type: {repr deps}")
+
 -- In Box<Result<P<Option<T>>, P<Option<T>>>> both occurrences supply
 -- a changed argument (FN-6, DIAG-1). Replacing the second with P<T>
 -- keeps its dependency but removes just its rejection.
