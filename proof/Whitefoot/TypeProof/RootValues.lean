@@ -454,7 +454,8 @@ private theorem typeForwards (sc : NameScope) (gi : Nat) (g : Generic) :
     | cons x xs ih =>
       rw [typeParts, hf x List.mem_cons_self, ih (fun a ha => hf a (List.mem_cons_of_mem _ ha))]
       rfl
-  rw [forwards, PartTypes.typeParts_append, empty _ ?_, List.append_nil]
+  rw [forwards, PartTypes.typeParts_append,
+    empty ((Modules.indexed (fnBinders sc)).filterMap _) ?_, List.append_nil]
   · induction g.binders with
     | nil => rfl
     | cons b bs ih =>
@@ -887,13 +888,14 @@ induction runs at the final typing table with the supplied results at
 their uses, and the instance substitution then closes each type. -/
 theorem rootValuesConcrete_of (traced : ConstsTraced) (boundary : BoundaryConstsQuiet)
     (types : BoundaryConstTypes) (applications : ConstApplicationSources)
-    (verdicts : ModuleVerdictSources) (ea : ExpandedArguments) (fields : RootFieldsConcrete) :
+    (verdicts : ModuleVerdictSources) (ea : ExpandedArguments)
+    (projection : ∀ pr l3 sel p u, ModulesPass pr l3 sel p u → FieldProjection pr l3 p) :
     RootValuesConcrete := by
   intro e checks evals lits i reach t root
   obtain ⟨sel, u, passed⟩ := e.modules
   obtain ⟨decls, args, _⟩ := (verdicts _ _ sel _ u passed).1
   have facts : RootValues.Facts e := ⟨checks, evals, lits, traced, boundary, ea,
-    inventoryConditionsGiveOnce, args, decls, fields.1 _ _ sel _ u passed,
+    inventoryConditionsGiveOnce, args, decls, projection _ _ sel _ u passed,
     applications _ _ sel _ u passed, types⟩
   obtain ⟨sc, w, body, value, rfl⟩ := root
   obtain ⟨scope, kinds, _⟩ := RootArguments.definition_facts e checks i sc reach body
@@ -908,6 +910,6 @@ example (instances : RootInstanceChecks) (written : WrittenConstsEvaluate)
     (verdicts : ModuleVerdictSources) (ea : ExpandedArguments) (fields : RootFieldsConcrete)
     (cycles : RootCycleTransfer) : SuccessfulRootsHold :=
   successfulRootsHold_of_parts instances written arguments
-    (rootValuesConcrete_of traced boundary types applications verdicts ea fields) fields cycles
+    (rootValuesConcrete_of traced boundary types applications verdicts ea fields.1) fields cycles
 
 end Kernel

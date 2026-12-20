@@ -306,7 +306,7 @@ RootArgumentsLiteral L3 open
 # #1552 TypeProof/RootValues.lean proves rootValuesConcrete_of from
 # ConstsTraced, BoundaryConstsQuiet, BoundaryConstTypes,
 # ConstApplicationSources, ModuleVerdictSources, ExpandedArguments and
-# RootFieldsConcrete.
+# the field projection of RootFieldsConcrete.
 RootValuesConcrete L3 open
 RootFieldsConcrete L3 open
 # #1322 TypeProof/RootCycles.lean proves rootCycleTransfer_of from
