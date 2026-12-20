@@ -918,7 +918,7 @@ theorem Progress.map (f : α → α) (xs : List α)
     refine ⟨?_, ?_, ?_, ?_⟩
     · simpa only [total, List.map_cons, List.sum_cons] using Nat.add_le_add hc ht
     · rcases a.strict with eq | lt <;> rcases b.strict with eq' | lt'
-      · exact .inl (congrArg₂ List.cons eq eq')
+      · exact .inl (by rw [eq, eq'])
       · right
         simp only [total, List.map_cons, List.sum_cons] at *
         rw [← eq]
@@ -1032,8 +1032,6 @@ theorem Slots.single (h : Slots b t m ls) (r : SRoot) :
     exact List.mem_singleton.mpr (by simpa using (List.mem_filter.mp hz).2)
   simpa using (h.filter (·.root == r)).distinct.length_le_of_subset sub
 
-variable [DecidableEq Ty]
-
 /-- The replacement cover has a shorter prefix or replaces an exact
 path. At equal length a prefix is the original sequence, so a canonical
 cover would have triggered the unchanged-list branch. -/
@@ -1063,7 +1061,7 @@ theorem replace_score (hk : n ≤ k) {p : RPlace Ty} {z : Loc Ty}
     simp only [locScore]
     omega
 
-theorem contribute_progress (hk : n ≤ k) (h : Slots b t n ls) (hl : Bounded b n l) :
+theorem contribute_progress [DecidableEq Ty] (hk : n ≤ k) (h : Slots b t n ls) (hl : Bounded b n l) :
     Progress List.length (total (locScore k)) (Slots b t) n ls (contribute t ls l) := by
   unfold contribute
   split
@@ -1093,10 +1091,10 @@ theorem contribute_progress (hk : n ≤ k) (h : Slots b t n ls) (hl : Bounded b 
   rename_i nonempty changed
   have one : ∃ z, same = [z] := by
     have len : same.length ≤ 1 := h.single _
-    cases same with
-    | nil => simp_all
+    cases eq : same with
+    | nil => simp [eq] at nonempty
     | cons z zs =>
-      have e : zs = [] := List.length_eq_zero_iff.mp (by rw [List.length_cons] at len; omega)
+      have e : zs = [] := List.length_eq_zero_iff.mp (by rw [eq, List.length_cons] at len; omega)
       exact ⟨z, by rw [e]⟩
   obtain ⟨z, hz⟩ := one
   have mem : z ∈ same := by simp [hz]
@@ -1113,7 +1111,7 @@ theorem contribute_progress (hk : n ≤ k) (h : Slots b t n ls) (hl : Bounded b 
       exact bne_iff_ne.mp (List.mem_filter.mp hu).2
   refine ⟨?_, .inr ?_, replace n h, fun _ => replace⟩
   · have he : ls.length = rest.length + same.length := split_length _ _
-    rw [he, hz, List.length_append]
+    rw [he, hz, List.length_append, List.length_singleton, List.length_singleton]
   · have ne : z ≠ cov := by intro e; exact changed (by simp [hz, e])
     have lt : locScore k z < locScore k cov :=
       replace_score hk (h.bounds _ info.1) (h.form _ info.1) hr pre ne
@@ -1123,3 +1121,371 @@ theorem contribute_progress (hk : n ≤ k) (h : Slots b t n ls) (hl : Bounded b 
     simpa [total, List.sum_append] using lt
 
 end Kernel.Static
+
+namespace Kernel.Static
+
+/-! ### One holder, then all holders of a header -/
+
+variable {Ty : Type} {b : Body Ty} {j n k : Nat} {old cur : List (Holder Ty)}
+  {backs : List (AState Ty)} {g x : Holder Ty}
+
+def occupied (x : Holder Ty) := x.targets.length
+
+def holderScore (k : Nat) (x : Holder Ty) :=
+  total (locScore k) x.targets + (if x.invalid.isSome then 2 else 1)
+
+def Stored (b : Body Ty) (j n : Nat) (x : Holder Ty) :=
+  x.name ∈ vars b ∧ Slots b (j, x.name) n x.targets
+
+def Header (b : Body Ty) (j n : Nat) (hs : List (Holder Ty)) :=
+  (hs.map Holder.name).Nodup ∧ Every (Stored b j) n hs
+
+theorem Header.fits (h : Header b j n old) : Fits b n old :=
+  ⟨h.1, fun x hx => (h.2 x hx).1, fun x hx => (h.2 x hx).2.bounds⟩
+
+theorem Header.mono (h : Header b j n old) {d : Nat} (le : n ≤ d) : Header b j d old := by
+  refine ⟨h.1, ?_⟩
+  intro x hx
+  obtain ⟨hn, hs⟩ := h.2 x hx
+  exact ⟨hn, {hs with bounds := hs.bounds.mono le}⟩
+
+theorem Header.lookup (h : Header b j n old) (hx : x ∈ old) :
+    old.find? (·.name == x.name) = some x := by
+  have dist := h.1
+  clear h
+  induction old with
+  | nil => contradiction
+  | cons y ys ih =>
+    obtain ⟨fresh, tail⟩ := List.nodup_cons.mp dist
+    rcases List.mem_cons.mp hx with rfl | hx
+    · simp
+    · have ne : y.name ≠ x.name := fun e => fresh (e.symm ▸ List.mem_map_of_mem hx)
+      simp [ne, ih hx tail]
+
+/-- After the only possible change of validity, even the reason is kept.
+This is needed for equality of the lists compared by `settle`. -/
+theorem update_holder {ls : List (Loc Ty)} {why : Option String}
+    (h : Stored b j n x)
+    (p : Progress List.length (total (locScore k)) (Slots b (j, x.name)) n x.targets ls)
+    (keep : ∀ w, x.invalid = some w → why = some w) :
+    Progress occupied (holderScore k) (Stored b j) n x {x with targets := ls, invalid := why} := by
+  refine ⟨p.more, ?_, ⟨h.1, p.valid⟩, fun he d hd => ⟨hd.1, p.kept he d hd.2⟩⟩
+  have flag : x.invalid = why ∨
+      (if x.invalid.isSome then 2 else 1 : Nat) < (if why.isSome then 2 else 1 : Nat) := by
+    cases hi : x.invalid with
+    | some w => exact .inl (keep w hi).symm
+    | none => cases why <;> simp
+  simp only [holderScore]
+  rcases p.strict with he | lt
+  · rw [← he]
+    rcases flag with eq | lt
+    · left; rw [← eq]
+    · right; omega
+  · right
+    rcases flag with eq | h'
+    · rw [eq]; omega
+    · omega
+
+variable [DecidableEq Ty]
+
+theorem add_progress (hk : n ≤ k) (h : Stored b j n x) (name : x.name = g.name)
+    {s : AState Ty} (hs : Holds b n s) :
+    Progress occupied (holderScore k) (Stored b j) n x (addBack g j x s) := by
+  let y := (s.holders.find? (·.name == g.name)).getD (unboundOnEdge {name := g.name, targets := []})
+  have hy : Within b n y.targets := by
+    unfold y
+    cases hf : s.holders.find? (·.name == g.name) with
+    | none => simp [unboundOnEdge, Within]
+    | some u => exact Fits.limits hs u (List.mem_of_find?_eq_some hf)
+  unfold addBack
+  apply update_holder h
+  · rw [← name]
+    apply Progress.fold h.2
+    exact fun _ hu l hl => contribute_progress hk hu (hy l (List.mem_filter.mp hl).1)
+  · intro w hw
+    simp [hw]
+
+def previous (old : List (Holder Ty)) (g : Holder Ty) :=
+  (old.find? (·.name == g.name)).getD { name := g.name, targets := [] }
+
+theorem summary_progress (hk : n ≤ k) (h : Header b j n old) (hn : g.name ∈ vars b)
+    (hb : ∀ s ∈ backs, Holds b n s) :
+    (summarizeHolder old j backs g).name = g.name ∧
+      Progress occupied (holderScore k) (Stored b j) n (previous old g) (summarizeHolder old j backs g) := by
+  have init : (previous old g).name = g.name ∧ Stored b j n (previous old g) := by
+    unfold previous
+    cases he : old.find? (·.name == g.name) with
+    | none => exact ⟨rfl, hn, Slots.empty⟩
+    | some y => exact ⟨by simpa using List.find?_some he, h.2 y (List.mem_of_find?_eq_some he)⟩
+  unfold summarizeHolder
+  apply Joins.fold_inv (fun u => u.name = g.name ∧
+    Progress occupied (holderScore k) (Stored b j) n (previous old g) u) ⟨init.1, .same init.2⟩
+  intro u hu s hs
+  exact ⟨hu.1, hu.2.trans (add_progress hk hu.2.valid hu.1 (hb _ hs))⟩
+
+theorem header_progress (hk : n ≤ k) (h : Header b j n old) (hc : Fits b n cur)
+    (hb : ∀ s ∈ backs, Holds b n s) :
+    Progress (total occupied) (total (holderScore k)) (Header b j) n old
+      (keepHolders old (headerHolders old cur j backs)) := by
+  let new := headerHolders old cur j backs
+  let update := fun x : Holder Ty => (new.find? (·.name == x.name)).getD x
+  let extra := new.filter fun y => !old.any (·.name == y.name)
+  have item : ∀ y ∈ new, ∃ g ∈ cur, y.name = g.name ∧
+      Progress occupied (holderScore k) (Stored b j) n (previous old g) y := by
+    intro y hy
+    obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hy
+    exact ⟨g, hg, summary_progress hk h (hc.names g hg) hb⟩
+  have step : ∀ x ∈ old, (update x).name = x.name ∧
+      Progress occupied (holderScore k) (Stored b j) n x (update x) := by
+    intro x hx
+    unfold update
+    cases he : new.find? (·.name == x.name) with
+    | none => exact ⟨rfl, .same (h.2 x hx)⟩
+    | some y =>
+      have eq : y.name = x.name := by simpa using List.find?_some he
+      obtain ⟨g, _, name, p⟩ := item _ (List.mem_of_find?_eq_some he)
+      unfold previous at p
+      rw [← name, eq, h.lookup hx] at p
+      exact ⟨eq, p⟩
+  have extra_ok : ∀ y ∈ extra, Stored b j n y ∧ 0 < holderScore k y ∧
+      (occupied y = 0 → ∀ d, Stored b j d y) := by
+    intro y hy
+    obtain ⟨_, _, _, p⟩ := item _ (List.mem_filter.mp hy).1
+    refine ⟨p.valid, by unfold holderScore; split <;> omega, ?_⟩
+    intro zero d
+    have empty : y.targets = [] := List.length_eq_zero_iff.mp zero
+    exact ⟨p.valid.1, by rw [empty]; exact Slots.empty⟩
+  have prog := (Progress.map update old (fun x hx => (step x hx).2)).append extra extra_ok
+  have distinct : ((old.map update ++ extra).map Holder.name).Nodup := by
+    have left := h.fits.map update (fun x hx => (step x hx).1)
+      (fun x hx => (step x hx).2.valid.2.bounds)
+    have right : Fits b n new := by
+      apply hc.map
+      · exact fun g hg => (summary_progress hk h (hc.names _ hg) hb).1
+      · exact fun g hg => (summary_progress hk h (hc.names _ hg) hb).2.valid.2.bounds
+    refine Fits.distinct (left.append (right.filter _) ?_)
+    intro x hx y hy
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hx
+    rw [(step u hu).1]
+    intro eq
+    have yes : old.any (·.name == y.name) = true := List.any_eq_true.mpr ⟨_, hu, by simp [eq]⟩
+    have no := (List.mem_filter.mp hy).2
+    simp [yes] at no
+  exact ⟨prog.more, prog.strict, ⟨distinct, prog.valid⟩,
+    fun he d hd => ⟨distinct, prog.kept he d hd.2⟩⟩
+
+end Kernel.Static
+
+namespace Kernel.Static
+
+/-! ### All loop heads together -/
+
+variable {Ty : Type} {b : Body Ty} {n k : Nat}
+
+abbrev Row (Ty : Type) := Nat × List (Holder Ty)
+
+def rowOK (b : Body Ty) (n : Nat) (r : Row Ty) := Header b r.1 n r.2
+
+def filled (r : Row Ty) := total occupied r.2
+
+def points (k : Nat) (r : Row Ty) := total (holderScore k) r.2
+
+def slots (b : Body Ty) := b.nodes.length * (vars b).length * (roots b).length
+
+def grow (b : Body Ty) := growth (b.nodes.flatMap (·.evs))
+
+def ceiling (b : Body Ty) := grow b * (slots b + 1)
+
+def limit (b : Body Ty) :=
+  2 * b.nodes.length * (vars b).length + slots b * (ceiling b + 2)
+
+def depth (b : Body Ty) (ex : Joins.Summaries Ty) := grow b * total filled ex
+
+def Ready (b : Body Ty) (ex : Joins.Summaries Ty) :=
+  Every (rowOK b) (depth b ex) ex
+
+def rows (b : Body Ty) (f : Nat → List (Holder Ty)) : Joins.Summaries Ty :=
+  (heads b).map fun j => (j, f j)
+
+theorem flat_length {α β : Type} (f : α → List β) (xs : List α) :
+    (xs.flatMap f).length = (xs.map fun x => (f x).length).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [ih]
+
+theorem fuel_eq (b : Body Ty) : summaryFuel b = limit b + 2 := by
+  simp only [summaryFuel, limit, ceiling, grow, slots, growth, vars, roots,
+    List.length_append, List.length_map, flat_length, add_sum, Nat.zero_add]
+
+theorem rows_length (b : Body Ty) (f : Nat → List (Holder Ty)) :
+    (rows b f).length ≤ b.nodes.length := by
+  unfold rows heads
+  rw [List.length_map]
+  exact Nat.le_trans (List.length_filter_le _ _) (by simp)
+
+theorem holder_count {j : Nat} {hs : List (Holder Ty)} (h : Header b j n hs) :
+    hs.length ≤ (vars b).length := by
+  have hsub : hs.map Holder.name ⊆ vars b := by
+    intro u hu
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hu
+    exact h.fits.names x hx
+  simpa using h.1.length_le_of_subset hsub
+
+theorem slot_count {j : Nat} {x : Holder Ty} (h : Stored b j n x) :
+    occupied x ≤ (roots b).length := by
+  have hsub : x.targets.map Loc.root ⊆ roots b := by
+    intro u hu
+    obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hu
+    exact (h.2.bounds l hl).1
+  simpa [occupied] using h.2.distinct.length_le_of_subset hsub
+
+theorem depth_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
+    depth b (rows b f) + grow b ≤ ceiling b := by
+  have per : ∀ r ∈ rows b f, filled r ≤ (vars b).length * (roots b).length := by
+    intro r hr
+    have hd : Header b r.1 _ r.2 := h r hr
+    exact Nat.le_trans (total_le occupied _ (fun x hx => slot_count (hd.2 x hx)))
+      (Nat.mul_le_mul_right _ (holder_count hd))
+  have bound : total filled (rows b f) ≤ slots b := by
+    unfold slots
+    rw [Nat.mul_assoc]
+    exact Nat.le_trans (total_le filled _ per) (Nat.mul_le_mul_right _ (rows_length b f))
+  unfold depth ceiling
+  rw [Nat.mul_succ]
+  exact Nat.add_le_add_right (Nat.mul_le_mul_left _ bound) _
+
+theorem score_limit {f : Nat → List (Holder Ty)} (h : Ready b (rows b f)) :
+    total (points (ceiling b)) (rows b f) ≤ limit b := by
+  let cap := (roots b).length * (ceiling b + 2) + 2
+  have per : ∀ r ∈ rows b f, points (ceiling b) r ≤ (vars b).length * cap := by
+    intro r hr
+    have hd : Header b r.1 _ r.2 := h r hr
+    refine Nat.le_trans (total_le _ _ ?_) (Nat.mul_le_mul_right _ (holder_count hd))
+    intro x hx
+    have below : total (locScore (ceiling b)) x.targets ≤ (roots b).length * (ceiling b + 2) := by
+      refine Nat.le_trans (total_le _ _ ?_) (Nat.mul_le_mul_right _ (slot_count (hd.2 x hx)))
+      intro l _
+      cases l <;> simp only [locScore] <;> omega
+    unfold holderScore cap
+    split <;> omega
+  have he : b.nodes.length * ((vars b).length * cap) = limit b := by
+    unfold limit slots cap
+    rw [← Nat.mul_assoc, Nat.mul_add, ← Nat.mul_assoc, Nat.add_comm]
+    ac_rfl
+  rw [← he]
+  exact Nat.le_trans (total_le _ _ per) (Nat.mul_le_mul_right _ (rows_length b f))
+
+variable [DecidableEq Ty]
+
+def nextAt (b : Body Ty) (po : PassOut Ty) (ex : Joins.Summaries Ty) (j : Nat) :=
+  let cur := (((po.ins[j]?).bind id).map (·.holders)).getD []
+  let old := summaryAt ex j
+  keepHolders old (headerHolders old cur j ((Joins.backs b po j).map (AState.atHeader j (reboundAt b j))))
+
+theorem row_progress {po : PassOut Ty} {ex : Joins.Summaries Ty} (hk : n ≤ k)
+    (hp : PassFits b n po) (r : Row Ty) (hr : rowOK b n r) (he : summaryAt ex r.1 = r.2) :
+    Progress filled (points k) (rowOK b) n r (r.1, nextAt b po ex r.1) := by
+  have hi : Fits b n ((((po.ins[r.1]?).bind id).map (·.holders)).getD []) := by
+    cases eq : (po.ins[r.1]?).bind id with
+    | none => exact Fits.nil
+    | some a => exact hp.ins.read eq
+  have hb : ∀ a ∈ (Joins.backs b po r.1).map (AState.atHeader r.1 (reboundAt b r.1)),
+      Holds b n a := by
+    intro a ha
+    obtain ⟨s, hs, rfl⟩ := List.mem_map.mp ha
+    obtain ⟨i, _, eq⟩ := List.mem_filterMap.mp hs
+    exact Fits.header (hp.outs.read eq) _ _
+  unfold nextAt
+  rw [he]
+  have p := header_progress hk hr hi hb
+  exact ⟨p.more, p.strict.imp_left (fun eq => Prod.ext rfl eq), p.valid, p.kept⟩
+
+/-- On the first round the previous list is empty. For accounting give
+it one empty row per head, with the same lookup result as the empty list. -/
+theorem round (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool)
+    (ex : Joins.Summaries Ty) (f : Nat → List (Holder Ty))
+    (h : Ready b (rows b f))
+    (read : ∀ j ∈ heads b, summaryAt ex j = f j)
+    (fits : ∀ j, Fits b (depth b (rows b f)) (summaryAt ex j)) :
+    let out := nextSummaries b (runPass tc pr b ex) ex
+    Ready b out ∧ (rows b f = out ∨ total (points (ceiling b)) (rows b f) < total (points (ceiling b)) out) := by
+  let po := runPass tc pr b ex
+  let d := depth b (rows b f)
+  let update := fun r : Row Ty => (r.1, nextAt b po ex r.1)
+  have hp : PassFits b (d + grow b) po := pass tc pr b ex fits
+  have p : Progress (total filled) (total (points (ceiling b))) (Every (rowOK b))
+      (d + grow b) (rows b f) ((rows b f).map update) := by
+    apply Progress.map
+    intro r hr
+    have hr' : Header b r.1 d r.2 := h r hr
+    apply row_progress (depth_limit h) hp r (hr'.mono (Nat.le_add_right _ _))
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hr
+    exact read j hj
+  have eq : (rows b f).map update = nextSummaries b po ex := by
+    unfold rows
+    rw [List.map_map]
+    rfl
+  rw [eq] at p
+  refine ⟨?_, p.strict⟩
+  let out := nextSummaries b po ex
+  rcases Nat.eq_or_lt_of_le p.more with same | lt
+  · have dd : depth b out = d := congrArg (grow b * ·) same.symm
+    change Every (rowOK b) (depth b out) out
+    rw [dd]
+    exact p.kept same d h
+  · have le : d + grow b ≤ depth b out := by
+      change grow b * total filled (rows b f) + grow b ≤ _
+      rw [← Nat.mul_succ]
+      exact Nat.mul_le_mul_left _ lt
+    exact fun r hr => Header.mono (p.valid r hr) le
+
+omit [DecidableEq Ty] in
+theorem lookup_fits {ex : Joins.Summaries Ty} (h : Ready b ex) (j : Nat) :
+    Fits b (depth b ex) (summaryAt ex j) := by
+  unfold summaryAt
+  cases he : ex.find? (·.1 == j) with
+  | none => exact Fits.nil
+  | some r => exact Header.fits (h r (List.mem_of_find?_eq_some he))
+
+/-- Once the head list is present, each pass either returns or consumes
+at least one point of the remaining score bound. -/
+theorem finish (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) (fuel : Nat)
+    (f : Nat → List (Holder Ty)) (h : Ready b (rows b f))
+    (enough : limit b < fuel + total (points (ceiling b)) (rows b f)) :
+    (settle tc pr b fuel (rows b f)).2.2 = true := by
+  induction fuel generalizing f with
+  | zero =>
+    have := score_limit h
+    omega
+  | succ n ih =>
+    have step := round tc pr (rows b f) f h (fun _ hj => Joins.summary_map hj) (lookup_fits h)
+    rw [settle]
+    dsimp only
+    split
+    · rfl
+    rename_i diff
+    have inc := step.2.resolve_left (fun eq => diff (beq_iff_eq.mpr eq.symm))
+    exact ih (nextAt b (runPass tc pr b (rows b f)) (rows b f)) step.1
+      (by change limit b < n + total (points (ceiling b))
+            (nextSummaries b (runPass tc pr b (rows b f)) (rows b f))
+          omega)
+
+end Kernel.Static
+
+namespace Kernel
+open Static in
+theorem headerSummaryConverges : HeaderSummaryConverges := by
+  intro Ty inst tc pr b
+  have seed : Ready b (rows b (fun _ => [])) := by
+    intro r hr
+    obtain ⟨j, _, rfl⟩ := List.mem_map.mp hr
+    exact ⟨by simp, by simp [Every]⟩
+  have step := round tc pr [] _ seed (fun _ _ => rfl) (fun _ => Fits.nil)
+  unfold analyzeBody
+  rw [fuel_eq, settle]
+  dsimp only
+  split
+  · rfl
+  · exact finish tc pr b (limit b + 1) (nextAt b (runPass tc pr b []) []) step.1 (by omega)
+
+end Kernel
