@@ -693,7 +693,18 @@ theorem capturesKept_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc
     CapturesKept c env tc pr prog nodeOf val := by
   unfold RealizesProgram at h
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
-  exact hk
+  exact hk.1
+
+/-- The conjunct of `RealizesProgram` that keeps live, at every machine an
+execution reaches, the objects its strands' atomic statements hold or have
+begun on (`StatementObjectsLive`). -/
+theorem statementObjectsLive_of_realizes {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {val : Machine P → Frame P → Valuation} (h : RealizesProgram c env tc pr prog nodeOf val) :
+    StatementObjectsLive c env := by
+  unfold RealizesProgram at h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hk, _⟩ := h
+  exact hk.2
 
 /-! ## Valuations that agree on the symbols read -/
 

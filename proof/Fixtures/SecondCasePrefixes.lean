@@ -28,7 +28,7 @@ theorem runningAll_at {test : Strand Pt → F → Bool} (ok : runningAll m test 
 theorem free (x : M) (h : node x = true) : envFree secondCaseLowered x = true := by
   unfold node at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.1.1
+  exact h.1.1.1.1
 
 theorem live_empty (hr : Reaches secondCaseLowered env start m) (he : m.ended = none) :
     Reaches secondCaseLowered inputs start m := by
