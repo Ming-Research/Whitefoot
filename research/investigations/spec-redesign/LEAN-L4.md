@@ -161,13 +161,13 @@ and takes a parallel part's statement as a premise.
 | 5c4d, one binding | `OwnProofs/` | `RowBindingShares` extends the incoming witness at one event | the two event boundaries and formation facts |
 | 5c4d, one walk | `OwnProofs/` | `RowEditWalk` derives the observations and transports the witness, with a known-path result for 5b and 6b | the edit and local protection conditions |
 | 5c4d, the accesses | `OwnProofs/` | derive those conditions and apply `RowEditWalk` to prove `RowEditShares` | the comparison and access facts, with `RowEditWalk` as a premise while parallel |
-| 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
+| 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, its first conclusion `RowBoundaryWitnesses` for calls, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for calls and 5c5 | parts 5c4b, 5c4c5 and 5c4d |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied`, which item 1516 proves with `RowLastBinding`, and `ValidRootsLive`; and the harness's checks of both | none |
 | 6c2 (item 1518), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4a's `RowLiveFit`, `RowEntryTargetsFit`, `RowEntriesTyped` and `RowEntryHolder`, item 1516's `RowLastBinding` and `RowBindingOccupied`, part 5b's `RowInvalidationSound` and 6c3's `ValidRootsLive` |
-| 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
+| 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live at each node input, after every prefix of its events and at its output | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
 `RowContext`. Each `RowAccess` carries a path from the actual start and the
@@ -6411,36 +6411,61 @@ the current `RowStep` type projects no storage place. The implication
 `belowEntry` in `OwnProofs/Cover.lean` runs only from a selected place
 to membership in the mapped list. Its converse fails here.
 
-**Chosen correction, pending implementation.** Use that selection for
-the two frame checks,
-the prepared arguments of a self transfer, and the places quantified
-over in call protection and write coverage. Keep the static row,
-substitution, access matching, and the range's captured base and order.
-Prove equality to the entry selection by `concretize_entry`, using
-`stepWriteCover`'s actual place to check that every external write is
-still covered. Requiring every row over a range to be bare would also
-exclude EFF-1's length read. Treating each suffix as a projection of
-every element would preserve the two discrepancies above.
+**Storage projection.** In `OwnProofs/Interface.lean`, `rowPlaces`
+applies `rowSels` to the held selection once, then takes its places.
+Both frame checks use it on entry copies and prepared arguments.
+`RowCallApart` and `WritesUnderRow` quantify over the same places.
+`selPlaces_entry` and `selPlaces_subst` in `OwnProofs/Overlap.lean`
+relate them to the concrete walks. The containment `rowPlaces_target`
+is useful for attributing a write to a live root. Covering that write
+requires its actual selection. Both the step and the call use
+`selectedRowEntry` in `OwnProofs/Cover.lean` for this direction.
+The static comparison still checks every resolution of the substituted
+paths. The captured base and element order are unchanged.
+
+`preparedRangeRow` swaps the two slots between the entry copies and
+the argument temporaries. The comparison must keep these pairs separate.
+When only the prepared pair shares an element, a whole-range write
+conflicts and a length projection still contributes no element write.
+This probes the two frame predicates directly.
+
+#### Live roots at an event boundary (#930)
+
+`ValidRootsLive` includes the states after prefixes of a node's events
+in addition to the input and output. The input can precede formation of
+a reference that the call itself invalidates. `rootFaults` walks the
+interior prefixes from the pass input. The malformed `interiorDeadRoot`
+graph gives an owned variable a referent step, forms a reference to
+that dead root, then initializes it. The endpoint probe `deadRooted`
+cannot see the intermediate fault. This tests the diagnostic, outside
+the formed programs of the statement.
+
+The general statement for item 1519 assumes acceptance and program
+form. At a realized call, `liveBeforeLast` also has `callsTyped` to
+obtain the formation facts for `LiveTargets`. It applies the existing
+event induction to the prefix before the call. This leaves the general
+statement independent of the call proof.
 
 #### Comparing the arguments of the last event (#930)
 
-The following is a proof proposal. An event boundary in `RowRun.boundary`
-fixes a prefix of the actual execution. The first conclusion of
-`RowSharingInduction` at that boundary gives one location per valid
-holder with both walks in the same `RowSelection.Witness`. This is
-enough to rebuild `targetsShared` there, by choosing that location in
-the existential. The choice in `SelectedArgument.location` checks
-`argLocHolds` only. A quantified argument about every such choice
-would also have to cover a join alternative with no mapped walk.
+A boundary in `RowRun.boundary` identifies a prefix of the actual
+execution. `RowBoundaryWitnesses` names the first conclusion of
+`RowSharingInduction`. `RowEdit.boundaries` projects it conditionally.
+`RowContext.sharedBeforeLast` uses the same location in a witness for
+the known prefix and the mapped suffix to reconstruct `targetsShared`.
+`SelectedArgument.location` alone checks `argLocHolds`, which does
+not identify the mapped walk at a join.
 
-Use the boundary before the last event for the comparison. Use the
-final boundary separately for `qualifiedAfter`. The last event can
-invalidate a holder while using its reference. Even for a surviving
+`RowContext.comparisonAt` takes the reference and window facts before
+the next access, or at the end of the row when no access remains.
+`qualifiedAfter` uses the final boundary separately. The last event
+can invalidate a holder while using its reference. Even for a surviving
 holder, `evAccesses` places the update's take or copy before the
 remaining arguments. A consumed value is absent in the store the
 callee sees. The two boundaries need not have the same store.
 
-Retain the access index of each formation from `argumentSources`.
+**Transport still required.** Retain the access index of each
+formation from `argumentSources`.
 At that index `RowEdit.fresh` checks the physical parent of every
 new projection. Transport the **concrete selection** to the earlier
 boundary, including the base of an empty range, and to the call
@@ -7620,7 +7645,7 @@ discharges the hypotheses.
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
-| 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | `CallEntryAgrees` and `ReturnAgrees` | D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, `SuspendedFramesAgree`, B's `OverlapSound`, and the soundness of `mayProperPrefix` for a call's written paths |
+| 3, calls and returns (item 930) | `OwnProofs/CallSteps.lean` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514) | `SuspendedFramesAgree` for both steps, plus `RowEventsAgreeShared`, `RowBoundaryWitnesses` and `RowCallApart` for entry and the update comparison |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
 | 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |

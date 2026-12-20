@@ -517,6 +517,23 @@ L4 checks an update target's field layout and newly selected variants and requir
 L4's waiting frames keep valid references out of pending destinations' interiors and check each destination of the frame just above for result type and, for a slot, current window membership.
 - rejected: an agent proposed giving each return agreement at all earlier machines and proving preservation through the call; the architect rejected it for the owner, because a return would need induction over the intervening steps and other steps might need the same history.
 - rejected: an agent proposed leaving two return cases as hypotheses; the architect rejected it for the owner, because writes through update targets and writes to bindings with references would still need an invariant and a separate proof.
+- rejected: an agent proposed proving slot membership separately from call to return; the architect rejected it for the owner, because the return and the final composition would need another premise and a separate proof over the intervening steps.
+
+### decision l4-row-paths-select-held-storage
+L4's call and waiting frames apply effect paths to captured selections, so a whole range selects its elements and its saved length selects no storage inside them.
+- replaced: Appending each effect path to every target was on main; the architect changed it for the owner, because a range length then overlapped a write to an element and a pending slot (data: `research/investigations/spec-redesign/LEAN-L4.md`).
+- rejected: an agent proposed admitting only effects on a whole range; the architect rejected it for the owner, because this also rules out reading the captured length and delays modeling that read.
+- rejected: an agent proposed a separate storage location for each captured length; the architect rejected it for the owner, because that extends the common model of places, overlap and validity and changes the parallel proofs.
+
+### decision l4-valid-roots-include-event-prefixes
+L4 states root liveness after every event prefix, and typed calls use the existing live-target proof at the prefix before the call.
+- replaced: Stating root liveness only at node entry and exit was on main; the architect changed it for the owner, because an earlier event can introduce a reference that the call invalidates.
+- rejected: an agent proposed using liveness at exit and proving survival and the result binding case separately; the architect rejected it for the owner, because both arguments would add work to the call proof and survival was uncertain.
+- rejected: an agent proposed proving prefix liveness again for calls; the architect rejected it for the owner, because the same event induction would have to be kept up to date in two places.
+
+### decision l4-calls-share-boundary-witnesses
+L4's call comparison takes the common target witnesses at event boundaries from the row induction and compares both arguments under one map before the call's accesses.
+- rejected: an agent proposed proving the boundary witnesses again for calls; the architect rejected it for the owner, because that repeats the induction over the node and both proofs would need to change with the model.
 
 ### decision l4-call-measures-use-the-storage-layout
 L4's call typing checks measure arguments against the storage layout independently of `measuresKept` and leaves declarations of individual fields to source typing.
