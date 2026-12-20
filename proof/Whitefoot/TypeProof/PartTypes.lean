@@ -898,7 +898,7 @@ theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
   rw [← types]
   exact List.mem_cons_self
 
-private theorem bind_result {α β : Type} {a : ItemElab α} {b : α → ItemElab β} {y : β}
+theorem bind_result {α β : Type} {a : ItemElab α} {b : α → ItemElab β} {y : β}
     (ok : ((a >>= b).run []).map Prod.fst = .ok y) :
     ∃ v memo, ((b v).run memo).map Prod.fst = .ok y := by
   change ((a.run [] >>= fun x => (b x.1).run x.2).map Prod.fst) = .ok y at ok
@@ -941,7 +941,7 @@ theorem namedTy_target {dst : Modules.Target} {cls : DeclClass} {args : List TAr
 /-- A nominal field starts with a name of a target, and is not one of
 the two run spellings whose wrapper referentItems removes. The target
 gives the type's identity. -/
-theorem named_head {sc : NameScope} {s : Site} {w : TyW}
+theorem named_head_target {sc : NameScope} {s : Site} {w : TyW}
     (read : elabTy sc none s w = .ok (.named id ts cs)) :
     ∃ q k rest dst cls, w = .name q k :: rest ∧
       lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w] ∧
@@ -996,6 +996,15 @@ theorem named_head {sc : NameScope} {s : Site} {w : TyW}
         split <;> try rfl
         have eq := out.1.1
         simp_all [namedTy]
+
+/-- A nominal field starts with a name of a target, and is not one of
+the two run spellings whose wrapper referentItems removes. -/
+theorem named_head {sc : NameScope} {s : Site} {w : TyW}
+    (read : elabTy sc none s w = .ok (.named id ts cs)) :
+    ∃ q k rest dst cls, w = .name q k :: rest ∧
+      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w] := by
+  obtain ⟨q, k, rest, dst, cls, hw, get, body, -⟩ := named_head_target read
+  exact ⟨q, k, rest, dst, cls, hw, get, body⟩
 
 /-! ## Group names and type names -/
 
@@ -1122,7 +1131,7 @@ private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
         rw [e] at eq
         cases h : elabTy sc none s w <;> rw [h] at eq <;> cases eq
         rfl
-      obtain ⟨q, k, rest, dst, cls, rfl, get, body, -⟩ := named_head read
+      obtain ⟨q, k, rest, dst, cls, rfl, get, body⟩ := named_head read
       rw [body] at exp
       obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
       refine .inr (.inr (expanded_type faithful exp ?_))

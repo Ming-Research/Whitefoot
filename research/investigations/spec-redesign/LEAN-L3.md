@@ -355,7 +355,7 @@ supply, so its row names piece 11 as a whole.
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16.1 #1064 | `Cycles.lean` | [Layout cycles](#layout-cycles-1064), executable correction, termination, shared statements and composition | #1562 and #1563 for `LayoutCycleDecides`, all three for `LayoutCyclesBelow`, #1563 and #1564 for agreement used by #1558 |
-| 16.2 #1562 | `CycleFields.lean` | `LayoutFieldsRetained` for regular inventories | Written applications, lookup, FN-6 and the projection lemmas of 13 |
+| 16.2 #1562 | `CycleFields.lean`, `CycleRoutes.lean` | `layoutFieldsRetained_of` proves `LayoutFieldsRetained` for regular inventories; `route_dependencyBack` proves that a recorded route is a dependency path | `ExpandedArguments`, `WrittenEdges` (#1060) and `Modules.AcceptedGraphAcyclic`; merged lemmas of 13a, 13c, 13e and #1321 |
 | 16.3 #1563 | `CycleSearch.lean` | `LayoutSearchExact` for both queries, excluded fields, agreement of field decisions and traversals | Indexed steps and search of 16.1 |
 | 16.4 #1564 | `CycleReports.lean` | [`layoutReportsExact`](#reporting-proof-1564) proves `LayoutReportsExact`: eligible fields, diagnostics and agreement of reports | No open premise. Uses traces and reporting of 16.1 and `lookupByRoleOnly`. |
 | 17 #1065 | `Layout.lean` | `layoutDecides`, `ceilingWellFormed`, `allocSizeTotal` and `layoutAcyclicWellFormed_of` | Only the last takes `PartTypesFinite` (13f), using the cycle lemmas in `RootCycles.lean` (#1322). The decision uses `summaryFixedPoint` (4) and the parameter demand proof in `Capabilities.lean`. |
@@ -4247,8 +4247,9 @@ The regular-input corollary yields the report without this alternative.
    next three obligations and proves their implications to the two
    shared results in `TypeProof/Cycles.lean`. Termination uses none
    of the three premises.
-2. **#1562, `LayoutFieldsRetained`** must prove that regularity rules
-   out any exclusion.
+2. **#1562, `LayoutFieldsRetained`**: regularity rules out any
+   exclusion. `layoutFieldsRetained_of` proves it from three premises
+   ([Field retention](#field-retention-1562)).
 3. **#1563, `LayoutSearchExact`** must prove replay, completeness for retained steps, the
    reachable obstruction alternative for missed cycles, and agreement
    under equal relevant inputs. It treats exact returns and cycles
@@ -4393,10 +4394,10 @@ reporting of #1064 and the proved `lookupByRoleOnly`. Its route:
   the written fields in `writtenFields` order, mapped one by one. So the
   step's ordinal indexes the written field, which keeps apart two
   variants' fields of one spelling. `type_site` with `lookupByRoleOnly`
-  moves the elaboration to the field's own site. `PartTypes.named_head`
-  now also states the head's identity (`TargetNames`, through
-  `namedTy_target`), so the written first name resolves to that owner
-  (`NamesNominal`). Hence `CycleField` holds, and by the membership
+  moves the elaboration to the field's own site.
+  `PartTypes.named_head_target` states `named_head` together with the
+  head's identity (`TargetNames`, through `namedTy_target`), so the
+  written first name resolves to that owner (`NamesNominal`). Hence `CycleField` holds, and by the membership
   equivalence the eligible list is nonempty.
 * **The first minimum.** `first` folds with `pick`. For any strict weak
   order (`earlier_trans`, `earlier_cotrans`), `fold_least` and
@@ -4414,6 +4415,53 @@ reporting of #1064 and the proved `lookupByRoleOnly`. Its route:
 * **Shared lemmas.** `dedup_nodup` and `flatMap_agree`, which were
   private to `ClosureWalk.lean`, are now generic in
   `TypeProof/Instances.lean`, beside `filterMap_agree`.
+
+### Field retention (#1562)
+
+The question was whether `LayoutFieldsRetained` in `TypeProof/Cycles.lean`
+holds: whether in a `Regular` inventory the finite traversal's guard
+`fieldBlock` excludes no field. The guard excludes a field only at an
+application with an argument that is neither a bare parameter nor
+closed (`badArgs`), and only when `route` finds a dependency path from
+the applied declaration back to the field's owner.
+
+`TypeProof/CycleFields.lean` proves `layoutFieldsRetained_of` from
+`ExpandedArguments`, `WrittenEdges` (#1060) and
+`Modules.AcceptedGraphAcyclic`. The last premise, with the proved
+`LookupExtendsResolve`, gives `WrittenCyclesStayInModule` through
+`writtenCyclesStayInModule_of_lookup`. `WrittenEdges` with `PassesFN6`
+gives the absence of `Invalid` edges. These three premises remain for
+#1043. The executable traversal, its guard and its obstruction evidence
+on raw records are unchanged.
+
+* **Routes.** `TypeProof/CycleRoutes.lean` proves
+  `LayoutSearch.route_dependencyBack`: every path `saturate` stores
+  satisfies `DependencyBack`, since `frontier` extends a path only along
+  an arc. The proof uses the functional induction of `saturate`. The
+  file imports only `Domains` and `LayoutSearch`, so #1563 can read the
+  same lemma for `LayoutObstruction`.
+* **Fixed rows.** A table checked by `rfl` shows that every application
+  node of a fixed field has only bare parameters or closed arguments and
+  names no program declaration. A dependency path therefore never
+  leaves the fixed rows, and a fixed owner keeps every field.
+* **Program rows.** Every nominal node of an elaborated program field
+  is the type part of a nominal subterm of a written use, nested
+  arguments included. The outer type follows `PartTypes.named_head` and
+  `expanded_type`, as in `read_field`. The prelude `Run` uses the run
+  clause of `WrittenExpansions`. The nodes inside come from
+  `RootFields.part_node`. `RootFields.field_shape` rules out a field
+  written as a window: under `SourceFormat` a field type starts with a
+  primitive or a name, and only a leading `.run` token elaborates to
+  `.run false`. An inventory arc between program rows is therefore a
+  `WrittenArc`. A route back gives a written walk, and
+  `GeneratedProof.cycle_admitted` makes each written argument forwarded
+  or closed. A forwarded type argument projects to `.param`. A closed
+  argument projects to a type that `Ty.closed` accepts, const indices
+  included, so `badArgs` is empty.
+
+`PartTypes.named_head` and `PartTypes.bind_result` became public for
+this proof. `RootFields.field_arg` was not reused, because it takes
+`ModuleReports`, which `Regular` does not give.
 
 ### Evaluated values (#1320)
 

@@ -743,7 +743,7 @@ theorem cycle_field {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
     rw [read] at eq
     cases h : elabTy (NameScope.of pr l3 p m file dv) none fv.site fv.ty <;> rw [h] at eq <;> cases eq
     rfl
-  obtain ⟨q, k, rest, dst, cls, hw, get, -, hid⟩ := PartTypes.named_head read'
+  obtain ⟨q, k, rest, dst, cls, hw, get, -, hid⟩ := PartTypes.named_head_target read'
   have owner : s'.owner = .named x (us.map (Ty.subst ts cs)) (ds.map (CArg.subst cs)) := by
     rw [e, hc]
     simp only [Ty.subst, substList_eq_map]

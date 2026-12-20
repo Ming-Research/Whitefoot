@@ -176,6 +176,8 @@ ModifierRemovesCapability L3 proved modifierRemovesCapability
 # TypeProof/CycleReports.lean proves (#1564), layoutCyclesBelow_of gives
 # LayoutCyclesBelow. #1043 supplies the two open premises.
 # layoutFaultsAgree uses only the two agreement clauses for #1558.
+# #1562 TypeProof/CycleFields.lean proves layoutFieldsRetained_of from
+# ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic.
 LayoutFieldsRetained L3 open
 LayoutSearchExact L3 open
 LayoutReportsExact L3 proved layoutReportsExact
@@ -515,7 +517,10 @@ AtomicEndStepShares L4 open
 # (#1221).
 RowSelectionKept L4 open
 
-# #1518 OwnProofs/RowHeldFit.lean, block D, part 6c2
+# Block D, part 6c2a (#1518), statements in OwnProofs/Interface.lean.
+# Parts 6c2b (#1575), 6c2c (#1576) and 6c2d (#1577), respectively.
+RowSelectedOccupied L4 open
+RowOuterEntryOccupied L4 open
 RowHeldFit L4 open
 
 # #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
