@@ -9065,7 +9065,7 @@ field whose value it now holds. -/
   let entry : AState T := { exchangeRowEntry with live := "pa" :: "pb" :: exchangeRowEntry.live }
   let ops : List PairOp := [.whole, .swap ("pa", 0) ("pb", 0), .swap ("pa", 0) ("pa", 1),
     .swap ("pb", 1) ("pa", 1), .swap ("pa", 0) ("pb", 1), .overwrite ("pb", 0)]
-  let found := ((xSequences ops).filter (·.any PairOp.exchanges)).flatMap fun seq =>
+  let found : List (Bool × String) := ((xSequences ops).filter (·.any PairOp.exchanges)).flatMap fun seq =>
     let held := seq.foldl PairOp.apply (slots.map fun s => (s, some s))
     slots.flatMap fun t => slots.filterMap fun v =>
       let rules := exchangeRowRules body entry [.le 2 2, .leLen 2 (pairSlot v)]
