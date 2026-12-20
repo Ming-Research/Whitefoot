@@ -90,3 +90,91 @@ on the unchanged part 1 sources with a fresh target for each arm.
 Require the same unfiltered test list, exact selections and successful
 results, debug assertions and overflow checks, and a reduction in
 build plus test time in both orders before a whole-job comparison.
+
+## Which historical runs exercised today's relation comparison?
+
+The two jobs over five minutes in the first table used the **serial**
+comparison. In `0c096d2ce` (317 s), `alike_or_unbound` converted both
+sides on every successful alternative. The 331 s and 234 s jobs were
+[control replays](unit-and-receipt-job-costs.md#whole-round-replays-on-december-16-and-19).
+Even though they checked out the same revision as the candidates,
+`27b40b9c3:.github/workflows/tmp-1444-gate.yml` restored the serial loop
+and repeated conversions. The [per-job rows](unit-and-receipt-job-rounds-2026-12.tsv)
+identify each arm. The 290 s job on 7763 and the 281 s and 229 s jobs
+on 9V74 used workers and one original conversion when needed, as merged
+in `d9e2cb752`. They cover a different corpus from today's and give
+little headroom at the high end. The 331 s job is evidence of cost on a
+slow host but cannot establish a miss by the merged implementation.
+
+## December 19, time inside the walk
+
+[Run 50556412804](https://github.com/Ming-Research/Whitefoot/actions/runs/50556412804/job/155996704526)
+at `f508471aa` used four logical processors on Xeon 6975P-C, Ubuntu
+24.04, Rust nightly-2026-12-11. The cold build took 137.77 s and the
+test stage 59.41 s, both exit 0. The group took 197.47 s and the
+temporary job 221 s. All eleven selected tests passed in one process.
+One initialization took 53.296 s for 3,292 cases, including 0.009 s
+to enumerate them. The [reader times](shared-unit-corpus-2026-12.tsv)
+outside acquisition were 5.906 s for properties, 3.856 s for relations
+and at most 0.030 s each for the rest. The readers overlap.
+
+The [case-thread scopes](shared-unit-phases-2026-12.tsv) are exclusive.
+The 3,291 cases without nested worker reservations account for 212.808
+worker seconds. The remaining case took 0.104 worker seconds on its
+calling thread. The table below covers the former only.
+
+| Work | Worker seconds |
+|---|---:|
+| Source check and driver remainder, including 12.061 lex/parse, 24.072 finalization and canonical audit, 33.336 resolution | 145.525 |
+| Recording relations including forming the other sites (13.625) | 20.884 |
+| Type property recording including placement and collecting formed types | 22.276 |
+| Recording permissions during the check | 2.714 |
+| Recording state, derivation and sources including kept inputs | 16.489 |
+| Recording certificates | 0.106 |
+| Permission finish including its two judgments (1.442) | 2.347 |
+| Remaining finishes | 0.002 |
+| Repeated redundancy judgment | 1.846 |
+| Outer work and releasing forms and certificates | 0.619 |
+
+The remainder includes work outside the timed hooks, including setting
+up the analysis inputs. It is not a measurement of running with
+recordings disabled. The relation row includes keeping contracts.
+The state row includes 0.304 s copying contracts, 0.757 s copying
+inventory tables and 0.187 s making names. Even adding all 0.599 s of
+form destruction gives under two worker seconds. Keep the ownership
+of recordings as it is. Sharing tables across inventories or cases
+would need to distinguish their different type and function identities.
+
+## Comparing property work and cold construction
+
+The initialization retained 3,816,644 property records and 619,776
+relation records. For each recorded property, `record_property_at`
+answers the same question on the original table and two unchanged
+copies, as well as a changed table. Can one original answer supply the
+unchanged table and the input to the active deviation? Still apply the
+deviation, compute every altered table's answer independently and keep
+all records. In the property reader, can borrowed records compared by
+all their fields replace cloning the collection and formatting each
+record as a string for deduplication? Keep first occurrence order within
+each case, including all distinct alternative answers and refusal data.
+
+Use the existing part 1 stages with a fresh process per arm, first
+unchanged, then sharing the original answer, then also borrowing and
+deduplicating by value. Compare on one executable. Require a fall in
+preparation for the first change and in the reader after acquisition
+for the second, and a fall in the combined test stage against the
+unchanged arm. Compare per-case refusals, record counts and fingerprints
+before and after deduplication, plus the decisions and assertions of all
+eleven readers. Time the reader separately from writing those details.
+Repeat promising changes in reverse order. Drop a change if it fails to
+reduce its own cost or changes an observation.
+
+For a separate cold build screen, compare Cargo optimization for size
+(`s`) with level 3, retaining the same gate assertions, overflow checks,
+local ThinLTO off and incremental off. The hypothesis is that spending
+less work on inlining might save construction time but also slow this
+walk. Use the same combined property path for both builds and compare
+the unfiltered lists with multiplicities. Reject on a longer build, a
+longer build plus test stage, a test stage over 25% longer, or changed
+evidence. The screen cannot attribute a difference to a particular
+compiler pass. Use cold jobs without instrumentation to judge any winner.

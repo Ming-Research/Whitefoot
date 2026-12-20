@@ -17,3 +17,21 @@ run	job	commit	cpu	phase	wall_s	acquisition_s	outside_acquisition_s
 50555137121	155992749378	d6f966c3b5ceebf41dee4f614c737526b7d11258	Xeon 6975P-C	the_redundancy_judgments_repeat_over_the_corpus	0.002865	0.000000	0.002865
 50555137121	155992749378	d6f966c3b5ceebf41dee4f614c737526b7d11258	Xeon 6975P-C	every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed	5.869336	0.000000	5.869336
 50555137121	155992749378	d6f966c3b5ceebf41dee4f614c737526b7d11258	Xeon 6975P-C	every_relation_the_active_checker_forms_the_new_formation_forms	3.858215	0.000000	3.858215
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	build	137.77	-	-
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	test stage	59.41	-	-
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	group	197.47	-	-
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	prepare 3292 cases	53.295979	-	-
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	enumerate	0.009073	-	-
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	check and record concurrent worker wall sum	210.456639	-	-
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	redundancy concurrent worker wall sum	1.847997	-	-
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	no_permission_the_old_checker_grants_is_refused_by_the_new	53.319839	53.290779	0.029060
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	the_permission_judgment_runs_over_every_function_of_the_corpus	0.002490	0.000000	0.002490
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	the_sources_answer_every_record_of_the_corpus	0.007727	0.000000	0.007727
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed	5.905770	0.000000	5.905770
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	the_state_builds_for_every_form_of_the_corpus	0.000192	0.000000	0.000192
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	the_redundancy_judgments_repeat_over_the_corpus	0.002578	0.000000	0.002578
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	the_derivation_runs_over_every_function_of_the_corpus	53.297065	53.296115	0.000950
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	no_obligation_the_old_checker_refutes_is_proved_by_the_new	53.303261	53.298884	0.004377
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	every_relation_the_active_checker_forms_the_new_formation_forms	3.856497	0.000000	3.856497
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	the_named_cases_accumulate_as_par4_reads_them	0.002495	0.000000	0.002495
+50556412804	155996704526	f508471aa4c7da165780b2e66d272fe3f3aed16c	Xeon 6975P-C	apart_certificates_keep_their_verdict	53.302231	53.290773	0.011458
