@@ -849,8 +849,8 @@ private theorem bindingInput {rest : List TyW}
     (h : ConstSourceInputs (scope owner) none (constDeclarations program) rest) :
     ConstSourceInputs (scope owner) none (constDeclarations program) (tyN "B" :: rest) := by
   exact .binding (r := ref "B") (b := bound) (src := scope bound) (target := here "I")
-    (args := [[.const large]]) (before := [(constructedFile, wide)])
-    (after := [(constructedFile, pack), (constructedFile, owner)])
+    (args := [[.const large]]) (before := [FullArguments.key (scope wide)])
+    (after := (constDeclarations program).drop 2)
     rfl rfl rfl ⟨ref "I", wide, .interface, rfl, rfl⟩ rfl
     (.ordinary (by intro q k ts eq; cases eq) .nil) h
 
@@ -985,58 +985,37 @@ private def linkedSlots (p : Program) :=
     | some [.constant (.lit 3), .constant (.param 0)] => true
     | _ => false
 
-private def copies (ds : List (FileId × DeclView)) : Nat :=
-  (ds.filter fun x => x.2.name == "B").length
-
--- Descending past B consumes a copy, even when a later B belongs to
--- another module. No other descent can restore that copy.
-private theorem descend {sc src : Kernel.NameScope} {ds : List (FileId × DeclView)}
-    {it : TyW} {rest args : List TyW} {q : Path} {r : DeclRef} {b : DeclView}
-    (h : ConstSourceInputs sc none ds (it :: rest)) (eq : it = [.name q 0])
-    (chosen : Kernel.groupTarget sc none default q = some (.binding r b))
-    (read : Kernel.scopeOf sc r b = some src) (written : b.bindsTo = some (here "I", args)) :
-    ∃ fewer, ConstSourceInputs src none fewer args ∧
-      copies ds = copies fewer + (if b.name == "B" then 1 else 0) := by
-  cases h with
-  | ordinary plain _ =>
-    rw [plain q 0 [] eq] at chosen
-    contradiction
-  | forward group _ _ _ _ =>
-    have heads := (List.cons.inj eq).1
-    injection heads with same _
-    subst q
-    rw [group] at chosen
-    cases chosen
-  | binding group scope target _ smaller nested _ =>
-    have heads := (List.cons.inj eq).1
-    injection heads with same
-    subst q
-    rw [group] at chosen
-    cases chosen
-    rw [scope] at read
-    cases read
-    rw [written] at target
-    cases target
-    refine ⟨_, nested, ?_⟩
-    rw [smaller]
-    simp only [copies, List.filter_append, List.filter_cons, List.length_append]
-    split <;> simp [Nat.add_assoc]
-
+-- Check the two occurrences of B independently of the general proof.
+-- The indices select keys in the remaining cover after each removal.
 private def bDecl := publicBinding outer.interfaceFile "B" [.name nextX 0]
 private def xDecl := publicBinding first.interfaceFile "X" [.name nextB 0]
+private def leaf := publicBinding lastMod.interfaceFile "X" [.const three]
 
-example : ¬ ConstSourceInputs (context outer owner) none (constDeclarations program) actuals := by
-  intro h
-  obtain ⟨ds, h₁, c₁⟩ := descend (q := here "B") (r := .decl outer "B") (b := bDecl)
-    (src := context outer bDecl) (args := [[.name nextX 0]]) h rfl rfl rfl rfl
-  obtain ⟨es, h₂, c₂⟩ := descend (q := nextX) (r := .decl first "X") (b := xDecl)
-    (src := context first xDecl) (args := [[.name nextB 0]]) h₁ rfl rfl rfl rfl
-  obtain ⟨fs, _, c₃⟩ := descend (q := nextB) (r := .decl inner "B") (b := bDecl)
-    (src := context inner bDecl) (args := [[.name nextX 0]]) h₂ rfl rfl rfl rfl
-  change 1 = copies ds + 1 at c₁
-  change copies ds = copies es + 0 at c₂
-  change copies es = copies fs + 1 at c₃
-  omega
+private theorem viaBinding {sc : Kernel.NameScope} {ds : List FullArguments.Key}
+    {q : Path} {m : ModId} {b : DeclView} {arg : TyW} {rest : List TyW}
+    (i : Nat) (chosen : Kernel.groupTarget sc none default q = some (.binding (.decl m b.name) b))
+    (read : Kernel.scopeOf sc (.decl m b.name) b = some (context m b))
+    (written : b.bindsTo = some (here "I", [arg]))
+    (atKey : ds = ds.take i ++ FullArguments.key (context m b) :: ds.drop (i + 1))
+    (agree : ∃ ir iface cls,
+      Kernel.groupTarget (context m b) none default (here "I") = some (.iface ir iface) ∧
+      Kernel.lookup (context m b) (constNominalUse (here "I") none) = .ok (.target (.decl ir iface) cls))
+    (deeper : ConstSourceInputs (context m b) none (ds.take i ++ ds.drop (i + 1)) [arg])
+    (tail : ConstSourceInputs sc none ds rest) :
+    ConstSourceInputs sc none ds ([.name q 0] :: rest) :=
+  .binding chosen read written agree atKey deeper tail
+
+example : ConstSourceInputs (context outer owner) none (constDeclarations program) actuals := by
+  refine viaBinding (q := here "B") (m := outer) (b := bDecl) (arg := [.name nextX 0]) 5
+    rfl rfl rfl rfl ⟨.decl outer "I", _, .interface, rfl, rfl⟩ ?_
+    (.ordinary (by intro q k ts eq; cases eq) .nil)
+  refine viaBinding (m := first) (b := xDecl) (arg := [.name nextB 0]) 14
+    rfl rfl rfl rfl ⟨.decl first "I", _, .interface, rfl, rfl⟩ ?_ .nil
+  refine viaBinding (m := inner) (b := bDecl) (arg := [.name nextX 0]) 8
+    rfl rfl rfl rfl ⟨.decl inner "I", _, .interface, rfl, rfl⟩ ?_ .nil
+  exact viaBinding (m := lastMod) (b := leaf) (arg := [.const three]) 20
+    rfl rfl rfl rfl ⟨.decl lastMod "I", _, .interface, rfl, rfl⟩
+    (.ordinary (by intro q k ts eq; cases eq) .nil) .nil
 
 end SharedRecord
 

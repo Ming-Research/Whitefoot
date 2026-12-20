@@ -980,21 +980,6 @@ private theorem scope_decl {r : Modules.DeclRef} {d : DeclView} {src : NameScope
   obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp read
   rfl
 
-private theorem declaration_count (p : Program) :
-    declCount p = (constDeclarations p).length := by
-  suffices ∀ (rs : List (FileId × Modules.RecordView)) (n : Nat),
-      rs.foldl (fun acc (_, v) => acc + v.decls.length) n =
-        n + (rs.flatMap fun (f, v) => v.decls.map (f, ·)).length by
-    exact (this p.records 0).trans (Nat.zero_add _)
-  intro rs
-  induction rs with
-  | nil => intro n; rfl
-  | cons x rs ih =>
-    obtain ⟨f, v⟩ := x
-    intro n
-    simp only [List.foldl_cons, List.flatMap_cons, ih, List.length_append, List.length_map,
-      Nat.add_assoc]
-
 private theorem flat_width {α β : Type} {f : α → List β} {ys : List α}
     (one : ∀ y ∈ ys, (f y).length = 1) : (ys.flatMap f).length = ys.length := by
   induction ys with
@@ -1084,7 +1069,7 @@ private def BindingHeaders (sc : NameScope) (pt : Point) (it : TyW) : Prop :=
     groupTarget sc pt default q = some (.binding r b) →
     scopeOf sc r b = some src → b.bindsTo = some (target, args) → InterfaceAgrees src target
 
-private theorem head_headers {ds : List (FileId × DeclView)}
+private theorem head_headers {ds : List FullArguments.Key}
     (inputs : ConstSourceInputs sc pt ds (it :: items)) : BindingHeaders sc pt it := by
   cases inputs with
   | ordinary plain _ =>
@@ -1590,7 +1575,7 @@ private theorem binding_positions {q target : Modules.Path} {r : Modules.DeclRef
 -- Induction on the written paths permits reuse in a sibling list.
 -- Only the path through a binding consumes a declaration and a unit
 -- of bindingConst's fuel.
-private theorem position_sources {ds : List (FileId × DeclView)} (inputs : ConstSourceInputs sc pt ds items) :
+private theorem position_sources {ds : List FullArguments.Key} (inputs : ConstSourceInputs sc pt ds items) :
     ∀ {s xs root tok fuel}, ds.length ≤ fuel → Expands sc pt s items xs →
       Positions sc pt s root tok fuel items xs (constSteps sc pt tok items) := by
   induction inputs with
@@ -1632,7 +1617,7 @@ private theorem position_sources {ds : List (FileId × DeclView)} (inputs : Cons
 variable {head : Nat} {ps : List XParam} {dom : Modules.Domain} {q : Modules.Path}
 
 private theorem step_of_trace {step : Option ConstStep}
-    (h : Trace sc pt root (declCount sc.p) w step useTok)
+    (h : Trace sc pt root (FullArguments.bound sc.p) w step useTok)
     (s : Site) (head j : Nat) (ps : List XParam) :
     ∃ st, step = some st ∧ stepSlot sc pt s root head ps j st =
       some ⟨root, head, j, useTok, sc.d.sitesAt root useTok s,
@@ -1647,7 +1632,7 @@ private theorem step_of_trace {step : Option ConstStep}
 
 private theorem trace_of_step {step : ConstStep} {a : ConstSlot}
     (h : stepSlot sc pt s root head ps j step = some a) :
-    Trace sc pt root (declCount sc.p) (writer a) (some step) a.token := by
+    Trace sc pt root (FullArguments.bound sc.p) (writer a) (some step) a.token := by
   cases step with
   | direct => cases h; exact .direct rfl rfl rfl rfl
   | binding =>
@@ -1657,7 +1642,7 @@ private theorem trace_of_step {step : ConstStep} {a : ConstSlot}
   | other => cases h
 
 private theorem sources_at (app : ConstApplication sc root head pt s dom q items)
-    (pos : Positions sc pt s root (head + 1) (declCount sc.p) items xs
+    (pos : Positions sc pt s root (head + 1) (FullArguments.bound sc.p) items xs
       (constSteps sc pt (head + 1) items))
     (a : ConstSlot) (hr : a.root = root) (hh : a.head = head) :
     (SuppliesConst a sc pt s root (head + 1) items a.position a.token ∧
@@ -1686,8 +1671,8 @@ private theorem complete_application {errors : List Staged}
     (inputs : ConstSourceInputs sc pt (constDeclarations sc.p) items)
     (e : Expands sc pt s items xs) :
     ConstExpansion sc errors root head pt s dom q items xs := by
-  have pos := position_sources inputs (root := root) (tok := head + 1) (fuel := declCount sc.p)
-    (Nat.le_of_eq (declaration_count sc.p).symm) e
+  have pos := position_sources inputs (root := root) (tok := head + 1) (fuel := FullArguments.bound sc.p)
+    (Nat.le_of_eq (FullArguments.key_count sc.p)) e
   have sources := sources_at app pos
   refine ⟨sources, ?_, ?_⟩
   · intro j c got
