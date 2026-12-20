@@ -1,0 +1,32 @@
+# Temporary probe for #1334: prints what the Lean model does with an end take
+# whose window lies under its destination. Deleted in the next commit.
+name: tmp probe 1334
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Restore the kept Lake build directory
+        uses: actions/cache/restore@v4
+        with:
+          path: proof/.lake
+          key: proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ hashFiles('proof/**/*.lean', '!proof/.lake/**') }}
+          restore-keys: |
+            proof-lake-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Build the lowering fixture
+        working-directory: proof
+        run: perl ../.github/run-check.pl probe-1334-build lake build Fixtures.Lowering
+      - name: Run the probe
+        working-directory: proof
+        run: perl ../.github/run-check.pl probe-1334-run lake env lean Probe1334.lean
