@@ -235,33 +235,6 @@ private theorem below_excluded {q a : Place} {w : RowSelection Ty}
       rw [base b hb] at bad
       contradiction
 
-private theorem take_bindings {x : RowAccess d.toRowRun} {w : RowSelection Ty} {a : Place} {t : Ty}
-    (events : d.node.evs = pre ++ .pop p dest :: post) (boundary : d.boundary pre s prior)
-    (member : h ∈ (d.captures pre).input.holders)
-    (known : w.Known d.R.tc (d.R.val d.m d.f) d.f.act x.before (d.R.rootTy d.st.frames x.before) d.b h)
-    (root : x.access.place.root = a.root)
-    (typed : RowEdit.addressTy d.R.tc x.before (d.R.rootTy d.st.frames x.before) a = some t) :
-    RowEdit.bindingsKept d.f.act h.name w.loc.root x.access := by
-  have apart (n : String) (nonown : ∀ u, d.b.decl? n ≠ some (u, .own)) :
-      x.access.place.root ≠ .binding d.f.act n := by
-    intro neq
-    unfold RowEdit.addressTy at typed
-    rw [← root, neq, RowEditAccess.rootTy_none d _ nonown] at typed
-    simp at typed
-  obtain ⟨ht, decl⟩ := RowEditClass.qualified_ref known.2.2.2.2.1
-  refine .inr ⟨apart h.name (by intro u ht; rw [decl] at ht; cases ht), ?_⟩
-  cases hr : w.loc.root with
-  | refParam x =>
-    have none : d.b.decl? (entryName x) = none :=
-      (RowEditEvents.ev_facts d events).machine _ (Creation.entry_machine x)
-    exact apart _ (by intro u hu; rw [none] at hu; cases hu)
-  | state x =>
-    have mem := RowBinding.state_root_at (d := d) boundary.1 member known.2.2.1 x
-      (by rw [← RowEditAccess.loc_root_known w.loc]; exact hr)
-    obtain ⟨_, ref⟩ := RowEditEvents.atomic_ref d.toRowRun mem
-    exact apart x (by intro u hu; rw [ref] at hu; cases hu)
-  | binding | constant => trivial
-
 omit [DecidableEq Ty] in
 private theorem no_projection {q : Place} {w : RowSelection Ty}
     (held : w.held.targets = some w.targets)
@@ -407,7 +380,7 @@ theorem rowPopShares : RowPopShares := by
       (by rw [k.takeKind]; decide) (by intro write; rw [k.takeKind] at write; cases write)
     rw [← before, ← access] at typed
     exact finish (RowEditAccess.keeps_consume kind mark w _ _ targets base)
-      (take_bindings events boundary member witness.1 rfl typed)
+      (RowEditAccess.typed_bindings_kept events member witness.1 rfl typed)
       (RowEditClass.slot_words_kept (.inl ⟨t, typed⟩)
         (fun z hz => RowEditClass.proper_of_covers (targets z hz)) base)
       (.inr (.inr (.inl ⟨t, typed⟩)))
@@ -422,7 +395,7 @@ theorem rowPopShares : RowPopShares := by
     obtain ⟨targets, base⟩ := below_excluded htargets hbase covers (by simp [eq, Place.below])
     exact finish (RowEditAccess.keeps_write (.inl kind) w _ _
       (fun z hz => RowEditClass.proper_of_covers (targets z hz)) base)
-      (take_bindings (a := k.window) events boundary member witness.1 sameRoot typed)
+      (RowEditAccess.typed_bindings_kept (a := k.window) events member witness.1 sameRoot typed)
       (slots_below kind typed covers htargets hbase)
       (.inr (.inr (.inr ⟨k.window, t, kind, eq, storage, storage_excluded witness hd nd htargets hbase⟩)))
 
