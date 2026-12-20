@@ -1151,6 +1151,45 @@ fn taken(part: &Problem) -> Vec<Literal> {
     part.given.iter().map(|given| given.literal.clone()).collect()
 }
 
+/// A range instance mentions a[next[i]], whose type range is given
+/// unconditionally. With only a[i] in the goal, the shortcut has no use
+/// for the instance's read or its subscript. The whole decision needs
+/// both and the rule: next[i] == i makes the reads agree [DER-1].
+#[test]
+fn the_shortcut_does_not_pair_a_read_named_only_by_an_instance_and_its_type_range() {
+    let (i, at_i, next, at_next) = (0, 1, 2, 3);
+    let mut atoms = plain(1);
+    for (base, subscript) in [(0, i), (1, i), (0, next)] {
+        atoms.push(AtomKind::Read {
+            base,
+            subscripts: vec![x(subscript)],
+        });
+    }
+    let mut problem = Problem {
+        atoms,
+        given: [at_i, next, at_next]
+            .map(|read| Given {
+                literal: Literal::at_most(&c(0), &x(read)),
+                reaches: false,
+            })
+            .to_vec(),
+        rules: vec![Rule {
+            guards: vec![Literal::at_most(&c(0), &x(i))],
+            conclusions: vec![Literal::equal(&x(next), &x(i)), Literal::equal(&x(at_next), &c(0))],
+            reaches: true,
+        }],
+        ..Problem::default()
+    };
+    let negated = vec![vec![Literal::at_most(&c(0), &x(i)), Literal::below(&c(0), &x(at_i))]];
+    super::problem::hold(&mut problem, negated.clone(), true);
+    let part = super::shortcut::part(&problem, &negated).expect("a part");
+    assert_eq!(part.atoms[at_i as usize], problem.atoms[at_i as usize]);
+    assert_eq!(part.atoms[next as usize..], plain(2));
+    assert_eq!(taken(&part), [vec![Literal::at_most(&c(0), &x(at_i))], negated[0].clone()].concat());
+    assert!(!contradictory(&part));
+    assert!(contradictory(&problem));
+}
+
 /// [DER-1] read congruence, "two reads of one version along one path whose
 /// subscripts agree at every solution are one value", reaches through a
 /// read's subscript that is itself a read. With `k == m`, the reads `a[b[k]]`
