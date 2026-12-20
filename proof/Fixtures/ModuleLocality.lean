@@ -1,4 +1,5 @@
 import Fixtures.Modules
+import Whitefoot.Modules.Statements
 
 /-!
 # Two pairs of programs that show what a module's verdict reads
@@ -54,6 +55,94 @@ private def lookupPair (swap : Bool) : Program :=
     v == ScopeView.of closureScope (lookupPair true) rootMod &&
     v != ScopeView.of closureScope { p with records := (rootMain, {}) :: p.records } rootMod &&
     v != ScopeView.of closureScope { p with records := (dataIface, {}) :: p.records } rootMod
+
+namespace InputChecks
+
+private def requests (p : Program) (m : ModId) :=
+  ((ScopeView.of closureScope p m).interfaces.map Prod.fst).filter (· != m)
+
+private def input (p : Program) (_ : ModId) := p.untyped
+
+private def invOf (p : Program) (_ : ModId) := Inventory.ofProgram fixtureParams l3Fixture p.untyped
+
+private def judgments := chapter6Judgments fixtureParams l3Fixture
+
+#guard
+  let p := lookupPair false
+  let q := input p rootMod
+  q.records.map Prod.fst == [rootIface, rootMain] &&
+    q == input (lookupPair true) rootMod &&
+    q == input { p with records := p.records ++ [(rootMain, {})] } rootMod &&
+    q != input { p with records := (rootMain, {}) :: p.records } rootMod &&
+    q != input { p with records := (dataIface, {}) :: p.records } rootMod
+
+-- Private fields in a public type remain available to the type table.
+#guard
+  let p := privateFieldsInside
+  let q := input (p.typed fixtureParams l3Fixture) rootMod
+  q.view dataIface == (p.view dataIface).untyped &&
+    q.records.lookup pairFile == none && q == input p rootMod &&
+    ((invOf p rootMod).find? (.program dataMod "Pair")).any fun d =>
+      d.fields.map (·.name) == ["left", "right"]
+
+-- A dependency's own dependency supplies a field type, without granting
+-- the caller a direct name for it.
+private def leaf : ModId := ⟨[], ["leaf"]⟩
+
+private def throughData : Program :=
+  let f := leaf.interfaceFile
+  let l : DeclView := { kind := .struct, name := "Leaf", isPublic := true, site := ⟨f, 0, 20⟩ }
+  let d : DeclView :=
+    { kind := .struct, name := "Wrap", isPublic := true, site := ⟨dataIface, 0, 20⟩,
+      fields := [{ name := "inner", ty := [.name (pkgP ["leaf", "Leaf"]) 0], site := ⟨dataIface, 21, 42⟩ }] }
+  moduleProgram (leaf.dir :: signFiles.1) (f :: signFiles.2)
+    { rows := [row ["leaf"] [], row ["data"] [pkgP ["leaf"]], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := [.decl d] }), (rootIface, {}), (rootMain, {}), (f, { items := [.decl l] })]
+
+#guard
+  let q := input throughData rootMod
+  let inv := invOf throughData rootMod
+  !q.mayName rootMod leaf && q.mayName dataMod leaf &&
+    (inv.find? (.program leaf "Leaf")).isSome &&
+    (inv.find? (.program dataMod "Wrap")).any fun d =>
+      d.fields.map (·.ty) == [.named (.program leaf "Leaf") [] []]
+
+#guard
+  let other : DirId := ["other"]
+  let p := { pendingChecks with graphs := pendingChecks.graphs ++ [(other, { entries := [callerEntry] })] }
+  let q := withEntries p [callerEntry]
+  let a := input q rootMod
+  (a.graphAt other).entries == [callerEntry] && (a.graphAt []).entries == [] &&
+    a == input p rootMod &&
+    tagged judgments (p.typed fixtureParams l3Fixture) rootMod ==
+      tagged judgments (q.typed fixtureParams l3Fixture) rootMod
+
+open BundleSelection
+
+-- Count requested keys even when the interface record is absent.
+#guard requests (bundle []) rootMod == []
+#guard requests direct rootMod == [⟨stdDir, ["base"]⟩, x]
+#guard (input direct rootMod).graphs == direct.graphs
+
+private def nextSite : Site := ⟨x.interfaceFile, 25, 36⟩
+
+private def withLoop (p : Program) : Program :=
+  let loop : DeclView :=
+    { kind := .struct, name := "Loop", site := ⟨x.interfaceFile, 11, 24⟩,
+      fields := [{ name := "next", ty := tyN "Loop", site := nextSite }] }
+  { p with records := p.records.map fun (f, r) =>
+      (f, if f == x.interfaceFile then { r with items := r.items ++ [.decl loop] } else r) }
+
+private def seesLoop (p : Program) : Bool :=
+  ((invOf p x).find? (.program x "Loop")).isSome &&
+    ((tagged judgments p x).filterMap fun (_, r) =>
+      if r.rule == "TYPE-2" then some r.site else none) == [nextSite]
+
+#guard (withLoop (bundle [])).unitModules == [rootMod]
+#guard seesLoop (withLoop direct)
+#guard seesLoop (withLoop (bundle []))
+
+end InputChecks
 
 /-- An entry's composition, when the program's bound unit forms. -/
 def composesOf (p : Program) (e : EntryDecl) : Option Verdict :=
