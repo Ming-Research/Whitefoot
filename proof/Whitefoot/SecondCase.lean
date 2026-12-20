@@ -111,8 +111,9 @@ def secondCaseOverSource : Source := readSource (.node "program" (CTree.toTreeLi
 The kernel can reduce both traversals over a character list. -/
 def arrayCount (s : String) : { n : Option Nat // n = s.toNat? } := by
   apply Subtype.mk
-  rw [String.toNat?, String.Slice.toNat?, String.Slice.isNat,
+  simp only [String.toNat?, String.Slice.toNat?, String.Slice.isNat,
     String.Slice.forIn_eq_forIn_toList, String.Slice.foldl_eq_foldl_toList, String.copy_toSlice]
+  rfl
 
 /-- The prelude function `array_filled::<T, N>(value: v)`: an array of `N`
 elements of the integer type `T`, each `v` [OP-13]. It stands in for the
