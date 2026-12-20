@@ -14,6 +14,7 @@ import Fixtures.Starvation
 import Fixtures.Walk
 import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
+import Fixtures.FirstCaseExecution
 import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
 import Fixtures.SecondCaseWalk
