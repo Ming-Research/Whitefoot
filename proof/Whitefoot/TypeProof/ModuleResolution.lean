@@ -460,32 +460,47 @@ private theorem from_root {root j k : Nat} {w : TyW}
       simp only [rawItems, nonInitializerItems, List.mem_append]
       exact .inl (.inl (.inr (List.mem_flatMap.mpr ⟨e,he,List.mem_map.mpr ⟨x,hx,rfl⟩⟩)))
 
+/-- A type name at a root position other than an application's own head
+never misses as an inaccessible qualified path, whatever it names. -/
+theorem root_type_names (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
+    (hd : shape d = true) (hp : paths f (p.view f) d = true)
+    {root j : Nat} {point : Point} {w : TyW} {site : Site} {a : Modules.Path} {k : Nat}
+    (hw : d.constRoots[root]? = some (point, w, site)) (ht : w[j]? = some (WTok.name a k))
+    (pos : j ≠ 0 ∨ d.isTypeRoot root = true) :
+    lookup (NameScope.of pr l3 p m f d) (typeNameUse a point site) ≠ .error .qualified := by
+  simp only [paths, Bool.and_eq_true, and_assoc] at hp
+  obtain ⟨raw, bound, _⟩ := hp
+  have fmt := hd
+  simp only [shape, Bool.and_eq_true, and_assoc] at fmt
+  apply noMiss (dom := .typeName) checks hf _ _ rfl
+  · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
+    · exact raw_sound hd hy _ mem
+    · have ok := fmt.2.2.2.2.2.2.1
+      simp only [hb, Option.all_some, Bool.and_eq_true] at ok
+      exact proper (Bool.and_eq_true_iff.mp ok.1).1
+  · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
+    · have tok := List.all_eq_true.mp raw _ hy
+      have role := List.all_eq_true.mp (show tokensCovered f (p.view f) ys = true from tok) _ mem
+      exact List.all_eq_true.mp (show roleCovered f (p.view f) (typeNameUse a none default) = true
+        from role) .typeName List.mem_cons_self
+    · rw [hb] at bound
+      exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse a none default) = true
+        from bound) .typeName List.mem_cons_self
+
 /-- Coverage is independent of the site used in the lookup. -/
 private theorem argument_paths (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
     (hd : shape d = true) (hp : paths f (p.view f) d = true)
     (binding : ∀ a xs, d.bindsTo = some (a,xs) →
       ∃ dst, BindingTarget (NameScope.of pr l3 p m f d) a dst) :
     ArgumentNamesResolved (NameScope.of pr l3 p m f d) := by
+  have covered := hp
   simp only [paths, Bool.and_eq_true, and_assoc] at hp
-  obtain ⟨raw, bound, entries, _⟩ := hp
+  obtain ⟨raw, _, entries, _⟩ := hp
   have fmt := hd
   simp only [shape, Bool.and_eq_true, and_assoc] at fmt
   refine ⟨binding, ?_, ?_, ?_⟩
   · intro i j point w site a k hw ht pos _
-    apply noMiss (dom := .typeName) checks hf _ _ rfl
-    · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
-      · exact raw_sound hd hy _ mem
-      · have ok := fmt.2.2.2.2.2.2.1
-        simp only [hb, Option.all_some, Bool.and_eq_true] at ok
-        exact proper (Bool.and_eq_true_iff.mp ok.1).1
-    · rcases from_root (d := d) hw ht pos with ⟨x,ys,z,hy,mem⟩ | ⟨args,hb⟩
-      · have tok := List.all_eq_true.mp raw _ hy
-        have role := List.all_eq_true.mp (show tokensCovered f (p.view f) ys = true from tok) _ mem
-        exact List.all_eq_true.mp (show roleCovered f (p.view f) (typeNameUse a none default) = true
-          from role) .typeName List.mem_cons_self
-      · rw [hb] at bound
-        exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse a none default) = true
-          from bound) .typeName List.mem_cons_self
+    exact root_type_names checks hf hd covered hw ht pos
   · intro point site a k qual rest ht
     obtain ⟨x,w,z,hw,mem⟩ := raw_origin (d := d) ht
     have tok := List.all_eq_true.mp raw _ hw
