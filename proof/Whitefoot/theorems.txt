@@ -204,7 +204,14 @@ ModuleInputEntries L3 proved moduleInputEntries
 # Expansion precedes the tables, which supply the const environment.
 ModuleLookupSources L3 open
 ModuleExpansionSources L3 open
+# TypeProof/ModuleTables.lean proves moduleTableSources_of from
+# LayoutSearchExact, LayoutReportsExact and ModuleTableInputs.
 ModuleTableSources L3 open
+# The source facts of the module tables' agreement: equal rows on the
+# input's key identities closed under their fields, both inventories'
+# field parameter bound, the interfaces' const item types, and TYPE-2's
+# starts and site order.
+ModuleTableInputs L3 open
 ModuleEnvironmentSources L3 open
 ModuleOperationSources L3 open
 ModuleTypingSources L3 open
