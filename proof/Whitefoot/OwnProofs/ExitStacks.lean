@@ -56,10 +56,11 @@ def stateHeld (objects : List ObjId) : Root → Prop
   | .state o => o ∈ objects
   | _ => True
 
-/-- Include the captured base of a range even when it has no elements. -/
+/-- Include the captured base of a range even when it has no elements, and
+the key sets the reference depends on. -/
 def selectionHeld (store : Store) (objects : List ObjId) (act : ActId) (x : String) : Prop :=
   ∀ held ts, store.root? (.binding act x) = some held → held.targets = some ts →
-    rootsOf ts held.base (stateHeld objects)
+    rootsOf ts held.support (stateHeld objects)
 
 /-- The selections read by frame agreement at a node. Entry copies are
 read for parameters reached by the row. A prepared argument can be present

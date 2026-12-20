@@ -1691,13 +1691,13 @@ private theorem selection (hi : d.c.body.params[i]? = some (x, t, .ref)) {h : He
   have pair : selFitsExcept d.c.tc d.m.store [] t h.sel? = true ∧ selectorRootsLive d.m.store h = true := by
     cases h with
     | owned => cases ht
-    | ref | range => simpa [arg_name, index, hh, hi] using fit
+    | ref | range => simpa [TransferRow.arg_name, index, hh, hi] using fit
   have live : selectorRootsLive d.store h = true := by
     apply List.all_eq_true.mpr
     intro q hq
     have off := List.all_eq_true.mp (d.argument_outside hh).2 q
       (List.mem_append_right h.base.toList hq)
-    simpa only [Store.get?, d.outside_root off] using
+    simpa only [Store.get?, d.toTransferRow.outside_root off] using
       (show selectorBacked (d.m.store.get? q) = true from List.all_eq_true.mp pair.2 q hq)
   replace fit := pair.1
   rw [← and_assoc]

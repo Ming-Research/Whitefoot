@@ -45,12 +45,15 @@ theorem Tracks.keep (h : Tracks u act a)
 theorem Tracks.away (h : Tracks u act a) {g : Holder Ty} (hg : g ∈ a.holders)
     (valid : g.invalid = none) {x : String} (miss : ∀ l ∈ g.targets, l.root ≠ .binding x)
     {held : Held} {ts : List Place} (hv : u.root? (.binding act g.name) = some held)
-    (ht : held.targets = some ts) : rootsOf ts held.base (· ≠ .binding act x) := by
+    (ht : held.targets = some ts) : rootsOf ts held.support (· ≠ .binding act x) := by
   have no : ¬ Selects ts held.base (.binding act x) := by
     intro sel
     obtain ⟨l, hl, eq⟩ := h g hg valid x ⟨held, ts, hv, ht, sel⟩
     exact miss l hl eq
-  exact ⟨fun q hq eq => no (.inl ⟨q, hq, eq⟩), fun q hq eq => no (.inr ⟨q, hq, eq⟩)⟩
+  refine ⟨fun q hq eq => no (.inl ⟨q, hq, eq⟩), fun q hq eq => ?_⟩
+  rcases List.mem_append.mp hq with hb | hk
+  · exact no (.inr ⟨q, by simpa [Held.support] using hb, eq⟩)
+  · sorry
 
 /-! ## The root selected at formation -/
 
@@ -74,13 +77,14 @@ private theorem selected_root {r : SRoot} {q : Place} (outside : passedRefsOutsi
     | some held =>
       cases held with
       | owned | ref => simp [get] at elems
-      | range b ps =>
-        have h : passedOutside act (.binding act (entryName name), .range b ps) = true :=
+      | range b ps ks =>
+        have h : passedOutside act (.binding act (entryName name), .range b ps ks) = true :=
           List.all_eq_true.mp outside _ (ov_root?_mem get)
         have hne : (act != act) = false := by simp
         simp only [passedOutside, ov_isEntryName, Bool.true_or, Bool.not_true, hne,
-          Bool.false_or, Bool.and_eq_true, Held.base] at h
-        have out : outsideAct act b = true := h.2
+          Bool.false_or, Bool.and_eq_true] at h
+        have out : outsideAct act b = true :=
+          List.all_eq_true.mp h.2 b (by simp [Held.support, RefSupport.places, Held.base])
         simp [get] at elems
         intro x eq
         simp [outsideAct, elems.1, eq] at out
@@ -123,7 +127,7 @@ theorem Tracks.transfer {k : Nat} {rb : List String} (h : Tracks u act o)
   rw [Holder.atHeader_name] at eq
   rw [Holder.atHeader_invalid] at good
   obtain ⟨l, hl, root⟩ := h z hz good x (eq.symm ▸ p)
-  apply keeps
+  apply keeps.1
   · intro loc path same prefixRoot _
     exact prefixRoot.trans ((Joins.known_root loc).trans same)
   · unfold Holder.atHeader
