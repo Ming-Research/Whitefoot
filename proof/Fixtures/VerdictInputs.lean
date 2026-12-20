@@ -814,8 +814,8 @@ private def paired (second : String) : Program :=
   let bind (s : Site) (x : String) := stmt (.letE x (.atom (lit "1" "u8" s))) s
   let body := [bind (mainAt 30 43) "x", bind (mainAt 44 57) second,
     retAtom (lit "0" "u8" (mainAt 65 69)) (mainAt 58 70)]
-  let sig : DeclView := { kind := .func, name := "run", doc := true, header := u8Sig,
-    site := ⟨rootIface, 0, 44⟩ }
+  let sig : DeclView :=
+    { kind := .func, name := "run", doc := true, header := u8Sig, site := ⟨rootIface, 0, 44⟩ }
   moduleProgram [[]] [graphFile, rootIface, rootMain] { rows := [row [] []] }
     [(rootIface, { items := [.decl sig] }),
      (rootMain, { items := [.decl (fnDef "run" rootMain 0 29 body)] })]
@@ -858,10 +858,12 @@ private def ids (p : Program) : List DeclId :=
 private def boundLibrary (listed : Bool) : Program :=
   let lib := ["library"]
   let f : FileId := (lib, "module.wfm")
-  let g : GraphRecord := { bindings := [{ name := "other", location := "library", site := default }],
-    rows := [row [] (if listed then [stdP []] else [])] }
-  { main := .graph [], stdRoot := lib, host := { dirs := [[], lib],
-      files := [graphFile, rootIface, (lib, "modules.wfg"), f] },
+  let g : GraphRecord :=
+    { bindings := [{ name := "other", location := "library", site := default }],
+      rows := [row [] (if listed then [stdP []] else [])] }
+  let host : Modules.Host :=
+    { dirs := [[], lib], files := [graphFile, rootIface, (lib, "modules.wfg"), f] }
+  { main := .graph [], stdRoot := lib, host,
     graphs := [([], g), (lib, { rows := [row [] []] })], records := [(f, nominal f "T")] }
 
 private def copies (p : Program) : Nat :=
