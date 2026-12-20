@@ -116,15 +116,16 @@ fn the_first_open_endpoint_precedes_a_refuted_one() {
 }
 
 /// [REL-1, REL-4] A definition's two reads cancel before the empty
-/// range is checked. The active checker gives a range postcondition no
-/// record, so pose the recorded clause at the walk's one exit.
+/// range is checked. FN-8 admits a measure below an element in a
+/// definition, FN-9 a clause naming a result. The active checker gives
+/// a range postcondition no record, so pose it at the walk's one exit.
 #[test]
 fn a_cancelled_endpoint_of_an_empty_postcondition_still_owes_its_read() {
-    let items = "fn inner(a: &Array<u64, 1>) -> r: unit pure contract {
-  define stop = a^[1_u64] - a^[1_u64];
-  ensures forall empty(k in 0_u64..stop): k == k;
+    let items = "fn inner(a: &Array<Array<u64, 2>, 1>) -> r: u64 pure contract {
+  define stop = a^[1_u64].len - a^[1_u64].len;
+  ensures forall empty(k in 0_u64..stop): r == r;
 } {
-  return unit;
+  return 0_u64;
 }
 ";
     for (source, expected) in [(items.to_owned(), Outcome::Refuted), (items.replace("a^[1_u64]", "a^[0_u64]"), Outcome::Proved)] {
@@ -149,14 +150,15 @@ fn a_cancelled_endpoint_of_an_empty_postcondition_still_owes_its_read() {
 /// the second range is empty. The caller's first parameter is unrelated.
 #[test]
 fn a_cancelled_endpoint_keeps_its_call_arguments_and_scope() {
-    let items = "fn need(a: &Array<u64, 1>, index: u64) -> r: unit pure contract {
-  define start = a^[index] - a^[index];
+    let items = "fn need(a: &Array<Array<u64, 2>, 1>, index: u64) -> r: unit pure contract {
+  define width = a^[index].len;
+  define start = width - width;
   requires forall empty(i in 0_u64..1_u64, k in start..0_u64): k == k;
 } {
   return unit;
 }
 
-fn inner(other: &Array<u64, 2>, cells: &Array<u64, 1>) -> r: unit pure {
+fn inner(other: &Array<Array<u64, 2>, 2>, cells: &Array<Array<u64, 2>, 1>) -> r: unit pure {
   need(a: cells, index: 1_u64);
   return unit;
 }
