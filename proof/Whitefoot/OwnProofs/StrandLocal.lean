@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.Interface
+import Whitefoot.OwnProofs.RowCreate
 
 /-!
 # What a strand's frames read of the store (#1586)
@@ -485,6 +486,212 @@ theorem heldWellFormed_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodu
     heldWellFormed s' act = heldWellFormed s act := by
   unfold heldWellFormed
   rw [passedRefsOutside_congr h nd nd' hact, hr]
+
+/-! ## The trace -/
+
+/-- An event that binds no reference into a root `Z` names and ends no
+reference through one: a write or consumption of a place elsewhere, and roots
+leaving scope elsewhere. -/
+def EvApart (Z : Root → Prop) (e : Event) : Prop :=
+  (∀ q ts b, e.kind = .refBind q ts b → ¬ Z q) ∧
+  (∀ a, e.kind = .access a → a.kind ≠ .read → ¬ Z a.place.root) ∧
+  (∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, ¬ Z x)
+
+theorem any_eq_false_of {α : Type} {l : List α} {p : α → Bool} (h : ∀ x ∈ l, p x = false) :
+    l.any p = false := by
+  cases hc : l.any p with
+  | false => rfl
+  | true =>
+    obtain ⟨x, hx, hpx⟩ := List.any_eq_true.mp hc
+    rw [h x hx] at hpx
+    cases hpx
+
+theorem covers_false {p q : Place} {Z : Root → Prop} (hp : ¬ Z p.root) (hq : Z q.root) :
+    p.covers q = false := by
+  have hne : q.root ≠ p.root := fun e => hp (by rw [← e]; exact hq)
+  unfold Place.covers
+  rw [beq_false_of_ne hne]
+  rfl
+
+/-- What an invalidating event reaches lies outside the roots `Z` names. -/
+def InvApart (Z : Root → Prop) : InvEv Place Root → Prop
+  | .write w => ¬ Z w.root
+  | .consume c => ¬ Z c.root
+  | .scopeEnd rs => ∀ x ∈ rs, ¬ Z x
+  | .other _ => False
+
+theorem ok_of_invApart {Z : Root → Prop} {ev : InvEv Place Root} (hev : InvApart Z ev)
+    {ts : List Place} {base : Option Place} {r : Root} (hts : ∀ q ∈ ts, Z q.root)
+    (hbs : ∀ q, base = some q → Z q.root) (hr : Z r) :
+    ts.any (invalidates machineRel ev) = false ∧ base.any (rangePathEnds ev) = false ∧
+      (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false := by
+  have hbase : ∀ f : Place → Bool, (∀ q, Z q.root → f q = false) → base.any f = false := by
+    intro f hf
+    cases hb : base with
+    | none => rfl
+    | some q => exact hf q (hbs q hb)
+  have hts' : ∀ f : Place → Bool, (∀ q, Z q.root → f q = false) → ts.any f = false :=
+    fun f hf => any_eq_false_of (fun q hq => hf q (hts q hq))
+  cases ev with
+  | write w =>
+    refine ⟨hts' _ (fun q hq => ?_), hbase _ (fun q hq => ?_), rfl⟩
+    · have hne : w.root ≠ q.root := fun e => hev (by rw [e]; exact hq)
+      simp [invalidates, machineRel, hne]
+    · simp [rangePathEnds, invalidates, rangePathRel, covers_false hev hq]
+  | consume c =>
+    refine ⟨hts' _ (fun q hq => ?_), hbase _ (fun q hq => ?_), rfl⟩
+    · simp [invalidates, machineRel, covers_false hev hq]
+    · simp [rangePathEnds, invalidates, rangePathRel, covers_false hev hq]
+  | scopeEnd rs =>
+    refine ⟨hts' _ (fun q hq => ?_), hbase _ (fun q hq => ?_), ?_⟩
+    · show rs.any (fun x => q.root == x) = false
+      exact any_eq_false_of (fun x hx => beq_false_of_ne (fun e => hev x hx (by rw [← e]; exact hq)))
+    · show rs.any (fun x => q.root == x) = false
+      exact any_eq_false_of (fun x hx => beq_false_of_ne (fun e => hev x hx (by rw [← e]; exact hq)))
+    · show rs.contains r = false
+      cases hc : rs.contains r with
+      | false => rfl
+      | true => exact absurd hr (hev r (List.contains_iff_mem.mp hc))
+  | other hit => exact hev.elim
+
+theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev : InvEv Place Root}
+    (hev : invEvOf (fun _ => none) e = some ev) : InvApart Z ev := by
+  unfold invEvOf at hev
+  split at hev
+  · rename_i a hk
+    have hz := he.2.1 a hk
+    split at hev
+    · cases hev
+    · rename_i hak
+      cases hev
+      exact hz (by rw [hak]; decide)
+    · rename_i hak
+      split at hev
+      · cases hev
+        exact hz (by rw [hak]; decide)
+      · cases hev
+        exact hz (by rw [hak]; decide)
+  · rename_i rs hk
+    cases hev
+    exact he.2.2 rs hk
+  · simp at hev
+
+/-- Events that no root `Z` names binds or ends keep a reference through
+roots `Z` names valid, and its last binding where it is. -/
+theorem valid_extend {Z : Root → Prop} {r : Root} {ts : List Place} {base : Option Place}
+    (hts : ∀ q ∈ ts, Z q.root) (hbs : ∀ q, base = some q → Z q.root) (hr : Z r) :
+    ∀ (new : List Event) {t : History} {i : Nat}, lastBind t r = some (i, ts, base) →
+      refValid t r = true → (∀ e ∈ new, EvApart Z e) →
+      lastBind (t ++ new.toArray) r = some (i, ts, base) ∧ refValid (t ++ new.toArray) r = true := by
+  intro new
+  induction new with
+  | nil => intro t i hb hv _; simpa using ⟨hb, hv⟩
+  | cons e es ih =>
+    intro t i hb hv hall
+    have he := hall e (List.mem_cons_self ..)
+    have same : lastBind (t.push e) r = lastBind t r := by
+      rw [Creation.last_push]
+      split
+      · rename_i q ts' b' hk
+        have hq : (q == r) = false :=
+          beq_false_of_ne (fun e' => he.1 q ts' b' hk (by rw [e']; exact hr))
+        simp [hq]
+      · rfl
+    have hv' := Creation.valid_push hb hv e same
+      (fun ev hev => ok_of_invApart (invApart_of_apart he hev) hts hbs hr)
+    have eq : t ++ (e :: es).toArray = t.push e ++ es.toArray := by
+      apply Array.ext'
+      simp
+    rw [eq]
+    exact ih (by rw [same]; exact hb) hv' (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+
+/-! ## The frame invariant -/
+
+theorem heldIn_targets {held : Held} {ts : List Place} (hh : HeldIn Z held)
+    (ht : held.targets = some ts) : ∀ q ∈ ts, Z q.root := by
+  cases held with
+  | owned v => cases ht
+  | ref p =>
+    cases ht
+    intro q hq
+    simp only [List.mem_singleton] at hq
+    subst hq
+    exact hh
+  | range b es =>
+    cases ht
+    exact hh.2
+
+theorem heldIn_base {held : Held} (hh : HeldIn Z held) : ∀ q, held.base = some q → Z q.root := by
+  cases held with
+  | owned v => intro q hq; cases hq
+  | ref p => intro q hq; cases hq
+  | range b es =>
+    intro q hq
+    cases hq
+    exact hh.1
+
+theorem heldFits_congr (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
+    {x : String} {held : Held} (hh : HeldIn Z held) :
+    heldFits tc s' holes b x held = heldFits tc s holes b x held := by
+  unfold heldFits
+  cases hd : b.decl? x with
+  | none => rfl
+  | some d =>
+    obtain ⟨t, m⟩ := d
+    cases m with
+    | own => rfl
+    | ref => exact selFitsExcept_congr h (selIn_sel? hh)
+
+/-- The frame invariant of a frame whose reads lie under `Z` carries over to a
+store that agrees on `Z`, given the trace and the valuation answer the same.
+Only the global well-formedness of range references is a premise. -/
+theorem frameAgrees_local (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
+    (nd' : (s'.roots.map (·.1)).Nodup) {tc : TypeCells Ty} {val val' : Valuation}
+    {trace trace' : History} {rt : Root → Option Ty} {b : Body Ty} {act : ActId}
+    {holes releasing : List Place} {a : AState Ty} {waiting : Option (String × Place)}
+    (hact : ∀ n, Z (.binding act n))
+    (hent : ∀ x t, (x, t, BindMode.ref) ∈ b.params → b.inRow x = true → NamedIn Z s act (entryName x))
+    (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedIn Z s act (tempName "arg" i))
+    (hholder : ∀ g ∈ a.holders, g.invalid = none → NamedIn Z s act g.name)
+    (hrange : rangesWellFormed s' = rangesWellFormed s)
+    (hloc : ∀ g ∈ a.holders, g.invalid = none → ∀ held ts,
+      s.root? (.binding act g.name) = some held → held.targets = some ts →
+      g.targets.any (fun l => locHolds tc val s act l ts held.base) = true →
+      g.targets.any (fun l => locHolds tc val' s' act l ts held.base) = true)
+    (htrace : ∀ g ∈ a.holders, g.invalid = none →
+      refValid trace (.binding act g.name) = true → refValid trace' (.binding act g.name) = true)
+    (hag : frameAgrees tc val s trace rt b act holes releasing a waiting = true) :
+    frameAgrees tc val' s' trace' rt b act holes releasing a waiting = true := by
+  unfold frameAgrees at hag ⊢
+  simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hag ⊢
+  obtain ⟨⟨⟨hA, hB⟩, ⟨⟨hC, hD⟩, hE⟩⟩, hF⟩ := hag
+  refine ⟨⟨⟨?_, ?_⟩, ⟨⟨?_, ?_⟩, ?_⟩⟩, ?_⟩
+  · rw [fitsIn_congr h hact hent htemp]; exact hA
+  · rw [ownersLive_congr h hact]; exact hB
+  · rw [rowsApartHeld_congr h hact]; exact hC
+  · rw [refsTyped_congr h hact hent htemp hholder]; exact hD
+  · rw [heldWellFormed_congr h nd nd' hact hrange]; exact hE
+  · intro g hg
+    cases hv : g.invalid with
+    | some x => exact Or.inl (by simp [hv])
+    | none =>
+      rcases hF g hg with hinv | hm
+      · simp [hv] at hinv
+      · right
+        rw [h.root _ (hact g.name)]
+        cases hr : s.root? (.binding act g.name) with
+        | none => simp [hr] at hm
+        | some held =>
+          cases ht : held.targets with
+          | none => simp [hr, ht] at hm
+          | some ts =>
+            simp only [hr, ht, Bool.and_eq_true, List.all_eq_true] at hm ⊢
+            obtain ⟨⟨⟨hl, hp⟩, hrv⟩, hfit⟩ := hm
+            have hh : HeldIn Z held := hholder g hg hv held hr
+            have hq := heldIn_targets hh ht
+            refine ⟨⟨⟨hloc g hg hv held ts hr ht hl, fun q hq' => ?_⟩, htrace g hg hv hrv⟩, ?_⟩
+            · exact (h.placeExists (r := q.root) q.path (hq q hq')).trans (hp q hq')
+            · rw [heldFits_congr h hh]; exact hfit
 
 end StrandLocal
 end Kernel
