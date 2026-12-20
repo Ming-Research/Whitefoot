@@ -130,7 +130,7 @@ private theorem held_selection_shape {s : Store} {r : Root} {sel : Sel}
 section
 variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty}
 
-private theorem formation_checks (clean : formationRejection c a p = none) :
+theorem formation_checks (clean : formationRejection c a p = none) :
     namesPart p = false ∧ rangeRejection c a p = none ∧ selectorRejection c p = none := by
   unfold formationRejection at clean
   cases hn : refToRefRejection c p <;> simp only [hn] at clean
