@@ -88,6 +88,38 @@ impl Names {
 
 type Arrival = (Key, usize, Key);
 
+// Each compiler entry point supplies its own kind before deduplication.
+// The written site table is deliberately unavailable to this recorder.
+#[derive(Default)]
+struct Observations {
+    total: usize,
+    by_kind: BTreeMap<&'static str, BTreeMap<Arrival, usize>>,
+}
+
+impl Observations {
+    fn record(&mut self, kind: &'static str, arrival: Arrival) {
+        self.total += 1;
+        *self.by_kind.entry(kind).or_default().entry(arrival).or_default() += 1;
+    }
+
+    fn edges(&self, kind: &'static str) -> impl Iterator<Item = &Arrival> {
+        self.by_kind.get(kind).into_iter().flat_map(|rows| rows.keys())
+    }
+
+    fn calls(&self) -> impl Iterator<Item = &Arrival> {
+        self.edges("call").chain(self.edges("bound")).chain(self.edges("operand"))
+    }
+
+    fn count(&self, kind: &str, edge: &Arrival) -> usize {
+        self.by_kind.get(kind).and_then(|rows| rows.get(edge)).copied().unwrap_or(0)
+    }
+}
+
+// Binding declarations have a site and a destination but no requesting function.
+fn binding_edge(site: usize, target: Key) -> Arrival {
+    (Key { target: usize::MAX, args: vec![] }, site, target)
+}
+
 #[derive(Default)]
 struct Phase {
     names: Names,
@@ -96,17 +128,16 @@ struct Phase {
     error: Option<ConstError>,
     // Model: call and bound requests, supply-site requests, the functions
     // each reached instance names, and the binding roots.
-    expected: BTreeSet<Arrival>,
+    direct: BTreeSet<Arrival>,
+    bound: BTreeSet<Arrival>,
+    operands: BTreeSet<Arrival>,
     supplied: BTreeSet<Arrival>,
     nominals: BTreeSet<Arrival>,
     fields: BTreeSet<Arrival>,
     materialize: BTreeSet<Arrival>,
-    roots: BTreeSet<(usize, Key)>,
+    roots: BTreeSet<Arrival>,
     // Observer: the same relations from the compiler's requests.
-    actual: BTreeSet<Arrival>,
-    observed_nominals: BTreeSet<Arrival>,
-    observed_fields: BTreeSet<Arrival>,
-    selector: BTreeSet<Arrival>,
+    actual: Observations,
     selector_templates: BTreeSet<usize>,
     reused_fields: BTreeSet<Arrival>,
     reused_operands: BTreeSet<Arrival>,
@@ -114,14 +145,11 @@ struct Phase {
     components: BTreeSet<(usize, usize, bool, bool)>,
     renamed: BTreeSet<Key>,
     name: &'static str,
-    materialized: BTreeSet<Arrival>,
-    bound_roots: BTreeSet<(usize, Key)>,
     seeds: Vec<(Origin, Key)>,
     predicted: Counts,
     // The structural limits over the same graph, as written rows.
     limits: Vec<String>,
     sites: usize,
-    requests: usize,
     bodies: usize,
     renamings: usize,
     analyses: usize,
@@ -201,7 +229,13 @@ impl Phase {
                     Some(&"supply") => self.supplied.insert(arrival),
                     Some(&"nominal") => self.nominals.insert(arrival),
                     Some(&"field") => self.fields.insert(arrival),
-                    _ => self.expected.insert(arrival),
+                    Some(&"call") => self.direct.insert(arrival),
+                    Some(&"bound") => self.bound.insert(arrival),
+                    Some(&"operand") => self.operands.insert(arrival),
+                    _ => {
+                        *self.names.unmodeled.entry("unknown application kind".into()).or_default() += 1;
+                        false
+                    }
                 };
             }
             // Every instance with a function argument materializes it.
@@ -213,7 +247,7 @@ impl Phase {
         }
         for (origin, root) in graph.seeds() {
             if let Origin::Site(site) = origin && self.names.bindings.contains(site) {
-                self.roots.insert((*site, key(root)));
+                self.roots.insert(binding_edge(*site, key(root)));
             }
         }
         self.predicted = full.counts.translate(&ids);
@@ -475,9 +509,8 @@ impl Phase {
     // Keep those rows out of the raw arrival and body-work counters.
     fn reuse_operands(&mut self) {
         let mut canonical = BTreeMap::<usize, Vec<_>>::new();
-        for (caller, site, target) in &self.actual {
-            if self.names.kinds.get(site) == Some(&"operand") &&
-                caller.args.iter().enumerate().all(|(i, t)| self.terms.node(*t) == &Term::Param(caller.target, i))
+        for (caller, site, target) in self.actual.edges("operand") {
+            if caller.args.iter().enumerate().all(|(i, t)| self.terms.node(*t) == &Term::Param(caller.target, i))
             {
                 canonical.entry(caller.target).or_default().push((*site, target));
             }
@@ -497,8 +530,8 @@ impl Phase {
     // so read the function there in the parent's observed destination.
     fn supplies(&self) -> BTreeSet<Arrival> {
         let mut by_site = BTreeMap::<usize, BTreeSet<(Key, Key)>>::new();
-        for (caller, site, callee) in self.actual.iter().chain(&self.observed_nominals)
-            .chain(&self.observed_fields).chain(&self.reused_fields) {
+        for (caller, site, callee) in self.actual.calls().chain(self.actual.edges("nominal"))
+            .chain(self.actual.edges("field")).chain(&self.reused_fields) {
             by_site.entry(*site).or_default().insert((caller.clone(), callee.clone()));
         }
         let mut result = BTreeSet::new();
@@ -530,8 +563,8 @@ impl Phase {
     fn observed_origins(&self, supplies: &BTreeSet<Arrival>) -> Counts {
         let mut incoming = BTreeMap::<&Key, BTreeSet<Origin>>::new();
         let mut outgoing = BTreeMap::<&Key, Vec<(usize, &Key)>>::new();
-        for (caller, site, callee) in self.actual.iter().chain(&self.reused_operands).chain(supplies).chain(&self.observed_nominals)
-            .chain(&self.observed_fields).chain(&self.reused_fields) {
+        for (caller, site, callee) in self.actual.calls().chain(&self.reused_operands).chain(supplies)
+            .chain(self.actual.edges("nominal")).chain(self.actual.edges("field")).chain(&self.reused_fields) {
             outgoing.entry(caller).or_default().push((*site, callee));
         }
         let mut work: VecDeque<_> = self.seeds.iter().map(|(origin, key)| (key, *origin)).collect();
@@ -564,12 +597,12 @@ impl Phase {
             fields.entry(from).or_default().push((*site, to));
         }
         let mut todo: Vec<_> = self.seeds.iter().map(|(_, root)| root.clone())
-            .chain(self.observed_nominals.iter().map(|(_, _, key)| key.clone())).collect();
+            .chain(self.actual.edges("nominal").map(|(_, _, key)| key.clone())).collect();
         while let Some(caller) = todo.pop() {
             for (site, key) in fields.remove(&caller).unwrap_or_default() {
                 todo.push(key.clone());
                 let edge = (caller.clone(), site, key);
-                if !self.observed_fields.contains(&edge) {
+                if self.actual.count("field", &edge) == 0 {
                     self.reused_fields.insert(edge);
                 }
             }
@@ -615,7 +648,7 @@ impl Phase {
         }
         let counts = |output: &mut String, distinct: usize| {
             writeln!(output, "counts\t{phase}\t{nodes}\t{}\t{}\t{distinct}\t{}\t{}\t{}\t{}\t{}",
-                     self.sites, self.requests, self.terms.len(),
+                     self.sites, self.actual.total, self.terms.len(),
                      self.bodies, self.renamings, self.analyses, self.proof_roots).unwrap();
         };
         for row in &self.limits {
@@ -626,26 +659,31 @@ impl Phase {
             let value = error.value.map_or("overflow".into(), |n| n.to_string());
             let (file, offset) = self.names.positions.get(&error.site).cloned().unwrap_or_default();
             writeln!(output, "error\t{phase}\t{}\t{file}\t{offset}\t{value}", error.site).unwrap();
-            counts(output, self.actual.len());
+            counts(output, self.actual.calls().count());
             return;
         }
         let supplies = self.supplies();
-        self.compare(output, phase, "request",
-                     &self.actual.union(&self.reused_operands).cloned().collect(), &self.expected);
-        self.compare(output, phase, "supply", &supplies, &self.supplied);
-        self.compare(output, phase, "nominal", &self.observed_nominals, &self.nominals);
         let headers = self.selector_templates.iter()
             .flat_map(|decl| self.names.headers.get(decl).into_iter().flatten()).cloned().collect();
-        self.compare(output, phase, "selector", &self.selector, &headers);
-        self.compare(output, phase, "field", &self.observed_fields.union(&self.reused_fields).cloned().collect(),
-                     &self.fields);
-        self.compare(output, phase, "materialized", &self.materialized, &self.materialize);
-        let as_arrivals = |roots: &BTreeSet<(usize, Key)>| -> BTreeSet<Arrival> {
-            roots.iter().map(|(site, key)| (Key { target: usize::MAX, args: vec![] }, *site, key.clone())).collect()
-        };
-        self.compare(output, phase, "binding", &as_arrivals(&self.bound_roots), &as_arrivals(&self.roots));
+        // Compare each kind separately. A cached operation covers a logical
+        // dependency but contributes no observer event in this phase.
+        let model = [
+            ("call", &self.direct), ("bound", &self.bound), ("operand", &self.operands),
+            ("supply", &self.supplied), ("nominal", &self.nominals), ("field", &self.fields),
+            ("selector", &headers), ("materialize", &self.materialize), ("binding", &self.roots),
+        ];
+        for (kind, expected) in model {
+            let mut observed: BTreeSet<_> = self.actual.edges(kind).cloned().collect();
+            match kind {
+                "supply" => observed.extend(supplies.iter().cloned()),
+                "field" => observed.extend(self.reused_fields.iter().cloned()),
+                "operand" => observed.extend(self.reused_operands.iter().cloned()),
+                _ => {}
+            }
+            self.compare(output, phase, kind, &observed, expected);
+        }
         let observed = self.observed_origins(&supplies);
-        writeln!(output, "fields\t{phase}\t{}\t{}\t{}", self.fields.len(), self.observed_fields.len(),
+        writeln!(output, "fields\t{phase}\t{}\t{}\t{}", self.fields.len(), self.actual.edges("field").count(),
                  self.reused_fields.len()).unwrap();
         if observed != self.predicted {
             writeln!(output, "mismatch\t{phase}\torigins\tdiffer\t{}\t{}",
@@ -657,19 +695,20 @@ impl Phase {
             let next = instances.len();
             *instances.entry(key.clone()).or_insert(next)
         };
-        let relations: Vec<(&str, &BTreeSet<Arrival>)> =
-            vec![("call", &self.actual), ("supply", &supplies), ("nominal", &self.observed_nominals),
-                 ("materialize", &self.materialized), ("field", &self.observed_fields),
-                 ("cached-field", &self.reused_fields), ("selector", &self.selector),
-                 ("cached-operand", &self.reused_operands)];
-        for (_, relation) in &relations {
-            for (caller, _, callee) in relation.iter() {
-                number(caller);
-                number(callee);
-            }
+        let mut relations = Vec::new();
+        for kind in ["call", "bound", "operand", "nominal", "materialize", "field", "selector"] {
+            relations.extend(self.actual.edges(kind).map(|edge| (kind, edge)));
         }
-        for (_, key) in &self.bound_roots {
-            number(key);
+        for (kind, edges) in [("supply", &supplies), ("cached-field", &self.reused_fields),
+                              ("cached-operand", &self.reused_operands)] {
+            relations.extend(edges.iter().map(|edge| (kind, edge)));
+        }
+        for (_, (caller, _, target)) in &relations {
+            number(caller);
+            number(target);
+        }
+        for (_, _, target) in self.actual.edges("binding") {
+            number(target);
         }
         for (_, key) in &self.seeds {
             number(key);
@@ -752,22 +791,31 @@ impl Phase {
                 writeln!(output, "origin\t{phase}\t{kind}\t{source}\t{id}").unwrap();
             }
         }
-        for (kind, relation) in relations {
-            for (caller, site, target) in relation {
-                // A materialization's position is the argument slot, not a site.
-                let kind = if kind == "call" {
-                    self.names.kinds.get(site).copied().unwrap_or("unwritten")
-                } else {
-                    kind
-                };
-                writeln!(output, "edge\t{phase}\t{kind}\t{site}\t{}\t{}\t{}\t{}",
-                         self.names.functions.get(&caller.target).map_or("?", String::as_str),
-                         self.names.functions.get(&target.target).map_or("?", String::as_str),
-                         instances[caller], instances[target]).unwrap();
-            }
+        for (kind, (caller, site, target)) in relations {
+            writeln!(output, "edge\t{phase}\t{kind}\t{site}\t{}\t{}\t{}\t{}",
+                     self.names.functions.get(&caller.target).map_or("?", String::as_str),
+                     self.names.functions.get(&target.target).map_or("?", String::as_str),
+                     instances[caller], instances[target]).unwrap();
         }
-        for (site, key) in &self.bound_roots {
+        for (_, site, key) in self.actual.edges("binding") {
             writeln!(output, "binding\t{phase}\t{site}\t{}", instances[key]).unwrap();
+        }
+        // Deliver a second relation from the model. Attach the pre-dedup
+        // multiplicity of each exact identity for independent replay.
+        // Missing keys already have mismatch rows and must remain reportable.
+        for (kind, expected) in model {
+            for edge @ (caller, site, target) in expected {
+                let Some(to) = instances.get(target) else { continue };
+                let from = if kind == "binding" {
+                    -1
+                } else if let Some(&id) = instances.get(caller) {
+                    id as i64
+                } else {
+                    continue;
+                };
+                writeln!(output, "expected\t{phase}\t{kind}\t{site}\t{from}\t{to}\t{}",
+                         self.actual.count(kind, edge)).unwrap();
+            }
         }
         for (binding, uses) in &self.names.supplies {
             for (site, slot) in uses {
@@ -778,7 +826,7 @@ impl Phase {
             writeln!(output, "component\t{phase}\t{from}\t{to}\t{}\t{}\t{}\t{}",
                      self.name_of(from), self.name_of(to), u8::from(component), u8::from(execution)).unwrap();
         }
-        counts(output, self.actual.len());
+        counts(output, self.actual.calls().count());
     }
 }
 
@@ -973,11 +1021,15 @@ fn observe(record: impl FnOnce(&mut Phase) -> Result<(), CheckStop>) -> Result<(
 
 pub(super) fn call(cx: &TypeContext<'_>, caller: &FunctionSignature, site: NodeId,
                    target: DeclarationId, values: &GenericSubstitution) -> Result<(), CheckStop> {
+    record_call("call", cx, caller, site, target, values)
+}
+
+fn record_call(kind: &'static str, cx: &TypeContext<'_>, caller: &FunctionSignature, site: NodeId,
+               target: DeclarationId, values: &GenericSubstitution) -> Result<(), CheckStop> {
     observe(|phase| {
         let source = phase.key(cx, caller)?;
         let destination = Key { target: target.index(), args: phase.arguments(cx, values)? };
-        phase.requests += 1;
-        phase.actual.insert((source, site.index(), destination));
+        phase.actual.record(kind, (source, site.index(), destination));
         Ok(())
     })
 }
@@ -1005,7 +1057,7 @@ pub(super) fn selected(cx: &TypeContext<'_>, caller: &FunctionSignature, site: N
 
 pub(super) fn operand(cx: &TypeContext<'_>, caller: &FunctionSignature, site: NodeId,
                       target: DeclarationId, values: &GenericSubstitution) -> Result<(), CheckStop> {
-    call(cx, caller, site, target, values)
+    record_call("operand", cx, caller, site, target, values)
 }
 
 // Read the component adjacency after the FN-9 augmentation, and the
@@ -1031,8 +1083,7 @@ pub(super) fn bound(cx: &TypeContext<'_>, caller: &FunctionSignature, site: Node
     observe(|phase| {
         let Some(destination) = phase.reference(cx, argument)? else { return Ok(()) };
         let source = phase.key(cx, caller)?;
-        phase.requests += 1;
-        phase.actual.insert((source, site.index(), destination));
+        phase.actual.record("bound", (source, site.index(), destination));
         Ok(())
     })
 }
@@ -1043,8 +1094,7 @@ pub(super) fn actual(cx: &TypeContext<'_>, owner: DeclarationId, values: &Generi
         let Some(function) = phase.reference(cx, argument)? else { return Ok(()) };
         let instance = Key { target: owner.index(), args: phase.arguments(cx, values)? };
         let Some(&(_, slot)) = phase.names.parameters.get(&key) else { return Ok(()) };
-        phase.requests += 1;
-        phase.materialized.insert((instance, slot, function));
+        phase.actual.record("materialize", (instance, slot, function));
         Ok(())
     })
 }
@@ -1068,17 +1118,17 @@ pub(super) fn nominal(cx: &TypeContext<'_>, site: NodeId, target: DeclarationId,
         };
         let source = Key { target: owner, args: phase.arguments(cx, caller)? };
         let destination = Key { target: target.index(), args: phase.arguments(cx, instance)? };
-        phase.requests += 1;
         let arrival = (source, site.index(), destination);
-        if phase.names.kinds.get(&site.index()) == Some(&"field") {
+        let owner_role = cx.declarations.resolved.declarations()[owner].role();
+        if matches!(owner_role, crate::DeclarationRole::Struct | crate::DeclarationRole::Enum) {
             unit.fields.push((owner, site.index(), target.index(), caller.clone(), instance.clone()));
-            phase.observed_fields.insert(arrival);
+            phase.actual.record("field", arrival);
         } else if phase.name != "symbolic" && arrival.0.args.iter().any(|t| phase.terms.is_open(*t)) {
             // A transient selector or formal signature has no callable
             // body in this view. Compare against the selected header.
-            phase.selector.insert(arrival);
+            phase.actual.record("selector", arrival);
         } else {
-            phase.observed_nominals.insert(arrival);
+            phase.actual.record("nominal", arrival);
         }
         Ok(())
     })
@@ -1087,8 +1137,7 @@ pub(super) fn nominal(cx: &TypeContext<'_>, site: NodeId, target: DeclarationId,
 pub(super) fn binding(cx: &TypeContext<'_>, site: NodeId, argument: FunctionArgument) -> Result<(), CheckStop> {
     observe(|phase| {
         let Some(key) = phase.reference(cx, argument)? else { return Ok(()) };
-        phase.requests += 1;
-        phase.bound_roots.insert((site.index(), key));
+        phase.actual.record("binding", binding_edge(site.index(), key));
         Ok(())
     })
 }

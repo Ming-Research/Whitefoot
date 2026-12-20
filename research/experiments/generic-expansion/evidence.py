@@ -523,6 +523,9 @@ def trace_units(paths):
             if kind == "edge":
                 relation, site, name, callee, caller, target = values
                 row["edges"].append([relation, int(site), name, callee, int(caller), int(target)])
+            elif kind == "expected":
+                relation, site, caller, target, count = values
+                row.setdefault("expected", []).append([relation, int(site), int(caller), int(target), int(count)])
             elif kind == "site":
                 site, relation, closed, file, offset = values
                 row["sites"].append([int(site), relation, int(closed), file, int(offset)])
@@ -605,6 +608,58 @@ def trace_units(paths):
     return units
 
 
+def check_request_rows(reading):
+    # The model supplies the logical edges. The observer supplies independent
+    # edge identities and the number of arrivals before deduplication.
+    expected = {}
+    identities = set()
+    for kind, site, caller, target, count in reading.get("expected", []):
+        logical = kind, site, caller, target
+        if logical in identities:
+            raise Mismatch(f"duplicate prediction {logical}")
+        identities.add(logical)
+        if type(count) is not int or count < 0:
+            raise Mismatch("invalid request multiplicity")
+        if kind == "supply":
+            expect("derived supply", count, 0)
+        elif count == 0:
+            if kind not in ("field", "operand"):
+                raise Mismatch(f"missing arrival for {kind} at {site}")
+            kind = "cached-" + kind
+        key = kind, site, caller, target
+        expected[key] = count
+    actual = [(kind, site, a, b) for kind, site, _, _, a, b in reading["edges"]]
+    actual.extend(("binding", site, -1, target) for site, target in reading["bindings"])
+    same_members("request coverage", set(actual), set(expected))
+    expect("unique requests", len(actual), len(expected))
+    expect("request count", reading["requests"], sum(expected.values()))
+    formed = sum(kind == "field" for kind, *_ in actual)
+    reused = sum(kind == "cached-field" for kind, *_ in actual)
+    expect("field coverage", reading["fields"], [formed + reused, formed, reused])
+
+
+def check_pilot_support(phase, reading):
+    # Include the library and prelude in the independent pilot oracle, even
+    # on the earlier download without per-key event multiplicities. Static
+    # signatures use closed applications in every view. Selector preflight
+    # also forms the two map-scan headers, with two repeated arrivals.
+    support = []
+    for site, kind, closed, file, _ in reading["sites"]:
+        if file == "pilot.wf":
+            continue
+        if kind == "field":
+            support.append(("field" if phase == "preflight" else "cached-field", site))
+        elif closed or phase == "symbolic":
+            support.append(("nominal", site))
+        elif phase == "preflight" and file in ("prelude/map_scan.wf", "prelude/map_scan_within.wf"):
+            support.append(("selector", site))
+    found = [(kind, site) for kind, site, *_ in reading["edges"] if kind != "call"]
+    expect("request coverage", sorted(found), sorted(support))
+    expect("pilot bindings", reading["bindings"], [])
+    distinct = sum(kind != "cached-field" for kind, *_ in reading["edges"])
+    expect("request count", reading["requests"], distinct + (2 if phase == "preflight" else 0))
+
+
 def check_observed(reading):
     # Rebuild origin propagation from the archive alone. Materialization
     # uses a parameter slot. Selectors have no body, and each resulting
@@ -618,6 +673,13 @@ def check_observed(reading):
     expect("distinct edges", len(set(map(tuple, reading["edges"]))), len(reading["edges"]))
     expect("raw call edges", sum(row[0] in ("call", "operand", "bound") for row in reading["edges"]),
            reading["distinct_edges"])
+    for site, target in reading["bindings"]:
+        if target not in keys or site not in sites:
+            raise Mismatch("unresolved binding")
+    minimum = len(reading["bindings"]) + sum(row[0] not in ("supply", "cached-field", "cached-operand")
+                                            for row in reading["edges"])
+    if reading["requests"] < minimum:
+        raise Mismatch(f"request count below {minimum} distinct observations")
     for _, args in keys.values():
         if not all(i in nodes for i in args):
             raise Mismatch("missing argument term")
@@ -1611,7 +1673,7 @@ def check_lookups(name, reading):
     expect(name + " lookup combinations", sorted(combinations), sorted(expected))
 
 
-def check_workloads(directory, programs):
+def check_workloads(directory, programs, *, historical=False):
     rewrites = rewrite_inputs()
     same_members("programs", set(programs), set(BUNDLES) | set(ENTRIES) | set(rewrites))
     for name, program in programs.items():
@@ -1660,6 +1722,8 @@ def check_workloads(directory, programs):
             for phase, reading in unit["phases"].items():
                 try:
                     check_panel(reading)
+                    if not historical:
+                        check_request_rows(reading)
                 except Mismatch as error:
                     raise Mismatch(f"{name} {unit['label'].split(',')[0]} {phase}: {error}") from error
         if name.startswith("window"):
@@ -1667,7 +1731,12 @@ def check_workloads(directory, programs):
             expect(name + " minimum", reading["limits"]["all"]["B"], 1 if name == "window-closed" else 2)
             if name in ("window", "window-unrelated"):
                 for phase in ("concrete", "symbolic"):
-                    pooled = units[0]["phases"][phase]["walks"]["C(1)"]
+                    view = units[0]["phases"][phase]
+                    calls = [(kind, callee) for kind, _, caller, callee, *_ in view["edges"] if caller == "pair"]
+                    expect(name + " request kinds " + phase, sorted(calls),
+                           sorted([("call", "slots_new"), ("operand", "free_empty")] *
+                                  (4 if phase == "symbolic" else 2)))
+                    pooled = view["walks"]["C(1)"]
                     expect(name + " pooled " + phase, pooled["outcome"],
                            "excess" if name == "window" else "complete")
         if name in ("indexed-membership", "trace-closed", "stores-closed", "hash-map"):
@@ -1687,12 +1756,28 @@ def verify_slice(directory, identity, *, downloaded):
     check_pilot(records, downloaded)
     if identity["piece"] == PROBE and downloaded:
         probe = records["candidate", "pilot"]["probe"]
-        for reading in probe["phases"].values():
+        # Only this retained, pre-multiplicity slice lacks the second
+        # relation. Never infer the format from the absence of a record.
+        historical = (identity["run"], identity["candidate"]) == (
+            "50558391115", "730ac6c44e341462e82e1a74bf98ec97fc8da688")
+        if not historical:
+            check_kind_control(probe["kind_control"])
+        for phase, reading in probe["phases"].items():
+            check_pilot_support(phase, reading)
             check_panel(reading)
+            if not historical:
+                check_request_rows(reading)
         check_early(probe["early"])
-        controls = list(fixture_controls(fixture_traces(directory, probe["fixtures"])))
+        fixtures = fixture_traces(directory, probe["fixtures"])
+        controls = list(fixture_controls(fixtures))
         expect("fixture controls", probe["fixture_controls"], controls)
-        check_workloads(directory, probe["workloads"])
+        if not historical:
+            for fixture in fixtures.values():
+                for unit in fixture["units"]:
+                    for reading in unit["phases"].values():
+                        if not reading["errors"]:
+                            check_request_rows(reading)
+        check_workloads(directory, probe["workloads"], historical=historical)
 
 
 def negative_controls():
