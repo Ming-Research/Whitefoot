@@ -34,8 +34,8 @@ structure Case (d : RowContext C P Ty) where
   compare : CompareAt d.context (d.R.val d.m d.f) d.m.store x.before d.f.act
   select : ∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧
     l.selectsUnder d.R.tc (d.R.val d.m d.f) x.before d.f.act G y ∧ x.access.place ∈ y.places
-  roots : d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before
-  noAtomic : ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n
+  editRoots : x.access.kind ≠ .read → d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
+    ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n
   shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
     (d.captures pre).input = true
   member : h ∈ (d.captures pre).input.holders
@@ -134,8 +134,12 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
     (d.m.originOf d.strand) d.st.reach k.x.row k.x.next k.x.before k.x.after k.x.access k.x.added k.h k.w
     (lawful d) k.ranges k.x.advance noDeref binds tests
   obtain ⟨kept, observed, witness⟩ := step.2 k.G k.witness suffix classified
+  have roots : d.R.rootTy d.st.frames k.x.after = d.R.rootTy d.st.frames k.x.before := by
+    by_cases read : k.x.access.kind = .read
+    · rw [k.x.advance.read_store read]
+    · exact (k.editRoots read).1
   exact ⟨by simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]; exact ⟨⟨tests, kept⟩, slots⟩, observed, pop,
-    by rw [k.roots]; exact witness⟩
+    by rw [roots]; exact witness⟩
 
 
 /-- What an event's judgment answers for one location of a static access and one reference that
@@ -370,14 +374,14 @@ theorem place_cases (k : Case d)
     exact ⟨t, ad⟩
 
 /-- The names a whole-binding write may have are none of the names the references' roots read. -/
-theorem binder_ne (k : Case d) {y0 : String}
+theorem binder_ne (k : Case d) (nonread : k.x.access.kind ≠ .read) {y0 : String}
     (hplace : k.x.access.place = Place.binding d.f.act y0)
     (clause : y0 ∈ k.e.boundRefs ∨ y0 ∈ d.b.atomicBinders ∨ (∃ t, d.b.decl? y0 = some (t, .own)) ∨
       (d.b.decl? y0 = none ∧ isEntryName y0 = false)) :
     y0 ≠ k.h.name ∧ (∀ x, y0 ≠ entryName x) ∧ ∀ x ∈ d.b.atomicBinders, y0 ≠ x := by
   have atomicNo : ∀ x ∈ d.b.atomicBinders, y0 ≠ x := by
     intro x hx eq
-    exact k.noAtomic x hx (by rw [hplace, eq])
+    exact (k.editRoots nonread).2 x hx (by rw [hplace, eq])
   obtain ⟨tn, hdecl⟩ := RowEditClass.qualified_ref k.witness.1.2.2.2.2.1
   refine ⟨?_, ?_, atomicNo⟩
   · intro eq
@@ -439,7 +443,7 @@ theorem binds (k : Case d) {evs : List (InvEv (Loc Ty) String)}
       exact apartOf _ (fun t h => by rw [hx] at h; cases h)
     | binding x => exact trivial
     | constant x => exact trivial
-  · obtain ⟨hn1, hn2, hn3⟩ := k.binder_ne hplace clause
+  · obtain ⟨hn1, hn2, hn3⟩ := k.binder_ne nr hplace clause
     refine ⟨fun eq => ?_, ?_⟩
     · rw [hplace] at eq
       exact hn1 (Root.binding.inj eq).2
@@ -506,7 +510,7 @@ theorem rowEditShares : RowEditShares := by
   intro boundary prefixFacts atEvent facts popOnly compare select roots shared member survives
     valid named witness
   let k : Case d := ⟨pre, e, s, prior, G, x, sa, h, w, boundary, prefixFacts, atEvent, facts, popOnly,
-    compare, select, roots.1, roots.2, shared, member, survives, valid, named, witness⟩
+    compare, select, roots, shared, member, survives, valid, named, witness⟩
   exact k.conclude
 
 end Kernel.RowEditAccess

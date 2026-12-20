@@ -218,12 +218,6 @@ private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev T
       of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1⟩
   | _ => simp [Ev.boundRefs] at member
 
-private theorem read_store {P : Type} {reach : StrandReach} {row next : Row P}
-    {s u : Store} {a : Access} {added : List RowEvent} (step : RowAdvance reach row s a added next u)
-    (kind : a.kind = .read) : u = s := by
-  cases step <;> try rfl
-  all_goals simp_all
-
 private theorem unique_index {xs : List String} (unique : xs.Nodup) {i j : Nat} {name : String}
     (hi : xs[i]? = some name) (hj : xs[j]? = some name) : i = j := by
   induction xs generalizing i j with
@@ -321,7 +315,7 @@ private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Sto
       have kind := resolution_reads _ _ _ (List.mem_of_getElem? atBatch)
       have matchKind := (x.positions.2 _ _ _ atEvent).2.1
       simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matchKind
-      exact .inl (read_store x.advance (matchKind.1.1.1.trans kind))
+      exact .inl (x.advance.read_store (matchKind.1.1.1.trans kind))
     · rw [List.getElem?_append_right (Nat.le_of_not_gt first), List.getElem?_map] at atBatch
       obtain ⟨n, nn, _⟩ := Option.map_eq_some_iff.mp atBatch
       obtain ⟨w, sel, _, index, _, write⟩ := emit nn

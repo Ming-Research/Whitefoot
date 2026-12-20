@@ -1012,6 +1012,12 @@ inductive RowAdvance {P : Type} (r : StrandReach) :
       (hp : (match value with | none => some s | some v => s.put a.place (some v)) = some t) :
       RowAdvance r (.claim p u k) s a [.access a value] (k old) t
 
+theorem RowAdvance.read_store {P : Type} {reach : StrandReach} {row next : Row P}
+    {s u : Store} {a : Access} {added : List RowEvent} (step : RowAdvance reach row s a added next u)
+    (kind : a.kind = .read) : u = s := by
+  cases step <;> try rfl
+  all_goals simp_all
+
 /-- Execution from the original instruction and store, ending immediately
 before `row`, with precisely the records so far. -/
 inductive RowPrefix {P : Type} (r : StrandReach) (start : Row P) (initial : Store) :
@@ -1922,7 +1928,7 @@ each earlier access:
   `targetsShared` and `RowComparison.operand`;
 - an assignment's write, after the consumption of its operands, which leave
   every descriptor word the selection reads as it was, because the holder of
-  the written place survived them [OP-12, REF-2];
+  the written place survived them [SET-1, REF-2];
 - an end take's length write uses the same selection premise in
   `RowPopShares`. Its address is the one its first read saved
   (`takeAddresses`). The induction must carry the window's selection
@@ -1931,15 +1937,13 @@ each earlier access:
   [OP-11] excludes the first target being a proper ancestor of the second,
   so the second target still selects the address saved by its read.
 
-The second premise keeps the stack's declared root types equal across
-the access and excludes a write to the running activation's atomic binder.
-`stackRootTy` reads the type of an atomic
-statement's state from the binders that hold it, so only a write of such a
-binder changes it: the begin of the statement writes its own, which also
-rebinds a reference of that name, and another frame of the same activation
-could write one, which `FramesDistinct` excludes. The row induction (#1334)
-holds `FramesDistinct`, shows both facts for every access but the begin's
-write, and treats that one access by itself. -/
+Reads, including reads of atomic binders, preserve the store and hence its
+declared root types. For writes and consumptions the second premise keeps
+those types equal and protects the running activation's atomic binders.
+`stackRootTy` reads the type of an atomic statement's state from the binders
+that hold it. An atomic begin writes its binder and can change this lookup.
+The row induction (#1334) uses `FramesDistinct` and protection of the binders
+to prove the premise for other edits, and handles the begin's write separately. -/
 def RowEditShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
@@ -1952,7 +1956,7 @@ def RowEditShares : Prop :=
     CompareAt d.context val d.m.store x.before d.f.act →
     (∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧ l.selectsUnder d.R.tc val x.before d.f.act G y ∧
       x.access.place ∈ y.places) →
-    (d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
+    (x.access.kind ≠ .read → d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
       ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n) →
     targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →
     h ∈ a.holders → h ∈ (evStep d.context a e).1.holders → h.invalid = none → h.name ∉ e.boundRefs →

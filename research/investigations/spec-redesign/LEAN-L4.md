@@ -4710,21 +4710,18 @@ Per kind of access, in accepted programs:
 
 The conclusion about the store after the access is stated under
 `rootTy` of that store, and the proved walk gives it under `rootTy` of the
-store before. The two differ only for the state of an atomic statement:
-`stackRootTy` reads its declared type from the binders of the stack's frames
-that hold it. The begin of a statement writes its own binder, and a write to a
-binder of another frame of the same activation, which `FramesDistinct` rules
-out, would also change it. Neither is provable from the premises of the
-statement, which holds no fact about which bindings an atomic statement of
-another frame or an earlier iteration left. `RowEditShares` therefore takes
-the equality of the two as a second premise. The premise also says that the
-access is no write of the running activation's atomic binding: the begin of a
-statement rebinds the name of its binder, and a reference of that name valid
-before the begin is not excluded by the statement's other premises, only by
-the analysis's discipline of scopes. #1334 supplies both facts with
-`FramesDistinct` for every access whose place is no atomic binder and treats
-the atomic begin's own write by itself; `FramesDistinct` follows from
-`waitingStackOrder` (#1146).
+store before. A read, including a read of an atomic binder on the way to
+an object's state, preserves the store (`RowAdvance.read_store`). For an
+edit, `stackRootTy` can change at an atomic state: it looks up the state's
+declared type through a binder of a frame that holds it. An atomic begin
+installs such a binder, and a write to a binder of another frame would also
+affect the lookup if the frames shared an activation. The access theorem
+has neither activation uniqueness nor facts about the binders that an
+earlier iteration or another frame left. For writes and consumptions it
+takes the equality of the two root-type maps and protects the running
+activation's atomic binders. #1334 supplies both facts for those edits with
+`FramesDistinct` and handles the atomic begin's write using the binder's
+scope. `FramesDistinct` follows from `waitingStackOrder` (#1146).
 
 `proof/Whitefoot/OwnProofs/RowEditAccess.lean` proves what does not depend on
 the premises: the tests `keepsTests` of a write, a marked take and a
