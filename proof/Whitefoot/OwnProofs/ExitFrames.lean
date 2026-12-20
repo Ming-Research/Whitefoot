@@ -200,7 +200,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     simp only [applyControl] at hc
     cases hc
     rw [setStrand_strands]
-    apply old.set rfl
+    refine old.set ?_ ?_
+    · rfl
     exact ⟨empty, below.cons (f := {f with point := p, children := []}) id origin land⟩
   case joinOne dest p =>
     simp only [applyControl] at hc
@@ -208,7 +209,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     · rename_i i hi
       cases hc
       rw [setStrand_strands]
-      apply old.set rfl
+      refine old.set ?_ ?_
+      · rfl
       exact ⟨empty, below.cons (f := {f with point := p, children := f.children.filter (· != i)})
         id origin land⟩
     · cases hc
@@ -241,7 +243,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       · rename_i y hy
         cases hc
         rw [installed, StackOrder.begin_store hy, setStrand_strands, OwnStep.begin_strands hy]
-        apply old.set rfl
+        refine old.set ?_ ?_
+        · rfl
         simp only [Ready, stack, resume]
         exact ⟨empty, goes p land⟩
       · cases hc
@@ -385,9 +388,9 @@ private theorem strand (h : All R m.store m.strands) (reach : R.Reached m)
         | (cases step; done)
         | (cases step
            simp only [setStrand_strands, Machine.emit_strands, Strand.goto, hfr]
-           apply old.set rfl
-           simp only [Ready, hfr, resume]
-           first | exact ready | exact ready.2)
+           refine old.set ?_ ?_
+           · rfl
+           first | exact ready.2 | exact ⟨rfl, ready.2⟩)
 
 private theorem reached (reach : R.Reached m) :
     m.ended = none → All R m.store m.strands := by

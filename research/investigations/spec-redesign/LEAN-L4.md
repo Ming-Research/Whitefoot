@@ -6428,10 +6428,12 @@ At node 6 of main in `firstAtomic`, the analysis keeps `valueM` valid.
 The machine holds a reference to the shared object's state [EXEC-2,
 SHARE-2]. In [proof run 50581525028](https://github.com/Ming-Research/Whitefoot/actions/runs/50581525028)
 the check of this selection passed and the old accessibility claim reduced
-to false. `OwnershipAtomicRealizes.lean` keeps the executed check and
-excludes a foreign binding and a newer binding. The architect chose
-`atomic-state-root` option 1 for the owner. The bound admits shared state.
-Determining whether an object remains live takes a separate argument.
+to false. The architect chose `atomic-state-root` option 1 for the owner.
+The bound admits shared state. Determining whether an object remains live
+takes a separate argument. [Proof run 50583056132](https://github.com/Ming-Research/Whitefoot/actions/runs/50583056132)
+passed with the executed selection unchanged, the corrected bound and
+checks excluding a foreign binding and a newer binding in
+`OwnershipAtomicRealizes.lean`.
 
 The four statements read `Reached`. Each induction starts at
 `Machine.start` and uses `reached_strands` for all strands, including
