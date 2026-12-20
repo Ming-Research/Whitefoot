@@ -6734,6 +6734,135 @@ private theorem CheckedCall.updateRead {p : RPlace Ty} {actuals : List (Arg Ty)}
   · have read := (StateProof.get?_of_same_root dest same).symm.trans get
     exact ⟨eq ▸ read, .inr ⟨copy, eq⟩, same⟩
 
+/-- A binding present at an event boundary still has its activation.
+The prefix can contain claims as well as reads, writes and moves. -/
+private theorem RowPrefix.boundAt {reach : StrandReach} {start next : Row P} {s u : Store}
+    (path : RowPrefix reach start s next u prior) (roots : FrameStep.Bound s) :
+    FrameStep.Bound u := by
+  induction path with
+  | entry => exact roots
+  | step _ advance ih =>
+    cases advance with
+    | read => exact ih
+    | consume _ _ _ put => exact FrameStep.put_bound put ih (.inl rfl)
+    | write _ hd put => exact FrameStep.put_bound put ih (.inr (FrameStep.defined_root hd))
+    | @claim _ _ _ _ _ _ value _ _ hd _ _ put =>
+      cases value with
+      | none => cases Option.some.inj put; exact ih
+      | some => exact FrameStep.put_bound put ih (.inr (FrameStep.defined_root hd))
+
+/-- Restore a whole origin even when the saved place is a field or a
+slot under it. The inverse of the take restores lookups, including at
+the whole binding. Other roots need no reordering argument. -/
+private theorem UpdateRead.bindingFit {tc : TypeCells Ty} {rt : Root → Option Ty}
+    {s t u : Store} {dest : Place} {ty a : Ty} {old : Owned} {take : Bool}
+    {act : ActId} {name : String}
+    (h : UpdateRead tc rt s t u dest ty old take)
+    (pos : pendingPosition tc t rt ty dest = true)
+    (fit : fitsTy tc ty old = true)
+    (decl : rt (.binding act name) = some a)
+    (after : holdsFitExcept tc t a (Place.binding act name) [dest] = true) :
+    holdsFitExcept tc s a (Place.binding act name) [] = true := by
+  by_cases same : dest.root = .binding act name
+  · rcases h.first with ⟨_, clear, _⟩ | ⟨_, rfl⟩
+    · obtain ⟨v, put, _, reads⟩ := CallReplay.restoreTake h.read clear
+      have full := CallFill.binding (u := v) (.inr ⟨_, put⟩) same pos
+        ((reads dest).trans h.read) fit decl after
+      simpa only [holdsFitExcept, reads] using full
+    · exact CallFill.binding (.inl rfl) same pos h.read fit decl after
+  have eq : t.root? (.binding act name) = s.root? (.binding act name) := by
+    rcases h.first with ⟨_, clear, _⟩ | ⟨_, rfl⟩
+    · obtain ⟨_, set, _⟩ := FrameStep.put_root clear
+      rw [set, Store.root?_setRoot_other _ _ (Ne.symm same)]
+    · rfl
+  have unchanged := StateProof.get?_of_same_root (Place.binding act name) eq
+  rw [holdsFitExcept, unchanged] at after
+  simpa [holdsFitExcept, exemptUnder, Place.covers, Place.binding, same, Ne.symm same] using after
+
+/-- The ordinary call saves an optional result binding. The update
+takes or reads its first argument before evaluating its written list.
+Only the position and the old value are needed to restore fit. -/
+private inductive FirstOperand (d : RowContext C P Ty) (before : Store) : Ev Ty → Prop where
+  | call {fn : Nat} {xs : List (Arg Ty)} {writes : List (RPlace Ty)} {name : Option String}
+      (pending : d.ctl.pendingDest = (name.map (Place.binding d.f.act)).toList) :
+      FirstOperand d before (.call fn xs writes name false)
+  | update {p : RPlace Ty} {fn : Nat} {xs : List (Arg Ty)} {writes : List (RPlace Ty)}
+      {now : Store} {dest : Place} {ty : Ty} {old : Owned}
+      (pending : d.ctl.pendingDest = [dest])
+      (snapshot : d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast)
+        (.update p fn xs writes)) = some now)
+      (read : UpdateRead d.R.tc (d.R.rootTy d.st.frames before) before now d.store dest ty old
+        (targetConsumed d.context p))
+      (pos : pendingPosition d.R.tc now (d.R.rootTy d.st.frames before) ty dest = true)
+      (fit : fitsTy d.R.tc ty old = true) :
+      FirstOperand d before (.update p fn xs writes)
+
+/-- The last event can invalidate a holder, but the live owner of a
+passed reference cannot be among the moved arguments. Recover the
+binding before the event, not just its unconsumed parts after it. -/
+private theorem CheckedCall.localArgument
+    (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (cut : d.boundary d.node.evs.dropLast before prior)
+    (first : FirstOperand d before e)
+    (output : d.output = (evStep d.context (stateBeforeLast d.context d.input d.node.evs) e).1)
+    (row : RowEventsAgreeShared) {x : String} {a : Ty} {p : RPlace Ty} {l : Loc Ty}
+    (passed : Arg.ref p ∈ callActuals e)
+    (loc : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p)
+    (root : l.root = .binding x) (decl : d.b.decl? x = some (a, .own))
+    (live : x ∈ (stateBeforeLast d.context d.input d.node.evs).live) :
+    TargetAt d.R.tc before (d.R.rootTy d.st.frames before) a (Place.binding d.f.act x) := by
+  have formed := Creation.formed_at d.reached.1.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode
+  have apart := d.reached.comparedArguments d.body d.atNode d.state
+  obtain ⟨pairs, empty⟩ := lastCallChecks formed apart last callee
+  have survives : x ∈ d.output.live := by
+    rw [output]
+    exact localArgumentLive formed apart last callee passed loc root live
+  have after : holdsFitExcept d.R.tc d.store a (Place.binding d.f.act x) d.ctl.pendingDest = true := by
+    have ag := row C P Ty d.R d.m d.strand d.st d.f d.fn d.j d.b d.node d.input d.output
+      d.store d.events d.ctl d.reached d.running d.point d.body d.atNode d.ordinary
+      d.state d.out d.agrees d.shares d.result
+    simp only [frameAgrees, fitsIn, liveFit, Bool.and_eq_true, List.all_eq_true] at ag
+    have fit := ag.1.1.1.1.1 x survives
+    rw [decl] at fit
+    exact fit
+  have keep (t : Store)
+      (snapshot : d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast) e) = some t) :
+      d.store.get? (Place.binding d.f.act x) = t.get? (Place.binding d.f.act x) := by
+    apply StateProof.get?_of_same_root
+    apply h.writtenRoot (d := d) last callee snapshot
+    intro name moved own eq
+    have same : x = name := (Root.binding.inj eq).2
+    subst name
+    exact notMoved pairs empty passed loc root _ moved own
+  have rt : d.R.rootTy d.st.frames before (.binding d.f.act x) = some a := by
+    obtain ⟨_, frames⟩ := d.running.2.2.2.2.2
+    simp [Realized.rootTy, stackRootTy, frames, d.point, d.body, decl]
+  have full : holdsFitExcept d.R.tc before a (Place.binding d.f.act x) [] = true := by
+    cases first with
+    | @call fn xs writes name pending =>
+      have same := keep before (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
+      have fit : holdsFitExcept d.R.tc d.store a (Place.binding d.f.act x) [] = true := by
+        rw [pending] at after
+        cases name with
+        | none => exact after
+        | some y =>
+          by_cases eq : y = x
+          · subst y
+            exact callResultArgumentFit d last (by simp [pending]) decl live passed loc root
+          · simpa [holdsFitExcept, exemptUnder, Place.covers, Place.binding, eq, Ne.symm eq] using after
+      simpa only [holdsFitExcept, same] using fit
+    | update pending snapshot read pos fit =>
+      apply read.bindingFit pos fit rt
+      rw [pending, holdsFitExcept, keep _ snapshot] at after
+      exact after
+  refine ⟨?_, full, by simp [typedAt, typeUnder, Place.binding, Place.covers, rt]⟩
+  obtain ⟨_, path, _⟩ := cut.2.2
+  have bound := path.boundAt (FrameStep.inv_reaches d.running.1 (FrameStep.inv_start d.R.code)).bound
+  have active := bound d.f.act x (holds_of_holdsFitExcept_nil full)
+  simp [Store.placeExists, Place.binding, Store.rootExists, List.contains_iff_mem, active]
+
 /-- At a reference argument the earlier part of the event can contain
 a marked take. From its snapshot onwards every move is whole. -/
 private theorem CheckedCall.evaluation
@@ -6969,6 +7098,25 @@ private theorem RowContext.sharedBeforeLast (d : RowContext C P Ty)
         boundaries C P Ty d G hg _ _ _ cut h hm hi
       simp only [Option.isSome_none, Bool.false_or, root, targets, Bool.and_eq_true, List.any_eq_true]
       exact ⟨qual, w.loc, member, ⟨holds, known⟩, below⟩
+
+/-- Both sides of the callee's comparison use the same map at the
+last event boundary. The additional parameter-root equalities let a
+projected range use the covering entry even when its length has no
+address. The written argument snapshots need not coincide. -/
+private theorem CheckedCall.entryApart {d : RowContext C P Ty} {cb : Body Ty}
+    {fa : Nat} {ws : List (RPlace Ty)} {e : Ev Ty} {fresh : ActId}
+    (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
+    (seq : d.R.prog.sequential = true) (boundaries : RowBoundaryWitnesses)
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (body : d.R.prog[fa]? = some cb)
+    (sub : e.calledRow d.R.prog = some (substRow cb (callActuals e) (callOffset e), ws))
+    (bind : EntryBindings cb d.store fresh args) :
+    rowsApartHeld (bindArgs d.store fresh args) cb fresh = true := by
+  obtain ⟨_, _, prior, _, cut, good, shared, facts, roots⟩ := d.sharedBeforeLast boundaries last
+  obtain ⟨params, comp⟩ := d.reached.comparedRows d.body d.atNode d.state last body sub
+  exact h.rowsApart bind params comp good shared facts roots d.grounded
+    (h.rowBefore (d := d) seq last callee body cut)
 
 /-- The waiting frame's protection at a call, from `RowCallApart` on the
 row the step ran: what the callee's row may write through a selected
