@@ -800,6 +800,19 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e :
     refine ⟨List.Pairwise.sublist List.filter_sublist ha, fun _ => ⟨by simp [Ev.operands], ?_⟩⟩
     exact fun _ h => .inr ⟨(List.mem_filter.mp h).1, by simp [Ev.operands]⟩
 
+/-- A live owner after an accepted event was written whole by that event
+or was already live and was not one of its moved operands. -/
+theorem live_after_event (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : Ev Ty)
+    (clean : (evStep c a e).2 = []) :
+    (evStep c a e).1.live.Nodup ∧
+    ∀ x ∈ (evStep c a e).1.live, x ∈ e.valueWrites ∨ (x ∈ a.live ∧
+      ∀ p, Leaf.use p .move ∈ e.operands → ownRoot c p ≠ some x) := by
+  have h := event_live c a ha e
+  refine ⟨h.1, fun x hx => ((h.2 clean).2 x hx).imp_left ?_⟩
+  cases e <;> try exact id
+  case call _ _ _ dest _ => cases dest <;> exact id
+  all_goals simp [binds]
+
 /-! ## The consuming accesses of one event -/
 
 private def staticTakes (xs : List (SAccess Ty)) := xs.filter fun z => z.kind == .consume
