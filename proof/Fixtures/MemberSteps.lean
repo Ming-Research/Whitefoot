@@ -935,24 +935,46 @@ def joinsWithout (m : Machine Pt) : Bool :=
   (stepBy tailMembers takeAll m [0]).any fun n =>
     (n.strand? [0]).any fun st => st.frames.head?.any (·.point == (1, 1))
 
-/-- Whether each inner member's replacement activation `(z, 1)`, which its
+/-- Whether neither inner member's replacement activation `(z, 1)`, which its
 tail transfer began, exists in the store, a binding of it included. -/
-def replacementsExist (m : Machine Pt) : Bool :=
+def replacementsGone (m : Machine Pt) : Bool :=
   ([[0, 0], [0, 1]] : List StrandId).all fun z =>
-    m.store.acts.contains (z, 1) && m.store.placeExists (Place.binding (z, 1) "x")
+    !m.store.acts.contains (z, 1) && !m.store.placeExists (Place.binding (z, 1) "x")
 
--- After the actual join each replacement activation is still there: a
--- member's last return has no caller to drop it, and the join drops only
--- `(z, 0)`.
+-- A member's last return ends the activation its tail transfer began, as a
+-- return to a caller does, so after the actual join neither replacement
+-- activation is in the store.
 #guard (afterSteps tailMembers takeAll tailReady).any fun m =>
-  (stepBy tailMembers takeAll m [0]).any replacementsExist
+  (stepBy tailMembers takeAll m [0]).any replacementsGone
 -- Run in order on the starter's stack from its own launch, each member's
 -- return to the starter's frame drops its replacement activation, and the
 -- starter resumes after the site with neither one.
 #guard (afterSteps tailMembers takeAll [[]]).any fun start =>
   ((alone tailMembers takeAll.solo [0] 7 start).getLast?).any fun u =>
-    (u.strand? [0]).any (fun st => st.frames.head?.any (·.point == (1, 1))) &&
-    ([[0, 0], [0, 1]] : List StrandId).all fun z =>
-      !u.store.acts.contains (z, 1) && !u.store.placeExists (Place.binding (z, 1) "x")
+    (u.strand? [0]).any (fun st => st.frames.head?.any (·.point == (1, 1))) && replacementsGone u
+-- Run alone from the inner launch to its return, each inner member keeps no
+-- activation of its own but possibly its first.
+#guard (afterSteps tailMembers takeAll [[], [0]]).any fun start =>
+  ([[0, 0], [0, 1]] : List StrandId).all fun z =>
+    ((alone tailMembers takeAll.solo z 3 start).getLast?).any fun u =>
+      (u.strand? z).any (·.completed) && !u.store.acts.any fun a => a.1 == z && a.2 != 0
+
+/-- The root context starts context `[0]`, whose first frame makes a tail
+transfer and then returns; the root joins it. -/
+def tailStarted : Script := ⟨[
+  [ fun _ => .finish (.start (1, 0) [] none (0, 1)),
+    fun _ => .finish (.join (0, 2)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.tail (2, 0) [] []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+-- The started context's last return ends the activation its transfer began,
+-- and the join ends no other: after the join neither of its activations is
+-- in the store, and the root runs on after the join.
+#guard (afterSteps tailStarted takeAll [[], [0], [0], [0], [], []]).any fun m =>
+  (m.strand? [0]).any (·.completed) &&
+    (m.strand? []).any (fun st => st.frames.head?.any (·.point == (0, 2))) &&
+    !m.store.acts.contains ([0], 0) && !m.store.acts.contains ([0], 1)
 
 end Probe.MemberSteps
