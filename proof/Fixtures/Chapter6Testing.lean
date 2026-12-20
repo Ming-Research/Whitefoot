@@ -1649,19 +1649,21 @@ def tysOf (p : Program) (n : String) : List (List TyRef) :=
 -- `f`'s parameter forwarded nor closed, so `f` would have a new instance at
 -- each depth.
 #guard rejectsBy (nestedRecursion [.fnArg (here "g") 1, .fnArg (here "w") 0]) "FN-6"
--- The same argument one level up is rejected; forwarding `w` at its position,
--- or a closed actual, keeps the instances finite and is admitted.
+-- The same argument one level up is rejected.
 #guard rejectsBy directRecursion "FN-6"
 
-private def expectNestedForwarding (label : String) (p : Program) : IO Unit := do
-  let verdict := runProbe p
-  if verdict == .accept then return
-  let typed := p.typed fixtureParams l3Fixture
-  let reports := (Kernel.moduleStaged fixtureParams l3Fixture typed rootMod).filterMap fun (_, r) =>
-    if r.rule == "FN-6" then some r.payload else none
-  throw (IO.userError s!"{label}: expected acceptance, got {repr verdict}, FN-6 reports {repr reports}")
+-- Forwarding w satisfies f → f. On f → k the argument is fn f::<fn w>,
+-- which contains w, and k calls its formal, closing f → k → f (FN-6).
+private def rejectsReturnThroughK (p : Program) : Bool :=
+  match runProbe p with
+  | .reject r =>
+    r.rule == "FN-6" && r.site == mainAt 263 268 &&
+    r.payload == [(fnOf "f").text, (fnOf "k").text, (fnOf "f").text,
+      Kernel.L3.ArgumentTable.render (fnArgument "f" [.fnParam 0])] &&
+    r.repair == some "At this use, replace expanded argument 1 with a closed argument of the required kind satisfying the callee's bounds."
+  | _ => false
 
-#eval expectNestedForwarding "ordinary" (nestedRecursion [.fnArg (here "w") 0])
+#guard rejectsReturnThroughK (nestedRecursion [.fnArg (here "w") 0])
 #guard runProbe (nestedRecursion [.fnArg (here "plain") 0]) == .accept
 
 -- FN-3 expands I to the caller's function parameter even with no header
@@ -1672,7 +1674,7 @@ private def expectNestedForwarding (label : String) (p : Program) : IO Unit := d
       r.repair.isSome &&
       r.payload == [(fnOf "f").text, (fnOf "f").text, Kernel.L3.ArgumentTable.render (fnArgument "g" [.fnParam 0])]
   | _ => false
-#eval expectNestedForwarding "group" (nestedGroupRecursion (tyN "I"))
+#guard rejectsReturnThroughK (nestedGroupRecursion (tyN "I"))
 #guard runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "B")) == .accept
 
 -- With no return from k, f → f still checks its own argument (FN-6).
@@ -1796,8 +1798,9 @@ open Kernel.L3 in
 private def closingWork (top : String) (wrap : Bool) : Option Nat := do
   let a ← recursiveActual top wrap
   let t := ArgumentTable.closedTable [a]
-  guard (ArgumentTable.check [.fn] [.fn] (ArgumentTable.get false t) 0 a == !wrap)
-  return t.length
+  let [root] := t.roots | none
+  guard (ArgumentTable.check [.fn] [.fn] (ArgumentTable.get false t.table) 0 root == !wrap)
+  return t.table.length
 
 -- The wrapper adds one function and one parameter to the closed chain.
 #eval show IO Unit from do
@@ -1836,8 +1839,8 @@ private def memberWork (top : String) : Option (Nat × Nat) := do
   let inputs := Discovery.memberInputs FullArguments.read isc
   let (out, t) := Discovery.renamed (forwards sc 0 g) inputs
   guard (decide (Discovery.members FullArguments.read sc = out ∧ out = inputs))
-  let fns := t.filter fun row => row.1.kind == .fn
-  let holders := t.filter fun row => match row.1 with
+  let fns := t.table.filter fun row => row.1.kind == .fn
+  let holders := t.table.filter fun row => match row.1 with
     | .nominal (.program _ "Holder") [_] => true
     | _ => false
   return (fns.length, holders.length)
@@ -1870,8 +1873,8 @@ private unsafe def memberLookupHits (top : String) : Option (List Bool) := do
     | .nominal (.program _ "Holder") [_] => true
     | _ => false
   guard (decide (Discovery.members FullArguments.read sc = out ∧ out = inputs))
-  let [key] := (t.map Prod.fst).filter isHolder | none
-  let queries := inputs.filter isHolder
+  let [key] := (t.table.map Prod.fst).filter isHolder | none
+  let queries := t.roots.filter isHolder
   guard (decide (queries = [key, key]))
   return queries.map fun a => ptrEq a key
 
@@ -1924,8 +1927,8 @@ open Kernel.L3 in
 #guard
   let missing := fnArgument "pair" [.fnParam 0, .fnParam 0]
   let present := fnArgument "plain"
-  let (out, table) := Discovery.renamed [] [missing, present, missing]
-  table.length == 3 && decide (out = [present])
+  let (out, t) := Discovery.renamed [] [missing, present, missing]
+  t.table.length == 3 && decide (out = [present])
 
 /-- Count the edges to `plain` and the arities of the edges to `pair` in
 `main`. Distinct entries naming the same function still need separate edges. -/

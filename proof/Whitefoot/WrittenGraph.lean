@@ -155,8 +155,8 @@ def changes (e : Dependency) : List (Nat × Argument) :=
   let t := ArgumentTable.closedTable e.args
   let ks := header e.scope
   let ds := header e.receiver
-  Discovery.positions e.args fun i a =>
-    if ArgumentTable.check ks ds (ArgumentTable.get false t) i a then [] else [(i, a)]
+  Discovery.positions t.roots fun i a =>
+    if ArgumentTable.check ks ds (ArgumentTable.get false t.table) i a then [] else [(i, a)]
 
 def candidates (es : List Dependency) (m : ModId) : List (Dependency × Nat × Argument) :=
   es.flatMap fun e =>

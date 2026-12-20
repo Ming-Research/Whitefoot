@@ -14,7 +14,7 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
 theorem mem_changes : (i, a) ∈ changes e ↔
     e.args[i]? = some a ∧ admitted (header e.scope) (header e.receiver) i a = false := by
-  simp only [changes, Discovery.mem_positions]
+  simp only [changes, Discovery.mem_positions, ArgumentTable.closed_roots]
   constructor
   · rintro ⟨j, b, hb, h⟩
     rw [ArgumentTable.check_eq _ _ _ j b (List.mem_of_getElem? hb)] at h

@@ -52,12 +52,11 @@ private theorem visit_source (a : Argument) (xs : List Argument) (h : b ∈ visi
       | exact .inr (.function d cs x b hx sub)
   | _ =>
     rw [visit] at h
-    · split at h
-      · exact .inl h
-      rcases List.mem_cons.mp h with rfl | h
-      · exact .inr (.self _)
-      · exact .inl h
-    all_goals simp
+    split at h
+    · exact .inl h
+    rcases List.mem_cons.mp h with rfl | h
+    · exact .inr (.self _)
+    · exact .inl h
 
 private theorem visitList_source (as xs : List Argument) (h : b ∈ visitList as xs) :
     b ∈ xs ∨ ∃ a ∈ as, Subterm a b := by

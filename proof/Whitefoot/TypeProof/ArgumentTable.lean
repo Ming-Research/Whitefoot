@@ -32,10 +32,9 @@ theorem visit_ready (a : Argument) (xs : List Argument) (h : Ready xs) :
     · exact cons_ready ext hc
   | _ =>
     rw [visit]
-    · split
-      · exact ⟨⟨h, fun _ h' => h'⟩, by assumption⟩
-      · exact cons_ready ⟨h, fun _ h' => h'⟩ (by simp [Argument.children])
-    all_goals simp
+    split
+    · exact ⟨⟨h, fun _ h' => h'⟩, by assumption⟩
+    · exact cons_ready ⟨h, fun _ h' => h'⟩ (by simp [Argument.children])
 
 theorem visitList_ready (as xs : List Argument) (h : Ready xs) :
     Extends xs (visitList as xs) ∧ as ⊆ visitList as xs := by
@@ -78,8 +77,10 @@ private theorem all_closed (xs : List Argument) : xs.all Argument.closed = close
   | nil => rfl
   | cons x xs ih => simp [closedArgs, ih]
 
+theorem closed_roots (xs : List Argument) : (closedTable xs).roots = xs := rfl
+
 theorem closed_correct (xs : List Argument) :
-    ∀ a ∈ xs, get false (closedTable xs) a = a.closed := by
+    ∀ a ∈ xs, get false (closedTable xs).table a = a.closed := by
   have h := order_ready xs
   have step : ∀ a : Argument, ∀ f : Argument → Bool,
       (∀ b ∈ a.children, f b = b.closed) → close a f = a.closed := by
@@ -94,7 +95,7 @@ theorem closed_correct (xs : List Argument) :
   exact fun a ha => get_compute false close Argument.closed step h.1 a (h.2 ha)
 
 theorem check_eq (ks ds : List Kind) (xs : List Argument) (i : Nat) (a : Argument) (ha : a ∈ xs) :
-    check ks ds (get false (closedTable xs)) i a = admitted ks ds i a := by
+    check ks ds (get false (closedTable xs).table) i a = admitted ks ds i a := by
   simp only [check, admitted, closed_correct xs a ha] <;> rfl
 
 private theorem at_index {b : Argument} {xs : List Argument} (h : b ∈ xs) :
@@ -179,7 +180,7 @@ theorem renamed_eq (env xs : List Argument) :
     all_goals
       rename_i d cs
       rw [renameStep, substitute, map_substitute env cs f hf]
-  unfold renamed
+  change xs.filterMap (get none (compute none (renameStep env) (order xs))) = _
   apply filter_same
   exact fun a ha =>
     get_compute none (renameStep env) (substitute env) step h.1 a (h.2 ha)

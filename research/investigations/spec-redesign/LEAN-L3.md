@@ -757,8 +757,10 @@ input identical to the row key. All four programs passed FN-6. The
 probe observes object identity in the fixture to check the shortcut
 used by `withPtrEqDecEq`. It does not count recursive comparisons.
 Without shared children, comparing two equal `pair` terms descends into
-both copies of the preceding level. Lookup therefore needs the same
-shared roots as table construction, with each position retained.
+both copies of the preceding level. `ArgumentTable.prepare` keeps the
+shared roots alongside the table built from them. Both `renamed` and
+`WrittenGraph.changes` query those roots in order, with each position
+retained. The probe checks the two keys from that same preparation.
 
 #### Nested forwarding and the return through a formal
 

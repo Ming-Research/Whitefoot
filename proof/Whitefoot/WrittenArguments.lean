@@ -337,9 +337,9 @@ def renameStep (env : List Argument) : Argument → (Argument → Option Argumen
   | .function r xs, f => (xs.mapM f).map (.function r)
   | a, _ => substitute env a
 
-def renamed (env roots : List Argument) : List Argument × ArgumentTable.Table (Option Argument) :=
-  let t := ArgumentTable.compute none (renameStep env) (ArgumentTable.order roots)
-  (roots.filterMap (ArgumentTable.get none t), t)
+def renamed (env roots : List Argument) : List Argument × ArgumentTable.Prepared (Option Argument) :=
+  let t := ArgumentTable.prepare none (renameStep env) roots
+  (t.roots.filterMap (ArgumentTable.get none t.table), t)
 
 def memberInputs (isc : NameScope) : List Argument :=
   isc.d.members.flatMap fun mem =>

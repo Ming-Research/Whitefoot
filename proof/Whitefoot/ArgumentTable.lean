@@ -56,10 +56,11 @@ end Argument
 namespace ArgumentTable
 
 mutual
-def visit : Argument → List Argument → List Argument
-  | a@(.nominal _ xs), acc => if a ∈ acc then acc else a :: visitList xs acc
-  | a@(.function _ xs), acc => if a ∈ acc then acc else a :: visitList xs acc
-  | a, acc => if a ∈ acc then acc else a :: acc
+def visit (a : Argument) (acc : List Argument) : List Argument :=
+  if a ∈ acc then acc
+  else a :: match a with
+    | .nominal _ xs | .function _ xs => visitList xs acc
+    | _ => acc
 
 def visitList : List Argument → List Argument → List Argument
   | [], acc => acc
@@ -82,11 +83,23 @@ def compute (base : α) (step : Argument → (Argument → α) → α) : List Ar
     let t := compute base step xs
     (a, step a (get base t)) :: t
 
+/-- Keep every root position, including duplicates. Looking up an
+independently read copy of a root could compare both copies of each
+repeated child at every level. Query with the same nodes we visited. -/
+structure Prepared (α : Type) where
+  roots : List Argument
+  table : Table α
+
+def prepare (base : α) (step : Argument → (Argument → α) → α)
+    (roots : List Argument) : Prepared α :=
+  let shared := ShareCommon.shareCommon' roots
+  ⟨shared, compute base step (visitList shared [])⟩
+
 def close : Argument → (Argument → Bool) → Bool
   | .nominal _ xs, f | .function _ xs, f => xs.all f
   | a, _ => a.closed
 
-def closedTable (roots : List Argument) := compute false close (order roots)
+def closedTable (roots : List Argument) := prepare false close roots
 
 def check (caller receiver : List Kind) (closed : Argument → Bool) (i : Nat) (a : Argument) : Bool :=
   receiver[i]? == some a.kind &&
