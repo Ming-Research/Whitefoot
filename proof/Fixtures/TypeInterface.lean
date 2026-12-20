@@ -1770,16 +1770,16 @@ namespace ForwardedEntry
 
 private def selected (name : String) (nested : Bool) : BindEntry :=
   let q : Path := ⟨.here, ["B", name]⟩
-  if nested then { member := "run", fn := here "wrap", targs := [[.fnArg q 0]], site := cat 50 62 }
+  if nested then { member := "run", fn := here "relay", targs := [[.fnArg q 0]], site := cat 50 62 }
   else { member := "run", fn := q, site := cat 50 62 }
 
 private def receiver (e : BindEntry) : NameScope :=
   let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 5 8 }] (cat 2 10)
   let b := bindingView "B" "I" [] [{ member := "run", fn := here "leaf", site := cat 33 40 }] (cat 30 42)
   let c := bindingView "C" "I" [] [e] (cat 44 65)
-  let wrap := unitFnAt "wrap" 20 [{ name := "g", kind := "fn", fnSig := some unitSigW }]
+  let relay := unitFnAt "relay" 20 [{ name := "g", kind := "fn", fnSig := some unitSigW }]
   let p := bundleProgram constructedFile
-    { items := [.decl i, .decl (unitFnAt "leaf" 12), .decl wrap, .decl b, .decl c] }
+    { items := [.decl i, .decl (unitFnAt "leaf" 12), .decl relay, .decl b, .decl c] }
   NameScope.of fixtureParams l3Fixture p bundleModule constructedFile c
 
 private def ready (sc : NameScope) : Bool :=
@@ -1805,7 +1805,7 @@ private def ready (sc : NameScope) : Bool :=
   ready sc && (argumentFaults sc).isEmpty &&
     match FullArguments.read sc none e.site [entryItem e] with
     | some [.function r [.function x []]] =>
-      nested && r == .decl bundleModule "wrap" && x == .decl bundleModule "leaf"
+      nested && r == .decl bundleModule "relay" && x == .decl bundleModule "leaf"
     | some [.function r []] => !nested && r == .decl bundleModule "leaf"
     | _ => false
 
@@ -1819,6 +1819,15 @@ private def reported (nested : Bool) : Bool :=
   let e := selected "missing" nested
   let sc := receiver e
   (argumentFaults sc).any fun (_, r) => r.rule == "FN-3" && r.site == e.site
+
+#eval [false, true].map fun nested => ["run", "missing"].map fun name =>
+  let e := selected name nested
+  let sc := receiver e
+  (name, nested, ready sc, type6Inventory sc.pr sc.l3 sc.p sc.m,
+    (moduleDecls sc.p sc.m).map fun (f, d) =>
+      let src := NameScope.of sc.pr sc.l3 sc.p sc.m f d
+      (d.name, SourceRecord.shape d, argumentFaults src),
+    FullArguments.read sc none e.site [entryItem e])
 
 #guard reported false
 #guard reported true
