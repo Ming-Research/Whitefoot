@@ -183,6 +183,10 @@ Shared fixes and composition let the proofs of binding cycles, reports and origi
 Part L3's instance key and nominal checks identify two instances that differ only in function arguments their nominal arguments write, as the model's types hold none.
 - rejected: an agent proposed giving the model's nominal types their function arguments first, so the key and type agreement tell such instances apart; the architect rejected it for the owner, because it changes about 177 lines in 45 files, part L5's proofs among them, and later parts wait for it.
 
+### decision lean-instance-identity-assumes-nominal-argument-order
+L3's key stores types and consts separately, so its identity law assumes matching kind order inside nominal arguments of the same declaration and retained length.
+- rejected: an agent proposed storing the kind order in the key; the architect rejected it for the owner, because distinguishing orders FN-2 already refuses would change the type representation and its readers and require their proofs to be checked again.
+
 ### decision lean-reachable-instance-keys-agree-across-views
 Every L3 view assigns each reachable instance the model's concrete key, so the same full request can be traced to the same closure row in every view.
 - rejected: an agent proposed tracing requests only in the view used to recover the closure rows; the architect rejected it for the owner, because another view could assign the request to another row and the report proof would lose its guarantee about the requester.

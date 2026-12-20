@@ -508,7 +508,7 @@ theorem applications_clean {sc : NameScope} {inv : Inventory} {typed : List Stag
   simp only [names, List.any_nil, Bool.and_false, Bool.not_false] at coarse
   rw [List.filter_eq_self.mpr (fun _ _ => rfl)] at coarse
   simp only [List.append_eq_nil_iff] at coarse
-  exact ⟨coarse.1.1.1.1.1.1.1.2, coarse.1.1.1.1.1.1.2⟩
+  exact ⟨coarse.1.1.1.1.1.1.1.2, coarse.1.1.1.1.1.1.2.1⟩
 
 /-- FN-3 condition 3: outside a binding's own root, an interface
 application names an introduction in scope. -/
