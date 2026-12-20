@@ -2553,6 +2553,81 @@ private def extraChoice : Option (Bool × Bool × Bool × Bool) := do
 #eval expectEq "closed join, valid r has a state alternative but selects x" extraChoice
   (some (true, true, true, true))
 
+-- An entered loop head with no forward predecessor. The callee has
+-- no statement, but its atomic end completes its caller's statement.
+private def wrongFrame (finish : Bool) : Lowered := { prog := [
+  { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.scopeExit [["h"]]] [3],
+      nd [.call 1 [] [] none false] [4],
+      nd [.atomicEnd "v"] [5],
+      nd [.scopeExit [["v"]]] [6],
+      nd [retStatus 0] []] },
+  { locals := [("z", "u64", .ref)],
+    nodes := [
+      nd [] [4],
+      nd (if finish then [.atomicEnd "z"] else []) [2],
+      nd [.scopeExit [["z"]]] [3],
+      nd [retUnit] [],
+      nd [] [] (some 1)] }] }
+
+private def crossedStep : Option (Bool × Bool × Bool × Bool) := do
+  let L := wrongFrame true
+  let start := (checkRunUntil L (· == (1, 1))).machine
+  let finish ← stepBy L {} start []
+  let m ← stepBy L {} finish []
+  let [st] := m.strands | none
+  let [f,g] := st.frames | none
+  let [.release p _] := st.pending | none
+  guard (m.record && m.ended.isNone && st.id == [] && st.holding.isEmpty &&
+    f.point == (1, 2) && g.point == (0, 4) && p == ⟨.state ([], 0), []⟩)
+  let r := Root.binding g.act "v"
+  guard (m.store.root? r == some (.ref p) && refValid m.trace r)
+  let rt := stackRootTy L.prog some st.frames m.store
+  let shared := st.frames.all fun x =>
+    match L.prog[x.point.1]?, entryAt cells L x.point.1 x.point.2 with
+    | some b, some (a, _) => targetsShared cells Sym.own m.store rt b x.act (fun _ => none) a
+    | _, _ => false
+  let m' ← stepBy L {} m []
+  guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
+  return ((machineChecks cells L [] m).isEmpty, shared, refValid m'.trace r,
+    ((machineChecks cells L [] m').filter (·.1 == "FrameAgrees")).isEmpty)
+
+private def backClosed (b : Body T) : Bool :=
+  let ins := b.opensOnEntry
+  b.atomicsClosed && (List.range b.nodes.length).all fun j =>
+    ((ins[j]?).bind id).isSome || (backPreds b j).all fun i => ((ins[i]?).bind id).isNone
+
+#guard [false, true].all fun fin =>
+  let L := wrongFrame fin
+  premisesHold L && stepPremisesHold L && checkStatements L
+#guard (checkRun (wrongFrame false)).exit == some 0 && (checkRun (wrongFrame false)).findings.isEmpty
+#eval expectEq "a callee ends the caller's last handle with all counts intact" crossedStep
+  (some (true, true, false, false))
+#eval expectEq "the missing forward entry is at the head reached by the backedge"
+  ((wrongFrame true).prog[1]?.map fun b =>
+    (b.opensOnEntry[1]? == some none, b.opensOnEntry[4]? == some (some none),
+      b.atomicsClosed, backClosed b)) (some (true, true, true, false))
+#guard [atomicG, firstAtomic, extraTarget, atomicShell, two].all fun L => L.prog.all backClosed
+
+private theorem backWalk :
+    walk (wrongFrame true) ({} : Env).unordered (realizedTest (wrongFrame true)) (fun _ _ => ())
+      raceFreeEnd 24 () (Machine.start (wrongFrame true)) = true := by decide +kernel
+
+theorem backReal (env : Env) :
+    RealizesProgram (wrongFrame true) env cells (wrongFrame true).pr (wrongFrame true).prog
+      (fun p => some p) (fun _ _ => Sym.own) := by
+  refine realizes_of_walk (by decide +kernel) rfl (lowering_creationsWalkTheirType (wrongFrame true) rfl)
+    cells_lawful (by decide +kernel) (insOf_eq (wrongFrame true) (by decide +kernel))
+    backWalk (realizedTest_parts (wrongFrame true)) ?_ env
+  intro m _ _ _ _ _ _ fn j _ p q h
+  change false = true at h
+  contradiction
+
+#standard_axioms_only OwnCounter.OwedProbe.backReal
+
 end OwedProbe
 
 /-! ## Owners a graph's scopes lose
