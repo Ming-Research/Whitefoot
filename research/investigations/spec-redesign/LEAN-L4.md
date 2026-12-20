@@ -7393,6 +7393,58 @@ the concrete walk exposed a lambda in the fold where the goal retained
 retried the failed module. These timings do not isolate the cost of
 the copied-target proof.
 
+#### Holders their own call invalidates (#930)
+
+`callStep` invalidates every holder that a substituted write may be a
+proper prefix of, the passed argument's own holder included. A joined
+holder `g = &x | &x.next^` passed as `&g^` to a callee that writes its
+parameter is therefore invalid after the call. The callee's entry still
+reads the reference it passed. Five row statements took survival to the
+row's end. Under the architect's answer to call-boundary-selection, they
+now take survival up to a later event boundary (`RowAccess.SurvivesTo`),
+and `RowBoundarySelected`, which #1518 proves, gives each holder valid
+at an event boundary its selection and occupancy there.
+
+**The passed holders before the call.** `RowContext.passedReady`
+(`CallSteps.lean`) derives what `CheckedCall.argumentRoots` asks of each
+passed holder at the boundary before an ordinary call's event. It uses
+`RowBoundarySelected` there:
+- A place inside the activation exists and is counted filled.
+- A place outside, covered by a reached entry target, fits as that target
+  does in the store the row leaves (the row's `entryTargetsFit` and
+  `entriesTyped`). The call's event writes only the activation's own
+  bindings there, so the fit carries back to the boundary.
+- A place under no reached entry target fits but at the reached entry
+  targets strictly inside it (`RowSelected`'s shape). `CallFill.fill`
+  removes each such exemption with the target's fitting value.
+- A named constant needs only its read.
+
+A held reference selects one place, or slots of one base, so its targets
+share one root. `selectionHoles`' captured states and an ordinary call's
+local destination lie apart from such a place. The `proof` check on
+`0ec63368b` ([run 50623308690](https://github.com/Ming-Research/Whitefoot/actions/runs/50623308690/job/156205607360))
+passed all six stages with this proof.
+
+**An inner reached entry target (plan_doubts v30, doubt C).** Filling an
+exemption needs the inner target's slot among its storage's filled
+offsets. The boundary statement as first stated gave occupancy only for
+selected targets. The case arises because `rowsApartHeld` compares only a
+write entry with other parameters' entries, so a parameter outside the
+row may hold a target strictly containing a reached read-only one. The
+callee's entry still needs a full fit for every reference parameter
+(`ArgumentValues.reference`). Sketch, inferred and not run: the caller
+makes the copy update `y.s[0] = f(y.s[0], &y, &y.s[0])`, and f, which
+reads its third parameter, passes `&p^` to a function that never uses
+its parameter. §3's owner-frame route does not reach this target:
+`waitsHeld` keeps apart from saved destinations only the places the frame
+above writes, so the caller's saved destination `y.s[0]` is exempt in its
+own agreement. The running frame's agreement at the row's start has the
+fact, through the fit of the holder that passed `y`. The plan widened
+`RowBoundarySelected` instead: for each selected target outside the
+activation, every place of `rowEntryTargets` strictly inside it is filled
+at the boundary. The inferred route for #1518 is recorded with the
+statement in `theorems.txt`.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`

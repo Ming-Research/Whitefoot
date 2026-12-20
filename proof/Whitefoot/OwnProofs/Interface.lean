@@ -2256,21 +2256,26 @@ def RowHeldFit : Prop :=
       d.b h.name w.held = true
 
 /-- At each event boundary of the row, each holder the analysis keeps valid
-has a selection (`RowSelected`) in the store there, and each place it selects
+has a selection (`RowSelected`) in the store there. Each place it selects
 that is a slot of a storage in the activation, or lies strictly under a
 reached entry target or the open statement's captured state
-(`rowEntryTargets`), is among the storage's filled slots (`slotFilled`) [REF-1, REF-2, REF-4, WIN-1, OP-4]. A holder the node's
-last event invalidates is included at the boundary before that event, where a
-call still passes the reference it holds. Item 1518 proves it, carrying part
-4c's selection and occupancy at the last binding through each later access by
-parts 5b and 6. -/
+(`rowEntryTargets`), is among the storage's filled slots (`slotFilled`). So
+is each place of `rowEntryTargets` strictly inside a place it selects outside
+the activation, which its shape there exempts [REF-1, REF-2, REF-4, WIN-1,
+OP-4]. A holder the node's last event invalidates is included at the boundary
+before that event, where a call still passes the reference it holds. Item
+1518 proves it, carrying part 4c's selection and occupancy at the last binding
+through each later access by parts 5b and 6. -/
 def RowBoundarySelected : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ pre s prior, d.boundary pre s prior → ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
-      ∃ w, RowSelected d.toRowRun h s prior w ∧ ∀ q ∈ w.targets,
-        (outsideAct d.f.act q = false ∨ ∃ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
-          t.covers q = true ∧ t ≠ q) →
-        slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true
+      ∃ w, RowSelected d.toRowRun h s prior w ∧
+        (∀ q ∈ w.targets,
+          (outsideAct d.f.act q = false ∨ ∃ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
+            t.covers q = true ∧ t ≠ q) →
+          slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true) ∧
+        ∀ q ∈ w.targets, outsideAct d.f.act q = true → ∀ t ∈ rowEntryTargets d.m.store d.b d.f.act d.j,
+          q.covers t = true → t ≠ q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = true
 
 /-- Part 6c3: in the input, output and every event prefix of a node
 of an accepted, formed program, each location of a valid reference

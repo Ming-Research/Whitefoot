@@ -491,7 +491,14 @@ RowSelectionKept L4 open
 # #1518 OwnProofs/RowHeldFit.lean, block D, part 6c2
 RowHeldFit L4 open
 # #1518 also states the selection and occupancy of every holder valid at an
-# event boundary, which the call proof (#930) reads before the call's event
+# event boundary, which the call proof (#930) reads before the call's event,
+# with each reached entry target strictly inside an outside selected place
+# filled. Inferred route for that clause: a holder kept from the row's start
+# fits with no hole in the agreement on entry; a holder bound in the row takes
+# it from its formation source at the boundary before the binding event; and
+# no access writes the inner storage's descriptor, as writes outside the
+# activation lie under reached writes entries, which rowsApartHeld keeps apart
+# from a reached inner target.
 RowBoundarySelected L4 open
 
 # #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3

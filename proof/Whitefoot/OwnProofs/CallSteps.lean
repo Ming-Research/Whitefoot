@@ -8225,11 +8225,6 @@ private theorem RowContext.entryTarget (d : RowContext C P Ty) (seq : d.R.prog.s
             (holdsFitExcept_root same.symm).trans ((noDest a).symm.trans (entry E here))⟩
   · cases here
 
-/-- Each reached entry target that is a slot of a storage is among the
-storage's filled slots in the store `s`. -/
-private def EntrySlotsFilled (d : RowContext C P Ty) (s : Store) : Prop :=
-  ∀ E ∈ rowHoles d.m.store d.b d.f.act [], slotFilled d.R.tc s (d.R.rootTy d.st.frames s) E = true
-
 /-- What the holders an ordinary call passes give at the boundary before
 its event (`PassedReady`), from their selection and occupancy there
 (`RowBoundarySelected`). A place in the activation exists and is filled.
@@ -8237,22 +8232,21 @@ A place under a reached entry target fits as that target does in the store
 the row leaves, which the event changes only at the activation's own
 bindings. A place under none fits but at the reached entry targets
 strictly inside it, each of which holds a fitting value and is among its
-storage's filled slots (`EntrySlotsFilled`). A named constant needs only
-its read. -/
+storage's filled slots by `RowBoundarySelected`'s inner clause. A named
+constant needs only its read. -/
 private theorem RowContext.passedReady (d : RowContext C P Ty) (seq : d.R.prog.sequential = true)
     (row : RowEventsAgreeShared) (selected : RowBoundarySelected) {e : Ev Ty} {G : TargetMap}
     {before : Store} {prior : List RowEvent} (cut : d.boundary d.node.evs.dropLast before prior)
     (facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store before d.f.act)
     (dests : ∀ t ∈ d.ctl.pendingDest, outsideAct d.f.act t = false)
-    (same : ∀ r, (∀ y, r ≠ .binding d.f.act y) → d.store.root? r = before.root? r)
-    (filled : EntrySlotsFilled d before) :
+    (same : ∀ r, (∀ y, r ≠ .binding d.f.act y) → d.store.root? r = before.root? r) :
     PassedReady d e before G := by
   unfold PassedReady
   intro g _ _ mem valid _ _ _ x lookup _ q target u addr
   have mem' : g ∈ (d.captures d.node.evs.dropLast).input.holders := by
     rw [(d.toRowRun.capturePositions _).2.2.1]
     exact mem
-  obtain ⟨w, sel, occ⟩ := selected C P Ty d _ _ _ cut g mem' valid
+  obtain ⟨w, sel, occ, nested⟩ := selected C P Ty d _ _ _ cut g mem' valid
   rw [sel.root, Option.bind_some] at lookup
   have places : w.targets = x.places := by
     have hp := sel.places
@@ -8379,7 +8373,13 @@ private theorem RowContext.passedReady (d : RowContext C P Ty) (seq : d.R.prog.s
             obtain ⟨tH, typedH, fitH⟩ :=
               d.entryTarget seq row dests hole outH (same H.root (outside_root outH))
             obtain ⟨wH, getH, fitsH⟩ := read_fit fitH
-            exact ⟨tH, wH, by simp [pendingPosition, typedH, filled H hole], getH, fitsH⟩
+            have ne : H ≠ q := fun eq => by
+              have apart := apartAll H hH
+              rw [eq, ov_covers_refl] at apart
+              cases apart
+            have filled := nested q qw hout H
+              (by unfold rowEntryTargets; exact List.mem_append_left _ hole) inner ne
+            exact ⟨tH, wH, by simp [pendingPosition, typedH, filled], getH, fitsH⟩
           | constant _ =>
             rw [if_neg (by simp [Root.isConstant])]
             exact ⟨present, .inl (by simp [Store.holds, get])⟩
@@ -9953,12 +9953,9 @@ private theorem callDests {fn j fa : Nat} {b : Body Ty} {node : Node Ty} {a : AS
 /-- Block F, part 3, at an ordinary call: the callee's frame agrees on
 entry, the caller waits on it and every older frame keeps agreeing. The
 passed holders' selections come from `RowBoundarySelected` at the
-boundary before the call's event. The one input not yet proved is the
-window membership of the reached entry targets there (`EntrySlotsFilled`). -/
+boundary before the call's event. -/
 private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
     (apart : RowCallApart) (boundaries : RowBoundaryWitnesses) (selected : RowBoundarySelected)
-    (slots : ∀ (d : RowContext C P Ty) (before : Store) (prior : List RowEvent),
-      d.boundary d.node.evs.dropLast before prior → EntrySlotsFilled d before)
     (h : R.StepFrom m s st m') (hseq : R.prog.sequential = true)
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
@@ -10007,7 +10004,7 @@ private theorem Realized.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw 
     fun r hr => call.writtenRoot (d := ctx) he hc (ctx.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1 r
       (fun y _ _ => hr y)
   have passed : PassedReady ctx (.call fa actuals ws name false) before G :=
-    ctx.passedReady hseq row selected cut facts dests same (slots ctx before prior cut)
+    ctx.passedReady hseq row selected cut facts dests same
   have roots := CheckedCall.argumentRoots (d := ctx) call he hc cut initial rfl row good
     (h.targetsBeforeLast hb hn ha) facts shared passed
   have values := CheckedCall.valuesAtCall (d := ctx) call hseq he hc hcb cut good shared facts bind roots
