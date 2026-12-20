@@ -5392,6 +5392,22 @@ def refusedFieldLists : List (String × Lowered) :=
    ("arm neither binding nor covering the field", ebArm [] []),
    ("arm binding and covering the field", ebArm [("a", 0)] [0])]
 
+-- Both live names receive the one box in the unchecked row. Liveness
+-- alone cannot establish that the field was named only once [GRAM-8].
+#eval expectEq "two binders for one box: both hold the box and ownersLive holds"
+  ([holderSplit, ebArm].map fun split =>
+    let L := split [("a", 0), ("b", 0)] []
+    match stepAt L (0, 1), rowClauses L (0, 1) with
+    | some (_, f, .ok s _ _), some (_, live, _, _, _) =>
+      live && ["a", "b"].all fun x => s.root? (.binding f.act x) == some (.owned (boxed (u 1)))
+    | _, _ => false)
+  [true, true]
+
+#eval expectEq "GRAM-8 field lists: judgment, missed premises and row realization"
+  (refusedFieldLists.map fun (n, L) =>
+    (n, judgedPremisesHold L, premisesMissed L, realizedThroughout (checkRun L)))
+  (refusedFieldLists.map fun (n, _) => (n, true, ["callsTyped"], true))
+
 -- A refused list may meet every premise: the release statement's step
 -- premise refuses one that loses or repeats a handle (below). A run of one
 -- that meets every premise has no finding of any statement.
