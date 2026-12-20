@@ -1,7 +1,7 @@
 //! One check of every conformance case with the new checker's recordings on,
 //! shared by the tests that read them: the type properties (C11), the
 //! relation formation (C5), the state (C2), the fact sources over it (C4),
-//! the derivation over it with each certificate it records (C3, C6), the
+//! which judge each certificate (C6), the derivation over it (C3), the
 //! overlap permission (C9) and the redundancy judgments over the forms it
 //! keeps (C8), each beside the active checker, which stays the acceptance
 //! path.
@@ -60,14 +60,12 @@ fn case_records(path: &Path) -> CaseRecords {
     let relations = Relations::start();
     let states = States::with_sources_and_forms();
     let permissions = Permissions::start();
-    let certificates = Certificates::start();
     let refusal = check_case(path);
     let (properties, relations, permissions) = (properties.finish(), relations.finish(), permissions.finish());
-    let certificates = certificates.finish();
     let (states, kept) = states.finish();
     // Judged once every recording has finished, so that forming the kept
     // forms' states again records nothing.
-    let redundancy = judge_forms(&kept, &relations, &certificates, 2).map_err(|failure| failure.0);
+    let redundancy = judge_forms(&kept, &relations, 2).map_err(|failure| failure.0);
     CaseRecords {
         case: path.to_path_buf(),
         refusal,
@@ -140,20 +138,15 @@ fn case_name(case: &CaseRecords) -> &str {
 /// [DER-1, STATE-4, OP-18] the one derivation runs over every function of
 /// the corpus: for every function whose state forms, every join's bounds,
 /// whether each block's entry state is contradictory, the interval of each
-/// integer operand of each operation row at its instruction and each local
-/// invariant's outcome are computed with no internal failure, and a second
-/// judgment on a state formed again gives the same. The fact sources' goals
-/// are judged in [`the_sources_answer_every_record_of_the_corpus`]. Each obligation is judged with the shortcut on, and
-/// the whole problem's search judges each of its answers again, so a
-/// shortcut proving what the derivation does not is an internal failure; the
-/// count of its answers is printed.
+/// integer operand of each operation row at its instruction are computed
+/// with no internal failure, and a second judgment on a state formed again
+/// gives the same. The fact sources judge every obligation, including local
+/// invariants, in [`the_sources_answer_every_record_of_the_corpus`].
 #[test]
 fn the_derivation_runs_over_every_function_of_the_corpus() {
     let mut failures = Vec::new();
     let (mut functions, mut joins, mut bounds, mut contradictory) = (0_usize, 0_usize, 0_usize, 0_usize);
     let (mut intervals, mut bounded) = (0_usize, 0_usize);
-    let mut outcomes = std::collections::BTreeMap::<&str, usize>::new();
-    let mut shortcut = 0_usize;
     for case in corpus() {
         for record in &case.states {
             if record.outcome.is_err() {
@@ -165,17 +158,12 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
                     joins += summary.joins;
                     bounds += summary.bounds;
                     contradictory += summary.contradictory;
-                    shortcut += summary.shortcut;
                     intervals += summary.intervals.len();
                     bounded += summary
                         .intervals
                         .iter()
                         .filter(|interval| matches!(interval, Some((Some(_), Some(_)))))
                         .count();
-                    for posed in &summary.invariants {
-                        let kind = posed.outcome.as_ref().map_or("not posed", outcome_name);
-                        *outcomes.entry(kind).or_default() += 1;
-                    }
                 }
                 Err(failure) => failures.push(format!("{}\t{}\t{}", case_name(case), record.function, failure.0)),
             }
@@ -183,7 +171,7 @@ fn the_derivation_runs_over_every_function_of_the_corpus() {
     }
     failures.sort();
     eprintln!(
-        "derivation over the corpus: {functions} functions, {joins} joins, {bounds} bounds at block entries, {contradictory} contradictory blocks, {intervals} operand intervals ({bounded} bounded on both sides), local invariants {outcomes:?}, {shortcut} judgments proved by the shortcut"
+        "derivation over the corpus: {functions} functions, {joins} joins, {bounds} bounds at block entries, {contradictory} contradictory blocks, {intervals} operand intervals ({bounded} bounded on both sides)"
     );
     assert!(
         failures.is_empty(),
@@ -292,10 +280,9 @@ fn kind_name(kind: RecordKind) -> String {
 /// [DER-1, PRF-1] the new checker proves no obligation the active checker
 /// refutes. A case the active checker refuses at a local invariant, naming
 /// it as refuted, has no function whose state is not contradictory there and
-/// whose invariant of that name the new derivation proves, or, for an
-/// invariant with a certificate, whose certificate holds on the stand-in's
-/// facts. A function the
-/// active checker rejects at a record of the fact sources' kinds, as
+/// whose invariant of that name the fact sources prove, including its
+/// certificate where it has one. A function the active checker rejects
+/// at a record of the fact sources' kinds, as
 /// refuted, has that record not proved by the new checker's one path
 /// (`sources::judged`) in a state that is not contradictory, every exit's
 /// for a postcondition. Each kind [`REFUTED_CASES`] names has such a record
@@ -314,18 +301,10 @@ fn no_obligation_the_old_checker_refutes_is_proved_by_the_new() {
             refusal.to_lowercase().contains("refuted") && (refusal.contains("INV-1") || refusal.contains("PRF-1"));
         invariants += usize::from(at_invariant);
         for record in &case.states {
-            if at_invariant && let Ok(summary) = &record.derivation {
-                for posed in &summary.invariants {
-                    let holds = if posed.certificate {
-                        summary
-                            .certified
-                            .iter()
-                            .any(|row| row.node == posed.node && row.verdict == Ok(Certified::Holds))
-                    } else {
-                        posed.outcome == Some(Outcome::Proved)
-                    };
-                    if holds && refusal.contains(&posed.name) {
-                        proved.push(format!("{}\t{}\t{}\t{refusal}", case_name(case), record.function, posed.name));
+            if at_invariant && let Some(Ok(judged)) = &record.judged {
+                for (name, index) in &judged.locals {
+                    if proved_by_the_new(&judged.sources.answers[*index]) == Some(true) && refusal.contains(name) {
+                        proved.push(format!("{}\t{}\t{name}\t{refusal}", case_name(case), record.function));
                     }
                 }
             }
@@ -435,7 +414,7 @@ fn certificate_corpus() -> &'static [CertificateCase] {
         }
         over_cases(&cases, |path| {
             let relations = Relations::start();
-            let states = States::keeping(&[]);
+            let states = States::with_sources_and_forms();
             let certificates = Certificates::start();
             let refusal = check_case(path);
             let (states, _) = states.finish();
@@ -591,11 +570,11 @@ fn verdict_words(verdict: &Result<Certified, NotPosed>) -> String {
 
 /// [PRF-1, PRF-2] every certificate of both case directories is judged
 /// beside the active checker and against its target: each local
-/// invariant's certificate is judged on the stand-in's facts twice, the
+/// invariant's certificate is judged by the fact sources' walk, twice, the
 /// second time on a state formed again, with no internal failure and the
-/// same verdict, and one whose function has no state by its formation
-/// alone; and no case whose ledger target rejects citing PRF-1 or PRF-2
-/// has every certificate it judges holding. A row per certificate gives its
+/// same verdict (the state recording's `judge_twice`), and one whose
+/// function has no state by its formation alone; and no case whose ledger target rejects citing PRF-1 or PRF-2
+/// has every certificate it judges holding. A distinct row gives its
 /// case, function, invariant, the active checker's conclusion, the target
 /// and the new verdict, and a case that writes a step and records no
 /// certificate has one row that says why. The active checker reports a local invariant with a
@@ -607,7 +586,15 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
     let mut rows = BTreeSet::new();
     let mut failures = Vec::new();
     let mut tally = BTreeMap::<String, usize>::new();
-    let (mut judged, mut skipped) = (0_usize, 0_usize);
+    let mut judged = 0_usize;
+    // Different instances can print the same row. Count exactly what
+    // the table shows, and check every verdict against its target below.
+    let mut report = |prefix: String, words: &str, decided: bool| {
+        if rows.insert(format!("{prefix}\t{words}")) {
+            *tally.entry(words.split(':').next().unwrap_or_default().to_owned()).or_default() += 1;
+            judged += usize::from(decided);
+        }
+    };
     for case in certificate_corpus() {
         let id = case_id(&case.case);
         let target = targets.get(&id);
@@ -623,28 +610,26 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
         let mut reached = BTreeSet::new();
         let mut recorded = 0_usize;
         for record in &case.states {
-            let summary = match &record.derivation {
-                Ok(summary) => summary,
-                Err(failure) if record.outcome.is_ok() => {
+            let sources = match &record.judged {
+                Some(Ok(walked)) => &walked.sources,
+                Some(Err(failure)) if record.outcome.is_ok() => {
                     failures.push(format!("{id}\t{}\tthe judgment fails: {}", record.function, failure.0));
                     continue;
                 }
-                Err(_) => continue,
+                Some(Err(_)) | None => continue,
             };
-            skipped += summary.skipped;
-            for row in &summary.certified {
+            for row in &sources.certificates {
                 reached.insert(row.node.clone());
                 let words = verdict_words(&row.verdict);
-                *tally
-                    .entry(words.split(':').next().unwrap_or_default().to_owned())
-                    .or_default() += 1;
-                if let Ok(verdict) = &row.verdict
-                    && !matches!(verdict, Certified::Unsupported(_))
-                {
-                    judged += 1;
+                let decided = row.verdict.as_ref().ok().filter(|verdict| !matches!(verdict, Certified::Unsupported(_)));
+                if let Some(verdict) = decided {
                     verdicts.push(verdict.clone());
                 }
-                rows.insert(format!("{id}\t{}\t{}\t{old}\t{target_words}\t{words}", record.function, row.name));
+                report(
+                    format!("{id}\t{}\t{}\t{old}\t{target_words}", record.function, row.name),
+                    &words,
+                    decided.is_some(),
+                );
                 recorded += 1;
             }
         }
@@ -663,14 +648,11 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
                 Ok(Some(verdict)) => format!("{} (with no state)", verdict_words(&Ok(verdict.clone()))),
                 Err(not_posed) => verdict_words(&Err(not_posed.clone())),
             };
-            *tally
-                .entry(words.split(':').next().unwrap_or_default().to_owned())
-                .or_default() += 1;
+            let decided = matches!(formed, Ok(Some(Certified::Rejected(_))));
             if let Ok(Some(verdict @ Certified::Rejected(_))) = formed {
-                judged += 1;
                 verdicts.push(verdict);
             }
-            rows.insert(format!("{id}\t-\t{}\t{old}\t{target_words}\t{words}", certificate.name));
+            report(format!("{id}\t-\t{}\t{old}\t{target_words}", certificate.name), &words, decided);
             recorded += 1;
         }
         // A source that writes a step and records no certificate has a row
@@ -684,10 +666,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
                 }
                 None => "not recorded: the active checker accepts the case and records no certificate",
             };
-            *tally
-                .entry(words.split(':').next().unwrap_or_default().to_owned())
-                .or_default() += 1;
-            rows.insert(format!("{id}\t-\t-\t{old}\t{target_words}\t{words}"));
+            report(format!("{id}\t-\t-\t{old}\t{target_words}"), words, false);
         }
         if let Some((kind, Some(rule))) = target
             && kind == "reject"
@@ -699,7 +678,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
         }
     }
     eprintln!(
-        "certificates over the corpus: {} cases, {} rows, {judged} judged, {skipped} stand-in facts skipped, {tally:?}\ncase\tfunction\tinvariant\tactive checker\ttarget\tnew checker\n{}",
+        "certificates over the corpus: {} cases, {} rows, {judged} judged, {tally:?}\ncase\tfunction\tinvariant\tactive checker\ttarget\tnew checker\n{}",
         certificate_corpus().len(),
         rows.len(),
         rows.iter().cloned().collect::<Vec<_>>().join("\n")
@@ -710,6 +689,7 @@ fn every_certificate_is_judged_beside_the_old_checker_and_its_target() {
         failures.len(),
         failures.join("\n")
     );
+    assert_eq!(tally.values().sum::<usize>(), rows.len(), "each printed verdict counts once");
     assert!(judged > 0, "the corpus judges certificates");
 }
 

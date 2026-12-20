@@ -14,6 +14,15 @@ of the invariant, the shape of what a holder selects among them
 
 namespace Kernel
 
+/-- The bindings an event writes a reference to: the reference variables it
+binds and an atomic statement's binding, which its begin binds to the
+object's state [SHARE-2]. -/
+def refWrites {Ty : Type} (e : Ev Ty) : List String :=
+  e.boundRefs ++
+    match e with
+    | .atomicBegin x _ _ => [x]
+    | _ => []
+
 section
 variable {P : Type}
 

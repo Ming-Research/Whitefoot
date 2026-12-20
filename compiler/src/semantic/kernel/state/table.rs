@@ -76,7 +76,14 @@ impl State<'_> {
         let class = class?;
         self.classes.insert(value, class);
         if let Some(ty) = self.value_type(value) {
-            self.values.note_type(class, ty)?;
+            // A range parameter's content carries its element type in the
+            // IR. The content itself names the entire run, even at a join.
+            let named = if self.graph.content_roots.get(&value).is_some_and(|root| self.runs.contains(root)) {
+                Named::Run(ty)
+            } else {
+                Named::Value(ty)
+            };
+            self.values.note_named(class, named)?;
         }
         Ok(class)
     }
@@ -207,7 +214,7 @@ impl State<'_> {
                 value: whole, step, ..
             } => {
                 let whole = self.class(*whole)?;
-                let start = self.values.ty(whole).map(Named::Value);
+                let start = self.values.named(whole);
                 match self.convert(start, &[Raw::Ir(*step)], Subscripts::Classes, None)? {
                     Some(path) => self.sub(whole, path),
                     None => Ok(self.values.intern(Node::Opaque(value))),
@@ -297,7 +304,7 @@ impl State<'_> {
     /// fixes, that constant [MSR-1, TYPE-12].
     pub(crate) fn leaf(&mut self, content: IrValueId, path: Path) -> Result<ValueId, StateFailure> {
         if let Some((Step::Measure(measure), prefix)) = path.split_last()
-            && let Some(ty) = self.place_type(content, prefix)?
+            && let Some(Named::Value(ty)) = self.place_named(content, prefix)?
             && let Some(fixed) = fixed_measure(ty, *measure)
         {
             return Ok(self.values.intern(Node::Constant(i128::from(fixed))));
@@ -335,23 +342,22 @@ impl State<'_> {
             self.looking.remove(&key);
             self.leaves.insert(key, value);
         }
-        if let Some(ty) = self.place_type(content, &path)? {
-            self.values.note_type(value, ty)?;
+        if let Some(named) = self.place_named(content, &path)? {
+            self.values.note_named(value, named)?;
         }
         Ok(value)
     }
 
-    /// The checked type of the place `path` names below a content of a
-    /// storage root: what the root names, walked down the path. A run, and a
-    /// path below a reference variable's content, have none.
-    fn place_type(&self, content: IrValueId, path: &[Step]) -> Result<Option<CheckedType>, StateFailure> {
+    /// The value or run `path` names below a storage root. A reference
+    /// variable's content names neither.
+    fn place_named(&self, content: IrValueId, path: &[Step]) -> Result<Option<Named>, StateFailure> {
         let root = self
             .graph
             .content_roots
             .get(&content)
             .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
         match self.root_named(*root)? {
-            Some(named) => Ok(self.types.walk(named, path, |key| self.values.ty(key))?.ty()),
+            Some(named) => Ok(Some(self.types.walk(named, path, |key| self.values.ty(key))?)),
             None => Ok(None),
         }
     }
@@ -1227,14 +1233,14 @@ impl State<'_> {
 
     /// The value at `path` below `value`.
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
-        let ty = match (self.values.ty(value), path.last()) {
-            (Some(ty), _) => self.types.walk(Named::Value(ty), &path, |key| self.values.ty(key))?.ty(),
-            (None, Some(Step::Measure(_))) => Some(CheckedType::Integer(IntegerType::U64)),
+        let named = match (self.values.named(value), path.last()) {
+            (Some(start), _) => Some(self.types.walk(start, &path, |key| self.values.ty(key))?),
+            (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),
             (None, _) => None,
         };
         let below = self.sub_of(value, path)?;
-        if let Some(ty) = ty {
-            self.values.note_type(below, ty)?;
+        if let Some(named) = named {
+            self.values.note_named(below, named)?;
         }
         Ok(below)
     }
