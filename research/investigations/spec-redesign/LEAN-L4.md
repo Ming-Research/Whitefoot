@@ -6875,7 +6875,7 @@ discharges the hypotheses.
 | 4, creation (item 1145) | `OwnProofs/` | `CreateKeepsSuspended` | Item 1146, D's `RowEventsAgree` and L1's `ReachableWellFormed` when reusing `Creation.installed_at` |
 | 4, segment boundaries (item 1083) | `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Stability under edits to elements and their parts, the excluded table and the fixed-boundary control | A law for L3 to discharge in `LawfulCells` |
 | 4, one call (item 1148) | `OwnStatements.lean`, `OwnProofs/CallCover.lean`, `proof/Fixtures/OwnershipTesting.lean` | `CallAliasing` restated from the call over its duration (`ReachesAbove`); each `writes` entry of the callee selects at entry what the call's substituted path selects in the store its calling row left (`entry_places_selected`), and a step's outside writes are covered where its entries select under those places (`writes_under_call`) | None |
-| 4, call aliasing (item 1147) | `OwnProofs/Aliasing.lean` | `CallAliasing`: along `ReachesAbove`, a self transfer only narrows the places the callee's entries select | Item 1148's lemmas, D's `RowEventsAgree` and `FramesAgree`, with `writesUnderRow` and B's proved lemmas |
+| 4, call aliasing (item 1147) | `OwnProofs/Aliasing.lean` | `callAliasing` follows the callee along `ReachesAbove`, covering each external write by the original call's selections through nested calls and self transfers | None |
 
 Part 2. After the correction in "Block F's cover", `stepWriteCover` in
 `OwnProofs/Cover.lean` gives both proofs the same entry and place. It takes
@@ -7279,15 +7279,22 @@ argument as the selection of its path by `resolveFormation`,
 `entryArgsMatch` copies it to the entry binding, `writesFromRows` gives
 the substituted path, and a row path's steps read no store.
 `writes_under_call` gives a step's outside writes covered wherever its
-`writes` entries select under those places. What remains is an induction
-along `ReachesAbove` that the frame one above the caller's keeps that:
-entry bindings change only at a self transfer, from temporaries the row
-prepared, so show that preparing them can only narrow the possible
-writes, using the substituted row and `tailArgsFromParams`. The premises
-at each machine of the duration follow from those at the last one and at
-the call: `prefix_of_reaches` and `race_of_prefix` carry race freedom
-back, and each step must keep `Machine.record`, for which no lemma was
-found.
+`writes` entries select under those places. `callAliasing` in `OwnProofs/Aliasing.lean` carries
+that cover along `ReachesAbove` for the frame with the caller's depth
+below it. The origin's activation count excludes a second occurrence on
+another strand and a new push above it. A return cannot pop the tracked
+frame while the depth condition holds.
+
+The same cover applies to the reference argument temporary for each
+entry's parameter position. A preparation resolves the argument with the
+entry's steps appended. `tailArgsFromParams` supplies the parameter root
+and `rowsCover` supplies the covering entry of the old row, possibly a
+different entry. An exact capture keeps a prefix of the selected elements.
+For a cover, appending steps keeps its anchor. The argument uses actual
+selections throughout, so an empty range contributes no places and a
+captured length is never projected from an element. The transfer copies
+the saved selections into the new entry bindings. The proof needs only
+the run premises in `CallAliasing`.
 
 #### A reference argument held across a second call (#1082)
 
