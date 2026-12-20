@@ -454,6 +454,9 @@ import Whitefoot.TypeProof.ArgumentTraces
 import Whitefoot.TypeProof.ArgumentStream
 import Whitefoot.TypeProof.ArgumentChildren
 import Whitefoot.TypeProof.ArgumentItems
+import Whitefoot.TypeProof.ArgumentConstForms
+import Whitefoot.TypeProof.ArgumentRawForms
+import Whitefoot.TypeProof.ArgumentSignatureForms
 import Whitefoot.TypeProof.ArgumentPositions
 import Whitefoot.TypeProof.ArgumentRoots
 import Whitefoot.TypeProof.ArgumentReaders

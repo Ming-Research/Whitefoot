@@ -17,24 +17,26 @@ variable {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path}
 def tokens (rows : List (Point × TyW × Site)) :=
   rows.flatMap fun (x, w, y) => rawIn x y w
 
+theorem rawIn_source {x : Point} {y : Site} {w : TyW} {n : Nat}
+    (hit : (rawIn x y w)[n]? = some (pt, s, q, k, a, rest)) :
+    x = pt ∧ y = s := by
+  have mem := List.mem_of_getElem? hit
+  clear hit
+  induction w with
+  | nil => contradiction
+  | cons t w ih =>
+    cases t <;> simp only [rawIn, List.mem_cons] at mem
+    all_goals try exact ih mem
+    rcases mem with eq | more
+    · cases eq
+      exact ⟨rfl, rfl⟩
+    · exact ih more
+
 private theorem row_at {rows : List (Point × TyW × Site)}
     (atRow : (tokens rows)[j]? = some (pt, s, q, k, a, rest)) :
     ∃ before after w, ∃ i : Nat, rows = before ++ (pt, w, s) :: after ∧
       j = (tokens before).length + i ∧
       (rawIn pt s w)[i]? = some (pt, s, q, k, a, rest) := by
-  have source {x : Point} {y : Site} {w : TyW} {n : Nat} (hit : (rawIn x y w)[n]? = some (pt, s, q, k, a, rest)) :
-      x = pt ∧ y = s := by
-    have mem := List.mem_of_getElem? hit
-    clear hit
-    induction w with
-    | nil => contradiction
-    | cons t w ih =>
-      cases t <;> simp only [rawIn, List.mem_cons] at mem
-      all_goals try exact ih mem
-      rcases mem with eq | more
-      · cases eq
-        exact ⟨rfl, rfl⟩
-      · exact ih more
   induction rows generalizing j with
   | nil => simp [tokens] at atRow
   | cons row rows ih =>
@@ -42,7 +44,7 @@ private theorem row_at {rows : List (Point × TyW × Site)}
     change (rawIn x y w ++ tokens rows)[j]? = _ at atRow
     by_cases lt : j < (rawIn x y w).length
     · rw [List.getElem?_append_left lt] at atRow
-      obtain ⟨rfl, rfl⟩ := source atRow
+      obtain ⟨rfl, rfl⟩ := rawIn_source atRow
       exact ⟨[], rows, w, j, rfl, (Nat.zero_add _).symm, atRow⟩
     · rw [List.getElem?_append_right (Nat.le_of_not_lt lt)] at atRow
       obtain ⟨before, after, root, i, rfl, eq, get⟩ := ih atRow
@@ -51,7 +53,7 @@ private theorem row_at {rows : List (Point × TyW × Site)}
       rw [List.length_append]
       omega
 
-private theorem in_row {w : TyW}
+theorem in_row {w : TyW}
     (atFn : (rawIn pt s w)[j]? = some (pt, s, q, k, a, rest)) :
     ∃ pre : TyW, w = pre ++ .fnArg q k a :: rest ∧ j = (rawIn pt s pre).length := by
   induction w generalizing j with
@@ -72,12 +74,8 @@ private theorem in_row {w : TyW}
         obtain ⟨pre, eq, len⟩ := ih (j := j) atFn
         exact ⟨_ :: pre, congrArg (List.cons _) eq, len⟩
 
-/-- Inverting by index keeps the source record, point, parent and exact
-unconsumed suffix even when several rows contain the same function. -/
-theorem raw_at {d : DeclView} (get : (rawTokens d)[j]? = some (pt, s, q, k, a, rest)) :
-    ∃ before after parent, ∃ pre : TyW,
-      rawItems d = before ++ (pt, pre ++ .fnArg q k a :: rest, parent) :: after ∧
-      j = (tokens before).length + (rawIn pt parent pre).length ∧
+theorem raw_original {d : DeclView} (get : (rawTokens d)[j]? = some (pt, s, q, k, a, rest)) :
+    ∃ parent, (tokens (rawItems d))[j]? = some (pt, parent, q, k, a, rest) ∧
       s = (d.rawArgSites.lookup j).getD parent := by
   have lt := (List.getElem?_eq_some_iff.mp get).1
   have bound : j < (tokens (rawItems d)).length := by
@@ -92,9 +90,19 @@ theorem raw_at {d : DeclView} (get : (rawTokens d)[j]? = some (pt, s, q, k, a, r
   rw [rawTokens, List.getElem?_map, getIndex, Option.map_some] at get
   try dsimp only at get
   cases get
+  exact ⟨parent, original, rfl⟩
+
+/-- Inverting by index keeps the source record, point, parent and exact
+unconsumed suffix even when several rows contain the same function. -/
+theorem raw_at {d : DeclView} (get : (rawTokens d)[j]? = some (pt, s, q, k, a, rest)) :
+    ∃ before after parent, ∃ pre : TyW,
+      rawItems d = before ++ (pt, pre ++ .fnArg q k a :: rest, parent) :: after ∧
+      j = (tokens before).length + (rawIn pt parent pre).length ∧
+      s = (d.rawArgSites.lookup j).getD parent := by
+  obtain ⟨parent, original, site⟩ := raw_original get
   obtain ⟨before, after, w, i, rows, offset, row⟩ := row_at original
   obtain ⟨pre, rfl, rfl⟩ := in_row row
-  exact ⟨before, after, parent, pre, rows, offset, rfl⟩
+  exact ⟨before, after, parent, pre, rows, offset, site⟩
 
 /-- The recursive proof for one argument list keeps a path from an
 output of that list to a callback with the given trailing arguments. -/
