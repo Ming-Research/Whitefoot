@@ -241,12 +241,13 @@ private def sharedReadState (layers m : Nat) : Option (CountState × String × S
   let tree ← branchCount 2 m
   let c := secondCaseSymOf (readSource tree)
   let site : SourcePt := { fn := "relay", pos := [5] }
-  let st ← (statesOf c secondCaseDerives).lookup site
+  let st ← (statesOf c secondCaseDerives).lookup (SPt.of site)
   let first ← c.joinOf site
   let [arm] := c.arrive { fn := "relay", pos := [4, 0, 0] } site | none
-  let (_, rebind) ← arm.join.find? (·.1 == first)
+  let (j, rebind) ← arm.join
+  guard (j == first)
   let root ← st.names.lookup "p"
-  let st := (List.range layers).foldl (fun st i =>
+  let st := (List.range layers).foldl (fun (st : CountState) i =>
     let j := s!"copy join {i}"
     let saved := j ++ " reference"
     let base := st.readInto saved root []
