@@ -505,6 +505,89 @@ def valueNested (f : String) : Program :=
 #guard accepted (valueNested "t16")
 #guard rejectsBy (valueNested "t8") "TYPE-5"
 
+/-! ## Where a body's binder starts
+
+A local binding is visible after the complete statement that declares it,
+and a value initializer's statement includes its block; an arm's field
+binder is visible in its arm's body after the complete binder list
+[TYPE-6 lines 1009-1010]. A nested declaration shadows only a competing
+declaration live where it is declared [TYPE-6 line 1023]. -/
+
+/-- The lookup of the value name `n` in `main` at statement `j`. -/
+def valueLookup (p : Program) (n : String) (j : Nat) : Option (Except Miss Found) :=
+  p.unitModules.head?.bind fun m => ((p.view constructedFile).decls.find? (·.name == "main")).map fun d =>
+    Kernel.lookup (Kernel.NameScope.of fixtureParams l3Fixture p m constructedFile d)
+      { path := here n, domain := .lexical, admits := [.value], role := "value", point := some j,
+        site := cat 0 0 }
+
+/-- `main`: `let x = value { inner }`, then `after`. -/
+def ownInitializer (inner after : List StmtW) : Program :=
+  constructed [mainWith ([stmt (.letValue "x" 0) (cat 800 810)] ++ inner ++ after)]
+
+/-- `give 1_u8;` in the initializer's block. -/
+def giveOne : StmtW := stmt (.give (.atom (lit "1" "u8" (cat 812 817)))) (cat 811 818) [0]
+
+-- A delivery in the binder's own block does not find the binder.
+#guard match valueLookup (ownInitializer [stmt (.give (.atom (rd "x" (cat 812 813)))) (cat 811 814) [0]] [])
+    "x" 1 with
+  | some (.error _) => true
+  | _ => false
+
+/-- `let x = value { give 1_u8; }` and then `let y = x;`. -/
+def readAfter : Program :=
+  ownInitializer [giveOne] [stmt (.letE "y" (.atom (rd "x" (cat 825 826)))) (cat 820 827)]
+
+-- After the block a statement finds the binder.
+#guard match valueLookup readAfter "x" 2 with
+  | some (.ok (.local l)) => l.point == some 0
+  | _ => false
+#guard accepted readAfter
+
+-- A binding of the binder's spelling in its own block shadows nothing.
+#guard accepted (ownInitializer
+  [stmt (.letE "x" (.atom (lit "1" "u8" (cat 812 817)))) (cat 811 818) [0],
+   stmt (.give (.atom (rd "x" (cat 821 822)))) (cat 820 823) [0]] [])
+
+-- After the block a nested binding of its spelling shadows it.
+#guard rejectsBy (ownInitializer [giveOne]
+  [ifTrue 820 1 2, stmt (.letE "x" (.atom (lit "2" "u8" (cat 832 837)))) (cat 831 838) [1]]) "TYPE-6"
+
+/-- `main` binds `e = E::B(b: 1_u16)`, then `let x = value { match e {
+A(a: v) => { give 1_u16; } B(b: v) => { give v; } } }`, the binder `v`
+spelled `bv`. -/
+def armInitializer (bv : String) : Program :=
+  nestedBinders
+    [stmt (.letE "e" (.call (callW (here "E") (cat 800 815) [("b", lit "1" "u16" (cat 805 810))]
+        (member := some "B")))) (cat 800 816),
+     stmt (.letValue "x" 0) (cat 817 820),
+     stmt (.matchS (.atom (rd "e" (cat 826 827))) [
+       { head := .variant "A" [("a", bv)] false, inner := 0, site := cat 828 835 },
+       { head := .variant "B" [("b", bv)] false, inner := 1, site := cat 836 843 }]) (cat 826 844) [0],
+     stmt (.give (.atom (lit "1" "u16" (cat 846 851)))) (cat 845 852) [0, 0],
+     stmt (.give (.atom (rd bv (cat 854 855)))) (cat 853 856) [0, 1]]
+
+-- An arm's field binder of the binder's spelling in its own block is fresh.
+#guard accepted (armInitializer "v")
+#guard accepted (armInitializer "x")
+
+/-- A record whose statement in an arm's block precedes the `match`: `main`
+binds `e`, then reads `v` in block `[0]`, then matches `e` with arms whose
+blocks are `[0]` and `[1]`, each binding `v`. -/
+def armBeforeMatch : Program :=
+  nestedBinders
+    [stmt (.letE "e" (.call (callW (here "E") (cat 800 815) [("b", lit "1" "u16" (cat 805 810))]
+        (member := some "B")))) (cat 800 816),
+     stmt (.letE "w" (.atom (rd "v" (cat 821 822)))) (cat 817 823) [0],
+     stmt (.matchS (.atom (rd "e" (cat 826 827))) [
+       { head := .variant "A" [("a", "v")] false, inner := 0, site := cat 828 835 },
+       { head := .variant "B" [("b", "v")] false, inner := 1, site := cat 836 843 }]) (cat 826 844)]
+
+-- A statement before the `match` does not find its arm's binder, which is
+-- visible only after the complete binder list.
+#guard match valueLookup armBeforeMatch "v" 1 with
+  | some (.error _) => true
+  | _ => false
+
 /-! ## MOD-17: a call's result released unbound
 
 An expression statement releases its call's results [the `expr_stmt` row,
