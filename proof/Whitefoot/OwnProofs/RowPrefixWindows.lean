@@ -219,7 +219,7 @@ end
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem access_at_static (d : RowRun C P Ty) {i : Nat} {sa : SAccess Ty}
+theorem access_at_static (d : RowRun C P Ty) {i : Nat} {sa : SAccess Ty}
     (static : (nodeAccesses d.context d.input d.node.evs)[i]? = some sa) :
     ∃ x : RowAccess d, (RowEvent.accesses x.prior).length = i ∧
       (RowEvent.accesses d.events)[i]? = some x.access ∧ x.positionFacts sa := by
@@ -261,7 +261,7 @@ private theorem read_keeps {r : StrandReach} {row next : Row P} {before after : 
   | claim h => rw [h] at kind; cases kind
 
 /-- Each cut in the read block has the incoming store and reference lookup. -/
-private theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
+theorem read_prefix (d : RowRun C P Ty) {row : Row P} {s : Store}
     {origin : List RowEvent} (start : RowPrefix d.st.reach
       (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s origin)
     (n : Nat) (reads : ∀ i < n, ∃ sa,

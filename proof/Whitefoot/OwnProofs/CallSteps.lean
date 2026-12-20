@@ -7,6 +7,7 @@ import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.RowCreate
+import Whitefoot.OwnProofs.CallAccess
 import Whitefoot.OwnProofs.CallFill
 import Whitefoot.OwnProofs.CallReplay
 import Whitefoot.OwnProofs.RowPrefixBindings
@@ -27,6 +28,8 @@ the settled pass of block E.
 -/
 
 namespace Kernel
+
+open CallAccess (callActuals earlierAccesses argumentStart)
 
 variable {C P Ty : Type}
 
@@ -2248,6 +2251,22 @@ private theorem actuals_clean {acc : AState Ty × List OwnRejection}
         simp only [he] at hx
         exact (List.append_eq_nil_iff.mp hx).1
 
+private theorem move_accepted {acc : AState Ty × List OwnRejection} {p : RPlace Ty}
+    (h : (written.foldl (checkActual c) acc).2 = [])
+    (member : Arg.own (.use p .move) ∈ written) : consumeRejection c p = none := by
+  induction written generalizing acc with
+  | nil => cases member
+  | cons a rest ih =>
+    rcases List.mem_cons.mp member with rfl | later
+    · obtain ⟨s, rs⟩ := acc
+      have clean := actuals_clean (c := c) (written := rest)
+        (acc := checkActual c (s, rs) (.own (.use p .move))) h
+      cases reject : consumeRejection c p with
+      | none => rfl
+      | some bad =>
+        cases access : accessRejection c s p <;> simp [checkActual, useLeaf, access, reject] at clean
+    · exact ih (acc := checkActual c acc a) h later
+
 private theorem actual_formed {acc : AState Ty × List OwnRejection}
     {i : Nat} {p : RPlace Ty} (h : (written.foldl (checkActual c) acc).2 = [])
     (hi : written[i]? = some (.ref p)) :
@@ -2972,28 +2991,11 @@ private theorem checked_update (matched : Owned → Bool)
 
 /-! ## Local storage retained across a call -/
 
-/-- These arguments are evaluated by `callStep`. An update also
-passes its old value. Its marked take does not kill its owner. -/
-private def callActuals : Ev Ty → List (Arg Ty)
-  | .call _ xs .. | .update _ _ xs _ => xs
-  | _ => []
-
 /-- The first parameter accounted for by the written arguments in
 `Ev.calledRow`. An update supplies parameter zero from its target. -/
 private def callOffset : Ev Ty → Nat
   | .update .. => 1
   | _ => 0
-
-/-- A snapshot index counts the actual reads and moves of the preceding
-arguments, including the reads needed to resolve a reference. -/
-private def earlierAccesses (c : Ctx Ty) (s : AState Ty) (xs : List (Arg Ty)) (i : Nat) :=
-  (xs.take i).flatMap fun
-    | .own l => leafAccesses c s l
-    | .ref q => resolveAccesses c s q
-
-private def argumentStart (c : Ctx Ty) (s : CaptureState Ty) : Ev Ty → Nat
-  | .update p .. => s.accesses + (resolveAccesses c s.input p).length + 1
-  | _ => s.accesses
 
 private theorem argumentSources_at {before : Nat → Option Store} {rt : Store → Root → Option Ty}
     {s : CaptureState Ty} {n i : Nat} {ts : List Ty} {xs : List (Arg Ty)} {p : RPlace Ty} {t : Ty}
@@ -3176,6 +3178,20 @@ private theorem moveIsWhole {q : RPlace Ty} {name : String}
         | cons step rest => simp [siblingReleases, ho, hd] at empty
     · cases root
   | _ => cases ho
+
+/-- The move is an evaluated operand, so its written place also has
+a physical type. This rules out the state-root exception allowed by
+the consumption check for paths that cannot be written directly. -/
+private theorem CheckedCall.movedBinding (h : CheckedCall c val st store act sa b args written off)
+    (empty : ∀ p, Arg.own (.use p .move) ∈ written → siblingReleases c p = [])
+    {p : RPlace Ty} (member : Arg.own (.use p .move) ∈ written)
+    {t : Ty} (type : c.body.placeTy c.tc p = some t) :
+    ∃ name, ownRoot c p = some name ∧ p = wholeOf name := by
+  have ok := move_accepted h.accepted member
+  cases root : ownRoot c p with
+  | some name => exact ⟨name, root, moveIsWhole root (empty p member)⟩
+  | none =>
+    cases base : p.root <;> simp [consumeRejection, root, base, Body.placeTy] at ok type
 
 private theorem wholeOverlaps {l : Loc Ty} {name : String}
     (hr : l.root = .binding name) :
@@ -6457,6 +6473,106 @@ private theorem RowContext.finalBoundary (d : RowContext C P Ty) :
   intro row u prior a added next t path move rest _
   exact ⟨next, .step path move, rest⟩
 
+section
+
+variable {d : RowContext C P Ty} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
+  {before now : Store} {prior : List RowEvent} {cb : Body Ty}
+
+/-- An ordinary consumption after target evaluation can be identified
+with the source move. Preserve its name for the argument comparison. -/
+private theorem CheckedCall.writtenMove
+    (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (x : RowAccess d.toRowRun)
+    (lo : argumentStart d.context (d.captures d.node.evs.dropLast) e ≤
+      (RowEvent.accesses x.prior).length) :
+    x.before = x.after ∨ ∃ name,
+      Arg.own (.use (wholeOf name) .move) ∈ callActuals e ∧
+      ownRoot d.context (wholeOf name) = some name ∧
+      x.access.place = Place.binding d.f.act name ∧
+      x.before.put x.access.place none = some x.after := by
+  have start := (CallAccess.bounds (r := d.toRowRun) (split_last last) callee 0).1
+  rcases CallAccess.classify (r := d.toRowRun) (split_last last) callee x (start.trans lo) with
+    read | ⟨index, _⟩ | ⟨p, member, _, take⟩
+  · exact .inl read
+  · omega
+  have formed := Creation.formed_at d.reached.1.2.1 d.body (Realized.ins_of_stateAt d.body d.state) d.atNode
+  have apart := d.reached.comparedArguments d.body d.atNode d.state
+  have empty := (lastCallChecks formed apart last callee).2
+  obtain ⟨t, ty, _⟩ := take.typed
+  obtain ⟨name, own, rfl⟩ := h.movedBinding empty member ty
+  exact .inr ⟨name, member, own, take.binding, take.put⟩
+
+/-- At a reference argument the earlier part of the event can contain
+a marked take. From its snapshot onwards every move is whole. -/
+private theorem CheckedCall.evaluation
+    (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
+    (seq : d.R.prog.sequential = true)
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (cut : d.boundary d.node.evs.dropLast before prior)
+    (i : Nat) (snapshot : d.snapshot (argumentStart d.context (d.captures d.node.evs.dropLast) e +
+      (earlierAccesses d.context (d.captures d.node.evs.dropLast).input (callActuals e) i).length) = some now) :
+    let a := d.captures d.node.evs.dropLast
+    let n := argumentStart d.context a e + (earlierAccesses d.context a.input (callActuals e) i).length
+    CallReplay.Evaluation d (d.R.rootTy d.st.frames now) a.accesses n
+      (RowEvent.accesses d.events).length before now d.store := by
+  obtain ⟨start, limit⟩ := CallAccess.bounds (r := d.toRowRun) (split_last last) callee i
+  have init := (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
+  obtain ⟨_, _, _, path, _⟩ := d.finalBoundary
+  refine ⟨⟨init, snapshot, start.trans (Nat.le_add_right _ _), limit⟩,
+    ⟨snapshot, path.storeBefore, limit, Nat.le_refl _⟩, ?_, ?_⟩
+  · intro x lo _
+    rcases CallAccess.classify (r := d.toRowRun) (split_last last) callee x lo with
+      read | ⟨_, _, _, _, _, _, _, _, _, take⟩ | ⟨_, _, _, take⟩
+    · exact .inl read
+    · exact .inr ⟨take.put, take.source seq now⟩
+    · exact .inr ⟨take.put, take.source seq now⟩
+  · intro x lo _
+    rcases h.writtenMove (d := d) last callee x ((Nat.le_add_right _ _).trans lo) with
+      read | ⟨name, _, _, binding, put⟩
+    · exact .inl read
+    · exact .inr ⟨by rw [binding]; rfl, put⟩
+
+/-- A single comparison store for all arguments, even if a later move
+or the callee's write invalidates the holder used by this argument.
+Its formation checks are taken at its own snapshot. -/
+private theorem CheckedCall.argumentBefore
+    (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
+    (seq : d.R.prog.sequential = true)
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (body : d.R.prog[fa]? = some cb) (cut : d.boundary d.node.evs.dropLast before prior)
+    {i : Nat} {name : String} {p : RPlace Ty} {t : Ty} {v : Held}
+    (actual : (callActuals e)[i]? = some (.ref p))
+    (param : cb.params[i + callOffset e]? = some (name, t, BindMode.ref))
+    (typed : TypedArgument d.context t p)
+    (arg : SelectedArgument d.context (d.R.val d.m d.f) d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) p v) :
+    resolveFormation d.context (d.R.val d.m d.f) before d.f.act [] p = v.sel? ∧
+      ArgumentWalk d.context (d.R.val d.m d.f) before d.f.act p v := by
+  obtain ⟨now, z, snapshot, source, _⟩ := d.toRowRun.referenceSource last callee body actual param
+  have origin := h.origin actual typed arg
+  have eval := h.evaluation (d := d) seq last callee cut i snapshot
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+  exact (origin.replay (d := d) cut eval law source arg).2
+
+private theorem CheckedCall.rowBefore
+    (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
+    (seq : d.R.prog.sequential = true)
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (body : d.R.prog[fa]? = some cb) (cut : d.boundary d.node.evs.dropLast before prior)
+    (entry : RowEntry) (i : Nat) (p : RPlace Ty) (v : Held)
+    (row : RowActual d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
+      (stateBeforeLast d.context d.input d.node.evs) cb (callActuals e) (callOffset e) entry i p v) :
+    resolveFormation d.context (d.R.val d.m d.f) before d.f.act [] p = v.sel? := by
+  obtain ⟨_, param, typed⟩ := row.param
+  exact (h.argumentBefore (d := d) seq last callee body cut row.actual param typed row.selection).1
+
+end
+
 /-- A boundary either precedes the next access or already has the store
 left by the row. In both cases compare against the same entry answers. -/
 private theorem RowContext.comparisonAt (d : RowContext C P Ty) {pre : List (Ev Ty)}
@@ -6920,10 +7036,9 @@ private theorem UpdatePush.oldValue (u : UpdatePush R) :
       argumentLayoutTyped u.ctx.tc u.ctx.body u.target = true ∧ u.body.result = some t ∧
       (u.body.params[0]?).map (·.2.1) = some t ∧ u.args[0]? = some (name, Held.owned old) ∧
       fitsTy u.ctx.tc t old = true ∧
-      (targetConsumed u.ctx u.target = true → updateArgMatches u.events old = true) ∧
-      (targetConsumed u.ctx u.target = false → u.store.get? u.dest = some (.owned old)) := by
+      updateMatches u.ctx (R.val u.before u.caller) u.store u.caller.act u.input
+        (stateBeforeLast u.ctx u.input u.node.evs) u.node.evs u.events u.target [u.dest] old = true := by
   have matched := u.checkedArgs.2
-  have selected := u.selected
   simp only [callArgsMatch, u.last, paramTys, u.declared, Option.map_some, Option.getD_some,
     List.length_map, Bool.and_eq_true] at matched
   obtain ⟨t, name, old, param, arg, fit, same⟩ :=
@@ -6948,50 +7063,7 @@ private theorem UpdatePush.oldValue (u : UpdatePush R) :
       simp only [evTyped, u.declared, hp, param, Bool.and_eq_true] at h
       obtain rfl := Option.some.inj (beq_iff_eq.mp h.1.2)
       exact ⟨rfl, h.1.1.1, beq_iff_eq.mp h.1.1.2⟩
-  refine ⟨t, name, old, types.1, types.2.1, types.2.2, param, arg, fit, ?_⟩
-  simp only [updateMatches, selected] at same
-  have checked := (Bool.and_eq_true_iff.mp same).2
-  constructor
-  · intro take
-    simpa only [take, ↓reduceIte] using checked
-  · intro copy
-    simp only [copy, Bool.false_eq_true, ↓reduceIte] at checked
-    split at checked
-    · simp only [Bool.and_eq_true, decide_eq_true_eq] at checked
-      rw [checked.2]
-      assumption
-    · contradiction
-
-/-- A marked access supplies parameter zero even if a preceding event
-changed the target in the very same node. -/
-private theorem marked_value {rows : List RowEvent} {a : Access} {v : Option Held} {old : Owned}
-    (matchArg : updateArgMatches rows old = true)
-    (seen : RowEvent.access a v ∈ rows) (marked : a.updateTarget = true) :
-    v = some (.owned old) := by
-  let taken := rows.filterMap fun
-    | .access a w => if a.updateTarget then some w else none
-    | .refBind .. => none
-  have mem : v ∈ taken := List.mem_filterMap.mpr ⟨_, seen, by simp [marked]⟩
-  suffices aux : ∀ xs : List (Option Held), v ∈ xs →
-      (match xs with
-       | [some (.owned x)] => decide (old = x)
-       | _ => false) = true → v = some (.owned old) from aux taken mem matchArg
-  intro xs hv ok
-  cases xs with
-  | nil => cases hv
-  | cons h rest =>
-    cases h with
-    | none => cases rest <;> cases ok
-    | some x =>
-      cases x with
-      | owned v' =>
-        cases rest with
-        | nil =>
-          have eq : old = v' := of_decide_eq_true ok
-          rw [eq]
-          exact List.mem_singleton.mp hv
-        | cons => cases ok
-      | _ => cases rest <;> cases ok
+  exact ⟨t, name, old, types.1, types.2.1, types.2.2, param, arg, fit, same⟩
 
 /-- The target and each reference argument are compared at the same
 boundary, with the same interpretation of covers. Taking a value compares

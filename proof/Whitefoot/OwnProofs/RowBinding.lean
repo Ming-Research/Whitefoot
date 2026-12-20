@@ -218,7 +218,7 @@ private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev T
       of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1⟩
   | _ => simp [Ev.boundRefs] at member
 
-private theorem read_store {P : Type} {reach : StrandReach} {row next : Row P}
+theorem read_store {P : Type} {reach : StrandReach} {row next : Row P}
     {s u : Store} {a : Access} {added : List RowEvent} (step : RowAdvance reach row s a added next u)
     (kind : a.kind = .read) : u = s := by
   cases step <;> try rfl
