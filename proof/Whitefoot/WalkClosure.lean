@@ -230,7 +230,7 @@ private theorem terminateStep_forget {env : Env} {m : Machine P} (h : terminateS
   · rename_i k v ht
     rw [ht] at h
     have hk : ¬ k ≤ m.hostDone := fun hk => by simp [hk] at h
-    exact if_neg hk
+    exact ite_eq_right hk
   · rfl
 
 /-- A strand's step under `env` from a machine whose projection passes the
@@ -306,7 +306,7 @@ private theorem checked_final (h0 : e₀.inputs.termination = none)
       rw [hmay]
       split
       · rename_i hm
-        rw [if_pos hm] at ht
+        rw [ite_eq_left hm] at ht
         exact terminateStep_forget ht
       · rfl
 

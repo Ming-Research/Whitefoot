@@ -498,6 +498,24 @@ private theorem installedAt (wait : MemberWaiting c env m y k st b ids n) :
     rw [store] at kept
     exact kept
 
+/-- The waiting starter is the launching record in another mode: it keeps
+whether it is a member and where its result goes. -/
+theorem waitingRecord (wait : MemberWaiting c env m y k st b ids n) :
+    st.member = b.starter.member ∧ st.resultTo = b.starter.resultTo := by
+  obtain ⟨base, _, _, _, _, data⟩ := launchStep wait.launch
+  obtain ⟨_, paused⟩ := wait.paused
+  let pair := startMembers base b.starter.id b.frame.origin
+    (b.before.counts b.frame.origin).sites b.cells b.starter.reach 0 b.entries
+  let t := { b.starter with steps := b.starter.steps + 1, mode := .joining pair.2 b.cells b.next }
+  have updated : (pair.1.setStrand t).strand? t.id = some st := by
+    have fromStart : b.start.strand? b.starter.id = some st := paused.id.symm ▸ wait.same
+    unfold Machine.strand? at fromStart
+    rw [data.2.2] at fromStart
+    exact fromStart
+  have eq := replaced updated
+  rw [eq]
+  exact ⟨rfl, rfl⟩
+
 /-- A key new at the launch of the site a waiting starter waits at is a
 direct child of that launch. -/
 theorem startsAt (wait : MemberWaiting c env m y k st b ids n)

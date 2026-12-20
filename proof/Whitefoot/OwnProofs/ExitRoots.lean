@@ -263,7 +263,7 @@ private theorem from_capture (d : RowRun C P Ty) {g : Holder Ty} (hg : g ∈ d.o
   have targets := good.2 g mem valid b (by simpa only [bs, nodeCaptures, List.reverse_reverse,
     RowRun.captures] using last)
   obtain ⟨held, ts, get, ht, sel⟩ := points
-  obtain ⟨now, l, hl, holds⟩ := last_held (stepLeaves_parts d.stepChecks.2).2.1 last get ht
+  obtain ⟨now, l, hl, holds⟩ := last_held (stepLeaves_parts d.stepChecks.2).boundRefsHeld last get ht
   rw [targets] at hl
   exact ⟨l, hl, binding_source (StackOrder.passedOutsideAt d.reached d.f.act)
     (good.1.holders.paths g mem l hl).known holds sel⟩

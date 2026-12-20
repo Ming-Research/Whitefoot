@@ -49,6 +49,12 @@ inductive Mode (P : Type) where
   it was read, then the point at which it takes effect. -/
   | atomic (target : ObjId) (header : Atomic) (seen : List (Held × Nat)) (next : P)
 
+/-- Whether a strand's mode is an atomic statement on `o` that has begun and
+not yet taken effect. -/
+def Mode.begun {P : Type} (o : ObjId) : Mode P → Bool
+  | .atomic t _ _ _ => t == o
+  | _ => false
+
 /-- A step a strand owes before its next row: a release [EXEC-6], with the
 order in which it ends the handles the released value holds, the derived
 walk of the place's type [STOR-3]; or the end of life of an object whose last
