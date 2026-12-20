@@ -227,6 +227,11 @@ theorem earlier_cotrans (src : Source) :
   simp only [earlier, decide_eq_true_eq] at h ⊢
   omega
 
+theorem not_earlier {src : Source} {a b : Candidate} (h : earlier src a b = false) :
+    ¬(src.ordinal a.file < src.ordinal b.file ∨
+      (src.ordinal a.file = src.ordinal b.file ∧ a.field.site.start < b.field.site.start)) :=
+  of_decide_eq_false h
+
 theorem minimum_law (src : Source) (steps : List LayoutStep) (c : Candidate) :
     first src steps = some c ↔ FirstAt src steps c := by
   constructor
@@ -437,7 +442,7 @@ theorem candidates_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.
     obtain ⟨⟨n, file, d⟩, hd, h⟩ := hrec
     dsimp only at h
     by_cases e : (DeclId.program m' n' == DeclId.program n d.name) = true
-    · rw [if_pos e, Option.map_eq_some_iff] at h
+    · rw [ite_eq_left e, Option.map_eq_some_iff] at h
       obtain ⟨fv, hfv, rfl⟩ := h
       simp only [beq_iff_eq, DeclId.program.injEq] at e
       obtain ⟨e1, e2⟩ := e
@@ -445,7 +450,7 @@ theorem candidates_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.
       obtain ⟨s'', hs'', ts'', cs'', ho''⟩ := mem_identities.mp (List.contains_iff_mem.mp hcont)
       exact ⟨d, hd, ⟨s, hs, ts, cs, ho, hfv⟩,
         ⟨s'', hs'', x, ts'', cs'', ho'', (resolution_law _ fv x).mp hx⟩⟩
-    · rw [if_neg e] at h
+    · rw [ite_eq_right e] at h
       cases h
 
 /-! ## Issued reports -/
@@ -779,8 +784,10 @@ theorem selected_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.Pr
   refine ⟨_, best.owner, hrep, ⟨best.file, best.field, bestField, ?_, rfl, rfl⟩, ?_⟩
   · intro n other g hg
     obtain ⟨g', hg', -, e2, e3⟩ := (candidates_law pr l3 p result.cycle n other g).mp hg
-    have h := least g' hg'
-    simp only [earlier, source, decide_eq_false_iff_not] at h
+    have h := not_earlier (least g' hg')
+    change ¬(p.unitOrdinal g'.file < p.unitOrdinal best.file ∨
+      (p.unitOrdinal g'.file = p.unitOrdinal best.file ∧
+        g'.field.site.start < best.field.site.start)) at h
     rw [← e2, ← e3, ← hord]
     omega
   · exact RootCycles.cycle_staged
