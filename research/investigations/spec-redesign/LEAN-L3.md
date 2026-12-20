@@ -3996,8 +3996,8 @@ The statements in [ConstApplications.lean](../../../proof/Whitefoot/TypeProof/Co
 share the quantifiers of #1342's
 `ConstApplicationFacts`. Fix `ModulesPass pr l3 sel p u`, a selected
 module and a declaration of that module, and use their `NameScope.of`.
-Fix one slot whose elaboration at its own argument site succeeds with
-an open expression. Keep the disjunction of collection and
+Fix one slot whose elaboration at its own argument site succeeds, with
+an open or a closed expression (#1318). Keep the disjunction of collection and
 `∃ ty, WrittenConst sc slot ty`. For **each** `ConstApplication` at the
 slot's root and head, retain its point, site, domain, path and items.
 For these same data the three obligations are as follows.
@@ -4091,6 +4091,102 @@ in place of the removed `WrittenValues`.
    scope to recover `ReceivesConst`. A permitted omitted trailing
    capacity cannot change an existing index. Keep the independent
    reporting guarantees of piece 9b on arbitrary records.
+
+### Written const arguments (#1318)
+
+`writtenConstsEvaluate_of` in
+[WrittenConsts.lean](../../../proof/Whitefoot/TypeProof/WrittenConsts.lean)
+derives `WrittenConstsEvaluate` from two shared statements:
+`ConstApplicationSources` (#1379, proved by #1383–#1385) and
+`ConstNameValues` in `TypeProof/Sources.lean`, the values CONST-2 gives
+the names a const argument holds, which #1551 proves. These are the
+premises left for #1043. Two `example`s compose the theorem into
+`successfulRootsHold_of_parts` and `entryConstChecks_of`.
+
+#### Route
+
+Fix a written argument of a source `src` reached from a declaration at
+a literal vector `ρ`, with `constQuestions` empty there.
+
+- `context_record` places `src` among the unit's declarations, so its
+  module's staged reports are empty.
+- `Scope.writtenConst_of` elaborates the argument in its own source to an
+  expression whose parameters lie below the const count of `src`, and
+  places that source in the unit.
+- `ExternalResults` gives the receiver an integer range.
+- The substituted vector is literal below that count: it is `ρ` for the
+  declaration itself, and for an introduced interface the forwarded
+  binders (`constants_forwards`), as many as `introducedConstCount` says.
+- `ConstNameValues` gives each name of the argument a value. A name stays
+  `.named` only where its value is negative, and then evaluates to a fault.
+- So the substitution is a literal or a fault (`op_shape`). A symbolic
+  argument's fault would be a question of the empty `constQuestions`
+  (`local_failure`), and a closed one's a report of the empty
+  `WrittenReports`. `evaluates` then gives the literal in the
+  receiver's range.
+
+#### Closed arguments
+
+#1379's `ConstApplicationFacts` and `AtConstApplications` held only for
+`a.closed = false`. A closed written argument reaches its report only
+through `ConstExpansion`'s third clause, which needs the same facts at
+its application. #1318 drops the premise from both statements. At
+integration (main `af2f75ab9`) `ConstApplicationExpansions`,
+`ConstApplicationPositions` and `ConstApplicationReceivers` were all
+open, so no merged proof needed adjusting. `written_of_slot` and
+`slot_of_written` in `EntryConsts.lean` lose their closedness argument.
+
+#### Prelude value names
+
+`prelClasses` gave a supplied `.value` name the class `namedConst`.
+PRE-1 (`spec/next/kernel-appendix.md:7`) declares no named const, and
+such a name would let a const argument stand for a value CONST-2 never
+gives. The guards for `f::<K>()` in `Fixtures/ConstSources.lean` check
+that the slot elaborates to nothing and that the program's verdict is
+CONST-1's condition 1 at the call. `prelClasses` now gives a value
+entry no class, and the guard on `valueOnly` states the empty list.
+
+#### Operand ranges
+
+`CTerm.num` holds an unbounded `Nat` (`Modules/View.lean:164`), and the
+model reads items through a parameter, with no source reader of its own
+(`projectRecords`, `TypeProof/SourceFormat.lean:116`), so a written
+literal of any size reaches elaboration. `CArg.foldOp` folds only where
+both operands and the result lie in `u64` (#1265, guards at
+`Fixtures/EntryChecks.lean:150-158`). `foldOp_iff` states that this is
+exactly where `CArg.value` gives a value, for all natural operands.
+
+#### Shared lemmas
+
+`LookupUnique` and `LookupByRoleOnly` are proved in
+[Names.lean](../../../proof/Whitefoot/TypeProof/Names.lean), the two
+theorems of #1058's commit `820d65e523fd`, and `read_at` in
+`ConstSources.lean` uses `lookupByRoleOnly`.
+
+`InventorySources` was open at integration, so `localName`,
+`constTerm`, `scopedAtToken` and `writtenConst` in `ScopeTypes.lean`
+take the scope equation, `CheckedScope`'s third conjunct, in place of
+`CheckedScope`, and the group lemmas take the declaration's group faults.
+`Scope.writtenConst_of` obtains the equation and the empty lookup reports
+from `ConstArgumentSources` and `ModuleReportSources`.
+`scopeTypeSources_of` keeps its statement.
+
+#### What #1551 proves
+
+- The `ctermTy = none` case is unreachable. `constNameUse` admits
+  `.namedConst` and `.constGeneric`. Only a `.constDecl` record gives
+  `.namedConst`, and no prelude entry gives it now. A declaration
+  target is always `.decl (.decl m name) d`. So `ctermTy` reads
+  `namedConstTy sc m name`, whose `constantScope` finds the const in
+  `Modules.inventory p m`. If the case is reachable, that is a
+  counterexample, to be reported and fixed minimally.
+- From condition 3 and `constantScope`, the declared type is the
+  receiver's (`writtenIntTy`).
+- CONST-2 acceptance (`const_accept`, `item_value`, `preserveConstEnv`,
+  `evalConsts`) gives a finite derivation along the deterministic lookup
+  chain, over distinct declarations, within the fuel `declCount + 1`.
+- Renaming, and the interface environment of other modules.
+- Estimated 600 to 1,100 lines.
 
 ## Cost of visiting instances
 
