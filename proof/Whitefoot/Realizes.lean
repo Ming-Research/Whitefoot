@@ -480,6 +480,8 @@ def Ev.temporariesTyped (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
     match targetJudgment c (useLeaves c st s.leaves).1 p with
     | .displaces => (c.body.placeTy c.tc p).isSome
     | _ => true
+  | .select l v _ cov => !l.consumes || cov.all fun i => (coveredTypes c l (some v))[i]?.isSome
+  | .destructure l _ cov => !l.consumes || cov.all fun i => (coveredTypes c l none)[i]?.isSome
   | _ => true
 
 /-- Displacement depends on which bindings the preceding events left live. -/
