@@ -122,4 +122,17 @@ def folded : Kernel.Ty := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8] [.op "/" (.li
 #guard acceptedWith (badAt folded) loopFirst
 #guard hasValue (badAt folded) loopFirst folded
 
+/-- `let a = 1_u8; let z = imin(&a, 1_u8);` -/
+def refOperand : Program :=
+  constructed [mainWith
+    [stmt (.letE "a" (.atom (lit "1" "u8" (cat 804 808)))) (cat 800 809),
+     stmt (.letE "z" (.call (imin (cat 818 840) (.borrow (place "a" (cat 823 824)))))) (cat 810 841)]]
+
+-- The borrowed operand types as a reference and is dropped from the
+-- list. The fixture table answers the one-operand list `[u8]`.
+#guard boundTo l3Fixture refOperand ("z", some 1, .block []) Kernel.Ty.u8
+#guard hasValue (badAt unscoped) refOperand unscoped
+-- ExternalResults drops the same operand, so it asks the table at `[u8]`.
+#guard !externalResults fixtureParams (badAt unscoped) refOperand
+
 end Kernel.Modules.Fixtures.RootValuesProbe
