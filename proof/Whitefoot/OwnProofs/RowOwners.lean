@@ -1435,7 +1435,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
       cases h : accessRejection c a q with
       | none => rfl
       | some r => simp [evStep, hpok, h] at hcl
-    have hst : (evStep c a (.swap p q)).1 = writeEffect c (writeEffect c a p) q := by
+    have hst : (evStep c a (.swap p q)).1.live = (writeEffect c (writeEffect c a p) q).live := by
       simp [evStep, hpok, hqok]
     rw [hst]
     rcases List.mem_append.mp hsa with h | h
