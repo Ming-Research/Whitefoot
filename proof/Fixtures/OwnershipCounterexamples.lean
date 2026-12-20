@@ -8458,10 +8458,42 @@ def stateAtBinding (v : Owned) : Lowered := { prog := [
       nd [.scopeExit [["h"]]] [7],
       nd [retStatus 0] []] }] }
 
+/-- At the actual binding, check both entry invariants, then compare the
+selection with the row's exemptions and with its one target exempted. -/
+def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (m, f, .ok _ es ctl) ← stepAt L (0, 2) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 2
+  let rt := stackRootTy L.prog (fun p => some p) st.frames
+  guard (frameAgrees cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a)
+  guard (targetsShared cells Sym.own m.store (rt m.store) c.body f.act (fun _ => none) a)
+  let out := node.evs.foldl (fun s e => (evStep c s e).1) a
+  let h ← out.holders.find? (·.name == "r")
+  guard h.invalid.isNone
+  let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
+  let x ← steps.find? fun x => x.access.place == Place.binding f.act h.name
+  let some (.ref q) := x.after.root? (.binding f.act h.name) | none
+  guard (x.added.any fun
+    | .refBind r ts base => r == .binding f.act h.name && ts == [q] && base.isNone
+    | _ => false)
+  let holes := rowHoles m.store c.body f.act ctl.pendingDest
+  guard (holes.isEmpty && outsideAct f.act q)
+  let trace := (m.afterRow st.id x.after (x.prior ++ x.added)).trace
+  let selected := fun ps => h.targets.any fun l =>
+    selectedIn cells Sym.own x.after trace (rt x.after) c.body f.act ps h ⟨.ref q, [q], l⟩ &&
+      (Held.ref q).qualified cells x.after (rt x.after) c.body h.name &&
+      l.knownTyped cells Sym.own x.after (rt x.after) f.act
+  return (heldFits cells x.after holes c.body h.name (.ref q), selected holes, selected [q])
+
+#eval expectEq "state at binding, shape and selection" ([u 1, .agg false 0 .nil].map fun v =>
+    stateBindingChecks (stateAtBinding v))
+  [some (true, true, true), some (false, false, true)]
+
 #eval expectEq "state at binding, word and empty aggregate" ([u 1, .agg false 0 .nil].map fun v =>
     let L := stateAtBinding v
     let r := checkRun L
-    (judgedPremisesHold L, premisesMissed L, r.exit, r.findings.take 8))
-  [(true, [], some 0, []), (true, [], some 0, [])]
+    (judgedPremisesHold L, premisesMissed L, r.exit, r.findings))
+  [(true, [], some 0, []), (true, [], some 0, [("RowsKeepHandles", "function 0 node 2"),
+    ("RowSelectionKept", "function 0 node 2: v"), ("RowLastBinding", "function 0 node 2: r")])]
 
 end OwnCounter
