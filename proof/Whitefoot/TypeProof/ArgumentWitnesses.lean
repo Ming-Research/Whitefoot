@@ -6,8 +6,7 @@ import Whitefoot.TypeProof.ArgumentRows
 /-! # Complete expansions of checked written arguments
 
 The same list induction supplies the public existence statement,
-the children of parameter heads and the paths to raw callbacks.
-Only the last application uses the checks on expanded argument kinds. -/
+the children of parameter heads and the paths to raw callbacks. -/
 
 namespace Kernel
 namespace L3.ArgumentExpansion
@@ -115,19 +114,14 @@ theorem Readers.row (r : Readers sc) (columns : TypeColumns)
 theorem Readers.witnesses (r : Readers sc) (columns : TypeColumns) : ExpansionWitnesses sc := by
   refine ⟨?_, fun _ _ app => r.binding app, fun _ hc => r.initializer hc⟩
   intro pt s w source
-  rcases source with mem | ⟨rfl, e, he, rfl, rfl⟩
+  by_cases mem : (pt, w, s) ∈ expansionItems sc.d
   · obtain ⟨xs, tr, element⟩ := r.row columns mem
-    exact ⟨xs, tr.read, element⟩
-  · obtain ⟨a, read, _⟩ := (r.entry e he).2
+    exact ⟨xs, tr.read, element, fun _ => tr.tracks⟩
+  · obtain ⟨rfl, e, he, rfl, rfl⟩ := Or.resolve_left source mem
+    obtain ⟨a, read, _⟩ := (r.entry e he).2
     exact ⟨[a], read, fun _ ok =>
       (elabTy_fnArg_ne_ok sc none e.site e.fn e.targs.length e.qualifier.length
-        (e.qualifier ++ e.targs).flatten _ ok).elim⟩
-
-theorem Readers.callbacks (r : Readers sc) (columns : TypeColumns) : Correspondence sc := by
-  apply correspondence
-  intro pt w s mem
-  obtain ⟨xs, tr, _⟩ := r.row columns mem
-  exact ⟨xs, tr⟩
+        (e.qualifier ++ e.targs).flatten _ ok).elim, fun row => (mem row).elim⟩
 
 end L3.ArgumentExpansion
 
@@ -149,24 +143,5 @@ theorem parameterHeadExpansions_of (cycles : BindingCycleChecks)
     (project : BodyProjection) (columns : TypeColumns) : ParameterHeadExpansions :=
   parameters_of_readers (moduleResolutionSources_of_inventory inventoryConditionsGiveOnce)
     (readers cycles reports encoding project columns)
-
-/-- Track the raw token in the original record. The scope check is
-applied to the enclosing argument at the parent site. -/
-theorem rawExchangeSources_of (ea : ExpandedArguments) (verdicts : ModuleVerdictSources)
-    (project : BodyProjection) (columns : TypeColumns) : RawExchangeSources := by
-  have cycles : BindingCycleChecks := fun pr l3 p m hm ok => (ea.1 pr l3 p m hm ok).1
-  have reports : ApplicationReportChecks := fun pr l3 p m hm ok f d hd =>
-    ((ea.1 pr l3 p m hm ok).2 f d hd).reports
-  intro pr l3 sel p u passed m hm f d hd
-  let sc := NameScope.of pr l3 p m f d
-  have pass := (verdicts pr l3 sel p u passed).1.arguments
-  have ok := (pass m hm).1
-  have app := (ea.1 pr l3 p m hm ok).2 f d hd
-  have encoding := ea.2.2.2.2.2
-  have r := readers cycles reports encoding project columns pr l3 p m hm ok f d hd
-    pass passed.source.shape
-  have valid := passed.source.genericParams (sc := sc) hd
-  exact (r.callbacks columns).exchanges encoding (app.kinds pass).uses
-    (passed.source.useBindings (sc := sc) valid)
 
 end Kernel

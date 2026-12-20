@@ -363,12 +363,35 @@ structure ApplicationReports (sc : NameScope) : Prop where
   staged : ∀ bad ∈ argumentFaults sc, bad ∈ moduleStaged sc.pr sc.l3 sc.p sc.m
   nominal : NominalReports sc
 
+namespace ArgumentExpansion
+open Modules (TyW WTok)
+
+/-- The recursive proof for one argument list keeps a path from an
+output of that list to a callback with the given trailing arguments. -/
+def Callback (sc : NameScope) (pt : Point) (site : Site) (ws : List TyW)
+    (xs : List Argument) (start : Nat) (r : DeclRef) (args : List Argument) : Prop :=
+  ∃ i tok w k x path, Picks sc pt site start ws i tok w k ∧ xs[i]? = some x ∧
+    ChildPath x path (.function r args)
+
+/-- Each callback that has actuals gives the same list after the qualifier
+at the raw occurrence and in the function node of its enclosing expansion. -/
+def Tracks (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) (xs : List Argument) : Prop :=
+  ∀ (pre : TyW) q k a rest, ws.flatten = pre ++ WTok.fnArg q k a :: rest →
+    ∀ (suffix : TyW) qualifier items tail, fnArgumentItems k a (rest ++ suffix) = some (qualifier, items, tail) →
+    items ≠ [] → ∀ start, ∃ r args, Expands sc pt s items args ∧ Callback sc pt s ws xs start r args
+
+end ArgumentExpansion
+
 /-- Recover the entire source list. The paged wrapper projects just
-one type, so also identify the argument that supplied that element. -/
+one type, so identify the argument that supplied that element. Keep
+the callback paths proved for each source row. An entry's synthetic
+callee is outside the raw token stream. -/
 def WrittenExpansions (sc : NameScope) : Prop :=
   ∀ pt s w, WrittenItem sc pt s w →
     ∃ xs, Expands sc pt s (referentItems sc pt s w) xs ∧
-      ∀ u, elabTy sc pt s w = .ok (.run true u) → ∃ a, xs = [a] ∧ typePart a = some u
+      (∀ u, elabTy sc pt s w = .ok (.run true u) → ∃ a, xs = [a] ∧ typePart a = some u) ∧
+      ((pt, w, s) ∈ expansionItems sc.d →
+        ArgumentExpansion.Tracks sc pt s (referentItems sc pt s w) xs)
 
 /-- Each producer returns its entire ordered list. -/
 structure ExpansionWitnesses (sc : NameScope) : Prop where

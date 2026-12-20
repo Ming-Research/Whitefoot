@@ -150,7 +150,7 @@ example : AllocSizeTotal := Kernel.allocSizeTotal
 
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
-    ModuleVerdictSources → RawExchangeSources → ScopeTypeSources := scopeTypeSources_of
+    ModuleVerdictSources → ScopeTypeSources := scopeTypeSources_of
 
 namespace MemberScope
 
@@ -457,8 +457,7 @@ example : BindingCycleChecks → ApplicationReportChecks → ArgumentEncoding �
     ArgumentExpansion.BodyProjection → ArgumentExpansion.TypeColumns → ParameterHeadExpansions :=
   parameterHeadExpansions_of
 
-example : ExpandedArguments → ModuleVerdictSources → ArgumentExpansion.BodyProjection →
-    ArgumentExpansion.TypeColumns → RawExchangeSources := rawExchangeSources_of
+example : ExpandedArguments → ModuleVerdictSources → RawExchangeSources := rawExchangeSources_of
 
 example (once : InventoryConditionsGiveOnce) (reports : ApplicationReportChecks)
     (project : ArgumentExpansion.BodyProjection) (columns : ArgumentExpansion.TypeColumns)

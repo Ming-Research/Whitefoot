@@ -197,6 +197,8 @@ ApplicationReportChecks L3 open
 # #1418 TypeProof/ArgumentWitnesses.lean gives argumentExpansionExists_of
 # from BindingCycleChecks, ApplicationReportChecks, ArgumentEncoding and
 # the projections BodyProjection and TypeColumns on constructed readings.
+L3.ArgumentExpansion.BodyProjection L3 open
+L3.ArgumentExpansion.TypeColumns L3 open
 ArgumentExpansionExists L3 open
 ArgumentKindsAndScope L3 open
 ArgumentNumbering L3 open
@@ -267,11 +269,10 @@ ModuleVerdictSources L3 open
 # #1270 TypeProof/ScopeTypes.lean, piece 11's part 5. scopeTypeSources_of
 # gives ScopeTypeSources from ExpandedArguments, LookupUnique, LookupByRoleOnly,
 # LookupExtendsResolve, PlacementDecides, ConstArgumentSources, InventorySources,
-# ModuleReportSources, ModuleVerdictSources and RawExchangeSources. Open until
-# composition.
+# ModuleReportSources and ModuleVerdictSources. Open until composition.
 ScopeTypeSources L3 open
-# #1418 rawExchangeSources_of uses ExpandedArguments, ModuleVerdictSources
-# and the binding and type projections BodyProjection and TypeColumns.
+# #1418 TypeProof/ArgumentTraces.lean gives rawExchangeSources_of from
+# ExpandedArguments and ModuleVerdictSources, both inputs of the scope proof.
 RawExchangeSources L3 open
 
 # #1271, piece 11's part 6: ViewOf

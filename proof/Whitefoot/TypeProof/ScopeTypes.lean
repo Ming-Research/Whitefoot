@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentStream
+import Whitefoot.TypeProof.ArgumentTraces
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.PartTypes
@@ -1798,7 +1799,7 @@ the type projection, even if several written items supply it. -/
 private theorem paged {w : TyW} {u : Ty} (items : Items sc inv)
     (written : WrittenItem sc pt s w) (read : elabTy sc pt s w = .ok (.run true u)) :
     domain sc inv (.run true u) := by
-  obtain ⟨xs, exp, element⟩ := items.expand pt s w written
+  obtain ⟨xs, exp, element, _⟩ := items.expand pt s w written
   obtain ⟨a, rfl, part⟩ := element u read
   exact ArgumentType.run.mpr (items.valid s a
     (.inr (.inl ⟨pt, w, written, [a], exp, List.mem_cons_self⟩)) u part)
@@ -2590,7 +2591,6 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     (res : LookupExtendsResolve)
     (decides : PlacementDecides) (consts : ConstArgumentSources)
     (inventory : InventorySources) (reports : ModuleReportSources) (verdicts : ModuleVerdictSources)
-    (raws : RawExchangeSources)
     {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
     (rows : RowsInDomain pr l3)
     {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
@@ -2631,7 +2631,8 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
       exact (known _ (callRecord v hc get)).1
   have typed := values decls rows localInputs
   have clear := ((original m hm).2.declarations f d hd).type9
-  have valid := questions decls rows localInputs reads.field (raws pr l3 sel p u passed m hm f d hd)
+  have valid := questions decls rows localInputs reads.field
+    (rawExchangeSources_of ea verdicts pr l3 sel p u passed m hm f d hd)
   refine ⟨typed, placements decides decls (fun q s mem => valid (q, s) mem) clear,
     writtenConst (inv := inv) lr unique current ?_⟩
   intro dst selected src
@@ -2656,11 +2657,11 @@ placement conclusion is required of the source records. -/
 theorem scopeTypeSources_of (ea : ExpandedArguments) (unique : LookupUnique)
     (lr : LookupByRoleOnly) (res : LookupExtendsResolve) (decides : PlacementDecides)
     (consts : ConstArgumentSources) (inventory : InventorySources)
-    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) (raws : RawExchangeSources) :
+    (reports : ModuleReportSources) (verdicts : ModuleVerdictSources) :
     ScopeTypeSources := by
   intro pr l3 sel p u passed _ rows
   exact fun _ hm _ _ hd =>
-    L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts raws
+    L3.Scope.ofReports ea unique lr res decides consts inventory reports verdicts
       passed rows hm hd
 
 end Kernel

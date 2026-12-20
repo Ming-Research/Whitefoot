@@ -41,13 +41,6 @@ private theorem names_only (names : ∀ w ∈ ws, ∃ n, itemName w = some n) :
   unfold itemName at hit
   split at hit <;> first | contradiction | simp at h
 
-/-- Each callback that has actuals gives the same list after the qualifier
-at the raw occurrence and in the function node of its enclosing expansion. -/
-def Tracks (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) (xs : List Argument) : Prop :=
-  ∀ (pre : TyW) q k a rest, ws.flatten = pre ++ WTok.fnArg q k a :: rest →
-    ∀ (suffix : TyW) qualifier items tail, fnArgumentItems k a (rest ++ suffix) = some (qualifier, items, tail) →
-    items ≠ [] → ∀ start, ∃ r args, Expands sc pt s items args ∧ Callback sc pt s ws xs start r args
-
 structure Tracked (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) (xs : List Argument) : Prop where
   read : Expands sc pt s ws xs
   tracks : Tracks sc pt s ws xs
@@ -188,19 +181,36 @@ private theorem referent_token (sc : NameScope) (pt : Point) (s : Site)
     · exact whole
   · exact whole
 
-theorem correspondence
-    (tracked : ∀ pt w s, (pt, w, s) ∈ expansionItems sc.d →
-      ∃ xs, Tracked sc pt s (referentItems sc pt s w) xs) : Correspondence sc := by
+theorem correspondence (lists : WrittenExpansions sc) : Correspondence sc := by
   intro j pt site q k a rest token qual items tail cut nonempty
   obtain ⟨rows, later, s, pre, stream, _, _⟩ := raw_at token
   have row : (pt, pre ++ WTok.fnArg q k a :: rest, s) ∈ rawItems sc.d := by
     rw [stream]
     simp
   obtain ⟨w, before, after, suffix, written, eq, rfl⟩ := raw_item row
-  obtain ⟨xs, tr⟩ := tracked pt w s written
+  obtain ⟨xs, read, _, track⟩ := lists pt s w (.inl written)
   obtain ⟨start, origin⟩ := referent_token sc pt s eq
   let tok := w.length - (referentItems sc pt s w).flatten.length
-  obtain ⟨r, args, read, cb⟩ := tr.tracks start q k a after origin suffix qual items tail cut nonempty tok
-  exact ⟨args, s, w, xs, tok, r, expansion_at read site, .inl written, tr.read, cb⟩
+  obtain ⟨r, args, inner, cb⟩ :=
+    track written start q k a after origin suffix qual items tail cut nonempty tok
+  exact ⟨args, s, w, xs, tok, r, expansion_at inner site, .inl written, read, cb⟩
 
 end Kernel.L3.ArgumentExpansion
+
+namespace Kernel
+
+/-- The argument proof retains the raw callback path alongside the list.
+Use the ordinal at the original site, then apply the scope judgment to
+the enclosing argument at the parent site. -/
+theorem rawExchangeSources_of (ea : ExpandedArguments) (verdicts : ModuleVerdictSources) :
+    RawExchangeSources := by
+  intro pr l3 sel p u passed m hm f d hd
+  let sc := NameScope.of pr l3 p m f d
+  have pass := (verdicts pr l3 sel p u passed).1.arguments
+  have app := (ea.1 pr l3 p m hm (pass m hm).1).2 f d hd
+  have lists := (app.complete pass passed.source.shape).1
+  have valid := passed.source.genericParams (sc := sc) hd
+  exact (L3.ArgumentExpansion.correspondence lists).exchanges ea.2.2.2.2.2
+    (app.kinds pass).uses (passed.source.useBindings (sc := sc) valid)
+
+end Kernel

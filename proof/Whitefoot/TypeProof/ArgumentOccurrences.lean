@@ -104,13 +104,6 @@ theorem raw_at {d : DeclView} (get : (rawTokens d)[j]? = some (pt, s, q, k, a, r
   obtain ⟨pre, rfl, rfl⟩ := in_row row
   exact ⟨before, after, parent, pre, rows, offset, site⟩
 
-/-- The recursive proof for one argument list keeps a path from an
-output of that list to a callback with the given trailing arguments. -/
-def Callback (sc : NameScope) (pt : Point) (site : Site) (ws : List TyW)
-    (xs : List Argument) (start : Nat) (r : DeclRef) (args : List Argument) : Prop :=
-  ∃ i tok w k x path, Picks sc pt site start ws i tok w k ∧ xs[i]? = some x ∧
-    ChildPath x path (.function r args)
-
 section
 variable {w : TyW} {ws : List TyW} {xs ys args : List Argument} {start : Nat} {r : DeclRef}
 
