@@ -10,7 +10,7 @@ module comparison (#1558) needs only the two agreement clauses. -/
 
 namespace Kernel
 
-open Modules (Program ModId FileId DeclView Rejection BoundUnit)
+open Modules (ModId)
 open L3
 open L3.LayoutSearch
 
@@ -131,7 +131,7 @@ structure Selection : Prop where
     ∃ c ∈ eligible (source pr l3 p) steps, c.owner = m ∧ c.file = file ∧ c.field = f
   minimum : ∀ src steps c, first src steps = some c ↔ FirstAt src steps c
 
-def Start (p : Program) (inv : Inventory) (m : ModId) (t : Ty) : Prop :=
+def Start (p : Modules.Program) (inv : Inventory) (m : ModId) (t : Ty) : Prop :=
   ∃ file d decl, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
     t = ownInstance (.program m d.name) decl
 
@@ -192,12 +192,10 @@ theorem layoutCyclesBelow_of (fields : LayoutFieldsRetained) (searches : LayoutS
     (reports : LayoutReportsExact) : LayoutCyclesBelow := by
   have walkLaw : LayoutSearch.Laws := searches
   have reportLaw : LayoutReports.Laws := reports
-  intro pr l3 p unit bound fn6 decls clean
-  let inv := Inventory.ofProgram pr l3 p
+  intro pr l3 p unit bound fn6 inv decls clean
   have selected := reportLaw.selected pr l3 p unit bound fn6 decls clean
   constructor
-  · intro m file d hn decl get cyc
-    let t := ownInstance (.program m d.name) decl
+  · intro m file d hn decl get t cyc
     have start : LayoutReports.Start p inv m t := ⟨file, d, decl, hn, get, rfl⟩
     rcases walkLaw.exhaustive inv .belowRoot t cyc with ⟨result, found⟩ | ⟨b, blocked⟩
     · obtain ⟨r, owner, eq, valid, _⟩ :=

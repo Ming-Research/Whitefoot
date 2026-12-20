@@ -74,7 +74,7 @@ private theorem fixed_type {n c : Nat} (t : Ty)
       exact ⟨⟨⟨d, fixed_find get, eq_of_beq ht, .inl (eq_of_beq hc).symm⟩,
         fun u hu => (parts u hu).1⟩, fun u hu => (parts u hu).2, by simp⟩
 
-private theorem fixed_field {id : DeclId} {d : Decl} {f : Field}
+theorem fixed_field {id : DeclId} {d : Decl} {f : Field}
     (hd : (id, d) ∈ Prelude.decls ++ Host.decls) (hf : f ∈ d.allFields) :
     Applied (Inventory.ofProgram pr l3 p) f.ty ∧ Scoped d.tparams.length d.cparams f.ty := by
   have table : (Prelude.decls ++ Host.decls).all (fun row =>

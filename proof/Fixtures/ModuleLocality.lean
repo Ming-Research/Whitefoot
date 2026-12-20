@@ -1,7 +1,7 @@
 import Fixtures.Modules
 
 /-!
-# Two pairs of programs that show what a module's verdict reads
+# Programs that show what a module's verdict reads
 
 `ModuleVerdictReadsOnlyInterfaces` (`Whitefoot/Modules/Statements.lean`)
 states that a module's verdict is a function of its own records, the graph
@@ -13,6 +13,8 @@ show that the hypothesis can be met and is no stronger than needed.
   verdicts, while composition, which does read that record, differs.
 - Pair 2 differs in a named module's interface: the views differ, and the
   verdict changes from none to MOD-5.
+- Pair 3 varies an unrelated field's depth while keeping a long
+  TYPE-2 cycle and its entire diagnostic unchanged.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -108,6 +110,10 @@ private def nestedLayout (deep : Bool) : Program :=
 
 -- Compare the whole report as well as its site. The last destination
 -- closes the path, so it adds no owner to the payload.
+private def expectedOwners : List String :=
+  let name := fun n => (DeclId.program rootMod n).text
+  name "Start" :: (List.range 9).foldr (fun i rest => name s!"D{i}" :: (rest ++ rest)) []
+
 #guard
   let faults := fun deep =>
     (tagged (chapter6Judgments fixtureParams l3Fixture) (nestedLayout deep) rootMod).filter
@@ -115,7 +121,19 @@ private def nestedLayout (deep : Bool) : Program :=
   match faults false, faults true with
   | [(.semantic, r)], [(.semantic, s)] =>
     r == s && r.site == startField && r.payload.head? == some "condition 4" &&
-    r.payload.length == 513
+    r.payload.length == 513 && r.repair.isSome && r.payload == "condition 4" :: expectedOwners
   | _, _ => false
+
+-- One field per declaration reaches resolution, even though the same
+-- ordinal occurs at many different instances in the payload.
+#guard
+  let inv := Inventory.ofProgram fixtureParams l3Fixture (nestedLayout false)
+  let start := Ty.named (.program rootMod "Start") [] []
+  match L3.LayoutSearch.search inv .belowRoot start with
+  | .found r =>
+    r.stem.isEmpty && r.cycle.length == 512 &&
+      L3.LayoutReports.keys r.cycle ==
+        ("Start" :: (List.range 9).map fun i => s!"D{i}").map (fun n => (DeclId.program rootMod n, 0))
+  | _ => false
 
 end Kernel.Modules.Fixtures

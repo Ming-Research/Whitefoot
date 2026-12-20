@@ -1,5 +1,5 @@
 import Fixtures.Modules
-import Whitefoot.TypeProof.Domains
+import Whitefoot.TypeProof.ModuleFields
 
 /-! # TYPE-2 condition 4 and the module verdict (MOD-8)
 
@@ -119,5 +119,121 @@ private def noGrowthFault (p : Program) :=
     | none => false
     | some d => d.tparams.length == 1 && d.cparams == 0 &&
         d.allFields.map (·.ty) == [g (g (.param 0)), .param 0, .unit]
+
+private def growId := DeclId.program rootMod "Grow"
+private def growTy (a : Ty) := Ty.named growId [a] []
+private def growRow : Decl :=
+  { tparams := [.none],
+    fields := [{ name := "more", ty := growTy (growTy (.param 0)) },
+               { name := "value", ty := .param 0 }, { name := "other", ty := .unit }] }
+
+-- The failed elaboration contributes unit. The projected declarations
+-- satisfy the inventory premise even though source formation failed.
+example : L3.Declarations (Inventory.ofProgram fixtureParams l3Fixture (raw (signAt 13 39))) := by
+  let inv := Inventory.ofProgram fixtureParams l3Fixture (raw (signAt 13 39))
+  have rows : inv.decls = Prelude.decls ++ Host.decls ++ [(growId, growRow)] := by rfl
+  have get : inv.find? growId = some growRow := by
+    unfold Inventory.find?
+    rw [rows]
+    rfl
+  have fields : ∀ id d, (id, d) ∈ inv.decls → ∀ f ∈ d.allFields,
+      L3.Applied inv f.ty ∧ L3.Scoped d.tparams.length d.cparams f.ty := by
+    intro id d hd f hf
+    rw [rows] at hd
+    rcases List.mem_append.mp hd with fixed | own
+    · exact L3.ModuleFields.fixed_field fixed hf
+    cases List.mem_singleton.mp own
+    have app (t : Ty) (h : L3.Applied inv t) : L3.Applied inv (growTy t) :=
+      L3.applied_named.mpr ⟨⟨growRow, get, rfl, .inl rfl⟩, by simpa using h⟩
+    have param : L3.Applied inv (.param 0) := by
+      simp [L3.Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs]
+    simp only [growRow, Decl.allFields, List.flatMap_nil, List.append_nil,
+      List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl
+    · refine ⟨app _ (app _ param), ?_⟩
+      simp [growRow, growTy, L3.scoped_named, L3.Scoped, Ty.paramsIn, Ty.withArgs]
+    · exact ⟨param, by simp [growRow, L3.Scoped, Ty.paramsIn, Ty.withArgs]⟩
+    · simp [L3.Applied, Inventory.Applies, Ty.namedIn, Ty.withArgs, L3.Scoped, Ty.paramsIn]
+  refine ⟨⟨[(rootMod, "Grow", growRow)], rows⟩, ⟨?_, ?_⟩, ?_, fields⟩
+  · change (inv.decls.map Prod.fst).Nodup
+    rw [rows]
+    decide
+  · intro id d hd f hf
+    have checked := fields id d hd f hf
+    exact ⟨checked.1.1, checked.2.1⟩
+  · change (inv.decls.map fun x => x.1.text).Nodup
+    rw [rows]
+    decide
+
+open L3.LayoutSearch
+
+-- The obstruction carries the reachable instance, the original field
+-- index, the growing application, its argument and the zero-edge route
+-- from Grow back to Grow. The other fields remain traversable.
+#guard
+  let inv := Inventory.ofProgram fixtureParams l3Fixture (raw (signAt 13 39))
+  let g := fun t => Ty.named (.program rootMod "Grow") [t] []
+  let t := g (.param 0)
+  search inv .belowRoot t == .blocked ⟨t, 0, ⟨g t, .ty t, []⟩⟩
+
+private def ex (arg : Ty) := Ty.named sId [arg] []
+private def single (ty : Ty) : Inventory :=
+  Inventory.of [("S", { tparams := [.none], fields := [{ name := "w", ty }] })]
+
+-- A closed reset reaches a cycle without returning to its open start.
+#guard
+  let start := ex (.param 0)
+  let child := ex Ty.u8
+  let inv := single child
+  search inv .exactRoot start == .done &&
+    search inv .belowRoot start == .found ⟨[⟨start, 0, child⟩], [⟨child, 0, child⟩]⟩ &&
+    search (single (.param 0)) .belowRoot (ex child) == .done &&
+    search (single (Ty.prelude "Box" [child])) .belowRoot start == .done
+
+-- An unrelated return must not hide the later exact return.
+#guard
+  let s := Ty.named sId [] []
+  let c := Ty.named (.program rootMod "C") [] []
+  let inv := Inventory.of
+    [("S", { fields := [{ name := "far", ty := c }, { name := "near", ty := s }] }),
+     ("C", { fields := [{ name := "far", ty := c }] })]
+  search inv .exactRoot s == .found ⟨[], [⟨s, 1, s⟩]⟩ &&
+    search inv .belowRoot s == .found ⟨[⟨s, 0, c⟩], [⟨c, 0, c⟩]⟩
+
+-- Visiting an already finished child again is not an active return.
+#guard
+  let child := Ty.option Ty.u8
+  let inv := Inventory.of [("S", { fields := [{ name := "a", ty := child }, { name := "b", ty := child }] })]
+  search inv .belowRoot (.named sId [] []) == .done
+
+-- TYPE-12 reads the element's layout even at constant capacity zero.
+#guard
+  let s := Ty.named sId [] []
+  let array := Ty.prelude "Array" [s] [.lit 0]
+  let inv := Inventory.of [("S", { fields := [{ name := "items", ty := array }] })]
+  search inv .exactRoot s == .found ⟨[], [⟨s, 0, array⟩, ⟨array, 0, s⟩]⟩
+
+-- A blocked first field does not stop the search or renumber the
+-- second one, which alone gives a genuine return.
+#guard
+  let s := ex (.param 0)
+  let inv := Inventory.of [("S", { tparams := [.none],
+    fields := [{ name := "more", ty := ex s }, { name := "again", ty := s }] })]
+  search inv .belowRoot s == .found ⟨[], [⟨s, 1, s⟩]⟩
+
+-- A repeated key is resolved once per original record, in record
+-- order. An equal position keeps the first candidate.
+#guard
+  let row := fun name => ItemView.decl
+    { kind := .struct, name := "S", site := mainAt 0 10,
+      fields := [{ name, ty := tyN "Option" [tyP "u8"], site := mainAt 11 30 }] }
+  let p := bundleProgram rootMain { items := [row "first", row "second"] }
+  let src := L3.LayoutReports.source fixtureParams l3Fixture p
+  let x := ex Ty.u8
+  let y := ex Ty.u64
+  let steps : List L3.LayoutStep := [⟨x, 0, y⟩, ⟨y, 0, x.option⟩, ⟨x.option, 0, x⟩]
+  (L3.LayoutReports.eligible src steps).map (·.field.name) == ["first", "second"] &&
+    (L3.LayoutReports.first src steps).any (·.field.name == "first") &&
+    L3.cycleNames steps == [sId.text, sId.text, "Option"]
 
 end Kernel.Modules.Fixtures.LayoutCycles

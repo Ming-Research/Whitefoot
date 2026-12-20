@@ -92,6 +92,60 @@ private def shadowInventory (bs : List Ty) : Inventory :=
   let back := prog "A" [u8]
   layoutFieldSteps (shadowInventory [back, selfB]) (prog "B" [selfB]) == [(back, some "f")]
 
+section
+open L3.LayoutSearch
+
+-- The selected B has no route to A. Adding a later row must neither
+-- exclude the nested argument nor change the return found below A.
+#guard
+  let start := prog "A" [.param 0]
+  let selfB := prog "B" [.param 0]
+  let child := prog "B" [selfB]
+  let back := prog "A" [u8]
+  let expected := Outcome.found ⟨[⟨start, 0, child⟩], [⟨child, 0, child⟩]⟩
+  [shadowInventory [selfB], shadowInventory [selfB, back]].all fun inv =>
+    (fieldBlock inv (.program bundleModule "A") (fld "f" child)).isNone &&
+    search inv .belowRoot start == expected
+
+#guard
+  let selfB := prog "B" [.param 0]
+  let back := prog "A" [u8]
+  let inv := shadowInventory [back, selfB]
+  match edges inv (prog "B" [selfB]) with
+  | [.ok e] => e.child == back
+  | _ => false
+
+-- B reaches A only through C. A shadowed C cannot supply that arc.
+-- In the reversed order the obstruction records the whole path B,C,A.
+private def viaC (targets : List Ty) :=
+  let row := fun t => ({ tparams := [.none], fields := [fld "f" t] } : Decl)
+  Inventory.of ([("A", row (prog "B" [prog "B" [.param 0]])), ("B", row (prog "C" [.param 0]))] ++
+    targets.map fun t => ("C", row t))
+
+#guard
+  let start := prog "A" [.param 0]
+  let back := prog "A" [u8]
+  let arg := prog "B" [.param 0]
+  let id := DeclId.program bundleModule
+  search (viaC [u8, back]) .belowRoot start == .done &&
+    search (viaC [back, u8]) .belowRoot start ==
+      .blocked ⟨start, 0, ⟨prog "B" [arg], .ty arg, [id "C", id "B"]⟩⟩
+
+-- A parameter inside a const operation makes both a nested type
+-- argument and an immediate const argument open. A literal reset folds.
+#guard
+  let id := DeclId.program bundleModule "R"
+  let c := CArg.op "+" (.param 0) (.lit 1)
+  let arg := Ty.prelude "Array" [u8] [c]
+  let inv := Inventory.of []
+  let nested := prog "R" [arg]
+  let direct := prog "R" [] [c]
+  fieldBlock inv id (fld "f" nested) == some ⟨nested, .ty arg, []⟩ &&
+    fieldBlock inv id (fld "f" direct) == some ⟨direct, .const c, []⟩ &&
+    (fieldBlock inv id (fld "f" (prog "R" [] [.op "+" (.lit 2) (.lit 1)]))).isNone
+
+end
+
 /-! ## OP-9: the size of segmented storage -/
 
 -- OP-9 computes the size of segmented storage "from the sum of their lengths
