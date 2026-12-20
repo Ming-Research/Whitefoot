@@ -2954,6 +2954,17 @@ correction. The coverage statement is a guess of 1,500 to 3,000 lines,
 and the correspondence 1,000 to 2,000. These replace the earlier
 700 to 1,400 for item 4, which counted neither.
 
+The architect chose three items (answer 1 to `split` on #1319). #1319
+owns the correction, its regression guards, the two statements
+(`ConstsTraced` for the coverage, `BoundaryConstsQuiet` for the
+correspondence) and the proof of `RootArgumentsLiteral` from them.
+#1553 proves `ConstsTraced` after #1319 and #1318 merge, since the
+closed applications reach `ConstSourceInputs` only through #1318's
+generalized `ConstApplicationFacts`. #1554 proves `BoundaryConstsQuiet`
+after #1319 merges. #1552, which carries #1320's proof of the value
+types, may use the latter for the consts of a result type written at an
+interface.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
