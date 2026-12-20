@@ -13,7 +13,7 @@ namespace L3
 
 open Modules (Program Params ModId FileId DeclView Site TyW WTok indexed)
 
-private theorem indexed_iff {α : Type} {xs : List α} {i : Nat} {x : α} :
+theorem indexed_iff {α : Type} {xs : List α} {i : Nat} {x : α} :
     (i, x) ∈ indexed xs ↔ xs[i]? = some x := by
   unfold indexed
   constructor
@@ -843,7 +843,7 @@ private theorem read_at {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
   cases h : elabTy sc pt t it <;> rw [h] at same <;> cases same
   rfl
 
-private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
+theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
     Expands sc pt t items xs := by
   induction e with
   | nil => exact .nil _ _ _
@@ -959,19 +959,32 @@ private theorem single_of (e : Expands sc pt s items xs) :
     rw [group_site] at group
     exact .group group take found
 
-private theorem entry_positions {es : List Modules.BindEntry}
+/-- The suffix contributed by a binding is in entry order. Recover the
+selected entry at its own site, even if two entries expand identically. -/
+theorem entryCorrespondence {es : List Modules.BindEntry}
     (e : Expands sc pt s (es.map entryItem) xs) :
-    xs.length = es.length ∧ ∀ c, Argument.constant c ∉ xs := by
+    xs.length = es.length ∧ (∀ c, Argument.constant c ∉ xs) ∧
+    ∀ (i : Nat) a, xs[i]? = some a →
+      ∃ entry, es[i]? = some entry ∧ Expands sc pt entry.site [entryItem entry] [a] := by
   induction es generalizing xs with
   | nil => cases e; simp
   | cons entry es ih =>
     obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
-    obtain ⟨width, tail⟩ := ih more
+    obtain ⟨width, tail, indexed⟩ := ih more
     unfold entryItem at first
     cases single_of first _ rfl with
     | other _ _ ne =>
-      refine ⟨congrArg Nat.succ width, fun c h => ?_⟩
-      exact (List.mem_cons.mp h).elim (fun eq => ne c eq.symm) (tail c)
+      refine ⟨congrArg Nat.succ width, fun c h => ?_, ?_⟩
+      · exact (List.mem_cons.mp h).elim (fun eq => ne c eq.symm) (tail c)
+      · rintro (_ | i) a ha
+        · cases ha
+          exact ⟨entry, rfl, expansion_at first entry.site⟩
+        · exact indexed i a ha
+
+private theorem entry_positions {es : List Modules.BindEntry}
+    (e : Expands sc pt s (es.map entryItem) xs) :
+    xs.length = es.length ∧ ∀ c, Argument.constant c ∉ xs :=
+  ⟨(entryCorrespondence e).1, (entryCorrespondence e).2.1⟩
 
 /-! ## Widths of interface applications and binding entries -/
 

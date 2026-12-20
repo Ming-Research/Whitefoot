@@ -817,6 +817,12 @@ theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Mo
       | dsimp only at h
       | split at h
 
+def introductionFault (sc : NameScope) (site : Site) (r : DeclRef) (q : Modules.Path)
+    (k : Nat) (rest : TyW) : Option Staged :=
+  match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
+  | some _ => none
+  | none => some (.semantic, condRej "FN-3" 3 site [q.text, "the application names no introduction in scope"])
+
 -- spec FN-3 df847661210f258a
 /-- Inspect every head in prefix order, including a type with no
 arguments. A binding and a constructor have their own rules at the root.
@@ -832,10 +838,7 @@ def applicationFaults (sc : NameScope) (d : DeclView) : List Staged :=
         if root == 0 && j == 0 && d.bindsTo.isSome then none else
         match groupTarget sc pt site q with
         | some (.iface r _) =>
-          match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
-          | some _ => none
-          | none =>
-            some (Modules.Stage.semantic, condRej "FN-3" 3 site [q.text, "the application names no introduction in scope"])
+          introductionFault sc (d.sitesAt root j site).argument r q k rest
         | some (.binding ..) =>
           if k == 0 then none else
             some (Modules.Stage.semantic, condRej "FN-3" 3 (d.sitesAt root j site).argument

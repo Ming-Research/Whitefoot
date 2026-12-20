@@ -432,6 +432,7 @@ import Whitefoot.TypeProof.ArgumentScopes
 import Whitefoot.TypeProof.NominalOrigins
 import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.ApplicationReports
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames

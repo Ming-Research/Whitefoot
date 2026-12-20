@@ -142,8 +142,12 @@ def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
     let callee := (Id.run ((resolveCallee cx (some i) c).run {})).1
     let generics := match callee with
       | some (.source _ _ d) => some d.header.generics
-      | some (.prelude n) => (sc.l3.prelSig n).map (·.generics)
+      | some (.prelude n) => if sc.l3.exchange n then none else (sc.l3.prelSig n).map (·.generics)
       | _ => none
+    (∀ n, callee = some (.prelude n) → sc.l3.exchange n = true → c.targs ≠ [] →
+      (Modules.Stage.semantic, { rule := "OP-10", site := c.site,
+        payload := n :: (c.targs.map argumentSpelling ++ ["no written arguments"]),
+        repair := some "remove the written generic arguments" }) ∈ errors) ∧
     (generics = some [] → c.targs ≠ [] →
       (Modules.Stage.semantic, condRej "FN-2" 4 (boundCalleeSite sc.d (some i) c)
         (c.callee.text :: c.targs.map argumentSpelling)) ∈ errors) ∧
@@ -331,14 +335,25 @@ def InitializerRefusal (sc : NameScope) (errors : List Staged) : Prop :=
     ∀ id xs ks, InitializerResult sc c id xs →
       nominalHeader sc id = some ks → xs.map Argument.kind ≠ ks → Cites errors c.site "TYPE-5" 6
 
+/-- Inspect the token even if no expansion of the containing item exists.
+The head of a binding is the interface being implemented. -/
+def IntroductionReports (sc : NameScope) : Prop :=
+  ∀ (root : Nat) pt parent (pre : Modules.TyW) q k rest,
+    sc.d.constRoots[root]? = some (pt, pre ++ (.name q k :: rest), parent) →
+    (root ≠ 0 ∨ pre ≠ [] ∨ sc.d.bindsTo = none) →
+    ∀ r d, groupTarget sc pt parent q = some (.iface r d) →
+    ∀ items tail, takeItems (rest.length + 1) k rest = some (items, tail) →
+    introductionOf sc r items = none →
+    let site := (sc.d.sitesAt root pre.length parent).argument
+    let bad := (Modules.Stage.semantic, condRej "FN-3" 3 site
+      [q.text, "the application names no introduction in scope"])
+    introductionFault sc site r q k rest = some bad ∧
+      bad ∈ applicationFaults sc sc.d ∧ bad ∈ argumentFaults sc
+
 /-- No successful parent expansion or source format is required for
 an independently readable report. -/
 structure ApplicationReports (sc : NameScope) : Prop where
-  introductions : ∀ pt s w, WrittenItem sc pt s w →
-    ∀ left q k rest, w = left ++ (Modules.WTok.name q k :: rest) →
-    ∀ r d, groupTarget sc pt s q = some (.iface r d) →
-    ∀ items tail, takeItems (rest.length + 1) k rest = some (items, tail) →
-      introductionOf sc r items = none → Cites (applicationFaults sc sc.d) s "FN-3" 3
+  introductions : IntroductionReports sc
   direct : DirectChecks sc (argumentFaults sc)
   raw : RawChecks sc (argumentFaults sc)
   binding : BindingRefusal sc (argumentFaults sc)

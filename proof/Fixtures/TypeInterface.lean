@@ -643,22 +643,16 @@ private def helperScope : NameScope :=
 -- A missing prelude signature cannot establish an empty function header.
 #guard !fullArgument helperScope [] (.function (.prel "place_back") [])
 
--- The direct-call obligation must retain OP-10 and the call site even
--- though the same type argument is required at a raw function use. The
--- callee's declared generic list is not empty (FN-2 cond 4 covers that case).
+-- The direct exchange reads the written list even if it cannot expand,
+-- independently of the generic list in the supplied prelude signature.
 example {sc : NameScope} (reports : ApplicationReports sc) (i : Nat) (c : Modules.CallW)
-    (n : String) (a : Argument) (exchange : sc.l3.exchange n = true)
+    (n : String) (exchange : sc.l3.exchange n = true)
     (mem : (i, c) ∈ sc.d.writtenCalls)
-    (generic : (match (Id.run ((_root_.Kernel.resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
-        (some i) c).run {})).1 with
-      | some (.source _ _ d) => some d.header.generics
-      | some (.prelude n) => (sc.l3.prelSig n).map (·.generics)
-      | _ => none) ≠ some [])
-    (target : TargetOf sc i c (.function (.prel n) [a])) :
+    (resolved : (Id.run ((_root_.Kernel.resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+        (some i) c).run {})).1 = some (.prelude n))
+    (written : c.targs ≠ []) :
     ∃ bad, (Stage.semantic, bad) ∈ argumentFaults sc ∧ bad.rule = "OP-10" ∧ bad.site = c.site := by
-  have hdr : directHeader sc (.prel n) = some [] := by simp [directHeader, exchange]
-  obtain ⟨-, direct⟩ := reports.direct i c mem
-  simpa only [exchange, ite_true] using direct (.prel n) [a] [] target hdr (by simp) generic
+  exact ⟨_, (reports.direct i c mem).1 n resolved exchange written, rfl, rfl⟩
 
 #guard ["Array", "Slots", "Ring"].all fun name =>
   let id := DeclId.prelude name
