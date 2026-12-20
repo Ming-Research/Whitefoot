@@ -588,6 +588,75 @@ def armBeforeMatch : Program :=
   | some (.error _) => true
   | _ => false
 
+/-! TYPE-6 lines 1009 and 1023. The record can return to the parent
+between two branches of a value initializer. Even if one branch has
+delivered, the declaration is incomplete until the other branch ends. -/
+
+def splitValue (between after : List StmtW) : List StmtW :=
+  [stmt (.letValue "x" 0) (cat 800 805), ifTrue 806 0 1 [0],
+   stmt (.give (.atom (lit "1" "u8" (cat 816 820)))) (cat 815 821) [0, 0]] ++ between ++
+  [stmt (.give (.atom (lit "2" "u8" (cat 851 855)))) (cat 850 856) [0, 1]] ++ after
+
+def splitRead : Program :=
+  constructed [mainWith (splitValue
+    [stmt (.letE "y" (.atom (rd "x" (cat 830 831)))) (cat 825 832)]
+    [ifTrue 857 1 2, stmt (.letE "z" (.atom (rd "x" (cat 871 872)))) (cat 866 873) [1]])]
+
+-- The name exists but is invisible in the gap. The later sibling block
+-- [1] sees the outer binding even though the last branch also ends in 1.
+#guard match valueLookup splitRead "x" 3 with
+  | some (.error (.invisible [_])) => true
+  | _ => false
+#guard match valueLookup splitRead "x" 6 with
+  | some (.ok (.local l)) => l.point == some 0
+  | _ => false
+
+-- Check the inventory alone. A field binder and an ordinary local in
+-- distinct child blocks need a live competitor for conditions 2 and 5.
+-- A second declaration in the parent needs none for condition 4.
+def nestedNames (a : Nat) : List StmtW :=
+  [ifTrue a 1 2,
+   stmt (.letDestr (here "P") [] [("y", "x")] false (place "p" (cat (a + 10) (a + 11))) true)
+     (cat (a + 9) (a + 12)) [1],
+   stmt (.letE "x" (.atom (lit "1" "u8" (cat (a + 14) (a + 18))))) (cat (a + 13) (a + 19)) [2]]
+
+def splitConflicts (body : List StmtW) :=
+  let d := mainView body (cat 780 790)
+  (Kernel.recordLocalFaults fixtureParams l3Fixture [d] d).map fun r =>
+    (r.site, r.rule, r.payload.take 2)
+
+#guard splitConflicts (splitValue (nestedNames 822) []) == []
+#guard splitConflicts (splitValue [] (nestedNames 857)) ==
+  [(cat 866 869, "TYPE-6", ["condition 2", "x"]), (cat 870 876, "TYPE-6", ["condition 5", "x"])]
+#guard splitConflicts (splitValue
+  [stmt (.letE "x" (.atom (lit "1" "u8" (cat 843 847)))) (cat 842 848)] []) ==
+    [(cat 842 848, "TYPE-6", ["condition 4", "x"])]
+
+-- A loop's label exists but does not enclose an earlier jump even in a
+-- descendant of the body. The same jump after the opening is valid
+-- [TYPE-6 lines 1013 and 1042, condition 7].
+def orderedJump (early : Bool) : Program :=
+  let jump := stmt (.brk (some "outer")) (cat 820 832) [0, 1]
+  let loops := [stmt (.loop (some "outer") 0) (cat 800 809), stmt (.loop none 1) (cat 810 815) [0]]
+  constructed [mainWith (if early then jump :: loops else loops ++ [jump])]
+
+#guard match runProbe (orderedJump true) with
+  | .reject r => r.rule == "TYPE-6" && r.site == cat 820 832 &&
+      r.payload.take 2 == ["condition 7", "outer"]
+  | _ => false
+#guard accepted (orderedJump false)
+
+-- Check body visibility directly for the two sorts that LocalSort does
+-- not carry [TYPE-6 lines 1012 and 1014]. The same nested scope occurs
+-- before and after the opening, followed by a sibling of the body.
+def blockVisibility (sort : Kernel.DeclSort) : List Bool :=
+  let stmts := [ifTrue 800 3 4 [0, 1, 2], stmt (.loop none 1) (cat 810 815) [0],
+                ifTrue 820 3 4 [0, 1, 2], ifTrue 830 3 4 [0, 2]]
+  [0, 1, 2, 3].map (Kernel.Region.coversStmt stmts (sort.region 1 [0] 1))
+
+#guard blockVisibility .headerInvariant == [false, false, true, false]
+#guard blockVisibility .atomicBinder == [false, false, true, false]
+
 /-! ## MOD-17: a call's result released unbound
 
 An expression statement releases its call's results [the `expr_stmt` row,
