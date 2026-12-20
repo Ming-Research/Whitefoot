@@ -337,7 +337,7 @@ private def holderOrigins : Option (List Bool) := do
   let ctx := { c with body := { c.body with row := [] } }
   let entry := m.store.setRoot (.binding f.act "r") (some (.range ⟨.state o, []⟩ []))
   let input := fun (invalid : Option String) =>
-    { a with holders := [⟨"p", [], some "ended"⟩, ⟨"r", [], invalid⟩] }
+    { a with holders := [⟨"p", [], some "ended", []⟩, ⟨"r", [], invalid, []⟩] }
   let check := fun (invalid : Option String) =>
     atomicSources ctx entry s f.act (input invalid) node true
   return [check (some "ended"), check none,

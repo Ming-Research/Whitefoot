@@ -289,7 +289,7 @@ private theorem last_held {tc : TypeCells Ty} {val : Valuation} {name : String}
       | some data =>
         obtain ⟨now, sel, reads⟩ := data
         simp only [form, eq, miss, Bool.false_or, get, ht, Option.any, Bool.and_eq_true] at checked
-        exact ⟨now, sel, reads, form, List.any_eq_true.mp checked.2.2⟩
+        exact ⟨now, sel, reads, rfl, List.any_eq_true.mp checked.2.2⟩
 
 /-- The last binding of a name holds key sets its holder records. -/
 private theorem last_covered {tc : TypeCells Ty} {val : Valuation} {name : String}

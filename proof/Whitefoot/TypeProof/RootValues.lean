@@ -722,7 +722,8 @@ theorem operation {name : String} (program : ProgramInventory e.inv)
 /-- The window and exchange functions whose operands can supply a run as
 a generic argument return only unit [PRE-1]. -/
 private theorem unitResults : (["swap", "free_empty", "append", "split_off"].all fun n =>
-    (Prelude.signature n).all fun sig => sig.results.all fun p => p.ty == ([.prim "unit"] : TyW)) = true := by
+    (Prelude.signature n).all fun sig => sig.results.all fun p => decide (p.ty = ([.prim "unit"] : TyW))) =
+      true := by
   decide +kernel
 
 private theorem unitResult {name : String} {l3 : L3Params} {sig : Modules.Sig} {p : Param}
@@ -734,8 +735,8 @@ private theorem unitResult {name : String} {l3 : L3Params} {sig : Modules.Sig} {
   have ground := List.all_eq_true.mp unitResults name listed
   change Prelude.signature name = some sig at given
   rw [given] at ground
-  have all : sig.results.all (fun p => p.ty == ([.prim "unit"] : TyW)) = true := ground
-  exact beq_iff_eq.mp (List.all_eq_true.mp all p hp)
+  have all : sig.results.all (fun p => decide (p.ty = ([.prim "unit"] : TyW))) = true := ground
+  exact of_decide_eq_true (List.all_eq_true.mp all p hp)
 
 private theorem types_ty : ∀ us : List Ty, XArg.types (us.map XArg.ty) = us
   | [] => rfl
@@ -759,7 +760,7 @@ theorem preludeCall {name : String} (context : last.sc = sc ∧ last.inv = e.inv
   let dst := preludeScope name sig
   change preludeResults last name sig = true at input
   unfold preludeResults at input
-  rw [context.1, context.2] at input
+  rw [context.2] at input
   have test := List.all_eq_true.mp input x hx
   obtain ⟨own, template⟩ := Bool.and_eq_true_iff.mp test
   have ne : (x.kind == "&") = false := by simpa using own

@@ -117,7 +117,7 @@ projection has no place, the reached parameter still needs typed targets.
 Do not allow replacing a proper ancestor of any such target [REF-2]. -/
 def rowApartFrom (w : Place) (h : Option Held) (path : RowPath) : Bool :=
   match h, path.steps with
-  | some (.range _ es), _ :: _ => es.all fun z => !machineRel.properPrefix w z
+  | some (.range _ es _), _ :: _ => es.all fun z => !machineRel.properPrefix w z
   | _, _ => (heldRowPlaces path h).all fun z => !w.overlaps z
 
 /-- Whether, in activation `act` of body `b`, the places two different

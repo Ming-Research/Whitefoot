@@ -1120,7 +1120,7 @@ private def unavailablePage : Bool × Bool :=
 -- alone is the right capture for a reference formed before the append.
 private def shortPageRecord : Lowered :=
   { pageBinding 6 1 with patch := [((0, 1), patchRow (fun _ h => match h with
-      | .range b es => .range b (es.take 1)
+      | .range b es ks => .range b (es.take 1) ks
       | _ => h) id)] }
 
 #eval expectEq "fresh page, complete and shortened binding records and final stores"
