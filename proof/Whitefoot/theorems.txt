@@ -676,7 +676,7 @@ MemberOrdinaryPlaces L12 proved memberOrdinaryPlaces
 # #1122 ConcurrencyProof/MemberObjectPlaces.lean
 MemberObjectPlaces L12 proved memberObjectPlaces
 # #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
-MemberPlacesStable L12 open
+MemberPlacesStable L12 proved memberPlacesStable
 # ConcurrencyProof/MemberRows.lean
 MemberRowTransfers L12 open
 # ConcurrencyProof/MemberPending.lean
