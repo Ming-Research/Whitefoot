@@ -1505,31 +1505,73 @@ example {src : NameScope} {s id sel} (h : SelectedUse src s (.nominal id []) id 
 
 end RunPositions
 
--- B has no usable table. The invalid qualifier B<Tag> and the
--- independent error inside Tag have different source spans.
-private def qualifierChild (nested : Bool) : Bool :=
+-- The interface declares run, but B has not supplied its entry.
+private def pendingMember (nested : Bool) (name : String) (qualifier : List TyW) :
+    NameScope × DeclView × BindEntry :=
   let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 12 15 }] (cat 10 17)
   let b := bindingView "B" "I" [] [] (cat 18 24)
   let relay := unitFnAt "relay" 25 [{ name := "g", kind := "fn", fnSig := some unitSigW }]
-  let q : Path := ⟨.here, ["B", "run"]⟩
+  let q : Path := ⟨.here, ["B", name]⟩
   let e : BindEntry := if nested then
-      { member := "run", fn := here "relay", site := cat 42 70, targs := [.fnArg q 0 1 :: tyN "Tag"] }
+      { member := "run", fn := here "relay", site := cat 42 70,
+        targs := [.fnArg q 0 qualifier.length :: qualifier.flatten] }
     else
-      { member := "run", fn := q, site := cat 42 70, qualifier := [tyN "Tag"], qualifierSite := some (cat 50 56) }
+      { member := "run", fn := q, site := cat 42 70, qualifier,
+        qualifierSite := if qualifier.isEmpty then none else some (cat 50 56) }
   let d := { bindingView "C" "I" [] [e] (cat 32 76) with
     rawArgSites := if nested then [(0, cat 50 61)] else []
-    rawQualifierSites := if nested then [(0, cat 50 56)] else []
-    argumentSites := [((1, if nested then 2 else 1), { argument := cat 52 55 })] }
+    rawQualifierSites := if nested && !qualifier.isEmpty then [(0, cat 50 56)] else []
+    argumentSites := if qualifier.isEmpty then [] else
+      [((1, if nested then 2 else 1), { argument := cat 52 55 })] }
   let p := constructed [.decl tag, .decl i, .decl b, .decl relay, .decl d]
-  let src := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  (NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d, b, e)
+
+-- The invalid qualifier B<Tag> and the independent error inside Tag
+-- have different spans. Test the child even when the parent is missing.
+private def qualifierChild (nested : Bool) : Bool :=
+  let (src, b, e) := pendingMember nested "run" [tyN "Tag"]
   let bad := nominalRejection (cat 52 55) tagId [.ty] []
   (bindingInterface src (.decl bundleModule "B") b).isNone &&
     (FullArguments.read src none e.site [entryItem e]).isNone &&
-    applicationFaults src d == [bad] && (argumentFaults src).contains bad &&
-    (moduleStaged src.pr src.l3 p src.m).contains bad
+    applicationFaults src src.d == [bad] && (argumentFaults src).contains bad &&
+    (moduleStaged src.pr src.l3 src.p src.m).contains bad
 
 #guard qualifierChild false
 #guard qualifierChild true
+
+private def memberReports (nested : Bool) (name : String) (qualifier : List TyW)
+    (deps : List DeclRef) (expected : List Staged) : Bool :=
+  let (src, b, e) := pendingMember nested name qualifier
+  let reports := moduleStaged src.pr src.l3 src.p src.m
+  let site := if nested then cat 50 61 else e.site
+  (bindingInterface src (.decl bundleModule "B") b).isNone &&
+    (FullArguments.read src none e.site [entryItem e]).isNone &&
+    ((resolveFns src none e.site [entryItem e]).run' []).isNone &&
+    bindingDeps src src.d == deps &&
+    (argumentFaults src).filter (fun x => x.2.rule == "FN-3") == expected &&
+    reports.filter (fun x => x.2.rule == "FN-3" && [site, cat 50 56].contains x.2.site) == expected
+
+-- Only a declared member selected without arguments on B gives an edge.
+-- It cannot yet supply a function, and gives no missing-member report.
+private def awaitingTable (nested : Bool) : Bool :=
+  memberReports nested "run" [] [.decl bundleModule "B"] []
+
+private def absentMember (nested : Bool) : Bool :=
+  memberReports nested "missing" [] [] [(.semantic, condRej "FN-3" 6
+    (if nested then cat 50 61 else cat 42 70) ["B::missing", "no such member"])]
+
+private def illegalQualifier (nested : Bool) (w : TyW) (text : String) : Bool :=
+  memberReports nested "run" [w] [] [(.semantic, condRej "FN-3" 3 (cat 50 56)
+    [text, "a binding name takes no arguments"])]
+
+#guard awaitingTable false
+#guard awaitingTable true
+#guard absentMember false
+#guard absentMember true
+#guard illegalQualifier false (tyP "u8") "B<u8>"
+#guard illegalQualifier true (tyP "u8") "B<u8>"
+#guard illegalQualifier false (tyN "Tag") "B<Tag>"
+#guard illegalQualifier true (tyN "Tag") "B<Tag>"
 
 set_option maxRecDepth 4096 in
 example : MemberUse (sc introFn) introFn.site (.nominal tagId []) := by
