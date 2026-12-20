@@ -1974,21 +1974,20 @@ example : ConstApplication
 
 /-- `struct Holder<interface G: G<m>> { x: G<m> }`: an interface application
 at the head of a written type, outside any binding. -/
+private def groupDecl : DeclView :=
+  { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+    header := { generics := [{ name := "G", kind := "interface", group := some (here "G"), binders := ["m"] }] },
+    fields := [{ name := "x", ty := tyN "G" [[.const { left := .name "m" }]], site := cat 20 30 }] }
+
 private def groupHead : Program :=
   constructed
     [.decl (ifaceView "G" [] (cat 6 9) [{ name := "n", kind := "const", ty := tyP "u64" }]),
-     .decl { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
-             header := { generics := [{ name := "G", kind := "interface", group := some (here "G"),
-                                        binders := ["m"] }] },
-             fields := [{ name := "x", ty := tyN "G" [[.const { left := .name "m" }]], site := cat 20 30 }] },
+     .decl groupDecl,
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
 #guard VerdictInputs.sourceRecords groupHead
 #guard !(slotsOf fixtureParams l3Fixture groupHead "Holder").isEmpty
 #guard !VerdictInputs.judgedClean groupHead
-
-private def groupDecl : DeclView :=
-  ((groupHead.view constructedFile).decls.find? (·.name == "Holder")).getD default
 
 -- The head of the field is an application of the root, though its
 -- derivation (`Expands.group`) holds none of its items.
