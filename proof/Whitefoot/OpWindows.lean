@@ -471,8 +471,8 @@ def winTakeFront : WindowRow where
     [rEq (.add (tM "w'" "len") (tK 1)) (tM "w" "len"), rEq (tM "w'" "cap") (tM "w" "cap"),
      rLe (tK 0) (tM "w'" "head"), rLe (tM "w'" "head") (tM "w'" "cap")]
 
--- spec TABLE.operation aa3a0214edb9e4d3
--- spec OP-10 91b7f08bd3631ee3
+-- spec TABLE.operation 6801deec0fd1ee69
+-- spec OP-10 743d9336c2f3f311
 /-- `clear`: always defined; each element of w consumed in ascending index
 order, each taking its release, and w' holds none and keeps w's storage,
 capacity, ring head and pages, allocating nothing. An element whose type's
