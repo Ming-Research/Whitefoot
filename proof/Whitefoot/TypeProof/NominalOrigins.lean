@@ -175,6 +175,27 @@ theorem BindingHop.step {o q r b src} (h : BindingHop o q r b src) (kind : o.sc.
   rw [pt, same] at target
   exact ⟨_, hm, _, _, hd, kind, rfl, Or.inl ⟨w, o.parent, place, q, b, tok, target⟩⟩
 
+/-- A member reference selects one entry, even when several entries
+publish the same function. A written dependency alone does not identify
+the value or its source. -/
+structure MemberHop (o : ArgumentPosition) (q : Modules.Path) (r : DeclRef)
+    (b : Modules.DeclView) (i : Nat) (src : NameScope) (e : Modules.BindEntry) : Prop where
+  target : fnArgTarget o.sc q o.pt o.parent = .ok (.member r b i)
+  scope : scopeOf o.sc r b = some src
+  entry : b.entries[i]? = some e
+  selected : ∃ args a,
+    Expands o.sc o.pt o.parent [[.name { q with comps := q.comps.dropLast } 0]] args ∧
+    bindingMemberArg b i args = some a ∧ a.kind = .fn ∧
+    Expands src none e.site [entryItem e] [a]
+  step : o.sc.d.kind = .binding →
+    (o.inBindingList ∨ (o.tok = 0 ∧ ∃ j e', o.sc.d.entries[j]? = some e' ∧
+      o.root = entryRoot o.sc.d j)) →
+    BindingStep o.sc.pr o.sc.l3 o.sc.p (.decl o.sc.m o.sc.d.name) r
+
+theorem MemberHop.intact {o q r b i src e} (h : MemberHop o q r b i src e) : EntryIntact e := by
+  obtain ⟨_, _, _, _, _, read⟩ := h.selected
+  exact read.entryIntact
+
 /-- Follow one output position through its supplying lists. Each
 transition keeps both the parent for the written token and the site at
 which the list was expanded. Binding arguments precede all entries. -/
@@ -203,6 +224,11 @@ inductive SuppliesNominal (out : ArgumentPosition) :
       BindingHop (o.atToken tok) q r b src → b.bindsTo = some (target, args) →
       BindingTarget src target dst →
       Expands src none (b.sitesAt 0 0 b.site).argument args xs → b.entries[i]? = some e →
+      SuppliesNominal out ⟨src, none, e.site, entryRoot b i, 0⟩ e.site [entryItem e] 0 path →
+      SuppliesNominal out o s ws j path
+  | member (o : ArgumentPosition) (s ws j tok q r b i src e path) :
+      Picks o.sc o.pt s o.tok ws j tok [.fnArg q 0] 0 →
+      MemberHop (o.atToken tok) q r b i src e →
       SuppliesNominal out ⟨src, none, e.site, entryRoot b i, 0⟩ e.site [entryItem e] 0 path →
       SuppliesNominal out o s ws j path
 

@@ -847,10 +847,20 @@ def forwardedArgs (sc : NameScope) (gi : Nat) (g : Generic) : List XArg :=
   (Modules.indexed (fnBinders sc)).filterMap fun (k, n) =>
     if n.startsWith s!"#{gi}." then some (XArg.formal k) else none
 
-/-- A binding entry as the written item it stands for: its function with its
-written arguments. -/
-def entryItem (e : Modules.BindEntry) : TyW :=
+/-- The raw entry remains available to the diagnostics of its children. -/
+def entryStream (e : Modules.BindEntry) : TyW :=
   .fnArg e.fn e.targs.length e.qualifier.length :: (e.qualifier ++ e.targs).flatten
+
+/-- Reading the prefix stream must preserve each separately stored item,
+including the boundary between the qualifier and trailing arguments. -/
+abbrev EntryIntact (e : Modules.BindEntry) : Prop :=
+  fnArgumentItems e.targs.length e.qualifier.length (e.qualifier ++ e.targs).flatten =
+    some (e.qualifier, e.targs, [])
+
+/-- An unreadable entry still occupies its ordinal. A required item
+with no tokens fails expansion, whereas an empty list would succeed. -/
+def entryItem (e : Modules.BindEntry) : TyW :=
+  if EntryIntact e then entryStream e else []
 
 /-- The tokens a written argument list holds: no function argument in it
 nests deeper. -/

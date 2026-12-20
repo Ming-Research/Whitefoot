@@ -54,6 +54,14 @@ def referentBody (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Mo
 def ItemAt (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) (a : Argument) : Prop :=
   ∃ xs, Expands sc pt s [referentBody sc pt s w] xs ∧ a ∈ xs
 
+theorem ItemAt.entryIntact {sc pt s a} {e : Modules.BindEntry}
+    (h : ItemAt sc pt s (entryItem e) a) : EntryIntact e := by
+  obtain ⟨xs, read, _⟩ := h
+  by_cases ok : EntryIntact e
+  · exact ok
+  · rw [entryItem, if_neg ok] at read
+    exact False.elim (read.noEmptyItem (List.mem_cons_self ..))
+
 def WrittenItem (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Prop :=
   (pt, w, s) ∈ expansionItems sc.d ∨
     (pt = none ∧ ∃ entry ∈ sc.d.entries, s = entry.site ∧ w = entryItem entry)
@@ -132,7 +140,7 @@ def BindingEntries (sc : NameScope) (errors : List Staged) : Prop :=
           (qualifiedCalleeSpelling e.fn (e.qualifier.map argumentSpelling) :: e.targs.map argumentSpelling)) ∈ errors) ∧
       (target.takesArguments sc = true →
         ∀ r xs ks, target.ordinaryRef = some r →
-          Expands sc none e.site [entryItem e] [.function r xs] →
+          Expands sc none e.site e.targs xs →
           functionHeader sc r = some ks → xs.map Argument.kind ≠ ks → Cites errors e.site "FN-2" 1)) ∧
   ∀ bad ∈ entryFaults sc sc.d, bad ∈ errors ∧ ∃ e ∈ sc.d.entries, bad.2.site = e.site
 

@@ -136,7 +136,7 @@ private def splitScope (whole : Bool) : NameScope :=
   let bad : List Kernel.Staged := [(.semantic, condRej "FN-2" 1 e.site
     ["helper", s!"{["type"]}", s!"{["type", "type"]}"])]
   sc.p.unitModules.contains bundleModule && (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
-    entryItem e == entryItem (splitEntry true) &&
+    entryStream e == entryStream (splitEntry true) && decide (EntryIntact e) == whole &&
     functionHeader sc (.decl bundleModule "helper") == some [.ty] &&
     (match fnArgTarget sc e.fn none e.site e.qualifier with
      | .ok target => target.takesArguments sc && target.ordinaryRef == some (.decl bundleModule "helper")
@@ -195,56 +195,40 @@ private def memberUseItems : List TyW := [[.fnArg ⟨.here, ["B", "run"]⟩ 0]]
     applicationFaults sc d == [bad] && (argumentFaults sc).contains bad &&
     (moduleStaged sc.pr sc.l3 p sc.m).contains bad
 
-set_option maxRecDepth 4096 in
-private theorem flattened : Expands (splitScope false) none (cat 30 35) [entryItem (splitEntry false)]
-    [.function (.decl bundleModule "helper") [.int 8 false, .int 8 false]] := by
-  have read : Expands (splitScope false) none (cat 30 35) [tyP "u8"] [.int 8 false] :=
-    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
-  exact .function _ _ _ (here "helper") 2 (tyP "u8" ++ tyP "u8") [tyP "u8", tyP "u8"] _
-    (.decl bundleModule "helper") [.int 8 false, .int 8 false] rfl rfl rfl rfl
-    (.append _ _ _ _ _ _ _ read read)
+-- The two streams are indistinguishable after flattening. The
+-- malformed one can pass the independent checks, but no use of the
+-- binding or of its member can reconstruct the helper from it.
+example (ok : splitReady = true) :
+    let sc := splitScope false
+    ArgumentsPass sc.pr sc.l3 sc.p := by
+  exact argumentsPass_sound _ _ _ (Bool.and_eq_true_iff.mp ok).2
 
--- Both statements use the same reconstructed function. The reporting
--- clause fails even before asking for ArgumentsPass. The guard above
--- also checks every premise needed to apply the kind clause.
-set_option maxRecDepth 4096 in
-set_option maxHeartbeats 1000000 in
-example (ok : splitReady = true) : ¬ ApplicationReportChecks ∧ ¬ ArgumentKindsAndScope := by
-  let sc := splitScope false
-  let e := splitEntry false
-  let r := DeclRef.decl bundleModule "helper"
-  let xs : List Argument := [.int 8 false, .int 8 false]
-  have read : Expands sc none e.site [entryItem e] [.function r xs] := flattened
-  have member : e ∈ sc.d.entries := List.mem_cons_self ..
-  have hdr : functionHeader sc r = some [.ty] := rfl
-  have mismatch : xs.map Argument.kind ≠ [.ty] := by
-    change [Kind.ty, Kind.ty] ≠ [.ty]
-    decide
-  change (decide (sc.m ∈ sc.p.unitModules) && argumentsPass sc.pr sc.l3 sc.p) = true at ok
-  obtain ⟨hm, checked⟩ := Bool.and_eq_true_iff.mp ok
-  have unit : sc.m ∈ sc.p.unitModules := of_decide_eq_true hm
-  have decl : (sc.f, sc.d) ∈ moduleDecls sc.p sc.m := List.mem_iff_getElem?.mpr ⟨2, rfl⟩
-  have pass : ArgumentsPass sc.pr sc.l3 sc.p := argumentsPass_sound _ _ _ checked
-  have clean := pass sc.m unit
-  constructor
-  · intro reports
-    have entries : BindingEntries sc (argumentFaults sc) :=
-      (reports sc.pr sc.l3 sc.p sc.m unit clean.1 sc.f sc.d decl).entries
-    have atEntry := entries.1 e member
-    have found : fnArgTarget sc e.fn none e.site e.qualifier =
-        .ok (.source r (unitFnAt "helper" 10 [{ name := "A" }])) := rfl
-    rw [found] at atEntry
-    obtain ⟨payload, bad⟩ := atEntry.2 rfl r xs [.ty] rfl read hdr mismatch
-    have empty : argumentFaults sc = [] := (clean.2.2 sc.f sc.d decl).2.2
-    rw [empty] at bad
-    exact List.not_mem_nil bad
-  · intro kinds
-    have uses : UseChecks sc :=
-      (kinds sc.pr sc.l3 sc.p sc.m unit clean.1 sc.f sc.d decl pass).uses
-    have used : ArgumentUse sc e.site (.function r xs) :=
-      .inr (.inl ⟨none, entryItem e, .inr ⟨rfl, e, member, rfl, rfl⟩,
-        [.function r xs], read, List.mem_cons_self ..⟩)
-    exact mismatch (uses.argumentKinds e.site _ used r xs [.ty] (.self _) hdr)
+example (a : Argument) :
+    ¬ ItemAt (splitScope false) none (cat 30 35) (entryItem (splitEntry false)) a := by
+  intro h
+  exact (by decide : ¬ EntryIntact (splitEntry false)) h.entryIntact
+
+private theorem noRead {ws : List TyW} (h : readsHelper (splitScope false) ws false = true) :
+    ¬ ∃ xs, Expands (splitScope false) none (splitEntry false).site ws xs := by
+  apply FullArguments.absent.mp
+  unfold readsHelper at h
+  dsimp only at h
+  split at h <;> first | assumption | simp at h
+
+example (bad : readsHelper (splitScope false) groupUseItems false = true) :
+    ¬ ∃ xs, Expands (splitScope false) none (cat 30 35) groupUseItems xs :=
+  noRead bad
+
+example (bad : readsHelper (splitScope false) memberUseItems false = true) :
+    ¬ ∃ xs, Expands (splitScope false) none (cat 30 35) memberUseItems xs :=
+  noRead bad
+
+-- Failure must not compact the later entry into the earlier ordinal.
+#guard
+  let es := [splitEntry false, splitEntry true]
+  let items := es.map entryItem
+  items == [[], entryStream (splitEntry true)] &&
+    readsHelper (splitScope false) items false
 
 end EntryBoundary
 

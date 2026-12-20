@@ -172,6 +172,27 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       introductionOf sc r items = some (gi, g) →
       Expands sc pt site [.name q n :: rest] (forwards sc gi g)
 
+/-- Zero-width groups have a written head. An absent item cannot be
+skipped, even when a later item supplies a complete token stream. -/
+theorem Expands.noEmptyItem {sc pt s ws xs} (h : Expands sc pt s ws xs) : [] ∉ ws := by
+  induction h with
+  | append _ _ _ _ _ _ _ _ _ first rest =>
+    intro mem
+    exact (List.mem_cons.mp mem).elim (fun eq => first (List.mem_singleton.mpr eq)) rest
+  | atom sc pt s w t a _ read _ _ =>
+    intro mem
+    have eq := List.mem_singleton.mp mem
+    subst w
+    change (Except.error none : Except (Option Modules.Rejection) Ty) = .ok t at read
+    cases read
+  | _ => simp
+
+theorem Expands.entryIntact {sc pt s xs} {e : Modules.BindEntry}
+    (h : Expands sc pt s [entryItem e] xs) : EntryIntact e := by
+  by_cases ok : EntryIntact e
+  · exact ok
+  · exact False.elim (h.noEmptyItem (by simp [entryItem, ok]))
+
 /-- The function identity includes its complete ordered substitution. -/
 structure Instance where
   fn : DeclRef

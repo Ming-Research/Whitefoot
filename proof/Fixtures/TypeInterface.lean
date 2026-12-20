@@ -1199,6 +1199,26 @@ private def missingConsts : List Staged :=
 #guard missingConsts == ([("absent", cat 19 25), ("missing", cat 28 35), ("unknown", cat 67 74)].filterMap
   fun (name, site) => (missRejection (constNameUse name none site) (.absent [])).map fun r => (.resolution, r))
 
+-- Only a resolution report for the same const payload is superseded.
+-- Change the stage, rule or payload independently at the coarse span.
+#guard
+  let xs : Param := { name := "xs", ty := tyN "Array" [tyP "u8", [.const { left := .name "absent" }]] }
+  let d := { fnView "apply" { params := [xs] } [] (cat 2 40) with
+    argumentSites := [((0, 2), { argument := cat 19 25 })] }
+  let p := constructed [.decl d]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let inv := Inventory.ofProgram sc.pr sc.l3 p
+  match missRejection (constNameUse "absent" none d.site) (.absent []) with
+  | none => false
+  | some coarse =>
+    let precise : Staged := (.resolution, { coarse with site := cat 19 25 })
+    let keep : List Staged := [(.semantic, coarse), (.resolution, { coarse with rule := "TYPE-5" }),
+      (.resolution, { coarse with payload := ["different"] })]
+    let filtered := argumentReports sc inv ((.resolution, coarse) :: keep)
+    constResolution sc == [precise] && filtered == keep ++ argumentReports sc inv [] &&
+      !filtered.contains (.resolution, coarse) && (argumentFaults sc).contains precise &&
+      (moduleStaged sc.pr sc.l3 p sc.m).contains precise
+
 -- Two identical constructor arguments in one initializer have two sites.
 #guard
   let tag : DeclView := { kind := .struct, name := "Tag", site := cat 2 9, header := narrowHeader }
@@ -1357,6 +1377,27 @@ private def check (first : Bool) (w : TyW) (nominal : Bool) : Bool :=
 #guard [true, false].all fun first => check first (tyP "u8") false
 #guard check true (tyN "Tag") true
 #guard check false (tyN "Tag") true
+
+-- Skipping A moves the token cursor by one and the expanded index by
+-- zero. Recover the occurrence even when there is no nominal subterm.
+set_option maxRecDepth 4096 in
+example (first : Bool) :
+    let sc := context first (tyP "u8")
+    let ws := children first (tyP "u8")
+    Picks sc none sc.d.site 1 ws 0 (if first then 2 else 1) (tyP "u8") 0 ∧
+    ¬ Picks sc none sc.d.site 1 ws 0 (if first then 1 else 2) (tyN "A") 0 := by
+  intro sc ws
+  have atom : Expands sc none sc.d.site [tyP "u8"] [.int 8 false] :=
+    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
+  have picked : Picks sc none sc.d.site 1 ws 0 (if first then 2 else 1) (tyP "u8") 0 := by
+    cases first with
+    | false => exact .first _ _ _ _ _ atom (by decide)
+    | true =>
+      have skip : Expands (context true (tyP "u8")) none (cat 20 50) [tyN "A"] [] :=
+        FullArguments.reads.1 _ _ _ _ _ rfl
+      exact .later 1 _ _ [] 0 _ _ _ skip (.first _ _ _ _ _ atom (by decide))
+  refine ⟨picked, fun other => ?_⟩
+  cases (picked.unique other).2.1
 
 -- A primitive has no nominal subterm to select.
 example {src : NameScope} {s id args sel} :
@@ -1525,49 +1566,50 @@ private def choice : Selection := ⟨forwarded, [entryItem relay], 0, [0], fn, n
 #guard nominalHeader (chain outer) tagId == some [.ty] && !fitsNominal (chain outer) tagId []
 #guard (argumentFaults (chain bound)).contains (nominalRejection (cat 71 74) tagId [.ty] [])
 
-private theorem noEmptyPath {o out : ArgumentPosition} {s j path} :
-    ¬ SuppliesNominal out o s [] j path := by
-  intro h
-  cases h <;> cases ‹Picks ..›
-
-private theorem noMemberPath {o : ArgumentPosition} {q : Path} {out : ArgumentPosition}
-    (read : Expands o.sc o.pt o.parent [[.fnArg q 0]] [fn]) :
-    ¬ SuppliesNominal out o o.parent [[.fnArg q 0]] 0 [0] := by
-  have pick : Picks o.sc o.pt o.parent o.tok [[.fnArg q 0]] 0 o.tok [.fnArg q 0] 0 :=
-    .first _ _ _ _ _ read (by decide)
-  intro h
-  cases h with
-  | binding | entry =>
-    rename_i p inner
-    cases (pick.unique p).2.1
-  | child =>
-    rename_i items splitItems role p inner
-    have eq := (pick.unique p).2.1
-    cases eq
-    cases items with
-    | nil => exact noEmptyPath inner
-    | cons => cases splitItems
+private def supplied : ArgumentPosition := ⟨chain bound, none, entry.site, 1, 1⟩
 
 set_option maxRecDepth 4096 in
+set_option maxHeartbeats 800000 in
 example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
-    ¬ choice.report tagId [.ty] [] := by
-  have read : Expands (chain outer) none relay.site [entryItem relay] [fn] := by
-    refine .boundMember _ _ _ relay.fn (.decl bundleModule "B") bound 0 (chain bound)
-      [.int 8 false, fn] fn rfl rfl ?_ rfl rfl
+    choice.report tagId [.ty] [] ∧
+    BindingStep fixtureParams l3Fixture (chain outer).p
+      (.decl bundleModule "C") (.decl bundleModule "B") := by
+  have tagRead (s : Site) : Expands (chain bound) none s [tyN "Tag"] [memberTag] :=
+    .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+  have fnRead (s : Site) : Expands (chain bound) none s [entryItem entry] [fn] :=
+    .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] _ (.decl bundleModule "helper")
+      [memberTag] rfl rfl rfl rfl (tagRead s)
+  have groupRead : Expands (chain outer) none relay.site [tyN "B"] [.int 8 false, fn] := by
     refine .binding _ _ _ (here "B") (.decl bundleModule "B") bound (chain bound)
       (here "I") [tyP "u8"] (chain target) [.int 8 false] [fn] rfl rfl rfl
-      ⟨.decl bundleModule "I", target, rfl, rfl⟩ ?_ rfl rfl ?_
-    · exact .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl
-        (by intro _ _ _ h; cases h) rfl
-    · exact .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] _
-        (.decl bundleModule "helper") [memberTag] rfl rfl rfl rfl
-        (.nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..))
+      ⟨.decl bundleModule "I", target, rfl, rfl⟩ ?_ rfl rfl (fnRead bound.site)
+    exact .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl
+      (by intro _ _ _ h; cases h) rfl
+  have read : Expands (chain outer) none relay.site [entryItem relay] [fn] :=
+    .boundMember _ _ _ relay.fn (.decl bundleModule "B") bound 0 (chain bound)
+      [.int 8 false, fn] fn rfl rfl groupRead rfl rfl
+  have hop : MemberHop forwarded relay.fn (.decl bundleModule "B") bound 0 (chain bound) entry := by
+    refine ⟨rfl, rfl, rfl, ⟨[.int 8 false, fn], fn, groupRead, rfl, rfl, fnRead entry.site⟩, ?_⟩
+    intro _ _
+    exact ⟨bundleModule, List.mem_cons_self .., constructedFile, outer,
+      List.mem_iff_getElem?.mpr ⟨4, rfl⟩, rfl, rfl,
+      .inr (.inl ⟨relay, List.mem_cons_self .., rfl, bound, 0, rfl⟩)⟩
+  have child : ChildPath fn [0] memberTag :=
+    .function _ [memberTag] 0 memberTag [] _ rfl (.self _)
   refine ⟨.written forwarded (entryItem relay) [fn] 0 [0] rfl rfl
     (.inr ⟨rfl, relay, List.mem_cons_self .., rfl, rfl⟩) ⟨[], [], rfl, rfl⟩
-    (.inr (.inr ⟨0, relay, rfl, rfl, rfl⟩)) read rfl
-    (.function _ [memberTag] 0 memberTag [] _ rfl (.self _)), ?_⟩
-  rintro ⟨out, _, _, _, supply, _⟩
-  exact noMemberPath (o := forwarded) (q := relay.fn) (out := out) read supply
+    (.inr (.inr ⟨0, relay, rfl, rfl, rfl⟩)) read rfl child,
+    ⟨supplied, [], child, rfl, ?_, ?_⟩, hop.step rfl (.inr ⟨rfl, 0, relay, rfl, rfl⟩)⟩
+  · refine SuppliesNominal.member forwarded relay.site [entryItem relay] 0 0 relay.fn
+      (.decl bundleModule "B") bound 0 (chain bound) entry [0]
+      (.first _ _ _ _ _ read (by decide)) hop ?_
+    exact .child _ _ _ _ 0 (.fnArg (here "helper") 1) (tyN "Tag") [tyN "Tag"] 0 []
+      (.first _ _ _ _ _ (fnRead entry.site) (by decide)) rfl (.inr ⟨here "helper", 1, 0, rfl, rfl⟩)
+      (.written _ _ _ _ 1 (here "Tag") 0 [] (.first _ _ _ _ _ (tagRead entry.site) (by decide)) rfl rfl)
+  · refine NominalReport.of_fault (o := supplied) (q := here "Tag") (items := []) rfl
+      ⟨[.fnArg (here "helper") 1], [], [], rfl, rfl, .inl (by decide),
+        rfl, rfl, tagRead supplied.site⟩ ?_
+    simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
 
 end EntryOrigin
 

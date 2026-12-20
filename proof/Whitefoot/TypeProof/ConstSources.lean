@@ -255,7 +255,11 @@ private theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
     (hw : WrittenItem sc pt s w) : Rooted sc.d (pt, w, s) := by
   rcases hw with raw | ⟨rfl, e, he, rfl, rfl⟩
   · exact expansion_item raw
-  · exact whole (entry_root he)
+  · unfold entryItem
+    split
+    · exact whole (entry_root he)
+    · intro c hc
+      exact List.not_mem_nil hc
 
 /-! ## Semantic diagnostics at an existing slot -/
 
@@ -965,20 +969,23 @@ theorem entryCorrespondence {es : List Modules.BindEntry}
     (e : Expands sc pt s (es.map entryItem) xs) :
     xs.length = es.length ∧ (∀ c, Argument.constant c ∉ xs) ∧
     ∀ (i : Nat) a, xs[i]? = some a →
-      ∃ entry, es[i]? = some entry ∧ Expands sc pt entry.site [entryItem entry] [a] := by
+      ∃ entry, es[i]? = some entry ∧ EntryIntact entry ∧
+        Expands sc pt entry.site [entryItem entry] [a] := by
   induction es generalizing xs with
   | nil => cases e; simp
   | cons entry es ih =>
     obtain ⟨ys, zs, first, more, rfl⟩ := split_expansion e
     obtain ⟨width, tail, indexed⟩ := ih more
-    unfold entryItem at first
-    cases single_of first _ rfl with
+    have ok := first.entryIntact
+    have raw := first
+    rw [entryItem, if_pos ok, entryStream] at raw
+    cases single_of raw _ rfl with
     | other _ _ ne =>
       refine ⟨congrArg Nat.succ width, fun c h => ?_, ?_⟩
       · exact (List.mem_cons.mp h).elim (fun eq => ne c eq.symm) (tail c)
       · rintro (_ | i) a ha
         · cases ha
-          exact ⟨entry, rfl, expansion_at first entry.site⟩
+          exact ⟨entry, rfl, ok, expansion_at first entry.site⟩
         · exact indexed i a ha
 
 private theorem entry_positions {es : List Modules.BindEntry}
