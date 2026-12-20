@@ -126,7 +126,7 @@ private theorem prepared (old : Within chosen d.b d.f.act d.m.store)
     {x : String} (slot : Slot d.b e x) {held : Held} {ts : List Place}
     (ht : held.targets = some ts)
     (record : transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
-      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts held.base = true)
+      d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts held.support = true)
     {q : Place} (hq : q ∈ ovPlaces (rowSels e.path.steps held.sel?)) : Under chosen q := by
   simp only [transferBindMatches, d.last_not_transfer, Bool.false_and, Bool.or_false, beq_self_eq_true,
     Bool.true_and] at record
@@ -148,7 +148,7 @@ private theorem prepared (old : Within chosen d.b d.f.act d.m.store)
     | own => simp [arg] at loc
     | ref p =>
       simp only [arg] at loc
-      obtain ⟨l, member, checks⟩ := List.any_eq_true.mp loc
+      obtain ⟨l, member, checks⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp loc).2
       obtain ⟨pre, fn, writes, dest, post, events, state⟩ := RowPrefixReferencesProof.first_tail first
       have mem : Ev.call fn args writes dest true ∈ d.node.evs := by simp [events]
       obtain ⟨_, _, _, typed, tails, rows, _⟩ := d.reached.1
@@ -189,7 +189,7 @@ private theorem ordinary (d : RowRun C P Ty) (old : Within chosen d.b d.f.act d.
     {e : RowEntry} (he : e ∈ d.b.row) (hw : e.cat = .writes)
     {x : String} (slot : Slot d.b e x) {held : Held} {ts : List Place}
     (ht : held.targets = some ts)
-    (bind : RowEvent.refBind (.binding d.f.act x) ts held.base ∈ d.events)
+    (bind : RowEvent.refBind (.binding d.f.act x) ts held.support ∈ d.events)
     {q : Place} (hq : q ∈ ovPlaces (rowSels e.path.steps held.sel?)) : Under chosen q := by
   have reserved : machineName x = true := by
     rcases slot with rfl | ⟨i, _, _, rfl⟩

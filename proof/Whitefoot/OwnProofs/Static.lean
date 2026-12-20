@@ -804,9 +804,9 @@ theorem Holds.entries (ha : Holds b m a) (p keys : RPlace Ty) (x : String) (i : 
   obtain ⟨s, chosen, rfl⟩ := List.mem_map.mp hs
   refine ⟨targets t ht, ?_⟩
   rcases List.mem_append.mp chosen with direct | inherited
-  · exact (Fits.resolve ha keys hk s direct).mono (by unfold cap; omega)
+  · exact (Fits.resolve ha keys hk s direct).mono (by omega)
   obtain ⟨u, hu, rfl⟩ := List.mem_map.mp inherited
-  exact (Fits.dependencies ha keys u hu).2.mono (by unfold cap; omega)
+  exact (Fits.dependencies ha keys u hu).2.mono (by omega)
 
 theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
     (he : e ∈ b.nodes.flatMap (·.evs)) : Holds b (m + e.refBounds.2.2) (evStep c a e).1 := by

@@ -272,14 +272,21 @@ theorem indepMember {cx pt c r iface name} : Indep (memberCall cx pt c r iface n
   unfold memberCall
   repeat' indep_step
 
+set_option maxHeartbeats 800000 in
+theorem indepInferred {cx pt c n} : Indep (Prelude.inferredArgs cx pt c n) := by
+  unfold Prelude.inferredArgs
+  repeat' first
+    | with_reducible exact indepAtom
+    | with_reducible exact indepOperands
+    | indep_step
+
 set_option maxHeartbeats 1000000 in
 theorem indepCall {cx pt c} : Indep (callTy cx pt c) := by
   unfold callTy
   repeat' first
     | with_reducible exact indepResolve
     | with_reducible exact indepConstruction
-    | with_reducible exact indepAtom
-    | with_reducible exact indepDiscard indepAtom
+    | with_reducible exact indepInferred
     | with_reducible exact indepMember
     | with_reducible exact indepOperands
     | with_reducible exact indepArgs
@@ -377,8 +384,12 @@ theorem constructEq (c id v) :
     constructionTy (withLocals cx L) pt c id v = constructionTy (withLocals cx L') pt c id v := by
   simp only [constructionTy, wInv, wSc, checkOperandsEq same, checkArgsEq same, ↓boolBranch]
 
+theorem inferredEq (c : CallW) (n : String) :
+    Prelude.inferredArgs (withLocals cx L) pt c n = Prelude.inferredArgs (withLocals cx L') pt c n := by
+  simp only [Prelude.inferredArgs, wSc, atomEq same, checkOperandsEq same]
+
 theorem callEq (c : CallW) : callTy (withLocals cx L) pt c = callTy (withLocals cx L') pt c := by
-  simp only [callTy, resolveEq, constructEq same, atomEq same, wSc, memberEq, checkArgsEq same,
+  simp only [callTy, resolveEq, constructEq same, inferredEq same, wSc, memberEq, checkArgsEq same,
     formalEq, boundFaultsEq, sourceSigEq, checkOperandsEq same, operandsEq same] <;> rfl
 
 theorem exprEq (e : ExprW) : exprTy (withLocals cx L) pt e = exprTy (withLocals cx L') pt e := by
@@ -776,12 +787,12 @@ theorem Good.deliver {g : StmtW} {e : ExprW} (h : Good cx0 k L p) (ls : cx0.sc.l
     {path : List Nat} {x : String} {xpt : Point} {xsc : List Nat}
     (sel : (p.filter fun a => a.1.isPrefixOf g.scope).getLast? = some (path, x, xpt, xsc))
     {mt : MT} (hm : some mt = (Id.run ((exprTy (withLocals cx0 L) (some k) e).run {})).1) :
-    Good cx0 (k + 1) (L ++ [((x, xpt, .block xsc), { mt })]) p := by
+    Good cx0 (k + 1) (L ++ [((x, xpt, .block xsc), ({ mt := mt } : LocalTy))]) p := by
   obtain ⟨inP, pre⟩ := List.mem_filter.mp (lastMem sel)
   obtain ⟨i0, s0, x0, inner, lt0, get0, kind0, eq⟩ := h.waiting _ inP
   simp only [Prod.mk.injEq] at eq
   obtain ⟨rfl, rfl, rfl, rfl⟩ := eq
-  have late := lateKey (v := { mt }) get0 kind0 get pre
+  have late := lateKey (v := ({ mt := mt } : LocalTy)) get0 kind0 get pre
   refine h.extend ls late ?_ ?_
   · intro y hy
     obtain rfl := List.mem_singleton.mp hy

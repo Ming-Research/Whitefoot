@@ -5778,12 +5778,12 @@ private def guardedEntryRecords : Option (List Bool) := do
       nd [.atomicEnd "v"] [3], nd [.scopeExit [["v"], ["h"]]] [4], nd [retStatus 0] []] }] }
   let (m, f, .ok store rows ctl) ← stepAt l (0, 1) | none
   let (c, a, node) ← nodeAt? cells l.prog l.pr 0 1
-  let some (.refBind r [p] none) := rows.getLast? | none
+  let some (.refBind r [p] ⟨none, []⟩) := rows.getLast? | none
   let check := fun es => stepLeaves c l.prog Sym.own m.store f.act (stepStoreBefore l m) a node store es ctl
   let other := Root.binding (f.act.1, f.act.2 + 1) "v"
-  return [check rows, check (rows.dropLast ++ [.refBind other [p] none]),
-    check (rows.dropLast ++ [.refBind r [p] (some p)]),
-    check (rows ++ [.refBind other [p] none]), check rows.dropLast]
+  return [check rows, check (rows.dropLast ++ [.refBind other [p] ⟨none, []⟩]),
+    check (rows.dropLast ++ [.refBind r [p] ⟨some p, []⟩]),
+    check (rows ++ [.refBind other [p] ⟨none, []⟩]), check rows.dropLast]
 
 #eval expectEq "guarded atomic: whole state, other activation, range, extra record, missing record"
   guardedEntryRecords (some [true, false, false, false, false])
@@ -8231,7 +8231,7 @@ example {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty} {s : Store}
     (survives : h ∈ (evStep d.context (d.captures pre).input e).1.holders)
     (valid : h.invalid = none) (unbound : h.name ∉ e.boundRefs)
     (witness : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h) :
-    x.Keeps h w :=
+    x.KeepsPath h w :=
   (RowEditAccess.rowEditShares C P Ty d pre e s prior G x sa h w boundary prefixFacts event facts pop cmp sel
     roots begin shared member survives valid unbound witness).1
 
