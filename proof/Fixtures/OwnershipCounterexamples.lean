@@ -8917,6 +8917,8 @@ private structure XModel where
   ptr : String
   /-- The bindings whose value an exchange moved. -/
   moved : List String := []
+  /-- Whether the row bound `s` again. -/
+  rebound : Bool := false
 
 private def xSwapHeld (held : List (String × Option String)) (x y : String) :
     List (String × Option String) :=
@@ -8933,7 +8935,7 @@ private def XModel.apply (m : XModel) : XOp → XModel
     { m with held := m.held.map (fun (n, v) => (n, if n == x then none else v)),
              moved := m.moved.filter (· != x) }
   | .touch _ => m
-  | .rebind x => { m with ptr := x }
+  | .rebind x => { m with ptr := x, rebound := true }
 
 private def xSequences {α : Type} (ops : List α) : List (List α) :=
   [[]] ++ ops.map (fun o => [o]) ++ ops.flatMap (fun o => ops.map fun p => [o, p]) ++
@@ -8959,9 +8961,11 @@ private def xAudit (body : Body T) (entry : AState T) (ops : List XOp)
       let held := (model.held.lookup (reads model)).getD none
       let derivable := held == some entryVar
       -- A subscript or page bound is asked of the entry facts only where an
-      -- exchange moved the value; elsewhere a bound at the row's entry binds.
+      -- exchange moved the value or the row bound its reference again, whose
+      -- entry fact is about another target; elsewhere the bound at the row's
+      -- entry binds.
       let derivable := if always then derivable
-        else held.isSome && (!model.moved.contains (reads model) || derivable)
+        else held.isSome && (!(model.moved.contains (reads model) || model.rebound) || derivable)
       let msg := s!"{seq.map XOp.label} then {tl} on the fact about {fl}: {rules}"
       if accepted && !derivable then some (true, msg)
       else if !accepted && derivable && strict then some (false, msg)
@@ -9086,7 +9090,7 @@ field whose value it now holds. -/
     let held := seq.foldl PairOp.apply (slots.map fun s => (s, some s))
     slots.flatMap fun t => slots.filterMap fun v =>
       let rules := exchangeRowRules body entry [.le 2 2, .leLen 2 (pairSlot v)]
-        (seq.map PairOp.ev ++ [.formRange "slice" (pairSlot t) 2 2])
+        (seq.map PairOp.ev ++ [Ev.formRange "slice" (pairSlot t) 2 2])
       let derivable := ((held.lookup t).getD none) == some v
       let msg := s!"{seq.map PairOp.label} then {pairName t} on the fact about {pairName v}: {rules}"
       if rules.isEmpty && !derivable then some (true, msg)
