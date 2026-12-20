@@ -1048,13 +1048,46 @@ declarations in the existing walk and prove separately from its program
 that every creating node declares `u64`. For the second instance rule out
 begins and creations. Both instance proofs must stand without the lemma.
 
-Two proposed unit comparisons isolate the clauses. Remove just the
+The proposed unit comparisons isolate the clauses. Remove just the
 captured key while retaining a different key. The record check must fail.
 Keep the key and vary the declaration between `u64` and `u8` for a
 `u64` creation. In the fixture cells both are primitive, so `fitsF`
 accepts the same integer and `walkF` releases no handles from it. Only the
-matching declaration should pass the type comparison. These are inputs
-to the checks, with no claim that a program reaches the altered stores.
+matching declaration should pass the type comparison.
+
+`stateReopen` varies the new declaration. To isolate the old one, use
+the second begin of `stateReopen false` as input to the declaration check.
+Keep the creation, current handle's state type and current binding at
+`u64`. Keep both references to the same object and change only the
+declaration of `earlier` from `u64` to `u8` in the lookup input. The check
+must pass before the change and fail after it. Checking only the current
+declarations would accept both. These comparisons make no claim that a
+run reaches the altered inputs.
+
+#### How much of an open state may be vacant?
+
+`stateDuringUpdate` updates the whole state and `stateExchange` has no
+pending destination. Neither distinguishes a field awaiting a result
+from its sibling. For an isolated input to the row-exit check, use the
+fixture type `Outer` from `Fixtures/Lowering.lean`. Its first field is
+`Inner`, which lacks copy, so an update consumes it (`targetConsumed`,
+[OP-12]). Its second field is a `u64`. Keep the entry binding fixed and
+give the update only field 0 as its destination. Exercise the code that
+chooses the exemptions at row exit and handback. Calling
+`holdsFitExcept` with a hand-picked list would miss a caller that exempts
+the whole object.
+
+| Field 0 | Field 1 | Expected at row exit with field 0 pending | Expected at handback |
+| --- | --- | --- | --- |
+| Vacant | Integer | Pass | Fail |
+| Vacant | Vacant or an empty aggregate | Fail | Fail |
+| Restored | Vacant or an empty aggregate | Fail | Fail |
+| Restored | Integer | Pass | Pass |
+
+These proposed comparisons use the same field positions throughout.
+`exemptUnder` makes the destination relative to the state and `partsFitF`
+uses the paths under each field separately (`Places.lean`). At handback
+neither field has an exemption.
 
 #### Where the binding and final fit proofs meet
 
