@@ -189,18 +189,19 @@ Chapter6ReadsOnlyInterfaces L3 open
 
 # L3 shared statements and their composition (TypeProof/Interface.lean)
 # TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
-# four checks and the five laws below. The conclusion remains conditional.
+# four checks and the five laws below, which TypeProof/Arguments.lean
+# proves. The conclusion remains conditional on the four checks.
 # #1416 TypeProof/BindingCycles.lean gives bindingCycleChecks_of from
 # LookupExtendsResolve, InventoryConditionsGiveOnce and Modules.AcceptedGraphAcyclic.
 BindingCycleChecks L3 open
 ApplicationReportChecks L3 open
 ArgumentExpansionExists L3 open
 ArgumentKindsAndScope L3 open
-ArgumentNumbering L3 open
-ParameterOrigins L3 open
-ArgumentSubstitution L3 open
-InstantiationArity L3 open
-ArgumentEncoding L3 open
+ArgumentNumbering L3 proved argumentNumbering
+ParameterOrigins L3 proved parameterOrigins
+ArgumentSubstitution L3 proved argumentSubstitution
+InstantiationArity L3 proved instantiationArity
+ArgumentEncoding L3 proved argumentEncoding
 ExpandedArguments L3 open
 HeapProjection L3 proved heapProjection
 SummaryFixedPoint L3 proved summaryFixedPoint
@@ -383,7 +384,9 @@ RowTemporariesFit L4 proved rowTemporariesFit
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
 RowHeldWellFormed L4 proved rowHeldWellFormed
-RowEntryHolder L4 open
+
+# #1515 OwnProofs/RowEntryHolder.lean, block D, part 4b
+RowEntryHolder L4 proved rowEntryHolder
 
 # #1516, block D, part 4's last binding: the selection a last binding
 # establishes and the slots it holds filled
@@ -674,7 +677,7 @@ MemberOrdinaryPlaces L12 proved memberOrdinaryPlaces
 # #1122 ConcurrencyProof/MemberObjectPlaces.lean
 MemberObjectPlaces L12 proved memberObjectPlaces
 # #1032 ConcurrencyProof/MemberPlaces.lean composes the five place statements.
-MemberPlacesStable L12 open
+MemberPlacesStable L12 proved memberPlacesStable
 # ConcurrencyProof/MemberRows.lean
 MemberRowTransfers L12 open
 # ConcurrencyProof/MemberPending.lean

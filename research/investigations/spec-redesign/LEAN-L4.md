@@ -142,7 +142,7 @@ and takes a parallel part's statement as a premise.
 | 3b (item 1084), a step to a node of its function | `OwnProofs/RowNext.lean`, `OwnProofs/Joins.lean`, `Realizes.lean` | `gotoStepAgrees_of_obligations` derives `GotoStepAgrees`, including the transfer to node 0 | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` |
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
 | 4a (item 921), the corrections and the fits | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowEstablished.lean`, `Fixtures/Lowering.lean`, the affected proofs and fixtures | the four corrections of "Block D's new bindings and owners after a row (#921)" below, the harness's check of each of part 4's statements, `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, and `RowHeldWellFormed` (conjunct 9) from `RowPrefixReferences` | part 5c4c3's `RowPrefixReferences` |
-| 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `References.lean`, `Realizes.lean` | item 1013's `rowOwnersLive` proves `RowOwnersLive`, both the binding roots and the pending destination, with the header rule and the exchange's typing of "Block D's ownership after a row" below; item 1515 proves `RowEntryHolder` | 4a; B's lemmas; part 5c4c2's `RowPrefixBindings` |
+| 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `OwnProofs/RowEntryHolder.lean`, `OwnProofs/RowPrefixBindings.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` covers the binding roots and pending destination (#1013). `rowEntryHolder` recovers the same valid holder on entry when the row has no binding record for it (#1515). | 4a, B's lemmas and part 5c4c2's `RowPrefixBindings` |
 | 4c (item 1516), the last binding | `OwnProofs/RowLastBinding.lean` | `RowLastBinding`, and part 6c's `RowBindingOccupied` | 4a; part 5c4c2's `RowPrefixBindings` |
 | 4d (item 1517), entries and temporaries | `OwnProofs/RowEntries.lean` | `RowEntriesTyped` and `RowEntriesApart` | 4a; the merged lemmas of parts 5c3 and 5c4b; part 5c4c3's `RowPrefixReferences` |
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
@@ -1747,6 +1747,43 @@ retention of the first invalidation reason. The sum is at most
 `2 * H * N + T * (K + 2)`. Adding the first round and the final equality
 check gives exactly `summaryFuel`.
 
+### Release work at constant capacity zero (#1568)
+
+The [proof check on `a329dcbda`](https://github.com/Ming-Research/Whitefoot/actions/runs/50578398061/job/156065882311)
+ran the L4 type-level release judgment with L3's actual TYPE-12 table
+projection and a list checked to be closed under owned parts. The three
+zero-capacity forms, `Array`, `Slots` and `Ring` of `Box<u8>`, all reported
+release work. A struct field of type `Array<Option<Box<u8>>, N - 1>` also
+reported work at `N = 1`. The projected field type had capacity zero.
+
+The controls passed. The three positive-capacity forms and the struct at
+`N = 2` reported work, as did a struct that could also hold the option in
+a second field. A runtime-capacity array of boxes and a box owning an
+inline zero-capacity array reported work. An array of bytes reported no
+work, and the zero-capacity array of `ReadFile` retained its owned element
+type and lacked drop.
+
+The failing judgment reached the box through the element link retained
+by `ownedPartTypes` even when the capacity excluded all elements. TYPE-12
+uses that link for drop eligibility. It uses the parts a value can hold
+for release work. `ReleaseTraversalTerminates` in `3516dbe8e` proves closure
+over all owned types, including the element link, which has to remain
+available for that theorem. A search for release work has to exclude the
+link before taking it so it cannot reach an action deeper in the element.
+A path to the same action through a field that can hold it still counts.
+The reproduced defect is in the type-level judgment. The model's
+program decisions do not call it at the reproduced revision.
+
+The correction shares the constant-zero test with L3's `holdingStepTys`.
+The L4 judgment uses the element projection for both the traversal and its
+fuel. The full owned-part list remains closed under this projection because
+the projection only removes element links. The
+[proof check on `71fc2ea4e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50579189709/job/156068305097)
+passed all four formerly failing guards, the controls and #916's proof.
+The [proof check on `5ab91330e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50580218179/job/156071493117)
+passed again after merging main, including the check for Lean's three
+standard axioms.
+
 ### Block G's corrections
 
 The fifth table's instances were found by item 820 (block G) before its
@@ -2506,9 +2543,9 @@ each is a lemma its proof owes.
   `RowPrefixBindings` (`RowContext.formations`, `sourceRecords`), proved on
   main, and carries it to the store right after the binding, across writes
   of the batch's binding roots only.
-- `RowEntryHolder` is static: a holder the analysis holds valid after the
-  node and not among those on entry was bound by an event of the node, and
-  `sourceRecords` gives each such binding a record.
+- A valid holder absent on entry was bound by an event of the node.
+  `sourceRecords` covers source formations. An atomic begin needs a
+  separate record check for `RowEntryHolder` (#1515 below).
 
 **The choices and the parts.** The architect chose corrections 2 and 3 for
 the owner (item 921's question `tail-call-form`, option 1): the release
@@ -2575,6 +2612,50 @@ from the extended `RowPrefixReferences`. Then, beside each other, 4b proves
   capture per node" below). Correction 2 refuses their node (1, 4), a
   rebinding or a second preparation after a self-tail call, so they now
   expect it unformed; what realization finds at that node is unchanged.
+
+### Block D's field lists and holders on entry (#1515)
+
+**Can a row take one field twice (O5064)?** In
+`proof/Fixtures/OwnershipCounterexamples.lean`, give `holderSplit` or
+`ebArm` the binders `[("a", 0), ("b", 0)]` and no covered fields. The
+unchecked row gives both names the same box. Both names are live, so
+`RowOwnersLive`, already proved in #1013, still holds. The two programs
+also met the program premises when the field was omitted or both bound
+and covered ([run 50574818410](https://github.com/Ming-Research/Whitefoot/actions/runs/50574818410),
+`4a9c9ca2c`). With a handle, each mistake also breaks `RowsKeepHandles`
+at the destructuring (`handleSplits`).
+
+L2's `namesFailures` judges source syntax. L4 takes the event graph
+directly. Its `armFieldsTyped` checked binder names, types and bounds.
+The distinct covered indices in `releaseEventsFormed` constrain the
+release inputs at a consuming event, leaving the binder indices unchecked.
+For [GRAM-8, OWN-13], `evTyped` now requires strictly increasing binder
+indices for both kinds of arm and for destructuring. Equal field types
+used to admit reversal as well as repetition in all three
+([run 50575996777](https://github.com/Ming-Research/Whitefoot/actions/runs/50575996777),
+`65fb2c6ac`). Where the event gives covered indices, membership must
+complement the bound fields. Multiplicity of covered indices stays with
+the release inputs (`repeatedCover`).
+
+**Does the final state reference witness an atomic binding?**
+`atomicTwice` enters one atomic statement twice through two handles of
+one object. The first binding has gone out of scope, but its reference
+remains in the slot. In `atomicClaim` the second write becomes a claim
+returning no replacement. The slot still points at the expected state.
+`controlMatches` accepted it, and `refBindsMatch` allowed the atomic
+record to be absent. The row at node 3 violated `RowEntryHolder` and
+the trace failed validity at nodes 4 and 5
+([run 50575662618](https://github.com/Ming-Research/Whitefoot/actions/runs/50575662618),
+`c0d5c27f3`). Requiring a matching record at each begin [SHARE-2, REF-2]
+detects the missing binding at node 3 while allowing both ordinary writes.
+
+`RowRun.binds_of_refWrites` finds the record for each source formation
+by its capture position and for an atomic begin by the new check on
+that single-event node. `RowEntryHolder.lean` follows a valid holder
+back through the events. Invalidation preserves its full description if
+it stays valid, scope exit only removes holders, and a binding of a
+different name cannot have introduced it. This gives the same holder,
+including its targets, in the entry state.
 
 ### Block D's ownership after a row (#1013)
 
