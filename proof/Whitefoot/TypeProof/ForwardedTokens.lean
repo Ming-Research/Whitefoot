@@ -174,7 +174,7 @@ private theorem ident_kind {n : String} (h : token [.ident] n = true) :
     | false => rfl
     | true =>
       have range : 65 ≤ c.toNat ∧ c.toNat ≤ 90 := by
-        simp only [Char.isUpper, Bool.and_eq_true, decide_eq_true_eq] at hc
+        simp only [Char.isUpper, decide_eq_true_eq] at hc
         exact hc
       simp only [token, formSegment, bytesOf, chars, List.map_cons, List.length_cons, formTokens,
         upper_start range] at h
@@ -182,7 +182,7 @@ private theorem ident_kind {n : String} (h : token [.ident] n = true) :
       rename_i t e
       split at e <;> try contradiction
       cases e
-      contradiction
+      exact (Bool.false_ne_true (Bool.and_eq_true_iff.mp h).2).elim
 
 private theorem binder {n : String} (h : Tagged w) (name : itemName w = some n) :
     w = binderItem n := by
@@ -194,7 +194,10 @@ private theorem binder {n : String} (h : Tagged w) (name : itemName w = some n) 
       rcases q with ⟨root, comps⟩
       unfold Modules.Path.single? at name
       split at name <;> cases name
-      rfl
+      rename_i hr hc
+      change root = .here at hr
+      change comps = [n] at hc
+      rw [hr, hc]
     subst q
     have upper : Modules.isTypeId n = true := (Bool.and_eq_true_iff.mp valid).2
     simp [binderItem, upper]

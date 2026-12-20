@@ -33,8 +33,8 @@ private def Child (base : NameScope) (x y : Key) : Prop :=
   ∃ q args, y.d.bindsTo = some (q, args) ∧ Picks (y.scope base) none args x
 
 private inductive Chain (r : Key → Key → Prop) : Key → Key → Prop where
-  | refl {x} : Chain r x x
-  | step {x y z} : Chain r x y → r y z → Chain r x z
+  | refl {x : Key} : Chain r x x
+  | step {x y z : Key} : Chain r x y → r y z → Chain r x z
 
 private theorem Chain.prepend {r : Key → Key → Prop} (path : Chain r y z) (edge : r x y) :
     Chain r x z := by
@@ -133,7 +133,7 @@ private theorem interface_lookup {q : Modules.Path} {r : DeclRef} {d : DeclView}
     have clsEq : (Found.local a.decl).cls = localClass a.sort := by
       cases hp : a.pos <;> simp [Found.cls, Modules.LocalName.decl, hp]
     rw [clsEq]
-    cases hs : a.sort <;> first | rfl | exact (ne hs).elim
+    cases hs : a.sort <;> first | decide | exact (ne hs).elim
   cases hs : q.single? with
   | none =>
     simp only [PartTypes.resolved, hs] at resolved
@@ -217,7 +217,7 @@ private theorem binding {q target : Modules.Path} {r : DeclRef} {b : DeclView}
       ⟨_, List.mem_cons_self, q, List.mem_cons_self, group, scope⟩
     have closed : src.d.header.generics = [] := by
       rw [decl]
-      exact records.closedBindings (sc := sc) pt default _ (.here _ _ _ _ _ _ _ selectedHere)
+      exact records.closedBindings (sc := sc) pt default _ b (.here _ _ _ _ _ _ _ selectedHere)
     have noForward : Forwarding src none args := by
       intro path items ref i g _ found
       simp [introductionOf, introductions, closed, Modules.indexed] at found
@@ -241,7 +241,7 @@ private theorem ready (e : Expands sc pt s ws xs) : Ready sc pt ws := by
     rintro _ ⟨_, _, _, _, mem, _⟩
     contradiction
   | append _ _ _ _ _ _ _ _ _ ih more => exact cons ih more
-  | const .. | formal .. | function .. | boundMember .. =>
+  | const | formal | function | boundMember =>
     exact ordinary (by intro _ _ _ h; cases h)
   | atom sc pt s w _ _ plain _ _ =>
     apply ordinary

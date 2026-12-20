@@ -976,6 +976,26 @@ private def linkedSlots (p : Program) :=
     (bindingCycleFaults fixtureParams l3Fixture p outer).any fun bad =>
       bad.2.rule == "FN-3" && bad.2.payload == ["condition 7", "B"]
 
+-- Both positions are closed. Each visit traverses the whole shared
+-- chain, and both point back to the literal in the last module.
+private def closedPair : Bool :=
+  let args := [tyN "B", tyN "B"]
+  let d : DeclView := { owner with generic := false, header := {},
+    fields := [{ name := "x", ty := tyN "Pair" args, site := fieldSite }] }
+  let f := outer.interfaceFile
+  let p := linked false
+  let record := p.view f
+  let p := { p with records :=
+    (f, { record with items := record.items.dropLast ++ [.decl d] }) :: p.records.drop 1 }
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p outer f d
+  (d.constSlots sc).map (fun a => (a.position, a.token, a.source.m, a.origin, a.value)) ==
+    [(0, 1, lastMod, (0, 1), three), (1, 2, lastMod, (0, 1), three)] &&
+    match FullArguments.read sc none fieldSite args with
+    | some [.constant (.lit 3), .constant (.lit 3)] => true
+    | _ => false
+
+#guard closedPair
+
 #guard
   let sc := context outer owner
   (owner.constSlots sc).map (fun a =>
@@ -1477,6 +1497,32 @@ private def groupedPair (forward : Bool) : Program :=
 #guard source (groupedPair false)
 #guard VerdictInputs.clean fixtureParams l3Fixture (groupedPair false)
 #guard positions (groupedPair false) == [(1, some Kernel.Ty.u64, some (.lit 1))]
+
+-- A function precedes a forwarded introduction and a binding. Each
+-- group contributes a type, a constant, then its member function.
+private def mixedGroups : Program :=
+  let iface := ifaceView "G" [{ name := "pick", sig := unitSigW, site := cat 4 6 }]
+    (cat 1 8) pair.header.generics
+  let introG : Generic :=
+    { kind := "interface", name := "G", group := some (here "G"), binders := ["U", "m"] }
+  let bound := bindingView "B" "G" [tyP "u8", [.const one]]
+    [{ member := "pick", fn := here "leaf", site := cat 12 14 }] (cat 9 15)
+  let fn (n : String) : Generic := { kind := "fn", name := n, fnSig := some unitSigW }
+  let num (n : String) : Generic := { kind := "const", name := n, ty := tyP "u64" }
+  let header : Sig := { generics := [fn "a", { name := "X" }, num "b", fn "c",
+    { name := "Y" }, num "d", fn "e", num "k"] }
+  let actuals : List TyW := [[.fnArg (here "leaf") 0],
+    tyN "G" [tyN "U", [.const { left := .name "m" }]], tyN "B", symbolic]
+  program { (makePair false) with bare := actuals } [introG] [iface, bound, unitFnAt "leaf" 16]
+    (pairDecl := { pair with header })
+
+#guard source mixedGroups
+#guard
+  let kinds := [Kernel.L3.Kind.fn, .ty, .const, .fn, .ty, .const, .fn, .const]
+  hasKinds mixedGroups (cat 50 62) (.program Kernel.bundleModule "Pair") kinds kinds
+#guard positions mixedGroups ==
+  [(2, some Kernel.Ty.u64, some (.param 1)), (5, some Kernel.Ty.u64, some (.lit 1)),
+   (7, some Kernel.Ty.u64, some (.param 0))]
 
 -- A binding may hide the order even when the written list and both
 -- nominal projections are identical. Reverse its interface along with
