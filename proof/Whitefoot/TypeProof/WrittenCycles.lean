@@ -162,7 +162,8 @@ private theorem fn_ref (res : LookupExtendsResolve) (h : fnTarget sc q pt s = so
     trivial
   · contradiction
 
-private theorem type_of_ref (hr : RefFrom p m r) : TypeFrom p m (DeclId.ofRef r) := by
+private theorem type_of_ref {root : Modules.DirId} (hr : RefFrom p m r) :
+    TypeFrom p m (DeclId.ofRef root r) := by
   cases r with
   | prel => trivial
   | decl =>
