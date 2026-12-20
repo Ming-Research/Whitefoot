@@ -90,7 +90,8 @@ fn unique_properties(records: &[Record]) -> impl Iterator<Item = Record> {
 #[test]
 fn property_reader_keeps_the_first_original_of_each_distinct_record_in_each_case() {
     use std::borrow::Borrow;
-    use crate::semantic::kernel::property::Place;
+
+    use crate::semantic::kernel::property::{Place, recording::Question};
 
     let original = Record {
         question: Question::Placement,
