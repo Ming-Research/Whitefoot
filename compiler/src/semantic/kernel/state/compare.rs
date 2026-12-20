@@ -9,9 +9,12 @@
 //! table does not list may overlap. A condition relates integers only: two
 //! map keys of different classes, or a key beside another step, may overlap
 //! with no condition, since two key sets can hold one key at different
-//! positions.
+//! positions. A range's `len` is the difference of the endpoints its
+//! formation captured [REF-4], immutable values [OWN-7], so no storage holds
+//! it and no write reaches it.
 
 use super::values::{Condition, Step, ValueId};
+use crate::semantic::model::CheckedMeasure;
 use crate::semantic::places::{WindowPart, parts_overlap};
 
 /// How a read path stands to a written path.
@@ -109,6 +112,9 @@ pub(crate) fn compare_sides(read: &[Step], written: &[Step], same: &dyn Fn(Value
 /// The comparison, with each condition's orientation and whether it was
 /// followed by a pair that only may overlap.
 fn walk(read: &[Step], written: &[Step], same: &dyn Fn(ValueId) -> bool) -> (Overlap, Vec<(bool, bool)>) {
+    if range_length(read) || range_length(written) {
+        return (Overlap::Disjoint, Vec::new());
+    }
     let mut conditions = Vec::new();
     let mut sides = Vec::new();
     for (read_step, written_step) in read.iter().zip(written) {
@@ -164,6 +170,11 @@ fn walk(read: &[Step], written: &[Step], same: &dyn Fn(ValueId) -> bool) -> (Ove
         std::cmp::Ordering::Less => Meet::Prefix,
     };
     (Overlap::Meet { conditions, meet }, sides)
+}
+
+/// Whether `path` reads the `len` of a range, which is no storage [REF-4].
+const fn range_length(path: &[Step]) -> bool {
+    matches!(path, [.., Step::Range { .. }, Step::Measure(CheckedMeasure::Length)])
 }
 
 /// The answer for one step of the read path beside the written path's step

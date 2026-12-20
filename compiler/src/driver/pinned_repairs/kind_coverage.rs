@@ -872,6 +872,56 @@ fn main() -> status: ExitStatus pure {
 }
 "##],
     },
+    // [PROV-6] the enclosing declaration itself requires a whole consume.
+    RepairPair {
+        name: "prov6-neg-nodrop-field-move.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/prov6-neg-nodrop-field-move.wf"
+        ),
+        rule: "PROV-6",
+        sentences: &[
+            "\n  mechanical_fix: destructure the nodrop struct whole with let N(f: a, ...) = move v; bind the wanted field and consume every linear field\n",
+        ],
+        repaired: &[br#"nodrop struct Guard {
+  value: Box<u64>;
+}
+
+fn take(guard: Guard) -> value: Box<u64> pure {
+  let Guard(value: taken) = move guard;
+  return move taken;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
+    RepairPair {
+        name: "prov6-neg-nodrop-payload-move.wf",
+        rejected: include_bytes!(
+            "../../../../tests/conformance/cases/prov6-neg-nodrop-payload-move.wf"
+        ),
+        rule: "PROV-6",
+        sentences: &[
+            "\n  mechanical_fix: match the nodrop enum whole with match move v and bind the wanted field in its arm, consuming every linear payload in each arm\n",
+        ],
+        repaired: &[br#"nodrop enum Parcel {
+  Packed(value: Box<u64>);
+}
+
+fn take(parcel: Parcel) -> result: Box<u64> pure {
+  match move parcel {
+    Packed(value: taken) => {
+      return move taken;
+    }
+  }
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+"#],
+    },
     // [PROV-6] a consume of a part of a value whose other part is linear.
     RepairPair {
         name: "prov6-neg-linear-value-partially-consumed.wf",

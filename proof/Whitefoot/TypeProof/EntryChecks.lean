@@ -136,7 +136,7 @@ theorem nominalParamsEq (q : Modules.Path) (pt : Point) :
   all_goals rfl
 
 theorem functionParamsEq (u : NameUse) : functionParams (inScope es sc) u = functionParams sc u := by
-  simp only [functionParams, lookupEq, scopeOfEq, Option.map_map, Function.comp_def, paramsEq, scL3]
+  simp only [functionParams, lookupEq, scopeOfEq, Option.map_map, Function.comp_def, paramsEq, scPr, scL3]
 
 theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
     constSteps (inScope es sc) pt start items = (constSteps sc pt start items).map (stepIn es) := by
@@ -148,7 +148,7 @@ theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
   · rfl
   · cases tok with
     | prim _ => rfl
-    | fnArg _ _ => rfl
+    | fnArg _ _ _ => rfl
     | run => rfl
     | const c => cases rest <;> rfl
     | name q k =>
@@ -238,10 +238,13 @@ theorem slotsInEq (pt : Point) (site : Modules.Site) (root head : Nat) (w : TyW)
       simp only [slotsIn, slotsAt, List.map_append, ih, groupTargetEq, nominalParamsEq, applicationSlotsEq]
       congr 1
       split <;> (try split) <;> (try split) <;> rfl
-    | fnArg q k =>
-      simp only [slotsIn, slotsAt, List.map_append, ih, functionParamsEq, applicationSlotsEq]
-      congr 1
-      split <;> (try split) <;> rfl
+    | fnArg q k a =>
+      cases a with
+      | zero =>
+        simp only [slotsIn, slotsAt, List.map_append, ih, functionParamsEq, applicationSlotsEq]
+        congr 1
+        split <;> (try split) <;> rfl
+      | succ => simp [slotsIn, slotsAt, ih]
     | prim _ => simp only [slotsIn, List.map_append, ih] <;> rfl
     | const _ => simp only [slotsIn, List.map_append, ih] <;> rfl
     | run => simp only [slotsIn, List.map_append, ih] <;> rfl
