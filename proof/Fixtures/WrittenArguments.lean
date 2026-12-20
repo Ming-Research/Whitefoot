@@ -32,7 +32,7 @@ private def callLists (construct : Bool) (args : List TyW)
   let d := fnView "caller" {} [stmt (.call call) (cat 59 81)] (cat 46 90)
   let p := constructed [.decl i, .decl a, .decl f, .decl pair, .decl d]
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
-  SourceRecord.shape d && writtenType8Faults sc (Inventory.ofProgram sc.pr sc.l3 p) d == faults &&
+  SourceRecord.shape d && writtenType8Faults sc (Inventory.ofProgram sc.pr sc.l3 p) == faults &&
     match d.writtenCalls with
     | [(0, c)] =>
       let read := FullArguments.read sc (some 0) c.site
