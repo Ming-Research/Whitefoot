@@ -418,10 +418,10 @@ private theorem fits_source (decls : Declarations (Inventory.ofProgram pr l3 p))
         by simp only [ref, dst, NameScope.of]⟩
     · simpa [get, dst] using fits
 
-private theorem formal_actual (ea : ExpandedArguments) {ks : List Kind} {xs : List Argument}
-    (kinds : xs.map Argument.kind = ks) (ready : ∀ x ∈ xs, Ready pr l3 p x)
+theorem formal_actual {P : Argument → Prop} (ea : ExpandedArguments) {ks : List Kind} {xs : List Argument}
+    (kinds : xs.map Argument.kind = ks) (ready : ∀ x ∈ xs, P x)
     (k : Kind) (j : Nat) (pos : (ordinal? ks k j).isSome = true) :
-    ∃ b, substitute xs (.formal k j) = some b ∧ Ready pr l3 p b := by
+    ∃ b, substitute xs (.formal k j) = some b ∧ P b := by
   obtain ⟨i, hi⟩ := Option.isSome_iff_exists.mp pos
   have num := ea.2.1 ks
   have index := (num.2.2.1 i k j).mp hi
@@ -530,7 +530,7 @@ private theorem projected_args (h : Projected pr l3 p (.named id ts cs)) (mem : 
 private def formals (ks : List Kind) : List Argument :=
   (positions ks).map fun x => .formal x.kind x.index
 
-private theorem typeParts_append (xs ys : List Argument) :
+theorem typeParts_append (xs ys : List Argument) :
     typeParts (xs ++ ys) = typeParts xs ++ typeParts ys := by
   induction xs <;> simp [typeParts, *, List.append_assoc]
 
@@ -898,7 +898,7 @@ theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
   rw [← types]
   exact List.mem_cons_self
 
-private theorem bind_result {α β : Type} {a : ItemElab α} {b : α → ItemElab β} {y : β}
+theorem bind_result {α β : Type} {a : ItemElab α} {b : α → ItemElab β} {y : β}
     (ok : ((a >>= b).run []).map Prod.fst = .ok y) :
     ∃ v memo, ((b v).run memo).map Prod.fst = .ok y := by
   change ((a.run [] >>= fun x => (b x.1).run x.2).map Prod.fst) = .ok y at ok
@@ -915,7 +915,7 @@ private theorem primitive {kw : String} (eq : primTy kw = some (.named id ts cs)
 
 /-- A nominal field starts with a name of a target, and is not one of
 the two run spellings whose wrapper referentItems removes. -/
-private theorem named_head {sc : NameScope} {s : Site} {w : TyW}
+theorem named_head {sc : NameScope} {s : Site} {w : TyW}
     (read : elabTy sc none s w = .ok (.named id ts cs)) :
     ∃ q k rest dst cls, w = .name q k :: rest ∧
       lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w] := by

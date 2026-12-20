@@ -64,7 +64,7 @@ private theorem waiting {m : M} {t : StrandId} {st : Strand Pt} {f g : F} {rest 
   have hst : m.strands.find? (·.id == t) = some st := ht
   unfold node at ok
   simp only [Bool.and_eq_true] at ok
-  have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.1.2 st (List.mem_of_find?_eq_some hst))).2
+  have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.1.1.2 st (List.mem_of_find?_eq_some hst))).2
   rw [hf, List.tail_cons] at hall
   have h := List.isEmpty_iff.mp (List.all_eq_true.mp hall g hg)
   unfold valuation
@@ -104,7 +104,7 @@ private theorem no_statements (env : Env) :
   intro m reach live st mem
   have ok := live_node reach live
   simp only [node, Bool.and_eq_true] at ok
-  have absent := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.1.2 st mem)).1
+  have absent := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp ok.1.1.2 st mem)).1
   unfold noStatement at absent
   obtain ⟨noBegin, noWait⟩ := Bool.and_eq_true_iff.mp absent
   constructor
@@ -112,6 +112,11 @@ private theorem no_statements (env : Env) :
   · intro f after o capture
     rw [capture] at noBegin
     contradiction
+
+private theorem objects_live (x : M) (h : node x = true) : statementObjectsLiveB x = true := by
+  unfold node at h
+  simp only [Bool.and_eq_true] at h
+  exact h.1.2
 
 private theorem no_apart {fn j : Nat} {p q : RPlace String}
     (h : secondCasePr fn j (.apart p q) = true) : False := by
@@ -126,7 +131,8 @@ theorem realizes (env : Env) :
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := h
   refine ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, rfl, h11, ?_,
-    ⟨no_create env, no_statements env⟩, kept env, lawful⟩
+    ⟨no_create env, no_statements env⟩, ⟨kept env, statementObjectsLive_of_walk walked free objects_live env⟩,
+    lawful⟩
   intro m s st f run
   obtain ⟨fn, j, hp, hstep, hjoin⟩ := frameRealizedB_spec (fun _ _ _ => rfl) (row_ok run).1
   exact ⟨fn, j, hp, hstep, hjoin, fun _ _ hyes => False.elim (no_apart hyes)⟩
