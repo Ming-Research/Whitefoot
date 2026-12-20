@@ -8588,7 +8588,7 @@ def shadowStateType (mismatch : Bool) : Lowered :=
 private def shadowTypes (l : Lowered) : Option (Option T × Option T × Bool) := do
   let (m, f, .ok s _ (.atomicBegin o _ _)) ← stepAt l (1, 0) | none
   let (st, _) ← rootFrame m
-  let some (.ref p) := m.store.root? (.binding f.act (entryName "p")) | none
+  let .ref p ← m.store.root? (.binding f.act (entryName "p")) | none
   return (frameTypes l st.frames m.store p.root, frameTypes l st.frames s p.root,
     p == ⟨.state o, []⟩ && s.root? (.binding f.act (entryName "p")) == some (.ref p))
 

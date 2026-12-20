@@ -194,7 +194,7 @@ theorem empty_agrees (tc : TypeCells Ty) (val : Valuation) (rt : Root → Option
     obtain ⟨y, v, rfl⟩ := hc e he
     rfl
   have hr : rowsApartHeld s b ([], 0) = true := by
-    simp [rowsApartHeld, List.all_eq_true, hp, hb]
+    simp [rowsApartHeld, rowPlacesHeld, List.all_eq_true, hp, hb]
   simp [frameAgrees, hr, fitsIn, liveFit, entryTargetsFit, temporariesFit, ownersLive,
     refsTyped, entriesTyped, heldWellFormed, hpo, hrw, hacts, hp]
 
