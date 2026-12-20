@@ -326,7 +326,7 @@ private theorem takesScopeRelease :
   obtain ⟨next, step⟩ := Option.isSome_iff_exists.mp isStep
   have nextPrefix : returnPrefix 5 = stepFirst freshResultCode firstCaseEnv.unordered (returnPrefix 4) :=
     firstSteps_succ freshResultCode firstCaseEnv.unordered 4 (Machine.start freshResultCode)
-  rw [nextPrefix, stepFirst, chosen, stepAt, step] <;> rfl
+  rw [nextPrefix, stepFirst, chosen, step] <;> rfl
 
 theorem releasedPlaceCannotKeepDuty (view : Judgment Probe.Pt)
     (owes : ⟨callerResult, ready⟩ ∈ view.owing (0, 2)) :
@@ -568,7 +568,7 @@ private theorem scriptStep (c : Probe.Script) (n : Nat)
   obtain ⟨next, step⟩ := Option.isSome_iff_exists.mp takes
   have nextPrefix : scriptAfter c (n + 1) = stepFirst c firstCaseEnv.unordered (scriptAfter c n) :=
     firstSteps_succ c firstCaseEnv.unordered n (Machine.start c)
-  rw [nextPrefix, stepFirst, chosen, step] <;> rfl
+  rw [nextPrefix, stepFirst, chosen, stepAt, step] <;> rfl
 
 private def emptyEndCode : Probe.Script := ⟨[
   [fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (watchedPlace a) (0, 1)),
@@ -624,6 +624,24 @@ theorem waitEntryConsumesBeforeAdvancing :
   intro atomic
   cases atomic <;> decide +kernel
 
+private def rootLocation (m : Machine Probe.Pt) : Option (ActId × Probe.Pt) := do
+  let st ← m.strand? []
+  let f ← st.frames.head?
+  some (f.act, f.point)
+
+private theorem frameAtRootLocation (m : Machine Probe.Pt) (act : ActId) (pt : Probe.Pt)
+    (seen : rootLocation m = some (act, pt)) :
+    ∃ st f, m.strand? [] = some st ∧ st.frames.head? = some f ∧ f.act = act ∧ f.point = pt := by
+  cases root : m.strand? [] with
+  | none => simp [rootLocation, root] at seen
+  | some st =>
+    cases head : st.frames.head? with
+    | none => simp [rootLocation, root, head] at seen
+    | some f =>
+      have location : (f.act, f.point) = (act, pt) := by
+        simpa [rootLocation, root, head] using seen
+      exact ⟨st, f, by simp [root], head, congrArg Prod.fst location, congrArg Prod.snd location⟩
+
 theorem waitEntryCannotDropDuty (atomic : Bool) (view : Judgment Probe.Pt)
     (owes : ⟨watchedPlace ([], 0), ready⟩ ∈ view.owing (0, 1)) :
     ¬ ModelAgreement (consumesBeforeWait atomic) view directPlaces := by
@@ -631,27 +649,24 @@ theorem waitEntryCannotDropDuty (atomic : Bool) (view : Judgment Probe.Pt)
   have refuse (atomic : Bool) (agreement : ModelAgreement (consumesBeforeWait atomic) view directPlaces)
       (takes : stepBy (consumesBeforeWait atomic) firstCaseEnv.unordered
         (scriptAfter (consumesBeforeWait atomic) 1) [] = some (scriptAfter (consumesBeforeWait atomic) 2))
-      (keeps :
-        let after := scriptAfter (consumesBeforeWait atomic) 2
-        let st := (after.strand? []).getD { id := [], frames := [] }
-        after.strand? [] = some st ∧ st.frames.head? =
-          some { point := (0, 1), act := ([], 0), origin := [] }) : False := by
+      (atStart : rootLocation (scriptAfter (consumesBeforeWait atomic) 1) = some (([], 0), (0, 1)))
+      (atWait : rootLocation (scriptAfter (consumesBeforeWait atomic) 2) = some (([], 0), (0, 1)))
+      (was : (scriptAfter (consumesBeforeWait atomic) 1).store.get? (watchedPlace ([], 0)) =
+        some (.owned (.handle ([], 0)))) : False := by
     let before := scriptAfter (consumesBeforeWait atomic) 1
     let after := scriptAfter (consumesBeforeWait atomic) 2
-    let f : Frame Probe.Pt := { point := (0, 1), act := ([], 0), origin := [] }
-    let st := (before.strand? []).getD { id := [], frames := [] }
-    let st' := (after.strand? []).getD { id := [], frames := [] }
-    have lookup : before.strand? [] = some st := by rfl
+    obtain ⟨st, f, lookup, head, act, point⟩ := frameAtRootLocation before _ _ atStart
+    obtain ⟨st', f', lookup', head', act', point'⟩ := frameAtRootLocation after _ _ atWait
     have same := (agreement.pausedStable firstCaseEnv before after []
       (reaches_firstSteps (consumesBeforeWait atomic) firstCaseEnv.unordered 1
-        (Machine.start (consumesBeforeWait atomic))) takes st f st' f lookup rfl keeps.1 keeps.2
-      rfl rfl ⟨watchedPlace ([], 0), ready⟩ owes).2
+        (Machine.start (consumesBeforeWait atomic))) takes st f st' f' lookup head lookup' head'
+      (act'.trans act.symm) (point'.trans point.symm) ⟨watchedPlace ([], 0), ready⟩
+      (by simpa only [point] using owes)).2
     change before.store.get? (watchedPlace ([], 0)) = after.store.get? (watchedPlace ([], 0)) at same
-    have was : before.store.get? (watchedPlace ([], 0)) = some (.owned (.handle ([], 0))) := by rfl
     rw [was, (waitEntryConsumesBeforeAdvancing atomic).2] at same
     cases same
   cases atomic <;> exact refuse _ agreement (scriptStep _ 1 (by decide +kernel) (by decide +kernel))
-    ⟨rfl, rfl⟩
+    (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 private def inOrderCode : Probe.Script := ⟨[
   [fun a => .finish (.create .shared Owned.handles (Probe.u8 0) (watchedPlace a) (0, 1)),
