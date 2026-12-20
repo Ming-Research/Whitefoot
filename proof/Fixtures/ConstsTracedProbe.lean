@@ -112,4 +112,63 @@ private def slots : List (String × String) :=
 #guard constTokens == [("B", 0, 2)]
 #guard slots == [("B", reprStr sum)]
 
+/-! ## A const in a qualified binding entry -/
+
+/-- `fn run() -> r: unit pure` as `K`'s member. -/
+private def unitMember : MemberView := { name := "run", sig := unitSigW, site := cat 72 80 }
+
+private def plainEntry : BindEntry := { member := "run", fn := here "plain", site := cat 92 99 }
+
+/-- `run = A<5>.run`: the binding `A` as the group, `5` as its qualifier. -/
+private def qualifiedEntry : BindEntry :=
+  { member := "run", fn := ⟨.here, ["A", "run"]⟩, qualifier := [[.const { left := .num 5 }]],
+    qualifierSite := some (cat 103 108), site := cat 102 112 }
+
+/-- `interface K { fn run() -> r: unit pure; }`, `fn plain() -> r: unit pure`,
+`binding A : K { run = plain; }`, `binding C : K { run = A<5>.run; }` and
+`main`. -/
+def qualifiedProgram : Program :=
+  constructed
+    [.decl (ifaceView "K" [unitMember] (cat 70 71)),
+     .decl (unitFnAt "plain" 80),
+     .decl (bindingView "A" "K" [] [plainEntry] (cat 90 91)),
+     .decl (bindingView "C" "K" [] [qualifiedEntry] (cat 100 101)),
+     .decl (mainCalling [])]
+
+private def qualifiedDecls : List DeclView := (qualifiedProgram.view constructedFile).decls
+
+private def qualifiedScope (d : DeclView) : Kernel.NameScope :=
+  Kernel.NameScope.of fixtureParams l3Fixture qualifiedProgram bundleModule constructedFile d
+
+/-- The items `C`'s qualifier item `5` expands to in `C`. -/
+private def qualifierItems : List Kernel.L3.Argument :=
+  match qualifiedDecls.find? (·.name == "C") with
+  | some d => Kernel.L3.Discovery.items Kernel.L3.FullArguments.read (qualifiedScope d) none
+      qualifiedEntry.site [.const { left := .num 5 }]
+  | none => []
+
+private def qualifiedSlots : List (String × Nat) :=
+  qualifiedDecls.flatMap fun d => (d.constSlots (qualifiedScope d)).map fun a => (d.name, a.root)
+
+private def qualifiedTokens : List (String × Nat × Nat) :=
+  qualifiedDecls.flatMap fun d =>
+    (indexed d.constRoots).flatMap fun (root, _, w, _) =>
+      (indexed w).filterMap fun (i, tok) =>
+        match tok with
+        | .const _ => some (d.name, root, i)
+        | _ => none
+
+/-- info: "accept" -/
+#guard_msgs in #eval match runProbe qualifiedProgram with
+  | .accept => "accept"
+  | .reject r => s!"{r.rule} {reprStr r.payload}"
+  | _ => "other"
+#guard qualifiedDecls.all Kernel.L3.SourceRecord.shape
+/-- info: [Kernel.L3.Argument.constant (Kernel.CArg.lit 5)] -/
+#guard_msgs in #eval qualifierItems
+/-- info: [] -/
+#guard_msgs in #eval qualifiedSlots
+/-- info: [("C", 1, 1)] -/
+#guard_msgs in #eval qualifiedTokens
+
 end Kernel.Modules.Fixtures.ConstsTraced

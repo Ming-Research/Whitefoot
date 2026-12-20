@@ -1674,11 +1674,11 @@ private theorem scopedAtToken {n : Nat} {c : Modules.ConstW} {site : Site}
 
 /-- A complete declaration from the same unit and with the same external
 interfaces. File membership matters when two records declare the same name. -/
-private def RecordAt (sc dst : NameScope) : Prop :=
+def RecordAt (sc dst : NameScope) : Prop :=
   ∃ m ∈ sc.p.unitModules, ∃ f d, (f, d) ∈ moduleDecls sc.p m ∧
     dst = NameScope.of sc.pr sc.l3 sc.p m f d
 
-private theorem RecordAt.selected {dst : NameScope} (src : RecordAt sc dst) :
+theorem RecordAt.selected {dst : NameScope} (src : RecordAt sc dst) :
     ∃ u, Selection.InUnit u dst := by
   obtain ⟨m, hm, f, d, hd, rfl⟩ := src
   cases hu : Modules.boundUnit sc.p with
@@ -1690,7 +1690,7 @@ private theorem RecordAt.selected {dst : NameScope} (src : RecordAt sc dst) :
     cases eq
     exact ⟨u, hu, hm, hg, hb⟩
 
-private theorem RecordAt.follow {src dst : NameScope} {r d u}
+theorem RecordAt.follow {src dst : NameScope} {r d u}
     (origin : RecordAt sc src) (get : scopeOf src r d = some dst)
     (v : Selection.InUnit u dst) : RecordAt sc dst := by
   obtain ⟨⟨n, file⟩, _, rfl⟩ := Option.map_eq_some_iff.mp get
@@ -2723,7 +2723,7 @@ private theorem inputs (reads : Readings sc inv) (groups : Introductions sc inv)
 
 /-! ## Reading the original module reports -/
 
-private theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt : SourceFormat sc.p) :
+theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt : SourceFormat sc.p) :
     SourceRecord.genericHeader dst.d = true ∧
       (dst.d.bindsTo.isSome = true → dst.d.kind = .binding) := by
   obtain ⟨m, _, f, d, mem, rfl⟩ := src
@@ -2756,7 +2756,7 @@ private theorem RecordAt.genericKinds {dst : NameScope} (src : RecordAt sc dst)
   unfold SourceRecord.genericParam at valid
   split at valid <;> first | contradiction | grind only
 
-private theorem RecordAt.noGenerics {dst : NameScope} (src : RecordAt sc dst)
+theorem RecordAt.noGenerics {dst : NameScope} (src : RecordAt sc dst)
     (fmt : SourceFormat sc.p) (kind : dst.d.kind = .constDecl ∨ dst.d.bindsTo.isSome = true) :
     dst.d.header.generics = [] := by
   obtain ⟨ok, binding⟩ := src.header fmt
@@ -2766,7 +2766,7 @@ private theorem RecordAt.noGenerics {dst : NameScope} (src : RecordAt sc dst)
   · rw [SourceRecord.genericHeader, binding has] at ok
     exact List.isEmpty_iff.mp ok
 
-private theorem constantRecord {dst : NameScope} {m n}
+theorem constantRecord {dst : NameScope} {m n}
     (target : constantScope sc m n = some dst) (selected : dst.m ∈ sc.p.unitModules) :
     RecordAt sc dst ∧ dst.d.kind = .constDecl := by
   unfold constantScope inventoryScope at target
