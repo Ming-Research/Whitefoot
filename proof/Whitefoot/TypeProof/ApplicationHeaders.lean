@@ -12,7 +12,7 @@ about the other module's inventory verdict or function bodies is needed.
 namespace Kernel.L3.ApplicationReports
 
 open Modules (ModId FileId DeclRef DeclView BoundUnit)
-open Modules.Selection (bind_ok)
+open Modules.Selection (bind_ok ok_mapM)
 
 variable {p : Modules.Program} {m n : ModId} {f : FileId} {d : DeclView} {u : BoundUnit}
   {sc : NameScope} {x : String}

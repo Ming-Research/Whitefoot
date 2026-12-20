@@ -200,30 +200,6 @@ private theorem scope_selected {r : DeclRef} {sc : NameScope} (h : ScopeOf pr l3
   obtain ⟨_, hm, _, _, _, _, _, rfl⟩ := h
   exact hm
 
-private theorem ok_bind {α β : Type} {x : Modules.Formed α} {g : α → Modules.Formed β} {b : β}
-    (h : (x >>= g) = .ok b) : ∃ a, x = .ok a ∧ g a = .ok b := by
-  cases x with
-  | ok a => exact ⟨a, rfl, h⟩
-  | reject | input => cases h
-
-/-- A successful traversal read the records of every input module. -/
-theorem ok_mapM {α β : Type} {g : α → Modules.Formed β} {xs : List α} {ys : List β}
-    (h : xs.mapM g = .ok ys) : ∀ x ∈ xs, ∃ y, g x = .ok y := by
-  letI : LawfulMonad Modules.Formed := LawfulMonad.mk' _
-    (id_map := by intro α x; cases x <;> rfl)
-    (pure_bind := by intros; rfl)
-    (bind_assoc := by intro α β γ x f k; cases x <;> rfl)
-  induction xs generalizing ys with
-  | nil => simp
-  | cons a xs ih =>
-    rw [List.mapM_cons] at h
-    obtain ⟨b, hb, h⟩ := ok_bind h
-    obtain ⟨_, hbs, _⟩ := ok_bind h
-    intro x hx
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact ⟨b, hb⟩
-    · exact ih hbs x hx
-
 private theorem walk_preserves {d : DirId} {out : Modules.Walk} (fuel : Nat) :
     ∀ stack w, Modules.walkLoop p fuel stack w = .ok out → d ∈ w.order → d ∈ out.order := by
   induction fuel with
@@ -277,10 +253,10 @@ private theorem graph_entry {d : DirId} {w : Modules.Walk} {e : Modules.EntryDec
     (formed : Modules.graphFormation p d = .ok w) (he : e ∈ (p.graphAt d).entries) :
     d ∈ w.order ∧ e.path.comps.dropLast ∈ Modules.registeredIn (p.graphAt d) := by
   unfold Modules.graphFormation at formed
-  obtain ⟨walk, hw, ok⟩ := ok_bind formed
+  obtain ⟨walk, hw, ok⟩ := Modules.Selection.bind_ok formed
   have hd : d ∈ walk.order := by
     unfold Modules.walk at hw
-    obtain ⟨_, _, loop⟩ := ok_bind hw
+    obtain ⟨_, _, loop⟩ := Modules.Selection.bind_ok hw
     exact walk_preserves _ _ _ loop List.mem_cons_self
   dsimp only at ok
   split at ok
@@ -311,9 +287,9 @@ private theorem bundle_module {u : BoundUnit} {files : List FileId}
     (⟨p.ownRoot, []⟩ : ModId) ∈ p.unitModules := by
   rw [Modules.Program.unitModules, hu]
   rw [Modules.boundUnit, hb] at hu
-  obtain ⟨_, _, hu⟩ := ok_bind hu
-  obtain ⟨_, _, hu⟩ := ok_bind hu
-  obtain ⟨_, _, hu⟩ := ok_bind hu
+  obtain ⟨_, _, hu⟩ := Modules.Selection.bind_ok hu
+  obtain ⟨_, _, hu⟩ := Modules.Selection.bind_ok hu
+  obtain ⟨_, _, hu⟩ := Modules.Selection.bind_ok hu
   cases hu
   exact List.mem_cons_self
 
@@ -325,20 +301,18 @@ theorem graphEntryModule {u : BoundUnit} {d : DirId} {e : Modules.EntryDecl}
     m ∈ p.unitModules ∧ m.interfaceFile ∈ p.recordsOf m := by
   rw [Modules.Program.unitModules, hu]
   rw [Modules.boundUnit, hg] at hu
-  obtain ⟨w, hw, hu⟩ := ok_bind hu
+  obtain ⟨w, hw, hu⟩ := Modules.Selection.bind_ok hu
   obtain ⟨hd, registered⟩ := graph_entry hw he
-  obtain ⟨_, _, hu⟩ := ok_bind hu
-  obtain ⟨_, recs, hu⟩ := ok_bind hu
+  obtain ⟨_, _, hu⟩ := Modules.Selection.bind_ok hu
+  obtain ⟨_, recs, hu⟩ := Modules.Selection.bind_ok hu
   cases hu
   constructor
   · exact List.mem_append_left _ (List.mem_flatMap.mpr
       ⟨d, hd, List.mem_map.mpr ⟨_, registered, rfl⟩⟩)
-  · obtain ⟨_, ok⟩ := ok_mapM recs (⟨d, e.path.comps.dropLast⟩ : ModId)
+  · obtain ⟨_, ok⟩ := Modules.Selection.ok_mapM recs (⟨d, e.path.comps.dropLast⟩ : ModId)
       (List.mem_append_left _ (List.mem_flatMap.mpr ⟨d, hd, List.mem_map.mpr ⟨_, registered, rfl⟩⟩))
-    obtain ⟨_, records, _⟩ := ok_bind ok
-    obtain ⟨_, first⟩ := interface_first (by simp [Modules.Program.isBundleModule, hg]) records
-    rw [first]
-    exact List.mem_cons_self
+    obtain ⟨_, records, _⟩ := Modules.Selection.bind_ok ok
+    exact Modules.Selection.interface_present (by simp [Modules.Program.isBundleModule, hg]) records
 
 theorem entry_scope {u : BoundUnit} {r : DeclRef}
     (hu : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r) :

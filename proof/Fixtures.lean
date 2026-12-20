@@ -17,6 +17,7 @@ import Fixtures.FirstCase
 import Fixtures.FirstCaseExecution
 import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
+import Fixtures.SecondCaseRebinding
 import Fixtures.SecondCaseWalk
 import Fixtures.SecondCasePrefixes
 import Fixtures.SecondCaseRealizes
@@ -69,9 +70,12 @@ import Fixtures.ClosureCounterexamples
 import Fixtures.Chapter6
 import Fixtures.ConstSources
 import Fixtures.Chapter6Testing
+import Fixtures.LayoutCycles
 import Fixtures.ExtraGenericArguments
 import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs
+import Fixtures.BindingMemberCycle
+import Fixtures.WrittenArguments
 import Fixtures.TypeInterface
 import Fixtures.BindingApplicationProbes
 import Fixtures.BindingReports
@@ -86,6 +90,8 @@ import Fixtures.IntVectors
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
+import Fixtures.OwnershipState
+import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets

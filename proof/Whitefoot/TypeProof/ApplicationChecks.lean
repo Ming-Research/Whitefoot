@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.ApplicationConstructions
 import Whitefoot.TypeProof.ApplicationTrace
+import Whitefoot.TypeProof.ArgumentWitnesses
 
 /-! # Application reports and their sources, piece 2
 
@@ -35,5 +36,12 @@ example (cycles : BindingCycleChecks) (expand : ArgumentExpansionExists)
     ExpandedArguments :=
   expandedArguments_of cycles (applicationReportChecks_of subst encoding) expand kinds
     numbering sources subst arity encoding
+
+-- With the proved laws and the expansion witnesses, only the cycle and
+-- kind checks stay open for ExpandedArguments.
+example (cycles : BindingCycleChecks) (kinds : ArgumentKindsAndScope) : ExpandedArguments :=
+  let reports := applicationReportChecks_of argumentSubstitution argumentEncoding
+  expandedArguments_of cycles reports (argumentExpansionExists_of cycles reports) kinds
+    argumentNumbering parameterOrigins argumentSubstitution instantiationArity argumentEncoding
 
 end Kernel

@@ -56,25 +56,32 @@ private theorem name_failure {sc : NameScope} {n : String} {pt : Point} {site : 
       · exact (other _ _ _ failed).elim
   | _ => exact ⟨_, rfl⟩
 
-private theorem lookup_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
-    {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
-    ConstLookups (NameScope.of pr l3 p m f d) (moduleStaged pr l3 p m) := by
+theorem const_lookups (sc : NameScope) : ConstLookups sc (constResolution sc) := by
   simp only [ConstLookups]
   intro root tok pt w s c hw hc
   intro n site operand miss failed
   obtain ⟨r, hr⟩ := name_failure failed
-  refine ⟨r, hr, module_report hd (.inl ?_)⟩
+  refine ⟨r, hr, ?_⟩
   refine List.mem_flatMap.mpr ⟨(root, pt, w, s), indexed_iff.mpr hw, ?_⟩
   refine List.mem_flatMap.mpr ⟨(tok, .const c), indexed_iff.mpr hc, ?_⟩
   refine List.mem_flatMap.mpr ⟨constNameUse n pt site, ?_, ?_⟩
-  · change constNameUse n pt site ∈ constUses c pt (d.sitesAt root tok s)
+  · change constNameUse n pt site ∈ constUses c pt (sc.d.sitesAt root tok s)
     unfold constUses
     rcases operand with ⟨left, rfl⟩ | ⟨op, mode, right, rfl⟩
     · apply List.mem_append_left
-      simp [left, NameScope.of]
+      simp [left]
     · apply List.mem_append_right
-      simp [right, NameScope.of]
+      simp [right]
   · simp [lookupFault, failed, hr]
+
+private theorem lookup_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
+    {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
+    ConstLookups (NameScope.of pr l3 p m f d) (moduleStaged pr l3 p m) := by
+  simp only [ConstLookups]
+  intro root tok pt w s c hw hc n site operand miss failed
+  obtain ⟨r, hr, report⟩ := const_lookups (NameScope.of pr l3 p m f d)
+    root tok pt w s c hw hc n site operand miss failed
+  exact ⟨r, hr, module_report hd (.inl report)⟩
 
 private theorem slot_reports {pr : Params} {l3 : L3Params} {p : Program} {m : ModId}
     {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m) :
@@ -304,7 +311,7 @@ theorem raw_const_root {d : DeclView} {pt : Point} {w : TyW} {s : Site}
     List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨c, hc, List.mem_map.mpr ⟨a, ha, rfl⟩⟩))
   exact (expansion_item item).const k hka
 
-private theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
+theorem written_root (sc : NameScope) (pt : Point) (s : Site) (w : TyW)
     (hw : WrittenItem sc pt s w) : Rooted sc.d (pt, w, s) := by
   rcases hw with raw | ⟨rfl, e, he, rfl, rfl⟩
   · exact (expansion_item raw).const

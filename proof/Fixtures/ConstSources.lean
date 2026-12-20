@@ -671,7 +671,7 @@ def bareField := holder [.const one]
   d.name == "Holder" && !Kernel.L3.SourceRecord.shape d &&
     (Kernel.L3.rawItems d).any fun (pt, w, s) =>
       w == [.name (here "Slots") 2, .const one] &&
-        (Kernel.L3.FullArguments.read sc pt s [Kernel.L3.referentBody sc pt s w]).isNone
+        (Kernel.L3.FullArguments.read sc pt s (Kernel.L3.referentItems sc pt s w)).isNone
 #guard constTokensOf shortField "Holder" == [(0, 1)]
 #guard (slotsOf fixtureParams l3Fixture shortField "Holder").isEmpty
 
@@ -683,8 +683,9 @@ example : ¬ Kernel.L3.WrittenExpansions shortScope := by
   intro written
   have miss : Kernel.L3.FullArguments.read shortScope none (cat 20 30)
       [[.name (here "Slots") 2, .const one]] = none := rfl
-  exact (Kernel.L3.FullArguments.absent.mp miss)
-    (written none (cat 20 30) [.name (here "Slots") 2, .const one] (.inl (List.mem_cons_self ..)))
+  obtain ⟨xs, exp, _⟩ :=
+    written none (cat 20 30) [.name (here "Slots") 2, .const one] (.inl (List.mem_cons_self ..))
+  exact (Kernel.L3.FullArguments.absent.mp miss) ⟨xs, exp⟩
 
 #guard argumentsPass fixtureParams l3Fixture bareField
 #guard constTokensOf bareField "Holder" == [(0, 0)]

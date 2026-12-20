@@ -300,23 +300,30 @@ private theorem reported (encoding : ArgumentEncoding) {o : ArgumentPosition} {i
   refine ⟨out, supply, localReport encoding token (by rw [same, expected]) ?_⟩
   simpa only [fitsNominal, same] using wrong
 
+-- Removing the Run wrapper leaves its children as a suffix of the
+-- written type, so the body starts at the first child's token.
 private theorem referent {o : ArgumentPosition} (placed : Located o w) :
-    Located (bodyStart o w) [referentBody o.sc o.pt o.parent w].flatten := by
-  have suffix : ∃ pre : TyW, w = pre ++ referentBody o.sc o.pt o.parent w := by
-    unfold referentBody
+    Located (bodyStart o w) (referentItems o.sc o.pt o.parent w).flatten := by
+  have suffix : ∃ pre : TyW, w = pre ++ (referentItems o.sc o.pt o.parent w).flatten := by
+    unfold referentItems
     split
-    · exact ⟨[.run], rfl⟩
-    next q rest =>
-      split
-      · exact ⟨[.name q 1], rfl⟩
-      · exact ⟨[], rfl⟩
-    · exact ⟨[], rfl⟩
+    · exact ⟨[.run], by simp⟩
+    · split
+      · split
+        · rename_i items take
+          have cut := Selection.partition_items take
+          rw [List.append_nil] at cut
+          rw [← cut]
+          exact ⟨[_], rfl⟩
+        · exact ⟨[], by simp⟩
+      · exact ⟨[], by simp⟩
+    · exact ⟨[], by simp⟩
   obtain ⟨pre, eq⟩ := suffix
-  have diff : w.length - (referentBody o.sc o.pt o.parent w).length = pre.length := by
+  have diff : w.length - (referentItems o.sc o.pt o.parent w).flatten.length = pre.length := by
     have len := congrArg List.length eq
     rw [List.length_append] at len
     omega
-  simp only [bodyStart, diff, List.flatten_cons, List.flatten_nil, List.append_nil]
+  simp only [bodyStart, diff]
   exact placed.focus (pre := pre) (tail := []) (by rw [List.append_nil]; exact eq)
 
 private theorem application {root : Nat} {head : Nat → WTok} (v : InRecord sc)

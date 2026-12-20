@@ -347,7 +347,15 @@ import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.Joins
 import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.RowComparison
+import Whitefoot.OwnProofs.RowPopComparison
+import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.ExitFacts
+import Whitefoot.OwnProofs.ExitRoots
+import Whitefoot.OwnProofs.ExitQueue
+import Whitefoot.OwnProofs.ExitPending
+import Whitefoot.OwnProofs.ExitTrace
+import Whitefoot.OwnProofs.ExitLanding
+import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.ValidRootsLive
@@ -436,6 +444,9 @@ import Whitefoot.Declarations
 import Whitefoot.BindingKeys
 import Whitefoot.Typing
 import Whitefoot.Generics
+import Whitefoot.TypeLayers
+import Whitefoot.LayoutSearch
+import Whitefoot.LayoutReports
 import Whitefoot.Chapter6
 import Whitefoot.ModuleInputs
 import Whitefoot.TypeProof.Domains
@@ -445,6 +456,29 @@ import Whitefoot.TypeProof.ArgumentScopes
 import Whitefoot.TypeProof.NominalOrigins
 import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.ArgumentExpansion
+import Whitefoot.TypeProof.ArgumentReplay
+import Whitefoot.TypeProof.ArgumentHeads
+import Whitefoot.TypeProof.ArgumentOccurrences
+import Whitefoot.TypeProof.ArgumentBindings
+import Whitefoot.TypeProof.ArgumentCallables
+import Whitefoot.TypeProof.ArgumentSlices
+import Whitefoot.TypeProof.ArgumentLists
+import Whitefoot.TypeProof.ArgumentInduction
+import Whitefoot.TypeProof.ArgumentTraces
+import Whitefoot.TypeProof.ArgumentStream
+import Whitefoot.TypeProof.ArgumentChildren
+import Whitefoot.TypeProof.ArgumentItems
+import Whitefoot.TypeProof.ArgumentConstForms
+import Whitefoot.TypeProof.ArgumentRawForms
+import Whitefoot.TypeProof.ArgumentSignatureForms
+import Whitefoot.TypeProof.ArgumentPositions
+import Whitefoot.TypeProof.ArgumentRoots
+import Whitefoot.TypeProof.ArgumentRows
+import Whitefoot.TypeProof.ArgumentReaders
+import Whitefoot.TypeProof.ArgumentReferents
+import Whitefoot.TypeProof.ArgumentParameters
+import Whitefoot.TypeProof.ArgumentWitnesses
 import Whitefoot.TypeProof.ApplicationReports
 import Whitefoot.TypeProof.ApplicationHeaders
 import Whitefoot.TypeProof.ApplicationDirect
@@ -482,6 +516,7 @@ import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
+import Whitefoot.TypeProof.RootFields
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.Constants
@@ -517,6 +552,7 @@ import Whitefoot.TypeProof.Values
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.Layout
+import Whitefoot.TypeProof.Release
 import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
@@ -529,6 +565,7 @@ import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
+import Whitefoot.TypeProof.Cycles
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
