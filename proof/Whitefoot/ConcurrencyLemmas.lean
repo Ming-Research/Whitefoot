@@ -1354,7 +1354,8 @@ child's subtree has the same record at the return as in the child's
 execution, a root off the child's footprint is as at `q`, and one under a
 program write of the child is as the child left it (#1162). The child's
 isolated return `v` keeps no activation of its subtree but possibly its
-first, which the actual join drops (`isolated`). A compared ordinary place
+first, which the actual join drops (`isolated`); at the cut `q` the child's
+first activation was the only one of its subtree (`entry`). A compared ordinary place
 no target covers, an enclosing record included, that no write of the child
 covers and whose activation the child neither begins nor ends shows at the
 return what it showed at `q` (`observed`): the child may have written below
@@ -1366,6 +1367,7 @@ structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : St
   acts : ∀ a, a ∈ out.store.acts ↔ a ∈ q.store.acts ∧ a ≠ (z, 0)
   dropped : ∀ name, out.store.root? (.binding (z, 0) name) = none
   isolated : ∀ a : ActId, z <+: a.1 → a ∈ v.store.acts → a = (z, 0)
+  entry : ∀ a : ActId, z <+: a.1 → a ∈ q.store.acts → a = (z, 0)
   observed : ∀ p : Place, OrdinaryRoot p.root → (∀ name, p.root ≠ .binding (z, 0) name) →
     (∀ cl ∈ b.cells, (b.starter.reached cl.cell).covers p = false) →
     ReplayCompared z current.reach.holding (fun _ => True) p.root →

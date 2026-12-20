@@ -57,6 +57,7 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry) (access : MemberReplayAc
       acts := returned.acts
       dropped := returned.dropped
       isolated := isolated
+      entry := final.entry
       observed := final.storage.observed
       counts := final.counts
       targets := targets
