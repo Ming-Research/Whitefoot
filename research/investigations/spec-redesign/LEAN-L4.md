@@ -5517,6 +5517,15 @@ incoming binding captured a range lets the length fact survive a write to
 an initialized element even with that summary. A page prefix also admits
 a window below the page, whose bound follows its own exchanged value.
 
+The same loop fixture reported REF-4 at the re-slice in the
+[pre-fix proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/50582186924/job/156077581606).
+The [corrected check](https://github.com/Ming-Research/Whitefoot/actions/runs/50582188390/job/156077584545)
+accepted and realized both visits, with captured lengths two and one.
+An element at offset one is out of bounds on the second visit. The fixture
+with that subscript was [wrongly accepted](https://github.com/Ming-Research/Whitefoot/actions/runs/50585954643/job/156089140876)
+when the capture alone sufficed for OP-4. Requiring a proof of the subscript
+bound gives [OP-4 at the formation](https://github.com/Ming-Research/Whitefoot/actions/runs/50585955221/job/156089142248).
+
 ### Block B's corrections (#815)
 
 `OverlapSound` and `SameOrDisjointSound` quantify over every pair of resolved

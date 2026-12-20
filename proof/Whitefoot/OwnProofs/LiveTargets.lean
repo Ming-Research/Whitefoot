@@ -3,8 +3,10 @@ import Whitefoot.OwnProofs.Joins
 /-!
 # Part L4, block D, part 4b (#1013): valid references name live local roots
 
-Every location of a reference the analysis holds valid that is rooted at a
-local binding names a binding the state holds live [REF-1, REF-2, OWN-17].
+Every location of a reference the analysis holds valid that is rooted at an
+own-mode binding names a binding the state holds live [REF-1, REF-2, OWN-17].
+With typed formations the proof covers every local root. The same induction
+tracks either set of names, using declarations only at formation.
 A formation reads a live root or a valid reference's locations; a
 consumption of an owner and a scope exit end every reference into the
 bindings they kill; a join keeps a reference valid only where every
@@ -26,25 +28,40 @@ def LiveRoot (live : List String) (r : SRoot) : Prop := ∀ y, r = .binding y �
 def TargetsLive (a : AState Ty) : Prop :=
   ∀ h ∈ a.holders, h.invalid = none → ∀ l ∈ h.targets, LiveRoot a.live l.root
 
+variable {track : String → Prop}
+
+/-- Restrict the liveness obligation to the binding names being tracked. -/
+def TrackedRoot (track : String → Prop) (live : List String) (r : SRoot) : Prop :=
+  Allowed (fun x => track x → x ∈ live) r
+
+def TrackedLive (track : String → Prop) (a : AState Ty) : Prop :=
+  ∀ h ∈ a.holders, h.invalid = none → ∀ l ∈ h.targets, TrackedRoot track a.live l.root
+
+theorem TargetsLive.tracked {a : AState Ty} (ha : TargetsLive a) : TrackedLive track a :=
+  fun h hm hv l hl y hy _ => ha h hm hv l hl y hy
+
+theorem TrackedLive.all {a : AState Ty} (ha : TrackedLive (fun _ => True) a) : TargetsLive a :=
+  fun h hm hv l hl y hy => ha h hm hv l hl y hy trivial
+
 theorem root_extend (l : Loc Ty) (ss : List (StepR Ty)) : (l.extend ss).root = l.root := by
   cases l <;> rfl
 
-theorem TargetsLive.same {a b : AState Ty} (ha : TargetsLive a) (hh : b.holders = a.holders)
-    (hl : ∀ y ∈ a.live, y ∈ b.live) : TargetsLive b := by
-  intro h hm hv l hl' y hy
-  exact hl y (ha h (hh ▸ hm) hv l hl' y hy)
+theorem TrackedLive.same {a b : AState Ty} (ha : TrackedLive track a) (hh : b.holders = a.holders)
+    (hl : ∀ y ∈ a.live, y ∈ b.live) : TrackedLive track b := by
+  intro h hm hv l hl' y hy ht
+  exact hl y (ha h (hh ▸ hm) hv l hl' y hy ht)
 
-theorem TargetsLive.bind {a : AState Ty} (ha : TargetsLive a) (x : String) : TargetsLive (a.bind x) := by
-  refine TargetsLive.same (b := a.bind x) ha rfl ?_
+theorem TrackedLive.bind {a : AState Ty} (ha : TrackedLive track a) (x : String) : TrackedLive track (a.bind x) := by
+  refine TrackedLive.same (b := a.bind x) ha rfl ?_
   intro y hy
   simp only [AState.bind]
   split
   · exact hy
   · exact List.mem_append_left _ hy
 
-theorem TargetsLive.bindRef {a : AState Ty} (ha : TargetsLive a) (x : String) {ls : List (Loc Ty)}
-    (hl : ∀ l ∈ ls, LiveRoot a.live l.root) (subjects : List (Loc Ty × RPlace Ty) := []) {capturedRange : Bool} :
-    TargetsLive (a.bindRef x ls subjects capturedRange) := by
+theorem TrackedLive.bindRef {a : AState Ty} (ha : TrackedLive track a) (x : String) {ls : List (Loc Ty)}
+    (hl : ∀ l ∈ ls, TrackedRoot track a.live l.root) (subjects : List (Loc Ty × RPlace Ty) := [])
+    {capturedRange : Bool} : TrackedLive track (a.bindRef x ls subjects capturedRange) := by
   intro h hm hv l hl'
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨hm, _⟩ | rfl
@@ -89,6 +106,7 @@ theorem fold_root (t : Nat × String) (rs : List (Loc Ty)) :
       · exact .inr ⟨r, List.mem_cons_self, h'⟩
     · exact .inr ⟨l, List.mem_cons_of_mem _ hl, he⟩
 
+omit [DecidableEq Ty] in
 theorem live_of_names {live : List String} {ls : List (Loc Ty)} (h : namesDeadLocal live ls = false)
     {l : Loc Ty} (hl : l ∈ ls) : LiveRoot live l.root := by
   intro y hy
@@ -113,8 +131,8 @@ theorem mem_invalidate {a : AState Ty} {c : Ctx Ty} {e : InvEv (Loc Ty) String} 
     · rfl
     · exact absurd (List.any_eq_true.mpr ⟨t, ht, hb⟩) hc
 
-theorem TargetsLive.invalidate {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty)
-    (e : InvEv (Loc Ty) String) (why : String) : TargetsLive (a.invalidate c e why) := by
+theorem TrackedLive.invalidate {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)
+    (e : InvEv (Loc Ty) String) (why : String) : TrackedLive track (a.invalidate c e why) := by
   intro h hm hv l hl
   exact ha h (mem_invalidate hm hv).1 hv l hl
 
@@ -140,29 +158,29 @@ theorem whole_hits (c : Ctx Ty) (x : String) {t : Loc Ty} (ht : t.root = .bindin
     simp [invalidates, staticRel, mayPrefixOrSelf, judgeLoc, separatedBefore, wholeOf, RPlace.take,
       judge, ht, judgeSteps]
 
-theorem TargetsLive.consume {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (p : RPlace Ty) :
-    TargetsLive (consumeEffect c a p) := by
+theorem TrackedLive.consume {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (p : RPlace Ty) :
+    TrackedLive track (consumeEffect c a p) := by
   unfold consumeEffect
   split
   · rename_i x _
-    intro h hm hv l hl y hy
+    intro h hm hv l hl y hy ht
     obtain ⟨hin, hno⟩ := mem_invalidate (a := a) (c := c) (e := .consume (.path (wholeOf x))) hm hv
-    have hlive := ha h hin hv l hl y hy
+    have hlive := ha h hin hv l hl y hy ht
     have hne : y ≠ x := by
       rintro rfl
       have hit := whole_hits c y hy
       rw [hno l hl] at hit
       cases hit
     exact (List.mem_erase_of_ne hne).mpr hlive
-  · exact fold_inv TargetsLive ha (fun _ h _ _ => h.invalidate _ _ _)
+  · exact fold_inv (TrackedLive track) ha (fun _ h _ _ => h.invalidate _ _ _)
 
-theorem TargetsLive.scopeExit {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (names : List String)
-    (why : String) : TargetsLive ((a.invalidate c (.scopeEnd names) why).exit names) := by
-  intro h hm hv l hl y hy
+theorem TrackedLive.scopeExit {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (names : List String)
+    (why : String) : TrackedLive track ((a.invalidate c (.scopeEnd names) why).exit names) := by
+  intro h hm hv l hl y hy ht
   simp only [AState.exit, List.mem_filter] at hm
   obtain ⟨hin, _⟩ := hm
   obtain ⟨hin', hno⟩ := mem_invalidate hin hv
-  have hlive := ha h hin' hv l hl y hy
+  have hlive := ha h hin' hv l hl y hy ht
   simp only [AState.exit]
   refine List.mem_filter.mpr ⟨hlive, ?_⟩
   cases hc : names.contains y with
@@ -172,20 +190,20 @@ theorem TargetsLive.scopeExit {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) 
     have h1 := List.any_eq_false.mp (hno l hl) y (List.contains_iff_mem.mp hc)
     simp [staticRel, hy] at h1
 
-theorem TargetsLive.write {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (p : RPlace Ty) :
-    TargetsLive (writeEffect c a p) := by
+theorem TrackedLive.write {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (p : RPlace Ty) :
+    TrackedLive track (writeEffect c a p) := by
   unfold writeEffect
   split
   · exact ha
-  · exact fold_inv TargetsLive ha (fun _ h _ _ => h.invalidate _ _ _)
+  · exact fold_inv (TrackedLive track) ha (fun _ h _ _ => h.invalidate _ _ _)
 
-theorem TargetsLive.window {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty)
-    (k : Loc Ty → Loc Ty → Bool) : TargetsLive (endWindowRefs c a p w k) := by
+theorem TrackedLive.window {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty)
+    (k : Loc Ty → Loc Ty → Bool) : TrackedLive track (endWindowRefs c a p w k) := by
   unfold endWindowRefs
-  exact fold_inv TargetsLive ha (fun _ h _ _ => h.invalidate _ _ _)
+  exact fold_inv (TrackedLive track) ha (fun _ h _ _ => h.invalidate _ _ _)
 
-theorem TargetsLive.leaf {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (l : Leaf Ty) :
-    TargetsLive (useLeaf c a l).1 := by
+theorem TrackedLive.leaf {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (l : Leaf Ty) :
+    TrackedLive track (useLeaf c a l).1 := by
   cases l with
   | lit => exact ha
   | use p sp =>
@@ -199,53 +217,52 @@ theorem TargetsLive.leaf {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (l : 
           cases countedRejection c c.counted ((Kernel.resolve a p).map Loc.root) <;>
           first | exact ha | exact ha.consume c p
 
-theorem TargetsLive.leaves {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (ls : List (Leaf Ty)) :
-    TargetsLive (useLeaves c a ls).1 := by
+theorem TrackedLive.leaves {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (ls : List (Leaf Ty)) :
+    TrackedLive track (useLeaves c a ls).1 := by
   unfold useLeaves
-  apply fold_inv (fun pair : AState Ty × List OwnRejection => TargetsLive pair.1) ha
+  apply fold_inv (fun pair : AState Ty × List OwnRejection => TrackedLive track pair.1) ha
   rintro ⟨s, rs⟩ hs l _
-  exact TargetsLive.leaf hs c l
+  exact TrackedLive.leaf hs c l
 
-theorem TargetsLive.call {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (args : List (Arg Ty))
-    (ws : List (RPlace Ty)) (d : Option String) : TargetsLive (callStep c a args ws d).1 := by
+theorem TrackedLive.call {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (args : List (Arg Ty))
+    (ws : List (RPlace Ty)) (d : Option String) : TrackedLive track (callStep c a args ws d).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
-  have hz : TargetsLive z.1 := by
+  have hz : TrackedLive track z.1 := by
     rw [← he]
-    apply fold_inv (fun pair : AState Ty × List OwnRejection => TargetsLive pair.1) ha
+    apply fold_inv (fun pair : AState Ty × List OwnRejection => TrackedLive track pair.1) ha
     rintro ⟨s, rs⟩ hs arg _
     cases arg with
-    | own l => exact TargetsLive.leaf hs c l
+    | own l => exact TrackedLive.leaf hs c l
     | ref => exact hs
   cases z with
   | mk s rs =>
-    have hw : TargetsLive (ws.foldl (writeEffect c) s) :=
-      fold_inv TargetsLive (show TargetsLive s from hz) (fun _ h _ _ => h.write _ _)
+    have hw : TrackedLive track (ws.foldl (writeEffect c) s) :=
+      fold_inv (TrackedLive track) (show TrackedLive track s from hz) (fun _ h _ _ => h.write _ _)
     cases d <;> simp only
-    · exact fold_inv TargetsLive hw (fun _ h _ _ => h.window _ _ _ _)
-    · apply TargetsLive.bind
-      apply TargetsLive.write
-      exact fold_inv TargetsLive hw (fun _ h _ _ => h.window _ _ _ _)
+    · exact fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _)
+    · apply TrackedLive.bind
+      apply TrackedLive.write
+      exact fold_inv (TrackedLive track) hw (fun _ h _ _ => h.window _ _ _ _)
 
-theorem TargetsLive.pop {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
-    TargetsLive (popStep c a p x).1 := by
+theorem TrackedLive.pop {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
+    TrackedLive track (popStep c a p x).1 := by
   unfold popStep
   split
   · exact ha
   · split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · have noted : TargetsLive (a.recordWrite (resolve a p)) := ha
+    · have noted : TrackedLive track (a.recordWrite (resolve a p)) := ha
       exact ((noted.invalidate _ _ _).write _ _).bind _
 
 /-! ## What a formation binds -/
 
-/-- The locations a place resolves to, where an access to it is admitted,
-have live roots: through a valid reference, its locations; otherwise the
-place's own root, an own-mode binding the access finds live. -/
-theorem resolve_live {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPlace Ty}
+/-- Resolution through a valid reference inherits its locations' roots.
+A tracked direct root is an own-mode binding the access finds live. -/
+theorem resolve_live {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p : RPlace Ty}
     (hok : accessRejection c a p = none) (hd : (!(writtenSteps c p).2.contains .deref) = true)
-    (hroot : ∀ y, p.root = .binding y → c.body.isOwn y = true ∨ p.steps.head? = some .deref) :
-    ∀ l ∈ Kernel.resolve a p, LiveRoot a.live l.root := by
+    (hroot : ∀ y, p.root = .binding y → track y → c.body.isOwn y = true ∨ p.steps.head? = some .deref) :
+    ∀ l ∈ Kernel.resolve a p, TrackedRoot track a.live l.root := by
   have hnp : namesPart p = false := by
     cases h : namesPart p with
     | false => rfl
@@ -270,7 +287,7 @@ theorem resolve_live {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPla
     · have hh : holderOf c p = none := by simp [holderOf, hr, he, hrf]
       simp [writtenSteps, hh, he] at hd
   · rename_i other
-    intro l hl y hy
+    intro l hl y hy ht
     rw [List.mem_singleton.mp hl] at hy
     change p.root = .binding y at hy
     have hh : holderOf c p = none := by
@@ -278,7 +295,7 @@ theorem resolve_live {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPla
       split
       · exact False.elim (other _ _ ‹p.root = _› ‹p.steps = _›)
       · rfl
-    rcases hroot y hy with hown | hhead
+    rcases hroot y hy ht with hown | hhead
     · have hnd : p.steps.contains .deref = false := by
         simpa [writtenSteps, hh] using hd
       have hnm : StepR.deref ∉ p.steps := fun hm => by
@@ -296,11 +313,11 @@ theorem resolve_live {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPla
 /-- A formation's place: through a reference variable it starts at the
 referent, and a reference variable itself is formed to only as REF-1's
 rejection. -/
-theorem TargetsLive.form {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
+theorem TrackedLive.form {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
     (hd : (!(writtenSteps c p).2.contains .deref) = true)
-    (hdecl : ∀ y, p.root = .binding y → c.body.isOwn y = true ∨
+    (hdecl : ∀ y, p.root = .binding y → track y → c.body.isOwn y = true ∨
       (c.body.isRef y = true ∧ (p.steps ≠ [] → p.steps.head? = some .deref))) :
-    TargetsLive (formRef c a x p).1 := by
+    TrackedLive track (formRef c a x p).1 := by
   unfold formRef
   split
   · exact ha
@@ -315,19 +332,19 @@ theorem TargetsLive.form {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : 
       | some r => simp [formationRejection, hrr, h] at hok
     apply ha.bindRef (subjects := _)
     apply resolve_live ha hacc hd
-    intro y hy
-    rcases hdecl y hy with h | ⟨hr, hs⟩
+    intro y hy ht
+    rcases hdecl y hy ht with h | ⟨hr, hs⟩
     · exact .inl h
     · right
       apply hs
       intro he
       simp [refToRefRejection, hy, he, hr] at hrr
 
-theorem TargetsLive.range {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
+theorem TrackedLive.range {a : AState Ty} (ha : TrackedLive track a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
     (lo hi : Sym) (hd : (!(writtenSteps c p).2.contains .deref) = true)
-    (hdecl : ∀ y, p.root = .binding y → c.body.isOwn y = true ∨
+    (hdecl : ∀ y, p.root = .binding y → track y → c.body.isOwn y = true ∨
       (c.body.isRef y = true ∧ p.steps.head? = some .deref)) :
-    TargetsLive (formRange c a x p lo hi).1 := by
+    TrackedLive track (formRange c a x p lo hi).1 := by
   unfold formRange
   split
   · exact ha
@@ -344,8 +361,8 @@ theorem TargetsLive.range {a : AState Ty} (ha : TargetsLive a) {c : Ctx Ty} {p :
           rw [he]
           cases hh : holderOf c ⟨root, first :: rest⟩ <;>
             simpa [hh, RPlace.extend, List.contains_append] using hd
-    · intro y hy
-      rcases hdecl y hy with h | ⟨hr, hs⟩
+    · intro y hy ht
+      rcases hdecl y hy ht with h | ⟨hr, hs⟩
       · exact .inl h
       · refine .inr ⟨hr, fun _ => ?_⟩
         cases p with
@@ -366,15 +383,53 @@ theorem declared_of_placeTy {b : Body Ty} {tc : TypeCells Ty} {p : RPlace Ty} {t
     obtain ⟨u, m⟩ := d
     cases m <;> simp [Body.isOwn, Body.isRef, hd]
 
-/-- The facts the preservation reads of an event: its referent steps and
-projections formed, and its places typed. -/
+/-- The event checks available when the program's places are typed. -/
 structure EvFormed (c : Ctx Ty) (prog : Program Ty) (fn : Nat) (e : Ev Ty) : Prop where
   referent : e.referentFormed c = true
   projections : e.projectionsFormed c.body = true
   typed : evTyped c.tc prog fn c.body e = true
 
-theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {prog : Program Ty} {fn : Nat}
-    (e : Ev Ty) (hf : EvFormed c prog fn e) : TargetsLive (evStep c a e).1 := by
+/-- A formation may introduce a tracked binding root directly only for an
+owner. A projection from a reference must start at its referent. -/
+def FormedFor (track : String → Prop) (c : Ctx Ty) (e : Ev Ty) : Prop :=
+  e.referentFormed c = true ∧ FormationRoot (Allowed fun y =>
+    track y → c.body.isOwn y = true ∨ (c.body.isRef y = true ∧ e.projectionsFormed c.body = true)) e
+
+theorem formedFor_own {c : Ctx Ty} {e : Ev Ty} (hd : e.referentFormed c = true) :
+    FormedFor (fun y => c.body.isOwn y = true) c e := by
+  refine ⟨hd, ?_⟩
+  cases e <;> first | exact True.intro | exact fun _ _ h => .inl h
+
+theorem EvFormed.forAll {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {e : Ev Ty}
+    (hf : EvFormed c prog fn e) : FormedFor (fun _ => True) c e := by
+  refine ⟨hf.referent, ?_⟩
+  have decl (p : RPlace Ty) {t : Ty} (ht : c.body.placeTy c.tc p = some t) :
+      Allowed (fun y => True → c.body.isOwn y = true ∨
+        (c.body.isRef y = true ∧ e.projectionsFormed c.body = true)) p.root := by
+    intro y hy _
+    rcases declared_of_placeTy ht hy with h | h
+    · exact .inl h
+    · exact .inr ⟨h, hf.projections⟩
+  have ht := hf.typed
+  cases e with
+  | formRef _ p | formRange _ p _ _ =>
+    simp only [evTyped] at ht
+    split at ht
+    · rename_i t u _ hp
+      exact decl p hp
+    · contradiction
+  | selectRef p _ _ =>
+    simp only [evTyped, Bool.and_eq_true] at ht
+    obtain ⟨_, ht⟩ := ht
+    split at ht
+    · rename_i t hp
+      exact decl p hp
+    · contradiction
+  | atomicBegin => intro y hy; cases hy
+  | _ => exact True.intro
+
+theorem TrackedLive.event {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)
+    (e : Ev Ty) (hf : FormedFor track c e) : TrackedLive track (evStep c a e).1 := by
   cases e with
   | init => exact ((ha.leaves _ _).write _ _).bind _
   | assign p s =>
@@ -391,38 +446,20 @@ theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {pro
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
   | read | test | storeRef | branch | transfer => exact ha
   | formRef x p =>
-    have hpt : ∃ t, c.body.placeTy c.tc p = some t := by
-      have h := hf.typed
-      simp only [evTyped] at h
-      split at h
-      · rename_i t u _ hp
-        exact ⟨u, hp⟩
-      · contradiction
-    obtain ⟨t, hpt⟩ := hpt
-    apply ha.form x hf.referent
-    intro y hy
-    rcases declared_of_placeTy hpt hy with h | h
+    apply ha.form x hf.1
+    intro y hy ht
+    rcases hf.2 y hy ht with h | ⟨h, hp⟩
     · exact .inl h
     · refine .inr ⟨h, fun hs => ?_⟩
-      have hp := hf.projections
       cases hst : p.steps with
       | nil => exact absurd hst hs
       | cons s rest => simpa [Ev.projectionsFormed, Ev.places, hy, h, hst] using hp
   | formRange x p lo hi =>
-    have hpt : ∃ t, c.body.placeTy c.tc p = some t := by
-      have h := hf.typed
-      simp only [evTyped] at h
-      split at h
-      · rename_i t u _ hp
-        exact ⟨u, hp⟩
-      · contradiction
-    obtain ⟨t, hpt⟩ := hpt
-    apply ha.range x lo hi hf.referent
-    intro y hy
-    rcases declared_of_placeTy hpt hy with h | h
+    apply ha.range x lo hi hf.1
+    intro y hy ht
+    rcases hf.2 y hy ht with h | ⟨h, hp⟩
     · exact .inl h
     · refine .inr ⟨h, ?_⟩
-      have hp := hf.projections
       cases hst : p.steps with
       | nil => simp [Ev.projectionsFormed, Ev.places, hy, h, hst] at hp
       | cons s rest => simpa [Ev.projectionsFormed, Ev.places, hy, h, hst] using hp
@@ -431,26 +468,16 @@ theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {pro
     split
     · exact ha
     · rename_i hok
-      have hpt : ∃ t, c.body.placeTy c.tc p = some t := by
-        have h := hf.typed
-        simp only [evTyped, Bool.and_eq_true] at h
-        obtain ⟨_, h⟩ := h
-        split at h
-        · rename_i t hp
-          exact ⟨t, hp⟩
-        · contradiction
-      obtain ⟨t, hpt⟩ := hpt
-      have hl := resolve_live ha hok hf.referent (by
-        intro y hy
-        rcases declared_of_placeTy hpt hy with h | h
+      have hl := resolve_live ha hok hf.1 (by
+        intro y hy ht
+        rcases hf.2 y hy ht with h | ⟨h, hp⟩
         · exact .inl h
         · right
-          have hp := hf.projections
           cases hst : p.steps with
           | nil => simp [Ev.projectionsFormed, Ev.places, hy, h, hst] at hp
           | cons s rest => simpa [Ev.projectionsFormed, Ev.places, hy, h, hst] using hp)
       unfold selectRef
-      apply fold_inv (fun s : AState Ty => TargetsLive s ∧ s.live = a.live) ⟨ha, rfl⟩ ?_ |>.1
+      apply fold_inv (fun s : AState Ty => TrackedLive track s ∧ s.live = a.live) ⟨ha, rfl⟩ ?_ |>.1
       rintro s ⟨hs, he⟩ ⟨x, i⟩ _
       refine ⟨hs.bindRef x ?_ (subjects := _), he⟩
       intro l hm
@@ -459,7 +486,7 @@ theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {pro
       exact hl z hz
   | select | destructure =>
     simp only [evStep]
-    apply fold_inv TargetsLive (ha.leaf c _)
+    apply fold_inv (TrackedLive track) (ha.leaf c _)
     exact fun _ h _ _ => (h.write _ _).bind _
   | call => exact ha.call _ _ _ _
   | ret s r => cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
@@ -471,16 +498,29 @@ theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {pro
   | joinOne | handle => exact (ha.write _ _).bind _
   | atomicBegin x h g =>
     apply ha.bindRef x
-    intro l hl y hy
+    intro l hl y hy _
     simp only [List.mem_singleton] at hl
     subst hl
     cases hy
   | atomicEnd => exact ha.invalidate _ _ _
 
+theorem TrackedLive.events {a : AState Ty} (ha : TrackedLive track a) (c : Ctx Ty)
+    (es : List (Ev Ty)) (hf : ∀ e ∈ es, FormedFor track c e) :
+    TrackedLive track (es.foldl (fun s e => (evStep c s e).1) a) :=
+  fold_inv (TrackedLive track) ha (fun _ h e he => h.event c e (hf e he))
+
+theorem TargetsLive.leaves {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (ls : List (Leaf Ty)) :
+    TargetsLive (useLeaves c a ls).1 :=
+  (ha.tracked.leaves c ls).all
+
+theorem TargetsLive.event {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {prog : Program Ty} {fn : Nat}
+    (e : Ev Ty) (hf : EvFormed c prog fn e) : TargetsLive (evStep c a e).1 :=
+  (ha.tracked.event c e hf.forAll).all
+
 theorem TargetsLive.events {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) {prog : Program Ty} {fn : Nat}
     (es : List (Ev Ty)) (hf : ∀ e ∈ es, EvFormed c prog fn e) :
     TargetsLive (es.foldl (fun s e => (evStep c s e).1) a) :=
-  fold_inv TargetsLive ha (fun _ h e he => h.event c e (hf e he))
+  (ha.tracked.events c es (fun e he => (hf e he).forAll)).all
 
 end
 
@@ -605,10 +645,10 @@ def NodesFormed (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (prog : Pro
   ∀ j, j < b.nodes.length → ∀ e ∈ ((b.nodes[j]?).getD {}).evs, EvFormed (ctxAt tc pr b j) prog fn e
 
 theorem entry_input_live (c : Ctx Ty) (ps : List (AState Ty)) (summary : List (Holder Ty))
-    (hc0 : c.node = 0) : TargetsLive (passInput c ps summary).1 := by
+    (hc0 : c.node = 0) : TrackedLive track (passInput c ps summary).1 := by
   unfold passInput
   split
-  · intro h hm hv z hz y hy
+  · intro h hm hv z hz y hy _
     obtain ⟨e, he, _, ht⟩ := enter_live hm hv
     rcases ht z hz with h1 | h1
     · obtain ⟨e0, he0, rfl⟩ := List.mem_map.mp he
@@ -627,33 +667,34 @@ theorem input_clean {c : Ctx Ty} {ps : List (AState Ty)} {summary : List (Holder
   · exact h
 
 theorem input_live (c : Ctx Ty) {ps : List (AState Ty)} (summary : List (Holder Ty)) (hc0 : c.node ≠ 0)
-    (hjoin : ValidTargets (fun z => LiveRoot (joinLive c ps).1.live z.root) (joinEdges (ps.map (·.holders)))) :
-    TargetsLive (passInput c ps summary).1 := by
+    (hjoin : ValidTargets (fun z => TrackedRoot track (joinLive c ps).1.live z.root) (joinEdges (ps.map (·.holders)))) :
+    TrackedLive track (passInput c ps summary).1 := by
   unfold passInput
   split
   · rename_i h0
     simp [hc0] at h0
   · dsimp only
     split
-    · intro h hm hv z hz y hy
+    · intro h hm hv z hz y hy htrack
       obtain ⟨e, he, hev, ht⟩ := enter_live hm hv
       rcases ht z hz with h1 | h1
-      · exact (hjoin.atHeader c.node (reboundAt c.body c.node)) e he hev z h1 y hy
+      · exact (hjoin.atHeader c.node (reboundAt c.body c.node)) e he hev z h1 y hy htrack
       · exact h1 y hy
     · exact hjoin
 
-/-- Every node's input and output of the settled pass hold valid references'
-local roots live. -/
-theorem pass_live {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty → Bool}
+/-- The settled pass keeps the tracked roots live on entry to and after
+each node. Only the event steps need the formation checks. -/
+theorem pass_live_for {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty → Bool}
     (hp : FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass extra)
     (hform : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
-    (hn : NodesFormed tc (ask fn) prog fn b) (j : Nat) (hj : j < b.nodes.length) :
-    TargetsLive (input tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1 ∧
-      TargetsLive (output tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1 := by
+    (hn : ∀ j, j < b.nodes.length → ∀ e ∈ ((b.nodes[j]?).getD {}).evs,
+      FormedFor track (ctxAt tc (ask fn) b j) e) (j : Nat) (hj : j < b.nodes.length) :
+    TrackedLive track (input tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1 ∧
+      TrackedLive track (output tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1 := by
   induction j using Nat.strongRecOn with
   | ind j ih =>
     have hrec := hp.atNode hj
-    have hi : TargetsLive (input tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1 := by
+    have hi : TrackedLive track (input tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1 := by
       by_cases hz : j = 0
       · subst hz
         exact entry_input_live (ctxAt tc (ask fn) b 0) _ _ rfl
@@ -662,7 +703,7 @@ theorem pass_live {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty
           intro s hmem
           obtain ⟨i, hi, he⟩ := List.mem_filterMap.mp hmem
           exact hp.outGood (Nat.lt_trans (earlier hi) hj) he
-        have hlive : ∀ s ∈ incoming b (analyzeBody tc (ask fn) b).pass j, TargetsLive s := by
+        have hlive : ∀ s ∈ incoming b (analyzeBody tc (ask fn) b).pass j, TrackedLive track s := by
           intro s hmem
           obtain ⟨i, hi, he⟩ := List.mem_filterMap.mp hmem
           have lt := earlier hi
@@ -678,14 +719,23 @@ theorem pass_live {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty
         apply ValidTargets.edges
         intro xs hxs
         obtain ⟨s, hs, rfl⟩ := List.mem_map.mp hxs
-        intro x hx hv z hz y hy
-        exact (heq s hs y).mp (hlive s hs x hx hv z hz y hy)
+        intro x hx hv z hz y hy htrack
+        exact (heq s hs y).mp (hlive s hs x hx hv z hz y hy htrack)
     refine ⟨hi, ?_⟩
-    unfold output passEvents
-    apply fold_inv (init := ((input tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1, []))
-      (fun z : AState Ty × List OwnRejection => TargetsLive z.1) hi
-    intro z hz e he
-    exact hz.event _ e (hn j hj e he)
+    unfold output
+    rw [passEvents_fst]
+    exact hi.events _ _ (hn j hj)
+
+/-- With typed formations every binding root of a valid holder is live. -/
+theorem pass_live {prog : Program Ty} {fn : Nat} {ask : Nat → Nat → Query Ty → Bool}
+    (hp : FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass extra)
+    (hform : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
+    (hn : NodesFormed tc (ask fn) prog fn b) (j : Nat) (hj : j < b.nodes.length) :
+    TargetsLive (input tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1 ∧
+      TargetsLive (output tc (ask fn) b extra (analyzeBody tc (ask fn) b).pass j).1 := by
+  obtain ⟨hi, ho⟩ := pass_live_for (track := fun _ => True) hp hform hb
+    (fun k hk e he => (hn k hk e he).forAll) j hj
+  exact ⟨hi.all, ho.all⟩
 
 end
 
