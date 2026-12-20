@@ -409,7 +409,7 @@ def cycleNames (steps : List LayoutStep) : List String :=
 def NamesNominal (sc : NameScope) (f : Modules.FieldView) (id : DeclId) : Prop :=
   ∃ q k, Modules.WTok.name q k ∈ f.ty ∧
     match lookup sc (typeNameUse q none f.site) with
-    | .ok (.target (.decl r _) _) => id = DeclId.ofRef r
+    | .ok (.target (.decl r _) _) => id = DeclId.ofRef sc.p.stdRoot r
     | .ok (.target (.prelude n _) _) => id = .prelude n
     | _ => False
 
