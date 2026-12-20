@@ -67,10 +67,10 @@ theorem rootChecks (verdicts : ModuleVerdictSources) (e : SuccessfulEntry) : Roo
   have decls := (verdicts e.pr e.l3 sel e.p u passed).1.1
   intro i reach
   obtain ⟨clean, nominal⟩ := e.success i reach
-  obtain ⟨_, scoped⟩ := functionReadback passed.source decls e.faithful e.view e.entry reach
+  obtain ⟨_, atScope⟩ := functionReadback passed.source decls e.faithful e.view e.entry reach
   refine ⟨?_, ?_⟩
   · intro sc selected
-    obtain ⟨args, eq⟩ := scoped sc selected
+    obtain ⟨args, eq⟩ := atScope sc selected
     have empty : questionsAt sc e.inv i = [] := eq.symm.trans clean
     simp only [questionsAt] at empty
     obtain ⟨consts, places⟩ := List.append_eq_nil_iff.mp empty
@@ -116,7 +116,7 @@ theorem contentAdmitted (inv : Inventory) (t : Ty) (h : ∀ p e, t ≠ .run p e)
   cases t with
   | run p e => exact absurd rfl (h p e)
   | named d ts cs =>
-    unfold rowOf
+    simp only [rowOf]
     split
     · rename_i r hr
       exact namedAdmits hr
@@ -354,7 +354,7 @@ theorem placeEq (p : PlaceW) (w : Bool) :
   | ok found =>
     cases found with
     | «local» l => simp only [wLocal, same p l get]
-    | target t c => rfl
+    | target t c => first | rfl | (dsimp only; done) | (simp only []; done)
 
 theorem atomEq (a : AtomW) : atomTy (withLocals cx L) pt a = atomTy (withLocals cx L') pt a := by
   cases a <;> simp only [atomTy, elabEq, wBounds, placeEq same, wInv, ↓boolBranch]
@@ -373,7 +373,7 @@ theorem constructEq (c id v) :
 
 theorem callEq (c : CallW) : callTy (withLocals cx L) pt c = callTy (withLocals cx L') pt c := by
   simp only [callTy, resolveEq, constructEq same, atomEq same, wSc, memberEq, checkArgsEq same,
-    formalEq, boundFaultsEq, sourceSigEq, checkOperandsEq same]
+    formalEq, boundFaultsEq, sourceSigEq, checkOperandsEq same] <;> rfl
 
 theorem exprEq (e : ExprW) : exprTy (withLocals cx L) pt e = exprTy (withLocals cx L') pt e := by
   cases e <;> simp only [exprTy, atomEq same, wInv, wBounds, wSc, callEq same]
@@ -485,7 +485,7 @@ theorem bodyRegion {d : DeclView} {l : LocalDecl} (mem : l ∈ localsOf d) : Bod
     dsimp only at h
     cases k : s.kind <;> rw [k] at h
     all_goals repeat' first
-      | exact nomatch h
+      | (simp at h; done)
       | contradiction
       | (obtain ⟨_, _, rfl⟩ := List.mem_map.mp h)
       | (obtain ⟨_, _, h⟩ := List.mem_flatMap.mp h)
@@ -800,8 +800,8 @@ theorem Good.deliver {g : StmtW} {e : ExprW} (h : Good cx0 k L p) (ls : cx0.sc.l
     obtain rfl := List.mem_singleton.mp hy
     have e' : i' = i0 := (Option.some.inj pt).symm
     rw [e']
-    refine ⟨Nat.lt_succ_of_lt lt0, s0, get0, fun _ _ k' => by rw [kind0] at k'; cases k', ?_,
-      fun _ k' => by rw [kind0] at k'; cases k'⟩
+    refine ⟨Nat.lt_succ_of_lt lt0, s0, get0, (fun _ _ k' => by rw [kind0] at k'; cases k'), ?_,
+      (fun _ k' => by rw [kind0] at k'; cases k')⟩
     intro x' inner' k' w eqw
     rw [kind0] at k'
     injection k' with _ hinner
@@ -1202,12 +1202,16 @@ theorem giveBinding {j : Nat} {g : StmtW} {e : ExprW} (get : cx.sc.d.stmts[j]? =
   unfold functionQuestions declarationQuestions
   refine covR (covFlat (indexed_iff.mpr get) (covSort (covL (covL (covBind ?_)))))
   rw [kind]
-  cases e with
-  | atom a =>
-    cases a with
-    | move p => exact absurd rfl (nm p)
-    | _ => skip
-  | _ => skip
+  cases e
+  case atom a =>
+    cases a
+    case move p => exact absurd rfl (nm p)
+    all_goals
+      dsimp only
+      refine exOwned hw ?_
+      cases w with
+      | run p e => exact absurd rfl (nr p e)
+      | _ => exact ⟨_, List.mem_singleton_self _, rfl⟩
   all_goals
     dsimp only
     refine exOwned hw ?_
