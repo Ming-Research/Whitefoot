@@ -78,19 +78,20 @@ private theorem deps_iff :
       (e.qualifier ++ e.targs).flatMap (named sc e.site)) ++
     (rawTokens d).filterMap (fun (pt, s, q, _, a, _) =>
       if a == 0 then member sc pt s q else none) ↔ _
-  simp only [List.mem_append, List.mem_flatMap, List.mem_filterMap, named_iff]
+  simp only [List.mem_append, List.mem_flatMap, named_iff]
   constructor
-  · rintro ((⟨w, hw, h⟩ | ⟨e, he, h | ⟨w, hw, h⟩⟩) | ⟨⟨pt,s,q,k,a,rest⟩, ht, h⟩)
+  · rintro ((⟨w, hw, h⟩ | ⟨e, he, h | ⟨w, hw, h⟩⟩) | raw)
     · cases eq : d.bindsTo with
       | none => simp [eq] at hw
       | some pair =>
-        exact .inl ⟨w, _, .inl ⟨rfl, pair.1, pair.2, eq, by simpa [eq] using hw⟩, h⟩
+        exact .inl ⟨w, _, .inl ⟨rfl, pair.1, pair.2, rfl, by simpa [eq] using hw⟩, h⟩
     · split at h
       · rename_i empty
         exact .inr (.inl ⟨e, he, by simpa using empty, member_iff.mp (by simpa using h)⟩)
       · contradiction
     · exact .inl ⟨w, _, .inr ⟨e, he, rfl, hw⟩, h⟩
-    · dsimp only at h
+    · obtain ⟨⟨pt,s,q,k,a,rest⟩, ht, h⟩ := List.mem_filterMap.mp raw
+      dsimp only at h
       split at h <;> try contradiction
       rename_i zero
       have : a = 0 := eq_of_beq zero
@@ -101,7 +102,7 @@ private theorem deps_iff :
     · exact .inl (.inl ⟨w, by simpa [eq] using hw, h⟩)
     · exact .inl (.inr ⟨e, he, .inr ⟨w, hw, h⟩⟩)
     · exact .inl (.inr ⟨e, he, .inl (by simp [empty, member_iff.mpr h])⟩)
-    · exact .inr ⟨(pt,s,q,k,0,rest), ht, member_iff.mpr h⟩
+    · exact .inr (List.mem_filterMap.mpr ⟨(pt,s,q,k,0,rest), ht, member_iff.mpr h⟩)
 
 private theorem member_along (res : LookupExtendsResolve) {pt : Point} {s : Site}
     {q : Modules.Path} {name : String} {j : Nat}
@@ -148,6 +149,10 @@ private abbrev deps (ds : Rows) (x : DeclRef) : List DeclRef :=
 
 private abbrev keys (ds : Rows) := ds.map fun (sc,d) => refOf sc d
 
+private theorem binding_kind {k : Modules.DeclKind} (h : (k == .binding) = true) :
+    k = .binding := by
+  cases k <;> first | rfl | contradiction
+
 private theorem selected {ds : Rows} (h : y ∈ deps ds x) :
     ∃ sc d, (sc,d) ∈ ds ∧ d.kind = .binding ∧ refOf sc d = x ∧ y ∈ bindingDeps sc d := by
   unfold deps at h
@@ -158,19 +163,21 @@ private theorem selected {ds : Rows} (h : y ∈ deps ds x) :
     have test := List.find?_some eq
     change (d.kind == .binding && refOf sc d == x) = true at test
     obtain ⟨k, r⟩ := Bool.and_eq_true_iff.mp test
-    exact ⟨sc, d, List.mem_of_find?_eq_some eq, by cases hd : d.kind <;> simp [hd] at k ⊢,
+    exact ⟨sc, d, List.mem_of_find?_eq_some eq, binding_kind k,
       eq_of_beq r, by simpa only [eq, Option.map_some, Option.getD_some] using h⟩
 
 private theorem step_of_mem (hm : m ∈ p.unitModules) (h : y ∈ deps (rows pr l3 p m) x) :
     BindingStep pr l3 p x y := by
   obtain ⟨sc, d, mem, kind, rfl, edge⟩ := selected h
   obtain ⟨⟨f, d'⟩, hd, eq⟩ := List.mem_map.mp mem
-  cases eq
+  obtain ⟨hs, hd'⟩ := Prod.mk.inj eq
+  subst sc d
   exact ⟨m, hm, f, d', hd, kind, rfl, deps_iff.mp edge⟩
 
 private theorem in_inventory {f : FileId} (mem : (f,d) ∈ moduleDecls p m) (k : d.kind = .binding) :
     (f,d) ∈ Modules.inventory p m := by
-  exact List.mem_filter.mpr ⟨mem, by simp [k]⟩
+  have keep : (d.kind != .func) = true := by rw [k]; rfl
+  exact List.mem_filter.mpr ⟨mem, by simp [keep]⟩
 
 private theorem mem_of_step (unique : Modules.InventoryOnce p m) {a : String}
     (h : BindingStep pr l3 p (.decl m a) y) : y ∈ deps (rows pr l3 p m) (.decl m a) := by
@@ -185,14 +192,16 @@ private theorem mem_of_step (unique : Modules.InventoryOnce p m) {a : String}
   | none =>
     have miss := List.find?_eq_none.mp get (sc,d) mem
     simp [kind, sc, refOf, NameScope.of] at miss
+    contradiction
   | some pair =>
     obtain ⟨s, e⟩ := pair
     have test := List.find?_some get
     obtain ⟨⟨g, b⟩, hb, eq⟩ := List.mem_map.mp (List.mem_of_find?_eq_some get)
-    cases eq
+    obtain ⟨hs, he⟩ := Prod.mk.inj eq
+    subst s e
     change (b.kind == .binding && DeclRef.decl m b.name == .decl m d.name) = true at test
     obtain ⟨kb, name⟩ := Bool.and_eq_true_iff.mp test
-    have k : b.kind = .binding := by cases h : b.kind <;> simp [h] at kb ⊢
+    have k := binding_kind kb
     have eq := unique _ (in_inventory hb k) _ (in_inventory hd kind)
       (DeclRef.decl.inj (eq_of_beq name)).2 (by simp [kind, k])
     cases eq
@@ -328,7 +337,8 @@ private theorem search_sound (hm : m ∈ p.unitModules) (fuel : Nat)
     split at get
     · rename_i found hit
       obtain ⟨x, head, route⟩ := sound found (List.mem_of_find?_eq_some hit)
-      have eq : found.head? = some start := eq_of_beq (List.find?_some hit)
+      have test := List.find?_some hit
+      have eq : found.head? = some start := eq_of_beq test
       rw [eq] at head
       cases head
       cases get
@@ -382,7 +392,7 @@ private theorem decrease {more xs : List DeclRef} (mem : y ∈ xs) (old : y ∉ 
     rw [List.filter_filter]
     congr 1
     funext r
-    simp [List.contains_append, Bool.not_or, Bool.and_comm]
+    simp [Bool.not_or, Bool.and_comm]
   rw [eq]
   have sub : (unseen (unseen xs seen) more).Sublist (unseen xs seen) := List.filter_sublist
   apply Nat.lt_of_le_of_ne sub.length_le
@@ -445,7 +455,7 @@ private theorem complete (edge : Edge ds start y) (back : Walk (Edge ds) y start
   obtain ⟨z, hz, tail⟩ := cut mem back
   refine search_complete (source_key edge) _ ?_ ?_ tail
   · apply Nat.lt_succ_of_le
-    have count : (keys ds).length = ds.length := List.length_map
+    have count : (keys ds).length = ds.length := List.length_map _
     rw [← count]
     exact List.length_filter_le _ _
   · exact List.mem_filterMap.mpr ⟨[z], List.mem_map.mpr ⟨z, hz, rfl⟩, rfl⟩
@@ -500,7 +510,7 @@ theorem bindingCycleChecks_of (res : LookupExtendsResolve) (once : InventoryCond
       some bad at h
     split at h <;> try contradiction
     rename_i kind
-    have k : d.kind = .binding := by cases e : d.kind <;> simp [e] at kind ⊢
+    have k := binding_kind kind
     obtain ⟨path, get, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨y, tail, rfl, first, rest⟩ := sound hm get
     exact ⟨f, d, hd, k, y, tail, first, rest, rfl⟩
