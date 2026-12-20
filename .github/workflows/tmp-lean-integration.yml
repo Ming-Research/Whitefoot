@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.layout == 'original' && '3fc99229e17a6c6671d3e7662d94c9c2f909c49c' || github.sha }}
+          ref: ${{ matrix.layout == 'original' && '1f77c71a9711b773ec149a8d0ff737d14c2be088' || github.sha }}
           persist-credentials: false
       - name: Install the pinned Lean toolchain
         working-directory: proof

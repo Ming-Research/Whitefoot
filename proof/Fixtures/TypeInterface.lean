@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.Capabilities
+import Whitefoot.TypeProof.Constants
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
 import Whitefoot.TypeProof.InstanceFiniteness

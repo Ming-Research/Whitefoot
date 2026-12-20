@@ -717,3 +717,43 @@ alternative in `0289474b5`. The diff of the original file against
 consumers and their dependent second-case fixture to rebuild. Reject
 either edit reaching the ownership walks. Retain the array equality
 proof, full root inventories, guards and case judgments throughout.
+
+### Checking source-specific work caches
+
+[Run 50570556314](https://github.com/Ming-Research/Whitefoot/actions/runs/50570556314)
+at `96946f371` used the fast workflow's key construction, restore order,
+stage classification and save conditions with small marker archives on a
+trial branch. The [seed job](https://github.com/Ming-Research/Whitefoot/actions/runs/50570556314/job/156041282038)
+could not save the second source under the old immutable key and restored
+the first marker. It saved several source-specific entries with cold and
+wide stage logs, including a newer work 10 entry for work 1's third source.
+The new policy selected these entries:
+
+| Probe | Matched entry | Save |
+| --- | --- | --- |
+| [Exact main and exact work](https://github.com/Ming-Research/Whitefoot/actions/runs/50570556314/job/156041345432) | Exact main | Skipped |
+| [Return to the work's first source](https://github.com/Ming-Research/Whitefoot/actions/runs/50570556314/job/156041345438) | First source, ahead of the newer compatible work entry | Skipped |
+| [Third source, narrow build](https://github.com/Ming-Research/Whitefoot/actions/runs/50570556314/job/156041345564) | Newest compatible entry of work 1 | Skipped |
+| [Third source, wide build followed by a failed proof step](https://github.com/Ming-Research/Whitefoot/actions/runs/50570556314/job/156041345444) | Newest compatible entry of work 1 | Skipped |
+| [Work with no own entry](https://github.com/Ming-Research/Whitefoot/actions/runs/50570556314/job/156041345445) | Compatible main | Skipped |
+| [Different Lean configuration](https://github.com/Ming-Research/Whitefoot/actions/runs/50570556314/job/156041345428) | None | Skipped |
+| [No work number, wide build](https://github.com/Ming-Research/Whitefoot/actions/runs/50570556314/job/156041345424) | Compatible main, with no work key emitted | Skipped |
+
+These jobs exercise cache selection and save eligibility, with a staged
+shell command emitting representative proof logs and exit codes. They do
+not measure runner-wide cache displacement from full-sized entries.
+
+### Integrating with the current proof tree
+
+The first [combined job](https://github.com/Ming-Research/Whitefoot/actions/runs/50568775759/job/156035594457),
+at `b4c0d6120`, exited 1 in `proof-build` after 811.98 s. `FragmentRelations`
+had relied on the draft root to supply `PlaceKind`, `PlaceCtx` and
+`statedFailure`. It now imports `Whitefoot.Contract` directly. The next
+[combined job](https://github.com/Ming-Research/Whitefoot/actions/runs/50570556280/job/156041282100),
+at `96946f371`, passed coverage and reached the two fixture examples that
+arrived with the constant-evaluation proof. On EPYC 7763, `proof-build`
+exited 1 after 1,157.82 s because `TypeInterface` could not see
+`constEvalTyped` and `interfaceConstantsTyped_of`. Its four subsequent
+commands also exited 1. `TypeInterface` now imports
+`Whitefoot.TypeProof.Constants` directly. These builds are failed import
+checks, outside the cold-build timing comparisons.
