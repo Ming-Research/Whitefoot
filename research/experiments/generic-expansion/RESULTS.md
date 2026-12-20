@@ -281,13 +281,27 @@ can grow. No large unrestricted run supplies a count to this test.
 
 [The observer](expansion.rs) writes one file per checked unit, since
 module verdicts run on separate threads. The first row names the unit's
-source files and its outcome. Each phase compares the observed and
-modeled relations in both directions and writes a `mismatch` row for
-each difference. It reconstructs origins from the observed edges, the
-written seeds and the lexical reset sites, independently of the model's
-propagated labels. A model const error is reported with its site and
-value, and the comparisons are skipped for that phase. A rejected unit
-still writes its trace.
+source files and its outcome. The compiler entry point identifies a
+direct, bound or operand-directed call independently of the written
+graph. Each phase compares caller, site and target within each kind in
+both directions. It reports up to eight examples per kind and direction.
+Any difference invalidates the comparison. A control routes direct calls
+through the operand recorder while preserving sites and arguments. Each
+missing call must have a matching extra operand request.
+
+For replay, each `expected` row identifies a modeled request by kind,
+site, caller and target within the phase. Its final column counts
+observer events for that identity before deduplication. A binding uses
+caller −1. Materialization uses the argument slot in place of a site.
+A supply inferred from an argument and a reused field or operand
+contribute zero events. The reader matches these rows to the distinct
+`edge` and `binding` rows, checks the reuse labels and field counts,
+and requires the multiplicities to sum to the phase's request count.
+It reconstructs origins from the observed edges, the written seeds and
+the lexical reset sites, independently of the model's propagated labels.
+A model const error is reported with its site and value, and the
+comparisons are skipped for that phase. A rejected unit still writes
+its trace.
 
 For the two calls in [pilot.wf](pilot.wf), expect two sites for one
 concrete caller and two sites each for the canonical and concrete

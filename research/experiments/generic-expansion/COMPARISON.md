@@ -227,7 +227,11 @@ use the same definitions as the concrete rows.
 
 Requests count observer events before deduplication. Distinct calls
 count caller, site and destination tuples for direct, bound and
-operand calls. Other relations have separate rows. For example Firn's
+operand calls. In run `50558391115` the call kinds below are labels
+from the written sites. That run compared calls as a single relation
+and kept only the total number of events per phase. It cannot establish
+independent agreement on call kinds or per-request multiplicities.
+Other relations have separate rows. For example Firn's
 concrete entry has 1,405 direct, 140 bound and 587 operand calls,
 653 nominal edges, 68 reused fields, 193 supplies and 385 actuals
 materialized by slot. Each triple below is **preflight / symbolic /
