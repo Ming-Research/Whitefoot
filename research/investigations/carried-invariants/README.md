@@ -854,6 +854,36 @@ requests. They do not add written nodes. All requested function keys
 in these four compositions appeared in the signature snapshots.
 These observations concern the recorded entry compositions only.
 
+### Two substitutions that preserve counts
+
+The [first run](https://github.com/Ming-Research/Whitefoot/actions/runs/50574603643/job/156054037562)
+at `7af3a209f` accepted both altered observations with exit 0. The
+[repeat](https://github.com/Ming-Research/Whitefoot/actions/runs/50574603989/job/156054038402)
+at `d17ca43e7` accepted both originals and rejected each alteration
+with exit 1.
+
+* In the depth-zero declared row, the calls at (0,4) and (0,7)
+  have direct proofs at (0,3) and (0,6). Replacing (0,6) with (0,3)
+  in both the record list and the claim lift kept the total at three.
+  Both records still preceded their calls. The comparison now also
+  requires distinct proof points.
+* In the concrete call of `priority_queue_heapify_indexed` on
+  [line 997](../../../tests/programs/containers/indexed-membership-program.wf#L997),
+  slot 2 still selected function term 2, `record_due_compare`, from
+  `RecordDueOrder`. Only the recorded source moved from the binding
+  member at byte 3899 of `indexed-store.wf` to the argument at byte
+  42512 of the client. The group and the function target now require
+  a matching member even when the two recorded sites coincide.
+
+The repeat recovered the same member counts in all four compositions
+above. It also reproduced the saved NUC comparison and checked all
+22 supplementary rows. Nine allocation series still exceed their
+growth bound, so the joint linearity hypothesis still fails.
+The first run's self-test summary counted attempted
+mutations even when the log reported misses. The
+[reproduction instructions](../../experiments/carried-invariants/README.md#reproduce-the-proof-and-binding-controls)
+include the separate check of the corrected count.
+
 ## What sharing buys
 
 The [negative controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50567403783/job/156031288540)

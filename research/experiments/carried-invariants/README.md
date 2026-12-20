@@ -16,6 +16,21 @@ the graph tool and reproduces the saved counter and elapsed tables.
 The original [pilot](#reproduce-the-pilot) and the [NUC calibration](#elapsed-controls)
 have separate measurement revisions.
 
+### Reproduce the proof and binding controls
+
+Request `tmp-carry-observations.yml` at `7af3a209f` and `d17ca43e7`.
+The same [trial script](https://github.com/Ming-Research/Whitefoot/blob/d17ca43e707178e2f436515b7b7cf1eecbfa0176/.github/test-carry-observations.sh)
+checks the original calibration row and the freshly extracted indexed
+store before altering each. The [results](../../investigations/carried-invariants/README.md#two-substitutions-that-preserve-counts)
+give the sites and exit codes. Both controls remain in `graphs.py selftest`.
+The binding fixture includes a type from the group and a separately
+written function. Both legitimately use the argument itself as source.
+
+At `fd30db144` the same workflow name selects a short check of the
+self-test summary. It reverses only the two validator fixes in a copy
+and checks that the count falls by two. A fixture counts as caught
+only if it fails and reports every expected reason.
+
 ## Reproduce the pilot
 
 The manual trial commit is `9bfeb8bc0e55f2710f79e3e4f7f55921a4a4980c`.
