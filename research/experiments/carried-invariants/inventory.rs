@@ -5,7 +5,7 @@
 //! two occurrences of the same argument do not copy its expansion.
 use super::behavior::FunctionArgument;
 use super::generics::{GenericArgument, GenericParameterKey, GenericSubstitution};
-use super::{CheckStop, CheckedType, PreludeType, ResolvedSyntaxUnit, TypeContext};
+use super::{CheckStop, CheckedType, DeclarationInventory, NodeId, PreludeType, TypeContext};
 use crate::semantic::kernel::invariant::probe::quoted;
 use crate::semantic::model::{CheckedConst, CheckedMode, FunctionId, IntegerType};
 use std::collections::HashMap;
@@ -27,14 +27,34 @@ pub(crate) struct Inventory {
 // workers read the same inventory until their analysis phase completes.
 pub(crate) static ACTIVE: Mutex<Option<Inventory>> = Mutex::new(None);
 
-pub(super) fn begin(resolved: &ResolvedSyntaxUnit) {
+pub(super) fn begin(declarations: &DeclarationInventory<'_>) {
     let mut active = ACTIVE.lock().unwrap();
     let Some(inventory) = active.as_mut() else { return };
-    let syntax = resolved.syntax();
-    let files = syntax.classified_bundle().source_bundle().files().iter()
-        .map(|file| quoted(file.logical_path().as_str())).collect::<Vec<_>>();
-    writeln!(inventory.rows, r#"{{"kind":"unit","nodes":{},"files":[{}]}}"#,
-        syntax.node_count(), files.join(",")).unwrap();
+    let syntax = declarations.resolved.syntax();
+    let bundle = syntax.classified_bundle().source_bundle();
+    let mut counts = vec![0usize; bundle.files().len()];
+    for index in 0..syntax.node_count() {
+        let node = NodeId::from_index(index).unwrap();
+        if node != declarations.tree.root() {
+            let source = declarations.tree.coordinate(node).expect("written node").source();
+            counts[source.ordinal() as usize] += 1;
+        }
+    }
+    let mut records = Vec::new();
+    for (file, nodes) in bundle.files().iter().zip(counts) {
+        let role = if file.prelude().is_some() {
+            "prelude"
+        } else {
+            match file.role() {
+                crate::SourceRole::Interface => "interface",
+                crate::SourceRole::Implementation => "implementation",
+            }
+        };
+        records.push(format!(r#"[{},"{role}",{},{},{nodes}]"#,
+            quoted(file.logical_path().as_str()), file.module().index(), file.byte_len()));
+    }
+    writeln!(inventory.rows, r#"{{"kind":"unit","nodes":{},"records":[{}]}}"#,
+        syntax.node_count(), records.join(",")).unwrap();
 }
 
 pub(super) fn snapshot(cx: &TypeContext<'_>, phase: &'static str) -> Result<(), CheckStop> {

@@ -371,3 +371,22 @@ sizes and answers cannot establish a cost. Compilation, source checking,
 the three replays and the timing CSV's control command are outside those
 intervals. The details include the generated sources, instrument digests,
 run ID, toolchain pin, candidate revision and checksums of the rows.
+
+### Positions with no observed list
+
+The signature inventory reads entry and exit positions, launches and
+deliveries (including a bound start's matching await), constructions
+and holds directly from the forms. Give each a form-local ordinal.
+Count the bundle root once and partition all other syntax nodes and
+file bytes by record, including the PRE-1 records. The module graph is
+an input to composition and has its own size and digest.
+
+For each reference argument independently ask the state for a unique
+convertible window and the type at its path. An unavailable window or
+path type leaves the signature position in the dump with that reason.
+The same applies to a missing checked value type or unreachable
+block. Record the signature's potential contribution separately.
+Only resolved positions match observations, with multiplicity, at
+their class, point and type. Thus an extra call at a gap fails as
+does a lost second argument. A signature with an unknown type still
+requires a call unless there is independent evidence of a gap.

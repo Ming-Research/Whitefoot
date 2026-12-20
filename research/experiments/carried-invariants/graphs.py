@@ -1294,7 +1294,17 @@ def load(path):
     if inputs:
         meta = inputs[0]
         check(len(units) == 1 and units[0]["nodes"] > 0, f"{path}: missing or ambiguous written size")
-        files = set(units[0]["files"]) if units else set()
+        records = units[0]["records"] if units else []
+        files = {row[0] for row in records}
+        if units:
+            check(len(records) == len(files) and 1 + sum(row[4] for row in records) == units[0]["nodes"],
+                  f"{path}: records and bundle root do not cover the unit")
+        sizes = collections.defaultdict(collections.Counter)
+        for file, kind, module, length, nodes in records:
+            check(kind in ("prelude", "interface", "implementation")
+                  and all(map(natural, (module, length, nodes))), f"{path}: invalid source record {file}")
+            sizes[kind].update(files=1, bytes=length, nodes=nodes)
+        meta["records"] = {kind: dict(sizes[kind]) for kind in sorted(sizes)}
         check(all(f in files and start >= 0 for f, start in origins.values()), f"{path}: unknown source")
         check(len(terms) == len(set(terms)), f"{path}: duplicated structural key")
         check(all(isinstance(i, int) and 0 <= i < len(terms) for i in nominal_keys.values()),
@@ -1303,11 +1313,18 @@ def load(path):
         used = set()
         check(meta["forms"] == len(forms), f"{path}: missing forms")
         per_form = collections.Counter(c["form"] for c in calls)
+        positions = collections.defaultdict(list)
+        for w in written:
+            check("gap" in w and (w["root"] is None or natural(w["root"]) and w["root"] < len(types)),
+                  f"{path}: incomplete written root {w}")
+            positions[w["form"]].append(w["position"])
         for index, form in forms.items():
             slot = (form.get("phase"), form["fid"])
             if check(slot in instances and slot[0] in ("symbolic", "concrete"), f"{path}: no instance of form {index}"):
                 used.add((slot[0], instances[slot]))
             check(form.get("calls", 0) == per_form[index], f"{path}: missing calls of form {index}")
+            check(positions[index] == list(range(form.get("positions", 0))),
+                  f"{path}: lost or reordered written position of form {index}")
         check(len({(c["form"], c["ordinal"]) for c in calls}) == len(calls)
               and all(0 <= c["ordinal"] < per_form[c["form"]] for c in calls), f"{path}: missing or repeated site ordinal")
         check(all(c["form"] in forms for c in calls + written), f"{path}: unknown form")
@@ -1369,8 +1386,8 @@ def item_of(row):
 
 
 def reconcile(calls, written, source, label):
-    """Every written position has the walk's carried set at its point, and
-    every carried set the walk computed is one of the written roots."""
+    """Every resolved position needs a set. A gap supplies no match,
+    even at a point with multiple arguments of the same type."""
     problems = []
     by_form = collections.defaultdict(lambda: ([], []))
     for call in calls:
@@ -1387,6 +1404,13 @@ def reconcile(calls, written, source, label):
         wild = collections.Counter()
         for row in expected:
             key = (row["class"], tuple(row["point"] or ()), row["root"])
+            if row.get("gap") is not None:
+                reason = row["gap"]
+                if reason != "unreachable" and (key[0] not in ("launch", "deliver")
+                        or reason not in ("no-window", "no-path-type", "no-value-type")):
+                    problems.append(f"form {form}: invalid gap {reason} at {key}")
+                unresolved += row["root"] is None
+                continue
             if row["root"] is None:
                 unresolved += 1
                 wild[key[:2]] += 1
@@ -1404,8 +1428,8 @@ def reconcile(calls, written, source, label):
         for key, count in wild.items():
             if count:
                 problems.append(f"form {form}: written {key} of unknown type x{count} has no carried set")
-        roots = {(row["class"], row["root"]) for row in expected}
-        classes = {row["class"] for row in expected if row["root"] is None}
+        roots = {(row["class"], row["root"]) for row in expected if row.get("gap") is None}
+        classes = {cls for cls, root in roots if root is None}
         for c in observed:
             if c["class"] == "?":
                 problems.append(f"form {form}: carried set from {c['function_name']} line {c['line']}")
@@ -1538,6 +1562,7 @@ def dumps(paths, source):
         if meta:
             print(f"{label} extraction: refusal={str(meta['refusal'])[:400]} failures={meta['failures']}")
             print(f"{label} inventory: {meta.get('size')}")
+            print(f"{label} written records: {meta['records']}")
             check(bool(forms), f"{label}: no recorded forms")
             check(not meta["failures"], f"{label}: some forms were not judged")
         problems = reproduce(g, calls, label)
@@ -1545,11 +1570,25 @@ def dumps(paths, source):
             fail(f"{label}: {p}")
         check(not problems, f"{label}: {len(problems)} carried sets differ from the tool's walk")
         rec, unresolved = reconcile(calls, written, source, label)
+        gaps = [w for w in written if w["gap"] is not None]
+        reasons = collections.Counter((w["class"], w["gap"]) for w in gaps)
+        print(f"{label} gaps by class and reason: {dict(sorted(reasons.items()))}")
+        gap_roots = collections.Counter(w["root"] for w in gaps)
+        for r, count in sorted(gap_roots.items(), key=lambda kv: str(kv[0])):
+            items = walk(g, r) if r is not None else None
+            print(f"{label} gap root {r} positions={count} "
+                  f"signature items={len(items) if items is not None else 'unknown'}")
+        for w in gaps[:5]:
+            print(f"{label} gap {forms[w['form']]['function']} {w}")
         if label in ("derived", "derived-split"):
             check(meta["refusal"] is None, f"{label} refused")
             holders[label] = holder_trace(path, calls, forms, label == "derived-split")
         for p in rec[:20]:
             fail(f"{label}: {p}")
+        if len(rec) > 20:
+            for p in rec[20:]:
+                if "is no written root" in p:
+                    print(f"{label} unmatched observation: {p}")
         check(not rec, f"{label}: {len(rec)} reconciliation mismatches")
         roots = sorted({c["root"] for c in calls})
         nodes, edges, pairs = set(), 0, 0
@@ -2007,6 +2046,11 @@ def selftest():
             print(json.dumps(dict(kind="input", forms=1)), file=handle)
             print(json.dumps(dict(kind="form", form=0, fid=3, calls=0)), file=handle)
         expect_fail("missing inventory", lambda: load(path), ("written size", "instance of form"))
+        with open(path, "w") as handle:
+            print(json.dumps(dict(kind="input", forms=0)), file=handle)
+            record = ["app.wf", "implementation", 0, 100, 5]
+            print(json.dumps(dict(kind="unit", nodes=6, records=[record, record])), file=handle)
+        expect_fail("duplicate written record", lambda: load(path), ("cover the unit",))
     expect_fail("missing sweep", lambda: calibration_rows([], [0]), ("calibration depths",))
     expect_fail("truncated work", lambda: work_counters("Work { shortcut: 0 }"), ("incomplete Work",))
     # The first sweep contains isolated allocations but no observed lift

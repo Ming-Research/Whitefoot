@@ -5,10 +5,13 @@ name=$1
 case "$name" in
     halo-e2e) module=tests/halo-e2e entry=test ;;
     firn-test) module=firn entry=firn ;;
-    snowghost) module=renderer entry=layout_oracle ;;
+    snowghost|snowghost-lead) module=renderer entry=layout_oracle ;;
     *) exit 2 ;;
 esac
-read -r program url revision < <(awk -v n="$name" '$1 == n' .github/measure-programs.pin)
+read -r program url revision < <(awk -v n="${name%-lead}" '$1 == n' .github/measure-programs.pin)
+if [[ "$name" == snowghost-lead ]]; then
+    revision=7b48e44e64ef2a35a86693e5b1c3e2edeb420ef9
+fi
 echo "$program $url $revision $module $entry"
 root="$RUNNER_TEMP/program-$name"
 git init -q "$root"
@@ -22,6 +25,7 @@ fi
 (
     cd "$root"
     sha256sum "$module/modules.wfg"
+    wc -c "$module/modules.wfg"
     find . -type f \( -name '*.wfg' -o -name '*.wfm' -o -name '*.wf' \) -print0 |
         LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
 )

@@ -128,6 +128,16 @@ struct Written {
     class: &'static str,
     point: Option<Point>,
     root: Option<CheckedType>,
+    gap: Option<&'static str>,
+}
+
+// A signature names a referent even where the argument supplies no
+// single usable window. Resolve this independently of the probe log.
+fn reference_gap(state: &mut State<'_>, call: &crate::ir::IrAnalysisCall, position: usize) -> Option<&'static str> {
+    let Some((root, path)) = state.window(call, position).expect("argument window") else {
+        return Some("no-window");
+    };
+    state.path_type(root, &path).expect("referent type").is_none().then_some("no-path-type")
 }
 
 /// The roots the function's signature and its calls' signatures name, as
@@ -138,7 +148,7 @@ struct Written {
 /// state's type. The positions the walk does not judge are counted apart:
 /// range and run parameters and arguments, and calls through a
 /// function-kind formal.
-fn written(form: &View<'_>, state: &State<'_>, signatures: &carry::Signatures) -> (Vec<Written>, usize) {
+fn written(form: &View<'_>, state: &mut State<'_>, signatures: &carry::Signatures) -> (Vec<Written>, usize) {
     let function = &form.function;
     let mut roots = Vec::new();
     let mut skipped = 0;
@@ -148,7 +158,7 @@ fn written(form: &View<'_>, state: &State<'_>, signatures: &carry::Signatures) -
     });
     for parameter in &function.parameters {
         match parameter.mode {
-            CheckedMode::Own | CheckedMode::Reference => roots.push(Written { class: "entry", point: entry, root: Some(parameter.ty) }),
+            CheckedMode::Own | CheckedMode::Reference => roots.push(Written { class: "entry", point: entry, root: Some(parameter.ty), gap: None }),
             CheckedMode::Range | CheckedMode::Run => skipped += 1,
         }
     }
@@ -165,36 +175,64 @@ fn written(form: &View<'_>, state: &State<'_>, signatures: &carry::Signatures) -
             }
         }
     }
+    let mut reached = vec![false; form.form.blocks.len()];
+    for &block in state.order() {
+        reached[block] = true;
+    }
     for (block, ir) in form.form.blocks.iter().enumerate() {
+        let inactive = (!reached[block]).then_some("unreachable");
         for (index, instruction) in ir.instructions.iter().enumerate() {
             let point = Point::at(block, index).ok();
             let IrInstruction::Analysis(instruction) = instruction else {
                 continue;
             };
             match instruction {
-                IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => {
+                IrAnalysisInstruction::Call { .. } | IrAnalysisInstruction::ContextStart { .. }
+                | IrAnalysisInstruction::ContextAwait { .. } => {
+                    // A bound start launches at its own point. Only its
+                    // matching await delivers the result and written arguments.
+                    let (call, launch, result) = match instruction {
+                        IrAnalysisInstruction::Call { call, result } => (call, true, Some(*result)),
+                        IrAnalysisInstruction::ContextStart { call, .. } => (call, true, None),
+                        IrAnalysisInstruction::ContextAwait { start, result, .. } => {
+                            let (b, Some(i)) = state.definition(*start).expect("await start") else {
+                                panic!("await without a defining instruction");
+                            };
+                            let IrInstruction::Analysis(IrAnalysisInstruction::ContextStart { call, bound: true, .. }) =
+                                &form.form.blocks[b].instructions[i] else { panic!("await without a bound start") };
+                            (call, false, Some(*result))
+                        }
+                        _ => unreachable!(),
+                    };
                     // A call through a function-kind formal owes the
                     // formal's contract, which the walk lists as not formed.
                     if call.formal_effects.is_some() {
                         skipped += 1;
                         continue;
                     }
-                    let modes = state.callee(call.callee).map(|row| row.parameter_modes.clone()).unwrap_or_default();
+                    let modes = &state.callee(call.callee).expect("signature modes").parameter_modes;
                     let signature = signatures.get(&call.callee);
-                    for (position, _) in call.arguments.iter().enumerate() {
-                        match modes.get(position) {
-                            Some(CheckedMode::Own | CheckedMode::Reference) => roots.push(Written {
-                                class: "launch",
-                                point,
-                                root: signature.and_then(|(parameters, _, _)| parameters.get(position)).map(|(_, ty)| *ty),
-                            }),
-                            Some(CheckedMode::Range | CheckedMode::Run) => skipped += 1,
-                            None => {}
+                    let parameter = |position: usize| signature.and_then(|(parameters, _, _)|
+                        parameters.get(position)).map(|(_, ty)| *ty);
+                    if launch {
+                        for (position, argument) in call.arguments.iter().enumerate() {
+                            let gap = match modes[position] {
+                                CheckedMode::Own => inactive.or_else(|| state.checked(form.form.values[argument.value.index()])
+                                    .is_none().then_some("no-value-type")),
+                                CheckedMode::Reference => inactive.or_else(|| reference_gap(state, call, position)),
+                                CheckedMode::Range | CheckedMode::Run => {
+                                    skipped += 1;
+                                    continue;
+                                }
+                            };
+                            roots.push(Written { class: "launch", point, root: parameter(position), gap });
                         }
                     }
-                    if matches!(instruction, IrAnalysisInstruction::Call { .. }) && !supplied(call.callee) {
+                    if let Some(result) = result.filter(|_| !supplied(call.callee)) {
                         if call.returned_borrow_argument.is_none() {
-                            roots.push(Written { class: "deliver", point, root: signature.map(|(_, _, result)| *result) });
+                            let gap = inactive.or_else(|| state.checked(form.form.values[result.index()])
+                                .is_none().then_some("no-value-type"));
+                            roots.push(Written { class: "deliver", point, root: signature.map(|(_, _, result)| *result), gap });
                         }
                         for (position, argument) in call.arguments.iter().enumerate() {
                             if modes.get(position) == Some(&CheckedMode::Reference)
@@ -203,18 +241,19 @@ fn written(form: &View<'_>, state: &State<'_>, signatures: &carry::Signatures) -
                                 roots.push(Written {
                                     class: "deliver",
                                     point,
-                                    root: signature.and_then(|(parameters, _, _)| parameters.get(position)).map(|(_, ty)| *ty),
+                                    root: parameter(position),
+                                    gap: inactive.or_else(|| reference_gap(state, call, position)),
                                 });
                             }
                         }
                     }
                 }
                 IrAnalysisInstruction::Construct { nominal, .. } => {
-                    roots.push(Written { class: "construction", point, root: Some(CheckedType::Nominal(*nominal)) });
+                    roots.push(Written { class: "construction", point, root: Some(CheckedType::Nominal(*nominal)), gap: inactive });
                 }
                 IrAnalysisInstruction::Hold { new_content, .. } => {
                     let ty = form.form.values.get(new_content.index()).and_then(|ty| state.checked(*ty));
-                    roots.push(Written { class: "hold", point, root: ty });
+                    roots.push(Written { class: "hold", point, root: ty, gap: inactive });
                 }
                 _ => {}
             }
@@ -222,7 +261,7 @@ fn written(form: &View<'_>, state: &State<'_>, signatures: &carry::Signatures) -
         if let IrTerminator::Return { .. } = &ir.terminator {
             let end = Point::at(block, ir.instructions.len()).ok();
             for root in &exit_roots {
-                roots.push(Written { class: "exit", point: end, root: Some(*root) });
+                roots.push(Written { class: "exit", point: end, root: Some(*root), gap: inactive });
             }
         }
     }
@@ -363,19 +402,21 @@ fn collect(form: &View<'_>) {
         )
         .unwrap();
     }
-    let (roots, skipped) = written(form, &state, &inventory.signatures);
-    for root in &roots {
+    let (roots, skipped) = written(form, &mut state, &inventory.signatures);
+    for (position, root) in roots.iter().enumerate() {
         let id = root.root.map_or_else(|| "null".to_owned(), |ty| graphs.intern(ty, types, form.contracts).to_string());
-        writeln!(out, "{{\"kind\":\"written\",\"form\":{index},\"class\":\"{}\",\"point\":{},\"root\":{id}}}", root.class, point_text(root.point)).unwrap();
+        let gap = root.gap.map_or_else(|| "null".to_owned(), quoted);
+        writeln!(out, "{{\"kind\":\"written\",\"form\":{index},\"position\":{position},\"class\":\"{}\",\"point\":{},\"root\":{id},\"gap\":{gap}}}", root.class, point_text(root.point)).unwrap();
     }
     let answers = carried_answers(&sources);
     let texts: Vec<String> = answers.iter().map(|(point, answer)| answer_text(form, *point, answer)).collect();
     writeln!(
         out,
-        "{{\"kind\":\"form\",\"form\":{index},\"phase\":\"{phase}\",\"function\":{},\"fid\":{},\"calls\":{},\"skipped\":{skipped},\"unformed\":{},\"work\":{},\"answers\":[{}]}}",
+        "{{\"kind\":\"form\",\"form\":{index},\"phase\":\"{phase}\",\"function\":{},\"fid\":{},\"calls\":{},\"positions\":{},\"skipped\":{skipped},\"unformed\":{},\"work\":{},\"answers\":[{}]}}",
         quoted(&form.function.name),
         form.function.id.0,
         calls.len(),
+        roots.len(),
         quoted(&format!("{:?}", sources.unformed)),
         quoted(&format!("{work:?}")),
         texts.join(","),

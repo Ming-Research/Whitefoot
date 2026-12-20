@@ -224,7 +224,7 @@
 @@ -956,2 +958,4 @@
          declarations.check_entry_positions()?;
 +        #[cfg(test)]
-+        carry::begin(resolved);
++        carry::begin(&declarations);
          let mut types = TypeContext::new(&declarations);
 --- a/compiler/src/semantic/check/schedule.rs
 +++ b/compiler/src/semantic/check/schedule.rs
