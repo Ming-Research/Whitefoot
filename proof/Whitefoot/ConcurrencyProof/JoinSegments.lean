@@ -206,12 +206,13 @@ theorem atLength {α : Type} (l : List α) (x : α) (r : List α) : (l ++ x :: r
   | cons a l ih => simpa using ih
 
 theorem if_prefix {α : Type} {z o : StrandId} {x y : α} (h : z <+: o) :
-    (if z.isPrefixOf o then x else y) = x :=
-  if_pos (List.isPrefixOf_iff_prefix.mpr h)
+    (if z.isPrefixOf o then x else y) = x := by
+  simp [List.isPrefixOf_iff_prefix.mpr h]
 
 theorem if_apart {α : Type} {z o : StrandId} {x y : α} (h : ¬ z <+: o) :
-    (if z.isPrefixOf o then x else y) = y :=
-  if_neg (fun e => h (List.isPrefixOf_iff_prefix.mp e))
+    (if z.isPrefixOf o then x else y) = y := by
+  have e : ¬ z.isPrefixOf o = true := fun e => h (List.isPrefixOf_iff_prefix.mp e)
+  simp [e]
 
 section
 variable {b : MemberSite P} {ids : List StrandId} {n after : Machine P}
