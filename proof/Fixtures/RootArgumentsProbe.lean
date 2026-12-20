@@ -441,4 +441,142 @@ private def typed := p.typed fixtureParams l3Fixture
 
 end AtomDefine
 
+/-! ## A const argument spelled like a function parameter
+
+MOD-15's `ConstW.toks` makes a const argument's name a binder whenever a
+generic list declares that spelling, and `normalize` gives a binder the
+position of the first generic of its spelling. A const argument's lookup
+admits a const generic or a named const and no function parameter, and
+TYPE-6 lets a function parameter share a named const's or a const
+generic's spelling, since callables and values compete apart. So two
+headers can normalize alike while their const arguments name different
+values. -/
+
+/-- `fn g() -> r: unit pure`. -/
+private def unitFormal (name : String) : Generic :=
+  { name, kind := "fn", fnSig := some { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] } }
+
+private def u64Generic (name : String) : Generic := { name, kind := "const", ty := tyP "u64" }
+
+/-- `fn f<generics>(x: Array<u8, c>) -> result: u8 pure`. -/
+private def arraySig (generics : List Generic) (c : TyW) : Sig :=
+  { u8Sig with params := [{ name := "x", ty := tyN "Array" [tyP "u8", c] }], generics }
+
+/-! The interface declaration writes `fn f<const n: u64, fn g() -> r: unit
+pure>(x: Array<u8, n - g>)` and the definition the same with `h` for `g`.
+The module declares `public const g: u64 = 1;` and `public const h: u64 =
+0;`, which the two const arguments' `g` and `h` name. MOD-15 gives both the
+second generic's position, and at `[0]` only the interface declaration's
+`n - g` leaves `u64`. -/
+
+namespace FnParamConst
+
+open Kernel.L3
+
+private def konst (name : String) (value : Nat) (start : Nat) : DeclView :=
+  { kind := .constDecl, name, isPublic := true, constTy := tyP "u64", cvalue := [.num value "u64"],
+    site := ⟨rootIface, start, start + 25⟩ }
+
+private def sig (fnName : String) : Sig :=
+  arraySig [u64Generic "n", unitFormal fnName] (cOp (.name "n") "-" (.name fnName))
+
+private def declaration : DeclView :=
+  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+    header := sig "g", site := ⟨rootIface, 0, 30⟩ }
+
+private def implementation : DeclView :=
+  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "h") with
+    generic := true }
+
+private def p : Program :=
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [row [] []] })], main := .graph [],
+    records := [(rootIface, { items := [.decl declaration, .decl (konst "g" 1 40), .decl (konst "h" 0 70)] }),
+                (rootMain, { items := [.decl implementation] })] }
+
+private def ref : DeclRef := .decl rootMod "f"
+
+private def scopes : Option (NameScope × NameScope) := do
+  let sc ← instanceScope fixtureParams l3Fixture p ref
+  let sb ← boundaryScope fixtureParams l3Fixture p ref
+  return (sc, sb)
+
+private def typed := p.typed fixtureParams l3Fixture
+
+#guard mod15 fixtureParams p rootMod == []
+-- At `[0]` the definition's `n - h` is `0 - 0`, the interface
+-- declaration's `n - g` is `0 - 1`.
+#guard match scopes with
+  | some (sc, sb) => sc.d == implementation && sb.d == declaration && constQuestions sc [.lit 0] == [] &&
+      constQuestions sb [.lit 0] == [condRej "CONST-1" 4 declaration.site ["n - g", "-1", "u64"]]
+  | none => false
+#guard p.records.all fun (f, r) => r.decls.all fun d =>
+  SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
+#guard match boundUnit typed with
+  | .ok u => u.modules.length == 1
+  | _ => false
+#guard (tagged (chapter5Judgments fixtureParams) typed rootMod).isEmpty
+#guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+
+end FnParamConst
+
+/-! The interface declaration writes `fn f<fn g() -> r: unit pure, const m:
+u64, const g: u64>(x: Array<u8, g - 1>)`, the definition `fn f<fn h() -> r:
+unit pure, const h: u64, const m: u64>(x: Array<u8, h - 1>)`. Each const
+argument names its header's const generic, the interface declaration's `g`
+const binder 1 and the definition's `h` const binder 0, while MOD-15 gives
+both the function parameter's position 0. At `[1, 0]` only the interface
+declaration's `g - 1` leaves `u64`. -/
+
+namespace FnParamBinder
+
+open Kernel.L3
+
+private def sig (fnName first second used : String) : Sig :=
+  arraySig [unitFormal fnName, u64Generic first, u64Generic second] (cOp (.name used) "-" (.num 1))
+
+private def declaration : DeclView :=
+  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+    header := sig "g" "m" "g" "g", site := ⟨rootIface, 0, 30⟩ }
+
+private def implementation : DeclView :=
+  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "h" "h" "m" "h") with
+    generic := true }
+
+private def p : Program :=
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [row [] []] })], main := .graph [],
+    records := [(rootIface, { items := [.decl declaration] }), (rootMain, { items := [.decl implementation] })] }
+
+private def ref : DeclRef := .decl rootMod "f"
+
+private def scopes : Option (NameScope × NameScope) := do
+  let sc ← instanceScope fixtureParams l3Fixture p ref
+  let sb ← boundaryScope fixtureParams l3Fixture p ref
+  return (sc, sb)
+
+private def typed := p.typed fixtureParams l3Fixture
+
+#guard mod15 fixtureParams p rootMod == []
+#guard match scopes with
+  | some (sc, sb) => constBinders sc.d.header.generics == ["h", "m"] && constBinders sb.d.header.generics == ["m", "g"]
+  | none => false
+-- At `[1, 0]` the definition's `h - 1` is `1 - 1`, the interface
+-- declaration's `g - 1` is `0 - 1`.
+#guard match scopes with
+  | some (sc, sb) => sc.d == implementation && sb.d == declaration && constQuestions sc [.lit 1, .lit 0] == [] &&
+      constQuestions sb [.lit 1, .lit 0] == [condRej "CONST-1" 4 declaration.site ["g - 1", "-1", "u64"]]
+  | none => false
+#guard p.records.all fun (f, r) => r.decls.all fun d =>
+  SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
+#guard match boundUnit typed with
+  | .ok u => u.modules.length == 1
+  | _ => false
+#guard (tagged (chapter5Judgments fixtureParams) typed rootMod).isEmpty
+#guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+
+end FnParamBinder
+
 end Kernel.Modules.Fixtures.RootArguments
