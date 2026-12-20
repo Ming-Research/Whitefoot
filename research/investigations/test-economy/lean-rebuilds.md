@@ -795,8 +795,9 @@ and build exit 1 at a false guard appended to that same fixture while it
 was omitted. Thus the glob still checks an unlisted fixture. The
 [restored-artifact cleanup regression](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156047792498)
 also passed. The [wide job](https://github.com/Ming-Research/Whitefoot/actions/runs/50572614298/job/156051621562)
-reported six exits of 0, with 552 of 638 modules both predicted and built
-and 5,128.11 MiB spare at its 573.45 s peak on Xeon 6975P-C. The engine's
+reported six exits of 0, with 552 of 638 modules both predicted and built.
+The build stage took 573.45 s on Xeon 6975P-C. At its peak cgroup memory
+usage, the build stage had 5,128.11 MiB spare. The engine's
 25-minute overall limit cancelled the step at its close, after the
 checks printed their results. The draft theorem and alternate array
 body likewise reached six zero exits in their respective jobs, but the
