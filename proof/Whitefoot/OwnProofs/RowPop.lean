@@ -67,7 +67,7 @@ theorem window_noProper (k : d.toRowRun.TakeAccesses pre p dest s prior)
     (valid : h.invalid = none)
     (selectedAtEntry : (s.root? (.binding d.f.act h.name)).bind Held.sel? = some y) :
     RowComparison.NoProper (.one k.window) y := by
-  have facts := (rowPrefixCorrespondence C P Ty d).2.2.1 k.len _ _ _ k.lenEvent
+  have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 k.len).2 _ _ _ k.lenEvent
   obtain ⟨fresh, wt, storage⟩ := window_typed k facts.2.2.2.1
   obtain ⟨roots, held, grounds⟩ := facts.2.2.2.2
   rw [k.lenStore] at roots held grounds
@@ -339,13 +339,8 @@ private theorem slots_below {tc : TypeCells Ty} {now : Store} {rt : Root → Opt
   have nonread : (a.kind == .read) = false := by rw [kind]; rfl
   simp only [slotWordsKept, nonread, Bool.false_or, Bool.not_eq_true']
   apply List.any_eq_false.mpr
-  intro z mem
-  cases hit : a.place.covers z with
-  | false => rfl
-  | true =>
-    have bad := ov_covers_trans covers hit
-    rw [List.any_eq_false.mp misses z mem] at bad
-    contradiction
+  intro z mem hit
+  exact List.any_eq_false.mp misses z mem (ov_covers_trans covers hit)
 
 private theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior) :
     ∃ t, RowEdit.storageAt d.R.tc k.shorten.before (d.R.rootTy d.st.frames k.shorten.before) k.window = some t := by
@@ -354,12 +349,12 @@ private theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior)
   have eq : k.shorten.access.place = q.below [Layout.len] := by simpa [Sel.places] using member
   have word := eq.symm.trans k.shortenPlace
   have same : q = k.window := by
-    have root : q.root = k.window.root := congrArg Place.root word
-    have path : q.path ++ [Layout.len] = k.window.path ++ [Layout.len] := congrArg Place.path word
+    have root := congrArg Place.root word
+    have path := congrArg Place.path word
+    change q.path ++ [Layout.len] = k.window.path ++ [Layout.len] at path
     have equalPath := List.append_cancel_right path
-    cases q
-    cases k.window
-    simp_all
+    change Place.mk q.root q.path = Place.mk k.window.root k.window.path
+    exact Place.mk.injEq.mpr ⟨root, equalPath⟩
   subst q
   exact Option.isSome_iff_exists.mp (Bool.and_eq_true_iff.mp fits).1
 
@@ -368,7 +363,8 @@ theorem rowPopShares : RowPopShares := by
   dsimp only
   intro boundary _ atEvent facts edit _ _ roots shared member survives valid _ witness
   obtain ⟨p, dest, rfl, nonread, place⟩ := edit
-  obtain ⟨post, _, _, events, _⟩ := atEvent
+  have event := atEvent
+  obtain ⟨post, _, _, events, _⟩ := event
   obtain ⟨k⟩ := d.toRowRun.take_accesses pre p dest post events s prior boundary
   have indices := k.accesses x sa atEvent nonread place
   obtain ⟨y, places, baseEq, window⟩ :=
@@ -401,7 +397,7 @@ theorem rowPopShares : RowPopShares := by
     have mark := (congrArg Access.updateTarget access).trans k.takeMark
     obtain ⟨i, slot⟩ := take_below k
     have eq := (congrArg Access.place access).trans slot
-    obtain ⟨targets, base⟩ := below_excluded htargets hbase
+    obtain ⟨targets, base⟩ := below_excluded (a := x.access.place) htargets hbase
       (by rw [eq]; exact ov_covers_below _ _) (by simp [eq, Place.below])
     obtain ⟨_, _, _, _, typed⟩ := k.takeOperand (p.extend [.part k.windowTy .last]) rfl
     obtain ⟨t, _, typed⟩ := RowEditClass.typed_address typed
@@ -422,7 +418,8 @@ theorem rowPopShares : RowPopShares := by
     obtain ⟨targets, base⟩ := below_excluded htargets hbase covers (by simp [eq, Place.below])
     exact finish (RowEditAccess.keeps_write (.inl kind) w _ _
       (fun z hz => RowEditClass.proper_of_covers (targets z hz)) base)
-      (take_bindings events boundary member witness.1 (congrArg Place.root eq) typed)
+      (take_bindings (a := k.window) events boundary member witness.1
+        (show x.access.place.root = k.window.root from congrArg Place.root eq) typed)
       (slots_below kind typed covers htargets hbase)
       (.inr (.inr (.inr ⟨k.window, t, kind, eq, storage, storage_excluded witness hd nd htargets hbase⟩)))
 
