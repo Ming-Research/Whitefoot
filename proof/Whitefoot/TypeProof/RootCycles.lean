@@ -570,7 +570,7 @@ of the module. -/
 theorem cycle_staged {m : Modules.ModId} {r : Modules.Rejection}
     (h : r ∈ layoutCycleFaults (Inventory.ofProgram pr l3 p) m ((moduleDecls p m).map Prod.snd)) :
     (Modules.Stage.semantic, r) ∈ moduleStaged pr l3 p m := by
-  unfold moduleStaged
+  unfold moduleStaged ModuleChecks.staged moduleChecks
   dsimp only
   exact List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_right _ (List.mem_map.mpr ⟨r, h, rfl⟩)))
