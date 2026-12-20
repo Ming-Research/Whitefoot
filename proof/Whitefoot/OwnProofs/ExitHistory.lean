@@ -24,6 +24,7 @@ private theorem outside {act : ActId} {q : Place}
   unfold outsideAct
   cases hq : q.root with
   | binding a x =>
+    show (a != act) = true
     apply own_bne_of_ne
     intro eq
     subst a
