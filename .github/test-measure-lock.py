@@ -129,7 +129,7 @@ case "$MEASURE_PHASE" in
     prepare) perl "$TEST_WRAPPER" compiler/build true && touch "$SCRATCH/prepared" ;;
 esac
 ''')
-        for args in (["init", "-q"], ["add", "."], ["-c", "user.name=Fixture", "-c", "user.email=ci@example.com",
+        for args in (["init", "-q", "-b", "fixture"], ["add", "."], ["-c", "user.name=Fixture", "-c", "user.email=ci@example.com",
                                                  "commit", "-qm", "fixture"]):
             self.assert_status(self.invoke("git", *args, cwd=source), 0)
         base = self.invoke("git", "rev-parse", "HEAD", cwd=source).stdout.strip()
@@ -338,7 +338,7 @@ esac
         self.addCleanup(os.close, gate)
         helper = self.root / "checkout-writer.py"
         helper.write_text(WRITER + "\nraise SystemExit(42)\n")
-        leftover = candidate / ".git/index.lock"
+        leftover = candidate / ".git/refs/remotes/origin/fixture.lock"
         hook = candidate / ".git/hooks/post-checkout"
         hook.write_text('#!/bin/sh\nexec python3 -IB "$CHECKOUT_WRITER" "$CHECKOUT_LEFTOVER" < "$CHECKOUT_FIFO"\n')
         hook.chmod(0o700)
@@ -350,7 +350,7 @@ esac
         ) as process:
             writer = None
             try:
-                writer = self.ready(self.root / "writer.ready", process)
+                writer = self.ready(candidate / "writer.ready", process)
                 old = json.loads((self.lock / "measurement.json").read_text())
                 self.assertEqual(old["phase"], "setup")
                 process.kill()
@@ -370,10 +370,17 @@ esac
                     self.fail("the interrupted checkout scope did not drain")
                 writer = None
                 self.assertEqual(leftover.read_text(), "late write")
-                recovered = self.invoke("bash", "-c", setup)
+                # The next fetch needs the ref lock left by the old setup.
+                remote = self.root / "remote"
+                self.assert_status(self.invoke("git", "-c", "user.name=Fixture", "-c", "user.email=ci@example.com",
+                                               "commit", "--allow-empty", "-qm", "next candidate", cwd=remote), 0)
+                revision = self.invoke("git", "rev-parse", "HEAD", cwd=remote).stdout.strip()
+                recovered = self.invoke("bash", "-c", setup, env=self.env | {"COMMIT": revision})
                 self.assert_status(recovered, 0, "recovered")
                 self.assertIn(old["id"], recovered.stdout)
-                self.assertCountEqual(self.root.glob("*/.git"), (self.root / "remote/.git", candidate / ".git"))
+                self.assertEqual(self.invoke("git", "rev-parse", "HEAD", cwd=candidate).stdout.strip(), revision)
+                self.assertCountEqual((path for path in self.root.rglob(".git") if path.is_dir()),
+                                      (remote / ".git", candidate / ".git"))
                 self.assertFalse(leftover.exists())
             finally:
                 if process.poll() is None:
