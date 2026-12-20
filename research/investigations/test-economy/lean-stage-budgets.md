@@ -13,3 +13,90 @@
 Use timing records for discovery and command exit codes in Actions logs for budget eligibility. Group by stage, CPU model and cache/build layout. Keep fast and formal runs identifiable and retain the earlier samples as history. Replay the old and proposed classifiers against predicted scope, then compare those classifications with completed build times. Test both sides of any estimated-time boundary and cases with missing timing or source records. A cutoff that shifts ordinary narrow edits into the wide group without preserving sensitivity to their slowdowns fails the comparison.
 
 The engine's O5102 and O5103 compare fast proof requests by the main commit they stand on. To attribute the shift, compare `9659a5b33^1`, `9659a5b33` and the combined-library layout on the same runner class with matched cache state and the same phase commands. Compare Lake's work (including any rebuild or link) with the time of the completed executables under the same inputs. Isolate only a difference that repeats and verify attribution by removing the suspected work with the checked outputs preserved. A shift that does not repeat under the matched build is evidence against attributing it to that source change alone.
+
+## Reading the logs
+
+The [stage readings](lean-stage-budgets.tsv) keep the printed seconds and
+exit codes of the build, theorem table, case runner and syntax commands.
+Prepend `proof-` to the logged build label in the table. The two ratios
+are predicted rebuild / whole model, in modules and seconds. A dash means
+no estimate. The timestamp is the log line for the end of the build,
+which a trial can print after the command has ended. Open a job at
+`https://github.com/Ming-Research/Whitefoot/actions/runs/RUN/job/JOB`.
+Fast and formal are the named fast check and the full proof workflow.
+The trials are selected combined-library controls from the
+[rebuild investigation](lean-rebuilds.md), including several independent
+restores in one job. Keep those controls separate from routine builds.
+The split-library readings are historical examples and include failures.
+Only an exit of zero for the individual command supplies a budget sample.
+
+## Where the two slow commands stopped
+
+On the four-processor EPYC 7763 image in O5102 and O5103, the two
+readings that reproduce both reported medians were failures. In
+[50502366511](https://github.com/Ming-Research/Whitefoot/actions/runs/50502366511/job/155828313530)
+on `5ecebdc46`, the build failed at `TypeProof/ScopeTypes.lean:1719`.
+The theorem, run and syntax commands each invoked Lake, which tried to
+build that module again and failed at the same argument. The log reports
+9.2, 9.5 and 9.3 s for the module alone. In
+[50504498662](https://github.com/Ming-Research/Whitefoot/actions/runs/50504498662/job/155834907871)
+on `baebacd92`, each attempt spent 8.2 s on
+`ConcurrencyProof/StepWalk.lean`, with argument errors at 781 and 784.
+Neither job reached the theorem or syntax executable. The engine's
+millisecond readings give (9908 + 8704) / 2 for syntax and
+(9915 + 8788) / 2 for theorems, 9306 and 9351 whole milliseconds.
+
+The two sources are work edits beyond their respective main bases
+`9659a5b33` and `0ab6371f2`. The former added ScopeTypes on the work
+branch. Neither file changed in the main diff from `3cd2a79f1` to
+`9659a5b33`. On the first parent's base, the same work and cache key
+in [50501113163](https://github.com/Ming-Research/Whitefoot/actions/runs/50501113163/job/155824463413)
+failed earlier in SelectedItems. Its 1.18 s per command is also a failed
+compile. Timing successful copies of the two main trees would not
+recreate either failure.
+
+The control for discarding every stage of a failed job is
+[50506143479](https://github.com/Ming-Research/Whitefoot/actions/runs/50506143479/job/155840039688).
+A fixture failed, but both commands finished successfully in 3.45 s
+(theorems) and 4.79 s (syntax). In the [memory failure](#historical-checks)
+the theorem command even rebuilt both stopped modules and then passed
+in 70.94 s. That time counts. Skipping commands after build failure
+would lose results, and running a previously cached executable could
+check the wrong source. The combined library also retries failed
+dependencies, as [50584769970](https://github.com/Ming-Research/Whitefoot/actions/runs/50584769970/job/156085508425)
+shows for OwnProofs.Common.
+
+## Comparing absolute limits on the time estimate
+
+Keep the strict one-third tests on both estimates. Compare additional
+strict upper bounds on the predicted seconds, fixed at the current
+smallest, middle or largest narrow budget or selected from the current
+runner's narrow cell. Cache timings come from the producer, which can
+be a different CPU. The numbers below use the 15 successful restores
+logged as narrow in the combined-library trials and checks of #1433.
+Actual time is used only to score a prediction.
+
+| Added limit (s) | Moved to wide | Of these, within narrow budget | Still narrow and over |
+| --- | ---: | ---: | ---: |
+| None | 0 | 0 | 2 |
+| 75 | 6 | 4 | 0 |
+| 100 | 4 | 2 | 0 |
+| 125 | 2 | 0 | 0 |
+| Runner's cell | 6 | 4 | 0 |
+
+The two 143 s predictions took 144.58 and 161.29 s on 7763. The four
+other moves under the runner's cell are 107 s predicted and 60.80 s
+actual on 9V45, 108 and 72.50 s on 6975P-C, and two predictions of
+75.479 s that took 40.01 and 41.33 s on 9V74. A fixed 125 s also
+separates the original 179.032 s prediction from small edits.
+It can leave a prediction above a particular machine's narrow cell.
+Retain the logged estimate and flag actual overruns there.
+
+For an independent comparison, take the available routine checks on the
+merged layout. Compare the same alternatives on the same jobs. Prefer a
+fixed boundary if it catches the observed expensive rebuilds while moving
+fewer within-budget restores than the runner's cell. Count both kinds of
+disagreement and keep unexpected slow small builds visible. Report the
+extra successful wide saves the change could make eligible. Keep
+the original labels for every budget calculation. In particular a
+replay cannot move a slow reading out of the sample that recorded it.
