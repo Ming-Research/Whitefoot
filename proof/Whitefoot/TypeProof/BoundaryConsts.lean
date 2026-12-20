@@ -13,7 +13,7 @@ their const slots side by side. -/
 namespace Kernel
 namespace L3
 
-open Modules (Params ModId FileId DeclView Program DeclRef)
+open Modules (Params ModId FileId DeclView Program DeclRef Rejection)
 
 variable {pr : Params} {l3 : L3Params} {p : Program}
 
@@ -211,6 +211,28 @@ theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : Modu
       have nameEq : dI.name = d.name := nameB.trans name.symm
       have domEq : dI.kind.domain = d.kind.domain := by rw [kindB, kind]
       exact once (fi, dI) listedB (f, d) dInv nameEq domEq
+
+/-! ## (e) The reports of an accepted module -/
+
+/-- (e) In an accepted unit, a const argument's name at a root token of a
+module's declaration finds what it names: a failed lookup would be a
+staged report of the module [CONST-1]. -/
+theorem constNameFound {sel : Modules.Select} {u : Modules.BoundUnit} (pass : ModulesPass pr l3 sel p u)
+    {m : ModId} (hm : m ∈ p.unitModules) {f : FileId} {d : DeclView} (hd : (f, d) ∈ moduleDecls p m)
+    {root tok : Nat} {pt : Point} {w : Modules.TyW} {s : Modules.Site} {c : Modules.ConstW}
+    (hroot : d.constRoots[root]? = some (pt, w, s)) (htok : w[tok]? = some (.const c))
+    {n : String} {site : Modules.Site}
+    (named : (c.left = .name n ∧ site = (d.sitesAt root tok s).left.getD (d.sitesAt root tok s).argument) ∨
+      (∃ op mode, c.op = some (op, mode, .name n) ∧
+        site = (d.sitesAt root tok s).right.getD (d.sitesAt root tok s).argument)) :
+    ∃ x, lookup (NameScope.of pr l3 p m f d) (constNameUse n pt site) = .ok x := by
+  have lookups := (constArgumentSources pr l3 p m hm f d hd).1
+  rw [(moduleReportSources pr l3 sel p u pass m hm).2.staged] at lookups
+  cases h : lookup (NameScope.of pr l3 p m f d) (constNameUse n pt site) with
+  | ok x => exact ⟨x, rfl⟩
+  | error miss =>
+    obtain ⟨_, _, mem⟩ := lookups root tok pt w s c hroot htok n site named miss h
+    cases mem
 
 /-! ## The questions of one slot -/
 

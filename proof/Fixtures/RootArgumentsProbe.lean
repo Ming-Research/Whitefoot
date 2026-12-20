@@ -360,19 +360,21 @@ end RowSplit
 
 /-! ## A contract definition named like a function parameter
 
-MOD-15's `normalize` replaces every binder token of a signature that a
-one-atom contract definition names by that atom, the tokens of the header's
-types included. TYPE-6 lets a contract definition share a function
-parameter's spelling, since the two have different use classes. So the
-interface declaration could write the const argument `n - g`, where `g` is
-both the function parameter `g` and the definition `define g = m`, and the
-definition write `n - m`: one stream. A const argument's lookup admits no
-function parameter and sees no contract definition, so the declaration's
+TYPE-6 lets a contract definition share a function parameter's spelling,
+since the two have different use classes. When MOD-15's `normalize`
+replaced every binder token of a signature that a one-atom contract
+definition names by that atom, the tokens of the header's types included,
+the interface declaration could write the const argument `n - g`, where `g`
+is both the function parameter `g` and the definition `define g = m`, and
+the definition write `n - m`: one stream. A const argument's lookup admits
+no function parameter and sees no contract definition, so the declaration's
 `g` would have to resolve at module level, here to the alias
 `use pkg::data::k as g`, a named const of value 1; at `[0, 0]` only the
 interface declaration's `n - g` would leave `u64`. MOD-4 refuses that
 alias, which the function parameter `g` shadows, and every other module
-level `g` is a declaration the definition `g` competes with under TYPE-6. -/
+level `g` is a declaration the definition `g` competes with under TYPE-6.
+A written type now takes no atom and reads `g` as the alias's identity, so
+MOD-15 refuses the definition too. -/
 
 namespace AtomDefine
 
@@ -420,7 +422,8 @@ private def scopes : Option (NameScope × NameScope) := do
 private def typed := p.typed fixtureParams l3Fixture
 
 #guard p.unitModules.length == 2 && p.unitModules.contains rootMod && p.unitModules.contains dataMod
-#guard p.unitModules.all fun m => mod15 fixtureParams p m == []
+#guard (mod15 fixtureParams p rootMod).map (fun r => (r.rule, r.site, r.payload)) ==
+    [("MOD-15", implementation.site, ["parameter 1"])] && (mod15 fixtureParams p dataMod).isEmpty
 -- At `[0, 0]` the definition's `n - m` is `0 - 0`, the interface
 -- declaration's `n - g` is `0 - 1`.
 #guard match scopes with
@@ -432,9 +435,10 @@ private def typed := p.typed fixtureParams l3Fixture
 #guard match boundUnit typed with
   | .ok u => u.modules.length == 2
   | _ => false
--- MOD-4 is the one report of either module's chapter 5 judgments.
+-- MOD-4 and MOD-15 are the two reports of the modules' chapter 5 judgments.
 #guard (tagged (chapter5Judgments fixtureParams) typed rootMod).map (fun x => (x.2.rule, x.2.site, x.2.payload)) ==
-  [("MOD-4", ({ file := rootIface, start := 0, stop := 22 } : Site), ["pkg::data::k", "a local declaration would shadow the alias"])]
+  [("MOD-4", ({ file := rootIface, start := 0, stop := 22 } : Site), ["pkg::data::k", "a local declaration would shadow the alias"]),
+   ("MOD-15", implementation.site, ["parameter 1"])]
 #guard (tagged (chapter5Judgments fixtureParams) typed dataMod).isEmpty
 #guard p.unitModules.all fun m => (type6Inventory fixtureParams l3Fixture typed.untyped m).isEmpty
 #guard p.unitModules.all fun m => (moduleStaged fixtureParams l3Fixture typed.untyped m).isEmpty
@@ -518,7 +522,8 @@ private def typed := p.typed fixtureParams l3Fixture
 #guard match boundUnit typed with
   | .ok u => u.modules.length == 1
   | _ => false
-#guard (tagged (chapter5Judgments fixtureParams) typed rootMod).isEmpty
+-- MOD-15 is the one report of the module's chapter 5 judgments.
+#guard ((tagged (chapter5Judgments fixtureParams) typed rootMod).map (·.2.rule)) == ["MOD-15"]
 #guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 #guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
@@ -578,7 +583,8 @@ private def typed := p.typed fixtureParams l3Fixture
 #guard match boundUnit typed with
   | .ok u => u.modules.length == 1
   | _ => false
-#guard (tagged (chapter5Judgments fixtureParams) typed rootMod).isEmpty
+-- MOD-15 is the one report of the module's chapter 5 judgments.
+#guard ((tagged (chapter5Judgments fixtureParams) typed rootMod).map (·.2.rule)) == ["MOD-15"]
 #guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 #guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
 
