@@ -467,7 +467,7 @@ Part L4's self-tail call captures each reference argument and hands it to its pa
 
 ### decision l4-atomic-entry-requires-a-binding-record
 Part L4 checks that every atomic begin records the binding of its state reference, even on reentry with the same target.
-- rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write. The architect rejected it for the owner because the proof would also have to trace the write to its destination and show that it records a binding.
+- rejected: an agent proposed forbidding claims at the atomic binding and deriving the record from the write; the architect rejected it for the owner, because the proof would also have to trace the write to its destination and show that it records a binding.
 
 ### decision l4-checks-release-temporary-types-at-node-formation
 Part L4's program form requires a type for each covered field a consuming arm or destructuring sets aside and for each old value an assignment displaces after evaluating its right side.
