@@ -850,7 +850,9 @@ private def checked (p : Program) : Bool :=
 
 private def readsBack (p : Program) (id : DeclId) : Bool :=
   let t := Kernel.Ty.named id [] []
-  Kernel.L3.decode (Inventory.ofProgram fixtureParams l3Fixture p) (t.toTyRef 0) == some t
+  let r := t.toTyRef 0
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  Kernel.readWhole (Kernel.Ty.ofTyRef inv 0 (r.length + 1) r) == some t
 
 #guard checked (twoNames "T") && readsBack (twoNames "T") (.program rootMod "T")
 #guard checked (twoNames "data::T") && readsBack (twoNames "data::T") (.program dataMod "T")
