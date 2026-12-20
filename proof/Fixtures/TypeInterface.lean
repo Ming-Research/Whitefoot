@@ -566,7 +566,7 @@ private def scope := NameScope.of fixtureParams l3Fixture
   (bundleProgram constructedFile { items := [.decl wrapper, .decl caller] }) bundleModule constructedFile caller
 
 private def written (name : String) := tyN "Wrap" [[.fnArg (here name) 0]]
-private def wrapId := DeclId.ofRef (.decl bundleModule "Wrap")
+private def wrapId := DeclId.ofRef scope.p.stdRoot (.decl bundleModule "Wrap")
 
 -- Both applications project to the same type. The written argument
 -- still selects the second function parameter inside the nominal.
