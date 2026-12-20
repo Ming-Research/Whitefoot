@@ -15,7 +15,7 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 
 ### decision lean-models-and-fixtures-share-a-precompiled-library
 The active model, draft model and fixtures share one precompiled Lean library and each have a root that lists every module.
-- replaced: The models and fixtures built in separate libraries on main; the architect changed it for the owner, because even with direct imports, a draft definition edit rebuilt unrelated fixtures (data: `research/investigations/test-economy/lean-rebuilds.md`).
+- replaced: A separate Lake library for each model and for the fixtures was on main; the architect changed it for the owner, because even with direct imports, a draft definition edit rebuilt unrelated fixtures (data: `research/investigations/test-economy/lean-rebuilds.md`).
 
 ### decision the-host-layer-is-modeled-once
 The model of `spec/next/` models the host call layer once; appendix B's host declarations and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
