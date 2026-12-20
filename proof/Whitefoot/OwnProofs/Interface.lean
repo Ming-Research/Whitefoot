@@ -1263,26 +1263,25 @@ def RowEntryHolder : Prop :=
     ∀ h ∈ d.output.holders, h.invalid = none →
     ¬ BindsRoot (.binding d.f.act h.name) d.events → h ∈ d.input.holders
 
-/-- The last binding of a valid output holder establishes its selection,
-bounds, existence, trace validity and typed position, and the shape of what
-it selects outside the activation (`RowSelected`) [REF-1, REF-2, REF-4, OP-4,
-TYPE-2]. Part 4c (item 1516) proves it, with `RowBindingOccupied`, the typed
-position of a payload selection from the variant the scrutinee holds. -/
+/-- Immediately after the access that last binds a valid output holder,
+some selection meets the bounds, existence, trace validity, typed position
+and shape conditions of `RowSelected`. A payload must belong to the variant
+the scrutinee holds [REF-1, REF-2, REF-4, OP-4, TYPE-2]. -/
 def RowLastBinding : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d.toRowRun) (h : Holder Ty), x.Matched → x.Survives h →
     BindsRoot (.binding d.f.act h.name) x.added →
     ∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w
 
-/-- At the last binding of a valid output holder, as in `RowLastBinding`,
-each place its selection holds that is a slot of a storage in the activation,
+/-- For every selection at the last binding of a valid output holder, each
+place it holds that is a slot of a storage in the activation,
 or strictly under a target a parameter its row reaches was passed on entry
 (`rowHoles` with no destination), is among the storage's filled slots by its
 descriptor in the store the binding leaves (`slotFilled`) [WIN-1, OP-4]. A
 path location's selection gives it by `RowSelected`'s own bounds, which read
 the descriptor at each slot step of the known path; its content is a slot
 below a cover's known prefix, which a selection through another reference
-reaches. Item 1516 proves it. -/
+reaches. -/
 def RowBindingOccupied : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
     ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →

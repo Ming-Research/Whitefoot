@@ -2640,11 +2640,10 @@ def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (v
           atomicSources c st store act st0 node)
     | .stuck _ => true
 
-/-- Whether one step of a frame at node `j` of function `fn` realizes the
-node: its own actions are the node's (`stepActs`), it leaves what the node
-gives (`stepLeaves`), and its formations and state sources meet
-`rowSources` and `atomicSources`. A step that is not defined makes no
-access; the statements say when that cannot happen. -/
+/-- A defined step of a frame at node `j` of function `fn` realizes the
+node when its actions and results match (`stepActs`, `stepLeaves`) and
+the sources of reference formations and state accesses agree with the
+node (`rowSources`, `atomicSources`). An undefined step makes no access. -/
 def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : Program Ty)
     (nodeOf : P → Option (Nat × Nat)) (pr : Nat → Nat → Query Ty → Bool) (fn j : Nat) (st : Store)
     (act : ActId) (before : Nat → Option Store) (frames : List (Frame P)) (res : RowResult P) : Bool :=
