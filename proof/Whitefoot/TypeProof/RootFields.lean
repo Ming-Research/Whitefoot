@@ -3,16 +3,19 @@ import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.Roots
 import Whitefoot.TypeProof.RootCycles
-import Whitefoot.TypeProof.EntryConsts
+import Whitefoot.TypeProof.RootArguments
 import Whitefoot.TypeProof.Generated
 
 /-! # Field types of successful roots (#1321)
 
-Every field of a program nominal elaborates to the type its written use
-expands to. A failed field elaboration leaves no report of its own only
-when the module checks report the same name: a type parameter shadowing
-a group (TYPE-6 condition 5, MOD-4), an inaccessible qualified path
-(MOD-5) or a reference wrapper whose referent expands. -/
+Every field of a program nominal elaborates to the type of its written
+use. The module checks exclude shadowing (TYPE-6 condition 5 and MOD-4),
+inaccessible paths (MOD-5) and stored references (TYPE-8).
+
+Each layout step preserves concreteness and a full request for every
+program nominal. At a field step the parent's arguments instantiate the
+written use. Its consts evaluate at that request, and the substituted
+term supplies the nested requests. -/
 
 namespace Kernel.L3.RootFields
 
@@ -769,16 +772,7 @@ theorem substitute_exists (ea : ExpandedArguments) {sc : NameScope} {xs : List A
     obtain ⟨zs, hz⟩ := tail full.2
     exact ⟨b :: zs, by simp [substituteList, hb, hz]⟩
 
-
 /-! ## Nodes of an argument's type part -/
-
-theorem subterm_trans {a b c : Argument} (h : Subterm a b) (k : Subterm b c) : Subterm a c := by
-  induction h with
-  | self => exact k
-  | nominal d xs x _ hx _ ih => exact .nominal d xs x _ hx (ih k)
-  | function r xs x _ hx _ ih => exact .function r xs x _ hx (ih k)
-  | left o x y _ _ ih => exact .left o x y _ (ih k)
-  | right o x y _ _ ih => exact .right o x y _ (ih k)
 
 mutual
 /-- A type part holds no run, and each nominal node in it is the part of
@@ -839,82 +833,17 @@ theorem list_node (ys : List Argument) (x : Ty) (hx : x ∈ Ty.withArgsList (typ
       exact ⟨z, List.mem_cons_of_mem y hz, part⟩
 end
 
-/-! ## Consts of a substituted argument -/
-
-theorem const_whole {xs : List Argument} {a : Argument} {v c : CArg}
-    (hs : substitute xs a = some (.constant v)) (sub : Subterm (.constant v) (.constant c)) :
-    (∃ x ∈ xs, Subterm x (.constant c)) ∨
-      ∃ c0, Subterm a (.constant c0) ∧ Subterm (.constant (c0.subst (constants xs))) (.constant c) := by
-  cases a with
-  | typeParam j => exact .inl ⟨_, GeneratedProof.actual_mem (k := .ty) (j := j) hs, sub⟩
-  | fnParam j => exact .inl ⟨_, GeneratedProof.actual_mem (k := .fn) (j := j) hs, sub⟩
-  | constant c0 =>
-    simp only [substitute, Option.some.injEq, Argument.constant.injEq] at hs
-    subst hs
-    exact .inr ⟨c0, .self _, sub⟩
-  | nominal d ys =>
-    rw [substitute] at hs
-    obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hs
-    cases e
-  | function r ys =>
-    rw [substitute] at hs
-    obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hs
-    cases e
-  | int _ _ => simp [substitute] at hs
-  | float _ => simp [substitute] at hs
-  | unit => simp [substitute] at hs
-
-/-- A const inside a substituted argument lies in an actual or below the
-substitution of a written const. -/
-theorem const_origin {xs : List Argument} {a b t : Argument} (hp : Subterm b t) {c : CArg}
-    (ht : t = .constant c) (hs : substitute xs a = some b) :
-    (∃ x ∈ xs, Subterm x (.constant c)) ∨
-      ∃ c0, Subterm a (.constant c0) ∧ Subterm (.constant (c0.subst (constants xs))) (.constant c) := by
-  induction hp generalizing a with
-  | self b =>
-    rw [ht] at hs
-    exact const_whole hs (.self _)
-  | nominal id l y t hy hp ih =>
-    rcases GeneratedProof.subst_head (d := .nominal id) (bs := l) hs with hm | ⟨zs, rfl, hz⟩
-    · exact .inl ⟨_, hm, ht ▸ Subterm.nominal id l y t hy hp⟩
-    obtain ⟨x, hx, he⟩ := GeneratedProof.substituted_mem hz hy
-    rcases ih ht he with h | ⟨c0, sub, val⟩
-    · exact .inl h
-    · exact .inr ⟨c0, .nominal id zs x _ hx sub, val⟩
-  | function r l y t hy hp ih =>
-    rcases GeneratedProof.subst_head (d := .function r) (bs := l) hs with hm | ⟨zs, rfl, hz⟩
-    · exact .inl ⟨_, hm, ht ▸ Subterm.function r l y t hy hp⟩
-    obtain ⟨x, hx, he⟩ := GeneratedProof.substituted_mem hz hy
-    rcases ih ht he with h | ⟨c0, sub, val⟩
-    · exact .inl h
-    · exact .inr ⟨c0, .function r zs x _ hx sub, val⟩
-  | left o x y t hp _ =>
-    subst t
-    exact const_whole hs (.left o x y _ hp)
-  | right o x y t hp _ =>
-    subst t
-    exact const_whole hs (.right o x y _ hp)
-
-/-- Literal actuals and literal written consts leave only literals. -/
-theorem subst_literal {xs : List Argument} {a b : Argument} (hs : substitute xs a = some b)
-    (actuals : LiteralArguments xs)
-    (written : ∀ c0, Subterm a (.constant c0) → ∃ n, c0.subst (constants xs) = .lit n) :
-    ∀ c, Subterm b (.constant c) → ∃ n, c = .lit n := by
-  intro c sub
-  rcases const_origin sub rfl hs with ⟨x, hx, h⟩ | ⟨c0, h0, h⟩
-  · exact actuals x hx c h
-  · obtain ⟨n, hn⟩ := written c0 h0
-    rw [hn] at h
-    cases h
-    exact ⟨n, rfl⟩
-
+/-- Only the consts retained in the field type need to be literal.
+Scoping at zero rules out a parameter beyond the request's arguments. -/
 theorem part_concrete {inv : Inventory} {b : Argument} {w : Ty} (h : typePart b = some w)
-    (ok : Applied inv w ∧ Scoped 0 0 w) (lits : ∀ c, Subterm b (.constant c) → ∃ n, c = .lit n) :
+    (ok : Applied inv w ∧ Scoped 0 0 w) (lits : RootArguments.ClosedLiteral b) :
     Concrete inv w := by
   refine ⟨ok.1, ok.2, fun paged elem mem => (part_node b w _ h mem).1 paged elem rfl, ?_⟩
   intro id ts cs mem c hc
+  have closed := RootArguments.closed_of_scoped (ok.2.2 id ts cs mem c hc)
   obtain ⟨ys, sub, -, rfl⟩ := (part_node b w _ h mem).2 id ts cs rfl
-  exact lits c (subterm_trans sub (GeneratedProof.child (.nominal id) (GeneratedProof.constant_mem hc)))
+  exact lits c (GeneratedProof.trans sub (GeneratedProof.child (.nominal id)
+    (GeneratedProof.constant_mem hc))) closed
 
 /-- Each program nominal of a field's part is a nested request. -/
 theorem part_witness (e : SuccessfulEntry) {i : Instance} {d : NominalDemand}
@@ -1123,19 +1052,18 @@ theorem reach_inv {next : Ty → List Ty} {P : Ty → Prop} (step : ∀ v w, P v
   | refl => exact ht
   | step x y z edge _ ih => exact ih (step x y ht edge)
 
-/-- One layout step below a concrete, witnessed type. Only the consts the
-field items write need `spine`. -/
-theorem layout_step (e : SuccessfulEntry) (decls : Declarations e.inv)
+/-- Carry each root's requests through layout descent. A field step uses
+the request for its parent, which can come from another reachable call. -/
+theorem layoutDescendants_of (e : SuccessfulEntry) (formed : Formed e.pr e.l3 e.p)
     (projection : FieldProjection e.pr e.l3 e.p) (once : InventoryConditionsGiveOnce)
-    (args : ArgumentsPass e.pr e.l3 e.p) (literals : EntryLiterals e)
-    (spine : ∀ i d, e.reaches i → Requested e.pr e.l3 e.p i d → ∀ x ∈ d.scope.d.fields, ∀ a,
-      ItemAt d.scope none x.site x.ty a → ∀ c, Subterm a (.constant c) →
-        ∃ n, c.subst (constants d.args) = .lit n)
-    {v w : Ty}
-    (hv : Concrete e.inv v ∧ ∀ x ∈ rootNominals v, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x)
-    (edge : w ∈ layoutStepTys e.inv v) :
-    Concrete e.inv w ∧ ∀ x ∈ rootNominals w, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x := by
-  obtain ⟨cv, wv⟩ := hv
+    (traced : ConstsTraced) (checks : RootChecks e) (evals : WrittenEvaluation e.pr e.l3 e.p)
+    (literals : EntryLiterals e) : LayoutDescendants e := by
+  intro i reach t root concrete u path
+  refine reach_inv (P := fun v => Concrete e.inv v ∧
+      ∀ x ∈ rootNominals v, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x)
+    ?_ path ⟨concrete, (e.view e.r e.entry i reach).2.2.2.2.1 t root⟩
+  rintro v w ⟨cv, wv⟩ edge
+  have decls := formed.declarations
   have ok := RootCycles.layoutStep_applied decls ⟨cv.1, cv.2.1⟩ edge
   have owned := RootCycles.layout_owned edge
   cases v with
@@ -1150,34 +1078,23 @@ theorem layout_step (e : SuccessfulEntry) (decls : Declarations e.inv)
       simp only [NominalDemand.term, typePart, Option.some.injEq, Ty.named.injEq,
         DeclId.program.injEq] at part0
       obtain ⟨⟨rfl, rfl⟩, rfl, rfl⟩ := part0
-      obtain ⟨src, demand0⟩ := requested_source req0
+      obtain ⟨_, demand0⟩ := requested_source req0
+      have scope := PartTypes.scope_of_demand demand0
       have hdecl := demand_decl decls demand0 found
       have full := (e.view e.r e.entry i0 reach0).2.2.2.1 d0 req0
-      have kinds := requested_header once args demand0 full
+      have kinds := requested_header once formed.arguments demand0 full
       obtain ⟨hn0, hsc0, -⟩ := demand0
       have proj := projection d0.scope.m d0.scope.f d0.scope.d hn0
       try dsimp only at proj
       rw [← hsc0] at proj
       obtain ⟨x, hx, a, b, -, item, use, -, hs, part⟩ :=
         proj d0.args kinds f (by rw [← hdecl]; exact hf)
-      have lits := subst_literal hs ((literals i0 reach0).2 d0 req0) (spine i0 d0 reach0 req0 x hx a item)
+      obtain ⟨_, _, passed⟩ := e.modules
+      obtain ⟨quiet, _⟩ := (checks i0 reach0).2 d0 req0
+      have lits := RootArguments.use_literal scope ((literals i0 reach0).2 d0 req0) kinds quiet evals
+        (fun _ hc => RootArguments.field_consts_from traced passed scope hx item hc) hs
       exact ⟨part_concrete part ok lits, part_witness e reach0 req0 use hs part ok.1⟩
   | _ => simp [ownedStepTys] at owned
-
-/-- `LayoutDescendants` once the consts written in field items evaluate to
-literals at each requested nominal. -/
-theorem layoutDescendants_of (e : SuccessfulEntry) (decls : Declarations e.inv)
-    (projection : FieldProjection e.pr e.l3 e.p) (once : InventoryConditionsGiveOnce)
-    (args : ArgumentsPass e.pr e.l3 e.p) (literals : EntryLiterals e)
-    (spine : ∀ i d, e.reaches i → Requested e.pr e.l3 e.p i d → ∀ x ∈ d.scope.d.fields, ∀ a,
-      ItemAt d.scope none x.site x.ty a → ∀ c, Subterm a (.constant c) →
-        ∃ n, c.subst (constants d.args) = .lit n) :
-    LayoutDescendants e := by
-  intro i reach t root concrete u path
-  exact reach_inv (P := fun v => Concrete e.inv v ∧
-      ∀ x ∈ rootNominals v, ∃ a, Needed e.pr e.l3 e.p e.r a ∧ typePart a = some x)
-    (fun _ _ hv edge => layout_step e decls projection once args literals spine hv edge) path
-    ⟨concrete, (e.view e.r e.entry i reach).2.2.2.2.1 t root⟩
 
 end Kernel.L3.RootFields
 
@@ -1212,5 +1129,19 @@ theorem fieldProjection_of (ea : ExpandedArguments) (lr : LookupByRoleOnly)
     exact part
   · rw [(ea.2.2.2.1 xs a b hb).2, part, eq]
     all_goals rfl
+
+/-- Field projection holds at open arguments. At a successful entry every
+layout descendant of a concrete root stays concrete and carries the
+requests for its program nominals. -/
+theorem rootFieldsConcrete_of (ea : ExpandedArguments) (lr : LookupByRoleOnly)
+    (verdicts : ModuleVerdictSources) (once : InventoryConditionsGiveOnce)
+    (traced : ConstsTraced) : RootFieldsConcrete := by
+  have projection := fieldProjection_of ea lr verdicts
+  refine ⟨projection, ?_⟩
+  intro e checks evals literals
+  obtain ⟨sel, u, passed⟩ := e.modules
+  have formed := (verdicts e.pr e.l3 sel e.p u passed).1
+  exact RootFields.layoutDescendants_of e formed (projection e.pr e.l3 sel e.p u passed)
+    once traced checks evals literals
 
 end Kernel

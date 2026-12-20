@@ -16,7 +16,7 @@ variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m n : ModId} {f : 
 
 /-! ## Qualified paths -/
 
-theorem path_eq {u : Modules.UseKind} {dom : Domain}
+private theorem path_eq {u : Modules.UseKind} {dom : Domain}
     (h : (u == .path dom q) = true) : u = .path dom q := by
   cases u with
   | path md a =>
@@ -33,7 +33,7 @@ theorem path_eq {u : Modules.UseKind} {dom : Domain}
     rw [this, eq_of_beq hs]
   | _ => contradiction
 
-theorem accessible {dom : Domain} {site : Site}
+private theorem accessible {dom : Domain} {site : Site}
     (root : q.root ≠ .here) (std : q.root = .std → m.pkg ≠ p.stdRoot)
     (h : Modules.mod5Path p m f dom q site = none) :
     Modules.mod5Path p m f dom q default = none ∧
