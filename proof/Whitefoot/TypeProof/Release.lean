@@ -97,7 +97,8 @@ private theorem Frontier.empty (h : Frontier inv ctx root seen []) :
 
 /-- Each call removes a fresh type from the finite cover, even when the
 pending list gets longer or contains the type again. -/
-private theorem finish (left : List Ty) (h : Frontier inv ctx root seen pending)
+private theorem finish (left : List Ty) {seen pending : List Ty}
+    (h : Frontier inv ctx root seen pending)
     (cover : ∀ x, OwnedPart inv root x → x ∉ seen → x ∈ left) :
     ∃ b, releaseSearch inv ctx seen pending = some b ∧ (b = true ↔ ReleaseWorks inv ctx root) := by
   obtain ⟨trimmed, fresh⟩ := h.trim
