@@ -40,17 +40,6 @@ def TargetOf (sc : NameScope) (i : Nat) (c : Modules.CallW) (target : Argument) 
 def Call (sc : NameScope) (site : Site) (target : Argument) : Prop :=
   ∃ i c, (i, c) ∈ sc.d.writtenCalls ∧ site = c.site ∧ TargetOf sc i c target
 
-/-- A reference contributes the applications in its referent. Resolve
-the prelude Run before stripping its wrapper. -/
-def referentBody (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) : Modules.TyW :=
-  match w with
-  | .run :: rest => rest
-  | .name q 1 :: rest =>
-    match lookup sc (typeNameUse q pt s) with
-    | .ok (.target (.prelude "Run" _) _) => rest
-    | _ => w
-  | _ => w
-
 def ItemAt (sc : NameScope) (pt : Point) (s : Site) (w : Modules.TyW) (a : Argument) : Prop :=
   ∃ xs, Expands sc pt s [referentBody sc pt s w] xs ∧ a ∈ xs
 
@@ -416,15 +405,6 @@ inductive Supplies (pr : Params) (l3 : L3Params) (p : Program) (ms : List Module
       ScopeOf pr l3 p r sc → sc.m ∈ ms → Written sc site dst xs →
       actual xs .fn j = some (.fnParam k) → Supplies pr l3 p ms r k owner origin a →
       Supplies pr l3 p ms dst j owner origin a
-
-structure Dependency where
-  src : DeclRef
-  dst : DeclRef
-  site : Site
-  origin : Site
-  args : List Argument
-  scope : NameScope
-  receiver : NameScope
 
 def DependencyIn (pr : Params) (l3 : L3Params) (p : Program) (ms : List Modules.ModId)
     (e : Dependency) : Prop :=

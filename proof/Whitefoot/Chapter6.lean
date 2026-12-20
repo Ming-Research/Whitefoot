@@ -1,3 +1,4 @@
+import Whitefoot.WrittenArguments
 import Whitefoot.Generics
 import Whitefoot.Judgments
 

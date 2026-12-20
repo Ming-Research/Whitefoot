@@ -1,6 +1,5 @@
 import Fixtures.Chapter6
 import Whitefoot.TypeProof.Expansion
-import Whitefoot.TypeProof.FullArguments
 
 /-!
 # Tests of chapter 6's model against the draft specification
@@ -1706,26 +1705,77 @@ private def sharedCycle (top : String) (wrap : Bool) : Program :=
   nestedProgram (sharedDeclarations "C" ++ [f])
     (callW (here "f") (mainAt 403 419) [] [[.fnArg (here "plain") 0]])
 
-#guard accepted (sharedCycle "C" false)
-#guard match runProbe (sharedCycle "C" true) with
+private def sharedLevels := ["A", "B", "C", "D"]
+
+#guard sharedLevels.all fun top => accepted (sharedCycle top false)
+#guard sharedLevels.all fun top =>
+  match runProbe (sharedCycle top true) with
   | .reject r => r.rule == "FN-6" && r.site == mainAt 303 308
   | _ => false
 
 -- Count the leaf in the changed argument required by ReportsChange.
 -- Reusing a binding twice must preserve both positions without printing
 -- its entire expansion twice.
-private def reportedLeaves (top : String) : Option Nat := do
-  let p := sharedCycle top true
+private def recursiveActual (top : String) (wrap : Bool) : Option Kernel.L3.Argument := do
+  let p := sharedCycle top wrap
   let (m, file, d) ← definitionOf p (fnOf "f")
   let sc := Kernel.NameScope.of fixtureParams l3Fixture p m file d
   let (i, c) ← d.writtenCalls.head?
   let [a] ← Kernel.L3.FullArguments.read sc (some i) c.site c.targs | none
+  return a
+
+private def reportedLeaves (top : String) : Option Nat := do
+  let a ← recursiveActual top true
   return ((reprStr a).splitOn "plain").length - 1
 
 #eval show IO Unit from do
-  let counts := ["A", "B", "C", "D"].map reportedLeaves
+  let counts := sharedLevels.map reportedLeaves
   unless counts == [some 1, some 1, some 1, some 1] do
     throw (IO.userError s!"FN-6 occurrences of plain in the changed argument: {repr counts}")
+
+open Kernel.L3 in
+private def closingWork (top : String) (wrap : Bool) : Option Nat := do
+  let a ← recursiveActual top wrap
+  let t := ArgumentTable.closedTable [a]
+  guard (ArgumentTable.check [.fn] [.fn] (ArgumentTable.get false t) 0 a == !wrap)
+  return t.length
+
+-- The wrapper adds one function and one parameter to the closed chain.
+#eval show IO Unit from do
+  let counts := sharedLevels.map fun top => (closingWork top false, closingWork top true)
+  unless counts == [1, 2, 3, 4].map (fun n => (some n, some (n + 2))) do
+    throw (IO.userError s!"FN-6 closedness computations (closed, open): {repr counts}")
+
+-- J.see mentions Holder<C> in its signature. The introducing declaration
+-- contributes this dependency even though its own body has no such use.
+open Kernel.L3 in
+private def memberWork (top : String) : Option (Nat × Nat) := do
+  let holder : DeclView := { kind := .struct, name := "Holder", generic := true,
+    header := { generics := [iGroup] }, site := mainAt 300 306,
+    fields := [{ name := "value", ty := tyP "u8", site := mainAt 307 312 }] }
+  let x : Param := { name := "x", kind := "&", ty := tyN "Holder" [tyN top] }
+  let j := ifaceView "J" [{ name := "see", site := mainAt 320 330,
+    sig := { u8FnSig with params := [x] } }] (mainAt 314 315)
+  let g : Generic := { name := "J", kind := "interface", group := some (here "J") }
+  let f := returnsCall "f" [g] (callW (here "plain") (mainAt 343 348)) 340
+  let p := nestedProgram (sharedDeclarations "C" ++ [holder, j, f])
+    (callW (here "plain") (mainAt 403 419))
+  guard (accepted p)
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod rootMain f
+  let (_, isc) ← Kernel.groupScope sc g
+  let inputs := Discovery.memberInputs FullArguments.read isc
+  let (out, t) := Discovery.renamed (forwards sc 0 g) inputs
+  guard (decide (Discovery.members FullArguments.read sc = out ∧ out = inputs))
+  let fns := t.filter fun row => row.1.kind == .fn
+  let holders := t.filter fun row => match row.1 with
+    | .nominal (.program _ "Holder") [_] => true
+    | _ => false
+  return (fns.length, holders.length)
+
+#eval show IO Unit from do
+  let counts := sharedLevels.map memberWork
+  unless counts == [1, 2, 3, 4].map (fun n => some (n, 1)) do
+    throw (IO.userError s!"FN-6 member substitutions (function, Holder): {repr counts}")
 
 /-- Count the edges to `plain` and the arities of the edges to `pair` in
 `main`. Distinct entries naming the same function still need separate edges. -/

@@ -178,7 +178,7 @@ private theorem itemsEq (sc : NameScope) (pt : Point) (s : Site) (w : TyW) :
   simp only [items, bodyEq, readerEq _ _ _ _ hr]
 
 private theorem membersEq (sc : NameScope) : members read (inScope [] sc) = members read sc := by
-  simp only [members, scDecl, groupScopeEq, through_map, itemsEq hr, forwardsEq]
+  simp only [members, memberInputs, scDecl, groupScopeEq, through_map, itemsEq hr, forwardsEq]
 
 private theorem usesEq (sc : NameScope) : uses read (inScope [] sc) = uses read sc := by
   simp only [uses, callsEq hr, membersEq hr, scDecl, written, itemsEq hr, constructions,
