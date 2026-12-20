@@ -151,7 +151,7 @@ private theorem from_interface (first : ∃ tail, p.recordsOf n = n.interfaceFil
   have eq := (matchedFn matched).1
   refine ⟨n.interfaceFile, ?_, ?_⟩
   · change ((p.recordsOf n).find? (here p x d)).map (n, ·) = some (n, n.interfaceFile)
-    rw [files, List.find?_cons_of_pos (here_of_mem (List.mem_of_find?_eq_some hit) eq)]
+    rw [files, List.find?_cons_of_pos (here_of_mem (List.mem_of_find?_eq_some hit) eq), Option.map_some]
   · simp only [Modules.inventory, moduleDecls, files, List.flatMap_cons, List.filter_append]
     rw [List.find?_append]
     have preserved (keep : FileId × DeclView → Bool)
@@ -262,7 +262,7 @@ theorem sourceHeader {q : Modules.Path} {pt s r cls}
     change (Modules.inventory sc.p n).find? (fun a => a.2.name == x && a.2.kind == .func) =
       some (file, d) at hit
     simp only [functionHeader, boundaryScope, inventoryScope, hit, Option.bind_eq_bind,
-      Option.bind_some, Option.map_some] <;> rfl
+      Option.bind_some] <;> rfl
 
 theorem directSourceHeader {cx : TCtx} {pt : Point} {c : Modules.CallW}
     (unit : Selection.InUnit u cx.sc) (path : c.callee ∈ cx.sc.d.paths)

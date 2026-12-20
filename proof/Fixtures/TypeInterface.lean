@@ -1492,9 +1492,60 @@ example {src : NameScope} {s id args sel} :
   have sub := h.use.2
   cases sub
 
+private def chosen (first : Bool) : Selection :=
+  ⟨⟨context first (tyN "Tag"), none, cat 20 50, 0, 1⟩,
+    children first (tyN "Tag"), 0, [], .nominal tagId [], none⟩
+
+-- Moving the empty binding changes the source token, leaving the
+-- expanded ordinal, child path and mismatch payload unchanged.
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 800000 in
+private theorem tagOrigin (first : Bool) :
+    let sel := chosen first
+    let o := sel.start
+    let tok := if first then 2 else 1
+    let other := if first then cat 30 33 else cat 35 38
+    Expands o.sc o.pt o.parent sel.items [.nominal tagId []] ∧
+    sel.report tagId [.ty] [] ∧
+    (∀ out, SuppliesNominal out o o.parent sel.items 0 [] → out = o.atToken tok) ∧
+    ¬ NominalReport [nominalRejection other tagId [.ty] []] (o.atToken tok) tagId [.ty] [] := by
+  intro sel o tok other
+  have read (s : Site) : Expands o.sc none s [tyN "Tag"] [.nominal tagId []] := by
+    cases first <;> exact .nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..)
+  have skip : Expands o.sc none o.parent [tyN "A"] [] := by
+    cases first <;> exact FullArguments.reads.1 _ _ _ _ _ rfl
+  have pick : Picks o.sc o.pt o.parent o.tok sel.items 0 tok (tyN "Tag") 0 := by
+    cases first with
+    | false => exact .first _ _ _ _ _ (read _) (by decide)
+    | true => exact .later 1 _ _ [] 0 _ _ _ skip (.first _ _ _ _ _ (read _) (by decide))
+  have plain : groupTarget o.sc o.pt o.parent (here "Tag") = none := by cases first <;> rfl
+  have token : NominalToken (o.atToken tok) (here "Tag") [] tagId [] := by
+    let pre := [WTok.name (here "Run") 2] ++ (if first then tyN "A" else [])
+    let tail := if first then [] else tyN "A"
+    refine ⟨pre, tail, tail, ?_, ?_, .inl ?_, plain, rfl, read _⟩
+    · cases first <;> rfl
+    · cases first <;> rfl
+    · cases first <;> decide
+  have report : NominalReport (argumentFaults o.sc) (o.atToken tok) tagId [.ty] [] := by
+    refine NominalReport.of_fault (by cases first <;> rfl) token ?_
+    cases first <;> simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+  refine ⟨?_, ⟨o.atToken tok, [], .self _, rfl, .written _ _ _ _ _ (here "Tag") 0 [] pick plain rfl,
+    report⟩, fun _ h => h.written_eq pick plain, ?_⟩
+  · cases first with
+    | false => exact .append _ _ _ _ _ _ _ (read _) skip
+    | true => exact .append _ _ _ _ _ _ _ skip (read _)
+  · intro misplaced
+    have same := congrArg (fun r : Staged => r.2.site) (List.mem_singleton.mp misplaced.reported)
+    change (o.atToken tok).site = other at same
+    have precise : (o.atToken tok).site = (if first then cat 35 38 else cat 30 33) := by
+      cases first <;> rfl
+    rw [precise] at same
+    cases first <;> cases same
+
 -- The current written and member selections keep only one input item.
 -- A bare nominal cannot come from a call or a constructor child here.
-example {src : NameScope} {s id sel} (h : SelectedUse src s (.nominal id []) id [] sel) :
+private theorem singletonSelection {src : NameScope} {s id sel}
+    (h : SelectedUse src s (.nominal id []) id [] sel) :
     sel.items.length = 1 := by
   cases h with
   | written | member => rfl
@@ -1502,6 +1553,12 @@ example {src : NameScope} {s id sel} (h : SelectedUse src s (.nominal id []) id 
   | construct _ _ _ _ _ _ _ _ _ _ _ _ eq _ _ hit _ =>
     cases eq
     simp at hit
+
+example (first : Bool) :
+    ¬ SelectedUse (context first (tyN "Tag")) (cat 20 50) (.nominal tagId []) tagId [] (chosen first) := by
+  intro h
+  have one := singletonSelection h
+  cases first <;> cases one
 
 end RunPositions
 
