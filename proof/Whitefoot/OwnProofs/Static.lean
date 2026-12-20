@@ -1185,11 +1185,11 @@ theorem update_holder {ls : List (Loc Ty)} {why : Option String} {capturedRange 
     cases hx : x.capturedRange <;> cases hr : capturedRange <;> simp_all
   have flagLe : (if x.invalid.isSome then 2 else 1 : Nat) ≤ (if why.isSome then 2 else 1 : Nat) := by
     rcases flag with eq | lt
-    · rw [eq]
+    · simp [eq]
     · exact Nat.le_of_lt lt
   have rangeLe : (if x.capturedRange then 0 else 1 : Nat) ≤ (if capturedRange then 0 else 1 : Nat) := by
     rcases rangeFlag with eq | lt
-    · rw [eq]
+    · simp [eq]
     · exact Nat.le_of_lt lt
   simp only [holderScore]
   rcases p.strict with he | lt
