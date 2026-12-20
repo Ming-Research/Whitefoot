@@ -95,6 +95,7 @@ import Fixtures.IntVectors
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
+import Fixtures.OwnershipHeldFit
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
 import Fixtures.OwnershipTesting
