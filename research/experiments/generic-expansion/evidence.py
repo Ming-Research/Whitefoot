@@ -1461,6 +1461,18 @@ def check_early(reports):
             raise Mismatch("early counters")
 
 
+def check_kind_control(differences):
+    # The observer took the wrong entry point. Every site and both keys
+    # should still agree, so require complementary differences on kind.
+    expect("kind control phases", sorted(differences), ["concrete", "preflight", "symbolic"])
+    for phase, rows in differences.items():
+        missing = sorted(row[2:] for row in rows if row[:2] == ["call", "missing"])
+        extra = sorted(row[2:] for row in rows if row[:2] == ["operand", "extra"])
+        expect(phase + " missing direct calls", len(missing), 5 if phase == "symbolic" else 3)
+        expect(phase + " spurious operand requests", extra, missing)
+        expect(phase + " changed only kind", len(rows), len(missing) * 2)
+
+
 def probe_pilot(scratch, stock, instrument, module):
     early = early_controls(scratch, instrument)
     # A trace pass can allocate and compare sets. The separate timing
@@ -1489,6 +1501,12 @@ def probe_pilot(scratch, stock, instrument, module):
         expect("stock control", str(error), "missing compiler trace")
     else:
         raise Mismatch("stock compiler unexpectedly wrote a trace")
+    damaged = scratch / "wrong-kind"
+    damaged.mkdir()
+    emit(instrument, EXPANSION_TRACE=str(damaged), EXPANSION_MISLABEL="yes")
+    wrong, = trace_directory(damaged)
+    kind_control = {phase: r["mismatches"] for phase, r in wrong["phases"].items()}
+    check_kind_control(kind_control)
     path = scratch / "trace"
     path.mkdir()
     traced = emit(instrument, EXPANSION_TRACE=str(path))
@@ -1513,7 +1531,7 @@ def probe_pilot(scratch, stock, instrument, module):
             programs[name] = {"failure": type(error).__name__, "line": error.__traceback__.tb_lineno}
     summary = {name: dict(result, units=summarize(result["units"])) for name, result in fixtures.items()}
     record = {"stock_trace": "absent", "trace_sha256": traced["sha256"], "outcome": unit["outcome"],
-              "phases": unit["phases"],
+              "phases": unit["phases"], "kind_control": kind_control,
               "trials": trials, "early": early, "fixtures": summary, "workloads": programs}
     # Preparation delivers the observations. Only the reader of the
     # downloaded files may count them as evidence.

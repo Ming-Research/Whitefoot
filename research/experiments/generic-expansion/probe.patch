@@ -132,19 +132,25 @@ index d7b1748..ff47284 100644
                      self.ensure_formal_nominals(check_context, key, &signature.substitution)?;
 +                    super::expansion::bound(self.types, &signature, call, argument)?;
                      self.materialize_function_argument(check_context, argument)?;
-@@ -516,2 +523,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -516,2 +523,9 @@ impl<'unit> Checker<'_, 'unit> {
                  }
-+                super::expansion::call(self.types, &signature, call, template.declaration, &substitution)?;
++                if super::expansion::active() {
++                    // Damage only the observer in the separate request-kind control.
++                    let record = if std::env::var_os("EXPANSION_MISLABEL").is_some() {
++                        super::expansion::operand
++                    } else { super::expansion::call };
++                    record(self.types, &signature, call, template.declaration, &substitution)?;
++                }
                  let already_present = self
-@@ -790,2 +798,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -790,2 +804,3 @@ impl<'unit> Checker<'_, 'unit> {
          check_context: &CheckContext<'_>,
 +        caller: &FunctionSignature,
          node: NodeId,
-@@ -812,2 +821,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -812,2 +827,3 @@ impl<'unit> Checker<'_, 'unit> {
              check_context,
 +            caller,
              node,
-@@ -817,2 +827,3 @@ impl<'unit> Checker<'_, 'unit> {
+@@ -817,2 +833,3 @@ impl<'unit> Checker<'_, 'unit> {
          )?;
 +        super::expansion::operand(self.types, caller, node, declaration, &substitution)?;
          let id =
