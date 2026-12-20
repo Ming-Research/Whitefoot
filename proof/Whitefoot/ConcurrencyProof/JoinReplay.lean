@@ -58,7 +58,7 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry) (access : MemberReplayAc
       counts := final.counts
       targets := targets
       other := other
-      born := final.storage.fresh
+      born := fun o mine => (final.storage.fresh o mine).1
       untouched := ?_
       written := ?_ }⟩
   · intro p ord apart compared outside

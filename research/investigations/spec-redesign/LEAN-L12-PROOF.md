@@ -2517,8 +2517,9 @@ fixes one birth, one path for all cells and one endpoint for every
 clause.
 
 **The cleanup statement (#1169).** Reading `MemberReplayCleanup`
-against the machine gives four findings. They come from the
-definitions; no Lean proof checks them yet.
+against the machine, over the position as #1130 stated it, gives four
+findings. They come from the definitions; no Lean proof checks them
+yet.
 
 * Every step the starter takes in the statement is defined by
   `ObligationsSound` for the starter. That covers each step of its
@@ -2534,12 +2535,12 @@ definitions; no Lean proof checks them yet.
   life. A release of an old object's root changes no life and queues
   only ends of life. So the pair (live objects, releases the starter
   owes) decreases lexicographically.
-* The position lacks two facts. (1) The end of life of an object born
+* That position lacked two facts. (1) The end of life of an object born
   in the child's subtree queues the release of its root, with the walk
   its creation gave (`endOfLife`, `Machine.walk?`). Both queues keep
   that release. So the filtered queues agree only if the two walks do,
-  but `ReplayStorage.fresh` compares `Obj` records, which hold no
-  walk. (2) A release of an old object's root on one side alone ends
+  but `ReplayStorage.fresh` compared only `Obj` records, which hold
+  no walk. (2) A release of an old object's root on one side alone ends
   the handles its value holds. That keeps `ReplayStorage.fresh` only
   if the value holds no handle of an object born in the subtree. On
   the child's side this follows from the isolated run from the actual
@@ -2551,7 +2552,7 @@ definitions; no Lean proof checks them yet.
   covers only places outside the child's footprint, and the starter's
   own `SoloRow` admits claims on any word private to the starter.
   Both facts hold of the pairs the replay builds but not of every pair
-  the position admits. A proof of the statement as written would have
+  that position admitted. A proof of the statement as written would have
   to rebuild the replay's history.
 * `ReplayStorage.copies` fails after the child drops `(z, 0)` while
   the site has cells, since the copies are bindings of `(z, 0)`. The
