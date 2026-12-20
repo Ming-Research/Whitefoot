@@ -5425,6 +5425,37 @@ def refusedFieldLists : List (String × Lowered) :=
     let r := checkRun L
     if !r.findings.isEmpty then some s!"{n}: findings {r.findings}" else none)
 
+-- The second variant and the struct have three equal-typed fields. A
+-- reference arm omits fields without taking ownership of them [OWN-13].
+private def threeFields (bs : List (String × Nat)) (cov : List Nat) : Bool × Bool × Bool :=
+  let fs := ["u64", "u64", "u64"]
+  let tc : TypeCells T := { cells with
+    fields := fun t => if t == "Triple" then fs else cells.fields t
+    variants := fun t => if t == "Choice" then [[], fs] else cells.variants t }
+  let own : Body T := { locals := [("p", "Triple", .own), ("e", "Choice", .own),
+    ("a", "u64", .own), ("b", "u64", .own), ("c", "u64", .own)] }
+  let refs : Body T := { locals := [("r", "Choice", .ref),
+    ("a", "u64", .ref), ("b", "u64", .ref), ("c", "u64", .ref)] }
+  (evTyped tc [own] 0 own (.destructure (mv (B "p")) bs cov),
+   evTyped tc [own] 0 own (.select (mv (B "e")) 1 bs cov),
+   evTyped tc [refs] 0 refs (.selectRef (via "r") 1 bs))
+
+#eval expectEq "GRAM-8: omit the middle field, repeat a name, or exceed either bound"
+  [threeFields [("a", 0), ("b", 2)] [1],
+   threeFields [("a", 0), ("b", 1), ("a", 2)] [],
+   threeFields [("a", 0), ("b", 2), ("c", 3)] [1],
+   threeFields [("a", 0), ("b", 2)] [1, 3]]
+  [(true, true, true), (false, false, false), (false, false, false), (false, false, true)]
+
+-- The first two lists have the right total count but cover a bound
+-- field in place of an omitted one. The last two cover every index.
+#eval expectEq "GRAM-8: misplaced cover, late reversal and nonadjacent repetition"
+  [threeFields [("a", 0), ("b", 2)] [2],
+   threeFields [("a", 1)] [0, 1],
+   threeFields [("a", 0), ("b", 2), ("c", 1)] [],
+   threeFields [("a", 0), ("b", 2), ("c", 0)] [1]]
+  [(false, false, true), (false, false, true), (false, false, false), (false, false, false)]
+
 /-- `a`'s handle, put into `r: BoxHandle` beside a box, and `r` destructured
 into `bs`, covering `cov`: field 0 is the box, field 1 the handle. -/
 def handleSplit (bs : List (String × Nat)) (cov : List Nat) : Lowered :=
@@ -5732,6 +5763,27 @@ def atomicClaim : Lowered :=
     bad.of "RowEntryHolder", bad.of "StaticValidityIsRefValid"))
   (true, [], true, ["function 0 node 3: what it leaves"], [],
     ["function 0 node 4: v", "function 0 node 5: v"])
+
+-- Keep the guarded entry's accesses, control and resulting store fixed.
+-- Only the record for this activation's whole state can witness the
+-- binding the guard reads [SHARE-2, REF-2].
+private def guardedEntryRecords : Option (List Bool) := do
+  let l : Lowered := { prog := [{
+    locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+    nodes := [nd [.share "h" (.leaf (lit (u 1))) "u64"] [1],
+      nd [.atomicBegin "v" (B "h") [via "v"]] [2],
+      nd [.atomicEnd "v"] [3], nd [.scopeExit [["v"], ["h"]]] [4], nd [retStatus 0] []] }] }
+  let (m, f, .ok store rows ctl) ← stepAt l (0, 1) | none
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 0 1
+  let some (.refBind r [p] none) := rows.getLast? | none
+  let check := fun es => stepLeaves c l.prog Sym.own m.store f.act (stepStoreBefore l m) a node store es ctl
+  let other := Root.binding (f.act.1, f.act.2 + 1) "v"
+  return [check rows, check (rows.dropLast ++ [.refBind other [p] none]),
+    check (rows.dropLast ++ [.refBind r [p] (some p)]),
+    check (rows ++ [.refBind other [p] none]), check rows.dropLast]
+
+#eval expectEq "guarded atomic: whole state, other activation, range, extra record, missing record"
+  guardedEntryRecords (some [true, false, false, false, false])
 
 /- A claim on the value written by an assignment has no reference to
 record. This checks the scope of the ownership premise alone [REF-1]. -/
