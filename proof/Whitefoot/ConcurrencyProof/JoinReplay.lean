@@ -57,6 +57,7 @@ theorem memberJoinReplay_of (entry : MemberReplayEntry) (access : MemberReplayAc
       dropped := returned.dropped
       counts := final.counts
       targets := targets
+      present := fun i cl hi => (final.storage.copies i cl hi).1
       other := other
       born := fun o mine => (final.storage.fresh o mine).1
       untouched := ?_

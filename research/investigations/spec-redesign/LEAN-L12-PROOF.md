@@ -1288,7 +1288,7 @@ the target starts absent, beyond the initial `Owned` argument of
 `MarkRecombines`. Distinct reached targets and fresh activation names
 must preserve later targets and copies throughout `reduceCells`.
 
-In the other direction #1163 must supply `JoinSegments` from the
+In the other direction #1163 supplies `JoinSegments` from the
 two-start comparisons and the single-child replay (#1165). Each
 segment runs on the starter and gives a link for each cell between
 the same two boundary machines. `JoinSegments.chain` projects a
@@ -2269,8 +2269,8 @@ created and left alive included, selected or not. #1163 takes both
 input conclusions. `memberJoinOrder_of` in `JoinOrder.lean` proves that
 the six give `MemberJoinOrder`, and `Fixtures/JoinOrderParts.lean` uses
 it through `memberJoinTransfers_of`. The fixture's `atOneJoin` supplies
-`memberJoinStart` and `memberJoinPaths` directly. The other four parts
-and `MemberJoinOrder` remain open.
+`memberJoinStart`, `memberJoinPaths` and `memberJoinSegments` directly.
+The other three parts and `MemberJoinOrder` remain open.
 
 **Each step and each path (#1160).** `JoinPaths.lean` proves
 `MemberJoinPaths` from two results of `MemberPlaceFrame.lean`.
@@ -2382,6 +2382,39 @@ and that the references the run holds stay within the starter's context.
 The second is a condition of the statement and not of the proof: another
 context may write its own bindings, and only the rule that a start passes
 only values [WAIT-3] keeps them away from the child's reads.
+
+**Replay in entry order (#1163).** `JoinSegments.lean` proves
+`MemberJoinSegments` by induction over the remaining entries. At each cut
+(`ReplayCut`) the starter runs the remaining children's frames above the
+continuation, the counts are the actual ones under each replayed child and
+the launch's elsewhere, and each target exists and holds a legal start. The
+next child starts from the actual launch store with each copy set to what
+its target holds at the cut (`copyStore`), a start `CopyStarts` admits. The
+two starts differ only at the child's copies, so the agreement of #1161 and
+#1162 with `b.start.store` moves to the varied start once. It is read at
+the accesses of the varied return, whose trace and object records
+`Contributions` equates with the actual return's. `MemberJoinReplay` gives
+the stack side. Each link of `JoinPrefix.extend` follows from the
+contribution's `Leaves` by rewriting: the actual start is the identity or
+absence, the varied start the target at the cut, the actual return's copy
+the copy at the ready join, and the varied return's copy the target after
+the replay.
+
+A target's existence at the next cut needs one more conclusion of the
+replay, `JoinReplayed.present`: each target exists after the return where
+the child's copy exists at the varied return. `memberJoinReplay_of` reads
+it from the storage relation at the return (`ReplayStorage.copies`, a
+`PlaceProjects`), so `MemberReplayStorage` is unchanged. The copy exists
+because the child's first activation does. A self-tail transfer from the
+first frame would drop it, but `Contributions` excludes that for a
+completed child at a site that lists a cell (`firstKept`). Started instead
+from a value at every copy, an operation's identity or a mark's constant,
+the child leaves a value at each copy (`Family.Leaves`). A binding holds a
+value only while its activation exists (`FrameStep.Inv.bound`, carried
+along any path by `FrameStep.inv_reaches`), and the two returns have the
+same activations. `JoinProtection.waitingRecord` and
+`Launch.launchRecord` give the member flag and the result binding of the
+waiting and the launched starter, which `MemberControl` reads.
 
 **What #1162 found.** As #1131 stated it, the second half of
 `MemberJoinObjects` could not be proved for a frozen object that a child

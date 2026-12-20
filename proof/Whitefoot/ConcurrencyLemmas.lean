@@ -1329,11 +1329,12 @@ def ReplayCompared (z : StrandId) (holding : List ObjId) (alive : ObjId → Prop
 
 /-- Return from the child's first activation to the next frame. Its
 private copies on the isolated side survive until the actual join.
-On the stack side their values are already at the starter's targets.
-`other` compares what the starter's frames select. The frozen values and
-words the replay compares (`ReplayCompared`) keep its last storage
-relation whether the starter selects them or not: an object born in the
-child's subtree has the same record at the return as in the child's
+On the stack side their values are already at the starter's targets, and
+each target exists where the child's copy does, so the next child's input
+can name it. `other` compares what the starter's frames select. The frozen
+values and words the replay compares (`ReplayCompared`) keep its last
+storage relation whether the starter selects them or not: an object born in
+the child's subtree has the same record at the return as in the child's
 execution, a root off the child's footprint is as at `q`, and one under a
 program write of the child is as the child left it (#1162). -/
 structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : StrandId)
@@ -1345,6 +1346,8 @@ structure JoinReplayed [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : St
   counts : ∀ o, out.counts o = if z.isPrefixOf o then v.counts o else q.counts o
   targets : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
     out.store.get? (b.starter.reached cl.cell) = v.store.get? (copyPlace (z, 0) i)
+  present : ∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
+    out.store.placeExists (b.starter.reached cl.cell) = v.store.placeExists (copyPlace (z, 0) i)
   other : ∀ t, out.strand? b.starter.id = some t → ∀ p, MemberStorage out t p →
     (∀ name, p.root ≠ .binding (z, 0) name) →
     (∀ cl ∈ b.cells, p.overlaps (b.starter.reached cl.cell) = false) →
