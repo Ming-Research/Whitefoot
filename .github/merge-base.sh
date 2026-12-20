@@ -57,6 +57,9 @@ resolve() {
 }
 
 self_test() {
+    # Its cases run the specification check in repositories of their own, which
+    # are not the batch the job checks.
+    unset WHITEFOOT_LOT_MANIFEST
     work=$(mktemp -d "${TMPDIR:-/tmp}/merge-base-test.XXXXXX")
     trap 'rm -rf "$work"' EXIT
     here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

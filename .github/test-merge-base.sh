@@ -14,6 +14,9 @@
 set -eu
 LC_ALL=C
 export LC_ALL
+# The cases run the specification check in repositories of their own, which are
+# not the batch the job checks.
+unset WHITEFOOT_LOT_MANIFEST
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(CDPATH= cd -- "$here/.." && pwd)
 script=$here/merge-base.sh
@@ -270,5 +273,11 @@ if grep -n -- '--require-approval "\?HEAD' Makefile; then
     die 'the approval compares HEAD with itself'
 fi
 passed=$((passed + 1))
+
+# 10. A lot check sets the batch manifest for its whole job. The script's own
+# cases run in repositories of their own, which are not that batch, so they
+# must not read it.
+expect pass 'cases pass' 'the self-test with a batch manifest in the environment' \
+    env WHITEFOOT_LOT_MANIFEST=unreadable sh "$script" --self-test
 
 echo "test-merge-base: $passed checks pass"

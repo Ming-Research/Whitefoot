@@ -589,6 +589,7 @@ structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Val
   transferLeaves : transferLeaves c st store act node.evs = true
   fitsAfter : fitsAfter c store act st0 node.evs ctl.pendingDest = true
   retFits : retFits c ctl = true
+  noPreparedRefs : (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true
   pendingFit : pendingFit c store st0 node.evs ctl.pendingDest = true
 
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
