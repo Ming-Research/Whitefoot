@@ -72,6 +72,14 @@ theorem Body.labelsUpTo_getElem? (b : Body Ty) (n : Nat) :
       rw [List.getElem?_append_right (by simp [Body.labelsUpTo_length])]
       simp [Body.labelsUpTo_length]
 
+theorem filterMap_congr_mem {α β : Type} {f g : α → Option β} :
+    ∀ (l : List α), (∀ x ∈ l, f x = g x) → l.filterMap f = l.filterMap g
+  | [], _ => rfl
+  | a :: l, h => by
+    have h1 : f a = g a := h a List.mem_cons_self
+    have h2 := filterMap_congr_mem l fun x hx => h x (List.mem_cons_of_mem _ hx)
+    simp only [List.filterMap_cons, h1, h2]
+
 /-- The label of node `j`, in terms of the labels of the nodes before it and
 their outputs. -/
 theorem Body.label_eq (b : Body Ty) {j : Nat} (hj : j < b.nodes.length) :
@@ -92,7 +100,7 @@ theorem Body.label_eq (b : Body Ty) {j : Nat} (hj : j < b.nodes.length) :
   · rw [ite_eq_left hc, ite_eq_left hc]
   · rw [ite_eq_right hc, ite_eq_right hc]
     congr 1
-    apply List.filterMap_congr
+    apply filterMap_congr_mem
     intro i hi
     have hlt : i < j := List.mem_range.mp (List.mem_filter.mp hi).1
     simp only [Body.predOut, hacc i hlt]
@@ -113,7 +121,8 @@ theorem Body.label_forward {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Optio
   have fm := List.all_eq_true.mp formed j (List.mem_range.mpr lt)
   simp only [atNode] at fm
   have fm1 := (Bool.and_eq_true_iff.mp fm).1
-  have hk := List.all_eq_true.mp fm1 k (List.contains_iff_mem.mp succ)
+  have hkm : k ∈ node.succ := List.contains_iff_mem.mp succ
+  have hk := List.all_eq_true.mp fm1 k hkm
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hk
   obtain ⟨hjk, hkn⟩ := hk
   have check := List.all_eq_true.mp closed j (List.mem_range.mpr lt)
@@ -123,7 +132,7 @@ theorem Body.label_forward {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Optio
   | some out =>
     refine ⟨out, rfl, ?_⟩
     have hjmem : j ∈ preds b k :=
-      List.mem_filter.mpr ⟨List.mem_range.mpr hjk, by simp [atNode, succ]⟩
+      List.mem_filter.mpr ⟨List.mem_range.mpr hjk, by simp [atNode, hkm]⟩
     have hfj : b.predOut j = some out := by
       simp only [Body.predOut, label, atNode, Option.bind_some, ho]
     have hk0 : ¬ (k == 0) = true := by
@@ -219,7 +228,7 @@ event names. -/
 theorem Node.openAfter_end {node : Node Ty} {o out : Option String} {x : String}
     (hev : node.evs = [Ev.atomicEnd x]) (hout : node.openAfter o = some out) :
     o = some x ∧ out = none := by
-  have e1 : node.openAfter o = Ev.openAfter o (Ev.atomicEnd x) := by
+  have e1 : node.openAfter o = Ev.openAfter o (Ev.atomicEnd x : Ev Ty) := by
     simp [Node.openAfter, hev, List.foldlM]
   rw [e1] at hout
   simp only [Ev.openAfter] at hout
