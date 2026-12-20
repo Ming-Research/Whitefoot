@@ -83,8 +83,6 @@ pub(crate) fn check_form(
     function: &CheckedFunction,
     inputs: &AnalysisInputs<'_>,
 ) -> Result<Option<DraftRun>, SemanticCompilerFailure> {
-    #[cfg(test)]
-    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::AnalysisForm);
     if function.body.is_none() {
         return Ok(None);
     }

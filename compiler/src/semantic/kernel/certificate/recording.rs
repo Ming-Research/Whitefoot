@@ -111,8 +111,6 @@ impl Recording {
     }
 
     pub(crate) fn finish(self) -> Records {
-        #[cfg(test)]
-        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::FinishCertificates);
         let mut records = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
         std::mem::take(&mut *records)
     }

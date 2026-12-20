@@ -34,8 +34,6 @@ pub(super) fn cases_in(directory: &str, keep: impl Fn(&Path) -> bool) -> Vec<Pat
 /// included, and gives the first refusal's text, or `None` where every check
 /// accepts. What a recording saw meanwhile is the caller's to read.
 pub(super) fn check_case(path: &Path) -> Option<String> {
-    #[cfg(test)]
-    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::CaseCheck);
     let limits = CompilerLimits::default();
     let mut refusal = None;
     if path.is_dir() {

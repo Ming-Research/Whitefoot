@@ -224,8 +224,6 @@ impl Names {
     /// The names `function`'s keys and payloads read: its module's and its
     /// own, each callee's, and each node's of its analysis phase `form`.
     pub(crate) fn of(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) -> Self {
-        #[cfg(test)]
-        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Names);
         let mut callees = function
             .obligations
             .iter()
@@ -333,8 +331,6 @@ pub(crate) fn judged<'f>(
     shortcuts: Shortcuts,
     vacuity: Vacuity,
 ) -> Result<(Sources, State<'f>), StateFailure> {
-    #[cfg(test)]
-    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::JudgeSources);
     let names = Names::of(function, form, inputs);
     let types = Types {
         nominals: inputs.nominals,

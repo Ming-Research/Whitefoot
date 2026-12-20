@@ -139,7 +139,6 @@ fn line(case: &str, record: &Record) -> String {
 /// research record.
 #[test]
 fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesign_changed() {
-    let _reader_time = super::kernel_corpus::CorpusReaderTime::start();
     // The one shared check of every case.
     let corpus = super::kernel_corpus::corpus();
     assert!(corpus.len() > 1000, "the corpus is read: {} cases", corpus.len());

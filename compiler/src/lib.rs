@@ -33,8 +33,6 @@ pub mod spec_identity {
 mod syntax;
 mod target;
 mod toolchain;
-#[cfg(test)]
-mod unit_phase;
 
 #[doc(hidden)]
 pub use toolchain::{
@@ -87,8 +85,6 @@ pub(crate) fn in_parallel<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R 
     if reserved == 0 {
         return items.iter().map(work).collect();
     }
-    #[cfg(test)]
-    unit_phase::nested();
     // Each worker returns its reservation as soon as no item is left for
     // it, so a nested call made by a slower item can use the freed share.
     let reservations = (0..reserved)

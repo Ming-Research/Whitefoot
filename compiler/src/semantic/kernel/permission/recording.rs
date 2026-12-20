@@ -136,8 +136,6 @@ impl Recording {
 
     /// Every group's functions judged, twice.
     pub(crate) fn finish(self) -> Vec<GroupRecord> {
-        #[cfg(test)]
-        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::FinishPermissions);
         let groups = std::mem::take(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner).groups);
         groups.into_iter().map(judge_group).collect()
     }
@@ -191,8 +189,6 @@ pub(crate) fn open_group(
 
 /// Keeps one built function's analysis phase in this thread's group.
 pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction) {
-    #[cfg(test)]
-    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::KeepBody);
     let Some(Sink(recorded, Some(group))) = current() else {
         return;
     };

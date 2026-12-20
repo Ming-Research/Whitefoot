@@ -215,8 +215,6 @@ impl<'unit> Checker<'_, 'unit> {
         name: &str,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) {
-        #[cfg(test)]
-        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Certificate);
         let tree = &self.types.declarations.tree;
         let Ok(uses) = tree.children_with(node, Production::ProofUse) else {
             return;

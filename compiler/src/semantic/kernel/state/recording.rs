@@ -249,8 +249,6 @@ impl Recording {
     }
 
     pub(crate) fn finish(self) -> (Vec<StateRecord>, Vec<KeptForm>) {
-        #[cfg(test)]
-        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::FinishStates);
         let mut recorded = (self.0).0.lock().unwrap_or_else(PoisonError::into_inner);
         (
             std::mem::take(&mut recorded.records),
@@ -283,8 +281,6 @@ pub(crate) fn join(sink: Option<Sink>) {
 /// Forms and checks the state of one built function, where a test records,
 /// and its fact sources where the recording forms them.
 pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &AnalysisInputs<'_>) {
-    #[cfg(test)]
-    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Observe);
     let Some(Sink(recorded)) = current() else {
         return;
     };
@@ -374,29 +370,15 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     };
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if keep {
-        use crate::unit_phase::{enter, Phase};
-        let copying = enter(Phase::CopyForm);
-        let function = function.clone();
-        let form = form.clone();
-        drop(copying);
-        let copying = enter(Phase::CopyInventory);
-        let callees = inputs.callees.to_vec();
-        let nominals = types.nominals.to_vec();
-        let elements = types.elements.to_vec();
-        let constants = inputs.constants.to_vec();
-        drop(copying);
-        let copying = enter(Phase::CopyContracts);
-        let contracts = inputs.contracts.clone();
-        drop(copying);
         recorded.kept.push(KeptForm {
-            function,
-            form,
+            function: function.clone(),
+            form: form.clone(),
             cancel_state: inputs.cancel_state,
-            callees,
-            nominals,
-            elements,
-            constants,
-            contracts,
+            callees: inputs.callees.to_vec(),
+            nominals: types.nominals.to_vec(),
+            elements: types.elements.to_vec(),
+            constants: inputs.constants.to_vec(),
+            contracts: inputs.contracts.clone(),
             names,
             locations: Vec::new(),
         });
@@ -452,11 +434,8 @@ fn judge_twice(
     form: &IrFunction,
     inputs: &AnalysisInputs<'_>,
 ) -> Result<(JudgedSources, Audit), StateFailure> {
-    #[cfg(test)]
-    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Judgments);
     let (first, mut state) = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)?;
     let (second, _) = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked)?;
-    let comparing = crate::unit_phase::enter(crate::unit_phase::Phase::CompareSources);
     let differs = |left: &dyn std::fmt::Debug, right: &dyn std::fmt::Debug| format!("{left:?}") != format!("{right:?}");
     if let Some(record) = (0..first.answers.len().max(second.answers.len()))
         .find(|index| differs(&first.answers.get(*index), &second.answers.get(*index)))
@@ -472,7 +451,6 @@ fn judge_twice(
             "a second judgment of the sources differs: {first:?} against {second:?}"
         )));
     }
-    drop(comparing);
     let audit = sources::audit::audit(&mut state, function, &first)?;
     let kinds = function
         .obligations
@@ -487,8 +465,6 @@ fn judge_twice(
 /// sources, and the record whose rejection it reports, with that
 /// rejection's kind as it reads.
 pub(crate) fn answered(function: &CheckedFunction, refused: Option<(usize, String)>) {
-    #[cfg(test)]
-    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::ActiveAnswers);
     let Some(Sink(recorded)) = current() else {
         return;
     };
@@ -521,8 +497,6 @@ fn audit_sources(
     names: &Names,
     outcome: Outcome,
 ) -> Result<Audit, StateFailure> {
-    #[cfg(test)]
-    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::AuditWithRanges);
     let types = Types {
         nominals: inputs.nominals,
         elements: inputs.elements,
@@ -554,8 +528,6 @@ pub(crate) fn exercise(
     callees: &[EntailmentCallee],
     types: Types<'_>,
 ) -> Result<(), StateFailure> {
-    #[cfg(test)]
-    let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::State);
     let mut state = State::new(form, function, callees, types)?;
     let reads = scope_reads(form);
     let read_places = form

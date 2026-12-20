@@ -254,8 +254,6 @@ impl TypeContext<'_> {
         old: bool,
         new: impl Fn(&Resolver<'_, PropertyView<'_, '_>>) -> Option<bool>,
     ) {
-        #[cfg(test)]
-        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Property);
         if !recording::active() || !self.property_concrete(ty) {
             return;
         }
@@ -364,8 +362,6 @@ impl TypeContext<'_> {
     /// value equality, const items and own heap storage. Runs where a check
     /// attempt ends, on a stop as on success.
     pub(super) fn record_property_types(&self) {
-        #[cfg(test)]
-        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::CollectTypes);
         if !recording::active() {
             return;
         }
@@ -457,8 +453,6 @@ impl TypeContext<'_> {
         position: Placement,
         refused: Option<(CheckedType, Placement)>,
     ) {
-        #[cfg(test)]
-        let _phase = crate::unit_phase::enter(crate::unit_phase::Phase::Placement);
         if !recording::active() {
             return;
         }
