@@ -17,7 +17,7 @@ them in source order. -/
 
 namespace Kernel.L3.LayoutReports
 
-open Modules (Program ModId FileId DeclView FieldView Rejection)
+open Modules (ModId FileId DeclView FieldView Rejection)
 
 /-! ## Equality of sites and rejections
 
@@ -67,7 +67,11 @@ def pick (lt : α → α → Bool) (best : Option α) (a : α) : Option α :=
   | some b => if lt a b then some a else best
 
 theorem first_eq (src : Source) (steps : List LayoutStep) :
-    first src steps = (eligible src steps).foldl (pick (earlier src)) none := rfl
+    first src steps = (eligible src steps).foldl (pick (earlier src)) none := by
+  unfold first
+  congr 1
+  funext best a
+  cases best <;> rfl
 
 /-- `c` occurs in `xs` with every earlier element strictly after it and
 no later element strictly before it. -/
@@ -307,7 +311,6 @@ theorem reports_law : ∀ (a b : Source) (inv inv' : Inventory) (roots roots' : 
   unfold faults
   rw [filterMap_agree]
   intro t ht
-  dsimp only
   rw [← hs t ht]
   cases h : LayoutSearch.search inv .belowRoot t with
   | found r => exact report_congr (hc t ht r h)
@@ -364,7 +367,7 @@ theorem ordinals_law : ∀ (steps : List LayoutStep) (m : ModId) (name : String)
   · rintro ⟨s, hs, ts, cs, ho, rfl⟩
     exact ⟨s, hs, m, name, ts, cs, ho, rfl⟩
 
-theorem records_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Program)
+theorem records_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (ds : List (ModId × FileId × DeclView)) (m : ModId) (name : String) (i : Nat),
     fields pr l3 p ds (.program m name, i) =
       ds.filterMap fun (n, file, d) =>
@@ -404,7 +407,7 @@ theorem resolution_law : ∀ (sc : NameScope) (f : FieldView) (id : DeclId),
       | (subst h; rfl)
       | exact h.elim
 
-theorem candidates_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Program)
+theorem candidates_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     (steps : List LayoutStep) (m : ModId) (file : FileId) (f : FieldView),
     CycleField pr l3 p steps m file f ↔
       ∃ c ∈ eligible (source pr l3 p p.nominals p.unitOrdinal) steps,
@@ -462,7 +465,7 @@ theorem mem_starts {inv : Inventory} {ds : List (ModId × FileId × DeclView)} {
   · rintro ⟨file, d, decl, hm, get, rfl⟩
     exact ⟨(m, file, d), hm, by simp [get]⟩
 
-theorem issued_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Program) (inv : Inventory)
+theorem issued_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (inv : Inventory)
     (ds : List (ModId × FileId × DeclView)) (order : FileId → Nat) (m : ModId) (r : Rejection),
     r ∈ layoutCycleFaults pr l3 p inv ds order m ↔
       ∃ t result, Start ds inv m t ∧ LayoutSearch.search inv .belowRoot t = .found result ∧
@@ -472,7 +475,6 @@ theorem issued_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Program) (in
   rw [mem_dedup, List.mem_filterMap]
   constructor
   · rintro ⟨t, ht, h⟩
-    dsimp only at h
     cases hs : LayoutSearch.search inv .belowRoot t with
     | found result =>
       rw [hs] at h
@@ -485,7 +487,6 @@ theorem issued_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Program) (in
       simp at h
   · rintro ⟨t, result, start, hs, h⟩
     refine ⟨t, mem_starts.mpr start, ?_⟩
-    dsimp only
     rw [hs]
     exact h
 
@@ -709,10 +710,10 @@ theorem elaborate_allFields (sc : NameScope) (d : DeclView) :
     (elaborate sc d).allFields = (writtenFields d).map fun x =>
       ({ name := x.name, ty := elabTy! sc none x.ty, readonly := x.readonly } : Field) := by
   simp [Decl.allFields, elaborate, writtenFields, List.map_append, List.flatMap_map,
-    List.map_flatMap, Function.comp_def]
+    List.map_flatMap]
 
 /-- Every returning cycle has an eligible written field. -/
-theorem cycle_field {pr : Modules.Params} {l3 : L3Params} {p : Program}
+theorem cycle_field {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
     (decls : Declarations (Inventory.ofProgram pr l3 p)) {u : Ty} {cycle : List LayoutStep}
     (ne : cycle ≠ []) (tr : LayoutTrace (Inventory.ofProgram pr l3 p) u cycle u) :
     ∃ m file f, CycleField pr l3 p cycle m file f := by
@@ -749,7 +750,7 @@ theorem cycle_field {pr : Modules.Params} {l3 : L3Params} {p : Program}
 
 /-! ## The staged diagnostic -/
 
-theorem selected_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Program) (unit : Modules.BoundUnit),
+theorem selected_law : ∀ (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (unit : Modules.BoundUnit),
     Modules.boundUnit p = .ok unit → PassesFN6 pr l3 p →
     let inv := Inventory.ofProgram pr l3 p
     Declarations inv → (∀ m ∈ p.unitModules, type6Inventory pr l3 p m = []) →

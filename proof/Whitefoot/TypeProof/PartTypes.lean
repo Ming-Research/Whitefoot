@@ -933,10 +933,8 @@ theorem namedTy_target {dst : Modules.Target} {cls : DeclClass} {args : List TAr
     by_cases hn : n = "Run"
     · subst hn
       first | (simp [namedTy] at h; done) | cases h
-    · first
-      | (simp only [namedTy, hn, Ty.named.injEq] at h; exact h.1.symm)
-      | (simp [namedTy, hn] at h; exact h.1.symm)
-      | (unfold namedTy at h; split at h <;> simp_all)
+    · simp only [namedTy, Ty.named.injEq] at h
+      exact h.1.symm
   | module n => first | (simp [namedTy] at h; done) | cases h
   | variant r d n => first | (simp [namedTy] at h; done) | cases h
 
