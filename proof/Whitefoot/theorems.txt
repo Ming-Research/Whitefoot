@@ -254,9 +254,9 @@ ParameterHeadExpansions L3 open
 ConstApplicationPositions L3 proved constApplicationPositions
 ConstApplicationReceivers L3 open
 ConstApplicationSources L3 open
-# #1318 TypeProof/Sources.lean. writtenConstsEvaluate_of reads the values
-# CONST-2 gives the names of const arguments; #1551 proves it after #1318.
-ConstNameValues L3 open
+# #1318 TypeProof/Sources.lean states it and writtenConstsEvaluate_of reads
+# it; #1551 TypeProof/ConstNames.lean proves it.
+ConstNameValues L3 proved constNameValues
 InventorySources L3 proved inventorySources
 TypedViewSources L3 open
 WrittenEdges L3 proved writtenEdges
@@ -317,7 +317,8 @@ SuccessfulRootsHold L3 open
 # ModuleVerdictSources.
 RootInstanceChecks L3 open
 # #1318 TypeProof/WrittenConsts.lean: writtenConstsEvaluate_of derives it
-# from ConstApplicationSources and ConstNameValues.
+# from ConstApplicationSources and ConstNameValues; ConstApplicationSources
+# is the open one.
 WrittenConstsEvaluate L3 open
 # #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and

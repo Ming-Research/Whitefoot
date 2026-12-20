@@ -595,6 +595,7 @@ import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.Cycles
 import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
+import Whitefoot.TypeProof.ConstNames
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
