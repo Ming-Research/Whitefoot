@@ -284,36 +284,36 @@ theorem temporariesFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body T
       cases held with
       | owned v =>
         cases hp : b.params[i]? with
-        | none => simp
+        | none => simp [hp]
         | some p =>
           obtain ⟨x, t, m⟩ := p
           cases m with
-          | own => simp [holdsFitExcept_congr h (hact n)]
-          | ref => simp
+          | own => simp [hp, holdsFitExcept_congr (q := Place.binding act n) h (hact n)]
+          | ref => simp [hp]
       | ref q =>
         cases hp : b.params[i]? with
-        | none => simp
+        | none => simp [hp]
         | some p =>
           obtain ⟨x, t, m⟩ := p
           cases m with
-          | own => simp
+          | own => simp [hp]
           | ref =>
             have hh := htemp i x t hp
             rw [hn] at hh
             have hq := hh _ hrt
-            simp [selFitsExcept_congr h (selIn_sel? hq)]
+            simp [hp, selFitsExcept_congr h (selIn_sel? hq)]
       | range b' es =>
         cases hp : b.params[i]? with
-        | none => simp
+        | none => simp [hp]
         | some p =>
           obtain ⟨x, t, m⟩ := p
           cases m with
-          | own => simp
+          | own => simp [hp]
           | ref =>
             have hh := htemp i x t hp
             rw [hn] at hh
             have hq := hh _ hrt
-            simp [selFitsExcept_congr h (selIn_sel? hq)]
+            simp [hp, selFitsExcept_congr h (selIn_sel? hq)]
 
 theorem fitsIn_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
     {holes : List Place} {a : AState Ty} (hact : ∀ n, Z (.binding act n))
@@ -341,7 +341,8 @@ theorem ownersLive_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId} {holes 
     · by_cases ha : a' = act
       · subst ha
         simp only [h.get? path (hact n)]
-      · simp [ha]
+      · have hb : (a' != act) = true := by simpa using ha
+        simp only [hb, Bool.true_or]
     all_goals rfl
 
 theorem rowsApartHeld_congr (h : SameOn Z s s') {b : Body Ty} {act : ActId}
