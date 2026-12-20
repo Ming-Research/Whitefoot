@@ -349,12 +349,12 @@ private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
     (query : RPlace Ty → Query Ty) (onlyExchanged : Bool := false) : Bool :=
   let capture := captureOf c st base
   let needsBound := !onlyExchanged || capture.any (·.generation != 0)
-  (lengthSubjects st base).all fun subject =>
+  (lengthSubjects st base).all fun (subject : Loc Ty × RPlace Ty) =>
     if st.hasExchange then
       -- A held page keeps its captured length. A cover anchored at a page
       -- describes an unknown descendant with a length of its own.
-      let heldPage := match subject.1 with
-        | .path p => p.steps.getLast?.any StepR.isPage && subject.2.steps == [.deref]
+      let heldPage : Bool := match subject.1 with
+        | .path p => p.steps.getLast?.any StepR.isPage && subject.2.steps == [StepR.deref]
         | .cover .. => false
       if heldPage then
         !needsBound || c.proves (query subject.2)
