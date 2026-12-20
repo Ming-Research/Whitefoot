@@ -2091,20 +2091,20 @@ private def withMember (decls : List DeclView) (sig : FnSigW) : Program :=
     [.decl (ifaceView "H" [{ name := "run", sig, site := cat 12 18 }] (cat 10 19)),
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))])
 
+private def paramSig (ty : TyW) : FnSigW := { params := [{ name := "x", ty }], results := unitResult }
+private def resultSig (ty : TyW) : FnSigW := { results := [{ name := "r", ty }] }
+private def boxP : TyW := tyN "Box" [tyN "P" [tyN "Y"]]
+
 private def signatureProbes : List (String × Program) :=
   [("formal parameter interface", fnFormal),
-   ("formal result interface", withSig [gIface] [intro] { results := [{ name := "r", ty := gm }] }),
-   ("formal parameter binding", withSig [iIface, bBinding] [] { params := [{ name := "x", ty := tyN "B" }],
-      results := unitResult }),
-   ("formal parameter ordinary", withSig [] [] { params := [{ name := "x", ty := tyP "u8" }], results := unitResult }),
-   ("formal parameter forwarded", withSig [pIface] [pIntro]
-      { params := [{ name := "x", ty := tyN "Box" [tyN "P" [tyN "Y"]] }], results := unitResult }),
-   ("member parameter binding", withMember [iIface, bBinding]
-      { params := [{ name := "x", ty := tyN "B" }], results := unitResult }),
-   ("member parameter ordinary", withMember [] { params := [{ name := "x", ty := tyP "u8" }], results := unitResult }),
+   ("formal result interface", withSig [gIface] [intro] (resultSig gm)),
+   ("formal parameter binding", withSig [iIface, bBinding] [] (paramSig (tyN "B"))),
+   ("formal parameter ordinary", withSig [] [] (paramSig (tyP "u8"))),
+   ("formal parameter forwarded", withSig [pIface] [pIntro] (paramSig boxP)),
+   ("member parameter binding", withMember [iIface, bBinding] (paramSig (tyN "B"))),
+   ("member parameter ordinary", withMember [] (paramSig (tyP "u8"))),
    ("parameter binding", withHeader [iIface, bBinding] (pureSig [] [{ name := "x", ty := tyN "B" }] unitResult)),
-   ("parameter forwarded", withHeader [pIface]
-      (pureSig [pIntro] [{ name := "x", ty := tyN "Box" [tyN "P" [tyN "Y"]] }] unitResult))]
+   ("parameter forwarded", withHeader [pIface] (pureSig [pIntro] [{ name := "x", ty := boxP }] unitResult))]
 
 private def shownReports (p : Program) : List (String × String × String × List String) :=
   ((VerdictInputs.reports fixtureParams l3Fixture p).getD []).map fun (x : Stage × Rejection) =>
