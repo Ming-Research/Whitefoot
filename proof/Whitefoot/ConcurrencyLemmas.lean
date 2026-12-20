@@ -1768,6 +1768,30 @@ def JoinObjectInput (b : MemberSite P) (q u : Machine P) : Prop :=
     e.kind = .access a → u.objectReleaseAt i = false → ¬ OrdinaryRoot a.place.root →
     PlaceAgrees q.store b.start.store a.place
 
+/-- No object of a child's subtree exists at the actual launch, nor at a
+cut of the replay before the child's turn. -/
+def JoinChildrenFresh : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
+    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
+    ∀ z ∈ ids, ∀ o : ObjId, z <+: o.1 →
+      b.start.obj? o = none ∧
+      ∀ done rest q, JoinPrefix c env T m st b ids after done rest q → z ∈ rest → q.obj? o = none
+
+/-- The matching fact for a shared object's state (`AbsentRootsEmpty` has the
+frozen values and the words): where no object record exists, no state root
+does, at every machine an execution passes through and on a member's run alone
+from an actual birth [EXEC-2]. A child that creates a shared object writes
+its state root, so a comparison at that root rests on it. -/
+def AbsentStateRootsEmpty : Prop :=
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
+    (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
+    ∀ o : ObjId,
+      (∀ u, PassesThrough c env m u → u.obj? o = none → u.store.root? (.state o) = none) ∧
+      ∀ y k start, MemberStart c env m y k start →
+        ∀ u, StepsAlone c env.solo y (fun _ => True) start u → u.obj? o = none →
+          u.store.root? (.state o) = none
+
 /-- What the two launches give before any child is replayed: the targets
 at the isolated launch, the starter's frames, the children's fresh origins
 and the counts beneath the starter outside the children's subtrees. -/
@@ -1862,17 +1886,18 @@ def ChildOrdinaryAccess (b : MemberSite P) (z : StrandId) (u : Machine P) (a : A
 
 /-- Where the accesses of child `z`'s isolated return `u` from the actual
 launch lie, over the whole run. -/
-structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
-    (u : Machine P) : Prop where
+structure ChildSources {Q : Type} (V : Views Q) (den : Denotes Q) (b : MemberSite P)
+    (ids : List StrandId) (z : StrandId) (u : Machine P) : Prop where
   /-- The run keeps the members the launch lists. -/
   members : ∀ x ∈ b.start.members, x ∈ u.members
   /-- An ordinary access is to storage the child owns or to a place the
   starter's redirects reach. -/
   own : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
     OwnRoot z a.place.root ∨ ∃ p, a.place = b.starter.reached p
-  /-- The object state it accesses is held by the starter's statement. -/
+  /-- The object state it accesses is held by the starter's statement or
+  belongs to an object the child's subtree created. -/
   held : ∀ a, ChildAccess b u a → ∀ o, a.place.root = .state o →
-    o ∈ b.starter.reach.holding
+    o ∈ b.starter.reach.holding ∨ z <+: o.1
   /-- No object cleanup of the run releases the state the starter holds. -/
   kept : ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
     e.kind = .access a → u.objectReleaseAt i = true → ∀ o, a.place.root = .state o →
@@ -1883,6 +1908,9 @@ structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
   /-- No ordinary access is to storage a sibling owns. -/
   siblings : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
     ∀ z' ∈ ids, z' ≠ z → ¬ OwnRoot z' a.place.root
+  /-- Every program access of the run is within the permission cover of the
+  child's site, which `ObligationsSound` states of it. -/
+  covered : ∀ a, ChildAccess b u a → EnclosingCover V den u z a
 
 /-- #1595 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
 accesses lie over its whole isolated run from the actual launch. -/
@@ -1891,7 +1919,7 @@ def MemberChildSources : Prop :=
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
-      ChildSources b ids z u
+      ChildSources V den b ids z u
 
 /-- #1596 (`ConcurrencyProof/JoinChildLocal.lean`). A binding that a child's
 isolated run accesses outside the child's own storage lies on the starter's
@@ -1910,7 +1938,7 @@ def MemberChildLocal : Prop :=
 replayed, the isolated launch agrees with the actual one at every ordinary
 access of a child's return outside its copies. -/
 def MemberJoinLaunchInputs : Prop :=
-  MemberChildSources → MemberChildLocal →
+  MemberChildSources → MemberChildLocal → AbsentStateRootsEmpty → JoinChildrenFresh →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
@@ -2036,16 +2064,6 @@ def AbsentRootsEmpty : Prop :=
       ∀ y k start, MemberStart c env m y k start →
         ∀ u, StepsAlone c env.solo y (fun _ => True) start u → u.obj? o = none →
           u.store.root? (.frozen o) = none ∧ u.store.root? (.word o) = none
-
-/-- No object of a child's subtree exists at the actual launch, nor at a
-cut of the replay before the child's turn. -/
-def JoinChildrenFresh : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
-    JoinOrderInputs c env J V den T m y k st b ids n start after next t →
-    ∀ z ∈ ids, ∀ o : ObjId, z <+: o.1 →
-      b.start.obj? o = none ∧
-      ∀ done rest q, JoinPrefix c env T m st b ids after done rest q → z ∈ rest → q.obj? o = none
 
 /-- The first half of `MemberJoinObjects`: at every cut, the next child's
 frozen and word inputs, given its ordinary ones. -/

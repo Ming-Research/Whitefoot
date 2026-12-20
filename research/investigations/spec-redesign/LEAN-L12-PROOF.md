@@ -2383,6 +2383,36 @@ The second is a condition of the statement and not of the proof: another
 context may write its own bindings, and only the rule that a start passes
 only values [WAIT-3] keeps them away from the child's reads.
 
+**What #1595 found.** `ChildSources.held` as #1161 first stated it, that
+every state object a child's run accesses is held by the starter's statement,
+does not hold of a child that creates a shared object. `Objects.create`
+appends an access that writes `.state o` to the trace (`create`, `ObjKind.root`
+of a shared object), the access follows the launch and is no cleanup, and `o`
+is new, so the starter does not hold it. The model expects the case:
+`MemberRowPlace` lists the initial write of an object, `ReplayCompared`
+compares `.state o` where `z <+: o.1`, and `OwnRoot` calls such storage the
+member's own. `Fixtures/ConcurrencyCounterexamples.lean` (`memberCreates`) runs
+a site whose first member creates a shared object and returns: the child's
+return has an access at the state of an object the starter does not hold (the
+old statement is false of it), and every such access names an object born
+under the child (`z <+: o.1`, the corrected statement).
+
+The correction is `held : o ∈ b.starter.reach.holding ∨ z <+: o.1`. Two things
+follow in the same change. `JoinReplayInput.places` asks for agreement at every
+access of the return outside the copies, so a later child's creation write at
+`.state o` still has to agree at a cut. The replay's `other` compares only
+storage the starter holds, so the agreement comes from the object's absence:
+`JoinChildrenFresh` (#1599) gives no object `o` at the launch and at every cut
+before the child's turn, and the new open statement `AbsentStateRootsEmpty`,
+beside `AbsentRootsEmpty` and of the same form, gives no state root where there
+is no object. `memberJoinInputs_of` and `MemberJoinLaunchInputs` (#1597) take
+both as premises. `MemberChildLocal` (#1596) reads only `¬ OwnRoot z root` and
+`MemberJoinSiblingsApart` (#1598) is unaffected (`z <+: o.1` and `z' <+: o.1`
+do not both hold for distinct entries of the launch), so neither changes.
+`ChildSources` also takes the views and denotations of the site and gains a
+field `covered`, that every access of the run is within the child's enclosing
+cover (`EnclosingCover`), which #1164 reads.
+
 **Replay in entry order (#1163).** `JoinSegments.lean` proves
 `MemberJoinSegments` by induction over the remaining entries. At each cut
 (`ReplayCut`) the starter runs the remaining children's frames above the

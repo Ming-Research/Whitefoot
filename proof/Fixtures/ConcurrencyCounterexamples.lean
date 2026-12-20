@@ -910,4 +910,87 @@ def terminatedHosts : Env :=
 #guard (explore twoHosts terminatedHosts 80 (Machine.start twoHosts)).map (fun ms =>
     !ms.isEmpty && ms.all fun m => m.trace.toList.any fun e => e.kind matches .hostTermination _) == some true
 
+/-! ## A child that creates a shared object (`ChildSources.held`) -/
+
+/-- Steps of strand `s` from `m`, alone, until it completes or `fuel` steps
+are used. -/
+def runStrand (c : C) (env : Env) (s : StrandId) : Nat → Machine P → Machine P
+  | 0, m => m
+  | n + 1, m =>
+    match m.strand? s with
+    | some st =>
+      if st.completed then m
+      else
+        match stepBy c env m s with
+        | some m' => runStrand c env s n m'
+        | none => m
+    | none => m
+
+/-- The accesses of `m`'s trace after `start`'s that are not an object's
+cleanup: a child's accesses after the launch (`ChildAccess`). -/
+def childAccessesB (start m : Machine P) : List Access :=
+  (List.range m.trace.size).filterMap fun i =>
+    if start.trace.size ≤ i && !m.objectReleaseAt i then
+      match m.trace[i]? with
+      | some e => match e.kind with
+        | .access a => some a
+        | _ => none
+      | none => none
+    else none
+
+/-- `ChildSources.held` as part L12 first wrote it, decided at one access:
+the state an access names is held by the starter's statement. -/
+def oldHeldB (holding : List ObjId) (a : Access) : Bool :=
+  match a.place.root with
+  | .state o => holding.contains o
+  | _ => true
+
+/-- `ChildSources.held` corrected: or the object was born under the child `z`. -/
+def correctedHeldB (z : StrandId) (holding : List ObjId) (a : Access) : Bool :=
+  match a.place.root with
+  | .state o => holding.contains o || z.isPrefixOf o.1
+  | _ => true
+
+/-- Whether an access names the state of an object. -/
+def namesStateB (a : Access) : Bool :=
+  match a.place.root with
+  | .state _ => true
+  | _ => false
+
+/-- The first member creates a shared object and returns. -/
+def memberCreates : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret [(statusOwned 0)]) ],
+  [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+/-- The launch of the site, taken. -/
+def memberLaunch : Option (Machine Pt) := afterSteps memberCreates takeAll [[]]
+
+/-- The first member's isolated return from the launch. -/
+def memberReturn : Option (Machine Pt) :=
+  memberLaunch.map fun m => runStrand memberCreates takeAll.solo [0] 20 m
+
+-- The first member completes alone from the launch, and the starter holds no
+-- object there.
+#guard (memberReturn.bind (·.strand? [0])).map (·.completed) == some true
+#guard (memberLaunch.bind (·.strand? [])).map (·.reach.holding) == some []
+-- It makes, after the launch and not as an object's cleanup, an access at
+-- the state of an object the starter's statement does not hold: `held` as
+-- first written is false of it.
+#guard (do
+    let s ← memberLaunch
+    let m ← memberReturn
+    let st ← s.strand? []
+    some ((childAccessesB s m).any fun a => namesStateB a && !oldHeldB st.reach.holding a)) == some true
+-- Corrected: the object was born under the child, and every access of its
+-- return names such an object or one held.
+#guard (do
+    let s ← memberLaunch
+    let m ← memberReturn
+    let st ← s.strand? []
+    some ((childAccessesB s m).all (correctedHeldB [0] st.reach.holding))) == some true
+
 end Probe.ConcurrencyCounterexamples
