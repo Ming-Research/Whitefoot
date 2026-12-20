@@ -579,7 +579,7 @@ structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Val
     (act : ActId) (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
     (evs : List RowEvent) (ctl : Control P) : Prop where
   eventSelections :
-    (!node.evs.any (fun e => match e with | .pop .. | .call _ _ _ _ true => true | _ => false) ||
+    (!node.evs.any Ev.checksSavedSelections ||
       eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) = true
   refBindsMatch : refBindsMatch c val st store act st0 node.evs evs
     (nodeCaptures c val act before st0 node.evs) = true
@@ -597,7 +597,10 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
     (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :
     StepLeavesFacts c prog val st act before st0 node store evs ctl := by
   simp only [stepLeaves, Bool.and_eq_true] at h
-  constructor <;> grind only
+  repeat
+    match goal with
+    | h : _ ∧ _ ⊢ _ => rcases h with ⟨left, right⟩
+  constructor <;> assumption
 
 /-- A record an atomic statement's begin accounts for writes the statement's
 binding of the step's activation, at a node whose last event begins it. -/

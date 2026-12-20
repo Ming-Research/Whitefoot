@@ -1155,7 +1155,7 @@ theorem RowRun.binds_of_refWrites (d : RowRun C P Ty) {x : String}
     case atomicBegin y p g =>
       have eq : x = y := List.mem_singleton.mp atomic
       subst y
-      have check := (stepLeaves_parts d.stepChecks.2).1
+      have check := (stepLeaves_parts d.stepChecks.2).refBindsMatch
       simp only [refBindsMatch, Bool.and_eq_true] at check
       have recorded := check.1.1.1
       simp only [d.atomic_only he, atomicBindingRecorded] at recorded

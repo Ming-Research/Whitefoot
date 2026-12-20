@@ -6009,13 +6009,13 @@ def onlyNodeFormation (L : Lowered) (missed : List String := []) : Bool :=
     scopesClosed cells L.pr L.prog && resultsLandDead cells L.pr L.prog && rowsOnRefParams L.prog &&
     !premisesHold L
 
--- A selection names a variant of its operand's type and a destructuring's
--- covered index a field of it (`armFieldsTyped`), so `callsTyped` refuses
--- both covers too; `unformedNodes` reads node formation alone.
 #eval expectEq "a covered temporary without a variant field type"
-  (onlyNodeFormation structArm ["callsTyped"], unformedNodes structArm) (true, [(0, 1)])
+  (programFormed cells structArm.pr structArm.prog, unformedNodes structArm, callsTyped cells structArm.prog)
+  (true, [], false)
 #eval expectEq "a covered temporary without a struct field type"
-  (onlyNodeFormation missingStructField ["callsTyped"], unformedNodes missingStructField) (true, [(0, 1)])
+  (programFormed cells missingStructField.pr missingStructField.prog, unformedNodes missingStructField,
+    callsTyped cells missingStructField.prog)
+  (true, [], false)
 -- The layout premise of `callsTyped` [TYPE-2] refuses the field step of
 -- a `u64` binding too.
 #eval expectEq "a displaced temporary without a field type"
