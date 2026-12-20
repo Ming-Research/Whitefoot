@@ -531,7 +531,7 @@ theorem elabTy_miss {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Pat
     elabTy sc pt site (.name q k :: rest) = .error (missRejection (typeNameUse q pt site) miss) := by
   have e : elabArgs sc pt site false 1 (.name q k :: rest) =
       .error (missRejection (typeNameUse q pt site) miss) := by
-    simp only [elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte, h] <;> rfl
+    simp only [elabArgs, elabItems, Bool.false_eq_true, ↓reduceIte, h] <;> rfl
   simp only [elabTy, e]
 
 /-- A qualified path names one declaration in the type-name domain. When
@@ -573,7 +573,7 @@ theorem qualified_group_miss {sc : NameScope} {pt : Point} {s : Site} {q : Modul
 
 /-- TYPE-5 refuses a qualified interface or binding at the head of a type
 root. The module checks leave the path accessible, so its miss is reported. -/
-theorem qualified_head_reported {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f : FileId}
+theorem qualified_head_reported {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {f : FileId}
     {d : DeclView} (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
     (hd : SourceRecord.shape d = true) (hp : SourceRecord.paths f (p.view f) d = true)
     {root : Nat} {pt : Point} {q : Modules.Path} {k : Nat} {rest : TyW} {site : Site}
