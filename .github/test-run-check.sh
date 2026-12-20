@@ -113,7 +113,7 @@ group_timeout() {
     test_table
     status=0
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/record WHITEFOOT_CHECK_TIMEOUT=1 WHITEFOOT_CHECK_KILL_AFTER=0 \
-        perl "$work/run-host.pl" linux "$runner" --row over timeout sh -c \
+        perl "$work/run-host.pl" linux "$runner" timeout sh -c \
         'sleep 30 & echo $! > "$1"; wait' sh "$dir/child" \
         > "$dir/timeout.log" 2>&1 || status=$?
     test "$status" -eq 124
@@ -179,6 +179,8 @@ cat > "$work/budgets" <<'BUDGETS'
 # Different class/host values expose selection of the wrong column.
 cpu fast  Test Fast CPU
 cpu slow  Test Slow CPU
+scale scaled 30 100
+scale scaled-over 30 100
 label fast slow macos windows
 within 600 0 0 0
 over 0 600 0 0
@@ -190,6 +192,8 @@ unknown-max 0 600 0 0
 fallback-before-last 600 0 0 0
 host-within 0 0 600 600
 host-over 600 600 0 0
+scaled 200 600 0 0
+scaled-over 0 600 0 0
 BUDGETS
 printf 'model name\t: Test Fast CPU\n' > "$work/cpuinfo"
 
@@ -1164,7 +1168,7 @@ group_verdict_mode() {
 
 # Every stage that ends appends its label, seconds and budget to the file
 # beside the overrun record: a stage within its budget, one over it, one with a
-# "-" or no row for the host, one held to another row. The overrun record itself
+# "-" or no row for the host, one whose scaled row gives the budget. The overrun record itself
 # holds no line of it, and without a record nothing is written.
 group_stages() {
     test_table
@@ -1173,7 +1177,7 @@ group_stages() {
     WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" over true > "$dir/over.log" 2>&1
     WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" unlisted true > "$dir/unlisted.log" 2>&1
     WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" nowhere true > "$dir/nowhere.log" 2>&1
-    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" --row within other true > "$dir/row.log" 2>&1
+    WHITEFOOT_BUDGET_ESTIMATE=70 WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" scaled true > "$dir/scaled.log" 2>&1
     test "$(wc -l < "$record.stages")" -eq 5
     awk -F '\t' '
         NF != 3 { bad = 1 }
@@ -1181,10 +1185,10 @@ group_stages() {
         $1 == "over" && $3 == "0" { over = 1 }
         $1 == "unlisted" && $3 == "" { unlisted = 1 }
         $1 == "nowhere" && $3 == "" { nowhere = 1 }
-        $1 == "other" && $3 == "600" { row = 1 }
-        END { exit (bad || !(within && over && unlisted && nowhere && row)) }
+        $1 == "scaled" && $3 == "200" { scaled = 1 }
+        END { exit (bad || !(within && over && unlisted && nowhere && scaled)) }
     ' "$record.stages"
-    if grep -q 'within\|other' "$record"; then exit 1; fi
+    if grep -q 'within\|scaled' "$record"; then exit 1; fi
     # The host's own column gives the budget: Windows holds `within` to 0 s.
     WHITEFOOT_TIME_BUDGET_RECORD=$dir/windows-record perl "$work/run-host.pl" MSWin32 "$runner" within true > "$dir/windows.log" 2>&1
     awk -F '\t' '$1 == "within" && $3 == "0" { found = 1 } END { exit !found }' "$dir/windows-record.stages"
@@ -1249,44 +1253,72 @@ group_budget_record_failure() {
     done
 }
 
-# --row ROW holds a stage to the budget row ROW instead of the row of its
-# label: the stage still starts, ends and is recorded under its label, and an
-# overrun or a missing row names the row it was held to. A stage with no --row
-# is held to its own label's row, as the other groups show.
-group_row() {
+# A row the table declares `scale ROW OFFSET REFERENCE` holds the seconds a
+# stage may take when its estimate plus OFFSET is REFERENCE seconds: the budget
+# is the cell times (OFFSET + the stage's estimate) over REFERENCE, rounded up
+# to a whole second, the estimate coming from WHITEFOOT_BUDGET_ESTIMATE in
+# seconds with up to three decimals. A row that is not scaled ignores the
+# variable, and a scaled row without a usable estimate is a table fault.
+group_scale() {
     test_table
-    record=$dir/row-record
-    # The label has no row of its own: the stage is held to the named one.
-    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" --row within other true > "$dir/within.log" 2>&1
-    grep -q '^== START other ' "$dir/within.log"
-    grep -q '^== END other: [0-9.]* s, exit 0 ==$' "$dir/within.log"
-    grep -q '^== BUDGET other: [0-9.]* s of 600 s (linux, held to row within) ==$' "$dir/within.log"
+    record=$dir/scale-record
+    # The cell is 200 s for an estimate of 70 s; the budget follows the estimate.
+    for case in 70:200 0:60 1.5:63 2.001:65 100:260 0.000:60; do
+        estimate=${case%%:*}
+        expected=${case##*:}
+        WHITEFOOT_BUDGET_ESTIMATE=$estimate WHITEFOOT_TIME_BUDGET_RECORD=$record \
+            perl "$work/run-host.pl" linux "$runner" scaled true > "$dir/scaled.log" 2>&1
+        grep -q "^== BUDGET scaled: [0-9.]* s of $expected s (linux) ==\$" "$dir/scaled.log"
+    done
     test ! -s "$record"
-    # The label's own row is not the one read: `within` has 600 s and is held
-    # to `over`, which has 0 s.
-    WHITEFOOT_TIME_BUDGET_RECORD=$record perl "$work/run-host.pl" linux "$runner" --row over within true > "$dir/over.log" 2>&1
-    grep -q '^== OVER BUDGET: enforced: within took [0-9.]* s, over its 0 s linux budget, held to row over ==$' "$dir/over.log"
-    grep -q '^  ENFORCED: within took [0-9.]* s, over its 0 s linux budget, held to row over$' "$record"
+    awk -F '\t' '$1 == "scaled" && $3 == "65" { found = 1 } END { exit !found }' "$record.stages"
+    # A stage over its scaled budget is an overrun that names the scaled seconds.
+    WHITEFOOT_BUDGET_ESTIMATE=500 WHITEFOOT_TIME_BUDGET_RECORD=$dir/over-record \
+        perl "$work/run-host.pl" linux "$runner" scaled-over true > "$dir/over.log" 2>&1
+    grep -q '^== OVER BUDGET: enforced: scaled-over took [0-9.]* s, over its 0 s linux budget ==$' "$dir/over.log"
+    grep -q '^  ENFORCED: scaled-over took [0-9.]* s, over its 0 s linux budget$' "$dir/over-record"
     # The command's own status is kept, and the budget is still compared.
     status=0
-    WHITEFOOT_TIME_BUDGET_RECORD=$dir/status-record perl "$work/run-host.pl" linux "$runner" --row over other sh -c 'exit 17' > "$dir/status.log" 2>&1 || status=$?
+    WHITEFOOT_BUDGET_ESTIMATE=500 WHITEFOOT_TIME_BUDGET_RECORD=$dir/status-record \
+        perl "$work/run-host.pl" linux "$runner" scaled-over sh -c 'exit 17' > "$dir/status.log" 2>&1 || status=$?
     test "$status" -eq 17
-    grep -q '^== END other: [0-9.]* s, exit 17 ==$' "$dir/status.log"
-    grep -q '^  ENFORCED: other took [0-9.]* s, over its 0 s linux budget, held to row over$' "$dir/status-record"
-    # A row the table lacks is a table fault, named with the label that is held to it.
-    WHITEFOOT_TIME_BUDGET_RECORD=$dir/missing-record perl "$work/run-host.pl" linux "$runner" --row unlisted within true > "$dir/missing.log" 2>&1
-    grep -q '^  TABLE: within is held to row unlisted, which has no linux budget in ' "$dir/missing-record"
-    # The host's column of the named row decides, as for a label's own row.
-    WHITEFOOT_TIME_BUDGET_RECORD=$dir/macos-record perl "$work/run-host.pl" darwin "$runner" --row over other true > "$dir/macos.log" 2>&1
-    grep -q '^  REPORT-ONLY: other took [0-9.]* s, over its 0 s macos budget, held to row over$' "$dir/macos-record"
-    # Without a command, or with a row that is no name, the usage is printed
-    # and nothing runs.
-    for arguments in "--row" "--row over" "--row over other" "--row '' other true" "--row 'a b' other true"; do
+    grep -q '^  ENFORCED: scaled-over took ' "$dir/status-record"
+    # The host's column decides, as for any row: macOS reports the overrun.
+    WHITEFOOT_BUDGET_ESTIMATE=500 WHITEFOOT_TIME_BUDGET_RECORD=$dir/macos-record \
+        perl "$work/run-host.pl" darwin "$runner" scaled-over true > "$dir/macos.log" 2>&1
+    grep -q '^  REPORT-ONLY: scaled-over took [0-9.]* s, over its 0 s macos budget$' "$dir/macos-record"
+    # No estimate, or one that is no number of seconds, is a table fault that
+    # names the row; the stage's seconds are still recorded, with no budget.
+    for estimate in '' abc -1 1e3 2.0001 ' 5' '5 '; do
+        rm -f "$dir/fault-record" "$dir/fault-record.stages"
+        WHITEFOOT_BUDGET_ESTIMATE=$estimate WHITEFOOT_TIME_BUDGET_RECORD=$dir/fault-record \
+            perl "$work/run-host.pl" linux "$runner" scaled true > "$dir/fault.log" 2>&1
+        grep -q '^  TABLE: scaled is a scaled row of .* and needs WHITEFOOT_BUDGET_ESTIMATE' "$dir/fault-record"
+        awk -F '\t' '$1 == "scaled" && $3 == "" { found = 1 } END { exit !found }' "$dir/fault-record.stages"
+        status=0
+        verdict_main "$dir/fault-record" > "$dir/fault-verdict.log" 2>&1 || status=$?
+        test "$status" -eq 1
+    done
+    # A row that is not scaled ignores the estimate.
+    WHITEFOOT_BUDGET_ESTIMATE=9 WHITEFOOT_TIME_BUDGET_RECORD=$dir/plain-record \
+        perl "$work/run-host.pl" linux "$runner" within true > "$dir/plain.log" 2>&1
+    grep -q '^== BUDGET within: [0-9.]* s of 600 s (linux) ==$' "$dir/plain.log"
+    # A scale line with a zero or missing number is a table fault on every stage.
+    printf 'cpu fast Test Fast CPU\nscale scaled 0 100\nlabel fast macos windows\nscaled 200 200 200\nwithin 600 600 600\n' > "$dir/bad-table"
+    for label in scaled within; do
+        rm -f "$dir/bad-record"
+        WHITEFOOT_TIME_BUDGET_FILE=$dir/bad-table WHITEFOOT_BUDGET_ESTIMATE=70 WHITEFOOT_TIME_BUDGET_RECORD=$dir/bad-record \
+            perl "$work/run-host.pl" linux "$runner" "$label" true > "$dir/bad.log" 2>&1
+        grep -q 'a scale line is `scale ROW OFFSET REFERENCE`' "$dir/bad-record"
+    done
+    # Without a command the usage is printed and nothing runs; the old --row
+    # option is gone, so it is no usage of its own.
+    for arguments in "" "over" "--budget-verdict"; do
         status=0
         eval "perl \"\$runner\" $arguments > \"\$dir/usage.log\" 2>&1" || status=$?
         test "$status" -ne 0
         test "$status" -ne 1
-        grep -q '^usage: run-check.pl \[--row ROW\] LABEL COMMAND' "$dir/usage.log"
+        grep -q '^usage: run-check.pl LABEL COMMAND \[ARG ...\] | --budget-verdict RECORD' "$dir/usage.log"
     done
 }
 
@@ -1296,7 +1328,7 @@ running=
 for group in timeout grace cancelled signal orphan status exclusion parallelism \
     comparison_interpreter comparison_firn comparison_echo \
     record classes macos hosts report_only record_file cpu cygwin missing_command \
-    windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure row; do
+    windows_form windows_shell windows_verdict windows_join verdict_mode stages stage_record_failure budget_record_failure scale; do
     mkdir "$work/$group"
     (
         dir=$work/$group
