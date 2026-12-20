@@ -67,6 +67,31 @@ private def cycleInventory : Inventory :=
 #guard (decideLayoutCycle cycleInventory (prog "Root")).isSome
 #guard (decideLayoutCycle cycleInventory (prog "D2" [u8])).isNone
 
+-- Raw inventories can repeat an identity. The second B must not add
+-- a dependency back to A when the first B stores itself.
+private def shadowInventory (bs : List Ty) : Inventory :=
+  let row := fun t => ({ tparams := [.none], fields := [fld "f" t] } : Decl)
+  Inventory.of (("A", row (prog "B" [prog "B" [.param 0]])) ::
+    bs.map fun t => ("B", row t))
+
+#guard
+  let selfB := prog "B" [.param 0]
+  let back := prog "A" [u8]
+  let start := prog "A" [.param 0]
+  let child := prog "B" [selfB]
+  [shadowInventory [selfB], shadowInventory [selfB, back]].all fun inv =>
+    layoutFieldSteps inv start == [(child, some "f")] &&
+    layoutFieldSteps inv selfB == [(selfB, some "f")] &&
+    layoutFieldSteps inv child == [(child, some "f")] &&
+    layoutCycles inv child 1 [] child == [[(child, some "f")]] &&
+    (layoutCycles inv start 2 [] start).isEmpty
+
+-- Moving the returning row first changes the selected declaration.
+#guard
+  let selfB := prog "B" [.param 0]
+  let back := prog "A" [u8]
+  layoutFieldSteps (shadowInventory [back, selfB]) (prog "B" [selfB]) == [(back, some "f")]
+
 /-! ## OP-9: the size of segmented storage -/
 
 -- OP-9 computes the size of segmented storage "from the sum of their lengths
