@@ -1011,6 +1011,51 @@ private def closedPair : Bool :=
 
 #guard closedPair
 
+-- Pair<Loop, B> cannot expand, but its second receiver is still u8.
+-- The next field ends inside Pair<lost + gone, ...>. It has no slot,
+-- yet both operands have independent resolution sites.
+private def partialReports (m : ModId) : Bool :=
+  let f := outer.interfaceFile
+  let atF := fun lo hi => Site.mk f lo hi
+  let args := [tyN "Loop", tyN "B"]
+  let bad : ConstW := { left := .name "lost", op := some ("+", "", .name "gone") }
+  let d : DeclView := { owner with
+    site := atF 90 165
+    fields := [{ name := "x", ty := tyN "Pair" args, site := fieldSite },
+               { name := "y", ty := [.name (here "Pair") 2, .const bad], site := atF 140 162 }]
+    argumentSites := [((0, 2), { argument := atF 128 129 }),
+                      ((1, 1), { argument := atF 145 156, left := some (atF 145 149),
+                                 right := some (atF 152 156) })] }
+  let pair : DeclView :=
+    { kind := .struct, name := "Pair", generic := true, site := atF 56 89,
+      header := { generics := [param "a", { param "b" with ty := tyP "u8" }] } }
+  let loop := { publicBinding f "Loop" (tyN "Loop") with site := atF 166 190 }
+  let p := linked false
+  let r := p.view f
+  -- Split B -> B1 in both modules. The long path now takes 16 visits
+  -- in 15 declarations including Loop. The library path takes only 8.
+  let items := r.items.take 1 ++ [.decl loop, .decl (publicBinding f "B" (tyN "Extra")),
+      .decl (publicBinding f "Extra" (tyN "B1"))] ++ (r.items.drop 2).take 5 ++ [.decl pair, .decl d]
+  let h := lastMod.interfaceFile
+  let large : ConstW := { left := .num 256 }
+  let p := { p with records := [(f, { r with items }), (first.interfaceFile, p.view first.interfaceFile),
+                                (h, groupRecord h "X" [.const large] [])] }
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p m f d
+  let reports := Kernel.moduleStaged fixtureParams l3Fixture p m
+  let missing := fun site name => Kernel.condRej "CONST-1" 1 site
+    [name, "const argument", "named const", "const generic"]
+  let range := Kernel.condRej "CONST-1" 4 (atF 128 129) ["256", "256", "u8"]
+  Kernel.declCount p == 15 && !SourceRecord.shape d && (FullArguments.read sc none fieldSite args).isNone &&
+    reports.contains (.semantic, Kernel.condRej "FN-3" 7 loop.site ["Loop"]) &&
+    (reports.filter fun x => x.2.rule == "CONST-1") ==
+      [(.resolution, missing (atF 145 149) "lost"), (.resolution, missing (atF 152 156) "gone"),
+       (.semantic, range)] &&
+    (d.constSlots sc).map (fun a => (a.root, a.position, a.token, a.source.m, a.origin, a.value)) ==
+      [(0, 1, 2, lastMod, (0, 1), large)]
+
+#guard partialReports inner
+#guard partialReports outer
+
 #guard
   let sc := context outer owner
   (owner.constSlots sc).map (fun a =>
