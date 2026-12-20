@@ -208,7 +208,7 @@ endif
 # comparison is involved.
 test-corpus:
 ifeq ($(SHARD),all)
-	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-corpus $(CARGO) test --profile gate --bins --test '*' --locked --offline $(TEST_RUNNER) -- $(TEST_TIMES)
+	$(NO_CORE_DUMPS) env -u WHITEFOOT_CONFORMANCE_SHARD $(CHECK_RUN) compiler/test-corpus $(CARGO) test --profile gate --bins --test '*' --locked --offline $(TEST_RUNNER) -- $(TEST_TIMES)
 else
 	$(NO_CORE_DUMPS) $(CHECK_RUN) compiler/test-corpus-$(firstword $(subst -, ,$(SHARD))) $(SHARD_RUN) corpus "$(SHARD)" "$(CARGO)"
 endif
@@ -226,6 +226,7 @@ SANITIZER_REPORTS := $(WHITEFOOT_SCRATCH_ROOT)/sanitizer-reports
 SANITIZER_FILTER ?=
 SANITIZER_STAGE ?=
 SANITIZER_LOG := log_path=$(SANITIZER_REPORTS)/report:exitcode=86
+SANITIZER_CORPUS_TEST := $(CARGO) test --profile gate --test corpus --locked --offline
 # AddressSanitizer's notice that it leaves a stack larger than its 64 MiB
 # cleanup limit poisoned at a call that does not return. Every runtime thread
 # runs on a 1 GiB stack, so the notice is a limit of the tool, not a report on
@@ -240,7 +241,7 @@ define sanitized_corpus
 	ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0:$(SANITIZER_LOG) \
 	UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:$(SANITIZER_LOG) \
 	TSAN_OPTIONS=halt_on_error=1:$(SANITIZER_LOG) \
-	$(CHECK_RUN) compiler/$(2)$(if $(SANITIZER_STAGE),-$(SANITIZER_STAGE)) $(CARGO) test --profile gate --test corpus --locked --offline -- $(SANITIZER_FILTER) \
+	$(CHECK_RUN) compiler/$(2)$(if $(SANITIZER_STAGE),-$(SANITIZER_STAGE)) $(SANITIZER_CORPUS_TEST) -- $(SANITIZER_FILTER) \
 		|| status=$$?; \
 	for report in "$(SANITIZER_REPORTS)"/*; do \
 		[ -e "$$report" ] || continue; \
@@ -251,7 +252,10 @@ define sanitized_corpus
 	exit $$status
 endef
 
-.PHONY: test-corpus-asan test-corpus-tsan
+.PHONY: test-build-sanitized-corpus test-corpus-asan test-corpus-tsan
+test-build-sanitized-corpus:
+	$(CHECK_RUN) compiler/test-build-sanitized-corpus $(SANITIZER_CORPUS_TEST) --no-run
+
 test-corpus-asan:
 	$(call sanitized_corpus,address,corpus-asan)
 test-corpus-tsan:
@@ -610,6 +614,16 @@ concurrent-map-test-sanitized: $(CONCURRENT_MAP_SOURCES) Makefile
 	$(CC) $(COMPLETION_BASE_CFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=undefined \
 		src/backend/concurrent_map_test.c -o "$(COMPLETION_TMP)/concurrent-map-test-sanitized"
 	ASAN_OPTIONS=detect_leaks=0 "$(COMPLETION_TMP)/concurrent-map-test-sanitized"
+# A reader of a kept spare cell array is a use of poisoned memory, in the
+# pool's small arrays and in the host's mapped ones alike. It must stop with
+# that report: another failure, or none, is not the check passing.
+	@for storage in pool mapped; do \
+		log="$(COMPLETION_TMP)/concurrent-map-spare-$$storage.log"; status=0; \
+		ASAN_OPTIONS=detect_leaks=0 "$(COMPLETION_TMP)/concurrent-map-test-sanitized" read-spare-cell $$storage \
+			> "$$log" 2>&1 || status=$$?; \
+		test "$$status" -ne 0 && grep -q 'AddressSanitizer: use-after-poison' "$$log" || { \
+			cat "$$log"; echo "concurrent-map-test: a read of a kept spare ($$storage) was not reported as use-after-poison (exit $$status)"; exit 1; }; \
+	done
 concurrent-map-test-tsan: $(CONCURRENT_MAP_SOURCES) Makefile
 	@mkdir -p "$(COMPLETION_TMP)"
 	$(CC) $(COMPLETION_BASE_CFLAGS) -fsanitize=thread \

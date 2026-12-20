@@ -177,6 +177,7 @@ one exists.
 | `CopyNamesApart` | program operands, reference targets and parameters avoid the machine's copy names before redirection on executed rows and isolated paths, including varied starts | L2 gives the source names (GRAM-13), L4 reserves machine names (`machineName` in `Realizes.lean`), L1 redirects cell accesses under WAIT-2 | applies to successful rows only |
 | `MemberSite.Contributions` | Compare two legal copy starts, including the actual launch at identity or absence. Each access to a copy must reach the same destination when its suffix is restored on the starter. | L2 dataflow under PAR-4, L3 types and OP-17, L4 operand locations and L1 redirection under WAIT-2 | `Cell.copyAccess` checks the accessed path. `CellsAccumulate` remains the premise for whole executions. |
 | `MemberResources` | stored handles and the type walk or end of life currently pending on a member | L2, L3 and L4 from EXEC-2, EXEC-6, STOR-3 and LIV-1, with L1's object records and L12's exclusion of waiting closes | the count at each prefix comes from `StepsFaithful.counted` |
+| `MemberFacts.soloHandles` (`StoredHandlesLive`, `HandlesCountedIn`) | every machine of a member's run alone from an actual `MemberStart`, through its cleanup and its return | L4 (EXEC-2: no step installs a handle of a dead object, and each live object's count is the handles held), as for the actual execution | an isolated run from a reinstalled copy owes neither; the live count alone misses a handle written after its object died (section 4 of `LEAN-L12-PROOF.md`) |
 
 `MemberFacts` collects these premises with the existing separation,
 permission, value-argument, resource, reachability and trace premises.
@@ -196,27 +197,79 @@ a step (item 823).
 rest, and `theorems.txt` groups the rows by block.
 
 The five place statements are premises of `memberPlacesStable_of` in
-`ConcurrencyProof/MemberPlaces.lean`. `ConcurrencyProof/MemberLineage.lean`
+`ConcurrencyProof/MemberPlaces.lean`. The proof of `MemberPlaceFrame` in
+`ConcurrencyProof/MemberPlaceFrame.lean` shows that a step from a reachable
+state preserves the existence and subtree contents of every place outside
+its write footprint. `ConcurrencyProof/MemberLineage.lean`
 proves `MemberLineage` directly from the actual execution and
-`MemberFacts` (#1119). The proof of `MemberObjectPlaces` in
+`MemberFacts` (#1119). `ConcurrencyProof/MemberPlaceSources.lean` proves
+`MemberPlaceSources` from the member facts, history, position and
+agreement on the current bindings (#1120).
+`ConcurrencyProof/MemberOrdinaryPlaces.lean` proves `MemberOrdinaryPlaces`
+for the ordinary needs of a member and the reduction targets of a waiting
+starter, including cells with no contribution (#1121). The proof of
+`MemberObjectPlaces` in
 `ConcurrencyProof/MemberObjectPlaces.lean` follows the handle reads through
-frozen objects and rules out outside claims on a private word. The other
-three premises and `MemberPlacesStable` remain open.
+frozen objects and rules out outside claims on a private word; the same
+file proves `FrozenRootKept`, that a frozen root keeps its value along any
+path from a machine at which its object exists while the object lives, and
+`FrozenNeverChanges` as its instance (#1130). `memberPlacesStable` applies
+`memberPlacesStable_of` to the five proved premises and fills the
+`MemberPlacesStable` row (#1525).
 
 For a nested overlap, `ConcurrencyProof/MemberJoin.lean` derives
-`MemberJoinTransfers` from five open statements. Each paused start
+`MemberJoinTransfers` from five statements. `ConcurrencyProof/JoinAvailable.lean`
+proves `MemberJoinAvailable` (#1128). The targets keep their shape, contents
+and access rights, and the copies agree with the children's isolated returns.
+A child's first activation may already be gone after a tail transfer, as
+`tailMembers` in `Fixtures/MemberSteps.lean` shows.
+`ConcurrencyProof/JoinReduce.lean` proves `MemberJoinReduce` from the available
+targets and copies, including removal of the remaining child activations
+and resumption of the starter. Each paused start
 retains its own interval of protection. `JoinSegments.chain` connects
 the replayed values at child boundaries to the actual column of copies.
 `memberJoinFirstStep_of` also needs the place and ordinary step statements
-and `MemberFacts` at the committed successor. These implications leave
+and `MemberFacts` at the committed successor. One of the five, the replay
+of one child on its starter's stack, `ConcurrencyProof/JoinReplay.lean`
+derives from five statements of its own (#1166 to #1170) and
+`FrozenRootKept`. These implications leave
 the join itself open in the table.
+`ConcurrencyProof/JoinOrder.lean` derives the ordered replay,
+`MemberJoinOrder`, from six statements in `ConcurrencyLemmas.lean`
+(`memberJoinOrder_of`, #1131): the launch correspondence, the effect of a
+step on a place's observations, the ordinary and the object inputs of
+each child, the completed prefix of segments, and the ordinary protected
+places. `ConcurrencyProof/JoinStart.lean` proves `MemberJoinStart` (#1159),
+including the initial targets and the counts through readiness. The other
+five statements and `MemberJoinOrder` stay open in the table.
+`Fixtures/JoinHandlePositions.lean` proves the premises of the join at
+the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
+storage comparison `MemberPosition` made before #1131 (`old_fails`).
+
+`ConcurrencyProof/JoinLaunch.lean` gives the launch implication
+`memberJoinLaunch_of` from `MemberFactsRestrict` and `MemberPlacesStable`.
+The isolated step supplies the accesses to protect before comparing
+the rows. This covers entries and arguments selected by reads, even
+after earlier writes in the row. Each entry's index identifies both
+its strand and its in-order frame. With no entries the continuation
+is on top immediately. `Fixtures/MemberSteps.lean` uses
+`memberFactsRestrict` and `memberPlacesStable` to derive `MemberJoinLaunch`.
+Its row is open for block Z (#822).
+The solo execution (`Env.solo`) no longer stops at the host's
+termination, whose count includes host effects of absent strands.
+Otherwise a defined isolated host call could be untaken, and
+protection would name none of its places.
 
 `ConcurrencyProof/MemberPrefixes.lean` derives `MemberPrefixesMatch`
 from `MemberPrefixPositions`. `ConcurrencyProof/MemberRestrict.lean`
 proves `MemberFactsRestrict`, the induction's premise that the same
-source facts hold at earlier machines. The premises for member births
-and steps other than the member's own strand step, including host
-production, remain open along with the induction.
+source facts hold at earlier machines. `ConcurrencyProof/MemberBirths.lean`
+proves `MemberBirths`, which supplies fresh identities and initial
+comparisons for new taken members. `ConcurrencyProof/MemberOtherSteps.lean`
+proves `MemberOtherSteps`, which preserves existing comparisons across
+every step other than the member's own strand step, including host
+production. The [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof)
+remains open.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that

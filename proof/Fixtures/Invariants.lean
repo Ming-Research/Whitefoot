@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Carried
 
 /-!
 # Probes of part L11's carried set
@@ -66,12 +66,14 @@ def tElement : T → Option T
 
 /-- An array's slot map: a subscript below its length selects that part. -/
 def tSlot : T → Owned → Int → Option Nat
-  | .arr _, .agg _ _ ps, z =>
-    if decide (0 ≤ z) && decide (z < (ps.length : Int)) then some z.toNat else none
+  | .arr _, w, z => do
+    let ps ← w.arraySlots
+    guard (0 ≤ z ∧ z.toNat < ps.length)
+    return z.toNat
   | _, _, _ => none
 
 def tMeasure : T → String → Owned → Option Int
-  | .arr _, "len", .agg _ _ ps => some (ps.length : Int)
+  | .arr _, "len", w => w.arraySlots.map fun ps => (ps.length : Int)
   | _, _, _ => none
 
 /-- The base setting, whose `Carried` and `carries` the inputs replace. -/
@@ -145,7 +147,8 @@ def tDeclares : T → List TypeInvariant
 
 /-- The subscripts an array holds a part at. -/
 def tPresent : T → Owned → List Int
-  | .arr _, .agg _ _ ps =>
+  | .arr _, w =>
+    let ps := w.arraySlots.getD .nil
     ((List.range ps.length).filter fun k => ((ps.get? k).bind id).isSome).map Int.ofNat
   | _, _ => []
 
@@ -198,7 +201,7 @@ def act0 : ActId := ([], 0)
 
 def u (z : Int) : Owned := .int 64 false z
 
-def arrOf (vs : List Owned) : Owned := .agg false 0 (Parts.ofList (vs.map some))
+def arrOf (vs : List Owned) : Owned := .fullArray vs
 
 def arrV (xs : List Int) : Owned := arrOf (xs.map u)
 

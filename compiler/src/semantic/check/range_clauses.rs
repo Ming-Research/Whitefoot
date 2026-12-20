@@ -266,7 +266,7 @@ impl Checker<'_, '_> {
                 .tree
                 .first_child_with(clause, Production::RangeClause)?
             {
-                let shadow = self.shadow_relation(
+                let shadow = self.shadow_contract(
                     RelationSite {
                         site: Site::Ensures,
                         check_context,
@@ -275,6 +275,7 @@ impl Checker<'_, '_> {
                         binder: None,
                     },
                     range,
+                    Some(selector),
                 );
                 let formed = self.check_range_clause(context, range, bindings);
                 if let Some(clause) = recorded_optional(shadow, formed)? {
@@ -536,6 +537,8 @@ impl Checker<'_, '_> {
                 "write `use NAME(arguments);` with one term per bound variable",
             );
         };
+        self.types
+            .check_range_referent_places(context.check_context, list, bindings)?;
         if self.body.unformed_range_facts.contains(&declaration) {
             return Ok(None);
         }

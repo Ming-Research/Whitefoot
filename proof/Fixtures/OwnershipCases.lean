@@ -60,7 +60,7 @@ def releaseFn (t : T) : Body T :=
 def empty (c : Nat) : Owned := storage 0 c 0 (List.replicate c none)
 
 /-- A full storage of `vs`. -/
-def full (vs : List Owned) : Owned := storage vs.length vs.length 0 (vs.map some)
+def full (vs : List Owned) : Owned := .fullArray vs
 
 /-- An effect row's `reads` entry: reference parameter `x`'s target and the
 steps below it. -/
@@ -1429,10 +1429,11 @@ not under entries of two different reference parameters of the function's
 row, one of them a `writes` entry: only such a pair has every caller compared
 [EFF-5]. -/
 def apartOffRowIn (L : Lowered) : Nat :=
-  (L.facts.filter fun (fn, q) =>
+  let answers := (L.facts.map fun (fn, q) => ((fn, 0), q)) ++ L.nodeFacts
+  (answers.filter fun ((fn, j), q) =>
     match q, L.prog[fn]? with
     | .apart p p', some b =>
-      let under := fun (w : Bool) (r : RPlace T) => underRow cells (L.pr fn 0) b.row w (.path r)
+      let under := fun (w : Bool) (r : RPlace T) => underRow cells (L.pr fn j) b.row w (.path r)
       let differ :=
         match p.root, p'.root with
         | .refParam x, .refParam y => x != y

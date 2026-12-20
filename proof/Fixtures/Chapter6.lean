@@ -966,7 +966,7 @@ def typeArgumentValue : Probe :=
       [boxSlotsNew "cell" "u8" "4" ⟨f, 133, 169⟩ ⟨f, 122, 170⟩
          ⟨f, 163, 168⟩,
        stmt (.call (callW (here "consume") ⟨f, 173, 213⟩
-         [("x", mv "cell" ⟨f, 197, 212⟩ [.field "inner"])] [tyN "Slots" [tyP "u8"]]))
+         [("x", mv "cell" ⟨f, 202, 212⟩ [.field "inner"])] [tyN "Slots" [tyP "u8"]]))
          ⟨f, 173, 214⟩]
       ⟨f, 67, 117⟩ ⟨f, 217, 262⟩]
 
@@ -993,7 +993,7 @@ def moveCellContent : Probe :=
     ⟨f, 0, 44⟩ ⟨f, 45, 91⟩ []
     [boxSlotsNew "b" "u64" "4" ⟨f, 399, 436⟩ ⟨f, 391, 437⟩
        ⟨f, 430, 435⟩,
-     stmt (.letE "n" (.atom (mv "b" ⟨f, 448, 460⟩ [.field "inner"]))) ⟨f, 440, 461⟩]
+     stmt (.letE "n" (.atom (mv "b" ⟨f, 453, 460⟩ [.field "inner"]))) ⟨f, 440, 461⟩]
     ⟨f, 93, 129⟩ ⟨f, 464, 495⟩
 
 -- tests/conformance/cases/type9-pos-constant-and-runtime-capacity-placement.wf
@@ -1242,10 +1242,24 @@ def rejectionOf (pr : Probe) : Option Rejection :=
 #guard (rejectionOf zeroExtentArray).any fun r => r.rule == "TYPE-9" &&
   r.payload == ["type", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [.int 8 false]) .element
     [.cellContent])] && r.repair == some (reprStr Kernel.Repair.given)
--- A written type argument refused where its parameter takes a value parameter.
-#guard (rejectionOf typeArgumentValue).any fun r => r.rule == "TYPE-9" &&
-  r.payload == ["targ", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [.int 8 false]) .valueParam
-    [.cellContent])]
+-- TYPE-9 rejects the caller's move at the consumed place before entry
+-- checks. The callee's own inspection still refuses T at a value parameter.
+#guard
+  let t := Kernel.Ty.prelude "Slots" [Kernel.Ty.u8]
+  let payload := reprStr (Kernel.Payload.placement t .valueParam [.cellContent])
+  let site : Site := ⟨caseFile typeArgumentValue.id, 202, 212⟩
+  let caller : Rejection :=
+    { rule := "TYPE-9", site, payload := ["place", payload], repair := some (reprStr Kernel.Repair.given) }
+  rejectionOf typeArgumentValue == some caller &&
+    typeArgumentValue.program.any fun p =>
+      let key : Inst := ⟨.decl Kernel.bundleModule "consume", [t.toTyRef 0], []⟩
+      match Kernel.chapter6InstanceCheck fixtureParams l3Fixture (p.typed fixtureParams l3Fixture) key with
+      | [r] => r.rule == "TYPE-9" && r.payload == ["targ", payload] && r.repair == some (reprStr Kernel.Repair.given)
+      | _ => false
+#guard (rejectionOf moveCellContent).any fun r =>
+  r.rule == "TYPE-9" && r.site == ⟨caseFile moveCellContent.id, 453, 460⟩ &&
+  r.payload == ["place", reprStr (Kernel.Payload.placement (Kernel.Ty.prelude "Slots" [Kernel.Ty.u64])
+    .binding [.cellContent])]
 -- MSR-1 names the measure.
 #guard (rejectionOf runLengthBorrow).any fun r =>
   r.rule == "MSR-1" && r.payload == ["place", reprStr (Kernel.Payload.measure "len")]
@@ -1283,6 +1297,11 @@ Selected whole rejections: the rule, site and payload. -/
 def type2Whole : Rejection :=
   let f := caseFile "type2-neg-box-constructor-call"
   { rule := "TYPE-2", site := ⟨f, 526, 550⟩, payload := ["condition 1", "Box"] }
+
+-- TYPE-2 condition 2 points at the statement, including the binding.
+def type2DestructuringWhole : Rejection :=
+  let f := caseFile "type2-neg-box-destructuring-let"
+  { rule := "TYPE-2", site := ⟨f, 634, 661⟩, payload := ["condition 2", "Box"] }
 
 -- tests/conformance/cases/type5-neg-constructor-call-boundary-1.wf
 def type5Whole : Rejection :=
@@ -1358,7 +1377,8 @@ def fn6Whole : Rejection :=
   { rule := "FN-6", site := ⟨f, 169, 201⟩, payload := [nested, nested, "fn nested"] }
 
 def wholeRejections : List (Probe × Rejection) :=
-  [(boxConstructorCall, type2Whole), (constructorCallBoundary, type5Whole), (type6Shadow, type6Whole),
+  [(boxConstructorCall, type2Whole), (boxDestructuring, type2DestructuringWhole),
+   (constructorCallBoundary, type5Whole), (type6Shadow, type6Whole),
    (derefNonReference, type7Whole), (pagedRunField, type8Whole), (windowPartWrite, type10Whole),
    (countedBinderWrite, set1Whole), (constEvalOverflow, const1Whole), (trailingTypeArgument, fn2Whole),
    (missingBinding, fn3Whole), (formalInHeader, fn3HeaderFormalWhole), (signatureMismatch, fn4Whole),

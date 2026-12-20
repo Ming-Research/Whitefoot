@@ -188,9 +188,12 @@ private theorem prefixCovers {p : RPlace Ty} {q : Place}
   exact ov_fold_covers_nd (p.steps.drop n) (fun s h => hnd s (List.mem_of_mem_drop h))
     (concretize tc val st act (p.take n)) q hq
 
-private theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {a : Place}
+/-- A resolved write selects below an actual row selection. A prepared
+argument supplies the parameter root statically, while a write to a
+different activation supplies it through the place it reached. -/
+theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty} {a : Place}
     (hu : underRow tc pr row true l = true) (hc : concretizesB tc val st act l a = true)
-    (ho : OutsideActivation act a) :
+    (ho : OutsideActivation act a ∨ ∃ x, l.known.root = .refParam x) :
     ∃ e ∈ row, e.cat = .writes ∧ l.known.root = .refParam e.path.param ∧
       ∃ r ∈ selPlaces tc val st act e.path.place, r.covers a = true := by
   obtain ⟨q, hq, hqa⟩ := knownCovers hc
@@ -201,7 +204,7 @@ private theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l 
     subst s
     simp [RPlace.hasDeref] at hd
     exact hd hs
-  obtain ⟨x, hx⟩ := outsideParam hnd hq hqa ho
+  obtain ⟨x, hx⟩ := ho.elim (outsideParam hnd hq hqa) id
   have hroot : l.root = .refParam x := by cases l <;> exact hx
   rw [hroot] at hrow
   obtain ⟨e, he, hentry⟩ := List.any_eq_true.mp hrow
@@ -238,29 +241,10 @@ private theorem rowStepsTarget (steps : List RowStep) (o : Option Sel) {q : Plac
     obtain ⟨p, hp, rfl⟩ := rowStepTarget s o hr
     exact ⟨p, hp, by simp [Place.below]⟩
 
-/-- A row path's selection reads the store only at its parameter's entry
-binding: each of its steps selects a part of one place. -/
 private theorem rowPathSame {st' : Store} (path : RowPath)
     (h : st.root? (.binding act (entryName path.param)) = st'.root? (.binding act (entryName path.param))) :
     selPlaces tc val st act path.place = selPlaces tc val st' act path.place := by
-  have hs : ∀ (o : Option Sel) (s : RowStep), ovStep tc val st o s.toStepR = ovStep tc val st' o s.toStepR := by
-    intro o s
-    cases o with
-    | none => rfl
-    | some sel => cases sel <;> cases s <;> rfl
-  have hf : ∀ (steps : List RowStep) (o : Option Sel),
-      (steps.map RowStep.toStepR).foldl (ovStep tc val st) o =
-        (steps.map RowStep.toStepR).foldl (ovStep tc val st') o := by
-    intro steps
-    induction steps with
-    | nil => intro o; rfl
-    | cons s ss ih => intro o; simp only [List.map_cons, List.foldl_cons, hs o s, ih]
-  have hr : rootSel st act (.refParam path.param) = rootSel st' act (.refParam path.param) := by
-    simp only [rootSel, h]
-  rw [ov_selPlaces, ov_selPlaces, ov_conc_fold, ov_conc_fold]
-  change ovPlaces ((path.steps.map RowStep.toStepR).foldl (ovStep tc val st) (rootSel st act (.refParam path.param))) =
-    ovPlaces ((path.steps.map RowStep.toStepR).foldl (ovStep tc val st') (rootSel st' act (.refParam path.param)))
-  rw [hr, hf]
+  rw [ov_selPlaces, ov_selPlaces, row_path_selection_eq path h]
 
 /-- Every successful selection comes from a held target. This direction
 also handles the empty row path of a range, which selects its elements. -/
@@ -306,7 +290,7 @@ private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
   obtain ⟨b', hb', _, _, rfl⟩ := nodeAt?_some hat
   rw [hb] at hb'
   obtain rfl := Option.some.inj hb'
-  obtain ⟨e, he, hcat, hroot, q, hq, hqa⟩ := selectedEntry hu hc ho
+  obtain ⟨e, he, hcat, hroot, q, hq, hqa⟩ := selectedEntry hu hc (.inl ho)
   rw [hroot, rowPathSame (st := formationStore m.store now f.act (.refParam e.path.param)) (st' := m.store) e.path
     (Store.root?_setRoot_self _ _ _)] at hq
   exact ⟨e, he, hcat, q, hq, belowEntry e.path hq, hqa⟩

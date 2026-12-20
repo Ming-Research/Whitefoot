@@ -71,6 +71,10 @@ private theorem Progress.trans (h : Progress a m) (g : Progress m n) : Progress 
 private theorem Progress.store (h : Progress a m) (t : Store) : Progress a { m with store := t } :=
   ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
+private theorem Progress.dropActivation (h : Progress a m) (act : ActId) :
+    Progress a (m.dropActivation act) :=
+  ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
+
 private theorem Progress.counts (h : Progress a m) (y : StrandId) (c : Counts) :
     Progress a (m.setCounts y c) :=
   ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
@@ -126,7 +130,7 @@ private theorem Progress.emitOf (h : Progress a m) (s : StrandId) (ks : List EvK
       · exact h.ended e old o r eq
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp new
         exact life k hk o r eq
-  · exact h
+  · exact ⟨h.trace, h.members, h.keeps, h.queued, h.ended⟩
 
 private theorem Progress.emit (h : Progress a m) (s : StrandId) (ks : List EvKind)
     (quiet : ∀ k ∈ ks, Quiet k) : Progress a (m.emit s ks) := by
@@ -424,9 +428,7 @@ private theorem Progress.pending (h : Progress m m) {st : Strand P} {p : Pending
     split at ok
     · cases ok
     · cases ok
-      let b := m.emit st.id (activationEnd m.store act)
-      have g := (h.emit st.id (activationEnd m.store act) (quiet (StepWalk.quietExit _ _))).store
-        (b.store.dropActivation act)
+      have g := (h.emit st.id (activationEnd m act) (quiet (StepWalk.quietExit _ _))).dropActivation act
       exact g.install (g.keeps.queued tail)
 
 /-! ## Launches and joins -/
@@ -554,7 +556,7 @@ variable {C : Type} [Code C P] {c : C} {env : Env}
 /-- `Progress` is closed under every operation a step composes. -/
 private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress (P := P)) where
   pending := by
-    intro a n x st p es h hs ok _ hp _ _ _
+    intro a n x st p es h hs ok _ hp _ _ _ _
     have owed := h.queued x (List.mem_of_find?_eq_some hs)
     rw [hp] at owed
     exact h.pending owed ok
@@ -564,12 +566,12 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   set := fun h _ _ owes _ _ _ _ => h.set owes
   emit := fun h q => h.emit _ _ (quiet q)
   ended := fun h => h.finish _
-  drop := fun h => h.store _
+  drop := fun h => h.dropActivation _
   write := fun h ok => h.write ok
   counts := fun h _ _ _ _ => h.counts _ _
   call := fun h _ _ => ((h.store _).emit _ _ (quiet (StepWalk.quietArgs _ _))).counts _ _
   start := by
-    intro a m y o entry args dest h _ _
+    intro a m y o entry args dest walk h _ _ _
     apply Progress.emit
     · apply Progress.counts
       apply (h.store _).more
@@ -583,12 +585,12 @@ private theorem progressWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env
   create := fun h _ ok _ => (h.create ok).counts _ _
   share := fun h ok => h.share ok
   close := by
-    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _
+    intro a m n y hs h d pend x st hm ok _ _ hp _ _ _ _
     obtain ⟨g, q⟩ := hm.close ok
     exact g.install (by rw [hp]; exact q)
   begin := fun h ok => h.beginAtomic ok
   complete := by
-    intro a m n y os pend x st hm ok _ _ hp _ _ _
+    intro a m n y os pend x st hm ok _ _ hp _ _ _ _
     obtain ⟨g, q⟩ := hm.complete ok
     exact g.install (by rw [hp]; exact q)
   reduce := fun h ok => h.reduceAll ok
@@ -757,7 +759,9 @@ theorem memberFactsRestrict : MemberFactsRestrict := by
       facts.lawful n x f fs t evs entries cells pt cl (through path.2 hp)
     names := fun n y step => facts.names n y (taken path.2 step)
     sites := ?_
-    resources := fun n hp => facts.resources n (through path.2 hp) }
+    resources := fun n hp => facts.resources n (through path.2 hp)
+    soloHandles := fun y k start ⟨before, s, reached, step, rest, born⟩ =>
+      facts.soloHandles y k start ⟨before, s, reached, step, appendPath rest path.2, born⟩ }
   · rintro y k start ⟨before, s, reached, step, rest, born⟩
     exact facts.obligations y k start ⟨before, s, reached, step, appendPath rest path.2, born⟩
   · rintro b ⟨reached, lookup, mode, pending, frames, row, choice, step, rest⟩

@@ -19,7 +19,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
-unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE
+unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
@@ -66,6 +66,61 @@ fail() {
     exit 1
 }
 
+# Dispatches check the first concurrent case's source bytes and reject a
+# batch without a call before either scoped workflow starts its checks.
+python3 -B - "$work" <<'PY'
+from pathlib import Path
+import runpy
+import sys
+
+junit = runpy.run_path('.github/junit.py')
+for workflow in ('proof', 'map-sanitizers'):
+    text = Path(f'.github/workflows/{workflow}.yml').read_text()
+    header = text.split('\n  scope:\n', 1)[1].split('\n    steps:', 1)[0]
+    if "    if: ${{ inputs.call || inputs.batch_manifest != '' }}" not in header.splitlines():
+        raise SystemExit(f'{workflow}: scope must run when the dispatch has a manifest and no call')
+    [steps] = junit['results_job_steps'](text, 'Choose whether to check')
+    [step] = [step for step in steps if step[0].strip() == '- name: Choose whether to check']
+    (Path(sys.argv[1]) / f'{workflow}-scope.sh').write_text(junit['step_run'](step))
+PY
+fixture=tests/programs/bound_context_block_end.wf
+mkdir "$work/proof-scope"
+(
+    cd "$work/proof-scope"
+    git -c init.defaultBranch=main init -q
+    git_as_test() {
+        git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"
+    }
+    git_as_test commit -q --allow-empty -m base
+    git update-ref refs/remotes/origin/main HEAD
+    mkdir -p "$(dirname "$fixture")"
+    printf 'fixture\n' > "$fixture"
+    git add -- "$fixture"
+    git_as_test commit -q -m 'change the first concurrent case'
+    WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/proof-scope.out" bash -e "$work/proof-scope.sh"
+
+    base=$(git rev-parse refs/remotes/origin/main)
+    head=$(git rev-parse HEAD)
+    tail=$(git_as_test commit-tree 'HEAD^{tree}' -p "$base" -p "$head" -m 'land the work')
+    git checkout -q --detach "$tail"
+    mkdir .github
+    cp "$(dirname "$script")/lot_manifest.py" .github/
+    manifest=$(jq -cn --arg base "$base" --arg head "$head" --arg tail "$tail" \
+        '{version:1, base:$base, works:[{work:1, item:1, head:$head, commit:$tail}], tail:$tail}')
+    digest=$(printf '%s' "$manifest" | shasum -a 256)
+    batch=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}")
+    jq -cn --arg commit "$tail" '{inputs:{commit:$commit,call:""}}' > "$work/dispatch"
+    for workflow in proof map-sanitizers; do
+        if WHITEFOOT_LOT_MANIFEST=$batch GITHUB_EVENT_PATH="$work/dispatch" \
+            GITHUB_OUTPUT="$work/batch.out" GITHUB_RUN_ID=42 bash -e "$work/$workflow-scope.sh" > "$work/batch.log" 2>&1 ||
+            ! grep -q 'batch dispatch requires a call' "$work/batch.log"; then
+            cat "$work/batch.log" >&2
+            fail "$workflow did not reject a batch dispatch for the missing call"
+        fi
+    done
+)
+grep -qx 'run=true' "$work/proof-scope.out" || fail "the proof dispatch skipped a change to $fixture"
+
 # The cases up to the memory section check the stage order, the labels, the
 # budget rows, the rebuild classification and the failed-stages line, none of which depends
 # on the memory limit. They run with a sudo that asks for a password, so no stage
@@ -90,6 +145,27 @@ proof-conformance 0
 proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
 ! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed the failed-stages line"
+
+# WHITEFOOT_CHECK_TIMEOUT is every stage's limit; WHITEFOOT_PROOF_BUILD_TIMEOUT,
+# where set, is the build stage's alone, and with it unset every stage keeps the
+# limit it inherits (proof.yml sets neither, so its stages keep run-check.pl's
+# default).
+limits() {
+    # limits FILE: the limit each stage's start line printed, in stage order.
+    sed -n 's/^== START \(proof-[a-z-]*\) (limit \([0-9]*\)s).*/\1=\2/p' "$1" | tr '\n' ' '
+}
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 \
+    || fail "a check with a build limit exited non-zero"
+[ "$(limits "$work/limit.txt")" = "proof-coverage=900 proof-build=1260 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
+    || fail "the build limit did not reach the build stage alone: $(limits "$work/limit.txt")"
+WHITEFOOT_CHECK_TIMEOUT=900 FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 \
+    || fail "a check with no build limit exited non-zero"
+[ "$(limits "$work/limit.txt")" = "proof-coverage=900 proof-build=900 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
+    || fail "a build with no limit of its own did not keep the inherited limit: $(limits "$work/limit.txt")"
+FAKE_LAKE_FAILS= bash "$script" "$work/logs-limit" > "$work/limit.txt" 2>&1 || fail "a check with no limit exited non-zero"
+[ "$(limits "$work/limit.txt")" = "proof-coverage=1800 proof-build=1800 proof-theorems=1800 proof-conformance=1800 proof-runs=1800 proof-syntax=1800 " ] \
+    || fail "a check with no limit set did not keep run-check.pl's default: $(limits "$work/limit.txt")"
 
 # The workflows set WHITEFOOT_PROOF_CACHE=restored after restoring the kept
 # Lake build directory: the build stage then runs under its own label (here the
@@ -133,6 +209,14 @@ grep -q '^proof-build 0$' "$work/logs-stray/stages" || fail "a stray proof/.lake
 for f in lib/lean/Gone.olean ir/Gone.c; do
     [ -e "proof/.lake/build/$f" ] || fail "a directory the variable does not name as restored lost $f"
 done
+# The build's limit follows the build stage under its restored-cache label too.
+WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_CHECK_TIMEOUT=900 WHITEFOOT_PROOF_BUILD_TIMEOUT=1260 FAKE_LAKE_FAILS= \
+    bash "$script" "$work/logs-limit-cached" > "$work/limit-cached.txt" 2>&1 || fail "a restored check with a build limit exited non-zero"
+# The label is the restored build's own, whichever class the directory's record gives.
+cached_label=$(sed -n 2p "$work/logs-limit-cached/stages" | cut -d' ' -f1)
+case $cached_label in proof-build-cached*) ;; *) fail "the restored build ran as $cached_label, not under a restored label" ;; esac
+[ "$(limits "$work/limit-cached.txt")" = "proof-coverage=900 $cached_label=1260 proof-theorems=900 proof-conformance=900 proof-runs=900 proof-syntax=900 " ] \
+    || fail "the build limit did not follow the restored build's label: $(limits "$work/limit-cached.txt")"
 rm -rf proof/.lake
 
 # How much a restored build rebuilds sets its label and its budget row. A model
@@ -208,6 +292,17 @@ expect_build() {
     grep -q "^== START $label " "$work/$name.txt" || fail "run-check.pl did not start the build as $label in $name"
 }
 
+expect_recorded_build() {
+    local name=$1 label=$2 budget=$3
+    awk -F '\t' -v label="$label" -v budget="$budget" '
+        /^proof-build(\t|-)/ {
+            count++
+            matched = (NF == 3 && $1 == label && $3 != "" && $3 == budget)
+        }
+        END { exit !(count == 1 && matched) }
+    ' "$work/$name-record.stages" || fail "$name did not record $label with a $budget s budget"
+}
+
 # Nothing restored: the build is held to its own row, whatever proof/.lake
 # holds, and a passing one leaves the record of every module file (and not the
 # lakefile) in it, with the hash of its bytes.
@@ -217,6 +312,7 @@ run_model fresh
 grep -q '^proof-check: nothing restored; the build runs as proof-build$' "$work/fresh.txt" || fail "a build with nothing restored did not say so"
 grep -q '^proof-build 0$' "$work/logs-fresh/stages" || fail "a build with nothing restored was not labelled proof-build"
 grep -q '^== BUDGET proof-build: [0-9.]* s of 600 s ([a-z]*) ==$' "$work/fresh.txt" || fail "a build with nothing restored was not held to its own row"
+expect_recorded_build fresh proof-build 600
 record=$tree/proof/.lake/whitefoot-sources
 [ "$(wc -l < "$record" | tr -d ' ')" -eq 9 ] || fail "the record does not hold one line for each of the nine module files: $(cat "$record")"
 [ "$(cut -d' ' -f2 "$record" | tr '\n' ' ')" = "A.lean B.lean E.lean F.lean G.lean H.lean I.lean Sub/C.lean Sub/D.lean " ] \
@@ -238,6 +334,7 @@ run_model leaf
 expect_build leaf proof-build-cached "1 of 9 modules to rebuild (1 changed since the kept directory was built)"
 grep -q 'held to proof-build-cached$' "$work/leaf.txt" || fail "a narrow build was not reported held to its own row"
 grep -q '^  [A-Z-]*: proof-build-cached took [0-9.]* s, over its 0 s [a-z]* budget$' "$work/leaf-record" || fail "a narrow build was not held to the row of proof-build-cached: $(cat "$work/leaf-record")"
+expect_recorded_build leaf proof-build-cached 0
 [ "$(wc -l < "$work/logs-leaf/stages" | tr -d ' ')" -eq 6 ] || fail "a narrow build changed the stages"
 
 # The count follows imports through every step: a change of A rebuilds A, B,
@@ -250,6 +347,7 @@ run_model wide
 expect_build wide proof-build-cached-wide "5 of 9 modules to rebuild (1 changed since the kept directory was built)"
 grep -q 'held to proof-build$' "$work/wide.txt" || fail "a wide build was not reported held to proof-build"
 grep -q '^== BUDGET proof-build-cached-wide: [0-9.]* s of 600 s ([a-z]*, held to row proof-build) ==$' "$work/wide.txt" || fail "a wide build was not held to the row of proof-build"
+expect_recorded_build wide proof-build-cached-wide 600
 test ! -s "$work/wide-record" || fail "a wide build within the row of proof-build left an entry in the budget record: $(cat "$work/wide-record")"
 
 # A third exactly is narrow and one module over it is wide: a change of F

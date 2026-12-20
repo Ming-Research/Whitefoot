@@ -104,6 +104,25 @@ pub fn check_module_entry_under(
     )
 }
 
+/// Observe the entry's composition once for the wait-restoration trial.
+/// The driver records the ordinary entry verdict independently, including
+/// its separate module checks.
+#[cfg(test)]
+pub(super) fn record_wait_restoration_entry(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    entry: ModuleEntry<'_>,
+    limits: CompilerLimits,
+    rule_set: RuleSet,
+) -> Result<(), CompilationFailure> {
+    let selection = entry_selection(graph, entry)?;
+    let inputs = &with_library_records(graph, inputs);
+    let (_, selected) = composition_inputs(graph, inputs, selection.module);
+    with_checked_program_using(&selected, Some(graph.modules()), limits, FrontEnd::under(rule_set), |checked, resolved| {
+        admit_entry(&checked, resolved, &selection)
+    })
+}
+
 /// [`super::compile`] under `rule_set`, with no cache: the module a source
 /// bundle's `main` lowers to, sequentially.
 #[cfg(test)]
@@ -124,7 +143,6 @@ pub(crate) fn compile_under(
             public: false,
             written: None,
             fragments: false,
-            report_comparison: false,
         },
         FrontEnd::under(rule_set),
     )

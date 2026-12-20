@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.Calls
+import Whitefoot.TypeProof.ArgumentColumns
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.Generated
@@ -322,11 +323,11 @@ theorem heapWalkDecides_of (proj : HeapProjection) (parts : PartTypesFinite)
     intro fuel b ans
     obtain ⟨stableUse, result⟩ := uses_answer ans
     refine ⟨stableUse, ?_⟩
-    intro rows success
+    intro rows inputs success
     have reg := (verdicts pr l3 sel p u passed).2.2.1
-    have types := (view r entry i reach).2.2.2.2.2.2.2
+    have types := (view r entry i reach).2.2.2.2.2.2.2.1
     have correct (t : Ty) (ht : TypeRoot pr l3 p i t) :=
-      let concrete := (roots enc faithful pr l3 sel p u passed view r entry success i reach t ht).2.1
+      let concrete := (roots enc faithful pr l3 sel p u passed inputs view r entry success i reach t ht).2.1
       (walksParts proj parts rows reg (t := t) ⟨concrete.1, concrete.2.1⟩ fuel).1
     rcases result with ⟨hit, call | ⟨ref, mem, found⟩⟩ | ⟨miss, noCall, clear⟩
     · exact ⟨fun _ => .inl call, fun _ => hit⟩
@@ -343,65 +344,6 @@ theorem heapWalkDecides_of (proj : HeapProjection) (parts : PartTypesFinite)
 namespace PartsWalk
 
 /-! ## Roots before instance success -/
-
-theorem counts (xs : List Argument) :
-    (typeParts xs).length = (xs.map Argument.kind).count .ty ∧
-    (constants xs).length = (xs.map Argument.kind).count .const := by
-  unfold constants
-  induction xs with
-  | nil => exact ⟨rfl, rfl⟩
-  | cons x xs ih =>
-    cases x <;> simp only [typeParts, typePart, Option.toList, List.singleton_append,
-      List.nil_append, List.map_cons, Argument.kind, List.count_cons, List.filterMap_cons,
-      List.length_cons, ih.1, ih.2] <;> exact ⟨rfl, rfl⟩
-
-private theorem const_scoped {c : CArg} (h : c.closed = true) : ConstScoped 0 c := by
-  induction c with
-  | lit | named => trivial
-  | param => cases h
-  | op _ _ _ left right =>
-    rw [CArg.closed, Bool.and_eq_true] at h
-    exact ⟨left h.1, right h.2⟩
-
-private theorem constants_scoped {xs : List Argument} (h : closedArgs xs = true) :
-    ∀ c ∈ constants xs, ConstScoped 0 c := by
-  induction xs with
-  | nil => intro c hc; cases hc
-  | cons a xs ih =>
-    rw [closedArgs, Bool.and_eq_true] at h
-    intro c hc
-    unfold constants at hc
-    rw [List.filterMap_cons] at hc
-    cases a with
-    | constant d =>
-      rcases List.mem_cons.mp hc with rfl | mem
-      · exact const_scoped h.1
-      · exact ih h.2 _ mem
-    | _ => exact ih h.2 _ hc
-
-mutual
-private theorem part_scoped (a : Argument) (h : a.closed = true) :
-    ∀ t ∈ (typePart a).toList, Scoped 0 0 t := by
-  cases a with
-  | typeParam | fnParam => cases h
-  | constant | function => intro t ht; cases ht
-  | int | float | unit => simp [typePart, Scoped, Ty.paramsIn, Ty.withArgs]
-  | nominal d xs =>
-    intro t ht
-    change t ∈ [Ty.named d (typeParts xs) (constants xs)] at ht
-    obtain rfl := List.mem_singleton.mp ht
-    exact scoped_named.mpr ⟨types_scoped xs h, constants_scoped (xs := xs) h⟩
-
-private theorem types_scoped (xs : List Argument) (h : closedArgs xs = true) :
-    ∀ t ∈ typeParts xs, Scoped 0 0 t := by
-  cases xs with
-  | nil => intro t ht; cases ht
-  | cons a xs =>
-    rw [closedArgs, Bool.and_eq_true] at h
-    intro t ht
-    rw [typeParts, List.mem_append] at ht
-    exact ht.elim (part_scoped a h.1 t) (types_scoped xs h.2 t)
-end
 
 private theorem walk_last {α : Type} {step : α → α → Prop} {x y : α} (path : Walk step x y) :
     y = x ∨ ∃ z, Walk step x z ∧ step z y := by
@@ -441,6 +383,7 @@ private theorem reached_scope (passed : ModulesPass pr l3 sel p u)
   exact mem
 
 private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr l3 sel p u)
+    (inputs : ExternalResults pr l3 p) (interfaces : RowsInDomain pr l3)
     (finite : FiniteInstances pr l3 p) (view : ViewOf enc pr l3 p)
     (entry : Entry pr l3 p r) (reach : Reachable pr l3 p r i)
     {t : Ty} (ht : TypeRoot pr l3 p i t) :
@@ -448,11 +391,11 @@ private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr
   obtain ⟨sc, w, defined, value, rfl⟩ := ht
   have source : ScopeTypes sc (Inventory.ofProgram pr l3 p) := by
     obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := reached_scope passed finite entry reach defined
-    exact scopes pr l3 sel p u passed m hm f d hd
+    exact scopes pr l3 sel p u passed inputs interfaces m hm f d hd
   obtain ⟨applied, inScope⟩ := source.1 w value
   obtain ⟨closed, headers, _, _, _, args, _, _⟩ := view r entry i reach
   have kinds := (headers sc (.inl defined)).1
-  obtain ⟨nt, nc⟩ := counts i.args
+  obtain ⟨nt, nc⟩ := argument_counts i.args
   rw [kinds, PartTypes.header_types] at nt
   rw [kinds, PartTypes.header_consts] at nc
   have domain : Scoped (typeParts i.args).length (constants i.args).length w := by
@@ -466,10 +409,10 @@ end PartsWalk
 walks therefore finish without assuming that its layouts are valid. -/
 theorem rootWalksDecide_of (proj : HeapProjection) (parts : PartTypesFinite)
     (verdicts : ModuleVerdictSources) (scopes : ScopeTypeSources) : RootWalksDecide := by
-  intro pr l3 sel p u passed rows finite enc _ view r entry i reach ref mem
-  have types := (view r entry i reach).2.2.2.2.2.2.2
+  intro pr l3 sel p u passed inputs rows domain finite enc _ view r entry i reach ref mem
+  have types := (view r entry i reach).2.2.2.2.2.2.2.1
   obtain ⟨t, ht, rfl⟩ := (types ref).mp mem
-  have ok := root_domain scopes passed finite view entry reach ht
+  have ok := root_domain scopes passed inputs domain finite view entry reach ht
   have reg := (verdicts pr l3 sel p u passed).2.2.1
   obtain ⟨xs, _, _, complete⟩ := (walksParts proj parts rows reg ok 0).2.1
   obtain ⟨b, ans⟩ := Option.isSome_iff_exists.mp complete

@@ -84,8 +84,8 @@ value whose release does work [STOR-3, LIV-1]. -/
 def whyReturnReleaseWork : String :=
   "a return while a binding of the activation holds a value whose release does work"
 
-/-- Why a return is not defined when no destination receives a result whose
-release does work [STOR-3, LIV-1]. -/
+/-- Why a return is not defined when a result whose release does work has
+neither a destination nor a derived release [STOR-3, LIV-1, WAIT-3]. -/
 def whyResultReleaseWork : String := "a return of a value whose release does work to no destination"
 
 /-- Why a return is not defined before its activation has joined the
@@ -134,12 +134,37 @@ argument, the places its parameter selects [REF-1]. -/
 def bindEvents (act : ActId) (args : List (String × Held)) : List EvKind :=
   args.filterMap fun (n, v) => v.targets.map fun ts => EvKind.refBind (.binding act n) ts v.base
 
-/-- The event of an activation's bindings leaving scope at its return or its
-join [REF-2]; none when no binding holds a value. -/
-def activationEnd (store : Store) (act : ActId) : List EvKind :=
-  match store.activationRoots act with
+/-- Record the remaining bindings leaving an activation at return or join
+[REF-2]. A binding without release work can still occupy storage after its
+lexical scope ends. -/
+def activationEnd (m : Machine P) (act : ActId) : List EvKind :=
+  match (m.store.activationRoots act).filter (fun r => !m.endedBindings.contains r) with
   | [] => []
   | roots => [.scopeEnd roots]
+
+theorem activationEnd_scope {m : Machine P} {act : ActId} {k : EvKind}
+    (h : k ∈ activationEnd m act) : ∃ roots, k = .scopeEnd roots := by
+  simp only [activationEnd] at h
+  split at h
+  · simp at h
+  · exact ⟨_, List.mem_singleton.mp h⟩
+
+/-- Remove finished activations and the scope ends kept for their bindings. -/
+def Machine.dropActivations (m : Machine P) (acts : List ActId) : Machine P :=
+  { m with
+    store := acts.foldl Store.dropActivation m.store
+    endedBindings := acts.foldl (fun ended act => ended.filter fun
+      | .binding a _ => a != act
+      | _ => true) m.endedBindings }
+
+def Machine.dropActivation (m : Machine P) (act : ActId) : Machine P :=
+  m.dropActivations [act]
+
+theorem Machine.dropActivation_store (m : Machine P) (act : ActId) :
+    (m.dropActivation act).store = m.store.dropActivation act := rfl
+
+theorem Machine.dropActivation_strands (m : Machine P) (act : ActId) :
+    (m.dropActivation act).strands = m.strands := rfl
 
 /-- The values of an activation's bindings that the program holds: every
 binding but the copies `copies`, those of the cells an overlapped member
@@ -151,6 +176,15 @@ def Store.held (s : Store) (act : ActId) (copies : List Place) : List Held :=
     match r with
     | .binding a _ => if a == act && !copies.any (·.root == r) then some h else none
     | _ => none
+
+/-- A single result is its own value. A result list is stored together in
+ordinal order when the execution needs one place for it [FN-1]. -/
+def packResults : List Owned → Owned
+  | [v] => v
+  | vs => .agg false 0 (Parts.ofList (vs.map some))
+
+/-- The returning activation keeps its unreceived results here until their release. -/
+def discardedResultPlace (act : ActId) : Place := Place.binding act "%spawn-result"
 
 /-- The strand with its running frame at another point. -/
 def Strand.goto (st : Strand P) (next : P) : Strand P :=
@@ -263,7 +297,7 @@ def reduceCells (m : Machine P) (s : StrandId) (r : StrandReach) (acts : List Ac
     | .ok m => reduceCells m s r acts (i + 1) cs
     | .error e => .error e
 
--- spec WAIT-3 56f899d4e4d1ff11
+-- spec WAIT-3 9dd439ed7b3159fa
 /-- At a join, write the result of each joined context that a binding
 statement started to that binding, which holds it from the join on; the
 joining strand's step reaches `r`. A join at a block's end is a step the
@@ -331,7 +365,7 @@ leaves the activation, so the contexts it started must have been joined
 [WAIT-3].
 
 A return that leaves behind a value whose release does work, in a binding of
-its activation or as a result no destination receives, is not defined; a
+its activation or as a result without a destination or a release, is not defined; a
 member's copy of a cell it accumulates is the machine's record of its
 contributions for the join [WAIT-2], not a value it leaves behind
 (`Store.held`). This
@@ -341,9 +375,10 @@ ends only when a close or a release consumes it [EXEC-2, EXEC-3], so a return
 that dropped it would leave an object whose end of life never comes, and
 chapter 2 states no step that ends it. The choice holds of every return but
 the one that ends the execution, the return of the root context's last
-activation [EXEC-8]; the last return of a started context or an overlapped
-member leaves its activation for the join, which reads the members' copies,
-and its result reaches only the binding of a binding statement [WAIT-3]. -/
+activation [EXEC-8]. An overlap member leaves its copies for the join. A
+context a whole statement started owes the result's release before it
+completes, and a context a binding statement started delivers its result to
+that binding at the join [WAIT-3]. -/
 def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (ctl : Control P) (accs : List Access) (eff : List Effect) :
     StrandStep P :=
@@ -373,12 +408,30 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     else if (m.store.held f.act (st.redirect.map (·.2))).any Held.releaseWork then
       .stop (.stuck whyReturnReleaseWork)
     else if !received && results.any Owned.releaseWork then
-      .stop (.stuck whyResultReleaseWork)
+      match callers with
+      | _ :: _ => .stop (.stuck whyResultReleaseWork)
+      | [] =>
+        if st.member then .stop (.stuck whyResultReleaseWork)
+        else if f.act.1 = s then
+          match st.resultTo, st.resultRelease with
+          | none, some walk =>
+            let p := discardedResultPlace f.act
+            match lifecycleWrite m s st.writes p (.owned (packResults results)) with
+            | .ok m =>
+              .next (m.setStrand {
+                st with
+                frames := []
+                resultRelease := none
+                pending := [.release p walk, .drop f.act]
+              }) eff
+            | .error e => .stop (.stuck e)
+          | _, _ => .stop (.stuck whyResultReleaseWork)
+        else .stop (.stuck whyResultReleaseWork)
     else
       match callers with
       | g :: rest =>
-        let m : Machine P := m.emit s (activationEnd m.store f.act)
-        let m : Machine P := { m with store := m.store.dropActivation f.act }
+        let m : Machine P := m.emit s (activationEnd m f.act)
+        let m := m.dropActivation f.act
         match writePairs m s st.writes (if received then (dests.map st.reached).zip (results.map Held.owned) else []) with
         | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
         | .error e => .stop (.stuck e)
@@ -399,12 +452,13 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         { st with frames := { point := entry, act, dests := f.dests, origin := o } :: callers,
                   pending := st.pending ++ rel.map (fun (p, w) => Pending.release p w) ++
                     [Pending.drop f.act] }) eff
-  | .start entry args dest next =>
+  | .start entry args dest next resultRelease =>
     let c := m.counts o
     let child := o ++ [c.started]
     let act : ActId := (child, 0)
     let started : Strand P :=
-      { id := child, frames := [{ point := entry, act, origin := child }], resultTo := dest }
+      { id := child, frames := [{ point := entry, act, origin := child }], resultTo := dest,
+        resultRelease }
     let m' : Machine P :=
       { m with store := bindArgs m.store act args, strands := m.strands ++ [started] }
     .next (((m'.setCounts o { c with started := c.started + 1 }).emit s
@@ -539,8 +593,9 @@ def pendingStep (m : Machine P) (st : Strand P) : Pending → StrandStep P
     if (m.store.activation act).any Held.releaseWork then
       .stop (.stuck whyTailRelease)
     else
-      let m : Machine P := m.emit st.id (activationEnd m.store act)
-      .next (({ m with store := m.store.dropActivation act } : Machine P).setStrand st) []
+      let m : Machine P := m.emit st.id (activationEnd m act)
+      let st := { st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) }
+      .next ((m.dropActivation act).setStrand st) []
 
 /-- Whether the execution has met exhaustion: the trusted base says that the
 next step of some strand that has not completed meets it. -/
@@ -636,8 +691,8 @@ def stepStrand [Code C P] (c : C) (env : Env) (m : Machine P) (s : StrandId) : S
               | .ok m' =>
                 match joinResults m' s st.reach ids with
                 | .ok m' =>
-                  let m' := m'.emit s (acts.flatMap (activationEnd m'.store))
-                  let m'' : Machine P := { m' with store := acts.foldl Store.dropActivation m'.store }
+                  let m' := m'.emit s (acts.flatMap (activationEnd m'))
+                  let m'' := m'.dropActivations acts
                   .next (m''.setStrand (Strand.goto { st with mode := .run } next)) []
                 | .error e => .stop (.stuck e)
               | .error e => .stop (.stuck e)
@@ -880,6 +935,16 @@ inductive Reaches [Code C P] (c : C) (env : Env) : Machine P → Machine P → P
   | refl (m : Machine P) : Reaches c env m m
   | step (m m' m'' : Machine P) (src : StepSource) :
       stepAt c env m src = some m' → Reaches c env m' m'' → Reaches c env m m''
+
+/-- `m` reaches `n` by steps after each of which strand `s` has more than `d`
+frames: the steps of a call its strand made with `d` frames, up to the
+return of that call, a self-tail transfer keeping the depth. -/
+inductive ReachesAbove [Code C P] (c : C) (env : Env) (s : StrandId) (d : Nat) :
+    Machine P → Machine P → Prop where
+  | refl (m : Machine P) : ReachesAbove c env s d m m
+  | step (m m' n : Machine P) (src : StepSource) :
+      stepAt c env m src = some m' → (∀ st, m'.strand? s = some st → d < st.frames.length) →
+      ReachesAbove c env s d m' n → ReachesAbove c env s d m n
 
 /-- A machine at which neither a strand nor the host takes a further step. -/
 def Final [Code C P] (c : C) (env : Env) (m : Machine P) : Prop :=

@@ -194,7 +194,7 @@ def Control.waits {P : Type} : Control P → Bool
   | .endExecution _ _ _ => true
   | .atomicBegin _ _ _ => true
   | .close _ _ _ => true
-  | .start _ _ _ _ => true
+  | .start _ _ _ _ _ => true
   | .join _ => true
   | .joinOne _ _ => true
   | _ => false
@@ -368,7 +368,7 @@ def Control.places {P : Type} : Control P → List Place
   | .call _ _ dests _ => dests
   | .ret _ => []
   | .tail _ _ rel => rel.map (·.1)
-  | .start _ _ dest _ => dest.toList
+  | .start _ _ dest _ _ => dest.toList
   | .join _ => []
   | .joinOne dest _ => [dest]
   | .overlap _ cells _ => cells.map (·.cell)
@@ -389,7 +389,7 @@ def Control.passes {P : Type} : Control P → List Held
   | .call _ args _ _ => args.map (·.2)
   | .ret results => results.map Held.owned
   | .tail _ args _ => args.map (·.2)
-  | .start _ args _ _ => args.map (·.2)
+  | .start _ args _ _ _ => args.map (·.2)
   | .overlap members _ _ => members.flatMap fun x => x.2.map (·.2)
   | _ => []
 
@@ -609,8 +609,8 @@ def HandlesCountedIn {P : Type} (m : Machine P) : Prop :=
 `siteCode_startArgsAreValues` proves this for every `SiteCode`. -/
 def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
   ∀ (pt : P) (act : ActId) (r : StrandReach) (s s' : Store) (accs : List RowEvent) (entry : P)
-    (args : List (String × Held)) (dest : Option Place) (next : P),
-    execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next) →
+    (args : List (String × Held)) (dest : Option Place) (next : P) (walk : Option (Owned → List ObjId)),
+    execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next walk) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v
 
 /-- What the execution under `env` reaching `m` gives chapter 12's
@@ -653,9 +653,12 @@ inductive StepsAlone {C P : Type} [Code C P] (c : C) (env : Env) (s : StrandId)
       inside m → stepBy c env m s = some m' → StepsAlone c env s inside m' m'' →
       StepsAlone c env s inside m m''
 
-/-- A member runs without waiting for effects of absent strands. The
-outcomes and values still come from the same origins [EXEC-7]. -/
-def Env.solo (env : Env) : Env := env.inOrder.unordered
+/-- A member runs without waiting for effects of absent strands. The host's
+termination does not stop it either: the count of host effects at which the
+host terminates [HOST-2] also counts the effects of strands that do not run
+here. The outcomes and values still come from the same origins [EXEC-7]. -/
+def Env.solo (env : Env) : Env :=
+  ({ env.inOrder with inputs := { env.inputs with termination := none } } : Env).unordered
 
 /-- The actual launch of this member, including the prefix before the site.
 The later member need not be reachable from the entry in sequential order. -/
@@ -680,7 +683,7 @@ def Control.outsideCopies {P : Type} (ctl : Control P) : Bool :=
   let namesOk := fun (args : List (String × Held)) => args.all fun a => !a.1.startsWith copyPrefix
   (ctl.places ++ ctl.passes.flatMap Held.places).all Place.outsideCopies &&
     match ctl with
-    | .call _ args _ _ | .start _ args _ _ | .tail _ args _ => namesOk args
+    | .call _ args _ _ | .start _ args _ _ _ | .tail _ args _ => namesOk args
     | .overlap entries _ _ => entries.all fun e => namesOk e.2
     | .atomicBegin _ h _ => h.words.all Place.outsideCopies
     | _ => true
@@ -957,11 +960,17 @@ def MemberSite.Contributions (b : MemberSite P) (c : C) (env : Env)
             let p := copyPlace (y, 0) i
             cl.family.Leaves (T cl.cell) (s.get? p) (t.get? p) (u.store.get? p) (v.store.get? p))
 
+/-- Every handle the store holds names a live object [EXEC-2]: no step
+installs a handle of an object whose life has ended. Counting live
+objects alone misses such a handle. -/
+def StoredHandlesLive (m : Machine P) : Prop :=
+  ∀ h ∈ m.store.roots, ∀ o ∈ h.2.handleList, ∃ ob, m.obj? o = some ob ∧ ob.live = true
+
 /-- Ownership of the handles a release will end and its type walk [EXEC-2,
 EXEC-6, STOR-3]. The last handle queues a separate object step. Its
 pending state may differ between an actual and an isolated execution. -/
 def MemberResources (m : Machine P) (st : Strand P) : Prop :=
-  (∀ h ∈ m.store.roots, ∀ o ∈ h.2.handleList, ∃ ob, m.obj? o = some ob ∧ ob.live = true) ∧
+  StoredHandlesLive m ∧
   match st.pending with
   | .release p walk :: _ =>
     (∀ v, m.store.get? p = some (.owned v) → (walk v).Perm v.handles) ∧
@@ -988,6 +997,12 @@ structure MemberFacts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : De
   sites : ∀ b : MemberSite P, b.Occurs c env m → b.Targets V den T ∧ b.Contributions c env T
   resources : ∀ n, PassesThrough c env m n → ∀ st ∈ n.strands, st.member = true →
     MemberResources n st
+  /-- Run alone from its actual launch, a member keeps every stored handle
+  live and every live object's count at the handles held, at each machine
+  through its cleanup and its return [EXEC-2]. An isolated run from a
+  reinstalled copy owes neither. -/
+  soloHandles : ∀ y k start, MemberStart c env m y k start →
+    ∀ n, StepsAlone c env.solo y (fun _ => True) start n → StoredHandlesLive n ∧ HandlesCountedIn n
 
 end
 

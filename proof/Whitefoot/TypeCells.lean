@@ -38,13 +38,23 @@ structure Subscript where
   reads : Bool
   slot : Nat → Nat → Nat → Nat
 
+/-- The Drop cell [TYPE-12] with the declaration test retained. A declaration
+that removes drop takes precedence even if an owned part also lacks drop. -/
+inductive DropStatus where
+  | allowed
+  | declaredNodrop
+  | unavailable
+  deriving DecidableEq, Repr
+
 /-- The cells of a type's row that chapter 7 reads, over a description of
 types `Ty`. `fields` are a struct's field types in declaration order and
 `variants` an enum's payload field types for each variant; `elem` is a
-storage shape's element type or a map's owned entry type; `window` says whether the row gives both `len`
-and `cap` [WIN-1]; `handle` says whether a value of the type names an object,
-whose state is a root of its own [OWN-15]; `primitive` says whether a place of
-the type has no place under it [TYPE-1]; `releaseAction` says whether the
+storage shape's element type or a map's owned entry type. `canHoldElements`
+says whether a value can hold a part of the type given by `elem`. `window`
+says whether the row gives both `len` and `cap` [WIN-1]; `handle` says whether
+a value of the type names an object whose state is a root of its own [OWN-15];
+`primitive` says whether a place of the type has no place under it [TYPE-1];
+`releaseAction` says whether the
 type's own release action does work, apart from its owned parts: ending a
 handle or freeing an allocation [STOR-3]. `word` is the type of a descriptor
 word. `segmentExtent` gives, from a run of segments' value, the logical offsets
@@ -57,7 +67,7 @@ type that names no shared object [SHARE-1]: the type of the place an atomic
 statement's binding names [SHARE-2]. -/
 structure TypeCells (Ty : Type) where
   copy : Ty → Bool
-  drop : Ty → Bool
+  dropStatus : Ty → DropStatus
   fields : Ty → List Ty
   variants : Ty → List (List Ty)
   elem : Ty → Option Ty
@@ -72,22 +82,18 @@ structure TypeCells (Ty : Type) where
   releaseAction : Ty → Bool
   word : Ty
   state : Ty → Option Ty := fun _ => none
+  canHoldElements : Ty → Bool := fun _ => true
 
--- spec WIN-1 a625e3ddc04d3723
-/-- The model's layout of a storage value: `len` is a runtime number stored
-as the value's part 0, beside `cap` and `head`, and the slots are its part 3
-[WIN-1]. Only the operations of the operation table change these words
-[OP-10, OP-13], which part L5 models. -/
-def Layout.len : Nat := 0
+def TypeCells.drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.dropStatus t == .allowed
 
-/-- The stored capacity: a window's `cap`, or `len` for a type with no window. -/
-def Layout.cap : Nat := 1
+def TypeCells.declaredNodrop {Ty : Type} (tc : TypeCells Ty) (t : Ty) : Bool :=
+  tc.dropStatus t == .declaredNodrop
 
-/-- The stored `head`, zero for a type whose row gives no `head` [WIN-1]. -/
-def Layout.head : Nat := 2
-
-/-- The part that holds the slots, one part per slot. -/
-def Layout.slots : Nat := 3
+theorem TypeCells.declaredNodrop_excludes_drop {Ty : Type} (tc : TypeCells Ty) (t : Ty) :
+    tc.declaredNodrop t = true → tc.drop t = false := by
+  unfold TypeCells.declaredNodrop TypeCells.drop
+  cases tc.dropStatus t <;> decide
 
 /-- The element total of a run of segments: its `cap` word, part 1, which
 counts the elements of its run apart from the segment count its `len` holds

@@ -76,7 +76,14 @@ impl State<'_> {
         let class = class?;
         self.classes.insert(value, class);
         if let Some(ty) = self.value_type(value) {
-            self.values.note_type(class, ty)?;
+            // A range parameter's content carries its element type in the
+            // IR. The content itself names the entire run, even at a join.
+            let named = if self.graph.content_roots.get(&value).is_some_and(|root| self.runs.contains(root)) {
+                Named::Run(ty)
+            } else {
+                Named::Value(ty)
+            };
+            self.values.note_named(class, named)?;
         }
         Ok(class)
     }
@@ -145,6 +152,8 @@ impl State<'_> {
         instruction: &IrAnalysisInstruction,
     ) -> Result<ValueId, StateFailure> {
         match instruction {
+            IrAnalysisInstruction::ContextStart { .. }
+            | IrAnalysisInstruction::ContextAwait { .. } => Ok(self.values.intern(Node::Opaque(value))),
             IrAnalysisInstruction::EntryContent { .. }
             | IrAnalysisInstruction::Write { .. }
             | IrAnalysisInstruction::Rebind { .. }
@@ -205,7 +214,7 @@ impl State<'_> {
                 value: whole, step, ..
             } => {
                 let whole = self.class(*whole)?;
-                let start = self.values.ty(whole).map(Named::Value);
+                let start = self.values.named(whole);
                 match self.convert(start, &[Raw::Ir(*step)], Subscripts::Classes, None)? {
                     Some(path) => self.sub(whole, path),
                     None => Ok(self.values.intern(Node::Opaque(value))),
@@ -220,9 +229,7 @@ impl State<'_> {
             ))),
             // The expansion's placeholders, which the lowering rewrites put
             // in after the analysis phase this state is formed over.
-            IrAnalysisInstruction::ContextStart { .. }
-            | IrAnalysisInstruction::ContextAwait { .. }
-            | IrAnalysisInstruction::ContextJoin { .. }
+            IrAnalysisInstruction::ContextJoin { .. }
             | IrAnalysisInstruction::Atomic(_)
             | IrAnalysisInstruction::ByteProbe { .. }
             | IrAnalysisInstruction::LoopSplit { .. }
@@ -293,8 +300,15 @@ impl State<'_> {
         })
     }
 
-    /// The value a content holds at a path.
+    /// The value a content holds at a path: at a measure its type's cell
+    /// fixes, that constant [MSR-1, TYPE-12].
     pub(crate) fn leaf(&mut self, content: IrValueId, path: Path) -> Result<ValueId, StateFailure> {
+        if let Some((Step::Measure(measure), prefix)) = path.split_last()
+            && let Some(Named::Value(ty)) = self.place_named(content, prefix)?
+            && let Some(fixed) = fixed_measure(ty, *measure)
+        {
+            return Ok(self.values.intern(Node::Constant(i128::from(fixed))));
+        }
         let mut passed = Vec::new();
         let mut current = content;
         let value = loop {
@@ -328,23 +342,22 @@ impl State<'_> {
             self.looking.remove(&key);
             self.leaves.insert(key, value);
         }
-        if let Some(ty) = self.place_type(content, &path)? {
-            self.values.note_type(value, ty)?;
+        if let Some(named) = self.place_named(content, &path)? {
+            self.values.note_named(value, named)?;
         }
         Ok(value)
     }
 
-    /// The checked type of the place `path` names below a content of a
-    /// storage root: what the root names, walked down the path. A run, and a
-    /// path below a reference variable's content, have none.
-    fn place_type(&self, content: IrValueId, path: &[Step]) -> Result<Option<CheckedType>, StateFailure> {
+    /// The value or run `path` names below a storage root. A reference
+    /// variable's content names neither.
+    fn place_named(&self, content: IrValueId, path: &[Step]) -> Result<Option<Named>, StateFailure> {
         let root = self
             .graph
             .content_roots
             .get(&content)
             .ok_or_else(|| StateFailure(format!("value {} is no content", content.0)))?;
         match self.root_named(*root)? {
-            Some(named) => Ok(self.types.walk(named, path, |key| self.values.ty(key))?.ty()),
+            Some(named) => Ok(Some(self.types.walk(named, path, |key| self.values.ty(key))?)),
             None => Ok(None),
         }
     }
@@ -436,7 +449,7 @@ impl State<'_> {
                     IrAnalysisInstruction::Write { place, value, .. } => {
                         self.written(content, root, previous, (point, *place), *value, path)
                     }
-                    IrAnalysisInstruction::Call { call, .. } => {
+                    IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. } => {
                         self.called(content, root, previous, point, call, path)
                     }
                     IrAnalysisInstruction::Rebind { value, .. } => {
@@ -1220,14 +1233,14 @@ impl State<'_> {
 
     /// The value at `path` below `value`.
     pub(crate) fn sub(&mut self, value: ValueId, path: Path) -> Result<ValueId, StateFailure> {
-        let ty = match (self.values.ty(value), path.last()) {
-            (Some(ty), _) => self.types.walk(Named::Value(ty), &path, |key| self.values.ty(key))?.ty(),
-            (None, Some(Step::Measure(_))) => Some(CheckedType::Integer(IntegerType::U64)),
+        let named = match (self.values.named(value), path.last()) {
+            (Some(start), _) => Some(self.types.walk(start, &path, |key| self.values.ty(key))?),
+            (None, Some(Step::Measure(_))) => Some(Named::Value(CheckedType::Integer(IntegerType::U64))),
             (None, _) => None,
         };
         let below = self.sub_of(value, path)?;
-        if let Some(ty) = ty {
-            self.values.note_type(below, ty)?;
+        if let Some(named) = named {
+            self.values.note_named(below, named)?;
         }
         Ok(below)
     }
@@ -1294,6 +1307,8 @@ impl State<'_> {
             | Node::Offset { .. }
             | Node::Constant(_)
             | Node::Unspecified => Ok(self.values.intern(Node::Sub { value, path })),
+            #[cfg(test)]
+            Node::WaitParameter(_) => Ok(self.values.intern(Node::Sub { value, path })),
         }
     }
 
@@ -1351,5 +1366,27 @@ impl State<'_> {
     pub(crate) fn content_at(&self, root: IrRootId, point: Point) -> Option<IrValueId> {
         self.graph
             .content_at(self.form, root, point.block.index(), point.index)
+    }
+}
+
+/// The constant a measure of a value of `ty` is, where the type's Measures
+/// cell fixes it [MSR-1, TYPE-12]: an exact constant, a fixed array's
+/// length or a fixed window's capacity.
+pub(crate) fn fixed_measure(ty: CheckedType, measure: CheckedMeasure) -> Option<u64> {
+    let measured = ty.measured()?;
+    match (measure.cell(measured), ty, measure) {
+        (crate::semantic::model::MeasureCell::ExactConstant(constant), _, _) => Some(constant),
+        (crate::semantic::model::MeasureCell::ExactTypeConstant, CheckedType::Array { length, .. }, CheckedMeasure::Length) => {
+            length.value()
+        }
+        (
+            crate::semantic::model::MeasureCell::ExactTypeConstant,
+            CheckedType::Window {
+                capacity: Some(capacity),
+                ..
+            },
+            CheckedMeasure::Capacity,
+        ) => capacity.value(),
+        _ => None,
     }
 }

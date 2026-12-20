@@ -44,6 +44,39 @@ theorem formation_ok {a : StepR Ty} (h : formationStep tc val st sel a = some x)
   · contradiction
 
 omit [DecidableEq Ty] in
+theorem page_formation_nonempty {a : StepR Ty} (hp : a.isPage = true)
+    (h : formationStep tc val st sel a = some x) : x.places.isEmpty = false := by
+  cases a <;> try contradiction
+  case page t k =>
+    unfold formationStep at h
+    split at h
+    · rename_i ok
+      have bound := (Bool.and_eq_true_iff.mp ok).1
+      cases sel with
+      | elems => contradiction
+      | one q =>
+        cases hd : descriptor st q with
+        | none => simp [selStep, hd] at h
+        | some d =>
+          obtain ⟨n, head, cap⟩ := d
+          have len := (ov_desc_words hd).1
+          simp only [Sel.stepBound, Sel.pageBound, len, Option.any_some, Bool.and_eq_true,
+            decide_eq_true_eq] at bound
+          have fit := (Nat.le_div_iff_mul_le bound.1).mp (Nat.succ_le_of_lt bound.2)
+          have start : val k * tc.pageSize t < n := by
+            unfold pageCount at fit
+            rw [Nat.succ_eq_add_one, Nat.add_mul, Nat.one_mul] at fit
+            omega
+          have upper : val k * tc.pageSize t < (val k + 1) * tc.pageSize t := by
+            rw [Nat.add_mul, Nat.one_mul]
+            omega
+          simp only [selStep, hd, Option.map_some, Option.some.injEq] at h
+          subst x
+          have diff : 0 < min ((val k + 1) * tc.pageSize t) n - val k * tc.pageSize t := by omega
+          simp [Sel.places, slotPlaces, offsets, ← List.length_eq_zero_iff, Nat.ne_of_gt diff]
+    · contradiction
+
+omit [DecidableEq Ty] in
 theorem ov_formation_none (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty)) :
     ss.foldl (fun o a => o.bind fun z => formationStep tc val st z a) (none : Option Sel) = none := by
   induction ss with
@@ -116,7 +149,7 @@ private theorem depth_one {q : Place} {a : StepR Ty} (ha : a ≠ .deref)
     | none => simp [selStep, hd] at he
     | some d =>
       obtain ⟨n, hh, c⟩ := d
-      simp [selStep, hd, slotPlaces] at he
+      simp [selStep, hd, slotPlaces, Layout.slotPath] at he
       subst x
       simp [Sel.base?, Sel.pathDepth, StepR.selectsElems, StepR.isSlot, Place.below]
 

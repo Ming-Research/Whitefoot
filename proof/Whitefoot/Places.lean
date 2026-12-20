@@ -1,4 +1,5 @@
 import Whitefoot.TypeCells
+import Whitefoot.PropertyTable
 
 /-!
 # Resolved places and the one overlap relation (OWN-7, WIN-1, WIN-2)
@@ -125,10 +126,10 @@ inductive Loc (Ty : Type) where
 
 /-- A question the overlap judgment asks of the state at the point it judges:
 two captured values are distinct, one is below another or at most another, a
-captured value is below or at most a base's `len`, the enum at a place holds a
+captured value is below or at most a base's `len` or below its page count, the enum at a place holds a
 variant, or two places with different roots that no root separates select
 disjoint storage, and neither covers the base of a range the other selects
-(`Query.holds`). The state and the one derivation answer the first five
+(`Query.holds`). The state and the one derivation answer the questions about values
 (parts L8 and L9); here the answer is a parameter, `pr`. At a node of a
 function the last, `apart`, is answered by that function's effect row and
 contract, part L6's `rowApart`: each place a reference parameter's referent
@@ -146,6 +147,7 @@ inductive Query (Ty : Type) where
   | le (a b : Sym)
   | ltLen (i : Sym) (base : RPlace Ty)
   | leLen (i : Sym) (base : RPlace Ty)
+  | ltPageCount (t : Ty) (i : Sym) (base : RPlace Ty)
   | variant (p : RPlace Ty) (v : Nat)
   | apart (p q : RPlace Ty)
   deriving DecidableEq, Repr
@@ -574,7 +576,7 @@ def wordAt (st : Store) (p : Place) (i : Nat) : Option Nat :=
 
 /-- The slot places of logical offsets of the storage at `q`. -/
 def slotPlaces (sub : Subscript) (q : Place) (head cap : Nat) (offs : List Nat) : List Place :=
-  offs.map fun j => q.below [Layout.slots, sub.slot head cap j]
+  offs.map fun j => q.below (Layout.slotPath (sub.slot head cap j))
 
 /-- The offsets from `lo` up to `hi`, `hi` excluded. -/
 def offsets (lo hi : Nat) : List Nat := (List.range (hi - lo)).map (· + lo)
@@ -597,6 +599,77 @@ applies to. -/
 def Sel.base? : Sel → Option Place
   | .one _ => none
   | .elems b _ => some b
+
+/-- Whether a step selects a page from a paged window. -/
+def StepR.isPage : StepR Ty → Bool
+  | .page .. => true
+  | _ => false
+
+/-- An existing page capture starts at the same slot as a fresh selection
+and may hold fewer slots after an end placement [REF-4, OP-10]. Other
+steps require the same selection, including the base of an empty range. -/
+def Sel.matchesCapture (walk : Sel) (steps : List (StepR Ty)) (ts : List Place)
+    (base : Option Place) : Bool :=
+  match walk with
+  | .one q => ts == [q] && base.isNone
+  | .elems b es =>
+    (if steps.getLast?.any StepR.isPage then !ts.isEmpty && ts.isPrefixOf es else ts == es) &&
+      base == some b
+
+/-- The captured selection keeps a single place or an ordered prefix
+with the same base. -/
+def Sel.IsPrefix : Sel → Sel → Prop
+  | .one p, .one q => p = q
+  | .elems p xs, .elems q ys => p = q ∧ xs <+: ys
+  | _, _ => False
+
+theorem Sel.IsPrefix.refl (x : Sel) : x.IsPrefix x := by
+  cases x <;> simp [IsPrefix]
+
+theorem Sel.IsPrefix.places_subset {x y : Sel} (h : x.IsPrefix y) : x.places ⊆ y.places := by
+  cases x <;> cases y <;> simp only [IsPrefix, places] at h ⊢
+  case one.one =>
+    subst_vars
+    exact fun _ hp => hp
+  case elems.elems =>
+    obtain ⟨rest, hr⟩ := h.2
+    rw [← hr]
+    intro p hp
+    exact List.mem_append.mpr (.inl hp)
+
+theorem Sel.IsPrefix.base_eq {x y : Sel} (h : x.IsPrefix y) : x.base? = y.base? := by
+  cases x <;> cases y <;> simp_all [IsPrefix, base?]
+
+omit [DecidableEq Ty] in
+theorem Sel.matchesCapture_prefix {x walk : Sel} {steps : List (StepR Ty)}
+    (h : walk.matchesCapture steps x.places x.base? = true) : x.IsPrefix walk := by
+  cases x with
+  | one p =>
+    cases walk <;> simp_all [matchesCapture, places, base?, IsPrefix]
+  | elems p xs =>
+    cases walk with
+    | one q => simp [matchesCapture, places, base?] at h
+    | elems q ys =>
+      simp only [matchesCapture, places, base?, Bool.and_eq_true, beq_iff_eq, Option.some.injEq] at h
+      refine ⟨h.2, ?_⟩
+      by_cases last : steps.getLast?.any StepR.isPage = true
+      · have hp : (!xs.isEmpty && xs.isPrefixOf ys) = true := by simpa only [last, ite_true] using h.1
+        exact List.isPrefixOf_iff_prefix.mp (Bool.and_eq_true_iff.mp hp).2
+      · have eq : xs = ys := by simpa [last] using h.1
+        exact eq ▸ List.prefix_refl xs
+
+omit [DecidableEq Ty] in
+theorem Sel.matchesCapture_self (x : Sel) (steps : List (StepR Ty))
+    (nonempty : steps.getLast?.any StepR.isPage = true → x.places.isEmpty = false) :
+    x.matchesCapture steps x.places x.base? = true := by
+  cases x with
+  | one => simp [matchesCapture, places, base?]
+  | elems q es =>
+    by_cases last : steps.getLast?.any StepR.isPage = true
+    · have h := nonempty last
+      change es.isEmpty = false at h
+      simp [matchesCapture, places, base?, last, h, List.isPrefixOf_iff_prefix]
+    · simp [matchesCapture, places, base?, last]
 
 /-- The binding of an activation that holds the reference its reference
 parameter `x` was passed on entry. The parameter's own binding is a reference
@@ -687,6 +760,61 @@ def selStep (tc : TypeCells Ty) (val : Valuation) (st : Store) : Sel → StepR T
     (descriptor st q).map fun (n, h, c) => .elems q (slotPlaces (tc.subscript t) q h c (partOffsets w n c))
   | _, _ => none
 
+private theorem drop_prefix (n : Nat) {xs ys : List Place} (h : xs <+: ys) :
+    xs.drop n <+: ys.drop n := by
+  obtain ⟨extra, rfl⟩ := h
+  induction n generalizing xs with
+  | zero => exact ⟨extra, rfl⟩
+  | succ n ih =>
+    cases xs with
+    | nil => exact ⟨extra.drop (n + 1), rfl⟩
+    | cons x xs => exact ih (xs := xs)
+
+private theorem take_prefix (n : Nat) {xs ys : List Place} (h : xs <+: ys) :
+    xs.take n <+: ys.take n := by
+  obtain ⟨extra, rfl⟩ := h
+  induction n generalizing xs with
+  | zero => exact ⟨[], rfl⟩
+  | succ n ih =>
+    cases xs with
+    | nil => exact ⟨extra.take (n + 1), rfl⟩
+    | cons x xs =>
+      obtain ⟨tail, ht⟩ := ih (xs := xs)
+      exact ⟨tail, congrArg (List.cons x) ht⟩
+
+omit [DecidableEq Ty] in
+/-- A successful unchecked step from a captured prefix stays in the
+full walk. An unchecked slice can truncate at the captured end. -/
+theorem selStep_prefix {tc : TypeCells Ty} {val : Valuation} {st : Store} {a : StepR Ty}
+    {x walk y : Sel} (hp : x.IsPrefix walk) (hs : selStep tc val st x a = some y) :
+    ∃ z, selStep tc val st walk a = some z ∧ y.IsPrefix z := by
+  cases x with
+  | one p =>
+    cases walk with
+    | elems => contradiction
+    | one q => cases hp; exact ⟨y, hs, Sel.IsPrefix.refl y⟩
+  | elems p xs =>
+    cases walk with
+    | one => contradiction
+    | elems q ys =>
+      obtain ⟨rfl, pref⟩ := hp
+      cases a <;> try contradiction
+      case deref =>
+        cases hs
+        exact ⟨.elems p ys, rfl, rfl, pref⟩
+      case index t i =>
+        change xs[val i]?.map Sel.one = some y at hs
+        cases hi : xs[val i]? with
+        | none => simp [hi] at hs
+        | some w =>
+          have ok := (List.getElem?_eq_some_iff.mp hi).1
+          obtain ⟨extra, rfl⟩ := pref
+          refine ⟨y, ?_, Sel.IsPrefix.refl y⟩
+          simpa only [selStep, List.getElem?_append_left ok] using hs
+      case range t lo hi =>
+        cases hs
+        exact ⟨.elems p _, rfl, rfl, take_prefix _ (drop_prefix _ pref)⟩
+
 /-- What a resolved place selects in a store, for activation `act`, under the
 valuation of its captured symbols; `none` where some step finds no storage. -/
 def concretize (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) :
@@ -710,6 +838,13 @@ def Concretizes (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
 def Sel.len? (st : Store) : Sel → Option Nat
   | .one q => wordAt st q Layout.len
   | .elems _ es => some es.length
+
+/-- A page selects an initialized part of a paged storage place. -/
+def Sel.pageBound (tc : TypeCells Ty) (st : Store) (t : Ty) (k : Nat) : Sel → Bool
+  | .one q =>
+    let b := tc.pageSize t
+    decide (0 < b) && (wordAt st q Layout.len).any (fun n => decide (k < pageCount b n))
+  | .elems .. => false
 
 /-- The `len` of the storage or range a place selects. -/
 def lenOf (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (b : RPlace Ty) :
@@ -738,6 +873,7 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
     match lenOf tc val st act b with
     | some n => decide (val i ≤ n)
     | none => false
+  | .ltPageCount t i b => (concretize tc val st act b).any (Sel.pageBound tc st t (val i))
   | .variant p v =>
     match concretize tc val st act p with
     | some (.one q) =>
@@ -752,14 +888,15 @@ def Query.holds (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId)
       (ps.all fun a => !(((concretize tc val st act q).bind Sel.base?).any a.covers)) &&
       (qs.all fun b => !(((concretize tc val st act p).bind Sel.base?).any b.covers))
 
-/-- Whether every subscript of a place is below its base's `len` and every
-range step's end at most it, by the answers `pr` gives [OP-4, REF-4].
-The length at a segment index counts segments [TYPE-12]. -/
+/-- Whether each subscript is below the bound its base supplies and each
+range ends at or below the base's length, by `pr` [OP-4, REF-4].
+Segment offsets use the segment count and page offsets the page count [TYPE-12]. -/
 def boundedIn (pr : Query Ty → Bool) (p : RPlace Ty) : Bool :=
   (List.range p.steps.length).all fun n =>
     match p.steps[n]? with
     | some (.index _ i) | some (.segment _ i) => pr (.ltLen i (p.take n))
     | some (.range _ _ hi) => pr (.leLen hi (p.take n))
+    | some (.page t i) => pr (.ltPageCount t i (p.take n))
     | _ => true
 
 /-- At a length-based slot selection the slot map needs just the bound
@@ -788,15 +925,53 @@ def Sel.stepShaped (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel
 
 /-- The offset bound on the actual base [OP-4, REF-4]. A captured
 range supplies its own length, including for a re-slice. -/
-def Sel.stepBound (val : Valuation) (st : Store) (sel : Sel) : StepR Ty → Bool
+def Sel.stepBound (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel) : StepR Ty → Bool
   | .index _ i | .segment _ i => (sel.len? st).any fun n => decide (val i < n)
   | .range _ _ hi => (sel.len? st).any fun n => decide (val hi ≤ n)
+  | .page t i => sel.pageBound tc st t (val i)
   | _ => true
 
 /-- Formation and replay check the same step in the store before it. -/
 def formationStep (tc : TypeCells Ty) (val : Valuation) (st : Store) (sel : Sel)
     (s : StepR Ty) : Option Sel :=
-  if sel.stepBound val st s && sel.stepShaped tc val st s then selStep tc val st sel s else none
+  if sel.stepBound tc val st s && sel.stepShaped tc val st s then selStep tc val st sel s else none
+
+omit [DecidableEq Ty] in
+/-- A checked element or re-slice of the capture selects the same places
+in the full walk. Its bound prevents truncation. -/
+theorem formationStep_prefix {tc : TypeCells Ty} {val : Valuation} {st : Store} {a : StepR Ty}
+    {x walk y : Sel} (hp : x.IsPrefix walk) (hd : a ≠ .deref)
+    (hs : formationStep tc val st x a = some y) : formationStep tc val st walk a = some y := by
+  cases x with
+  | one p =>
+    cases walk with
+    | elems => contradiction
+    | one q => cases hp; exact hs
+  | elems p xs =>
+    cases walk with
+    | one => contradiction
+    | elems q ys =>
+      obtain ⟨rfl, extra, rfl⟩ := hp
+      cases a <;> try contradiction
+      case segment t i => simp [formationStep, Sel.stepShaped] at hs
+      case segAll t => simp [formationStep, Sel.stepBound, Sel.stepShaped, selStep] at hs
+      case index t i =>
+        by_cases ok : val i < xs.length
+        · have extended : val i < xs.length + extra.length := by omega
+          simpa [formationStep, Sel.stepBound, Sel.stepShaped, Sel.lenShaped, Sel.len?,
+            ok, extended, selStep, List.getElem?_append_left ok] using hs
+        · simp [formationStep, Sel.stepBound, Sel.len?, ok] at hs
+      case range t lo hi =>
+        by_cases ok : val hi ≤ xs.length
+        · have extended : val hi ≤ xs.length + extra.length := by omega
+          by_cases order : val lo ≤ val hi
+          · have drop : val lo ≤ xs.length := by omega
+            have take : val hi - val lo ≤ (xs.drop (val lo)).length := by simp; omega
+            simpa [formationStep, Sel.stepBound, Sel.stepShaped, Sel.lenShaped, Sel.len?,
+              order, ok, extended, selStep, List.drop_append_of_le_length drop,
+              List.take_append_of_le_length take] using hs
+          · simp [formationStep, Sel.stepShaped, Sel.lenShaped, order] at hs
+        · simp [formationStep, Sel.stepBound, Sel.len?, ok] at hs
 
 /-- At each prefix the shape comes from the selection reached there.
 A failed prefix supplies no selection to the overlap walk. -/

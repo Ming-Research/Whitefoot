@@ -73,10 +73,17 @@ pub(crate) enum Fact {
     /// two values [CALL-6]. A reference parameter's root stands for the
     /// value its referent holds, which a read's leading `^` selects.
     Clause {
+        /// Only requirements and enclosing headers can be named [PRF-2].
+        /// Identical clauses may read different versions.
+        lexical: Option<crate::NodePath>,
         clause: RangeClause<Read>,
         at: Point,
         roots: ClauseRoots,
     },
+    /// One instance of a range clause at written values [PRF-2]: a step's
+    /// relation, which a certificate adds to its target's problem alone
+    /// [PRF-1]; no source publishes one.
+    Instance(Instance),
     /// A bound a join records, with no condition [STATE-4]. It gives a later
     /// join no state form; a bound the join also carries does, as a
     /// [`Carried`] form.
@@ -115,7 +122,32 @@ impl Fact {
                 .map(|(value, _, _)| *value)
                 .collect(),
             Self::Clause { roots, .. } => roots.iter().map(|(_, _, value)| *value).collect(),
+            Self::Instance(instance) => instance.named(),
         }
+    }
+}
+
+/// A range clause [REL-1] read at `at`, a root in `roots` standing for its
+/// value as [`Fact::Clause`] reads one, at `values`, one for each bound
+/// variable in order [PRF-2]: it asserts each conclusion where the ranges and
+/// the guards hold at the values and every read that conclusion depends on is
+/// defined [REL-4].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Instance {
+    pub(crate) clause: RangeClause<Read>,
+    pub(crate) at: Point,
+    pub(crate) roots: ClauseRoots,
+    pub(crate) values: Vec<ValueId>,
+}
+
+impl Instance {
+    /// The values the instance names: its roots' and its written values.
+    pub(crate) fn named(&self) -> Vec<ValueId> {
+        self.roots
+            .iter()
+            .map(|(_, _, value)| *value)
+            .chain(self.values.iter().copied())
+            .collect()
     }
 }
 
@@ -272,6 +304,7 @@ impl State<'_> {
 
     /// How many block entries the state has formed, counting each forming
     /// again.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording counts block entries formed"))]
     pub(crate) const fn entry_builds(&self) -> usize {
         self.cache.builds
     }
@@ -282,6 +315,7 @@ impl State<'_> {
     }
 
     /// The facts at the start of every reachable block, by block.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's validation, which only tests run, reads every block's entry facts"))]
     pub(super) fn entry_facts(&mut self) -> Result<Vec<Vec<Fact>>, StateFailure> {
         self.facts_through(usize::MAX)?;
         let mut entries = vec![Vec::new(); self.form.blocks.len()];

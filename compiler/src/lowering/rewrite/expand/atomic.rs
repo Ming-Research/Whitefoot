@@ -4,9 +4,9 @@
 //! block owes before it runs, and the release at the block's end and before
 //! every exit that leaves it.
 //!
-//! Today's lowering decides each of these from the statement's targets and
-//! the bindings each statement reads; this step reads the same facts, so
-//! the groups, their order and the lock ledger are today's.
+//! Each of these is decided from the statement's targets and the bindings
+//! each statement reads, which fix the groups, their order and the lock
+//! ledger.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -52,9 +52,9 @@ pub(super) fn atomics(
         .map(|(index, _)| IrRegionId::from_index(index).ok_or(RewriteFailure::malformed()))
         .collect::<Result<Vec<_>, _>>()?;
     // The function's records, numbered across its statements, those of each
-    // borrow of a key set's entries outside them included. Today's lowering
-    // builds a split loop's chunk with a builder of its own, so what is in
-    // such a loop is numbered from the chunk's first record.
+    // borrow of a key set's entries outside them included. A split loop's
+    // chunk is a function of its own, so what is in such a loop is numbered
+    // from the chunk's first record.
     let scopes = (0..function.analysis.regions.len())
         .map(|index| {
             let region = IrRegionId::from_index(index).ok_or(RewriteFailure::malformed())?;
@@ -172,9 +172,8 @@ fn key_set_borrows(
 }
 
 /// Numbers the records of one borrow of a key set's entries after the
-/// `records` the function has made, as today's lowering numbers them where
-/// it forms the borrow: the entries' record, and a hold's for a borrow that
-/// only reads.
+/// `records` the function has made, at the borrow in statement order: the
+/// entries' record, and a hold's for a borrow that only reads.
 fn hold_entries(
     records: &mut u32,
     held_entries: &mut HashMap<IrValueId, HeldEntries>,
@@ -369,6 +368,7 @@ impl<'a> Expansion<'_, '_, 'a> {
     fn new_block(&mut self) -> Result<IrBlockId, RewriteFailure> {
         let block = IrBlockId::from_index(self.function.blocks.len()).ok_or(RewriteFailure::malformed())?;
         self.function.blocks.push(IrBlock {
+            sources: Vec::new(),
             parameters: Vec::new(),
             instructions: Vec::new(),
             terminator: IrTerminator::Unreachable,
@@ -459,7 +459,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 | CheckedStatement::Continue { .. }
                 | CheckedStatement::Give { .. } => Ok(None),
                 _ if own.is_empty() => Ok(Some(entry)),
-                _ => Err(RewriteFailure::Unsupported("blocks of a statement")),
+                _ => Err(RewriteFailure::unsupported("blocks of a statement")),
             },
             IrRegionKind::Branch | IrRegionKind::Initializer(_) => match self.statement(region)? {
                 CheckedStatement::Match { arms, .. } | CheckedStatement::ValueMatchLet { arms, .. } => {
@@ -488,9 +488,9 @@ impl<'a> Expansion<'_, '_, 'a> {
                     IrRegionKind::Arm | IrRegionKind::Body
                 )
             })
-            // Today's lowering builds a split loop's chunk with a builder in
-            // no atomic statement, so what the loop holds takes and enters
-            // nothing; the loop itself is a statement of the block.
+            // A split loop's chunk is a function of its own, in no atomic
+            // statement, so what the loop holds takes and enters nothing;
+            // the loop itself is a statement of the block.
             .filter(|inner| {
                 !self
                     .split
@@ -661,7 +661,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 setup.extend(runs[*index].iter().cloned());
                 statement.bindings.insert(targets[*index].binding, group);
                 // A map target reads its table from the state and numbers
-                // its records, as today's lowering does beside the hold.
+                // its records beside the hold.
                 let target = &targets[*index];
                 let key = holds[*index].3;
                 let in_guard = guard_roots.iter().any(|root| root.binding == target.binding);
@@ -721,8 +721,8 @@ impl<'a> Expansion<'_, '_, 'a> {
                 ));
                 Some(flag)
             };
-            // A function numbers its records in the order today's lowering
-            // makes them: a group's after its targets' and its taken word.
+            // A function numbers its records in statement order: a group's
+            // after its targets' and its taken word.
             let record = if indexes.len() > 1 {
                 let count = u32::try_from(indexes.len()).map_err(|_| RewriteFailure::malformed())?;
                 Some(self.record(IrRecordKind::AtomicGroup { count })?)
@@ -804,8 +804,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                     self.insert(&mut at, instruction, origin);
                 }
                 let watch = self.new_block()?;
-                // Today's lowering allocates the proceeding block before
-                // the watch.
+                // The proceeding block is placed before the watch.
                 before.push(proceed);
                 before.push(watch);
                 self.terminate(
@@ -878,10 +877,14 @@ impl<'a> Expansion<'_, '_, 'a> {
                 self.take_lazily_through(&mut statement, &mut at, last, &direct, inner, &mut blocks)?;
                 self.entries(&statement, &mut at, &roots)?;
             }
-            if self.leaves(inner, region)? {
+            if (super::contexts::Sites {
+                function: self.function,
+                regions: self.regions,
+                statements: self.statements,
+            }).leaves_atomic(inner, region)? {
                 // A propagation gives up its groups in its `Err` block, and a
-                // `continue` once it has the update it jumps to, so today's
-                // lowering allocates those blocks after the statement's own.
+                // `continue` once it has the update it jumps to, so those
+                // blocks are placed after the statement's own.
                 if matches!(self.function.analysis.regions[inner.index()].kind, IrRegionKind::Branch)
                     || matches!(checked, CheckedStatement::Continue { .. })
                 {
@@ -929,9 +932,8 @@ impl<'a> Expansion<'_, '_, 'a> {
     /// entries a key set names in a map the statement holds whole, numbered
     /// after the statement's own in source order ([`hold_entries`]). The
     /// borrow reaches the map through a target's binding or an alias of it
-    /// [REF-1]; as in today's lowering, it may write where the checked tree
-    /// permits writes and no place it may write is rooted at a target the
-    /// statement only reads.
+    /// [REF-1]; it may write where the checked tree permits writes and no
+    /// place it may write is rooted at a target the statement only reads.
     fn held_entries(&mut self, statement: &Statement<'_>) -> Result<(), RewriteFailure> {
         let region = statement.region;
         let formed = key_set_borrows(self.function, |origin, write_places, writable| {
@@ -962,53 +964,10 @@ impl<'a> Expansion<'_, '_, 'a> {
         hold_entries(&mut self.records, self.held_entries, borrow)
     }
 
-    /// Whether the exit statement `inner` leaves the atomic statement
-    /// `region`.
-    fn leaves(&self, inner: IrRegionId, region: IrRegionId) -> Result<bool, RewriteFailure> {
-        match self.function.analysis.regions[inner.index()].kind {
-            IrRegionKind::Statement => {}
-            // [OP-14] a propagation's `Err` block returns.
-            IrRegionKind::Branch => {
-                return Ok(matches!(self.statement(inner)?, CheckedStatement::PropagateLet { .. }));
-            }
-            _ => return Ok(false),
-        }
-        match self.statement(inner)? {
-            CheckedStatement::Return { .. } => Ok(true),
-            // A loop exit leaves the statement when its loop encloses it.
-            CheckedStatement::Break { target, .. } | CheckedStatement::Continue { target, .. } => {
-                let inside = self
-                    .function
-                    .analysis
-                    .regions
-                    .iter()
-                    .enumerate()
-                    .any(|(index, candidate)| {
-                        matches!(candidate.kind, IrRegionKind::Loop(id) | IrRegionKind::CountedLoop(id) if id == *target)
-                            && IrRegionId::from_index(index).is_some_and(|id| self.within(id, region))
-                    });
-                Ok(!inside)
-            }
-            // A value initializer's `give` leaves the statement when the
-            // initializer it ends encloses it.
-            CheckedStatement::Give { .. } => {
-                let mut enclosing = self.function.analysis.regions[inner.index()].parent;
-                while let Some(candidate) = enclosing {
-                    if matches!(self.function.analysis.regions[candidate.index()].kind, IrRegionKind::Initializer(_)) {
-                        return Ok(!self.within(candidate, region));
-                    }
-                    enclosing = self.function.analysis.regions[candidate.index()].parent;
-                }
-                Err(RewriteFailure::malformed())
-            }
-            _ => Ok(false),
-        }
-    }
-
     /// Gives up every group before the exit `inner` leaves the statement: a
     /// return, a loop exit, a value initializer's `give` or a propagation's
     /// `Err` block, after its value and the places of its releases, ahead
-    /// of a return's join, as today's lowering leaves there.
+    /// of a return's join.
     fn leave_at_exit(
         &mut self,
         statement: &mut Statement<'_>,
@@ -1132,7 +1091,7 @@ impl<'a> Expansion<'_, '_, 'a> {
         self.step(at, IrAtomicStep::Untaken { result: untaken, flag }, origin);
         let work = self.new_block()?;
         let done = self.split(*at, next)?;
-        // Today's lowering allocates the work block before the one after.
+        // The work block is placed before the one after.
         blocks.push(work);
         blocks.push(done);
         self.terminate(
@@ -1323,9 +1282,9 @@ impl<'a> Expansion<'_, '_, 'a> {
     }
 
     /// The wake test a write of `target`'s state checks for `guard`, its
-    /// values evaluated at `at`, as today's lowering derives it: a test of
-    /// the state's scalars, or else, for a guard that calls a helper, the
-    /// guard itself, outlined into a callback.
+    /// values evaluated at `at`: a test of the state's scalars, or else, for
+    /// a guard that calls a helper, the guard itself, outlined into a
+    /// callback.
     fn wake_test(
         &mut self,
         statement: &Statement<'_>,
@@ -1417,7 +1376,9 @@ impl<'a> Expansion<'_, '_, 'a> {
     }
 
     /// Appends `condition`'s atoms, values and postfix codes to `test`,
-    /// evaluating each value at `at`, as today's lowering orders them.
+    /// evaluating each value at `at`, left to right: an atom's field before
+    /// its operand, and a connective's code after each of its parts but the
+    /// first.
     fn wake_program(
         &mut self,
         condition: &Condition<'_>,
@@ -1483,7 +1444,8 @@ impl<'a> Expansion<'_, '_, 'a> {
 
     /// The value of `test` addressing the scalar `path` selects in the
     /// state the holder `root` names, `state` itself for the empty path: the
-    /// field's address, borrowed at `at` as today's lowering projects it.
+    /// field's address, borrowed at `at` through the holder's referent and
+    /// then each field of the path.
     fn wake_field(
         &mut self,
         root: IrRootId,
@@ -1531,7 +1493,8 @@ impl<'a> Expansion<'_, '_, 'a> {
     }
 
     /// A constant or a captured local a wake test compares against,
-    /// evaluated at `at` as today's lowering evaluates it.
+    /// evaluated at `at`: the constant defined there, or the local read
+    /// whole.
     fn captured(
         &mut self,
         expression: &CheckedExpression,
@@ -1582,7 +1545,7 @@ impl<'a> Expansion<'_, '_, 'a> {
                 );
                 Ok(result)
             }
-            _ => Err(RewriteFailure::Unsupported("a wake test of a constructed value")),
+            _ => Err(RewriteFailure::unsupported("a wake test of a constructed value")),
         }
     }
 }

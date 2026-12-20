@@ -90,6 +90,14 @@ def walkF (tc : TypeCells Ty) : Nat → Ty → Owned → List ObjId
 def releaseWalk (tc : TypeCells Ty) (t : Ty) (v : Owned) : List ObjId :=
   walkF tc (v.size + 1) t v
 
+/-- The release of a call's result, in the representation `packResults`
+gives for a single value or for a list of ordinals [FN-1, WAIT-3]. -/
+def resultListWalk (tc : TypeCells Ty) (types : List Ty) (v : Owned) : List ObjId :=
+  match types, v with
+  | [t], v => releaseWalk tc t v
+  | ts, .agg _ _ ps => walkParts (releaseWalk tc) ts ps
+  | _, _ => []
+
 -- spec STOR-3 ed2fea8a6bceb48e
 /-- The types a compile-time judgment of the derived release reads, each
 once: the owned-part types reachable from `todo`, with the set already read,
@@ -110,12 +118,14 @@ def traversalFuel (tc : TypeCells Ty) (univ : List Ty) : Nat :=
 
 -- spec STOR-3 fc2c847b1a6eea62
 -- spec STOR-3 30761e0076fd47a0
-/-- Whether the derived release of a type does work: some type its traversal
-reads has a release action that does work. The action is the type's row's
-cell, so no declaration, annotation, contract or binding attaches a finalizer
-or any other user-defined action to a release, and a successful assignment
-derives no release beyond its old value's own [WIN-4]. -/
+/-- Whether the derived release of a type does work: the type itself or a
+part its values can hold has a release action. The traversal omits an
+element where a value cannot hold one [TYPE-12]. The action is the type's
+row's cell, so no declaration, annotation, contract or binding attaches a
+finalizer or any other user-defined action to a release, and a successful
+assignment derives no release beyond its old value's own [WIN-4]. -/
 def releaseDoesWork (tc : TypeCells Ty) (univ : List Ty) (t : Ty) : Bool :=
-  (typeTraversal tc (traversalFuel tc univ) [t] []).any tc.releaseAction
+  let releaseCells := { tc with elem := fun u => if tc.canHoldElements u then tc.elem u else none }
+  (typeTraversal releaseCells (traversalFuel releaseCells univ) [t] []).any tc.releaseAction
 
 end Kernel

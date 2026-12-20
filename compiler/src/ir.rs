@@ -10,12 +10,12 @@
 //!
 //! One definition holds two phases [`IrPhase`]. The analysis phase
 //! ([`analysis`]) is built from a checked function and proved; the run phase
-//! is the shape lowering builds and the backend reads. [`validate`] checks a
-//! function against its phase marker, and [`compare`] compares two run-phase
-//! programs built for one checked program.
+//! is what lowering rewrites it into and the backend reads. [`validate`]
+//! checks a function against its phase marker, and [`number`] numbers a
+//! lowered function's values in definition order.
 
 pub(crate) mod analysis;
-pub(crate) mod compare;
+pub(crate) mod number;
 pub(crate) mod validate;
 
 pub(crate) use analysis::{
@@ -689,12 +689,6 @@ impl IrGlobalConstant {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum IrArrayRoot {
-    Value(IrValueId),
-    Constant(IrConstantId),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IrTargetDomainObligation {
     RuntimeSizedAllocation,
     ElementAddress,
@@ -988,10 +982,9 @@ pub enum IrOperation {
         function: u32,
         arguments: Vec<IrValueId>,
     },
-    /// [WAIT-3] waits until the context `start` started has finished and
-    /// defines its result. It stands at the beginning of the first later
-    /// statement of the binding's block that names the binding or may leave
-    /// the block, and otherwise at the block's end.
+    /// Waits for the context identified by `start` to finish and defines
+    /// its result. The source join plan [WAIT-3] places this operation at
+    /// the entry to an executable statement or at block end.
     ContextAwait {
         start: IrValueId,
         /// Static presentation only; never a scheduling input.
@@ -1036,11 +1029,12 @@ pub enum IrOperation {
     FullArrayConversion {
         value: IrValueId,
     },
-    /// One discharged source subscript read [OP-4]: the checker has already
-    /// derived the bounds obligation, so no runtime branch is emitted in any
-    /// build mode; the offset is consumed directly.
+    /// One discharged source subscript read [OP-4] of the inline array
+    /// `root`: the checker has already derived the bounds obligation, so no
+    /// runtime branch is emitted in any build mode; the offset is consumed
+    /// directly.
     ArrayIndex {
-        root: IrArrayRoot,
+        root: IrValueId,
         offset: IrValueId,
         target_domain: IrTargetDomainObligation,
     },
@@ -1092,12 +1086,6 @@ pub enum IrOperation {
     /// [REF-4] the range reference over every element in segment order.
     SegmentsAll {
         segments: IrValueId,
-    },
-    /// [MSR-1] the one measure a runtime-capacity `Array<T>` has, read from
-    /// the `len` word at the head of its block. `buffer` is the block's
-    /// address.
-    BufferMeasure {
-        buffer: IrValueId,
     },
     /// [BLK-2] `fixed_vector`: one frame-resident run of the defined type's own
     /// capacity, whose window is empty. Every slot is raw and the two
@@ -1203,14 +1191,6 @@ pub enum IrOperation {
         nominal: IrNominalId,
         value: IrValueId,
     },
-    /// One discharged source subscript read [OP-4]; see [`Self::ArrayIndex`].
-    /// `buffer` is the block's address, and the element address is one
-    /// `inbounds` step into it.
-    BufferIndex {
-        buffer: IrValueId,
-        offset: IrValueId,
-        target_domain: IrTargetDomainObligation,
-    },
     /// One semantics-preserving wide-probe step over a `u8` buffer.
     ///
     /// Computes how many upcoming iterations of a recognized byte-walk loop
@@ -1299,13 +1279,6 @@ pub enum IrOperation {
         target_domain: IrTargetDomainObligation,
     },
     BoxNew {
-        nominal: IrNominalId,
-        value: IrValueId,
-    },
-    /// S39 the destructuring consume of a cell: its referent is loaded out
-    /// and its own storage is released, which is a free on a general store
-    /// and nothing on a bump extent.
-    BoxTake {
         nominal: IrNominalId,
         value: IrValueId,
     },
@@ -1743,7 +1716,6 @@ impl IrOperation {
             | Self::SegmentsMeasure { .. }
             | Self::SegmentSlice { .. }
             | Self::SegmentsAll { .. }
-            | Self::BufferMeasure { .. }
             | Self::Window
             | Self::ContainerMeasure { .. }
             | Self::RunIndex { .. }
@@ -1756,7 +1728,6 @@ impl IrOperation {
             | Self::WindowBlockNew { .. }
             | Self::WindowGrow { .. }
             | Self::CellFree { .. }
-            | Self::BufferIndex { .. }
             | Self::BufferProbeSkip { .. }
             | Self::SliceFromBuffer { .. }
             | Self::SliceFromRun { .. }
@@ -1770,7 +1741,6 @@ impl IrOperation {
             | Self::SliceIndex { .. }
             | Self::SliceAddress { .. }
             | Self::BoxNew { .. }
-            | Self::BoxTake { .. }
             | Self::BoxDeref { .. }
             | Self::SharedNew { .. }
             | Self::DecisionCellNew { .. }
@@ -2096,6 +2066,12 @@ pub struct IrBlock {
     /// In the analysis phase, each instruction's origin, index-aligned with
     /// `instructions`; empty in the run phase.
     pub(crate) origins: Vec<IrOrigin>,
+    /// In the run phase, the source node of each instruction, index-aligned
+    /// with `instructions` in the function's node table. Each instruction
+    /// inherits the node of the instruction it rewrites, with a call's own
+    /// site for a call. Synthesized code without a source has `None`.
+    /// Empty in the earlier phases and in wholly synthetic blocks.
+    pub(crate) sources: Vec<Option<IrNodeId>>,
     /// In the analysis phase, what each parameter stands for, index-aligned
     /// with `parameters`; empty in the run phase.
     pub(crate) parameter_roles: Vec<IrParameterRole>,
@@ -2268,8 +2244,6 @@ pub enum IrSourceArgument {
 /// reevaluated to produce this metadata, and it adds no executable read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IrSourceCall {
-    /// Exact checked source occurrence, retained only for diagnostic location.
-    pub(crate) origin: crate::NodePath,
     pub(crate) result: IrValueId,
     pub(crate) arguments: Vec<IrSourceArgument>,
     /// A direct borrow result's checked candidate. Absence says nothing about
@@ -2304,7 +2278,8 @@ pub struct IrFunction {
     /// Which phase of the one IR this function is in.
     pub(crate) phase: IrPhase,
     /// The analysis phase's roots, places, regions, checked types and source
-    /// nodes; empty in the run phase.
+    /// nodes; in the run phase only the source nodes its blocks' sources
+    /// name.
     pub(crate) analysis: IrAnalysisTables,
     pub(crate) parameters: Vec<(IrValueId, IrType)>,
     /// Original reference formals whose roots have no declared write, copied
@@ -2390,6 +2365,38 @@ impl IrFunction {
 
     pub(crate) fn source_calls(&self) -> &[IrSourceCall] {
         &self.source_calls
+    }
+
+    /// Each call instruction of the run phase with a source: its block, its
+    /// result and the path of its source node, which is the call's.
+    pub(crate) fn sourced_calls(&self) -> Vec<(IrBlockId, IrValueId, &crate::NodePath)> {
+        let mut calls = Vec::new();
+        for (index, block) in self.blocks.iter().enumerate() {
+            for (instruction, source) in block.instructions.iter().zip(&block.sources) {
+                if let (
+                    IrInstruction::Define {
+                        result,
+                        operation: IrOperation::Call { .. },
+                        ..
+                    },
+                    Some(node),
+                ) = (instruction, source)
+                    && let (Some(block), Some(path)) =
+                        (IrBlockId::from_index(index), self.analysis.nodes.get(node.index()))
+                {
+                    calls.push((block, *result, path));
+                }
+            }
+        }
+        calls
+    }
+
+    /// The path of the source node of the call instruction that defines
+    /// `result`, if it has one.
+    pub(crate) fn call_source(&self, result: IrValueId) -> Option<&crate::NodePath> {
+        self.sourced_calls()
+            .into_iter()
+            .find_map(|(_, call, path)| (call == result).then_some(path))
     }
 
     /// The permission-derived overlap groups of this function's body, in

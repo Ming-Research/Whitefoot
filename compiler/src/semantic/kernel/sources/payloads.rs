@@ -8,9 +8,11 @@
 //! one module of repair words.
 //!
 //! A goal over a ceiling of the derivation has the disposition over a
-//! ceiling [DER-2, DIAG-1] and no repair: each route an unproved goal offers
-//! adds a fact, which leaves the problem over the ceiling, and the draft
-//! gives no ground for another (item #796 chooses one).
+//! ceiling [DER-2, DIAG-1], and its repair moves the computation that
+//! reaches the construct into a function whose `ensures` gives only what
+//! the goal reads, so that fewer facts reach it (decision
+//! `over-ceiling-goal-moves-its-computation-out`): each route an unproved
+//! goal offers adds a fact, which leaves the problem over the ceiling.
 
 use super::Walk;
 use super::super::derive::Outcome;
@@ -86,9 +88,9 @@ pub(crate) struct Payload {
     /// The instance a contract's goal is judged of [REL-6, DIAG-1]: the
     /// callee of a call's requirement, the function itself at its exits.
     pub(crate) instance: Option<String>,
-    /// A contract's first atom not derived, spelled [REL-6]: the first
-    /// relation of the judgment's residual, or the obligation where the
-    /// residual names none.
+    /// A contract's first atom not derived, spelled [REL-6]: the failed
+    /// endpoint condition, the first residual relation or the obligation
+    /// where the judgment has no finer residual.
     pub(crate) first_not_derived: Option<String>,
     /// The repair's alternatives [DIAG-5].
     pub(crate) repairs: Vec<String>,
@@ -129,20 +131,22 @@ pub(crate) fn payload(
         .unwrap_or_else(|| described("the construct that owes the goal"));
     let obligation = match &formed.goal.claim {
         Claim::Relation(relation) => spell_relation(walk, state, point, relation)?,
-        Claim::Clause { .. } => formed
+        Claim::Defined(check) => check.spelling.clone(),
+        Claim::Clause { .. } | Claim::Instance(_) => formed
             .clause
             .clone()
             .unwrap_or_else(|| described("the range clause of the contract")),
     };
-    let first_not_derived = match (contract, judged.residual.first()) {
-        (false, _) => None,
-        (true, Some(first)) => Some(spell_relation(walk, state, point, first)?),
-        (true, None) => Some(obligation.clone()),
+    let first_not_derived = match (contract, &judged.endpoint, judged.residual.first()) {
+        (false, _, _) => None,
+        (true, Some(atom), _) => Some(atom.clone()),
+        (true, None, Some(first)) => Some(spell_relation(walk, state, point, first)?),
+        (true, None, None) => Some(obligation.clone()),
     };
     let repairs = match disposition {
         Disposition::Refuted => vec![words::change_what_reaches(&construct, &obligation)],
         Disposition::Unproved => routes(walk, state, point, formed, &construct, &obligation),
-        Disposition::OverCeiling(_) => Vec::new(),
+        Disposition::OverCeiling(_) => vec![words::move_computation_out(&construct, &obligation)],
     };
     Ok(Some(Payload {
         rule,
@@ -170,7 +174,7 @@ fn instance(walk: &Walk<'_>, state: &State<'_>, formed: &Formed) -> Option<Strin
         RecordKind::CallRequirement | RecordKind::CarriedRequirement => {
             let (block, index) = formed.guarded?;
             match state.form().blocks.get(block)?.instructions.get(index)? {
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) => {
                     walk.context.names.functions.get(&call.callee).cloned()
                 }
                 _ => None,
@@ -200,6 +204,8 @@ fn routes(
             values
         }
         Claim::Clause { roots, .. } => roots.iter().map(|(_, _, value)| *value).collect(),
+        Claim::Instance(instance) => instance.named(),
+        Claim::Defined(_) => Vec::new(),
     };
     if !values.is_empty() && values.iter().all(|value| entry_held(state, *value, 0)) {
         routes.push(words::add_requirement(obligation));
@@ -241,6 +247,10 @@ fn call_result_callee(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> Opt
     };
     match state.form().blocks.get(block)?.instructions.get(index)? {
         IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+            walk.context.names.functions.get(&call.callee).cloned()
+        }
+        IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { start, .. }) => {
+            let (_, call) = super::contracts::started(state, *start)?;
             walk.context.names.functions.get(&call.callee).cloned()
         }
         _ => None,
@@ -305,6 +315,9 @@ const fn suffix(ty: IntegerType) -> &'static str {
 /// holds what it held there; a nonnegative integer constant as its literal;
 /// any other value described in words.
 pub(crate) fn spell(walk: &Walk<'_>, state: &mut State<'_>, point: Point, value: ValueId) -> Result<String, StateFailure> {
+    if let Some(text) = walk.spelled.get(&(value, point)) {
+        return Ok(text.clone());
+    }
     if let Some(text) = current_text(walk, state, point, value, 0)? {
         return Ok(text);
     }
@@ -409,6 +422,8 @@ fn description(walk: &Walk<'_>, state: &State<'_>, value: ValueId) -> String {
         Node::Construct { .. } => "a value the program builds".to_owned(),
         Node::Sub { .. } => "a part of a value the program computes".to_owned(),
         Node::Unspecified => "a subscript of unknown value".to_owned(),
+        #[cfg(test)]
+        Node::WaitParameter(index) => format!("wait parameter {index}"),
     }
 }
 

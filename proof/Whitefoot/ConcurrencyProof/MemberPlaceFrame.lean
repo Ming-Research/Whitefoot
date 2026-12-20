@@ -1,6 +1,963 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.StepWalk
+import Whitefoot.OwnProofs.RowNext
+import Whitefoot.OwnProofs.Overlap
+import Whitefoot.OpProof.WindowFacts
 
 /-! # Existence and subtree lookup outside a step's footprint (#1118)
 
-The statement `MemberPlaceFrame` is shared with the member place proof.
+An access records a write or consumption. Binding arguments and removing
+bindings instead change the set of activations. We follow the events and
+the live roots through the intermediate stores of one successful step of
+any source, a strand's or the host's, by the walk over every kind of step
+(`StepWalk`, `HostWalk`).
 -/
+
+namespace Kernel
+namespace PlaceFrame
+
+/-- Preserve occupancy and the number of children, including at an ancestor
+whose contents change. -/
+def shape (v : Option Held) : Option Nat :=
+  v.map fun h => match h with
+  | .owned (.agg _ _ ps) => ps.length
+  | _ => 0
+
+theorem width {ps ps' : Parts} {i : Nat} {x : Option Owned}
+    (put : ps.set? i x = some ps') : ps'.length = ps.length := by
+  induction i generalizing ps ps' with
+  | zero =>
+    cases ps <;> cases x <;> simp [Parts.set?] at put <;> subst ps' <;> rfl
+  | succ i ih =>
+    cases ps with
+    | nil => simp [Parts.set?] at put
+    | vacant r =>
+      obtain ⟨q, h, rfl⟩ := WinFacts.map_some
+        (show (r.set? i x).map Parts.vacant = some ps' from put)
+      exact congrArg Nat.succ (ih h)
+    | full v r =>
+      obtain ⟨q, h, rfl⟩ := WinFacts.map_some
+        (show (r.set? i x).map (Parts.full v) = some ps' from put)
+      exact congrArg Nat.succ (ih h)
+
+/-- At a proper ancestor the shape suffices. On a separate branch the
+entire value is unchanged. -/
+def Kept (p q : Path) (x y : Option Held) : Prop :=
+  shape y = shape x ∧ (¬ q <+: p → y = x)
+
+def atPath (v : Owned) (q : Path) := (v.at? q).map Held.owned
+
+theorem set_part {ps ps' : Parts} {i : Nat} {x : Option Owned} {heap : Bool} {tag : Nat}
+    {p q : Path} (put : ps.set? i x = some ps')
+    (same : ∀ t, q = i :: t →
+      ∃ a b, ps.get? i = some (some a) ∧ x = some b ∧ Kept p t (atPath a t) (atPath b t)) :
+    Kept (i :: p) q (atPath (.agg heap tag ps) q) (atPath (.agg heap tag ps') q) := by
+  cases q with
+  | nil => exact ⟨by simp [atPath, Owned.at?, shape, width put],
+      fun h => (h ⟨_, rfl⟩).elim⟩
+  | cons j t =>
+    by_cases h : j = i
+    · subst j
+      obtain ⟨a, b, ha, rfl, hab⟩ := same t rfl
+      simp only [atPath, Owned.at?, WinFacts.get?_set?_self _ _ _ _ put, ha]
+      refine ⟨hab.1, fun h => hab.2 ?_⟩
+      rintro ⟨u, hu⟩
+      exact h ⟨u, congrArg (List.cons i) hu⟩
+    · simp only [atPath, Owned.at?, WinFacts.get?_set?_ne _ _ _ _ _ put h]
+      exact ⟨rfl, fun _ => rfl⟩
+
+theorem set_shape {v v' : Owned} {w : Option Owned} {p q : Path}
+    (put : v.setAt p w = some v') (away : ¬ p <+: q) : Kept p q (atPath v q) (atPath v' q) := by
+  induction p generalizing v v' q with
+  | nil => exact (away ⟨q, rfl⟩).elim
+  | cons i t ih =>
+    cases v
+    case agg heap tag ps =>
+      cases t with
+      | nil =>
+        obtain ⟨_, hp, rfl⟩ := WinFacts.setAt_one_agg put
+        exact set_part hp (fun t he => (away ⟨t, he.symm⟩).elim)
+      | cons j r =>
+        simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at put
+        split at put
+        next a ha =>
+          split at put
+          next b hb =>
+            obtain ⟨_, hp, rfl⟩ := WinFacts.map_some put
+            apply set_part hp
+            intro t ht
+            refine ⟨a, b, ha, rfl, ih hb ?_⟩
+            rintro ⟨s, hs⟩
+            exact away ⟨s, (congrArg (List.cons i) hs).trans ht.symm⟩
+          next => cases put
+        next => cases put
+    all_goals simp [Owned.setAt] at put
+
+theorem put_shape {s s' : Store} {p q : Place} {w : Option Held}
+    (put : s.put p w = some s') (away : p.covers q ≠ true) :
+    s'.acts = s.acts ∧ (shape (s'.get? q) = shape (s.get? q) ∧ (q.covers p ≠ true → s'.get? q = s.get? q)) := by
+  obtain ⟨r, t⟩ := p
+  obtain ⟨u, l⟩ := q
+  cases t with
+  | nil =>
+    have ne : u ≠ r := fun h => away (ov_covers_iff.mpr ⟨h, ⟨l, rfl⟩⟩)
+    rw [Store.put_root] at put
+    cases put
+    rw [Store.get?_setRoot_other s w (p := ⟨u, l⟩) ne]
+    exact ⟨by cases w <;> rfl, rfl, fun _ => rfl⟩
+  | cons i t =>
+    suffices h : ∀ v v' x, s.root? r = some (.owned v) → v.setAt (i :: t) x = some v' →
+        s' = s.setRoot r (some (.owned v')) →
+        s'.acts = s.acts ∧ (shape (s'.get? ⟨u, l⟩) = shape (s.get? ⟨u, l⟩) ∧
+          ((Place.mk u l).covers ⟨r, i :: t⟩ ≠ true → s'.get? ⟨u, l⟩ = s.get? ⟨u, l⟩)) by
+      simp only [Store.put] at put
+      split at put <;> try contradiction
+      all_goals
+        obtain ⟨_, hs, he⟩ := WinFacts.map_some put
+        exact h _ _ _ (by assumption) hs he.symm
+    rintro v v' x hv hs rfl
+    refine ⟨rfl, ?_⟩
+    by_cases he : u = r
+    · subst u
+      have h := set_shape (q := l) hs (fun hp => away (ov_covers_iff.mpr ⟨rfl, hp⟩))
+      have k : Kept (i :: t) l (s.get? ⟨r, l⟩)
+          ((s.setRoot r (some (.owned v'))).get? ⟨r, l⟩) := by
+        cases l <;> simpa only [Store.get?, Store.root?_setRoot_self, hv, atPath, Owned.at?,
+          Option.map_some] using h
+      exact ⟨k.1, fun hn => k.2 (fun hl => hn (ov_covers_iff.mpr ⟨rfl, hl⟩))⟩
+    · rw [Store.get?_setRoot_other _ _ (p := ⟨u, l⟩) he]
+      exact ⟨rfl, fun _ => rfl⟩
+
+variable {s t u : Store} {p q : Place} {w : Option Held}
+
+theorem put_acts (hp : s.put p w = some t) : t.acts = s.acts := by
+  obtain ⟨r, l⟩ := p
+  cases l with
+  | nil => rw [Store.put_root] at hp; cases hp; cases w <;> rfl
+  | cons i l =>
+    simp only [Store.put] at hp
+    split at hp <;> try contradiction
+    all_goals obtain ⟨_, _, rfl⟩ := WinFacts.map_some hp; rfl
+
+/-- Addressability depends only on proper ancestors. A write to the slot
+itself may fill or empty it without changing whether it exists. -/
+theorem put_exists_of_not_above {s s' : Store} {p q : Place} {w : Option Held}
+    (put : s.put p w = some s') (away : p.covers q = true → q.path.length ≤ p.path.length) :
+    s'.placeExists q = s.placeExists q := by
+  have root : s'.rootExists q.root = s.rootExists q.root := by
+    cases q.root <;> simp [Store.rootExists, put_acts put]
+  have kept : ∀ l : Path, l <+: q.path → l.length < q.path.length →
+      shape (s'.get? ⟨q.root, l⟩) = shape (s.get? ⟨q.root, l⟩) := by
+    intro l hl lt
+    refine (put_shape (q := ⟨q.root, l⟩) put ?_).2.1
+    intro h
+    exact (Nat.not_lt_of_ge (away (ov_covers_trans h (ov_covers_iff.mpr ⟨rfl, hl⟩))))
+      (Nat.lt_of_le_of_lt (ov_covers_iff.mp h).2.length_le lt)
+  have occ : (List.range q.path.length).all (fun n => s'.holds ⟨q.root, q.path.take n⟩) =
+      (List.range q.path.length).all (fun n => s.holds ⟨q.root, q.path.take n⟩) := by
+    apply Bool.eq_iff_iff.mpr
+    simp only [List.all_eq_true, List.mem_range]
+    apply forall_congr'
+    intro n
+    apply forall_congr'
+    intro hn
+    have e := congrArg Option.isSome
+      (kept (q.path.take n) (List.take_prefix _ _) (by simp; omega))
+    have eq : s'.holds ⟨q.root, q.path.take n⟩ = s.holds ⟨q.root, q.path.take n⟩ := by
+      simpa [Store.holds, shape] using e
+    rw [eq]
+  unfold Store.placeExists
+  rw [root, occ]
+  cases last : q.path.getLast? with
+  | none => rfl
+  | some i =>
+    have hd : q.path.dropLast ++ [i] = q.path := by
+      obtain ⟨l, hq⟩ := List.getLast?_eq_some_iff.mp last
+      simp [hq]
+    have lt := congrArg List.length hd
+    simp only [List.length_append, List.length_cons, List.length_nil] at lt
+    congr 1
+    have test := congrArg (fun k : Option Nat => decide (i < k.getD 0)) (kept _ ⟨[i], hd⟩ (by omega))
+    refine Eq.trans ?left (test.trans ?right)
+    case' left => cases s'.get? ⟨q.root, q.path.dropLast⟩
+    case' right => cases s.get? ⟨q.root, q.path.dropLast⟩
+    all_goals
+      first
+      | solve | simp [shape]
+      | rename_i h
+        cases h with
+        | owned v => cases v <;> simp [shape] <;> exact decide_eq_decide.mpr Iff.rfl
+        | ref | range => simp [shape]
+
+theorem put_exists {s s' : Store} {p q : Place} {w : Option Held}
+    (put : s.put p w = some s') (away : p.covers q ≠ true) :
+    s'.placeExists q = s.placeExists q :=
+  put_exists_of_not_above put (fun h => (away h).elim)
+
+theorem put_agrees (hp : s.put p w = some t) (apart : p.overlaps q = false) :
+    PlaceAgrees s t q := by
+  have sep : ∀ r, q.covers r = true → p.covers r ≠ true ∧ r.covers p ≠ true := by
+    intro r hr
+    have e := ov_apart_of_covers apart (ov_covers_refl p) hr
+    simp [Place.overlaps] at e
+    simp [e.1, e.2]
+  refine ⟨(put_exists hp (sep q (ov_covers_refl q)).1).symm, ?_⟩
+  intro r hr
+  exact ((put_shape hp (sep r hr).1).2.2 (sep r hr).2).symm
+
+theorem same (s : Store) (p : Place) : PlaceAgrees s s p :=
+  ⟨rfl, fun _ _ => rfl⟩
+
+theorem chain (h : PlaceAgrees s t p) (k : PlaceAgrees t u p) : PlaceAgrees s u p :=
+  ⟨h.1.trans k.1, fun q hq => (h.2 q hq).trans (k.2 q hq)⟩
+
+theorem by_root (ex : s.rootExists p.root = t.rootExists p.root)
+    (eq : s.root? p.root = t.root? p.root) : PlaceAgrees s t p := by
+  constructor
+  · simp only [Store.placeExists, Store.holds, Store.get?, ex, eq]
+  · intro q hq
+    simp only [Store.get?, (ov_covers_iff.mp hq).1, eq]
+
+theorem missing (hs : RootsExist s) {r : Root} (hr : s.rootExists r ≠ true) :
+    s.root? r = none := by
+  unfold Store.root?
+  cases h : s.roots.find? (·.1 == r) with
+  | none => rfl
+  | some a =>
+    have he : a.1 = r := by simpa using List.find?_some h
+    subst r
+    exact (hr (hs _ _ (List.mem_of_find?_eq_some h))).elim
+
+/-! ## From the entry of a step to an intermediate machine -/
+
+variable {P : Type} {b m n : Machine P}
+
+/-- A call takes the next activation number of its origin. A child
+takes number zero on a new origin, even when run in order. -/
+structure Bounds (acts : List ActId) (count : StrandId → Counts) : Prop where
+  pos : ∀ o, 0 < (count o).acts
+  number : ∀ a ∈ acts, a.2 < (count a.1).acts
+  child : ∀ o i, (o ++ [i], 0) ∈ acts → i < (count o).started
+
+def Valid (m : Machine P) : Prop :=
+  m.record = true ∧ RootsExist m.store ∧ Bounds m.store.acts m.counts
+
+/-- Within a step the counters only increase. An activation numbered by
+them is therefore absent on entry, even after a drop earlier in the step. -/
+def Grows (b m : Machine P) : Prop :=
+  ∀ o, (b.counts o).acts ≤ (m.counts o).acts ∧ (b.counts o).started ≤ (m.counts o).started
+
+theorem Grows.refl (m : Machine P) : Grows m m := fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩
+
+theorem Grows.trans (h : Grows b m) (g : Grows m n) : Grows b n :=
+  fun o => ⟨Nat.le_trans (h o).1 (g o).1, Nat.le_trans (h o).2 (g o).2⟩
+
+theorem Grows.of_counts (e : n.counts = m.counts) : Grows m n := by
+  intro o
+  rw [e]
+  exact ⟨Nat.le_refl _, Nat.le_refl _⟩
+
+theorem counts_of_origins {x y : Machine P} (e : x.origins = y.origins) : x.counts = y.counts := by
+  funext o
+  simp only [Machine.counts, e]
+
+def Away (ks : List EvKind) (p : Place) : Prop :=
+  ∀ a : Access, .access a ∈ ks → a.writes = true → a.place.overlaps p = false
+
+/-- We only need to compare live roots. At the end, unchanged activation
+membership and populated roots' liveness also settle absent bindings. -/
+def Progress (b m : Machine P) : Prop :=
+  Valid b ∧ Valid m ∧ Grows b m ∧ ∃ es : List Event, m.trace.toList = b.trace.toList ++ es ∧
+    ∀ p, b.store.rootExists p.root = true → m.store.rootExists p.root = true →
+      Away (es.map Event.kind) p → PlaceAgrees b.store m.store p
+
+theorem Progress.base (h : Progress b m) : Valid b := h.1
+
+theorem Progress.valid (h : Progress b m) : Valid m := h.2.1
+
+theorem Progress.grows (h : Progress b m) : Grows b m := h.2.2.1
+
+theorem Progress.recorded (h : Progress b m) : m.record = true := h.2.1.1
+
+theorem Progress.roots (h : Progress b m) : RootsExist m.store := h.2.1.2.1
+
+theorem Progress.bounds (h : Progress b m) : Bounds m.store.acts m.counts := h.2.1.2.2
+
+theorem entry (h : Valid m) : Progress m m :=
+  ⟨h, h, Grows.refl m, [], by simp, fun p _ _ _ => same _ p⟩
+
+/-- Each segment contributes its own events. Only the recorded writes of
+this segment have to account for its changes to the store. -/
+theorem Progress.advance (h : Progress b m) {n : Machine P} (new : List Event)
+    (valid : Valid n) (grows : Grows m n) (trace : n.trace.toList = m.trace.toList ++ new)
+    (frame : ∀ p, b.store.rootExists p.root = true → n.store.rootExists p.root = true →
+      Away (new.map Event.kind) p → m.store.rootExists p.root = true ∧ PlaceAgrees m.store n.store p) :
+    Progress b n := by
+  obtain ⟨base, _, grew, es, tr, prev⟩ := h
+  refine ⟨base, valid, grew.trans grows, es ++ new, by rw [trace, tr, List.append_assoc], ?_⟩
+  intro p first last away
+  rw [List.map_append] at away
+  obtain ⟨mid, agree⟩ := frame p first last fun a ha hw => away a (List.mem_append_right _ ha) hw
+  exact chain (prev p first mid fun a ha hw => away a (List.mem_append_left _ ha) hw) agree
+
+/-- A change of fields the invariant does not read. -/
+theorem Progress.keep (h : Progress b m) {n : Machine P} (hr : n.record = m.record)
+    (hs : n.store = m.store) (ho : n.origins = m.origins) (ht : n.trace = m.trace) :
+    Progress b n := by
+  have hc := counts_of_origins ho
+  refine h.advance [] ⟨hr.trans h.recorded, ?_, ?_⟩ (Grows.of_counts hc)
+    (by rw [ht, List.append_nil]) ?_
+  · rw [hs]
+    exact h.roots
+  · rw [hs, hc]
+    exact h.bounds
+  · intro p _ last _
+    rw [hs] at last ⊢
+    exact ⟨last, same _ p⟩
+
+theorem Progress.strand (h : Progress b m) (x : Strand P) : Progress b (m.setStrand x) := h
+
+theorem Progress.finish (h : Progress b m) (out : ¬ InFootprint b m p) :
+    PlaceAgrees b.store m.store p := by
+  obtain ⟨hb, hm, _, es, trace, frame⟩ := h
+  have ex : b.store.rootExists p.root = m.store.rootExists p.root := by
+    cases e : p.root with
+    | binding a name =>
+      have ht : a ∈ b.store.acts ↔ a ∈ m.store.acts :=
+        Classical.byContradiction fun hn => out (.inr ⟨a, name, e, hn⟩)
+      simp [Store.rootExists, ht]
+    | _ => rfl
+  by_cases root : b.store.rootExists p.root = true
+  · apply frame p root (ex ▸ root)
+    intro a ha hw
+    obtain ⟨e, he, hk⟩ := List.mem_map.mp ha
+    have events : stepEvents b m = es := by
+      unfold stepEvents
+      rw [trace, show b.trace.size = b.trace.toList.length by simp, List.drop_left]
+    cases ho : a.place.overlaps p with
+    | false => rfl
+    | true => exact (out (.inl ⟨e, by rw [events]; exact he, a, hk, hw, ho⟩)).elim
+  · exact by_root ex ((missing hb.2.1 root).trans
+      (missing hm.2.1 (fun ht => root (ex.trans ht))).symm)
+
+theorem emit_trace (m : Machine P) (y : StrandId) (ks : List EvKind) (hr : m.record = true) :
+    (m.emit y ks).trace.toList =
+      m.trace.toList ++ ks.map fun k => ({ strand := y, kind := k, origin := m.originOf y } : Event) := by
+  unfold Machine.emit
+  simp [hr]
+
+theorem Progress.written (h : Progress b m) (id : StrandId) (ks : List EvKind)
+    (roots : RootsExist t) (acts : t.acts = m.store.acts)
+    (frame : ∀ p, Away ks p → PlaceAgrees m.store t p) :
+    Progress b (({ m with store := t } : Machine P).emit id ks) := by
+  have recOn : ({ m with store := t } : Machine P).record = true := h.recorded
+  have hc : (({ m with store := t } : Machine P).emit id ks).counts = m.counts :=
+    counts_of_origins (Machine.emit_origins _ _ _)
+  refine h.advance _ ⟨(Machine.emit_record _ _ _).trans recOn, ?_, ?_⟩ (Grows.of_counts hc)
+    (emit_trace _ id ks recOn) ?_
+  · rw [Machine.emit_store]
+    exact roots
+  · rw [Machine.emit_store, hc]
+    change Bounds t.acts m.counts
+    rw [acts]
+    exact h.bounds
+  · intro p _ last away
+    rw [Machine.emit_store] at last ⊢
+    have old : m.store.rootExists p.root = true := by
+      change t.rootExists p.root = true at last
+      cases hr : p.root <;> simp [Store.rootExists, hr, acts] at last ⊢ <;> assumption
+    refine ⟨old, frame p ?_⟩
+    simpa [List.map_map, Function.comp_def] using away
+
+theorem Progress.emit (h : Progress b m) (id : StrandId) (ks : List EvKind) :
+    Progress b (m.emit id ks) :=
+  h.written id ks h.roots rfl (fun p _ => same _ p)
+
+theorem Progress.put (h : Progress b m) (id : StrandId) (ks : List EvKind)
+    {a : Access} (hp : m.store.put a.place w = some t) (roots : RootsExist t)
+    (ha : EvKind.access a ∈ ks) (hw : a.writes = true) :
+    Progress b (({ m with store := t } : Machine P).emit id ks) :=
+  h.written id ks roots (put_acts hp) fun _ away => put_agrees hp (away a ha hw)
+
+theorem write_mem (a : Access) (p : Place) (v : Held) :
+    EvKind.access a ∈ EvKind.ofWrite a p v := by
+  unfold EvKind.ofWrite RowEvent.ofWrite
+  split <;> exact List.mem_cons_self
+
+theorem Progress.lifecycle (h : Progress b m) {id : StrandId} {hs : List ObjId} {v : Held}
+    (ok : lifecycleWrite m id hs p v = .ok n) : Progress b n := by
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · rename_i t hd hp
+    cases ok
+    exact h.put id _ (a := { kind := .write, place := p }) hp
+      (h.roots.of_access hd hp) (write_mem _ _ _) rfl
+  · cases ok
+
+theorem trace_note : ∀ (as : List Access) (m : Machine P), (m.noteClaims as).trace = m.trace
+  | [], _ => rfl
+  | a :: as, m => by
+    have ih := trace_note as
+    unfold Machine.noteClaims at ih ⊢
+    rw [List.foldl_cons, ih]
+    split <;> (try split) <;> rfl
+
+theorem Progress.claims (h : Progress b m) (as : List Access) : Progress b (m.noteClaims as) :=
+  h.keep (Machine.noteClaims_record _ _) (Machine.noteClaims_store _ _)
+    (Machine.noteClaims_origins _ _) (trace_note _ _)
+
+theorem rowFrame {r : StrandReach} {start : Row P} {es : List RowEvent} {ctl : Control P}
+    (ok : execRow r start s [] = .ok t es ctl) :
+    t.acts = s.acts ∧ ∀ p, Away (es.map RowEvent.toEvKind) p → PlaceAgrees s t p := by
+  refine execRow_induction _ _ _ _ _ _ ok (fun u acc => u.acts = s.acts ∧
+    ∀ p, Away (acc.map RowEvent.toEvKind) p → PlaceAgrees s u p)
+    ⟨rfl, fun p _ => same _ p⟩ ?_
+  intro instr u acc a added next v _ step _ ih
+  suffices move : v.acts = u.acts ∧ ∀ p, Away (added.map RowEvent.toEvKind) p → PlaceAgrees u v p by
+    refine ⟨move.1.trans ih.1, fun p away => ?_⟩
+    rw [List.map_append] at away
+    exact chain (ih.2 p fun x hx => away x (List.mem_append_left _ hx))
+      (move.2 p fun x hx => away x (List.mem_append_right _ hx))
+  cases step with
+  | read => exact ⟨rfl, fun p _ => same _ p⟩
+  | consume ha _ _ hp =>
+    subst a
+    exact ⟨put_acts hp, fun _ away => put_agrees hp (away _ List.mem_cons_self rfl)⟩
+  | write ha _ hp =>
+    subst a
+    exact ⟨put_acts hp, fun _ away => put_agrees hp (away _ (write_mem _ _ _) rfl)⟩
+  | @claim _ _ _ _ _ _ value _ ha _ _ _ hp =>
+    subst a
+    cases value with
+    | none => cases hp; exact ⟨rfl, fun p _ => same _ p⟩
+    | some _ =>
+      exact ⟨put_acts hp, fun _ away => put_agrees hp (away _ List.mem_cons_self rfl)⟩
+
+theorem Progress.row (h : Progress m m) {r : StrandReach} {code : Row P} {evs : List RowEvent}
+    {ctl : Control P} (y : StrandId) (exec : execRow r code m.store [] = .ok t evs ctl) :
+    Progress m ((({ m with store := t } : Machine P).emit y (evs.map RowEvent.toEvKind)).noteClaims
+      (RowEvent.accesses evs)) := by
+  obtain ⟨acts, frame⟩ := rowFrame exec
+  exact (h.written y _ (h.roots.row exec) acts frame).claims _
+
+/-! ## Beginning and ending activations -/
+
+variable {o : StrandId} {a : ActId}
+
+theorem counts_eq (m : Machine P) (o : StrandId) (c : Counts) :
+    (m.setCounts o c).counts o = c := by
+  simp [Machine.setCounts, Machine.counts]
+
+theorem counts_ne (m : Machine P) {i o : StrandId} (c : Counts) (hne : i ≠ o) :
+    (m.setCounts o c).counts i = m.counts i := by
+  have keep := own_find?_filter_of_keeps (fun x : StrandId × Counts => x.1 != o)
+    (fun x => x.1 == i) (fun x hx => by simp [beq_iff_eq.mp hx, hne]) m.origins
+  have miss : (o == i) = false := by simp [Ne.symm hne]
+  simp only [Machine.setCounts, Machine.counts, List.find?_cons, miss, keep]
+
+theorem larger (m : Machine P) (o : StrandId) (c : Counts)
+    (ha : (m.counts o).acts ≤ c.acts) (hs : (m.counts o).started ≤ c.started) (i : StrandId) :
+    (m.counts i).acts ≤ ((m.setCounts o c).counts i).acts ∧
+    (m.counts i).started ≤ ((m.setCounts o c).counts i).started := by
+  by_cases eq : i = o
+  · subst i; rw [counts_eq]; exact ⟨ha, hs⟩
+  · rw [counts_ne _ _ eq]; exact ⟨Nat.le_refl _, Nat.le_refl _⟩
+
+theorem Bounds.increase {acts : List ActId} {f g : StrandId → Counts} (h : Bounds acts f)
+    (le : ∀ i, (f i).acts ≤ (g i).acts ∧ (f i).started ≤ (g i).started) :
+    Bounds acts g :=
+  ⟨fun i => Nat.lt_of_lt_of_le (h.pos i) (le i).1,
+    fun x hx => Nat.lt_of_lt_of_le (h.number x hx) (le x.1).1,
+    fun i k hx => Nat.lt_of_lt_of_le (h.child i k hx) (le i).2⟩
+
+theorem Progress.count (h : Progress b m) {o : StrandId} {c : Counts}
+    (ha : (m.counts o).acts ≤ c.acts) (hs : (m.counts o).started ≤ c.started) :
+    Progress b (m.setCounts o c) := by
+  have le := larger m o c ha hs
+  refine h.advance [] ⟨h.recorded, h.roots, h.bounds.increase le⟩ le (List.append_nil _).symm ?_
+  intro p _ last _
+  exact ⟨last, same _ p⟩
+
+theorem Progress.countFrom (h : Progress b n) (eq : n.origins = m.origins) {o : StrandId} {d : Counts}
+    (ha : (m.counts o).acts = d.acts) (hs : (m.counts o).started = d.started) :
+    Progress b (n.setCounts o d) := by
+  have sameCounts : n.counts o = m.counts o := by simp only [Machine.counts, eq]
+  exact h.count (Nat.le_of_eq (by rw [sameCounts]; exact ha))
+    (Nat.le_of_eq (by rw [sameCounts]; exact hs))
+
+theorem bind_acts (s : Store) (a : ActId) (args : List (String × Held)) :
+    (bindArgs s a args).acts = a :: s.acts := by
+  suffices ∀ t : Store, (args.foldl (fun x nv => x.setRoot (.binding a nv.1) (some nv.2)) t).acts =
+      t.acts from this (s.beginActivation a)
+  induction args with
+  | nil => exact fun _ => rfl
+  | cons _ _ ih => intro t; exact ih _
+
+theorem bind_root (s : Store) (a : ActId) (args : List (String × Held)) (r : Root)
+    (ne : ∀ x, r ≠ .binding a x) : (bindArgs s a args).root? r = s.root? r := by
+  suffices ∀ t : Store, (args.foldl (fun x nv => x.setRoot (.binding a nv.1) (some nv.2)) t).root? r =
+      t.root? r from this (s.beginActivation a)
+  induction args with
+  | nil => exact fun _ => rfl
+  | cons nv _ ih =>
+    intro t
+    rw [List.foldl_cons, ih, Store.root?_setRoot_other _ _ (ne nv.1)]
+
+theorem fresh_call (hb : Valid b) (g : Grows b m) (o : StrandId) :
+    (o, (m.counts o).acts) ∉ b.store.acts := fun ha =>
+  Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (hb.2.2.number _ ha) (g o).1)
+
+theorem fresh_child (hb : Valid b) (g : Grows b m) (o : StrandId) :
+    (o ++ [(m.counts o).started], 0) ∉ b.store.acts := fun ha =>
+  Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (hb.2.2.child o _ ha) (g o).2)
+
+theorem bounds_call (hv : Valid m) (o : StrandId) :
+    Bounds ((o, (m.counts o).acts) :: m.store.acts)
+      (m.setCounts o { m.counts o with acts := (m.counts o).acts + 1 }).counts := by
+  have bd := hv.2.2
+  have old := bd.increase (larger m o { m.counts o with acts := (m.counts o).acts + 1 }
+    (Nat.le_succ _) (Nat.le_refl _))
+  refine ⟨old.pos, ?_, ?_⟩
+  · intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · simp only [counts_eq]; exact Nat.lt_succ_self _
+    · exact old.number x hx
+  · intro i k hx
+    rcases List.mem_cons.mp hx with eq | hx
+    · exact (Nat.ne_of_gt (bd.pos o) (congrArg Prod.snd eq).symm).elim
+    · exact old.child _ _ hx
+
+theorem bounds_child (hv : Valid m) (o : StrandId) :
+    Bounds ((o ++ [(m.counts o).started], 0) :: m.store.acts)
+      (m.setCounts o { m.counts o with started := (m.counts o).started + 1 }).counts := by
+  have bd := hv.2.2
+  have old := bd.increase (larger m o { m.counts o with started := (m.counts o).started + 1 }
+    (Nat.le_refl _) (Nat.le_succ _))
+  refine ⟨old.pos, ?_, ?_⟩
+  · intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact old.pos _
+    · exact old.number x hx
+  · intro i k hx
+    rcases List.mem_cons.mp hx with eq | hx
+    · have rev : k :: i.reverse = (m.counts o).started :: o.reverse := by
+        simpa using congrArg List.reverse (congrArg Prod.fst eq)
+      obtain ⟨hk, hi⟩ := List.cons.inj rev
+      have io : i = o := by simpa using congrArg List.reverse hi
+      rw [io, hk, counts_eq]
+      exact Nat.lt_succ_self _
+    · exact old.child _ _ hx
+
+/-- Binding a fresh activation and advancing its counter. Each root live
+at both ends of the step was live before the binding, since the new
+activation is absent on entry. -/
+theorem Progress.bindCount (h : Progress b m) {Z : Machine P} (a : ActId) {o : StrandId} {d : Counts}
+    (hst : ∃ args, Z.store = bindArgs m.store a args) (hr : Z.record = m.record)
+    (ho : Z.origins = m.origins) (ht : ∃ new : List Event, Z.trace.toList = m.trace.toList ++ new)
+    (fresh : a ∉ b.store.acts) (ha : (m.counts o).acts ≤ d.acts) (hs : (m.counts o).started ≤ d.started)
+    (bound : Bounds (a :: m.store.acts) (m.setCounts o d).counts) :
+    Progress b (Z.setCounts o d) := by
+  obtain ⟨args, hst⟩ := hst
+  obtain ⟨new, ht⟩ := ht
+  have counts : (Z.setCounts o d).counts = (m.setCounts o d).counts :=
+    counts_of_origins (by simp only [Machine.setCounts, ho])
+  have acts : Z.store.acts = a :: m.store.acts := by rw [hst, bind_acts]
+  have grows : Grows m (Z.setCounts o d) := by
+    intro i
+    rw [counts]
+    exact larger m o d ha hs i
+  refine h.advance new ⟨hr.trans h.recorded, ?_, ?_⟩ grows ht ?_
+  · show RootsExist Z.store
+    rw [hst]
+    exact h.roots.bind a args
+  · show Bounds Z.store.acts (Z.setCounts o d).counts
+    rw [acts, counts]
+    exact bound
+  · rintro ⟨r, l⟩ first last _
+    change Z.store.rootExists r = true at last
+    change b.store.rootExists r = true at first
+    show m.store.rootExists r = true ∧ PlaceAgrees m.store Z.store ⟨r, l⟩
+    rw [hst] at last ⊢
+    have ne : ∀ x, r ≠ .binding a x := by
+      rintro x rfl
+      exact fresh (by simpa [Store.rootExists] using first)
+    have old : m.store.rootExists r = true := by
+      cases r with
+      | binding act x =>
+        have hn : act ∈ (bindArgs m.store a args).acts := by simpa [Store.rootExists] using last
+        rw [bind_acts] at hn
+        rcases List.mem_cons.mp hn with eq | hm
+        · exact (ne x (by rw [eq])).elim
+        · simpa [Store.rootExists] using hm
+      | _ => rfl
+    exact ⟨old, by_root (old.trans last.symm) (bind_root _ _ _ _ ne).symm⟩
+
+/-- A call or a tail transfer binds the next activation of its origin. -/
+theorem Progress.callAct (h : Progress b m) {Z : Machine P} {o : StrandId}
+    (hst : ∃ args, Z.store = bindArgs m.store (o, (m.counts o).acts) args) (hr : Z.record = m.record)
+    (ho : Z.origins = m.origins) (ht : ∃ new : List Event, Z.trace.toList = m.trace.toList ++ new) :
+    Progress b (Z.setCounts o { m.counts o with acts := (m.counts o).acts + 1 }) :=
+  h.bindCount _ hst hr ho ht (fresh_call h.base h.grows o) (Nat.le_succ _) (Nat.le_refl _)
+    (bounds_call h.valid o)
+
+/-- A start or a member binds activation zero of a new origin. -/
+theorem Progress.child (h : Progress b m) {Z : Machine P} {o : StrandId}
+    (hst : ∃ args, Z.store = bindArgs m.store (o ++ [(m.counts o).started], 0) args)
+    (hr : Z.record = m.record) (ho : Z.origins = m.origins) (ht : Z.trace = m.trace) :
+    Progress b (Z.setCounts o { m.counts o with started := (m.counts o).started + 1 }) :=
+  h.bindCount _ hst hr ho ⟨[], by rw [ht, List.append_nil]⟩ (fresh_child h.base h.grows o)
+    (Nat.le_refl _) (Nat.le_succ _) (bounds_child h.valid o)
+
+theorem Progress.dropStore (h : Progress b m) (a : ActId) :
+    Progress b { m with store := m.store.dropActivation a } := by
+  refine h.advance [] ⟨h.recorded, h.roots.drop a, h.bounds.pos, ?_, ?_⟩ (Grows.refl m)
+    (List.append_nil _).symm ?_
+  · exact fun x hx => h.bounds.number x (List.mem_filter.mp hx).1
+  · exact fun i k hx => h.bounds.child i k (List.mem_filter.mp hx).1
+  intro p _ last _
+  change (m.store.dropActivation a).rootExists p.root = true at last
+  have old : m.store.rootExists p.root = true := by
+    cases hr : p.root with
+    | binding act x =>
+      simp [hr, Store.dropActivation, Store.rootExists] at last
+      simpa [Store.rootExists] using last.1
+    | _ => rfl
+  refine ⟨old, by_root (old.trans last.symm) ?_⟩
+  let keep := fun x : Root × Held => match x.1 with
+    | .binding i _ => i != a
+    | _ => true
+  have ok : ∀ x : Root × Held, x.1 == p.root → keep x = true := by
+    rintro ⟨r, v⟩ eq
+    have e : r = p.root := beq_iff_eq.mp eq
+    subst r
+    cases hr : p.root <;> simp [keep]
+    simp [hr, Store.dropActivation, Store.rootExists] at last
+    exact last.2
+  change m.store.root? p.root =
+    ((m.store.roots.filter keep).find? (·.1 == p.root)).map (·.2)
+  rw [own_find?_filter_of_keeps _ _ ok]
+  rfl
+
+theorem Progress.drop (h : Progress b m) (a : ActId) : Progress b (m.dropActivation a) :=
+  (h.dropStore a).keep rfl rfl rfl rfl
+
+/-! ## Lifecycle and object events -/
+
+variable {id : StrandId} {obj : ObjId} {pend : List Pending} {holding : List ObjId}
+  {receiver : Option Place} {walk : Owned → List ObjId}
+
+theorem Progress.handle (h : Progress b m) (ok : endHandle m id obj receiver = .ok (n, pend)) :
+    Progress b n := by
+  simp only [endHandle] at ok
+  repeat' split at ok
+  all_goals cases ok
+  all_goals apply Progress.emit; exact h
+
+theorem Progress.handles (h : Progress b m) {os : List ObjId}
+    (ok : endHandles m id os = .ok (n, pend)) : Progress b n := by
+  induction os generalizing m n pend with
+  | nil => cases ok; exact h
+  | cons o os ih =>
+    unfold endHandles at ok
+    split at ok
+    · cases ok
+    · rename_i m₁ p h₁
+      split at ok
+      · cases ok
+      · rename_i m₂ q h₂
+        cases ok
+        exact ih (h.handle h₁) h₂
+
+theorem Progress.complete (h : Progress b m) {os : List ObjId}
+    (ok : completeStatement m id os = .ok (n, pend)) : Progress b n := by
+  induction os generalizing m n pend with
+  | nil => cases ok; exact h
+  | cons o os ih =>
+    unfold completeStatement at ok
+    split at ok
+    · cases ok
+    · rename_i m₁ p h₁
+      split at ok
+      · cases ok
+      · rename_i m₂ q h₂
+        cases ok
+        exact ih ((h.emit id [.atomicEnd o]).handle h₁) h₂
+
+theorem Progress.beginAtomic (h : Progress b m) (ok : beginStatement m id obj = .ok n) :
+    Progress b n := by
+  simp only [beginStatement] at ok
+  repeat' split at ok
+  all_goals cases ok
+  apply Progress.emit; exact h
+
+theorem Progress.shareObj (h : Progress b m) (ok : share m id holding obj p = .ok n) :
+    Progress b n := by
+  simp only [share] at ok
+  split at ok
+  · split at ok
+    · apply Progress.lifecycle _ ok
+      apply Progress.emit; exact h
+    · cases ok
+  · cases ok
+
+theorem Progress.closeObj (h : Progress b m) (ok : close m id holding p q = .ok (n, pend)) :
+    Progress b n := by
+  simp only [close] at ok
+  split at ok
+  · rename_i o t hd _ _ hp
+    apply Progress.handle _ ok
+    let a : Access := { kind := .consume, place := p }
+    exact h.put id [.access a, .close o] (a := a) hp (h.roots.of_access hd hp)
+      List.mem_cons_self rfl
+  · cases ok
+  · cases ok
+
+theorem Progress.releasePlace (h : Progress b m) (ok : release walk m id p = .ok (n, pend)) :
+    Progress b n := by
+  unfold release at ok
+  split at ok
+  · rename_i v t hg hp
+    have hr : m.store.rootExists p.root = true := by
+      cases he : m.store.root? p.root with
+      | some x => exact h.roots _ _ (ov_root?_mem he)
+      | none => cases ht : p.path <;> simp [Store.get?, ht, he] at hg
+    let a : Access := { kind := .consume, place := p }
+    have ht := h.put id [.access a] (a := a) hp (h.roots.put hr hp) List.mem_cons_self rfl
+    split at ok
+    · cases ok; exact ht
+    · cases ok; exact ht
+    · split at ok
+      · exact ht.handles ok
+      · apply Progress.handles _ ok
+        apply Progress.emit ht
+  · cases ok
+
+theorem Progress.life (h : Progress b m) (ok : endOfLife m id obj receiver = .ok (n, pend)) :
+    Progress b n := by
+  simp only [endOfLife] at ok
+  split at ok
+  · cases ok
+  · rename_i ob hob
+    split at ok
+    · cases ok
+    · cases receiver with
+      | none =>
+        simp only [Option.isSome_none] at ok
+        split at ok
+        · cases ok; apply Progress.emit; exact h
+        · cases ok
+      | some r =>
+        let x := (m.setObj obj { ob with live := false }).emit id [.endOfLife obj true]
+        have hx : Progress b x := by unfold x; apply Progress.emit; exact h
+        let root : Place := ⟨ob.kind.root obj, []⟩
+        simp only [Option.isSome_some] at ok
+        split at ok
+        · cases ok
+        · rename_i ex
+          split at ok
+          · cases ok
+          · split at ok
+            · cases ok
+            · rename_i t hp
+              cases ok
+              have present : x.store.placeExists r = true := by simpa using ex
+              simp [Store.placeExists] at present
+              have roots := hx.roots.put_after_removal present.1.1 hp
+              apply hx.written id _ roots
+              · rw [put_acts hp]; rfl
+              · intro p away
+                let a : Access := { kind := .consume, place := root }
+                let d : Access := { kind := .write, place := r }
+                exact chain (put_agrees (Store.put_root x.store root.root none)
+                  (away a List.mem_cons_self rfl))
+                  (put_agrees hp (away d (by simp [d]) rfl))
+
+theorem lifecycle_origins {v : Held} (ok : lifecycleWrite m id holding p v = .ok n) :
+    n.origins = m.origins := by
+  simp only [lifecycleWrite] at ok
+  split at ok
+  · cases ok; rw [Machine.emit_origins]
+  · cases ok
+
+theorem Progress.createObj (h : Progress b m) {kind : ObjKind} {v : Owned}
+    (ok : create m id holding obj kind walk v p = .ok n) :
+    Progress b n ∧ n.origins = m.origins := by
+  unfold create at ok
+  constructor
+  · apply Progress.lifecycle _ ok
+    let root : Place := ⟨kind.root obj, []⟩
+    let a : Access := { kind := .write, place := root }
+    let y : Machine P := { m with
+      objects := m.objects ++ [(obj, { kind, handles := 1 })]
+      walks := m.walks ++ [(obj, walk)] }
+    have hy : Progress b y := h
+    exact hy.put id [.create obj, .access a] (a := a)
+      (Store.put_root m.store root.root (some (.owned v)))
+      (h.roots.set (fun _ _ => by cases kind <;> rfl)) (by simp) rfl
+  · rw [lifecycle_origins ok, Machine.emit_origins]
+
+/-! ## Both choices at an overlap site and the writes at a join -/
+
+theorem Progress.launch (h : Progress b m) (y o : StrandId) (site : Nat) (cells : List Cell)
+    (r : StrandReach) (k : Nat) (entries : List (P × List (String × Held))) :
+    Progress b (startMembers m y o site cells r k entries).1 := by
+  induction entries generalizing m k with
+  | nil => exact h
+  | cons e rest ih =>
+    obtain ⟨point, args⟩ := e
+    rw [startMembers_cons]
+    apply ih
+    apply Progress.emit
+    refine h.child ?_ ?_ ?_ ?_
+    · exact ⟨_, rfl⟩
+    all_goals rfl
+
+theorem Progress.inOrder (h : Progress b m) (o : StrandId) (site k : Nat)
+    (entries : List (P × List (String × Held))) :
+    Progress b (inOrderMembers m o site k entries).1 := by
+  induction entries generalizing m k with
+  | nil => exact h
+  | cons e rest ih =>
+    obtain ⟨point, args⟩ := e
+    rw [inOrderMembers_cons]
+    apply ih
+    refine h.child ?_ ?_ ?_ ?_
+    · exact ⟨_, rfl⟩
+    all_goals rfl
+
+variable {reach : StrandReach} {acts : List ActId}
+
+theorem Progress.reduce (h : Progress b m) {i : Nat} {c : Cell}
+    (ok : reduceCell m id reach acts i c = .ok n) : Progress b n := by
+  simp only [reduceCell] at ok
+  repeat' split at ok
+  all_goals first
+    | (cases ok; done)
+    | (apply Progress.lifecycle _ ok; apply Progress.emit h)
+    | (cases ok; apply Progress.emit h)
+
+theorem Progress.reductions (h : Progress b m) {i : Nat} {cells : List Cell}
+    (ok : reduceCells m id reach acts i cells = .ok n) : Progress b n := by
+  induction cells generalizing m i with
+  | nil => cases ok; exact h
+  | cons c cs ih =>
+    unfold reduceCells at ok
+    split at ok
+    · rename_i m₁ h₁; exact ih (h.reduce h₁) ok
+    · cases ok
+
+theorem Progress.results (h : Progress b m) {ids : List StrandId}
+    (ok : joinResults m id reach ids = .ok n) : Progress b n := by
+  induction ids generalizing m with
+  | nil => cases ok; exact h
+  | cons i ids ih =>
+    simp only [joinResults] at ok
+    repeat' split at ok
+    all_goals first
+      | (cases ok; done)
+      | exact ih h ok
+      | (rename_i hw; exact ih (h.lifecycle hw) ok)
+
+/-! ## A whole step of any source -/
+
+/-- The host's production marks the events it appended. Their kinds stay. -/
+theorem Progress.mark (h : Progress b m) : Progress b (m.markHost b.trace.size) := by
+  obtain ⟨hb, hm, grew, es, tr, prev⟩ := h
+  refine ⟨hb, hm, grew, es.map fun e => { e with byHost := true }, Machine.markHost_append tr, ?_⟩
+  intro p first last away
+  apply prev p first last
+  simpa [List.map_map, Function.comp_def] using away
+
+/-- The host's termination appends its event and changes no store. -/
+theorem Progress.hostEnded (h : Progress b m) (v : Held) :
+    Progress b { m with ended := some v, endedByHost := true,
+                        trace := if m.record then m.trace.push
+                          { strand := [], kind := .hostTermination v, origin := [], byHost := true }
+                          else m.trace } := by
+  refine h.advance [{ strand := [], kind := .hostTermination v, origin := [], byHost := true }]
+    h.valid (Grows.refl m) ?_ ?_
+  · show (if m.record then m.trace.push _ else m.trace).toList = _
+    rw [if_pos h.recorded, Array.toList_push]
+  · intro p _ last _
+    exact ⟨last, same _ p⟩
+
+variable {C : Type} [Code C P] {c : C} {env : Env} {st : Strand P} {effects : List Effect}
+
+theorem Progress.pending (h : Progress m m) {owed : Pending}
+    (ok : pendingStep m st owed = .next n effects) : Progress m n := by
+  cases owed <;> simp only [pendingStep] at ok <;> split at ok
+  all_goals first
+    | (cases ok; done)
+    | (rename_i hr; cases ok; exact (h.releasePlace hr).strand _)
+    | (rename_i he; cases ok; exact (h.life he).strand _)
+    | (cases ok; apply Progress.strand; apply Progress.drop; exact h.emit _ _)
+
+/-- The invariant is closed under every operation a strand's step composes. -/
+theorem stepWalk (c : C) (env : Env) (s : StrandId) : StepWalk c env s (Progress (P := P)) where
+  pending := fun h _ ok _ _ _ _ _ _ => h.pending ok
+  row := fun h exec => h.row _ exec
+  set := fun h _ _ _ _ _ _ _ => h.strand _
+  emit := fun h _ => h.emit _ _
+  ended := fun h => h.keep rfl rfl rfl rfl
+  drop := fun h => h.drop _
+  write := fun h ok => h.lifecycle ok
+  counts := fun h _ ha hs _ => h.count ha hs
+  call := by
+    intro a m y o args h _ _
+    refine h.callAct ?_ ?_ ?_ ?_
+    · exact ⟨args, Machine.emit_store _ _ _⟩
+    · exact Machine.emit_record _ _ _
+    · exact Machine.emit_origins _ _ _
+    · exact ⟨_, emit_trace ({ m with store := bindArgs m.store (o, (m.counts o).acts) args } : Machine P)
+        y _ h.recorded⟩
+  start := by
+    intro a m y o entry args dest walk h _ _ _
+    apply Progress.emit
+    refine h.child ?_ ?_ ?_ ?_
+    · exact ⟨args, rfl⟩
+    all_goals rfl
+  launch := fun h _ _ => h.launch _ _ _ _ _ _ _
+  inOrder := fun h _ _ => h.inOrder _ _ _ _
+  create := by
+    intro a m n y hs o k w v p h _ ok _
+    obtain ⟨hn, eq⟩ := h.createObj ok
+    exact hn.countFrom eq (o := o) (d := { m.counts o with creations := (m.counts o).creations + 1 })
+      rfl rfl
+  share := fun h ok => h.shareObj ok
+  close := fun h ok _ _ _ _ _ _ _ => (h.closeObj ok).strand _
+  begin := fun h ok => h.beginAtomic ok
+  complete := fun h ok _ _ _ _ _ _ _ => (h.complete ok).strand _
+  reduce := fun h ok => h.reductions ok
+  results := fun h ok => h.results ok
+  commit := fun h => h.keep rfl rfl rfl rfl
+
+/-- The invariant is closed under what the host's two steps add. -/
+theorem hostWalk (s : StrandId) : HostWalk s (Progress (P := P)) where
+  mark := fun h => h.mark
+  produced := fun _ h _ _ _ => h.strand _
+  hostEnded := fun h => h.hostEnded _
+
+theorem step (h : Valid m) {src : StepSource} (ok : stepAt c env m src = some n) : Progress m n :=
+  (stepWalk c env src.concerns).source (hostWalk src.concerns) (entry h) ok
+
+theorem reached (r : Reaches c env (Machine.start c) m) : Valid m := by
+  refine reaches_invariant Valid ?_ (fun _ _ _ _ h ok => (step h ok).2.1) r
+  refine ⟨rfl, ?_, fun _ => Nat.zero_lt_succ _, ?_, ?_⟩
+  · intro x v hm
+    obtain ⟨name, _, _, rfl, _⟩ := Machine.start_root_mem hm
+    rfl
+  · intro a ha
+    simp [Machine.start] at ha
+    subst a
+    exact Nat.zero_lt_succ _
+  · intro o k hk
+    have e : o ++ [k] = [] := congrArg Prod.fst (List.mem_singleton.mp hk)
+    simp at e
+
+end PlaceFrame
+
+theorem memberPlaceFrame : MemberPlaceFrame := by
+  intro C P inst c env u v src p r ok out
+  exact (PlaceFrame.step (PlaceFrame.reached r) ok).finish out
+
+end Kernel

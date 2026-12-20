@@ -1,4 +1,5 @@
 import Fixtures.Provisional
+import Whitefoot.FirstCase
 
 /-!
 # Probes of the construct table's rows
@@ -123,9 +124,9 @@ def rangeRead (offset : String) : Except String Int :=
   | .derived t _ =>
     let act : ActId := ([], 0)
     let a := Place.binding act "a"
-    let elems := Owned.agg false 0 (.full (.int 8 false 10) (.full (.int 8 false 20) (.full (.int 8 false 30) .nil)))
+    let elems := Owned.fullArray [.int 8 false 10, .int 8 false 20, .int 8 false 30]
     let store := ((({} : Store).beginActivation act).setRoot (.binding act "a") (some (.owned elems))).setRoot
-      (.binding act "source") (some (.range a [{ a with path := [2] }, { a with path := [0] }]))
+      (.binding act "source") (some (.range a [{ a with path := [Layout.slots, 2] }, { a with path := [Layout.slots, 0] }]))
     match execRow {} (Code.rowAt (Fixture.codeOf (readSource t)) { fn := "pick", pos := [0] } act) store [] with
     | .ok s _ _ =>
       match s.get? (Place.binding act (binderName "byte" [0])) with
@@ -170,7 +171,7 @@ def startArgs (arg : String) : Except String (List Held) :=
     let store := (({} : Store).beginActivation act).setRoot (.binding act (binderName "seed" [0]))
       (some (.owned (.int 8 false 7)))
     match execRow {} (Code.rowAt (Fixture.codeOf (readSource t)) { fn := "main", pos := [1] } act) store [] with
-    | .ok _ _ (.start _ args _ _) => .ok (args.map (·.2))
+    | .ok _ _ (.start _ args _ _ _) => .ok (args.map (·.2))
     | .ok _ _ _ => .error "the row finishes with no start"
     | .stuck why => .error why
   | _ => .error "the source does not derive"

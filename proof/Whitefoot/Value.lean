@@ -70,7 +70,7 @@ end
 mutual
 /-- Whether two values are the same tree, decided part by part. The deriving
 handler gives no `DecidableEq` for a mutual pair, so the decision is written
-out; the value-equality row of the operation table computes with it. -/
+out. The operation table uses `eqValue` on operands of an equality type. -/
 def Owned.decEq : (a b : Owned) → Decidable (a = b)
   | .int k s v, .int k' s' v' =>
     if h : k = k' ∧ s = s' ∧ v = v' then
@@ -157,6 +157,42 @@ def toList : Parts → List (Option Owned)
   | .full v r => some v :: toList r
 
 end Parts
+
+-- spec WIN-1 a625e3ddc04d3723
+/-- The model's layout of a storage value: `len` is a runtime number stored
+as the value's part 0, beside `cap` and `head`, and the slots are its part 3
+[WIN-1]. Only the operations of the operation table change these words
+[OP-10, OP-13], which part L5 models. -/
+def Layout.len : Nat := 0
+
+/-- The stored capacity: a window's `cap`, or `len` for a type with no window. -/
+def Layout.cap : Nat := 1
+
+/-- The stored `head`, zero for a type whose row gives no `head` [WIN-1]. -/
+def Layout.head : Nat := 2
+
+/-- The part that holds the slots, one part per slot. -/
+def Layout.slots : Nat := 3
+
+/-- Path of a physical slot in machine storage. -/
+def Layout.slotPath (i : Nat) : Path := [Layout.slots, i]
+
+/-- A `u64` holding n. -/
+def u64V (n : Nat) : Owned := .int 64 false n
+
+/-- A full array stores all its elements in order, starting at slot zero. -/
+def Owned.arrayParts (n : Nat) (ps : Parts) : Owned :=
+  .agg false 0 (.full (u64V n) (.full (u64V n) (.full (u64V 0) (.full (.agg false 0 ps) .nil))))
+
+def Owned.fullArray (vs : List Owned) : Owned :=
+  .arrayParts vs.length (Parts.ofList (vs.map some))
+
+/-- The slot aggregate of a machine array, including the empty array. -/
+def Owned.arraySlots : Owned → Option Parts
+  | .agg false 0 (.full len (.full cap (.full head (.full (.agg false 0 ps) .nil)))) =>
+    let n := u64V ps.length
+    if len == n && cap == n && head == u64V 0 then some ps else none
+  | _ => none
 
 namespace Owned
 

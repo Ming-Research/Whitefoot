@@ -132,7 +132,8 @@ theorem typedViewSources_of_parts (entries : TypedViewsEntryFree) (verdicts : Mo
   · intro pr l3 sel p u hp
     obtain ⟨formed, fn6, regular, selected⟩ := verdicts pr l3 sel p u hp
     exact ⟨formed, fn6, regular, selected, scopes pr l3 sel p u hp⟩
-  · intro pr l3 sel p u hp
-    exact ⟨view pr l3 sel p u hp, roots enc faithful pr l3 sel p u hp (view pr l3 sel p u hp)⟩
+  · intro pr l3 sel p u hp inputs
+    have hv := view pr l3 sel p u hp inputs
+    exact ⟨hv, roots enc faithful pr l3 sel p u hp inputs hv⟩
 
 end Kernel

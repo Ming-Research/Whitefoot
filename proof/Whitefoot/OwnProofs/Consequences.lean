@@ -167,15 +167,18 @@ theorem locHolds_concretizesB {tc : TypeCells Ty} {val : Valuation} {store : Sto
     | some sel =>
       cases sel with
       | one q' =>
-        simp only [hc, Bool.and_eq_true, beq_iff_eq] at hs
+        simp only [hc, Sel.matchesCapture, Bool.and_eq_true, beq_iff_eq] at hs
         rw [hs.1] at hq
         simp only [List.mem_singleton] at hq
         subst hq
         simp [Sel.places]
       | elems b es =>
-        simp only [hc, Bool.and_eq_true, beq_iff_eq] at hs
-        rw [hs.1] at hq
-        simp [Sel.places, hq]
+        simp only [hc] at hs
+        have hb : base = some b := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hs).2
+        have hprefix := Sel.matchesCapture_prefix (x := .elems b ts) (walk := .elems b es)
+          (steps := p.steps) (by simpa only [Sel.places, Sel.base?, ← hb] using hs)
+        have mem : q ∈ es := hprefix.places_subset hq
+        simp [Sel.places, mem]
   | cover a t s =>
     simp only [locSelects, Bool.and_eq_true, List.all_eq_true] at hs
     exact hs.1 q hq
@@ -198,7 +201,7 @@ theorem nodeAt_running {R : Realized C P Ty} {m : Machine P} {st : Strand P} {f 
   rw [hnode] at hn'
   simp only [Option.some.injEq, Prod.mk.injEq] at hn'
   obtain ⟨rfl, rfl⟩ := hn'
-  unfold stepRealizes at hrz
+  unfold stepRealizes stepRealizesAt at hrz
   cases h : nodeAt? R.tc R.prog R.pr fn j with
   | none => simp [h] at hrz
   | some x =>

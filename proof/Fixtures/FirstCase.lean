@@ -1,3 +1,8 @@
+import Fixtures.FirstCaseExecution
+import Whitefoot.FirstCaseProof.Joins
+import Whitefoot.FirstCaseSchedules
+import Whitefoot.MachineKey
+import Whitefoot.ReadyArrivals
 import Fixtures.Provisional
 import Fixtures.SourceStates
 
@@ -42,25 +47,6 @@ namespace FirstCaseProbe
 
 open Kernel
 
-/-- The machines an execution passes through as `run` picks its steps, from
-`m`, at most `fuel` steps. -/
-def picked {C P : Type} [Code C P] (c : C) (env : Env) : Nat → Machine P → List (Machine P)
-  | 0, m => [m]
-  | n + 1, m =>
-    match m.ended with
-    | some _ => [m]
-    | none =>
-      match pick c env m with
-      | some m' => m :: picked c env n m'
-      | none => [m]
-
-/-- A point of a function. -/
-def sp (fn : String) (pos : List Nat) (phase : Nat := 0) : SourcePt := { fn, pos, phase }
-
-/-- The machines of the first case's execution. -/
-def firstMachines : List (Machine SourcePt) :=
-  picked firstCaseCode firstCaseEnv 2000 (Machine.start firstCaseCode)
-
 /-- The points at which a strand arrives in an execution, in order. -/
 def arrivedPoints (ms : List (Machine SourcePt)) (s : StrandId) : List SourcePt :=
   ((arrivalSteps ms).filter (·.1.strand == s)).map (·.1.frame.point)
@@ -86,7 +72,7 @@ def pendingPlace : Place := Place.binding ([], 0) (binderName "pending" [1, 0, 1
 #guard match Code.rowAt firstCaseCode (sp "main" [1, 0, 1]) ([], 0) with
   | .consume _ k _ =>
     match k (.owned (.handle ([], 0))) with
-    | .finish (.start entry args dest next) =>
+    | .finish (.start entry args dest next _) =>
       entry == sp "wait_until_set" [0] && args.map (·.1) == ["cell"] && dest == some pendingPlace &&
         next == sp "main" [1, 0, 2]
     | _ => false
@@ -414,7 +400,7 @@ def controlText : Control SourcePt → String
   | .goto n => s!"goto {reprStr n}"
   | .call e _ _ r => s!"call {reprStr e} {reprStr r}"
   | .ret _ => "ret"
-  | .start e _ _ n => s!"start {reprStr e} {reprStr n}"
+  | .start e _ _ n _ => s!"start {reprStr e} {reprStr n}"
   | .join n => s!"join {reprStr n}"
   | .joinOne _ n => s!"joinOne {reprStr n}"
   | .overlap _ _ n => s!"overlap {reprStr n}"

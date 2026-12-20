@@ -28,6 +28,7 @@ pub(crate) mod recording;
 pub(crate) mod rows;
 mod table;
 pub(crate) mod types;
+#[cfg(test)]
 mod validate;
 pub(crate) mod values;
 
@@ -35,6 +36,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) use rows::StorageRow;
 pub(crate) use point::ReadBase;
+pub(crate) use table::fixed_measure;
 pub(crate) use types::Types;
 
 use facts::Fact;
@@ -167,6 +169,7 @@ impl<'f> State<'f> {
     }
 
     /// Whether the state interned `value`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests ask whether a value is interned"))]
     pub(crate) fn interned(&self, value: ValueId) -> bool {
         value.index() < self.values.nodes().len()
     }
@@ -212,8 +215,9 @@ impl<'f> State<'f> {
     }
 
     /// The backedges into the loop header `block`, from reachable blocks,
-    /// in the order of `block`'s incoming edges: its next-header inputs
-    /// [STATE-5].
+    /// in the order of `block`'s incoming edges. A counted loop's shared
+    /// update has one such edge for all its next-header inputs.
+    #[cfg(test)]
     pub(crate) fn back_edges(&self, block: IrBlockId) -> Vec<EdgeId> {
         self.graph
             .incoming
@@ -255,9 +259,23 @@ impl<'f> State<'f> {
         self.values.ty(value)
     }
 
+    /// A run has a length and subscriptable elements but no checked type
+    /// of its own [MSR-1].
+    pub(crate) fn is_run(&self, value: ValueId) -> bool {
+        matches!(self.values.named(value), Some(types::Named::Run(_)))
+    }
+
     /// Records the checked type a value a source formed is read at.
     pub(crate) fn note_type(&mut self, value: ValueId, ty: CheckedType) -> Result<(), StateFailure> {
         self.values.note_type(value, ty)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn wait_parameter(&mut self, ty: CheckedType) -> Result<ValueId, StateFailure> {
+        let ordinal = u32::try_from(self.values.nodes().len()).map_err(|_| StateFailure("too many values".to_owned()))?;
+        let value = self.values.intern(Node::WaitParameter(ordinal));
+        self.note_type(value, ty)?;
+        Ok(value)
     }
 
     /// The checked type an analysis-phase type names.
@@ -290,6 +308,7 @@ impl<'f> State<'f> {
     /// The name of the variant `tag` selects of a value of `ty`, and whether
     /// it has no fields: `True` and `False` for `Bool`, an enum's declared
     /// variant; none for any other type.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the redundancy judgments spell a selected variant, and only the compiler's tests reach them"))]
     pub(crate) fn variant(&self, ty: CheckedType, tag: u32) -> Option<(String, bool)> {
         match ty {
             CheckedType::Bool => Some(((if tag == 1 { "True" } else { "False" }).to_owned(), true)),

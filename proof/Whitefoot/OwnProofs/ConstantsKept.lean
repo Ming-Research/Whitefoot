@@ -216,6 +216,9 @@ theorem Keeps.store {m : Machine P} {t : Store} (h : ConstsSame m.store t) :
     Keeps m ({ m with store := t } : Machine P) :=
   ⟨h, rfl⟩
 
+theorem Keeps.dropActivation (m : Machine P) (act : ActId) : Keeps m (m.dropActivation act) :=
+  ⟨Store.dropActivation_consts _ _, rfl⟩
+
 theorem lifecycleWrite_keeps {m n : Machine P} {y : StrandId} {hs : List ObjId} {p : Place} {v : Held}
     (ok : lifecycleWrite m y hs p v = .ok n) : Keeps m n := by
   simp only [lifecycleWrite] at ok
@@ -469,7 +472,7 @@ constant. -/
 theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     StepWalk c env s (Kept (P := P)) where
   pending := by
-    intro a n x st p es h hs ok _ hp _ _ _
+    intro a n x st p es h hs ok _ hp _ _ _ _
     have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
     have owed := h.before x mem
     rw [hp] at owed
@@ -503,7 +506,7 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
       split at ok
       · cases ok
       · cases ok
-        exact (h.keeps ((Keeps.emit _ _ _).trans (Keeps.store (Store.dropActivation_consts _ _)))).install tail
+        exact (h.keeps ((Keeps.emit _ _ _).trans (Keeps.dropActivation _ _))).install tail
   row := by
     intro a r code t evs ctl y h ok
     refine ⟨h.consts.trans ?_, h.before, ?_⟩
@@ -518,18 +521,18 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
     intro e he
     cases e with
     | release p w =>
-      obtain ⟨hs, adm⟩ := admitted p w he
+      have adm := (admitted p w he).2
       exact Access.admitted_not_constant adm (by simp)
     | endOfLife o r => exact absurd he (owes o r)
     | drop _ => trivial
   emit := fun h _ => h.keeps (Keeps.emit _ _ _)
   ended := fun h => ⟨h.consts, h.before, h.now⟩
-  drop := fun h => h.keeps (Keeps.store (Store.dropActivation_consts _ _))
+  drop := fun h => h.keeps (Keeps.dropActivation _ _)
   write := fun h ok => h.keeps (lifecycleWrite_keeps ok)
   counts := fun h _ _ _ _ => h.keeps (Keeps.setCounts _ _ _)
   call := fun h _ _ => h.keeps (((bindArgs_keeps _ _ _).trans (Keeps.emit _ _ _)).trans (Keeps.setCounts _ _ _))
   start := by
-    intro a m y o entry args dest h _ _
+    intro a m y o entry args dest walk h _ _ _
     refine ⟨h.consts.trans ?_, h.before, ?_⟩
     · exact (bindArgs_consts _ _ _).trans (Keeps.emit _ _ _).consts
     · refine PendingApart.of_strands (Machine.emit_strands _ _ _) ?_
@@ -539,12 +542,12 @@ theorem constantsWalk [Code C P] (c : C) (env : Env) (s : StrandId) :
   create := fun h _ ok _ => (h.keeps (create_keeps ok)).keeps (Keeps.setCounts _ _ _)
   share := fun h ok => h.keeps (share_keeps ok)
   close := by
-    intro a m n y hs hd d pend x st h ok _ _ hp _ _ _
+    intro a m n y hs hd d pend x st h ok _ _ hp _ _ _ _
     have k := close_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
   begin := fun h ok => h.keeps (begin_keeps ok)
   complete := by
-    intro a m n y os pend x st h ok _ _ hp _ _ _
+    intro a m n y os pend x st h ok _ _ hp _ _ _ _
     have k := complete_keeps ok
     exact (h.keeps k.1).install (by rw [hp]; exact k.2)
   reduce := fun h ok => h.keeps (reduceCells_keeps ok)

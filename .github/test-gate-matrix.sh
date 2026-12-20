@@ -59,6 +59,11 @@ has "$inventory" "$numbered | group_by(.kind) | all(.[]; ([.[].n] | unique | len
 output "$linux"
 has "$matrix" "length == ($inventory | length) and all(.[]; .os == \"ubuntu-24.04\")" 'Linux does not run every part of the inventory'
 has "$matrix" 'map(select(.group == "unit") | .shard) | sort == ["1/4","2/4","3/4","4/4"]' 'the shared unit setup requires four Linux parts'
+# Each job's stage seconds and budgets are keyed by its name (`<name> (<os>)`,
+# the unit of .github/junit.py stages), and the engine refuses an artifact that
+# gives one step two budgets, so no two jobs of a run share a name. A name ends
+# in its platform and macOS runs each group once (below), which covers a run
+# asking for both.
 has "$jobs" 'length == (unique | length)' 'two Linux jobs have one name'
 has "$jobs" 'all(.[]; contains("/") | not)' 'a job name holds a slash'
 has "$jobs" 'index("static (ubuntu-24.04)") != null and index("runtime (ubuntu-24.04)") != null' 'static and runtime are not run on Linux'
@@ -222,6 +227,19 @@ gate_make check-group GROUP=corpus SHARD=walk-2/3 || fail 'check-group corpus wa
 [ "$(sed -n '1s/ .*//p' "$work/make.out")" = check/corpus-walk ] || fail "a walk part runs under $(sed -n '1p' "$work/make.out")"
 grep -q 'SHARD=walk-2/3' "$work/make.out" || fail 'check-group does not hand its part to the group recipe'
 
+# Observe the whole corpus recipe's environment at its stage runner.
+# An ambient shard must never reduce the cases of a whole-group check.
+cat > "$work/corpus-environment" <<'STANDIN'
+#!/bin/sh
+printf '%s\n' "${WHITEFOOT_CONFORMANCE_SHARD-unset}"
+STANDIN
+chmod +x "$work/corpus-environment"
+WHITEFOOT_CONFORMANCE_SHARD=1/3 make -s -C "$root/compiler" --no-print-directory test-corpus \
+    SHARD=all CHECK_RUN="$work/corpus-environment" NO_CORE_DUMPS= > "$work/corpus-environment.out" \
+    || fail 'could not read the whole corpus environment'
+[ "$(cat "$work/corpus-environment.out")" = unset ] \
+    || fail "the whole corpus inherited WHITEFOOT_CONFORMANCE_SHARD=$(cat "$work/corpus-environment.out")"
+
 # A part the group does not have, a list of parts, an empty part and a group
 # with no parts are refused before any stage starts and print no label.
 for pair in 'unit 0/4' 'unit 5/4' 'unit walk-1/3' 'unit receipts' 'unit 1/3' 'corpus 1/4' 'corpus walk-4/3' 'corpus walk-1/4' \
@@ -245,12 +263,12 @@ fi
 # exact run share the second submake, and must use the build's Cargo profile.
 cat > "$work/profile" <<'PROFILE'
 #!/bin/sh
-printf '%s %s\n' "$3" "${CARGO_PROFILE_GATE_LTO-unset}"
+printf '%s %s %s\n' "$3" "${CARGO_PROFILE_GATE_LTO-unset}" "${CARGO_PROFILE_GATE_OPT_LEVEL-unset}"
 PROFILE
 chmod +x "$work/profile"
 unit_profile() (
     group=$1 shard=$2 environment=$3 os=$4 expected=$5
-    unset CARGO_PROFILE_GATE_LTO GITHUB_ACTIONS RUNNER_OS RUNNER_ENVIRONMENT
+    unset CARGO_PROFILE_GATE_LTO CARGO_PROFILE_GATE_OPT_LEVEL GITHUB_ACTIONS RUNNER_OS RUNNER_ENVIRONMENT
     if [ -n "$environment" ]; then
         export GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=$environment RUNNER_OS=$os
     fi
@@ -258,15 +276,20 @@ unit_profile() (
         "_check-$group" SHARD="$shard" MAKE="$work/profile" > "$work/profile.out" \
         || fail "could not read the profile for $group $shard"
     [ "$(cat "$work/profile.out")" = "test-build-$group $expected
-test-$group $expected" ] || fail "unexpected local LTO for $group $shard on $environment/$os: $(cat "$work/profile.out")"
+test-$group $expected" ] || fail "unexpected gate profile for $group $shard on $environment/$os: $(cat "$work/profile.out")"
 )
-unit_profile unit 2/4 github-hosted Linux off
-unit_profile unit 2/4 self-hosted Linux unset
-unit_profile unit 2/4 '' Linux unset
-unit_profile unit all github-hosted Linux unset
-unit_profile unit all github-hosted macOS unset
-unit_profile unit 2/4 github-hosted macOS unset
-unit_profile corpus walk-2/3 github-hosted Linux unset
+unit_profile unit 1/4 github-hosted Linux 'off s'
+for shard in 2/4 3/4 4/4; do
+    unit_profile unit "$shard" github-hosted Linux 'off unset'
+done
+for shard in 1/4 2/4; do
+    unit_profile unit "$shard" self-hosted Linux 'unset unset'
+    unit_profile unit "$shard" '' Linux 'unset unset'
+    unit_profile unit "$shard" github-hosted macOS 'unset unset'
+done
+unit_profile unit all github-hosted Linux 'unset unset'
+unit_profile unit all github-hosted macOS 'unset unset'
+unit_profile corpus walk-2/3 github-hosted Linux 'unset unset'
 
 # The toolchain wait runs where a group's tests begin if the group compiles
 # first, and before its stage starts otherwise. The build comes
@@ -394,18 +417,26 @@ check_ubuntu_apt "$here/workflows/compiler-release.yml" build compiler-release/b
 [ "$apt_failed" = 0 ] || fail 'hosted Ubuntu tool setup does not select only Ubuntu sources'
 ! grep -qE 'matrix\.stage|GATE_GROUPS|GATE_PLATFORMS' "$workflow" "$here/gate-both-platforms.sh" || fail 'the workflow or the final job script still reads the group x platform inputs'
 
-# The two tests that the corpus parts name in full exist under those names in
-# the conformance adapter, and the walk reads the variable the helper sets:
-# a rename fails here and not in the first gate run that lists the tests.
-for variable in walk receipts; do
+# The corpus selections resolve to test functions. The walks use the
+# selector that reads the same variable as the runner sets.
+for variable in walk receipts ledger path_coverage; do
     name=$(sed -n "s/^my \\\$$variable = '\\(.*\\)';\$/\\1/p" "$here/shard-tests.pl")
     [ -n "$name" ] || fail "shard-tests.pl names no $variable test"
     function=${name##*::}
-    [ "${name%::*}" = conformance::adapter ] || fail "shard-tests.pl's $variable test is not in conformance::adapter: $name"
-    [ "$(grep -c "^fn $function()" "$root/compiler/tests/conformance/adapter.rs")" = 1 ] || fail "the adapter has no single test $function"
-    grep -B1 "^fn $function()" "$root/compiler/tests/conformance/adapter.rs" | grep -qx '#\[test\]' || fail "$function is not a test"
+    case "${name%::*}:$variable" in
+        conformance::adapter:walk|conformance::adapter:receipts) source=conformance/adapter.rs ;;
+        conformance::adapter::ledger:ledger) source=conformance/adapter/ledger.rs ;;
+        receipt_coverage:path_coverage) source=receipt_coverage/mod.rs ;;
+        *) fail "shard-tests.pl's $variable test is in an unexpected module: $name" ;;
+    esac
+    [ "$(grep -c "^fn $function()" "$root/compiler/tests/$source")" = 1 ] || fail "$source has no single test $function"
+    grep -B1 "^fn $function()" "$root/compiler/tests/$source" | grep -qx '#\[test\]' || fail "$function is not a test"
 done
-grep -qF 'std::env::var("WHITEFOOT_CONFORMANCE_SHARD")' "$root/compiler/tests/conformance/adapter.rs" || fail 'the adapter does not read WHITEFOOT_CONFORMANCE_SHARD'
+for source in conformance/adapter.rs conformance/adapter/ledger.rs receipt_coverage/mod.rs; do
+    grep -qF 'corpus::shard(' "$root/compiler/tests/$source" || fail "$source does not use the corpus shard selector"
+done
+grep -qF 'const SHARD_VARIABLE: &str = "WHITEFOOT_CONFORMANCE_SHARD";' "$root/compiler/tests/conformance/corpus.rs" || fail 'the corpus shard variable has changed'
+grep -qF 'std::env::var(SHARD_VARIABLE)' "$root/compiler/tests/conformance/corpus.rs" || fail 'the corpus shard selector does not read its environment variable'
 grep -qF 'ENV{WHITEFOOT_CONFORMANCE_SHARD} = $walk_shard' "$here/shard-tests.pl" || fail 'shard-tests.pl does not set WHITEFOOT_CONFORMANCE_SHARD'
 
 echo 'test-gate-matrix: ok'

@@ -26,15 +26,19 @@ structure Sound (m : Machine P) (st : Strand P) : Prop where
   used : Reserved m st.id
   result : Result st.id st
   redirects : Redirects st.id st.redirect
-  within : st.member = false → st.within = []
+  /-- A context reaches what it holds itself, through no copies. -/
+  within : st.member = false → st.within = [] ∧ st.redirect = []
   empty : st.member = true → st.holding = []
   stack : Stack m st.id st.frames
-  running : st.completed = false → ∃ f fs, st.frames = f :: fs
+  /-- An unfinished strand without a frame still owes its final activation drop. -/
+  draining : st.completed = false → st.frames = [] →
+    ∃ ps act, st.pending = ps ++ [.drop act]
   finished : st.completed = true → st.frames = []
   pending : Queue st.origin (st.frames.map Frame.act) st.pending
+  /-- A strand waiting at a host call is a context: no member submits one. -/
   host : ∀ k d writes next produced, st.mode = .host k d writes next produced →
     Local st.origin d ∧ (∀ p ∈ writes, Local st.origin p) ∧
-    (∀ v, produced = some v → v.targets = none)
+    (∀ v, produced = some v → v.targets = none) ∧ st.member = false
   atomic : ∀ o h seen next, st.mode = .atomic o h seen next →
     st.member = false ∧ seen.length ≤ h.words.length
   joining : ∀ js cells next, st.mode = .joining js cells next →
@@ -46,6 +50,23 @@ theorem Sound.owner (h : Sound m st) : Owner m st.id st.origin := by
   · rename_i f fs eq
     exact (h.stack.frame f (by rw [eq]; exact List.mem_cons_self)).owner
   · exact ⟨h.used, self _, fun _ _ pre => pre⟩
+
+theorem Sound.running (h : Sound m st) (live : st.completed = false) (ready : st.pending = []) :
+    ∃ f fs, st.frames = f :: fs := by
+  cases frames : st.frames with
+  | cons f fs => exact ⟨f, fs, rfl⟩
+  | nil =>
+    obtain ⟨ps, act, eq⟩ := h.draining live frames
+    simp [ready] at eq
+
+theorem Sound.pendingTail (h : Sound m st) {p : Pending} {ps : List Pending}
+    (work : st.pending = p :: ps) (live : st.completed = false) (frames : st.frames = []) :
+    (∃ qs act, ps = qs ++ [.drop act]) ∨ ∃ act, p = .drop act ∧ ps = [] := by
+  obtain ⟨qs, act, eq⟩ := h.draining live frames
+  rw [work] at eq
+  cases qs with
+  | nil => exact .inr ⟨act, List.cons.inj eq⟩
+  | cons q qs => exact .inl ⟨qs, act, (List.cons.inj eq).2⟩
 
 theorem reachRedirect (st : Strand P) : st.reach.redirect = st.redirect := by
   unfold Strand.reach
@@ -72,6 +93,9 @@ structure Waiting (b : MemberSite P) (m : Machine P) (st parent : Strand P)
   readOnly : st.reach.readOnly = parent.reach.readOnly
   inherited : parent.reach.redirect <:+ st.redirect
   copies : ∀ i cl, b.cells[i]? = some cl → (cl.cell, copyPlace (st.id, 0) i) ∈ st.redirect
+  /-- The launch put this member's copies before the parent's redirects. -/
+  exact : st.redirect = (((List.range b.cells.length).zip b.cells).map fun (i, cl) =>
+    (cl.cell, copyPlace (st.id, 0) i)) ++ parent.reach.redirect
 
 theorem Waiting.atParent (h : Waiting b m st parent ids) : m.strand? parent.id = some parent :=
   by rw [foundId h.lookup]; exact h.lookup
@@ -167,12 +191,13 @@ theorem Waiting.move (h : Waiting b m st parent ids) (g : Progress m n)
   have reach := same.inheritReach mem
   have redirect : t.redirect = st.redirect := by rw [← reachRedirect t, reach, reachRedirect]
   refine ⟨same.starter.trans h.starter, holds, h.active, h.pending, h.mode, ?_, h.siblings,
-    h.frames, h.reach, ?_, ?_, ?_, ?_⟩
+    h.frames, h.reach, ?_, ?_, ?_, ?_, ?_⟩
   · rw [same.id]; exact h.listed
   · rw [reach]; exact h.holding
   · rw [reach]; exact h.readOnly
   · rw [redirect]; exact h.inherited
   · rw [redirect, same.id]; exact h.copies
+  · rw [redirect, same.id]; exact h.exact
 
 /-- The conclusions needed from inversion of a single actual step. -/
 structure Advance (c : C) (env : Env) (last m n : Machine P) (s : StrandId)
@@ -183,6 +208,11 @@ structure Advance (c : C) (env : Env) (last m n : Machine P) (s : StrandId)
   stepping : ∃ t, m.strand? s = some t ∧ t.completed = false ∧
     ∀ js cells next, t.mode = .joining js cells next → t.pending = [] → Clear m js
   protect : ∀ x, Active m x → ¬ x <+: m.originOf s → Protected m n x
+  /-- The places of the step's accesses and the activations it begins or ends. -/
+  locality : ∃ ids : List StrandId, Trace (m.originOf s) ids m n ∧
+    (∀ a : ActId, (a ∈ m.store.acts ↔ a ∈ n.store.acts) ∨ a.1 = m.originOf s ∨ a.1 ∈ ids ∨
+      ∃ len, Fresh (m.originOf s) (m.counts (m.originOf s)).started len a.1) ∧
+    (∀ x ∈ ids, Child m (m.originOf s) x) ∧ Clear m ids
 
 def Preserves (c : C) (env : Env) (last : Machine P) : Prop :=
   ∀ m n src, Reaches c env (Machine.start c) m → stepAt c env m src = some n →
