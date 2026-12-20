@@ -8496,4 +8496,57 @@ def stateBindingChecks (L : Lowered) : Option (Bool × Bool × Bool) := do
   [(true, [], some 0, []), (true, [], some 0, [("RowsKeepHandles", "function 0 node 2"),
     ("RowSelectionKept", "function 0 node 2: v"), ("RowLastBinding", "function 0 node 2: r")])]
 
+/-- Exchange a local with the state, bind through the statement's
+reference, and optionally exchange back. No assignment saves an old
+value. The local goes out of scope in this node. -/
+def stateExchange (v : Owned) (restore : Bool) : Lowered :=
+  let b := (stateAtBinding (u 1)).prog.getD 0 {}
+  let swap : Ev T := .swap (via "v") (B "x")
+  let events : List (Ev T) := [.init "x" (.leaf (lit v)), swap, .formRef "r" (via "v")] ++
+    (if restore then [swap] else []) ++ [.scopeExit [["x"]]]
+  { prog := [{ b with locals := ("x", "u64", .own) :: b.locals, nodes := b.nodes.set 2 (nd events [3]) }] }
+
+/-- Begin on the same handle, stored at its own type or at the handle
+type of a ring. Both handles have the same representation. -/
+def stateBegin (ring : Bool) : Lowered :=
+  let t := if ring then "Shared<Ring<Shared>>" else "Shared"
+  let s := if ring then "Ring<Shared>" else "u64"
+  { prog := [{
+    locals := [("h", "Shared", .own), ("k", t, .own), ("v", s, .ref)]
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+      nd [.init "k" (.leaf (mv (B "h")))] [2],
+      nd [.atomicBegin "v" (B "k") []] [3],
+      nd [.atomicEnd "v"] [4],
+      nd [.scopeExit [["v"]]] [5],
+      nd [.scopeExit [["h", "k"]]] [6],
+      nd [retStatus 0] []] }] }
+
+/-- Take the last element of a shared ring. The consume precedes the
+length write, and the reference to the whole ring stays valid. -/
+def stateTake : Lowered :=
+  let b := (ringRelease true).low.prog.getD 0 {}
+  { prog := [{ b with
+    locals := ("v", "Ring<Shared>", .ref) :: ("taken", "Shared", .own) :: b.locals
+    nodes := b.nodes.take 5 ++ [
+      nd [.atomicBegin "v" (B "holder") []] [6],
+      nd [.pop (via "v") "taken"] [7],
+      nd [.scopeExit [["taken"]]] [8],
+      nd [.atomicEnd "v"] [9],
+      nd [.scopeExit [["v"]]] [10],
+      nd [.scopeExit [["x1", "x2", "slots", "r", "holder"]]] [11],
+      nd [retStatus 0] []] }] }
+
+#eval expectEq "shared state at an exchange, a begin and a take" ([
+    stateExchange (u 1) true, stateExchange (.agg false 0 .nil) true,
+    stateExchange (u 1) false, stateExchange (.agg false 0 .nil) false,
+    stateBegin false, stateBegin true, stateTake].map fun L =>
+    let r := checkRun L
+    (judgedPremisesHold L, premisesMissed L, r.exit, r.findings))
+  (List.replicate 7 (true, [], some 0, []))
+
+#eval expectEq "selection immediately after exchange" ([true, false].map fun restore =>
+    stateBindingChecks (stateExchange (.agg false 0 .nil) restore))
+  [some (true, true, true), some (true, true, true)]
+
 end OwnCounter
