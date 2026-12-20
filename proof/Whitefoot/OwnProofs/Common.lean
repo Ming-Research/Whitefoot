@@ -588,7 +588,7 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
       (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true := by
   unfold stepLeaves at h
   simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h.1.1
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h.1
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
 
 /-- A record an atomic statement's begin accounts for writes the statement's
