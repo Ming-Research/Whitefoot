@@ -2295,6 +2295,85 @@ private def twice : Lowered := { two with
 
 #eval expectEq "unchanged walks, only the row differs" (stateRelease twice 4) (some (true, true, false, false))
 
+/-! ### A state release after which no row runs
+
+`earlyEnd` and `twice` fail realization at the row after the state release,
+which checks the open statement's state at its end (`openStateFit`). In
+`thrice` two moves write the handle of `h`'s object, so the exit ends that
+object's handles three times. The second end is the last. The object's end of
+life and its state's release come before the third end [EXEC-2], whose release
+is stuck. No row runs once the state is gone, and the pending state release
+still ends agreement. `three` is the control. -/
+
+private def three : Lowered := { prog := [{
+  locals := [("h", "Shared", .own), ("k", "Shared", .own), ("n", "Shared", .own), ("v", "u64", .ref),
+    ("u", "Shared", .own), ("w", "Shared", .own)],
+  nodes := [
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+    nd [.share "k" (.leaf (lit (u 1))) "u64"] [2],
+    nd [.share "n" (.leaf (lit (u 2))) "u64"] [3],
+    nd [.atomicBegin "v" (B "h") []] [4],
+    nd [.init "u" (.leaf (mv (B "k")))] [5],
+    nd [.init "w" (.leaf (mv (B "n")))] [6],
+    nd [.scopeExit [["h", "k", "n", "u", "w"]]] [7],
+    nd [.atomicEnd "v"] [8],
+    nd [.scopeExit [["v"]]] [9],
+    nd [retStatus 0] []] }] }
+
+private def thrice : Lowered := { three with
+  patch := [((0, 4), patchRow (fun _ _ => .owned (.handle ([], 0))) id),
+    ((0, 5), patchRow (fun _ _ => .owned (.handle ([], 0))) id)] }
+
+/-- The first machine from `m`, within `n` steps of its one strand, whose
+strand owes the release of an object's state next. -/
+private def toStateRelease (L : Lowered) : Nat → Machine Pt → Option (Machine Pt)
+  | 0, _ => none
+  | n + 1, m =>
+    match m.strands with
+    | [st] =>
+      match st.pending with
+      | .release ⟨.state _, []⟩ _ :: _ => some m
+      | _ => (stepBy L {} m []).bind (toStateRelease L n)
+    | _ => none
+
+-- As `stateRelease`, from the machine whose next step releases the state;
+-- last, whether the strand still owes a step after that release and that
+-- step is stuck.
+private def stuckRelease (L : Lowered) (j : Nat) : Option (Bool × Bool × Bool × Bool × Bool) := do
+  let start := (checkRunUntil L (· == (0, j))).machine
+  let m ← (stepBy L {} start []).bind (toStateRelease L 8)
+  let someBody ← L.prog[0]?
+  let a ← ((analyzeBody cells (L.pr 0) someBody).pass.ins[j + 1]?).bind id
+  let [st] := m.strands | none
+  let [f] := st.frames | none
+  let .release p _ :: _ := st.pending | none
+  guard (m.record && m.ended.isNone && st.id == [] && st.holding == [([], 0)] &&
+    f.point == (0, j + 1) && p == ⟨.state ([], 0), []⟩ &&
+    a.holders.any fun h => h.name == "v" && h.invalid.isNone)
+  let r := Root.binding f.act "v"
+  guard (m.store.root? r == some (.ref p) && refValid m.trace r)
+  let rt := stackRootTy L.prog some st.frames m.store
+  let shared := targetsShared cells (valOf [] f.act) m.store rt someBody f.act (fun _ => none) a
+  let m' ← stepBy L {} m []
+  guard (m'.ended.isNone && (m'.store.root? p.root).isNone)
+  let [st'] := m'.strands | none
+  let stuck := match stepStrand L {} m' [] with
+    | .stop (.stuck _) => true
+    | _ => false
+  return ((machineChecks cells L [] m []).isEmpty, shared, refValid m'.trace r,
+    ((machineChecks cells L [] m' []).filter (·.1.startsWith "FrameAgrees")).isEmpty,
+    !st'.pending.isEmpty && stuck)
+
+#guard premisesHold three && stepPremisesHold three
+#eval expectEq "three's run" ((checkRun three).exit, (checkRun three).findings.map fun (k, w) => k ++ ": " ++ w)
+  (some 0, ([] : List String))
+#eval expectEq "thrice's premises and stop" [premisesHold thrice, (checkRun thrice).stuck thrice] [true, true]
+#eval expectEq "thrice's unrealized steps" ((checkRun thrice).of "realizes") []
+#eval expectEq "the moves write the wrong handle" ((checkRun thrice).of "RowsKeepHandles")
+  ["function 0 node 4", "function 0 node 5"]
+#eval expectEq "agreement, sharing, then validity, agreement and a stuck owed step after release"
+  (stuckRelease thrice 6) (some (true, true, false, false, true))
+
 /-- The walk of every interleaving of `L` under the empty environment, with
 `test` at each machine and no test at an end; false also where an
 interleaving takes 40 steps. -/
@@ -2303,15 +2382,15 @@ private def walkTesting (test : Machine Pt → Bool) (L : Lowered) : Bool :=
 
 -- With no test every walk is true, so 40 steps bound each execution.
 #eval expectEq "every walk ends within its bound"
-  ([atomicShell, earlyEnd, two, twice, atomicG].map (walkTesting fun _ => true))
-  [true, true, true, true, true]
+  ([atomicShell, earlyEnd, two, twice, three, thrice, atomicG].map (walkTesting fun _ => true))
+  [true, true, true, true, true, true, true]
 
--- The liveness premise is false of both faulty lowerings and true of both
--- controls and of `atomicG`, whose completion ends the statement's last
--- handle, ended machines included.
+-- The liveness premise is false of the three faulty lowerings and true of
+-- the three controls and of `atomicG`, whose completion ends the statement's
+-- last handle, ended machines included.
 #eval expectEq "the objects of unfinished statements live"
-  ([atomicShell, earlyEnd, two, twice, atomicG].map (walkTesting statementObjectsLiveB))
-  [true, false, true, false, true]
+  ([atomicShell, earlyEnd, two, twice, three, thrice, atomicG].map (walkTesting statementObjectsLiveB))
+  [true, false, true, false, true, false, true]
 
 /-- Along the steps `stateRelease` takes from node `j` (the exit, both
 releases and the end of life), the liveness test at each machine, and
