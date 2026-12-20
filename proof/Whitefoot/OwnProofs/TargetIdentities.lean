@@ -91,7 +91,8 @@ theorem IdsBelow.consume (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) :
     IdsBelow n (consumeEffect c a p) := by
   unfold consumeEffect
   split
-  · exact (ha.invalidate _ _ _).kill _
+  · rename_i x _
+    exact (ha.invalidate _ _ _).kill x
   · exact fold_inv (IdsBelow n) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem IdsBelow.leaf (ha : IdsBelow n a) (c : Ctx Ty) (l : Leaf Ty) :
@@ -149,7 +150,8 @@ theorem IdsBelow.pop (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) (x : Strin
   · exact ha
   · split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · exact ((ha.invalidate _ _ _).write _ _).bind _
+    · have noted : IdsBelow n (a.recordWrite (resolve a p)) := ha
+      exact ((noted.invalidate _ _ _).write _ _).bind _
 
 theorem IdsBelow.form (ha : IdsBelow n a) (c : Ctx Ty) (x : String) (p : RPlace Ty) :
     IdsBelow n (formRef c a x p).1 := by

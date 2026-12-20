@@ -562,7 +562,8 @@ theorem Declared.pop (h : Declared b a) (c : Ctx Ty) (p : RPlace Ty) (x : String
   · exact h
   · split
     · exact (h.window _ _ _ _).write _ _
-    · exact (h.restrict ((Restricts.refl a).invalidate _ _ _)).write _ _
+    · let noted := a.recordWrite (resolve a p)
+      exact (h.restrict ((Restricts.refl noted).invalidate _ _ _)).write _ _
 
 theorem Declared.form (h : Declared b a) (c : Ctx Ty) {x : String} (hx : b.isRef x = true)
     (p : RPlace Ty) : Declared b (formRef c a x p).1 := by

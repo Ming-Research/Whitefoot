@@ -234,7 +234,8 @@ theorem TargetsLive.pop {a : AState Ty} (ha : TargetsLive a) (c : Ctx Ty) (p : R
   · exact ha
   · split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · exact ((ha.invalidate _ _ _).write _ _).bind _
+    · have noted : TargetsLive (a.recordWrite (resolve a p)) := ha
+      exact ((noted.invalidate _ _ _).write _ _).bind _
 
 /-! ## What a formation binds -/
 
