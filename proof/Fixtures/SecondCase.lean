@@ -218,7 +218,7 @@ private def indirectCount (n : Nat) (target : Option Nat := none)
 
 private def branchCount (n m : Nat) : Option Tree := do
   let lines := secondCaseLines ++ [
-    "fn relay(flag: u64) -> result: unit {",
+    "fn relay(flag: u64) -> result: unit pure {",
     "  let a = array_filled::<u64, 4>(value: 0_u64);",
     "  let n = " ++ toString n ++ "_u64;", "  let m = " ++ toString m ++ "_u64;",
     "  let p = &n;", "  if flag <= 4_u64 {", "    set p = &m;", "  }",
@@ -240,6 +240,7 @@ private def branchCounts (n m : Int) (c : CountCode) (st : CountState) (name : S
       readFrom [4, 0, 0] j [i, k] m && readFrom [4] j [i, k] n
   | _, _ => false
 
+#guard (branchCount 2 4).isSome && (branchCount 4 5).isSome
 #guard (branchCount 2 4).any fun t => fillCheck t "relay" [5] true (branchCounts 2 4)
 #guard (branchCount 4 5).any fun t => fillCheck t "relay" [5] false (branchCounts 4 5)
 
@@ -249,8 +250,7 @@ private def branchCounts (n m : Int) (c : CountCode) (st : CountState) (name : S
   let read : RefRead := { target, version := "current", path := [] }
   let current : Held := .owned (u64V 5)
   let memo := [("first", some (.owned (u64V 4))), ("current", some current)]
-  let v : SValuation := { base := fun _ => none, own := fun _ => none,
-    took := fun _ => some 0, place := fun _ => none }
+  let v : SValuation := { base := fun _ => none, own := fun _ => none, took := fun _ => some 0, place := fun _ => none }
   let value := fun v reads => nodeContent secondCaseStateSetting v memo (fun _ => none)
     ⟨"count", .val (.refRead reads), MT.owned (.int 64 false)⟩
   value v [read] == some current && (value { v with took := fun _ => none } [read]).isNone &&
