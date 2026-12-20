@@ -485,6 +485,16 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
             | none => []
     | .ok _ => []
 
+/-- The edge is established by the member name in the interface. Waiting
+for the table to be published here could hide the very cycle that prevents
+publication. Qualifying arguments are checked by the caller. -/
+def bindingMemberDependency (sc : NameScope) (pt : Point) (site : Site)
+    (q : Modules.Path) : Option DeclRef := do
+  let some (.binding r b) := fnArgGroup sc q pt site | none
+  let i ← declaredBindingInterface sc r b
+  let _ ← i.members.findIdx? (·.name == q.comps.getLast?.getD "")
+  return r
+
 -- spec FN-3 db964441908c6f55
 /-- The bindings a binding's expansion names: those its application's
 arguments and its entries' arguments name, as `bindingArgsAt` reads both.
@@ -498,15 +508,12 @@ def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
         | .ok (.target (.decl r b) _) => if b.kind == .binding then some r else none
         | _ => none
       | _ => none
-  let member (pt : Point) (site : Site) (q : Modules.Path) : Option DeclRef :=
-    match fnArgTarget sc q pt site with
-    | .ok (.member r ..) => some r
-    | _ => none
   ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++
     d.entries.flatMap (fun e =>
-      (if e.qualifier.isEmpty then (member none e.site e.fn).toList else []) ++
+      (if e.qualifier.isEmpty then (bindingMemberDependency sc none e.site e.fn).toList else []) ++
       (e.qualifier ++ e.targs).flatMap (named e.site)) ++
-    (L3.rawTokens d).filterMap (fun (pt, site, q, _, a, _) => if a == 0 then member pt site q else none)
+    (L3.rawTokens d).filterMap (fun (pt, site, q, _, a, _) =>
+      if a == 0 then bindingMemberDependency sc pt site q else none)
 
 /-- A cycle of `deps` steps through `start`, searched breadth first within
 `fuel` rounds: the shortest path from one of `start`'s successors back to
@@ -553,21 +560,34 @@ def extraFnArgs (sc : NameScope) (site : Site) (spelling : String) (target : FnA
     some (condRej "FN-3" 9 site (spelling :: items.map argumentSpelling))
   else none
 
-/-- A written interface qualifier names an in-scope introduction [FN-3].
-An ordinary lookup failure still belongs to the name that failed to resolve. -/
+/-- Group lookup alone does not select a callable. An unavailable
+binding table is judged at its declaration, a malformed qualifier at
+the application, and a missing member at the entry or raw argument. -/
 def fnArgNameFaults (sc : NameScope) (q : Modules.Path) (pt : Point) (site qualifierSite : Site)
     (qualifier : List TyW) (miss : Miss) : List Staged :=
   let use := fnArgNameUse q pt (if qualifier.isEmpty then site else qualifierSite)
+  let missing := [(Modules.Stage.semantic, condRej "FN-3" 6 site
+    [qualifiedCalleeSpelling q (qualifier.map argumentSpelling), "no such member"])]
   match fnArgGroup sc q pt site with
   | some (.iface r _) =>
-    if !qualifier.isEmpty && (fnArgIntroduction sc r qualifier).isNone then
+    if (fnArgIntroduction sc r qualifier).isNone then
       [(.semantic, condRej "FN-3" 3 qualifierSite
         [qualifierSpelling q (qualifier.map argumentSpelling), "the application names no introduction in scope"])]
+    else missing
+  | some (.binding r b) =>
+    if !qualifier.isEmpty then
+      [(.semantic, condRej "FN-3" 3 qualifierSite
+        [qualifierSpelling q (qualifier.map argumentSpelling), "a binding name takes no arguments"])]
+    else if (declaredBindingInterface sc r b).any fun i =>
+        (i.members.findIdx? (·.name == q.comps.getLast?.getD "")).isNone then missing
     else []
-  | some (.binding ..) => []
   | none =>
-    let miss := match lookup sc use with | .error found => found | _ => miss
-    ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
+    match lookup sc use with
+    | .error found => ((missRejection use found).map fun r => (Modules.Stage.resolution, r)).toList
+    | .ok _ =>
+      match miss with
+      | .qualified => [(.semantic, condRej "FN-3" 6 site [q.text, "not a function argument"])]
+      | _ => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
 
 /-- Resolve each selected function independently of the binding's
 header and member table. Its instantiation is checked at the entry
@@ -978,10 +998,6 @@ def edgesOf (sc : NameScope) (d : DeclView) : List Edge :=
     | _ => []
   nominal ++ calls
 
-/-- Whether a type argument is closed: no type parameter of the caller
-occurs in it at any depth. -/
-def Ty.closed (t : Ty) : Bool := t.paramsIn.isEmpty
-
 -- spec FN-6 d6536124b7de98df
 -- spec FN-6 1a4b61b2ae3d5769
 -- spec FN-6 1b046819f7be569b
@@ -1013,32 +1029,28 @@ def EdgeArg.text : EdgeArg → String
   | .c a => a.text
   | .fn q _ _ => s!"fn {q.text}"
 
-/-- The templates a template reaches through edges within `fuel` steps. -/
-def reachNodes (edges : InstNode → List Edge) : Nat → List InstNode → List InstNode
-  | 0, seen => seen
-  | fuel + 1, seen =>
-    let new := (seen.flatMap fun n => (edges n).map (·.dst)).filter (!seen.contains ·)
-    if new.isEmpty then seen else reachNodes edges fuel (seen ++ new)
-
 -- spec FN-6 2b19aadefcab17d0
 -- spec FN-6 549124de5248f861
 -- spec FN-6 0888c86fc6517fec
 -- spec FN-6 52b576ad75051afe
 -- spec FN-6 22b538a12d51fbbc
 -- spec FN-6 9467d5c464795320
-/-- FN-6 over a program's templates: within every recursive component, each
-argument an edge supplies is admitted at its position, so no recursion
-forms ever more instances; another is rejected at the call or the type that
-supplies it, payload the cycle and the changed argument. -/
-def fn6Faults (nodes : List (InstNode × List Edge)) : List Staged :=
-  let edges (n : InstNode) : List Edge := ((nodes.lookup n)).getD []
-  let fuel := nodes.length + 1
-  nodes.flatMap fun (n, es) =>
+/-- FN-6 checks each edge with a return path whose source `owned` keeps;
+the whole graph supplies the paths back. Start the breadth-first
+walk at this edge's destination so its witness includes the offending
+edge. A shortest return visits each template at most once. Prepending
+the source closes the cycle, including for a self-edge. -/
+def fn6Faults (owned : InstNode → Bool) (nodes : List (InstNode × List Edge)) : List Staged :=
+  let deps (n : InstNode) := ((nodes.lookup n).getD []).map (·.dst)
+  (nodes.filter fun x => owned x.1).flatMap fun (n, es) =>
     es.flatMap fun e =>
-      if (reachNodes edges fuel [e.dst]).contains n then
+      match bindingCycle deps n (nodes.length + 1) [[e.dst]] [e.dst] with
+      | none => []
+      | some path =>
+        let cycle := (n :: path).map DeclRef.text
         e.positioned.filterMap fun (k, a) =>
           if a.admitted k then none
-          else some (Modules.Stage.semantic, plainRej "FN-6" e.site [n.text, e.dst.text, a.text])
-      else []
+          else some (Modules.Stage.semantic,
+            { plainRej "FN-6" e.site (cycle ++ [a.text]) with repair := some (reprStr Repair.given) })
 
 end Kernel

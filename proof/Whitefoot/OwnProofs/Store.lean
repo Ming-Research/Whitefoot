@@ -66,6 +66,28 @@ theorem root?_beginActivation (s : Store) (act : ActId) (r : Root) :
 theorem get?_beginActivation (s : Store) (act : ActId) (p : Place) :
     (s.beginActivation act).get? p = s.get? p := rfl
 
+/-- Dropping an activation can remove roots but cannot expose an older
+value of a root that remains. -/
+theorem root?_of_dropActivation {u : Store} {act : ActId} {r : Root} {x : Held}
+    (hx : (u.dropActivation act).root? r = some x) : u.root? r = some x := by
+  let keep := fun (p : Root × Held) =>
+    match p.1 with
+    | .binding a _ => a != act
+    | _ => true
+  change ((u.roots.filter keep).find? (·.1 == r)).map Prod.snd = some x at hx
+  by_cases hk : keep (r, x) = true
+  · have keep_all : ∀ p : Root × Held, (p.1 == r) = true → keep p = true := by
+      rintro ⟨q, w⟩ he
+      have eq : q = r := beq_iff_eq.mp he
+      subst q
+      exact hk
+    rw [own_find?_filter_of_keeps keep (fun p => p.1 == r) keep_all] at hx
+    exact hx
+  obtain ⟨⟨q, w⟩, he, rfl⟩ := Option.map_eq_some_iff.mp hx
+  have eq : q = r := by simpa using List.find?_some he
+  subst q
+  exact (hk (List.mem_filter.mp (List.mem_of_find?_eq_some he)).2).elim
+
 /-- A root set to hold `h`, or nothing, holds `h`. -/
 theorem root?_setRoot_self (s : Store) (r : Root) (h : Option Held) : (s.setRoot r h).root? r = h := by
   cases h with
