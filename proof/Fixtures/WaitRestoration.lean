@@ -796,7 +796,8 @@ theorem sourceWhenWithOutstandingDutyRefused (view : Judgment SourcePt)
   simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at seen
   obtain ⟨⟨live, pending⟩, seen⟩ := seen
   cases mode : st.mode <;> simp only [mode, Bool.false_eq_true] at seen
-  cases head : st.frames.head? <;> simp only [head, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at seen
+  cases head : st.frames.head? <;>
+    simp only [head, Option.any, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at seen
   rename_i f
   obtain ⟨point, seen⟩ := seen
   have atHead : f ∈ st.frames.head? := by rw [head] <;> rfl
