@@ -676,3 +676,44 @@ budgets. The 1,225.946 s EPYC build is relevant to the 1,260 s deadline
 even though a different starting point helped the next check. A source
 prediction can still miss native dependencies. Record predicted and
 actual counts separately on the implementation revision.
+
+### Separate the shared array operations from the example
+
+The [isolated edit](#sharing-the-first-execution) changed the array
+operation itself. A different edit, such as the change to
+`secondCaseUnboundTree` in `d2969d7e1`, changes only the example.
+On `2506fe9d1`, `Fixtures/Provisional.lean` reads `arrayFilledRow` and
+`directSubscript` from `Whitefoot/SecondCase.lean`. The row calls
+`arrayCount`, which `SecondCaseState` also uses. These three definitions
+at lines 110–139 need no program bytes, tree or example parameters.
+
+Apply the reverse-import calculation above to that tree with the 46
+fixture import changes from `1d51f97cc`, the additional `Capabilities`
+import and the shared first execution from `b51308359`. Compare with
+one new draft module `Whitefoot.ArrayRows` containing the three
+definitions unchanged, importing `Literals`, `TypeCells` and `Value`
+under `Whitefoot`. Include it in the draft root and import it from
+`Whitefoot.SecondCase` and `Fixtures.Provisional`. Give the latter
+`Whitefoot.Rows` and `Whitefoot.OpTable` in place of the example.
+`Fixtures.Rows` needs `Whitefoot.FirstCase` for `firstCaseTyping` at
+line 182. These are proposed source dependencies.
+
+| Edit | Reached before | Reached after | Fixture modules before / after |
+| --- | ---: | ---: | ---: |
+| Example only | 26 of 633 | 13 of 634 | 15 / 2 |
+| Shared array operations | 26 of 633 | 27 of 634 | 15 / 15 |
+
+The counts include the edited module and the fixture root. Only
+`Fixtures.SecondCase` and the root remain on the example's fixture path.
+The extra module on the shared path is the cost of separating the
+dependencies. These are graph predictions, with no timing claim.
+
+On the implementation, check two independent restores with the same
+six-stage and memory criteria. Add the theorem probe to the example
+alone. Require the second-case fixture to rebuild and `Provisional` to
+stay out. Separately change only the shared `arrayCount` body to the
+alternative in `0289474b5`. The diff of the original file against
+`2506fe9d1` changes just this definition and its comment. Require both
+consumers and their dependent second-case fixture to rebuild. Reject
+either edit reaching the ownership walks. Retain the array equality
+proof, full root inventories, guards and case judgments throughout.
