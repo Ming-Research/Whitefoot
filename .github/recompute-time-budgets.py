@@ -1024,6 +1024,15 @@ def self_test():
     proof_table = Table("\n".join([
         "cpu big-1  Big CPU", "", "label             big-1  macos  windows",
         "proof-build        60     200    -", "proof-build-cached 30     200    -", ""]))
+    cpu, wide_stages = parse_log(wide_over)
+    wide_rows = flatten({"jobs": {"1": {"run": 1, "branch": "main", "cpu": cpu, "rows": wide_stages}}})
+    legacy_judgment = against_table(wide_rows, proof_table, "2026-10-01")
+    assert [status for _, status, *_ in legacy_judgment] == ["over"], legacy_judgment
+    assert "the table's 60 s" in legacy_judgment[0][-1][0], legacy_judgment
+    independent_table = Table("\n".join(proof_table.lines + ["proof-build-cached-wide 300 200 -", ""]))
+    independent_judgment = against_table(wide_rows, independent_table, "2026-10-01")
+    assert [status for _, status, *_ in independent_judgment] == ["within"], independent_judgment
+    assert "the table's 300 s" in independent_judgment[0][-1][0], independent_judgment
     proof_rows = flatten(sample(
         [("proof-build", "Big CPU", 5000, 1 + i // 3, 0) for i in range(20)]
         + [("proof-build-cached", "Big CPU", 2000, 1 + i // 3, 0) for i in range(20)]
