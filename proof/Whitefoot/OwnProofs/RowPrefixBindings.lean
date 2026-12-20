@@ -202,7 +202,7 @@ omit [DecidableEq Ty] in
 private theorem Ev.boundRefs_named {e : Ev Ty} {x : String} (h : x ∈ e.boundRefs) : x ∈ e.names := by
   cases e <;> simp_all [Ev.boundRefs, Ev.names]
 
-private theorem RowRun.source_binding_written (d : RowRun C P Ty)
+theorem RowRun.source_binding_written (d : RowRun C P Ty)
     {b : RefCapture Ty} (h : b ∈ nodeCaptures d.context (d.R.val d.m d.f) d.f.act d.snapshot d.input d.node.evs) :
     machineName b.name = false := by
   have mem : b.name ∈ d.node.evs.flatMap Ev.boundRefs := by
@@ -663,7 +663,7 @@ private theorem RowAdvance.reference_origin {reach : StrandReach} {row next : Ro
         have hnone := claims a (some held) List.mem_cons_self hclaim
         simp [ht] at hnone
 
-private theorem RowPrefix.reference_origin {reach : StrandReach} {start row : Row P} {initial s : Store}
+theorem RowPrefix.reference_origin {reach : StrandReach} {start row : Row P} {initial s : Store}
     {prior : List RowEvent} (path : RowPrefix reach start initial row s prior)
     (claims : ∀ a value, RowEvent.access a value ∈ prior → a.claim = true →
       (value.bind Held.targets).isNone = true)
@@ -1704,7 +1704,7 @@ theorem RowRun.formed_root_written (d : RowRun C P Ty) {e : Ev Ty} (he : e ∈ d
       List.mem_flatMap.mpr ⟨e, he, formed_name hp root⟩⟩
   simpa using List.all_eq_true.mp named name (List.mem_append.mpr (.inr src))
 
-private theorem entry_ne_argument (name : String) (i : Nat) : entryName name ≠ tempName "arg" i := by
+theorem entry_ne_argument (name : String) (i : Nat) : entryName name ≠ tempName "arg" i := by
   intro eq
   have c := congrArg (fun s : String => s.toList[1]?) eq
   change ("$in" ++ name).toList[1]? = ("$arg" ++ toString i).toList[1]? at c
