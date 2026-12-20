@@ -1216,7 +1216,7 @@ private theorem terminateInv (h : Inv d m) (l : d.allow [])
     h.idle⟩
   intro e he
   change e ∈ (if m.record then m.trace.push _ else m.trace).toList at he
-  rw [if_pos h.record, Array.toList_push] at he
+  rw [ite_eq_left h.record, Array.toList_push] at he
   rcases List.mem_append.mp he with prev | new
   · exact h.seen e prev
   · obtain rfl := List.mem_singleton.mp new

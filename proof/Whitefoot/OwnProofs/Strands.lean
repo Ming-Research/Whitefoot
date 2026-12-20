@@ -272,11 +272,11 @@ theorem ShapeL.set {xs : List (Strand P)} {st st' : Strand P} (hsh : ShapeL tc p
   by_cases he : y.id = st'.id
   · show StrandShape tc prog nodeOf (setL xs st') (if y.id == st'.id then st' else y)
     have hb : (y.id == st'.id) = true := by simp [he]
-    rw [if_pos hb]
+    rw [ite_eq_left hb]
     exact hnew
   · show StrandShape tc prog nodeOf (setL xs st') (if y.id == st'.id then st' else y)
     have hb : ¬ (y.id == st'.id) = true := by simp [he]
-    rw [if_neg hb]
+    rw [ite_eq_right hb]
     exact (hall y hy).set r
 
 /-! ## Appending a strand -/
@@ -754,7 +754,7 @@ theorem retFits_of_leaves {cx : Ctx Ty} {val : Valuation} {st : Store} {act : Ac
     {before : Nat → Option Store} {st0 : AState Ty} {node : Node Ty} {store : Store}
     {evs : List RowEvent} {ctl : Control P}
     (h : stepLeaves cx prog val st act before st0 node store evs ctl = true) : retFits cx ctl = true := by
-  exact (stepLeaves_parts h).2.2.2.2.2.2.1
+  exact (stepLeaves_parts h).retFits
 
 /-! ## The strands each step leaves -/
 
