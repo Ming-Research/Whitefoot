@@ -151,7 +151,7 @@ theorem SuppliesNominal.in_function {out o s ws j tok q n rest items i path}
     cases eq
     contradiction
   | child =>
-    rename_i splitItems role inner p
+    rename_i splitItems role p inner
     obtain ⟨rfl, eq, _⟩ := pick.unique p
     cases eq
     rcases role with ⟨_, eq, _⟩ | ⟨_, _, _, len, eq⟩

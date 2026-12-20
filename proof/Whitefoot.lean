@@ -445,6 +445,8 @@ import Whitefoot.TypeProof.Dependencies
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ApplicationReports
 import Whitefoot.TypeProof.ApplicationOrigins
+import Whitefoot.TypeProof.ApplicationPositions
+import Whitefoot.TypeProof.ApplicationTrace
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames

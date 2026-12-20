@@ -752,7 +752,7 @@ theorem binding_interface {r : DeclRef} {a : DeclView}
   split at group
   next ref decl cls found =>
     split at group
-    · contradiction
+    · cases group
     split at group
     next kind =>
       have eq : decl.kind = .interface := by
@@ -792,6 +792,7 @@ theorem names (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
     (s := site) rfl (noMiss (u := bindUse path site) checks hg good cov rfl)
   obtain ⟨r,i,res,kind⟩ := as_interface hx
   obtain ⟨dst,scope⟩ := declared_scope src hg res
+  let sc := NameScope.of pr l3 p m f d
   have look : lookup sc (groupUse path none site) = .ok (.target (.decl r i) .interface) :=
     interface_lookup (s := site) res kind rfl true
   refine ⟨dst, r, i, ?_, scope⟩
