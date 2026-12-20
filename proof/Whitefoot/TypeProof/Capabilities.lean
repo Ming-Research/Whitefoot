@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.Rows
+import Whitefoot.TypeProof.Interface
 import Whitefoot.TypeProof.PartTypes
 
 /-! # Decisions for the properties of a type
@@ -43,8 +43,8 @@ private def Good (s : Summary) (G : Nat → Prop) : Prop :=
 private theorem good_join (s t : Summary) (G : Nat → Prop) :
     Good (s.join t) G ↔ Good s G ∧ Good t G := by
   simp only [Good, Summary.join, Bool.or_eq_false_iff, mem_union]
-  exact ⟨fun ⟨⟨a,b⟩,h⟩ => ⟨⟨a, fun i hi => h i (.inl hi)⟩, ⟨b, fun i hi => h i (.inr hi)⟩⟩,
-    fun ⟨⟨a,h⟩,⟨b,k⟩⟩ => ⟨⟨a,b⟩, fun i hi => hi.elim (h i) (k i)⟩⟩
+  exact ⟨fun ⟨⟨a, b⟩, h⟩ => ⟨⟨a, fun i hi => h i (.inl hi)⟩, ⟨b, fun i hi => h i (.inr hi)⟩⟩,
+    fun ⟨⟨a, h⟩, ⟨b, k⟩⟩ => ⟨⟨a, b⟩, fun i hi => hi.elim (h i) (k i)⟩⟩
 
 private theorem good_fold {α : Type} (xs : List α) (f : α → Summary) (s : Summary)
     (G : Nat → Prop) :
@@ -220,14 +220,15 @@ private theorem head_steps (program : ProgramInventory inv) (ts : List Ty) (cs d
         by simp [params, List.range_succ_eq_map, Ty.subst, List.getD_eq_getElem?_getD]⟩
     | true =>
       have ar : Arity inv (.prelude "Option") [.param 0] [] := by
-        obtain ⟨own, eq⟩ := program
-        let d : Decl :=
-          { kind := .enum, tparams := [.none],
-            variants := [{ name := "None" }, { name := "Some", fields := [{ name := "value", ty := .param 0 }] }] }
-        refine ⟨d, ?_, rfl, .inl rfl⟩
-        unfold Inventory.find?
-        rw [eq]
-        rfl
+        have shape : (inv.find? (.prelude "Option")).map (fun d => (d.tparams.length, d.cparams)) =
+            some (1, 0) := by
+          obtain ⟨_, eq⟩ := program
+          unfold Inventory.find?
+          rw [eq]
+          rfl
+        obtain ⟨d, hd, e⟩ := Option.map_eq_some_iff.mp shape
+        obtain ⟨one, zero⟩ := Prod.mk.inj e
+        exact ⟨d, hd, one.symm, .inl zero.symm⟩
       have ok : Applied inv (Ty.param 0).option ∧ Scoped (x :: xs).length nc (Ty.param 0).option :=
         ⟨applied_named.mpr ⟨ar, by simpa using param.1⟩,
           scoped_named.mpr ⟨by simpa using param.2, by simp⟩⟩
@@ -331,7 +332,7 @@ private theorem uniform_round (col : Column P) (decls : Declarations inv) (same 
     rw [round_at h hd, round_at (iff.mp h) hd]
     simp only [n] at right
     rw [same_hit col inv id _ (params d.tparams.length) length, left, right]
-    simp only [n, all_map, eval_params col same]
+    simp only [all_map, eval_params col same]
   · have k := mt iff.mpr h
     unfold round
     rw [mapped_get, mapped_get, ite_eq_right h, ite_eq_right k]
@@ -502,7 +503,7 @@ theorem copyDecides_of (fp : SummaryFixedPoint) : CopyDecides := by
   have local_ok (u : Ty) : Local copyFollow inv ctx u ↔ copyLocal inv ctx u = true := by
     cases u with
     | param j => simp [Local, copyFollow, copyLocal, rowOf, Rows.param]
-    | _ => simp [Local, copyFollow, copyLocal] <;> split <;> rfl
+    | _ => simp [Local, copyFollow, copyLocal] <;> split <;> first | rfl | contradiction
   simp only [Safe, local_ok]
   rfl
 
@@ -513,7 +514,7 @@ theorem dropDecides_of (fp : SummaryFixedPoint) : DropDecides := by
   have local_ok (u : Ty) : Local dropFollow inv ctx u ↔ dropLocal inv ctx u = true := by
     cases u with
     | param j => simp [Local, dropFollow, dropLocal, rowOf, Rows.param]
-    | _ => simp [Local, dropFollow, dropLocal] <;> split <;> rfl
+    | _ => simp [Local, dropFollow, dropLocal] <;> split <;> first | rfl | contradiction
   simp only [Safe, local_ok]
   rfl
 
@@ -524,7 +525,7 @@ theorem eqTypeDecides_of (fp : SummaryFixedPoint) : EqTypeDecides := by
   have local_ok (u : Ty) : Local eqFollow inv ctx u ↔ eqLocal inv ctx u = true := by
     cases u with
     | param j => simp [Local, eqFollow, eqLocal, rowOf, Rows.param]
-    | _ => simp [Local, eqFollow, eqLocal] <;> split <;> rfl
+    | _ => simp [Local, eqFollow, eqLocal] <;> split <;> first | rfl | contradiction
   simp only [Safe, local_ok]
   rfl
 
