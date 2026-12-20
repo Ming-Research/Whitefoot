@@ -335,6 +335,13 @@ its whole parent fail. A failed root leaves the other roots intact. -/
 def renameStep (env : List Argument) : Argument → (Argument → Option Argument) → Option Argument
   | .nominal d xs, f => (xs.mapM f).map (.nominal d)
   | .function r xs, f => (xs.mapM f).map (.function r)
+  | .constant (.op o x y), f =>
+    match f (.constant x), f (.constant y) with
+    | some (.constant l), some (.constant r) =>
+      -- Apply the existing folding rule to the two already renamed
+      -- operands, without substituting in either of them again.
+      some (.constant ((CArg.op o (.param 0) (.param 1)).subst [l, r]))
+    | _, _ => none
   | a, _ => substitute env a
 
 def renamed (env roots : List Argument) : List Argument × ArgumentTable.Prepared (Option Argument) :=

@@ -35,10 +35,36 @@ private theorem reaches (h : Ready xs) (sub : Subterm a b)
     subst z
     exact False.elim (no_const_app sub)
 
+private theorem visitConst_source (c : CArg) (xs : List Argument) (h : b ∈ visitConst c xs) :
+    b ∈ xs ∨ Subterm (.constant c) b := by
+  induction c generalizing xs with
+  | op o x y left right =>
+    rw [visitConst] at h
+    split at h
+    · exact .inl h
+    rcases List.mem_cons.mp h with rfl | h
+    · exact .inr (.self _)
+    rcases right _ h with h | sub
+    · rcases left xs h with old | sub
+      · exact .inl old
+      · exact .inr (.left o x y b sub)
+    · exact .inr (.right o x y b sub)
+  | _ =>
+    rw [visitConst] at h
+    · split at h
+      · exact .inl h
+      rcases List.mem_cons.mp h with rfl | h
+      · exact .inr (.self _)
+      · exact .inl h
+    all_goals simp
+
 mutual
 private theorem visit_source (a : Argument) (xs : List Argument) (h : b ∈ visit a xs) :
     b ∈ xs ∨ Subterm a b := by
   cases a with
+  | constant c =>
+    rw [visit_constant] at h
+    exact visitConst_source c xs h
   | nominal d cs | function d cs =>
     rw [visit] at h
     split at h

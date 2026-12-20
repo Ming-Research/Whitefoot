@@ -20,10 +20,39 @@ theorem cons_ready {a : Argument} {xs ys} (h : Extends xs ys) (hc : a.children �
     Extends xs (a :: ys) ∧ a ∈ a :: ys :=
   ⟨⟨.cons h.ready hc, fun _ hx => List.mem_cons_of_mem _ (h.keeps hx)⟩, List.mem_cons_self⟩
 
+theorem visit_constant (c : CArg) (xs : List Argument) :
+    visit (.constant c) xs = visitConst c xs := by
+  cases c <;> rfl
+
+private theorem visitConst_ready (c : CArg) (xs : List Argument) (h : Ready xs) :
+    Extends xs (visitConst c xs) ∧ Argument.constant c ∈ visitConst c xs := by
+  induction c generalizing xs with
+  | op o x y left right =>
+    rw [visitConst]
+    split
+    · exact ⟨⟨h, fun _ h' => h'⟩, by assumption⟩
+    obtain ⟨l, hx⟩ := left xs h
+    obtain ⟨r, hy⟩ := right _ l.ready
+    refine cons_ready (l.trans r) ?_
+    intro b hb
+    rcases List.mem_cons.mp hb with rfl | hb
+    · exact r.keeps hx
+    · rw [List.mem_singleton.mp hb]
+      exact hy
+  | _ =>
+    rw [visitConst]
+    · split
+      · exact ⟨⟨h, fun _ h' => h'⟩, by assumption⟩
+      · exact cons_ready ⟨h, fun _ h' => h'⟩ (by simp [Argument.children])
+    all_goals simp
+
 mutual
 theorem visit_ready (a : Argument) (xs : List Argument) (h : Ready xs) :
     Extends xs (visit a xs) ∧ a ∈ visit a xs := by
   cases a with
+  | constant c =>
+    rw [visit_constant]
+    exact visitConst_ready c xs h
   | nominal d cs | function d cs =>
     obtain ⟨ext, hc⟩ := visitList_ready cs xs h
     rw [visit]
@@ -86,13 +115,19 @@ theorem closed_correct (xs : List Argument) :
   have step : ∀ a : Argument, ∀ f : Argument → Bool,
       (∀ b ∈ a.children, f b = b.closed) → close a f = a.closed := by
     intro a f hf
-    cases a <;> try rfl
-    all_goals
-      rename_i d cs
+    cases a with
+    | constant c =>
+      cases c with
+      | op o x y =>
+        rw [close, hf (.constant x) (by simp [Argument.children]),
+          hf (.constant y) (by simp [Argument.children])] <;> rfl
+      | _ => rfl
+    | nominal d cs | function d cs =>
       rw [close, Argument.closed, ← all_closed]
       apply Bool.eq_iff_iff.mpr
       simp only [List.all_eq_true]
       exact ⟨fun t b hb => (hf b hb).symm.trans (t b hb), fun t b hb => (hf b hb).trans (t b hb)⟩
+    | _ => rfl
   exact fun a ha => get_compute false close Argument.closed step h.1 a (h.2 ha)
 
 theorem check_eq (ks ds : List Kind) (xs : List Argument) (i : Nat) (a : Argument) (ha : a ∈ xs) :
@@ -119,13 +154,27 @@ private theorem recover_children (xs cs : List Argument) (h : cs ⊆ xs) :
     rw [List.map_cons, List.mapM_cons, at_index (h List.mem_cons_self),
         ih (fun _ hm => h (List.mem_cons_of_mem b hm))] <;> rfl
 
+def withChildren : Label → List Argument → Option Argument
+  | .operator o, [.constant x, .constant y] => some (.constant (.op o x y))
+  | .operator _, _ => none
+  | .argument (.nominal d _), cs => some (.nominal d cs)
+  | .argument (.function r _), cs => some (.function r cs)
+  | .argument a, _ => some a
+
+private theorem label_children (a : Argument) :
+    withChildren (label a) a.children = some a := by
+  cases a with
+  | constant c => cases c <;> rfl
+  | _ => rfl
+
 def recoverRows : List Row → Option (List Argument)
   | [] => some []
   | (a, ids) :: rest => do
     let xs ← recoverRows rest
     let prior := xs.reverse
     let cs ← ids.mapM (fun i => prior[i]?)
-    return withChildren a cs :: xs
+    let root ← withChildren a cs
+    return root :: xs
 
 def recover (rs : List Row) : Option Argument := do
   let xs ← recoverRows rs.reverse
@@ -140,9 +189,13 @@ private theorem recover_rows {xs : List Argument} (h : Ready xs) :
     rw [rows, recoverRows, ih]
     change (do
       let cs ← (a.children.map (fun b => index b xs.reverse)).mapM (fun i => xs.reverse[i]?)
-      return withChildren (withChildren a []) cs :: xs) = some (a :: xs)
+      let root ← withChildren (label a) cs
+      return root :: xs) = some (a :: xs)
     rw [recover_children _ _ hc']
-    cases a <;> rfl
+    change (do
+      let root ← withChildren (label a) a.children
+      return root :: xs) = some (a :: xs)
+    rw [label_children] <;> rfl
 
 /-- FN-6's compact payload retains the full argument, including the order
 and multiplicity of repeated actuals. -/
@@ -150,7 +203,9 @@ theorem recover_compact (a : Argument) : recover (compact a) = some a := by
   unfold recover compact
   rw [List.reverse_reverse, recover_rows (order_ready [a]).1]
   change (visit a []).head? = some a
-  cases a <;> rfl
+  cases a with
+  | constant c => cases c <;> rfl
+  | _ => rfl
 
 end ArgumentTable
 
@@ -177,10 +232,16 @@ theorem renamed_eq (env xs : List Argument) :
   have step : ∀ a : Argument, ∀ f : Argument → Option Argument,
       (∀ b ∈ a.children, f b = substitute env b) → renameStep env a f = substitute env a := by
     intro a f hf
-    cases a <;> try rfl
-    all_goals
-      rename_i d cs
+    cases a with
+    | constant c =>
+      cases c with
+      | op o x y =>
+        rw [renameStep, hf (.constant x) (by simp [Argument.children]),
+          hf (.constant y) (by simp [Argument.children])] <;> rfl
+      | _ => rfl
+    | nominal d cs | function d cs =>
       rw [renameStep, substitute, map_substitute env cs f hf]
+    | _ => rfl
   change xs.filterMap (get none (compute none (renameStep env) (order xs))) = _
   apply filter_same
   exact fun a ha =>

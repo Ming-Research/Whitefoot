@@ -738,6 +738,15 @@ reconstructs the exact argument. `reportedLeaves` reads the emitted field
 and checks both its contents and the single leaf. The default `Repr`
 is unchanged.
 
+`Subterm.left` and `Subterm.right` include the operands of a const
+operation. For `f::<n + n>()`, [the first table](https://github.com/Ming-Research/Whitefoot/actions/runs/50581217793/job/156074597737)
+rejected the call at the expected site but printed the parameter twice
+in a single row and gave the operation no child references. The table
+now gives the parameter one row and the operator two references to it.
+Closedness uses the child results, and decoding rebuilds the ordered
+operation without folding it. CONST-1 limits a written const argument
+to one operation, so this example concerns representation and reuse.
+
 [Without reuse](https://github.com/Ming-Research/Whitefoot/actions/runs/50570998858/job/156042672984),
 both closedness and member-signature substitution completed 1, 3, 7 and
 15 function nodes. The open wrapper added two nodes and the signature

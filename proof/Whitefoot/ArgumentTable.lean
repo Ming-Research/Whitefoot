@@ -49,17 +49,27 @@ instance : DecidableEq Argument := fun a b =>
 
 def children : Argument → List Argument
   | .nominal _ xs | .function _ xs => xs
+  | .constant (.op _ x y) => [.constant x, .constant y]
   | _ => []
 
 end Argument
 
 namespace ArgumentTable
 
+/-- Const operands are CArg trees. Use the same table as for the
+enclosing application, including for operands repeated across roots. -/
+def visitConst (c : CArg) (acc : List Argument) : List Argument :=
+  if Argument.constant c ∈ acc then acc
+  else .constant c :: match c with
+    | .op _ x y => visitConst y (visitConst x acc)
+    | _ => acc
+
 mutual
 def visit (a : Argument) (acc : List Argument) : List Argument :=
   if a ∈ acc then acc
   else a :: match a with
     | .nominal _ xs | .function _ xs => visitList xs acc
+    | .constant (.op _ x y) => visitConst y (visitConst x acc)
     | _ => acc
 
 def visitList : List Argument → List Argument → List Argument
@@ -97,6 +107,7 @@ def prepare (base : α) (step : Argument → (Argument → α) → α)
 
 def close : Argument → (Argument → Bool) → Bool
   | .nominal _ xs, f | .function _ xs, f => xs.all f
+  | .constant (.op _ x y), f => f (.constant x) && f (.constant y)
   | a, _ => a.closed
 
 def closedTable (roots : List Argument) := prepare false close roots
@@ -111,12 +122,22 @@ def check (caller receiver : List Kind) (closed : Argument → Bool) (i : Nat) (
 An application records its resolved head and one reference per position.
 Two occurrences of a child thus cost two indices, even at great depth. -/
 
-abbrev Row := Argument × List Nat
+inductive Label where
+  | argument (a : Argument)
+  | operator (o : String)
 
-def withChildren : Argument → List Argument → Argument
-  | .nominal d _, cs => .nominal d cs
-  | .function r _, cs => .function r cs
-  | a, _ => a
+instance : Repr Label where
+  reprPrec
+    | .argument a, p => Repr.reprPrec a p
+    | .operator o, p => Repr.reprPrec o p
+
+abbrev Row := Label × List Nat
+
+def label : Argument → Label
+  | .nominal d _ => .argument (.nominal d [])
+  | .function r _ => .argument (.function r [])
+  | .constant (.op o _ _) => .operator o
+  | a => .argument a
 
 def index (b : Argument) : List Argument → Nat
   | [] => 0
@@ -126,7 +147,7 @@ def rows : List Argument → List Row
   | [] => []
   | a :: xs =>
     let prior := xs.reverse
-    (withChildren a [], a.children.map (fun b => index b prior)) :: rows xs
+    (label a, a.children.map (fun b => index b prior)) :: rows xs
 
 def compact (a : Argument) := (rows (order [a])).reverse
 
