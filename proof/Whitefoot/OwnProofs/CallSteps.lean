@@ -7,6 +7,7 @@ import Whitefoot.OwnProofs.NodeAcceptance
 import Whitefoot.OwnProofs.OccupiedReleases
 import Whitefoot.OwnProofs.Overlap
 import Whitefoot.OwnProofs.RowCreate
+import Whitefoot.OwnProofs.RowKept
 import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowPrefixWindows
@@ -3178,6 +3179,89 @@ private theorem checked_call {prog : Program Ty} {fn fa : Nat} {evs : List (Ev T
   | _ => cases hc
 
 end
+
+/-! ## Recovering a store before a marked take -/
+
+private theorem restorePart {ps qs : Parts} {i : Nat} {old : Owned} {w : Option Owned}
+    (get : ps.get? i = some (some old)) (put : ps.set? i w = some qs) :
+    qs.set? i (some old) = some ps := by
+  induction i generalizing ps qs with
+  | zero =>
+    cases ps <;> simp [Parts.get?] at get
+    subst old
+    cases w <;> simp [Parts.set?] at put <;> subst qs <;> rfl
+  | succ i ih =>
+    cases ps <;> simp [Parts.get?] at get
+    all_goals
+      simp only [Parts.set?] at put
+      obtain ⟨r, hr, rfl⟩ := Option.map_eq_some_iff.mp put
+      simp only [Parts.set?, ih get hr, Option.map_some]
+
+/-- Clearing a proper part and replacing its saved value recovers the
+entire enclosing value, including the tags on the way to the part. -/
+private theorem restoreValue {v t old : Owned} {path : Path}
+    (get : v.at? path = some old) (clear : v.setAt path none = some t) :
+    t.setAt path (some old) = some v := by
+  induction path generalizing v t with
+  | nil => simp [Owned.setAt] at clear
+  | cons i rest ih =>
+    obtain ⟨hp, tag, ps, qs, x, rfl, rfl, put, edit⟩ := RowKept.edit_part clear
+    rcases edit with ⟨rfl, rfl⟩ | ⟨a, b, part, rfl, changed⟩
+    · have part : ps.get? i = some (some old) := by
+        cases h : ps.get? i with
+        | none => simp [Owned.at?, h] at get
+        | some c =>
+          cases c with
+          | none => simp [Owned.at?, h] at get
+          | some a =>
+            have eq : a = old := by simpa [Owned.at?, h] using get
+            rw [eq]
+      rw [Owned.setAt]
+      simp only [List.isEmpty_nil, ↓reduceIte, restorePart part put, Option.map_some]
+    · have sub : a.at? rest = some old := by simpa only [Owned.at?, part] using get
+      have undo := ih sub changed
+      have next := WinFacts.get?_set?_self _ _ _ _ put
+      have back := restorePart part put
+      cases rest with
+      | nil => simp [Owned.setAt] at changed
+      | cons j js =>
+        rw [Owned.setAt]
+        simp only [List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte, next, undo, back, Option.map_some]
+
+/-- Replacing a root can change the order of the store's association
+list. The two observations used at a call are its activations and the
+value at each place. -/
+private theorem restoreTake {s t : Store} {d : Place} {old : Owned}
+    (get : s.get? d = some (.owned old)) (clear : s.put d none = some t) :
+    ∃ u, t.put d (some (.owned old)) = some u ∧ u.acts = s.acts ∧
+      ∀ q, u.get? q = s.get? q := by
+  have finish (r : Root) (h : Option Held) (v : Owned) (root : s.root? r = some (.owned v)) :
+      let u := (s.setRoot r h).setRoot r (some (.owned v))
+      u.acts = s.acts ∧ ∀ q, u.get? q = s.get? q := by
+    refine ⟨by cases h <;> rfl, fun q => ?_⟩
+    by_cases hr : q.root = r
+    · simp only [Store.get?, hr, Store.root?_setRoot_self, root]
+    · rw [Store.get?_setRoot_other _ _ hr, Store.get?_setRoot_other _ _ hr]
+  obtain ⟨r, path⟩ := d
+  cases path with
+  | nil =>
+    rw [Store.put_root] at clear
+    obtain rfl := Option.some.inj clear
+    exact ⟨_, Store.put_root _ _ _, finish r none old get⟩
+  | cons i rest =>
+    cases root : s.root? r with
+    | none => simp [Store.get?, root] at get
+    | some h =>
+      cases h with
+      | ref | range => simp [Store.get?, root] at get
+      | owned v =>
+        simp only [Store.get?, root] at get
+        obtain ⟨w, read, eq⟩ := Option.map_eq_some_iff.mp get
+        cases eq
+        simp only [Store.put, root] at clear
+        obtain ⟨t', edit, rfl⟩ := Option.map_eq_some_iff.mp clear
+        refine ⟨_, ?_, finish r (some (.owned t')) v root⟩
+        simp only [Store.put, Store.root?_setRoot_self, restoreValue read edit, Option.map_some]
 
 /-! ## Coverage of a callee's writes by its caller -/
 
