@@ -283,19 +283,9 @@ theorem simple_chain {start : Ty} {y : Ty} {ys : List Ty} (chain : Chain inv t y
         · exact hu e.symm
         · exact fresh hs
 
-mutual
-theorem ty_beq_self : (t : Ty) → t.beq t = true
-  | .int b s => by simp [Ty.beq]
-  | .float b => by simp [Ty.beq]
-  | .unit => rfl
-  | .named d ts cs => by simp [Ty.beq, ty_beqList_self ts]
-  | .param k => by simp [Ty.beq]
-  | .run p e => by simp [Ty.beq, ty_beq_self e]
+theorem ty_beq_self : (t : Ty) → t.beq t = true := same_type
 
-theorem ty_beqList_self : (ts : List Ty) → Ty.beqList ts ts = true
-  | [] => rfl
-  | t :: ts => by simp [Ty.beqList, ty_beq_self t, ty_beqList_self ts]
-end
+theorem ty_beqList_self : (ts : List Ty) → Ty.beqList ts ts = true := same_types
 
 theorem ty_beq_refl (t : Ty) : (t == t) = true := ty_beq_self t
 
@@ -614,7 +604,7 @@ theorem rootCycleTransfer_of (below : LayoutCyclesBelow) (verdicts : ModuleVerdi
       t concrete.1 (RootCycles.recurs_of_cyclicBelow cyclic)
   · intro pr l3 sel p u pass cycle
     obtain ⟨m, file, d, decl, hn, hfind, cyc⟩ := cycle
-    obtain ⟨formed, fn6, regular, -⟩ := verdicts pr l3 sel p u pass
+    obtain ⟨-, fn6, regular, -⟩ := verdicts pr l3 sel p u pass
     obtain ⟨unit, hunit⟩ := typedUnitOk pass.raw.bound
     have reports := moduleReportSources pr l3 sel p u pass
     have kinds : ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [] :=

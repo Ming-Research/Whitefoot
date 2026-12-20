@@ -144,6 +144,25 @@ private def viaC (targets : List Ty) :=
     fieldBlock inv id (fld "f" direct) == some ⟨direct, .const c, []⟩ &&
     (fieldBlock inv id (fld "f" (prog "R" [] [.op "+" (.lit 2) (.lit 1)]))).isNone
 
+-- Reach R through a different owner. The recorded argument is the
+-- written one, before substituting the actual capacity of two.
+#guard
+  let start := prog "Start"
+  let child := prog "R" [u8] [.lit 2]
+  let first : String × Decl := ("Start", { fields := [fld "next" child] })
+  let withR := fun next => Inventory.of
+    [first, ("R", { tparams := [.none], cparams := 1, fields := [fld "next" next] })]
+  let arg := Ty.prelude "Array" [u8] [.op "+" (.param 0) (.lit 1)]
+  let nested := prog "R" [arg] [.param 0]
+  let reset := prog "R" [.param 0] [.op "+" (.lit 2) (.lit 1)]
+  let closed := prog "R" [u8] [.lit 3]
+  let missing := Inventory.of [first]
+  (dependencies missing (.program bundleModule "R")).isEmpty &&
+    search missing .belowRoot start == .done &&
+    search (withR nested) .belowRoot start == .blocked ⟨child, 0, ⟨nested, .ty arg, []⟩⟩ &&
+    search (withR reset) .belowRoot start ==
+      .found ⟨[⟨start, 0, child⟩, ⟨child, 0, closed⟩], [⟨closed, 0, closed⟩]⟩
+
 end
 
 /-! ## OP-9: the size of segmented storage -/

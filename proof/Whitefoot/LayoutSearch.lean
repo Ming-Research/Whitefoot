@@ -44,15 +44,6 @@ def dependencies (inv : Inventory) (x : DeclId) : List DeclId :=
 
 def Arc (inv : Inventory) (x y : DeclId) := y ∈ dependencies inv x
 
-theorem selected (h : inv.find? id = some d) : (id, d) ∈ inv.decls := by
-  unfold Inventory.find? at h
-  obtain ⟨⟨i, decl⟩, get, eq⟩ := Option.map_eq_some_iff.mp h
-  have e : i = id := by simpa using List.find?_some get
-  subst i
-  change decl = d at eq
-  subst decl
-  exact List.mem_of_find?_eq_some get
-
 private def vertices (inv : Inventory) :=
   inv.decls.flatMap fun row => row.2.allFields.flatMap targets
 
@@ -62,7 +53,7 @@ private theorem target_mem (h : Arc inv x y) : y ∈ vertices inv := by
   | none => rw [get] at h; cases h
   | some decl =>
     rw [get] at h
-    exact List.mem_flatMap.mpr ⟨_, selected get, h⟩
+    exact List.mem_flatMap.mpr ⟨_, find_mem get, h⟩
 
 /-- The path is stored backwards, without the current vertex. -/
 abbrev Routes := List (DeclId × List DeclId)
@@ -166,7 +157,6 @@ def exclusions (inv : Inventory) (id : DeclId) : Ty → List Block
 parameter ordinals, kinds and the written program. -/
 def fieldBlock (inv : Inventory) (id : DeclId) (f : Field) : Option Block :=
   (f.ty.withArgs.flatMap (exclusions inv id)).head?
-
 
 private theorem cycle_args {ts : List Ty} {cs : List CArg}
     (keep : fieldBlock inv id f = none) (mem : Ty.named x ts cs ∈ f.ty.withArgs)
@@ -341,7 +331,6 @@ private theorem same_args (hm : Ty.named x ts cs ∈ roots)
       rw [const_closed ρ a closed]
       exact base.2 _ (List.mem_append_right _ (List.mem_map.mpr ⟨_, ha', rfl⟩))
 
-
 noncomputable def height (inv : Inventory) (id : DeclId) :=
   rank (Arc inv) (inv.decls.map Prod.fst) id
 
@@ -383,7 +372,7 @@ private theorem substituted (h : Bounded inv start (.named id σ ρ)) (get : inv
     have all := sub _ List.mem_cons_self
     have src : Ty.named x ts cs ∈ templates inv start :=
       List.mem_append_right _ (List.mem_flatMap.mpr
-        ⟨_, selected get, List.mem_flatMap.mpr ⟨_, hf, all⟩⟩)
+        ⟨_, find_mem get, List.mem_flatMap.mpr ⟨_, hf, all⟩⟩)
     have edge : Arc inv id x := by
       unfold Arc dependencies
       rw [get]
@@ -401,7 +390,7 @@ private theorem substituted (h : Bounded inv start (.named id σ ρ)) (get : inv
         rw [← ranks]
         exact same_args src owner.2 (cycle_args keep all back)
       · have inc : height inv id < height inv x :=
-          rank_lt (List.mem_map.mpr ⟨_, selected get, rfl⟩) path back
+          rank_lt (List.mem_map.mpr ⟨_, find_mem get, rfl⟩) path back
         exact fits_mono (next_args src (vector_mem owner.1 owner.2)) inc
     · obtain ⟨a, ha, hu⟩ := List.mem_flatMap.mp rest
       obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
@@ -477,7 +466,6 @@ theorem bounded_child {e : LayoutStep} (h : Bounded inv start t) (hm : .ok e ∈
     cases cell <;> first | exact elem hm | exact False.elim (List.not_mem_nil hm) |
       (cases get : inv.find? i <;> rw [get] at hm <;>
         first | exact fields get hm | exact False.elim (List.not_mem_nil hm))
-
 
 /-! ## Depth-first traversal -/
 

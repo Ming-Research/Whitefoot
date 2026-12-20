@@ -1,4 +1,5 @@
 import Whitefoot.LayoutReports
+
 /-!
 # Chapter 6's judgments on a program (part L3)
 

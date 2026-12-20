@@ -12,13 +12,6 @@ namespace Kernel.L3
 
 variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {t u : Ty}
 
-theorem find_mem {d : Decl} (found : inv.find? id = some d) : (id, d) ∈ inv.decls := by
-  unfold Inventory.find? at found
-  obtain ⟨⟨i, decl⟩, get, rfl⟩ := Option.map_eq_some_iff.mp found
-  have e : i = id := by simpa using List.find?_some get
-  subst i
-  exact List.mem_of_find?_eq_some get
-
 namespace PartTypes
 
 private def Fields (p : PartsCell) : Prop := p = .fieldsOwned ∨ p = .payloadFieldsOwned

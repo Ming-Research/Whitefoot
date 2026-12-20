@@ -407,16 +407,21 @@ def CycleField (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
     ∃ s ∈ steps, ∃ id ts cs, s.owner = .named id ts cs ∧
       NamesNominal (NameScope.of pr l3 p m file d) f id
 
-def CycleReport (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
-    (unit : Modules.BoundUnit) (m : Modules.ModId) (t : Ty) (r : Modules.Rejection) : Prop :=
-  let inv := Inventory.ofProgram pr l3 p
-  ∃ u path cycle file f, LayoutTrace inv t path u ∧ cycle ≠ [] ∧ LayoutTrace inv u cycle u ∧
-    CycleField pr l3 p cycle m file f ∧
+/-- The field and payload refer to the same returning segment. -/
+def CycleDiagnostic (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (unit : Modules.BoundUnit) (m : Modules.ModId) (cycle : List LayoutStep) (r : Modules.Rejection) : Prop :=
+  ∃ file f, CycleField pr l3 p cycle m file f ∧
     (∀ n other g, CycleField pr l3 p cycle n other g →
       unit.ordinal file < unit.ordinal other ∨
       (unit.ordinal file = unit.ordinal other ∧ f.site.start ≤ g.site.start)) ∧
     r.repair.isSome = true ∧
     { r with repair := none } = condRej "TYPE-2" 4 f.site (cycleNames cycle)
+
+def CycleReport (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (unit : Modules.BoundUnit) (m : Modules.ModId) (t : Ty) (r : Modules.Rejection) : Prop :=
+  let inv := Inventory.ofProgram pr l3 p
+  ∃ u path cycle, LayoutTrace inv t path u ∧ cycle ≠ [] ∧ LayoutTrace inv u cycle u ∧
+    CycleDiagnostic pr l3 p unit m cycle r
 
 /-- The stored path lists the predecessors of the destination in reverse
 order, starting with its immediate predecessor. -/

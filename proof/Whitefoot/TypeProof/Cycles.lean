@@ -147,7 +147,7 @@ structure Laws : Prop where
     Declarations inv → (∀ m ∈ p.unitModules, type6Inventory pr l3 p m = []) →
     ∀ m t result, Start p inv m t → search inv .belowRoot t = .found result → Replay inv t .belowRoot result →
       ∃ r owner, report (source pr l3 p) result.cycle = some r ∧
-        CycleReport pr l3 p unit owner t r ∧
+        CycleDiagnostic pr l3 p unit owner result.cycle r ∧
         (Modules.Stage.semantic, r) ∈ moduleStaged pr l3 p m
 
 end L3.LayoutReports
@@ -155,7 +155,6 @@ end L3.LayoutReports
 /-- #1564, CycleReports.lean. Source order ranges over the whole cycle,
 independently of the module whose start reached it. -/
 def LayoutReportsExact : Prop := LayoutReports.Laws
-
 
 private theorem no_block (fields : LayoutFieldsRetained) {inv : Inventory} (regular : Regular inv)
     {t : Ty} {b : Obstruction} (h : LayoutObstruction inv t b) : False := by
@@ -193,20 +192,26 @@ theorem layoutCyclesBelow_of (fields : LayoutFieldsRetained) (searches : LayoutS
   have walkLaw : LayoutSearch.Laws := searches
   have reportLaw : LayoutReports.Laws := reports
   intro pr l3 p unit bound fn6 inv decls clean
-  have selected := reportLaw.selected pr l3 p unit bound fn6 decls clean
+  have selected (m : ModId) (t : Ty) (result : Return) (start : LayoutReports.Start p inv m t)
+      (found : search inv .belowRoot t = .found result) :
+      ∃ r owner, LayoutReports.report (LayoutReports.source pr l3 p) result.cycle = some r ∧
+        CycleReport pr l3 p unit owner t r := by
+    have replay := (walkLaw.replay _ _ _ _ found).1
+    obtain ⟨r, owner, eq, diagnostic, _⟩ :=
+      reportLaw.selected pr l3 p unit bound fn6 decls clean m t result start found replay
+    obtain ⟨u, stem, ne, cycle⟩ := replay.2
+    exact ⟨r, owner, eq, u, result.stem, result.cycle, stem, ne, cycle, diagnostic⟩
   constructor
   · intro m file d hn decl get t cyc
     have start : LayoutReports.Start p inv m t := ⟨file, d, decl, hn, get, rfl⟩
     rcases walkLaw.exhaustive inv .belowRoot t cyc with ⟨result, found⟩ | ⟨b, blocked⟩
-    · obtain ⟨r, owner, eq, valid, _⟩ :=
-        selected m t result start found (walkLaw.replay _ _ _ _ found).1
+    · obtain ⟨r, owner, eq, valid⟩ := selected m t result start found
       exact .inl ⟨r, (reportLaw.issued pr l3 p inv m r).mpr ⟨t, result, start, found, eq⟩, owner, valid⟩
     · have reason := walkLaw.excluded _ _ _ _ blocked
       exact .inr ⟨fun regular => no_block fields regular reason, b, blocked, reason⟩
   · intro m _ r hr
     obtain ⟨t, result, start, found, eq⟩ := (reportLaw.issued pr l3 p inv m r).mp hr
-    obtain ⟨s, owner, he, valid, _⟩ :=
-      selected m t result start found (walkLaw.replay _ _ _ _ found).1
+    obtain ⟨s, owner, he, valid⟩ := selected m t result start found
     rw [eq] at he
     cases he
     obtain ⟨file, d, decl, hn, get, rfl⟩ := start

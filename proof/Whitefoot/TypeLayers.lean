@@ -22,6 +22,14 @@ end
 
 namespace L3
 
+theorem find_mem {inv : Inventory} {id : DeclId} {d : Decl}
+    (found : inv.find? id = some d) : (id, d) ∈ inv.decls := by
+  unfold Inventory.find? at found
+  obtain ⟨⟨i, decl⟩, get, rfl⟩ := Option.map_eq_some_iff.mp found
+  have e : i = id := by simpa using List.find?_some get
+  subst i
+  exact List.mem_of_find?_eq_some get
+
 inductive Walk {α : Type} (step : α → α → Prop) : α → α → Prop where
   | refl (x : α) : Walk step x x
   | next (x y z : α) : step x y → Walk step y z → Walk step x z
@@ -163,10 +171,6 @@ theorem rank_lt {l : List α} (hx : x ∈ l) (h : Walk edge x y) (g : ¬ Walk ed
 end Rank
 
 end GeneratedProof
-end L3
-end Kernel
-
-namespace Kernel.L3
 
 mutual
 theorem same_type (t : Ty) : t.beq t = true := by
@@ -181,4 +185,5 @@ theorem same_types (ts : List Ty) : Ty.beqList ts ts = true := by
   | cons t ts => simp [Ty.beqList, same_type t, same_types ts]
 end
 
-end Kernel.L3
+end L3
+end Kernel
