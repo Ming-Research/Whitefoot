@@ -6,11 +6,12 @@
 //! binder; and the steps are derived even where the target is derived
 //! without them.
 
-use super::{fixture, prf1, verdict};
+use super::{Slot, fixture, prf1, verdict, verdict_and_record};
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition};
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
 use crate::semantic::kernel::relation::{Atom, Linear, Operand, Read, Relation, Root};
+use crate::semantic::kernel::sources::payloads;
 use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType};
 
 /// Three range requirements chained from `a` through `b` to `c`, bounding
@@ -38,7 +39,11 @@ fn chain(between: &str, steps: &str) -> String {
 fn a_named_step_states_the_instance_step_1_does_not_form() {
     let open = fixture(&chain("", ""), "inner");
     assert!(matches!(open.invariant_outcome("small"), Derived::Open { .. }), "{:?}", open.invariant_outcome("small"));
-    assert_eq!(verdict(&chain("", "    use cap(i);\n")), Outcome::Holds);
+    let linked = fixture(&chain("", "    use cap(i);\n"), "inner");
+    assert_eq!(verdict_and_record(&linked).0, Outcome::Holds);
+    // An unrelated index cannot supply the missing link at i.
+    let (other, _) = linked.judge("small", |steps| at_value(steps, 9));
+    assert!(matches!(other, Outcome::TargetNotDerived(_)), "{other:?}");
 }
 
 /// [GRAM-5] Each subscript is an atom, so the guard selects adjacent
@@ -74,14 +79,35 @@ fn a_written_pair_connects_the_first_and_fourth_sorted_elements() {
     assert!(matches!(nonadjacent, Outcome::TargetNotDerived(_)), "{nonadjacent:?}");
 }
 
-/// [PRF-2] a range requirement's instance at a value outside its range
-/// asserts nothing: the step at 9 is derived and the target is not, which
-/// the local invariant rejects [REL-6].
+/// [PRF-2, REL-6] The step and target read the same valid element. Only
+/// the upper endpoint of cap excludes it. Reaching TargetNotDerived
+/// requires the walk to have proved the step [PRF-1].
 #[test]
 fn an_instance_outside_the_range_is_vacuous() {
-    let fixture = fixture(&chain("", "    use cap(i);\n"), "inner");
-    let (outcome, _) = fixture.judge("small", |steps| at_value(steps, 9));
-    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+    let items = "fn inner(a: &Array<u64, 2>) -> r: u64 reads(a) contract {
+  requires forall cap(k in 0_u64..1_u64): a^[k] <= 10_u64;
+} {
+  let x = a^[1_u64];
+  invariant small: x <= 10_u64 {
+    use cap(1_u64);
+  }
+  return x;
+}
+";
+    let (outcome, slot) = verdict_and_record(&fixture(items, "inner"));
+    let Outcome::TargetNotDerived(judged) = &outcome else {
+        panic!("the step holds but leaves the target open: {outcome:?}");
+    };
+    let Slot::One(answer) = slot else {
+        panic!("the walk answers the local invariant: {slot:?}");
+    };
+    assert!(matches!(judged.outcome, Derived::Open { .. }), "{judged:?}");
+    assert_eq!(answer.outcome, judged.outcome);
+    let payload = answer.payload.expect("the invariant is rejected");
+    assert_eq!(payload.rule, "REL-6");
+    assert_eq!(payload.place, Some(payloads::Place::LocalInvariant));
+    assert_eq!(payload.disposition, payloads::Disposition::Unproved);
+    assert_eq!(verdict(&items.replace("..1_u64", "..2_u64")), Outcome::Holds);
 }
 
 /// [PRF-2, STATE-1] the lexical lookup's instance reads the range

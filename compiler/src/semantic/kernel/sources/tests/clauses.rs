@@ -212,28 +212,14 @@ const BOUNDED: &str = "fn inner(a: &Array<u64, 8>, i: u64) -> r: u64 reads(a) co
 
 const SMALL: &str = "  requires forall small(k in 0_u64..8_u64): a^[k] <= 10_u64;\n";
 
-/// [DER-1, REL-3] the local invariant `x <= 10` is derived from the range
-/// requirement's instance at the read `a^[i]`, and is not proved without
-/// the requirement.
+/// [DER-1, DER-3, REL-3] The walk derives `x <= 10` from the requirement
+/// at the read `a^[i]`. The basis forms no instance, even with the
+/// requirement present. Without it the full derivation leaves the goal open.
 #[test]
 fn a_range_requirement_is_instantiated_at_the_read_a_goal_compares() {
-    with_sources_of(BOUNDED, "inner", &mut one(), |kept, _, sources| {
-        let answer = answer_of(kept, sources, RecordKind::LocalInvariant);
-        assert_eq!(answer.outcome, Outcome::Proved, "{answer:?}");
-    });
-    with_sources_of(&BOUNDED.replace(SMALL, ""), "inner", &mut one(), |kept, _, sources| {
-        let answer = answer_of(kept, sources, RecordKind::LocalInvariant);
-        assert!(matches!(answer.outcome, Outcome::Open { .. }), "{answer:?}");
-    });
-}
-
-/// [DER-3] the basis forms no instance: the requirement's clause is a fact
-/// at the local invariant's point, and the basis does not decide `x <= 10`
-/// there, which the one derivation proves.
-#[test]
-fn the_basis_forms_no_instance() {
     with_sources_of(BOUNDED, "inner", &mut one(), |kept, state, sources| {
         let answer = answer_of(kept, sources, RecordKind::LocalInvariant);
+        assert_eq!(answer.outcome, Outcome::Proved, "{answer:?}");
         let Claim::Relation(goal) = &answer.goal.claim else {
             panic!("a relation: {answer:?}");
         };
@@ -244,7 +230,27 @@ fn the_basis_forms_no_instance() {
         );
         assert!(!derive::basis(state, at, Some(goal)).expect("decided"), "the basis forms no instance");
         assert_eq!(derive::judge(state, at, goal).expect("judged").outcome, Outcome::Proved);
+        assert_untranslated_fact_stops_judgment(kept, state, at, answer.goal.clone());
     });
+    with_sources_of(&BOUNDED.replace(SMALL, ""), "inner", &mut one(), |kept, _, sources| {
+        let answer = answer_of(kept, sources, RecordKind::LocalInvariant);
+        assert!(matches!(answer.outcome, Outcome::Open { .. }), "{answer:?}");
+    });
+}
+
+/// A guard the template language cannot express must stop the judgment,
+/// even when a different fact suffices for its goal.
+fn assert_untranslated_fact_stops_judgment(kept: &KeptForm, state: &mut State<'_>, at: Point, mut goal: Goal) {
+    let mut clause = range_requirement(kept);
+    clause.guards.push(Relation::Or(clause.conclusions.clone()));
+    goal.assuming.push(Fact::Clause {
+        lexical: None,
+        clause,
+        at: point(0, 0),
+        roots: Vec::new(),
+    });
+    let answer = one().judge(state, at, &goal).expect("judgment");
+    assert!(answer.is_none(), "{answer:?}");
 }
 
 /// [DER-1, STATE-4] the walk gives the index its bound. Add the range
@@ -331,46 +337,37 @@ fn caller() -> result: u64 pure {
     });
 }
 
-/// [DER-2] the other reads enter as facts, so the boundary needs one
-/// element goal and no per-conjunct residual judgments.
+/// [DER-1, DER-2] The walk's requirement must reach the instance count
+/// when the derivation closes the problem. Each read selects both binders,
+/// so 16 reads give 256 pairs and one more read exceeds the ceiling.
 #[test]
-fn a_range_clause_with_257_instances_is_over_the_instances_ceiling() {
-    let items = "fn inner(a: &Array<u64, 300>) -> r: u64 reads(a) contract {\n  requires forall small(k in 0_u64..300_u64): a^[k] <= 10_u64;\n} {\n  let x = a^[0_u64];\n  return x;\n}\n";
-    let forms = forms_of(items, &["inner"]);
-    let inner = kept(&forms, "inner");
-    let clause = range_requirement(inner);
-    let mut reads = Vec::new();
-    for conclusion in &clause.conclusions {
-        relation_keys(conclusion, &mut reads);
-    }
-    let [read] = reads.as_slice() else {
-        panic!("one read in the conclusion: {reads:?}");
-    };
-    let mut state = inner.state().expect("the state forms");
-    let entry = point(0, 0);
-    let elements = (0..257)
-        .map(|index| element(&mut state, entry, read, index))
-        .collect::<Vec<_>>();
-    let mut facts = vec![Fact::Clause {
-        lexical: None,
-        clause,
-        at: entry,
-        roots: Vec::new(),
-    }];
-    let goal = atom(&[(elements[0], 1)], Written::LessEqual, &[], 10);
-    for (count, over) in [(256, false), (257, true)] {
-        for value in &elements[facts.len()..count] {
-            facts.push(holds(&[(*value, 1)], Written::GreaterEqual, &[], 0));
-        }
-        let outcome = derive::judge_with(&mut state, entry, &facts, &goal, Shortcuts::On)
-            .expect("judged")
-            .outcome;
-        if over {
-            assert_eq!(outcome, Outcome::OverCeiling(Ceiling::Instances), "{count} elements");
-        } else {
-            assert_eq!(outcome, Outcome::Proved, "{count} elements");
-        }
-    }
+fn a_state_clause_counts_selected_pairs_against_the_instances_ceiling() {
+    let items = "fn inner(a: &Array<u64, 17>) -> r: u64 reads(a) contract {
+  requires forall ordered(j in 0_u64..17_u64, k in 0_u64..17_u64): a^[j] <= a^[k];
+} {
+  let x = a^[0_u64];
+  return x;
+}
+";
+    with_sources_of(items, "inner", &mut one(), |kept, state, _| {
+        let at = return_point(&kept.form);
+        let mut reads = Vec::new();
+        relation_keys(&range_requirement(kept).conclusions[0], &mut reads);
+        let first = returned(kept, state);
+        let second = element(state, at, &reads[0], 1);
+        let goal = atom(&[(first, 1)], Written::LessEqual, &[(second, 1)], 0);
+        let extra = (2..17)
+            .map(|index| {
+                let cell = element(state, at, &reads[0], index);
+                holds(&[(cell, 1)], Written::GreaterEqual, &[], 0)
+            })
+            .collect::<Vec<_>>();
+        let mut judge = |facts: &[Fact]| {
+            derive::judge_with(state, at, facts, &goal, Shortcuts::On).expect("judged").outcome
+        };
+        assert_eq!(judge(&extra[..14]), Outcome::Proved);
+        assert_eq!(judge(&extra), Outcome::OverCeiling(Ceiling::Instances));
+    });
 }
 
 /// The range requirement of `kept`'s function, as the relation formation
@@ -393,7 +390,7 @@ fn element(state: &mut State<'_>, at: Point, read: &Read, index: i128) -> ValueI
         .expect("a constant")
         .expect("a u64");
     state
-        .clause_value(at, &Vec::new(), &[subscript], read)
+        .clause_read(at, &Vec::new(), read, &[subscript])
         .expect("read")
         .expect("the state names the element")
 }
@@ -452,24 +449,4 @@ fn local_invariant_point(kept: &KeptForm) -> Point {
             _ => None,
         })
         .expect("a local invariant record")
-}
-
-/// A guard the template language cannot express must stop the judgment,
-/// even when a different fact suffices for its goal.
-#[test]
-fn an_untranslated_range_fact_stops_the_judgment() {
-    use super::super::derivation::Derivation;
-    with_sources_of(BOUNDED, "inner", &mut one(), |kept, state, sources| {
-        let mut clause = range_requirement(kept);
-        clause.guards.push(Relation::Or(clause.conclusions.clone()));
-        let mut goal = answer_of(kept, sources, RecordKind::LocalInvariant).goal.clone();
-        goal.assuming.push(Fact::Clause {
-            lexical: None,
-            clause,
-            at: point(0, 0),
-            roots: Vec::new(),
-        });
-        let answer = one().judge(state, local_invariant_point(kept), &goal).expect("judgment");
-        assert!(answer.is_none(), "{answer:?}");
-    });
 }

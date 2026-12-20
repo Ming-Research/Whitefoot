@@ -375,23 +375,27 @@ fn inner(p: u64, k: u64, j: u64, n: u64) -> at: u64 pure waits contract {{
     assert!(text.contains("repair: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there"), "{text}");
 }
 
-/// The only certificate of `inner`, as written. Its record may be proved
-/// exactly when the certificate holds.
+/// The only certificate of `inner`, as written.
 fn verdict(items: &str) -> Outcome {
-    let fixture = fixture(items, "inner");
-    let (_, sources) = fixture.sources();
+    verdict_and_record(&fixture(items, "inner")).0
+}
+
+/// The walk's certificate verdict and the corresponding local invariant
+/// record. A judged record is proved exactly when the certificate holds.
+fn verdict_and_record(fixture: &Fixture) -> (Outcome, Slot) {
+    let (_, mut sources) = fixture.sources();
     let [row] = sources.certificates.as_slice() else {
         panic!("one certificate is judged: {:?}", sources.certificates);
     };
     let outcome = row.verdict.clone().expect("the certificate is posed");
-    let slot = &sources.answers[local_record(&fixture.kept, &row.node)];
+    let slot = sources.answers.swap_remove(local_record(&fixture.kept, &row.node));
     if !matches!(outcome, Outcome::Unsupported(_)) {
-        let Slot::One(answer) = slot else {
+        let Slot::One(answer) = &slot else {
             panic!("the walk answers the record: {slot:?}, {:?}", sources.unanswered);
         };
         assert_eq!(answer.outcome == Derived::Proved, outcome == Outcome::Holds, "{outcome:?}, {answer:?}");
     }
-    outcome
+    (outcome, slot)
 }
 
 /// [PRF-1] probing the join rules out 3 where x < 3. The basis still
