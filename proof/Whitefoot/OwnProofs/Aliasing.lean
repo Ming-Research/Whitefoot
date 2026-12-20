@@ -195,7 +195,7 @@ private theorem ordinary (d : RowRun C P Ty) (old : Within chosen d.b d.f.act d.
     rcases slot with rfl | ⟨i, _, _, rfl⟩
     · exact Creation.entry_machine _
     · exact Creation.argument_machine i
-  have recs := (stepLeaves_parts d.stepChecks.2).1
+  have recs := (stepLeaves_parts d.stepChecks.2).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at recs
   rcases matchRefRecords_origin recs.2 bind with ⟨cap, hc, eq, _⟩ | other
   · have written := d.source_binding_written hc
@@ -277,7 +277,7 @@ private theorem Within.row (old : Within chosen b act m.store) (hb : R.prog[fn]?
   rcases path.reference_origin claims hr ht with prior | bind
   · exact old e he hw x slot h prior q hq
   have eq : f.act = act := by
-    have recs := (stepLeaves_parts hl).1
+    have recs := (stepLeaves_parts hl).refBindsMatch
     simp only [refBindsMatch, Bool.and_eq_true] at recs
     rcases matchRefRecords_origin recs.2 bind with ⟨_, _, eq, _⟩ | other
     · exact (Root.binding.inj eq).1.symm
@@ -306,7 +306,10 @@ private theorem Within.row (old : Within chosen b act m.store) (hb : R.prog[fn]?
   | true =>
     have formed := nodeFormed_of_programFormed reach.1.2.1 hat
     have single := SelfTransfer.singleton reach.1.2.2.2.1 hb hnd formed htr
-    obtain ⟨_, _, _, ent, copy, _, _, _, empty⟩ := stepLeaves_parts hl
+    have facts := stepLeaves_parts hl
+    have ent := facts.entryHeld
+    have copy := facts.transferLeaves
+    have empty := facts.noPreparedRefs
     rw [single] at ent copy empty
     exact transfer (R := R) old hb reach.1.2.1 rfl ent copy empty e he hw x slot h hr q hq
 

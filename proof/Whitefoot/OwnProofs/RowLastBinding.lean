@@ -498,7 +498,7 @@ theorem route_walk {tc : TypeCells Ty} {s : Store} :
         | cons j tail =>
           rw [route_slot p1' p2' he] at h
           by_cases hi : (i == Layout.slots) = true
-          · rw [if_pos hi] at h
+          · rw [ite_eq_left hi] at h
             have hi' : i = Layout.slots := by simpa using hi
             obtain ⟨v, hv⟩ := own 0 (by simp)
             have hv' : s.get? q = some (.owned v) := by simpa [below_nil] using hv
@@ -508,9 +508,9 @@ theorem route_walk {tc : TypeCells Ty} {s : Store} :
               have := own (k + 2) (by simp only [List.length_cons]; omega)
               simpa [below_below] using this
             have htail : tail.length ≤ n := by simp only [List.length_cons] at hl; omega
-            rw [RowKept.walk_slot he i j tail, if_pos ⟨hi', v, hv'⟩]
+            rw [RowKept.walk_slot he i j tail, ite_eq_left ⟨hi', v, hv'⟩]
             exact ih tail htail (q.below [i, j]) e u h own'
-          · rw [if_neg hi] at h
+          · rw [ite_eq_right hi] at h
             exact absurd h (by simp)
 
 theorem typedAt_of_walk {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {r : Root}
