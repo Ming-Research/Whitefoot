@@ -1,0 +1,201 @@
+23e4d8aa0f4858ec48d628462a35e73c7f9f648b78516af407c820d0a0dd91e4  compiler/src/semantic/kernel/sources/tests/invariants/pilot.wf
+a730fb5a2dc529871b2043ff1b6c8542abe7d9e76a94e8c7bd0ffe0f1b6250b9  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/pilot.rs
+70e6ac3cd6e9275a6b92cd59d370b87d25c0b943dd68446b44c30535fe88398e  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/meter.rs
+ffaccb372c1921fccc72009314f6ade09f6afcb679e550a1365da4adde6b3fcb  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/probe.rs
+8aecd298ff8ef0145a470eeba0ea043296b5e18206690a0f90dfecfd297ec59d  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/probe.patch
+047ed4a1804755d2a4590efa4bd6e24b96c68934f009001d874a822b006affb1  /home/runner/work/Whitefoot/Whitefoot/research/experiments/carried-invariants/extract.rs
+23e4d8aa0f4858ec48d628462a35e73c7f9f648b78516af407c820d0a0dd91e4  research/experiments/carried-invariants/pilot.wf
+e0a352e894fb71642452958ff4b376117e7214880fd69a9242046b6cc8eb04d1  research/experiments/carried-invariants/inputs/sharing.wf
+71081f8e8564221cbd41e4900eb0a619e485a067fd4393860de8e51e2c131eac  tests/programs/containers/indexed-store.wf
+69a5052f9fd948c131f17e308efd09b48c281c8c8e0f6609401e66ffb5286e79  tests/programs/containers/indexed-membership-program.wf
+e5165f8d3c38e8cc24305f6f66b604e6e7f35ede5e08706950431c855c11ddd1  tests/conformance/cases/ent5-pos-grow-paged-snowghost-invariant.wf
+8d7d88d0a64f45747ad735c0bac4dbaf455edc8f2b55e97cc3c139d87fdc7eb6  tests/conformance/cases/range2-pos-module-boxed-dispatch-backedge.wf
+b2b4d1bcd9a46ee445856318d27fcfdca715f5d48c5e63d709387a629f4866cc  research/experiments/carried-invariants/inputs/derived.wf
+181acdf668abc845572dd9245d20512fe6a08f784188cdcbd8f98c65085e987b  research/experiments/carried-invariants/inputs/shapes.wf
+c1f589b136e3cd19ed953f2ca43af286bea9ee7b47cc359e1273038ffd7eec3e  research/experiments/carried-invariants/inputs/derived-split.wf
+6a2b153cc184a779b06757228cbe0b069b3d1293649505eca22908dd76003f96  /home/runner/work/_temp/carry/dump/derived-split.jsonl
+fa0f3d58fbf5111898d6ca2627fa9ccb5f6d64d8e1d80b1b7aef6b4fa7efd32a  /home/runner/work/_temp/carry/dump/derived.jsonl
+10e316df28589a1e6dcbffc852b4d534869844d5f7b786418639f01dd129cc6f  /home/runner/work/_temp/carry/dump/fixture-choice.jsonl
+be0951bb493425981e5f4cd8af94a20f6d3b6b5655051f12a4a6670173d311f0  /home/runner/work/_temp/carry/dump/fixture-look.jsonl
+da185aa8711e7f061f2f5b35996120f2198f6ba3904b6384498f8b92aee0f88b  /home/runner/work/_temp/carry/dump/fixture-mend.jsonl
+2fc91a1ee2fe5faf3b934dbbec7e3430f5bb33236660bc38bd0300624b7bf30c  /home/runner/work/_temp/carry/dump/fixture-need.jsonl
+19a294ca2c939ecbac5bed215c55baec98feea93614278da9e1ed0cde29174e5  /home/runner/work/_temp/carry/dump/fixture-nested.jsonl
+36a202844dc469cde8cf113602b5ca514bf9cd85a43ae5c835e7b591660dbbf2  /home/runner/work/_temp/carry/dump/fixture-twice.jsonl
+9ce06075562720d41616953f6585453f5d7cf6087730402b934abbd1f211f0ae  /home/runner/work/_temp/carry/dump/pilot.jsonl
+ab475f6726bab06cf01a0c1bdd8fb287c68b196a61b57f2c08f43e42531a8b51  /home/runner/work/_temp/carry/dump/range-dispatch.jsonl
+cc542d9d6c74c2d813361a0e159f0a625a7cdea6282b397389ea726311972f93  /home/runner/work/_temp/carry/dump/range-paged.jsonl
+b5a429eee5f9901ee8f1fc8df09adb21d317fdf4aeab8808e24a0b2bec23cbe5  /home/runner/work/_temp/carry/dump/shapes.jsonl
+c28d3d5b48d508f490e9fdc9d72c2c509774785287102765ada03c1421388bea  /home/runner/work/_temp/carry/dump/sharing.jsonl
+derived-split inventory: nodes=5747 files=66 origins=176 terms=336 opaque=6 nominals=13 symbolic=1 concrete=3 written=15
+derived-split written records: {'implementation': {'files': 1, 'bytes': 1091, 'nodes': 264}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+derived-split gaps by class and reason: {}
+derived-split mutations: dropped step detected, merged instances detected, reordered declaration detected, lost site detected
+derived-split unresolved written roots: 0
+derived-split carried sets by boundary function: {'deliver': 1, 'entry': 7, 'exit': 3, 'launch': 4}
+derived inventory: nodes=5725 files=66 origins=174 terms=334 opaque=6 nominals=11 symbolic=1 concrete=3 written=9
+derived written records: {'implementation': {'files': 1, 'bytes': 925, 'nodes': 242}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+derived gaps by class and reason: {}
+derived mutations: dropped step detected, merged instances detected, reordered declaration detected, lost site detected
+derived unresolved written roots: 0
+derived carried sets by boundary function: {'deliver': 1, 'entry': 3, 'exit': 3, 'launch': 2}
+fixture-choice inventory: nodes=5626 files=66 origins=174 terms=325 opaque=6 nominals=3 symbolic=1 concrete=2 written=9
+fixture-choice written records: {'implementation': {'files': 1, 'bytes': 630, 'nodes': 143}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+fixture-choice gaps by class and reason: {}
+fixture-choice mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+fixture-choice unresolved written roots: 0
+fixture-choice carried sets by boundary function: {'construction': 3, 'construction_goal': 1, 'entry': 2, 'exit': 3, 'exit_goal': 2, 'launch': 1}
+fixture-look inventory: nodes=5597 files=66 origins=173 terms=326 opaque=6 nominals=3 symbolic=1 concrete=3 written=8
+fixture-look written records: {'implementation': {'files': 1, 'bytes': 505, 'nodes': 114}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+fixture-look gaps by class and reason: {}
+fixture-look mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+fixture-look unresolved written roots: 0
+fixture-look carried sets by boundary function: {'entry': 4, 'exit': 3, 'launch': 1}
+fixture-mend inventory: nodes=5695 files=66 origins=174 terms=326 opaque=6 nominals=3 symbolic=1 concrete=3 written=19
+fixture-mend written records: {'implementation': {'files': 1, 'bytes': 786, 'nodes': 212}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+fixture-mend gaps by class and reason: {}
+fixture-mend mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+fixture-mend unresolved written roots: 0
+fixture-mend carried sets by boundary function: {'construction': 4, 'construction_goal': 1, 'deliver': 2, 'entry': 4, 'exit': 6, 'exit_goal': 4, 'launch': 3, 'requirement_goal': 2}
+fixture-need inventory: nodes=5645 files=66 origins=174 terms=325 opaque=6 nominals=4 symbolic=1 concrete=3 written=12
+fixture-need written records: {'implementation': {'files': 1, 'bytes': 624, 'nodes': 162}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+fixture-need gaps by class and reason: {}
+fixture-need mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+fixture-need unresolved written roots: 0
+fixture-need carried sets by boundary function: {'deliver': 1, 'entry': 5, 'exit': 3, 'launch': 3, 'requirement_goal': 2}
+fixture-nested inventory: nodes=5615 files=66 origins=173 terms=324 opaque=6 nominals=3 symbolic=1 concrete=2 written=7
+fixture-nested written records: {'implementation': {'files': 1, 'bytes': 539, 'nodes': 132}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+fixture-nested gaps by class and reason: {}
+fixture-nested mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+fixture-nested unresolved written roots: 0
+fixture-nested carried sets by boundary function: {'construction': 2, 'construction_goal': 2, 'entry': 2, 'exit': 2, 'exit_goal': 1, 'launch': 1}
+fixture-twice inventory: nodes=5618 files=66 origins=175 terms=326 opaque=6 nominals=4 symbolic=1 concrete=2 written=5
+fixture-twice written records: {'implementation': {'files': 1, 'bytes': 615, 'nodes': 135}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+fixture-twice gaps by class and reason: {}
+fixture-twice mutations: dropped step detected, merged instances detected, reordered declaration detected, lost site detected
+fixture-twice unresolved written roots: 0
+fixture-twice carried sets by boundary function: {'entry': 2, 'exit': 2, 'launch': 1}
+pilot inventory: nodes=5723 files=66 origins=179 terms=330 opaque=6 nominals=6 symbolic=1 concrete=8 written=25
+pilot written records: {'implementation': {'files': 1, 'bytes': 1009, 'nodes': 240}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+pilot gaps by class and reason: {}
+pilot mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+pilot unresolved written roots: 0
+pilot carried sets by boundary function: {'deliver': 4, 'entry': 8, 'exit': 8, 'launch': 5}
+range-dispatch inventory: nodes=5922 files=66 origins=170 terms=327 opaque=6 nominals=4 symbolic=1 concrete=3 written=24
+range-dispatch written records: {'implementation': {'files': 1, 'bytes': 1479, 'nodes': 439}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+range-dispatch gaps by class and reason: {}
+range-dispatch mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+range-dispatch unresolved written roots: 0
+range-dispatch carried sets by boundary function: {'construction': 1, 'construction_goal': 1, 'deliver': 2, 'entry': 5, 'exit': 5, 'launch': 11, 'requirement_goal': 4}
+range-paged inventory: nodes=5653 files=66 origins=171 terms=327 opaque=6 nominals=6 symbolic=1 concrete=2 written=9
+range-paged written records: {'implementation': {'files': 1, 'bytes': 654, 'nodes': 170}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+range-paged gaps by class and reason: {}
+range-paged mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+range-paged unresolved written roots: 0
+range-paged carried sets by boundary function: {'entry': 3, 'exit': 3, 'launch': 3}
+shapes inventory: nodes=5899 files=66 origins=183 terms=347 opaque=6 nominals=15 symbolic=1 concrete=8 written=25
+shapes written records: {'implementation': {'files': 1, 'bytes': 1447, 'nodes': 416}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+shapes gaps by class and reason: {}
+shapes mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+shapes unresolved written roots: 0
+shapes carried sets by boundary function: {'construction': 2, 'construction_goal': 1, 'deliver': 3, 'entry': 8, 'exit': 8, 'exit_goal': 1, 'launch': 4}
+sharing inventory: nodes=5591 files=66 origins=171 terms=322 opaque=6 nominals=3 symbolic=1 concrete=3 written=14
+sharing written records: {'implementation': {'files': 1, 'bytes': 439, 'nodes': 108}, 'interface': {'files': 5, 'bytes': 25503, 'nodes': 3120}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+sharing gaps by class and reason: {}
+sharing mutations: dropped step detected, merged instances detected, reordered declaration n/a, lost site detected
+sharing unresolved written roots: 0
+sharing carried sets by boundary function: {'deliver': 2, 'entry': 4, 'exit': 3, 'launch': 5}
+90d683b6c45b066b8a6a6a79bb4cd3bf7aedf6bcb1b7d98ab5a3215ce6e8905b  /home/runner/work/_temp/carry/dump/indexed-store.jsonl
+indexed-store inventory: nodes=34484 files=73 origins=346 terms=2169 opaque=6 nominals=406 symbolic=125 concrete=281 written=8715
+indexed-store written records: {'implementation': {'files': 5, 'bytes': 131164, 'nodes': 26240}, 'interface': {'files': 8, 'bytes': 48654, 'nodes': 5881}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+indexed-store gaps by class and reason: {}
+indexed-store mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+indexed-store unresolved written roots: 0
+indexed-store carried sets by boundary function: {'construction': 663, 'deliver': 2199, 'entry': 1150, 'exit': 1597, 'launch': 3106}
+halo-e2e https://github.com/Ming-Research/Halo-wf 555dac4f918ae1234ca0e6e3b17e175123933683 tests/halo-e2e test
+1864e66c8d405d070744243f1276de987d2904d7ffaf9633fda2db22217c9af9  tests/halo-e2e/modules.wfg
+453 tests/halo-e2e/modules.wfg
+991abec8448f276fae301221c244427a36a4236fdba047a3ad08a9fb59cafb0d  -
+ordinary entry verdict for halo-e2e: None
+e00e7a181216add10b53dc1d64f0207abc31f678a7448d374545e7531459492b  /home/runner/work/_temp/dump-halo-e2e/halo-e2e.jsonl
+halo-e2e inventory: nodes=362463 files=171 origins=1295 terms=11359 opaque=6 nominals=180 symbolic=147 concrete=1248 written=76449
+halo-e2e written records: {'implementation': {'files': 89, 'bytes': 1522149, 'nodes': 351196}, 'interface': {'files': 22, 'bytes': 88380, 'nodes': 8904}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+halo-e2e gaps by class and reason: {}
+halo-e2e mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+halo-e2e unresolved written roots: 0
+halo-e2e carried sets by boundary function: {'construction': 4522, 'deliver': 18732, 'entry': 6757, 'exit': 15934, 'launch': 30504}
+firn-test https://github.com/Ming-Research/Firn-wf 97b419016c6759161e8b990f5812fba67166b579 firn firn
+a3891046e5aae766531b860a870cda7dc59af1706721e22e5d60f344eb78c3eb  firn/modules.wfg
+1851 firn/modules.wfg
+c89dc3216a23007b9363fa4aa359f9674059953b5e79dfb0d24950ea530834b2  -
+ordinary entry verdict for firn-test: None
+62c5b097a77377aaa07b1bbe0e9fdc5d204206a5e31c724150caea00af7fb34e  /home/runner/work/_temp/dump-firn-test/firn-test.jsonl
+firn-test inventory: nodes=737004 files=247 origins=2927 terms=14923 opaque=6 nominals=882 symbolic=302 concrete=2574 written=102943
+firn-test written records: {'implementation': {'files': 148, 'bytes': 3343121, 'nodes': 714410}, 'interface': {'files': 39, 'bytes': 226166, 'nodes': 20231}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+firn-test gaps by class and reason: {('deliver', 'no-path-type'): 1, ('deliver', 'no-window'): 350, ('launch', 'no-path-type'): 1, ('launch', 'no-window'): 606}
+firn-test gap root 1137 positions=75 signature items=0
+firn-test gap root 1141 positions=2 signature items=0
+firn-test gap root 1143 positions=10 signature items=0
+firn-test gap root 1148 positions=1 signature items=0
+firn-test gap root 1189 positions=30 signature items=0
+firn-test gap root 1221 positions=8 signature items=0
+firn-test gap root 1222 positions=1 signature items=0
+firn-test gap root 1223 positions=1 signature items=0
+firn-test gap root 1224 positions=1 signature items=0
+firn-test gap root 1226 positions=2 signature items=0
+firn-test gap root 1244 positions=3 signature items=0
+firn-test gap root 1247 positions=1 signature items=0
+firn-test gap root 1251 positions=1 signature items=0
+firn-test gap root 1252 positions=1 signature items=0
+firn-test gap root 1253 positions=2 signature items=0
+firn-test gap root 1254 positions=1 signature items=0
+firn-test gap root 1289 positions=4 signature items=0
+firn-test gap root 2 positions=2 signature items=0
+firn-test gap root 307 positions=12 signature items=0
+firn-test gap root 311 positions=134 signature items=0
+firn-test gap root 352 positions=56 signature items=0
+firn-test gap root 55 positions=346 signature items=0
+firn-test gap root 56 positions=18 signature items=0
+firn-test gap root 57 positions=52 signature items=0
+firn-test gap root 58 positions=175 signature items=0
+firn-test gap root 68 positions=1 signature items=0
+firn-test gap root 69 positions=4 signature items=0
+firn-test gap root 70 positions=3 signature items=0
+firn-test gap root 76 positions=11 signature items=0
+firn-test gap eval {'form': 296, 'position': 53, 'class': 'launch', 'point': [22, 4], 'root': 1221, 'gap': 'no-window'}
+firn-test gap eval {'form': 296, 'position': 85, 'class': 'launch', 'point': [44, 9], 'root': 1221, 'gap': 'no-window'}
+firn-test gap eval {'form': 296, 'position': 121, 'class': 'launch', 'point': [59, 10], 'root': 55, 'gap': 'no-window'}
+firn-test gap eval {'form': 296, 'position': 124, 'class': 'launch', 'point': [59, 14], 'root': 55, 'gap': 'no-window'}
+firn-test gap eval {'form': 296, 'position': 139, 'class': 'launch', 'point': [60, 14], 'root': 55, 'gap': 'no-window'}
+firn-test mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+firn-test unresolved written roots: 0
+firn-test carried sets by boundary function: {'construction': 4426, 'construction_goal': 2, 'deliver': 25937, 'entry': 10365, 'exit': 22657, 'exit_goal': 3, 'hold': 342, 'launch': 38258, 'requirement_goal': 4}
+snowghost https://github.com/Ming-Research/Snowghost-wf d807aa7831a5a0808a6306666d47dd210c5bfb0a renderer layout_oracle
+3271d4dfb50468f768b569ce043da416e523074f3bbaaf717fb838d3d70fb181  renderer/modules.wfg
+6901 renderer/modules.wfg
+acd23564a56d543ce29f8b0472ec97717745e31aac4065284ee0805221cfbc5a  -
+ordinary entry verdict for snowghost: None
+406d000fd6f606b3eced8fd760218c705276447cb1f90aee43b4d88a11e0150a  /home/runner/work/_temp/dump-snowghost/snowghost.jsonl
+snowghost inventory: nodes=950493 files=259 origins=2886 terms=4524 opaque=94 nominals=800 symbolic=21 concrete=2635 written=77958
+snowghost written records: {'implementation': {'files': 173, 'bytes': 5097308, 'nodes': 930003}, 'interface': {'files': 26, 'bytes': 248125, 'nodes': 18127}, 'prelude': {'files': 60, 'bytes': 8022, 'nodes': 2362}}
+snowghost gaps by class and reason: {}
+snowghost mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site detected
+snowghost unresolved written roots: 0
+snowghost carried sets by boundary function: {'construction': 7899, 'deliver': 14967, 'entry': 7485, 'exit': 19642, 'launch': 27965}
+snowghost https://github.com/Ming-Research/Snowghost-wf 7b48e44e64ef2a35a86693e5b1c3e2edeb420ef9 renderer layout_oracle
+3271d4dfb50468f768b569ce043da416e523074f3bbaaf717fb838d3d70fb181  renderer/modules.wfg
+6901 renderer/modules.wfg
+8cad427e4749b5fef794462517f32981473f1e55efe34c531b2d5e03370d1e05  -
+0b07eaa5999b9aafa6463c3c0c250a6cc506b92ad521ab1970db7a0f3298aba2  /home/runner/work/_temp/dump-snowghost-lead/snowghost-lead.jsonl
+FAIL /home/runner/work/_temp/dump-snowghost-lead/snowghost-lead.jsonl: missing or ambiguous written size
+snowghost-lead extraction: refusal=css/values/declarations.wf:1299:15: error[FORM-3]: UnexpectedToken
+  source:           let held = iand(bits, bit);
+  marker:               ^^^^
+  expected: ["IDENT", "TYPEID", "pkg", "std", "("]
+  found: "held"
+snowghost-lead inventory: None
+snowghost-lead written records: {}
+FAIL snowghost-lead: no recorded forms
+snowghost-lead gaps by class and reason: {}
+snowghost-lead mutations: dropped step n/a, merged instances n/a, reordered declaration n/a, lost site n/a
+snowghost-lead unresolved written roots: 0
+snowghost-lead carried sets by boundary function: {}

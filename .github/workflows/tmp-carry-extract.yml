@@ -1,94 +1,62 @@
-# Temporary carried invariant comparison for #1106.
 name: tmp-carry-extract
 on:
   push:
     branches: ['wf-try/**']
 permissions:
   contents: read
+  actions: read
 jobs:
-  extract:
+  retrieve:
     runs-on: ubuntu-24.04
-    timeout-minutes: 23
+    timeout-minutes: 8
     env:
-      CARGO_TERM_COLOR: never
-      TOOL: research/experiments/carried-invariants/graphs.py
-      PREPARE: research/experiments/carried-invariants/prepare.sh
-      MEASURE_CORE: '0'
       STUDY: research/experiments/carried-invariants
+      SLICE: '50562378569'
+      REVISION: 0ea8d19d408c64d76aa6c1e03a911598798fa29e
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build the scratch copy
-        id: build
+      - name: Get the measured instruments at the slice revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.REVISION }}
+          path: measured
+          sparse-checkout: research/experiments/carried-invariants
+      - name: Verify all 18 timing rows against the engine receipt
         env:
-          WHITEFOOT_CHECK_TIMEOUT: '480'
+          GH_TOKEN: ${{ github.token }}
         run: |
-          rustup show active-toolchain
-          rustc --version
-          nproc
-          grep -m 1 'model name' /proc/cpuinfo
-          export MEASURE_CANDIDATE=$GITHUB_WORKSPACE
-          export MEASURE_SCRATCH=$RUNNER_TEMP/carry/base
-          echo "MEASURE_CANDIDATE=$MEASURE_CANDIDATE" >> "$GITHUB_ENV"
-          echo "MEASURE_SCRATCH=$MEASURE_SCRATCH" >> "$GITHUB_ENV"
-          echo "CARRY_DUMP=$RUNNER_TEMP/carry/dump" >> "$GITHUB_ENV"
-          bash "$PREPARE" build
-      - name: Judge the pilot with One
-        run: WHITEFOOT_CHECK_TIMEOUT=45 bash "$PREPARE" pilot
-      - name: Compare repeated problems and check tuple rounds, ceilings, repairs and name lookups
-        if: always() && steps.build.outcome == 'success'
-        run: WHITEFOOT_CHECK_TIMEOUT=90 bash "$PREPARE" problems
-      - name: Require the altered observations to fail
-        if: always() && steps.build.outcome == 'success'
-        run: |
-          set +e
-          WHITEFOOT_CHECK_TIMEOUT=45 CARRY_NEGATIVE=1 bash "$PREPARE" pilot > "$RUNNER_TEMP/negative.log" 2>&1
-          status=$?
-          set -e
-          cat "$RUNNER_TEMP/negative.log"
-          echo "negative exit status: $status"
-          test "$status" -eq 101
-          grep -F 'rejected altered observations [Err("missing or extra path"), Err("wrong field"), Err("wrong outcome")]' "$RUNNER_TEMP/negative.log"
-      - name: Verify the entry-only control is distinct from a complete sweep
-        run: python3 -I "$TOOL" selftest
-      - name: Compare serial and concurrent replay on declared depth one
+          gh run download "$SLICE" -R "$GITHUB_REPOSITORY" -n measurement -D "$RUNNER_TEMP/timing"
+          sha256sum "$RUNNER_TEMP/timing/measurement.csv"
+          cat "$RUNNER_TEMP/timing/measurement.csv"
+          cmp "$STUDY/nuc/measurement.csv" "$RUNNER_TEMP/timing/measurement.csv"
+      - name: Match the detail manifest to its run, compiler, fork sources and instruments
         env:
-          CARRY_VARIANT: leaf
-          WHITEFOOT_CHECK_TIMEOUT: 45
-          CARRY_CALIBRATE: '1'
+          GH_TOKEN: ${{ github.token }}
         run: |
-          bash "$PREPARE" calibrate
-          cp "$CARRY_DUMP/calibration.jsonl" "$RUNNER_TEMP/serial"
-          CARRY_PARALLEL_REPLAY=1 MEASURE_CORE=0-2 bash "$PREPARE" calibrate
-          python3 -I "$TOOL" calibration "$CARRY_DUMP/calibration.jsonl" 1 leaf
-          cmp "$RUNNER_TEMP/serial" "$CARRY_DUMP/calibration.jsonl"
-      - name: Record the declared entry independently across the full interval
-        if: always() && steps.build.outcome == 'success'
-        env:
-          WHITEFOOT_CHECK_TIMEOUT: 90
-          CARRY_VARIANT: leaf
-          CARRY_NEED_ONLY: '1'
-          CARRY_CALIBRATE: '0,1,2,3,4,5,6,7,8,9,10,11,12'
+          d="$RUNNER_TEMP/details"
+          gh run download "$SLICE" -R "$GITHUB_REPOSITORY" -n measurement-details -D "$d"
+          cd "$d"
+          cat slice.txt files.sha256 instruments.sha256
+          grep -Fx "run=$SLICE" slice.txt
+          grep -Fx "commit=$REVISION" slice.txt
+          grep -F 'mode=elapsed depths=0,1 core=' slice.txt
+          sha256sum -c files.sha256
+          sha256sum slice.txt instruments.sha256 fork-*.wf *.jsonl comparison.txt | cmp files.sha256 -
+          cd "$GITHUB_WORKSPACE/measured/$STUDY"
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          sha256sum -c "$d/instruments.sha256"
+          sha256sum *.rs *.sh probe.patch graphs.py pilot.wf | cmp "$d/instruments.sha256" -
+      - name: Check every matched batch and print the two sides
         run: |
-          status=0
-          bash "$PREPARE" calibrate || status=$?
-          echo "need-only exit=$status"
-          cat "$CARRY_DUMP/calibration.jsonl"
-          python3 -I "$TOOL" need-only "$CARRY_DUMP/calibration.jsonl" "$CARRY_CALIBRATE"
-          test "$status" = 0
-      - name: Retry the whole declared depth ten on independent replay states
-        if: always() && steps.build.outcome == 'success'
-        env:
-          MEASURE_CORE: '0-2'
-          WHITEFOOT_CHECK_TIMEOUT: 1020
-          CARRY_VARIANT: leaf
-          CARRY_PARALLEL_REPLAY: '1'
-          CARRY_CALIBRATE: '10'
-        run: |
-          status=0
-          bash "$PREPARE" calibrate || status=$?
-          echo "depth ten exit=$status"
-          cat "$CARRY_DUMP/calibration.jsonl"
-          python3 -I "$TOOL" calibration "$CARRY_DUMP/calibration.jsonl" 10 leaf
-          test "$status" = 0
+          d="$RUNNER_TEMP/details"
+          for name in meter.jsonl plain.jsonl fork-{0,1}-{false,true}.wf; do
+            echo "BEGIN $name"
+            cat "$d/$name"
+            echo "END $name"
+          done
+          python3 -I "measured/$STUDY/graphs.py" paired "$d" 0,1 elapsed > "$RUNNER_TEMP/rebuilt"
+          diff -u "$d/comparison.txt" "$RUNNER_TEMP/rebuilt"
+          cat "$d/comparison.txt"
