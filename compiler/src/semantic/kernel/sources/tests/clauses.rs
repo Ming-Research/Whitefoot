@@ -5,13 +5,13 @@
 
 use super::super::super::derive::instances::Ceiling;
 use super::super::super::derive::{self, Outcome, Shortcuts};
-use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Written};
+use super::super::super::relation::{Formed as FormedRelation, RangeClause, Read, Relation, Written};
 use super::super::derivation::One;
 use super::super::obligations::{self, RecordKind};
 use super::super::Claim;
 use super::{answer_of, atom, bool_targets, entry_of, forms_of, holds, instructions, kept, point, return_point, with_sources_of};
 use crate::ir::{IrAnalysisInstruction, IrInstruction, IrProof, IrTerminator};
-use crate::semantic::kernel::state::facts::{Fact, relation_keys};
+use crate::semantic::kernel::state::facts::{Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State};
@@ -19,6 +19,97 @@ use crate::semantic::model::IntegerType;
 
 fn one() -> One {
     One::new(Shortcuts::On)
+}
+
+/// [INV-2] A comparison reduced to false still depends on every
+/// payload along its path. Only Present(Some(_)) is impossible.
+#[test]
+fn a_cancelled_type_comparison_keeps_every_payload_condition() {
+    use crate::semantic::kernel::state::values::Step;
+    let items = "struct Empty {
+  n: u64;
+  invariant impossible(e): e.n < e.n;
+}
+
+enum Envelope {
+  Absent();
+  Present(item: Option<Empty>);
+}
+
+fn inner(x: &Envelope) -> r: unit pure {
+  return unit;
+}
+";
+    with_sources_of(items, "inner", &mut one(), |kept, state, _| {
+        let at = return_point(&kept.form);
+        let outer = entry_of(kept, state, "x");
+        let present = state.variant_tag(state.type_of(outer).expect("Envelope"), "Present").expect("Present");
+        let inner = state.sub(outer, vec![Step::Payload { variant: present, field: 0 }]).expect("the payload");
+        let some = state.variant_tag(state.type_of(inner).expect("Option"), "Some").expect("Some");
+        let first = Fact::Selection { value: outer, selected: Selected::Tag(present) };
+        let second = Fact::Selection { value: inner, selected: Selected::Tag(some) };
+        for (facts, impossible) in [
+            (vec![], false),
+            (vec![first.clone()], false),
+            (vec![second.clone()], false),
+            (vec![first, second], true),
+        ] {
+            let judged = derive::judge_with(state, at, &facts, &Relation::False, Shortcuts::On).expect("the clause forms");
+            assert_eq!(judged.outcome == Outcome::Proved, impossible, "{facts:?}");
+        }
+    });
+}
+
+/// [REL-4, STATE-5] A bad endpoint fails before the clause, even
+/// when the conclusion holds everywhere. The failed batch gives no fact.
+#[test]
+fn a_header_owes_its_range_endpoint_before_publishing_the_clause() {
+    let items = "fn inner(a: &Array<u64, 1>) -> r: unit pure {
+  loop (
+    invariant forall bounded(k in 0_u64..a^[1_u64]): k <= k
+  ) {
+    return unit;
+  }
+}
+";
+    for (source, valid) in [(items.to_owned(), false), (items.replace("a^[1_u64]", "a^[0_u64]"), true)] {
+        with_sources_of(&source, "inner", &mut one(), |kept, state, sources| {
+            let goal = sources.draft_only.iter()
+                .find(|goal| goal.kind == obligations::DraftKind::RangeHeaderInvariant)
+                .expect("the range header is judged");
+            assert_eq!(goal.answer.outcome, if valid { Outcome::Proved } else { Outcome::Refuted });
+            if !valid {
+                assert_eq!(goal.answer.payload.as_ref().expect("endpoint rejection").rule, "REL-6");
+            }
+            let facts = state.facts(return_point(&kept.form)).expect("body facts");
+            assert_eq!(facts.iter().any(|fact| matches!(fact, Fact::Clause { .. })), valid);
+        });
+    }
+}
+
+/// [REL-3, REL-4] The second range's endpoint is owed for every
+/// value of the first binder, even if the second range is empty.
+#[test]
+fn a_call_owes_dependent_endpoints_over_the_earlier_range() {
+    let items = "fn need(a: &Array<u64, 1>) -> r: unit pure contract {
+  requires forall bounded(i in 0_u64..2_u64, k in a^[i]..0_u64): k <= k;
+} {
+  return unit;
+}
+
+fn inner(a: &Array<u64, 1>) -> r: unit pure {
+  need(a: a);
+  return unit;
+}
+";
+    for (source, valid) in [(items.to_owned(), false), (items.replace("..2_u64", "..1_u64"), true)] {
+        with_sources_of(&source, "inner", &mut one(), |_, _, sources| {
+            let goal = sources.draft_only.iter()
+                .find(|goal| goal.kind == obligations::DraftKind::RangeRequirement)
+                .expect("the call's range requirement is judged");
+            assert_eq!(goal.answer.outcome == Outcome::Proved, valid, "{goal:?}");
+        });
+    }
 }
 
 /// A local invariant over a read of an array whose every element the
@@ -274,7 +365,6 @@ fn local_invariant_point(kept: &KeptForm) -> Point {
 #[test]
 fn an_untranslated_range_fact_stops_the_judgment() {
     use super::super::derivation::Derivation;
-    use crate::semantic::kernel::relation::Relation;
     with_sources_of(BOUNDED, "inner", &mut one(), |kept, state, sources| {
         let mut clause = range_requirement(kept);
         clause.guards.push(Relation::Or(clause.conclusions.clone()));
