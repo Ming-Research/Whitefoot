@@ -11,7 +11,8 @@ def functionHeader (sc : NameScope) : DeclRef → Option (List Kind)
   | .decl m n => (boundaryScope sc.pr sc.l3 sc.p (.decl m n)).map header
   | .prel n =>
     if sc.l3.exchange n then some [.ty]
-    else (sc.l3.prelSig n).map fun sig => (expandParams sc sig.generics).map kindOf
+    else (sc.l3.prelSig n).map fun sig =>
+      (expandParams (preludeScope sc.pr sc.l3 n sig) sig.generics).map kindOf
 
 /-- OP-10 supplies the exchange parameter only at a direct call.
 Both a raw function argument and a binding entry use the PRE-1 header. -/
@@ -138,15 +139,24 @@ inductive Expands : NameScope → Point → Site → List TyW → List Argument 
       elabTy sc pt site (.name q n :: rest) = .ok (.named d ts cs) →
       Expands sc pt site items args →
       Expands sc pt site [.name q n :: rest] [.nominal d args]
-  | formal (sc : NameScope) (pt site) (q : Modules.Path) (j : Nat) :
-      (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = some j →
-      Expands sc pt site [[.fnArg q 0]] [.fnParam j]
-  | function (sc : NameScope) (pt site) (q : Modules.Path) (n : Nat) (rest : TyW) (items r args) :
-      (q.single?.bind fun nm => (fnBinders sc).findIdx? (· == nm)) = none →
-      fnTarget sc q pt site = some r →
+  | formal (sc : NameScope) (pt site) (q : Modules.Path) (a : Nat) (rest : TyW) (qualifier) (j : Nat) :
+      takeItems (rest.length + 1) a rest = some (qualifier, []) →
+      fnArgTarget sc q pt site qualifier = .ok (.formal j) →
+      Expands sc pt site [.fnArg q 0 a :: rest] [.fnParam j]
+  | function (sc : NameScope) (pt site) (q : Modules.Path) (n : Nat) (rest : TyW) (items target r args) :
+      fnArgTarget sc q pt site = .ok target →
+      target.ordinaryRef = some r →
+      (target.takesArguments sc || n == 0) = true →
       takeItems (rest.length + 1) n rest = some (items, []) →
       Expands sc pt site items args →
       Expands sc pt site [.fnArg q n :: rest] [.function r args]
+  | boundMember (sc pt site q r b j src args selected) :
+      fnArgTarget sc q pt site = .ok (.member r b j) →
+      scopeOf sc r b = some src →
+      Expands sc pt site [[.name { q with comps := q.comps.dropLast } 0]] args →
+      bindingMemberArg b j args = some selected →
+      selected.kind = .fn →
+      Expands sc pt site [[.fnArg q 0]] [selected]
   | binding (sc pt site q r b bsc target items dst args entries) :
       groupTarget sc pt site q = some (.binding r b) →
       scopeOf sc r b = some bsc → b.bindsTo = some (target, items) →

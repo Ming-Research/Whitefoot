@@ -16,13 +16,17 @@ def Cites (faults : List Staged) (s : Site) (rule : String) (k : Nat) : Prop :=
   ∃ payload, (Modules.Stage.semantic, condRej rule k s payload) ∈ faults
 
 /-- Read the dependencies before expanding any group. Include nested
-uses inside entry arguments. An imported binding has its own identity. -/
+uses inside entry arguments and qualifiers. A forwarded member depends on
+the binding that supplies it. An imported binding has its own identity. -/
 def BindingStep (pr : Params) (l3 : L3Params) (p : Program) (x y : DeclRef) : Prop :=
   ∃ m ∈ p.unitModules, ∃ f d, (f, d) ∈ moduleDecls p m ∧ d.kind = .binding ∧ x = .decl m d.name ∧
-    ∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
-      (∃ e ∈ d.entries, s = e.site ∧ w ∈ e.targs)) ∧
-      ∃ q b, Modules.WTok.name q 0 ∈ w ∧
-        groupTarget (NameScope.of pr l3 p m f d) none s q = some (.binding y b)
+    let sc := NameScope.of pr l3 p m f d
+    (∃ w s, ((s = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
+      (∃ e ∈ d.entries, s = e.site ∧ w ∈ e.qualifier ++ e.targs)) ∧
+      ∃ q b, Modules.WTok.name q 0 ∈ w ∧ groupTarget sc none s q = some (.binding y b)) ∨
+    (∃ e ∈ d.entries, e.qualifier = [] ∧ ∃ b j, fnArgTarget sc e.fn none e.site = .ok (.member y b j)) ∨
+    (∃ pt s q k rest, (pt, s, q, k, 0, rest) ∈ rawTokens d ∧
+      ∃ b j, fnArgTarget sc q pt s = .ok (.member y b j))
 
 /-- One token of one root. The parent locates a lookup even when the
 record has no more precise diagnostic span. -/
@@ -45,7 +49,7 @@ def NominalToken (o : ArgumentPosition) (q : Modules.Path) (items : List TyW)
     o.sc.d.constRoots[o.root]? =
       some (o.pt, pre ++ (Modules.WTok.name q items.length :: rest), o.parent) ∧
     pre.length = o.tok ∧
-    (o.tok ≠ 0 ∨ (o.root < o.sc.d.constHeader.length ∧ (o.root ≠ 0 ∨ o.sc.d.bindsTo = none))) ∧
+    (o.tok ≠ 0 ∨ (o.sc.d.isTypeRoot o.root = true ∧ (o.root ≠ 0 ∨ o.sc.d.bindsTo = none))) ∧
     groupTarget o.sc o.pt o.parent q = none ∧
     takeItems (rest.length + 1) items.length rest = some (items, tail) ∧
     Expands o.sc o.pt o.site [Modules.WTok.name q items.length :: items.flatten] [.nominal id xs]
@@ -97,10 +101,10 @@ theorem NominalReport.of_fault {o : ArgumentPosition} {q items id ks xs}
     · simp [nz]
     · simp [nz]
     · simp [empty]
-  have typeRole : (o.tok == 0 && o.root ≥ o.sc.d.constHeader.length) = false := by
-    rcases role with nz | ⟨lt, _⟩
+  have typeRole : (o.tok == 0 && !o.sc.d.isTypeRoot o.root) = false := by
+    rcases role with nz | ⟨typed, _⟩
     · simp [nz]
-    · simp [Nat.not_le.mpr lt]
+    · simp [typed]
   have report : nominalRejection o.site id ks xs ∈ applicationFaults o.sc o.sc.d := by
     unfold applicationFaults
     refine List.mem_flatMap.mpr ⟨_, listed, List.mem_filterMap.mpr ⟨o.tok, List.mem_range.mpr ?_, ?_⟩⟩
@@ -144,7 +148,7 @@ def BindingToken (sc : NameScope) (s : Site) (q : Modules.Path) : Prop :=
   sc.m ∈ sc.p.unitModules ∧ (sc.f, sc.d) ∈ moduleDecls sc.p sc.m ∧
   sc = NameScope.of sc.pr sc.l3 sc.p sc.m sc.f sc.d ∧
   ∃ w, ((s = sc.d.site ∧ ∃ iface items, sc.d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
-    (∃ e ∈ sc.d.entries, s = e.site ∧ w ∈ e.targs)) ∧ Modules.WTok.name q 0 ∈ w
+    (∃ e ∈ sc.d.entries, s = e.site ∧ w ∈ e.qualifier ++ e.targs)) ∧ Modules.WTok.name q 0 ∈ w
 
 /-- Entries are the last application roots, each with a function head
 and its own child token stream. -/
@@ -167,9 +171,9 @@ theorem BindingHop.step {o q r b src} (h : BindingHop o q r b src) (kind : o.sc.
     (role : o.inBindingList) :
     BindingStep o.sc.pr o.sc.l3 o.sc.p (.decl o.sc.m o.sc.d.name) r := by
   obtain ⟨pt, hm, hd, same, w, place, tok⟩ := h.edge kind role
-  refine ⟨_, hm, _, _, hd, kind, rfl, w, o.parent, place, q, b, tok, ?_⟩
-  rw [← same, ← pt]
-  exact h.target
+  have target := h.target
+  rw [pt, same] at target
+  exact ⟨_, hm, _, _, hd, kind, rfl, Or.inl ⟨w, o.parent, place, q, b, tok, target⟩⟩
 
 /-- Follow one output position through its supplying lists. Each
 transition keeps both the parent for the written token and the site at
@@ -184,7 +188,7 @@ inductive SuppliesNominal (out : ArgumentPosition) :
       Picks o.sc o.pt s o.tok ws j tok (head :: rest) 0 →
       takeItems (rest.length + 1) items.length rest = some (items, []) →
       ((∃ q, head = .name q items.length ∧ groupTarget o.sc o.pt o.parent q = none) ∨
-       ∃ q, head = .fnArg q items.length) →
+       ∃ q k a, items.length = a + k ∧ head = .fnArg q k a) →
       SuppliesNominal out (o.atToken (tok + 1)) s items i path →
       SuppliesNominal out o s ws j (i :: path)
   | binding (o : ArgumentPosition) (s ws j tok q k r) (b : Modules.DeclView) (src target args dst xs path) :

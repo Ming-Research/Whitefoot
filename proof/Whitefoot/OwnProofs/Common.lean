@@ -23,6 +23,16 @@ no step changes them is `ConstantsKept.lean`'s.
 
 namespace Kernel
 
+/-- The nested walk runs at the moved field's position. Its members and
+the siblings on either side account for the whole walk. -/
+theorem mem_sibling_walk {α : Type} {a : α} {xs ys : List α} {i : Nat} :
+    a ∈ xs.take i ++ ys ++ xs.drop i ↔ a ∈ xs ∨ a ∈ ys := by
+  have h : a ∈ xs ↔ a ∈ xs.take i ∨ a ∈ xs.drop i := by
+    rw [← List.mem_append, List.take_append_drop]
+  simp only [List.mem_append]
+  rw [h]
+  grind
+
 section
 variable {C P : Type}
 
@@ -574,7 +584,8 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
       callArgsMatch c prog val store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
       transferLeaves c st store act node.evs = true ∧
       fitsAfter c store act st0 node.evs ctl.pendingDest = true ∧ retFits c ctl = true ∧
-      tailArgsHeld c val store act st0 node.evs = true ∧ ctl.canSuspend store act = true := by
+      tailArgsHeld c val store act st0 node.evs = true ∧
+      (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true := by
   unfold stepLeaves at h
   simp only [Bool.and_eq_true] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h.1
@@ -755,7 +766,9 @@ theorem boundedIn_holds_congr {tc : TypeCells Ty} {v w : Valuation} {st : Store}
       have hh : v hi = w hi := hsyms hi (by simp [StepR.syms])
       simp only [Query.holds, hlen, hh]
     | segAll _ => rfl
-    | page _ _ => rfl
+    | page t i =>
+      have hi : v i = w i := hsyms i (by simp [StepR.syms])
+      simp only [Query.holds, concretize_congr (p.take n) hpre, hi]
     | part _ _ => rfl
     | measure _ => rfl
 
