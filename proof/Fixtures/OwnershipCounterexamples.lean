@@ -6616,6 +6616,24 @@ def unresolvedWrite : Lowered :=
   | _, _ => false)
 #eval expectEq "unresolvedWrite's missed row premises" (premisesMissed unresolvedWrite) ["rowsCover"]
 
+/-- Check the assignment's target and final write in the running row, using
+the actual store before that write and the frame's root types. -/
+private def unresolvedAssignmentTyping : Option (Bool × Bool × Bool) := do
+  let L := unresolvedWrite
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 1
+  let e ← node.evs.head?
+  let .assign p _ := e | none
+  let some (m, _, .ok _ es _) := stepAt L (1, 1) | none
+  let (st, _) ← rootFrame m
+  let accesses := RowEvent.accesses es
+  let write ← accesses.getLast?
+  let now ← stepStoreBefore L m (accesses.length - 1)
+  return (callsTyped cells L.prog, e.temporariesTyped c a,
+    RowEdit.editTyped c now (frameTypes L st.frames now) write p)
+
+#eval expectEq "an undeclared assignment target passes call typing but fails temporary and edit typing"
+  unresolvedAssignmentTyping (some (true, false, false))
+
 /-! ## A write through a loop-carried reference [REF-1, REF-2]
 
 `RowEventsAgree`, through `RowInvalidationSound`. The two edges into the
