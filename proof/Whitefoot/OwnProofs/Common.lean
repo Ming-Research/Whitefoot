@@ -596,8 +596,9 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valu
     {before : Nat → Option Store}
     (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :
     StepLeavesFacts c prog val st act before st0 node store evs ctl := by
-  simp only [stepLeaves, Bool.and_eq_true] at h
-  repeat rcases ‹_ ∧ _› with ⟨left, right⟩
+  revert h
+  simp only [stepLeaves, Bool.and_eq_true, and_imp]
+  intros
   constructor <;> assumption
 
 /-- A record an atomic statement's begin accounts for writes the statement's
