@@ -2588,6 +2588,34 @@ checks satisfied and the separate binding clean would distinguish the
 two accounts. A missed premise disqualifies that instance. These are
 graphs of L4 and test individual runs only.
 
+On `b363c2a67`, [proof 50576888055](https://github.com/Ming-Research/Whitefoot/actions/runs/50576888055)
+failed at precisely the two cases that share a slot. Both first failed
+`RowEntriesApart` and therefore `RowEventsAgree` at function 1 node 1,
+before the transfer. Both returned status 0. At that node fit, ownership,
+typed positions and well-formedness held. No step failed realization.
+The comparison with the separate binding passed. In the read case the
+next activation actually writes the selected slot. The write case alone
+would leave open whether forbidding a write to a captured length suffices.
+
+Trial: use the existing `rowSels` in the frame and for the writes of
+a waiting frame's callee. It selects ordinary measures on a single place,
+all the elements on a bare range and no place on a projection from
+elements. No new test appears in the source judgment. For a projection
+with no place, protect the reached parameter's slots from a write strictly
+above one of them. `entriesTyped` still types them and `RowKept.Edit.typed`
+needs that protection. Test separately the slot itself, a write above it,
+a bare range, an empty one and an ordinary length. Base protection in
+`Query.holds` and `protectHeld` is independent of this comparison.
+
+A second question concerns `stackRootTy`. Can a begin in a called frame
+introduce a different declaration for a state an incoming parameter
+already names? `shadowStateType` passes an owned handle and a reference
+to its state. Vary the two declarations at the receiving end together,
+leaving the handle's identity, the state's value and the call unchanged.
+Inspect the reached row's result before applying its control, as
+`RowContext` does. The interpreter stops a nested begin at the control.
+Neither instance represents a legal nested statement [SHARE-2, WAIT-1].
+
 ### Block D's ownership after a row (#1013)
 
 Do the program and step premises imply both clauses of `RowOwnersLive`?

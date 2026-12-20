@@ -47,6 +47,31 @@ namespace Kernel
 section
 variable {Ty : Type} [DecidableEq Ty]
 
+/-- What a row step selects from a selection: a part of one place. A row
+step projects nothing from elements. -/
+def rowSel (o : Option Sel) (s : RowStep) : Option Sel :=
+  match o with
+  | some (.one q) => some (.one (q.below [s.part]))
+  | _ => none
+
+/-- What a row path's steps select from a selection. -/
+def rowSels (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl rowSel o
+
+/-- The machine places selected by an effect entry. A range's captured
+length has no place under its elements [REF-4, EFF-1]. -/
+def rowPlacesHeld (h : Option Held) (steps : List RowStep) : List Place :=
+  match h with
+  | none => []
+  | some v => ((rowSels steps v.sel?).map Sel.places).getD []
+
+/-- A concrete write must miss the other entry's selection. Even if a
+projection has no place, the reached parameter still needs typed targets.
+Do not allow replacing a proper ancestor of any such target [REF-2]. -/
+def rowApartFrom (w : Place) (h : Option Held) (steps : List RowStep) : Bool :=
+  match h, steps with
+  | some (.range _ es), _ :: _ => es.all fun z => !machineRel.properPrefix w z
+  | _, _ => (rowPlacesHeld h steps).all fun z => !w.overlaps z
+
 /-- Whether, in activation `act` of body `b`, the places two different
 reference parameters' entries of `b`'s effect row select are apart where one
 entry writes: each `writes` entry of a parameter, read below the target that
@@ -57,15 +82,14 @@ temporaries pass the next activation, against `b`'s own row. Every call
 compared these entries, substituted with its arguments, before it was made
 (`refArgsApart`) [EFF-5]. -/
 def rowsApartHeld (store : Store) (b : Body Ty) (act : ActId) : Bool :=
-  let sel := fun (x : String) (e : RowEntry) =>
-    (((store.root? (.binding act x)).bind Held.targets).getD []).map (·.below e.path.below)
+  let held := fun (x : String) => store.root? (.binding act x)
   let roots := fun (x : String) => entryName x :: ((b.params.findIdx? (·.1 == x)).map (tempName "arg")).toList
   b.row.all fun e =>
     e.cat != .writes ||
       b.row.all fun e' =>
         e'.path.param == e.path.param ||
           ((roots e.path.param).zip (roots e'.path.param)).all fun (r, r') =>
-            (sel r e).all fun q => (sel r' e').all fun q' => !q.overlaps q'
+            (rowPlacesHeld (held r) e.path.steps).all fun w => rowApartFrom w (held r') e'.path.steps
 
 /-- Whether the reference `held` that reference variable `x` of body `b` holds
 selects places of `x`'s declared referent type's shape, or elements of its
@@ -331,7 +355,7 @@ def writeEntryPlaces (store : Store) (b : Body Ty) (act : ActId) : List Place :=
     if e.cat == .writes then
       let names := entryName e.path.param ::
         ((b.params.findIdx? (·.1 == e.path.param)).map (tempName "arg")).toList
-      names.flatMap fun x => (heldTargets store (.binding act x)).map (·.below e.path.below)
+      names.flatMap fun x => rowPlacesHeld (store.root? (.binding act x)) e.path.steps
     else []
 
 /-- One possible write of the frame above is local to the waiting
@@ -1974,9 +1998,9 @@ def RowCallApart : Prop :=
     (((d.b.placeTy d.R.tc (r.path.subst p)).map d.R.tc.primitive).getD false = false →
       ∀ l ∈ resolve a p, ∀ t ∈ h.targets,
         mayProperPrefix d.R.tc c.proves (l.extend (r.path.steps.map RowStep.toStepR)) t = false) →
-    ∀ x ∈ v.targets.getD [], (∀ y ∈ held.targets.getD [],
-      machineRel.properPrefix (x.below r.path.below) y = false) ∧
-      ∀ b ∈ held.base, (x.below r.path.below).covers b = false
+    ∀ w ∈ rowPlacesHeld (some v) r.path.steps, (∀ y ∈ held.targets.getD [],
+      machineRel.properPrefix w y = false) ∧
+      ∀ b ∈ held.base, w.covers b = false
 
 /-- The induction carries every currently valid holder at every
 boundary. Its tests for the final survivors apply to an arbitrary

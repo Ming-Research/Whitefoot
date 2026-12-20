@@ -8506,20 +8506,20 @@ def tailLengthRead (slot : Bool) : Lowered :=
       ((1, 1), .apart q (r.extend [.measure Layout.len])),
       ((1, 1), .apart q (r.extend [emptyStep])), ((1, 1), .apart (r.extend [emptyStep]) q)] }
 
-/-- Check the incoming witnesses at the preparation node explicitly.
+/-- Check the incoming witnesses at the node explicitly.
 All locations are exact and the graph uses only literal positions. -/
-private def tailLengthInput (l : Lowered) : Bool := Id.run do
-  let some (m, f, .ok ..) := stepAt l (1, 1) | return false
+private def rowEntryInput (l : Lowered) (j : Nat) : Bool := Id.run do
+  let some (m, f, .ok ..) := stepAt l (1, j) | return false
   let some (st, _) := rootFrame m | return false
-  let some (c, a, node) := nodeAt? cells l.prog l.pr 1 1 | return false
+  let some (c, a, node) := nodeAt? cells l.prog l.pr 1 j | return false
   let ty := frameTypes l st.frames m.store
   let val := valOf [] f.act
-  return !node.transfers && (((analyzeBody cells (l.pr 1) c.body).pass.outs[1]?).bind id).isSome &&
+  return !node.transfers && (((analyzeBody cells (l.pr 1) c.body).pass.outs[j]?).bind id).isSome &&
     frameAgrees cells val m.store m.trace ty c.body f.act [] [] a &&
     targetsShared cells val m.store ty c.body f.act (fun _ => none) a &&
     l.nodeFacts.all fun (pt, ask) =>
       match ask with
-      | .apart p q => pt == f.point && apartGround cells (l.pr 1 1) c.body.row val m.store f.act p q
+      | .apart p q => pt == f.point && apartGround cells (l.pr 1 j) c.body.row val m.store f.act p q
       | _ => true
 
 /-- Does the second reference argument point to the sole element
@@ -8534,12 +8534,73 @@ private def checkTailLength (label : String) (l : Lowered) (same : Bool) : IO Un
   let run := checkRun l
   expectEq label
     (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l,
-      entryTakesNothing l.prog, factsHoldAt l (fun _ => true), tailLengthInput l,
+      entryTakesNothing l.prog, factsHoldAt l (fun _ => true), rowEntryInput l 1,
       tailLengthTargets l, rowClauses l (1, 1), run.exit, run.findings)
     ([], [], true, [], true, true, true, some (same, false), some (true, true, true, true, true), some 0, [])
 
 #eval checkTailLength "range length write with a slot read" tailLengthWrite true
 #eval checkTailLength "range length read with a separate write" (tailLengthRead false) false
 #eval checkTailLength "range length read with a slot write" (tailLengthRead true) true
+
+/-- A bare range includes its slot. A captured length does not, but
+replacing the enclosing value would also destroy the slot's position. -/
+private def lengthComparisons : List Bool :=
+  let z := pageRoot.below [Layout.slots, 0]
+  let length := [RowStep.measure Layout.len]
+  let h := some heldPage
+  [rowApartFrom z h [], rowApartFrom z h length, rowApartFrom pageRoot h length,
+   rowApartFrom z (some (.range pageRoot [])) [],
+   rowPlacesHeld h length == [], rowPlacesHeld h [] == [z],
+   rowPlacesHeld (some (.ref pageRoot)) length == [pageRoot.below [Layout.len]]]
+
+#guard lengthComparisons == [false, true, false, true, true, true, true]
+
+/-! ## The type of a reached state at another begin (#1517)
+
+L4 checks the declared state type at the begin and the handle's shape
+at the call. The draft excludes a second begin inside the first [SHARE-2].
+The row result precedes the interpreter's test of that control. -/
+
+def shadowStateType (mismatch : Bool) : Lowered :=
+  let handle := if mismatch then "Shared<Ring<Shared>>" else "Shared"
+  let state := if mismatch then "Ring<Shared>" else "u64"
+  { prog := [{
+      locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("cell", handle, .own), ("p", "u64", .ref)],
+      locals := [("w", state, .ref)],
+      row := [rowReads "p"],
+      nodes := [
+        nd [.atomicBegin "w" (B "cell") []] [1],
+        nd [.atomicEnd "w"] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [.scopeExit [["cell", "p"]]] [4],
+        nd [retUnit] []] }] }
+
+/-- The first binding's target stays fixed. Which declaration types it? -/
+private def shadowTypes (l : Lowered) : Option (Option T × Option T × Bool) := do
+  let (m, f, .ok s _ (.atomicBegin o _ _)) ← stepAt l (1, 0) | none
+  let (st, _) ← rootFrame m
+  let some (.ref p) := m.store.root? (.binding f.act (entryName "p")) | none
+  return (frameTypes l st.frames m.store p.root, frameTypes l st.frames s p.root,
+    p == ⟨.state o, []⟩ && s.root? (.binding f.act (entryName "p")) == some (.ref p))
+
+private def checkStateType (mismatch : Bool) : IO Unit := do
+  let l := shadowStateType mismatch
+  let run := checkRunUntil l (· == (1, 0))
+  expectEq s!"state type at a second begin, different declarations = {mismatch}"
+    (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l,
+      entryTakesNothing l.prog, rowEntryInput l 0, shadowTypes l, rowClauses l (1, 0), run.findings)
+    ([], [], true, [], true, true, some (some "u64", some "u64", true), some (true, true, true, true, true), [])
+
+#eval checkStateType false
+#eval checkStateType true
 
 end OwnCounter

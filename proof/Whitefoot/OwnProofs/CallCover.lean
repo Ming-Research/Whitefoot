@@ -26,16 +26,6 @@ namespace Kernel
 section
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
 
-/-- What a row step selects from a selection: a part of one place. A row
-step projects nothing from elements. -/
-def rowSel (o : Option Sel) (s : RowStep) : Option Sel :=
-  match o with
-  | some (.one q) => some (.one (q.below [s.part]))
-  | _ => none
-
-/-- What a row path's steps select from a selection. -/
-def rowSels (steps : List RowStep) (o : Option Sel) : Option Sel := steps.foldl rowSel o
-
 omit [DecidableEq Ty] in
 theorem ovStep_rowStep (o : Option Sel) (s : RowStep) :
     ovStep tc val st o (RowStep.toStepR s) = rowSel o s := by

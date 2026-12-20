@@ -1401,7 +1401,7 @@ private theorem rows_apart : rowsApartHeld d.store d.c.body d.act = true := by
   have cj := d.cleared (List.getElem?_eq_some_iff.mp gj).1
   have ck := d.cleared (List.getElem?_eq_some_iff.mp gk).1
   simp [hj, hk, List.zip, ha, hb] at apart
-  simpa [hj, hk, List.zip, ea, eb, cj, ck] using apart.2
+  simpa [hj, hk, List.zip, ea, eb, cj, ck, rowPlacesHeld] using apart.2
 
 
 /-! ## Values and owners left in the activation -/
