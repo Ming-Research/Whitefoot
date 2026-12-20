@@ -108,6 +108,7 @@ import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
+import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
