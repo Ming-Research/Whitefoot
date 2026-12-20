@@ -216,6 +216,9 @@ case "$MEASURE_PHASE" in
       mkdir -p "$MEASURE_SCRATCH/source"
       cp "$expansion/pilot.wf" "$MEASURE_SCRATCH/source/"
       python3 -I -B "$expansion/evidence.py" self-test
+      if [ "$expansion_piece" = expansion-pilot ] && [ "$MEASURE_SIDE" = base ]; then
+        perl .github/run-check.pl expansion-replay bash "$expansion/replay.sh"
+      fi
     fi
     # shellcheck disable=SC1091
     . "$MEASURE_CANDIDATE/.github/measure-build-cache.sh"
