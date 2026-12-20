@@ -54,22 +54,13 @@ private theorem skip {n : Nat} (full : arguments n pre = true)
             simp only [List.cons_append, signatureType8Faults.nested, List.append_eq_nil_iff] at clear
             exact ih full.2 left clear.2
 
-private theorem complete (each : ∀ v ∈ ws, arguments 1 v = true) :
-    arguments ws.length ws.flatten = true := by
-  induction ws with
-  | nil => simp [arguments]
-  | cons v vs ih =>
-    obtain ⟨head, more⟩ := List.forall_mem_cons.mp each
-    rw [List.flatten_cons, List.length_cons, Prefix.append head]
-    exact ih more
-
 private theorem reach (each : ∀ v ∈ ws, arguments 1 v = true) (mem : w ∈ ws)
     (room : (ws.flatten ++ tail).length ≤ fuel)
     (clear : signatureType8Faults.nested sc inv root parent tok (ws.flatten ++ tail) fuel = []) :
     ∃ pos steps after, (w ++ after).length ≤ steps ∧
       signatureType8Faults.nested sc inv root parent pos (w ++ after) steps = [] := by
   obtain ⟨left, right, rfl⟩ := List.append_of_mem mem
-  have full := complete (ws := left) (fun v h => each v (List.mem_append_left _ h))
+  have full := Prefix.complete (ws := left) (fun v h => each v (List.mem_append_left _ h))
   simp only [List.flatten_append, List.flatten_cons, List.append_assoc] at room clear
   obtain ⟨pos, steps, enough, ok⟩ := skip full room clear
   exact ⟨pos, steps, right.flatten ++ tail, enough, ok⟩
