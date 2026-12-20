@@ -82,15 +82,6 @@ abbrev TM := StateM TState
 
 def emit (st : Modules.Stage) (r : Rejection) : TM Unit := modify fun s => { s with staged := s.staged ++ [(st, r)] }
 
-/-- The declaration a nominal type's identity names, as part L13 names it: a
-host module's declaration in its standard library module. -/
-def DeclId.toRef (stdRoot : Modules.DirId) : DeclId → DeclRef
-  | .program m n => .decl m n
-  | .prelude n => .prel n
-  | .host path =>
-    let cs := (path.splitOn "::").drop 1
-    .decl ⟨stdRoot, cs.dropLast⟩ (cs.getLast?.getD "")
-
 /-- A verdict of `Judgments.lean` as a rejection at a site. -/
 def Verdict.toRejection (site : Site) : Verdict → Option Rejection
   | .reject rule _ at_ payload repair =>
@@ -486,10 +477,11 @@ def typeCallee (sc : NameScope) (pt : Point) (q : Modules.Path) (member : Option
   | .ok x => .ok (match member, x with
     | some v, .target (.decl r d) _ =>
       if d.kind == .interface then some (.member r d v)
-      else some (.construct (DeclId.ofRef r) (some v))
+      else some (.construct (DeclId.ofRef sc.p.stdRoot r) (some v))
     | some v, .target (.prelude n _) _ => some (.construct (.prelude n) (some v))
-    | none, .target (.decl r _) _ => some (.construct (DeclId.ofRef r) none)
-    | none, .target (.variant r _ v) .enumVariant => some (.construct (DeclId.ofRef r) (some v))
+    | none, .target (.decl r _) _ => some (.construct (DeclId.ofRef sc.p.stdRoot r) none)
+    | none, .target (.variant r _ v) .enumVariant =>
+      some (.construct (DeclId.ofRef sc.p.stdRoot r) (some v))
     | none, .target (.prelude n _) .enumVariant =>
       match Prelude.variantOwner n with
       | some (e, _) => some (.construct e (some n))
@@ -1137,7 +1129,7 @@ def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.
     pure []
   | .ok (.target t _) =>
     let id := match t with
-      | .decl r _ => DeclId.ofRef r
+      | .decl r _ => DeclId.ofRef cx.sc.p.stdRoot r
       | .prelude n _ => .prelude n
       | _ => .prelude ""
     match cx.inv.find? id with

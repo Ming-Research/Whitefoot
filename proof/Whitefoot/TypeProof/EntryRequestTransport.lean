@@ -208,7 +208,8 @@ private theorem demandsEq (hu : (withEntries p []).unitModules = p.unitModules) 
     demands pr l3 (withEntries p []) s a =
       (demands pr l3 p s a).map (NominalDemand.inProgram (withEntries p [])) := by
   have hn : (withEntries p []).nominals = p.nominals := by
-    simp only [Modules.Program.nominals, Modules.Program.nominalsFrom, hu, (sameData p []).recordsOfEq, viewEq]
+    simp only [Modules.Program.nominals, nominalsFrom, moduleDecls, hu,
+      (sameData p []).recordsOfEq, viewEq]
   rw [demands, demands, List.map_flatMap]
   congr 1
   funext b

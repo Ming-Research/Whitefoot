@@ -21,14 +21,16 @@ def ModuleInputDetermined : Prop :=
 
 namespace L3.ModuleInput
 
-/-- The full specialization enumerates all the same declarations in the
-same order, even when formation fails or a file occurs more than once. -/
+/-- The full inventory visits each module once, in order, and retains
+every record occurrence. Host identities use the program's standard root. -/
 theorem fullInventory (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) :
     Inventory.ofProgram pr l3 p =
-      Inventory.ofNominals pr l3 p (p.unitModules.flatMap fun m =>
-        (p.recordsOf m).flatMap fun f =>
-          ((p.view f).decls.filter fun d => d.kind == .struct || d.kind == .enum).map
-            fun d => (m, f, d)) := rfl
+      let ds := p.unitModules.eraseDups.flatMap fun m =>
+        ((moduleDecls p m).filter fun x => x.2.kind == .struct || x.2.kind == .enum).map (m, ·)
+      ⟨Prelude.decls ++ Host.decls ++ (ds.filterMap fun (m, f, d) =>
+        match DeclId.ofRef p.stdRoot (.decl m d.name) with
+        | .program m' n => some (DeclId.program m' n, elaborate (NameScope.of pr l3 p m f d) d)
+        | _ => none)⟩ := rfl
 
 theorem fullStages (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) :
     moduleStaged pr l3 p m =

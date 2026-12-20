@@ -121,8 +121,8 @@ private theorem nominalHead {inv : Inventory} {id : DeclId} {d : Decl}
     have key : DeclId.program m n = id := congrArg Prod.fst same
     subst id
     have colon : ':' ∈ (DeclId.program m n).text.toList := by
-      simp [DeclId.text, Modules.DeclRef.text, String.toList_append,
-        show ':' ∈ (toString ":").toList by decide]
+      simp [DeclId.text, Modules.DeclRef.text, Modules.declarationKey, String.toList_append,
+        show (":").toList = [':'] by rfl]
     have miss : primitiveTable.find? (·.1 == (DeclId.program m n).text) = none := by
       apply List.find?_eq_none.mpr
       intro x hx

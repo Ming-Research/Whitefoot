@@ -60,8 +60,9 @@ def read (p : Program) (m : ModId) : ModuleInput :=
   ofView m (readView m (ownView (withEntries p []) m) (hit p))
 
 def nominals (i : ModuleInput) :=
-  i.program.nominalsFrom (i.target :: i.interfaces) fun n =>
-    if n == i.target then i.program.recordsOf i.target else [n.interfaceFile]
+  nominalsFrom (i.target :: i.interfaces) fun n =>
+    if n == i.target then moduleDecls i.program n
+    else (i.program.view n.interfaceFile).decls.map (n.interfaceFile, ·)
 
 def inventory (pr : Modules.Params) (l3 : L3Params) (i : ModuleInput) : Inventory :=
   Inventory.ofNominals pr l3 i.program i.nominals
