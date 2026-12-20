@@ -580,6 +580,7 @@ theorem call_machine {c : C} {env : Env} {m₀ m₁ : Machine P} {s : StrandId} 
   · show m''.store = _
     simp only [call_store hac, hstore]
   · simp only [Machine.afterRow, Strands.noteClaims_counts, StepWalk.counts_emit]
+    rfl
   · show m''.strands = _
     rw [Strands.call_strands hac, hstrands]
 
