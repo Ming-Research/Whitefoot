@@ -924,7 +924,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
         split at hp
         · contradiction
         · split at hp <;> first | contradiction | assumption
-      exact (ha.resolve (c := c) hd he.2 ok u hu).extend (by simp)
+      exact (ha.resolve (c := c) hd he.2 ok u hu).extend (by simp) (by simp [PartFree])
     all_goals exact ha
   | selectRef p v bs =>
     simp only [evStep]

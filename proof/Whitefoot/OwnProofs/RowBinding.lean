@@ -1566,8 +1566,8 @@ theorem take_location {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String}
     simpa only [evTyped, type] using checked
   have good := RowEdit.prefix_good (d := d.toRowRun) boundary.1
   obtain ⟨row, path, _⟩ := boundary.2.2
-  have lookup (name : String) (sel : Sel) (_ : p.root = .binding name)
-      (stored : s.root? (.binding d.f.act name) = some (heldOf sel)) :
+  have lookup (name : String) (sel : Sel) (ks : List Place) (_ : p.root = .binding name)
+      (stored : s.root? (.binding d.f.act name) = some (sel.capture ks)) :
       (boundSoFar d.f.act prior).lookup name = none ∨ (boundSoFar d.f.act prior).lookup name = some (some sel) :=
     prefix_newest path (d.cut_claims boundary) d.f.act name stored
   obtain ⟨l, member, hl⟩ := source_location (c := d.context) good shared ready (slot_written_resolved typed)
