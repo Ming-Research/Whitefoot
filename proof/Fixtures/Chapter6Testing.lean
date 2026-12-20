@@ -2104,7 +2104,7 @@ private def sharedFileScope (entries : Bool) : NameScope :=
 
 #guard
   let sc := sharedFileScope false
-  declCount sc.p == 6 &&
+  (sc.p.records.map (·.2.decls.length)).sum == 6 &&
     (match Kernel.L3.FullArguments.read sc none default [tyN "A"] with
     | some [.unit] => true
     | _ => false)
@@ -2133,9 +2133,41 @@ private def sharedFileScope (entries : Bool) : NameScope :=
   | _ => false
 #guard
   let sc := sharedFileScope true
-  declCount sc.p == 6 && (Kernel.L3.FullArguments.read sc none default [tyN "A"]).isSome &&
+  (sc.p.records.map (·.2.decls.length)).sum == 6 && (Kernel.L3.FullArguments.read sc none default [tyN "A"]).isSome &&
     ((expandArgsAt 8 sc none default [tyN "A"]).run' []).1.isSome
 #guard (expandArgs (sharedFileScope true) none default [tyN "A"]).1.isSome
+
+-- Named consts follow the same shared file. In the bundle a leads to b,
+-- c and the bundle's own x, which reads the standard module's a through
+-- an alias. There the chain ends at the file's x. Five stored declarations
+-- give eight distinct steps, so CONST-2's value needs a depth that counts
+-- each module a file belongs to.
+private def sharedConstChain (closed : Bool) : NameScope × DeclView :=
+  let file : FileId := (["lib"], "module.wfm")
+  let const := fun (name : String) (v : List CVTok) (a : Nat) : DeclView :=
+    { kind := .constDecl, name, constTy := tyP "u64", cvalue := v, site := ⟨file, a, a + 9⟩ }
+  let first := const "a" [.ident "b"] 0
+  let last := const "x" (if closed then [.num 7 ""] else [.ident "a"]) 30
+  let ds := [first, const "b" [.ident "c"] 10, const "c" [.ident "x"] 20, last]
+  let bridge : DeclView :=
+    { kind := .constDecl, name := "x", constTy := tyP "u64", cvalue := [.ident "y"], site := ⟨rootMain, 10, 19⟩ }
+  let alias : AliasView := { name := "y", upper := false, path := stdP ["a"], site := ⟨rootMain, 0, 9⟩ }
+  let p : Program :=
+    { host := { files := [file] }, stdRoot := ["lib"],
+      main := .bundle [rootMain, file], graphs := [(["lib"], { rows := [row [] []] })],
+      records := [(rootMain, { items := [.aliasItem alias, .decl bridge] }),
+                  (file, { items := ds.map ItemView.decl })] }
+  (NameScope.of fixtureParams l3Fixture p rootMod file first, first)
+
+#guard
+  let (sc, first) := sharedConstChain true
+  (sc.p.records.map (·.2.decls.length)).sum == 5 &&
+    namedConstInt sc (.decl rootMod "a") first == some 7
+-- A chain that returns to its start has no value at any depth.
+#guard
+  let (sc, first) := sharedConstChain false
+  namedConstInt sc (.decl rootMod "a") first == none &&
+    namedConstValue sc 100 (.decl rootMod "a") first == none
 
 -- The other consumers of the same binding paths need all eight visits too.
 -- Interface lookup checks A's complete application before selecting a member.
