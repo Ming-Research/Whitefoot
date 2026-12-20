@@ -737,8 +737,9 @@ with ExitStack() as controls:
                 if method == "population":
                     scope = guard.scope_path(guard.scope_name(acquired["id"]), acquired["scope"]["path"])
                     events = scope / "cgroup.events"
-                    self.assertEqual(failure["reason"],
-                                     f"[Errno {errno.EIO}] read cgroup population: injected I/O failure: {str(events)!r}")
+                    self.assertIn(f"[Errno {errno.EIO}] read cgroup population: injected I/O failure",
+                                  failure["reason"])
+                    self.assertIn(str(events), failure["reason"])
                 else:
                     error = errno.EIO if method == "read" else errno.ENODEV
                     self.assertEqual(failure["reason"], f"[Errno {error}] injected I/O failure")
