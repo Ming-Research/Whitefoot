@@ -181,6 +181,17 @@ private def seesLoop (p : Program) : Bool :=
 #guard seesLoop (withLoop BundleSelection.direct)
 #guard seesLoop (withLoop (bundle []))
 
+-- On the input's explicit inventory, nominals and record order, the
+-- direct query of the selected library module gives the whole
+-- program's TYPE-2 report.
+#guard
+  let p := withLoop BundleSelection.direct
+  let i := L3.ModuleInput.read p x
+  let own := layoutCycleFaults fixtureParams l3Fixture i.program
+    (i.inventory fixtureParams l3Fixture) i.nominals i.order x
+  !own.isEmpty && own == layoutCycleFaults fixtureParams l3Fixture p
+    (Inventory.ofProgram fixtureParams l3Fixture p) p.nominals p.unitOrdinal x
+
 -- TYPE-2 orders eligible fields by the bound unit's records. x's
 -- interface precedes its implementation record, against the offsets of
 -- Wrap.value and S.w on the cycle S → Wrap<S> → Option<S> → S. The input
@@ -407,5 +418,28 @@ private def expectedOwners : List String :=
       L3.LayoutReports.keys r.cycle ==
         ("Start" :: (List.range 9).map fun i => s!"D{i}").map (fun n => (DeclId.program rootMod n, 0))
   | _ => false
+
+-- The module's own input at both private depths: the explicit inventory
+-- returns along the same 512 steps, and the input's TYPE-2 reports equal
+-- the whole program's, site and payload included.
+#guard
+  let start := Ty.named (.program rootMod "Start") [] []
+  [false, true].all fun deep =>
+    let p := nestedLayout deep
+    let i := L3.ModuleInput.read p rootMod
+    let own := i.inventory fixtureParams l3Fixture
+    let whole := Inventory.ofProgram fixtureParams l3Fixture p
+    let steps := match L3.LayoutSearch.search own .belowRoot start,
+        L3.LayoutSearch.search whole .belowRoot start with
+      | .found r, .found s =>
+        r.cycle.length == 512 && L3.LayoutReports.keys r.cycle == L3.LayoutReports.keys s.cycle
+      | _, _ => false
+    let faults := layoutCycleFaults fixtureParams l3Fixture i.program own i.nominals i.order rootMod
+    steps && faults.length == 1 &&
+      faults == layoutCycleFaults fixtureParams l3Fixture p whole p.nominals p.unitOrdinal rootMod &&
+      (tagged (L3.ModuleInput.judgments fixtureParams l3Fixture) p rootMod).filter
+          (fun (_, r) => r.rule == "TYPE-2") ==
+        (tagged (chapter6Judgments fixtureParams l3Fixture) p rootMod).filter
+          (fun (_, r) => r.rule == "TYPE-2")
 
 end Kernel.Modules.Fixtures
