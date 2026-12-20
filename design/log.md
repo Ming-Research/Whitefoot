@@ -10,6 +10,11 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: language/soundness-proof
 
 Summary: In #1518 the architect chose option 1 for the owner in state-origins version 1 and split version 2. The decision l4-separates-entry-state-from-local-statements compares the object a reached parameter's input target or range base names with this activation's statement bindings at both ends of a row, and the decision l4-atomic-entry-excludes-live-state-references records the begin and access restriction shared with #1517. Decision l4-block-d-is-proved-in-thirty-two-parts is renamed l4-block-d-is-proved-in-thirty-five-parts: part 6c2 has four parts, the correction and the two occupancy statements first, then the two occupancy proofs and the composition at once, with one item recorded as replaced.
+## 2026-12-19 an empty waiting-frame spare leaves the heap count
+
+Nodes: library/system-interface/memory-statistics
+
+Summary: For #1535 the owner chose option 2 of `spare-chunk-counting`. The decision an-empty-frame-spare-leaves-the-heap-count records the exclusion of an idle grant and the reason to keep reusing it, and heap-in-use-counts-requests now says the pool's live blocks are counted by granted size.
 
 ## 2026-12-19 The engine merges this repository's works in lots
 
