@@ -537,6 +537,8 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
         if named.is_some() {
             println!("case conformance/{} started", case.id);
         }
+        // The work asked for by name, from its start to its verdict.
+        let started = std::time::Instant::now();
         let reached = match &mut checked {
             Some(checked) => checked.next().expect("one result per selected case"),
             None => reach(case),
@@ -557,6 +559,7 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
                 .cloned(),
         );
         let outcome = outcome(case, &reached.verdict);
+        let took = started.elapsed();
         *tally.entry(outcome).or_default() += 1;
         if outcome == Outcome::Fail {
             let note = reached
@@ -580,7 +583,10 @@ fn the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path() 
             } else {
                 "FAILED"
             };
-            println!("test conformance/{} ... {word}", case.id);
+            println!(
+                "{}",
+                corpus::result_line(&format!("conformance/{}", case.id), word, Some(took))
+            );
         }
     }
     let summary = tally

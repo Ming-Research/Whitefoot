@@ -277,12 +277,13 @@ theorem InventoryAgreement.fieldReads {pr : Modules.Params} {l3 : L3Params}
   have child := h.fields id ts cs root d full f field
   exact ⟨child, h.rows _ child⟩
 
+/-- Release work has no summary table: `releaseSearch` reads the types themselves. -/
 structure Tables (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop where
   inventory : InventoryAgreement pr l3 p m
   properties : ∀ id, key p m id → ∀ cap,
     let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
-    (∀ follow ∈ [copyFollow, dropFollow, eqFollow, releaseFollow, constFollow],
+    (∀ follow ∈ [copyFollow, dropFollow, eqFollow, constFollow],
       Table.get (summaries follow a) (id, cap) = Table.get (summaries follow b) (id, cap)) ∧
     PlaceTable.get (placeSummaries a) (id, cap) = PlaceTable.get (placeSummaries b) (id, cap)
   layout : ((read p m).checks pr l3).layout = (original pr l3 p m).layout
