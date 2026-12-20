@@ -102,6 +102,16 @@ def block8 (lengths total : Nat) : Nat := (lengths + 1) * 8 + total * 8
 #guard !decideReleaseWorks (Inventory.of []) [.copy] (.param 0)
 #guard decideReleaseWorks (Inventory.of []) [.drop] (.param 0)
 
+-- CONST-1 and TYPE-12. Both arguments are nonzero, but the field's
+-- capacity n - 1 determines whether it can hold a box to release.
+private def releaseAt (n : Nat) : Bool :=
+  let a := Ty.prelude "Array" [box u8] [.op "-" (.param 0) (.lit 1)]
+  let inv := Inventory.of [("Buffer", { cparams := 1, fields := [fld "items" a] })]
+  decideReleaseWorks inv [] (prog "Buffer" [] [.lit n])
+
+#guard releaseAt 2
+#guard !releaseAt 1
+
 /-! ## TYPE-9 -/
 
 /-- `exchange<T: drop>(target: &T, incoming: &T) -> unit`, whose `T` takes the
