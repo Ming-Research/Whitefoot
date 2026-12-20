@@ -118,8 +118,8 @@ private def releaseAt (n : Nat) : Bool :=
 private def releaseCycle (next : Nat) : Bool :=
   let cycle := fun n => prog "Cycle" [] [.lit n]
   let items := Ty.prelude "Array" [box u8] [.op "-" (.param 0) (.lit 1)]
-  let inv := Inventory.of [("Cycle", { cparams := 1,
-    fields := [fld "again" (cycle next), fld "items" items] })]
+  let fields := [fld "again" (cycle next), fld "items" items]
+  let inv := Inventory.of [("Cycle", { cparams := 1, fields })]
   decideReleaseWorks inv [] (cycle 1)
 
 #guard !releaseCycle 1
