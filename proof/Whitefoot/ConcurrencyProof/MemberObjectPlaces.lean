@@ -975,13 +975,13 @@ private theorem created (ok : Valid o r m) (origin : m.originOf s = x)
   · intro h1 h2 h3
     by_cases root : r = kind.root i
     · have same := ok.target.identity root
-      rw [lookup, if_pos same] at h3
+      rw [lookup, ite_eq_left same] at h3
       cases h3
     · exact (Store.root?_setRoot_other _ _ root).trans h2
   · intro absent present
     by_cases same : o = i
     · exact ⟨es, trace, ⟨s, .create i, x, false⟩, by simp [es], by rw [same]⟩
-    · rw [lookup, if_neg same] at present
+    · rw [lookup, ite_eq_right same] at present
       exact (present absent).elim
 
 /-! ## Row controls -/
@@ -1418,8 +1418,8 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
         exact (present absent).elim
       · exact (notdead dead).elim
     · obtain ⟨_, b, mem, atRoot, kind⟩ := rowChanges ok.target _ _ row same
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, seen⟩ := use b mem atRoot
-      exact ⟨b, seen b mem, atRoot, kind⟩
+      obtain ⟨event, he, kd⟩ := (accessEvent (s := t.id) (x := m.originOf t.id)).mp mem
+      exact ⟨b, ⟨event, by rw [added]; exact List.mem_append_left _ he, kd⟩, atRoot, kind⟩
 
 private theorem runRow [Code C P] {c : C} {env : Env} {t : Strand P} {e : List Effect}
     (ok : Valid o r m) (lookup : m.strand? s = some t) (run : t.mode = .run)
