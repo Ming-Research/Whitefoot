@@ -558,30 +558,115 @@ rebuild observation and contributes no conformance budget sample.
 
 ### Later 7763 conformance controls
 
-The O5262 checks followed the fixed budget cutoff. The three failed fast
-checks retried the same Lake dependencies that failed the build, then
-exited before running the conformance cases.
+The O5262 checks followed the fixed budget cutoff. In the three failed fast
+checks the build failed in one fixture, and each Lake command after it built
+that fixture again, failed on it again and never started the case runner.
 
 All ran on EPYC 7763 with four processors and Ubuntu 24 image 20261129.29.1.
-The full logs show the build and each of the four commands after it exiting 1.
-The failed timings below use the precision printed in the job logs.
+The reports of these checks keep only the end of each job log, so the whole
+job logs were read from GitHub by a temporary workflow
+([50612959521](https://github.com/Ming-Research/Whitefoot/actions/runs/50612959521)).
+It counted the markers in the whole `proof-conformance` text of each job. The
+failed timings use the precision printed in the job logs.
 
-| Fast run | Predicted rebuild s | Build s | Conformance s | Retried module |
+| Fast run | Predicted rebuild s | Build s | Conformance s | Failing module, its `Building` line in the build and in the conformance command |
 | --- | ---: | ---: | ---: | --- |
-| [50592734305](https://github.com/Ming-Research/Whitefoot/actions/runs/50592734305/job/156110021192) | 59.705 | 32.53 | 27.41 | `Fixtures.OwnershipCounterexamples` |
-| [50592893448](https://github.com/Ming-Research/Whitefoot/actions/runs/50592893448/job/156110500067) | 157.990 | 233.22 | 9.89 | `Fixtures.Chapter6Testing` |
-| [50593312806](https://github.com/Ming-Research/Whitefoot/actions/runs/50593312806/job/156111769120) | 8.119 | 6.21 | 6.22 | `Fixtures.RootArgumentsProbe` |
+| [50592734305](https://github.com/Ming-Research/Whitefoot/actions/runs/50592734305/job/156110021192) | 59.705 | 32.53 | 27.41 | `Fixtures.OwnershipCounterexamples`, 31 s and 26 s |
+| [50592893448](https://github.com/Ming-Research/Whitefoot/actions/runs/50592893448/job/156110500067) | 157.990 | 233.22 | 9.89 | `Fixtures.Chapter6Testing`, 23 s and not read |
+| [50593312806](https://github.com/Ming-Research/Whitefoot/actions/runs/50593312806/job/156111769120) | 8.119 | 6.21 | 6.22 | `Fixtures.RootArgumentsProbe`, 5.5 s and not read |
+
+What the whole logs show, for each of the three jobs:
+
+- The last line of each job says the build and the four commands after it
+  exited 1 (`proof-build-cached`, `proof-theorems`, `proof-conformance`,
+  `proof-runs`, `proof-syntax`).
+- The build ends with one `✖ Building` line of the failing fixture, the
+  fixture's name in Lake's list of failures and `error: build failed`.
+- The conformance command prints more than 1,100 lines, most of them the logs
+  that Lake replays for modules built earlier (`Replayed` lines with their
+  warnings and notes). It then prints a `✖ Building` line of the same fixture
+  with that fixture's own Lean errors, `Some required targets logged
+  failures` and `error: build failed`, and exits 1. Its text has one
+  `Building` line, one failure mark and none of the case runner's lines. The
+  whole job log has no `conformance: the model agrees with every case it
+  compares` line, which each of the four successful controls below prints once.
+  The case runner did not run.
+- The four commands took 27.30, 27.41, 27.02 and 27.50 s, 10.01, 9.89,
+  10.01 and 9.91 s, and 6.22, 6.22, 6.21 and 6.22 s in the three jobs: the
+  same time in each job, which is what the same failed compile would cost
+  each time. That is a reading of the numbers, not a measured cause.
+- A conformance text is 1,133 to 1,172 lines in the failed jobs and 1,205 to
+  1,242 in the successful ones, so its length does not show whether cases
+  ran. The marker above does.
+
+The evidence stops at the printed lines: the logs do not say why Lake builds a
+failed fixture again instead of reporting the earlier failure, and the
+`Building` times of the retry in the second and third job were not read
+(only the stage totals were).
 
 On the same runner class the successful fast checks
 [50593078797](https://github.com/Ming-Research/Whitefoot/actions/runs/50593078797/job/156111069011)
 and [50593006945](https://github.com/Ming-Research/Whitefoot/actions/runs/50593006945/job/156110850849)
-used the old narrow classification and took 5.38 and 5.40 s in
-`proof-conformance`. The formal checks
+used the old narrow classification and took 5.377 and 5.396 s in
+`proof-conformance` (5.38 and 5.40 s as printed). The formal checks
 [50590460253](https://github.com/Ming-Research/Whitefoot/actions/runs/50590460253/job/156103217146)
 and [50591973673](https://github.com/Ming-Research/Whitefoot/actions/runs/50591973673/job/156107802383)
-took 5.43 and 6.04 s. All four successful commands printed their case
-verdict summary. These later controls preserve the actual readings and
-show the cost of retrying dependencies in the three failed commands.
-Only commands exiting 0 qualify for the 06:21:40 UTC budget window.
-`proof-conformance` keeps its 10 s budget. The comparison varies by work
-and rebuild scope, so it does not isolate a change from PR1003.
+took 5.427 and 6.043 s. All four exited 0 and printed their case verdict
+summary. These later controls preserve the actual readings and show the cost
+of retrying dependencies in the three failed commands.
+Only commands exiting 0 qualify for the 06:21:40 UTC budget window, so
+the three failed times are no sample. `proof-conformance` keeps its 10 s
+budget. The comparison varies by work and rebuild scope, so it does not
+isolate a change from PR1003 or PR1525.
+
+### Merge-check overruns after the cutoff
+
+Seven `proof.yml` jobs of six merge checks on December 20 reported a build over
+its budget (O5269 to O5274). All started after the 06:21:40 UTC cutoff, so none
+is in any budget window. The whole job logs were read by another run of the
+temporary workflow
+([50613197729](https://github.com/Ming-Research/Whitefoot/actions/runs/50613197729)).
+The CPU is the engine's record; the logs ran the driver before the 125 s test,
+which labelled by the two thirds only. Every job restored a cache of the same
+configuration (`proof-lake-Linux-a74721c5...`); the column below gives the first
+eight hex digits of the source part of its key.
+
+| Obs | Job | CPU | Cache source | Changed since cache | Predicted / model, estimated s | Built | Build s (exit), label and budget it ran under | Under 125 s |
+| --- | --- | --- | --- | ---: | --- | ---: | --- | --- |
+| O5269 | [50593476736](https://github.com/Ming-Research/Whitefoot/actions/runs/50593476736/job/156112395524) | 9V45 | `5f6350cb` | 6 | 520/675, 541.796 | 483 | 479.34 (**exit 1**), wide, 270 | wide, unchanged |
+| O5269 | [50594310207](https://github.com/Ming-Research/Whitefoot/actions/runs/50594310207/job/156114920753) | 7763 | `5f6350cb` | 6 | 520/675, 541.796 | 483 | 770.83 (**exit 1**), wide, 235 | wide, unchanged |
+| O5270 | [50595631831](https://github.com/Ming-Research/Whitefoot/actions/runs/50595631831/job/156119023294) | 6975P-C | `5f6350cb` | 10 | 135/675, 136.012 | 137 | 161.84 (0), narrow, 100 | wide: 161.84 of 290 |
+| O5271 | [50596206801](https://github.com/Ming-Research/Whitefoot/actions/runs/50596206801/job/156120829115) | 9V74 | `5f6350cb` | 28 | 137/677, 136.898 | 139 | 186.80 (0), narrow, 75 | wide: 186.80 of 205 |
+| O5272 | [50596754674](https://github.com/Ming-Research/Whitefoot/actions/runs/50596754674/job/156122603873) | 8573C | `ff294477` | 26 | 149/677, 150.833 | 151 | 231.96 (0), narrow, 100 | wide: 231.96 of 235 |
+| O5273 | [50597367695](https://github.com/Ming-Research/Whitefoot/actions/runs/50597367695/job/156124461751) | 6975P-C | `3433a69a` | 14 | 41/677, 128.883 | 44 | 107.73 (0), narrow, 100 | wide: 107.73 of 290 |
+| O5274 | [50597929969](https://github.com/Ming-Research/Whitefoot/actions/runs/50597929969/job/156126252666) | 9V45 | `d515c7a6` | 13 | 161/678, 183.841 | 163 | 229.46 (0), narrow, 75 | wide: 229.46 of 270 |
+
+The last column applies the strict 125 s test to the printed estimate and
+holds the build to the row of `proof-build`, the 7763, 9V74, 9V45, 8573C and
+6975P-C cells of which are 235, 205, 270, 235 and 290 s. It is a reading of
+the logs, not a run of the changed driver on them.
+
+- O5269 is not a build sample. Both attempts of the check stopped at the
+  same module, `Whitefoot.TypeProof.Release`
+  (`Whitefoot/TypeProof/Release.lean:145:4: unsolved goals`), at target 1654
+  and 1686 of 2022, after 483 modules each. The first six of the ten `error:`
+  lines of each job log are that error and `build failed` in turn for the
+  build, `proof-theorems` and `proof-conformance`. The 7763 attempt took 1.61
+  times the 9V45 attempt over the same modules. The job failed, so the overrun
+  names a failed build. The checked commit, `3b724044e`, is not an ancestor of
+  the main this work merged (`b67ce4cde`).
+- The five others exited 0 and their jobs passed. Their estimates, 128.883 to
+  183.841 s, are all above 125 s; the old rule ran each as narrow although the
+  actual time was 0.84 to 1.54 times the estimate (161.84/136.012,
+  186.80/136.898, 231.96/150.833, 107.73/128.883, 229.46/183.841). With
+  the 125 s test each runs against its cold budget and none is over it. The
+  least margin is O5272: 231.96 s against 235 s. A 1.3% slower build would
+  report there.
+- O5271, O5272 and O5274 are 91%, 99% and 85% of the cold allowance, O5270
+  and O5273 are 56% and 37%. These are five controls of the classifier. None
+  adds to a budget window or changes a table cell.
+- The two O5269 attempts, O5270 and O5271 restored the same cache
+  (`5f6350cb`) on four CPU models between 06:54 and 07:25 UTC. The modules
+  changed since it was built were 6, 6, 10 and 28, and each job rebuilt
+  the modules that depend on them. Whether a newer cache existed at 06:54 is
+  not shown by these logs.
