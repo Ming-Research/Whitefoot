@@ -353,10 +353,10 @@ supply, so its row names piece 11 as a whole.
 | 14.4, part 6 #1346 | `EntryRows.lean` | `entryRowsRecovered_of_viewSources` supplies `EntryRowsRecovered` for any enumerators satisfying part 5's contract | `ViewSources` (11) |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
-| 16.1 #1064 | `Cycles.lean` | [Layout cycles](#layout-cycles-1064), executable correction, termination, three statements and their implications to `LayoutCycleDecides` and `LayoutCyclesBelow` | 16.2–16.4 for the implications |
-| 16.2 | `CycleFields.lean` | `LayoutFieldsRetained` for regular inventories | Written applications, lookup, FN-6 and the projection lemmas of 13 |
-| 16.3 | `CycleSearch.lean` | `LayoutSearchExact` for both queries, excluded fields and agreement of traversals | Indexed steps and search of 16.1 |
-| 16.4 | `CycleReports.lean` | `LayoutReportsExact` for eligible fields, diagnostics and agreement of reports | Traces and reporting of 16.1, lookup |
+| 16.1 #1064 | `Cycles.lean` | [Layout cycles](#layout-cycles-1064), executable correction, termination, shared statements and composition | #1562 and #1563 for `LayoutCycleDecides`, all three for `LayoutCyclesBelow`, #1563 and #1564 for agreement used by #1558 |
+| 16.2 #1562 | `CycleFields.lean` | `LayoutFieldsRetained` for regular inventories | Written applications, lookup, FN-6 and the projection lemmas of 13 |
+| 16.3 #1563 | `CycleSearch.lean` | `LayoutSearchExact` for both queries, excluded fields, agreement of field decisions and traversals | Indexed steps and search of 16.1 |
+| 16.4 #1564 | `CycleReports.lean` | `LayoutReportsExact` for eligible fields, diagnostics and agreement of reports | Traces and reporting of 16.1, lookup |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
 | 18 #1066 | `Release.lean` | `ReleasePartsDecides` with substituted zero conditions | 3, 4, 9, 13 |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
@@ -3021,21 +3021,58 @@ The regular-input corollary yields the report without this alternative.
    next three obligations and proves their implications to the two
    shared results in `TypeProof/Cycles.lean`. Its termination argument
    must stand without any of the three premises.
-2. **Field retention** proves that regularity rules out any exclusion.
-3. **Search** proves replay, completeness for retained steps, the
+2. **#1562, field retention** proves that regularity rules out any
+   exclusion.
+3. **#1563, search** proves replay, completeness for retained steps, the
    reachable obstruction alternative for missed cycles, and agreement
    under equal relevant inputs. It treats exact returns and cycles
    reached through a prefix separately.
-4. **Reports** proves that a selected replayable cycle gives the required
-   staged diagnostic and that every report comes from such a cycle.
-   It covers positions, repairs and agreement under equal resolved
-   fields and source order.
+4. **#1564, reports** proves that a selected replayable cycle gives the
+   required staged diagnostic and that every report comes from such a
+   cycle. It covers positions, repairs and agreement under equal
+   resolved fields and source order.
 
-Parts 2 to 4 can each merge after part 1. They share the statements
-in part 1 and use merged lemmas as available. The existing L3
-composition applies the implications to their proofs. The open-root
-transfer remains with #1322 and the proof that projecting module
-inputs preserves the required equalities remains with the locality work.
+All three proof items depend on #1064 and can merge independently.
+The statements and composition in `Cycles.lean` should name their
+providers as in the table. #1043 applies the implications to the
+completed proofs.
+
+#### Consumers of the shared statements
+
+**Module inputs (#1558).** Keep the agreement clauses separately
+accessible in #1064's statements, on two explicit inventories. The
+following is the planned order of application.
+
+* #1563 takes agreement of nominal lookups, including absence, on a
+  set closed under written fields and nested arguments. It supplies
+  agreement of the recursive arc decisions. Choose dependency paths
+  in field and argument order so unrelated inventory rows cannot
+  choose different witnesses. Equal starts, ordered indexed successors
+  and field decisions on reached instances then give equal searches.
+* #1564 takes equal local starts and search results, corresponding
+  original fields, equal resolved identities and the same relative
+  source order of the eligible sites. It supplies equal ordered
+  reports, including the selected site and repair. Absolute file
+  ordinals may differ between the inputs.
+* #1064 composes these two clauses independently of field retention.
+  #1558 proves that the module projection supplies the input
+  equalities. Requiring `Declarations` from the report transfer here
+  would assume a downstream result. While #1563 and #1564 are open,
+  #1558 can take their named statements as premises and list them
+  for discharge before #1063 switches the module judgment.
+
+**Open roots (#1322, O5189).** The merge at `c4a870f50` contains
+`RootCycleTransfer` in `TypeProof/Roots.lean`. Its proof in
+`TypeProof/RootCycles.lean` was still on the #1322 branch at the time
+of inspection. At `9adcf99fd` the two uses of the old interface are at
+lines 587–593 and 617–625. When changing the interface, #1064 must
+check the merged callers. Adapt `cycle_staged` to the new fault list.
+In the second half of `rootCycleTransfer_of`, retain the third
+conjunct of `ModuleVerdictSources` (`Regular`), eliminate the
+obstruction alternative and contradict the empty staged reports of
+the module checking the nominal. The selected field can belong to a
+different module. Keep `RootCycleTransfer` and the proof's external
+premises unchanged.
 
 #### Proof route and reuse
 
@@ -3075,16 +3112,8 @@ inputs preserves the required equalities remains with the locality work.
   and strictly decreases depth. The head resolves to the next owner
   on the cycle. This gives at least one candidate. Compare **all**
   candidates of `CycleField` by record ordinal and start byte.
-* For #1063 expose the search with an explicit inventory and ordered
-  indexed successors. Prove equal outputs when corresponding reached
-  types have the same successors and field decisions, by replaying
-  the same pending frames. Derive agreement on the finite arc test
-  from agreement of lookups on a set closed under written field
-  occurrences and arguments. Transport the report under equal local
-  starts, source fields, name resolutions and relative order of the
-  eligible sites. Neither the cover nor the number of unrelated
-  declarations is observable. The proof that a module projection gives
-  these equalities belongs to the locality work.
+* For traversal agreement, replay the same pending frames on the two
+  inputs. The proof-only covers and their cardinalities may differ.
 
 ### Instance finiteness (#1061)
 
