@@ -6352,6 +6352,113 @@ This distinguishes the stores at the waiting condition. Establishing
 the condition on entry to an update and preserving it through the
 callee's steps remain proof obligations.
 
+#### What a range parameter's row selects at a call (#930)
+
+EFF-1 in `spec/next/kernel-spec.md` distinguishes a range's element
+storage from its captured length. These are two tests of chapter 7's
+lowered row interface. Neither callee actually uses the length. In
+particular, the second test makes no claim that a source operation may
+change a captured length. The tests check the named program and step
+predicates in `Fixtures/OwnershipCounterexamples.lean`. They do not
+establish the universally quantified premises of `RealizesProgram` or
+the source typing and effect judgments of the other chapters.
+
+In both tests, let `r` select the range [0, 1) of a one-element array
+and let `q` select element 0 **through that same range**. The common
+range step is identical. In `Places.lean`, `judgeSteps` proceeds to
+`stepJudge` on a measure before `Layout.slots` and an index. They
+separate. With the bare range in place of its length, one path ends
+before the other and they overlap.
+
+* `rangeLengthArgs false` passes the range and the element, with a
+  declared length read on the first parameter and a write on the
+  second. On `d258eb69e`,
+  [run 50563903328](https://github.com/Ming-Research/Whitefoot/actions/runs/50563903328/job/156020427291)
+  checked the base, the singleton slot list, the second entry's target
+  and the one write. `rangeLengthEntry` returned `some false` for
+  `rowsApartHeld` instead of `some true`. The disagreeing frames were
+  function 1 nodes 0 and 1. Those were the only two failing assertions.
+* `rangeLengthUpdate false` copies the element, supplies the range
+  with a declared length write and returns the old word unchanged.
+  On `9d4df03c6`,
+  [run 50565020424](https://github.com/Ming-Research/Whitefoot/actions/runs/50565020424/job/156023957881)
+  repeated the first two failures and failed just two more assertions.
+  With the same base and slot and that slot saved for writeback,
+  `rangeUpdateWrites false` returned `some (false, false)` instead of
+  `some (true, true)`. The list of storage writes was nonempty and
+  failed `apartFromDest`. The frame finding was
+  `function 0 node 2: what the frame above writes`.
+
+Both length cases passed `judgedPremisesHold`, had no
+`premisesMissed`, realized every step checked and exited with 0.
+Both whole-range controls missed exactly `refArgsApart` among the row
+premises. The whole-range write selected exactly the saved slot and
+failed separation as expected. The two cached wide builds exited 1.
+The first selected 444 of 628 modules on Xeon 6975P-C and took 545.363 s
+against 290 s. The second selected 446 of 630 on Xeon Platinum 8573C
+and took 746.516 s against 235 s. The different builds and machines
+do not isolate a timing cause.
+
+The distinction follows by reducing the two definitions in
+`OwnProofs/Interface.lean` at these revisions. They map
+`Place.below [Layout.len]` over the singleton list of targets. That
+gives a child of the element, which overlaps the element. In
+`OwnProofs/CallCover.lean`, `concretize_entry` and
+`concretize_subst` instead apply `rowSels` to the selection. On
+`.elems`, the empty path preserves the selection and any first step of
+the current `RowStep` type projects no storage place. The implication
+`belowEntry` in `OwnProofs/Cover.lean` runs only from a selected place
+to membership in the mapped list. Its converse fails here.
+
+**Proposed correction.** Use that selection for the two frame checks,
+the prepared arguments of a self transfer, and the places quantified
+over in call protection and write coverage. Keep the static row,
+substitution, access matching, and the range's captured base and order.
+Prove equality to the entry selection by `concretize_entry`, using
+`stepWriteCover`'s actual place to check that every external write is
+still covered. Requiring every row over a range to be bare would also
+exclude EFF-1's length read. Treating each suffix as a projection of
+every element would preserve the two discrepancies above.
+
+#### Comparing the arguments of the last event (#930)
+
+The following is a proof proposal. An event boundary in `RowRun.boundary`
+fixes a prefix of the actual execution. The first conclusion of
+`RowSharingInduction` at that boundary gives one location per valid
+holder with both walks in the same `RowSelection.Witness`. This is
+enough to rebuild `targetsShared` there, by choosing that location in
+the existential. The choice in `SelectedArgument.location` checks
+`argLocHolds` only. A quantified argument about every such choice
+would also have to cover a join alternative with no mapped walk.
+
+Use the boundary before the last event for the comparison. Use the
+final boundary separately for `qualifiedAfter`. The last event can
+invalidate a holder while using its reference. Even for a surviving
+holder, `evAccesses` places the update's take or copy before the
+remaining arguments. A consumed value is absent in the store the
+callee sees. The two boundaries need not have the same store.
+
+Retain the access index of each formation from `argumentSources`.
+At that index `RowEdit.fresh` checks the physical parent of every
+new projection. Transport the **concrete selection** to the earlier
+boundary, including the base of an empty range, and to the call
+store. Reads do not edit. A later whole-owner move must be away from
+the argument by the argument comparison. Across an earlier marked
+clear, reason backwards only for a successful formation. A descriptor
+read after the clear cannot be below the cleared value. A typed edit
+strictly under that storage follows a slot, by `RowEdit.storage_tail`.
+For a segment, apply `SegmentSlotEdit.extent` to the forward edit
+and reverse the equality. Offsets within an existing range read no
+descriptor. These transport obligations remain to be proved.
+
+At the earlier boundary, `RowComparison.operand` can choose the
+coherent resolution. Extend it by successful row steps with
+`Selected.extend`. Compare under the same map with the answers from
+node entry, using the universal static comparisons on the chosen
+locations. This avoids transporting *every* candidate through a
+take or assuming that every holder survives the call. The boundary
+statement does not by itself supply fit or window membership.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
