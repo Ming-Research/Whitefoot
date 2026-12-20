@@ -890,4 +890,45 @@ def isolatedChild (reads : Bool) (sched : List StrandId) (steps : Nat) : Bool :=
         st.frames.head?.any (·.point == (4, 1)) &&
         soloLocations (launchOrder reads) takeAll.solo m st != reads
 
+/-! ## A ready join after the members ended their first activations -/
+
+/-- The first outer member launches a site with no cells. Each inner
+member makes a tail transfer from its first frame, whose owed drop ends
+the member's first activation before the member returns. -/
+def tailMembers : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), []), ((3, 0), [])] [] (0, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.overlap [((2, 0), []), ((2, 0), [])] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.tail (3, 0) [] []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def tailSites : Sites :=
+  { privateSites with view := fun o n =>
+      if (o.isEmpty || o == [0]) && n == 0 then .run two else .run [] }
+
+/-- Both launches, then each inner member's transfer, owed drop and return. -/
+def tailReady : List StrandId :=
+  [[], [0], [0, 0], [0, 0], [0, 0], [0, 1], [0, 1], [0, 1]]
+
+/-- The starter can join both members, and neither first activation exists. -/
+def joinsWithout (m : Machine Pt) : Bool :=
+  let ids : List StrandId := [[0, 0], [0, 1]]
+  waitingAtJoin m ids == none &&
+    ((m.strand? [0]).any fun st => st.member && !st.completed && st.pending.isEmpty &&
+      match st.mode with
+      | .joining js [] _ => js == ids
+      | _ => false) &&
+    ids.all fun z => (m.strand? z).any (·.completed) && !m.store.acts.contains (z, 0)
+
+#guard obligationsSoundB pathJudges tailSites tailMembers takeAll tailReady.length
+#guard takenMembersDefined pathJudges tailSites tailMembers takeAll tailReady.length
+-- `JoinAvailable.children` once required each `(z, 0)` to exist here.
+#guard (afterSteps tailMembers takeAll tailReady).any joinsWithout
+-- The join is defined without them and resumes the starter after the site.
+#guard (afterSteps tailMembers takeAll tailReady).any fun m =>
+  (stepBy tailMembers takeAll m [0]).any fun n =>
+    (n.strand? [0]).any fun st => st.frames.head?.any (·.point == (1, 1))
+
 end Probe.MemberSteps
