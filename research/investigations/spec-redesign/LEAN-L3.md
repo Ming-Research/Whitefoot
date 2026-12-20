@@ -690,6 +690,33 @@ type), #1064 (both layout cycles) and #1066 (release). The three further
 guards belong to #1060 (plain and grouped) and #1062 (the entry). Each repair
 must exercise the same required answers before and after the change.
 
+### Name lookup and the inventory (#1058)
+
+Can the module verdicts supply the local checks, distinct identities and
+distinct spellings in `InventorySources`? The examples below exercise the
+draft model on record views in `proof/Fixtures/VerdictInputs.lean`,
+`InventoryInputs`. They do not run the parser or the native compiler.
+[The first probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50565351136/job/156024960983)
+at `c1b7294f0` printed the clean verdict and the number of copies.
+[The readback probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50566264307/job/156027777073)
+at `f35a2c448` failed the build with five false guards, at lines 831,
+859, 862, 881 and 892. The other guards in that namespace passed.
+
+| Input and comparison | Observation before correction | Required property |
+| --- | --- | --- |
+| `paired`, one signature and its definition with two lets in one block | With `x` twice the module was clean, although checking the definition on its own gave TYPE-6 condition 4 at the second let. Changing only the second name to `y` was clean. | MOD-3 counts the pair once. TYPE-6 still checks the definition's locals. |
+| `twoNames`, a child module declaring `T` and a root declaration | With root name `T` its type read back. With the hand-built name `data::T` the two ids had equal text. Both passed the module checks, but only the child's type read back. | The two program rows need distinct heads for `Ty.ofTyRef`. The hand-built name is outside the identifier grammar but allowed by the current record premises. |
+| Package directory components `["a, b"]` and `["a", "b"]`, same module path and type name | The two declaration texts compared equal. This probe compares keys directly. | A package identity retains component boundaries (MOD-11). |
+| `boundLibrary`, the same directory reached by a package binding and selected by a std dependency | The module checks were clean and the inventory held two copies of the same id. Removing the dependency left one. | Each module contributes its declarations once, even when reached twice (MOD-3, MOD-10, MOD-11). |
+| `processNames`, a package and std each declaring `process::ExitStatus` | The module checks were clean and the host type read back, but the program id was absent. | A host row belongs to the standard library package (MOD-10). |
+
+The last example checks completeness separately. Uniqueness among the
+rows left in the inventory would still allow a row to be missing. The
+earlier `instantProgram` example under #1328 also exercises a package
+declaration at a host path. The successful executable guards check
+individual inputs and reports. They do not prove `SelectsByContent`
+for the fixture selector or quantify over all interface files.
+
 ### Reports inside unused binding entries
 
 #1405 checked chapter 6's candidate list before DIAG-4 selects a report.
