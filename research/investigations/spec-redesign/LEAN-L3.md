@@ -347,13 +347,14 @@ supply, so its row names piece 11 as a whole.
 | 14.2 #1263 | `ClosureWalk.lean` | `closureWalkExact` proves `ClosureWalkExact` for breadth-first order, reachable keys, termination, stability and MOD-17 report selection | 11, 13 |
 | 14.3 #1264 | `PartsWalk.lean` | `heapWalkDecides_of` and `rootWalksDecide_of` prove `HeapWalkDecides` and `RootWalksDecide` respectively | Both take 3 (`HeapProjection`), 11.4 (`ModuleVerdictSources`) and 13f (`PartTypesFinite`). The first also takes 11.7 (`SuccessfulRootsHold`), the second 11.5 (`ScopeTypeSources`). |
 | 14.4, first part #1265 | `InstanceChecks.lean` | [Instance checks](#checking-the-instances-of-one-entry-1265) in nine parts. The first corrects const checks, states the eight remaining obligations and proves their implication to `EntryChecksExact`. | 14.4 parts 2 to 9, with the view from piece 11 |
+| 14.4, part 2 #1384 | `ConstPositions.lean`, `ConstPaths.lean`, `ForwardedTokens.lean`, `ConstSources.lean` | `constApplicationPositions` proves `ConstApplicationPositions` for any complete expansion. | No open premise. Uses 9b (`constArgumentSources`) and 11.4b (`moduleReportSources`). |
 | 14.4, part 4 #1344 | `FullArguments.lean` | `fullArgumentsRead` proves the ordered reader exact on all written lists. | 13b (`expands_functional`) |
 | 14.4, part 5 #1345 | `EntryRequests.lean`, `EntryRequestTransport.lean` | `entryRequestsEnumerated` proves exact membership of the three lists and preservation of requests across entry clearing and restoration. | Any reader satisfying `ReadsArguments` |
 | 14.4, part 6 #1346 | `EntryRows.lean` | `entryRowsRecovered_of_viewSources` supplies `EntryRowsRecovered` for any enumerators satisfying part 5's contract | `ViewSources` (11) |
 | 14.5 #1266 | `EntryChecks.lean` | `allEntryChecksIndependent` proves `AllEntryChecksIndependent` for MOD-9 at each fuel and schedule | 11 (#1268's `typedViewsEntryFree` and its congruence lemmas in `EntryCongruence.lean` and `EntryViews.lean` as merged lemmas) |
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
-| 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
+| 17 #1065 | `Layout.lean` | `layoutDecides`, `ceilingWellFormed`, `allocSizeTotal` and `layoutAcyclicWellFormed_of` | Only the last takes `PartTypesFinite` (13f), using the cycle lemmas in `RootCycles.lean` (#1322). The decision uses `summaryFixedPoint` (4) and the parameter demand proof in `Capabilities.lean`. |
 | 18 #1066 | `Release.lean` | `ReleasePartsDecides` with substituted zero conditions | 3, 4, 9, 13 |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
 | 20 #1068 | `Segments.lean` | `SegmentReadback` for construction, measures, extents and the places selected | 19 |
@@ -465,8 +466,10 @@ The shared files imported by `Interface.lean` divide the remaining work.
   an ordinary reading of a group. Forwarding writes each
   binder in order with the right token kind and resolves each const name
   locally. At a binding, group and nominal lookups of its interface must
-  agree. Each descent removes one declaration occurrence from the path,
-  so the declaration count suffices. Siblings retain the same choices.
+  agree. Each descent removes one occurrence of the binding's module,
+  file and declaration from the finite list in
+  [BindingKeys.lean](../../../proof/Whitefoot/BindingKeys.lean).
+  Siblings retain the same choices.
   These inputs describe the written application. At instantiation,
   `ConstInputs` in `Execution.lean` requires a value for each parameter
   the elaborated expression references.
@@ -818,8 +821,9 @@ Two open statements read this change, one in each direction.
   - `suppliesFunction` and the fuel: an item that supplies a function
     position gives an argument of kind `fn`, which no position of
     `interfacePositions` takes. A derivation is finite, so it enters
-    each binding at most once along a path, and `declCount` bounds the
-    number of bindings.
+    each binding at most once along a path. The proposed bound
+    `declCount` misses distinct modules reading one record, as the
+    [shared record example](#one-record-in-two-module-scopes-1384) shows.
 
   One difference remained. A binding entry's function was found by
   `lookup` in `bindingArgs` and by `Modules.resolveFn` in
@@ -2899,6 +2903,125 @@ locals of several scopes and the steps to a selected field.
 | 7. Transfer of a layout cycle to an open instance | 900–1,700 |
 | Total | 5,400–10,400 |
 
+### Evaluated values (#1320)
+
+The question was whether item 5, `RootValuesConcrete` in
+`TypeProof/Roots.lean`, holds as #1272 stated it. It takes
+`ExternalResults` but not `RowsInDomain`. A Lean counterexample in the
+current model, or a proof route from `ExternalResults` alone, would
+answer it. The answer is a counterexample whose cause lies in the model
+rather than in the missing premise.
+
+**A result supplied for operands the call does not have.**
+[`proof` run 50568954659](https://github.com/Ming-Research/Whitefoot/actions/runs/50568954659)
+passed the guards in `proof/Fixtures/RootValuesProbe.lean` at
+`0ded2e02f`. `bodyTy` in `Typing.lean` types statement `j` with the
+locals bound before `j`. `ExternalResults` checks the supplied results
+with the final context. In the operation branch of `callTy` the list of
+operand types keeps only the owned atoms that typed, so an atom naming a
+local that is visible but not yet bound drops out. The supplier is then
+asked about a shorter list than the call writes.
+
+| Program in main | Operand list at the walk | Result supplied there | Final context |
+| --- | --- | --- | --- |
+| `let v = value { give imin(v, 1_u8); };` | `[u8]` | `.param 0`, or `Slots<u8, 1 / 0>` | `v` has that type |
+| the statement `let z = imin(x, 1_u8);` recorded in block 0 before `for x in 0_u64..3_u64` opens it | `[u8]` | the same | `z` has that type |
+
+Both supplied tables agree with `opRowType` at every list the final
+context gives, so `externalResults` is true. The module stage reports
+nothing, L13's check accepts, and the type is in `valueTypes` and in the
+entry's `typesOf`. `opRowType` gives no row for `imin` at `[u8]`. With
+`l3Fixture` the first program binds `v` to `u8`, the fixture's first
+operand. OP-7 selects a row by all the operands a call writes
+(`spec/next/kernel-spec.md`, line 1546).
+
+A borrowed operand drops out the same way. In
+`let a = 1_u8; let z = imin(&a, 1_u8);` the walk binds `z` from the list
+`[u8]`.
+[`proof` run 50571680411](https://github.com/Ming-Research/Whitefoot/actions/runs/50571680411)
+passed these guards at `eae5771a6`. Here `externalAt` drops the
+reference too and asks the table at the same `[u8]`, so a wrong row
+fails `ExternalResults`. The call still takes a result for a list that
+OP-7 never selects.
+
+Two model facts make a local visible before the walk binds it.
+`Region.coversStmt` in `Names.lean` covers every later statement of a
+block for `.afterStmt`, the inner block of a value initializer included.
+TYPE-6's table (`spec/next/kernel-spec.md`, after line 994) makes a local
+binding visible after the complete statement that declares it. That is a
+defect of the model's fidelity. `.inBlock` also covers a block without
+regard to the statement's place in the record, and `SourceFormat` does
+not order statements. That case arises only from a hand-built record.
+
+**Corrections compared.**
+
+* Give an operation call a result only when every operand types, and
+  have `externalAt` check the supplied result under the same condition.
+  This follows OP-7. Then a result taken at statement `j` reads only
+  locals the walk has bound, whose entries are a prefix of the final
+  locals. So it equals the result the final context gives, and
+  `ExternalResults` checks it. Neither visibility nor statement order
+  enters the proof.
+* Correct the value initializer's region and add statement order to
+  `SourceFormat`. This also closes both cases, but the proof would then
+  relate every resolved local to the statement that binds it, and
+  `ModulesPass` would grow a premise.
+* Add `RowsInDomain` to `SuccessfulRootsHold`. `heapWalkDecides_of` in
+  `TypeProof/PartsWalk.lean` reads applied and scoped roots from
+  `SuccessfulRootsHold` without `RowsInDomain`, and the success clause
+  of `ActualEntryChecks` (`TypeProof/Interface.lean`, lines 50–57) does
+  not take it. The premise would reach that clause. It also does not
+  remove the first case, since that case arises from walk order and not
+  from the table.
+
+The first is chosen. The region correction is kept as a separate
+fidelity fix.
+
+**What the domain conjuncts need.** In `ScopeTypes.lean` the value
+induction uses `RowsInDomain` only for an operation's result (lines 773
+and 884) and for a prelude signature's results (line 821). A prelude
+signature's parameter types reach no `ValueType`. `callTy` returns the
+results and `checkArgs` returns nothing. `preludeResults` reads no locals.
+Under the first correction, `ExternalResults` and the prefix property of
+the walk give the operation case. That leaves a lemma that `opRowType`
+keeps its inputs' domain and a lemma that a result template keeps the
+domain under substitution.
+
+**Runs.** `typePart` in `TypeProof/Expansion.lean` gives no run, so
+instance arguments hold none. `writtenType8Faults` in `Chapter6.lean`
+judges call, construction, binding and entry arguments, raw function
+items and signatures. It is part of `argumentReports`, which
+`DeclarationReports.arguments` requires to be empty. `headerFaults`
+judges headers and fields. `TypingState.noRun` turns an empty
+`noPlaceForms` into the absence of a run. `atomTy` refuses an owned run at
+a read or a move, and a result template refuses a run. The fixed prelude
+and host fields and a const item's type, which CONST-2 admits, remain
+to be shown run-free. These are readings, not probes.
+
+**Literal const arguments.** `subst_comp` in `TypeProof/Subst.lean` is
+the composition law, folding included. The fifth clause of
+`EncodingFaithful` relates an `Expands` derivation to `expandArgs`, so a
+call's substitution in the caller and the requested instance's arguments
+agree. `ViewOf` gives a `Needed` witness for each program nominal of a
+root. `Requested.nested` with `FieldProjection` covers a receiver that is
+itself a field. `RootChecks` and `WrittenEvaluation` then give the
+literal at each written slot.
+
+**Revised size.** These are estimates in lines of Lean. The corrections
+with their guards and the proofs they touch (`ScopeTypes.call`,
+`TypingState.growsCall`, `EntryCongruence`) come to 150–300. The proof
+comes to 1,800–3,400. It comprises the prefix and monotonicity lemmas, the
+value induction rewritten to take the supplied results at their uses, the
+operation-row and template lemmas, run-freeness and literal tracing.
+
+**Division of item 5.** The architect chose two items in order (answer 1
+to `split` on #1320). #1320 owns the two corrections, the region fix and
+the guards of `RootValuesProbe.lean`. A later item proves
+`RootValuesConcrete` on the corrected model. That proof keeps one value
+induction in `ScopeTypes.lean` and gives it the supplied results at
+their uses. `ScopeTypeSources` derives them from `RowsInDomain`, and the
+new proof from `ExternalResults` with the walk's prefix property.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
@@ -3857,7 +3980,7 @@ build checked the matching coverage marks and compiled the guards in
 
 The theorem table and standard axiom check passed. The build checked
 the conditional composition below and its use by `entryConstChecks_of`.
-The three inputs and `ConstApplicationSources` remain open.
+At that stage the three inputs and `ConstApplicationSources` were open.
 
 At `d42536e08` the [control on the original model](https://github.com/Ming-Research/Whitefoot/actions/runs/49794173596/job/153409201214)
 kept the same const position and receiver for a direct call to
@@ -4024,7 +4147,7 @@ an open expression. Keep the disjunction of collection and
 slot's root and head, retain its point, site, domain, path and items.
 For these same data the three obligations are as follows.
 
-| Open statement | Additional input for this application | Result |
+| Statement | Additional input for this application | Result |
 | --- | --- | --- |
 | `ConstApplicationExpansions` | None | `∃ xs, Expands sc pt s items xs` |
 | `ConstApplicationPositions` | Any such `xs` and its derivation | `ConstSourceInputs sc pt (constDeclarations sc.p) items` and `∃ c, xs[slot.position]? = some (.constant c)` |
@@ -4097,8 +4220,8 @@ in place of the removed `WrittenValues`.
 2. Derive `ConstSourceInputs` along the actual path. Use token shape and
    the introduction's order for binders. Resolve forwarded const names
    locally. At a binding compare group and nominal lookup in its writing
-   scope, use the absence of a nonempty `BindingStep` cycle to remove
-   that declaration occurrence for descendants and restore it for siblings.
+   scope. Exclude a return to that scope on the expanded path, remove
+   its key for descendants and keep it for siblings.
 3. Piece 9b gives a slot for every expanded const. For the converse,
    use the receiver-independent equivalence in `ConstExpansion` to obtain
    `SuppliesConst` for the collected slot. Induct through its direct,
@@ -4113,6 +4236,99 @@ in place of the removed `WrittenValues`.
    scope to recover `ReceivesConst`. A permitted omitted trailing
    capacity cannot change an existing index. Keep the independent
    reporting guarantees of piece 9b on arbitrary records.
+
+#### One record in two module scopes (#1384)
+
+The second obligation above cannot use the file and declaration alone
+to count visits. [SharedRecord](../../../proof/Fixtures/ConstSources.lean)
+gives the program as Lean records. The outer graph registers `child`
+and the library root is that same directory. The library graph registers
+its root. Each graph also registers its own `s`. The two modules reading
+`child/module.wfm` therefore resolve the same `pkg::s::X` differently
+([recordsOf and recordRoot](../../../proof/Whitefoot/Modules/Graph.lean)).
+
+| Module reading the binding | Binding | Its argument |
+| --- | --- | --- |
+| Outer `child` | `B` | `pkg::s::X` |
+| Outer `s` | `X` | `std::B` |
+| Library root | `B` | `pkg::s::X` |
+| Library `s` | `X` | `3` |
+
+All four [binding references](../../../proof/Whitefoot/TypeProof/NominalOrigins.lean)
+are distinct. The field of `Owner` uses `Pair<B, n>`. The guards check
+source records, recorded interfaces for the selected modules, clean
+module judgments, and both slots at root and head zero. The second
+slot elaborates to the open parameter at index zero. The full reader
+returns the literal 3 followed by that parameter, which gives the
+expansion by [FullArguments.reads](../../../proof/Whitefoot/TypeProof/FullArguments.lean).
+
+In the original model, the Lean example proved the negation of
+`ConstSourceInputs` for this list. The old `constDeclarations` contained
+one copy of `B`. The first descent removed it and the third needed it
+again. Even the open slot after `B` requires inputs for the entire list
+in `ConstApplicationPositions`.
+[Proof run 50568414877](https://github.com/Ming-Research/Whitefoot/actions/runs/50568414877)
+at `5722b24e5` checked the guards and the negation. The module verdicts
+are executable evidence. The example does not prove the negation of the
+universally quantified statement in Lean.
+
+The repaired [local inputs](../../../proof/Whitefoot/TypeProof/Sources.lean)
+and [source collector](../../../proof/Whitefoot/Generics.lean) share
+the full reader's [finite cover](../../../proof/Whitefoot/BindingKeys.lean).
+`source_key` reconstructs each selected scope and proves membership.
+`key_count` identifies the cover length with `FullArguments.bound`, so
+the collector can use the number directly without enumerating scopes.
+The fixture now proves the positive judgment for both visits to `B`.
+Adding five links to the shared record gives fourteen binding steps in
+thirteen declarations. With the old bound, both the literal followed
+by an open parameter and [the two closed
+slots](https://github.com/Ming-Research/Whitefoot/actions/runs/50572530186/job/156047530149)
+failed their guards. In the latter application each use of `B` has its
+own token and both trace to token 1 of root 0 in the library's `X`.
+
+#### From expansion to positions (#1384)
+
+[ConstPaths.lean](../../../proof/Whitefoot/TypeProof/ConstPaths.lean)
+follows just the singleton name items which contribute binding arguments
+to this application. A nested nominal or function has a separate head.
+Induction on `Expands` proves accessibility of every selected key.
+Any child is selected in the expansion of the binding's own arguments
+at point `none`. A cycle would give the same cycle starting at a child,
+contradicting accessibility. Removing the parent therefore leaves every
+descendant available. The tail of the list retains the original cover.
+An empty generic header excludes local type parameters competing with
+the interface, and also excludes new introductions in the binding.
+
+[ForwardedTokens.lean](../../../proof/Whitefoot/TypeProof/ForwardedTokens.lean)
+uses source shape after the root's first token, including in reconstructed
+applications. A type path ends in a type spelling. An IDENT cannot begin
+with an uppercase letter because the lexer would form an upper token.
+Thus the spelling comparison in `introductionOf` determines the ordered
+binder items. Each const binder is a visible header candidate. Its token
+would give a resolution report on failure, so the unique candidate is
+the local binder.
+
+[SuppliesConst.position](../../../proof/Whitefoot/TypeProof/ConstSources.lean)
+adds the inverse to the trace correspondence of piece 9b. It counts the
+full width of each preceding item. Only positions before the forwarded
+members or binding entries can carry a trace into that group. The
+`mixedGroups` fixture places a function before two such groups. Its
+constants occupy positions 2, 5 and 7. A collected slot yields the trace
+regardless of its receiver. For a written slot the root and head identify
+the same application, so its supplied position suffices. The independent
+lookup and fault guarantees on partial records still hold.
+
+[constApplicationPosition](../../../proof/Whitefoot/TypeProof/ConstPositions.lean)
+uses neither slot elaboration nor openness. It gives the position and local
+inputs for both origins under `ModulesPass` and the given expansion.
+The specialization `constApplicationPositions` uses only proved lemmas,
+including `constArgumentSources` and `moduleReportSources`. It leaves
+no chapter premise for #1043. In particular `BindingCycleChecks` remains
+a separate obligation of `ExpandedArguments`. The composition for #1341
+still needs `ConstApplicationExpansions` (#1383) and
+`ConstApplicationReceivers` (#1385). The other inputs to
+`entryConstChecks_of` remain `ModuleVerdictSources`,
+`InventoryConditionsGiveOnce` and `WrittenConstsEvaluate`.
 
 ## Cost of visiting instances
 

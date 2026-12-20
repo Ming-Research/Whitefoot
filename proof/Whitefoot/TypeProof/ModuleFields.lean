@@ -128,7 +128,7 @@ theorem type_count (sc : NameScope)
       | false => simp only [generic_kind (valid g hg) group c fn]; rfl
 
 /-- Only the generic list contributes type parameters to localDecls. -/
-private theorem local_binder {d : DeclView} {x : LocalName}
+theorem local_binder {d : DeclView} {x : LocalName}
     (valid : ∀ g ∈ d.header.generics, SourceRecord.genericParam g = true)
     (mem : x ∈ d.localDecls) (sort : x.sort = .typeParam) :
     x.name ∈ typeBinders d.header.generics := by
