@@ -547,7 +547,7 @@ private def fooApplication (formal : Generic) : Program :=
     [.decl { kind := .struct, name := "Foo", generic := true, header := { generics := [formal] },
              site := cat 10 20 },
      .decl (fnView "f"
-       { generics := [{ name := "N", kind := "const", ty := tyN "Foo" [[.const three]] }],
+       { generics := [{ name := "n", kind := "const", ty := tyN "Foo" [[.const three]] }],
          results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
        [stmt (.ret [.atom (lit "unit" "" (cat 32 36))]) (cat 31 37)] (cat 30 31)),
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
@@ -1899,4 +1899,93 @@ example : Kernel.InventoryConditionsGiveOnce → Kernel.ModuleResolutionSources 
   Kernel.moduleResolutionSources_of_inventory
 
 end CallHeads
+
+/-! ## Heads whose expansion reads none of their items (#1383)
+
+`ParameterHeadExpansions` is the premise for a type-name head that
+elaborates to a type parameter. Each program below writes a const
+application whose items have no expansion, so only module checking keeps
+`ConstApplicationExpansions` true of it. -/
+
+namespace Heads
+
+open Kernel.L3
+
+private def symbolic : TyW := [.const { left := .name "n" }]
+
+/-- `struct Holder<T, const n: u64> { x: T<items> }`, beside a function `g`. -/
+private def paramHead (items : List TyW) : Program :=
+  constructed
+    [.decl (fnView "g" { results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+       [stmt (.ret [.atom (lit "unit" "" (cat 4 8))]) (cat 3 9)] (cat 2 3)),
+     .decl { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+             header := { generics := [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }] },
+             fields := [{ name := "x", ty := tyN "T" items, site := cat 20 30 }] },
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+/-- `T<Run<u8>, n>`, and the same with `g` qualified by `u8`, a qualifier on
+a function that names no group. -/
+private def runItems : List TyW := [tyN "Run" [tyP "u8"], symbolic]
+private def qualifiedItems : List TyW := runItems ++ [[.fnArg (here "g") 0 1, .prim "u8"]]
+
+private def holderScope (p : Program) : Option Kernel.NameScope :=
+  (Kernel.moduleDecls p Kernel.bundleModule).findSome? fun (f, d) =>
+    if d.name == "Holder" then some (Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d)
+    else none
+
+private def unread (p : Program) (items : List TyW) : Bool :=
+  (holderScope p).any fun sc => (FullArguments.read sc none (cat 20 30) items).isNone
+
+private def reportsRule (p : Program) (rule : String) : Bool :=
+  (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs => rs.any fun (_, r) => r.rule == rule
+
+-- The run has no expansion. FN-2 refuses arguments on the type parameter T.
+#guard VerdictInputs.sourceRecords (paramHead runItems)
+#guard (slotsOf fixtureParams l3Fixture (paramHead runItems) "Holder").length == 1
+#guard unread (paramHead runItems) runItems
+#guard !VerdictInputs.judgedClean (paramHead runItems)
+#guard reportsRule (paramHead runItems) "FN-2"
+
+-- Chapter 6's expansion of T's items fails at the qualified argument, so
+-- FN-2 has no list to compare there. Another report must refuse it.
+#guard VerdictInputs.sourceRecords (paramHead qualifiedItems)
+#guard unread (paramHead qualifiedItems) qualifiedItems
+#guard !VerdictInputs.judgedClean (paramHead qualifiedItems)
+
+/-- `struct Holder<interface G: G<m>> { x: G<m> }`: an interface application
+at the head of a written type, outside any binding. -/
+private def groupHead : Program :=
+  constructed
+    [.decl (ifaceView "G" [] (cat 6 9) [{ name := "n", kind := "const", ty := tyP "u64" }]),
+     .decl { kind := .struct, name := "Holder", generic := true, site := cat 10 40,
+             header := { generics := [{ name := "G", kind := "interface", group := some (here "G"),
+                                        binders := ["m"] }] },
+             fields := [{ name := "x", ty := tyN "G" [[.const { left := .name "m" }]], site := cat 20 30 }] },
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+
+#guard VerdictInputs.sourceRecords groupHead
+#guard !(slotsOf fixtureParams l3Fixture groupHead "Holder").isEmpty
+#guard !VerdictInputs.judgedClean groupHead
+
+/-- `fn f<T>() -> r: unit pure` called as `f::<Run<u8>>()`, or `struct
+Wrap<T> { v: u8 }` constructed as `Wrap<Run<u8>>(v: 1_u8)`: a run written
+whole as a type argument. -/
+private def runArgument (construct : Bool) : Program :=
+  let call : CallW := if construct then
+      { callW (here "Wrap") (cat 62 70) [("v", lit "1" "u8" (cat 66 69))] with bare := [tyN "Run" [tyP "u8"]] }
+    else callW (here "f") (cat 62 70) [] [tyN "Run" [tyP "u8"]]
+  constructed
+    [.decl { kind := .struct, name := "Wrap", generic := true, site := cat 10 19,
+             header := { generics := [{ name := "T" }] },
+             fields := [{ name := "v", ty := tyP "u8", site := cat 14 18 }] },
+     .decl { fnView "f" { generics := [{ name := "T" }], results := [{ name := "r", ty := tyP "unit" }],
+               row := [.lit "pure"] }
+             [stmt (.ret [.atom (lit "unit" "" (cat 32 36))]) (cat 31 37)] (cat 20 30) with generic := true },
+     .decl (mainView [stmt (.letE "v" (.call call)) (cat 61 71), exitWith "0" (cat 72 90)] (cat 50 59))]
+
+#guard [false, true].all fun construct => VerdictInputs.sourceRecords (runArgument construct)
+#guard [false, true].all fun construct => !VerdictInputs.judgedClean (runArgument construct)
+#guard [false, true].all fun construct => reportsRule (runArgument construct) "TYPE-8"
+
+end Heads
 end Kernel.Modules.Fixtures.ConstSources

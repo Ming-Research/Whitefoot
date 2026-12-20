@@ -211,6 +211,9 @@ ConstArgumentSources L3 proved constArgumentSources
 ConstApplicationExpansions L3 open
 ConstApplicationPositions L3 open
 ConstApplicationReceivers L3 open
+# #1383 TypeProof/ConstExpansions.lean: the items written on a head whose
+# expansion reads none of them, proved with ArgumentExpansionExists (#1418).
+ParameterHeadExpansions L3 open
 ConstApplicationSources L3 open
 InventorySources L3 open
 TypedViewSources L3 open
