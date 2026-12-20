@@ -94,12 +94,38 @@ export FAKE_GH_LOG FAKE_GH_ARGV FAKE_LOT
 # not publish runs until the publication cases below say so, so that no case reads
 # the project's own setting of `publish_runs`.
 mkdir -p "$work/project/.github" "$FAKE_LOT"
-cp "$here/gate-scope.sh" "$here/lot-check.py" "$here/lot_manifest.py" "$work/project/.github/"
+cp "$here/gate-scope.sh" "$here/gate-matrix.sh" "$here/lot-check.py" "$here/lot_manifest.py" "$work/project/.github/"
 script=$work/project/.github/gate-scope.sh
 cat > "$work/project/wf-agents.toml" <<'EOF'
 [ci.full]
 workflows = ["gate.yml", "io-hosts.yml"]
 EOF
+# Reusing a manual gate run needs the jobs of a full gate, which gate-matrix.sh
+# reads from the Makefile's `check-parts` as the checked-out project declares
+# it. The project here declares four jobs, so that each case names them.
+tab=$(printf '\t')
+cat > "$work/project/Makefile" <<EOF
+check-parts:
+${tab}@printf '%s\n' '[{"group":"static","shard":"all","name":"static"},{"group":"unit","shard":"1/2","name":"unit 1 of 2"},{"group":"unit","shard":"2/2","name":"unit 2 of 2"},{"group":"runtime","shard":"all","name":"runtime"}]'
+EOF
+static_job='static (ubuntu-24.04)'
+unit1_job='unit 1 of 2 (ubuntu-24.04)'
+unit2_job='unit 2 of 2 (ubuntu-24.04)'
+runtime_job='runtime (ubuntu-24.04)'
+# listing STEP JOB...: one page of the jobs API for a run, each named job
+# successful, and the static job holding a successful step named STEP.
+listing() {
+    step=$1
+    shift
+    jq -cn --arg step "$step" '
+        {jobs: [$ARGS.positional[] | {name: ., conclusion: "success",
+            steps: ([{name: "Set up job", conclusion: "success"}]
+                + (if startswith("static ") then [{name: $step, conclusion: "success"}] else [] end))}]}' --args "$@"
+}
+# full_listing STEP: the run of a full gate.
+full_listing() {
+    listing "$1" "$static_job" "$unit1_job" "$unit2_job" "$runtime_job"
+}
 
 # The run under test was created at 10:00:05; pull requests are made around it.
 run_created=2026-10-12T10:00:05Z
@@ -260,8 +286,7 @@ review_commit unpaired
 fixture_head=$head_a
 head_a=$(review_git rev-parse HEAD)
 ready=$(pr_event ready_for_review false)
-manual_jobs=$(jq -cn --arg step "Review $head_a against $original_base" '
-    {jobs:[{name:"static (ubuntu-24.04)",conclusion:"success",steps:[{name:$step,conclusion:"success"}]}]}')
+manual_jobs=$(full_listing "Review $head_a against $original_base")
 decides 'marked ready, manually checked at this base' pull_request refs/pull/5/merge "$ready" '[]'
 expect 'marked ready, manually checked at this base' false 'successful manual run 4242'
 review_git update-ref refs/remotes/origin/main "$intermediate"
@@ -293,11 +318,12 @@ grep -q 'unexpected manual run of gate.yml' "$work/err" || fail 'unreadable manu
 manual_run=4242
 refuses 'failed manual run query' pull_request refs/pull/5/merge "$ready" '[]' refuse
 
-# Reusing a manual gate run at the ready event needs one thing: a successful
+# Reusing a manual gate run at the ready event needs two things: a successful
 # static job of that run whose successful review step names this head and this
-# base exactly. Every near miss must run the gate again, and a listing of
-# several pages is read whole. The jobs below are what the jobs API lists for a
-# run; only the first case may skip.
+# base exactly, and a successful job for every job of a full gate. Every near
+# miss must run the gate again, and a listing of several pages is read whole.
+# The jobs below are what the jobs API lists for a run; only the cases that
+# say so may skip.
 reuse_head=$head_a
 reuse_base=0123456789abcdef0123456789abcdef01234567
 reuse_job() { # reuse_job JOB JOB-CONCLUSION STEP STEP-CONCLUSION
@@ -312,7 +338,7 @@ reuse_runs() { # reuse_runs NAME JOBS-JSON
     decides "reuse: $1" pull_request refs/pull/5/merge "$ready" '[]'
     expect "reuse: $1" true 'no successful static job for review base'
 }
-manual_jobs=$(reuse_job 'static (ubuntu-24.04)' success "Review $reuse_head against $reuse_base" success)
+manual_jobs=$(full_listing "Review $reuse_head against $reuse_base")
 decides 'reuse: the run checked this head against this base' pull_request refs/pull/5/merge "$ready" '[]'
 expect 'reuse: the run checked this head against this base' false 'successful manual run 4242'
 reuse_runs 'the static job failed' "$(reuse_job 'static (ubuntu-24.04)' failure "Review $reuse_head against $reuse_base" success)"
@@ -328,11 +354,41 @@ reuse_runs 'no base in the step' "$(reuse_job 'static (ubuntu-24.04)' success "R
 reuse_runs 'a job with no steps' '{"jobs":[{"name":"static (ubuntu-24.04)","conclusion":"success"}]}'
 reuse_runs 'no jobs at all' '{"jobs":[]}'
 # The match may be on a later page; --paginate prints one object a page.
-page_one=$(reuse_job 'unit 1 of 4 (ubuntu-24.04)' success 'Set up job' success)
-page_two=$(reuse_job 'static (ubuntu-24.04)' success "Review $reuse_head against $reuse_base" success)
+page_one=$(listing "Review $reuse_head against $reuse_base" "$unit1_job" "$unit2_job")
+page_two=$(listing "Review $reuse_head against $reuse_base" "$static_job" "$runtime_job")
 manual_jobs=$(printf '%s\n%s' "$page_one" "$page_two")
 decides 'reuse: the matching job is on the second page' pull_request refs/pull/5/merge "$ready" '[]'
 expect 'reuse: the matching job is on the second page' false 'successful manual run 4242'
+# A run that selected only some groups, as a `call` or a batch input makes it
+# when someone dispatches the gate on the branch by hand, has the matching
+# static job too. It checked less than a full gate, so the gate runs again and
+# names the jobs the run lacks.
+step="Review $reuse_head against $reuse_base"
+reuse_partial() { # reuse_partial NAME JOBS-JSON MISSING-FRAGMENT
+    manual_jobs=$2
+    decides "reuse: $1" pull_request refs/pull/5/merge "$ready" '[]'
+    expect "reuse: $1" true "did not run every group: no successful job for .*$3"
+}
+reuse_partial 'static alone, as a proof-only change selects it' "$(listing "$step" "$static_job")" "$unit1_job, $unit2_job, $runtime_job"
+reuse_partial 'one group of the inventory is missing' "$(listing "$step" "$static_job" "$unit1_job" "$unit2_job")" "$runtime_job"
+reuse_partial 'a part of a group is missing' "$(listing "$step" "$static_job" "$unit1_job" "$runtime_job")" "$unit2_job"
+reuse_partial 'a job failed' "$(full_listing "$step" | jq -c '(.jobs[] | select(.name == "unit 2 of 2 (ubuntu-24.04)") | .conclusion) = "failure"')" "$unit2_job"
+reuse_partial 'a job was skipped' "$(full_listing "$step" | jq -c '(.jobs[] | select(.name == "runtime (ubuntu-24.04)") | .conclusion) = "skipped"')" "$runtime_job"
+reuse_partial 'a job was cancelled' "$(full_listing "$step" | jq -c '(.jobs[] | select(.name == "unit 1 of 2 (ubuntu-24.04)") | .conclusion) = "cancelled"')" "$unit1_job"
+reuse_partial 'the other jobs are macOS jobs' "$(listing "$step" "$static_job" 'unit 1 of 2 (macos-15)' 'unit 2 of 2 (macos-15)' 'runtime (macos-15)')" "$unit1_job, $unit2_job, $runtime_job"
+reuse_partial 'the missing jobs are on the second page' "$(printf '%s\n%s' "$(listing "$step" "$static_job")" "$(listing "$step" "$runtime_job")")" "$unit1_job, $unit2_job"
+# A run of more than the inventory counts: a macOS run has every group on
+# macOS besides its Linux jobs.
+manual_jobs=$(printf '%s\n%s' "$(full_listing "$step")" "$(listing "$step" 'static (macos-15)' 'unit (macos-15)')")
+decides 'reuse: the run also holds macOS jobs' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'reuse: the run also holds macOS jobs' false 'successful manual run 4242'
+# The jobs of a full gate come from the checked-out project; without them the
+# decision fails, not reuses.
+manual_jobs=$(full_listing "$step")
+mv "$work/project/Makefile" "$work/project/Makefile.away"
+refuses 'reuse: no inventory to compare' pull_request refs/pull/5/merge "$ready" '[]'
+grep -q 'gate-matrix.sh gave no jobs for a full gate' "$work/err" || fail 'reuse: no inventory to compare: wrong refusal'
+mv "$work/project/Makefile.away" "$work/project/Makefile"
 # Without a review base nothing can match, so the gate runs and says why.
 review_base=
 manual_jobs=$(reuse_job 'static (ubuntu-24.04)' success "Review $reuse_head against " success)
