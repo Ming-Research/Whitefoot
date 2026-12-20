@@ -267,5 +267,82 @@ theorem localQuiet_of_cover {sb sc : NameScope} {ρ : List CArg}
     rw [List.filterMap_eq_nil_iff.mp quiet c hc] at fires
     cases fires
 
+
+/-- The group part of `constQuestions`: each group introduction's interface
+asked at the values of its const binders. -/
+def groupQuestions (sc : NameScope) (ρ : List CArg) : List Rejection :=
+  sc.d.header.generics.flatMap fun g =>
+    if g.kind != "interface" then [] else
+    match groupScope sc g with
+    | none => []
+    | some (_, isc) =>
+      let args := (constBinders [g]).map fun b => CArg.subst ρ (.param (constParamIndex sc.d b))
+      localConstQuestions isc args
+
+theorem constQuestions_eq (sc : NameScope) (ρ : List CArg) :
+    constQuestions sc ρ = localConstQuestions sc ρ ++ groupQuestions sc ρ := rfl
+
+/-! ## The interface declaration and its definition -/
+
+/-- A defined function's interface declaration `dI`, which `module.wfm`
+writes without a body, and the definition `d` that MOD-15 compares with it,
+in an accepted unit. -/
+structure InterfacePair (pr : Params) (l3 : L3Params) (sel : Modules.Select) (p : Program)
+    (u : Modules.BoundUnit) (m : ModId) (f : FileId) (d dI : DeclView) : Prop where
+  pass : ModulesPass pr l3 sel p u
+  unit : m ∈ p.unitModules
+  defined : (f, d) ∈ moduleDecls p m
+  declared : (m.interfaceFile, dI) ∈ moduleDecls p m
+  func : d.kind = .func
+  body : d.body = true
+  declaredFunc : dI.kind = .func
+  named : dI.name = d.name
+  graph : p.isBundleModule m = false
+  bodyless : dI.body = false
+  headers : Modules.normalize (Modules.identity pr p m m.interfaceFile) dI.header =
+    Modules.normalize (Modules.identity pr p m f) d.header
+
+/-- (f) Each slot of the interface declaration that asks a question at a
+literal vector of the definition's length has a slot of the definition that
+asks one. -/
+theorem interfaceSlotsCovered {sel : Modules.Select} {u : Modules.BoundUnit} {m : ModId} {f : FileId}
+    {d dI : DeclView} (pair : InterfacePair pr l3 sel p u m f d dI) {ρ : List CArg}
+    (len : ρ.length = (constBinders d.header.generics).length) (lits : ∀ c ∈ ρ, ∃ n, c = .lit n) :
+    let sb := NameScope.of pr l3 p m m.interfaceFile dI
+    let sc := NameScope.of pr l3 p m f d
+    ∀ b ∈ sb.d.constSlots sb, (slotQuestion ρ b).isSome = true →
+      ∃ c ∈ sc.d.constSlots sc, (slotQuestion ρ c).isSome = true := by
+  sorry
+
+/-- (g) The interface declaration's group introductions ask no question at a
+literal vector at which the definition's ask none. -/
+theorem interfaceGroupsQuiet {sel : Modules.Select} {u : Modules.BoundUnit} {m : ModId} {f : FileId}
+    {d dI : DeclView} (pair : InterfacePair pr l3 sel p u m f d dI) {ρ : List CArg}
+    (len : ρ.length = (constBinders d.header.generics).length) (lits : ∀ c ∈ ρ, ∃ n, c = .lit n)
+    (quiet : groupQuestions (NameScope.of pr l3 p m f d) ρ = []) :
+    groupQuestions (NameScope.of pr l3 p m m.interfaceFile dI) ρ = [] := by
+  sorry
+
 end L3
+
+/-- #1554. Under MOD-15 a defined function's interface declaration asks no
+failed const question at a literal vector at which its definition asks
+none. -/
+theorem boundaryConstsQuiet : BoundaryConstsQuiet := by
+  intro pr l3 sel p u pass clean r sc sb scope defined hb ρ len lits quiet
+  obtain ⟨m, hm, f, d, fi, dI, rfl, rfl, memD, memB, kind, body, kindB, named, pair⟩ :=
+    L3.boundaryPair pass clean scope defined hb
+  rcases pair with same | ⟨rfl, graph, bodyless, headers⟩
+  · simp only [Prod.mk.injEq] at same
+    obtain ⟨rfl, rfl⟩ := same
+    exact quiet
+  · have both : L3.InterfacePair pr l3 sel p u m f d dI :=
+      ⟨pass, hm, memD, memB, kind, body, kindB, named, graph, bodyless, headers⟩
+    rw [L3.constQuestions_eq] at quiet ⊢
+    obtain ⟨localQ, groupQ⟩ := List.append_eq_nil_iff.mp quiet
+    have localB := L3.localQuiet_of_cover (L3.interfaceSlotsCovered both len lits) localQ
+    have groupB := L3.interfaceGroupsQuiet both len lits groupQ
+    rw [localB, groupB]
+    all_goals rfl
+
 end Kernel
