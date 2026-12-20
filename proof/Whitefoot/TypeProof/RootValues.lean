@@ -774,7 +774,8 @@ private theorem declSourceAt {p : Modules.Program} {n m : Modules.ModId} {name :
   simp only [declSource] at h
   obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp h
   cases eq
-  obtain ⟨d', _, ok⟩ := List.any_eq_true.mp (List.find?_some hg)
+  have hit := List.find?_some hg
+  obtain ⟨d', _, ok⟩ := List.any_eq_true.mp hit
   simp only [Bool.and_eq_true, decide_eq_true_eq] at ok
   obtain ⟨same, rfl⟩ := ok
   exact ⟨rfl, eq_of_beq same⟩

@@ -34,21 +34,27 @@ private theorem sorted_mem {lt : String → String → Bool} {x : String} {xs : 
     rw [List.foldr_cons] at mem
     exact List.mem_cons.mpr ((insert_mem mem).imp_right ih)
 
-/-- The interface, if present, is first. No implementation file can
-also have the interface file name. -/
+/-- A record with the interface's name is the interface record, which
+is then listed first. -/
 private theorem firstInterface (graph : p.isBundleModule m = false)
     (hf : f ∈ p.recordsOf m) (interface : Modules.isInterface f = true) :
     f = m.interfaceFile ∧ ∃ rest, p.recordsOf m = m.interfaceFile :: rest := by
   simp only [Modules.Program.recordsOf, graph, Bool.false_eq_true, ↓reduceIte] at hf ⊢
   rcases List.mem_append.mp hf with head | impl
   · split at head <;> try contradiction
-    rename_i present
-    exact ⟨List.mem_singleton.mp head, _, by simp [present]⟩
+    refine ⟨List.mem_singleton.mp head, ?_⟩
+    split
+    · exact ⟨_, List.singleton_append⟩
+    · contradiction
   · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp impl
-    have suffix := (List.mem_filter.mp (sorted_mem hx)).2
     have name : x = "module.wfm" := eq_of_beq interface
     subst x
-    cases suffix
+    have listed := (List.mem_filter.mp (sorted_mem hx)).1
+    refine ⟨rfl, ?_⟩
+    split
+    · exact ⟨_, List.singleton_append⟩
+    · rename_i absent
+      exact absurd (List.elem_eq_true_of_mem listed) absent
 
 private theorem lexicalClass {u : NameUse} {r : DeclRef} {cls : DeclClass}
     (lex : u.domain = .lexical) (admits : u.admits = [.function, .fnParam])
@@ -190,7 +196,8 @@ theorem lookupBoundary {u : NameUse} {r : DeclRef} {cls : DeclClass}
     contradiction
   | some pair =>
     obtain ⟨a, other⟩ := pair
-    obtain ⟨name, fn⟩ := Bool.and_eq_true_iff.mp (List.find?_some found)
+    have hit := List.find?_some found
+    obtain ⟨name, fn⟩ := Bool.and_eq_true_iff.mp hit
     have eq := unique (a, other) (List.mem_of_find?_eq_some found) (f, d) mem
       (eq_of_beq name) (congrArg Modules.DeclKind.domain ((GeneratedProof.func_of_beq fn).trans kind.symm))
     cases eq
