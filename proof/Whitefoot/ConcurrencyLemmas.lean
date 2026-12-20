@@ -1758,15 +1758,18 @@ def MemberJoinStart : Prop :=
     JoinStarted m y st b ids after
 
 /-- What one path holds apart from the parts below it: an owned value that
-is no aggregate, or a reference, in full; an aggregate by its heap bit, its
-tag and its number of parts. -/
+is neither an aggregate nor a map, or a reference, in full; an aggregate by
+its heap bit, its tag and its number of parts; a map by being one, since
+every key names an entry [PRE-1]. -/
 inductive HeldShape where
   | whole (h : Held)
   | agg (heap : Bool) (tag : Nat) (width : Nat)
+  | map
 
 /-- The shape of a held value (`HeldShape`). -/
 def Held.shape : Held → HeldShape
   | .owned (.agg heap tag ps) => .agg heap tag ps.length
+  | .owned (.keyed _) => .map
   | h => .whole h
 
 /-- What a store shows at one path: whether the place exists, and the

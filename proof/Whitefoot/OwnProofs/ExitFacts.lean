@@ -36,15 +36,16 @@ def records {Ty : Type} (store : Store) (trace : History) (act : ActId) (a : ASt
       recorded trace 0 r ts held.support ∧ rootsOf ts held.support allowed
 
 /-- An activation can reach its own bindings and those of older activations
-on the same strand, as well as named constants. -/
+on the same strand, named constants and shared state [SHARE-2]. This bound
+on roots does not establish the lifetime of a shared object. -/
 def accessible (act : ActId) : Root → Prop
   | .binding a _ => a.1 = act.1 ∧ a.2 ≤ act.2
-  | .constant _ => True
+  | .constant _ | .state _ => True
   | _ => False
 
 /-- A reference parameter's entry target and its next argument at a self
-transfer can reach only an older activation or a constant [FN-10]. This
-includes each key set the reference depends on [PRE-1]. -/
+transfer can reach only older bindings, constants or shared state [FN-10].
+This includes each key set the reference depends on [PRE-1]. -/
 def parameterRoots {Ty : Type} (store : Store) (act : ActId) (b : Body Ty) : Prop :=
   ∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) →
     ∀ name ∈ [entryName x, tempName "arg" i], ∀ held ts,

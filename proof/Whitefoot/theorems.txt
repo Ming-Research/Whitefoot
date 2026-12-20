@@ -519,10 +519,10 @@ EdgeKeepsAgreement L4 proved edgeKeepsAgreement
 EdgeKeepsSelectors L4 proved edgeKeepsSelectors
 
 # #1070 OwnProofs/ExitHistory.lean (statements in OwnProofs/ExitFacts.lean)
-ExitStackOrigins L4 open
-ScopeExitRecords L4 open
-TransferRecords L4 open
-PendingHeadOrigin L4 open
+ExitStackOrigins L4 proved exitStackOrigins
+ScopeExitRecords L4 proved scopeExitRecords
+TransferRecords L4 proved transferRecords
+PendingHeadOrigin L4 proved pendingHeadOrigin
 
 # #1071 OwnProofs/Exits.lean
 ScopeExitStepAgrees L4 open
@@ -751,7 +751,7 @@ MemberJoinOrder L12 open
 # #1159 ConcurrencyProof/JoinStart.lean
 MemberJoinStart L12 proved memberJoinStart
 # #1160 ConcurrencyProof/JoinPaths.lean
-MemberJoinPaths L12 open
+MemberJoinPaths L12 proved memberJoinPaths
 # #1161 ConcurrencyProof/JoinInputs.lean
 MemberJoinInputs L12 open
 # #1162 ConcurrencyProof/JoinObjects.lean

@@ -26,7 +26,7 @@ private theorem fold_eq {α β : Type} {f g : α → β → α} (xs : List β)
     rw [List.foldl_cons, List.foldl_cons, h x (by simp)]
     exact ih (fun y hy => h y (List.mem_cons_of_mem _ hy)) _
 
-private theorem get_old (t : History) (e : Event) {i : Nat} (hi : i < t.size) :
+theorem get_old (t : History) (e : Event) {i : Nat} (hi : i < t.size) :
     (t.push e)[i]? = t[i]? := by
   rw [← Array.getElem?_toList, Array.toList_push, List.getElem?_append_left (by simpa using hi),
     Array.getElem?_toList]
@@ -306,25 +306,7 @@ theorem Tracked.row {reach : StrandReach} {row : Row P} {es : List RowEvent} {ct
   exact hr e (by rw [he]; simp [hm])
 
 theorem Tracked.drop (h : Tracked o u t) (act : ActId) : Tracked o (u.dropActivation act) t := by
-  apply h.restrict
-  intro r x hx
-  let keep := fun (p : Root × Held) =>
-    match p.1 with
-    | .binding a _ => a != act
-    | _ => true
-  change ((u.roots.filter keep).find? (·.1 == r)).map Prod.snd = some x at hx
-  by_cases hk : keep (r, x) = true
-  · have keep_all : ∀ p : Root × Held, (p.1 == r) = true → keep p = true := by
-      rintro ⟨q, w⟩ he
-      have eq : q = r := beq_iff_eq.mp he
-      subst q
-      exact hk
-    rw [own_find?_filter_of_keeps keep (fun p => p.1 == r) keep_all] at hx
-    exact hx
-  obtain ⟨⟨q, w⟩, he, rfl⟩ := Option.map_eq_some_iff.mp hx
-  have eq : q = r := by simpa using List.find?_some he
-  subst q
-  exact (hk (List.mem_filter.mp (List.mem_of_find?_eq_some he)).2).elim
+  exact h.restrict (fun _ _ hx => Store.root?_of_dropActivation hx)
 
 /-! ## From the row to the next node -/
 

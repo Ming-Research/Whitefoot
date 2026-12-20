@@ -855,7 +855,7 @@ private theorem known_covers {s : Store} {l : Loc Ty} {p : Place} (h : concretiz
 
 /-- The root a location's root selects in its formation store: a reference
 parameter's root is its entry target, outside the activation. -/
-private theorem root_ok_formation {now : Store} (hpass : passedRefsOutside entry act = true) (r : SRoot) :
+theorem root_ok_formation {now : Store} (hpass : passedRefsOutside entry act = true) (r : SRoot) :
     ∀ x ∈ ovPlaces (rootSel (formationStore entry now act r) act r), RootOK act r x.root := by
   cases r with
   | refParam n =>
@@ -2215,12 +2215,12 @@ private theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program
 
 /-- An atomic statement's begin, a node's last event, leaves its binding a
 reference to the object's state [SHARE-2]. -/
-private theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {x : String} {h : RPlace Ty}
     {g : List (RPlace Ty)} (hl : evs.getLast? = some (.atomicBegin x h g)) :
-    ∃ q, store.root? (.binding act x) = some (.ref q) := by
+    ∃ o, store.root? (.binding act x) = some (.ref ⟨.state o, []⟩) := by
   unfold controlMatches at hc
   generalize nodeReleases c st0 evs = pair at hc
   obtain ⟨rels, ends⟩ := pair
