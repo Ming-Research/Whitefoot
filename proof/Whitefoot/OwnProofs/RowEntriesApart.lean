@@ -246,7 +246,7 @@ theorem rowEntriesApart_of (tails : RowTailSelections) (boundaries : RowBoundary
       (d.m.store.root? (.binding d.f.act (entryName z))).bind Held.sel? := by
     rw [← rootSel_refParam, ← rootSel_refParam]
     exact ends z
-  have choice := (stepLeaves_parts d.stepChecks.2).2.2.2.2.2.2.2.2
+  have choice := (stepLeaves_parts d.stepChecks.2).noPreparedRefs
   apply rowsApartHeld_of_pairs (fun e he => by
     obtain ⟨i, _, hi, _⟩ := entry_param d he
     exact ⟨i, hi⟩)
