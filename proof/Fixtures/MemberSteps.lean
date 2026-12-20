@@ -1,10 +1,6 @@
 import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.MemberJoin
-import Whitefoot.ConcurrencyProof.MemberObjectPlaces
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.MemberPlaceSources
 import Whitefoot.ConcurrencyProof.MemberPlaces
 import Whitefoot.ConcurrencyProof.MemberPrefixes
 import Whitefoot.ConcurrencyProof.MemberRestrict
@@ -80,16 +76,14 @@ example (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
 
 -- Both premises of the launch implication are proved, so it holds outright.
 example : MemberJoinLaunch :=
-  memberJoinLaunch_of memberFactsRestrict
-    (memberPlacesStable_of memberPlaceFrame memberLineage memberPlaceSources memberOrdinaryPlaces
-      memberObjectPlaces)
+  memberJoinLaunch_of memberFactsRestrict memberPlacesStable
 
-example (places : MemberPlacesStable) (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
+example (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
     (restrict : MemberFactsRestrict) (births : MemberBirths)
     (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
       MemberPlacesStable → MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions) :
     TakenMemberStepsDefined :=
-  takenMemberStepsDefined_of_induction places ordinary join restrict births memberOtherSteps induct
+  takenMemberStepsDefined_of_induction memberPlacesStable ordinary join restrict births memberOtherSteps induct
 
 /-- Former cover, kept only to reproduce the failed implications. A private
 view could witness a non-owned access and an unresolved view bypassed
