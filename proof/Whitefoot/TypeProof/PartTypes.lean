@@ -898,7 +898,7 @@ theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
   rw [← types]
   exact List.mem_cons_self
 
-private theorem bind_result {α β : Type} {a : ItemElab α} {b : α → ItemElab β} {y : β}
+theorem bind_result {α β : Type} {a : ItemElab α} {b : α → ItemElab β} {y : β}
     (ok : ((a >>= b).run []).map Prod.fst = .ok y) :
     ∃ v memo, ((b v).run memo).map Prod.fst = .ok y := by
   change ((a.run [] >>= fun x => (b x.1).run x.2).map Prod.fst) = .ok y at ok
@@ -915,7 +915,7 @@ private theorem primitive {kw : String} (eq : primTy kw = some (.named id ts cs)
 
 /-- A nominal field starts with a name of a target, and is not one of
 the two run spellings whose wrapper referentItems removes. -/
-private theorem named_head {sc : NameScope} {s : Site} {w : TyW}
+theorem named_head {sc : NameScope} {s : Site} {w : TyW}
     (read : elabTy sc none s w = .ok (.named id ts cs)) :
     ∃ q k rest dst cls, w = .name q k :: rest ∧
       lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w] := by
