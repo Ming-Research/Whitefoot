@@ -150,7 +150,7 @@ theorem IdsBelow.pop (ha : IdsBelow n a) (c : Ctx Ty) (p : RPlace Ty) (x : Strin
   · exact ha
   · split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · have noted : IdsBelow n (a.recordWrite (resolve a p)) := ha
+    · have noted : IdsBelow n (a.recordWrite (Kernel.resolve a p)) := ha
       exact ((noted.invalidate _ _ _).write _ _).bind _
 
 theorem IdsBelow.form (ha : IdsBelow n a) (c : Ctx Ty) (x : String) (p : RPlace Ty) :
