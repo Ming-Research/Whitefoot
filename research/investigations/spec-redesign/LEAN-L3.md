@@ -2929,6 +2929,125 @@ locals of several scopes and the steps to a selected field.
 | 7. Transfer of a layout cycle to an open instance | 900–1,700 |
 | Total | 5,400–10,400 |
 
+### Evaluated values (#1320)
+
+The question was whether item 5, `RootValuesConcrete` in
+`TypeProof/Roots.lean`, holds as #1272 stated it. It takes
+`ExternalResults` but not `RowsInDomain`. A Lean counterexample in the
+current model, or a proof route from `ExternalResults` alone, would
+answer it. The answer is a counterexample whose cause lies in the model
+rather than in the missing premise.
+
+**A result supplied for operands the call does not have.**
+[`proof` run 50568954659](https://github.com/Ming-Research/Whitefoot/actions/runs/50568954659)
+passed the guards in `proof/Fixtures/RootValuesProbe.lean` at
+`0ded2e02f`. `bodyTy` in `Typing.lean` types statement `j` with the
+locals bound before `j`. `ExternalResults` checks the supplied results
+with the final context. In the operation branch of `callTy` the list of
+operand types keeps only the owned atoms that typed, so an atom naming a
+local that is visible but not yet bound drops out. The supplier is then
+asked about a shorter list than the call writes.
+
+| Program in main | Operand list at the walk | Result supplied there | Final context |
+| --- | --- | --- | --- |
+| `let v = value { give imin(v, 1_u8); };` | `[u8]` | `.param 0`, or `Slots<u8, 1 / 0>` | `v` has that type |
+| the statement `let z = imin(x, 1_u8);` recorded in block 0 before `for x in 0_u64..3_u64` opens it | `[u8]` | the same | `z` has that type |
+
+Both supplied tables agree with `opRowType` at every list the final
+context gives, so `externalResults` is true. The module stage reports
+nothing, L13's check accepts, and the type is in `valueTypes` and in the
+entry's `typesOf`. `opRowType` gives no row for `imin` at `[u8]`. With
+`l3Fixture` the first program binds `v` to `u8`, the fixture's first
+operand. OP-7 selects a row by all the operands a call writes
+(`spec/next/kernel-spec.md`, line 1546).
+
+A borrowed operand drops out the same way. In
+`let a = 1_u8; let z = imin(&a, 1_u8);` the walk binds `z` from the list
+`[u8]`.
+[`proof` run 50571680411](https://github.com/Ming-Research/Whitefoot/actions/runs/50571680411)
+passed these guards at `eae5771a6`. Here `externalAt` drops the
+reference too and asks the table at the same `[u8]`, so a wrong row
+fails `ExternalResults`. The call still takes a result for a list that
+OP-7 never selects.
+
+Two model facts make a local visible before the walk binds it.
+`Region.coversStmt` in `Names.lean` covers every later statement of a
+block for `.afterStmt`, the inner block of a value initializer included.
+TYPE-6's table (`spec/next/kernel-spec.md`, after line 994) makes a local
+binding visible after the complete statement that declares it. That is a
+defect of the model's fidelity. `.inBlock` also covers a block without
+regard to the statement's place in the record, and `SourceFormat` does
+not order statements. That case arises only from a hand-built record.
+
+**Corrections compared.**
+
+* Give an operation call a result only when every operand types, and
+  have `externalAt` check the supplied result under the same condition.
+  This follows OP-7. Then a result taken at statement `j` reads only
+  locals the walk has bound, whose entries are a prefix of the final
+  locals. So it equals the result the final context gives, and
+  `ExternalResults` checks it. Neither visibility nor statement order
+  enters the proof.
+* Correct the value initializer's region and add statement order to
+  `SourceFormat`. This also closes both cases, but the proof would then
+  relate every resolved local to the statement that binds it, and
+  `ModulesPass` would grow a premise.
+* Add `RowsInDomain` to `SuccessfulRootsHold`. `heapWalkDecides_of` in
+  `TypeProof/PartsWalk.lean` reads applied and scoped roots from
+  `SuccessfulRootsHold` without `RowsInDomain`, and the success clause
+  of `ActualEntryChecks` (`TypeProof/Interface.lean`, lines 50–57) does
+  not take it. The premise would reach that clause. It also does not
+  remove the first case, since that case arises from walk order and not
+  from the table.
+
+The first is chosen. The region correction is kept as a separate
+fidelity fix.
+
+**What the domain conjuncts need.** In `ScopeTypes.lean` the value
+induction uses `RowsInDomain` only for an operation's result (lines 773
+and 884) and for a prelude signature's results (line 821). A prelude
+signature's parameter types reach no `ValueType`. `callTy` returns the
+results and `checkArgs` returns nothing. `preludeResults` reads no locals.
+Under the first correction, `ExternalResults` and the prefix property of
+the walk give the operation case. That leaves a lemma that `opRowType`
+keeps its inputs' domain and a lemma that a result template keeps the
+domain under substitution.
+
+**Runs.** `typePart` in `TypeProof/Expansion.lean` gives no run, so
+instance arguments hold none. `writtenType8Faults` in `Chapter6.lean`
+judges call, construction, binding and entry arguments, raw function
+items and signatures. It is part of `argumentReports`, which
+`DeclarationReports.arguments` requires to be empty. `headerFaults`
+judges headers and fields. `TypingState.noRun` turns an empty
+`noPlaceForms` into the absence of a run. `atomTy` refuses an owned run at
+a read or a move, and a result template refuses a run. The fixed prelude
+and host fields and a const item's type, which CONST-2 admits, remain
+to be shown run-free. These are readings, not probes.
+
+**Literal const arguments.** `subst_comp` in `TypeProof/Subst.lean` is
+the composition law, folding included. The fifth clause of
+`EncodingFaithful` relates an `Expands` derivation to `expandArgs`, so a
+call's substitution in the caller and the requested instance's arguments
+agree. `ViewOf` gives a `Needed` witness for each program nominal of a
+root. `Requested.nested` with `FieldProjection` covers a receiver that is
+itself a field. `RootChecks` and `WrittenEvaluation` then give the
+literal at each written slot.
+
+**Revised size.** These are estimates in lines of Lean. The corrections
+with their guards and the proofs they touch (`ScopeTypes.call`,
+`TypingState.growsCall`, `EntryCongruence`) come to 150–300. The proof
+comes to 1,800–3,400. It comprises the prefix and monotonicity lemmas, the
+value induction rewritten to take the supplied results at their uses, the
+operation-row and template lemmas, run-freeness and literal tracing.
+
+**Division of item 5.** The architect chose two items in order (answer 1
+to `split` on #1320). #1320 owns the two corrections, the region fix and
+the guards of `RootValuesProbe.lean`. A later item proves
+`RootValuesConcrete` on the corrected model. That proof keeps one value
+induction in `ScopeTypes.lean` and gives it the supplied results at
+their uses. `ScopeTypeSources` derives them from `RowsInDomain`, and the
+new proof from `ExternalResults` with the walk's prefix property.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed
