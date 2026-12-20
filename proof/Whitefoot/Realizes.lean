@@ -473,15 +473,13 @@ def Ev.projectionsFormed (b : Body Ty) (e : Ev Ty) : Bool :=
       (!projectsBase && p.steps.isEmpty) || !b.isRef x || p.steps.head? == some .deref
     | _ => true
 
-/-- Each temporary written for a later release has the type from which
-`evTempReleases` derives its walk [OWN-13, WIN-4, STOR-3]. -/
+/-- An assignment that displaces an old value gives its temporary the type
+from which `evTempReleases` derives its walk [WIN-4, STOR-3]. -/
 def Ev.temporariesTyped (c : Ctx Ty) (st : AState Ty) : Ev Ty → Bool
   | .assign p s =>
     match targetJudgment c (useLeaves c st s.leaves).1 p with
     | .displaces => (c.body.placeTy c.tc p).isSome
     | _ => true
-  | .select l v _ cov => !l.consumes || cov.all fun i => (coveredTypes c l (some v))[i]?.isSome
-  | .destructure l _ cov => !l.consumes || cov.all fun i => (coveredTypes c l none)[i]?.isSome
   | _ => true
 
 /-- Displacement depends on which bindings the preceding events left live. -/
@@ -506,7 +504,8 @@ both every binding live on entry [OWN-17] and every binding an event writes
 whole with a value (`Ev.valueWrites`). This includes a name first bound
 in a return node, where there is no successor to check it on entry. A
 field move's owner is not written again in its node, so its releases read
-the old value (`releasesBeforeReuse`) [WIN-3]. A
+the old value (`releasesBeforeReuse`) [WIN-3]. An assignment that displaces
+an old value has a type for its release (`temporariesTyped`) [WIN-4]. A
 transfer is its node's only event: the releases of the scopes a tail call
 leaves are made before the parameters are handed over, and nothing comes
 between them and the handover [FN-10], so a scope exit ends the node before
@@ -828,8 +827,8 @@ names in the same selection [GRAM-8, TYPE-6], the place of a formation or a
 selection rooted as a slot path's (`slotRootTyped`), so a direct entry target
 is one of a parameter the row reaches [REF-1, EFF-1]; a selection of an owned
 operand naming a variant its type has, and a destructuring a struct, each
-binder of its field's type and each covered index a field
-(`armFieldsTyped`) [OWN-13, TYPE-8]; a creation's
+binder of its field's type and each covered index a field whose type gives
+its release (`armFieldsTyped`) [OWN-13, TYPE-8]; a creation's
 binding of a handle type whose state type is the type of the value the object
 is created with, and a further handle's binding of the type of the handle it
 shares [EXEC-2]; and an atomic statement's binding declared with the state
@@ -1723,15 +1722,14 @@ def boundSoFar (act : ActId) (prior : List RowEvent) : List (String × Option Se
     | .refBind (.binding a x) ts base => if a == act then (x, recordSel ts base) :: acc else acc
     | _ => acc) []
 
-/-- The declared type of a root of a stack, in store `store`: of an own-mode
-binding of a frame of the stack, whose point `nodeOf` maps to a node of a body
-of the program; and of the state of an object an atomic statement of a
-frame's activation holds, the type the statement's binding is declared with,
-where the binding holds the reference to the whole state the statement wrote
-as it began [SHARE-2]. A constant takes its type from its declaration.
-A closed statement can still have a stored binding. At each begin,
-`beginAtType` checks every matching declaration against the creation,
-including declarations in callers and closed scopes. -/
+/-- A binding takes its type from its frame's own-mode declaration, whose
+point `nodeOf` maps to a node of a body of the program, a constant from its
+declaration. For an object, search the stack for a statement binding that
+still stores a reference to its whole state and take that binding's declared
+type [SHARE-2]. A record can outlast its scope, so a match does not establish
+that the strand still holds the object. At each begin, `beginAtType` checks
+every matching declaration against the creation, including declarations in
+callers and closed scopes. -/
 def stackRootTy {P : Type} (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) (frames : List (Frame P))
     (store : Store) : Root → Option Ty
   | .binding a x =>
@@ -2647,6 +2645,20 @@ of this activation. Inspect the same whole-state references as
 def Body.stateApart (b : Body Ty) (act : ActId) (s : Store) (o : ObjId) : Bool :=
   b.atomicBinders.all fun x => s.root? (.binding act x) != some (.ref ⟨.state o, []⟩)
 
+/-- Whether this node begins an atomic statement. -/
+def Node.beginsAtomic (node : Node Ty) : Bool :=
+  node.evs.any fun
+    | .atomicBegin .. => true
+    | _ => false
+
+/-- A helper using state supplied by a caller neither begins a statement
+nor accesses a location rooted at a statement of its own. -/
+def Node.noLocalState (node : Node Ty) (c : Ctx Ty) (a : AState Ty) : Bool :=
+  !node.beginsAtomic && (nodeAccesses c a node.evs).all fun sa =>
+    sa.locs.all fun l => match l.root with
+      | .state _ => false
+      | _ => true
+
 /-- Whether activation `act` of body `b` holds no reference into state
 among those whose selections the frame invariant types: the entry of each
 reference parameter the row reaches, each argument temporary of a
@@ -2678,15 +2690,9 @@ using the input selection both times. A helper may still read or write
 through the parameter [SHARE-2, WAIT-1]. -/
 def atomicSources (c : Ctx Ty) (entry after : Store) (act : ActId) (a : AState Ty)
     (node : Node Ty) (callers : Bool) : Bool :=
-  let begins := node.evs.any fun
-    | .atomicBegin .. => true
-    | _ => false
   let lookup := fun x => entry.root? (.binding act x)
-  let noLocalState := !begins && (nodeAccesses c a node.evs).all fun sa =>
-    sa.locs.all fun l => match l.root with
-      | .state _ => false
-      | _ => true
-  (!begins || (c.body.refsOutsideState act a entry && callers)) &&
+  let noLocalState := node.noLocalState c a
+  (!node.beginsAtomic || (c.body.refsOutsideState act a entry && callers)) &&
     (c.body.row.all fun e => (lookup (entryName e.path.param)).all fun v =>
       v.allStates fun o =>
         noLocalState && c.body.stateApart act entry o && c.body.stateApart act after o)
@@ -2980,6 +2986,68 @@ omit [DecidableEq Ty] in
 theorem LawfulCells.primitive_not_handle {tc : TypeCells Ty} (h : LawfulCells tc) (t : Ty)
     (ht : tc.primitive t = true) : tc.handle t = false := h.2.2.2.2.2 t ht
 
+/-- At one machine, every object a strand's atomic statement holds or has
+begun on lives: the statement counts as one of its object's handles until it
+completes, so the object stays live until then [SHARE-2, EXEC-2]. -/
+def Machine.statementsLive {P : Type} (m : Machine P) : Prop :=
+  ∀ st ∈ m.strands, ∀ (o : ObjId), (o ∈ st.holding ∨ st.mode.begun o = true) →
+    ∃ ob, m.obj? o = some ob ∧ ob.live = true
+
+/-- `Machine.statementsLive` decided at one machine
+(`statementObjectsLiveB_iff`). -/
+def statementObjectsLiveB {P : Type} (m : Machine P) : Bool :=
+  m.strands.all fun st =>
+    st.holding.all (fun o => (m.obj? o).any (·.live)) &&
+      match st.mode with
+      | .atomic o _ _ _ => (m.obj? o).any (·.live)
+      | _ => true
+
+/-- An object the machine has, and that lives. -/
+theorem Machine.obj_any_live {P : Type} (m : Machine P) (o : ObjId) :
+    (m.obj? o).any (·.live) = true ↔ ∃ ob, m.obj? o = some ob ∧ ob.live = true := by
+  cases m.obj? o with
+  | none => simp
+  | some ob => simp
+
+theorem statementObjectsLiveB_iff {P : Type} (m : Machine P) :
+    statementObjectsLiveB m = true ↔ m.statementsLive := by
+  unfold statementObjectsLiveB Machine.statementsLive
+  simp only [List.all_eq_true, Bool.and_eq_true]
+  constructor
+  · intro h st hst o ho
+    have hs := h st hst
+    rcases ho with ho | ho
+    · exact (m.obj_any_live o).mp (hs.1 o ho)
+    · revert hs ho
+      cases st.mode with
+      | atomic t _ _ _ =>
+        intro hs ho
+        have e : t = o := by simpa [Mode.begun] using ho
+        subst e
+        exact (m.obj_any_live t).mp hs.2
+      | run => intro _ ho; simp [Mode.begun] at ho
+      | joining _ _ _ => intro _ ho; simp [Mode.begun] at ho
+      | host _ _ _ _ _ => intro _ ho; simp [Mode.begun] at ho
+  · intro h st hst
+    refine ⟨fun o ho => (m.obj_any_live o).mpr (h st hst o (.inl ho)), ?_⟩
+    have hb : ∀ o, st.mode.begun o = true → (m.obj? o).any (·.live) = true :=
+      fun o ho => (m.obj_any_live o).mpr (h st hst o (.inr ho))
+    revert hb
+    cases st.mode with
+    | atomic t _ _ _ => intro hb; exact hb t (by simp [Mode.begun])
+    | run => intro _; rfl
+    | joining _ _ _ => intro _; rfl
+    | host _ _ _ _ _ => intro _; rfl
+
+/-- Every machine an execution reaches, ended or not, keeps live each object
+a strand's atomic statement holds or has begun on (`Machine.statementsLive`),
+as [SHARE-2] states. Part L12's `HeldObjectsLive` concludes it of an
+execution that counts every handle at every machine it passes through; a
+walk of every interleaving checks it of one code
+(`statementObjectsLive_of_walk`). -/
+def StatementObjectsLive {C P : Type} [Code C P] (c : C) (env : Env) : Prop :=
+  ∀ m : Machine P, Reaches c env (Machine.start c) m → m.statementsLive
+
 /-- Code `c` realizes the accepted program `prog`, whose nodes are formed,
 whose edges are the structural graph's, whose scopes agree where its edges
 meet, whose controls write results only over places that own nothing,
@@ -3004,12 +3072,16 @@ joins every strand its frame started, joins none a binding statement started
 covering comparison in that frame (`apartGround`), in addition to the
 answer itself holding by `ProvesHolds`. Every creation carries its type's walk
 (`CreationsWalkTheirType`). Each begin agrees with its recorded creation,
-each guard sees a complete state (`SharedStates`), and each step carries the frames' captured symbols
-as `CapturesKept` requires, and the type cells it is judged under are lawful
+each guard sees a complete state (`SharedStates`), each step carries the frames' captured symbols
+as `CapturesKept` requires, every machine an execution reaches keeps live
+the objects its strands' atomic statements hold or have begun on
+(`StatementObjectsLive`), and the type cells it is judged under are lawful
 (`LawfulCells`). The valuation is given with the
 code, and parts L8 and L9 discharge `CapturesKept` as they do `ProvesHolds`;
-part L3 discharges `LawfulCells`. Each is a conjunct here, beside the others
-every statement takes, so that every statement about runs has it. -/
+part L12's `HeldObjectsLive` gives `StatementObjectsLive` of an execution
+that counts every handle, and part L3 discharges `LawfulCells`. Each is a
+conjunct here, beside the others every statement takes, so that every
+statement about runs has it. -/
 def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells Ty)
     (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) (nodeOf : P → Option (Nat × Nat))
     (val : Machine P → Frame P → Valuation) : Prop :=
@@ -3026,7 +3098,7 @@ def RealizesProgram {C P : Type} [Code C P] (c : C) (env : Env) (tc : TypeCells 
       ∀ p q, pr fn j (.apart p q) = true → ∃ b, prog[fn]? = some b ∧
         apartGround tc (pr fn j) b.row (val m f) m.store f.act p q = true) ∧
   (CreationsWalkTheirType c env tc prog nodeOf ∧ SharedStates c env tc prog nodeOf) ∧
-  CapturesKept c env tc pr prog nodeOf val ∧ LawfulCells tc
+    (CapturesKept c env tc pr prog nodeOf val ∧ StatementObjectsLive c env) ∧ LawfulCells tc
 
 /-- The state's facts are true where they are proved: every question the
 derivation answers yes at a frame's node holds in the machine's store, under
