@@ -18,10 +18,12 @@ private def scope (w : TyW) (sites : List (Nat × Site) := []) : NameScope :=
   let i := ifaceView "I" [] (cat 1 8)
   let a := bindingView "A" "I" [] [] (cat 9 18)
   let relay := fnView "relay" { generics := [formal "left", formal "right"] } [] (cat 19 39)
-  let holder : DeclView := { kind := .struct, name := "Holder", site := cat 40 54,
-    header := { generics := [formal "apply"] } }
-  let f := fnView "f" { generics := [{ name := "T" }, formal "p"],
-    params := [{ name := "x", ty := w }] } [] (cat 55 130)
+  let holder : DeclView :=
+    { kind := .struct, name := "Holder", site := cat 40 54,
+      header := { generics := [formal "apply"] } }
+  let sig : Sig :=
+    { generics := [{ name := "T" }, formal "p"], params := [{ name := "x", ty := w }] }
+  let f := fnView "f" sig [] (cat 55 130)
   let d := { f with rawArgSites := sites }
   let p := constructed [.decl i, .decl a, .decl relay, .decl holder, .decl d]
   NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
@@ -65,8 +67,9 @@ example {sc : NameScope} {pt : Point} {s : Site} {q : Path} {found : Found}
       simp [candidate] at allowed
     | decl => intro eq; cases eq
     | prelude name dom =>
-      unfold namedTy
-      split <;> simp
+      by_cases run : name = "Run"
+      · subst name; intro eq; cases eq
+      · simp [namedTy, run]
 
 private def nested (first : TyW) : TyW :=
   let swap := fun t => WTok.fnArg (here "swap") 1 :: t

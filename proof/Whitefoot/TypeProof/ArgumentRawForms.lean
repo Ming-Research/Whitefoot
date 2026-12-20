@@ -15,10 +15,11 @@ variable {sc : NameScope} {pt : Point} {s : Site} {w : TyW}
     {j k a : Nat} {q : Modules.Path} {rest tail : TyW} {qualifier items : List TyW}
 
 theorem RunPath.position (path : RunPath sc pt w) :
-    ∃ (pre : TyW) q k ts after b t, w = pre ++ (.name q k :: ts) ++ after ∧
+    ∃ (pre : TyW) (q : Modules.Path) (k : Nat) (ts after : TyW) (b : Bool) (t : Ty),
+      w = pre ++ (.name q k :: ts) ++ after ∧
       ∀ site, elabTy sc pt site (.name q k :: ts) = .ok (.run b t) := by
   induction path with
-  | here ok => exact ⟨[], _, _, _, [], _, _, by simp, ok⟩
+  | @here q k rest b t ok => exact ⟨[], q, k, rest, [], b, t, by simp, ok⟩
   | @child q ws item _ mem _ ih =>
     obtain ⟨before, later, rfl⟩ := List.append_of_mem mem
     obtain ⟨pre, p, k, ts, after, b, t, eq, ok⟩ := ih
@@ -31,7 +32,7 @@ namespace ConstForms
 private theorem split (d : DeclView) :
     ∃ extra, tokens (rawItems d) = before d ++ (interval d ++ extra) := by
   simp only [tokens, rawItems, nonInitializerItems, Modules.DeclView.writtenTypes, before,
-    interval, formals, List.flatMap_append, List.flatMap_map, Function.comp_def, List.append_assoc]
+    interval, formals, List.flatMap_append, List.flatMap_map, List.append_assoc]
   exact ⟨_, rfl⟩
 
 private theorem origin {d : DeclView}
@@ -84,7 +85,7 @@ private theorem in_args (cut : fnArgumentItems k a rest = some (qualifier, items
     rw [← List.take_append_drop a ws]
     exact List.mem_append_right _ mem
   obtain ⟨left, right, rfl⟩ := List.append_of_mem incl
-  refine ⟨left.flatten, right.flatten ++ suffix, ?_⟩
+  refine ⟨left.flatten, right.flatten ++ tail, ?_⟩
   simpa only [List.flatten_append, List.flatten_cons, List.append_assoc] using part.symm
 
 theorem placed (clean : Clean sc)
@@ -133,7 +134,7 @@ theorem Clean.raw_placements (clean : Clean sc) : RawPlacements sc := by
   simp only [writtenType8Faults, List.append_eq_nil_iff] at h
   by_cases first : i < offset sc.d
   · have pass : outside sc ((rawTokens sc.d).take (offset sc.d)) = [] := h.1.1.1.1.1.2
-    refine outside_placed pass ?_ cut
+    refine outside_placed (q := q) pass ?_ cut
     exact List.mem_of_getElem? (i := i) (by simpa [List.getElem?_take, first] using get)
   by_cases middle : i < offset sc.d + (interval sc.d).length
   · exact ConstForms.placed clean get (Nat.le_of_not_lt first) middle cut
@@ -141,7 +142,7 @@ theorem Clean.raw_placements (clean : Clean sc) : RawPlacements sc := by
   have pass : outside sc ((rawTokens sc.d).drop (offset sc.d + (ConstForms.checked sc inv).raw.size)) = [] :=
     h.1.1.1.2
   rw [ConstForms.size] at pass
-  refine outside_placed pass ?_ cut
+  refine outside_placed (q := q) pass ?_ cut
   apply List.mem_of_getElem? (i := i - (offset sc.d + (interval sc.d).length))
   rw [List.getElem?_drop, show offset sc.d + (interval sc.d).length +
     (i - (offset sc.d + (interval sc.d).length)) = i by omega, get]
