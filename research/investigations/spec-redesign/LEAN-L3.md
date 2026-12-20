@@ -340,7 +340,7 @@ supply, so its row names piece 11 as a whole.
 | 11 #1270 | `ScopeTypes.lean` | Part 5, `scopeTypeSources_of` gives `ScopeTypeSources` for [value types, placements and written const arguments](#value-types-in-their-declaration-scopes-1270) under the [external result condition](#successful-roots-1272) and `RowsInDomain` | 2, 6, 9b, 10, `ModuleReportSources`, `ModuleVerdictSources` |
 | 11 #1271 | `Views.lean` | Part 6: `ViewSources`, one encoder and `ViewOf` under the same input condition | 2, 9, 10, `ModuleVerdictSources`, `ScopeTypeSources` and part 1's merged lemmas `TypingFillsView` and `L3.valueType_iff` |
 | 11 #1272 | `Roots.lean` | Part 7, first item. Repair the judgments, state the input conditions and prove the implication to `SuccessfulRootsHold` given the [six statements](#successful-roots-1272) | The six statements of part 7 |
-| 12 #1060 | `Graph.lean` | `WrittenEdges` gives the complete ordered FN-6 graph and its decision including rejection sites | 2, 9, 10 |
+| 12 #1060 | `Graph.lean`, `GraphEdges.lean`, `GraphSites.lean`, `GraphPaths.lean` | [Written graph](#the-written-graph-1060), `writtenEdges` proves `WrittenEdges` including rejection sites | Merged reader and discovery lemmas, no other statement assumed |
 | 13 #1061 | `Instances.lean` | Corrections, `Successors` from `ViewOf` (`successors_of_view`), `typedUnitOk`, and the statements of parts 13a to 13e ([Instance finiteness](#instance-finiteness-1061)) | 11 |
 | 13a to 13e | [Instance finiteness](#instance-finiteness-1061) | `WrittenCyclesStayInModule`, `WrittenUsesFinite`, `GeneratedFinite`, `CallsCovered`, `PartTypesFromFields` | 2, 10, 12, L13 |
 | 13f #1273 | `InstanceFiniteness.lean` | `instancesFinite_of` proves `InstancesFinite` and `partTypesFinite_of` proves `PartTypesFinite` | Both take 10 (`LookupExtendsResolve`), 12 (`WrittenEdges`) and L13 (`Modules.AcceptedGraphAcyclic`). Only the latter takes 2 (`ExpandedArguments`) and 10's `LookupByRoleOnly`. |
@@ -697,6 +697,170 @@ comparison commits. The seven guards in the first run belong to #1050
 type), #1064 (both layout cycles) and #1066 (release). The three further
 guards belong to #1060 (plain and grouped) and #1062 (the entry). Each repair
 must exercise the same required answers before and after the change.
+
+### The written graph (#1060)
+
+FN-6 uses the entire expanded sequence for parameter positions. In
+[the comparison](https://github.com/Ming-Research/Whitefoot/actions/runs/50567331876/job/156031071751)
+the old per-kind counters admitted both permutations, with and without
+the group. The type projection also admitted the free const in
+`Array<u8, n>`. For the growing mutual call the report gave only the
+first two vertices and no repair. The new slot check uses the writer's
+and receiver's headers, with `ArgumentTable.check_eq` relating it to
+`admitted`. No execution closure or bound on instances enters this proof.
+
+The following are the reuse points for the restricted-input proof
+(#1561). Names are in `Kernel.L3.WrittenGraph` unless qualified.
+
+- `build pr l3 p ms` selects scopes by module membership. `mem_templates`
+  retains both a declared signature and a definition. `mem_edgesOf`
+  characterizes `WrittenAt` using `Discovery.mem_uses`, `FullArguments.reads`
+  and `mem_origins`. Forgetting the supplying site gives exactly `Written`
+  by `L3.written_iff_located`.
+  `mem_build` gives both directions of `DependencyIn` for any module list,
+  hence `DependencyOf` for the unit. The singleton version is the one
+  that `moduleStaged` uses.
+- `supply_origin` exposes a concrete seed and a path of forwarded
+  function slots. `mem_supplies` recovers exactly `Supplies` at queried
+  slots. `supplier_module` and `dependency_module` put the writer in the
+  selected modules and the unit. The origin site locates the report even
+  if an arbitrary record puts it in an unrelated file. The site does
+  not establish module membership.
+- `paths_spec` supplies predecessor walks and forward route evidence.
+  `report_complete` and `report_sound` relate `faults` to `Invalid` and
+  `ReportsChange` given exact membership for the module's graph.
+  None of these lemmas requires `Formed`. Membership alone does not give
+  equality of the ordered report lists for two different inputs.
+- `module_filter` uses `ArgumentsPass` and module membership to isolate
+  the exact FN-6 subsequence of `moduleStaged`. `decides` and `passes_iff`
+  use `ArgumentsPass`, supplied by `Formed.arguments` in
+  `Kernel.writtenEdges`. This work does not assume a source projection
+  for the raw-record comparison or prove invariance under input restriction.
+
+The repeated binding chain in `Fixtures/Chapter6Testing.lean` exposed
+two distinct costs. The original `ReportsChange` required `reprStr` on
+the expanded argument. Its [counterexample](https://github.com/Ming-Research/Whitefoot/actions/runs/50568148629/job/156033606228)
+printed `plain` 1, 2, 4 and 8 times for A through D. The executable
+report previously printed just the outer function name. Only this field
+of the shared statement now uses `ArgumentTable.render`. Its table has
+the root last and zero-based child indices. `ArgumentTable.recover_compact`
+reconstructs the exact argument. `reportedLeaves` reads the emitted field
+and checks both its contents and the single leaf. The default `Repr`
+is unchanged.
+
+`Subterm.left` and `Subterm.right` include the operands of a const
+operation. For `f::<n + n>()`, [the first table](https://github.com/Ming-Research/Whitefoot/actions/runs/50581217793/job/156074597737)
+rejected the call at the expected site but printed the parameter twice
+in a single row and gave the operation no child references. The table
+now gives the parameter one row and the operator two references to it.
+Closedness uses the child results, and decoding rebuilds the ordered
+operation without folding it. CONST-1 limits a written const argument
+to one operation, so this example concerns representation and reuse.
+
+[Without reuse](https://github.com/Ming-Research/Whitefoot/actions/runs/50570998858/job/156042672984),
+both closedness and member-signature substitution completed 1, 3, 7 and
+15 function nodes. The open wrapper added two nodes and the signature
+one holder. `ArgumentTable.visit` checks membership before visiting
+children. The table is local to one substitution environment or slot
+list. `Discovery.renamed_eq` preserves the ordered optional substitution,
+including failed children. The work counters measure completed rows
+before any output filtering, without a time threshold.
+
+The row count misses work done when looking up a result. In
+`memberLookupHits`, the two parameters of `J.see` independently read
+the same `&Holder<D>`. The first version of `renamed` built its table
+from shared roots and looked up the original inputs. For each of A
+through D, [the lookup probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50577688306/job/156063653148)
+found one Holder row and two structurally equal inputs, with neither
+input identical to the row key. All four programs passed FN-6. The
+probe observes object identity in the fixture to check the shortcut
+used by `withPtrEqDecEq`. It does not count recursive comparisons.
+Without shared children, comparing two equal `pair` terms descends into
+both copies of the preceding level. `ArgumentTable.prepare` keeps the
+shared roots alongside the table built from them. Both `renamed` and
+`WrittenGraph.changes` query those roots in order, with each position
+retained. The probe checks the two keys from that same preparation.
+
+#### Nested forwarding and the return through a formal
+
+The two forwarding examples in #1281 check more than the self-edge.
+In `h::<fn k::<fn f::<fn w>>>()`, the edge from `f` to itself forwards
+`w` unchanged. The edge from `f` to `k` supplies `fn f::<fn w>`, which
+contains the caller's parameter. When `k` calls its formal, that call
+resolves to `f` and closes the second cycle. FN-6 rejects the argument
+on that cycle. Expanding the single member of `I` gives the same result.
+The old `Generics.edgesOf` kept only calls resolved directly to declarations
+and missed the return through the formal.
+
+[The two original acceptance checks](https://github.com/Ming-Research/Whitefoot/actions/runs/50576049781/job/156058575814)
+failed with the cycle `f → k → f` at the supplying call in `main.wf`
+at bytes [263, 268). [The controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50576761467/job/156060795488)
+change only the call in `k` to `plain()`. Both forwarding cases then
+pass and both cases wrapping the formal in `g` still fail FN-6 on the
+self-edge. The two original acceptance checks remained red in that run.
+
+#### A nested type supplies the changed argument
+
+The `recursiveField` fixture in `proof/Fixtures/Chapter6Testing.lean`
+models the following declaration as a record. The source is a sketch.
+
+```whitefoot
+struct P<T> { item: T; rest: Box<P<Option<T>>>; }
+```
+
+[The fixture run](https://github.com/Ming-Research/Whitefoot/actions/runs/50588431494/job/156096786169)
+and [the reproduction after merging main](https://github.com/Ming-Research/Whitefoot/actions/runs/50589106087/job/156098853594)
+both rejected the self-edge. The second run reported the cycle `P → P`,
+the changed argument `Option<T>` and a repair at bytes [23, 47), the
+whole field. FN-6 selects the type supplying the argument. DIAG-1 gives
+that node's complete extent, [33, 45) for `P<Option<T>>`. The record
+gives this span at root 1, token 1, distinct from both the enclosing
+`Box` at [29, 46) and the argument at [35, 44).
+
+In the statement at `648d36cc4`, `Written` takes the site of the
+containing `Use` for every subterm. The direct branch of `DependencyIn`
+equates the origin to that site and `ReportsChange` requires the origin.
+For this field the only `Use` containing the application of `P` has
+the field's site. A report at the type's span alone therefore fails
+the completeness clause of `GraphDecides` as that statement stands.
+
+**Equal applications at different positions.** The [paired field
+probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50590305506/job/156102596890)
+at `7c7ee5d82` checked both the edges of `WrittenGraph.build` and the
+FN-6 reports of `moduleStaged`. The field type in the record was
+`Box<Result<P<Option<T>>, P<Option<T>>>>`. The graph had one self-edge
+and one report, both at the field [23, 69). Replacing the second
+application with `P<T>` gave two self-edges and one report, all at the
+field [23, 61). Thus the equal applications already lost a position
+before reporting. Unequal applications retained both edges but lost
+both type spans.
+
+The graph needs the source of the use and the type supplying the
+argument. In both records the first occurrence is [40, 52). The second
+is [54, 66) for the repeated application and [54, 58) for the unchanged
+forwarding. Both occurrences belong in the graph. Only the growing
+ones give reports. The choice on #1060 is to keep both locations in
+the graph. Finding them again at report time would leave the first
+record's two dependencies indistinguishable to other graph readers.
+Sharing a computed argument still permits a list of all its written
+positions.
+
+The [member probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50592396172/job/156108993398)
+found one edge at the enclosing declaration [60, 65) when an introduced
+member's `Pair<X>` and a header's `Pair<T>` both read as `Pair<T>`.
+The type positions [42, 49) and [83, 90) belong to different records.
+`MemberTypeAt` uses the original signature's root and token, then
+renames its arguments in the introducing scope. Local types use the
+same `NominalToken` judgment in their own record.
+
+A function argument inherits its supplying call or type. In the
+[nested function probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50592893448/job/156110500067),
+both the nominal and the function in `Box<Holder<fn work>>` need
+the span of `Holder<fn work>`, [55, 70). `SuppliedHere` follows
+function children only, so the outer `Box` cannot supply `work`.
+`OriginFor` retains the enclosing use when expansion has no separate
+written source there. A concrete binding starts with the supplying
+site. Forwarding carries it unchanged to each call through a formal.
 
 ### Release work after substitution (#1066)
 
@@ -1407,7 +1571,9 @@ bindings and on cycles":
 - the keys at depth;
 - FN-6 on a nested self-reference: `f` reaching `f` only through
   `fn f::<fn g::<fn w>>` is refused, as is the same one level up, while
-  forwarding `w` at its position or a closed actual is admitted.
+  the model then admitted both forwarding `w` at its position and a closed
+  actual. See [the additional cycle found in #1060](#nested-forwarding-and-the-return-through-a-formal)
+  for the correction to both forwarding expectations.
 
 Every guard but the nested FN-6 refusal held on `03df7d7a4`, the guards over
 the model of `c04e638cc`. That one failed because `edgesOf` added an edge for
@@ -2596,9 +2762,10 @@ Three conclusions have different domains.
 | #1560 | `ModuleTypingSources` | Uses the preceding results for signatures, typing state, writes, slot and argument reports, TYPE-9 questions and transfer of clean per-declaration and CONST-2 checks. |
 | #1561 | `ModuleRecursionSources` | Uses lookup and expansion with #1060's supplier graph to preserve the complete ordered FN-6 reports, including argument origins and receiver positions. |
 
-The full specialization still takes the original inventory and all
-unit suppliers. `fullInventory` and `fullStages` check its enumeration
-and concatenation by definitional equality. `Fixtures/ModuleLocality.lean`
+The full specialization still takes the original inventory. FN-6 reads
+the written graph of the module alone (#1060), so neither specialization
+selects supplying modules. `fullInventory` and `fullStages` check its
+enumeration and concatenation by definitional equality. `Fixtures/ModuleLocality.lean`
 checks first hits, missing and reordered records, entry replacement,
 transitive field types, bundle requests and a direct library layout
 cycle with and without selection. The four failing guards from
@@ -4005,11 +4172,15 @@ the site file in the module's records. The two cases for
 `checkGrowthOwner` distinguish a file absent from the unit from a file
 belonging to another selected module.
 
-`moduleChecks` now builds FN-6's graph from its suppliers' templates, all
-unit modules in `moduleStaged` and the target alone in
-`ModuleInput.checks`. `fn6Faults` judges only the edges whose source is
-a declaration of the module being judged. The restricted reader's graph
-is the single-module dependency relation of `GraphDecides`. A written
+At `ba0bd5b33`, `moduleChecks` built FN-6's graph from its suppliers'
+templates, all unit modules in `moduleStaged` and the target alone in
+`ModuleInput.checks`, and `fn6Faults` judged only the edges whose source
+was a declaration of the module being judged. The written graph of
+[#1060](#the-written-graph-1060) replaced that reader. `moduleChecks`
+now reads `WrittenGraph.build` over the judged module alone, the
+single-module dependency relation of `GraphDecides`, so a dependency
+belongs to the module whose scope writes it, whatever file its recorded
+site names. Both cases of `checkGrowthOwner` pass with that graph. A written
 cycle stays in one module under the premises of
 `writtenCyclesStayInModule_of_lookup` in `TypeProof/WrittenCycles.lean`,
 so the unit-wide graph returns along the same paths.
@@ -4037,23 +4208,25 @@ the excluded field `b`. The old FN-6 check counted only type parameters
 inside the argument `A<n>`, so it missed the const parameter and
 admitted the edge. This left the program without either rejection.
 
-The projected type check in `TypeArguments.lean`, `Ty.closed`, now
-serves both `EdgeArg.admitted` and `LayoutSearch.typeOK`. It checks
-the const expressions at each nested nominal using `CArg.closed`.
+The projected type check in `TypeArguments.lean`, `Ty.closed`, served
+both the old `EdgeArg.admitted` and `LayoutSearch.typeOK`. It checks
+the const expressions at each nested nominal using `CArg.closed`. The
+written graph's `admitted` uses `Argument.closed`, which descends into
+the same const expressions.
 FN-6 must reject the open argument at `A.b` with a repair. Changing
 the inner argument to `A<2>` permits this edge under FN-6 and leaves
 the layout cycle for TYPE-2 to reject.
 
 In `threeNominals` the written cycle is A → B → C → A. The last
 field stores a Box, so only FN-6 rejects. The [first report](https://github.com/Ming-Research/Whitefoot/actions/runs/50584836879/job/156085721511)
-gave A, B and the argument `Array<u8, N0>`, losing C. For each edge
-`fn6Faults` now starts the breadth-first walk `bindingCycle` at that
-edge's destination and searches for its source. A shortest return
-has no repeated vertex. The source followed by that path gives the
+gave A, B and the argument `Array<u8, N0>`, losing C. At `ba0bd5b33`
+`fn6Faults` started the breadth-first walk `bindingCycle` at each
+edge's destination and searched for its source. The written graph
+takes the return route from `GraphPaths`, and `report_sound` gives the
 closed sequence of names in `ReportsChange`, including both occurrences
-of the source for a self-edge. The final entry retains the changed
-argument's spelling. #1060 still owns the full written graph, the
-correspondence of its arguments to the payload and the report proof.
+of the source for a self-edge. The final entry is the compact form
+`ArgumentTable.render` of the changed argument, so the regressions for
+`threeNominals`, `constLayout` and `checkGrowthOwner` compare that form.
 
 #### Which declaration supplies a dependency
 
@@ -4352,6 +4525,129 @@ the guards of `RootValuesProbe.lean`. A later item proves
 induction in `ScopeTypes.lean` and gives it the supplied results at
 their uses. `ScopeTypeSources` derives them from `RowsInDomain`, and the
 new proof from `ExternalResults` with the walk's prefix property.
+
+### Whole constant reads and evaluated types (#1552)
+
+The question was whether the type of a constant with a closed arithmetic
+argument agrees with its value at a call and at a root. The guards in
+`proof/Fixtures/RootValuesProbe.lean` check the source grammar separately
+from the hand-built chapter 6 records. They exercise the judgments below
+without establishing every premise of `SuccessfulEntry`.
+
+```wf
+struct Marker<const n: u64> { size: u8; }
+const item: Marker<2 + 2> = Marker<2 + 2>(size: 1_u8);
+fn inspect(v: Marker<4>) -> r: unit pure { return unit; }
+```
+
+With `inspect(v: item);`,
+[`proof` run 50582461735](https://github.com/Ming-Research/Whitefoot/actions/runs/50582461735)
+at `3b560f777` reproduced TYPE-5 condition 4 at `item` in both
+`checkArgs` and the program verdict. The expected argument was 4 and
+the actual one was the sum. Changing both occurrences in the constant to
+4 passed and changing both to 5 gave the expected rejection. In a body
+with `let x = item;` the sum survived in the binding and in `valueTypes`.
+The empty substitution of `AtInstance` already yielded 4. The connection
+to `TypeRoot` is `valueType_iff` and the definition in `TypeProof/Sources.lean`.
+
+With a generic `inspect<const k: u64>(v: Marker<k>)` and
+`inspect::<2 + 2>(v: item);`,
+[`proof` run 50584370307](https://github.com/Ming-Research/Whitefoot/actions/runs/50584370307)
+at `0f9d9c966` showed the reverse mismatch when the constant used 4.
+The call with the sum on both sides passed.
+[`proof` run 50585031231](https://github.com/Ming-Research/Whitefoot/actions/runs/50585031231)
+at `44b2dab2a` isolated the comparison by passing the pair from
+`sourceSig` and `atomTy` to `expect`. Evaluating the actual alone
+reproduced the mismatch. Evaluating both sides gave no diagnostic.
+These probes included a failing acceptance guard to expose the discrepancy.
+
+Under CONST-1, CONST-2, FN-2 and TYPE-5, `placeTy` now takes the empty
+substitution when reading a named constant. Its declaration retains the
+written term. A substituted parameter can also supply a closed operation,
+so `expect` evaluates both sides before comparing the mode and type.
+The permanent guards failed on the two calls and the unannotated binding
+in [run 50585959842](https://github.com/Ming-Research/Whitefoot/actions/runs/50585959842)
+at `96a820259` and passed in
+[run 50587133235](https://github.com/Ming-Research/Whitefoot/actions/runs/50587133235)
+at `2c1e5d776`. Both controls with unequal capacities still report
+condition 4 with the two types in order. The comparison still separates
+`n * 2` from `2 * n`, `n + 0` from `n` and `4 / 0` from `4`.
+
+**The proof.** `rootValuesConcrete_of` in `TypeProof/RootValues.lean`
+derives `RootValuesConcrete` from `ConstsTraced`, `BoundaryConstsQuiet`,
+`BoundaryConstTypes`, `ConstApplicationSources`, `ModuleVerdictSources`,
+`ExpandedArguments` and the first part of `RootFieldsConcrete`. The
+statement is unchanged and takes no `RowsInDomain`. It applies the
+value induction `Scope.values`, which `scopeTypeSources_of` also uses,
+to the property `Ready`. An open type has this property when it lies in
+its declaration's domain and its substitution at the instance is
+concrete, with a `Needed` witness for each program nominal in it. The
+witness lets a field selected from a value take its type from the
+request that fixed the receiver's arguments (`Requested.nested`).
+
+The induction asks for an operation's result only where the walk typed
+every operand. `Extends` in
+`TypeProof/TypingPrefix.lean` carries those operand types to the final
+context, where `ExternalResults` checks the supplied result against
+`opRowType`. A prelude call's results are checked by `preludeResults`
+in the prelude's scope. `TypeProof/RootRows.lean` shows that a scalar
+row returns an input or a fixed template, and that a prelude result
+template introduces only fixed heads. The statement order of the records does not
+enter, so the `loopFirst` control keeps its meaning.
+
+A call to a source function reads the signature of the declaration that
+lookup selects, `boundaryScope`, and the callee is reachable at the
+caller's substitution (`Reading.sourceCall`). Interface and member
+signatures are read in their own declarations, with the introduction's
+binders substituted in order.
+
+**Const parameter types.** A body reads a const binder at its declared
+type. The model refuses no non-integer type there, so
+`Facts.constInteger` takes the type from the writer of the argument.
+`TypeProof/RootReceivers.lean` traces each const position of a reachable
+instance through calls, nested function arguments, bound members and
+binding entries to the application that wrote it. There
+`integerReceivers` in `ExternalResults` checked the receiver at that
+position. `ConstApplicationSources` places the receiver in the header of
+the declaration lookup selects, and `lookupBoundary` in
+`TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
+function with a separate interface declaration has its definition in a
+different record. `BoundaryConstTypes`, open in `TypeProof/Sources.lean`
+for #1554, states that under MOD-15 the two headers expand to the same
+const parameter types.
+
+**A shared counterexample.** `BoundaryConstTypes` fails in the current
+model on #1554's witness for `BoundaryConstsQuiet`, for the same cause.
+In that program, an interface group introduction names a binding, the
+interface declaration writes the binder `T` and the definition writes `t`.
+`expandParams` classes a binding introduction's binders by spelling.
+The `BindingGroup` guards in `proof/Fixtures/RootValuesProbe.lean` show
+that `mod15` is empty and that the instance scope is the definition while
+the boundary scope is the interface declaration. At position 0,
+`slotReceiver` gives a receiver for the definition and none for the
+interface
+([`proof` run 50619873865](https://github.com/Ming-Research/Whitefoot/actions/runs/50619873865)
+at `a872bbb50`). The witness passes `ModulesPass` by #1554's `passed`
+lemma on its branch. The statement stays as written. Narrowing it to the
+positions the proof uses would not help, because position 0 is a const
+position the body reads. Both statements rest on #1554's planned FN-3
+correction, which refuses an introduction that names a binding, so the
+witness no longer passes their modules premise.
+
+**Remaining premises for #1043.** These remain open:
+- `ConstsTraced` (#1553);
+- `BoundaryConstsQuiet` and `BoundaryConstTypes`, both for #1554 after that correction;
+- `ConstApplicationSources`, which #1379's `constApplicationSources_of_parts`
+  joins from `ConstApplicationExpansions` (#1383),
+  `ConstApplicationPositions` (proved by #1384) and
+  `ConstApplicationReceivers` (#1385);
+- `ModuleVerdictSources`, stated by #1269 and finished by #1326 from the
+  parts #1327 to #1330;
+- `ExpandedArguments`, which #1415 closes by joining kinds and scope with
+  binding cycles (#1416), application reports (#1417) and expansion
+  existence (#1418);
+- the field projection of `RootFieldsConcrete`, whose `rootFieldsConcrete_of` (#1321) is itself conditional. `RootValuesConcrete` stays open in
+`proof/Whitefoot/theorems.txt` until they are proved.
 
 ### Instance finiteness (#1061)
 

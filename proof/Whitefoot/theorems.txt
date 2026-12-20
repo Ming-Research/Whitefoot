@@ -253,7 +253,7 @@ ConstApplicationSources L3 open
 ConstNameValues L3 open
 InventorySources L3 proved inventorySources
 TypedViewSources L3 open
-WrittenEdges L3 open
+WrittenEdges L3 proved writtenEdges
 # Part 13f (#1273) proves partTypesFinite_of for all Applied types from
 # the premises of instancesFinite_of plus ExpandedArguments and LookupByRoleOnly.
 PartTypesFinite L3 open
@@ -317,6 +317,10 @@ WrittenConstsEvaluate L3 open
 # ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
 # InventoryConditionsGiveOnce.
 RootArgumentsLiteral L3 open
+# #1552 TypeProof/RootValues.lean proves rootValuesConcrete_of from
+# ConstsTraced, BoundaryConstsQuiet, BoundaryConstTypes,
+# ConstApplicationSources, ModuleVerdictSources, ExpandedArguments and
+# the field projection of RootFieldsConcrete.
 RootValuesConcrete L3 open
 # #1321 TypeProof/RootFields.lean proves rootFieldsConcrete_of from
 # ExpandedArguments, LookupByRoleOnly, ModuleVerdictSources,
@@ -332,6 +336,11 @@ ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
 # #1554 proves it after #1319 merges.
 BoundaryConstsQuiet L3 open
+# The const parameter types of that interface declaration and of the
+# definition, position by position, under MOD-15 (#1552). Like
+# BoundaryConstsQuiet it fails on an introduction naming a binding until
+# #1554's FN-3 correction refuses one; #1554 then proves both.
+BoundaryConstTypes L3 open
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
 ClosureWalkExact L3 proved closureWalkExact
