@@ -35,7 +35,7 @@ private theorem field_domain (decls : Declarations inv) (arity : Arity inv id ts
   · rw [rowOf, hr] at cell
     exact (named_not_fields hr cell).elim
 
-private theorem step_cases (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
+theorem step_cases (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
     (Fields (rowOf inv (.named id ts cs)).parts ∧
       u ∈ declFieldTys inv (.named id ts cs) ts cs) ∨
     u ∈ ts ∨ ∃ v ∈ ts, u = v.option := by
@@ -365,7 +365,7 @@ private theorem program_source {d : Decl}
   obtain ⟨hm, source, kind⟩ := nominal_source.mp hd
   exact ⟨ref, hm, _, scope_nominal hm source kind, kind, rfl⟩
 
-private theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
+theorem unique_decl {ds : List (DeclId × Decl)} {d e : Decl}
     (nd : (ds.map Prod.fst).Nodup) (hd : (id, d) ∈ ds) (he : (id, e) ∈ ds) : d = e := by
   induction ds with
   | nil => cases hd

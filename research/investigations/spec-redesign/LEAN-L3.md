@@ -3219,6 +3219,23 @@ open instance. `ModuleVerdictSources` gives regularity, so the
 checking that nominal, excluded by its module verdict. The diagnostic
 may point to a field in another module's interface.
 
+**Fields and layout descent (#1321).** In `TypeProof/RootFields.lean`,
+`rootFieldsConcrete_of` proves item 6, `RootFieldsConcrete`, from
+`ExpandedArguments`, `LookupByRoleOnly`, `ModuleVerdictSources`,
+`InventoryConditionsGiveOnce` and #1319's `ConstsTraced`. The suspected
+counterexample to field projection would read a type parameter as a
+group during expansion. A group lookup can only find a declaration.
+MOD-4 rejects a colliding alias in the record, and TYPE-6 condition 5
+rejects a parameter shadowing a visible interface or binding. Thus
+`fieldProjection_of` needs only the module checks and applies even at
+open arguments. For a concrete root, `ViewOf` supplies the initial
+`Needed` witnesses. At a program field, `field_consts_from` traces the
+written consts and `use_literal` applies `literal_of_from` with the
+parent request's silent checks. The layout step preserves `Scoped 0 0`,
+so no out-of-range parameter remains in the projected type. Each program
+nominal in that type comes from the substituted field term, which
+`Requested.nested` uses to supply the next witness.
+
 The proof of `RootCycleTransfer` (#1322, `TypeProof/RootCycles.lean`)
 takes a shorter route with no infinite walk. Every layout step is an
 owned step, and a layout step of a substituted type is the substituted
