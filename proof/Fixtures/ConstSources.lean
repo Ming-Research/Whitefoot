@@ -626,7 +626,9 @@ private def valueCall : Program :=
      exitWith "0" (cat 60 90)] (cat 20 28))]
 
 #guard !(argumentsPass valueOnly extraFunction valueCall)
-#guard (Kernel.prelClasses valueOnly extraFunction "apply") == [.namedConst]
+-- PRE-1 declares no named const (spec/next/kernel-appendix.md:7), so the
+-- advertised value name has no class.
+#guard (Kernel.prelClasses valueOnly extraFunction "apply").isEmpty
 #guard (Kernel.Modules.resolvePath valueOnly valueCall Kernel.bundleModule constructedFile
   .callable (here "apply")).isNone
 #guard (slotsOf valueOnly extraFunction valueCall "main").map
@@ -635,6 +637,36 @@ private def valueCall : Program :=
   let sc := Kernel.NameScope.of valueOnly extraFunction valueCall Kernel.bundleModule f d
   d.name == "main" && (Kernel.L3.argumentFaults sc).any fun (stage, r) =>
     stage == .resolution && r.rule == "OP-7" && r.site == cat 30 40
+
+-- PRE-1 declares no named const (spec/next/kernel-appendix.md:7). A value
+-- name of the supplied prelude list is no const argument's name: `f::<K>()`
+-- fails CONST-1's lookup, condition 1 in the resolution stage, and its slot
+-- elaborates to nothing. A class here would let `K` stand for a value that
+-- CONST-2 never gives (#1318).
+private def valueK : Params := { fixtureParams with prel := ("K", .value) :: fixtureParams.prel }
+
+private def kCall : Program :=
+  constructed
+    [.decl (fnView "f"
+       { generics := [{ name := "n", kind := "const", ty := tyP "u64" }],
+         results := [{ name := "r", ty := tyP "unit" }], row := [.lit "pure"] }
+       [stmt (.ret [.atom (lit "unit" "" (cat 32 36))]) (cat 31 37)] (cat 30 31)),
+     .decl (mainView
+       [stmt (.call (callW (here "f") (cat 70 75) [] [[.const { left := .name "K" }]])) (cat 69 76),
+        exitWith "0" (cat 80 90)] (cat 60 68))]
+
+private def kVerdict : Option Rejection :=
+  let q := kCall.typed valueK l3Fixture
+  match boundUnit q with
+  | .ok u => unitVerdicts valueK (selectFor kCall) (Kernel.chapter6Judgments valueK l3Fixture) q u.modules []
+  | _ => none
+
+#guard (slotsOf valueK l3Fixture kCall "main").map
+  (fun a => (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption.isNone) == [true]
+#guard (VerdictInputs.atUse valueK l3Fixture kCall (cat 70 75)).contains "CONST-1"
+#guard match kVerdict with
+  | some r => r.rule == "CONST-1" && r.payload.head? == some "condition 1" && r.site == cat 70 75
+  | none => false
 
 private def callableOnly : Params := { fixtureParams with prel := ("apply", .callable) :: fixtureParams.prel }
 

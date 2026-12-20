@@ -2265,8 +2265,27 @@ part covers every frozen place `MemberRetained` keeps, a value a child
 created and left alive included, selected or not. #1163 takes both
 input conclusions. `memberJoinOrder_of` in `JoinOrder.lean` proves that
 the six give `MemberJoinOrder`, and `Fixtures/JoinOrderParts.lean` uses
-it through `memberJoinTransfers_of`. These are implications; the seven
-statements stay open.
+it through `memberJoinTransfers_of`. The fixture's `atOneJoin` supplies
+`memberJoinStart` directly. The other five parts and `MemberJoinOrder`
+remain open.
+
+**Launch through readiness (#1159).** `JoinStart.lean` uses the birth
+of the supplied pause. The argument protecting a pending target from
+outside steps in `MemberOrdinaryPlaces.lean` covers the interval from
+that birth, so it gives agreement before the launch row too. The paired
+row proof in `JoinLaunch.lean` carries lookup equality and transfers
+existence to the isolated store. Even a mark left vacant needs a slot.
+Only a write to a proper ancestor can change whether it exists. In that
+case both rows install the same value above the slot. Binding the
+children leaves every target root alone. `JoinAvailable.targets` relates
+the actual post-row store to the ready store.
+
+The waiting starter keeps its frames. Each indexed child extends the
+launch frame's origin, so the counts from `JoinLaunch` agree throughout
+the child's subtree at launch. Until readiness every step under the
+starter belongs to a listed branch (`JoinProtection.branchOfStep` in
+`JoinAvailable.lean`). By `FrameRecords`, the counts elsewhere under the
+starter therefore stay as they were at launch, even with no children.
 
 `Fixtures/JoinHandleProof.lean` walks, in the kernel (`decide +kernel`),
 every machine reached from the start whose trace is a prefix of the
