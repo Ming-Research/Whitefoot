@@ -484,6 +484,16 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
             | none => []
     | .ok _ => []
 
+/-- The edge is established by the member name in the interface. Waiting
+for the table to be published here could hide the very cycle that prevents
+publication. Qualifying arguments are checked by the caller. -/
+def bindingMemberDependency (sc : NameScope) (pt : Point) (site : Site)
+    (q : Modules.Path) : Option DeclRef := do
+  let some (.binding r b) := fnArgGroup sc q pt site | none
+  let i ← declaredBindingInterface sc r b
+  let _ ← i.members.findIdx? (·.name == q.comps.getLast?.getD "")
+  return r
+
 -- spec FN-3 db964441908c6f55
 /-- The bindings a binding's expansion names: those its application's
 arguments and its entries' arguments name, as `bindingArgsAt` reads both.
@@ -497,15 +507,12 @@ def bindingDeps (sc : NameScope) (d : DeclView) : List DeclRef :=
         | .ok (.target (.decl r b) _) => if b.kind == .binding then some r else none
         | _ => none
       | _ => none
-  let member (pt : Point) (site : Site) (q : Modules.Path) : Option DeclRef :=
-    match fnArgTarget sc q pt site with
-    | .ok (.member r ..) => some r
-    | _ => none
   ((d.bindsTo.map (·.2)).getD []).flatMap (named d.site) ++
     d.entries.flatMap (fun e =>
-      (if e.qualifier.isEmpty then (member none e.site e.fn).toList else []) ++
+      (if e.qualifier.isEmpty then (bindingMemberDependency sc none e.site e.fn).toList else []) ++
       (e.qualifier ++ e.targs).flatMap (named e.site)) ++
-    (L3.rawTokens d).filterMap (fun (pt, site, q, _, a, _) => if a == 0 then member pt site q else none)
+    (L3.rawTokens d).filterMap (fun (pt, site, q, _, a, _) =>
+      if a == 0 then bindingMemberDependency sc pt site q else none)
 
 /-- A cycle of `deps` steps through `start`, searched breadth first within
 `fuel` rounds: the shortest path from one of `start`'s successors back to
@@ -570,7 +577,8 @@ def fnArgNameFaults (sc : NameScope) (q : Modules.Path) (pt : Point) (site quali
     if !qualifier.isEmpty then
       [(.semantic, condRej "FN-3" 3 qualifierSite
         [qualifierSpelling q (qualifier.map argumentSpelling), "a binding name takes no arguments"])]
-    else if (bindingInterface sc r b).isSome then missing
+    else if (declaredBindingInterface sc r b).any fun i =>
+        (i.members.findIdx? (·.name == q.comps.getLast?.getD "")).isNone then missing
     else []
   | none =>
     match lookup sc use with

@@ -208,13 +208,17 @@ variable {qualifier items : List TyW} {qs : Site}
 /-- A member whose table is unavailable is the only failure left to
 check at a different declaration. In particular an ordinary function
 found by name may still fail selection at a qualified use. -/
-def MissingTable (sc : NameScope) (q : Modules.Path) (pt : Point) (s : Site) : Prop :=
-  ∃ r b, fnArgGroup sc q pt s = some (.binding r b) ∧ bindingInterface sc r b = none
+def MissingTable (sc : NameScope) (q : Modules.Path) (pt : Point) (s : Site)
+    (qualifier : List TyW) : Prop :=
+  qualifier = [] ∧ ∃ r b, fnArgGroup sc q pt s = some (.binding r b) ∧
+    bindingInterface sc r b = none ∧
+    ∀ i, declaredBindingInterface sc r b = some i → ∃ j, DeclaredMember sc pt s q r b j
 
 private theorem failed {miss : Miss}
+    (hit : fnArgTarget sc q pt s qualifier = .error miss)
     (resolved : lookup sc (fnArgNameUse q pt s) ≠ .error .qualified)
     (silent : fnArgNameFaults sc q pt s qs qualifier miss = []) :
-    MissingTable sc q pt s := by
+    MissingTable sc q pt s qualifier := by
   unfold fnArgNameFaults at silent
   cases group : fnArgGroup sc q pt s with
   | some g =>
@@ -223,12 +227,25 @@ private theorem failed {miss : Miss}
       simp only [group] at silent
       split at silent <;> contradiction
     | binding r b =>
-      refine ⟨r, b, group, ?_⟩
-      cases table : bindingInterface sc r b with
-      | none => rfl
-      | some i =>
-        simp only [group, table, Option.isSome_some, ↓reduceIte] at silent
-        split at silent <;> contradiction
+      simp only [group] at silent
+      split at silent
+      · contradiction
+      rename_i empty
+      have eq : qualifier = [] := by simpa using empty
+      have member (i : Modules.DeclView) (decl : declaredBindingInterface sc r b = some i) :
+          ∃ j, i.members.findIdx? (·.name == q.comps.getLast?.getD "") = some j := by
+        cases idx : i.members.findIdx? (·.name == q.comps.getLast?.getD "") with
+        | some j => exact ⟨j, rfl⟩
+        | none => simp [decl, idx] at silent
+      refine ⟨eq, r, b, group, ?_, ?_⟩
+      · cases table : bindingInterface sc r b with
+        | none => rfl
+        | some i =>
+          obtain ⟨j, idx⟩ := member i (bindingInterface_declared table)
+          simp [fnArgTarget, eq, group, table, idx] at hit
+      · intro i decl
+        obtain ⟨j, idx⟩ := member i decl
+        exact ⟨j, DeclaredMember.of_interface group decl idx⟩
   | none =>
     have same : lookup sc (fnArgNameUse q pt (if qualifier.isEmpty then s else qs)) =
         lookup sc (fnArgNameUse q pt s) := by
@@ -263,7 +280,7 @@ private theorem silent {xs : List Staged} (check : ∀ r ∈ xs, r ∈ ([] : Lis
 
 theorem raw_selection (reports : ApplicationReports sc) (ok : argumentFaults sc = [])
     (names : ArgumentNamesResolved sc) (atRaw : RawFunction sc pt s qs q qualifier items) :
-    Selected sc q pt s qualifier items ∨ MissingTable sc q pt s := by
+    Selected sc q pt s qualifier items ∨ MissingTable sc q pt s qualifier := by
   have check := reports.raw pt s qs q qualifier items atRaw
   rw [ok] at check
   obtain ⟨_, _, _, _, _, token, _, _⟩ := atRaw
@@ -280,13 +297,13 @@ theorem raw_selection (reports : ApplicationReports sc) (ok : argumentFaults sc 
     · obtain ⟨_, bad⟩ := check
       exact (List.not_mem_nil bad).elim
     · right
-      apply failed (miss := miss) (qualifier := qualifier) (qs := qs)
+      apply failed (qs := qs) hit
         (names.2.2.1 _ _ _ _ _ _ (List.mem_of_getElem? token))
       exact silent check
 
 theorem entry_selection (reports : ApplicationReports sc) (ok : argumentFaults sc = [])
     (names : ArgumentNamesResolved sc) {e : Modules.BindEntry} (mem : e ∈ sc.d.entries) :
-    Selected sc e.fn none e.site e.qualifier e.targs ∨ MissingTable sc e.fn none e.site := by
+    Selected sc e.fn none e.site e.qualifier e.targs ∨ MissingTable sc e.fn none e.site e.qualifier := by
   have check := reports.entries.1 e mem
   rw [ok] at check
   cases hit : fnArgTarget sc e.fn none e.site e.qualifier with
@@ -299,7 +316,7 @@ theorem entry_selection (reports : ApplicationReports sc) (ok : argumentFaults s
   | error miss =>
     simp only [hit] at check
     right
-    apply failed (miss := miss) (qualifier := e.qualifier) (qs := e.qualifierSite.getD e.site)
+    apply failed (qs := e.qualifierSite.getD e.site) hit
       (names.2.2.2 e mem)
     exact silent check
 

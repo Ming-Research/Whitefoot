@@ -706,12 +706,18 @@ inductive FnArgTarget where
   | formal (position : Nat)
   | member (r : DeclRef) (binding : DeclView) (ordinal : Nat)
 
-/-- The interface of a binding with a complete application and member table,
-read where the binding declares it. -/
-def bindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option DeclView := do
+/-- FN-3 can identify a dependency on a declared member before checking
+the supplying application. Look up the interface in the binding's file. -/
+def declaredBindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option DeclView := do
   let src ← scopeOf sc r b
   let (q, _) ← b.bindsTo
   let some (.iface _ i) := groupTarget src none (b.sitesAt 0 0 b.site).argument q | none
+  return i
+
+/-- Selecting the actual function still requires the complete application
+and ordered member table. -/
+def bindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option DeclView := do
+  let i ← declaredBindingInterface sc r b
   let .ok _ := (bindingItems (declCount sc.p + 1) sc r b).run [] | none
   return i
 
