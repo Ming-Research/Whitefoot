@@ -1,3 +1,5 @@
+import Whitefoot.CoverCheck
+import Whitefoot.StateStatements
 import Fixtures.Relations
 import Whitefoot.IntervalTheory
 

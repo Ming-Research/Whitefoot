@@ -1,3 +1,5 @@
+import Whitefoot.Contract
+import Whitefoot.RelRead
 import Fixtures.Provisional
 import WhitefootProof.Interpreter
 
