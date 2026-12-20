@@ -440,6 +440,28 @@ release with no report. In the
 was byte-identical (107,416 bytes) with and without the marks, with the
 meter changes held equal.
 
+Three further probes cover the corners of the same accounting. `corners`
+parks a frame block that has its own host mapping as the spare, reuses it for
+a small frame, replaces it with a larger one and repeats, with an exact
+reading after every step. `threads` has four threads fill, unwind and
+release contexts that another thread filled, in lockstep rounds, while a
+fifth thread reads the exact total between steps. A spare is reused by a
+thread other than the one that parked it, so a grant or a deduction that lands
+twice or not at all in any thread's counter gives a wrong sum. `frame-padding`
+reads the byte just past a frame's requested size, inside its 16-byte
+rounding, and ASan reports it. In the
+[Linux run](https://github.com/Ming-Research/Whitefoot/actions/runs/50615221973)
+`corners` and `threads` exited with 0 and `frame-padding` with 86 under
+ASan/UBSan, `accounting`, `corners` and `threads` passed under
+ThreadSanitizer, the three program tests of this change
+(`recursive_waiting_calls_return_to_the_initial_heap_reading`,
+`concurrent_contexts_return_to_their_initial_heap_reading` and
+`parked_contexts_with_frame_spares_read_the_same_heap_as_shallow_ones`,
+which parks sixteen contexts mid-recursion on one, two and four drivers and
+compares the reading with that of sixteen contexts that never recursed)
+passed under both sanitizers, and fifteen repeats of the last test on the
+optimized build passed.
+
 The frame probes exercised the shared pool and frame arena. The following
 scope assessment comes from the runtime source and build rules. This work
 does not mark the regions below. No probe showed a missed access in them,
