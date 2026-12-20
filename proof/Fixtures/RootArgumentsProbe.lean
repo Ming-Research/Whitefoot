@@ -358,6 +358,89 @@ example : ¬ SourceFormat p := fun fmt => by
 
 end RowSplit
 
+/-! ## A function parameter's signature split between its results and its row
+
+A function parameter's row now starts with `pure`, `reads` or `writes`, but
+MOD-15 still compares the signature as one flat stream, each result's name
+and kind among its tokens, and the model's records leave the names of a
+signature's results and the tokens of its row after the first unread. So the
+interface declaration can give its function parameter the results `r: unit`
+and `pure: Array<u8, n - 1>` with the row `pure`, where the definition writes
+the one result `r: unit` and the row `pure` followed by the second result's
+kind, the tokens of its type and the row `pure`: one stream. The second
+result's type is a const root of the interface declaration alone, and at the
+literal vector `[0]` its `n - 1` leaves `u64`, against `BoundaryConstsQuiet`.
+GRAM-2 writes a `result_binding` with an IDENT, which excludes the fixed atom
+`pure` [FORM-3], and EFF-1 spells the empty row `pure` alone, so the spec
+excludes both records. -/
+
+namespace ResultRow
+
+open Kernel.L3
+
+/-- `fn g() -> results row`. -/
+private def formal (results : List Param) (row : List STok) : Generic :=
+  { name := "g", kind := "fn", fnSig := some { results, row } }
+
+private def unitResult : Param := { name := "r", ty := tyP "unit" }
+
+private def declared : Generic :=
+  formal [unitResult, { name := "pure", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)] }]
+    [.lit "pure"]
+
+/-- The row `pure`, then the declaration's second result's kind, the tokens
+of its type and its row. -/
+private def defined : Generic :=
+  formal [unitResult]
+    [.lit "pure", .lit "", .path (here "Array"), .lit "<2>", .lit "u8", .binder "n", .lit "-", .lit "1",
+     .lit "pure"]
+
+/-- `fn f<const n: u64, g>() -> result: u8 pure`. -/
+private def sig (g : Generic) : Sig :=
+  { u8Sig with generics := [{ name := "n", kind := "const", ty := tyP "u64" }, g] }
+
+private def declaration : DeclView :=
+  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+    header := sig declared, site := ⟨rootIface, 0, 30⟩ }
+
+private def implementation : DeclView :=
+  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig defined) with
+    generic := true }
+
+private def p : Program :=
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [row [] []] })], main := .graph [],
+    records := [(rootIface, { items := [.decl declaration] }), (rootMain, { items := [.decl implementation] })] }
+
+private def ref : DeclRef := .decl rootMod "f"
+
+private def scopes : Option (NameScope × NameScope) := do
+  let sc ← instanceScope fixtureParams l3Fixture p ref
+  let sb ← boundaryScope fixtureParams l3Fixture p ref
+  return (sc, sb)
+
+private def typed := p.typed fixtureParams l3Fixture
+
+#guard mod15 fixtureParams p rootMod == []
+-- At `[0]` the definition writes no const argument, the interface
+-- declaration's `n - 1` is `-1`.
+#guard match scopes with
+  | some (sc, sb) => sc.d == implementation && sb.d == declaration && constQuestions sc [.lit 0] == [] &&
+      constQuestions sb [.lit 0] == [condRej "CONST-1" 4 declaration.site ["n - 1", "-1", "u64"]]
+  | none => false
+#guard SourceRecord.genericParam declared && SourceRecord.genericParam defined
+#guard !SourceRecord.token [.ident] "pure"
+#guard p.records.all fun (f, r) => r.decls.all fun d =>
+  SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
+#guard match boundUnit typed with
+  | .ok u => u.modules.length == 1
+  | _ => false
+#guard (tagged (chapter5Judgments fixtureParams) typed rootMod).isEmpty
+#guard (type6Inventory fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+#guard (moduleStaged fixtureParams l3Fixture typed.untyped rootMod).isEmpty
+
+end ResultRow
+
 /-! ## A contract definition named like a function parameter
 
 TYPE-6 lets a contract definition share a function parameter's spelling,
