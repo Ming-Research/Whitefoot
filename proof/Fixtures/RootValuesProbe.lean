@@ -178,11 +178,12 @@ closed argument at instantiation. TYPE-5 compares the argument with the
 parameter and takes the type of an unannotated binder from its initializer.
 Check the source spelling separately from the chapter 6 record view. -/
 
-private def markerSource (arg body : String) : String :=
+private def markerSource (arg body : String) (generic : Bool := false) : String :=
   "alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n" ++
   "struct Marker<const n: u64> { size: u8; }\n" ++
   "const item: Marker<" ++ arg ++ "> = Marker<" ++ arg ++ ">(size: 1_u8);\n" ++
-  "fn inspect(v: Marker<4>) -> r: unit pure { return unit; }\n" ++
+  (if generic then "fn inspect<const k: u64>(v: Marker<k>)" else "fn inspect(v: Marker<4>)") ++
+  " -> r: unit pure { return unit; }\n" ++
   "fn main() -> status: ExitStatus pure { " ++ body ++ " return exit_status(code: 0_u8); }\n"
 
 #guard ["2 + 2", "4", "5"].all fun arg =>
@@ -191,21 +192,29 @@ private def markerSource (arg body : String) : String :=
     | .derived .. => true
     | _ => false
 
+#guard [("2 + 2", "2 + 2"), ("4", "2 + 2"), ("4", "5")].all fun (arg, k) =>
+  match Kernel.judgeRecord .source (Kernel.bytesOf (markerSource arg ("inspect::<" ++ k ++ ">(v: item);") true)) with
+  | .derived .. => true
+  | _ => false
+
 private def sumArg := cOp (.num 2) "+" (.num 2)
 private def fourArg := cTerm (.num 4)
 private def fiveArg := cTerm (.num 5)
 private def itemSite := cat 811 815
-private def inspectCall := callW (here "inspect") (cat 800 816) [("v", rd "item" itemSite)]
+private def inspectCall (args : List TyW) :=
+  callW (here "inspect") (cat 800 816) [("v", rd "item" itemSite)] args
 
-private def whole (arg : TyW) (bind : Bool := false) : Program :=
+private def whole (arg : TyW) (bind : Bool := false) (args : List TyW := []) : Program :=
+  let gs : List Generic := if args.isEmpty then [] else [{ name := "k", kind := "const", ty := tyP "u64" }]
+  let formal := if args.isEmpty then fourArg else cTerm (.name "k")
   constructed
     [.decl { kind := .struct, name := "Marker", generic := true,
              header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
              fields := [{ name := "size", ty := tyP "u8", site := cat 16 20 }], site := cat 10 15 },
      .decl (constItem "item" (tyN "Marker" [arg])
        [.construct (here "Marker") [arg] none ["size"], .num 1 "u8"] (cat 30 60)),
-     unitGeneric "inspect" [] 100 [] [{ name := "v", ty := tyN "Marker" [fourArg] }],
-     mainWith [stmt (if bind then .letE "x" (.atom (rd "item" itemSite)) else .call inspectCall)
+     unitGeneric "inspect" gs 100 [] [{ name := "v", ty := tyN "Marker" [formal] }],
+     mainWith [stmt (if bind then .letE "x" (.atom (rd "item" itemSite)) else .call (inspectCall args))
        (cat 800 817)]]
 
 private def markerTy (a : Kernel.CArg) : Kernel.Ty := .named (.program bundleModule "Marker") [] [a]
@@ -213,27 +222,36 @@ private def sumTy := markerTy (.op "+" (.lit 2) (.lit 2))
 private def fourTy := markerTy (.lit 4)
 
 -- Check the same comparison at checkArgs and at the program verdict.
-private def mismatch (arg : TyW) (actual : Kernel.Ty) : Bool :=
-  let p := whole arg
+private def mismatch (arg : TyW) (actual : Kernel.Ty) (args : List TyW := [])
+    (expected : Kernel.Ty := fourTy) : Bool :=
+  let p := whole arg false args
+  let c := inspectCall args
   let matchesFault := fun (r : Rejection) =>
     r.rule == "TYPE-5" && r.site == itemSite &&
-      r.payload == ["condition 4", fourTy.text, actual.text]
+      r.payload == ["condition 4", expected.text, actual.text]
   match mainScope l3Fixture p, runProbe p with
   | some sc, .reject r =>
     let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
-    match (Id.run ((Kernel.resolveCallee cx (some 0) inspectCall).run {})).1 with
-    | some (.source m f d) =>
-      let sig := Kernel.sourceSig cx m f d [] []
-      let check := Kernel.checkArgs cx (some 0) sig.params sig.row inspectCall.args
+    match (Id.run ((Kernel.resolveCallee cx (some 0) c).run {})).1,
+        Kernel.writtenCallArgs cx (some 0) c.site c.targs with
+    | some (.source m f d), some (ts, cs) =>
+      let sig := Kernel.sourceSig cx m f d ts cs
+      let check := Kernel.checkArgs cx (some 0) sig.params sig.row c.args
       match (Id.run (check.run {})).2.staged with
       | [(.semantic, fault)] => matchesFault fault && matchesFault r
       | _ => false
-    | _ => false
+    | _, _ => false
   | _, _ => false
 
 #guard runProbe (whole fourArg) == .accept
 #guard mismatch fiveArg (markerTy (.lit 5))
 #guard runProbe (whole sumArg) == .accept
+
+-- The explicit argument supplies the formal's capacity [FN-2, CONST-1].
+#guard runProbe (whole sumArg false [sumArg]) == .accept
+#guard mismatch fourArg fourTy [sumArg] sumTy
+#guard runProbe (whole fourArg false [sumArg]) == .accept
+#guard mismatch fourArg fourTy [fiveArg] (markerTy (.lit 5))
 
 -- valueType_iff identifies the values here. TypeRoot takes AtInstance
 -- of each of those types at the definition of main.
