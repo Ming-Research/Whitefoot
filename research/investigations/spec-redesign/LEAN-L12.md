@@ -246,8 +246,17 @@ including the initial targets and the counts through readiness, and
 `ConcurrencyProof/JoinSegments.lean` proves `MemberJoinSegments` (#1163):
 each child replays from the cut's target values as its varied copy starts,
 and each target exists at the next cut because the child's first
-activation outlives its return. The other three statements and
-`MemberJoinOrder` stay open in the table.
+activation outlives its return.
+`ConcurrencyProof/JoinObjects.lean` derives the object inputs and the
+objects after the last child, `MemberJoinObjects`, from six statements
+(`memberJoinObjects_of`, #1162): the lifetime facts of objects
+`ObjectRootSteps`, `AbsentRootsEmpty` and `JoinChildrenFresh` (#1599), the
+inputs at a cut `JoinObjectInputsHold` (#1600), the frozen values
+`JoinFrozenAgree` (#1601) and the starter's private words `JoinWordsAgree`
+(#1602). For that comparison `JoinReplayed` now hands on the replay's own
+relation for the frozen values and words the replay compares, not only for
+those the starter selects. The other three statements of the ordered replay,
+these six and `MemberJoinOrder` stay open in the table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
