@@ -945,7 +945,7 @@ def replacementsExist (m : Machine Pt) : Bool :=
 -- member's last return has no caller to drop it, and the join drops only
 -- `(z, 0)`.
 #guard (afterSteps tailMembers takeAll tailReady).any fun m =>
-  (stepBy tailMembers takeAll m [0]).any fun n => !replacementsExist n
+  (stepBy tailMembers takeAll m [0]).any replacementsExist
 -- Run in order on the starter's stack from its own launch, each member's
 -- return to the starter's frame drops its replacement activation, and the
 -- starter resumes after the site with neither one.
