@@ -75,8 +75,8 @@ def frameRealizedB (c : C) (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat →
     (m : Machine P) (st : Strand P) (f : Frame P) : Bool :=
   match nodeOf f.point with
   | some (fn, j) =>
-    stepRealizesAt (nodeAtIns tc prog pr ins fn j) v prog nodeOf fn m.store f.act (rowStoreBefore c m st f) st.frames
-        (execRow st.reach (Code.rowAt c f.point f.act) m.store []) &&
+    stepRealizesAt (nodeAtIns tc prog pr ins fn j) (nodeAtIns tc prog pr ins) v prog nodeOf fn m.store f.act
+        (rowStoreBefore c m st f) st.frames (execRow st.reach (Code.rowAt c f.point f.act) m.store []) &&
       joinsTakeUnboundStarts m f (execRow st.reach (Code.rowAt c f.point f.act) m.store [])
   | none => false
 
@@ -158,7 +158,7 @@ theorem nodeAtIns_eq {ins : Nat → Body Ty → List (Option (AState Ty))}
 theorem stepRealizes_eq_at (fn j : Nat) (st : Store) (act : ActId) (before : Nat → Option Store)
     (frames : List (Frame P)) (res : RowResult P) :
     stepRealizes tc v prog nodeOf pr fn j st act before frames res =
-      stepRealizesAt (nodeAt? tc prog pr fn j) v prog nodeOf fn st act before frames res := by
+      stepRealizesAt (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) v prog nodeOf fn st act before frames res := by
   rfl
 
 theorem frameRealizedB_spec {ins : Nat → Body Ty → List (Option (AState Ty))}
@@ -174,7 +174,9 @@ theorem frameRealizedB_spec {ins : Nat → Body Ty → List (Option (AState Ty))
   · rename_i fn j hn
     simp only [Bool.and_eq_true] at h
     refine ⟨fn, j, hn, ?_, h.2⟩
-    rw [stepRealizes_eq_at, ← nodeAtIns_eq hins]
+    have hnodes : nodeAtIns tc prog pr ins = nodeAt? tc prog pr :=
+      funext fun fn => funext (nodeAtIns_eq hins fn)
+    rw [stepRealizes_eq_at, ← hnodes]
     exact h.1
   · simp at h
 
