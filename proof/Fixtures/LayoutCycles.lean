@@ -205,7 +205,8 @@ private def checkGrowthOwner (p : Program) : IO Unit := do
   let [(m, Modules.Stage.semantic, r)] := faults
     | throw (IO.userError s!"expected one semantic FN-6 report for Grow.more, got {repr faults}")
   unless m == rootMod && r.site == signAt 13 39 && r.repair.isSome &&
-      r.payload == [growId.text, growId.text, (growTy (.param 0)).text] do
+      r.payload == [growId.text, growId.text,
+        L3.ArgumentTable.render (.nominal growId [.typeParam 0])] do
     throw (IO.userError s!"expected FN-6 in the module declaring Grow, got {repr faults}")
 
 #eval checkGrowthOwner outside
