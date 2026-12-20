@@ -170,6 +170,36 @@ private def memberUseItems : List TyW := [[.fnArg ⟨.here, ["B", "run"]⟩ 0]]
 #guard readsHelper (splitScope false) groupUseItems false
 #guard readsHelper (splitScope false) memberUseItems false
 
+-- The qualifier selects the second introduction. It stays attached to
+-- the member when the member is itself the argument of another entry.
+#guard
+  let work := ifaceView "Work" [{ name := "run", sig := unitSigW, site := cat 5 8 }]
+    (cat 2 9) [{ name := "X" }]
+  let introOf (x : String) : Generic :=
+    { name := "Work", kind := "interface", group := some (here "Work"), binders := [x] }
+  let d := fnView "caller" { generics := [introOf "T", introOf "U"] } [] (cat 20 50)
+  let helper := unitFnAt "helper" 10 [{ name := "f", kind := "fn", fnSig := some unitSigW }]
+  let p := constructed [.decl work, .decl helper, .decl d]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  let e : BindEntry := { member := "run", fn := ⟨.here, ["Work", "run"]⟩,
+    qualifier := [tyN "U"], site := cat 30 35 }
+  let nested := { splitEntry true with targs := [entryItem e] }
+  let read (item : BindEntry) := FullArguments.read sc none e.site [entryItem item]
+  let resolve (item : BindEntry) := (resolveFns sc none e.site [entryItem item]).run' []
+  decide (EntryIntact e) && decide (EntryIntact nested) &&
+    match read e, resolve e, read nested, resolve nested with
+    | some [.fnParam 1], some [.formal 1], some [.function r [.fnParam 1]], some [.entry t [.formal 1] none] =>
+      r == .decl bundleModule "helper" && t == r
+    | _, _, _, _ => false
+
+-- The same stream can cross the qualifier boundary too. Keep the
+-- qualifier separate even if a member cannot take further arguments.
+#guard
+  let e := { splitEntry true with qualifier := [tyN "T"], targs := [tyN "Box" [tyP "u8"]] }
+  let crossed := { e with qualifier := [[]], targs := [(e.qualifier ++ e.targs).flatten] }
+  entryStream e == entryStream crossed && entryItem e == entryStream e &&
+    decide (EntryIntact e) && !decide (EntryIntact crossed) && (entryItem crossed).isEmpty
+
 -- A missing item fails a read. An empty list supplies zero positions.
 #guard
   let sc := splitScope false

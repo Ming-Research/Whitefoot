@@ -11,10 +11,10 @@ about the other module's inventory verdict or function bodies is needed.
 
 namespace Kernel.L3.ApplicationReports
 
-open Modules (Program ModId FileId DeclRef DeclView BoundUnit)
+open Modules (ModId FileId DeclRef DeclView BoundUnit)
 open Modules.Selection (bind_ok)
 
-variable {p : Program} {m n : ModId} {f : FileId} {d : DeclView} {u : BoundUnit}
+variable {p : Modules.Program} {m n : ModId} {f : FileId} {d : DeclView} {u : BoundUnit}
   {sc : NameScope} {x : String}
 
 private theorem first_record (unit : Modules.boundUnit p = .ok u) (mem : n ∈ u.modules)
@@ -59,7 +59,7 @@ private def matchesFn (x : String) (d : DeclView) := d.name == x && d.kind == .f
 
 private def rowFn (x : String) (row : FileId × DeclView) := matchesFn x row.2
 
-private def here (p : Program) (x : String) (d : DeclView) (f : FileId) :=
+private def here (p : Modules.Program) (x : String) (d : DeclView) (f : FileId) :=
   (p.view f).decls.any fun a => a.name == x && decide (a = d)
 
 private theorem here_of_mem (mem : d ∈ (p.view f).decls) (eq : d.name = x) : here p x d f = true :=
@@ -102,7 +102,7 @@ private theorem file_search {keep : FileId × DeclView → Bool} (files : List F
       rw [List.find?_cons, skip]
       exact ih found
 
-private def Chosen (p : Program) (n : ModId) (x : String) (d : DeclView) : Prop :=
+private def Chosen (p : Modules.Program) (n : ModId) (x : String) (d : DeclView) : Prop :=
   ∃ f, declSource p (.decl n x) d = some (n, f) ∧
     (Modules.inventory p n).find? (rowFn x) = some (f, d)
 

@@ -1775,6 +1775,11 @@ verdict or claim that a parser can produce the records.
   selects a member from the suffix of a binding's expansion. The
   corresponding function token in C has no children. Following a
   child or looking for a bare binding name cannot reach B's entry.
+  The qualified step now follows the resolved member ordinal into
+  that suffix. The [build of `Fixtures.TypeInterface`](https://github.com/Ming-Research/Whitefoot/actions/runs/50591909332/job/156107473993)
+  checked the positive report and proved that every supplier for
+  this selection ends at B's root 1, token 1. A second example keeps
+  two equal function values at distinct entry roots.
 * In the same run, a direct exchange with a written argument and an
   empty supplied prelude signature gave OP-10. Turning off the exchange
   flag gave FN-2 condition 4. `DirectChecks` now takes the exchange
@@ -1801,10 +1806,10 @@ In `Fixtures/ConstSources.lean`, `BindingScope.EntryBoundary` gives
 | `[[], [u8, u8]]` | fails | none |
 
 `entryArgumentFaults` in `Generics.lean` reads the stored list.
-`entryItem` in `Declarations.lean` keeps the two counts and flattens
+`entryItem` in `Declarations.lean` originally kept the two counts and flattened
 the qualifier and arguments. Both rows therefore have the same function
-token and tail. `Expands.function` splits that tail into two types
-even in the second row. The split crosses the empty item's boundary.
+token and tail. `Expands.function` could split that tail into two types
+even in the second row, crossing the empty item's boundary.
 
 The [proof check at `04208a2e0`](https://github.com/Ming-Research/Whitefoot/actions/runs/50572576319/job/156047675546)
 evaluated `splitReady` to true and checked an implication from that
@@ -1820,11 +1825,34 @@ inventory, cycle, initializer, other lookup and report premises.
   two kinds would have to equal the singleton header.
 
 The second record fails `SourceRecord.shape`. Neither implication
-requires that check. Changing only the reporting premise to read
-`e.targs` leaves the second contradiction. Whole bindings also expand
-`b.entries.map entryItem` in both `Expands.binding` and `bindingArgsAt`.
-Any agreement of item boundaries used there must still let independently
-readable children contribute their own reports under DIAG-4.
+requires that check. The report now requires expansion of `e.targs`.
+To rule out the second contradiction, `entryItem` checks that the
+stream splits into the original qualifier and arguments with no tail.
+Failure leaves one unreadable item at that ordinal. The original
+children remain available for DIAG-4. The three guards for the entry,
+the whole binding and the qualified member
+[failed at `f4d1387e9`](https://github.com/Ming-Research/Whitefoot/actions/runs/50574426968/job/156053496328).
+The [build of `Fixtures.ConstSources`](https://github.com/Ming-Research/Whitefoot/actions/runs/50585235399/job/156086941476)
+checked both readers on both rows and the separate FN-2 report on
+`Tag` at 31–34 following an empty item.
+
+#### A second lookup can change the expected kinds
+
+Two [failing guards in `Fixtures.BindingReports`](https://github.com/Ming-Research/Whitefoot/actions/runs/50585235399/job/156086941476)
+isolate different ways to lose a header.
+
+* The binding names an alias of an interface with one type parameter.
+  Adding a local type parameter of the alias's spelling lost the FN-3
+  condition 3 report on an empty argument list. The binding now uses
+  the interface that its own lookup selected.
+* A partial standard interface advertises a type parameter on `Clock`.
+  The resolved host identity still has no parameters. The nominal
+  check now compares the supplied type with the header of that identity,
+  retaining FN-2 condition 1 at 29–38.
+
+Both pairs of guards [built at `b4f95b388`](https://github.com/Ming-Research/Whitefoot/actions/runs/50587328125/job/156093383189).
+These are results for the named fixture modules. Other proof modules
+failed in the same jobs.
 
 ### Typing's statements (#1059)
 

@@ -109,7 +109,8 @@ private theorem childOrigin {tok j i : Nat} {s : Site}
     (hit : xs[i]? = some a) (sub : ChildPath a path (.nominal id args)) :
     Origin o s ws j (i :: path) id args := by
   have inner := (placed.pick pick).children take
-  obtain ⟨out, q, cs, supply, token, same⟩ := children.trace inner hit sub s
+  obtain ⟨out, q, cs, supply, token, same⟩ :=
+    children.trace (o := o.atToken (tok + 1)) inner hit sub s
   exact ⟨out, q, cs, .child _ _ _ _ _ _ _ _ _ _ pick take role supply, token, same⟩
 
 private theorem finalToken {o : ArgumentPosition} {q n rest items}
