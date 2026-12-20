@@ -1389,18 +1389,15 @@ private def chain (d : DeclView) :=
 private def forwarded : ArgumentPosition := ⟨chain outer, none, relay.site, 1, 0⟩
 private def choice : Selection := ⟨forwarded, [entryItem relay], 0, [0], fn, none⟩
 
-#guard (chain outer).p.unitModules == [bundleModule] &&
-  (type6Inventory fixtureParams l3Fixture (chain outer).p bundleModule).isEmpty &&
-  nominalHeader (chain outer) tagId == some [.ty] && !fitsNominal (chain outer) tagId [] &&
-  (argumentFaults (chain bound)).contains (nominalRejection (cat 71 74) tagId [.ty] [])
+#guard (chain outer).p.unitModules.contains bundleModule
+#guard (type6Inventory fixtureParams l3Fixture (chain outer).p bundleModule).isEmpty
+#guard nominalHeader (chain outer) tagId == some [.ty] && !fitsNominal (chain outer) tagId []
+#guard (argumentFaults (chain bound)).contains (nominalRejection (cat 71 74) tagId [.ty] [])
 
 private theorem noEmptyPath {o out : ArgumentPosition} {s j path} :
     ¬ SuppliesNominal out o s [] j path := by
   intro h
-  cases h with
-  | written => rename_i p _ _; cases p
-  | child => rename_i p _ _ _; cases p
-  | binding | entry => rename_i p _ _ _ _ _ _; cases p
+  cases h <;> cases ‹Picks ..›
 
 private theorem noMemberPath {o : ArgumentPosition} {q : Path} {out : ArgumentPosition}
     (read : Expands o.sc o.pt o.parent [[.fnArg q 0]] [fn]) :
@@ -1410,10 +1407,10 @@ private theorem noMemberPath {o : ArgumentPosition} {q : Path} {out : ArgumentPo
   intro h
   cases h with
   | binding | entry =>
-    rename_i p _ _ _ _ _ _
+    rename_i p inner
     cases (pick.unique p).2.1
   | child =>
-    rename_i items p splitItems _ inner
+    rename_i items role splitItems p inner
     have eq := (pick.unique p).2.1
     cases eq
     cases items with
