@@ -470,6 +470,7 @@ import Whitefoot.TypeProof.WrittenCycles
 import Whitefoot.TypeProof.WrittenUses
 import Whitefoot.TypeProof.Generated
 import Whitefoot.TypeProof.Calls
+import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.ModuleVerdicts
 import Whitefoot.TypeProof.ReportModules
 import Whitefoot.TypeProof.ReportStages
@@ -487,6 +488,7 @@ import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ConstApplications
+import Whitefoot.TypeProof.WrittenConsts
 import Whitefoot.TypeProof.FunctionChecks
 
 /-!

@@ -22,7 +22,7 @@ def Typed (inv : Inventory) (env : ConstEnv) : Prop :=
 
 /-- An identifier returns the stored value unchanged. Its type comparison
 uses the recursive Boolean equality on the whole type. -/
-private theorem sameType (a b : Ty) : (a == b) = true → a = b := by
+theorem sameType (a b : Ty) : (a == b) = true → a = b := by
   change a.beq b = true → _
   induction a using tyInduction generalizing b with
   | named id ts cs ih =>
