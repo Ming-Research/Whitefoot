@@ -4874,13 +4874,49 @@ store. The first clause of `CompareAt` now puts `y` beside `.one q`.
 Reverse this and apply `noProper`. No answer on a shorter pair is needed.
 The final clause, `filledPart`, only excludes coverage by individual slots.
 
-For steps compared from a common start, walk `judgeSteps` up to the
-appended step. An earlier `.separates` survives deletion of the last
-step and truncation at the old common length. An earlier `.overlaps`
-ends the comparison. If the appended step decides it, all preceding
-pairs were identical or transparent. Inspecting `stepJudge` leaves
-only a part (`next` or `free`) or `.measure i` with `i < Layout.slots`
-on the holder side. Even an empty range overlaps `filled`.
+**Stopping the common walk at the window.** Factor the induction of
+`ov_besideFrom` in `OwnProofs/Overlap.lean`, keeping that theorem's
+statement. Write `walk o xs` for `xs.foldl (ovStep tc val s) o`.
+Take the same hypotheses on the common start `o`, the cells, the entry
+answers and the current store, with `OkFrom` for `as` and `bs` alone.
+The proposed helper has the following implication.
+
+```text
+judgeSteps tc pr base as (bs ++ tail) same = .disjoint →
+  let x := walk o as
+  let y := walk o bs
+  let rs := as.drop bs.length
+  (ApartBaseO x y ∧ ApartBaseO y x) ∨
+    (x = walk y rs ∧ ∃ base' same', judgeSteps tc pr base' rs tail same' = .disjoint)
+```
+
+When `bs` ends, the second alternative holds with the current `base` and
+`same`. An empty left list cannot give a disjoint judgment. For two
+nonempty lists, `.separates` and transparent index or segment pairs with
+unequal offsets already give the first alternative by `ov_beside_tails`
+on the remaining **unextended** walks. An identical pair or a transparent
+pair with equal offsets gives equal next selections. Reuse
+`continueWalk`'s transport of sibling, distinctness and bound facts and
+extend the comparison base on the left. Dropping a step on each side
+leaves `rs` unchanged. The `.overlaps` verdict contradicts the hypothesis.
+With `tail = []` the residual judgment cannot be disjoint, giving the
+original theorem for all its callers.
+
+For `tail = [.part t .filled]`, keep the holder steps as compared and
+remove just the appended step from the window walk. In the mixed case
+that includes the step, the holder list is still cut at `m + 1`.
+For paths start at `rootSel`, use `Cut.facts` at the actual holder cut
+and the unextended window, and use `Selected.exactPath` for the window.
+For suffixes start at the same well-formed mapped selection and use
+`ov_stepsFrom`. In each case the holder walk encloses the targets and
+base, and `Sel.matchesCapture_prefix` for a singleton fixes the end of
+the window walk at `some (.one q)`. The first alternative therefore
+gives separation by
+`beside_of_walk` and `beside_under`. In the second, `rs` must be nonempty.
+The right list has just one step, so its pair must separate immediately.
+Inspecting `stepJudge` leaves only a part (`next` or `free`) or
+`.measure i` with `i < Layout.slots` on the holder side. Even an empty
+range overlaps `filled`.
 
 * Carry absence of part steps on the known path and the cover suffix
   in the proof of `Joins.PathFacts`. `Good.resolve` gets it for the
@@ -4891,25 +4927,21 @@ on the holder side. Even an empty range overlaps `filled`.
   (`anchor_pre`). `asOwn` and conversion of a rebound cover at a header
   discard its suffix, and `headerSteps` changes offsets only. These
   cases carry the property through the existing induction over passes.
-* A measure can be handled at the actual selection. This avoids needing
-  a premise about the origins of every measure in every provisional
-  loop summary. Start `Overlap.lean`'s `Inv2` on equal selections with
-  `ov_root_sibs` for paths or the well-formed mapped start for suffixes.
-  Advance by `ov_inv2_identical` and `ov_inv2_transparent` (index or
-  segment pairs). The unextended window walk ends at `.one q`, by
-  `matchesCapture_prefix` for a singleton. On the holder side pull
-  `Joins.Encloses` back to just after the measure by `enclose_prefix`.
-  Use the entire known walk for an anchor, including the steps past
-  the cut, or `ov_stepsFrom` and the captured prefix for a suffix.
-  No remaining step is a dereference. The measure must have stepped
-  from `.one u`, since failure cannot enclose a reference target or a
-  range base. Thus `u.below [i]` covers every target and any base.
-  By `ov_inv2_final`, `u` and `q` are equal or apart. Apartness descends
-  to those places. In the equality case `RowEditAccess.word_apart`
-  excludes every typed position below that word, using `storageAt` at
+* For a measure, the second alternative starts `rs` at `.one q` itself.
+  Use `Joins.enclose_prefix` on the steps after the measure, which contain
+  no dereference. The word `q.below [i]` then covers every target and any
+  base. This contradicts `RowEditAccess.word_apart` using `storageAt` at
   `q` and `targets_typed` for the qualified holder. A range supplies a
-  typed storage base even when it supplies no element. This reasoning
-  keeps the model's existing `measuresKept` premise intact.
+  typed storage base even when it supplies no element. This uses no
+  claim about measures in provisional loop summaries.
+
+This would change the internal induction used for ordinary comparisons.
+Keeping that proof separate and tracking `Inv2` in a second induction
+would leave it untouched, but would repeat the analysis of transparent
+steps and require a further equal-or-apart argument at the measure.
+The shared induction also avoids reconstructing a shorter judgment on
+the holder anchor. The different-root `.apart` case above still needs the
+original question.
 
 **What passes to another witness.** Counting from the length read,
 the two accesses in `RowPopShares` are at offsets 3 and 5. Offset 4
