@@ -584,7 +584,8 @@ theorem qualified_head_reported {pr : Params} {l3 : L3Params} {p : Modules.Progr
   obtain ⟨miss, get⟩ := qualified_group_miss single grp
   have access := Resolution.root_type_names checks hf hd hp hw (j := 0) rfl (.inr typeRoot)
   rw [get] at access
-  obtain ⟨r, hr⟩ := type_miss_reported (q := q) (pt := pt) (s := site) (fun e => access (by rw [e]))
+  obtain ⟨r, hr⟩ := type_miss_reported (q := q) (pt := pt) (s := site) (miss := miss)
+    (fun e => access (congrArg Except.error e))
   exact ⟨r, (elabTy_miss get).trans (by rw [hr])⟩
 
 /-- GRAM-2 gives a const item and a binding no generic list. -/
