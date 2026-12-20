@@ -11,6 +11,44 @@ namespace Kernel.Modules.Fixtures.WrittenArguments
 
 open Kernel.L3
 
+-- Neither list may use the referent of a Run in place of the item.
+-- The consumer needs only the witnesses for its own declaration.
+example {sc : NameScope} (lists : ExpansionWitnesses sc) (i : Nat) (c : CallW)
+    (mem : (i, c) ∈ sc.d.writtenCalls) :
+    (∃ xs, Expands sc (some i) c.site c.targs xs) ∧
+    (∃ ys, Expands sc (some i) c.site c.bare ys) :=
+  lists.call i c mem
+
+private def callLists (construct : Bool) (args : List TyW)
+    (expected : Option (List Argument) → Bool) (faults : List Staged) : Bool :=
+  let i := ifaceView "I" [] (cat 1 8)
+  let a := bindingView "A" "I" [] [] (cat 9 18)
+  let header : Sig := { generics := [{ name := "T" }, { name := "U" }] }
+  let f := fnView "f" header [] (cat 19 29)
+  let pair : DeclView := { kind := .struct, name := "Pair", header, site := cat 30 45 }
+  let site := cat 60 80
+  let call := if construct then { callW (here "Pair") site with bare := args }
+              else callW (here "f") site [] args
+  let d := fnView "caller" {} [stmt (.call call) (cat 59 81)] (cat 46 90)
+  let p := constructed [.decl i, .decl a, .decl f, .decl pair, .decl d]
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  SourceRecord.shape d && writtenType8Faults sc (Inventory.ofProgram sc.pr sc.l3 p) d == faults &&
+    match d.writtenCalls with
+    | [(0, c)] =>
+      let read := FullArguments.read sc (some 0) c.site
+      c.site == site && expected (read (if construct then c.bare else c.targs)) &&
+        (read (if construct then c.targs else c.bare)).any List.isEmpty
+    | _ => false
+
+-- The empty group consumes a token between the two types. The
+-- unused list on each call has a successful empty reading.
+#guard [false, true].all fun construct =>
+  callLists construct [tyP "u8", tyN "A", tyP "u64"]
+    (fun | some [.int 8 false, .int 64 false] => true | _ => false) []
+#guard [false, true].all fun construct =>
+  callLists construct [tyN "Run" [tyP "u8"], tyP "u64"] Option.isNone
+    [(.semantic, plainRej "TYPE-8" (cat 60 80) ["Run<u8>", "type argument"])]
+
 private def formal (name : String) : Generic :=
   { name, kind := "fn", fnSig := some unitSigW }
 
