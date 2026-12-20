@@ -149,7 +149,7 @@ CellsCommuteWithSubstitution L3 proved cellsCommuteWithSubstitution
 CopyImpliesDrop L3 proved copyImpliesDrop
 EqualityTypeIsCopy L3 proved equalityTypeIsCopy
 EqValueIsIdentity L3 proved eqValueIsIdentity
-PlacementHoldsInInstances L3 open
+PlacementHoldsInInstances L3 proved placementHoldsInInstances
 CeilingWellFormed L3 open
 AllocSizeTotal L3 open
 ConstEvalTyped L3 open
@@ -161,8 +161,9 @@ DropDecides L3 open
 EqTypeDecides L3 open
 ReleasePartsDecides L3 open
 ConstAdmittedDecides L3 open
+# TypeProof/Placement.lean proves placementDecides_of from SummaryFixedPoint.
 PlacementDecides L3 open
-PlaceFaultReached L3 open
+PlaceFaultReached L3 proved placeFaultReached
 LayoutDecides L3 open
 LookupUnique L3 open
 LookupByRoleOnly L3 open
