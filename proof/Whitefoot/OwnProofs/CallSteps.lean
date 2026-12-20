@@ -2774,6 +2774,21 @@ private theorem stepsFrom_row (tc : TypeCells Ty) (val : Valuation) (u : Store)
       exact ih _
   exact fold _
 
+/-- Compare the argument itself when the update takes its old value. -/
+private theorem RowActual.baseOperand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : Held}
+    {u : Store} {G : TargetMap} {rt : Root → Option Ty}
+    (a : RowActual c val st store act sa b written off e i p v)
+    (h : CheckedCall c val st store act sa b args written off)
+    (good : Joins.Good (fun _ => True) sa)
+    (shared : targetsShared c.tc val u rt c.body act G sa = true)
+    (formed : resolveFormation c val u act [] p = v.sel?) :
+    ∃ l ∈ resolve sa p, ∃ x, v.sel? = some x ∧ RowComparison.Selected c.tc val u act G l x := by
+  obtain ⟨_, _, ht⟩ := a.param
+  obtain ⟨nd, valid⟩ := (h.origin a.actual ht a.selection).ready good
+  obtain ⟨x, hx, _⟩ := a.selection.concrete
+  obtain ⟨l, hl, sel⟩ := RowComparison.operand (c := c) good shared nd valid (formed.trans hx)
+  exact ⟨l, hl, x, hx, sel⟩
+
 /-- Use one successful formation at the common boundary. The effect
 path extends its location only when the captured selection projects
 storage. A range length therefore cannot become a child of a slot. -/
@@ -2787,10 +2802,7 @@ private theorem RowActual.operand {e : RowEntry} {i : Nat} {p : RPlace Ty} {v : 
     (hq : q ∈ heldRowPlaces e.path (some v)) :
     ∃ l ∈ resolve sa p, ∃ y : Sel, q ∈ y.places ∧
       RowComparison.Selected c.tc val u act G (l.extend (e.path.steps.map RowStep.toStepR)) y := by
-  obtain ⟨_, _, ht⟩ := a.param
-  obtain ⟨nd, valid⟩ := (h.origin a.actual ht a.selection).ready good
-  obtain ⟨x, hx, _⟩ := a.selection.concrete
-  obtain ⟨l, hl, sel⟩ := RowComparison.operand (c := c) good shared nd valid (formed.trans hx)
+  obtain ⟨l, hl, x, hx, sel⟩ := a.baseOperand h good shared formed
   change q ∈ ((rowSels e.path.steps v.sel?).map Sel.places).getD [] at hq
   rw [hx] at hq
   cases hy : rowSels e.path.steps (some x) with
@@ -6786,16 +6798,12 @@ private theorem Realized.StepFrom.callControl {entry resume : P} {args : List (S
   · rw [← sid]
     simp [Machine.strand?, commit, Machine.setStrand, Machine.setCounts, Machine.emit_strands, hone]
 
-/-- The location used to check an update comes from the state just
-before its event. The saved destination lies under that location in
-the store left by the row, even for a target reached through a cover. -/
-private theorem UpdatePush.targetLocation (u : UpdatePush R) :
-    let sa := stateBeforeLast u.ctx u.input u.node.evs
+/-- Recover the checked argument list, independently of the location
+that happened to satisfy the control's existential check. -/
+private theorem UpdatePush.checkedArgs (u : UpdatePush R) :
     u.args.map Prod.fst = ((R.prog[u.fa]?).map Body.boundNames).getD [] ∧
     callArgsMatch u.ctx R.prog (R.val u.before u.caller) u.store u.caller.act
-      u.input u.node.evs u.events (.call u.callee.point u.args [u.dest] u.resume) = true ∧
-    ∃ l ∈ resolve sa u.target, Joins.Resolved l ∧
-      concretizesB u.ctx.tc (R.val u.before u.caller) u.store u.caller.act l u.dest = true := by
+      u.input u.node.evs u.events (.call u.callee.point u.args [u.dest] u.resume) = true := by
   obtain ⟨c, a, node, here, acts, leaves⟩ := stepRealizes_ok
     (u.step.realizesRow u.pending u.mode u.frames u.result u.point)
   simp only [u.lookup, Option.some.injEq, Prod.mk.injEq] at here
@@ -6806,38 +6814,25 @@ private theorem UpdatePush.targetLocation (u : UpdatePush R) :
   generalize nodeReleases u.ctx u.input u.node.evs = z at ctrl
   obtain ⟨rels, ends⟩ := z
   simp only [u.last, Bool.and_eq_true] at ctrl
-  obtain ⟨l, hl, hit⟩ := List.any_eq_true.mp ctrl.2.2
-  refine ⟨beq_iff_eq.mp ctrl.2.1.1.2, (stepLeaves_parts leaves).2.2.1, l, hl, ?_, hit⟩
-  obtain ⟨b, hb, hin, hn, ctx⟩ := nodeAt?_some u.lookup
-  obtain ⟨_, _, _, _, _, cover, _⟩ := u.step.1.1
-  unfold rowsCover at cover
-  have event := atLastEvent (R := R) cover hb hn (Realized.stateAt_of (R := R) hb hin) u.last
-  rw [ctx] at hl
-  have under := List.all_eq_true.mp (Bool.and_eq_true_iff.mp event).2 l hl
-  rintro step mem rfl
-  exact no_referent (xs := l.known.steps) (Bool.and_eq_true_iff.mp under).1 mem
+  exact ⟨beq_iff_eq.mp ctrl.2.1.1.2, (stepLeaves_parts leaves).2.2.1⟩
 
-/-- Recover the actual argument and the target of each entry write.
-The stores on the two sides of the comparison can differ. When the
-roots separate, each store's own entry bindings suffice. Otherwise the
-remaining path comparison uses the plain argument for a take and the
-argument extended by the effect path for a copy. -/
+/-- The target and each reference argument are compared at the same
+boundary, with the same interpretation of covers. Taking a value compares
+the whole argument. Copying compares only the storage its write selects. -/
 private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequential = true)
-    (row : RowEventsAgreeShared)
-    (compare :
-      let sa := stateBeforeLast u.ctx u.input u.node.evs
-      let val := R.val u.before u.caller
-      ∀ l ∈ resolve sa u.target, Joins.Resolved l →
-        concretizesB u.ctx.tc val u.store u.caller.act l u.dest = true →
-        ∀ d ∈ u.body.row, d.cat = .writes → ∀ i p v r,
-          CallRowSelection u.ctx val u.before.store u.store u.caller.act sa u.body u.actuals 1 d i p v r →
-          rootsApart l.root r.root = false → ∀ x ∈ v.targets.getD [],
-            x.below d.path.below ∈ heldRowPlaces d.path (some v) →
-            let steps := if targetConsumed u.ctx u.target then [] else d.path.steps
-            judgeLoc u.ctx.tc u.ctx.proves l (r.extend (steps.map RowStep.toStepR)) = .disjoint →
-              u.dest.overlaps (x.below (steps.map RowStep.part)) = false) :
+    {now : Store} {G : TargetMap} {rt : Root → Option Ty}
+    (good : Joins.Good (fun _ => True) (stateBeforeLast u.ctx u.input u.node.evs))
+    (shared : targetsShared u.ctx.tc (R.val u.before u.caller) now rt u.ctx.body u.caller.act G
+      (stateBeforeLast u.ctx u.input u.node.evs) = true)
+    (facts : RowComparison.Facts u.ctx.tc u.ctx.proves (R.val u.before u.caller)
+      u.before.store now u.caller.act)
+    (target : ∃ l ∈ resolve (stateBeforeLast u.ctx u.input u.node.evs) u.target,
+      RowComparison.Selected u.ctx.tc (R.val u.before u.caller) now u.caller.act G l (.one u.dest))
+    (formed : ∀ e i p v, RowActual u.ctx (R.val u.before u.caller) u.before.store u.store u.caller.act
+      (stateBeforeLast u.ctx u.input u.node.evs) u.body u.actuals 1 e i p v →
+        resolveFormation u.ctx (R.val u.before u.caller) now u.caller.act [] p = v.sel?) :
     u.writeSelections := by
-  obtain ⟨names, matched, l, hl, resolved, hit⟩ := u.targetLocation
+  obtain ⟨names, matched⟩ := u.checkedArgs
   obtain ⟨b, hb, hin, hn, ctx⟩ := nodeAt?_some u.lookup
   let c := ctxAt R.tc (R.pr u.fn) b u.j
   change u.ctx = c at ctx
@@ -6854,41 +6849,32 @@ private theorem UpdatePush.matchWrites (u : UpdatePush R) (hseq : R.prog.sequent
   have eq := Option.some.inj (sy.symm.trans sx)
   subst y
   have act := congrArg Frame.act (List.cons.inj (fy.symm.trans fx)).1
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, after⟩ :=
-    u.step.callResume row u.pending u.mode u.frames u.result
-  simp only [frameAgrees, heldWellFormed, Bool.and_eq_true] at after
   dsimp only [UpdatePush.writeSelections]
-  rw [ctx] at hl hit compare ⊢
+  rw [ctx] at good shared facts target formed ⊢
+  obtain ⟨l, hl, left⟩ := target
   intro w hw
   rw [store, act] at hw
-  obtain ⟨d, i, p, v, r, hd, cat, sel, hwritten, _, under, _⟩ :=
+  obtain ⟨d, i, p, v, _, hd, cat, sel, hwritten, _⟩ :=
     call.writeActual bind params attr hw
-  obtain ⟨q, hq, rfl⟩ := heldRowPlaces_target hwritten
-  have entry := sel.toRowActual.substituted hd
+  have a := sel.toRowActual
+  have entry := a.substituted hd
   rw [cat] at entry
   refine ⟨i, d.path.subst p, l, entry, hl, ?_⟩
-  have sep :
-      let steps := if targetConsumed c u.target then [] else d.path.steps
-      judgeLoc c.tc c.proves l (r.extend (steps.map RowStep.toStepR)) = .disjoint →
-        u.dest.overlaps (q.below (steps.map RowStep.part)) = false := by
-    cases apart : rootsApart l.root r.root with
-    | false => exact compare l hl resolved hit d hd cat i p v r sel apart q hq hwritten
-    | true =>
-      have left := selectedRoot after.1.2.2.1 resolved hit
-      have nd := resolvedBeforeRow (l := r) (d := d.path) (Bool.and_eq_true_iff.mp under).1
-      have right := selectedRoot after.1.2.2.1 nd (locHolds_concretizesB sel.holds q hq)
-      intro _ _
-      exact ov_overlaps_of_root (ov_rootOK_apart apart left right)
   split
-  · rename_i take
-    refine ⟨p, r, q, sel.actual, sel.resolved, ov_covers_below q _, ?_⟩
-    have empty : r.extend [] = r := by cases r <;> simp [Loc.extend, RPlace.extend]
-    simpa [take, empty, Place.below, overlapsLoc] using sep
-  · rename_i copy
+  · obtain ⟨q, hq, rfl⟩ := heldRowPlaces_target hwritten
+    obtain ⟨r, hr, x, hx, right⟩ := a.baseOperand call good shared (formed _ _ _ _ a)
+    have targets : v.targets = some x.places := by
+      cases v <;> simp [Held.sel?] at hx <;> subst x <;> rfl
+    rw [targets, Option.getD_some] at hq
+    refine ⟨p, r, q, a.actual, hr, ov_covers_below q _, ?_⟩
+    intro sep
+    exact ((RowComparison.compare facts left right).2.2 sep).1 u.dest (by simp [Sel.places]) q hq
+  · obtain ⟨r, hr, x, hw', right⟩ := a.operand call good shared (formed _ _ _ _ a) hwritten
     refine ⟨r.extend (d.path.steps.map RowStep.toStepR), ?_, ?_⟩
     · rw [resolve_row_subst]
-      exact List.mem_map_of_mem sel.resolved
-    · simpa [copy, RowPath.below, overlapsLoc] using sep
+      exact List.mem_map_of_mem hr
+    · intro sep
+      exact ((RowComparison.compare facts left right).2.2 sep).1 u.dest (by simp [Sel.places]) w hw'
 
 omit [Code C P] [DecidableEq Ty] in
 /-- A sequential program runs no atomic statement, so no stack gives an
