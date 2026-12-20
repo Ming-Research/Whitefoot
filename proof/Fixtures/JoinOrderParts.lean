@@ -1,4 +1,5 @@
-import Whitefoot
+import Whitefoot.ConcurrencyProof.JoinOrder
+import Whitefoot.ConcurrencyProof.MemberJoin
 
 /-! # The six parts of the ordered replay feed the join transfer (#1131)
 
