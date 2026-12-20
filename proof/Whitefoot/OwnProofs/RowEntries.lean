@@ -1,4 +1,5 @@
 import Whitefoot.OwnProofs.RowBinding
+import Whitefoot.OwnProofs.RowEditShares
 import Whitefoot.OwnProofs.RowPrefixes
 import Whitefoot.OwnProofs.StackOrder
 
@@ -29,13 +30,13 @@ theorem framesDistinct : FramesDistinct := by
 /-- Repack the individual witnesses for one boundary under the original
 map, including the known and relative selections of the same location. -/
 theorem RowContext.sharedAtBoundary {C P Ty : Type} [Code C P] [DecidableEq Ty]
-    (d : RowContext C P Ty) (induct : RowSharingInduction) (edits : RowEditShares)
+    (d : RowContext C P Ty) (induct : RowSharingInduction) (pop : RowPopShares)
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) :
     ∃ G, targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
       (d.captures pre).input = true := by
   obtain ⟨G, entry⟩ := d.shares
   have atCut := (induct framesDistinct rowComparisonSound rowPrefixCorrespondence
-    RowBinding.rowBindingShares edits).1 C P Ty d G entry pre s prior cut
+    RowBinding.rowBindingShares RowEditAccess.rowEditShares pop).1 C P Ty d G entry pre s prior cut
   refine ⟨G, List.all_eq_true.mpr ?_⟩
   intro h member
   cases hv : h.invalid with

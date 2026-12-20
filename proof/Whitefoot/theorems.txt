@@ -212,7 +212,9 @@ ConstArgumentSources L3 proved constArgumentSources
 # #1379 TypeProof/ConstApplications.lean joins the three declaration
 # statements in constApplicationSources_of_parts for #1342.
 ConstApplicationExpansions L3 open
-ConstApplicationPositions L3 open
+# #1384 TypeProof/ConstPositions.lean uses ConstArgumentSources and
+# ModuleReportSources. The proof needs no open chapter premise.
+ConstApplicationPositions L3 proved constApplicationPositions
 ConstApplicationReceivers L3 open
 ConstApplicationSources L3 open
 InventorySources L3 open
@@ -405,13 +407,14 @@ RowPrefixBindings L4 proved rowPrefixBindings
 RowPrefixReferences L4 proved rowPrefixReferences
 RowPrefixWindows L4 proved rowPrefixWindows
 RowPrefixCorrespondence L4 proved rowPrefixCorrespondence
-# Part 5c4d, OwnProofs/Interface.lean, OwnProofs/RowEdit.lean and OwnProofs/RowBinding.lean.
-# The access proof takes RowEditWalk as a premise.
+# Part 5c4d: binding, walk and access proofs in OwnProofs/.
+# RowPopShares covers the consumption and length write of an end take.
 # #1517 OwnProofs/RowEntries.lean, from WaitingStackOrder.
 FramesDistinct L4 proved framesDistinct
 RowBindingShares L4 proved RowBinding.rowBindingShares
 RowEditWalk L4 proved RowEdit.rowEditWalk
-RowEditShares L4 open
+RowEditShares L4 proved RowEditAccess.rowEditShares
+RowPopShares L4 open
 # Part 5c4e, OwnProofs/RowShares.lean
 RowSharingInduction L4 open
 RowKeepsSharing L4 open
