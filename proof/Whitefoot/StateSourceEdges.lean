@@ -230,7 +230,7 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
           else
             match targetActs rd fuel (nm "written") (nm0 "result") p,
                 (placeActs (σ := σ) rd (nm "written") fuel p).bind fun (_, q) =>
-                  if q.path.isEmpty then some q.root else none with
+                  if q.path.isEmpty then q.root else none with
             | some ws, holder => callEdge 0 next dc ws none holder
             | none, _ => []
         | none =>
@@ -367,12 +367,13 @@ def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (s
           | none => some []
         match placeActs rd (nm "handle") fuel target, tys, guard with
         | some (hacts, q), some (sty, rty), some gs =>
-          if q.through.isSome then []
-          else
+          match q.root, q.through with
+          | some root, none =>
             edge 0 (some entry)
-              (hacts ++ [.read (nm "handle") q.root q.path, .atomic state (nm "state") sty (nm "atomic"),
+              (hacts ++ [.read (nm "handle") root q.path, .atomic state (nm "state") sty (nm "atomic"),
                 .form (nm "reference") state [] rty none, .declare x binder (nm "reference") (nm "binding")] ++ gs)
               none none [(nm "state", state)]
+          | _, _ => []
         | _, _, _ => []
       | _, _ => []
     | _, _ => []
