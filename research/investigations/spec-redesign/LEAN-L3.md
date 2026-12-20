@@ -357,7 +357,7 @@ supply, so its row names piece 11 as a whole.
 | 16.2 #1562 | `CycleFields.lean` | `LayoutFieldsRetained` for regular inventories | Written applications, lookup, FN-6 and the projection lemmas of 13 |
 | 16.3 #1563 | `CycleSearch.lean` | `LayoutSearchExact` for both queries, excluded fields, agreement of field decisions and traversals | Indexed steps and search of 16.1 |
 | 16.4 #1564 | `CycleReports.lean` | `LayoutReportsExact` for eligible fields, diagnostics and agreement of reports | Traces and reporting of 16.1, lookup |
-| 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
+| 17 #1065 | `Layout.lean` | `layoutDecides`, `ceilingWellFormed`, `allocSizeTotal` and `layoutAcyclicWellFormed_of` | Only the last takes `PartTypesFinite` (13f), using the cycle lemmas in `RootCycles.lean` (#1322). The decision uses `summaryFixedPoint` (4) and the parameter demand proof in `Capabilities.lean`. |
 | 18 #1066 | `Release.lean` | `ReleasePartsDecides` with substituted zero conditions | 3, 4, 9, 13 |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
 | 20 #1068 | `Segments.lean` | `SegmentReadback` for construction, measures, extents and the places selected | 19 |

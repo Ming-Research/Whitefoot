@@ -150,8 +150,8 @@ CopyImpliesDrop L3 proved copyImpliesDrop
 EqualityTypeIsCopy L3 proved equalityTypeIsCopy
 EqValueIsIdentity L3 proved eqValueIsIdentity
 PlacementHoldsInInstances L3 proved placementHoldsInInstances
-CeilingWellFormed L3 open
-AllocSizeTotal L3 open
+CeilingWellFormed L3 proved ceilingWellFormed
+AllocSizeTotal L3 proved allocSizeTotal
 ConstEvalTyped L3 proved constEvalTyped
 ReleaseCellCovers L3 proved releaseCellCovers
 # TypeProof/Capabilities.lean takes SummaryFixedPoint for copyDecides_of,
@@ -164,7 +164,7 @@ ConstAdmittedDecides L3 open
 # TypeProof/Placement.lean proves placementDecides_of from SummaryFixedPoint.
 PlacementDecides L3 open
 PlaceFaultReached L3 proved placeFaultReached
-LayoutDecides L3 open
+LayoutDecides L3 proved layoutDecides
 LookupUnique L3 open
 LookupByRoleOnly L3 open
 LookupExtendsResolve L3 open
@@ -179,6 +179,7 @@ LayoutFieldsRetained L3 open
 LayoutSearchExact L3 open
 LayoutReportsExact L3 open
 LayoutCycleDecides L3 open
+# TypeProof/Layout.lean proves layoutAcyclicWellFormed_of from PartTypesFinite.
 LayoutAcyclicWellFormed L3 open
 # boundGrantsCapability_of uses the same SummaryFixedPoint premise.
 BoundGrantsCapability L3 open
