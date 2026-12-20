@@ -40,6 +40,10 @@ class TransitionBusy(Refusal):
     """A different claimant is inspecting or updating the lock name."""
 
 
+class RetirementCleanupError(Refusal):
+    """Discarding the detached reservation failed after the lock was removed."""
+
+
 def file_identity(info):
     return f"{info.st_dev}:{info.st_ino}"
 
@@ -298,6 +302,14 @@ def log(event, lock, record=None, **details):
     print(f"measure-lock: {event} {lock} {json.dumps(details, sort_keys=True)}", file=sys.stderr, flush=True)
 
 
+def log_retirement_failure(lock, record, operation, error, *, released=False):
+    if isinstance(error, RetirementCleanupError):
+        operation = "clean detached reservation"
+        released = True
+    event = "release cleanup failed" if released else "retained"
+    log(event, lock, record, operation=operation, reason=str(error))
+
+
 @contextmanager
 def transitions(lock):
     state = state_directory(lock)
@@ -338,7 +350,10 @@ def retire(lock, state, snapshot):
         lock.unlink()
     except (FileNotFoundError, IsADirectoryError) as error:
         raise Refusal("measurement link was removed or replaced before unlink") from error
-    retire_record(state)
+    try:
+        retire_record(state)
+    except (OSError, ValueError) as error:
+        raise RetirementCleanupError(str(error)) from error
 
 
 def reserve(lock, record, command):
@@ -352,6 +367,7 @@ def reserve(lock, record, command):
         if reservation is not None:
             old = reservation.record
             operation = "inspect cgroup"
+            released = False
             try:
                 evidence = drained(old)
                 operation = "check owner exit"
@@ -362,9 +378,11 @@ def reserve(lock, record, command):
                 else:
                     if read_reservation(active) != reservation:
                         raise Refusal("detached measurement record was replaced")
+                    operation = "clean detached reservation"
+                    released = True
                     retire_record(state)
             except (Refusal, OSError, ValueError) as error:
-                log("retained", lock, old, operation=operation, reason=str(error))
+                log_retirement_failure(lock, old, operation, error, released=released)
                 raise
             log("recovered", lock, old, evidence=evidence, claimant=record["id"],
                 claimant_run=record["run"], claimant_runner=record["runner"])
@@ -425,25 +443,32 @@ def run(lock, mode, phase, command):
     owner = os.getpid()
     _, owner_start = process_identity(owner)
     status = launch(token, owner, owner_start, phase, command)
-    snapshot = read_lock(lock, state_directory(lock))
+    exit_status = 128 - status if status < 0 else status
+    try:
+        snapshot = read_lock(lock, state_directory(lock))
+    except (Refusal, OSError, ValueError) as error:
+        log("release refused", lock, id=token, phase=phase, operation="read reservation", reason=str(error))
+        return exit_status or (0 if mode == "cleanup" else BUSY)
     if snapshot is None or snapshot.reservation.record["id"] != token:
         raise Refusal(f"scope setup or reservation failed for {phase} (exit {status})")
     record = snapshot.reservation.record
     operation = "enter transition"
+    released = False
     try:
         with transitions(lock) as state:
             operation = "inspect cgroup"
             evidence = drained(record)
             operation = "retire reservation"
             retire(lock, state, snapshot)
+            released = True
             operation = "leave transition"
     except (Refusal, OSError, ValueError) as error:
-        log("retained", lock, record, operation=operation, reason=str(error))
+        log_retirement_failure(lock, record, operation, error, released=released)
         if status == 0 and mode != "cleanup" and not isinstance(error, TransitionBusy):
             return BUSY
     else:
         log("released", lock, record, evidence=evidence)
-    return 128 - status if status < 0 else status
+    return exit_status
 
 
 def main(args):
