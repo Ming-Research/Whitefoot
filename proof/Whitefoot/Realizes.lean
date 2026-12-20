@@ -1128,10 +1128,15 @@ entry, or `none` where an event cannot stand (`Ev.openAfter`). -/
 def Node.openAfter (node : Node Ty) (o : Option String) : Option (Option String) :=
   node.evs.foldlM (fun o e => Ev.openAfter o e) o
 
-/-- The atomic statement open on entry to each node, in one pass in source
-order: none at the entry node, and at another node what the first of its
-forward predecessors that is reached leaves open; `none` at a node no such
-predecessor reaches. -/
+/-- A body needs atomic pairing even if it contains only an end. -/
+def Body.hasAtomic (b : Body Ty) : Bool :=
+  b.nodes.any fun node => node.evs.any fun
+    | .atomicBegin .. | .atomicEnd .. => true
+    | _ => false
+
+/-- One forward pass labels the entry with `some none` (closed) and each
+later node with the first available output of a forward predecessor.
+An absent label means the forward pass did not reach the node. -/
 def Body.opensOnEntry (b : Body Ty) : List (Option (Option String)) :=
   (List.range b.nodes.length).foldl (fun acc j =>
     let into : Option (Option String) :=
@@ -1140,22 +1145,30 @@ def Body.opensOnEntry (b : Body Ty) : List (Option (Option String)) :=
         ((acc[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)).head?
     acc ++ [into]) []
 
-/-- Whether a body's atomic statements are closed as the construct table's
-blocks are, on every path: a begin is reached with no statement open, an end
-with its own statement open, and a return or a transfer with none open
-(`Ev.openAfter`); the forward predecessors of a node that are reached leave
-one statement open, and each backedge leaves open what enters its loop's
-head. So every path from a begin reaches its statement's end before another
-begin, the end of another statement or the activation's exit, and an end
-completes the statement whose binding it names [SHARE-2, SHARE-3]. -/
+/-- Each labelled node admits its events and all labelled forward
+predecessors agree on its input. In a body with a begin or end, every
+backedge from a labelled node must also reach a labelled node with the
+same open statement (or both closed). This keeps a backedge from entering
+an unchecked end that would release a caller's holding [SHARE-2, SHARE-3]. -/
 def Body.atomicsClosed (b : Body Ty) : Bool :=
   let ins := b.opensOnEntry
+  let atomic := b.hasAtomic
   let outAt := fun (i : Nat) => ((ins[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)
   let leaves := fun (o : Option String) (i : Nat) => ((ins[i]?).bind id).isNone || outAt i == some o
   (List.range b.nodes.length).all fun j =>
     match (ins[j]?).bind id with
     | none => true
-    | some o => (outAt j).isSome && (preds b j).all (leaves o) && (backPreds b j).all (leaves o)
+    | some o =>
+      match outAt j with
+      | none => false
+      | some out =>
+        (preds b j).all (leaves o) &&
+          match (b.nodes[j]?).bind (·.back) with
+          | none => true
+          | some k =>
+            match (ins[k]?).bind id with
+            | none => !atomic
+            | some head => out == head
 
 /-- Whether a body's atomic statements have the form the construct table gives
 them. No place an event names or a guard reads is rooted at an object's state:
@@ -2619,9 +2632,69 @@ def rowSources (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (entry : Store
     eventSources c prog val entry rt act before s e &&
       rowSources c prog val entry rt act before (captureEvent c val act before s e) es
 
+/-- Inspect the object even for a reference to a part of its state.
+A range names its base even when it has no elements. -/
+def Held.allStates (h : Held) (test : ObjId → Bool) : Bool :=
+  let check := fun p : Place => match p.root with
+    | .state o => test o
+    | _ => true
+  h.base.all check && (h.targets.getD []).all check
+
+/-- A saved entry target cannot get its type from a statement binding
+of this activation. Inspect the same whole-state references as
+`stackRootTy`, including a binding still stored after a scope exit. -/
+def Body.stateApart (b : Body Ty) (act : ActId) (s : Store) (o : ObjId) : Bool :=
+  b.atomicBinders.all fun x => s.root? (.binding act x) != some (.ref ⟨.state o, []⟩)
+
+/-- Whether activation `act` of body `b` holds no reference into state
+among those whose selections the frame invariant types: the entry of each
+reference parameter the row reaches, each argument temporary of a
+reference parameter, and each reference variable `a` holds valid. -/
+def Body.refsOutsideState (b : Body Ty) (act : ActId) (a : AState Ty) (s : Store) : Bool :=
+  let free := fun x => (s.root? (.binding act x)).all fun v => v.allStates fun _ => false
+  ((List.range b.params.length).all fun k =>
+    match b.params[k]? with
+    | some (x, _, .ref) => (!b.inRow x || free (entryName x)) && free (tempName "arg" k)
+    | _ => true) &&
+    a.holders.all fun h => h.invalid.isSome || free h.name
+
+/-- Whether each frame of `callers`, judged against the state on entry to
+its node that `nodes` gives, holds no reference into state
+(`Body.refsOutsideState`). A frame at no node fails. -/
+def callersOutsideState {P : Type} (nodes : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty))
+    (nodeOf : P → Option (Nat × Nat)) (callers : List (Frame P)) (s : Store) : Bool :=
+  callers.all fun g =>
+    match (nodeOf g.point).bind fun (fn, j) => nodes fn j with
+    | some (c, a, _) => c.body.refsOutsideState g.act a s
+    | none => false
+
+/-- A statement cannot begin while a frame of its strand holds a
+reference into state, the running one by `a` and those below it by
+`callers` (`callersOutsideState`). A state passed at a reached parameter
+excludes a begin or an access through a local statement. Compare its
+object with this activation's statement bindings on both sides of the row,
+using the input selection both times. A helper may still read or write
+through the parameter [SHARE-2, WAIT-1]. -/
+def atomicSources (c : Ctx Ty) (entry after : Store) (act : ActId) (a : AState Ty)
+    (node : Node Ty) (callers : Bool) : Bool :=
+  let begins := node.evs.any fun
+    | .atomicBegin .. => true
+    | _ => false
+  let lookup := fun x => entry.root? (.binding act x)
+  let noLocalState := !begins && (nodeAccesses c a node.evs).all fun sa =>
+    sa.locs.all fun l => match l.root with
+      | .state _ => false
+      | _ => true
+  (!begins || (c.body.refsOutsideState act a entry && callers)) &&
+    (c.body.row.all fun e => (lookup (entryName e.path.param)).all fun v =>
+      v.allStates fun o =>
+        noLocalState && c.body.stateApart act entry o && c.body.stateApart act after o)
+
 /-- `stepRealizes` with the node and the state on entry to it given: what
-`stepRealizes` asks once `nodeAt?` has given them. -/
-def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (val : Valuation)
+`stepRealizes` asks once `nodeAt?` has given them, with `nodes` giving the
+same for the frames below. -/
+def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty))
+    (nodes : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)) (val : Valuation)
     (prog : Program Ty) (nodeOf : P → Option (Nat × Nat)) (fn : Nat) (st : Store) (act : ActId)
     (before : Nat → Option Store) (frames : List (Frame P)) (res : RowResult P) : Bool :=
   match at? with
@@ -2631,17 +2704,18 @@ def stepRealizesAt {P : Type} (at? : Option (Ctx Ty × AState Ty × Node Ty)) (v
     | .ok store evs ctl =>
       stepActs c fn prog nodeOf frames val st act before st0 node store evs ctl &&
         stepLeaves c prog val st act before st0 node store evs ctl &&
-        rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨st0, 0, 0, []⟩ node.evs
+        (rowSources c prog val st (stackRootTy prog nodeOf frames) act before ⟨st0, 0, 0, []⟩ node.evs &&
+          atomicSources c st store act st0 node (callersOutsideState nodes nodeOf (frames.drop 1) st))
     | .stuck _ => true
 
-/-- Whether one step of a frame at node `j` of function `fn` realizes the
-node: its own actions are the node's (`stepActs`), and what it leaves is
-what the node gives (`stepLeaves`). A step that is not defined makes no
-access; the statements say when that cannot happen. -/
+/-- A defined step of a frame at node `j` of function `fn` realizes the
+node when its actions and results match (`stepActs`, `stepLeaves`) and
+the sources of reference formations and state accesses agree with the
+node (`rowSources`, `atomicSources`). An undefined step makes no access. -/
 def stepRealizes {P : Type} (tc : TypeCells Ty) (val : Valuation) (prog : Program Ty)
     (nodeOf : P → Option (Nat × Nat)) (pr : Nat → Nat → Query Ty → Bool) (fn j : Nat) (st : Store)
     (act : ActId) (before : Nat → Option Store) (frames : List (Frame P)) (res : RowResult P) : Bool :=
-  stepRealizesAt (nodeAt? tc prog pr fn j) val prog nodeOf fn st act before frames res
+  stepRealizesAt (nodeAt? tc prog pr fn j) (nodeAt? tc prog pr) val prog nodeOf fn st act before frames res
 
 /-- A frame of a strand runs a row at a point of the program, in an
 execution that has not ended: the return that ends the execution leaves its

@@ -199,7 +199,7 @@ variable {sc src : NameScope} {pt : Point} {s : Site} {t : Table} {k : Key}
 
 /-! ## The evidence stored for a completed declaration -/
 
-private def Body (src : NameScope) (zs : List Argument) : Prop :=
+def Body (src : NameScope) (zs : List Argument) : Prop :=
   ∃ target args dst xs ys, src.d.bindsTo = some (target, args) ∧
     BindingTarget src target dst ∧
     Expands src none (src.d.sitesAt 0 0 src.d.site).argument args xs ∧
@@ -223,7 +223,7 @@ private def Sound (sc : NameScope) (t : Table) : Prop :=
 
 private theorem Sound.inside (h : Sound sc t) (k : Key) : Sound (k.scope sc) t := h
 
-private theorem binding_expands {q : Modules.Path}
+theorem binding_expands {q : Modules.Path}
     (hg : groupTarget sc pt s q = some (.binding r b))
     (hs : scopeOf sc r b = some src) (h : Body src xs) :
     Expands sc pt s [[.name q 0]] xs := by
