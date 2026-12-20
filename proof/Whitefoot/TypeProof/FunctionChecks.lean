@@ -29,7 +29,7 @@ theorem functionArgumentCount (src : SourceFormat p)
     (scope : Defined pr l3 p i.fn sc ∨ boundaryScope pr l3 p i.fn = some sc)
     (kinds : i.args.map Argument.kind = header sc) :
     (typeParts i.args).length = (typeBinders sc.d.header.generics).length := by
-  rw [(PartsWalk.counts i.args).1, kinds]
+  rw [(argument_counts i.args).1, kinds]
   apply ModuleFields.type_count
   rcases scope with ⟨m, f, d, body, rfl⟩ | sig
   · cases h : i.fn with

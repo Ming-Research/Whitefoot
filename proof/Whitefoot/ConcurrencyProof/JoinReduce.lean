@@ -576,7 +576,7 @@ private theorem inputs (avail : JoinAvailable c env T m y st b ids)
     exact accesses a ha
   · intro h hh
     obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hh
-    obtain ⟨_, child, key, u, _, _, _, _, copies⟩ := avail.children z hz
+    obtain ⟨child, key, u, _, _, _, _, copies⟩ := avail.children z hz
     exact (copies j cl hj).2.1
 
 private theorem join (avail : JoinAvailable c env T m y st b ids) :
@@ -584,7 +584,7 @@ private theorem join (avail : JoinAvailable c env T m y st b ids) :
       JoinReduced T m y st b ids (commit raw []) t := by
   have done : Complete m ids := by
     intro z hz
-    obtain ⟨_, child, key, u, completed, result, _, pos, _⟩ := avail.children z hz
+    obtain ⟨child, key, u, completed, result, _, pos, _⟩ := avail.children z hz
     exact ⟨child, pos.strand, completed, result⟩
   let start := m.emit y (ids.map EvKind.join)
   have initial := emit m y (ids.map EvKind.join)
