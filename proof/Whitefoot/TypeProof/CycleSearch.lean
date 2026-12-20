@@ -26,10 +26,7 @@ proofs need no measure and the dependent pending argument is erased.
 A child that is not nominal has no successors, so it is never on a
 cycle; the proofs set it aside. -/
 
-namespace Kernel.L3
-namespace CycleSearch
-
-open LayoutSearch
+namespace Kernel.L3.LayoutSearch.CycleSearch
 
 variable {inv : Inventory} {q : Query} {start : Ty}
 
@@ -1498,17 +1495,17 @@ theorem laws : Laws :=
   ⟨agreement, equality, successors, replay_law, projection_law, complete_law, excluded_law,
     exhaustive_law⟩
 
-end CycleSearch
-end Kernel.L3
+end Kernel.L3.LayoutSearch.CycleSearch
 
 namespace Kernel
 open L3
 
 /-- #1563. The search is correct on every inventory. -/
-theorem layoutSearchExact : LayoutSearchExact := L3.CycleSearch.laws
+theorem layoutSearchExact : LayoutSearchExact := L3.LayoutSearch.CycleSearch.laws
 
-/-- The two agreement clauses #1558 takes, without field retention. -/
-theorem layoutSearchAgreement : L3.LayoutSearch.Agreement := L3.CycleSearch.agreement
+/-- The search's agreement clause, the first of the two #1558 takes. -/
+theorem layoutSearchAgreement : L3.LayoutSearch.Agreement :=
+  L3.LayoutSearch.CycleSearch.agreement
 
 /-- `LayoutCycleDecides` waits only for field retention (#1562). -/
 theorem layoutCycleDecides_of_fields (fields : LayoutFieldsRetained) : LayoutCycleDecides :=
