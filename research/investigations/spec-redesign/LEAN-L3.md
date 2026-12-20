@@ -4205,8 +4205,9 @@ the applied declaration back to the field's owner.
 
 `TypeProof/CycleFields.lean` proves `layoutFieldsRetained_of` from
 `ExpandedArguments`, `WrittenEdges` (#1060) and
-`Modules.AcceptedGraphAcyclic`. Together with `WrittenEdges`, the last premise gives `WrittenCyclesStayInModule`
-through `writtenCyclesStayInModule_of_lookup`, and with `PassesFN6` it
+`Modules.AcceptedGraphAcyclic`. The last premise, with the proved
+`LookupExtendsResolve`, gives `WrittenCyclesStayInModule` through
+`writtenCyclesStayInModule_of_lookup`. `WrittenEdges` with `PassesFN6`
 gives the absence of `Invalid` edges. These three premises remain for
 #1043. The executable traversal, its guard and its obstruction evidence
 on raw records are unchanged.
