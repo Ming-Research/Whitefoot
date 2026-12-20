@@ -228,15 +228,33 @@ private def branchCount (n m : Nat) : Option Tree := do
 
 private def branchCounts (n m : Int) (c : CountCode) (st : CountState) (name : String) : Bool :=
   let site : SourcePt := { fn := "relay", pos := [5] }
+  let readFrom := fun (pos : SPos) join inputs expected =>
+    match c.arrive { fn := "relay", pos } site with
+    | [edge] => edge.join.any fun (j, i) =>
+      j == join && (inputs : List Nat).contains i &&
+        countAt st name (fun q => if q == j then some i else none) == some expected
+    | _ => false
   match c.joinOf site, st.joins with
   | some j, [([], actual, [i, k])] =>
     j == actual && (c.preds site).length == 2 &&
-      countAt st name (fun q => if q == j then some i else none) == some m &&
-      countAt st name (fun q => if q == j then some k else none) == some n
+      readFrom [4, 0, 0] j [i, k] m && readFrom [4] j [i, k] n
   | _, _ => false
 
 #guard (branchCount 2 4).any fun t => fillCheck t "relay" [5] true (branchCounts 2 4)
 #guard (branchCount 4 5).any fun t => fillCheck t "relay" [5] false (branchCounts 4 5)
+
+-- The expression has no result when selection is absent or ambiguous.
+#guard
+  let target : RefTarget := { cond := [⟨"j", 0⟩], root := "n", ver := "first", path := [] }
+  let read : RefRead := { target, version := "current", path := [] }
+  let current : Held := .owned (u64V 5)
+  let memo := [("first", some (.owned (u64V 4))), ("current", some current)]
+  let v : SValuation := { base := fun _ => none, own := fun _ => none,
+    took := fun _ => some 0, place := fun _ => none }
+  let value := fun v reads => nodeContent secondCaseStateSetting v memo (fun _ => none)
+    ⟨"count", .val (.refRead reads), MT.owned (.int 64 false)⟩
+  value v [read] == some current && (value { v with took := fun _ => none } [read]).isNone &&
+    (value v [read, read]).isNone
 
 -- Keep the source and graph while removing the continuation from the REL-6 walk.
 #guard (indirectCount 4).any fun t =>

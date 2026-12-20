@@ -547,6 +547,12 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
     a' = a ∧ NewNodesTaken σ st v (.read name root path) ∧
       formalValid st a root = true ∧
       (st.versionRead root path || independentRead σ st v a name root path) = true
+  | .readThrough name ref path =>
+    let next := st.readThrough name ref path
+    a' = a ∧ NewNodesTaken σ st v (.readThrough name ref path) ∧ referenceValid st a v ref = true ∧
+      ∃ t p h, (st.readTargets ref).filter (RefTarget.selected v (evalAll σ v st)) = [t] ∧
+        throughPlace σ st v a.store ref t path = some p ∧ a.store.get? p = some h ∧
+        contentIn (evalAll σ v next) (next.canon name) = some h
   | .form name root path ty extent =>
     a' = a ∧ NewNodesTaken σ st v (.form name root path ty extent) ∧
       formalValid st a root = true ∧ extentAt σ st v a root path ty extent = true ∧

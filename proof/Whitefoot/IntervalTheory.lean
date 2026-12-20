@@ -20,8 +20,9 @@ of none, cannot hold anywhere in the box those intervals make. Its least
 bound of a form is the least `c` for which `F >= c + 1` is so contradictory,
 which `TheorySup` asks of it, found by halving between the form's least and
 greatest value over the box. Its derivation derives an obligation when the
-state's facts with no condition and its literal values' equalities with
-their constants, with the obligation's premises, are contradictory with the
+state's facts with no condition, bounds common to the alternatives of
+a reference read, and its literal values' equalities with their constants,
+with the obligation's premises, are contradictory with the
 obligation's negation, or contradictory alone; it
 derives no `defined` obligation but that of a measure of a name whose type
 has that measure. It finds less than DER-1's derivation. For the limits
@@ -156,6 +157,48 @@ def litRels {σ : StateSetting} (st : State σ) : List Rel :=
     | .val (.lit (.int b s z)) => some (.cmp .eq (.name n.name) (.lit b s z))
     | _ => none
 
+/-- Open a whole version only when the read already selects its input.
+Other cases can use a named read with bounds in the current context. -/
+def readTerm {σ : StateSetting} (st : State σ) (cond : Cond) (path : SPath) : Nat → String → Option Term
+  | 0, _ => none
+  | fuel + 1, version =>
+    let named : Option Term := st.nodes.findSome? fun n =>
+      match n.kind with
+      | .val (.read ver p) => if ver == version && p == path then some (.name n.name) else none
+      | _ => none
+    if !path.isEmpty then named else
+      match (st.node? version).map (·.kind) with
+      | some (.ver (.value x)) => some (st.termOf x)
+      | some (.ver (.joined j ins)) =>
+        ((cond.find? (·.join == j)).bind fun choice =>
+          (ins[choice.input]?).bind (readTerm st cond path fuel)) <|> named
+      | _ => named
+
+def alternativeBounds (σ : StateSetting) (st : State σ) (facts : List Rel) (r : RefRead) : Option (Int × Int) := do
+  let term ← readTerm st r.target.cond r.path st.nodes.length r.version
+  let affine ← Term.lin σ.toRelSetting term
+  let selected := st.facts.filterMap fun f =>
+    if f.cond.isEmpty || f.route.isSome || !(f.cond.all r.target.cond.contains) then none
+    else match f.stated with
+      | .rel rel => some rel
+      | _ => none
+  let box := boxOf ((facts ++ selected).flatMap (Rel.asBounds σ.toRelSetting))
+  return ((← minOver box affine), (← maxOver box affine))
+
+/-- A read present on all paths is bounded by the interval containing
+each alternative's interval. Keep these bounds local to the query. -/
+def refReadRels (σ : StateSetting) (st : State σ) (facts : List Rel) : List Rel :=
+  st.nodes.flatMap fun n =>
+    match n.kind with
+    | .val (.refRead reads) =>
+      if !st.readPlain n.name then []
+      else match reads.mapM (alternativeBounds σ st facts) with
+        | some (first :: rest) =>
+          let (lo, hi) := rest.foldl (fun (a, b) (x, y) => (min a x, max b y)) first
+          [.cmp .le (.lit 128 true lo) (.name n.name), .cmp .le (.name n.name) (.lit 128 true hi)]
+        | _ => []
+    | _ => []
+
 /-- Whether the stand-in derives a goal with premises in a state. -/
 def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
   let names := (g.names ++ ps.flatMap Stated.names).eraseDups
@@ -166,6 +209,7 @@ def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : B
     -- unconditional fact about the whole referent is published.
     let ranges := rangeRels σ st' (m.inputs.map (·.name))
     let facts := litRels st' ++ st'.plainRels ++ ranges ++ premises
+    let facts := facts ++ refReadRels σ st' facts
     match negation r with
     | some n => σ.theoryContra facts || σ.theoryContra (n :: facts)
     | none => false

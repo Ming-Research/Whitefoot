@@ -198,6 +198,17 @@ structure RefTarget where
 def RefTarget.operands (t : RefTarget) : List String :=
   t.capture.operands ++ t.projection.toList ++ choiceReads t.choice
 
+/-- A read of the current version at one possible target of a reference.
+`target.ver` is the version its path captured when it was formed. -/
+structure RefRead where
+  target : RefTarget
+  version : String
+  path : SPath
+  deriving DecidableEq
+
+def RefRead.operands (r : RefRead) : List String :=
+  r.version :: (r.path.subscripts ++ choiceReads r.target.choice)
+
 /-- A selected element is stored either under the ordinary backing
 root or at an offset of a formal's private projection. For a subrange
 the projection can name a larger capture than the reference itself. -/
@@ -220,6 +231,8 @@ inductive SVal where
   | row (r : String) (args : List String)
   /-- The read of a version along a path [STATE-3]. -/
   | read (ver : String) (path : SPath)
+  /-- The current read of the one target selected at this arrival. -/
+  | refRead (alternatives : List RefRead)
   /-- A read at an offset of an ordered capture, with its suffix. -/
   | slot (ver : String) (src : RangeSource) (path : SPath)
   /-- An immutable projection for subscripts in a relation. -/

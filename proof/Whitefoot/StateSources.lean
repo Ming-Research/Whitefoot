@@ -1035,6 +1035,7 @@ every time. -/
 inductive Act (σ : StateSetting) where
   | lit (name : String) (v : Owned) (ty : σ.Ty)
   | read (name root : String) (path : SPath)
+  | readThrough (name ref : String) (path : SPath)
   | row (name r : String) (args : List String) (ty : σ.Ty)
   | measure (name x m : String)
   | constant (name c : String)
@@ -1063,6 +1064,40 @@ def readPlace (st : State σ) (name root : String) (path : SPath) : State σ :=
     match ((st.rootVer root).bind st.tyOf).bind (fun ty => pathTy σ ty path) with
     | some ty => st.addValue name .own ty
     | none => st
+
+/-- Exclude targets requiring an input that its enclosing join left out. -/
+def readTargets (st : State σ) (ref : String) : List RefTarget :=
+  (st.targetsOf st.nodes.length ref).filter fun t =>
+    st.joins.all fun (whenEntered, j, inputs) =>
+      !(whenEntered.all t.cond.contains) ||
+        t.cond.all fun choice => choice.join != j || inputs.contains choice.input
+
+/-- Resolve an ordinary path through the reference as it is now, then pair
+each target with the version its root holds at the read. -/
+def refReads (st : State σ) (ref : String) (suffix : SPath) : Option (σ.Ty × List RefRead) := do
+  let suffix := suffix.canonical st.canon
+  let ty ← (st.tyOf (st.canon ref)).bind σ.referent >>= fun ty => pathTy σ ty suffix
+  let targets := st.readTargets ref
+  guard (!targets.isEmpty)
+  let reads ← targets.mapM fun target => do
+    guard (target.capture == .plain && target.projection.isNone)
+    let version ← st.rootVer target.root
+    let path := target.path ++ suffix
+    guard (st.isVer version && path.subscripts.all st.isVal && st.versionRead target.root path)
+    let selected ← (st.tyOf version).bind fun base => pathTy σ base path
+    guard (σ.sameTy selected ty)
+    return ({ target, version, path } : RefRead)
+  return (ty, reads)
+
+def readThrough (st : State σ) (name ref : String) (path : SPath) : State σ :=
+  match st.refReads ref path with
+  | none => st
+  | some (ty, reads) =>
+    match reads with
+    | [r] =>
+      if r.target.cond.isEmpty && r.target.choice.isNone then st.readVer name r.version r.path
+      else st.addValue name (.refRead reads) ty
+    | _ => st.addValue name (.refRead reads) ty
 
 /-- The private observation used by both the extent fact and its source check. -/
 def formationTarget (st : State σ) (name : String) : String :=
@@ -1103,6 +1138,7 @@ otherwise. -/
 def perform (st : State σ) : Act σ → State σ
   | .lit name w ty => st.addValue name (.lit w) ty
   | .read name root path => st.readPlace name root path
+  | .readThrough name ref path => st.readThrough name ref path
   | .row name r args ty => st.applyRow name r args ty
   | .measure name x m => st.measureRead name x m
   | .constant name c => st.constRead name c
@@ -1213,6 +1249,7 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       (st.formal? root).all fun d => d.mode.isNone || match path with
         | .index _ :: _ => true
         | _ => false
+  | .readThrough name ref path => st.fresh name && (st.refReads ref path).isSome
   | .row name _ args _ => st.fresh name && args.all st.readsVal
   | .measure name x _ => st.fresh name && st.readsVal x
   | .constant name k => st.fresh name && st.constantFormed k
@@ -1309,6 +1346,8 @@ def nodeKinds (st : State σ) : Bool :=
       | .ver (.value x) => st.isVal x && (st.tyOf x).any (σ.sameTy n.ty)
       | .val (.read ver path) =>
         st.isVer ver && ((st.tyOf ver).bind fun ty => pathTy σ ty path).any fun ty => σ.sameTy ty n.ty
+      | .val (.refRead reads) => reads.all fun r =>
+        st.isVer r.version && ((st.tyOf r.version).bind fun ty => pathTy σ ty r.path).any (σ.sameTy n.ty)
       | _ => true
 
 -- spec STATE-1 6b86ef172e8ca499

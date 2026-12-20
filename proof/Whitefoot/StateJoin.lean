@@ -561,6 +561,7 @@ def SNode.namesJoin {σ : StateSetting} (n : SNode σ) (j : String) : Bool :=
   match n.kind with
   | .ver (.joined j' _) => j' == j
   | .ver (.cond c _ _ _) => condNamesJoin c j
+  | .val (.refRead reads) => reads.any fun r => condNamesJoin r.target.cond j
   | .val (.guarded ts _) | .val (.summary ts) | .val (.ref ts) => ts.any fun t => condNamesJoin t.cond j
   | _ => false
 

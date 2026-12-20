@@ -256,6 +256,22 @@ theorem activeChoice_congr {v v' : SValuation} {memo memo' : List (String × Opt
   unfold activeChoice
   rw [eq]
 
+theorem readContent_congr {memo memo' : List (String × Option Held)}
+    {tyOf tyOf' : String → Option σ.Ty} (ver : String) (path : SPath)
+    (hm : ∀ x ∈ ver :: path.subscripts, contentIn memo x = contentIn memo' x)
+    (ht : tyOf ver = tyOf' ver) :
+    readContent σ memo tyOf ver path = readContent σ memo' tyOf' ver path := by
+  have h := hm ver List.mem_cons_self
+  have hv : contentValue memo ver = contentValue memo' ver := by unfold contentValue; rw [h]
+  have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty path = walkPath σ (contentIndex memo') w ty path := by
+    intro w ty
+    apply walkPath_congr
+    intro x hx
+    unfold contentIndex contentValue
+    rw [hm x (List.mem_cons_of_mem _ hx)]
+  unfold readContent
+  split <;> simp only [h, hv, ht, hw]
+
 /-- What a node's definition gives it reads only the contents and the types
 of the nodes it reads. -/
 theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option Held)}
@@ -294,13 +310,31 @@ theorem nodeContent_congr (v : SValuation) {memo memo' : List (String × Option 
       simp only [nodeContent, hargs]
     | read ver path =>
       have hr : (⟨nm, .val (.read ver path), ty⟩ : SNode σ).reads = ver :: path.subscripts := rfl
-      rw [hr] at hm ht hv hi
-      have h1 := hm ver List.mem_cons_self
-      have h2 := ht ver List.mem_cons_self
-      have h3 := hv ver List.mem_cons_self
-      have hw : ∀ w ty, walkPath σ (contentIndex memo) w ty path = walkPath σ (contentIndex memo') w ty path :=
-        fun w ty => walkPath_congr w ty path (fun x hx => hi x (List.mem_cons_of_mem _ hx))
-      simp only [nodeContent, h1, h2, h3, hw]
+      rw [hr] at hm ht
+      exact readContent_congr ver path hm (ht ver List.mem_cons_self)
+    | refRead reads =>
+      change ∀ x ∈ reads.flatMap RefRead.operands, contentIn memo x = contentIn memo' x at hm
+      change ∀ x ∈ reads.flatMap RefRead.operands, tyOf x = tyOf' x at ht
+      have hs : reads.filter (RefRead.selected v memo) = reads.filter (RefRead.selected v memo') := by
+        apply List.filter_congr
+        intro r hr
+        unfold RefRead.selected RefTarget.selected
+        rw [choiceHolds_congr (memo := memo) (memo' := memo') r.target.choice (fun x hx =>
+          hm x (List.mem_flatMap.2 ⟨r, hr, by simp [RefRead.operands, hx]⟩))]
+      cases hf : reads.filter (RefRead.selected v memo) with
+      | nil => simp only [nodeContent, ← hs, hf]
+      | cons r tail =>
+        cases tail with
+        | cons _ _ => simp only [nodeContent, ← hs, hf]
+        | nil =>
+          have hm' : r ∈ reads.filter (RefRead.selected v memo) := by simp [hf]
+          have hr : r ∈ reads := (List.mem_filter.1 hm').1
+          simp only [nodeContent, ← hs, hf]
+          apply readContent_congr
+          · intro x hx
+            exact hm x (List.mem_flatMap.2 ⟨r, hr, by
+              rcases List.mem_cons.1 hx with h | h <;> simp [RefRead.operands, h]⟩)
+          · exact ht r.version (List.mem_flatMap.2 ⟨r, hr, by simp [RefRead.operands]⟩)
     | slot ver src path =>
       simp only [SNode.reads, List.mem_cons, List.mem_append] at hm ht hv hi
       have h1 := hv ver (Or.inl rfl)
@@ -2384,6 +2418,13 @@ theorem nodeContent_retook (v : SValuation) (j : String) (k : Option Nat) (memo 
         have hcond : condNamesJoin t.cond j = false := by simpa using h'
         simp only [RefTarget.selected, holds_retook v j k t.cond hcond]
       simp only [nodeContent, hc] <;> rfl
+    | refRead reads =>
+      have hs : reads.filter (RefRead.selected (retookV v j k) memo) = reads.filter (RefRead.selected v memo) := by
+        apply List.filter_congr
+        intro r hr
+        have hc : condNamesJoin r.target.cond j = false := List.any_eq_false.1 hn r hr
+        simp only [RefRead.selected, RefTarget.selected, holds_retook v j k r.target.cond hc]
+      simp only [nodeContent, hs]
     | ref ts =>
       have hf : ts.find? (RefTarget.selected (retookV v j k) memo) = ts.find? (RefTarget.selected v memo) := by
         apply listFind?_congr ts

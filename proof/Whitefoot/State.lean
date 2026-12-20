@@ -210,6 +210,7 @@ def SNode.reads {σ : StateSetting} (n : SNode σ) : List String :=
   | .val (.lit _) => []
   | .val (.row _ args) => args
   | .val (.read ver path) => ver :: path.subscripts
+  | .val (.refRead reads) => reads.flatMap RefRead.operands
   | .val (.slot ver src path) => ver :: src.ref :: (src.projection.toList ++ path.subscripts)
   | .val (.projection ver src) => ver :: src.ref :: src.projection.toList
   | .val (.extent ref) => [ref]
@@ -454,6 +455,9 @@ def RefTarget.selected (v : SValuation) (memo : List (String × Option Held)) (t
 def activeChoice (v : SValuation) (memo : List (String × Option Held)) (ts : List RefTarget) : Bool :=
   (ts.filter (RefTarget.selected v memo)).length == 1
 
+def RefRead.selected (v : SValuation) (memo : List (String × Option Held)) (r : RefRead) : Bool :=
+  r.target.selected v memo
+
 /-- The integer a name's content is, where it is one: the value a subscript
 reads. -/
 def contentIndex (memo : List (String × Option Held)) (x : String) : Option Int :=
@@ -684,6 +688,16 @@ def RangeSource.applyRegion (src : RangeSource) (σ : StateSetting) (row : RowRe
 -- spec STATE-3 079f469e2396537b
 -- spec STATE-4 73dcbbad95f56c9a
 -- spec STATE-5 76fa11ce9f035fe6
+/-- The contents of a version along a resolved path. -/
+def readContent (σ : StateSetting) (memo : List (String × Option Held))
+    (tyOf : String → Option σ.Ty) (ver : String) (path : SPath) : Option Held :=
+  if path.isEmpty then contentIn memo ver
+  else do
+    let w ← contentValue memo ver
+    let ty ← tyOf ver
+    let (p, _) ← walkPath σ (contentIndex memo) w ty path
+    (w.at? p).map Held.owned
+
 /-- What a node's definition gives it under a valuation, given the contents
 of the older nodes (`memo`) and the nodes' types. A value's is its value: a value
 of its own the valuation's, a row's result its Result value at its operands,
@@ -704,15 +718,11 @@ def nodeContent (σ : StateSetting) (v : SValuation) (memo : List (String × Opt
   | .val .own => v.own n.name
   | .val (.lit w) => some (.owned w)
   | .val (.row r args) => ((args.mapM (contentValue memo)).bind (σ.apply r)).map Held.owned
-  | .val (.read ver path) =>
-    if path.isEmpty then contentIn memo ver
-    else
-      match contentValue memo ver, tyOf ver with
-      | some w, some ty =>
-        match walkPath σ (contentIndex memo) w ty path with
-        | some (p, _) => (w.at? p).map Held.owned
-        | none => none
-      | _, _ => none
+  | .val (.read ver path) => readContent σ memo tyOf ver path
+  | .val (.refRead reads) =>
+    match reads.filter (RefRead.selected v memo) with
+    | [r] => readContent σ memo tyOf r.version r.path
+    | _ => none
   | .val (.slot ver src path) => do
     let w ← contentValue memo ver
     let (_, q) ← src.address σ (contentIndex memo) (v.place src.root)
