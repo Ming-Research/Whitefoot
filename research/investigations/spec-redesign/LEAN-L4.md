@@ -7052,21 +7052,9 @@ the exit, after both releases and before the end of life. It is false at
 the machine after the end of life, where the strand's `holding` still names
 the object.
 
-Main's `openStateFit` (PR1021) checks at the end of each row inside an open
-statement that the statement's whole state is present. Since that check, the
-step after the state release does not realize its node in either faulty run:
-`checkRun` reports only `function 0 node 4: open state` for `earlyEnd` and
-`function 0 node 5: open state` for `twice`. So neither run meets every
-premise of `RealizesProgram` any longer, and the refutation at `5c8566c74`
-does not carry over. The liveness premise refuses both one machine
-earlier, at the end of life. It also refuses a run where the frame that
-holds the statement does not run again after the release, for example a
-caller waiting under a callee that does not return, where no row inside the
-statement ends to be checked (an inference from the definitions, with no
-fixture of such a run).
-
 The [proof check on `77e8e8745`](https://github.com/Ming-Research/Whitefoot/actions/runs/50619393113)
-passed all of this. Its `#standard_axioms_only` covers `firstAtomic_realizes`,
+passed the premise, both instances and the walks above. Its
+`#standard_axioms_only` covers `firstAtomic_realizes`,
 `firstAtomic_premises`, `realizes_of_walk`, `statementObjectsLive_of_walk`
 and `statementObjectsLiveB_iff`. The instance check's extra kernel time is
 not isolated. The [check before it](https://github.com/Ming-Research/Whitefoot/actions/runs/50618322668)
@@ -7080,20 +7068,54 @@ test under the same conditions. The probe under
 measured kernel time alone, one theorem after another in one process, so its
 17 to 20 s per file is no baseline for these build times.
 
+Main's `openStateFit` (PR1021) checks at the end of each row inside an open
+statement that the statement's whole state is present. Since that check, the
+step after the state release does not realize its node in either faulty run:
+`checkRun` reports only `function 0 node 4: open state` for `earlyEnd` and
+`function 0 node 5: open state` for `twice`. So neither run meets every
+premise of `RealizesProgram` any longer, and the refutation at `5c8566c74`
+does not carry over. The liveness premise refuses both one machine
+earlier, at the end of life.
+
+`openStateFit` reads a row's end, so it does not see a state released
+after the last row that runs inside the statement. `thrice` in the
+counterexamples fixture is such a run against current main's premises. Its
+control `three` has three shared objects, a statement on `h`'s, and moves of
+`k` and `n` into `u` and `w` before one scope exit releases all five
+bindings. In `thrice` both moves write the handle of `h`'s object, the fault
+of `twice` at two rows. The exit then ends that object's handle three
+times. The second end takes the statement's handle, the last, so the
+object's end of life and its state's release come next [EXEC-2]. The
+third end meets an object that has no handle, and the run is stuck there,
+so no row runs once the state is gone. The fixture checks that:
+
+* `thrice` meets `premisesHold`, its run ends stuck, and every step of the
+  run realizes its node, `openStateFit` included (no `realizes` finding);
+* its `RowsKeepHandles` findings are the two moves, and that statement is
+  an input of the release and counting statements, not of `StepFrom`;
+* at the machine whose next step releases the state, `machineChecks`
+  reports nothing, `targetsShared` holds with the empty map, the strand
+  holds the object and the valid `v` names its state (`stuckRelease`);
+* after that step the execution has not ended, `v` is invalid in the trace,
+  frame agreement fails, and the strand's next owed step is stuck;
+* `three` meets both premise checks and exits with status 0 and no
+  findings;
+* the walk testing exactly `statementObjectsLiveB` is false for `thrice` and
+  true for `three`, and both walks with no test are true.
+
+The [proof check on `4c92aaa9c`](https://github.com/Ming-Research/Whitefoot/actions/runs/50627606683)
+passed these checks. They are evaluations, like `stateRelease`'s, not a
+kernel proof of the quantified premises. So at current main the pending
+step's statement is false of a run that the liveness premise refuses.
+A caller inside a statement waiting under a callee that does not return
+would escape `openStateFit` in the same way. It is not built, since one run
+settles the question.
+
 ### The pending step's proof after the premise
 
 The proof is the second of two parts. It starts once the liveness premise
 and #1071's `StateRootsHeld` are on main. Its obligations follow.
 
-0. Since PR1021's `openStateFit`, the faulty runs above no longer meet
-   `RealizesProgram`, so no counterexample at current main shows the
-   premise needed. Before relying on it, build the inferred case as a
-   fixture: a caller inside a statement waits under a callee that does
-   not return, and a pending release in the callee's strand frees the
-   statement's state. If the fixture's run meets every other premise and
-   loses agreement, record it as the reason for the premise. If it does
-   not, record which check refuses it, and report whether the premise is
-   still needed.
 1. #1070's `ExitFacts.accessible` admits `.state` roots on main
    (`OwnProofs/ExitFacts.lean`), so `ExitStackOrigins` can hold of a run
    that forms a reference through a statement's binding, and an
