@@ -4612,10 +4612,11 @@ a bare IDENT. #1418's source-record check of a callable path against its
 qualifier count refuses the record. It is on that work's branch at
 `a82779804`, not on main.
 
-The other three records are refused, but no premise of the proof says
-why. A run written as a call's type argument makes the item's witness
-expand only the run's element (`referentBody`). TYPE-8 refuses it when it
-elaborates; when it does not elaborate, only the typing reports remain.
+A run written as a call's type argument makes the item's witness
+expand only the run's element (`referentBody`). Source shape excludes
+the `.run` token in arguments. TYPE-8 refuses the prelude spelling
+`Run<u8>` when it elaborates. A call therefore needs the expansion of
+its whole ordered list, including any items that fail to elaborate.
 
 At an interface application at the head of a root, `Expands.group`
 holds no derivation of the binder items. `G` below is an interface with
@@ -4663,10 +4664,27 @@ An interface application written as a type argument still forwards its
 binders (TYPE-6), as the two `Box<P<Y>>` rows show. The model's runs over
 the conformance cases give the same results before and after the change.
 
-Every non-binding root headed by an interface application is now refused,
-by TYPE-5, FN-3 condition 8 or TYPE-6 condition 8. The proof still needs a
-lemma for each of those judgments, saying that such a head makes it
-report.
+For header types, a qualified occurrence has the MOD-5 path check at
+its own site. For a single name, MOD-4 prevents a local type parameter
+from shadowing an alias and TYPE-6 condition 5 prevents it from shadowing
+a visible declaration. The definition and the interface each contribute
+their own locals. The [shadowing probes](https://github.com/Ming-Research/Whitefoot/actions/runs/50587645979)
+cover declared and private definitions. With those checks, a successful
+type lookup excludes a group target. At a const declaration without
+generics or in an interface, FN-3 also requires an introduction where
+none can be in scope. A binding keeps its own application at root zero.
+
+Call roots have a different judgment. Two [controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50589793463)
+show why excluding every interface head there would be too strong.
+The member call `G<m>::run()` selects the introduced member. Its
+qualifier occupies root 1, head 0, with `m` at token 1 and position 0.
+The bare construction `G<m>()` normally reports TYPE-6 condition 8 at
+the call. Adding just `("G", .structCtor)` to the fixture's
+`L3Params.prelExtra` lets the constructor lookup select a separate
+prelude constructor while the group lookup still sees the interface.
+This second control uses hand-built prelude parameters. Both records
+pass module checking and the reader returns `[.constant (.param 0)]`
+for the bare list. Neither requires a broader premise on type heads.
 
 ## Cost of visiting instances
 

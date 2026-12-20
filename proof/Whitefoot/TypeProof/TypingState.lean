@@ -253,7 +253,7 @@ theorem constructionMiss {cx : TCtx} {pt : Point} {c : Modules.CallW} {miss : Mi
     simp only [resolveCallee, name, Bool.or_true, ↓reduceIte, get, report]
   rw [callTy, step]
   refine ⟨rfl, ?_⟩
-  let next := { st with staged := st.staged ++ [(.resolution, r)] }
+  let next : TState := { st with staged := st.staged ++ [(Modules.Stage.resolution, r)] }
   change (Modules.Stage.resolution, r) ∈ ((checkOperands cx pt c.args).run next).2.staged
   obtain ⟨tail, eq⟩ := (growsOperands (cx := cx) (pt := pt) (args := c.args)).run next
   rw [← eq]
