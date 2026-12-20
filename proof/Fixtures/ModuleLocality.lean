@@ -37,6 +37,24 @@ def verdictOf (p : Program) (m : ModId) : Option Rejection :=
 /-- An entry naming `pkg::caller`, which the pair's graph does not write. -/
 def callerEntry : EntryDecl := entryOf "caller" ["caller"] false
 
+/- The host lists the interface and the implementation. Their order in
+the record store is immaterial, but the first value of each key matters.
+An absent dependency interface is distinct from a present empty one. -/
+private def lookupPair (swap : Bool) : Program :=
+  let body := (rootMain, pendingChecks.view rootMain)
+  let iface := (rootIface, ({} : RecordView))
+  let first := if swap then [iface, body] else [body, iface]
+  { pendingChecks with records := first ++ [(rootMain, {})] }
+
+#guard
+  let p := lookupPair false
+  let v := ScopeView.of closureScope p rootMod
+  v.records == [(rootIface, some {}), (rootMain, some (pendingChecks.view rootMain))] &&
+    v.interfaces == [(rootMod, some {}), (dataMod, none)] &&
+    v == ScopeView.of closureScope (lookupPair true) rootMod &&
+    v != ScopeView.of closureScope { p with records := (rootMain, {}) :: p.records } rootMod &&
+    v != ScopeView.of closureScope { p with records := (dataIface, {}) :: p.records } rootMod
+
 /-- An entry's composition, when the program's bound unit forms. -/
 def composesOf (p : Program) (e : EntryDecl) : Option Verdict :=
   let typed := p.typed fixtureParams l3Fixture
