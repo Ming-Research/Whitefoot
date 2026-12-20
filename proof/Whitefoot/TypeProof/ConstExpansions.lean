@@ -799,7 +799,7 @@ private theorem header_checked {cx : TCtx} {w : TyW} {s : Site}
       apply shape_generics shaped
       left
       cases k : cx.sc.d.kind <;> rw [k] at kind <;> first | rfl | cases kind
-    · rw [const.1] at ct
+    · rw [(Bool.and_eq_true_iff.mp const).1] at ct
       contradiction
 
 /-- An interface head of a header type or a const formal's type would
