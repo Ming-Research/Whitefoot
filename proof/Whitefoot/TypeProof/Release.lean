@@ -142,7 +142,7 @@ theorem releasePartsDecides_of (parts : PartTypesFinite) : ReleasePartsDecides :
     simpa [decideReleaseWorks, result] using answer
   · intro t σ ρ u elems
     constructor
-    · simp [holdingStepTys, elems]
+    · simp [holdingStepTys, hasZeroElementCapacity, elems]
     · intro e edge
       exact List.mem_append_left _ edge
 
