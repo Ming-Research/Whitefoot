@@ -317,35 +317,50 @@ including selection, setup, uploads and final results. Exclude queues.
 | Design readiness | 50556323232 | 2 | 33 |
 | Total | | 38 | 4802 |
 
-Part 1 took 230 s on Xeon 6975P-C. The other jobs used 4,572 s.
-This round illustrates why the Gate sum alone cannot answer the cost
-question. The scope of the map and proof checks in particular must
-match before comparing sums. An isolated experiment cannot establish
-a change in the 4,802 s total.
+Part 1 took 230 s on Xeon 6975P-C. The other jobs used 4,572 s and
+queues accounted for 100 s separately. The map workflow ran two
+sanitizer jobs, on Ubuntu 24.04 and macOS 15. Those two jobs put this
+round in a separate scope from the other rounds below.
 
-Six recent first attempts with the same counts of jobs per workflow
-illustrate the limits of a comparison between revisions. Join the
-engine's `timed` and `timed_jobs` by work and at for Whitefoot full
-checks, `again = 0`, grouped by work, asking and commit. Each has
-14 Gate, 5 I/O, 11 sanitizer and 2 each proof, map and design jobs.
-All 36 jobs per round passed and have durations. The Gate run identifies
-the round. Equal counts alone cannot establish identical work.
+Six other first attempts ran the same set of jobs. Join the engine's
+`timed` and `timed_jobs` by work and at for Whitefoot full checks,
+grouped by work, asking and commit. Match the job names and platforms
+after removing the revision and the path-selection reason from the
+names. The Gate run identifies the round. Each round ran the following
+jobs.
 
-| Gate run | Revision | Part 1 | Other jobs | Total runner seconds |
-|---|---|---:|---:|---:|
-| 50556923245 | `4fa035863` | 222 | 4733 | 4955 |
-| 50520441143 | `9f5d3cb7c` | 222 | 4618 | 4840 |
-| 50517332664 | `206da0f98` | 276 | 4449 | 4725 |
-| 50507792139 | `a6accf207` | 224 | 4167 | 4391 |
-| 50482943390 | `d9e2cb752` | 213 | 4365 | 4578 |
-| 50479806240 | `5516c8839` | 234 | 4430 | 4664 |
+| Workflow | Executed scope | Jobs |
+|---|---|---:|
+| Gate | Four unit parts, five corpus parts, runtime and static on Ubuntu 24.04, plus selection, temporary workflow check and results | 14 |
+| I/O hosts | Completion checks on Ubuntu 24.04 and Windows, plus selection, scope reason and results | 5 |
+| Sanitizers | Linux ASan and TSan, each running programs and all three conformance parts, plus selection, scope reason and results | 11 |
+| Proof | Selection and results | 2 |
+| Map sanitizers | Selection and results | 2 |
+| Design readiness | Design readiness and results | 2 |
 
-In the first two rows part 1 took the same time while the total differed
-by 115 s, more than the entire saving sought in that job. The spread
-across all six is 564 s. Hosts, revisions, selection within jobs and
-test inventories can all change between rounds. Use the same revision
-to isolate the effect on part 1. For the whole round, inspect the actual
-jobs and their scope before comparing the recorded totals.
+The recorded first attempts in all seven rounds had passing results
+and durations for every job in their scopes. The records contain no
+retries for those rounds. Queues are summed separately, in seconds.
+
+| Gate run | Revision | Part 1 (s) | Other jobs (s) | Runner total (s) | Queue total (s) |
+|---|---|---:|---:|---:|---:|
+| 50556923245 | `4fa035863` | 222 | 4733 | 4955 | 96 |
+| 50520441143 | `9f5d3cb7c` | 222 | 4618 | 4840 | 82 |
+| 50517332664 | `206da0f98` | 276 | 4449 | 4725 | 93 |
+| 50507792139 | `a6accf207` | 224 | 4167 | 4391 | 90 |
+| 50482943390 | `d9e2cb752` | 213 | 4365 | 4578 | 124 |
+| 50479806240 | `5516c8839` | 234 | 4430 | 4664 | 99 |
+| Median | | 223 | 4439.5 | 4694.5 | 94.5 |
+
+The first two rounds spent the same time on part 1 and differed by
+115 s overall. The first spent 147 s more on sanitizers, 40 s more on
+I/O, 52 s less on the rest of Gate and 20 s less across the remaining
+workflows. The spread across all six totals is 564 s. Jobs with the same
+names can still have different hosts, revisions and test inventories.
+These historical rows provide a baseline for a candidate merge check
+with the same scope. A candidate merge check was pending when the
+first-part comparisons below completed, so the whole-round cost of
+the change remains undetermined.
 
 ## Decision and checks for the implementation
 
@@ -455,4 +470,63 @@ favorable level 3 estimate for the 308 s job gives
 `308 - 97.71 × (1 - (55.49 / 58.91) × (63.78 / 65.22)) = 300.3` s.
 This mixes observations from different hosts and is only a sensitivity
 check. There is no measured basis to drop the cold build comparison.
-Recheck level 3 against `s` with the complete set of property changes.
+
+## Cold builds with all property changes
+
+The two jobs at `58eb9d45a` ran the ordinary unit part 1 recipe with
+instrumentation removed. Each arm had a fresh Cargo target directory.
+The control passed `CARGO_PROFILE_GATE_OPT_LEVEL=3` on the command
+line. Both jobs used Ubuntu 24.04 image `20261129.29.1` and four
+logical processors. Every arm selected 11 of 3,829 tests and passed
+all 11. The toolchain wait was zero in all four arms.
+
+| CPU and order | Optimization | Cold build (s) | Test stage (s) | Build and tests (s) | Group (s) |
+|---|---|---:|---:|---:|---:|
+| [Xeon 8573C, first](https://github.com/Ming-Research/Whitefoot/actions/runs/50562900043/job/156017256934) | `s` | 147.78 | 89.99 | 237.77 | 237.93 |
+| Xeon 8573C, second | 3 | 173.04 | 73.39 | 246.43 | 246.52 |
+| [EPYC 9V74, first](https://github.com/Ming-Research/Whitefoot/actions/runs/50562900043/job/156017257504) | 3 | 144.18 | 63.78 | 207.96 | 208.11 |
+| EPYC 9V74, second | `s` | 116.60 | 77.59 | 194.19 | 194.27 |
+
+The size build saved 25.26 and 27.58 s of compilation. Build and test
+time fell by 8.66 and 13.77 s. The test stage grew by 22.6% and 21.7%,
+within the 25% limit in both orders. Keep `s` for this hosted Linux
+part. The table times each arm's group within a two-arm job. The
+five-minute criterion applies to the entire job in a normal merge
+check, including setup and uploads.
+
+## Complete property comparison
+
+On an EPYC 7763, the control and candidate used the same executable
+at `dfc46d2d1` and optimization level 3. The control repeated the old
+queries and type walks and cloned and deduplicated properties by
+their formatted values. The candidate used the implementation's
+property changes. Each process initialized once for 3,292 cases.
+The complete inventory, the 11 selected and passing names and the
+initialization log matched byte for byte. The per-case trace also
+matched byte for byte. It included the first refusal and every field
+of 3,816,644 raw property records and 2,694,119 distinct records, in
+input and first-occurrence order respectively. The per-question
+counts, uses of all three expected differences and ledger checks
+agreed. Both ledger comparisons had empty unlisted and undecided sets.
+The logged time includes writing and comparing the traces.
+[Run 50563919652](https://github.com/Ming-Research/Whitefoot/actions/runs/50563919652/job/156020474018).
+
+## Evidence on the three slow runner models
+
+The ordinary Gate baseline here is the 34-job sample with the
+parallel relation comparison. The trial and historical evidence
+available before the candidate's merge check differs by model.
+
+| CPU | Historical first-attempt Gate jobs | Candidate evidence |
+|---|---|---|
+| EPYC 7763 | Six jobs, 280 to 305 s | One two-process trace comparison at level 3, with recording overhead |
+| EPYC 9V74 | Three jobs, 234 to 268 s | One uninstrumented size-build group of 194.27 s, within the two-arm job above |
+| Xeon 8370C | One job, 308 s | No candidate observation |
+
+The candidate still needs a normal merge check to verify the whole
+job and count its round with the historical scopes above. The ten
+ordinary Gate runs after landing provide the planned observation
+window. Stability for a model requires two independent candidate
+jobs under 300 s, no crossing in that window and a median below the
+same-model, same-image control. The comparison jobs provide no such
+pair on any of the three models.
