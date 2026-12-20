@@ -135,4 +135,68 @@ private def stateOriginInputs : Option (List Bool) := do
 #eval expectEq "saved entry, both boundaries, object and activation" stateOriginInputs
   (some [false, false, false, false, true, true, true, true, true])
 
+/-! ## A second begin one call further down (#1517)
+
+The same nesting as `shadowStateType`, with an ordinary helper between
+the frame that holds the passed state and the frame that begins. The
+draft excludes the second begin: an atomic statement counts as a waiting
+call, and the first statement's block reaches it [SHARE-2, WAIT-1]. -/
+
+/-- Function 0 begins on `h` and passes its state to function 1, which
+reads it and passes the handle on to function 2. Function 2 begins on
+the same object with the declaration `mismatch` selects. -/
+def deeperShadow (mismatch : Bool) : Lowered :=
+  let handle := if mismatch then "Shared<Ring<Shared>>" else "Shared"
+  let state := if mismatch then "Ring<Shared>" else "u64"
+  { prog := [
+    { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+      nodes := [
+        nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.call 1 [.own (mv (B "h")), .ref (via "v")] [] none false] [3],
+        nd [.atomicEnd "v"] [4],
+        nd [.scopeExit [["v"]]] [5],
+        nd [.scopeExit [["h"]]] [6],
+        nd [retStatus 0] []] },
+    { params := [("cell", handle, .own), ("p", "u64", .ref)],
+      row := [rowReads "p"],
+      nodes := [
+        nd [.read (via "p")] [1],
+        nd [.call 2 [.own (mv (B "cell"))] [] none false] [2],
+        nd [.scopeExit [["cell", "p"]]] [3],
+        nd [retUnit] []] },
+    { params := [("cell", handle, .own)],
+      locals := [("w", state, .ref)],
+      nodes := [
+        nd [.atomicBegin "w" (B "cell") []] [1],
+        nd [.atomicEnd "w"] [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [.scopeExit [["cell"]]] [4],
+        nd [retUnit] []] }] }
+
+/-- At function 2's begin: the type of the waiting frame's entry target
+before and after the row, whether that target is the begun object's
+whole state, and the realization findings up to that step. -/
+private def deeperShadowAtBegin (l : Lowered) :
+    Option (Option T × Option T × Bool × List String) := do
+  let (m, _, .ok s _ (.atomicBegin o _ _)) ← stepAt l (2, 0) | none
+  let (st, _) ← rootFrame m
+  let waiting ← st.frames[1]?
+  let .ref p ← m.store.root? (.binding waiting.act (entryName "p")) | none
+  return (frameTypes l st.frames m.store p.root, frameTypes l st.frames s p.root,
+    p == ⟨.state o, []⟩, (checkRunUntil l (· == (2, 0))).of "realizes")
+
+#eval expectEq "deeper second begin, program premises" ([false, true].map fun mismatch =>
+    let l := deeperShadow mismatch
+    (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l, entryTakesNothing l.prog))
+  (List.replicate 2 ([], [], true, [], true))
+
+/-- The waiting frame's entry type changes only with the different
+declaration. Realization must exclude the nested begin in both, as it
+does one call higher (`shadowStateType`). -/
+#eval expectEq "deeper second begin, waiting entry type and realization" ([false, true].map fun mismatch =>
+    (deeperShadowAtBegin (deeperShadow mismatch)).map fun (before, after, same, found) =>
+      (before, after, same, !found.isEmpty))
+  [some (some "u64", some "u64", true, true), some (some "u64", some "Ring<Shared>", true, true)]
+
 end OwnCounter
