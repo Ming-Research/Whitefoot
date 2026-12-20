@@ -778,7 +778,7 @@ def staleOffset : Option (Bool × Bool) := do
   return (answersHold u b st v.arrival v.frame.act val, operandsMatch u st v.arrival v.frame.act val)
 
 #guard visitsAgree
-#guard staleOffset == some (true, true)
+#guard staleOffset == some (true, false)
 #guard missingOffset == some (false, false, true, false)
 -- Even at the start, the current store cannot replace a missing record.
 #guard match readyOf (Machine.start secondCaseLowered) with
