@@ -1349,6 +1349,30 @@ def scaled_self_test():
     recompute(unscaled, flatten(samples_of_class), DEFAULT_WINDOW)
     assert unscaled.cells("proof-build-cached")["big-1"] == "380", unscaled.cells("proof-build-cached")
 
+    # A build with no estimate has a row of seconds of its own and is neither
+    # skipped nor normalized: twenty of them set that row alone, and the row of
+    # builds from nothing, which shares no sample with it, keeps its cell.
+    rows_text = "\n".join([
+        "cpu big-1  Big CPU", "scale proof-build-cached 30 100", "",
+        "label                    big-1  macos  windows",
+        "proof-build              60     200    -",
+        "proof-build-cached       30     200    -",
+        "proof-build-unestimated  70     200    -", ""])
+    unestimated = [{"label": "proof-build-unestimated", "cs": 20000, "exit": 0, "ts": stamp % number,
+                    "budget": None, "budget_row": None} for number in range(20)]
+    cold = [{"label": "proof-build", "cs": 90000, "exit": 0, "ts": stamp % (30 + number),
+             "budget": None, "budget_row": None} for number in range(3)]
+    estimate_table = Table(rows_text)
+    skipped = []
+    rows = scaled_rows(flatten({"jobs": {str(i): {"run": i, "branch": "main", "cpu": cpu, "rows": [row]}
+                                         for i, row in enumerate(unestimated + cold)}}), estimate_table, skipped)
+    assert not skipped, skipped
+    assert sorted({(r["label"], r["cs"]) for r in rows}) == [
+        ("proof-build", 90000), ("proof-build-unestimated", 20000)], rows
+    recompute(estimate_table, rows, DEFAULT_WINDOW)
+    assert [estimate_table.cells(row)["big-1"] for row in ("proof-build", "proof-build-cached", "proof-build-unestimated")] \
+        == ["60", "30", "220"], estimate_table.text()
+
     # `against` judges normalized samples against the table's cell, which is in
     # normalized seconds: a build of 450 s for an estimate of 70 s is 450 s of
     # the reference, over the cell of 220 s that the rule set above.
