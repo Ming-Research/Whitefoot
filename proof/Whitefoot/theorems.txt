@@ -219,7 +219,9 @@ ConstArgumentSources L3 proved constArgumentSources
 # #1379 TypeProof/ConstApplications.lean joins the three declaration
 # statements in constApplicationSources_of_parts for #1342.
 ConstApplicationExpansions L3 open
-ConstApplicationPositions L3 open
+# #1384 TypeProof/ConstPositions.lean uses ConstArgumentSources and
+# ModuleReportSources. The proof needs no open chapter premise.
+ConstApplicationPositions L3 proved constApplicationPositions
 ConstApplicationReceivers L3 open
 ConstApplicationSources L3 open
 InventorySources L3 open
