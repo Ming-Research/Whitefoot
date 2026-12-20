@@ -5,6 +5,9 @@ The legacy lock name excludes ordinary checks, including older revisions.
 A symlink occupies that name while the reservation is stored privately.
 The transition lock serializes changes to that name by measurement guards.
 Only the kernel cgroup records whether the phase can still have writers.
+The kernel can keep a just-exited process in its cgroup for a few milliseconds,
+so a scope that still reads as populated or as unreadable is read again for up
+to DRAIN_WAIT before the reservation is kept.
 """
 
 from contextlib import contextmanager
@@ -21,12 +24,15 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 import uuid
 
 
 CGROUP = Path("/sys/fs/cgroup")
 RECORD = "measurement.json"
 BUSY = 75
+DRAIN_WAIT = 1.0
+DRAIN_POLL = 0.005
 TOKEN = re.compile(r"[0-9a-f]{32}\Z")
 HOST_FIELDS = ("boot", "pid_namespace", "mount_namespace", "cgroup_namespace", "hierarchy")
 JOB_FIELDS = ("run", "attempt", "job", "revision", "runner", "phase")
@@ -34,6 +40,10 @@ JOB_FIELDS = ("run", "attempt", "job", "revision", "runner", "phase")
 
 class Refusal(Exception):
     """The evidence does not authorize changing the shared files."""
+
+
+class StillDraining(Refusal):
+    """The scope may still be emptying: it reads as populated, or as unreadable while listed."""
 
 
 class TransitionBusy(Refusal):
@@ -140,7 +150,7 @@ def scope_drain_evidence(path, parent_fd, identity):
                 unavailable = error
             else:
                 if live:
-                    raise Refusal("recorded scope still has live processes")
+                    raise StillDraining("recorded scope still has live processes")
                 info = os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
                 if file_identity(info) != identity:
                     raise Refusal("recorded cgroup changed during inspection")
@@ -153,6 +163,9 @@ def scope_drain_evidence(path, parent_fd, identity):
         os.stat(path.name, dir_fd=parent_fd, follow_symlinks=False)
     except FileNotFoundError:
         return "recorded cgroup removed from its verified parent"
+    if isinstance(unavailable, OSError) and unavailable.errno == errno.ENODEV:
+        raise StillDraining(
+            f"recorded cgroup changed or became unreadable during inspection: {unavailable}") from unavailable
     raise Refusal(f"recorded cgroup changed or became unreadable during inspection: {unavailable}") from unavailable
 
 
@@ -164,7 +177,15 @@ def drained(record):
     with opened_directory(path.parent) as parent_fd:
         if file_identity(os.fstat(parent_fd)) != scope["parent"]:
             raise Refusal("recorded cgroup parent was replaced")
-        evidence = scope_drain_evidence(path, parent_fd, scope["identity"])
+        deadline = time.monotonic() + DRAIN_WAIT
+        while True:
+            try:
+                evidence = scope_drain_evidence(path, parent_fd, scope["identity"])
+                break
+            except StillDraining:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(DRAIN_POLL)
         if directory_identity(path.parent) != scope["parent"]:
             raise Refusal("recorded cgroup parent was replaced")
         return evidence
