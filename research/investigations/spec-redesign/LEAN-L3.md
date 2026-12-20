@@ -4537,6 +4537,8 @@ reporting of #1064 and the proved `lookupByRoleOnly`. Its route:
 * **Shared lemmas.** `dedup_nodup` and `flatMap_agree`, which were
   private to `ClosureWalk.lean`, are now generic in
   `TypeProof/Instances.lean`, beside `filterMap_agree`.
+  `ModuleLookups.lean` uses that `dedup_nodup` instead of its own
+  private copy.
 
 ### Module tables on the restricted input (#1558)
 
