@@ -2915,6 +2915,29 @@ walk keeps them directly. Its cost is storage for the reached instances
 and paths, which can be much larger than a declaration summary. Even
 the report of the long return needs every nominal occurrence.
 
+#### Cost of the layout witness
+
+For the `nestedLayout` family in `Fixtures/ModuleLocality.lean`, let
+`n` count the wrappers including the last one that stores its parameter.
+One wrapper takes one step to its argument. Adding a wrapper changes
+that length from `h` to `1 + 2h`. Including `Start.next`, the first
+return therefore takes `2^n` steps. Every instance on this path has
+one successor. A repeated instance before that return would trap the
+walk in a loop missing Start, so all `2^n` owners are distinct as
+instances. At nine wrappers, site selection can use ten source-field
+keys, while `cycleNames` still emits 512 entries.
+
+This exponential growth conflicts with the design decision
+`checking-work-never-grows-exponentially`. Even a compact detection
+summary would have to produce the ordered TYPE-2 payload on this
+rejection. #1064 covers termination and correctness under the current
+draft, including the full witness. As recorded in `001b12bc0` and
+[Cost of visiting instances](#cost-of-visiting-instances), the separate
+expansion work following #1088 owns the structural restriction and the
+cost proof for both accepted and rejected programs, including obtaining
+the rejection witness. No additional restriction or budget enters this
+layout judgment.
+
 #### The module and the field
 
 Here is the source sketch of `client` in `Fixtures/LayoutCycles.lean`.
