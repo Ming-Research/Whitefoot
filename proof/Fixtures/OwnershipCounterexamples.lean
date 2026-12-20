@@ -8871,4 +8871,213 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
     finalFit (windowOverSlot s) (windowOverSlot s).pr 1 (if s then 0 else 1) "r" (Place.binding oneAct "w"))
   [some (false, true, true), some (false, true, true)]
 
+/-! ## Exchange histories against a model of the values the bindings hold
+
+Every sequence of up to three row events that contains an exchange is followed
+by one formation, and the row is judged once for each entry fact about one
+binding's storage. The model follows each binding to the entry binding whose
+value it holds: an exchange moves the values, an overwrite or a call that
+writes a length leaves no entry value, and an element write leaves the value
+and its length. A bound is derivable at the formation exactly where its fact
+is about the entry value that the formed place holds [REF-4, OP-4]. A bound
+the history does not make derivable must be refused, and one it makes
+derivable through the binding's own name must be accepted. -/
+
+private inductive XOp where
+  | swap (x y : String)
+  | swapVia (x : String)
+  | overwrite (x : String)
+  | grow (x : String)
+  | touch (x : String)
+  | rebind (x : String)
+
+private def XOp.ev : XOp → Ev T
+  | .swap x y => .swap (B x) (B y)
+  | .swapVia x => .swap (via "s") (B x)
+  | .overwrite x => .assign (B x) (.leaf (lit (full [u 1, u 2])))
+  | .grow x => .call 1 [.ref (B x)] [at_ x [.measure Layout.len]] none false
+  | .touch x => .call 1 [.ref (B x)] [at_ x [.index "Array<u64>" 0]] none false
+  | .rebind x => .formRef "s" (B x)
+
+private def XOp.label : XOp → String
+  | .swap x y => s!"swap {x} {y}"
+  | .swapVia x => s!"swap s^ {x}"
+  | .overwrite x => s!"overwrite {x}"
+  | .grow x => s!"grow {x}"
+  | .touch x => s!"touch {x}"
+  | .rebind x => s!"s := {x}"
+
+private def XOp.exchanges : XOp → Bool
+  | .swap .. | .swapVia _ => true
+  | _ => false
+
+/-- The entry binding each binding holds, and the binding `s` names. -/
+private structure XModel where
+  held : List (String × Option String)
+  ptr : String
+
+private def xSwapHeld (held : List (String × Option String)) (x y : String) :
+    List (String × Option String) :=
+  held.map fun (n, v) =>
+    if n == x then (n, (held.lookup y).getD none)
+    else if n == y then (n, (held.lookup x).getD none) else (n, v)
+
+private def XModel.apply (m : XModel) : XOp → XModel
+  | .swap x y => { m with held := xSwapHeld m.held x y }
+  | .swapVia x => if m.ptr == x then m else { m with held := xSwapHeld m.held m.ptr x }
+  | .overwrite x | .grow x => { m with held := m.held.map fun (n, v) => (n, if n == x then none else v) }
+  | .touch _ => m
+  | .rebind x => { m with ptr := x }
+
+private def xSequences {α : Type} (ops : List α) : List (List α) :=
+  [[]] ++ ops.map (fun o => [o]) ++ ops.flatMap (fun o => ops.map fun p => [o, p]) ++
+    ops.flatMap fun o => ops.flatMap fun p => ops.map fun q => [o, p, q]
+
+/-- A target is a formation and the binding whose held value it reads; a fact
+is a query, the entry binding it is about and whether a bound derivable from
+it must be accepted. The result lists the bounds accepted without being
+derivable and those derivable that were refused. -/
+private def xAudit (body : Body T) (entry : AState T) (ops : List XOp)
+    (targets : List (String × Ev T × (XModel → String)))
+    (facts : List (String × Query T × String × Bool)) (extra : List (Query T))
+    (start : List String) (ptr : String) : List String × List String :=
+  let seqs := (xSequences ops).filter (·.any XOp.exchanges)
+  let found := seqs.flatMap fun seq =>
+    let model := seq.foldl XModel.apply
+      { held := start.map fun v => (v, some v), ptr := ptr }
+    targets.flatMap fun (tl, form, reads) => facts.filterMap fun (fl, q, entryVar, strict) =>
+      let rules := exchangeRowRules body entry (extra ++ [q]) (seq.map XOp.ev ++ [form])
+      let accepted := rules.isEmpty
+      let derivable := ((model.held.lookup (reads model)).getD none) == some entryVar
+      let msg := s!"{seq.map XOp.label} then {tl} on the fact about {fl}: {rules}"
+      if accepted && !derivable then some (true, msg)
+      else if !accepted && derivable && strict then some (false, msg)
+      else none
+  ((found.filter (·.1)).map (·.2), (found.filter (!·.1)).map (·.2))
+
+private def xAuditCheck (label : String) (audit : List String × List String) : IO Unit := do
+  expectEq (label ++ ": bounds accepted that no entry fact gives") (audit.1.take 5) []
+  expectEq (label ++ ": derivable bounds refused") (audit.2.take 5) []
+
+private def xPlain : List XOp :=
+  [.swap "a" "b", .swap "b" "a", .swap "b" "c", .swap "a" "c", .overwrite "a", .grow "b", .touch "c"]
+
+private def xPlainOther : List XOp :=
+  [.swap "c" "b", .swap "c" "a", .overwrite "c", .grow "a", .touch "b", .overwrite "b", .swap "a" "b"]
+
+private def xDirect (form : String → Ev T) : List (String × Ev T × (XModel → String)) :=
+  ["a", "b", "c"].map fun t => (t, form t, fun _ => t)
+
+private def xFacts (q : RPlace T → Query T) : List (String × Query T × String × Bool) :=
+  ["a", "b", "c"].map fun v => (v, q (B v), v, true)
+
+private def xRange (t : String) : Ev T := .formRange "slice" (B t) 2 2
+private def xIndex (t : String) : Ev T := .formRef "item" (at_ t [.index "Array<u64>" 0])
+
+#eval do
+  for ops in [xPlain, xPlainOther] do
+    xAuditCheck "slice after exchanges" (xAudit exchangeRowBody exchangeRowEntry ops
+      (xDirect xRange) (xFacts (.leLen 2)) [.le 2 2] ["a", "b", "c"] "a")
+    xAuditCheck "subscript after exchanges" (xAudit exchangeRowBody exchangeRowEntry ops
+      (xDirect xIndex) (xFacts (.ltLen 0)) [] ["a", "b", "c"] "a")
+
+private def xHolderOps : List XOp :=
+  [.swap "a" "b", .swap "b" "c", .swapVia "c", .swapVia "b", .rebind "b", .rebind "c",
+    .overwrite "a", .grow "c"]
+
+private def xHolderFacts (q : RPlace T → Query T) : List (String × Query T × String × Bool) :=
+  [("a", q (B "a"), "a", false), ("b", q (B "b"), "b", true), ("c", q (B "c"), "c", true),
+    ("s^", q (via "s"), "a", false)]
+
+#eval do
+  xAuditCheck "slice through a reference after exchanges and rebinding"
+    (xAudit exchangeRowBody exchangeRowEntry xHolderOps
+      [("via s", .formRange "slice" (via "s") 2 2, fun m => m.ptr)] (xHolderFacts (.leLen 2))
+      [.le 2 2] ["a", "b", "c"] "a")
+  xAuditCheck "subscript through a reference after exchanges and rebinding"
+    (xAudit exchangeRowBody exchangeRowEntry xHolderOps
+      [("via s", .formRef "item" (via "s" [.index "Array<u64>" 0]), fun m => m.ptr)]
+      (xHolderFacts (.ltLen 0)) [] ["a", "b", "c"] "a")
+
+private def xPagedBody : Body T :=
+  { locals := [("x1", "Paged<u64>", .own), ("x2", "Paged<u64>", .own), ("x3", "Paged<u64>", .own),
+      ("slice", "Range<u64>", .ref)] }
+
+private def xPagedEntry : AState T := { live := ["x1", "x2", "x3"] }
+
+#eval do
+  let names := ["x1", "x2", "x3"]
+  let ops : List XOp := [.swap "x1" "x2", .swap "x2" "x1", .swap "x2" "x3", .swap "x1" "x3",
+    .overwrite "x1", .grow "x2"]
+  xAuditCheck "page selection after exchanges"
+    (xAudit xPagedBody xPagedEntry ops
+      (names.map fun t => (t, .formRef "slice" (at_ t [.page "Paged<u64>" 0]), fun _ => t))
+      (names.map fun v => (v, .ltPageCount "Paged<u64>" 0 (B v), v, true)) [] names "x1")
+
+#eval do
+  let rules := fun (fact : String) (events : List (Ev T)) =>
+    exchangeRowRules exchangeRowBody exchangeRowEntry [.le 2 2, .leLen 2 (B fact)] events
+  expectEq "the audit's own reading of one exchange, one formation"
+    (rules "a" [.swap (B "a") (B "b"), xRange "a"], rules "b" [.swap (B "a") (B "b"), xRange "a"])
+    (["REF-4"], [])
+  expectEq "the audit's sequences"
+    (((xSequences xPlain).filter (·.any XOp.exchanges)).length, (xSequences xHolderOps).length)
+    (360, 1 + 8 + 64 + 512)
+
+private inductive PairOp where
+  | whole
+  | swap (p q : String × Nat)
+  | overwrite (p : String × Nat)
+
+private def pairSlot (s : String × Nat) : RPlace T := at_ s.1 [.field s.2]
+private def pairName (s : String × Nat) : String := s!"{s.1}.{s.2}"
+
+private def PairOp.ev : PairOp → Ev T
+  | .whole => .swap (B "pa") (B "pb")
+  | .swap p q => .swap (pairSlot p) (pairSlot q)
+  | .overwrite p => .assign (pairSlot p) (.leaf (lit (full [u 1, u 2])))
+
+private def PairOp.label : PairOp → String
+  | .whole => "swap pa pb"
+  | .swap p q => s!"swap {pairName p} {pairName q}"
+  | .overwrite p => s!"overwrite {pairName p}"
+
+private def PairOp.exchanges : PairOp → Bool
+  | .overwrite _ => false
+  | _ => true
+
+private def PairOp.apply (held : List ((String × Nat) × Option (String × Nat))) :
+    PairOp → List ((String × Nat) × Option (String × Nat))
+  | .whole => held.map fun (k, _) =>
+      (k, (held.lookup ((if k.1 == "pa" then "pb" else "pa"), k.2)).getD none)
+  | .swap p q => held.map fun (k, v) =>
+      if k == p then (k, (held.lookup q).getD none)
+      else if k == q then (k, (held.lookup p).getD none) else (k, v)
+  | .overwrite p => held.map fun (k, v) => (k, if k == p then none else v)
+
+/-- The exchange of whole pairs and of their fields moves each field's value,
+so a formation over one field is derivable only from the entry fact about the
+field whose value it now holds. -/
+#eval do
+  let slots : List (String × Nat) := [("pa", 0), ("pa", 1), ("pb", 0), ("pb", 1)]
+  let body : Body T := { exchangeRowBody with locals := exchangeRowBody.locals ++
+    [("pa", "ArrayPair", BindMode.own), ("pb", "ArrayPair", BindMode.own)] }
+  let entry : AState T := { exchangeRowEntry with live := "pa" :: "pb" :: exchangeRowEntry.live }
+  let ops : List PairOp := [.whole, .swap ("pa", 0) ("pb", 0), .swap ("pa", 0) ("pa", 1),
+    .swap ("pb", 1) ("pa", 1), .swap ("pa", 0) ("pb", 1), .overwrite ("pb", 0)]
+  let found := ((xSequences ops).filter (·.any PairOp.exchanges)).flatMap fun seq =>
+    let held := seq.foldl PairOp.apply (slots.map fun s => (s, some s))
+    slots.flatMap fun t => slots.filterMap fun v =>
+      let rules := exchangeRowRules body entry [.le 2 2, .leLen 2 (pairSlot v)]
+        (seq.map PairOp.ev ++ [.formRange "slice" (pairSlot t) 2 2])
+      let derivable := ((held.lookup t).getD none) == some v
+      let msg := s!"{seq.map PairOp.label} then {pairName t} on the fact about {pairName v}: {rules}"
+      if rules.isEmpty && !derivable then some (true, msg)
+      else if !rules.isEmpty && derivable then some (false, msg)
+      else none
+  expectEq "field slice after exchanges: bounds accepted that no entry fact gives"
+    ((found.filter (·.1)).map (·.2) |>.take 5) []
+  expectEq "field slice after exchanges: derivable bounds refused"
+    ((found.filter (!·.1)).map (·.2) |>.take 5) []
+
 end OwnCounter
