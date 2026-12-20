@@ -8441,4 +8441,105 @@ def holesAt (L : Lowered) (pt : Pt) : Option (List Place) := do
     finalFit (windowOverSlot s) (windowOverSlot s).pr 1 (if s then 0 else 1) "r" (Place.binding oneAct "w"))
   [some (false, true, true), some (false, true, true)]
 
+/-! ## A captured length beside an element at self transfer (#1517)
+
+The effect row of the next activation is compared at the self-call.
+At the end of that node the argument temporaries hold its actuals.
+The length of a range is captured once [REF-4, EFF-1]. -/
+
+/-- The L4 graph declares a write of a range length. No operation changes
+the captured length. The self-call passes the range and its first slot. -/
+def tailLengthWrite : Lowered :=
+  let slice := at_ "a" [.range "Array<u64>" 0 1]
+  let exit : Ev T := .scopeExit [["more", "p", "q"]]
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 7]))), .init "x" (.leaf (lit (u 9)))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref slice, .ref (B "x")]
+          [slice.extend [.measure Layout.len]] none false] [2],
+        nd [.scopeExit [["a", "x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Range<u64>", .ref), ("q", "u64", .ref)],
+      row := [rowReads "p", rowReads "q", rowWrites "p" [.measure Layout.len]],
+      nodes := [
+        nd [.branch (B "more")] [1, 3],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "p"), .ref (via "p" [.index "Range<u64>" 0])]
+          [via "p" [.measure Layout.len]] none true, exit] [2],
+        nd [.transfer 1 3] [],
+        nd [exit] [4],
+        nd [retUnit] []] }],
+    nodeFacts := [((0, 1), .le 0 1), ((0, 1), .leLen 1 (B "a"))] }
+
+/-- Read p.len, write q and r. Pass r for p, a slot of r or the
+separate q for q, and an empty slice for r. Both choices have the
+same caller facts. -/
+def tailLengthRead (slot : Bool) : Lowered :=
+  let emptySlice := at_ "a" [.range "Array<u64>" 0 0]
+  let slice := at_ "a" [.range "Array<u64>" 0 1]
+  let emptyStep := StepR.range "Range<u64>" 0 0
+  let next := via "r" [emptyStep]
+  let target := if slot then via "r" [.index "Range<u64>" 0] else via "q"
+  let exit : Ev T := .scopeExit [["more", "p", "q", "r"]]
+  let q : RPlace T := ⟨.refParam "q", []⟩
+  let r : RPlace T := ⟨.refParam "r", []⟩
+  { prog := [{
+      locals := [("a", "Array<u64>", .own), ("x", "u64", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (full [u 7]))), .init "x" (.leaf (lit (u 9)))] [1],
+        nd [.call 1 [.own (lit (bool true)), .ref emptySlice, .ref (B "x"), .ref slice]
+          [B "x", slice] none false] [2],
+        nd [.scopeExit [["a", "x"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("more", "bool", .own), ("p", "Range<u64>", .ref), ("q", "u64", .ref),
+                 ("r", "Range<u64>", .ref)],
+      row := [rowReads "p" [.measure Layout.len], rowWrites "q", rowWrites "r"],
+      nodes := [
+        nd [.branch (B "more")] [1, 3],
+        nd [.call 1 [.own (lit (bool false)), .ref (via "r"), .ref target, .ref next]
+          [target, next] none true, exit] [2],
+        nd [.transfer 1 4] [],
+        nd [.assign (via "q") (.leaf (lit (u 8))), exit] [4],
+        nd [retUnit] []] }],
+    nodeFacts := [((0, 1), .le 0 0), ((0, 1), .le 0 1), ((0, 1), .leLen 0 (B "a")),
+      ((0, 1), .leLen 1 (B "a")), ((1, 1), .le 0 0), ((1, 1), .leLen 0 r),
+      ((1, 1), .apart q (r.extend [.measure Layout.len])),
+      ((1, 1), .apart q (r.extend [emptyStep])), ((1, 1), .apart (r.extend [emptyStep]) q)] }
+
+/-- Check the incoming witnesses at the preparation node explicitly.
+All locations are exact and the graph uses only literal positions. -/
+private def tailLengthInput (l : Lowered) : Bool := Id.run do
+  let some (m, f, .ok ..) := stepAt l (1, 1) | return false
+  let some (st, _) := rootFrame m | return false
+  let some (c, a, node) := nodeAt? cells l.prog l.pr 1 1 | return false
+  let ty := frameTypes l st.frames m.store
+  let val := valOf [] f.act
+  return !node.transfers && (((analyzeBody cells (l.pr 1) c.body).pass.outs[1]?).bind id).isSome &&
+    frameAgrees cells val m.store m.trace ty c.body f.act [] [] a &&
+    targetsShared cells val m.store ty c.body f.act (fun _ => none) a &&
+    l.nodeFacts.all fun (pt, ask) =>
+      match ask with
+      | .apart p q => pt == f.point && apartGround cells (l.pr 1 1) c.body.row val m.store f.act p q
+      | _ => true
+
+/-- Does the second reference argument point to the sole element
+of the first one? Does a projected length select any machine place? -/
+private def tailLengthTargets (l : Lowered) : Option (Bool × Bool) := do
+  let (_, f, .ok s _ _) ← stepAt l (1, 1) | none
+  let .range base [z] ← s.root? (.binding f.act (tempName "arg" 1)) | none
+  let .ref q ← s.root? (.binding f.act (tempName "arg" 2)) | none
+  return (q == z, (selStep cells (valOf [] f.act) s (.elems base [z]) (.measure Layout.len)).isSome)
+
+private def checkTailLength (label : String) (l : Lowered) (same : Bool) : IO Unit := do
+  let run := checkRun l
+  expectEq label
+    (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l,
+      entryTakesNothing l.prog, factsHoldAt l (fun _ => true), tailLengthInput l,
+      tailLengthTargets l, rowClauses l (1, 1), run.exit, run.findings)
+    ([], [], true, [], true, true, true, some (same, false), some (true, true, true, true, true), some 0, [])
+
+#eval checkTailLength "range length write with a slot read" tailLengthWrite true
+#eval checkTailLength "range length read with a separate write" (tailLengthRead false) false
+#eval checkTailLength "range length read with a slot write" (tailLengthRead true) true
+
 end OwnCounter

@@ -2567,6 +2567,27 @@ from the extended `RowPrefixReferences`. Then, beside each other, 4b proves
   rebinding or a second preparation after a self-tail call, so they now
   expect it unformed; what realization finds at that node is unchanged.
 
+### Block D's entries after a row (#1517)
+
+Does the caller's comparison imply the separation of the prepared
+arguments in `rowsApartHeld`? A range's length is captured [REF-4, EFF-1].
+For a one-element range holding slot z, `selStep` selects no place for
+its length. Appending `RowPath.below` to every element instead gives
+z followed by `Layout.len`, a part of z by the machine prefix test.
+
+The instances in `proof/Fixtures/OwnershipCounterexamples.lean` compare
+these accounts at a self-call. `tailLengthWrite` models a declared write
+of a captured length alongside a read of the first slot. L4 checks row
+coverage, leaving exactness to chapter 9. The converse
+(`tailLengthRead`) reads the length and passes either that slot or a
+separate binding for a write. The other writable parameter receives
+an empty range. Require the program checks, the derivation's answers,
+the incoming agreement and shared targets, and step realization through
+termination. A failure of `RowEntriesApart` at preparation with all these
+checks satisfied and the separate binding clean would distinguish the
+two accounts. A missed premise disqualifies that instance. These are
+graphs of L4 and test individual runs only.
+
 ### Block D's ownership after a row (#1013)
 
 Do the program and step premises imply both clauses of `RowOwnersLive`?
