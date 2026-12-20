@@ -63,16 +63,19 @@ def narrow (box : List Interval) (t : Term) (lo hi : Option Int) : List Interval
     box.map fun i => if i.atom.beq t then { i with lo := maxLo i.lo lo, hi := minHi i.hi hi } else i
   else box ++ [{ atom := t, lo, hi }]
 
-/-- The box the bounds of one atom give: `c * t + k <= 0` bounds `t` above
-when `c` is positive and below when it is negative. -/
+/-- `c * t + k <= 0` bounds `t` above when `c` is positive and below
+when it is negative. -/
+private def narrowByBound (box : List Interval) (l : Lin) : List Interval :=
+  match l.terms with
+  | [(t, c)] =>
+    if c > 0 then narrow box t none (some ((-l.k) / c))
+    else if c < 0 then narrow box t (some (ceilDiv l.k (-c))) none
+    else box
+  | _ => box
+
+/-- The box given by the bounds on individual atoms. -/
 def boxOf (ls : List Lin) : List Interval :=
-  ls.foldl (fun box l =>
-    match l.terms with
-    | [(t, c)] =>
-      if c > 0 then narrow box t none (some ((-l.k) / c))
-      else if c < 0 then narrow box t (some (ceilDiv l.k (-c))) none
-      else box
-    | _ => box) []
+  ls.foldl narrowByBound []
 
 /-- The least value of a form over a box, where every atom it needs is
 bounded on that side. -/
@@ -188,36 +191,43 @@ def termBounds (σ : StateSetting) (box : List Interval) (term : Term) : Option 
   let affine ← Term.lin σ.toRelSetting term
   return ((← minOver box affine), (← maxOver box affine))
 
-def alternativeBounds (σ : StateSetting) (st : State σ) (facts : List Rel) (r : RefRead) : Option (Int × Int) := do
+def alternativeBounds (σ : StateSetting) (st : State σ) (box : List Interval)
+    (r : RefRead) : Option (Int × Int) := do
   let term ← readTerm st r.path r.target.cond r.target.choice (namedRead st r.path) st.nodes.length r.version
   let selected := st.facts.filterMap fun f =>
     if f.cond.isEmpty || f.route.isSome || !(f.cond.all r.target.cond.contains) then none
     else match f.stated with
       | .rel rel => some rel
       | _ => none
-  let box := boxOf ((facts ++ selected).flatMap (Rel.asBounds σ.toRelSetting))
+  let box := (selected.flatMap (Rel.asBounds σ.toRelSetting)).foldl narrowByBound box
   termBounds σ box term
 
 /-- A read present on all paths is bounded by the interval containing
-each alternative's interval. Keep these bounds local to the query. -/
+each alternative's interval. Visit older reads first so a write that
+copies a read can use its bound. Keep these bounds local to the query. -/
 def readRels (σ : StateSetting) (st : State σ) (facts : List Rel) : List Rel :=
-  let box := boxOf (facts.flatMap (Rel.asBounds σ.toRelSetting))
-  let bounds := fun name (lo, hi) =>
-    [Rel.cmp .le (.lit 128 true lo) (.name name), .cmp .le (.name name) (.lit 128 true hi)]
-  st.nodes.flatMap fun n =>
-    match n.kind with
-    | .val (.read ver path) =>
-      let olderRead := fun input => if input == ver then none else namedRead st path input
-      match (readTerm st path [] none olderRead st.nodes.length ver).bind (termBounds σ box) with
-      | some interval => if st.readPlain n.name then bounds n.name interval else []
-      | none => []
-    | .val (.refRead reads) =>
-      if !st.readPlain n.name then []
-      else match reads.mapM (alternativeBounds σ st facts) with
-        | some (first :: rest) =>
-          bounds n.name (rest.foldl (fun (a, b) (x, y) => (min a x, max b y)) first)
-        | _ => []
-    | _ => []
+  let initial := boxOf (facts.flatMap (Rel.asBounds σ.toRelSetting))
+  let (_, rels) := st.nodes.reverse.foldl (fun acc n =>
+    let (box, rels) := acc
+    let interval := match n.kind with
+      | .val (.read ver path) => do
+        guard (st.readPlain n.name)
+        let olderRead := fun input => if input == ver then none else namedRead st path input
+        let term ← readTerm st path [] none olderRead st.nodes.length ver
+        termBounds σ box term
+      | .val (.refRead reads) => do
+        guard (st.readPlain n.name)
+        let (first :: rest) ← reads.mapM (alternativeBounds σ st box) | none
+        return rest.foldl (fun (a, b) (x, y) => (min a x, max b y)) first
+      | _ => none
+    match interval with
+    | some (lo, hi) =>
+      let value := Term.name n.name
+      let lower := Rel.cmp .le (.lit 128 true lo) value
+      let upper := Rel.cmp .le value (.lit 128 true hi)
+      (narrow box value (some lo) (some hi), upper :: lower :: rels)
+    | none => acc) (initial, [])
+  rels.reverse
 
 /-- Whether the stand-in derives a goal with premises in a state. -/
 def goal (σ : StateSetting) (st : State σ) (ps : List Stated) (g : Stated) : Bool :=

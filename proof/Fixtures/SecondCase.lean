@@ -248,8 +248,7 @@ private def aliasedCount (before after : Nat) : Option Tree :=
     s!"  set q^ = {after}_u64;", "  fill(values: &a, count: p^, base: 3_u64);"]
 
 private def singleAliasWrites (before after : Nat) : List String :=
-  [
-    "  let n = 2_u64;", s!"  let m = {before}_u64;", "  let p = &n;", "  let q = &m;",
+  [ "  let n = 2_u64;", s!"  let m = {before}_u64;", "  let p = &n;", "  let q = &m;",
     "  set p = &m;", s!"  set q^ = {after}_u64;"]
 
 private def singleAliasedCount (before after : Nat) (between : List String := []) : Option Tree :=
@@ -267,11 +266,6 @@ private def singleAliasAfterJoin (written : Nat) : Option Tree :=
 #guard (aliasedCount 4 5).any fun t => fillCheck t "relay" [7] false (branchCounts 5 2 5)
 #guard (singleAliasedCount 5 4).any fun t => fillCheck t "main" [7] true (countIs 4)
 #guard (singleAliasedCount 4 5).any fun t => fillCheck t "main" [7] false (countIs 5)
-
-#eval ("joined single read rejects requirement 0", (singleAliasAfterJoin 4).any fun t =>
-  fillCheck t "relay" [8] false (branchCounts 7 4 4))
-#eval ("copied read rejects requirement 0", (singleAliasedCount 5 4 ["  set q^ = p^;"]).any fun t =>
-  fillCheck t "main" [8] false (countIs 4))
 
 #guard (singleAliasAfterJoin 4).any fun t => fillCheck t "relay" [8] true (branchCounts 7 4 4)
 #guard (singleAliasAfterJoin 5).any fun t => fillCheck t "relay" [8] false (branchCounts 7 5 5)

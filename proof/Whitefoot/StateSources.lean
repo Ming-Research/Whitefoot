@@ -46,7 +46,7 @@ def addValue (st : State σ) (name : String) (v : SVal) (ty : σ.Ty) : State σ 
 /-- The read of a version along a path, named `name`. The read of a whole
 version that holds a written value is that value, and the read of one
 version along one path is one value, so `name` then names the older value
-again; a new read, being a read, gets its type's facts [STATE-2]. -/
+again. Each read publishes its type's facts [STATE-2]. -/
 def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
   let path := path.canonical st.canon
   match (st.tyOf ver).bind (fun t => pathTy σ t path) with
@@ -56,16 +56,13 @@ def readVer (st : State σ) (name ver : String) (path : SPath) : State σ :=
       | [], some ⟨_, .ver (.value x), _⟩ =>
         if (st.tyOf x).any (σ.sameTy ty) then some x else none
       | _, _ => none
-    match whole with
-    | some x => st.alias name x
-    | none =>
-      let same := st.nodes.find? fun m =>
-        match m.kind with
-        | .val (.read u q) => u == ver && q == path && σ.sameTy ty m.ty
-        | _ => false
-      match same with
-      | some m => st.alias name m.name
-      | none => st.addValue name (.read ver path) ty
+    let older := whole <|> (st.nodes.find? fun m =>
+      match m.kind with
+      | .val (.read u q) => u == ver && q == path && σ.sameTy ty m.ty
+      | _ => false).map (·.name)
+    match older with
+    | some x => (st.alias name x).addTypeFacts name x ty
+    | none => st.addValue name (.read ver path) ty
 
 -- spec STATE-3 18d539ec46601c5f
 /-- The value of a place, named `name`: the read of its root's version along

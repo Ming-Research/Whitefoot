@@ -577,6 +577,20 @@ rejected requirement 0. An ordinary read now uses the same version
 resolution as a joined read. The fixture checks that writing 4 proves
 the requirement and writing 5 loses it at the same call site.
 
+[Fast proof run 50586672629](https://github.com/Ming-Research/Whitefoot/actions/runs/50586672629/job/156091352181)
+on `84dc2db8b` found two more lost bounds with a single rebound target.
+The call at `relay [8]` read 4 on both incoming edges and rejected
+requirement 0. Its read reused the value from one branch, whose type
+facts were conditional. A reused read now publishes its type facts at
+the point of the later read [STATE-2].
+
+The call at `main [8]` read 4 after a write copied the result of an
+earlier read back to the target, and rejected the same requirement. The
+interval theory now visits reads in dependency order, so a read of the
+new version can use the bound it just derived for the copied value.
+Both guards check the full projection, actual argument and requirement.
+The controls that read 5 at the same call sites must still reject.
+
 ### Control flow and the targets of call writes
 
 In [proof run 49778117870](https://github.com/Ming-Research/Whitefoot/actions/runs/49778117870/job/153353980401)
