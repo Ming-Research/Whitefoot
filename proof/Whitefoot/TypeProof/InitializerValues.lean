@@ -21,7 +21,7 @@ private def Evaluates (inv : Inventory) (v : CValue) : Prop :=
 private def Missing (name : String) (env : ConstEnv) : Prop :=
   ∀ x ∈ env, x.1 ≠ name
 
-private theorem preserve {α : Type} {P : ConstEnv → Prop} {xs : List α}
+theorem preserveConstEnv {α : Type} {P : ConstEnv → Prop} {xs : List α}
     {step : ConstEnv → α → ConstEnv} {env : ConstEnv}
     (start : P env) (next : ∀ e a, a ∈ xs → P e → P (step e a)) :
     P (xs.foldl step env) := by
@@ -40,9 +40,9 @@ private theorem still_missing {cp : ConstProgram} {c : ConstItem}
     (bad : ¬ Evaluates inv c.value) :
     Missing c.name (evalConsts inv cp.visible cp.items) := by
   unfold evalConsts
-  apply preserve seed
+  apply preserveConstEnv seed
   intro env _ _ absent
-  apply preserve absent
+  apply preserveConstEnv absent
   intro e a ha old
   split
   · exact old
