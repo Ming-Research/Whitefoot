@@ -101,7 +101,7 @@ private theorem typed_facts {v : Owned} (typed : HasType inv t v) : ValueFacts i
     refine aggregate_facts tag parts (fields_held lookup (.inr row) ?_)
     intro f hf
     exact List.mem_append_right _ (List.mem_flatMap.mpr
-      ⟨variant, List.mem_of_getElem? selected, hf⟩)
+      ⟨variant, Decl.mem_variantsByTag (List.mem_of_getElem? selected), hf⟩)
   case array =>
     intro e n ps _ parts
     have slots := aggregate_facts 0 parts (elements_held inv e n)

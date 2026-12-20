@@ -173,6 +173,13 @@ def Decl.variantsByTag (d : Decl) : DeclId → List Variant
   | .prelude "Bool" => d.variants.reverse
   | _ => d.variants
 
+theorem Decl.mem_variantsByTag {d : Decl} {id : DeclId} {v : Variant}
+    (h : v ∈ d.variantsByTag id) : v ∈ d.variants := by
+  unfold variantsByTag at h
+  split at h
+  · exact List.mem_reverse.mp h
+  · exact h
+
 namespace CArg
 
 /-- An operation over two values, exactly over the integers: the five bare

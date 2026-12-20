@@ -281,6 +281,9 @@ ViewSources L3 open
 SuccessfulRootsHold L3 open
 RootInstanceChecks L3 open
 WrittenConstsEvaluate L3 open
+# #1319 TypeProof/RootArguments.lean proves rootArgumentsLiteral_of from
+# ConstsTraced, BoundaryConstsQuiet, ModuleVerdictSources and
+# InventoryConditionsGiveOnce.
 RootArgumentsLiteral L3 open
 RootValuesConcrete L3 open
 RootFieldsConcrete L3 open
@@ -288,6 +291,12 @@ RootFieldsConcrete L3 open
 # LayoutCyclesBelow, ModuleVerdictSources, GeneratedFinite,
 # ExpandedArguments and LookupByRoleOnly.
 RootCycleTransfer L3 open
+# The sources of the consts of written uses, TypeProof/Sources.lean (#1319).
+# #1553 proves it after #1319 and #1318 merge.
+ConstsTraced L3 open
+# A defined function's interface declaration under MOD-15 (#1319).
+# #1554 proves it after #1319 merges.
+BoundaryConstsQuiet L3 open
 
 # #1263 TypeProof/ClosureWalk.lean, piece 14's part 2
 ClosureWalkExact L3 proved closureWalkExact
@@ -380,7 +389,9 @@ RowTemporariesFit L4 proved rowTemporariesFit
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
 RowHeldWellFormed L4 open
-RowEntryHolder L4 open
+
+# #1515 OwnProofs/RowEntryHolder.lean, block D, part 4b
+RowEntryHolder L4 proved rowEntryHolder
 
 # #1516, block D, part 4's last binding: the selection a last binding
 # establishes and the slots it holds filled

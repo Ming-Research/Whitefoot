@@ -526,17 +526,15 @@ theorem keepsPathTests_of_keepsTests {strand origin : StrandId} {a : Access} {w 
   unfold keepsTests at h
   unfold keepsPathTests
   split at h
-  · rename_i inv eq
-    rw [eq]
+  · rename_i inv _
     refine Bool.and_eq_true_iff.mpr ⟨(Bool.and_eq_true_iff.mp h).1, ?_⟩
     have kept := (Bool.and_eq_true_iff.mp h).2
     cases hb : w.held.base with
     | none => rfl
     | some b =>
       cases inv <;> simp [RefSupport.endedBy, RefSupport.places, Held.support, hb,
-        rangePathEnds] at kept ⊢ <;> tauto
-  · rename_i eq
-    rw [eq]
+        rangePathEnds] at kept ⊢ <;> grind
+  · rfl
 
 /-- Whether access `a`, made in store `before`, writes neither the binding of
 reference variable `name` of activation `act` nor a place the selection's
@@ -1251,8 +1249,8 @@ def HeldFitsWithHoles : Prop :=
 /-! ### Part 4a (#921), the facts the row establishes
 
 `OwnProofs/RowEstablished.lean` proves the three fits and `RowHeldWellFormed`,
-the last from `RowPrefixReferences`; part 4b (#1013, below) proves
-`RowOwnersLive`. -/
+the last from `RowPrefixReferences`. Part 4b proves `RowOwnersLive` (#1013)
+and `RowEntryHolder` (#1515). -/
 
 /-- Each live own-mode binding fits its declared type after the row, apart
 from the pending destination [OWN-17, WIN-1, OP-12]. -/

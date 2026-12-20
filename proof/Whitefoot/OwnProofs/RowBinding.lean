@@ -17,6 +17,10 @@ namespace RowBinding
 
 variable {Ty : Type} [DecidableEq Ty]
 
+private theorem distinct_binders {bs : List (String × Nat)} (hf : fieldBindersFormed bs = true) :
+    (bs.map Prod.fst).Nodup :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp hf).1
+
 omit [DecidableEq Ty] in
 private theorem bind_targets {a : AState Ty} {name : String} {ls : List (Loc Ty)}
     {subjects : List (Loc Ty × RPlace Ty)} {deps : List (SelectionDep Ty)}
@@ -122,7 +126,8 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
           apply ready.2 x
           simpa only [FirstEvent.owner_extend _ _ _ (by simp : .deref ∉ ([.keys i] : List (StepR Ty)))] using hx
   | selectRef q tag bs =>
-    have unique : (bs.map Prod.fst).Nodup := of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1
+    have unique : (bs.map Prod.fst).Nodup :=
+      distinct_binders (Bool.and_eq_true_iff.mp typed).1
     simp only [evStep] at clean hm
     cases check : accessRejection c a q with
     | some _ => simp [check] at clean
@@ -260,7 +265,7 @@ private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev T
         by simp [Ev.boundRefs]⟩
   | selectRef p _ bs =>
     exact ⟨resolveAccesses c a p, by simp [evAccesses, Ev.boundRefs, binderWrite, List.map_map, Function.comp_def],
-      fun _ h => resolution_reads _ _ _ h, of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1⟩
+      fun _ h => resolution_reads _ _ _ h, distinct_binders (Bool.and_eq_true_iff.mp typed).1⟩
   | formEntries name m keys i =>
     refine ⟨resolveAccesses c a m ++ resolveAccesses c a keys ++ [⟨.read, resolve a keys, false, some keys⟩],
       by simp [evAccesses, Ev.boundRefs, binderWrite], ?_, by simp [Ev.boundRefs]⟩

@@ -585,12 +585,15 @@ def CallTargetsSelected (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
     Subterm a (.function (.decl n name) xs) → n ∈ p.unitModules
 
 /-- Types supplied by other records. Expand the written term before
-projecting any Ty. A constant is closed, whereas a function boundary
-uses the callee's entire actual vector, including function bindings. -/
+projecting any Ty. A constant's scope has no parameters, so its instance
+is the empty substitution, which evaluates its const operations, whereas
+a function boundary uses the callee's entire actual vector, including
+function bindings. -/
 inductive Inferred (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) :
     Site → Argument → Prop where
-  | constant (sc s source a) : Defined pr l3 p i.fn sc → (s, source) ∈ constantSources sc →
-      ItemAt source none source.d.site source.d.constTy a → Inferred pr l3 p i s a
+  | constant (sc s source a b) : Defined pr l3 p i.fn sc → (s, source) ∈ constantSources sc →
+      ItemAt source none source.d.site source.d.constTy a → substitute [] a = some b →
+      Inferred pr l3 p i s b
   | signature (sc a b) : boundaryScope pr l3 p i.fn = some sc →
       (MemberUse sc sc.d.site a ∨
         ∃ w ∈ (sc.d.header.params ++ sc.d.header.results).map (·.ty) ++ formalTypes sc.d,

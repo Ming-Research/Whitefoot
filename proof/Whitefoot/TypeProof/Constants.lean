@@ -316,7 +316,7 @@ private theorem eval (decls : Declarations inv) (seed : Typed inv env) (c : CVal
       refine fields ih (fieldTypes decls app found ?_) done
       intro f hf
       exact List.mem_append_right _ (List.mem_flatMap.mpr
-        ⟨a, List.mem_of_find?_eq_some get, hf⟩)
+        ⟨a, Decl.mem_variantsByTag (List.mem_of_find?_eq_some get), hf⟩)
   · intro x h
     contradiction
   · intro x xs first rest
