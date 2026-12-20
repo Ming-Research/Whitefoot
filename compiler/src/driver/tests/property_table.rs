@@ -183,6 +183,10 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
     // The one shared check of every case.
     let corpus = super::kernel_corpus::corpus();
     assert!(corpus.len() > 1000, "the corpus is read: {} cases", corpus.len());
+    use std::io::Write;
+    let trace_path = std::env::var_os("WF_PROPERTY_TRACE").unwrap();
+    let mut trace = std::io::BufWriter::new(std::fs::File::create(trace_path).unwrap());
+    let original = std::env::var_os("WF_ORIGINAL_PROPERTY").is_some();
     let rejecting = rejecting_rules();
     let mut used = vec![0_usize; EXPECTED.len()];
     let mut compared = BTreeMap::<String, (usize, usize)>::new();
@@ -193,7 +197,24 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
     for records in corpus {
         let case = case_id(&records.case);
         let refusal = records.refusal.as_deref();
-        for record in unique_properties(&records.properties) {
+        writeln!(trace, "case {:?} refusal {:?} relation={} state={} permission={}",
+            records.case, records.refusal, records.relations.len(), records.states.len(),
+            records.permissions.len()).unwrap();
+        for record in &records.properties {
+            writeln!(trace, "raw {record:?}").unwrap();
+        }
+        let owned;
+        let distinct: Box<dyn Iterator<Item = &Record>> = if original {
+            let mut records = records.properties.clone();
+            let mut seen = BTreeSet::new();
+            records.retain(|record| seen.insert(format!("{record:?}")));
+            owned = records;
+            Box::new(owned.iter())
+        } else {
+            Box::new(unique_properties(&records.properties))
+        };
+        for record in distinct {
+            writeln!(trace, "distinct {record:?}").unwrap();
             let counts = compared.entry(format!("{:?}", record.question)).or_default();
             counts.0 += 1;
             let Some(new) = record.new else {
@@ -251,6 +272,9 @@ fn every_type_property_the_active_checker_decides_the_table_gives_or_the_redesig
         .collect::<BTreeSet<_>>();
     let unlisted = decided_cases.difference(&listed).collect::<Vec<_>>();
     let undecided = listed.difference(&decided_cases).collect::<Vec<_>>();
+    writeln!(trace, "counts {compared:?} exceptions {used:?} decided {decided:?}").unwrap();
+    writeln!(trace, "ledger {decided_cases:?} unlisted {unlisted:?} undecided {undecided:?}").unwrap();
+    trace.flush().unwrap();
     let unused = EXPECTED
         .iter()
         .zip(&used)

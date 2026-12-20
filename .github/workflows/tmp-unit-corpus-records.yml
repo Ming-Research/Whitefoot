@@ -1,0 +1,70 @@
+name: Check the complete shared unit corpus records
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+jobs:
+  compare-records:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the hosted check
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sudo sysctl -w kernel.core_pattern=core
+          printf 'Image: %s\n' "${ImageVersion:-unknown}"
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+      - name: Compare both implementations on the same executable
+        shell: bash
+        env:
+          TOOLCHAIN_READY: sh .github/host-toolchain.sh wait
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: |
+          set -euo pipefail
+          for arm in original candidate; do
+            prefix="$RUNNER_TEMP/$arm"
+            export WF_CORPUS_INITIALIZATIONS="$prefix.initializations"
+            export WF_PROPERTY_TRACE="$prefix.records"
+            export WF_UNIT_INVENTORY="$prefix.inventory"
+            unset WF_ORIGINAL_PROPERTY
+            if [[ $arm == original ]]; then export WF_ORIGINAL_PROPERTY=1; fi
+            echo "Checking $arm"
+            make check-group GROUP=unit SHARD=1/4 CARGO_PROFILE_GATE_OPT_LEVEL=3 2>&1 |
+              tee "$prefix.log" | grep -E '^== (START|END)|^test result:|^test shards:|^error|^failures:|panicked at|^ *Finished ' || {
+                tail -120 "$prefix.log"
+                exit 1
+              }
+            grep -E '^test .* \.\.\. ok ' "$prefix.log" | cut -d' ' -f2 | sort > "$prefix.passed"
+            awk '$1 == "selected" { print $2 }' "$prefix.inventory" | sort > "$prefix.selected"
+            cmp "$prefix.passed" "$prefix.selected"
+            test "$(wc -l < "$prefix.passed")" -eq 11
+            test "$(wc -l < "$prefix.initializations")" -eq 1
+            cases=$(grep -c '^case ' "$prefix.records")
+            test "$(cat "$prefix.initializations")" = "initialized $cases cases"
+            listed=$(grep -c '^listed ' "$prefix.inventory")
+            raw=$(grep -c '^raw ' "$prefix.records")
+            distinct=$(grep -c '^distinct ' "$prefix.records")
+            test "$listed" -gt 11
+            test "$cases" -gt 1000
+            test "$raw" -gt "$distinct"
+            test "$distinct" -gt 1000
+            printf '%s tests listed, %s cases, %s raw records, %s distinct records\n' "$listed" "$cases" "$raw" "$distinct"
+            tail -2 "$prefix.records"
+          done
+          for evidence in inventory passed initializations records; do
+            cmp "$RUNNER_TEMP/original.$evidence" "$RUNNER_TEMP/candidate.$evidence"
+            echo "The $evidence match byte for byte."
+          done
