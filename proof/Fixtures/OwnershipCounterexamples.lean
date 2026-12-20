@@ -5532,7 +5532,7 @@ def entryHolderAt (extra : List (Holder T)) : Option Bool := do
   return entryHoldersKept f.act a { o with holders := extra ++ o.holders } evs
 
 #eval expectEq "the holders on entry at bindAfterPop 0's node 1, then with an unbound holder added"
-  [entryHolderAt [], entryHolderAt [⟨"ghost", [], none⟩]] [some true, some false]
+  [entryHolderAt [], entryHolderAt [{ name := "ghost", targets := [] }]] [some true, some false]
 
 /-! ### The roots of the references a state holds valid
 
@@ -7751,9 +7751,10 @@ private def reslicePageCover : Lowered :=
   let some (_, state, _) := nodeAt? cells L.prog L.pr 0 3
     | throw (IO.userError "missing re-slice row")
   let anchor := at_ "p" [.page "Paged<u64>" (.header 2 "r" (.binding "p") [.page] 0)]
+  let some holder := state.holders.find? (fun (h : Holder T) => h.name == "r")
+    | throw (IO.userError "missing range on entry to the re-slice row")
   expectEq "the loop joins both range captures at the page prefix"
-    ((state.holders.find? (·.name == "r")).map fun h => (h.targets, h.invalid))
-    (some ([.cover anchor (2, "r") []], none))
+    (holder.targets == [Loc.cover anchor (2, "r") []] && holder.invalid.isNone) true
   let visits := (machinesFrom L 40 (Machine.start L) []).filterMap fun (m, vals) => do
     let (strand, frame) ← rootFrame m
     guard (frame.point == (0, 3) && strand.pending.isEmpty)
@@ -7761,9 +7762,9 @@ private def reslicePageCover : Lowered :=
     let val := valOf vals frame.act
     let len := fun store name => lenOf cells val store frame.act (via name)
     let slot := (Place.binding frame.act "p").below [Layout.slots, 0]
-    return (len m.store "r", len out "r", len out "z", out.get? slot)
+    return (len m.store "r", len out "r", len out "z", out.get? slot == some (.owned (u 7)))
   expectEq "both captures retain their length through the initialized element write"
-    visits [(some 2, some 2, some 1, some (.owned (u 7))), (some 1, some 1, some 1, some (.owned (u 7)))]
+    visits [(some 2, some 2, some 1, true), (some 1, some 1, some 1, true)]
   let run := checkRun L
   expectEq "the re-slice of either capture is accepted and realizes the row"
     (premisesBesideAcceptance L, factsHoldAt L (fun _ => true), rejectionsOf L, run.findings, run.exit)
