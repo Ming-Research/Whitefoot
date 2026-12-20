@@ -9098,4 +9098,13 @@ field whose value it now holds. -/
       else none
   xAuditCheck "field slice after exchanges" (xSplit found)
 
+/- A call that writes a length ends the entry fact about it before the
+formation, whether or not an exchange is in the row [REF-4]. -/
+#eval do
+  let rules := fun (events : List (Ev T)) =>
+    exchangeRowRules exchangeRowBody exchangeRowEntry [.le 2 2, .leLen 2 (B "a")] events
+  expectEq "a length-writing call then a slice"
+    (rules [XOp.ev (.grow "a"), xRange "a"], rules [XOp.ev (.swap "b" "c"), XOp.ev (.grow "a"), xRange "a"])
+    (["REF-4"], ["REF-4"])
+
 end OwnCounter
