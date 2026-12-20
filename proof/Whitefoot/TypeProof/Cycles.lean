@@ -118,9 +118,9 @@ structure Selection : Prop where
   ordinals : ∀ steps m name i, (DeclId.program m name, i) ∈ keys steps ↔
     ∃ s ∈ steps, ∃ ts cs, s.owner = .named (.program m name) ts cs ∧ s.index = i
   unique : ∀ steps, (identities steps).Nodup ∧ (keys steps).Nodup
-  records : ∀ pr l3 p m name i,
-    fields pr l3 p (.program m name, i) =
-      p.nominals.filterMap fun (n, file, d) =>
+  records : ∀ pr l3 p ds m name i,
+    fields pr l3 p ds (.program m name, i) =
+      ds.filterMap fun (n, file, d) =>
         if m == n && name == d.name then
           (d.fields.filter (!·.payload) ++
             d.variants.flatMap fun v => d.fields.filter (·.variant == some v))[i]?.map fun f =>
@@ -128,25 +128,28 @@ structure Selection : Prop where
         else none
   resolution : ∀ sc f id, id ∈ resolved sc f ↔ NamesNominal sc f id
   candidates : ∀ pr l3 p steps m file f, CycleField pr l3 p steps m file f ↔
-    ∃ c ∈ eligible (source pr l3 p) steps, c.owner = m ∧ c.file = file ∧ c.field = f
+    ∃ c ∈ eligible (source pr l3 p p.nominals) steps, c.owner = m ∧ c.file = file ∧ c.field = f
   minimum : ∀ src steps c, first src steps = some c ↔ FirstAt src steps c
 
-def Start (p : Modules.Program) (inv : Inventory) (m : ModId) (t : Ty) : Prop :=
-  ∃ file d decl, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
+/-- A start of module `m` among the nominal declarations `ds`. -/
+def Start (ds : List (ModId × Modules.FileId × Modules.DeclView)) (inv : Inventory) (m : ModId)
+    (t : Ty) : Prop :=
+  ∃ file d decl, (m, file, d) ∈ ds ∧ inv.find? (.program m d.name) = some decl ∧
     t = ownInstance (.program m d.name) decl
 
 structure Laws : Prop where
   agreement : Agreement
   selection : Selection
   /-- Deduplication keeps precisely the reports from the module's selected returns. -/
-  issued : ∀ pr l3 p inv m r, r ∈ layoutCycleFaults pr l3 p inv m ↔
-    ∃ t result, Start p inv m t ∧ search inv .belowRoot t = .found result ∧
-      report (source pr l3 p) result.cycle = some r
+  issued : ∀ pr l3 p inv ds m r, r ∈ layoutCycleFaults pr l3 p inv ds m ↔
+    ∃ t result, Start ds inv m t ∧ search inv .belowRoot t = .found result ∧
+      report (source pr l3 p ds) result.cycle = some r
   selected : ∀ pr l3 p unit, Modules.boundUnit p = .ok unit → PassesFN6 pr l3 p →
     let inv := Inventory.ofProgram pr l3 p
     Declarations inv → (∀ m ∈ p.unitModules, type6Inventory pr l3 p m = []) →
-    ∀ m t result, Start p inv m t → search inv .belowRoot t = .found result → Replay inv t .belowRoot result →
-      ∃ r owner, report (source pr l3 p) result.cycle = some r ∧
+    ∀ m t result, Start p.nominals inv m t → search inv .belowRoot t = .found result →
+      Replay inv t .belowRoot result →
+      ∃ r owner, report (source pr l3 p p.nominals) result.cycle = some r ∧
         CycleDiagnostic pr l3 p unit owner result.cycle r ∧
         (Modules.Stage.semantic, r) ∈ moduleStaged pr l3 p m
 
@@ -192,9 +195,9 @@ theorem layoutCyclesBelow_of (fields : LayoutFieldsRetained) (searches : LayoutS
   have walkLaw : LayoutSearch.Laws := searches
   have reportLaw : LayoutReports.Laws := reports
   intro pr l3 p unit bound fn6 inv decls clean
-  have selected (m : ModId) (t : Ty) (result : Return) (start : LayoutReports.Start p inv m t)
+  have selected (m : ModId) (t : Ty) (result : Return) (start : LayoutReports.Start p.nominals inv m t)
       (found : search inv .belowRoot t = .found result) :
-      ∃ r owner, LayoutReports.report (LayoutReports.source pr l3 p) result.cycle = some r ∧
+      ∃ r owner, LayoutReports.report (LayoutReports.source pr l3 p p.nominals) result.cycle = some r ∧
         CycleReport pr l3 p unit owner t r := by
     have replay := (walkLaw.replay _ _ _ _ found).1
     obtain ⟨r, owner, eq, diagnostic, _⟩ :=
@@ -203,14 +206,15 @@ theorem layoutCyclesBelow_of (fields : LayoutFieldsRetained) (searches : LayoutS
     exact ⟨r, owner, eq, u, result.stem, result.cycle, stem, ne, cycle, diagnostic⟩
   constructor
   · intro m file d hn decl get t cyc
-    have start : LayoutReports.Start p inv m t := ⟨file, d, decl, hn, get, rfl⟩
+    have start : LayoutReports.Start p.nominals inv m t := ⟨file, d, decl, hn, get, rfl⟩
     rcases walkLaw.exhaustive inv .belowRoot t cyc with ⟨result, found⟩ | ⟨b, blocked⟩
     · obtain ⟨r, owner, eq, valid⟩ := selected m t result start found
-      exact .inl ⟨r, (reportLaw.issued pr l3 p inv m r).mpr ⟨t, result, start, found, eq⟩, owner, valid⟩
+      exact .inl ⟨r, (reportLaw.issued pr l3 p inv p.nominals m r).mpr ⟨t, result, start, found, eq⟩,
+        owner, valid⟩
     · have reason := walkLaw.excluded _ _ _ _ blocked
       exact .inr ⟨fun regular => no_block fields regular reason, b, blocked, reason⟩
   · intro m _ r hr
-    obtain ⟨t, result, start, found, eq⟩ := (reportLaw.issued pr l3 p inv m r).mp hr
+    obtain ⟨t, result, start, found, eq⟩ := (reportLaw.issued pr l3 p inv p.nominals m r).mp hr
     obtain ⟨s, owner, he, valid⟩ := selected m t result start found
     rw [eq] at he
     cases he

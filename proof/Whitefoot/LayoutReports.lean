@@ -5,7 +5,12 @@ import Whitefoot.Judgments
 /-! # TYPE-2 condition 4 at each declaration
 
 The checking module supplies the starting instances. The first eligible
-field of a returning path can be in another module's interface. -/
+field of a returning path can be in another module's interface.
+
+The nominal declarations `ds` are those the inventory was built from: the
+whole program's (`Program.nominals`) for the original reader, and the
+module's own with its interfaces' (`ModuleInput.nominals`) for a module's
+input, whose bound unit need not form. -/
 
 namespace Kernel
 
@@ -17,8 +22,8 @@ def ownInstance (id : DeclId) (decl : Decl) : Ty :=
 
 namespace L3.LayoutReports
 
-def starts (inv : Inventory) (p : Program) (m : ModId) : List Ty :=
-  p.nominals.filterMap fun (n, _, d) =>
+def starts (inv : Inventory) (ds : List (ModId × FileId × DeclView)) (m : ModId) : List Ty :=
+  ds.filterMap fun (n, _, d) =>
     if m == n then
       let id := DeclId.program n d.name
       (inv.find? id).map (ownInstance id)
@@ -56,8 +61,9 @@ def resolved (sc : NameScope) (f : FieldView) : List DeclId :=
 def writtenFields (d : DeclView) : List FieldView :=
   d.fields.filter (!·.payload) ++ d.variants.flatMap fun v => d.fields.filter (·.variant == some v)
 
-def fields (pr : Modules.Params) (l3 : L3Params) (p : Program) (key : Key) : List Candidate :=
-  p.nominals.filterMap fun (m, file, d) =>
+def fields (pr : Modules.Params) (l3 : L3Params) (p : Program)
+    (ds : List (ModId × FileId × DeclView)) (key : Key) : List Candidate :=
+  ds.filterMap fun (m, file, d) =>
     if key.1 == .program m d.name then
       (writtenFields d)[key.2]?.map fun f =>
         ⟨m, file, f, resolved (NameScope.of pr l3 p m file d) f⟩
@@ -67,11 +73,12 @@ structure Source where
   ordinal : FileId → Nat
   records : Key → List Candidate
 
-def source (pr : Modules.Params) (l3 : L3Params) (p : Program) : Source :=
+def source (pr : Modules.Params) (l3 : L3Params) (p : Program)
+    (ds : List (ModId × FileId × DeclView)) : Source :=
   { ordinal := match Modules.boundUnit p with
       | .ok u => u.ordinal
       | _ => fun _ => 0
-    records := fields pr l3 p }
+    records := fields pr l3 p ds }
 
 def eligible (src : Source) (steps : List LayoutStep) : List Candidate :=
   let ids := identities steps
@@ -102,9 +109,10 @@ end L3.LayoutReports
 -- spec TYPE-2 1a29939a3aa59b9c
 -- spec TYPE-2 ca1c95463fdad46d
 /-- The module checking a start issues the report. Only the returning
-segment contributes names and eligible fields. -/
+segment contributes names and eligible fields. `inv` is the inventory of
+`ds`. -/
 def layoutCycleFaults (pr : Modules.Params) (l3 : L3Params) (p : Program)
-    (inv : Inventory) (m : ModId) : List Rejection :=
-  L3.LayoutReports.faults (L3.LayoutReports.source pr l3 p) inv (L3.LayoutReports.starts inv p m)
+    (inv : Inventory) (ds : List (ModId × FileId × DeclView)) (m : ModId) : List Rejection :=
+  L3.LayoutReports.faults (L3.LayoutReports.source pr l3 p ds) inv (L3.LayoutReports.starts inv ds m)
 
 end Kernel

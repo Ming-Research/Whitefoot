@@ -3858,6 +3858,16 @@ before closing the two results in the theorem table.
 `LayoutSearch.Agreement` and `LayoutReports.Agreement` on two
 explicit inventories.
 
+`moduleChecks` takes the nominal declarations its inventory was built
+from, and TYPE-2's starts and source fields read that list:
+`Program.nominals` in `moduleStaged` and `ModuleInput.nominals` in
+`ModuleInput.checks`. Reading `Program.nominals` of the restricted
+program lost every report whose module that program's bound unit does
+not list. After the merge of #1558, the guards in
+`Fixtures/ModuleLocality.lean` for `Loop` in a library module, directly
+selected or with an empty bundle, and for the two modules sharing a
+directory found no TYPE-2 report.
+
 * #1563 takes agreement of nominal lookups, including absence, on a
   set closed under the selected rows' written fields and nested
   arguments. It supplies agreement of the recursive arc decisions.

@@ -273,7 +273,7 @@ private def single (ty : Ty) : Inventory :=
     { kind := .struct, name := "S", site := mainAt 0 10,
       fields := [{ name, ty := tyN "Option" [tyP "u8"], site := mainAt 11 30 }] }
   let p := bundleProgram rootMain { items := [row "first", row "second"] }
-  let src := L3.LayoutReports.source fixtureParams l3Fixture p
+  let src := L3.LayoutReports.source fixtureParams l3Fixture p p.nominals
   let x := ex Ty.u8
   let y := ex Ty.u64
   let steps : List L3.LayoutStep := [⟨x, 0, y⟩, ⟨y, 0, x.option⟩, ⟨x.option, 0, x⟩]

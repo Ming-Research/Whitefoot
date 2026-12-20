@@ -558,7 +558,7 @@ theorem open_of_recurs (decls : Declarations (Inventory.ofProgram pr l3 p))
 /-- The checks of TYPE-2's walk report each cycle as a semantic rejection
 of the module. -/
 theorem cycle_staged {m : Modules.ModId} {r : Modules.Rejection}
-    (h : r ∈ layoutCycleFaults pr l3 p (Inventory.ofProgram pr l3 p) m) :
+    (h : r ∈ layoutCycleFaults pr l3 p (Inventory.ofProgram pr l3 p) p.nominals m) :
     (Modules.Stage.semantic, r) ∈ moduleStaged pr l3 p m := by
   unfold moduleStaged ModuleChecks.staged moduleChecks
   dsimp only
