@@ -162,7 +162,7 @@ private theorem prepared (old : Within chosen d.b d.f.act d.m.store)
       rw [state] at member
       have tail := ReleaseOwners.check_at (R := d.R) _ tails d.body d.atNode d.state events
       have app := List.all_eq_true.mp tail (.ref p) (List.mem_of_getElem? arg)
-      have fromEntry := List.all_eq_true.mp app l member
+      have fromEntry := List.all_eq_true.mp (Bool.and_eq_true_iff.mp app).1 l member
       have root : ∃ y, l.known.root = .refParam y := by
         cases l with
         | path path | cover path _ _ => cases path with
