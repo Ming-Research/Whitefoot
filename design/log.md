@@ -11,6 +11,11 @@ Nodes: development/verification
 
 Summary: The declared lot size is a maximum, so the engine can take a single ready work. The engine merges a lot only after the full check passes on its last commit. When a multi-work lot fails, the engine checks earlier commits to find the first failing work and can merge the passing works before it. The decision works-are-merged-in-lots-the-declaration-sizes records the grounds for batching. The decision main-pushes-reuse-verified-batch-checks records why Gate, I/O hosts and sanitizers verify the App's `wf-agents check` before reusing results on a push to main. The decision gate-runs-where-a-merge-is-decided refers to it for main pushes.
 
+## 2026-12-16 L3 compares instance keys under the nominal argument order
+
+Nodes: language/soundness-proof
+
+Summary: For #1282 the architect chose option 1 of nominal-order for the owner. The decision lean-instance-identity-assumes-nominal-argument-order records the order premise and the rejected alternative of storing kind order in the key. The premise still permits comparison of both capacity forms.
 ## 2026-12-10 Code is generated from the rewrites of the analysis phase
 
 Nodes: compiler/ir, development/measurements
