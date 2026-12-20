@@ -2132,7 +2132,7 @@ example : Kernel.InventoryConditionsGiveOnce → Kernel.ModuleResolutionSources 
 
 end CallHeads
 
-/-! ## Const applications that module checking must refuse (#1383)
+/-! ## Const applications at their written heads (#1383)
 
 `ParameterHeadExpansions` is the premise for a type-name head that
 elaborates to a type parameter, whose own expansion reads none of its
@@ -2178,6 +2178,71 @@ private def unread (p : Program) (items : List TyW) : Bool :=
 private def reportsRule (p : Program) (rule : String) : Bool :=
   (VerdictInputs.reports fixtureParams l3Fixture p).any fun rs => rs.any fun (_, r) => r.rule == rule
 
+-- Array<u8, n> and Box<Array<u8, n + 1>> select the same receiver
+-- position. The intervening Box shifts both token ordinals by one.
+private def arrayItems (nested : Bool) : List TyW :=
+  [tyP "u8", if nested then [.const { left := .name "n", op := some ("+", "", .num 1) }] else symbolic]
+
+private def arrayScope (nested : Bool) : Kernel.NameScope :=
+  let a := tyN "Array" (arrayItems nested)
+  let d := { holderDecl [] with
+    fields := [{ name := "x", ty := if nested then tyN "Box" [a] else a, site := cat 20 30 }] }
+  let p := constructed [.decl d, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+  Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
+
+example : ConstApplication (arrayScope false) 0 0 none (cat 20 30) .typeName (here "Array") (arrayItems false) :=
+  ⟨_, [], (arrayItems false).flatten, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
+
+example : ConstApplication (arrayScope true) 0 1 none (cat 20 30) .typeName (here "Array") (arrayItems true) :=
+  ⟨_, [.name (here "Box") 1], (arrayItems true).flatten, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inr rfl⟩⟩
+
+#guard [false, true].all fun nested =>
+  let sc := arrayScope nested
+  let head := if nested then 1 else 0
+  VerdictInputs.sourceRecords sc.p && VerdictInputs.judgedClean sc.p &&
+    (sc.d.constSlots sc).map (fun a => (a.root, a.head, a.token, a.position)) == [(0, head, head + 2, 1)] &&
+    match FullArguments.read sc none (cat 20 30) (arrayItems nested) with
+    | some [.int 8 false, .constant (.param 0)] => !nested
+    | some [.int 8 false, .constant (.op "+" (.param 0) (.lit 1))] => nested
+    | _ => false
+
+-- A binding reports at its argument span but stores its root at the
+-- declaration. A closed argument must yield the same list at both sites.
+private def fourItems : List TyW := [[.const { left := .num 4 }]]
+private def bindingScope : Kernel.NameScope :=
+  let i := ifaceView "I" [] (cat 1 9) [{ name := "n", kind := "const", ty := tyP "u64" }]
+  let d := { bindingView "B" "I" fourItems [] (cat 10 30) with
+    argumentSites := [((0, 0), { argument := cat 24 25 })] }
+  let p := constructed [.decl i, .decl d, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
+  Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d
+
+example : ConstApplication bindingScope 0 0 none (cat 10 30) .typeName (here "I") fourItems :=
+  ⟨_, [], fourItems.flatten, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
+
+#guard VerdictInputs.sourceRecords bindingScope.p && VerdictInputs.judgedClean bindingScope.p
+#guard
+  let d := bindingScope.d
+  let s := (d.sitesAt 0 0 d.site).argument
+  s == cat 24 25 && [s, d.site].all fun atSite =>
+    match FullArguments.read bindingScope none atSite fourItems with
+    | some [.constant (.lit 4)] => true
+    | _ => false
+
+-- T<n> has both the atom guard and an independently readable child.
+-- In contrast, T<Run<u8>, n> below has an unreadable child.
+private def parameterScope := Kernel.NameScope.of fixtureParams l3Fixture (paramHead [symbolic])
+  Kernel.bundleModule constructedFile (holderDecl [symbolic])
+
+example : ConstApplication parameterScope 0 0 none (cat 20 30) .typeName (here "T") [symbolic] :=
+  ⟨_, [], symbolic, [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
+
+example : ∃ t a, Kernel.elabTy parameterScope none (cat 20 30) (tyN "T" [symbolic]) = .ok t ∧
+    (∀ id ts cs, t ≠ .named id ts cs) ∧ typePart a = some t :=
+  ⟨.param 0, .typeParam 0, rfl, by intro id ts cs eq; cases eq, rfl⟩
+
+example : FullArguments.read parameterScope none (cat 20 30) [symbolic] = some [.constant (.param 0)] :=
+  (FullArguments.reads.exactly _ _ _ _ _).mpr (.const _ _ _ { left := .name "n" } _ rfl)
+
 -- The run has no expansion. FN-2 refuses arguments on the type parameter T.
 -- Chapter 6 still expands both items, so FN-2 has a list to compare.
 #guard VerdictInputs.sourceRecords (paramHead runItems)
@@ -2220,6 +2285,10 @@ private def groupHead : Program :=
 #guard VerdictInputs.sourceRecords groupHead
 #guard !(slotsOf fixtureParams l3Fixture groupHead "Holder").isEmpty
 #guard !VerdictInputs.judgedClean groupHead
+#guard (holderScope groupHead).any fun sc =>
+  match FullArguments.read sc none (cat 20 30) [[.const { left := .name "m" }]] with
+  | some [.constant (.param 0)] => true
+  | _ => false
 
 private def interfaceAsType : Rejection :=
   { rule := "TYPE-5", site := cat 20 30,
@@ -2506,6 +2575,14 @@ private def runArgument (construct : Bool) : Program :=
 
 #guard [false, true].all fun construct => VerdictInputs.sourceRecords (runArgument construct)
 #guard [false, true].all fun construct => !VerdictInputs.judgedClean (runArgument construct)
+#guard [false, true].all fun construct =>
+  let p := runArgument construct
+  (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule f d
+    d.name == "main" && d.writtenCalls.any fun (i, c) =>
+      let items := if construct then c.bare else c.targs
+      c.site == cat 62 70 && items == [tyN "Run" [tyP "u8"], [.const three]] &&
+        (FullArguments.read sc (some i) c.site items).isNone
 #guard [false, true].all fun construct =>
   (VerdictInputs.reports fixtureParams l3Fixture (runArgument construct)).any fun rs =>
     rs.any fun (_, r) => r.rule == "TYPE-8" && r.site == cat 62 70
