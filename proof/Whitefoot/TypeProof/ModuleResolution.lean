@@ -55,9 +55,9 @@ private theorem accessible {dom : Domain} {site : Site}
   refine ⟨?_, _, rfl⟩
   split at h <;> first | contradiction | simp_all
 
-private def Proper (q : Modules.Path) : Prop := q.single? = none → q.root ≠ .here
+def Proper (q : Modules.Path) : Prop := q.single? = none → q.root ≠ .here
 
-private theorem proper (h : pathShape q = true) : Proper q := by
+theorem proper (h : pathShape q = true) : Proper q := by
   intro miss eq
   simp [pathShape, eq, miss] at h
 
@@ -70,7 +70,7 @@ private theorem callable_proper {n : Nat} (h : callablePath q n = true) : Proper
     simp only [callablePath, e, Option.getD_some, Bool.and_eq_true, typePath] at h ⊢
     exact proper h.1.1
 
-private theorem noMiss {u : NameUse} {dom : Domain}
+theorem noMiss {u : NameUse} {dom : Domain}
     (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
     (valid : Proper u.path) (cov : covered f (p.view f) dom u.path = true)
     (one : u.domain.qualifiedDomains u.admits = [dom]) :
