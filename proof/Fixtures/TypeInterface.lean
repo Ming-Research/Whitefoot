@@ -1462,48 +1462,6 @@ example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
 
 end EntryOrigin
 
--- Flattening loses the item boundary after the first element. An empty
--- first item and a second item with trailing tokens are not two types.
-private def splitEntry (whole : Bool) : BindEntry :=
-  { member := "run", fn := here "helper", site := cat 30 35,
-    targs := if whole then [tyP "u8", tyP "u8"] else [[], tyP "u8" ++ tyP "u8"] }
-
-private def splitScope (whole : Bool) : NameScope :=
-  let d := bindingView "B" "I" [] [splitEntry whole] (cat 20 38)
-  let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 4 8 }] (cat 2 9)
-  let p := constructed [.decl i, .decl (unitFnAt "helper" 10 [{ name := "A" }]), .decl d]
-  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
-
-#guard [true, false].all fun whole =>
-  let sc := splitScope whole
-  let e := splitEntry whole
-  let bad := wrongKinds "FN-2" 1 e.site "helper" ["type"] ["type", "type"]
-  sc.p.unitModules.contains bundleModule && (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
-    entryItem e == entryItem (splitEntry true) &&
-    functionHeader sc (.decl bundleModule "helper") == some [.ty] &&
-    (match fnArgTarget sc e.fn none e.site e.qualifier with
-     | .ok target => target.takesArguments sc && target.ordinaryRef == some (.decl bundleModule "helper")
-     | _ => false) &&
-    (expandArgs sc none e.site e.targs).1.isSome == whole &&
-    (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == (if whole then bad else [])
-
-#guard
-  let sc := splitScope false
-  !SourceRecord.shape sc.d && sc.p.unitModules.all fun m =>
-    (bindingCycleFaults sc.pr sc.l3 sc.p m).isEmpty &&
-    (type6Inventory sc.pr sc.l3 sc.p m).isEmpty &&
-    (moduleDecls sc.p m).all fun (f, d) =>
-      (argumentFaults (NameScope.of sc.pr sc.l3 sc.p m f d)).isEmpty
-
-set_option maxRecDepth 4096 in
-example : Expands (splitScope false) none (cat 30 35) [entryItem (splitEntry false)]
-    [.function (.decl bundleModule "helper") [.int 8 false, .int 8 false]] := by
-  have read : Expands (splitScope false) none (cat 30 35) [tyP "u8"] [.int 8 false] :=
-    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
-  exact .function _ _ _ (here "helper") 2 (tyP "u8" ++ tyP "u8") [tyP "u8", tyP "u8"] _
-    (.decl bundleModule "helper") [.int 8 false, .int 8 false] rfl rfl rfl rfl
-    (.append _ _ _ _ _ _ _ read read)
-
 -- The construction has no arguments for Tag<T>. Only opacity varies.
 private def constructTag (hidden : Bool) : NameScope :=
   let d := fnView "f" {} [unitCallAt "Tag" [] 30] (cat 20 28)

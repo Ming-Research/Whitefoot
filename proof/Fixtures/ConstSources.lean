@@ -55,11 +55,12 @@ private theorem hasInterface_target (sc : Kernel.NameScope) (q : Path) (h : hasI
     exact ⟨dst, r, i, found, scope⟩
   · cases h
 
-/-- No initializers, entries or raw function arguments. Check binding
-targets and the qualified-name premise at every type name. -/
+/-- No initializers or raw function arguments. Check binding targets and
+the qualified-name premise at every type name and entry. -/
 private def simpleNames (sc : Kernel.NameScope) : Bool :=
   sc.d.initializerCalls.isEmpty && (sc.d.bindsTo.all fun b => hasInterface sc b.1) &&
-  (Kernel.L3.rawTokens sc.d).isEmpty && sc.d.entries.isEmpty &&
+  (Kernel.L3.rawTokens sc.d).isEmpty &&
+  (sc.d.entries.all fun e => noQualifiedMiss (Kernel.lookup sc (Kernel.fnArgNameUse e.fn none e.site))) &&
   sc.d.constRoots.all fun (pt, w, s) => w.all fun
     | .name q _ => noQualifiedMiss (Kernel.lookup sc (Kernel.typeNameUse q pt s))
     | _ => true
@@ -89,7 +90,12 @@ private theorem simpleNames_resolved (sc : Kernel.NameScope) (h : simpleNames sc
     change false = true at ok
     cases ok
   · simp [raw]
-  · simp [entries]
+  · intro e he miss
+    have ok := List.all_eq_true.mp entries e he
+    change noQualifiedMiss (Kernel.lookup sc (Kernel.fnArgNameUse e.fn none e.site)) = true at ok
+    rw [miss] at ok
+    change false = true at ok
+    cases ok
 
 private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Program)
     (h : argumentsPass pr l3 p = true) :
@@ -109,6 +115,93 @@ private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Pr
 namespace BindingScope
 open Kernel.L3
 open Kernel.Modules.Fixtures.VerdictInputs (boxedBinding mvFile vsite boxProgram boxBinding)
+
+namespace EntryBoundary
+
+-- Flattening loses the item boundary after the first element. An empty
+-- first item and a second item with trailing tokens are not two types.
+private def splitEntry (whole : Bool) : BindEntry :=
+  { member := "run", fn := here "helper", site := cat 30 35,
+    targs := if whole then [tyP "u8", tyP "u8"] else [[], tyP "u8" ++ tyP "u8"] }
+
+private def splitScope (whole : Bool) : NameScope :=
+  let d := bindingView "B" "I" [] [splitEntry whole] (cat 20 38)
+  let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 4 8 }] (cat 2 9)
+  let p := constructed [.decl i, .decl (unitFnAt "helper" 10 [{ name := "A" }]), .decl d]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+
+#guard [true, false].all fun whole =>
+  let sc := splitScope whole
+  let e := splitEntry whole
+  let bad : List Kernel.Staged := [(.semantic, condRej "FN-2" 1 e.site
+    ["helper", s!"{["type"]}", s!"{["type", "type"]}"])]
+  sc.p.unitModules.contains bundleModule && (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
+    entryItem e == entryItem (splitEntry true) &&
+    functionHeader sc (.decl bundleModule "helper") == some [.ty] &&
+    (match fnArgTarget sc e.fn none e.site e.qualifier with
+     | .ok target => target.takesArguments sc && target.ordinaryRef == some (.decl bundleModule "helper")
+     | _ => false) &&
+    (expandArgs sc none e.site e.targs).1.isSome == whole &&
+    (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == (if whole then bad else [])
+
+private def splitReady : Bool :=
+  let sc := splitScope false
+  decide (sc.m ∈ sc.p.unitModules) && argumentsPass sc.pr sc.l3 sc.p
+
+#guard !SourceRecord.shape (splitScope false).d && splitReady
+
+set_option maxRecDepth 4096 in
+private theorem flattened : Expands (splitScope false) none (cat 30 35) [entryItem (splitEntry false)]
+    [.function (.decl bundleModule "helper") [.int 8 false, .int 8 false]] := by
+  have read : Expands (splitScope false) none (cat 30 35) [tyP "u8"] [.int 8 false] :=
+    .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl (by intro _ _ _ h; cases h) rfl
+  exact .function _ _ _ (here "helper") 2 (tyP "u8" ++ tyP "u8") [tyP "u8", tyP "u8"] _
+    (.decl bundleModule "helper") [.int 8 false, .int 8 false] rfl rfl rfl rfl
+    (.append _ _ _ _ _ _ _ read read)
+
+-- Both statements use the same reconstructed function. The reporting
+-- clause fails even before asking for ArgumentsPass. The guard above
+-- also checks every premise needed to apply the kind clause.
+set_option maxRecDepth 4096 in
+set_option maxHeartbeats 1000000 in
+example (ok : splitReady = true) : ¬ ApplicationReportChecks ∧ ¬ ArgumentKindsAndScope := by
+  let sc := splitScope false
+  let e := splitEntry false
+  let r := DeclRef.decl bundleModule "helper"
+  let xs : List Argument := [.int 8 false, .int 8 false]
+  have read : Expands sc none e.site [entryItem e] [.function r xs] := flattened
+  have member : e ∈ sc.d.entries := List.mem_cons_self ..
+  have hdr : functionHeader sc r = some [.ty] := rfl
+  have mismatch : xs.map Argument.kind ≠ [.ty] := by
+    change [Kind.ty, Kind.ty] ≠ [.ty]
+    decide
+  change (decide (sc.m ∈ sc.p.unitModules) && argumentsPass sc.pr sc.l3 sc.p) = true at ok
+  obtain ⟨hm, checked⟩ := Bool.and_eq_true_iff.mp ok
+  have unit : sc.m ∈ sc.p.unitModules := of_decide_eq_true hm
+  have decl : (sc.f, sc.d) ∈ moduleDecls sc.p sc.m := List.mem_iff_getElem?.mpr ⟨2, rfl⟩
+  have pass : ArgumentsPass sc.pr sc.l3 sc.p := argumentsPass_sound _ _ _ checked
+  have clean := pass sc.m unit
+  constructor
+  · intro reports
+    have entries : BindingEntries sc (argumentFaults sc) :=
+      (reports sc.pr sc.l3 sc.p sc.m unit clean.1 sc.f sc.d decl).entries
+    have atEntry := entries.1 e member
+    have found : fnArgTarget sc e.fn none e.site e.qualifier =
+        .ok (.source r (unitFnAt "helper" 10 [{ name := "A" }])) := rfl
+    rw [found] at atEntry
+    obtain ⟨payload, bad⟩ := atEntry.2 rfl r xs [.ty] rfl read hdr mismatch
+    have empty : argumentFaults sc = [] := (clean.2.2 sc.f sc.d decl).2.2
+    rw [empty] at bad
+    contradiction
+  · intro kinds
+    have uses : UseChecks sc :=
+      (kinds sc.pr sc.l3 sc.p sc.m unit clean.1 sc.f sc.d decl pass).uses
+    have used : ArgumentUse sc e.site (.function r xs) :=
+      .inr (.inl ⟨none, entryItem e, .inr ⟨rfl, e, member, rfl, rfl⟩,
+        [.function r xs], read, List.mem_cons_self ..⟩)
+    exact mismatch (uses.argumentKinds e.site _ used r xs [.ty] (.self _) hdr)
+
+end EntryBoundary
 
 -- groupScope can find I even when the record declares a type parameter
 -- X. Only an interface introduction binds T in the receiving header.
