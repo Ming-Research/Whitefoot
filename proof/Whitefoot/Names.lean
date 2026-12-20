@@ -418,7 +418,8 @@ def DeclClass.hasVariantOwner (c : DeclClass) (n : String) : Bool :=
   | _ => true
 
 /-- PRE-1 fixes the nominal declarations. The reference-kind name Run
-has no inventory row. Extra classes supply constructors and bounds only,
+has no inventory row. PRE-1 declares no named const, so an advertised value
+name has no class. Extra classes supply constructors and bounds only,
 including when the same name already has a target. -/
 def prelClasses (pr : Modules.Params) (l3 : L3Params) (s : String) : List DeclClass :=
   (pr.prel.filter (·.1 == s)).filterMap (fun x =>
@@ -426,7 +427,7 @@ def prelClasses (pr : Modules.Params) (l3 : L3Params) (s : String) : List DeclCl
     | .typeName =>
       if s == "Run" || Prelude.decls.any (·.1 == .prelude s) then some DeclClass.nominalType else none
     | .callable => some .function
-    | .value => some .namedConst) ++
+    | .value => none) ++
   (l3.prelExtra.filter fun x => x.1 == s &&
     (x.2.domain == .constructor || x.2.domain == .builtinBound) &&
     x.2.hasVariantOwner x.1).map (·.2)

@@ -626,7 +626,9 @@ private def valueCall : Program :=
      exitWith "0" (cat 60 90)] (cat 20 28))]
 
 #guard !(argumentsPass valueOnly extraFunction valueCall)
-#guard (Kernel.prelClasses valueOnly extraFunction "apply") == [.namedConst]
+-- PRE-1 declares no named const (spec/next/kernel-appendix.md:7), so the
+-- advertised value name has no class.
+#guard (Kernel.prelClasses valueOnly extraFunction "apply").isEmpty
 #guard (Kernel.Modules.resolvePath valueOnly valueCall Kernel.bundleModule constructedFile
   .callable (here "apply")).isNone
 #guard (slotsOf valueOnly extraFunction valueCall "main").map
