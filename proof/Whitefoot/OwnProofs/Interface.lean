@@ -1207,8 +1207,8 @@ def HeldFitsWithHoles : Prop :=
 /-! ### Part 4a (#921), the facts the row establishes
 
 `OwnProofs/RowEstablished.lean` proves the three fits and `RowHeldWellFormed`,
-the last from `RowPrefixReferences`; part 4b (#1013, below) proves
-`RowOwnersLive`. -/
+the last from `RowPrefixReferences`. Part 4b proves `RowOwnersLive` (#1013)
+and `RowEntryHolder` (#1515). -/
 
 /-- Each live own-mode binding fits its declared type after the row, apart
 from the pending destination [OWN-17, WIN-1, OP-12]. -/

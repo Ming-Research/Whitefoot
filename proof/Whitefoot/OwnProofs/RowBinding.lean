@@ -17,6 +17,10 @@ namespace RowBinding
 
 variable {Ty : Type} [DecidableEq Ty]
 
+private theorem distinct_binders {bs : List (String × Nat)} (hf : fieldBindersFormed bs = true) :
+    (bs.map Prod.fst).Nodup :=
+  of_decide_eq_true (Bool.and_eq_true_iff.mp hf).1
+
 omit [DecidableEq Ty] in
 private theorem bind_targets {a : AState Ty} {name : String} {ls : List (Loc Ty)}
     {subjects : List (Loc Ty × RPlace Ty)}
@@ -81,7 +85,8 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
         exact ⟨bind_targets hm eq, FirstEvent.formation check,
           extended (by simp) (by simpa [Ev.referentFormed] using formed)⟩
   | selectRef q tag bs =>
-    have unique : (bs.map Prod.fst).Nodup := of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1
+    have unique : (bs.map Prod.fst).Nodup :=
+      distinct_binders (Bool.and_eq_true_iff.mp typed).1
     simp only [evStep] at clean hm
     cases check : accessRejection c a q with
     | some _ => simp [check] at clean
@@ -215,7 +220,7 @@ private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev T
         by simp [Ev.boundRefs]⟩
   | selectRef p _ bs =>
     exact ⟨p, by simp [evAccesses, Ev.boundRefs, binderWrite, List.map_map, Function.comp_def],
-      of_decide_eq_true (Bool.and_eq_true_iff.mp typed).1⟩
+      distinct_binders (Bool.and_eq_true_iff.mp typed).1⟩
   | _ => simp [Ev.boundRefs] at member
 
 private theorem read_store {P : Type} {reach : StrandReach} {row next : Row P}
