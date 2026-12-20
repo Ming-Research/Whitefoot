@@ -50,6 +50,10 @@ for arg in "$@"; do
     previous=$arg
 done
 case "$path" in
+    */actions/runs/*/jobs\?*)
+        [ -n "$paginate" ] || exit 2
+        printf '%s\n' "$FAKE_MANUAL_JOBS"
+        ;;
     */commits/*/check-runs) cat "$FAKE_LOT/check-runs" ;;
     */actions/runs/*/attempts/* | */actions/runs/*/artifacts | */actions/artifacts/*/zip)
         cat "$FAKE_LOT/${path#*/actions/}" ;;
@@ -90,12 +94,38 @@ export FAKE_GH_LOG FAKE_GH_ARGV FAKE_LOT
 # not publish runs until the publication cases below say so, so that no case reads
 # the project's own setting of `publish_runs`.
 mkdir -p "$work/project/.github" "$FAKE_LOT"
-cp "$here/gate-scope.sh" "$here/lot-check.py" "$here/lot_manifest.py" "$work/project/.github/"
+cp "$here/gate-scope.sh" "$here/gate-matrix.sh" "$here/lot-check.py" "$here/lot_manifest.py" "$work/project/.github/"
 script=$work/project/.github/gate-scope.sh
 cat > "$work/project/wf-agents.toml" <<'EOF'
 [ci.full]
 workflows = ["gate.yml", "io-hosts.yml"]
 EOF
+# Reusing a manual gate run needs the jobs of a full gate, which gate-matrix.sh
+# reads from the Makefile's `check-parts` as the checked-out project declares
+# it. The project here declares four jobs, so that each case names them.
+tab=$(printf '\t')
+cat > "$work/project/Makefile" <<EOF
+check-parts:
+${tab}@printf '%s\n' '[{"group":"static","shard":"all","name":"static"},{"group":"unit","shard":"1/2","name":"unit 1 of 2"},{"group":"unit","shard":"2/2","name":"unit 2 of 2"},{"group":"runtime","shard":"all","name":"runtime"}]'
+EOF
+static_job='static (ubuntu-24.04)'
+unit1_job='unit 1 of 2 (ubuntu-24.04)'
+unit2_job='unit 2 of 2 (ubuntu-24.04)'
+runtime_job='runtime (ubuntu-24.04)'
+# listing STEP JOB...: one page of the jobs API for a run, each named job
+# successful, and the static job holding a successful step named STEP.
+listing() {
+    step=$1
+    shift
+    jq -cn --arg step "$step" '
+        {jobs: [$ARGS.positional[] | {name: ., conclusion: "success",
+            steps: ([{name: "Set up job", conclusion: "success"}]
+                + (if startswith("static ") then [{name: $step, conclusion: "success"}] else [] end))}]}' --args "$@"
+}
+# full_listing STEP: the run of a full gate.
+full_listing() {
+    listing "$1" "$static_job" "$unit1_job" "$unit2_job" "$runtime_job"
+}
 
 # The run under test was created at 10:00:05; pull requests are made around it.
 run_created=2026-10-12T10:00:05Z
@@ -112,6 +142,8 @@ head_a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 head_b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 tip=$head_a
 manual_run=
+manual_jobs='{"jobs":[]}'
+review_base=
 workflow=gate.yml
 
 # A push to main: its head commit, the commit's tree and parents, the tree of
@@ -143,6 +175,7 @@ scope() {
         FAKE_HEAD_JSON=$(commit_json "$head_tree" $head_parents) \
         FAKE_SECOND_COMMIT=$second_parent FAKE_SECOND_JSON=$(commit_json "$second_tree") \
         FAKE_PULLS=$4 FAKE_RUN_CREATED=$run_time FAKE_TIP=$tip FAKE_MANUAL_RUN=$manual_run \
+        FAKE_MANUAL_JOBS=$manual_jobs GATE_REVIEW_BASE=$review_base \
         FAKE_GH_FAIL=${5:-} GITHUB_WORKFLOW_REF=org/repo/.github/workflows/$workflow@$2 \
         GITHUB_EVENT_NAME=$1 GITHUB_REF=$2 GITHUB_REF_NAME=${2#refs/*/} \
         GITHUB_EVENT_PATH=$work/event.json GITHUB_REPOSITORY=org/repo \
@@ -228,8 +261,52 @@ for line in GET head_sha=$head_a event=workflow_dispatch status=success; do
     grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "marked ready: the query lacks '$line'"
 done
 manual_run=4242
-decides 'marked ready, run by hand' pull_request refs/pull/5/merge "$ready" '[]'
-expect 'marked ready, run by hand' false "head aaaaaaaaaaaa has the successful manual run 4242"
+
+# The same PR head passes at B and fails at I. The real README check reads the
+# pinned base even after origin/main moves, and ready must require a new check.
+repo=$work/review
+git init -q -b main "$repo"
+review_git() { git -C "$repo" -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"; }
+review_commit() {
+    review_git add -A
+    review_git commit -qm "$1"
+}
+printf 'english\n' > "$repo/README.md"
+printf 'chinese\n' > "$repo/README.zh-CN.md"
+review_commit base
+review_base=$(review_git rev-parse HEAD)
+original_base=$review_base
+review_git update-ref refs/remotes/origin/main "$original_base"
+printf 'first\n' >> "$repo/README.md"
+printf 'first\n' >> "$repo/README.zh-CN.md"
+review_commit paired
+intermediate=$(review_git rev-parse HEAD)
+printf 'second\n' >> "$repo/README.md"
+review_commit unpaired
+fixture_head=$head_a
+head_a=$(review_git rev-parse HEAD)
+ready=$(pr_event ready_for_review false)
+manual_jobs=$(full_listing "Review $head_a against $original_base")
+decides 'marked ready, manually checked at this base' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'marked ready, manually checked at this base' false 'successful manual run 4242'
+review_git update-ref refs/remotes/origin/main "$intermediate"
+(cd "$repo" && sh "$here/check-readme-translation.sh" "$original_base") > "$work/translation" ||
+    fail 'static lost its pinned base after main advanced'
+review_base=$(cd "$repo" && GITHUB_ACTIONS=true sh "$here/merge-base.sh")
+[ "$review_base" = "$intermediate" ] || fail 'new review base is not the intermediate commit'
+decides 'marked ready, manually checked at an older base' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'marked ready, manually checked at an older base' true 'no successful static job for review base'
+if (cd "$repo" && sh "$here/check-readme-translation.sh" "$review_base") > "$work/translation" 2>&1; then
+    fail 'fresh static accepted a README change without its translation'
+fi
+grep -qF 'update the translation in the same change' "$work/translation" ||
+    fail 'fresh static rejected the README for another reason'
+head_a=$fixture_head
+ready=$(pr_event ready_for_review false)
+manual_jobs='{"jobs":[]}'
+decides 'marked ready, unstamped manual run' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'marked ready, unstamped manual run' true 'no successful static job for review base'
+refuses 'failed review base query' pull_request refs/pull/5/merge "$ready" '[]' '/jobs?'
 workflow=io-hosts.yml
 decides 'io-hosts marked ready, run by hand' pull_request refs/pull/5/merge "$ready" '[]'
 expect 'io-hosts marked ready, run by hand' false 'successful manual run 4242'
@@ -240,6 +317,86 @@ refuses 'unreadable manual run' pull_request refs/pull/5/merge "$ready" '[]'
 grep -q 'unexpected manual run of gate.yml' "$work/err" || fail 'unreadable manual run: wrong refusal'
 manual_run=4242
 refuses 'failed manual run query' pull_request refs/pull/5/merge "$ready" '[]' refuse
+
+# Reusing a manual gate run at the ready event needs two things: a successful
+# static job of that run whose successful review step names this head and this
+# base exactly, and a successful job for every job of a full gate. Every near
+# miss must run the gate again, and a listing of several pages is read whole.
+# The jobs below are what the jobs API lists for a run; only the cases that
+# say so may skip.
+reuse_head=$head_a
+reuse_base=0123456789abcdef0123456789abcdef01234567
+reuse_job() { # reuse_job JOB JOB-CONCLUSION STEP STEP-CONCLUSION
+    jq -cn --arg job "$1" --arg jc "$2" --arg step "$3" --arg sc "$4" \
+        '{jobs:[{name:$job,conclusion:$jc,steps:[{name:"Set up job",conclusion:"success"},{name:$step,conclusion:$sc}]}]}'
+}
+ready=$(pr_event ready_for_review false)
+review_base=$reuse_base
+manual_run=4242
+reuse_runs() { # reuse_runs NAME JOBS-JSON
+    manual_jobs=$2
+    decides "reuse: $1" pull_request refs/pull/5/merge "$ready" '[]'
+    expect "reuse: $1" true 'no successful static job for review base'
+}
+manual_jobs=$(full_listing "Review $reuse_head against $reuse_base")
+decides 'reuse: the run checked this head against this base' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'reuse: the run checked this head against this base' false 'successful manual run 4242'
+reuse_runs 'the static job failed' "$(reuse_job 'static (ubuntu-24.04)' failure "Review $reuse_head against $reuse_base" success)"
+reuse_runs 'the review step failed' "$(reuse_job 'static (ubuntu-24.04)' success "Review $reuse_head against $reuse_base" failure)"
+reuse_runs 'the review step was skipped' "$(reuse_job 'static (ubuntu-24.04)' success "Review $reuse_head against $reuse_base" skipped)"
+reuse_runs 'another job holds the step' "$(reuse_job 'unit 1 of 4 (ubuntu-24.04)' success "Review $reuse_head against $reuse_base" success)"
+reuse_runs 'an engine job of another commit' "$(reuse_job "static (ubuntu-24.04) of $head_b" success "Review $reuse_head against $reuse_base" success)"
+reuse_runs 'another head' "$(reuse_job 'static (ubuntu-24.04)' success "Review $head_b against $reuse_base" success)"
+reuse_runs 'another base' "$(reuse_job 'static (ubuntu-24.04)' success "Review $reuse_head against 0123456789abcdef0123456789abcdef01234568" success)"
+reuse_runs 'a base this one is a prefix of' "$(reuse_job 'static (ubuntu-24.04)' success "Review $reuse_head against ${reuse_base}0" success)"
+reuse_runs 'a base that is a prefix of this one' "$(reuse_job 'static (ubuntu-24.04)' success "Review $reuse_head against ${reuse_base%?}" success)"
+reuse_runs 'no base in the step' "$(reuse_job 'static (ubuntu-24.04)' success "Review $reuse_head against " success)"
+reuse_runs 'a job with no steps' '{"jobs":[{"name":"static (ubuntu-24.04)","conclusion":"success"}]}'
+reuse_runs 'no jobs at all' '{"jobs":[]}'
+# The match may be on a later page; --paginate prints one object a page.
+page_one=$(listing "Review $reuse_head against $reuse_base" "$unit1_job" "$unit2_job")
+page_two=$(listing "Review $reuse_head against $reuse_base" "$static_job" "$runtime_job")
+manual_jobs=$(printf '%s\n%s' "$page_one" "$page_two")
+decides 'reuse: the matching job is on the second page' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'reuse: the matching job is on the second page' false 'successful manual run 4242'
+# A run that selected only some groups, as a `call` or a batch input makes it
+# when someone dispatches the gate on the branch by hand, has the matching
+# static job too. It checked less than a full gate, so the gate runs again and
+# names the jobs the run lacks.
+step="Review $reuse_head against $reuse_base"
+reuse_partial() { # reuse_partial NAME JOBS-JSON MISSING-FRAGMENT
+    manual_jobs=$2
+    decides "reuse: $1" pull_request refs/pull/5/merge "$ready" '[]'
+    expect "reuse: $1" true "did not run every group: no successful job for .*$3"
+}
+reuse_partial 'static alone, as a proof-only change selects it' "$(listing "$step" "$static_job")" "$unit1_job, $unit2_job, $runtime_job"
+reuse_partial 'one group of the inventory is missing' "$(listing "$step" "$static_job" "$unit1_job" "$unit2_job")" "$runtime_job"
+reuse_partial 'a part of a group is missing' "$(listing "$step" "$static_job" "$unit1_job" "$runtime_job")" "$unit2_job"
+reuse_partial 'a job failed' "$(full_listing "$step" | jq -c '(.jobs[] | select(.name == "unit 2 of 2 (ubuntu-24.04)") | .conclusion) = "failure"')" "$unit2_job"
+reuse_partial 'a job was skipped' "$(full_listing "$step" | jq -c '(.jobs[] | select(.name == "runtime (ubuntu-24.04)") | .conclusion) = "skipped"')" "$runtime_job"
+reuse_partial 'a job was cancelled' "$(full_listing "$step" | jq -c '(.jobs[] | select(.name == "unit 1 of 2 (ubuntu-24.04)") | .conclusion) = "cancelled"')" "$unit1_job"
+reuse_partial 'the other jobs are macOS jobs' "$(listing "$step" "$static_job" 'unit 1 of 2 (macos-15)' 'unit 2 of 2 (macos-15)' 'runtime (macos-15)')" "$unit1_job, $unit2_job, $runtime_job"
+reuse_partial 'the missing jobs are on the second page' "$(printf '%s\n%s' "$(listing "$step" "$static_job")" "$(listing "$step" "$runtime_job")")" "$unit1_job, $unit2_job"
+# A run of more than the inventory counts: a macOS run has every group on
+# macOS besides its Linux jobs.
+manual_jobs=$(printf '%s\n%s' "$(full_listing "$step")" "$(listing "$step" 'static (macos-15)' 'unit (macos-15)')")
+decides 'reuse: the run also holds macOS jobs' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'reuse: the run also holds macOS jobs' false 'successful manual run 4242'
+# The jobs of a full gate come from the checked-out project; without them the
+# decision fails, not reuses.
+manual_jobs=$(full_listing "$step")
+mv "$work/project/Makefile" "$work/project/Makefile.away"
+refuses 'reuse: no inventory to compare' pull_request refs/pull/5/merge "$ready" '[]'
+grep -q 'gate-matrix.sh gave no jobs for a full gate' "$work/err" || fail 'reuse: no inventory to compare: wrong refusal'
+mv "$work/project/Makefile.away" "$work/project/Makefile"
+# Without a review base nothing can match, so the gate runs and says why.
+review_base=
+manual_jobs=$(reuse_job 'static (ubuntu-24.04)' success "Review $reuse_head against " success)
+decides 'reuse: no review base' pull_request refs/pull/5/merge "$ready" '[]'
+expect 'reuse: no review base' true 'without a review base for reusing gate run 4242'
+review_base=
+manual_jobs='{"jobs":[]}'
+manual_run=
 manual_run=
 
 # The opening of a ready pull request of this repository asks for the pull
@@ -293,7 +450,7 @@ expect 'second page' true 'ready pull request 12'
 # failing leaves the push checked, as every push to main was.
 decides 'push to main of an engine merge' push refs/heads/main '{}' '[]'
 expect 'push to main of an engine merge' false 'push to main, the merge of work-12-0a1b2c3d, a work of the wf-agents engine, which checked its commit dddddddddddd'
-expect 'push to main of an engine merge' false 'the weekly run checks I/O hosts and sanitizers on main'
+expect 'push to main of an engine merge' false 'the weekly run checks the gate, I/O hosts and sanitizers on main'
 for line in repos/org/repo/commits/$main_head repos/org/repo/commits/$second_parent repos/org/repo/commits/$main_head/pulls; do
     grep -qxF -- "$line" "$FAKE_GH_ARGV" || fail "push to main of an engine merge: the query lacks '$line'"
 done
@@ -555,7 +712,7 @@ with (root / "wf-agents.toml").open("rb") as declaration:
 if workflow != "weekly.yml":
     raise SystemExit(f"expected the periodic workflow to be weekly.yml, found {workflow}")
 text = (root / ".github" / "workflows" / workflow).read_text()
-calls = ["io-hosts.yml", "sanitizers.yml"]
+calls = ["gate.yml", "io-hosts.yml", "sanitizers.yml"]
 
 def check(text):
     found = re.findall(r"^    uses: \./\.github/workflows/(\S+)$", text, re.M)
@@ -576,6 +733,99 @@ for line, reason in [(f"    uses: ./.github/workflows/{name}\n", "calls") for na
             raise
     else:
         raise SystemExit(f"{workflow}: wiring check accepted removal of {line.strip()}")
+
+# The called gate takes every group through the dispatch rule of
+# .github/gate-matrix.sh, which .github/test-gate-matrix.sh exercises, so
+# gate.yml must accept the call, keep the weekly caller's runs apart from a
+# manual run of the same commit, and select its jobs by the run's context.
+gate = (root / ".github" / "workflows" / "gate.yml").read_text()
+
+def check_gate(gate):
+    if not re.search(r"^  workflow_call:$", gate, re.M):
+        raise ValueError("gate.yml has no workflow_call trigger, so weekly.yml cannot call it")
+    if "github.workflow == 'weekly' && 'weekly-'" not in gate:
+        raise ValueError("gate.yml has no concurrency group of its own for the weekly caller")
+    if '--run "$CHECKED_HEAD" "$REVIEW_BASE"' not in gate:
+        raise ValueError("gate.yml does not select its jobs by the run's context")
+
+check_gate(gate)
+for line in ["  workflow_call:\n", "github.workflow == 'weekly' && 'weekly-'", '--run "$CHECKED_HEAD" "$REVIEW_BASE"']:
+    try:
+        check_gate(gate.replace(line, "", 1))
+    except ValueError:
+        pass
+    else:
+        raise SystemExit(f"gate.yml: wiring check accepted removal of {line.strip()}")
+
+# The first job fixes one head and one base, and the matrix and the verdict
+# must carry that pair, not read the event or main again. The scripts take
+# the pair from these lines, which no test of a script reaches, so a line lost
+# in an edit would leave the jobs unpinned, unscoped or unreadable to a later
+# run: the static group would review a base the selection did not use, the
+# verdict would list another head, or the ready event could not match a run.
+sections = [
+    ("the first job", "jobs:\n  groups:\n", "\n  no-tmp-workflow:", [
+        "      head: ${{ steps.scope.outputs.head }}\n",
+        "      base: ${{ steps.scope.outputs.base }}\n",
+        "          fetch-depth: 0\n",
+        "          READY: ${{ github.event.action == 'ready_for_review' }}\n",
+        'if [ "$READY" = true ]; then\n            base=$(sh .github/merge-base.sh)\n',
+        'scope=$(GATE_REVIEW_BASE="$base" sh .github/gate-scope.sh)',
+        "          GATE_CALL: ${{ inputs.call }}\n",
+        "          CHECKED_HEAD: ${{ steps.scope.outputs.head }}\n",
+        "          REVIEW_BASE: ${{ steps.scope.outputs.base }}\n",
+    ]),
+    ("the matrix job", "\n  gate:\n", "\n  platforms:\n", [
+        "      - name: Review ${{ needs.groups.outputs.head }} against ${{ needs.groups.outputs.base }}\n",
+        "          CHECKED_HEAD: ${{ needs.groups.outputs.head }}\n",
+        "          REVIEW_BASE: ${{ needs.groups.outputs.base }}\n",
+        'sh .github/merge-base.sh --verify "$CHECKED_HEAD" "$REVIEW_BASE"',
+        'echo "REVIEW_BASE=$REVIEW_BASE" >> "$GITHUB_ENV"',
+        "design_review_base=$REVIEW_BASE",
+    ]),
+    ("the final job", "\n  platforms:\n", None, [
+        "          HEAD_SHA: ${{ needs.groups.outputs.head }}\n",
+        "          GATE_REVIEW_BASE: ${{ needs.groups.outputs.base }}\n",
+    ]),
+]
+
+def part(text, start, end):
+    begin = text.find(start)
+    if begin < 0:
+        raise ValueError(f"gate.yml has no {start.strip()!r}")
+    stop = len(text) if end is None else text.find(end, begin)
+    if stop < 0:
+        raise ValueError(f"gate.yml has no {end.strip()!r} after {start.strip()!r}")
+    return text[begin:stop]
+
+def check_pair(gate):
+    for name, start, end, needles in sections:
+        text = part(gate, start, end)
+        for needle in needles:
+            if needle not in text:
+                raise ValueError(f"{name} of gate.yml lacks {needle.strip()!r}")
+    final = part(gate, "\n  platforms:\n", None)
+    if "HEAD_SHA: ${{ github.event" in final:
+        raise ValueError("the final job of gate.yml lists the event's head, not the checked head")
+
+check_pair(gate)
+for name, start, end, needles in sections:
+    for needle in needles:
+        begin = gate.find(start)
+        at = gate.find(needle, begin)
+        mutated = gate[:at] + gate[at + len(needle):]
+        try:
+            check_pair(mutated)
+        except ValueError:
+            pass
+        else:
+            raise SystemExit(f"gate.yml: wiring check accepted removal of {needle.strip()!r} from {name}")
+try:
+    check_pair(gate.replace("HEAD_SHA: ${{ needs.groups.outputs.head }}", "HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}", 1))
+except ValueError:
+    pass
+else:
+    raise SystemExit("gate.yml: wiring check accepted the event's head in the final job")
 PY
 
 echo "gate-scope: every event decided as expected"

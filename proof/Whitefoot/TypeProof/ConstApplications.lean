@@ -27,6 +27,18 @@ def ConstPosition (slot : ConstSlot) (xs : List Argument) : Prop :=
 end L3
 open L3
 
+/-- A parameter or other non-nominal head can close by Expands.atom
+without a derivation for its written children. Recover the child list
+at the original occurrence. The typePart witness excludes Run itself. -/
+def ParameterHeadExpansions : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      let sc := NameScope.of pr l3 p m f d
+      ∀ root head pt s q items, L3.ConstApplication sc root head pt s .typeName q items →
+        (∃ t a, elabTy sc pt s (.name q items.length :: items.flatten) = .ok t ∧
+          (∀ id ts cs, t ≠ .named id ts cs) ∧ L3.typePart a = some t) →
+        ∃ xs, L3.Expands sc pt s items xs
+
 /-- Expand the complete actual list at the selected head. -/
 def ConstApplicationExpansions : Prop :=
   AtConstApplications fun sc _ pt s _ _ items => ∃ xs, Expands sc pt s items xs
