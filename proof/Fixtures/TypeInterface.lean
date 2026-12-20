@@ -141,6 +141,11 @@ example : InstantiationPreservesWellFormed := Kernel.instantiationPreservesWellF
 
 example : SummaryFixedPoint → PlacementDecides := placementDecides_of
 
+example : LayoutDecides := Kernel.layoutDecides
+example : PartTypesFinite → LayoutAcyclicWellFormed := Kernel.layoutAcyclicWellFormed_of
+example : CeilingWellFormed := Kernel.ceilingWellFormed
+example : AllocSizeTotal := Kernel.allocSizeTotal
+
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
     ModuleVerdictSources → RawExchangeSources → ScopeTypeSources := scopeTypeSources_of
