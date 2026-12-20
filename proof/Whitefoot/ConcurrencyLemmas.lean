@@ -1862,8 +1862,8 @@ def ChildOrdinaryAccess (b : MemberSite P) (z : StrandId) (u : Machine P) (a : A
 
 /-- Where the accesses of child `z`'s isolated return `u` from the actual
 launch lie, over the whole run. -/
-structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
-    (u : Machine P) : Prop where
+structure ChildSources {Q : Type} (V : Views Q) (den : Denotes Q) (b : MemberSite P)
+    (ids : List StrandId) (z : StrandId) (u : Machine P) : Prop where
   /-- The run keeps the members the launch lists. -/
   members : ∀ x ∈ b.start.members, x ∈ u.members
   /-- An ordinary access is to storage the child owns or to a place the
@@ -1883,6 +1883,9 @@ structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
   /-- No ordinary access is to storage a sibling owns. -/
   siblings : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
     ∀ z' ∈ ids, z' ≠ z → ¬ OwnRoot z' a.place.root
+  /-- Every program access of the run is within the permission cover of the
+  child's site, which `ObligationsSound` states of it. -/
+  covered : ∀ a, ChildAccess b u a → EnclosingCover V den u z a
 
 /-- #1595 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
 accesses lie over its whole isolated run from the actual launch. -/
@@ -1891,7 +1894,7 @@ def MemberChildSources : Prop :=
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
-      ChildSources b ids z u
+      ChildSources V den b ids z u
 
 /-- #1596 (`ConcurrencyProof/JoinChildLocal.lean`). A binding that a child's
 isolated run accesses outside the child's own storage lies on the starter's
