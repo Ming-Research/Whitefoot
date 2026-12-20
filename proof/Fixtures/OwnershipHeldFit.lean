@@ -47,10 +47,10 @@ private def casesAtBegin : List Lowered :=
     (staticPremises cells L.pr L.prog, premisesMissed L, noReboundHolders cells L.pr L.prog,
       L.insAgree, rootFaults cells L))
   (List.replicate 3 (true, [], true, true, []))
-#eval expectEq "state over field, realization at every reached machine" (casesAtBegin.map fun L =>
+#eval expectEq "state over field, realization excludes only the second begin" (casesAtBegin.map fun L =>
     (walk L ({} : Env).unordered (realizedTest L) (fun _ _ => ()) (fun _ _ => true) 8 () (Machine.start L),
       (checkRun L).of "realizes"))
-  (List.replicate 3 (true, []))
+  (List.replicate 3 (false, ["function 1 node 0: atomic sources"]))
 
 /-- There is just one hole, the parameter's entry target. Check the input
 target map and the other row obligations beside `finalFit`. -/
@@ -254,10 +254,47 @@ private def conflicts (l : Lowered) : List (Pt × List Bool) :=
     let checks := conditions c a node f.act m.store s
     if checks.contains false then some (f.point, checks) else none
 
-#eval expectEq "same and different views, first failing clauses"
-  ((casesAtBegin ++ [shadowStateType true, shadowStateType false]).map fun l =>
-    (realizedThroughout (checkRun l), conflicts l))
-  (List.replicate 5 (true, [((1, 0), [false, true, false])]))
+private def nested : List Lowered :=
+  casesAtBegin ++ [shadowStateType true, shadowStateType false]
+
+/-- Inspect the preceding clauses directly, even when the source check
+prevents a step from satisfying the realization premise. -/
+private def originalClauses (l : Lowered) : Option (Bool × Bool × Bool) := do
+  let (m, f, .ok s evs ctl) ← stepAt l (1, 0) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells l.prog l.pr 1 0
+  let val := valOf [] f.act
+  let before := rowStoreBefore l m st f
+  return (stepActs c 1 l.prog some st.frames val m.store f.act before a node s evs ctl,
+    stepLeaves c l.prog val m.store f.act before a node s evs ctl,
+    rowSources c l.prog val m.store (frameTypes l st.frames) f.act before ⟨a, 0, 0, []⟩ node.evs)
+
+#eval expectEq "same and different views, original clauses and first source conflict"
+  (nested.map fun l => (originalClauses l, conflicts l))
+  (List.replicate 5 (some (true, true, true), [((1, 0), [false, true, false])]))
+
+#eval expectEq "five second begins fail realization at their source"
+  (nested.map fun l => (checkRun l).of "realizes")
+  (List.replicate 5 ["function 1 node 0: atomic sources"])
+
+/-- Unit inputs to the whole realization check. Replace the begin with
+a parameter read, varying only which store contains the local binding.
+The read makes no edits, so each access sees its input store. -/
+private def readAtBoundary : Option (List Bool) := do
+  let l := stateOverField 0 true
+  let (m, f, .ok s _ _) ← stepAt l (1, 0) | none
+  let (st, _) ← rootFrame m
+  let (c, a, _) ← nodeAt? cells l.prog l.pr 1 0
+  let read := nd [.read (via "p")] [1]
+  let row := evsRow l c c.body 1 f.act read [] [] 0 a read.evs
+  let .ok _ evs ctl := execRow st.reach row m.store [] | none
+  let check := fun entry after =>
+    stepRealizesAt (some (c, a, read)) (valOf [] f.act) l.prog some 1 entry f.act
+      (fun _ => some entry) st.frames (.ok after evs ctl)
+  return [check m.store m.store, check s m.store, check m.store s, check s s]
+
+#eval expectEq "parameter read, neither, input, output and both conflicting"
+  readAtBoundary (some [true, false, false, false])
 
 #eval expectEq "ordinary callee, statement on a handle and repeated statement"
   ([readPassedState, calleeWritesState, statementThroughRefParam, statementInLoop, stateOverSlot,
@@ -298,13 +335,14 @@ private def isolate : Option (List (List Bool)) := do
     conditions c a localRead f.act m.store m.store,
     conditions noRow a node f.act m.store s,
     conditions c noHolders node f.act m.store m.store,
-    conditions noRow noHolders node f.act m.store s]
+    conditions noRow noHolders node f.act m.store s,
+    both (m.store.setRoot incoming none) s]
 
 #eval expectEq "independent clauses, input selection, object and activation"
   isolate (some [[true, false, true], [true, true, false], [true, false, false],
     [true, true, false], [true, true, true], [true, true, true], [true, true, true],
     [true, true, true], [false, true, true], [false, true, true], [false, true, true],
-    [true, true, true]])
+    [true, true, true], [true, true, true]])
 
 end CompareOrigins
 
