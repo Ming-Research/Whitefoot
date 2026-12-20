@@ -243,3 +243,24 @@ fn local_invariant_point(kept: &KeptForm) -> Point {
         })
         .expect("a local invariant record")
 }
+
+/// A guard the template language cannot express must stop the judgment,
+/// even when a different fact suffices for its goal.
+#[test]
+fn an_untranslated_range_fact_stops_the_judgment() {
+    use super::super::derivation::Derivation;
+    use crate::semantic::kernel::relation::Relation;
+    with_sources_of(BOUNDED, "inner", &mut one(), |kept, state, sources| {
+        let mut clause = range_requirement(kept);
+        clause.guards.push(Relation::Or(clause.conclusions.clone()));
+        let mut goal = answer_of(kept, sources, RecordKind::LocalInvariant).goal.clone();
+        goal.assuming.push(Fact::Clause {
+            lexical: None,
+            clause,
+            at: point(0, 0),
+            roots: Vec::new(),
+        });
+        let answer = one().judge(state, local_invariant_point(kept), &goal).expect("judgment");
+        assert!(answer.is_none(), "{answer:?}");
+    });
+}

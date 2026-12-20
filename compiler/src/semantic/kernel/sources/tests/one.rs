@@ -11,7 +11,7 @@ use super::super::super::derive::{self, Outcome, Shortcuts};
 use super::super::contracts::{ClauseKind, Contract, ContractTable};
 use super::super::derivation::One;
 use super::super::obligations::RecordKind;
-use super::super::{Claim, ExitAnswer, Slot, Unsupported};
+use super::super::{Claim, ExitAnswer, Slot};
 use super::{answer_of, atom, define_of, entry_of, forms_of, holds, kept, next, with_row_state, with_sources_of};
 use crate::ir::{IrIntegerOperation, IrOperation, IrType, IrValueId};
 use crate::semantic::kernel::relation::{Formed as FormedRelation, Relation, Written};
@@ -289,12 +289,10 @@ fn a_when_clause_with_several_alternatives_or_none_holds_where_its_guard_is_enta
     });
 }
 
-/// [C6] a postcondition whose contract is a range clause, which the table
-/// holds here in place of the written `ensures`, poses a clause goal; the
-/// one derivation declines it, and the walk lists the record as an
-/// unsupported stop with that reason.
+/// [DER-1] Transfer the requirement to the exit with no fact to
+/// establish it. Its arbitrary element is unconstrained.
 #[test]
-fn a_range_clause_goal_is_an_unsupported_stop() {
+fn a_range_clause_goal_without_a_bound_is_open() {
     let items = "fn narrowed(items: &Slots<i64>, x: i64) -> result: i64 pure contract {\n  requires forall bounds(k in 0_u64..items^.len): x < items^[k];\n  ensures result <= x;\n} {\n  return x;\n}\n";
     let forms = forms_of(items, &["narrowed"]);
     let mut form = kept(&forms, "narrowed").clone();
@@ -326,16 +324,14 @@ fn a_range_clause_goal_is_an_unsupported_stop() {
         .obligations
         .iter()
         .position(|record| matches!(record.subject, ObligationSubject::Postcondition { .. }))
-        .and_then(|record| u32::try_from(record).ok())
         .expect("a postcondition record");
-    assert!(
-        sources
-            .unanswered
-            .iter()
-            .any(|(listed, why)| *listed == record && *why == Unsupported::RangeClause),
-        "{:?}",
-        sources.unanswered
-    );
+    let Slot::Exits(exits) = &sources.answers[record] else {
+        panic!("exits: {:?}", sources.answers[record]);
+    };
+    let [ExitAnswer::Judged { answer, .. }] = exits.as_slice() else {
+        panic!("one judged exit: {exits:?}");
+    };
+    assert!(matches!(answer.outcome, Outcome::Open { .. }), "{answer:?}");
 }
 
 /// [OP-17, OP-18] under the one derivation a row publishes nothing at a

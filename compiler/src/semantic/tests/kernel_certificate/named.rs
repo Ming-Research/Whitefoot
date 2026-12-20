@@ -155,7 +155,9 @@ const STRIP: &str = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(run): 
 /// low(other, i);` states `other`'s, derived as well, and the target is not.
 #[test]
 fn the_type_lookup_s_instance_reads_its_first_value() {
-    let items = STRIP.replace("  invariant small:", "  let built = Strip(cells: strip.cells);\n  invariant small:");
+    let items = STRIP
+        .replace("other: Strip,", "other: Strip, raw: Array<u64, 4>,")
+        .replace("  invariant small:", "  let built = Strip(cells: strip.cells);\n  let unknown = Strip(cells: raw);\n  invariant small:");
     let fixture = fixture(&items, "inner");
     let (outcome, _) = fixture.judge("small", |_| ());
     assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "without the type's instance: {outcome:?}");
@@ -226,24 +228,65 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
     assert_eq!(prf1(&outcome).condition, Condition::Repeated {
         earlier: "use low(strip, i);".to_owned(),
     });
+    // No fact bounds raw's cells. The failed construction publishes no
+    // invariant, so the residual must still name the unproved instance.
+    let CheckedStatement::Let { binding, .. } = &function.body.as_ref().expect("the body of inner")[2] else {
+        panic!("unknown is the third binding");
+    };
+    let spelling = "use low(unknown, i);";
+    let (outcome, _) = fixture.judge("small", low(Root::Local(*binding), spelling));
+    let payload = prf1(&outcome);
+    assert_eq!(payload.condition, Condition::Derivation);
+    assert_eq!(payload.derivation.as_ref().expect("derivation").residual, [spelling]);
 }
 
 /// A plain type invariant states its comparison at the first value.
 /// Writing that comparison and then the instance repeats the first step.
 #[test]
 fn a_type_instance_repeats_its_comparison() {
-    let fixture = fixture("struct Part {
-  value: u64;
-  invariant small(p): p.value <= 9_u64;
+    let outcome = part_step("p.value <= 9_u64", "part.value <= 9_u64", false);
+    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
+        earlier: "use (part.value <= 9_u64);".to_owned()
+    });
 }
 
-fn inner(part: Part, n: u64) -> r: u64 pure {
-  invariant target: n <= 9_u64 {
-    use (part.value <= 9_u64);
-  }
-  return n;
+/// [DER-1, PRF-1] Division by a common factor preserves the solutions
+/// but changes the written literal tested for repetition.
+#[test]
+fn a_type_step_keeps_the_written_coefficients() {
+    let doubled = "p.value + p.value <= 18_u64";
+    let outcome = part_step(doubled, "part.value + part.value <= 18_u64", false);
+    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
+        earlier: "use (part.value + part.value <= 18_u64);".to_owned()
+    });
+    let single = part_step(doubled, "part.value <= 9_u64", false);
+    assert!(matches!(single, Outcome::TargetNotDerived(_)), "{single:?}");
 }
-", "inner");
+
+/// [PRF-2] Substituting the first value must also work when the
+/// invariant's binder denotes an element at a constant index.
+#[test]
+fn a_type_step_can_name_an_array_element() {
+    let outcome = part_step("p.value <= 9_u64", "parts[0_u64].value <= 9_u64", true);
+    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
+        earlier: "use (parts[0_u64].value <= 9_u64);".to_owned()
+    });
+}
+
+fn part_step(invariant: &str, comparison: &str, indexed: bool) -> Outcome {
+    let items = format!("struct Part {{
+  value: u64;
+  invariant small(p): {invariant};
+}}
+
+fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
+  invariant target: n <= 9_u64 {{
+    use ({comparison});
+  }}
+  return n;
+}}
+");
+    let fixture = fixture(&items, "inner");
     let declaration = fixture
         .certificates
         .type_invariants
@@ -259,12 +302,16 @@ fn inner(part: Part, n: u64) -> r: u64 pure {
     let (outcome, _) = fixture.judge("target", |steps| {
         let mut later = steps[0].clone();
         let value = Read {
-            root: Root::Parameter(0),
-            steps: Vec::new(),
+            root: Root::Parameter(u32::from(indexed)),
+            steps: if indexed {
+                vec![crate::semantic::kernel::relation::Step::Index(Linear::constant(0))]
+            } else {
+                Vec::new()
+            },
             version: crate::semantic::kernel::relation::Version::AtPoint,
             domain: crate::semantic::kernel::relation::DomainSide::ProvedBefore,
         };
-        later.spelling = "use small(part);".to_owned();
+        later.spelling = if indexed { "use small(parts[0_u64]);" } else { "use small(part);" }.to_owned();
         later.premise = Premise::Named(Named {
             name: "small".to_owned(),
             values: Ok(vec![Operand::Place(value, fixture.kept.function.parameters[0].ty)]),
@@ -273,9 +320,7 @@ fn inner(part: Part, n: u64) -> r: u64 pure {
         });
         steps.push(later);
     });
-    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
-        earlier: "use (part.value <= 9_u64);".to_owned()
-    });
+    outcome
 }
 
 /// The first step of `steps`, a named step, at the one value `value`.
@@ -287,4 +332,104 @@ fn at_value(steps: &mut [Step], value: i128) {
         Linear::constant(value),
         CheckedType::Integer(IntegerType::U64),
     )]);
+}
+
+/// [REL-4, PRF-2] Cancelling a read from the comparison must not
+/// cancel its domain, whether it occurs in a guard or in a conclusion.
+#[test]
+fn a_cancelled_read_still_requires_its_subscript_in_bounds() {
+    for clause in [
+        " when b^[k] == b^[k]: a^[k] <= 10_u64",
+        ": a^[k] + b^[k] <= 10_u64 + b^[k]",
+    ] {
+        let items = format!("fn inner(a: &Array<u64, 2>, b: &Array<u64, 1>) -> r: u64 reads(a) contract {{
+  requires forall small(k in 0_u64..2_u64){clause};
+}} {{
+  let x = a^[1_u64];
+  invariant bounded: x <= 10_u64 {{
+    use small(1_u64);
+  }}
+  return x;
+}}
+");
+        let test = fixture(&items, "inner");
+        let (alone, _) = test.judge("bounded", Vec::clear);
+        assert!(matches!(alone, Outcome::TargetNotDerived(_)), "{clause}: {alone:?}");
+        let (_, with) = test.walked();
+        assert!(matches!(with.as_slice(), [Outcome::TargetNotDerived(_)]), "{clause}: {with:?}");
+        assert_eq!(verdict(&items.replace("1_u64", "0_u64")), Outcome::Holds);
+    }
+}
+
+/// [DER-1] The lower bound of the other summand is needed at a read
+/// introduced in the first round, in the second, or by a written instance.
+#[test]
+fn instance_reads_have_their_integer_type_ranges() {
+    for (before, after) in [
+        ("a^[k] <= b^[k]", "a^[k] + b^[k] <= 10_u64"),
+        ("b^[k] <= c^[k]", "b^[k] + c^[k] <= 10_u64"),
+    ] {
+        let items = chain("", "").replace(before, after);
+        assert_eq!(fixture(&items, "inner").invariant_outcome("small"), Derived::Proved, "{after}");
+    }
+    let items = chain("", "    use cap(i);\n")
+        .replace(", i: u64", ", d: &Array<u64, 8>, i: u64")
+        .replace("c^[k] <= 10_u64", "c^[k] + d^[k] <= 10_u64");
+    assert_eq!(verdict(&items), Outcome::Holds);
+}
+
+/// [STATE-5, PRF-2] The entry proves the header's range clause. If
+/// another member fails, the range clause is not available in the body.
+#[test]
+fn a_named_header_fact_requires_the_entire_batch() {
+    let items = "fn inner(a: &Array<u64, 2>, i: u64) -> r: u64 reads(a) contract {
+  requires i < 2_u64;
+  requires forall small(k in 0_u64..2_u64): a^[k] <= 10_u64;
+} {
+  loop (
+    invariant forall kept(k in 0_u64..2_u64): a^[k] <= 10_u64
+  ) {
+    let x = a^[i];
+    invariant bounded: x <= 10_u64 {
+      use kept(i);
+    }
+    return x;
+  }
+}
+";
+    assert_eq!(verdict(items), Outcome::Holds);
+    let failed = items.replace("10_u64\n  )", "10_u64,\n    invariant zero: i == 0_u64\n  )");
+    assert!(matches!(verdict(&failed), Outcome::Unsupported(_)));
+}
+
+/// [PRF-2] The argument is the element itself at a constant index.
+#[test]
+fn a_named_argument_reads_an_element_at_a_constant_subscript() {
+    assert_eq!(verdict(&valid(" {\n    use valid(a^[0_u64]);\n  }")), Outcome::Holds);
+}
+
+/// [MSR-3] The postcondition gives both a frame and a separate bound.
+/// Neither alone proves both members of the caller's invariant.
+#[test]
+fn a_frame_keeps_the_other_conclusions_of_its_clause() {
+    let items = "fn touch(a: &Array<u64, 2>) -> r: unit writes(a) contract {
+  ensures forall kept(k in 0_u64..1_u64): a^[k] unchanged, a^[k] <= 10_u64;
+} {
+  set a^[1_u64] = 5_u64;
+  return unit;
+}
+
+fn inner(a: &Array<u64, 2>) -> r: u64 writes(a) {
+  let old = a^[0_u64];
+  touch(a: a);
+  let x = a^[0_u64];
+  invariant same: x == old;
+  invariant bounded: x <= 10_u64;
+  return x;
+}
+";
+    let test = fixture(items, "inner");
+    for name in ["same", "bounded"] {
+        assert_eq!(test.invariant_outcome(name), Derived::Proved, "{name}");
+    }
 }
