@@ -10,7 +10,7 @@ namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef TyW WTok Site Param)
 open InputInventory (Known known_unit)
-open InputTyping (KnownMT DestrReads destrUse paramKnown paramMem)
+open InputTyping (KnownMT DestrReads destrUse paramKnown paramMem formalMem memberMem)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
@@ -65,7 +65,7 @@ theorem destr_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
   have hd := (decls_file (retained_decls h)).2
   have all := C.source.paths f d hd
   simp only [SourceRecord.paths, Bool.and_eq_true, and_assoc] at all
-  have stmt := List.all_eq_true.mp all.2.2.2.2.2.2.2.2 st (ofIndexed hs)
+  have stmt := List.all_eq_true.mp all.2.2.2.2.2.2.2.2 st (List.of_mem_zip hs).2
   rw [hk] at stmt
   have cov : SourceRecord.roleCovered f (p.view f) (destrUse q (some i) st.site) = true := stmt
   refine ⟨(L.names n f d h).2.2.2.2 _ cov, fun r dv cls hl => ?_⟩

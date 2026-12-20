@@ -1139,6 +1139,59 @@ theorem fieldMem {d : Modules.DeclView} {f : Modules.FieldView} (hf : f ∈ d.fi
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
     (List.mem_append_right _ (List.mem_map.mpr ⟨f, hf, rfl⟩))))
 
+theorem formalMem {d : Modules.DeclView} {g : Modules.Generic} {s : Modules.FnSigW} {x : Param}
+    (hg : g ∈ d.header.generics) (hs : g.fnSig = some s) (hx : x ∈ s.params ++ s.results) :
+    (none, x.ty, d.site) ∈ rawItems d := by
+  simp only [rawItems, nonInitializerItems]
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_right
+  refine List.mem_map.mpr ⟨x.ty, ?_, rfl⟩
+  refine List.mem_flatMap.mpr ⟨s, List.mem_filterMap.mpr ⟨g, hg, hs⟩, ?_⟩
+  exact List.mem_map.mpr ⟨x, hx, rfl⟩
+
+theorem memberMem {d : Modules.DeclView} {mem : Modules.MemberView} {x : Param}
+    (hm : mem ∈ d.members) (hx : x ∈ mem.sig.params ++ mem.sig.results) :
+    (none, x.ty, mem.site) ∈ rawItems d := by
+  simp only [rawItems, nonInitializerItems]
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_right
+  refine List.mem_flatMap.mpr ⟨mem, hm, ?_⟩
+  exact List.mem_map.mpr ⟨x.ty, List.mem_map.mpr ⟨x, hx, rfl⟩, rfl⟩
+
+/-- A header type root is a raw item at its site. -/
+theorem rootMem {d : Modules.DeclView} {root : Site × TyW} (h : root ∈ headerTypeRoots d) :
+    (none, root.2, root.1) ∈ rawItems d := by
+  unfold headerTypeRoots at h
+  rcases List.mem_append.mp h with h | h
+  · obtain ⟨g, hg, e⟩ := List.mem_map.mp h
+    subst e
+    obtain ⟨hg, hk⟩ := List.mem_filter.mp hg
+    exact constGenericMem hg hk
+  · obtain ⟨⟨site, x, b⟩, hr, e⟩ := List.mem_map.mp h
+    subst e
+    unfold Modules.DeclView.signatureTypeRoots at hr
+    rcases List.mem_append.mp hr with hr | hr
+    · obtain ⟨s, hs, hx⟩ := List.mem_flatMap.mp hr
+      obtain ⟨g, hg, hgs⟩ := List.mem_filterMap.mp hs
+      have hx' : x ∈ s.params ++ s.results ∧ site = d.site := by
+        rcases List.mem_append.mp hx with hx | hx <;> obtain ⟨y, hy, e⟩ := List.mem_map.mp hx <;> cases e
+        · exact ⟨List.mem_append_left _ hy, rfl⟩
+        · exact ⟨List.mem_append_right _ hy, rfl⟩
+      obtain ⟨hx', rfl⟩ := hx'
+      exact formalMem hg hgs hx'
+    · obtain ⟨mem, hm, hx⟩ := List.mem_flatMap.mp hr
+      have hx' : x ∈ mem.sig.params ++ mem.sig.results ∧ site = mem.site := by
+        rcases List.mem_append.mp hx with hx | hx <;> obtain ⟨y, hy, e⟩ := List.mem_map.mp hx <;> cases e
+        · exact ⟨List.mem_append_left _ hy, rfl⟩
+        · exact ⟨List.mem_append_right _ hy, rfl⟩
+      obtain ⟨hx', rfl⟩ := hx'
+      exact memberMem hm hx'
+
 theorem Reads.stmt {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) {i : Nat} {s : StmtW}
     (hs : (i, s) ∈ indexed b.d.stmts) : StmtReads key a b i s where
   expr _e he := {
@@ -1388,13 +1441,10 @@ theorem headerFaultsEq (R : Reads key a cx.sc ia cx.inv) :
     · have kt' : Known key t := kt
       simp only [InputInventory.type8Faults_eq A kt']
   · first
-      | refine forIn_congr_mem fun g hg y => ?_
-      | refine bind_left (forIn_congr_mem fun g hg y => ?_)
+      | refine forIn_congr_mem fun root hr y => ?_
+      | refine bind_left (forIn_congr_mem fun root hr y => ?_)
     try dsimp only
-    split
-    · rename_i hk
-      rw [elabEq R (constGenericMem hg hk)]
-    · rfl
+    rw [elabEq R (rootMem hr)]
 
 theorem ctxEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) :
     TCtx.of a ia = lift a ia (TCtx.of b ib) := by

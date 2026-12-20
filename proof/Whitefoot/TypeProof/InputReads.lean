@@ -16,30 +16,6 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
 /-! ## Written types -/
 
-theorem formalMem {d : DeclView} {g : Modules.Generic} {s : Modules.FnSigW} {x : Modules.Param}
-    (hg : g ∈ d.header.generics) (hs : g.fnSig = some s) (hx : x ∈ s.params ++ s.results) :
-    (none, x.ty, d.site) ∈ rawItems d := by
-  simp only [rawItems, nonInitializerItems]
-  apply List.mem_append_left
-  apply List.mem_append_left
-  apply List.mem_append_left
-  apply List.mem_append_left
-  apply List.mem_append_right
-  refine List.mem_map.mpr ⟨x.ty, ?_, rfl⟩
-  refine List.mem_flatMap.mpr ⟨s, List.mem_filterMap.mpr ⟨g, hg, hs⟩, ?_⟩
-  exact List.mem_map.mpr ⟨x, hx, rfl⟩
-
-theorem memberMem {d : DeclView} {mem : Modules.MemberView} {x : Modules.Param}
-    (hm : mem ∈ d.members) (hx : x ∈ mem.sig.params ++ mem.sig.results) :
-    (none, x.ty, mem.site) ∈ rawItems d := by
-  simp only [rawItems, nonInitializerItems]
-  apply List.mem_append_left
-  apply List.mem_append_left
-  apply List.mem_append_left
-  apply List.mem_append_right
-  refine List.mem_flatMap.mpr ⟨mem, hm, ?_⟩
-  exact List.mem_map.mpr ⟨x.ty, List.mem_map.mpr ⟨x, hx, rfl⟩, rfl⟩
-
 /-- A parameter written at a raw item has one mode in the two scopes. -/
 theorem paramAt (E : Expansions pr l3 p m) {n : ModId} {f : FileId} {d : DeclView}
     (h : retained p m n f d) {x : Modules.Param} {s : Modules.Site}
