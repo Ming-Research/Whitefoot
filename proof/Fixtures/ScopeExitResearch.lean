@@ -256,4 +256,129 @@ def noOutput : Body T := { nodes := [nd [.atomicEnd "z"] []] }
 #guard !noOutput.atomicsClosed
 #guard [firstAtomic, statementInLoop, branchAndLoopInBlock].all fun L => L.prog.all (·.atomicsClosed)
 
+/-! ## Further backedges
+
+SHARE-2 and SHARE-3 pair each end with the begin of the same statement on
+every path, and the selected closure check judges every backedge of a body
+with an atomic event at its labelled source. -/
+
+/-- Leave the statement and return into its block, so its end runs again
+with none open. -/
+def reenter : Body T := { nodes := [
+  nd [.atomicBegin "z" (B "h") []] [1],
+  nd [] [2],
+  nd [.atomicEnd "z"] [3],
+  nd [] [] (some 1)] }
+
+/-- Return from the block of a second statement into the block of the first. -/
+def crossStatement : Body T := { nodes := [
+  nd [.atomicBegin "a" (B "h") []] [1],
+  nd [.atomicEnd "a"] [2],
+  nd [.atomicBegin "b" (B "h") []] [3],
+  nd [] [] (some 1)] }
+
+/-- Return to the entry with a statement open. -/
+def entryOpen : Body T := { nodes := [
+  nd [] [1],
+  nd [.atomicBegin "z" (B "h") []] [2],
+  nd [] [] (some 0)] }
+
+def selfBegin : Body T := { nodes := [nd [] [1], nd [.atomicBegin "z" (B "h") []] [] (some 1)] }
+
+def selfEnd : Body T := { nodes := [nd [.atomicBegin "z" (B "h") []] [1], nd [.atomicEnd "z"] [] (some 1)] }
+
+/-- Two closed labels on one self loop after a completed statement. -/
+def closedSelfLoop : Body T := { nodes := [
+  nd [.atomicBegin "z" (B "h") []] [1],
+  nd [.atomicEnd "z"] [2],
+  nd [] [] (some 2)] }
+
+/-- A loop inside the block: two equal open labels. -/
+def openLoop : Body T := { nodes := [
+  nd [.atomicBegin "z" (B "h") []] [1],
+  nd [] [2],
+  nd [] [3] (some 1),
+  nd [.atomicEnd "z"] []] }
+
+/-- The selected check reads any atomic event of the body. An end no edge
+reaches still makes the backedge into the unlabelled head a rejection. -/
+def farEnd : Body T := { ordinary with nodes := ordinary.nodes ++ [nd [.atomicEnd "z"] []] }
+
+#guard !reenter.atomicsClosed
+#guard !crossStatement.atomicsClosed
+#guard !entryOpen.atomicsClosed
+#guard !selfBegin.atomicsClosed
+#guard !selfEnd.atomicsClosed
+#guard closedSelfLoop.atomicsClosed
+#guard openLoop.atomicsClosed
+#guard farEnd.edgesFormed && !farEnd.atomicsClosed
+
+/-! ## The same programs with the corrected callee are formed
+
+With the backedge-only end removed, the realization judgment admits both
+two-strand programs, so the closure check alone separates them. -/
+
+def withCallee (L : Lowered) (callee : Body T) : Lowered := { L with prog := L.prog.set 2 callee }
+
+def formedParts (L : Lowered) : List Bool :=
+  [programNodesFormed statusCells L.pr L.prog, L.prog.all (·.edgesFormed),
+   scopesClosed statusCells L.pr L.prog, resultsLandDead statusCells L.pr L.prog,
+   rowsOnRefParams L.prog, L.prog.all (·.atomicsClosed), L.prog.all (·.atomicsFormed)]
+
+#guard formedParts (withCallee (interference true) ordinary) == List.replicate 7 true
+#guard formedParts (withCallee (interference false) ordinary) == List.replicate 7 true
+#guard formedParts (outsideBlock true ordinary) == List.replicate 7 true
+#guard formedParts (outsideBlock false ordinary) == List.replicate 7 true
+#guard [withCallee (interference true) ordinary, outsideBlock true ordinary].all fun L =>
+  accepted statusCells L.pr L.prog && callsTyped statusCells L.prog && programFormed statusCells L.pr L.prog
+
+/-! ## The holding a stack accounts for (`AtomicStackHolds`)
+
+An executable reading of the open statement `AtomicStackHolds` over every
+interleaving: each stack's labels account for its strand's holding, a waiting
+guard holds nothing, and no two strands hold one object. The fixtures'
+lowering maps each point to itself (`nodeOf`). -/
+
+def stackHoldingB (L : Lowered) (store : Store) : List (Frame Pt) → List ObjId → Bool
+  | [], objects => objects.isEmpty
+  | f :: rest, objects =>
+    match L.prog[f.point.1]? with
+    | none => false
+    | some b =>
+      if b.hasAtomic then
+        match (b.opensOnEntry[f.point.2]?).bind id with
+        | none => false
+        | some none => stackHoldingB L store rest objects
+        | some (some x) =>
+          match objects with
+          | [o] => store.root? (.binding f.act x) == some (.ref ⟨.state o, []⟩) &&
+              stackHoldingB L store rest []
+          | _ => false
+      else stackHoldingB L store rest objects
+
+def stackHoldsAt (L : Lowered) (m : Machine Pt) : Bool :=
+  m.ended.isSome || m.strands.all fun st =>
+    stackHoldingB L m.store st.frames st.holding &&
+      (match st.mode with
+       | .atomic .. => st.holding.isEmpty
+       | _ => true) &&
+      m.strands.all fun other => other.id == st.id || st.holding.all fun o => !other.holding.contains o
+
+def stackHoldsEverywhere (L : Lowered) : Bool :=
+  walk L env (stackHoldsAt L) (fun _ _ => ()) (fun _ _ => true) 60 () (Machine.start L)
+
+#guard stackHoldsEverywhere (outsideBlock true ordinary)
+#guard stackHoldsEverywhere (outsideBlock false ordinary)
+#guard stackHoldsEverywhere (withCallee (interference true) ordinary)
+#guard [firstAtomic, statementInLoop, branchAndLoopInBlock].all stackHoldsEverywhere
+-- The reading fails on the counterexample the closure check now refuses.
+#guard !stackHoldsEverywhere (interference true)
+-- It is not vacuous: while the callee runs inside the caller's statement,
+-- the caller's open frame accounts for the held object and for no other.
+#guard (let L := outsideBlock true ordinary
+        (untilPoint L (2, 1) 18 (Machine.start L)).any fun m =>
+          (m.strand? []).any fun st =>
+            st.holding == [([], 0)] && stackHoldingB L m.store st.frames st.holding &&
+              !stackHoldingB L m.store st.frames [] && !stackHoldingB L m.store st.frames [([0], 0)])
+
 end OwnFixture.ScopeExitResearch
