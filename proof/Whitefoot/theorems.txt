@@ -150,8 +150,8 @@ CopyImpliesDrop L3 proved copyImpliesDrop
 EqualityTypeIsCopy L3 proved equalityTypeIsCopy
 EqValueIsIdentity L3 proved eqValueIsIdentity
 PlacementHoldsInInstances L3 proved placementHoldsInInstances
-CeilingWellFormed L3 open
-AllocSizeTotal L3 open
+CeilingWellFormed L3 proved ceilingWellFormed
+AllocSizeTotal L3 proved allocSizeTotal
 ConstEvalTyped L3 proved constEvalTyped
 ReleaseCellCovers L3 proved releaseCellCovers
 # TypeProof/Capabilities.lean takes SummaryFixedPoint for copyDecides_of,
@@ -164,7 +164,7 @@ ConstAdmittedDecides L3 open
 # TypeProof/Placement.lean proves placementDecides_of from SummaryFixedPoint.
 PlacementDecides L3 open
 PlaceFaultReached L3 proved placeFaultReached
-LayoutDecides L3 open
+LayoutDecides L3 proved layoutDecides
 LookupUnique L3 open
 LookupByRoleOnly L3 open
 LookupExtendsResolve L3 open
@@ -172,6 +172,7 @@ InventoryConditionsGiveOnce L3 open
 InventoryOrderFree L3 open
 ModifierRemovesCapability L3 proved modifierRemovesCapability
 LayoutCycleDecides L3 open
+# TypeProof/Layout.lean proves layoutAcyclicWellFormed_of from PartTypesFinite.
 LayoutAcyclicWellFormed L3 open
 # boundGrantsCapability_of uses the same SummaryFixedPoint premise.
 BoundGrantsCapability L3 open
@@ -351,9 +352,9 @@ ContentWriteKeepsValidity L4 proved contentWriteKeepsValidity
 WindowPartsSound L4 proved windowPartsSound
 
 # #916 OwnProofs/Static.lean
-HeaderSummaryConverges L4 open
-ReleaseTraversalTerminates L4 open
-NodropNeverReleased L4 open
+HeaderSummaryConverges L4 proved headerSummaryConverges
+ReleaseTraversalTerminates L4 proved releaseTraversalTerminates
+NodropNeverReleased L4 proved nodropNeverReleased
 
 # #1010 OwnProofs/RowSteps.lean, block D, part 2: rowEventsAgree_of_obligations
 # gives RowEventsAgreeShared from parts 4 to 6, and RowEventsAgree follows from
@@ -403,7 +404,7 @@ RowPrefixPositions L4 proved rowPrefixPositions
 RowPrefixBindings L4 proved rowPrefixBindings
 RowPrefixReferences L4 proved rowPrefixReferences
 RowPrefixWindows L4 proved rowPrefixWindows
-RowPrefixCorrespondence L4 open
+RowPrefixCorrespondence L4 proved rowPrefixCorrespondence
 # Part 5c4d, OwnProofs/Interface.lean, OwnProofs/RowEdit.lean and OwnProofs/RowBinding.lean.
 # The access proof takes RowEditWalk as a premise.
 FramesDistinct L4 open

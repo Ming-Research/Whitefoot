@@ -332,6 +332,7 @@ import Whitefoot.OwnProofs.RowPrefixBindings
 import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.RowBinding
 import Whitefoot.OwnProofs.RowPrefixWindows
+import Whitefoot.OwnProofs.RowPrefixes
 import Whitefoot.OwnProofs.RowEstablished
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowCreate
@@ -486,6 +487,7 @@ import Whitefoot.TypeProof.Placement
 import Whitefoot.TypeProof.Values
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.Capabilities
+import Whitefoot.TypeProof.Layout
 import Whitefoot.TypeProof.Release
 import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
