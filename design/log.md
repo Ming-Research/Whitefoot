@@ -5,6 +5,11 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-20 The one-child replay compares release queues through the copy's target
+
+Nodes: language/soundness-proof
+
+Summary: For #1168 the architect chose option 1 of queue-correction for the owner. A member that releases a place under an accumulated cell owes the release of its copy taken and of the cell on its starter's stack, so the replay's position maps each release the child owes from its copy to the target before comparing the queues, and the cleanup statement pairs queue heads by the same map. The decision replay-queues-compare-through-the-copys-target records the choice and the rejected member premise and release-time redirection.
 ## 2026-12-19 an empty waiting-frame spare leaves the heap count
 
 Nodes: library/system-interface/memory-statistics
