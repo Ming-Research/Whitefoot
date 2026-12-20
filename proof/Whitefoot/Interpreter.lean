@@ -436,6 +436,11 @@ def applyControl (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
         | .ok m => .next (m.setStrand { st with frames := g :: rest }) eff
         | .error e => .stop (.stuck e)
       | [] =>
+        -- The activation a context or member begins in lasts until the join
+        -- that waits for its strand [EXEC-2]; one a self-tail transfer began
+        -- in its place ends at this return, as a return to a caller ends its.
+        let m : Machine P :=
+          if f.act == (s, 0) then m else (m.emit s (activationEnd m f.act)).dropActivation f.act
         .next (m.setStrand { st with completed := true, frames := [],
                                      result := if received then results.head?.map Held.owned else none }) eff
   | .tail entry args rel =>
