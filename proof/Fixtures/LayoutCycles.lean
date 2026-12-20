@@ -86,14 +86,14 @@ private def direct : Program :=
 
 /-! ## How much a check over hand-built records can assume
 
-The first field changes T to Option<T>. Only its site varies. The last
+The first field changes T to Grow<T>. Only its site varies. The last
 field is an incomplete token stream with an unresolved head. -/
 
 private def growth (s : Site) : DeclView :=
   { kind := .struct, name := "Grow", site := mainAt 0 12, generic := true,
     header := { generics := [{ name := "T" }] },
-    fields := [{ name := "more", ty := tyN "Grow" [tyN "Option" [tyN "T"]], site := s },
-               { name := "again", ty := tyN "Grow" [tyN "T"], site := mainAt 40 54 },
+    fields := [{ name := "more", ty := tyN "Grow" [tyN "Grow" [tyN "T"]], site := s },
+               { name := "value", ty := tyN "T", site := mainAt 40 54 },
                { name := "other", ty := [.name (here "Missing") 1], site := mainAt 55 70 }] }
 
 private def raw (s : Site) := bundleProgram rootMain { items := [.decl (growth s)] }
@@ -112,8 +112,24 @@ private def noGrowthFault (p : Program) :=
   let g := fun t => Ty.named (.program rootMod "Grow") [t] []
   p.unitModules == [rootMod] && (type6Inventory fixtureParams l3Fixture p rootMod).isEmpty &&
     !L3.SourceRecord.shape (growth s) && !(L3.argumentFaults sc).isEmpty &&
-    layoutStepTys inv (g (.param 0)) == [g (Ty.param 0).option, g (.param 0), .unit] &&
-    layoutStepTys inv (g Ty.u8) == [g Ty.u8.option, g Ty.u8, .unit]
+    layoutStepTys inv (g (.param 0)) == [g (g (.param 0)), .param 0, .unit] &&
+    layoutStepTys inv (g (g (.param 0))) == [g (g (g (.param 0))), g (.param 0), .unit] &&
+    !(layoutCycles inv (g (.param 0)) 2 [] (g (.param 0))).isEmpty
+
+-- Inspect the complete projected declaration and the uniqueness clauses
+-- separately from the incomplete token stream.
+#guard
+  let inv := Inventory.ofProgram fixtureParams l3Fixture (raw (signAt 13 39))
+  let id := DeclId.program rootMod "Grow"
+  let g := fun t => Ty.named id [t] []
+  let ids := inv.decls.map Prod.fst
+  let names := ids.map DeclId.text
+  ids == (Prelude.decls ++ Host.decls).map Prod.fst ++ [id] &&
+    ids.eraseDups == ids && names.eraseDups == names &&
+    match inv.find? id with
+    | none => false
+    | some d => d.tparams.length == 1 && d.cparams == 0 &&
+        d.allFields.map (·.ty) == [g (g (.param 0)), .param 0, .unit]
 
 /-! ## Compare full-instance search with a declaration hit
 
