@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-20 L3's argument expansion proof supplies raw exchange operand types
+
+Nodes: language/soundness-proof
+
+Summary: For #1418 the argument expansion proof derives the types of `swap` operands written as function arguments from the written callback paths and the module verdicts, so the scope proof no longer takes them as an open premise. The decision l3-scope-takes-raw-exchange-operand-types now says so and keeps its rejected alternative.
+
 ## 2026-12-19 The engine merges this repository's works in lots
 
 Nodes: development/verification
