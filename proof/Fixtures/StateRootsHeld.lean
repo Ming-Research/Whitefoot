@@ -183,4 +183,37 @@ def emptyRange : Lowered :=
 -- With nothing held the reading refuses, though the range selects no element.
 #guard tampered emptyRange (0, 3) fun st => { st with holding := [] }
 
+/-! ## A join the analysis keeps an extra state alternative at
+
+Both arms give `r` a target. The second predecessor of node 5 has no path
+from the entry, but the analysis keeps its state alternative at the join:
+the valid `r` can name the state of `v`, while the run selects the local
+`x` and the strand holds nothing. The reading is of the actual selection,
+so it holds here, and the alternative alone would not tie the holder to an
+open statement. -/
+
+def extraTarget : Lowered := { prog := [{
+  locals := [("h", "Shared", .own), ("x", "u64", .own), ("v", "u64", .ref), ("r", "u64", .ref)],
+  nodes := [
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+    nd [.init "x" (.leaf (lit (u 1))), .formRef "r" (B "x")] [5],
+    nd [.share "h" (.leaf (lit (u 0))) "u64"] [3],
+    nd [.atomicBegin "v" (B "h") []] [4],
+    nd [.init "x" (.leaf (lit (u 1))), .formRef "r" (via "v")] [5],
+    nd [.scopeExit [["r", "x", "h"]]] [6],
+    nd [retStatus 0] []] }] }
+
+#guard statics cells extraTarget && realized cells extraTarget
+#guard heldEverywhere cells extraTarget
+-- The analysis keeps `r` valid at node 5 with the state alternative.
+#guard (show Option Bool from do
+  let b ← extraTarget.prog[0]?
+  let a ← ((analyzeBody cells (extraTarget.pr 0) b).pass.ins[5]?).bind id
+  let h ← a.holders.find? (·.name == "r")
+  return h.invalid.isNone && h.targets.any (fun l => l.root == .state "v")) == some true
+-- The run reaches node 5 holding nothing, with `r` selecting `x`.
+#guard (untilPoint extraTarget (0, 5) 30 (Machine.start extraTarget)).any fun m =>
+  (m.strand? []).any fun st => st.holding.isEmpty &&
+    m.store.root? (.binding ([], 0) "r") == some (.ref (Place.binding ([], 0) "x"))
+
 end OwnFixture.StateRootsHeld
