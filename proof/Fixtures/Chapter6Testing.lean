@@ -307,6 +307,32 @@ is rejected at the call or type that supplies it. -/
 -- A const argument built from the caller's const parameter on a cycle.
 #guard rejectsBy (constructed [unitGeneric "f" [{ name := "n", kind := "const", ty := tyP "u64" }] 100
     [callStmt "f" [cOp (.name "n") "+" (.num 1)] 102], mainWith []]) "FN-6"
+-- FN-6 requires the cycle and changed argument. The only route back
+-- from B to A passes through C. Box stops TYPE-2 at C.a but leaves the
+-- written dependency on A intact. A literal capacity closes the argument.
+private def threeNominals (capacity : CTerm) : Program :=
+  withMain
+    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 30,
+             header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
+             fields := [{ name := "b", site := cat 31 52,
+                          ty := tyN "B" [tyN "Array" [tyP "u8", cTerm capacity]] }] },
+     .decl { kind := .struct, name := "B", generic := true, site := cat 60 74,
+             header := { generics := [{ name := "T" }] },
+             fields := [{ name := "c", ty := tyN "C", site := cat 75 81 }] },
+     structOf "C" [("a", tyN "Box" [tyN "A" [cTerm (.num 2)]])] 90]
+
+#guard accepted (threeNominals (.num 2))
+#eval show IO Unit from do
+  let verdict := runProbe (threeNominals (.name "n"))
+  let .reject r := verdict
+    | throw (IO.userError s!"expected FN-6 at A.b, got {repr verdict}")
+  unless r.rule == "FN-6" && r.site == cat 31 52 && r.repair.isSome do
+    throw (IO.userError s!"expected FN-6 with a repair at A.b, got {repr r}")
+  let names := ["A", "B", "C"].map fun n => (DeclRef.decl bundleModule n).text
+  let arg := Ty.prelude "Array" [Ty.u8] [.param 0]
+  unless names.all (r.payload.contains ·) && r.payload.contains arg.text do
+    throw (IO.userError s!"expected the cycle A → B → C → A and the changed argument, got {repr r.payload}")
+
 -- The specification's own example: `struct P<T> { item: T; rest:
 -- Option<Box<P<Option<T>>>>; }` is rejected, and with `P<T>` it is admitted
 -- [FN-6 lines 1192-1196].
