@@ -148,12 +148,12 @@ EveryTypeOneRow L3 proved everyTypeOneRow
 CellsCommuteWithSubstitution L3 proved cellsCommuteWithSubstitution
 CopyImpliesDrop L3 proved copyImpliesDrop
 EqualityTypeIsCopy L3 proved equalityTypeIsCopy
-EqValueIsIdentity L3 open
+EqValueIsIdentity L3 proved eqValueIsIdentity
 PlacementHoldsInInstances L3 proved placementHoldsInInstances
 CeilingWellFormed L3 open
 AllocSizeTotal L3 open
 ConstEvalTyped L3 proved constEvalTyped
-ReleaseCellCovers L3 open
+ReleaseCellCovers L3 proved releaseCellCovers
 # TypeProof/Capabilities.lean takes SummaryFixedPoint for copyDecides_of,
 # dropDecides_of, eqTypeDecides_of and constAdmittedDecides_of.
 CopyDecides L3 open
@@ -189,6 +189,8 @@ Chapter6ReadsOnlyInterfaces L3 open
 # L3 shared statements and their composition (TypeProof/Interface.lean)
 # TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
 # four checks and the five laws below. The conclusion remains conditional.
+# #1416 TypeProof/BindingCycles.lean gives bindingCycleChecks_of from
+# LookupExtendsResolve, InventoryConditionsGiveOnce and Modules.AcceptedGraphAcyclic.
 BindingCycleChecks L3 open
 ApplicationReportChecks L3 open
 ArgumentExpansionExists L3 open
@@ -723,6 +725,7 @@ Modules.ModuleVerdictReadsOnlyInterfaces L13 open
 Modules.Ch5JudgmentsReadNamedInterfaces L13 open
 Modules.StdVerdictIndependentOfProgram L13 open
 Modules.ProgramOrdinalsStable L13 open
+# #1416 Graph rows of the formed bound unit, including selected library modules.
 Modules.AcceptedGraphAcyclic L13 open
 Modules.PackageOrderNoRepeat L13 open
 Modules.LabelsDistinct L13 open
@@ -898,7 +901,7 @@ OverlapStallHostHistory L14 proved overlapStallHostHistory
 OverlapStallLaterMemberRuns L14 proved overlapStallLaterMemberRuns
 
 # #1222 StateAnswers.lean: chapter 7's questions answered by part L8's states
-ProvesHoldsOfCover L8 open
+ProvesHoldsOfCover L8 proved provesHoldsOfCover
 
 # #1222 SecondCaseStatements.lean: the second whole program,
 # tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf
@@ -908,4 +911,4 @@ SecondCaseRequirementNeeded L14 proved secondCaseRequirementNeeded
 SecondCaseSafe L14 proved secondCaseSafe
 SecondCaseEnds L14 proved secondCaseEnds
 SecondCaseCovered L14 proved secondCaseCovered
-SecondCaseOwnership L14 open
+SecondCaseOwnership L14 proved secondCaseOwnership
