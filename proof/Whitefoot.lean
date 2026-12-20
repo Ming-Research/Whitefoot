@@ -358,6 +358,7 @@ import Whitefoot.OwnProofs.TargetIdentities
 import Whitefoot.OwnProofs.RowComparison
 import Whitefoot.OwnProofs.RowPopComparison
 import Whitefoot.OwnProofs.RowPop
+import Whitefoot.OwnProofs.RowLastBinding
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks
 import Whitefoot.OwnProofs.ExitRoots
@@ -377,6 +378,7 @@ import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.RowEntries
+import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.Waiting
@@ -595,6 +597,7 @@ import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.Cycles
+import Whitefoot.TypeProof.ModuleTables
 import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
 import Whitefoot.TypeProof.ConstNames

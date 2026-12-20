@@ -4332,11 +4332,13 @@ that it agrees with the bound unit on the eligible fields, as
   reports, including the selected site and repair. Absolute file
   ordinals may differ between the inputs.
 * #1064 composes these two clauses independently of field retention.
-  #1558 proves that the module projection supplies the input
-  equalities. Requiring `Declarations` from the report transfer here
-  would assume a downstream result. While #1563 and #1564 are open,
-  #1558 can take their named statements as premises and list them
-  for discharge before #1063 switches the module judgment.
+  #1558 composes them with the table agreement over the input
+  equalities, which the open statement `ModuleTableInputs` supplies
+  (see "Module tables on the restricted input (#1558)" below).
+  Requiring `Declarations` from the report transfer here would assume a
+  downstream result. While #1563 and #1564 are open, #1558 takes their
+  named statements as premises, listed for discharge before #1063
+  switches the module judgment.
 
 **Open roots (#1322, O5189).** In `TypeProof/RootCycles.lean`,
 `rootCycleTransfer_of` uses the third conjunct of `ModuleVerdictSources`
@@ -4394,6 +4396,109 @@ external premises are unchanged.
   candidates of `CycleField` by record ordinal and start byte.
 * For traversal agreement, replay the same pending frames on the two
   inputs. The proof-only covers and their cardinalities may differ.
+
+### Module tables on the restricted input (#1558)
+
+`TypeProof/ModuleTables.lean` proves `moduleTableSources_of :
+LayoutSearchExact → LayoutReportsExact → ModuleTableInputs →
+ModuleTableSources`. It uses only `.agreement` of #1563's and #1564's
+statements. `ModuleTableSources` and `ModuleTableInputs` are `L3 open`
+in `theorems.txt`.
+
+#### Route
+
+* `FixedPoint.ordinary` and `FixedPoint.placement` read `Declarations`
+  only for the bound on field type parameters. They now take
+  `FieldParams`: every field names only its declaration's type
+  parameters. `fieldParams_of` derives it from `Declarations` for
+  `summaryFixedPoint`, whose statement is unchanged.
+* `Agree a b rel` holds when, on a set `rel` that contains `Option` and
+  is closed under the types its rows' fields name, both inventories give
+  each identity the same rows. Every read of a summary or placement
+  round at a type naming only `rel` identities then agrees: the row, the
+  declaration, the Parts, Drop, Copy, `==`, Placement and Layout cells,
+  the step types and the const exclusion.
+* Each table is `iterateRounds` to its own bound, stopping at its own
+  fixed point. `stable_iter` turns a stable iteration into the pure
+  iterate at any later round, without BEq laws. With `FieldParams` on
+  both sides, both tables equal the pure iterates at the larger bound,
+  and those agree at every `rel` key by induction on the round
+  (`summaries_agree`, `places_agree`).
+* `layout_agree` gives TYPE-2's faults on both inventories through
+  `layoutFaultsAgree`, from the closure under `Arc`, `Known` starts and
+  `CorrespondOn`.
+* `Sources pr l3 p m` collects the input's facts: `agree` on `key p m`,
+  `FieldParams` of both inventories, the interfaces' const item types,
+  equal starts and `CorrespondOn`. `tables_of` derives `Tables` from it.
+
+#### Every module's lookups
+
+`agree` needs each field type of a `key` row to name only `key`
+identities. `key` admits a foreign identity only when no implementation
+record of its module declares a struct or enum of that name
+(`Interfaces.lean`, `key`). That fact is the module's own TYPE-6 check,
+`LocalChecks.inventory` on its own input, which only its own `Lookups`
+(`.inventory`, `.own`) carry to the whole program. `ModuleTableSources`
+and `ModuleTableInputs` therefore take the lookups of every unit module,
+and `moduleInputReportSources_of` passes them.
+
+The control in `Fixtures/ModuleLocality.lean` redeclares x's interface
+struct `W` in x's implementation record with one more const parameter.
+x's own TYPE-6 reports are not empty. The whole inventory has the key
+`(W, consts [false])`, the bundle module's input lacks it, and the copy
+summaries at that key differ.
+
+#### Fixtures
+
+On the input's explicit inventory, nominals and order:
+
+* the selected direct query of x gives the whole program's report;
+* the unselected one gives one report, at `Loop.next`;
+* both private depths of the 512-step path give the whole program's
+  report.
+
+The summary and placement tables equal the whole program's at every key
+of the input on both depths, on `acrossRecords` and on `withLoop`
+direct. The trial that reads `i.program.nominals` in the library guard
+failed at that guard
+([run 50634881864](https://github.com/Ming-Research/Whitefoot/actions/runs/50634881864)),
+and its revert passed
+([run 50634879225](https://github.com/Ming-Research/Whitefoot/actions/runs/50634879225)).
+
+#### What `ModuleTableInputs` still needs
+
+Neither `Lookups` nor `Expansions` states these facts, and main has no
+proof of them to reuse:
+
+* **Field parameter bound.** On the whole program,
+  `ModuleFields.source_field` proves it from `DeclarationReports`,
+  `ApplicationChecks` (from `ExpandedArguments`, open), `ArgumentsPass`
+  and `EncodingFaithful`, because a written type's arguments pass
+  through `expandItemAt`. `Checked` gives only each module's input
+  checks, and the original's reports follow from `Tables` in
+  `moduleInputReportSources_of`. Either an induction over `elabTy`,
+  `elabArgs`, `expandItemAt` and `bindingItems` from the source alone,
+  or a shared clause, has to supply it. The input's bound follows from
+  the whole program's through `agree` once every input identity is a
+  `key` identity.
+* **Elaboration provenance and `boundsOf`.** Every nominal a retained
+  declaration's elaboration names over the input must resolve to a
+  record of the input. `boundsOf` must read the same interface through
+  `groupScope` and `scopeOf`. `Lookups.names` gives lookup equality on
+  role-covered uses, and `Domains.paths` covers group paths.
+  `TypeProof/CycleFields.lean` (#1562) shows each nominal node of an
+  elaborated program field to be the type part of a written use, under
+  `ExpandedArguments`. Still missing are a lemma that such a use's
+  lookup over the input resolves to an input record, and `declSource`
+  agreement at the interface a group finds.
+* **Nominal triples, starts and items.** At each `key` identity the
+  input's nominals equal the whole program's in order; the module's own
+  part gives equal starts; the interfaces' const item types name only
+  `key` identities.
+* **Site order.** For a bundle, the selected library modules' records
+  are an order-preserving sublist of the full library order that
+  `ModuleInput.order` indexes, and the eligible files lie in the
+  bundle's records or in a selected interface.
 
 ### Field retention (#1562)
 
