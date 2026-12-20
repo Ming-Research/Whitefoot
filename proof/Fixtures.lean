@@ -16,11 +16,17 @@ import Fixtures.ConcurrencyCases
 import Fixtures.FirstCase
 import Fixtures.FirstCaseStates
 import Fixtures.SecondCase
+import Fixtures.SecondCaseWalk
+import Fixtures.SecondCasePrefixes
+import Fixtures.SecondCaseRealizes
+import Fixtures.SecondCaseAnswers
+import Fixtures.SecondCaseOwnership
 import Fixtures.RootPlaces
 import Fixtures.FirstCaseCorners
 import Fixtures.SpawnResultRelease
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
+import Fixtures.WaitRestoration
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
@@ -100,6 +106,9 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.MemberOrigins
 import Fixtures.MemberTransfer
+import Fixtures.JoinHandleProof
+import Fixtures.JoinHandlePositions
+import Fixtures.JoinOrderParts
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.OpJudgmentCases

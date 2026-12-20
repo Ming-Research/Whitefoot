@@ -375,6 +375,103 @@ def guardSource (viaState : Bool) : Bool :=
 #guard guardSource true
 #guard guardSource false
 
+/-! ## A frozen object at the return from an inner site (#1131) -/
+
+namespace JoinHandle
+
+def other := v ([], 0) "b"
+
+/-- The starter keeps a reference to b without reading it. Its only child
+ends the handle it received by value. The outer sibling ends b. -/
+def script : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 3) (v a "h") (0, 1)),
+    fun a => .read (v a "h") (handleOf fun o => .finish (.share o other (0, 2))),
+    fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((1, 0), [("h", h), ("r", .ref other)]),
+                         ((2, 0), [("r", .ref other)])] [] (0, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((3, 0), [("h", h)])] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .read (v a "r") fun r =>
+      match r with
+      | .ref p => .finish (.scopeExit [] [(p, Owned.handles)] (2, 1))
+      | _ => .outside "missing reference to b",
+    fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.scopeExit [] [(v a "h", Owned.handles)] (3, 1)),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+def sites : Sites :=
+  { view := fun o _ => if o.isEmpty then .run [{ accesses := [] }, { accesses := [wr ["b"]] }]
+                       else .loop { accesses := [] }
+    place := fun _ _ _ p => if p == ["b"] then some other else none }
+
+def outer : List StrandId := [[], [], []]
+def inner := outer ++ [[0]]
+def beforeJoin (ends : Bool) :=
+  inner ++ (if ends then [[1], [1]] else []) ++ List.replicate (if ends then 5 else 3) [0, 0]
+
+#guard (sites.view [] 0).permits pathJudges && (sites.view [0] 0).permits pathJudges
+#guard obligationsSoundB pathJudges sites script takeAll outer.length
+#guard [true, false].all fun ends =>
+  let path := beforeJoin ends ++ [[0]]
+  (List.range (path.length + 1)).all fun i =>
+    (afterSteps script takeAll (path.take i)).any fun m =>
+      sitesAtChoice takeAll pathJudges sites script m && coveredInB sites m &&
+        rowsStayLocalAt script takeAll m && handlesCountedAt m
+
+-- The child alone returns without releasing the object. In the actual
+-- execution with both ends, the child's cleanup consumes the frozen root.
+#guard (afterSteps script takeAll inner).any fun start =>
+  (alone script takeAll.solo [0, 0] 3 start).getLast?.any fun child =>
+    (child.strand? [0, 0]).any (·.completed) && child.liveRoot firstObject objectValue.root &&
+    (afterSteps script takeAll (beforeJoin true)).any fun m =>
+      (waitingAtJoin m [[0, 0]]).isNone && (m.store.get? other).isNone &&
+      (m.store.get? objectValue).isNone && m.trace.toList.zipIdx.any fun (e, i) =>
+        e.origin == [0, 0] && e.kind == .access consumedObject && m.objectReleaseAt i
+
+def inOrder : Option (Machine Pt) := do
+  let start ← afterSteps script takeAll outer
+  (alone script takeAll.solo [0] 4 start).getLast?
+
+def resumed (m : Machine Pt) : Bool :=
+  (m.strand? [0]).any fun t =>
+    !t.completed && t.pending.isEmpty && (t.mode matches .run) &&
+      t.frames.map (fun f => (f.point, f.act)) == [((1, 1), ([0], 0))] &&
+      !m.store.acts.contains ([0, 0], 0)
+
+#guard inOrder.any fun u =>
+  resumed u && u.liveRoot firstObject objectValue.root &&
+    heldSame (u.store.root? (.binding ([0], 0) "r")) (some (.ref other)) &&
+    heldSame (u.store.get? other) (some (.owned (.handle firstObject))) &&
+    heldSame (u.store.get? objectValue) (some (.owned (u8 3)))
+
+-- The isolated frame can select the object even if its next row is a return.
+example (u : Machine Pt) (s : Strand Pt) (f : Frame Pt) (frame : f ∈ s.frames)
+    (refers : u.store.root? (.binding f.act "r") = some (.ref other))
+    (has : u.store.get? other = some (.owned (.handle firstObject))) :
+    MemberStorage u s objectValue := by
+  refine ⟨f, frame, .selected (p := other) trivial ?_ has ?_ (.inl ⟨([], 0), "b", rfl⟩)⟩
+  · intro _ _ _
+    exact .inr (.inr ⟨u.store, by simp, "r", .ref other, refers, other, by decide, by decide⟩)
+  · simp [Held.handleList, Owned.handles]
+
+def agrees (ends : Bool) : Option Bool := do
+  let m ← afterSteps script takeAll (beforeJoin ends)
+  let next ← stepBy script takeAll m [0]
+  let u ← inOrder
+  if resumed next && resumed u then
+    some (heldSame (next.store.get? objectValue) (u.store.get? objectValue))
+  else none
+
+#guard agrees false == some true
+-- When the sibling has ended b, only the actual child ends the last
+-- handle [EXEC-2]. Both paths resume, with different frozen lookups.
+#guard agrees true == some false
+
+end JoinHandle
+
 /-! ## A word access between the end of life and the queued release -/
 
 def wordPlace : Place := ⟨.word firstObject, []⟩
@@ -863,5 +960,265 @@ def childWrite (body : MarkBody) (valid : Bool) : Bool :=
 
 #guard childWrite .direct false
 #guard childWrite .redirect true
+
+namespace Replay
+
+/-! ## The last handle on the starter's stack
+
+The starter makes a frozen box holding the only handle of another
+frozen object. Each child gets a handle of the box. The second child
+adds one to C after releasing its handle. -/
+
+def inner : ObjId := ([0], 0)
+def boxId : ObjId := ([0], 1)
+def target := v ([0], 0) "C"
+def root : Place := ⟨.frozen inner, []⟩
+
+/-- Addition saturated at two, represented by a handle at two.
+An abstract family for the quantifier in `CellsLawfulIn`. -/
+def plus : Owned → Owned → Owned
+  | .int _ _ 0, b => b
+  | a, .int _ _ 0 => a
+  | _, _ => .handle inner
+
+def cell : Cell := { cell := target, family := .op (u8 0) plus }
+
+theorem lawful : cell.family.Lawful (fun a => a = u8 0 ∨ a = u8 1 ∨ a = .handle inner) := by
+  refine ⟨Or.inl rfl, ?_, ?_, ?_, ?_⟩
+  · rintro a b (rfl | rfl | rfl) (rfl | rfl | rfl) <;> decide
+  · rintro a b c (rfl | rfl | rfl) (rfl | rfl | rfl) (rfl | rfl | rfl) <;> rfl
+  · rintro a b (rfl | rfl | rfl) (rfl | rfl | rfl) <;> rfl
+  · intro a _
+    rfl
+
+def dropHandle (next : Pt) (a : ActId) : Row Pt :=
+  .finish (.scopeExit [] [(v a "h", Owned.handles)] next)
+
+def script (initial : Int) : Script := ⟨[
+  [ fun _ => .finish (.overlap [((1, 0), [("C", .owned (u8 initial))])] [] (0, 1)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "i") (1, 1)),
+    fun a => .consume (v a "i") fun h =>
+      match h with
+      | .owned x => .finish (.create .frozen Owned.handles x (v a "a") (1, 2))
+      | _ => .outside "missing inner handle",
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (1, 3))),
+    fun a => .consume (v a "a") fun h => .consume (v a "b") fun k =>
+      .finish (.overlap [((2, 0), [("h", h)]), ((3, 0), [("h", k), ("c", .ref target)])]
+        [cell] (1, 4)),
+    fun a => .consume (v a "C") fun _ => .finish (.ret []) ],
+  [ dropHandle (2, 1), fun _ => .finish (.ret []) ],
+  [ dropHandle (3, 1), fun a => .read (v a "c") fun h =>
+      match h with
+      | .ref p => .read p (writeCombined plus p (u8 1) (.ret []))
+      | _ => .outside "missing target" ]
+]⟩
+
+def judge := pathJudges (identities := ["plus"])
+def sites : Sites :=
+  { view := fun o n =>
+      if o == [] && n == 0 then .loop { accesses := [] }
+      else if o == [0] && n == 0 then .run [{ accesses := [] },
+        { accesses := [{ use := .cellRead 0 true, place := some ["C"] },
+                       { use := .opWrite 0 "plus" true true, place := some ["C"] }] }]
+      else .run [],
+    place := fun _ _ _ q => if q == ["C"] then some target else none }
+
+def before : List StrandId := [[], [0], [0], [0]]
+def launch := before ++ [[0]]
+def lastChild : StrandId := [0, 1]
+def ready := launch ++ List.replicate 3 [0, 0] ++ List.replicate 7 lastChild
+
+def storedLive (m : Machine Pt) : Bool :=
+  m.store.roots.all fun (_, h) => h.handleList.all fun o => (m.obj? o).any (·.live)
+
+#guard [0, 1].all fun i =>
+  let c := script i
+  (sites.view [] 0).permits judge && (sites.view [0] 0).permits judge &&
+    targetAt c sites before [0] target [.read, .write] &&
+    obligationsSoundB judge sites c takeAll before.length &&
+    (machinesOf c takeAll ready.length).all fun m =>
+      sitesFaithfulAt judge sites c m && rowsStayLocalAt c takeAll m && coveredInB sites m &&
+        cellsHoldAt c m && handlesCountedAt m && storedLive m
+
+/-- Compare the actual copy start with every legal reinstallation,
+including a reinstallation of the identity. -/
+def copies (c : Script) (y : StrandId) : Bool :=
+  (afterSteps c takeAll launch).any fun m =>
+    let p := copyPlace (y, 0) 0
+    let base := alone c takeAll.solo y 3 m
+    [u8 0, u8 1, Owned.handle inner].all fun w =>
+      let start := { m with store := m.store.setRoot p.root (some (.owned w)) }
+      let path := alone c takeAll.solo y 3 start
+      twoStarts c launch y cell.family (some (.owned w)) &&
+        Probe.Determinism.listSame (fun (a b : Machine Pt) =>
+          strandOptSame (a.strand? y) (b.strand? y) && a.trace == b.trace &&
+            NestedField.sameOrigins a b && a.objects == b.objects && a.store.acts == b.store.acts &&
+            sameStoreTest (a.store.setRoot p.root none) (b.store.setRoot p.root none) &&
+            (b.strand? y).any (soloLocations c takeAll.solo b)) base path
+
+#guard [0, 1].all fun i =>
+  let c := script i
+  copies c [0, 0] && copies c lastChild && NestedField.copyAccesses c launch cell &&
+    (afterSteps c takeAll ready).any fun m =>
+      (waitingAtJoin m [[0, 0], lastChild]).isNone && storedLive m &&
+        (m.store.get? root).isNone && heldSame (m.store.get? target) (some (.owned (u8 i)))
+
+/-- The two machines at the second child's turn, its isolated return
+from that copy start, and the unique return to the starter's frame. -/
+structure Segment where
+  q : Machine Pt
+  varied : Machine Pt
+  child : Machine Pt
+  out : Machine Pt
+
+def segment (i : Int) : Option Segment := do
+  let c := script i
+  let start ← afterSteps c takeAll launch
+  let solo := takeAll.solo
+  let n ← afterSteps c takeAll before
+  let after ← stepBy c solo n [0]
+  let q ← (alone c solo [0] 3 after).getLast?
+  let p := copyPlace (lastChild, 0) 0
+  let varied := { start with store := start.store.setRoot p.root (q.store.get? target) }
+  let child ← (alone c solo lastChild 3 varied).getLast?
+  let out ← (alone c solo [0] 7 q).getLast?
+  return ⟨q, varied, child, out⟩
+
+#guard [0, 1].all fun i =>
+  (segment i).any fun s =>
+    let p := copyPlace (lastChild, 0) 0
+    let entry := s.q.strand? [0]
+    let exit := s.out.strand? [0]
+    (entry.any fun st => st.origin == lastChild && st.frames.map (·.point) == [(3, 0), (1, 4)]) &&
+      (exit.any fun st => st.pending.isEmpty && st.frames.map (·.point) == [(1, 4)]) &&
+      (s.child.strand? lastChild).any (·.completed) &&
+      (s.child.obj? boxId).any (fun o => o.live && o.handles == 1) &&
+      (stepEvents s.varied s.child).all (fun e => match e.kind with
+        | .access a => !a.place.overlaps root
+        | _ => true) &&
+      heldSame (s.q.store.get? root) (some (.owned (u8 7))) &&
+      (s.out.store.get? root).isNone && (s.out.obj? inner).any (fun o => !o.live) &&
+      heldSame (s.out.store.get? target) (some (.owned (plus (u8 i) (u8 1)))) &&
+      heldSame (s.child.store.get? p) (s.out.store.get? target) &&
+      handlesCountedAt s.out && NestedField.sameOrigins s.child s.out
+
+/-- The remaining frame selects the inner object through C exactly
+when the result is its handle. -/
+def preserved (s : Segment) : Bool :=
+  !heldSame (s.out.store.get? target) (some (.owned (.handle inner))) ||
+    heldSame (s.q.store.get? root) (s.out.store.get? root)
+
+-- Counting live objects misses a handle written after the object died.
+-- Even the starter can complete, by consuming C in its continuation.
+#guard [0, 1].all fun i =>
+  let c := script i
+  (afterSteps c takeAll [[]]).any fun birth =>
+    let path := alone c takeAll.solo [0] 15 birth
+    path.all handlesCountedAt && (path.all storedLive == (i == 0)) &&
+      (path.getLast?.any fun u => (u.strand? [0]).any (·.completed))
+
+#guard (segment 0).any fun s => preserved s && storedLive s.out
+#guard (segment 1).any fun s => !preserved s && !storedLive s.out
+
+/-! ### The corrected premise
+
+`storedLive` decides `StoredHandlesLive`, which `MemberFacts.soloHandles`
+requires at every machine of a member's run alone from its actual launch,
+with `HandlesCountedIn`. By the guards above, the starter `[0]` run alone
+from its birth keeps both at input 0 and reaches a machine storing a handle
+of the dead inner object at input 1, while the live counts hold at both. So
+at input 1 no machine an execution reaches from that birth has
+`MemberFacts`, and the failed comparison is outside the premises; at input 0
+they hold. -/
+
+theorem storedLive_iff (m : Machine Pt) : storedLive m = true ↔ StoredHandlesLive m := by
+  constructor
+  · intro h x hx o ho
+    obtain ⟨r, w⟩ := x
+    have found : (m.obj? o).any (·.live) = true :=
+      List.all_eq_true.mp (List.all_eq_true.mp h (r, w) hx) o ho
+    cases e : m.obj? o with
+    | none => rw [e] at found; contradiction
+    | some ob =>
+      rw [e] at found
+      exact ⟨ob, rfl, found⟩
+  · intro h
+    refine List.all_eq_true.mpr fun x hx => ?_
+    obtain ⟨r, w⟩ := x
+    refine List.all_eq_true.mpr fun o ho => ?_
+    obtain ⟨ob, found, live⟩ := h (r, w) hx o ho
+    have selected : (m.obj? o).any (·.live) = true := by
+      rw [found]
+      exact live
+    exact selected
+
+/-- Both facts at an arbitrary isolated prefix of an actual member, through
+its cleanup and its return. -/
+example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
+    (path : StepsAlone c env.solo y (fun _ => True) start n) : StoredHandlesLive n :=
+  (facts.soloHandles y k start birth n path).1
+
+example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
+    (path : StepsAlone c env.solo y (fun _ => True) start n) : HandlesCountedIn n :=
+  (facts.soloHandles y k start birth n path).2
+
+/-- A prefix that stores a dead object's handle has no `MemberFacts` at any
+machine an execution passes on to from the member's birth. -/
+example {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
+    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
+    {y : StrandId} {k : MemberKey} {start n : Machine P} (birth : MemberStart c env m y k start)
+    (path : StepsAlone c env.solo y (fun _ => True) start n) (dead : ¬ StoredHandlesLive n) :
+    ¬ MemberFacts c env J V den T m :=
+  fun facts => dead (facts.soloHandles y k start birth n path).1
+
+/-- The opposite order. The outer sibling releases its handle before
+the nested launch. Only the isolated child consumes the frozen value.
+Its consumption is in the footprint and is an object release. -/
+def earlierEnd : Script := ⟨[
+  [ fun a => .finish (.create .frozen Owned.handles (u8 7) (v a "a") (0, 1)),
+    fun a => .read (v a "a") (handleOf fun o => .finish (.share o (v a "b") (0, 2))),
+    fun a => .consume (v a "a") fun h => .consume (v a "b") fun k =>
+      .finish (.overlap [((1, 0), [("h", h)]), ((2, 0), [("h", k)])] [] (0, 3)),
+    fun _ => .finish (.ret []) ],
+  [ fun a => .consume (v a "h") fun h =>
+      .finish (.overlap [((2, 0), [("h", h)]), ((2, 1), [])] [] (1, 1)),
+    fun _ => .finish (.ret []) ],
+  [ dropHandle (2, 1), fun _ => .finish (.ret []) ]
+]⟩
+
+def noCells : Sites :=
+  { view := fun o n => if (o == [] || o == [0]) && n == 0 then .run two else .run [],
+    place := fun _ _ _ _ => none }
+
+def outerStart : List StrandId := [[], [], []]
+def innerStart := outerStart ++ [[1], [1], [1], [0]]
+
+#guard obligationsSoundB pathJudges noCells earlierEnd takeAll (innerStart.length - 1)
+#guard
+  let finish := innerStart ++ List.replicate 5 [0, 0] ++ [[0, 1]]
+  (afterSteps earlierEnd takeAll finish).any fun m =>
+    (waitingAtJoin m [[0, 0], [0, 1]]).isNone && coveredInB noCells m &&
+      handlesCountedAt m && storedLive m
+
+#guard (afterSteps earlierEnd takeAll innerStart).any fun a =>
+  (alone earlierEnd takeAll.solo [0, 0] 5 a).getLast?.any fun child =>
+    let i := child.trace.size - 1
+    (child.strand? [0, 0]).any (·.completed) &&
+      child.trace[i]? == some ⟨[0, 0], .access consumedObject, [0, 0], false⟩ &&
+      child.objectReleaseAt i && (child.store.get? objectValue).isNone
+
+-- The first return exposes the second child above the continuation.
+#guard (afterSteps earlierEnd takeAll outerStart).any fun b =>
+  (alone earlierEnd takeAll.solo [0] 4 b).getLast?.any fun out =>
+    (out.strand? [0]).any (fun st => st.frames.map (·.point) == [(2, 1), (1, 1)]) &&
+      heldSame (out.store.get? objectValue) (some (.owned (u8 7))) &&
+      handlesCountedAt out && storedLive out
+
+end Replay
 
 end Probe.MemberOrigins
