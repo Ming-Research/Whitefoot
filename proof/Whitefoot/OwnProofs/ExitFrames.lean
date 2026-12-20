@@ -121,7 +121,7 @@ private theorem returned {env : Env} {r : List Owned} {accs : List Access} {eff 
     (below : Frames R m.store st.id fs)
     (hc : applyControl env m st f fs (.ret r) accs eff = .next n e) (live : n.ended = none) :
     All R n.store n.strands := by
-  have keep := Keeps.cleanup (StackOrder.ret_store .same hc)
+  have keep := Keeps.plain (StackOrder.ret_store .refl hc)
   have rest := old.keep keep
   have tail := below.keep keep
   cases fs <;> simp only [applyControl] at hc
@@ -220,9 +220,9 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     · rename_i y hy
       cases hc
       have keep : Keeps m.store y.store := by
-        apply Keeps.cleanup
+        apply Keeps.plain
         refine .put_plain ?_ (create_ok_store hy) (by intro w eq; cases eq; rfl)
-        exact .put_plain .same (Store.put_root _ _ _) (by intro w eq; cases eq; rfl)
+        exact .put_plain .refl (Store.put_root _ _ _) (by intro w eq; cases eq; rfl)
       rw [setStrand_strands, setCounts_strands, create_strands hy]
       exact (old.keep keep).set rfl (Ready.run mode ((goes p land).keep keep))
     · cases hc
@@ -231,7 +231,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     split at hc
     · rename_i y hy
       cases hc
-      have keep := Keeps.cleanup (StackOrder.Cleanup.share .same hy)
+      have keep := Keeps.plain (StackOrder.Plain.share .refl hy)
       rw [setStrand_strands, OwnStep.share_strands hy]
       exact (old.keep keep).set rfl (Ready.run mode ((goes p land).keep keep))
     · cases hc
@@ -269,7 +269,7 @@ private theorem pending {p : Pending} (old : Others R m.store m.strands st.id)
     split at step
     · rename_i y ys hy
       cases step
-      have keep := Keeps.cleanup (StackOrder.Cleanup.release .same hy)
+      have keep := Keeps.plain (StackOrder.Plain.release .refl hy)
       rw [installed, setStrand_strands, release_strands hy]
       exact (old.keep keep).set rfl (Ready.run mode (frames.keep keep))
     · cases step
@@ -294,7 +294,7 @@ private theorem pending {p : Pending} (old : Others R m.store m.strands st.id)
     split at step
     · cases step
     · cases step
-      have keep : Keeps m.store (m.store.dropActivation act) := Keeps.cleanup (.drop .same act)
+      have keep : Keeps m.store (m.store.dropActivation act) := Keeps.plain (.drop .refl act)
       simp only [installed, setStrand_strands, Machine.dropActivation, Machine.dropActivations,
         Machine.emit_strands, Machine.emit_store]
       exact (old.keep keep).set rfl (Ready.run mode (frames.keep keep))
@@ -369,8 +369,8 @@ private theorem strand (h : All R m.store m.strands) (reach : R.Reached m)
         | ok store es ctl =>
           simp only [hfr, res] at step
           exact row h reach run hfr res step live
-    · have keep := Keeps.cleanup (StackOrder.joining_store hend hs hc hex hp mode .same
-        (StackOrder.results_owned reach) step)
+    · have keep := Keeps.plain (StackOrder.joining_store hend hs hc hex hp mode .refl
+        (StackOrder.result_plain reach) step)
       obtain ⟨y, set, same, _, _, _, _, _, _, running, frames⟩ :=
         joining_strands hend hs hc hex hp mode hfr step
       simp only [Ready, mode, hfr, resume] at ready

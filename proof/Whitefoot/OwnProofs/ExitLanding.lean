@@ -18,9 +18,9 @@ selected it in the earlier one. -/
 def Keeps (u v : Store) : Prop :=
   ∀ a name x, Points v a name x → Points u a name x
 
-theorem Keeps.cleanup (changes : StackOrder.Cleanup u v) : Keeps u v := by
+theorem Keeps.plain (changes : StackOrder.Plain u v) : Keeps u v := by
   induction changes with
-  | same => exact fun _ _ _ h => h
+  | refl => exact fun _ _ _ h => h
   | put_plain _ put plain ih =>
     rintro a name x ⟨held, ts, hv, ht, sel⟩
     rcases reference_after_put put hv ht with prev | ⟨_, written⟩

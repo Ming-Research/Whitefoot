@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
 import Whitefoot.ConcurrencyProof.MemberObjectPlaces
@@ -316,7 +317,7 @@ private theorem atTarget {r : StrandReach} {cl : Cell} {a : Access}
   · subst a
     rfl
 
-private theorem writeAt (r : StrandReach) (cl : Cell) :
+theorem writeAt (r : StrandReach) (cl : Cell) :
     ({ kind := .write, place := cl.cell.redirectBy r.redirect } : Access) ∈
       cl.reductionAccesses r := by
   cases family : cl.family <;> simp [Cell.reductionAccesses, family]
@@ -758,7 +759,7 @@ private theorem targetKind (targets : b.Targets V den T) {cl : Cell} (hc : cl �
     simp [Access.admitted, root, Strand.writes, StrandReach.writeHolding] at admit
     exact admit.2
 
-private theorem targetStorage {w u : Machine P} {t : Strand P} {cl : Cell}
+theorem targetStorage {w u : Machine P} {t : Strand P} {cl : Cell}
     (targets : b.Targets V den T) (hc : cl ∈ b.cells)
     (holds : t.reach.holding = b.starter.reach.holding) :
     MemberRetained w u t (b.starter.reached cl.cell) := by
@@ -1341,18 +1342,17 @@ private theorem recordsAt (facts : MemberFacts c env J V den T m)
   | step a v d s step later ih =>
     exact ih (pre.tail step) post (keepGoods facts ready pre step (Lineage.append later post) goods)
 
-/-- A change within the launch has a write in the endpoint's trace.
-Its activation cannot have changed, since the target predates every
-child. A write through inherited redirects must be above the target. -/
-private theorem internal (facts : MemberFacts c env J V den T m)
-    (ready : JoinReady c env m y k st b ids n) {cl : Cell} (hc : cl ∈ b.cells)
-    (u v : Machine P) (src : StepSource) (path : Reaches c env b.start u)
+/-- The starter is still waiting. Even a step on an in-order frame
+below it therefore belongs to one of the listed branches. -/
+private theorem branchOfStep (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
+    (path : Reaches c env b.start u)
     (step : stepAt c env u src = some v) (rest : Reaches c env v m)
-    (inside : y <+: u.originOf src.concerns)
-    (diff : ¬ PlaceAgrees u.store v.store (b.starter.reached cl.cell)) :
-    Change V den m b ids (b.starter.reached cl.cell) (u.originOf src.concerns) := by
-  have launch := ready.wait.launch
-  have before := Lineage.append (fromStart launch) path
+    (inside : y <+: u.originOf src.concerns) :
+    ∃ t, u.strand? src.concerns = some t ∧ t.completed = false ∧
+      ∃ z ∈ ids, z <+: src.concerns ∧ z <+: u.originOf src.concerns ∧
+        Inherits z b.cells b.starter.reach.redirect t.reach.redirect := by
+  have before := Lineage.append (fromStart ready.wait.launch) path
   have tail := Reaches.step _ _ _ _ step rest
   have steps := preserves facts ready.live
   have state := steps.state ⟨before, tail⟩
@@ -1365,10 +1365,50 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   have last := steps.state (show PassesThrough c env m m from ⟨facts.reached, .refl _⟩)
   have member := last.member ready.wait.current ⟨ready.member, ready.taken⟩
   have reach := (installedAt ready.wait).2.2.1
-  obtain ⟨z, hz, pre, _, front, redirects, maps, own⟩ :=
+  obtain ⟨z, hz, pre, _, inherits⟩ :=
     under state here ready.wait.waiting reach member (Lineage.lookupSelf get) active yt ne
   have sub : z <+: src.concerns := by rw [← Lineage.foundId get]; exact pre
-  have branch := Lineage.chain sub (adv.origin state)
+  exact ⟨t, get, active, z, hz, sub, Lineage.chain sub (adv.origin state), inherits⟩
+
+theorem waitingFrames (wait : MemberWaiting c env m y k st b ids n) :
+    st.frames = b.starter.frames :=
+  (installedAt wait).2.1
+
+/-- Counts change only at the origin of a step, including host production. -/
+theorem waitingCounts (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) (o : StrandId) (inside : y <+: o)
+    (away : ∀ z ∈ ids, ¬ z <+: o) : m.counts o = b.start.counts o := by
+  suffices ∀ u v, Reaches c env u v → Reaches c env b.start u → Reaches c env v m →
+      v.counts o = u.counts o from
+    this _ _ ready.wait.launch.2.2.2.2.2.2.2.2 (.refl _) (.refl _)
+  intro u v run
+  induction run with
+  | refl => intros; rfl
+  | step a d e src step later ih =>
+    intro pre post
+    refine (ih (pre.tail step) post).trans ?_
+    have reached := Lineage.append (fromStart ready.wait.launch) pre
+    apply (frameRecords C P c env a d src reached step).2.2.1 o
+    intro eq
+    subst o
+    obtain ⟨_, _, _, z, hz, _, branch, _⟩ :=
+      branchOfStep facts ready pre step (Lineage.append later post) inside
+    exact away z hz branch
+
+/-- A change within the launch has a write in the endpoint's trace.
+Its activation cannot have changed, since the target predates every
+child. A write through inherited redirects must be above the target. -/
+private theorem internal (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {cl : Cell} (hc : cl ∈ b.cells)
+    (u v : Machine P) (src : StepSource) (path : Reaches c env b.start u)
+    (step : stepAt c env u src = some v) (rest : Reaches c env v m)
+    (inside : y <+: u.originOf src.concerns)
+    (diff : ¬ PlaceAgrees u.store v.store (b.starter.reached cl.cell)) :
+    Change V den m b ids (b.starter.reached cl.cell) (u.originOf src.concerns) := by
+  obtain ⟨t, get, active, z, hz, sub, branch, front, redirects, maps, own⟩ :=
+    branchOfStep facts ready path step rest inside
+  have launch := ready.wait.launch
+  have before := Lineage.append (fromStart launch) path
   have onPath := Ordinary.onPath facts (Ordinary.advances facts ready.live)
   have during := onPath.step u v src before step rest
   have footprint : InFootprint u v (b.starter.reached cl.cell) :=
@@ -1388,12 +1428,17 @@ private theorem internal (facts : MemberFacts c env J V den T m)
   · obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
     exact ⟨z, key, a, hz, startsAt ready.wait born fresh, branch, Or.inl mine, write,
       Or.inl ⟨mine, same⟩⟩
+  have tail := Reaches.step _ _ _ _ step rest
   have log := (branchStep facts ready path step rest (recordsAt facts ready path tail) hz sub get).1
   have checked := JoinWrites.Log.events (u := u) (v := v) log he
   rw [kind] at checked
   have fits : JoinWrites.Fits b z t.reach a.place := checked write
   have named := fits.resolve_right (fun h => (h.resolve_left mine) cl hc same)
   obtain ⟨q, plain, hit⟩ := named
+  have steps := preserves facts ready.live
+  have state := steps.state ⟨before, tail⟩
+  have last := steps.state (show PassesThrough c env m m from ⟨facts.reached, .refl _⟩)
+  have reach := (installedAt ready.wait).2.2.1
   have inner := (shaped state (Lineage.lookupSelf get) active).1
   rw [redirects] at inner hit
   have outer := (shaped last (Lineage.lookupSelf ready.wait.current) ready.running).1
