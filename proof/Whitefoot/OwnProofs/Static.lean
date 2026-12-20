@@ -40,10 +40,10 @@ theorem pending_step (seen : List Ty) (t : Ty) (fresh : t ∉ seen) (us : List T
   | cons u us ih =>
     by_cases eq : t = u
     · subst u
-      simp only [pending, List.map_cons, List.sum_cons, List.mem_append, List.mem_singleton,
-        List.mem_cons, fresh, or_true, true_or, if_true, if_false] at *
+      simp only [pending, List.map_cons, List.sum_cons, List.mem_append,
+        List.mem_cons, fresh, or_true, true_or, ite_true, ite_false] at *
       split at ih <;> omega
-    · simp only [pending, List.map_cons, List.sum_cons, List.mem_append, List.mem_singleton,
+    · simp only [pending, List.map_cons, List.sum_cons, List.mem_append, List.not_mem_nil,
         List.mem_cons, eq, Ne.symm eq, false_or, or_false] at *
       omega
 
@@ -82,7 +82,7 @@ theorem traverse (us : List Ty) (closed : ∀ u ∈ us, ∀ v ∈ ownedPartTypes
       · rename_i fresh
         have hn : t ∉ seen := fun h => fresh (List.contains_iff_mem.mpr h)
         have dec := pending_step tc seen t hn us
-        rw [if_pos ht.1] at dec
+        simp only [ht.1, ite_true] at dec
         have f : ClosedUpTo tc (seen ++ [t]) (ts ++ ownedPartTypes tc t) := by
           intro u hu v hv
           simp only [List.mem_append, List.mem_singleton] at hu ⊢
@@ -95,7 +95,9 @@ theorem traverse (us : List Ty) (closed : ∀ u ∈ us, ∀ v ∈ ownedPartTypes
         have sub : ts ++ ownedPartTypes tc t ⊆ us := by
           intro v hv
           exact (List.mem_append.mp hv).elim (fun h => ht.2 h) (closed t ht.1 v)
-        obtain ⟨d, a, b, c⟩ := ih _ _ sub (by simp [List.nodup_append, once, hn, List.disjoint_left])
+        obtain ⟨d, a, b, c⟩ := ih _ _ sub (by
+          simp [List.nodup_append, once]
+          exact fun _ h eq => hn (eq ▸ h))
           f (by rw [List.length_append]; omega)
         exact ⟨d, fun _ h => a (List.mem_append_left _ h),
           List.cons_subset.mpr ⟨a (by simp), fun _ h => b (List.mem_append_left _ h)⟩, c⟩
@@ -138,8 +140,8 @@ theorem sibling_type (c : Ctx Ty) (x : String) (t : Ty) (pre ss : List (StepR Ty
   | cons s ss ih =>
     have deeper (w : Ty) := ih w (pre ++ [s])
     cases hw : stepTy c.tc t s <;> cases s <;>
-      simp only [siblingReleases.go, leftBehind, hw, mem_sibling_walk, List.mem_append,
-        List.not_mem_nil, false_or] at hm ⊢
+      simp only [siblingReleases.go, hw, mem_sibling_walk, List.not_mem_nil, false_or] at hm <;>
+      simp only [leftBehind, hw, List.mem_append, List.not_mem_nil, false_or]
     all_goals try contradiction
     all_goals try exact deeper _ hm
     all_goals try
@@ -280,7 +282,7 @@ theorem selection (k : Nat) (l : Leaf Ty) (fs : List Ty) (cov : List Nat)
   · exact checked_siblings List.mem_cons_self (checked_leaf hl) hm
   split at hm
   · rename_i h
-    rw [if_pos h] at hc
+    simp only [h, ite_true] at hc
     unfold coveredRejection at hc
     split at hc
     · rename_i hd
@@ -309,7 +311,6 @@ theorem temporary (k : Nat) (e : Ev Ty) (ok : (evStep c a e).2 = [])
   case ret src r =>
     cases r <;> simp only [evStep, List.append_eq_nil_iff, List.cons_ne_nil, and_false] at ok
     · cases src <;> exact from_leaves ok hm
-    · contradiction
   case select l v bs cov => exact selection k l (coveredTypes c l (some v)) cov ok hm
   case destructure l bs cov => exact selection k l (coveredTypes c l none) cov ok hm
   case call => exact from_args ok hm
@@ -351,7 +352,7 @@ theorem edge (scopes : List (List String)) (ok : scopeExitRejections c a scopes.
     have bad : ∃ r, r ∈ scopeExitRejections c a scopes.flatten :=
       ⟨c.reject "PROV-6" s!"the binding {x}, whose type lacks drop, is live on an edge leaving its scope",
         List.mem_filterMap.mpr ⟨x, List.mem_flatten.mpr ⟨sc, hsc, List.mem_reverse.mp hx⟩,
-          by simp [ht, live, hd]⟩⟩
+          by simp [ht, List.contains_iff_mem.mp live, hd]⟩⟩
     simp [ok] at bad
 
 def Clean (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :=
@@ -397,3 +398,453 @@ theorem nodropNeverReleased : NodropNeverReleased := by
   exact Static.node nd.evs 0 (event_not_rejected ha lookup) hm
 
 end Kernel
+
+namespace Kernel.Static
+
+/-! ## Bounds for a single forward pass
+
+A pass can reach rejected nodes. Its inventory comes from the binding
+events themselves, independently of the declarations in the body. -/
+
+variable {Ty : Type} {b : Body Ty} {m n : Nat}
+
+def vars (b : Body Ty) :=
+  ((b.params.filter (·.2.2 == .ref)).map (·.1)) ++
+    (b.nodes.flatMap (·.evs)).flatMap (fun e => e.refBounds.1)
+
+def roots (b : Body Ty) :=
+  ((b.params.filter (·.2.2 == .ref)).map (fun p => SRoot.refParam p.1)) ++
+    (b.nodes.flatMap (·.evs)).flatMap (fun e => e.refBounds.2.1)
+
+def growth (es : List (Ev Ty)) := (es.map fun e => e.refBounds.2.2).sum
+
+def Bounded (b : Body Ty) (m : Nat) (l : Loc Ty) : Prop :=
+  l.root ∈ roots b ∧ l.known.steps.length ≤ m
+
+def Within (b : Body Ty) (m : Nat) (ls : List (Loc Ty)) : Prop :=
+  ∀ l ∈ ls, Bounded b m l
+
+structure Fits (b : Body Ty) (m : Nat) (xs : List (Holder Ty)) : Prop where
+  distinct : (xs.map Holder.name).Nodup
+  names : ∀ x ∈ xs, x.name ∈ vars b
+  limits : ∀ x ∈ xs, Within b m x.targets
+
+variable {xs ys : List (Holder Ty)} {ls : List (Loc Ty)} {a : AState Ty}
+
+theorem Within.mono (h : Within b m ls) (le : m ≤ n) : Within b n ls :=
+  fun l hl => ⟨(h l hl).1, Nat.le_trans (h l hl).2 le⟩
+
+theorem Fits.mono (h : Fits b m xs) (le : m ≤ n) : Fits b n xs :=
+  ⟨h.distinct, h.names, fun x hx => (h.limits x hx).mono le⟩
+
+theorem Fits.nil : Fits b m [] := ⟨by simp, by simp, by simp⟩
+
+theorem Fits.filter (h : Fits b m xs) (p : Holder Ty → Bool) : Fits b m (xs.filter p) :=
+  ⟨h.distinct.sublist (List.filter_sublist.map _), fun x hx => h.names x (List.mem_filter.mp hx).1,
+    fun x hx => h.limits x (List.mem_filter.mp hx).1⟩
+
+theorem Fits.map (h : Fits b m xs) (f : Holder Ty → Holder Ty)
+    (name : ∀ x ∈ xs, (f x).name = x.name)
+    (limits : ∀ x ∈ xs, Within b m (f x).targets) : Fits b m (xs.map f) := by
+  refine ⟨?_, ?_, ?_⟩
+  · rw [List.map_map, List.map_congr_left (g := Holder.name) name]
+    exact h.distinct
+  · intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    rw [name y hy]
+    exact h.names y hy
+  · intro x hx
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
+    exact limits y hy
+
+theorem Fits.append (hx : Fits b m xs) (hy : Fits b m ys)
+    (sep : ∀ x ∈ xs, ∀ y ∈ ys, x.name ≠ y.name) : Fits b m (xs ++ ys) := by
+  refine ⟨?_, fun x h => (List.mem_append.mp h).elim (hx.names x) (hy.names x),
+    fun x h => (List.mem_append.mp h).elim (hx.limits x) (hy.limits x)⟩
+  rw [List.map_append]
+  apply List.nodup_append.mpr
+  refine ⟨hx.distinct, hy.distinct, ?_⟩
+  intro i hi hj
+  obtain ⟨x, h, rfl⟩ := List.mem_map.mp hi
+  obtain ⟨y, k, e⟩ := List.mem_map.mp hj
+  exact sep x h y k e.symm
+
+theorem Fits.bindRef (h : Fits b m a.holders) {r : String} (hr : r ∈ vars b)
+    (hl : Within b m ls) (subj : List (Loc Ty × RPlace Ty) := []) :
+    Fits b m (a.bindRef r ls subj).holders := by
+  apply (h.filter (·.name != r)).append (ys := [{name := r, targets := ls}])
+  · exact ⟨by simp, by simpa using hr, by simpa using hl⟩
+  · intro x hx y hy
+    rw [List.mem_singleton.mp hy]
+    simpa using (List.mem_filter.mp hx).2
+
+theorem extend_bound {l : Loc Ty} (h : Bounded b m l) (ss : List (StepR Ty)) :
+    Bounded b (m + ss.length) (l.extend ss) := by
+  obtain ⟨hr, hl⟩ := h
+  cases l <;> refine ⟨hr, ?_⟩ <;>
+    simp only [Loc.extend, Loc.known, RPlace.extend, List.length_append] at * <;> omega
+
+theorem Fits.resolve (h : Fits b m a.holders) (p : RPlace Ty) (hr : p.root ∈ roots b) :
+    Within b (m + p.steps.length) (Kernel.resolve a p) := by
+  intro l hl
+  unfold Kernel.resolve at hl
+  split at hl
+  · rename_i r rest _ hs
+    split at hl
+    · rename_i g hg
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hl
+      have hz' := extend_bound (h.limits g (List.mem_of_find?_eq_some hg) z hz) rest
+      exact ⟨hz'.1, Nat.le_trans hz'.2 (by rw [hs, List.length_cons]; omega)⟩
+    · rw [List.mem_singleton.mp hl]
+      exact ⟨hr, Nat.le_add_left _ _⟩
+  · rw [List.mem_singleton.mp hl]
+    exact ⟨hr, Nat.le_add_left _ _⟩
+
+variable [DecidableEq Ty]
+
+theorem Fits.join (hx : Fits b m xs) (hy : Fits b m ys) : Fits b m (joinHolders xs ys) := by
+  unfold joinHolders
+  apply Fits.append
+  · apply hx.map
+    · intro x _; split <;> rfl
+    · intro x h
+      split
+      · rename_i y he
+        intro l hl
+        exact (List.mem_append.mp (List.mem_eraseDups.mp hl)).elim (hx.limits x h l)
+          (hy.limits y (List.mem_of_find?_eq_some he) l)
+      · exact hx.limits x h
+  · have hf := hy.filter fun y => !xs.any (·.name == y.name)
+    exact hf.map _ (fun _ _ => rfl) hf.limits
+  · intro x h y k
+    obtain ⟨u, hu, rfl⟩ := List.mem_map.mp h
+    obtain ⟨v, hv, rfl⟩ := List.mem_map.mp k
+    have he : u.name ≠ v.name := by
+      intro eq
+      have yes : xs.any (·.name == v.name) = true := List.any_eq_true.mpr ⟨u, hu, by simp [eq]⟩
+      have no := (List.mem_filter.mp hv).2
+      simp [yes] at no
+    split <;> exact he
+
+theorem Fits.header (hx : Fits b m xs) (j : Nat) (rb : List String) :
+    Fits b m (xs.map (Holder.atHeader j rb)) := by
+  apply hx.map _ (fun x _ => Holder.atHeader_name j rb x)
+  intro x h
+  unfold Holder.atHeader
+  split
+  · intro l hl
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hl)
+    have hb := hx.limits x h z hz
+    cases z <;> simpa only [Bounded, Loc.atHeader, Loc.root, Loc.known, RPlace.atHeader,
+      Joins.headerSteps_length] using hb
+  · exact hx.limits x h
+
+/-- Even when the entering alternatives have several paths of the same
+root, a contribution uses at most the incoming location's known steps. -/
+theorem Within.contribute (h : Within b m ls) (t : Nat × String) {l : Loc Ty} (hl : Bounded b m l) :
+    Within b m (Kernel.contribute t ls l) := by
+  unfold Kernel.contribute
+  split
+  · exact h
+  split
+  · intro z hz
+    rcases List.mem_append.mp hz with hz | hz
+    · exact h z hz
+    rw [List.mem_singleton.mp hz]
+    cases l <;> exact hl
+  split
+  · exact h
+  intro z hz
+  rcases List.mem_append.mp hz with hz | hz
+  · exact h z (List.mem_filter.mp hz).1
+  rw [List.mem_singleton.mp hz]
+  exact ⟨hl.1, Nat.le_trans (Joins.anchor_pre (ls.filter (·.root == l.root))
+    l.known.steps).1.length_le hl.2⟩
+
+theorem Fits.enter (hx : Fits b m xs) (hy : Fits b m ys) (j : Nat) (live : List String) :
+    Fits b m (enterHolders j live xs ys) := by
+  unfold enterHolders
+  apply hx.map
+  · intro x _; split <;> rfl
+  intro x h
+  split
+  · rename_i y he
+    apply Joins.fold_inv (Within b m) (hx.limits _ h)
+    exact fun _ ha _ hl => ha.contribute _ (hy.limits y (List.mem_of_find?_eq_some he) _ hl)
+  · exact hx.limits x h
+
+theorem entry (b : Body Ty) (m : Nat) : Fits b m (entryState b).holders := by
+  unfold entryState
+  apply Joins.fold_inv (fun s : AState Ty => Fits b m s.holders) Fits.nil
+  rintro s hs ⟨x, t, mode⟩ h
+  cases mode with
+  | own => exact hs
+  | ref =>
+    have hm : (x, t, BindMode.ref) ∈ b.params.filter (·.2.2 == .ref) :=
+      List.mem_filter.mpr ⟨h, by simp⟩
+    apply hs.bindRef
+    · exact List.mem_append_left _ (List.mem_map.mpr ⟨_, hm, rfl⟩)
+    intro l hl
+    rw [List.mem_singleton.mp hl]
+    exact ⟨List.mem_append_left _ (List.mem_map.mpr ⟨_, hm, rfl⟩), Nat.zero_le _⟩
+
+theorem input (c : Ctx Ty) {ps : List (AState Ty)}
+    (hp : ∀ s ∈ ps, Fits c.body m s.holders) (hs : Fits c.body m xs) :
+    Fits c.body m (passInput c ps xs).1.holders := by
+  have hj : Fits c.body m (joinEdges (ps.map (·.holders))) := by
+    cases ps with
+    | nil => exact Fits.nil
+    | cons s ss =>
+      simp only [List.map_cons, joinEdges]
+      apply Joins.fold_inv (Fits c.body m) (hp s List.mem_cons_self)
+      intro acc ha ls hl
+      obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
+      exact ha.join (hp u (List.mem_cons_of_mem _ hu))
+  unfold passInput
+  split
+  · exact ((entry _ _).header _ _).enter hs _ _
+  split
+  · exact (hj.header _ _).enter hs _ _
+  · exact hj
+
+/-! ### Growth within a node -/
+
+def Holds (b : Body Ty) (m : Nat) (s : AState Ty) := Fits b m s.holders
+
+omit [DecidableEq Ty] in
+theorem Holds.mono (ha : Holds b m a) (le : m ≤ n) : Holds b n a := Fits.mono ha le
+
+omit [DecidableEq Ty] in
+theorem Holds.bind (ha : Holds b m a) (x : String) : Holds b m (a.bind x) := ha
+
+theorem Holds.invalidate (ha : Holds b m a) (c : Ctx Ty) (e : InvEv (Loc Ty) String) (w : String) :
+    Holds b m (a.invalidate c e w) := by
+  apply Fits.map ha
+  · intro x _; split <;> rfl
+  · intro x hx; split <;> exact Fits.limits ha _ hx
+
+theorem Holds.write (ha : Holds b m a) (c : Ctx Ty) (p : RPlace Ty) :
+    Holds b m (writeEffect c a p) := by
+  unfold writeEffect
+  split
+  · exact ha
+  · exact Joins.fold_inv (Holds b m) ha (fun _ h _ _ => h.invalidate _ _ _)
+
+theorem Holds.leaf (ha : Holds b m a) (c : Ctx Ty) (l : Leaf Ty) :
+    Holds b m (useLeaf c a l).1 := by
+  cases l with
+  | lit => exact ha
+  | use p sp =>
+    cases sp <;> simp only [useLeaf] <;> split <;> try exact ha
+    split <;> try exact ha
+    unfold consumeEffect
+    split
+    · exact (ha.invalidate _ _ _)
+    · exact Joins.fold_inv (Holds b m) ha (fun _ h _ _ => h.invalidate _ _ _)
+
+theorem Holds.leaves (ha : Holds b m a) (c : Ctx Ty) (ls : List (Leaf Ty)) :
+    Holds b m (useLeaves c a ls).1 := by
+  unfold useLeaves
+  apply Joins.fold_inv (fun z : Acc Ty => Holds b m z.1) ha
+  rintro ⟨s, rs⟩ hs l _
+  exact hs.leaf c l
+
+theorem Holds.window (ha : Holds b m a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty)
+    (f : Loc Ty → Loc Ty → Bool) : Holds b m (endWindowRefs c a p w f) :=
+  Joins.fold_inv (Holds b m) ha (fun _ h _ _ => h.invalidate _ _ _)
+
+theorem Holds.call (ha : Holds b m a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
+    (d : Option String) : Holds b m (callStep c a args ws d).1 := by
+  have h : Holds b m (args.foldl (argStep c) (a, [])).1 := by
+    apply Joins.fold_inv (fun z : Acc Ty => Holds b m z.1) ha
+    intro z hz arg _
+    cases arg with
+    | own l => exact hz.leaf c l
+    | ref => exact hz
+  have hw : Holds b m (ws.foldl (writeEffect c) (args.foldl (argStep c) (a, [])).1) :=
+    Joins.fold_inv (Holds b m) h (fun _ hs _ _ => hs.write _ _)
+  unfold callStep
+  cases d <;> simp only
+  · exact Joins.fold_inv (Holds b m) hw (fun _ hs _ _ => hs.window _ _ _ _)
+  · apply Holds.bind
+    apply Holds.write
+    exact Joins.fold_inv (Holds b m) hw (fun _ hs _ _ => hs.window _ _ _ _)
+
+theorem Holds.form (ha : Holds b m a) (c : Ctx Ty) (x : String) (p : RPlace Ty)
+    (hx : x ∈ vars b) (hp : p.root ∈ roots b) : Holds b (m + p.steps.length) (formRef c a x p).1 := by
+  unfold formRef
+  split
+  · exact ha.mono (Nat.le_add_right _ _)
+  · exact Fits.bindRef (ha.mono (Nat.le_add_right _ _)) hx (Fits.resolve ha p hp) (lengthSubjects a p)
+
+omit [DecidableEq Ty] in
+theorem Holds.select (ha : Holds b m a) (p : RPlace Ty) (v : Nat) (bs : List (String × Nat))
+    (hn : ∀ x ∈ bs, x.1 ∈ vars b) (hp : p.root ∈ roots b) :
+    Holds b (m + bs.length * (p.steps.length + 1)) (selectRef a p v bs) := by
+  unfold selectRef
+  apply Joins.fold_inv (Holds b _) (ha.mono (Nat.le_add_right _ _))
+  rintro s hs ⟨x, i⟩ hx
+  apply Fits.bindRef hs (hn _ hx)
+  intro l hl
+  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hl
+  have h := extend_bound (Fits.resolve ha p hp u hu) [.payload v i]
+  have he : 1 ≤ bs.length := List.length_pos_of_mem hx
+  have hg := Nat.mul_le_mul_right (p.steps.length + 1) he
+  exact ⟨h.1, Nat.le_trans h.2 (by simp only [List.length_singleton, Nat.one_mul] at *; omega)⟩
+
+theorem Holds.event (ha : Holds b m a) (c : Ctx Ty) (e : Ev Ty)
+    (he : e ∈ b.nodes.flatMap (·.evs)) : Holds b (m + e.refBounds.2.2) (evStep c a e).1 := by
+  have vn : e.refBounds.1 ⊆ vars b :=
+    fun _ h => List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, he, h⟩)
+  have vr : e.refBounds.2.1 ⊆ roots b :=
+    fun _ h => List.mem_append_right _ (List.mem_flatMap.mpr ⟨_, he, h⟩)
+  cases e with
+  | init | share => exact ((ha.leaves _ _).write _ _).bind _
+  | joinOne | handle => exact (ha.write _ _).bind _
+  | atomicBegin x _ _ =>
+    apply Fits.bindRef ha (vn List.mem_cons_self)
+    intro l hl
+    rw [List.mem_singleton.mp hl]
+    exact ⟨vr List.mem_cons_self, Nat.zero_le _⟩
+  | atomicEnd => exact ha.invalidate _ _ _
+  | assign p s =>
+    have h := ha.leaves c s.leaves
+    simp only [evStep]
+    split <;> try exact h
+    split <;> first | exact h | exact h.write _ _ | exact (h.bind _).write _ _
+  | update p f args ws =>
+    have h := ha.call c args ws none
+    simp only [evStep]
+    split
+    · exact ha
+    · split <;> first | exact h | exact h.write _ _
+  | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
+  | read | test | storeRef | branch | transfer | join => exact ha
+  | start _ args _ => exact ha.leaves c args
+  | formRef x p => exact ha.form c x p (vn List.mem_cons_self) (vr List.mem_cons_self)
+  | formRange x p lo hi =>
+    simp only [evStep, formRange, Ev.refBounds]
+    split
+    · exact ha.mono (Nat.le_add_right _ _)
+    · rename_i t _
+      simpa only [RPlace.extend, List.length_append, List.length_singleton] using
+        ha.form c x (p.extend [.range t lo hi]) (vn List.mem_cons_self) (vr List.mem_cons_self)
+  | selectRef p v bs =>
+    simp only [evStep, Ev.refBounds]
+    split
+    · exact ha.mono (Nat.le_add_right _ _)
+    · exact ha.select p v bs (fun x hx => vn (List.mem_map_of_mem hx)) (vr List.mem_cons_self)
+  | select l _ bs _ | destructure l bs _ =>
+    simp only [evStep, Ev.refBounds, Nat.add_zero]
+    exact Joins.fold_inv (Holds b m) (ha.leaf c l) (fun _ h _ _ => (h.write _ _).bind _)
+  | call => exact ha.call _ _ _ _
+  | ret s r =>
+    cases r <;> exact ha.leaves c ((s.map Src.leaves).getD [])
+  | pop =>
+    simp only [evStep, popStep]
+    split
+    · exact ha
+    split
+    · exact ((ha.window _ _ _ _).write _ _).bind _
+    · exact ((ha.invalidate _ _ _).write _ _).bind _
+  | scopeExit => exact Fits.filter (ha.invalidate _ _ _) _
+
+omit [DecidableEq Ty] in
+/-- The same bound accumulates through a node's events and through the
+indices of the pass. Each step spends only its own contribution. -/
+theorem fold_growth {α β : Type} (I : Nat → β → Prop) (cost : α → Nat) {f : β → α → β}
+    {xs : List α} {z : β} (init : I m z)
+    (step : ∀ k y, m ≤ k → I k y → ∀ x ∈ xs, I (k + cost x) (f y x)) :
+    I (m + (xs.map cost).sum) (xs.foldl f z) := by
+  induction xs generalizing m z with
+  | nil => exact init
+  | cons x xs ih =>
+    rw [List.map_cons, List.sum_cons, ← Nat.add_assoc, List.foldl_cons]
+    exact ih (step _ _ (Nat.le_refl _) init _ List.mem_cons_self)
+      (fun k y le => fun h a ha => step k y (Nat.le_trans (Nat.le_add_right _ _) le)
+        h a (List.mem_cons_of_mem _ ha))
+
+theorem events (ha : Holds b m a) (c : Ctx Ty) (es : List (Ev Ty))
+    (he : es ⊆ b.nodes.flatMap (·.evs)) : Holds b (m + growth es) (passEvents c a es).1 := by
+  unfold passEvents growth
+  apply fold_growth (fun k (z : Acc Ty) => Holds b k z.1) _ ha
+  intro k z _ hz e h
+  exact hz.event c e (he h)
+
+abbrev Table (Ty : Type) := List (Option (AState Ty))
+
+def TableFits (b : Body Ty) (m : Nat) (xs : Table Ty) :=
+  ∀ s, some s ∈ xs → Holds b m s
+
+structure PassFits (b : Body Ty) (m : Nat) (p : PassOut Ty) : Prop where
+  ins : TableFits b m p.ins
+  outs : TableFits b m p.outs
+
+omit [DecidableEq Ty] in
+theorem TableFits.read {xs : Table Ty} (h : TableFits b m xs) {i : Nat}
+    (he : (xs[i]?).bind id = some a) : Holds b m a := by
+  cases hi : xs[i]? with
+  | none => simp [hi] at he
+  | some s =>
+    have hs : s = some a := by simpa [hi] using he
+    exact h a (hs ▸ List.mem_of_getElem? hi)
+
+omit [DecidableEq Ty] in
+theorem TableFits.set {xs : Table Ty} (h : TableFits b m xs) (le : m ≤ n)
+    (ha : Holds b n a) (j : Nat) : TableFits b n (xs.set j (some a)) := by
+  induction xs generalizing j with
+  | nil => simp [TableFits]
+  | cons y ys ih =>
+    have tail : TableFits b m ys := fun s hs => h s (List.mem_cons_of_mem _ hs)
+    intro s hs
+    cases j with
+    | zero =>
+      rcases List.mem_cons.mp hs with eq | hm
+      · cases eq; exact ha
+      · exact (tail s hm).mono le
+    | succ j =>
+      rcases List.mem_cons.mp hs with eq | hm
+      · exact (h s (List.mem_cons.mpr (.inl eq))).mono le
+      · exact ih tail j s hm
+
+def costAt (b : Body Ty) (i : Nat) := growth ((b.nodes[i]?).getD {}).evs
+
+omit [DecidableEq Ty] in
+theorem cost_sum (b : Body Ty) :
+    ((List.range b.nodes.length).map (costAt b)).sum = growth (b.nodes.flatMap (·.evs)) := by
+  suffices ∀ ns : List (Node Ty),
+      ((List.range ns.length).map fun i => growth ((ns[i]?).getD {}).evs).sum =
+        growth (ns.flatMap (·.evs)) from this b.nodes
+  intro ns
+  induction ns with
+  | nil => rfl
+  | cons nd ns ih =>
+    simp only [List.length_cons, List.range_succ_eq_map, List.map_cons, List.sum_cons,
+      List.getElem?_cons_zero, Option.getD_some, List.map_map, Function.comp_def,
+      List.getElem?_cons_succ, List.flatMap_cons]
+    rw [ih]
+    simp [growth, List.sum_append]
+
+theorem pass (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty) (ex : Joins.Summaries Ty)
+    (hx : ∀ j, Fits b m (summaryAt ex j)) :
+    PassFits b (m + growth (b.nodes.flatMap (·.evs))) (runPass tc pr b ex) := by
+  rw [← cost_sum]
+  unfold runPass
+  apply fold_growth (PassFits b) (costAt b)
+  · constructor <;> simp [TableFits]
+  intro k po le hp j hj
+  let c := ctxAt tc pr b j
+  have hi : Holds b k (passInput c ((preds b j).filterMap fun i => (po.outs[i]?).bind id)
+      (summaryAt ex j)).1 := by
+    refine input c ?_ ((hx j).mono le)
+    intro s hs
+    obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hs
+    exact hp.outs.read hi
+  have he : ((b.nodes[j]?).getD {}).evs ⊆ b.nodes.flatMap (·.evs) := by
+    intro e hm
+    rw [List.getElem?_eq_getElem (List.mem_range.mp hj), Option.getD_some] at hm
+    exact List.mem_flatMap.mpr ⟨_, List.getElem_mem (List.mem_range.mp hj), hm⟩
+  exact ⟨hp.ins.set (Nat.le_add_right _ _) (hi.mono (Nat.le_add_right _ _)) j,
+    hp.outs.set (Nat.le_add_right _ _) (events hi c _ he) j⟩
+
+end Kernel.Static
