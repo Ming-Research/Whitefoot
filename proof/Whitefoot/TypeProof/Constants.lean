@@ -71,12 +71,13 @@ private theorem literal {s : String} {f : FloatFmt} {neg : Bool} {whole frac : L
     cases same
     cases ok
     simp only [floatDenotes, fmt] at denoted
-    split at denoted <;> try contradiction
+    split at denoted
+    · cases denoted
     obtain ⟨b, rounded, eq⟩ := Option.map_eq_some_iff.mp denoted
     cases eq
     apply Values.hasType_float inv
     apply Values.finBits_lt
-    apply Values.roundBinary_m_lt _ rounded
+    refine Values.roundBinary_m_lt ?_ rounded
     unfold Ratio.ofDecimal
     split
     · exact Nat.zero_lt_one
@@ -298,19 +299,20 @@ private theorem eval (decls : Declarations inv) (seed : Typed inv env) (c : CVal
     simp only [evalCV] at ok
     split at ok <;> try contradiction
     split at ok <;> try contradiction
-    · rename_i decl id ts cs row found
+    · rename_i decl id ts cs row found shape
+      cases shape
       split at ok <;> try contradiction
       obtain ⟨vs, done, rfl⟩ := mapped ok
       apply HasType.struct_ _ _ _ decl _ found row
       exact fields ih (fieldTypes decls app found (fun _ h => List.mem_append_left _ h)) done
-    · rename_i decl id ts cs name row found
+    · rename_i decl id ts cs name row found shape
+      cases shape
       split at ok <;> try contradiction
       rename_i tag a idx get
       split at ok <;> try contradiction
       obtain ⟨vs, done, rfl⟩ := mapped ok
       apply HasType.enum_ _ _ _ decl _ a _ found row (tagAt idx get)
-      apply fields ih _ done
-      apply fieldTypes decls app found
+      refine fields ih (fieldTypes decls app found ?_) done
       intro f hf
       exact List.mem_append_right _ (List.mem_flatMap.mpr
         ⟨a, List.mem_of_find?_eq_some get, hf⟩)
@@ -374,7 +376,7 @@ private theorem selected (hm : m ∈ p.unitModules) (mem : (f, d) ∈ Modules.in
     obtain ⟨g, hg, hmap⟩ := List.mem_flatMap.mp (List.mem_filter.mp mem).1
     obtain ⟨a, ha, eq⟩ := List.mem_map.mp hmap
     cases eq
-    have source : Selection.InUnit u (NameScope.of pr l3 p m g a) := ⟨hu, hm, hg, ha⟩
+    have source : Selection.InUnit u (NameScope.of pr l3 p m f d) := ⟨hu, hm, hg, ha⟩
     exact source.look (.inl rfl) get
 
 private theorem program (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
@@ -395,9 +397,9 @@ private theorem program (ea : ExpandedArguments) (unique : LookupUnique) (lr : L
     split at value <;> try contradiction
     rename_i n k target cls get
     split at value <;> try contradiction
-    obtain ⟨⟨_, t, v⟩, found, rfl⟩ := Option.map_eq_some_iff.mp value
+    obtain ⟨⟨key, t, v⟩, found, rfl⟩ := Option.map_eq_some_iff.mp value
     have home := selected hm (sub _ (List.mem_filter.mp listed).1) get
-    exact typed n home _ (List.mem_of_find?_eq_some found)
+    exact typed n home (key, t, v) (List.mem_of_find?_eq_some found)
   · intro c mem
     obtain ⟨item, generated, rfl⟩ := List.mem_map.mp mem
     obtain ⟨⟨file, decl⟩, listed, value⟩ := List.mem_filterMap.mp generated
