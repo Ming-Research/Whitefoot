@@ -134,7 +134,8 @@ theorem fieldSteps_fst (inv : Inventory) (t : Ty) :
   have fallback :
       ((layoutStepTys inv t).map fun x => (x, (none : Option String))).map Prod.fst =
         layoutStepTys inv t := by
-    simp [List.map_map]
+    rw [List.map_map]
+    exact List.map_id _
   unfold layoutFieldSteps
   cases e : (rowOf inv t).layout
   case fieldsInSequence =>
@@ -362,7 +363,7 @@ theorem cycles_found {start : Ty} (zs : List Ty) :
         apply nd.1
         rw [h']
         exact hx
-    have below := ih rest last (fun h => fresh (List.mem_cons_of_mem _ h)) nd.2 clear'
+    have below := @ih _ _ _ m rest last (fun h => fresh (List.mem_cons_of_mem _ h)) nd.2 clear'
       (by simp only [List.length_cons] at size; omega)
     cases hl : layoutCycles inv start m (path ++ [(u', fld)]) u' with
     | nil => exact absurd hl below
@@ -470,9 +471,7 @@ theorem descends_lift (decls : Declarations inv) {x : Ty} {σ : List Ty} {ρ : L
 
 /-! ## From a concrete root to an open instance -/
 
-open Modules (Params Program ModId)
-
-variable {pr : Params} {l3 : L3Params} {p : Program}
+variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
 
 theorem formal_root {id : DeclId} {d : Decl} {ts : List Ty} {cs : List CArg}
     (found : inv.find? id = some d) (ht : ts.length = d.tparams.length) (hc : cs.length = d.cparams) :
@@ -498,7 +497,7 @@ theorem formal_root {id : DeclId} {d : Decl} {ts : List Ty} {cs : List CArg}
 
 /-- A program declaration of the inventory is one of the program's
 nominals. -/
-theorem nominal_of_find {m : ModId} {name : String} {d : Decl}
+theorem nominal_of_find {m : Modules.ModId} {name : String} {d : Decl}
     (found : (Inventory.ofProgram pr l3 p).find? (.program m name) = some d) :
     ∃ file dv, (m, file, dv) ∈ p.nominals ∧ dv.name = name := by
   have mem := find_mem found
@@ -525,7 +524,7 @@ theorem nominal_of_find {m : ModId} {name : String} {d : Decl}
 its actual arguments or repeats a type below its open instance. -/
 theorem program_case (decls : Declarations (Inventory.ofProgram pr l3 p))
     (finite : ∀ t, Applied (Inventory.ofProgram pr l3 p) t → Cover (OwnedPart (Inventory.ofProgram pr l3 p) t))
-    {m : ModId} {name : String} {ts : List Ty} {cs : List CArg}
+    {m : Modules.ModId} {name : String} {ts : List Ty} {cs : List CArg}
     (arity : Arity (Inventory.ofProgram pr l3 p) (.program m name) ts cs)
     (below : ∀ x ∈ ts, Recurs (Inventory.ofProgram pr l3 p) x → OpenLayoutCycle pr l3 p)
     (cyc : Recurs (Inventory.ofProgram pr l3 p) (.named (.program m name) ts cs)) :
@@ -594,11 +593,11 @@ theorem open_of_recurs (decls : Declarations (Inventory.ofProgram pr l3 p))
     intro _ cyc
     obtain ⟨t1, h1, -⟩ := cyc.first
     have h := layout_owned h1
-    cases h
+    simp [ownedStepTys] at h
 
 /-- The checks of TYPE-2's walk report each cycle as a semantic rejection
 of the module. -/
-theorem cycle_staged {m : ModId} {r : Modules.Rejection}
+theorem cycle_staged {m : Modules.ModId} {r : Modules.Rejection}
     (h : r ∈ layoutCycleFaults (Inventory.ofProgram pr l3 p) m ((moduleDecls p m).map Prod.snd)) :
     (Modules.Stage.semantic, r) ∈ moduleStaged pr l3 p m := by
   unfold moduleStaged
