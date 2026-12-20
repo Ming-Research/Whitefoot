@@ -7,9 +7,9 @@ the model of `spec/next/`, `Whitefoot/theorems.txt`, against the declarations
 under `Whitefoot`. Each line is `STATEMENT PART proved THEOREM` or
 `STATEMENT PART open`. The check fails when a line has another form or a part
 outside L1 to L14; when a listed statement is not a definition of namespace
-`Kernel` whose type is `Prop`; when a closed `Prop` definition of the library
-is not listed; when a `proved` line's theorem is missing or its type is not
-exactly its statement; and when a statement is listed twice.
+`Kernel` whose type is `Prop`; when a closed `Prop` definition of the draft
+model is not listed; when a `proved` line's theorem is missing or its type is
+not exactly its statement; and when a statement is listed twice.
 
 It also checks the model's data against the draft's text: each row of TYPE-1's table
 of primitive types against `Kernel.primitiveTable`, cell by cell; each row of the type property
