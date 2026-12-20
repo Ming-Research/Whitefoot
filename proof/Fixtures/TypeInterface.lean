@@ -1410,7 +1410,7 @@ private theorem noMemberPath {o : ArgumentPosition} {q : Path} {out : ArgumentPo
     rename_i p inner
     cases (pick.unique p).2.1
   | child =>
-    rename_i items role splitItems p inner
+    rename_i items splitItems role p inner
     have eq := (pick.unique p).2.1
     cases eq
     cases items with
