@@ -122,6 +122,13 @@ example : ConstEvalTyped := Kernel.constEvalTyped
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → ModuleVerdictSources →
     InterfaceConstantsTyped := Kernel.interfaceConstantsTyped_of
 
+example : SummaryFixedPoint → CopyDecides := Kernel.copyDecides_of
+example : SummaryFixedPoint → DropDecides := Kernel.dropDecides_of
+example : SummaryFixedPoint → EqTypeDecides := Kernel.eqTypeDecides_of
+example : SummaryFixedPoint → ConstAdmittedDecides := Kernel.constAdmittedDecides_of
+example : SummaryFixedPoint → BoundGrantsCapability := Kernel.boundGrantsCapability_of
+example : InstantiationPreservesWellFormed := Kernel.instantiationPreservesWellFormed
+
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
     ModuleVerdictSources → RawExchangeSources → ScopeTypeSources := scopeTypeSources_of
