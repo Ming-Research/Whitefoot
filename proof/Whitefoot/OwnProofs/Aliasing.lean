@@ -57,6 +57,7 @@ private theorem Within.entry (h : Within chosen b act s) (tc : TypeCells Ty) (v 
 
 /-! ## Preparing a self-tail argument -/
 
+omit [DecidableEq Ty] in
 /-- Resolution replaces only an initial dereference. Appending the row
 steps therefore extends the resolved path or the suffix of its cover. -/
 private theorem resolve_subst {a : AState Ty} {p : RPlace Ty} {l : Loc Ty}
@@ -309,6 +310,7 @@ private theorem Within.row (old : Within chosen b act m.store) (hb : R.prog[fn]?
     rw [single] at ent copy empty
     exact transfer (R := R) old hb reach.1.2.1 rfl ent copy empty e he hw x slot h hr q hq
 
+omit [DecidableEq Ty] in
 private theorem Within.plain (old : Within chosen b act s) (steps : StackOrder.Plain s t) :
     Within chosen b act t := by
   induction steps with
@@ -329,6 +331,7 @@ private theorem Within.plain (old : Within chosen b act s) (steps : StackOrder.P
     · rw [FrameStep.root?_drop_other _ _ (fun _ he => eq (Root.binding.inj he).1)] at hr
       exact ih e he hw x slot h hr
 
+omit [DecidableEq Ty] in
 private theorem Within.bind (old : Within chosen b act s) {a : ActId} (ne : act ≠ a)
     (args : List (String × Held)) : Within chosen b act (bindArgs s a args) := by
   intro e he hw x slot h hr
@@ -367,7 +370,8 @@ private theorem Located.top (loc : Located w nodes xs) (hs : strandAt xs sid = s
     (fr : st.frames = f :: fs) (eq : f.act = w.act) : ∃ j, nodes f.point = some (w.fn, j) := by
   obtain ⟨mem, id⟩ := strandAt_some hs
   have same : sid = w.strand := by
-    by_contra ne
+    apply Classical.byContradiction
+    intro ne
     exact loc.2 st mem (by rwa [id]) f (by rw [fr]; exact List.mem_cons_self) eq
   obtain ⟨x, hx, above, g, below, shape, _, away, _, point⟩ := loc.1
   rw [same, hx] at hs
@@ -390,13 +394,13 @@ private theorem Located.counted (loc : Located w R.nodeOf m.strands) (reach : R.
 activation. The depth bound below will rule out popping the marked frame. -/
 private inductive Move (w : Call) (nodes : P → Option (Nat × Nat)) :
     List (Frame P) → List (Frame P) → Prop where
-  | same {fs} : Move w nodes fs fs
-  | top {f g : Frame P} {rest} (act : g.act = f.act)
+  | same {fs : List (Frame P)} : Move w nodes fs fs
+  | top {f g : Frame P} {rest : List (Frame P)} (act : g.act = f.act)
       (point : ∀ n j, nodes f.point = some (n, j) → ∃ k, nodes g.point = some (n, k)) :
       Move w nodes (f :: rest) (g :: rest)
-  | push {fs gs} {g : Frame P} (prev : Move w nodes fs gs) (size : gs.length = fs.length)
+  | push {fs gs : List (Frame P)} {g : Frame P} (prev : Move w nodes fs gs) (size : gs.length = fs.length)
       (fresh : g.act ≠ w.act) : Move w nodes fs (g :: gs)
-  | pop {f rest} : Move w nodes (f :: rest) rest
+  | pop {f : Frame P} {rest : List (Frame P)} : Move w nodes (f :: rest) rest
 
 private theorem Move.away (move : Move w nodes fs gs) (old : Away w fs) : Away w gs := by
   induction move with
@@ -438,7 +442,7 @@ private theorem Move.marked (move : Move w nodes fs gs) (old : Marked w nodes fs
       rw [size, shape, List.length_append, List.length_cons, len]
       omega
     obtain ⟨above, a, below, shape, len, away, eq, here⟩ := ih old lt
-    refine ⟨g :: above, a, below, by rw [shape]; rfl, len, ?_, eq, here⟩
+    refine ⟨g :: above, a, below, by simp [shape], len, ?_, eq, here⟩
     intro z hz
     rcases List.mem_cons.mp hz with rfl | hz
     · exact fresh
@@ -466,7 +470,6 @@ private theorem Located.set (loc : Located w nodes xs) (hs : strandAt xs sid = s
     · exact ⟨z, strandAt_setL_other hz same, mark⟩
   · intro u hu
     obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-    dsimp only
     split
     · intro ne
       exact move.away (other x (strandAt_some hs).1 (by rwa [← id]))
@@ -494,6 +497,7 @@ private theorem nextPoint {p q : P} {n j : Nat}
 
 variable {u : Machine P} {effects : List Effect}
 
+omit [DecidableEq Ty] in
 /-- Repointing includes a self transfer. A join and an atomic begin
 keep their point until the corresponding waiting step finishes. -/
 private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Access}
@@ -550,9 +554,9 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
     split at hc
     · rename_i mc he
       cases hc
-      apply old.plain
-      exact .put_plain (.put_plain .refl (Store.put_root _ _ _) (fun _ e => by cases e; rfl))
-        (create_ok_store he) (fun _ e => by cases e; rfl)
+      change Within chosen b w.act mc.store
+      refine old.plain (.put_plain ?_ (create_ok_store he) (fun _ e => by cases e; rfl))
+      exact .put_plain .refl (Store.put_root _ _ _) (fun _ e => by cases e; rfl)
     · cases hc
   case start entry args dest n walk =>
     obtain ⟨z, hz, _, start, _⟩ := start_strands hc
@@ -590,9 +594,9 @@ private theorem control {g j : Nat} {node : Node Ty} {env : Env} {accs : List Ac
     refine ⟨?_, replace _ (ctlShare_strands hc) id (.top rfl (nextPoint point stays))⟩
     simp only [applyControl] at hc
     split at hc
-    · rename_i _ he
+    · rename_i mc he
       cases hc
-      exact old.plain (StackOrder.Plain.share .refl he)
+      exact old.plain (StackOrder.Plain.share (u := mc) .refl he)
     · cases hc
   case atomicBegin o hd n =>
     refine ⟨?_, replace _ (ctlAtomicBegin_strands hc).2 id ?_⟩
@@ -648,7 +652,7 @@ private theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨old.plain (StackOrder.Plain.release .refl hr), ?_⟩
+        refine ⟨old.plain (StackOrder.Plain.release (u := m₃) .refl hr), ?_⟩
         rw [setStrand_strands, release_strands hr] at deep ⊢
         exact loc.set hs rfl .same deep
     | endOfLife o recv =>
@@ -658,7 +662,7 @@ private theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨old.plain (StackOrder.life_plain h hr), ?_⟩
+        refine ⟨old.plain (StackOrder.life_plain (u := m₃) h hr), ?_⟩
         rw [setStrand_strands, endOfLife_strands hr] at deep ⊢
         exact loc.set hs rfl .same deep
     | drop a =>
@@ -708,6 +712,7 @@ private theorem strandStep (h : R.Reached m) (live : Live w R chosen b m)
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hu⟩
           exact control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
+            (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
             (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact loc.counted h)
             (by rw [hMs]; exact hs) hfr rfl hfr.symm point stays applyCtl deep
     · obtain ⟨_, _, _, _, point, _, _, ⟨k, nextAt, _⟩, _⟩ := wait
@@ -739,7 +744,7 @@ private theorem duration (hb : R.prog[w.fn]? = some b) (h : R.Reached m)
       simp only [hu] at byStep
       split at byStep
       · cases byStep
-        exact strandStep h live hb hu deep
+        exact strandStep (u := u) h live hb hu deep
       · cases byStep
     | host s => exact (StrandsShape.no_production (reached_strands h.1 h.2.2.1) step).elim
     | terminate =>
@@ -790,16 +795,17 @@ private theorem initial {m₀ : Machine P} {st₀ : Strand P} {g₀ : Frame P}
         simp only [shape, List.head?_cons, Option.some.injEq] at hf
         subst a
         exact ⟨[], f, rest, rfl, by simpa [shape] using len, by simp [Away], act, 0, point⟩
-    · intro y hy ne
+    · intro y hy
       rw [stacks] at hy
       obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
-      split at ne
-      · exact (ne (strandAt_some hs).2).elim
-      · intro a ha eq
+      split
+      · exact fun ne => (ne (strandAt_some hs).2).elim
+      · intro _ a ha eq
         have lt := StackOrder.counted reach hz ha
         rw [eq, fresh] at lt
         exact Nat.lt_irrefl _ lt
 
+omit [DecidableEq Ty] in
 private theorem finish {j : Nat} (live : Live w R chosen b m)
     (run : RunningFrame R.code R.env m w.strand st f) (point : R.nodeOf f.point = some (fn, j))
     (len : st.frames.length = w.depth + 1) :
