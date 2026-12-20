@@ -126,8 +126,11 @@ private theorem Head.checked (o : Head sc pt s root pre q k rest) (h : Clean sc)
     | binding => simp only [g] at head; exact head
     | iface r d =>
       simp only [g] at head
+      dsimp only
       cases i : (takeItems (rest.length + 1) k rest).bind
-          (fun (items, _) => introductionOf sc r items) <;> rw [i] at head <;> exact head
+          (fun x => introductionOf sc r x.1) with
+      | none => rw [i] at head; cases head
+      | some => rfl
 
 theorem Head.binding (o : Head sc pt s root pre q k rest) (h : Clean sc) {r b}
     (group : groupTarget sc pt s q = some (.binding r b)) : k = 0 := by
@@ -275,7 +278,7 @@ theorem raw_selection (reports : ApplicationReports sc) (ok : argumentFaults sc 
     simp only [hit] at check
     split at check
     · obtain ⟨_, bad⟩ := check
-      contradiction
+      exact (List.not_mem_nil bad).elim
     · right
       apply failed (miss := miss) (qualifier := qualifier) (qs := qs)
         (names.2.2.1 _ _ _ _ _ _ (List.mem_of_getElem? token))
