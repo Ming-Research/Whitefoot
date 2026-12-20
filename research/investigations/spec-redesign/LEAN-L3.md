@@ -354,7 +354,7 @@ supply, so its row names piece 11 as a whole.
 | 15 #1063 | `Interfaces.lean` | `Chapter6ReadsOnlyInterfaces`, including `EntryJudgmentsIndependent` | 10, 12, and of 11 `TypedViewsEntryFree` (#1268) |
 | 16 #1064 | `Cycles.lean` | `LayoutCycleDecides` and `LayoutCyclesBelow` for TYPE-2 and its diagnostic | 4, 12, 13 |
 | 17 #1065 | `Layout.lean` | `LayoutDecides`, `LayoutAcyclicWellFormed`, `CeilingWellFormed`, `AllocSizeTotal` | 3, 4, 16 |
-| 18 #1066 | `Release.lean` | `ReleasePartsDecides` with substituted zero conditions | 3, 4, 9, 13 |
+| 18 #1066 | `Release.lean` | `releasePartsDecides_of` proves `ReleasePartsDecides` with substituted zero conditions | 13f (`PartTypesFinite`) |
 | 19 #1067 | `Subscripts.lean` | `SlotMapInjective`, `OffsetsContiguous`, `PageMapInjective`, `ExtentBounds` for the shared interval calculation | None |
 | 20 #1068 | `Segments.lean` | `SegmentReadback` for construction, measures, extents and the places selected | 19 |
 | 21 #1069 | `Cells.lean` | `RowCellsLawful` for the slot, range, page, segment, primitive and handle projections, any length reader and arbitrary unrelated cells | 19 |
@@ -689,6 +689,36 @@ comparison commits. The seven guards in the first run belong to #1050
 type), #1064 (both layout cycles) and #1066 (release). The three further
 guards belong to #1060 (plain and grouped) and #1062 (the entry). Each repair
 must exercise the same required answers before and after the change.
+
+### Release work after substitution (#1066)
+
+The [regression run](https://github.com/Ming-Research/Whitefoot/actions/runs/50572199682/job/156046491198)
+at `fea4e7a65` failed the two negative guards in `Fixtures/TypesTesting.lean`.
+`Buffer<1>` and `Cycle<1>` returning to itself both have an array field
+of capacity `1 - 1`. Neither can hold a box. At 2 the same field holds
+one. The cycle probes ask only the type property question, independently
+of layout. Returning from `Cycle<1>` to `Cycle<2>` checks that the search
+distinguishes arguments and reaches the field after a repeated type.
+
+`releaseSearch` follows `holdingStepTys` on the actual type, so the field's
+own substitution determines whether the element is reachable. The search
+checks each type's own action under the original bounds. It skips a visited
+prefix and adds the fresh head's children before the tail. This order
+decides existence only. STOR-3 still orders the machine's actions.
+
+`ReleaseParts.search` uses the finite list from the owned-part closure
+only in the proof. Each recursive call removes one fresh type from that
+cover. When no pending type remains, the visited types contain the root,
+are closed under holding steps and have no action. Drop still follows
+every owned element type, including at zero capacity.
+
+The interface requires finite owned parts. `PartTypesFinite` supplies this
+for an applied type in a regular inventory, including a symbolic one.
+The calls in `Fixtures/Types.lean` and `Fixtures/TypesTesting.lean` have
+finite closures directly. The only recursive release probe returns to
+the same closed argument after at most one change. Unchecked recursive
+growth can prevent termination. Finiteness alone gives no bound in the
+size of the source (see [Cost of visiting instances](#cost-of-visiting-instances)).
 
 ### Reports inside unused binding entries
 

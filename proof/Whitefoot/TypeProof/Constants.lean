@@ -20,31 +20,6 @@ variable {inv : Inventory} {env : ConstEnv} {t : Ty} {v : Owned}
 def Typed (inv : Inventory) (env : ConstEnv) : Prop :=
   ∀ x ∈ env, HasType inv x.2.1 x.2.2
 
-/-- An identifier returns the stored value unchanged. Its type comparison
-uses the recursive Boolean equality on the whole type. -/
-private theorem sameType (a b : Ty) : (a == b) = true → a = b := by
-  change a.beq b = true → _
-  induction a using tyInduction generalizing b with
-  | named id ts cs ih =>
-    cases b <;> simp only [Ty.beq, Bool.false_eq_true, false_implies]
-    rename_i id' us ds
-    simp only [Bool.and_eq_true, beq_iff_eq]
-    rintro ⟨⟨rfl, eq⟩, rfl⟩
-    suffices ts = us by rw [this]
-    induction ts generalizing us with
-    | nil => cases us <;> simp_all [Ty.beqList]
-    | cons x xs rest =>
-      cases us with
-      | nil => contradiction
-      | cons y ys =>
-        obtain ⟨first, tail⟩ := Bool.and_eq_true_iff.mp eq
-        rw [ih x List.mem_cons_self y first,
-          rest (fun z hz => ih z (List.mem_cons_of_mem _ hz)) ys tail]
-  | run p e ih =>
-    cases b <;> simp [Ty.beq]
-    exact fun hp h => ⟨hp, ih _ h⟩
-  | _ => cases b <;> simp [Ty.beq]
-
 /-! ## Floating-point literals -/
 
 private theorem format {bits : Nat} (ok : Applied inv (.float bits)) :
@@ -281,7 +256,7 @@ private theorem eval (decls : Declarations inv) (seed : Typed inv env) (c : CVal
     split at ok <;> try contradiction
     rename_i h
     cases ok
-    obtain rfl := sameType ty t (Bool.and_eq_true_iff.mp h).2
+    obtain rfl := (ty_beq_iff ty t).mp (Bool.and_eq_true_iff.mp h).2
     exact seed _ (List.mem_of_find?_eq_some get)
   · intro items ih t v app ok
     rw [evalCV] at ok
