@@ -608,3 +608,71 @@ to rebuild none, both to rebuild `Provisional` and the candidate to take
 at least 10% less build time. Apply the same six-stage, memory and
 inventory criteria, allowing one additional fixture. This isolates the
 edge without repeating the two whole edits or the wide parent rebuild.
+
+### Sharing the first execution
+
+[Run 50566242061](https://github.com/Ming-Research/Whitefoot/actions/runs/50566242061/job/156027704160)
+at `b51308359` ran the comparison above on one four-processor Xeon
+6975P-C with Lean 4.35.0. The job verified both source blobs and the
+digests of the layout patch and products. The cap was 14,316,793,856 B.
+
+| Input | Predicted / built | Fixtures | Walks | Build / budget (s) | Peak (B) | Spare (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Array row, original edge | 35 / 37 | 27 | 7 | 105.33 / 100 | 2,881,183,744 | 10,905.85 |
+| Extract the three definitions on the unedited seed | 18 / 22 | 17 | 7 | 94.75 / 100 | 2,932,760,576 | 10,856.66 |
+| Array row, shared execution | 23 / 25 | 15 | 0 | 32.33 / 100 | 1,317,662,720 | 12,396.94 |
+
+The two array edits built the same five draft modules and the same
+native targets by count (eight module libraries, two objects, two
+executables and one shared library). Both built `Provisional`. Removing
+the edge to the whole first-case fixture saved twelve fixture builds
+and 73.00 s (69.31%) on this input. The one-time extraction itself
+rebuilt the walks. Keep the shared execution.
+
+Every stage exited 0 in all three checks, with swap disabled, at least
+2,048 MiB spare and zero max, OOM and OOM-kill events. The two edits
+checked 7,316 active and 75,490 draft declarations. The unedited
+extraction checked 7,316 and 75,481. All three reported 34 active and
+159 draft blocks covered, 507 statements (254 proved), matching
+conformance, 47 expected exits, 44 accept cases without a stuck stop,
+31 chapter 12 and 27 L4 transcriptions in agreement, 10,000,493 arrivals
+with 9,999,992 repeats, and zero differences on 3,445 syntax cases.
+
+## Implications for implementation and #1432
+
+Use direct fixture imports and the combined precompiled library. Keep
+the model roots separate as the two inventories the axiom check reads.
+The [definition comparison](#compiled-edit-wide-edit-and-main-restore)
+shows what the library change buys beyond direct imports. Splitting
+by proof directory would misplace executable data and lemmas the
+fixtures import. A second inventory of native modules would have to
+follow those dependencies as they change. Even with direct imports,
+new uses need their defining modules. For example, relative to the
+tested parent, `1ae7267a7` adds six examples to `Fixtures/TypeInterface.lean`
+using theorems in `Whitefoot/TypeProof/Capabilities.lean` (lines 499–607).
+The trials above predate these examples.
+
+For fast builds, the [EPYC comparison](#wide-builds-on-epyc-7763)
+and the [work replay](#completed-steps-of-run-50559224534) support
+refreshing successful broad builds within a work. The replay saved
+241 module builds compared with the original restore. Main saved six.
+There is no evidence for always preferring main or for downloading two
+builds on each check. Keeping builds by Lean source permits an exact hit
+after returning to an older source. It also increases the number of
+eligible saves and can displace other builds. The replay measured a
+benefit for one work, not the net effect on all works sharing the cache.
+The choice of how many entries to allow remains separate from the layout.
+
+For limits, keep the [cold pairs](#matched-cold-builds-and-the-active-definition),
+the [View comparison](#compiled-edit-wide-edit-and-main-restore), the
+[two real edits](#two-second-case-edits-with-the-combined-library)
+and the isolated edit above distinct. The least spare memory of the
+combined cold and View checks was 3,446.08 MiB on View. These samples
+do not establish the peak on every processor or on later proof trees.
+The [historical runs](#existing-hosted-evidence-checked-on-2026-12-19)
+separate the two formal main restores from the fast EPYC population.
+Use completed command exits and processor-specific observations for
+budgets. The 1,225.946 s EPYC build is relevant to the 1,260 s deadline
+even though a different starting point helped the next check. A source
+prediction can still miss native dependencies. Record predicted and
+actual counts separately on the implementation revision.
