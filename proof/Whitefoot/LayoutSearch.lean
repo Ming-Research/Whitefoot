@@ -77,9 +77,10 @@ private theorem fewer {rs : Routes} {r : DeclId × List DeclId}
     (vertices inv).countP (fresh (r :: rs)) < (vertices inv).countP (fresh rs) := by
   obtain ⟨⟨v, prev⟩, _, hm⟩ := List.mem_flatMap.mp (List.mem_of_find?_eq_some get)
   obtain ⟨w, hw, e⟩ := List.mem_map.mp hm
-  have hit : fresh rs r.1 = true := List.find?_some get
+  have hit := List.find?_some get
+  change fresh rs r.1 = true at hit
   subst r
-  refine count_strict (x := w) ?_ (target_mem (x := v) hw) ?_ hit
+  refine count_strict (x := w) ?_ (target_mem (inv := inv) (x := v) hw) ?_ hit
   · intro z hz
     simp [fresh] at hz ⊢
     exact hz.2
@@ -274,8 +275,8 @@ theorem fits_mono (h : Fits (levelAt roots k) ts cs) (le : k ≤ j) :
 theorem vector_mem {v : Values} (shape : Shape roots id ts cs) (fits : Fits v ts cs) :
     Ty.named id ts cs ∈ vectors roots v := by
   obtain ⟨us, ds, hm, ht, hc⟩ := shape
-  exact List.mem_flatMap.mpr ⟨_, hm, List.mem_flatMap.mpr ⟨ts, mem_listsUpTo ht.le fits.1,
-    List.mem_map.mpr ⟨cs, mem_listsUpTo hc.le fits.2, rfl⟩⟩⟩
+  exact List.mem_flatMap.mpr ⟨_, hm, List.mem_flatMap.mpr ⟨ts, mem_listsUpTo (Nat.le_of_eq ht) fits.1,
+    List.mem_map.mpr ⟨cs, mem_listsUpTo (Nat.le_of_eq hc) fits.2, rfl⟩⟩⟩
 
 private theorem base_args (hm : Ty.named id ts cs ∈ roots) : Fits (actuals roots) ts cs :=
   ⟨fun _ h => List.mem_flatMap.mpr ⟨_, hm, h⟩, fun _ h => List.mem_flatMap.mpr ⟨_, hm, h⟩⟩
@@ -394,7 +395,7 @@ private theorem substituted (h : Bounded inv start (.named id σ ρ)) (get : inv
     rw [Ty.withArgs, withArgsList_eq] at hu
     rcases List.mem_cons.mp hu with he | rest
     · cases he
-      refine ⟨⟨_, _, src, List.length_map, List.length_map⟩, ?_⟩
+      refine ⟨⟨_, _, src, List.length_map _, List.length_map _⟩, ?_⟩
       by_cases back : Walk (Arc inv) x id
       · have ranks : height inv id = height inv x := rank_eq _ path back
         rw [← ranks]
@@ -546,12 +547,13 @@ theorem decreases {seen : List Ty} (h : Bounded inv start t)
     (cover inv start).countP (unseen (t :: seen)) < (cover inv start).countP (unseen seen) := by
   have mem : t ∈ cover inv start := by
     cases t <;> first | exact covered h | contradiction
-  refine count_strict ?_ mem ?_ (Bool.and_eq_true.mp fresh).2
+  rw [Bool.and_eq_true] at fresh
+  refine count_strict ?_ mem ?_ fresh.2
   · intro z hz
     simp [unseen] at hz ⊢
     exact hz.2
-  · have refl : (t == t) = true := same_type t
-    simp [unseen, refl]
+  · have self : (t == t) = true := same_type t
+    simp [unseen, self]
 
 /-- Inspect incoming edges before skipping an expanded instance. A blocked
 field is retained as evidence only if no cycle answers the query. -/
@@ -565,7 +567,7 @@ def walk (inv : Inventory) (query : Query) (start : Ty) (seen : List Ty)
     match hit query start frame with
     | some result => .found result
     | none =>
-      if fresh : expandable frame.current && unseen seen frame.current then
+      if _fresh : expandable frame.current && unseen seen frame.current then
         let es := edges inv frame.current
         walk inv query start (frame.current :: seen) (blocked.or (obstruction es))
           (children es frame.rev ++ tail) (push ok)
@@ -573,7 +575,7 @@ def walk (inv : Inventory) (query : Query) (start : Ty) (seen : List Ty)
         walk inv query start seen blocked tail (fun _ h => ok _ (List.mem_cons_of_mem _ h))
 termination_by ((cover inv start).countP (unseen seen), todo.length)
 decreasing_by
-  · exact Prod.Lex.left _ _ (decreases (ok _ List.mem_cons_self) fresh)
+  · exact Prod.Lex.left _ _ (decreases (ok _ List.mem_cons_self) _fresh)
   · exact Prod.Lex.right _ (Nat.lt_succ_self _)
 
 def search (inv : Inventory) (query : Query) (start : Ty) : Outcome :=

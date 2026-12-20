@@ -171,6 +171,13 @@ LookupExtendsResolve L3 open
 InventoryConditionsGiveOnce L3 open
 InventoryOrderFree L3 open
 ModifierRemovesCapability L3 proved modifierRemovesCapability
+# TypeProof/Cycles.lean (#1064) proves layoutCycleDecides_of from
+# field retention (#1562) and search (#1563). With reporting (#1564)
+# layoutCyclesBelow_of gives LayoutCyclesBelow. #1043 supplies the premises.
+# layoutFaultsAgree uses only the two agreement clauses for #1558.
+LayoutFieldsRetained L3 open
+LayoutSearchExact L3 open
+LayoutReportsExact L3 open
 LayoutCycleDecides L3 open
 LayoutAcyclicWellFormed L3 open
 # boundGrantsCapability_of uses the same SummaryFixedPoint premise.

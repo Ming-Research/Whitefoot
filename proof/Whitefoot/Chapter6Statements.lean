@@ -100,6 +100,20 @@ def LayoutCyclesBelow : Prop :=
       ∃ file d decl owner, (m, file, d) ∈ p.nominals ∧ inv.find? (.program m d.name) = some decl ∧
         L3.CycleReport pr l3 p unit owner (ownInstance (.program m d.name) decl) r
 
+/-- On a regular inventory a reachable layout cycle always yields a report
+in the checking module, even when its site belongs to a dependency. -/
+theorem layoutReportOfRegular (below : LayoutCyclesBelow)
+    (pr : Modules.Params) (l3 : L3Params) (p : Program) (unit : Modules.BoundUnit)
+    (bound : Modules.boundUnit p = .ok unit) (fn6 : L3.PassesFN6 pr l3 p)
+    (regular : L3.Regular (Inventory.ofProgram pr l3 p))
+    (clean : ∀ m ∈ p.unitModules, type6Inventory pr l3 p m = [])
+    (m : ModId) (file : FileId) (d : DeclView) (hn : (m, file, d) ∈ p.nominals)
+    (decl : Decl) (get : (Inventory.ofProgram pr l3 p).find? (.program m d.name) = some decl)
+    (cyc : L3.CyclicBelow (Inventory.ofProgram pr l3 p) (ownInstance (.program m d.name) decl)) :
+    L3.ReportedBelow pr l3 p unit m (ownInstance (.program m d.name) decl) :=
+  ((below pr l3 p unit bound fn6 regular.1 clean).1 m file d hn decl get cyc).resolve_right
+    (fun blocked => blocked.1 regular)
+
 /-- TYPE-2 and OP-9 give a ceiling for a concrete storage demand when
 neither the demand nor a type it expands lies on a layout cycle. -/
 def LayoutAcyclicWellFormed : Prop :=

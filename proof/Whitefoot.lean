@@ -426,6 +426,9 @@ import Whitefoot.Names
 import Whitefoot.Declarations
 import Whitefoot.Typing
 import Whitefoot.Generics
+import Whitefoot.TypeLayers
+import Whitefoot.LayoutSearch
+import Whitefoot.LayoutReports
 import Whitefoot.Chapter6
 import Whitefoot.TypeProof.Domains
 import Whitefoot.TypeProof.SourceFormat
@@ -492,6 +495,7 @@ import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootCycles
+import Whitefoot.TypeProof.Cycles
 
 /-!
 The model of the redesigned specification in `spec/next/`, one part per
