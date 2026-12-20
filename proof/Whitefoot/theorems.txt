@@ -460,6 +460,9 @@ RowTailSelections L4 open
 # OwnProofs/RowEntriesTyped.lean proves rowEntriesTyped_of_tails :
 # RowTailSelections → RowEntriesTyped; #1572's statement is its only premise.
 RowEntriesTyped L4 open
+# #1574 OwnProofs/RowEntriesApart.lean: rowEntriesApart_of gives it from
+# RowTailSelections (#1572) and RowBoundaryWitnesses (RowSharingInduction via
+# rowBoundaries_of_induction).
 RowEntriesApart L4 open
 
 # Block D, part 4c. The two statements below concern one realized row.
