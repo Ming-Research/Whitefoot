@@ -433,12 +433,19 @@ example : LookupExtendsResolve → AcceptedGraphAcyclic → WrittenEdges →
 example : ExpandedArguments → LookupByRoleOnly → ModuleFieldSources :=
   Kernel.moduleFieldSources_of
 
-example (cycles : BindingCycleChecks) (reports : ApplicationReportChecks)
+-- Both cycle proofs use the graph rows of the formed unit.
+example (acyclic : AcceptedGraphAcyclic) (p : Program) (u : BoundUnit)
+    (ok : boundUnit p = .ok u) (m : ModId) (mem : m ∈ u.modules)
+    (row : p.isBundleModule m = false) : ¬ Reaches (DependsOn p) m m :=
+  acyclic p u ok m mem row
+
+example (once : InventoryConditionsGiveOnce) (reports : ApplicationReportChecks)
     (lists : ArgumentExpansionExists) (kinds : ArgumentKindsAndScope)
     (num : ArgumentNumbering) (params : ParameterOrigins) (sub : ArgumentSubstitution)
     (arity : InstantiationArity) (enc : ArgumentEncoding) (roles : LookupByRoleOnly)
     (resolve : LookupExtendsResolve) (acyclic : AcceptedGraphAcyclic) (edges : WrittenEdges) :
     ModuleFieldSources ∧ PartTypesFinite := by
+  have cycles : BindingCycleChecks := bindingCycleChecks_of resolve once acyclic
   have ea := expandedArguments_of cycles reports lists kinds num params sub arity enc
   exact ⟨moduleFieldSources_of ea roles, partTypesFinite_of resolve acyclic edges ea roles⟩
 
@@ -1520,6 +1527,22 @@ private def sameName (first : Bool) : Program :=
   deps d == [.decl bundleModule "B", .decl bundleModule "C"] &&
     deps b == [.decl bundleModule "A"] && deps c == deps b &&
     (bindingCycleFaults fixtureParams l3Fixture p bundleModule).isEmpty
+
+-- Both arms reach D in the same round. The first arm supplies the
+-- route for A and D, while report order follows declaration order.
+#guard ["B", "C"].all fun first =>
+  let second := if first == "B" then "C" else "B"
+  let i := ifaceView "I" [] (cat 2 9)
+  let a := bindingView "A" "I" [tyN first, tyN second] [] (cat 10 19)
+  let b := bindingView "B" "I" [tyN "D"] [] (cat 20 29)
+  let c := bindingView "C" "I" [tyN "D"] [] (cat 30 39)
+  let d := bindingView "D" "I" [tyN "A"] [] (cat 40 49)
+  let p := constructed [.decl i, .decl a, .decl b, .decl c, .decl d]
+  bindingCycleFaults fixtureParams l3Fixture p bundleModule ==
+    [(.semantic, condRej "FN-3" 7 (cat 10 19) [first, "D", "A"]),
+     (.semantic, condRej "FN-3" 7 (cat 20 29) ["D", "A", "B"]),
+     (.semantic, condRej "FN-3" 7 (cat 30 39) ["D", "A", "C"]),
+     (.semantic, condRej "FN-3" 7 (cat 40 49) ["A", first, "D"])]
 
 -- A const parameter's declared type and each argument in it have
 -- separate TYPE-8 positions. Even when the inner Run cannot expand,
