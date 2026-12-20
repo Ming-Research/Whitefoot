@@ -204,7 +204,7 @@ theorem UpdatePush.selected (u : UpdatePush R) :
   obtain ⟨c, a, node, here, _, leaves⟩ := stepRealizes_ok rz
   simp only [u.lookup, Option.some.injEq, Prod.mk.injEq] at here
   obtain ⟨rfl, rfl, rfl⟩ := here
-  obtain ⟨_, d, hd, sel⟩ := callArgsMatch_update u.last (stepLeaves_parts leaves).2.2.1
+  obtain ⟨_, d, hd, sel⟩ := callArgsMatch_update u.last (stepLeaves_parts leaves).callArgsMatch
   rw [(List.cons.inj hd).1]
   exact sel
 

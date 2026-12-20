@@ -432,7 +432,7 @@ private def fieldInputs (j : Nat) : Option (List (Bool × Bool)) := do
     let v := Owned.agg false 0 (Parts.ofList [a, b])
     let after := s.setRoot q.root (some (.owned v))
     (openStateFit atNode.1 m.store after f.act atNode.2.2 ctl,
-      stepRealizesAt (some atNode) Sym.own l.prog some 0 m.store f.act
+      stepRealizesAt (some atNode) (nodeAt? cells l.prog l.pr) Sym.own l.prog some 0 m.store f.act
         (rowStoreBefore l m st f) st.frames (.ok after es ctl))
   let inner := some (strct [u 1])
   let word := some (u 2)

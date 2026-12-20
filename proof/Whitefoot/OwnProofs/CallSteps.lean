@@ -4307,7 +4307,7 @@ theorem Realized.StepFrom.returnValue {rest : List (Frame P)} {r : List Owned}
   have hctl := ha.2
   match r with
   | [v] =>
-    have hfit := (stepLeaves_parts hl).2.2.2.2.2.2.1
+    have hfit := (stepLeaves_parts hl).retFits
     exact ⟨v, rfl, by simpa [retFits, hc, hresult] using hfit⟩
   | _ :: _ :: _ =>
     unfold controlMatches at hctl
@@ -4707,7 +4707,7 @@ private theorem RefsBelow.row {cuts : List Nat} (h : RefsBelow n st) (ha : act.2
     (hl : stepLeaves c prog val st act before sa node store rows ctl = true) : RowBelow n cuts rows := by
   constructor
   · intro r ts base hr
-    have hm := (stepLeaves_parts hl).1
+    have hm := (stepLeaves_parts hl).refBindsMatch
     unfold refBindsMatch at hm
     rcases matchRefRecords_origin (Bool.and_eq_true_iff.mp hm).2 hr with ⟨cap, hc, hname, hmr⟩ | ht
     · refine ⟨?_, fun k hk => ?_⟩
@@ -6193,7 +6193,7 @@ private theorem reached_callStack {m : Machine P} (hseq : R.prog.sequential = tr
             exact hf
           · rintro entry args dests resume rfl
             rw [hc]
-            exact hpost.refs.call hlt ha.2 (stepLeaves_parts hl).2.2.1
+            exact hpost.refs.call hlt ha.2 (stepLeaves_parts hl).callArgsMatch
 
 end
 
@@ -6778,7 +6778,7 @@ private theorem savedResult {fn j : Nat} {cb : Body Ty} {d : Place}
     | none => simp [evTyped, hi, hb, hp] at hty
     | some t =>
       simp only [evTyped, hi, hb, hp, Bool.and_eq_true] at hty
-      have hm := (stepLeaves_parts hl).2.2.1
+      have hm := (stepLeaves_parts hl).callArgsMatch
       rw [hd] at hm
       obtain ⟨hvariant, d', hd', hsel⟩ := callArgsMatch_update he hm
       obtain rfl := (List.cons.inj hd').1
@@ -7130,7 +7130,7 @@ theorem Realized.StepFrom.callResume (h : R.StepFrom m s st m')
   have hnt := call_not_transfer hformed he hcall
   obtain ⟨u, ho, hu, tr, out⟩ := h.resumeAlong hrow hp hm hs hr hfn hb hn hnt he ha hag hed
   exact ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu,
-    hentry, he, hcall, hnames, (stepLeaves_parts hl).2.2.1, ⟨ho, tr, out⟩⟩
+    hentry, he, hcall, hnames, (stepLeaves_parts hl).callArgsMatch, ⟨ho, tr, out⟩⟩
 
 /-- Read the shared event check at the call. The state used by the
 comparison must be the one after the preceding events of this node. -/
@@ -9348,7 +9348,7 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
   have nodeEq := Option.some.inj (hn'.symm.trans hn)
   subst node'
   have ready : noPreparedRefs store f.act = true := by
-    have h := (stepLeaves_parts leaves).2.2.2.2.2.2.2.2
+    have h := (stepLeaves_parts leaves).noPreparedRefs
     rwa [call_no_tail formed he hc, Bool.false_or] at h
   have localLive : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
       ∀ name, q.root = .binding f.act name → name ∈ before.live ∧ name ∈ u.live := by
@@ -9648,7 +9648,7 @@ private theorem UpdatePush.checkedArgs (u : UpdatePush R) :
   generalize nodeReleases u.ctx u.input u.node.evs = z at ctrl
   obtain ⟨rels, ends⟩ := z
   simp only [u.last, Bool.and_eq_true] at ctrl
-  exact ⟨beq_iff_eq.mp ctrl.2.1.1.2, (stepLeaves_parts leaves).2.2.1⟩
+  exact ⟨beq_iff_eq.mp ctrl.2.1.1.2, (stepLeaves_parts leaves).callArgsMatch⟩
 
 /-- The first parameter, saved result and written target have the same
 type. The fitting value of parameter zero is the one recorded by the

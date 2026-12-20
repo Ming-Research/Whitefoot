@@ -112,19 +112,21 @@ theorem heldRowPlaces_target {path : RowPath} {v : Held} {q : Place}
     | nil => exact ⟨q, by simpa [h, Held.targets] using hq, by simp [RowPath.below, h, Place.below]⟩
     | cons => simp [h] at hq
 
-/-- A projected range has no address under any element. A reached
-parameter still needs each element to keep its type, so a write on
-another parameter must miss its strict ancestors [REF-2, EFF-5]. -/
-def rowApartFrom (w : Place) (held : Option Held) (path : RowPath) : Bool :=
-  match held, path.steps with
+/-- A concrete write must miss the other entry's selection. Even if a
+projection has no place, the reached parameter still needs typed targets.
+Do not allow replacing a proper ancestor of any such target [REF-2]. -/
+def rowApartFrom (w : Place) (h : Option Held) (path : RowPath) : Bool :=
+  match h, path.steps with
   | some (.range _ es), _ :: _ => es.all fun z => !machineRel.properPrefix w z
-  | _, _ => (heldRowPlaces path held).all fun z => !w.overlaps z
+  | _, _ => (heldRowPlaces path h).all fun z => !w.overlaps z
 
 /-- Whether, in activation `act` of body `b`, the places two different
 reference parameters' entries of `b`'s effect row select are apart where one
 entry writes: each `writes` entry of a parameter, read below the target that
 parameter was passed on entry (`entryName`), selects no place that overlaps
-one an entry of another parameter selects below its own; and, between a
+one an entry of another parameter selects below its own. A projection
+from captured elements also protects each slot from a write strictly
+above it, even though it selects no storage. Between a
 self-tail call and its transfer, the same holds of the targets the argument
 temporaries pass the next activation, against `b`'s own row. Every call
 compared these entries, substituted with its arguments, before it was made
@@ -137,7 +139,7 @@ def rowsApartHeld (store : Store) (b : Body Ty) (act : ActId) : Bool :=
       b.row.all fun e' =>
         e'.path.param == e.path.param ||
           ((roots e.path.param).zip (roots e'.path.param)).all fun (r, r') =>
-            (heldRowPlaces e.path (held r)).all fun q => rowApartFrom q (held r') e'.path
+            (heldRowPlaces e.path (held r)).all fun w => rowApartFrom w (held r') e'.path
 
 /-- Whether the reference `held` that reference variable `x` of body `b` holds
 selects places of `x`'s declared referent type's shape, or elements of its
@@ -793,9 +795,8 @@ theorem outAt_of {R : Realized C P Ty} {fn j : Nat} {b : Body Ty} {o : AState Ty
     R.outAt fn j = some o := by
   simp [Realized.outAt, Realized.analysis, hb, ho]
 
-/-- The declared type of a root that is an own-mode binding of a frame of
-the stack `frames`, or the state an atomic statement of one holds, in store
-`store` (`stackRootTy`). -/
+/-- Look up the root's declared type using the stack and the statement
+bindings present in this store (`stackRootTy`). -/
 def rootTy (R : Realized C P Ty) (frames : List (Frame P)) (store : Store) : Root → Option Ty :=
   stackRootTy R.prog R.nodeOf frames store
 
@@ -1902,6 +1903,41 @@ def RowRun.sourceRecords (d : RowRun C P Ty) : Prop :=
 
 end
 
+/-- Part 4d, #1572. At a self-call use the event input for the comparison
+and the final store for the typed position. The same selection, including
+an empty range's base, occurs at operand evaluation and preparation.
+Earlier events may have rebound a holder. Only scope exits can follow
+the preparation [REF-1, REF-4, FN-10]. -/
+def RowTailSelections : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+    (pre : List (Ev Ty)) (fn : Nat) (args : List (Arg Ty)) (writes : List (RPlace Ty))
+    (dest : Option String) (post : List (Ev Ty)) (s : Store) (prior : List RowEvent),
+    let a := d.captures pre
+    let val := d.R.val d.m d.f
+    let rt := d.R.rootTy d.st.frames
+    let call := Ev.call fn args writes dest true
+    let offset := fun (xs : List (Arg Ty)) => a.accesses + (xs.flatMap fun
+      | .own l => leafAccesses d.context a.input l
+      | .ref p => resolveAccesses d.context a.input p).length
+    d.node.evs = pre ++ call :: post → d.boundary pre s prior →
+    d.ctl.pendingDest = [] ∧
+    ∀ (i : Nat) (name : String) (t : Ty), d.b.params[i]? = some (name, t, .ref) →
+      ∃ (p : RPlace Ty) (v : Held) (x : Sel),
+        args[i]? = some (.ref p) ∧
+        d.store.root? (.binding d.f.act (tempName "arg" i)) = some v ∧ v.sel? = some x ∧
+        resolveFormation d.context val s d.f.act [] p = some x ∧
+        .deref ∉ (writtenSteps d.context p).2 ∧
+        (holderOf d.context p).all (fun r =>
+          (a.input.holders.find? (·.name == r)).any (·.invalid.isNone)) = true ∧
+        RowEdit.selectionTyped d.R.tc d.store (rt d.store) t x = true ∧
+        ∃ now source prepared,
+          d.snapshot (offset (args.take i)) = some now ∧
+          RowEdit.fresh d.context val d.m.store now (rt now) d.f.act a.refs p = some x ∧
+          d.snapshot (offset args) = some source ∧
+          resolveFormation d.context val source d.f.act [] p = some x ∧
+          d.snapshot (d.captures (pre ++ [call])).accesses = some prepared ∧
+          prepared.root? (.binding d.f.act (tempName "arg" i)) = some v
+
 /-- Part 5c4c1. The same cut may witness several event boundaries. -/
 def RowPrefixPositions : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
@@ -2040,11 +2076,9 @@ def RowEditWalk : Prop :=
       wordsKept tc val s act h.name a w = true ∧ w.observations tc val act G s u a ∧
       w.Witness tc val act G u rt b h)
 
-/-- The frames of a reached strand's stack that share the running frame's
-activation are that frame. `stackRootTy` finds the declared type of an atomic
-state by searching every frame of the stack for a binder holding it, so a
-write to a binding of the running activation changes the declared types of
-the stack's roots only if another frame has that activation. -/
+/-- Only the running frame has its activation on the reached stack.
+A write to one of its bindings therefore leaves every older frame's
+statement bindings unchanged in the search by `stackRootTy`. -/
 def FramesDistinct : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m : Machine P) (s : StrandId)
     (st : Strand P) (f : Frame P), R.Reached m → RunningFrame R.code R.env m s st f →

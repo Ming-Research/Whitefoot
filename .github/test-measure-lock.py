@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -422,6 +423,7 @@ esac
 
     def test_population_read_uses_the_verified_scope(self):
         guard, record, scope = self.scope_fixture(1)
+        self.enterContext(patch.object(guard, "DRAIN_WAIT", 0))
         events = scope / "cgroup.events"
         parent = scope.parent
         other = self.root / "other"
@@ -444,6 +446,7 @@ esac
 
     def test_missing_scope_lookup_uses_the_verified_parent(self):
         guard, record, scope = self.scope_fixture(1)
+        self.enterContext(patch.object(guard, "DRAIN_WAIT", 0))
         events = scope / "cgroup.events"
         other = self.root / "other"
         other.mkdir()
@@ -478,6 +481,7 @@ esac
 
     def test_drain_requires_positive_evidence(self):
         guard, record, scope = self.scope_fixture(0)
+        self.enterContext(patch.object(guard, "DRAIN_WAIT", 0))
         events = scope / "cgroup.events"
         self.assertEqual(guard.drained(record), "recorded cgroup reports populated 0")
         open_file = io.open
@@ -496,6 +500,93 @@ esac
         (scope / events.name).write_text("populated 0\n")
         with self.assertRaisesRegex(guard.Refusal, "cgroup was replaced"):
             guard.drained(record)
+
+    def test_draining_scope_is_reread(self):
+        # The kernel can keep an exited process in its scope for a few
+        # milliseconds, so the scope reads as populated before it empties.
+        guard, record, scope = self.scope_fixture(1)
+        events = scope / "cgroup.events"
+
+        def empty_later():
+            time.sleep(0.05)
+            next_events = scope / "events.next"
+            next_events.write_text("populated 0\n")
+            os.replace(next_events, events)
+
+        emptying = threading.Thread(target=empty_later)
+        emptying.start()
+        try:
+            self.assertEqual(guard.drained(record), "recorded cgroup reports populated 0")
+        finally:
+            emptying.join()
+
+    def test_unreadable_listed_scope_is_reread(self):
+        # Removal of a scope can make cgroup.events unreadable while the
+        # parent still lists the scope.
+        guard, record, scope = self.scope_fixture(0)
+        events = scope / "cgroup.events"
+        open_file = io.open
+        reads = []
+
+        def unavailable_first(path, *args, **kwargs):
+            if path == events:
+                reads.append(path)
+                if len(reads) <= 3:
+                    raise OSError(errno.ENODEV, "No such device")
+            return open_file(path, *args, **kwargs)
+
+        with patch.object(io, "open", unavailable_first):
+            self.assertEqual(guard.drained(record), "recorded cgroup reports populated 0")
+        self.assertEqual(len(reads), 4)
+
+    def test_scope_that_stays_live_is_refused_after_the_wait(self):
+        guard, record, scope = self.scope_fixture(1)
+        events = scope / "cgroup.events"
+        self.enterContext(patch.object(guard, "DRAIN_WAIT", 0.3, create=True))
+        started = time.monotonic()
+        with self.assertRaisesRegex(guard.Refusal, "live processes"):
+            guard.drained(record)
+        self.assertGreaterEqual(time.monotonic() - started, 0.3)
+        events.write_text("populated 0\n")
+        open_file = io.open
+
+        def unavailable(path, *args, **kwargs):
+            if path == events:
+                raise OSError(errno.ENODEV, "No such device")
+            return open_file(path, *args, **kwargs)
+
+        started = time.monotonic()
+        with patch.object(io, "open", unavailable):
+            with self.assertRaisesRegex(guard.Refusal, r"cgroup\.events"):
+                guard.drained(record)
+        self.assertGreaterEqual(time.monotonic() - started, 0.3)
+
+    def test_non_transient_failures_are_not_reread(self):
+        guard, record, scope = self.scope_fixture(1)
+        events = scope / "cgroup.events"
+        self.enterContext(patch.object(guard, "DRAIN_WAIT", 5, create=True))
+        open_file = io.open
+        reads = []
+
+        def fail(path, *args, **kwargs):
+            if path == events:
+                reads.append(path)
+                raise OSError(errno.EIO, "injected I/O failure")
+            return open_file(path, *args, **kwargs)
+
+        started = time.monotonic()
+        with patch.object(io, "open", fail):
+            with self.assertRaisesRegex(OSError, "injected I/O failure"):
+                guard.drained(record)
+        self.assertLess(time.monotonic() - started, 1)
+        self.assertEqual(len(reads), 1)
+        scope.rename(self.root / "saved")
+        scope.mkdir()
+        (scope / events.name).write_text("populated 1\n")
+        started = time.monotonic()
+        with self.assertRaisesRegex(guard.Refusal, "cgroup was replaced"):
+            guard.drained(record)
+        self.assertLess(time.monotonic() - started, 1)
 
     def test_drain_rechecks_parent_after_population_read(self):
         guard, record, scope = self.scope_fixture(0)
