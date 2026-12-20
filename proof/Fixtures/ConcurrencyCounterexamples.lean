@@ -975,8 +975,6 @@ def memberLaunch : Option (Machine Pt) := afterSteps memberCreates takeAll [[]]
 def memberReturn : Option (Machine Pt) :=
   memberLaunch.map fun m => runStrand memberCreates takeAll.solo [0] 20 m
 
-#eval (memberReturn.bind (·.strand? [0])).map fun st => (st.completed, st.frames.length, st.pending.length)
-#eval memberReturn.map fun m => (m.trace.size, (stepBy memberCreates takeAll.solo m [0]).isSome)
 -- The first member completes alone from the launch, and the starter holds no
 -- object there.
 #guard (memberReturn.bind (·.strand? [0])).map (·.completed) == some true
