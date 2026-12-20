@@ -35,7 +35,7 @@ other.
 | B | 815 | `Overlap.lean` | `OverlapSound`, `SameOrDisjointSound`, `CoverSound`, `ContentWriteKeepsValidity`, `WindowPartsSound` | none |
 | C | 916 | `Static.lean` | `HeaderSummaryConverges`, `ReleaseTraversalTerminates`, `NodropNeverReleased` | none |
 | D | [Block D's parts](#block-ds-parts), starting with 817 | `RowSteps.lean` and one file per part | `RowEventsAgree`, `GotoStepAgrees`, `CreateStepAgrees`, with `RowEventsAgree`'s text as item 821 changed it (below) | B's; `GotoStepAgrees` and `CreateStepAgrees` also `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree`, and `CreateStepAgrees` F's `CreateKeepsSuspended` |
-| E | 818 and 927 corrected the model, 926 proves the joins and start, 1070–1072 prove the history and steps | `Joins.lean` and the parts in [Block E's proofs](#block-es-proofs) | `StartAgrees`, `EdgeKeepsAgreement` (926), the origins of recorded references and pending work (1070), `ScopeExitStepAgrees` (1071), `OwedStepAgrees` (1072) | B's and C's, the origins for the last two, and for `ScopeExitStepAgrees` also D's `RowEventsAgree`, E's `EdgeKeepsAgreement` and F's `SuspendedFramesAgree` |
+| E | 818 and 927 corrected the model, 926 proves the joins and start, 1070 and 1072 cover history and pending work, 1071 supplies the scope exit correction and three statements for four parallel proofs | `Joins.lean` and the parts in [Block E's proofs](#block-es-proofs) | `StartAgrees`, `EdgeKeepsAgreement` (926), the origins of recorded references and pending work (1070), `ScopeExitStepAgrees` (part 5 of [the scope exit work](#scope-exit-with-other-strands-1071)), `OwedStepAgrees` (1072) | B's and C's, the origins for the last two, and for `ScopeExitStepAgrees` also D's `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and agreement of the other strands |
 | F | 819, 929, 930, 931, the waiting and aliasing parts below, grouped in 928 for 814 | See "Block F's parts" below | `SuspendedFramesAgree`, `CreateKeepsSuspended` (stated by item 920), `CallEntryAgrees`, `ReturnAgrees`, `OtherStepsAgree`, `HostStepsAgree`, `WritesUnderRow`, `EffectCover`, `CallAliasing` | See "Block F's parts" below. `EffectCover` reads each function's declared row (`Body.row`) and `CallAliasing` each call's written paths, both through `RealizesProgram`'s premises `rowsCover` and `writesFromRows`, which follow from EFF-1's, EFF-2's and EFF-5's judgments (part L6's) once #762 reads chapter 7's and chapter 9's views from one program |
 | G | 820, 933 and [the seven parts starting with 934](#the-remaining-parts-of-block-g) | `Consequences.lean`, `NodeAcceptance.lean` and one file per follow-up | `ConsumedNotReused`, `ValidReferenceExists`, `HeaderSummaryCovers`, `StaticValidityIsRefValid`, `ResolveAgreesWithConcretize`, `NoHoleObserved`, `RangeLenIsDifference`, `NoReferenceInValues`, `ReleaseFixedPerEdge`, `ReleaseWalkOrder` | `FramesAgree` and B's, with the internal dependencies below |
 | H | 942, 1037, 1038 and 1039, grouped in 1036 | [Block H's parts](#block-hs-parts) | `ReleasedExactlyOnce` (C2 only at the root's return) and the count for `StepsFaithful.counted` | `ReachableFrames`, D's `RowEventsAgree`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` for the count and part L1's `ReachableWellFormed` (item 777) |
@@ -7166,8 +7166,9 @@ the witnesses or explain a same-source regression.
 
 After #818's corrections, #926 proves `EdgeKeepsAgreement` and
 `StartAgrees` in `OwnProofs/Joins.lean`. For the two step theorems the
-architect chose four parts for the owner (#927, `split`, option 1).
-The four parts under `OwnProofs/` share the following interface.
+architect originally chose four parts for the owner (#927, `split`, option 1).
+Splitting the third into five brings the total to eight. The four
+groups under `OwnProofs/` share the following interface.
 
 1. #927 supplies the shared corrections and counterexamples and writes
    the statements in `ExitFacts.lean`. They describe which roots the surviving
@@ -7180,9 +7181,12 @@ The four parts under `OwnProofs/` share the following interface.
    the second reads the trace before the exit control, and the third
    requires a fresh binding at or beyond the previous trace length.
    The fourth classifies the next pending step.
-3. #1071 in `Exits.lean` is to prove `ScopeExitStepAgrees` from
-   `ExitStackOrigins`, `ScopeExitRecords`, `RowEventsAgree`,
-   `EdgeKeepsAgreement` and `SuspendedFramesAgree`.
+3. The [scope exit work](#scope-exit-with-other-strands-1071) has five
+   parts. #1071 supplies the correction and the shared statements.
+   The last part proves `ScopeExitStepAgrees` in `Exits.lean` with
+   `ExitStackOrigins`, `ScopeExitRecords`, `RowEventsAgreeShared`,
+   `EdgeKeepsAgreement`, `SuspendedFramesAgree` and the result for
+   the other strands.
 4. #1072 in `Owed.lean` is to prove `OwedStepAgrees` from
    `ExitStackOrigins` and `PendingHeadOrigin`.
 
@@ -7280,7 +7284,8 @@ execution need not come with the agreement premises of `StepFrom`.
 
 ### Remaining step proofs (#1071 and #1072)
 
-1. At a scope exit use `controlMatches`, `RowEventsAgree` and
+1. At a scope exit use `controlMatches`, `RowEventsAgreeShared` with
+   the running frame's map from `StepFrom`, and
    `SuspendedFramesAgree` at the old valuation. Show that the optional
    `scopeEnd` misses each surviving holder, its recorded targets and range
    base. The point changes within the same function, so root types and the
@@ -7345,6 +7350,214 @@ The `proof` check at `6cafa3213` (run 48967709968) passed the fixtures,
 the exact theorem types `StartAgrees` and `EdgeKeepsAgreement` and the
 `StandardAxioms` check for dependencies outside `propext`,
 `Classical.choice` and `Quot.sound`.
+
+## Scope exit with other strands (#1071)
+
+The original single-strand argument in “Block E's proofs” predates #1221.
+`reached_shape` now takes `prog.sequential`. The conclusion of
+`ScopeExitStepAgrees` in `OwnProofs/Interface.lean` still covers every
+strand, including all its callers. Can an allowed row before a scope exit
+break agreement, even if executing the exit itself changes no stored value?
+
+### Two failures of the implication
+
+**Checked by the kernel.** On
+[`11565bdc0`](https://github.com/Ming-Research/Whitefoot/actions/runs/50589042966/job/156098655348),
+`Fixtures/ScopeExitProbe.lean` proves `¬ ScopeExitStepAgrees` twice,
+as `stateWrite` and `backedge`. Both pass `#standard_axioms_only`.
+This includes the merge at `8d691a8d4` requiring a fresh binding record
+at an atomic begin. `Fixtures/ScopeExitResearch.lean` supplies the
+executions and controls. The earlier
+[executable checks](https://github.com/Ming-Research/Whitefoot/actions/runs/50586196494)
+at `ab8ccb64b` passed. The first attempt to prove the negations at
+[`150001569`](https://github.com/Ming-Research/Whitefoot/actions/runs/50588536998)
+had two proof script errors and hit the elaboration limit. Separating
+the walk, naming the table explicitly and fixing the scripts sufficed.
+The successful build stages took 1196.074 s against 235 s for
+`proof-build` and 465.976 s against 290 s for `proof-build-cached-wide`,
+respectively. These different rebuilds do not measure the cost of a probe.
+
+Each proof uses `realizes_of_walk` for all interleavings, the creation
+walk as a function, lawful cells, no positive answers and no rebound
+holders. The second table changes only the declared state of `Shared`.
+`walksSame` proves this preserves the release walk on every input.
+`reachedSteps` connects the chosen schedule to `Machine.start`.
+`fails` supplies the actual `StepFrom`, including `AllAgree` and
+`AllShare` at the source, and an executing frame in run mode with no
+pending work. It checks the row ends in `.scopeExit` and contradicts
+agreement for the root strand in the unended successor.
+`Reached` asks for neither agreement at all earlier machines nor a
+race-free execution. These are hand-built chapter 7 bodies. There is no
+claim that a source passes the complete draft checks.
+
+* In `storeState`, function 0 node 2 writes through the statement's
+  reference to a shared word. An empty aggregate in place of the word
+  passes realization. The binding remains valid in the trace but
+  `heldFits` fails at node 3. Writing the integer 1 preserves both.
+  `fitsAfter` reads live owners, reached entry targets and argument
+  temporaries, none of which names this state. This is the exit case of
+  #1516's state evidence. As merged, #1516 checks the captured state at
+  row exit, allowing only a consuming update's pending destination to
+  stay incomplete, and full fit at handback. `ScopeExitResearch.lean`
+  checks that realization now refuses this write and still admits the
+  integer. Its restored, waiting and pending-update controls are in
+  `OwnershipState.lean`. #1071 adds no second check of the state.
+* In `interference true`, the parent holds the shared record and a
+  reference to field 0. It calls function 2. That function has no begin.
+  The path is 0 → 3, a backedge to 1, then 2 → 4. Node 1 ends a
+  statement and node 2 closes the named binding's scope.
+  `applyControl` completes the statement the strand holds, which is
+  the caller's. The child can now acquire the object. After 13 parent
+  steps and two child steps, child node 1 writes a well-shaped record
+  and exits. The parent still needs its reference. The whole write is
+  to a proper prefix [REF-2], so the trace invalidates it. The child
+  agrees. Writing just field 0 leaves the same value and both frames
+  agree. In both examples the exit list is empty. No pending release
+  has to execute to expose the failure.
+
+**Additional executable controls** in the same successful check move
+the start before the parent's statement and the join after it
+(`outsideBlock`). The guard waits for a nonzero field. The parent writes
+2, forms the field reference and calls function 2. While that function
+is at node 2 and its caller waits at node 7, the child writes 1.
+The whole-record and field writes again differ on the caller's validity
+and agreement. These controls check the full walk for realization and
+both invariants on the chosen source stacks, including the waiting
+caller. Replacing only the unmatched end by an empty node (`ordinary`)
+keeps the parent holding and the child's guard cannot take effect then.
+
+**Since #1516 merged.** Its `openStateFit` in `Realizes.lean` checks the
+state an end hands back at the statement the forward pass finds open,
+and has no case for an end at a node where it finds none. So on main the
+callee's end row no longer realizes its node, and the two `interference`
+walks and the two `outsideBlock` walks with `skippedEnd` fail realization
+before this work's graph check applies. `ScopeExitResearch.lean` now
+checks that failure at that row (`endRefused`), while the `ordinary`
+control still realizes. The raw executions are unchanged. By inspection,
+`openStateFit` admits every other control at an unlabelled node, a begin
+included, so it gives no label at the points `AtomicStackHolds` reads.
+The graph check below is what lets part 2 prove that every reached node
+of a body with an atomic event has a label.
+
+### Closing the gap in the graph
+
+**By inspection and the executable comparisons.** In `Realizes.lean`,
+`Body.opensOnEntry` uses only forward predecessors. For node 1 the
+outer option is absent. This differs from a reached node with no open
+statement. At `11565bdc0`, `Body.atomicsClosed` skipped the absent case,
+including the backedge from the labelled node 3. The check at labelled
+nodes compared incoming edges and checked that the events could execute
+with the incoming label. Every forward edge from such a node contributes
+a label at its destination. The missing case is a backedge whose
+source has a label but whose head has none.
+
+**Selected in #1071, `atomic-backedge` version 1, option 1.** In a body
+containing any atomic begin or end, each backedge from a labelled source
+must reach a labelled head. An end alone must trigger the check.
+Prove by induction from node 0 that all reached points in these
+bodies have labels, including resumes, and that an end closes exactly
+the statement of this activation [SHARE-2, SHARE-3]. Treat bodies
+with neither event as preserving the enclosing statement. The isolated
+comparison `labelledBackedges` at `11565bdc0` rejects `skippedEnd` and allows its
+unreachable version, the first concurrent case, a loop in a statement
+and a statement in a loop. It also rejects `ordinary` if applied to
+every body, hence the restriction to bodies with either event. This leaves
+out some irregular graphs containing atomic events even if the backedge itself
+would be harmless. Propagating labels over all edges to a fixed point
+could keep those graphs at the cost of another traversal and proof
+of convergence. Checking just the end's spelling cannot identify the
+activation that owns the open statement.
+
+**Checking at the source.** By inspection, `backPreds b h` in
+`References.lean` scans every node index for each head `h`. Each node
+has at most one backedge. `Body.atomicsClosed` keeps the forward checks
+and uses the successful `openAfter` result at each labelled source to check
+its own backedge directly. `Body.hasAtomic` determines once per body whether
+it has either atomic event. The comparison below is equivalent to the selected rule for
+graphs satisfying `Body.edgesFormed`, which bounds each head by its
+source index.
+
+| Source | Head | Obligation |
+| --- | --- | --- |
+| Unlabelled | Either | None, as in the first disjunct of `leaves` |
+| Labelled | Labelled | The source's output equals the head's input, the existing comparison |
+| Labelled | Unlabelled | Accept this edge only in a body with neither atomic event |
+
+A labelled source must still have a successful output even without a
+backedge. A label saying no statement is open counts as a label. This
+gives `Body.openAfter_backedge` in `OwnProofs/ExitStacks.lean` for part 2
+without collecting the incoming backedges again.
+
+The [old check](https://github.com/Ming-Research/Whitefoot/actions/runs/50591664242/job/156106730177)
+at `800783cc6` failed the rejection checks for the end alone, the begin
+alone and both pairs of interference graphs. It also disagreed with
+the destination formulation. The [source check](https://github.com/Ming-Research/Whitefoot/actions/runs/50592330299/job/156108785453)
+at `13094ba98` passed those checks and the comparison on those two
+single-event cases, the ordinary and unreachable controls, an unlabelled
+source with a labelled head, an unmatched end with no backedge,
+`openOnBackedge`, `firstAtomic`, `statementInLoop` and
+`branchAndLoopInBlock`. The temporary `destinationClosed` comparison
+is preserved at that commit. The maintained fixtures check the expected
+verdicts and the raw executions independently. The wide cached build
+took 478.339 s against 205 s on that run. No build speedup was measured.
+
+### The five parts of the scope exit work
+
+The architect selected option 1 of #1071's `split` version 2. Part 1
+merges first. Parts 2 to 5 can then proceed in parallel, using each
+other's statements as premises. The two negations above establish the
+need for correction. None of the four positive results follows from
+those runs.
+
+1. **Shared correction and statements (#1071).** The corrected graph
+   check excludes the unmatched end. `Fixtures/ScopeExitResearch.lean`
+   keeps the raw executions and controls, including the ill-shaped write
+   that #1516's exit check refuses. The kernel negations at
+   `11565bdc0` depend on the old realization premises. The theorem table
+   leaves the three statements in `OwnProofs/ExitStacks.lean` and the
+   unchanged `ScopeExitStepAgrees` open.
+2. **Holding (`AtomicStackHolds`).** From `Reached` relate open
+   statements on each stack to `holding` and show two distinct strands
+   cannot hold the same object.
+   Use `reached_strands`, the graph result, `controlMatches` and
+   `atomicStep`. Before the guard takes effect the new binder exists but
+   grants no access. During a call the open statement remains the
+   caller's. After completion `evStep` invalidates its state paths
+   before the binding leaves scope. An old binder read by `stackRootTy`
+   supplies no evidence of holding or object lifetime.
+3. **Origins (`StateRootsHeld`).** With part 2 as a premise, show that
+   each state root needed by a frame belongs to an object its strand
+   holds. Track the roots through actual selections and
+   their formation, independent of earlier `AllAgree`. For state in a
+   surviving holder, keep the link to the open local binding or an
+   incoming selection under an older frame's statement. Carry this
+   distinction through event prefixes, joins and backedges by root
+   preservation (`Joins.Carries`), and through arguments, entry copies,
+   tail preparation, transfers and saved update destinations. Include
+   a range's base even when no element is selected. A start passes only
+   owned arguments. Keep #1070's origin and strict parameter bounds for
+   bindings. Its wider `accessible` classifies a state root only.
+4. **Other strands (`OtherExitStacksAgree`).** Under the step hypotheses
+   of `ScopeExitStepAgrees`, for each other strand in the unended
+   successor prove `StackAgrees` with its pending places. Use parts 2
+   and 3 to transport its stack through the acting row and the optional
+   scope end. `FrameRecords` and `FrameWrites` alone do not say that
+   the footprint misses the stack's observations. For external binding
+   writes use `WritesUnderRow` and parameter origins. For state use
+   `Access.admitted` and exclusive holding. Preserve root lookups,
+   existence, declared types, each successful selection and its
+   prefixes, the caller's saved destinations, and the trace suffix
+   conditions for the recorded holder, targets and base. Obtain the
+   global range well-formedness clause from the acting row's output.
+   Carry valuations with `CapturesKept`.
+5. **Scope exit (`ScopeExitStepAgrees`).** Use part 4 for all other
+   strands. For the acting stack use `RowEventsAgreeShared` with the source
+   target map, `SuspendedFramesAgree` and #1070's `ScopeExitRecords`.
+   The scope end must miss the holder itself as well as the places
+   just proved valid, for every caller too. Move the point with
+   `edgeKeepsAgreement` and the final analysis pass, even if pending
+   releases prevent running the destination. The exit queues releases.
+   #1072 concerns the next step that performs one.
 
 ## Instances found before block F's proofs
 
