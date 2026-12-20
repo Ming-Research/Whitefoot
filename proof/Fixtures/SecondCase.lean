@@ -247,11 +247,19 @@ private def aliasedCount (before after : Nat) : Option Tree :=
     "  if flag <= 4_u64 {", "    set p = &m;", "  }",
     s!"  set q^ = {after}_u64;", "  fill(values: &a, count: p^, base: 3_u64);"]
 
-private def singleAliasedCount (before after : Nat) : Option Tree :=
-  replaceFill [
+private def singleAliasWrites (before after : Nat) : List String :=
+  [
     "  let n = 2_u64;", s!"  let m = {before}_u64;", "  let p = &n;", "  let q = &m;",
-    "  set p = &m;", s!"  set q^ = {after}_u64;",
-    "  fill(values: &values, count: p^, base: 3_u64);"]
+    "  set p = &m;", s!"  set q^ = {after}_u64;"]
+
+private def singleAliasedCount (before after : Nat) (between : List String := []) : Option Tree :=
+  replaceFill (singleAliasWrites before after ++ between ++
+    ["  fill(values: &values, count: p^, base: 3_u64);"])
+
+private def singleAliasAfterJoin (written : Nat) : Option Tree :=
+  countRelay "flag: u64" (singleAliasWrites 5 written ++
+    ["  if flag <= 4_u64 {", "    let saved = p^;", "  }",
+      "  fill(values: &a, count: p^, base: 3_u64);"])
 
 #guard (guardedCount []).any fun t => fillCheck t "relay" [3, 0, 0] true
 #guard (guardedCount ["    set m = 5_u64;"]).any fun t => fillCheck t "relay" [3, 0, 1] false
@@ -259,6 +267,18 @@ private def singleAliasedCount (before after : Nat) : Option Tree :=
 #guard (aliasedCount 4 5).any fun t => fillCheck t "relay" [7] false (branchCounts 5 2 5)
 #guard (singleAliasedCount 5 4).any fun t => fillCheck t "main" [7] true (countIs 4)
 #guard (singleAliasedCount 4 5).any fun t => fillCheck t "main" [7] false (countIs 5)
+
+#eval ("joined single read rejects requirement 0", (singleAliasAfterJoin 4).any fun t =>
+  fillCheck t "relay" [8] false (branchCounts 7 4 4))
+#eval ("copied read rejects requirement 0", (singleAliasedCount 5 4 ["  set q^ = p^;"]).any fun t =>
+  fillCheck t "main" [8] false (countIs 4))
+
+#guard (singleAliasAfterJoin 4).any fun t => fillCheck t "relay" [8] true (branchCounts 7 4 4)
+#guard (singleAliasAfterJoin 5).any fun t => fillCheck t "relay" [8] false (branchCounts 7 5 5)
+#guard (singleAliasedCount 5 4 ["  set q^ = p^;"]).any fun t =>
+  fillCheck t "main" [8] true (countIs 4)
+#guard (singleAliasedCount 4 5 ["  set q^ = p^;"]).any fun t =>
+  fillCheck t "main" [8] false (countIs 5)
 
 -- The expression has no result when selection is absent or ambiguous.
 #guard
