@@ -1,3 +1,6 @@
+import Whitefoot.ConcurrencyProof.JoinReduce
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.WalkClosure
 import Fixtures.JoinHandleProof
 
 /-! # The positions and the join of the frozen-handle example (#1131)
@@ -643,7 +646,7 @@ theorem available : JoinAvailable prog takeEnv anyValue (mach readyS) starterId 
     intro z hz
     simp only [List.mem_singleton] at hz
     subst hz
-    exact ⟨by decide +kernel, childAt, childKey, childEnd, by decide +kernel, by decide +kernel,
+    exact ⟨childAt, childKey, childEnd, by decide +kernel, by decide +kernel,
       by decide +kernel, child_position, fun i cl hcl => by simp [site] at hcl⟩
 
 /-- The committed join is the reduction `memberJoinReduce` describes. -/

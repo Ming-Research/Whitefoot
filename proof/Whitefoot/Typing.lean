@@ -82,15 +82,6 @@ abbrev TM := StateM TState
 
 def emit (st : Modules.Stage) (r : Rejection) : TM Unit := modify fun s => { s with staged := s.staged ++ [(st, r)] }
 
-/-- The declaration a nominal type's identity names, as part L13 names it: a
-host module's declaration in its standard library module. -/
-def DeclId.toRef (stdRoot : Modules.DirId) : DeclId → DeclRef
-  | .program m n => .decl m n
-  | .prelude n => .prel n
-  | .host path =>
-    let cs := (path.splitOn "::").drop 1
-    .decl ⟨stdRoot, cs.dropLast⟩ (cs.getLast?.getD "")
-
 /-- A verdict of `Judgments.lean` as a rejection at a site. -/
 def Verdict.toRejection (site : Site) : Verdict → Option Rejection
   | .reject rule _ at_ payload repair =>
@@ -292,8 +283,8 @@ def placeTy (cx : TCtx) (pt : Point) (p : PlaceW) (writing : Bool) : TM (Option 
                      else if lt.mt.isRef then (if l.sort == .param then .refParam else .localRef)
                      else .ownedValue }
           | none => none
-      | .target (.decl _ d) _ =>
-        some { mt := .owned (elabTy! cx.sc none d.constTy), root := .constItem, writable := false }
+      | .target (.decl (.decl m n) _) .namedConst =>
+        (namedConstTy cx.sc m n).map fun t => { mt := .owned t, root := .constItem, writable := false }
       | .target _ _ => none
     match start with
     | none => pure none
@@ -486,10 +477,11 @@ def typeCallee (sc : NameScope) (pt : Point) (q : Modules.Path) (member : Option
   | .ok x => .ok (match member, x with
     | some v, .target (.decl r d) _ =>
       if d.kind == .interface then some (.member r d v)
-      else some (.construct (DeclId.ofRef r) (some v))
+      else some (.construct (DeclId.ofRef sc.p.stdRoot r) (some v))
     | some v, .target (.prelude n _) _ => some (.construct (.prelude n) (some v))
-    | none, .target (.decl r _) _ => some (.construct (DeclId.ofRef r) none)
-    | none, .target (.variant r _ v) .enumVariant => some (.construct (DeclId.ofRef r) (some v))
+    | none, .target (.decl r _) _ => some (.construct (DeclId.ofRef sc.p.stdRoot r) none)
+    | none, .target (.variant r _ v) .enumVariant =>
+      some (.construct (DeclId.ofRef sc.p.stdRoot r) (some v))
     | none, .target (.prelude n _) .enumVariant =>
       match Prelude.variantOwner n with
       | some (e, _) => some (.construct e (some n))
@@ -796,6 +788,14 @@ def operationTypes (name : String) (xs : List XArg) : Option (List Ty) := do
   | some (.win _) => if ts.isEmpty then some [] else none
   | none => some ts
 
+/-- An operation call's operand types, in written order. OP-7 selects the
+row all written operands meet, each an owned value of its operand cell;
+no row reached through an operation's own spelling has a reference
+operand. One operand that fails to type, or that types as a reference,
+leaves the call no list. -/
+def operandTypes (cx : TCtx) (pt : Point) (c : CallW) : Option (List Ty) :=
+  c.args.mapM fun x => (Id.run ((atomTy cx pt x.2).run {})).1.bind MT.ownedTy?
+
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-5 3a7475cca875f430
 -- spec TYPE-5 60482e857a13aa07
@@ -814,17 +814,16 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
     let r ← constructionTy cx pt c id v
     pure (r.map ([·]), true)
   | some (.op name) =>
-    let mut tys : List Ty := []
-    for (_, a) in c.args do
-      match ← atomTy cx pt a with
-      | some (.owned t) => tys := tys ++ [t]
-      | _ => pure ()
+    -- Each operand has its own lookups and field accesses [TYPE-5].
+    checkOperands cx pt c.args
     -- Chapter 6 reports failed lookups at their individual argument
     -- sites. Only a complete expansion can reach the operation row.
     let some xs := (expandArgs cx.sc pt c.site c.targs).1 | return (none, false)
     let some targs := operationTypes name xs | do
       emit .semantic (plainRej "OP-7" c.site ["node", reprStr (Payload.resolution name .writtenArg)])
       return (none, false)
+    -- The row is asked only of every written operand's type [OP-7].
+    let some tys := operandTypes cx pt c | return (none, false)
     pure (((cx.sc.l3.opResult name targs tys).map fun t => [MT.owned t]), false)
   | some (.member r iface name) =>
     match ← memberCall cx pt c r iface name with
@@ -853,7 +852,7 @@ def callTy (cx : TCtx) (pt : Point) (c : CallW) : TM (Option (List MT) × Bool) 
       if let some r := extraCallArgs cx.sc.d pt c sig.generics then
         emit .semantic r
         return (none, false)
-      let psc := NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p cx.sc.m cx.sc.f { kind := .func, name := n, header := sig, site := c.site }
+      let psc := preludeScope cx.sc.pr cx.sc.l3 n sig
       let ps := expandParams psc sig.generics
       let some xs := (expandArgs cx.sc pt c.site c.targs).1 | do
         checkOperands cx pt c.args
@@ -1091,14 +1090,30 @@ def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List Ar
   | _ => pure ()
   pure out
 
+/-- A destructuring takes its type and const arguments from the place.
+The constructor name fixes only the nominal identity [TYPE-5, OWN-13]. -/
+def destructureOperand (id : DeclId) (site : Site) (actual : MT) : TM (Option Ty) := do
+  match actual with
+  | .owned (.named d ts cs) =>
+    if d = id then return some (.named d ts cs)
+  | .ref (.one (.named d _ _)) =>
+    if d = id then
+      emit .semantic (condRej "TYPE-7" 1 site [actual.text])
+      return none
+  | .owned (.run pg e) =>
+    emit .semantic (condRej "TYPE-7" 2 site [(Ty.run pg e).text])
+    return none
+  | _ => pure ()
+  emit .semantic (condRej "TYPE-5" 4 site [id.text, actual.text])
+  return none
+
 -- spec TYPE-2 ebb5caa725a2283f
-/-- A struct destructuring: its type name names a struct, never an opaque
-one; its binders take their fields' declared types after substitution, with
-owned mode. -/
-def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.Path) (bare : List TyW)
+/-- The named struct must be transparent. Each binder gets the declared
+field type at the operand's arguments, with owned mode. -/
+def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.Path)
     (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
     TM (List ((String × Point × ScopeKey) × LocalTy)) := do
-  let _ ← placeTy cx (some i) src false
+  let operand ← placeTy cx (some i) src false
   let use : NameUse := { path := q, domain := .constructor, admits := [.structCtor], role := "destructuring type name",
                          point := some i, site }
   match lookup cx.sc use with
@@ -1109,7 +1124,7 @@ def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.
     pure []
   | .ok (.target t _) =>
     let id := match t with
-      | .decl r _ => DeclId.ofRef r
+      | .decl r _ => DeclId.ofRef cx.sc.p.stdRoot r
       | .prelude n _ => .prelude n
       | _ => .prelude ""
     match cx.inv.find? id with
@@ -1118,11 +1133,12 @@ def destrTy (cx : TCtx) (i : Nat) (scope : List Nat) (site : Site) (q : Modules.
         emit .semantic (condRej "TYPE-2" 2 site [id.text])
         pure []
       else
-        let some (ts, cs) := writtenCallArgs cx (some i) site bare | return []
         note cx.sc id (fun r => .destructure r (binds.map (·.1)) rest) site
+        let some pl := operand | return []
+        let some ty ← destructureOperand id src.site pl.mt | return []
         pure (binds.filterMap fun (fld, b) =>
-          (decl.fields.find? fun (x : Field) => x.name == fld).map fun (f : Field) =>
-            ((b, some i, .block scope), ({ mt := .owned (f.ty.subst ts cs) } : LocalTy)))
+          (fieldOf cx.inv ty fld).map fun (ft, _, _) =>
+            ((b, some i, .block scope), ({ mt := .owned ft } : LocalTy)))
     | none => pure []
   | .ok _ => pure []
 
@@ -1192,8 +1208,8 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
     | .letList xs c =>
       let ms ← binderListTy cx pt xs c
       cx := { cx with locals := cx.locals ++ (xs.zip ms).map fun (x, mt) => ((x, pt, .block s.scope), { mt }) }
-    | .letDestr q bare binds rest src _ =>
-      let ls ← destrTy cx i s.scope s.site q bare binds rest src
+    | .letDestr q _ binds rest src _ =>
+      let ls ← destrTy cx i s.scope s.site q binds rest src
       cx := { cx with locals := cx.locals ++ ls }
     | .assign target e rootLive => assignTy cx pt target e rootLive
     | .call c =>

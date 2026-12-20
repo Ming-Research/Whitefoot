@@ -24,10 +24,10 @@ The same commit twice is the null run: both compilers are the same, and the
 comparison shows only this run's noise.
 
 The programs are the instrument's, not the commits': this checkout (the ref
-the workflow is dispatched on) holds `compare.py`, `bench.wf` and `interp.py`,
-and the inputs below come from pinned revisions, so that both arms compile
-the same source. The source must be accepted by both compilers. The wasm
-interpreter's generator and sources are this checkout's
+the workflow is dispatched on) holds `compare.py`, `bench.wf`, `tail.wf`,
+`hold.wf` and `interp.py`, and the inputs below come from pinned revisions,
+so that both arms compile the same source. The source must be accepted by
+both compilers. The wasm interpreter's generator and sources are this checkout's
 (`research/experiments/match-dispatch/wasm/`, not a commit's own: a commit
 older than the specification they were last edited for may reject them), and
 the Halo revision is the workflow input `halo`; a language change that makes
@@ -39,7 +39,7 @@ but this run's noise.
 
 | Group | Programs | Judged by |
 | --- | --- | --- |
-| `hash_map` | the seven `HashMap` operations at three sizes, memory cells and the candidate's scan hold times of [hash-map-compare](../hash-map-compare/README.md) | its decision rule, unchanged |
+| `hash_map` | the seven `HashMap` operations at three sizes, memory cells, the removal tails and their shrinking removals, and the candidate's scan hold times of [hash-map-compare](../hash-map-compare/README.md) | its decision rule, unchanged |
 | `interpreters` | Halo (Lua) running `fib(32)`, and the wasm interpreter v2h running CoreMark, 2000 iterations | the same rule, below |
 | `perf` (in the `interpreters` stage, 14900K only) | the same two programs under `perf stat` | not judged: counts, times, page faults and ratios |
 
