@@ -23,8 +23,8 @@ private theorem distinct_binders {bs : List (String × Nat)} (hf : fieldBindersF
 
 omit [DecidableEq Ty] in
 private theorem bind_targets {a : AState Ty} {name : String} {ls : List (Loc Ty)}
-    {subjects : List (Loc Ty × RPlace Ty)}
-    {h : Holder Ty} (hm : h ∈ (a.bindRef name ls subjects).holders) (hn : h.name = name) :
+    {subjects : RefSubjects Ty} {capturedRange : Bool}
+    {h : Holder Ty} (hm : h ∈ (a.bindRef name ls subjects capturedRange).holders) (hn : h.name = name) :
     h.targets = ls := by
   simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at hm
   rcases hm with ⟨_, other⟩ | rfl

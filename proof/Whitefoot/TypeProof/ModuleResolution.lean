@@ -527,7 +527,9 @@ private theorem binding_clean (h : DeclarationReports sc) : bindingFaults sc sc.
 -- Separate what lookup establishes from the reason an imported
 -- interface is present. Expansion has unit formation and each recorded
 -- path, whereas the module verdict also has SourceFormat.interfaces.
-private def Located (p : Modules.Program) (m : ModId) (r : DeclRef) (a : DeclView) : Prop :=
+/-- A reference from module `m` names a declaration of one of its module's
+records, or of the interface of a registered module `m` may name. -/
+def Located (p : Modules.Program) (m : ModId) (r : DeclRef) (a : DeclView) : Prop :=
   ∃ n, r = .decl n a.name ∧
     ((∃ f ∈ p.recordsOf n, a ∈ (p.view f).decls) ∨
       (p.isRegistered n = true ∧ p.mayName m n = true ∧ n ≠ m ∧ a ∈ (p.view n.interfaceFile).decls))
@@ -590,9 +592,11 @@ private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
   all_goals refine found _ _ _ (item_registered (m := m) (a := a) ?_) (by assumption) (by assumption)
   all_goals assumption
 
-private theorem name_located {name : String} {r : DeclRef}
+/-- A name alone resolves, in any domain, to a declaration its reference
+names that is `Located`. -/
+theorem name_located {name : String} {r : DeclRef} {dom : Domain}
     (hf : f ∈ p.recordsOf m)
-    (h : Modules.resolveName pr p m f .typeName name = some (.decl r d)) : Located p m r d := by
+    (h : Modules.resolveName pr p m f dom name = some (.decl r d)) : Located p m r d := by
   unfold Modules.resolveName at h
   split at h
   · split at h
