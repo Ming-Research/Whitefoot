@@ -106,7 +106,7 @@ from `b73ca3205` are unchanged.
 | Chapter6 1465 | FN-6 refuses a type argument with a free const index | The literal and parameter both pass. The trial descent into all const arguments also separates a nested product containing the parameter from a literal. |
 | Chapter6 2063 | TYPE-2 condition 4 at the field of `Reset<T>` containing `Reset<u8>` | The model accepts. The child returns to itself. The open parent does not. Putting a box around the child admits the declaration. |
 | Chapter6 2134 | Read back `Array<u8, 2 - 1>` from the instance | The nested read gave `none` while the operation alone read back unchanged. After #1057 both read back unchanged. |
-| Chapter6 2147 | FN-2 requires the one const argument of a source nominal | The arity test allows omission. A supplied argument passes too. Only the three dual-capacity forms have the corresponding runtime spelling. |
+| Chapter6 2147 | FN-2 requires the one const argument of a source nominal | The arity test allowed omission. A supplied argument passed too. See “Instance and substitution laws (#1282)” for the correction. |
 | Chapter6 2176 | The execution closure reaches the function passed to the inner call | With two functions that each call their formal, the closure reaches the inner function and misses its actual. Both programs pass the model. With one level it reaches the actual. |
 
 ### A path, a row and an instance
@@ -319,7 +319,7 @@ supply, so its row names piece 11 as a whole.
 | Piece and item | File | Statement or interface supplied | Premises from other pieces |
 | --- | --- | --- | --- |
 | 1 #505 | `Interface.lean` | Domains, operations and all shared statement types, including their sources and the checked segment extent computation | None |
-| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings; split into four parts (section "What the argument statements need (#1050)"); part 2, #1281, done (section "Nested function actuals (#1281)") | None |
+| 2 #1050 | `Arguments.lean` | `ExpandedArguments` covers ordered expansion, the ordinal correspondence, identity up to the erasure of function arguments nested in nominal arguments, arity and substitution including nested function bindings. See the split under #1050, nested actuals under #1281 and the laws under #1282. The checks and composition belong to #1283. | None |
 | 3 #1051 | `Rows.lean` | `TableNamesDistinct`, `EveryTypeOneRow`, `CellsCommuteWithSubstitution`, `CopyImpliesDrop`, `EqualityTypeIsCopy`, `ModifierRemovesCapability`, `HeapProjection` for Storage and Parts | None |
 | 4 #1052 | `FixedPoint.lean` | `SummaryFixedPoint` gives monotonicity, exhaustion and stability for the finite fact domains | None |
 | 5 #1053 | `Capabilities.lean` | `CopyDecides`, `DropDecides`, `EqTypeDecides`, `ConstAdmittedDecides`, `BoundGrantsCapability`, `InstantiationPreservesWellFormed` | The first five take `SummaryFixedPoint` from 4. The last is closed. Uses the merged substitution lemmas and 13e's `find_mem`. |
@@ -875,7 +875,7 @@ Two open statements read this change, one in each direction.
 
   The grammar rules out a token list that `takeItems` cannot split.
   The quantifier over record views still includes such lists.
-- A derivation implies a complete list. The third conjunct of
+- A derivation implies a complete list. The fifth conjunct of
   `EncodingFaithful` needs each condition `expandItem` and
   `bindingItems` check to follow from a premise of `Expands`. Four
   conditions were written differently:
@@ -891,10 +891,10 @@ Two open statements read this change, one in each direction.
     `bindingItems` now does too.
   - `suppliesFunction` and the fuel: an item that supplies a function
     position gives an argument of kind `fn`, which no position of
-    `interfacePositions` takes. A derivation is finite, so it enters
-    each binding at most once along a path. The proposed bound
-    `declCount` misses distinct modules reading one record, as the
-    [shared record example](#one-record-in-two-module-scopes-1384) shows.
+    `interfacePositions` takes. A path needs a bound on distinct binding
+    scopes. Counting stored declarations misses different modules reading
+    one record (section “Instance and substitution laws (#1282)” and
+    the [shared record example](#one-record-in-two-module-scopes-1384)).
 
   One difference remained. A binding entry's function was found by
   `lookup` in `bindingArgs` and by `Modules.resolveFn` in
@@ -1202,12 +1202,10 @@ Part 1, #1050 itself, corrected the model and the statements:
   function whose lists take one kind at each position at every depth the
   erasure keeps (`sameKinds`) and whose kept type parts are applied, up to
   `Argument.erase`, which drops the function arguments a nominal argument
-  writes. The depths the erasure keeps are the top-level list and each
-  function actual's own list, not a nominal's. Kinds must agree inside
-  function actuals because a type `u8` and an unvalued const `u8` write one
-  token; inside a nominal, `typePart` separates types from consts and
-  `Applied` fixes the split. `CheckedNominals` compares its keys up to the same
-  erasure.
+  writes. Kinds must agree inside function actuals because a type `u8`
+  and an unvalued const `u8` write one token. A nominal still needs the
+  order of its retained kinds (section “Instance and substitution laws
+  (#1282)”). `CheckedNominals` compares its keys up to the same erasure.
 - In place of `expand ↔ Expands`, `EncodingFaithful` states that `Expands` is
   functional, which is all a consumer reads of an executable expansion, so the
   model keeps one, `expandArgs`. With P3 and P4 corrected the rules' premises
@@ -1225,8 +1223,9 @@ What the three later parts owe:
   the concrete key `L3.encoding`. Done by #1281 (section "Nested function
   actuals (#1281)").
 - Part 3 covers the laws `Numbering`, `parameters` and `origins`, substitution,
-  arity, and `EncodingFaithful L3.encoding`. Its expansion uniqueness
-  conjunct is the statement of `L3.expands_functional` in `WrittenUses.lean`.
+  arity, and `EncodingFaithful L3.encoding` (section “Instance and
+  substitution laws (#1282)”). Its expansion uniqueness conjunct is the
+  statement of `L3.expands_functional` in `WrittenUses.lean`.
 - Part 4 covers `BindingChecks`, its `Route` witness read from
   `bindingCycle`'s path, and `ApplicationChecks`. The five items in
   [Binding and application checks](#binding-and-application-checks-1283)
@@ -1290,9 +1289,10 @@ What changed:
   `Declarations.lean` for both), and resolves them by `resolveFnsAt`.
   `bindingArgsAt`, `expandItemAt`, `expandArgsAt` and `resolveFnsAt` are one
   mutual block: a binding's entries can name a binding again.
-  - Its measure is the bindings followed, bounded by `declCount + 1` as
-    `bindingItems`' depth is; FN-3 condition 7 refuses a cycle. Within one
-    written list it is the list's tokens, which no nesting exceeds.
+  - Its measure is the bindings followed, with the scope bound shared
+    with `bindingItems` (section “Instance and substitution laws (#1282)”).
+    FN-3 condition 7 refuses a cycle. Within one written list the measure
+    is the list's tokens, which no nesting exceeds.
   - `expandArgs` is `expandArgsAt` at that bound. The shared `expanded_type`
     theorem in `TypeProof/PartTypes.lean` and the field proof in
     `TypeProof/ModuleFields.lean` use `expandItemAt` at the same bound.
@@ -1441,6 +1441,225 @@ exchange law described below. After adapting that fixture and the
 type and const readback proof in `ErasedRequests`, both `proof` and
 `static` passed on `a522c29ed`
 ([run 49733335138](https://github.com/Ming-Research/Whitefoot/actions/runs/49733335138)).
+
+### Instance and substitution laws (#1282)
+
+[`Arguments.lean`](../../../proof/Whitefoot/TypeProof/Arguments.lean)
+exports the following results in `Kernel.L3` for part 4 of #1050.
+
+| Statement in `Dependencies.lean` | Result |
+| --- | --- |
+| `ArgumentNumbering` | `numbering` relates the ordinal and the index within a kind in both directions. Substituting a formal selects the actual at that ordinal. |
+| `ParameterOrigins` | `parameter_origins` proves that zipping the positions and written origins loses nothing. `origins_nodup` makes the pairs of introduction and offset unique. |
+| `ArgumentSubstitution` | `substitution` preserves the kind and commutes with the type projection, including substitution of const expressions. |
+| `InstantiationArity` | `instantiation_arity` recovers the counts from a successful nominal check. |
+| `ArgumentEncoding` | `encoding_faithful` supplies all seven laws for `encoding`, including expansion uniqueness from `expands_functional` in `WrittenUses.lean` and the checker's `argument_projection`. |
+
+[The proof check at `b3fe5c76b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49798915965/job/153425637465)
+passed with these theorems, the guards below and the `StandardAxioms` check.
+`argumentNumbering`, `parameterOrigins`, `argumentSubstitution`,
+`instantiationArity` and `argumentEncoding` in `Kernel` have exactly these
+statements as their types, and `theorems.txt` lists the five as proved.
+`expandedArguments_of` still takes the four checks of
+[Binding and application checks](#binding-and-application-checks-1283),
+so `ExpandedArguments` stays open.
+
+In [`ArgumentEncoding.lean`](../../../proof/Whitefoot/TypeProof/ArgumentEncoding.lean),
+`key_readback` applies `constReadback` with an empty tail to each type and
+const. `encoded_functions` gives the list of child keys. To invert the
+encoding, `encoding_identity` first erases both sides. The order identifies
+the column to read next. Equal nominal types determine the declaration and
+the lengths of both columns, so the proof can descend into their retained
+arguments. At a function it reads the child key and repeats. Conversely
+erasure preserves the columns and all child keys. `nominal_order` shows
+that applications satisfying `fullArgument` for the same nominal in one
+scope meet the new order test, even across the two capacity forms.
+
+The guards under “FN-2 argument laws” in
+[`Chapter6Testing.lean`](../../../proof/Fixtures/Chapter6Testing.lean)
+use hand-built scopes for the binding probes. They establish no failure
+on parsed source. The model corrections below passed
+[proof at `10a720f5b`](https://github.com/Ming-Research/Whitefoot/actions/runs/49776631028/job/153348828062).
+
+**Count.** A program nominal `Cap` with one const parameter and no
+arguments needs FN-2 condition 1. The guard failed on
+[`626cac54e`](https://github.com/Ming-Research/Whitefoot/actions/runs/49771075880/job/153329722266).
+Supplying 1 succeeded, as did both capacity forms of `Array`.
+`instantiationFaults` now uses the same TYPE-12 row test as the written
+application check. The arity statement is unchanged.
+
+The two `checkCapSite` probes passed [before the count correction](https://github.com/Ming-Research/Whitefoot/actions/runs/49832666155/job/153544585474)
+and [failed after it](https://github.com/Ming-Research/Whitefoot/actions/runs/49832666117/job/153544582815).
+In `Option<Cap>` and in `Option<Arg>` with a later binding `Arg : I<Cap>`,
+the elaborated field reported the missing argument again at the field.
+`applicationFaults` now gives the sole FN-2 condition 1 report for
+these types. It visits the written `Cap` in the field or the binding.
+
+A function's parameter and result types take the same path. The probes
+for `fn f(x: Cap)`, `fn f() -> r: Cap` and `fn f(x: Option<Arg>)` with
+`Arg : I<Cap>` each expect one report at the written `Cap`. The first two
+failed with no report when the written application check skipped the
+heads of parameter and result types
+([run 50476222162](https://github.com/Ming-Research/Whitefoot/actions/runs/50476222162/job/155748142283)).
+All three failed with an extra report at `f` when the header again
+reported counts for them
+([run 50476224257](https://github.com/Ming-Research/Whitefoot/actions/runs/50476224257/job/155748148232)).
+
+**Bounds.** Condition 2 had the same fault. Beside `struct N<T: Int> {}`,
+the header reported `N<f64>` at the whole field in
+`struct H { item: Option<N<f64>> }` and at the whole function in
+`fn f(x: N<f64>)`. It reported `binding Arg : I<N<f64>> {}` only through a
+field that expands `Arg`, and there at that field. With no such field the
+binding was accepted. The four probes under “FN-2 report sites of
+condition 2” failed in the same way before and after the count correction
+([run 50490422070](https://github.com/Ming-Research/Whitefoot/actions/runs/50490422070/job/155791641947),
+[run 50490424291](https://github.com/Ming-Research/Whitefoot/actions/runs/50490424291/job/155791648130)).
+`applicationBoundFaults` now judges condition 2 at the heads
+`applicationFaults` reads, with the same site and `boundFaults` in the
+writing declaration's bounds. Header types give only TYPE-8 reports.
+Both checks use `DeclView.isTypeRoot` for the outer name. The header
+length alone misses types after the application roots. In the
+`Chapter6Testing` record for `struct H<const n: N<f64>> {}`, the
+type of `n` is such a root. The guard requires exactly one FN-2
+report, condition 2 at `N<f64>`.
+`instantiationFaults` remains the judgment of one elaborated type, with
+both conditions, and the arity and bound statements read it.
+When the counts or kinds disagree, no argument is paired with a bound,
+so `struct H { item: Option<N<f64, f64>> }` gives condition 1 alone at
+the written `N<f64, f64>`. With `boundFaults` also called on that branch
+the probe failed with an added condition 2 at the same site, and no
+other module failed
+([run 50509875065](https://github.com/Ming-Research/Whitefoot/actions/runs/50509875065/job/155851570257)).
+
+**Order.** Inside a nominal, splitting types from consts loses their
+interleaving. `Array` with children `[unit, 1]` and `[1, unit]` gives
+the same projected type, hence the same instance key. Both projections
+satisfy `Applied` in the fixed inventory, although FN-2 admits only the
+first order. Erasing function arguments leaves the two lists different.
+The [probe at `15d1b6589`](https://github.com/Ming-Research/Whitefoot/blob/15d1b6589e2f5533425f3e84b5e8095667617444/proof/Fixtures/Chapter6Testing.lean#L1477-L1496)
+proves `¬ EncodingFaithful encoding` with the former `sameKinds`, including
+`Declarations` via `ModuleFields.fixedDeclarations` on that commit.
+[The build](https://github.com/Ming-Research/Whitefoot/actions/runs/49776635435/job/153348843369)
+exited 1 with only the two order and two depth guards failing.
+
+The corrected premise compares retained kinds recursively inside
+nominals of the same declaration and retained length. A different head
+or length already distinguishes the projected types. This permits the
+two capacity forms to be compared. The guards also cover a callback
+containing a second nominal, different declarations and function positions
+removed by erasure. The key, the erasure and the checker use the same
+representation as before. Adding kind tags to the key would also change
+the typed view and its readers to distinguish an order FN-2 rejects.
+
+**Identity.** Two bindings called `B` in one module have different
+declarations. A separate interface view sees the second, whose entry
+names the first in its own record. The full reader gives `outer2` with
+`plain` as its function argument. A second example reads `Result<B, C>`,
+where `C` supplies the first `B`. The projected arguments must be
+`unit` and `u8` in that order. The full reader's guards passed on
+[`626cac54e`](https://github.com/Ming-Research/Whitefoot/actions/runs/49771075880/job/153329722266)
+and the checker's guards failed. Changing only the keys of `bindingItems`
+and `readBinding` to include the declaration alongside its reference
+made both projections agree on
+[`a353f8cb5`](https://github.com/Ming-Research/Whitefoot/actions/runs/49771071157/job/153329705567).
+Both builds exited 1, including an unfinished inverse probe. The later
+[passing run](https://github.com/Ming-Research/Whitefoot/actions/runs/49774487445/job/153341396486)
+also checks `sharedWork` and the member and call-path controls of #1281.
+The additional equality compares declaration records. Within one program
+`declSource` determines the file from precisely these two inputs.
+
+**Depth.** `sharedFileScope` lists the standard module's file in a bundle
+too. The bundle reads A, B, C and X. Its X names the standard module's A,
+which leads through B and C to a different X. One interface and five
+stored bindings yield eight distinct visits. On `15d1b6589`, the full reader
+and explicit depth 8 succeeded both through applications and through
+entries. The default depths 6 and 7 failed in the build linked above.
+`FullArguments.bound` counts the full reader's finite cover. For a file with
+`n` directory components there are `n + 1` package/module splits and
+one bundle identity. This bound covers every successful `scopeOf`
+independently of graph validity (`FullArguments.source_key` and
+`key_count`). The same paths occur in interface lookup, TYPE-9 call
+sites, FN-4 argument expansion and member resolution, and FN-6 member
+edges. The guards beside `sharedFileScope` exercise each reader with
+the same two records. Both checker memos use the projection of this
+cover to declaration references paired with declarations. The
+[const trace](#one-record-in-two-module-scopes-1384) uses the same
+cover with the file and module of each declaration.
+
+With the old depths and header cutoff, the [control at `9fb337a80`](https://github.com/Ming-Research/Whitefoot/actions/runs/50554744342/job/155991532282)
+failed all five reader guards and gave no FN-2 report for the const
+formal in **Bounds** above. The [same probes at `58ab03b54`](https://github.com/Ming-Research/Whitefoot/actions/runs/50554746345/job/155991536892)
+passed with the binding bound and the shared type root test.
+
+**Alternative.** The [source identity proof](https://github.com/Ming-Research/Whitefoot/blob/15d1b6589e2f5533425f3e84b5e8095667617444/proof/Fixtures/Chapter6Testing.lean#L1545-L1581)
+uses `Selection.InUnit`, a written path, `ArgumentsPass` and
+`InventoryConditionsGiveOnce` to identify two located bindings of one
+reference. It would save the declaration comparison. It would also
+restrict the fifth conjunct to selected, written inputs and require
+carrying those facts through the readers. It provides no bound on the
+number of distinct module identities of a record. Both field proofs
+have `ArgumentsPass` at the call chain's start. Requiring `Formed` would
+be circular in `moduleVerdictSources_of_parts`, which uses the fields to
+construct `Declarations`. The shared scope bound and declaration keys
+keep the implication from `Expands` independent of those premises.
+
+**Application cache.** In
+[`Declarations.lean`](../../../proof/Whitefoot/Declarations.lean),
+`elabItems` and `bindingStep` take the child reader as an argument.
+`bindingItems` checks depth, looks in the cache, calls `bindingStep` on
+a miss and publishes a success. The simulation in
+[`BindingTable.lean`](../../../proof/Whitefoot/TypeProof/BindingTable.lean)
+lifts preservation of successful child results through both operations,
+including the unconsumed tokens and a relation on the final memo states.
+
+For the proof, fix the program and its parameters. Let `R 0` be everywhere
+absent and `R (n+1)` apply those checks once with child lookups in `R n`.
+An empty successful list counts as present. The simulation gives inclusion
+of successive partial maps, preserving the value at every old key. Map
+each full reader key `(m, f, d)` to `(.decl m d.name, d)`. By the name and
+declaration test in `declSource`, this list covers every successful key.
+Counting its positions that are present works even with duplicates. A
+strict step increases that count, and an equal step repeats forever.
+Thus at `FullArguments.bound` the map is fixed. The executable checker need
+never enumerate these maps.
+
+The simulation has two different directions. An actual success at any
+depth from a memo whose entries agree with the fixed map belongs to that
+map (`sound`). Conversely, success in `R n` gives success at depth `n` from
+any such memo (`complete`). Both steps preserve memo agreement. Equality
+at each intermediate depth would fail on `sharedFileScope false`. After
+the successful depth-8 read of A, its memo contains A, so depth 1 can
+return it immediately. From an empty memo the same call must read B
+at depth 0, which fails before lookup. This guard, the empty introduction
+and the nested substitution controls passed before extracting `bindingStep`
+in [proof at `6ed1d01c6`](https://github.com/Ming-Research/Whitefoot/actions/runs/49784426135/job/153375692916).
+`ApplicationItems.lean` proves that a successful prefix read can be replayed
+with more tokens after it. `BindingApplications.lean` uses this fact and
+the fixed table to recover an application's arguments from `Expands`.
+
+**Entry cache.** [`ExpansionMemo.lean`](../../../proof/Whitefoot/TypeProof/ExpansionMemo.lean)
+relates the newest record for each key to the current path. A pending
+key belongs to the path. A completed key agrees with every derivation
+of the binding's arguments. A bound member (`B.m`) reads its binding's
+list from inside a function argument list, so no measure of the expanded
+list decreases on the way back to a binding. `Avoids S` instead repeats
+`Expands` with the bindings `S` entered on the path, and its binding rule
+requires the entered binding to lie outside `S`. A derivation that enters a
+binding inside that binding's own entries holds, at the innermost such
+entry, a reading of those entries that avoids it again (`Avoids.extend`),
+so every finite derivation has a reading from the empty path
+(`Expands.avoids`). The finite cover bounds the distinct visits on the path.
+
+`ArgumentResolution.lean` separates expansion of all items from resolution
+of raw functions. Later items may populate the cache, so a prefix must
+resume from any consistent cache on its path. Token count bounds the
+nesting of raw functions within each written list. In
+[`ArgumentProjection.lean`](../../../proof/Whitefoot/TypeProof/ArgumentProjection.lean),
+induction on that reading joins the two passes, and at a binding name it
+also gives the binding's resolved list, from which the resolution pass
+selects a bound member. Starting with an empty cache
+gives success, no diagnostics and agreement on types, consts and ordered
+kinds in any scope, without a module verdict.
 
 ### Binding and application checks (#1283)
 
@@ -1653,8 +1872,9 @@ in the unit and an empty TYPE-6 inventory report.
 applies the kind and scope result to that same list. The five other inputs
 to `expandedArguments_of` are `ArgumentNumbering`, `ParameterOrigins`,
 `ArgumentSubstitution`, `InstantiationArity` and `ArgumentEncoding` from
-the laws of #1282. All nine inputs and `ExpandedArguments` remain open in
-`theorems.txt`. The examples in `Fixtures/TypeInterface.lean` pass the
+the laws of #1282, which `theorems.txt` lists as proved (section
+“Instance and substitution laws (#1282)”). The four checks and
+`ExpandedArguments` remain open there. The examples in `Fixtures/TypeInterface.lean` pass the
 conditional result to `moduleFieldSources_of` and `partTypesFinite_of`.
 Both still take `LookupByRoleOnly`. The latter also takes `WrittenEdges`
 and shares the resolution and graph premises of the binding cycle proof.
@@ -2071,10 +2291,11 @@ piece 2 and the inventory and lookup statements of piece 10.
 
 One independent defect of piece 2 appeared in both runs. For `Cap`
 with no type parameters and one const parameter in `Inventory.of`,
-`instantiationFaults` accepts both argument lists empty and
+`instantiationFaults` accepted both argument lists empty and
 `namedRow id []` is none. The fifth conjunct of `ExpandedArguments`
 requires `RuntimeForm id` in exactly that case. A separate written FN-2
-check cannot prove this implication over arbitrary inventories.
+check cannot prove this implication over arbitrary inventories. See
+“Instance and substitution laws (#1282)” for the correction.
 
 Size estimates in Lean lines, inferred from the model and the trial,
 are 500–1,000 for the shared changes, controls, entries and join,
