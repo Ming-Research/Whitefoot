@@ -957,11 +957,13 @@ def namesStateB (a : Access) : Bool :=
   | .state _ => true
   | _ => false
 
-/-- The first member creates a shared object and returns. -/
+/-- The first member creates a shared object, releases its only handle and
+returns. -/
 def memberCreates : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((2, 0), [])] [] (0, 1)),
     fun _ => .finish (.ret [(statusOwned 0)]) ],
   [ fun a => .finish (.create .shared Owned.handles (u8 0) (v a "s") (1, 1)),
+    fun a => .finish (.scopeExit [] [(v a "s", Owned.handles)] (1, 2)),
     fun _ => .finish (.ret []) ],
   [ fun _ => .finish (.ret []) ]
 ]⟩
@@ -974,8 +976,7 @@ def memberReturn : Option (Machine Pt) :=
   memberLaunch.map fun m => runStrand memberCreates takeAll.solo [0] 20 m
 
 #eval (memberReturn.bind (·.strand? [0])).map fun st => (st.completed, st.frames.length, st.pending.length)
-#eval memberReturn.map fun m => (m.trace.size, (stepBy memberCreates takeAll.solo m [0]).isSome, m.strands.map (·.id))
-#eval memberLaunch.map fun m => (m.trace.size, m.strands.map (·.id), m.members.length)
+#eval memberReturn.map fun m => (m.trace.size, (stepBy memberCreates takeAll.solo m [0]).isSome)
 -- The first member completes alone from the launch, and the starter holds no
 -- object there.
 #guard (memberReturn.bind (·.strand? [0])).map (·.completed) == some true
