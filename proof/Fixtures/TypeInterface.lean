@@ -1234,23 +1234,31 @@ namespace ArgumentOrigins
 
 -- Only an introduced empty group supplies zero arguments. Without
 -- the introduction the call reports FN-3 before a list can be read.
-#guard [true, false].all fun introduced =>
+#guard [true, false].all fun introduced => [false, true].all fun located =>
   let i := ifaceView "I" [] (cat 2 9)
   let take := unitFnAt "take" 10 [{ name := "T" }]
   let g : Generic := { name := "I", kind := "interface", group := some (here "I") }
   let args := [tyN "I", tyP "u8"]
-  let d := fnView "caller" { generics := if introduced then [g] else [] }
+  let caller := fnView "caller" { generics := if introduced then [g] else [] }
     [unitCallAt "take" args 30] (cat 20 28)
+  let d := { caller with argumentSites := if located then [((0, 1), { argument := cat 31 32 })] else [] }
   let p := constructed [.decl i, .decl take, .decl d]
   let src := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
   let read := FullArguments.read src (some 0) (cat 30 35) args
-  let bad := (Stage.semantic, condRej "FN-3" 3 (cat 30 35)
+  let bad := fun site => (Stage.semantic, condRej "FN-3" 3 site
     ["I", "the application names no introduction in scope"])
+  let site := (d.sitesAt 0 1 (cat 30 35)).argument
+  let expected := if located then cat 31 32 else cat 30 35
+  site == expected &&
   if introduced then
     (applicationFaults src d).isEmpty && match read with
       | some [.int 8 false] => true
       | _ => false
-  else read.isNone && applicationFaults src d == [bad] && (argumentFaults src).contains bad
+  else
+    let reports := moduleStaged fixtureParams l3Fixture p bundleModule
+    read.isNone && applicationFaults src d == [bad (cat 30 35)] &&
+      (argumentFaults src).contains (bad (cat 30 35)) && reports.contains (bad (cat 30 35)) &&
+      reports.contains (bad site) == !located
 
 example {sc : NameScope} (checks : ApplicationChecks sc) (args : ArgumentsPass sc.pr sc.l3 sc.p)
     (s : Site) (a : Argument) (used : L3.Use sc s a) (id : DeclId) (xs : List Argument)
