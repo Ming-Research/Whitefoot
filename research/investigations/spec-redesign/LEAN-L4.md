@@ -6505,6 +6505,149 @@ the exact theorem types `StartAgrees` and `EdgeKeepsAgreement` and the
 `StandardAxioms` check for dependencies outside `propext`,
 `Classical.choice` and `Quot.sound`.
 
+## Scope exit with other strands (#1071)
+
+The single-strand argument in “Block E's proofs” predates #1221.
+`reached_shape` now takes `prog.sequential`. The conclusion of
+`ScopeExitStepAgrees` in `OwnProofs/Interface.lean` still covers every
+strand, including all its callers. Can an allowed row before a scope exit
+break agreement, even if executing the exit itself changes no stored value?
+
+### Two failures of the implication
+
+**Checked by the kernel.** On
+[`11565bdc0`](https://github.com/Ming-Research/Whitefoot/actions/runs/50589042966/job/156098655348),
+`Fixtures/ScopeExitProbe.lean` proves `¬ ScopeExitStepAgrees` twice,
+as `stateWrite` and `backedge`. Both pass `#standard_axioms_only`.
+This includes the merge at `8d691a8d4` requiring a fresh binding record
+at an atomic begin. `Fixtures/ScopeExitResearch.lean` supplies the
+executions and controls. The earlier
+[executable checks](https://github.com/Ming-Research/Whitefoot/actions/runs/50586196494)
+at `ab8ccb64b` passed. The first attempt to prove the negations at
+[`150001569`](https://github.com/Ming-Research/Whitefoot/actions/runs/50588536998)
+had two proof script errors and hit the elaboration limit. Separating
+the walk, naming the table explicitly and fixing the scripts sufficed.
+The successful build stages took 1196.074 s against 235 s for
+`proof-build` and 465.976 s against 290 s for `proof-build-cached-wide`,
+respectively. These different rebuilds do not measure the cost of a probe.
+
+Each proof uses `realizes_of_walk` for all interleavings, the creation
+walk as a function, lawful cells, no positive answers and no rebound
+holders. The second table changes only the declared state of `Shared`.
+`walksSame` proves this preserves the release walk on every input.
+`reachedSteps` connects the chosen schedule to `Machine.start`.
+`fails` supplies the actual `StepFrom`, including `AllAgree` and
+`AllShare` at the source, and an executing frame in run mode with no
+pending work. It checks the row ends in `.scopeExit` and contradicts
+agreement for the root strand in the unended successor.
+`Reached` asks for neither agreement at all earlier machines nor a
+race-free execution. These are hand-built chapter 7 bodies. There is no
+claim that a source passes the complete draft checks.
+
+* In `storeState`, function 0 node 2 writes through the statement's
+  reference to a shared word. An empty aggregate in place of the word
+  passes realization. The binding remains valid in the trace but
+  `heldFits` fails at node 3. Writing the integer 1 preserves both.
+  `fitsAfter` reads live owners, reached entry targets and argument
+  temporaries, none of which names this state. This is the exit case of
+  #1516's state evidence. Use its check of the captured state at row
+  exit, allowing the destinations of a pending update, and full fit at
+  handback. Checking the state when the guard starts waiting would lose
+  the legal interleaving in #1516. Keep one such check in the model.
+* In `interference true`, the parent holds the shared record and a
+  reference to field 0. It calls function 2. That function has no begin.
+  The path is 0 → 3, a backedge to 1, then 2 → 4. Node 1 ends a
+  statement and node 2 closes the named binding's scope.
+  `applyControl` completes the statement the strand holds, which is
+  the caller's. The child can now acquire the object. After 13 parent
+  steps and two child steps, child node 1 writes a well-shaped record
+  and exits. The parent still needs its reference. The whole write is
+  to a proper prefix [REF-2], so the trace invalidates it. The child
+  agrees. Writing just field 0 leaves the same value and both frames
+  agree. In both examples the exit list is empty. No pending release
+  has to execute to expose the failure.
+
+**Additional executable controls** in the same successful check move
+the start before the parent's statement and the join after it
+(`outsideBlock`). The guard waits for a nonzero field. The parent writes
+2, forms the field reference and calls function 2. While that function
+is at node 2 and its caller waits at node 7, the child writes 1.
+The whole-record and field writes again differ on the caller's validity
+and agreement. These controls check the full walk for realization and
+both invariants on the chosen source stacks, including the waiting
+caller. Replacing only the unmatched end by an empty node (`ordinary`)
+keeps the parent holding and the child's guard cannot take effect then.
+
+### Closing the gap in the graph
+
+**By inspection and the executable comparisons.** In `Realizes.lean`,
+`Body.opensOnEntry` uses only forward predecessors. For node 1 the
+outer option is absent. This differs from a reached node with no open
+statement. `Body.atomicsClosed` currently skips the absent case, even
+the backedge from the labelled node 3. The existing check at labelled
+nodes compares incoming edges and checks that the events can execute
+with the incoming label. Every forward edge from such a node contributes
+a label at its destination. The missing case is a backedge whose
+source has a label but whose head has none.
+
+**Proposed.** For a body containing any begin or end, require at every
+unlabelled head that all its backedge sources be unlabelled. An end alone
+must trigger the check. This adds an edge comparison to the existing
+pass. Prove by induction from node 0 that all reached points in these
+bodies have labels, including resumes, and that an end closes exactly
+the statement of this activation [SHARE-2, SHARE-3]. Treat bodies
+with neither event as preserving the enclosing statement. The isolated
+comparison `labelledBackedges` rejects `skippedEnd` and allows its
+unreachable version, the first concurrent case, a loop in a statement
+and a statement in a loop. It also rejects `ordinary` if applied to
+every body, hence the scope of the proposal. This leaves out some
+irregular graphs containing atomic events even if the backedge itself
+would be harmless. Propagating labels over all edges to a fixed point
+could keep those graphs at the cost of another traversal and proof
+of convergence. Checking just the end's spelling cannot identify the
+activation that owns the open statement.
+
+### Proof obligations after correction
+
+The following is a proposed decomposition. The counterexamples settle
+the need for correction. They establish no general preservation lemma.
+
+1. From `Reached` alone relate open statements on each stack to
+   `holding`, and show two distinct strands cannot hold the same object.
+   Use `reached_strands`, the graph result, `controlMatches` and
+   `atomicStep`. Before the guard takes effect the new binder exists but
+   grants no access. During a call the open statement remains the
+   caller's. After completion `evStep` invalidates its state paths
+   before the binding leaves scope. An old binder read by `stackRootTy`
+   supplies no evidence of holding or object lifetime.
+2. Track the roots needed by each stack through actual selections and
+   their formation, independent of earlier `AllAgree`. For state in a
+   surviving holder, keep the link to the open local binding or an
+   incoming selection under an older frame's statement. Carry this
+   distinction through event prefixes, joins and backedges by root
+   preservation (`Joins.Carries`), and through arguments, entry copies,
+   tail preparation, transfers and saved update destinations. Include
+   a range's base even when no element is selected. A start passes only
+   owned arguments. Keep #1070's origin and strict parameter bounds for
+   bindings. Its wider `accessible` classifies a state root only.
+3. Transport a passive stack through the acting row and the optional
+   scope end. `FrameRecords` and `FrameWrites` alone do not say that
+   the footprint misses the stack's observations. For external binding
+   writes use `WritesUnderRow` and parameter origins. For state use
+   `Access.admitted` and exclusive holding. Preserve root lookups,
+   existence, declared types, each successful selection and its
+   prefixes, the caller's saved destinations, and the trace suffix
+   conditions for the recorded holder, targets and base. Obtain the
+   global range well-formedness clause from the acting row's output.
+   Carry valuations with `CapturesKept`.
+4. For the acting stack use `RowEventsAgreeShared` with the source
+   target map, `SuspendedFramesAgree` and #1070's `ScopeExitRecords`.
+   The scope end must miss the holder itself as well as the places
+   just proved valid, for every caller too. Move the point with
+   `edgeKeepsAgreement` and the final analysis pass, even if pending
+   releases prevent running the destination. The exit queues releases.
+   #1072 concerns the next step that performs one.
+
 ## Instances found before block F's proofs
 
 The research for block F (#819) ran twelve more programs against the
