@@ -54,14 +54,7 @@ def requests (i : ModuleInput) : List ModId :=
 
 def readView (m : ModId) (v : ScopeView) (fetch : FileId → Option RecordView) : ScopeView :=
   let keys := (ofView m v).requests
-  -- Temporary negative control for the two entry-preservation guards.
-  let p := (ofView m v).program
-  let graphs := v.graphs.map fun (d, g) =>
-    if p.isBundleModule m || (p.graphAt p.ownRoot).bindings.any
-        (fun b => p.boundPackage p.ownRoot b.name == some d) then
-      (d, { g with entries := [] })
-    else (d, g)
-  { v with graphs, interfaces := keys.map fun n => (n, fetch n.interfaceFile) }
+  { v with interfaces := keys.map fun n => (n, fetch n.interfaceFile) }
 
 def read (p : Program) (m : ModId) : ModuleInput :=
   ofView m (readView m (ownView (withEntries p []) m) (hit p))
