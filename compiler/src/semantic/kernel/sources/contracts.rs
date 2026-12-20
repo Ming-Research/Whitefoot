@@ -836,7 +836,11 @@ pub(crate) fn clause_roots(
         linear_reads(start, &mut reads);
         linear_reads(end, &mut reads);
     }
-    for read in clause.path_reads.iter().chain(&clause.guard_reads).chain(clause.conclusion_reads.iter().flatten()) {
+    for read in clause.path_reads.iter()
+        .chain(clause.endpoints.iter().flat_map(|endpoint| &endpoint.reads))
+        .chain(&clause.guard_reads)
+        .chain(clause.conclusion_reads.iter().flatten())
+    {
         read_reads(read, &mut reads);
     }
     for relation in clause.guards.iter().chain(&clause.conclusions) {

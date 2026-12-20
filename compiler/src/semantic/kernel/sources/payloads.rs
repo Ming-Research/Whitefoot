@@ -88,9 +88,9 @@ pub(crate) struct Payload {
     /// The instance a contract's goal is judged of [REL-6, DIAG-1]: the
     /// callee of a call's requirement, the function itself at its exits.
     pub(crate) instance: Option<String>,
-    /// A contract's first atom not derived, spelled [REL-6]: the first
-    /// relation of the judgment's residual, or the obligation where the
-    /// residual names none.
+    /// A contract's first atom not derived, spelled [REL-6]: the failed
+    /// endpoint condition, the first residual relation or the obligation
+    /// where the judgment has no finer residual.
     pub(crate) first_not_derived: Option<String>,
     /// The repair's alternatives [DIAG-5].
     pub(crate) repairs: Vec<String>,
@@ -136,10 +136,11 @@ pub(crate) fn payload(
             .clone()
             .unwrap_or_else(|| described("the range clause of the contract")),
     };
-    let first_not_derived = match (contract, judged.residual.first()) {
-        (false, _) => None,
-        (true, Some(first)) => Some(spell_relation(walk, state, point, first)?),
-        (true, None) => Some(obligation.clone()),
+    let first_not_derived = match (contract, &judged.endpoint, judged.residual.first()) {
+        (false, _, _) => None,
+        (true, Some(atom), _) => Some(atom.clone()),
+        (true, None, Some(first)) => Some(spell_relation(walk, state, point, first)?),
+        (true, None, None) => Some(obligation.clone()),
     };
     let repairs = match disposition {
         Disposition::Refuted => vec![words::change_what_reaches(&construct, &obligation)],

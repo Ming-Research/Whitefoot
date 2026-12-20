@@ -30,6 +30,9 @@ pub(crate) struct Judged {
     /// conjunction, and otherwise the goal; a range clause's goal, which no
     /// relation over values states, leaves nothing.
     pub(crate) residual: Vec<Relation<ValueId>>,
+    /// A failed endpoint atom can name bound variables, which have no
+    /// state value. Keep its source spelling for REL-6.
+    pub(crate) endpoint: Option<String>,
 }
 
 impl Judged {
@@ -40,7 +43,7 @@ impl Judged {
             (Outcome::Proved, _) | (_, Claim::Clause { .. } | Claim::Instance(_)) => Vec::new(),
             (_, Claim::Relation(relation)) => vec![relation.clone()],
         };
-        Self { outcome, residual }
+        Self { outcome, residual, endpoint: None }
     }
 }
 
@@ -183,11 +186,14 @@ impl Derivation for One {
     /// instance of a range clause at written values is derived whole [PRF-2].
     fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
         let mut range = |posed| -> Result<Option<Judged>, StateFailure> {
-            let Some((outcome, work)) = derive::decide_goal(state, point, &goal.assuming, posed, self.shortcuts)? else {
+            let Some(judgment) = derive::decide_goal(state, point, &goal.assuming, posed, self.shortcuts)? else {
                 return Ok(None);
             };
-            self.work = derive::add(self.work, work);
-            Ok(Some(Judged::whole(outcome, goal)))
+            self.work = derive::add(self.work, judgment.work);
+            Ok(Some(Judged {
+                endpoint: judgment.endpoint,
+                ..Judged::whole(judgment.outcome, goal)
+            }))
         };
         let relation = match &goal.claim {
             Claim::Relation(relation) => relation,
@@ -222,6 +228,7 @@ impl Derivation for One {
         Ok(Some(Judged {
             outcome: judgment.outcome,
             residual,
+            endpoint: None,
         }))
     }
 

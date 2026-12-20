@@ -56,6 +56,9 @@ pub(crate) enum Formed<K> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RangeClause<K> {
     pub(crate) binders: Vec<(Linear<K>, Linear<K>)>,
+    /// Lower and upper endpoint reads, before cancellation, in the
+    /// scope of the preceding binders [REL-1, REL-3, REL-4].
+    pub(crate) endpoints: Vec<Endpoint<K>>,
     /// [INV-2] A lifted invariant holds only where the path to its
     /// declaring part is defined, even if its comparison is constant.
     pub(crate) path_reads: Vec<K>,
@@ -65,6 +68,30 @@ pub(crate) struct RangeClause<K> {
     /// when like terms cancel. Its definedness still uses that read.
     pub(crate) guard_reads: Vec<K>,
     pub(crate) conclusion_reads: Vec<Vec<K>>,
+}
+
+/// The complete reads select instances. Each selection along the way
+/// owes its own condition before the clause is judged [REL-4].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Endpoint<K> {
+    pub(crate) scope: usize,
+    pub(crate) reads: Vec<K>,
+    pub(crate) checks: Vec<EndpointCheck<K>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct EndpointCheck<K> {
+    /// The read up to and including this subscript or payload.
+    pub(crate) selection: K,
+    pub(crate) condition: ReadCondition,
+    pub(crate) spelling: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReadCondition {
+    Nonnegative,
+    BelowLength,
+    HasVariant,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -389,6 +416,22 @@ fn mapped_reads<K, L>(reads: &[K], map: &mut impl FnMut(&K) -> Linear<L>) -> Vec
     reads.iter().flat_map(|key| map(key).terms).map(|(key, _)| key).collect()
 }
 
+impl<K> Endpoint<K> {
+    fn map_keys<L>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Endpoint<L> {
+        Endpoint {
+            scope: self.scope,
+            reads: mapped_reads(&self.reads, map),
+            checks: self.checks.iter().flat_map(|check| {
+                map(&check.selection).terms.into_iter().map(|(selection, _)| EndpointCheck {
+                    selection,
+                    condition: check.condition,
+                    spelling: check.spelling.clone(),
+                })
+            }).collect(),
+        }
+    }
+}
+
 impl<K: Ord + Clone> Formed<K> {
     /// The formed relation over other keys, as [`Relation::map_keys`] maps
     /// each relation and [`Linear::map_keys`] each bound.
@@ -410,6 +453,7 @@ impl<K: Ord + Clone> Formed<K> {
                     .map(|guard| guard.map_keys(map))
                     .collect::<Result<_, _>>()?,
                 path_reads: mapped_reads(&clause.path_reads, map),
+                endpoints: clause.endpoints.iter().map(|endpoint| endpoint.map_keys(map)).collect(),
                 guard_reads: mapped_reads(&clause.guard_reads, map),
                 conclusion_reads: clause.conclusion_reads.iter().map(|reads| mapped_reads(reads, map)).collect(),
                 conclusions: clause
@@ -508,6 +552,16 @@ pub(crate) enum Step {
     /// An integer read identifying the storage version of the whole
     /// selection, the read `unchanged` compares.
     WholeSelection,
+}
+
+impl Step {
+    pub(crate) fn conditions(&self) -> &'static [ReadCondition] {
+        match self {
+            Self::Index(_) => &[ReadCondition::Nonnegative, ReadCondition::BelowLength],
+            Self::Payload { .. } => &[ReadCondition::HasVariant],
+            _ => &[],
+        }
+    }
 }
 
 /// Which version of the state a read reads.

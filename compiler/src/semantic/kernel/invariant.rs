@@ -248,17 +248,23 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Result<Formed
     Ok(Ok(Formed::Forall(match lifted {
         Formed::Plain(relation) => RangeClause {
             binders: path_binders.collect(),
+            endpoints: Vec::new(),
             path_reads,
             guards: Vec::new(),
             conclusions: vec![relation],
             guard_reads: Vec::new(),
             conclusion_reads: vec![Vec::new()],
         },
-        Formed::Forall(own) => RangeClause {
-            binders: path_binders.chain(own.binders).collect(),
-            path_reads,
-            ..own
-        },
+        Formed::Forall(mut own) => {
+            for endpoint in &mut own.endpoints {
+                endpoint.scope += subscripts;
+            }
+            RangeClause {
+                binders: path_binders.chain(own.binders).collect(),
+                path_reads,
+                ..own
+            }
+        }
     })))
 }
 

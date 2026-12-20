@@ -19,7 +19,9 @@
 //! stops the judgment as unsupported. Leaving a clause out would also
 //! leave its instances out of the structural ceilings.
 
-use super::super::super::relation::{Atom, CompareOp, Linear, RangeClause, Read, Relation, Root, Step as ReadStep};
+use super::super::super::relation::{
+    Atom, CompareOp, EndpointCheck, Linear, RangeClause, Read, ReadCondition, Relation, Root, Step as ReadStep,
+};
 use super::super::super::state::facts::{ClauseRoots, Instance};
 use super::super::super::state::values::ValueId;
 use super::super::super::state::{Point, StateFailure};
@@ -33,21 +35,6 @@ use crate::semantic::model::{CheckedMeasure, CheckedType, MeasureCell};
 /// The clauses step 1 instantiates, and the instances the facts state at
 /// written values, each with its values' expressions.
 pub(crate) type RangeClauses = (Vec<Clause>, Vec<(Clause, Vec<Lin>)>);
-
-impl RangeClause<Read> {
-    /// [REL-3, REL-4] Endpoint reads in written order, with the number
-    /// of binders in scope at each. Guards and conclusions owe no reads.
-    pub(crate) fn endpoint_reads(&self) -> impl Iterator<Item = (usize, Vec<Read>)> + '_ {
-        self.binders.iter().enumerate().flat_map(|(scope, (lower, upper))| {
-            [lower, upper].into_iter().filter_map(move |endpoint| {
-                let mut reads = Vec::new();
-                linear_reads(endpoint, &mut reads);
-                reads.retain(|read| read.steps.iter().any(|step| matches!(step, ReadStep::Index(_) | ReadStep::Payload { .. })));
-                (!reads.is_empty()).then_some((scope, reads))
-            })
-        })
-    }
-}
 
 impl Former<'_, '_> {
     /// [PRF-1] the first repetition among named range steps. Compare the
@@ -177,15 +164,16 @@ impl Former<'_, '_> {
         at: Point,
         roots: &ClauseRoots,
         scope: usize,
-        reads: &[Read],
+        check: &EndpointCheck<Read>,
     ) -> Result<Option<Clause>, StateFailure> {
         let Some(mut goal) = self.prefix(clause, at, roots, scope)? else {
             return Ok(None);
         };
-        let Some(owed) = self.defined(at, roots, reads)? else {
+        let position = check.selection.steps.len() - 1;
+        let Some(literal) = self.condition(at, roots, &check.selection, position, check.condition)? else {
             return Ok(None);
         };
-        goal.conclusions = owed.into_iter().map(|literal| Conclusion { literal, defined: Vec::new() }).collect();
+        goal.conclusions.push(Conclusion { literal, defined: Vec::new() });
         Ok(Some(goal))
     }
 
@@ -206,6 +194,11 @@ impl Former<'_, '_> {
         for (lower, upper) in &clause.binders {
             linear_reads(lower, &mut shared);
             linear_reads(upper, &mut shared);
+        }
+        for endpoint in &clause.endpoints {
+            if !self.keep_reads(at, roots, &endpoint.reads, &mut shared, &mut formed.cancelled)? {
+                return Ok(None);
+            }
         }
         for guard in &clause.guards {
             relation_reads(guard, &mut shared);
@@ -320,39 +313,10 @@ impl Former<'_, '_> {
         let mut defined: Vec<TemplateLiteral> = Vec::new();
         for read in reads {
             for (position, step) in read.steps.iter().enumerate() {
-                let prefix = Read {
-                    steps: read.steps[..position].to_vec(),
-                    ..read.clone()
-                };
-                let mut owed = Vec::new();
-                match step {
-                    ReadStep::Index(offset) => {
-                        let length = self.length(at, roots, prefix)?;
-                        let (Some(subscript), Some(length)) = (self.linear(at, roots, offset)?, length) else {
-                            return Ok(None);
-                        };
-                        // `0 <= s` and `s < length`, that is `s - length + 1 <= 0`.
-                        let mut low = Template::constant(Num::ZERO);
-                        add_scaled(&mut low, &subscript, &Num::from(-1));
-                        let mut high = subscript;
-                        add_scaled(&mut high, &length, &Num::from(-1));
-                        high.constant = high.constant.plus(&Num::ONE);
-                        owed.push(TemplateLiteral { lin: low, rel: Rel::Le });
-                        owed.push(TemplateLiteral { lin: high, rel: Rel::Le });
-                    }
-                    ReadStep::Payload { variant, .. } => {
-                        let mut tagged = prefix;
-                        tagged.steps.push(ReadStep::Tag);
-                        let Some(tag) = self.read(at, roots, &tagged)? else {
-                            return Ok(None);
-                        };
-                        let mut lin = tag;
-                        lin.constant = lin.constant.minus(&Num::from(i128::from(*variant)));
-                        owed.push(TemplateLiteral { lin, rel: Rel::Eq });
-                    }
-                    _ => {}
-                }
-                for literal in owed {
+                for &condition in step.conditions() {
+                    let Some(literal) = self.condition(at, roots, read, position, condition)? else {
+                        return Ok(None);
+                    };
                     if !defined.contains(&literal) {
                         defined.push(literal);
                     }
@@ -360,6 +324,43 @@ impl Former<'_, '_> {
             }
         }
         Ok(Some(defined))
+    }
+
+    /// The same [REL-4] atom, whether owed before a range goal or
+    /// guarding a conclusion in an instance.
+    fn condition(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        read: &Read,
+        position: usize,
+        condition: ReadCondition,
+    ) -> Result<Option<TemplateLiteral>, StateFailure> {
+        let prefix = || Read { steps: read.steps[..position].to_vec(), ..read.clone() };
+        let literal = match (&read.steps[position], condition) {
+            (ReadStep::Index(offset), ReadCondition::Nonnegative) => {
+                let Some(subscript) = self.linear(at, roots, offset)? else { return Ok(None) };
+                let mut lin = Template::constant(Num::ZERO);
+                add_scaled(&mut lin, &subscript, &Num::from(-1));
+                TemplateLiteral { lin, rel: Rel::Le }
+            }
+            (ReadStep::Index(offset), ReadCondition::BelowLength) => {
+                let Some(length) = self.length(at, roots, prefix())? else { return Ok(None) };
+                let Some(mut lin) = self.linear(at, roots, offset)? else { return Ok(None) };
+                add_scaled(&mut lin, &length, &Num::from(-1));
+                lin.constant = lin.constant.plus(&Num::ONE);
+                TemplateLiteral { lin, rel: Rel::Le }
+            }
+            (ReadStep::Payload { variant, .. }, ReadCondition::HasVariant) => {
+                let mut tagged = prefix();
+                tagged.steps.push(ReadStep::Tag);
+                let Some(mut lin) = self.read(at, roots, &tagged)? else { return Ok(None) };
+                lin.constant = lin.constant.minus(&Num::from(i128::from(*variant)));
+                TemplateLiteral { lin, rel: Rel::Eq }
+            }
+            _ => return Err(StateFailure("a definedness condition does not match its selection".to_owned())),
+        };
+        Ok(Some(literal))
     }
 
     /// [MSR-1, REL-4] A fixed length is its constant. Otherwise read the
@@ -447,7 +448,9 @@ impl Former<'_, '_> {
             return Ok(None);
         }
         let key = if tag { AtomKey::Tag(value) } else { AtomKey::Value(value) };
-        if indexes.is_empty() {
+        // A fixed measure below a subscript can already be a constant
+        // [MSR-1]. Its selection still owes the subscript's bounds.
+        if indexes.is_empty() || self.constant_of(key).is_some() {
             return Ok(Some(lin_template(&self.lin(key)?)));
         }
         let Some((base, path)) = self.read_base(0, tag, value) else {
