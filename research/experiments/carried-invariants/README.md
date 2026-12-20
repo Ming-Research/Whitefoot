@@ -6,6 +6,16 @@ what the checker can distinguish at a call. The [graph comparison](#extraction-g
 measures the work to decide each limit. The [calibration](#supplementary-observations)
 observes the checker on the same family of types.
 
+The [focused workflow](https://github.com/Ming-Research/Whitefoot/blob/53c441c515dc0b71fddf9b72f5ffdd4053519cfc/.github/workflows/tmp-carry-extract.yml)
+at `53c441c51` gives the commands for [run 50567403995](https://github.com/Ming-Research/Whitefoot/actions/runs/50567403995).
+Request `tmp-carry-extract.yml` at that revision through `run_tests`.
+The extraction job includes the pilot, the altered observations
+and duplicate lift, the small graphs, the boundary programs, the pinned
+compositions and the independent deep samples. The model job checks
+the graph tool and reproduces the saved counter and elapsed tables.
+The original [pilot](#reproduce-the-pilot) and the [NUC calibration](#elapsed-controls)
+have separate measurement revisions.
+
 ## Reproduce the pilot
 
 The manual trial commit is `9bfeb8bc0e55f2710f79e3e4f7f55921a4a4980c`.
@@ -325,6 +335,14 @@ The [nested](inputs/need-split.wf) and [payload](inputs/twice-split.wf)
 trials expose limits of splitting. Print their paths and compare them
 with `fixture-need` and `fixture-twice`, including the original variant
 guards. Field names alone cannot establish that two tags agree.
+The [comparison excerpts](rewrites.txt) retain the 21 input rows,
+declaration counts, additions to [model.tsv](model.tsv) and
+[transitions.txt](transitions.txt), and the paths, answers and work
+of these trials. The source of `fork-whole` is `fork(2, true)` in
+[extract.rs](extract.rs). The two original fixtures include the
+adversarial test's shared declarations. Their byte counts include
+those declarations. In the excerpts the digest lines use paths
+relative to the checkout for sources and to the dump for observations.
 
 [downstream.sh](downstream.sh) takes a checkout at the repository pin,
 prints the module graph digest and a digest of the sorted source

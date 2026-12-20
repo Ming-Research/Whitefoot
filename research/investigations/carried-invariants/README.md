@@ -6,6 +6,14 @@ would each proposed structural limit exclude, and how much work would
 it take to discover excess? Compare on identical sources. This supplies
 evidence for #1105. It selects no limit or language change.
 
+Sharing saves repeated traversal. A checker that still
+consumes each path must handle all M occurrences on admission. On the
+boxed fork at K = 2, both bounded searches established excess with
+three items at depths 2–16. At depth 10 the full two-call check
+already needed 2,048 answers. See the [choices](#what-sharing-buys),
+[source transitions](#boundaries-and-repairs) and
+[coverage by stage](#coverage-by-stage).
+
 ## What to count
 
 Use the [draft](../../../spec/next/kernel-spec.md) FN-2, FN-6, OWN-15,
@@ -441,9 +449,11 @@ nor a prediction of checking time.
 
 ### Boundaries and repairs
 
-The [first 27 programs](../../experiments/carried-invariants/transitions.txt)
-from the [generator](../../experiments/carried-invariants/transitions.py)
-use a single group with fields in digit order. Equal digits denote
+The [generator](../../experiments/carried-invariants/transitions.py)
+starts with a single group with fields in digit order. The
+[first 27 programs](../../experiments/carried-invariants/transitions.txt)
+and [two additional splits](../../experiments/carried-invariants/rewrites.txt)
+cover both sides of the transitions below. Equal digits denote
 the same declaring type and rank. Each leaf declares one bound on
 its own field. Minimal sources retain just the reference parameter
 beside the entry point. The table gives the least positive K. For
@@ -471,8 +481,11 @@ but C allows one pair to consume capacity gained from unrelated
 reachable declarations. Reordering declarations does not affect the
 thresholds. No reading selects K.
 
-For each group with more than two fields the split program puts
-field i in parameter ⌊i/2⌋ at local ordinal i mod 2. Keeping singleton
+At K = 1 the first two-field repetition `00` exceeds all three
+limits and the first independent pair `01` exceeds only A. Splitting
+each into two singleton owners brings both to (1,1,1). At K = 2 the
+split of each larger group puts field i in parameter ⌊i/2⌋ at local
+ordinal i mod 2, starting at zero. Keeping singleton
 wrappers preserves the nonempty path of every leaf. The original entry
 facts and call obligations correspond in order. Both callers own their
 parameters and only the negative one writes the last field before
@@ -490,6 +503,49 @@ source allocation or dynamic check. Runtime cost was not measured.
 The examples do not justify splitting a joint invariant, an aliased
 owner or a whole-value result without a way to retain the original
 relation and ownership at recombination.
+
+#### Splitting larger values
+
+The [additional trials](../../experiments/carried-invariants/rewrites.txt)
+measure thresholds over all roots and visits over all recorded uses.
+Each triple is the smallest K for A, B and C respectively. The last
+two original programs include shared fixture declarations absent
+from their splits, so the byte differences there include that change.
+
+| Input and split | Thresholds | Source bytes | Prefix visits | Result |
+| --- | --- | ---: | ---: | --- |
+| [Depth-two fork](../../experiments/carried-invariants/inputs/fork-split.wf) | (4,4,4) → (2,2,2) | 392 → 513 | 75 → 79 | All eight answers proved in order |
+| [Nested fields](../../experiments/carried-invariants/inputs/need-split.wf) | (3,2,2) → (2,1,1) | 624 → 649 | 42 → 46 | Order changed, OP-2 remains |
+| [Variant fields](../../experiments/carried-invariants/inputs/twice-split.wf) | (4,2,2) → (2,2,2) | 615 → 471 | 12 → 13 | Order and possible tags changed |
+
+For the fork, move the outer `left` and `right` boxes to separate
+owners in that order. Each still contains both inner branches.
+At both entries and both calls, each of the four original paths
+retains its fields, box contents and bound. Both sources pass.
+The split adds one owned parameter, one extra reference per call
+and 22 syntax nodes. The caller still takes eight shortcuts, eight
+theory calls and 32 literals. Both functions are pure, make no writes
+and return unit. There is no extra proof or allocation in the source.
+
+For [the nested original](../../../compiler/src/semantic/kernel/sources/tests/invariants.rs),
+the split keeps the reads of `mid.pad` and the separate leaf's `v`,
+the sum, and the direct leaf argument. The other top-level field
+gets its own parameter. Both versions have no writes. The three
+carried goals prove, but `mid, leaf, mid.leaf` becomes
+`mid, mid.leaf, leaf` at entry and at the call. A first failure
+could move. Preserving order would require interleaving the owners'
+items. The active check leaves `a + b` unproved in both versions
+(line 23, column 11 in the split).
+
+In [the payload original](../../../compiler/src/semantic/kernel/sources/tests/invariants/adversarial.rs)
+one tag selects either `Left.one` or both `Right.two` and
+`Right.three`. The split moves `Right.three` before the two ranks
+on `Right.two`. It also admits a right leaf paired with a left
+second argument that has no `two`. Recovering the original requires
+both a common tag and the old order. Both pure functions pass, have
+no call or write and return unit. Neither this extra reference nor
+the extra argument in the nested trial restores the missing guarantee.
+No trial measures runtime costs.
 
 ### Isolated retry
 
@@ -674,6 +730,52 @@ at `24dc5e402` requested the declared depth 11 alone with
 1,070 s deadline with exit 124. The required row was absent and the
 comparison failed. This log does not identify the responsible operation.
 
+The [focused retry](https://github.com/Ming-Research/Whitefoot/actions/runs/50567404408/job/156031290585)
+at `7e74751db` on a Xeon 6975P-C added `CARRY_PROGRESS=1` to
+`CARRY_VARIANT=leaf CARRY_PARALLEL_REPLAY=1 CARRY_CALIBRATE=11 bash "$PREPARE" calibrate`.
+The depth-one control logged two lift entries at each of the caller's
+three points and completed with six lifts and four proved answers.
+At depth 11, `need` again finished including the three replays. The
+last progress messages in the original `pass` walk were as follows.
+
+| Consumer | Point | Last observed lift entry |
+| --- | --- | ---: |
+| Entry facts | [0,0] | 2,048 |
+| First call | [0,2] | 2,048 |
+| Second call | [0,4] | 256 |
+
+Each message reports entry at a power of two. These are lower bounds.
+The last invocation's result and the total work are unknown. The
+command again exited 124 at 1,070 s. With no row for the requested
+(11, declared) pair, the calibration check exited 1.
+
+### Coverage by stage
+
+This table combines availability only. The ratios above use adjacent
+samples within each series. The walk column includes observed boundary
+lists, original lift counts by consumer, facts, goals, answers,
+derivation counters, fresh-walk allocations and all three comparisons.
+Isolated phases cover requests and bytes for list production and
+one lift per item. Elapsed samples are separate for all three phases.
+
+| Variant | Function | Depths | Walk | Isolated phases | Elapsed |
+| --- | --- | --- | --- | --- | --- |
+| Empty | Both | 0–1 | Complete | Complete | Complete |
+| Empty | Both | 2–12 | Complete | Complete | Unattempted |
+| Declared | Both | 0–1 | Complete | Complete | Complete |
+| Declared | Both | 2–8 | Complete | Complete | Unattempted |
+| Declared | Both | 9–10 | Complete on retry | Complete | Unattempted |
+| Declared | `need` | 11–12 | Complete in the entry series | Complete | Unattempted |
+| Declared | `pass` | 11 | Interrupted twice | Complete in isolation | Unattempted |
+| Declared | `pass` | 12 | Unattempted | Complete in isolation | Unattempted |
+
+The first sweep at 0–4 lacks actual lift readings. The supplementary
+sweep supplies them independently. After two interruptions before
+even the first full caller walk at 11, the larger caller was left
+untried under the same hosted command deadline. The 10→11 and 11→12
+caller walk comparisons remain unmeasured. The isolated series
+cannot fill those gaps. Timings stop at the calibration below.
+
 ### Elapsed samples on the NUC
 
 The [calibration and retrieval](../../experiments/carried-invariants/README.md#elapsed-controls)
@@ -699,3 +801,43 @@ no positive-M doubling. Depths 2–12 have no elapsed samples. The
 registered linearity test concerns the counters, already falsified,
 and supplies no elapsed threshold to distinguish with a larger run.
 Neither build times a whole-source check inside these intervals.
+
+## What sharing buys
+
+The [negative controls](https://github.com/Ming-Research/Whitefoot/actions/runs/50567403783/job/156031288540)
+showed that the tool missed duplicate ranks, missing formation records
+and a binder on a plain declaration. The generator also lacked the
+two-field splits. At `53c441c51`
+the [model job](https://github.com/Ming-Research/Whitefoot/actions/runs/50567403995/job/156031289632)
+caught 83 mutations. The [extraction job](https://github.com/Ming-Research/Whitefoot/actions/runs/50567403995/job/156031289360)
+repeated the pilot, the checker comparisons, the pinned compositions
+and the 29 boundary programs. Altering a fork field while retaining
+the counts failed the path comparison. All 83 ordered lists matched
+Lean. The array and `shapes` prefix differences remained the only two.
+
+In the [21 extracted inputs](../../experiments/carried-invariants/rewrites.txt),
+every declaration pair in the observed root graphs formed and
+appeared in at least one list, direct items included. The inactive
+synthetic graph separately exercised a declaration with no eligible
+path. Unformed goals and unobserved signature positions remain distinct
+from failures to form declarations.
+
+| Method | Work saved or guarantee retained | Limit of the evidence |
+| --- | --- | --- |
+| Original walk | Defines the ordered reference at each use | Even with M = 0 the depth-12 fork visits 20,477 prefixes |
+| Whole-graph pruning | One probe after setup on each empty fork | The blocked fork still visits 65 prefixes for two items |
+| Shared suffixes | Seven states on that blocked fork | Reconstructing the ordered list still follows a link per retained prefix, including blocked branches |
+| Bounded stack | Stops on actual excess, sorts admitted items into order | The witness need not be the earliest one |
+| Priority queue | Preserves the first excess in path order, pops three prefixes on the blocked fork | Pays for distances, comparisons and searches excluding ancestors |
+| Saturated counts | Decides excess on acyclic graphs without materializing a path | B can require one pass per pair. A witness needs another walk |
+| Per-type cache | Avoids repeated list production within a form | Each use still binds the items in its own state |
+| Equal problems at one point | Reuses derivation work within a batch | Claim alone loses context. Separate answers and diagnostics remain necessary |
+
+The [synthetic matrix](../../experiments/carried-invariants/first-graphs.txt)
+and [setup counts](../../experiments/carried-invariants/supplementary-graphs.txt)
+support separating a structural decision from proof. All four empty
+criteria and 24 of 27 supplemented refusal series failed the registered
+growth test. Bounded productive expansion and acyclic counting still
+avoid enumerating every excess path. No such saving removes the need
+to discharge the admitted paths. The measured allocation failures
+rule out estimating checker cost from their count alone.
