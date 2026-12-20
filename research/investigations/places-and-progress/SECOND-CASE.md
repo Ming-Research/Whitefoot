@@ -520,8 +520,9 @@ succeeded.
 `missingCalls` compares each statement's calls with the continuations
 visited by `callRejections`, using the caller, source position and callee.
 It covers source functions and operations whose declarations require
-proofs. The rebinding guard requires an incomplete projection naming
-`fill` at `main [5]`. This gives no REL-6 verdict for that source.
+proofs. Before projection supported reads through rebound references, the
+rebinding guard required an incomplete projection naming `fill` at
+`main [5]`. That source received no REL-6 verdict.
 
 [Fast proof run 50556573325](https://github.com/Ming-Research/Whitefoot/actions/runs/50556573325/job/155997227557)
 on `50fd6cace` checked the rebound-count source through the fixture's
@@ -536,6 +537,24 @@ argument therefore has no acts and the call edge is absent, which also
 cuts off the following statement. The check of the callee's requirement
 has no continuation to visit.
 
+The symbolic argument read now follows the reference value captured at the
+read, and uses the current version of its selected root. After a join, one
+symbolic value pairs each remaining target's condition with its read. The
+valuation supplies one selected read, and the fixture's interval theory
+uses the common bounds from the read alternatives for its REL-6 query.
+The function still has one call continuation at the source position.
+
+[Fast proof run 50560654352](https://github.com/Ming-Research/Whitefoot/actions/runs/50560654352/job/156010225752)
+on `dfd77d52b` passed the rebound-count checks. At `main [5]`, passing
+4→5 rejects requirement 0 and 5→4 proves it. Rebinding to a target
+holding 4 and storing 5 there before the call reads 5 at `main [6]` and
+rejects requirement 0. The call at `relay [5]` reads the selected value
+on each of its two live inputs and proves the bound for 2 or 4, while
+the variant that can read 5 rejects it. Each case checks that the caller
+state exists and that contract and flow diagnostics are empty before
+judging the requirement. Removing a continuation from the symbolic
+order separately checks the exact occurrence reported by `missingCalls`.
+
 ### Control flow and the targets of call writes
 
 In [proof run 49778117870](https://github.com/Ming-Research/Whitefoot/actions/runs/49778117870/job/153353980401)
@@ -545,16 +564,15 @@ reference parameter's referent also passed.
 
 | Input | What the run showed | What the fixture checks |
 | --- | --- | --- |
-| A branch rebinds a reference and copies 5 through it into the count. The other branch keeps 4. | The call at `main [5]` was present and passed even though one incoming write was absent. | `incompleteFlow` names the write at `main [4, 0, 1]` while the list of missing calls stays empty. |
-| The parameter `p` with `p^ <= 4_u64` is rebound to a local holding 5. | The call at `relay [4]` passed with no rejection. | `referentAt` can use an initial target only when the binding is never reassigned. The projection reports the missing call. The unchanged parameter's bound still passes. |
+| A branch rebinds a reference and copies 5 through it into the count. The other branch keeps 4. | The call at `main [5]` was present and passed even though one incoming write was absent. | The complete projection rejects requirement 0. When the last write's outgoing edge is removed, `incompleteFlow` names `main [4, 0, 1]` and `missingCalls` stays empty. |
+| The parameter `p` with `p^ <= 4_u64` is rebound to a local holding 5. | The call at `relay [4]` passed with no rejection. | The call at `relay [4]` reads 5 and rejects requirement 0. The unchanged parameter's bound still passes. |
 | A call passes a bare reference `p` and writes an element. A second call uses the element as its count. | The first call listed no reference argument and failed `argumentsFormed`. The second call reused the earlier bound. | The formal type selects the argument mode. The first call writes the array's new version and its arrival names the root holding that version. Only the second call loses requirement 0. |
 | An owned array is passed to a reference parameter. | `argumentsFormed` failed but acceptance succeeded. | `unformedCalls` identifies `fill` at `main [1]` before requirement checking. |
 
 Every function entry and every destination recorded by the reachable
 edges needs a state. Each non-return point needs an outgoing edge and a
 test needs both outcomes. These checks cover an input lost before a join,
-even when another input still reaches the same call. Reassigned references
-still need a projection of their current targets.
+even when another input still reaches the same call.
 
 The [proof job on `df4b138b8`](https://github.com/Ming-Research/Whitefoot/actions/runs/49782460667/job/153368941393)
 passed these controls before integration with #1358.
