@@ -177,11 +177,11 @@ theorem RowPrefix.storeBefore {code : C} {m : Machine P} {st : Strand P} {f : Fr
   rw [e0] at e
   unfold rowStoreBefore
   by_cases hz : (RowEvent.accesses acc).length = 0
-  · rw [if_pos (by simp [hz])]
+  · rw [ite_eq_left (by simp [hz])]
     rw [hz] at e
     simp only [Row.beforeAccess, execRow, RowResult.ok.injEq] at e
     rw [e.1]
-  · rw [if_neg (by simp [hz])]
+  · rw [ite_eq_right (by simp [hz])]
     simp only [e]
 
 end

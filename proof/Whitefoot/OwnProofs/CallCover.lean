@@ -470,7 +470,7 @@ theorem call_selects {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
   obtain rfl := Option.some.inj hnd
   unfold stepActs at hacts
   simp only [Bool.and_eq_true] at hacts
-  have hcam := (stepLeaves_parts hleaves).2.2.1
+  have hcam := (stepLeaves_parts hleaves).callArgsMatch
   obtain ⟨hentry, hnames⟩ := call_control hlast hcallee hacts.2
   obtain ⟨_, hform, _, _, _, _, hwrites, _, hnamesF, _⟩ := hreal
   cases hcb : R.prog[callee]? with

@@ -105,23 +105,23 @@ theorem cells_lawful : LawfulCells cells := by
     change (subscriptOf t).slot h c i = (subscriptOf t).slot h c k at heq
     unfold subscriptOf at heq
     by_cases hring : (row t).ring = true
-    · rw [if_pos hring] at heq
+    · rw [ite_eq_left hring] at heq
       dsimp only at heq
       rw [beq_zero_false (show i < c by omega)] at heq
       simp only [Bool.false_eq_true, ↓reduceIte] at heq
       exact ring_slot_inj (by omega) (by omega) heq
-    · rw [if_neg hring] at heq
+    · rw [ite_eq_right hring] at heq
       exact heq
   · intro t _ h c i hi
     change (subscriptOf t).slot h c i < c
     unfold subscriptOf
     by_cases hring : (row t).ring = true
-    · rw [if_pos hring]
+    · rw [ite_eq_left hring]
       dsimp only
       rw [beq_zero_false hi]
       simp only [Bool.false_eq_true, ↓reduceIte]
       exact Nat.mod_lt _ (by omega)
-    · rw [if_neg hring]
+    · rw [ite_eq_right hring]
       exact hi
   · intro t _
     exact subscriptOf_injective t

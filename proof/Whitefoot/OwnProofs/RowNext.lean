@@ -1941,7 +1941,10 @@ theorem gotoStepAgrees_of_obligations
           ha ho before (Realized.shares_of_running hfrom.2.2.2.2 run hj hb ha) hres)
     · have he := single transfers
       have live := transfer_live (R := R) real.1 real.2.1 hb hn ha he
-      obtain ⟨_, _, _, en, tr, fit, _, _⟩ := stepLeaves_parts leaves
+      have facts := stepLeaves_parts leaves
+      have en := facts.entryHeld
+      have tr := facts.transferLeaves
+      have fit := facts.fitsAfter
       rw [he] at en tr fit
       have ac := acts.1.2
       rw [he] at ac

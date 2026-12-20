@@ -320,7 +320,7 @@ theorem node_ret {T K C P : Type} [Code C P] {c : C} {prog : Prog T K} {r : Real
       Code.rowAt c pt act = ev' ret' ∧ Evaluates (fun rs => rs.length = f.boundary.results.length) ev' ∧
         ReturnsWith c r f b act ret' := ⟨ev, ret, hrow, hev, hret⟩
   unfold NodeRealized
-  simp only [if_neg hi, if_neg hr, hn]
+  simp only [ite_eq_right hi, ite_eq_right hr, hn]
   exact hx
 
 /-- A return of the value a row consumes from `p`, in a function with one

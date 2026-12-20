@@ -771,7 +771,7 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
     simp only [stepActs, Bool.and_eq_true] at acts
     have matched := acts.1.2
     rw [single] at matched
-    have recs := (stepLeaves_parts hl).1
+    have recs := (stepLeaves_parts hl).refBindsMatch
     unfold refBindsMatch at recs
     simp only [Bool.and_eq_true] at recs
     have matchRec := recs.2
@@ -1609,7 +1609,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
           obtain ⟨cx, st0, node, _, hacts, hleaves⟩ := stepRealizes_ok hrz
           simp only [stepActs, Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have pushed := pushOf (post.closed f.act) hcm (stepLeaves_parts hleaves).2.2.1
+          have pushed := pushOf (post.closed f.act) hcm (stepLeaves_parts hleaves).callArgsMatch
           simp only [hfr, res] at hu
           obtain ⟨M1, x, accs, eff, hM1s, hM1c, hM1t, hxf, hxr, hu⟩ : ∃ (M1 : Machine P)
               (x : Strand P) (accs : List Access) (eff : List Effect), M1.strands = m.strands ∧

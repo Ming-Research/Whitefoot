@@ -1533,7 +1533,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
           simpa [Ev.temporariesTyped, hc] using htt
         obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp htt' i hi)
         refine .inr (.inl ⟨t, List.mem_append_right _ ?_⟩)
-        rw [if_pos hc]
+        rw [ite_eq_left hc]
         exact List.mem_filterMap.mpr ⟨i, hi, by simp [ht]⟩
       · simp at h
   | destructure l' bs cov =>
@@ -1554,7 +1554,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
           simpa [Ev.temporariesTyped, hc] using htt
         obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp htt' i hi)
         refine .inr (.inl ⟨t, List.mem_append_right _ ?_⟩)
-        rw [if_pos hc]
+        rw [ite_eq_left hc]
         exact List.mem_filterMap.mpr ⟨i, hi, by simp [ht]⟩
       · simp at h
   | call f args ws d tail =>
@@ -2436,12 +2436,9 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
   simp only [Bool.and_eq_true] at acts
   have hm := acts.1.2
   have hc := acts.2
-  have hbr := (stepLeaves_parts leaves).2.1
-  have hfit : pendingFit (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.store d.input d.node.evs
-      d.ctl.pendingDest = true := by
-    unfold stepLeaves at leaves
-    simp only [Bool.and_eq_true] at leaves
-    exact leaves.2
+  have facts := stepLeaves_parts leaves
+  have hbr := facts.boundRefsHeld
+  have hfit := facts.pendingFit
   obtain ⟨hacc, hform, _, htyped, _, hrows, _, _, hnames, _, _, _, _, _, _, law⟩ := d.reached.1
   have hland : resultsLandDead d.R.tc d.R.pr d.R.prog = true := by
     have h := hform

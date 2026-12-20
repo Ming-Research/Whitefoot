@@ -541,7 +541,7 @@ theorem stepAt_terminate {C P : Type} [Code C P] {c : C} {env : Env} {m m' : Mac
       obtain ⟨k, status⟩ := ks
       simp only [terminateStep, ht] at hstep
       by_cases hk : k ≤ m.hostDone
-      · simp only [if_pos hk] at hstep
+      · simp only [ite_eq_left hk] at hstep
         obtain rfl := Option.some.inj hstep
         refine ⟨status, rfl, rfl, rfl, rfl, ?_, rfl, ?_⟩
         · intro o
@@ -574,22 +574,31 @@ theorem Realized.ins_of_stateAt {C P : Type} [Code C P] {R : Realized C P Ty} {f
       simp only [Option.bind_some, id, Option.some.injEq] at ha
       rw [ha]
 
-/-- The clauses of `stepLeaves` independent of the old value at a pending result. -/
+/-- The facts about what a step leaves that the row proofs use. -/
+structure StepLeavesFacts {P : Type} (c : Ctx Ty) (prog : Program Ty) (val : Valuation) (st : Store)
+    (act : ActId) (before : Nat → Option Store) (st0 : AState Ty) (node : Node Ty) (store : Store)
+    (evs : List RowEvent) (ctl : Control P) : Prop where
+  eventSelections :
+    (!node.evs.any (fun e => match e with | .pop .. | .call _ _ _ _ true => true | _ => false) ||
+      eventSelectionsMatch c val act before (RowEvent.accesses evs) st0 0 0 node.evs) = true
+  refBindsMatch : refBindsMatch c val st store act st0 node.evs evs
+    (nodeCaptures c val act before st0 node.evs) = true
+  boundRefsHeld : boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true
+  callArgsMatch : callArgsMatch c prog val store act st0 node.evs evs ctl = true
+  entryHeld : entryHeld c store act node.evs = true
+  transferLeaves : transferLeaves c st store act node.evs = true
+  fitsAfter : fitsAfter c store act st0 node.evs ctl.pendingDest = true
+  retFits : retFits c ctl = true
+  pendingFit : pendingFit c store st0 node.evs ctl.pendingDest = true
+
 theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {st : Store}
     {act : ActId} {st0 : AState Ty} {node : Node Ty} {store : Store} {evs : List RowEvent} {ctl : Control P}
     {before : Nat → Option Store}
     (h : stepLeaves c prog val st act before st0 node store evs ctl = true) :
-    refBindsMatch c val st store act st0 node.evs evs (nodeCaptures c val act before st0 node.evs) = true ∧
-      boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 node.evs) = true ∧
-      callArgsMatch c prog val store act st0 node.evs evs ctl = true ∧ entryHeld c store act node.evs = true ∧
-      transferLeaves c st store act node.evs = true ∧
-      fitsAfter c store act st0 node.evs ctl.pendingDest = true ∧ retFits c ctl = true ∧
-      tailArgsHeld c val store act st0 node.evs = true ∧
-      (node.evs.any Ev.isTailCall || noPreparedRefs store act) = true := by
-  unfold stepLeaves at h
-  simp only [Bool.and_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨_, h1⟩, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩ := h.1
-  exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
+    StepLeavesFacts c prog val st act before st0 node store evs ctl := by
+  simp only [stepLeaves, Bool.and_eq_true] at h
+  repeat' cases ‹_ ∧ _›
+  constructor <;> assumption
 
 /-- A record an atomic statement's begin accounts for writes the statement's
 binding of the step's activation, at a node whose last event begins it. -/

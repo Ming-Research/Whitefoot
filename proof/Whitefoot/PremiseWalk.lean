@@ -158,7 +158,7 @@ theorem not_live (h : TerminatedFrom x m) : m.ended ≠ none := by
 /-- Where the trace is kept, the host's termination is in it. -/
 theorem hostTerminated (h : TerminatedFrom x m) (hrec : x.record = true) : HostTerminated m := by
   obtain ⟨v, htr⟩ := h.trace
-  rw [hrec, if_pos rfl] at htr
+  rw [hrec, ite_eq_left rfl] at htr
   exact ⟨{ strand := [], kind := .hostTermination v, origin := [], byHost := true },
     by rw [htr, Array.toList_push]; exact List.mem_append_right _ (List.mem_singleton_self _), v, rfl⟩
 
