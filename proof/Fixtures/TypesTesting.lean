@@ -58,6 +58,15 @@ def chainDecls : List (String × Decl) :=
 #guard !decidePlacement (Inventory.of chainDecls) (prog "D1" [Ty.prelude "Slots" [u8]]) .binding
 #guard decidePlacement (Inventory.of chainDecls) (prog "D1" [box (Ty.prelude "Slots" [u8])]) .binding
 
+-- TYPE-2 condition 4. D2 takes 2^9 - 1 steps to its argument, so
+-- Root.item starts a return of length 512. The same chain ends at a
+-- byte when started at D2<u8>.
+private def cycleInventory : Inventory :=
+  Inventory.of (("Root", { fields := [fld "item" (prog "D2" [prog "Root"])] }) :: chainDecls.drop 1)
+
+#guard (decideLayoutCycle cycleInventory (prog "Root")).isSome
+#guard (decideLayoutCycle cycleInventory (prog "D2" [u8])).isNone
+
 /-! ## OP-9: the size of segmented storage -/
 
 -- OP-9 computes the size of segmented storage "from the sum of their lengths

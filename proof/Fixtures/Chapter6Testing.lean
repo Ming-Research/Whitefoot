@@ -115,6 +115,29 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
   | .reject r => r.rule == "TYPE-2" && r.site == cat 19 21
   | _ => false
 
+-- TYPE-2 condition 4 applies at each instance. Reset<T> reaches the
+-- self-cycle of Reset<u8> unless the field's layout stops at Box.
+private def resetProgram (boxed : Bool) : Program :=
+  let inner := tyN "Reset" [tyP "u8"]
+  withMain [.decl { kind := .struct, name := "Reset", generic := true,
+                    header := { generics := [{ name := "T" }] }, site := cat 10 20,
+                    fields := [{ name := "next", ty := if boxed then tyN "Box" [inner] else inner,
+                                 site := cat 21 40 }] }]
+
+#guard accepted (resetProgram true)
+#guard match runProbe (resetProgram false) with
+  | .reject r => r == condRej "TYPE-2" 4 (cat 21 40) [(DeclId.program bundleModule "Reset").text]
+  | _ => false
+
+-- TYPE-6 permits the same name in two variants. Only Node.next is
+-- on the TYPE-2 cycle, even though Leaf.next also names E.
+#guard match runProbe (withMain
+  [.decl { kind := .enum, name := "E", variants := ["Leaf", "Node"], site := cat 10 15,
+           fields := [{ name := "next", ty := tyN "Box" [tyN "E"], variant := some "Leaf", site := cat 16 26 },
+                      { name := "next", ty := tyN "E", variant := some "Node", site := cat 30 36 }] }]) with
+  | .reject r => r.rule == "TYPE-2" && r.site == cat 30 36
+  | _ => false
+
 /-! ## TYPE-6: domains, competition, redeclaration and visibility -/
 
 -- Two fields of one struct, and two payload fields of one variant, with one
