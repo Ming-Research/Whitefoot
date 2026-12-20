@@ -345,4 +345,51 @@ private def boundaryCase (n : Nat) (capacity : Kernel.CArg) (quiet : Bool) : Boo
 #guard boundaryCase 0 (.op "-" (.lit 0) (.lit 1)) false
 #guard boundaryCase 1 (.lit 0) true
 
+/-! ## Const parameter types of a declared function and its definition
+
+`BoundaryConstTypes` asks that under MOD-15 the two headers give the same
+receiver at each position. #1554's witness program, whose introduction
+names a binding, breaks it in the current model, as it breaks
+`BoundaryConstsQuiet`: the definition reads `B<t>` as a const binder and
+the interface declaration `B<T>` as a type binder. The FN-3 correction
+#1554 plans refuses that introduction, so the program no longer passes
+the modules premise of either statement. -/
+
+namespace BindingGroup
+
+private def iface : DeclView := { ifaceView "I" [] ⟨rootIface, 40, 54⟩ with isPublic := true }
+private def bind : DeclView := { bindingView "B" "I" [] [] ⟨rootIface, 56, 72⟩ with isPublic := true }
+
+private def sig (binder : String) : Sig :=
+  { u8Sig with
+    params := [{ name := "x", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)] }],
+    generics := [{ name := "B", kind := "interface", group := some (here "B"), binders := [binder] },
+                 { name := "n", kind := "const", ty := tyP "u64" }] }
+
+private def declaration : DeclView :=
+  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+    header := sig "T", site := ⟨rootIface, 0, 30⟩ }
+
+private def implementation : DeclView :=
+  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "t") with
+    generic := true }
+
+private def p : Program :=
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [Kernel.Modules.Fixtures.row [] []] })], main := .graph [],
+    records := [(rootIface, { items := [.decl declaration, .decl iface, .decl bind] }),
+                (rootMain, { items := [.decl implementation] })] }
+
+#guard mod15 fixtureParams p rootMod == []
+#guard
+  let r := DeclRef.decl rootMod "f"
+  match instanceScope fixtureParams l3Fixture p r, boundaryScope fixtureParams l3Fixture p r with
+  | some sc, some sb =>
+    sc.f == rootMain && sb.f == rootIface &&
+      (slotReceiver (expandParams sc sc.d.header.generics) 0).isSome &&
+      (slotReceiver (expandParams sb sb.d.header.generics) 0).isNone
+  | _, _ => false
+
+end BindingGroup
+
 end Kernel.Modules.Fixtures.RootValuesProbe
