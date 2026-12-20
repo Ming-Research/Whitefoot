@@ -5,6 +5,12 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-19 an empty waiting-frame spare leaves the heap count
+
+Nodes: library/system-interface/memory-statistics
+
+Summary: For #1535 the owner chose option 2 of `spare-chunk-counting`. The decision an-empty-frame-spare-leaves-the-heap-count records the exclusion of an idle grant and the reason to keep reusing it, and heap-in-use-counts-requests now says the pool's live blocks are counted by granted size.
+
 ## 2026-12-19 The engine merges this repository's works in lots
 
 Nodes: development/verification
