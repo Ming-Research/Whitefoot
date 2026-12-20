@@ -213,6 +213,30 @@ theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : Modu
       have domEq : dI.kind.domain = d.kind.domain := by rw [kindB, kind]
       exact once (fi, dI) listedB (f, d) dInv nameEq domEq
 
+/-! ## (d) Decoding a normalized stream -/
+
+/-- Two lists whose images concatenate to one stream correspond element by
+element, when every image is nonempty, every list's stream is one that may
+follow an image, and an image followed by such a stream equals another
+image followed by such a stream only where the two images are equal. -/
+theorem forall₂_of_flatMap {α β γ : Type} {f : α → List γ} {g : β → List γ} (follows : List γ → Prop)
+    (startF : ∀ l : List α, follows (l.flatMap f)) (startG : ∀ l : List β, follows (l.flatMap g))
+    (cut : ∀ a b r s, follows r → follows s → f a ++ r = g b ++ s → f a = g b)
+    (nonemptyF : ∀ a, f a ≠ []) (nonemptyG : ∀ b, g b ≠ []) :
+    ∀ {l₁ : List α} {l₂ : List β}, l₁.flatMap f = l₂.flatMap g → List.Forall₂ (fun a b => f a = g b) l₁ l₂
+  | [], [], _ => .nil
+  | [], b :: _, h => by
+    simp only [List.flatMap_nil, List.flatMap_cons] at h
+    exact absurd (List.append_eq_nil_iff.mp h.symm).1 (nonemptyG b)
+  | a :: _, [], h => by
+    simp only [List.flatMap_nil, List.flatMap_cons] at h
+    exact absurd (List.append_eq_nil_iff.mp h).1 (nonemptyF a)
+  | a :: l₁, b :: l₂, h => by
+    simp only [List.flatMap_cons] at h
+    have head := cut a b _ _ (startF l₁) (startG l₂) h
+    rw [head] at h
+    exact .cons head (forall₂_of_flatMap follows startF startG cut nonemptyF nonemptyG (List.append_cancel_left h))
+
 /-! ## (e) The reports of an accepted module -/
 
 /-- (e) In an accepted unit, a const argument's name at a root token of a
