@@ -830,13 +830,14 @@ The ring starts and ends with two slots. In between, a row of its own
 installs another ring, and the next row forms y through x, writes through x
 and reads through y before replacing the ring. The installation overwrites
 x's descriptor, the model has no fact about the length it gives (OP-4), and so
-the formation is judged at the next row's entry. Compare the trace and the
+the formation is judged at the next row's entry. The installation row ends
+with its scope exit, which releases the ring it displaces. Compare the trace and the
 analysis just before that read, while y is still needed. The last replacement
 invalidates y in both runs. -/
 
 private def middleRing (cap : Nat) : Lowered :=
   let mid := storage 2 cap 0 [some (outerOf 1), some (outerOf 2)]
-  let install := nd [.assign (via "x") (.leaf (lit mid))] [7]
+  let install := nd [.assign (via "x") (.leaf (lit mid)), .scopeExit []] [7]
   let body := nd [
     .formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0]),
     .assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))),
@@ -879,7 +880,7 @@ private def firstRingSelection (L : Lowered) : Option (Nat × Nat × Bool) := do
   [some (2, 2, true), some (2, 1, false)]
 #eval expectEq "intermediate ring, ordinary and shortened capacity: program and row checks"
   ([2, 1].map fun cap => runVerdict (middleRing cap))
-  [([], [], none, some 0), ([], [], some "function 0 node 7", some 0)]
+  [([], [], none, some 0), ([], [], some "function 0 node 6: what it leaves", some 0)]
 #eval expectEq "before reading through y: shape, analysis validity and trace validity"
   ([2, 1].map fun cap => beforeRead (middleRing cap))
   [some (true, true, true), some (false, true, false)]
