@@ -1066,8 +1066,9 @@ by a caller, use the entry targets as in `stateOverSlot`.
 **After #1516's shared state checks merged.** Two of #1516's checks
 change the observations at the second begin. Its creation type check
 (`beginAtType`) also refuses the begin in both window views of
-`stateOverField` and in the mismatched `shadowStateType`. It also
-refuses the ring declaration of `stateReopen` at function 0 node 6.
+`stateOverField` and in the mismatched `shadowStateType`. Its creation
+type and guard state checks refuse the ring declaration of `stateReopen`
+at function 0 node 6, and its open state check at node 7.
 The source check still passes both `stateReopen` variants. The begin
 row's agreement now leaves the new binder's state unchecked until its
 guard reads it (`Control.waitingBinder`). So the harness reports no

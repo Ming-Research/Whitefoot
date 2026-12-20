@@ -275,15 +275,17 @@ private def readAtBoundary : Option (List Bool) := do
     (conflicts l, realizedThroughout r, r.exit))
   (List.replicate 7 ([], true, some 0))
 
--- The source check passes both. Only the creation type check refuses the
--- ring declaration, which a closed binding's type does not hide.
+-- The source check passes both. Only the state checks refuse the ring
+-- declaration: its creation type and guard state at the begin and its
+-- open state at the end. A closed binding's type does not hide it.
 #eval expectEq "closed binding at a later begin, with or without a type change"
   ([false, true].map fun ring =>
     let l := stateReopen ring
     let r := checkRun l
     (premisesHold l, r.of "realizes", r.exit, conflicts l, reopenedType l, r.rowStatements))
   [(true, [], some 0, [], some (some "u64", true, some "u64", true), []),
-   (true, ["function 0 node 6: creation type"], some 0, [], some (some "u64", false, some "Ring<Shared>", true),
+   (true, ["function 0 node 6: creation type", "function 0 node 6: guard state",
+      "function 0 node 7: open state"], some 0, [], some (some "u64", false, some "Ring<Shared>", true),
      [("RowLastBinding", "function 0 node 6: v")])]
 
 /-- Unit inputs only. Keep the reached stores and vary just the named
