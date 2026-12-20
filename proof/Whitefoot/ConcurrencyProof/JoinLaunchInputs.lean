@@ -64,11 +64,12 @@ theorem outside_covered {start m : Machine P} {p q : Place}
   apply h u v src before step after outside
   rcases foot with ⟨e, he, a, ha, wr, ov⟩ | ⟨act, name, root, changed⟩
   · refine Or.inl ⟨e, he, a, ha, wr, ?_⟩
-    by_contra no
-    have apart : a.place.overlaps p = false := Bool.eq_false_iff.mpr no
-    have apart' := ov_apart_of_covers apart (ov_covers_refl a.place) hq
-    rw [apart'] at ov
-    exact absurd ov (by simp)
+    cases hp : a.place.overlaps p with
+    | true => rfl
+    | false =>
+      have apart := ov_apart_of_covers hp (ov_covers_refl a.place) hq
+      rw [apart] at ov
+      exact absurd ov (by simp)
   · exact Or.inr ⟨act, name, ((ov_covers_iff.mp hq).1).symm.trans root, changed⟩
 
 /-- The starter's history to the machine of the join, and the actual
@@ -92,8 +93,7 @@ theorem history (facts : MemberFacts c env J V den T m)
 /-- The isolated pause agrees with the actual machine before the launch at a
 place no step outside the starter's subtree writes, where the starter holds
 what the place needs. -/
-theorem pauseAgrees (facts : MemberFacts c env J V den T m)
-    (ready : JoinReady c env m y k st b ids n)
+theorem pauseAgrees (ready : JoinReady c env m y k st b ids n)
     (pos : MemberPosition c env b.before y k b.starter start n)
     {q : Place} (apart : OutsideFootprint c env start m y q) (ord : OrdinaryRoot q.root)
     (held : ∀ o, q.root = .state o → o ∈ b.starter.reach.holding) :
@@ -132,7 +132,9 @@ theorem footprint (facts : MemberFacts c env J V den T m)
   have yz : b.starter.id <+: z := JoinStart.childPrefix launched pre hz
   by_cases own : ∃ act name, a.place.root = .binding act name ∧ OwnRoot z a.place.root
   · obtain ⟨act, name, hroot, ownz⟩ := own
-    have ownY : b.starter.id <+: act.1 := ov_prefix_trans yz (ownBinding_prefix ownz)
+    have ownY : b.starter.id <+: act.1 := by
+      rw [hroot] at ownz
+      exact ov_prefix_trans yz (ownBinding_prefix ownz)
     exact outside_covered (Ordinary.privateBinding hist ownY name)
       (ov_covers_iff.mpr ⟨hroot, ⟨_, rfl⟩⟩)
   · have path := Ordinary.onPath facts (Ordinary.advances facts ready.live)
@@ -173,9 +175,10 @@ theorem memberJoinLaunchInputs : MemberJoinLaunchInputs := by
   by_cases first : ∃ z' ∈ ids, ∃ name, a.place.root = .binding (z', 0) name
   · obtain ⟨z', hz', name, hroot⟩ := first
     have same : z' = z := by
-      by_contra ne
-      exact src.siblings a acc.1 acc.2.1 z' hz' ne
-        (by rw [hroot]; exact JoinInputs.ownBinding z' 0 name)
+      by_cases eq : z' = z
+      · exact eq
+      · exact (src.siblings a acc.1 acc.2.1 z' hz' eq
+          (by rw [hroot]; exact JoinInputs.ownBinding z' 0 name)).elim
     rw [same] at hroot
     have noCopy : ∀ i, i < b.cells.length → name ≠ copyName i := by
       intro i hi eq
@@ -191,7 +194,7 @@ theorem memberJoinLaunchInputs : MemberJoinLaunchInputs := by
       ctx.launched pre hz src loc acc
     intro q hq
     have rq : q.root = a.place.root := (ov_covers_iff.mp hq).1
-    exact JoinLaunchInputs.pauseAgrees ctx.facts ctx.ready ctx.paused
+    exact JoinLaunchInputs.pauseAgrees ctx.ready ctx.paused
       (JoinLaunchInputs.outside_covered fp hq) (by rw [rq]; exact acc.2.1)
       (fun o h => src.held a acc.1 o (by rw [← rq]; exact h))
 
