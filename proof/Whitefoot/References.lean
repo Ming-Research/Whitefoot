@@ -262,8 +262,8 @@ private def boundSuffix (target place : Loc Ty) : Option (List (StepR Ty)) :=
   | _, _ => none
 
 /-- A storage length depends on its length word and on the selections
-leading to it. An index uses its base's descriptor. Segment and range
-selections can depend on the shape of their entire base. -/
+leading to it. An index uses its base's descriptor, and a segment can
+depend on the shape of its entire base. -/
 private def boundSupport (place : Loc Ty) : List (Loc Ty) :=
   let (root, steps) := match place with
     | .path p => (Loc.path { p with steps := [] }, p.steps)
@@ -314,8 +314,9 @@ private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
     (query : RPlace Ty → Query Ty) (onlyExchanged : Bool := false) : Bool :=
   (lengthSubjects st base).all fun subject =>
     if st.hasExchange then
-      (st.boundWrites.foldlM (fun (s, changed) w => boundBefore c s changed w) (subject, false)).any
-        fun (entry, changed) => (onlyExchanged && !changed) || c.proves (query entry.2)
+      let source : Option ((Loc Ty × RPlace Ty) × Bool) :=
+        st.boundWrites.foldlM (fun (s, changed) w => boundBefore c s changed w) (subject, false)
+      source.any fun (entry, changed) => (onlyExchanged && !changed) || c.proves (query entry.2)
     else onlyExchanged || c.proves (query subject.2)
 
 /-- The obligations of each range step a formation newly writes, over the
