@@ -1028,6 +1028,7 @@ class SelfTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = Path(self._tmp.name)
         self.addCleanup(self._tmp.cleanup)
+        self.compiler_text_ids = {}
         patch = mock.patch.dict(os.environ, {"MEASURE_CACHE_ROOT": str(self.tmp / "kept")})
         patch.start()
         self.addCleanup(patch.stop)
@@ -1077,7 +1078,8 @@ class SelfTest(unittest.TestCase):
         """The environment of one side of a run, whose compiler tree holds the stand-in compiler."""
         scratch = self.tmp / "scratch" / "m" / name
         scratch.mkdir(parents=True, exist_ok=True)
-        tree = self.tmp / "trees" / f"tree-{name}-{abs(hash(compiler_text)) % 1000}" / "tree"
+        compiler_id = self.compiler_text_ids.setdefault(compiler_text, len(self.compiler_text_ids))
+        tree = self.tmp / "trees" / f"tree-{name}-{compiler_id}" / "tree"
         compiler = tree / "compiler" / "target" / "gate" / "whitefootc"
         compiler.parent.mkdir(parents=True, exist_ok=True)
         compiler.write_text(compiler_text)
@@ -1303,14 +1305,21 @@ class SelfTest(unittest.TestCase):
 
     # the kept build from nothing
     def test_the_kept_build_is_named_by_compiler_program_commit_and_split(self):
-        env = self.side("base", "program=firn-test")
+        with mock.patch("builtins.hash", return_value=632):
+            place = place_of(self.side("base", "program=firn-test"))
+            other_text = STAND_IN_COMPILER + "# other\n"
+            other = place_of(self.side("base", "program=firn-test", compiler_text=other_text))
+            self.assertNotEqual(place.tree, other.tree)
+            self.assertEqual(place.compiler.read_text(encoding="utf-8"), STAND_IN_COMPILER)
+            self.assertEqual(other.compiler.read_text(encoding="utf-8"), other_text)
+            repeated = place_of(self.side("base", "program=firn-test", compiler_text=STAND_IN_COMPILER))
+        self.assertEqual(place.compiler.read_text(encoding="utf-8"), STAND_IN_COMPILER)
+        self.assertEqual(place.tree, repeated.tree)
         args = parse_arguments("program=firn-test", "firn-build")
-        place = place_of(env)
         key = warm_key(place, args, Source(Path("."), "a" * 40))
         self.assertNotEqual(key, warm_key(place, args, Source(Path("."), "b" * 40)))
         self.assertNotEqual(key, warm_key(place, args._replace(fragments="function"), Source(Path("."), "a" * 40)))
         self.assertNotEqual(key, warm_key(place, args._replace(program="halo-e2e"), Source(Path("."), "a" * 40)))
-        other = place_of(self.side("base", "program=firn-test", compiler_text=STAND_IN_COMPILER + "# other\n"))
         self.assertNotEqual(key, warm_key(other, args, Source(Path("."), "a" * 40)))
         # base and twin hold one compiler tree, so they share the kept build.
         self.assertEqual(key, warm_key(place._replace(side="twin"), args, Source(Path("."), "a" * 40)))
