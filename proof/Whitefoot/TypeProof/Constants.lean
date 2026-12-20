@@ -39,10 +39,10 @@ private theorem sameType (a b : Ty) : (a == b) = true → a = b := by
       | cons y ys =>
         obtain ⟨first, tail⟩ := Bool.and_eq_true_iff.mp eq
         rw [ih x List.mem_cons_self y first,
-          rest (fun z hz => ih z (List.mem_cons_of_mem _ hz)) tail]
+          rest (fun z hz => ih z (List.mem_cons_of_mem _ hz)) ys tail]
   | run p e ih =>
     cases b <;> simp [Ty.beq]
-    exact fun _ h => ih _ h
+    exact fun hp h => ⟨hp, ih _ h⟩
   | _ => cases b <;> simp [Ty.beq]
 
 /-! ## Floating-point literals -/
@@ -61,22 +61,26 @@ private theorem format {bits : Nat} (ok : Applied inv (.float bits)) :
 private theorem literal {s : String} {f : FloatFmt} {neg : Bool} {whole frac : List Char}
     {exp : Option (Bool × List Char)} (fmt : floatFormat? s = some f)
     (ok : floatLiteralValue? (.float neg whole frac exp s) = some v) : HasType inv f.ty v := by
-  simp only [floatLiteralValue?, floatDenotes, fmt] at ok
-  split at ok
-  · cases ok
-    exact Values.hasType_float inv (Values.zeroBits_lt f neg)
-  · generalize rounded : roundBinary f neg _ = r at ok
-    cases r with
-    | none => contradiction
-    | some b =>
-      cases ok
-      apply Values.hasType_float inv
-      apply Values.finBits_lt
-      exact Values.roundBinary_m_lt (by
-        unfold Ratio.ofDecimal
-        split
-        · exact Nat.zero_lt_one
-        · exact Nat.pow_pos (by decide)) rounded
+  rw [floatLiteralValue?, fmt] at ok
+  split at ok <;> try contradiction
+  · rename_i same _
+    cases same
+    cases ok
+    exact Values.hasType_float inv (Values.zeroBits_lt _ _)
+  · rename_i same denoted
+    cases same
+    cases ok
+    simp only [floatDenotes, fmt] at denoted
+    split at denoted <;> try contradiction
+    obtain ⟨b, rounded, eq⟩ := Option.map_eq_some_iff.mp denoted
+    cases eq
+    apply Values.hasType_float inv
+    apply Values.finBits_lt
+    apply Values.roundBinary_m_lt _ rounded
+    unfold Ratio.ofDecimal
+    split
+    · exact Nat.zero_lt_one
+    · exact Nat.pow_pos (by decide)
 
 private theorem floatValue (text s : String) (f : FloatFmt) (fmt : floatFormat? s = some f)
     (ok : (numericShape (text ++ "_" ++ s)).bind floatLiteralValue? = some v) :
@@ -88,7 +92,7 @@ private theorem floatValue (text s : String) (f : FloatFmt) (fmt : floatFormat? 
   rw [spelling, FloatLeast.shape_body fmt] at ok
   obtain ⟨shape, h, val⟩ := Option.bind_eq_some_iff.mp ok
   unfold FloatLeast.signedBody at h
-  split at h <;> unfold FloatLeast.body at h <;> split at h <;> try contradiction
+  split at h <;> simp only [FloatLeast.body] at h <;> split at h <;> try contradiction
   all_goals
     split at h <;> try contradiction
     split at h <;> try contradiction
@@ -101,10 +105,13 @@ private theorem arrayHead (inv : Inventory) (id : DeclId) (ts : List Ty) (n : Na
     (h : (rowOf inv (.named id ts [.lit n])).measures = [.lenConstant]) :
     id = .prelude "Array" := by
   rw [rowOf] at h
-  unfold namedRow at h
-  split at h <;> first | rfl | contradiction | skip
-  all_goals
-    repeat' first | contradiction | split at h | unfold classRow at h
+  split at h
+  · rename_i r found
+    unfold namedRow at found
+    split at found <;> (try split at found) <;> cases found <;> first | rfl | contradiction
+  · split at h <;> try contradiction
+    unfold classRow at h
+    repeat' first | contradiction | split at h
 
 private theorem arrayType {e : Ty} {n : Nat} (program : ProgramInventory inv)
     (app : Applied inv t) (row : (rowOf inv t).measures = [.lenConstant])
@@ -129,7 +136,7 @@ private theorem arrayType {e : Ty} {n : Nat} (program : ProgramInventory inv)
   obtain ⟨u, rfl⟩ := List.length_eq_one_iff.mp len
   change some u = some e at elem
   cases elem
-  exact ⟨rfl, args u List.mem_cons_self⟩
+  exact ⟨rfl, args _ List.mem_cons_self⟩
 
 private theorem bytes (bs : List UInt8) :
     PartsTyped inv (List.replicate bs.length (.int 8 false))
@@ -203,7 +210,7 @@ private theorem fields {cs : List CValue} {ts : List Ty} {vs : List Owned} {faul
     exact .nil
   | cons c cs rest =>
     cases ts with
-    | nil => rw [evalFields] at ok; contradiction
+    | nil => simp [evalFields] at ok
     | cons t ts =>
       rw [evalFields] at ok
       cases head : evalCV inv env c t <;> rw [head] at ok <;> try contradiction
@@ -240,12 +247,12 @@ private theorem eval (decls : Declarations inv) (seed : Typed inv env) (c : CVal
     obtain rfl := beq_iff_eq.mp same
     rcases format app with rfl | rfl
     · apply floatValue text "f32" .f32 rfl
-      rwa [show s!"{text}_f{32 : Nat}" = text ++ "_" ++ "f32" by
+      rwa [show s!"{text}_f{32}" = text ++ "_" ++ "f32" by
         apply String.toList_injective
         simp only [String.toList_append, List.append_assoc]
         rfl] at val
     · apply floatValue text "f64" .f64 rfl
-      rwa [show s!"{text}_f{64 : Nat}" = text ++ "_" ++ "f64" by
+      rwa [show s!"{text}_f{64}" = text ++ "_" ++ "f64" by
         apply String.toList_injective
         simp only [String.toList_append, List.append_assoc]
         rfl] at val
@@ -253,7 +260,7 @@ private theorem eval (decls : Declarations inv) (seed : Typed inv env) (c : CVal
     cases t <;> rw [evalCV] at ok <;> cases ok
     exact .unit
   · intro text t v app ok
-    rw [evalCV] at ok
+    simp only [evalCV] at ok
     split at ok <;> try contradiction
     rename_i n row elem cap
     split at ok <;> try contradiction
@@ -286,8 +293,7 @@ private theorem eval (decls : Declarations inv) (seed : Typed inv env) (c : CVal
     rw [← total]
     exact .array _ _ _ typed
   · intro names values _ t v _ ok
-    rw [evalCV] at ok
-    contradiction
+    simp [evalCV] at ok
   · intro ty variant names values ih t v app ok
     simp only [evalCV] at ok
     split at ok <;> try contradiction
@@ -341,13 +347,13 @@ theorem constEvalTyped : ConstEvalTyped := by
 
 namespace ConstTyping
 
-open Modules (Program ModId FileId DeclView Params)
+open Modules (ModId FileId DeclView Params)
 
-variable {pr : Params} {l3 : L3Params} {p : Program} {m : ModId} {f : FileId} {d : DeclView}
+variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId} {f : FileId} {d : DeclView}
 
 /-- Inventory membership gives both the source record and the local check.
 The inventory stage concatenates the reports for exactly these declarations. -/
-private theorem checked (formed : Formed pr l3 p) (hm : m ∈ p.unitModules)
+private theorem checked (formed : L3.Formed pr l3 p) (hm : m ∈ p.unitModules)
     (mem : (f, d) ∈ Modules.inventory p m) :
     CheckedScope (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p) := by
   have clear := (formed.arguments m hm).1
@@ -372,7 +378,7 @@ private theorem selected (hm : m ∈ p.unitModules) (mem : (f, d) ∈ Modules.in
     exact source.look (.inl rfl) get
 
 private theorem program (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
-    (formed : Formed pr l3 p) (hm : m ∈ p.unitModules) {ds : List (FileId × DeclView)}
+    (formed : L3.Formed pr l3 p) (hm : m ∈ p.unitModules) {ds : List (FileId × DeclView)}
     (sub : ∀ x ∈ ds, x ∈ Modules.inventory p m) {other : ModId → ConstEnv}
     (typed : ∀ n ∈ p.unitModules, Typed (Inventory.ofProgram pr l3 p) (other n)) :
     let cp := constProgramWith pr l3 p m ds other
@@ -400,7 +406,7 @@ private theorem program (ea : ExpandedArguments) (unique : LookupUnique) (lr : L
     exact Scope.constantApplied ea unique lr scope formed
 
 theorem interfaces (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
-    (formed : Formed pr l3 p) (depth : Nat) :
+    (formed : L3.Formed pr l3 p) (depth : Nat) :
     ∀ m ∈ p.unitModules, Typed (Inventory.ofProgram pr l3 p)
       (interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) depth m) := by
   induction depth with
