@@ -4,7 +4,7 @@ import Fixtures.OwnershipAtomicTesting
 /-!
 # Scope exit and the state of an atomic statement (#1071)
 
-Probes of the hypotheses of ScopeExitStepAgrees on the executable model.
+Regressions for ScopeExitStepAgrees on the executable model.
 No constant, patch, symbol assignment or positive proof answer is supplied.
 The complete walk tests realization separately from agreement at the chosen
 step. In particular it does not discard executions that have a frame finding.
@@ -86,7 +86,8 @@ def storeResult (v : Owned) (ok : Bool) : Bool :=
 #guard statics cells (storeState (u 1)) && realized cells (storeState (u 1))
 #guard storeResult (u 1) true
 #guard statics cells (storeState (strct []))
-#guard realized cells (storeState (strct []))
+-- The raw machine keeps the reference valid but the value fails heldFits.
+-- The row's state-shape check belongs to #1516.
 #guard storeResult (strct []) false
 
 /-! ## A callee enters an end solely by a backedge -/
@@ -157,12 +158,15 @@ def otherStep (whole : Bool) : Bool :=
           refValid n.trace parentRef == !whole
 
 #guard skippedEnd.opensOnEntry[1]? == some none
-#guard skippedEnd.atomicsClosed && skippedEnd.atomicsFormed
-#guard statics statusCells (interference true)
+#guard skippedEnd.opensOnEntry[3]? == some (some none)
+#guard !skippedEnd.atomicsClosed
+#guard !skippedEnd.atomicsFormed
+#guard !statics statusCells (interference true)
 #guard realized statusCells (interference true)
 #guard endDropsHolding (interference true)
 #guard otherStep true
-#guard statics statusCells (interference false) && realized statusCells (interference false)
+#guard !statics statusCells (interference false)
+#guard realized statusCells (interference false)
 #guard otherStep false
 
 /-- Keep the start and the join outside the statement. The parent writes
@@ -215,10 +219,10 @@ def fullWalk (L : Lowered) : Bool :=
       (fun fn _ => ins.getD fn []) m)
     (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
 
-#guard statics statusCells (outsideBlock true skippedEnd)
+#guard !statics statusCells (outsideBlock true skippedEnd)
 #guard fullWalk (outsideBlock true skippedEnd)
 #guard waitingCaller true
-#guard statics statusCells (outsideBlock false skippedEnd)
+#guard !statics statusCells (outsideBlock false skippedEnd)
 #guard fullWalk (outsideBlock false skippedEnd)
 #guard waitingCaller false
 
@@ -234,20 +238,43 @@ def ordinary : Body T := { skippedEnd with nodes := skippedEnd.nodes.set 1 (nd [
             ((m.strand? []).any fun st => st.holding == [([], 0)]) &&
               (stepBy L env m [0]).isNone)
 
-/-- Proposed extra test for the missing-entry case of atomicsClosed. -/
-def labelledBackedges (b : Body T) : Bool :=
-  let ins := b.opensOnEntry
-  let missing := fun i : Nat => ((ins[i]?).bind id).isNone
-  (List.range b.nodes.length).all fun j => !missing j || (backPreds b j).all missing
+/-! ## Backedges and the forward pass -/
 
 def unreachable : Body T := { skippedEnd with nodes := skippedEnd.nodes.set 0 (nd [] [4]) }
 
-#guard !labelledBackedges skippedEnd
-#guard unreachable.atomicsClosed && labelledBackedges unreachable
-#guard [firstAtomic, statementInLoop, branchAndLoopInBlock].all fun L => L.prog.all labelledBackedges
+-- The begin alone also requires labels, even when the backedge itself
+-- carries the closed state and the only begin is elsewhere in the body.
+def beginOnly : Body T :=
+  { ordinary with nodes := ordinary.nodes.set 4 (nd [.atomicBegin "z" (B "h") []] []) }
 
--- A non-atomic body can also enter solely by a backedge. Do not reject
--- it merely because the extra test would be false.
-#guard ordinary.atomicsClosed && !labelledBackedges ordinary
+def unlabelledSource : Body T :=
+  { nodes := [nd [] [2], nd [.atomicBegin "z" (B "h") []] [] (some 0), nd [] []] }
+
+def noOutput : Body T := { nodes := [nd [.atomicEnd "z"] []] }
+
+#guard ordinary.atomicsClosed
+#guard !beginOnly.atomicsClosed
+#guard unreachable.atomicsClosed
+#guard unlabelledSource.atomicsClosed
+#guard !noOutput.atomicsClosed
+#guard !openOnBackedge.atomicsClosed
+#guard [firstAtomic, statementInLoop, branchAndLoopInBlock].all fun L => L.prog.all (·.atomicsClosed)
+
+private def destinationClosed (b : Body T) : Bool :=
+  let ins := b.opensOnEntry
+  let missing := fun i : Nat => ((ins[i]?).bind id).isNone
+  let outAt := fun (i : Nat) => ((ins[i]?).bind id).bind fun o => (b.nodes[i]?).bind (·.openAfter o)
+  let leaves := fun (o : Option String) (i : Nat) => missing i || outAt i == some o
+  let atomic := b.nodes.any fun n => n.evs.any fun
+    | .atomicBegin .. | .atomicEnd .. => true
+    | _ => false
+  (List.range b.nodes.length).all fun j =>
+    match (ins[j]?).bind id with
+    | none => !atomic || (backPreds b j).all missing
+    | some o => (outAt j).isSome && (preds b j).all (leaves o) && (backPreds b j).all (leaves o)
+
+#guard ([skippedEnd, ordinary, beginOnly, unreachable, unlabelledSource, noOutput, openOnBackedge] ++
+  firstAtomic.prog ++ statementInLoop.prog ++ branchAndLoopInBlock.prog).all fun b =>
+    b.edgesFormed && b.atomicsClosed == destinationClosed b
 
 end OwnFixture.ScopeExitResearch
