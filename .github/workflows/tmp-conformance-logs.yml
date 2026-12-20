@@ -1,0 +1,61 @@
+# Temporary: prints the proof-conformance stage of seven earlier Lean checks
+# from their raw job logs, which no local tool reads. It is removed in the
+# same work, before the full check.
+name: tmp-conformance-logs
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  logs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Print the proof-conformance stage of each job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          strip() { sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g'; }
+          for entry in \
+            50592734305:156110021192:failed \
+            50592893448:156110500067:failed \
+            50593312806:156111769120:failed \
+            50593078797:156111069011:passed \
+            50593006945:156110850849:passed \
+            50590460253:156103217146:passed \
+            50591973673:156107802383:passed
+          do
+            run=${entry%%:*}
+            rest=${entry#*:}
+            job=${rest%%:*}
+            kind=${rest#*:}
+            echo "######## run $run job $job ($kind)"
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | strip > "$job.log"
+            echo "status ${PIPESTATUS[0]}; log lines: $(wc -l < "$job.log")"
+            echo "-- stage lines"
+            grep -E '== (START|END|BUDGET)|proof-check:|proof check failed' "$job.log" | cut -c1-260
+            awk '/== START proof-build/{p=1} p{print} /== END proof-build/{p=0}' "$job.log" > "$job.build"
+            echo "-- build stage: $(wc -l < "$job.build") lines; failure marks and summary"
+            grep -E '✖|error: build failed|Some required builds|^[^ ]+ +- ' "$job.build" | cut -c1-200 | head -n 40
+            awk '/== START proof-conformance /{p=1} p{print} /== END proof-conformance:/{p=0}' "$job.log" > "$job.seg"
+            lines=$(wc -l < "$job.seg")
+            echo "-- proof-conformance stage: $lines lines"
+            echo "   building/compiling lines: $(grep -c -E 'Building|Compiling' "$job.seg")"
+            echo "   failure marks: $(grep -c '✖' "$job.seg")"
+            echo "   case summary lines (agrees / outside the fragment): $(grep -c -E 'conformance: the model agrees|outside the fragment, by the first construct met' "$job.seg")"
+            echo "   case summary lines in the whole job log: $(grep -c -E 'conformance: the model agrees' "$job.log")"
+            if [ "$kind" = failed ]; then
+              if [ "$lines" -le 110 ]; then
+                cut -c1-260 "$job.seg"
+              else
+                head -n 70 "$job.seg" | cut -c1-260
+                echo "   ... ($((lines - 110)) lines left out)"
+                tail -n 40 "$job.seg" | cut -c1-260
+              fi
+            else
+              tail -n 12 "$job.seg" | cut -c1-260
+            fi
+          done
