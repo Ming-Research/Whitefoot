@@ -292,7 +292,7 @@ theorem readFound_selects {m : Machine P} {st : Strand P} {f : Frame P} {a : Acc
   intro o ho
   unfold readFound at ho
   by_cases hcond : (readSourceB st.reach.holding a.place.root && a == { kind := .read, place := a.place }) = true
-  · rw [if_pos hcond] at ho
+  · rw [ite_eq_left hcond] at ho
     simp only [Bool.and_eq_true, beq_iff_eq] at hcond
     obtain ⟨hsrc, ha⟩ := hcond
     have hread : ReadIn (prior ++ [a]) a.place := by
@@ -315,7 +315,7 @@ theorem readFound_selects {m : Machine P} {st : Strand P} {f : Frame P} {a : Acc
           hread hr hget hov
       | constant _ => simp [hr, readSourceB] at hsrc
       | word _ => simp [hr, readSourceB] at hsrc
-  · rw [if_neg hcond] at ho
+  · rw [ite_eq_right hcond] at ho
     simp at ho
 
 theorem readHandles_sound {m : Machine P} {st : Strand P} {f : Frame P} :
@@ -787,7 +787,7 @@ theorem choiceKey_some {c : C} {m : Machine P} {st : Strand P} {k : StrandId × 
   | run =>
     simp only [hmode, Bool.and_true] at h
     by_cases hc : (m.ended.isNone && !st.completed && st.pending.isEmpty) = true
-    · rw [if_pos hc] at h
+    · rw [ite_eq_left hc] at h
       simp only [Bool.and_eq_true] at hc
       refine ⟨rfl, List.isEmpty_iff.mp hc.2, ?_⟩
       unfold rowChoiceKey at h
@@ -801,7 +801,7 @@ theorem choiceKey_some {c : C} {m : Machine P} {st : Strand P} {k : StrandId × 
           cases ctl with
           | overlap members cells next => exact ⟨f, callers, s', accs, members, cells, next, rfl, hr⟩
           | _ => simp [hr] at h
-    · rw [if_neg hc] at h
+    · rw [ite_eq_right hc] at h
       cases h
   | _ => simp [hmode] at h
 
