@@ -7501,6 +7501,70 @@ def slotResultChecks : Option (List (Bool × Bool × Bool)) := do
 #eval expectEq "slot counted by the window, pending position, agreement after writeback"
   slotResultChecks (some [(true, true, true), (false, false, false)])
 
+/-- A marked take leaves a hole in the origin of the other argument.
+In the second program the intermediate range includes the hole, but
+its final index picks the other slot [OP-12, REF-4]. -/
+def takeBesideArgument (slots : Bool) : Lowered :=
+  let left := strct [u 4]
+  let pair := strct [left, u 5]
+  let range := at_ "x" [.range "Array<Outer>" 0 2]
+  let dst := if slots then range.extend [.index "Range<Outer>" 0] else at_ "x" [.field 0]
+  let arg := if slots then range.extend [.index "Range<Outer>" 1, .field 1] else at_ "x" [.field 1]
+  let ty := if slots then "Outer" else "Inner"
+  let value := if slots then full [pair, strct [strct [u 6], u 7]] else pair
+  { prog := [{
+      locals := [("x", if slots then "Array<Outer>" else "Outer", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit value))] [1],
+        nd [.update dst 1 [.ref arg] []] [2],
+        nd [.scopeExit [["x"]]] [3], nd [retStatus 0] []] },
+    { params := [("old", ty, .own), ("right", "u64", .ref)], result := some ty,
+      row := [rowReads "right"],
+      nodes := [nd [.read (via "right")] [1], nd [.ret (some (.leaf (mv (B "old")))) none] []] }],
+    facts := if slots then [(0, .le 0 2), (0, .leLen 2 (B "x")), (0, .ne 0 1)] else [] }
+
+def takeBesideChecks (slots : Bool) : Option (Bool × Bool × Bool) := do
+  let l := takeBesideArgument slots
+  let (m, f, .ok s events (.call (1, 0) args [d] (0, 2))) ← stepAt l (0, 1) | none
+  let root := Place.binding f.act "x"
+  let ty := if slots then "Array<Outer>" else "Outer"
+  let right := root.below (if slots then Layout.slotPath 1 ++ [1] else [1])
+  let old := if slots then strct [strct [u 4], u 5] else strct [u 4]
+  guard (d == root.below (if slots then Layout.slotPath 0 else [0]) &&
+    m.store.get? d == some (.owned old) && updateArgMatches events old &&
+    args == [("old", .owned old), ("right", .ref right), (entryName "right", .ref right)] &&
+    (s.get? d).isNone && s.get? right == some (.owned (u (if slots then 7 else 5))))
+  let (entry, callee, _) ← stepAt l (1, 0)
+  let (resumed, _, _) ← stepAt l (0, 2)
+  guard (callee.dests == [d] && entry.store.get? right == s.get? right &&
+    heldTargets entry.store (.binding callee.act (entryName "right")) == [right] &&
+    resumed.store.get? root == m.store.get? root)
+  return (holdsFitExcept cells m.store ty root [], holdsFitExcept cells s ty root [d],
+    holdsFitExcept cells s ty root [])
+
+#eval expectEq "field and slot takes beside a reference, admission"
+  ([false, true].map fun b => premisesHold (takeBesideArgument b)) [true, true]
+#eval expectEq "fit before the take, with the destination exempt and without it"
+  ([false, true].map takeBesideChecks) [some (true, true, false), some (true, true, false)]
+#eval expectEq "field and slot takes beside a reference, entry and resumption"
+  ([false, true].map fun b =>
+    let r := checkRun (takeBesideArgument b)
+    (r.exit, r.of "realizes" ++ r.of "RowEventsAgree" ++ r.of "FrameAgrees" ++ r.of "StaticValidityIsRefValid"))
+  [(some 0, []), (some 0, [])]
+
+/-- Restoring a second root puts it first. A proof comparing the root
+lists would lose this case even though every lookup is restored. -/
+def restoreSecondRoot : Option (Bool × Bool × Bool) := do
+  let x := Place.binding oneAct "x"
+  let y := Place.binding oneAct "y"
+  let s : Store := { acts := [oneAct], roots := [(x.root, .owned (u 1)), (y.root, .owned (u 2))] }
+  let t ← s.put y none
+  let r ← t.put y (s.get? y)
+  return (r.roots == s.roots, r.acts == s.acts, r.get? x == s.get? x && r.get? y == s.get? y)
+
+#eval expectEq "restoration preserves activations and lookups across a root reorder"
+  restoreSecondRoot (some (false, true, true))
+
 /-- Remove the last element, then select a reference argument in the same node. -/
 def popThenSelect (steps : List (StepR T)) : Lowered :=
   { prog := [{
