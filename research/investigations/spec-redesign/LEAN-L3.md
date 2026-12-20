@@ -2956,7 +2956,9 @@ statement that `loopFirst` records before its loop no longer finds `x`,
 and the program is rejected by TYPE-5's condition 2 at that read. An
 operation result is still refused for an incomplete operand list apart
 from any failed lookup: `refOperand` reads a visible `a` through a
-borrow, and neither bad table gives a result there.
+borrow, and neither bad table gives a result there. These guards and
+every conformance and ledger comparison passed at `84709ffc8`
+([`proof` run 50581783457](https://github.com/Ming-Research/Whitefoot/actions/runs/50581783457)).
 
 ### Evaluated values (#1320)
 
