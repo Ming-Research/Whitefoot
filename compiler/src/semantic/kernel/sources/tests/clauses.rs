@@ -337,9 +337,10 @@ fn caller() -> result: u64 pure {
     });
 }
 
-/// [DER-1, DER-2] The walk's requirement must reach the instance count
-/// when the derivation closes the problem. Each read selects both binders,
-/// so 16 reads give 256 pairs and one more read exceeds the ceiling.
+/// [DER-1, DER-2] The walk's requirement proves the comparison with just
+/// its two reads. Each read selects both binders, so 17 reads give 289
+/// pairs and the judgment must report the ceiling. The derivation tests
+/// check the exact 256/257 boundary directly.
 #[test]
 fn a_state_clause_counts_selected_pairs_against_the_instances_ceiling() {
     let items = "fn inner(a: &Array<u64, 17>) -> r: u64 reads(a) contract {
@@ -356,17 +357,16 @@ fn a_state_clause_counts_selected_pairs_against_the_instances_ceiling() {
         let first = returned(kept, state);
         let second = element(state, at, &reads[0], 1);
         let goal = atom(&[(first, 1)], Written::LessEqual, &[(second, 1)], 0);
+        assert_eq!(derive::judge(state, at, &goal).expect("judged").outcome, Outcome::Proved);
+
         let extra = (2..17)
             .map(|index| {
                 let cell = element(state, at, &reads[0], index);
                 holds(&[(cell, 1)], Written::GreaterEqual, &[], 0)
             })
             .collect::<Vec<_>>();
-        let mut judge = |facts: &[Fact]| {
-            derive::judge_with(state, at, facts, &goal, Shortcuts::On).expect("judged").outcome
-        };
-        assert_eq!(judge(&extra[..14]), Outcome::Proved);
-        assert_eq!(judge(&extra), Outcome::OverCeiling(Ceiling::Instances));
+        let over = derive::judge_with(state, at, &extra, &goal, Shortcuts::On).expect("judged");
+        assert_eq!(over.outcome, Outcome::OverCeiling(Ceiling::Instances));
     });
 }
 
