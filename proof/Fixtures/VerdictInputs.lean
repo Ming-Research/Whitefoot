@@ -891,6 +891,14 @@ private def processNames : Program :=
 #guard readsBack processNames (.host "std::process::ExitStatus")
 #guard (ids processNames).contains (.program ⟨[], ["process"]⟩ "ExitStatus")
 
+-- Both references belong to std. Only the first names a host row.
+private def hostRef : DeclRef := .decl ⟨stdDir, ["process"]⟩ "ExitStatus"
+private def joinedRef : DeclRef := .decl ⟨stdDir, []⟩ "process::ExitStatus"
+
+#guard DeclId.ofRef hostRef == .host "std::process::ExitStatus"
+#guard (DeclId.ofRef hostRef).toRef stdDir == hostRef
+#guard (DeclId.ofRef joinedRef).toRef stdDir == joinedRef
+
 end InventoryInputs
 
 end Kernel.Modules.Fixtures.VerdictInputs
