@@ -3670,6 +3670,55 @@ at `2c1e5d776`. Both controls with unequal capacities still report
 condition 4 with the two types in order. The comparison still separates
 `n * 2` from `2 * n`, `n + 0` from `n` and `4 / 0` from `4`.
 
+**The proof.** `rootValuesConcrete_of` in `TypeProof/RootValues.lean`
+derives `RootValuesConcrete` from `ConstsTraced`, `BoundaryConstsQuiet`,
+`BoundaryConstTypes`, `ConstApplicationSources`, `ModuleVerdictSources`,
+`ExpandedArguments` and the first part of `RootFieldsConcrete`. The
+statement is unchanged and takes no `RowsInDomain`. It applies the
+value induction `Scope.values`, which `scopeTypeSources_of` also uses,
+to the property `Ready`. An open type has this property when it lies in
+its declaration's domain and its substitution at the instance is
+concrete, with a `Needed` witness for each program nominal in it. The
+witness lets a field selected from a value take its type from the
+request that fixed the receiver's arguments (`Requested.nested`).
+
+The induction asks for an operation's result only where the walk typed
+every operand. `Extends` in
+`TypeProof/TypingPrefix.lean` carries those operand types to the final
+context, where `ExternalResults` checks the supplied result against
+`opRowType`. A prelude call's results are checked by `preludeResults`
+in the prelude's scope. `TypeProof/RootRows.lean` shows that a scalar
+row returns an input or a fixed template, and that a prelude result
+template introduces only fixed heads. The statement order of the records does not
+enter, so the `loopFirst` control keeps its meaning.
+
+A call to a source function reads the signature of the declaration that
+lookup selects, `boundaryScope`, and the callee is reachable at the
+caller's substitution (`Reading.sourceCall`). Interface and member
+signatures are read in their own declarations, with the introduction's
+binders substituted in order.
+
+**Const parameter types.** A body reads a const binder at its declared
+type. The model refuses no non-integer type there, so
+`Facts.constInteger` takes the type from the writer of the argument.
+`TypeProof/RootReceivers.lean` traces each const position of a reachable
+instance through calls, nested function arguments, bound members and
+binding entries to the application that wrote it. There
+`integerReceivers` in `ExternalResults` checked the receiver at that
+position. `ConstApplicationSources` places the receiver in the header of
+the declaration lookup selects, and `lookupBoundary` in
+`TypeProof/RootBoundary.lean` shows that this is `boundaryScope`. A
+function with a separate interface declaration has its definition in a
+different record. `BoundaryConstTypes`, open in `TypeProof/Sources.lean`
+for #1554, states that under MOD-15 the two headers expand to the same
+const parameter types.
+
+**Remaining premises for #1043.** `ConstsTraced` (#1553),
+`BoundaryConstsQuiet` and `BoundaryConstTypes` (#1554),
+`ConstApplicationSources`, `ModuleVerdictSources`, `ExpandedArguments`
+and `RootFieldsConcrete` remain open. `RootValuesConcrete` stays open in
+`proof/Whitefoot/theorems.txt` until they are proved.
+
 ### Instance finiteness (#1061)
 
 #1061 found four defects of the shared statements and the model, fixed

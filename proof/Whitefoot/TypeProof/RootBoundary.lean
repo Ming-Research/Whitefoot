@@ -172,12 +172,13 @@ private theorem sourceMember {r : DeclRef} {u : NameUse} {cls}
         subst g
         rfl
 
-theorem sourceBoundary {inv : Inventory} {pt : Point} {c : CallW}
+/-- A callable found by lexical lookup, as a callee or a function
+argument, is the declaration its module's inventory supplies. -/
+theorem lookupBoundary {u : NameUse} {r : DeclRef} {cls : DeclClass}
     (file : sc.f ∈ sc.p.recordsOf sc.m) (unique : Modules.InventoryOnce sc.p m)
-    (get : Scope.resolved sc inv pt c = some (.source m f d)) :
+    (lex : u.domain = .lexical) (admits : u.admits = [.function, .fnParam])
+    (lookupOk : lookup sc u = .ok (.target (.decl r d) cls)) (src : declSource sc.p r d = some (m, f)) :
     boundaryScope sc.pr sc.l3 sc.p (.decl m d.name) = some (NameScope.of sc.pr sc.l3 sc.p m f d) := by
-  obtain ⟨use, _, _, lex, admits, r, cls, lookupOk, src⟩ :=
-    Selection.calleeLookup (cx := TCtx.of sc inv) (pt := pt) (c := c) get
   have kind := lexicalClass lex admits lookupOk
   have mem := sourceMember file kind lookupOk src
   rw [boundaryScope]
@@ -193,5 +194,13 @@ theorem sourceBoundary {inv : Inventory} {pt : Point} {c : CallW}
       (eq_of_beq name) (congrArg Modules.DeclKind.domain ((GeneratedProof.func_of_beq fn).trans kind.symm))
     cases eq
     simp [inventoryScope, found]
+
+theorem sourceBoundary {inv : Inventory} {pt : Point} {c : CallW}
+    (file : sc.f ∈ sc.p.recordsOf sc.m) (unique : Modules.InventoryOnce sc.p m)
+    (get : Scope.resolved sc inv pt c = some (.source m f d)) :
+    boundaryScope sc.pr sc.l3 sc.p (.decl m d.name) = some (NameScope.of sc.pr sc.l3 sc.p m f d) := by
+  obtain ⟨_, _, _, lex, admits, _, _, lookupOk, src⟩ :=
+    Selection.calleeLookup (cx := TCtx.of sc inv) (pt := pt) (c := c) get
+  exact lookupBoundary file unique lex admits lookupOk src
 
 end Kernel.L3.RootValues

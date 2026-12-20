@@ -3,6 +3,7 @@ import Whitefoot.TypeProof.RootBoundary
 import Whitefoot.TypeProof.RootProjection
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.RootRows
+import Whitefoot.TypeProof.RootReceivers
 
 /-! # Types of evaluated values at a successful entry -/
 
@@ -765,6 +766,94 @@ theorem Reading.callFacts (reading : Reading e sc) (facts : Facts e)
     | op => exact operation facts.decls.1 context input (reading.actuals facts reach body hc) get
     | prelude => exact preludeCall context input (reading.actuals facts reach body hc) get
 
+/-! ## Const parameters -/
+
+private theorem declSourceAt {p : Modules.Program} {n m : Modules.ModId} {name : String}
+    {d : Modules.DeclView} {f : Modules.FileId}
+    (h : declSource p (.decl n name) d = some (m, f)) : m = n ∧ d.name = name := by
+  simp only [declSource] at h
+  obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp h
+  cases eq
+  obtain ⟨d', _, ok⟩ := List.any_eq_true.mp (List.find?_some hg)
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨same, rfl⟩ := ok
+  exact ⟨rfl, eq_of_beq same⟩
+
+/-- A const parameter of a defined instance has an integer type. The
+writer of its argument checked the receiver of the declaration lookup
+selects, which is the function's inventory declaration, and MOD-15 gives
+the definition the same type at that position. -/
+theorem Facts.constInteger (facts : Facts e) (reach : e.reaches i)
+    (body : Defined e.pr e.l3 e.p i.fn sc) {n : String} (get : constParamTy sc n = some t) :
+    t.intRange?.isSome = true := by
+  obtain ⟨x, hx, eq⟩ := List.exists_of_findSome?_eq_some get
+  cases x with
+  | ty _ _ => dsimp only at eq; contradiction
+  | fn _ _ => dsimp only at eq; contradiction
+  | c name ty =>
+    dsimp only at eq
+    split at eq
+    · have same : ty = t := Option.some.inj eq
+      rw [same] at hx
+      obtain ⟨j, atJ⟩ := List.mem_iff_getElem?.mp hx
+      obtain ⟨scope, kinds, _⟩ := RootArguments.definition_facts e facts.checks i sc reach body
+      have kind : (i.args.map Argument.kind)[j]? = some .const := by
+        rw [kinds]
+        simp [header, atJ, kindOf]
+      obtain ⟨m, hm, _, dd, _, _, fn, _⟩ := id scope
+      obtain ⟨sc', q, pt, s, d, cls, dst, _, ty', writer, looked, picked, entry, int⟩ :=
+        Receivers.reachable facts.expanded.2.2.2.1 facts.checks facts.applications reach m dd.name fn j kind
+      rw [fn] at picked looked
+      obtain ⟨⟨m1, f1⟩, src1, read⟩ := Option.map_eq_some_iff.mp picked
+      have atDst : dst = NameScope.of sc'.pr sc'.l3 sc'.p m1 f1 d := read.symm
+      subst atDst
+      obtain ⟨module, named⟩ := declSourceAt src1
+      have pr' : sc'.pr = e.pr := congrArg NameScope.pr writer.source
+      have l3' : sc'.l3 = e.l3 := congrArg NameScope.l3 writer.source
+      have p' : sc'.p = e.p := congrArg NameScope.p writer.source
+      obtain ⟨_, v⟩ := writer.selected
+      have unique : Modules.InventoryOnce sc'.p m1 := by
+        rw [p', module]
+        exact facts.once e.pr e.l3 e.p m (facts.args m hm).1
+      have hb : boundaryScope e.pr e.l3 e.p i.fn = some (NameScope.of sc'.pr sc'.l3 sc'.p m1 f1 d) := by
+        rw [fn, ← pr', ← l3', ← p', ← module, ← named]
+        exact lookupBoundary v.file unique rfl rfl looked src1
+      obtain ⟨sel, u, passed⟩ := e.modules
+      obtain ⟨_, _, _, clean⟩ := e.entry
+      have agree := facts.types e.pr e.l3 sel e.p u passed clean i.fn sc _ scope body hb j
+      have own : slotReceiver (expandParams sc sc.d.header.generics) j = some t := by
+        simp [slotReceiver, atJ]
+      have theirs : slotReceiver (expandParams (NameScope.of sc'.pr sc'.l3 sc'.p m1 f1 d)
+          d.header.generics) j = some ty' := by
+        simp [slotReceiver, entry]
+      have result : some t = some ty' := own.symm.trans (agree.trans theirs)
+      cases result
+      exact int
+    · cases eq
+
+/-- A const binder is read at its declared type, which is an integer
+type, or at `u64` when the name is no const binder. -/
+theorem Facts.constParam (facts : Facts e) (reach : e.reaches i)
+    (body : Defined e.pr e.l3 e.p i.fn sc) (n : String) :
+    Scope.Target (Ready e sc i) ((constParamTy sc n).getD Ty.u64) := by
+  obtain ⟨scope, _, _⟩ := RootArguments.definition_facts e facts.checks i sc reach body
+  obtain ⟨m, hm, f, d, hd, _, _, rfl⟩ := id scope
+  obtain ⟨_, _, passed⟩ := e.modules
+  have dom := Scope.constParamDomain facts.expanded lookupUnique lookupByRoleOnly inventorySources
+    passed facts.decls facts.args hm hd n
+  cases get : constParamTy (NameScope.of e.pr e.l3 e.p m f d) n with
+  | none => exact builders.int 64 false rfl
+  | some t =>
+    rw [get, Option.getD_some] at dom
+    simp only [Option.getD_some]
+    have int := facts.constInteger reach body get
+    cases t with
+    | int b s =>
+      have self : Ty.int b s ∈ (Ty.int b s).withArgs := by simp [Ty.withArgs]
+      have prim : primTy (Ty.int b s).text = some (.int b s) := dom.1.2.1 _ self
+      exact builders.int b s prim
+    | _ => simp [Ty.intRange?] at int
+
 theorem Reading.inputs (reading : Reading e sc) (facts : Facts e)
     (reach : e.reaches i) (body : Defined e.pr e.l3 e.p i.fn sc)
     (params : ∀ n, Scope.Target (Ready e sc i) ((constParamTy sc n).getD Ty.u64)) :
@@ -788,3 +877,36 @@ theorem Reading.inputs (reading : Reading e sc) (facts : Facts e)
     exact binary facts.decls.1 context (used pos he) left right hx hy out
 
 end Kernel.L3.RootValues
+
+namespace Kernel
+open L3
+
+/-- Every value of a reachable instance has a concrete type. The value
+induction runs at the final typing table with the supplied results at
+their uses, and the instance substitution then closes each type. -/
+theorem rootValuesConcrete_of (traced : ConstsTraced) (boundary : BoundaryConstsQuiet)
+    (types : BoundaryConstTypes) (applications : ConstApplicationSources)
+    (verdicts : ModuleVerdictSources) (ea : ExpandedArguments) (fields : RootFieldsConcrete) :
+    RootValuesConcrete := by
+  intro e checks evals lits i reach t root
+  obtain ⟨sel, u, passed⟩ := e.modules
+  obtain ⟨decls, args, _⟩ := (verdicts _ _ sel _ u passed).1
+  have facts : RootValues.Facts e := ⟨checks, evals, lits, traced, boundary, ea,
+    inventoryConditionsGiveOnce, args, decls, fields.1 _ _ sel _ u passed,
+    applications _ _ sel _ u passed, types⟩
+  obtain ⟨sc, w, body, value, rfl⟩ := root
+  obtain ⟨scope, kinds, _⟩ := RootArguments.definition_facts e checks i sc reach body
+  have reading := facts.atScope scope
+  exact (Scope.values (RootValues.rules facts reach kinds)
+    (reading.inputs facts reach body (facts.constParam reach body)) w value).closed.concrete
+
+/-- The successful-root composition with this part's proof. -/
+example (instances : RootInstanceChecks) (written : WrittenConstsEvaluate)
+    (arguments : RootArgumentsLiteral) (traced : ConstsTraced) (boundary : BoundaryConstsQuiet)
+    (types : BoundaryConstTypes) (applications : ConstApplicationSources)
+    (verdicts : ModuleVerdictSources) (ea : ExpandedArguments) (fields : RootFieldsConcrete)
+    (cycles : RootCycleTransfer) : SuccessfulRootsHold :=
+  successfulRootsHold_of_parts instances written arguments
+    (rootValuesConcrete_of traced boundary types applications verdicts ea fields) fields cycles
+
+end Kernel

@@ -3198,6 +3198,21 @@ theorem introducedConstCount (reports : ModuleReportSources)
   obtain ⟨params, len, kinds⟩ := groupInputs (groups sc current) hg get legal (groups dst src)
   exact (binderLengths params len kinds).2
 
+/-- Each introduced interface is read in its own declaration, which
+carries the same checks as the introducing one. -/
+private theorem introductions (origin : RecordAt sc sc) (fmt : SourceFormat sc.p)
+    (reads : Readings sc inv) (known : ∀ dst, RecordAt sc dst → Readings dst inv) :
+    Introductions sc inv := by
+  intro g hg kind r dst get
+  have src := groupRecord origin hg get
+  obtain ⟨_, _, _, iface⟩ := groupDecl get
+  have legal := src.genericKinds fmt iface
+  have other := known dst src
+  obtain ⟨params, len, kinds⟩ := groupInputs reads.groups hg get legal other.groups
+  obtain ⟨nt, nc⟩ := binderLengths params len kinds
+  rw [← boundsLength] at nt
+  exact ⟨hg, kind, other, nt, nc⟩
+
 /-- All three conclusions concern the original declaration. The only
 TYPE-9 input from part 4 is the absence of a rejection. -/
 theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
@@ -3224,16 +3239,7 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     rw [(original n hn).2.staged] at names
     exact ⟨readings ea unique lr checked pass passed.source decls, checked, names⟩
   have reads := (known sc current).1
-  have groups : Introductions sc inv := by
-    intro g hg kind r dst get
-    have src := groupRecord current hg get
-    obtain ⟨_, _, _, iface⟩ := groupDecl get
-    have legal := src.genericKinds passed.source iface
-    have other := (known dst src).1
-    obtain ⟨params, len, kinds⟩ := groupInputs reads.groups hg get legal other.groups
-    obtain ⟨nt, nc⟩ := binderLengths params len kinds
-    rw [← boundsLength] at nt
-    exact ⟨hg, kind, other, nt, nc⟩
+  have groups := introductions current passed.source reads fun dst src => (known dst src).1
   have localInputs : Inputs (domain sc inv) sc inv (typeDecl sc inv).2 := by
     refine inputs decls rows reads groups ?_ ?_
     · intro s dst mem n name target
@@ -3261,6 +3267,25 @@ theorem ofReports (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupB
     unfold ncOf
     rw [empty]
     exact Nat.zero_le _
+
+/-- A const parameter, written or introduced, has a type in its
+declaration's domain. This reads the declaration checks alone, with no
+typing input, so the value proof can use it at any defined instance. -/
+theorem constParamDomain (ea : ExpandedArguments) (unique : LookupUnique) (lr : LookupByRoleOnly)
+    (inventory : InventorySources) {pr l3 sel p u} (passed : ModulesPass pr l3 sel p u)
+    (decls : Declarations (Inventory.ofProgram pr l3 p)) (pass : ArgumentsPass pr l3 p)
+    {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) (name : String) :
+    domain (NameScope.of pr l3 p m f d) (Inventory.ofProgram pr l3 p)
+      ((constParamTy (NameScope.of pr l3 p m f d) name).getD Ty.u64) := by
+  let sc := NameScope.of pr l3 p m f d
+  let inv := Inventory.ofProgram pr l3 p
+  have scopes := (inventory.2 pr l3 sel p u passed).2.2.2
+  have current : RecordAt sc sc := ⟨m, hm, f, d, hd, rfl⟩
+  have known (dst : NameScope) (src : RecordAt sc dst) : Readings dst inv := by
+    obtain ⟨n, hn, file, decl, mem, rfl⟩ := src
+    exact readings ea unique lr ((scopes n hn).2.2 file decl mem).2 pass passed.source decls
+  have reads := known sc current
+  exact constParameter reads (introductions current passed.source reads known) name
 
 end Scope
 end Kernel.L3
