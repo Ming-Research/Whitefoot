@@ -527,6 +527,16 @@ different main caches and checked different commits. The two W1071 runs
 use different source, runner and build category. Neither comparison
 isolates a change's added build time.
 
+On the same 7763 runner class, [PR1005's formal check](https://github.com/Ming-Research/Whitefoot/actions/runs/50591973673/job/156107802383)
+restored main key `d632c6bd` and predicted 139/674 modules and
+162.202/778.257 s. Lake built 141 modules. The old narrow build label used
+125 s, and the stage exited 0 at 259.733 s in a 370 s job. The forecast
+exceeds the new 125 s boundary while staying within both thirds. It
+would select wide and still report an overrun against 235 s. In
+50590460253 the forecast selected wide by module count and resulted in
+492 built modules. The elapsed-time difference does not isolate the cost
+of PR1005. The other five stages of the PR1005 check fit their budgets.
+
 O5245 compares `proof-conformance` job records on 6973P-C around
 `835619c05d14`. In [50588520507](https://github.com/Ming-Research/Whitefoot/actions/runs/50588520507/job/156097069190),
 Lake predicted 627/681 modules and 834.114 s from main key `694cc0f4`.
