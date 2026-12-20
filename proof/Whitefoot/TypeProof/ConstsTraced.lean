@@ -809,11 +809,6 @@ theorem constTy_root {d : DeclView} (ne : d.constTy ≠ []) : (none, d.constTy, 
   apply header_mem
   simp [Modules.DeclView.constHeader, nonempty]
 
-theorem nonempty_of_mem {α : Type} {xs : List α} {x : α} (h : x ∈ xs) : xs.isEmpty = false := by
-  cases xs with
-  | nil => cases h
-  | cons => rfl
-
 theorem call_roots {d : DeclView} {i : Nat} {c : Modules.CallW} (h : (i, c) ∈ d.writtenCalls) :
     (c.bare ≠ [] → (some i, .name c.callee c.bare.length :: c.bare.flatten, c.site) ∈ d.constRoots) ∧
     (c.targs ≠ [] → (some i, .fnArg c.callee c.targs.length :: c.targs.flatten, c.site) ∈ d.constRoots) := by

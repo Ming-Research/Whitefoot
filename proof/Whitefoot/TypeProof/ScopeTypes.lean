@@ -2853,7 +2853,7 @@ private theorem inputs (decls : Declarations inv) (rows : RowsInDomain sc.pr sc.
 
 /-! ## Reading the original module reports -/
 
-theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt : SourceFormat sc.p) :
+private theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt : SourceFormat sc.p) :
     SourceRecord.genericHeader dst.d = true ∧
       (dst.d.bindsTo.isSome = true → dst.d.kind = .binding) := by
   obtain ⟨m, _, f, d, mem, rfl⟩ := src
