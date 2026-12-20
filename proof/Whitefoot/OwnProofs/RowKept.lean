@@ -1399,7 +1399,7 @@ theorem bindings_kept (before : RowSelected d.toRowRun h x.before x.prior w) {v 
 /-! ## Joining the clauses of the same selection -/
 
 theorem preserve (hseq : d.R.prog.sequential = true)
-    (matched : x.Matched) (survives : x.Survives h) (before : RowSelected d.toRowRun h x.before x.prior w)
+    (matched : x.Matched) (survives : x.SurvivesTo h) (before : RowSelected d.toRowRun h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (keep : x.Keeps h w) :
     RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
   have tests := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
@@ -1422,11 +1422,14 @@ theorem preserve (hseq : d.R.prog.sequential = true)
   have law : LawfulCells d.R.tc := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact law
+  have resolved : .deref ∉ w.loc.known.steps := by
+    obtain ⟨_, _, _, cut, hm, _⟩ := survives
+    exact (RowEdit.witness_resolved (d := d.toRowRun) cut.1 hm before.member).1
   have wf : rangesWellFormed x.before = true :=
     (Bool.and_eq_true_iff.mp ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).2).2
   obtain ⟨_, _, after⟩ := (RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b
     d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
-    h w law wf x.advance (RowEdit.selected_resolved survives.1 before)
+    h w law wf x.advance resolved
     (bindings_kept before hput words) tests).1 (RowEdit.selected_known before) (classify x matched words)
   obtain ⟨root, places, member, selection, qualified, known⟩ := after
   rw [Realized.rootTy_store hseq d.st.frames x.before x.after] at qualified known
@@ -1451,7 +1454,7 @@ end RowKept
 /-- `RowSelectionKept` for each sequential program. -/
 theorem rowSelectionKept_of_sequential :
     ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty), d.R.prog.sequential = true →
-      ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.Survives h →
+      ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
       ¬ BindsRoot (.binding d.f.act h.name) x.added →
       RowSelected d.toRowRun h x.before x.prior w → x.Keeps h w →
       RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by

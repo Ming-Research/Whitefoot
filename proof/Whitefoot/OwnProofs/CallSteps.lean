@@ -6890,18 +6890,6 @@ private def Realized.StepFrom.callContext (h : R.StepFrom m s st m')
       out := ho, result := hr, agrees := entryAgrees,
       shares := Realized.shares_of_running h.2.2.2.2 (h.running hp hm hs) hfn hb ha }
 
-private theorem RowContext.finalBoundary (d : RowContext C P Ty) :
-    d.boundary d.node.evs d.store d.events := by
-  refine ⟨List.prefix_refl _, d.toRowRun.access_count, ?_⟩
-  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
-    d.store d.events d.ctl d.result
-    (fun u prior => ∃ row,
-      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u prior ∧
-        execRow d.st.reach row u prior = .ok d.store d.events d.ctl)
-    ⟨_, .entry, d.result⟩ ?_
-  intro row u prior a added next t path move rest _
-  exact ⟨next, .step path move, rest⟩
-
 section
 
 variable {d : RowContext C P Ty} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}

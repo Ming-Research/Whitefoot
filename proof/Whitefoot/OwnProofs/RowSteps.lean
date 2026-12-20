@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.Interface
 import Whitefoot.OwnProofs.Store
+import Whitefoot.OwnProofs.Joins
 
 /-!
 # Part L4, block D, part 2 (#1010): a row's events keep the frame invariant
@@ -428,6 +429,49 @@ theorem heldFitsWithHoles : HeldFitsWithHoles := by
           intro fit q hq
           exact holdsFitExcept_with_holes tc s e q holes (fit q hq)
 
+/-! ## The static fold -/
+
+section
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- Split the static accesses at the state and ordinal reached by the
+capture fold, starting at any event and any initial access count. -/
+theorem captureFold_positions (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (pre : List (Ev Ty)) :
+    let a := pre.foldl (captureEvent c val act before) s
+    a.index = s.index + pre.length ∧
+    a.accesses = s.accesses + (nodeAccessesFrom c s.index s.input pre).length ∧
+    a.input = pre.foldl (fun st e => (evStep c st e).1) s.input ∧
+    ∀ tail, nodeAccessesFrom c s.index s.input (pre ++ tail) =
+      nodeAccessesFrom c s.index s.input pre ++ nodeAccessesFrom c a.index a.input tail := by
+  induction pre generalizing s with
+  | nil => simp [nodeAccessesFrom]
+  | cons e pre ih =>
+    obtain ⟨hi, hn, hs, ha⟩ := ih (captureEvent c val act before s e)
+    simp only [List.foldl_cons, List.length_cons, List.cons_append, nodeAccessesFrom,
+      List.length_append]
+    refine ⟨hi.trans ?_, hn.trans ?_, hs, ?_⟩
+    · change s.index + 1 + pre.length = s.index + (pre.length + 1)
+      omega
+    · exact Nat.add_assoc _ _ _
+    · intro tail
+      rw [List.append_assoc]
+      exact congrArg (fun xs => evAccesses c s.input s.index e ++ xs) (ha tail)
+
+end
+
+theorem accessesMatch_length {Ty : Type} {tc : TypeCells Ty} {val : Valuation}
+    {entry : Store} {before : Nat → Option Store} {act : ActId} {dest : List Place}
+    {xs : List Access} {ys : List (SAccess Ty)}
+    (h : accessesMatch tc val entry before act dest xs ys = true) : xs.length = ys.length := by
+  induction xs generalizing before ys with
+  | nil => cases ys <;> simp [accessesMatch] at h ⊢
+  | cons x xs ih =>
+    cases ys with
+    | nil => cases h
+    | cons y ys =>
+      exact congrArg Nat.succ (ih (Bool.and_eq_true_iff.mp h).2)
+
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
@@ -448,6 +492,47 @@ theorem RowRun.stepChecks (d : RowRun C P Ty) :
   simp only [nodeAt?, d.body, ins, Option.bind_some, id, d.atNode, Option.some.injEq, Prod.mk.injEq] at atNode
   obtain ⟨rfl, rfl, rfl⟩ := atNode
   exact ⟨acts, leaves⟩
+
+theorem RowRun.capturePositions (d : RowRun C P Ty) (pre : List (Ev Ty)) :
+    let a := d.captures pre
+    a.index = pre.length ∧ a.accesses = (nodeAccesses d.context d.input pre).length ∧
+    a.input = pre.foldl (fun st e => (evStep d.context st e).1) d.input ∧
+    ∀ tail, nodeAccesses d.context d.input (pre ++ tail) =
+      nodeAccesses d.context d.input pre ++ nodeAccessesFrom d.context a.index a.input tail := by
+  simpa only [Nat.zero_add, RowRun.captures, capturesThrough, nodeAccesses] using
+    captureFold_positions d.context (d.R.val d.m d.f) d.f.act d.snapshot ⟨d.input, 0, 0, []⟩ pre
+
+theorem RowRun.access_count (d : RowRun C P Ty) :
+    (RowEvent.accesses d.events).length = (nodeAccesses d.context d.input d.node.evs).length := by
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  exact accessesMatch_length acts.1.2
+
+/-- The analysis's state after the row's node is what the node's events
+leave of the state on entry to it. -/
+theorem RowContext.output_after (d : RowContext C P Ty) :
+    d.output = d.node.evs.foldl (fun s e => (evStep d.context s e).1) d.input := by
+  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
+  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
+  have eqi := Option.some.inj (Option.some.inj
+    ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
+  have eqo := Option.some.inj (d.out.symm.trans (Realized.outAt_of (R := d.R) d.body (pass.atNode hj).after))
+  have eq : d.output = (passEvents (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs).1 := by
+    simpa only [Joins.output, eqi, d.atNode, Option.getD_some] using eqo
+  exact eq.trans (Joins.passEvents_fst _ _ _)
+
+/-- The end of the row is the boundary after the node's last event. -/
+theorem RowContext.finalBoundary (d : RowContext C P Ty) :
+    d.boundary d.node.evs d.store d.events := by
+  refine ⟨List.prefix_refl _, d.toRowRun.access_count, ?_⟩
+  refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+    d.store d.events d.ctl d.result
+    (fun u prior => ∃ row,
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row u prior ∧
+        execRow d.st.reach row u prior = .ok d.store d.events d.ctl)
+    ⟨_, .entry, d.result⟩ ?_
+  intro row u prior a added next t path move rest _
+  exact ⟨next, .step path move, rest⟩
 
 /-- The static access at this point is determined by the row's complete
 realization and the number of preceding accesses. -/
@@ -530,7 +615,10 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
       exact selected_on_entry d h (entry C P Ty d h hm hv noneHere) hv
     · intro row s acc a added next t pre move run ih tail he noLater
       let x : RowAccess d.toRowRun := ⟨row, s, acc, a, added, next, t, pre, move, run⟩
-      have survives : x.Survives h := ⟨hm, hv, tail, he, noLater⟩
+      have survives : x.SurvivesTo h := by
+        refine ⟨d.node.evs, d.store, d.events, d.finalBoundary, ?_, hv, tail, he, noLater⟩
+        rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
+        exact hm
       have matched := x.matched
       by_cases binds : BindsRoot root added
       · exact bound C P Ty d x h matched survives binds

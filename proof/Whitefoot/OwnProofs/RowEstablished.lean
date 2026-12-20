@@ -6,7 +6,8 @@ import Whitefoot.OwnProofs.RowPrefixReferences
 
 A step that realizes its node leaves values of their types' shapes against
 the state the node's events leave (`fitsAfter`), and that state is the
-analysis's after the node (`RowContext.output_after`). The fit of the live
+analysis's after the node (`RowContext.output_after`, in
+`RowSteps.lean`). The fit of the live
 own-mode bindings, of the entry targets the row reaches and of the argument
 temporaries after the row are its three parts. `RowHeldWellFormed` is
 part 5c4c3's `RowPrefixReferences` at the row's end.
@@ -16,19 +17,6 @@ namespace Kernel
 
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
-
-/-- The analysis's state after the row's node is what the node's events
-leave of the state on entry to it. -/
-theorem RowContext.output_after (d : RowContext C P Ty) :
-    d.output = d.node.evs.foldl (fun s e => (evStep d.context s e).1) d.input := by
-  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
-  have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
-  have eqi := Option.some.inj (Option.some.inj
-    ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
-  have eqo := Option.some.inj (d.out.symm.trans (Realized.outAt_of (R := d.R) d.body (pass.atNode hj).after))
-  have eq : d.output = (passEvents (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.input d.node.evs).1 := by
-    simpa only [Joins.output, eqi, d.atNode, Option.getD_some] using eqo
-  exact eq.trans (Joins.passEvents_fst _ _ _)
 
 /-- After the row the frame's values are of their types' shapes against the
 analysis's state after the node, but at the places its control writes later

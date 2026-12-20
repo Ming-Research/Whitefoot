@@ -479,6 +479,9 @@ RowSelectionKept L4 open
 
 # #1518 OwnProofs/RowHeldFit.lean, block D, part 6c2
 RowHeldFit L4 open
+# #1518 also states the selection and occupancy of every holder valid at an
+# event boundary, which the call proof (#930) reads before the call's event
+RowBoundarySelected L4 open
 
 # #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
 ValidRootsLive L4 proved validRootsLive
