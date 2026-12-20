@@ -8699,7 +8699,7 @@ private def savedRangeState : Option (List Bool) := do
   let foreign := bind input (1 :: f.act.1, f.act.2)
   let changed := conflict.setRoot saved (some (.range (other.below [1]) []))
   let check := fun before after =>
-    stepRealizesAt (some ({ c with body := b }, a, node)) (valOf [] f.act) l.prog some 0 before
+    stepRealizesAt (some ({ c with body := b }, a, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 before
       f.act (fun _ => some before) st.frames (.ok after events ctl)
   return [check input input, check foreign foreign, check conflict input,
     check input changed, check changed conflict]
@@ -8720,7 +8720,7 @@ private def holderAtBegin : Option (List Bool) := do
   let h : Holder T := { name := "v", targets := [.path ⟨.state "v", []⟩] }
   let check := fun invalid =>
     let input := { a with holders := a.holders ++ [{ h with invalid := invalid }] }
-    stepRealizesAt (some (c, input, node)) (valOf [] f.act) l.prog some 0 entry f.act
+    stepRealizesAt (some (c, input, node)) (nodeAt? cells l.prog l.pr) (valOf [] f.act) l.prog some 0 entry f.act
       (stepStoreBefore l { m with store := entry }) st.frames (.ok s events ctl)
   return [check none, check (some "scope exit")]
 

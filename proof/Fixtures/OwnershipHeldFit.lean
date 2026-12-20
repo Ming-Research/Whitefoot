@@ -183,8 +183,8 @@ reference into the state. -/
 def handleOnlyShadow (mismatch : Bool) : Lowered :=
   let l := deeperShadow mismatch
   let caller := l.prog.getD 0 {}
-  { l with prog := l.prog.set 0
-      { caller with nodes := caller.nodes.set 2 (nd [.call 2 [.own (mv (B "h"))] [] none false] [3]) } }
+  let caller := { caller with nodes := caller.nodes.set 2 (nd [.call 2 [.own (mv (B "h"))] [] none false] [3]) }
+  { l with prog := l.prog.set 0 caller }
 
 /-- At function 2's begin: the type of what binding `x` of the frame at
 `k` on the stack selects before and after the row, whether that is the
@@ -218,16 +218,17 @@ helper's statement begins on a strand that holds nothing, while the ended
 statement's binding still stores its reference into the state. -/
 def statementsInTurn : Lowered :=
   let l := deeperShadow false
-  { l with prog := l.prog.set 0
-      { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
-        nodes := [
-          nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-          nd [.atomicBegin "v" (B "h") []] [2],
-          nd [.atomicEnd "v"] [3],
-          nd [.scopeExit [["v"]]] [4],
-          nd [.call 2 [.own (mv (B "h"))] [] none false] [5],
-          nd [.scopeExit [["h"]]] [6],
-          nd [retStatus 0] []] } }
+  let first : Body T := {
+    locals := [("h", "Shared", .own), ("v", "u64", .ref)],
+    nodes := [
+      nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
+      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicEnd "v"] [3],
+      nd [.scopeExit [["v"]]] [4],
+      nd [.call 2 [.own (mv (B "h"))] [] none false] [5],
+      nd [.scopeExit [["h"]]] [6],
+      nd [retStatus 0] []] }
+  { l with prog := l.prog.set 0 first }
 
 #eval expectEq "statements in turn, the stored binding, program and run"
   (let r := checkRun statementsInTurn
