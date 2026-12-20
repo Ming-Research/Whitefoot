@@ -145,7 +145,8 @@ def DirectChecks (sc : NameScope) (errors : List Staged) : Prop :=
       | some (.prelude n) => if sc.l3.exchange n then none else (sc.l3.prelSig n).map (·.generics)
       | _ => none
     (∀ n, callee = some (.prelude n) → sc.l3.exchange n = true → c.targs ≠ [] →
-      (Modules.Stage.semantic, { rule := "OP-10", site := c.site,
+      (Modules.Stage.semantic, {
+        rule := "OP-10", site := c.site,
         payload := n :: (c.targs.map argumentSpelling ++ ["no written arguments"]),
         repair := some "remove the written generic arguments" }) ∈ errors) ∧
     (generics = some [] → c.targs ≠ [] →
