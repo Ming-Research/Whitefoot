@@ -212,5 +212,38 @@ theorem boundaryPair {sel : Modules.Select} {u : Modules.BoundUnit} (pass : Modu
       have domEq : dI.kind.domain = d.kind.domain := by rw [kindB, kind]
       exact once (fi, dI) listedB (f, d) dInv nameEq domEq
 
+/-! ## The questions of one slot -/
+
+/-- The question `localConstQuestions` asks of one slot at `ρ`. -/
+def slotQuestion (ρ : List CArg) (slot : ConstSlot) : Option Rejection :=
+  let c := slot.value
+  let site := slot.sites.argument
+  if (c.left :: (c.op.map (·.2.2)).toList).any (ctermSymbolic slot.source slot.point site) then
+    (elabConst slot.source slot.point site c).toOption.bind fun a =>
+      if a.inputsReady ρ then
+        (const4Fault slot.source slot.point site slot.receiver c (a.subst ρ)).map fun bad =>
+          { bad with site := slot.sites.instanceSite.getD site }
+      else none
+  else none
+
+theorem localConstQuestions_eq (sc : NameScope) (ρ : List CArg) :
+    localConstQuestions sc ρ = (sc.d.constSlots sc).filterMap (slotQuestion ρ) := rfl
+
+/-- A scope asks no local question when each slot of it that asks one has
+a slot of a quiet scope that asks one too. -/
+theorem localQuiet_of_cover {sb sc : NameScope} {ρ : List CArg}
+    (cover : ∀ b ∈ sb.d.constSlots sb, (slotQuestion ρ b).isSome = true →
+      ∃ c ∈ sc.d.constSlots sc, (slotQuestion ρ c).isSome = true)
+    (quiet : localConstQuestions sc ρ = []) : localConstQuestions sb ρ = [] := by
+  rw [localConstQuestions_eq] at quiet ⊢
+  apply List.filterMap_eq_nil_iff.mpr
+  intro b hb
+  cases h : slotQuestion ρ b with
+  | none => rfl
+  | some r =>
+    obtain ⟨c, hc, fires⟩ := cover b hb (by rw [h]; rfl)
+    rw [List.filterMap_eq_nil_iff.mp quiet c hc] at fires
+    cases fires
+
 end L3
 end Kernel
