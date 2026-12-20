@@ -34,8 +34,9 @@ unit 3 took 306 s in run 49839421204 and unit 4 took 286 and 251 s in runs
 49833834944 and 50473585080. Unit 1 took 290 s on that model in run
 49835675469. A
 [previous run](unit-and-receipt-job-costs.md#limits-from-other-gate-runs)
-recorded 293 s on the same model, including a 190.32 s cold build and
-23.87 s outside the group.
+recorded 317 s on the same model, with a 190.32 s cold build inside
+the 293.13 s group and 23.87 s outside it. That job used the
+[serial relation comparison](shared-unit-corpus-cost.md#which-historical-runs-exercised-todays-relation-comparison).
 
 Unit 1 contains only readers of shared corpus results. Unit 2 contains the
 pinned repair group, whose readers also share setup. Cycling every ordinary
