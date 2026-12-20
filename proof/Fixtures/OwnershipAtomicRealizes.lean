@@ -202,14 +202,24 @@ theorem realizedTest_parts (L : Lowered) (m : Machine Pt) (h : realizedTest L m 
   simp only [realizedTest, Bool.and_eq_true] at h
   exact ⟨h.1.1, h.1.2, h.2⟩
 
+/-- The only creating node of the two bodies shares a word. This bound
+comes from the program, independently of the realization proof. -/
+theorem firstAtomic_creationTypes : firstAtomic.prog.creationTypes = ["u64"] := by
+  decide +kernel
+
 /-- The first case's transcription, lowered, realizes its program under
 every environment. -/
 theorem firstAtomic_realizes (env : Env) :
     RealizesProgram firstAtomic env cells firstAtomic.pr firstAtomic.prog (fun p => some p)
       (fun _ _ => Sym.own) := by
-  refine realizes_of_walk firstAtomic_static rfl (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful
-    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk
-    (realizedTest_parts firstAtomic) ?_ env
+  have checked := realizedTest_parts firstAtomic
+  simp only [firstAtomic_creationTypes] at checked
+  refine realizes_of_walk (types := fun _ => ["u64"]) firstAtomic_static rfl
+    (lowering_creationsWalkTheirType firstAtomic rfl) cells_lawful ?_
+    firstAtomic_rebound (insOf_eq firstAtomic firstAtomic_insAgree) firstAtomic_walk checked ?_ env
+  · intro _ _ _ _ created
+    rw [← firstAtomic_creationTypes]
+    exact created.declared
   -- This program supplies no positive answers, at any node.
   intro m _ _ _ _ _ _ fn j _ p q h
   change false = true at h
@@ -273,7 +283,8 @@ def handleElsewhere : Lowered := patched firstAtomic (0, 3) fun
 
 #standard_axioms_only OwnFixture.cells_lawful OwnFixture.insOf_eq OwnFixture.firstAtomic_static
   OwnFixture.firstAtomic_insAgree OwnFixture.firstAtomic_rebound OwnFixture.firstAtomic_consts
-  OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_realizes OwnFixture.firstAtomic_premises
+  OwnFixture.firstAtomic_walk OwnFixture.firstAtomic_creationTypes OwnFixture.firstAtomic_realizes
+  OwnFixture.firstAtomic_premises
   OwnFixture.firstAtomic_releaseWalkOrder OwnFixture.firstAtomic_top OwnFixture.firstAtomic_subtrees
   OwnFixture.subtreesFrom_end Kernel.realizes_of_walk Kernel.runPremises_of_walk
   Kernel.capturesKept_const Kernel.stepClause_of_walk Kernel.nodeAtIns_eq Kernel.stepRealizes_eq_at

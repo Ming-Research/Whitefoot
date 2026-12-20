@@ -257,8 +257,10 @@ Check the child's actual begin row, the wait before the effect, and
 the child's entry to the block once the parent releases the state. -/
 private def waitingBegin (returned : Bool) : Option (Bool × Bool × List Finding) := do
   let L := stateDuringUpdate
-  let m ← (List.range (if returned then 11 else 10)).foldlM
-    (fun m _ => stepBy L {} m []) (Machine.start L)
+  let (m, created) ← (List.range (if returned then 11 else 10)).foldlM
+    (fun (m, created) _ => do
+      let next ← stepBy L {} m []
+      return (next, noteCreations L m next created)) (Machine.start L, [])
   let parent ← m.strand? []
   let [o] := parent.holding | none
   let child ← m.strand? [0]
@@ -269,7 +271,7 @@ private def waitingBegin (returned : Bool) : Option (Bool × Bool × List Findin
   let .atomic target _ _ _ := w.mode | none
   guard (target == o && (stepBy L {} wait w.id).isNone)
   guard (strandRealizedB L cells L.prog L.pr some Sym.own L.insOf wait w &&
-    !(machineChecks cells L [] wait).contains ("realizes", "function 1 node 0: guard state"))
+    !(machineChecks cells L [] wait created).contains ("realizes", "function 1 node 0: guard state"))
   let q : Place := ⟨.state o, []⟩
   guard (wait.store.root? (.binding f.act "w") == some (.ref q))
   let committed ← if returned then some wait else stepBy L {} wait []
@@ -278,9 +280,9 @@ private def waitingBegin (returned : Bool) : Option (Bool × Bool × List Findin
   let entered ← stepBy L {} ready child.id
   let active ← entered.strand? child.id
   let [g] := active.frames | none
-  guard (active.holding == [o] && g.point == (1, 1) && (frameChecks cells L [] entered active g).isEmpty)
+  guard (active.holding == [o] && g.point == (1, 1) && (frameChecks cells L [] entered active g created).isEmpty)
   return (premisesHold L, holdsFitExcept cells m.store "Ring<Shared>" q [],
-    frameChecks cells L [] m child f)
+    frameChecks cells L [] m child f created)
 
 #eval expectEq "begin before and after the update commits" ([false, true].map waitingBegin)
   [some (true, false, []), some (true, true, [])]
@@ -383,7 +385,7 @@ private def guardInputs (fit : Bool) : Option (List (Bool × Bool)) := do
   let reread ← stepBy l {} again []
   guard ((stepBy l {} reread []).isNone && (stepBy l {} (atGuard no []) []).isNone)
   return [atGuard h [], atGuard no [], changed, again, reread].map fun n =>
-    (realized l n, (machineChecks cells l [] n).contains ("realizes", "function 0 node 2: guard state"))
+    (realized l n, (machineChecks cells l [] n []).contains ("realizes", "function 0 node 2: guard state"))
 
 #eval expectEq "before guard evaluation, false test and retry" ([true, false].map guardInputs)
   [some (List.replicate 5 (true, false)),
