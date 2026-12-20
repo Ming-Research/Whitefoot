@@ -1,0 +1,87 @@
+diff --git a/measure/firn-check-time b/measure/firn-check-time
+index b9d4c7dec..c43aa6227 100644
+--- a/measure/firn-check-time
++++ b/measure/firn-check-time
+@@ -47,4 +47,13 @@ halo=
+ snowghost=
++expansion=
+ for word in ${MEASURE_ARGUMENTS:-}; do
+   case "$word" in
++    generic-expansion=pilot | generic-expansion=probe)
++      if [ "$MEASURE_ARGUMENTS" != "$word" ]; then
++        echo "the expansion pilot takes no other workloads" >&2
++        exit 1
++      fi
++      expansion=$MEASURE_CANDIDATE/research/experiments/generic-expansion
++      expansion_piece=expansion-${word#*=}
++      ;;
+     firn) firn=yes ;;
+@@ -67,3 +76,3 @@ for word in ${MEASURE_ARGUMENTS:-}; do
+ done
+-if [ -z "$firn$halo$snowghost" ]; then
++if [ -z "$firn$halo$snowghost$expansion" ]; then
+   firn=yes
+@@ -78,2 +87,6 @@ source_root() {
+   case "$1" in
++    expansion-pilot | expansion-probe)
++      echo "$MEASURE_SCRATCH/source"
++      return
++      ;;
+     check)
+@@ -110,3 +123,3 @@ source_root() {
+ check_once() {
+-  python3 -B - "$1" "$MEASURE_CORE" "$2" "$3" "$MEASURE_SCRATCH" "$4" "$5" "$6" << 'PY'
++  python3 -B - "$1" "$MEASURE_CORE" "$2" "$3" "$MEASURE_SCRATCH" "$4" "$5" "$6" "$expansion" << 'PY'
+ import difflib
+@@ -139,3 +152,5 @@ env["LC_ALL"] = "C"
+ cache = None
+-if piece == "check":
++if piece in ("expansion-pilot", "expansion-probe"):
++    command = [compiler, "--check", "pilot.wf"]
++elif piece == "check":
+     command = [compiler, "--check", "--graph", "firn/modules.wfg", "--entry", "firn"]
+@@ -156,2 +171,4 @@ finally:
+ stdout = done.stdout.decode("utf-8", "replace")
++if piece in ("expansion-pilot", "expansion-probe") and done.returncode != 0:
++    refuse(f"pilot failed ({done.returncode}): {stdout}", done.stderr)
+ if piece == "check" and (done.returncode != 0 or stdout.strip() != "firn: accepted"):
+@@ -178,2 +195,7 @@ if rows != "/dev/null":
+         out.write(f"wall,{seconds!r}\n")
++    if sys.argv[9]:
++        # Record the same reading after the timed compiler process has exited.
++        import runpy
++        publish = runpy.run_path(os.path.join(sys.argv[9], "evidence.py"))["publish"]
++        publish("check", {"round": int(os.environ["MEASURE_ROUND"]), "wall": seconds, "exit": done.returncode})
+ PY
+@@ -184,2 +206,3 @@ case "$MEASURE_PHASE" in
+     {
++      if [ -n "$expansion" ]; then echo "$expansion_piece"; fi
+       if [ -n "$firn" ]; then echo check; fi
+@@ -191,2 +214,7 @@ case "$MEASURE_PHASE" in
+   prepare)
++    if [ -n "$expansion" ]; then
++      mkdir -p "$MEASURE_SCRATCH/source"
++      cp "$expansion/pilot.wf" "$MEASURE_SCRATCH/source/"
++      python3 -I -B "$expansion/evidence.py" self-test
++    fi
+     # shellcheck disable=SC1091
+@@ -209,3 +237,19 @@ case "$MEASURE_PHASE" in
+         "$MEASURE_SCRATCH/verdict-$piece" /dev/null
++      if [ -n "$expansion" ]; then
++        if [ "$piece" = expansion-probe ] && [ "$MEASURE_SIDE" = candidate ]; then
++          bash "$expansion/probe.sh"
++          export EXPANSION_COMPILER="$MEASURE_SCRATCH/probe/compiler/target/gate/whitefootc"
++          # Use the entry build's pins, including Firn's Halo dependency.
++          EXPANSION_FIRN=$(source_root check)
++          EXPANSION_HALO=$(python3 "$MEASURE_CANDIDATE/.github/measure-firn.py" source halo-e2e)
++          export EXPANSION_FIRN EXPANSION_HALO
++        fi
++        perl .github/run-check.pl expansion-pilot \
++          python3 -I -B "$expansion/evidence.py" pilot "$tree/compiler/target/gate/whitefootc"
++      fi
+     done
++    # The harness prepares base and twin before candidate.
++    if [ -n "$expansion" ] && [ "$MEASURE_SIDE" = candidate ]; then
++      python3 -I -B "$expansion/evidence.py" check-preparation
++    fi
+     ;;
