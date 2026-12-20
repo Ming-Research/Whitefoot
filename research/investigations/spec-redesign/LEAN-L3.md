@@ -4806,7 +4806,46 @@ still needs `ConstApplicationExpansions` (#1383) and
 `entryConstChecks_of` remain `ModuleVerdictSources`,
 `InventoryConditionsGiveOnce` and `WrittenConstsEvaluate`.
 
-#### Applications whose items no witness expands (#1383)
+#### Expansion at the selected const application (#1383)
+
+`ModulesPass.expansionWitnesses` uses the original module reports and
+`ModuleResolutionSources` to recover `ArgumentsPass`. The source shape
+supplies `CompleteRecords` to `ArgumentExpansionExists`. Both inputs
+matter. In `shortField`, the head announces two items but only one
+follows it. The argument checks pass, the shape check fails, and the
+reader finds no expansion of the field.
+
+`items_at_head` follows the selected token in an expanded list.
+It keeps the tokens of earlier siblings in the offset and puts the
+trailing tokens back after the selected item. At a non-nominal atom,
+`headItems_of_root` applies `ParameterHeadExpansions` at that root,
+offset, point and site. Its guard requires a successful type elaboration,
+a type other than `.named`, and an argument with that `typePart`.
+The guard excludes a run. The descent into the atom's children uses
+the strictly shorter token stream.
+
+The [checked examples](https://github.com/Ming-Research/Whitefoot/actions/runs/50592857899)
+cover `Array<u8, n>` and `Box<Array<u8, n + 1>>`. The selected head
+moves from token 0 to 1 and the const from token 2 to 3. Its position
+in the expanded list stays 1. The reader returns the literal 4 for
+`binding B: I<4>` at both the argument and declaration spans, and for
+the closed call `f::<4>()` at the call site. In `T<n>`, elaboration
+gives the type parameter and the child list reads as one const parameter.
+
+The remaining composition needs the complete written lists from #1418.
+The table distinguishes whole applications from types that enclose them.
+
+| Source root | Evidence for the selected list |
+| --- | --- |
+| Binding interface | `BindingResult` at the argument span, transported by `expansion_at` to the declaration |
+| Parameters, results, nested signatures, fields, const declarations and const formal types | Written expansion and the TYPE-5 and FN-3 exclusions below |
+| Initializer construction | `InitializerResult` for its own call and site |
+| Explicit call arguments, constructor arguments and member qualifiers | The two ordered lists of the written call at its statement and site |
+| Binding entry | Written function item including its qualifier and trailing arguments |
+| Literal suffix or destructuring | Source shape permits no arguments on the head |
+| Nested application | The enclosing derivation and the token offset in its original root |
+
+##### Probes at heads that omit their children
 
 The witnesses of `ArgumentExpansionExists` expand each written item, each
 binding's application and each initializer's construction list. An
@@ -4819,8 +4858,8 @@ Each passes `VerdictInputs.sourceRecords` and has one const slot.
 | --- | --- | --- | --- |
 | `struct Holder<T, const n: u64> { x: T<Run<u8>, n> }` | refused, FN-2 at `T` | none | [8500d01f6](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633) |
 | the same, with `g` stored with the qualifier `u8` after `n` | clean | none | [d3c63a5b8](https://github.com/Ming-Research/Whitefoot/actions/runs/50570618689), [cb2cafc3d](https://github.com/Ming-Research/Whitefoot/actions/runs/50572666137) |
-| `struct Holder<interface G: G<m>> { x: G<m> }` | refused | not read | [8500d01f6](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633) |
-| `f::<Run<u8>, 3>()` and `Wrap<Run<u8>, 3>(v: 1_u8)` | refused, TYPE-8 at the call | not read | [8500d01f6](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633) |
+| `struct Holder<interface G: G<m>> { x: G<m> }` | refused, TYPE-5 at the field | one const parameter | [verdict](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633), [reader](https://github.com/Ming-Research/Whitefoot/actions/runs/50592857899) |
+| `f::<Run<u8>, 3>()` and `Wrap<Run<u8>, 3>(v: 1_u8)` | refused, TYPE-8 at the call | none for both lists | [verdict](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633), [reader](https://github.com/Ming-Research/Whitefoot/actions/runs/50592857899) |
 
 At `d3c63a5b8` the build stopped on the guard that expected the second
 record to be refused. At `cb2cafc3d` its guards state that it is clean.
@@ -4836,8 +4875,8 @@ qualifier count refuses the record. It is on that work's branch at
 A run written as a call's type argument makes the item's witness
 expand only the run's element (`referentBody`). Source shape excludes
 the `.run` token in arguments. TYPE-8 refuses the prelude spelling
-`Run<u8>` when it elaborates. A call therefore needs the expansion of
-its whole ordered list, including any items that fail to elaborate.
+`Run<u8>` when it elaborates. A call needs a witness for its whole
+ordered list. A failed read cannot supply an empty list.
 
 At an interface application at the head of a root, `Expands.group`
 holds no derivation of the binder items. `G` below is an interface with
