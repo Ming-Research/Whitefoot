@@ -58,8 +58,8 @@
 #
 #   nothing restored                          proof-build, its own row
 #   restore within both thirds and 125 s      proof-build-cached, its own row
-#   restore beyond a limit or without         proof-build-cached-wide, held to
-#   a source record                           the row of proof-build
+#   restore beyond a limit or without         proof-build-cached-wide, its own
+#   a source record                           row
 #
 # A workflow sets WHITEFOOT_PROOF_CACHE to `restored` after restoring the Lake
 # build directory it keeps between runs. A restored directory may also hold the
@@ -81,9 +81,10 @@
 # and the median of the known intervals for modules without one. The estimate
 # is the larger of the total divided by available processors and the longest
 # import chain. Without usable timing data, processor count or an acyclic
-# import graph, classification uses the module count. A wide build is held
-# to the cold row and keeps its own label so that the cold row is recomputed
-# from builds from nothing only.
+# import graph, classification uses the module count. Each label has a row of
+# its own in the budget table, so that each row is recomputed from the builds
+# that belong to it: a wide build rebuilds anything from a third of the model
+# to all of it, and a build from nothing is rare.
 #
 # The fast workflow copies this driver from the checked commit or takes main's
 # for a commit older than the script. The cache
@@ -324,7 +325,6 @@ if (defined $unavailable) {
 PERL
 
 build_label=proof-build
-build_row=
 if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     pruner=$here/proof-cache.pl
     [ -f "$pruner" ] || pruner=$PWD/.github/proof-cache.pl
@@ -333,17 +333,12 @@ if [ "${WHITEFOOT_PROOF_CACHE:-}" = restored ]; then
     classified=$(perl -e "$sources_tool" classify) || { echo "proof-check: classifying the modules to rebuild failed" >&2; exit 1; }
     if [ "$classified" = unknown ]; then
         build_label=proof-build-cached-wide
-        build_row=proof-build
-        echo "proof-check: the kept directory has no record of its sources; the build runs as $build_label, held to $build_row"
+        echo "proof-check: the kept directory has no record of its sources; the build runs as $build_label, held to $build_label"
     else
         read -r rebuilt changed modules rebuild_class <<< "${classified%%$'\n'*}"
         build_label=proof-build-cached
-        # A wide build keeps its own label and the row of a build from nothing.
-        if [ "$rebuild_class" = wide ]; then
-            build_label=proof-build-cached-wide
-            build_row=proof-build
-        fi
-        echo "proof-check: $rebuilt of $modules modules to rebuild ($changed changed since the kept directory was built); the build runs as $build_label, held to ${build_row:-$build_label}"
+        [ "$rebuild_class" != wide ] || build_label=proof-build-cached-wide
+        echo "proof-check: $rebuilt of $modules modules to rebuild ($changed changed since the kept directory was built); the build runs as $build_label, held to $build_label"
         echo "proof-check: ${classified#*$'\n'}"
     fi
 else
@@ -361,8 +356,6 @@ failed=0
 for stage in "${stages[@]}"; do
     read -r -a words <<< "$stage"
     label=${words[0]}
-    row_option=()
-    [ "$label" = "$build_label" ] && [ -n "$build_row" ] && row_option=(--row "$build_row")
     limit_option=()
     [ "$label" = "$build_label" ] && [ -n "${WHITEFOOT_PROOF_BUILD_TIMEOUT:-}" ] \
         && limit_option=(env "WHITEFOOT_CHECK_TIMEOUT=$WHITEFOOT_PROOF_BUILD_TIMEOUT")
@@ -383,7 +376,7 @@ for stage in "${stages[@]}"; do
         fi
     fi
     if [ "$status" -eq 0 ]; then
-        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} perl ../.github/run-check.pl ${row_option[@]+"${row_option[@]}"} "$label" "${words[@]:1}") 2>&1 | tee "$logs/$label.log" || status=$?
+        (cd proof && ${enter[@]+"${enter[@]}"} ${limit_option[@]+"${limit_option[@]}"} perl ../.github/run-check.pl "$label" "${words[@]:1}") 2>&1 | tee "$logs/$label.log" || status=$?
     fi
     if [ -n "$cg" ]; then
         limit_mib=$(( memory_limit / 1048576 ))
