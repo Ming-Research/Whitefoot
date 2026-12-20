@@ -126,11 +126,11 @@ def heldOf : Sel → Held
   | .one q => .ref q
   | .elems b es => .range b es
 
-private theorem heldOf_targets (sel : Sel) : (heldOf sel).targets = some sel.places := by cases sel <;> rfl
+theorem heldOf_targets (sel : Sel) : (heldOf sel).targets = some sel.places := by cases sel <;> rfl
 
 private theorem heldOf_base (sel : Sel) : (heldOf sel).base = sel.base? := by cases sel <;> rfl
 
-private theorem record_held {held : Held} {ts : List Place} {sel : Sel}
+theorem record_held {held : Held} {ts : List Place} {sel : Sel}
     (targets : held.targets = some ts) (record : recordSel ts held.base = some sel) :
     held = heldOf sel := by
   cases held <;> simp [Held.targets] at targets
@@ -243,7 +243,7 @@ private theorem same_access_stores (x y : RowAccess d.toRowRun)
 
 /-- An event's operand reads and whole-reference writes determine the
 root lookups at the next boundary, independently of the choice of holder. -/
-private theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store}
+theorem binding_lookups {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store}
     {prior later : List RowEvent} {name : String}
     (events : d.node.evs = pre ++ e :: post) (member : name ∈ e.boundRefs)
     (before : d.boundary pre s prior) (after : d.boundary (pre ++ [e]) u later)
@@ -393,7 +393,7 @@ private theorem route_eq (q : Place) (t : Ty) (ps : Path)
 termination_by ps.length
 
 omit [DecidableEq Ty] in
-private theorem declared_get (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+theorem declared_get (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     {q : Place} (typed : (rt q.root).isSome = true) : u.get? q = s.get? q := by
   simp only [Store.get?, same q.root typed]
 
@@ -408,7 +408,7 @@ private theorem address_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s
     exact route_eq ⟨q.root, []⟩ t q.path (fun p hp => declared_get same (by simp [hp, h]))
 
 omit [DecidableEq Ty] in
-private theorem storage_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
+theorem storage_eq (same : ∀ r, (rt r).isSome = true → u.root? r = s.root? r)
     (q : Place) : RowEdit.storageAt tc u rt q = RowEdit.storageAt tc s rt q := by
   simp only [RowEdit.storageAt, address_eq same q]
 
@@ -851,7 +851,7 @@ private theorem typed_holder {a : AState Ty} {b : Body Ty} {holder : Holder Ty}
 end TypedWalk
 
 omit [DecidableEq Ty] in
-private theorem direct_resolution {p : RPlace Ty} (nd : .deref ∉ p.steps) (b : Body Ty)
+theorem direct_resolution {p : RPlace Ty} (nd : .deref ∉ p.steps) (b : Body Ty)
     (s : Store) (act : ActId) (step : Sel → StepR Ty → Option Sel) (refs : List (String × Option Sel)) :
     resolvePlaceWith step b s act refs p =
       p.steps.foldl (fun o a => o.bind fun x => step x a) (rootSel s act p.root) := by
@@ -873,6 +873,22 @@ private theorem direct_location {a : AState Ty} {p : RPlace Ty} (nd : .deref ∉
     | nil => rfl
     | cons first rest => cases first <;> first | rfl | exact (nd List.mem_cons_self).elim
   | _ => rfl
+
+omit [DecidableEq Ty] in
+theorem holder_shape {c : Ctx Ty} {p : RPlace Ty} {name : String} (hh : holderOf c p = some name) :
+    ∃ rest, p = ⟨.binding name, .deref :: rest⟩ ∧ c.body.isRef name = true := by
+  rcases p with ⟨root, steps⟩
+  cases root with
+  | binding r =>
+    cases steps with
+    | nil => simp [holderOf] at hh
+    | cons first rest =>
+      cases first <;> try (simp [holderOf] at hh)
+      by_cases isRef : c.body.isRef r = true
+      · have eq : r = name := by simpa [holderOf, isRef] using hh
+        exact ⟨rest, by rw [eq], eq ▸ isRef⟩
+      · simp [isRef] at hh
+  | _ => simp [holderOf] at hh
 
 private theorem source_location {c : Ctx Ty} {val : Valuation} {entry s : Store} {act : ActId}
     {rt : Root → Option Ty} {G : TargetMap} {a : AState Ty} {p : RPlace Ty} {sel : Sel}
@@ -907,20 +923,7 @@ private theorem source_location {c : Ctx Ty} {val : Valuation} {entry s : Store}
       typed_holder good shared (List.mem_of_find?_eq_some found) valid
     have named : holder.name = name := by simpa using List.find?_some found
     rw [named] at stored
-    have shape : ∃ rest, p = ⟨.binding name, .deref :: rest⟩ ∧ c.body.isRef name = true := by
-      rcases p with ⟨root, steps⟩
-      cases root with
-      | binding r =>
-        cases steps with
-        | nil => simp [holderOf] at hh
-        | cons first rest =>
-          cases first <;> try (simp [holderOf] at hh)
-          by_cases isRef : c.body.isRef r = true
-          · have eq : r = name := by simpa [holderOf, isRef] using hh
-            exact ⟨rest, by rw [eq], eq ▸ isRef⟩
-          · simp [isRef] at hh
-      | _ => simp [holderOf] at hh
-    obtain ⟨steps, rfl, ref⟩ := shape
+    obtain ⟨steps, rfl, ref⟩ := holder_shape hh
     have no : .deref ∉ steps := by simpa [writtenSteps, hh] using nd
     have oldSel : (heldOf old).sel? = some old := by cases old <;> rfl
     have suffix : steps.foldl (fun o b => o.bind fun x => RowEdit.freshStep c.tc val s rt x b)
@@ -966,7 +969,7 @@ theorem binding_declared {e : Ev Ty} {name : String} (ev : e ∈ d.node.evs)
     · contradiction
   | _ => simp [Ev.boundRefs] at member
 
-private theorem binding_untyped {e : Ev Ty} {s : Store} {name : String} (ev : e ∈ d.node.evs)
+theorem binding_untyped {e : Ev Ty} {s : Store} {name : String} (ev : e ∈ d.node.evs)
     (member : name ∈ e.boundRefs) : d.R.rootTy d.st.frames s (.binding d.f.act name) = none := by
   obtain ⟨t, decl⟩ := binding_declared (d := d) ev member
   obtain ⟨rest, frames⟩ := d.running.2.2.2.2.2
@@ -1131,7 +1134,7 @@ private theorem find_eq {α : Type} {f g : α → Bool} (xs : List α)
 
 /-- Within a stack, only its current frame can own a binding at the
 current activation. Its atomic binders are disjoint from this event's. -/
-private theorem root_types_kept {e : Ev Ty} {s u : Store} (ev : e ∈ d.node.evs)
+theorem root_types_kept {e : Ev Ty} {s u : Store} (ev : e ∈ d.node.evs)
     (unique : ∀ g ∈ d.st.frames, g.act = d.f.act → g = d.f)
     (kept : ∀ r, (∀ n ∈ e.boundRefs, r ≠ .binding d.f.act n) → u.root? r = s.root? r) :
     d.R.rootTy d.st.frames u = d.R.rootTy d.st.frames s := by
@@ -1169,7 +1172,7 @@ private theorem fold_none (f : Sel → StepR Ty → Option Sel) (steps : List (S
 omit [DecidableEq Ty] in
 /-- A walk that resolves a place starting at a reference parameter's root
 finds that root holding a reference. -/
-private theorem refParam_present {step : Sel → StepR Ty → Option Sel} {b : Body Ty} {st : Store}
+theorem refParam_present {step : Sel → StepR Ty → Option Sel} {b : Body Ty} {st : Store}
     {act : ActId} {refs : List (String × Option Sel)} {p : RPlace Ty} {sel : Sel} {name : String}
     (h : resolvePlaceWith step b st act refs p = some sel) (root : p.root = .refParam name) :
     rootSel st act (.refParam name) ≠ none := by
@@ -1302,6 +1305,65 @@ private theorem prefix_newest {P : Type} {reach : StrandReach} {start row : Row 
     · rw [boundSoFar_append, cert_lookup_append_some here]
       exact .inr rfl
 
+/-- A fresh step refuses a second dereference, even on an operand
+that binds no new reference. The one leading dereference of a holder
+is resolved by its lookup before any steps run. -/
+theorem fresh_suffix {c : Ctx Ty} {val : Valuation} {entry s : Store}
+    {rt : Root → Option Ty} {act : ActId} {refs : List (String × Option Sel)}
+    {p : RPlace Ty} {sel : Sel}
+    (fresh : RowEdit.fresh c val entry s rt act refs p = some sel) :
+    .deref ∉ (writtenSteps c p).2 := by
+  let step := RowEdit.freshStep c.tc val s rt
+  have checked (steps : List (StepR Ty)) (start : Option Sel)
+      (ok : steps.foldl (fun acc a => acc.bind fun x => step x a) start = some sel) :
+      .deref ∉ steps := by
+    induction steps generalizing start with
+    | nil => simp
+    | cons a steps ih =>
+      rw [List.foldl_cons] at ok
+      intro member
+      rcases List.mem_cons.mp member with eq | rest
+      · subst a
+        have no : (start.bind fun x => step x .deref) = none := by
+          cases start with
+          | none => rfl
+          | some x => cases x <;> rfl
+        rw [no, fold_none] at ok
+        contradiction
+      · exact ih _ ok rest
+  rcases p with ⟨root, steps⟩
+  unfold RowEdit.fresh resolvePlaceWith at fresh
+  cases root with
+  | refParam | constant | state => exact checked steps _ fresh
+  | binding r =>
+    cases steps with
+    | nil => simp [writtenSteps]
+    | cons a rest =>
+      cases a <;> try exact checked _ _ fresh
+      by_cases ref : c.body.isRef r = true
+      · simp only [ref, ↓reduceIte] at fresh
+        simp only [writtenSteps, holderOf, ref, ↓reduceIte]
+        exact checked rest _ fresh
+      · simp only [ite_eq_right ref] at fresh
+        simp only [writtenSteps, holderOf, ite_eq_right ref]
+        exact checked _ _ fresh
+
+/-- Before a fresh operand, the execution's reference records agree
+with the holder that the boundary witness selects. -/
+theorem bound_lookup {C P : Type} [Code C P] {d : RowContext C P Ty}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} {name : String} {sel : Sel}
+    (cut : d.boundary pre s prior)
+    (held : (s.root? (.binding d.f.act name)).bind Held.sel? = some sel) :
+    (boundSoFar d.f.act prior).lookup name = none ∨
+      (boundSoFar d.f.act prior).lookup name = some (some sel) := by
+  obtain ⟨v, get, selects⟩ := Option.bind_eq_some_iff.mp held
+  have eq : v = heldOf sel := by
+    cases v <;> simp [Held.sel?] at selects
+    all_goals subst sel; rfl
+  rw [eq] at get
+  obtain ⟨_, path, _⟩ := cut.2.2
+  exact prefix_newest path (d.cut_claims cut) d.f.act name get
+
 end Records
 
 section Binding
@@ -1313,7 +1375,7 @@ private theorem event_formed {e : Ev Ty} (he : e ∈ d.node.evs) : e.referentFor
   simp only [nodeFormed, Bool.and_eq_true] at allowed
   exact List.all_eq_true.mp allowed.1.2 e he
 
-private theorem event_clean {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.node.evs = pre ++ e :: post) :
+theorem event_clean {pre post : List (Ev Ty)} {e : Ev Ty} (split : d.node.evs = pre ++ e :: post) :
     (evStep d.context (d.captures pre).input e).2 = [] := by
   have yes := event_not_rejected d.reached.1.1 (nodeAt_binding (d := d)) pre e post split
   rwa [(d.capturePositions pre).2.2.1]
