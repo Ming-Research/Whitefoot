@@ -15,7 +15,7 @@ variable {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path}
     {w rest pre : TyW} {ws qualifier : List TyW} {xs ys : List Argument}
     {k a : Nat}
 
-private theorem token_in_append {left right : TyW} {t : WTok}
+theorem token_in_append {left right : TyW} {t : WTok}
     (eq : left ++ right = pre ++ t :: rest) :
     (∃ suffix, left = pre ++ t :: suffix ∧ rest = suffix ++ right) ∨
     (∃ before, pre = left ++ before ∧ right = before ++ t :: rest) := by

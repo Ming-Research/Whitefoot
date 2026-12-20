@@ -453,6 +453,10 @@ import Whitefoot.TypeProof.ArgumentTraces
 import Whitefoot.TypeProof.ArgumentStream
 import Whitefoot.TypeProof.ArgumentChildren
 import Whitefoot.TypeProof.ArgumentItems
+import Whitefoot.TypeProof.ArgumentPositions
+import Whitefoot.TypeProof.ArgumentRoots
+import Whitefoot.TypeProof.ArgumentReaders
+import Whitefoot.TypeProof.ArgumentParameters
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames
