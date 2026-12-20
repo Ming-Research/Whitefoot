@@ -376,8 +376,13 @@ RowEntriesTyped L4 open
 RowHeldWellFormed L4 proved rowHeldWellFormed
 RowEntryHolder L4 open
 
-# #1516, block D, part 4's last binding: the selection a last binding
-# establishes and the slots it holds filled
+# #1516, block D, part 4c. These local statements concern a row of
+# a realized program. The fixture theorems firstAtomic_realizes and
+# SecondCaseRuns.LoweredWalk.realizes check the current relation for
+# their own programs. The proposed state type and fit premises still
+# need instance proofs and an independent derivation from translation
+# and execution (#1225, part 3). See LEAN-L4.md, "Evidence for the state
+# obligations".
 RowLastBinding L4 open
 RowBindingOccupied L4 open
 

@@ -923,9 +923,10 @@ that reuses a stale reference without a binding record. The same name
 and object can survive in the store after the first scope ends.
 `atomicBindMatches` on existing records alone cannot show a record was
 made. Work #1515 already has the `atomicTwice` and `atomicClaim` pair
-and a proposed proof in `59ec009ea` using the record for each begin,
+and a proof in [`3185f0230`, proof run 50581590741](https://github.com/Ming-Research/Whitefoot/actions/runs/50581590741)
+using the record for each begin,
 `RowRun.binds_of_refWrites` and `EntryHolder.earlier_of_unbound`.
-That commit is outside the main revision merged here (`3516dbe8e`).
+That commit is outside the main revision merged here (`a87fa6c53`).
 Part 4b keeps that proof and its original statement. Part 4c uses it.
 
 #### Can a completed statement still supply the root type?
@@ -975,6 +976,63 @@ shape does not identify a type. This correspondence needs evidence
 independent of the holder proof. It reads no state contents while another
 strand holds the object. The first content check remains immediately
 before the guard can examine state [SHARE-3].
+
+#### Evidence for the state obligations
+
+Item 1516's `state-evidence` answer (version 1, option 1) takes the type
+and content obligations above as execution premises. Item 1225, part 3,
+owes their independent derivation from translation and execution.
+The two binding theorems use those premises locally. At `a87fa6c53`,
+`firstAtomic_realizes` and `SecondCaseRuns.LoweredWalk.realizes` prove
+the existing relation only. The diagnostics above check particular
+stores. Each instance will need evidence for the strengthened relation.
+
+* For each execution prefix start with no object types. Extend the
+  correspondence only on a successful creation, at the origin and
+  creation count used by `applyControl` in `Interpreter.lean`, with the type of
+  the corresponding `share` event. `CreationsWalkTheirType` identifies
+  that event. A proof of preservation through typed value transfers
+  [TYPE-4, TYPE-5, FN-1] must connect it to the handle read by the
+  statement [SHARE-2]. Even a closed binding that can determine
+  `stackRootTy` must agree, but it confers no right to edit the object.
+* Whole-state fit at a node's exit needs the result types of the
+  operations [SET-1, OP-10, OP-11, OP-12] and the entry binding of
+  the open statement. Fit at a guard needs initial fit or the last
+  handback and exclusive access [SHARE-2, SHARE-3]. Neither check
+  uses a holder's selection as its input.
+* `strandRealizedB` in `WalkRealizes.lean` currently checks
+  only `.run`. A node check for `.atomic` must cover each attempt just
+  before `evalTest`, even a false test. The walk's `node` sees only the
+  machine, and `carry` feeds the leaf. For `firstAtomic`, the sole
+  creation in `OwnershipAtomic.lean` is a word in `firstMain`. One can
+  prove the type correspondence for this instance by induction over
+  steps and use its existing subtree checks for the state contents.
+  `secondCaseProg` in `SecondCaseBodies.lean` has no statement or
+  creation. Neither observation proves the general correspondence.
+
+#### Where the binding and final fit proofs meet
+
+The source check in #1517 (`7eaabbd4c`) reads a range's base and its
+elements, using the same saved entry reference at both ends. For an
+empty range the base can still identify an object and `Held.qualified`
+still checks its type. There is no element for `slotFilled` to judge.
+Compare #1518's isolated inputs at `a3989e800`. Keep the source check,
+creation type, raw selection and final fit results separate even when
+the first failure excludes a row. In particular the callee in
+`handleAtCall` has an owned handle, no incoming state reference and no
+earlier statement. The source check has no conflicting object to find.
+
+Include strict descendants of the state captured by the open statement
+in `RowBindingOccupied`. The whole state gets its fit directly at exit.
+For a selected slot below it, #1518 needs the binding's occupancy and
+the descriptor through the suffix. Test a filled slot and a slot just
+outside the filled offsets independently of source validity. A callee
+writing a slot through a reached parameter still uses the saved target
+case, as in #1518's `stateOverSlot`. Compare a restored state with an
+unrestored one at exit and again immediately before handback, where no
+update destination can remain vacant. These are tests for composition,
+not results of the existing binding probes. The later merge of #1516
+and #1518 checks both interfaces together.
 
 ## The frame invariant
 
