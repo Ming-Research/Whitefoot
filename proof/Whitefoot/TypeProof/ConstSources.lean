@@ -1,3 +1,4 @@
+import Whitefoot.TypeProof.Names
 import Whitefoot.TypeProof.Sources
 import Whitefoot.TypeProof.PartTypes
 
@@ -12,22 +13,6 @@ namespace Kernel
 namespace L3
 
 open Modules (Program Params ModId FileId DeclView Site TyW WTok indexed)
-
-theorem indexed_iff {α : Type} {xs : List α} {i : Nat} {x : α} :
-    (i, x) ∈ indexed xs ↔ xs[i]? = some x := by
-  unfold indexed
-  constructor
-  · intro h
-    obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp h
-    obtain ⟨lt, eq⟩ := List.getElem?_eq_some_iff.mp hj
-    have bound : j < xs.length := by simpa using lt
-    rw [List.getElem_zip, List.getElem_range] at eq
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-    exact List.getElem?_eq_getElem bound
-  · intro h
-    obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp h
-    have bound : i < ((List.range xs.length).zip xs).length := by simpa using lt
-    simpa [List.getElem_zip] using List.getElem_mem bound
 
 /-! ## Module reports -/
 
@@ -835,10 +820,7 @@ variable {sc : NameScope} {pt : Point} {s : Site} {items : List TyW}
 -- siblings read by SuppliesConst.later.
 private theorem read_at {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
     elabTy sc pt t it = .ok ty := by
-  have byRole : LookupByRoleOnly := by
-    intro scope u v path dom admits point
-    simp only [lookup, qualifiedMiss, NameScope.candidates, path, dom, admits, point]
-  have same := PartTypes.type_site byRole sc pt s t it
+  have same := PartTypes.type_site lookupByRoleOnly sc pt s t it
   rw [ok] at same
   cases h : elabTy sc pt t it <;> rw [h] at same <;> cases same
   rfl
