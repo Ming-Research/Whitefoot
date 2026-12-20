@@ -2342,7 +2342,23 @@ earlier child's target, and the statement needs no correction; an
 accumulated cell's footprint place denotes the cell itself, which
 excludes the accumulating case of the pair judgment for an access of the
 form `b.starter.reached p` clear of the targets. The writes of a solo run
-are classified by `JoinWrites.stepMoves`, its reads not yet. What no
+are classified by `JoinWrites.stepMoves`, its reads not yet. Across a
+sibling, every change of activation its run makes is below the sibling
+(`PlaceSource.soloActivations` in `MemberPlaceSources.lean`), and
+`Access.admitted` admits an access to a state root only where the strand
+holds the object, so the holding of a child's accessed state comes from
+its admission. At the launch, `Launch.launch` in `JoinLaunch.lean`
+publishes, away from the children's activations, only equal lookups and
+existence from the actual store after the launch row to `after`, one way;
+its private `common` and `orderedLaunch` give the comparison of the two
+rows (`Compared`) and `PlaceAgrees` between that store and `after` away
+from the children. The isolated pause `n` agrees with `b.before` through
+`MemberPosition.control` where `OutsidePreserves` holds from the
+starter's birth, which the private `Ordinary.protect` in
+`MemberOrdinaryPlaces.lean` gives from a `Selected` record: its cover
+comes from `ObligationsSound` as above, its ordinary root is given and its
+holding comes from admission, while its source form and locality are
+facts of the child's whole run. What no
 lemma states is a fact of the child's whole run: where each access lies,
 and that the references the run holds stay within the starter's context.
 The second is a condition of the statement and not of the proof: another
