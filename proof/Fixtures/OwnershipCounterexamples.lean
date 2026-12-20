@@ -5707,6 +5707,29 @@ def preparedRangeRow (whole same : Bool) : Bool × Bool :=
   [preparedRangeRow false true, preparedRangeRow true false, preparedRangeRow true true]
   [(true, true), (true, true), (false, true)]
 
+/-- Test the entry and prepared-pair comparison in isolation. A range
+length is independent of each slot's contents, but replacing their
+container loses the selected positions. The empty case has no element
+type to protect here. Its captured base is checked separately. -/
+private def lengthAgainstWrite (prepared : Bool) : List Bool :=
+  let base := Place.binding oneAct "xs"
+  let x := base.below [Layout.slots, 0]
+  let y := base.below [Layout.slots, 1]
+  let act : ActId := ([], 1)
+  let b : Body T := {
+    params := [("p", "Range<u64>", .ref), ("q", "u64", .ref)]
+    row := [rowReads "p" [.measure Layout.len], rowWrites "q"] }
+  let p := if prepared then tempName "arg" 0 else entryName "p"
+  let q := if prepared then tempName "arg" 1 else entryName "q"
+  let pair := fun es w => rowsApartHeld {
+    acts := [act, oneAct]
+    roots := [(.binding act p, .range base es), (.binding act q, .ref w)] } b act
+  [pair [x] base, pair [x] x, pair [x] y, pair [] base]
+
+#eval expectEq "range length beside container, element and sibling writes, then empty range"
+  [lengthAgainstWrite false, lengthAgainstWrite true]
+  [[false, true, true, true], [false, true, true, true]]
+
 /-! ## Block D's row obligations (#1010)
 
 ### A claim in place of a reference binding
