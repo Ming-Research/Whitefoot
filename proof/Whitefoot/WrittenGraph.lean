@@ -6,12 +6,7 @@ Both the unit graph and a module's judgment start with the selected
 templates. Sites locate diagnostics. They do not select modules. -/
 
 namespace Kernel
-open Modules (Params Program FileId ModId Site DeclRef DeclView)
-
-/-- Every declaration a module's records write, each with its record:
-definitions with their bodies, so typing reads every body. -/
-def moduleDecls (p : Program) (m : ModId) : List (FileId × DeclView) :=
-  (p.recordsOf m).flatMap fun f => ((p.view f).decls).map (f, ·)
+open Modules (Params Program ModId Site DeclRef)
 
 namespace L3.WrittenGraph
 

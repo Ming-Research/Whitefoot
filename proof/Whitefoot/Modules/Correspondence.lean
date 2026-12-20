@@ -44,11 +44,26 @@ structure NSig where
   results : List NParam
   generics : List NGeneric
   row : List NTok
+  waits : Bool
   clauses : List NClause
   deriving Repr, BEq, DecidableEq
 
+/-- Each element starts with '+', and '.' ends the list. The element
+reader consumes its own data, including any occurrences of those marks. -/
+def frame {α : Type} (write : α → List Char → List Char) : List α → List Char → List Char
+  | [], tail => '.' :: tail
+  | x :: xs, tail => '+' :: write x (frame write xs tail)
+
+def component (s : String) : List Char → List Char := frame List.cons s.toList
+
+/-- The package and module each occupy a complete frame. The declaration
+name takes the remainder. The leading colon separates program keys from
+the fixed types and from unqualified identifiers. -/
+def declarationKey (m : ModId) (name : String) : String :=
+  ":" ++ String.ofList (frame component m.pkg (frame component m.path name.toList))
+
 def DeclRef.text : DeclRef → String
-  | .decl n name => s!"{n.pkg}:{n.text}::{name}"
+  | .decl n name => declarationKey n name
   | .prel name => s!"prelude::{name}"
 
 def DeclRef.name : DeclRef → String
@@ -148,6 +163,7 @@ def normalize (res : Path → String) (s : Sig) : NSig :=
     results := s.results.map (fun x => { name := x.name, kind := "", ty := tys (x.ty.toks gens) }),
     generics := s.generics.map (fun g => { kind := g.kind, bounds := tys (g.toks gens) }),
     row := tys s.row,
+    waits := s.waits,
     clauses := s.clauses.filterMap clause }
 
 /-- A definition corresponds to its interface declaration when their
@@ -161,13 +177,14 @@ def firstDiff {α : Type} [DecidableEq α] (what : String) (a b : List α) : Opt
   | none => if a.length == b.length then none else some s!"the number of {what}s"
 
 -- spec MOD-15 220eabc357183582
-/-- The first difference of two normalized signatures, in the order MOD-15
-lists them: parameters, results, generics, the effect row, then the
-requires and ensures clauses in written order. -/
+/-- The first difference of two normalized signatures for MOD-15.
+The callable boundary places `waits` after the effect row and before
+the contract clauses [FN-1, WAIT-1]. -/
 def firstDifference (a b : NSig) : Option String :=
   firstDiff "parameter" a.params b.params <|> firstDiff "result" a.results b.results <|>
     firstDiff "generic" a.generics b.generics <|>
     (if a.row == b.row then none else some "the effect row") <|>
+    (if a.waits == b.waits then none else some "waits") <|>
     firstDiff "contract clause" a.clauses b.clauses
 
 -- spec MOD-15 bca768c1af74c0ae
