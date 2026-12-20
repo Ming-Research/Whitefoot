@@ -1114,11 +1114,12 @@ private theorem launchOrigin {u : Machine P} (state : Lineage.State c env m u)
   rw [← Lineage.foundId get, ← Lineage.foundId ystill]
   exact same
 
-/-- The children's copies change only by steps of their own branch. A
-join of the child would be the starter's step. -/
-private theorem copiesKept (facts : MemberFacts c env J V den T m)
-    (ready : JoinReady c env m y k st b ids n) (z : StrandId) (hz : z ∈ ids) (i : Nat) :
-    OutsidePreserves c env b.start m z (copyPlace (z, 0) i) := by
+/-- A place of an activation of child `z`'s subtree changes only by steps
+of the child's branch. A join of the child would be the starter's step. -/
+theorem subtreeKept (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) (z : StrandId) (hz : z ∈ ids)
+    (p : Place) (act : ActId) (name : String) (root : p.root = .binding act name)
+    (below : z <+: act.1) : OutsidePreserves c env b.start m z p := by
   intro u v src path step rest outside
   have launch := ready.wait.launch
   have steps := preserves facts ready.live
@@ -1141,34 +1142,44 @@ private theorem copiesKept (facts : MemberFacts c env J V den T m)
   have used : Lineage.Reserved u z := by
     obtain ⟨_, key, _, born, _, _⟩ := ready.wait.children z hz
     exact state.records z key (membersKept (fromStart launch) path _ born)
+  have away : ∀ x ∈ ids', ¬ z <+: x := by
+    intro x hx pre
+    obtain ⟨_, j', rfl⟩ := children x hx
+    rcases Lineage.lastChild pre with sub | eq
+    · exact outside sub
+    · exact notJoined (by rw [eq]; exact hx)
   apply memberPlaceFrame _ _ c env u v src _ reach step
-  rintro (⟨e, he, a, kind, _, over⟩ | ⟨act, name, root, change⟩)
+  rintro (⟨e, he, a, kind, _, over⟩ | ⟨act', name', root', change⟩)
   · have ok := trace.events he
     rw [kind] at ok
     change Lineage.Allowed _ ids' a.place at ok
-    have apart : a.place.overlaps (Place.binding (z, 0) (copyName i)) = false := by
+    have diff : a.place.root ≠ p.root := by
+      rw [root]
+      intro eq
       rcases ok with here | ⟨x, hx, there⟩
-      · exact here.apart (Lineage.self _) outside _
-      · have away : ¬ z <+: x := by
-          intro pre
-          obtain ⟨_, j', rfl⟩ := children x hx
-          rcases Lineage.lastChild pre with sub | eq
-          · exact outside sub
-          · exact notJoined (by rw [eq]; exact hx)
-        exact there.apart (Lineage.self _) away _
-    unfold copyPlace at over
+      · exact outside (Lineage.chain below (here act name eq))
+      · exact away x hx (Lineage.chain below (there act name eq))
+    have apart : a.place.overlaps p = false := by
+      simp [Place.overlaps, Place.covers, diff, Ne.symm diff]
     rw [apart] at over
     cases over
-  · have e : act = (z, 0) := by
-      simp only [copyPlace, Place.binding, Root.binding.injEq] at root
-      exact root.1.symm
-    subst e
-    rcases changes (z, 0) with same | eq | joined | ⟨len, fresh⟩
+  · rw [root, Root.binding.injEq] at root'
+    rw [← root'.1] at change
+    rcases changes act with same | eq | joined | ⟨len, fresh⟩
     · exact change same
-    · dsimp only at eq
-      exact outside (by rw [← eq]; exact Lineage.self _)
-    · exact notJoined joined
-    · exact used.excludes fresh (Lineage.self _)
+    · exact outside (by rw [← eq]; exact below)
+    · exact away _ joined below
+    · obtain ⟨i, eq⟩ := fresh.child
+      rw [eq] at below
+      rcases Lineage.lastChild below with sub | e
+      · exact outside sub
+      · exact used.excludes fresh (by rw [eq, ← e]; exact Lineage.self _)
+
+/-- The children's copies change only by steps of their own branch. -/
+private theorem copiesKept (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) (z : StrandId) (hz : z ∈ ids) (i : Nat) :
+    OutsidePreserves c env b.start m z (copyPlace (z, 0) i) :=
+  subtreeKept facts ready z hz _ (z, 0) (copyName i) rfl (Lineage.self _)
 
 /-- Each child is new at this launch. Even an old strand whose identity
 extends that of a child would have reserved the child's number already. -/
