@@ -398,9 +398,9 @@ def concreteArg (s : String) : Bool :=
 -- spec FN-3 2178c70e628856fa
 -- spec FN-3 5cb1d07f9afe2221
 /-- FN-3 on a declaration's generic list and on an interface's members: each
-bound's and group use's lookup; a group introduction writes one fresh binder
-for each of its interface's header parameters, none a literal or a concrete
-type, and declares those binders and one function parameter per member,
+bound's and group use's lookup; a group introduction names an interface, a
+binding being condition 3, and writes one fresh binder for each of its
+interface's header parameters, none a literal or a concrete type, and declares those binders and one function parameter per member,
 whose identities are hygienic (`DeclView.localDecls`); an interface's members have
 distinct names; and an interface's header holds no group introduction and no
 function parameter. Condition 8 reports the offending parameter, using the
@@ -424,7 +424,8 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
             if g.binders.length != n || g.binders.any concreteArg || kinds then
               [(Modules.Stage.semantic, condRej "FN-3" 3 d.site [q.text, s!"{g.binders}", s!"{n} header parameters"])]
             else []
-          | none => []
+          | none =>
+            [(Modules.Stage.semantic, condRej "FN-3" 3 d.site [q.text, "the introduction names no interface"])]
       | none => []
     bound ++ group
   let members : List Staged := (indexed d.members).filterMap fun (k, mem) =>
