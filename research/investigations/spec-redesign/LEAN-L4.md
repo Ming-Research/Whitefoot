@@ -4805,6 +4805,170 @@ static answer to that clause or to the appropriate structural comparison,
 then account for all storage steps of the known path and cover suffix and
 the cover's `slotWordsKept` obligation. `RowPopShares` stays open.
 
+#### Comparing the window before the end take (#1530)
+
+On `b64ce9cf8` the statement in `OwnProofs/Interface.lean` is unchanged
+from #1403. The following is a derivation to formalize. The execution
+results below are from the fixtures. They do not certify the derivation.
+
+**Which selection to compare.** Let `s` be the store at the start of the
+pop, after the preceding events of this node. Let `q` be the place in
+`RowRun.endTake`, and `y` the selection of the value held at the surviving
+reference's binding in `s`. The useful public conclusion is
+`RowComparison.NoProper (.one q) y`. A target may equal the window. A
+range base may neither equal it nor be below it, even for zero elements.
+This is the comparison requested in #1139's research at `b9e7f6168`.
+
+The access premise supplies a location extended by `last` or `len`.
+Removing the extension from a cover leaves its anchor unchanged. Enclosing
+the last slot at that anchor alone does not establish a selection of the
+parent window. Instead use the first length read. In `take_agrees` in
+`RowPrefixWindows.lean` the address reads and the three word reads
+leave the store and the reference lookup table unchanged. Keep the
+length read's operand evidence at this cut. Split `RowEdit.fresh` at its
+final measure step. The prefix resolves to `.one q` by
+`RowEdit.fresh_resolves` and uniqueness of the resolution in `endTake`.
+The step's `parentFits` gives `storageAt` there.
+
+Use `RowBinding`'s source-location argument with the actual `boundSoFar`
+at this cut. The prefix supplies the newest binding, and the first
+read supplies agreement on the saved parameter roots. The pop passed
+`accessRejection`. Its `evTyped` checks the path ending in `last`, so
+`slotStepTyped` permits a referent step only at position zero on a
+reference binding. Thus the source argument gives one resolved location
+`l` selecting the window under the boundary map. From `targetsShared`
+take one qualified witness of the holder with location `r` selecting
+`y` under **that map**, including its mapped suffix. Keep the two checks
+on the same candidate through a join. `take_agrees` uses `positionFacts`.
+Apply `rowPrefixCorrespondence` to the first length read to get the
+full `factsAt`, including the root, range and comparison facts at `s`
+for `rowComparisonSound`.
+
+**Where separation occurred.** Apply `RowEditAccess.pop_survives` to
+this pair. For `atOrAbove r l`, `RowComparison.above` bounds the depth
+of `y` by the depth of the singleton and gives the sibling condition
+for `noProper_depth`. Otherwise `judgeLoc` separated `r` from `l` extended
+by `filled`. If it also separates `r` from `l`, the overlap implication
+of the second clause of `CompareAt`, with the result reversed, suffices.
+The following cases exhaust what appending that one step can change
+(`Places.lean`, [OWN-7, WIN-2] in `spec/next/kernel-spec.md`).
+
+| holder, window | comparison that can change |
+|---|---|
+| two paths | full paths |
+| cover, path | common-length cuts of anchor and path |
+| path, cover or covers of different identities | none, since the window anchor stays fixed |
+| covers of one identity | relative suffixes from the same mapped selection |
+
+For the mixed cut, write `m` for the length of the window path. Only
+an anchor longer than `m` changes the cut. It is then cut at `m + 1`,
+including the position beside `filled`. Distinct roots separated by
+`rootsApartFor` remain separated on the resolved shorter paths. For
+a positive `.apart` keep the **original ordered question**, including
+that longer cut on the holder side. Use `Selected.cut` or
+`Selected.shorten` and `Cut.comparedAt` for the holder. On the other
+side use the second alternative of `AtComparedCut` with the unextended
+location and `.one q`. As in `Cut.comparedAt`, presence of the known
+selection and `formation_lookups` transport `locHolds` to the formation
+store. The first clause of `CompareAt` now puts `y` beside `.one q`.
+Reverse this and apply `noProper`. No answer on a shorter pair is needed.
+The final clause, `filledPart`, only excludes coverage by individual slots.
+
+For steps compared from a common start, walk `judgeSteps` up to the
+appended step. An earlier `.separates` survives deletion of the last
+step and truncation at the old common length. An earlier `.overlaps`
+ends the comparison. If the appended step decides it, all preceding
+pairs were identical or transparent. Inspecting `stepJudge` leaves
+only a part (`next` or `free`) or `.measure i` with `i < Layout.slots`
+on the holder side. Even an empty range overlaps `filled`.
+
+* Carry absence of part steps on the known path and the cover suffix
+  in the proof of `Joins.PathFacts`. `Good.resolve` gets it for the
+  written steps from `accessRejection = none` and `namesPart` [TYPE-10].
+  Substitution appends the remaining steps. Range and payload formation
+  append a range and a payload, respectively. Parameter and state roots
+  start with no steps. Joins retain candidates or take a prefix
+  (`anchor_pre`). `asOwn` and conversion of a rebound cover at a header
+  discard its suffix, and `headerSteps` changes offsets only. These
+  cases carry the property through the existing induction over passes.
+* A measure can be handled at the actual selection. This avoids needing
+  a premise about the origins of every measure in every provisional
+  loop summary. Start `Overlap.lean`'s `Inv2` on equal selections with
+  `ov_root_sibs` for paths or the well-formed mapped start for suffixes.
+  Advance by `ov_inv2_identical` and `ov_inv2_transparent` (index or
+  segment pairs). The unextended window walk ends at `.one q`, by
+  `matchesCapture_prefix` for a singleton. On the holder side pull
+  `Joins.Encloses` back to just after the measure by `enclose_prefix`.
+  Use the entire known walk for an anchor, including the steps past
+  the cut, or `ov_stepsFrom` and the captured prefix for a suffix.
+  No remaining step is a dereference. The measure must have stepped
+  from `.one u`, since failure cannot enclose a reference target or a
+  range base. Thus `u.below [i]` covers every target and any base.
+  By `ov_inv2_final`, `u` and `q` are equal or apart. Apartness descends
+  to those places. In the equality case `RowEditAccess.word_apart`
+  excludes every typed position below that word, using `storageAt` at
+  `q` and `targets_typed` for the qualified holder. A range supplies a
+  typed storage base even when it supplies no element. This reasoning
+  keeps the model's existing `measuresKept` premise intact.
+
+**What passes to another witness.** Counting from the length read,
+the two accesses in `RowPopShares` are at offsets 3 and 5. Offset 4
+writes the result binding and belongs to `RowEditShares`. Align stores
+by the prefix snapshots. For offset 5, follow the held reference back
+through 4 and 3 by `reference_after_put`. The destination has own mode
+and the holder has reference mode. The consumed place has a nonempty
+path. At offset 3 the store is already `s`. Uniqueness of `root?` and
+`Held.targets` now transfers both exclusions to any `RowSelected` for
+that binding in the relevant pre-access store. It gives no equality
+of locations or of descriptor reads.
+
+Both edits are strictly below `q`, hence neither covers a target or a
+base. To classify the length write, suppose a storage step of the
+requested witness starts at `.one q`. The prefix argument of
+`RowEdit.observe_walk` through `encloses_after_step` puts every target
+strictly below `q` and any base at or below it. Either a reference target
+or a range base contradicts the transferred exclusions. Apply this
+argument to the known walk and, for a mapped witness, also to its
+suffix. For the consumption, the slot itself has a typed address. For
+the length write, `fresh_measure` on its operand gives the typed parent
+in the store immediately before the write. Use the address of this
+parent and both exclusions in the coverage argument of
+`RowEditClass.slot_words_kept`. A word missed by the parent is also
+missed by its length child. This covers `len`, `head` and `cap` of
+the storages behind a cover's slots and base, including an empty range.
+`RowEditWalk` then handles the descriptor reads and segment
+extents of that witness. This needs no whole-window write, restored
+frame invariant or post-edit selection as input.
+
+**Execution evidence.** The [proof run on
+`be75b42f2`](https://github.com/Ming-Research/Whitefoot/actions/runs/50583440798)
+checked `takeGround`, `takeSelection` and the separate `ApartGround`
+diagnostic in `Fixtures/OwnershipTargets.lean`. The merge at `b64ce9cf8`
+changed only imports in that file and `OwnershipCounterexamples.lean`.
+For the three `takeCases` the actual range is empty at offset 1. The
+last column follows from the observed bases by the definition of
+`NoProper`.
+
+| window and range base | positive answer | ground failure | holder survives | window misses base |
+|---|---|---|---|---|
+| same | yes | yes | yes | no |
+| same | no | no | no | no |
+| distinct | yes | no | yes | yes |
+
+All three executions exit with zero and satisfy the query on the
+range and filled slots. The first loses sharing at the length write
+and lacks the covering read. Adding both entries for the aliases fails
+the caller comparison. The second lacks survival. The third keeps
+sharing. In `OwnershipCounterexamples.lean`, both `emptyRangeAcrossTake`
+offsets 0 and 1 give [REF-2] on the later read, and `wholeDuringTake`
+keeps the window target even while `heldFits` is false between edits.
+The [shared cursor execution in
+#1139](https://github.com/Ming-Research/Whitefoot/actions/runs/50573294838)
+also distinguishes a surviving window from an invalidated slot. The
+substituted slot and empty range at that cursor's anchor fail
+`readsBelow`. None of these executions refutes the comparison under
+all its premises.
+
 ### Block E's corrections (#818)
 
 Block E's research found twelve programs the model accepts, each run through
