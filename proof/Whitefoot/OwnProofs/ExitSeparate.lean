@@ -252,5 +252,67 @@ theorem exit_step {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} {
         simpa using this
   · cases hu
 
+
+/-- Every write the row of a scope exit step makes lies outside the roots another
+strand `t`, which holds none of the objects the stepping strand holds, reads. -/
+theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+    {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
+    {evs : List RowEvent} {ctl : Control P} {t : StrandId} {held : List ObjId}
+    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok store evs ctl)
+    (agrees : ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
+      R.stateAt fn j = some a ∧
+      frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true)
+    (fid : f.act.1 = s) (within : st.within = []) (hne : t ≠ s)
+    (hex : ∀ o ∈ st.holding, o ∉ held) :
+    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → ¬ Readable t held a.place.root := by
+  intro a ha hk
+  have res' : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl := res
+  have hadm := row_admitted res' a ha hk
+  cases hr : a.place.root with
+  | state o =>
+    have hmem : o ∈ st.reach.writeHolding := by
+      simp only [Access.admitted, hr] at hadm
+      exact List.contains_iff_mem.mp hadm
+    exact fun hz => hex o (writeHolding_mem within hmem) hz
+  | constant c =>
+    exfalso
+    simp only [Access.admitted, hr, beq_iff_eq] at hadm
+    exact hk hadm
+  | frozen o => exact fun hz => hz
+  | word o => exact fun hz => hz
+  | binding a' x =>
+    have own : a'.1 = s → ¬ Readable t held (.binding a' x) :=
+      fun h (hz : a'.1 = t) => hne (hz.symm.trans h)
+    by_cases hact : a' = f.act
+    · exact own (by rw [hact]; exact fid)
+    · have hw : a.writes = true := by
+        unfold Access.writes
+        simpa using hk
+      have hout : OutsideActivation f.act a.place := ⟨a', x, hr, hact⟩
+      obtain ⟨fn, j, b, st', hn, hb, hstate, hag⟩ := agrees
+      obtain ⟨e, he, hcat, q, hq, hqc⟩ :=
+        writesUnderRow C P Ty R m s st f fn j b st' store evs ctl reach run hn hb hstate hag res a ha hw hout
+      cases hroot : m.store.root? (.binding f.act (entryName e.path.param)) with
+      | none =>
+        rw [hroot] at hq
+        simp at hq
+      | some v =>
+        rw [hroot] at hq
+        obtain ⟨x0, hx0, rfl⟩ := heldRowPlaces_target hq
+        cases ht : v.targets with
+        | none =>
+          rw [ht] at hx0
+          simp at hx0
+        | some ts =>
+          rw [ht] at hx0
+          have hx0' : x0 ∈ ts := hx0
+          have acc' := (StackOrder.targetsAt reach hroot ht).1 x0 hx0'
+          have hcov : a.place.root = x0.root := (ov_covers_iff.mp hqc).1
+          have e1 : x0.root = .binding a' x := hcov.symm.trans hr
+          rw [e1] at acc'
+          have acc'' : a'.1 = f.act.1 ∧ a'.2 ≤ f.act.2 := acc'
+          exact own (acc''.1.trans fid)
+
 end ExitSeparate
 end Kernel

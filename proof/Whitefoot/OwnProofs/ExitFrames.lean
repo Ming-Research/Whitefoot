@@ -461,6 +461,5 @@ theorem frame_ids (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.
     exact viaResume p ready.2
   | host k d w p r =>
     simp only [hm] at ready
-    exact ready.elim
 
 end Kernel.ExitHistory
