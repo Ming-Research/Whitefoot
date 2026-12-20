@@ -34,7 +34,7 @@ use super::derive::Outcome as Derived;
 use super::derive::number::Num;
 use super::derive::problem::{Former, integer_constant};
 use super::relation::{
-    Bound, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Root, Sum, Written,
+    Arguments, Bound, CompareOp, Exact, Formed, FormationFailure, Linear, Operand, OverI128, Read, Relation, Root, Sum, Written,
     WrittenComparison, compare,
 };
 use super::sources::derivation::{Derivation as Deriving, Judged};
@@ -105,7 +105,7 @@ pub(crate) struct TypeInvariant {
 #[derive(Clone, Debug)]
 pub(crate) struct Named {
     pub(crate) name: String,
-    pub(crate) values: Result<Vec<Operand>, FormationFailure>,
+    pub(crate) arguments: Result<Arguments, FormationFailure>,
     /// The range fact the lexical lookup found: a range requirement of the
     /// function or a range invariant of an enclosing loop header; `Err`
     /// where the name is found and the new formation formed no fact for it.
@@ -172,7 +172,7 @@ enum Shape<'s> {
         found: &'s Formed<Read>,
         bound: Option<&'s Bound<Read>>,
         lexical: Option<&'s NodePath>,
-        values: &'s [Operand],
+        arguments: &'s Arguments,
     },
 }
 
@@ -208,7 +208,7 @@ impl FormedStep {
         match &self.claim {
             Claim::Relation(relation) => Some(Fact::Relation(relation.clone())),
             Claim::Instance(instance) => Some(Fact::Instance(instance.clone())),
-            Claim::Clause { .. } => None,
+            Claim::Clause { .. } | Claim::Defined(_) => None,
         }
     }
 }
@@ -332,7 +332,7 @@ pub(crate) fn judge(
                 bound,
                 multiplicity,
             } => on_values(state, point, relation, *bound, *multiplicity),
-            Shape::Named { found, lexical, bound, values } => named(state, point, found, *lexical, *bound, values),
+            Shape::Named { found, lexical, bound, arguments } => named(state, point, found, *lexical, *bound, &arguments.values),
         };
         match step {
             Ok(step) => formed.push(step),
@@ -371,19 +371,28 @@ pub(crate) fn judge(
     // 4. Each step derived in the entering state, then its products folded,
     // in source order.
     let mut added = Vec::with_capacity(formed.len());
-    for (step, written) in formed.iter().zip(steps) {
-        let posed = Goal {
-            claim: step.claim.clone(),
-            assuming: Vec::new(),
+    for ((step, written), shape) in formed.iter().zip(steps).zip(shapes) {
+        // The arguments are read here, outside the clause. Its ranges
+        // and guards cannot discharge their obligations [REL-4, PRF-2].
+        let checks = match shape {
+            Shape::Named { arguments, .. } => arguments.checks.as_slice(),
+            Shape::Comparison { .. } => &[],
         };
-        let Some(judged) = derivation.judge(state, point, &posed)? else {
-            return Ok(Outcome::Unsupported(format!(
-                "the derivation forms no problem of the step {}",
-                written.spelling
-            )));
-        };
-        if judged.outcome != Derived::Proved {
-            return Ok(rejected(step_not_derived(state, written, &judged)));
+        for claim in checks.iter().cloned().map(Claim::Defined).chain([step.claim.clone()]) {
+            let posed = Goal { claim, assuming: Vec::new() };
+            let Some(judged) = derivation.judge(state, point, &posed)? else {
+                return Ok(Outcome::Unsupported(format!(
+                    "the derivation forms no problem of the step {}",
+                    written.spelling
+                )));
+            };
+            if judged.outcome != Derived::Proved {
+                let goal = match &posed.claim {
+                    Claim::Defined(check) => &check.spelling,
+                    _ => &written.spelling,
+                };
+                return Ok(rejected(step_not_derived(state, written, goal, &judged)));
+            }
         }
         let fact = match &step.multiplied {
             None => match step.fact() {
@@ -451,7 +460,7 @@ fn rejected(payload: Prf1) -> Outcome {
 /// An open step's residual names, after the step, each join whose choice
 /// the derivation left undecided, described in words: a join has no source
 /// spelling.
-fn step_not_derived(state: &State<'_>, step: &Step, judgment: &Judged) -> Prf1 {
+fn step_not_derived(state: &State<'_>, step: &Step, goal: &str, judgment: &Judged) -> Prf1 {
     let (disposition, repair) = match &judgment.outcome {
         Derived::Refuted => (
             Disposition::Refuted,
@@ -472,12 +481,12 @@ fn step_not_derived(state: &State<'_>, step: &Step, judgment: &Judged) -> Prf1 {
             },
         ),
     };
-    // A range instance is one claim, with no relation over ValueIds
-    // to carry as a residual. Retain the step that states it [DIAG-1].
+    // A named step's read condition or instance has no relation over
+    // ValueIds to carry as a residual. Retain the failed goal [DIAG-1].
     let mut residual = if judgment.residual.is_empty() && !matches!(step.premise, Premise::Named(_)) {
         Vec::new()
     } else {
-        vec![step.spelling.clone()]
+        vec![goal.to_owned()]
     };
     if let Derived::Open { undecided } = &judgment.outcome {
         residual.extend(undecided.iter().map(|join| undecided_join(state, *join)));
@@ -487,7 +496,7 @@ fn step_not_derived(state: &State<'_>, step: &Step, judgment: &Judged) -> Prf1 {
         step: Some(step.spelling.clone()),
         condition: Condition::Derivation,
         derivation: Some(Derivation {
-            goal: step.spelling.clone(),
+            goal: goal.to_owned(),
             disposition,
             residual,
         }),
@@ -984,8 +993,8 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<Shape<'s>, Fault> {
         Formed::Forall(clause) => clause.binders.len(),
     };
     let takes = bound + usize::from(lexical.is_none());
-    let values = formation(step, named.values.as_ref())?;
-    if values.len() != takes {
+    let arguments = formation(step, named.arguments.as_ref())?;
+    if arguments.values.len() != takes {
         return Err(rejected(
             Some(takes),
             found_by,
@@ -995,7 +1004,7 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<Shape<'s>, Fault> {
             },
         ));
     }
-    Ok(Shape::Named { found, lexical, bound: written, values })
+    Ok(Shape::Named { found, lexical, bound: written, arguments })
 }
 
 /// A relation over the values `value` names for its reads; `None` where a

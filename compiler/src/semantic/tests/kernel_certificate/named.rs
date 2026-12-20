@@ -10,7 +10,7 @@ use super::{Slot, fixture, prf1, verdict, verdict_and_record};
 use crate::semantic::kernel::certificate::rejection::{Condition, Disposition};
 use crate::semantic::kernel::certificate::{Named, Outcome, Premise, Step};
 use crate::semantic::kernel::derive::Outcome as Derived;
-use crate::semantic::kernel::relation::{Atom, Linear, Operand, Read, Relation, Root};
+use crate::semantic::kernel::relation::{Arguments, Atom, Linear, Operand, Read, ReadCheck, ReadCondition, Relation, Root};
 use crate::semantic::kernel::sources::payloads;
 use crate::semantic::model::{CheckedStatement, CheckedType, IntegerType};
 
@@ -72,9 +72,12 @@ fn a_written_pair_connects_the_first_and_fourth_sorted_elements() {
         let Premise::Named(named) = &mut steps[0].premise else {
             panic!("a named step");
         };
-        named.values = Ok([0, 3]
-            .map(|index| Operand::Integer(Linear::constant(index), CheckedType::Integer(IntegerType::U64)))
-            .to_vec());
+        named.arguments = Ok(Arguments {
+            values: [0, 3]
+                .map(|index| Operand::Integer(Linear::constant(index), CheckedType::Integer(IntegerType::U64)))
+                .to_vec(),
+            checks: Vec::new(),
+        });
     });
     assert!(matches!(nonadjacent, Outcome::TargetNotDerived(_)), "{nonadjacent:?}");
 }
@@ -221,10 +224,13 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
             };
             let premise = Premise::Named(Named {
                 name: "low".to_owned(),
-                values: Ok(vec![
-                    Operand::Place(value, ty),
-                    Operand::Place(index.clone(), CheckedType::Integer(IntegerType::U64)),
-                ]),
+                arguments: Ok(Arguments {
+                    values: vec![
+                        Operand::Place(value, ty),
+                        Operand::Place(index.clone(), CheckedType::Integer(IntegerType::U64)),
+                    ],
+                    checks: Vec::new(),
+                }),
                 lexical: None,
                 by_type,
             });
@@ -363,12 +369,20 @@ fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
         version: crate::semantic::kernel::relation::Version::AtPoint,
         domain: crate::semantic::kernel::relation::DomainSide::ProvedBefore,
     };
+    let checks = if indexed {
+        vec![
+            ReadCheck { selection: value.clone(), condition: ReadCondition::Nonnegative, spelling: "0_u64 <= 0_u64".to_owned() },
+            ReadCheck { selection: value.clone(), condition: ReadCondition::BelowLength, spelling: "0_u64 < parts.len".to_owned() },
+        ]
+    } else {
+        Vec::new()
+    };
     let step = Step {
         node: crate::NodePath { components: vec![9] },
         spelling: spelling.to_owned(),
         premise: Premise::Named(Named {
             name: "small".to_owned(),
-            values: Ok(vec![Operand::Place(value, ty)]),
+            arguments: Ok(Arguments { values: vec![Operand::Place(value, ty)], checks }),
             lexical: None,
             by_type,
         }),
@@ -388,10 +402,10 @@ fn at_value(steps: &mut [Step], value: i128) {
     let Premise::Named(named) = &mut steps[0].premise else {
         panic!("a named step: {:?}", steps[0]);
     };
-    named.values = Ok(vec![Operand::Integer(
-        Linear::constant(value),
-        CheckedType::Integer(IntegerType::U64),
-    )]);
+    named.arguments = Ok(Arguments {
+        values: vec![Operand::Integer(Linear::constant(value), CheckedType::Integer(IntegerType::U64))],
+        checks: Vec::new(),
+    });
 }
 
 /// [REL-4, PRF-2] Cancelling a read from the comparison must not

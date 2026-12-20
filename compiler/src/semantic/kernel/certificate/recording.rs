@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::{FormationRecord, Site};
-use super::super::relation::{FormationFailure, Formed, Operand, Read, WrittenComparison};
+use super::super::relation::{Arguments, FormationFailure, Formed, Read, WrittenComparison};
 use super::{Multiplicity, Named, Premise, Step, TypeInvariant};
 use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
@@ -55,7 +55,7 @@ pub(crate) enum WrittenPremise {
     },
     Named {
         name: String,
-        values: Result<Vec<Operand>, FormationFailure>,
+        arguments: Result<Arguments, FormationFailure>,
         /// The node of the range fact the lexical lookup found.
         lexical: Option<NodePath>,
         /// The first value's struct declaration and its instance [FN-2].
@@ -127,12 +127,12 @@ impl WrittenCertificate {
                     },
                     WrittenPremise::Named {
                         name,
-                        values,
+                        arguments,
                         lexical,
                         first_type,
                     } => Premise::Named(Named {
                         name: name.clone(),
-                        values: values.clone(),
+                        arguments: arguments.clone(),
                         lexical: lexical.as_ref().map(|node| {
                             lookups
                                 .range_fact(node)

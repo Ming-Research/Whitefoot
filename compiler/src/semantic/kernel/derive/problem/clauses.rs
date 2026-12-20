@@ -20,7 +20,7 @@
 //! leave its instances out of the structural ceilings.
 
 use super::super::super::relation::{
-    Atom, CompareOp, EndpointCheck, Linear, RangeClause, Read, ReadCondition, Relation, Root, Step as ReadStep,
+    Atom, CompareOp, Linear, RangeClause, Read, ReadCheck, ReadCondition, Relation, Root, Step as ReadStep,
 };
 use super::super::super::state::facts::{ClauseRoots, Instance};
 use super::super::super::state::values::ValueId;
@@ -153,21 +153,24 @@ impl Former<'_, '_> {
         let Some(guards) = self.defined(at, roots, &clause.path_reads)? else {
             return Ok(None);
         };
-        Ok(Some(Clause { ranges, guards, cancelled: Vec::new(), conclusions: Vec::new() }))
+        Ok(Some(Clause { ranges, guards, ..Clause::default() }))
     }
 
-    /// The endpoint's definedness is itself owed. None of the written
-    /// guards or conclusions can discharge it [REL-4, REL-6].
-    pub(crate) fn endpoint(
+    /// An endpoint owes its read under earlier binders. A named argument
+    /// owes its read directly in the entering state [REL-4, REL-6].
+    pub(crate) fn read_goal(
         &mut self,
-        clause: &RangeClause<Read>,
+        prefix: Option<(&RangeClause<Read>, usize)>,
         at: Point,
         roots: &ClauseRoots,
-        scope: usize,
-        check: &EndpointCheck<Read>,
+        check: &ReadCheck<Read>,
     ) -> Result<Option<Clause>, StateFailure> {
-        let Some(mut goal) = self.prefix(clause, at, roots, scope)? else {
-            return Ok(None);
+        let mut goal = match prefix {
+            Some((clause, scope)) => {
+                let Some(goal) = self.prefix(clause, at, roots, scope)? else { return Ok(None) };
+                goal
+            }
+            None => Clause::default(),
         };
         let position = check.selection.steps.len() - 1;
         let Some(literal) = self.read_condition(at, roots, &check.selection, position, check.condition)? else {

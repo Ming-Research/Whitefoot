@@ -35,7 +35,7 @@ pub(crate) mod theory;
 #[cfg(test)]
 mod tests;
 
-use super::relation::{EndpointCheck, RangeClause, Read, Relation};
+use super::relation::{RangeClause, Read, ReadCheck, Relation};
 use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::loops::CountedLoop;
 use super::state::values::{Condition, ValueId};
@@ -133,13 +133,14 @@ pub(crate) fn try_judge_with(
 pub(crate) enum Posed<'g> {
     Relation(&'g Relation<ValueId>),
     Instance(&'g Instance),
+    Argument(&'g ReadCheck<Read>),
     Clause(&'g RangeClause<Read>, Point, &'g ClauseRoots),
     Endpoint {
         clause: &'g RangeClause<Read>,
         at: Point,
         roots: &'g ClauseRoots,
         scope: usize,
-        check: &'g EndpointCheck<Read>,
+        check: &'g ReadCheck<Read>,
     },
 }
 
@@ -248,7 +249,11 @@ fn form(state: &mut State<'_>, point: Point, facts: &[Fact], goal: Option<Posed<
             Some(clause) => Closing::Clause(clause),
             None => return Ok(None),
         },
-        Some(Posed::Endpoint { clause, at, roots, scope, check }) => match former.endpoint(clause, at, roots, scope, check)? {
+        Some(Posed::Argument(check)) => match former.read_goal(None, point, &Vec::new(), check)? {
+            Some(clause) => Closing::Instance(clause, Vec::new()),
+            None => return Ok(None),
+        },
+        Some(Posed::Endpoint { clause, at, roots, scope, check }) => match former.read_goal(Some((clause, scope)), at, roots, check)? {
             Some(clause) => Closing::Clause(clause),
             None => return Ok(None),
         },

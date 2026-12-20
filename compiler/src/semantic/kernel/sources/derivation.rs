@@ -40,7 +40,7 @@ impl Judged {
     /// proved.
     pub(crate) fn whole(outcome: Outcome, goal: &Goal) -> Self {
         let residual = match (&outcome, &goal.claim) {
-            (Outcome::Proved, _) | (_, Claim::Clause { .. } | Claim::Instance(_)) => Vec::new(),
+            (Outcome::Proved, _) | (_, Claim::Clause { .. } | Claim::Instance(_) | Claim::Defined(_)) => Vec::new(),
             (_, Claim::Relation(relation)) => vec![relation.clone()],
         };
         Self { outcome, residual, endpoint: None }
@@ -197,6 +197,7 @@ impl Derivation for One {
         };
         let relation = match &goal.claim {
             Claim::Relation(relation) => relation,
+            Claim::Defined(check) => return range(derive::Posed::Argument(check)),
             Claim::Instance(instance) => return range(derive::Posed::Instance(instance)),
             Claim::Clause { clause, at, roots } => return range(derive::Posed::Clause(clause, *at, roots)),
         };

@@ -20,7 +20,7 @@ use crate::semantic::kernel::certificate::{
 use crate::semantic::kernel::derive::{Outcome as Derived, Shortcuts, contradictory};
 use crate::semantic::kernel::relation::recording::{FormationRecord, Recording as Relations, Site};
 use crate::semantic::kernel::relation::{
-    Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Sum, Written, WrittenComparison, compare,
+    Arguments, Formed, FormationFailure, Linear, Operand, Read, Refusal, Relation, Sum, Written, WrittenComparison, compare,
 };
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, One};
 use crate::semantic::kernel::sources::obligations::{self, RecordKind};
@@ -494,10 +494,10 @@ fn named_step(found: &Formed<Read>, lexical: bool, by_type: bool, count: usize) 
         spelling: "use fact(j);".to_owned(),
         premise: Premise::Named(Named {
             name: "fact".to_owned(),
-            values: Ok(vec![
-                Operand::Integer(Linear::constant(0), CheckedType::Integer(IntegerType::U64));
-                count
-            ]),
+            arguments: Ok(Arguments {
+                values: vec![Operand::Integer(Linear::constant(0), CheckedType::Integer(IntegerType::U64)); count],
+                checks: Vec::new(),
+            }),
             lexical: lexical.then(|| Ok((NodePath { components: vec![8] }, found.clone()))),
             by_type: by_type.then(|| Ok(certificate::TypeInvariant { formed: found.clone(), bound: None })),
         }),

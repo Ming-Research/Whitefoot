@@ -39,7 +39,7 @@ use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType};
 
 pub(crate) use exact::Exact;
 pub(crate) use form::{
-    CallForm, Connective, Env, Literal, Name, Operand, Parts, Selected, StepForm, Unanswered, form,
+    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Parts, Selected, StepForm, Unanswered, form,
     form_atoms, form_with_bound, written_comparison,
 };
 
@@ -76,11 +76,11 @@ pub(crate) struct RangeClause<K> {
 pub(crate) struct Endpoint<K> {
     pub(crate) scope: usize,
     pub(crate) reads: Vec<K>,
-    pub(crate) checks: Vec<EndpointCheck<K>>,
+    pub(crate) checks: Vec<ReadCheck<K>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct EndpointCheck<K> {
+pub(crate) struct ReadCheck<K> {
     /// The read up to and including this subscript or payload.
     pub(crate) selection: K,
     pub(crate) condition: ReadCondition,
@@ -422,7 +422,7 @@ impl<K> Endpoint<K> {
             scope: self.scope,
             reads: mapped_reads(&self.reads, map),
             checks: self.checks.iter().flat_map(|check| {
-                map(&check.selection).terms.into_iter().map(|(selection, _)| EndpointCheck {
+                map(&check.selection).terms.into_iter().map(|(selection, _)| ReadCheck {
                     selection,
                     condition: check.condition,
                     spelling: check.spelling.clone(),

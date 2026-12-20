@@ -99,7 +99,7 @@ pub(crate) struct Conclusion {
 
 /// One range fact of the problem: `forall` bound variables in their ranges,
 /// each `lower <= v < upper`, the conclusions where the guards hold.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Clause {
     pub(crate) ranges: Vec<(Template, Template)>,
     pub(crate) guards: Vec<TemplateLiteral>,

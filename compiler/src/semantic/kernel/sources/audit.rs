@@ -188,6 +188,11 @@ fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
 fn check_claim(state: &State<'_>, claim: &Claim, defects: &mut Vec<String>) {
     match claim {
         Claim::Relation(relation) => check_relation(state, relation, defects),
+        Claim::Defined(check) => {
+            if !check.selection.steps.last().is_some_and(|step| step.conditions().contains(&check.condition)) {
+                defects.push("a read obligation does not match its selection".to_owned());
+            }
+        }
         Claim::Clause { clause, at, .. } | Claim::Instance(Instance { clause, at, .. }) => {
             check_clause(state, clause, *at, defects);
         }

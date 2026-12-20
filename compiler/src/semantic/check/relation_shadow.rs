@@ -35,7 +35,7 @@ use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCer
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::relation::{
     Bound, CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
-    Operand, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
+    Arguments, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
     WrittenComparison, form, form_atoms, form_with_bound, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
@@ -502,7 +502,7 @@ impl Checker<'_, '_> {
         &self,
         site: RelationSite<'_>,
         atoms: &[NodeId],
-    ) -> Result<Vec<Operand>, FormationFailure> {
+    ) -> Result<Arguments, FormationFailure> {
         form_atoms(
             atoms,
             &Environment {

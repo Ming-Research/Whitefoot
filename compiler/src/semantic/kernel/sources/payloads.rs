@@ -131,6 +131,7 @@ pub(crate) fn payload(
         .unwrap_or_else(|| described("the construct that owes the goal"));
     let obligation = match &formed.goal.claim {
         Claim::Relation(relation) => spell_relation(walk, state, point, relation)?,
+        Claim::Defined(check) => check.spelling.clone(),
         Claim::Clause { .. } | Claim::Instance(_) => formed
             .clause
             .clone()
@@ -204,6 +205,7 @@ fn routes(
         }
         Claim::Clause { roots, .. } => roots.iter().map(|(_, _, value)| *value).collect(),
         Claim::Instance(instance) => instance.named(),
+        Claim::Defined(_) => Vec::new(),
     };
     if !values.is_empty() && values.iter().all(|value| entry_held(state, *value, 0)) {
         routes.push(words::add_requirement(obligation));

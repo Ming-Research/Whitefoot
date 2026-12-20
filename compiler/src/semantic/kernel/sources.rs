@@ -33,7 +33,7 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 
 use super::certificate::{self, recording::NotPosed};
-use super::relation::{RangeClause, Read, Relation};
+use super::relation::{RangeClause, Read, ReadCheck, Relation};
 use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::values::ValueId;
 use super::state::{EdgeId, Point, State, StateFailure};
@@ -60,6 +60,9 @@ use payloads::{Origin, Payload};
 pub(crate) enum Claim {
     /// A relation over values [REL-1].
     Relation(Relation<ValueId>),
+    /// One selection in a named argument must be defined at the
+    /// entering point, before deriving the instance [REL-4, PRF-1].
+    Defined(ReadCheck<Read>),
     /// A range clause whose reads are read at `at`, a root in `roots` read
     /// at a version standing for its value at that version, as
     /// [`Fact::Clause`] reads one.

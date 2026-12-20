@@ -296,7 +296,7 @@ impl<'unit> Checker<'_, 'unit> {
                 .ok()?
                 .to_owned();
             let atoms = tree.children_with(list, Production::Atom).ok()?;
-            let values = self.form_atoms_in(site, &atoms);
+            let arguments = self.form_atoms_in(site, &atoms);
             // [PRF-2] A pending argument prevents reading the values, but
             // the first argument's declared type still selects a name.
             // Recover only its type, retaining the original PRF-1 failure.
@@ -306,18 +306,18 @@ impl<'unit> Checker<'_, 'unit> {
                 }
                 _ => None,
             };
-            let first_type = match &values {
-                Ok(operands) => lookup(operands),
+            let first_type = match &arguments {
+                Ok(operands) => lookup(&operands.values),
                 Err(FormationFailure::Pending(_)) => {
                     let context = CheckContext { pending_reads: None, ..*site.check_context };
                     let type_site = RelationSite { check_context: &context, ..site };
-                    self.form_atoms_in(type_site, atoms.first_chunk::<1>()?).ok().and_then(|first| lookup(&first))
+                    self.form_atoms_in(type_site, atoms.first_chunk::<1>()?).ok().and_then(|first| lookup(&first.values))
                 }
                 _ => None,
             };
             WrittenPremise::Named {
                 name,
-                values,
+                arguments,
                 lexical: self.lexical_range_fact(site, premise),
                 first_type,
             }
