@@ -822,7 +822,6 @@ private def paired (second : String) : Program :=
 
 #guard sourceRecords (paired "x") && (inventory (paired "x") rootMod).length == 1
 #guard clean fixtureParams l3Fixture (paired "y")
-#eval clean fixtureParams l3Fixture (paired "x")
 #guard
   let p := paired "x"
   let ds := (inventory p rootMod).map Prod.snd
@@ -846,13 +845,19 @@ private def twoNames (name : String) : Program :=
 private def ids (p : Program) : List DeclId :=
   (Inventory.ofProgram fixtureParams l3Fixture p).decls.map Prod.fst
 
-#guard sourceRecords (twoNames "T") && clean fixtureParams l3Fixture (twoNames "T")
-#guard
-  let p := twoNames "data::T"
-  let a := DeclId.program rootMod "data::T"
-  let b := DeclId.program dataMod "T"
-  sourceRecords p && clean fixtureParams l3Fixture p &&
-    a != b && (ids p).contains a && (ids p).contains b && a.text == b.text
+private def checked (p : Program) : Bool :=
+  sourceRecords p && p.unitModules.all (interfaceRecorded p) && clean fixtureParams l3Fixture p
+
+private def readsBack (p : Program) (id : DeclId) : Bool :=
+  let t := Kernel.Ty.named id [] []
+  Kernel.L3.decode (Inventory.ofProgram fixtureParams l3Fixture p) (t.toTyRef 0) == some t
+
+#guard checked (twoNames "T") && readsBack (twoNames "T") (.program rootMod "T")
+#guard checked (twoNames "data::T") && readsBack (twoNames "data::T") (.program dataMod "T")
+#guard readsBack (twoNames "data::T") (.program rootMod "data::T")
+
+-- The host can supply directory components containing punctuation.
+#guard (DeclId.program ⟨["a, b"], []⟩ "T").text != (DeclId.program ⟨["a", "b"], []⟩ "T").text
 
 -- One package root reached by a binding and selected through std.
 private def boundLibrary (listed : Bool) : Program :=
@@ -870,9 +875,19 @@ private def copies (p : Program) : Nat :=
   (ids p).count (.program ⟨["library"], []⟩ "T")
 
 #guard copies (boundLibrary false) == 1
-#eval copies (boundLibrary true)
-#guard sourceRecords (boundLibrary true) && clean fixtureParams l3Fixture (boundLibrary true)
+#guard checked (boundLibrary true)
 #guard copies (boundLibrary true) == 1
+
+-- The same module path and type name in the program and in std.
+private def processNames : Program :=
+  let f : FileId := (["process"], "module.wfm")
+  moduleProgram [[], ["process"]] [graphFile, rootIface, f]
+    { rows := [row ["process"] [], row [] [stdP ["process"]]] }
+    [(rootIface, {}), (f, nominal f "ExitStatus")]
+
+#guard checked processNames
+#guard readsBack processNames (.host "std::process::ExitStatus")
+#guard (ids processNames).contains (.program ⟨[], ["process"]⟩ "ExitStatus")
 
 end InventoryInputs
 
