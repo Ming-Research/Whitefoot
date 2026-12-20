@@ -44,34 +44,68 @@ theorem width {ps ps' : Parts} {i : Nat} {x : Option Owned}
         (show (r.set? i x).map (Parts.full v) = some ps' from put)
       exact congrArg Nat.succ (ih h)
 
-/-- At a proper ancestor the shape suffices. On a separate branch the
-entire value is unchanged. -/
-def Kept (p q : Path) (x y : Option Held) : Prop :=
-  shape y = shape x ∧ (¬ q <+: p → y = x)
-
 def atPath (v : Owned) (q : Path) := (v.at? q).map Held.owned
 
-theorem set_part {ps ps' : Parts} {i : Nat} {x : Option Owned} {heap : Bool} {tag : Nat}
-    {p q : Path} (put : ps.set? i x = some ps')
+theorem shape_whole {a b : Held} (e : a.shape = .whole b) : a = b := by
+  revert e
+  unfold Held.shape
+  split
+  · intro e
+    cases e
+  · intro e
+    exact HeldShape.whole.inj e
+
+theorem shape_agg_inv {b : Held} {h : Bool} {t n : Nat} (e : b.shape = .agg h t n) :
+    ∃ ps, b = .owned (.agg h t ps) ∧ ps.length = n := by
+  revert e
+  unfold Held.shape
+  split
+  · next h' t' ps =>
+    intro e
+    cases e
+    exact ⟨ps, rfl, rfl⟩
+  · intro e
+    cases e
+
+/-- A held value that is no aggregate is its own shape. -/
+theorem held_of_shape {a b : Held} (e : a.shape = b.shape)
+    (hn : ∀ h t ps, a ≠ .owned (.agg h t ps)) : a = b := by
+  have ha : a.shape = .whole a := by
+    unfold Held.shape
+    split
+    · next h t ps => exact (hn h t ps rfl).elim
+    · rfl
+  exact (shape_whole (e.symm.trans ha)).symm
+
+/-- What a write keeps at a path it does not cover: the heap bit, the tag
+and the number of parts at a proper ancestor, the whole value elsewhere
+(`Held.shape`). -/
+def KeptShape (x y : Option Held) : Prop :=
+  y.map Held.shape = x.map Held.shape
+
+theorem set_part_held {ps ps' : Parts} {i : Nat} {x : Option Owned} {heap : Bool} {tag : Nat}
+    {q : Path} (put : ps.set? i x = some ps')
     (same : ∀ t, q = i :: t →
-      ∃ a b, ps.get? i = some (some a) ∧ x = some b ∧ Kept p t (atPath a t) (atPath b t)) :
-    Kept (i :: p) q (atPath (.agg heap tag ps) q) (atPath (.agg heap tag ps') q) := by
+      ∃ a b, ps.get? i = some (some a) ∧ x = some b ∧ KeptShape (atPath a t) (atPath b t)) :
+    KeptShape (atPath (.agg heap tag ps) q) (atPath (.agg heap tag ps') q) := by
   cases q with
-  | nil => exact ⟨by simp [atPath, Owned.at?, shape, width put],
-      fun h => (h ⟨_, rfl⟩).elim⟩
+  | nil =>
+    have e : (Held.owned (.agg heap tag ps')).shape = (Held.owned (.agg heap tag ps)).shape := by
+      change HeldShape.agg heap tag ps'.length = HeldShape.agg heap tag ps.length
+      rw [width put]
+    unfold KeptShape
+    simpa [atPath, Owned.at?] using e
   | cons j t =>
     by_cases h : j = i
     · subst j
       obtain ⟨a, b, ha, rfl, hab⟩ := same t rfl
       simp only [atPath, Owned.at?, WinFacts.get?_set?_self _ _ _ _ put, ha]
-      refine ⟨hab.1, fun h => hab.2 ?_⟩
-      rintro ⟨u, hu⟩
-      exact h ⟨u, congrArg (List.cons i) hu⟩
+      exact hab
     · simp only [atPath, Owned.at?, WinFacts.get?_set?_ne _ _ _ _ _ put h]
-      exact ⟨rfl, fun _ => rfl⟩
+      exact rfl
 
-theorem set_shape {v v' : Owned} {w : Option Owned} {p q : Path}
-    (put : v.setAt p w = some v') (away : ¬ p <+: q) : Kept p q (atPath v q) (atPath v' q) := by
+theorem set_shape_held {v v' : Owned} {w : Option Owned} {p q : Path}
+    (put : v.setAt p w = some v') (away : ¬ p <+: q) : KeptShape (atPath v q) (atPath v' q) := by
   induction p generalizing v v' q with
   | nil => exact (away ⟨q, rfl⟩).elim
   | cons i t ih =>
@@ -80,7 +114,7 @@ theorem set_shape {v v' : Owned} {w : Option Owned} {p q : Path}
       cases t with
       | nil =>
         obtain ⟨_, hp, rfl⟩ := WinFacts.setAt_one_agg put
-        exact set_part hp (fun t he => (away ⟨t, he.symm⟩).elim)
+        exact set_part_held hp (fun t he => (away ⟨t, he.symm⟩).elim)
       | cons j r =>
         simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at put
         split at put
@@ -88,7 +122,7 @@ theorem set_shape {v v' : Owned} {w : Option Owned} {p q : Path}
           split at put
           next b hb =>
             obtain ⟨_, hp, rfl⟩ := WinFacts.map_some put
-            apply set_part hp
+            apply set_part_held hp
             intro t ht
             refine ⟨a, b, ha, rfl, ih hb ?_⟩
             rintro ⟨s, hs⟩
@@ -97,9 +131,10 @@ theorem set_shape {v v' : Owned} {w : Option Owned} {p q : Path}
         next => cases put
     all_goals simp [Owned.setAt] at put
 
-theorem put_shape {s s' : Store} {p q : Place} {w : Option Held}
+/-- A write keeps the shape at every path it does not cover. -/
+theorem put_held {s s' : Store} {p q : Place} {w : Option Held}
     (put : s.put p w = some s') (away : p.covers q ≠ true) :
-    s'.acts = s.acts ∧ (shape (s'.get? q) = shape (s.get? q) ∧ (q.covers p ≠ true → s'.get? q = s.get? q)) := by
+    (s'.get? q).map Held.shape = (s.get? q).map Held.shape := by
   obtain ⟨r, t⟩ := p
   obtain ⟨u, l⟩ := q
   cases t with
@@ -108,29 +143,44 @@ theorem put_shape {s s' : Store} {p q : Place} {w : Option Held}
     rw [Store.put_root] at put
     cases put
     rw [Store.get?_setRoot_other s w (p := ⟨u, l⟩) ne]
-    exact ⟨by cases w <;> rfl, rfl, fun _ => rfl⟩
   | cons i t =>
     suffices h : ∀ v v' x, s.root? r = some (.owned v) → v.setAt (i :: t) x = some v' →
         s' = s.setRoot r (some (.owned v')) →
-        s'.acts = s.acts ∧ (shape (s'.get? ⟨u, l⟩) = shape (s.get? ⟨u, l⟩) ∧
-          ((Place.mk u l).covers ⟨r, i :: t⟩ ≠ true → s'.get? ⟨u, l⟩ = s.get? ⟨u, l⟩)) by
+        (s'.get? ⟨u, l⟩).map Held.shape = (s.get? ⟨u, l⟩).map Held.shape by
       simp only [Store.put] at put
       split at put <;> try contradiction
       all_goals
         obtain ⟨_, hs, he⟩ := WinFacts.map_some put
         exact h _ _ _ (by assumption) hs he.symm
     rintro v v' x hv hs rfl
-    refine ⟨rfl, ?_⟩
     by_cases he : u = r
     · subst u
-      have h := set_shape (q := l) hs (fun hp => away (ov_covers_iff.mpr ⟨rfl, hp⟩))
-      have k : Kept (i :: t) l (s.get? ⟨r, l⟩)
-          ((s.setRoot r (some (.owned v'))).get? ⟨r, l⟩) := by
+      have h := set_shape_held (q := l) hs (fun hp => away (ov_covers_iff.mpr ⟨rfl, hp⟩))
+      have k : KeptShape (s.get? ⟨r, l⟩) ((s.setRoot r (some (.owned v'))).get? ⟨r, l⟩) := by
         cases l <;> simpa only [Store.get?, Store.root?_setRoot_self, hv, atPath, Owned.at?,
           Option.map_some] using h
-      exact ⟨k.1, fun hn => k.2 (fun hl => hn (ov_covers_iff.mpr ⟨rfl, hl⟩))⟩
+      exact k
     · rw [Store.get?_setRoot_other _ _ (p := ⟨u, l⟩) he]
-      exact ⟨rfl, fun _ => rfl⟩
+
+/-- The occupancy and width `shape` records follow from `Held.shape`. -/
+theorem shape_of_held {x y : Option Held} (e : x.map Held.shape = y.map Held.shape) :
+    shape x = shape y := by
+  cases x with
+  | none =>
+    cases y with
+    | none => rfl
+    | some b => simp at e
+  | some a =>
+    cases y with
+    | none => simp at e
+    | some b =>
+      have e' : a.shape = b.shape := Option.some.inj e
+      by_cases ha : ∃ h t ps, a = .owned (.agg h t ps)
+      · obtain ⟨h, t, ps, rfl⟩ := ha
+        have ea : (Held.owned (.agg h t ps)).shape = .agg h t ps.length := rfl
+        obtain ⟨qs, rfl, len⟩ := shape_agg_inv (e'.symm.trans ea)
+        simp [shape, len]
+      · rw [held_of_shape e' (fun h t ps he => ha ⟨h, t, ps, he⟩)]
 
 variable {s t u : Store} {p q : Place} {w : Option Held}
 
@@ -153,7 +203,7 @@ theorem put_exists_of_not_above {s s' : Store} {p q : Place} {w : Option Held}
   have kept : ∀ l : Path, l <+: q.path → l.length < q.path.length →
       shape (s'.get? ⟨q.root, l⟩) = shape (s.get? ⟨q.root, l⟩) := by
     intro l hl lt
-    refine (put_shape (q := ⟨q.root, l⟩) put ?_).2.1
+    refine shape_of_held (put_held (q := ⟨q.root, l⟩) put ?_)
     intro h
     exact (Nat.not_lt_of_ge (away (ov_covers_trans h (ov_covers_iff.mpr ⟨rfl, hl⟩))))
       (Nat.lt_of_le_of_lt (ov_covers_iff.mp h).2.length_le lt)
@@ -227,37 +277,6 @@ theorem missing (hs : RootsExist s) {r : Root} (hr : s.rootExists r ≠ true) :
 it holds (`Held.shape`). Equal records at every path under a place give
 agreement there, by induction over the value and its parts; a write keeps
 the record at every path it does not cover, a proper ancestor's included. -/
-
-theorem shape_whole {a b : Held} (e : a.shape = .whole b) : a = b := by
-  revert e
-  unfold Held.shape
-  split
-  · intro e
-    cases e
-  · intro e
-    exact HeldShape.whole.inj e
-
-theorem shape_agg_inv {b : Held} {h : Bool} {t n : Nat} (e : b.shape = .agg h t n) :
-    ∃ ps, b = .owned (.agg h t ps) ∧ ps.length = n := by
-  revert e
-  unfold Held.shape
-  split
-  · next h' t' ps =>
-    intro e
-    cases e
-    exact ⟨ps, rfl, rfl⟩
-  · intro e
-    cases e
-
-/-- A held value that is no aggregate is its own shape. -/
-theorem held_of_shape {a b : Held} (e : a.shape = b.shape)
-    (hn : ∀ h t ps, a ≠ .owned (.agg h t ps)) : a = b := by
-  have ha : a.shape = .whole a := by
-    unfold Held.shape
-    split
-    · next h t ps => exact (hn h t ps rfl).elim
-    · rfl
-  exact (shape_whole (e.symm.trans ha)).symm
 
 theorem agrees_observe (h : PlaceAgrees s t p) : s.observe p = t.observe p := by
   unfold Store.observe
@@ -435,94 +454,6 @@ theorem observe_agrees (s t : Store) (p : Place)
     (h : ∀ q, p.covers q = true → s.observe q = t.observe q) : PlaceAgrees s t p :=
   ⟨congrArg Prod.fst (h p (ov_covers_refl p)), fun _ hq => lookup_of_shapes fun r hr =>
     congrArg Prod.snd (h r (ov_covers_trans hq hr))⟩
-
-/-- At a proper ancestor of a write the heap bit, the tag and the number of
-parts stay; on a separate branch the whole value. -/
-def KeptShape (p q : Path) (x y : Option Held) : Prop :=
-  y.map Held.shape = x.map Held.shape ∧ (¬ q <+: p → y = x)
-
-theorem set_part_held {ps ps' : Parts} {i : Nat} {x : Option Owned} {heap : Bool} {tag : Nat}
-    {p q : Path} (put : ps.set? i x = some ps')
-    (same : ∀ t, q = i :: t →
-      ∃ a b, ps.get? i = some (some a) ∧ x = some b ∧ KeptShape p t (atPath a t) (atPath b t)) :
-    KeptShape (i :: p) q (atPath (.agg heap tag ps) q) (atPath (.agg heap tag ps') q) := by
-  cases q with
-  | nil =>
-    refine ⟨?_, fun h => (h ⟨_, rfl⟩).elim⟩
-    have e : (Held.owned (.agg heap tag ps')).shape = (Held.owned (.agg heap tag ps)).shape := by
-      change HeldShape.agg heap tag ps'.length = HeldShape.agg heap tag ps.length
-      rw [width put]
-    simpa [atPath, Owned.at?] using e
-  | cons j t =>
-    by_cases h : j = i
-    · subst j
-      obtain ⟨a, b, ha, rfl, hab⟩ := same t rfl
-      simp only [atPath, Owned.at?, WinFacts.get?_set?_self _ _ _ _ put, ha]
-      refine ⟨hab.1, fun h => hab.2 ?_⟩
-      rintro ⟨u, hu⟩
-      exact h ⟨u, congrArg (List.cons i) hu⟩
-    · simp only [atPath, Owned.at?, WinFacts.get?_set?_ne _ _ _ _ _ put h]
-      exact ⟨rfl, fun _ => rfl⟩
-
-theorem set_shape_held {v v' : Owned} {w : Option Owned} {p q : Path}
-    (put : v.setAt p w = some v') (away : ¬ p <+: q) :
-    KeptShape p q (atPath v q) (atPath v' q) := by
-  induction p generalizing v v' q with
-  | nil => exact (away ⟨q, rfl⟩).elim
-  | cons i t ih =>
-    cases v
-    case agg heap tag ps =>
-      cases t with
-      | nil =>
-        obtain ⟨_, hp, rfl⟩ := WinFacts.setAt_one_agg put
-        exact set_part_held hp (fun t he => (away ⟨t, he.symm⟩).elim)
-      | cons j r =>
-        simp only [Owned.setAt, List.isEmpty_cons, Bool.false_eq_true, ↓reduceIte] at put
-        split at put
-        next a ha =>
-          split at put
-          next b hb =>
-            obtain ⟨_, hp, rfl⟩ := WinFacts.map_some put
-            apply set_part_held hp
-            intro t ht
-            refine ⟨a, b, ha, rfl, ih hb ?_⟩
-            rintro ⟨s, hs⟩
-            exact away ⟨s, (congrArg (List.cons i) hs).trans ht.symm⟩
-          next => cases put
-        next => cases put
-    all_goals simp [Owned.setAt] at put
-
-/-- A write keeps the shape at every path it does not cover. -/
-theorem put_held {s s' : Store} {p q : Place} {w : Option Held}
-    (put : s.put p w = some s') (away : p.covers q ≠ true) :
-    (s'.get? q).map Held.shape = (s.get? q).map Held.shape := by
-  obtain ⟨r, t⟩ := p
-  obtain ⟨u, l⟩ := q
-  cases t with
-  | nil =>
-    have ne : u ≠ r := fun h => away (ov_covers_iff.mpr ⟨h, ⟨l, rfl⟩⟩)
-    rw [Store.put_root] at put
-    cases put
-    rw [Store.get?_setRoot_other s w (p := ⟨u, l⟩) ne]
-  | cons i t =>
-    suffices h : ∀ v v' x, s.root? r = some (.owned v) → v.setAt (i :: t) x = some v' →
-        s' = s.setRoot r (some (.owned v')) →
-        (s'.get? ⟨u, l⟩).map Held.shape = (s.get? ⟨u, l⟩).map Held.shape by
-      simp only [Store.put] at put
-      split at put <;> try contradiction
-      all_goals
-        obtain ⟨_, hs, he⟩ := WinFacts.map_some put
-        exact h _ _ _ (by assumption) hs he.symm
-    rintro v v' x hv hs rfl
-    by_cases he : u = r
-    · subst u
-      have h := set_shape_held (q := l) hs (fun hp => away (ov_covers_iff.mpr ⟨rfl, hp⟩))
-      have k : KeptShape (i :: t) l (s.get? ⟨r, l⟩)
-          ((s.setRoot r (some (.owned v'))).get? ⟨r, l⟩) := by
-        cases l <;> simpa only [Store.get?, Store.root?_setRoot_self, hv, atPath, Owned.at?,
-          Option.map_some] using h
-      exact k.1
-    · rw [Store.get?_setRoot_other _ _ (p := ⟨u, l⟩) he]
 
 /-- A write keeps the observation at every path it does not cover. -/
 theorem put_observe {s s' : Store} {p q : Place} {w : Option Held}

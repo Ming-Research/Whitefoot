@@ -864,20 +864,18 @@ and a mark that issues no write.
 **An empty slot.** The example after `put_exists` reads slot 1 of
 aggregates with two vacant slots and with just one. Both lookups give
 `none`. Only the former slot exists. This compares two stores, with
-no assertion that an outside step connects them. `put_shape` proves
-that a successful update preserves occupancy and child count wherever
+no assertion that an outside step connects them. `put_held` in
+`ConcurrencyProof/MemberPlaceFrame.lean` proves that a successful update
+preserves the shape, occupancy, heap bit, tag and child count, wherever
 the written path does not cover the observed path. This includes the
 proper ancestors of a changed field. Applying it to every prefix and
 the last index proves `put_exists` without assuming the parent value
 unchanged. It uses the single-part update lemmas in
 `OpProof/WindowFacts.lean`.
 
-In `ConcurrencyProof/MemberPlaceFrame.lean`, `put_shape` also preserves the
-full lookup on a separate branch. Since #1160, `put_held` and
-`put_observe` keep the heap bit and tag as well, so a write keeps
-`Store.observe` at every path it does not cover. Equal observations at
-every path under a place give `PlaceAgrees` there (`observe_agrees`),
-without assuming `FrameWrites`.
+With existence, `put_observe` keeps `Store.observe` at every path a write
+does not cover. Equal observations at every path under a place give
+`PlaceAgrees` there (`observe_agrees`), without assuming `FrameWrites`.
 
 `Progress` follows the trace suffix from the start of one step. Each
 store update keeps the observation of every path that no write or
