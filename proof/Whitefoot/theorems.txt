@@ -580,7 +580,10 @@ StateRootsHeld L4 open
 OtherExitStacksAgree L4 open
 ScopeExitStepAgrees L4 open
 
-# #1072 OwnProofs/Owed.lean
+# #1072 OwnProofs/Owed.lean; ExitHistory.pendingObjectsEnded (#1605,
+# OwnProofs/PendingObjectsEnded.lean) proves that a queued release of an
+# object's root names an object whose life has ended, which the proof from
+# ExitStackOrigins, PendingHeadOrigin and StateRootsHeld reads
 OwedStepAgrees L4 open
 
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts

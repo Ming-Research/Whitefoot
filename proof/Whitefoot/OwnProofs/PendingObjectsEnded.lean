@@ -71,7 +71,7 @@ theorem QueueEnded.of_binding
   intro p w k o hm hp
   obtain ⟨a, x, hr⟩ := h p w hm
   rw [hp] at hr
-  exact root_ne_binding k o a x hr
+  exact (root_ne_binding k o a x hr).elim
 
 /-- The releases a scope exit queues are of bindings. -/
 theorem QueueEnded.of_exit {rs : List (Place × (Owned → List ObjId))}
@@ -357,7 +357,7 @@ theorem pendingObjectsEnded [DecidableEq Ty] {R : Realized C P Ty} {m : Machine 
     split at step
     · obtain rfl := Option.some.inj step
       have hr : R.Reached x := ⟨reach.1, reach.2.1, path, reach.2.2.2⟩
-      exact Dead.strand (R := R) lifted hr hD hs
+      exact Dead.strand (R := R) (n := z) lifted hr hD hs
     · cases step
 
 end Kernel.ExitHistory
