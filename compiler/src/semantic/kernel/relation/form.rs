@@ -1468,9 +1468,6 @@ impl Former<'_> {
                 }
                 (StepForm::Element(element), Some(offset)) => {
                     read.steps.push(Step::Index(offset));
-                    if self.in_range_relation {
-                        self.range_reads.push(read.clone());
-                    }
                     selected = element;
                 }
                 (StepForm::Pages(element), None) => {
@@ -1500,9 +1497,6 @@ impl Former<'_> {
                         self.variants.require(read.clone(), variant);
                     }
                     read.steps.push(Step::Payload { variant, field });
-                    if self.in_range_relation {
-                        self.range_reads.push(read.clone());
-                    }
                     selected = Selected::Value(ty);
                 }
                 (StepForm::Measure { measure, consumed }, None) => {
@@ -1511,6 +1505,7 @@ impl Former<'_> {
                         return Err(Failure::refused(suffix, Refusal::NoSuchStep));
                     }
                     read.steps.push(Step::Measure(measure));
+                    self.range_read(&read);
                     return Ok(Value::Integer(
                         Sum::term(read),
                         CheckedType::Integer(IntegerType::U64),
@@ -1520,6 +1515,7 @@ impl Former<'_> {
             }
             position += 1;
         }
+        self.range_read(&read);
         match selected {
             Selected::Value(ty) => match self.env.parts(ty) {
                 Parts::Integer => Ok(Value::Integer(Sum::term(read), ty)),
@@ -1529,6 +1525,17 @@ impl Former<'_> {
             Selected::Holder { .. } | Selected::Run(_) | Selected::Pages(_) => {
                 Err(Failure::preceded(place, "TYPE-7"))
             }
+        }
+    }
+
+    /// Keep the whole path before arithmetic can cancel it. Prefixes
+    /// supply definedness, but only the complete read selects a tuple.
+    fn range_read(&mut self, read: &Read) {
+        if self.in_range_relation
+            && read.steps.iter().any(|step| matches!(step, Step::Index(_) | Step::Payload { .. }))
+            && !self.range_reads.contains(read)
+        {
+            self.range_reads.push(read.clone());
         }
     }
 }

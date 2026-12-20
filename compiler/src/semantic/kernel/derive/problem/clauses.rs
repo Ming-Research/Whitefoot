@@ -150,15 +150,16 @@ impl Former<'_, '_> {
         // The reads of the ranges and the guards are owed by every
         // conclusion.
         let mut shared = Vec::new();
-        for read in &clause.guard_reads {
-            read_reads(read, &mut shared);
-        }
         for (lower, upper) in &clause.binders {
             linear_reads(lower, &mut shared);
             linear_reads(upper, &mut shared);
         }
         for guard in &clause.guards {
             relation_reads(guard, &mut shared);
+        }
+        let mut cancelled = Vec::new();
+        if !self.keep_reads(at, roots, &clause.guard_reads, &mut shared, &mut cancelled)? {
+            return Ok(None);
         }
         let mut conclusions = Vec::new();
         for (index, conclusion) in clause.conclusions.iter().enumerate() {
@@ -167,8 +168,8 @@ impl Former<'_, '_> {
             };
             let mut reads = shared.clone();
             relation_reads(conclusion, &mut reads);
-            for read in &clause.conclusion_reads[index] {
-                read_reads(read, &mut reads);
+            if !self.keep_reads(at, roots, &clause.conclusion_reads[index], &mut reads, &mut cancelled)? {
+                return Ok(None);
             }
             let Some(defined) = self.defined(at, roots, &reads)? else {
                 return Ok(None);
@@ -183,8 +184,34 @@ impl Former<'_, '_> {
         Ok(Some(Clause {
             ranges,
             guards,
+            cancelled,
             conclusions,
         }))
+    }
+
+    /// Restore reads absent from the normalized comparison. A tag,
+    /// projection or whole selection already includes its prefix.
+    fn keep_reads(
+        &mut self,
+        at: Point,
+        roots: &ClauseRoots,
+        written: &[Read],
+        reads: &mut Vec<Read>,
+        cancelled: &mut Vec<Template>,
+    ) -> Result<bool, StateFailure> {
+        for read in written {
+            if reads.iter().any(|other| {
+                other.root == read.root && other.version == read.version && other.steps.starts_with(&read.steps)
+            }) {
+                continue;
+            }
+            let Some(term) = self.read(at, roots, read)? else {
+                return Ok(false);
+            };
+            cancelled.push(term);
+            read_reads(read, reads);
+        }
+        Ok(true)
     }
 
     /// The literals whose conjunction is `relation`, or its negation where

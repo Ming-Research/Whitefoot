@@ -103,6 +103,9 @@ pub(crate) struct Conclusion {
 pub(crate) struct Clause {
     pub(crate) ranges: Vec<(Template, Template)>,
     pub(crate) guards: Vec<TemplateLiteral>,
+    /// Reads lost to cancellation still select tuples and count as reads
+    /// when an instance is formed [DER-1, DER-2].
+    pub(crate) cancelled: Vec<Template>,
     pub(crate) conclusions: Vec<Conclusion>,
 }
 
@@ -120,6 +123,9 @@ impl Clause {
         for (lower, upper) in &self.ranges {
             lower.reads(&mut reads);
             upper.reads(&mut reads);
+        }
+        for read in &self.cancelled {
+            read.reads(&mut reads);
         }
         for literal in self.literals() {
             literal.lin.reads(&mut reads);
@@ -250,6 +256,9 @@ impl Problem {
     /// the guards hold at the tuple and the reads it depends on are defined.
     /// Its reads are the problem's atoms from now on.
     pub(crate) fn instance(&mut self, clause: &Clause, tuple: &[Lin]) -> Vec<Rule> {
+        for read in &clause.cancelled {
+            self.instance_lin(read, tuple);
+        }
         let mut premises = Vec::new();
         for (bound, (lower, upper)) in clause.ranges.iter().enumerate() {
             let value = tuple.get(bound).cloned().unwrap_or_default();

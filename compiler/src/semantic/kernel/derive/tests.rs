@@ -716,6 +716,7 @@ fn clause(conclusions: Vec<Conclusion>) -> Clause {
     Clause {
         ranges: vec![(Template::constant(n(0)), Template::constant(n(1000)))],
         guards: Vec::new(),
+        cancelled: Vec::new(),
         conclusions,
     }
 }
@@ -943,6 +944,7 @@ fn the_fill_fact_pair_is_within_the_atoms_ceiling_at_300_and_over_it_at_4097() {
         let fill = Clause {
             ranges: vec![(Template::constant(n(0)), Template::constant(n(1)))],
             guards: Vec::new(),
+            cancelled: Vec::new(),
             conclusions,
         };
         // The owed read, the expected value, and the value's last element.

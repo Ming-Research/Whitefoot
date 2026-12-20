@@ -1,7 +1,7 @@
 //! [DER-1, STATE-2] the fact sources answered by the one derivation: a
 //! clause "when G:" judged where it is read, a family instantiated at the
 //! values the problem compares its value with, a routed postcondition
-//! judged under its variant, a range clause's goal declined, and a row
+//! judged under its variant, a range goal left open without a bound, and a row
 //! silent where the theory step refutes its point with no split.
 
 use super::super::super::derive::literal::{Lin, Literal};
