@@ -299,4 +299,37 @@ theorem binding_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Loo
         · exact known.1
         · exact known.2 e he⟩
 
+/-! ## Written types -/
+
+theorem key_prelude (n : String) : key p m (.prelude n) := trivial
+
+theorem map_ok {α β ε : Type} {f : α → β} {x : Except ε α} {y : β} (h : x.map f = .ok y) :
+    ∃ a, x = .ok a ∧ f a = y := by
+  cases x with
+  | error => cases h
+  | ok a => exact ⟨a, rfl, by cases h; rfl⟩
+
+/-- A written type of a retained declaration names only identities in `key`. -/
+theorem written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {w : TyW} {s : Site}
+    (hw : (pt, w, s) ∈ rawItems d) {t : Ty} (ok : elabTy (NameScope.of pr l3 p n f d) pt s w = .ok t) :
+    Known (key p m) t := by
+  have G : Good pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
+  have hd := (decls_file (retained_decls h)).2
+  unfold elabTy at ok
+  split at ok <;> try contradiction
+  rename_i ty he
+  cases ok
+  simp only [elabArgs] at he
+  obtain ⟨⟨⟨xs, rest⟩, memo'⟩, hr, e⟩ := map_ok he
+  cases e
+  obtain ⟨ka, _, _⟩ := items_known (key := key p m) key_prelude (sc := NameScope.of pr l3 p n f d)
+    (pt := pt) (site := s)
+    (binding := fun r b => bindingItems (FullArguments.bound p) (NameScope.of pr l3 p n f d) r b)
+    (fun q k cov r d' c hl => found_key C L h (u := typeNameUse q pt s) cov rfl hl (.inl rfl))
+    (fun q k cov r b hg memo hm xs memo' run =>
+      binding_known C L key_prelude _ _ r b (fun src hs => bind_good C L G cov hg hs) memo hm xs memo' run)
+    (w.length + 1) false 1 w (raw_covered C.source hd hw) [] (fun _ h => nomatch h) _ _ _ hr
+  exact ka _ List.mem_cons_self
+
 end Kernel.L3.ModuleInput
