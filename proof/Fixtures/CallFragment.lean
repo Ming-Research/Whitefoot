@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Judge
 import WhitefootProof.Static
 
 /-!

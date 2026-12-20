@@ -1,3 +1,4 @@
+import Whitefoot.SecondCaseOwnership
 import Fixtures.SecondCasePrefixes
 
 /-!
