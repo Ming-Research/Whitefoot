@@ -21,6 +21,7 @@ import Fixtures.FirstCaseCorners
 import Fixtures.SpawnResultRelease
 import Fixtures.FirstCaseProgress
 import Fixtures.FirstCaseSafety
+import Fixtures.WaitRestoration
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
@@ -62,8 +63,11 @@ import Fixtures.ClosureCounterexamples
 import Fixtures.Chapter6
 import Fixtures.ConstSources
 import Fixtures.Chapter6Testing
+import Fixtures.ExtraGenericArguments
+import Fixtures.ExtraGenericArgumentsProbes
 import Fixtures.VerdictInputs
 import Fixtures.TypeInterface
+import Fixtures.BindingApplicationProbes
 import Fixtures.Roots
 import Fixtures.EntryChecks
 import Fixtures.Probes
@@ -97,6 +101,9 @@ import Fixtures.PremiseForms
 import Fixtures.MemberSteps
 import Fixtures.MemberOrigins
 import Fixtures.MemberTransfer
+import Fixtures.JoinHandleProof
+import Fixtures.JoinHandlePositions
+import Fixtures.JoinOrderParts
 import Fixtures.InvariantCounterexamples
 import Fixtures.StateCounterexamples
 import Fixtures.OpJudgmentCases

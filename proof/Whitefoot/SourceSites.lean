@@ -294,7 +294,7 @@ only paths without a step, for which `judge` reads no cell; every cell here
 is the one that separates least. -/
 def siteCells : TypeCells String where
   copy := fun _ => false
-  drop := fun _ => false
+  dropStatus := fun _ => .unavailable
   fields := fun _ => []
   variants := fun _ => []
   elem := fun _ => none
