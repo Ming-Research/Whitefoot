@@ -10,7 +10,8 @@
 #
 #   sh .github/gate-matrix.sh PLATFORMS --run HEAD BASE
 #
-# (HEAD is the checked-out commit; any other head is refused) is the choice gate.yml makes for a checked revision: the groups its changes
+# is the choice gate.yml makes for a checked revision (HEAD is the checked-out
+# commit, and any other head is refused): the groups its changes
 # need against BASE for an engine candidate (GATE_CALL set) and for an
 # automatic pull request or branch check, and every group for an author's
 # manual run, a push to main (the weekly run of weekly.yml is a manual run of
