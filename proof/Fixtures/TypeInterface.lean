@@ -124,6 +124,8 @@ example : SummaryFixedPoint → ConstAdmittedDecides := Kernel.constAdmittedDeci
 example : SummaryFixedPoint → BoundGrantsCapability := Kernel.boundGrantsCapability_of
 example : InstantiationPreservesWellFormed := Kernel.instantiationPreservesWellFormed
 
+example : SummaryFixedPoint → PlacementDecides := placementDecides_of
+
 example : ExpandedArguments → LookupUnique → LookupByRoleOnly → LookupExtendsResolve →
     PlacementDecides → ConstArgumentSources → InventorySources → ModuleReportSources →
     ModuleVerdictSources → RawExchangeSources → ScopeTypeSources := scopeTypeSources_of
