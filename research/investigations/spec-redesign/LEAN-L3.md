@@ -6052,12 +6052,21 @@ CONST-2's evaluation of the const's own module gives that const.
   reference and declaration twice before its literal (`value_path`), so
   that fuel reaches every value (`value_bound`). This changes the model
   only, not the specification, the compiler or a conformance verdict.
+  With the fixture and the old fuel, at `cf262d5ac`, the `proof` check
+  failed on exactly the guard that reads `k1` in the first module
+  ([run 50621759297](https://github.com/Ming-Research/Whitefoot/actions/runs/50621759297));
+  with the new fuel, at `93b0992e3`, it passed
+  ([run 50621760449](https://github.com/Ming-Research/Whitefoot/actions/runs/50621760449)).
 - [Fixtures/ConstNames.lean](../../../proof/Fixtures/ConstNames.lean)
   compares the reader with the module's CONST-2 environment for a direct
   read, a chain within a module, an alias read of another module's
   const and chains that continue in another module, and checks no value
   for a cycle, an unresolved IDENT (with CONST-2's rejection), a `f64`
-  const and two written values.
+  const and two written values. The proof and the fixtures passed the
+  `proof` check at `baa517fbd`
+  ([run 50634632311](https://github.com/Ming-Research/Whitefoot/actions/runs/50634632311)).
+  Expecting 8 for the five-const chain failed that guard alone
+  ([run 50634630175](https://github.com/Ming-Research/Whitefoot/actions/runs/50634630175)).
 - `WrittenConstsEvaluate` stays open for #1043 while
   `ConstApplicationSources` is: `ConstApplicationExpansions` (#1383)
   and `ConstApplicationReceivers` (#1385) are its open parts.
