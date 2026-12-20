@@ -102,6 +102,7 @@ def actualCells (inv : Inventory) (lengths : Owned → Option (List Nat)) : Type
     fields := fieldTypes inv
     variants := payloadTypes inv
     elem := slotType inv
+    canHoldElements := fun t => !hasZeroElementCapacity inv t
     window := fun t => (rowOf inv t).measures.any fun c => c == .capExact || c == .capConstant
     handle := rowHandle inv
     state := stateType inv
