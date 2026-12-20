@@ -376,14 +376,16 @@ RowEntriesTyped L4 open
 RowHeldWellFormed L4 proved rowHeldWellFormed
 RowEntryHolder L4 open
 
-# #1516, block D, part 4c. These local statements concern a row of
-# a realized program. The fixture theorems firstAtomic_realizes and
-# SecondCaseRuns.LoweredWalk.realizes check the current relation for
-# their own programs. The proposed state type and fit premises still
-# need instance proofs and an independent derivation from translation
-# and execution (#1225, part 3). See LEAN-L4.md, "Evidence for the state
-# obligations".
+# Block D, part 4c. The two statements below concern one realized row.
+# #1516 covers their shared premises and both program instances.
+# firstAtomic_realizes and SecondCaseRuns.LoweredWalk.realizes currently
+# cover the original relation. The proposed creation type, guard fit,
+# exit fit and full fit at handback still need both instance proofs.
+# The general derivation from translation and execution remains open
+# (#1225, part 3). See LEAN-L4.md, "Evidence for the state obligations".
+# #1579 must exhibit a selection immediately after the last binding.
 RowLastBinding L4 open
+# #1580 must show occupancy for every qualifying target of any such selection.
 RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b

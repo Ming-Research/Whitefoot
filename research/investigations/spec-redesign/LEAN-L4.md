@@ -73,7 +73,8 @@ Item 817 estimated about four thousand lines of Lean from its count of
 lemmas. Each constructor of `Ev` in `proof/Whitefoot/Ownership.lean` is judged
 against every conjunct of the invariant. The three statements were false as
 written at six places ("Block D's instances" below). The proof plan has thirty-two
-parts, each an item but part 4b, which items 1013 and 1515 prove. Parts 2 and 3a follow part 1. Parts 4a, 4b, 5a and 6a
+parts. Part 4b spans two items and part 4c spans three.
+Parts 2 and 3a follow part 1. Parts 4a, 4b, 5a and 6a
 follow part 2, parts 4c and 4d follow 4a, parts 3b and 3c follow 3a, parts 6b
 and 6c1 follow 6a, and parts 6c2 and 6c3 follow 6c1.
 Parts 5b and 5c1 follow 5a, parts 5c2 and 5c3 follow 5c1, and part 5c4a
@@ -123,15 +124,17 @@ research found two shared premises that admit a row after which
 `RowOwnersLive` or `RowEntriesTyped` is false ("Block D's new bindings and
 owners after a row (#921)" below); the architect split it in four for the
 owner (item 921's question `split`, option 1), so that the corrections reach
-main first and three of its proofs are written at once. Parts 4b to 4d are
-items 1515 to 1517; item 1013 had already proved 4b's `RowOwnersLive`. Part
-6c was one item, 1137, until its
+main first and three of its proofs are written at once. Item 1013 had
+already proved 4b's `RowOwnersLive`. Part 6c was one item, 1137, until its
 research found `RowHeldFit` false under the shared definitions ("What the
 end of a row cannot give, on main (#1137)" below); the architect split it in
 four for the owner (item 1137's question `split`, option 1), so that its
 corrections reach main first. Three of the four are parts 6c1 to 6c3. The
-fourth, the proof of `RowBindingOccupied`, joins item 1516's proof of
-`RowLastBinding`. A part uses a merged part's lemmas
+fourth, the proof of `RowBindingOccupied`, belongs to part 4c with
+`RowLastBinding`. The architect split 4c into three items for the owner
+(item 1516's question `split`, version 3, option 1). The common premises
+and the two instance proofs reach main first. The local proofs can then
+proceed independently. A part uses a merged part's lemmas
 and takes a parallel part's statement as a premise.
 
 | Part | File | What it does | Premises it may take |
@@ -143,7 +146,7 @@ and takes a parallel part's statement as a premise.
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
 | 4a (item 921), the corrections and the fits | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowEstablished.lean`, `Fixtures/Lowering.lean`, the affected proofs and fixtures | the four corrections of "Block D's new bindings and owners after a row (#921)" below, the harness's check of each of part 4's statements, `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, and `RowHeldWellFormed` (conjunct 9) from `RowPrefixReferences` | part 5c4c3's `RowPrefixReferences` |
 | 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `References.lean`, `Realizes.lean` | item 1013's `rowOwnersLive` proves `RowOwnersLive`, both the binding roots and the pending destination, with the header rule and the exchange's typing of "Block D's ownership after a row" below; item 1515 proves `RowEntryHolder` | 4a; B's lemmas; part 5c4c2's `RowPrefixBindings` |
-| 4c (item 1516), the last binding | `OwnProofs/RowLastBinding.lean` | `RowLastBinding`, and part 6c's `RowBindingOccupied` | 4a; part 5c4c2's `RowPrefixBindings` |
+| 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding`. Item 1580 proves `RowBindingOccupied`. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
 | 4d (item 1517), entries and temporaries | `OwnProofs/RowEntries.lean` | `RowEntriesTyped` and `RowEntriesApart` | 4a; the merged lemmas of parts 5c3 and 5c4b; part 5c4c3's `RowPrefixReferences` |
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
 | 5b (item 1139), the judgment's soundness | `OwnProofs/RowInvalidation.lean` | `RowInvalidationSound` gives the absence of invalidation of the selected places and the range path at one access, with the case of two covers of one target identity as a premise | B's, `OverlapSound` with its bounds read from the store; part 5c4's `RowCoversApart` |
@@ -165,8 +168,8 @@ and takes a parallel part's statement as a premise.
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
-| 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied`, which item 1516 proves with `RowLastBinding`, and `ValidRootsLive`; and the harness's checks of both | none |
-| 6c2 (item 1518), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4a's `RowLiveFit`, `RowEntryTargetsFit`, `RowEntriesTyped` and `RowEntryHolder`, item 1516's `RowLastBinding` and `RowBindingOccupied`, part 5b's `RowInvalidationSound` and 6c3's `ValidRootsLive` |
+| 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied` (part 4c) and `ValidRootsLive` and the harness's checks of both | none |
+| 6c2 (item 1518), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | part 4a's `RowLiveFit` and `RowEntryTargetsFit`, 4d's `RowEntriesTyped`, 4b's `RowEntryHolder`, 4c's `RowLastBinding` and `RowBindingOccupied`, part 5b's `RowInvalidationSound` and 6c3's `ValidRootsLive` |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
@@ -926,8 +929,9 @@ made. Work #1515 already has the `atomicTwice` and `atomicClaim` pair
 and a proof in [`3185f0230`, proof run 50581590741](https://github.com/Ming-Research/Whitefoot/actions/runs/50581590741)
 using the record for each begin,
 `RowRun.binds_of_refWrites` and `EntryHolder.earlier_of_unbound`.
-That commit is outside the main revision merged here (`a87fa6c53`).
-Part 4b keeps that proof and its original statement. Part 4c uses it.
+That commit is outside the main revision used for this comparison (`a87fa6c53`).
+Part 4b keeps that proof and its original statement. `rowSelected_at_finish`
+uses it when the row has no binding and `RowLastBinding` when it has one.
 
 #### Can a completed statement still supply the root type?
 
@@ -982,10 +986,18 @@ before the guard can examine state [SHARE-3].
 Item 1516's `state-evidence` answer (version 1, option 1) takes the type
 and content obligations above as execution premises. Item 1225, part 3,
 owes their independent derivation from translation and execution.
-The two binding theorems use those premises locally. At `a87fa6c53`,
+Both local statements quantify over a row of a realized program. At `4d1daf389`,
 `firstAtomic_realizes` and `SecondCaseRuns.LoweredWalk.realizes` prove
 the existing relation only. The diagnostics above check particular
-stores. Each instance will need evidence for the strengthened relation.
+stores. Item 1516 must prove the strengthened relation for each program
+without adding a hypothesis to either instance theorem.
+
+The two local statements stay open. At the store immediately after the
+individual binding access, #1579 must exhibit a selection for the surviving
+holder. At that same cut #1580 takes **any** such selection as input and
+must show that each qualifying target is filled. It need not obtain a
+witness from #1579. Neither statement supplies the creation or content
+premises. A proof for one program leaves #1225's general derivation open.
 
 * For each execution prefix start with no object types. Extend the
   correspondence only on a successful creation, at the origin and
@@ -1016,14 +1028,19 @@ The source check in #1517 (`7eaabbd4c`) reads a range's base and its
 elements, using the same saved entry reference at both ends. For an
 empty range the base can still identify an object and `Held.qualified`
 still checks its type. There is no element for `slotFilled` to judge.
-Compare #1518's isolated inputs at `a3989e800`. Keep the source check,
-creation type, raw selection and final fit results separate even when
-the first failure excludes a row. In particular the callee in
-`handleAtCall` has an owned handle, no incoming state reference and no
-earlier statement. The source check has no conflicting object to find.
+In #1518's [proof run 50585209685](https://github.com/Ming-Research/Whitefoot/actions/runs/50585209685)
+at `a3989e800`, a unit input with an empty range on entry still exposed
+a conflict at exit after removing the parameter reference from the exit
+store. Both `stateReopen` variants
+passed the source comparisons. Keep separate results for each source
+comparison, creation type, raw selection, occupancy and final fit even
+when the first failure excludes a row. Keep the `handleAtCall` pair
+from `fa0f15d60` as a control of its own. Its callee has an owned handle,
+no incoming state reference and no earlier statement.
 
-Include strict descendants of the state captured by the open statement
-in `RowBindingOccupied`. The whole state gets its fit directly at exit.
+Include strict descendants of the state captured by the statement open
+on entry in `RowBindingOccupied`. The whole state gets its fit directly
+at exit. A begin that is still waiting supplies no state for this test.
 For a selected slot below it, #1518 needs the binding's occupancy and
 the descriptor through the suffix. Test a filled slot and a slot just
 outside the filled offsets independently of source validity. A callee
