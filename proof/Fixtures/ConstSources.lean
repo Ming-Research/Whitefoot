@@ -192,7 +192,7 @@ example (ok : splitReady = true) : ¬ ApplicationReportChecks ∧ ¬ ArgumentKin
     obtain ⟨payload, bad⟩ := atEntry.2 rfl r xs [.ty] rfl read hdr mismatch
     have empty : argumentFaults sc = [] := (clean.2.2 sc.f sc.d decl).2.2
     rw [empty] at bad
-    contradiction
+    exact List.not_mem_nil bad
   · intro kinds
     have uses : UseChecks sc :=
       (kinds sc.pr sc.l3 sc.p sc.m unit clean.1 sc.f sc.d decl pass).uses
