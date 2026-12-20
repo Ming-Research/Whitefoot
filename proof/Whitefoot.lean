@@ -462,6 +462,7 @@ import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.ScopeTypes
+import Whitefoot.TypeProof.Constants
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
