@@ -7397,8 +7397,11 @@ the copied-target proof.
 
 `callStep` invalidates every holder that a substituted write may be a
 proper prefix of, the passed argument's own holder included. A joined
-holder `g = &x | &x.next^` passed as `&g^` to a callee that writes its
-parameter is therefore invalid after the call. The callee's entry still
+holder passed as `&g^` to a callee that writes its parameter is therefore
+invalid after the call when the write of one of its places may be a proper
+prefix of another. `joinedOwnCall` (`OwnershipTesting.lean`) joins
+`g = &q1^ | &q2^` over two reference parameters that the fixtures'
+derivation does not prove apart (`depthsUnknown`). The callee's entry still
 reads the reference it passed. Five row statements took survival to the
 row's end. Under the architect's answer to call-boundary-selection, they
 now take survival up to a later event boundary (`RowAccess.SurvivesTo`),

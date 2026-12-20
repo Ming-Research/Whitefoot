@@ -2366,4 +2366,150 @@ def capturedRangeArg (extra : Bool) : Lowered :=
 #eval expectEq "extra referent below the cover of a range argument"
   (extraReferent (capturedRangeArg true) (0, 4)) (true, some false)
 
+/-! ## Holders their own call invalidates [REF-2]
+
+A call's substituted write invalidates every reference it may be a proper
+prefix of, the passed argument's own holder included (`callStep`). The row
+statements take a holder valid at an event boundary of the row
+(`RowAccess.SurvivesTo`), and `RowBoundarySelected` gives it its selection
+there. The runs below are clean; the walk of the row statements over every
+event boundary (`rowFindings`) reports each altered machine's fault, which
+lies at a boundary before the row's end or in the clause on reached entry
+targets strictly inside a passed place. -/
+
+/-- `f(&a, &b)`, whose row writes both parameters. `f` joins `g` between
+`&q1^` and `&q2^` and passes `&g^` to `k`, whose row writes its parameter
+and which assigns it whole. The fixtures' derivation proves no two reference
+parameters apart, so the write of either target may be a proper prefix of the
+other (`depthsUnknown`), and `g` is invalid after the call. With
+`readFirst`, `f` reads `g^` in the call's node before the call. -/
+def joinedOwnCall (readFirst : Bool) : Lowered :=
+  let reads : List (Ev T) := if readFirst then [.read (via "g")] else []
+  { prog := [{
+      locals := [("a", "Pair", .own), ("b", "Pair", .own)],
+      nodes := [
+        nd [.init "a" (.leaf (lit (strct [u 1, u 2]))), .init "b" (.leaf (lit (strct [u 3, u 4])))] [1],
+        nd [.call 1 [.ref (B "a"), .ref (B "b")] [B "a", B "b"] none false] [2],
+        nd [.scopeExit [["a", "b"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("q1", "Pair", .ref), ("q2", "Pair", .ref)], row := [rowWrites "q1", rowWrites "q2"],
+      locals := [("c", "bool", .own), ("g", "Pair", .ref)],
+      nodes := [
+        nd [.init "c" (.leaf (lit (bool true)))] [1],
+        nd [.branch (B "c")] [2, 3],
+        nd [.formRef "g" (via "q1")] [4],
+        nd [.formRef "g" (via "q2")] [4],
+        nd (reads ++ [.call 2 [.ref (via "g")] [via "g"] none false]) [5],
+        nd [.scopeExit [["c", "g"]]] [6],
+        nd [retUnit] []] },
+    { params := [("p", "Pair", .ref)], row := [rowWrites "p"],
+      nodes := [
+        nd [.assign (via "p") (.leaf (lit (strct [u 5, u 6]))), .scopeExit []] [1],
+        nd [retUnit] []] }] }
+
+/-- Whether the reference variable `x` is valid in the analysis's state on
+entry to the node at `pt`, and invalid in its state after the node. -/
+def endsAt (L : Lowered) (pt : Pt) (x : String) : Option (Bool × Bool) := do
+  let b ← L.prog[pt.1]?
+  let pass := (analyzeBody cells (L.pr pt.1) b).pass
+  let input ← (pass.ins[pt.2]?).bind id
+  let out ← (pass.outs[pt.2]?).bind id
+  let h ← input.holders.find? (·.name == x)
+  let h' ← out.holders.find? (·.name == x)
+  return (h.invalid.isNone, h'.invalid.isSome)
+
+#guard [false, true].all fun readFirst => runPremises (joinedOwnCall readFirst) && cleanRun (joinedOwnCall readFirst)
+#eval expectEq "the joined holder its own call invalidates" (endsAt (joinedOwnCall false) (1, 4) "g")
+  (some (true, true))
+#eval expectEq "the callee's entry after the joined holder's call" (waitingAt (joinedOwnCall false) (2, 0))
+  (some (true, [true], []))
+
+/-- The row statements at the call's node of `joinedOwnCall true`, with an
+access test that keeps no selection, and with `keepsAccess`. -/
+def ownCallKeepsNothing : Option (List String × List Finding) := do
+  let L := joinedOwnCall true
+  let (m, f, _) ← stepAt L (1, 4)
+  let (st, _) ← rootFrame m
+  let keptNone := rowFindings cells L [] m st f (some fun _ _ _ _ => false)
+  return ((keptNone.map fun (k, w) => s!"{k} {w}").mergeSort fun a b => decide (a ≤ b),
+    rowFindings cells L [] m st f)
+
+/- The holders `g`, `q1` and `q2` are valid at the boundary after the read
+of `g^` and invalid after the call, so only that interior boundary judges
+the read; an access test that keeps nothing fails there, and
+`keepsAccess` keeps all three. -/
+#eval expectEq "the read before a holder's own call, by a test that keeps nothing and by keepsAccess"
+  ownCallKeepsNothing
+  (some (["RowInvalidationSound function 1 node 4: g", "RowInvalidationSound function 1 node 4: q1",
+    "RowInvalidationSound function 1 node 4: q2"], []))
+
+/-- `e = &w[0]`, then `k(&w)`, whose row writes its parameter: the write of
+`w` is a proper prefix of `e`'s place, so `e` is invalid after the call. -/
+def slotThenWholeCall : Lowered :=
+  { prog := [{
+      locals := [("w", "Slots<u64>", .own), ("e", "u64", .ref)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (storage 1 2 0 [some (u 1), none])))] [1],
+        nd [.formRef "e" (at_ "w" [.index "Slots<u64>" 0])] [2],
+        nd [.call 1 [.ref (B "w")] [B "w"] none false] [3],
+        nd [.scopeExit [["w", "e"]]] [4],
+        nd [retStatus 0] []] },
+    { params := [("p", "Slots<u64>", .ref)], row := [rowWrites "p"],
+      nodes := [nd [retUnit] []] }] }
+
+/-- The findings of `RowBoundarySelected` at the call's node of
+`slotThenWholeCall`, in the machine at that step with `w`'s length set to 0,
+so that the slot `e` selects lies outside its window. -/
+def slotOutsideBeforeCall : Option (List Finding) := do
+  let L := slotThenWholeCall
+  let (m, f, _) ← stepAt L (0, 2)
+  let (st, _) ← rootFrame m
+  let s ← m.store.put ((Place.binding f.act "w").below [Layout.len]) (some (.owned (u 0)))
+  return (rowFindings cells L [] { m with store := s } st f).filter (·.1 == "RowBoundarySelected")
+
+#guard runPremises slotThenWholeCall && cleanRun slotThenWholeCall
+#eval expectEq "the slot reference its node's call invalidates" (endsAt slotThenWholeCall (0, 2) "e")
+  (some (true, true))
+#eval expectEq "a selected slot outside its window before the call that invalidates its holder"
+  slotOutsideBeforeCall (some [("RowBoundarySelected", "function 0 node 2: e")])
+
+/-- `y.s[0] = f(y.s[0], &y, &y.s[0])`, a copy update [OP-12]. `f`'s row reads
+only `x^`, so `p`, outside the row, holds `y`, which strictly contains the
+reached target of `x`. `f` reads `x^` and passes `&p^` to `k`, whose row is
+empty and which never uses its parameter. -/
+def innerEntryTarget : Lowered :=
+  let slot := at_ "y" [.field 0, .index "Slots<u64>" 0]
+  { prog := [{
+      locals := [("y", "Shelf", .own)],
+      nodes := [
+        nd [.init "y" (.leaf (lit (strct [storage 1 2 0 [some (u 5), none]])))] [1],
+        nd [.update slot 1 [.ref (B "y"), .ref slot] []] [2],
+        nd [.scopeExit [["y"]]] [3],
+        nd [retStatus 0] []] },
+    { params := [("old", "u64", .own), ("p", "Shelf", .ref), ("x", "u64", .ref)], result := some "u64",
+      row := [rowReads "x"],
+      nodes := [
+        nd [.read (via "x"), .call 2 [.ref (via "p")] [] none false] [1],
+        nd [.ret (some (.leaf (bare (B "old")))) none] []] },
+    { params := [("q", "Shelf", .ref)],
+      nodes := [nd [retUnit] []] }] }
+
+#guard runPremises innerEntryTarget && cleanRun innerEntryTarget
+#eval expectEq "the callee's entry past a reached target inside a passed place" (waitingAt innerEntryTarget (2, 0))
+  (some (true, [], []))
+
+/-- The findings of the row statements at `f`'s call node of
+`innerEntryTarget`, in the machine at that step with the length of `y.s`
+set to 0: `p`'s selection holds but at the reached target of `x`, which
+lies strictly inside it and now outside its window. -/
+def innerOutsideWindow : Option (List Finding) := do
+  let L := innerEntryTarget
+  let (m, f, _) ← stepAt L (1, 0)
+  let (st, _) ← rootFrame m
+  let s ← m.store.put ((Place.binding ([], 0) "y").below [0, Layout.len]) (some (.owned (u 0)))
+  return rowFindings cells L [] { m with store := s } st f
+
+#eval expectEq "a reached entry target outside its window strictly inside a passed place" innerOutsideWindow
+  (some [("RowBoundarySelected", "function 1 node 0: p")])
+
 end OwnTesting

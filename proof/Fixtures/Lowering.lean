@@ -132,6 +132,7 @@ def rows : List TRow := [
   { name := "Keeper", dropStatus := .unavailable, fields := ["Ticket", "Box<u64>"] },
   { name := "Slots<u64>", elem := some "u64", window := true, rangeKind := some .contiguous },
   { name := "Pair", copy := true, fields := ["u64", "u64"] },
+  { name := "Shelf", fields := ["Slots<u64>"] },
   { name := "Slots<Ticket>", dropStatus := .unavailable, elem := some "Ticket", window := true,
     rangeKind := some .contiguous },
   { name := "Chunk", dropStatus := .unavailable, fields := ["Slots<u8>", "Slots<Ticket>"] },
@@ -1470,11 +1471,13 @@ def Report.stuck (L : Lowered) (r : Report) : Bool :=
 def Report.of (r : Report) (kind : String) : List String :=
   (r.findings.filter (·.1 == kind)).map (·.2)
 
-/-- The findings of the statements on a row's accesses, those of
-`rowFindings` but part 4's on what the row leaves (`rowEstablishedFindings`). -/
+/-- The findings of the statements on a row's accesses and at its event
+boundaries, those of `rowFindings` but part 4's on what the row leaves
+(`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
-    ["RowLastBinding", "RowBindingOccupied", "RowInvalidationSound", "RowSelectionKept"].contains k
+    ["RowLastBinding", "RowBindingOccupied", "RowInvalidationSound", "RowSelectionKept",
+      "RowBoundarySelected"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status
