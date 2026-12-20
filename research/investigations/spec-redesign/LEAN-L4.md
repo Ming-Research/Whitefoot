@@ -2065,6 +2065,43 @@ retention of the first invalidation reason. The sum is at most
 `2 * H * N + T * (K + 2)`. Adding the first round and the final equality
 check gives exactly `summaryFuel`.
 
+### Release work at constant capacity zero (#1568)
+
+The [proof check on `a329dcbda`](https://github.com/Ming-Research/Whitefoot/actions/runs/50578398061/job/156065882311)
+ran the L4 type-level release judgment with L3's actual TYPE-12 table
+projection and a list checked to be closed under owned parts. The three
+zero-capacity forms, `Array`, `Slots` and `Ring` of `Box<u8>`, all reported
+release work. A struct field of type `Array<Option<Box<u8>>, N - 1>` also
+reported work at `N = 1`. The projected field type had capacity zero.
+
+The controls passed. The three positive-capacity forms and the struct at
+`N = 2` reported work, as did a struct that could also hold the option in
+a second field. A runtime-capacity array of boxes and a box owning an
+inline zero-capacity array reported work. An array of bytes reported no
+work, and the zero-capacity array of `ReadFile` retained its owned element
+type and lacked drop.
+
+The failing judgment reached the box through the element link retained
+by `ownedPartTypes` even when the capacity excluded all elements. TYPE-12
+uses that link for drop eligibility. It uses the parts a value can hold
+for release work. `ReleaseTraversalTerminates` in `3516dbe8e` proves closure
+over all owned types, including the element link, which has to remain
+available for that theorem. A search for release work has to exclude the
+link before taking it so it cannot reach an action deeper in the element.
+A path to the same action through a field that can hold it still counts.
+The reproduced defect is in the type-level judgment. The model's
+program decisions do not call it at the reproduced revision.
+
+The correction shares the constant-zero test with L3's `holdingStepTys`.
+The L4 judgment uses the element projection for both the traversal and its
+fuel. The full owned-part list remains closed under this projection because
+the projection only removes element links. The
+[proof check on `71fc2ea4e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50579189709/job/156068305097)
+passed all four formerly failing guards, the controls and #916's proof.
+The [proof check on `5ab91330e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50580218179/job/156071493117)
+passed again after merging main, including the check for Lean's three
+standard axioms.
+
 ### Block G's corrections
 
 The fifth table's instances were found by item 820 (block G) before its
