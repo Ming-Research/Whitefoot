@@ -162,14 +162,12 @@ private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev T
     let a := d.captures pre
     eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
       a.input a.index a.accesses (e :: post) = true := by
-  have leaves := d.stepChecks.2
-  simp only [stepLeaves, Bool.and_eq_true] at leaves
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨check, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := leaves
+  have check := (stepLeaves_parts d.stepChecks.2).eventSelections
   refine selections_suffix d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
     ⟨d.input, 0, 0, []⟩ pre e post ?_
   rw [← events]
   have mem : e ∈ d.node.evs := by rw [events]; simp
-  exact enabled_check check.2 mem kind
+  exact enabled_check check mem kind
 
 private theorem same_access_places {accs : List Access} {i j : Nat}
     (ok : sameAccessPlace accs i j = true) :
