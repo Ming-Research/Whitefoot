@@ -199,6 +199,12 @@ structure Lookups (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
       (inventoryScope pr l3 p n d.name (· == .func)).map (fun s => (s.m, s.f, s.d))) ∧
     ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
       lookup (NameScope.of pr l3 q n f d) u = lookup (NameScope.of pr l3 p n f d) u
+  /-- A covered lookup finds only declarations of the modules whose
+  nominals the restricted inventory holds. Two packages' modules can share
+  an interface record, so this follows from the requests, not the records. -/
+  reached : ∀ n f d, retained p m n f d → ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
+    ∀ k name d' c, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) →
+    k = m ∨ k ∈ (read p m).interfaces
   /-- A declaration a retained lookup finds has the same source in both
   programs and, where it has one, is itself retained. -/
   targets : ∀ n f d, retained p m n f d →
@@ -363,8 +369,7 @@ open L3.ModuleInput (Checked Lookups Expansions Tables InventoryAgreement Enviro
 
 /-! ## Independent obligations for the six pieces -/
 
-/-- #1556 also supplies ModuleInputDetermined, independently of Checked.
-It proves `Lookups.targets` and `Lookups.paths`, which #1557 follows. -/
+/-- #1556 also supplies ModuleInputDetermined, independently of Checked. -/
 def ModuleLookupSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules, Lookups pr l3 p m
 
@@ -373,10 +378,13 @@ def ModuleExpansionSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m
 
-/-- #1558 takes only the first of #1557's results. -/
+/-- #1558 takes only the first of #1557's results, and the lookups of
+every unit module: a referenced module's own TYPE-6 check, carried to the
+whole program by its lookups, keeps its implementation records from
+redeclaring an interface struct or enum. -/
 def ModuleTableSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
-    Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m
+    (∀ n ∈ p.unitModules, Lookups pr l3 p n) → Expansions pr l3 p m → Tables pr l3 p m
 
 /-- #1557, after the lookup part of #1558. -/
 def ModuleEnvironmentSources : Prop :=
@@ -413,7 +421,8 @@ theorem moduleInputReportSources_of (lookupSources : ModuleLookupSources)
   obtain ⟨member, localChecks⟩ := checked.modules m hm
   have look := lookupSources pr l3 p u checked m hm
   have expand := expansionSources pr l3 p u checked m hm look
-  have tables := tableSources pr l3 p u checked m hm look expand
+  have tables := tableSources pr l3 p u checked m hm
+    (fun n hn => lookupSources pr l3 p u checked n hn) expand
   have env := environmentSources pr l3 p u checked m hm look expand tables.inventory
   have typing := typingSources pr l3 p u checked m hm look expand tables env (operationSources l3)
   have recs := recursionSources pr l3 p u checked m hm look expand

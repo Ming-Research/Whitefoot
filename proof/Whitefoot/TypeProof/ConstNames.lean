@@ -434,12 +434,13 @@ private theorem inventory_of {p : Modules.Program} {n : ModId} {f : FileId} {d :
 /-- A declaration a reference names is declared in a record of the
 reference's module: an interface it names from another module is that
 module's interface record. -/
-private theorem located_record {p : Modules.Program} {m : ModId} {r : DeclRef} {a : DeclView}
-    (src : SourceFormat p) (loc : Resolution.Located p m r a) :
+private theorem located_record {p : Modules.Program} {m : ModId} {f : FileId} {r : DeclRef} {a : DeclView}
+    (src : SourceFormat p) (hf : f ∈ p.recordsOf m) (loc : Resolution.Located p m f r a) :
     ∃ n f, r = .decl n a.name ∧ f ∈ p.recordsOf n ∧ a ∈ (p.view f).decls := by
   obtain ⟨n, rfl, loc⟩ := loc
-  rcases loc with ⟨f, hf, ha⟩ | ⟨reg, _, _, mem⟩
-  · exact ⟨n, f, rfl, hf, ha⟩
+  rcases loc with ⟨rfl, seen⟩ | ⟨reg, _, _, mem⟩
+  · obtain ⟨g, hg, ha⟩ := Resolution.visible_record hf seen
+    exact ⟨_, g, rfl, hg, ha⟩
   · have file := src.interfaces n
     have nonempty : (p.view n.interfaceFile).decls.isEmpty = false := by
       cases e : (p.view n.interfaceFile).decls with
@@ -1132,7 +1133,7 @@ private theorem facts_of {sc : NameScope} {u : Modules.BoundUnit} (src : SourceF
         (fun c hc => by simp [cvalueIdentUse] at hc; exact .inl hc) hl with
       ⟨l, rfl, hloc, hcls⟩ | ⟨r, d', rfl, kind', md, hres⟩
     · exact (local_not_const hloc (by simpa [cvalueIdentUse] using hcls)).elim
-    · obtain ⟨n', f', rfl, hf', hd'⟩ := located_record src (Resolution.name_located hf hres)
+    · obtain ⟨n', f', rfl, hf', hd'⟩ := located_record src hf (Resolution.name_located hres)
       have v : Selection.InUnit u (NameScope.of sc.pr sc.l3 sc.p n f d) :=
         ⟨hu, by rw [← unit_eq hu]; exact hn, hf, hd⟩
       have hn' : n' ∈ sc.p.unitModules := by
@@ -1323,7 +1324,7 @@ theorem constNameInt_module {pr : Params} {l3 : L3Params} {sel : Modules.Select}
   obtain ⟨r, d', rfl, rfl, kind', md, hres⟩ :=
     target_const (u := constNameUse s pt site) (name := s) rfl rfl
       (fun c hc => by simpa [constNameUse] using hc) hl
-  obtain ⟨n, f', rfl, hf', hd'⟩ := located_record src (Resolution.name_located hf hres)
+  obtain ⟨n, f', rfl, hf', hd'⟩ := located_record src hf (Resolution.name_located hres)
   have listed' := inventory_of hf' hd' kind'
   have v : Selection.InUnit u' (NameScope.of pr l3 p m f d) := ⟨hu, by rw [← units]; exact hm, hf, hd⟩
   have hn : n ∈ p.unitModules := by rw [units]; exact v.declaration (Or.inl rfl) hl

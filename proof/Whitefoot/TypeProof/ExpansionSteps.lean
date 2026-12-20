@@ -1,5 +1,5 @@
-import Whitefoot.TypeProof.Interfaces
 import Whitefoot.TypeProof.ExpansionFuel
+import Whitefoot.TypeProof.ModuleLookups
 
 /-! # The declaration readers on a module's restricted input
 
@@ -79,52 +79,12 @@ theorem Kept.ret : retained p m sc.m sc.f sc.d := by obtain ⟨_, _, _, r, rfl�
 theorem Kept.prog : InProgram pr l3 p sc := ⟨h.pr_eq, h.l3_eq, h.p_eq⟩
 end KeptFields
 
-private theorem mem_insertBy {α : Type} {lt : α → α → Bool} {x a : α} :
-    ∀ {l : List α}, x ∈ Modules.insertBy lt a l → x = a ∨ x ∈ l
-  | [], h => by simp [Modules.insertBy] at h; exact .inl h
-  | y :: ys, h => by
-    unfold Modules.insertBy at h
-    split at h
-    · rcases List.mem_cons.mp h with e | t
-      · exact .inr (List.mem_cons.mpr (.inl e))
-      · rcases mem_insertBy t with e | t'
-        · exact .inl e
-        · exact .inr (List.mem_cons_of_mem _ t')
-    · rcases List.mem_cons.mp h with e | t
-      · exact .inl e
-      · exact .inr t
-
-private theorem mem_sortBy {α : Type} {lt : α → α → Bool} {x : α} :
-    ∀ {l : List α}, x ∈ Modules.sortBy lt l → x ∈ l
-  | [], h => by simp [Modules.sortBy] at h
-  | a :: l, h => by
-    simp only [Modules.sortBy, List.foldr_cons] at h
-    rcases mem_insertBy h with e | t
-    · exact List.mem_cons.mpr (.inl e)
-    · exact List.mem_cons_of_mem _ (mem_sortBy t)
-
 /-- A module program's interface record comes first among its records. -/
 theorem interface_head {n : ModId} {f : FileId} (nb : p.isBundleModule n = false)
     (mem : f ∈ p.recordsOf n) (iface : Modules.isInterface f = true) :
     ∃ rest, p.recordsOf n = f :: rest := by
-  unfold Modules.Program.recordsOf at mem ⊢
-  simp only [nb, Bool.false_eq_true, ↓reduceIte] at mem ⊢
-  rcases List.mem_append.mp mem with h | h
-  · split at h
-    · rename_i has
-      obtain rfl := List.mem_singleton.mp h
-      rw [if_pos has]
-      exact ⟨_, rfl⟩
-    · simp at h
-  · obtain ⟨s, hs, rfl⟩ := List.mem_map.mp h
-    have named : s ∈ (p.host.files.filter (·.1 == n.dir)).map (·.2) :=
-      (List.mem_filter.mp (mem_sortBy hs)).1
-    have spelled : s = "module.wfm" := by simpa [Modules.isInterface] using iface
-    subst spelled
-    have has : ((p.host.files.filter (·.1 == n.dir)).map (·.2)).contains "module.wfm" = true :=
-      List.contains_iff_mem.mpr named
-    rw [if_pos has]
-    exact ⟨_, rfl⟩
+  obtain rfl := iface_of nb mem iface
+  exact recordsOf_head nb mem
 
 /-- The record that declares a kept declaration is kept with it. -/
 theorem retained_source {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {n' f'}
@@ -438,34 +398,11 @@ theorem scopes_const {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n
 
 /-! ## Records of kept declarations -/
 
-omit look in
-theorem decl_record {q : Modules.Program} {n : ModId} {f : FileId} {d : DeclView}
-    (h : (f, d) ∈ moduleDecls q n) : f ∈ q.recordsOf n ∧ d ∈ (q.view f).decls := by
-  obtain ⟨g, hg, hin⟩ := List.mem_flatMap.mp h
-  obtain ⟨d', hd', e⟩ := List.mem_map.mp hin
-  cases e
-  exact ⟨hg, hd'⟩
-
-omit look in
-theorem interface_decl {q : Modules.Program} {n : ModId} {f : FileId} {d : DeclView}
-    (h : (f, d) ∈ interfaceDecls q n) : (f, d) ∈ moduleDecls q n := by
-  unfold interfaceDecls at h
-  have inv := (List.mem_filter.mp h).1
-  unfold Modules.inventory at inv
-  exact (List.mem_filter.mp inv).1
-
-omit look in
-theorem retained_decl {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
-    (f, d) ∈ moduleDecls p n := by
-  rcases h with ⟨_, own⟩ | ⟨_, hf⟩
-  · exact own
-  · exact interface_decl hf
-
 /-- A kept declaration is also a declaration of the restricted program. -/
 theorem restricted_decl {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) :
     (f, d) ∈ moduleDecls (read p m).program n := by
-  rcases h with ⟨rfl, own⟩ | ⟨hi, hf⟩
-  · rw [look.own]
+  rcases h with ⟨e, own⟩ | ⟨hi, hf⟩
+  · rw [e, look.own]
     exact own
   · rw [← (look.foreign n hi).2] at hf
     exact interface_decl hf
@@ -473,7 +410,7 @@ theorem restricted_decl {n : ModId} {f : FileId} {d : DeclView} (h : retained p 
 omit look in
 theorem kept_paths (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) :
     SourceRecord.paths sc.f (p.view sc.f) sc.d = true :=
-  fmt.paths sc.f sc.d (decl_record (retained_decl h.ret)).2
+  fmt.paths sc.f sc.d (mem_moduleDecls (retained_decl h.ret)).2
 
 omit look in
 /-- A binding's written arguments and its interface path are covered. -/
@@ -544,7 +481,7 @@ theorem params_onto {sc : NameScope} (h : Kept pr l3 p m sc) {gs : List Generic}
       | some a =>
         obtain ⟨r, isc⟩ := a
         simp only [Option.map_some, List.map_append, List.map_map]
-        refine congrArg₂ (· ++ ·) ?_ rfl
+        congr 1
         apply List.map_congr_left
         intro y _
         obtain ⟨j, b⟩ := y
@@ -673,7 +610,7 @@ theorem itemSteps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p
               | some y =>
                 obtain ⟨gi, g⟩ := y
                 simp only [forwardedArgs_onto look h, List.map_append, List.map_map, List.map_replicate]
-                refine congrArg₂ (· ++ ·) ?_ rfl
+                congr 1
                 apply List.map_congr_left
                 intro x _
                 obtain ⟨j, a⟩ := x
@@ -857,9 +794,9 @@ theorem scopes_position (fmt : SourceFormat p) {n : ModId} {f : FileId} {d : Dec
       (fun (sc, k, x) => ({ sc with p := p }, k, x)) =
     bindingConst (FullArguments.bound p) (NameScope.of pr l3 p n f d) j := by
   have kb : Kept pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
-  obtain ⟨hf, hd⟩ := decl_record (retained_decl h)
+  obtain ⟨hf, hd⟩ := mem_moduleDecls (retained_decl h)
   have memP := FullArguments.decl_key hf hd pr l3
-  obtain ⟨hfQ, hdQ⟩ := decl_record (restricted_decl look h)
+  obtain ⟨hfQ, hdQ⟩ := mem_moduleDecls (restricted_decl look h)
   have memQ := FullArguments.decl_key hfQ hdQ pr l3
   let N := max (FullArguments.bound (read p m).program) (FullArguments.bound p)
   have sa : bindingConst N (NameScope.of pr l3 (read p m).program n f d) j =
