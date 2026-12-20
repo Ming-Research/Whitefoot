@@ -215,52 +215,10 @@ theorem selectedEntry {pr : Query Ty → Bool} {row : List RowEntry} {l : Loc Ty
   obtain ⟨r, hr, hrq⟩ := prefixCovers hnd hq (e.path.place (Ty := Ty)).steps.length
   exact ⟨r, hr, ov_covers_trans hrq hqa⟩
 
-omit [DecidableEq Ty] in
-/-- A row step extends a single place by its part number. It cannot
-project a field, payload or measure from a selection of elements. -/
-private theorem rowStepTarget (s : RowStep) (o : Option Sel) {q : Place}
-    (h : q ∈ ovPlaces (ovStep tc val st o s.toStepR)) :
-    ∃ p ∈ ovPlaces o, p.below [s.part] = q := by
-  cases o with
-  | none => exact absurd h ov_mem_none
-  | some sel =>
-    cases sel with
-    | one p =>
-      refine ⟨p, ov_mem_one.mpr rfl, ?_⟩
-      cases s <;> exact (ov_mem_one.mp h).symm
-    | elems b es => cases s <;> exact absurd h ov_mem_none
-
-omit [DecidableEq Ty] in
-private theorem rowStepsTarget (steps : List RowStep) (o : Option Sel) {q : Place}
-    (h : q ∈ ovPlaces ((steps.map RowStep.toStepR).foldl (ovStep tc val st) o)) :
-    ∃ p ∈ ovPlaces o, p.below (steps.map RowStep.part) = q := by
-  induction steps generalizing o with
-  | nil => exact ⟨q, h, by simp [Place.below]⟩
-  | cons s ss ih =>
-    obtain ⟨r, hr, rfl⟩ := ih (ovStep tc val st o s.toStepR) h
-    obtain ⟨p, hp, rfl⟩ := rowStepTarget s o hr
-    exact ⟨p, hp, by simp [Place.below]⟩
-
 private theorem rowPathSame {st' : Store} (path : RowPath)
     (h : st.root? (.binding act (entryName path.param)) = st'.root? (.binding act (entryName path.param))) :
     selPlaces tc val st act path.place = selPlaces tc val st' act path.place := by
   rw [ov_selPlaces, ov_selPlaces, row_path_selection_eq path h]
-
-/-- Every successful selection comes from a held target. This direction
-also handles the empty row path of a range, which selects its elements. -/
-private theorem belowEntry (path : RowPath) {q : Place}
-    (h : q ∈ selPlaces tc val st act path.place) :
-    q ∈ (heldTargets st (.binding act (entryName path.param))).map (·.below path.below) := by
-  have he : heldTargets st (.binding act (entryName path.param)) =
-      ovPlaces (rootSel st act (.refParam path.param)) := by
-    simp only [heldTargets, rootSel]
-    cases st.root? (.binding act (entryName path.param)) with
-    | none => rfl
-    | some v => cases v <;> rfl
-  rw [ov_selPlaces, ov_conc_fold] at h
-  rw [he, List.mem_map]
-  exact rowStepsTarget (tc := tc) (val := val) (st := st) path.steps
-    (rootSel st act (.refParam path.param)) h
 
 end
 
@@ -275,7 +233,6 @@ private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
     (hb : R.prog[fn]? = some b) (hres : R.result m st f = .ok store evs ctl)
     {a : Access} (ha : a ∈ RowEvent.accesses evs) (hw : a.writes = true) (ho : OutsideActivation f.act a.place) :
     ∃ e ∈ b.row, e.cat = .writes ∧ ∃ q ∈ R.places m f e.path.place,
-      q ∈ (heldTargets m.store (.binding f.act (entryName e.path.param))).map (·.below e.path.below) ∧
       q.covers a.place = true := by
   obtain ⟨fn', j', hn, hstep⟩ := realizes_at hreal hrun
   rw [hnode] at hn
@@ -293,17 +250,17 @@ private theorem stepWriteCover {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : 
   obtain ⟨e, he, hcat, hroot, q, hq, hqa⟩ := selectedEntry hu hc (.inl ho)
   rw [hroot, rowPathSame (st := formationStore m.store now f.act (.refParam e.path.param)) (st' := m.store) e.path
     (Store.root?_setRoot_self _ _ _)] at hq
-  exact ⟨e, he, hcat, q, hq, belowEntry e.path hq, hqa⟩
+  exact ⟨e, he, hcat, q, hq, hqa⟩
 
 theorem writesUnderRow : WritesUnderRow := by
   intro C P Ty _ _ R m s st f fn j b a store evs ctl hr hrun hn hb _ _ hres acc ha hw ho
-  obtain ⟨e, he, hcat, q, _, hq, hqa⟩ := stepWriteCover hr.1 hrun hn hb hres ha hw ho
+  obtain ⟨e, he, hcat, q, hq, hqa⟩ := stepWriteCover hr.1 hrun hn hb hres ha hw ho
+  rw [Realized.places, selPlaces_entry] at hq
   exact ⟨e, he, hcat, q, hq, hqa⟩
 
 theorem effectCover : EffectCover := by
   intro C P Ty _ _ R m st f fn j b hr hb store evs ctl hres a ha hw ho
   obtain ⟨hp, ⟨s, hrun⟩, hn⟩ := hr
-  obtain ⟨e, he, hcat, q, hq, _, hqa⟩ := stepWriteCover hp.1 hrun hn hb hres ha hw ho
-  exact ⟨e, he, hcat, q, hq, hqa⟩
+  exact stepWriteCover hp.1 hrun hn hb hres ha hw ho
 
 end Kernel
