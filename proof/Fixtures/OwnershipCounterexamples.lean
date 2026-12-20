@@ -8537,16 +8537,113 @@ def stateTake : Lowered :=
       nd [.scopeExit [["x1", "x2", "slots", "r", "holder"]]] [11],
       nd [retStatus 0] []] }] }
 
-#eval expectEq "shared state at an exchange, a begin and a take" ([
-    stateExchange (u 1) true, stateExchange (.agg false 0 .nil) true,
-    stateExchange (u 1) false, stateExchange (.agg false 0 .nil) false,
-    stateBegin false, stateBegin true, stateTake].map fun L =>
-    let r := checkRun L
-    (judgedPremisesHold L, premisesMissed L, r.exit, r.findings))
-  (List.replicate 7 (true, [], some 0, []))
+/-- Compare the actual selection with the selection with only the state
+exempted. Check the state separately against the statement's type in the
+store the row leaves. -/
+private def stateShape (L : Lowered) (j : Nat) (take : Bool) : Option (Bool × Bool × Bool) := do
+  let (m, f, .ok s es ctl) ← stepAt L (0, j) | none
+  let (st, _) ← rootFrame m
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 j
+  let rt := stackRootTy L.prog (fun p => some p) st.frames
+  guard (frameAgrees cells Sym.own m.store m.trace (rt m.store) c.body f.act [] [] a &&
+    targetsShared cells Sym.own m.store (rt m.store) c.body f.act (fun _ => none) a)
+  let out := node.evs.foldl (fun z e => (evStep c z e).1) a
+  let h ← out.holders.find? (·.name == "v")
+  let (t, .ref) ← c.body.decl? "v" | none
+  let .ref q ← s.root? (.binding f.act "v") | none
+  let .state o := q.root | none
+  guard (h.invalid.isNone && q.path.isEmpty && ctl.pendingDest.isEmpty)
+  let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
+  let x ← steps.find? fun x => if take then x.access.kind == .consume else
+    x.access.place == Place.binding f.act "v" && x.access.kind == .write
+  guard (if take then st.holding.contains o && q.covers x.access.place else
+    x.added.any fun
+      | .refBind r ts base => r == .binding f.act "v" && ts == [q] && base.isNone
+      | _ => false)
+  let trace := (m.afterRow st.id x.after (x.prior ++ x.added)).trace
+  let selected := fun ps => h.targets.any fun l =>
+    selectedIn cells Sym.own x.after trace (rt x.after) c.body f.act ps h ⟨.ref q, [q], l⟩ &&
+      (Held.ref q).qualified cells x.after (rt x.after) c.body h.name &&
+      l.knownTyped cells Sym.own x.after (rt x.after) f.act
+  return (selected [], selected [q], holdsFitExcept cells s t q [])
 
-#eval expectEq "selection immediately after exchange" ([true, false].map fun restore =>
-    stateBindingChecks (stateExchange (.agg false 0 .nil) restore))
-  [some (true, true, true), some (true, true, true)]
+/-- Check the outcome and the first disagreements at the row itself.
+An exchange makes no displaced temporary, even when it restores the word. -/
+private def stateReport (L : Lowered) : Bool × List Finding :=
+  let r := checkRun L
+  (premisesHold L && r.exit == some 0, r.findings)
+
+#eval expectEq "state, controls" ([stateExchange (u 1) true, stateExchange (u 1) false,
+    stateBegin false].map stateReport)
+  (List.replicate 3 (true, []))
+
+#eval expectEq "exchanging an aggregate into a word" ([true, false].map fun restore =>
+    let L := stateExchange (.agg false 0 .nil) restore
+    (stateBindingChecks L, stateReport L))
+  ([true, false].map fun restore => (some (false, false, true), true,
+    (if restore then [] else [("RowEventsAgree", "function 0 node 2")]) ++
+    [("RowSelectionKept", "function 0 node 2: v"), ("RowLastBinding", "function 0 node 2: r")] ++
+    (if restore then [] else [("FrameAgrees owed", "function 0 node 3"),
+      ("FrameAgrees", "function 0 node 3"), ("RowEventsAgree", "function 0 node 3"),
+      ("FrameAgrees", "function 0 node 4")])))
+
+#eval expectEq "state at begin and after a take" ([(stateBegin false, 2), (stateBegin true, 2),
+    (stateTake, 6)].map fun (L, j) => (stateShape L j (j == 6), stateReport L))
+  [(some (true, true, true), true, []),
+   (some (false, true, false), true, [("RowEventsAgree", "function 0 node 2"),
+     ("RowLastBinding", "function 0 node 2: v"), ("FrameAgrees", "function 0 node 3")]),
+   (some (false, true, true), true, [("RowSelectionKept", "function 0 node 6: v")])]
+
+/-- Two handles name the ring. While the parent updates the state by
+passing it to an identity function, the child begins a statement on it. -/
+def stateDuringUpdate : Lowered :=
+  let b := (ringRelease true).low.prog.getD 0 {}
+  let t := "Shared<Ring<Shared>>"
+  let s := "Ring<Shared>"
+  { prog := [{ b with
+    locals := [("v", s, .ref), ("k", t, .own), ("pending", "unit", .own)] ++ b.locals
+    nodes := b.nodes.take 5 ++ [
+      nd [.handle "k" (B "holder")] [6],
+      nd [.start 1 [mv (B "k")] (some "pending")] [7],
+      nd [.atomicBegin "v" (B "holder") []] [8],
+      nd [.update (via "v") 2 [] []] [9],
+      nd [.atomicEnd "v"] [10],
+      nd [.scopeExit [["v"]]] [11],
+      nd [.joinOne "pending"] [12],
+      nd [.scopeExit [["x1", "x2", "slots", "r", "holder", "k", "pending"]]] [13],
+      nd [retStatus 0] []] },
+    { params := [("h", t, .own)], locals := [("w", s, .ref)], result := some "unit",
+      nodes := [
+        nd [.atomicBegin "w" (B "h") []] [1],
+        nd [.read (via "w")] [2],
+        nd [.atomicEnd "w"] [3],
+        nd [.scopeExit [["w"]]] [4],
+        nd [.scopeExit [["h"]]] [5],
+        nd [retUnit] []] },
+    { params := [("old", s, .own)], result := some s,
+      nodes := [nd [.ret (some (.leaf (mv (B "old")))) none] []] }] }
+
+/-- Stop the parent just before or just after the identity returns.
+Check the child's actual begin row and the wait before the effect. -/
+private def waitingBegin (returned : Bool) : Option (Bool × Bool × List Finding) := do
+  let L := stateDuringUpdate
+  let m ← (List.range (if returned then 11 else 10)).foldlM
+    (fun m _ => stepBy L {} m []) (Machine.start L)
+  let parent ← m.strand? []
+  let [o] := parent.holding | none
+  let child ← m.strand? [0]
+  let [f] := child.frames | none
+  guard (f.point == (1, 0))
+  let wait ← stepBy L {} m child.id
+  let w ← wait.strand? child.id
+  let .atomic target _ _ _ := w.mode | none
+  guard (target == o && (stepBy L {} wait w.id).isNone)
+  let q : Place := ⟨.state o, []⟩
+  guard (wait.store.root? (.binding f.act "w") == some (.ref q))
+  return (premisesHold L, holdsFitExcept cells m.store "Ring<Shared>" q [],
+    frameChecks cells L [] m child f)
+
+#eval expectEq "begin before and after the update commits" ([false, true].map waitingBegin)
+  [some (true, true, []), some (true, true, [])]
 
 end OwnCounter
