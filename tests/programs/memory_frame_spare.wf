@@ -25,7 +25,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   }
   if after_first != before {
     if after_first == after_second {
-      if after_first -wrap before == 8192_u64 {
+      let increase = after_first -wrap before;
+      if increase == 8192_u64 {
         return std::process::exit_status(code: 8_u8);
       }
     }
