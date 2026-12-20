@@ -117,20 +117,16 @@ private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns 
       exact .inl (nullary group hit noFault)
     obtain ⟨ty, read, types⟩ := columns sc pt s q ws children resolved
     rcases type_cases ty with ⟨d, ts, cs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
-    · let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
-      by_cases legal : noPlaceFormsList inv ts = []
-      · have placed : PlacedItems sc pt s ws := by
-          intro p k more mem plain t okTy
-          exact placed_child legal (types d ts cs rfl p k more mem plain t okTy)
-        obtain ⟨args, inner⟩ := children.placed placed
-        have node : Expands sc pt s [.name q ws.length :: ws.flatten] [.nominal d args] :=
+    · rcases children.inspect with ⟨args, inner⟩ | ⟨p, k, more, t, mem, plain, okTy, path, bad⟩
+      · have node : Expands sc pt s [.name q ws.length :: ws.flatten] [.nominal d args] :=
           .nominal _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) read inner.read
         exact .inl ⟨_, .typeName node inner (.inl ⟨d, rfl⟩)⟩
-      · refine .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read, ?_⟩
-        intro bad
-        rw [noPlaceForms, List.append_eq_nil_iff] at bad
-        exact legal bad.2
-    · exact .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read, by simp [noPlaceForms]⟩
+      · refine .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read,
+          .child ok mem path, .inr ?_⟩
+        intro empty
+        exact bad (placed_child empty (types d ts cs rfl p k more mem plain t okTy))
+    · exact .inr ⟨q, ws.length, ws.flatten, _, rfl, zero, group, read,
+        .here (read_at read), .inl ⟨b, e, rfl⟩⟩
     · have inner := pos.atomic checks h.names encoding group cut children read atom part
       have node : Expands sc pt s [.name q ws.length :: ws.flatten] [a] :=
         .atom _ _ _ _ _ _ (by intro p n more eq; cases eq; exact group) read atom part
@@ -170,7 +166,7 @@ theorem Checked.item (h : Checked u sc) (reports : ApplicationReportChecks)
   | zero => intro v lt; omega
   | succ fuel ih =>
     rintro (_ | ⟨tok, ts⟩) lt loc valid allowed
-    · contradiction
+    · simp [SourceRecord.arguments] at valid
     have nested {items : List TyW} (eq : ts = items.flatten)
         (each : ∀ v ∈ items, SourceRecord.arguments 1 v = true) :
         Children sc pt s items := by
@@ -218,7 +214,7 @@ theorem Checked.actuals (h : Checked u sc) (reports : ApplicationReportChecks)
       (role.slice mem) (role.complete h.shape v mem)
       (can.slice (fun t ht => List.mem_flatten.mpr ⟨v, mem, ht⟩) s)
   apply each.placed
-  intro path k rest mem _ t ok
+  intro path k rest mem _ t ok _
   exact role.placed (clean h.ok) mem ok
 
 /-- Close the dependency induction using the local prefix proof for

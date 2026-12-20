@@ -13,12 +13,34 @@ namespace Kernel.L3.ArgumentExpansion
 open Modules (TyW WTok Site)
 variable {sc : NameScope} {pt : Point} {s : Site} {ws : List TyW} {w : TyW}
 
+/-- A run reached through type arguments only. A raw function starts
+its own TYPE-8 judgment, so this path never crosses a function token. -/
+inductive RunPath (sc : NameScope) (pt : Point) : TyW → Prop where
+  | here {q : Modules.Path} {k : Nat} {rest : TyW} {b : Bool} {u : Ty} :
+      (∀ s, elabTy sc pt s (.name q k :: rest) = .ok (.run b u)) →
+      RunPath sc pt (.name q k :: rest)
+  | child {q : Modules.Path} {items : List TyW} {item : TyW} :
+      (∀ v ∈ items, SourceRecord.arguments 1 v = true) → item ∈ items →
+      RunPath sc pt item → RunPath sc pt (.name q items.length :: items.flatten)
+
+/-- At an ordinary nominal, a failed child leaves an unplaced argument.
+The outer placement of the nominal itself is immaterial here. -/
+def Unrepresented (inv : Inventory) (t : Ty) : Prop :=
+  (∃ b u, t = .run b u) ∨ argumentForms inv t ≠ []
+
+theorem Unrepresented.unplaced {inv : Inventory} {t : Ty} (h : Unrepresented inv t) :
+    noPlaceForms inv t ≠ [] := by
+  rcases h with ⟨b, u, rfl⟩ | bad
+  · simp [noPlaceForms]
+  cases t <;> simp_all [argumentForms, noPlaceForms]
+
 /-- The second alternative is confined to ordinary type names. It
 carries a positive reading, not a default value on an elaboration error. -/
 def ItemResult (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : Prop :=
   (∃ xs, Tracked sc pt s [w] xs) ∨
   ∃ q k rest t, w = WTok.name q k :: rest ∧ k ≠ 0 ∧ groupTarget sc pt s q = none ∧
-    elabTy sc pt s w = .ok t ∧ noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t ≠ []
+    elabTy sc pt s w = .ok t ∧ RunPath sc pt w ∧
+    Unrepresented (Inventory.ofProgram sc.pr sc.l3 sc.p) t
 
 def Children (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
   ∀ w ∈ ws, ItemResult sc pt s w
@@ -27,20 +49,32 @@ def Children (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
 only at a plain type name, where the checker takes a type column. -/
 def PlacedItems (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
   ∀ q k rest, WTok.name q k :: rest ∈ ws → groupTarget sc pt s q = none →
-    ∀ t, elabTy sc pt s (.name q k :: rest) = .ok t →
+    ∀ t, elabTy sc pt s (.name q k :: rest) = .ok t → RunPath sc pt (.name q k :: rest) →
       noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t = []
 
-theorem Children.placed (each : Children sc pt s ws)
-    (valid : PlacedItems sc pt s ws) :
-    ∃ xs, Tracked sc pt s ws xs := by
+/-- Either assemble the ordered list, or retain the position and
+positive type reading of a specific child that prevents assembly. -/
+theorem Children.inspect (each : Children sc pt s ws) :
+    (∃ xs, Tracked sc pt s ws xs) ∨
+    ∃ q k rest t, WTok.name q k :: rest ∈ ws ∧ groupTarget sc pt s q = none ∧
+      elabTy sc pt s (.name q k :: rest) = .ok t ∧ RunPath sc pt (.name q k :: rest) ∧
+      noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t ≠ [] := by
   induction ws with
-  | nil => exact ⟨[], .nil ..⟩
+  | nil => exact .inl ⟨[], .nil ..⟩
   | cons w ws ih =>
-    obtain ⟨ys, more⟩ := ih (fun v h => each v (List.mem_cons_of_mem _ h))
-      (fun q k rest h => valid q k rest (List.mem_cons_of_mem _ h))
-    rcases each w List.mem_cons_self with ⟨xs, first⟩ | ⟨q, k, rest, t, rfl, _, plain, ok, bad⟩
-    · exact ⟨_, first.cons more⟩
-    · exact (bad (valid q k rest List.mem_cons_self plain t ok)).elim
+    rcases ih (fun v h => each v (List.mem_cons_of_mem _ h)) with
+      ⟨ys, more⟩ | ⟨q, k, rest, t, mem, fail⟩
+    · rcases each w List.mem_cons_self with
+        ⟨xs, first⟩ | ⟨q, k, rest, t, rfl, _, plain, ok, path, bad⟩
+      · exact .inl ⟨_, first.cons more⟩
+      · exact .inr ⟨q, k, rest, t, List.mem_cons_self, plain, ok, path, bad.unplaced⟩
+    · exact .inr ⟨q, k, rest, t, List.mem_cons_of_mem _ mem, fail⟩
+
+theorem Children.placed (each : Children sc pt s ws)
+    (valid : PlacedItems sc pt s ws) : ∃ xs, Tracked sc pt s ws xs := by
+  rcases each.inspect with done | ⟨q, k, rest, t, mem, plain, ok, path, bad⟩
+  · exact done
+  · exact (bad (valid q k rest mem plain t ok path)).elim
 
 /-- FN-3 matches each binder against a single name. A name with
 children cannot serve as a binder, even if the children have zero width. -/
