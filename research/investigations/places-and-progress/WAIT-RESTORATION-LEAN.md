@@ -86,12 +86,14 @@ resolved helper call in a guard, `withExpr` produces `outside` and
 the headers below by hand to check the row match, the label and, for
 the two unsupported tests, the agreement at a begun atomic statement.
 
-The adapter also projects the presence of `when` from the source
-statement. An explicit guard and a statement with no guard can give the
-same test result. The fixture parses both forms with a constant comparison
-in the guarded one. Both headers test true, but the guarded row cannot
-match an edge labelled `none`, and its condition edge requires an empty
-duty list.
+`SourceModelAgreement` reads the presence of `when` from the same source
+tree that supplies the execution rows of `Safe4`. The fixture parses an
+explicit constant comparison and the form with `when` omitted, then
+checks that both headers test true. `sourceWhenWithOutstandingDutyRefused`
+follows the parsed program to its atomic row after creation. The guard's
+presence rules out an edge labelled `none`. An admitted condition edge
+requires an empty duty list, so no passing candidate view can cover this
+row with a duty still owed there.
 
 | Header | Label `none` | Label `helper` or `word` | Label `condition` |
 | --- | --- | --- | --- |

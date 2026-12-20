@@ -176,8 +176,8 @@ def stateValue {P : Type} (m : Machine P) (o : ObjId) : Option Owned :=
   | some (.owned v) => some v
   | _ => none
 
-/-- Source facts about typed places and guards. For source points the adapter
-supplies `sourceHasWhen`, independently of the proposed edge actions. -/
+/-- Facts about typed places and guards for the execution rows.
+`SourceModelAgreement` sets `hasWhen` from the source. -/
 structure Interpretation (P : Type) where
   place : Store → ActId → Place → Place
   stateType : ObjId → Option String
@@ -375,9 +375,11 @@ structure ModelAgreement {C P : Type} [Code C P] (c : C) (view : Judgment P)
     Reaches c env.unordered (Machine.start c) m → activeRow c m s f (.ret vs) →
     (∀ st, m.strand? s = some st → st.frames = [f]) → view.returnDuties f.point = []
 
+/-- The construct rows and their guard presence both read this program's
+source tree. -/
 def SourceModelAgreement (c : SourceCodeK) (view : Judgment SourcePt)
     (meaning : Interpretation SourcePt) : Prop :=
-  ModelAgreement c view meaning
+  ModelAgreement c view { meaning with hasWhen := sourceHasWhen c.source }
 
 /-- Candidate SAFE-4. The agreement accounts for shared effects through
 checked atomic exits or preservation by unheld writes. It also links the
