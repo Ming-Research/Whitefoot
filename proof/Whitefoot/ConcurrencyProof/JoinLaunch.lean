@@ -291,10 +291,10 @@ private theorem started (m : Machine P) (s o : StrandId) (site : Nat) (cells : L
     let u := (v.setCounts o (bump c 1)).emit s (.start z :: bindEvents a args)
     have count : u.counts o = bump (m.counts o) 1 := by
       unfold u
-      rw [emitCounts, countsSet, if_pos rfl]
+      rw [emitCounts, countsSet, ite_eq_left rfl]
     have other (x : StrandId) (ne : x ≠ o) : u.counts x = m.counts x := by
       unfold u
-      rw [emitCounts, countsSet, if_neg ne]
+      rw [emitCounts, countsSet, ite_eq_right ne]
       rfl
     obtain ⟨tail, strands, ids⟩ := ih u (k + 1)
     simp only [startMembers]
@@ -325,10 +325,10 @@ private theorem ordered (m : Machine P) (o : StrandId) (site k : Nat) (es : Entr
     let u := v.setCounts o (bump c 1)
     have count : u.counts o = bump (m.counts o) 1 := by
       unfold u
-      rw [countsSet, if_pos rfl]
+      rw [countsSet, ite_eq_left rfl]
     have other (x : StrandId) (ne : x ≠ o) : u.counts x = m.counts x := by
       unfold u
-      rw [countsSet, if_neg ne]
+      rw [countsSet, ite_eq_right ne]
       rfl
     obtain ⟨tail, strands, frames⟩ := ih u (k + 1)
     simp only [inOrderMembers]
@@ -1092,7 +1092,7 @@ private theorem spawn (h : Valid m) (o : StrandId) (entry : P) (args : Args) (de
     · subst x; exact Nat.le_succ _
     · exact Nat.le_refl _
   have issued : Used after z :=
-    .inr ⟨o, _, rfl, by unfold after; rw [countsSet, if_pos rfl]; exact Nat.lt_succ_self _⟩
+    .inr ⟨o, _, rfl, by unfold after; rw [countsSet, ite_eq_left rfl]; exact Nat.lt_succ_self _⟩
   refine ⟨⟨h.record, h.roots.bind _ _, ?_, ?_⟩, up, rfl, rfl, ⟨[], List.append_nil _⟩⟩
   · intro a ha
     change a ∈ (bindArgs m.store (z, 0) args).acts at ha
@@ -1197,7 +1197,7 @@ private def incrementSite (m : Machine P) (o : StrandId) :=
 
 private theorem incCount (m : Machine P) (o : StrandId) :
     (incrementSite m o).counts o = {m.counts o with sites := (m.counts o).sites + 1} := by
-  rw [incrementSite, countsSet, if_pos rfl]
+  rw [incrementSite, countsSet, ite_eq_left rfl]
 
 private theorem overlap {entries : Entries P} {cells : List Cell} {next : P}
     (ok : Valid m) (ht : Thread m t) (head : Used m f.origin ∧ t.id <+: f.origin)
@@ -1868,7 +1868,7 @@ private theorem childLookup {cells : List Cell} {r : StrandReach} {j : Nat} {a :
   by_cases same : v.id = t.id
   · simp [same] at id
     exact (ne id.symm).elim
-  simp only [beq_iff_eq, if_neg same] at id ⊢
+  simp only [beq_iff_eq, ite_eq_right same] at id ⊢
   rw [strands] at hv
   rcases List.mem_append.mp hv with old | born
   · exact (fresh (id ▸ (ok.strands v old).1)).elim
@@ -1916,7 +1916,7 @@ private theorem finish {store : Store} {evs : List RowEvent} {row : Row P} {r : 
       rw [batch.count, preparedCount]
       rfl
     · rename_i ne
-      rw [batch.other x ne, prepare, incrementSite, countsSet, if_neg ne, Machine.afterRow_counts]
+      rw [batch.other x ne, prepare, incrementSite, countsSet, ite_eq_right ne, Machine.afterRow_counts]
   · intro j a ha z
     have lt := (List.getElem?_eq_some_iff.mp ha).1
     have fresh : (z, 0) ∉ m.store.acts := fun h =>
