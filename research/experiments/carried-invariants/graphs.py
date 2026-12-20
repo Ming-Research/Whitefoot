@@ -2235,6 +2235,26 @@ def selftest():
             check(any(msg in error for error in errors), f"{label}: missing failure {msg}")
         cases += 1
 
+    # Only the function supplied by the group comes from its binding member.
+    # The group's type and the separately written function come from the call.
+    at = ["app.wf", 64, [1, 0]]
+    plain = ["app.wf", 72, [1, 1]]
+    binding = dict(group=0, name="Order", origin=["app.wf", 8, [0]], member=["app.wf", 16, [0, 0]],
+                   function="compare", target=1)
+    expanded = dict(group=0, name="Order", slot=1, target=1, at=at, source=binding["member"], function="compare")
+    call = dict(operation="call", phase="concrete", caller=2, callee=3, site=["app.wf", 55, [1]], arguments=[
+        dict(group=0, name="Order", slot=0, target=0, at=at, source=at),
+        expanded, dict(slot=2, target=1, at=plain, source=plain, function="compare")])
+
+    def group_links():
+        terms = [("u64", ()), ("fn 1", ()), ("fn 2", ()), ("fn 3", (0, 1, 1))]
+        check_links(dict(links=2), [["app.wf", "implementation", 0, 100, 12]], terms, {},
+                    {1: 1, 2: 2, 3: 3}, [binding], [call])
+
+    group_links()
+    expanded["source"] = at
+    expect_fail("binding member replaced by call argument", group_links, ("missing or different binding member",))
+
     import tempfile
     with tempfile.TemporaryDirectory() as directory:
         # A formal parameter can still be named when the argument has
@@ -2300,8 +2320,14 @@ def selftest():
     with open(os.path.join(os.path.dirname(__file__), "first-sweep.jsonl")) as saved:
         old = [json.loads(line) for line in saved]
     expect_fail("missing lifts", lambda: calibration_rows(old, list(range(5))), ("missing lifts",))
-    with open(os.path.join(os.path.dirname(__file__), "supplementary-sweep.jsonl")) as saved:
-        control = [row for row in map(json.loads, saved) if row["depth"] == 1]
+    sweep = read_sweep(os.path.join(os.path.dirname(__file__), "supplementary-sweep.jsonl"))
+    direct = [row for row in sweep if row["depth"] == 0 and row["declared"]]
+    calibration_rows(direct, [0], (True,))
+    # Move both observations together so the count and site list still agree.
+    caller = direct[0]["pass"]
+    caller["records"][1] = caller["lifts"]["sites"][2][1] = caller["records"][0]
+    expect_fail("shared proof point", lambda: calibration_rows(direct, [0], (True,)), ("repeated active proof",))
+    control = [row for row in sweep if row["depth"] == 1]
     missing_launch = json.loads(json.dumps(control))
     del missing_launch[-1]["pass"]["calls"][3]
     expect_fail("second launch", lambda: calibration_rows(missing_launch, [1]), ("boundary sequence",))
