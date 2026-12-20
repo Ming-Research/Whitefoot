@@ -1,6 +1,6 @@
-# Temporary: prints the proof-conformance stage of seven earlier Lean checks
-# from their raw job logs, which no local tool reads. It is removed in the
-# same work, before the full check.
+# Temporary: prints the Lean stage lines, the restored cache and the forecast
+# of earlier merge checks from their raw job logs, which no local tool reads.
+# It is removed in the same work, before the full check.
 name: tmp-conformance-logs
 on:
   push:
@@ -13,49 +13,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Print the proof-conformance stage of each job
+      - name: Print the Lean stages of each run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set +e
           strip() { sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g'; }
-          for entry in \
-            50592734305:156110021192:failed \
-            50592893448:156110500067:failed \
-            50593312806:156111769120:failed \
-            50593078797:156111069011:passed \
-            50593006945:156110850849:passed \
-            50590460253:156103217146:passed \
-            50591973673:156107802383:passed
+          for run in 50593476736 50594310207 50595631831 50596206801 50596754674 50597367695 50597929969
           do
-            run=${entry%%:*}
-            rest=${entry#*:}
-            job=${rest%%:*}
-            kind=${rest#*:}
-            echo "######## run $run job $job ($kind)"
+            echo "######## run $run"
+            found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name == "Lean model and proofs") | "\(.id) attempt \(.run_attempt) \(.conclusion) \(.runner_name)"')
+            echo "job: $found"
+            job=${found%% *}
             gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | strip > "$job.log"
-            echo "status ${PIPESTATUS[0]}; log lines: $(wc -l < "$job.log")"
-            echo "-- stage lines"
-            grep -E '== (START|END|BUDGET)|proof-check:|proof check failed' "$job.log" | cut -c1-260
+            echo "log lines: $(wc -l < "$job.log")"
+            echo "-- cache"
+            grep -E 'Cache restored|Cache not found|Cache Size|Cache hit' "$job.log" | cut -c1-260 | head -n 8
+            echo "-- stages"
+            grep -E '== (START|END|BUDGET|OVER)|== BUDGET NOTE|proof-check: [0-9]+ of|proof-check: estimated|proof-check: nothing|proof check failed|reached its memory limit' "$job.log" | cut -c1-300
             awk '/== START proof-build/{p=1} p{print} /== END proof-build/{p=0}' "$job.log" > "$job.build"
-            echo "-- build stage: $(wc -l < "$job.build") lines; failure marks and summary"
-            grep -E '✖|error: build failed|Some required builds|^[^ ]+ +- ' "$job.build" | cut -c1-200 | head -n 40
-            awk '/== START proof-conformance /{p=1} p{print} /== END proof-conformance:/{p=0}' "$job.log" > "$job.seg"
-            lines=$(wc -l < "$job.seg")
-            echo "-- proof-conformance stage: $lines lines"
-            echo "   building/compiling lines: $(grep -c -E 'Building|Compiling' "$job.seg")"
-            echo "   failure marks: $(grep -c '✖' "$job.seg")"
-            echo "   case summary lines (agrees / outside the fragment): $(grep -c -E 'conformance: the model agrees|outside the fragment, by the first construct met' "$job.seg")"
-            echo "   case summary lines in the whole job log: $(grep -c -E 'conformance: the model agrees' "$job.log")"
-            if [ "$kind" = failed ]; then
-              if [ "$lines" -le 110 ]; then
-                cut -c1-260 "$job.seg"
-              else
-                head -n 70 "$job.seg" | cut -c1-260
-                echo "   ... ($((lines - 110)) lines left out)"
-                tail -n 40 "$job.seg" | cut -c1-260
-              fi
-            else
-              tail -n 12 "$job.seg" | cut -c1-260
-            fi
+            echo "-- build stage: $(wc -l < "$job.build") lines; distinct colon-free modules built: $(grep -o -E 'Built [^ :]+ \(' "$job.build" | sort -u | wc -l)"
+            grep -E '✖|error: build failed|Some required' "$job.build" | cut -c1-200 | head -n 8
+            echo "-- first errors outside replayed logs (count $(grep -c 'error:' "$job.log"))"
+            grep -E 'error:' "$job.log" | cut -c1-260 | head -n 6
+          done
+          echo "######## sanitizers run 50598515442"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50598515442/jobs?per_page=100" --jq '.jobs[] | select(.name | test("programs")) | "\(.id) \(.name) \(.conclusion) \(.runner_name)"' | while read -r job name; do
+            echo "job $job $name"
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" | strip > "$job.log"
+            grep -E 'test-build-sanitized-corpus|BUDGET NOTE|Linux CPU model|CPU model' "$job.log" | cut -c1-300 | head -n 12
           done
