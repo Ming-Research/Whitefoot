@@ -289,7 +289,7 @@ private theorem RowRun.source_of_match (d : RowRun C P Ty) :
       ∃ (ts : List Place) (base : RefSupport),
         records[i]? = some (RowEvent.refBind (.binding d.f.act b.name) ts base) ∧
         b.matchesRecord d.R.tc (d.R.val d.m d.f) d.m.store d.f.act ts base = true := by
-  have h := (stepLeaves_parts d.stepChecks.2).1
+  have h := (stepLeaves_parts d.stepChecks.2).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at h
   apply match_source_records (other := d.otherBinding) _ h.2
   intro b hb ts base
@@ -1150,7 +1150,7 @@ private theorem RowRun.source_name_of_occurrence (d : RowRun C P Ty)
   cases ev with
   | access => simp [sourceRecord] at source
   | refBind root ts base =>
-    have h := (stepLeaves_parts d.stepChecks.2).1
+    have h := (stepLeaves_parts d.stepChecks.2).refBindsMatch
     simp only [refBindsMatch, Bool.and_eq_true] at h
     rcases matchRefRecords_origin (transfer := d.otherBinding) h.2 mem with hit | other
     · obtain ⟨b, hb, eq, _⟩ := hit
@@ -1192,7 +1192,7 @@ theorem RowRun.binds_of_refWrites (d : RowRun C P Ty) {x : String}
     case atomicBegin y p g =>
       have eq : x = y := List.mem_singleton.mp atomic
       subst y
-      have check := (stepLeaves_parts d.stepChecks.2).1
+      have check := (stepLeaves_parts d.stepChecks.2).refBindsMatch
       simp only [refBindsMatch, Bool.and_eq_true] at check
       have recorded := check.1.1.1
       simp only [d.atomic_only he, atomicBindingRecorded] at recorded
@@ -1798,7 +1798,7 @@ private theorem RowRun.no_entry_binding (d : RowRun C P Ty) {source : String}
     (hs : source ∈ d.node.evs.flatMap Ev.boundRefs) (name : String) (ts : List Place) (base : RefSupport) :
     RowEvent.refBind (.binding d.f.act (entryName name)) ts base ∉ d.events := by
   intro mem
-  have h := (stepLeaves_parts d.stepChecks.2).1
+  have h := (stepLeaves_parts d.stepChecks.2).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at h
   rcases matchRefRecords_origin (transfer := d.otherBinding) h.2 mem with origin | other
   · obtain ⟨b, hb, eq, _⟩ := origin

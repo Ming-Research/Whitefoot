@@ -769,11 +769,11 @@ theorem find_size : ∀ (s : Sparse) (j : Nat) (ps : Parts), s.find? j = some ps
     simp only [Sparse.find?] at h
     simp only [Sparse.size]
     by_cases lt : j < gap
-    · rw [if_pos lt] at h; cases h
-    rw [if_neg lt] at h
+    · rw [ite_eq_left lt] at h; cases h
+    rw [ite_eq_right lt] at h
     by_cases eq : j = gap
-    · rw [if_pos eq] at h; cases h; omega
-    · rw [if_neg eq] at h
+    · rw [ite_eq_left eq] at h; cases h; omega
+    · rw [ite_eq_right eq] at h
       have := find_size tail _ _ h
       omega
 
@@ -787,10 +787,10 @@ theorem find_of_fits {fit : Owned → List Path → Bool} {holes : List Path} :
     simp only [Sparse.fits, Bool.and_eq_true] at h
     simp only [Sparse.find?] at hj
     by_cases lt : j < gap
-    · rw [if_pos lt] at hj; cases hj
-    rw [if_neg lt] at hj
+    · rw [ite_eq_left lt] at hj; cases hj
+    rw [ite_eq_right lt] at hj
     by_cases eq : j = gap
-    · rw [if_pos eq] at hj
+    · rw [ite_eq_left eq] at hj
       cases hj
       subst eq
       rcases Bool.or_eq_true_iff.mp h.1 with free | fits
@@ -800,7 +800,7 @@ theorem find_of_fits {fit : Owned → List Path → Bool} {holes : List Path} :
         | nil => cases fits
         | vacant r => exact ⟨by simp, fits⟩
         | full v r => exact ⟨by simp, fits⟩
-    · rw [if_neg eq] at hj
+    · rw [ite_eq_right eq] at hj
       have := find_of_fits tail _ h.2 _ _ hj
       rwa [show start + gap + 1 + (j - (gap + 1)) = start + j by omega] at this
 
@@ -823,7 +823,7 @@ theorem fits_of_find {fit : Owned → List Path → Bool} {holes : List Path} :
         | full v r => exact fits
     · have := h (j + (gap + 1)) ps (by
         simp only [Sparse.find?]
-        rw [if_neg (show ¬ j + (gap + 1) < gap by omega), if_neg (show ¬ j + (gap + 1) = gap by omega),
+        rw [ite_eq_right (show ¬ j + (gap + 1) < gap by omega), ite_eq_right (show ¬ j + (gap + 1) = gap by omega),
           show j + (gap + 1) - (gap + 1) = j by omega]
         exact hj)
       rwa [show start + (j + (gap + 1)) = start + gap + 1 + j by omega] at this
@@ -973,10 +973,10 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
             · rename_i ks
               have same := under_fieldless rel no he hv ks.2
               subst same
-              rw [if_pos ks]
+              rw [ite_eq_left ks]
               exact body
             · rename_i ks
-              rw [if_neg ks]
+              rw [ite_eq_right ks]
               obtain ⟨len, children⟩ := fields (fs := tc.fields ty) rel no he (by simp [partTy, hv])
               exact parts_fit ih holes 0 _ _ _ len (by simpa using children) body size
           | cons f fs =>
@@ -990,7 +990,7 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
           simp only [he] at body ⊢
           split at body
           · rename_i keyed
-            rw [if_pos keyed]
+            rw [ite_eq_left keyed]
             obtain ⟨cap, s, rfl⟩ : ∃ cap s, ps = mapParts cap s := by
               split at body
               · first | exact ⟨_, _, rfl⟩ | (refine ⟨_, _, ?_⟩; assumption)
@@ -1025,7 +1025,7 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
               · exact .inl free'
               · exact .inr ⟨nn, ih e _ _ _ under fit k small⟩
           · rename_i keyed
-            rw [if_neg keyed]
+            rw [ite_eq_right keyed]
             simp only [Bool.and_eq_true] at body ⊢
             have slots := body.2
             split at slots

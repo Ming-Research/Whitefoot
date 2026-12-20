@@ -943,7 +943,7 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
     simp only [stepActs, Bool.and_eq_true] at acts
     have matched := acts.1.2
     rw [single] at matched
-    have recs := (stepLeaves_parts hl).1
+    have recs := (stepLeaves_parts hl).refBindsMatch
     unfold refBindsMatch at recs
     simp only [Bool.and_eq_true] at recs
     have matchRec := recs.2
@@ -1816,7 +1816,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
           obtain ⟨cx, st0, node, _, hacts, hleaves⟩ := stepRealizes_ok hrz
           simp only [stepActs, Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have pushed := pushOf (post.closed f.act) (post.keys f.act) hcm (stepLeaves_parts hleaves).2.2.1
+          have pushed := pushOf (post.closed f.act) (post.keys f.act) hcm (stepLeaves_parts hleaves).callArgsMatch
           simp only [hfr, res] at hu
           obtain ⟨M1, x, accs, eff, hM1s, hM1c, hM1t, hxf, hxr, hu⟩ : ∃ (M1 : Machine P)
               (x : Strand P) (accs : List Access) (eff : List Effect), M1.strands = m.strands ∧
@@ -1943,7 +1943,7 @@ theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
   have refs := rowRefs d.reached d.running (reached d.reached).1 d.result
   have acts := d.stepChecks.1
   simp only [stepActs, Bool.and_eq_true] at acts
-  have pushed := pushOf (refs.closed d.f.act) (refs.keys d.f.act) acts.2 (stepLeaves_parts d.stepChecks.2).2.2.1
+  have pushed := pushOf (refs.closed d.f.act) (refs.keys d.f.act) acts.2 (stepLeaves_parts d.stepChecks.2).callArgsMatch
   obtain ⟨_, _, found, _, _, callers, frames⟩ := d.running
   have stack := (reached d.reached).2 d.st (List.mem_of_find?_eq_some found)
   have fr := stack.frames

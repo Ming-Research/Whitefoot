@@ -128,9 +128,9 @@ theorem writeEffect_steps (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
       (¬ Prim c p → ∀ w ∈ resolve a p, InvEv.write w ∈ evs) := by
   unfold writeEffect
   by_cases hp : ((c.body.placeTy c.tc p).map c.tc.primitive).getD false = true
-  · rw [if_pos hp]
+  · rw [ite_eq_left hp]
     exact ⟨[], .refl, fun n => (n hp).elim⟩
-  · rw [if_neg hp]
+  · rw [ite_eq_right hp]
     exact ⟨(resolve a p).map InvEv.write, foldl_steps c (resolve a p) InvEv.write _ a,
       fun _ w hw => List.mem_map.mpr ⟨w, hw, rfl⟩⟩
 

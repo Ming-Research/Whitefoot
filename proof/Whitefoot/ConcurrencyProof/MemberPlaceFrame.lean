@@ -1356,7 +1356,7 @@ theorem Progress.hostEnded (h : Progress b m) (v : Held) :
   refine h.advance [{ strand := [], kind := .hostTermination v, origin := [], byHost := true }]
     h.valid (Grows.refl m) ?_ ?_
   · show (if m.record then m.trace.push _ else m.trace).toList = _
-    rw [if_pos h.recorded, Array.toList_push]
+    rw [ite_eq_left h.recorded, Array.toList_push]
   · intro p _ last _
     exact ⟨last, rfl⟩
 

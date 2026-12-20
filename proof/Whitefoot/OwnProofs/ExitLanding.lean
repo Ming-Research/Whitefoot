@@ -183,7 +183,7 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨_, _, _, _, acts, leaves⟩ := stepRealizes_ok hz
-  have recs := (stepLeaves_parts leaves).1
+  have recs := (stepLeaves_parts leaves).refBindsMatch
   simp only [refBindsMatch, Bool.and_eq_true] at recs
   refine execRow_induction st.reach (Code.rowAt R.code f.point f.act) m.store u es ctl res
     (fun t _ => ∀ name x, Points t a name x → Points m.store a name x) (fun _ _ h => h) ?_

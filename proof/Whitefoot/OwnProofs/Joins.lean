@@ -1641,7 +1641,7 @@ theorem hasSet_atHeader {P : Loc Ty → Prop} {h : Nat} {rb : List String} {x : 
     HasSet P (x.atHeader h rb).dependencies ↔
       HasSet (fun l => P (l.atHeader h ("$keys" ++ x.name))) x.dependencies := by
   unfold Holder.atHeader
-  rw [if_pos hm]
+  rw [ite_eq_left hm]
   constructor
   · rintro ⟨d, hd, hp⟩
     obtain ⟨u, hu, rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp hd)
@@ -1660,10 +1660,10 @@ theorem Retains.atHeader {h : Nat} {y x : Holder Ty} (hr : Retains h y x) (hn : 
       rw [Holder.atHeader_name] at hs
       have hy : (y.atHeader h rb).targets = (y.targets.map (Loc.atHeader h x.name)).eraseDups := by
         unfold Holder.atHeader
-        rw [if_pos hmy, hn]
+        rw [ite_eq_left hmy, hn]
       have hx : (x.atHeader h rb).targets = (x.targets.map (Loc.atHeader h x.name)).eraseDups := by
         unfold Holder.atHeader
-        rw [if_pos hm]
+        rw [ite_eq_left hm]
       rw [hy] at hp
       rw [hx]
       exact has_atHeader.mpr (hr.1 (stable_atHeader hs) (has_atHeader.mp hp))
@@ -1673,7 +1673,7 @@ theorem Retains.atHeader {h : Nat} {y x : Holder Ty} (hr : Retains h y x) (hn : 
       rw [hasSet_atHeader hm]
       exact hr.2 (stable_atHeader hs) hp
   · have hmy : ¬ rb.contains y.name = true := by rw [hn]; exact hm
-    simpa only [Holder.atHeader, if_neg hmy, if_neg hm] using hr
+    simpa only [Holder.atHeader, ite_eq_right hmy, ite_eq_right hm] using hr
 
 /-- The captured value step `s` holds at endpoint `e`: a subscript's, a
 segment's or a page's index at 0, a range's ends at 0 and 1. -/
@@ -2126,7 +2126,7 @@ theorem FinalPass.forward (h : FinalPass allow tc pr b po extra) (hk : k < b.nod
   · rename_i hh
     have hrb : reboundAt b k = [] := by
       unfold reboundAt
-      rw [if_neg (by simpa using hh)]
+      rw [ite_eq_right (by simpa using hh)]
     obtain ⟨z, hz, hzn, hzv, hzr⟩ := hjoined x hx hv
     refine ⟨z, ?_, hzn, hzv, hzr⟩
     rw [hrb]
@@ -2294,7 +2294,7 @@ theorem Transfer.agrees [DecidableEq Ty] {val val' : Valuation} {trace : History
         · have hmy : rb.contains y.name = true := by rw [hn]; exact List.contains_iff_mem.mpr hm
           have hyt : (y.atHeader k rb).targets = (y.targets.map (Loc.atHeader k y.name)).eraseDups := by
             unfold Holder.atHeader
-            rw [if_pos hmy]
+            rw [ite_eq_left hmy]
           have hp' := locHolds_atHeader (tc := tc) (v := val) (st := store) (act := act) k y.name l ts held.base
           rw [hp] at hp'
           obtain ⟨u, hu, _, hu'⟩ := ht.1
@@ -2309,7 +2309,7 @@ theorem Transfer.agrees [DecidableEq Ty] {val val' : Valuation} {trace : History
         · have hmy : ¬ rb.contains y.name = true := fun e => hm (hn ▸ List.contains_iff_mem.mp e)
           have hyt : y.atHeader k rb = y := by
             unfold Holder.atHeader
-            rw [if_neg hmy]
+            rw [ite_eq_right hmy]
           rw [hyt] at ht
           obtain ⟨u, hu, _, hu'⟩ := ht.1 (stable_holds tc val store act ts held.base (t := (k, x.name)))
             ⟨l, hl, (hg.holders.paths y hy l hl).1, hp⟩

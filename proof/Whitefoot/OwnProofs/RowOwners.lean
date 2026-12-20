@@ -174,7 +174,7 @@ private theorem vacant_part {v w : Owned} {i : Nat} {rest q : Path}
           have gi : e'.get i = none := by rw [get]; simp
           simp [Owned.at?, gi]
         · have ho := hq.resolve_left (fun eq => hk (List.cons.inj eq).1)
-          have gk : e'.get k = e.get k := by rw [get, if_neg hk]
+          have gk : e'.get k = e.get k := by rw [get, ite_eq_right hk]
           simpa only [Owned.at?, gk] using ho
   | cons j tail ih =>
     rcases nested hs with ⟨_, _, ps, qs, x, y, rfl, rfl, hx, hy, h⟩ | ⟨e, x, y, rfl, hx, hy, h⟩
@@ -190,7 +190,7 @@ private theorem vacant_part {v w : Owned} {i : Nat} {rest q : Path}
           apply ih hy
           simpa only [Owned.at?, hx, List.cons.injEq, true_and] using hq
         · have ho := hq.resolve_left (fun eq => hk (List.cons.inj eq).1)
-          have gk : e'.get k = e.get k := by rw [get, if_neg hk]
+          have gk : e'.get k = e.get k := by rw [get, ite_eq_right hk]
           simpa only [Owned.at?, gk] using ho
     cases q with
     | nil => simp [Owned.at?] at hq
@@ -1430,6 +1430,35 @@ private theorem swap_side {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {a : AStat
       rcases hr' with rfl | rfl <;> simp [Ev.valueWrites, RPlace.wholeBinding, hy', hs]
     exact hready.2 y (path_owner hy' hnd' hpt (not_ref_of hpf hnd' hwhole))
 
+/-- Event typing supplies the type of each covered field used by its release. -/
+private theorem covered_type {c : Ctx Ty} {l : Leaf Ty} {v : Option Nat}
+    {bs : List (String × Nat)} {cov : List Nat} {i : Nat}
+    (typed : armFieldsTyped c.tc c.body l v bs cov = true) (hi : i ∈ cov) :
+    ∃ t, (coveredTypes c l v)[i]? = some t := by
+  suffices bound : i < (coveredTypes c l v).length from ⟨_, List.getElem?_eq_getElem bound⟩
+  cases l with
+  | lit _ => simp [armFieldsTyped] at typed
+  | use p mode =>
+    cases ty : c.body.placeTy c.tc p with
+    | none => simp [armFieldsTyped, ty] at typed
+    | some t =>
+      cases v with
+      | none =>
+        by_cases struct : (c.tc.elem t).isNone && (c.tc.variants t).isEmpty && !c.tc.releaseAction t &&
+            !c.tc.handle t && !c.tc.primitive t
+        · simp only [armFieldsTyped, ty, Option.bind_some, ite_eq_left struct] at typed
+          simp only [Bool.and_eq_true] at typed
+          have bound := of_decide_eq_true (List.all_eq_true.mp typed.1.2 i hi)
+          simpa only [coveredTypes, leafTy, ty, Option.map_some, Option.getD_some] using bound
+        · simp only [armFieldsTyped, ty, Option.bind_some, ite_eq_right struct, Bool.false_eq_true] at typed
+      | some v =>
+        cases fields : (c.tc.variants t)[v]? with
+        | none => simp [armFieldsTyped, ty, fields] at typed
+        | some fs =>
+          simp only [armFieldsTyped, ty, Option.bind_some, fields, Bool.and_eq_true] at typed
+          have bound := of_decide_eq_true (List.all_eq_true.mp typed.1.2 i hi)
+          simpa only [coveredTypes, leafTy, ty, Option.bind_some, fields, Option.getD_some] using bound
+
 /-- Every place an event writes is of a binding live after it, a temporary
 its releases release, a binding it writes a reference to, or an argument
 temporary. -/
@@ -1614,11 +1643,9 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp h
         obtain rfl := List.mem_singleton.mp hl
         obtain rfl := binding_root hy
-        have htt' : cov.all (fun i => ((coveredTypes c l' (some v))[i]?).isSome) = true := by
-          simpa [Ev.temporariesTyped, hc] using htt
-        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp htt' i hi)
+        obtain ⟨t, ht⟩ := covered_type (c := c) (l := l') (v := some v) (bs := bs) hok.formed.typed hi
         refine .inr (.inl ⟨t, List.mem_append_right _ ?_⟩)
-        rw [if_pos hc]
+        rw [ite_eq_left hc]
         exact List.mem_filterMap.mpr ⟨i, hi, by simp [ht]⟩
       · simp at h
   | destructure l' bs cov =>
@@ -1635,11 +1662,9 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
         obtain ⟨i, hi, rfl⟩ := List.mem_map.mp h
         obtain rfl := List.mem_singleton.mp hl
         obtain rfl := binding_root hy
-        have htt' : cov.all (fun i => ((coveredTypes c l' none)[i]?).isSome) = true := by
-          simpa [Ev.temporariesTyped, hc] using htt
-        obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp htt' i hi)
+        obtain ⟨t, ht⟩ := covered_type (c := c) (l := l') (v := none) (bs := bs) hok.formed.typed hi
         refine .inr (.inl ⟨t, List.mem_append_right _ ?_⟩)
-        rw [if_pos hc]
+        rw [ite_eq_left hc]
         exact List.mem_filterMap.mpr ⟨i, hi, by simp [ht]⟩
       · simp at h
   | call f args ws d tail =>
@@ -2521,12 +2546,9 @@ private theorem live {C P : Type} [Code C P] (d : RowContext C P Ty) :
   simp only [Bool.and_eq_true] at acts
   have hm := acts.1.2
   have hc := acts.2
-  have hbr := (stepLeaves_parts leaves).2.1
-  have hfit : pendingFit (ctxAt d.R.tc (d.R.pr d.fn) d.b d.j) d.store d.input d.node.evs
-      d.ctl.pendingDest = true := by
-    unfold stepLeaves at leaves
-    simp only [Bool.and_eq_true] at leaves
-    exact leaves.2
+  have facts := stepLeaves_parts leaves
+  have hbr := facts.boundRefsHeld
+  have hfit := facts.pendingFit
   obtain ⟨hacc, hform, _, htyped, _, hrows, _, _, hnames, _, _, _, _, _, _, law⟩ := d.reached.1
   have hland : resultsLandDead d.R.tc d.R.pr d.R.prog = true := by
     have h := hform

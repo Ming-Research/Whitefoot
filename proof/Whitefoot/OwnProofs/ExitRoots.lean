@@ -366,7 +366,7 @@ private theorem from_capture (d : RowRun C P Ty) {g : Holder Ty} (hg : g ∈ d.o
     RowRun.captures] using last)
   obtain ⟨held, ts, get, ht, sel⟩ := points
   obtain ⟨now, _, _, form, l, hl, holds⟩ :=
-    last_held (stepLeaves_parts d.stepChecks.2).2.1 last get ht
+    last_held (stepLeaves_parts d.stepChecks.2).boundRefsHeld last get ht
   have outside := StackOrder.passedOutsideAt d.reached d.f.act
   rcases sel with sel | ⟨q, hq, root⟩
   · left

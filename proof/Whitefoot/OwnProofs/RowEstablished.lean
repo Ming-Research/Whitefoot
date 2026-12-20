@@ -40,7 +40,7 @@ analysis's state after the node, but at the places its control writes later
 theorem RowContext.fitsAfterRow (d : RowContext C P Ty) :
     fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true := by
   rw [d.output_after]
-  exact (stepLeaves_parts d.stepChecks.2).2.2.2.2.2.1
+  exact (stepLeaves_parts d.stepChecks.2).fitsAfter
 
 /-- The three parts of `fitsIn` after the row. -/
 theorem RowContext.fitParts (d : RowContext C P Ty) :
