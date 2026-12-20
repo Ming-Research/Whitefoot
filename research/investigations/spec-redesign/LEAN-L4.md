@@ -2682,6 +2682,86 @@ experiment must not invoke `RowEventsAgree` or either conclusion it
 is meant to support. Test also that the frame selects exactly
 `selPlaces` at an entry for arbitrary held values and row paths.
 
+On `65c4af094`, [proof 50580610205](https://github.com/Ming-Research/Whitefoot/actions/runs/50580610205)
+passed. The cached build took 261.589 s against 75 s. In
+`OwnProofs/RowEntries.lean`, `framesDistinct` proves the specialization
+suggested by #1146's observation 5079 and `RowContext.sharedAtBoundary`
+proves the map result with exactly the two premises above.
+`CallCover.lean` proves `rowPlacesHeld_entry` without hypotheses about
+the values or the program. The fixtures also check recording and absence
+of a race at the cut, and exercise the two state restrictions separately.
+The L4 instances have no lowering patches. The general creation walk
+lemma in `Fixtures/LoweringWalks.lean` and `cells_lawful` in
+`Fixtures/OwnershipAtomicRealizes.lean` apply. The fixture runs do not
+constitute universal realization proofs. Both part 4d statements remain
+open.
+
+**Proof obligations after the trial.** These are deductions to check
+in Lean, not results of the runs.
+
+1. Give both consumers the same self-call argument lemma. At the boundary
+   preceding the call, each reference actual resolves to the selection
+   stored in its final argument temporary, with holder validity there,
+   no residual dereference and `RowEdit.selectionTyped` in the final
+   store. Use `RowRun.preparedAt` for the end of the operands,
+   `argumentSources` at the individual operand and `tailArgsHeld` at
+   the end of the row. Equate the earlier records with the holder by
+   `prefixFacts` and the newest binding argument of `RowBinding`.
+   Successful fresh steps exclude residual dereference by `parentFits`.
+   A value argument can consume only from a local own-mode root here
+   (`consumeRejection`, `Body.atomicsFormed`). A reference actual is
+   under an incoming parameter (`tailArgsFromParams`). Prove that
+   its root, base and reads are outside the activation, then replay
+   across those consumptions and the reserved temporary writes. Only
+   scope exits can follow and they have no row accesses. Check this
+   with a rebinding before the call, a move on each side of a reference,
+   and a re-slice with no elements. Do not identify the stores.
+2. For entry types use the actual selection from `Cover.lean`, before
+   `writesUnderRow` forgets it. On the same parameter a write descends
+   from its target or one of its sibling slots. On a different one the
+   incoming comparison excludes a strict ancestor, including when the
+   other projection has no place. Use `RowKept.Edit.typed` for each
+   edit. `OutsideActivation` covers other bindings only. For a state
+   root, exclude a statement's own access by `atomicSources` and trace
+   the resolved location back to a parameter by the same prefix proof.
+   For a state type lookup use stack order at every frame cut and the
+   separation of atomic binders from ordinary writes. A begin stands
+   alone and has no reached state target. Constant roots use the existing
+   clause of `typedAt`. For a temporary, extend the address route by the
+   slots component and index for a range, and use `rowTemporariesFit`
+   with no pending destination to supply occupancy of the selected
+   value and its parents. Induct using `walk_field` and `walk_slot` to
+   obtain `typeUnder`. A shape alone would not fix the declared type.
+3. For separation carry entry selections through the final cut of
+   `rowPrefixReferences`. Compare only the corresponding temporaries,
+   using the event input, `sharedAtBoundary`, `RowComparison.operand`,
+   `substRow_mem` and `refArgsApart`. Extend both selected walks by
+   row steps when they succeed. Use the boundary's first access or the
+   final comparison for `RowComparisonSound`. When the other actual
+   holds elements and has a nonempty row suffix, the extension fails.
+   Prove only exclusion of a strict ancestor there. In the paired walk
+   of `ov_besideFrom`, stop at the unextended right end. Separation
+   earlier gives disjoint descendants. Otherwise the remaining left
+   walk descends from the common selection, whose siblings have equal
+   depth. Use the same argument on the mapped walks of one identity
+   and cut mixed covers at their known prefixes. For distinct parameter
+   roots, `apartGround` supplies a concrete covering pair. An entry
+   extending into the failed projection could not have selected, so
+   use the covering prefix at or above the argument, as in
+   `RowPrefixWindows.lean`. This last case is why simply applying
+   `Selected.extend` twice is insufficient. Requiring every projected
+   row path to select would also eliminate the separate-binding control.
+
+The argument lemma serves both proofs. Isolate its statement before
+writing the three proofs independently. The type proof needs the
+incoming separation in `frameAgrees`, never the output separation.
+The separation proof uses the same incoming frame, never the output
+typing. An implication proves only its conditional result until its
+inputs are discharged (`proof/Theorems.lean` checks exact types).
+The neighboring prefix-reference, comparison and binding proofs have
+1,021, 952 and 1,439 lines on this revision. These are comparisons for
+planning, not measurements of the new proofs.
+
 ### Block D's ownership after a row (#1013)
 
 Do the program and step premises imply both clauses of `RowOwnersLive`?
