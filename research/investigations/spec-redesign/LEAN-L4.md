@@ -5213,20 +5213,17 @@ the fixtures check their lengths separately from the step judgment.
 In `sliceWithSwap` the loop joins `a.0` and `a.1` in the cover for
 `s`. At node 4, `s` names `a.0` and `r` names the two-element `c`.
 The row exchanges `s^` and `b` [OP-11], binds `r = &s^`, then forms
-`z = &r^[2..2]` [REF-4]. The bound on `r^` holds at row entry in
-both runs, but `r` holds `s^` when the slice is formed, so the judgment
-asks the bound of `s^`. The fixture states it only where `a.0` has two
-elements at entry and no exchange precedes the rebinding: a fact is read at row
-entry, across the exchange, and would admit the exchange from two to one that
-puts the slice past the end, as `directSliceAfterSwap` shows for an exact path.
-There the judgment accepts exactly the slice the machine can form. Where `a.0`
-has one element at entry no true bound of two is stated of it, and the judgment
-refuses a slice the machine can form after the exchange from one to two. The
-fixtures read the premises beside the judgment's acceptance and check its
-verdict apart. A refused formation leaves its reference unbound in the
-analysis' state, so the run reports node 4 as unrealized for every refused
-slice, whether or not the machine forms it; only the accepted slice and the
-page pass the run with no finding.
+`z = &r^[2..2]` [REF-4]. The bound on `r^` held at row entry in the
+original fixtures. At formation `r` held `s^`, so the judgment asked for
+the bound of `s^`. The original fixture gave that fact only if `a.0`
+had two elements at entry and no exchange preceded rebinding. The static
+answer used the entry descriptor. An exchange from two to one would let
+that answer admit an invalid slice, as `directSliceAfterSwap` showed on an
+exact path. An exchange from one to two could make the slice valid even
+though its old base supplied no such fact. The fixture checks the companion
+premises separately from static acceptance. A refused formation leaves
+its reference unbound in the analysis, so the realization check can also
+report the difference from the machine's raw selection.
 Following the new binding gives the right place, `a.0`.
 Reading its entry descriptor would still give the wrong length.
 The exchange from one to two makes the slice legal, and the exchange
@@ -5318,6 +5315,26 @@ line breaks, both exit 1 on formation, at `0_u64 < a^.len` (OP-4) and
 the second window's length is dropped and a test of `a^.len == 1_u64`
 guards formation after the exchange. Both exit 0. The probe records the
 source verdicts, the full input generator and the compiler invocation.
+
+The static judgment follows each bound over the preceding writes, newest
+first. A definite exchange target maps the bound to the other operand's
+value [OP-11, STATE-3]. A separated write leaves the read unchanged. A
+write that may change the read and supplies no definite predecessor leaves
+the obligation unproved. A successful walk asks the existing derivation
+for the bound at row entry over the resulting subject. All alternatives of
+a reference must pass, and both exchange operands are resolved before the
+exchange. The realization check still selects the storage in the actual
+formation store.
+
+The [extended pre-fix fixtures](https://github.com/Ming-Research/Whitefoot/actions/runs/50558478853/job/156003292900)
+admitted the slice between two exchanges using its true entry bound of two,
+and rejected the legal slices whose bound came only from the donor. The
+fixtures check the intermediate length even where the row's entry and exit
+lengths agree. They also check an unrelated exchange before formation, a
+captured slice across an unrelated later exchange, loss of a donor bound
+after a write, and an in-bounds Ring reference whose only proof is the
+donor's. The two negative Ring offsets distinguish the logical length
+from whether the wrapped slot holds a value.
 
 ### Block B's corrections (#815)
 
