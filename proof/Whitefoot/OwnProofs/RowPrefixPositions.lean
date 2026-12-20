@@ -169,7 +169,7 @@ private theorem selections_at (d : RowRun C P Ty) (pre : List (Ev Ty)) (e : Ev T
     ⟨d.input, 0, 0, []⟩ pre e post ?_
   rw [← events]
   have mem : e ∈ d.node.evs := by rw [events]; simp
-  exact enabled_check check mem kind
+  exact enabled_check check.2 mem kind
 
 private theorem same_access_places {accs : List Access} {i j : Nat}
     (ok : sameAccessPlace accs i j = true) :

@@ -10,6 +10,11 @@ retired, and carry an `Owner-approved:` line, a field since retired.
 Nodes: development/verification
 
 Summary: The declared lot size is a maximum, so the engine can take a single ready work. The engine merges a lot only after the full check passes on its last commit. When a multi-work lot fails, the engine checks earlier commits to find the first failing work and can merge the passing works before it. The decision works-are-merged-in-lots-the-declaration-sizes records the grounds for batching. The decision main-pushes-reuse-verified-batch-checks records why Gate, I/O hosts and sanitizers verify the App's `wf-agents check` before reusing results on a push to main. The decision gate-runs-where-a-merge-is-decided refers to it for main pushes.
+## 2026-12-19 L4 checks shared state at atomic boundaries before the two binding proofs
+
+Nodes: language/soundness-proof
+
+Summary: In #1516 the architect chose option 1 for the owner in state-evidence version 1 and split version 3. The decision l4-shared-state-evidence-is-a-realization-premise requires agreement with creation at begin and state fit at guard evaluation, row exit and handback. Each program instance checks these premises while their general derivation remains separate. The decision l4-block-d-is-proved-in-thirty-two-parts lets the last binding's selection and slot occupancy proofs proceed independently after the shared checks.
 
 ## 2026-12-16 L3 compares instance keys under the nominal argument order
 

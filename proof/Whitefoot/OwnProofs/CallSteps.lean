@@ -8083,6 +8083,57 @@ private theorem fillNested {tc : TypeCells Ty} {s : Store} {rt : Root → Option
     · rw [holdsFitExcept_drop (Bool.eq_false_iff.mpr under) (apart H List.mem_cons_self)] at fit
       exact tail fit
 
+/-- A begin's waiting binder waits for a captured state. -/
+private theorem waitingBinder_state {P : Type} {ctl : Control P} {node : Node Ty} {x : String} {q : Place}
+    (h : ctl.waitingBinder node = some (x, q)) : ∃ o, q.root = .state o := by
+  cases ctl with
+  | atomicBegin o _ _ =>
+    simp only [Control.waitingBinder] at h
+    split at h
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨_, rfl⟩ := h
+      exact ⟨o, rfl⟩
+    · cases h
+  | _ => simp [Control.waitingBinder] at h
+
+/-- The open statement's state is a captured state. -/
+private theorem openState_state {b : Body Ty} {j : Nat} {s : Store} {act : ActId} {q : Place}
+    (h : b.openState j s act = some q) : ∃ o, q.root = .state o := by
+  unfold Body.openState at h
+  obtain ⟨x, _, hx⟩ := Option.bind_eq_some_iff.mp h
+  unfold boundState at hx
+  split at hx
+  · obtain rfl := Option.some.inj hx
+    exact ⟨_, rfl⟩
+  · cases hx
+
+/-- The content exemptions of a selection beyond the row's holes are
+captured states. -/
+private theorem selectionHoles_state {P : Type} {entry : Store} {b : Body Ty} {act : ActId} {j : Nat}
+    {node : Node Ty} {ctl : Control P} {name : String} {H : Place}
+    (h : H ∈ selectionHoles entry b act j node ctl name) :
+    H ∈ rowHoles entry b act ctl.pendingDest ∨ ∃ o, H.root = .state o := by
+  unfold selectionHoles at h
+  rcases List.mem_append.mp h with h | h
+  · exact .inl h
+  · right
+    have opened (hq : H ∈ (b.openState j entry act).toList) : ∃ o, H.root = .state o := by
+      cases ho : b.openState j entry act with
+      | none => simp [ho] at hq
+      | some q =>
+        simp only [ho, Option.toList_some, List.mem_singleton] at hq
+        subst hq
+        exact openState_state ho
+    unfold referentHoles at h
+    split at h
+    · exact opened h
+    · rename_i x q hw
+      split at h
+      · rcases List.mem_cons.mp h with rfl | h
+        · exact waitingBinder_state hw
+        · exact opened h
+      · exact opened h
+
 /-- A reference parameter's root selects what its entry binding holds. -/
 private theorem rootSel_entry {s : Store} {act : ActId} {x : String} {sel : Sel}
     (h : rootSel s act (.refParam x) = some sel) :
@@ -8266,14 +8317,22 @@ private theorem RowContext.passedReady (d : RowContext C P Ty) (seq : d.R.prog.s
         simp only [hd, lookup] at fits qual
         obtain ⟨a, addrq, fitq⟩ := selFits_member fits qual target
         obtain rfl : u = a := Option.some.inj (addr.symm.trans addrq)
-        have holeOf (H : Place) (hH : H ∈ rowHoles d.m.store d.b d.f.act d.ctl.pendingDest) :
-            H ∈ d.ctl.pendingDest ∨ H ∈ rowHoles d.m.store d.b d.f.act [] := by
-          simp only [rowHoles, List.mem_append, List.nil_append] at hH ⊢
-          exact hH
-        have destApart (H : Place) (hH : H ∈ d.ctl.pendingDest) : H.root ≠ q.root := fun eq => by
-          have inside := dests H hH
-          rw [outsideAct_of_root eq, hout] at inside
-          cases inside
+        have holeOf (H : Place) (hH : H ∈ selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl g.name) :
+            (H ∈ d.ctl.pendingDest ∨ ∃ o, H.root = .state o) ∨ H ∈ rowHoles d.m.store d.b d.f.act [] := by
+          rcases selectionHoles_state hH with hH | hs
+          · simp only [rowHoles, List.mem_append, List.nil_append] at hH ⊢
+            rcases hH with hd | he
+            · exact .inl (.inl hd)
+            · exact .inr he
+          · exact .inl (.inr hs)
+        have destApart (H : Place) (hH : H ∈ d.ctl.pendingDest ∨ ∃ o, H.root = .state o) :
+            H.root ≠ q.root := fun eq => by
+          rcases hH with hd | ⟨o, ho⟩
+          · have inside := dests H hd
+            rw [outsideAct_of_root eq, hout] at inside
+            cases inside
+          · rw [ho] at eq
+            simp [RowEdit.addressTy, ← eq, RowKept.state_untyped seq] at addr
         by_cases cov : ∃ E ∈ rowHoles d.m.store d.b d.f.act [], E.covers q = true
         · obtain ⟨E, hole, cover⟩ := cov
           have rootE : q.root = E.root := (ov_covers_iff.mp cover).1
@@ -8286,7 +8345,8 @@ private theorem RowContext.passedReady (d : RowContext C P Ty) (seq : d.R.prog.s
             by_cases eq : E = q
             · subst eq
               exact .inl heldE
-            · exact .inr (occ q qw (.inr ⟨E, hole, cover, eq⟩))
+            · exact .inr (occ q qw (.inr ⟨E, by unfold rowEntryTargets; exact List.mem_append_left _ hole,
+                cover, eq⟩))
           cases hr : q.root with
           | binding act' y =>
             rw [if_pos (by simp [Root.isConstant])]
@@ -8298,7 +8358,7 @@ private theorem RowContext.passedReady (d : RowContext C P Ty) (seq : d.R.prog.s
             exact ⟨present, last⟩
           | state o => simp [RowEdit.addressTy, hr, RowKept.state_untyped seq] at addr
           | frozen _ | word _ => simp [RowEdit.addressTy, hr, Realized.rootTy, stackRootTy] at addr
-        · have apartAll (H : Place) (hH : H ∈ rowHoles d.m.store d.b d.f.act d.ctl.pendingDest) :
+        · have apartAll (H : Place) (hH : H ∈ selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl g.name) :
               H.covers q = false := by
             rcases holeOf H hH with hd | he
             · exact Bool.eq_false_iff.mpr fun c => destApart H hd (ov_covers_iff.mp c).1.symm
