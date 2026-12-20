@@ -434,7 +434,7 @@ private def typed := p.typed fixtureParams l3Fixture
   | _ => false
 -- MOD-4 is the one report of either module's chapter 5 judgments.
 #guard (tagged (chapter5Judgments fixtureParams) typed rootMod).map (fun x => (x.2.rule, x.2.site, x.2.payload)) ==
-  [("MOD-4", ⟨rootIface, 0, 22⟩, ["pkg::data::k", "a local declaration would shadow the alias"])]
+  [("MOD-4", ({ file := rootIface, start := 0, stop := 22 } : Site), ["pkg::data::k", "a local declaration would shadow the alias"])]
 #guard (tagged (chapter5Judgments fixtureParams) typed dataMod).isEmpty
 #guard p.unitModules.all fun m => (type6Inventory fixtureParams l3Fixture typed.untyped m).isEmpty
 #guard p.unitModules.all fun m => (moduleStaged fixtureParams l3Fixture typed.untyped m).isEmpty
