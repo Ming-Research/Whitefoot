@@ -319,6 +319,43 @@ private def arrayCycle (size : CTerm) : Program :=
 #guard accepted (arrayCycle (.num 1))
 #eval expectCycle "open array length" (arrayCycle (.name "n"))
 
+-- Both occurrences of n refer to one operand row (CONST-1, FN-6).
+private def constOpCycle (left right : CTerm) : Program :=
+  constructed [unitGeneric "f" [{ name := "n", kind := "const", ty := tyP "u64" }] 100
+    [callStmt "f" [cOp left "+" right] 102], mainWith []]
+
+#guard accepted (constOpCycle (.num 1) (.num 1))
+
+open Kernel.L3 in
+#eval expectCycle "repeated const operand" (constOpCycle (.name "n") (.name "n")) fun r =>
+  let a := Argument.constant (.op "+" (.param 0) (.param 0))
+  let f := (DeclRef.decl rootMod "f").text
+  let arg := ArgumentTable.render a
+  r.payload == [f, f, arg] && r.repair.isSome && (arg.splitOn "CArg.param").length == 2
+
+open Kernel.L3 in
+#eval show IO Unit from do
+  let n := Argument.constant (.param 0)
+  let sum := Argument.constant (.op "+" (.param 0) (.param 0))
+  let t := (ArgumentTable.closedTable [sum]).table
+  let refs := (ArgumentTable.compact sum).map Prod.snd
+  unless decide (t = [(sum, false), (n, false)]) && refs == [[], [0, 0]] do
+    throw (IO.userError s!"FN-6 const closedness rows {repr t}, references {repr refs}")
+
+-- The operation uses its children's results even when the supplied
+-- lookup disagrees with the standalone closedness of the operands.
+open Kernel.L3 in
+#guard
+  let sub := Argument.constant (.op "-" (.param 0) (.lit 1))
+  let rev := Argument.constant (.op "-" (.lit 1) (.param 0))
+  let add := Argument.constant (.op "+" (.param 0) (.lit 1))
+  ArgumentTable.close sub (fun _ => true) &&
+    !(ArgumentTable.close rev (fun a => decide (a = .constant (.lit 1)))) &&
+    !(ArgumentTable.close sub (fun a => decide (a = .constant (.lit 1)))) &&
+    (ArgumentTable.compact sub).map Prod.snd == [[], [], [0, 1]] &&
+    ArgumentTable.render sub != ArgumentTable.render rev &&
+    ArgumentTable.render sub != ArgumentTable.render add
+
 -- FN-6 and DIAG-5 require the cycle, changed argument and a repair.
 #eval expectCycle "cycle report" (constructed [
     unitGeneric "f" [{ name := "T" }] 100 [callStmt "g" [tyN "Option" [tyN "T"]] 102],
