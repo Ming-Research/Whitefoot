@@ -55,7 +55,8 @@ private theorem resolve_path_decl
       · contradiction
     · contradiction
 
-private theorem lookup_decl (res : LookupExtendsResolve) {u : NameUse} {c : DeclClass}
+/-- A lookup finds a declaration only in a module its scope may name. -/
+theorem lookup_decl (res : LookupExtendsResolve) {u : NameUse} {c : DeclClass}
     (h : lookup sc u = .ok (.target (.decl (.decl n name) d) c)) :
     sc.p.mayName sc.m n = true := by
   have hr := res sc u _ _ h
