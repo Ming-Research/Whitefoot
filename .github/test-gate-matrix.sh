@@ -127,8 +127,8 @@ batch_matrix "$selected_base"
 has "$matrix" 'map(.group) == ["static"]' 'a reverted compiler edit counted in the net change'
 # gate.yml chooses between the groups a change needs and every group by the
 # run's context: an engine candidate and an automatic pull request or branch
-# check select, and an author's manual run, a push to main, the weekly run, a
-# run asking for macOS and a head equal to its base take the full inventory.
+# check select, and an author's manual run, a push to main, the weekly run (a
+# dispatch of main), a run asking for macOS and a head equal to its base take the full inventory.
 # The batch above changes only proof, so each answer is static alone or whole.
 tip=$(batch_git rev-parse HEAD)
 context() { # context PLATFORMS HEAD BASE EVENT REF WORKFLOW [CALL]
@@ -150,7 +150,21 @@ selects_static pull_request refs/pull/5/merge gate
 selects_static push refs/heads/feature gate
 selects_all workflow_dispatch refs/heads/feature gate
 selects_all push refs/heads/main gate
-selects_all push refs/heads/feature weekly
+selects_all workflow_dispatch refs/heads/main weekly
+# weekly.yml's called gate takes every group only through the dispatch rule: its
+# event is the caller's workflow_dispatch on main and it passes no call. A copy
+# of the script without that rule must select static alone for that context,
+# which shows the context assertion above fails when the rule is lost.
+mutant=$work/mutant
+mkdir -p "$mutant/.github"
+cp "$here/../Makefile" "$mutant/Makefile"
+cp "$here/change-scope.sh" "$mutant/.github/change-scope.sh"
+sed 's/^    elif \[ -z "\$full" \] && \[ -z "\${GATE_CALL:-}" \] &&$/    elif false \&\&/' "$script" > "$mutant/.github/gate-matrix.sh"
+cmp -s "$script" "$mutant/.github/gate-matrix.sh" && fail 'the dispatch rule was not found in the script'
+(cd "$repo" && env -u GATE_CALL GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REF=refs/heads/main GITHUB_WORKFLOW=weekly \
+    sh "$mutant/.github/gate-matrix.sh" "$linux" --run "$tip" "$selected_base") > "$work/out" || fail 'the script without the dispatch rule failed'
+matrix=$(sed -n 's/^matrix=//p' "$work/out")
+has "$matrix" 'map(.group) == ["static"]' 'without the dispatch rule the weekly context should select only static'
 context "$linux" "$tip" "$tip" workflow_dispatch refs/heads/main gate batch-call
 has "$matrix" "map(del(.os)) == $inventory" 'a head equal to its base did not select the whole inventory'
 context "$both" "$tip" "$selected_base" workflow_dispatch refs/heads/main gate batch-call

@@ -13,9 +13,10 @@
 # is the choice gate.yml makes for a checked revision: the groups its changes
 # need against BASE for an engine candidate (GATE_CALL set) and for an
 # automatic pull request or branch check, and every group for an author's
-# manual run, a push to main, the weekly run of weekly.yml (GITHUB_WORKFLOW),
-# a run that asks for macOS and a head equal to its base. It reads GATE_CALL,
-# GITHUB_WORKFLOW, GITHUB_REF and GITHUB_EVENT_NAME.
+# manual run, a push to main (the weekly run of weekly.yml is a manual run of
+# main, its called gate has the caller's event and no call), a run that asks
+# for macOS and a head equal to its base. It reads GATE_CALL, GITHUB_REF and
+# GITHUB_EVENT_NAME.
 #
 # Prints lines for gate.yml to append to $GITHUB_OUTPUT:
 #   matrix=<JSON array of {group, shard, name, os}, one object a job>
@@ -43,9 +44,7 @@ if [ "$mode" = --run ]; then
     case $platforms in
         *macos*) full='the run asks for macOS, as a release does' ;;
     esac
-    if [ -z "$full" ] && [ "${GITHUB_WORKFLOW:-}" = weekly ]; then
-        full='the weekly run checks every group on main'
-    elif [ -z "$full" ] && [ "$3" = "$4" ]; then
+    if [ -z "$full" ] && [ "$3" = "$4" ]; then
         full='the head is its own review base, so no change names the groups'
     elif [ -z "$full" ] && [ -z "${GATE_CALL:-}" ] &&
         { [ "${GITHUB_REF:-}" = refs/heads/main ] || [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ]; }; then
