@@ -408,4 +408,34 @@ private def expectedOwners : List String :=
         ("Start" :: (List.range 9).map fun i => s!"D{i}").map (fun n => (DeclId.program rootMod n, 0))
   | _ => false
 
+namespace RecursionInputs
+
+open BundleSelection
+
+/-- `struct P<T> { rest: Box<P<Option<T>>>; }` in the interface of the
+library module x, which a source bundle selects. The field supplies a
+growing argument to P on the self-edge, so FN-6 rejects it. -/
+private def growsInX : Program :=
+  let d : DeclView :=
+    { kind := .struct, name := "P", isPublic := true, generic := true,
+      site := ⟨x.interfaceFile, 40, 47⟩, header := { generics := [{ name := "T" }] },
+      fields := [{ name := "rest", ty := tyN "Box" [tyN "P" [tyN "Option" [tyN "T"]]],
+                   site := ⟨x.interfaceFile, 48, 72⟩ }] }
+  { direct with records := direct.records.map fun (f, r) =>
+      (f, if f == x.interfaceFile then { r with items := r.items ++ [.decl d] } else r) }
+
+private def originalFN6 (p : Program) (m : ModId) : List Staged :=
+  (moduleChecks fixtureParams l3Fixture p m (Inventory.ofProgram fixtureParams l3Fixture p)
+    p.nominals p.unitOrdinal).recursion
+
+private def inputFN6 (p : Program) (m : ModId) : List Staged :=
+  ((L3.ModuleInput.read p m).checks fixtureParams l3Fixture).recursion
+
+-- The original judgment of x reports FN-6, and the judgment of x on its
+-- restricted input gives the same reports.
+#guard growsInX.unitModules == expected && !(originalFN6 growsInX x).isEmpty
+#guard inputFN6 growsInX x == originalFN6 growsInX x
+
+end RecursionInputs
+
 end Kernel.Modules.Fixtures
