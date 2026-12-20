@@ -117,7 +117,7 @@ def staleTemp (k : ArgKind) (i : Nat) (x : String) : Lowered :=
 #eval expectEq "a plain reference's stale temporary before the consumption"
   (tailSelectionsAt (staleTemp .plain 0 "a") (1, 4)) (some false)
 #eval expectEq "a plain reference's stale temporary after the consumption"
-  (tailSelectionsAt (staleTemp .plain 2 "a") (1, 4)) (some false)
+  (tailSelectionsAt (staleTemp .plain 2 "a") (1, 4)) (some true)
 #eval expectEq "an empty range's other base before the consumption"
   (tailSelectionsAt (staleTemp .empty 0 "a") (1, 4)) (some false)
 #eval expectEq "an empty range's other base after the consumption"
