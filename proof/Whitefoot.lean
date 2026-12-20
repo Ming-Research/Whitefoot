@@ -443,6 +443,7 @@ import Whitefoot.TypeProof.SelectedCalls
 import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.ConstSources
 import Whitefoot.TypeProof.Interface
+import Whitefoot.TypeProof.FixedPoint
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ClosureWalk
 import Whitefoot.TypeProof.InstanceChecks
@@ -478,6 +479,7 @@ import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.Rows
 import Whitefoot.TypeProof.PartTypes
+import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.InstanceFiniteness
 import Whitefoot.TypeProof.PartsWalk
 import Whitefoot.TypeProof.EntryConsts
