@@ -36,6 +36,7 @@ use crate::semantic::model::{BindingId, CheckedMeasure, CheckedType, FloatType, 
 use crate::semantic::obligations::ObligationSubject;
 use crate::semantic::tests::with_semantics;
 
+mod clauses;
 mod invariants;
 mod one;
 mod soundness;
@@ -163,6 +164,10 @@ impl Derivation for Scripted {
     ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         Ok(self.contradictory)
     }
+
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(false)
+    }
 }
 
 fn proved() -> TypeRanges {
@@ -220,6 +225,10 @@ impl Derivation for Narrowing {
     ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         Ok(false)
     }
+
+    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        Ok(false)
+    }
 }
 
 /// A derivation that reads the state's facts at each point it is asked
@@ -263,6 +272,11 @@ impl Derivation for Reading {
         state: &mut State<'_>,
         point: Point,
     ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+        state.facts(point)?;
+        Ok(false)
+    }
+
+    fn basis(&mut self, state: &mut State<'_>, point: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         state.facts(point)?;
         Ok(false)
     }
