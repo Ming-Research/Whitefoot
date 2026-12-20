@@ -825,16 +825,20 @@ theorem fnArgTarget_origin {sc : NameScope} {q : Modules.Path} {pt : Point} {sit
     · cases h
     · cases h
 
-theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
-    {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
+theorem fnArgGroup_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
+    {r : DeclRef} {b : DeclView} (hg : fnArgGroup sc q pt site = some (.binding r b)) :
     ¬ q.comps.length < 2 ∧ groupTarget sc pt site { q with comps := q.comps.dropLast } = some (.binding r b) := by
-  have hg : fnArgGroup sc q pt site = some (.binding r b) := fnArgTarget_origin h
   by_cases short : q.comps.length < 2
   · simp [fnArgGroup, Modules.Path.memberQualifier?, short] at hg
   · refine ⟨short, ?_⟩
     by_cases kind : q.comps.dropLast.getLast?.any Modules.isTypeId = true
     · simpa [fnArgGroup, Modules.Path.memberQualifier?, short, kind] using hg
     · simp [fnArgGroup, Modules.Path.memberQualifier?, short, kind] at hg
+
+theorem fnArgTarget_member_prefix {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
+    {r : DeclRef} {b : DeclView} {j : Nat} (h : fnArgTarget sc q pt site = .ok (.member r b j)) :
+    ¬ q.comps.length < 2 ∧ groupTarget sc pt site { q with comps := q.comps.dropLast } = some (.binding r b) := by
+  exact fnArgGroup_member_prefix (r := r) (b := b) (fnArgTarget_origin h)
 
 theorem fnArgTarget_ordinary_ref {sc : NameScope} {q : Modules.Path} {pt : Point} {site : Site}
     {target : FnArgTarget} {r : DeclRef} (h : fnArgTarget sc q pt site = .ok target)

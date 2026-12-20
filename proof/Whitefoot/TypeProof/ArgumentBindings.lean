@@ -70,6 +70,85 @@ theorem binding_scope (source : Selection.InUnit u sc) (path : q ∈ sc.d.paths)
   obtain ⟨_, decl, kind, _⟩ := binding_source selected
   exact ⟨src, scope, ref, source.scope home scope, decl, kind⟩
 
+/-- The two places where a binding member can be supplied. An entry's
+own callee is separate from the raw tokens of its arguments. -/
+def MemberUse (d : DeclView) (pt : Point) (s : Site) (q : Modules.Path) : Prop :=
+  (pt = none ∧ ∃ e ∈ d.entries, e.qualifier = [] ∧ s = e.site ∧ q = e.fn) ∨
+    ∃ k rest, (pt, s, q, k, 0, rest) ∈ rawTokens d
+
+theorem MemberUse.raw {qs : Site} {items : List TyW}
+    (atRaw : RawFunction sc pt s qs q [] items) : MemberUse sc.d pt s q := by
+  obtain ⟨ordinal, k, a, rest, tail, token, _, read⟩ := atRaw
+  cases take : takeItems (rest.length + 1) (a + k) rest with
+  | none => simp [fnArgumentItems, take] at read
+  | some pair =>
+    obtain ⟨ws, more⟩ := pair
+    unfold fnArgumentItems at read
+    rw [take] at read
+    change some (ws.take a, ws.drop a, more) = some ([], items, tail) at read
+    have size := congrArg List.length (Prod.mk.inj (Option.some.inj read)).1
+    rw [List.length_take, taken_count take, List.length_nil] at size
+    have zero : a = 0 := by omega
+    subst a
+    exact .inr ⟨k, rest, List.mem_of_getElem? token⟩
+
+theorem MemberUse.path {d : DeclView} (use : MemberUse d pt s q)
+    (long : ¬ q.comps.length < 2) :
+    { q with comps := q.comps.dropLast } ∈ d.paths := by
+  have inPath : { q with comps := q.comps.dropLast } ∈ q.callablePaths := by
+    simp [Modules.Path.callablePaths, long]
+  rcases use with ⟨_, e, mem, _, _, rfl⟩ | ⟨k, rest, token⟩
+  · exact Selection.written_entry mem _ List.mem_cons_self _ inPath
+  · obtain ⟨_, _, _, hw, hm⟩ := Resolution.raw_origin token
+    exact Selection.written_raw hw _ hm _ inPath
+
+theorem Checked.member_step (h : Checked u sc) (kind : sc.d.kind = .binding)
+    (use : MemberUse sc.d pt s q) {j : Nat} (mem : DeclaredMember sc pt s q r b j) :
+    BindingStep sc.pr sc.l3 sc.p (.decl sc.m sc.d.name) r := by
+  have home : sc.m ∈ sc.p.unitModules := by
+    simpa [Modules.Program.unitModules, h.source.formed] using h.source.home
+  have decl : (sc.f, sc.d) ∈ moduleDecls sc.p sc.m :=
+    List.mem_flatMap.mpr ⟨_, h.source.file, List.mem_map.mpr ⟨_, h.source.decl, rfl⟩⟩
+  have self : NameScope.of sc.pr sc.l3 sc.p sc.m sc.f sc.d = sc := by
+    unfold NameScope.of
+    rw [← h.locals]
+  refine ⟨_, home, _, _, decl, kind, rfl, ?_⟩
+  right
+  rcases use with ⟨rfl, e, he, empty, rfl, rfl⟩ | ⟨k, rest, token⟩
+  · exact .inl ⟨e, he, empty, b, j, self.symm ▸ mem⟩
+  · exact .inr ⟨pt, s, q, k, rest, token, b, j, self.symm ▸ mem⟩
+
+/-- Resolution of the target binding's own header suffices to find the
+interface. Neither its application nor its entries have been expanded. -/
+theorem Checked.declaredInterface (h : Checked u sc) (reports : ApplicationReportChecks)
+    (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
+    (use : MemberUse sc.d pt s q) (group : fnArgGroup sc q pt s = some (.binding r b)) :
+    ∃ i, declaredBindingInterface sc r b = some i := by
+  obtain ⟨long, target⟩ := fnArgGroup_member_prefix group
+  have path := use.path long
+  obtain ⟨src, loc, _, _, decl, kind⟩ := binding_scope h.source path target
+  have other := h.enter reports pass records (h.source.binding path target) loc
+  have shape := other.shape
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
+  have present := eq_of_beq shape.2.2.2.2.2.1
+  rw [decl, kind] at present
+  obtain ⟨⟨name, args⟩, app⟩ := Option.isSome_iff_exists.mp present
+  obtain ⟨_, ir, i, found, _⟩ := other.names.1 name args (by rw [decl]; exact app)
+  rw [decl] at found
+  exact ⟨i, declaredBindingInterface_iff.mpr ⟨src, name, args, ir, loc, app, found⟩⟩
+
+/-- If the application checks left selection pending, the binding
+induction can still descend along the declared member. -/
+theorem Checked.missing_member (h : Checked u sc) (reports : ApplicationReportChecks)
+    (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
+    {qualifier : List TyW} (use : qualifier = [] → MemberUse sc.d pt s q)
+    (missing : MissingTable sc q pt s qualifier) :
+    qualifier = [] ∧ ∃ r b j, DeclaredMember sc pt s q r b j ∧ bindingInterface sc r b = none := by
+  obtain ⟨empty, r, b, group, absent, member⟩ := missing
+  obtain ⟨i, decl⟩ := h.declaredInterface reports pass records (use empty) group
+  obtain ⟨j, found⟩ := member i decl
+  exact ⟨empty, r, b, j, found, absent⟩
+
 theorem Checked.bindingKinds (h : Checked u sc) {items : List TyW} {dst : NameScope}
     {xs : List Argument} (binds : sc.d.bindsTo = some (q, items))
     (result : BindingResult sc q items dst xs) : xs.map Argument.kind = header dst := by

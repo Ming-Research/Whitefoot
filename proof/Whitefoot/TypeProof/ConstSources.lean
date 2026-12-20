@@ -517,7 +517,7 @@ section Applications
 variable {sc : NameScope} {pt : Point} {s : Site} {root head : Nat}
   {dom : Modules.Domain} {q : Modules.Path} {items : List TyW}
 
-private theorem taken_count {fuel n : Nat} {ts tail : TyW}
+theorem taken_count {fuel n : Nat} {ts tail : TyW}
     (h : takeItems fuel n ts = some (items, tail)) : items.length = n := by
   induction n generalizing fuel ts items tail with
   | zero =>
