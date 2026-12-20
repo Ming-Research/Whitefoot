@@ -13,7 +13,7 @@ open SourceRecord
 
 variable {d : DeclView} {pt : Point} {s : Site} {w : TyW} {row : ConstRoot}
 
-private def bindingHeader (d : DeclView) :=
+def bindingHeader (d : DeclView) :=
   d.bindsTo.toList.map fun (q, args) => appRoot none d.site (WTok.name q) args
 
 def headerTypes (d : DeclView) : List ConstRoot :=
@@ -22,7 +22,7 @@ def headerTypes (d : DeclView) : List ConstRoot :=
   d.fields.map (fun f => (none, f.ty, f.site)) ++
   (if d.constTy.isEmpty then [] else [(none, d.constTy, d.site)])
 
-private theorem header_eq (d : DeclView) : d.constHeader = bindingHeader d ++ headerTypes d := by
+theorem header_eq (d : DeclView) : d.constHeader = bindingHeader d ++ headerTypes d := by
   simp only [DeclView.constHeader, DeclView.constHeaderPrefix, headerTypes, bindingHeader,
     List.append_assoc]
 
