@@ -1,0 +1,373 @@
+round	scope	pair	order	arm	run	attempt	job	created	started	completed	seconds	queue_seconds	cpu
+wide-1-control	wide	1	1	control	49833834944	1	Select correctness groups	2026-12-16T15:31:52Z	2026-12-16T15:31:55Z	2026-12-16T15:32:11Z	16	3	
+wide-1-control	wide	1	1	control	49833834944	1	No temporary workflow	2026-12-16T15:32:12Z	2026-12-16T15:32:15Z	2026-12-16T15:32:21Z	6	3	
+wide-1-control	wide	1	1	control	49833834944	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:25Z	2026-12-16T15:37:35Z	310	3	INTEL(R) XEON(R) PLATINUM 8573C
+wide-1-control	wide	1	1	control	49833834944	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:25Z	2026-12-16T15:37:11Z	286	3	AMD EPYC 7763 64-Core Processor
+wide-1-control	wide	1	1	control	49833834944	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:24Z	2026-12-16T15:36:12Z	228	2	AMD EPYC 9V74 80-Core Processor
+wide-1-control	wide	1	1	control	49833834944	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:25Z	2026-12-16T15:36:32Z	247	3	AMD EPYC 7763 64-Core Processor
+wide-1-control	wide	1	1	control	49833834944	1	static (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:25Z	2026-12-16T15:34:37Z	132	3	Intel(R) Xeon(R) 6975P-C
+wide-1-control	wide	1	1	control	49833834944	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:25Z	2026-12-16T15:35:39Z	194	3	AMD EPYC 9V74 80-Core Processor
+wide-1-control	wide	1	1	control	49833834944	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:25Z	2026-12-16T15:37:08Z	283	3	INTEL(R) XEON(R) PLATINUM 8573C
+wide-1-control	wide	1	1	control	49833834944	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:25Z	2026-12-16T15:33:23Z	58	3	AMD EPYC 7763 64-Core Processor
+wide-1-control	wide	1	1	control	49833834944	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:25Z	2026-12-16T15:37:04Z	279	3	AMD EPYC 7763 64-Core Processor
+wide-1-control	wide	1	1	control	49833834944	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:24Z	2026-12-16T15:35:23Z	179	2	Intel(R) Xeon(R) 6975P-C
+wide-1-control	wide	1	1	control	49833834944	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-16T15:32:22Z	2026-12-16T15:32:25Z	2026-12-16T15:37:39Z	314	3	AMD EPYC 7763 64-Core Processor
+wide-1-control	wide	1	1	control	49833834944	1	Gate on both platforms	2026-12-16T15:37:39Z	2026-12-16T15:37:42Z	2026-12-16T15:38:05Z	23	3	
+wide-1-control	wide	1	1	control	49833840620	1	Choose whether to check	2026-12-16T15:31:53Z	2026-12-16T15:31:56Z	2026-12-16T15:32:06Z	10	3	
+wide-1-control	wide	1	1	control	49833840620	1	io-hosts.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-16T15:32:06Z	2026-12-16T15:32:08Z	2026-12-16T15:32:11Z	3	2	
+wide-1-control	wide	1	1	control	49833840620	1	completion-linux (ubuntu-24.04)	2026-12-16T15:32:06Z	2026-12-16T15:32:08Z	2026-12-16T15:35:45Z	217	2	
+wide-1-control	wide	1	1	control	49833840620	1	completion-windows (windows-latest)	2026-12-16T15:32:06Z	2026-12-16T15:32:09Z	2026-12-16T15:36:38Z	269	3	
+wide-1-control	wide	1	1	control	49833840620	1	Test results	2026-12-16T15:36:39Z	2026-12-16T15:36:41Z	2026-12-16T15:36:47Z	6	2	
+wide-1-control	wide	1	1	control	49833834952	1	Choose whether to check	2026-12-16T15:31:52Z	2026-12-16T15:31:55Z	2026-12-16T15:32:06Z	11	3	
+wide-1-control	wide	1	1	control	49833834952	1	sanitizers.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-16T15:32:06Z	2026-12-16T15:32:09Z	2026-12-16T15:32:13Z	4	3	
+wide-1-control	wide	1	1	control	49833834952	1	asan conformance 2 of 3	2026-12-16T15:32:06Z	2026-12-16T15:32:09Z	2026-12-16T15:35:29Z	200	3	
+wide-1-control	wide	1	1	control	49833834952	1	asan conformance 3 of 3	2026-12-16T15:32:06Z	2026-12-16T15:32:09Z	2026-12-16T15:35:20Z	191	3	
+wide-1-control	wide	1	1	control	49833834952	1	tsan conformance 2 of 3	2026-12-16T15:32:06Z	2026-12-16T15:32:09Z	2026-12-16T15:35:57Z	228	3	
+wide-1-control	wide	1	1	control	49833834952	1	tsan programs	2026-12-16T15:32:06Z	2026-12-16T15:32:09Z	2026-12-16T15:35:55Z	226	3	
+wide-1-control	wide	1	1	control	49833834952	1	tsan conformance 1 of 3	2026-12-16T15:32:06Z	2026-12-16T15:32:09Z	2026-12-16T15:35:16Z	187	3	
+wide-1-control	wide	1	1	control	49833834952	1	asan conformance 1 of 3	2026-12-16T15:32:06Z	2026-12-16T15:32:09Z	2026-12-16T15:36:20Z	251	3	
+wide-1-control	wide	1	1	control	49833834952	1	asan programs	2026-12-16T15:32:06Z	2026-12-16T15:32:09Z	2026-12-16T15:35:28Z	199	3	
+wide-1-control	wide	1	1	control	49833834952	1	tsan conformance 3 of 3	2026-12-16T15:32:06Z	2026-12-16T15:32:09Z	2026-12-16T15:35:44Z	215	3	
+wide-1-control	wide	1	1	control	49833834952	1	Test results	2026-12-16T15:36:21Z	2026-12-16T15:36:24Z	2026-12-16T15:36:33Z	9	3	
+wide-1-control	wide	1	1	control	49833835084	1	Choose whether to check	2026-12-16T15:31:52Z	2026-12-16T15:31:55Z	2026-12-16T15:32:29Z	34	3	
+wide-1-control	wide	1	1	control	49833835084	1	Test results	2026-12-16T15:32:30Z	2026-12-16T15:32:33Z	2026-12-16T15:32:43Z	10	3	
+wide-1-control	wide	1	1	control	49833835074	1	Choose whether to check	2026-12-16T15:31:52Z	2026-12-16T15:31:55Z	2026-12-16T15:32:22Z	27	3	
+wide-1-control	wide	1	1	control	49833835074	1	Test results	2026-12-16T15:32:22Z	2026-12-16T15:32:25Z	2026-12-16T15:32:30Z	5	3	
+wide-1-control	wide	1	1	control	49833834964	1	Design readiness	2026-12-16T15:31:52Z	2026-12-16T15:31:55Z	2026-12-16T15:32:19Z	24	3	
+wide-1-control	wide	1	1	control	49833834964	1	Test results	2026-12-16T15:32:19Z	2026-12-16T15:32:22Z	2026-12-16T15:32:32Z	10	3	
+wide-1-candidate	wide	1	2	candidate	49835675469	1	Select correctness groups	2026-12-16T15:40:07Z	2026-12-16T15:40:10Z	2026-12-16T15:40:22Z	12	3	
+wide-1-candidate	wide	1	2	candidate	49835675469	1	No temporary workflow	2026-12-16T15:40:22Z	2026-12-16T15:40:25Z	2026-12-16T15:40:36Z	11	3	
+wide-1-candidate	wide	1	2	candidate	49835675469	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:43:39Z	2026-12-16T15:48:29Z	290	183	AMD EPYC 7763 64-Core Processor
+wide-1-candidate	wide	1	2	candidate	49835675469	1	static (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:43:19Z	2026-12-16T15:45:25Z	126	163	AMD EPYC 9V74 80-Core Processor
+wide-1-candidate	wide	1	2	candidate	49835675469	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:42:02Z	2026-12-16T15:45:30Z	208	86	Intel(R) Xeon(R) 6975P-C
+wide-1-candidate	wide	1	2	candidate	49835675469	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:43:00Z	2026-12-16T15:46:13Z	193	144	AMD EPYC 9V45 96-Core Processor
+wide-1-candidate	wide	1	2	candidate	49835675469	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:43:42Z	2026-12-16T15:47:41Z	239	186	AMD EPYC 9V74 80-Core Processor
+wide-1-candidate	wide	1	2	candidate	49835675469	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:43:12Z	2026-12-16T15:47:05Z	233	156	AMD EPYC 7763 64-Core Processor
+wide-1-candidate	wide	1	2	candidate	49835675469	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:43:02Z	2026-12-16T15:46:44Z	222	146	Intel(R) Xeon(R) 6975P-C
+wide-1-candidate	wide	1	2	candidate	49835675469	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:42:21Z	2026-12-16T15:43:23Z	62	105	AMD EPYC 9V45 96-Core Processor
+wide-1-candidate	wide	1	2	candidate	49835675469	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:43:15Z	2026-12-16T15:46:23Z	188	159	Intel(R) Xeon(R) 6975P-C
+wide-1-candidate	wide	1	2	candidate	49835675469	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:43:00Z	2026-12-16T15:46:18Z	198	144	Intel(R) Xeon(R) 6975P-C
+wide-1-candidate	wide	1	2	candidate	49835675469	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:40:36Z	2026-12-16T15:42:41Z	2026-12-16T15:48:03Z	322	125	AMD EPYC 7763 64-Core Processor
+wide-1-candidate	wide	1	2	candidate	49835675469	1	Gate on both platforms	2026-12-16T15:48:29Z	2026-12-16T15:48:32Z	2026-12-16T15:48:52Z	20	3	
+wide-1-candidate	wide	1	2	candidate	49835675995	1	Choose whether to check	2026-12-16T15:40:07Z	2026-12-16T15:40:10Z	2026-12-16T15:40:20Z	10	3	
+wide-1-candidate	wide	1	2	candidate	49835675995	1	io-hosts.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-16T15:40:20Z	2026-12-16T15:40:28Z	2026-12-16T15:40:32Z	4	8	
+wide-1-candidate	wide	1	2	candidate	49835675995	1	completion-windows (windows-latest)	2026-12-16T15:40:20Z	2026-12-16T15:40:25Z	2026-12-16T15:44:55Z	270	5	
+wide-1-candidate	wide	1	2	candidate	49835675995	1	completion-linux (ubuntu-24.04)	2026-12-16T15:40:20Z	2026-12-16T15:40:35Z	2026-12-16T15:45:10Z	275	15	
+wide-1-candidate	wide	1	2	candidate	49835675995	1	Test results	2026-12-16T15:45:10Z	2026-12-16T15:45:13Z	2026-12-16T15:45:23Z	10	3	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	Choose whether to check	2026-12-16T15:40:07Z	2026-12-16T15:40:10Z	2026-12-16T15:40:17Z	7	3	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	sanitizers.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-16T15:40:18Z	2026-12-16T15:40:22Z	2026-12-16T15:40:26Z	4	4	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	tsan conformance 2 of 3	2026-12-16T15:40:18Z	2026-12-16T15:40:37Z	2026-12-16T15:44:50Z	253	19	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	asan conformance 2 of 3	2026-12-16T15:40:18Z	2026-12-16T15:40:20Z	2026-12-16T15:43:41Z	201	2	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	tsan programs	2026-12-16T15:40:18Z	2026-12-16T15:40:38Z	2026-12-16T15:44:14Z	216	20	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	tsan conformance 1 of 3	2026-12-16T15:40:18Z	2026-12-16T15:41:13Z	2026-12-16T15:44:33Z	200	55	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	asan conformance 3 of 3	2026-12-16T15:40:18Z	2026-12-16T15:41:10Z	2026-12-16T15:45:03Z	233	52	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	tsan conformance 3 of 3	2026-12-16T15:40:18Z	2026-12-16T15:42:23Z	2026-12-16T15:45:58Z	215	125	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	asan programs	2026-12-16T15:40:18Z	2026-12-16T15:40:32Z	2026-12-16T15:44:03Z	211	14	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	asan conformance 1 of 3	2026-12-16T15:40:18Z	2026-12-16T15:42:23Z	2026-12-16T15:45:46Z	203	125	
+wide-1-candidate	wide	1	2	candidate	49835675522	1	Test results	2026-12-16T15:45:59Z	2026-12-16T15:46:01Z	2026-12-16T15:46:09Z	8	2	
+wide-1-candidate	wide	1	2	candidate	49835675480	1	Choose whether to check	2026-12-16T15:40:07Z	2026-12-16T15:40:10Z	2026-12-16T15:40:32Z	22	3	
+wide-1-candidate	wide	1	2	candidate	49835675480	1	Test results	2026-12-16T15:40:32Z	2026-12-16T15:40:58Z	2026-12-16T15:41:03Z	5	26	
+wide-1-candidate	wide	1	2	candidate	49835675423	1	Choose whether to check	2026-12-16T15:40:07Z	2026-12-16T15:40:10Z	2026-12-16T15:40:34Z	24	3	
+wide-1-candidate	wide	1	2	candidate	49835675423	1	Test results	2026-12-16T15:40:35Z	2026-12-16T15:42:52Z	2026-12-16T15:42:57Z	5	137	
+wide-1-candidate	wide	1	2	candidate	49835675659	1	Design readiness	2026-12-16T15:40:07Z	2026-12-16T15:40:10Z	2026-12-16T15:40:39Z	29	3	
+wide-1-candidate	wide	1	2	candidate	49835675659	1	Test results	2026-12-16T15:40:39Z	2026-12-16T15:42:58Z	2026-12-16T15:43:03Z	5	139	
+wide-2-candidate	wide	2	1	candidate	49837904220	1	Select correctness groups	2026-12-16T15:50:12Z	2026-12-16T15:50:15Z	2026-12-16T15:50:34Z	19	3	
+wide-2-candidate	wide	2	1	candidate	49837904220	1	No temporary workflow	2026-12-16T15:50:34Z	2026-12-16T15:50:37Z	2026-12-16T15:50:48Z	11	3	
+wide-2-candidate	wide	2	1	candidate	49837904220	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:52Z	2026-12-16T15:54:39Z	227	3	Intel(R) Xeon(R) 6975P-C
+wide-2-candidate	wide	2	1	candidate	49837904220	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:52Z	2026-12-16T15:55:21Z	269	3	AMD EPYC 7763 64-Core Processor
+wide-2-candidate	wide	2	1	candidate	49837904220	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:51Z	2026-12-16T15:53:53Z	182	2	AMD EPYC 9V45 96-Core Processor
+wide-2-candidate	wide	2	1	candidate	49837904220	1	static (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:52Z	2026-12-16T15:53:01Z	129	3	INTEL(R) XEON(R) PLATINUM 8573C
+wide-2-candidate	wide	2	1	candidate	49837904220	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:52Z	2026-12-16T15:54:00Z	188	3	AMD EPYC 9V74 80-Core Processor
+wide-2-candidate	wide	2	1	candidate	49837904220	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:51Z	2026-12-16T15:53:49Z	178	2	Intel(R) Xeon(R) 6975P-C
+wide-2-candidate	wide	2	1	candidate	49837904220	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:52Z	2026-12-16T15:55:02Z	250	3	Intel(R) Xeon(R) 6975P-C
+wide-2-candidate	wide	2	1	candidate	49837904220	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:51Z	2026-12-16T15:55:51Z	300	2	AMD EPYC 7763 64-Core Processor
+wide-2-candidate	wide	2	1	candidate	49837904220	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:52Z	2026-12-16T15:51:49Z	57	3	AMD EPYC 9V45 96-Core Processor
+wide-2-candidate	wide	2	1	candidate	49837904220	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:52Z	2026-12-16T15:54:10Z	198	3	Intel(R) Xeon(R) 6975P-C
+wide-2-candidate	wide	2	1	candidate	49837904220	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:50:49Z	2026-12-16T15:50:52Z	2026-12-16T15:54:29Z	217	3	Intel(R) Xeon(R) 6975P-C
+wide-2-candidate	wide	2	1	candidate	49837904220	1	Gate on both platforms	2026-12-16T15:55:51Z	2026-12-16T15:55:54Z	2026-12-16T15:56:13Z	19	3	
+wide-2-candidate	wide	2	1	candidate	49837904115	1	Choose whether to check	2026-12-16T15:50:12Z	2026-12-16T15:50:15Z	2026-12-16T15:50:22Z	7	3	
+wide-2-candidate	wide	2	1	candidate	49837904115	1	completion-windows (windows-latest)	2026-12-16T15:50:22Z	2026-12-16T15:50:25Z	2026-12-16T15:54:46Z	261	3	
+wide-2-candidate	wide	2	1	candidate	49837904115	1	completion-linux (ubuntu-24.04)	2026-12-16T15:50:22Z	2026-12-16T15:50:25Z	2026-12-16T15:55:08Z	283	3	
+wide-2-candidate	wide	2	1	candidate	49837904115	1	io-hosts.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-16T15:50:22Z	2026-12-16T15:50:25Z	2026-12-16T15:50:29Z	4	3	
+wide-2-candidate	wide	2	1	candidate	49837904115	1	Test results	2026-12-16T15:55:08Z	2026-12-16T15:55:12Z	2026-12-16T15:55:24Z	12	4	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	Choose whether to check	2026-12-16T15:50:12Z	2026-12-16T15:50:14Z	2026-12-16T15:50:23Z	9	2	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	sanitizers.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-16T15:50:23Z	2026-12-16T15:50:26Z	2026-12-16T15:50:31Z	5	3	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	asan programs	2026-12-16T15:50:23Z	2026-12-16T15:50:26Z	2026-12-16T15:54:44Z	258	3	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	asan conformance 2 of 3	2026-12-16T15:50:23Z	2026-12-16T15:50:26Z	2026-12-16T15:54:42Z	256	3	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	tsan conformance 1 of 3	2026-12-16T15:50:23Z	2026-12-16T15:50:27Z	2026-12-16T15:54:02Z	215	4	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	asan conformance 3 of 3	2026-12-16T15:50:23Z	2026-12-16T15:50:26Z	2026-12-16T15:54:48Z	262	3	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	tsan conformance 2 of 3	2026-12-16T15:50:23Z	2026-12-16T15:50:26Z	2026-12-16T15:53:59Z	213	3	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	asan conformance 1 of 3	2026-12-16T15:50:23Z	2026-12-16T15:50:31Z	2026-12-16T15:54:02Z	211	8	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	tsan conformance 3 of 3	2026-12-16T15:50:23Z	2026-12-16T15:50:26Z	2026-12-16T15:53:49Z	203	3	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	tsan programs	2026-12-16T15:50:23Z	2026-12-16T15:50:26Z	2026-12-16T15:55:07Z	281	3	
+wide-2-candidate	wide	2	1	candidate	49837904703	1	Test results	2026-12-16T15:55:07Z	2026-12-16T15:55:10Z	2026-12-16T15:55:18Z	8	3	
+wide-2-candidate	wide	2	1	candidate	49837904106	1	Choose whether to check	2026-12-16T15:50:12Z	2026-12-16T15:50:14Z	2026-12-16T15:50:33Z	19	2	
+wide-2-candidate	wide	2	1	candidate	49837904106	1	Test results	2026-12-16T15:50:35Z	2026-12-16T15:50:39Z	2026-12-16T15:50:44Z	5	4	
+wide-2-candidate	wide	2	1	candidate	49837904812	1	Choose whether to check	2026-12-16T15:50:12Z	2026-12-16T15:50:15Z	2026-12-16T15:50:41Z	26	3	
+wide-2-candidate	wide	2	1	candidate	49837904812	1	Test results	2026-12-16T15:50:41Z	2026-12-16T15:50:44Z	2026-12-16T15:50:54Z	10	3	
+wide-2-candidate	wide	2	1	candidate	49837903987	1	Design readiness	2026-12-16T15:50:12Z	2026-12-16T15:50:14Z	2026-12-16T15:50:36Z	22	2	
+wide-2-candidate	wide	2	1	candidate	49837903987	1	Test results	2026-12-16T15:50:37Z	2026-12-16T15:50:39Z	2026-12-16T15:50:44Z	5	2	
+wide-2-control	wide	2	2	control	49839421204	1	Select correctness groups	2026-12-16T15:57:08Z	2026-12-16T15:57:11Z	2026-12-16T15:57:23Z	12	3	
+wide-2-control	wide	2	2	control	49839421204	1	No temporary workflow	2026-12-16T15:57:23Z	2026-12-16T15:57:40Z	2026-12-16T15:57:50Z	10	17	
+wide-2-control	wide	2	2	control	49839421204	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:01Z	2026-12-16T16:02:18Z	257	11	Intel(R) Xeon(R) 6975P-C
+wide-2-control	wide	2	2	control	49839421204	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:14Z	2026-12-16T16:01:46Z	212	24	Intel(R) Xeon(R) 6975P-C
+wide-2-control	wide	2	2	control	49839421204	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:01Z	2026-12-16T16:01:40Z	219	11	INTEL(R) XEON(R) PLATINUM 8573C
+wide-2-control	wide	2	2	control	49839421204	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:04Z	2026-12-16T16:03:13Z	309	14	INTEL(R) XEON(R) PLATINUM 8573C
+wide-2-control	wide	2	2	control	49839421204	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:58Z	2026-12-16T15:59:51Z	53	68	AMD EPYC 9V74 80-Core Processor
+wide-2-control	wide	2	2	control	49839421204	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:23Z	2026-12-16T16:02:24Z	241	33	Intel(R) Xeon(R) 6975P-C
+wide-2-control	wide	2	2	control	49839421204	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:07Z	2026-12-16T16:01:07Z	180	17	Intel(R) Xeon(R) 6975P-C
+wide-2-control	wide	2	2	control	49839421204	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:41Z	2026-12-16T16:02:27Z	226	51	Intel(R) Xeon(R) 6975P-C
+wide-2-control	wide	2	2	control	49839421204	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:26Z	2026-12-16T16:03:32Z	306	36	AMD EPYC 7763 64-Core Processor
+wide-2-control	wide	2	2	control	49839421204	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:53Z	2026-12-16T16:01:41Z	168	63	AMD EPYC 9V45 96-Core Processor
+wide-2-control	wide	2	2	control	49839421204	1	static (ubuntu-24.04) of dc0214ea87	2026-12-16T15:57:50Z	2026-12-16T15:58:53Z	2026-12-16T16:00:58Z	125	63	Intel(R) Xeon(R) 6975P-C
+wide-2-control	wide	2	2	control	49839421204	1	Gate on both platforms	2026-12-16T16:03:32Z	2026-12-16T16:03:35Z	2026-12-16T16:03:56Z	21	3	
+wide-2-control	wide	2	2	control	49839421082	1	Choose whether to check	2026-12-16T15:57:08Z	2026-12-16T15:57:11Z	2026-12-16T15:57:24Z	13	3	
+wide-2-control	wide	2	2	control	49839421082	1	io-hosts.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-16T15:57:24Z	2026-12-16T15:57:37Z	2026-12-16T15:57:42Z	5	13	
+wide-2-control	wide	2	2	control	49839421082	1	completion-windows (windows-latest)	2026-12-16T15:57:24Z	2026-12-16T15:57:28Z	2026-12-16T16:01:04Z	216	4	
+wide-2-control	wide	2	2	control	49839421082	1	completion-linux (ubuntu-24.04)	2026-12-16T15:57:24Z	2026-12-16T15:57:43Z	2026-12-16T16:02:01Z	258	19	
+wide-2-control	wide	2	2	control	49839421082	1	Test results	2026-12-16T16:02:01Z	2026-12-16T16:02:05Z	2026-12-16T16:02:17Z	12	4	
+wide-2-control	wide	2	2	control	49839420988	1	Choose whether to check	2026-12-16T15:57:08Z	2026-12-16T15:57:11Z	2026-12-16T15:57:19Z	8	3	
+wide-2-control	wide	2	2	control	49839420988	1	sanitizers.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-16T15:57:19Z	2026-12-16T15:57:23Z	2026-12-16T15:57:27Z	4	4	
+wide-2-control	wide	2	2	control	49839420988	1	asan programs	2026-12-16T15:57:19Z	2026-12-16T15:57:22Z	2026-12-16T16:00:40Z	198	3	
+wide-2-control	wide	2	2	control	49839420988	1	tsan conformance 3 of 3	2026-12-16T15:57:19Z	2026-12-16T15:57:22Z	2026-12-16T16:00:36Z	194	3	
+wide-2-control	wide	2	2	control	49839420988	1	asan conformance 2 of 3	2026-12-16T15:57:19Z	2026-12-16T15:57:25Z	2026-12-16T16:01:36Z	251	6	
+wide-2-control	wide	2	2	control	49839420988	1	tsan conformance 2 of 3	2026-12-16T15:57:19Z	2026-12-16T15:57:25Z	2026-12-16T16:00:48Z	203	6	
+wide-2-control	wide	2	2	control	49839420988	1	tsan programs	2026-12-16T15:57:19Z	2026-12-16T15:57:26Z	2026-12-16T16:00:58Z	212	7	
+wide-2-control	wide	2	2	control	49839420988	1	tsan conformance 1 of 3	2026-12-16T15:57:19Z	2026-12-16T15:57:26Z	2026-12-16T16:00:51Z	205	7	
+wide-2-control	wide	2	2	control	49839420988	1	asan conformance 3 of 3	2026-12-16T15:57:19Z	2026-12-16T15:57:22Z	2026-12-16T16:00:35Z	193	3	
+wide-2-control	wide	2	2	control	49839420988	1	asan conformance 1 of 3	2026-12-16T15:57:19Z	2026-12-16T15:57:31Z	2026-12-16T16:00:47Z	196	12	
+wide-2-control	wide	2	2	control	49839420988	1	Test results	2026-12-16T16:01:36Z	2026-12-16T16:01:39Z	2026-12-16T16:01:50Z	11	3	
+wide-2-control	wide	2	2	control	49839421767	1	Choose whether to check	2026-12-16T15:57:08Z	2026-12-16T15:57:11Z	2026-12-16T15:57:41Z	30	3	
+wide-2-control	wide	2	2	control	49839421767	1	Test results	2026-12-16T15:57:41Z	2026-12-16T15:57:54Z	2026-12-16T15:58:04Z	10	13	
+wide-2-control	wide	2	2	control	49839421100	1	Choose whether to check	2026-12-16T15:57:08Z	2026-12-16T15:57:11Z	2026-12-16T15:57:33Z	22	3	
+wide-2-control	wide	2	2	control	49839421100	1	Test results	2026-12-16T15:57:34Z	2026-12-16T15:57:51Z	2026-12-16T15:58:01Z	10	17	
+wide-2-control	wide	2	2	control	49839421054	1	Design readiness	2026-12-16T15:57:09Z	2026-12-16T15:57:11Z	2026-12-16T15:57:37Z	26	2	
+wide-2-control	wide	2	2	control	49839421054	1	Test results	2026-12-16T15:57:37Z	2026-12-16T15:57:53Z	2026-12-16T15:58:01Z	8	16	
+wide-3-control	wide	3	1	control	50471368555	1	Select correctness groups	2026-12-19T09:34:11Z	2026-12-19T09:34:13Z	2026-12-19T09:34:24Z	11	2	
+wide-3-control	wide	3	1	control	50471368555	1	No temporary workflow	2026-12-19T09:34:24Z	2026-12-19T09:34:26Z	2026-12-19T09:34:30Z	4	2	
+wide-3-control	wide	3	1	control	50471368555	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:33Z	2026-12-19T09:38:13Z	220	2	Intel(R) Xeon(R) 6973P-C
+wide-3-control	wide	3	1	control	50471368555	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:34Z	2026-12-19T09:38:15Z	221	3	Intel(R) Xeon(R) 6975P-C
+wide-3-control	wide	3	1	control	50471368555	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:33Z	2026-12-19T09:37:43Z	190	2	Intel(R) Xeon(R) 6973P-C
+wide-3-control	wide	3	1	control	50471368555	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:33Z	2026-12-19T09:39:06Z	273	2	AMD EPYC 9V74 80-Core Processor
+wide-3-control	wide	3	1	control	50471368555	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:33Z	2026-12-19T09:38:40Z	247	2	INTEL(R) XEON(R) PLATINUM 8573C
+wide-3-control	wide	3	1	control	50471368555	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:34Z	2026-12-19T09:38:20Z	226	3	Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+wide-3-control	wide	3	1	control	50471368555	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:33Z	2026-12-19T09:38:23Z	230	2	INTEL(R) XEON(R) PLATINUM 8573C
+wide-3-control	wide	3	1	control	50471368555	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:33Z	2026-12-19T09:38:23Z	230	2	AMD EPYC 9V45 96-Core Processor
+wide-3-control	wide	3	1	control	50471368555	1	static (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:34Z	2026-12-19T09:36:37Z	123	3	Intel(R) Xeon(R) 6975P-C
+wide-3-control	wide	3	1	control	50471368555	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:33Z	2026-12-19T09:35:30Z	57	2	AMD EPYC 9V74 80-Core Processor
+wide-3-control	wide	3	1	control	50471368555	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-19T09:34:31Z	2026-12-19T09:34:33Z	2026-12-19T09:39:33Z	300	2	INTEL(R) XEON(R) PLATINUM 8573C
+wide-3-control	wide	3	1	control	50471368555	1	Gate on both platforms	2026-12-19T09:39:33Z	2026-12-19T09:39:36Z	2026-12-19T09:39:50Z	14	3	
+wide-3-control	wide	3	1	control	50471368580	1	Choose whether to check	2026-12-19T09:34:11Z	2026-12-19T09:34:13Z	2026-12-19T09:34:20Z	7	2	
+wide-3-control	wide	3	1	control	50471368580	1	io-hosts.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-19T09:34:20Z	2026-12-19T09:34:23Z	2026-12-19T09:34:25Z	2	3	
+wide-3-control	wide	3	1	control	50471368580	1	completion-linux (ubuntu-24.04)	2026-12-19T09:34:20Z	2026-12-19T09:34:22Z	2026-12-19T09:37:40Z	198	2	
+wide-3-control	wide	3	1	control	50471368580	1	completion-windows (windows-latest)	2026-12-19T09:34:20Z	2026-12-19T09:34:23Z	2026-12-19T09:38:25Z	242	3	
+wide-3-control	wide	3	1	control	50471368580	1	Test results	2026-12-19T09:38:25Z	2026-12-19T09:38:28Z	2026-12-19T09:38:35Z	7	3	
+wide-3-control	wide	3	1	control	50471368586	1	Choose whether to check	2026-12-19T09:34:11Z	2026-12-19T09:34:20Z	2026-12-19T09:34:28Z	8	9	
+wide-3-control	wide	3	1	control	50471368586	1	asan conformance 1 of 3	2026-12-19T09:34:28Z	2026-12-19T09:34:31Z	2026-12-19T09:38:45Z	254	3	
+wide-3-control	wide	3	1	control	50471368586	1	tsan programs	2026-12-19T09:34:28Z	2026-12-19T09:34:31Z	2026-12-19T09:38:03Z	212	3	
+wide-3-control	wide	3	1	control	50471368586	1	sanitizers.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-19T09:34:28Z	2026-12-19T09:34:31Z	2026-12-19T09:34:34Z	3	3	
+wide-3-control	wide	3	1	control	50471368586	1	asan conformance 2 of 3	2026-12-19T09:34:28Z	2026-12-19T09:34:30Z	2026-12-19T09:38:45Z	255	2	
+wide-3-control	wide	3	1	control	50471368586	1	asan conformance 3 of 3	2026-12-19T09:34:28Z	2026-12-19T09:34:31Z	2026-12-19T09:37:18Z	167	3	
+wide-3-control	wide	3	1	control	50471368586	1	tsan conformance 1 of 3	2026-12-19T09:34:28Z	2026-12-19T09:34:31Z	2026-12-19T09:37:23Z	172	3	
+wide-3-control	wide	3	1	control	50471368586	1	asan programs	2026-12-19T09:34:28Z	2026-12-19T09:34:31Z	2026-12-19T09:37:42Z	191	3	
+wide-3-control	wide	3	1	control	50471368586	1	tsan conformance 2 of 3	2026-12-19T09:34:28Z	2026-12-19T09:34:31Z	2026-12-19T09:39:03Z	272	3	
+wide-3-control	wide	3	1	control	50471368586	1	tsan conformance 3 of 3	2026-12-19T09:34:28Z	2026-12-19T09:34:31Z	2026-12-19T09:38:24Z	233	3	
+wide-3-control	wide	3	1	control	50471368586	1	Test results	2026-12-19T09:39:04Z	2026-12-19T09:39:06Z	2026-12-19T09:39:15Z	9	2	
+wide-3-control	wide	3	1	control	50471368625	1	Choose whether to check	2026-12-19T09:34:11Z	2026-12-19T09:34:13Z	2026-12-19T09:34:30Z	17	2	
+wide-3-control	wide	3	1	control	50471368625	1	Test results	2026-12-19T09:34:30Z	2026-12-19T09:34:32Z	2026-12-19T09:34:36Z	4	2	
+wide-3-control	wide	3	1	control	50471368612	1	Choose whether to check	2026-12-19T09:34:11Z	2026-12-19T09:34:13Z	2026-12-19T09:34:38Z	25	2	
+wide-3-control	wide	3	1	control	50471368612	1	Test results	2026-12-19T09:34:38Z	2026-12-19T09:34:40Z	2026-12-19T09:34:47Z	7	2	
+wide-3-control	wide	3	1	control	50471368572	1	Design readiness	2026-12-19T09:34:11Z	2026-12-19T09:34:14Z	2026-12-19T09:34:48Z	34	3	
+wide-3-control	wide	3	1	control	50471368572	1	Test results	2026-12-19T09:34:48Z	2026-12-19T09:34:51Z	2026-12-19T09:34:59Z	8	3	
+wide-3-candidate	wide	3	2	candidate	50471946370	1	Select correctness groups	2026-12-19T09:40:33Z	2026-12-19T09:40:36Z	2026-12-19T09:40:49Z	13	3	
+wide-3-candidate	wide	3	2	candidate	50471946370	1	No temporary workflow	2026-12-19T09:40:49Z	2026-12-19T09:40:52Z	2026-12-19T09:40:56Z	4	3	
+wide-3-candidate	wide	3	2	candidate	50471946370	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:59Z	2026-12-19T09:44:17Z	198	3	Intel(R) Xeon(R) 6975P-C
+wide-3-candidate	wide	3	2	candidate	50471946370	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:59Z	2026-12-19T09:45:11Z	252	3	AMD EPYC 9V74 80-Core Processor
+wide-3-candidate	wide	3	2	candidate	50471946370	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:59Z	2026-12-19T09:42:01Z	62	3	INTEL(R) XEON(R) PLATINUM 8573C
+wide-3-candidate	wide	3	2	candidate	50471946370	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:58Z	2026-12-19T09:44:29Z	211	2	Intel(R) Xeon(R) 6975P-C
+wide-3-candidate	wide	3	2	candidate	50471946370	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:59Z	2026-12-19T09:44:42Z	223	3	AMD EPYC 9V74 80-Core Processor
+wide-3-candidate	wide	3	2	candidate	50471946370	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:59Z	2026-12-19T09:44:47Z	228	3	AMD EPYC 7763 64-Core Processor
+wide-3-candidate	wide	3	2	candidate	50471946370	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:59Z	2026-12-19T09:44:55Z	236	3	INTEL(R) XEON(R) PLATINUM 8573C
+wide-3-candidate	wide	3	2	candidate	50471946370	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:59Z	2026-12-19T09:44:03Z	184	3	AMD EPYC 9V45 96-Core Processor
+wide-3-candidate	wide	3	2	candidate	50471946370	1	static (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:59Z	2026-12-19T09:43:11Z	132	3	AMD EPYC 9V74 80-Core Processor
+wide-3-candidate	wide	3	2	candidate	50471946370	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:59Z	2026-12-19T09:45:40Z	281	3	AMD EPYC 9V74 80-Core Processor
+wide-3-candidate	wide	3	2	candidate	50471946370	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:40:56Z	2026-12-19T09:40:58Z	2026-12-19T09:44:44Z	226	2	AMD EPYC 7763 64-Core Processor
+wide-3-candidate	wide	3	2	candidate	50471946370	1	Gate on both platforms	2026-12-19T09:45:40Z	2026-12-19T09:45:42Z	2026-12-19T09:45:53Z	11	2	
+wide-3-candidate	wide	3	2	candidate	50471946418	1	Choose whether to check	2026-12-19T09:40:33Z	2026-12-19T09:40:36Z	2026-12-19T09:40:46Z	10	3	
+wide-3-candidate	wide	3	2	candidate	50471946418	1	io-hosts.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-19T09:40:46Z	2026-12-19T09:40:49Z	2026-12-19T09:40:52Z	3	3	
+wide-3-candidate	wide	3	2	candidate	50471946418	1	completion-linux (ubuntu-24.04)	2026-12-19T09:40:46Z	2026-12-19T09:40:49Z	2026-12-19T09:44:33Z	224	3	
+wide-3-candidate	wide	3	2	candidate	50471946418	1	completion-windows (windows-latest)	2026-12-19T09:40:46Z	2026-12-19T09:40:48Z	2026-12-19T09:45:11Z	263	2	
+wide-3-candidate	wide	3	2	candidate	50471946418	1	Test results	2026-12-19T09:45:12Z	2026-12-19T09:45:14Z	2026-12-19T09:45:19Z	5	2	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	Choose whether to check	2026-12-19T09:40:33Z	2026-12-19T09:40:35Z	2026-12-19T09:40:43Z	8	2	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	sanitizers.yml checks the change from defb41eaa087: it touches compiler/tests/conformance/adapter.rs, which its jobs read	2026-12-19T09:40:43Z	2026-12-19T09:40:46Z	2026-12-19T09:40:50Z	4	3	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	tsan programs	2026-12-19T09:40:43Z	2026-12-19T09:40:46Z	2026-12-19T09:44:26Z	220	3	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	asan conformance 3 of 3	2026-12-19T09:40:43Z	2026-12-19T09:40:47Z	2026-12-19T09:45:15Z	268	4	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	asan conformance 2 of 3	2026-12-19T09:40:43Z	2026-12-19T09:40:46Z	2026-12-19T09:44:28Z	222	3	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	tsan conformance 1 of 3	2026-12-19T09:40:43Z	2026-12-19T09:40:46Z	2026-12-19T09:45:12Z	266	3	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	tsan conformance 2 of 3	2026-12-19T09:40:43Z	2026-12-19T09:40:46Z	2026-12-19T09:44:12Z	206	3	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	asan programs	2026-12-19T09:40:43Z	2026-12-19T09:40:46Z	2026-12-19T09:43:40Z	174	3	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	tsan conformance 3 of 3	2026-12-19T09:40:43Z	2026-12-19T09:40:45Z	2026-12-19T09:43:44Z	179	2	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	asan conformance 1 of 3	2026-12-19T09:40:43Z	2026-12-19T09:40:46Z	2026-12-19T09:43:26Z	160	3	
+wide-3-candidate	wide	3	2	candidate	50471946442	1	Test results	2026-12-19T09:45:16Z	2026-12-19T09:45:18Z	2026-12-19T09:45:29Z	11	2	
+wide-3-candidate	wide	3	2	candidate	50471946398	1	Choose whether to check	2026-12-19T09:40:33Z	2026-12-19T09:40:36Z	2026-12-19T09:40:56Z	20	3	
+wide-3-candidate	wide	3	2	candidate	50471946398	1	Test results	2026-12-19T09:40:56Z	2026-12-19T09:40:58Z	2026-12-19T09:41:02Z	4	2	
+wide-3-candidate	wide	3	2	candidate	50471946366	1	Choose whether to check	2026-12-19T09:40:33Z	2026-12-19T09:40:39Z	2026-12-19T09:40:58Z	19	6	
+wide-3-candidate	wide	3	2	candidate	50471946366	1	Test results	2026-12-19T09:40:59Z	2026-12-19T09:41:01Z	2026-12-19T09:41:04Z	3	2	
+wide-3-candidate	wide	3	2	candidate	50471946426	1	Design readiness	2026-12-19T09:40:33Z	2026-12-19T09:40:35Z	2026-12-19T09:40:54Z	19	2	
+wide-3-candidate	wide	3	2	candidate	50471946426	1	Test results	2026-12-19T09:40:55Z	2026-12-19T09:40:57Z	2026-12-19T09:41:02Z	5	2	
+narrow-1-control	narrow	1	1	control	50472483048	1	Select correctness groups	2026-12-19T09:46:33Z	2026-12-19T09:46:36Z	2026-12-19T09:46:47Z	11	3	
+narrow-1-control	narrow	1	1	control	50472483048	1	No temporary workflow	2026-12-19T09:46:47Z	2026-12-19T09:46:50Z	2026-12-19T09:46:53Z	3	3	
+narrow-1-control	narrow	1	1	control	50472483048	1	static (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:53Z	2026-12-19T09:46:56Z	2026-12-19T09:48:52Z	116	3	AMD EPYC 9V74 80-Core Processor
+narrow-1-control	narrow	1	1	control	50472483048	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:53Z	2026-12-19T09:46:56Z	2026-12-19T09:50:37Z	221	3	Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+narrow-1-control	narrow	1	1	control	50472483048	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:53Z	2026-12-19T09:46:56Z	2026-12-19T09:50:50Z	234	3	AMD EPYC 9V74 80-Core Processor
+narrow-1-control	narrow	1	1	control	50472483048	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:53Z	2026-12-19T09:46:56Z	2026-12-19T09:49:28Z	152	3	AMD EPYC 9V45 96-Core Processor
+narrow-1-control	narrow	1	1	control	50472483048	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:53Z	2026-12-19T09:46:56Z	2026-12-19T09:51:25Z	269	3	INTEL(R) XEON(R) PLATINUM 8573C
+narrow-1-control	narrow	1	1	control	50472483048	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:53Z	2026-12-19T09:46:56Z	2026-12-19T09:50:52Z	236	3	AMD EPYC 7763 64-Core Processor
+narrow-1-control	narrow	1	1	control	50472483048	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:53Z	2026-12-19T09:46:56Z	2026-12-19T09:50:01Z	185	3	AMD EPYC 9V45 96-Core Processor
+narrow-1-control	narrow	1	1	control	50472483048	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:53Z	2026-12-19T09:46:56Z	2026-12-19T09:50:27Z	211	3	Intel(R) Xeon(R) 6975P-C
+narrow-1-control	narrow	1	1	control	50472483048	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:53Z	2026-12-19T09:46:56Z	2026-12-19T09:52:01Z	305	3	AMD EPYC 9V74 80-Core Processor
+narrow-1-control	narrow	1	1	control	50472483048	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:53Z	2026-12-19T09:46:56Z	2026-12-19T09:47:48Z	52	3	AMD EPYC 9V74 80-Core Processor
+narrow-1-control	narrow	1	1	control	50472483048	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:46:54Z	2026-12-19T09:46:56Z	2026-12-19T09:51:12Z	256	2	Intel(R) Xeon(R) 6973P-C
+narrow-1-control	narrow	1	1	control	50472483048	1	Gate on both platforms	2026-12-19T09:52:02Z	2026-12-19T09:52:05Z	2026-12-19T09:52:28Z	23	3	
+narrow-1-control	narrow	1	1	control	50472483027	1	Choose whether to check	2026-12-19T09:46:33Z	2026-12-19T09:46:36Z	2026-12-19T09:46:43Z	7	3	
+narrow-1-control	narrow	1	1	control	50472483027	1	io-hosts.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T09:46:43Z	2026-12-19T09:46:46Z	2026-12-19T09:46:49Z	3	3	
+narrow-1-control	narrow	1	1	control	50472483027	1	Test results	2026-12-19T09:46:49Z	2026-12-19T09:46:51Z	2026-12-19T09:46:56Z	5	2	
+narrow-1-control	narrow	1	1	control	50472483028	1	Choose whether to check	2026-12-19T09:46:33Z	2026-12-19T09:46:36Z	2026-12-19T09:46:48Z	12	3	
+narrow-1-control	narrow	1	1	control	50472483028	1	sanitizers.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T09:46:48Z	2026-12-19T09:46:51Z	2026-12-19T09:46:55Z	4	3	
+narrow-1-control	narrow	1	1	control	50472483028	1	Test results	2026-12-19T09:46:55Z	2026-12-19T09:46:58Z	2026-12-19T09:47:02Z	4	3	
+narrow-1-control	narrow	1	1	control	50472483087	1	Choose whether to check	2026-12-19T09:46:33Z	2026-12-19T09:46:35Z	2026-12-19T09:46:58Z	23	2	
+narrow-1-control	narrow	1	1	control	50472483087	1	Test results	2026-12-19T09:46:58Z	2026-12-19T09:47:01Z	2026-12-19T09:47:10Z	9	3	
+narrow-1-control	narrow	1	1	control	50472483080	1	Choose whether to check	2026-12-19T09:46:33Z	2026-12-19T09:46:36Z	2026-12-19T09:47:01Z	25	3	
+narrow-1-control	narrow	1	1	control	50472483080	1	Test results	2026-12-19T09:47:01Z	2026-12-19T09:47:03Z	2026-12-19T09:47:08Z	5	2	
+narrow-1-control	narrow	1	1	control	50472483035	1	Design readiness	2026-12-19T09:46:33Z	2026-12-19T09:46:36Z	2026-12-19T09:47:00Z	24	3	
+narrow-1-control	narrow	1	1	control	50472483035	1	Test results	2026-12-19T09:47:00Z	2026-12-19T09:47:02Z	2026-12-19T09:47:06Z	4	2	
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	Select correctness groups	2026-12-19T09:53:14Z	2026-12-19T09:53:17Z	2026-12-19T09:53:27Z	10	3	
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	No temporary workflow	2026-12-19T09:53:27Z	2026-12-19T09:53:30Z	2026-12-19T09:53:34Z	4	3	
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:37Z	2026-12-19T09:56:44Z	187	3	Intel(R) Xeon(R) 6975P-C
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:37Z	2026-12-19T09:58:11Z	274	3	INTEL(R) XEON(R) PLATINUM 8573C
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:36Z	2026-12-19T09:57:55Z	259	2	AMD EPYC 7763 64-Core Processor
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:36Z	2026-12-19T09:56:51Z	195	2	AMD EPYC 9V45 96-Core Processor
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:36Z	2026-12-19T09:56:28Z	172	2	AMD EPYC 9V45 96-Core Processor
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	static (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:37Z	2026-12-19T09:55:39Z	122	3	AMD EPYC 9V74 80-Core Processor
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:36Z	2026-12-19T09:58:05Z	269	2	Intel(R) Xeon(R) 6973P-C
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:36Z	2026-12-19T09:56:26Z	170	2	AMD EPYC 9V45 96-Core Processor
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:37Z	2026-12-19T09:57:13Z	216	3	Intel(R) Xeon(R) 6975P-C
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:37Z	2026-12-19T09:54:49Z	72	3	Intel(R) Xeon(R) 6975P-C
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:53:34Z	2026-12-19T09:53:36Z	2026-12-19T09:56:41Z	185	2	AMD EPYC 9V45 96-Core Processor
+narrow-1-candidate	narrow	1	2	candidate	50473077496	1	Gate on both platforms	2026-12-19T09:58:11Z	2026-12-19T09:58:14Z	2026-12-19T09:58:35Z	21	3	
+narrow-1-candidate	narrow	1	2	candidate	50473077435	1	Choose whether to check	2026-12-19T09:53:14Z	2026-12-19T09:53:17Z	2026-12-19T09:53:29Z	12	3	
+narrow-1-candidate	narrow	1	2	candidate	50473077435	1	io-hosts.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T09:53:29Z	2026-12-19T09:53:31Z	2026-12-19T09:53:34Z	3	2	
+narrow-1-candidate	narrow	1	2	candidate	50473077435	1	Test results	2026-12-19T09:53:34Z	2026-12-19T09:53:36Z	2026-12-19T09:53:42Z	6	2	
+narrow-1-candidate	narrow	1	2	candidate	50473077531	1	Choose whether to check	2026-12-19T09:53:14Z	2026-12-19T09:53:17Z	2026-12-19T09:53:22Z	5	3	
+narrow-1-candidate	narrow	1	2	candidate	50473077531	1	sanitizers.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T09:53:23Z	2026-12-19T09:53:25Z	2026-12-19T09:53:27Z	2	2	
+narrow-1-candidate	narrow	1	2	candidate	50473077531	1	Test results	2026-12-19T09:53:27Z	2026-12-19T09:53:30Z	2026-12-19T09:53:36Z	6	3	
+narrow-1-candidate	narrow	1	2	candidate	50473077483	1	Choose whether to check	2026-12-19T09:53:14Z	2026-12-19T09:53:17Z	2026-12-19T09:53:40Z	23	3	
+narrow-1-candidate	narrow	1	2	candidate	50473077483	1	Test results	2026-12-19T09:53:40Z	2026-12-19T09:53:42Z	2026-12-19T09:53:47Z	5	2	
+narrow-1-candidate	narrow	1	2	candidate	50473077570	1	Choose whether to check	2026-12-19T09:53:14Z	2026-12-19T09:53:17Z	2026-12-19T09:53:46Z	29	3	
+narrow-1-candidate	narrow	1	2	candidate	50473077570	1	Test results	2026-12-19T09:53:46Z	2026-12-19T09:53:48Z	2026-12-19T09:53:52Z	4	2	
+narrow-1-candidate	narrow	1	2	candidate	50473077427	1	Design readiness	2026-12-19T09:53:14Z	2026-12-19T09:53:17Z	2026-12-19T09:53:41Z	24	3	
+narrow-1-candidate	narrow	1	2	candidate	50473077427	1	Test results	2026-12-19T09:53:41Z	2026-12-19T09:53:43Z	2026-12-19T09:53:48Z	5	2	
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	Select correctness groups	2026-12-19T09:59:09Z	2026-12-19T09:59:12Z	2026-12-19T09:59:29Z	17	3	
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	No temporary workflow	2026-12-19T09:59:29Z	2026-12-19T09:59:31Z	2026-12-19T09:59:37Z	6	2	
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:02:56Z	196	3	AMD EPYC 9V74 80-Core Processor
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:03:51Z	251	3	AMD EPYC 7763 64-Core Processor
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:03:18Z	218	3	Intel(R) Xeon(R) 6975P-C
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	static (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:01:44Z	124	3	Intel(R) Xeon(R) 6975P-C
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:03:30Z	230	3	INTEL(R) XEON(R) PLATINUM 8573C
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:04:34Z	294	3	AMD EPYC 7763 64-Core Processor
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:03:30Z	230	3	Intel(R) Xeon(R) 6975P-C
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:02:54Z	194	3	Intel(R) Xeon(R) 6975P-C
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:02:46Z	186	3	INTEL(R) XEON(R) PLATINUM 8573C
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:00:45Z	65	3	Intel(R) Xeon(R) 6975P-C
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T09:59:37Z	2026-12-19T09:59:40Z	2026-12-19T10:03:11Z	211	3	AMD EPYC 9V45 96-Core Processor
+narrow-2-candidate	narrow	2	1	candidate	50473585080	1	Gate on both platforms	2026-12-19T10:04:35Z	2026-12-19T10:04:37Z	2026-12-19T10:04:50Z	13	2	
+narrow-2-candidate	narrow	2	1	candidate	50473585048	1	Choose whether to check	2026-12-19T09:59:09Z	2026-12-19T09:59:12Z	2026-12-19T09:59:21Z	9	3	
+narrow-2-candidate	narrow	2	1	candidate	50473585048	1	io-hosts.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T09:59:21Z	2026-12-19T09:59:24Z	2026-12-19T09:59:29Z	5	3	
+narrow-2-candidate	narrow	2	1	candidate	50473585048	1	Test results	2026-12-19T09:59:29Z	2026-12-19T09:59:32Z	2026-12-19T09:59:39Z	7	3	
+narrow-2-candidate	narrow	2	1	candidate	50473585042	1	Choose whether to check	2026-12-19T09:59:09Z	2026-12-19T09:59:11Z	2026-12-19T09:59:22Z	11	2	
+narrow-2-candidate	narrow	2	1	candidate	50473585042	1	sanitizers.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T09:59:22Z	2026-12-19T09:59:25Z	2026-12-19T09:59:27Z	2	3	
+narrow-2-candidate	narrow	2	1	candidate	50473585042	1	Test results	2026-12-19T09:59:28Z	2026-12-19T09:59:30Z	2026-12-19T09:59:34Z	4	2	
+narrow-2-candidate	narrow	2	1	candidate	50473585140	1	Choose whether to check	2026-12-19T09:59:09Z	2026-12-19T09:59:11Z	2026-12-19T09:59:34Z	23	2	
+narrow-2-candidate	narrow	2	1	candidate	50473585140	1	Test results	2026-12-19T09:59:34Z	2026-12-19T09:59:36Z	2026-12-19T09:59:40Z	4	2	
+narrow-2-candidate	narrow	2	1	candidate	50473585070	1	Choose whether to check	2026-12-19T09:59:09Z	2026-12-19T09:59:11Z	2026-12-19T09:59:34Z	23	2	
+narrow-2-candidate	narrow	2	1	candidate	50473585070	1	Test results	2026-12-19T09:59:34Z	2026-12-19T09:59:37Z	2026-12-19T09:59:46Z	9	3	
+narrow-2-candidate	narrow	2	1	candidate	50473585038	1	Design readiness	2026-12-19T09:59:09Z	2026-12-19T09:59:12Z	2026-12-19T09:59:34Z	22	3	
+narrow-2-candidate	narrow	2	1	candidate	50473585038	1	Test results	2026-12-19T09:59:34Z	2026-12-19T09:59:37Z	2026-12-19T09:59:41Z	4	3	
+narrow-2-control	narrow	2	2	control	50474187160	1	Select correctness groups	2026-12-19T10:05:22Z	2026-12-19T10:05:25Z	2026-12-19T10:05:42Z	17	3	
+narrow-2-control	narrow	2	2	control	50474187160	1	No temporary workflow	2026-12-19T10:05:42Z	2026-12-19T10:05:45Z	2026-12-19T10:05:50Z	5	3	
+narrow-2-control	narrow	2	2	control	50474187160	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:53Z	2026-12-19T10:09:03Z	190	3	AMD EPYC 9V45 96-Core Processor
+narrow-2-control	narrow	2	2	control	50474187160	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:53Z	2026-12-19T10:08:56Z	183	3	Intel(R) Xeon(R) 6975P-C
+narrow-2-control	narrow	2	2	control	50474187160	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:53Z	2026-12-19T10:11:15Z	322	3	Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
+narrow-2-control	narrow	2	2	control	50474187160	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:53Z	2026-12-19T10:11:11Z	318	3	AMD EPYC 7763 64-Core Processor
+narrow-2-control	narrow	2	2	control	50474187160	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:52Z	2026-12-19T10:06:45Z	53	2	AMD EPYC 9V74 80-Core Processor
+narrow-2-control	narrow	2	2	control	50474187160	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:53Z	2026-12-19T10:11:24Z	331	3	AMD EPYC 9V74 80-Core Processor
+narrow-2-control	narrow	2	2	control	50474187160	1	static (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:52Z	2026-12-19T10:07:36Z	104	2	AMD EPYC 9V45 96-Core Processor
+narrow-2-control	narrow	2	2	control	50474187160	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:53Z	2026-12-19T10:10:48Z	295	3	AMD EPYC 9V74 80-Core Processor
+narrow-2-control	narrow	2	2	control	50474187160	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:53Z	2026-12-19T10:09:37Z	224	3	AMD EPYC 9V74 80-Core Processor
+narrow-2-control	narrow	2	2	control	50474187160	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:53Z	2026-12-19T10:08:53Z	180	3	Intel(R) Xeon(R) 6975P-C
+narrow-2-control	narrow	2	2	control	50474187160	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:05:50Z	2026-12-19T10:05:53Z	2026-12-19T10:08:37Z	164	3	AMD EPYC 9V45 96-Core Processor
+narrow-2-control	narrow	2	2	control	50474187160	1	Gate on both platforms	2026-12-19T10:11:24Z	2026-12-19T10:11:26Z	2026-12-19T10:11:37Z	11	2	
+narrow-2-control	narrow	2	2	control	50474187187	1	Choose whether to check	2026-12-19T10:05:22Z	2026-12-19T10:05:25Z	2026-12-19T10:05:34Z	9	3	
+narrow-2-control	narrow	2	2	control	50474187187	1	io-hosts.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T10:05:34Z	2026-12-19T10:05:37Z	2026-12-19T10:05:41Z	4	3	
+narrow-2-control	narrow	2	2	control	50474187187	1	Test results	2026-12-19T10:05:42Z	2026-12-19T10:05:44Z	2026-12-19T10:05:48Z	4	2	
+narrow-2-control	narrow	2	2	control	50474187188	1	Choose whether to check	2026-12-19T10:05:22Z	2026-12-19T10:05:24Z	2026-12-19T10:05:32Z	8	2	
+narrow-2-control	narrow	2	2	control	50474187188	1	sanitizers.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T10:05:32Z	2026-12-19T10:05:34Z	2026-12-19T10:05:37Z	3	2	
+narrow-2-control	narrow	2	2	control	50474187188	1	Test results	2026-12-19T10:05:38Z	2026-12-19T10:05:40Z	2026-12-19T10:05:44Z	4	2	
+narrow-2-control	narrow	2	2	control	50474187241	1	Choose whether to check	2026-12-19T10:05:22Z	2026-12-19T10:05:25Z	2026-12-19T10:05:50Z	25	3	
+narrow-2-control	narrow	2	2	control	50474187241	1	Test results	2026-12-19T10:05:50Z	2026-12-19T10:05:53Z	2026-12-19T10:05:59Z	6	3	
+narrow-2-control	narrow	2	2	control	50474187217	1	Choose whether to check	2026-12-19T10:05:22Z	2026-12-19T10:05:25Z	2026-12-19T10:05:49Z	24	3	
+narrow-2-control	narrow	2	2	control	50474187217	1	Test results	2026-12-19T10:05:49Z	2026-12-19T10:05:52Z	2026-12-19T10:06:00Z	8	3	
+narrow-2-control	narrow	2	2	control	50474187196	1	Design readiness	2026-12-19T10:05:22Z	2026-12-19T10:05:24Z	2026-12-19T10:05:48Z	24	2	
+narrow-2-control	narrow	2	2	control	50474187196	1	Test results	2026-12-19T10:05:48Z	2026-12-19T10:05:50Z	2026-12-19T10:05:54Z	4	2	
+narrow-3-control	narrow	3	1	control	50474835556	1	Select correctness groups	2026-12-19T10:12:13Z	2026-12-19T10:12:15Z	2026-12-19T10:12:23Z	8	2	
+narrow-3-control	narrow	3	1	control	50474835556	1	No temporary workflow	2026-12-19T10:12:23Z	2026-12-19T10:12:26Z	2026-12-19T10:12:32Z	6	3	
+narrow-3-control	narrow	3	1	control	50474835556	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:15:50Z	195	3	AMD EPYC 9V45 96-Core Processor
+narrow-3-control	narrow	3	1	control	50474835556	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:16:29Z	234	3	AMD EPYC 9V74 80-Core Processor
+narrow-3-control	narrow	3	1	control	50474835556	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:16:18Z	223	3	AMD EPYC 9V74 80-Core Processor
+narrow-3-control	narrow	3	1	control	50474835556	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:13:27Z	52	3	AMD EPYC 9V74 80-Core Processor
+narrow-3-control	narrow	3	1	control	50474835556	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:16:30Z	235	3	Intel(R) Xeon(R) 6973P-C
+narrow-3-control	narrow	3	1	control	50474835556	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:15:52Z	197	3	AMD EPYC 9V74 80-Core Processor
+narrow-3-control	narrow	3	1	control	50474835556	1	static (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:14:31Z	116	3	Intel(R) Xeon(R) 6975P-C
+narrow-3-control	narrow	3	1	control	50474835556	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:16:15Z	220	3	Intel(R) Xeon(R) 6975P-C
+narrow-3-control	narrow	3	1	control	50474835556	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:15:43Z	188	3	AMD EPYC 9V74 80-Core Processor
+narrow-3-control	narrow	3	1	control	50474835556	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:17:59Z	324	3	AMD EPYC 7763 64-Core Processor
+narrow-3-control	narrow	3	1	control	50474835556	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:15:39Z	184	3	AMD EPYC 9V74 80-Core Processor
+narrow-3-control	narrow	3	1	control	50474835556	1	Gate on both platforms	2026-12-19T10:18:00Z	2026-12-19T10:18:02Z	2026-12-19T10:18:13Z	11	2	
+narrow-3-control	narrow	3	1	control	50474835560	1	Choose whether to check	2026-12-19T10:12:13Z	2026-12-19T10:12:16Z	2026-12-19T10:12:26Z	10	3	
+narrow-3-control	narrow	3	1	control	50474835560	1	io-hosts.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T10:12:27Z	2026-12-19T10:12:29Z	2026-12-19T10:12:32Z	3	2	
+narrow-3-control	narrow	3	1	control	50474835560	1	Test results	2026-12-19T10:12:32Z	2026-12-19T10:12:35Z	2026-12-19T10:12:39Z	4	3	
+narrow-3-control	narrow	3	1	control	50474835547	1	Choose whether to check	2026-12-19T10:12:13Z	2026-12-19T10:12:15Z	2026-12-19T10:12:22Z	7	2	
+narrow-3-control	narrow	3	1	control	50474835547	1	sanitizers.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T10:12:22Z	2026-12-19T10:12:25Z	2026-12-19T10:12:28Z	3	3	
+narrow-3-control	narrow	3	1	control	50474835547	1	Test results	2026-12-19T10:12:29Z	2026-12-19T10:12:31Z	2026-12-19T10:12:40Z	9	2	
+narrow-3-control	narrow	3	1	control	50474835538	1	Choose whether to check	2026-12-19T10:12:13Z	2026-12-19T10:12:16Z	2026-12-19T10:12:47Z	31	3	
+narrow-3-control	narrow	3	1	control	50474835538	1	Test results	2026-12-19T10:12:48Z	2026-12-19T10:12:50Z	2026-12-19T10:12:55Z	5	2	
+narrow-3-control	narrow	3	1	control	50474835565	1	Choose whether to check	2026-12-19T10:12:13Z	2026-12-19T10:12:16Z	2026-12-19T10:12:39Z	23	3	
+narrow-3-control	narrow	3	1	control	50474835565	1	Test results	2026-12-19T10:12:39Z	2026-12-19T10:12:42Z	2026-12-19T10:12:51Z	9	3	
+narrow-3-control	narrow	3	1	control	50474835531	1	Design readiness	2026-12-19T10:12:13Z	2026-12-19T10:12:16Z	2026-12-19T10:12:40Z	24	3	
+narrow-3-control	narrow	3	1	control	50474835531	1	Test results	2026-12-19T10:12:40Z	2026-12-19T10:12:43Z	2026-12-19T10:12:46Z	3	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	Select correctness groups	2026-12-19T10:18:47Z	2026-12-19T10:18:50Z	2026-12-19T10:18:59Z	9	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	No temporary workflow	2026-12-19T10:18:59Z	2026-12-19T10:19:02Z	2026-12-19T10:19:07Z	5	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	unit 4 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:07Z	2026-12-19T10:19:10Z	2026-12-19T10:22:45Z	215	3	AMD EPYC 9V74 80-Core Processor
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	corpus walk 3 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:07Z	2026-12-19T10:19:10Z	2026-12-19T10:22:18Z	188	3	AMD EPYC 9V74 80-Core Processor
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	corpus walk 2 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:07Z	2026-12-19T10:19:10Z	2026-12-19T10:23:59Z	289	3	AMD EPYC 7763 64-Core Processor
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	runtime (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:07Z	2026-12-19T10:19:11Z	2026-12-19T10:20:11Z	60	4	AMD EPYC 9V74 80-Core Processor
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	unit 1 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:07Z	2026-12-19T10:19:10Z	2026-12-19T10:22:59Z	229	3	AMD EPYC 9V74 80-Core Processor
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	corpus receipts (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:07Z	2026-12-19T10:19:10Z	2026-12-19T10:22:08Z	178	3	AMD EPYC 9V45 96-Core Processor
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	unit 3 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:07Z	2026-12-19T10:19:11Z	2026-12-19T10:22:51Z	220	4	Intel(R) Xeon(R) 6975P-C
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	corpus walk 1 of 3 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:08Z	2026-12-19T10:19:10Z	2026-12-19T10:22:15Z	185	2	AMD EPYC 9V45 96-Core Processor
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	static (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:08Z	2026-12-19T10:19:10Z	2026-12-19T10:21:17Z	127	2	Intel(R) Xeon(R) 6975P-C
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	corpus rest (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:08Z	2026-12-19T10:19:11Z	2026-12-19T10:23:21Z	250	3	AMD EPYC 7763 64-Core Processor
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	unit 2 of 4 (ubuntu-24.04) of dc0214ea87	2026-12-19T10:19:08Z	2026-12-19T10:19:10Z	2026-12-19T10:22:38Z	208	2	AMD EPYC 9V45 96-Core Processor
+narrow-3-candidate	narrow	3	2	candidate	50475441911	1	Gate on both platforms	2026-12-19T10:23:59Z	2026-12-19T10:24:02Z	2026-12-19T10:24:16Z	14	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441966	1	Choose whether to check	2026-12-19T10:18:47Z	2026-12-19T10:18:50Z	2026-12-19T10:19:00Z	10	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441966	1	io-hosts.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T10:19:00Z	2026-12-19T10:19:03Z	2026-12-19T10:19:05Z	2	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441966	1	Test results	2026-12-19T10:19:06Z	2026-12-19T10:19:08Z	2026-12-19T10:19:14Z	6	2	
+narrow-3-candidate	narrow	3	2	candidate	50475441890	1	Choose whether to check	2026-12-19T10:18:47Z	2026-12-19T10:18:50Z	2026-12-19T10:19:01Z	11	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441890	1	sanitizers.yml checks nothing: the change from defb41eaa087 touches none of the paths its jobs read	2026-12-19T10:19:01Z	2026-12-19T10:19:03Z	2026-12-19T10:19:05Z	2	2	
+narrow-3-candidate	narrow	3	2	candidate	50475441890	1	Test results	2026-12-19T10:19:05Z	2026-12-19T10:19:08Z	2026-12-19T10:19:13Z	5	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441919	1	Choose whether to check	2026-12-19T10:18:47Z	2026-12-19T10:18:50Z	2026-12-19T10:19:19Z	29	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441919	1	Test results	2026-12-19T10:19:19Z	2026-12-19T10:19:22Z	2026-12-19T10:19:28Z	6	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441884	1	Choose whether to check	2026-12-19T10:18:47Z	2026-12-19T10:18:50Z	2026-12-19T10:19:12Z	22	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441884	1	Test results	2026-12-19T10:19:13Z	2026-12-19T10:19:15Z	2026-12-19T10:19:18Z	3	2	
+narrow-3-candidate	narrow	3	2	candidate	50475441933	1	Design readiness	2026-12-19T10:18:47Z	2026-12-19T10:18:50Z	2026-12-19T10:19:11Z	21	3	
+narrow-3-candidate	narrow	3	2	candidate	50475441933	1	Test results	2026-12-19T10:19:11Z	2026-12-19T10:19:14Z	2026-12-19T10:19:24Z	10	3	

@@ -168,8 +168,10 @@ private theorem record (pr : Modules.Params) (l3 : L3Params) (p : Modules.Progra
     simp [(filled pr l3 p m f i).2 u hu]
   simp only [RecordView.untyped, items, List.filter_append, uses, List.append_nil]
 
-private theorem roundTrip (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
-    (h : p.untyped.records = p.records) : (p.typed pr l3).untyped = p := by
+/-- Filling a view preserves its written projection, even if the input
+already contained results of typing. -/
+theorem untypedTyped (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) :
+    (p.typed pr l3).untyped = p.untyped := by
   have same : (p.typed pr l3).untyped.records = p.untyped.records := by
     simp only [Modules.Program.untyped, Modules.Program.typed]
     rw [List.map_map]
@@ -181,14 +183,22 @@ private theorem roundTrip (pr : Modules.Params) (l3 : L3Params) (p : Modules.Pro
       exact congrArg (fun t => (f, t)) (record pr l3 p m f r)
     · rfl
   have e : (p.typed pr l3).untyped = { p with records := (p.typed pr l3).untyped.records } := rfl
-  rw [e, same, h]
+  exact e.trans (congrArg (fun rs => { p with records := rs }) same)
+
+theorem SourceFormat.untyped_eq {p : Modules.Program} (src : SourceFormat p) : p.untyped = p := by
+  have e : p.untyped = { p with records := p.untyped.records } := rfl
+  rw [e, src.unfilled]
+
+theorem roundTrip (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program)
+    (src : SourceFormat p) : (p.typed pr l3).untyped = p :=
+  (untypedTyped pr l3 p).trans src.untyped_eq
 
 end L3
 
 theorem moduleReportSources : ModuleReportSources := by
   intro pr l3 sel p u passed
   have reports := L3.erasedReports passed.raw.selects passed.raw.bound passed.raw.verdict
-  rw [L3.roundTrip pr l3 p passed.source.unfilled] at reports
+  rw [L3.roundTrip pr l3 p passed.source] at reports
   exact reports
 
 end Kernel
