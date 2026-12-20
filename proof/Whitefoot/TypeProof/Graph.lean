@@ -138,13 +138,13 @@ private theorem from_dedup {α : Type} [BEq α] {xs : List α} {x : α}
         · exact .inr (List.mem_cons.mpr (.inl (List.mem_singleton.mp new)))
     · exact .inr (List.mem_cons_of_mem _ rest)
 
-private theorem layoutRule {inv : Inventory} {ds : List Modules.DeclView} {r : Modules.Rejection}
-    (h : r ∈ layoutCycleFaults inv m ds) : r.rule = "TYPE-2" := by
-  simp only [layoutCycleFaults] at h
+private theorem layoutRule {inv : Inventory} {ds : List (ModId × Modules.FileId × Modules.DeclView)}
+    {order : Modules.FileId → Nat} {r : Modules.Rejection}
+    (h : r ∈ layoutCycleFaults pr l3 p inv ds order m) : r.rule = "TYPE-2" := by
+  simp only [layoutCycleFaults, LayoutReports.faults] at h
   obtain ⟨_, _, eq⟩ := List.mem_filterMap.mp (from_dedup h)
   split at eq <;> try contradiction
-  split at eq <;> try contradiction
-  split at eq <;> try contradiction
+  simp only [LayoutReports.report] at eq
   obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp eq
   rfl
 
