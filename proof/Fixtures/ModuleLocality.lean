@@ -17,6 +17,7 @@ show that the hypothesis can be met and is no stronger than needed.
   by chapter 6, including a call whose recorded site names the wrong file.
 - Pair 4 changes whether a bundle selects the module being judged.
 - Pair 5 changes the depth of a field in another module's private type.
+- Pair 6 uses one fixed operation supplier mentioning a private type.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -158,10 +159,74 @@ private def nestedLayout (deep : Bool) : Program :=
 #guard layoutSites (nestedLayout true) rootMod == [startField]
 #guard layoutSites (nestedLayout false) rootMod == [startField]
 
-#eval [false, true].map fun deep =>
-  let inv := Inventory.ofProgram fixtureParams l3Fixture (nestedLayout deep)
-  let t := Ty.named (.program rootMod "Start") [] []
-  let path (n : Nat) := ((layoutCycles inv t n [] t).head?).map List.length
-  ((keys inv).length, inv.fieldDepth, path 511, path 512, (decideLayoutCycle inv t).map List.length)
+/-! ## Pair 6: a result that the operation table cannot supply
+
+The raw judgment is quantified over all suppliers. Here the same
+supplier gives `imin` the result `data::Hidden` in both programs.
+The caller compares the result with itself. -/
+
+private def privateResult : L3Params :=
+  { l3Fixture with opResult := fun op xs ys =>
+      if op == "imin" then some (.named (.program dataMod "Hidden") [] [])
+      else l3Fixture.opResult op xs ys }
+
+private def compareResult (restricted : Bool) : Program :=
+  let other : DeclView :=
+    { kind := .struct, name := "Hidden", site := signAt 0 20,
+      modifier := if restricted then .nocopy else .none,
+      fields := [{ name := "value", ty := tyP "u8", site := signAt 21 30 }] }
+  let a := lit "1" "u8" (mainAt 32 36)
+  let b := lit "2" "u8" (mainAt 38 42)
+  let caller := fnDef "test" rootMain 0 18
+    [letCall "x" (callW (here "imin") (mainAt 27 43) [("", a), ("", b)]) (mainAt 19 44),
+     stmt (.ret [.infix "==" (rd "x" (mainAt 52 53)) (rd "x" (mainAt 57 58)) (mainAt 52 58)]) (mainAt 45 59)]
+    { results := [{ name := "r", ty := tyN "Bool" }], row := [.lit "pure"] }
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, {}), (dataSign, { items := [.decl other] }), (rootIface, {}),
+     (rootMain, { items := [.decl caller] })]
+
+private def callerReports (l3 : L3Params) (p : Program) :=
+  tagged (chapter6Judgments fixtureParams l3) p rootMod
+
+#guard ScopeView.of closureScope (compareResult false) rootMod ==
+  ScopeView.of closureScope (compareResult true) rootMod
+#guard callerReports l3Fixture (compareResult false) == []
+#guard callerReports l3Fixture (compareResult true) == []
+#guard callerReports privateResult (compareResult false) == callerReports privateResult (compareResult true)
+
+/-! ## Read the same interface const with a different amount of unrelated input -/
+
+private def importedLimit (extra : Bool) (bad : Bool) : Program :=
+  let limit : DeclView :=
+    { kind := .constDecl, name := "limit", isPublic := true, constTy := tyP "u64",
+      cvalue := [.num 4 "u64"], site := ⟨dataIface, 0, 28⟩ }
+  let copy : DeclView :=
+    { kind := .constDecl, name := "size", constTy := tyP (if bad then "u8" else "u64"),
+      cvalue := [.ident "bound"], site := mainAt 35 59 }
+  let useBound := pathAlias "bound" false ["data", "limit"] rootMain 0 34
+  let field : DeclView :=
+    { kind := .struct, name := "Table", site := mainAt 60 80,
+      fields := [{ name := "values", ty := tyN "Array" [tyP "u8", [.const { left := .name "bound" }]],
+                   site := mainAt 81 110 }] }
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    ([(dataIface, { items := [.decl limit] }), (rootIface, {}),
+      (rootMain, { items := [useBound, .decl copy, .decl field] })] ++
+     (if extra then [(dataSign, { items := [.decl signOfDef] })] else []))
+
+#guard [false, true].all fun bad =>
+  let p := importedLimit false bad
+  let q := importedLimit true bad
+  ScopeView.of closureScope p rootMod == ScopeView.of closureScope q rootMod &&
+    p.records.length < q.records.length && declCount p < declCount q &&
+    callerReports l3Fixture p == callerReports l3Fixture q
+#guard callerReports l3Fixture (importedLimit false false) == []
+#guard (callerReports l3Fixture (importedLimit false true)).any (·.2.rule == "CONST-2")
+
+#eval [false, true].map fun b =>
+  let p := compareResult b
+  let q := { p with records := p.records.filter (·.1 != dataSign) }
+  let reports := fun r => (callerReports privateResult r).map (fun x => (x.2.rule, x.2.site))
+  (reports p, reports q, (callerReports l3Fixture (importedLimit false b)).map (·.2.rule),
+    layoutSites (libraryLoop b) BundleSelection.x, (layoutSites (nestedLayout b) rootMod).length)
 
 end Kernel.Modules.Fixtures
