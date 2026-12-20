@@ -7904,34 +7904,38 @@ private def exchangeRowEntry : AState T :=
     (test [.le 0 1, .leLen 1 (via "page")], test [.le 0 1, .leLen 1 (B "p")]) ([], ["REF-4"])
 
 private def resliceFreshPage (exchangePage : Bool := false) (bound : Option String := some "p")
-    (hi : Nat := 1) : Lowered :=
+    (hi : Nat := 1) (alias : Bool := false) : Lowered :=
   let paged : T := "Paged<u64>"
   let page := fun name => at_ name [.page paged 0]
   let donor := if exchangePage then "b" else "p"
+  let rebind := if alias then [Ev.formRef "r" (via "r")] else []
   { prog := [{
       locals := [("a", paged, .own), ("b", paged, .own), ("p", paged, .own),
         ("r", "Range<u64>", .ref), ("z", "Range<u64>", .ref)],
       nodes := [
         nd [.init "a" (.leaf (lit (full [u 1, u 2]))), .init "b" (.leaf (lit (full [u 3]))),
             .init "p" (.leaf (lit (full [u 4, u 5])))] [1],
-        nd [.swap (B (if exchangePage then "p" else "a")) (B "b"), .formRef "r" (page "p"),
-            .assign (at_ "p" [.index paged 0]) (.leaf (lit (u 7))),
-            .formRange "z" (via "r") 0 hi, .scopeExit []] [2],
+        nd ([.swap (B (if exchangePage then "p" else "a")) (B "b"), .formRef "r" (page "p"),
+            .assign (at_ "p" [.index paged 0]) (.leaf (lit (u 7)))] ++ rebind ++
+            [.formRange "z" (via "r") 0 hi, .scopeExit []]) [2],
         nd [.scopeExit [["a", "b", "p", "r", "z"]]] [3],
         nd [retStatus 0] []] }],
     facts := [(0, .le 0 hi)],
     nodeFacts := [((0, 1), .ltPageCount paged 0 (B donor)), ((0, 1), .ltLen 0 (B "p"))] ++
       (bound.toList.map fun name => ((0, 1), .leLen hi (page name))) }
 
-#eval do
-  let observe := fun L =>
-    let run := checkRun L
+private def checkFreshPage (label : String) (L : Lowered) (len : Nat) : IO Unit := do
+  let run := checkRun L
+  expectEq label
     (premisesBesideAcceptance L, factsHoldAt L (fun _ => true), rejectionsOf L, run.findings, run.exit,
       rangeLenAfter L (0, 1) "r", rangeLenAfter L (0, 1) "z")
-  expectEq "a page captured inside the row survives an element write"
-    (observe resliceFreshPage) (true, true, [], [], some 0, some 2, some 1)
-  expectEq "a fresh page captures the exchanged value's length"
-    (observe (resliceFreshPage true (some "b"))) (true, true, [], [], some 0, some 1, some 1)
+    (true, true, [], [], some 0, some len, some 1)
+
+#eval checkFreshPage "a page captured inside the row survives an element write" resliceFreshPage 2
+#eval checkFreshPage "a fresh page captures the exchanged value's length"
+  (resliceFreshPage true (some "b")) 1
+#eval checkFreshPage "a rebinding to the same page keeps its original captured length"
+  (resliceFreshPage true (some "b") (alias := true)) 1
 
 #eval do
   let missing := resliceFreshPage false none
