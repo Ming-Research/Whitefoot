@@ -12,10 +12,10 @@ mod wake;
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome,
-    OverlapLowering, ParseLimits, ParseOutcome, ResolutionOutcome, SemanticOutcome, SourceBundle,
-    SourceInput, SourceLimits, TerminalLimits, TerminalOutcome, audit_canonical, check_semantics,
-    classify_terminals, finalize, parse, resolve,
+    ACTIVE_KERNEL_SPEC_HASH, CallGrain, CanonicalLimits, CanonicalOutcome, FinalizeLimits,
+    FinalizeOutcome, OverlapLowering, ParseLimits, ParseOutcome, RecursionBudget,
+    ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
+    TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, parse, resolve,
 };
 
 use super::{
@@ -23,6 +23,27 @@ use super::{
     IrNominalKind, IrOperation, IrProgram, IrSourceArgument, IrSourceCall, IrSourceMode,
     IrTerminator, IrType, IrValueId, lower_checked,
 };
+
+/// The driver and rewrite tests cover plain calls, both call grains under
+/// `--par` and the sequential-refusal and recursion-budget controls.
+pub(crate) const OVERLAP_MODES: [OverlapLowering; 6] = [
+    OverlapLowering::Off,
+    OverlapLowering::On,
+    OverlapLowering::OnWithCallGrain,
+    OverlapLowering::OnWithSequentialRefusal {
+        call_grain: CallGrain::WorkUnit,
+    },
+    OverlapLowering::OnWithRecursionBudget {
+        budget: RecursionBudget::Off,
+        call_grain: CallGrain::Every,
+        sequential_refusal: true,
+    },
+    OverlapLowering::OnWithRecursionBudget {
+        budget: RecursionBudget::RuntimeDerived,
+        call_grain: CallGrain::WorkUnit,
+        sequential_refusal: false,
+    },
+];
 
 const SOURCE_LIMITS: SourceLimits = SourceLimits {
     max_sources: 1_024,
@@ -1686,9 +1707,18 @@ fn main() -> status: std::process::ExitStatus pure {
             "the erased proof contributes no parameter or value dependency"
         );
         assert_eq!(proved.result(), plain.result());
+        // Each instruction's source names the statement it came from, which
+        // the proof statement before it moves; a source is no instruction.
+        let without_sources = |function: &crate::IrFunction| {
+            let mut blocks = function.blocks().to_vec();
+            for block in &mut blocks {
+                block.sources.clear();
+            }
+            blocks
+        };
         assert_eq!(
-            proved.blocks(),
-            plain.blocks(),
+            without_sources(proved),
+            without_sources(plain),
             "PRF-1 contributes no instruction, effect, branch, runtime check, or terminator change"
         );
         assert_eq!(proved.overlaps(), plain.overlaps());

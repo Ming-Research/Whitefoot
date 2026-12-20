@@ -1053,6 +1053,7 @@ mod tests {
 
     fn jump(parameters: &[u32], target: u32, arguments: &[u32]) -> IrBlock {
         IrBlock {
+            sources: Vec::new(),
             origins: Vec::new(),
             parameter_roles: Vec::new(),
             parameters: parameters
@@ -1176,6 +1177,7 @@ mod tests {
         let address = IrType::Address(referent);
         let mut function = function(vec![
             IrBlock {
+                sources: Vec::new(),
                 origins: Vec::new(),
                 parameter_roles: Vec::new(),
                 parameters: Vec::new(),
@@ -1198,6 +1200,7 @@ mod tests {
             jump(&[], 4, &[0]),
             jump(&[], 3, &[0, 1]),
             IrBlock {
+                sources: Vec::new(),
                 origins: Vec::new(),
                 parameter_roles: Vec::new(),
                 parameters: vec![(IrValueId(9), address), (IrValueId(10), address)],

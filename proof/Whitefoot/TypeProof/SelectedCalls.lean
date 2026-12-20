@@ -37,14 +37,26 @@ private theorem expansion {ws : List TyW} {xs : List Argument} (h : Expands sc p
     have written : Written sc.d (.name q n :: rest) := by simpa using hw
     exact Covered.single (.nominal _ _ (ih v (written.nested ht)))
   | formal => exact fun _ _ => Covered.single (.fnParam _)
-  | function sc pt s q n rest items r args _ hr ht _ ih =>
+  | function sc pt s q n rest items target r args htarget hr _ ht _ ih =>
     intro v hw
     have written : Written sc.d (.fnArg q n :: rest) := by simpa using hw
-    have hq := written (.fnArg q n) (by simp) q rfl
-    exact Covered.single (.function _ _ (v.fn hq hr) (ih v (written.nested ht)))
+    have hq := written (.fnArg q n) (by simp) q (by simp [WTok.paths, Modules.Path.callablePaths])
+    exact Covered.single (.function _ _ (v.fn hq (fnArgTarget_ordinary_ref htarget hr)) (ih v (written.nested ht)))
+  | boundMember sc pt s q r b j src args selected ht _ _ hp _ ih =>
+    intro v hw
+    let groupPath : Modules.Path := { q with comps := q.comps.dropLast }
+    have short := (fnArgTarget_member_prefix ht).1
+    have hq := hw (.fnArg q 0) (by simp) groupPath (by simp [WTok.paths, Modules.Path.callablePaths, groupPath, short])
+    have h : Written sc.d [[.name groupPath 0]].flatten := by
+      intro tok mem name path
+      simp only [List.flatten_cons, List.flatten_nil, List.append_nil, List.mem_singleton] at mem
+      subst tok
+      simp [WTok.paths, WTok.path?] at path
+      simpa only [path] using hq
+    exact (ih v h selected (List.mem_of_getElem? hp)).single
   | binding sc pt s q r b bsc target items dst args entries hg hb ht _ _ _ _ _ ia ie =>
     intro v hw
-    have hq := hw (.name q 0) (by simp) q rfl
+    have hq := hw (.name q 0) (by simp) q (by simp [WTok.paths, WTok.path?])
     have vb := v.scope (v.binding hq hg) hb
     have hd : bsc.d = b := by
       obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp hb
@@ -76,10 +88,10 @@ private theorem pure_result (x : Option CalleeIs) :
     (Id.run ((pure x : TM (Option CalleeIs)).run {})).1 = x := rfl
 
 /-- Only lookup of a lexical name can return a source function. -/
-private theorem callee {cx : TCtx} {c : CallW} {m f d}
+theorem callee {cx : TCtx} {c : CallW} {m f d}
     (v : InUnit u cx.sc) (hq : c.callee ∈ cx.sc.d.paths)
     (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.source m f d)) :
-    m ∈ u.modules := by
+    m ∈ u.modules ∧ f ∈ cx.sc.p.recordsOf m ∧ d ∈ (cx.sc.p.view f).decls := by
   simp only [resolveCallee] at h
   split at h
   · cases hl : lookup cx.sc (typeCalleeUse c.callee pt c.member c.site) with
@@ -97,7 +109,7 @@ private theorem callee {cx : TCtx} {c : CallW} {m f d}
       next n g hg =>
         simp only [pure_result] at h
         cases h
-        exact (source hg (v.declaration (Or.inr hq) hl)).1
+        exact source hg (v.declaration (Or.inr hq) hl)
       · simp only [pure_result] at h; cases h
     · simp only [pure_result] at h; cases h
     · simp only [pure_result] at h; cases h
@@ -116,7 +128,7 @@ private theorem call (v : InUnit u sc) (h : Call sc s a) : Covered u a := by
     exact .fnParam _
   next m f d he =>
     obtain ⟨args, hx, rfl⟩ := ht
-    exact .function _ _ (callee (c := c) v (written_callee hc) he) (expansion hx v hw)
+    exact .function _ _ (callee (c := c) v (written_callee hc) he).1 (expansion hx v hw)
   · obtain ⟨_, args, hx, rfl⟩ := ht
     exact .function _ _ trivial (expansion hx v hw)
   · contradiction

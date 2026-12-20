@@ -80,7 +80,7 @@ theorem SuppliesNominal.in_args {out o s ws j path tok q k r b src target args x
   | child =>
     rename_i role _ p
     cases (pick.unique p).2.1
-    rcases role with ⟨q', eq, plain⟩ | ⟨q', eq⟩
+    rcases role with ⟨q', eq, plain⟩ | ⟨q', k, a, _, eq⟩
     · injection eq with same _
       subst q'
       cases plain.symm.trans bind.target
