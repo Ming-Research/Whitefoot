@@ -6,8 +6,9 @@ import Fixtures.OwnershipAtomicTesting
 
 Regressions for ScopeExitStepAgrees on the executable model.
 No constant, patch, symbol assignment or positive proof answer is supplied.
-The complete walk tests realization separately from agreement at the chosen
-step. In particular it does not discard executions that have a frame finding.
+The raw executions are checked apart from realization and from agreement
+at the chosen step. In particular they keep executions that have a frame
+finding.
 -/
 
 namespace OwnFixture.ScopeExitResearch
@@ -61,6 +62,15 @@ def realized (tc : TypeCells T) (L : Lowered) : Bool :=
     realizedAt L tc L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m)
     (fun _ _ => ()) (fun _ _ => true) 40 () (Machine.start L)
 
+/-- Whether the row the root strand's first frame is about to run fails
+realization's check of the open state at the row's exit (`openStateFit`). -/
+def stateUnfit (tc : TypeCells T) (L : Lowered) (m : Machine Pt) : Bool :=
+  (m.strand? []).any fun st => st.frames.head?.any fun f =>
+    match nodeAt? tc L.prog L.pr f.point.1 f.point.2,
+      execRow st.reach (Code.rowAt L f.point f.act) m.store [] with
+    | some (c, _, node), .ok store _ ctl => !openStateFit c m.store store f.act node ctl
+    | _, _ => false
+
 /-! ## A store to the whole state -/
 
 def storeState (v : Owned) : Lowered := { prog := [
@@ -93,6 +103,8 @@ def storeResult (v : Owned) (ok : Bool) : Bool :=
 -- Realization refuses the ill-shaped state at the row's exit. Restored,
 -- waiting and pending-update controls are in `OwnershipState.lean`.
 #guard !realized cells (storeState (strct []))
+#guard [strct [], u 1].map (fun v => let L := storeState v;
+  (atStep L [[], [], []]).any fun m => exits L m [] (0, 2) && stateUnfit cells L m) == [true, false]
 
 /-! ## A callee enters an end solely by a backedge -/
 
@@ -170,11 +182,9 @@ def otherStep (whole : Bool) : Bool :=
 #guard !skippedEnd.atomicsClosed
 #guard !skippedEnd.atomicsFormed
 #guard rejectedGraph (interference true)
-#guard realized statusCells (interference true)
 #guard endDropsHolding (interference true)
 #guard otherStep true
 #guard rejectedGraph (interference false)
-#guard realized statusCells (interference false)
 #guard otherStep false
 
 /-- Keep the start and the join outside the statement. The parent writes
@@ -220,11 +230,21 @@ def waitingCaller (whole : Bool) : Bool :=
         ((n.strand? [0]).any (agrees statusCells L n))
 
 #guard rejectedGraph (outsideBlock true skippedEnd)
-#guard realized statusCells (outsideBlock true skippedEnd)
 #guard waitingCaller true
 #guard rejectedGraph (outsideBlock false skippedEnd)
-#guard realized statusCells (outsideBlock false skippedEnd)
 #guard waitingCaller false
+
+/-- The end's row fails realization in its check of the state handed
+back, which has no case for an end where the forward pass leaves no
+statement open. -/
+def endRefused (L : Lowered) : Bool :=
+  let ins := L.prog.zipIdx.map fun (b, i) => (analyzeBody statusCells (L.pr i) b).pass.ins
+  (untilPoint L (2, 1) 18 (Machine.start L)).any fun m =>
+    beforeEnd m && source statusCells L m && stateUnfit statusCells L m &&
+      !realizedAt L statusCells L.prog L.pr (fun p => some p) Sym.own (fun fn _ => ins.getD fn []) m
+
+#guard [interference true, interference false, outsideBlock true skippedEnd,
+  outsideBlock false skippedEnd].all endRefused
 
 /-- With just the spurious end removed, the guard cannot take effect
 while the caller still holds the state. -/

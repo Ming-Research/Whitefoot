@@ -7118,6 +7118,19 @@ both invariants on the chosen source stacks, including the waiting
 caller. Replacing only the unmatched end by an empty node (`ordinary`)
 keeps the parent holding and the child's guard cannot take effect then.
 
+**Since #1516 merged.** Its `openStateFit` in `Realizes.lean` checks the
+state an end hands back at the statement the forward pass finds open,
+and has no case for an end at a node where it finds none. So on main the
+callee's end row no longer realizes its node, and the two `interference`
+walks and the two `outsideBlock` walks with `skippedEnd` fail realization
+before this work's graph check applies. `ScopeExitResearch.lean` now
+checks that failure at that row (`endRefused`), while the `ordinary`
+control still realizes. The raw executions are unchanged. By inspection,
+`openStateFit` admits every other control at an unlabelled node, a begin
+included, so it gives no label at the points `AtomicStackHolds` reads.
+The graph check below is what lets part 2 prove that every reached node
+of a body with an atomic event has a label.
+
 ### Closing the gap in the graph
 
 **By inspection and the executable comparisons.** In `Realizes.lean`,
