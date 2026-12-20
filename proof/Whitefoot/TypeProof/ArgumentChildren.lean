@@ -23,18 +23,24 @@ def ItemResult (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : Prop :=
 def Children (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
   ∀ w ∈ ws, ItemResult sc pt s w
 
+/-- TYPE-8 needs to exclude the second alternative of ItemResult
+only at a plain type name, where the checker takes a type column. -/
+def PlacedItems (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Prop :=
+  ∀ q k rest, WTok.name q k :: rest ∈ ws → groupTarget sc pt s q = none →
+    ∀ t, elabTy sc pt s (.name q k :: rest) = .ok t →
+      noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t = []
+
 theorem Children.placed (each : Children sc pt s ws)
-    (valid : ∀ w ∈ ws, ∀ t, elabTy sc pt s w = .ok t →
-      noPlaceForms (Inventory.ofProgram sc.pr sc.l3 sc.p) t = []) :
+    (valid : PlacedItems sc pt s ws) :
     ∃ xs, Tracked sc pt s ws xs := by
   induction ws with
   | nil => exact ⟨[], .nil ..⟩
   | cons w ws ih =>
     obtain ⟨ys, more⟩ := ih (fun v h => each v (List.mem_cons_of_mem _ h))
-      (fun v h => valid v (List.mem_cons_of_mem _ h))
-    rcases each w List.mem_cons_self with ⟨xs, first⟩ | ⟨_, _, _, t, _, _, ok, bad⟩
+      (fun q k rest h => valid q k rest (List.mem_cons_of_mem _ h))
+    rcases each w List.mem_cons_self with ⟨xs, first⟩ | ⟨q, k, rest, t, rfl, plain, ok, bad⟩
     · exact ⟨_, first.cons more⟩
-    · exact (bad (valid w List.mem_cons_self t ok)).elim
+    · exact (bad (valid q k rest List.mem_cons_self plain t ok)).elim
 
 /-- The ordinary type branch of expandItemAt leaves the binding
 memo intact. Reinsert these items around the other arguments, which

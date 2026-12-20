@@ -450,6 +450,7 @@ import Whitefoot.TypeProof.ArgumentInduction
 import Whitefoot.TypeProof.ArgumentTraces
 import Whitefoot.TypeProof.ArgumentStream
 import Whitefoot.TypeProof.ArgumentChildren
+import Whitefoot.TypeProof.ArgumentItems
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames

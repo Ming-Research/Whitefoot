@@ -1,0 +1,182 @@
+import Whitefoot.TypeProof.ArgumentChildren
+import Whitefoot.TypeProof.ArgumentInduction
+import Whitefoot.TypeProof.ArgumentSlices
+
+/-! # Local induction over a complete written prefix
+
+The two projections used here concern type elaboration and TYPE-8.
+Functions carry their children in the expansion tree even though the
+type reader skips their entire prefix. -/
+
+namespace Kernel.L3.ArgumentExpansion
+
+open Modules (BoundUnit Site TyW WTok)
+
+variable {sc : NameScope} {u : BoundUnit} {pt : Point} {s : Site}
+    {q : Modules.Path} {w : TyW} {ws qualifier : List TyW}
+
+/-- Elaboration of a named type over already read children. Only
+ordinary type columns are needed to propagate a TYPE-8 failure. -/
+def TypeColumns : Prop :=
+  ∀ (sc : NameScope) pt s q ws, Children sc pt s ws →
+    (∃ found, lookup sc (typeNameUse q pt s) = .ok found) →
+    ∃ t, elabTy sc pt s (.name q ws.length :: ws.flatten) = .ok t ∧
+      ∀ d ts cs, t = .named d ts cs → ∀ p k rest, WTok.name p k :: rest ∈ ws →
+        groupTarget sc pt s p = none → ∀ v, elabTy sc pt s (.name p k :: rest) = .ok v → v ∈ ts
+
+def RawPlacements (sc : NameScope) : Prop :=
+  ∀ pt site qs q qualifier items, RawFunction sc pt site qs q qualifier items →
+    PlacedItems sc pt site items
+
+private theorem placed_child {inv : Inventory} {ts : List Ty} {t : Ty}
+    (empty : noPlaceFormsList inv ts = []) (mem : t ∈ ts) : noPlaceForms inv t = [] := by
+  induction ts with
+  | nil => contradiction
+  | cons x ts ih =>
+    rw [noPlaceFormsList, List.append_eq_nil_iff] at empty
+    rcases List.mem_cons.mp mem with rfl | later
+    · exact empty.1
+    · exact ih empty.2 later
+
+private theorem primitive {kw : String} (known : (primTy kw).isSome = true) :
+    ItemResult sc pt s [.prim kw] := by
+  obtain ⟨t, hit⟩ := Option.isSome_iff_exists.mp known
+  have part : ∃ a, (∀ d ts cs, t ≠ .named d ts cs) ∧ typePart a = some t := by
+    have table := hit
+    unfold primTy at table
+    obtain ⟨entry, _, eq⟩ := Option.bind_eq_some_iff.mp table
+    split at eq <;> cases eq
+    · exact ⟨.int _ true, by simp, rfl⟩
+    · exact ⟨.int _ false, by simp, rfl⟩
+    · exact ⟨.float _, by simp, rfl⟩
+    · exact ⟨.unit, by simp, rfl⟩
+  obtain ⟨a, atom, part⟩ := part
+  have ok : elabTy sc pt s [.prim kw] = .ok t := by
+    simp only [elabTy, elabArgs, List.length_cons, List.length_nil, elabItems, hit]
+    rfl
+  exact .inl ⟨[a], .noCallbacks (.atom _ _ _ _ _ _ (by simp) ok atom part) (by simp)⟩
+
+private theorem type_cases (t : Ty) :
+    (∃ d ts cs, t = .named d ts cs) ∨ (∃ b e, t = .run b e) ∨
+      ∃ a, (∀ d ts cs, t ≠ .named d ts cs) ∧ typePart a = some t := by
+  cases t with
+  | named d ts cs => exact .inl ⟨d, ts, cs, rfl⟩
+  | run b e => exact .inr (.inl ⟨b, e, rfl⟩)
+  | int b sign => exact .inr (.inr ⟨.int b sign, by simp, rfl⟩)
+  | float b => exact .inr (.inr ⟨.float b, by simp, rfl⟩)
+  | unit => exact .inr (.inr ⟨.unit, by simp, rfl⟩)
+  | param j => exact .inr (.inr ⟨.typeParam j, by simp, rfl⟩)
+
+private theorem named (h : Checked u sc) (encoding : ArgumentEncoding) (columns : TypeColumns)
+    (src : Slice sc.d pt s (.name q ws.length :: ws.flatten))
+    (ok : ∀ v ∈ ws, SourceRecord.arguments 1 v = true)
+    (can : CanEnter sc pt s (.name q ws.length :: ws.flatten))
+    (children : Children sc pt s ws) : ItemResult sc pt s (.name q ws.length :: ws.flatten) := by
+  obtain ⟨root, pre, rest, tail, pos, cut⟩ := src.name (sc := sc) ok
+  have checks := clean h.ok
+  cases group : groupTarget sc pt s q with
+  | some target =>
+    cases target with
+    | binding r b =>
+      have len := pos.binding checks group
+      have empty := List.length_eq_zero_iff.mp len
+      subst ws
+      obtain ⟨xs, read⟩ := can q List.mem_cons_self r b group
+      exact .inl ⟨xs, .noCallbacks read (by simp)⟩
+    | iface r d =>
+      obtain ⟨i, g, found⟩ := pos.introduction checks group cut
+      exact .inl ⟨forwards sc i g, .forward
+        (.group _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) found) (introduction_names found)⟩
+  | none =>
+    obtain ⟨resolved, _⟩ := pos.ordinary checks h.names group cut
+    obtain ⟨ty, read, types⟩ := columns sc pt s q ws children resolved
+    rcases type_cases ty with ⟨d, ts, cs, rfl⟩ | ⟨b, e, rfl⟩ | ⟨a, atom, part⟩
+    · let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
+      by_cases legal : noPlaceFormsList inv ts = []
+      · have placed : PlacedItems sc pt s ws := by
+          intro p k more mem plain t okTy
+          exact placed_child legal (types d ts cs rfl p k more mem plain t okTy)
+        obtain ⟨args, inner⟩ := children.placed placed
+        have node : Expands sc pt s [.name q ws.length :: ws.flatten] [.nominal d args] :=
+          .nominal _ _ _ _ _ _ _ _ _ _ _ group (Prefix.whole ok) read inner.read
+        exact .inl ⟨_, .typeName node inner (.inl ⟨d, rfl⟩)⟩
+      · refine .inr ⟨q, ws.length, ws.flatten, _, rfl, group, read, ?_⟩
+        intro bad
+        rw [noPlaceForms, List.append_eq_nil_iff] at bad
+        exact legal bad.2
+    · exact .inr ⟨q, ws.length, ws.flatten, _, rfl, group, read, by simp [noPlaceForms]⟩
+    · have inner := pos.atomic checks h.names encoding group cut children read atom part
+      have node : Expands sc pt s [.name q ws.length :: ws.flatten] [a] :=
+        .atom _ _ _ _ _ _ (by intro p n more eq; cases eq; exact group) read atom part
+      exact .inl ⟨[a], .typeName node inner (.inr rfl)⟩
+
+private theorem function (h : Checked u sc) (reports : ApplicationReportChecks)
+    (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
+    (members : MemberResults sc) (placements : RawPlacements sc)
+    (src : Slice sc.d pt s (.fnArg q ws.length qualifier.length :: (qualifier ++ ws).flatten))
+    (ok : ∀ v ∈ qualifier ++ ws, SourceRecord.arguments 1 v = true)
+    (children : Children sc pt s ws) :
+    ItemResult sc pt s (.fnArg q ws.length qualifier.length :: (qualifier ++ ws).flatten) := by
+  obtain ⟨site, qs, raw⟩ := src.function (sc := sc) ok
+  have call := CallableAt.raw raw
+  have sel := h.selected reports pass records members call
+  have placed : PlacedItems sc pt s ws := by
+    intro path k rest mem plain t read
+    exact placements pt site qs q qualifier ws raw path k rest mem plain t (read_at read site)
+  obtain ⟨args, inner⟩ := children.placed placed
+  obtain ⟨a, node⟩ := sel.expand members call ok (expansion_at inner.read site)
+  have here : FunctionNode sc pt s q qualifier ws args a := ⟨expansion_at node.1 s, node.2⟩
+  exact .inl ⟨[a], .callable here ok sel.names inner⟩
+
+/-- Induct on written length. Qualifiers are checked by selection.
+Recursion at a function visits just its trailing arguments. -/
+theorem Checked.item (h : Checked u sc) (reports : ApplicationReportChecks)
+    (pass : ArgumentsPass sc.pr sc.l3 sc.p) (records : CompleteRecords sc.p)
+    (encoding : ArgumentEncoding) (columns : TypeColumns) (members : MemberResults sc)
+    (placements : RawPlacements sc) (src : Slice sc.d pt s w)
+    (ok : SourceRecord.arguments 1 w = true) (can : CanEnter sc pt s w) :
+    ItemResult sc pt s w := by
+  suffices step : ∀ fuel : Nat, ∀ v : TyW, v.length < fuel → Slice sc.d pt s v →
+      SourceRecord.arguments 1 v = true → CanEnter sc pt s v → ItemResult sc pt s v from
+    step _ w (Nat.lt_succ_self _) src ok can
+  intro fuel
+  induction fuel with
+  | zero => intro v lt; omega
+  | succ fuel ih =>
+    rintro (_ | ⟨tok, ts⟩) lt loc valid allowed
+    · contradiction
+    have nested {items : List TyW} (eq : ts = items.flatten)
+        (each : ∀ v ∈ items, SourceRecord.arguments 1 v = true) :
+        Children sc pt s items := by
+      subst ts
+      intro v mem
+      have shorter := child_length tok mem
+      apply ih v (by omega) (loc.child mem) (each v mem)
+      exact allowed.slice (fun t ht => List.mem_cons_of_mem _ (List.mem_flatten.mpr ⟨v, mem, ht⟩)) s
+    cases tok with
+    | run => simp [SourceRecord.arguments] at valid
+    | prim kw =>
+      simp only [SourceRecord.arguments, Bool.and_eq_true, List.isEmpty_iff] at valid
+      obtain ⟨known, rfl⟩ := valid
+      exact primitive known
+    | const c =>
+      simp only [SourceRecord.arguments, Bool.and_eq_true, List.isEmpty_iff] at valid
+      obtain ⟨_, rfl⟩ := valid
+      obtain ⟨pre, tail, row⟩ := loc.raw
+      obtain ⟨a, read⟩ := (clean h.ok).constant row (c := c) (by simp) s
+      exact .inl ⟨_, .noCallbacks read (by simp)⟩
+    | name path k =>
+      simp only [SourceRecord.arguments, Bool.and_eq_true, Nat.zero_add] at valid
+      obtain ⟨items, eq, size, each⟩ := Prefix.children_of valid.2
+      have children := nested eq each
+      subst ts k
+      exact named h encoding columns loc each allowed children
+    | fnArg path k a =>
+      simp only [SourceRecord.arguments, Bool.and_eq_true, Nat.zero_add] at valid
+      obtain ⟨qual, args, eq, qlen, len, each⟩ := Prefix.function_of valid.2
+      have children := nested eq each
+      subst ts a k
+      exact function h reports pass records members placements loc each
+        (fun v mem => children v (List.mem_append_right _ mem))
+
+end Kernel.L3.ArgumentExpansion
