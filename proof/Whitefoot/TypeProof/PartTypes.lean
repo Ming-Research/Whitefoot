@@ -42,7 +42,7 @@ private theorem field_domain (decls : Declarations inv) (arity : Arity inv id ts
   · rw [rowOf, hr] at cell
     exact (named_not_fields hr cell).elim
 
-private theorem step_cases (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
+theorem step_cases (edge : u ∈ ownedStepTys inv (.named id ts cs)) :
     (Fields (rowOf inv (.named id ts cs)).parts ∧
       u ∈ declFieldTys inv (.named id ts cs) ts cs) ∨
     u ∈ ts ∨ ∃ v ∈ ts, u = v.option := by
