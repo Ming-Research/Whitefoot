@@ -67,7 +67,7 @@ private theorem lookup_decl (res : LookupExtendsResolve) {u : NameUse} {c : Decl
     · grind only
 
 /-- Permit any number of changes of record, including none. -/
-private def Along (p : Modules.Program) (m n : ModId) : Prop :=
+def Along (p : Modules.Program) (m n : ModId) : Prop :=
   m = n ∨ Modules.Reaches (DependsOn p) m n
 
 private theorem join_rows (h : Modules.Reaches (DependsOn p) m n)
@@ -76,7 +76,7 @@ private theorem join_rows (h : Modules.Reaches (DependsOn p) m n)
   | step e => exact .trans e g
   | trans e _ ih => exact .trans e (ih g)
 
-private theorem Along.trans (h : Along p m n) (g : Along p n k) : Along p m k := by
+theorem Along.trans (h : Along p m n) (g : Along p n k) : Along p m k := by
   rcases h with rfl | h
   · exact g
   rcases g with rfl | g
@@ -162,7 +162,8 @@ private theorem fn_ref (res : LookupExtendsResolve) (h : fnTarget sc q pt s = so
     trivial
   · contradiction
 
-private theorem type_of_ref (hr : RefFrom p m r) : TypeFrom p m (DeclId.ofRef r) := by
+private theorem type_of_ref {root : Modules.DirId} (hr : RefFrom p m r) :
+    TypeFrom p m (DeclId.ofRef root r) := by
   cases r with
   | prel => trivial
   | decl =>
@@ -189,17 +190,25 @@ private theorem scope_from {other : NameScope} (hr : RefFrom sc.p sc.m r)
   obtain ⟨⟨_, _⟩, hs, rfl⟩ := Option.map_eq_some_iff.mp h
   exact ⟨rfl, source_of_ref hr hs⟩
 
-private theorem binding_from (res : LookupExtendsResolve) {bsc : NameScope}
-    (ht : groupTarget sc pt s q = some (.binding r d)) (hs : scopeOf sc r d = some bsc) :
-    bsc.p = sc.p ∧ Along sc.p sc.m bsc.m := by
-  apply scope_from _ hs
+theorem binding_along (res : LookupExtendsResolve)
+    (ht : groupTarget sc pt s q = some (.binding (.decl n name) d)) :
+    Along sc.p sc.m n := by
+  apply along_row
   unfold groupTarget at ht
   split at ht
   · rename_i hl
     repeat' split at ht
     all_goals cases ht
-    exact lookup_ref res hl
+    exact lookup_decl res hl
   · contradiction
+
+private theorem binding_from (res : LookupExtendsResolve) {bsc : NameScope}
+    (ht : groupTarget sc pt s q = some (.binding r d)) (hs : scopeOf sc r d = some bsc) :
+    bsc.p = sc.p ∧ Along sc.p sc.m bsc.m := by
+  apply scope_from _ hs
+  cases r with
+  | prel => trivial
+  | decl => exact binding_along res ht
 
 private theorem interface_from {g : Modules.Generic} {isc : NameScope}
     (h : groupScope sc g = some (r, isc)) : isc.p = sc.p ∧ Along sc.p sc.m isc.m := by
@@ -348,8 +357,10 @@ private theorem expands_named (res : LookupExtendsResolve) {ws : List Modules.Ty
   | nominal _ _ _ _ _ _ _ _ _ _ _ _ _ he _ ih =>
     exact ArgsFrom.singleton (.nominal (nominal_from res he) ih)
   | formal => exact ArgsFrom.singleton (.fnParam _)
-  | function _ _ _ _ _ _ _ _ _ _ hr _ _ ih =>
-    exact ArgsFrom.singleton (.function (fn_ref res hr) ih)
+  | function _ _ _ _ _ _ _ _ _ _ ht hr _ _ _ ih =>
+    exact ArgsFrom.singleton (.function (fn_ref res (fnArgTarget_ordinary_ref ht hr)) ih)
+  | boundMember _ _ _ _ _ _ _ _ _ _ _ _ _ hp _ ih =>
+    exact ArgsFrom.singleton (ih _ (List.mem_of_getElem? hp))
   | binding sc _ _ _ _ _ bsc _ _ _ _ _ ht hs _ _ _ _ _ _ ih ie =>
     obtain ⟨hp, hm⟩ := binding_from res ht hs
     have hb := ih.append ie
@@ -450,85 +461,26 @@ private theorem written_from (res : LookupExtendsResolve) (h : Written sc s (.de
 
 /-! ## Which modules were checked by graph formation -/
 
-open Modules (DirId graphFormation registeredIn stdClose stdFormation boundUnit BoundUnit)
-open Modules.Selection (bind_ok graph_ok scan_order)
-
-private theorem pure_ok {α : Type} {x y : α} (h : (pure x : Modules.Formed α) = .ok y) :
-    x = y := by
-  cases h
-  rfl
-
-private def Registered (p : Modules.Program) (m : ModId) : Prop :=
-  ∃ root w, graphFormation p root = .ok w ∧ m.pkg ∈ w.order ∧
-    m.path ∈ registeredIn (p.graphAt m.pkg)
-
-private theorem own_registered {root : DirId} {w : Modules.Walk}
-    (hg : graphFormation p root = .ok w)
-    (hm : m ∈ w.order.flatMap fun d =>
-      (registeredIn (p.graphAt d)).map fun c => (⟨d, c⟩ : ModId)) : Registered p m := by
-  obtain ⟨d, hd, h⟩ := List.mem_flatMap.mp hm
-  obtain ⟨c, hc, rfl⟩ := List.mem_map.mp h
-  exact ⟨root, w, hg, hd, hc⟩
-
-private theorem std_registered {start : List (List String)}
-    (h : stdFormation p ((stdClose p start).map fun c => (⟨p.stdRoot, c⟩ : ModId)) = .ok ())
-    (hm : m ∈ (stdClose p start).map fun c => (⟨p.stdRoot, c⟩ : ModId)) :
-    Registered p m := by
-  unfold stdFormation at h
-  split at h
-  · rename_i empty
-    rw [List.isEmpty_iff.mp empty] at hm
-    contradiction
-  · obtain ⟨w, hg, _⟩ := bind_ok h
-    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hm
-    exact ⟨_, w, hg, (graph_ok hg).1, (scan_order (p.graphAt p.stdRoot).rows start).subset hc⟩
+open Modules (boundUnit BoundUnit)
 
 variable {u : BoundUnit}
 
-/-- The only possible unregistered module is the source bundle itself. -/
-private theorem unit_registered (hu : boundUnit p = .ok u) (hm : m ∈ p.unitModules) :
-    m = ⟨p.ownRoot, []⟩ ∨ Registered p m := by
-  simp only [Modules.Program.unitModules, hu] at hm
-  unfold boundUnit at hu
-  split at hu
-  · obtain ⟨rs, _, h⟩ := bind_ok hu
-    obtain ⟨⟨⟩, hs, h⟩ := bind_ok h
-    obtain ⟨recs, _, he⟩ := bind_ok h
-    rw [← pure_ok he] at hm
-    rcases List.mem_cons.mp hm with eq | hm
-    · exact .inl eq
-    · exact .inr (std_registered hs hm)
-  · obtain ⟨w, hg, h⟩ := bind_ok hu
-    obtain ⟨⟨⟩, hs, h⟩ := bind_ok h
-    obtain ⟨recs, _, he⟩ := bind_ok h
-    rw [← pure_ok he] at hm
-    right
-    rcases List.mem_append.mp hm with hm | hm
-    · exact own_registered hg hm
-    · split at hs
-      · rename_i eq
-        simp [eq] at hm
-      · rename_i ne
-        simp only [ne] at hm
-        exact std_registered hs hm
-
-private theorem no_cycle (acyclic : Modules.AcceptedGraphAcyclic) (hr : Registered p m) :
-    ¬ Modules.Reaches (DependsOn p) m m := by
-  obtain ⟨root, w, hg, hd, hc⟩ := hr
-  exact acyclic p root w hg m.pkg hd m.path hc
-
-private theorem same_module (acyclic : Modules.AcceptedGraphAcyclic) (hu : boundUnit p = .ok u)
+theorem same_module (acyclic : Modules.AcceptedGraphAcyclic) (hu : boundUnit p = .ok u)
     (hm : m ∈ p.unitModules) (hn : n ∈ p.unitModules) (h : Along p m n) (g : Along p n m) :
     m = n := by
   rcases h with eq | h
   · exact eq
   rcases g with eq | g
   · exact eq.symm
-  rcases unit_registered hu hm with em | rm
-  · rcases unit_registered hu hn with en | rn
-    · exact em.trans en.symm
-    · exact False.elim (no_cycle acyclic rn (join_rows g h))
-  · exact False.elim (no_cycle acyclic rm (join_rows h g))
+  simp only [Modules.Program.unitModules, hu] at hm hn
+  cases em : p.isBundleModule m with
+  | false => exact False.elim (acyclic p u hu m hm em (join_rows h g))
+  | true =>
+    cases en : p.isBundleModule n with
+    | false => exact False.elim (acyclic p u hu n hn en (join_rows g h))
+    | true =>
+      cases main : p.main <;> simp [Modules.Program.isBundleModule, main] at em en
+      exact em.trans en.symm
 
 /-! ## A closed walk of written arcs -/
 

@@ -1393,8 +1393,8 @@ theorem preserve (hseq : d.R.prog.sequential = true)
     (matched : x.Matched) (survives : x.Survives h) (before : RowSelected d.toRowRun h x.before x.prior w)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (keep : x.Keeps h w) :
     RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
-  have tests := (Bool.and_eq_true_iff.mp keep).1
-  have words := (Bool.and_eq_true_iff.mp keep).2
+  have tests := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
+  have words := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).2
   have trace := valid hseq before free tests
   have same (eq : x.before = x.after) : RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
     refine RowSelected.intro ?_ before.places before.member ?_ ?_ trace ?_ ?_ ?_ ?_
@@ -1414,7 +1414,7 @@ theorem preserve (hseq : d.R.prog.sequential = true)
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
     exact law
   have wf : rangesWellFormed x.before = true :=
-    (Bool.and_eq_true_iff.mp (rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1 x).2).2
+    (Bool.and_eq_true_iff.mp ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).2).2
   obtain ⟨_, _, after⟩ := (RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before) d.b
     d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
     h w law wf x.advance (RowEdit.selected_resolved survives.1 before)
