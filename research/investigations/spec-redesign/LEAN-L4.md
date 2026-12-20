@@ -6434,25 +6434,66 @@ step. Only the first pair has the kernel refutation above. The two
 faults are in admissible model lowerings. Neither is a source program
 that can choose a release action or copy a handle.
 
+### What the scope exit items already cover
+
+A third probe, `wrongFrame` in `OwedExamples`, has a callee whose only
+statement end lies at a loop head that no forward edge reaches. The
+callee's end completes its caller's statement and ends the last handle.
+The pending state release then invalidates the caller's valid binding `v`
+and breaks agreement (`crossedStep`, passed in
+[proof run 50594063746](https://github.com/Ming-Research/Whitefoot/actions/runs/50594063746)
+at `1d99c9386`). This is the fault of #1071's `skippedEnd`. #1071's
+backedge check in `Body.atomicsClosed` refuses it, so the pending step
+needs no correction of its own for this case. By that check's definition
+the callee's backedge from node 4 reaches the unlabelled node 1, so
+`wrongFrame true` fails `premisesHold` once the check is on main and its
+guard must go.
+
+The probe `extraTarget` (`cd31580e8`) asks whether the analysis alone
+can tie a valid state selection to an open statement. It cannot. At a
+join whose second predecessor has no path from the entry, the valid `r`
+keeps a state alternative from that predecessor, while the run selects
+the binding `x`. #1071's statement `StateRootsHeld`, which #1585 proves
+along the run, gives the link instead. Every state that a frame's valid
+references, entry and argument selections, range bases or saved
+destinations use is held by its strand.
+
+That statement does not exclude the two faulty pairs above. At the
+pending state release the strand still holds the object, as the guard
+`st.holding == [([], 0)]` in `stateRelease` checks, and `v` names that
+held state before and after the release. What is missing is a fact that
+a held object's state is not being released.
+
 ### The boundary to check
 
-One consequence of [EXEC-2] suffices to separate unfinished statements
-from zero counts. At every reached machine before termination require,
-for each object, at least as many outstanding handles as strands with a
-statement begun on it and still waiting or holding it. This is the last
-summand of `handlesHeld` in `Concurrency.lean`. Count each strand once
-for an identity. Enumerating just the identities in those two positions
-suffices, since every other lower bound is zero. A missing object gives
-zero. This proposed input to realization reads no references, analysis,
-store, trace or pending work. It must apply between pending steps too,
-where the strand supplies no `RunningFrame`.
+Four forms of that fact were compared.
 
-`coversStatements` at `5c8566c74` tested this condition. In both faulty
+| Form | Reads | What the proof must add |
+| --- | --- | --- |
+| Each object has at least as many handles as strands with a statement begun on it | strands, handle counts | that a pending root release has zero handles |
+| An object a strand's statement holds or has begun on is live | strands, life flags | that a pending root release follows the end of life |
+| No strand owes an end of life or root release of such an object | strands, pending work | nothing |
+| The machine refuses an end that would take a statement's last handle | none | changes to the machine and its step proofs |
+
+The second form is chosen. It is the sentence of [SHARE-2] "The object
+stays live until the statement completes" and the conclusion of L12's
+open `HeldObjectsLive`, which derives it from `HandlesCountedIn`. It
+reads no references, analysis, store, trace or pending work. The fact
+it leaves to the proof holds by the machine's definitions. `endOfLife`
+clears the life flag before it queues the root's release, and no step
+sets the flag again. #1070's `Due` does not give this fact, since it
+does not read the machine's objects. The third form needs no further
+proof, but it is a premise about queued work that L12 cannot give
+without that same fact. The fourth form is the alternative weighed
+below. The count is stronger than needed, and its test follows.
+
+`coversStatements` at `5c8566c74` tested the count. In both faulty
 runs it holds at the exit and after the first release, fails immediately
 after the second release with the object still live and zero handles,
 and remains false after end of life. Only the following consumption
-invalidates the reference. Testing just the live bit would miss the
-first failure. In a synthetic combination of the waiting and holding
+invalidates the reference. Testing just the live bit misses the
+first failure but fails from the end of life on, before that consumption,
+which is all the pending step needs. In a synthetic combination of the waiting and holding
 phases the check passes with two handles and fails with one or a missing
 object. The unordered walks of both controls, `atomicG` and `firstAtomic`
 pass. In `atomicG` completion ends the statement's last handle while its
@@ -6467,20 +6508,21 @@ result destinations, starts and joins and the walk of a potentially
 modified shared state. The count argument in [block H](#handles-at-termination-1039)
 uses the sequential fragment's one-handle bound. `Realized.CountHandles`
 also needs `ReachableFrames`, the agreement this induction is to prove.
-The open L12 statement `HeldObjectsLive` already requires
-`HandlesCountedIn` throughout the prefix. Equality there covers live
-objects only. Together with existence and liveness for unfinished
-statements it implies the proposed bound, providing a future way to
-discharge it. Neither result is available here.
+The open L12 statement `HeldObjectsLive` requires `HandlesCountedIn`
+throughout the prefix and concludes the chosen liveness. This is the way
+to discharge the premise for a lowering that is not walked. Neither result
+is available here, so the premise is an input of `RealizesProgram`.
+For the first concurrent case the walk's test at each machine checks it.
 
 Another implementation of [EXEC-2] could refuse any ordinary end that
 would take a statement's handle. It would change the machine and its
 step and replay proofs. A check in every `endHandle` would also obstruct
 legitimate completion, since `completeStatement` ends the handle before
-the strand clears its holding. The proposed realization check leaves
-these transitions unchanged and makes the obligation explicit for
-each provider of a lowering. It only protects the statement count.
-The release and counting statements still need their own stronger inputs.
+the strand clears its holding. The realization premise leaves these
+transitions unchanged and makes the obligation explicit for each
+provider of a lowering. It only protects the objects of unfinished
+statements. The release and counting statements still need their own
+stronger inputs.
 
 ### What the proof timings measure
 
@@ -6595,9 +6637,11 @@ the proposed argument. These are proof obligations still to discharge.
    the tail. `endHandles` calls `endHandle` with no receiver. Prove that
    this is the only source of pending ends of life in these runs. Such an
    end can add a release at an object root, outside the bindings. This
-   distinguishes the root from a binding but leaves the state references
-   in [the atomic case](#pending-state-release-inside-an-atomic-statement-1072)
-   to protect.
+   distinguishes the root from a binding. For the state references in
+   [the atomic case](#pending-state-release-inside-an-atomic-statement-1072),
+   `StateRootsHeld` puts every state a frame uses among its strand's held
+   objects, the liveness premise keeps those objects live, and the end of
+   life before the root's release leaves the released object dead.
 
    Expose only the current head to `Owed.lean`. It is an end of life
    without a receiver, an object-root release, or a release under a
