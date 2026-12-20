@@ -987,6 +987,67 @@ last-binding failure. Reject a rule that infers a live statement from a
 record alone. Retain normal calls through a parameter, a handle passed
 by reference, repeated statements and the containing-window controls.
 
+**Result.** [Proof run 50585209685](https://github.com/Ming-Research/Whitefoot/actions/runs/50585209685)
+on `a3989e800` passed the comparisons in
+`Fixtures/OwnershipHeldFit.lean`. The relation at that revision still
+accepted all five second begins. The table gives the three independent
+results at their only conflicting node (function 1 node 0), and on
+modified inputs to an ordinary parameter read there. The first column
+of results combines the two clauses at `65c4af094`. The last two compare
+the object named on entry with local whole-state bindings in the
+indicated store.
+
+| Input | Begin and access rules | Entry | Exit |
+| --- | --- | --- | --- |
+| Three field and two whole-state runs | fail | pass | fail |
+| Parameter read, binding only on entry | pass | fail | pass |
+| Parameter read, binding only on exit | pass | pass | fail |
+| Parameter read, binding at both ends | pass | fail | fail |
+| Empty input range, entry reference removed on exit, binding only on exit | pass | pass | fail |
+| Different object, different activation, reference to a field instead of the whole state, or parameter absent from the row | pass | pass | pass |
+
+Removing just the holders or just the row at the second begin still
+failed the first column. Removing both passed. A local state access
+without a begin failed that column with the reached parameter. The
+three raw field fits stayed false, true and true. All seven ordinary
+controls, including `readPassedState`, exited with status 0 and had no
+source conflict.
+
+Both `stateReopen` variants passed all three columns and exited with
+status 0. At function 0 node 6 the holding list was empty. With matching
+declarations removing the old record from type lookup made no difference.
+With the ring declaration it changed the result from `u64` to
+`Ring<Shared>` and restored the typed position. Only this run reported
+`RowLastBinding` there. Neither run has a reached parameter into that
+state. These examples distinguish lookup from holding. General evidence
+that a lowered program satisfies the source restriction, including for
+closed scopes and transfers, remains due from #1225.
+
+**Use in the proofs.** Item 1517's `7eaabbd4c` implements both comparisons
+in `atomicSources` using `Held.allStates` and `Body.stateApart`.
+`stepRealizes_atomicSources` extracts the check and `atomicSources_entry`
+projects both comparisons for an entry target or base. This is one
+check shared by the two proofs. The access restriction also supplies
+the exclusion of a local state location needed with `matchedNodeWrite`.
+The boundary comparisons alone say nothing about intermediate stores.
+
+Item 1516's state obligations (see the investigation at `c8baab9a1`)
+separate type correspondence at begin from contents before a guard,
+on exit from a row editing the state and at handback. A begin can wait
+while another strand is editing. No occupancy argument may read the new
+state then. For an already open statement, use the captured object of
+the binding identified by `Body.opensOnEntry`. Its whole state gets
+the exit fit, and strict descendants need the same projection argument
+as a local owner, starting with item 1516's binding occupancy. This does
+not add the state to the parameter targets `E`. For the state supplied
+by a caller, use the entry targets as in `stateOverSlot`.
+
+Item 1518 supplies the shared conditions and the two statements.
+Items 1575 and 1576 prove obligations 1 and 2 above. Item 1577 uses
+their statements for obligation 3. All three can proceed independently
+after the statements merge. The comparisons establish no general
+occupancy or fit theorem.
+
 ## The frame invariant
 
 `frameAgrees` (`OwnProofs/Interface.lean`) says that one frame of an activation
