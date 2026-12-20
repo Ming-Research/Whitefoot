@@ -4142,12 +4142,34 @@ qualifier count refuses the record. It is on that work's branch at
 `a82779804`, not on main.
 
 The other three records are refused, but no premise of the proof says
-why. The interface application is the root of a written type, and
-`Expands.group` holds no derivation of its binder items. A binder that
-names a binding needs that binding's own expansion. A run written as a
-call's type argument makes the item's witness expand only the run's
-element (`referentBody`). TYPE-8 refuses it when it elaborates; when it
-does not elaborate, only the typing reports remain.
+why. A run written as a call's type argument makes the item's witness
+expand only the run's element (`referentBody`). TYPE-8 refuses it when it
+elaborates; when it does not elaborate, only the typing reports remain.
+
+At an interface application at the head of a root, `Expands.group`
+holds no derivation of the binder items. `G` below is an interface with
+one const parameter, introduced as `interface G: G<m>` where the root
+needs an introduction. Each record passes `VerdictInputs.sourceRecords`.
+Guards at `44efc46ff` ([run](https://github.com/Ming-Research/Whitefoot/actions/runs/50576888880))
+give the complete report lists.
+
+| Root with the head `G<m>` | Reports |
+| --- | --- |
+| field type | TYPE-5 condition 1, resolution, at the field |
+| value parameter type, result type, const formal's type | TYPE-5 condition 1, resolution, at the declaration |
+| an interface member's parameter type, the introduction in the interface's header | FN-3 condition 8 at the interface |
+| construction `G<m>(...)` | TYPE-6 condition 8, resolution, at the call |
+| parameter type of a function formal's signature, `fn cb(x: G<m>) -> r: unit` | none |
+
+TYPE-5 admits only a primitive type or an ordinary nominal type for a
+type name. The function formal's signature therefore needs a rejection
+that the model does not give. `applicationFaults` accepts an
+interface head whose introduction is in scope, and typing reports a
+failed type elaboration only for the roots in the first two rows. Where
+that elaboration happens was read in the code, not tested. The binder
+item of that application still expands, as `FullArguments.read` shows.
+No premise of the proof gives that expansion, which needs the lookup of
+each binder.
 
 ## Cost of visiting instances
 
