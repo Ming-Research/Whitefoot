@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the workflow reservation on hosted Linux with real scopes and checks."""
 
-from contextlib import ExitStack, redirect_stderr
+from contextlib import ExitStack
 import errno
 import importlib.util
 import io
@@ -619,25 +619,34 @@ esac
         self.assert_status(self.guard("true"), 0, "recovered")
 
     def test_release_failures_report_the_operation_and_keep_payload_status(self):
-        guard = load_guard()
         self.assert_status(self.guard("sh", "-c", "exit 42"), 42, "released")
+        inject = """
+import errno, runpy, sys
+from unittest.mock import patch
+
+guard = runpy.run_path(sys.argv[1])
+method, status = sys.argv[2:]
+
+def fail(*args):
+    raise OSError(errno.ENODEV, 'injected I/O failure')
+
+with patch.dict(guard['run'].__globals__, {method: fail}):
+    raise SystemExit(guard['main'](['run', 'prepare', 'sh', '-c', f'exit {status}']))
+"""
         for method, operation, status in (("transitions", "enter transition", 0),
                                            ("drained", "inspect cgroup", 42),
                                            ("retire", "retire reservation", 0)):
             with self.subTest(operation=operation):
-                output = io.StringIO()
-                with patch.dict(os.environ, self.env), redirect_stderr(output), patch.object(
-                    guard, method, side_effect=OSError(errno.ENODEV, "injected I/O failure"),
-                ):
-                    self.assertEqual(guard.run(self.lock, "run", "prepare", ["sh", "-c", f"exit {status}"]),
-                                     status or 75, output.getvalue())
+                result = self.invoke(*PYTHON, "-c", inject, str(GUARD), method, str(status))
+                self.assert_status(result, status or 75, "measure-lock: retained")
                 self.assertTrue(self.lock.is_symlink())
                 reservation = json.loads((self.lock / "measurement.json").read_text())
                 self.assert_status(self.guard("true"), 0, "recovered")
-                self.assertIn(f'"id": "{reservation["id"]}"', output.getvalue())
-                self.assertIn('"phase": "prepare"', output.getvalue())
-                self.assertIn(f'"operation": "{operation}"', output.getvalue())
-                self.assertIn("[Errno 19] injected I/O failure", output.getvalue())
+                retained = next(line for line in result.stdout.splitlines() if line.startswith("measure-lock: retained"))
+                self.assertIn(f'"id": "{reservation["id"]}"', retained)
+                self.assertIn('"phase": "prepare"', retained)
+                self.assertIn(f'"operation": "{operation}"', retained)
+                self.assertIn("[Errno 19] injected I/O failure", retained)
 
     def test_interruption_before_publication(self):
         guard = load_guard()
