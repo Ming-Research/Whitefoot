@@ -600,6 +600,10 @@ private theorem checkOperandsEq (pt : Point) (args : List (String × AtomW)) :
     checkOperands (inContext es cx) pt args = checkOperands cx pt args := by
   simp only [checkOperands, atomEq]
 
+private theorem operandsEq (pt : Point) (c : CallW) :
+    operandTypes (inContext es cx) pt c = operandTypes cx pt c := by
+  simp only [operandTypes, atomEq]
+
 theorem inventoryScopeEq (pr : Modules.Params) (l3 : L3Params) (m : Modules.ModId) (n : String) (accept : Modules.DeclKind → Bool) :
     L3.inventoryScope pr l3 (withEntries p es) m n accept =
       (L3.inventoryScope pr l3 p m n accept).map (inScope es) := by
@@ -649,7 +653,7 @@ private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
   simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, tyEq, scL3, memberEq, checkArgsEq,
     formalEq, scPr, scProgram, scModule, scFile, ofEq, paramsEq, boundFaultsEq,
-    paramEq, sourceSigEq, expandedEq, checkOperandsEq]
+    paramEq, sourceSigEq, expandedEq, checkOperandsEq, operandsEq]
 
 private theorem exprEq (pt : Point) (e : ExprW) :
     exprTy (inContext es cx) pt e = exprTy cx pt e := by
