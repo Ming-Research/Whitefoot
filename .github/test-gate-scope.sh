@@ -16,7 +16,6 @@
 # fail alone and a wrong expression changes an answer.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-script=$here/gate-scope.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-gate-scope.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -85,6 +84,18 @@ FAKE_GH_LOG=$work/gh.log
 FAKE_GH_ARGV=$work/gh.argv
 FAKE_LOT=$work/lot
 export FAKE_GH_LOG FAKE_GH_ARGV FAKE_LOT
+
+# gate-scope.sh reads the declaration that lies beside its .github directory.
+# The cases run a copy of the scripts over a declaration of their own, which does
+# not publish runs until the publication cases below say so, so that no case reads
+# the project's own setting of `publish_runs`.
+mkdir -p "$work/project/.github" "$FAKE_LOT"
+cp "$here/gate-scope.sh" "$here/lot-check.py" "$here/lot_manifest.py" "$work/project/.github/"
+script=$work/project/.github/gate-scope.sh
+cat > "$work/project/wf-agents.toml" <<'EOF'
+[ci.full]
+workflows = ["gate.yml", "io-hosts.yml"]
+EOF
 
 # The run under test was created at 10:00:05; pull requests are made around it.
 run_created=2026-10-12T10:00:05Z
@@ -363,9 +374,6 @@ run_time=$run_created
 
 # Publication replaces recognition from the shape of the merge. Use the same
 # checked head and parents for the positive and the missing-record cases.
-mkdir -p "$work/project/.github" "$FAKE_LOT"
-cp "$here/gate-scope.sh" "$here/lot-check.py" "$here/lot_manifest.py" "$work/project/.github/"
-script=$work/project/.github/gate-scope.sh
 cat > "$work/project/wf-agents.toml" <<'EOF'
 [ci.full]
 publish_runs = true
