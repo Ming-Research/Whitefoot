@@ -1569,6 +1569,15 @@ private theorem along (law : StepLaw c) (ok : Valid o r u) (path : Reaches c env
     obtain ⟨valid, members, stays, dead⟩ := ih ch.valid
     exact ⟨valid, fun z hz => members z (ch.members z hz), stays ∘ ch.stays, dead ∘ ch.dead⟩
 
+/-- The frame invariant also holds when a prefix of the actual execution
+is followed by steps in a different environment, as in a solo replay.
+Its origin conclusion is independent of the object being tracked. -/
+theorem originAlong {env' : Env} (reach : Reaches c env (Machine.start c) u)
+    (path : Reaches c env' u v) (s : StrandId) : s <+: v.originOf s := by
+  have law : StepLaw (P := P) c := stepLaw c
+  have first := initial (P := P) c (o := (s, 0)) (r := .frozen (s, 0)) (Or.inl rfl)
+  exact (along law (along law first reach).1 path).1.origin s
+
 private theorem solo (law : StepLaw c) (ok : Valid o r start)
     (path : StepsAlone c env.solo y (fun _ => True) start n) :
     Valid o r n ∧ (life n o ≠ none → life start o ≠ none ∨ y <+: o.1) := by
