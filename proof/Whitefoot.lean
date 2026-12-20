@@ -457,6 +457,7 @@ import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.ScopeTypes
+import Whitefoot.TypeProof.Constants
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
@@ -478,6 +479,7 @@ import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
 import Whitefoot.TypeProof.Rows
+import Whitefoot.TypeProof.Placement
 import Whitefoot.TypeProof.PartTypes
 import Whitefoot.TypeProof.Capabilities
 import Whitefoot.TypeProof.InstanceFiniteness
