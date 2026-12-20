@@ -37,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           first=
-          for arm in 3-base 3-table 3-both s-both; do
+          for arm in s-both 3-both 3-table 3-base; do
             export WF_PROPERTY_ARM="${arm#*-}"
             export CARGO_PROFILE_GATE_OPT_LEVEL="${arm%-*}"
             export CARGO_TARGET_DIR="$RUNNER_TEMP/target-$CARGO_PROFILE_GATE_OPT_LEVEL"
