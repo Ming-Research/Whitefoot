@@ -216,6 +216,48 @@ changes. A 110 s prediction can still be narrow on a 75 s machine.
 A slowdown there remains visible. Tables read after the run must
 never change the label under which an observation was made.
 
+### Which slowdowns would still be reported?
+
+Use the 15 earlier and 22 routine successful narrow builds above,
+including distinct restores within one trial run. Freeze the TSV and
+Linux budgets at `2e8e94994`. Select each allowance once from the
+original CPU, module count and estimated time. Increase only the
+observed build time by 30% or 100%. With the printed time in hundredths
+`t` and allowance in seconds `b`, compare `130 * t > 10000 * b` or
+`200 * t > 10000 * b` without rounding. Count a new report only if the
+unscaled time fits that allowance. This isolates a build slowdown with
+the same prediction. A job can already have an unrelated overrun.
+
+Of the 37 builds, 22 were within the original narrow budget. Here is
+how many of those 22 would newly exceed the selected allowance.
+
+| Added limit | 30% slower | Twice as long |
+| --- | ---: | ---: |
+| None | 3 | 8 |
+| 75 s | 0 | 0 |
+| 100 s | 2 | 5 |
+| 125 s | 3 | 7 |
+| Runner's cell | 2 | 3 |
+
+For example, 60.80 s in job 156051621535 of 50572614298 becomes
+79.04 s at 30% growth. With 107 s predicted, the 125 s limit keeps
+the 75 s allowance and detects the growth. The runner's cell selects
+270 s. The lost doubling signal at 125 s is 50586949904, where
+twice 74.91 s exceeds 125 s but fits 290 s.
+
+Count the 15 original overruns separately. Each added limit leaves two
+already over the cold allowance and brings 13 within it. Of those 13,
+only 50586421016 and 50586532711 cross it at 30% growth. All 13 cross
+it when doubled. For instance, a 30% increase from 182.48 s in
+50586458836 still fits 290 s. A wider classification can hide growth
+even when the original estimate exceeded the narrow allowance.
+
+These are simulated crossings on selected builds. They cannot establish
+that a past overrun was spurious or estimate the frequency of future
+slowdowns. Repeat the comparison separately for any proposed budget
+changes, keeping the original groups and identifying which crossings
+change. Preserve the original times for all budget calculations.
+
 ## The three clocks in ordinary fast checks
 
 The engine's Whitefoot fast job history through 50585264027 contains
