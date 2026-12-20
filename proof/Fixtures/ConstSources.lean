@@ -1989,9 +1989,11 @@ private def groupHead : Program :=
 #guard !(slotsOf fixtureParams l3Fixture groupHead "Holder").isEmpty
 #guard !VerdictInputs.judgedClean groupHead
 
-#guard VerdictInputs.reports fixtureParams l3Fixture groupHead ==
-  some [(.resolution, { rule := "TYPE-5", site := cat 20 30,
-    payload := ["condition 1", "G", "type name", "generic type", "nominal type", "interface"] })]
+private def interfaceAsType : Rejection :=
+  { rule := "TYPE-5", site := cat 20 30,
+    payload := ["condition 1", "G", "type name", "generic type", "nominal type", "interface"] }
+
+#guard VerdictInputs.reports fixtureParams l3Fixture groupHead == some [(.resolution, interfaceAsType)]
 
 /-! The same interface application at the head of the other roots a
 declaration writes outside a binding. -/
@@ -2006,28 +2008,32 @@ private def withFn (header : Sig) (stmts : List StmtW := unitBody) : Program :=
   let fn := fnView "f" header stmts (cat 20 30)
   constructed [.decl gIface, .decl { fn with generic := true }, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]
 
+private def pureSig (generics : List Generic) (params results : List Param) : Sig :=
+  { generics, params, results, row := [.lit "pure"] }
+
+private def cbSig : FnSigW := { params := [{ name := "x", ty := gm }], results := unitResult }
+
+private def member : MemberView := { name := "run", sig := cbSig, site := cat 12 18 }
+
+private def construction : StmtW :=
+  let call : CallW := { callW (here "G") (cat 40 48) [] with bare := [[.const { left := .name "m" }]] }
+  stmt (.letE "v" (.call call)) (cat 39 49)
+
 private def rootProbes : List (String × Program) :=
-  [("parameter", withFn { generics := [intro], params := [{ name := "x", ty := gm }], results := unitResult,
-      row := [.lit "pure"] }),
-   ("result", withFn { generics := [intro], results := [{ name := "r", ty := gm }], row := [.lit "pure"] }),
-   ("const formal", withFn { generics := [intro, { name := "k", kind := "const", ty := gm }],
-      results := unitResult, row := [.lit "pure"] }),
-   ("fn formal", withFn { generics := [intro, { name := "cb", kind := "fn",
-      fnSig := some { params := [{ name := "x", ty := gm }], results := unitResult } }],
-      results := unitResult, row := [.lit "pure"] }),
-   ("member", constructed [.decl gIface,
-      .decl { (ifaceView "H" [{ name := "run", sig := { params := [{ name := "x", ty := gm }], results := unitResult },
-               site := cat 12 18 }] (cat 10 19) [intro]) with generic := true },
+  [("parameter", withFn (pureSig [intro] [{ name := "x", ty := gm }] unitResult)),
+   ("result", withFn (pureSig [intro] [] [{ name := "r", ty := gm }])),
+   ("const formal", withFn (pureSig [intro, { name := "k", kind := "const", ty := gm }] [] unitResult)),
+   ("fn formal", withFn (pureSig [intro, { name := "cb", kind := "fn", fnSig := some cbSig }] [] unitResult)),
+   ("member", constructed [.decl gIface, .decl { ifaceView "H" [member] (cat 10 19) [intro] with generic := true },
       .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))]),
-   ("construction", withFn { generics := [intro], results := unitResult, row := [.lit "pure"] }
-      ([stmt (.letE "v" (.call { callW (here "G") (cat 40 48) [] with bare := [[.const { left := .name "m" }]] }))
-         (cat 39 49)] ++ unitBody))]
+   ("construction", withFn (pureSig [intro] [] unitResult) (construction :: unitBody))]
+
+private def shownReports (p : Program) : List (String × String × String × List String) :=
+  ((VerdictInputs.reports fixtureParams l3Fixture p).getD []).map fun (x : Stage × Rejection) =>
+    (reprStr x.1, x.2.rule, reprStr x.2.site, x.2.payload)
 
 #eval show IO Unit from do
-  let shown := rootProbes.map fun (name, p) =>
-    (name, VerdictInputs.sourceRecords p,
-      ((VerdictInputs.reports fixtureParams l3Fixture p).getD []).map fun (stage, r) =>
-        (reprStr stage, r.rule, reprStr r.site, r.payload))
+  let shown := rootProbes.map fun (name, p) => (name, VerdictInputs.sourceRecords p, shownReports p)
   throw (IO.userError (toString shown))
 
 /-- `fn f<T, const k: u64>() -> r: unit pure` called as `f::<Run<u8>, 3>()`,
