@@ -3,10 +3,10 @@ import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.ExitTrace
 
 /-!
-# The last binding of a valid output holder (part L4, block D, part 4c)
+# The last binding of a holder valid at a later boundary (part L4, block D, part 4c)
 
-A reference variable that is valid at the end of a node and was bound inside
-it already selects a valid, existing, correctly typed place immediately after
+A reference variable that is valid at an event boundary of a node and was
+bound inside it before that boundary already selects a valid, existing, correctly typed place immediately after
 its last binding write. The binding record `RowRun.sourceRecords` ties to a
 source event; the event's binder is written at one access of the event's
 batch, and the cut just after that access gives the coherent witness
@@ -37,23 +37,51 @@ private theorem declared_user {prog : Program Ty} {b : Body Ty} (hn : namesForme
     have hx := List.all_eq_true.mp hall x (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
     simpa using hx
 
-/-- A holder of the state a node leaves is a reference variable the program
-declares, so its name is no machine name and no argument temporary. -/
-theorem RowRun.output_user (d : RowRun C P Ty) {g : Holder Ty} (mem : g ∈ d.output.holders) :
-    machineName g.name = false := by
+/-- A holder of the state at an event boundary of the node is a reference
+variable the program declares, so its name is no machine name and no argument
+temporary. -/
+theorem RowRun.prefix_user (d : RowRun C P Ty) {pre : List (Ev Ty)} (hp : pre <+: d.node.evs)
+    {g : Holder Ty} (mem : g ∈ (d.captures pre).input.holders) : machineName g.name = false := by
   obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := d.reached.1
   have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
-  have declared : FirstEvent.Declared d.b d.output := by
-    rw [d.output_after]
+  have declared : FirstEvent.Declared d.b (d.captures pre).input := by
+    rw [(d.capturePositions pre).2.2.1]
     apply Joins.fold_inv (FirstEvent.Declared d.b)
     · exact FirstEvent.declared_at names typed d.body hj (Realized.ins_of_stateAt d.body d.state)
     · intro z hz e he
       exact FirstEvent.Declared.event (c := d.context) hz e
-        (callsTyped_at typed d.body (List.mem_of_getElem? d.atNode) he).1
+        (callsTyped_at typed d.body (List.mem_of_getElem? d.atNode) (hp.subset he)).1
   have ref : d.b.isRef g.name = true := declared g mem
   have decl : (d.b.decl? g.name).isSome = true := by
     cases he : d.b.decl? g.name <;> simp [Body.isRef, he] at ref ⊢
   exact declared_user names (List.mem_of_getElem? d.body) decl
+
+/-- Of two cuts of one row, the one with no more accesses is a prefix of the
+other's records. -/
+theorem RowPrefix.prefix_of_le {r : StrandReach} {start row row' : Row P}
+    {initial s s' : Store} {es es' : List RowEvent} (point : P)
+    (h : RowPrefix r start initial row s es) (h' : RowPrefix r start initial row' s' es')
+    (le : (RowEvent.accesses es).length ≤ (RowEvent.accesses es').length) : es <+: es' := by
+  revert le
+  induction h' with
+  | entry =>
+    intro le
+    have zero : (RowEvent.accesses es).length = (RowEvent.accesses ([] : List RowEvent)).length :=
+      Nat.le_antisymm le (by simp [RowEvent.accesses])
+    have same := (RowPrefix.same_cut point h .entry zero).2
+    subst same
+    exact List.prefix_refl _
+  | @step row₁ s₁ acc a added next t path step ih =>
+    intro le
+    have count : (RowEvent.accesses (acc ++ added)).length = (RowEvent.accesses acc).length + 1 := by
+      have one := step.one_access
+      unfold RowEvent.accesses at one ⊢
+      rw [List.filterMap_append, one, List.length_append, List.length_singleton]
+    by_cases eq : (RowEvent.accesses es).length = (RowEvent.accesses (acc ++ added)).length
+    · have same := (RowPrefix.same_cut point h (.step path step) eq).2
+      subst same
+      exact List.prefix_refl _
+    · exact (ih (by omega)).trans (List.prefix_append acc added)
 
 /-- A record of a source binding names the access that writes it. -/
 theorem RowAccess.sourceAt_parts {d : RowRun C P Ty} {x : RowAccess d} {pre : List (Ev Ty)}
@@ -65,11 +93,14 @@ theorem RowAccess.sourceAt_parts {d : RowRun C P Ty} {x : RowAccess d} {pre : Li
   obtain ⟨lower, index, record, _⟩ := h
   exact ⟨lower, index, record⟩
 
-/-- A binding record of an access after the access `x` lies in the part of
-the records that follows `x`'s own. -/
-theorem RowAccess.later_binds {d : RowRun C P Ty} (x w : RowAccess d) {r : Root}
+/-- A binding record of an access after the access `x` and before the
+boundary whose records are `prior` lies in the part of `prior` that follows
+`x`'s own. -/
+theorem RowAccess.later_binds_to {d : RowRun C P Ty} (x w : RowAccess d) {r : Root}
+    {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior)
     (later : (RowEvent.accesses x.prior).length < (RowEvent.accesses w.prior).length)
-    {tail : List RowEvent} (htail : d.events = (x.prior ++ x.added) ++ tail)
+    (before : (RowEvent.accesses w.prior).length < (RowEvent.accesses prior).length)
+    {tail : List RowEvent} (htail : prior = (x.prior ++ x.added) ++ tail)
     (binds : BindsRoot r w.added) : BindsRoot r tail := by
   have count : ∀ v : RowAccess d,
       (RowEvent.accesses (v.prior ++ v.added)).length = (RowEvent.accesses v.prior).length + 1 := by
@@ -78,27 +109,15 @@ theorem RowAccess.later_binds {d : RowRun C P Ty} (x w : RowAccess d) {r : Root}
     change (RowEvent.accesses v.prior).length + (RowEvent.accesses v.added).length = _
     rw [v.advance.one_access]
     rfl
-  obtain ⟨ext1, e1⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  obtain ⟨ext2, e2⟩ := own_execRow_extends _ _ _ _ _ _ _ w.rest
-  have link : ∃ t3, w.prior = (x.prior ++ x.added) ++ t3 := by
-    have eq : (x.prior ++ x.added) ++ ext1 = w.prior ++ (w.added ++ ext2) :=
-      e1.symm.trans (e2.trans (List.append_assoc w.prior w.added ext2))
-    rcases List.append_eq_append_iff.mp eq with ⟨a', h1, _⟩ | ⟨c', h1, _⟩
-    · exact ⟨a', h1⟩
-    · have ge : (RowEvent.accesses w.prior).length ≤ (RowEvent.accesses (x.prior ++ x.added)).length := by
-        rw [h1]
-        simp only [RowEvent.accesses, List.filterMap_append, List.length_append]
-        exact Nat.le_add_right _ _
-      have hn : (RowEvent.accesses (x.prior ++ x.added)).length = (RowEvent.accesses w.prior).length := by
-        have := count x
-        omega
-      have same := (RowPrefix.same_cut d.f.point (RowPrefix.step x.path x.advance) w.path hn).2
-      exact ⟨[], by simp [same]⟩
-  obtain ⟨t3, h3⟩ := link
-  have whole : d.events = (x.prior ++ x.added) ++ (t3 ++ (w.added ++ ext2)) := by
-    rw [e2, h3]
+  obtain ⟨_, _, _, path, _⟩ := cut
+  obtain ⟨t3, h3⟩ := RowPrefix.prefix_of_le d.f.point (RowPrefix.step x.path x.advance) w.path
+    (by rw [count x]; omega)
+  obtain ⟨t4, h4⟩ := RowPrefix.prefix_of_le d.f.point (RowPrefix.step w.path w.advance) path
+    (by rw [count w]; omega)
+  have whole : prior = (x.prior ++ x.added) ++ (t3 ++ (w.added ++ t4)) := by
+    rw [← h4, ← h3]
     simp [List.append_assoc]
-  have tailEq : tail = t3 ++ (w.added ++ ext2) := List.append_cancel_left (htail.symm.trans whole)
+  have tailEq : tail = t3 ++ (w.added ++ t4) := List.append_cancel_left (htail.symm.trans whole)
   obtain ⟨ts, base, mem⟩ := binds
   exact ⟨ts, base, by rw [tailEq]; simp [mem]⟩
 
@@ -587,16 +606,32 @@ end Stores
 
 section Conclusion
 
-/-- The last binding of a valid output holder selects a valid, existing, typed
-place at the cut just after its write, from the three statements the
+/-- The last binding of a holder valid at a later event boundary selects a
+valid, existing, typed place at the cut just after its write, from the three statements the
 induction on the row's accesses, the operand records and the places the
 formation selects stand for. -/
 theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduction)
     (present : RowFormedPlacesPresent) : RowLastBinding := by
   intro C P Ty _ _ d x h matched survives binds
-  obtain ⟨houtput, hvalid, tail, htail, notBound⟩ := survives
+  obtain ⟨pre', s', prior', cut', hmem', hvalid, tail, htail, notBound⟩ := survives
   obtain ⟨ts, base, record⟩ := binds
-  have user : machineName h.name = false := d.toRowRun.output_user houtput
+  have user : machineName h.name = false := d.toRowRun.prefix_user cut'.1 hmem'
+  have reach : (RowEvent.accesses x.prior).length < (RowEvent.accesses prior').length := by
+    have one : (RowEvent.accesses (x.prior ++ x.added)).length = (RowEvent.accesses x.prior).length + 1 := by
+      simp only [RowEvent.accesses, List.filterMap_append, List.length_append]
+      change (RowEvent.accesses x.prior).length + (RowEvent.accesses x.added).length = _
+      rw [x.advance.one_access]
+      rfl
+    rw [htail, accesses_length_append, one]
+    omega
+  have grows : ∀ {a b : List (Ev Ty)}, a <+: b → (d.captures a).accesses ≤ (d.captures b).accesses := by
+    intro a b ⟨t, ht⟩
+    rw [(d.capturePositions a).2.1, (d.capturePositions b).2.1, ← ht, (d.capturePositions a).2.2.2 t,
+      List.length_append]
+    exact Nat.le_add_right _ _
+  have atCut : (RowEvent.accesses prior').length = (d.captures pre').accesses := by
+    rw [(d.capturePositions pre').2.1]
+    exact cut'.2.1
   have records := d.toRowRun.source_records
   rcases records.2 x _ ts base record with transfer | atomic | ⟨pre, e, post, i, name, split, slot, root, source⟩
   · exfalso
@@ -611,32 +646,38 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
     have only := d.toRowRun.atomic_only he
     have lastAcc := x.atomic_last matched only record
     have xend : x.after = d.store := x.end_store lastAcc
-    obtain ⟨s, prior, hb⟩ := d.toRowRun.boundary_exists [Ev.atomicBegin h.name q g]
-      ⟨[], by rw [only]; rfl⟩
-    have hmem : h ∈ (d.captures [Ev.atomicBegin h.name q g]).input.holders := by
-      rw [(d.capturePositions [Ev.atomicBegin h.name q g]).2.2.1]
-      have a := d.output_after
-      rw [only] at a
-      have houtput2 := houtput
-      rw [a] at houtput2
-      exact houtput2
+    have hpre : pre' = [Ev.atomicBegin h.name q g] := by
+      obtain ⟨t', ht'⟩ := cut'.1
+      rw [only] at ht'
+      cases pre' with
+      | nil =>
+        exfalso
+        have zero : (d.captures ([] : List (Ev Ty))).accesses = 0 := by
+          rw [(d.capturePositions []).2.1]
+          rfl
+        omega
+      | cons a rest =>
+        cases rest with
+        | nil => simpa using ht'
+        | cons b rest' => simp at ht'
+    subst hpre
     obtain ⟨G, shares⟩ := d.shares
     have boundaries := (induct distinct rowComparisonSound rowPrefixCorrespondence
       RowBinding.rowBindingShares RowEditAccess.rowEditShares RowPop.rowPopShares).1 C P Ty d G shares
-    obtain ⟨w, wit⟩ := boundaries [Ev.atomicBegin h.name q g] s prior hb h hmem hvalid
-    have hs : s = d.store := by
-      obtain ⟨_, count, row, _, rest⟩ := hb
-      have total : (RowEvent.accesses d.events).length = (RowEvent.accesses prior).length := by
+    obtain ⟨w, wit⟩ := boundaries [Ev.atomicBegin h.name q g] s' prior' cut' h hmem' hvalid
+    have hs : s' = d.store := by
+      obtain ⟨_, count, row, _, rest⟩ := cut'
+      have total : (RowEvent.accesses d.events).length = (RowEvent.accesses prior').length := by
         rw [d.toRowRun.access_count, only]
         exact count.symm
       rcases remaining_records d.st.reach row rest with ⟨_, same⟩ | ⟨a', v', tail', more⟩
       · exact same.symm
       · exfalso
         have c2 : (RowEvent.accesses d.events).length =
-            (RowEvent.accesses prior).length + ((RowEvent.accesses tail').length + 1) := by
+            (RowEvent.accesses prior').length + ((RowEvent.accesses tail').length + 1) := by
           simp only [more, accesses_length_append, accesses_length_cons]
         omega
-    have hsx : s = x.after := hs.trans xend.symm
+    have hsx : s' = x.after := hs.trans xend.symm
     subst hsx
     have acts := d.toRowRun.stepChecks.1
     simp only [stepActs, Bool.and_eq_true] at acts
@@ -690,19 +731,39 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
     have shared := targetsShared_of_witnesses
       (fun g hg hv => boundaries pre s prior before g hg hv)
     have unique := distinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running
-    have free : h.name ∉ post.flatMap refWrites := by
+    obtain ⟨lowerX, indexX, _⟩ := RowAccess.sourceAt_parts source
+    have within : i < e.boundRefs.length := (List.getElem?_eq_some_iff.mp slot).1
+    -- The boundary the holder survives to lies after the binding event.
+    obtain ⟨post', hpre', hpost'⟩ : ∃ post', pre' = pre ++ e :: post' ∧ post' <+: post := by
+      have whole : pre ++ [e] <+: d.node.evs := ⟨post, by simp [split]⟩
+      rcases Nat.lt_or_ge pre.length pre'.length with lt | ge
+      · obtain ⟨post', hp⟩ := List.prefix_of_prefix_length_le whole cut'.1 (by simp; omega)
+        refine ⟨post', by simp [← hp], ?_⟩
+        have within' := cut'.1
+        rw [← hp, split, show pre ++ e :: post = (pre ++ [e]) ++ post by simp] at within'
+        exact (List.prefix_append_right_inj (pre ++ [e])).mp within'
+      · exfalso
+        have pp : pre' <+: pre := List.prefix_of_prefix_length_le cut'.1 ⟨e :: post, split.symm⟩ ge
+        have := grows pp
+        omega
+    subst hpre'
+    obtain ⟨rest, hrest⟩ := hpost'
+    have free : h.name ∉ post'.flatMap refWrites := by
       intro mem
       obtain ⟨e', he', hw⟩ := List.mem_flatMap.mp mem
-      have he'node : e' ∈ d.node.evs := by simp [split, he']
+      have he'node : e' ∈ d.node.evs := by simp [split, ← hrest, he']
       unfold refWrites at hw
       rcases List.mem_append.mp hw with src | atom
       · obtain ⟨pre'', post'', hpost⟩ := List.append_of_mem he'
-        have split' : d.node.evs = (pre ++ e :: pre'') ++ e' :: post'' := by simp [split, hpost]
+        have split' : d.node.evs = (pre ++ e :: pre'') ++ e' :: (post'' ++ rest) := by
+          simp [split, ← hrest, hpost]
         obtain ⟨i', hi'⟩ := List.mem_iff_getElem?.mp src
-        obtain ⟨w, ts', base', src'⟩ := records.1 (pre ++ e :: pre'') e' post'' split' i' h.name hi'
-        obtain ⟨lowerX, indexX, _⟩ := RowAccess.sourceAt_parts source
+        obtain ⟨w, ts', base', src'⟩ :=
+          records.1 (pre ++ e :: pre'') e' (post'' ++ rest) split' i' h.name hi'
         obtain ⟨lowerW, indexW, recordW⟩ := RowAccess.sourceAt_parts src'
-        have within : i < e.boundRefs.length := (List.getElem?_eq_some_iff.mp slot).1
+        have withinW : i' < e'.boundRefs.length := (List.getElem?_eq_some_iff.mp hi').1
+        have upto : (d.captures ((pre ++ e :: pre'') ++ [e'])).accesses ≤ (d.captures (pre ++ e :: post')).accesses :=
+          grows ⟨post'', by simp [hpost]⟩
         have mono : (d.captures (pre ++ [e])).accesses ≤ (d.captures (pre ++ e :: pre'')).accesses := by
           have c1 := (d.capturePositions (pre ++ [e])).2.1
           have c2 := (d.capturePositions (pre ++ e :: pre'')).2.1
@@ -712,7 +773,8 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
           rw [c1, c2, c3, List.length_append]
           exact Nat.le_add_right _ _
         have lt : (RowEvent.accesses x.prior).length < (RowEvent.accesses w.prior).length := by omega
-        exact notBound (RowAccess.later_binds x w lt htail ⟨ts', base', recordW⟩)
+        have early : (RowEvent.accesses w.prior).length < (RowEvent.accesses prior').length := by omega
+        exact notBound (RowAccess.later_binds_to x w cut' lt early htail ⟨ts', base', recordW⟩)
       · have hat : ∃ y p g, e' = .atomicBegin y p g := by
           cases e' <;> first | exact ⟨_, _, _, rfl⟩ | (simp at atom)
         obtain ⟨y, p, g, rfl⟩ := hat
@@ -721,15 +783,12 @@ theorem rowLastBinding_of (distinct : FramesDistinct) (induct : RowSharingInduct
         have eq : e = .atomicBegin y p g := List.mem_singleton.mp eIn
         subst eq
         simp [Ev.boundRefs] at bound
-    have fold : d.output = post.foldl (fun s e => (evStep d.context s e).1)
+    have fold : (d.captures (pre ++ e :: post')).input = post'.foldl (fun s e => (evStep d.context s e).1)
         (evStep d.context (d.captures pre).input e).1 := by
-      have a := d.output_after
-      rw [split, List.foldl_append] at a
-      rw [(d.capturePositions pre).2.2.1]
-      exact a
-    have houtput' := houtput
-    rw [fold] at houtput'
-    have member := EntryHolder.earlier_of_unbound d.context post free hvalid houtput'
+      rw [(d.capturePositions (pre ++ e :: post')).2.2.1, (d.capturePositions pre).2.2.1, List.foldl_append]
+      rfl
+    rw [fold] at hmem'
+    have member := EntryHolder.earlier_of_unbound d.context post' free hvalid hmem'
     obtain ⟨sel, l, pick, mem, write, roots, wit⟩ :=
       RowBinding.binding_witness_at (d := d) x before after forms records shared member bound slot source unique
     obtain ⟨ht, hb, hp⟩ := heldOf_record pick

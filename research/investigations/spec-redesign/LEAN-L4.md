@@ -3388,7 +3388,13 @@ including its targets, in the entry state.
 **What is proved.** `RowLastBinding.rowLastBinding_of`, in
 `OwnProofs/RowLastBinding.lean`, has the type
 `FramesDistinct → RowSharingInduction → RowFormedPlacesPresent →
-RowLastBinding`. The statement `RowLastBinding` is as it was. `FramesDistinct`
+RowLastBinding`. #930 widened the statement to a holder valid at an event
+boundary after the binding (`RowAccess.SurvivesTo`), and its merge of main
+adapted the proof: the holder of the boundary's state is a declared reference
+variable (`RowRun.prefix_user`), the boundary lies after the binding event
+because its records hold the binding access, and a later binding record
+before that boundary falls in the records the survival excludes
+(`RowAccess.later_binds_to`, by `RowPrefix.prefix_of_le`). `FramesDistinct`
 is proved on main (`framesDistinct`), and the other hypotheses of
 `RowSharingInduction` are supplied inside the proof by `rowComparisonSound`,
 `rowPrefixCorrespondence`, `RowBinding.rowBindingShares`,
@@ -3399,11 +3405,12 @@ and lists `RowFormedPlacesPresent` as open. The theorem reads none of
 
 **The three kinds of record.** `RowRun.sourceRecords` says that a binding
 record of the node is a transfer's, an atomic begin's or a source event's, at
-the position the capture counts give. For a holder valid after the node:
+the position the capture counts give. For a holder valid at that boundary:
 
 - A transfer's records bind argument temporaries only
-  (`nonargument_not_transfer`), and the name of a holder of the output state is
-  no machine name (`RowRun.output_user`), so a transfer's record is ruled out.
+  (`nonargument_not_transfer`), and the name of a holder of the boundary's
+  state is no machine name (`RowRun.prefix_user`), so a transfer's record is
+  ruled out.
 - An atomic begin is the node's one event, and its binder is written by the
   last access of the row (`RowAccess.atomic_last`), so the cut after the
   access is the row's end store. `controlMatches` gives the binder holding
@@ -3418,8 +3425,9 @@ the position the capture counts give. For a holder valid after the node:
   `binding_lookups` now also says that every cut of the batch holds the roots
   other than the batch's binders as they were before the event, and
   `root_interval` carries that to the cut. Following the holder back through
-  the later events (`EntryHolder.earlier_of_unbound`) shows that it is the
-  one the event output, since no later record binds the name. A range keeps
+  the events up to the boundary (`EntryHolder.earlier_of_unbound`) shows that
+  it is the one the event output, since no record before the boundary binds
+  the name again. A range keeps
   its base in the held reference (`heldOf`, `heldOf_record`), which is what
   the selection's location reads when the range has no element, as in
   `emptyRangeTransfer` and `emptyRangeAcrossTake`.
