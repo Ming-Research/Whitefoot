@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use super::{FormationFailure, Formed, Read};
+use super::{Bound, FormationFailure, Formed, Read};
 use crate::NodePath;
 
 /// The place a relation is written.
@@ -63,6 +63,7 @@ pub(crate) struct FormationRecord {
     pub(crate) node: Option<NodePath>,
     pub(crate) old: OldOutcome,
     pub(crate) new: Result<Formed<Read>, FormationFailure>,
+    pub(crate) type_bound: Option<Box<Bound<Read>>>,
     /// The same relation, in the same scope, under each other site's
     /// environment.
     pub(crate) elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,

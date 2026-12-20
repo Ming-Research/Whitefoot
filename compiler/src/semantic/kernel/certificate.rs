@@ -40,7 +40,7 @@ use super::relation::{
 use super::sources::derivation::{Derivation as Deriving, Judged};
 use super::sources::operations::integer_domain;
 use super::sources::{Claim, Goal};
-use super::state::facts::{ClauseRoots, Fact, Instance, relation_keys};
+use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::values::ValueId;
 use super::state::{Point, State, StateFailure};
 use crate::NodePath;
@@ -93,6 +93,14 @@ pub(crate) enum Premise {
     Unread(String),
 }
 
+/// A type lookup retains the comparison before division by a common
+/// divisor, just as a written comparison step does [DER-1, PRF-1].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct TypeInvariant {
+    pub(crate) formed: Formed<Read>,
+    pub(crate) bound: Option<Box<Bound<Read>>>,
+}
+
 /// A named step and what each lookup found of its name [PRF-2].
 #[derive(Clone, Debug)]
 pub(crate) struct Named {
@@ -104,7 +112,7 @@ pub(crate) struct Named {
     pub(crate) lexical: Option<Result<(NodePath, Formed<Read>), String>>,
     /// The invariant the type of the first value declares under that name,
     /// over its binder as the parameter 0, or why it is not formed.
-    pub(crate) by_type: Option<Result<Formed<Read>, String>>,
+    pub(crate) by_type: Option<Result<TypeInvariant, String>>,
 }
 
 /// A step's written multiplicity.
@@ -162,6 +170,7 @@ enum Shape<'s> {
     /// lookup, and the written values.
     Named {
         found: &'s Formed<Read>,
+        bound: Option<&'s Bound<Read>>,
         lexical: Option<&'s NodePath>,
         values: &'s [Operand],
     },
@@ -323,7 +332,7 @@ pub(crate) fn judge(
                 bound,
                 multiplicity,
             } => on_values(state, point, relation, *bound, *multiplicity),
-            Shape::Named { found, lexical, values } => named(state, point, found, *lexical, values),
+            Shape::Named { found, lexical, bound, values } => named(state, point, found, *lexical, *bound, values),
         };
         match step {
             Ok(step) => formed.push(step),
@@ -508,7 +517,7 @@ fn on_values(
     let derived = named_values(state, point, relation)?;
     let bound = match bound {
         None => None,
-        Some(bound) => Some(bound_values(state, point, bound)?),
+        Some(bound) => Some(bound_values(bound, |read| state.value_of(point, read))?),
     };
     let multiplied = match multiplicity {
         None => None,
@@ -530,6 +539,7 @@ fn named(
     point: Point,
     found: &Formed<Read>,
     lexical: Option<&NodePath>,
+    type_bound: Option<&Bound<Read>>,
     values: &[Operand],
 ) -> Result<FormedStep, Fault> {
     let mut written = Vec::with_capacity(values.len());
@@ -543,6 +553,7 @@ fn named(
         };
         written.push(value.ok_or_else(|| Fault::Unsupported("the state names no value for a named step's value".to_owned()))?);
     }
+    let mut bound = None;
     let claim = if let Some(site) = lexical {
         let Formed::Forall(clause) = found else {
             return Err(Fault::Unsupported("the lexical lookup found no range fact".to_owned()));
@@ -562,7 +573,12 @@ fn named(
         let Some((first, rest)) = written.split_first() else {
             return Err(Fault::Unsupported("a named step found by its first value's type has no value".to_owned()));
         };
-        let roots = binder_roots(found, *first);
+        // Type invariants have one binder, read only at the point of
+        // substitution, including reads that cancel from the comparison.
+        let roots = vec![(Root::Parameter(0), super::relation::Version::AtPoint, *first)];
+        if let Some(written) = type_bound {
+            bound = Some(bound_values(written, |read| state.clause_value(point, &roots, &[], read))?);
+        }
         match found {
             Formed::Plain(relation) => Claim::Relation(
                 over_values(relation, &mut |read| state.clause_value(point, &roots, &[], read))?.ok_or_else(|| {
@@ -576,13 +592,6 @@ fn named(
                 values: rest.to_vec(),
             }),
         }
-    };
-    let bound = match &claim {
-        Claim::Relation(Relation::Atom(super::relation::Atom::Compare(atom))) => Some(Bound {
-            sum: Linear { terms: atom.terms().to_vec(), constant: atom.constant() }.sum(),
-            op: atom.op(),
-        }),
-        _ => None,
     };
     Ok(FormedStep {
         claim,
@@ -612,48 +621,19 @@ fn held_clause(
     Ok(None)
 }
 
-/// The roots a type invariant's binder, the parameter 0, stands for: `first`
-/// at every version the invariant reads it at [PRF-2].
-fn binder_roots(found: &Formed<Read>, first: ValueId) -> ClauseRoots {
-    let mut reads = Vec::new();
-    match found {
-        Formed::Plain(relation) => relation_keys(relation, &mut reads),
-        Formed::Forall(clause) => {
-            for (lower, upper) in &clause.binders {
-                reads.extend(lower.terms.iter().chain(&upper.terms).map(|(read, _)| read.clone()));
-            }
-            reads.extend(clause.guard_reads.iter().chain(clause.conclusion_reads.iter().flatten()).cloned());
-            for relation in clause.guards.iter().chain(&clause.conclusions) {
-                relation_keys(relation, &mut reads);
-            }
-        }
-    }
-    let mut roots: ClauseRoots = Vec::new();
-    let mut pending = reads;
-    while let Some(read) = pending.pop() {
-        for step in &read.steps {
-            if let super::relation::Step::Index(offset) = step {
-                pending.extend(offset.terms.iter().map(|(read, _)| read.clone()));
-            }
-        }
-        if read.root == Root::Parameter(0) && !roots.iter().any(|(_, version, _)| *version == read.version) {
-            roots.push((Root::Parameter(0), read.version, first));
-        }
-    }
-    roots
-}
-
 /// `bound` over the values its reads name at `point`, terms that name one
 /// value merged.
-fn bound_values(state: &mut State<'_>, point: Point, bound: &Bound<Read>) -> Result<Bound<ValueId>, Fault> {
+fn bound_values(
+    bound: &Bound<Read>,
+    mut resolve: impl FnMut(&Read) -> Result<Option<ValueId>, StateFailure>,
+) -> Result<Bound<ValueId>, Fault> {
     let written = bound
         .sum
         .linear()
         .map_err(|OverI128| Fault::Unsupported("a step's comparison leaves i128".to_owned()))?;
     let mut sum = Sum::constant(Exact::from(written.constant));
     for (read, coefficient) in &written.terms {
-        let value = state
-            .value_of(point, read)?
+        let value = resolve(read)?
             .ok_or_else(|| Fault::Unsupported("the state names no value for a read of a step".to_owned()))?;
         sum.add_term(value, &Exact::from(*coefficient));
     }
@@ -971,12 +951,15 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<Shape<'s>, Fault> {
     // A lookup that found a declaration the compiler could not form
     // reports the compiler's gap, never a missing name.
     let unsupported = |why: &String| Fault::Unsupported(format!("{}: {why}", named.name));
-    let (found, lexical) = match (&named.lexical, &named.by_type) {
+    let (found, lexical, written) = match (&named.lexical, &named.by_type) {
         (Some(found), None) => {
             let (site, clause) = found.as_ref().map_err(unsupported)?;
-            (clause, Some(site))
+            (clause, Some(site), None)
         }
-        (None, Some(found)) => (found.as_ref().map_err(unsupported)?, None),
+        (None, Some(found)) => {
+            let invariant = found.as_ref().map_err(unsupported)?;
+            (&invariant.formed, None, invariant.bound.as_deref())
+        }
         (None, None) => {
             return Err(rejected(
                 None,
@@ -1012,7 +995,7 @@ fn lookup<'s>(step: &Step, named: &'s Named) -> Result<Shape<'s>, Fault> {
             },
         ));
     }
-    Ok(Shape::Named { found, lexical, values })
+    Ok(Shape::Named { found, lexical, bound: written, values })
 }
 
 /// A relation over the values `value` names for its reads; `None` where a

@@ -16,11 +16,11 @@ use super::operations::{relation, sum};
 use super::{Claim, Goal, Unsupported, Walk};
 use crate::ir::{IrAnalysisCall, IrAnalysisInstruction, IrInstruction};
 use crate::ir::IrValueId;
-use crate::semantic::kernel::certificate::Step as CertificateStep;
+use crate::semantic::kernel::certificate::{Step as CertificateStep, TypeInvariant};
 use crate::semantic::kernel::certificate::recording::{Lookups, NotPosed, TypeInvariantName, WrittenCertificate};
 use crate::{DeclarationId, NodePath};
 use crate::semantic::kernel::relation::{
-    Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Version, Written,
+    Bound, Formed as FormedRelation, Linear, RangeClause, Read, Relation, Root, Step as ReadStep, Version, Written,
 };
 use crate::semantic::kernel::state::facts::{ClauseRoots, Fact, Selected, relation_keys};
 use crate::semantic::kernel::state::values::{Node, Step, ValueId};
@@ -46,6 +46,7 @@ pub(crate) struct Contract {
     pub(crate) spelling: String,
     /// The relation, or why it was not formed.
     pub(crate) formed: Result<FormedRelation<Read>, String>,
+    pub(crate) type_bound: Option<Box<Bound<Read>>>,
 }
 
 /// Which clause of a contract, or which invariant of a body, a relation
@@ -142,7 +143,7 @@ impl ContractTable {
         name: &str,
         declaration: DeclarationId,
         nominal: NominalId,
-    ) -> Option<Result<FormedRelation<Read>, String>> {
+    ) -> Option<Result<TypeInvariant, String>> {
         let named = self
             .invariant_names
             .iter()
@@ -153,7 +154,10 @@ impl ContractTable {
                 .iter()
                 .find(|contract| contract.node == named.node)
                 .ok_or_else(|| "the new formation formed no invariant for the name".to_owned())
-                .and_then(|contract| contract.formed.clone()),
+                .and_then(|contract| contract.formed.clone().map(|formed| TypeInvariant {
+                    formed,
+                    bound: contract.type_bound.clone(),
+                })),
         )
     }
 
@@ -221,7 +225,7 @@ impl Lookups for TableLookups<'_> {
         name: &str,
         declaration: DeclarationId,
         nominal: NominalId,
-    ) -> Option<Result<FormedRelation<Read>, String>> {
+    ) -> Option<Result<TypeInvariant, String>> {
         self.table.type_invariant(name, declaration, nominal)
     }
 }

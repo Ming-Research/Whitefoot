@@ -34,9 +34,9 @@ use super::super::kernel::relation::recording::{self, FormationRecord, OldOutcom
 use super::super::kernel::certificate::recording::{TypeInvariantName, WrittenCertificate};
 use super::super::kernel::sources::contracts::{ClauseKind, Contract};
 use super::super::kernel::relation::{
-    CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
+    Bound, CallForm, Connective, DomainSide, Env, Exact, FormationFailure, Formed, Limit, Literal, Name,
     Operand, Parts, Read, Refusal, Root, Selected, SelectedRow, StepForm, Sum, Unanswered, Version,
-    WrittenComparison, form, form_atoms, written_comparison,
+    WrittenComparison, form, form_atoms, form_with_bound, written_comparison,
 };
 use super::super::{RelationPlace, SemanticIssueKind, SemanticLocation, SemanticRule};
 use super::super::model::{
@@ -99,6 +99,7 @@ struct Recorded {
     spelling: String,
     node: Option<crate::NodePath>,
     new: Result<Formed<Read>, FormationFailure>,
+    type_bound: Option<Box<Bound<Read>>>,
     elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
 }
 
@@ -117,6 +118,7 @@ impl Shadow {
                 node: recorded.node,
                 old,
                 new: recorded.new,
+                type_bound: recorded.type_bound,
                 elsewhere: recorded.elsewhere,
             });
         }
@@ -196,17 +198,12 @@ impl Checker<'_, '_> {
         if !draft && !recording {
             return None;
         }
-        let formed_at = |site: &RelationSite<'_>| {
-            form(
-                node,
-                &Environment {
-                    types: &*self.types,
-                    site,
-                },
-            )
+        let formed_at = |site: &RelationSite<'_>, bound: &mut _| {
+            form_with_bound(node, &Environment { types: &*self.types, site }, bound)
         };
-        let new = formed_at(&site);
-        self.keep_contract(&site, node, selector, &new);
+        let mut type_bound = None;
+        let new = formed_at(&site, &mut type_bound);
+        self.keep_contract(&site, node, selector, &new, type_bound.as_deref());
         let draft = if draft && self.at_symbolic_instance(&site) {
             self.draft_rejection(site.site, &new)
         } else {
@@ -218,9 +215,9 @@ impl Checker<'_, '_> {
             let elsewhere = Site::ALL
                 .into_iter()
                 .filter(|other| *other != site.site)
-                .map(|other| (other, formed_at(&RelationSite { site: other, ..site })))
+                .map(|other| (other, formed_at(&RelationSite { site: other, ..site }, &mut None)))
                 .collect();
-            Some(self.recorded_relation(site, node, new, elsewhere))
+            Some(self.recorded_relation(site, node, new, type_bound, elsewhere))
         } else {
             None
         };
@@ -264,6 +261,7 @@ impl Checker<'_, '_> {
         node: NodeId,
         selector: Option<&CheckedPostconditionSelector>,
         new: &Result<Formed<Read>, FormationFailure>,
+        type_bound: Option<&Bound<Read>>,
     ) {
         let tree = &self.types.declarations.tree;
         let Ok(path) = tree.path(node) else {
@@ -276,6 +274,7 @@ impl Checker<'_, '_> {
             result_list,
             spelling: relation_spelling(tree, node),
             formed: new.clone().map_err(|failure| format!("{failure:?}")),
+            type_bound: type_bound.cloned().map(Box::new),
         };
         let mut contracts = self.types.contracts.lock().unwrap_or_else(PoisonError::into_inner);
         let clause = match site.site {
@@ -304,6 +303,7 @@ impl Checker<'_, '_> {
         site: RelationSite<'_>,
         node: NodeId,
         new: Result<Formed<Read>, FormationFailure>,
+        type_bound: Option<Box<Bound<Read>>>,
         elsewhere: Vec<(Site, Result<Formed<Read>, FormationFailure>)>,
     ) -> Recorded {
         let tree = &self.types.declarations.tree;
@@ -332,6 +332,7 @@ impl Checker<'_, '_> {
             spelling: relation_spelling(tree, node),
             node: tree.path(node).ok().cloned(),
             new,
+            type_bound,
             elsewhere,
         }
     }

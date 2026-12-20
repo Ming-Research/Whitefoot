@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::super::relation::recording::{FormationRecord, Site};
 use super::super::relation::{FormationFailure, Formed, Operand, Read, WrittenComparison};
-use super::{Multiplicity, Named, Premise, Step};
+use super::{Multiplicity, Named, Premise, Step, TypeInvariant};
 use crate::semantic::model::NominalId;
 use crate::{DeclarationId, NodePath};
 
@@ -101,7 +101,7 @@ pub(crate) trait Lookups {
         name: &str,
         declaration: DeclarationId,
         nominal: NominalId,
-    ) -> Option<Result<Formed<Read>, String>>;
+    ) -> Option<Result<TypeInvariant, String>>;
 }
 
 impl WrittenCertificate {
@@ -172,7 +172,7 @@ impl Lookups for Recorded<'_> {
         name: &str,
         declaration: DeclarationId,
         _nominal: NominalId,
-    ) -> Option<Result<Formed<Read>, String>> {
+    ) -> Option<Result<TypeInvariant, String>> {
         self.records.type_lookup(name, Some(declaration), self.relations)
     }
 }
@@ -288,14 +288,21 @@ impl Records {
         name: &str,
         first_type: Option<DeclarationId>,
         relations: &[FormationRecord],
-    ) -> Option<Result<Formed<Read>, String>> {
+    ) -> Option<Result<TypeInvariant, String>> {
         let first_type = first_type?;
         let declared = self
             .type_invariants
             .iter()
             .find(|declared| declared.declaration == first_type && declared.name == name)?;
         Some(
-            formed(relations, &[Site::TypeInvariant], &declared.node)
+            relations
+                .iter()
+                .rev()
+                .find(|record| record.site == Site::TypeInvariant && record.node.as_ref() == Some(&declared.node))
+                .and_then(|record| record.new.clone().ok().map(|formed| TypeInvariant {
+                    formed,
+                    bound: record.type_bound.clone(),
+                }))
                 .ok_or_else(|| "the new formation formed no invariant for the name".to_owned()),
         )
     }

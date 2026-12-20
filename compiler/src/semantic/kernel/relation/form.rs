@@ -18,7 +18,7 @@ use crate::{DeclarationId, NodePath, Production};
 
 use super::super::super::model::{CheckedMeasure, CheckedType, FloatType, IntegerType};
 use super::{
-    Application, Atom, DomainAtom, DomainSide, Exact, Formed, FormationFailure, Limit, Linear,
+    Application, Atom, Bound, DomainAtom, DomainSide, Exact, Formed, FormationFailure, Limit, Linear,
     RangeClause, Read, Refusal, Relation, Root, SelectedRow, Step, Sum, Version, Written, WrittenComparison,
     bound, compare,
 };
@@ -182,6 +182,16 @@ pub(crate) enum Connective {
 /// a `header_invariant`, an `invariant_stmt`, a `type_invariant`, or a
 /// certificate step's `use_premise` comparison [PRF-1].
 pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, FormationFailure> {
+    form_with_bound(node, env, &mut None)
+}
+
+/// Also keep a type invariant's integer comparison as DER-1 writes it,
+/// before normalization, for repetition against a comparison step [PRF-1].
+pub(crate) fn form_with_bound(
+    node: NodeId,
+    env: &dyn Env,
+    type_bound: &mut Option<Box<Bound<Read>>>,
+) -> Result<Formed<Read>, FormationFailure> {
     let mut former = Former::new(env);
     let formed = former
         .formed(node)
@@ -191,6 +201,7 @@ pub(crate) fn form(node: NodeId, env: &dyn Env) -> Result<Formed<Read>, Formatio
     if former.binder.is_some() && !former.binder_read {
         return Err(Failure::refused(node, Refusal::BinderUnread).at(env.tree(), node));
     }
+    *type_bound = former.type_bound;
     Ok(formed)
 }
 
@@ -402,6 +413,7 @@ struct Former<'env> {
     /// begins at it [REL-5] condition 4.
     binder: Option<Root>,
     binder_read: bool,
+    type_bound: Option<Box<Bound<Read>>>,
 }
 
 impl<'env> Former<'env> {
@@ -416,6 +428,7 @@ impl<'env> Former<'env> {
             variants: Variants::default(),
             binder: env.binder(),
             binder_read: false,
+            type_bound: None,
         }
     }
 
@@ -500,6 +513,11 @@ impl Former<'_> {
         let written = self.written(operator)?;
         let left = self.expression(*left)?;
         let right = self.expression(*right)?;
+        if self.binder.is_some() && !self.in_range_relation
+            && let (Value::Integer(a, _), Value::Integer(b, _)) = (&left, &right)
+        {
+            self.type_bound = Some(Box::new(bound(a, written, b)));
+        }
         self.compared(node, left, written, right)
     }
 
