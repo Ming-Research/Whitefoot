@@ -2306,7 +2306,7 @@ private theorem move_accepted {acc : AState Ty × List OwnRejection} {p : RPlace
       cases reject : consumeRejection c p with
       | none => rfl
       | some bad =>
-        cases access : accessRejection c s p <;> simp [checkActual, useLeaf, access, reject] at clean
+        cases access : accessRejection c s p <;> simp [useLeaf, access, reject] at clean
     · exact ih (acc := checkActual c acc a) h later
 
 private theorem actual_formed {acc : AState Ty × List OwnRejection}
@@ -3231,7 +3231,7 @@ private theorem CheckedCall.movedBinding (h : CheckedCall c val st store act sa 
     ∃ name, ownRoot c p = some name ∧ p = wholeOf name := by
   have ok := move_accepted h.accepted member
   cases root : ownRoot c p with
-  | some name => exact ⟨name, root, moveIsWhole root (empty p member)⟩
+  | some name => exact ⟨name, rfl, moveIsWhole root (empty p member)⟩
   | none =>
     cases base : p.root <;> simp [consumeRejection, root, base, Body.placeTy] at ok type
 
@@ -6535,7 +6535,7 @@ private theorem CheckedCall.writtenMove
       x.access.place = Place.binding d.f.act name ∧
       x.before.put x.access.place none = some x.after := by
   have start := (CallAccess.bounds (r := d.toRowRun) (split_last last) callee 0).1
-  rcases CallAccess.classify (r := d.toRowRun) (split_last last) callee x (start.trans lo) with
+  rcases CallAccess.classify (r := d.toRowRun) (split_last last) callee x (Nat.le_trans start lo) with
     read | ⟨index, _⟩ | ⟨p, member, _, take⟩
   · exact .inl read
   · omega
@@ -6563,7 +6563,7 @@ private theorem CheckedCall.evaluation
   obtain ⟨start, limit⟩ := CallAccess.bounds (r := d.toRowRun) (split_last last) callee i
   have init := (d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1
   obtain ⟨_, _, _, path, _⟩ := d.finalBoundary
-  refine ⟨⟨init, snapshot, start.trans (Nat.le_add_right _ _), limit⟩,
+  refine ⟨⟨init, snapshot, Nat.le_trans start (Nat.le_add_right _ _), limit⟩,
     ⟨snapshot, path.storeBefore, limit, Nat.le_refl _⟩, ?_, ?_⟩
   · intro x lo _
     rcases CallAccess.classify (r := d.toRowRun) (split_last last) callee x lo with
@@ -6572,7 +6572,7 @@ private theorem CheckedCall.evaluation
     · exact .inr ⟨take.put, take.source seq now⟩
     · exact .inr ⟨take.put, take.source seq now⟩
   · intro x lo _
-    rcases h.writtenMove (d := d) last callee x ((Nat.le_add_right _ _).trans lo) with
+    rcases h.writtenMove (d := d) last callee x (Nat.le_trans (Nat.le_add_right _ _) lo) with
       read | ⟨name, _, _, binding, put⟩
     · exact .inl read
     · exact .inr ⟨by rw [binding]; rfl, put⟩
@@ -7923,7 +7923,7 @@ private theorem RowContext.updateClear (d : RowContext C P Ty) (boundaries : Row
       obtain ⟨start, stop⟩ := CallAccess.bounds (r := d.toRowRun) (split_last last) callee 0
       obtain ⟨_, _, _, path, _⟩ := d.finalBoundary
       exact ⟨(d.toRowRun.position_of_boundary _ _ _ cut).2.2.2.1, path.storeBefore,
-        start.trans ((Nat.le_add_right _ _).trans stop), Nat.le_refl _⟩
+        Nat.le_trans start (Nat.le_trans (Nat.le_add_right _ _) stop), Nat.le_refl _⟩
     cases sel : x.sel? with
     | none => cases x <;> simp [Held.sel?, Held.selectsInside] at sel ⊢
     | some y =>

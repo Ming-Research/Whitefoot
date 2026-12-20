@@ -516,7 +516,7 @@ theorem Evaluation.through (e : Evaluation r rt i j k s now u) (law : LawfulCell
       rcases RowBinding.boundary_lookup (d := r) cut before with absent | captured
       · simp only [RowEdit.fresh, resolvePlaceWith, formationStore, hr, ↓reduceIte, absent, middle] at fresh
         exact fresh
-      · simp only [RowEdit.fresh, resolvePlaceWith, formationStore, hr, ↓reduceIte, captured] at fresh
+      · simp only [RowEdit.fresh, resolvePlaceWith, hr, ↓reduceIte, captured] at fresh
         exact fresh
     obtain ⟨eq, path⟩ := e.walk (ss := ss) (val := val) law nd atSource finalSel
     refine ⟨eq, ?_, path.checked (held_start r.R.tc val r.f.act before)⟩
