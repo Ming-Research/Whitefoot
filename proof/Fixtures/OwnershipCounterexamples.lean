@@ -8915,6 +8915,8 @@ private def XOp.exchanges : XOp → Bool
 private structure XModel where
   held : List (String × Option String)
   ptr : String
+  /-- The bindings whose value an exchange moved. -/
+  moved : List String := []
 
 private def xSwapHeld (held : List (String × Option String)) (x y : String) :
     List (String × Option String) :=
@@ -8923,15 +8925,22 @@ private def xSwapHeld (held : List (String × Option String)) (x y : String) :
     else if n == y then (n, (held.lookup x).getD none) else (n, v)
 
 private def XModel.apply (m : XModel) : XOp → XModel
-  | .swap x y => { m with held := xSwapHeld m.held x y }
-  | .swapVia x => if m.ptr == x then m else { m with held := xSwapHeld m.held m.ptr x }
-  | .overwrite x | .grow x => { m with held := m.held.map fun (n, v) => (n, if n == x then none else v) }
+  | .swap x y => { m with held := xSwapHeld m.held x y, moved := x :: y :: m.moved }
+  | .swapVia x =>
+    if m.ptr == x then m
+    else { m with held := xSwapHeld m.held m.ptr x, moved := m.ptr :: x :: m.moved }
+  | .overwrite x | .grow x =>
+    { m with held := m.held.map (fun (n, v) => (n, if n == x then none else v)),
+             moved := m.moved.filter (· != x) }
   | .touch _ => m
   | .rebind x => { m with ptr := x }
 
 private def xSequences {α : Type} (ops : List α) : List (List α) :=
   [[]] ++ ops.map (fun o => [o]) ++ ops.flatMap (fun o => ops.map fun p => [o, p]) ++
     ops.flatMap fun o => ops.flatMap fun p => ops.map fun q => [o, p, q]
+
+private def xExchanging (ops : List XOp) : List (List XOp) :=
+  (xSequences ops).filter fun (s : List XOp) => s.any XOp.exchanges
 
 /-- A target is a formation and the binding whose held value it reads; a fact
 is a query, the entry binding it is about and whether a bound derivable from
@@ -8940,15 +8949,19 @@ derivable and those derivable that were refused. -/
 private def xAudit (body : Body T) (entry : AState T) (ops : List XOp)
     (targets : List (String × Ev T × (XModel → String)))
     (facts : List (String × Query T × String × Bool)) (extra : List (Query T))
-    (start : List String) (ptr : String) : List String × List String :=
-  let seqs := (xSequences ops).filter (·.any XOp.exchanges)
-  let found := seqs.flatMap fun seq =>
+    (start : List String) (ptr : String) (always : Bool := true) : List String × List String :=
+  let found := (xExchanging ops).flatMap fun (seq : List XOp) =>
     let model := seq.foldl XModel.apply
       { held := start.map fun v => (v, some v), ptr := ptr }
     targets.flatMap fun (tl, form, reads) => facts.filterMap fun (fl, q, entryVar, strict) =>
       let rules := exchangeRowRules body entry (extra ++ [q]) (seq.map XOp.ev ++ [form])
       let accepted := rules.isEmpty
-      let derivable := ((model.held.lookup (reads model)).getD none) == some entryVar
+      let held := (model.held.lookup (reads model)).getD none
+      let derivable := held == some entryVar
+      -- A subscript or page bound is asked of the entry facts only where an
+      -- exchange moved the value; elsewhere a bound at the row's entry binds.
+      let derivable := if always then derivable
+        else held.isSome && (!model.moved.contains (reads model) || derivable)
       let msg := s!"{seq.map XOp.label} then {tl} on the fact about {fl}: {rules}"
       if accepted && !derivable then some (true, msg)
       else if !accepted && derivable && strict then some (false, msg)
@@ -8982,7 +8995,7 @@ private def xIndex (t : String) : Ev T := .formRef "item" (at_ t [.index "Array<
     xAuditCheck "slice after exchanges" (xAudit exchangeRowBody exchangeRowEntry ops
       (xDirect xRange) (xFacts fun p => .leLen 2 p) [.le 2 2] ["a", "b", "c"] "a")
     xAuditCheck "subscript after exchanges" (xAudit exchangeRowBody exchangeRowEntry ops
-      (xDirect xIndex) (xFacts fun p => .ltLen 0 p) [] ["a", "b", "c"] "a")
+      (xDirect xIndex) (xFacts fun p => .ltLen 0 p) [] ["a", "b", "c"] "a" false)
 
 private def xHolderOps : List XOp :=
   [.swap "a" "b", .swap "b" "c", .swapVia "c", .swapVia "b", .rebind "b", .rebind "c",
@@ -9000,7 +9013,7 @@ private def xHolderFacts (q : RPlace T → Query T) : List (String × Query T ×
   xAuditCheck "subscript through a reference after exchanges and rebinding"
     (xAudit exchangeRowBody exchangeRowEntry xHolderOps
       [("via s", .formRef "item" (via "s" [.index "Array<u64>" 0]), fun m => m.ptr)]
-      (xHolderFacts fun p => .ltLen 0 p) [] ["a", "b", "c"] "a")
+      (xHolderFacts fun p => .ltLen 0 p) [] ["a", "b", "c"] "a" false)
 
 private def xPagedBody : Body T :=
   { locals := [("x1", "Paged<u64>", .own), ("x2", "Paged<u64>", .own), ("x3", "Paged<u64>", .own),
@@ -9015,7 +9028,7 @@ private def xPagedEntry : AState T := { live := ["x1", "x2", "x3"] }
   xAuditCheck "page selection after exchanges"
     (xAudit xPagedBody xPagedEntry ops
       (names.map fun t => (t, .formRef "slice" (at_ t [.page "Paged<u64>" 0]), fun _ => t))
-      (names.map fun v => (v, .ltPageCount "Paged<u64>" 0 (B v), v, true)) [] names "x1")
+      (names.map fun v => (v, .ltPageCount "Paged<u64>" 0 (B v), v, true)) [] names "x1" false)
 
 #eval do
   let rules := fun (fact : String) (events : List (Ev T)) =>
@@ -9024,7 +9037,7 @@ private def xPagedEntry : AState T := { live := ["x1", "x2", "x3"] }
     (rules "a" [.swap (B "a") (B "b"), xRange "a"], rules "b" [.swap (B "a") (B "b"), xRange "a"])
     (["REF-4"], [])
   expectEq "the audit's sequences"
-    (((xSequences xPlain).filter (·.any XOp.exchanges)).length, (xSequences xHolderOps).length)
+    ((xExchanging xPlain).length, (xSequences xHolderOps).length)
     (360, 1 + 8 + 64 + 512)
 
 private inductive PairOp where
@@ -9058,7 +9071,7 @@ private def PairOp.apply (held : List ((String × Nat) × Option (String × Nat)
       else if k == q then (k, (held.lookup p).getD none) else (k, v)
   | .overwrite p => held.map fun (k, v) => (k, if k == p then none else v)
 
-/-- The exchange of whole pairs and of their fields moves each field's value,
+/- The exchange of whole pairs and of their fields moves each field's value,
 so a formation over one field is derivable only from the entry fact about the
 field whose value it now holds. -/
 #eval do
@@ -9068,7 +9081,8 @@ field whose value it now holds. -/
   let entry : AState T := { exchangeRowEntry with live := "pa" :: "pb" :: exchangeRowEntry.live }
   let ops : List PairOp := [.whole, .swap ("pa", 0) ("pb", 0), .swap ("pa", 0) ("pa", 1),
     .swap ("pb", 1) ("pa", 1), .swap ("pa", 0) ("pb", 1), .overwrite ("pb", 0)]
-  let found : List (Bool × String) := ((xSequences ops).filter (·.any PairOp.exchanges)).flatMap fun seq =>
+  let found : List (Bool × String) :=
+    ((xSequences ops).filter fun (s : List PairOp) => s.any PairOp.exchanges).flatMap fun (seq : List PairOp) =>
     let held := seq.foldl PairOp.apply (slots.map fun s => (s, some s))
     slots.flatMap fun t => slots.filterMap fun v =>
       let rules := exchangeRowRules body entry [.le 2 2, .leLen 2 (pairSlot v)]
