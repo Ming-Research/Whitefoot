@@ -893,6 +893,86 @@ example : Expands (scope owner) none (cat 40 70) items
 
 end Complete
 
+/-! ## One interface record in two package scopes
+
+The outer package registers child as a module and also binds the package
+rooted there as lib. Both read child/module.wfm. Its B names pkg::s::X,
+so the second visit to B continues in a different module. -/
+
+namespace SharedRecord
+
+open Kernel.L3
+
+private def outer : ModId := ⟨[], ["child"]⟩
+private def inner : ModId := ⟨["child"], []⟩
+private def first : ModId := ⟨[], ["s"]⟩
+private def lastMod : ModId := ⟨["child"], ["s"]⟩
+private def nextX := pkgP ["s", "X"]
+private def nextB : Path := ⟨.ident "lib", ["B"]⟩
+
+private def param (n : String) : Generic := { kind := "const", name := n, ty := tyP "u64" }
+private def groupRecord (f : FileId) (name : String) (arg : TyW) (uses : List Modules.Use) : RecordView :=
+  { items := [.decl (ifaceView "I" [] ⟨f, 0, 18⟩ [param "k"]),
+              .decl { bindingView name "I" [arg] [] ⟨f, 20, 55⟩ with isPublic := true }],
+    uses }
+
+private def actuals : List TyW := [tyN "B", [.const { left := .name "n" }]]
+private def fieldSite : Site := ⟨outer.interfaceFile, 113, 135⟩
+private def owner : DeclView :=
+  { kind := .struct, name := "Owner", generic := true, site := ⟨outer.interfaceFile, 90, 140⟩,
+    header := { generics := [param "n"] },
+    fields := [{ name := "x", ty := tyN "Pair" actuals, site := fieldSite }] }
+
+private def program : Program :=
+  let f := outer.interfaceFile
+  let g := first.interfaceFile
+  let h := lastMod.interfaceFile
+  let shared := groupRecord f "B" [.name nextX 0] [sigUse f nextX 40 49]
+  let pair : DeclView :=
+    { kind := .struct, name := "Pair", generic := true, site := ⟨f, 56, 89⟩,
+      header := { generics := [param "a", param "b"] } }
+  { main := .graph [], stdRoot := Kernel.Modules.Reader.stdDir,
+    host := { dirs := [[], ["s"], ["child"], ["child", "s"]],
+              files := [graphFile, (["child"], "modules.wfg"), f, g, h] },
+    graphs := [([], { bindings := [{ name := "lib", location := "child", site := default }],
+                      rows := [row ["s"] [⟨.ident "lib", []⟩], row ["child"] [pkgP ["s"]]] }),
+               (["child"], { rows := [row ["s"] [], row [] [pkgP ["s"]]] })],
+    records := [(f, { shared with items := shared.items ++ [.decl pair, .decl owner] }),
+                (g, groupRecord g "X" [.name nextB 0] [sigUse g nextB 40 46]),
+                (h, groupRecord h "X" [.const three] [])] }
+
+#guard VerdictInputs.sourceRecords program && program.unitModules.all (SourceRecord.interfaceRecorded program)
+#guard VerdictInputs.clean fixtureParams l3Fixture program
+
+-- Follow the argument in the writing scope at each hop. The declaration
+-- list has just one copy of B for the two distinct references.
+#guard
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture program outer outer.interfaceFile owner
+  let hop : Kernel.NameScope → Path → Option Kernel.NameScope := fun src q => do
+    let some (.binding r b) := Kernel.groupTarget src none default q | none
+    Kernel.scopeOf src r b
+  let chain : Option (List Kernel.NameScope) := do
+    let b ← hop sc (here "B")
+    let x ← hop b nextX
+    let again ← hop x nextB
+    let leaf ← hop again nextX
+    return [b, x, again, leaf]
+  chain.any fun scopes =>
+    scopes.map (·.m) == [outer, first, inner, lastMod] &&
+    scopes.map (·.f) == [outer.interfaceFile, first.interfaceFile, outer.interfaceFile, lastMod.interfaceFile] &&
+    ((constDeclarations program).filter (fun x => x.2.name == "B")).length == 1
+
+#guard
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture program outer outer.interfaceFile owner
+  (owner.constSlots sc).map (fun a =>
+    (a.root, a.head, a.position, a.source.m, (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption)) ==
+    [(0, 0, 0, lastMod, some (.lit 3)), (0, 0, 1, outer, some (.param 0))] &&
+    match FullArguments.read sc none fieldSite actuals with
+    | some [.constant (.lit 3), .constant (.param 0)] => true
+    | _ => false
+
+end SharedRecord
+
 /-! ## Symbolic arguments at call heads -/
 
 namespace CallHeads
