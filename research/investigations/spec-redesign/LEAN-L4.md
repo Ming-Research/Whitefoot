@@ -1658,8 +1658,8 @@ speaks of. It is now computed from the events (`Ev.refBounds`): the names
 they can bind, the roots their locations can have, and the steps they can
 add. Whether some body exceeds the bound as first written was not examined.
 
-No theorem says yet that the rounds settle within `summaryFuel`, and a case's
-verdict reads the rejections alone, so the fixtures check it of the bodies
+Before #916 there was no proof that the rounds settle within `summaryFuel`.
+A case's verdict reads the rejections alone, so the fixtures check it of the bodies
 they hold: every function of every transcribed case, accepted or rejected
 (`unsettled`, `proof/Fixtures/OwnershipCases.lean`), of every probe
 (`expectSettled`, `proof/Fixtures/OwnershipProbes.lean`) and of `afterLoop`;
@@ -1685,8 +1685,13 @@ delivered path, a cover of `h` at a delivered cover's anchor with no suffix,
 or the cover of a common prefix. A variable
 the head holds valid is valid on every entering edge and every backedge.
 
-What item 916 is to prove, as item 816's research left it; none of it is a
-theorem yet.
+### Block C's proofs (#916)
+
+`proof/Whitefoot/OwnProofs/Static.lean` proves all three statements
+without premises from other blocks. With just the three theorem table
+requirements, the `proof` check reported all three theorems missing
+(`774938de6`, run 50571019005). With the proofs it passed, including the
+exact types and standard axiom check (`668c6b712`, run 50573767291).
 
 `ReleaseTraversalTerminates`: for every fuel, worklist and list of types
 read, where the list has no duplicate, both lie in `univ`, each owned part
@@ -1697,9 +1702,8 @@ read and the worklist's and is closed under owned part types. A step that
 reads a type of `univ` lowers the second sum by at least what it adds to the
 worklist. `traversalFuel` meets the premise at the worklist `[t]`.
 
-`NodropNeverReleased`: `settle`'s pass is `runPass` of some summaries, and
-the rejections of the events of a node, run from the state the pass gives on
-entry to it, are among the pass's, so an accepted program has none. Then, one
+`NodropNeverReleased`: `event_not_rejected` in `OwnProofs/NodeAcceptance.lean`
+gives each event's successful check in the state its prefix left. Then, one
 event at a time along `nodeReleases`: an edge's release is of a live own-mode
 binding, whose type has drop where `scopeExitRejections` gives nothing
 [PROV-6]; a displaced value's type has drop wherever `targetJudgment` says
@@ -1712,14 +1716,17 @@ last is the remaining owner's node. For that last node use
 `consumeRejection_noDeclaredNodrop`. For every release with drop use
 `TypeCells.declaredNodrop_excludes_drop` to exclude a nodrop declaration.
 
-`HeaderSummaryConverges`:
-Let `N`, `R` and `G` be the names, roots and steps `summaryFuel` counts, `H`
-the nodes, `T = H * N * R` and `K = G * (T + 1)`. Every state of every pass
-holds reference variables with distinct names among the `N`, locations with
-roots among the `R`, and, where the summaries a pass starts from have
-locations of at most `m` known steps, locations of at most `m + G`: only a
-formation, a range formation and an arm through a reference bind a variable
-(`evStep`), each to locations `resolve` gives. A header's summary holds at
+`HeaderSummaryConverges` holds even for bodies that fail a check.
+Let `N`, `R` and `G` be the counts of names, roots and steps in
+`summaryFuel`, `H` the node count, `T = H * N * R` and `K = G * (T + 1)`.
+Starting with summaries of at most `m` known steps per location, the proof
+keeps every populated entry of both pass tables within `m` plus the growth
+of the events processed so far, at most `m + G`. Each node reads only
+accumulated outputs and the summaries. The holder names in each state
+are distinct and drawn from the `N`, and the roots come from the `R`.
+These inventories count reference parameters and the events themselves,
+including an atomic statement's binding and state root. Replacing selectors
+at a header preserves the known length. A header's summary holds at
 most `N` descriptions and each at most `R` roots; call a description's
 locations of one root a slot. A slot is absent, holds one path a backedge
 delivered, or is the header's one cover; `contribute` leaves a description as
@@ -1731,12 +1738,14 @@ locations have at most `G` times the number of filled slots known steps: a
 longer location than before fills a slot that was absent, and a cover's
 prefix is a prefix of a location its slot held or, where it filled an absent
 slot, of the delivered location. So every prefix is at most
-`K`, and the sum over the headers of `2` for an absent description, `1` for
-a valid one, and for each slot `K + 2` absent, `K + 1` holding a delivered
-path or the cover's prefix length, falls with every round that changes a
-summary. It starts at
-most `2 * H * N + T * (K + 2)`, which with the first round and the round
-that finds no change is the bound.
+`K`. An absent description or slot scores zero. A present description
+scores one if valid and two if invalid. Each of its slots adds one for a
+path or `K + 2` minus the prefix length for a cover. After the first round
+installs the list of heads, every change increases this sum. The proof
+shows equality of the ordered lists when the score stays fixed, including
+retention of the first invalidation reason. The sum is at most
+`2 * H * N + T * (K + 2)`. Adding the first round and the final equality
+check gives exactly `summaryFuel`.
 
 ### Release work at constant capacity zero (#1568)
 
