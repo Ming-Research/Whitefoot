@@ -240,8 +240,12 @@ the join itself open in the table.
 step on a place's observations, the ordinary and the object inputs of
 each child, the completed prefix of segments, and the ordinary protected
 places. `ConcurrencyProof/JoinStart.lean` proves `MemberJoinStart` (#1159),
-including the initial targets and the counts through readiness. The other
-five statements and `MemberJoinOrder` stay open in the table.
+including the initial targets and the counts through readiness.
+`ConcurrencyProof/JoinSegments.lean` proves `MemberJoinSegments` (#1163):
+each child replays from the cut's target values as its varied copy starts,
+and each target exists at the next cut because the child's first
+activation outlives its return. The other four statements and
+`MemberJoinOrder` stay open in the table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).

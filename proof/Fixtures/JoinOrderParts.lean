@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.JoinOrder
 import Whitefoot.ConcurrencyProof.JoinStart
+import Whitefoot.ConcurrencyProof.JoinSegments
 import Whitefoot.ConcurrencyProof.MemberJoin
 
 /-! # The six parts of the ordered replay feed the join transfer (#1131)
@@ -7,10 +8,10 @@ import Whitefoot.ConcurrencyProof.MemberJoin
 `memberJoinOrder_of` takes exactly the six statements and gives
 `MemberJoinOrder`, which `memberJoinTransfers_of` takes with the other four
 join statements. At one ready join we supply the launch proof (#1159)
-and require the composition to give one sequence of
-segment boundaries for every cell, the resumed control, the counts beneath
-the starter and the protected comparison under the indexed target
-equalities.
+and the replay in entry order (#1163), and require the composition to give
+one sequence of segment boundaries for every cell, the resumed control, the
+counts beneath the starter and the protected comparison under the indexed
+target equalities.
 -/
 
 namespace Probe.JoinOrderParts
@@ -28,8 +29,7 @@ theorem atOneJoin {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {
     {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey}
     {st : Strand P} {b : MemberSite P} {ids : List StrandId} {n start after next : Machine P}
     {t : Strand P} (replay : MemberJoinReplay) (paths : MemberJoinPaths)
-    (inputs : MemberJoinInputs) (objects : MemberJoinObjects) (segments : MemberJoinSegments)
-    (storage : MemberJoinStorage)
+    (inputs : MemberJoinInputs) (objects : MemberJoinObjects) (storage : MemberJoinStorage)
     (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t) :
     ∃ u s, (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
         cl.family.CopyChain (T cl.cell) (returnedCopies m.store ids i)
@@ -39,7 +39,8 @@ theorem atOneJoin {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {
         next.store.get? (st.reached cl.cell) = u.store.get? (st.reached cl.cell)) →
       ∀ p, MemberRetained next u s p → OutsidePreserves c env start next y p →
         PlaceAgrees next.store u.store p) := by
-  obtain ⟨u, ordered⟩ := memberJoinOrder_of memberJoinStart paths inputs objects segments storage replay
+  obtain ⟨u, ordered⟩ := memberJoinOrder_of memberJoinStart paths inputs objects
+    memberJoinSegments storage replay
     C P Q c env J V den T m ctx.facts y k st b ids n start after next t ctx.ready ctx.paused
     ctx.launch ctx.launched ctx.available ctx.step ctx.reduced
   obtain ⟨s, present, control, held⟩ := ordered.control
