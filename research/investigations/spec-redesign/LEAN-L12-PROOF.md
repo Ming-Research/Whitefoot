@@ -2601,6 +2601,54 @@ take. So the two facts #1169 adds to `ReplayStorage`, the walks in `fresh`
 and older roots apart from the child's objects, survive each such step on
 both sides.
 
+**The lemmas both replay proofs share (#1167, part 1).** The proof of
+`MemberReplayAccess` is split: the lemmas below come first, in their own
+file, and the statement's proof follows once #1164 and #1169 have merged,
+so that it and the cleanup proof (#1614) use one copy. None of them needs
+#1164's or #1169's change: they read no `ReplayAt` and no `ReplayStorage`,
+and they do not compare rows, so the copy-to-target map of #1168
+(`MemberSite.onStack`) is not among them. What they need, by reading:
+
+- *A member's run alone.* `pause` in `JoinLaunch.lean` already derives
+  `.proved` from a `MemberStart`, through the step's `StepFacts.birth` and
+  `MemberSite.unbarred`, and then `ObligationsSound` and `alone` along the
+  run. Stated for any machine of a solo path from a `MemberStart` instead of
+  a `MemberPosition`, it serves the starter at `w` and the child at the
+  actual-copy machine alike, and `MemberFacts.soloHandles` adds both
+  handle facts there. The starter's path from its birth to `w` joins
+  `paused.alone`, `first`, `input.earlier` and the given path, whose
+  filters weaken to `True`; its `MemberStart` at `b.before` holds at `m`
+  because `b.Occurs` reaches `m` from `b.start`. The child's `MemberStart`
+  at `b.start` comes from `memberJoinAvailable` (`JoinAvailable.children`).
+- *The step count names the position.* For a strand whose record has
+  `member = true`, every step that returns `.next` sets its record with one
+  more step: `stepStrand` adds the step before any branch
+  (`Interpreter.lean` line 679), and the only branches that do not set the
+  record are the root's last return (`s.isEmpty`) and `endExecution`, which
+  is stuck for a member. Since `stepBy` is a function, the actual-copy run
+  from `b.start` is one sequence, and the machine `Contributions` pairs with
+  a varied machine is its machine with the same count. The successor of a
+  varied machine therefore pairs with the successor of its pair, and the
+  events the two steps add are the same (`stepEvents`).
+- *What passes from the actual-copy step to the varied one.* `SoloRow` at the
+  actual-copy machine speaks of its own row. Every waiting control leaves a
+  mark that the paired step would show too: a start adds a `.start` event,
+  a close a `.close` event (`Objects.lean`, `close`), an atomic beginning
+  an `.atomicBegin` event and the mode `.atomic`, a join the mode
+  `.joining`, and a waiting host call or `endExecution` is stuck for a
+  member. So the varied row's control does not wait either, and in particular
+  closes nothing. A shared access is a read or claim of a word
+  (`Access.shared`, `Store.lean` line 141). The events a control adds that
+  does not wait are writes, consumptions, reference bindings, scope ends and
+  host records, so a shared access among the step's events is one of the
+  row's, and the word it names was born in the child's subtree on both
+  sides, as the paragraph above says. Object records are equal in the pair,
+  so a liveness fact passes unchanged.
+- *The facts that hold of every machine.* `Valid` (`JoinLaunch.lean`) and
+  `OtherStep.Inv` (`MemberOtherSteps.lean`, dead objects with no handle and
+  each owed step justified) hold along any path, the solo run included,
+  and are private now. Making them public changes no statement.
+
 **A launch selected by a read (#1127).** The question is whether the
 two invocations of `execRow` reach the same `overlap`.
 `MemberSite.Occurs` gives only the actual invocation. In
