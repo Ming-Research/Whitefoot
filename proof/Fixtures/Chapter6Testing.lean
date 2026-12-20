@@ -2335,6 +2335,88 @@ private def checkFieldOccurrences (both : Bool) : IO Unit := do
 #eval checkFieldOccurrences true
 #eval checkFieldOccurrences false
 
+/-- The FN-6 report sites `moduleStaged` gives, and the sites and origins
+of the graph's edges from `src` to `dst`. -/
+private def fn6Sites (p : Program) (src dst : String) : List Site × List (Site × Site) :=
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
+  let reports := (Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filterMap
+    fun (_, r) => if r.rule == "FN-6" then some r.site else none
+  (reports, (es.filter fun e => e.src == .decl bundleModule src && e.dst == .decl bundleModule dst).map
+    fun e => (e.site, e.origin))
+
+-- struct A<T> { b: Box<B<T>>; }  struct B<T> { a: Box<A<Option<T>>>; }
+-- Only B's edge to A changes its argument, so the one report is the
+-- supplying A<Option<T>> inside B's field; A's forwarding B<T> keeps its
+-- own origin and is not reported (FN-6 line 1205, DIAG-1).
+private def mutualFields : Program :=
+  let t := tyN "T"
+  let a : DeclView :=
+    { kind := .struct, name := "A", generic := true, site := cat 7 8
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "b", ty := tyN "Box" [tyN "B" [t]], site := cat 14 28 }]
+      argumentSites := [((0, 0), { argument := cat 17 26 }), ((0, 1), { argument := cat 21 25 }),
+        ((0, 2), { argument := cat 23 24 })] }
+  let b : DeclView :=
+    { kind := .struct, name := "B", generic := true, site := cat 40 41
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "a", ty := tyN "Box" [tyN "A" [tyN "Option" [t]]], site := cat 47 70 }]
+      argumentSites := [((0, 0), { argument := cat 50 69 }), ((0, 1), { argument := cat 54 68 }),
+        ((0, 2), { argument := cat 56 67 }), ((0, 3), { argument := cat 63 64 })] }
+  withMain [.decl a, .decl b]
+
+#eval show IO Unit from do
+  let (reports, back) := fn6Sites mutualFields "B" "A"
+  let (_, forth) := fn6Sites mutualFields "A" "B"
+  unless reports == [cat 54 68] && back == [(cat 47 70, cat 54 68)] && forth == [(cat 14 28, cat 21 25)] do
+    throw (IO.userError s!"FN-6 across two structs: reports {repr reports}, B→A {repr back}, A→B {repr forth}")
+
+-- enum E<T> { Leaf, Node(Box<E<Option<T>>>) }
+-- A variant's payload field supplies the argument as a struct field does.
+private def recursiveVariant : Program :=
+  let e : DeclView :=
+    { kind := .enum, name := "E", generic := true, variants := ["Leaf", "Node"], site := cat 5 6
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "next", ty := tyN "Box" [tyN "E" [tyN "Option" [tyN "T"]]],
+        variant := some "Node", site := cat 23 41 }]
+      argumentSites := [((0, 0), { argument := cat 23 40 }), ((0, 1), { argument := cat 27 39 }),
+        ((0, 2), { argument := cat 29 38 }), ((0, 3), { argument := cat 36 37 })] }
+  withMain [.decl e]
+
+#eval show IO Unit from do
+  let (reports, edges) := fn6Sites recursiveVariant "E" "E"
+  unless reports == [cat 27 39] && edges == [(cat 23 41, cat 27 39)] do
+    throw (IO.userError s!"FN-6 in a variant payload: reports {repr reports}, edges {repr edges}")
+
+-- struct Holder<fn action: fn() -> i32> {}  struct S<T> { h: Holder<fn f::<T>>; }
+-- fn f<T>() -> i32 { g::<S<Option<T>>>(); return 0; }
+-- The cycle is f → S → f. S forwards T, and f's S<Option<T>> inside the
+-- call's type argument changes it, so FN-6 reports that type, not the
+-- call to g, which supplies only the enclosing argument (line 1205).
+private def callTypeArgument : Program :=
+  let action : Generic := { kind := "fn", name := "action", fnSig := some (i32Member "action" default).sig }
+  let holder : DeclView :=
+    { kind := .struct, name := "Holder", generic := true, site := cat 10 16
+      header := { generics := [action] } }
+  let s : DeclView :=
+    { kind := .struct, name := "S", generic := true, site := cat 40 41
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "h", ty := tyN "Holder" [.fnArg (here "f") 1 :: tyN "T"], site := cat 47 67 }]
+      argumentSites := [((0, 0), { argument := cat 50 66 }), ((0, 2), { argument := cat 64 65 })] }
+  let f := fnView "f" { generics := [{ name := "T" }], results := [{ name := "result", ty := tyP "i32" }],
+      row := [.lit "pure"] }
+    [callStmt "g" [tyN "S" [tyN "Option" [tyN "T"]]] 100, stmt (.ret [.atom (lit "0" "i32" (cat 130 131))]) (cat 125 132)]
+    (cat 90 91)
+  let f := { f with argumentSites := [((1, 1), { argument := cat 104 116 }),
+    ((1, 2), { argument := cat 106 115 }), ((1, 3), { argument := cat 113 114 })] }
+  withMain [.decl holder, .decl s, .decl f, unitGeneric "g" [{ name := "T" }] 200]
+
+#eval show IO Unit from do
+  let (reports, edges) := fn6Sites callTypeArgument "f" "S"
+  let (_, back) := fn6Sites callTypeArgument "S" "f"
+  unless reports == [cat 104 116] && edges == [(cat 100 105, cat 104 116)] &&
+      back == [(cat 47 67, cat 50 66)] do
+    throw (IO.userError s!"FN-6 in a call's type argument: reports {repr reports}, f→S {repr edges}, S→f {repr back}")
+
 /-! ## FN-2 argument laws -/
 
 -- An empty interface between two type parameters contributes no
