@@ -354,19 +354,18 @@ theorem rowPopShares : RowPopShares := by
   obtain ⟨hd, nd⟩ := RowEdit.witness_resolved boundary.1 member witness.1.2.2.1
   have ranges := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
   have finish
-      (tests : keepsTests d.strand (d.m.originOf d.strand) x.access w = true)
+      (tests : keepsPathTests d.strand (d.m.originOf d.strand) x.access w = true)
       (binds : RowEdit.bindingsKept d.f.act h.name w.loc.root x.access)
       (slots : slotWordsKept d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access w = true)
       (classified : RowEdit.classified d.R.tc x.before (d.R.rootTy d.st.frames x.before) x.access
         (w.loc.storageStep d.R.tc (d.R.val d.m d.f) x.before d.f.act G)) :
-      x.Keeps h w ∧ w.observations d.R.tc (d.R.val d.m d.f) d.f.act G x.before x.after x.access ∧
+      x.KeepsPath h w ∧ w.observations d.R.tc (d.R.val d.m d.f) d.f.act G x.before x.after x.access ∧
         w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.after (d.R.rootTy d.st.frames x.after) d.b h := by
     have step := RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.before)
       d.b d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added h w
       (RowEditAccess.lawful d) ranges x.advance hd binds tests
     obtain ⟨kept, observed, after⟩ := step.2 G witness nd classified
-    exact ⟨by simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]; exact ⟨⟨tests, kept⟩, slots⟩,
-      observed, by rw [roots.1]; exact after⟩
+    exact ⟨⟨tests, kept, slots⟩, observed, by rw [roots.1]; exact after⟩
   rcases indices with take | shorten
   · obtain ⟨before, access⟩ := matching_access (take.trans k.takeIndex.symm)
     have kind := (congrArg Access.kind access).trans k.takeKind
