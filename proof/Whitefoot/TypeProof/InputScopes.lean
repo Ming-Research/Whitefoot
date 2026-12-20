@@ -1,0 +1,302 @@
+import Whitefoot.TypeProof.InputElab
+import Whitefoot.TypeProof.BindingTable
+
+/-! # The scopes a retained declaration's lookups lead to (#1560)
+
+A found declaration is read in the scope of the record `declSource`
+gives. A module's interface record comes first among its records, so a
+found interface declaration is read in its interface record, and the
+scope is again a retained declaration's. Binding expansion follows such
+scopes only, and so expands to known arguments. -/
+
+namespace Kernel.L3.ModuleInput
+
+open Modules (ModId FileId DeclView DeclRef TyW WTok Site)
+open InputInventory (Known)
+
+variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
+
+/-! ## The record of a found declaration -/
+
+theorem insertBy_mem {α : Type} {lt : α → α → Bool} {x y : α} {ys : List α}
+    (h : y ∈ Modules.insertBy lt x ys) : y = x ∨ y ∈ ys := by
+  induction ys with
+  | nil => simpa [Modules.insertBy] using h
+  | cons z zs ih =>
+    simp only [Modules.insertBy] at h
+    split at h
+    · rcases List.mem_cons.mp h with e | e
+      · exact .inr (by rw [e]; exact List.mem_cons_self)
+      · rcases ih e with e' | e'
+        · exact .inl e'
+        · exact .inr (List.mem_cons_of_mem _ e')
+    · rcases List.mem_cons.mp h with e | e
+      · exact .inl e
+      · exact .inr e
+
+theorem sortBy_mem {α : Type} {lt : α → α → Bool} {l : List α} {y : α}
+    (h : y ∈ Modules.sortBy lt l) : y ∈ l := by
+  induction l with
+  | nil => simpa [Modules.sortBy] using h
+  | cons z zs ih =>
+    simp only [Modules.sortBy, List.foldr_cons] at h
+    rcases insertBy_mem h with e | e
+    · rw [e]
+      exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (ih e)
+
+/-- An interface record among a module's records is its first. -/
+theorem first_interface {dir : Modules.DirId} {names : List String} {g : FileId}
+    (hg : g ∈ (if names.contains "module.wfm" then [((dir, "module.wfm") : FileId)] else []) ++
+      (Modules.sortBy (fun a b => decide (a < b)) (names.filter (·.endsWith ".wf"))).map (dir, ·))
+    (hi : g.2 = "module.wfm") :
+    g = (dir, "module.wfm") ∧ names.contains "module.wfm" = true := by
+  rcases List.mem_append.mp hg with h | h
+  · split at h
+    · rename_i hc
+      exact ⟨List.mem_singleton.mp h, hc⟩
+    · simp at h
+  · obtain ⟨x, hx, e⟩ := List.mem_map.mp h
+    subst e
+    simp only at hi
+    subst hi
+    have mem := (List.mem_filter.mp (sortBy_mem hx)).1
+    exact ⟨rfl, by simpa using mem⟩
+
+theorem interface_head {k : ModId} {g : FileId} (nb : p.isBundleModule k = false)
+    (hg : g ∈ p.recordsOf k) (hi : Modules.isInterface g = true) :
+    g = k.interfaceFile ∧ ∃ rest, p.recordsOf k = k.interfaceFile :: rest := by
+  unfold Modules.Program.recordsOf at hg ⊢
+  rw [if_neg (show ¬(p.isBundleModule k = true) by simp [nb])] at hg ⊢
+  have hi' : g.2 = "module.wfm" := eq_of_beq hi
+  obtain ⟨e, hc⟩ := first_interface hg hi'
+  refine ⟨e, ?_⟩
+  dsimp only
+  rw [if_pos hc]
+  exact ⟨_, rfl⟩
+
+theorem source_of {k : ModId} {name : String} {d : DeclView} {g0 : FileId}
+    (hg0 : g0 ∈ p.recordsOf k) (hd : d ∈ (p.view g0).decls) (named : d.name = name) :
+    ∃ g, declSource p (.decl k name) d = some (k, g) ∧ g ∈ p.recordsOf k ∧ d ∈ (p.view g).decls ∧
+      ((p.recordsOf k).head? = some g0 → g = g0) := by
+  simp only [declSource]
+  have sat : ((p.view g0).decls.any fun x => x.name == name && decide (x = d)) = true :=
+    List.any_eq_true.mpr ⟨d, hd, by simp [named]⟩
+  cases hf : (p.recordsOf k).find? (fun f => (p.view f).decls.any fun x => x.name == name && decide (x = d)) with
+  | none => exact absurd sat (List.find?_eq_none.mp hf g0 hg0)
+  | some g =>
+    refine ⟨g, rfl, List.mem_of_find?_eq_some hf, ?_, ?_⟩
+    · obtain ⟨x, hx, e⟩ := List.any_eq_true.mp (List.find?_some hf)
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at e
+      rw [← e.2]
+      exact hx
+    · intro head
+      cases hl : p.recordsOf k with
+      | nil => rw [hl] at head; cases head
+      | cons a rest =>
+        rw [hl] at head hf
+        simp only [List.head?_cons, Option.some.injEq] at head
+        subst head
+        simp only [List.find?, sat, Option.some.injEq] at hf
+        exact hf.symm
+
+/-- A found declaration's scope is a retained declaration's. -/
+theorem source_retained {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) {k : ModId} {name : String}
+    {d : DeclView} (named : d.name = name)
+    (place : (k = m ∧ ∃ g, (g, d) ∈ moduleDecls p m) ∨
+      (k ≠ m ∧ k ∈ (read p m).interfaces ∧ ∃ g, (g, d) ∈ interfaceDecls p k)) :
+    ∃ g, declSource p (.decl k name) d = some (k, g) ∧ retained p m k g d := by
+  rcases place with ⟨km, g0, h0⟩ | ⟨_, hk, g0, h0⟩
+  · rw [← km] at h0
+    obtain ⟨hg0, hd⟩ := decls_file h0
+    obtain ⟨g, src, hg, hdg, _⟩ := source_of hg0 hd named
+    refine ⟨g, src, .inl ⟨km, ?_⟩⟩
+    rw [← km]
+    exact List.mem_flatMap.mpr ⟨g, hg, List.mem_map.mpr ⟨d, hdg, rfl⟩⟩
+  · have inv := (List.mem_filter.mp h0)
+    obtain ⟨hg0, hd⟩ := decls_file (inventory_decls inv.1)
+    obtain ⟨g, src, hg, hdg, first⟩ := source_of hg0 hd named
+    refine ⟨g, src, .inr ⟨hk, ?_⟩⟩
+    cases hb : p.isBundleModule k with
+    | true =>
+      exact interface_of (List.mem_flatMap.mpr ⟨g, hg, List.mem_map.mpr ⟨d, hdg, rfl⟩⟩) (by simp [hb])
+    | false =>
+      have hi : Modules.isInterface g0 = true := by
+        have pred : (Modules.isInterface g0 || p.isBundleModule k) = true := inv.2
+        simpa [hb] using pred
+      obtain ⟨e0, rest, hl⟩ := interface_head hb hg0 hi
+      have e : g = g0 := first (by simp [hl, e0])
+      rw [e]
+      exact h0
+
+/-! ## Good scopes -/
+
+/-- The scope of a retained declaration. -/
+def Good (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) (sc : NameScope) : Prop :=
+  ∃ n f d, retained p m n f d ∧ sc = NameScope.of pr l3 p n f d
+
+theorem group_lookup {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Path} {r : DeclRef}
+    {b : DeclView} (h : groupTarget sc pt site q = some (.binding r b)) :
+    ∃ c, lookup sc (groupUse q pt site) = .ok (.target (.decl r b) c) := by
+  unfold groupTarget at h
+  split at h
+  · rename_i r0 d0 c0 hl
+    split at h
+    · cases h
+      exact ⟨c0, hl⟩
+    · split at h <;> cases h
+  · cases h
+
+theorem group_covered {f : FileId} {rv : Modules.RecordView} {q : Modules.Path} {pt : Point}
+    {site : Site} :
+    SourceRecord.roleCovered f rv (groupUse q pt site) =
+      SourceRecord.roleCovered f rv (typeNameUse q none default) := rfl
+
+/-- A covered binding group of a good scope is read in a good scope. -/
+theorem bind_good {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {sc : NameScope} (G : Good pr l3 p m sc) {q : Modules.Path} {k : Nat}
+    (cov : Covered sc (.name q k)) {pt : Point} {site : Site} {r : DeclRef} {b : DeclView}
+    (h : groupTarget sc pt site q = some (.binding r b)) {src : NameScope}
+    (hs : scopeOf sc r b = some src) : Good pr l3 p m src := by
+  obtain ⟨n, f, d, hret, rfl⟩ := G
+  obtain ⟨c, hl⟩ := group_lookup h
+  cases r with
+  | prel => cases hs
+  | decl k' name =>
+    have cov' : SourceRecord.roleCovered f (p.view f) (groupUse q pt site) = true := by
+      rw [group_covered]
+      exact cov
+    obtain ⟨named, _, place⟩ := found_retained C L hret cov' hl (.inl rfl)
+    obtain ⟨g, src', hret'⟩ := source_retained C named place
+    simp only [scopeOf, NameScope.of] at hs
+    rw [src'] at hs
+    cases hs
+    exact ⟨k', g, b, hret', rfl⟩
+
+/-- A raw item of a declaration of the record has covered tokens. -/
+theorem raw_covered (S : SourceFormat p) {n : ModId} {f : FileId} {d : DeclView}
+    (hd : d ∈ (p.view f).decls) {pt : Point} {w : TyW} {s : Site} (hw : (pt, w, s) ∈ rawItems d) :
+    ∀ tok ∈ w, Covered (NameScope.of pr l3 p n f d) tok := by
+  have all := S.paths f d hd
+  simp only [SourceRecord.paths, Bool.and_eq_true, and_assoc] at all
+  have item := List.all_eq_true.mp all.1 (pt, w, s) hw
+  dsimp only at item
+  simp only [SourceRecord.tokensCovered, List.all_eq_true] at item
+  intro tok htok
+  cases tok with
+  | name q k => exact item _ htok
+  | _ => trivial
+
+theorem good_decl {sc : NameScope} (G : Good pr l3 p m sc) :
+    sc.d ∈ (p.view sc.f).decls ∧ sc = NameScope.of pr l3 p sc.m sc.f sc.d := by
+  obtain ⟨n, f, d, hret, rfl⟩ := G
+  exact ⟨(decls_file (retained_decls hret)).2, rfl⟩
+
+/-! ## Binding expansions -/
+
+theorem execute (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) (memo : List (BindingKey × List TArg)) :
+    (bindingItems (n + 1) sc u v).run memo =
+      match memo.lookup (BindingKey.mk u v) with
+      | some xs => .ok (xs, memo)
+      | none => (bindingStep (bindingItems n) sc u v).run memo >>= fun result =>
+        .ok (result.1, (⟨u, v⟩, result.1) :: result.2) := by
+  rw [bindingItems, StateT.run_bind]
+  simp only [StateT.run_get, pure_bind]
+  cases memo.lookup (BindingKey.mk u v) <;> rfl
+
+theorem lookup_mem {k : BindingKey} {l : List (BindingKey × List TArg)} {v : List TArg}
+    (h : l.lookup k = some v) : ∃ k', (k', v) ∈ l := by
+  induction l with
+  | nil => cases h
+  | cons x xs ih =>
+    obtain ⟨a, b⟩ := x
+    simp only [List.lookup] at h
+    split at h
+    · cases h
+      exact ⟨a, List.mem_cons_self⟩
+    · obtain ⟨k', hk⟩ := ih h
+      exact ⟨k', List.mem_cons_of_mem _ hk⟩
+
+theorem step_known {K : DeclId → Prop} {read : NameScope → DeclRef → DeclView → ItemElab (List TArg)} {sc : NameScope}
+    {r : DeclRef} {b : DeclView}
+    (child : ∀ src, scopeOf sc r b = some src → ∀ q args, b.bindsTo = some (q, args) →
+      ∀ memo, MemoOK K memo → ∀ xs tail memo',
+        (elabItems (read src) src none b.site true (args.flatten.length + 1) args.length args.flatten).run memo =
+          .ok ((xs, tail), memo') →
+        ArgsKnown K xs ∧ MemoOK K memo')
+    {memo memo' : List (BindingKey × List TArg)} {xs : List TArg} (hm : MemoOK K memo)
+    (ok : (bindingStep read sc r b).run memo = .ok (xs, memo')) : ArgsKnown K xs ∧ MemoOK K memo' := by
+  unfold bindingStep at ok
+  cases loc : scopeOf sc r b with
+  | none => rw [loc] at ok; cases ok
+  | some src =>
+    rw [loc] at ok
+    dsimp only at ok
+    split at ok
+    · rename_i q args bt
+      split at ok
+      · split at ok
+        · cases ok
+        · obtain ⟨⟨ys, tail⟩, mid, got, done⟩ := split_run ok
+          dsimp only at done
+          split at done
+          · cases done
+          · cases done
+            exact child src loc q args bt memo hm ys tail mid (BindingProjection.use_ok.mp got)
+      · cases ok
+    · cases ok
+
+/-- A binding read from good scopes expands to known arguments. -/
+theorem binding_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    (prel : ∀ n, key p m (.prelude n)) :
+    ∀ depth sc r b, (∀ src, scopeOf sc r b = some src → Good pr l3 p m src) →
+      ∀ memo, MemoOK (key p m) memo → ∀ xs memo', (bindingItems depth sc r b).run memo = .ok (xs, memo') →
+        ArgsKnown (key p m) xs ∧ MemoOK (key p m) memo' := by
+  intro depth
+  induction depth with
+  | zero => intro sc r b _ memo _ xs memo' ok; cases ok
+  | succ depth ih =>
+    intro sc r b good memo hm xs memo' ok
+    rw [execute] at ok
+    split at ok
+    · rename_i ys hit
+      cases ok
+      obtain ⟨k', hk⟩ := lookup_mem hit
+      exact ⟨hm _ hk, hm⟩
+    · obtain ⟨⟨ys, mid⟩, step, done⟩ : ∃ res, (bindingStep (bindingItems depth) sc r b).run memo = .ok res ∧
+          Except.ok (res.1, (⟨r, b⟩, res.1) :: res.2) = (Except.ok (xs, memo') : Except (Option Modules.Rejection) _) := by
+        cases hs : (bindingStep (bindingItems depth) sc r b).run memo with
+        | error => rw [hs] at ok; cases ok
+        | ok res => rw [hs] at ok; exact ⟨res, rfl, ok⟩
+      cases done
+      have known := step_known (K := key p m) (read := bindingItems depth) (fun src loc q args bt memo0 hm0 xs0 tail0 memo1 run => by
+        have G := good src loc
+        obtain ⟨hd, hsc⟩ := good_decl G
+        have hsd : src.d = b := by
+          obtain ⟨⟨k0, g0⟩, _, e⟩ := Option.map_eq_some_iff.mp loc
+          subst e
+          rfl
+        refine (items_known (key := key p m) prel (sc := src) (pt := none) (site := b.site)
+          (binding := bindingItems depth src) ?_ ?_ _ true _ _ ?_ memo0 hm0 xs0 tail0 memo1 run).imp_right
+          (fun x => x.2)
+        · intro q' k' cov' r' d' c' hl
+          obtain ⟨n0, f0, d0, hret, rfl⟩ := G
+          exact found_key C L hret (u := typeNameUse q' none b.site) cov' rfl hl (.inl rfl)
+        · intro q' k' cov' r' b' hg memo2 hm2 xs2 memo3 run2
+          exact ih src r' b' (fun src' hs' => bind_good C L G cov' hg hs') memo2 hm2 xs2 memo3 run2
+        · intro tok htok
+          obtain ⟨w, hw, ht⟩ := List.mem_flatten.mp htok
+          have raw : (none, w, b.site) ∈ rawItems src.d := by
+            rw [hsd]
+            simp only [rawItems, nonInitializerItems, List.mem_append]
+            refine .inl (.inr ?_)
+            rw [bt]
+            exact List.mem_map.mpr ⟨w, hw, rfl⟩
+          rw [hsc]
+          exact raw_covered C.source hd raw tok ht) hm step
+      exact ⟨known.1, fun e he => by
+        rcases List.mem_cons.mp he with rfl | he
+        · exact known.1
+        · exact known.2 e he⟩
+
+end Kernel.L3.ModuleInput

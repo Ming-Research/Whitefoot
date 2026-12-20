@@ -273,10 +273,10 @@ theorem found_retained {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lo
     have hm : (k.interfaceFile, d') ∈ moduleDecls p k :=
       List.mem_flatMap.mpr ⟨_, hrec, List.mem_map.mpr ⟨d', mem, rfl⟩⟩
     by_cases km : k = m
-    · refine .inl ⟨km, _, ?_⟩
+    · refine .inl ⟨km, k.interfaceFile, ?_⟩
       rw [← km]
       exact hm
-    · exact .inr ⟨km, reach.resolve_left km, _,
+    · exact .inr ⟨km, reach.resolve_left km, k.interfaceFile,
         interface_of hm (by simp [Modules.isInterface, Modules.ModId.interfaceFile])⟩
 
 /-- A covered type-name lookup of a retained declaration finds an
