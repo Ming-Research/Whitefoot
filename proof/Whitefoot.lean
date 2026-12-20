@@ -474,6 +474,7 @@ import Whitefoot.TypeProof.Subscripts
 import Whitefoot.TypeProof.Segments
 import Whitefoot.TypeProof.Typing
 import Whitefoot.TypeProof.Roots
+import Whitefoot.TypeProof.RootFields
 import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.Constants
