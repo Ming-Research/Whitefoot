@@ -1304,16 +1304,15 @@ class SelfTest(unittest.TestCase):
     # the kept build from nothing
     def test_the_kept_build_is_named_by_compiler_program_commit_and_split(self):
         with mock.patch("builtins.hash", return_value=632):
-            env = self.side("base", "program=firn-test")
-            same = self.side("base", "program=firn-test", compiler_text=STAND_IN_COMPILER)
-            other = self.side("base", "program=firn-test", compiler_text=STAND_IN_COMPILER + "# other\n")
-        place = place_of(env)
-        repeated = place_of(same)
-        other = place_of(other)
-        self.assertEqual(place.tree, repeated.tree)
-        self.assertNotEqual(place.tree, other.tree)
+            place = place_of(self.side("base", "program=firn-test"))
+            other_text = STAND_IN_COMPILER + "# other\n"
+            other = place_of(self.side("base", "program=firn-test", compiler_text=other_text))
+            self.assertNotEqual(place.tree, other.tree)
+            self.assertEqual(place.compiler.read_text(encoding="utf-8"), STAND_IN_COMPILER)
+            self.assertEqual(other.compiler.read_text(encoding="utf-8"), other_text)
+            repeated = place_of(self.side("base", "program=firn-test", compiler_text=STAND_IN_COMPILER))
         self.assertEqual(place.compiler.read_text(encoding="utf-8"), STAND_IN_COMPILER)
-        self.assertEqual(other.compiler.read_text(encoding="utf-8"), STAND_IN_COMPILER + "# other\n")
+        self.assertEqual(place.tree, repeated.tree)
         args = parse_arguments("program=firn-test", "firn-build")
         key = warm_key(place, args, Source(Path("."), "a" * 40))
         self.assertNotEqual(key, warm_key(place, args, Source(Path("."), "b" * 40)))
