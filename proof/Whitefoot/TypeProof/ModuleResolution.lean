@@ -797,6 +797,22 @@ theorem names (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
 
 /-! ## Constructor lookups -/
 
+/-- At a written bare construction, MOD-5 covered the path in the type
+domain. The synthetic head isn't an argument token of `rawItems`. -/
+theorem constructor_access (checks : ModuleReports pr l3 p m) (hf : f ∈ p.recordsOf m)
+    (hp : paths f (p.view f) d = true) {i : Nat} {c : CallW}
+    (hc : (i, c) ∈ d.writtenCalls) (ty : typePath c.callee = true) :
+    lookup (NameScope.of pr l3 p m f d) (typeCalleeUse c.callee (some i) none c.site) ≠
+      .error .qualified := by
+  have spelling : isTypeSpelling (c.callee.comps.getLast?.getD "") = true :=
+    (Bool.and_eq_true_iff.mp ty).2
+  simp only [paths, Bool.and_eq_true, and_assoc] at hp
+  have cov := List.all_eq_true.mp hp.2.2.2.2.2.2.2.1 (i, c) hc
+  simp only [spelling, Bool.or_true, ↓reduceIte] at cov
+  apply noMiss (dom := .typeName) checks hf (proper (Bool.and_eq_true_iff.mp ty).1) _ rfl
+  exact List.all_eq_true.mp (show roleCovered f (p.view f) (groupUse c.callee none default) = true
+    from cov) .typeName List.mem_cons_self
+
 /-- Qualified heads remain part of the path check even though expansion
 only sees their actual arguments. -/
 theorem call_covered {c : CallW} (hp : paths f (p.view f) d = true)

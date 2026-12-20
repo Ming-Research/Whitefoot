@@ -240,6 +240,25 @@ theorem resolveStages (cx : TCtx) (pt : Point) (c : Modules.CallW) :
     Stages (Id.run ((resolveCallee cx pt c).run {})).2.staged :=
   ((growsResolve (cx := cx) (pt := pt) (c := c)).keeps _ initialOutputs).1
 
+/-- The call still checks its operands after a failed construction
+lookup. Their reports preserve the rejection at the callee. -/
+theorem constructionMiss {cx : TCtx} {pt : Point} {c : Modules.CallW} {miss : Miss}
+    {r : Modules.Rejection} (name : isTypeSpelling (c.callee.comps.getLast?.getD "") = true)
+    (get : typeCallee cx.sc pt c.callee c.member c.site = .error miss)
+    (report : missRejection (typeCalleeUse c.callee pt c.member c.site) miss = some r)
+    (st : TState) :
+    ((resolveCallee cx pt c).run st).2.staged = st.staged ++ [(.resolution, r)] ∧
+    (Modules.Stage.resolution, r) ∈ ((callTy cx pt c).run st).2.staged := by
+  have step : resolveCallee cx pt c = (do emit .resolution r; pure none) := by
+    simp only [resolveCallee, name, Bool.or_true, ↓reduceIte, get, report]
+  rw [callTy, step]
+  refine ⟨rfl, ?_⟩
+  let next := { st with staged := st.staged ++ [(.resolution, r)] }
+  change (Modules.Stage.resolution, r) ∈ ((checkOperands cx pt c.args).run next).2.staged
+  obtain ⟨tail, eq⟩ := (growsOperands (cx := cx) (pt := pt) (args := c.args)).run next
+  rw [← eq]
+  exact List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
+
 private theorem staged_header_prefix (sc : NameScope) (inv : Inventory) :
     ((headerFaults (TCtx.of sc inv)).run {}).2.staged <+: (typeDecl sc inv).1 :=
   (growsBody (cx := TCtx.of sc inv)).run ((headerFaults (TCtx.of sc inv)).run {}).2

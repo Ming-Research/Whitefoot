@@ -499,13 +499,14 @@ own, except a binding's interface at root zero. -/
 /-- The occurrence-level const reports are appended after filtering.
 When none remain, the filter removed nothing. -/
 theorem applications_clean {sc : NameScope} {inv : Inventory} {typed : List Staged}
-    (h : argumentReports sc inv typed = []) : applicationFaults sc sc.d = [] := by
+    (h : argumentReports sc inv typed = []) :
+    groupFaults sc sc.d = [] ∧ applicationFaults sc sc.d = [] := by
   unfold argumentReports at h
   obtain ⟨coarse, names⟩ := List.append_eq_nil_iff.mp h
   simp only [names, List.any_nil, Bool.and_false, Bool.not_false] at coarse
   rw [List.filter_eq_self.mpr (fun _ _ => rfl)] at coarse
   simp only [List.append_eq_nil_iff] at coarse
-  exact coarse.1.1.1.1.1.1.2
+  exact ⟨coarse.1.1.1.1.1.1.1.2, coarse.1.1.1.1.1.1.2⟩
 
 /-- FN-3 condition 3: outside a binding's own root, an interface
 application names an introduction in scope. -/
@@ -533,23 +534,40 @@ theorem application_introduction {sc : NameScope} (clean : applicationFaults sc 
     exact ⟨its, tail, g, take, intro⟩
   · cases one
 
-/-- A declaration with no generic list has no introduction to name. -/
-theorem no_introduction {sc : NameScope} (empty : sc.d.header.generics = []) (r : Modules.DeclRef)
+/-- A declaration with no generic list has no introduction to name.
+In an interface's header, FN-3 condition 8 forbids every introduction. -/
+theorem no_introduction {sc : NameScope} (clean : groupFaults sc sc.d = [])
+    (noneHere : sc.d.header.generics = [] ∨ sc.d.kind = .interface) (r : Modules.DeclRef)
     (its : List TyW) : introductionOf sc r its = none := by
-  simp [introductionOf, introductions, empty, Modules.indexed]
+  rcases noneHere with empty | iface
+  · simp [introductionOf, introductions, empty, Modules.indexed]
+  unfold groupFaults at clean
+  have header := (List.append_eq_nil_iff.mp clean).2
+  simp only [iface, show (Modules.DeclKind.interface == .interface) = true by rfl, ↓reduceIte] at header
+  unfold introductionOf
+  apply List.find?_eq_none.mpr
+  rintro ⟨i,g⟩ mem
+  obtain ⟨indexed, pred⟩ := List.mem_filter.mp mem
+  have present : g ∈ sc.d.header.generics := by
+    rw [← PartTypes.indexed_snd sc.d.header.generics]
+    exact List.mem_map.mpr ⟨(i, g), indexed, rfl⟩
+  have bad := List.filterMap_eq_nil_iff.mp header g present
+  have group : (g.kind == "interface") = true := (Bool.and_eq_true_iff.mp pred).1
+  simp [group] at bad
 
-/-- A const item and a binding have no generic list [GRAM-2], so no
-interface application outside a binding's root passes FN-3. This covers a
-const item's type and the constructions of its initializer. -/
-theorem no_interface_head {sc : NameScope} (clean : applicationFaults sc sc.d = [])
-    (empty : sc.d.header.generics = [])
-    {root : Nat} {pt : Point} {t : TyW} {site : Site} (hr : sc.d.constRoots[root]? = some (pt, t, site))
-    {j : Nat} {q : Modules.Path} {k : Nat} {rest : TyW} (hj : t.drop j = WTok.name q k :: rest)
-    (own : ¬(root = 0 ∧ j = 0 ∧ sc.d.bindsTo.isSome = true))
+/-- FN-3 requires an introduction at each interface head outside a binding's
+own root, including a const item's type and an interface member's signature. -/
+theorem no_interface_head {sc : NameScope} (clean : argumentFaults sc = [])
+    (noneHere : sc.d.header.generics = [] ∨ sc.d.kind = .interface)
+    {root : Nat} {pt : Point} {site : Site} {q : Modules.Path} {k : Nat} {rest : TyW}
+    (hr : sc.d.constRoots[root]? = some (pt, .name q k :: rest, site))
+    (own : ¬(root = 0 ∧ sc.d.bindsTo.isSome = true))
     {r : Modules.DeclRef} {i : DeclView} : groupTarget sc pt site q ≠ some (.iface r i) := by
   intro grp
-  obtain ⟨its, _, _, _, intro⟩ := application_introduction clean hr hj own grp
-  rw [no_introduction empty] at intro
+  obtain ⟨groups, apps⟩ := applications_clean clean
+  obtain ⟨its, _, _, _, intro⟩ := application_introduction apps hr (j := 0) rfl
+    (fun h => own ⟨h.1, h.2.2⟩) grp
+  rw [no_introduction groups noneHere] at intro
   cases intro
 
 /-- TYPE-5 reports every failed lookup of a type name but the inaccessible
@@ -815,14 +833,150 @@ theorem header_not_interface {pr : Params} {l3 : L3Params} {p : Modules.Program}
     ∀ r i, groupTarget (NameScope.of pr l3 p m f d) none s q ≠ some (.iface r i) := by
   intro r i grp
   have clean := checks.declarations f d hd
+  by_cases iface : d.kind = .interface
+  · exact no_interface_head clean.arguments (.inr iface) hw other grp
   have elabs := headerElabs clean.typing
+  have noReport : ∀ bad, elabTy (NameScope.of pr l3 p m f d) none s (.name q k :: rest) ≠
+      .error (some bad) := by
+    rcases mem with header | formal
+    · rcases header_checked (src.shape f d (record_of_decl hd).2) elabs header with empty | ok
+      · exact (no_interface_head clean.arguments (.inl empty) hw other grp).elim
+      · exact ok
+    · exact elabs.2.2.2 (s, .name q k :: rest) formal
   obtain ⟨bad, err⟩ := group_head_reported src checks hd hw typeRoot grp
-  rcases mem with header | formal
-  · rcases header_checked (src.shape f d (record_of_decl hd).2) elabs header with empty | ok
-    · exact no_interface_head (applications_clean clean.arguments) empty hw (j := 0) rfl
-        (fun h => other ⟨h.1, h.2.2⟩) grp
-    · exact ok bad err
-  · exact elabs.2.2.2 (s, .name q k :: rest) formal bad err
+  exact noReport bad err
+
+/-! ## Bare construction heads
+
+A member call has a nominal qualifier and may name an introduction.
+A bare construction reads the constructor domain. Only a single name
+can also name a constructor supplied separately by the prelude. -/
+
+section Constructions
+
+variable {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path}
+  {r : Modules.DeclRef} {d : DeclView}
+
+def ExtraConstructor (l3 : L3Params) (q : Modules.Path) : Prop :=
+  ∃ n c, q.single? = some n ∧ (n, c) ∈ l3.prelExtra ∧ c.domain = .constructor ∧
+    c.hasVariantOwner n = true
+
+private theorem interface_target (grp : groupTarget sc pt s q = some (.iface r d)) :
+    PartTypes.resolved sc q = some (.decl r d) ∧ d.kind = .interface := by
+  unfold groupTarget at grp
+  split at grp
+  · rename_i ref a c found
+    split at grp
+    · cases grp
+    split at grp
+    · rename_i kind
+      have iface : a.kind = .interface := by
+        cases k : a.kind <;> rw [k] at kind <;> first | rfl | cases kind
+      cases grp
+      exact ⟨(PartTypes.target_source rfl found).1, iface⟩
+    · cases grp
+  · cases grp
+
+private theorem qualified_construction {u : NameUse} (dom : u.domain = .constructor)
+    (adm : u.admits = [.structCtor, .enumVariant]) (hs : u.path.single? = none)
+    (res : Modules.resolvePath sc.pr sc.p sc.m sc.f .typeName u.path = some (.decl r d))
+    (kind : d.kind = .interface) (access : lookup sc u ≠ .error .qualified) :
+    lookup sc u = .error (.absent []) := by
+  have fail : lookup sc u = .error (qualifiedMiss sc u) := by
+    simp only [lookup, hs, dom, NameDomain.moduleDomains, List.filterMap_cons,
+      List.filterMap_nil, res, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+      targetClasses, kind, kindClasses, adm]
+    rfl
+  have either : qualifiedMiss sc u = .qualified ∨ qualifiedMiss sc u = .absent [] := by
+    unfold qualifiedMiss
+    split
+    · exact .inl rfl
+    have one : u.domain.qualifiedDomains u.admits = [.typeName] := by rw [dom, adm]; rfl
+    simp only [one, List.filterMap_cons, List.filterMap_nil, res, dom, targetClasses, kind, kindClasses]
+    cases h : (Modules.mod5Path sc.p sc.m sc.f .typeName u.path default).isSome
+    · exact .inr rfl
+    · exact .inl rfl
+  rcases either with h | h
+  · rw [h] at fail
+    exact (access fail).elim
+  · rw [fail, h]
+
+private theorem single_construction {n : String} (hs : q.single? = some n)
+    (res : Modules.resolveName sc.pr sc.p sc.m sc.f .typeName n = some (.decl r d))
+    (kind : d.kind = .interface) (locals : sc.locals = localsOf sc.d)
+    (only : ¬ ExtraConstructor sc.l3 q) :
+    lookup sc (typeCalleeUse q pt none s) = .error (.absent []) := by
+  have extra : (sc.l3.prelExtra.filter fun x => x.1 == n && x.2.domain == .constructor &&
+      x.2.hasVariantOwner x.1) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro x hx
+    have no : ¬(x.1 = n ∧ x.2.domain = .constructor ∧ x.2.hasVariantOwner x.1 = true) := by
+      rintro ⟨eq, cls, owner⟩
+      exact only ⟨x.1, x.2, by rw [eq, hs], hx, cls, owner⟩
+    simpa [and_assoc] using no
+  have fromModule : moduleCandidates sc .constructor n = [] := by
+    simp only [moduleCandidates, NameDomain.moduleDomains, List.filterMap_cons,
+      List.filterMap_nil, res, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+      targetClasses, kind, kindClasses, extra]
+    rfl
+  have localFree (test : LocalDecl → Bool) :
+      (sc.locals.filter fun l => l.name == n && l.cls.domain == .constructor && test l) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro l hl
+    rw [locals] at hl
+    obtain ⟨x, _, rfl⟩ := List.mem_map.mp hl
+    cases hp : x.pos <;> cases k : x.sort <;>
+      simp [Modules.LocalName.decl, hp, k, localClass, DeclClass.domain]
+  have mine : (sc.locals.filter fun l => l.name == n && l.cls.domain == .constructor) = [] := by
+    simpa using localFree (fun _ => true)
+  simp only [lookup, typeCalleeUse, hs, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
+    NameScope.candidates, localFree, fromModule, mine]
+  rfl
+
+/-- TYPE-6 condition 8 at a bare construction whose nominal name is an
+interface. Retain the alternative of an independent prelude constructor
+for a single spelling. Neither case adds a premise to argument expansion. -/
+theorem interface_construction {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
+    {f : FileId} {owner : DeclView} (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
+    (hd : (f, owner) ∈ moduleDecls p m) {i : Nat} {c : Modules.CallW}
+    (hc : (i, c) ∈ owner.writtenCalls) (written : c.bare.isEmpty = false)
+    (bare : c.member = none)
+    (grp : groupTarget (NameScope.of pr l3 p m f owner) (some i) c.site c.callee = some (.iface r d)) :
+    ExtraConstructor l3 c.callee ∨
+      ∀ cx : TCtx, cx.sc = NameScope.of pr l3 p m f owner → ∀ st : TState,
+        let bad := type6Rej 8 c.site
+          [c.callee.text, "construction type name", "struct constructor", "enum variant"]
+        ((resolveCallee cx (some i) c).run st).2.staged = st.staged ++ [(.resolution, bad)] ∧
+          (Modules.Stage.resolution, bad) ∈ ((callTy cx (some i) c).run st).2.staged := by
+  by_cases extra : ExtraConstructor l3 c.callee
+  · exact .inl extra
+  right
+  obtain ⟨hf, mem⟩ := record_of_decl hd
+  have fmt := src.shape f owner mem
+  simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at fmt
+  have call := List.all_eq_true.mp fmt.2.2.2.2.2.2.2.2.1 (i, c) hc
+  have path : SourceRecord.typePath c.callee = true := by
+    simp only [written, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
+      and_assoc] at call
+    exact call.1
+  have access := Resolution.constructor_access checks hf (src.paths f owner mem) hc path
+  obtain ⟨res, kind⟩ := interface_target grp
+  have miss : lookup (NameScope.of pr l3 p m f owner) (typeCalleeUse c.callee (some i) none c.site)
+      = .error (.absent []) := by
+    cases hs : c.callee.single? with
+    | none =>
+      simp only [PartTypes.resolved, hs] at res
+      exact qualified_construction rfl rfl hs res kind access
+    | some name =>
+      simp only [PartTypes.resolved, hs] at res
+      exact single_construction hs res kind rfl extra
+  intro cx eq st
+  apply TypingState.constructionMiss (miss := .absent []) (Bool.and_eq_true_iff.mp path).2
+  · rw [eq, bare, typeCallee, miss]
+  · rw [bare]
+    rfl
+
+end Constructions
 
 end L3
 
