@@ -404,3 +404,11 @@ three comparison walks share the immutable form on three processors
 after all the individual samples. Each walk has fresh state and a
 thread-local probe. The depth-one control compares the entire recorded
 row with the serial run. Neither option runs with elapsed sampling.
+
+`CARRY_ISOLATED=1` measures only enumeration and one lift per item
+on the owned parameter of `pass`, after the same source check. It
+writes a separate `isolated.jsonl` for `graphs.py isolated`. The
+completeness check rejects those rows as a substitute for either
+function's walk. Match the first five positive allocation readings
+against the complete observations in the same job before relying
+on this control at deeper levels.

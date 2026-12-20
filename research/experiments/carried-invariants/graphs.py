@@ -19,6 +19,7 @@ Each subcommand prints its rows and exits nonzero when a check fails.
   calibration F DEPTHS [both|empty|leaf]
                         check exactly the requested rows and growth rates
   need-only F DEPTHS    check the independent declared entry series only
+  isolated F DEPTHS     check only the caller's list and lifting allocations
   duplicate F EXTRA     compare depth 1 with a discarded extra invocation
   batches METER         give the metered batch sizes to the plain executable
   paired DIR DEPTHS MODE  compare both executables, in smoke or elapsed mode
@@ -1797,7 +1798,9 @@ NUMBER = re.compile(r"(\w+): (\d+)")
 def work_counters(text):
     out = collections.Counter()
     for match in NUMBER.finditer(text):
-        out[match.group(1)] += int(match.group(2))
+        key = match.group(1)
+        check(key not in out, f"repeated Work field {key}")
+        out[key] = int(match.group(2))
     check(set(out) == {"probes_root", "probes_below", "decided_by_probes", "splits", "shortcut", "calls", "literals"},
           f"incomplete Work record {text}")
     return out
@@ -1858,7 +1861,13 @@ def calibration_rows(rows, depths, variants=VARIANTS["both"], plain=False, roles
             if not check(p is not None and p["calls"], f"{label}: missing form or entry"):
                 continue
             validate_lifts(p, label, role, n, total)
-            check(p["calls"][0][1:] == [prefixes, total], f"{label}: entry {p['calls'][0]}")
+            # The same type occurs at entry and both launches. At n=0
+            # the declaration also has a record before each launch.
+            # The result at each delivery and the exit is unit.
+            root, unit = [prefixes, total], [1, 0]
+            launch = [root, root, unit] if n == 0 and total else [root, unit]
+            expected = [root] + (2 * launch if role == "pass" else []) + [unit]
+            check([c[1:] for c in p["calls"]] == expected, f"{label}: boundary sequence {p['calls']}")
             check(p["items"] == total, f"{label}: carried list length {p['items']} / {total}")
             check(p["facts"] == total, f"{label}: entry facts {p['facts']} / {total}")
             goals = [total if n else 0] * (2 if role == "pass" else 0)
@@ -1889,10 +1898,11 @@ def batches(rows):
 
 
 def paired(meter, plain, depths, mode):
+    start = len(FAILURES)
     check(mode in ("smoke", "elapsed"), "unknown sampling mode")
     calibration_rows(meter, depths)
     calibration_rows(plain, depths, plain=True)
-    if FAILURES:
+    if len(FAILURES) != start:
         return
     for a, b in zip(meter, plain):
         for role in ("need", "pass"):
@@ -1914,6 +1924,30 @@ def paired(meter, plain, depths, mode):
                     readings = sorted(n / values[0] for n in values[1:])
                     print(f"{label} {phase} {side} batch={values[0]} ns min={readings[0]:.2f} "
                           f"median={readings[5]:.2f} max={readings[-1]:.2f}")
+
+
+def isolated(rows, depths):
+    """A separate request, disjoint from checker observations."""
+    if not check(depths and depths == sorted(set(depths)) == [r["depth"] for r in rows],
+                 "isolated depths do not match request"):
+        return
+    measured = collections.defaultdict(dict)
+    for row in rows:
+        n = row["depth"]
+        p = row.get("isolated")
+        if not check(row["declared"] is True and row["refusal"] is None and
+                     set(row) == {"depth", "declared", "refusal", "isolated"} and
+                     isinstance(p, dict) and set(p) == {"items", "enumerate", "lift"} and
+                     p["items"] == 2 ** n, f"depth {n}: incomplete isolated caller"):
+            continue
+        for phase in ("enumerate", "lift"):
+            requests, size, samples = p[phase]
+            if check(natural(requests) and natural(size) and not samples, f"depth {n}: invalid isolated {phase}"):
+                measured[phase + "_req"][n] = requests
+                measured[phase + "_bytes"][n] = size
+    if not QUIET[0] and not FAILURES:
+        for key, values in sorted(measured.items()):
+            series("isolated.pass." + key, values, 1, 12, 11)
 
 
 def calibration(path, depths, variant, roles=("pass", "need")):
@@ -2068,6 +2102,12 @@ def selftest():
     missing_launch = json.loads(json.dumps(control))
     del missing_launch[-1]["pass"]["calls"][3]
     expect_fail("second launch", lambda: calibration_rows(missing_launch, [1]), ("boundary sequence",))
+    partial = [dict(depth=1, declared=True, refusal=None, isolated={
+        key: control[-1]["pass"][key] for key in ("items", "enumerate", "lift")})]
+    expect_fail("isolated used as full", lambda: calibration_rows(partial, [1], (True,)), ("expected exactly",))
+    expect_fail("lost isolated depth", lambda: isolated(partial, [1, 2]), ("isolated depths",))
+    del partial[0]["isolated"]["lift"]
+    expect_fail("lost isolated stage", lambda: isolated(partial, [1]), ("incomplete isolated caller",))
     changed_work = control[-1]["pass"]["work"] + " shortcut: 1"
     expect_fail("repeated Work field", lambda: work_counters(changed_work), ("repeated Work",))
     entry_only = [{k: v for k, v in row.items() if k != "pass"} for row in control]
@@ -2182,6 +2222,8 @@ def main(argv):
         calibration(argv[2], [int(n) for n in argv[3].split(",")], argv[4] if len(argv) > 4 else "both")
     elif command == "need-only":
         calibration(argv[2], [int(n) for n in argv[3].split(",")], "leaf", roles=("need",))
+    elif command == "isolated":
+        isolated(read_sweep(argv[2]), [int(n) for n in argv[3].split(",")])
     elif command == "duplicate":
         duplicate_control(argv[2], argv[3])
     elif command == "batches":

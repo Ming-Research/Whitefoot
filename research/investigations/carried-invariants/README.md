@@ -568,3 +568,79 @@ Carried answers are draft observations outside the verdict. Only
 the replay arms compare them inside the checker. For the other
 complete graph arms, identical consumer answers are inferred from
 ordered list equality.
+
+### Reconciliation and the older renderer
+
+The [position control](https://github.com/Ming-Research/Whitefoot/actions/runs/50562371710/job/156015645428)
+failed in both directions. A reference without a usable window looked
+like a lost call, and an observed call at such a gap could pass. The
+[follow-up](https://github.com/Ming-Research/Whitefoot/actions/runs/50562372495/job/156015648053)
+at `f0b8dcc81` resolved all 960 discrepancies. Two deliveries
+were due at awaits. Of 102,943 written positions, 606 launches and
+350 deliveries had no single convertible window. One further launch
+and delivery had no type at the resulting path. Each of the 29
+signature types at these gaps had an empty list when considered
+separately. These are still 958 unobserved positions. Of the 101,994
+recorded lists, nine are additional consultations for checker records
+and 101,985 match the remaining positions one for one.
+
+The [counts](../../experiments/carried-invariants/inventory-inputs.tsv)
+of all 17 inputs reproduced exactly. The [position log](../../experiments/carried-invariants/resolved-positions.txt)
+also retains the source and dump hashes, file, byte and node counts
+by role, the module graph sizes, the form inventories and mutations.
+For each checkout the digest marked `-` covers the ordered source
+checksums. The syntax total includes the bundle root once. Each
+module row covers its named entry composition. The ordinary entry
+verdict is recorded separately.
+
+| Input | Revision | Syntax nodes | Root types | Recorded lists | Skipped | Direct | Nonempty | Prefixes avoidable by type |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| indexed-store with client | f0b8dcc81 | 34,484 | 363 | 8,715 | 257 | 0 | 0 | 75,557 |
+| Halo test | 555dac4f9 | 362,463 | 330 | 76,449 | 2,096 | 0 | 0 | 10,571,082 |
+| Firn test | 97b419016 | 737,004 | 1,097 | 101,994 | 6,062 | 13 | 0 | 7,346,451 |
+| Snowghost layout oracle | d807aa783 | 950,493 | 964 | 77,958 | 2,566 | 0 | 0 | 3,484,224 |
+| Paged range control | f0b8dcc81 | 5,653 | 7 | 9 | 0 | 2 | 0 | 11 |
+| Dispatch range control | f0b8dcc81 | 5,922 | 5 | 29 | 0 | 16 | 0 | 66 |
+| Derived holder | f0b8dcc81 | 5,725 | 5 | 9 | 0 | 0 | 15 | 56 |
+| Split holder | f0b8dcc81 | 5,747 | 7 | 15 | 0 | 0 | 15 | 60 |
+
+Skipped counts are range or run positions and formal calls, separate
+from missing windows. The last column subtracts one traversal per
+distinct observed type from the sum over all its uses. This assumes
+a cache spanning an inventory with identical descriptions. It does
+not include lookup, storage, lifting or proof work. The actual replay
+cache spans only one form.
+
+The job failed only on the additional old Snowghost lead at
+`7b48e44e6`. The unmodified renderer stops at
+`css/values/declarations.wf:1299:15` under FORM-3. The local name
+`held` is reserved. No function reached observation. This remains a
+failed extraction, with no inferred count. The separate pin in the
+table above completed.
+
+### What the deeper runs established
+
+The [counter recheck](https://github.com/Ming-Research/Whitefoot/actions/runs/50562372495/job/156015647842)
+compared the two complete retry rows, then the [pre-replay counters](../../experiments/carried-invariants/retry-growth.txt)
+over 8→9 and 9→10. Walk requests for `pass` rose by factors of
+7.4529 and 7.7257, requested bytes by 7.5738 and 7.7715. The
+corresponding nonzero proof counters, facts, claims and lift
+invocations each doubled. The joint 2.2 limit fails on this series too.
+
+[Run 50562372118](https://github.com/Ming-Research/Whitefoot/actions/runs/50562372118/job/156015646447)
+at `c8fc46f60` used the same source and a Xeon 6975P-C. Its independent
+[`need` request](../../experiments/carried-invariants/need-sweep.jsonl)
+completed declared depths 0–12 with exit 0. All lift counts and facts
+doubled on the eleven positive transitions, reaching 4,096. Calls and
+derivation work stayed zero. The [results by counter](../../experiments/carried-invariants/need-growth.txt)
+reject the allocation criterion for enumeration requests and bytes,
+isolated lifting bytes and walk bytes.
+
+The serial and parallel replay controls at depth 1 returned identical
+rows. With independent replays after sampling, declared depth 10
+completed for both functions with exit 0. Its row was byte-identical
+to the [earlier checkpoint](../../experiments/carried-invariants/depth-10-before-replay.jsonl).
+All three `pass` replays retained 2,048 shortcut decisions, 2,048
+theory calls and 8,192 literals. Within the form, four cache hits
+cut visits from 15,354 to 5,118. Grouping had no hits. The depth
+10 row is a replication, separate from the preceding ratio series.

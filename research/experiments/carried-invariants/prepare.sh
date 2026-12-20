@@ -114,7 +114,11 @@ calibrate)
     mkdir -p "$CARRY_DUMP"
     perl .github/run-check.pl carry-calibrate taskset -c "$MEASURE_CORE" cargo test --locked --offline \
         --manifest-path compiler/Cargo.toml --profile gate --lib carry_calibrate -- --nocapture --test-threads=1
-    test -s "$CARRY_DUMP/calibration.jsonl"
+    if [[ -v CARRY_ISOLATED ]]; then
+        test -s "$CARRY_DUMP/isolated.jsonl"
+    else
+        test -s "$CARRY_DUMP/calibration.jsonl"
+    fi
     ;;
 *) echo "unknown stage $stage" >&2; exit 2 ;;
 esac

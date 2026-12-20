@@ -531,6 +531,25 @@ fn sample<T>(plan: &mut std::collections::VecDeque<usize>, mut run: impl FnMut()
     format!("[{allocated},{times:?}]")
 }
 
+/// Same list and one lift per item in the ordinary sweep and in the
+/// separate allocation-only request. Neither counts actual walk lifts.
+fn list_samples(
+    form: &crate::semantic::kernel::state::recording::KeptForm,
+    plan: &mut std::collections::VecDeque<usize>,
+) -> (usize, String, String) {
+    let root = form.function.parameters[0].ty;
+    let types = form.types();
+    let items = carried(root, types, &form.contracts);
+    let subject = Subject {
+        root: Root::Parameter(0),
+        version: Version::Entry,
+        referent: form.function.parameters[0].mode == CheckedMode::Reference,
+    };
+    let enumerate = sample(plan, || carried(root, types, &form.contracts));
+    let lifting = sample(plan, || items.iter().map(|item| lift(item, &subject).unwrap().unwrap()).collect::<Vec<_>>());
+    (items.len(), enumerate, lifting)
+}
+
 #[test]
 fn carry_calibrate() {
     let Some(depths) = std::env::var_os("CARRY_CALIBRATE") else {
@@ -544,11 +563,15 @@ fn carry_calibrate() {
     assert_eq!(reading, if carry_meter::ENABLED { (1, 41) } else { (0, 0) });
     let mut plan = std::env::var("CARRY_BATCH_PLAN").unwrap_or_default()
         .split_whitespace().map(|count| count.parse::<usize>().unwrap()).collect();
-    let target = Path::new(&dump).join("calibration.jsonl");
+    let isolated = std::env::var_os("CARRY_ISOLATED").is_some();
+    let target = Path::new(&dump).join(if isolated { "isolated.jsonl" } else { "calibration.jsonl" });
     std::fs::write(&target, "").unwrap();
-    // Keep the full input and recording in both requests. The isolated
-    // entry series does not run the caller's observation or replays.
-    let functions: &[&str] = if std::env::var_os("CARRY_NEED_ONLY").is_some() {
+    // Keep the full input and recording even for the independent
+    // entry and allocation requests.
+    let functions: &[&str] = if isolated {
+        assert!(std::env::var_os("CARRY_ELAPSED").is_none() && std::env::var_os("CARRY_NEED_ONLY").is_none());
+        &["pass"]
+    } else if std::env::var_os("CARRY_NEED_ONLY").is_some() {
         assert!(std::env::var_os("CARRY_ELAPSED").is_none());
         &["need"]
     } else {
@@ -580,6 +603,13 @@ fn carry_calibrate() {
                     write!(line, ",\"{name}\":null").unwrap();
                     continue;
                 };
+                if isolated {
+                    assert!(declared);
+                    let (count, enumerate, lifting) = list_samples(form, &mut plan);
+                    assert_eq!(count, 1 << depth);
+                    write!(line, ",\"isolated\":{{\"items\":{count},\"enumerate\":{enumerate},\"lift\":{lifting}}}").unwrap();
+                    continue;
+                }
                 let root = form.function.parameters[0].ty;
                 eprintln!("judging fork depth={depth} declared={declared} {name}");
                 let types = form.types();
@@ -629,14 +659,8 @@ fn carry_calibrate() {
                 }
                 let records = records.join(",");
                 let facts = state.facts(entry).expect("entry facts").len();
-                let items = carried(root, types, &form.contracts);
-                let subject = Subject {
-                    root: Root::Parameter(0),
-                    version: Version::Entry,
-                    referent: form.function.parameters[0].mode == CheckedMode::Reference,
-                };
-                let enumerate = sample(&mut plan, || carried(root, types, &form.contracts));
-                let lifting = sample(&mut plan, || items.iter().map(|item| lift(item, &subject).unwrap().unwrap()).collect::<Vec<_>>());
+                eprintln!("judged {name} depth={depth} facts={facts} goals={goals:?} refuted={refuted} lifts={lifts} work={work:?}");
+                let (count, enumerate, lifting) = list_samples(form, &mut plan);
                 let walk = sample(&mut plan, || {
                     let mut state = form.state().unwrap();
                     form.judged(&mut state, Shortcuts::On).unwrap()
@@ -645,7 +669,7 @@ fn carry_calibrate() {
                     line,
                     ",\"{name}\":{{\"lifts\":{lifts},\"entry\":{entry_point},\"launches\":[{launches}],\"records\":[{records}],\"calls\":[{}],\"items\":{},\"goals\":{goals:?},\"answers\":{},\"refuted\":{refuted},\"facts\":{facts},\"unformed\":{},\"work\":{},\"enumerate\":{enumerate},\"lift\":{lifting},\"walk\":{walk}}}",
                     calls_text.join(","),
-                    items.len(),
+                    count,
                     answers.len(),
                     quoted(&format!("{:?}", sources.unformed)),
                     quoted(&format!("{work:?}")),
