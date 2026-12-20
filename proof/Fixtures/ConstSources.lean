@@ -2067,6 +2067,53 @@ example : ConstApplication
     1 0 none (cat 20 30) .typeName (here "G") [[.const { left := .name "m" }]] :=
   ⟨_, [], [.const { left := .name "m" }], [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
 
+/-! Function formal signatures and interface members with an interface,
+a binding and an ordinary type at the head of a signature type. -/
+
+private def iIface := ifaceView "I" [] (cat 2 4)
+private def bBinding := bindingView "B" "I" [] [] (cat 4 6)
+private def pIface := ifaceView "P" [] (cat 6 9) [{ name := "X" }]
+private def pIntro : Generic := { name := "P", kind := "interface", group := some (here "P"), binders := ["Y"] }
+
+private def withSig (decls : List DeclView) (generics : List Generic) (sig : FnSigW) : Program :=
+  let fn := fnView "f" (pureSig (generics ++ [{ name := "cb", kind := "fn", fnSig := some sig }]) [] unitResult)
+    unitBody (cat 20 30)
+  constructed (decls.map ItemView.decl ++
+    [.decl { fn with generic := true }, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))])
+
+private def withHeader (decls : List DeclView) (header : Sig) : Program :=
+  let fn := fnView "f" header unitBody (cat 20 30)
+  constructed (decls.map ItemView.decl ++
+    [.decl { fn with generic := true }, .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))])
+
+private def withMember (decls : List DeclView) (sig : FnSigW) : Program :=
+  constructed (decls.map ItemView.decl ++
+    [.decl (ifaceView "H" [{ name := "run", sig, site := cat 12 18 }] (cat 10 19)),
+     .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))])
+
+private def signatureProbes : List (String × Program) :=
+  [("formal parameter interface", fnFormal),
+   ("formal result interface", withSig [gIface] [intro] { results := [{ name := "r", ty := gm }] }),
+   ("formal parameter binding", withSig [iIface, bBinding] [] { params := [{ name := "x", ty := tyN "B" }],
+      results := unitResult }),
+   ("formal parameter ordinary", withSig [] [] { params := [{ name := "x", ty := tyP "u8" }], results := unitResult }),
+   ("formal parameter forwarded", withSig [pIface] [pIntro]
+      { params := [{ name := "x", ty := tyN "Box" [tyN "P" [tyN "Y"]] }], results := unitResult }),
+   ("member parameter binding", withMember [iIface, bBinding]
+      { params := [{ name := "x", ty := tyN "B" }], results := unitResult }),
+   ("member parameter ordinary", withMember [] { params := [{ name := "x", ty := tyP "u8" }], results := unitResult }),
+   ("parameter binding", withHeader [iIface, bBinding] (pureSig [] [{ name := "x", ty := tyN "B" }] unitResult)),
+   ("parameter forwarded", withHeader [pIface]
+      (pureSig [pIntro] [{ name := "x", ty := tyN "Box" [tyN "P" [tyN "Y"]] }] unitResult))]
+
+private def shownReports (p : Program) : List (String × String × String × List String) :=
+  ((VerdictInputs.reports fixtureParams l3Fixture p).getD []).map fun (x : Stage × Rejection) =>
+    (reprStr x.1, x.2.rule, reprStr x.2.site, x.2.payload)
+
+#eval show IO Unit from do
+  let shown := signatureProbes.map fun (name, p) => (name, VerdictInputs.sourceRecords p, shownReports p)
+  throw (IO.userError (toString shown))
+
 /-- `fn f<T, const k: u64>() -> r: unit pure` called as `f::<Run<u8>, 3>()`,
 or `struct Wrap<T, const k: u64> { v: u8 }` constructed as
 `Wrap<Run<u8>, 3>(v: 1_u8)`: a run written whole as a type argument. -/
