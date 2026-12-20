@@ -992,6 +992,50 @@ private def leafUse (nested : Bool) : Bool :=
 #guard leafUse false
 #guard leafUse true
 
+-- PRE-1 declares slots_new<T, const n: u64>. The two model inputs
+-- advertise the same callable. Only its signature changes.
+namespace PreludeReceiver
+
+private def args := [tyP "u8", symbolic]
+private def q := here "slots_new"
+private def site := cat 50 75
+private def p := program (callW q site [] args)
+private def missing : Kernel.L3Params :=
+  { l3Fixture with prelSig := fun n => if n == "slots_new" then none else l3Fixture.prelSig n }
+
+private def atCall (l3 : Kernel.L3Params) (receiver : Option Kernel.Ty) : Bool :=
+  (Kernel.moduleDecls p Kernel.bundleModule).any fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3 p Kernel.bundleModule f d
+    d.name == "f" && f == constructedFile &&
+      d.constRoots[d.constHeader.length]? ==
+        some (Kernel.appRoot (some 0) site (fun k => WTok.fnArg q k) args) &&
+      (match Kernel.L3.FullArguments.read sc (some 0) site args with
+       | some [_, .constant (.param 0)] => true
+       | _ => false) &&
+      (d.constSlots sc).map (fun a => (a.root, a.head, a.position, a.receiver,
+        (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption)) ==
+        [(d.constHeader.length, 0, 1, receiver, some (.param 0))]
+
+#guard source p
+#guard VerdictInputs.clean fixtureParams l3Fixture p
+#guard atCall l3Fixture (some Kernel.Ty.u64)
+#guard atCall missing none
+#guard VerdictInputs.clean fixtureParams missing p
+
+example (d : DeclView) (ty : Kernel.Ty) :
+    ¬ Kernel.L3.ReceivesConst
+      (Kernel.NameScope.of fixtureParams missing p Kernel.bundleModule constructedFile d)
+      .callable q 1 ty := by
+  have target : resolvePath fixtureParams p Kernel.bundleModule constructedFile .callable q =
+      some (.prelude "slots_new" .callable) := rfl
+  unfold Kernel.L3.ReceivesConst
+  simp only [Kernel.NameScope.of, target]
+  rintro ⟨sig, _, h, _⟩
+  change none = some sig at h
+  contradiction
+
+end PreludeReceiver
+
 -- G<U, m>::pick uses the second const binder of f. The interface
 -- receives m as u8. An added n belongs to the separate call list.
 private def constQualifier (args : List TyW) : Program :=
