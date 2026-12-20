@@ -498,4 +498,25 @@ private def slotInputs : Option (List Bool) := do
 #eval expectEq "open state slot, waiting begin and empty range base" slotInputs
   (some [true, false, true, false, true, true, false])
 
+/-- At the call inside the statement of `stateOverSlot`, in the machine's
+store and in `slotInputs`' store, whose slot 1 holds a value outside the
+window: whether the running frame agrees on entry, as a row's context reads
+it (`agreesIn`, `RowRun.agrees`), and whether the atomic binding `v`, a
+reference variable the analysis binds to the whole state, has a referent of
+its type's shape (`heldFits`). A valid reference into the open state is valid
+at the row's start only where the whole state fits. -/
+private def stateEntryShape : Option (List (Bool × Bool)) := do
+  let l := stateOverSlot
+  let (m, f, _) ← OwnCounter.stepAt l (0, 2)
+  let (st, _) ← rootFrame m
+  let [o] := st.holding | none
+  let q : Place := ⟨.state o, []⟩
+  let b ← l.prog[0]?
+  let held ← m.store.root? (.binding f.act "v")
+  let outside := m.store.setRoot q.root (some (.owned (storage 1 2 0 [some (u 1), some (u 2)])))
+  return [m.store, outside].map fun s => (agreesIn l (0, 2) (fun _ _ => s), heldFits cells s [] b "v" held)
+
+#eval expectEq "open state on entry to a row inside it, as run and with a slot outside its window"
+  stateEntryShape (some [(true, true), (false, false)])
+
 end OwnCounter.SharedState

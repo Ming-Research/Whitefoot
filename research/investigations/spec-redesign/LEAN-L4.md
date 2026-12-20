@@ -7448,6 +7448,57 @@ activation, every place of `rowEntryTargets` strictly inside it is filled
 at the boundary. The inferred route for #1518 is recorded with the
 statement in `theorems.txt`.
 
+**The walk over every boundary.** `rowFindings` (`Lowering.lean`) reads
+each reference variable valid at an event boundary of the row. At an
+interior boundary it judges the per-access statements over the accesses
+before it, in the store and records `execRow` leaves there.
+`RowBoundarySelected`'s clauses are judged there and at the row's end
+(`boundarySlotsOk`). `Report.rowStatements` counts that finding too. The
+fixtures in `OwnershipTesting.lean`:
+- `joinedOwnCall` passes `&g^`, `g = &q1^ | &q2^`, to a callee that writes
+  its parameter. `g` is valid on entry to the call's node and invalid after
+  it, the run is clean and the callee's entry agrees.
+- `innerEntryTarget` is the copy update sketched above. Its run is clean
+  and the entry of the callee that never uses its parameter agrees.
+- Three controls each report their finding. The first is an access test
+  that keeps nothing, at the read before a holder's own call: `g`, `q1` and
+  `q2` are judged only at that interior boundary. The second sets `w`'s
+  length to 0 before the call that invalidates `e = &w[0]`. The third sets
+  `y.s`'s length to 0 in `innerEntryTarget`, so that only the reached
+  target of `x`, strictly inside `p`'s place, lies outside its window.
+
+Two expectations of `OwnershipCounterexamples.lean` gained a
+`RowBoundarySelected` finding beside the one they had, on cfcb5c106
+([run 50627394204](https://github.com/Ming-Research/Whitefoot/actions/runs/50627394204)):
+- the redirected write of `coveredElement true false`, a step that
+  realizes no node;
+- the vacant slot of `slotAtEntry 1`, whose program `callsTyped` refuses.
+
+Neither step meets the statements' premises, so neither finding is a
+counterexample. Each is the boundary form of the finding the expectation
+already held.
+
+**The open state at a row's start.** The architect asked (O5351) whether a
+reference valid on entry, selecting a slot under the open atomic
+statement's state through a loop-header summary, has its slot counted
+filled at the row's first boundary, given that `fitsIn` reads no state and
+`openStateFit` reads only the row's exit. The row's context has the fact.
+The analysis binds the atomic binding to the whole state
+(`References.lean`, `atomicBegin`). A write or update through it ends no
+reference to the state itself (`writeEffect`, the `update` arm of
+`evStep`). So the binding is a valid holder on entry to the nodes inside
+its statement. `RowRun.agrees` is `frameAgrees` with no holes
+(`Interface.lean`), and its holder clause asks `heldFits` of that binding:
+the whole state is of its type's shape. A window's shape counts every slot
+that holds a value filled. A consumption of the whole state ends the
+binding and, through `mayPrefixOrSelf`, every location rooted at the
+state, so no reference into it stays valid without the binding. That is
+inferred from the definitions. `stateEntryShape` (`OwnershipState.lean`)
+checks the instance: at the call inside `stateOverSlot`'s statement, the
+store `slotInputs` builds, with slot 1 holding a value outside the window,
+fails both the running frame's agreement on entry and the binding's
+`heldFits`. No new premise is needed.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`

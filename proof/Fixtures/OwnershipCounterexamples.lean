@@ -5000,11 +5000,14 @@ there. The write is at a descriptor word `s`'s selection is read at, so
 `keepsAccess` does not keep it: the clause part 5 proves refuses the access,
 and part 6 does not speak of it. The cover `r` selects a slot of the same
 ring, so the head word is one that counts `r`'s slot filled, and `keepsAccess`
-keeps `r` neither (`slotWordsKept`). -/
+keeps `r` neither (`slotWordsKept`). The walk also judges `RowBoundarySelected`
+at the row's event boundaries, whichever test it reads the accesses by, and
+reports it for `s` at this step, which realizes no node. -/
 #eval expectEq "the statements on the redirected write, with REF-2's tests alone and with keepsAccess"
   (redirectedFindings false, redirectedFindings true)
-  (some [("RowSelectionKept", "function 0 node 7: s")],
-    some [("RowInvalidationSound", "function 0 node 7: s"), ("RowInvalidationSound", "function 0 node 7: r")])
+  (some [("RowSelectionKept", "function 0 node 7: s"), ("RowBoundarySelected", "function 0 node 7: s")],
+    some [("RowInvalidationSound", "function 0 node 7: s"), ("RowInvalidationSound", "function 0 node 7: r"),
+      ("RowBoundarySelected", "function 0 node 7: s")])
 
 /-! ### A reference to a slot past `len`
 
@@ -9558,7 +9561,8 @@ spelling for such a root, so the row of the formation is given. A
 formation's root is judged as a slot path's (`slotRootTyped` in `evTyped`), so
 `callsTyped` refuses both programs [REF-1, EFF-1]; their runs meet every other
 premise, and at the vacant slot the binding leaves a slot its window's
-descriptor does not count filled (`RowBindingOccupied`). -/
+descriptor does not count filled (`RowBindingOccupied`), which the walk of the
+row's event boundaries reports as `RowBoundarySelected` too. -/
 
 def slotAtEntry (i : Nat) : Lowered :=
   let caller := paramUnderParam.low.prog.getD 0 {}
@@ -9580,7 +9584,8 @@ def slotAtEntryFit (i : Nat) : Option (Bool × Bool × Bool) := do
 #eval expectEq "direct entry target, runs" ([0, 1].map fun i =>
     let r := checkRun (slotAtEntry i)
     (r.exit, realizedThroughout r, r.rowStatements))
-  [(some 0, true, []), (some 0, true, [("RowBindingOccupied", "function 1 node 1: s")])]
+  [(some 0, true, []), (some 0, true, [("RowBindingOccupied", "function 1 node 1: s"),
+    ("RowBoundarySelected", "function 1 node 1: s")])]
 #eval expectEq "direct entry target, premises missed" ([0, 1].map fun i => premisesMissed (slotAtEntry i))
   [["callsTyped"], ["callsTyped"]]
 
