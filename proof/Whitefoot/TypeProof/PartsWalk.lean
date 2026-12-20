@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.Calls
+import Whitefoot.TypeProof.ArgumentColumns
 import Whitefoot.TypeProof.Closure
 import Whitefoot.TypeProof.ConstArgs
 import Whitefoot.TypeProof.Generated
@@ -344,65 +345,6 @@ namespace PartsWalk
 
 /-! ## Roots before instance success -/
 
-theorem counts (xs : List Argument) :
-    (typeParts xs).length = (xs.map Argument.kind).count .ty ∧
-    (constants xs).length = (xs.map Argument.kind).count .const := by
-  unfold constants
-  induction xs with
-  | nil => exact ⟨rfl, rfl⟩
-  | cons x xs ih =>
-    cases x <;> simp only [typeParts, typePart, Option.toList, List.singleton_append,
-      List.nil_append, List.map_cons, Argument.kind, List.count_cons, List.filterMap_cons,
-      List.length_cons, ih.1, ih.2] <;> exact ⟨rfl, rfl⟩
-
-private theorem const_scoped {c : CArg} (h : c.closed = true) : ConstScoped 0 c := by
-  induction c with
-  | lit | named => trivial
-  | param => cases h
-  | op _ _ _ left right =>
-    rw [CArg.closed, Bool.and_eq_true] at h
-    exact ⟨left h.1, right h.2⟩
-
-private theorem constants_scoped {xs : List Argument} (h : closedArgs xs = true) :
-    ∀ c ∈ constants xs, ConstScoped 0 c := by
-  induction xs with
-  | nil => intro c hc; cases hc
-  | cons a xs ih =>
-    rw [closedArgs, Bool.and_eq_true] at h
-    intro c hc
-    unfold constants at hc
-    rw [List.filterMap_cons] at hc
-    cases a with
-    | constant d =>
-      rcases List.mem_cons.mp hc with rfl | mem
-      · exact const_scoped h.1
-      · exact ih h.2 _ mem
-    | _ => exact ih h.2 _ hc
-
-mutual
-private theorem part_scoped (a : Argument) (h : a.closed = true) :
-    ∀ t ∈ (typePart a).toList, Scoped 0 0 t := by
-  cases a with
-  | typeParam | fnParam => cases h
-  | constant | function => intro t ht; cases ht
-  | int | float | unit => simp [typePart, Scoped, Ty.paramsIn, Ty.withArgs]
-  | nominal d xs =>
-    intro t ht
-    change t ∈ [Ty.named d (typeParts xs) (constants xs)] at ht
-    obtain rfl := List.mem_singleton.mp ht
-    exact scoped_named.mpr ⟨types_scoped xs h, constants_scoped (xs := xs) h⟩
-
-private theorem types_scoped (xs : List Argument) (h : closedArgs xs = true) :
-    ∀ t ∈ typeParts xs, Scoped 0 0 t := by
-  cases xs with
-  | nil => intro t ht; cases ht
-  | cons a xs =>
-    rw [closedArgs, Bool.and_eq_true] at h
-    intro t ht
-    rw [typeParts, List.mem_append] at ht
-    exact ht.elim (part_scoped a h.1 t) (types_scoped xs h.2 t)
-end
-
 private theorem walk_last {α : Type} {step : α → α → Prop} {x y : α} (path : Walk step x y) :
     y = x ∨ ∃ z, Walk step x z ∧ step z y := by
   induction path with
@@ -453,7 +395,7 @@ private theorem root_domain (scopes : ScopeTypeSources) (passed : ModulesPass pr
   obtain ⟨applied, inScope⟩ := source.1 w value
   obtain ⟨closed, headers, _, _, _, args, _, _⟩ := view r entry i reach
   have kinds := (headers sc (.inl defined)).1
-  obtain ⟨nt, nc⟩ := counts i.args
+  obtain ⟨nt, nc⟩ := argument_counts i.args
   rw [kinds, PartTypes.header_types] at nt
   rw [kinds, PartTypes.header_consts] at nc
   have domain : Scoped (typeParts i.args).length (constants i.args).length w := by

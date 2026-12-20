@@ -309,6 +309,12 @@ distinct consts is longer. -/
 def declCount (p : Program) : Nat :=
   p.records.foldl (fun n (_, v) => n + v.decls.length) 0
 
+/-- A file can supply declarations to the bundle and to any module whose
+package and module paths concatenate to its directory. Count every split
+so that the bound also covers scopes before graph validation. -/
+def L3.FullArguments.bound (p : Program) : Nat :=
+  (p.records.map fun (f, v) => (f.1.length + 2) * v.decls.length).sum
+
 -- spec CONST-1 c478af8d18eadde7
 -- spec CONST-2 212e570bb7972bef
 /-- The value CONST-2 gives the named const `d`, which `r` names, where its
@@ -405,7 +411,15 @@ def namedTy (f : Found) (args : List TArg) (sc : NameScope) : Ty :=
   | .target (.prelude n _) _ => .named (.prelude n) ts cs
   | .target _ _ => .unit
 
-abbrev ItemElab := StateT (List (DeclRef × List TArg)) (Except (Option Rejection))
+/-- Within a program, these are the two inputs that determine a binding's
+declaring scope. Before inventory checks, one reference can name different
+declarations in different records. -/
+structure BindingKey where
+  ref : DeclRef
+  decl : DeclView
+  deriving DecidableEq
+
+abbrev ItemElab := StateT (List (BindingKey × List TArg)) (Except (Option Rejection))
 
 -- spec FN-3 c503cec1d105ce92
 -- spec FN-3 df847661210f258a
@@ -494,36 +508,40 @@ def interfacePositions (i : DeclView) : List (Option L3.Kind) :=
   i.header.generics.map fun g =>
     if g.kind == "" then some .ty else if g.kind == "const" then some .const else none
 
+/-- Read one binding in its own scope. Each child is read in that scope
+and only a list matching the declared interface can be published. -/
+def bindingStep (read : NameScope → DeclRef → DeclView → ItemElab (List TArg))
+    (sc : NameScope) (r : DeclRef) (b : DeclView) : ItemElab (List TArg) := do
+  let some src := scopeOf sc r b | throw none
+  let some (q, args) := b.bindsTo | throw none
+  let some (.iface ir iface) := groupTarget src none b.site q | throw none
+  if (scopeOf src ir iface).isNone || b.entries.map (·.member) != iface.members.map (·.name) ||
+      args.any (suppliesFunction src) then
+    throw none
+  let ts := args.flatten
+  let (xs, tail) ← tryCatch
+    (elabItems (read src) src none b.site true (ts.length + 1) args.length ts)
+    (fun _ => throw none)
+  if !tail.isEmpty || xs.map (some ·.kind) != interfacePositions iface then throw none
+  return xs
+
 /-- Each step enters a different declaration on an acyclic FN-3 path.
-Only publish a list matching the declared interface. Thus each reference
-contributes at most its written header width, even on a rejected chain.
-Failure supplies no arguments; the binding's own checks report faults
-at their written sites. -/
+Each binding contributes at most its written header width, even on a
+rejected chain. Failure supplies no arguments. The binding's own checks
+report faults at their written sites. -/
 def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List TArg)
   | 0, _, _, _ => throw none
   | depth + 1, sc, r, b => do
-    if let some xs := (← get).lookup r then return xs
-    let some src := scopeOf sc r b | throw none
-    let some (q, args) := b.bindsTo | throw none
-    let some (.iface ir iface) := groupTarget src none b.site q | throw none
-    if (scopeOf src ir iface).isNone || b.entries.map (·.member) != iface.members.map (·.name) ||
-        args.any (suppliesFunction src) then
-      throw none
-    let ts := args.flatten
-    let (xs, tail) ←
-      try
-        elabItems (fun r' d => bindingItems depth src r' d)
-          src none b.site true (ts.length + 1) args.length ts
-      catch _ => throw none
-    if !tail.isEmpty || xs.map (some ·.kind) != interfacePositions iface then throw none
-    modify fun memo => (r, xs) :: memo
+    if let some xs := (← get).lookup ⟨r, b⟩ then return xs
+    let xs ← bindingStep (fun src r' d => bindingItems depth src r' d) sc r b
+    modify fun memo => (⟨r, b⟩, xs) :: memo
     return xs
 
 /-- Local descent consumes a token per step. Only following a binding
 consumes a declaration step. FN-3 condition 7 checks cycles separately. -/
 def elabArgs (sc : NameScope) (pt : Point) (site : Site) (inArgs : Bool)
     (n : Nat) (ts : TyW) : Except (Option Rejection) (List TArg × TyW) :=
-  let read := fun r b => bindingItems (declCount sc.p) sc r b
+  let read := fun r b => bindingItems (L3.FullArguments.bound sc.p) sc r b
   ((elabItems read sc pt site inArgs (ts.length + 1) n ts).run []).map Prod.fst
 
 /-- A written type's elaboration at a point of its declaration. -/
@@ -548,7 +566,7 @@ theorem elabTy_name {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Pat
   · cases he
   · rename_i found hl
     rw [StateT.run_bind] at he
-    let read := fun r b => bindingItems (declCount sc.p) sc r b
+    let read := fun r b => bindingItems (L3.FullArguments.bound sc.p) sc r b
     cases ha : (elabItems read sc pt site true (rest.length + 1) k rest).run [] with
     | error => rw [ha] at he; cases he
     | ok result =>
@@ -735,7 +753,7 @@ def bindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option Decl
   let src ← scopeOf sc r b
   let (q, _) ← b.bindsTo
   let some (.iface _ i) := groupTarget src none (b.sitesAt 0 0 b.site).argument q | none
-  let .ok _ := (bindingItems (declCount sc.p + 1) sc r b).run [] | none
+  let .ok _ := (bindingItems (L3.FullArguments.bound sc.p) sc r b).run [] | none
   return i
 
 def ordinaryFnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) :
@@ -883,9 +901,9 @@ def tokensOf (items : List TyW) : Nat := items.foldl (fun n t => n + t.length) 0
 The first record marks a visit in progress (a back edge fails), and the
 second publishes the complete result, including failure. Lookup takes the
 newest record. FN-3 condition 7 diagnoses cycles separately. -/
-abbrev BindingMemo := List (DeclRef × Option (List XArg))
+abbrev BindingMemo := List (BindingKey × Option (List XArg))
 
-def readBinding (r : DeclRef) (read : Unit → StateM BindingMemo (Option (List XArg))) :
+def readBinding (r : BindingKey) (read : Unit → StateM BindingMemo (Option (List XArg))) :
     StateM BindingMemo (Option (List XArg)) := do
   if let some result := (← get).lookup r then return result
   modify fun memo => (r, none) :: memo
@@ -914,11 +932,11 @@ followed, as `bindingItems`' does: each step enters a binding on an acyclic
 FN-3 path, which FN-3 condition 7 checks. -/
 def bindingArgsAt : Nat → NameScope → DeclRef → DeclView → StateM BindingMemo (Option (List XArg))
   | 0, _, _, _ => pure none
-  | d + 1, sc, r, b => readBinding r fun _ =>
+  | d + 1, sc, r, b => readBinding ⟨r, b⟩ fun _ =>
     match scopeOf sc r b with
     | none => pure none
     | some bsc => do
-      let some (app, _) := ((bindingItems (declCount sc.p) sc r b).run []).toOption | return none
+      let some (app, _) := ((bindingItems (L3.FullArguments.bound sc.p) sc r b).run []).toOption | return none
       let items := b.entries.map entryItem
       let (some xs, _) ← expandArgsAt d bsc none b.site items | return none
       let some entries ← resolveFnsAt d bsc none b.site (tokensOf items + 1) xs | return none
@@ -1001,13 +1019,13 @@ end
 /-- A written argument list after FN-3's expansion (`expandArgsAt`). -/
 def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     Option (List XArg) × List Rejection :=
-  (expandArgsAt (declCount sc.p + 1) sc pt site items).run' []
+  (expandArgsAt (L3.FullArguments.bound sc.p + 1) sc pt site items).run' []
 
 /-- Expand a call and resolve nested raw arguments in the same memo so a
 binding can be reused across different levels of the written list. -/
 def resolveFns (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     StateM BindingMemo (Option (List XArg)) := do
-  let depth := declCount sc.p + 1
+  let depth := L3.FullArguments.bound sc.p + 1
   let (some xs, _) ← expandArgsAt depth sc pt site items | return none
   resolveFnsAt depth sc pt site (tokensOf items + 1) xs
 

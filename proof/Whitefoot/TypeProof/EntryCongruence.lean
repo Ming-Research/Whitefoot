@@ -267,6 +267,10 @@ private theorem declSourceEq (r : DeclRef) (d : DeclView) :
 theorem countEq : declCount (withEntries p es) = declCount p := by
   simp only [declCount, recordsEq]
 
+theorem bindingBoundEq :
+    L3.FullArguments.bound (withEntries p es) = L3.FullArguments.bound p := by
+  simp only [L3.FullArguments.bound, recordsEq]
+
 /-! ## Names and declaration scopes -/
 
 def inScope (es : List EntryDecl) (sc : NameScope) : NameScope :=
@@ -405,7 +409,7 @@ private theorem bindingItemsEq (n : Nat) (r : DeclRef) (d : DeclView) :
   | zero => rfl
   | succ n ih =>
     rw [bindingItems, bindingItems]
-    simp only [scopeOfEq]
+    simp only [bindingStep, scopeOfEq]
     cases scopeOf sc r d with
     | none => rfl
     | some s =>
@@ -413,7 +417,7 @@ private theorem bindingItemsEq (n : Nat) (r : DeclRef) (d : DeclView) :
 
 private theorem argsEq (pt : Point) (site : Site) (args : Bool) (n : Nat) (ts : TyW) :
     elabArgs (inScope es sc) pt site args n ts = elabArgs sc pt site args n ts := by
-  simp only [elabArgs, scProgram, countEq, bindingItemsEq, itemsEq]
+  simp only [elabArgs, scProgram, bindingBoundEq, bindingItemsEq, itemsEq]
 
 theorem tyEq (pt : Point) (site : Site) (t : TyW) :
     elabTy (inScope es sc) pt site t = elabTy sc pt site t := by
@@ -461,7 +465,7 @@ theorem forwardedEq (i : Nat) (g : Generic) :
 
 private theorem bindingInterfaceEq (r : DeclRef) (b : DeclView) :
     bindingInterface (inScope es sc) r b = bindingInterface sc r b := by
-  simp only [bindingInterface, scopeOfEq, scProgram, countEq, bindingItemsEq]
+  simp only [bindingInterface, scopeOfEq, scProgram, bindingBoundEq, bindingItemsEq]
   cases scopeOf sc r b with
   | none => rfl
   | some src =>
@@ -519,19 +523,19 @@ private theorem expansionAtEq (n : Nat) : ∀ s : NameScope,
   | zero => exact fun s => layerEq (es := es) (sc := s) 0 fun _ _ => by simp only [bindingArgsAt]
   | succ d ih =>
     refine fun s => layerEq (es := es) (sc := s) (d + 1) fun r b => ?_
-    simp only [bindingArgsAt, scopeOfEq, scProgram, countEq, bindingItemsEq]
+    simp only [bindingArgsAt, scopeOfEq, scProgram, bindingBoundEq, bindingItemsEq]
     cases scopeOf s r b with
     | none => rfl
     | some bs => simp only [Option.map_some, (ih bs).1, (ih bs).2]
 
 private theorem expandedEq (pt : Point) (site : Site) (xs : List TyW) :
     expandArgs (inScope es sc) pt site xs = expandArgs sc pt site xs := by
-  simp only [expandArgs, scProgram, countEq, (expansionAtEq es (declCount sc.p + 1) sc).1]
+  simp only [expandArgs, scProgram, bindingBoundEq, (expansionAtEq es (L3.FullArguments.bound sc.p + 1) sc).1]
 
 private theorem resolvedEq (pt : Point) (site : Site) (items : List TyW) :
     resolveFns (inScope es sc) pt site items = resolveFns sc pt site items := by
-  obtain ⟨expand, resolve⟩ := expansionAtEq es (declCount sc.p + 1) sc
-  simp only [resolveFns, scProgram, countEq, expand, resolve]
+  obtain ⟨expand, resolve⟩ := expansionAtEq es (L3.FullArguments.bound sc.p + 1) sc
+  simp only [resolveFns, scProgram, bindingBoundEq, expand, resolve]
 
 theorem elaborateEq (d : DeclView) : elaborate (inScope es sc) d = elaborate sc d := by
   simp only [elaborate, tyOrUnitEq, boundsEq]
@@ -652,8 +656,8 @@ private theorem formalEq (g : Generic) :
 private theorem callEq (pt : Point) (c : CallW) :
     callTy (inContext es cx) pt c = callTy cx pt c := by
   simp only [callTy, resolveEq, constructEq, atomEq, cxScope, scDecl, scL3, memberEq, checkArgsEq,
-    formalEq, scPr, scProgram, ofEq, paramsEq, boundFaultsEq,
-    sourceSigEq, expandedEq, checkOperandsEq, inferredEq, operandsEq]
+    formalEq, scPr, scProgram, ofEq, paramsEq, boundFaultsEq, sourceSigEq, expandedEq,
+    checkOperandsEq, inferredEq, operandsEq]
 
 private theorem exprEq (pt : Point) (e : ExprW) :
     exprTy (inContext es cx) pt e = exprTy cx pt e := by
@@ -694,7 +698,7 @@ theorem resolveAtEq (inv : Inventory) (pt : Point) (c : CallW) :
   rw [ctxEq, resolveEq]
 
 private theorem headerFaultsEq : headerFaults (inContext es cx) = headerFaults cx := by
-  simp only [headerFaults, cxScope, scDecl, elabEq, cxInv, cxBounds]
+  simp only [headerFaults, cxScope, scDecl, elabEq, cxInv]
 
 /-! ## The statement walk
 
@@ -769,8 +773,8 @@ theorem typeDeclEq (inv : Inventory) :
 
 private theorem callTypeSitesEq (i : Nat) (c : CallW) (sub : Ty → Ty) :
     callTypeSites (inContext es cx) i c sub = callTypeSites cx i c sub := by
-  simp only [callTypeSites, cxScope, scDecl, scProgram, countEq,
-    (expansionAtEq es (declCount cx.sc.p + 1) cx.sc).1]
+  simp only [callTypeSites, cxScope, scDecl, scProgram, bindingBoundEq,
+    (expansionAtEq es (L3.FullArguments.bound cx.sc.p + 1) cx.sc).1]
 
 private theorem resultTemplatesEq (callee : Option CalleeIs) :
     resultTemplates (inContext es cx) callee = resultTemplates cx callee := by

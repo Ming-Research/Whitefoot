@@ -787,8 +787,8 @@ private def callArgumentSites (d : DeclView) (i : Nat) (c : CallW) : List (TyW �
 A separate invocation checks each nested function's own application. -/
 def refineArguments (sc csc : NameScope) (pt : Point) (written : List (TyW × Site)) : List Staged :=
   if !written.any (fun (w, _) => match w with | .fnArg .. :: _ => true | _ => false) then [] else
+  let depth := L3.FullArguments.bound sc.p + 1
   let read : StateM BindingMemo (Option (List (XArg × Site × TyW) × BindingMemo)) := do
-    let depth := declCount sc.p + 1
     let items ← written.mapM fun (w, site) => do
       let expanded ← expandItemAt depth sc pt site w
       return expanded.toOption.map fun args => args.map fun x => (x, site, w)
@@ -807,7 +807,7 @@ def refineArguments (sc csc : NameScope) (pt : Point) (written : List (TyW × Si
         let .fnArg q n a :: rest := w | none
         let (qualifier, _, _) ← fnArgumentItems n a rest
         let formal ← fnFormalSignature csc k xs
-        let read := resolveFnsAt (declCount sc.p + 1) sc pt site (w.length + 1) [t]
+        let read := resolveFnsAt depth sc pt site (w.length + 1) [t]
         let some [actual] := read.run' memo | none
         let spelling := qualifiedCalleeSpelling q (qualifier.map argumentSpelling)
         (refineActual sc site spelling formal actual).map fun r => (Modules.Stage.semantic, r)
@@ -881,13 +881,13 @@ structure EdgeMemo where
 
 private def edgeItems (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     StateM EdgeMemo (Option (List XArg)) := do
-  let (result, bindings) := (expandArgsAt (declCount sc.p + 1) sc pt site items).run (← get).bindings
+  let (result, bindings) := (expandArgsAt (L3.FullArguments.bound sc.p + 1) sc pt site items).run (← get).bindings
   modify fun s => { s with bindings }
   return result.1
 
 private def edgeMember (sc : NameScope) (r : DeclRef) (b : DeclView) (j : Nat) :
     StateM EdgeMemo (Option XArg) := do
-  let (result, bindings) := (bindingArgsAt (declCount sc.p + 1) sc r b).run (← get).bindings
+  let (result, bindings) := (bindingArgsAt (L3.FullArguments.bound sc.p + 1) sc r b).run (← get).bindings
   modify fun s => { s with bindings }
   return result.bind (bindingMemberArg b j)
 
