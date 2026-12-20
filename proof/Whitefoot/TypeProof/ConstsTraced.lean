@@ -296,20 +296,8 @@ theorem take_items : ∀ (ws : List TyW), (∀ w ∈ ws, SourceRecord.arguments 
     | nil => simp [SourceRecord.arguments] at hw
     | cons t wt =>
       have inner : SourceRecord.arguments (innerOf t) wt = true := by
-        cases t with
-        | prim kw =>
-          simp only [SourceRecord.arguments, Bool.and_eq_true] at hw
+        cases t <;> simp only [SourceRecord.arguments, Bool.and_eq_true, innerOf, Nat.zero_add] at hw ⊢ <;>
           exact hw.2
-        | name q k =>
-          simp only [SourceRecord.arguments, Bool.and_eq_true] at hw
-          simpa using hw.2
-        | fnArg q k a =>
-          simp only [SourceRecord.arguments, Bool.and_eq_true] at hw
-          simpa using hw.2
-        | const c =>
-          simp only [SourceRecord.arguments, Bool.and_eq_true] at hw
-          exact hw.2
-        | run => simp [SourceRecord.arguments] at hw
       obtain ⟨subs, take, flat⟩ := take_args wt _ inner
       have first := BindingProjection.take_more take ws.flatten
         (more := (wt ++ ws.flatten).length + 1) (by simp only [List.length_append]; omega)
@@ -330,11 +318,13 @@ theorem items_args {xs : List TyW} (h : SourceRecord.items xs = true) :
 
 /-- An item at a position of an application of `sc` at `pt`. -/
 def AppItem (sc : NameScope) (pt : Point) (w : TyW) : Prop :=
-  ∃ root head s dom q items i, ConstApplication sc root head pt s dom q items ∧ items[i]? = some w
+  ∃ (root head : Nat) (s : Site) (dom : Modules.Domain) (q : Modules.Path) (items : List TyW) (i : Nat),
+    ConstApplication sc root head pt s dom q items ∧ items[i]? = some w
 
 /-- An item whose tokens lie together in a root written at `pt`. -/
 def Placed (sc : NameScope) (pt : Point) (w : TyW) : Prop :=
-  ∃ root ws s pre tail, sc.d.constRoots[root]? = some (pt, ws, s) ∧ ws = pre ++ w ++ tail
+  ∃ (root : Nat) (ws : TyW) (s : Site) (pre tail : TyW),
+    sc.d.constRoots[root]? = some (pt, ws, s) ∧ ws = pre ++ w ++ tail
 
 /-- Where a written item of an expansion sits: at an application's
 position; in a root, when it is no const item; or a bare name, which
@@ -348,17 +338,17 @@ variable {sc : NameScope} {pt : Point} {s : Site}
 
 theorem AppItem.placed {w : TyW} (h : AppItem sc pt w) : Placed sc pt w := by
   obtain ⟨root, head, s, dom, q, items, i, ⟨w0, pre, rest, tail, hr, _, take, form⟩, hi⟩ := h
-  have split := Selection.partition_items take
+  have parts := Selection.partition_items take
   obtain ⟨xs, ys, rfl⟩ := List.append_of_mem (List.mem_of_getElem? hi)
   obtain ⟨tok, rfl⟩ : ∃ tok, w0 = pre ++ tok :: rest := by
     rcases form with ⟨_, e⟩ | ⟨_, e, _⟩
     · exact ⟨_, e⟩
     · exact ⟨_, e⟩
   refine ⟨root, _, s, pre ++ tok :: xs.flatten, ys.flatten ++ tail, hr, ?_⟩
-  rw [← split]
+  rw [← parts]
   simp [List.flatten_append]
 
-theorem ConstApplication.seats {root head : Nat} {dom : Modules.Domain} {q : Modules.Path}
+theorem app_seats {root head : Nat} {dom : Modules.Domain} {q : Modules.Path}
     {items : List TyW} (app : ConstApplication sc root head pt s dom q items) : Seats sc pt items := by
   intro w hw
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hw
@@ -366,8 +356,7 @@ theorem ConstApplication.seats {root head : Nat} {dom : Modules.Domain} {q : Mod
 
 theorem nested_nominal {q : Modules.Path} {n : Nat} {rest : TyW} {items : List TyW}
     (placed : Placed sc pt (.name q n :: rest)) (plain : groupTarget sc pt s q = none)
-    (take : takeItems (rest.length + 1) n rest = some (items, [])) :
-    ∃ root head s0, ConstApplication sc root head pt s0 .typeName q items := by
+    (take : takeItems (rest.length + 1) n rest = some (items, [])) : Seats sc pt items := by
   obtain ⟨root, ws, s0, pre, tail, hr, rfl⟩ := placed
   have count := taken_count take
   have more := BindingProjection.take_more take tail (more := (rest ++ tail).length + 1)
@@ -376,33 +365,32 @@ theorem nested_nominal {q : Modules.Path} {n : Nat} {rest : TyW} {items : List T
   have plain' : groupTarget sc pt s0 q = none := by
     rw [group_site] at plain ⊢
     exact plain
-  refine ⟨root, pre.length, s0, _, pre, rest ++ tail, tail, hr, rfl, by rw [count]; exact more,
-    .inr ⟨rfl, ?_, .inr plain'⟩⟩
-  rw [count]
-  simp
+  have app : ConstApplication sc root pre.length pt s0 .typeName q items := by
+    refine ⟨_, pre, rest ++ tail, tail, hr, rfl, by rw [count]; exact more, .inr ⟨rfl, ?_, .inr plain'⟩⟩
+    rw [count]
+    simp
+  exact app_seats app
 
 theorem nested_function {q : Modules.Path} {n : Nat} {rest : TyW} {items : List TyW}
     (placed : Placed sc pt (.fnArg q n :: rest))
-    (take : takeItems (rest.length + 1) n rest = some (items, [])) :
-    ∃ root head s0, ConstApplication sc root head pt s0 .callable q items := by
+    (take : takeItems (rest.length + 1) n rest = some (items, [])) : Seats sc pt items := by
   obtain ⟨root, ws, s0, pre, tail, hr, rfl⟩ := placed
   have count := taken_count take
   have more := BindingProjection.take_more take tail (more := (rest ++ tail).length + 1)
     (by simp only [List.length_append]; omega)
   rw [List.nil_append] at more
-  refine ⟨root, pre.length, s0, _, pre, rest ++ tail, tail, hr, rfl, by rw [count]; exact more,
-    .inl ⟨rfl, ?_⟩⟩
-  rw [count]
-  simp
+  have app : ConstApplication sc root pre.length pt s0 .callable q items := by
+    refine ⟨_, pre, rest ++ tail, tail, hr, rfl, by rw [count]; exact more, .inl ⟨rfl, ?_⟩⟩
+    rw [count]
+    simp
+  exact app_seats app
 
 theorem nominal_seats {q : Modules.Path} {n : Nat} {rest : TyW} {items : List TyW}
     (seat : Seat sc pt (.name q n :: rest)) (plain : groupTarget sc pt s q = none)
     (take : takeItems (rest.length + 1) n rest = some (items, [])) : Seats sc pt items := by
   rcases seat with app | ⟨placed, _⟩ | ⟨q', e⟩
-  · obtain ⟨_, _, _, app⟩ := nested_nominal app.placed plain take
-    exact app.seats
-  · obtain ⟨_, _, _, app⟩ := nested_nominal (placed (by simp)) plain take
-    exact app.seats
+  · exact nested_nominal app.placed plain take
+  · exact nested_nominal (placed (by simp)) plain take
   · simp only [List.cons.injEq, WTok.name.injEq] at e
     obtain ⟨⟨_, rfl⟩, rfl⟩ := e
     obtain rfl : items = [] := List.eq_nil_of_length_eq_zero (taken_count take)
@@ -413,10 +401,8 @@ theorem function_seats {q : Modules.Path} {n : Nat} {rest : TyW} {items : List T
     (seat : Seat sc pt (.fnArg q n :: rest))
     (take : takeItems (rest.length + 1) n rest = some (items, [])) : Seats sc pt items := by
   rcases seat with app | ⟨placed, _⟩ | ⟨q', e⟩
-  · obtain ⟨_, _, _, app⟩ := nested_function app.placed take
-    exact app.seats
-  · obtain ⟨_, _, _, app⟩ := nested_function (placed (by simp)) take
-    exact app.seats
+  · exact nested_function app.placed take
+  · exact nested_function (placed (by simp)) take
   · simp at e
 
 /-! ## Scopes whose consts are traced -/
@@ -442,19 +428,19 @@ theorem direct_written {errors : List Staged} (facts : ConstApplicationFacts sc)
     ∃ slot ty, WrittenConst sc slot ty ∧
       elabConst slot.source slot.point slot.sites.argument slot.value = .ok x := by
   obtain ⟨a, mem, hr, hh, hv, hs, hp⟩ := app.direct_slot hi
-  have elab : elabConst a.source a.point a.sites.argument a.value = .ok x := by
+  have hel : elabConst a.source a.point a.sites.argument a.value = .ok x := by
     rw [hs, hp, hv]
     exact elabConst_at_site ok _
   have app' : ConstApplication sc a.root a.head pt s0 dom q items := by
     rw [hr, hh]
     exact app
-  obtain ⟨agree, inputs, ⟨xs, e⟩, receives⟩ := facts a x elab (.inl mem) pt s0 dom q items app'
+  obtain ⟨agree, inputs, ⟨xs, e⟩, receives⟩ := facts a x hel (.inl mem) pt s0 dom q items app'
   obtain ⟨ty, hty⟩ := receives mem
   obtain ⟨_, _, cover⟩ := cov
   obtain ⟨_, recv, expand⟩ := cover a.root a.head pt s0 dom q items app'
   have hrecv : a.receiver = some ty := (recv agree a mem rfl rfl ty).mpr hty
   obtain ⟨_, _, third⟩ := expand inputs xs e
-  exact ⟨a, ty, ((third agree a ty rfl rfl).1).mp ⟨mem, hrecv⟩, elab⟩
+  exact ⟨a, ty, ((third agree a ty rfl rfl).1).mp ⟨mem, hrecv⟩, hel⟩
 
 variable {base : NameScope}
 
@@ -463,8 +449,8 @@ theorem Admits.direct {P : CArg → Prop} (adm : Admits base sc P) (good : Good 
     (ok : elabConst sc pt s c = .ok a) : P a := by
   rcases seat with ⟨root, head, s0, dom, q, items, i, app, hi⟩ | ⟨_, notConst⟩ | ⟨q, e⟩
   · obtain ⟨facts, errors, cov⟩ := good sc adm.record
-    obtain ⟨slot, ty, hw, elab⟩ := direct_written facts cov app hi ok
-    exact adm.written slot ty a hw elab
+    obtain ⟨slot, ty, hw, hel⟩ := direct_written facts cov app hi ok
+    exact adm.written slot ty a hw hel
   · exact absurd rfl (notConst c)
   · simp at e
 
@@ -487,9 +473,9 @@ theorem closedAdmits (fmt : SourceFormat base.p) {dst : NameScope} (rd : Scope.R
     Admits base dst (ClosedConst base.pr base.l3 base.p) := by
   have empty := rd.noGenerics fmt kind
   refine ⟨rd, ?_, fun _ h => h, .inl empty⟩
-  intro slot ty a hw elab
+  intro slot ty a hw hel
   obtain ⟨m, hm, f, d, hd, rfl⟩ := rd
-  exact .written m f d slot ty a hm hd empty hw elab
+  exact .written m f d slot ty a hm hd empty hw hel
 
 theorem no_introduction {r : Modules.DeclRef} {items : List TyW}
     (empty : sc.d.header.generics = []) : introductionOf sc r items = none := by
@@ -526,7 +512,7 @@ theorem binding_seats (fmt : SourceFormat base.p) {bsc : NameScope} {b : DeclVie
   have app : ConstApplication bsc 0 0 none b.site .typeName target items :=
     ⟨.name target items.length :: items.flatten, [], items.flatten, [], root, rfl, take_items items args,
       .inr ⟨rfl, rfl, .inl rfl⟩⟩
-  exact app.seats
+  exact app_seats app
 
 theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.entries) :
     (none, entryItem e, e.site) ∈ d.constRoots := by
@@ -604,7 +590,7 @@ theorem expansion (good : Good base) (fmt : SourceFormat base.p)
       subst tok
       simp [WTok.paths, WTok.path?] at path
       simpa only [path] using hq
-    refine ih P adm ?_ hw selected (List.mem_of_getElem? hp) t top
+    refine ih P adm ?_ hw x (List.mem_of_getElem? hp) t top
     intro v hv
     rw [List.mem_singleton.mp hv]
     exact .inr (.inr ⟨_, rfl⟩)
@@ -622,12 +608,12 @@ theorem expansion (good : Good base) (fmt : SourceFormat base.p)
         (hd.symm ▸ Selection.written_binding ht) x ha t top)
     · exact adm.closed t (ie _ closed (entry_seats hd)
         (hd.symm ▸ Selection.written_entries b) x he t top)
-  | group sc pt s q n rest items r d gi g _ _ intro =>
+  | group sc pt s q n rest items r d gi g _ _ found =>
     intro P adm _ _ x hx t top
     obtain ⟨k, rfl⟩ := forwards_top hx top
     rcases adm.params with empty | all
-    · rw [no_introduction empty] at intro
-      cases intro
+    · rw [no_introduction empty] at found
+      cases found
     · exact all k
 
 /-! ## Written items and the referent of a reference -/
@@ -748,8 +734,8 @@ theorem seats_of_root {xs : List TyW} {q : Modules.Path} {dom : Modules.Domain} 
   cases xs with
   | nil => intro w hw; cases hw
   | cons x xs =>
-    obtain ⟨_, app⟩ := root_app (root (by simp)) head args
-    exact app.seats
+    obtain ⟨k0, app⟩ := root_app (root (by simp)) head args
+    exact app_seats (root := k0) (head := 0) (s := s0) app
 
 theorem seat_of_arg {xs : List TyW} {q : Modules.Path} {dom : Modules.Domain} {tok : WTok} {s0 : Site}
     (root : (pt, tok :: xs.flatten, s0) ∈ sc.d.constRoots)
@@ -992,7 +978,8 @@ theorem type_seat (d : Shaped sc.d) {w : TyW} (h : (pt, w, s) ∈ sc.d.writtenTy
         dsimp only at he
         split at he
         · contradiction
-        · cases he
+        · simp only [Option.some.injEq, Prod.mk.injEq] at he
+          obtain ⟨rfl, rfl, rfl⟩ := he
           refine seat_of_root (s0 := site) (fun _ => ?_)
             (literal_shape (d.literals st inStmts text sfx _ hatom)) _
           simp only [Modules.DeclView.constRoots, List.mem_append]
@@ -1093,7 +1080,7 @@ theorem item_traced (good : Good base) (fmt : SourceFormat base.p) {P : CArg →
   exact seat
 
 theorem selfAdmits (rd : Scope.RecordAt base sc) : Admits base sc (ConstFrom sc) := by
-  refine ⟨rd, fun slot ty a hw elab => .written slot ty a hw elab, ?_, .inr fun k => .param k⟩
+  refine ⟨rd, fun slot ty a hw hel => .written slot ty a hw hel, ?_, .inr fun k => .param k⟩
   obtain ⟨m, _, f, d, _, rfl⟩ := rd
   exact fun c h => .closed c h
 
@@ -1120,7 +1107,7 @@ theorem memberAdmits (rd : Scope.RecordAt base sc) {gi : Nat} {g : Modules.Gener
   have vi := v.member (List.mem_of_getElem? hg) group
   obtain ⟨d, hd⟩ := group_scope group
   have ri : Scope.RecordAt base isc := Scope.RecordAt.follow rd hd vi
-  refine ⟨ri, ri, fun slot ty a hw elab => .member gi g r isc slot ty a hg kind group hw elab, ?_, ?_⟩
+  refine ⟨ri, ri, fun slot ty a hw hel => .member gi g r isc slot ty a hg kind group hw hel, ?_, ?_⟩
   · obtain ⟨m, _, f, d', _, rfl⟩ := rd
     exact fun c h => .memberClosed gi g r isc c hg kind group h
   · refine .inr fun k => ?_
