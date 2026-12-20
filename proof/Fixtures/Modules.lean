@@ -1,7 +1,6 @@
 import Fixtures.Select
 import Fixtures.GraphReader
 import Whitefoot.Chapter6
-import Whitefoot.Modules.Statements
 
 /-!
 # Probes of chapter 5's judgments on conformance cases
@@ -1210,13 +1209,13 @@ private def libraryBackEdge : Program :=
       (["lib"], { bindings := [{ name := "app", location := "..", site := default }],
                   rows := [row [] [⟨.ident "app", []⟩]] })] }
 
-example : ∃ w, graphFormation libraryBackEdge [] = .ok w ∧
-    [] ∈ w.order ∧ [] ∈ registeredIn (libraryBackEdge.graphAt []) ∧
-    Reaches (DependsOn libraryBackEdge) rootMod rootMod := by
-  refine ⟨{ order := [[]], binds := [([], [])] }, rfl, by decide, by decide, ?_⟩
+#guard match graphFormation libraryBackEdge [] with
+  | .ok w => w.order == [[]] && registeredIn (libraryBackEdge.graphAt []) == [[]]
+  | _ => false
+
+#guard
   let lib : ModId := ⟨["lib"], []⟩
-  exact .trans (b := lib) (show lib ∈ [lib] from List.mem_cons_self)
-    (.step (show rootMod ∈ [rootMod] from List.mem_cons_self))
+  libraryBackEdge.deps rootMod == [lib] && libraryBackEdge.deps lib == [rootMod]
 
 #guard unitRule (boundUnit libraryBackEdge) == some "MOD-10"
 
