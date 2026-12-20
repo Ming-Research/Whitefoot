@@ -492,9 +492,9 @@ theorem items_at_head : ∀ (N : Nat) {sc : NameScope} {pt : Point} {s : Site} {
 
 /-! ## Interface heads outside a binding's root
 
-An interface application that heads a root has no derivation of its items
-(`Expands.group`). Each root of that form is refused by a report of its
-own, except a binding's interface at root zero. -/
+An interface application that heads a written type has no derivation
+of its items (`Expands.group`). The reports below exclude it at the
+type roots. A binding and a call have separate lists of actuals. -/
 
 /-- The occurrence-level const reports are appended after filtering.
 When none remain, the filter removed nothing. -/
@@ -892,7 +892,8 @@ private theorem qualified_construction {u : NameUse} (dom : u.domain = .construc
     split
     · exact .inl rfl
     have one : u.domain.qualifiedDomains u.admits = [.typeName] := by rw [dom, adm]; rfl
-    simp only [one, List.filterMap_cons, List.filterMap_nil, res, dom, targetClasses, kind, kindClasses]
+    rw [one]
+    simp only [List.filterMap_cons, List.filterMap_nil, res, dom, targetClasses, kind, kindClasses]
     cases h : (Modules.mod5Path sc.p sc.m sc.f .typeName u.path default).isSome
     · exact .inr rfl
     · exact .inl rfl
@@ -1030,6 +1031,81 @@ theorem ItemsAt.expands {sc : NameScope} {pt : Point} {s : Site} {k : Nat} {rest
   obtain ⟨ws, after, ys, read, exp⟩ := h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (takeItems_unique read take)
   exact ⟨ys, exp⟩
+
+/-! ## Selecting an application in a complete root -/
+
+section
+
+variable {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {ws : List TyW}
+  {xs : List Argument}
+
+/-- The outer type name may be an interface even though a nested
+interface application belongs to the enclosing argument list. -/
+def RootItems (sc : NameScope) (pt : Point) (s : Site) (w : TyW) : Prop :=
+  ∀ pre tok k rest, w = pre ++ tok :: rest →
+    (ApplicationToken sc pt s k tok ∨ (pre = [] ∧ ∃ q, tok = .name q k)) →
+      ItemsAt sc pt s k rest
+
+theorem RootItems.of_item (exp : Expands sc pt s [w] xs) (heads : HeadItems sc pt s w)
+    (complete : SourceRecord.arguments 1 w = true)
+    (outer : ∀ q n ts, w = .name q n :: ts →
+      ∀ r i, groupTarget sc pt s q ≠ some (.iface r i)) :
+    RootItems sc pt s w := by
+  intro pre tok k rest eq hit
+  refine items_at_head ([w].flatten.length + 1) exp (by simpa using heads)
+    (by simpa using complete) (Nat.lt_succ_self _) pre tok k rest (by simpa using eq) ?_
+  rcases hit with app | ⟨rfl, q, rfl⟩
+  · exact app
+  · exact .typeName q (outer q k rest eq)
+
+/-- A stored list supplies its own derivation at the synthetic head.
+For later tokens only the first token of the original stream is skipped. -/
+theorem RootItems.of_list {tok : WTok} (exp : Expands sc pt s ws xs)
+    (heads : HeadItems sc pt s (tok :: w))
+    (each : ∀ v ∈ ws, SourceRecord.arguments 1 v = true)
+    (read : takeItems (w.length + 1) (itemWidth tok) w = some (ws, [])) :
+    RootItems sc pt s (tok :: w) := by
+  intro pre t k rest eq hit
+  cases pre with
+  | nil =>
+    simp only [List.nil_append, List.cons.injEq] at eq
+    obtain ⟨ht, hr⟩ := eq
+    subst t
+    subst rest
+    have width : itemWidth tok = k := by
+      rcases hit with h | ⟨_, q, eq⟩
+      · cases h <;> simp [itemWidth]
+      · rw [eq]; rfl
+    rw [width] at read
+    exact ⟨ws, [], xs, read, exp⟩
+  | cons a pre =>
+    have flat := Selection.partition_items read
+    rw [List.append_nil] at flat
+    simp only [List.cons_append, List.cons.injEq] at eq
+    exact items_at_head (ws.flatten.length + 1) exp (by rw [flat]; exact heads.tail)
+      each (Nat.lt_succ_self _) pre t k rest (flat.trans eq.2)
+      (hit.resolve_right (by rintro ⟨h, _⟩; cases h))
+
+/-- The declaration stores a binding's root at its declaration span.
+The judgment of the binding itself uses the argument span. -/
+theorem ExpansionWitnesses.binding_at_root (e : ExpansionWitnesses sc) {q : Modules.Path}
+    (bind : sc.d.bindsTo = some (q, ws)) : ∃ ys, Expands sc none sc.d.site ws ys := by
+  obtain ⟨_, ys, _, exp⟩ := e.binding q ws bind
+  exact ⟨ys, expansion_at exp _⟩
+
+theorem ConstApplication.expand_of_roots {root head : Nat} {dom : Modules.Domain} {q : Modules.Path}
+    (app : ConstApplication sc root head pt s dom q ws)
+    (roots : ∀ ts, sc.d.constRoots[root]? = some (pt, ts, s) → RootItems sc pt s ts) :
+    ∃ ys, Expands sc pt s ws ys := by
+  obtain ⟨ts, pre, rest, tail, hw, rfl, read, hit⟩ := app
+  rcases hit with ⟨_, eq⟩ | ⟨_, eq, free⟩
+  · exact (roots ts hw pre _ _ rest eq (.inl (.callable q))).expands read
+  · refine (roots ts hw pre _ _ rest eq ?_).expands read
+    rcases free with zero | hg
+    · exact .inr ⟨List.length_eq_zero_iff.mp zero, q, rfl⟩
+    · exact .inl (.typeName q (by intro r i; simp [hg]))
+
+end
 
 end L3
 

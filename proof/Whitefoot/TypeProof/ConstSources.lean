@@ -818,14 +818,14 @@ variable {sc : NameScope} {pt : Point} {s : Site} {items : List TyW}
 -- A binding's expansion uses its argument span. SuppliesConst.binding
 -- follows the same list at the declaration span, including earlier
 -- siblings read by SuppliesConst.later.
-private theorem read_at {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
+theorem read_at {ty : Ty} (ok : elabTy sc pt s it = .ok ty) (t : Site) :
     elabTy sc pt t it = .ok ty := by
   have same := PartTypes.type_site lookupByRoleOnly sc pt s t it
   rw [ok] at same
   cases h : elabTy sc pt t it <;> rw [h] at same <;> cases same
   rfl
 
-private theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
+theorem expansion_at (e : Expands sc pt s items xs) (t : Site) :
     Expands sc pt t items xs := by
   induction e with
   | nil => exact .nil _ _ _
