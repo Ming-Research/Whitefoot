@@ -188,7 +188,7 @@ private def seesLoop (p : Program) : Bool :=
   let p := withLoop BundleSelection.direct
   let i := L3.ModuleInput.read p x
   let own := layoutCycleFaults fixtureParams l3Fixture i.program
-    (i.inventory fixtureParams l3Fixture) i.nominals i.order x
+    (i.inventory fixtureParams l3Fixture) i.program.nominals i.order x
   !own.isEmpty && own == layoutCycleFaults fixtureParams l3Fixture p
     (Inventory.ofProgram fixtureParams l3Fixture p) p.nominals p.unitOrdinal x
 
