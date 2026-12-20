@@ -1583,6 +1583,7 @@ set_option maxRecDepth 4096 in
 set_option maxHeartbeats 800000 in
 example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
     choice.report tagId [.ty] [] ∧
+    (∀ out, SuppliesNominal out forwarded relay.site [entryItem relay] 0 [0] → out = supplied) ∧
     BindingStep fixtureParams l3Fixture (chain outer).p
       (.decl bundleModule "C") (.decl bundleModule "B") := by
   have tagRead (s : Site) : Expands (chain bound) none s [tyN "Tag"] [memberTag] :=
@@ -1602,7 +1603,7 @@ example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
   have hop : MemberHop forwarded relay.fn (.decl bundleModule "B") bound 0 (chain bound) entry := by
     refine ⟨rfl, rfl, rfl, ⟨[.int 8 false, fn], fn, groupRead, rfl, rfl, fnRead entry.site⟩, ?_⟩
     intro _ _
-    exact ⟨bundleModule, List.mem_cons_self .., constructedFile, outer,
+    exact ⟨bundleModule, List.mem_iff_getElem?.mpr ⟨0, rfl⟩, constructedFile, outer,
       List.mem_iff_getElem?.mpr ⟨4, rfl⟩, rfl, rfl,
       .inr (.inl ⟨relay, List.mem_cons_self .., rfl, bound, 0, rfl⟩)⟩
   have child : ChildPath fn [0] memberTag :=
@@ -1610,7 +1611,7 @@ example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
   refine ⟨.written forwarded (entryItem relay) [fn] 0 [0] rfl rfl
     (.inr ⟨rfl, relay, List.mem_cons_self .., rfl, rfl⟩) ⟨[], [], rfl, rfl⟩
     (.inr (.inr ⟨0, relay, rfl, rfl, rfl⟩)) read rfl child,
-    ⟨supplied, [], child, rfl, ?_, ?_⟩, hop.step rfl (.inr ⟨rfl, 0, relay, rfl, rfl⟩)⟩
+    ⟨supplied, [], child, rfl, ?_, ?_⟩, ?_, hop.step rfl (.inr ⟨rfl, 0, relay, rfl, rfl⟩)⟩
   · refine SuppliesNominal.member forwarded relay.site [entryItem relay] 0 0 relay.fn
       (.decl bundleModule "B") bound 0 (chain bound) entry [0]
       (.first _ _ _ _ _ read (by decide)) hop ?_
@@ -1621,6 +1622,40 @@ example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
       ⟨[.fnArg (here "helper") 1], [], [], rfl, rfl, .inl (by decide),
         rfl, rfl, tagRead supplied.site⟩ ?_
     simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
+  · intro out h
+    have pick : Picks (chain outer) none relay.site 0 [entryItem relay] 0 0 [.fnArg relay.fn 0] 0 :=
+      .first _ _ _ _ _ read (by decide)
+    have sourcePick : Picks (chain bound) none entry.site 0 [entryItem entry] 0 0
+        (.fnArg (here "helper") 1 :: tyN "Tag") 0 :=
+      .first _ _ _ _ _ (fnRead entry.site) (by decide)
+    have selectedEntry := h.in_member pick hop
+    have inside := selectedEntry.in_function (items := [tyN "Tag"]) sourcePick (by decide) rfl
+    exact inside.written_eq (q := here "Tag")
+      (.first _ _ _ _ _ (tagRead entry.site) (by decide)) rfl
+
+-- Repeated results occupy separate entry positions. Selecting the
+-- second member skips the application prefix and the first member.
+#guard
+  let second := { entry with member := "again", site := cat 77 93 }
+  let both := { bound with
+    entries := [entry, second]
+    argumentSites := [((1, 1), { argument := cat 71 74 }), ((2, 1), { argument := cat 87 90 })] }
+  let i := { target with members := target.members ++
+    [{ name := "again", sig := unitSigW, site := cat 46 47 }] }
+  let p := constructed [.decl tag, .decl i, .decl both, .decl (unitFnAt "helper" 94 [{ name := "A" }])]
+  let src := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile both
+  let path : Path := ⟨.here, ["B", "again"]⟩
+  let reports := applicationFaults src both
+  (match fnArgTarget src path none second.site with
+   | .ok (.member _ _ 1) => true
+   | _ => false) &&
+    (match FullArguments.read src none both.site [tyN "B"] with
+     | some [.int 8 false, .function r [.nominal t []], .function r' [.nominal t' []]] =>
+       r == .decl bundleModule "helper" && r == r' && t == tagId && t == t'
+     | _ => false) &&
+    entryRoot both 0 == 1 && entryRoot both 1 == 2 &&
+    reports == [nominalRejection (cat 71 74) tagId [.ty] [], nominalRejection (cat 87 90) tagId [.ty] []] &&
+    reports.all (argumentFaults src).contains
 
 end EntryOrigin
 

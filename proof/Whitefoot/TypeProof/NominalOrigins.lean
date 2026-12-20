@@ -59,14 +59,9 @@ def NominalAt (sc : NameScope) (parent site : Site) (id : DeclId) (xs : List Arg
     let o : ArgumentPosition := ⟨sc, pt, parent, root, tok⟩
     o.site = site ∧ NominalToken o q items id xs
 
-def kindText : Kind → String
-  | .ty => "type"
-  | .const => "const"
-  | .fn => "fn"
-
 def nominalRejection (site : Site) (id : DeclId) (ks : List Kind) (xs : List Argument) : Staged :=
   (.semantic, condRej "FN-2" 1 site
-    [id.text, s!"{ks.map kindText}", s!"{xs.map (kindText ∘ Argument.kind)}"])
+    [id.text, s!"{ks.map Kind.text}", s!"{(xs.map Argument.kind).map Kind.text}"])
 
 /-- Even identical reports need a judgment at each selected token.
 Membership alone cannot distinguish equal copies in a list. -/

@@ -789,13 +789,18 @@ def typeApplicationFault (sc : NameScope) (pt : Point) (site : Site)
   | .error miss => (missRejection use miss).map fun r => (Modules.Stage.resolution, r)
   | .ok found => do
     let xs ← (expandArgs sc pt site items).1
-    let (name, ps, runtime) := match namedTy found [] sc with
-      | .named id _ _ => (id.text, nominalParams sc q pt, hasRuntimeCapacity id)
-      | .run .. => (q.text, [XParam.ty "T" .none], false)
+    let (name, ks, runtime) := match namedTy found [] sc with
+      | .named id _ _ =>
+        -- The identity also fixes the header of a host type. An
+        -- incomplete inventory may have only the written declaration.
+        let ks := (L3.nominalHeader sc id).getD ((nominalParams sc q pt).map L3.kindOf)
+        (id.text, ks, hasRuntimeCapacity id)
+      | .run .. => (q.text, [L3.Kind.ty], false)
       | _ => (q.text, [], false)
-    if kindsAgree ps xs ||
-        (runtime && xs.map XArg.kindOf ++ [.const] == ps.map L3.kindOf) then none
-    else some (Modules.Stage.semantic, condRej "FN-2" 1 site [name, s!"{ps.map XParam.kind}", s!"{xs.map XArg.kind}"])
+    let actual := xs.map XArg.kindOf
+    if actual == ks || (actual ++ [.const] == ks && runtime) then none
+    else some (Modules.Stage.semantic, condRej "FN-2" 1 site
+      [name, s!"{ks.map L3.Kind.text}", s!"{actual.map L3.Kind.text}"])
 
 theorem typeApplicationStage (sc : NameScope) (pt : Point) (site : Site) (q : Modules.Path)
     (items : List TyW) (x : Staged) (h : typeApplicationFault sc pt site q items = some x) :

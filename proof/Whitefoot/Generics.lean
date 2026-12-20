@@ -439,6 +439,10 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
     else []
   gens ++ members ++ header
 
+def bindUse (q : Modules.Path) (s : Site) : NameUse :=
+  { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
+    rule := "FN-3", cond := 1, point := none, site := s }
+
 -- spec FN-3 cd77466572724049
 -- spec FN-3 3974609e4cd6b4db
 -- spec FN-3 c503cec1d105ce92
@@ -459,12 +463,13 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
   | none => []
   | some (q, args) =>
     let site := (d.sitesAt 0 0 d.site).argument
-    let use : NameUse := { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-                           rule := "FN-3", cond := 1, point := none, site }
+    let use := bindUse q site
     match lookup sc use with
     | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
-    | .ok (.target (.decl _ i) _) =>
-      let ps := nominalParams sc q none
+    | .ok (.target (.decl r i) _) =>
+      -- Use the interface just resolved. A type parameter of the same
+      -- spelling is not a candidate for the binding's interface.
+      let ps := ((scopeOf sc r i).map fun dst => expandParams dst i.header.generics).getD []
       match (expandArgs sc none site args).1 with
       | none => []
       | some xs =>
@@ -738,8 +743,7 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
   match d.bindsTo with
   | none => []
   | some (q, args) =>
-    match lookup sc { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-                      point := none, site := d.site } with
+    match lookup sc (bindUse q d.site) with
     | .ok (.target (.decl ir i) _) =>
       match scopeOf sc ir i, (expandArgs sc none d.site args).1 with
       | some isc, some app =>

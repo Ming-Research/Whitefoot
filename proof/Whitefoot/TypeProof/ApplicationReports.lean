@@ -266,6 +266,22 @@ private theorem mismatch {pt s items xs ks ps} (encoding : ArgumentEncoding)
   rw [kindsAgree, kinds, expected]
   exact Bool.eq_false_iff.mpr fun eq => wrong (beq_iff_eq.mp eq).symm
 
+theorem binding_refusal (encoding : ArgumentEncoding) (locals : sc.locals = localsOf sc.d) :
+    BindingRefusal sc (argumentFaults sc) := by
+  rintro q items written dst xs ⟨⟨r, i, group, scope⟩, read⟩ wrong
+  have found := Resolution.binding_interface locals group
+  have decl : dst.d = i := by
+    obtain ⟨⟨_, _⟩, _, rfl⟩ := Option.map_eq_some_iff.mp scope
+    rfl
+  let ps := expandParams dst i.header.generics
+  have expected : ps.map kindOf = header dst := by rw [header, decl]
+  obtain ⟨args, actual, different⟩ := mismatch encoding read expected wrong
+  refine ⟨[q.text, s!"{ps.map XParam.kind}", s!"{args.map XArg.kind}"],
+    additional_mem (.inr (.inl ?_)) (by decide : "FN-3" ≠ "CONST-1")⟩
+  simp only [bindingFaults, written, found, scope, Option.map_some, Option.getD_some, actual,
+    ps, different, Bool.not_false, ↓reduceIte]
+  <;> exact List.mem_cons_self ..
+
 theorem binding_entries_of (encoding : ArgumentEncoding) (headers : CallableHeaders sc) :
     BindingEntries sc (argumentFaults sc) := by
   constructor

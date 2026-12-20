@@ -210,5 +210,123 @@ theorem nominalChildren {o : ArgumentPosition} {q items id xs}
         exact named.1.symm
     | _ => cases named
 
+/-- A token establishes its own rejection. The application list and
+the filtered list both use the token's precise site. -/
+theorem localReport (encoding : ArgumentEncoding) {o : ArgumentPosition} {q items id xs ks}
+    (token : NominalToken o q items id xs) (expected : nominalHeader o.sc id = some ks)
+    (wrong : fitsNominal o.sc id xs = false) :
+    NominalReport (argumentFaults o.sc) o id ks xs := by
+  obtain ⟨read, found, lookupEq, named⟩ := nominalChildren token
+  obtain ⟨_, law⟩ := encoding
+  obtain ⟨args, actual, kinds⟩ := law.expandedKinds read
+  simp only [fitsNominal, expected, Option.any_some] at wrong
+  apply NominalReport.of_fault expected token
+  simp only [typeApplicationFault, lookupEq, actual, Option.bind_eq_bind, Option.bind_some, named, expected,
+    Option.getD_some, kinds, wrong, Bool.false_eq_true, ↓reduceIte]
+  <;> rfl
+
+/-! ## Selecting the occurrence -/
+
+variable {sc : NameScope} {s : Site} {id : DeclId} {xs : List Argument} {a : Argument}
+
+private theorem writtenSelection {pt : Point} {w : TyW} (whereWritten : WrittenItem sc pt s w)
+    (used : ItemAt sc pt s w a) {path} (sub : ChildPath a path (.nominal id xs)) :
+    ∃ sel, SelectedUse sc s a id xs sel := by
+  obtain ⟨ys, read, mem⟩ := used
+  obtain ⟨j, hit⟩ := List.mem_iff_getElem?.mp mem
+  rcases whereWritten with raw | ⟨rfl, e, he, rfl, rfl⟩
+  · obtain ⟨root, pre, tail, found, role⟩ := expansion_item raw
+    exact ⟨_, .written ⟨sc, pt, s, root, pre.length⟩ w ys j path rfl rfl (.inl raw)
+      ⟨pre, tail, rfl, found⟩ (role.imp_right Or.inl) read hit sub⟩
+  · obtain ⟨i, idx⟩ := List.mem_iff_getElem?.mp he
+    have ok := ItemAt.entryIntact (sc := sc) (pt := none) (s := e.site) (a := a) (e := e)
+      ⟨ys, read, mem⟩
+    have atEntry : SliceAt ⟨sc, none, e.site, entryRoot sc.d i, 0⟩ (entryItem e) := by
+      refine ⟨[], [], rfl, ?_⟩
+      simpa only [entryItem, ok, ↓reduceIte, List.nil_append, List.append_nil] using entry_at idx
+    exact ⟨_, .written ⟨sc, none, e.site, entryRoot sc.d i, 0⟩ (entryItem e) ys j path rfl rfl
+      (.inr ⟨rfl, e, he, rfl, rfl⟩) atEntry (.inr (.inr ⟨i, e, idx, rfl, rfl⟩)) read hit sub⟩
+
+private theorem memberSelection (used : MemberUse sc s a)
+    {path} (sub : ChildPath a path (.nominal id xs)) :
+    ∃ sel, SelectedUse sc s a id xs sel := by
+  obtain ⟨site, gi, g, gen, r, src, group, mem, hm, w, b, hw, ⟨ys, read, hb⟩, substed⟩ := used
+  obtain ⟨mi, member⟩ := List.mem_iff_getElem?.mp hm
+  obtain ⟨pi, param⟩ := List.mem_iff_getElem?.mp hw
+  obtain ⟨j, hit⟩ := List.mem_iff_getElem?.mp hb
+  exact ⟨_, .member gi g r src mi pi mem w ys j b path site gen group member param read hit substed sub⟩
+
+private theorem nonempty_input {pt : Point} {ws : List TyW} {ys : List Argument} {i}
+    (read : Expands sc pt s ws ys) (hit : ys[i]? = some a) : ws.isEmpty = false := by
+  cases ws with
+  | nil => cases read; simp at hit
+  | cons => rfl
+
+private theorem callSelection (used : Call sc s a)
+    {path} (sub : ChildPath a path (.nominal id xs)) :
+    ∃ sel, SelectedUse sc s a id xs sel := by
+  obtain ⟨i, c, mem, rfl, target⟩ := used
+  have inside : ∃ r ys, a = .function r ys ∧ Expands sc (some i) c.site c.targs ys := by
+    simp only [TargetOf] at target
+    split at target
+    · obtain ⟨_, _, rfl⟩ := target
+      cases sub
+    · obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ := target
+      cases sub
+    · obtain ⟨ys, read, eq⟩ := target
+      exact ⟨_, ys, eq, read⟩
+    · obtain ⟨_, ys, read, eq⟩ := target
+      exact ⟨_, ys, eq, read⟩
+    · contradiction
+  obtain ⟨r, ys, rfl, read⟩ := inside
+  cases sub with
+  | function _ _ j b rest _ hit child =>
+    have root : appRoot (some i) c.site (fun k => WTok.fnArg c.callee k) c.targs ∈ sc.d.constRoots := by
+      apply application_root
+      simp only [Modules.DeclView.applicationRoots, List.mem_append]
+      refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), mem, ?_⟩)))
+      apply List.mem_append_left
+      simp [nonempty_input read hit]
+    obtain ⟨k, atRoot⟩ := List.mem_iff_getElem?.mp root
+    exact ⟨_, .call i c r ys k j b rest mem rfl target rfl atRoot read hit child⟩
+
+private theorem constructorRoot {pt : Point} {c : Modules.CallW} {ys : List Argument} {i}
+    (mem : (∃ i, pt = some i ∧ (i, c) ∈ sc.d.writtenCalls) ∨
+      (pt = none ∧ c ∈ sc.d.initializerCalls))
+    (read : Expands sc pt c.site c.bare ys) (hit : ys[i]? = some a) :
+    appRoot pt c.site (WTok.name c.callee) c.bare ∈ sc.d.constRoots := by
+  apply application_root
+  simp only [Modules.DeclView.applicationRoots, List.mem_append]
+  rcases mem with ⟨j, rfl, call⟩ | ⟨rfl, init⟩
+  · refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(j, c), call, ?_⟩)))
+    apply List.mem_append_right
+    simp [nonempty_input read hit]
+  · exact .inl (.inl (.inl (List.mem_map.mpr ⟨c, init, rfl⟩)))
+
+/-- An outer construction has a TYPE-5 judgment. At any proper
+subterm, enter the list one position beyond the constructor token. -/
+theorem coverage_of
+    (outer : ∀ s id xs ks, Construction sc s id xs → nominalHeader sc id = some ks →
+      xs.map Argument.kind ≠ ks → Cites (argumentFaults sc) s "TYPE-5" 6)
+    (used : Use sc s a) (sub : Subterm a (.nominal id xs))
+    (known : (nominalHeader sc id).isSome = true) (wrong : fitsNominal sc id xs = false) :
+    (Construction sc s id xs ∧ a = .nominal id xs ∧ Cites (argumentFaults sc) s "TYPE-5" 6) ∨
+      ∃ sel, SelectedUse sc s a id xs sel := by
+  obtain ⟨path, child⟩ := sub.nominalPath
+  rcases used with call | member | ⟨pt, w, written, item⟩ | ⟨d, ys, ctor, rfl⟩
+  · exact .inr (callSelection call child)
+  · exact .inr (memberSelection member child)
+  · exact .inr (writtenSelection written item child)
+  · cases child with
+    | self =>
+      obtain ⟨ks, expected⟩ := Option.isSome_iff_exists.mp known
+      refine .inl ⟨ctor, rfl, outer _ _ _ _ ctor expected ?_⟩
+      intro eq
+      simp [fitsNominal, expected, eq] at wrong
+    | nominal _ _ j b rest _ hit inside =>
+      obtain ⟨pt, c, mem, rfl, ⟨v, resolved⟩, read⟩ := ctor
+      obtain ⟨k, root⟩ := List.mem_iff_getElem?.mp (constructorRoot mem read hit)
+      exact .inr ⟨_, .construct pt c d ys v k j b rest mem rfl resolved rfl root read hit inside⟩
+
 end ApplicationReports
 end Kernel.L3

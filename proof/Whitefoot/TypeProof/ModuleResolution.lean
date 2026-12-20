@@ -679,10 +679,6 @@ private theorem prelude_classes {name : String} {c : DeclClass}
     subst c
     simp [DeclClass.domain] at dom
 
-private def bindUse (q : Modules.Path) (s : Site) : NameUse :=
-  { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-    rule := "FN-3", cond := 1, point := none, site := s }
-
 private theorem binding_lookup (h : bindingFaults sc sc.d = []) {xs : List TyW}
     (b : sc.d.bindsTo = some (q,xs)) (site : s = (sc.d.sitesAt 0 0 sc.d.site).argument)
     (ok : lookup sc (bindUse q s) ≠ .error .qualified) :
@@ -691,7 +687,6 @@ private theorem binding_lookup (h : bindingFaults sc sc.d = []) {xs : List TyW}
   | ok x => exact ⟨x,rfl⟩
   | error miss =>
     subst s
-    unfold bindUse at e
     simp only [bindingFaults, b, e] at h
     cases miss <;> first | contradiction | exact (ok e).elim
 
@@ -713,13 +708,14 @@ private theorem as_interface {x : Found}
     | prelude => exact (prelude_classes kind rfl).elim
     | _ => simp [targetClasses] at kind
 
-private theorem interface_group {r : DeclRef} {a : DeclView}
+private theorem interface_lookup {r : DeclRef} {a : DeclView}
     (resolved : PartTypes.resolved sc q = some (.decl r a)) (kind : a.kind = .interface)
-    (locals : sc.locals = localsOf sc.d) :
-    groupTarget sc none s q = some (.iface r a) := by
+    (locals : sc.locals = localsOf sc.d) (group : Bool) :
+    lookup sc (if group then groupUse q none s else bindUse q s) =
+      .ok (.target (.decl r a) .interface) := by
   have localFree : ∀ pred : LocalDecl → Bool,
       (((sc.locals.filter pred).map Found.local).filter
-        (fun x => [DeclClass.interface, .binding].contains x.cls)) = [] := by
+        (fun x => (if group then [DeclClass.interface, .binding] else [.interface]).contains x.cls)) = [] := by
     intro pred
     apply List.filter_eq_nil_iff.mpr
     intro x hx
@@ -727,25 +723,46 @@ private theorem interface_group {r : DeclRef} {a : DeclView}
     have h := (List.mem_filter.mp hl).1
     rw [locals] at h
     have hn := local_classes h
-    simp [Found.cls, hn.1, hn.2]
-  have look : lookup sc (groupUse q none s) = .ok (.target (.decl r a) .interface) := by
+    cases group <;> simp [Found.cls, hn.1, hn.2]
+  cases group <;> simp only [Bool.false_eq_true, ↓reduceIte] at localFree ⊢
+  all_goals
     cases hs : q.single? with
     | none =>
       simp only [PartTypes.resolved, hs] at resolved
-      simp only [lookup, groupUse, hs, NameDomain.moduleDomains, List.filterMap_cons,
+      simp only [lookup, groupUse, bindUse, hs, NameDomain.moduleDomains, List.filterMap_cons,
         List.filterMap_nil, resolved, List.flatMap_cons, List.flatMap_nil, List.append_nil,
         targetClasses, kind, kindClasses]
       rfl
     | some name =>
       simp only [PartTypes.resolved, hs] at resolved
-      simp only [lookup, groupUse, hs, show (NameDomain.nominal == .label) = false by rfl,
+      simp only [lookup, groupUse, bindUse, hs, show (NameDomain.nominal == .label) = false by rfl,
         Bool.false_eq_true, ↓reduceIte, NameScope.candidates, List.filter_append, localFree,
         List.nil_append, moduleCandidates, NameDomain.moduleDomains, List.filterMap_cons,
         List.filterMap_nil, resolved, List.flatMap_cons, List.flatMap_nil, List.append_nil,
         targetClasses, kind, kindClasses]
       rfl
-  simp only [groupTarget, look, kind]
-  rfl
+
+/-- Once a group lookup selects an interface, restricting the role to
+interfaces keeps that very declaration. -/
+theorem binding_interface {r : DeclRef} {a : DeclView}
+    (locals : sc.locals = localsOf sc.d)
+    (group : groupTarget sc none s q = some (.iface r a)) :
+    lookup sc (bindUse q s) = .ok (.target (.decl r a) .interface) := by
+  unfold groupTarget at group
+  split at group
+  next ref decl cls found =>
+    split at group
+    · contradiction
+    split at group
+    next kind =>
+      have eq : decl.kind = .interface := by
+        cases k : decl.kind <;> first | rfl | (rw [k] at kind; contradiction)
+      have selected := interface_lookup (s := s) (q := q)
+        (PartTypes.target_source rfl found).1 eq locals false
+      cases group
+      exact selected
+    · contradiction
+  · contradiction
 
 theorem names (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
     (mem : (f,d) ∈ moduleDecls p m) :
@@ -775,7 +792,12 @@ theorem names (src : SourceFormat p) (checks : ModuleReports pr l3 p m)
     (s := site) rfl (noMiss (u := bindUse path site) checks hg good cov rfl)
   obtain ⟨r,i,res,kind⟩ := as_interface hx
   obtain ⟨dst,scope⟩ := declared_scope src hg res
-  exact ⟨dst,r,i,interface_group res kind rfl,scope⟩
+  have look : lookup sc (groupUse path none site) = .ok (.target (.decl r i) .interface) :=
+    interface_lookup (s := site) res kind rfl true
+  refine ⟨dst, r, i, ?_, scope⟩
+  change groupTarget sc none site path = _
+  simp only [groupTarget, look, kind]
+  rfl
 
 /-! ## Constructor lookups -/
 
