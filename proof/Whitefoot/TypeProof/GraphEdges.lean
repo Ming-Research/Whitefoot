@@ -260,8 +260,9 @@ private theorem mem_requests {origin : Site} {owner : NameScope} :
       cases eq
       obtain ⟨src, hr, hm, hcall⟩ := mem_calls.mp hc
       exact ⟨src, hr, hm, .inr ⟨j, hcall, (mem_supplies.mp (mem_atKey.mp hs)).2⟩⟩
-  · rintro ⟨src, hr, hm, (⟨rfl, rfl, hw⟩ | ⟨j, hc, hs⟩)⟩
-    · exact List.mem_append.mpr (.inl (List.mem_map.mpr
+  · rintro ⟨src, hr, hm, (⟨sameScope, sameSite, hw⟩ | ⟨j, hc, hs⟩)⟩
+    · subst owner origin
+      exact List.mem_append.mpr (.inl (List.mem_map.mpr
         ⟨((r, src), ⟨dst, xs, s⟩), mem_writes.mpr ⟨hr, hm, hw⟩, rfl⟩))
     · have hcall := mem_calls.mpr ⟨src, hr, hm, hc⟩
       refine List.mem_append.mpr (.inr (List.mem_flatMap.mpr ⟨((r,j), s), hcall, ?_⟩))
