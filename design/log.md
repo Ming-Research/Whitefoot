@@ -5,6 +5,11 @@ naming every node changed and `Summary:`; the owner's agent instructions own
 the form. Older entries also record refused amendments, a mechanism since
 retired, and carry an `Owner-approved:` line, a field since retired.
 
+## 2026-12-20 One entry for L4's effect paths over captured selections
+
+Nodes: language/soundness-proof
+
+Summary: #930's call-range-row-selection answer and #1517's merged answer had each written decision l4-row-paths-select-held-storage. The two are one entry now: main's text, with #930's rejected separate storage location for each captured length added. #930's rejected whole-range-only effects was the same approach as main's rejected storage-only effect paths, for the same reason.
 ## 2026-12-20 L4 states the two occupancy obligations of the shape at a row's end in parts
 
 Nodes: language/soundness-proof

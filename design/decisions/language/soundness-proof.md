@@ -634,12 +634,6 @@ L4's waiting frames keep valid references out of pending destinations' interiors
 - rejected: an agent proposed leaving two return cases as hypotheses; the architect rejected it for the owner, because writes through update targets and writes to bindings with references would still need an invariant and a separate proof.
 - rejected: an agent proposed proving slot membership separately from call to return; the architect rejected it for the owner, because the return and the final composition would need another premise and a separate proof over the intervening steps.
 
-### decision l4-row-paths-select-held-storage
-L4's call and waiting frames apply effect paths to captured selections, so a whole range selects its elements and its saved length selects no storage inside them.
-- replaced: Appending each effect path to every target was on main; the architect changed it for the owner, because a range length then overlapped a write to an element and a pending slot (data: `research/investigations/spec-redesign/LEAN-L4.md`).
-- rejected: an agent proposed admitting only effects on a whole range; the architect rejected it for the owner, because this also rules out reading the captured length and delays modeling that read.
-- rejected: an agent proposed a separate storage location for each captured length; the architect rejected it for the owner, because that extends the common model of places, overlap and validity and changes the parallel proofs.
-
 ### decision l4-valid-roots-include-event-prefixes
 L4 states root liveness after every event prefix, and typed calls use the existing live-target proof at the prefix before the call.
 - replaced: Stating root liveness only at node entry and exit was on main; the architect changed it for the owner, because an earlier event can introduce a reference that the call invalidates.
@@ -668,6 +662,7 @@ Part L4's realization requires that every machine an execution reaches keeps liv
 L4 compares the storage each effect path selects, so a captured length selects no place and a write through another parameter must still miss strict ancestors of the range's elements.
 - replaced: Appending row steps to every target was on main; the architect changed it for the owner, because a captured length then overlapped a write to an element (data: `research/investigations/spec-redesign/LEAN-L4.md`).
 - rejected: an agent proposed requiring every effect path to select storage; the architect rejected it for the owner, because that excludes reading a captured length even when the write targets an independent binding.
+- rejected: an agent proposed a separate storage location for each captured length; the architect rejected it for the owner, because that extends the common model of places, overlap and validity and changes the parallel proofs.
 
 ### decision l4-overlap-judgment-overlaps-unformed-places
 Part L4's overlap judgment overlaps places a resolution never forms: a referent step across roots, a measure at the slots' word, and slot steps of mixed types or of a non-injective cell.
