@@ -2845,14 +2845,14 @@ private def sharedConstChain (closed : Bool) : NameScope × DeclView :=
     namedConstValue sc 100 (.decl rootMod "a") first == none
 
 -- A const position is followed through bindings by its place. B = I<C>
--- passes each of its six places to the same place of C. C = J<5, B> has
--- 5 first and passes each later place to B one place lower. From B's last
--- place the chain alternates between B and C and reaches the 5 after
--- twelve reads, more than the program's eight keys. A chain reads each
--- binding once, so the cycle has no value at either fuel. Without C's
--- reference to B the chain ends at C at both fuels.
-private def bindingPair (cyclic : Bool) : NameScope :=
-  let width := 6
+-- passes each of its places to the same place of C. C = J<5, B> has 5
+-- first and passes each later place to B one place lower. From B's last
+-- place the chain alternates between B and C and reaches the 5 after twice
+-- the width of I. The width only lengthens the headers, so the program's
+-- key count is the same at every width; take the width equal to it. A
+-- chain reads each binding once, so the cycle has no value at either fuel.
+-- Without C's reference to B the chain ends at C at both fuels.
+private def bindingPair (cyclic : Bool) (width : Nat) : NameScope :=
   let consts := fun (pre : String) (n : Nat) =>
     (List.range n).map fun i => ({ kind := "const", name := s!"{pre}{i}", ty := tyP "u64" } : Generic)
   let five : TyW := [.const { left := .num 5 }]
@@ -2865,18 +2865,19 @@ private def bindingPair (cyclic : Bool) : NameScope :=
   NameScope.of fixtureParams l3Fixture p bundleModule constructedFile b
 
 #guard
-  let sc := bindingPair true
-  let n := Kernel.L3.FullArguments.bound sc.p
-  n < 12 && (bindingConst n sc 5).isNone && (bindingConst 100 sc 5).isNone
+  let n := Kernel.L3.FullArguments.bound (bindingPair true 0).p
+  let sc := bindingPair true n
+  Kernel.L3.FullArguments.bound sc.p == n && (bindingConst n sc (n - 1)).isNone &&
+    (bindingConst (2 * n + 2) sc (n - 1)).isNone
 
 #guard
-  let sc := bindingPair false
-  let n := Kernel.L3.FullArguments.bound sc.p
+  let n := Kernel.L3.FullArguments.bound (bindingPair false 0).p
+  let sc := bindingPair false n
   let read := fun fuel j => (bindingConst fuel sc j).map fun x => (x.1.d.name, x.2.2)
   let five : ConstW := { left := .num 5 }
   let seven : ConstW := { left := .num 7 }
-  read n 5 == some ("C", seven) && read 100 5 == some ("C", seven) &&
-    read n 0 == some ("C", five) && read 100 0 == some ("C", five)
+  2 ≤ n && read n (n - 1) == some ("C", seven) && read (2 * n + 2) (n - 1) == some ("C", seven) &&
+    read n 0 == some ("C", five) && read (2 * n + 2) 0 == some ("C", five)
 
 -- The other consumers of the same binding paths need all eight visits too.
 -- Interface lookup checks A's complete application before selecting a member.

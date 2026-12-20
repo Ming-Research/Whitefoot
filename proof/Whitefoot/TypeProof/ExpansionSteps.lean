@@ -171,7 +171,7 @@ theorem retained_source {n : ModId} {f : FileId} {d : DeclView} (h : retained p 
       simp only [List.find?_cons] at hg
       split at hg
       · cases hg
-        exact hf
+        simpa only [hb] using hf
       · rename_i miss
         simp [hpred] at miss
 
