@@ -383,7 +383,9 @@ RowTemporariesFit L4 proved rowTemporariesFit
 RowEntriesApart L4 open
 RowEntriesTyped L4 open
 RowHeldWellFormed L4 proved rowHeldWellFormed
-RowEntryHolder L4 open
+
+# #1515 OwnProofs/RowEntryHolder.lean, block D, part 4b
+RowEntryHolder L4 proved rowEntryHolder
 
 # Block D, part 4c. The two statements below concern one realized row.
 # #1516 covers their shared premises and both program instances.
