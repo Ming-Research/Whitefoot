@@ -3024,6 +3024,38 @@ instances and to `Formed`. It does not show that a parser emits this
 record or that every algorithm for the raw cycle question is impossible.
 The trial comparisons that asserted defects remain at that commit.
 
+#### Which declaration supplies a dependency
+
+`Inventory.find?` in `Types.lean` selects the first row with the
+requested identity. `layoutFieldSteps` follows that choice through
+`declOf`. The projected dependency graph must do the same at every
+vertex, including intermediate vertices of a return path. A missing
+key has no outgoing arcs. The raw comparison for #1558 has no
+uniqueness hypothesis.
+
+At `5557cbda4`, `Fixtures/TypesTesting.lean` compares these inventories
+using the reference layout operations. The first has the first two
+rows. The second appends the last row.
+
+| Declaration | Field type |
+| --- | --- |
+| `A<T>` | `B<B<T>>` |
+| `B<T>` | `B<T>` |
+| `B<T>` | `A<u8>` |
+
+Both take `A<T>` to `B<B<T>>` and the latter to itself. Moving the last
+row ahead of the first B changes the successor of `B<B<T>>` to `A<u8>`.
+The added guards passed in [run 50573668826](https://github.com/Ming-Research/Whitefoot/actions/runs/50573668826/job/156051095118).
+The build still failed the same seven baseline guards.
+
+Taking arcs from all rows would add a path from B to A only in the
+appended case, excluding A's field because the outer B receives `B<T>`.
+The production comparison must retain A's field in both inventories,
+return identical decisions and recover the same one-edge prefix and
+one-edge cycle. The reference guards alone do not test that future
+search. The separate `CycleField` judgment still considers every
+matching original source record when choosing the diagnostic site.
+
 #### Agreed scope and division of piece 16
 
 On #1064 the architect chose option 1 for `cycle-contract` version 1
@@ -3074,10 +3106,11 @@ accessible in #1064's statements, on two explicit inventories. The
 following is the planned order of application.
 
 * #1563 takes agreement of nominal lookups, including absence, on a
-  set closed under written fields and nested arguments. It supplies
-  agreement of the recursive arc decisions. Choose dependency paths
-  in field and argument order so unrelated inventory rows cannot
-  choose different witnesses. Equal starts, ordered indexed successors
+  set closed under the selected rows' written fields and nested
+  arguments. It supplies agreement of the recursive arc decisions.
+  Choose dependency paths in field and argument order so unrelated
+  inventory rows cannot choose different witnesses. Equal starts,
+  ordered indexed successors
   and field decisions on reached instances then give equal searches.
 * #1564 takes equal local starts and search results, corresponding
   original fields, equal resolved identities and the same relative
@@ -3106,7 +3139,8 @@ premises unchanged.
 
 #### Proof route and reuse
 
-* For a named field type, draw an arc from its declaration to every
+* At each declaration identity, use only the fields selected by
+  `Inventory.find?`. For a named field type, draw an arc to every
   nominal occurrence in the written elaborated type, including those
   inside arguments. A parameter field introduces no application.
   On an arc with a path back, require each projected argument to be
