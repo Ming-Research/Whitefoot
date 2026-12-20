@@ -1,5 +1,7 @@
 import Whitefoot.TypeProof.ArgumentChecks
 import Whitefoot.TypeProof.ConstSources
+import Whitefoot.TypeProof.ModuleResolution
+import Whitefoot.TypeProof.SelectedItems
 
 /-! # Reports of the written applications in a module -/
 
@@ -101,7 +103,7 @@ theorem binding_uses (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m
   rw [clean] at mem
   contradiction
 
-/-! ## Constructor applications in initializers -/
+/-! ## Filtered resolution and semantic reports -/
 
 private theorem miss_not_const {u : NameUse} {miss : Miss} {r : Modules.Rejection}
     (h : missRejection u miss = some r) (rule : u.rule ≠ "CONST-1") :
@@ -113,6 +115,51 @@ private theorem miss_not_const {u : NameUse} {miss : Miss} {r : Modules.Rejectio
   split at h <;> cases h
   · exact (by decide : "TYPE-6" ≠ "CONST-1")
   · exact rule
+
+private theorem name_fault_rule {pt s q qs qualifier miss bad}
+    (h : bad ∈ fnArgNameFaults sc q pt s qs qualifier miss) : bad.2.rule ≠ "CONST-1" := by
+  have nameRule (site : Site) : (fnArgNameUse q pt site).rule ≠ "CONST-1" := by
+    unfold fnArgNameUse
+    split <;> exact (by decide : "FN-3" ≠ "CONST-1")
+  unfold fnArgNameFaults at h
+  dsimp only at h
+  split at h
+  · split at h
+    · rw [List.mem_singleton.mp h]
+      exact (by decide : "FN-3" ≠ "CONST-1")
+    · contradiction
+  · contradiction
+  · rw [Option.mem_toList] at h
+    obtain ⟨r, failed, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact miss_not_const failed (nameRule _)
+
+private theorem additional_mem {bad : Staged}
+    (h : bad ∈ sc.d.entries.flatMap (entryArgumentFaults sc) ∨
+      bad ∈ bindingFaults sc sc.d ∨ bad ∈ entryFaults sc sc.d ∨ bad ∈ rawArgsOf sc sc.d ∨
+      bad ∈ initializerArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
+    (keep : bad.2.rule ≠ "CONST-1") : bad ∈ argumentFaults sc := by
+  unfold argumentFaults argumentReports
+  refine List.mem_append_left _ (List.mem_filter.mpr ⟨?_, ?_⟩)
+  · rcases h with h | h | h | h | h <;> simp only [List.mem_append, h, or_true, true_or]
+  · obtain ⟨stage, r⟩ := bad
+    change r.rule ≠ "CONST-1" at keep
+    have neq : (r.rule == "CONST-1") = false := by simp [keep]
+    simp only [neq, Bool.and_false] <;> rfl
+
+private theorem raw_mem {ordinal pt s q k a rest bad}
+    (token : (rawTokens sc.d)[ordinal]? = some (pt, s, q, k, a, rest))
+    (h : bad ∈ rawArgFaults sc pt s q k a rest (sc.d.rawQualifierSites.lookup ordinal))
+    (keep : bad.2.rule ≠ "CONST-1") : bad ∈ argumentFaults sc := by
+  refine additional_mem (.inr (.inr (.inr (.inl ?_)))) keep
+  exact List.mem_append_left _ (List.mem_flatMap.mpr
+    ⟨(ordinal, pt, s, q, k, a, rest), indexed_iff.mpr token, List.mem_append_left _ h⟩)
+
+private theorem entry_mem {e bad} (he : e ∈ sc.d.entries)
+    (h : bad ∈ entryArgumentFaults sc e) (keep : bad.2.rule ≠ "CONST-1") :
+    bad ∈ argumentFaults sc :=
+  additional_mem (.inl (List.mem_flatMap.mpr ⟨e, he, h⟩)) keep
+
+/-! ## Constructor applications in initializers -/
 
 private def CalleeReports (m : TM (Option CalleeIs)) : Prop :=
   ∀ bad ∈ (Id.run (m.run {})).2.staged,
@@ -164,24 +211,13 @@ theorem construction_mismatch (encoding : ArgumentEncoding) {pt : Point}
   rw [mismatch]
   split <;> exact ⟨_, actual, found, rfl⟩
 
-private theorem initializer_mem {bad : Staged}
-    (h : bad ∈ initializerArgumentFaults sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
-    (keep : bad.2.rule ≠ "CONST-1") : bad ∈ argumentFaults sc := by
-  unfold argumentFaults argumentReports
-  refine List.mem_append_left _ (List.mem_filter.mpr ⟨?_, ?_⟩)
-  · simp only [List.mem_append, h, or_true, true_or]
-  · obtain ⟨stage, r⟩ := bad
-    change r.rule ≠ "CONST-1" at keep
-    have neq : (r.rule == "CONST-1") = false := by simp [keep]
-    simp only [neq, Bool.and_false] <;> rfl
-
 theorem initializer_refusal (sc : NameScope) (encoding : ArgumentEncoding) :
     InitializerRefusal sc (argumentFaults sc) := by
   intro cx c member
   constructor
   · intro bad reported
     obtain ⟨noneFound, rule⟩ := calleeReports cx none c bad reported
-    refine initializer_mem ?_ rule
+    refine additional_mem (.inr (.inr (.inr (.inr ?_)))) rule
     unfold initializerArgumentFaults
     refine List.mem_flatMap.mpr ⟨c, member, ?_⟩
     generalize Id.run ((resolveCallee cx none c).run {}) = pair at noneFound reported ⊢
@@ -192,7 +228,8 @@ theorem initializer_refusal (sc : NameScope) (encoding : ArgumentEncoding) :
   · rintro id xs ks ⟨⟨v, resolved⟩, read⟩ expected wrong
     obtain ⟨args, hdr, payload, actual, found, fault⟩ :=
       construction_mismatch encoding read expected wrong
-    refine ⟨payload, initializer_mem ?_ (by decide : "TYPE-5" ≠ "CONST-1")⟩
+    refine ⟨payload, additional_mem (.inr (.inr (.inr (.inr ?_))))
+      (by decide : "TYPE-5" ≠ "CONST-1")⟩
     unfold initializerArgumentFaults
     refine List.mem_flatMap.mpr ⟨c, member, ?_⟩
     generalize Id.run ((resolveCallee (TCtx.of sc (Inventory.ofProgram sc.pr sc.l3 sc.p))
@@ -202,5 +239,108 @@ theorem initializer_refusal (sc : NameScope) (encoding : ArgumentEncoding) :
     subst callee
     simp only [actual, found, fault]
     exact List.mem_cons_self ..
+
+/-! ## Ordinary function arguments and binding entries -/
+
+-- A direct exchange obtains its parameter from its operands. As a
+-- function argument, it receives one written type parameter.
+def callableParams (sc : NameScope) (q : Modules.Path) (pt : Point) (s : Site) :
+    FnArgTarget → List XParam
+  | .prelude n => if sc.l3.exchange n then [.ty "T" .none] else functionParams sc (fnArgUse q pt s)
+  | .source .. => functionParams sc (fnArgUse q pt s)
+  | _ => []
+
+def CallableHeaders (sc : NameScope) : Prop :=
+  ∀ q ∈ sc.d.paths, ∀ pt s qualifier target r ks,
+    fnArgTarget sc q pt s qualifier = .ok target → target.ordinaryRef = some r →
+    functionHeader sc r = some ks → (callableParams sc q pt s target).map kindOf = ks
+
+private theorem mismatch {pt s items xs ks ps} (encoding : ArgumentEncoding)
+    (read : Expands sc pt s items xs) (expected : List.map kindOf ps = ks)
+    (wrong : xs.map Argument.kind ≠ ks) :
+    ∃ args, expandArgs sc pt s items = (some args, []) ∧ kindsAgree ps args = false := by
+  obtain ⟨_, law⟩ := encoding
+  obtain ⟨args, actual, kinds⟩ := law.expandedKinds read
+  refine ⟨args, actual, ?_⟩
+  rw [kindsAgree, kinds, expected]
+  exact Bool.eq_false_iff.mpr fun eq => wrong (beq_iff_eq.mp eq).symm
+
+theorem binding_entries_of (encoding : ArgumentEncoding) (headers : CallableHeaders sc) :
+    BindingEntries sc (argumentFaults sc) := by
+  constructor
+  · intro e he
+    cases selected : fnArgTarget sc e.fn none e.site e.qualifier with
+    | error miss =>
+      intro bad h
+      refine entry_mem he ?_ (name_fault_rule h)
+      simpa only [entryArgumentFaults, selected] using h
+    | ok target =>
+      constructor
+      · intro closed written
+        have args := Bool.eq_false_iff.mpr (fun h => written (List.isEmpty_iff.mp h))
+        refine entry_mem he ?_ (by decide : "FN-3" ≠ "CONST-1")
+        simp only [entryArgumentFaults, selected, extraFnArgs, closed, args]
+        exact List.mem_cons_self ..
+      · intro takes r xs ks ref read expected wrong
+        have path : e.fn ∈ sc.d.paths :=
+          Selection.written_stream he _ List.mem_cons_self _ List.mem_cons_self
+        obtain ⟨args, actual, different⟩ :=
+          mismatch encoding read (headers _ path _ _ _ _ _ _ selected ref expected) wrong
+        let ps := callableParams sc e.fn none e.site target
+        refine ⟨[e.fn.text, s!"{ps.map XParam.kind}", s!"{args.map XArg.kind}"],
+          entry_mem he ?_ (by decide : "FN-2" ≠ "CONST-1")⟩
+        simp only [entryArgumentFaults, selected, extraFnArgs, takes, Bool.not_true,
+          Bool.false_and, Bool.false_eq_true, ↓reduceIte, actual]
+        cases target <;> simp only [ps, callableParams] at different ⊢ <;>
+          rw [different] <;> exact List.mem_cons_self ..
+  · intro bad h
+    obtain ⟨rule, origin⟩ := entryFaults_origin h
+    exact ⟨additional_mem (.inr (.inr (.inl h))) (by rw [rule]; decide), origin⟩
+
+theorem raw_checks_of (encoding : ArgumentEncoding) (headers : CallableHeaders sc) :
+    RawChecks sc (argumentFaults sc) := by
+  rintro pt s qs q qualifier items ⟨ordinal, k, a, rest, tail, token, rfl, parsed⟩
+  intro partialArg
+  have lift : (∃ payload, (Modules.Stage.semantic, condRej "FN-3" 6 s (q.text :: payload)) ∈
+      rawArgFaults sc pt s q k a rest (sc.d.rawQualifierSites.lookup ordinal)) → partialArg := by
+    rintro ⟨payload, h⟩
+    exact ⟨payload, raw_mem token h (by decide : "FN-3" ≠ "CONST-1")⟩
+  cases selected : fnArgTarget sc q pt s qualifier with
+  | error miss =>
+    split
+    next op =>
+      apply lift
+      refine ⟨["an operation"], ?_⟩
+      simp only [rawArgFaults, parsed, Option.getD_some, selected, op, ↓reduceIte]
+      exact List.mem_cons_self ..
+    next ordinary =>
+      intro bad h
+      refine raw_mem token ?_ (name_fault_rule h)
+      simpa only [rawArgFaults, parsed, Option.getD_some, selected, ordinary, ↓reduceIte] using h
+  | ok target =>
+    constructor
+    · intro closed written
+      have args := Bool.eq_false_iff.mpr (fun h => written (List.isEmpty_iff.mp h))
+      refine raw_mem token ?_ (by decide : "FN-3" ≠ "CONST-1")
+      simp only [rawArgFaults, parsed, Option.getD_some, selected, extraFnArgs, closed, args]
+      exact List.mem_cons_self ..
+    · rintro takes ⟨r, xs, ks, ref, read, expected, wrong⟩
+      obtain ⟨_, _, _, hw, hit⟩ := Resolution.raw_origin (List.mem_of_getElem? token)
+      have path : q ∈ sc.d.paths := Selection.written_raw hw _ hit _ List.mem_cons_self
+      obtain ⟨args, actual, different⟩ :=
+        mismatch encoding read (headers _ path _ _ _ _ _ _ selected ref expected) wrong
+      apply lift
+      simp only [rawArgFaults, parsed, Option.getD_some, selected, extraFnArgs, takes,
+        Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, actual]
+      cases target with
+      | formal | member => cases ref
+      | source =>
+        unfold callableParams at different
+        rw [different]
+        split <;> exact ⟨_, List.mem_cons_self ..⟩
+      | prelude n =>
+        cases exchange : sc.l3.exchange n <;>
+          simp only [callableParams, exchange, Bool.false_eq_true, ↓reduceIte] at different ⊢ <;>
+          rw [different] <;> split <;> exact ⟨_, List.mem_cons_self ..⟩
 
 end Kernel.L3.ApplicationReports

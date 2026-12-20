@@ -117,7 +117,7 @@ theorem written_expansion (h : (pt, ts, s) ∈ expansionItems d) : Written d ts 
   intro x hx
   exact written_ctor hc x (List.mem_flatten.mpr ⟨ts, hw, hx⟩)
 
-private theorem written_stream {e : BindEntry} (h : e ∈ d.entries) : Written d (entryStream e) := by
+theorem written_stream {e : BindEntry} (h : e ∈ d.entries) : Written d (entryStream e) := by
   intro x hx q hq
   rcases List.mem_cons.mp hx with rfl | hx
   · change q ∈ e.fn.callablePaths at hq

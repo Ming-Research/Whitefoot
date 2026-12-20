@@ -751,6 +751,26 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
       | _, _ => []
     | _ => []
 
+/-- Refinement can reject only at the entry whose actual signature it
+compared. This does not require the other entries to be readable. -/
+theorem entryFaults_origin {sc : NameScope} {d : DeclView} {bad : Staged}
+    (h : bad ∈ entryFaults sc d) :
+    bad.2.rule = "FN-4" ∧ ∃ e ∈ d.entries, bad.2.site = e.site := by
+  unfold entryFaults at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  obtain ⟨e, member, found⟩ := List.mem_filterMap.mp h
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp rest
+  split at result <;> try contradiction
+  obtain ⟨r, reported, rfl⟩ := Option.map_eq_some_iff.mp result
+  unfold refineActual at reported
+  obtain ⟨_, _, fault⟩ := Option.bind_eq_some_iff.mp reported
+  unfold refines at fault
+  dsimp only at fault
+  repeat' first | (cases fault <;> exact ⟨rfl, e, member, rfl⟩) | split at fault
+
 private def rawCount (w : TyW) : Nat :=
   (w.filter fun | .fnArg .. => true | _ => false).length
 

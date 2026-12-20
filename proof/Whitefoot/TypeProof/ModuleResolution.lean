@@ -302,7 +302,7 @@ private theorem raw_token {x : Point} {y : Site} {k a : Nat} {rest : TyW} {w : T
       exact .inl rfl
     · exact .inr (ih later)
 
-private theorem raw_origin {k a : Nat} {rest : TyW}
+theorem raw_origin {k a : Nat} {rest : TyW}
     (h : (pt,s,q,k,a,rest) ∈ rawTokens d) :
     ∃ pt' w s', (pt',w,s') ∈ rawItems d ∧ WTok.fnArg q k a ∈ w := by
   obtain ⟨⟨_, _, _, _, _, _, _⟩, mem, eq⟩ := List.mem_map.mp h

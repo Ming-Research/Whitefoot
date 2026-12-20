@@ -978,7 +978,7 @@ theorem entryCorrespondence {es : List Modules.BindEntry}
     obtain ⟨width, tail, indexed⟩ := ih more
     have ok := first.entryIntact
     have raw := first
-    simp only [entryItem, ok, ↓reduceIte, entryStream] at raw
+    rw [entryItem, ite_eq_left ok, entryStream] at raw
     cases single_of raw _ rfl with
     | other _ _ ne =>
       refine ⟨congrArg Nat.succ width, fun c h => ?_, ?_⟩
