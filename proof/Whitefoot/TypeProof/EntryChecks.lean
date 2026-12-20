@@ -220,8 +220,8 @@ theorem applicationSlotsEq (pt : Point) (parent : Modules.Site) (root head : Nat
   cases s with
   | direct tok c => rfl
   | binding tok src k =>
-    simp only [Function.comp_apply, stepIn, stepSlot, scDecl, scProgram, countEq, bindingConstEq]
-    cases bindingConst (declCount sc.p) src k with
+    simp only [Function.comp_apply, stepIn, stepSlot, scDecl, scProgram, bindingBoundEq, bindingConstEq]
+    cases bindingConst (L3.FullArguments.bound sc.p) src k with
     | none => rfl
     | some y =>
       obtain ⟨o, t, c⟩ := y

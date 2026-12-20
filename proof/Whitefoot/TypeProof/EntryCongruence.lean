@@ -267,8 +267,9 @@ private theorem declSourceEq (r : DeclRef) (d : DeclView) :
 theorem countEq : declCount (withEntries p es) = declCount p := by
   simp only [declCount, recordsEq]
 
-private theorem bindingBoundEq : bindingBound (withEntries p es) = bindingBound p := by
-  simp only [bindingBound, recordsEq]
+theorem bindingBoundEq :
+    L3.FullArguments.bound (withEntries p es) = L3.FullArguments.bound p := by
+  simp only [L3.FullArguments.bound, recordsEq]
 
 /-! ## Names and declaration scopes -/
 
@@ -529,11 +530,11 @@ private theorem expansionAtEq (n : Nat) : ∀ s : NameScope,
 
 private theorem expandedEq (pt : Point) (site : Site) (xs : List TyW) :
     expandArgs (inScope es sc) pt site xs = expandArgs sc pt site xs := by
-  simp only [expandArgs, scProgram, bindingBoundEq, (expansionAtEq es (bindingBound sc.p + 1) sc).1]
+  simp only [expandArgs, scProgram, bindingBoundEq, (expansionAtEq es (L3.FullArguments.bound sc.p + 1) sc).1]
 
 private theorem resolvedEq (pt : Point) (site : Site) (items : List TyW) :
     resolveFns (inScope es sc) pt site items = resolveFns sc pt site items := by
-  obtain ⟨expand, resolve⟩ := expansionAtEq es (bindingBound sc.p + 1) sc
+  obtain ⟨expand, resolve⟩ := expansionAtEq es (L3.FullArguments.bound sc.p + 1) sc
   simp only [resolveFns, scProgram, bindingBoundEq, expand, resolve]
 
 theorem elaborateEq (d : DeclView) : elaborate (inScope es sc) d = elaborate sc d := by
@@ -769,7 +770,7 @@ theorem typeDeclEq (inv : Inventory) :
 private theorem callTypeSitesEq (i : Nat) (c : CallW) (sub : Ty → Ty) :
     callTypeSites (inContext es cx) i c sub = callTypeSites cx i c sub := by
   simp only [callTypeSites, cxScope, scDecl, scProgram, bindingBoundEq,
-    (expansionAtEq es (bindingBound cx.sc.p + 1) cx.sc).1]
+    (expansionAtEq es (L3.FullArguments.bound cx.sc.p + 1) cx.sc).1]
 
 private theorem resultTemplatesEq (callee : Option CalleeIs) :
     resultTemplates (inContext es cx) callee = resultTemplates cx callee := by

@@ -269,7 +269,7 @@ private theorem strict (sc : NameScope) (n : Nat) (diff : table sc n ≠ table s
     | none => exact (ne (old.trans new.symm)).elim
     | some xs => exact count_lt sub old new (covered new)
 
-def stable (sc : NameScope) : Table := table sc (bindingBound sc.p)
+def stable (sc : NameScope) : Table := table sc (FullArguments.bound sc.p)
 
 theorem fixed (sc : NameScope) : stable sc = step sc (stable sc) := by
   have growth (n : Nat) (diff : table sc n ≠ table sc (n + 1)) :
@@ -284,9 +284,9 @@ theorem fixed (sc : NameScope) : stable sc = step sc (stable sc) := by
       omega
   apply Classical.byContradiction
   intro ne
-  have tooMany := growth (bindingBound sc.p) ne
-  have limit : count (table sc (bindingBound sc.p + 1)) (FullArguments.bindingKeys sc.p) ≤
-      bindingBound sc.p :=
+  have tooMany := growth (FullArguments.bound sc.p) ne
+  have limit : count (table sc (FullArguments.bound sc.p + 1)) (FullArguments.bindingKeys sc.p) ≤
+      FullArguments.bound sc.p :=
     Nat.le_trans (List.length_filter_le _ _) (Nat.le_of_eq (FullArguments.bindingKeys_length sc.p))
   exact Nat.not_lt_of_ge limit tooMany
 
@@ -406,9 +406,9 @@ theorem complete (n : Nat) (sc : NameScope) (u : DeclRef) (v : DeclView) :
       exact ⟨(⟨u, v⟩, xs) :: r', by rw [run]; rfl, publish next stored⟩
 
 theorem binding_ok {xs : List TArg} (hit : stable sc ⟨u, v⟩ = some xs) :
-    ∃ m, (bindingItems (bindingBound sc.p) sc u v).run [] = .ok (xs, m) := by
+    ∃ m, (bindingItems (FullArguments.bound sc.p) sc u v).run [] = .ok (xs, m) := by
   have ok : (read (stable sc) u v).run [] = .ok (xs, []) := read_ok.mpr ⟨hit, rfl⟩
-  obtain ⟨m, done, _⟩ := complete (bindingBound sc.p) sc u v (empty sc) ok
+  obtain ⟨m, done, _⟩ := complete (FullArguments.bound sc.p) sc u v (empty sc) ok
   exact ⟨m, done⟩
 
 end Kernel.L3.BindingProjection

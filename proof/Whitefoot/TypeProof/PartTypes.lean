@@ -878,7 +878,7 @@ its arguments after group expansion. -/
 theorem expanded_type {enc : Encoding} (faithful : EncodingFaithful enc)
     {sc : NameScope} {s : Site} {ys : List Argument} {w : TyW}
     (exp : Expands sc none s [w] ys)
-    (single : expandItemAt (bindingBound sc.p + 1) sc none s w = pure (.ok [.ty t])) :
+    (single : expandItemAt (FullArguments.bound sc.p + 1) sc none s w = pure (.ok [.ty t])) :
     ∃ a ∈ ys, typePart a = some t := by
   obtain ⟨xs, hx, types, _⟩ := faithful.2.2.2.2.1 _ _ _ _ _ exp
   have eq : expandArgs sc none s [w] = (some [.ty t], []) := by

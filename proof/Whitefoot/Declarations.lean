@@ -289,7 +289,7 @@ def declCount (p : Program) : Nat :=
 /-- A file can supply declarations to the bundle and to any module whose
 package and module paths concatenate to its directory. Count every split
 so that the bound also covers scopes before graph validation. -/
-def bindingBound (p : Program) : Nat :=
+def L3.FullArguments.bound (p : Program) : Nat :=
   (p.records.map fun (f, v) => (f.1.length + 2) * v.decls.length).sum
 
 -- spec CONST-1 c478af8d18eadde7
@@ -518,7 +518,7 @@ def bindingItems : Nat → NameScope → DeclRef → DeclView → ItemElab (List
 consumes a declaration step. FN-3 condition 7 checks cycles separately. -/
 def elabArgs (sc : NameScope) (pt : Point) (site : Site) (inArgs : Bool)
     (n : Nat) (ts : TyW) : Except (Option Rejection) (List TArg × TyW) :=
-  let read := fun r b => bindingItems (bindingBound sc.p) sc r b
+  let read := fun r b => bindingItems (L3.FullArguments.bound sc.p) sc r b
   ((elabItems read sc pt site inArgs (ts.length + 1) n ts).run []).map Prod.fst
 
 /-- A written type's elaboration at a point of its declaration. -/
@@ -543,7 +543,7 @@ theorem elabTy_name {sc : NameScope} {pt : Point} {site : Site} {q : Modules.Pat
   · cases he
   · rename_i found hl
     rw [StateT.run_bind] at he
-    let read := fun r b => bindingItems (bindingBound sc.p) sc r b
+    let read := fun r b => bindingItems (L3.FullArguments.bound sc.p) sc r b
     cases ha : (elabItems read sc pt site true (rest.length + 1) k rest).run [] with
     | error => rw [ha] at he; cases he
     | ok result =>
@@ -730,7 +730,7 @@ def bindingInterface (sc : NameScope) (r : DeclRef) (b : DeclView) : Option Decl
   let src ← scopeOf sc r b
   let (q, _) ← b.bindsTo
   let some (.iface _ i) := groupTarget src none (b.sitesAt 0 0 b.site).argument q | none
-  let .ok _ := (bindingItems (bindingBound sc.p) sc r b).run [] | none
+  let .ok _ := (bindingItems (L3.FullArguments.bound sc.p) sc r b).run [] | none
   return i
 
 def ordinaryFnArgTarget (sc : NameScope) (q : Modules.Path) (pt : Point) (site : Site) :
@@ -913,7 +913,7 @@ def bindingArgsAt : Nat → NameScope → DeclRef → DeclView → StateM Bindin
     match scopeOf sc r b with
     | none => pure none
     | some bsc => do
-      let some (app, _) := ((bindingItems (bindingBound sc.p) sc r b).run []).toOption | return none
+      let some (app, _) := ((bindingItems (L3.FullArguments.bound sc.p) sc r b).run []).toOption | return none
       let items := b.entries.map entryItem
       let (some xs, _) ← expandArgsAt d bsc none b.site items | return none
       let some entries ← resolveFnsAt d bsc none b.site (tokensOf items + 1) xs | return none
@@ -996,13 +996,13 @@ end
 /-- A written argument list after FN-3's expansion (`expandArgsAt`). -/
 def expandArgs (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     Option (List XArg) × List Rejection :=
-  (expandArgsAt (bindingBound sc.p + 1) sc pt site items).run' []
+  (expandArgsAt (L3.FullArguments.bound sc.p + 1) sc pt site items).run' []
 
 /-- Expand a call and resolve nested raw arguments in the same memo so a
 binding can be reused across different levels of the written list. -/
 def resolveFns (sc : NameScope) (pt : Point) (site : Site) (items : List TyW) :
     StateM BindingMemo (Option (List XArg)) := do
-  let depth := bindingBound sc.p + 1
+  let depth := L3.FullArguments.bound sc.p + 1
   let (some xs, _) ← expandArgsAt depth sc pt site items | return none
   resolveFnsAt depth sc pt site (tokensOf items + 1) xs
 

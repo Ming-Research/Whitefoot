@@ -71,9 +71,9 @@ function arguments in their token lists. -/
 structure Path (sc : NameScope) (stack : List BindingKey) (d : Nat) : Prop where
   unique : stack.Nodup
   covered : stack ⊆ FullArguments.bindingKeys sc.p
-  bound : stack.length + d = bindingBound sc.p + 1
+  bound : stack.length + d = FullArguments.bound sc.p + 1
 
-theorem Path.start (sc : NameScope) : Path sc [] (bindingBound sc.p + 1) :=
+theorem Path.start (sc : NameScope) : Path sc [] (FullArguments.bound sc.p + 1) :=
   ⟨by simp, by simp, by simp⟩
 
 theorem Path.positive (h : Path sc stack d) : 0 < d := by

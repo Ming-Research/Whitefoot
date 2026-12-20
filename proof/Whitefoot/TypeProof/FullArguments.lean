@@ -10,20 +10,7 @@ its arguments. A binding changes both the scope and the source of tokens.
 
 namespace Kernel.L3.FullArguments
 
-open Modules (DeclRef DeclView FileId ModId Site TyW)
-
-/-- Within one program a binding's own scope determines both its lists.
-Keep the declaration itself even when the inventory has duplicate names. -/
-structure Key where
-  m : ModId
-  f : FileId
-  d : DeclView
-  deriving DecidableEq
-
-def key (sc : NameScope) : Key := ⟨sc.m, sc.f, sc.d⟩
-
-def Key.scope (k : Key) (sc : NameScope) : NameScope :=
-  NameScope.of sc.pr sc.l3 sc.p k.m k.f k.d
+open Modules (DeclRef DeclView Site TyW)
 
 structure Table where
   known : List Key := []
@@ -200,7 +187,7 @@ def run (sc : NameScope) (pt : Point) (s : Site) (ws : List TyW) : Answer × Tab
   let a := root {}
   match advance sc {} a with
   | none => (a, {})
-  | some t => settle sc root (2 * bindingBound sc.p - 1) t
+  | some t => settle sc root (2 * bound sc.p - 1) t
 
 def read : FullReader := fun sc pt s ws =>
   match (run sc pt s ws).1 with
@@ -209,108 +196,6 @@ def read : FullReader := fun sc pt s ws =>
 
 variable {sc src : NameScope} {pt : Point} {s : Site} {t : Table} {k : Key}
   {xs ys : List Argument} {ws : List TyW} {r : DeclRef} {b : DeclView}
-
-/-! ## A finite cover independent of graph validity -/
-
-private def homes (p : Modules.Program) (f : FileId) : List ModId :=
-  ⟨p.ownRoot, []⟩ :: (List.range (f.1.length + 1)).map fun i => ⟨f.1.take i, f.1.drop i⟩
-
-private def keys (p : Modules.Program) : List Key :=
-  p.records.flatMap fun (f, v) =>
-    (homes p f).flatMap fun m => v.decls.map fun d => ⟨m, f, d⟩
-
-private theorem key_count (p : Modules.Program) : (keys p).length = bindingBound p := by
-  have row (f : FileId) (ds : List DeclView) (ms : List ModId) :
-      (ms.flatMap fun m => ds.map fun d => Key.mk m f d).length = ms.length * ds.length := by
-    induction ms with
-    | nil => simp
-    | cons m ms ih => simp [ih, Nat.succ_mul, Nat.add_comm]
-  unfold keys bindingBound
-  generalize p.records = rs
-  induction rs with
-  | nil => rfl
-  | cons a rs ih =>
-    obtain ⟨f, v⟩ := a
-    simp only [List.flatMap_cons, List.length_append, row, ih, List.map_cons, List.sum_cons]
-    simp [homes]
-
-private theorem home {p : Modules.Program} {m : ModId} {f : FileId}
-    (h : f ∈ p.recordsOf m) : m ∈ homes p f := by
-  apply List.mem_cons.mpr
-  unfold Modules.Program.recordsOf at h
-  split at h
-  · left
-    rename_i hb
-    unfold Modules.Program.isBundleModule at hb
-    split at hb
-    · exact eq_of_beq hb
-    · contradiction
-  · right
-    have hd : f.1 = m.pkg ++ m.path := by
-      rcases List.mem_append.mp h with hi | hi
-      · split at hi
-        · cases List.mem_singleton.mp hi
-          rfl
-        · contradiction
-      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hi
-        rfl
-    apply List.mem_map.mpr
-    refine ⟨m.pkg.length, List.mem_range.mpr ?_, ?_⟩
-    · rw [hd, List.length_append]
-      omega
-    · simp [hd]
-
-private theorem stored {rs : List (FileId × Modules.RecordView)} {f : FileId}
-    {v : Modules.RecordView} (h : rs.lookup f = some v) : (f, v) ∈ rs := by
-  induction rs with
-  | nil => contradiction
-  | cons a rs ih =>
-    obtain ⟨g, w⟩ := a
-    by_cases eq : f = g
-    · subst g
-      simp at h
-      simp [h]
-    · have ne : (f == g) = false := by simp [eq]
-      exact List.mem_cons_of_mem _ (ih (by simpa only [List.lookup, ne] using h))
-
-private theorem source_key (h : scopeOf sc r b = some src) :
-    src.d = b ∧ (key src).scope sc = src ∧ key src ∈ keys sc.p ∧ r = .decl src.m b.name := by
-  obtain ⟨⟨m, f⟩, found, rfl⟩ := Option.map_eq_some_iff.mp h
-  refine ⟨rfl, rfl, ?_⟩
-  cases r with
-  | prel => contradiction
-  | decl n name =>
-    unfold declSource at found
-    obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp found
-    cases eq
-    have mem := List.find?_some hg
-    obtain ⟨d, hd, same⟩ := List.any_eq_true.mp mem
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at same
-    have he : d = b := same.2
-    subst d
-    refine ⟨?_, congrArg (DeclRef.decl m) (eq_of_beq same.1).symm⟩
-    unfold Modules.Program.view at hd
-    cases hv : sc.p.records.lookup f with
-    | none =>
-      rw [hv] at hd
-      exact (List.not_mem_nil hd).elim
-    | some v =>
-      rw [hv] at hd
-      unfold keys
-      exact List.mem_flatMap.mpr ⟨(f, v), stored hv,
-        List.mem_flatMap.mpr ⟨m, home (List.mem_of_find?_eq_some hg), List.mem_map.mpr ⟨b, hd, rfl⟩⟩⟩
-
-/-- A cover of both of the checker's binding memos, including lookups
-made before the program's module graph is checked. -/
-def bindingKeys (p : Modules.Program) : List BindingKey :=
-  (keys p).map fun k => ⟨.decl k.m k.d.name, k.d⟩
-
-theorem bindingKeys_length (p : Modules.Program) : (bindingKeys p).length = bindingBound p := by
-  rw [bindingKeys, List.length_map, key_count]
-
-theorem bindingKeys_mem (h : scopeOf sc r b = some src) : BindingKey.mk r b ∈ bindingKeys sc.p := by
-  obtain ⟨hd, _, mem, ref⟩ := source_key h
-  exact List.mem_map.mpr ⟨key src, mem, by simp only [key, hd, ref]⟩
 
 /-! ## The evidence stored for a completed declaration -/
 
@@ -423,7 +308,7 @@ private theorem named_valid {q : Modules.Path} {n : Nat} {rest : TyW} {children 
           have hb := ok _ _ hz
           rw [(source_key hs).2.1] at hb
           exact binding_expands hg hs hb
-        · exact (source_key hs).2.2.1
+        · exact (source_key hs).2.2
       · trivial
     · trivial
 
@@ -461,7 +346,7 @@ private theorem callable_valid {q : Modules.Path} {n a : Nat} {rest : TyW} {chil
                   (binding_expands (fnArgTarget_member_prefix ht).2 hs hb) hx kind
               · trivial
             · trivial
-          · exact (source_key hs).2.2.1
+          · exact (source_key hs).2.2
         · trivial
       · trivial
     next target ht =>
@@ -548,7 +433,7 @@ private structure Inv (sc : NameScope) (t : Table) : Prop where
 
 private def score (t : Table) := t.known.length + t.done.length
 
-private theorem Inv.limit (h : Inv sc t) : score t ≤ 2 * bindingBound sc.p := by
+private theorem Inv.limit (h : Inv sc t) : score t ≤ 2 * bound sc.p := by
   have hk := h.unique.length_le_of_subset h.covered
   have hd := h.once.length_le_of_subset h.seen
   rw [key_count] at hk
@@ -648,7 +533,7 @@ private def Settled (sc : NameScope) (root : Table → Answer) (out : Answer × 
 
 private theorem settled {root : Table → Answer} {P : List Argument → Prop}
     (valid : ∀ v, Sound sc v → Valid sc P (root v))
-    (n : Nat) (h : Inv sc t) (enough : 2 * bindingBound sc.p ≤ score t + n) :
+    (n : Nat) (h : Inv sc t) (enough : 2 * bound sc.p ≤ score t + n) :
     Settled sc root (settle sc root n t) := by
   induction n generalizing t with
   | zero =>

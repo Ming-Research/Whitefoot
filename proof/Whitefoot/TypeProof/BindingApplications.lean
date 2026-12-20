@@ -176,7 +176,7 @@ private theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → group
   rename_i ty he
   cases ok
   unfold elabArgs at he
-  let op := bindingItems (bindingBound sc.p) sc
+  let op := bindingItems (FullArguments.bound sc.p) sc
   change ((elabItems op sc pt s false (w.length + 1) 1 w).run []).map Prod.fst = _ at he
   cases run : (elabItems op sc pt s false (w.length + 1) 1 w).run [] with
   | error => rw [run] at he; cases he
@@ -184,7 +184,7 @@ private theorem scan_type (plain : ∀ q n rest, w = .name q n :: rest → group
     obtain ⟨⟨args, tail⟩, memo⟩ := result
     rw [run] at he
     cases he
-    obtain ⟨m, done, _⟩ := items (sound (bindingBound sc.p) sc) sc pt s false _ _ _
+    obtain ⟨m, done, _⟩ := items (sound (FullArguments.bound sc.p) sc) sc pt s false _ _ _
       (r := []) (empty sc) run
     exact ⟨m, done⟩
 
@@ -344,7 +344,7 @@ theorem binding_application {target : Modules.Path} (loc : scopeOf sc r b = some
     (args : Expands src none (b.sitesAt 0 0 b.site).argument ws xs)
     (kinds : xs.map (some ·.kind) = interfacePositions dst.d)
     (members : b.entries.map (·.member) = dst.d.members.map (·.name)) :
-    ∃ m, (bindingItems (bindingBound sc.p) sc r b).run [] = .ok (project xs, m) :=
+    ∃ m, (bindingItems (FullArguments.bound sc.p) sc r b).run [] = .ok (project xs, m) :=
   binding_ok (application loc written dest args kinds members (parsed args b.site))
 
 end Kernel.L3.BindingProjection
