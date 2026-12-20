@@ -4,6 +4,8 @@
 map and Firn, and one in Halo.** These are the least positive B limits
 over all checked units and phases of the four unchanged programs in
 [run 50558391115](https://github.com/Ming-Research/Whitefoot/actions/runs/50558391115/job/156003011270).
+[Run 50592066403](RESULTS.md#request-kinds-and-event-counts-from-the-compiler)
+observed each request kind at the compiler and gave the same counts.
 The pooled rule C fails an independence control. Closing private calls
 can reduce five to two at a cost of 27,179 extra source bytes. These
 observations concern the [proposed restrictions](../../investigations/generic-expansion/README.md).
@@ -227,12 +229,14 @@ use the same definitions as the concrete rows.
 
 Requests count observer events before deduplication. Distinct calls
 count caller, site and destination tuples for direct, bound and
-operand calls. In run `50558391115` the call kinds below are labels
-from the written sites. That run compared calls as a single relation
-and kept only the total number of events per phase. It cannot establish
-independent agreement on call kinds or per-request multiplicities.
-Other relations have separate rows. For example Firn's
-concrete entry has 1,405 direct, 140 bound and 587 operand calls,
+operand calls. In run `50558391115` the call kinds were labels from the
+written sites, and each phase kept only its total of events. In run
+`50592066403` the compiler's entry points labelled each request and
+every modeled request carried its own event count. Both runs give the
+same value in every cell of this table and the next. In the later run
+every request of the 213 phases agreed by kind and count. Other
+relations have separate rows. For example Firn's concrete entry has
+1,405 direct, 140 bound and 587 operand calls,
 653 nominal edges, 68 reused fields, 193 supplies and 385 actuals
 materialized by slot. Each triple below is **preflight / symbolic /
 concrete** for the indicated unit. Preflight has no body checks,
@@ -471,3 +475,11 @@ combinations and the three indexed combinations across both rewrites.
 The replay's own twelve pilot rounds provide no performance conclusion.
 The twin's interval excluded equality twice. No entry in the comparison
 tables uses the replay's timings.
+
+The replay also reads the two slices of the probe whose observer labels
+request kinds, and it reconstructs that trial's entry. On a copy of the
+first slice's hash map trace it requires the request check to reject a
+lost closed nominal request, a cleared event count and a direct call
+relabelled as an operand request. To repeat it, use the manual pilot at
+`87ffac54adabec6ca1546866da3cec687bff39f3` against
+`b67ce4cdeebfb1b8bdecc54762196d557600e15f`.

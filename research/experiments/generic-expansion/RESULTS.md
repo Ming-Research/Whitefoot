@@ -230,6 +230,22 @@ table and contribute no samples.
 | [50563491871](https://github.com/Ming-Research/Whitefoot/actions/runs/50563491871/job/156019141294) | `970cc826f` | Probe with independent kinds and per-request counts |
 | [50563623703](https://github.com/Ming-Research/Whitefoot/actions/runs/50563623703/job/156019553833) | `c7a45a3d5` | Repeat of the original reader control |
 
+After the runners' user bus was restored, the same comparisons reached
+preparation on 2026-12-20. Both failing logs show the measurement lock
+taken in its own user scope and released once the guard found the
+recorded cgroup removed from its verified parent. `24fd8ba39` adds only
+documentation to `970cc826f`.
+
+| Run and job | Runner | Trial revision | Preparation |
+| --- | --- | --- | --- |
+| [50592000533](https://github.com/Ming-Research/Whitefoot/actions/runs/50592000533/job/156107754161) | nuc | `c7a45a3d5` | Base replay: the original reader accepted the lost closed nominal, zero concrete work and extra preflight work, and the size table's `window-unrelated` row was shifted; exit 1 |
+| [50593676061](https://github.com/Ming-Research/Whitefoot/actions/runs/50593676061/job/156112884439) | nuc-2 | `76852da19` | Candidate: the kind control found 0 missing concrete direct calls where 3 were expected; exit 1 |
+| [50592066403](https://github.com/Ming-Research/Whitefoot/actions/runs/50592066403/job/156107957360), [50612687862](https://github.com/Ming-Research/Whitefoot/actions/runs/50612687862/job/156172386090) | NUC | `24fd8ba39` | Passed, then six timed rounds in each slice |
+
+Both failures are the results the original reader and observer were
+expected to give. The [next section](#request-kinds-and-event-counts-from-the-compiler)
+reads the passing slices.
+
 ### Request probe on the same input and the small fixtures
 
 After reconciling the delivery pilot, use `arguments=generic-expansion=probe`
@@ -244,7 +260,9 @@ includes the observation modules.
 For the version that records request kinds at the compiler entry points,
 use trial `24fd8ba394b540c272078bb6dd4beafe12a6c010` against
 `b3d4e3dd7ac56781697ef654236d682bb17e68c1`. Its base preparation also
-[replays the original download](replay.sh). The [download controls](download_controls.py)
+[replays the original download](replay.sh). The replay rebuilds this
+trial's entry from the [measurement patch](measurement.patch) and one
+further hunk and checks its Git blob. The [download controls](download_controls.py)
 remove a closed nominal request that shares its destination with a cached
 field, change the concrete and preflight event counts independently and
 compare the size table with the recorded products. Use the reader from
@@ -396,6 +414,53 @@ lowering and LLVM emission. The timers exclude dispatch layout
 preparation and writing LLVM to stdout. These small
 preparation samples give a first view of instrumentation cost, separate
 from the engine's paired check timings.
+
+### Request kinds and event counts from the compiler
+
+Runs `50592066403` (rounds 1 to 6) and `50612687862` (rounds 7 to 12)
+measured trial `24fd8ba39` against `b3d4e3dd7` with the two inputs above
+and wall resolution 0.2. In both slices the base replayed the original
+download with the download controls. The candidate ran its compiler
+once more with `EXPANSION_MISLABEL`, which records direct calls through
+the operand entry point. The comparison found 3, 3 and 5 missing direct
+calls in preflight, concrete and symbolic, each matched by an extra
+operand request, and no other difference.
+
+| Run | Artifact | ID | SHA-256 |
+| --- | --- | --- | --- |
+| 50592066403 | measurement | 17352996785 | `f40b99d337094b0724884c766e6f4e8fa858fce20c0bde13f9d1b61b467715be` |
+| 50592066403 | measurement-details | 17352613051 | `7c1e51b0c7070ebf32c951107821938429f6f39c795c7943c6523e4edb238967` |
+| 50612687862 | measurement | 17361201676 | `e5217b4d7f246a695a789b31cf8944e8a1eace05cb1b93efa8af84c1e231c00f` |
+| 50612687862 | measurement-details | 17361480780 | `11c4382cb989e9f0d843334746437d9e728bc657801fe28796812619277015b7` |
+
+A trial workflow on a commit outside the branch (run `50614590940`)
+downloaded the four archives with the repository's token and printed
+them. The bytes kept in [delivered/50592066403](delivered/50592066403)
+and [delivered/50612687862](delivered/50612687862) have the digests of
+the artifact records. Read each slice with `check-download`, the two
+revisions above, its first round and 6 rounds. The base, twin and
+candidate wall medians over the 12 rounds were 41.227, 41.164 and
+40.897 ms. The 95% intervals of the paired changes were −2.57% to
++1.76% for the twin and −3.39% to +0.55% for the candidate. No
+performance conclusion follows from this short check.
+
+On these downloads the reader compares every request of the 213 workload
+phases by kind, site, requesting key and target in both directions. It
+requires each phase's event count to equal the sum of the per-request
+counts. This covers 130,304 modeled request identities and 124,787
+events. A reused field or operand contributes no event. Six concrete
+module phases of Firn and four of Halo request nothing. The fixtures add 75 phases with
+975 identities. Apart from traversal times, every count in the 213
+phases equals that of run `50558391115`. This includes the request totals,
+the edges of each kind, origins, eligible sources, least limits and the
+walk and prefix counters. Every cell of the [size table](COMPARISON.md#work-and-size)
+also agrees.
+
+The [replay](replay.sh) reads both slices again in CI. On a copy of
+the first slice's hash map trace it removes a closed nominal request
+whose target a reused field also names, clears the phase's event count
+and relabels one direct call as an operand request. The general request
+check, which every workload phase passes, must reject each change.
 
 ## Model controls and refusal cost
 
