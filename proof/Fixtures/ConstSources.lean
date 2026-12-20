@@ -1987,21 +1987,15 @@ private def groupHead : Program :=
 #guard !(slotsOf fixtureParams l3Fixture groupHead "Holder").isEmpty
 #guard !VerdictInputs.judgedClean groupHead
 
-#eval (VerdictInputs.reports fixtureParams l3Fixture groupHead).map
-  (·.map fun (_, r) => (r.rule, r.payload))
-#eval (holderScope groupHead).map fun sc =>
-  let items : List TyW := [[.const { left := .name "m" }]]
-  (match Kernel.elabTy sc none (cat 20 30) (tyN "G" items) with
-    | .ok (.param j) => s!"param {j}"
-    | .ok (.named _ _ _) => "named"
-    | .ok _ => "other"
-    | .error _ => "error",
-   (match Kernel.groupTarget sc none (cat 20 30) (here "G") with
-    | some (.iface _ _) => "iface"
-    | some (.binding ..) => "binding"
-    | none => "none"),
-   (FullArguments.read sc none (cat 20 30) items).isSome,
-   (FullArguments.read sc none (cat 20 30) [tyN "G" items]).isSome)
+private def groupDecl : DeclView :=
+  ((groupHead.view constructedFile).decls.find? (·.name == "Holder")).getD default
+
+-- The head of the field is an application of the root, though its
+-- derivation (`Expands.group`) holds none of its items.
+example : ConstApplication
+    (Kernel.NameScope.of fixtureParams l3Fixture groupHead Kernel.bundleModule constructedFile groupDecl)
+    0 0 none (cat 20 30) .typeName (here "G") [[.const { left := .name "m" }]] :=
+  ⟨_, [], [.const { left := .name "m" }], [], rfl, rfl, rfl, .inr ⟨rfl, rfl, .inl rfl⟩⟩
 
 /-- `fn f<T, const k: u64>() -> r: unit pure` called as `f::<Run<u8>, 3>()`,
 or `struct Wrap<T, const k: u64> { v: u8 }` constructed as

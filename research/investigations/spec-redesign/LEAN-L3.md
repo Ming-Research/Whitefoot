@@ -4059,6 +4059,41 @@ in place of the removed `WrittenValues`.
    capacity cannot change an existing index. Keep the independent
    reporting guarantees of piece 9b on arbitrary records.
 
+#### Applications whose items no witness expands (#1383)
+
+The witnesses of `ArgumentExpansionExists` expand each written item, each
+binding's application and each initializer's construction list. An
+application's own derivation holds the derivations of its items, except
+where its head reads none of them. These hand-built records in
+`Fixtures/ConstSources.lean`, namespace `Heads`, test those heads.
+Each passes `VerdictInputs.sourceRecords` and has one const slot.
+
+| Record | Module verdict | `FullArguments.read` of the items | Run |
+| --- | --- | --- | --- |
+| `struct Holder<T, const n: u64> { x: T<Run<u8>, n> }` | refused, FN-2 at `T` | none | [8500d01f6](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633) |
+| the same, with `g` stored with the qualifier `u8` after `n` | clean | none | [d3c63a5b8](https://github.com/Ming-Research/Whitefoot/actions/runs/50570618689), [cb2cafc3d](https://github.com/Ming-Research/Whitefoot/actions/runs/50572666137) |
+| `struct Holder<interface G: G<m>> { x: G<m> }` | refused | not read | [8500d01f6](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633) |
+| `f::<Run<u8>, 3>()` and `Wrap<Run<u8>, 3>(v: 1_u8)` | refused, TYPE-8 at the call | not read | [8500d01f6](https://github.com/Ming-Research/Whitefoot/actions/runs/50571713633) |
+
+At `d3c63a5b8` the build stopped on the guard that expected the second
+record to be refused. At `cb2cafc3d` its guards state that it is clean.
+The record is therefore a counterexample to `ConstApplicationExpansions`
+and to `ParameterHeadExpansions`. The type parameter `T` closes its item
+by `Expands.atom`. `fnArgTarget` misses `g` with `.qualified`, which
+`missRejection` does not report. Chapter 6's `expandArgs` fails at `g`, so
+FN-2 has no list to compare at `T`. GRAM-5 has no place for a qualifier on
+a bare IDENT. #1418's source-record check of a callable path against its
+qualifier count refuses the record. It is on that work's branch at
+`a82779804`, not on main.
+
+The other three records are refused, but no premise of the proof says
+why. The interface application is the root of a written type, and
+`Expands.group` holds no derivation of its binder items. A binder that
+names a binding needs that binding's own expansion. A run written as a
+call's type argument makes the item's witness expand only the run's
+element (`referentBody`). TYPE-8 refuses it when it elaborates; when it
+does not elaborate, only the typing reports remain.
+
 ## Cost of visiting instances
 
 In Chapter6 2178–2199 the acyclic trial calls the next template twice,
