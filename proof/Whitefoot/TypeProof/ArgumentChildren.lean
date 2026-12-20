@@ -208,8 +208,8 @@ theorem Children.project (each : Children sc pt s ws) (encoding : ArgumentEncodi
     (site : Site) :
     ∃ as ts, (expandArgs sc pt site ws).1 = some as ∧ TypeInputs sc pt s ws ts ∧
       ContainsTypes sc pt s ws ts ∧ ts.length ≤ as.length ∧ (as = [] → Tracked sc pt s ws []) := by
-  obtain ⟨_, law⟩ := encoding
   obtain ⟨vs, xs, ts, tr, inputs, contains, insert⟩ := each.stream encoding site
+  obtain ⟨_, law⟩ := encoding
   obtain ⟨ys, ok, kinds⟩ := law.expandedKinds (expansion_at tr.read site)
   obtain ⟨as, success, all, le⟩ := insert [] ys (congrArg Prod.fst ok)
   have lengths : ys.length = xs.length := by simpa using congrArg List.length kinds

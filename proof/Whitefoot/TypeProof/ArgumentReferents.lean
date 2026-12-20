@@ -143,10 +143,7 @@ private theorem Readers.paged (r : Readers sc) (columns : TypeColumns)
 
 private theorem contiguous {t : Ty} (read : elabTy sc pt s w = .ok t) :
     elabTy sc pt s (.run :: w) = .ok (.run false t) := by
-  have arg : elabArgs sc pt s false 1 w = .ok ([.ty t], []) := by
-    unfold elabTy at read
-    split at read <;> cases read
-    assumption
+  have arg := Scope.oneType read
   simp only [elabArgs] at arg
   simp only [elabTy, elabArgs, List.length_cons, elabItems, StateT.run_bind]
   let binding := fun r b => bindingItems (declCount sc.p) sc r b
@@ -156,30 +153,16 @@ private theorem contiguous {t : Ty} (read : elabTy sc pt s w = .ok t) :
     obtain ⟨⟨es, rest⟩, memo⟩ := pair
     rw [step] at arg
     cases arg
-    rfl
-
-private theorem not_paged {u : Ty} (ok : elabTy sc pt s (.run :: w) = .ok (.run true u)) :
-    False := by
-  unfold elabTy at ok
-  split at ok <;> try contradiction
-  rename_i t read
-  cases ok
-  simp only [elabArgs, elabItems, List.length_cons, StateT.run_bind] at read
-  let binding := fun r b => bindingItems (declCount sc.p) sc r b
-  cases step : (elabItems binding sc pt s false (w.length + 1) 1 w).run [] with
-  | error => rw [step] at read; cases read
-  | ok pair =>
-    obtain ⟨⟨es, tail⟩, memo⟩ := pair
-    rw [step] at read
-    rcases es with _ | ⟨x, es⟩
-    · cases read
-    cases x <;> cases es <;> cases read
+    first | rfl | (rw [step] <;> rfl)
 
 theorem Readers.contiguous (r : Readers sc)
     (src : Slice sc.d none s (.run :: w)) (full : arguments 1 w = true)
     (below : Below sc s (.run :: w)) : Referent sc none s (.run :: w) := by
   rcases r.item src.contiguous full with ⟨xs, tr⟩ | ⟨_, _, _, _, _, _, _, read, path, bad⟩
-  · exact ⟨xs, tr, fun _ hit => (not_paged hit).elim⟩
+  · refine ⟨xs, tr, ?_⟩
+    intro u hit
+    obtain ⟨_, eq, _⟩ := Scope.contiguous hit
+    cases eq
   · have nested : NestedRun sc (.run :: w) :=
       ⟨[w], by simp, by simpa using full, w, List.mem_cons_self, path⟩
     exact (bad.unplaced (below _ (ArgumentExpansion.contiguous read) nested)).elim

@@ -32,7 +32,7 @@ theorem TypeInputs.named {ts : List Ty} {found : Found} (inputs : TypeInputs sc 
     obtain ⟨⟨as, rest⟩, memo⟩ := pair
     rw [step] at read
     cases read
-    rfl
+    first | rfl | (rw [step] <;> rfl)
 
 private theorem Children.named (children : Children sc pt s ws) (encoding : ArgumentEncoding)
     (columns : TypeColumns) (resolved : ∃ found, lookup sc (typeNameUse q pt s) = .ok found) :

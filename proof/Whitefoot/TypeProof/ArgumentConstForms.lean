@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.ArgumentItems
+import Whitefoot.TypeProof.ArgumentHeads
 
 /-! # TYPE-8 at const parameter tokens
 

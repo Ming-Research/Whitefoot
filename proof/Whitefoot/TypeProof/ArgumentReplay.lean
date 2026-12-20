@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.ArgumentExpansion
+import Whitefoot.TypeProof.ArgumentStream
 
 /-! # Elaboration of an item followed by other tokens
 
@@ -139,10 +140,7 @@ private theorem items (read : DeclRef → DeclView → ItemElab (List TArg))
 theorem type {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {t : Ty}
     (ok : elabTy sc pt s w = .ok t) (suffix : TyW) :
     elabArgs sc pt s false 1 (w ++ suffix) = .ok ([.ty t], suffix) := by
-  have arg : elabArgs sc pt s false 1 w = .ok ([.ty t], []) := by
-    unfold elabTy at ok
-    split at ok <;> cases ok
-    assumption
+  have arg := Scope.oneType ok
   simp only [elabArgs] at arg ⊢
   let read := fun r b => bindingItems (declCount sc.p) sc r b
   cases step : (elabItems read sc pt s false (w.length + 1) 1 w).run [] with
