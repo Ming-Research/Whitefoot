@@ -354,7 +354,9 @@ theorem placeEq (p : PlaceW) (w : Bool) :
   | ok found =>
     cases found with
     | «local» l => simp only [wLocal, same p l get]
-    | target t c => first | rfl | (dsimp only; done) | (simp only []; done)
+    | target t c =>
+      cases t <;> (try cases ‹Modules.DeclRef›) <;> cases c <;>
+        first | rfl | (dsimp only; done) | (simp only []; done)
 
 theorem atomEq (a : AtomW) : atomTy (withLocals cx L) pt a = atomTy (withLocals cx L') pt a := by
   cases a <;> simp only [atomTy, elabEq, wBounds, placeEq same, wInv, ↓boolBranch]
