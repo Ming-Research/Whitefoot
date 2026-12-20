@@ -161,7 +161,7 @@ its path; or a type the first case's reading names. -/
 def secondCaseTyOf (src : Source) (ts : List String) : Option Ty :=
   match ts with
   | ["Array", "<", e, ",", n, ">"] =>
-    match firstCaseTyOf [e], n.toNat? with
+    match firstCaseTyOf [e], (arrayCount n).val with
     | some t, some k => some (arrayTy t k)
     | _, _ => none
   | [n] =>
@@ -279,7 +279,7 @@ def secondCaseExprTyIn (src : Source) (env : List (String × MT)) (e : Tree) : O
     | .operation "array_filled" =>
       match callTargs ck with
       | [t, n] =>
-        match firstCaseTyOf [t], n.toNat? with
+        match firstCaseTyOf [t], (arrayCount n).val with
         | some u, some k => some (MT.owned (arrayTy u k))
         | _, _ => none
       | _ => none
