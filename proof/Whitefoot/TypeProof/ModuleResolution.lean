@@ -507,7 +507,8 @@ private theorem binding_clean (h : DeclarationReports sc) : bindingFaults sc sc.
 
 /-! ## Binding targets -/
 
-private def Located (p : Modules.Program) (r : DeclRef) (a : DeclView) : Prop :=
+/-- A reference names a declaration of one of its module's records. -/
+def Located (p : Modules.Program) (r : DeclRef) (a : DeclView) : Prop :=
   ∃ n f, r = .decl n a.name ∧ f ∈ p.recordsOf n ∧ a ∈ (p.view f).decls
 
 private theorem visible_located {name : String} (hf : f ∈ p.recordsOf m)
@@ -572,9 +573,11 @@ private theorem alias_located {a : Modules.AliasView} {r : DeclRef}
   all_goals refine found _ _ _ (item_registered (m := m) (a := a) ?_) (by assumption)
   all_goals assumption
 
-private theorem name_located {name : String} {r : DeclRef}
+/-- A name alone resolves, in any domain, to a declaration of a record of
+the module its reference names. -/
+theorem name_located {name : String} {r : DeclRef} {dom : Domain}
     (src : SourceFormat p) (hf : f ∈ p.recordsOf m)
-    (h : Modules.resolveName pr p m f .typeName name = some (.decl r d)) : Located p r d := by
+    (h : Modules.resolveName pr p m f dom name = some (.decl r d)) : Located p r d := by
   unfold Modules.resolveName at h
   split at h
   · split at h
