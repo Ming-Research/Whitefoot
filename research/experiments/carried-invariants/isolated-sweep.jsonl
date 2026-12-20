@@ -1,0 +1,12 @@
+{"depth":1,"declared":true,"refusal":null,"isolated":{"items":2,"enumerate":[41,4954,[]],"lift":[305,8160,[]]}}
+{"depth":2,"declared":true,"refusal":null,"isolated":{"items":4,"enumerate":[99,13048,[]],"lift":[613,19008,[]]}}
+{"depth":3,"declared":true,"refusal":null,"isolated":{"items":8,"enumerate":[217,38612,[]],"lift":[1225,42624,[]]}}
+{"depth":4,"declared":true,"refusal":null,"isolated":{"items":16,"enumerate":[449,103500,[]],"lift":[2449,94464,[]]}}
+{"depth":5,"declared":true,"refusal":null,"isolated":{"items":32,"enumerate":[907,260156,[]],"lift":[4897,207360,[]]}}
+{"depth":6,"declared":true,"refusal":null,"isolated":{"items":64,"enumerate":[1815,626588,[]],"lift":[9793,451584,[]]}}
+{"depth":7,"declared":true,"refusal":null,"isolated":{"items":128,"enumerate":[3621,1465052,[]],"lift":[19585,976896,[]]}}
+{"depth":8,"declared":true,"refusal":null,"isolated":{"items":256,"enumerate":[7221,3352540,[]],"lift":[39169,2101248,[]]}}
+{"depth":9,"declared":true,"refusal":null,"isolated":{"items":512,"enumerate":[14407,7547996,[]],"lift":[78337,4497408,[]]}}
+{"depth":10,"declared":true,"refusal":null,"isolated":{"items":1024,"enumerate":[28763,16779228,[]],"lift":[156673,9584640,[]]}}
+{"depth":11,"declared":true,"refusal":null,"isolated":{"items":2048,"enumerate":[57457,36921692,[]],"lift":[313345,20348928,[]]}}
+{"depth":12,"declared":true,"refusal":null,"isolated":{"items":4096,"enumerate":[114825,80565980,[]],"lift":[626689,43057152,[]]}}
