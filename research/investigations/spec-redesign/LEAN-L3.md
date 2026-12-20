@@ -817,6 +817,27 @@ For this field the only `Use` containing the application of `P` has
 the field's site. A report at the type's span alone therefore fails
 the completeness clause of `GraphDecides` as that statement stands.
 
+**Equal applications at different positions.** The [paired field
+probe](https://github.com/Ming-Research/Whitefoot/actions/runs/50590305506/job/156102596890)
+at `7c7ee5d82` checked both the edges of `WrittenGraph.build` and the
+FN-6 reports of `moduleStaged`. The field type in the record was
+`Box<Result<P<Option<T>>, P<Option<T>>>>`. The graph had one self-edge
+and one report, both at the field [23, 69). Replacing the second
+application with `P<T>` gave two self-edges and one report, all at the
+field [23, 61). Thus the equal applications already lost a position
+before reporting. Unequal applications retained both edges but lost
+both type spans.
+
+The graph needs the source of the use and the type supplying the
+argument. In both records the first occurrence is [40, 52). The second
+is [54, 66) for the repeated application and [54, 58) for the unchanged
+forwarding. Both occurrences belong in the graph. Only the growing
+ones give reports. The choice on #1060 is to keep both locations in
+the graph. Finding them again at report time would leave the first
+record's two dependencies indistinguishable to other graph readers.
+Sharing a computed argument still permits a list of all its written
+positions.
+
 ### Name lookup and the inventory (#1058)
 
 Can the module verdicts supply the local checks, distinct identities and
