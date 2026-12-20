@@ -2876,6 +2876,15 @@ entry's `typesOf`. `opRowType` gives no row for `imin` at `[u8]`. With
 operand. OP-7 selects a row by all the operands a call writes
 (`spec/next/kernel-spec.md`, line 1546).
 
+A borrowed operand drops out the same way. In
+`let a = 1_u8; let z = imin(&a, 1_u8);` the walk binds `z` from the list
+`[u8]`.
+[`proof` run 50571680411](https://github.com/Ming-Research/Whitefoot/actions/runs/50571680411)
+passed these guards at `eae5771a6`. Here `externalAt` drops the
+reference too and asks the table at the same `[u8]`, so a wrong row
+fails `ExternalResults`. The call still takes a result for a list that
+OP-7 never selects.
+
 Two model facts make a local visible before the walk binds it.
 `Region.coversStmt` in `Names.lean` covers every later statement of a
 block for `.afterStmt`, the inner block of a value initializer included.
