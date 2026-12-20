@@ -2126,17 +2126,18 @@ def RowHeldFit : Prop :=
     fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true →
     heldFits d.R.tc d.store d.ctl.pendingDest d.b h.name w.held = true
 
-/-- Part 6c3: on entry to or after node `j` of function `fn` of an accepted,
-formed program, a valid reference variable's location rooted at an own-mode
-binding of the function has that binding live in the analysis's state
-[REF-1, REF-2]. Item 1519 proves it; item 1518 takes it at a row's states
-(`d.input`, `d.output`), where a value the binding held no longer fits once
-the binding is dead. -/
+/-- Part 6c3: in the input, output and every event prefix of a node
+of an accepted, formed program, each location of a valid reference
+variable rooted at an own-mode binding has that binding live [REF-1,
+REF-2]. An earlier event of the same node can introduce a holder
+that the final event invalidates. -/
 def ValidRootsLive : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (fn j : Nat) (b : Body Ty)
     (a : AState Ty),
     accepted R.tc R.pr R.prog = true → programFormed R.tc R.pr R.prog = true → R.prog[fn]? = some b →
-    (R.stateAt fn j = some a ∨ R.outAt fn j = some a) →
+    (R.stateAt fn j = some a ∨ R.outAt fn j = some a ∨
+      ∃ node input pre, b.nodes[j]? = some node ∧ R.stateAt fn j = some input ∧ pre <+: node.evs ∧
+        a = pre.foldl (fun s e => (evStep (ctxAt R.tc (R.pr fn) b j) s e).1) input) →
     ∀ h ∈ a.holders, h.invalid = none → ∀ l ∈ h.targets, ∀ x, l.root = .binding x →
       b.isOwn x = true → x ∈ a.live
 

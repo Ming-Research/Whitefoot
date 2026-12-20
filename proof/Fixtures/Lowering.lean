@@ -892,16 +892,24 @@ def stateRootFaults (fn : Nat) (b : Body T) (a : AState T) : List String :=
       | .binding x => if b.isOwn x && !a.live.contains x then some s!"function {fn}: {h.name} at {x}" else none
       | _ => none
 
-/-- `stateRootFaults` over the states of each function's pass, on entry to
-each node and after it, over the type table `cells`. A static check of the
-program, made once. -/
+/-- The pass gives both endpoints. Walk the proper nonempty prefixes
+from each input once to include the states between events. -/
 def rootFaults (cells : TypeCells T) (L : Lowered) : List String :=
   (List.range L.prog.length).flatMap fun fn =>
     match L.prog[fn]? with
     | none => []
     | some b =>
       let pass := (analyzeBody cells (L.pr fn) b).pass
-      ((pass.ins ++ pass.outs).filterMap id).flatMap (stateRootFaults fn b)
+      let check := stateRootFaults fn b
+      let endpoints := ((pass.ins ++ pass.outs).filterMap id).flatMap check
+      endpoints ++ (List.range b.nodes.length).flatMap fun j =>
+        match b.nodes[j]?, (pass.ins[j]?).bind id with
+        | some node, some input =>
+          let c := ctxAt cells (L.pr fn) b j
+          (node.evs.dropLast.foldl (fun (acc : AState T × List String) e =>
+            let next := (evStep c acc.1 e).1
+            (next, acc.2 ++ check next)) (input, [])).2
+        | _, _ => []
 
 /-- The checks at a frame about to take a step: that it realizes its node
 (report the first failing clause among its actions, what it leaves and
