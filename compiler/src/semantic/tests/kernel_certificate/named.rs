@@ -244,7 +244,8 @@ fn the_type_lookup_s_instance_reads_its_first_value() {
 /// Writing that comparison and then the instance repeats the first step.
 #[test]
 fn a_type_instance_repeats_its_comparison() {
-    let outcome = part_step("p.value <= 9_u64", "part.value <= 9_u64", false);
+    let (test, step) = part_fixture(false);
+    let outcome = part_step(&test, &step, 0);
     assert_eq!(prf1(&outcome).condition, Condition::Repeated {
         earlier: "use (part.value <= 9_u64);".to_owned()
     });
@@ -254,71 +255,104 @@ fn a_type_instance_repeats_its_comparison() {
 /// but changes the written literal tested for repetition.
 #[test]
 fn a_type_step_keeps_the_written_coefficients() {
-    let doubled = "p.value + p.value <= 18_u64";
-    let outcome = part_step(doubled, "part.value + part.value <= 18_u64", false);
-    assert_eq!(prf1(&outcome).condition, Condition::Repeated {
+    // Active TYPE-11 refuses two data on a side before forming any
+    // function. Record the draft formation of that exact declaration
+    // and use it on the walk with the equivalent single bound at entry.
+    let source = format!("struct Part {{
+  value: u64;
+  invariant small(p): p.value + p.value <= 18_u64;
+}}
+{}", super::MAIN);
+    let relations = super::Relations::start();
+    let certificates = super::Certificates::start();
+    super::with_semantics(source.as_bytes(), |_| ());
+    let certificates = certificates.finish();
+    let relations = relations.finish();
+    let declared = certificates.type_invariants.iter().find(|item| item.name == "small").expect("small");
+    let (test, mut step) = part_fixture(false);
+    let Premise::Named(named) = &mut step.premise else {
+        panic!("the type step");
+    };
+    named.by_type = certificates.type_lookup("small", Some(declared.declaration), &relations);
+    assert!(matches!(named.by_type, Some(Ok(_))), "{named:?}");
+    let doubled = part_step(&test, &step, 1);
+    assert_eq!(prf1(&doubled).condition, Condition::Repeated {
         earlier: "use (part.value + part.value <= 18_u64);".to_owned()
     });
-    let single = part_step(doubled, "part.value <= 9_u64", false);
+    let single = part_step(&test, &step, 0);
     assert!(matches!(single, Outcome::TargetNotDerived(_)), "{single:?}");
 }
 
-/// [PRF-2] Substituting the first value must also work when the
-/// invariant's binder denotes an element at a constant index.
+/// [PRF-2] Substitute the element at a constant index, and compare it
+/// with the same element read through a binding [STATE-3]. Active INV-1
+/// permits only field selections in the comparison's tracked place.
 #[test]
 fn a_type_step_can_name_an_array_element() {
-    let outcome = part_step("p.value <= 9_u64", "parts[0_u64].value <= 9_u64", true);
+    let (test, step) = part_fixture(true);
+    let outcome = part_step(&test, &step, 0);
     assert_eq!(prf1(&outcome).condition, Condition::Repeated {
-        earlier: "use (parts[0_u64].value <= 9_u64);".to_owned()
+        earlier: "use (first.value <= 9_u64);".to_owned()
     });
 }
 
-fn part_step(invariant: &str, comparison: &str, indexed: bool) -> Outcome {
+fn part_fixture(indexed: bool) -> (super::Fixture, Step) {
+    let (binding, comparisons, spelling) = if indexed {
+        ("  let first = parts[0_u64];\n", "    use (first.value <= 9_u64);", "use small(parts[0_u64]);")
+    } else {
+        ("", "    use (part.value <= 9_u64);\n    use (part.value + part.value <= 18_u64);", "use small(part);")
+    };
     let items = format!("struct Part {{
   value: u64;
-  invariant small(p): {invariant};
+  invariant small(p): p.value <= 9_u64;
 }}
 
 fn inner(part: Part, parts: Array<Part, 2>, n: u64) -> r: u64 pure {{
-  invariant target: n <= 9_u64 {{
-    use ({comparison});
+{binding}  invariant target: n <= 9_u64 {{
+{comparisons}
   }}
   return n;
 }}
 ");
-    let fixture = fixture(&items, "inner");
-    let declaration = fixture
+    let test = fixture(&items, "inner");
+    let declaration = test
         .certificates
         .type_invariants
         .iter()
         .find(|name| name.name == "small")
         .expect("small is recorded")
         .declaration;
-    let CheckedType::Nominal(nominal) = fixture.kept.function.parameters[0].ty else {
+    let ty = test.kept.function.parameters[0].ty;
+    let CheckedType::Nominal(nominal) = ty else {
         panic!("the first parameter has a struct type");
     };
-    let by_type = fixture.kept.contracts.type_invariant("small", declaration, nominal);
+    let by_type = test.kept.contracts.type_invariant("small", declaration, nominal);
     assert!(matches!(by_type, Some(Ok(_))));
-    let (outcome, _) = fixture.judge("target", |steps| {
-        let mut later = steps[0].clone();
-        let value = Read {
-            root: Root::Parameter(u32::from(indexed)),
-            steps: if indexed {
-                vec![crate::semantic::kernel::relation::Step::Index(Linear::constant(0))]
-            } else {
-                Vec::new()
-            },
-            version: crate::semantic::kernel::relation::Version::AtPoint,
-            domain: crate::semantic::kernel::relation::DomainSide::ProvedBefore,
-        };
-        later.spelling = if indexed { "use small(parts[0_u64]);" } else { "use small(part);" }.to_owned();
-        later.premise = Premise::Named(Named {
+    let value = Read {
+        root: Root::Parameter(u32::from(indexed)),
+        steps: if indexed {
+            vec![crate::semantic::kernel::relation::Step::Index(Linear::constant(0))]
+        } else {
+            Vec::new()
+        },
+        version: crate::semantic::kernel::relation::Version::AtPoint,
+        domain: crate::semantic::kernel::relation::DomainSide::ProvedBefore,
+    };
+    let step = Step {
+        node: crate::NodePath { components: vec![9] },
+        spelling: spelling.to_owned(),
+        premise: Premise::Named(Named {
             name: "small".to_owned(),
-            values: Ok(vec![Operand::Place(value, fixture.kept.function.parameters[0].ty)]),
+            values: Ok(vec![Operand::Place(value, ty)]),
             lexical: None,
             by_type,
-        });
-        steps.push(later);
+        }),
+    };
+    (test, step)
+}
+
+fn part_step(test: &super::Fixture, step: &Step, comparison: usize) -> Outcome {
+    let (outcome, _) = test.judge("target", |steps| {
+        *steps = vec![steps[comparison].clone(), step.clone()];
     });
     outcome
 }
