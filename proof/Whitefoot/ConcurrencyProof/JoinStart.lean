@@ -68,7 +68,7 @@ theorem memberJoinStart : MemberJoinStart := by
   subst u
   refine ⟨?_, JoinProtection.waitingFrames ctx.ready.wait, ?_, ?_⟩
   · intro i cl hi
-    have mem := ov_mem_of_get _ _ _ hi
+    have mem := List.mem_of_getElem? hi
     obtain ⟨_, _, same, away, defined⟩ := ctx.available.targets cl mem
     have valid := defined _ (JoinProtection.writeAt _ _)
     have live := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp valid).1).1
