@@ -345,7 +345,9 @@ RootFieldsConcrete L3 open
 # ExpandedArguments and LookupByRoleOnly.
 RootCycleTransfer L3 open
 # The sources of the consts of written uses, TypeProof/Sources.lean (#1319).
-# #1553 proves it after #1319 and #1318 merge.
+# #1553 TypeProof/ConstsTraced.lean proves constsTraced_of from
+# ConstApplicationSources, whose expansions (#1383) and receivers (#1385)
+# are open.
 ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
 # TypeProof/BoundaryConsts.lean: boundaryConstsQuiet_of derives it from the
