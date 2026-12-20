@@ -1377,6 +1377,70 @@ example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
         rfl, rfl, tagRead finish.site⟩ ?_
     simp only [typeApplicationFault, expandArgs, expandArgsAt, List.mapM_nil] <;> rfl
 
+-- C forwards B's run. The selected helper's argument is written at
+-- B's entry, even though C's entry has no child tokens of its own.
+private def relay : BindEntry :=
+  { member := "run", fn := ⟨.here, ["B", "run"]⟩, site := cat 98 105 }
+private def outer := bindingView "C" "I" [tyP "u8"] [relay] (cat 90 108)
+private def chain (d : DeclView) :=
+  let p := constructed [.decl tag, .decl target, .decl bound,
+    .decl (unitFnAt "helper" 82 [{ name := "A" }]), .decl outer]
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+private def forwarded : ArgumentPosition := ⟨chain outer, none, relay.site, 1, 0⟩
+private def choice : Selection := ⟨forwarded, [entryItem relay], 0, [0], fn, none⟩
+
+#guard (chain outer).p.unitModules == [bundleModule] &&
+  (type6Inventory fixtureParams l3Fixture (chain outer).p bundleModule).isEmpty &&
+  nominalHeader (chain outer) tagId == some [.ty] && !fitsNominal (chain outer) tagId [] &&
+  (argumentFaults (chain bound)).contains (nominalRejection (cat 71 74) tagId [.ty] [])
+
+private theorem noEmptyPath {o out : ArgumentPosition} {s j path} :
+    ¬ SuppliesNominal out o s [] j path := by
+  intro h
+  cases h with
+  | written => rename_i p _ _; cases p
+  | child => rename_i p _ _ _; cases p
+  | binding | entry => rename_i p _ _ _ _ _ _; cases p
+
+private theorem noMemberPath {o : ArgumentPosition} {q : Path} {out : ArgumentPosition}
+    (read : Expands o.sc o.pt o.parent [[.fnArg q 0]] [fn]) :
+    ¬ SuppliesNominal out o o.parent [[.fnArg q 0]] 0 [0] := by
+  have pick : Picks o.sc o.pt o.parent o.tok [[.fnArg q 0]] 0 o.tok [.fnArg q 0] 0 :=
+    .first _ _ _ _ _ read (by decide)
+  intro h
+  cases h with
+  | binding | entry =>
+    rename_i p _ _ _ _ _ _
+    cases (pick.unique p).2.1
+  | child =>
+    rename_i items p splitItems _ inner
+    have eq := (pick.unique p).2.1
+    cases eq
+    cases items with
+    | nil => exact noEmptyPath inner
+    | cons => cases splitItems
+
+set_option maxRecDepth 4096 in
+example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
+    ¬ choice.report tagId [.ty] [] := by
+  have read : Expands (chain outer) none relay.site [entryItem relay] [fn] := by
+    refine .boundMember _ _ _ relay.fn (.decl bundleModule "B") bound 0 (chain bound)
+      [.int 8 false, fn] fn rfl rfl ?_ rfl rfl
+    refine .binding _ _ _ (here "B") (.decl bundleModule "B") bound (chain bound)
+      (here "I") [tyP "u8"] (chain target) [.int 8 false] [fn] rfl rfl rfl
+      ⟨.decl bundleModule "I", target, rfl, rfl⟩ ?_ rfl rfl ?_
+    · exact .atom _ _ _ _ (.int 8 false) _ (by intro _ _ _ h; cases h) rfl
+        (by intro _ _ _ h; cases h) rfl
+    · exact .function _ _ _ (here "helper") 1 (tyN "Tag") [tyN "Tag"] _
+        (.decl bundleModule "helper") [memberTag] rfl rfl rfl rfl
+        (.nominal _ _ _ (here "Tag") 0 [] [] tagId [] [] [] rfl rfl rfl (.nil ..))
+  refine ⟨.written forwarded (entryItem relay) [fn] 0 [0] rfl rfl
+    (.inr ⟨rfl, relay, List.mem_cons_self .., rfl, rfl⟩) ⟨[], [], rfl, rfl⟩
+    (.inr (.inr ⟨0, relay, rfl, rfl, rfl⟩)) read rfl
+    (.function _ [memberTag] 0 memberTag [] _ rfl (.self _)), ?_⟩
+  rintro ⟨out, _, _, _, supply, _⟩
+  exact noMemberPath (o := forwarded) (q := relay.fn) (out := out) read supply
+
 end EntryOrigin
 
 -- Both parameters fall back to the member span. The error may differ
