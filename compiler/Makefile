@@ -736,13 +736,15 @@ frame-pool-poison-sanitize: $(COMPLETION_TMP)/frame-pool-poison-test
 		ASAN_OPTIONS=detect_leaks=0:exitcode=86 "$(COMPLETION_TMP)/frame-pool-poison-test" "$$probe" || failed=1; \
 	done; \
 	for probe in uncarved returned arena-tail arena-spare; do \
+		line=$$(grep -nF "/* $$probe */" "$(COMPLETION_DIR)/frame_pool_poison_test.c" | cut -d: -f1); \
 		log="$(COMPLETION_TMP)/frame-pool-$$probe.log"; \
 		status=0; \
 		ASAN_OPTIONS=detect_leaks=0:exitcode=86 "$(COMPLETION_TMP)/frame-pool-poison-test" "$$probe" > "$$log" 2>&1 || status=$$?; \
 		printf '%s: exit %s\n' "$$probe" "$$status"; \
 		cat "$$log"; \
-		if [ "$$status" -ne 86 ] || ! grep -q 'ERROR: AddressSanitizer: use-after-poison' "$$log" || \
-			! grep -Eq '#0 .*frame_pool_poison_test\.c:' "$$log"; then failed=1; fi; \
+		if [ -z "$$line" ] || [ "$$status" -ne 86 ] || \
+			! grep -q 'ERROR: AddressSanitizer: use-after-poison' "$$log" || \
+			! grep -Eq "#0 .*frame_pool_poison_test\.c:$$line:" "$$log"; then failed=1; fi; \
 	done; exit "$$failed"
 
 driver-service-tsan: $(COMPLETION_TMP)/driver-service-tsan
@@ -893,7 +895,7 @@ completion-core-read-test: $(COMPLETION_TMP)/core-read-probe
 	"$(COMPLETION_TMP)/core-read-probe" "$(COMPLETION_TMP)"
 
 completion-sanitize: $(COMPLETION_TMP)/harness-sanitize completion-core-read-sanitize \
-		completion-default-route-sanitize driver-service-sanitize
+		completion-default-route-sanitize driver-service-sanitize frame-pool-poison-sanitize
 	@mkdir -p "$(COMPLETION_TMP)"
 	$(NO_CORE_DUMPS) $(NATIVE_REQUIREMENT) ASAN_OPTIONS=detect_leaks=0 "$(COMPLETION_TMP)/harness-sanitize" "$(COMPLETION_TMP)"
 	@if [ "$$(uname -s)" = Linux ]; then \

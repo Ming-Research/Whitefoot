@@ -29,7 +29,7 @@
 | 分发 | `whitefootc --dispatch-ledger program.wf -o program` | 每个包着 `match` 的循环，是否拆成每个分支一个函数；没拆时，第一个未满足的条件 |
 | 锁 | `whitefootc --lock-ledger program.wf -o program` | 每个原子语句要拿的锁组，以及它在哪些路径上、在守卫之前还是之后拿到 |
 | 并行 | `whitefootc --par-ledger program.wf` | 每个并行决定及其理由；加 `--par` 后，看实际分出去的任务 |
-| 内存 | 程序内调用 `std::process::heap_in_use(&meter)` 和 `std::process::resident_bytes(&meter)`，两者都要传 `MemoryMeter` 的引用 | `heap_in_use` 按运行时授予的大小计入正在使用的等待调用帧块。空块留作备用时扣除，再次存放帧时计回。`resident_bytes` 读取宿主报告的驻留内存，宿主不报告时为无。 |
+| 内存 | 程序内调用 `std::process::heap_in_use(&meter)` 和 `std::process::resident_bytes(&meter)`，两者都要传 `MemoryMeter` 的引用 | `heap_in_use` 读取程序的堆占用，按运行时授予的大小计入正在使用的等待调用帧块。空块留作备用时扣除，再次存放帧时计回。`resident_bytes` 读取宿主报告的驻留内存，宿主不报告时为无。 |
 
 没有任何一个账本证明会停。
 

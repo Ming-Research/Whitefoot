@@ -105,12 +105,12 @@ int main(int argc, char **argv) {
     block[granted - 1u] = 1u;
     if (strcmp(argv[1], "uncarved") == 0) {
         volatile unsigned char *unallocated = wf_pool_cursor;
-        *unallocated = 1u;
+        *unallocated = 1u; /* uncarved */
         return 0;
     }
     wf_pool_give((void *)block, granted);
     if (strcmp(argv[1], "returned") == 0) {
-        return block[granted - 1u];
+        return block[granted - 1u]; /* returned */
     }
     block = wf_pool_take(64u, &granted);
     block[granted - 1u] = 0u;
@@ -121,11 +121,11 @@ int main(int argc, char **argv) {
     volatile unsigned char *frame = wf_context_allocate(&context, 4096u);
     frame[4095] = 1u;
     if (strcmp(argv[1], "arena-tail") == 0) {
-        return frame[4096];
+        return frame[4096]; /* arena-tail */
     }
     wf_context_release(&context, (void *)frame);
     if (strcmp(argv[1], "arena-spare") == 0) {
-        return frame[4095];
+        return frame[4095]; /* arena-spare */
     }
     if (strcmp(argv[1], "live") != 0) {
         return 2;

@@ -1031,6 +1031,26 @@ __attribute__((weak)) int wf__coro_done(void *frame) {
 #define WF_POOL_REGION_BYTES ((size_t)64u * 1024u * 1024u)
 #define WF_POOL_LARGE_GRAIN ((size_t)64u * 1024u)
 
+/* The host mappings do not describe the pool's block or frame lifetimes to
+ * AddressSanitizer. Its interface declarations also work with packaged
+ * toolchains that ship the runtime library without the sanitizer headers. */
+#if defined(__SANITIZE_ADDRESS__)
+#define WF_POOL_ADDRESS_CHECKS 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define WF_POOL_ADDRESS_CHECKS 1
+#endif
+#endif
+#ifdef WF_POOL_ADDRESS_CHECKS
+void __asan_poison_memory_region(void const volatile *addr, size_t size);
+void __asan_unpoison_memory_region(void const volatile *addr, size_t size);
+#define WF_POOL_POISON(addr, size) __asan_poison_memory_region((addr), (size))
+#define WF_POOL_UNPOISON(addr, size) __asan_unpoison_memory_region((addr), (size))
+#else
+#define WF_POOL_POISON(addr, size) ((void)0)
+#define WF_POOL_UNPOISON(addr, size) ((void)0)
+#endif
+
 typedef struct wf_pool_block wf_pool_block;
 struct wf_pool_block {
     wf_pool_block *next;
@@ -1107,7 +1127,9 @@ static void wf_pool_retire_region(void) {
         size = (size_t)1u << (WF_POOL_SMALLEST_SHIFT + index);
         while (wf_pool_remaining >= size) {
             wf_pool_block *block = (wf_pool_block *)(void *)wf_pool_cursor;
+            WF_POOL_UNPOISON(block, sizeof(*block));
             block->next = wf_pool_released[index];
+            WF_POOL_POISON(block, size);
             wf_pool_released[index] = block;
             wf_pool_cursor += size;
             wf_pool_remaining -= size;
@@ -1166,6 +1188,7 @@ static void *wf_pool_take_locked(size_t bytes, size_t *granted) {
     *granted = size;
     if (wf_pool_released[index] != NULL) {
         wf_pool_block *reused = wf_pool_released[index];
+        WF_POOL_UNPOISON(reused, size);
         wf_pool_released[index] = reused->next;
         return reused;
     }
@@ -1176,12 +1199,14 @@ static void *wf_pool_take_locked(size_t bytes, size_t *granted) {
         if (region == NULL) {
             wf_context_exhausted();
         }
+        WF_POOL_POISON(region, WF_POOL_REGION_BYTES);
         wf_pool_cursor = region;
         wf_pool_remaining = WF_POOL_REGION_BYTES;
     }
     block = wf_pool_cursor;
     wf_pool_cursor += size;
     wf_pool_remaining -= size;
+    WF_POOL_UNPOISON(block, size);
     return block;
 }
 
@@ -1199,12 +1224,17 @@ static void wf_pool_give_block(void *block, size_t granted, int counted) {
     }
     if (granted > WF_POOL_LARGEST) {
         wf_spin_unlock(&wf_pool_lock);
+        /* A subsequent host mapping at this address starts with fresh shadow. */
+        WF_POOL_UNPOISON(block, granted);
         wf_pool_host_release(block, granted);
         return;
     }
     index = wf_pool_class_of(granted);
     released = (wf_pool_block *)block;
+    /* Free-list links are accessible only while the pool lock is held. */
+    WF_POOL_UNPOISON(released, sizeof(*released));
     released->next = wf_pool_released[index];
+    WF_POOL_POISON(released, granted);
     wf_pool_released[index] = released;
     wf_spin_unlock(&wf_pool_lock);
 }
@@ -2660,6 +2690,7 @@ static void *wf_context_allocate(wf_context *context, uint64_t bytes) {
             }
             fresh = (wf_context_chunk *)wf_pool_take_block(WF_CONTEXT_CHUNK_HEADER + wanted, &granted, 0);
             fresh->capacity = granted - WF_CONTEXT_CHUNK_HEADER;
+            WF_POOL_POISON((unsigned char *)fresh + WF_CONTEXT_CHUNK_HEADER, fresh->capacity);
         }
         fresh->used = 0;
         fresh->previous = chunk;
@@ -2670,6 +2701,7 @@ static void *wf_context_allocate(wf_context *context, uint64_t bytes) {
     }
     frame = (unsigned char *)chunk + WF_CONTEXT_CHUNK_HEADER + chunk->used;
     chunk->used += rounded;
+    WF_POOL_UNPOISON(frame, (size_t)bytes);
     return frame;
 }
 
@@ -2683,6 +2715,7 @@ static void wf_context_release(wf_context *context, void *frame) {
     if ((unsigned char *)frame < base || (unsigned char *)frame >= base + chunk->used) {
         wf_bridge_fail("a frame was released out of order");
     }
+    WF_POOL_POISON(frame, (size_t)(base + chunk->used - (unsigned char *)frame));
     chunk->used = (size_t)((unsigned char *)frame - base);
     if (chunk->used == 0 && chunk->previous != NULL) {
         context->arena = chunk->previous;
