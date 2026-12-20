@@ -5408,6 +5408,17 @@ def refusedFieldLists : List (String × Lowered) :=
     (n, judgedPremisesHold L, premisesMissed L, realizedThroughout (checkRun L)))
   (refusedFieldLists.map fun (n, _) => (n, true, ["callsTyped"], true))
 
+-- Equal field types leave declaration order and repetition to GRAM-8.
+#eval expectEq "field indices in a struct, an owned arm and a reference arm"
+  ([[("a", 0), ("b", 1)], [("a", 1), ("b", 0)], [("a", 0), ("b", 0)]].map fun bs =>
+    let own : Body T := { locals := [("p", "Pair", .own), ("e", "E", .own),
+      ("a", "u64", .own), ("b", "u64", .own)] }
+    let refs : Body T := { locals := [("r", "E", .ref), ("a", "u64", .ref), ("b", "u64", .ref)] }
+    (evTyped cells [own] 0 own (.destructure (bare (B "p")) bs []),
+     evTyped cells [own] 0 own (.select (mv (B "e")) 0 bs []),
+     evTyped cells [refs] 0 refs (.selectRef (via "r") 0 bs)))
+  [(true, true, true), (false, false, false), (false, false, false)]
+
 -- A refused list may meet every premise: the release statement's step
 -- premise refuses one that loses or repeats a handle (below). A run of one
 -- that meets every premise has no finding of any statement.
@@ -5717,11 +5728,16 @@ def atomicClaim : Lowered :=
         | row => row
       | row => row)] }
 
+-- The harness keeps running past a failed realization check. The stale
+-- reference still fails trace validity at the read in that unchecked run.
 #eval expectEq "atomic entry through the same object twice: ordinary write and claim"
-  ([atomicTwice, atomicClaim].map fun L =>
-    let r := checkRun L 40
-    (judgedPremisesHold L, premisesMissed L, r.findings, r.machine.ended.isSome))
-  [(true, [], [], true), (true, [], [("realizes", "function 0 node 3")], true)]
+  (let good := checkRun atomicTwice 40
+   let bad := checkRun atomicClaim 40
+   (premisesHold atomicTwice && premisesHold atomicClaim, good.findings,
+    good.machine.ended.isSome && bad.machine.ended.isSome, bad.of "realizes",
+    bad.of "RowEntryHolder", bad.of "StaticValidityIsRefValid"))
+  (true, [], true, ["function 0 node 3: what it leaves"], [],
+    ["function 0 node 4: v", "function 0 node 5: v"])
 
 /- A claim on the value written by an assignment has no reference to
 record. This checks the scope of the ownership premise alone [REF-1]. -/
