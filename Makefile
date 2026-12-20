@@ -189,25 +189,27 @@ design-ready:
 	@$(DESIGN_BASE_SH); \
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
-# These three suites have their own temporary directories, locks and
-# records. Let them wait for their child processes while the other checks
-# run. Make waits for both recipes and propagates either failure.
-.PHONY: _repository-tools _repository-files
+# The tools and measurement cache tests use isolated temporary state.
+# Run them alongside the file checks in three independent recipes.
+# The recursive make propagates a failure from any recipe.
+.PHONY: _repository-tools _repository-files _repository-cache
 repository-invariants:
-	@$(MAKE) --no-print-directory -j2 _repository-tools _repository-files
+	@$(MAKE) --no-print-directory -j3 _repository-tools _repository-files _repository-cache
 
 _repository-tools:
 	@sh .github/test-run-check.sh
 	@sh .github/host-toolchain.sh --self-test
 	@bash .github/test-proof-check.sh
 
+_repository-cache:
+	@bash .github/test-measure-build-cache.sh
+	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
+
 _repository-files:
 	@$(PY) .github/check-research-inputs.py --self-test
 	@$(PY) .github/check-research-inputs.py
 	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
-	@bash .github/test-measure-build-cache.sh
-	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
 	@bash .github/test-measurement-details.sh
 	@$(PY) .github/measure-firn.py --self-test
 	@$(PY) .github/recompute-time-budgets.py --self-test
