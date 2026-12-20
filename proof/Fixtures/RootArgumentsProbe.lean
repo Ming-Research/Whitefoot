@@ -153,7 +153,7 @@ private def implementation : DeclView :=
     generic := true }
 
 private def program (fields : List FieldView) : Program :=
-  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := stdDir,
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
     graphs := [([], { rows := [row [] []] })], main := .graph [],
     records := [(rootIface, { items := [.decl (declaration fields)] }),
                 (rootMain, { items := [.decl implementation] })] }
