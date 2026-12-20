@@ -2295,7 +2295,7 @@ private def dbgFound (sc : NameScope) (x : String) : String :=
    dbgFound bridgeScope "y", dbgFound stdFile "b", dbgFound stdFile "c", dbgFound stdFile "x",
    s!"v20 {(namedConstValue sc 20 (.decl rootMod "a") first).isSome}",
    s!"std {(namedConstValue sc 20 (.decl std "a") first).isSome}",
-   s!"bound {FullArguments.bound p}"]
+   s!"bound {Kernel.L3.FullArguments.bound p}"]
 
 -- A chain that returns to its start has no value at any depth.
 #guard
