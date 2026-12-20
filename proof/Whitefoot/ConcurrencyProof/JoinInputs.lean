@@ -196,9 +196,7 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
         have atCut := (absent o).2 y k start birth out (toAfter.trans (alone ctx newCut)) outNone
         exact agreesState root (by rw [root]; exact atCut.trans atStart.symm)
       · have held : ∀ o, a.place.root = .state o → o ∈ b.starter.reach.holding :=
-          fun o root => by
-            by_contra nothing
-            exact born ⟨o, root, nothing⟩
+          fun o root => Classical.byContradiction fun nothing => born ⟨o, root, nothing⟩
         have agree := keep a.place
           (storage_of ord fun o root => by rw [reach]; exact held o root)
           (fun name' root => sourced.siblings a access ord z' input.child (Ne.symm ne)
