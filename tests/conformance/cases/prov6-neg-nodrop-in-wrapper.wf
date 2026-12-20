@@ -1,0 +1,15 @@
+nodrop struct Guard {
+  value: Box<u64>;
+}
+
+struct Wrapper {
+  nested: Guard;
+}
+
+fn take(holder: Wrapper) -> result: Box<u64> pure {
+  return move holder.nested.value;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

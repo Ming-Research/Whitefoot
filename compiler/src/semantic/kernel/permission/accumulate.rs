@@ -187,7 +187,7 @@ pub(crate) fn accumulating(
                         tags.insert((met.point, met.index), Accumulation::Mark(marked));
                     }
                 }
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) => {
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) => {
                     if let (Some(summaries), Some(argument)) = (summaries.as_deref_mut(), met.access.argument)
                         && let Some(row) = summaries.summary(call.callee.0, argument as usize)?
                     {
