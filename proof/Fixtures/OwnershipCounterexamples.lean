@@ -7649,8 +7649,8 @@ private def directSliceAfterSwap (hi : Nat := 2) (overwrite : Bool := false) : L
 
 /-- Check one row with exactly the given entry facts. -/
 private def exchangeRowRules (body : Body T) (entry : AState T) (facts : List (Query T))
-    (events : List (Ev T)) : List String :=
-  let ctx : Ctx T := { tc := cells, pr := fun _ q => facts.contains q, body, node := 0 }
+    (events : List (Ev T)) (tc : TypeCells T := cells) : List String :=
+  let ctx : Ctx T := { tc, pr := fun _ q => facts.contains q, body, node := 0 }
   (passEvents ctx entry events).2.map (·.rule)
 
 private def exchangeRowBody : Body T :=
@@ -7675,6 +7675,15 @@ private def exchangeRowEntry : AState T :=
   expectEq "both operands of the next exchange owe their formation bounds"
     (test true [.ltLen 2 (B "a")], test false [.ltLen 2 (B "a")], test false [.ltLen 2 (B "b")])
     (["OP-4"], ["OP-4"], [])
+
+#eval do
+  let range : StepR T := .range "Array<u64>" 0 2
+  let item := at_ "a" [range, .index "Range<u64>" 0]
+  let test := fun (left : Bool) (bound : RPlace T) => exchangeRowRules exchangeRowBody exchangeRowEntry
+    [.le 0 2, .leLen 2 bound, .ltLen 0 (at_ "b" [range])]
+    [.swap (B "a") (B "b"), if left then .swap item (B "x") else .swap (B "x") item]
+  expectEq "a bounded index does not discharge the range of an exchange operand"
+    (test true (B "a"), test false (B "a"), test false (B "b")) (["REF-4"], ["REF-4"], [])
 
 #eval do
   let body : Body T := {
@@ -7711,6 +7720,22 @@ private def exchangeRowEntry : AState T :=
       .formRange "slice" (via "page") 0 1]
   expectEq "an append preserves a page's captured length"
     (test [.le 0 1, .leLen 1 (via "page")], test [.le 0 1, .leLen 1 (B "p")]) ([], ["REF-4"])
+
+#eval do
+  let paged : T := "Paged<Array<u64>>"
+  let tc : TypeCells T := { cells with
+    elem := fun t => if t == paged then some "Array<u64>" else cells.elem t
+    window := fun t => t == paged || cells.window t
+    pageSize := fun t => if t == paged then 4 else cells.pageSize t
+    rangeKind := fun t => if t == paged then some .run else cells.rangeKind t }
+  let body : Body T := { exchangeRowBody with locals := ("p", paged, .own) :: exchangeRowBody.locals }
+  let entry := { exchangeRowEntry with
+    live := "p" :: exchangeRowEntry.live
+    holders := [{ name := "s", targets := [.cover (at_ "p" [.page paged 0]) (0, "s") []] }] }
+  let test := fun base => exchangeRowRules body entry [.le 2 2, .leLen 2 base]
+    [.swap (via "s") (B "b"), .formRange "slice" (via "s") 2 2] tc
+  expectEq "a window below a page cover uses the exchanged length"
+    (test (via "s"), test (B "b")) (["REF-4"], [])
 
 /-- Page zero is selected through a reference rebound earlier in the row.
 The entry binding names a one-element window. -/
