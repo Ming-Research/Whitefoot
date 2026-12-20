@@ -3647,6 +3647,86 @@ propagation on one host by breaking the cache key and the refusal
 status separately in temporary copies. Require a nonzero stage exit
 at the corresponding assertion in each case.
 
+**EPYC 7763.** [Run 50567489905](https://github.com/Ming-Research/Whitefoot/actions/runs/50567489905)
+at `3cee1b6ff` measured three 7763 hosts. Times are seconds. The
+first pair isolates the invocation in the original over-budget tree.
+The second pair uses all checks on the later tree. All twelve runs
+exited 0. The two full schedules gave matching command traces as above.
+
+| Job | Order | `ee7db565a` without lock test | With it | Difference | `077619f20` | With third recipe | Saved |
+|---|---|---:|---:|---:|---:|---:|---:|
+| [2](https://github.com/Ming-Research/Whitefoot/actions/runs/50567489905/job/156031554504) | forward | 29.75 | 35.46 | 5.71 | 35.06 | 26.54 | 8.52 |
+| [1](https://github.com/Ming-Research/Whitefoot/actions/runs/50567489905/job/156031554477) | reverse | 30.88 | 36.83 | 5.95 | 36.64 | 28.20 | 8.44 |
+| [4](https://github.com/Ming-Research/Whitefoot/actions/runs/50567489905/job/156031554466) | reverse | 30.42 | 36.47 | 6.05 | 35.86 | 27.65 | 8.21 |
+
+Each control crossed back below 35 s. The extra work added to the
+files recipe by `b3d4e3dd7` suffices to explain crossing the line on
+this model. It was already in the parent of the proof change. A
+[subsequent full Gate](https://github.com/Ming-Research/Whitefoot/actions/runs/50565109783/job/156024349953)
+on `077619f20` took 36.55 s, including 6.439 s reported by the lock test.
+
+On that tree in the paired jobs, files took 35.06–36.63 s with tools
+done in 23.35–24.18 s. With the third recipe, files took 26.53–28.19 s,
+tools 24.84–25.70 s and cache plus lock 13.79–16.41 s. Overlap has a
+cost. The cache test ran for 9.70–10.32 s against 5.35–5.50 s. The
+gain comes from finishing independent checks sooner together. All
+three 7763 pairs, all four 9V74 pairs and both 6975P-C pairs favor
+moving the two commands. The comparison predates the extra unit
+profile cases in `test-gate-matrix.sh` at `2506fe9d1`.
+
+**Failure controls.** On a [9V74 in the same run](https://github.com/Ming-Research/Whitefoot/actions/runs/50567489905/job/156031554263)
+the third recipe on `077619f20` failed with status 1 and the stage with
+status 2 for each of two separate changes. Dropping the overlay from
+the compiler cache key made a build with an overlay share the plain
+entry. After restoring that key, returning 76 for a lock with no
+measurement marker failed the required status of 75 in both
+`test_ambiguous_reservations_and_missing_scope` and
+`test_lost_publication_preserves_legacy_lock`. The checks and their
+expected results are unchanged in the proposed schedule.
+
+**Budget sample.** The [stage records](repository-invariants-gate-2026-12.tsv)
+come from the logs of the Linux static jobs of full engine Gate checks
+after [item 1300](https://github.com/Ming-Research/Whitefoot/actions/runs/49677803457)
+through [the check of 1ae7267a7](https://github.com/Ming-Research/Whitefoot/actions/runs/50565797718).
+For each distinct run take the job for the checked commit, the exact
+model name and the time and exit status on the stage's `== END` line.
+The 127 readings give 123 distinct runs, each with one finish and exit
+0. Through `ee7db565a` there were 121, of which 52 precede the engine's
+stage records and 11 more lacked a model there. The logs recover both
+sets. Only the two original jobs overran through that point. The next
+two checks add the 7763 overrun above and a 32.95 s 9V74. The fast
+static job does not log the CPU model in its setup. The probes have
+separate labels and contribute no Gate samples.
+
+The table shows what applying the Linux rule to the full historical
+window would give. The calculation uses hundredths as in
+`.github/recompute-time-budgets.py`, at most 50 successful stage runs
+per exact model, and 20 to qualify. The owner column for 8573C would
+take the larger of 40 s from its own data and the largest recomputed
+value of 50 s. The two unmapped CPUs use the row's largest Linux value.
+
+| CPU | Runs | Short of 20 | Median s | Max s | Historical calculation s | Existing s |
+|---|---:|---:|---:|---:|---:|---:|
+| EPYC 7763 | 23 | 0 | 29.79 | 37.58 | 50 | 35 |
+| EPYC 9V74 | 17 | 3 | 28.88 | 40.38 | keep | 35 |
+| EPYC 9V45 | 14 | 6 | 24.10 | 27.70 | keep | 30 |
+| Xeon 8573C | 13 | 7 | 28.54 | 32.31 | 50 | 35 |
+| Xeon 6975P-C | 49 | 0 | 22.62 | 23.83 | 30 | 35 |
+| Xeon 6973P-C | 5 | 15 | 25.36 | 26.45 | largest | 35 |
+| Xeon 8370C | 2 | 18 | 27.46 | 28.55 | largest | 35 |
+
+The window combines different workloads. All 49 runs on the 6975P-C
+predate the toolchain test change at `4fa035863` and the reservation
+test. Of the five Gate runs with that test, two were on the 7763,
+two on the 9V74 and one on the 8573C. They are short by 18, 18 and
+19 respectively, and the other models by 20. There are no Gate runs
+of the third recipe here. As for this stage in the December 10
+comparison (decision `new-budget-rows-are-set-from-the-runs-they-have`),
+retain the cells pending 20 runs of the changed workload per class.
+Raising the 7763 and 8573C cells to 50 s would hide the reproduced
+overrun. The 6975P-C evidence supports checking for a tighter budget
+when ordinary checks supply the sample.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
