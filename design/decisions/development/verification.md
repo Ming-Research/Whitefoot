@@ -275,7 +275,8 @@ The backend tests of indexed marks and fields run the host clang's LLVM verifier
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
 ### decision fast-lean-builds-stay-with-their-work
-Fast checks may keep one cold or broad Lean build per work and configuration, and only main supplies the builds formal checks restore.
+Fast Lean checks cache passing cold or wide builds by work, configuration and source and try exact main, exact work, newest compatible work, then compatible main, while formal checks use only main.
+- replaced: Keeping the first successful cold or broad build per work and configuration was on main; the architect changed it for the owner, because an old entry repeatedly rebuilt hundreds of modules (data: `research/investigations/test-economy/lean-rebuilds.md`).
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision fast-lean-build-has-its-own-time-limit
