@@ -442,6 +442,8 @@ RowEntryHolder L4 proved rowEntryHolder
 # #1517, part 4d. RowEntries.lean checks both uses of #1572's statement.
 RowTailSelections L4 open
 # #1573 proves typing and #1574 proves separation, independently.
+# OwnProofs/RowEntriesTyped.lean proves rowEntriesTyped_of_tails :
+# RowTailSelections → RowEntriesTyped; #1572's statement is its only premise.
 RowEntriesTyped L4 open
 RowEntriesApart L4 open
 
