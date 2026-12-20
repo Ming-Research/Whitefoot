@@ -242,8 +242,17 @@ step on a place's observations, the ordinary and the object inputs of
 each child, the completed prefix of segments, and the ordinary protected
 places. `ConcurrencyProof/JoinStart.lean` proves `MemberJoinStart` (#1159),
 including the initial targets and the counts through readiness, and
-`ConcurrencyProof/JoinPaths.lean` proves `MemberJoinPaths` (#1160). The
-other four statements and `MemberJoinOrder` stay open in the table.
+`ConcurrencyProof/JoinPaths.lean` proves `MemberJoinPaths` (#1160).
+`ConcurrencyProof/JoinObjects.lean` derives the object inputs and the
+objects after the last child, `MemberJoinObjects`, from six statements
+(`memberJoinObjects_of`, #1162): the lifetime facts of objects
+`ObjectRootSteps`, `AbsentRootsEmpty` and `JoinChildrenFresh` (#1599), the
+inputs at a cut `JoinObjectInputsHold` (#1600), the frozen values
+`JoinFrozenAgree` (#1601) and the starter's private words `JoinWordsAgree`
+(#1602). For that comparison `JoinReplayed` now hands on the replay's own
+relation for the frozen values and words the replay compares, not only for
+those the starter selects. The other four statements of the ordered replay,
+these six and `MemberJoinOrder` stay open in the table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).

@@ -2239,7 +2239,7 @@ requires agreement at the eventual join.
 | #1159 | Relate the two launches already given. Supply initial target agreement and existence, the continuation, the fresh child origins and the counts outside their subtrees through readiness. |
 | #1160 | Describe the effect on each path of writes, redirection, activation changes and cleanup on the actual and isolated paths. Retain the observations of section 4 at strict ancestors and give reconstruction from the observations. |
 | #1161 | At each prefix supply the next child's activation and arguments, and agreement with the actual launch store at the ordinary non-copy program accesses of the child's isolated return from that launch (`JoinAvailable.children`). Include held state. |
-| #1162 | At the same prefix, against the same launch and return and given #1161's ordinary agreement, supply the frozen and private word accesses. At any completed prefix compare protected objects under the shared lifetime and confinement conditions, allowing different cleanup steps. |
+| #1162 | At the same prefix, against the same launch and return and given #1161's ordinary agreement, supply the frozen and private word accesses. At any completed prefix compare protected objects under the shared lifetime and confinement conditions, allowing different cleanup steps. Five parts (**What #1162 found**, below): #1162 the correction, the statements and their composition; #1599 the lifetime facts of objects; #1600 the inputs at a cut; #1601 the frozen values and #1602 the starter's private words after the last child; #1604 proves the statement from them. |
 | #1163 | Move both input results once to a varied legal start and its return: `CopyStarts` leaves the launch store's other roots and activations unchanged, and `Contributions` gives the same trace, object records and completed strand. With them and the supplied one-child replay, build a completed prefix with legal copy starts, target existence at each boundary, one sequence of segments, descendant counts and resumed control. For no entries the endpoint is `after`. |
 | #1164 | Given that completed prefix and indexed target equality, establish agreement at all protected ordinary places, including enclosing records. Account for removed activations and protection over each child's own interval. |
 
@@ -2323,6 +2323,70 @@ step outside the starter keeps that value (`frozen_outside`), so the old
 `MemberJoinTransfers` is contradicted (`old_fails`). Under
 `MemberRetained`, `MemberResume` holds at the same join (`resumes`).
 This refutes the old statement, not the implication `MemberJoinOrder`.
+
+**What #1162 found.** As #1131 stated it, the second half of
+`MemberJoinObjects` could not be proved for a frozen object that a child
+creates and leaves alive at its return. The completed prefix
+`JoinPrefix … ids [] u` knows each child's replay only through
+`JoinReplayed`. For an object's root `JoinReplayed` spoke only through
+`other`, which needs `MemberStorage out t p`. For a frozen root that is a
+selection from the starter's frames. Nothing gave the record or the root at
+the return of an object born in the child's subtree that the starter does
+not select. One inferred case, not checked in Lean: the starter passes on a
+reference to a place outside its own frames, the child writes the new
+handle there, and no binding of the starter's frames still covers that
+place.
+
+The replay already holds what is missing. `memberJoinReplay_of` ends at a
+position `ReplayAt … v out` whose `ReplayStorage` keeps three relations.
+`fresh` gives the same record for each object of the child's subtree.
+`untouched` gives agreement with the cut off the child's footprint, and
+`written` agreement with the child's own return under its program writes.
+All three hold at every root `ReplayCompared` covers, and for a frozen value
+that is one of the child's subtree. #1162 therefore hands them on as
+`JoinReplayed.born`, `untouched` and `written`, for frozen values and words.
+The five statements of the replay stay as they were. This is not the
+comparison of older frozen roots by lifetime that the architect rejected
+for `JoinReplayed.other` (decision
+solo-prefixes-keep-handles-live-and-counted). The new fields compare only
+the roots the replay compares already, and an older frozen value still
+takes `FrozenRootKept`. `Fixtures/JoinHandlePositions.lean` supplies the
+three fields at the inner join of `JoinHandle`, where no object is born
+under the child.
+
+The architect chose five parts for the owner. #1162 itself makes the
+correction, states the other four parts in `ConcurrencyLemmas.lean` and
+proves in `ConcurrencyProof/JoinObjects.lean` that they give
+`MemberJoinObjects` (`memberJoinObjects_of`). The second half splits on
+the root, since a place that is not ordinary lies under a frozen value or a
+word. Each part reads the others only through their statements as premises,
+and #1604 applies `memberJoinObjects_of` to their proofs once all four have
+merged.
+
+| Part | Item | Statements | File |
+| --- | --- | --- | --- |
+| 2 | #1599 | `ObjectRootSteps`: how one step can change an object's record, frozen root and word, its creation, death and the later release of its root, and a claim. `AbsentRootsEmpty`: an object with no record has empty roots on actual paths and on a member's run alone. `JoinChildrenFresh`: no object of a child's subtree exists at the launch or at a cut before its turn | `ObjectRoots.lean` |
+| 3 | #1600 | `JoinObjectInputsHold`: the frozen and word inputs of the next child at a cut | `JoinObjectInputs.lean` |
+| 4 | #1601 | `JoinFrozenAgree`: the frozen values after the last child, older ones and those a child created | `JoinFrozen.lean` |
+| 5 | #1602 | `JoinWordsAgree`: the starter's private words after the last child | `JoinWords.lean` |
+
+A member's isolated word read or claim needs a word private to that
+member (`SoloRow`, `Machine.privateWord`, whose `handlesConfined` requires
+the child's origin to be a prefix of the word's). So in part 3 every word a
+child reads or claims was born in its subtree. That object is absent at the
+launch and at the cut, and its root is empty on both sides.
+
+Part 5 has an open question. Two cases may have a counterexample and are to
+be built as fixtures first:
+
+- A word born in a child and handed up to the starter through a copy or a
+  reference. The child's position compares it only while it is private to
+  the child.
+- An older word private to the starter whose life the actual execution
+  ends. `MemberRetained` checks a word's life only on the run alone.
+
+If either fails, a correction of the comparison of words changes merged
+proofs and goes to the owner.
 
 **One child on the starter's stack (#1165).** The architect chose
 six parts for the owner. The first (#1130) keeps the counterexample
