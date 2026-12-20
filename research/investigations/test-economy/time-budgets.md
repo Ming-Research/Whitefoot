@@ -3522,6 +3522,53 @@ for the host toolchain's self-test, or a faster `check-research-inputs.py`
 path resolution), would shorten fast classes but not the slow ones, whose
 files half is as long as the shortened tools half.
 
+### Two overruns of repository-invariants after the proof test changed (item 1546)
+
+**What the Gate logs show.** The two parallel recipes in the Makefile
+finish at different times. The table gives seconds since the start of the
+stage up to selected output lines, then the stage's own elapsed time.
+The last tools line is `test-proof-check: ok`. The last files marker is
+the manual size report, followed by the two Git path checks. All five
+commands ended with exit 0. All five jobs used image 20261129.29.1.
+
+| CPU and static job | Commit | Input scan done | Cache tests done | Lock tests done | Gate matrix done | Gate scope done | Tools done | Files marker | Stage |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [7763](https://github.com/Ming-Research/Whitefoot/actions/runs/50559922958/job/156008037152) | `49849d045` | 8.61 | 14.49 | — | 17.53 | 25.30 | 24.76 | 31.27 | 31.50 |
+| [7763](https://github.com/Ming-Research/Whitefoot/actions/runs/50564350104/job/156021972782) | `ee7db565a` | 8.85 | 14.49 | 21.65 | 24.54 | 31.51 | 24.83 | 37.35 | 37.58 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/49840914990/job/153574486420) | `19ca0ae44` | 7.91 | 13.42 | — | 16.38 | 24.09 | 29.20 | 30.39 | 30.59 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50287212728/job/155108297133) | `59404adc8` | 7.33 | 16.75 | — | 21.14 | 31.28 | 33.81 | 40.11 | 40.38 |
+| [9V74](https://github.com/Ming-Research/Whitefoot/actions/runs/50563082661/job/156017969457) | `186054913` | 6.32 | 10.95 | 17.36 | 22.36 | 27.76 | 21.28 | 32.60 | 32.76 |
+
+On the 7763 the new test of measurement reservations reported 6.766 s,
+against a stage difference of 6.08 s. The change that added it
+(`b3d4e3dd7`) also changed the cache test. On the 9V74 the earlier two
+trees have identical Makefile, .github and ci contents. The interval from
+the declaration check to the end of the cache test grew from 5.33 to
+9.10 s, the matrix-to-scope interval from 7.71 to 10.14 s and the JUnit
+self-test's own time from 2.835 to 4.392 s. In the later 9V74 job even
+the additional 6.124 s of reservation tests fit. Each over-budget merge
+itself changed only Lean proofs, the theorem list or research notes.
+These comparisons across jobs leave the host and the tree confounded.
+
+**Comparison and rejection criteria.** Start with two hosted Ubuntu jobs
+in opposite order. On each, time the stage and each recipe line with
+the shell method of item 1300. Compare the two early 9V74 trees and
+compare `ee7db565a` with the same tree with only the lock test invocation
+removed in a disposable timing control. Reject a repeatable tree effect
+if the direction reverses or the implicated commands do not account for
+the difference. To explain crossing 35 s by a change alone, its paired
+cost must also cover the original excess. A failure to reproduce leaves
+the historical host's contribution uncertain.
+
+On `077619f20` compare the full stage with the same commands running the
+cache and lock tests in a separate parallel recipe. Reject the scheduling
+change if any check is lost, a failure is hidden, or the stage does not
+get shorter in both orders. Check the time of the tools path against
+the total. Separately time the groups of `test-run-check.sh` and remove
+the Windows join group only in a control. Attribute the present delay
+to that group only if it finishes last and removing it shortens the
+script. No control counts as correctness evidence or a budget sample.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused

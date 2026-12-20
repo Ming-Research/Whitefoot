@@ -1,0 +1,121 @@
+name: Time repository invariants
+# Item 1546. The stage log alone has no per-command times. Remove before Gate.
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        order: [forward, reverse]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+      - name: Prepare the hosted tools
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/invariants" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/invariants"
+          sh .github/host-toolchain.sh start
+          rustup component add clippy rustfmt
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh wait
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          python3 --version
+      - name: Compare stage and recipe times
+        env:
+          ORDER: ${{ matrix.order }}
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: |
+          set -eu
+          cat > "$OUT/timed-shell" <<'SH'
+          #!/bin/bash
+          if [[ $MAKELEVEL != 2 ]]; then exec /bin/sh "$@"; fi
+          start=$EPOCHREALTIME
+          /bin/sh "$@"
+          status=$?
+          end=$EPOCHREALTIME
+          line=${2//$'\n'/ }
+          line=${line//$'\t'/ }
+          printf '%s\t%s\t%s\t%s\n' "$start" "$end" "$status" "${line:0:75}" >> "$TIMES"
+          exit "$status"
+          SH
+          chmod +x "$OUT/timed-shell"
+
+          compare_stage() (
+            arm=$1
+            case "$arm" in
+              earlier) rev=19ca0ae44b1cd6817865a5816e423f946947088d ;;
+              slow9) rev=59404adc87ed209723330453da9754a1beeae384 ;;
+              slow7|without-lock) rev=ee7db565a3d1f8e7bcf854669fe5b0d38487c93c ;;
+              current|parallel) rev=077619f203fb8c145ad9ad7f973b94bbbb9ee00e ;;
+            esac
+            git worktree add --quiet --detach "$OUT/$arm" "$rev"
+            git -C design/skill archive HEAD | tar -x -C "$OUT/$arm/design/skill"
+            cd "$OUT/$arm"
+            echo "$arm $(git rev-parse HEAD)"
+            case "$arm" in
+              without-lock)
+                test "$(grep -c 'test-measure-lock.py' Makefile)" = 1
+                sed -i '/test-measure-lock\.py/d' Makefile ;;
+              parallel)
+                sed -n '/test-measure-build-cache\.sh/p; /test-measure-lock\.py/p' Makefile > "$OUT/cache"
+                test "$(wc -l < "$OUT/cache")" = 2
+                sed -i -e '/test-measure-build-cache\.sh/d' -e '/test-measure-lock\.py/d' \
+                  -e 's/-j2 _repository-tools _repository-files/-j3 _repository-tools _repository-files _repository-cache/' Makefile
+                printf '\n.PHONY: _repository-cache\n_repository-cache:\n' >> Makefile
+                cat "$OUT/cache" >> Makefile ;;
+            esac
+            git diff -- Makefile
+            export TIMES="$OUT/$arm.tsv"
+            status=0
+            perl .github/run-check.pl --row repository-invariants "probe-$arm" \
+              make --no-print-directory repository-invariants SHELL="$OUT/timed-shell" > "$OUT/$arm.log" 2>&1 || status=$?
+            if [ "$status" != 0 ]; then cat "$OUT/$arm.log"; exit "$status"; fi
+            grep -E '^(real |user |sys |== END probe-|Ran [0-9]+ tests in |measure build cache:)' "$OUT/$arm.log"
+            echo "start end seconds exit command"
+            sort -n "$TIMES" | awk -F '\t' '
+              NR == 1 { first = $1 }
+              { printf "%.3f %.3f %.3f %s %s\n", $1-first, $2-first, $2-$1, $3, $4 }
+              END { if (!NR) exit 1 }'
+          )
+          if [ "$ORDER" = forward ]; then
+            arms='earlier slow9 without-lock slow7 current parallel'
+          else
+            arms='parallel current slow7 without-lock slow9 earlier'
+          fi
+          for arm in $arms; do compare_stage "$arm"; done
+      - name: Time concurrent wrapper groups and isolate the join group
+        env:
+          ORDER: ${{ matrix.order }}
+        run: |
+          set -eu
+          cd "$OUT/current"
+          script=.github/test-run-check.sh
+          sed -i '/^        "group_\$group"$/i\        start=$(date +%s.%N)
+                  /^        "group_\$group"$/a\        echo "$group $start $(date +%s.%N)" >> "$GROUP_TIMES"
+                  ' "$script"
+          cp "$script" "$OUT/all"
+          sed 's/windows_verdict windows_join verdict_mode/windows_verdict verdict_mode/' "$OUT/all" > "$OUT/without-join"
+          arms='all without-join'
+          if [ "$ORDER" = reverse ]; then arms='without-join all'; fi
+          for arm in $arms; do
+            cp "$OUT/$arm" "$script"
+            export GROUP_TIMES="$OUT/$arm.groups"
+            perl .github/run-check.pl --row repository-invariants "wrapper-$arm" sh "$script"
+            sort -nk2 "$GROUP_TIMES" | awk 'NR == 1 { first = $2 }
+              { printf "%s %.3f %.3f\n", $1, $3-$2, $3-first }'
+          done
+          grep '^windows_join ' "$OUT/all.groups"
+          if grep '^windows_join ' "$OUT/without-join.groups"; then exit 1; fi
+          diff <(cut -d' ' -f1 "$OUT/all.groups" | grep -v '^windows_join$' | sort) \
+               <(cut -d' ' -f1 "$OUT/without-join.groups" | sort)
