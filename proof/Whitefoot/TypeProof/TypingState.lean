@@ -326,6 +326,19 @@ private theorem cleanEmit {st r} : Clean (emit st r) False := by
   change s.staged ++ [(st, r)] = [] at h
   simp at h
 
+/-- A TYPE-8 check at a position with a placement requirement
+covers both the outer type and all of its type arguments. -/
+theorem placed_of_type8 {inv : Inventory} {pos : String} {site : Modules.Site} {t : Ty}
+    (eq : type8Faults inv (some pos) site t = []) : noPlaceForms inv t = [] := by
+  cases t with
+  | named d ts cs =>
+    by_cases h : (rowOf inv (.named d ts cs)).placement == .noPlace
+    · simp [type8Faults, type8Fault, h] at eq
+    · simpa [type8Faults, type8Fault, argumentForms, noPlaceForms, h] using eq
+  | run paged elem =>
+    cases paged <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
+  | _ => rfl
+
 private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
     {b : β} {f : Modules.Rejection → β → TM (ForInStep β)}
     (g : ∀ x y, Grows (f x y)) (reject : ∀ x y, Clean (f x y) False) :
@@ -334,14 +347,7 @@ private theorem cleanFieldRejections (cx : TCtx) (fl : FieldView) (t : Ty)
   constructor
   intro s empty
   have eq := (List.append_eq_nil_iff.mp ((cleanEmitLoop g reject).run s empty)).1
-  cases t with
-  | named d ts cs =>
-    by_cases h : (rowOf cx.inv (.named d ts cs)).placement == .noPlace
-    · simp [type8Faults, type8Fault, h] at eq
-    · simpa [type8Faults, type8Fault, argumentForms, noPlaceForms, h] using eq
-  | run paged elem =>
-    cases paged <;> simp [type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at eq
-  | _ => rfl
+  exact placed_of_type8 eq
 
 private def FieldOK (cx : TCtx) (fl : FieldView) : Prop :=
   ∀ ty, elabTy cx.sc none fl.site fl.ty = .ok ty → noPlaceForms cx.inv ty = []

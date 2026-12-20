@@ -195,7 +195,7 @@ private theorem call_token {c : CallW} (hc : c ∈ d.initializerCalls) :
   obtain ⟨rfl, rfl, rfl⟩ := eq
   exact ⟨_, ht⟩
 
-private theorem call_shape {c : CallW} (hd : shape d = true) (hc : c ∈ d.initializerCalls) :
+theorem call_shape {c : CallW} (hd : shape d = true) (hc : c ∈ d.initializerCalls) :
     typePath c.callee = true ∧ items c.bare = true := by
   obtain ⟨fields, mem⟩ := call_token hc
   simp only [shape, Bool.and_eq_true, and_assoc] at hd
