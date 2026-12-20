@@ -482,12 +482,7 @@ fn a_named_argument_reads_an_element_at_a_constant_subscript() {
     assert_eq!(verdict(&valid(" {\n    use valid(a^[0_u64]);\n  }")), Outcome::Holds);
 }
 
-/// [OP-17, DER-1, PRF-1] Only the argument's subscript compares q with
-/// 10. Its upper bound selects the division fact at j = 9. With n < 11*d
-/// the quotient can equal 10 even though the target still follows at 0.
-#[test]
-fn the_subscript_of_a_named_argument_selects_the_quotient_bound() {
-    let items = "fn inner(a: &Array<u64, 10>, n: u64, d: u64) -> r: u64 reads(a) contract {
+const QUOTIENT: &str = "fn inner(a: &Array<u64, 10>, n: u64, d: u64) -> r: u64 reads(a) contract {
   requires 1_u64 <= d;
   requires d <= 100_u64;
   requires n < 10_u64 * d;
@@ -501,7 +496,13 @@ fn the_subscript_of_a_named_argument_selects_the_quotient_bound() {
   return x;
 }
 ";
-    let weak = verdict(&items.replace("10_u64 * d", "11_u64 * d"));
+
+/// [OP-17, DER-1, PRF-1] Only the argument's subscript compares q with
+/// 10. Its upper bound selects the division fact at j = 9. With n < 11*d
+/// the quotient can equal 10 even though the target still follows at 0.
+#[test]
+fn the_subscript_of_a_named_argument_selects_the_quotient_bound() {
+    let weak = verdict(&QUOTIENT.replace("10_u64 * d", "11_u64 * d"));
     let failure = prf1(&weak);
     assert_eq!(failure.step.as_deref(), Some("use low(a^[q]);"));
     assert_eq!(failure.condition, Condition::Derivation);
@@ -509,7 +510,15 @@ fn the_subscript_of_a_named_argument_selects_the_quotient_bound() {
     assert_eq!(judgment.goal, "q < a^.len");
     assert_eq!(judgment.disposition, Disposition::Unproved);
     assert_eq!(judgment.residual, ["q < a^.len"]);
-    assert_eq!(verdict(items), Outcome::Holds);
+    assert_eq!(verdict(QUOTIENT), Outcome::Holds);
+}
+
+/// [PRF-1, DER-1] At the target, the written instance is a fact.
+/// Its range compares q with 10 even though the target compares x.
+#[test]
+fn a_written_instance_selects_the_quotient_bound_for_the_target() {
+    let items = QUOTIENT.replace("a^[0_u64]", "a^[q]").replace("use low(a^[q]);", "use low(q);");
+    assert_eq!(verdict(&items), Outcome::Holds);
 }
 
 /// [MSR-3] The postcondition gives both a frame and a separate bound.
