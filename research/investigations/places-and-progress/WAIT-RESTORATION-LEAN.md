@@ -89,11 +89,11 @@ the two unsupported tests, the agreement at a begun atomic statement.
 `SourceModelAgreement` reads the presence of `when` from the same source
 tree that supplies the execution rows of `Safe4`. The fixture parses an
 explicit constant comparison and the form with `when` omitted, then
-checks that both headers test true. `sourceWhenWithOutstandingDutyRefused`
-follows the parsed program to its atomic row after creation. The guard's
-presence rules out an edge labelled `none`. An admitted condition edge
-requires an empty duty list, so no passing candidate view can cover this
-row with a duty still owed there.
+runs each to its atomic row after creation and checks that both headers
+test true. For any reachable row with a written guard,
+`sourceWhenWithOutstandingDutyRefused` rules out an edge labelled
+`none`. An admitted condition edge requires an empty duty list, so no
+passing candidate view can cover this row with a duty still owed there.
 
 | Header | Label `none` | Label `helper` or `word` | Label `condition` |
 | --- | --- | --- | --- |

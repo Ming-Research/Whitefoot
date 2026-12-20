@@ -755,14 +755,20 @@ private def guardSource (whenClause : String) : Option Source :=
 
 private def guardPoint : SourcePt := FirstCaseProbe.sp "main" [1]
 
-private def constantTrueTest (src : Source) : Bool :=
-  match (atomicHeaderAt firstCaseParams src guardPoint ([], 0)).test [] with
-  | .result true => true
-  | _ => false
+private def constantTrueRow (src : Source) : Bool :=
+  let c : SourceCodeK := { source := src, params := firstCaseParams }
+  let m := machineAfter c 1
+  ((m.strand? []).any fun st => st.frames.head?.any fun f => f.point == guardPoint) &&
+    match controlAt c m [] with
+    | some (.atomicBegin _ header _) =>
+      match header.test [] with
+      | .result true => true
+      | _ => false
+    | _ => false
 
-#guard (guardSource " when 0_u8 == 0_u8").map (fun src => (sourceHasWhen src guardPoint, constantTrueTest src)) ==
+#guard (guardSource " when 0_u8 == 0_u8").map (fun src => (sourceHasWhen src guardPoint, constantTrueRow src)) ==
   some (true, true)
-#guard (guardSource "").map (fun src => (sourceHasWhen src guardPoint, constantTrueTest src)) == some (false, true)
+#guard (guardSource "").map (fun src => (sourceHasWhen src guardPoint, constantTrueRow src)) == some (false, true)
 
 /-- Explicit `when true` must take the candidate guard path. -/
 theorem trueWhenCannotMatchAsUnguarded (o : ObjId) :
@@ -773,56 +779,30 @@ theorem trueWhenWithOutstandingDutyRefused :
     ¬ GuardEntry conditions "Watched" (.condition ready nonzero) [rootDuty] := by
   simp [GuardEntry]
 
-private def constantGuardedCode : SourceCodeK :=
-  { source := (guardSource " when 0_u8 == 0_u8").getD default, params := firstCaseParams }
-
-/-- At the actual atomic row of the parsed program, coverage and the
-candidate judgment together require the outstanding duty to be cleared. -/
-theorem sourceWhenWithOutstandingDutyRefused (view : Judgment SourcePt)
-    (meaning : Interpretation SourcePt) (owes : view.owing guardPoint ≠ []) :
-    ¬ (view.Passes (Code.entry constantGuardedCode) ∧ SourceModelAgreement constantGuardedCode view meaning) := by
+/-- Coverage and the passing judgment require the duties to be empty at
+every reached source row that begins an atomic statement with a `when`. -/
+theorem sourceWhenWithOutstandingDutyRefused (c : SourceCodeK) (view : Judgment SourcePt)
+    (meaning : Interpretation SourcePt) (env : Env) (m : Machine SourcePt)
+    (reached : Reaches c env.unordered (Machine.start c) m)
+    (st : Strand SourcePt) (member : st ∈ m.strands) (live : st.completed = false)
+    (pending : st.pending = []) (mode : st.mode = .run)
+    (f : Frame SourcePt) (atHead : f ∈ st.frames.head?)
+    (written : sourceHasWhen c.source f.point = true) (owes : view.owing f.point ≠ [])
+    (store : Store) (events : List RowEvent) (o : ObjId) (header : Atomic) (next : SourcePt)
+    (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
+      .ok store events (.atomicBegin o header next)) :
+    ¬ (view.Passes (Code.entry c) ∧ SourceModelAgreement c view meaning) := by
   rintro ⟨passes, agreement⟩
-  let m := machineAfter constantGuardedCode 1
-  have found : (m.strands.any fun st =>
-      (st.completed == false && st.pending.isEmpty) &&
-        match st.mode with
-        | .run => st.frames.head?.any fun f => f.point == guardPoint &&
-            match execRow st.reach (Code.rowAt constantGuardedCode f.point f.act) m.store [] with
-            | .ok _ _ (.atomicBegin ..) => true
-            | _ => false
-        | _ => false) = true := by
-    decide +kernel
-  obtain ⟨st, member, seen⟩ := List.any_eq_true.mp found
-  simp only [Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at seen
-  obtain ⟨⟨live, pending⟩, seen⟩ := seen
-  cases mode : st.mode <;> simp only [mode, Bool.false_eq_true] at seen
-  cases head : st.frames.head? <;>
-    simp only [head, Option.any, Bool.false_eq_true, Bool.and_eq_true, beq_iff_eq] at seen
-  rename_i f
-  obtain ⟨point, seen⟩ := seen
-  have atHead : f ∈ st.frames.head? := by rw [head] <;> rfl
-  have begins : ∃ store events o header next,
-      execRow st.reach (Code.rowAt constantGuardedCode f.point f.act) m.store [] =
-        .ok store events (.atomicBegin o header next) := by
-    cases ran : execRow st.reach (Code.rowAt constantGuardedCode f.point f.act) m.store [] with
-    | stuck _ => simp [ran] at seen
-    | ok store events ctl =>
-      cases ctl <;> simp only [ran, Bool.false_eq_true] at seen
-      exact ⟨store, events, _, _, _, ran⟩
-  obtain ⟨store, events, o, header, next, ran⟩ := begins
   unfold SourceModelAgreement at agreement
-  obtain ⟨b, action, edge, matched⟩ := agreement.rows
-    firstCaseEnv m (reaches_firstSteps constantGuardedCode firstCaseEnv.unordered 1 (Machine.start constantGuardedCode))
+  obtain ⟨b, action, edge, matched⟩ := agreement.rows env m reached
     st member live pending mode f atHead store events (.atomicBegin o header next) ran
   obtain ⟨ty, g, rfl, _, unguarded, _⟩ := matched.2.2
   have admitted := (passes.2 f.point b _ edge).2
   cases g with
   | none =>
-    have written : sourceHasWhen constantGuardedCode.source guardPoint = true := by decide +kernel
-    have omitted : sourceHasWhen constantGuardedCode.source guardPoint = false := by
-      simpa only [point] using (unguarded rfl).1
+    have omitted : sourceHasWhen c.source f.point = false := (unguarded rfl).1
     exact Bool.noConfusion (written.symm.trans omitted)
-  | condition _ _ => exact owes (by simpa only [point] using admitted.2)
+  | condition _ _ => exact owes admitted.2
   | helper => exact admitted.1
   | word => exact admitted.1
 
