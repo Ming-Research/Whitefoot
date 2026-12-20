@@ -191,9 +191,9 @@ private def deeperShadowAtBegin (l : Lowered) :
     (rejectionsOf l, unformedNodes l, judgedPremisesHold l, premisesMissed l, entryTakesNothing l.prog))
   (List.replicate 2 ([], [], true, [], true))
 
-/-- The waiting frame's entry type changes only with the different
-declaration. Realization must exclude the nested begin in both, as it
-does one call higher (`shadowStateType`). -/
+-- The waiting frame's entry type changes only with the different
+-- declaration. Realization must exclude the nested begin in both, as it
+-- does one call higher (`shadowStateType`).
 #eval expectEq "deeper second begin, waiting entry type and realization" ([false, true].map fun mismatch =>
     (deeperShadowAtBegin (deeperShadow mismatch)).map fun (before, after, same, found) =>
       (before, after, same, !found.isEmpty))
