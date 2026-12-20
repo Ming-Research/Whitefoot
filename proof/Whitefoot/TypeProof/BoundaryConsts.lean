@@ -13,7 +13,7 @@ their const slots side by side. -/
 namespace Kernel
 namespace L3
 
-open Modules (Params ModId FileId DeclView Program)
+open Modules (Params ModId FileId DeclView Program DeclRef)
 
 variable {pr : Params} {l3 : L3Params} {p : Program}
 

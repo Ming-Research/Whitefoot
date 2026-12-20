@@ -430,6 +430,8 @@ private def typed := p.typed fixtureParams l3Fixture
 #guard match boundUnit typed with
   | .ok u => u.modules.length == 2
   | _ => false
+#eval p.unitModules.map fun m => (m, (tagged (chapter5Judgments fixtureParams) typed m).map fun x =>
+  (x.2.rule, x.2.site, x.2.payload))
 #guard p.unitModules.all fun m => (tagged (chapter5Judgments fixtureParams) typed m).isEmpty
 #guard p.unitModules.all fun m => (type6Inventory fixtureParams l3Fixture typed.untyped m).isEmpty
 #guard p.unitModules.all fun m => (moduleStaged fixtureParams l3Fixture typed.untyped m).isEmpty
