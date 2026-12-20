@@ -1,4 +1,5 @@
 import Fixtures.Modules
+import Whitefoot.TypeProof.Sources
 
 /-!
 # What a module's verdict reads
@@ -209,7 +210,7 @@ private def importedLimit (extra : Bool) (bad : Bool) : Program :=
       fields := [{ name := "values", ty := tyN "Array" [tyP "u8", [.const { left := .name "bound" }]],
                    site := mainAt 81 110 }] }
   moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
-    ([(dataIface, { items := [.decl limit] }), (rootIface, {}),
+    ([(dataIface, { items := [.decl limit] }), (rootIface, { items := [] }),
       (rootMain, { items := [useBound, .decl copy, .decl field] })] ++
      (if extra then [(dataSign, { items := [.decl signOfDef] })] else []))
 
@@ -222,11 +223,28 @@ private def importedLimit (extra : Bool) (bad : Bool) : Program :=
 #guard callerReports l3Fixture (importedLimit false false) == []
 #guard (callerReports l3Fixture (importedLimit false true)).any (·.2.rule == "CONST-2")
 
+private def project (p : Program) (m : ModId) : Program :=
+  let view := ScopeView.of closureScope p m
+  let records := view.records ++ view.interfaces.map fun (n, r) => (n.interfaceFile, r)
+  withEntries { p with records := records.filterMap fun (f, r) => r.map (f, ·) } []
+
 #eval [false, true].map fun b =>
   let p := compareResult b
-  let q := { p with records := p.records.filter (·.1 != dataSign) }
-  let reports := fun r => (callerReports privateResult r).map (fun x => (x.2.rule, x.2.site))
-  (reports p, reports q, (callerReports l3Fixture (importedLimit false b)).map (·.2.rule),
-    layoutSites (libraryLoop b) BundleSelection.x, (layoutSites (nestedLayout b) rootMod).length)
+  let q := project p rootMod
+  let reports := fun r => (callerReports privateResult r).map (fun x => (x.2.rule, x.2.site.start))
+  let clear := fun m =>
+    let v := (if m == rootMod then q else project p m).typed fixtureParams privateResult
+    (tagged (chapter5Judgments fixtureParams ++ chapter6Judgments fixtureParams privateResult) v m).map (·.2.rule)
+  (reports p, reports q, p.unitModules.map clear, L3.externalResults fixtureParams privateResult p,
+    (callerReports l3Fixture (importedLimit false b)).map (·.2.rule))
+
+#eval [false, true].map fun b =>
+  let x := BundleSelection.x
+  let lp := libraryLoop b
+  let np := nestedLayout b
+  let rp := recursiveData (mainAt 20 40) b
+  ((layoutSites lp x).length, (layoutSites (project lp x) x).length,
+   (layoutSites np rootMod).length, (layoutSites (project np rootMod) rootMod).length,
+   (cycleSites rp rootMod).length, (cycleSites (project rp rootMod) rootMod).length)
 
 end Kernel.Modules.Fixtures
