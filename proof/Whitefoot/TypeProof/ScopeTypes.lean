@@ -720,7 +720,7 @@ exchange function the types its operands supply [OP-10, OP-11]. -/
 def PreludeArgs (P : Ty → Prop) (sc : NameScope) (pt : Point) (c : CallW) (n : String)
     (xs : List XArg) : Prop :=
   (expandArgs sc pt c.site c.targs).1 = some xs ∨
-    ∃ ms us, (∀ m ∈ ms, Has P m) ∧
+    ∃ (ms : List MT) (us : List Ty), (∀ m ∈ ms, Has P m) ∧
       Prelude.operandTypes n (ms.map Prelude.actualType) = some us ∧ xs = us.map XArg.ty
 
 /-- Read the selected signature or construction at this occurrence.
@@ -1020,12 +1020,12 @@ private theorem inferred {n : String} (rules : Rules cx.inv P) (locals : Valid P
       exact returnsAfter fun _ => returnsPure True.intro
     | some xs =>
       try simp only
-      exact returnsPure (Or.inl read)
+      exact returnsPure (show PreludeArgs P cx.sc pt c n xs from Or.inl read)
   split
   · exact returnsAfter fun _ => returnsAfter fun _ => returnsPure True.intro
   try dsimp only
   refine returnsBind (loop (P := fun (st : List Ty × Bool) =>
-    ∃ ms, (∀ m ∈ ms, Has P m) ∧ st.1 = ms.map Prelude.actualType) ?_ ?_) ?_
+    ∃ ms : List MT, (∀ m ∈ ms, Has P m) ∧ st.1 = ms.map Prelude.actualType) ?_ ?_) ?_
   · exact ⟨[], by simp, rfl⟩
   · rintro ⟨_, a⟩ ha ⟨ts, typed⟩ ⟨ms, has, eq⟩
     try dsimp only
@@ -1049,6 +1049,7 @@ private theorem inferred {n : String} (rules : Rules cx.inv P) (locals : Valid P
       | none => exact True.intro
       | some us =>
         have eq' : ts = ms.map Prelude.actualType := eq
+        show PreludeArgs P cx.sc pt c n (us.map XArg.ty)
         refine Or.inr ⟨ms, us, has, ?_, rfl⟩
         rw [← eq']
         exact h

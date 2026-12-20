@@ -84,12 +84,12 @@ theorem rowSels_one (steps : List RowStep) (q : Place) :
     heldRowPlaces path (some (.owned v)) = [] := by
   simp [heldRowPlaces, Held.sel?, rowSels_none]
 
-theorem heldRowPlaces_ref (path : RowPath) (q : Place) :
-    heldRowPlaces path (some (.ref q)) = [q.below path.below] := by
+theorem heldRowPlaces_ref (path : RowPath) (q : Place) {ks : List Place} :
+    heldRowPlaces path (some (.ref q ks)) = [q.below path.below] := by
   simp [heldRowPlaces, Held.sel?, rowSels_one, Sel.places, RowPath.below]
 
-theorem heldRowPlaces_range (path : RowPath) (b : Place) (es : List Place) :
-    heldRowPlaces path (some (.range b es)) = if path.steps.isEmpty then es else [] := by
+theorem heldRowPlaces_range (path : RowPath) (b : Place) (es : List Place) {ks : List Place} :
+    heldRowPlaces path (some (.range b es ks)) = if path.steps.isEmpty then es else [] := by
   unfold heldRowPlaces
   cases path.steps with
   | nil => rfl
