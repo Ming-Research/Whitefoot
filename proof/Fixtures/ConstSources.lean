@@ -911,9 +911,12 @@ private def nextX := pkgP ["s", "X"]
 private def nextB : Path := ⟨.ident "lib", ["B"]⟩
 
 private def param (n : String) : Generic := { kind := "const", name := n, ty := tyP "u64" }
+private def publicBinding (f : FileId) (name : String) (arg : TyW) : DeclView :=
+  { bindingView name "I" [arg] [] ⟨f, 20, 55⟩ with isPublic := true }
+
 private def groupRecord (f : FileId) (name : String) (arg : TyW) (uses : List Modules.Use) : RecordView :=
   { items := [.decl (ifaceView "I" [] ⟨f, 0, 18⟩ [param "k"]),
-              .decl { bindingView name "I" [arg] [] ⟨f, 20, 55⟩ with isPublic := true }],
+              .decl (publicBinding f name arg)],
     uses }
 
 private def actuals : List TyW := [tyN "B", [.const { left := .name "n" }]]
@@ -944,32 +947,70 @@ private def program : Program :=
 #guard VerdictInputs.sourceRecords program && program.unitModules.all (SourceRecord.interfaceRecorded program)
 #guard VerdictInputs.clean fixtureParams l3Fixture program
 
--- Follow the argument in the writing scope at each hop. The declaration
--- list has just one copy of B for the two distinct references.
-#guard
-  let sc := Kernel.NameScope.of fixtureParams l3Fixture program outer outer.interfaceFile owner
-  let hop : Kernel.NameScope → Path → Option Kernel.NameScope := fun src q => do
-    let some (.binding r b) := Kernel.groupTarget src none default q | none
-    Kernel.scopeOf src r b
-  let chain : Option (List Kernel.NameScope) := do
-    let b ← hop sc (here "B")
-    let x ← hop b nextX
-    let again ← hop x nextB
-    let leaf ← hop again nextX
-    return [b, x, again, leaf]
-  chain.any fun scopes =>
-    scopes.map (·.m) == [outer, first, inner, lastMod] &&
-    scopes.map (·.f) == [outer.interfaceFile, first.interfaceFile, outer.interfaceFile, lastMod.interfaceFile] &&
-    ((constDeclarations program).filter (fun x => x.2.name == "B")).length == 1
+private def context (m : ModId) (d : DeclView) :=
+  Kernel.NameScope.of fixtureParams l3Fixture program m m.interfaceFile d
 
 #guard
-  let sc := Kernel.NameScope.of fixtureParams l3Fixture program outer outer.interfaceFile owner
+  let sc := context outer owner
   (owner.constSlots sc).map (fun a =>
     (a.root, a.head, a.position, a.source.m, (Kernel.elabConst a.source a.point a.sites.argument a.value).toOption)) ==
     [(0, 0, 0, lastMod, some (.lit 3)), (0, 0, 1, outer, some (.param 0))] &&
     match FullArguments.read sc none fieldSite actuals with
     | some [.constant (.lit 3), .constant (.param 0)] => true
     | _ => false
+
+private def copies (ds : List (FileId × DeclView)) : Nat :=
+  (ds.filter fun x => x.2.name == "B").length
+
+-- Descending past B consumes a copy, even when a later B belongs to
+-- another module. No other descent can restore that copy.
+private theorem descend {sc src : Kernel.NameScope} {ds : List (FileId × DeclView)}
+    {it : TyW} {rest args : List TyW} {q : Path} {r : DeclRef} {b : DeclView}
+    (h : ConstSourceInputs sc none ds (it :: rest)) (eq : it = [.name q 0])
+    (chosen : Kernel.groupTarget sc none default q = some (.binding r b))
+    (read : Kernel.scopeOf sc r b = some src) (written : b.bindsTo = some (here "I", args)) :
+    ∃ fewer, ConstSourceInputs src none fewer args ∧
+      copies ds = copies fewer + (if b.name == "B" then 1 else 0) := by
+  cases h with
+  | ordinary plain _ =>
+    rw [plain q 0 [] eq] at chosen
+    contradiction
+  | forward group _ _ _ _ =>
+    have heads := (List.cons.inj eq).1
+    injection heads with same _
+    subst q
+    rw [group] at chosen
+    cases chosen
+  | binding group scope target _ smaller nested _ =>
+    have heads := (List.cons.inj eq).1
+    injection heads with same
+    subst q
+    rw [group] at chosen
+    cases chosen
+    rw [scope] at read
+    cases read
+    rw [written] at target
+    cases target
+    refine ⟨_, nested, ?_⟩
+    rw [smaller]
+    simp only [copies, List.filter_append, List.filter_cons, List.length_append]
+    split <;> simp [Nat.add_assoc]
+
+private def bDecl := publicBinding outer.interfaceFile "B" [.name nextX 0]
+private def xDecl := publicBinding first.interfaceFile "X" [.name nextB 0]
+
+example : ¬ ConstSourceInputs (context outer owner) none (constDeclarations program) actuals := by
+  intro h
+  obtain ⟨ds, h₁, c₁⟩ := descend (q := here "B") (r := .decl outer "B") (b := bDecl)
+    (src := context outer bDecl) (args := [[.name nextX 0]]) h rfl rfl rfl rfl
+  obtain ⟨es, h₂, c₂⟩ := descend (q := nextX) (r := .decl first "X") (b := xDecl)
+    (src := context first xDecl) (args := [[.name nextB 0]]) h₁ rfl rfl rfl rfl
+  obtain ⟨fs, _, c₃⟩ := descend (q := nextB) (r := .decl inner "B") (b := bDecl)
+    (src := context inner bDecl) (args := [[.name nextX 0]]) h₂ rfl rfl rfl rfl
+  change 1 = copies ds + 1 at c₁
+  change copies ds = copies es + 0 at c₂
+  change copies es = copies fs + 1 at c₃
+  omega
 
 end SharedRecord
 
