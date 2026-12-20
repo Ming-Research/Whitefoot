@@ -978,24 +978,44 @@ private theorem facts_at_cuts (d : RowContext C P Ty)
       cases next
       exact step x known
 
+/-- Each access keeps the facts it is made in, given those at every earlier cut. -/
+private theorem step_facts (d : RowContext C P Ty) (source : d.sourceRecords) (y : RowAccess d.toRowRun)
+    (earlier : Earlier d (RowEvent.accesses y.prior).length) : Facts d y.after := by
+  have before := earlier _ (Nat.le_refl _) _ y.path.storeBefore
+  exact ⟨entry_selection d y before.1, advance_held y.advance before.2 (claim_owned y)
+    (fun _ _ mem targets write installed => new_reference mem targets write installed source earlier)⟩
+
 theorem references (d : RowContext C P Ty) (source : d.sourceRecords) (x : RowAccess d.toRowRun) : Facts d x.before := by
   have count : (RowEvent.accesses x.prior).length ≤ (RowEvent.accesses d.events).length := by
     obtain ⟨pre, e, sa, position⟩ := x.positions.1
     have lt := (List.getElem?_eq_some_iff.mp (x.static_at position)).1
     rw [d.access_count]
     exact Nat.le_of_lt lt
-  refine facts_at_cuts d ?_ _ count _ x.path.storeBefore
-  intro y earlier
-  have before := earlier _ (Nat.le_refl _) _ y.path.storeBefore
-  exact ⟨entry_selection d y before.1, advance_held y.advance before.2 (claim_owned y)
-    (fun _ _ mem targets write installed => new_reference mem targets write installed source earlier)⟩
+  exact facts_at_cuts d (step_facts d source) _ count _ x.path.storeBefore
+
+/-- The cut after every access of the row is the store the row leaves: no
+step of a row but its access changes the store. -/
+private theorem final_snapshot (d : RowContext C P Ty) :
+    d.snapshot (RowEvent.accesses d.events).length = some d.store := by
+  obtain ⟨_, path⟩ : ∃ row,
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row d.store d.events :=
+    execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
+      d.store d.events d.ctl d.result
+      (fun s es => ∃ row, RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s es)
+      ⟨_, .entry⟩ (fun path step _ _ => ⟨_, .step path step⟩)
+  exact path.storeBefore
+
+/-- The facts hold in the store the row leaves. -/
+theorem references_at_end (d : RowContext C P Ty) (source : d.sourceRecords) : Facts d d.store :=
+  facts_at_cuts d (step_facts d source) _ (Nat.le_refl _) _ (final_snapshot d)
 
 end
 
 end RowPrefixReferencesProof
 
 theorem rowPrefixReferences : RowPrefixReferences := by
-  intro C P Ty _ _ d source x
-  exact RowPrefixReferencesProof.references d source x
+  intro C P Ty _ _ d source
+  exact ⟨fun x => RowPrefixReferencesProof.references d source x,
+    RowPrefixReferencesProof.references_at_end d source⟩
 
 end Kernel

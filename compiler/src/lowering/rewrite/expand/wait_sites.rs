@@ -40,7 +40,7 @@ pub(crate) fn wait_sites(form: &IrFunction, function: &CheckedFunction) -> Resul
                 IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { statement, .. }) => {
                     let path = &form.analysis.nodes[statement.index()];
                     let plan = function.waiting.context_awaits.iter().find(|plan| plan.statement == *path)
-                        .ok_or(RewriteFailure::Unsupported("bound context lacks its checked join plan"))?;
+                        .ok_or(RewriteFailure::unsupported("bound context lacks its checked join plan"))?;
                     let node = sites.await_site(region, plan.before)?
                         .and_then(|site| form.analysis.nodes.iter().position(|other| other == site))
                         .and_then(IrNodeId::from_index).unwrap_or(*statement);
