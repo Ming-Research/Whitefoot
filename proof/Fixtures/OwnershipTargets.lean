@@ -2042,7 +2042,8 @@ private def exchangedBindings (same : Bool) : Option (Bool × Bool) := do
 
 -- Both alternatives of r are disjoint from z [OP-11]. The branch taken
 -- binds r to x, so the exchange must write back to x even though y is
--- another possible target in the static state at the join.
+-- another possible target in the static state at the join. A write to y
+-- fails the check of the row's actions against the resolved referent.
 private def exchangeAfterJoin (redirect : Bool) : Lowered :=
   { prog := [{
       locals := [("x", "Slots<u64>", .own), ("y", "Slots<u64>", .own),
@@ -2072,9 +2073,9 @@ private def exchangeAfterJoinResult (redirect : Bool) : Option (Bool × Option S
   return ((["x", "y", "z"].map fun name => after.get? (root name)) ==
     (expected.map fun i => some (.owned (full [u i]))), firstUnrealized L)
 
-#eval expectEq "exchange at a join: only the second operand's saved address realizes"
+#eval expectEq "exchange at a join: the actions must use the resolved referent"
   ([false, true].map exchangeAfterJoinResult)
-  [some (true, none), some (true, some "function 0 node 3: what it leaves")]
+  [some (true, none), some (true, some "function 0 node 3")]
 
 /-! ## Two payloads selected through a loop cursor [GRAM-8, OWN-13]
 
