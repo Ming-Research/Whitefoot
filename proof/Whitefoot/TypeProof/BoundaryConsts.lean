@@ -1,6 +1,7 @@
 import Whitefoot.TypeProof.Sources
 import Whitefoot.TypeProof.Calls
 import Whitefoot.TypeProof.Names
+import Whitefoot.TypeProof.ConstSources
 
 /-! # A defined function's interface declaration and its definition (#1554)
 
