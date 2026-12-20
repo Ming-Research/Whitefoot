@@ -353,7 +353,7 @@ private def boundAtFormation (c : Ctx Ty) (st : AState Ty) (base : RPlace Ty)
     r.generation == 0 && r.suffix.isEmpty &&
       (st.holders.find? (·.name == r.holder)).any (·.capturedRange)
   let exchanged := st.hasExchange
-  if exchanged && entryRange && (!needsBound || c.proves (query base)) then true else
+  if exchanged && entryRange && c.proves (query base) then true else
   (lengthSubjects st base).all fun (subject : Loc Ty × RPlace Ty) =>
     if exchanged then
       -- A held page keeps its captured length. A cover anchored at a page

@@ -7790,12 +7790,14 @@ private def exchangeRowEntry : AState T :=
 
 /-- The loop first uses page zero and then uses its one-element prefix. Both
 arrive at the same row, where an element write preserves their captured lengths. -/
-private def reslicePageCover : Lowered :=
+private def reslicePageCover (index : Bool := false) : Lowered :=
   let page := at_ "p" [.page "Paged<u64>" 0]
+  let form : Ev T := if index then .formRef "z" (via "r" [.index "Range<u64>" 1])
+    else .formRange "z" (via "r") 0 1
   { prog := [{
       locals := [("a", "u64", .own), ("b", "u64", .own), ("p", "Paged<u64>", .own),
         ("more", "bool", .own), ("again", "bool", .own), ("r", "Range<u64>", .ref),
-        ("z", "Range<u64>", .ref)],
+        ("z", if index then "u64" else "Range<u64>", .ref)],
       nodes := [
         nd [.init "a" (.leaf (lit (u 1))), .init "b" (.leaf (lit (u 2))),
             .init "p" (.leaf (lit (full [u 3, u 4]))), .init "more" (.leaf (lit (bool true))),
@@ -7803,7 +7805,7 @@ private def reslicePageCover : Lowered :=
         nd [.formRef "r" page] [2],
         nd [.branch (B "more")] [3, 6],
         nd [.swap (B "a") (B "b"), .assign (at_ "p" [.index "Paged<u64>" 0]) (.leaf (lit (u 7))),
-            .formRange "z" (via "r") 0 1, .scopeExit []] [4],
+            form, .scopeExit []] [4],
         nd [.formRef "r" (page.extend [.range "Range<u64>" 0 1])] [5],
         nd [.assign (B "more") (.leaf (bare (B "again"))), .assign (B "again") (.leaf (lit (bool false))),
             .scopeExit []] [] (some 2),
@@ -7837,6 +7839,9 @@ private def reslicePageCover : Lowered :=
   expectEq "the re-slice of either capture is accepted and realizes the row"
     (premisesBesideAcceptance L, factsHoldAt L (fun _ => true), rejectionsOf L, run.findings, run.exit)
     (true, true, [], [], some 0)
+
+#eval expectEq "range capture does not prove an index below its length"
+  (rejectionsOf (reslicePageCover true)) ["OP-4 at node 3"]
 
 #eval do
   let paged : T := "Paged<Array<u64>>"
