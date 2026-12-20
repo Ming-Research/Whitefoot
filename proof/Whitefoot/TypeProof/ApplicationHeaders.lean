@@ -59,6 +59,12 @@ private def matchesFn (x : String) (d : DeclView) := d.name == x && d.kind == .f
 
 private def rowFn (x : String) (row : FileId × DeclView) := matchesFn x row.2
 
+private theorem matchedFn (h : matchesFn x d = true) : d.name = x ∧ d.kind = .func := by
+  unfold matchesFn at h
+  obtain ⟨name, kind⟩ := Bool.and_eq_true_iff.mp h
+  refine ⟨eq_of_beq name, ?_⟩
+  cases k : d.kind <;> rw [k] at kind <;> first | rfl | cases kind
+
 private def here (p : Modules.Program) (x : String) (d : DeclView) (f : FileId) :=
   (p.view f).decls.any fun a => a.name == x && decide (a = d)
 
@@ -109,11 +115,8 @@ private def Chosen (p : Modules.Program) (n : ModId) (x : String) (d : DeclView)
 private theorem from_inventory (unit : Modules.boundUnit p = .ok u) (mem : n ∈ u.modules)
     (found : (Modules.inventory p n).find? (rowFn x) = some (f, d)) :
     Chosen p n x d := by
-  have matched : (d.name == x && d.kind == .func) = true := List.find?_some found
-  have eq := eq_of_beq (Bool.and_eq_true_iff.mp matched).1
-  have kind : d.kind = .func := by
-    have k := (Bool.and_eq_true_iff.mp matched).2
-    cases h : d.kind <;> rw [h] at k <;> first | rfl | cases k
+  have matched := List.find?_some found
+  obtain ⟨eq, kind⟩ := matchedFn (x := x) (d := d) matched
   refine ⟨f, ?_, found⟩
   suffices files : (p.recordsOf n).find? (here p x d) = some f by
     unfold declSource
@@ -144,8 +147,8 @@ private theorem from_interface (first : ∃ tail, p.recordsOf n = n.interfaceFil
     (hit : (p.view n.interfaceFile).decls.find? (matchesFn x) = some d) :
     Chosen p n x d := by
   obtain ⟨tail, files⟩ := first
-  have matched : (d.name == x && d.kind == .func) = true := List.find?_some hit
-  have eq := eq_of_beq (Bool.and_eq_true_iff.mp matched).1
+  have matched := List.find?_some hit
+  have eq := (matchedFn matched).1
   refine ⟨n.interfaceFile, ?_, ?_⟩
   · change ((p.recordsOf n).find? (here p x d)).map (n, ·) = some (n, n.interfaceFile)
     rw [files, List.find?_cons_of_pos (here_of_mem (List.mem_of_find?_eq_some hit) eq)]
@@ -191,7 +194,7 @@ private theorem choose (unit : Modules.boundUnit p = .ok u) (home : m ∈ u.modu
       obtain ⟨⟨g, a⟩, hit, rfl⟩ := Option.map_eq_some_iff.mp lookup
       exact from_inventory unit home (f := g) hit
   · have hb := Modules.Selection.foreign_module unit home allowed same
-    rw [if_neg (fun e => same (eq_of_beq e))] at lookup
+    rw [ite_eq_right (fun e => same (eq_of_beq e))] at lookup
     exact from_interface (first_record unit mem hb) lookup
 
 /-- The lexical domain also contains named constants. The callable
@@ -253,8 +256,8 @@ theorem sourceHeader {q : Modules.Path} {pt s r cls}
   | decl n x =>
     have mem := unit.declaration (use := fnArgUse q pt s) (Or.inr path) get
     obtain ⟨file, source, hit⟩ := choose (n := n) (x := x) unit.formed unit.home unit.file mem kind origin
-    have matched : (d.name == x && d.kind == .func) = true := List.find?_some hit
-    have name := eq_of_beq (Bool.and_eq_true_iff.mp matched).1
+    have matched := List.find?_some hit
+    have name := (matchedFn (x := x) (d := d) matched).1
     refine ⟨n, file, by rw [name], source, ?_⟩
     change (Modules.inventory sc.p n).find? (fun a => a.2.name == x && a.2.kind == .func) =
       some (file, d) at hit

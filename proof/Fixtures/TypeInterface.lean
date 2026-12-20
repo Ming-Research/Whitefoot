@@ -1440,19 +1440,25 @@ private def check (first : Bool) (w : TyW) (nominal : Bool) : Bool :=
   let ws := children first w
   let site := if first then cat 35 38 else cat 30 33
   let faults := if nominal then [nominalRejection site tagId [.ty] []] else []
-  let typed := if nominal then [headerCount] else []
+  let inv := Inventory.ofProgram sc.pr sc.l3 sc.p
+  -- The elaborated type still has a count judgment. Only the ordered
+  -- check at the written token contributes an FN-2 to the module.
+  let counts := match elabTy sc none sc.d.site (tyN "Run" ws) with
+    | .ok t => (instantiationFaults inv [] sc.d.site t).map (Stage.semantic, ·) ==
+        (if nominal then [headerCount] else [])
+    | .error _ => false
   let output := match FullArguments.read sc none sc.d.site ws with
     | some [.int 8 false] => !nominal
     | some [.nominal id []] => nominal && id == tagId
     | _ => false
-  output && sc.p.unitModules.contains bundleModule &&
+  output && counts && sc.p.unitModules.contains bundleModule &&
     (type6Inventory sc.pr sc.l3 sc.p sc.m).isEmpty &&
     sc.d.constRoots[0]? == some (none, tyN "Run" ws, sc.d.site) &&
     (sc.d.sitesAt 0 (if first then 2 else 1) sc.d.site).argument == site &&
     applicationFaults sc sc.d == faults &&
-    ((typeDecl sc (Inventory.ofProgram sc.pr sc.l3 sc.p)).1.filter (fun x => x.2.rule == "FN-2")) == typed &&
-    (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == typed ++ faults &&
-    (typed ++ faults).all (moduleStaged sc.pr sc.l3 sc.p sc.m).contains
+    ((typeDecl sc inv).1.filter (fun x => x.2.rule == "FN-2")).isEmpty &&
+    (argumentFaults sc).filter (fun x => x.2.rule == "FN-2") == faults &&
+    (moduleStaged sc.pr sc.l3 sc.p sc.m).filter (fun x => x.2.rule == "FN-2") == faults
 
 #guard [true, false].all fun first => check first (tyP "u8") false
 #guard check true (tyN "Tag") true

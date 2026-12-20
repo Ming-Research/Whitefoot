@@ -181,8 +181,8 @@ private def memberUseItems : List TyW := [[.fnArg ⟨.here, ["B", "run"]⟩ 0]]
   let helper := unitFnAt "helper" 10 [{ name := "f", kind := "fn", fnSig := some unitSigW }]
   let p := constructed [.decl work, .decl helper, .decl d]
   let sc := NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
-  let e : BindEntry := { member := "run", fn := ⟨.here, ["Work", "run"]⟩,
-    qualifier := [tyN "U"], site := cat 30 35 }
+  let e : BindEntry :=
+    { member := "run", fn := ⟨.here, ["Work", "run"]⟩, qualifier := [tyN "U"], site := cat 30 35 }
   let nested := { splitEntry true with targs := [entryItem e] }
   let read (item : BindEntry) := FullArguments.read sc none e.site [entryItem item]
   let resolve (item : BindEntry) := (resolveFns sc none e.site [entryItem item]).run' []
