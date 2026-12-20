@@ -207,7 +207,7 @@ private theorem ok_bind {α β : Type} {x : Modules.Formed α} {g : α → Modul
   | reject | input => cases h
 
 /-- A successful traversal read the records of every input module. -/
-private theorem ok_mapM {α β : Type} {g : α → Modules.Formed β} {xs : List α} {ys : List β}
+theorem ok_mapM {α β : Type} {g : α → Modules.Formed β} {xs : List α} {ys : List β}
     (h : xs.mapM g = .ok ys) : ∀ x ∈ xs, ∃ y, g x = .ok y := by
   letI : LawfulMonad Modules.Formed := LawfulMonad.mk' _
     (id_map := by intro α x; cases x <;> rfl)
@@ -292,9 +292,9 @@ private theorem graph_entry {d : DirId} {w : Modules.Walk} {e : Modules.EntryDec
     · contradiction
     · exact ⟨hd, entry_registered checks e he⟩
 
-private theorem interface_present {m : ModId} {rs : List FileId}
+theorem interface_first {m : ModId} {rs : List FileId}
     (hb : p.isBundleModule m = false) (h : Modules.moduleRecords p m = .ok rs) :
-    m.interfaceFile ∈ p.recordsOf m := by
+    ∃ tail, p.recordsOf m = m.interfaceFile :: tail := by
   have present : ((p.host.files.filter (·.1 == m.dir)).map (·.2)).contains "module.wfm" = true := by
     simp only [Modules.moduleRecords, hb, Bool.false_eq_true, ↓reduceIte] at h
     split at h <;> try contradiction
@@ -304,7 +304,7 @@ private theorem interface_present {m : ModId} {rs : List FileId}
     · rename_i ok
       simpa using ok
   simp only [Modules.Program.recordsOf, hb, Bool.false_eq_true, ↓reduceIte, present]
-  exact List.mem_append_left _ List.mem_cons_self
+  exact ⟨_, rfl⟩
 
 private theorem bundle_module {u : BoundUnit} {files : List FileId}
     (hu : Modules.boundUnit p = .ok u) (hb : p.main = .bundle files) :
@@ -336,7 +336,9 @@ theorem graphEntryModule {u : BoundUnit} {d : DirId} {e : Modules.EntryDecl}
   · obtain ⟨_, ok⟩ := ok_mapM recs (⟨d, e.path.comps.dropLast⟩ : ModId)
       (List.mem_append_left _ (List.mem_flatMap.mpr ⟨d, hd, List.mem_map.mpr ⟨_, registered, rfl⟩⟩))
     obtain ⟨_, records, _⟩ := ok_bind ok
-    exact interface_present (by simp [Modules.Program.isBundleModule, hg]) records
+    obtain ⟨_, first⟩ := interface_first (by simp [Modules.Program.isBundleModule, hg]) records
+    rw [first]
+    exact List.mem_cons_self
 
 theorem entry_scope {u : BoundUnit} {r : DeclRef}
     (hu : Modules.boundUnit p = .ok u) (entry : Entry pr l3 p r) :

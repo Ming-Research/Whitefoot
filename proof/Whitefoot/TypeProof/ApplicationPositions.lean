@@ -12,7 +12,7 @@ either one keeps that root and advances through the prefix stream.
 namespace Kernel.L3.ApplicationReports
 
 open Modules (Site TyW WTok DeclView DeclRef BindEntry)
-open Selection (Written InUnit)
+open Selection (InUnit)
 
 variable {sc src : NameScope} {o : ArgumentPosition} {s : Site} {r : DeclRef}
   {b : DeclView} {q : Modules.Path} {w : TyW} {ws : List TyW}
@@ -71,7 +71,7 @@ def TypePosition (o : ArgumentPosition) : Prop :=
 
 structure Located (o : ArgumentPosition) (w : TyW) : Prop where
   record : InRecord o.sc
-  written : Written o.sc.d w
+  written : Selection.Written o.sc.d w
   slice : SliceAt o w
   role : TypePosition o ∨ EntryRoot o
 
@@ -130,7 +130,8 @@ theorem entryLocated {i : Nat} {e : BindEntry} (v : InRecord src) (hd : src.d = 
   subst b
   refine ⟨v, Selection.written_entry (List.mem_of_getElem? hit),
     ⟨[], [], rfl, ?_⟩, .inr ⟨i, e, hit, rfl⟩⟩
-  simpa only [entryItem, ok, ↓reduceIte, List.nil_append, List.append_nil] using entry_at hit
+  rw [entryItem, ite_eq_left ok, List.nil_append, List.append_nil]
+  exact entry_at hit
 
 private def memberTypes (m : Modules.MemberView) :=
   (signatureTypes m.sig).map fun t => ((none : Point), t, m.site)
@@ -138,7 +139,8 @@ private def memberTypes (m : Modules.MemberView) :=
 private theorem signatures (d : DeclView) :
     d.signatureTypeRoots.map (fun (site, p, _) => ((none : Point), p.ty, site)) =
       (formalTypes d).map (fun t => (none, t, d.site)) ++ d.members.flatMap memberTypes := by
-  simp only [Modules.DeclView.signatureTypeRoots, formalTypes, memberTypes, signatureTypes,
+  unfold memberTypes
+  simp only [Modules.DeclView.signatureTypeRoots, formalTypes, signatureTypes,
     List.map_append, List.map_flatMap, List.map_map, Function.comp_def]
 
 private theorem memberWidth (ms : List Modules.MemberView) :

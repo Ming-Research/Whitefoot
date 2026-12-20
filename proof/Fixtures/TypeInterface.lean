@@ -1565,10 +1565,12 @@ example : SelectedUse (source introFn) introFn.site fn tagId [] selected ∧
 private def relay : BindEntry :=
   { member := "run", fn := ⟨.here, ["B", "run"]⟩, site := cat 98 105 }
 private def outer := bindingView "C" "I" [tyP "u8"] [relay] (cat 90 108)
+-- The relay uses only local declarations. Keep its unit independent of
+-- the standard process aliases that `constructed` adds for main.
+private def relayProgram := bundleProgram constructedFile { items :=
+  [.decl tag, .decl target, .decl bound, .decl (unitFnAt "helper" 82 [{ name := "A" }]), .decl outer] }
 private def chain (d : DeclView) :=
-  let p := constructed [.decl tag, .decl target, .decl bound,
-    .decl (unitFnAt "helper" 82 [{ name := "A" }]), .decl outer]
-  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile d
+  NameScope.of fixtureParams l3Fixture relayProgram bundleModule constructedFile d
 private def forwarded : ArgumentPosition := ⟨chain outer, none, relay.site, 1, 0⟩
 private def choice : Selection := ⟨forwarded, [entryItem relay], 0, [0], fn, none⟩
 
@@ -1578,6 +1580,9 @@ private def choice : Selection := ⟨forwarded, [entryItem relay], 0, [0], fn, n
 #guard (argumentFaults (chain bound)).contains (nominalRejection (cat 71 74) tagId [.ty] [])
 
 private def supplied : ArgumentPosition := ⟨chain bound, none, entry.site, 1, 1⟩
+
+set_option maxRecDepth 4096 in
+private theorem relayInUnit : bundleModule ∈ relayProgram.unitModules := List.mem_cons_self ..
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 800000 in
@@ -1603,7 +1608,7 @@ example : SelectedUse (chain outer) relay.site fn tagId [] choice ∧
   have hop : MemberHop forwarded relay.fn (.decl bundleModule "B") bound 0 (chain bound) entry := by
     refine ⟨rfl, rfl, rfl, ⟨[.int 8 false, fn], fn, groupRead, rfl, rfl, fnRead entry.site⟩, ?_⟩
     intro _ _
-    exact ⟨bundleModule, List.mem_iff_getElem?.mpr ⟨0, rfl⟩, constructedFile, outer,
+    exact ⟨bundleModule, relayInUnit, constructedFile, outer,
       List.mem_iff_getElem?.mpr ⟨4, rfl⟩, rfl, rfl,
       .inr (.inl ⟨relay, List.mem_cons_self .., rfl, bound, 0, rfl⟩)⟩
   have child : ChildPath fn [0] memberTag :=

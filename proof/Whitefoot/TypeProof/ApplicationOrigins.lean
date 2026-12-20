@@ -243,7 +243,8 @@ private theorem writtenSelection {pt : Point} {w : TyW} (whereWritten : WrittenI
       ⟨ys, read, mem⟩
     have atEntry : SliceAt ⟨sc, none, e.site, entryRoot sc.d i, 0⟩ (entryItem e) := by
       refine ⟨[], [], rfl, ?_⟩
-      simpa only [entryItem, ok, ↓reduceIte, List.nil_append, List.append_nil] using entry_at idx
+      rw [entryItem, ite_eq_left ok, List.nil_append, List.append_nil]
+      exact entry_at idx
     exact ⟨_, .written ⟨sc, none, e.site, entryRoot sc.d i, 0⟩ (entryItem e) ys j path rfl rfl
       (.inr ⟨rfl, e, he, rfl, rfl⟩) atEntry (.inr (.inr ⟨i, e, idx, rfl, rfl⟩)) read hit sub⟩
 
@@ -256,7 +257,7 @@ private theorem memberSelection (used : MemberUse sc s a)
   obtain ⟨j, hit⟩ := List.mem_iff_getElem?.mp hb
   exact ⟨_, .member gi g r src mi pi mem w ys j b path site gen group member param read hit substed sub⟩
 
-private theorem nonempty_input {pt : Point} {ws : List TyW} {ys : List Argument} {i}
+private theorem nonempty_input {pt : Point} {ws : List TyW} {ys : List Argument} {i : Nat}
     (read : Expands sc pt s ws ys) (hit : ys[i]? = some a) : ws.isEmpty = false := by
   cases ws with
   | nil => cases read; simp at hit
@@ -286,11 +287,11 @@ private theorem callSelection (used : Call sc s a)
       simp only [Modules.DeclView.applicationRoots, List.mem_append]
       refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(i, c), mem, ?_⟩)))
       apply List.mem_append_left
-      simp [nonempty_input read hit]
+      simp only [nonempty_input read hit, Bool.false_eq_true, ite_false, List.mem_singleton]
     obtain ⟨k, atRoot⟩ := List.mem_iff_getElem?.mp root
     exact ⟨_, .call i c r ys k j b rest mem rfl target rfl atRoot read hit child⟩
 
-private theorem constructorRoot {pt : Point} {c : Modules.CallW} {ys : List Argument} {i}
+private theorem constructorRoot {pt : Point} {c : Modules.CallW} {ys : List Argument} {i : Nat}
     (mem : (∃ i, pt = some i ∧ (i, c) ∈ sc.d.writtenCalls) ∨
       (pt = none ∧ c ∈ sc.d.initializerCalls))
     (read : Expands sc pt c.site c.bare ys) (hit : ys[i]? = some a) :
@@ -300,7 +301,7 @@ private theorem constructorRoot {pt : Point} {c : Modules.CallW} {ys : List Argu
   rcases mem with ⟨j, rfl, call⟩ | ⟨rfl, init⟩
   · refine .inl (.inl (.inr (List.mem_flatMap.mpr ⟨(j, c), call, ?_⟩)))
     apply List.mem_append_right
-    simp [nonempty_input read hit]
+    simp only [nonempty_input read hit, Bool.false_eq_true, ite_false, List.mem_singleton]
   · exact .inl (.inl (.inl (List.mem_map.mpr ⟨c, init, rfl⟩)))
 
 /-- An outer construction has a TYPE-5 judgment. At any proper
