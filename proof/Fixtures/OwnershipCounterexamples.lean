@@ -8098,7 +8098,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 example {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} {G : TargetMap} {x : RowAccess d.toRowRun}
     {sa : SAccess Ty} {h : Holder Ty} {w : RowSelection Ty}
-    (boundary : d.boundary pre s prior) (prefix : d.prefixFacts pre s prior)
+    (boundary : d.boundary pre s prior) (prefixFacts : d.prefixFacts pre s prior)
     (event : x.atEvent pre e sa) (facts : x.factsAt sa) (read : x.access.kind = .read)
     (pop : ∀ p dest, e = .pop p dest → sa.kind = .read ∨ sa.place = none)
     (cmp : CompareAt d.context (d.R.val d.m d.f) d.m.store x.before d.f.act)
@@ -8111,7 +8111,7 @@ example {d : RowContext C P Ty} {pre : List (Ev Ty)} {e : Ev Ty} {s : Store}
     (valid : h.invalid = none) (unbound : h.name ∉ e.boundRefs)
     (witness : w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G x.before (d.R.rootTy d.st.frames x.before) d.b h) :
     x.Keeps h w :=
-  (RowEditAccess.rowEditShares C P Ty d pre e s prior G x sa h w boundary prefix event facts pop cmp sel
+  (RowEditAccess.rowEditShares C P Ty d pre e s prior G x sa h w boundary prefixFacts event facts pop cmp sel
     (fun nonread => (nonread read).elim) shared member survives valid unbound witness).1
 
 -- A prefix stops at the same access count for an update target as for
