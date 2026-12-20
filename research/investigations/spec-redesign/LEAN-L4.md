@@ -7478,6 +7478,16 @@ Neither step meets the statements' premises, so neither finding is a
 counterexample. Each is the boundary form of the finding the expectation
 already held.
 
+Two expectations of `OwnershipState.lean`, which came from main, gained
+the same finding on 7c60115b2
+([run 50628921089](https://github.com/Ming-Research/Whitefoot/actions/runs/50628921089)):
+`stateReopen true` in "type at a second statement after the first scope
+ends", and the last case of "creation type after a move, a value argument
+and a closed binding". In both, the begin at node 6 keeps the ring's
+creation type, `RowLastBinding` reports the binding `v`, and the run is not
+realized throughout. The walk reports `RowBoundarySelected` for `v` at the
+same boundary.
+
 **The open state at a row's start.** The architect asked (O5351) whether a
 reference valid on entry, selecting a slot under the open atomic
 statement's state through a loop-header summary, has its slot counted

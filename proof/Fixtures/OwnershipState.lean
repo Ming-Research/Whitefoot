@@ -198,12 +198,16 @@ private def reopenedType (L : Lowered) : Option (Option T × Bool × Option T ×
   let removed := frameTypes L st.frames (s.setRoot old none)
   return (original q.root, typedAt cells s original t q, removed q.root, typedAt cells s removed t q)
 
+/- With the ring's creation type the begin at node 6 realizes no step, and
+the binding `v` has no selection its type admits (`stateShape` is all false):
+`RowLastBinding` reports it at the binding, and the walk of the row's event
+boundaries reports `RowBoundarySelected` at the same boundary. -/
 #eval expectEq "type at a second statement after the first scope ends" ([false, true].map fun ring =>
     let L := stateReopen ring
     let r := checkRun L
     (premisesHold L, realizedThroughout r, r.exit, r.rowStatements, stateShape L 6 false, reopenedType L))
   [(true, true, some 0, [], some (true, true, true), some (some "u64", true, some "u64", true)),
-   (true, false, some 0, [("RowLastBinding", "function 0 node 6: v")],
+   (true, false, some 0, [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")],
     some (false, false, false), some (some "u64", false, some "Ring<Shared>", true))]
 
 /-- The type at the open statement's binding and the state root it
@@ -337,7 +341,7 @@ private def beginReport (l : Lowered) (p : Pt) :
     [some (true, true, false, ["function 0 node 2: creation type"], []),
      some (true, true, false, ["function 1 node 0: creation type"], []),
      some (true, true, false, ["function 0 node 6: creation type"],
-       [("RowLastBinding", "function 0 node 6: v")])])
+       [("RowLastBinding", "function 0 node 6: v"), ("RowBoundarySelected", "function 0 node 6: v")])])
 
 /-- Compare the state check alone with the whole walk's check at the
 second begin. Keep the creation of a word fixed. Both scalar types fit
