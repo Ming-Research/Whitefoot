@@ -1654,6 +1654,32 @@ These are proof obligations. A green fixture run leaves
 `ExpandedArguments` open until the checks and the laws compose and
 all premises have proofs.
 
+### Forwarded members in written arguments (#1418)
+
+Does resolving the group suffice to expand a function selected from it?
+`ForwardedEntry` in `proof/Fixtures/TypeInterface.lean` gives interface
+`I` one member `run`, and binding `B` selects `leaf` for it. Change just
+the member selected from `B` in another binding's entry.
+
+| Entry in the record | Argument reports | Full argument reader |
+| --- | --- | --- |
+| `run = B::run;` | none | `leaf` |
+| `run = B::missing;` | none | no list |
+| `run = relay::<fn B::run>;` | none | `relay` with `leaf` |
+| `run = relay::<fn B::missing>;` | none | no list |
+
+At `c24590ecb`, the [proof build](https://github.com/Ming-Research/Whitefoot/actions/runs/50567361704/job/156031165918)
+exited 1 on just the two guards expecting FN-3. All four records passed
+the fixture's shape, inventory, cycle and name checks. The fixture
+uses hand-built records and does not test a compiler verdict.
+
+In `Declarations.lean`, `fnArgNameUse` looks up the qualifier and
+`fnArgTarget` then selects the member. In `Generics.lean` the binding
+branch of `fnArgNameFaults` returns no report for a failed selection.
+Both `entryArgumentFaults` and `rawArgFaults` use it. The missing
+member leaves the entry without a derivation by `FullArguments.absent`.
+FN-3 requires a selected function even when no caller uses the binding.
+
 ### Typing's statements (#1059)
 
 #1059's research read piece 11's five statements against the model of
