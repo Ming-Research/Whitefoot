@@ -346,7 +346,7 @@ theorem head_miss {sc : NameScope} {pt : Point} {s : Site} {q : Modules.Path} {k
     {miss : Miss} (h : lookup sc (typeNameUse q pt s) = .error miss) :
     elabTy sc pt s (WTok.name q k :: rest) = .error (missRejection (typeNameUse q pt s) miss) := by
   unfold elabTy
-  simp only [elabArgs, List.length_cons, elabItems, Bool.false_eq_true, ↓reduceIte, h]
+  simp only [elabArgs, elabItems, Bool.false_eq_true, ↓reduceIte, h]
   rfl
 
 theorem miss_qualified {u : NameUse} {miss : Miss} (h : missRejection u miss = none) :
@@ -799,7 +799,7 @@ theorem part_node (a : Argument) (w x : Ty) (h : typePart a = some w) (hx : x �
     subst h
     rw [Ty.withArgs] at hx
     rcases List.mem_cons.mp hx with rfl | hx
-    · exact ⟨fun _ _ e => by cases e, fun _ _ _ e => by cases e; exact ⟨ys, .self _, rfl, rfl⟩⟩
+    · exact ⟨(fun _ _ e => by cases e), (fun _ _ _ e => by cases e; exact ⟨ys, .self _, rfl, rfl⟩)⟩
     · obtain ⟨y, hy, run, named⟩ := list_node ys x hx
       refine ⟨run, fun id ts cs e => ?_⟩
       obtain ⟨zs, sub, h1, h2⟩ := named id ts cs e
@@ -808,22 +808,22 @@ theorem part_node (a : Argument) (w x : Ty) (h : typePart a = some w) (hx : x �
     simp only [typePart, Option.some.injEq] at h
     subst h
     obtain rfl := List.mem_singleton.mp hx
-    exact ⟨fun _ _ e => by cases e, fun _ _ _ e => by cases e⟩
+    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ e => by cases e)⟩
   | int b s =>
     simp only [typePart, Option.some.injEq] at h
     subst h
     obtain rfl := List.mem_singleton.mp hx
-    exact ⟨fun _ _ e => by cases e, fun _ _ _ e => by cases e⟩
+    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ e => by cases e)⟩
   | float b =>
     simp only [typePart, Option.some.injEq] at h
     subst h
     obtain rfl := List.mem_singleton.mp hx
-    exact ⟨fun _ _ e => by cases e, fun _ _ _ e => by cases e⟩
+    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ e => by cases e)⟩
   | unit =>
     simp only [typePart, Option.some.injEq] at h
     subst h
     obtain rfl := List.mem_singleton.mp hx
-    exact ⟨fun _ _ e => by cases e, fun _ _ _ e => by cases e⟩
+    exact ⟨(fun _ _ e => by cases e), (fun _ _ _ e => by cases e)⟩
   | constant _ => simp [typePart] at h
   | fnParam _ => simp [typePart] at h
   | function _ _ => simp [typePart] at h
@@ -958,14 +958,14 @@ theorem subst_node (σ : List Ty) (ρ : List CArg) (t : Ty) :
       ∃ y ∈ t.withArgs, (∀ j, y ≠ .param j) ∧ x = y.subst σ ρ := by
   induction t using tyInduction with
   | param j => exact fun x hx => .inl ⟨j, List.mem_cons_self, hx⟩
-  | int b s => exact fun x hx => .inr ⟨_, List.mem_cons_self, fun _ e => by cases e, List.mem_singleton.mp hx⟩
-  | float b => exact fun x hx => .inr ⟨_, List.mem_cons_self, fun _ e => by cases e, List.mem_singleton.mp hx⟩
-  | unit => exact fun x hx => .inr ⟨_, List.mem_cons_self, fun _ e => by cases e, List.mem_singleton.mp hx⟩
+  | int b s => exact fun x hx => .inr ⟨_, List.mem_cons_self, (fun _ e => by cases e), List.mem_singleton.mp hx⟩
+  | float b => exact fun x hx => .inr ⟨_, List.mem_cons_self, (fun _ e => by cases e), List.mem_singleton.mp hx⟩
+  | unit => exact fun x hx => .inr ⟨_, List.mem_cons_self, (fun _ e => by cases e), List.mem_singleton.mp hx⟩
   | named d ts cs ih =>
     intro x hx
     rw [Ty.subst, Ty.withArgs, withArgsList_eq, substList_eq_map] at hx
     rcases List.mem_cons.mp hx with rfl | hx
-    · exact .inr ⟨_, List.mem_cons_self, fun _ e => by cases e, by rw [Ty.subst, substList_eq_map]⟩
+    · exact .inr ⟨_, List.mem_cons_self, (fun _ e => by cases e), (by simp only [Ty.subst, substList_eq_map])⟩
     · obtain ⟨u', hu', hx⟩ := List.mem_flatMap.mp hx
       obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hu'
       rcases ih u hu x hx with ⟨j, hj, h⟩ | ⟨y, hy, np, e⟩
@@ -975,7 +975,7 @@ theorem subst_node (σ : List Ty) (ρ : List CArg) (t : Ty) :
     intro x hx
     rw [Ty.subst, Ty.withArgs] at hx
     rcases List.mem_cons.mp hx with rfl | hx
-    · exact .inr ⟨_, List.mem_cons_self, fun _ e => by cases e, rfl⟩
+    · exact .inr ⟨_, List.mem_cons_self, (fun _ e => by cases e), rfl⟩
     · rcases ih x hx with ⟨j, hj, h⟩ | ⟨y, hy, np, e⟩
       · exact .inl ⟨j, List.mem_cons_of_mem _ hj, h⟩
       · exact .inr ⟨y, List.mem_cons_of_mem _ hy, np, e⟩
