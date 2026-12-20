@@ -1764,6 +1764,67 @@ private def memberExpansion (names : List String) : Option (List Argument) :=
   | _ => false
 #guard [["two", "one"], ["one"], ["one", "one"]].all fun ns => (memberExpansion ns).isNone
 
+-- Resolving B as a group does not resolve B::missing as a callable.
+-- Exercise the member both as an entry and inside a function's arguments.
+namespace ForwardedEntry
+
+private def selected (name : String) (nested : Bool) : BindEntry :=
+  let q : Path := ⟨.here, ["B", name]⟩
+  if nested then { member := "run", fn := here "wrap", targs := [[.fnArg q 0]], site := cat 50 62 }
+  else { member := "run", fn := q, site := cat 50 62 }
+
+private def receiver (e : BindEntry) : NameScope :=
+  let i := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 5 8 }] (cat 2 10)
+  let b := bindingView "B" "I" [] [{ member := "run", fn := here "leaf", site := cat 33 40 }] (cat 30 42)
+  let c := bindingView "C" "I" [] [e] (cat 44 65)
+  let wrap := unitFnAt "wrap" 20 [{ name := "g", kind := "fn", fnSig := some unitSigW }]
+  let p := bundleProgram constructedFile
+    { items := [.decl i, .decl (unitFnAt "leaf" 12), .decl wrap, .decl b, .decl c] }
+  NameScope.of fixtureParams l3Fixture p bundleModule constructedFile c
+
+private def ready (sc : NameScope) : Bool :=
+  let p := sc.p
+  p.unitModules == [bundleModule] &&
+    p.records.all (fun row => row.2.decls.all SourceRecord.shape) &&
+    (type6Inventory sc.pr sc.l3 p sc.m).isEmpty &&
+    (bindingCycleFaults sc.pr sc.l3 p sc.m).isEmpty &&
+    (moduleDecls p sc.m).all fun (f, d) =>
+      let src := NameScope.of sc.pr sc.l3 p sc.m f d
+      d.initializerCalls.isEmpty &&
+        d.bindsTo.all (fun (q, _) => match groupTarget src none d.site q with
+          | some (.iface r i) => (scopeOf src r i).isSome
+          | _ => false) &&
+        d.entries.all (fun e => (lookup src (fnArgNameUse e.fn none e.site)).toOption.isSome) &&
+        (rawTokens d).all (fun (pt, s, q, _, _, _) =>
+          (lookup src (fnArgNameUse q pt s)).toOption.isSome) &&
+        (d.name == "C" || (argumentFaults src).isEmpty)
+
+#guard [false, true].all fun nested =>
+  let e := selected "run" nested
+  let sc := receiver e
+  ready sc && (argumentFaults sc).isEmpty &&
+    match FullArguments.read sc none e.site [entryItem e] with
+    | some [.function r [.function x []]] =>
+      nested && r == .decl bundleModule "wrap" && x == .decl bundleModule "leaf"
+    | some [.function r []] => !nested && r == .decl bundleModule "leaf"
+    | _ => false
+
+#guard [false, true].all fun nested =>
+  let e := selected "missing" nested
+  let sc := receiver e
+  ready sc && (FullArguments.read sc none e.site [entryItem e]).isNone &&
+    (argumentFaults sc).all fun (_, r) => r.rule == "FN-3" && r.site == e.site
+
+private def reported (nested : Bool) : Bool :=
+  let e := selected "missing" nested
+  let sc := receiver e
+  (argumentFaults sc).any fun (_, r) => r.rule == "FN-3" && r.site == e.site
+
+#guard reported false
+#guard reported true
+
+end ForwardedEntry
+
 #guard
   let i := ifaceView "I" [] (cat 2 9) [{ name := "T" }]
   let a := bindingView "A" "I" [tyN "B"] [] (cat 10 19)
