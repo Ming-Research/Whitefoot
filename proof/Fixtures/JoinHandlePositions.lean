@@ -643,7 +643,7 @@ theorem available : JoinAvailable prog takeEnv anyValue (mach readyS) starterId 
     intro z hz
     simp only [List.mem_singleton] at hz
     subst hz
-    exact ⟨by decide +kernel, childAt, childKey, childEnd, by decide +kernel, by decide +kernel,
+    exact ⟨childAt, childKey, childEnd, by decide +kernel, by decide +kernel,
       by decide +kernel, child_position, fun i cl hcl => by simp [site] at hcl⟩
 
 /-- The committed join is the reduction `memberJoinReduce` describes. -/
