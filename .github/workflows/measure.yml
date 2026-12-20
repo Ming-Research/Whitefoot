@@ -170,7 +170,7 @@ jobs:
             git init -q candidate
             git -C candidate remote add origin "$MEASURE_REPOSITORY"
           fi
-          GIT_TERMINAL_PROMPT=0 git -C candidate fetch --quiet --no-auto-maintenance --no-recurse-submodules --no-tags origin \
+          GIT_TERMINAL_PROMPT=0 git -C candidate fetch --quiet --prune --no-auto-maintenance --no-recurse-submodules --no-tags origin \
             '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' "$COMMIT" "$BASE" "$GITHUB_WORKFLOW_SHA"
           git -C candidate checkout --quiet --force --detach "$COMMIT"
           git -C candidate worktree add --force --force --detach -q "$RUNNER_TEMP/base" "$BASE"

@@ -254,14 +254,6 @@ def log(event, lock, record=None, **details):
     print(f"measure-lock: {event} {lock} {json.dumps(details, sort_keys=True)}", file=sys.stderr, flush=True)
 
 
-def publish(lock, state):
-    # A symlink and a legacy mkdir arbitrate on the same pathname.
-    try:
-        lock.symlink_to(lock_target(state))
-    except FileExistsError as error:
-        raise Refusal(f"another check acquired {lock}") from error
-
-
 @contextmanager
 def transitions(lock):
     state = state_directory(lock)
@@ -332,12 +324,24 @@ def reserve(lock, record, command):
         pending = state / "pending"
         pending.mkdir(0o700)
         record["lock_identity"] = directory_identity(pending)
-        (pending / "pid").write_text(f"{record['pid']}\n")
-        (pending / "command").write_text(f"measurement {record['phase']}: {shlex.join(command)}\n")
-        (pending / RECORD).write_text(json.dumps(record, sort_keys=True) + "\n")
+        pid_text = f"{record['pid']}\n"
+        command_text = f"measurement {record['phase']}: {shlex.join(command)}\n"
+        marker = json.dumps(record, sort_keys=True) + "\n"
+        (pending / "pid").write_text(pid_text)
+        (pending / "command").write_text(command_text)
+        (pending / RECORD).write_text(marker)
         pending.rename(active)
         check_launcher(record)
-        publish(lock, state)
+        try:
+            # A symlink and a legacy mkdir compete for the same pathname.
+            lock.symlink_to(lock_target(state))
+        except FileExistsError as error:
+            # Publication lost, so no phase can use this record.
+            expected = Snapshot(record["lock_identity"], (marker, pid_text, command_text), record)
+            if read_reservation(active) != expected:
+                raise Refusal("unpublished measurement record was replaced") from error
+            retire_record(state)
+            raise Refusal(f"another check acquired {lock}") from error
         log("acquired", lock, record)
 
 

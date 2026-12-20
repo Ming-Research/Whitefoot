@@ -300,7 +300,7 @@ esac
         state = guard.state_directory(self.lock)
         (state / "active").mkdir(0o700, parents=True)
         state.chmod(0o700)
-        guard.publish(self.lock, state)
+        self.lock.symlink_to(guard.lock_target(state))
         marker = self.lock / "measurement.json"
         marker.write_text("{")
         (self.lock / "pid").write_text("1\n")
