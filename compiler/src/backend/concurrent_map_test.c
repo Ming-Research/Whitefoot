@@ -138,6 +138,18 @@ static void hold_seen(struct wf_cmap_user *u, int closed);
 #ifndef TIMED_RATIOS
 #define TIMED_RATIOS 1
 #endif
+
+#if defined(__SANITIZE_ADDRESS__)
+#define CHECK_CELL_ADDRESSES 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CHECK_CELL_ADDRESSES 1
+#endif
+#endif
+#ifdef CHECK_CELL_ADDRESSES
+#include <sanitizer/asan_interface.h>
+#endif
+
 /* Whether this build narrows entries' hashes, so that most keys share one;
  * the map's source defines the mask itself when the build does not. */
 #define SHARED_HASHES (!WORD_TESTS)
@@ -4322,6 +4334,77 @@ static void reserves_keep_active_tables(void) {
     wf_cmap_destroy(map);
 }
 
+/* A miss leaves a publication without a counted cell reader, so a move
+ * can finish while the statement can still use the old array. Check the
+ * array through retirement, the end of each statement and a same-size
+ * move that uses the spare. */
+static void reserve_cell_addresses(int mapped, int read_spare) {
+    uint64_t hint = mapped ? HUGE_BYTES / (2 * sizeof(cell)) : 1;
+    wf_cmap *map = wf_cmap_create_entries(8, 8, hint);
+    table *old = atomic_load(&map->current);
+    uint64_t capacity = old->capacity;
+    cell *cells = old->cells;
+    size_t bytes = capacity * sizeof(*cells);
+    if ((bytes >= HUGE_BYTES) != mapped)
+        fail("reserve address test used the wrong allocator", bytes, mapped);
+
+    wf_cmap_entry reads[2];
+    for (unsigned i = 0; i < 2; i++) {
+        wf_cmap_read_entry(wf_cmap_user_at(map, i), (const unsigned char *)"missing", 7, 0, &reads[i]);
+        if (reads[i].table != old || reads[i].cell != NULL)
+            fail("reserve address test did not publish the old table on a miss", i, 0);
+    }
+    start_move_for(map, old, capacity / 4);
+    finish_move(map, old);
+    table *current = atomic_load(&map->current);
+    if (current == old || current->capacity != capacity)
+        fail("reserve address test did not move to the same size", current->capacity, capacity);
+
+    for (unsigned i = 0; i < 2; i++) {
+        reclaim(map);
+        if (atomic_load(&map->retired) != old || map->spare != NULL)
+            fail("reclaim did not protect the remaining old reader", i, mapped);
+#ifdef CHECK_CELL_ADDRESSES
+        if (__asan_region_is_poisoned(cells, bytes) != NULL)
+            fail("an old reader's cells are poisoned", i, mapped);
+#endif
+        if (atomic_load(&cells[0].key) != EMPTY)
+            fail("an old reader did not see the empty cell", i, mapped);
+        wf_cmap_unread_entry(wf_cmap_user_at(map, i), &reads[i], 0);
+    }
+    reclaim(map);
+    if (atomic_load(&map->retired) != NULL || map->spare != cells || map->spare_capacity != capacity)
+        fail("reclaim did not keep the last reader's cells as the spare", capacity, mapped);
+    if (read_spare) {
+        /* The allocation is still owned by the map. Run this access in
+         * its own test process so an ASan report can be checked by name. */
+        printf("concurrent-map-test: spare cell read returned %llu\n",
+               (unsigned long long)atomic_load(&cells[0].key));
+        wf_cmap_destroy(map);
+        return;
+    }
+#ifdef CHECK_CELL_ADDRESSES
+    if (!__asan_address_is_poisoned(cells) || !__asan_address_is_poisoned((unsigned char *)cells + bytes - 1))
+        fail("reclaimed spare cells are still addressable", bytes, mapped);
+#endif
+
+    start_move_for(map, current, capacity / 4);
+    finish_move(map, current);
+    table *reused = atomic_load(&map->current);
+    if (reused == current || reused->cells != cells || map->spare != NULL)
+        fail("the second move did not reuse the spare cells", capacity, mapped);
+#ifdef CHECK_CELL_ADDRESSES
+    if (__asan_region_is_poisoned(cells, bytes) != NULL)
+        fail("reused spare cells are still poisoned", bytes, mapped);
+#endif
+    wf_cmap_user *user = wf_cmap_user_at(map, 0);
+    if (wf_cmap_read_entry(user, (const unsigned char *)"missing", 7, 0, &reads[0]) != map->none ||
+        reads[0].table != reused)
+        fail("a read after reuse did not use the new current table", capacity, mapped);
+    wf_cmap_unread_entry(user, &reads[0], 0);
+    wf_cmap_destroy(map);
+}
+
 /* A whole hold protects all retired tables even without a matching user
  * publication. Inject a second nonzero gate value as well: checking only
  * gate == 1 would not implement the gate's closed/nonzero contract. */
@@ -4990,6 +5073,13 @@ int main(int argc, char **argv) {
         puts("concurrent-map-test: retired reserve checks passed");
         return 0;
     }
+    if (argc == 3 && (strcmp(argv[1], "reserve-cell-addresses") == 0 ||
+                      strcmp(argv[1], "read-spare-cell") == 0) &&
+        (strcmp(argv[2], "pool") == 0 || strcmp(argv[2], "mapped") == 0)) {
+        reserve_cell_addresses(strcmp(argv[2], "mapped") == 0, strcmp(argv[1], "read-spare-cell") == 0);
+        puts("concurrent-map-test: reserve address checks passed");
+        return 0;
+    }
     if (argc == 2 && strcmp(argv[1], "release-beside-swaps") == 0) {
         reserves_release_beside_swaps();
         puts("concurrent-map-test: release beside swaps checks passed");
@@ -5111,6 +5201,10 @@ int main(int argc, char **argv) {
         histories(20);
     }
     reserves_keep_active_tables();
+    if (ENTRY_TESTS && WORD_TESTS) {
+        reserve_cell_addresses(0, 0);
+        reserve_cell_addresses(1, 0);
+    }
     reserves_keep_whole_tables();
     reserves_keep_word_tables();
     reserves_collect_retired();
