@@ -18,6 +18,14 @@ Checked with `git merge-base --is-ancestor a87fa6c5323a <commit>`:
 - O5306 (commit 2c7104a69) contains the ENODEV fix of item 1570 and failed with
   `recorded scope still has live processes`. The populated-1 read below
   explains it.
+- O5345 (commit c71cef881) contains the fix of item 1570 and not the re-read of
+  this item (`git merge-base --is-ancestor` succeeds for `a87fa6c5323a` and
+  fails for `ea5506f4a`). The subtest `clean detached reservation` of
+  `test_release_failures_report_the_operation_and_keep_payload_status` failed
+  there with `recorded scope still has live processes` raised from the same
+  `drained` call that follows the payload's exit (`run`, operation
+  `inspect cgroup`), so the same re-read covers it. The earlier guard fails the
+  same subtest under load below.
 - O5212 (4f15ff778) and O5230 (497e4866d) do not contain that fix. Their
   `[Errno 19] No such device` is the defect item 1570 already handled. The
   ENODEV-while-listed read below was seen on the current guard, not on those
@@ -61,3 +69,31 @@ Mutation check for the new test of non-transient failures: a guard that
 re-reads every `Refusal` and `OSError` fails
 `test_non_transient_failures_are_not_reread` (5.0 s against the bound of 1 s)
 in run 50624233885.
+
+## The reservation tests in a loop
+
+Four reservation tests (the three that failed in O5306, O5212 and O5230 and
+`test_release_failures_report_the_operation_and_keep_payload_status` of
+O5345), run in a loop by two loops per job for 450 s beside four busy
+processes, one job per shard on hosted ubuntu-24.04. Run 50627280109, four jobs
+per guard (the loop script is not kept; its commands are the loops above):
+
+| guard | iterations (two loops per job) | failing iterations |
+| --- | --- | --- |
+| fixed | 58, 52, 64, 62 (236) | 0 |
+| before (`a87fa6c5323a`) | 100, 106, 100, 80 (386) | 2, 1, 2, 2 (7) |
+
+The seven failures of the guard before the change are in
+`test_release_failures_report_the_operation_and_keep_payload_status` (six: the
+subtests `retire reservation`, `clean detached reservation` twice and
+`leave transition`, and the opening `released` assertion twice) and in
+`test_killed_guard_and_nested_checks` (one, wrapper `old-run-check.pl`). The
+log kept the first 400 characters of one failing iteration per job. In the two
+kept messages that reached the guard's own report, the guard had kept the lock
+with `operation: inspect cgroup` and `reason: recorded scope still has live
+processes` (subtest `retire reservation`, and `clean detached reservation` in
+run 50625951693, where the guard before the change failed once in 98 iterations
+and the fixed guard 0 in 64). The other failures' reports were cut off, so their
+cause is not shown by these logs. Both runs started from a commit whose
+`ci/measure-lock.py` and `.github/test-measure-lock.py` are those of the branch
+head.
