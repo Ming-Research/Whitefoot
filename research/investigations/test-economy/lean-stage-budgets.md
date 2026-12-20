@@ -678,3 +678,224 @@ the logs, not a run of the changed driver on them.
   changed since it was built were 6, 6, 10 and 28, and each job rebuilt
   the modules that depend on them. Whether a newer cache existed at 06:54 is
   not shown by these logs.
+
+## Lean stage readings after the model grew (item 1610)
+
+Question: after the recompute of item 1432, `proof-build-cached` and
+`proof-build-cached-wide` still went over their cells in seven reports of
+December 20 (O5294, O5296, O5315, O5317, O5323, O5330, O5333). Was the cell
+sampled from the wrong builds (lots of two works, CPU models, cache hits), or
+did the build get slower? The comparisons were fixed in the plan of the work
+before the readings were read. A lot of two works is slower if its
+actual/estimate exceeds that of single-work fast checks on the same CPU class
+(the estimate adds the earlier times of the modules the build rebuilds, so it
+holds the rebuilt modules fixed; seconds per built module do not and are listed
+beside it). The environment is slower if modules whose whole import closure is
+unchanged take longer than before. Memory pressure counts only where a log says
+the limit was reached or a process was stopped.
+
+### The readings
+
+One read-only run of a temporary workflow
+([50627244572](https://github.com/Ming-Research/Whitefoot/actions/runs/50627244572),
+commit `d5cc89ae7`) printed one line for the build stage of each job log of
+139 `proof.yml` runs (2026-12-19 12:03 to 2026-12-20 12:32 UTC) and of the
+newest 420 of 998 finished `fast.yml` runs (364 jobs with a build stage,
+05:29 to 12:50 UTC on December 20). It started no measurement and is removed
+in the same change. [`lean-stage-readings-2026-12-20.tsv`](lean-stage-readings-2026-12-20.tsv)
+holds the 503 builds (one job appeared twice and is listed once). Seconds,
+exit, CPU model, logged cell, modules rebuilt, modules in the model, modules
+changed since the cache, the two estimates, the classifier's text, the number
+of `Built` and `Replayed` lines, and the stage's memory lines are printed in the
+job log. Three columns are derived: `column` is the budget table's column of the
+CPU model (`-` for the Xeon 6973P-C and the Xeon Platinum 8370C, which have
+none), `class_under_125s_rule` applies the driver's present test to the printed
+numbers (wide when 3 times the rebuilt modules exceeds the model, when 3 times
+the estimate of the rebuild exceeds the estimate of the whole, or when the
+estimate of the rebuild exceeds 125 s; commit `7d961373f` added the last and
+reached main at 11:43 UTC, so a build logged `proof-build-cached` with an
+estimate over 125 s counts as wide), and `counted_in` marks the readings the
+rule counts for a row: exit 0, at least 650 modules, a mapped CPU model and the
+newest 50 of the class.
+
+By that class the 503 builds are 402 wide, 95 narrow and 6 from nothing; 325
+ended with exit 0 (a failed build is a failing proof in the checked work, not a
+sample of a build). The model grew from 267 module files at the end of
+2026-12-08 to 357 (12-12), 583 (12-16), 631 (12-19) and 728 at the head of main
+on December 20 (`git ls-tree`); the cells of `proof-build` were set at
+`e41e8aa0b`, 234 files.
+
+### What the seven reports were
+
+Matched to the logs by the stage's seconds (to 0.01 s) and its cell.
+"Class now" applies the 125 s test.
+
+| Report | Run | CPU | Logged as | Class now | Seconds (exit) | Cell | Rebuilt / modules (changed) | Estimate s | Actual / estimate | Built lines | s per built |
+| --- | --- | --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| O5333 | 50621914480 | 9V74 | wide | wide | 525.67 (0) | 205 | 315/690 (33) | 531.7 | 0.99 | 333 | 1.58 |
+| O5330 | 50620744801 | 9V74 | wide | wide | 542.25 (0) | 205 | 315/684 (26) | 519.4 | 1.04 | 333 | 1.63 |
+| O5323 | 50619794988 | 6973P-C | wide | wide | 416.16 (0) | 290 (no column) | 261/682 (29) | 437.7 | 0.95 | 287 | 1.45 |
+| O5317 | 50618922448 | 7763 | narrow | wide | 344.65 (0) | 125 | 151/681 (16) | 218.7 | 1.58 | 178 | 1.94 |
+| O5315 | 50617536579 | 7763 | wide | wide | 691.78 (0) | 235 | 315/680 (14) | 478.4 | 1.45 | 333 | 2.08 |
+| O5296 | 50614158787 | 9V74 | wide | wide | 501.84 (**1**) | 205 | 338/678 (40) | 494.8 | 1.01 | 335 | 1.50 |
+| O5294 | 50613050011 | 6975P-C | narrow | wide | 216.98 (**1**) | 100 | 170/674 (42) | 245.4 | 0.88 | 197 | 1.10 |
+| O5294 | 50613551296 | 9V45 | narrow | wide | 201.05 (0) | 75 | 170/674 (42) | 245.4 | 0.82 | 206 | 0.98 |
+
+- Five were wide builds held to the cells of `proof-build`, which were set for
+  233 modules and not recomputed since. Their actual time was 0.95 to 1.04 of
+  the estimate on 9V74 and 6973P-C and 1.45 on 7763: the build took what the
+  estimate said, and the cell was the part that was out of date. 14 to 40
+  modules that differed from the cache's source record led to 261 to 338
+  modules rebuilt, because the changed modules are imported by many others.
+- Three (O5317, O5294 twice) ran as narrow under the driver before the 125 s
+  test, with estimates of 218.7 to 245.4 s; under today's driver they are wide.
+  The narrow cells, 75 to 125 s, were never meant to hold them.
+- O5296 and one report of O5294 are failed builds (exit 1, a failing proof); a
+  failed build runs the independent modules to the end, and its time is listed
+  because the engine reported it.
+
+### Is a lot of two works slower
+
+Wide builds, exit 0, at least 650 modules, with an estimate and built lines.
+`engine` is the engine's `proof.yml` check of a lot (one or two works), `push`
+is a push to main, `fast` is the check of a single work.
+
+| CPU | engine: n, actual/estimate, s per built | fast: n, actual/estimate, s per built |
+| --- | --- | --- |
+| 9V74 | 3, 1.04, 1.58 | 23, 1.14, 1.26 |
+| 9V45 | 2, 1.09, 1.10 | 25, 1.01, 0.98 |
+| 6975P-C | 9, 0.92, 1.33 | 47, 1.00, 1.11 |
+| 7763 | 5, 1.55, 1.71 | 22, 1.56, 1.65 |
+| 8573C | 1, 1.54, 1.21 | 9, 1.28, 1.33 |
+| all | 21, 1.07, 1.38 | 136, 1.08, 1.23 |
+
+The actual/estimate of lots and of single works are equal (1.07 and 1.08 overall;
+1.55 and 1.56 on 7763 and 0.92 and 1.00 on 6975P-C, the two classes with five or
+more of both). The seconds per built module are higher in lots on four of five
+classes (1.12 times overall), which this comparison cannot separate from which
+modules a lot happens to rebuild. The criterion is not met: a lot of two works is
+not slower than its estimate. The
+largest difference between classes is the CPU: the median actual/estimate is
+1.56 on 7763 (38 builds), 1.22 on 8573C (16), 1.14 on 9V74 (34), 0.98 on 9V45
+(33) and 0.96 on 6975P-C (75), so the estimate, which comes from the cache's
+build on whatever host built it, matches the faster classes.
+
+### Why the wide cells had no data
+
+A wide build was held to the cells of `proof-build`
+(`run-check.pl --row proof-build`), which the recompute fills from builds from
+nothing only. Those happen when no cache is restored. The logs hold six in 25
+hours, with 665 to 667 `Built` lines: 7763 three (1196.07, 1210.87 and 1232.78
+s), 8573C 1032.50, 9V45 817.92, 6975P-C 798.93, and none on 9V74. A class needs
+20, so none reaches it, and the cells kept the values of 2026-12-08 (205 to 290
+s). At the same time the wide builds, 402 in 25 hours, were counted by nobody.
+The architect decided for the owner on 2026-12-20 that the wide build gets a row
+of its own, set once from its readings, and that the cells of `proof-build`
+stay until 20 builds from nothing exist; until then each rare build from
+nothing is reported as 3 to 4 times over its cell.
+
+### Per-module time: content or environment
+
+A build from nothing of the model of 2026-12-08 (234 files) took 145 to 198 s on
+the four classes timed and 220.9 s on 7763 at 225 modules; the model of
+today (665 modules) takes 799 to 1233 s: 5.2 to 6.3 times the time for 2.8
+times the modules, or about 0.6 to 1.0 s per module then and 1.2 to 1.9 s now.
+
+Lake's per-module seconds (the modules are timed under 4-way parallelism),
+summed over four of the six cold logs, one of each class, are 3099 s (8573C,
+run 50586365879), 3532 s (7763, 50586196494), 2431 s (6975P-C, 50585074698)
+and 2476 s (9V45, 50583130878) for 660 to 661 timed modules; the first three
+built `a87fa6c53` and the last `23cf406cd`. The record of 2026-12-12
+([`proof-build-costs-2026-12-12.tsv`](proof-build-costs-2026-12-12.tsv))
+has 721.6 s for 277 modules, from the intervals Lake kept in a restored cache.
+
+- 375 of the 661 modules of `a87fa6c53` are not in `4640f1df1` (the last push
+  timed in that record); the 9V45 log has the same count. They take 65.0% to
+  66.6% of the seconds on each class, 4.3 to 6.1 s a module against 2.9 to 4.3 s
+  for the 285 older ones (2.6 s in the record of 2026-12-12).
+- The ten slowest modules take 17.4% to 19.1% of the summed seconds (30.4% in
+  the record of 2026-12-12), so the growth is in the many, not in a few. The
+  top three on every CPU are `Whitefoot.FirstCaseWalk` (88 to 110 s),
+  `Whitefoot.SecondCaseProof.Parses` (71 to 94 s) and
+  `Whitefoot.OverlapCaseProof.Judged` (60 to 76 s); eight modules are in the top
+  ten of all four logs. No proof defect shows in them beyond their size; they
+  are not changed here.
+- Same work on both sides: only 29 of the 290 module files of `4640f1df1` have
+  the same source and the same imports' sources, recursively, at `a87fa6c53`
+  (31 at `23cf406cd`), computed from `git ls-tree` and the `import` lines.
+  28 of them (29 for 9V45) have a seed time in the 2026-12-12 record, which
+  takes its intervals from a cache built on hosts it does not name. The modules
+  that record timed in its builds were rebuilt for a change in their closure, so
+  only one of the 89 modules of the push at `4640f1df1`, which ran on a 7763, is in
+  the set (`Whitefoot.SyntaxProof.DeliveryGrammar`: 6.4 s then, 7.5 s on 7763
+  now). On the 28 modules (42.5 s then) the sum is 54.8 s on 7763 (1.29 times),
+  49.2 s on 8573C (1.16) and 37.2 s on 6975P-C (0.87), and on the 29 of 9V45
+  (43.5 s then) 39.2 s (0.90).
+
+The comparison is too small (28 modules, 42.5 s of 721.6 s) and the class of
+the older seed is not recorded, so it cannot settle whether the environment got
+slower, and no conclusion about the environment is drawn. What it does say is
+that no uniform doubling shows on four classes; and that the growth of time per
+module is explained by what was added (the 375 modules, each costing more than
+the old ones) and the changes inside the old ones, which this data does not
+separate.
+
+### Memory
+
+No log of the 503 prints that a stage reached its memory limit or that a
+process was stopped. 98 builds peaked above 85% of their limit, up to 12963 of
+13653 MiB (a `proof-build-cached` build of 6975P-C that passed), and 39 of those
+failed with exit 1; `memory.peak` counts page cache, so neither the peaks nor the
+failures show pressure. The seven reports peaked at 6121 to 11341 MiB of 13653
+to 13935. No memory finding, and no rerun without the limit.
+
+### Narrow builds that went over their cell
+
+Under today's classifier 8 of 95 narrow builds were over their cell, and 2 of
+the 52 that count (exit 0, 650 modules or more): 7763 246.86 s over 125 s
+(estimate 122.2, actual/estimate 2.02) and 9V74 79.64 s over 75 s (estimate
+66.2, 1.20). The six that failed are 9V74 148.83, 102.71, 98.40 and 123.62 s
+over 75 s, 9V45 87.74 s over 75 s and 6975P-C 105.09 s over 100 s, with estimates
+of 77.9 to 119.7 s.
+
+- Seven of the eight (all but 7763) are on classes whose narrow cell, 75 to
+  100 s, is under what the classifier admits as narrow, an estimate up to 125 s.
+  Six of them are 9V74 and 9V45, which have 8 and 6 readings, too few for the
+  rule that asks for 20; their cells keep their values and the overruns stay
+  visible. The seventh, 6975P-C, has 22 readings and its cell is recomputed
+  below.
+- 7763: the estimate is 1.56 times too low on that class (above), because it is
+  made from the build of the cache on whatever host built it. A limit scaled by
+  the CPU model would be another classifier, and the driver does not know the
+  CPU model. Not changed here, recorded as an observation.
+- Cache lag is not a separate cause: the modules changed since the cache
+  (4 to 42 in the eight and in the seven reports) are inside the count and the
+  estimate the driver prints.
+
+### The cells set
+
+The wide row is new, set once by the rule over each class's counted readings;
+the recompute tool run over the TSV gives the same cells and no further change.
+
+| Column | Eligible | Counted | Median s | Max s | Rule s | Row's largest | Cell |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| epyc-7763 | 30 | 30 | 565.9 | 851.7 | 1225 | 1330 | 1225 |
+| epyc-9v74 | 28 | 28 | 497.4 | 868.1 | 1330 | 1330 | 1330 |
+| epyc-9v45 | 28 | 28 | 236.8 | 552.7 | 925 | 1330 | 925 |
+| xeon-8573c | 13 | 13 | 289.9 | 722.5 | 1230 | 1330 | 1330 |
+| xeon-6975p | 62 | 50 | 300.0 | 587.1 | 935 | 1330 | 935 |
+
+The Xeon 6973P-C (8 readings) and the Xeon Platinum 8370C (5) have no column
+and take the row's largest cell, 1330 s; their maxima, 536.0 and 789.8 s, are
+under it. Of the 161 eligible wide readings, 156 were over the cell they ran
+under and none is over the new cells. A wide build rebuilds a third of the
+model or all of it, so each cell is 2.2 to 3.9 times its class's median (4.6
+for xeon-8573c) and a 2-fold slowdown of a typical wide rebuild does not trip
+it; this is the cost of one row for the whole range, and the plain rule's value
+for it.
+
+The narrow row follows the rule on the classes with 20 readings. The Xeon
+6975P-C has 22 (median 27.9 s, maximum 99.8 s) and moves from 100 to 185 s;
+the Xeon 8573C, an owner column with 6, takes the larger of its own 175 s and
+the row's largest, 185 s; 7763 (10), 9V74 (8) and 9V45 (6) keep their cells.
+The row of builds from nothing is not edited.
