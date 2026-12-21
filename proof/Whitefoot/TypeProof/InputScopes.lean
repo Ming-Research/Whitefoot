@@ -167,7 +167,7 @@ theorem bind_good {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups
     have cov' : SourceRecord.roleCovered f (p.view f) (groupUse q pt site) = true := by
       rw [group_covered]
       exact cov
-    obtain ⟨named, _, place⟩ := found_retained C L hret cov' hl (.inl rfl)
+    obtain ⟨named, _, place⟩ := found_retained C L hret cov' hl rfl
     obtain ⟨g, src', hret'⟩ := source_retained named place
     simp only [scopeOf, NameScope.of] at hs
     rw [src'] at hs
@@ -284,7 +284,7 @@ theorem binding_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Loo
           (fun x => x.2)
         · intro q' k' cov' r' d' c' hl
           obtain ⟨n0, f0, d0, hret, rfl⟩ := G
-          exact found_key C L hret (u := typeNameUse q' none b.site) cov' rfl hl (.inl rfl)
+          exact found_key C L hret (u := typeNameUse q' none b.site) cov' rfl hl rfl
         · intro q' k' cov' r' b' hg memo2 hm2 xs2 memo3 run2
           exact ih src r' b' (fun src' hs' => bind_good C L G cov' hg hs') memo2 hm2 xs2 memo3 run2
         · intro tok htok
@@ -330,7 +330,7 @@ theorem written_known {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Loo
     (Cov := Covered (NameScope.of pr l3 p n f d))
     (pt := pt) (site := s)
     (binding := fun r b => bindingItems (FullArguments.bound p) (NameScope.of pr l3 p n f d) r b)
-    (fun q k cov r d' c hl => found_key C L h (u := typeNameUse q pt s) cov rfl hl (.inl rfl))
+    (fun q k cov r d' c hl => found_key C L h (u := typeNameUse q pt s) cov rfl hl rfl)
     (fun q k cov r b hg memo hm xs memo' run =>
       binding_known C L key_prelude _ _ r b (fun src hs => bind_good C L G cov hg hs) memo hm xs memo' run)
     (w.length + 1) false 1 w (raw_covered C.source hd hw) [] (fun _ h => nomatch h) _ _ _ hr

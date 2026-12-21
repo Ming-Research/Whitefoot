@@ -92,17 +92,17 @@ theorem view_sub (S : SourceFormat p) {f : FileId} {d : DeclView}
     cases h
   | some r =>
     rw [hl] at h
-    have e := readEntries p m _ (lookup_some_mem hl)
-    rw [hit_source S] at e
+    have e : hit p f = some r := entries_hit p m (f, r) (lookup_some_mem hl)
+    rw [hit_eq S] at e
     unfold Modules.Program.view
-    rw [← e]
+    rw [e]
     exact h
 
 theorem decls_sub (S : SourceFormat p) {k : ModId} {x : FileId × DeclView}
     (h : x ∈ moduleDecls (read p m).program k) : x ∈ moduleDecls p k := by
   obtain ⟨g, d⟩ := x
   obtain ⟨hg, hd⟩ := decls_file h
-  rw [(sameRead p m).recordsOfEq k] at hg
+  rw [(readData p m).recordsOfEq k] at hg
   exact List.mem_flatMap.mpr ⟨g, hg, List.mem_map.mpr ⟨d, view_sub S hd, rfl⟩⟩
 
 theorem inventory_of_decl {k : ModId} {x : FileId × DeclView} (h : x ∈ moduleDecls p k)
@@ -289,7 +289,7 @@ theorem named_const (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expans
     namedConstTy (NameScope.of pr l3 (read p m).program n f d) mm nn =
       namedConstTy (NameScope.of pr l3 p n f d) mm nn ∧
     ∀ t, namedConstTy (NameScope.of pr l3 p n f d) mm nn = some t → Known (key p m) t := by
-  obtain ⟨named, _, place⟩ := found_retained C L h cov hl (.inl rfl)
+  obtain ⟨named, _, place⟩ := found_retained C L h cov hl rfl
   have kind : dv.kind = .constDecl := const_kind (lookup_class hl)
   have dkey : Names.key dv = (nn, false) := by
     unfold Names.key

@@ -109,7 +109,7 @@ theorem group_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
         exact ⟨rfl, rfl⟩
       | decl k name =>
         right
-        obtain ⟨named, _, place⟩ := found_retained C L h cov lb (.inl rfl)
+        obtain ⟨named, _, place⟩ := found_retained C L h cov lb rfl
         obtain ⟨g', src, hret⟩ := source_retained named place
         have srcq := (L.names k g' d' hret).2.2.1
         rw [named, src] at srcq

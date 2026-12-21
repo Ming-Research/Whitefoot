@@ -69,6 +69,6 @@ theorem destr_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
   rw [hk] at stmt
   have cov : SourceRecord.roleCovered f (p.view f) (destrUse q (some i) st.site) = true := stmt
   refine ⟨(L.names n f d h).2.2.2.2 _ cov, fun r dv cls hl => ?_⟩
-  exact found_key C L h cov rfl hl (.inl rfl)
+  exact found_key C L h cov rfl hl rfl
 
 end Kernel.L3.ModuleInput

@@ -1,13 +1,15 @@
 import Whitefoot.TypeProof.InputReads
+import Whitefoot.TypeProof.ModuleLookups
 import Whitefoot.TypeProof.Names
 
 /-! # What a covered lookup of a retained declaration finds (#1560)
 
 A lookup's target is what a resolution of its path gives in the record of
 its scope: a declaration that record sees in its own module, or one another
-registered module's interface record declares. With `Lookups.reached`, a
-found declaration is the target module's or a retained interface
-declaration, and a found type name's identity is in `key`. -/
+registered module's interface record declares. With `Lookups.reached`, and
+for a variant the same placement of its enum's module shown here, a found
+declaration is the target module's or a retained interface declaration,
+and a found type name's identity is in `key`. -/
 
 namespace Kernel.L3.ModuleInput
 
@@ -224,24 +226,114 @@ theorem interface_recorded (S : SourceFormat p) {k : ModId} {d : DeclView}
     | cons => rfl
   simpa [SourceRecord.interfaceRecorded, reg, nonempty] using file
 
-/-- A covered lookup of a retained declaration finds a declaration of the
-target module, or one a requested module's interface declares. -/
-theorem found_retained {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+/-! ## The module of a found variant
+
+`Lookups.reached` places the module of a found declaration. A variant is
+found through an alias or a bare name, and its enum's module is placed the
+same way: the scope's module may name it, and in a bundle's own records the
+bound unit holds it. -/
+
+private theorem variant_name {n : ModId} {f : FileId} {dom : Domain} {x : String} {k : ModId}
+    {name v : String} {d : DeclView}
+    (h : Modules.resolveName pr p n f dom x = some (.variant (.decl k name) d v)) :
+    p.mayName n k = true := by
+  unfold Modules.resolveName at h
+  split at h
+  · split at h
+    · rename_i t ht
+      split at h <;> cases h
+      simp only [Modules.aliasTarget] at ht
+      repeat' split at ht
+      all_goals cases ht
+      all_goals grind only
+    · contradiction
+  · split at h
+    · cases h
+    · split at h <;> cases h
+
+/-- A lookup finds a variant only of an enum in a module its scope may
+name, as `WrittenCycles.lookup_decl` shows for a declaration. -/
+theorem variant_may {sc : NameScope} {u : NameUse} {k : ModId} {name v : String} {d : DeclView}
+    {c : DeclClass} (h : lookup sc u = .ok (.target (.variant (.decl k name) d v) c)) :
+    sc.p.mayName sc.m k = true := by
+  have hr := lookupExtendsResolve sc u _ _ h
+  split at hr
+  · obtain ⟨_, _, hp⟩ := hr
+    unfold Modules.resolvePath at hp
+    split at hp
+    · exact variant_name hp
+    · split at hp
+      · split at hp
+        · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.mp hp
+          cases e
+        · contradiction
+      · contradiction
+  · rcases hr with ⟨_, _, hn⟩ | extra
+    · exact variant_name hn
+    · grind only
+
+/-- In a record of a unit module, a covered lookup finds a target of the
+bound unit, as `bundle_found` shows for a declaration. -/
+theorem found_inUnit {v : Modules.BoundUnit} (hu : Modules.boundUnit p = .ok v) {n : ModId}
+    (hn : n ∈ v.modules) {f : FileId} (hf : f ∈ p.recordsOf n) {d : DeclView} {u : NameUse}
+    (hcov : SourceRecord.roleCovered f (p.view f) u = true) {t : Modules.Target} {c : DeclClass}
+    (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target t c)) : t.inUnit v.modules := by
+  have hr := lookupExtendsResolve (NameScope.of pr l3 p n f d) u _ _ hl
+  split at hr
+  · obtain ⟨_, _, hp⟩ := hr
+    have hq : u.path.root = .here ∨ u.path ∈ (p.view f).references := by
+      by_cases hroot : u.path.root = .here
+      · exact .inl hroot
+      · refine .inr (covered_ref hcov hroot fun hnil => ?_)
+        rw [vacuous _ u hroot hnil] at hl
+        cases hl
+    exact Modules.path_selected hu hn hf hq hp
+  · rcases hr with ⟨_, _, hres⟩ | ⟨_, e⟩
+    · exact Modules.name_selected hu hn hf hres
+    · subst e
+      exact True.intro
+
+/-- A covered lookup in a retained scope finds a variant only of an enum
+of the target module or of a request, by `found_reached`'s route. -/
+theorem variant_reached {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (hm : m ∈ p.unitModules)
     {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {u : NameUse}
-    (cov : SourceRecord.roleCovered f (p.view f) u = true) {t : Modules.Target} {c : DeclClass}
-    {k : ModId} {name : String} {d' : DeclView}
+    (cov : SourceRecord.roleCovered f (p.view f) u = true) {k : ModId} {name v : String}
+    {d' : DeclView} {c : DeclClass}
+    (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.variant (.decl k name) d' v) c)) :
+    k = m ∨ k ∈ (read p m).interfaces := by
+  have hs := C.source
+  have hmay : p.mayName n k = true := variant_may hl
+  by_cases hk : k = n
+  · rcases h with ⟨he, _⟩ | ⟨hn, _⟩
+    · exact .inl (hk.trans he)
+    · exact .inr (hk ▸ hn)
+  · have hd : k ∈ p.deps n := dep_of hmay (beq_eq_false_iff_ne.mpr hk)
+    rcases h with ⟨he, hfd⟩ | ⟨hn, _⟩
+    · rw [he] at hd hk hl
+      right
+      cases hb : p.isBundleModule m
+      · exact req_plain hb (deps_reach p hd) hk
+      · obtain ⟨w, hu, hw⟩ := unit_ok hm
+        obtain ⟨_, _, _, hunit⟩ := bundle_of hm hb
+        have hkw : k ∈ w.modules :=
+          found_inUnit hu (by rw [← hw]; exact hm) (mem_moduleDecls hfd).1 cov hl
+        rw [← hw, hunit] at hkw
+        exact req_bundle hs hb ((List.mem_cons.mp hkw).resolve_left hk) (deps_reach p hd) hk
+    · exact (supply hs hm).near n hn k hd
+
+/-- A declaration or variant a covered lookup of a retained declaration
+finds in the target module or a request is the target module's, or one
+the request's interface declares. -/
+theorem found_placed {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {u : NameUse}
+    {t : Modules.Target} {c : DeclClass} {k : ModId} {name : String} {d' : DeclView}
     (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target t c))
-    (ht : t = .decl (.decl k name) d' ∨ ∃ v, t = .variant (.decl k name) d' v) :
+    (ht : t = .decl (.decl k name) d' ∨ ∃ v, t = .variant (.decl k name) d' v)
+    (reach : k = m ∨ k ∈ (read p m).interfaces) :
     d'.name = name ∧ (∃ md ∈ u.domain.moduleDomains, d'.kind.domain = md ∨ d'.kind.domain = .typeName) ∧
       ((k = m ∧ ∃ g, (g, d') ∈ moduleDecls p m) ∨
         (k ≠ m ∧ k ∈ (read p m).interfaces ∧ ∃ g, (g, d') ∈ interfaceDecls p k)) := by
   obtain ⟨md, hmd, seen, named, dom⟩ := lookup_located hl ht
-  have found : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) ∨
-      ∃ v, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.variant (.decl k name) d' v) c) := by
-    rcases ht with rfl | ⟨v, rfl⟩
-    · exact .inl hl
-    · exact .inr ⟨v, hl⟩
-  have reach := L.reached n f d h u cov k name d' c found
   refine ⟨named, ⟨md, hmd, dom⟩, ?_⟩
   change Seen p n f k d' at seen
   have hf := (decls_file (retained_decls h)).1
@@ -279,6 +371,54 @@ theorem found_retained {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lo
     · exact .inr ⟨km, reach.resolve_left km, k.interfaceFile,
         interface_of hm (by simp [Modules.isInterface, Modules.ModId.interfaceFile])⟩
 
+/-- A covered lookup of a retained declaration finds a declaration of the
+target module, or one a requested module's interface declares. -/
+theorem found_retained {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {u : NameUse}
+    (cov : SourceRecord.roleCovered f (p.view f) u = true) {t : Modules.Target} {c : DeclClass}
+    {k : ModId} {name : String} {d' : DeclView}
+    (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target t c))
+    (ht : t = .decl (.decl k name) d') :
+    d'.name = name ∧ (∃ md ∈ u.domain.moduleDomains, d'.kind.domain = md ∨ d'.kind.domain = .typeName) ∧
+      ((k = m ∧ ∃ g, (g, d') ∈ moduleDecls p m) ∨
+        (k ≠ m ∧ k ∈ (read p m).interfaces ∧ ∃ g, (g, d') ∈ interfaceDecls p k)) := by
+  subst ht
+  exact found_placed C h hl (.inl rfl) (L.reached n f d h u cov k name d' c hl)
+
+/-- What `found_retained` gives of a declaration, for a variant's enum. -/
+theorem variant_retained {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (hm : m ∈ p.unitModules)
+    {n : ModId} {f : FileId} {d : DeclView} (h : retained p m n f d) {u : NameUse}
+    (cov : SourceRecord.roleCovered f (p.view f) u = true) {t : Modules.Target} {c : DeclClass}
+    {k : ModId} {name v : String} {d' : DeclView}
+    (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target t c))
+    (ht : t = .variant (.decl k name) d' v) :
+    d'.name = name ∧ (∃ md ∈ u.domain.moduleDomains, d'.kind.domain = md ∨ d'.kind.domain = .typeName) ∧
+      ((k = m ∧ ∃ g, (g, d') ∈ moduleDecls p m) ∨
+        (k ≠ m ∧ k ∈ (read p m).interfaces ∧ ∃ g, (g, d') ∈ interfaceDecls p k)) := by
+  subst ht
+  exact found_placed C h hl (.inr ⟨v, rfl⟩) (variant_reached C hm h cov hl)
+
+/-- A placed type name has an identity in `key`. -/
+theorem placed_key {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
+    {u : NameUse} (dom : u.domain.moduleDomains = [.typeName]) {k : ModId} {name : String}
+    {d' : DeclView}
+    (found : d'.name = name ∧ (∃ md ∈ u.domain.moduleDomains, d'.kind.domain = md ∨ d'.kind.domain = .typeName) ∧
+      ((k = m ∧ ∃ g, (g, d') ∈ moduleDecls p m) ∨
+        (k ≠ m ∧ k ∈ (read p m).interfaces ∧ ∃ g, (g, d') ∈ interfaceDecls p k))) :
+    key p m (DeclId.ofRef p.stdRoot (.decl k name)) := by
+  simp only [DeclId.ofRef]
+  split
+  · trivial
+  · obtain ⟨named, ⟨md, hmd, hdom⟩, place⟩ := found
+    rw [dom, List.mem_singleton] at hmd
+    have tn : d'.kind.domain = .typeName := by
+      rcases hdom with e | e
+      · exact e.trans hmd
+      · exact e
+    rcases place with ⟨km, _⟩ | ⟨_, hk, _, hg⟩
+    · exact Or.inl km
+    · exact foundKey C L hk hg named tn
+
 /-- A covered type-name lookup of a retained declaration finds an
 identity in `key`. -/
 theorem found_key {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups pr l3 p m)
@@ -286,22 +426,10 @@ theorem found_key {u0 : Modules.BoundUnit} (C : Checked pr l3 p u0) (L : Lookups
     (cov : SourceRecord.roleCovered f (p.view f) u = true)
     (dom : u.domain.moduleDomains = [.typeName]) {t : Modules.Target} {c : DeclClass} {r : DeclRef}
     {d' : DeclView} (hl : lookup (NameScope.of pr l3 p n f d) u = .ok (.target t c))
-    (ht : t = .decl r d' ∨ ∃ v, t = .variant r d' v) :
+    (ht : t = .decl r d') :
     key p m (DeclId.ofRef p.stdRoot r) := by
   cases r with
   | prel => trivial
-  | decl k name =>
-    simp only [DeclId.ofRef]
-    split
-    · trivial
-    · obtain ⟨named, ⟨md, hmd, hdom⟩, place⟩ := found_retained C L h cov hl ht
-      rw [dom, List.mem_singleton] at hmd
-      have tn : d'.kind.domain = .typeName := by
-        rcases hdom with e | e
-        · exact e.trans hmd
-        · exact e
-      rcases place with ⟨km, _⟩ | ⟨_, hk, _, hg⟩
-      · exact Or.inl km
-      · exact foundKey C L hk hg named tn
+  | decl k name => exact placed_key C L dom (found_retained C L h cov hl ht)
 
 end Kernel.L3.ModuleInput

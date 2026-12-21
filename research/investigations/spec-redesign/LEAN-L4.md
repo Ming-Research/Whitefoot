@@ -3855,6 +3855,55 @@ from the guard to protection. The call comparisons still have to establish
 the guard. The merge at `f4c13ef43` brought in the new library, fixture
 imports and cache rules. It did not change the L4 statements.
 
+#### Separation of the entries after a row (#1574)
+
+`OwnProofs/RowEntriesApart.lean` proves `rowEntriesApart_of`, which takes
+`RowTailSelections` (#1572) and `RowBoundaryWitnesses` to `RowEntriesApart`.
+The table still lists the statement as open: the first premise is #1572's,
+and the second projects the open `RowSharingInduction`
+(`rowBoundaries_of_induction`). The proof reads neither `RowEntriesTyped`,
+nor `RowEventsAgree`, nor the frame's agreement after the row.
+
+`rowsApartHeld` pairs an entry copy only with an entry copy and an
+argument temporary only with an argument temporary. Its two pairs are
+proved separately:
+
+* Entry copies. `RowPrefixReferences` keeps each entry's selection to the
+  row's end, and the conjunct reads a held value only through `Held.sel?`.
+  The frame's agreement on entry therefore decides the pair.
+* Temporaries without a self-tail call. `noPreparedRefs` leaves no
+  temporary with a target, so the pair is empty.
+* Temporaries at a self-tail call. `tailComparisonInput` gives, under
+  one map at the boundary before the call, each reference parameter's
+  location and the selection its final temporary holds. `refArgsApart`
+  at the call judges each pair of substituted entries apart, in the state
+  before the event, with offset zero for the callee `d.b` (`fn = d.fn` by
+  `callsTyped`). `resolve_row_subst` puts the two extended locations among
+  those it judged. `RowContext.comparisonAt` gives the comparison facts
+  and unchanged roots at that boundary, and `RowContext.grounded` gives the
+  entry answers.
+
+One lemma, `RowComparison.heldApart` in `OwnProofs/CallProjection.lean`,
+turns such a judged pair into the `rowApartFrom` conjunct. It needs no
+premise for the same or different targets, path and cover mixes, an
+ordinary length, a whole range or an empty range. When the other entry
+projects from captured elements, it selects no machine place, and
+`RowComparison.projected` excludes every strict ancestor of those
+elements. #930's ordinary call checks the same conjunct and can use the
+same lemma.
+
+The shared pieces are copied from #930's branch at `1dfa96735`:
+`CallProjection.lean`, `groundedComparison` and `RowContext.grounded` in
+`RowPrefixWindows.lean`, and `comparisonAt`, `stepsFrom_row` and
+`resolve_row_subst` made public. #930 also moved `capturePositions`,
+`access_count` and the two `output_after` into `RowSteps.lean` and added
+`finalBoundary` there. Its `rowSelected_at_finish` hunk in the same file
+was not taken, because it needs #930's `RowAccess.SurvivesTo`. `comparisonAt`
+is public in `RowPrefixes.lean`, which `CallSteps.lean` can import.
+
+[Proof run 50640005701](https://github.com/Ming-Research/Whitefoot/actions/runs/50640005701)
+on `c7b86dbeb` passed all six stages. The cached wide build took 202.745 s.
+
 #### Reached state objects at the two boundaries (#1517, #1518)
 
 The architect chose option 1 of #1518's `state-origins`. Compare
@@ -8160,8 +8209,9 @@ since, as nothing reads it) asks whether the analysis alone
 can tie a valid state selection to an open statement. It cannot. At a
 join whose second predecessor has no path from the entry, the valid `r`
 keeps a state alternative from that predecessor, while the run selects
-the binding `x`. #1071's statement `StateRootsHeld`, which #1585 proves
-along the run, gives the link instead. Every state that a frame's valid
+the binding `x`. #1071's statement `StateRootsHeld`, which part 3 below
+reads along the run (checked in #1585, proved by #1626, #1627, #1628 and
+#1625), gives the link instead. Every state that a frame's valid
 references, entry and argument selections, range bases or saved
 destinations use is held by its strand.
 
@@ -8771,6 +8821,126 @@ those runs.
    `edgeKeepsAgreement` and the final analysis pass, even if pending
    releases prevent running the destination. The exit queues releases.
    #1072 concerns the next step that performs one.
+
+### Part 5 (#1587)
+
+`scopeExitStepAgrees_of_obligations` in `OwnProofs/Exits.lean` has the
+conclusion `ScopeExitStepAgrees` unchanged, for every program and with no
+assumption that an earlier machine or the one after the step agrees. Its
+premises are `RowEventsAgreeShared`, `SuspendedFramesAgree` and
+`OtherExitStacksAgree`. `edgeKeepsAgreement`, `exitStackOrigins` and
+`scopeExitRecords` are used as proved.
+
+1. The machine after the step is read from the strand's identity
+   (`scopeExit_after`): the row's store, the row's trace with one
+   `scopeEnd` event appended when the exit ends a binding, the record
+   kept, and the strand's frame at the successor with the exit's releases
+   queued. `goto_after` cannot be used here, since `strands_after` reads
+   the one strand of a program that starts and joins none.
+2. The scope end misses every reference the output state holds valid
+   (`frameAgrees_push`, from `Creation.valid_push`): `scopeExitRecords`
+   gives each such holder's record and the roots of its targets and base
+   outside the ending names, so the event neither invalidates it nor
+   rebinds it. The same holds for each waiting caller's state
+   (`suspendedAgree_extend`).
+3. The point moves by `edgeKeepsAgreement` from the output state to the
+   successor's input state, which `Joins.final_pass` gives for every node
+   below the body's length even though the strand's pending releases
+   keep any row from running there (`ExitHistory.edge_lt` bounds the
+   successor). The releases are the places `pendingPlaces` reads from the
+   queue, since `exitStackOrigins` gives no redirect.
+4. A node that transfers stands alone and ends with a `goto`, so a scope
+   exit's node does not transfer, as `scopeExitRecords` already uses.
+
+The theorem table keeps `ScopeExitStepAgrees` open. What #814 still has to
+supply is `RowEventsAgreeShared`, `SuspendedFramesAgree` and
+`OtherExitStacksAgree`; the last needs `AtomicStackHolds` and
+`StateRootsHeld`, none of which is proved on main.
+
+### Origins (#1585): the executable reading of `StateRootsHeld`
+
+**Question.** Is `StateRootsHeld` true of every machine of every
+interleaving of the programs this research already has, and does it need
+the exemption of invalid holders? The statement reads the frame's saved
+destinations, the actual selection of each holder the analysis keeps valid
+at the frame's point, and the entry copy and prepared argument of each
+reference parameter, with a range's base even when it selects no element.
+**Criterion, written before the runs.** The reading must hold at every
+machine of every walk of the programs that realize, and it must fail where
+the strand's holding is cleared or names another object, and where a holder
+the analysis has invalidated is read. A reading that could not fail would
+say nothing.
+
+**Reading.** `heldAt` in `proof/Fixtures/StateRootsHeld.lean` reads the
+analysis state on entry to a frame's node, as the statement does, and the
+store's selection of each binding. A state selection is held when its
+object is in the strand's `holding`. The walk is `walk` with the fixtures'
+lowering, to depth 60, so every interleaving is read.
+
+**What it holds on.** The programs of #1071 (`firstAtomic`,
+`statementInLoop`, `branchAndLoopInBlock`, `outsideBlock` in both variants,
+the caller of `interference` with the corrected callee), and programs added
+here that pass a state reference down a call (`passState`, directly and
+through a holder, with the caller waiting), through a self transfer
+(`selfPass`, the prepared argument and the entry copy), over a state range
+that selects no element (`emptyRange`, whose base is the state) and at a
+join the analysis keeps an extra state alternative at (`extraTarget`, the
+probe of #1072 restored: node 5's valid `r` has the state alternative
+`.state "v"` and no path reaches it, while the run selects the local `x`
+and the strand holds nothing). A loop that begins the same statement twice
+(`statementInLoop`) and the loop inside a block (`branchAndLoopInBlock`)
+cover re-entry and the backedge. All pass `proof` (run 50645309993 at
+`2f1540652`, which includes `extraTarget`; run 50643261556 at `a4e74e179`
+had every other program).
+
+**What it refuses.** Reading the holders the analysis has invalidated too
+fails on `outsideBlock`: after its statement ends the store keeps `r`'s
+selection of the state while the strand holds nothing. So an old binding
+the store still keeps gives no evidence of holding, and the proof must
+tie the analysis's invalidation to the run, not read the trace's validity,
+which needs the agreement earlier machines need not have. Clearing the
+strand's holding, or naming another object, fails on the callee's frame of
+`passState` and on the empty range's base. The `extraTarget` machine shows
+why the analysis alone is not enough: a valid holder with a state
+alternative where the strand holds nothing.
+
+**Premise borrowed.** The reading, and the proof that follows it, take
+`AtomicStackHolds` of part 2 as given: each stack's labels account for the
+strand's holding, and no two strands hold one object. It is stated in
+`OwnProofs/ExitStacks.lean` and still open.
+
+**The proof is four further items**, joined by their statements
+(decision l4-state-origins-are-proved-in-four-parts), because the whole is
+estimated at 2000 to 3500 lines: #1070's history for local roots took the
+eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
+-l`).
+
+1. #1626: apart from the completion of a begin and an end on the top
+   frame, no step changes `holding`. The machine changes it in two places
+   only: the control of an `atomicEnd` sets it empty and the step at which
+   a guard takes effect sets it to the object (`Interpreter.lean`).
+2. #1627: `Points`, `Tracks` and `Aligned` of `OwnProofs/ExitRoots.lean`
+   by the class of root, the existing definitions their local-root
+   instance and the types of the merged theorems unchanged, and the case
+   split of rows, joins and backedges for state roots.
+3. #1628: a valid holder's state selection belongs to the statement open at
+   the frame's label, or to an entry target, with the cases of a begin, an
+   end and a join.
+4. #1625: the preservation of entry copies, prepared arguments and saved
+   destinations over calls, returns, self transfers and pending steps, and
+   the assembly of `AtomicStackHolds → StateRootsHeld`.
+
+The table of statements keeps `StateRootsHeld` open: its theorem must have
+exactly the statement's type, and the assembly has `AtomicStackHolds` as a
+premise.
+
+**Relation to the decision on the exit history's roots.** The decision
+l4-exit-history-bounds-reference-roots rejected relating every valid state
+reference to an unfinished statement inside `ExitStackOrigins` and the
+exit history, because that would widen the interface of the parallel exit
+proofs. `StateRootsHeld` is a statement of its own that the exit proofs
+read as a premise, and the four items leave the exit history's statements
+unchanged.
 
 ## Instances found before block F's proofs
 
