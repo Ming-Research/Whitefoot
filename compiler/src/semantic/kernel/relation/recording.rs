@@ -73,6 +73,9 @@ pub(crate) struct FormationRecord {
 #[derive(Default)]
 pub(crate) struct Records {
     all: Vec<FormationRecord>,
+    /// Whether the recording only has the unit's contract table filled, and
+    /// keeps and forms no record.
+    contracts_only: bool,
 }
 
 /// The records of one recording, shared by the threads that record into it.
@@ -90,6 +93,18 @@ pub(crate) struct Recording(Sink);
 impl Recording {
     pub(crate) fn start() -> Self {
         let sink = Sink(Arc::new(Mutex::new(Records::default())));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
+    /// A recording that fills the unit's contract table for the new
+    /// checker's sources and keeps no record of any formation, for a test
+    /// that judges each function beside the active checker.
+    pub(crate) fn contracts_only() -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Records {
+            contracts_only: true,
+            ..Records::default()
+        })));
         join(Some(sink.clone()));
         Self(sink)
     }
@@ -126,6 +141,23 @@ pub(crate) fn active() -> bool {
 /// Never outside the compiler's own tests.
 #[cfg(not(test))]
 pub(crate) const fn active() -> bool {
+    false
+}
+
+/// Whether a test records each relation's formation on this thread, which
+/// a recording that only fills the contract table does not.
+#[cfg(test)]
+pub(crate) fn records() -> bool {
+    SINK.with(|sink| {
+        sink.borrow()
+            .as_ref()
+            .is_some_and(|Sink(records)| !records.lock().unwrap_or_else(PoisonError::into_inner).contracts_only)
+    })
+}
+
+/// Never outside the compiler's own tests.
+#[cfg(not(test))]
+pub(crate) const fn records() -> bool {
     false
 }
 
