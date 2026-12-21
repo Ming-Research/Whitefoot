@@ -9053,6 +9053,50 @@ eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
    frame, no step changes `holding`. The machine changes it in two places
    only: the control of an `atomicEnd` sets it empty and the step at which
    a guard takes effect sets it to the object (`Interpreter.lean`).
+   Proved in `OwnProofs/HoldingChanges.lean` as two statements, so that the
+   other three items read the step's own facts without waiting for
+   `AtomicStackHolds` (still open, #1584):
+   - `HoldingChangePoints` is of the machine's step alone, with the
+     premises `R.Reached m`, `m.strand? s = some st` and
+     `stepBy R.code R.env m s = some m'`, and none of `AllAgree`, `AllShare`
+     or `StepFrom`: those are invariants the later items and #1584 prove
+     step by step, so a statement without them can be read at any source of
+     a step, and #1584 can use it too. It says
+     the strand `s` still has a strand `st'` at `m'` whose holding is
+     unchanged, or the guard takes effect (`st` waits in mode `atomic` at an
+     `AtomicWait` frame holding nothing, owing nothing, and `st'` holds that
+     statement's object, runs rows, and has its top frame at the statement's
+     next point), or the statement ends (`st` runs the row of a top frame
+     whose node's last event is an `atomicEnd`, and `st'` holds nothing at
+     the end's successor in the same function). Every other strand is kept
+     with the same holding, and a strand `m` lacks and `m'` has holds
+     nothing. The proof is the case split of `step_shape`
+     (`OwnProofs/Strands.lean`) over the pending steps, each control a
+     realized row ends with, the join and the atomic wait, using the
+     strand-list lemmas that file already has for every control and the
+     `controlMatches_stays` result that excludes a host or overlap control.
+   - `HoldingChangesAreLabelled` is `AtomicStackHolds → …`, of a step with
+     `m'.ended = none`: where a guard takes effect, `m'`'s top frame is
+     labelled with an open statement `x` (`opensAt`), `x`'s binding names
+     `.state o` in `m'`'s store, and the frames below are accounted for by
+     no object (`stackHolding … rest []`); where a statement ends, `m`'s top
+     frame is labelled with the open statement whose binding names `.state
+     o` in `m`'s store, and the frame it goes on in is labelled closed. The
+     object is read from the open label and the binding of the statement the
+     label names, in the machine at which that frame holds, never from a
+     binding the store still keeps after a statement has ended: `outsideBlock`
+     keeps `r`'s binding of the state with nothing held, as the reading above
+     shows. The top frame is the one that carries the object because, with
+     the frames below accounted for by no object before the guard takes
+     effect, the object `AtomicStackHolds` accounts for at `m'` can only
+     stand on the frame the step re-pointed (`stackHolding_empty`).
+   `AtomicStackHolds` is only a premise; its instance check on the
+   hand-written graphs is `stackHoldsEverywhere` of
+   `Fixtures/ScopeExitResearch.lean`. `proof` ran green on the file (GitHub
+   Actions run 50744999853 at `36714a65d`, whose `lake exe theorems` lists
+   both rows `proved`, and whose build of `StandardAxioms` allows only
+   Lean's three standard axioms); `AtomicStackHolds` and `StateRootsHeld`
+   stay `open`.
 2. #1627: `Points`, `Tracks` and `Aligned` of `OwnProofs/ExitRoots.lean`
    by the class of root, the existing definitions their local-root
    instance and the types of the merged theorems unchanged, and the case
