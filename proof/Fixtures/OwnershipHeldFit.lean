@@ -705,13 +705,17 @@ private def rewrittenAt (L : Lowered) (j : Nat) (x : String) : Option (Bool × L
   return (h.invalid.isNone, (rowFindings cells L [] m st f).filter fun k =>
     k.1 == "RowFormedPlacesPresent" || k.1 == "RowLastBinding")
 
--- The emptied record: the program and the run, with the rejections and the
--- first step that does not realize its node shown should either be there.
+-- The emptied record: the premises hold, the analysis rejects nothing, every
+-- step realizes its node and the run exits 0, so `RowFormedPlacesPresent`
+-- is false of an accepted, realized run: no premise types the value an
+-- `assign` writes against its place's declared type (`evTyped`). The second
+-- write displaces the empty record into a temporary the node's release takes
+-- as `Outer`, which `RowsKeepHandles` reports.
 #eval expectEq "a local record emptied under a binding: premises, rejections, realization, exit, findings"
   (premisesHold fieldRewritten, rejectionsOf fieldRewritten, firstUnrealized fieldRewritten,
     (checkRun fieldRewritten).exit, (checkRun fieldRewritten).findings)
   (true, ([] : List String), (none : Option String), some 0,
-    [("RowFormedPlacesPresent", "function 0 node 1: y")])
+    [("RowsKeepHandles", "function 0 node 1"), ("RowFormedPlacesPresent", "function 0 node 1: y")])
 #eval expectEq "a field of the open state rewritten under a binding: premises, run, exit"
   (premisesHold stateRewrittenUnderBinding, realizedThroughout (checkRun stateRewrittenUnderBinding),
     (checkRun stateRewrittenUnderBinding).exit)

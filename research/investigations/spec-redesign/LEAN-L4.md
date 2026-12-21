@@ -3488,6 +3488,76 @@ passed with every earlier expectation unchanged, `emptyRangeTransfer`,
 the cut array. The count of fixture runs that contain a source binding was
 not taken, so what the check judged on the other fixtures is not known.
 
+### Existence at a formation and entry occupancy: what the probes found (#1611)
+
+**Question.** Can `RowFormedPlacesPresent` (#1579) and `RowOccupied.EntryInnerFilled`
+(#1580) be proved as stated, by reasoning along the row's accesses, without
+`RowLastBinding`, `RowHeldFit` or the frames' agreement after the row?
+
+**Runs.** Fixtures in `Fixtures/OwnershipHeldFit.lean`, section "An end take
+beside an unreached parameter, and rows that write a place again (#1611)";
+proof checks of `5fe725d77`
+([run 50646510014](https://github.com/Ming-Research/Whitefoot/actions/runs/50646510014))
+and `07df8d619`
+([run 50704096289](https://github.com/Ming-Research/Whitefoot/actions/runs/50704096289)).
+
+- `popBesideUnreached`, the sketch of O5406: `g(&v, &v[1])` where `g`'s row
+  is `writes(p)` with no entry for `r`, and `g` takes `p`'s last element. The
+  premises hold, every step realizes its node, the run exits 0 and reports no
+  finding. `EntryInnerFilled` judged over every reference parameter is true
+  before the take and false after it; judged over the parameters the row
+  reaches it is true at both. The statement as written is false of an
+  accepted run. A formation reads a parameter's entry target only where the
+  row reaches the parameter (`slotRootTyped`, which `evTyped` asks of every
+  formation root), so the clause over reached parameters is the one
+  `RowOccupied.formed_filled` uses.
+- `fieldRewritten`: a local `o : Outer` holding `Outer(Inner(1), 2)`; one
+  node writes `o` a record of no parts, binds `y = &o.0` and writes
+  `Outer(Inner(3), 4)` to `o`. The premises hold, the analysis rejects
+  nothing, every step realizes its node and the run exits 0. `rowFindings`
+  reports `RowFormedPlacesPresent` at `y` (`o.0` does not exist at the
+  binding) and `RowsKeepHandles` (the second write displaces the empty record
+  into a temporary the node's release takes as `Outer`). `y` is invalid after
+  the node. So `RowFormedPlacesPresent` is false of an accepted, realized
+  run, because no premise types the value an `init` or `assign` writes
+  against its destination's declared type: `evTyped` gives those events no
+  condition, and realization asks the shape only after the row, of
+  arguments and of results.
+- `stateRewrittenUnderBinding`: inside an atomic statement, `v^.0` is written
+  a number where `Inner` is declared, `y = &v^.0` is bound and `v^.0` is
+  written `Inner(3)`. No finding: `selectionHoles` exempts the open state at
+  an intermediate cut, and `y` stays valid.
+- An earlier probe over a local array whose slots hold fewer parts than its
+  descriptor counts was refused by the analysis (run 50646510014), so it
+  says nothing about the statements.
+
+**What follows for the proof.**
+
+1. Whether a formed place exists depends on how many parts the values along
+   its path have. An access changes a part count only by writing a whole value
+   at the place or at an ancestor (`Store.put`, `setRoot`). A consumption
+   leaves `.vacant` and keeps the count. So existence along a row needs the
+   values a row writes to have their places' declared shapes, and the model
+   gives no such fact. A proof forward from the row's entry has to establish
+   this first.
+2. A proof backward from the row's end (`RowLiveFit` and the other end fits,
+   with no structural write after the binding) holds only for a holder that
+   survives. It also needs, at each later access, that an access which keeps
+   the holder valid writes no strict prefix of its target. That is
+   `RowInvalidationSound`'s content, whose premise is `RowSelected` at the
+   access, existence included. So that route depends on the statement it would
+   prove.
+3. A formation through a reference variable `z` needs `z`'s target to exist
+   and hold a value at the event's start. That is the holder clause of #930's
+   `RowBoundarySelected`, which #1575 proves from part 4c. The precedent of
+   #1580 (decision `l4-occupancy-at-a-binding-follows-the-boundary-clause`)
+   applies: prove the step from the boundary clause at the event's start, and
+   the statement from every boundary.
+4. `EntryInnerFilled` over reached parameters, and the entry-window clause of
+   `RowBoundarySelected` on #930's branch, both say that a filled slot at or
+   under a reached entry target stays filled through the row. One per-access
+   lemma serves both.
+
 ### Covered field types and reference-arm variants (#1523)
 
 For an owned selection or destructuring, `writes_owned` reads the covered
