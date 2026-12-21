@@ -436,6 +436,7 @@ import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
+import Whitefoot.OwnProofs.RowInvalidation
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.OwnProofs.Waiting

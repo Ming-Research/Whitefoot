@@ -1281,7 +1281,7 @@ private theorem RowRun.source_ordinal (d : RowRun C P Ty)
     omega
   rwa [equal] at loc
 
-private theorem RowAccess.same_records {d : RowRun C P Ty} (x y : RowAccess d)
+theorem RowAccess.same_records {d : RowRun C P Ty} (x y : RowAccess d)
     (ordinal : (RowEvent.accesses x.prior).length = (RowEvent.accesses y.prior).length) :
     x.prior = y.prior ∧ x.added = y.added := by
   have prior := (RowPrefix.same_cut d.f.point x.path y.path ordinal).2

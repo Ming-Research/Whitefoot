@@ -10216,6 +10216,55 @@ def checkSlotAfterTake (passed : Bool) (i : Nat) : IO Unit := do
 #eval checkSlotAfterTake true 0
 #eval checkSlotAfterTake true 1
 
+/-- Form the reference to slot zero before taking slot one [OP-10].
+Both locations use the cursor's target identity. The length write passes
+the prefix tests for both, but only the cursor survives the take. -/
+private def slotBeforeTake : Option (List (Bool × Bool × Bool)) := do
+  let original := slotAfterTake false 0
+  let [body] := original.prog | none
+  let nodes := body.nodes.set 5 (nd [.formRef "r" (via "cur" [.index "Slots<E>" 0])] [6])
+  let L := { original with prog := [{ body with nodes := nodes.set 6 (nd [.pop (via "cur") "taken"] [7]) }] }
+  let report := checkRun L
+  guard (premisesHold L && realizedThroughout report && report.exit == some 0 && report.rowStatements.isEmpty)
+  let (m, f, .ok _ es _) ← stepAt L (0, 6) | none
+  let (st, _) ← rootFrame m
+  let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
+  let x ← steps.getLast?
+  let some (.ref q) := x.before.root? (.binding f.act "cur") | none
+  let some (.ref first) := x.before.root? (.binding f.act "r") | none
+  guard (first == q.below [Layout.slots, 0] &&
+    steps.any fun y => y.access.kind == .consume && y.access.place == q.below [Layout.slots, 1])
+  guard (x.access.kind == .write && x.access.place == q.below [Layout.len])
+  let [.cover anchor id suf] := locationsAt L 6 "cur" | none
+  -- Local comparisons in this store. Only the cursor is actually bound
+  -- with this location. Pair its cover with a slot and an empty range to
+  -- test what the anchor alone can establish, independently of survival.
+  let (c, _, _) ← nodeAt? cells L.prog L.pr 0 6
+  let cursor : Loc T := .cover anchor id suf
+  let G : TargetMap := fun k => if k == id then some (.one q) else none
+  let atWindow := fun w : RowSelection T =>
+    keepsTests st.id (m.originOf st.id) { kind := .write, place := q } w
+  guard (atOrAbove cursor cursor && !intoWindow c "Slots<E>" cursor cursor &&
+    cursor.readsBelow cells Sym.own x.before G (.ref q) && atWindow ⟨.ref q, [q], cursor⟩)
+  let alternatives : List (RowSelection T) := [⟨.ref first, [first], cursor⟩, ⟨.range q [], [], cursor⟩]
+  guard (alternatives.all fun w =>
+    locHolds cells Sym.own x.before f.act cursor w.targets w.held.base &&
+    !cursor.readsBelow cells Sym.own x.before G w.held &&
+    keepsTests st.id (m.originOf st.id) x.access w && !atWindow w &&
+    !slotWordsKept cells x.before (frameTypes L st.frames x.before) x.access w)
+  ["cur", "r"].mapM fun name => do
+    let [loc] := locationsAt L 6 name | none
+    let .cover _ other _ := loc | none
+    guard (id == other && validAt L 0 6 name)
+    let held ← x.before.root? (.binding f.act name)
+    let ts ← held.targets
+    let w : RowSelection T := ⟨held, ts, loc⟩
+    return (keepsTests st.id (m.originOf st.id) x.access w,
+      slotWordsKept cells x.before (frameTypes L st.frames x.before) x.access w, validAt L 0 7 name)
+
+#eval expectEq "shared target at end take: prefix tests, slot words, validity"
+  slotBeforeTake (some [(true, true, true), (true, false, false)])
+
 /-! #### A window above a reached entry target, in an output store alone
 
 Exempting the slot can hide a disagreement with the length. The store
