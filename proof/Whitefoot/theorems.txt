@@ -112,6 +112,9 @@ Call6RejectsContradictoryRoute L8 proved call6RejectsContradictoryRoute
 # #896 StateProof/Extend.lean
 TransfersExtend L8 open
 
+# #903 StateProof/Exit.lean
+ExitDerivedGivesReturn L8 proved exitDerivedGivesReturn
+
 # #893 StateProof/Compose.lean: each statement the pieces #894, #895 and #897
 # to #904 prove under another piece's statement, proved once the
 # implications compose (research/investigations/spec-redesign/LEAN-L8.md)
@@ -124,7 +127,6 @@ JoinKeepsCovered L8 open
 JoinBoundsHold L8 open
 HeaderCoversEveryIteration L8 open
 CallContinuationCovered L8 open
-ExitDerivedGivesReturn L8 open
 StepStaysCovered L8 open
 ReadMapMeans L8 open
 ValuesForCovered L8 open
