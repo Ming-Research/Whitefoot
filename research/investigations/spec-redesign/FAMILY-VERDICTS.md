@@ -119,7 +119,7 @@ From `T1-TARGETS.md` (6): `ent5-neg-header-frozen-flat`, `-nested` and `-nested-
 `ent5-pos-header-real-boundary`, all reject PRF-1; and `ent5-neg-offset-derived-only` and
 `ent5-neg-offset-delivery-derived-only`, both accept.
 
-### Lines main already reaches (16)
+### Lines main already reaches (17)
 
 These were never moved into the ledger:
 
@@ -131,7 +131,9 @@ These were never moved into the ledger:
 - `rel1-neg-requirement-bool-disequality-unproved`, `rel1-pos-requirement-struct-disequality`;
 - `type11-neg-measure-read-keeps-debt`, `type11-pos-box-content`, `type11-pos-nested-inner-outer`,
   `type11-pos-received-value-sealed` (T3);
-- `const2-neg-enum-const-with-a-window-payload` (T4).
+- `const2-neg-enum-const-with-a-window-payload` (T4);
+- `call4-neg-indexed-writable-set-result` (T1, accept). The trial appended it at its manifest verdict, reject FN-8,
+  and the draft front end accepted it, which is T1's ready target [CALL-6, STATE-3].
 
 Five pending lines also pass: `type11-neg-enum-payload-argument`, `type11-pos-enum-payload-field-argument`,
 `type11-pos-enum-payload-interface-member`, `type11-pos-enum-payload-option-argument` and
