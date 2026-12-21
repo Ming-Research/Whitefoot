@@ -2537,7 +2537,7 @@ merged.
 | --- | --- | --- | --- |
 | 2 | #1599 | `ObjectRootSteps`: how one step can change an object's record, frozen root and word, its creation, death and the later release of its root, and a claim. `AbsentRootsEmpty`: an object with no record has empty roots on actual paths and on a member's run alone. `JoinChildrenFresh`: no object of a child's subtree exists at the launch or at a cut before its turn | `ObjectRoots.lean` |
 | 3 | #1600 | `JoinObjectInputsHold`: the frozen and word inputs of the next child at a cut | `JoinObjectInputs.lean` |
-| 4 | #1601 | `JoinFrozenAgree`: the frozen values after the last child, older ones and those a child created | `JoinFrozen.lean` |
+| 4 | #1601 | `JoinFrozenAgree`: the frozen values after the last child, older ones and those a child created; reads the event facts of #1640 | `JoinFrozen.lean` |
 | 5 | #1602 | `JoinWordsAgree`: the starter's private words after the last child | `JoinWords.lean` |
 
 **What #1599 proved.** The three statements stand as #1162 wrote them.
@@ -2555,6 +2555,30 @@ exists. At the first cut the isolated run has the starter's counts, and the
 step that begins the launch takes place under an origin the child's id does not
 extend. Each later replay takes steps only under its own child's origin, and
 two children of one launch have origins of one length that differ.
+
+**What #1640 proved.** #1601 reads event facts the one-step law did not
+state. They are public lemmas in `ObjectEvents.lean`, for machines an
+execution reaches and for paths from them under any inputs, and the shared
+statements are unchanged.
+
+- `noBirth`, `life_iff_index`: `Valid` gains `unborn`, the converse of `bound`
+  (an object with no record has an index at or above its origin's creation
+  count), so an object has a record exactly when its index is below the
+  count. An origin that created nothing in a stretch gave no object its record
+  there.
+- `launchKeeps` (`launchStep`, in `MemberObjectPlaces.lean`): the step that
+  reaches an overlap site, whose row gives an overlap control, changes no
+  object's life and no origin's creation count.
+- `frozenEvents`: while an object is not dead, every access at its frozen
+  root that is not a read is the write of the whole root that creates it
+  (`Change.frozen`, from `Action.tail`, `Log` and `rowReads`), and the object
+  had no record at the start of the window. For this a trace event is
+  `NoWrite` at a root only when it is no write, and a consume only where the
+  object is dead (`Log` and `Quiet` carry that lifetime as a parameter); a row
+  only reads a frozen root (`rowReads`, from the admission rule); the creation
+  step says its events write the whole root (`Creates`, in `Action.tail`).
+- `tracePrefix` (`Change.extension`): the trace of a machine is a prefix of
+  the trace of every machine reached from it, under either inputs.
 
 A member's isolated word read or claim needs a word private to that
 member (`SoloRow`, `Machine.privateWord`, whose `handlesConfined` requires
