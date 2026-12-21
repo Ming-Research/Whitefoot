@@ -1022,10 +1022,9 @@ theorem event_found (c : Ctx Ty) (val : Valuation) (act : ActId) (before : Nat �
     subst yb
     left
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp (List.mem_of_find?_eq_some hit))
-    have nm : ((F x).name == name) = true := List.find?_some hit
-    rw [nameF] at nm
-    have xn : x = name := beq_iff_eq.mp nm
-    subst xn
+    have nm := List.find?_some hit
+    simp only [nameF, beq_iff_eq] at nm
+    subst nm
     refine ⟨hx, ?_⟩
     have nonempty : e.boundRefs.isEmpty = false := by
       cases hb : e.boundRefs with
@@ -1163,7 +1162,8 @@ theorem fresh_src (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev T
   have clean := clean_at d he
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) emem).1
   obtain ⟨snap, p, hp, res⟩ := captureSelection_parts form
-  obtain ⟨targets, -, nd⟩ := formed_source typed formed.1 clean hg hx hp
+  obtain ⟨targets, -, nd⟩ := formed_source (c := d.context) (a := (d.captures pre).input)
+    typed formed.1 clean hg hx hp
   rw [targets]
   rcases RowTail.resolved_states nd res u with ⟨r, s', hh, look, u'⟩ | ⟨r, hh, look, sst⟩ |
       ⟨z, _, _, sst⟩ | ⟨z, _, root, _⟩
@@ -1667,7 +1667,7 @@ theorem call_args_origin (d : RowRun C P Ty) (tin : TrackedIn d) {entry : P}
       stateOrigin d.st.holding (after d) d.f.act d.b d.j o := by
   have cm := (stepLeaves_parts d.stepChecks.2).callArgsMatch
   rw [ctl] at cm
-  have finish : ∀ f cb, d.R.prog[f]? = some cb → entryArgsMatch cb args = true →
+  have finish : ∀ (f : Nat) (cb : Body Ty), d.R.prog[f]? = some cb → entryArgsMatch cb args = true →
       (∀ w ∈ (args.take (paramTys d.R.prog f).length).map (·.2), ∀ ts o, w.targets = some ts →
         ExitHistory.Selects ts w.base (.state o) → stateOrigin d.st.holding (after d) d.f.act d.b d.j o) →
       ∀ y v, (y, v) ∈ args → ∀ ts o, v.targets = some ts → ExitHistory.Selects ts v.base (.state o) →
@@ -1679,7 +1679,7 @@ theorem call_args_origin (d : RowRun C P Ty) (tin : TrackedIn d) {entry : P}
     · exact taken v (by rw [len]; exact List.mem_map.mpr ⟨(y, v), early, rfl⟩) ts o ht sl
     · obtain ⟨w, hw, te, be⟩ := entry_copies ent (List.mem_map.mpr ⟨(y, v), late, rfl⟩)
       exact taken w (by rw [len]; exact hw) ts o (te.trans ht) (by rw [be]; exact sl)
-  have callee : ∀ f, (match d.R.prog[f]? with
+  have callee : ∀ f : Nat, (match d.R.prog[f]? with
         | some (cb : Body Ty) => entryArgsMatch cb args
         | none => false) = true → ∃ cb, d.R.prog[f]? = some cb ∧ entryArgsMatch cb args = true := by
     intro f ent
