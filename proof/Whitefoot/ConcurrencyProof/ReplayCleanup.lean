@@ -313,7 +313,8 @@ theorem lifeStep {w nn : Machine P} {st : Strand P} {o : ObjId} {e : List Effect
 /-- The release of a whole root, as a strand's step. -/
 theorem releaseStep {w nn : Machine P} {st : Strand P} {r : Root} {walk : Owned → List ObjId}
     {e : List Effect} (h : pendingStep w st (.release ⟨r, []⟩ walk) = .next nn e) :
-    ∃ held mid m' pend, w.store.root? r = some held ∧ mid.store = w.store.setRoot r none ∧
+    ∃ (held : Held) (mid m' : Machine P) (pend : List Pending),
+      w.store.root? r = some held ∧ mid.store = w.store.setRoot r none ∧
       mid.walks = w.walks ∧ mid.objects = w.objects ∧
       ReplayOwed.Ended mid m' (ReplayOwed.walked walk held) pend ∧
       (∀ x, m'.outstanding x + (ReplayOwed.walked walk held).count x = mid.outstanding x) ∧
@@ -582,7 +583,8 @@ theorem leadStep (held : SoloHeldObjectsLive)
     have liveN := starterHeld held given path₁ lookS₁ act₁
     rw [reach₁] at liveN
     exact replayedKept owesW life liveW liveN p (by rw [owes]; exact List.mem_cons_of_mem _ hp)
-  have counts₁ : ∀ o, (commit nn e).counts o = w.counts o := fun o => ReplaySteps.pendingCounts hstep o
+  have countsN := ReplaySteps.pendingCounts hstep
+  have counts₁ : ∀ o, (commit nn e).counts o = w.counts o := countsN
   cases x with
   | drop a => simp [Pending.replayed] at skip
   | endOfLife o r =>
@@ -592,8 +594,8 @@ theorem leadStep (held : SoloHeldObjectsLive)
       have calm := quietAt given path s lookS _ memX
       simp [ReplayOwed.calm] at calm
     | none =>
-      have acts₁ : (commit nn e).store.acts = w.store.acts :=
-        ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
+      have actsN := ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
+      have acts₁ : (commit nn e).store.acts = w.store.acts := actsN
       obtain ⟨ob, walk, hob, alive, strands₁, store₁, walks₁, others₁, objO₁⟩ := lifeStep hstep
       obtain ⟨b0, hb0, zero⟩ : OtherStep.Zero w o := owesW _ memX
       obtain rfl : ob = b0 := Option.some.inj (hob.symm.trans hb0)
@@ -674,8 +676,8 @@ theorem leadStep (held : SoloHeldObjectsLive)
       cases live'
     have rootKind : ob.kind.root o = .state o ∨ ob.kind.root o = .frozen o ∨ ob.kind.root o = .word o := by
       cases hk : ob.kind <;> simp [ObjKind.root]
-    have acts₁ : (commit nn e).store.acts = w.store.acts :=
-      ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
+    have actsN := ReplaySteps.pendingKeepsActs hstep fun _ h => by cases h
+    have acts₁ : (commit nn e).store.acts = w.store.acts := actsN
     obtain ⟨held', mid, m', pend, hg, mstore, mwalks, mobjects, E, count, strands₁, obj₁, walks₁, store₁⟩ :=
       releaseStep hstep
     have apart : ∀ x, z <+: x.1 → x ∉ ReplayOwed.walked walk held' := fun x hx =>
