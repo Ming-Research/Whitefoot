@@ -189,7 +189,7 @@ theorem descendants (c : Ctx Ty) (x : String) (t : Ty) (pre steps : List (StepR 
 def SourceNames (b : Body Ty) : Prop :=
   ∀ x, (b.decl? x).isSome = true → machineName x = false
 
-theorem sourceNames {prog : Program Ty} {b : Body Ty} (h : namesFormed prog = true)
+theorem sourceNames {prog : OwnProgram Ty} {b : Body Ty} (h : namesFormed prog = true)
     (hb : b ∈ prog) : SourceNames b := by
   intro x hx
   unfold Body.decl? at hx
