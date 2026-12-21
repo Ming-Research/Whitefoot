@@ -560,11 +560,25 @@ private def rRoot := binderName "r" [3]
 #guard omits (headerWritesAt ["  let r = unit;", "  loop {", effectSet, leaveMain, "  }"] [4]) rRoot
 #guard lists (headerWritesAt ["  loop {", "    if m == 0_u64 {", callSet, "    }", "  }"] [3]) mRoot
 #guard omits (headerWritesAt ["  loop {", "    if m == 0_u64 {", callSet, leaveMain, "    }", "  }"] [3]) mRoot
--- The symbolic code has no edge into a `match`, so a `set` in an arm has no
--- path to follow and the header lists it, as before.
+-- The arms of a `match` have edges, so a `set` in an arm is listed where a
+-- path from it reaches the next header: the arm that returns writes nothing.
 private def matchArms := ["  loop {", "    match m {", "      0_u64 => {", "        set k = 1_u64;",
   "      }", "      else => {", "        set m = 2_u64;", "      }", "    }", "  }"]
 #guard lists (headerWritesAt matchArms [3]) kRoot && lists (headerWritesAt matchArms [3]) mRoot
+private def matchReturns := ["  loop {", "    match m {", "      0_u64 => {", "        set k = 1_u64;", leaveMain,
+  "      }", "      else => {", "        set m = 2_u64;", "      }", "    }", "  }"]
+#guard omits (headerWritesAt matchReturns [3]) kRoot && lists (headerWritesAt matchReturns [3]) mRoot
+
+-- A direct assignment keeps its field and payload steps: only a subscript
+-- stands for any value [STATE-5]. `s` is declared at [3], its loop is at [4].
+private def sRoot := binderName "s" [3]
+private def fieldLoop (target : String) := ["  let s = 0_u64;", "  loop {", "    set " ++ target ++ " = 2_u64;", "  }"]
+#guard sameWrites (headerWritesAt (fieldLoop "s.x") [4]) [(sRoot, [.field "x"])]
+#guard sameWrites (headerWritesAt (fieldLoop "s.x[0_u64]") [4]) [(sRoot, [.field "x", .index "*"])]
+#guard sameWrites (headerWritesAt (fieldLoop "s[1_u64].x") [4]) [(sRoot, [.index "*", .field "x"])]
+#guard sameWrites (headerWritesAt (fieldLoop "s.Pair.x") [4]) [(sRoot, [.payload "Pair" "x"])]
+#guard sameWrites (headerWritesAt (fieldLoop "s") [4]) [(sRoot, [])]
+
 -- An inner counted loop can be left, so its body's write reaches both headers;
 -- before a `return` in its body it reaches neither, and before a `continue`
 -- of the outer loop it reaches the outer header only.
