@@ -152,7 +152,9 @@ theorem route_walk {tc : TypeCells Ty} {s : Store} (l : Path) (a : Place) (u t :
     rw [RowEdit.route] at h
     split at h
     · contradiction
-    · cases el : tc.elem u with
+    · rename_i data
+      have steps : (tc.primitive u || tc.handle u) = false := Bool.eq_false_iff.mpr data
+      cases el : tc.elem u with
       | none =>
         simp only [el] at h
         split at h
@@ -162,7 +164,7 @@ theorem route_walk {tc : TypeCells Ty} {s : Store} (l : Path) (a : Place) (u t :
           | some c =>
             simp only [f, Option.bind_some] at h
             rw [RowKept.walk_field el]
-            simp only [RowKept.fieldType, hv, f, Option.bind_some]
+            simp only [RowKept.fieldType, steps, Bool.false_eq_true, ↓reduceIte, hv, f, Option.bind_some]
             exact route_walk rest (a.below [i]) c t h (by simpa [Place.below] using occ)
         · contradiction
       | some e =>
@@ -172,7 +174,7 @@ theorem route_walk {tc : TypeCells Ty} {s : Store} (l : Path) (a : Place) (u t :
           by_cases hi : i == Layout.slots
           · simp only [el, hi, ite_true] at h
             obtain ⟨w, hw⟩ := occ
-            rw [RowKept.walk_slot el, ite_eq_left ⟨beq_iff_eq.mp hi, get_owned_of_below (by simp) hw⟩]
+            rw [RowKept.walk_slot el, ite_eq_left ⟨beq_iff_eq.mp hi, steps, get_owned_of_below (by simp) hw⟩]
             exact route_walk tail (a.below [i, j]) e t h ⟨w, by simpa [Place.below] using hw⟩
           · simp [el, hi] at h
 termination_by l.length

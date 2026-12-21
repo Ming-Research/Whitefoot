@@ -1302,12 +1302,17 @@ def entryCovers (tc : TypeCells Ty) (pr : Query Ty → Bool) (x : String) (write
 /-- Whether the path or cover anchor used for attribution is resolved
 [REF-1, OWN-7] and, for a reference parameter, lies under an entry of that
 parameter in the row, a `writes` entry where `write`. A remaining referent
-step could select a different root from the one the row judges [EFF-2]. -/
+step could select a different root from the one the row judges [EFF-2]. A
+location rooted at a named constant is only read: no row writes a path rooted
+at a const item [CONST-2], and such a place is never writable [SET-1], so a
+write, a consumption, an update's target or a substituted `writes` entry there
+is refused. -/
 def underRow (tc : TypeCells Ty) (pr : Query Ty → Bool) (row : List RowEntry) (write : Bool) (l : Loc Ty) :
     Bool :=
   !l.known.hasDeref &&
     match l.root with
     | .refParam x => row.any (entryCovers tc pr x write l.known)
+    | .constant _ => !write
     | _ => true
 
 /-- The paths behind an answer must themselves select, including a

@@ -237,7 +237,10 @@ theorem walk_owned {v : Owned} (hv : s.get? q = some (.owned v)) (tc : TypeCells
     walk tc s q ty l = typeAtPath tc ty v l := by
   cases l <;> simp [walk, hv, typeAtPath]
 
+/-- The type of part `i` of the value at `a`, of type `ty`: none where `ty` is
+a primitive or a handle, which the walk steps from no more than a route does. -/
 def fieldType (tc : TypeCells Ty) (s : Store) (a : Place) (ty : Ty) (i : Nat) : Option Ty :=
+  if tc.primitive ty || tc.handle ty then none else
   match s.get? a with
   | some (.owned v) => partTy tc ty v i
   | _ => none
@@ -250,18 +253,21 @@ theorem walk_field {a : Place} (he : tc.elem ty = none) (i : Nat) (l : Path) :
   | some x =>
     cases x with
     | owned v =>
-      cases l with
-      | nil => simp [walk, fieldType, hg, he, typeAtPath]
-      | cons j js =>
-        simp only [walk, fieldType, hg, ov_get_below hg i, List.isEmpty_cons, Bool.false_eq_true,
-          ↓reduceIte, typeAtPath, he]
-        cases partTy tc ty v i <;> cases v.at? [i] <;> rfl
+      cases hp : (tc.primitive ty || tc.handle ty) with
+      | true => cases l <;> simp [walk, fieldType, hg, typeAtPath, hp]
+      | false =>
+        cases l with
+        | nil => simp [walk, fieldType, hg, he, typeAtPath, hp]
+        | cons j js =>
+          simp only [walk, fieldType, hg, ov_get_below hg i, List.isEmpty_cons, Bool.false_eq_true,
+            ↓reduceIte, typeAtPath, he, hp]
+          cases partTy tc ty v i <;> cases v.at? [i] <;> rfl
     | _ => simp [walk, fieldType, hg]
 
 open scoped Classical in
 theorem walk_slot {a : Place} {e : Ty} (he : tc.elem ty = some e) (i j : Nat) (l : Path) :
     walk tc s a ty (i :: j :: l) =
-      if i = Layout.slots ∧ (∃ v, s.get? a = some (.owned v)) then
+      if i = Layout.slots ∧ (tc.primitive ty || tc.handle ty) = false ∧ (∃ v, s.get? a = some (.owned v)) then
         walk tc s (a.below [i, j]) e l else none := by
   classical
   cases hg : s.get? a with
@@ -285,11 +291,14 @@ theorem walk_slot {a : Place} {e : Ty} (he : tc.elem ty = some e) (i j : Nat) (l
             simp only [Place.below, hh]
             change (z.at? ((k :: ks) ++ [i, j])).map Held.owned = _
             rw [ov_at?_append, hg]; rfl
-      by_cases hi : i = Layout.slots
-      · subst i
-        cases l <;> simp [walk, hg, typeAtPath, he, get]
-        cases v.at? [Layout.slots, j] <;> rfl
-      · simp [walk, hg, typeAtPath, he, hi]
+      cases hp : (tc.primitive ty || tc.handle ty) with
+      | true => simp [walk, hg, typeAtPath, hp]
+      | false =>
+        by_cases hi : i = Layout.slots
+        · subst i
+          cases l <;> simp [walk, hg, typeAtPath, he, get, hp]
+          cases v.at? [Layout.slots, j] <;> rfl
+        · simp [walk, hg, typeAtPath, he, hi, hp]
     | _ => simp [walk, hg]
 
 theorem walk_short {a : Place} {e : Ty} (he : tc.elem ty = some e) (i : Nat) :
@@ -554,7 +563,9 @@ theorem fields {hp tag} {ps ps' : Parts} {holes : List Path} {fs : List Ty}
       cases l with
       | nil => contradiction
       | cons k ks =>
-        simp only [typeAtPath, elem, ft, hi, Owned.at?, ha, Option.bind] at ht
+        have hs := typeAtPath_steps ht
+        simp only [typeAtPath, hs, Bool.false_eq_true, ↓reduceIte, elem, ft, hi, Owned.at?, ha,
+          Option.bind] at ht
         exact ⟨e, ht⟩
     · rw [WinFacts.get?_set?_ne _ _ _ _ _ set (Ne.symm same)]
       exact child_same ..
@@ -666,7 +677,8 @@ theorem storage_edit {holes : List Path} {e : Ty} {hp tag a b c sh st xs rest} {
     cases l with
     | nil => contradiction
     | cons k ks =>
-      simpa [typeAtPath, elem, storage, Layout.slots, Owned.at?, Parts.get?, hv] using ht
+      have hs := typeAtPath_steps ht
+      simpa [typeAtPath, hs, elem, storage, Layout.slots, Owned.at?, Parts.get?, hv] using ht
 
 theorem storage_shape {holes : List Path} {e : Ty} {hp tag a b c sh st xs ys rest}
     (len : Parts.length ys = Parts.length xs)

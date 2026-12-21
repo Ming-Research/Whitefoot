@@ -1687,7 +1687,7 @@ private theorem TargetAt.part (h : TargetAt tc store rt t q)
   have eq := Held.owned.inj (Option.some.inj (hv.symm.trans hg))
   subst v
   obtain ⟨w, hw, hfit⟩ := aggregate_field_fit hf he hi
-  exact h.project hg hw hfit (by simp [typeAtPath, he, hi])
+  exact h.project hg hw hfit (by simp [typeAtPath, fitsTy_agg_steps hf, he, hi])
 
 private theorem TargetAt.storage {len head cap : Nat} (h : TargetAt tc store rt t q)
     (he : tc.elem t = some e) (hd : descriptor store q = some (len, head, cap)) :
@@ -1707,7 +1707,14 @@ private theorem TargetAt.slot {len head cap k : Nat} (h : TargetAt tc store rt t
     TargetAt tc store rt e (q.below [Layout.slots, (tc.subscript t).slot head cap k]) := by
   obtain ⟨v, hg, hw, fit⟩ := h.storage he hd
   obtain ⟨w, hget⟩ := window_slot hl (by simp [he]) hw hg hd hk
-  exact h.project hg hget (fit _ w hget) (by simp [typeAtPath, he])
+  have steps : (tc.primitive t || tc.handle t) = false := by
+    obtain ⟨v0, hg0, hf0⟩ := h.value
+    rw [hg0] at hg
+    cases Held.owned.inj (Option.some.inj hg)
+    cases v0 with
+    | agg heap tag ps => exact fitsTy_agg_steps hf0
+    | _ => simp [Owned.at?] at hget
+  exact h.project hg hget (fit _ w hget) (by simp [typeAtPath, steps, he])
 
 omit [DecidableEq Ty] in
 /-- In a storage whose window exempts the slots `free` names, a read of a
@@ -1764,7 +1771,7 @@ private theorem TargetAt.inheritedSlot {j : Nat} (h : TargetAt tc store rt t q)
   · rw [Store.holds, CallFill.below get] at read
     obtain ⟨_, hit⟩ := Option.isSome_iff_exists.mp read
     obtain ⟨x, atSlot, _⟩ := Option.map_eq_some_iff.mp hit
-    exact ⟨h.project get atSlot (fits j x atSlot) (by simp [typeAtPath, el]),
+    exact ⟨h.project get atSlot (fits j x atSlot) (by simp [typeAtPath, hp, hh, el]),
       occupied_slot base get shape atSlot⟩
   refine ⟨?_, filled⟩
   have self : (⟨q.root, q.path⟩ : Place) = q := by cases q; rfl
@@ -2449,12 +2456,12 @@ private theorem CopyAt.advance {s : StepR Ty}
       have eq : Sel.one (q.below [i]) = sel' := Option.some.inj hx
       subst sel'
       intro under
-      obtain ⟨_, _, he, part⟩ := hp.field layout hs hw
+      obtain ⟨hpr, hh, he, part⟩ := hp.field layout hs hw
       obtain ⟨v, get, child, present⟩ := copiedParent read under
       cases v with
       | agg heap tag ps =>
         exact CallFill.typed_below (h (ov_covers_trans (ov_covers_below _ _) under)) get
-          (by simp [typeAtPath, he, part heap tag ps])
+          (by simp [typeAtPath, hpr, hh, he, part heap tag ps])
       | _ => simp [Owned.at?] at present
   | payload tag i =>
     cases sel with

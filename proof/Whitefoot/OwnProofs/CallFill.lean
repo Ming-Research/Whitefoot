@@ -182,6 +182,7 @@ private theorem route_prefix {tail : Path} : ∀ (p : Path) {q : Place} {a : Ty}
     · contradiction
     rename_i data
     rw [ite_eq_right data]
+    have steps : (tc.primitive a || tc.handle a) = false := Bool.eq_false_iff.mpr data
     cases elem : tc.elem a with
     | none =>
       rw [walk_field elem] at short
@@ -191,7 +192,7 @@ private theorem route_prefix {tail : Path} : ∀ (p : Path) {q : Place} {a : Ty}
       | some val =>
         cases val with
         | owned v =>
-          simp only [fieldType, hg] at hb
+          simp only [fieldType, steps, Bool.false_eq_true, ↓reduceIte, hg] at hb
           simp only [elem, hg, hb, Option.bind_some] at long ⊢
           exact route_prefix is rest long
         | _ => simp [fieldType, hg] at hb
@@ -234,12 +235,14 @@ private theorem walk_of_route {v : Owned} : ∀ (l : Path) {q : Place} {t : Ty},
     rw [RowEdit.route] at path
     split at path
     · contradiction
+    rename_i data
+    have steps : (tc.primitive t || tc.handle t) = false := Bool.eq_false_iff.mpr data
     cases el : tc.elem t with
     | none =>
       simp only [el, read] at path
       obtain ⟨child, decl, route⟩ := Option.bind_eq_some_iff.mp path
       rw [walk_field el]
-      simp only [fieldType, read, decl, Option.bind_some]
+      simp only [fieldType, steps, Bool.false_eq_true, ↓reduceIte, read, decl, Option.bind_some]
       exact walk_of_route tail (q := q.below [i]) (t := child)
         (by simpa [Place.below] using get) route
     | some child =>
@@ -249,12 +252,80 @@ private theorem walk_of_route {v : Owned} : ∀ (l : Path) {q : Place} {t : Ty},
         by_cases hi : i = Layout.slots
         · subst i
           simp only [el, beq_self_eq_true, ↓reduceIte] at path
-          have here : Layout.slots = Layout.slots ∧ ∃ a, s.get? q = some (.owned a) :=
-            ⟨rfl, parent, read⟩
+          have here : Layout.slots = Layout.slots ∧ (tc.primitive t || tc.handle t) = false ∧
+              ∃ a, s.get? q = some (.owned a) :=
+            ⟨rfl, steps, parent, read⟩
           rw [walk_slot el, ite_eq_left here]
           exact walk_of_route rest (q := q.below [Layout.slots, j]) (t := child)
             (by simpa [Place.below] using get) path
         · simp [el, hi] at path
+
+/-- A field step the walk takes is a step of the physical route. -/
+private theorem route_field {a : Place} {ty u : Ty} {i : Nat} (he : tc.elem ty = none) (l : Path)
+    (hf : fieldType tc s a ty i = some u) :
+    RowEdit.route tc s a ty (i :: l) = RowEdit.route tc s (a.below [i]) u l := by
+  unfold fieldType at hf
+  cases hp : (tc.primitive ty || tc.handle ty) with
+  | true =>
+    rw [hp] at hf
+    simp at hf
+  | false =>
+    rw [hp] at hf
+    cases hg : s.get? a with
+    | none => simp [hg] at hf
+    | some x =>
+      cases x with
+      | owned v =>
+        simp only [Bool.false_eq_true, ↓reduceIte, hg] at hf
+        rw [RowEdit.route, hp]
+        simp only [Bool.false_eq_true, ↓reduceIte, he, hg, hf, Option.bind_some]
+      | ref _ => simp [hg] at hf
+      | range _ _ => simp [hg] at hf
+
+/-- Where the walk types a place, the physical route reaches it with the
+same type: both step from no primitive or handle type, and read the same
+parents. -/
+theorem walk_route : ∀ (l : Path) {a : Place} {ty e : Ty},
+    walk tc s a ty l = some e → RowEdit.route tc s a ty l = some e
+  | [], _, _, _, h => by simpa [walk, RowEdit.route] using h
+  | [i], a, ty, e, h => by
+    cases he : tc.elem ty with
+    | none =>
+      rw [walk_field he] at h
+      obtain ⟨u, hf, rest⟩ := Option.bind_eq_some_iff.mp h
+      rw [route_field he [] hf]
+      simpa [walk, RowEdit.route] using rest
+    | some _ =>
+      rw [walk_short he] at h
+      contradiction
+  | i :: j :: rest, a, ty, e, h => by
+    cases he : tc.elem ty with
+    | none =>
+      rw [walk_field he] at h
+      obtain ⟨u, hf, deeper⟩ := Option.bind_eq_some_iff.mp h
+      rw [route_field he (j :: rest) hf]
+      exact walk_route (j :: rest) deeper
+    | some e' =>
+      rw [walk_slot he] at h
+      split at h
+      · rename_i yes
+        obtain ⟨hi, hp, _⟩ := yes
+        subst hi
+        rw [RowEdit.route, hp]
+        simp only [Bool.false_eq_true, ↓reduceIte, he, beq_self_eq_true]
+        exact walk_route rest h
+      · contradiction
+
+/-- A typed position under a binding has its physical address, of the type
+the position test gives it: the walk and the route step from the same types
+through the same parents. -/
+theorem typed_address [DecidableEq Ty] {act : ActId} {name : String}
+    (root : q.root = .binding act name) (here : typedAt tc s rt t q = true) :
+    RowEdit.addressTy tc s rt q = some t := by
+  obtain ⟨a, decl, short⟩ := typed_binding root here
+  unfold RowEdit.addressTy
+  rw [decl, Option.bind_some]
+  exact walk_route q.path short
 
 /-- The update operand was present at its read, including in a marked
 take. Recover the frame's position test there, before erasing the value. -/
@@ -347,7 +418,7 @@ private theorem close (n : Nat) {w : Owned} (fit : fitsTy tc e w = true) :
           rw [walk_field el] at ty
           obtain ⟨a, ha, sub⟩ := Option.bind_eq_some_iff.mp ty
           have part : partTy tc t (.agg hp tag xs) i = some a := by
-            simpa only [fieldType, get] using ha
+            simpa only [fieldType, outer, Bool.false_eq_true, ↓reduceIte, get] using ha
           obtain ⟨v, value, lower⟩ : ∃ v, xs.get? i = some (some v) ∧ v.at? rest = some w := by
             rw [Owned.at?] at read
             split at read
