@@ -11,11 +11,12 @@
 use crate::SemanticOutcome;
 use crate::ir::IrRegionKind;
 use crate::NodePath;
-use crate::semantic::kernel::certificate::rejection::{Condition, Prf1, Rejection};
+use crate::semantic::kernel::certificate::rejection::{Condition, Disposition as Derived, Prf1, Rejection};
 use crate::semantic::kernel::certificate;
 use crate::semantic::kernel::derive;
-use crate::semantic::kernel::permission::apart::{rejection, settled};
+use crate::semantic::kernel::permission::apart::{contained, rejection, settled};
 use crate::semantic::kernel::sources::derivation::Judged;
+use crate::semantic::kernel::state::StateFailure;
 use crate::semantic::kernel::state::accesses::AccessKind;
 use crate::semantic::kernel::permission::recording::{FunctionRecord, GroupRecord, Recording};
 use crate::semantic::kernel::permission::report::lines;
@@ -349,55 +350,52 @@ fn a_certificate_names_its_first_pair_left_overlapping() {
     assert_eq!(kind(&counted.verdict), "Refuted", "{}", report(&functions, "paint"));
 }
 
-const STEPPED_APART: &str ="fn scatter_twin(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires twin^.len == order^.len;\n  requires mirror^.len == twin^.len;\n  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];\n  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = mirror^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = mirror^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
+/// `range4-pos-written-instances` with the requirement that every element of
+/// `mirror` lies within `out`, which the branch `if e < out^.len` of the body
+/// states where the instances of `inv` need it: the permission judges the
+/// accesses in the state before the loop, where that branch's condition is no
+/// fact.
+const BOUNDED_APART: &str = "fn scatter_bounded(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires twin^.len == order^.len;\n  requires mirror^.len == twin^.len;\n  requires forall bounded(k in 0_u64..mirror^.len): mirror^[k] < out^.len;\n  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];\n  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = mirror^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = mirror^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
+
+const UNIQUE_APART: &str = "fn distinct_slots(a: &[u64], out: &[u64]) -> result: unit reads(a), writes(out) contract {\n  requires forall bounded(k in 0_u64..a^.len): a^[k] < out^.len;\n  requires forall unique(p in 0_u64..a^.len, q in 0_u64..a^.len) when a^[p] == a^[q]: p == q;\n} {\n  let count = a^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use unique(i, j);\n    }\n  ) {\n    set out^[a^[k]] = k;\n  }\n  return unit;\n}\n";
+
+/// The steps of `BOUNDED_APART`, as written.
+const BOUNDED_STEPS: &str = "      use inv(i);\n      use inv(j);\n";
+
+/// `BOUNDED_APART` with `steps` in place of its steps.
+fn bounded_with(steps: &str) -> String {
+    BOUNDED_APART.replace(BOUNDED_STEPS, steps)
+}
+
+/// The certificate verdict of `function`'s one counted loop in `items`, the
+/// checker's outcome on it and the permission report, where the active
+/// checker's own verdict on the source is no concern of the test.
+fn certified(items: &str, function: &str) -> (Option<Apart>, String) {
+    let (outcome, groups) = judged(&format!("{items}{MAIN}"));
+    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let counted = only_loop(&functions, function);
+    (counted.apart.clone(), format!("the active checker's outcome is {outcome}:\n{}", report(&functions, function)))
+}
 
 /// [PAR-3, PRF-1] a certificate with steps is judged in a state the fact
 /// sources have been run over, which holds the requirements its steps name:
 /// the steps are derived, each in the problem of the two iterations, and
 /// added to the problem of each pair of accesses. The fixture is
-/// `range4-pos-written-instances`, whose steps the active checker needs;
-/// both instances of `inv` are needed to prove the iterations' writes apart.
+/// `range4-pos-written-instances` with the bound its branch states; both
+/// instances of `inv` are needed to prove the iterations' writes apart.
 #[test]
 fn a_certificate_with_steps_holds_where_its_steps_prove_the_pairs_apart() {
-    let functions = concrete(STEPPED_APART);
-    let counted = only_loop(&functions, "scatter_twin");
-    assert_eq!(counted.apart, Some(Apart::Holds), "{}", report(&functions, "scatter_twin"));
-    assert!(
-        report(&functions, "scatter_twin").contains("the certificate holds"),
-        "{}",
-        report(&functions, "scatter_twin")
-    );
+    let (apart, report) = certified(BOUNDED_APART, "scatter_bounded");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
+    assert!(report.contains("the certificate holds"), "{report}");
 }
 
-const BOUNDED_APART: &str = "fn scatter_bounded(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires twin^.len == order^.len;\n  requires mirror^.len == twin^.len;\n  requires forall bounded(k in 0_u64..mirror^.len): mirror^[k] < out^.len;\n  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];\n  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = mirror^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = mirror^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
-
-const UNIQUE_APART: &str = "fn distinct_slots(a: &[u64], out: &[u64]) -> result: unit reads(a), writes(out) contract {\n  requires forall bounded(k in 0_u64..a^.len): a^[k] < out^.len;\n  requires forall unique(p in 0_u64..a^.len, q in 0_u64..a^.len) when a^[p] == a^[q]: p == q;\n} {\n  let count = a^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use unique(i, j);\n    }\n  ) {\n    set out^[a^[k]] = k;\n  }\n  return unit;\n}\n";
-
-/// [PAR-3, PRF-2] one step names both iterations: the instance of a fact of
-/// two bound variables at `i` and `j`.
+/// [PAR-3] one step names both iterations: the instance of a fact of two
+/// bound variables at `i` and `j`.
 #[test]
 fn a_step_may_name_both_iterations() {
-    let (outcome, groups) = judged(&format!("{UNIQUE_APART}{MAIN}"));
-    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
-    let counted = only_loop(&functions, "distinct_slots");
-    assert_eq!(counted.apart, Some(Apart::Holds), "{outcome}\n{}", report(&functions, "distinct_slots"));
-}
-
-/// [PAR-3, PRF-2] the fixture of `a_certificate_with_steps_holds_where_its_steps_prove_the_pairs_apart`
-/// with the requirement that every element of `mirror` is within `out`.
-#[test]
-fn a_step_chain_through_a_bounded_element_holds() {
-    let (outcome, groups) = judged(&format!("{BOUNDED_APART}{MAIN}"));
-    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
-    let counted = only_loop(&functions, "scatter_bounded");
-    assert_eq!(counted.apart, Some(Apart::Holds), "{outcome}\n{}", report(&functions, "scatter_bounded"));
-}
-
-/// A certificate with the first instance of `inv` only: nothing states where
-/// the second iteration's element lies, so the pair stays overlapping. The
-/// two other steps of the fixture are kept.
-fn without_second_instance() -> String {
-    STEPPED_APART.replace("      use inv(j);\n", "")
+    let (apart, report) = certified(UNIQUE_APART, "distinct_slots");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
 }
 
 /// [PAR-3, PRF-1] a step the certificate lacks leaves the pair of accesses
@@ -405,26 +403,100 @@ fn without_second_instance() -> String {
 /// same certificate without steps would.
 #[test]
 fn a_certificate_without_a_needed_step_rejects_with_the_pair_left_overlapping() {
-    let (outcome, groups) = judged(&format!("{}{MAIN}", without_second_instance()));
-    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
-    let counted = only_loop(&functions, "scatter_twin");
-    assert!(
-        matches!(counted.apart, Some(Apart::Rejects { .. })),
-        "the active checker's outcome is {outcome}:\n{}",
-        report(&functions, "scatter_twin")
-    );
+    let (apart, report) = certified(&bounded_with("      use inv(i);\n"), "scatter_bounded");
+    let Some(Apart::Rejects { overlapping, refuted, .. }) = apart else {
+        panic!("the certificate rejects at the pair: {report}");
+    };
+    assert!(overlapping.first.kind.writes() && overlapping.second.kind.writes(), "{overlapping:?}");
+    assert!(!refuted, "no pair is refuted: {report}");
+}
+
+/// [PRF-2] a step names the values of the instance, not the iterations: the
+/// instances at two other values separate nothing.
+#[test]
+fn steps_at_other_values_do_not_separate_the_iterations() {
+    let (apart, report) = certified(&bounded_with("      use inv(0_u64);\n      use inv(1_u64);\n"), "scatter_bounded");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
 
 /// [PRF-1] the same instance written twice is a repeated step.
 #[test]
 fn a_repeated_step_rejects_the_certificate() {
-    let (outcome, groups) = judged(&format!("{}{MAIN}", STEPPED_APART.replace("      use inv(i);\n", "      use inv(i);\n      use inv(i);\n")));
-    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
-    let counted = only_loop(&functions, "scatter_twin");
-    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &counted.apart else {
-        panic!("the certificate is rejected, the active checker's outcome being {outcome}:\n{}", report(&functions, "scatter_twin"));
+    let (apart, report) = certified(
+        &bounded_with("      use inv(i);\n      use inv(i);\n      use inv(j);\n"),
+        "scatter_bounded",
+    );
+    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &apart else {
+        panic!("the certificate is rejected: {report}");
     };
     assert!(matches!(payload.condition, Condition::Repeated { .. }), "{payload:?}");
+}
+
+/// [PRF-1] a certificate holds at most 4096 steps: the first beyond them
+/// rejects, before any step's derivation.
+#[test]
+fn a_certificate_of_more_than_4096_steps_rejects_at_the_count() {
+    let steps = format!("{}      use inv(j);\n", "      use inv(i);\n".repeat(4097));
+    let (apart, report) = certified(&bounded_with(&steps), "scatter_bounded");
+    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &apart else {
+        panic!("the certificate is rejected: {report}");
+    };
+    assert!(matches!(payload.condition, Condition::Count { steps } if steps > 4096), "{payload:?}");
+}
+
+/// [PRF-1, PRF-2] a read an argument makes owes its definedness in the
+/// entering state: a read at a subscript the problem does not bound is not
+/// derived, and the step rejects with the disposition unproved; one whose
+/// subscript is the length itself is refuted.
+#[test]
+fn an_argument_that_reads_where_it_may_not_be_defined_rejects_the_step() {
+    for (step, disposition) in [
+        ("      use inv(pos^[i]);\n      use inv(j);\n", Derived::Unproved),
+        ("      use inv(order^[order^.len]);\n      use inv(j);\n", Derived::Refuted),
+    ] {
+        let (apart, report) = certified(&bounded_with(step), "scatter_bounded");
+        let Some(Apart::Rejected(Rejection::Prf1(payload))) = &apart else {
+            panic!("the step {step:?} rejects the certificate: {apart:?}: {report}");
+        };
+        assert!(matches!(payload.condition, Condition::Derivation), "{step:?}: {payload:?}");
+        assert_eq!(payload.derivation.as_ref().map(|derivation| derivation.disposition), Some(disposition), "{step:?}: {payload:?}");
+    }
+}
+
+/// `BOUNDED_APART` over one array that is both the index array and, after
+/// the iteration rewrites its own slot, the array the write's index is read
+/// from.
+const REWRITTEN_APART: &str = "fn rewrite_scatter(idx: &[u64], pos: &[u64], out: &[u64]) -> result: unit writes(idx, out) contract {\n  requires pos^.len == out^.len;\n  requires forall bounded(k in 0_u64..idx^.len): idx^[k] < out^.len;\n  requires forall inv(k in 0_u64..idx^.len) when idx^[k] < out^.len: pos^[idx^[k]] == k;\n} {\n  let count = idx^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = idx^[k];\n    set out^[e] = k;\n  }\n  return unit;\n}\n";
+
+/// [PRF-1, STATE-1] a step reads the storage at the loop's entering state:
+/// the instances of `inv` state where `idx` held its entry values, so an
+/// iteration that rewrites its slot of `idx` before it reads the index to
+/// write at is not separated by them, where the same iteration that does not
+/// rewrite it is.
+#[test]
+fn a_step_reads_the_version_the_loop_is_entered_with() {
+    let (control, report) = certified(REWRITTEN_APART, "rewrite_scatter");
+    assert_eq!(control, Some(Apart::Holds), "the iteration that rewrites nothing: {report}");
+    let rewritten = REWRITTEN_APART.replace("    let e = idx^[k];\n", "    set idx^[k] = idx^[k] +wrap 1_u64;\n    let e = idx^[k];\n");
+    assert_ne!(rewritten, REWRITTEN_APART);
+    let (apart, report) = certified(&rewritten, "rewrite_scatter");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
+}
+
+/// [PAR-3, PAR-4] the accesses and accumulation marks of a certificate with
+/// steps are those of the state of its own, where values are numbered
+/// differently: the cell a loop accumulates by `+wrap` is no pair left
+/// overlapping beside the writes the steps separate.
+#[test]
+fn a_certificate_with_steps_keeps_the_accumulating_pairs_of_its_loop() {
+    let tallied = BOUNDED_APART
+        .replace("-> result: unit reads(mirror)", "-> result: u64 reads(mirror)")
+        .replace("  let count = mirror^.len;\n", "  let count = mirror^.len;\n  let sum = 0_u64;\n")
+        .replace("    let e = mirror^[k];\n", "    set sum = sum +wrap k;\n    let e = mirror^[k];\n")
+        .replace("  return unit;\n", "  return sum;\n");
+    assert_ne!(tallied, BOUNDED_APART);
+    let (apart, report) = certified(&tallied, "scatter_bounded");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
 }
 
 const REDUNDANT_APART: &str = "fn fill(out: &[u64]) -> result: unit writes(out) contract {\n  requires forall same(q in 0_u64..out^.len): out^[q] == out^[q];\n} {\n  let count = out^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use same(i);\n    }\n  ) {\n    set out^[k] = k;\n  }\n  return unit;\n}\n";
@@ -434,12 +506,23 @@ const REDUNDANT_APART: &str = "fn fill(out: &[u64]) -> result: unit writes(out) 
 /// names, which two different binders do not share.
 #[test]
 fn a_step_the_target_does_not_need_makes_the_certificate_redundant() {
-    let functions = concrete(REDUNDANT_APART);
-    let counted = only_loop(&functions, "fill");
-    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &counted.apart else {
-        panic!("the certificate is rejected: {}", report(&functions, "fill"));
+    let (apart, report) = certified(REDUNDANT_APART, "fill");
+    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &apart else {
+        panic!("the certificate is rejected: {report}");
     };
     assert!(matches!(payload.condition, Condition::Redundant), "{payload:?}");
+}
+
+/// [PAR-3] a failure while a certificate with steps is judged in the state
+/// of its own is that certificate's gap, and no failure of the function's
+/// other judgments.
+#[test]
+fn a_failure_of_the_state_of_a_certificate_is_its_gap() {
+    assert_eq!(contained(Ok(Apart::Holds)), Apart::Holds);
+    assert_eq!(
+        contained(Err(StateFailure("the binder is freed in a state that has formed values".to_owned()))),
+        Apart::Gap("the binder is freed in a state that has formed values".to_owned())
+    );
 }
 
 fn site(at: u32, kind: AccessKind) -> AccessSite {

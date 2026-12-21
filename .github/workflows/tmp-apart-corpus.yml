@@ -30,4 +30,4 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT: '3000'
         run: |
           set -o pipefail
-          perl .github/run-check.pl fast/tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::kernel_corpus::apart_certificates_keep_their_verdict -- --exact --nocapture 2>&1 | tee "$RUNNER_TEMP/apart.log" | grep -v "^warning" | tail -150
+          perl .github/run-check.pl fast/tests cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::kernel_corpus::apart_certificates_keep_their_verdict driver::tests::kernel_corpus::the_permission_judgment_runs_over_every_function_of_the_corpus driver::tests::kernel_corpus::no_permission_the_old_checker_grants_is_refused_by_the_new -- --exact --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/apart.log" | grep -v "^warning" | tail -250

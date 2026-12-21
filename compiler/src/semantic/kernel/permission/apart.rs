@@ -83,10 +83,7 @@ pub(super) fn judge(
         .as_ref()
         .is_some_and(|read| read.contracts.certificate(body.function.id, &certificate.node).is_some());
     if written || !certificate.uses.is_empty() {
-        return Ok(Some(match stepped(program, body, tree, (region, freed), certificate) {
-            Ok(apart) => apart,
-            Err(failure) => Apart::Gap(failure.0),
-        }));
+        return Ok(Some(contained(stepped(program, body, tree, (region, freed), certificate))));
     }
     if !posed(program, body) {
         return Ok(Some(Apart::NotPosed));
@@ -104,6 +101,13 @@ pub(super) fn judge(
         },
         None => Apart::Holds,
     }))
+}
+
+/// The verdict of a certificate with steps from the result of judging it in
+/// the state of its own: a failure of that state is the certificate's gap and
+/// reaches no other verdict of the function.
+pub(crate) fn contained(result: Result<Apart, StateFailure>) -> Apart {
+    result.unwrap_or_else(|failure| Apart::Gap(failure.0))
 }
 
 /// Whether a pair of the verdict is refuted.
