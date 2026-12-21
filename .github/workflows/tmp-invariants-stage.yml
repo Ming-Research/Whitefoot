@@ -1,0 +1,31 @@
+name: tmp invariants stage
+
+# Temporary (item 1665): the stage seconds run-check.pl prints for the
+# repository-invariants recipe on the gate's static runners, with the CPU
+# model of each job. Deleted before the full check.
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  stage:
+    name: stage ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: The stage
+        run: |
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot"
+          perl .github/run-check.pl repository-invariants make repository-invariants
