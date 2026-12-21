@@ -70,6 +70,17 @@ struct Plan {
     tamper: Option<fn(&mut Sources)>,
     /// The one function a test studies, where it studies one.
     only: Option<&'static str>,
+    /// The share of the functions this study judges, as the index of its
+    /// shard and the number of shards: a function belongs to the shard its
+    /// name's hash selects, so the shards partition a program's functions.
+    shard: Option<(u64, u64)>,
+}
+
+/// The shard a function name belongs to among `count`, by the FNV-1a hash
+/// of its bytes, which no run or machine changes.
+fn shard_of(name: &str, count: u64) -> u64 {
+    let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+    hash % count
 }
 
 /// What a function's derivations cost in one setting.
@@ -250,6 +261,9 @@ fn visit(study: &Mutex<Study>, plan: Plan, function: &CheckedFunction, form: &Ir
     if plan.only.is_some_and(|name| function.name != name) {
         return;
     }
+    if plan.shard.is_some_and(|(index, count)| shard_of(&function.name, count) != index) {
+        return;
+    }
     let names = Names::of(function, form, inputs);
     let vacuity = if plan.mode == Mode::Check { Vacuity::Asked } else { Vacuity::Unasked };
     let [on, off] = SETTINGS.map(|(_, shortcuts)| run(function, form, inputs, &names, shortcuts, vacuity, false));
@@ -415,6 +429,11 @@ fn rows(study: &Study, plan: Plan) -> Vec<(String, String)> {
         }
         rows.push((format!("{name} parts tried"), phases.parts_tried.to_string()));
         rows.push((format!("{name} parts proved"), phases.parts_proved.to_string()));
+        let timed = phases.facts + phases.formed + phases.part + phases.part_decision + phases.search;
+        rows.push((
+            format!("{name} phased derivation seconds outside the timed phases"),
+            format!("{:.6}", (seconds(phased.judge) - seconds(timed)).max(0.0)),
+        ));
     }
     // The condition for adding the difference closure: the share of the
     // phased derivation with the shortcut on that its decisions on the
@@ -425,6 +444,11 @@ fn rows(study: &Study, plan: Plan) -> Vec<(String, String)> {
     let saving = (seconds(on.phases.part_decision_proved)
         - on.phases.parts_proved as f64 * CLOSURE_SECONDS_PER_OBLIGATION)
         .max(0.0);
+    // Read the other way, a closure placed before the problem is formed would
+    // spare the forming, the taking of the part and its decision, where it
+    // proved everything the shortcut proves: the most that could save.
+    let before = seconds(on.phases.formed + on.phases.part + on.phases.part_decision);
+    rows.push(("closure, placed before forming the problem: the most it could save, seconds".to_owned(), format!("{before:.6}")));
     rows.push(("closure condition (i): the part decision's share of the derivation with the shortcut on".to_owned(), format!("{share:.4}")));
     rows.push(("closure condition (ii): the most the closure could save, seconds".to_owned(), format!("{saving:.6}")));
     rows
@@ -437,8 +461,9 @@ fn variable(name: &str) -> String {
 /// The study over a pinned downstream checkout. `WHITEFOOT_SHORTCUT_PROGRAM`
 /// names the program (`firn`, `halo` or `snowghost`), `_SOURCE` its checkout,
 /// `_MODE` the mode (`check`, `time` or `compare`), `_ROUNDS` the timing
-/// rounds of `time` (5 where unset) and `_REPORT` the file the rows are
-/// written to, a line `program`, tab, key, tab, value for each.
+/// rounds of `time` (5 where unset), `_SHARD` the share of the functions it
+/// judges as `INDEX/COUNT` (all where unset) and `_REPORT` the file the rows
+/// are written to, a line `program`, tab, key, tab, value for each.
 #[test]
 #[ignore = "research study run on demand with a pinned downstream checkout"]
 fn shortcut_study_over_downstream() {
@@ -453,6 +478,12 @@ fn shortcut_study_over_downstream() {
     };
     let rounds = std::env::var("WHITEFOOT_SHORTCUT_ROUNDS").map_or(5, |rounds| rounds.parse().expect("the rounds are a number"));
     assert!(rounds > 0 || mode != Mode::Time, "a timing study runs at least one round");
+    let shard = std::env::var("WHITEFOOT_SHORTCUT_SHARD").ok().map(|shard| {
+        let (index, count) = shard.split_once('/').expect("the shard is INDEX/COUNT");
+        let (index, count) = (index.parse::<u64>().expect("the index is a number"), count.parse::<u64>().expect("the count is a number"));
+        assert!(index < count, "the shard index is below the count");
+        (index, count)
+    });
     let graph = source.join(match program.as_str() {
         "firn" => "firn/modules.wfg",
         "halo" => "tests/halo-e2e/modules.wfg",
@@ -460,9 +491,9 @@ fn shortcut_study_over_downstream() {
         other => panic!("the program is firn, halo or snowghost, not {other}"),
     });
     assert!(graph.is_file(), "the checkout has no {}", graph.display());
-    let plan = Plan { mode, rounds, tamper: None, only: None };
+    let plan = Plan { mode, rounds, tamper: None, only: None, shard };
     println!(
-        "SHORTCUT STUDY {program} {mode:?} threads={} rounds={rounds}",
+        "SHORTCUT STUDY {program} {mode:?} threads={} rounds={rounds} shard={shard:?}",
         std::thread::available_parallelism().map_or(1, usize::from)
     );
     let mut written = Vec::new();
@@ -548,7 +579,7 @@ fn main() -> status: std::process::ExitStatus pure {
 
 /// A plan that studies `bump` alone, with two timing rounds.
 fn plan(mode: Mode) -> Plan {
-    Plan { mode, rounds: 2, tamper: None, only: Some("bump") }
+    Plan { mode, rounds: 2, tamper: None, only: Some("bump"), shard: None }
 }
 
 /// The judged sources and the state record of `bump`.
