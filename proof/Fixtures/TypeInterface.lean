@@ -12,6 +12,7 @@ import Whitefoot.TypeProof.Placement
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.SourceFormat
 import Fixtures.Chapter6Testing
+import Fixtures.ConstSources
 
 /-! Construction examples for the shared chapter 6 statements. -/
 
@@ -466,6 +467,13 @@ example : ExpandedArguments → ModuleVerdictSources → RawExchangeSources := r
 #print axioms Kernel.parameterHeadExpansions_of
 #print axioms Kernel.rawExchangeSources_of
 #print axioms Kernel.scopeTypeSources_of
+#print axioms Kernel.argumentKindsAndScope_of
+#print axioms Kernel.expandedArguments_of_graph
+
+-- The expanded arguments wait only for the module graph's acyclicity and
+-- the construction headers the draft does not yet give (#1415).
+example : Modules.AcceptedGraphAcyclic → ConstructionHeaders → ExpandedArguments :=
+  expandedArguments_of_graph
 
 example (once : InventoryConditionsGiveOnce) (reports : ApplicationReportChecks)
     (kinds : ArgumentKindsAndScope)
@@ -1405,9 +1413,10 @@ namespace ArgumentOrigins
   applicationFaults sc d == faults && faults.all (argumentFaults sc).contains
 
 example {sc : NameScope} (checks : ApplicationChecks sc) (args : ArgumentsPass sc.pr sc.l3 sc.p)
+    (interfaces : InterfacesRecorded sc.p)
     (s : Site) (a : Argument) (used : L3.Use sc s a) (id : DeclId) (xs : List Argument)
     (sub : Subterm a (.nominal id xs)) : fitsNominal sc id xs = true :=
-  (checks.kinds args).uses.nominalKinds s a used id xs sub
+  (checks.kinds args).uses.nominalKinds interfaces s a used id xs sub
 
 -- FN-2 condition 1 belongs to the member that writes Tag without T.
 -- The introducing function has a MemberUse but writes no type itself.
@@ -1481,6 +1490,14 @@ private def check (first : Bool) (w : TyW) (nominal : Bool) : Bool :=
 #guard [true, false].all fun first => check first (tyP "u8") false
 #guard check true (tyN "Tag") true
 #guard check false (tyN "Tag") true
+
+-- With u8 in either order, the empty binding's position keeps the kinds
+-- and scope of the arguments (#1415).
+#guard [true, false].all fun first => ConstSources.kindReady (context first (tyP "u8"))
+
+example (first : Bool) (ok : ConstSources.kindReady (context first (tyP "u8")) = true) :
+    KindChecks (context first (tyP "u8")) :=
+  ConstSources.kindChecks_ready ok
 
 -- Skipping A moves the token cursor by one and the expanded index by
 -- zero. Recover the occurrence even when there is no nominal subterm.

@@ -2057,7 +2057,7 @@ depending on the completed theorem.
 | 2 (#1416) | Prove both directions of the binding cycle check, including the reported route. |
 | 3 | Prove the application reports and their correspondence to the written occurrences. |
 | 4 (#1418) | [Recover ordered lists](#ordered-lists-and-raw-callbacks-1418) from the independent checks, using the statements of 2 and 3. |
-| 5 | Prove kinds and scope, join the proofs with the laws of #1282 and discharge the remaining premises. |
+| 5 (#1415) | [Prove kinds and scope](#kinds-and-scope-of-the-arguments-1415), join the proofs with the laws of #1282 and discharge the remaining premises. |
 
 The four inputs to `expandedArguments_of` in
 [`ArgumentChecks.lean`](../../../proof/Whitefoot/TypeProof/ArgumentChecks.lean)
@@ -2069,7 +2069,7 @@ in the unit and an empty TYPE-6 inventory report.
 | `BindingCycleChecks` | Both directions of `BindingChecks`, using the unexpanded graph even when no expansion exists. |
 | `ApplicationReportChecks` | Local reports, their inclusion in module reports and the supplier of each selected nominal mismatch. No source format or successful parent is needed for a local judgment. |
 | `ArgumentExpansionExists` | `ArgumentsPass` and `CompleteRecords` give the four fields of `ExpansionWitnesses` for written items, binding applications, initializers and calls. |
-| `ArgumentKindsAndScope` | With `ArgumentsPass`, compare the kinds of existing expansions. Scope conclusions also take `ClosedBindings` for the lists they read and the introduction kind for a forwarded member. Full callable checks use signature availability, while field projection uses `Projectable`. |
+| `ArgumentKindsAndScope` | With `ArgumentsPass`, compare the kinds of existing expansions. Nominal kinds also take `InterfacesRecorded`. Function argument kinds and every scope conclusion also take `CompleteRecords`, which gives `BindingHeadersEmpty`. Scope conclusions also take `InterfacesRecorded` and the introduction kind for a forwarded member. Full callable checks use signature availability, while field projection uses `Projectable`. |
 
 `applicationChecks_of` takes one witness per binding or initializer and
 applies the kind and scope result to that same list. The five other inputs
@@ -2489,6 +2489,79 @@ could produce the fallback unit. Two equal `swap<T>` operands under
 `relay` kept ordinals 1 and 2 at [80, 95) and [100, 115). An unresolved
 first operand left the second at [100, 115). Other proof modules still
 failed in that run.
+
+### Kinds and scope of the arguments (#1415)
+
+[`ArgumentComposition.lean`](../../../proof/Whitefoot/TypeProof/ArgumentComposition.lean)
+proves `kindChecks_of_scope`: a declaration of the unit (`InRecord`)
+whose program passes the argument checks has `KindChecks` once every
+construction it makes names an identity with a header
+(`ConstructionKnown`). `argumentKindsAndScope_of` lifts this to
+`ArgumentKindsAndScope` from the statement `ConstructionHeaders`, and
+`expandedArguments_of_graph` gives `ExpandedArguments` from
+`Modules.AcceptedGraphAcyclic` and `ConstructionHeaders`, with #1416's
+cycle checks, #1417's reports, #1418's expansions and the five laws of
+#1282. All four statements, `ConstructionHeaders` with them, stay open in
+`theorems.txt`.
+
+The parts are separate files. `ArgumentParamScopes.lean` proves that
+every expansion and use names only the writer's parameters, and that a
+direct call's arguments have the callee's kinds. `ArgumentFunctionKinds.lean`
+traces each function node to a raw token or an entry, whose FN-3 or FN-2
+judgment is clean. `ArgumentHeaders.lean` proves that every nominal has a
+header. `ArgumentTypes.lean` proves `Applied` and `Scoped` for every
+projected type: a nominal's first inventory row is the declaration its
+header was read from, and integers and floats come from primitive
+keywords.
+
+**A binding entered through a member name.** O5168 asked whether the old
+scope premise `ClosedBindings` covered a binding that another binding's
+entry reaches through a member name. It did not. `SelectsBinding` required
+a name token of the binding, and `Enters` visited only an entry's
+qualifier and type arguments. In `MemberEntry` of
+[`ConstSources.lean`](../../../proof/Fixtures/ConstSources.lean), C's
+entry forwards `B::run`, and B declares a type parameter that its entry
+passes to `helper`. The local premise held at C's entry, yet C's use read
+an argument naming a parameter C does not have
+([proof run 50748309390](https://github.com/Ming-Research/Whitefoot/actions/runs/50748309390)).
+The scope conclusions now read `BindingHeadersEmpty`, which says that no
+binding of the program declares a generic, from `CompleteRecords`, which
+they take as a premise. The parser forms no such binding, and
+`SourceFormat` gives the premise to every consumer.
+`SelectsBinding`, `Enters` and `ClosedBindings` are removed. The fixture
+proves `¬ BindingHeadersEmpty` for the generic program, and its legal
+control derives `KindChecks`.
+
+`CompleteRecords` is also the premise of the kinds of function
+arguments: the record's shape relates each expanded function node to its
+written token, whose FN-3 or FN-2 judgment compares the kinds. The proof
+takes it for that relation, not for a known counterexample: no record is
+known that breaks a conclusion without it. On a record without the shape,
+such as the shortened entry of O5196 (`EntryBoundary`), those conclusions
+say nothing.
+
+A nominal's header also needs `InterfacesRecorded`. Without it, a standard
+library graph that binds the bundle's root module reaches the interface
+branch of `Located` for a module whose records are the bundle's files.
+`SourceFormat` gives it as well.
+
+**A construction with no header.** In `RunMember` of the same file,
+`let s = Run::v();` names the prelude's `Run`, which has no inventory row.
+The argument checks pass, no fault is reported and the program is
+accepted, but `nominalHeader` is `none`
+([proof run 50755998390](https://github.com/Ming-Research/Whitefoot/actions/runs/50755998390)).
+The draft states no rejection of such a callee (TYPE-5, TYPE-6 and FN-5),
+and the model, following it, neither compares the kinds nor reports. The
+fixture proves `¬ ConstructionKnown` for `main`. `ConstructionHeaders`
+states the missing fact for the unit and stays open until the draft
+gives the rejection.
+
+`kindReady` in `ConstSources.lean` derives `KindChecks` for a declaration
+with no call and no initializer in a program that passes. The empty-entry
+boundary of O5196 (`EntryBoundary`, `splitScope false`), the empty binding
+in either position of O5173 (`RunPositions` in
+[`TypeInterface.lean`](../../../proof/Fixtures/TypeInterface.lean)) and
+the legal `MemberEntry` control all derive it, with no contradiction.
 
 ### Typing's statements (#1059)
 
@@ -5573,9 +5646,8 @@ modules premise of either statement.
   `ConstApplicationReceivers` (#1385);
 - `ModuleVerdictSources`, stated by #1269 and finished by #1326 from the
   parts #1327 to #1330;
-- `ExpandedArguments`, which #1415 closes by joining kinds and scope with
-  binding cycles (#1416), application reports (#1417) and expansion
-  existence (#1418);
+- `ExpandedArguments`, which #1415's `expandedArguments_of_graph` gives
+  from `Modules.AcceptedGraphAcyclic` and `ConstructionHeaders`;
 - the field projection of `RootFieldsConcrete`, whose `rootFieldsConcrete_of` (#1321) is itself conditional. `RootValuesConcrete` stays open in
 `proof/Whitefoot/theorems.txt` until they are proved.
 
