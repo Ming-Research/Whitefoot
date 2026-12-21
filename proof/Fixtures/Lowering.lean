@@ -842,6 +842,51 @@ def rowEstablishedFindings (cells : TypeCells T) (L : Lowered) (st : Strand Pt) 
      ("RowEntryHolder", entryHoldersKept f.act input out evs)]
   named.filterMap fun (k, ok) => if ok then none else some (k, s!"function {f.point.1} node {f.point.2}")
 
+/-- Whether each self-tail call of the node frame `f` runs at machine `m`
+selects, for each reference parameter, what `RowTailSelections` states: no
+pending destination; a reference argument, with no referent step among its
+written steps and its holder valid before the call; and one selection, the
+temporary's in the store the row leaves `store`, typed there, that the
+argument resolves to at the event's boundary, freshly at its operand with the
+node's earlier bindings, and after the operands, where the temporary is
+written with the value it keeps. The analysis's state on entry is `input`. -/
+def tailSelectionsHold (cells : TypeCells T) (L : Lowered) (val : Valuation) (m : Machine Pt) (st : Strand Pt)
+    (f : Frame Pt) (b : Body T) (input : AState T) (store : Store) (ctl : Control Pt) : Bool :=
+  let c := ctxAt cells (L.pr f.point.1) b f.point.2
+  let evs := (b.nodes.getD f.point.2 {}).evs
+  let before := rowStoreBefore L m st f
+  let rt := stackRootTy L.prog (fun p => some p) st.frames
+  (List.range evs.length).all fun k =>
+    match evs[k]? with
+    | some (.call g args ws dest true) =>
+      let pre := evs.take k
+      let a := capturesThrough c val f.act before input pre
+      let offset := fun (xs : List (Arg T)) => a.accesses + (xs.flatMap fun
+        | .own l => leafAccesses c a.input l
+        | .ref p => resolveAccesses c a.input p).length
+      let stop := (capturesThrough c val f.act before input (pre ++ [.call g args ws dest true])).accesses
+      ctl.pendingDest.isEmpty &&
+      (List.range b.params.length).all fun i =>
+        match b.params[i]? with
+        | some (_, t, .ref) =>
+          let temp := Root.binding f.act (tempName "arg" i)
+          match args[i]?, store.root? temp, before a.accesses, before (offset (args.take i)),
+            before (offset args), before stop with
+          | some (.ref p), some v, some s, some now, some source, some prepared =>
+            (match v.sel? with
+             | some x =>
+               RowEdit.selectionTyped cells store (rt store) t x &&
+                 (resolveFormation c val s f.act [] p).any v.selects &&
+                 (RowEdit.fresh c val m.store now (rt now) f.act a.refs p).any v.selects &&
+                 (resolveFormation c val source f.act [] p).any v.selects
+             | none => false) &&
+              !(writtenSteps c p).2.any (fun step => match step with | .deref => true | _ => false) &&
+              (holderOf c p).all (fun r => (a.input.holders.find? (·.name == r)).any (·.invalid.isNone)) &&
+              prepared.root? temp == some v
+          | _, _, _, _, _, _ => false
+        | _ => true
+    | _ => true
+
 /-- Whether a selected slot is counted wherever the binding requires it. -/
 def bindingSlotOk (cells : TypeCells T) (entry : Store) (b : Body T) (f : Frame Pt)
     (s : Store) (rt : Root → Option T) (q : Place) : Bool :=
@@ -959,7 +1004,8 @@ def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : 
 /-- The findings of the statements of block D's parts 4 to 6 on the row a
 frame `f` of strand `st` runs at machine `m`: the boundary clauses of part 4c
 (`boundaryFindings`), those of part 4 on what the row
-leaves (`rowEstablishedFindings`), and those on its accesses, each read
+leaves (`rowEstablishedFindings`) and on a self-tail call's arguments
+(`tailSelectionsHold`), and those on its accesses, each read
 from `execRow` of the row's prefixes (`rowAccesses`), each reference variable
 valid after its node
 judged by the definitions the statements read (`selectedIn` and the
@@ -997,7 +1043,9 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
       let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
       let here := s!"function {fn} node {j}"
       boundaryFindings cells L m st f ++ formedFindingsOf here (rowFormedJudged cells L m st f) ++
-      rowEstablishedFindings cells L st f b input out store evs ctl ++ out.holders.flatMap fun h =>
+      rowEstablishedFindings cells L st f b input out store evs ctl ++
+        (if tailSelectionsHold cells L val m st f b input store ctl then [] else [("RowTailSelections", here)]) ++
+        out.holders.flatMap fun h =>
         if h.invalid.isSome then [] else
         let root := Root.binding f.act h.name
         let binds := fun (es : List RowEvent) => es.any fun
