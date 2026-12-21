@@ -498,7 +498,7 @@ RowFormedPlacesPresent L4 open
 # RowOccupied.BoundaryOccupied (each valid holder's qualifying slots are filled
 # at the boundary, which #930's RowBoundarySelected states and #1575 proves) and
 # RowOccupied.EntryInnerFilled, not yet derived from anything. The statement
-# stays open until both are proved and composed (#1577).
+# stays open until both are proved and composed.
 RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
@@ -567,7 +567,19 @@ RowSelectionKept L4 open
 # Block D, part 6c2a (#1518), statements in OwnProofs/Interface.lean.
 # Parts 6c2b (#1575) and 6c2d (#1577), respectively.
 RowSelectedOccupied L4 open
+# #1577 OwnProofs/RowHeldFit.lean: RowHeldFit.rowHeldFit_of_occupied gives it
+# from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the two
+# statements below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
+# rowEventsAgree_of_obligations. It stays open while those premises are.
 RowHeldFit L4 open
+# The declared type of the open statement's state at a row's end. A row-local
+# proof needs two lemmas: the open binder is a valid holder on entry, so the
+# entry agreement types its state, and the activation's statement-binding
+# records are unchanged over the row (LEAN-L4.md, the result for obligation 3).
+OpenStateRootTyped L4 open
+# No pending destination is a storage's slots component; an update's resolved
+# target is the only kind still to be shown no such component.
+RowDestsNoSlots L4 open
 
 # #1576 OwnProofs/RowOuterEntry.lean, block D, part 6c2c
 RowOuterEntryOccupied L4 proved rowOuterEntryOccupied
