@@ -109,10 +109,10 @@ theorem eval_eq : ∀ (cv : CValue) (t : Ty), known p m t →
         · rfl
       · intro _
         rfl
-  | .num _ _, t, _ => by cases t <;> first | rfl | simp [evalCV]
-  | .floatLit _ _, t, _ => by cases t <;> first | rfl | simp [evalCV]
-  | .unitLit, t, _ => by cases t <;> first | rfl | simp [evalCV]
-  | .unresolved _ _, t, _ => by cases t <;> first | rfl | simp [evalCV]
+  | .num _ _, t, _ => by cases t <;> simp [evalCV]
+  | .floatLit _ _, t, _ => by cases t <;> simp [evalCV]
+  | .unitLit, t, _ => by cases t <;> simp [evalCV]
+  | .unresolved _ _, t, _ => by cases t <;> simp [evalCV]
 
 theorem eval_list : ∀ (vs : List CValue) (e : Ty), known p m e →
     evalList ((read p m).inventory pr l3) env vs e = evalList (Inventory.ofProgram pr l3 p) env vs e
@@ -239,8 +239,10 @@ theorem ctor_call {d : DeclView} {q : Modules.Path} {args : List Modules.TyW} {m
       | .construct q args v _ => some (q, args, v)
       | _ => none) := List.mem_filterMap.mpr ⟨_, mem, rfl⟩
   obtain ⟨i, hi⟩ := mem_indexed hc
-  refine ⟨{ callee := q, bare := args, member := member,
-    site := (d.sitesAt (d.constHeader.length + i) 0 d.site).argument }, ?_, rfl, rfl, rfl⟩
+  let c : Modules.CallW :=
+    { callee := q, bare := args, member := member,
+      site := (d.sitesAt (d.constHeader.length + i) 0 d.site).argument }
+  refine ⟨c, ?_, rfl, rfl, rfl⟩
   unfold Modules.DeclView.initializerCalls
   exact List.mem_map.mpr ⟨(i, q, args, member), hi, rfl⟩
 
@@ -323,7 +325,7 @@ theorem head_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {a
     dsimp only
     rw [fnTarget_onto look fmt sp h (fnArg_tok (flatCov _ tok)) pt s]
     cases hf : fnArgumentItems k a rest with
-    | none => rfl
+    | none => simp
     | some y =>
       obtain ⟨qual, items, tail⟩ := y
       have icov : ∀ w ∈ items, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t :=
@@ -337,8 +339,8 @@ theorem head_onto {sc : NameScope} (h : Kept pr l3 p m sc) {q : Modules.Path} {a
 theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
     ∀ (fuel : Nat) (ts : List CVTok), (∀ t ∈ ts, t ∈ sc.d.cvalue) →
       cvalueOf (onto (read p m).program sc) ts fuel = cvalueOf sc ts fuel
-  | 0, ts, _ => by cases ts <;> first | rfl | simp [cvalueOf]
-  | _ + 1, [], _ => by first | rfl | simp [cvalueOf]
+  | 0, ts, _ => by cases ts <;> simp [cvalueOf]
+  | _ + 1, [], _ => by simp [cvalueOf]
   | fuel + 1, tok :: rest, sub => by
     have start : Within sc.d.cvalue (some ([], rest)) := by
       intro vs r e
@@ -349,7 +351,7 @@ theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
           (a.bind fun (vs, r) => (cvalueOf sc r fuel).map fun (v, r') => (vs ++ [v], r')) := by
       intro a ha
       cases a with
-      | none => rfl
+      | none => simp
       | some x =>
         obtain ⟨vs0, r1⟩ := x
         simp only [Option.bind_some]
@@ -382,7 +384,7 @@ theorem cvalue_onto {sc : NameScope} (h : Kept pr l3 p m sc) :
       rw [ic]
       congr 1
       exact foldl_inv (Within sc.d.cvalue) (fun a _ ha => step a ha) (fun a _ ha => stays a ha) _ _ start
-    | _ => first | rfl | simp only [cvalueOf]
+    | _ => simp only [cvalueOf]
 
 end Reads
 
@@ -510,7 +512,7 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
     dsimp only
     apply List.map_congr_left
     intro y _
-    dsimp only
+    try dsimp only
     rw [(look.names n f d hr).2.2.2.2 _ (single_name_covered (u := cvalueIdentUse y d.site) rfl)]
   refine ⟨?_, ?_⟩
   · rw [items_eq, items_eq, hI, hF]
@@ -528,6 +530,9 @@ theorem program_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Su
       k name d' cls hl
 
 /-! ## The environments -/
+
+theorem env_zero (q : Modules.Program) (inv : Inventory) (n : ModId) :
+    interfaceConstEnv pr l3 q inv 0 n = [] := rfl
 
 theorem env_succ (q : Modules.Program) (inv : Inventory) (d : Nat) (n : ModId) :
     interfaceConstEnv pr l3 q inv (d + 1) n =
@@ -551,7 +556,7 @@ theorem env_agree (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
     ∀ (depth : Nat) (n : ModId), (n = m ∨ n ∈ (read p m).interfaces) →
       interfaceConstEnv pr l3 (read p m).program ((read p m).inventory pr l3) depth n =
         interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) depth n
-  | 0, _, _ => rfl
+  | 0, _, _ => by rw [env_zero, env_zero]
   | depth + 1, n, hn => by
     have decls : interfaceDecls (read p m).program n = interfaceDecls p n := by
       rcases hn with e | hi
