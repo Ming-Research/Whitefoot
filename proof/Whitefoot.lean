@@ -634,6 +634,8 @@ import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.Cycles
 import Whitefoot.TypeProof.CycleReports
 import Whitefoot.TypeProof.ModuleTables
+import Whitefoot.TypeProof.InputOrder
+import Whitefoot.TypeProof.ModuleTableInputs
 import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
 import Whitefoot.TypeProof.CycleSearch

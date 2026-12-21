@@ -510,7 +510,7 @@ theorem nominals_mod {ms : List ModId} {decls : ModId → List (FileId × DeclVi
   have h := nominalsFrom_filter (decls := decls) hn (fun _ => true)
   refine (List.filter_congr (fun x _ => ?_)).trans (h.trans ?_)
   · simp [ModAt]
-  · rw [List.filter_true]
+  · rw [List.filter_eq_self.mpr fun _ _ => rfl]
 
 theorem starts_filter (inv : Inventory) (m : ModId) :
     ∀ ds : List (ModId × FileId × DeclView),
@@ -559,7 +559,7 @@ theorem starts_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansio
   rintro ⟨n, f, d⟩ _
   try dsimp only
   by_cases h : (m == n) = true
-  · rw [if_pos h, if_pos h, ← eq_of_beq h, fe]
-  · rw [if_neg h, if_neg h]
+  · rw [ite_eq_left h, ite_eq_left h, ← eq_of_beq h, fe]
+  · rw [ite_eq_right h, ite_eq_right h]
 
 end Kernel.L3.ModuleInput
