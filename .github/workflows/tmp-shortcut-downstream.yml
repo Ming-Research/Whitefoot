@@ -1,0 +1,129 @@
+name: Shortcut study on the downstream programs
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  study:
+    name: Study (${{ matrix.program }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - program: firn
+            pin: firn-test
+            graph: firn/modules.wfg
+            entry: firn
+            flags: --par --par-call-grain off
+          - program: halo
+            pin: halo-e2e
+            graph: tests/halo-e2e/modules.wfg
+            entry: test
+            flags: ''
+          - program: snowghost
+            pin: snowghost
+            graph: renderer/modules.wfg
+            entry: layout_oracle
+            flags: ''
+    env:
+      WHITEFOOT_SHORTCUT_PROGRAM: ${{ matrix.program }}
+      WHITEFOOT_CHECK_TIMEOUT: 3000
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the LLVM toolchain
+        run: sh .github/host-toolchain.sh start
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Prepare the pinned source
+        env:
+          MEASURE_CANDIDATE: ${{ github.workspace }}
+          MEASURE_CACHE_ROOT: ${{ runner.temp }}/shortcut-sources
+        run: |
+          source_dir=$(python3 -B .github/measure-firn.py source ${{ matrix.pin }})
+          test -f "$source_dir/${{ matrix.graph }}"
+          echo "WHITEFOOT_SHORTCUT_SOURCE=$source_dir" >> "$GITHUB_ENV"
+          echo "PROGRAM_SOURCE=$source_dir" >> "$GITHUB_ENV"
+          git -C "$source_dir" log -1 --format='source commit %H' 2>/dev/null || true
+      - name: Both settings, every answer compared (gate profile, debug assertions on)
+        env:
+          WHITEFOOT_SHORTCUT_MODE: check
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/check.tsv
+        run: |
+          perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture
+      - name: The new and the active checker compared obligation by obligation
+        env:
+          WHITEFOOT_SHORTCUT_MODE: compare
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/compare.tsv
+        run: |
+          perl .github/run-check.pl shortcut-compare cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture
+      - name: Build the release test binary
+        run: |
+          perl .github/run-check.pl shortcut-build-release cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib --no-run
+      - name: Both settings timed on one core (release profile)
+        env:
+          WHITEFOOT_SHORTCUT_MODE: time
+          WHITEFOOT_SHORTCUT_ROUNDS: 5
+          WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/time.tsv
+        run: |
+          nproc
+          taskset -c 0 cargo test --manifest-path compiler/Cargo.toml --release --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture
+      - name: Build the compiler and time a check and a build from nothing on one core
+        run: |
+          sh .github/host-toolchain.sh wait
+          cargo build --manifest-path compiler/Cargo.toml --release --bin whitefootc --locked --offline
+          compiler=$PWD/compiler/target/release/whitefootc
+          seconds() { awk -v a="$1" -v b="$2" 'BEGIN { printf "%.3f", b - a }'; }
+          cd "$PROGRAM_SOURCE"
+          for round in 1 2 3; do
+            start=$(date +%s.%N)
+            taskset -c 0 "$compiler" --check --graph ${{ matrix.graph }} --entry ${{ matrix.entry }}
+            end=$(date +%s.%N)
+            echo "SHORTCUT STUDY ${{ matrix.program }} whitefootc --check seconds = $(seconds "$start" "$end")"
+          done
+          for round in 1 2 3; do
+            cache=$(mktemp -d)
+            start=$(date +%s.%N)
+            taskset -c 0 "$compiler" ${{ matrix.flags }} --graph ${{ matrix.graph }} --entry ${{ matrix.entry }} --cache "$cache" -o "$RUNNER_TEMP/out-$round" --report
+            end=$(date +%s.%N)
+            echo "SHORTCUT STUDY ${{ matrix.program }} whitefootc build from nothing seconds = $(seconds "$start" "$end")"
+          done
+      - name: The rows of the study
+        if: ${{ always() }}
+        run: |
+          for file in check compare time; do
+            echo "== $file"
+            cat "$RUNNER_TEMP/$file.tsv" 2>/dev/null || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: shortcut-study-${{ matrix.program }}
+          path: |
+            ${{ runner.temp }}/check.tsv
+            ${{ runner.temp }}/compare.tsv
+            ${{ runner.temp }}/time.tsv
+          if-no-files-found: ignore
+
+  corpus:
+    name: The corpus test of the old and the new checker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Compare the checkers over the conformance corpus
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 3000
+        run: |
+          perl .github/run-check.pl corpus-old-new cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::kernel_corpus::no_obligation_the_old_checker_refutes_is_proved_by_the_new -- --exact --nocapture
