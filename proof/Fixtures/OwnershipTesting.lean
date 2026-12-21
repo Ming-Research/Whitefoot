@@ -2639,4 +2639,39 @@ def entryUpdateWindow : Option (Bool × Bool) := do
 #eval expectEq "the caller's agreement with its window, and with the window emptied" entryUpdateWindow
   (some (true, false))
 
+-- DIAG930: temporary diagnostics, removed before hand-in.
+#eval s!"DIAG930 entryUpdateSlot missed={premisesMissed entryUpdateSlot} judged={judgedPremisesHold entryUpdateSlot} rejections={rejectionsOf entryUpdateSlot}"
+#eval s!"DIAG930 entryUpdateSlot findings={(checkRun entryUpdateSlot).findings}"
+#eval s!"DIAG930 popBeforeWrite missed={premisesMissed popBeforeWrite} judged={judgedPremisesHold popBeforeWrite} rejections={rejectionsOf popBeforeWrite} findings={(checkRun popBeforeWrite).findings}"
+
+def diag930Pop : String := Id.run do
+  let L := popBeforeWrite
+  match stepAt L (1, 0) with
+  | none => return "no step"
+  | some (m, f, r) =>
+    let kind := match r with
+      | .ok s _ _ => s!"ok len={wordAt s (Place.binding ([], 0) "v") Layout.len}"
+      | .stuck why => s!"stuck {why}"
+    let some (st, _) := rootFrame m | return "no frame"
+    let b := L.prog.getD 1 {}
+    let ets := rowEntryTargets m.store b f.act 0
+    let rt := stackRootTy L.prog (fun p => some p) st.frames
+    let filled := ets.map fun t => (reprStr t, outsideAct f.act t, slotFilled cells m.store (rt m.store) t)
+    let pass := (analyzeBody cells (L.pr 1) b).pass
+    let row := L.rowAt (1, 0) f.act
+    let c := ctxAt cells (L.pr 1) b 0
+    let node := b.nodes.getD 0 {}
+    let inner := (List.range node.evs.length).map fun i =>
+      let pre := node.evs.take i
+      match (pass.ins[0]?).bind id with
+      | none => s!"{i}: no input"
+      | some input =>
+        let k := (nodeAccesses c input pre).length
+        match execRow st.reach (Row.beforeAccess f.point k row) m.store [] with
+        | .ok s _ _ => s!"{i}: k={k} len={wordAt s (Place.binding ([], 0) "v") Layout.len} {ets.map fun t => slotFilled cells s (rt s) t}"
+        | .stuck why => s!"{i}: k={k} stuck {why}"
+    return s!"{kind} targets={filled} ins={((pass.ins[0]?).bind id).isSome} outs={((pass.outs[0]?).bind id).isSome} inner={inner} findings={rowFindings cells L [] m st f}"
+
+#eval s!"DIAG930 popBeforeWrite at each: {diag930Pop}"
+
 end OwnTesting

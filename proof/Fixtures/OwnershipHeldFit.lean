@@ -77,10 +77,15 @@ private def atSecondBegin (L : Lowered) :
     rowFindings cells L [] m st f, finalFit L L.pr 1 0 "w" q)
 
 /- In the window of length zero the boundary walk reports `w`, whose slot
-selection lies outside the window, as `finalFit` does. The realization check
-excludes this begin, so the step meets no statement's premises. -/
+selection lies outside the window, as `finalFit` does, and the parameter's
+entry target, the field at slot zero's offsets of the record at the row's
+start, which the begin's window view of length zero leaves outside its window.
+The realization check excludes this begin, so the step meets no statement's
+premises. -/
 #eval expectEq "state over field, selection and fit" (casesAtBegin.map atSecondBegin)
-  [some (some "Slots<u64>", true, true, [("RowBoundarySelected", "function 1 node 0: w")],
+  [some (some "Slots<u64>", true, true,
+    [("RowBoundarySelected", "function 1 node 0: entry target { root := Kernel.Root.state ([], 0), path := [3, 0] }"),
+      ("RowBoundarySelected", "function 1 node 0: w")],
     some (false, true, false)),
    some (some "Slots<u64>", true, true, [], some (false, true, true)),
    some (some "WindowRecord", true, true, [], some (false, true, true))]
