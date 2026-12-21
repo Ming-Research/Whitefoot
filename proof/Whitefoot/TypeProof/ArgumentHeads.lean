@@ -204,7 +204,9 @@ def MissingTable (sc : NameScope) (q : Modules.Path) (pt : Point) (s : Site)
     bindingInterface sc r b = none ∧
     ∀ i, declaredBindingInterface sc r b = some i → ∃ j, DeclaredMember sc pt s q r b j
 
-private theorem failed {miss : Miss}
+/-- A failed target that FN-3 reports nothing for names a binding member
+whose table is unavailable, with no qualifier. -/
+theorem missingTable_of_failed {miss : Miss}
     (hit : fnArgTarget sc q pt s qualifier = .error miss)
     (resolved : lookup sc (fnArgNameUse q pt s) ≠ .error .qualified)
     (silent : fnArgNameFaults sc q pt s qs qualifier miss = []) :
@@ -289,7 +291,7 @@ theorem raw_selection (reports : ApplicationReports sc) (ok : argumentFaults sc 
     · obtain ⟨_, bad⟩ := check
       exact (List.not_mem_nil bad).elim
     · right
-      apply failed (qs := qs) hit
+      apply missingTable_of_failed (qs := qs) hit
         (names.2.2.1 _ _ _ _ _ _ (List.mem_of_getElem? token))
       exact silent check
 
@@ -308,7 +310,7 @@ theorem entry_selection (reports : ApplicationReports sc) (ok : argumentFaults s
   | error miss =>
     simp only [hit] at check
     right
-    apply failed (qs := e.qualifierSite.getD e.site) hit
+    apply missingTable_of_failed (qs := e.qualifierSite.getD e.site) hit
       (names.2.2.2 e mem)
     exact silent check
 
