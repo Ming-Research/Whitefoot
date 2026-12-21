@@ -143,7 +143,13 @@ and the two instance proofs reach main first. The local proofs can then
 proceed independently. The shared state example in “A state containing a
 reached target (#1518)” led to a further split of 6c2. The architect chose
 the correction first, then the two occupancy proofs and their composition in
-parallel (item 1518's question `split`, option 1). A part uses a merged part's lemmas
+parallel (item 1518's question `split`, option 1). Item 1611's research found
+`RowFormedPlacesPresent` and `RowOccupied.EntryInnerFilled` false as stated
+("Existence at a formation and entry occupancy: what the probes found
+(#1611)" below); the architect split it in four for the owner (item 1611's
+question `split`, version 1, option 1): the typing correction and the
+statements reach main first, and the entry-slot, shape and existence proofs
+(items 1636 to 1638) are written at once. A part uses a merged part's lemmas
 and takes a parallel part's statement as a premise.
 
 | Part | File | What it does | Premises it may take |
@@ -155,7 +161,11 @@ and takes a parallel part's statement as a premise.
 | 3c, a creation | `OwnProofs/RowCreate.lean` | `CreateStepAgrees` | `RowEventsAgreeShared`, E's `EdgeKeepsAgreement`, F's `SuspendedFramesAgree` and `CreateKeepsSuspended`, part L1's `ReachableWellFormed` |
 | 4a (item 921), the corrections and the fits | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowEstablished.lean`, `Fixtures/Lowering.lean`, the affected proofs and fixtures | the four corrections of "Block D's new bindings and owners after a row (#921)" below, the harness's check of each of part 4's statements, `RowLiveFit`, `RowEntryTargetsFit` and `RowTemporariesFit` from `fitsAfter`, and `RowHeldWellFormed` (conjunct 9) from `RowPrefixReferences` | part 5c4c3's `RowPrefixReferences` |
 | 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `OwnProofs/RowEntryHolder.lean`, `OwnProofs/RowPrefixBindings.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` covers the binding roots and pending destination (#1013). `rowEntryHolder` recovers the same valid holder on entry when the row has no binding record for it (#1515). | 4a, B's lemmas and part 5c4c2's `RowPrefixBindings` |
-| 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding` conditionally, from `FramesDistinct`, `RowSharingInduction` and `RowFormedPlacesPresent` ("Block D's last binding of a valid holder (#1579)" below). Item 1580 proves occupancy at a binding from the occupancy of each event boundary (`RowOccupied.occupied_of_boundary`, `rowBindingOccupied_of_boundaries`); `RowBindingOccupied` stays open until the boundary statement is proved. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
+| 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding` conditionally, from `RowSharingInduction` and `RowFormedPlacesPresent` ("Block D's last binding of a valid holder (#1579)" below); item 1611 drops its `FramesDistinct` premise, which main proves. Item 1580 proves occupancy at a binding from the occupancy of each event boundary (`RowOccupied.occupied_of_boundary`, `rowBindingOccupied_of_boundaries`); `RowBindingOccupied` stays open until the boundary statement is proved. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
+| 4c, written values and the boundary statements (item 1611) | `Ownership.lean`, `Realizes.lean`, `SecondCaseBodies.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowOccupied.lean`, `OwnProofs/RowFormed.lean`, `OwnProofs/RowLastBinding.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, the fixtures | Event typing types the values an initialization, an assignment and a creation write (`srcTyped`), and realization checks that the code writes the source's value (`writesMatchSources`), an operation chapter 7 does not model (`Src.op`) a value of its result type; `EntryInnerFilled` speaks of reached parameters; the open statements below and `RowFormed.rowFormedPlacesPresent_of_boundaries`; `RowLastBinding.rowLastBinding_at` per access, with `FramesDistinct` proved | 4c's merged proofs |
+| 4c, entry occupancy (item 1636) | `OwnProofs/` | `EntryOccupancyKept`, and from it and the entry's fits the narrowed `EntryInnerFilled` | item 1611's statements, `rowsApartHeld` on entry |
+| 4c, the shape at each boundary (item 1637) | `OwnProofs/` | `RowShapeStart` and `RowShapeStep` (`BoundaryShaped`: live own-mode bindings, reached entry targets and the open state) | item 1611's statements, `BoundarySelected` at the boundary as a premise |
+| 4c, existence at a formation (item 1638) | `OwnProofs/` | `RowFormedStep` | item 1611's statements, `BoundaryShaped` and `BoundarySelected` at the event's start as premises |
 | 4d, shared corrections (item 1517) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEntries.lean`, affected proofs and fixtures | actual row selection, ancestor protection, atomic sources, `FramesDistinct`, the boundary projection and both uses of the new argument statement | `RowSharingInduction` and `RowPopShares` for the boundary, `RowTailSelections` in the two applications |
 | 4d, arguments (item 1572) | `OwnProofs/RowTailSelections.lean`, `Fixtures/TailSelections.lean`, `Fixtures/Lowering.lean` | `rowTailSelections` proves `RowTailSelections`, and the harness checks the statement at every self-tail call it reaches | 4d's corrections and merged prefix proofs |
 | 4d, typed positions (item 1573) | `OwnProofs/RowEntriesTyped.lean`, `OwnProofs/Cover.lean` | `rowEntriesTyped_of_tails` derives `RowEntriesTyped` from `RowTailSelections` | 4d's corrections, 4a and `RowTailSelections` |
@@ -3667,6 +3677,146 @@ passed with every earlier expectation unchanged, `emptyRangeTransfer`,
 `rowFindings` judges in the fixtures reports `RowFormedPlacesPresent` beyond
 the cut array. The count of fixture runs that contain a source binding was
 not taken, so what the check judged on the other fixtures is not known.
+
+### Existence at a formation and entry occupancy: what the probes found (#1611)
+
+**Question.** Can `RowFormedPlacesPresent` (#1579) and `RowOccupied.EntryInnerFilled`
+(#1580) be proved as stated, by reasoning along the row's accesses, without
+`RowLastBinding`, `RowHeldFit` or the frames' agreement after the row?
+
+**Runs.** Fixtures in `Fixtures/OwnershipHeldFit.lean`, section "An end take
+beside an unreached parameter, and rows that write a place again (#1611)";
+proof checks of `5fe725d77`
+([run 50646510014](https://github.com/Ming-Research/Whitefoot/actions/runs/50646510014))
+and `07df8d619`
+([run 50704096289](https://github.com/Ming-Research/Whitefoot/actions/runs/50704096289)).
+
+- `popBesideUnreached`, the sketch of O5406: `g(&v, &v[1])` where `g`'s row
+  is `writes(p)` with no entry for `r`, and `g` takes `p`'s last element. The
+  premises hold, every step realizes its node, the run exits 0 and reports no
+  finding. `EntryInnerFilled` judged over every reference parameter is true
+  before the take and false after it; judged over the parameters the row
+  reaches it is true at both. The statement as written is false of an
+  accepted run. A formation reads a parameter's entry target only where the
+  row reaches the parameter (`slotRootTyped`, which `evTyped` asks of every
+  formation root), so the clause over reached parameters is the one
+  `RowOccupied.formed_filled` uses.
+- `fieldRewritten`: a local `o : Outer` holding `Outer(Inner(1), 2)`; one
+  node writes `o` a record of no parts, binds `y = &o.0` and writes
+  `Outer(Inner(3), 4)` to `o`. The premises hold, the analysis rejects
+  nothing, every step realizes its node and the run exits 0. `rowFindings`
+  reports `RowFormedPlacesPresent` at `y` (`o.0` does not exist at the
+  binding) and `RowsKeepHandles` (the second write displaces the empty record
+  into a temporary the node's release takes as `Outer`). `y` is invalid after
+  the node. So `RowFormedPlacesPresent` is false of an accepted, realized
+  run, because no premise types the value an `init` or `assign` writes
+  against its destination's declared type: `evTyped` gives those events no
+  condition, and realization asks the shape only after the row, of
+  arguments and of results.
+- `stateRewrittenUnderBinding`: inside an atomic statement, `v^.0` is written
+  a number where `Inner` is declared, `y = &v^.0` is bound and `v^.0` is
+  written `Inner(3)`. No finding: `selectionHoles` exempts the open state at
+  an intermediate cut, and `y` stays valid.
+- An earlier probe over a local array whose slots hold fewer parts than its
+  descriptor counts was refused by the analysis (run 50646510014), so it
+  says nothing about the statements.
+
+**What follows for the proof.**
+
+1. Whether a formed place exists depends on how many parts the values along
+   its path have. An access changes a part count only by writing a whole value
+   at the place or at an ancestor (`Store.put`, `setRoot`). A consumption
+   leaves `.vacant` and keeps the count. So existence along a row needs the
+   values a row writes to have their places' declared shapes, and the model
+   gives no such fact. A proof forward from the row's entry has to establish
+   this first.
+2. A proof backward from the row's end (`RowLiveFit` and the other end fits,
+   with no structural write after the binding) holds only for a holder that
+   survives. It also needs, at each later access, that an access which keeps
+   the holder valid writes no strict prefix of its target. That is
+   `RowInvalidationSound`'s content, whose premise is `RowSelected` at the
+   access, existence included. So that route depends on the statement it would
+   prove.
+3. A formation through a reference variable `z` needs `z`'s target to exist
+   and hold a value at the event's start. That is the holder clause of #930's
+   `RowBoundarySelected`, which #1575 proves from part 4c. The precedent of
+   #1580 (decision `l4-occupancy-at-a-binding-follows-the-boundary-clause`)
+   applies: prove the step from the boundary clause at the event's start, and
+   the statement from every boundary.
+4. `EntryInnerFilled` over reached parameters, and the entry-window clause of
+   `RowBoundarySelected` on #930's branch, both say that a filled slot at or
+   under a reached entry target stays filled through the row. One per-access
+   lemma serves both.
+
+### Written values and the boundary statements: what the implementation found (#1611)
+
+**Typing the source is not enough.** With `srcTyped` in `evTyped`,
+`fieldRewrittenByCode` (`Fixtures/OwnershipHeldFit.lean`) is
+`fieldRewritten`'s typed twin, which writes `Outer(Inner(0), 0)`, with a
+patch that makes the code write a record of no parts at that assignment. In
+the proof check of `3d61274d2`
+([run 50753452531](https://github.com/Ming-Research/Whitefoot/actions/runs/50753452531))
+it met every premise, every step realized its node and the run exited 0,
+while `rowFindings` reported `BoundaryShaped` at the two boundaries after the
+write and `RowFormedPlacesPresent` at `y`. Realization compared a step with
+its node by access places, reference records and the shapes a row leaves at
+its end, and never by the value an initialization, an assignment or a
+creation writes. The same run showed that the second case's transcription
+wrote each operation chapter 7 does not model (`+`, `+wrap`, `<`, `==`, the
+loop's advance) as an aggregate of its operands whose value the code
+supplied, which `srcTyped` refuses.
+
+**The correction** (item 1611's question `write-typing`, version 5, option
+1). Realization checks that each initialization, assignment and creation
+writes the value its source gives (`writesMatchSources`, the last conjunct
+of `stepLeaves`): a literal its own value, a use the value its access read,
+in the store just before that access, an aggregate the aggregate of its
+operands' values with its tag and heap flag, and an operation (`Src.op`, of
+a result type and its operands) a value of its result type's shape. The
+written value is read at the event's last access, its write, in the store
+just after it, and a creation's from the step's control. The second case
+writes its operations as `Src.op` of result type `u64` or `bool`, whose values
+its patches supply. The fixtures' lowering writes an operation's operands as
+an aggregate in its place (`srcValue`), so an unpatched operation is refused.
+`firstUnrealized` names a step the check refuses `…: what it writes`, before
+the open state's fit. The fixtures whose patches have the code write
+another value than the source's at an initialization or an assignment are
+now refused by it at that step: `fitsAfter`'s old instances `unitStruct`,
+`missingField`, `misfitThroughParam` and `windowRead` (both windows), the
+reference `escapeThroughParam` and `unresolvedWrite` write, the rings
+`droppedHandle` and `misfitAtExit` write (whose runs still lose a handle,
+`handleLost`), the moves of another handle in `twice` and `thrice`, and the
+boxes `boxBeforeCall` and `boxBeforeUpdate` write over a word, and the
+word `middlePair` writes over a pair, which was refused at its formation's
+source.
+
+**Each fit clause keeps an instance only it refuses** (`fitAloneRefuses` in
+`Fixtures/OwnershipCounterexamples.lean`: the writes match their sources at
+the step and the clause is false): `fitsAfter` at `misfitTailArg`'s self-tail
+call, which writes an argument temporary; `retFits` at `retMisfit`'s return;
+`openStateFit` at `earlyEnd`'s step after the state release; and
+`pendingFit` at the new `pendingMisfit`, whose exchange writes a record of no
+parts to a word that a call's result then overwrites.
+
+**Typing controls.** Fixtures that write an ill-shaped value from the source
+are refused by `callsTyped` alone, at that write (`untypedEventsIn`), each
+beside a typed twin: `fieldRewritten`, `stateRewrittenUnderBinding`, the
+ring past its capacity, `missingSibling`, `storeState (strct [])`,
+`stateAtBinding` and `stateExchange` with an empty aggregate, `stateBegin`
+and `stateReopen` moving a `Shared` handle into another handle type, and the
+shortened intermediate ring.
+
+**Entry occupancy.** `EntryOccupancyKept` speaks of the places at a reached
+entry target, not under one: in `popBesideUnreached`, whose row writes `p`,
+the slot `v[1]` under `p`'s target `v` is filled on entry and vacant after
+the take (`entrySlotAround`).
+
+**Probes.** (i) A row `writes(p), reads(r)` called as `g(&v, &v[1])` misses
+exactly `refArgsApart`: `r`'s argument lies under `p`'s written entry. (ii)
+A row `writes(p.len), reads(r)` whose body takes `p`'s last element: part
+L4's judgment has no effect-row rejection and accepts it, and `rowsCover` is
+the one premise it misses. (iii) A move out of `v^.0` inside an atomic
+statement is rejected by OWN-1 at the move.
 
 ### Covered field types and reference-arm variants (#1523)
 
