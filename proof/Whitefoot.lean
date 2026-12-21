@@ -385,6 +385,7 @@ import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.RowEntries
+import Whitefoot.OwnProofs.RowTailSelections
 import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
@@ -505,6 +506,14 @@ import Whitefoot.TypeProof.ArgumentReaders
 import Whitefoot.TypeProof.ArgumentReferents
 import Whitefoot.TypeProof.ArgumentParameters
 import Whitefoot.TypeProof.ArgumentWitnesses
+import Whitefoot.TypeProof.ApplicationReports
+import Whitefoot.TypeProof.ApplicationHeaders
+import Whitefoot.TypeProof.ApplicationDirect
+import Whitefoot.TypeProof.ApplicationConstructions
+import Whitefoot.TypeProof.ApplicationOrigins
+import Whitefoot.TypeProof.ApplicationPositions
+import Whitefoot.TypeProof.ApplicationTrace
+import Whitefoot.TypeProof.ApplicationChecks
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames
@@ -599,10 +608,12 @@ import Whitefoot.TypeProof.FunctionChecks
 import Whitefoot.TypeProof.RootInstances
 import Whitefoot.TypeProof.RootCycles
 import Whitefoot.TypeProof.Cycles
+import Whitefoot.TypeProof.CycleReports
 import Whitefoot.TypeProof.ModuleTables
 import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
 import Whitefoot.TypeProof.CycleSearch
+import Whitefoot.TypeProof.BoundaryConsts
 import Whitefoot.TypeProof.ConstNames
 
 /-!

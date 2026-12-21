@@ -79,6 +79,7 @@ import Fixtures.BindingMemberCycle
 import Fixtures.WrittenArguments
 import Fixtures.TypeInterface
 import Fixtures.BindingApplicationProbes
+import Fixtures.BindingReports
 import Fixtures.Roots
 import Fixtures.RootArgumentsProbe
 import Fixtures.ConstsTracedProbe
@@ -91,6 +92,7 @@ import Fixtures.IntVectors
 import Fixtures.WindowVectors
 import Fixtures.RelationCounterexamples
 import Fixtures.OwnershipCounterexamples
+import Fixtures.TailSelections
 import Fixtures.OwnershipHeldFit
 import Fixtures.OwnershipState
 import Fixtures.OwnershipStateEdges
