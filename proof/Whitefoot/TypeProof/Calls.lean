@@ -268,6 +268,20 @@ private theorem graph_entry {d : DirId} {w : Modules.Walk} {e : Modules.EntryDec
     · contradiction
     · exact ⟨hd, entry_registered checks e he⟩
 
+theorem interface_first {m : ModId} {rs : List FileId}
+    (hb : p.isBundleModule m = false) (h : Modules.moduleRecords p m = .ok rs) :
+    ∃ tail, p.recordsOf m = m.interfaceFile :: tail := by
+  have present : ((p.host.files.filter (·.1 == m.dir)).map (·.2)).contains "module.wfm" = true := by
+    simp only [Modules.moduleRecords, hb, Bool.false_eq_true, ↓reduceIte] at h
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    split at h
+    · contradiction
+    · rename_i ok
+      simpa using ok
+  simp only [Modules.Program.recordsOf, hb, Bool.false_eq_true, ↓reduceIte, present]
+  exact ⟨_, rfl⟩
+
 private theorem bundle_module {u : BoundUnit} {files : List FileId}
     (hu : Modules.boundUnit p = .ok u) (hb : p.main = .bundle files) :
     (⟨p.ownRoot, []⟩ : ModId) ∈ p.unitModules := by
