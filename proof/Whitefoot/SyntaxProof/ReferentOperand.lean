@@ -97,7 +97,7 @@ private theorem literalFailure {t : Tok} {why : String} (h : literalValue t = .e
 
 /-- The induction follows `withAtom`, `withPlace` and `withSteps` together.
 Only a move consumes. Both sorts of subscript recurse through the offset. -/
-private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List (String × String))
+private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (R : StrandReach) (keep : Bool) (fuel : Nat) :
     (∀ a (k : Held → Row P) (l : Held → Row Q), (keep = true → atomKeepsStore fuel a = true) →
       Through R keep k l (withAtom prm src act scope fuel a k) (withAtom prm src act scope fuel a l)) ∧
@@ -216,7 +216,7 @@ private theorem paths (prm : Params) (src : Source) (act : ActId) (scope : List 
 
 /-- A single referent step has precisely two reads, with no intervening
 write. The whole referent must be a plain reference's target. -/
-private theorem referent (prm : Params) (src : Source) (act : ActId) (scope : List (String × String))
+private theorem referent (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String))
     (fuel : Nat) (b : Tree) (k : Held → Row P) (R : StrandReach) (s : Store) (acc : List RowEvent)
     (r : String) (site : referentAtom? scope b = some r) :
     let res := execRow R (withAtom prm src act scope fuel b k) s acc
@@ -354,7 +354,7 @@ private theorem reportStep (c : SourceCodeK) (env : Env) (m : Machine SourcePt) 
       simpa only [stepStrand, he, hs, hc, hx, Bool.false_eq_true, ↓reduceIte, hp, hm] using stop
     exact reportRow c env m { st with steps := st.steps + 1 } f callers sp hf row
 
-private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Params)
+private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : RowParams)
     (info : PosLookup) (fn : SourceFn) (act : ActId) (pos : SPos) (ph : Nat) (target : Option Arrival)
     (R : StrandReach) (s : Store) (acc : List RowEvent) (sp : String) :
     ¬ Reports sp (execRow R (edge mk prm info fn act pos ph target) s acc) := by
@@ -377,14 +377,14 @@ private theorem edge_not_report (mk : SourcePt → List Passed → P) (prm : Par
         exact different _ (by decide) sp (Stop.stuck.inj (StrandStep.stop.inj stop))
 
 /-- The continuation of the right side of an assignment. -/
-private def assign (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)
+private def assign (prm : RowParams) (src : Source) (act : ActId) (pi : PosInfo)
     (jump : Row P) (v : Held) : Row P :=
   match pi.stmt.kids.find? (·.prod == "place") with
   | some p => withPlace prm src act pi.scope pi.fuel p (fun q => .write q v jump)
   | none => .outside "an assignment with no target"
 
 set_option maxHeartbeats 1000000 in
-private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (src : Source)
+private theorem set_row (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
     (info : PosLookup) (pt : SourcePt) (act : ActId) (fn : SourceFn) (pi : PosInfo)
     (e a op b : Tree) (hf : src.fn? pt.fn = some fn) (hi : info fn pt.pos = some pi)
     (ordinary : pt.caller = none) (phase : pt.phase = 0) (kind : pi.stmt.prod = "set_stmt")
@@ -397,7 +397,7 @@ private theorem set_row (mk : SourcePt → List Passed → P) (prm : Params) (sr
   simp only [sourceRowWith, ordinary, hf, hi, phase, kind, he, call, beq_self_eq_true, ↓reduceIte]
   rfl
 
-private theorem assign_not_report (prm : Params) (src : Source) (act : ActId) (pi : PosInfo)
+private theorem assign_not_report (prm : RowParams) (src : Source) (act : ActId) (pi : PosInfo)
     (R : StrandReach) (sp : String) (jump : Row P)
     (next : ∀ s acc, ¬ Reports sp (execRow R jump s acc)) (v : Held) (s : Store)
     (acc : List RowEvent) : ¬ Reports sp (execRow R (assign prm src act pi jump v) s acc) := by

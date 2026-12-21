@@ -79,7 +79,7 @@ theorem overlapCasePermitted : OverlapCasePermitted := by
   have h := overlapCase_run_permitted
   unfold runPermitted at h
   revert h
-  cases hm : Site.members overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 } with
+  cases hm : SourceSite.members overlapCaseParams overlapCaseSource { fn := "main", first := [2], count := 2 } with
   | none => intro h; exact absurd h Bool.false_ne_true
   | some ms => intro h; exact ⟨ms, rfl, h⟩
 

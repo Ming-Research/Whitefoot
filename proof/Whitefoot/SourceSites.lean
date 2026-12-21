@@ -191,7 +191,7 @@ accesses and its children's. The own accesses of a literal, a borrow, a call
 and any other node keep their use and have no place (`unplaced`); a node
 whose row gives no footprint gives a write with no place. `fuel` bounds the
 depth. -/
-def treeAccesses (prm : Params) (src : Source) (scope : List (String × String)) :
+def treeAccesses (prm : RowParams) (src : Source) (scope : List (String × String)) :
     Nat → Tree → List (FootAccess SitePlace)
   | 0, _ => [unresolvedWrite]
   | _ + 1, .leaf _ => []
@@ -270,7 +270,7 @@ def obligationsFree (src : Source) (name : String) (args : List (String × Tree)
 of a function of the source as a whole statement: its accesses, whether it
 may wait [WAIT-1], its boundary nodes and whether it leaves other than by its
 normal continuation, with whether the stand-in proves its obligations. -/
-def memberOf (prm : Params) (src : Source) (f : SourceFn) (pos : SPos) : Option (Member SitePlace × Bool) :=
+def memberOf (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) : Option (Member SitePlace × Bool) :=
   match posInfo f pos with
   | none => none
   | some pi =>
@@ -347,26 +347,26 @@ def judgesOf (ms : List (Member SitePlace × Bool)) : Judges SitePlace :=
 /-- A run of adjacent call statements of one block made an overlap site: the
 function, the position of its first statement and how many statements it
 holds. -/
-structure Site where
+structure SourceSite where
   fn : String
   first : SPos
   count : Nat
   deriving DecidableEq, Repr
 
 /-- The positions of a site's statements, in order. -/
-def Site.positions (s : Site) : List SPos :=
+def SourceSite.positions (s : SourceSite) : List SPos :=
   (List.range s.count).map fun k => s.first.dropLast ++ [s.first.getLast?.getD 0 + k]
 
 /-- The views of a site's members, when each of its statements is a call
 statement. -/
-def Site.members (prm : Params) (src : Source) (s : Site) : Option (List (Member SitePlace × Bool)) :=
+def SourceSite.members (prm : RowParams) (src : Source) (s : SourceSite) : Option (List (Member SitePlace × Bool)) :=
   match src.fn? s.fn with
   | some f => s.positions.mapM (memberOf prm src f)
   | none => none
 
 /-- Whether [PAR-1] permits a run of statements to overlap: each is a call
 statement, and the judgment permits the run of their views. -/
-def runPermitted (prm : Params) (src : Source) (s : Site) : Bool :=
+def runPermitted (prm : RowParams) (src : Source) (s : SourceSite) : Bool :=
   match s.members prm src with
   | some ms => (SiteView.run (ms.map (·.1))).permits (judgesOf ms)
   | none => false
@@ -375,7 +375,7 @@ def runPermitted (prm : Params) (src : Source) (s : Site) : Bool :=
 longest permitted run holds, or 1 when no run of two can start there. An
 extension needs a direct normal successor to the next member, so a join
 [WAIT-3] stays in the starter between sites. -/
-def runLength (prm : Params) (src : Source) (f : SourceFn) (b : SPos) (i len : Nat) : Nat :=
+def runLength (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (i len : Nat) : Nat :=
   (List.range (len - i + 1)).foldl (fun best count =>
     let next := i + best
     if best + 1 == count &&
@@ -386,7 +386,7 @@ def runLength (prm : Params) (src : Source) (f : SourceFn) (b : SPos) (i len : N
 /-- The sites of the block at `b` of `f`, which holds `len` statements: from
 each index not yet in a site, the longest permitted run, when it holds two
 statements or more. `fuel` bounds the scan. -/
-def blockSites (prm : Params) (src : Source) (f : SourceFn) (b : SPos) (len : Nat) : Nat → Nat → List Site
+def blockSites (prm : RowParams) (src : Source) (f : SourceFn) (b : SPos) (len : Nat) : Nat → Nat → List SourceSite
   | 0, _ => []
   | fuel + 1, i =>
     if len ≤ i then []
@@ -407,7 +407,7 @@ def SourceFn.blockPositions (f : SourceFn) : List SPos :=
 maximal runs permitted by [PAR-1] whose adjacent call statements have direct
 normal successors between them. The scan starts at the block's first
 statement. -/
-def sitesOf (prm : Params) (src : Source) : List Site :=
+def sitesOf (prm : RowParams) (src : Source) : List SourceSite :=
   src.fns.flatMap fun f =>
     f.blockPositions.flatMap fun b =>
       match blockAt f.body b with
@@ -422,7 +422,7 @@ only after all the members have returned. -/
 def memberReturnPhase : Nat := 10
 
 /-- The member's first point keeps the caller for operand selection alone. -/
-def Site.entry (s : Site) (caller : ActId) (p : SPos) : SourcePt :=
+def SourceSite.entry (s : SourceSite) (caller : ActId) (p : SPos) : SourcePt :=
   { fn := s.fn, pos := p, caller := some caller }
 
 /-- The member can name the caller's bindings used in its operands,
@@ -436,7 +436,7 @@ def memberBindings (caller : ActId) (pi : PosInfo) : List (String × Held) :=
 
 /-- Check the same whole-statement call shape as the permission view,
 including for a site supplied independently of the judgment. -/
-def siteMember (prm : Params) (src : Source) (s : Site) (f : SourceFn)
+def siteMember (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn)
     (caller : ActId) (p : SPos) : Except String (SourcePt × List (String × Held)) :=
   match posInfo f p with
   | none => .error "no statement at a member's position"
@@ -450,7 +450,7 @@ def siteMember (prm : Params) (src : Source) (s : Site) (f : SourceFn)
 
 /-- Launch the statements in source order. The starter takes the final
 statement's normal edge once all members have completed. -/
-def siteRow (prm : Params) (src : Source) (s : Site) (act : ActId) : Row SourcePt :=
+def siteRow (prm : RowParams) (src : Source) (s : SourceSite) (act : ActId) : Row SourcePt :=
   match src.fn? s.fn with
   | none => .outside "no function of the site"
   | some f =>
@@ -466,7 +466,7 @@ def siteRow (prm : Params) (src : Source) (s : Site) (act : ActId) : Row SourceP
 /-- Evaluate a member's call in the saved caller's activation. Its
 continuation returns from the member and leaves the source edge to the
 starter. -/
-def memberCallRow (prm : Params) (src : Source) (pt : SourcePt) (caller : ActId) : Row SourcePt :=
+def memberCallRow (prm : RowParams) (src : Source) (pt : SourcePt) (caller : ActId) : Row SourcePt :=
   match (src.fn? pt.fn).bind (fun f => posInfo f pt.pos) with
   | none => .outside whyNormalExit
   | some pi =>
@@ -482,12 +482,12 @@ def memberCallRow (prm : Params) (src : Source) (pt : SourcePt) (caller : ActId)
 sites. -/
 structure SiteCode where
   base : SourceCodeK
-  sites : List Site
+  sites : List SourceSite
 
 /-- An ordinary point can start a site. The member's phase-zero entry
 and its return belong to the site containing its statement. Only the
 entry carries the caller. -/
-def SiteCode.siteAt (c : SiteCode) (pt : SourcePt) : Option Site :=
+def SiteCode.siteAt (c : SiteCode) (pt : SourcePt) : Option SourceSite :=
   c.sites.find? fun s => s.fn == pt.fn &&
     if pt.caller.isSome then pt.phase == 0 && s.positions.contains pt.pos
     else if pt.phase == memberReturnPhase then s.positions.contains pt.pos

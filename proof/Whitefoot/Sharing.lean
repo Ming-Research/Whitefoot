@@ -44,9 +44,9 @@ or as the whole right-hand side of a binding statement; its callee may wait,
 read as a waiting function; every parameter of its callee is a value
 parameter; and, as a whole statement, its callee's result type has the drop
 property. A rejection's payload is the failed condition and its repair. -/
-def startingCall (c : StartingCall) : Option Rejection :=
+def startingCall (c : StartingCall) : Option PermissionRejection :=
   let reject := fun (payload : String) =>
-    some ({ rule := "WAIT-3", location := c.location, payload := payload } : Rejection)
+    some ({ rule := "WAIT-3", location := c.location, payload := payload } : PermissionRejection)
   match c.place with
   | .other what =>
     reject s!"a starting call stands as {what}; write it as a whole statement or as the whole right-hand side of a binding statement"
@@ -113,10 +113,10 @@ last close from being reached. No owned part of a frozen value's type, the
 type itself among them, has a filled shared-access cell. A path through a
 frozen handle's read-only projection is only read, never written, moved or
 consumed. A rejection's payload is the failed condition and its repair. -/
-def shareTypes (T : TypeTable) : ShareCase → Option Rejection
+def shareTypes (T : TypeTable) : ShareCase → Option PermissionRejection
   | .typeArg location role instances =>
     let reject := fun (payload : String) =>
-      some ({ rule := "SHARE-1", location := location, payload := payload } : Rejection)
+      some ({ rule := "SHARE-1", location := location, payload := payload } : PermissionRejection)
     instances.foldl (fun found t =>
       match found with
       | some r => some r
@@ -188,9 +188,9 @@ statement; its guard writes no path and reaches no path any owned part of
 whose type has a changes-by-itself cell that holds `yes`; and its guard and
 block together name the binding. A rejection's payload is the failed
 condition and its repair. -/
-def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option Rejection :=
+def atomicStatement (T : TypeTable) (a : AtomicStmt) : Option PermissionRejection :=
   let reject := fun (payload : String) =>
-    some ({ rule := "SHARE-2", location := a.location, payload := payload } : Rejection)
+    some ({ rule := "SHARE-2", location := a.location, payload := payload } : PermissionRejection)
   let changing := a.guardReaches.find? fun t => (T.parts t).any fun p => (T.facts p).changesByItself
   if a.handles != 1 then reject "an atomic statement names one handle; write one statement per object"
   else match a.handle with

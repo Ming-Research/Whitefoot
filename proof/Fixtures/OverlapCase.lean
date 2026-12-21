@@ -36,7 +36,7 @@ open Kernel
 /-- The views of the run of a source's two calls of `main`, at index 2 and 3
 of its body. -/
 def callViews (src : Source) : Option (List (Member SitePlace × Bool)) :=
-  Site.members overlapCaseParams src { fn := "main", first := [2], count := 2 }
+  SourceSite.members overlapCaseParams src { fn := "main", first := [2], count := 2 }
 
 /-- A binding of `main` by its source name and the index of its `let`. -/
 def boundAt (x : String) (i : Nat) : Option SitePlace := some ⟨.binding (binderName x [i]), []⟩

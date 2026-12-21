@@ -196,11 +196,11 @@ def overlapAt (facts : List (String × String)) : OverlapAt FTy where
 def ent (cat : Cat) (root : String) (steps : List RStep) : Entry := { cat, root, steps }
 
 /-- A reference parameter and a value parameter. -/
-def refP (n : String) (t : FTy := .record) : Param FTy := { name := n, mode := .ref, type := t }
-def valP (n : String) (t : FTy := .u64) : Param FTy := { name := n, mode := .owned, type := t }
+def refP (n : String) (t : FTy := .record) : BoundaryParam FTy := { name := n, mode := .ref, type := t }
+def valP (n : String) (t : FTy := .u64) : BoundaryParam FTy := { name := n, mode := .owned, type := t }
 
 /-- A boundary. -/
-def bnd (params : List (Param FTy)) (row : EffRow) (waits : Bool := false)
+def bnd (params : List (BoundaryParam FTy)) (row : EffRow) (waits : Bool := false)
     (reqs : List Clause := []) (results : List FTy := []) : Boundary FTy Clause :=
   ⟨params, results, row, waits, reqs, [], false⟩
 
@@ -251,7 +251,7 @@ instance l3Types : TypeSys Kernel.Ty where
 
 /-- A parameter of part L3's type `t`, a reference unless `mode` says
 otherwise. -/
-def l3Param (n : String) (t : Kernel.Ty) (mode : PassMode := .ref) : Param Kernel.Ty :=
+def l3Param (n : String) (t : Kernel.Ty) (mode : PassMode := .ref) : BoundaryParam Kernel.Ty :=
   { name := n, mode, type := t }
 
 /-- `Array<u8, 4>` and `Slots<u8, 4>`. -/

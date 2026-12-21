@@ -151,7 +151,7 @@ def commonPosPrefix : List SPos → SPos
 /-- The point where a join's inputs fork: the innermost statement that holds
 every input's source, at phase 1 for a conditional whose condition is a
 call that enters a function of the source. -/
-def forkOf (prm : Params) (src : Source) (f : SourceFn) (srcs : List SourcePt) : Option SPt :=
+def forkOf (prm : RowParams) (src : Source) (f : SourceFn) (srcs : List SourcePt) : Option SPt :=
   let pre := commonPosPrefix (srcs.map (·.pos))
   let pos := if pre.length % 2 == 1 then pre else pre.dropLast
   if pos.isEmpty then srcs.head?.map SPt.of
@@ -273,7 +273,7 @@ structure FnCode (σ : StateSetting) where
 arises, its headers' next-header inputs, how an arrival over each edge from a
 point its runs reach sets the valuation, its join points and each machine
 point's predecessors. -/
-def buildFn {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
+def buildFn {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
     FnCode σ :=
   match sp.entry f with
   | none => {}
@@ -384,7 +384,7 @@ def topo {σ : StateSetting} (table : List (SPt × Into σ SPt)) : List SPt :=
 
 /-- The symbolic code of a source, under the rows' parameters and what the
 parts that type and judge it give. -/
-def srcCode {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) : SrcCode σ :=
+def srcCode {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) : SrcCode σ :=
   let parts := src.fns.map (buildFn prm sp src)
   let table := parts.flatMap (·.table)
   { table, nexts := parts.flatMap (·.nexts), order := topo table, arrivals := parts.flatMap (·.arrivals),

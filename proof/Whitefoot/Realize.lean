@@ -311,7 +311,7 @@ def RefArgsRealized (prog : Prog T K) (places : CodePath → List Place) (site :
   ∀ (k : Nat) (paths : List CodePath) (h : Held), site.args[k]? = some (.ref paths) →
     (args.map (·.2))[k]? = some h →
     (∃ x ∈ paths, h.targets = some (places x)) ∧
-    ∀ (g : Fn T K) (p : Param T), prog.fn? site.callee = some g → g.boundary.params[k]? = some p →
+    ∀ (g : Fn T K) (p : BoundaryParam T), prog.fn? site.callee = some g → g.boundary.params[k]? = some p →
       (entryName p.name, h) ∈ args
 
 /-- What the control a node's row ends with gives through the node's paths,

@@ -24,7 +24,7 @@ reachable edges recorded by `buildFn`. Each needs a state. A return
 ends the path, every other point must continue, and a test needs both
 outcomes even when the two arms go to the same point. A source call
 in an if condition tests its result on resumption at phase 1. -/
-def incompleteFlow (prm : Params) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
+def incompleteFlow (prm : RowParams) (src : Source) (c : SrcCode σ) (states : List (SPt × State σ)) :
     List SourcePt :=
   let entered := (src.fns.map entryOf ++ c.arrivals.map (·.1.2)).eraseDups
   entered.filter fun p =>
@@ -48,7 +48,7 @@ edges that argument evaluation can project. A function needs a continuation
 even when its declaration could not be read. Operations executed directly
 by the rows owe a check here only if their declaration has requirements.
 Match each occurrence once by caller, position and resolved callee. -/
-def missingCalls (prm : Params) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
+def missingCalls (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (c : SrcCode σ) :
     List (SPt × String) :=
   let written : List (SPt × String) := src.fns.flatMap fun f =>
     (fnPositions f).flatMap fun pos =>

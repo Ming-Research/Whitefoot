@@ -269,7 +269,7 @@ def firstCaseAtomTy (env : List (String × MT)) (a : Tree) : Option MT :=
 
 /-- The type of an expression of a source, given the bindings in scope by
 source name; calls resolve under the rows' parameters `prm`. -/
-def firstCaseExprTyIn (prm : Params) (src : Source) (env : List (String × MT)) (e : Tree) : Option MT :=
+def firstCaseExprTyIn (prm : RowParams) (src : Source) (env : List (String × MT)) (e : Tree) : Option MT :=
   match e.kids with
   | [a, .node "infix_tail" [op, _]] =>
     if op.prod == "compare_op" then some (MT.owned Ty.bool) else firstCaseAtomTy env a
@@ -308,7 +308,7 @@ def firstCaseRefOf : MT → Option MT
 then, statement by statement, each `let`'s initializer's type, a counted
 loop's binder and captures the lower endpoint's, and an atomic statement's
 binding a reference to its handle's state. -/
-def firstCaseBindings (prm : Params) (src : Source) (f : SourceFn) : List (String × MT) :=
+def firstCaseBindings (prm : RowParams) (src : Source) (f : SourceFn) : List (String × MT) :=
   let params := (firstCaseParamTys src f.name).map fun (x, t, _) => (x, t)
   let depth := (f.body.map (·.tokens.length)).sum + 1
   (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
@@ -343,14 +343,14 @@ def firstCaseBindings (prm : Params) (src : Source) (f : SourceFn) : List (Strin
     | none => acc
 
 /-- The type of an expression at a position of a function of a source. -/
-def firstCaseExprTy (prm : Params) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
+def firstCaseExprTy (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
   let tys := firstCaseBindings prm src f
   firstCaseExprTyIn prm src ((scopeAt f pos).filterMap fun (n, b) => (List.lookup b tys).map (n, ·)) e
 
 /-- What the symbolic code of a source of the first case's kind reads of
 typing and of its declarations, its calls resolving under the rows'
 parameters `prm`: the first case's and each of its division variants'. -/
-def stateParamsOf (prm : Params) (src : Source) : SourceStateParams firstCaseStateSetting where
+def stateParamsOf (prm : RowParams) (src : Source) : SourceStateParams firstCaseStateSetting where
   entry f := some { fn := f.name, params := firstCaseParamTys src f.name,
                     contract := { params := f.params, result := ((firstCaseResult src f.name).map Prod.fst).getD "",
                                   requires := [], ensures := [] },

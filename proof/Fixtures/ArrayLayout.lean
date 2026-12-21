@@ -217,7 +217,7 @@ def selectionReads (ring : Bool) : Option (List Path) := do
 
 -- A caller with no subscript cell cannot choose a slot for this ring.
 -- The two slots hold distinct values so a direct read is observable.
-def missingCell : Params where
+def missingCell : RowParams where
   operation := Fixture.operation
   callee := Fixture.callee
   release := fun _ _ _ => []

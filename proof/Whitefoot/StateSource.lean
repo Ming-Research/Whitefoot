@@ -8,7 +8,7 @@ Part L8's symbolic code of a `Source` (`StateSourceCode.lean`) reads the
 source's derivation tree beside the construct table's rows
 (`Whitefoot/Rows.lean`). What the parts that type it, resolve its calls and
 read its relations give it comes in as `SourceStateParams`, beside the rows'
-own `Params`. This file gives those parameters and the acts that put the value
+own `RowParams`. This file gives those parameters and the acts that put the value
 of an atom, a place or an expression in the state, in the order the rows make
 their steps (`withAtom`, `withPlace`, `withSteps`, `withExpr`): a literal, the
 read of a place, its subscript offsets first, a consuming read, a reference's
@@ -198,7 +198,7 @@ construction without fields. A truth application's result is a truth value
 of type `truth`. A call of a function a declaration names is a call, whose
 result is a value of its own [CALL-6], and has no acts here, even where the
 rows carry it out as an operation (`declaredCall?`). -/
-def exprActs {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
+def exprActs {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (rd : ActReads σ)
     (truth : σ.Ty) (fuel : Nat) (name : String) (e : Tree) : Option (List (Act σ) × String) :=
   let spelled := fun (n : Tree) => String.join (n.tokens.map (·.text))
   let operands := fun (as : List Tree) =>
@@ -251,7 +251,7 @@ structure DeclaredCall (σ : StateSetting) where
 /-- The declared function an expression calls without a marker, with its
 named arguments: a function of the source, or a function a declaration names
 that the rows carry out as an operation [CALL-6]. -/
-def declaredCall? {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (e : Tree) :
+def declaredCall? {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (e : Tree) :
     Option (DeclaredCall σ) :=
   match callOf prm src e with
   | some (g, as) =>
@@ -368,9 +368,9 @@ def referentBinding (r : String) : Option String :=
   | _ => none
 
 /-- The bindings whose values an edge from a point releases [STOR-3], by
-their roots: those of the places part L4 gives (`Params.release`) that are
+their roots: those of the places part L4 gives (`RowParams.release`) that are
 whole bindings. -/
-def releasedRoots (prm : Params) (pt : SourcePt) (gone : List String) : List String :=
+def releasedRoots (prm : RowParams) (pt : SourcePt) (gone : List String) : List String :=
   (prm.release pt ([], 0) gone).filterMap fun (p, _) =>
     match p.root, p.path with
     | .binding _ r, [] => some r

@@ -12,14 +12,14 @@ places at run time (`resolvePlace`, which `Realizes.lean` defines, since a
 realized formation binds what it selects). Whichever of the two parts merges
 second fits them here and only here.
 
-Part L2's rows (`Rows.lean`) take the releases as `Params.release`, whose
+Part L2's rows (`Rows.lean`) take the releases as `RowParams.release`, whose
 type is the releases `edgeReleasesFor` gives, and `releaseParam` builds that
 parameter from this part's analysis. The roots that leave scope, the first
 of what `edgeReleasesFor` gives, are every binding of the scopes, which the
 rows name themselves from the source. The rows read through a reference
 variable by `derefStep`, a plain reference's one place or a range
 reference's element at a subscript's offset, as `resolvePlace` does, and a
-field step by `Params.step`. What reads a body and its analysis points off
+field step by `RowParams.step`. What reads a body and its analysis points off
 L2's derivation tree, naming each binding as the rows name its root, neither
 part has written: until it is, the rows run under the provisional
 parameters of `Fixtures/Provisional.lean`, which release nothing.
@@ -54,8 +54,8 @@ def releaseParam (tc : TypeCells Ty)
 /-- Install the derived result release at each typed call site [WAIT-3].
 `typesAt` gives the resolved callee's instantiated result types in ordinal
 order. -/
-def Params.withResultTypes (prm : Params) (tc : TypeCells Ty)
-    (typesAt : SourcePt → SourceFn → Option (List Ty)) : Params :=
+def RowParams.withResultTypes (prm : RowParams) (tc : TypeCells Ty)
+    (typesAt : SourcePt → SourceFn → Option (List Ty)) : RowParams :=
   { prm with resultRelease := fun pt callee => (typesAt pt callee).map (resultListWalk tc) }
 
 end Kernel

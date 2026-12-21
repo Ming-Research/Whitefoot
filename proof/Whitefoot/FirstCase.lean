@@ -132,7 +132,7 @@ def exitStatusValue (c : Int) : Owned := .agg false 0 (.full (.int 8 false c) .n
 
 /-- The parameters the rows of the first case run with, each standing in for
 the part that will give it. -/
-def firstCaseParams : Params where
+def firstCaseParams : RowParams where
   -- Part L5's operation table (`tableOperation`, the canonical NaN rule),
   -- and the row of the host function `std::process::exit_status`, which
   -- appendix B declares [HOST-1]: an exit status reporting its `u8` code.

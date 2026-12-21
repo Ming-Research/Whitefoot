@@ -110,7 +110,7 @@ def secondCaseOverSource : Source := readSource (.node "program" (CTree.toTreeLi
 
 /-- The parameters the rows of the program run with, each standing in for
 the part that will give it. -/
-def secondCaseParams : Params where
+def secondCaseParams : RowParams where
   -- Part L5's operation table (`tableOperation`, the canonical NaN rule);
   -- the row of the host function `std::process::exit_status`, which appendix
   -- B declares [HOST-1]; and the prelude's `array_filled` (#766).

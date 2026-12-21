@@ -17,7 +17,7 @@ namespace ExitPlaces
 
 variable {Ty : Type}
 
-structure Site (Ty : Type) where
+structure ReleaseSite (Ty : Type) where
   tc : TypeCells Ty
   val : Valuation
   store : Store
@@ -25,15 +25,15 @@ structure Site (Ty : Type) where
 
 abbrev Release (Ty : Type) := Loc Ty × Ty
 
-def Site.picks (d : Site Ty) (r : Release Ty) (q : Place) :=
+def ReleaseSite.picks (d : ReleaseSite Ty) (r : Release Ty) (q : Place) :=
   concretizesB d.tc d.val d.store d.act r.1 q = true
 
 /-- A list with pairwise separate selections and a bound on where they lie. -/
-structure Separate (d : Site Ty) (rs : List (Release Ty)) (P : Place → Prop) : Prop where
+structure Separate (d : ReleaseSite Ty) (rs : List (Release Ty)) (P : Place → Prop) : Prop where
   apart : rs.Pairwise fun r s => ∀ q, d.picks r q → d.picks s q → False
   bound : ∀ r ∈ rs, ∀ q, d.picks r q → P q
 
-variable {d : Site Ty} {rs ss : List (Release Ty)} {P Q U : Place → Prop}
+variable {d : ReleaseSite Ty} {rs ss : List (Release Ty)} {P Q U : Place → Prop}
 
 theorem Separate.nil : Separate d [] P := ⟨.nil, by simp⟩
 
@@ -102,11 +102,11 @@ theorem indexed {α : Type} {xs : List α} {f : α → Option (Release Ty)}
 
 theorem binding {x : String} {t : Ty} {q : Place}
     (h : d.picks (bindingLoc x, t) q) : q = Place.binding d.act x := by
-  simpa [Site.picks, bindingLoc, concretizesB, concretize, rootSel, Sel.places] using h
+  simpa [ReleaseSite.picks, bindingLoc, concretizesB, concretize, rootSel, Sel.places] using h
 
 /-! ## The siblings of one moved field -/
 
-def AtPath (d : Site Ty) (x : String) (pre : List (StepR Ty)) (p : Place) :=
+def AtPath (d : ReleaseSite Ty) (x : String) (pre : List (StepR Ty)) (p : Place) :=
   concretize d.tc d.val d.store d.act ⟨.binding x, pre⟩ = some (.one p)
 
 theorem AtPath.next {x : String} {pre : List (StepR Ty)} {p : Place} (h : AtPath d x pre p)
@@ -133,7 +133,7 @@ theorem children {x : String} {pre : List (StepR Ty)} {p : Place} (hp : AtPath d
     have h := hp.next (hs j)
     unfold AtPath at h
     have eq : q = p.below [j] := by
-      simpa [Site.picks, concretizesB, h, Sel.places] using hq
+      simpa [ReleaseSite.picks, concretizesB, h, Sel.places] using hq
     exact ⟨by simp [eq, NextLevel, Place.below], eq⟩
   · intro j k q hj hk
     simpa [Place.below] using congrArg Place.path (hj.symm.trans hk)
@@ -201,7 +201,7 @@ theorem sourceNames {prog : OwnProgram Ty} {b : Body Ty} (h : namesFormed prog =
     have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp h b hb)).2
     simpa using List.all_eq_true.mp hall x (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
 
-def From (d : Site Ty) (q : Place) (x : String) :=
+def From (d : ReleaseSite Ty) (q : Place) (x : String) :=
   q.root = .binding d.act x ∧ machineName x = false
 
 theorem From.unique {q : Place} {x y : String} (hx : From d q x) (hy : From d q y) : x = y :=
@@ -213,7 +213,7 @@ def protectedMove (ws : List String) : Leaf Ty → Bool
   | .use ⟨.binding x, _ :: _⟩ .move => !ws.contains x
   | _ => true
 
-structure Uses (d : Site Ty) (ws : List String) (a b : AState Ty) (rs : List (Release Ty)) : Prop where
+structure Uses (d : ReleaseSite Ty) (ws : List String) (a b : AState Ty) (rs : List (Release Ty)) : Prop where
   sub : ∀ x ∈ b.live, x ∈ a.live
   parts : Separate d rs fun q => ∃ x, From d q x ∧ x ∈ a.live ∧ x ∉ b.live ∧ x ∉ ws
 
@@ -435,11 +435,11 @@ theorem call (names : SourceNames c.body) (ha : Good a)
 end ExitPlaces
 namespace ExitPlaces
 
-variable {Ty : Type} {d : Site Ty} {k : Nat}
+variable {Ty : Type} {d : ReleaseSite Ty} {k : Nat}
 
 def TempName (k : Nat) (x : String) := x = tempName "old" k ∨ ∃ i, x = coverName k i
 
-def Temp (d : Site Ty) (k : Nat) (q : Place) := ∃ x, q.root = .binding d.act x ∧ TempName k x
+def Temp (d : ReleaseSite Ty) (k : Nat) (q : Place) := ∃ x, q.root = .binding d.act x ∧ TempName k x
 
 theorem TempName.reserved {x : String} (h : TempName k x) : machineName x = true := by
   have dollar (s : String) : machineName ("$" ++ s) = true := by
@@ -524,10 +524,10 @@ theorem covered (l : Leaf Ty) (cov : List Nat) (fs : List Ty)
 
 variable {a b s : AState Ty} {now later : List String} {rs ts : List (Release Ty)}
 
-def Here (d : Site Ty) (k : Nat) (a b : AState Ty) (later : List String) (q : Place) :=
+def Here (d : ReleaseSite Ty) (k : Nat) (a b : AState Ty) (later : List String) (q : Place) :=
   (∃ x, From d q x ∧ x ∈ a.live ∧ x ∉ b.live ∧ x ∉ later) ∨ Temp d k q
 
-structure EventParts (d : Site Ty) (k : Nat) (a b : AState Ty) (now later : List String)
+structure EventParts (d : ReleaseSite Ty) (k : Nat) (a b : AState Ty) (now later : List String)
     (rs : List (Release Ty)) : Prop where
   adds : Adds a b now
   parts : Separate d rs (Here d k a b later)
@@ -742,7 +742,7 @@ theorem exit (body : Body Ty) (names : SourceNames body) (a : AState Ty)
 
 /-- In the remaining events a released owner is live already or
 written by a remaining event. A temporary carries a remaining index. -/
-def Remaining (d : Site Ty) (k : Nat) (a : AState Ty) (ws : List String) (q : Place) :=
+def Remaining (d : ReleaseSite Ty) (k : Nat) (a : AState Ty) (ws : List String) (q : Place) :=
   (∃ x, From d q x ∧ (x ∈ a.live ∨ x ∈ ws)) ∨ ∃ j, k ≤ j ∧ Temp d j q
 
 omit [DecidableEq Ty] in
@@ -788,7 +788,7 @@ theorem inputs_cons (e : Ev Ty) (es : List (Ev Ty)) :
     | call _ _ _ _ tail => cases tail <;> rfl
     | _ => rfl
 
-theorem node (d : Site Ty) (c : Ctx Ty) (names : SourceNames c.body)
+theorem node (d : ReleaseSite Ty) (c : Ctx Ty) (names : SourceNames c.body)
     (k : Nat) (a : AState Ty) (es : List (Ev Ty)) (ha : Good a)
     (formed : ∀ e ∈ es, e.referentFormed c = true)
     (inputs : releaseEventsFormed es = true)
@@ -867,7 +867,7 @@ theorem distinctReleases : DistinctReleases := by
   have declared := sourceNames names (List.mem_of_getElem? hb)
   unfold nodeFormed at formed
   have refs := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).1).2
-  let d : Site Ty := ⟨R.tc, R.val m f, store, f.act⟩
+  let d : ReleaseSite Ty := ⟨R.tc, R.val m f, store, f.act⟩
   have sep := ExitPlaces.node d (ctxAt R.tc (R.pr fn) b j) declared 0 a nd.evs good
     (List.all_eq_true.mp refs) inputs (running_event_not_rejected hr hb hn state)
   apply concrete sep

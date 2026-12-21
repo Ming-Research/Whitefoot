@@ -43,7 +43,7 @@ private def resultTypesAt (_ : SourcePt) (callee : SourceFn) : Option (List Ty) 
   | "new_pair" => some [sharedByte, byte]
   | _ => none
 
-private def typedParams (bindings : List (String × String) := []) : Params :=
+private def typedParams (bindings : List (String × String) := []) : RowParams :=
   (releasing bindings).withResultTypes typeCells resultTypesAt
 
 private def relevant (trace : List Event) : List (StrandId × EvKind) :=
@@ -56,7 +56,7 @@ private def relevant (trace : List Event) : List (StrandId × EvKind) :=
       | _ => none
     | _ => none
 
-private def check (name text : String) (resultTypes : List Ty) (params : Params)
+private def check (name text : String) (resultTypes : List Ty) (params : RowParams)
     (expected : List (StrandId × EvKind)) : List String :=
   let drops := resultTypes.all (decideDrop (Inventory.of []) [])
   let typing : SourceTyping := { viewTyping with resultDrops := fun _ => drops }
@@ -66,7 +66,7 @@ private def check (name text : String) (resultTypes : List Ty) (params : Params)
     problem (endsWith o 0) s!"{name}: {shown o}" ++
     problem (events == expected) s!"{name}: expected the ordered lifecycle and join events"
 
-private def waitsDuringCleanup (text : String) (params : Params) (obj : ObjId) : Bool :=
+private def waitsDuringCleanup (text : String) (params : RowParams) (obj : ObjId) : Bool :=
   match codeFor text params with
   | none => false
   | some c =>

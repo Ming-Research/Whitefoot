@@ -11,7 +11,7 @@ about one program judges and executes one reading of it. What a view needs of
 a part not built yet, a type's cells and its drop property (part L3), the
 kind of a handle and the types a guard reaches (parts L3 and L4), comes from
 a `SourceTyping`; what a name resolves to comes from the rows' own
-parameters (`Params.callee`).
+parameters (`RowParams.callee`).
 -/
 
 namespace Kernel
@@ -46,7 +46,7 @@ reads it: its callee's `waits` [WAIT-1] and reference parameters, as the
 function the callee resolves to declares them, and whether its result type
 has the drop property. A callee that resolves to no function of the source
 does not wait. -/
-def startingAt (prm : Params) (src : Source) (ty : SourceTyping) (location : String) (place : StartPlace)
+def startingAt (prm : RowParams) (src : Source) (ty : SourceTyping) (location : String) (place : StartPlace)
     (n : Tree) : StartingCall :=
   match prm.callee src (callPath n) with
   | .function g =>
@@ -71,7 +71,7 @@ standing as the whole right side of a binding statement, as a whole
 statement, or as an operand of the statement; and every one a declaration
 holds outside its function body, in a signature, a contract clause or a type
 invariant. -/
-def startingCallsOf (prm : Params) (src : Source) (ty : SourceTyping) : List StartingCall :=
+def startingCallsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List StartingCall :=
   (src.fns.flatMap fun f =>
     f.positions.flatMap fun p =>
       match stmtAt f.body p with
@@ -109,7 +109,7 @@ parameter; the types its guard reaches, from typing; and whether its guard
 or a statement of its block names its binding. A statement on a read-only
 handle writes nothing here: the paths a call writes through its reference
 parameters [EFF-5] wait for part L6. -/
-def atomicStmtsOf (prm : Params) (src : Source) (ty : SourceTyping) : List AtomicStmt :=
+def atomicStmtsOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List AtomicStmt :=
   src.fns.flatMap fun f =>
     f.positions.filterMap fun p =>
       match stmtAt f.body p with
@@ -154,7 +154,7 @@ def atomicStmtsOf (prm : Params) (src : Source) (ty : SourceTyping) : List Atomi
 `shareTypes` reads it: the type arguments of each call whose callee makes a
 shared object or a further handle to one, as a state, and of each that makes
 a frozen object, as a value. -/
-def shareCasesOf (prm : Params) (src : Source) (ty : SourceTyping) : List ShareCase :=
+def shareCasesOf (prm : RowParams) (src : Source) (ty : SourceTyping) : List ShareCase :=
   src.fns.flatMap fun f =>
     f.positions.flatMap fun p =>
       match stmtAt f.body p with
@@ -174,7 +174,7 @@ def shareCasesOf (prm : Params) (src : Source) (ty : SourceTyping) : List ShareC
 /-- The rejections chapter 12's judgments give a source: each starting
 call's [WAIT-3], each atomic statement's [SHARE-2] and each shared object's
 type argument's [SHARE-1], in that order. -/
-def sourceRejections (prm : Params) (src : Source) (ty : SourceTyping) : List Rejection :=
+def sourceRejections (prm : RowParams) (src : Source) (ty : SourceTyping) : List PermissionRejection :=
   (startingCallsOf prm src ty).filterMap startingCall ++
     (atomicStmtsOf prm src ty).filterMap (atomicStatement ty.table) ++
     (shareCasesOf prm src ty).filterMap (shareTypes ty.table)

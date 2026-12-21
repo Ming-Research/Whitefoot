@@ -30,12 +30,12 @@ def RowsFixed [Code C P] (c : C) (hdr : P → ActId → Atomic) (W : Owned → L
 
 /-- The common-walk premise applies to the two sources of release functions
 in a program. Other programs may use different type walks. -/
-structure Params.Walks (prm : Params) (src : Source) (W : Owned → List ObjId) : Prop where
+structure RowParams.Walks (prm : RowParams) (src : Source) (W : Owned → List ObjId) : Prop where
   create : ∀ path k w, prm.callee src path = .object (.create k w) → w = W
   release : ∀ pt act gone, ∀ e ∈ prm.release pt act gone, e.2 = W
   resultRelease : ∀ pt f w, prm.resultRelease pt f = some w → w = W
 
-theorem sourceRowOf_fixed {prm : Params} {src : Source} {W : Owned → List ObjId}
+theorem sourceRowOf_fixed {prm : RowParams} {src : Source} {W : Owned → List ObjId}
     (hw : prm.Walks src W) (info : PosLookup) (pt : SourcePt) (act : ActId) :
     RowFinishes (FixedControl (atomicHeaderBy info prm src) W pt act)
       (sourceRowOf prm src info pt act) := by

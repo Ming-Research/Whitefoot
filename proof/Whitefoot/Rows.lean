@@ -20,7 +20,7 @@ its join site's joins [WAIT-3], 7 and 8 for an atomic statement's end and
 the edge after it, and 9 for a return after the joins of the contexts its
 activation started.
 
-What the later parts own enters as parameters (`Params`): the value of an
+What the later parts own enters as parameters (`RowParams`): the value of an
 operation table row (part L5), what a callee resolves to (part L13), the
 places an edge releases, the walks for those places and unbound results,
 the path step of a field selection, and the subscript cell of a base
@@ -175,7 +175,7 @@ structure SourcePt where
   deriving DecidableEq, Repr, Inhabited
 
 /-- What the later parts give the rows. -/
-structure Params where
+structure RowParams where
   /-- Part L5, the operation table [OP-17]: the result of a row, named by its
   spelling or by the row a callee resolves to, at the type arguments a call
   writes and the operand values, or why its domain does not hold. -/
@@ -854,7 +854,7 @@ def callArgs (kids : List Tree) : List (Option String × Tree) :=
   | _ => []
 
 /-- What a call node's callee resolves to. -/
-def resolveCall (prm : Params) (src : Source) (call : Tree) : Callee :=
+def resolveCall (prm : RowParams) (src : Source) (call : Tree) : Callee :=
   match call.kids.find? (·.prod == "callee") with
   | some c => prm.callee src (calleePath (c.tokens.length * 4 + 8) c)
   | none => .unresolved "a call with no callee"
@@ -905,7 +905,7 @@ mutual
 /-- Go on from the value of an atom: a literal's value; a `move`, which
 consumes its place; a place, which reads it; a borrow, a reference naming
 its place, which reads or writes nothing of the referent [GRAM-13]. -/
-def withAtom {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Tree → (Held → Row Q) → Row Q
+def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Tree → (Held → Row Q) → Row Q
   | 0, _, _ => .outside "an atom nested deeper than its tokens"
   | fuel + 1, n, k =>
     match n.kids with
@@ -921,7 +921,7 @@ def withAtom {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Lis
 -- spec TABLE.construct ebcf12c817770310
 /-- Go on from the place a `place` node names: its base binding, then each
 step, base before offset [GRAM-13]. -/
-def withPlace {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Tree → (Place → Row Q) → Row Q
+def withPlace {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Tree → (Place → Row Q) → Row Q
   | 0, _, _ => .outside "a place nested deeper than its tokens"
   | fuel + 1, n, k =>
     match n.kids with
@@ -942,7 +942,7 @@ whose path step part L4 gives; a subscript, whose offset atom is evaluated
 after its base; a run of elements, which part L4 gives; and a referent step,
 which reads the reference its place holds, through a range reference only
 as the base of a subscript [GRAM-13, REF-4]. -/
-def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Place → List Tree → (Place → Row Q) → Row Q
+def withSteps {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Place → List Tree → (Place → Row Q) → Row Q
   | 0, _, _, _ => .outside "a place nested deeper than its tokens"
   | _ + 1, p, [], k => k p
   | fuel + 1, p, s :: rest, k =>
@@ -994,7 +994,7 @@ def withSteps {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Li
 end
 
 /-- Go on from the values of atoms, in order. -/
-def withAtoms {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) : List Tree → (List Held → Row Q) → Row Q
+def withAtoms {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) : List Tree → (List Held → Row Q) → Row Q
   | [], k => k []
   | a :: as, k => withAtom prm src act scope fuel a fun v => withAtoms prm src act scope fuel as fun vs => k (v :: vs)
 
@@ -1018,7 +1018,7 @@ application, its truth row over its atoms by position [GRAM-5]; a
 construction, its fields in declared order; or the exchange, which writes
 each of its two places [GRAM-13]. An infix or comparison operator names its
 operation table row by its spelling [GRAM-6]. -/
-def withExpr {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) (e : Tree) (k : Held → Row Q) : Row Q :=
+def withExpr {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) (e : Tree) (k : Held → Row Q) : Row Q :=
   let operate : String → List String → List Held → Row Q := fun row targs hs =>
     match ownedAll hs with
     | some vs => fromResult (prm.operation row targs vs) k
@@ -1054,14 +1054,14 @@ def withExpr {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : Lis
   | _ => .outside "an expression of no form"
 
 /-- Go on from the values of expressions that enter no function, in order. -/
-def withExprs {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) :
+def withExprs {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) :
     List Tree → (List Held → Row Q) → Row Q
   | [], k => k []
   | e :: rest, k => withExpr prm src act scope fuel e fun h => withExprs prm src act scope fuel rest fun hs => k (h :: hs)
 
 /-- The function an expression calls, with its named arguments, when it is a
 call without a marker whose callee resolves to a function of the source. -/
-def callOf (prm : Params) (src : Source) (e : Tree) : Option (SourceFn × List (String × Tree)) :=
+def callOf (prm : RowParams) (src : Source) (e : Tree) : Option (SourceFn × List (String × Tree)) :=
   match e.kids with
   | [.node "call" ck] =>
     if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
@@ -1077,7 +1077,7 @@ def callOf (prm : Params) (src : Source) (e : Tree) : Option (SourceFn × List (
 /-- The function a starting call calls, with its named arguments: an
 expression that is a call marked `spawn` whose callee resolves to a function
 of the source [WAIT-3]. -/
-def spawnOf (prm : Params) (src : Source) (e : Tree) : Option (SourceFn × List (String × Tree)) :=
+def spawnOf (prm : RowParams) (src : Source) (e : Tree) : Option (SourceFn × List (String × Tree)) :=
   match spawnCall? e with
   | some ck =>
     match resolveCall prm src (.node "call" ck) with
@@ -1090,7 +1090,7 @@ def spawnOf (prm : Params) (src : Source) (e : Tree) : Option (SourceFn × List 
 
 /-- What an expression that is an unmarked call of a prelude function making
 an object or a handle does, with its argument atoms [EXEC-2]. -/
-def objectOf (prm : Params) (src : Source) (e : Tree) : Option (ObjectOp × List Tree) :=
+def objectOf (prm : RowParams) (src : Source) (e : Tree) : Option (ObjectOp × List Tree) :=
   match e.kids with
   | [.node "call" ck] =>
     if hasLeaf ck "musttail" || hasLeaf ck "spawn" then none
@@ -1101,7 +1101,7 @@ def objectOf (prm : Params) (src : Source) (e : Tree) : Option (ObjectOp × List
   | _ => none
 
 /-- Go on from named argument values. -/
-def withArgs {Q : Type} (prm : Params) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) (as : List (String × Tree)) (k : List (String × Held) → Row Q) : Row Q :=
+def withArgs {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) (fuel : Nat) (as : List (String × Tree)) (k : List (String × Held) → Row Q) : Row Q :=
   withAtoms prm src act scope fuel (as.map (·.2)) fun hs => k ((as.map (·.1)).zip hs)
 
 /-- The first point of a function, with what the walk to it passes. -/
@@ -1114,7 +1114,7 @@ def entryWith (g : SourceFn) : SourcePt × List Passed :=
 def entryOf (g : SourceFn) : SourcePt := (entryWith g).1
 
 /-- Evaluate the arguments and enter the callee with the supplied continuation. -/
-def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source)
+def callRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (src : Source)
     (act : ActId) (scope : List (String × String)) (fuel : Nat) (g : SourceFn)
     (as : List (String × Tree)) (dest : Option Place) (resume : Option Q) : Row Q :=
   withArgs prm src act scope fuel as fun args =>
@@ -1159,7 +1159,7 @@ values, which part L4 gives, then the point, which `mk` makes from the point
 and what the walk to it passes [STOR-3, GRAM-13]. An edge that leaves an
 atomic block other than at its end ends outside the model
 (`leavingAtomic`). -/
-def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (info : PosLookup) (f : SourceFn) (act : ActId)
+def edge {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (info : PosLookup) (f : SourceFn) (act : ActId)
     (fromPos : SPos) (fromPhase : Nat) (target : Option Arrival) : Row Q :=
   match target with
   | none => .outside whyNormalExit
@@ -1184,7 +1184,7 @@ def rowTest : Row Bool → Test
 
 /-- The header depends on the statement and activation. Reading the handle
 determines its target independently of this test. -/
-def atomicHeader (prm : Params) (src : Source) (pt : SourcePt) (act : ActId)
+def atomicHeader (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId)
     (pi : PosInfo) (x : String) (readOnly : Bool) : Atomic :=
   let binder := binderName x (pt.pos ++ [0])
   let test : Test := match atomicGuard? pi.stmt with
@@ -1199,7 +1199,7 @@ def atomicHeader (prm : Params) (src : Source) (pt : SourcePt) (act : ActId)
 
 /-- Recover the header at a point. A point without a header cannot begin
 an atomic statement, so its value here is immaterial to a run. -/
-def atomicHeaderBy (info : PosLookup) (prm : Params) (src : Source) (pt : SourcePt) (act : ActId) : Atomic :=
+def atomicHeaderBy (info : PosLookup) (prm : RowParams) (src : Source) (pt : SourcePt) (act : ActId) : Atomic :=
   match src.fn? pt.fn with
   | some f =>
     match info f pt.pos with
@@ -1216,7 +1216,7 @@ abbrev atomicHeaderAt := atomicHeaderBy posInfo
 /-- The arm a scrutinee's value selects: the variant arm of its tag, the
 literal arm of its integer, or the final else arm when no value arm has it
 [GRAM-12]. An arm naming a const waits for part L3's const values. -/
-def selectArm (prm : Params) (src : Source) (arms : List Tree) (v : Owned) : Except String Nat :=
+def selectArm (prm : RowParams) (src : Source) (arms : List Tree) (v : Owned) : Except String Nat :=
   let headed := (List.range arms.length).zip arms
   let hit : Option (Except String Nat) := headed.findSome? fun (i, a) =>
     match a.kids with
@@ -1292,7 +1292,7 @@ object or a further handle [EXEC-2]. An atomic statement reads its handle,
 binds the reference to the object's state and begins; its block's end
 completes it (phase 7) and its edge follows (phase 8) [SHARE-2, SHARE-3]. A
 `musttail` call waits for the machine's tail transfer. -/
-def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params) (src : Source) (info : PosLookup)
+def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (act : ActId) : Row Q :=
   match pt.caller, src.fn? pt.fn with
   | some _, _ => .outside "a member entry without its site"
@@ -1628,7 +1628,7 @@ def sourceRowWith {Q : Type} (mk : SourcePt → List Passed → Q) (prm : Params
 
 /-- The row at a point of a source's code, for an activation, with plain
 points. -/
-def sourceRowOf (prm : Params) (src : Source) (info : PosLookup) (pt : SourcePt) (act : ActId) : Row SourcePt :=
+def sourceRowOf (prm : RowParams) (src : Source) (info : PosLookup) (pt : SourcePt) (act : ActId) : Row SourcePt :=
   sourceRowWith (fun q _ => q) prm src info pt act
 
 /-- The first point of a source's code: its entry's. -/
@@ -1641,7 +1641,7 @@ def Source.entryPt (src : Source) : SourcePt :=
 position data its steps look up. -/
 structure SourceCode where
   source : Source
-  params : Params
+  params : RowParams
   memo : Memo := Memo.of source
 
 instance : Code SourceCode SourcePt where
@@ -1653,7 +1653,7 @@ derivation tree (`posInfo`), with no memo: the same rows as `SourceCode`'s,
 in a form the kernel evaluates, which a statement about one program names. -/
 structure SourceCodeK where
   source : Source
-  params : Params
+  params : RowParams
 
 instance : Code SourceCodeK SourcePt where
   entry c := c.source.entryPt

@@ -107,7 +107,7 @@ def SymEdge.referenceWrites {σ : StateSetting} (e : SymEdge σ) (f : SourceFn) 
 /-- Recover the names given to a bound start's arguments by phase 0.
 Only that phase executes the argument acts. The join uses those names
 in the state that arrives at the join, with no second evaluation. -/
-def startInfo {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source)
+def startInfo {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     (rd : ActReads σ) (fuel : Nat) (ck : List Tree) (launch joinName : String → String) :
     Option (CallInfo σ) := do
   let (g, args) ← spawnOf prm src (.node "expr" [.node "call" ck])
@@ -119,7 +119,7 @@ def startInfo {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (sr
 
 -- spec SHARE-2 1e6eadba342a1a2b
 /-- The edges of a point's row, as `sourceRowWith` makes its steps. -/
-def symEdgesOf {σ : StateSetting} (prm : Params) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
+def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (pt : SourcePt) : List (SymEdge σ) :=
   match stmtAt f.body pt.pos with
   | none => []

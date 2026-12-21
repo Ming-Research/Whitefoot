@@ -361,7 +361,7 @@ def Judges.loopPermits (J : Judges Q) (it : Member Q) : Bool :=
   J.pairPermits .loop [it] it it
 
 /-- A rejection: the rule, the location and the payload [DIAG-1]. -/
-structure Rejection where
+structure PermissionRejection where
   rule : String
   location : String
   payload : String
@@ -397,10 +397,10 @@ the steps hold is the obligation derived with their relations; one that does
 not hold, over a ceiling included, rejects with the first pair left
 overlapping. A certificate without steps asks the derivation to prove the
 obligation, and is never redundant. -/
-def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option Rejection :=
+def Judges.certificate (J : Judges Q) (l : CertifiedLoop Q) : Option PermissionRejection :=
   let acc := J.accOf .certificate [l.iteration]
   let byBasis : Q → Q → Derived := fun p q => if J.basis p q then .proved else .notProved
-  let leftOverlapping (rels : List Stated) : Option Rejection :=
+  let leftOverlapping (rels : List Stated) : Option PermissionRejection :=
     (firstOverlapping (J.separateWith rels) acc l.iteration).map fun (i, j) =>
       { rule := "PAR-3", location := l.location,
         payload := s!"the accesses {i} and {j} of two iterations are left overlapping" }

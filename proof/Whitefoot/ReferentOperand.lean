@@ -61,7 +61,7 @@ def referentAtom? (scope : List (String × String)) (b : Tree) : Option String :
 
 /-- The operation and binding of `set … = a op x^` at the statement's
 initial phase, where evaluating `a` keeps the store. -/
-def referentOperandSite? (_prm : Params) (src : Source) (info : PosLookup) (pt : SourcePt) :
+def referentOperandSite? (_prm : RowParams) (src : Source) (info : PosLookup) (pt : SourcePt) :
     Option (String × String) :=
   match src.fn? pt.fn with
   | none => none
@@ -104,7 +104,7 @@ and the store in which the binding and then the place it names are
 read through the executing strand's copies. The resulting owned value is
 the second operand, whether the operation fails or gives a value to `k`. -/
 def InfixReadsReferent : Prop :=
-  ∀ {P : Type} (prm : Params) (src : Source) (act : ActId) scope fuel (e a op b : Tree)
+  ∀ {P : Type} (prm : RowParams) (src : Source) (act : ActId) scope fuel (e a op b : Tree)
     (k : Held → Row P) (R : StrandReach) (s : Store) acc r,
     e.kids = [a, .node "infix_tail" [op, b]] → referentAtom? scope b = some r →
     let res := execRow R (withExpr prm src act scope fuel e k) s acc
