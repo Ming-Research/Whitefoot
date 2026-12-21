@@ -210,11 +210,9 @@ theorem deps_desc (path : Path) (ty : σ.Ty) (a : Owned) (q : LayoutQuery) :
 
 theorem map_ofNat_inj : ∀ {a b : Option Nat}, a.map Int.ofNat = b.map Int.ofNat → a = b
   | none, none, _ => rfl
-  | some _, some _, h => by
-    first
-      | (simp at h; rw [h])
-      | (simp at h; subst h; rfl)
-      | simp_all
+  | some a, some b, h => by
+    have h' : Int.ofNat a = Int.ofNat b := Option.some.inj h
+    rw [Int.ofNat.inj h']
   | none, some _, h => by simp at h
   | some _, none, h => by simp at h
 
@@ -485,7 +483,7 @@ theorem obs_payload {v f : String} {rest : ObservationPath} {path : Path} {ty : 
           rw [selPayload_some hv hp w]
           rw [hw] at ho
           simp only [Option.bind_some] at ho
-          rw [if_pos ho]
+          simp only [ho, ↓reduceIte]
         obtain ⟨v1, c1⟩ := partStep_vl (parents := fun _ => []) (sel := selPayload σ.toRelSetting v f) h1 (hs o1 hc)
         obtain ⟨v2, c2⟩ := partStep_vl (parents := fun _ => []) (sel := selPayload σ.toRelSetting v f) h2 (hs o2 (by rw [← htag]; exact hc))
         refine ⟨path ++ [i], el, v1, v2, ?_⟩
@@ -498,7 +496,7 @@ theorem obs_payload {v f : String} {rest : ObservationPath} {path : Path} {ty : 
           rw [selPayload_some hv hp w]
           rw [hw] at ho
           simp only [Option.bind_some] at ho
-          rw [if_neg ho]
+          simp only [ho, Bool.false_eq_true, ↓reduceIte]
         rw [partStep_vl_none (parents := fun _ => []) (sel := selPayload σ.toRelSetting v f) h1 (hs o1 hc),
           partStep_vl_none (parents := fun _ => []) (sel := selPayload σ.toRelSetting v f) h2 (hs o2 (by rw [← htag]; exact hc))]
         exact ⟨path, ty, obsRel_none _ _ _⟩
@@ -582,6 +580,375 @@ theorem obs_deref {rest : ObservationPath} {path : Path} {ty : σ.Ty}
     · obtain ⟨-, w, hw⟩ := ho c t e rfl
       exact deref_valued H x hw t e
   exact ⟨hd F a o1 h1, hd G b o2 h2⟩
+
+/-! ## A range's referent against its private vector -/
+
+/-- Equal projected observations of a range's referent and of its private
+vector give, at an index the range has, equal observations of the element. -/
+theorem op_index_proj {z : Int} {rest : ObservationPath} {ty el : σ.Ty} {a b : Owned}
+    (he : σ.element ty = some el) (hz : 0 ≤ z ∧ z.toNat < a.partCount) (hlen : a.partCount = b.partCount)
+    (h : observePath σ (fun _ => none) (.index z :: rest) [] ty (some a) true =
+      observePath σ (fun _ => none) (.index z :: rest) [] ty (some b) true) :
+    OP σ rest [z.toNat] el (a.at? [z.toNat]) = OP σ rest [z.toNat] el (b.at? [z.toNat]) := by
+  have hz' : 0 ≤ z ∧ z.toNat < b.partCount := by rw [← hlen]; exact hz
+  simp [observePath, he, hz.1, hz.2, hz'.2] at h
+  exact h
+
+/-- A range reference's referent at the source, and the value of its private
+vector at the rewrite, whose projected observations along `L` agree: the
+elements the store holds at the range's places are owned values or nothing. -/
+def RangeRel (L : ObservationPath) (ty : σ.Ty) (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
+  ∃ (s : Store) (b : Place) (es : List Place) (ps : Parts) (r : Root) (e1 e2 : Bool) (el : σ.Ty),
+    o1 = some (.through s (.range b es), ty, e1) ∧
+    o2 = some (.held r (.owned (.agg false 0 ps)), σ.projectionTy ty, e2) ∧
+    σ.element ty = some el ∧ ps.length = es.length ∧
+    (∀ p ∈ es, (s.get? p).isSome = (ownedAt s p).isSome) ∧
+    observePath σ (fun _ => none) L [] ty (some (projectRange s es)) true =
+      observePath σ (fun _ => none) L [] ty (some (.agg false 0 ps)) true
+
+theorem partCount_projectRange (s : Store) (es : List Place) :
+    (projectRange s es).partCount = es.length := by
+  simp only [projectRange, Owned.partCount, projectSlots_length]
+
+/-- A subscript of a range's referent reads, at the source, the element the
+store holds at the range's place, and at the rewrite the same element of the
+private vector. -/
+theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty : σ.Ty}
+    {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : RangeRel (.index z :: rest) ty o1 o2) :
+    ∃ path ty', ObsRel rest path ty' (o1.bind (stepIndex σ.toRelSetting z))
+      (o2.bind (stepIndex σ.toRelSetting z)) := by
+  obtain ⟨s, b, es, ps, r, e1, e2, el, rfl, rfl, he, hlen, hown, hobs⟩ := h
+  obtain ⟨hpe, -, -, hslot⟩ := hL.projection_slots ty el he
+  -- The rewrite's subscript of the private vector.
+  have hS := hslot ps z
+  have tgt : stepIndex σ.toRelSetting z (.held r (.owned (.agg false 0 ps)), σ.projectionTy ty, e2) =
+      if 0 ≤ z ∧ z.toNat < es.length then
+        ((Owned.agg false 0 ps).at? [z.toNat]).map fun w => (Cursor.value w, el, e2)
+      else none := by
+    rw [stepIndex_plain z _ _ e2 (by intro s' hd h'; cases h')]
+    simp only [plainIndex, hpe, Cursor.value?]
+    by_cases hz : 0 ≤ z ∧ z.toNat < ps.length
+    · rw [if_pos hz] at hS
+      cases hk : σ.slot (σ.projectionTy ty) (.agg false 0 ps) z with
+      | none => rw [hk] at hS; cases hS
+      | some k =>
+        rw [hk] at hS
+        have hk' : σ.toRelSetting.slotPath (σ.projectionTy ty) k = [z.toNat] := Option.some.inj hS
+        have hsp : σ.toRelSetting.slotsPath (σ.projectionTy ty) = [] ∧ k = z.toNat := by
+          unfold RelSetting.slotPath at hk'
+          rcases h0 : σ.toRelSetting.slotsPath (σ.projectionTy ty) with _ | ⟨x, l⟩
+          · rw [h0] at hk'
+            exact ⟨rfl, by simpa using hk'⟩
+          · rw [h0] at hk'
+            simp at hk'
+        have hz' : 0 ≤ z ∧ z.toNat < es.length := by rw [← hlen]; exact hz
+        rw [if_pos hz']
+        simp only [hsp.1, hsp.2, Cursor.part, List.nil_append]
+        rfl
+    · rw [if_neg hz] at hS
+      have hk : σ.slot (σ.projectionTy ty) (.agg false 0 ps) z = none := by
+        cases hk : σ.slot (σ.projectionTy ty) (.agg false 0 ps) z with
+        | none => rfl
+        | some k => rw [hk] at hS; cases hS
+      have hz' : ¬ (0 ≤ z ∧ z.toNat < es.length) := by rw [← hlen]; exact hz
+      rw [if_neg hz']
+      simp [hk]
+  -- The source's subscript of the range's referent.
+  have src : stepIndex σ.toRelSetting z (.through s (.range b es), ty, e1) =
+      if 0 ≤ z ∧ z.toNat < es.length then
+        (ownedAt s (es[z.toNat]?.getD b)).map fun w => (Cursor.place s (es[z.toNat]?.getD b), el, e1)
+      else none := by
+    by_cases hz : 0 ≤ z ∧ z.toNat < es.length
+    · rw [if_pos hz]
+      have hget : es[z.toNat]? = some es[z.toNat] := List.getElem?_eq_getElem hz.2
+      have hz0 : decide (0 ≤ z) = true := by simp [hz.1]
+      have hmem : es[z.toNat] ∈ es := List.getElem_mem hz.2
+      have ho := hown _ hmem
+      simp only [stepIndex, he, derefStep, hget, Option.map_some, Option.getD_some, hz0, Bool.true_and]
+      cases hg : s.get? es[z.toNat] with
+      | none =>
+        have : ownedAt s es[z.toNat] = none := by simp [ownedAt, hg]
+        simp [this]
+      | some hd =>
+        cases hd with
+        | owned w =>
+          have : ownedAt s es[z.toNat] = some w := by simp [ownedAt, hg]
+          simp [this]
+        | ref q => simp [ownedAt, hg] at ho
+        | range q qs => simp [ownedAt, hg] at ho
+    · rw [if_neg hz]
+      by_cases h0 : 0 ≤ z
+      · have hn : es[z.toNat]? = none := List.getElem?_eq_none (by omega)
+        simp [stepIndex, he, derefStep, hn]
+      · have hz0 : decide (0 ≤ z) = false := by simp [h0]
+        cases hg : es[z.toNat]? with
+        | none => simp [stepIndex, he, derefStep, hg]
+        | some q => simp [stepIndex, he, derefStep, hg, hz0]
+  simp only [Option.bind_some]
+  rw [src, tgt]
+  by_cases hz : 0 ≤ z ∧ z.toNat < es.length
+  · rw [if_pos hz, if_pos hz]
+    have hget : es[z.toNat]? = some es[z.toNat] := List.getElem?_eq_getElem hz.2
+    have hcount : (projectRange s es).partCount = (Owned.agg false 0 ps).partCount := by
+      simp only [partCount_projectRange, Owned.partCount, hlen]
+    have hobs' := op_index_proj he (by rw [partCount_projectRange]; exact hz) hcount hobs
+    have hpr : (projectRange s es).at? [z.toNat] = ownedAt s es[z.toNat] := by
+      rw [projectRange_at, hget]
+      simp
+    refine ⟨[z.toNat], el, ?_, ?_, ?_⟩
+    · intro c t e hce
+      simp only [hget, Option.getD_some] at hce
+      cases hw : ownedAt s es[z.toNat] with
+      | none => rw [hw] at hce; cases hce
+      | some w =>
+        rw [hw] at hce
+        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hce
+        obtain ⟨rfl, rfl, -⟩ := hce
+        refine ⟨rfl, w, ?_⟩
+        simp only [Cursor.value?]
+        simp only [ownedAt] at hw
+        split at hw
+        · rename_i v hv
+          rw [hv]
+          exact congrArg some (Option.some.inj hw)
+        · cases hw
+    · intro c t e hce
+      cases hw : (Owned.agg false 0 ps).at? [z.toNat] with
+      | none => rw [hw] at hce; cases hce
+      | some w =>
+        rw [hw] at hce
+        simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hce
+        obtain ⟨rfl, rfl, -⟩ := hce
+        exact ⟨rfl, w, rfl⟩
+    · have c1 : cvo ((ownedAt s (es[z.toNat]?.getD b)).map fun w => (Cursor.place s (es[z.toNat]?.getD b), el, e1)) =
+          ownedAt s es[z.toNat] := by
+        simp only [hget, Option.getD_some]
+        cases hw : ownedAt s es[z.toNat] with
+        | none => rfl
+        | some w =>
+          simp only [Option.map_some, cvo, Option.bind_some, Cursor.value?]
+          simp only [ownedAt] at hw
+          split at hw
+          · rename_i v hv
+            rw [hv]
+            exact congrArg some (Option.some.inj hw)
+          · cases hw
+      have c2 : cvo (((Owned.agg false 0 ps).at? [z.toNat]).map fun w => (Cursor.value w, el, e2)) =
+          (Owned.agg false 0 ps).at? [z.toNat] := by
+        cases (Owned.agg false 0 ps).at? [z.toNat] <;> rfl
+      rw [c1, c2, ← hpr]
+      exact hobs'
+  · rw [if_neg hz, if_neg hz]
+    exact ⟨[], ty, obsRel_none _ _ _⟩
+
+/-! ## Reads of a root's value -/
+
+/-- A cursor whose parts are nothing where it reads no value. -/
+def Partless (c : Cursor) : Prop := c.value? = none → ∀ i pre, c.part i pre = none
+
+theorem partless_of_value {c : Cursor} {w : Owned} (h : c.value? = some w) : Partless c := by
+  intro hn
+  rw [h] at hn
+  cases hn
+
+theorem partless_held (r : Root) (hd : Held) : Partless (.held r hd) := by
+  intro hn i pre
+  cases hd with
+  | owned v => simp [Cursor.value?] at hn
+  | ref p => rfl
+  | range b es => rfl
+
+theorem partless_place (s : Store) (p : Place) : Partless (.place s p) := by
+  intro hn i pre
+  have hne : ∃ j l, p.path ++ (pre ++ [i]) = j :: l := by
+    rcases p.path with _ | ⟨j, l⟩
+    · rcases pre with _ | ⟨j, l⟩
+      · exact ⟨i, [], rfl⟩
+      · exact ⟨j, l ++ [i], rfl⟩
+    · exact ⟨j, l ++ (pre ++ [i]), rfl⟩
+  obtain ⟨j, l, hjl⟩ := hne
+  have hq : s.get? ⟨p.root, p.path ++ (pre ++ [i])⟩ = none := by
+    unfold Store.get?
+    simp only [hjl]
+    cases hr : s.root? p.root with
+    | none => rfl
+    | some hd =>
+      cases hd with
+      | owned v =>
+        simp only [Option.map_eq_none_iff]
+        rw [← hjl, rel_at?_append]
+        have hv : v.at? p.path = none := by
+          simp only [Cursor.value?] at hn
+          unfold Store.get? at hn
+          rcases hp : p.path with _ | ⟨k, l'⟩
+          · rw [hp] at hn
+            simp [hr] at hn
+          · rw [hp] at hn
+            simp only [hr] at hn
+            rw [← hp]
+            cases hv : v.at? p.path with
+            | none => rfl
+            | some u => rw [hp] at hv; rw [hv] at hn; simp at hn
+        rw [hv]
+        rfl
+      | ref q => rfl
+      | range b es => rfl
+  simp [Cursor.part, hq]
+
+theorem partless_value (v : Owned) : Partless (.value v) := partless_of_value rfl
+
+/-- Two reads so far that read one value at one type, neither a range's
+referent. -/
+def VRel (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
+  (o1 = none ∧ o2 = none) ∨
+    ∃ c1 c2 ty e1 e2, o1 = some (c1, ty, e1) ∧ o2 = some (c2, ty, e2) ∧ c1.value? = c2.value? ∧
+      Partless c1 ∧ Partless c2 ∧ (∀ s hd, c1 ≠ .through s hd) ∧ (∀ s hd, c2 ≠ .through s hd)
+
+theorem part_noThrough {c c' : Cursor} {i : Nat} {pre : Path} (h : c.part i pre = some c') :
+    ∀ s hd, c' ≠ .through s hd := by
+  intro s hd hc
+  subst hc
+  cases c with
+  | held x hdd =>
+    cases hdd with
+    | owned v =>
+      simp only [Cursor.part] at h
+      cases hv : v.at? (pre ++ [i]) with
+      | none => rw [hv] at h; cases h
+      | some u => rw [hv] at h; cases h
+    | ref p => cases h
+    | range b es => cases h
+  | value v =>
+    simp only [Cursor.part] at h
+    cases hv : v.at? (pre ++ [i]) with
+    | none => rw [hv] at h; cases h
+    | some u => rw [hv] at h; cases h
+  | place s' p =>
+    simp only [Cursor.part] at h
+    split at h
+    · cases h
+    · cases h
+  | through s' hd' => cases h
+
+theorem vRel_partStep {parents : σ.Ty → Path} {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)}
+    {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : VRel o1 o2) :
+    VRel (o1.bind (partStep parents sel)) (o2.bind (partStep parents sel)) := by
+  rcases h with ⟨rfl, rfl⟩ | ⟨c1, c2, ty, e1, e2, rfl, rfl, hv, hp1, hp2, ht1, ht2⟩
+  · exact Or.inl ⟨rfl, rfl⟩
+  · simp only [Option.bind_some, partStep]
+    rw [hv]
+    cases hs : sel ty c2.value? with
+    | none => exact Or.inl ⟨rfl, rfl⟩
+    | some q =>
+      obtain ⟨k, ty'⟩ := q
+      simp only [Option.bind_some]
+      cases hw : c2.value? with
+      | none =>
+        rw [hp1 (hv.trans hw) k (parents ty), hp2 hw k (parents ty)]
+        exact Or.inl ⟨rfl, rfl⟩
+      | some w =>
+        rcases part_of_valued (hv.trans hw) k (parents ty) with ⟨n1, a1⟩ | ⟨d1, w1, q1, v1, a1⟩ <;>
+          rcases part_of_valued hw k (parents ty) with ⟨n2, a2⟩ | ⟨d2, w2, q2, v2, a2⟩
+        · rw [n1, n2]; exact Or.inl ⟨rfl, rfl⟩
+        · rw [a1] at a2; cases a2
+        · rw [a1] at a2; cases a2
+        · rw [q1, q2]
+          rw [a1] at a2
+          cases a2
+          exact Or.inr ⟨d1, d2, ty', e1, e2, rfl, rfl, v1.trans v2.symm, partless_of_value v1,
+            partless_of_value v2, part_noThrough q1, part_noThrough q2⟩
+
+theorem vRel_field (f : String) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : VRel o1 o2) :
+    VRel (o1.bind (stepField σ.toRelSetting f)) (o2.bind (stepField σ.toRelSetting f)) := by
+  rw [stepField_eq]
+  exact vRel_partStep h
+
+theorem vRel_payload (v f : String) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : VRel o1 o2) :
+    VRel (o1.bind (stepPayload σ.toRelSetting v f)) (o2.bind (stepPayload σ.toRelSetting v f)) := by
+  rw [stepPayload_eq]
+  exact vRel_partStep h
+
+theorem vRel_noThrough {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : VRel o1 o2) :
+    (∀ c t e, o1 = some (c, t, e) → ∀ s hd, c ≠ .through s hd) ∧
+      (∀ c t e, o2 = some (c, t, e) → ∀ s hd, c ≠ .through s hd) := by
+  rcases h with ⟨rfl, rfl⟩ | ⟨c1, c2, ty, e1, e2, rfl, rfl, -, -, -, ht1, ht2⟩
+  · exact ⟨fun _ _ _ h => by cases h, fun _ _ _ h => by cases h⟩
+  · refine ⟨fun c t e h => ?_, fun c t e h => ?_⟩
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+      rw [← h.1]
+      exact ht1
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+      rw [← h.1]
+      exact ht2
+
+theorem vRel_index (z : Int) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : VRel o1 o2) :
+    VRel (o1.bind (stepIndex σ.toRelSetting z)) (o2.bind (stepIndex σ.toRelSetting z)) := by
+  obtain ⟨n1, n2⟩ := vRel_noThrough h
+  rw [bind_index z o1 n1, bind_index z o2 n2]
+  exact vRel_partStep h
+
+theorem vRel_value {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : VRel o1 o2) :
+    cvo o1 = cvo o2 ∧ o1.isSome = o2.isSome := by
+  rcases h with ⟨rfl, rfl⟩ | ⟨c1, c2, ty, e1, e2, rfl, rfl, hv, -⟩
+  · exact ⟨rfl, rfl⟩
+  · exact ⟨by simp [cvo, hv], rfl⟩
+
+theorem vRel_measure (m : String) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : VRel o1 o2) :
+    relMeasureOf σ.toRelSetting m o1 = relMeasureOf σ.toRelSetting m o2 := by
+  rcases h with ⟨rfl, rfl⟩ | ⟨c1, c2, ty, e1, e2, rfl, rfl, hv, -, -, ht1, ht2⟩
+  · rfl
+  · simp only [relMeasureOf]
+    rw [measure_plain c1 ty m ht1, measure_plain c2 ty m ht2, hv]
+
+theorem vRel_type {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : VRel o1 o2) :
+    o1.map (fun r => r.2.1) = o2.map (fun r => r.2.1) := by
+  rcases h with ⟨rfl, rfl⟩ | ⟨c1, c2, ty, e1, e2, rfl, rfl, -⟩
+  · rfl
+  · rfl
+
+/-! ## Reads that read nothing at the source -/
+
+/-- A read that reads nothing at the source and, at the rewrite, nothing or an
+integer: the length of a range read as its captured length. -/
+def Dead (o1 o2 : Option (ReadSoFar σ.toRelSetting)) : Prop :=
+  o1 = none ∧ IntCur o2
+
+theorem dead_none : Dead (σ := σ) none none := ⟨rfl, fun _ _ _ h => by cases h⟩
+
+theorem dead_partStep {parents : σ.Ty → Path} {sel : σ.Ty → Option Owned → Option (Nat × σ.Ty)}
+    {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : Dead o1 o2) :
+    o1.bind (partStep parents sel) = none ∧ o2.bind (partStep parents sel) = none := by
+  obtain ⟨rfl, h2⟩ := h
+  exact ⟨rfl, intCur_partStep h2⟩
+
+theorem intCur_noThrough {o : Option (ReadSoFar σ.toRelSetting)} (h : IntCur o) :
+    ∀ c t e, o = some (c, t, e) → ∀ s hd, c ≠ .through s hd := by
+  intro c t e ho
+  obtain ⟨b, s, z, hv⟩ := h c t e ho
+  exact noThrough_of_value hv
+
+theorem dead_field (f : String) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : Dead o1 o2) :
+    o1.bind (stepField σ.toRelSetting f) = none ∧ o2.bind (stepField σ.toRelSetting f) = none := by
+  rw [stepField_eq]
+  exact dead_partStep h
+
+theorem dead_payload (v f : String) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : Dead o1 o2) :
+    o1.bind (stepPayload σ.toRelSetting v f) = none ∧ o2.bind (stepPayload σ.toRelSetting v f) = none := by
+  rw [stepPayload_eq]
+  exact dead_partStep h
+
+theorem dead_index (z : Int) {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : Dead o1 o2) :
+    o1.bind (stepIndex σ.toRelSetting z) = none ∧ o2.bind (stepIndex σ.toRelSetting z) = none := by
+  obtain ⟨rfl, h2⟩ := h
+  refine ⟨rfl, ?_⟩
+  rw [bind_index z o2 (intCur_noThrough h2)]
+  exact intCur_partStep h2
+
+theorem dead_deref (F G : RelFrame σ.toRelSetting) (a b : Bool) {o1 o2 : Option (ReadSoFar σ.toRelSetting)}
+    (h : Dead o1 o2) :
+    o1.bind (stepDeref σ.toRelSetting F a) = none ∧ o2.bind (stepDeref σ.toRelSetting G b) = none := by
+  obtain ⟨rfl, h2⟩ := h
+  exact ⟨rfl, intCur_deref G b h2⟩
 
 end ReadMapProof
 end Kernel
