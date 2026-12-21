@@ -9201,7 +9201,55 @@ at `eb010b748`).
 **Size.** The proof mirrors #1070's root history (`ExitRoots.lean`,
 `ExitLanding.lean`, `ExitFrames.lean`, 1073 lines, `wc -l`) with labels, the
 statement's binding, entry records and the waiting readings added: an
-estimate of 1500 to 2000 lines, a guess from that comparison.
+estimate of 1500 to 2000 lines, a guess from that comparison. The proof is
+three items, joined by their statements (decision
+l4-state-selection-origin-is-proved-in-three-parts); the next section holds
+the statements and what this first item proves.
+
+### Where a frame's state selections come from (#1628): the statements
+
+`OwnProofs/StateOrigins.lean` states the two facts the other items prove, both
+under `AtomicStackHolds` and neither reading `AllAgree`.
+
+- `FrameStateOrigins`: at every reached machine, each state that a valid
+  holder, or the argument temporary of a reference parameter, actually
+  selects at its frame's own point is the object of the statement the node's
+  label opens, which the strand holds, or is selected by the last binding the
+  trace records of a reference parameter's entry target (`ExitFacts.originsAt`
+  with `stateOrigin`). A range's base counts even when no element is
+  selected. `Fixtures/StateRootsHeld.lean`'s `originsB` is its executable
+  reading.
+- `StateOriginsLanding`: a successful row of the running frame that keeps
+  what is tracked at its frame (`ExitFacts.trackedAt`: the holder has a target
+  rooted at the binding of the open statement, and a valid statement binding
+  stands only where its statement is open) leaves, at the next point of its
+  control, the tracked facts of the frame at its resumption with the holding
+  the control leaves (`ExitFacts.originLanding`). A join and a begin leave the
+  frame at its own point while the strand waits, so the frame is read there
+  too; a call or a start gives the new frame arguments whose states have the
+  caller's origins. `trackedB` is its executable reading.
+
+Where the states of a selection the machine forms come from is the fact the
+two proofs share, and it is proved here (`resolved_states`). A formation, a
+call's reference argument and a self-tail call's prepared argument select the
+run-time resolution of a written place (`boundRefsHeld`, `argsMatch` and
+`preparedRefsMatch` of `Realizes.lean`). When the place has no referent step
+below its holder, the states that selection uses are those of the selection
+its start holds: the one the holder's reference variable holds in the node's
+earlier bindings or in the store, the one the entry target holds, or the one
+the open statement's binding holds. The place has no such step at each of the
+three uses, and each has its own source: a formation by the node's form
+(`Ev.referentFormed`); a call's or an update's reference argument by the
+node's check at the argument's operand, a fresh resolution that takes no
+referent step (`argumentSources_noDeref`, `RowRun.refArg_noDeref`); and a
+prepared argument by the proved `RowTailSelections`. The type check does not
+give it: a path's type can pass a referent step, and `stepsTyped` judges only
+the slot steps.
+
+**What the executable check does not cover.** Neither program has a start or a
+join, so the strands that wait at one, which the landing statement reads at
+the frame's own point and at its resumption, are not read by it. The proof
+of the landing statement adds such a program.
 
 ## Instances found before block F's proofs
 

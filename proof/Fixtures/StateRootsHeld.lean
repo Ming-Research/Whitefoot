@@ -221,10 +221,13 @@ def extraTarget : Lowered := { prog := [{
 The third part of the proof shows that each state a frame's valid holder or
 argument temporary selects is the state of the statement open at the frame's
 node, which the strand holds, or a state the last recorded binding of one of
-the frame's entry targets selects. Its induction keeps more: the holder has a
-target rooted at the open statement's binding, and a valid statement binding
-stands only where its statement is open. Both readings are checked here on
-every interleaving. -/
+the frame's entry targets selects (`FrameStateOrigins` of
+`OwnProofs/StateOrigins.lean`, which `originsB` reads as `ExitFacts.originsAt`).
+Its induction keeps more: the holder has a target rooted at the open
+statement's binding, and a valid statement binding stands only where its
+statement is open (`trackedB` reads as `ExitFacts.trackedAt`). Both readings
+are checked here on every interleaving. Neither program here has a join or a
+start, so a strand waiting at a join is not read. -/
 
 /-- The objects whose state a selection uses, its range base included. -/
 def statesOf (ts : List Place) (base : Option Place) : List ObjId :=
@@ -280,18 +283,25 @@ def originsEverywhere (tc : TypeCells T) (L : Lowered)
     (Machine.start L)
 
 /-- What the induction keeps at a frame of a running or waiting-at-begin
-strand: a state selection not from an entry target is held and reached
-through a target rooted at the binding `binder` names, and a valid statement
-binding stands where its statement is open. -/
+strand (`ExitFacts.trackedAt`): a state selection not from an entry target is
+held and reached through a target rooted at the binding `binder` names, the
+state an argument temporary selects is the open statement's or an entry
+target's, and a valid statement binding stands where its statement is open. -/
 def trackedB (b : Body T) (a : AState T) (j : Nat) (store : Store) (trace : History)
     (holding : List ObjId) (f : Frame Pt) (binder : ObjId → Option String) : Bool :=
   let entry := entryStates trace f.act b
+  let opened := match labelAt b j with
+    | some (some _) => true
+    | _ => false
   (a.holders.all fun h => h.invalid.isSome ||
     (bindingStates store f.act h.name).all fun o =>
       entry.contains o ||
         match binder o with
         | some x => holding.contains o && h.targets.any (·.root == .state x)
         | none => false) &&
+  (List.range b.params.length).all (fun i =>
+    (bindingStates store f.act (tempName "arg" i)).all fun o =>
+      (opened && holding.contains o) || entry.contains o) &&
   b.atomicBinders.all fun x =>
     (a.holders.all fun h => h.name != x || h.invalid.isSome) || labelAt b j == some (some x)
 
