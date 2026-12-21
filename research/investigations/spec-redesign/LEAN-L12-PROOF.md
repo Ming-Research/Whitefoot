@@ -2483,7 +2483,9 @@ main's #1598 needs. Its proof read `held` as the starter's holding and `kept` as
 'a sibling releases none', so a sibling `z'` that releases an object `z`
 created would break it; with the two refinements, `z' <+: o.1` and `z <+: o.1`
 cannot both hold for distinct entries, which are equally deep, and only its
-release case changed (7 lines). Both refinements follow from the solo run's
+release case changed (7 lines). #1164's `JoinStorage.releaseFree` reads only the
+first conclusion of `kept` (a write at a held state is no cleanup), so it needed
+the projection `.1` and nothing more. Both refinements follow from the solo run's
 creation step (`Inv.absent`, and an object that exists at the launch exists
 later) and from `ObjectPlaces`'s account of where an object of a run comes
 from.
