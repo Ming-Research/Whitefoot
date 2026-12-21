@@ -229,6 +229,7 @@ import Whitefoot.ConcurrencyProof.MemberPlaces
 import Whitefoot.ConcurrencyProof.MemberRows
 import Whitefoot.ConcurrencyProof.MemberPending
 import Whitefoot.ConcurrencyProof.MemberTransfer
+import Whitefoot.ConcurrencyProof.StorePut
 import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.JoinAvailable
