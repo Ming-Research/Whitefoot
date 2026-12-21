@@ -552,7 +552,7 @@ private theorem use_one (c : Ctx Ty) (a : AState Ty) (h : a.live.Nodup) (l : Lea
         have he : ((Kernel.resolve a p).foldl (fun s l =>
             s.invalidate c (.consume l) "a consumption of a prefix of its path") a).live = a.live :=
           fold_inv (fun s : AState Ty => s.live = a.live) rfl (fun _ h _ _ => h)
-        simp [Used, he, h, hc, hx]
+        simp [Used, AState.recordWrite, he, h, hc, hx]
 
 private theorem used_fold {α : Type} (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup)
     (args : List α) (leaf : α → Option (Leaf Ty))

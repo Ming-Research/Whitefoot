@@ -204,7 +204,7 @@ theorem UpdatePush.selected (u : UpdatePush R) :
   obtain ⟨c, a, node, here, _, leaves⟩ := stepRealizes_ok rz
   simp only [u.lookup, Option.some.injEq, Prod.mk.injEq] at here
   obtain ⟨rfl, rfl, rfl⟩ := here
-  have args := (stepLeaves_parts leaves).2.2.1
+  have args := (stepLeaves_parts leaves).callArgsMatch
   simp only [callArgsMatch, u.last, Bool.and_eq_true] at args
   have h := args.1
   split at h

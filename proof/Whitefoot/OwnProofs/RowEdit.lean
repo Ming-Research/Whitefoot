@@ -1403,7 +1403,7 @@ theorem select_source [DecidableEq Ty] (st : AState Ty) (p : RPlace Ty) (v : Nat
       h.targets = (resolve st p).map (·.extend [.payload v i]) := by
   let put := fun (s : AState Ty) (b : String × Nat) =>
     let step := [.payload v b.2]
-    s.bindRef b.1 ((resolve st p).map (·.extend step)) (lengthSubjects st (p.extend step))
+    s.bindRef b.1 ((resolve st p).map (·.extend step)) { places := lengthSubjects st (p.extend step) }
   have untouched : ∀ (xs : List (String × Nat)) (s : AState Ty), h.name ∉ xs.map Prod.fst →
       h ∈ (xs.foldl put s).holders → h ∈ s.holders := by
     intro xs
@@ -1485,5 +1485,13 @@ theorem compose (induct : RowSharingInduction) (distinct : FramesDistinct)
     (binding : RowBindingShares) (access : RowEditShares) (pops : RowPopShares) :
     RowKeepsSharing ∧ RowCoversApart ∧ RowCallApart :=
   (induct distinct compare prefixes binding access pops).2
+
+/-- Calls also use the first conclusion, before the argument accesses
+and at the end of the row. -/
+theorem boundaries (induct : RowSharingInduction) (distinct : FramesDistinct)
+    (compare : RowComparisonSound) (prefixes : RowPrefixCorrespondence)
+    (binding : RowBindingShares) (access : RowEditShares) (pops : RowPopShares) :
+    RowBoundaryWitnesses :=
+  (induct distinct compare prefixes binding access pops).1
 
 end Kernel.RowEdit
