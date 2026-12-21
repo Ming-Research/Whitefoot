@@ -120,6 +120,18 @@ theorem calleeLookup {cx : TCtx} {c : CallW} {m f d}
       · simp only [pure_result] at h; cases h
       · split at h <;> change none = some (CalleeIs.source m f d) at h <;> cases h
 
+/-- The callee's lookup reads the same fields of its use as a function
+argument's lookup, so it selects the same declaration. -/
+theorem callee_source {cx : TCtx} {c : CallW} {m f d}
+    (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.source m f d)) :
+    ∃ r cls, lookup cx.sc (fnArgUse c.callee pt c.site) = .ok (.target (.decl r d) cls) ∧
+      declSource cx.sc.p r d = some (m, f) := by
+  obtain ⟨use, path, point, domain, admits, r, cls, look, found⟩ := calleeLookup h
+  cases use
+  dsimp only at path point domain admits
+  subst path point domain admits
+  exact ⟨r, cls, look, found⟩
+
 theorem callee {cx : TCtx} {c : CallW} {m f d}
     (v : InUnit u cx.sc) (hq : c.callee ∈ cx.sc.d.paths)
     (h : (Id.run ((resolveCallee cx pt c).run {})).1 = some (.source m f d)) :

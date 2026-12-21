@@ -48,6 +48,15 @@ private def completeInstance (target : String) (args : List TyW) : Program :=
   constructed [takeDecl, unitGeneric "helper" [{ name := "T" }] 140,
     rawIn (here target) args [{ name := "T" }], mainWith [callStmt "caller" u8Args 800]]
 
+private def pickDecl : ItemView :=
+  unitGeneric "pick" [{ name := "T" }, { name := "N", kind := "const", ty := tyP "u64" }] 140
+
+private def oneConst : TyW := [.const { left := .num 1 }]
+
+/-- `fn pick::<…>` written as a raw argument of a nongeneric caller. -/
+private def orderedRaw (args : List TyW) : Program :=
+  constructed [takeDecl, pickDecl, rawIn (here "pick") args [], mainWith []]
+
 private def iface : ItemView :=
   .decl (ifaceView "I" [{ name := "m", sig := unitSig, site := cat 20 30 }] (cat 10 19))
 
@@ -245,6 +254,7 @@ private def examples : List (String × Program × Expected) :=
    ("fn Work::run::<u64>", qualifiedFormal [tyP "u64"], .reject .semantic "FN-3" 9 rawSite ["Work::run", "u64"]),
    ("fn helper::<T>", completeInstance "helper" [tyN "T"], .accept),
    ("fn helper", completeInstance "helper" [], .reject .semantic "FN-3" 6 rawSite ["helper", "0 of 1 arguments"]),
+   ("fn pick::<u8, 1>", orderedRaw [tyP "u8", oneConst], .accept),
    ("I<T>::m()", qualifiedInterface, .accept),
    ("fn missing::<u8>", rawArgument "missing" u8Args,
     .reject .resolution "FN-3" 1 rawSite ["missing", "function argument", "function", "function parameter"]),
@@ -315,5 +325,27 @@ private def verify : IO Unit := do
     throw (IO.userError (String.intercalate "\n" (results.map Prod.snd)))
 
 #eval verify
+
+private def callerReports (p : Program) : List Kernel.Staged :=
+  match (p.view constructedFile).decls.find? (·.name == "caller") with
+  | none => []
+  | some d =>
+    Kernel.L3.argumentFaults (Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile d)
+
+-- Written in the wrong order, the raw argument denotes no instance of
+-- pick. FN-3 condition 6 judges it at the argument, with the expected and
+-- written kinds in order; FN-2 condition 1 judges a call or a type.
+#guard
+  let p := orderedRaw [oneConst, tyP "u8"]
+  let bad := (Stage.semantic, Kernel.condRej "FN-3" 6 rawSite ["pick", "[type, const]", "[const, type]"])
+  let staged := Kernel.moduleStaged fixtureParams l3Fixture p Kernel.bundleModule
+  (callerReports p).contains bad && staged.contains bad &&
+    !staged.any fun (_, r) => r.rule == "FN-2" && r.site == rawSite
+
+-- In order, neither rule reports at the argument.
+#guard
+  let p := orderedRaw [tyP "u8", oneConst]
+  let staged := Kernel.moduleStaged fixtureParams l3Fixture p Kernel.bundleModule
+  (callerReports p).isEmpty && !staged.any fun (_, r) => r.site == rawSite
 
 end Kernel.Modules.Fixtures.ExtraGenericArguments

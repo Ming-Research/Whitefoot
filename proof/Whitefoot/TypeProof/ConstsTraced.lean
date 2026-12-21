@@ -560,17 +560,37 @@ theorem binding_seats (fmt : SourceFormat base.p) {bsc : NameScope} {b : DeclVie
       .inr ⟨rfl, rfl, .inl rfl⟩⟩
   exact app_seats app
 
+/-- An entry's root holds its raw stream, which is its item when the
+stream splits back into the stored lists. -/
 theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.entries) :
-    (none, entryItem e, e.site) ∈ d.constRoots := by
-  have app : (none, entryItem e, e.site) ∈ d.applicationRoots := by
+    (none, entryStream e, e.site) ∈ d.constRoots := by
+  have app : (none, entryStream e, e.site) ∈ d.applicationRoots := by
     simp only [Modules.DeclView.applicationRoots, List.mem_append]
     exact .inr (List.mem_map.mpr ⟨e, he, rfl⟩)
   simp only [Modules.DeclView.constRoots, List.mem_append, app, true_or, or_true]
 
+theorem entryItem_of_ne {e : Modules.BindEntry} (ne : entryItem e ≠ []) :
+    entryItem e = entryStream e := by
+  by_cases h : EntryIntact e
+  · rw [entryItem, if_pos h]
+  · exfalso
+    exact ne (by rw [entryItem, if_neg h])
+
+/-- An unreadable entry is an empty item, and a readable one starts with
+its function token, so neither is a single const. -/
+theorem entry_not_const {e : Modules.BindEntry} {c : Modules.ConstW}
+    (eq : entryItem e = [.const c]) : False := by
+  by_cases h : EntryIntact e
+  · rw [entryItem, if_pos h, entryStream] at eq
+    simp at eq
+  · rw [entryItem, if_neg h] at eq
+    simp at eq
+
 theorem entry_seats {d : DeclView} (hd : sc.d = d) : Seats sc none (d.entries.map entryItem) := by
   intro w hw
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hw
-  refine .inr (.inl ⟨fun _ => ?_, fun c eq => by simp [entryItem] at eq⟩)
+  refine .inr (.inl ⟨fun ne => ?_, fun c eq => entry_not_const eq⟩)
+  rw [entryItem_of_ne ne]
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp (entry_root (hd ▸ he : e ∈ sc.d.entries))
   exact ⟨k, _, e.site, [], [], hk, by simp⟩
 
@@ -1185,8 +1205,8 @@ theorem expansion_seat (d : Shaped sc.d) (plain : EntriesSeated sc) {w : TyW}
     cases eq
     rcases plain e he with bare | ⟨noTargs, named⟩
     · have root := entry_root he
-      have flat : entryItem e = .fnArg e.fn (e.qualifier ++ e.targs).length :: (e.qualifier ++ e.targs).flatten := by
-        simp [entryItem, bare]
+      have flat : entryStream e = .fnArg e.fn (e.qualifier ++ e.targs).length :: (e.qualifier ++ e.targs).flatten := by
+        simp [entryStream, bare]
       rw [flat] at root
       exact seat_of_arg root (.inl ⟨rfl, rfl⟩) (items_args (d.entries e he)) hw _
     · rw [noTargs, List.append_nil] at hw
@@ -1220,12 +1240,18 @@ theorem expansion_seat (d : Shaped sc.d) (plain : EntriesSeated sc) {w : TyW}
 theorem entry_item_seat {e : Modules.BindEntry} (he : e ∈ sc.d.entries) (s : Site) :
     Seats sc none (referentItems sc none s (entryItem e)) := by
   have same : referentItems sc none s (entryItem e) = [entryItem e] := by
-    simp [referentItems, entryItem]
+    by_cases h : EntryIntact e
+    · rw [entryItem, if_pos h]
+      first | rfl | simp [referentItems, entryStream]
+    · rw [entryItem, if_neg h]
+      first | rfl | simp [referentItems]
   rw [same]
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp (entry_root he)
   intro v hv
   rw [List.mem_singleton.mp hv]
-  exact .inr (.inl ⟨fun _ => ⟨k, _, e.site, [], [], hk, by simp⟩, fun c eq => by simp [entryItem] at eq⟩)
+  refine .inr (.inl ⟨fun ne => ?_, fun c eq => entry_not_const eq⟩)
+  rw [entryItem_of_ne ne]
+  exact ⟨k, _, e.site, [], [], hk, by simp⟩
 
 theorem written_seat (d : Shaped sc.d) (plain : EntriesSeated sc) {w : TyW}
     (hw : WrittenItem sc pt s w) : Seats sc pt (referentItems sc pt s w) := by
