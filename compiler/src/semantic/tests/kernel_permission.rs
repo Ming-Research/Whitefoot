@@ -419,6 +419,28 @@ fn steps_at_other_values_do_not_separate_the_iterations() {
     assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
 
+/// The loop runs over all of `idx`, and `inv` states its fact for the first
+/// `short^.len` values only, which the requirement above them places within
+/// `idx`.
+const CLIPPED_APART: &str = "fn clipped_scatter(idx: &[u64], short: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(idx), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires short^.len <= idx^.len;\n  requires forall bounded(k in 0_u64..idx^.len): idx^[k] < out^.len;\n  requires forall inv(k in 0_u64..short^.len) when idx^[k] < out^.len: pos^[idx^[k]] == k;\n} {\n  let count = idx^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = idx^[k];\n    set out^[e] = k;\n  }\n  return unit;\n}\n";
+
+/// [PRF-2] the instance of a named fact states its fact only where its
+/// arguments lie in the fact's range: with an iteration free to run beyond
+/// the range, the instance at that iteration states nothing and the pair is
+/// not separated, where the same loop within the range is.
+#[test]
+fn a_step_states_its_fact_only_within_the_facts_range() {
+    let (apart, report) = certified(CLIPPED_APART, "clipped_scatter");
+    let Some(Apart::Rejects { refuted, .. }) = apart else {
+        panic!("the loop may run beyond the range of the fact: {apart:?}: {report}");
+    };
+    assert!(!refuted, "no pair is refuted: {report}");
+    let within = CLIPPED_APART.replace("short^.len <= idx^.len", "short^.len == idx^.len");
+    assert_ne!(within, CLIPPED_APART);
+    let (apart, report) = certified(&within, "clipped_scatter");
+    assert_eq!(apart, Some(Apart::Holds), "the loop within the range of the fact: {report}");
+}
+
 /// [PRF-1] the same instance written twice is a repeated step.
 #[test]
 fn a_repeated_step_rejects_the_certificate() {
