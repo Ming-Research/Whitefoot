@@ -190,6 +190,12 @@ theorem functionParams_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept p
 
 /-! ## Reports of a function argument's name -/
 
+/-- Coverage of a function argument's name does not read the use's point or site. -/
+theorem fnArgName_cov {f : FileId} {r : Modules.RecordView} {q : Modules.Path}
+    (cov : SourceRecord.roleCovered f r (fnArgNameUse q none default) = true) (pt : Point) (s : Site) :
+    SourceRecord.roleCovered f r (fnArgNameUse q pt s) = true := by
+  cases hq : q.memberQualifier? <;> simp only [fnArgNameUse, hq] at cov ⊢ <;> exact cov
+
 theorem fnArgNameFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr l3 p m sc)
     {q : Modules.Path}
     (cov : SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgNameUse q none default) = true)
@@ -203,7 +209,7 @@ theorem fnArgNameFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
   cases hg : fnArgGroup sc q pt site with
   | none =>
     dsimp only
-    rw [fnArg_lookup P h cov pt (if qualifier.isEmpty then site else qualifierSite)]
+    rw [lookup_onto P.L h (fnArgName_cov cov pt (if qualifier.isEmpty then site else qualifierSite))]
   | some t =>
     cases t with
     | binding r b =>
@@ -211,12 +217,14 @@ theorem fnArgNameFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept 
       rw [declared_onto P.L fmt h (fnArgGroup_reached P.L h cov hg)]
     | iface r i =>
       dsimp only
-      simp only [fnArgIntroduction, introductions_onto P.L h, introductionOf_onto P.L h]
+      have e : fnArgIntroduction (onto (read p m).program sc) r qualifier = fnArgIntroduction sc r qualifier := by
+        simp only [fnArgIntroduction, introductions_onto P.L h, introductionOf_onto P.L h]
+      rw [e]
 
 /-! ## Binding entries -/
 
 /-- Every entry of a kept declaration names its function in a covered record. -/
-theorem entries_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) :
+theorem kept_entries_cov (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc) :
     ∀ e ∈ sc.d.entries,
       SourceRecord.roleCovered sc.f (p.view sc.f) (fnArgNameUse e.fn none default) = true := by
   have hp := kept_paths fmt h
@@ -238,7 +246,7 @@ theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
     entryArgumentFaults (onto (read p m).program sc) e = entryArgumentFaults sc e := by
   have fmt := P.C.source
   have sp : Supply p m := supply fmt P.hm
-  have ecov := entries_cov fmt h e he
+  have ecov := kept_entries_cov fmt h e he
   have tcov : ∀ w ∈ e.targs, ∀ t ∈ w, TokCov sc.f (p.view sc.f) t :=
     fun w hw => entry_items_cov fmt h he w (List.mem_append_right _ hw)
   have hx := (args_agree P.L fmt sp h none e.site tcov).1
@@ -250,6 +258,7 @@ theorem entryArgumentFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : K
     exact fnArgNameFaults_onto P h ecov none e.site (e.qualifierSite.getD e.site) e.qualifier miss
   | ok target =>
     simp only [extraFnArgs, takes_onto, hx, functionParams_onto P h ecov none e.site, onto_l3, onto_d]
+    all_goals rfl
 
 /-! ## Raw function arguments -/
 
@@ -314,5 +323,6 @@ theorem rawArgFaults_onto (P : Prem pr l3 p m u0) {sc : NameScope} (h : Kept pr 
     exact fnArgNameFaults_onto P h cov pt site (qs.getD site) qualifier miss
   | ok target =>
     simp only [extraFnArgs, takes_onto, functionParams_onto P h cov pt site, onto_l3, onto_d]
+    all_goals rfl
 
 end Kernel.L3.ModuleInput
