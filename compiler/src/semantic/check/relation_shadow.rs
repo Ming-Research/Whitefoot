@@ -194,8 +194,8 @@ impl Checker<'_, '_> {
         selector: Option<&CheckedPostconditionSelector>,
     ) -> Option<Shadow> {
         let draft = self.types.declarations.rule_set() == crate::RuleSet::Draft;
-        let recording = recording::active();
-        if !draft && !recording {
+        let recording = recording::records();
+        if !draft && !recording::active() {
             return None;
         }
         let formed_at = |site: &RelationSite<'_>, bound: &mut _| {

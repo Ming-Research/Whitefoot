@@ -139,8 +139,15 @@ impl KeptForm {
     }
 }
 
+/// What a test does with each function the checker builds an analysis phase
+/// for, instead of the recording's own judgments.
+pub(crate) type Visitor = Arc<dyn for<'a> Fn(&CheckedFunction, &IrFunction, &AnalysisInputs<'a>) + Send + Sync>;
+
 #[derive(Default)]
 struct Recorded {
+    /// Where set, every built function is handed to it, and nothing else of
+    /// the recording runs.
+    visitor: Option<Visitor>,
     records: Vec<StateRecord>,
     keep: Vec<String>,
     /// Whether every function's form is kept.
@@ -148,6 +155,9 @@ struct Recorded {
     kept: Vec<KeptForm>,
     /// Whether each function's fact sources are formed as well.
     sources: bool,
+    /// Whether the sources are only judged once through the new checker's one
+    /// path, with no state exercise, no derivation summary and no audit.
+    judged_only: bool,
     wait_restoration: bool,
     wait_observations: Option<Vec<WaitObservation>>,
     wait_signatures: Vec<&'static str>,
@@ -237,6 +247,34 @@ impl Recording {
         Self(sink)
     }
 
+    /// A recording that hands each built function to `visitor`, keeps no
+    /// form and forms no state, fact sources or record of its own.
+    pub(crate) fn visiting(
+        visitor: impl for<'a> Fn(&CheckedFunction, &IrFunction, &AnalysisInputs<'a>) + Send + Sync + 'static,
+    ) -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Recorded {
+            visitor: Some(Arc::new(visitor)),
+            ..Recorded::default()
+        })));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
+    /// A recording that judges each function's fact sources once through the
+    /// new checker's one path, and records what the active checker answers
+    /// for each record, with no state exercise, summary or audit and no
+    /// form kept: what a comparison of the two checkers reads, at a fraction
+    /// of what the corpus recording costs.
+    pub(crate) fn judging_sources() -> Self {
+        let sink = Sink(Arc::new(Mutex::new(Recorded {
+            sources: true,
+            judged_only: true,
+            ..Recorded::default()
+        })));
+        join(Some(sink.clone()));
+        Self(sink)
+    }
+
     /// A recording that also forms each function's fact sources, once under
     /// each corpus derivation, and keeps the form of every function, for
     /// the corpus tests that judge the kept forms.
@@ -286,6 +324,28 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let Some(Sink(recorded)) = current() else {
         return;
     };
+    let visitor = recorded.lock().unwrap_or_else(PoisonError::into_inner).visitor.clone();
+    if let Some(visitor) = visitor {
+        visitor(function, form, inputs);
+        return;
+    }
+    let judged_only = recorded.lock().unwrap_or_else(PoisonError::into_inner).judged_only;
+    if judged_only {
+        let judged = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked).map(|(sources, _)| JudgedSources {
+            kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
+            sources,
+            locals: Vec::new(),
+        });
+        recorded.lock().unwrap_or_else(PoisonError::into_inner).records.push(StateRecord {
+            function: function.name.clone(),
+            outcome: Ok(()),
+            derivation: Err(StateFailure("not exercised".to_owned())),
+            sources: Vec::new(),
+            judged: Some(judged),
+            active: None,
+        });
+        return;
+    }
     let (keep, with_sources, waits, census, annotated) = {
         let recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
         let annotated = !recorded.wait_signatures.is_empty() && (recorded.wait_signatures.contains(&function.name.as_str())
