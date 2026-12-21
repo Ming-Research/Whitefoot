@@ -1089,10 +1089,10 @@ fn decided(rejection: &crate::semantic::kernel::certificate::rejection::Rejectio
 /// where the active one holds it, unless the ledger pairs its KEY. A
 /// certificate with steps is rejected where a step or the certificate fails
 /// [PRF-1, PRF-2], which counts as refuted. One the active checker holds and
-/// the new one does not prove is counted as not yet judgeable, as are
-/// certificates not posed, certificates whose facts are not all formed and
-/// certificates with a gap or a step left unproved; at least one certificate
-/// is posed.
+/// the new one leaves with a pair overlapping but not refuted is counted
+/// apart, as are certificates not posed, certificates whose facts are not all
+/// formed and certificates with a gap or a step left unproved; at least one
+/// certificate is posed.
 #[test]
 fn apart_certificates_keep_their_verdict() {
     let ledger = ledger_pairs();
@@ -1149,7 +1149,7 @@ fn apart_certificates_keep_their_verdict() {
                     } else if differs {
                         *counts.entry("differs, paired in the ledger").or_default() += 1;
                     } else if *old_holds && !holds {
-                        *counts.entry("old holds, new not proved: not yet judgeable").or_default() += 1;
+                        *counts.entry("old holds, new leaves a pair overlapping").or_default() += 1;
                     } else {
                         *counts.entry(if holds { "both hold" } else { "both reject" }).or_default() += 1;
                     }
