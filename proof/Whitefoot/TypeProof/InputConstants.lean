@@ -235,7 +235,7 @@ theorem written_over {sa sb : FileId × DeclView → NameScope} {A B : NameScope
     have h1 := hd (f, d) List.mem_cons_self
     have h2 := ih fun y hy => hd y (List.mem_cons_of_mem _ hy)
     simp only [List.map_cons, List.flatMap_cons]
-    exact congrArg₂ (· ++ ·) h1 h2
+    exact (congrArg (fun z => z ++ _) h1).trans (congrArg (fun z => _ ++ z) h2)
 
 theorem writtenIn_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     (T : Tables pr l3 p m) (O : Operations l3) (hm : m ∈ p.unitModules) :
