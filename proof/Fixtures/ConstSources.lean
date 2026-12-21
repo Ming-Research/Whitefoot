@@ -2939,9 +2939,10 @@ private def mainScope : Kernel.NameScope :=
 
 example : ¬ Kernel.L3.ConstructionKnown mainScope := by
   intro known
+  have first : (0, call) ∈ mainScope.d.writtenCalls :=
+    List.mem_of_getElem? (l := mainScope.d.writtenCalls) (i := 0) (a := (0, call)) (by rfl)
   have h := known call.site (.prelude "Run") []
-    ⟨some 0, call, .inl ⟨0, rfl, List.mem_of_getElem? (n := 0) (by rfl)⟩, rfl, ⟨some "v", rfl⟩,
-      .nil _ _ _⟩
+    ⟨some 0, call, .inl ⟨0, rfl, first⟩, rfl, ⟨some "v", rfl⟩, .nil _ _ _⟩
   have noHeader : (Kernel.L3.nominalHeader mainScope (.prelude "Run")).isSome = false := by rfl
   rw [noHeader] at h
   cases h
