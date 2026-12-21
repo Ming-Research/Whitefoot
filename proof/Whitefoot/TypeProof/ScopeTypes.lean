@@ -2043,7 +2043,7 @@ theorem RecordAt.selected {dst : NameScope} (src : RecordAt sc dst) :
     cases eq
     exact ⟨u, hu, hm, hg, hb⟩
 
-private theorem RecordAt.follow {src dst : NameScope} {r d u}
+theorem RecordAt.follow {src dst : NameScope} {r d u}
     (origin : RecordAt sc src) (get : scopeOf src r d = some dst)
     (v : Selection.InUnit u dst) : RecordAt sc dst := by
   obtain ⟨⟨n, file⟩, _, rfl⟩ := Option.map_eq_some_iff.mp get

@@ -1,5 +1,4 @@
-import Whitefoot.Chapter6
-import Whitefoot.Modules.Statements
+import Whitefoot.TypeProof.ReadCongruence
 
 /-!
 # The inputs to typing under a change of entries
@@ -81,15 +80,6 @@ theorem twice (es' : List EntryDecl) : withEntries (withEntries p es) es' = with
       by_cases hd : d = r <;> simp [replace, hd]
     rw [List.map_map, last]
 
-/-- Data needed by the walk and the row checks, independent of record views. -/
-structure SameGraphData (q p : Program) : Prop where
-  host : q.host = p.host
-  std : q.stdRoot = p.stdRoot
-  main : q.main = p.main
-  atDir : ∀ d, (q.graphs.lookup d).map (fun g => (g.bindings, g.rows)) =
-    (p.graphs.lookup d).map (fun g => (g.bindings, g.rows))
-  fuel : walkFuel q = walkFuel p
-
 theorem sameData : SameGraphData (withEntries p es) p := by
   cases hm : p.main with
   | bundle rs =>
@@ -112,157 +102,33 @@ theorem sameData : SameGraphData (withEntries p es) p := by
         split <;> rfl
       rw [Function.comp_def, he]
 
-/-- Expose the Boolean before rewriting its inputs, so the rewrite
-does not have to transport the decision procedure of the `if`. -/
-theorem boolBranch {α : Type} (b : Bool) (x y : α) :
-    (if b then x else y) = (match b with | true => x | false => y) := by
-  cases b <;> rfl
-
-namespace SameGraphData
-
-variable {p q : Program} (h : SameGraphData q p)
-include h
-
-private theorem present (d : DirId) :
-    (q.graphs.lookup d).isSome = (p.graphs.lookup d).isSome := by
-  simpa using congrArg Option.isSome (h.atDir d)
-
-private theorem parts (d : DirId) :
-    ((q.graphAt d).bindings, (q.graphAt d).rows) =
-    ((p.graphAt d).bindings, (p.graphAt d).rows) := by
-  have a := h.atDir d
-  unfold Program.graphAt
-  cases hq : q.graphs.lookup d <;> cases hp : p.graphs.lookup d <;>
-    simp [hq, hp] at a
-  · rfl
-  · exact Prod.ext a.1 a.2
-
-theorem rows (d : DirId) : (q.graphAt d).rows = (p.graphAt d).rows :=
-  congrArg Prod.snd (h.parts d)
-
-theorem bindings (d : DirId) : (q.graphAt d).bindings = (p.graphAt d).bindings :=
-  congrArg Prod.fst (h.parts d)
-
-theorem reachEq (d : DirId) (b : Binding) : reach q d b = reach p d b := by
-  simp only [reach, h.host, h.present]
-
-private theorem openEq (d : DirId) : openGraph q d = openGraph p d := by
-  have a := h.atDir d
-  unfold openGraph
-  cases hq : q.graphs.lookup d <;> cases hp : p.graphs.lookup d <;>
-    simp [hq, hp] at a
-  · rfl
-  · simp only [formFailure, h.std, a.1]
-
-private theorem loopEq (n : Nat) (fs : List Modules.Frame) (w : Walk) :
-    walkLoop q n fs w = walkLoop p n fs w := by
-  induction n generalizing fs w with
-  | zero => cases fs <;> rfl
-  | succ n ih =>
-    cases fs with
-    | nil => rfl
-    | cons f fs => simp only [walkLoop, h.reachEq, h.openEq, ih]
-
-theorem walkEq (d : DirId) : walk q d = walk p d := by
-  simp only [walk, h.openEq, h.fuel, h.loopEq]
-
-private theorem depEq (w : Walk) (d : DirId) (earlier : List (List String)) (row : Modules.Row)
-    (qs : List (Modules.Path × Site)) (seen : List Modules.Path) :
-    depFailure q w d earlier row qs seen = depFailure p w d earlier row qs seen := by
-  induction qs generalizing seen with
-  | nil => rfl
-  | cons x xs ih =>
-    cases x
-    simp only [depFailure, h.std, registeredIn, h.rows, ih, ↓boolBranch]
-
-theorem rowsEq (w : Walk) (d : DirId) (rs : List Modules.Row) (earlier : List (List String)) :
-    rowsFailure q w d rs earlier = rowsFailure p w d rs earlier := by
-  induction rs generalizing earlier with
-  | nil => rfl
-  | cons r rs ih => simp only [rowsFailure, h.depEq, ih]
-
-theorem ownRootEq : q.ownRoot = p.ownRoot := by
-  simp only [Program.ownRoot, h.main, h.std]
-
-theorem bundleModuleEq (m : ModId) : q.isBundleModule m = p.isBundleModule m := by
-  simp only [Program.isBundleModule, h.main, h.ownRootEq]
-
-theorem recordsOfEq (m : ModId) : q.recordsOf m = p.recordsOf m := by
-  simp only [Program.recordsOf, h.bundleModuleEq, h.main, h.host, ↓boolBranch]
-
-theorem moduleRecordsEq (m : ModId) : moduleRecords q m = moduleRecords p m := by
-  simp only [moduleRecords, h.recordsOfEq, h.bundleModuleEq, h.host]
-
-theorem closeEq (cs : List (List String)) : stdClose q cs = stdClose p cs := by
-  simp only [stdClose, h.std, h.rows]
-
-end SameGraphData
 
 /-! ## Module names -/
 
 theorem viewEq (f : FileId) : (withEntries p es).view f = p.view f := by
   simp only [Program.view, recordsEq]
 
-private theorem boundPackageEq (d : DirId) (n : String) :
-    (withEntries p es).boundPackage d n = p.boundPackage d n := by
-  have h := sameData p es
-  simp only [Program.boundPackage, h.bindings, h.reachEq]
+/-- Every record agrees, so every read of name resolution does. -/
+private theorem readsAll (m : ModId) (f : FileId) : RecordReads (withEntries p es) p m f :=
+  ⟨sameData p es, ⟨viewEq p es f, fun _ g _ => viewEq p es g⟩,
+    fun _ _ _ _ _ _ _ => congrArg Modules.RecordView.decls (viewEq p es _)⟩
 
-private theorem rootPackageEq (d : DirId) (r : Modules.Root) :
-    (withEntries p es).rootPackage d r = p.rootPackage d r := by
-  cases r <;> simp only [Program.rootPackage, boundPackageEq, stdEq]
+private theorem pathsAll (m : ModId) (f : FileId) (a : Modules.Path) :
+    PathReads (withEntries p es) p m f a :=
+  fun _ _ _ _ => congrArg Modules.RecordView.decls (viewEq p es _)
 
-private theorem recordRootEq (m : ModId) (r : Modules.Root) :
-    (withEntries p es).recordRoot m r = p.recordRoot m r := by
-  cases r <;> simp only [Program.recordRoot, (sameData p es).bundleModuleEq, boundPackageEq, rootPackageEq]
-
-private theorem registeredEq (d : DirId) :
-    (withEntries p es).registered d = p.registered d := by
-  simp only [Program.registered, mainEq, (sameData p es).ownRootEq, registeredIn, (sameData p es).rows]
-
-private theorem depsEq (m : ModId) : (withEntries p es).deps m = p.deps m := by
-  simp only [Program.deps, (sameData p es).bundleModuleEq, registeredEq, stdEq, (sameData p es).rows,
-    Program.pathModule, rootPackageEq]
-
-theorem inventoryEq (m : ModId) : inventory (withEntries p es) m = inventory p m := by
-  simp only [inventory, moduleDecls, (sameData p es).recordsOfEq, viewEq, (sameData p es).bundleModuleEq]
-
-private theorem visibleEq (m : ModId) (f : FileId) :
-    visibleDecls (withEntries p es) m f = visibleDecls p m f := by
-  simp only [visibleDecls, (sameData p es).bundleModuleEq, viewEq, inventoryEq]
-
-private theorem lookupInEq (m : ModId) (f : FileId) (n : ModId) (s : String) (dom : Domain) :
-    lookupIn (withEntries p es) m f n s dom = lookupIn p m f n s dom := by
-  simp only [lookupIn, visibleEq, viewEq]
-
-private theorem aliasHomeEq (m : ModId) (a : AliasView) :
-    aliasHome (withEntries p es) m a = aliasHome p m a := by
-  simp only [aliasHome, recordRootEq, Program.isRegistered, registeredEq, ↓boolBranch]
-
-private theorem aliasEq (m : ModId) (f : FileId) (a : AliasView) :
-    aliasTarget (withEntries p es) m f a = aliasTarget p m f a := by
-  simp only [aliasTarget, aliasHomeEq, recordRootEq, Program.mayName, depsEq, aliasDecl, lookupInEq, ↓boolBranch]
-
-private theorem prefixEq (m : ModId) (f : FileId) (r : Modules.Root) (cs : List String) :
-    prefixModule (withEntries p es) m f r cs = prefixModule p m f r cs := by
-  simp only [prefixModule, aliasModule, viewEq, aliasHomeEq, Program.mayName, depsEq,
-    recordRootEq, registeredOr, Program.isRegistered, registeredEq, ↓boolBranch]
-
-private theorem nameEq (pr : Modules.Params) (m : ModId) (f : FileId) (dom : Domain) (s : String) :
-    resolveName pr (withEntries p es) m f dom s = resolveName pr p m f dom s := by
-  simp only [resolveName, viewEq, aliasEq, visibleEq]
+theorem inventoryEq (m : ModId) : inventory (withEntries p es) m = inventory p m :=
+  (sameData p es).inventoryEq fun g _ => viewEq p es g
 
 theorem pathEq (pr : Modules.Params) (m : ModId) (f : FileId) (dom : Domain) (a : Modules.Path) :
-    resolvePath pr (withEntries p es) m f dom a = resolvePath pr p m f dom a := by
-  simp only [resolvePath, nameEq, prefixEq, Program.mayName, depsEq, lookupInEq, ↓boolBranch]
-
-private theorem mod5PathEq (m : ModId) (f : FileId) (dom : Domain) (a : Modules.Path) (s : Site) :
-    Modules.mod5Path (withEntries p es) m f dom a s = Modules.mod5Path p m f dom a s := by
-  simp only [Modules.mod5Path, stdEq, prefixEq, Program.mayName, depsEq, lookupInEq, ↓boolBranch]
+    resolvePath pr (withEntries p es) m f dom a = resolvePath pr p m f dom a :=
+  (readsAll p es m f).resolvePathEq (pathsAll p es m f a) pr dom
 
 private theorem declSourceEq (r : DeclRef) (d : DeclView) :
     declSource (withEntries p es) r d = declSource p r d := by
-  simp only [declSource, (sameData p es).recordsOfEq, viewEq]
+  cases r with
+  | prel _ => rfl
+  | decl n name => exact (sameData p es).declSourceEq (fun g _ => viewEq p es g) name d
 
 theorem bindingBoundEq :
     L3.FullArguments.bound (withEntries p es) = L3.FullArguments.bound p := by
@@ -297,21 +163,8 @@ theorem boundaryScopeEq (pr : Modules.Params) (l3 : L3Params) (r : DeclRef) :
     | none => rfl
     | some x => cases x; rfl
 
-private theorem moduleCandidatesEq (dom : NameDomain) (s : String) :
-    moduleCandidates (inScope es sc) dom s = moduleCandidates sc dom s := by
-  simp only [moduleCandidates, scPr, scL3, scProgram, scModule, scFile, nameEq]
-
-private theorem candidatesEq (u : NameUse) :
-    (inScope es sc).candidates u = sc.candidates u := by
-  simp only [NameScope.candidates, scLocals, scDecl, moduleCandidatesEq]
-
-private theorem qualifiedMissEq (u : NameUse) :
-    qualifiedMiss (inScope es sc) u = qualifiedMiss sc u := by
-  simp only [qualifiedMiss, scProgram, scPr, scL3, scModule, scFile, stdEq, mod5PathEq, pathEq, ↓boolBranch]
-
-theorem lookupEq (u : NameUse) : lookup (inScope es sc) u = lookup sc u := by
-  simp only [lookup, scLocals, scDecl, scProgram, scPr, scL3, scModule, scFile, pathEq,
-    candidatesEq, moduleCandidatesEq, qualifiedMissEq, ↓boolBranch]
+theorem lookupEq (u : NameUse) : lookup (inScope es sc) u = lookup sc u :=
+  RecordReads.lookupEq sc (readsAll sc.p es sc.m sc.f) (pathsAll sc.p es sc.m sc.f u.path)
 
 theorem groupTargetEq (pt : Point) (site : Site) (a : Modules.Path) :
     groupTarget (inScope es sc) pt site a = groupTarget sc pt site a := by

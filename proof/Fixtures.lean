@@ -87,6 +87,7 @@ import Fixtures.TypeInterface
 import Fixtures.BindingApplicationProbes
 import Fixtures.Roots
 import Fixtures.RootArgumentsProbe
+import Fixtures.ConstsTracedProbe
 import Fixtures.RootValuesProbe
 import Fixtures.ValueBinderScope
 import Fixtures.EntryChecks
@@ -115,6 +116,7 @@ import Fixtures.OwnershipAtomicRealizesWalk5
 import Fixtures.OwnershipAtomicRealizesWalk6
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ScopeExitResearch
+import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
