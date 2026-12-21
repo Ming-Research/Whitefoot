@@ -510,13 +510,13 @@ theorem rootSel_wf (hrw : rangesWellFormed s = true) (act : ActId) (x : SRoot) {
     | none => simp [hr] at hi
     | some held =>
       cases held with
-      | owned v => simp [hr] at hi
+      | owned v => simp [hr, Held.sel?] at hi
       | ref p =>
-        simp only [hr, Option.some.injEq] at hi
+        simp only [hr, Option.bind_some, Held.sel?, Option.some.injEq] at hi
         subst hi
         trivial
       | range b es =>
-        simp only [hr, Option.some.injEq] at hi
+        simp only [hr, Option.bind_some, Held.sel?, Option.some.injEq] at hi
         subst hi
         exact range_wf hrw hr
   | state y =>
@@ -875,6 +875,7 @@ theorem mem_roots_name {b : Body Ty} {x n : String}
       simp [hf] at e
       exact ⟨i, e⟩
 
+omit [DecidableEq Ty] in
 theorem rowsApartHeld_release (h : Released d s s') {b : Body Ty} {act : ActId}
     (hn : ∀ n, ((∃ y, n = entryName y) ∨ ∃ i, n = tempName "arg" i) → Root.binding act n ≠ d) :
     rowsApartHeld s' b act = rowsApartHeld s b act := by
@@ -1551,6 +1552,7 @@ theorem waitsHeldAt_release {R : Realized C P Ty} {m m' : Machine P} {d : Root}
   obtain ⟨fn, r, fa, ja, h1, h2, h3⟩ := hw
   exact ⟨fn, r, fa, ja, h1, h2, waitsHeld_release h hg hg' ha ha' h3⟩
 
+omit [Code C P] in
 /-- The frames that wait still agree after a release of a root they do not
 read: the places the frames above them may write are not under it, and no
 waiting activation has a binding at it. -/
@@ -1880,6 +1882,7 @@ theorem frameAgreesAt_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.st
   rw [hrt, hs]
   exact frameAgrees_inert hsub hev hag
 
+omit [Code C P] in
 theorem suspendedAgree_inert {R : Realized C P Ty} {m m' : Machine P} (hs : m'.store = m.store)
     (hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind)
     {frames : List (Frame P)} :
@@ -2025,6 +2028,7 @@ theorem frameUnread_of_origins {R : Realized C P Ty} {m : Machine P} {d : Root} 
     obtain ⟨-, rfl, rfl⟩ := hlb
     exact heldAvoids_roots (hhold fn j b a hn hb ha h hh hv held hheld) hts
 
+omit [Code C P] in
 /-- A frame that cannot reach `d` and has no binding at it reads nothing of
 it, by the origins of its references (`ExitStackOrigins`). -/
 theorem frameUnread_of_inaccessible {R : Realized C P Ty} {m : Machine P} {d : Root} {g : Frame P}
@@ -2042,6 +2046,7 @@ theorem frameUnread_of_inaccessible {R : Realized C P Ty} {m : Machine P} {d : R
         (fun ts hts => (((horig fn j b a hn hb ha).2 h hh hv).2 held ts hheld hts).2))
     (fun fn j b a hn hb ha => (horig fn j b a hn hb ha).2)
 
+omit [Code C P] ``` These log lines could not be assigned to a step: What it said: in
 /-- The running frame reads nothing of the binding a release of one of its
 own bindings consumes (`ExitFacts.bindingRelease`). -/
 theorem frameUnread_running_binding {R : Realized C P Ty} {m : Machine P} {f : Frame P} {x : String}

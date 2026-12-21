@@ -131,6 +131,7 @@ theorem label_binder {b : Body Ty} : ∀ (j : Nat), j < b.nodes.length → ∀ x
 
 /-! ## What the accesses of a transfer name -/
 
+omit [DecidableEq Ty] in
 theorem accessesMatch_mem {tc : TypeCells Ty} {val : Valuation} {entry : Store} {act : ActId}
     {dests : List Place} {as : List Access} :
     ∀ {ss : List (SAccess Ty)} {before : Nat → Option Store},
@@ -172,6 +173,7 @@ theorem transfer_place (c : Ctx Ty) (st : AState Ty) (k fn n : Nat) :
   · split at hsa <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hsa <;>
       first | (subst hsa; rfl) | (rcases hsa with rfl | rfl <;> rfl)
 
+omit [DecidableEq Ty] in
 /-- A machine access that writes or consumes and matches a static access that
 names a whole binding is at that binding of the activation. -/
 theorem whole_of_match {c : Ctx Ty} {val : Valuation} {entry now : Store} {act : ActId}

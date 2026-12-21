@@ -239,6 +239,7 @@ theorem slot_child {n : Nat} {T e : Ty} {v w : Owned} {j : Nat}
           cases hk
           exact slot_fit slots hj
 
+omit [DecidableEq Ty] in
 /-- A fitting value's part at a typed path fits the path's type. -/
 theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
     fitsF tc n T v [] = true → typeAtPath tc T v l = some T' → v.at? l = some w →
@@ -360,6 +361,7 @@ theorem slot_cases (e : Place) :
         simp
       · exact .inl fun s rt => by simp [slotFilled, path, eq]
 
+omit [DecidableEq Ty] in
 /-- A fitting window counts each slot holding a value as filled [WIN-1]. -/
 theorem filled_of_fit {s : Store} {rt : Root → Option Ty} {p : Place} {T el : Ty} {m j : Nat}
     {heap : Bool} {tag : Nat} {ps : Parts} {w : Owned}

@@ -140,6 +140,7 @@ theorem allReads_sym (b : Body Ty) (i : Sym) : AllReads (symRead b i) := by
   · exact .cons rfl .nil
   · exact .nil
 
+omit [DecidableEq Ty] in
 theorem allReads_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     AllReads (resolveAccesses c st p) := by
   unfold resolveAccesses

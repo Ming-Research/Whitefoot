@@ -52,6 +52,7 @@ theorem addressTy_root {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
   obtain ⟨u, hu, _⟩ := Option.bind_eq_some_iff.mp h
   exact ⟨u, hu⟩
 
+omit [DecidableEq Ty] in
 /-- A storage at a place has the place's root typed. -/
 theorem storageAt_root {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q : Place} {t : Ty}
     (h : RowEdit.storageAt tc s rt q = some t) : ∃ u, rt q.root = some u := by

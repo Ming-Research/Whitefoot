@@ -300,6 +300,7 @@ private theorem storage_excluded {tc : TypeCells Ty} {val : Valuation} {now : St
   exact no_projection witness.1.2.1 targets base
     (RowEdit.projected_encloses resolved enclosure witness.1.2.1 atStep before)
 
+omit [DecidableEq Ty] in
 private theorem slots_below {tc : TypeCells Ty} {now : Store} {rt : Root → Option Ty}
     {a : Access} {q : Place} {t : Ty} {w : RowSelection Ty}
     (kind : a.kind = .write) (typed : RowEdit.addressTy tc now rt q = some t)

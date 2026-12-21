@@ -222,6 +222,7 @@ theorem holdsFitExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {q
   unfold holdsFitExcept
   simp only [h.get? path hq]
 
+omit [DecidableEq Ty] in
 theorem selFitsExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {holes : List Place}
     {o : Option Sel} (ho : SelIn Z o) :
     selFitsExcept tc s' holes t o = selFitsExcept tc s holes t o := by
@@ -241,6 +242,7 @@ theorem selFitsExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {ho
         intro q hq
         exact holdsFitExcept_congr h (ho q hq)
 
+omit [DecidableEq Ty] in
 theorem liveFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
     {holes : List Place} {a : AState Ty} (hlive : ∀ x ∈ a.live, Z (.binding act x)) :
     liveFit tc s' b act holes a = liveFit tc s b act holes a := by

@@ -264,6 +264,7 @@ theorem StrandShape.set {xs : List (Strand P)} {st st' x : Strand P}
   mode := h.mode.imp id (Or.imp (fun ⟨g, rest, ids, next, h1, h2, h3⟩ => ⟨g, rest, ids, next, h1, h2, h3.set r⟩) id)
   children := fun g hg i hi => (h.children g hg i hi).set r
 
+omit [DecidableEq Ty] in
 theorem ShapeL.set {xs : List (Strand P)} {st st' : Strand P} (hsh : ShapeL tc prog nodeOf xs)
     (r : Replaces tc prog nodeOf xs st st') (hnew : StrandShape tc prog nodeOf (setL xs st') st') :
     ShapeL tc prog nodeOf (setL xs st') := by
@@ -315,6 +316,7 @@ theorem StrandShape.append {xs : List (Strand P)} {c x : Strand P}
   mode := h.mode.imp id (Or.imp (fun ⟨g, rest, ids, next, h1, h2, h3⟩ => ⟨g, rest, ids, next, h1, h2, h3.append⟩) id)
   children := fun g hg i hi => (h.children g hg i hi).append
 
+omit [DecidableEq Ty] in
 theorem ShapeL.append {xs : List (Strand P)} {c : Strand P} (hsh : ShapeL tc prog nodeOf xs)
     (fresh : ∀ y ∈ xs, y.id ≠ c.id) (hseq : prog.sequential = false)
     (hc : StrandShape tc prog nodeOf (xs ++ [c]) c) : ShapeL tc prog nodeOf (xs ++ [c]) := by

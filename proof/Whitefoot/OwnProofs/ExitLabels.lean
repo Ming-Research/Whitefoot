@@ -40,9 +40,11 @@ def Body.labelStep (b : Body Ty) (acc : List (Option (Option String))) (j : Nat)
     List (Option (Option String)) :=
   acc ++ [b.labelInto acc j]
 
+omit [DecidableEq Ty] in
 theorem Body.opensOnEntry_eq (b : Body Ty) :
     b.opensOnEntry = (List.range b.nodes.length).foldl b.labelStep [] := rfl
 
+omit [DecidableEq Ty] in
 theorem Body.labelsUpTo_length (b : Body Ty) (n : Nat) :
     ((List.range n).foldl b.labelStep []).length = n := by
   induction n with
@@ -168,6 +170,7 @@ theorem Body.label_forward {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Optio
 
 /-! ## What the events of a node do to the label -/
 
+omit [DecidableEq Ty] in
 theorem Ev.openAfter_plain {e : Ev Ty} {o o' : Option String}
     (hb : ∀ x h g, e ≠ Ev.atomicBegin x h g) (he : ∀ x, e ≠ Ev.atomicEnd x)
     (h : Ev.openAfter o e = some o') : o' = o := by
@@ -205,6 +208,7 @@ theorem Node.openAfter_plain {node : Node Ty} {o out : Option String}
   unfold Node.openAfter at h
   exact foldlM_openAfter_plain node.evs o out (fun e hm => ⟨hb e hm, he e hm⟩) h
 
+omit [DecidableEq Ty] in
 /-- A node whose one event begins a statement opens it where none is open. -/
 theorem Node.openAfter_begin {node : Node Ty} {o out : Option String} {x : String}
     {h : RPlace Ty} {g : List (RPlace Ty)}
@@ -223,6 +227,7 @@ theorem Node.openAfter_begin {node : Node Ty} {o out : Option String} {x : Strin
   · rw [ite_eq_right hn] at hout
     cases hout
 
+omit [DecidableEq Ty] in
 /-- A node whose one event ends a statement closes the open one, which the
 event names. -/
 theorem Node.openAfter_end {node : Node Ty} {o out : Option String} {x : String}

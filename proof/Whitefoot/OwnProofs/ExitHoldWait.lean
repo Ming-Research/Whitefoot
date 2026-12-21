@@ -58,7 +58,7 @@ theorem atomic_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : S
 
 /-- The statement a strand waits for takes effect: the frame moves to the node where the
 statement is open, the object is held, and the statement's binding references it. -/
-theorem atomic_inv (reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
+theorem atomic_inv (_reach : R.Reached m) (hinv : HoldInv R m) {s : StrandId} {st : Strand P}
     {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P} {g : Frame P}
     {rest : List (Frame P)} {m₂ : Machine P} (hend : m.ended = none) (hs : m.strand? s = some st)
     (hc : st.completed = false) (hx : m.exhausted R.env = false) (hp : st.pending = [])
@@ -156,7 +156,7 @@ theorem joining_out {c : C} {env : Env} {m₂ : Machine P} {s : StrandId} {st : 
     · rename_i m₄ h₄
       cases h
       exact Strands.pick (by simp only [Machine.dropActivations, Machine.emit_strands, joinResults_strands _ _ _ h₄,
-        reduceCells_strands _ _ _ _ h₃]) (by simp [Strand.goto, hfr, hp])
+        reduceCells_strands _ _ _ _ h₃]) (by simp [Strand.goto, hfr])
     · cases h
   · cases h
 

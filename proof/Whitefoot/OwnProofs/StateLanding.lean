@@ -97,11 +97,11 @@ theorem opens_get (b : Body Ty) {k : Nat} (hk : k < b.nodes.length) :
   unfold into
   by_cases h0 : k = 0
   · simp [h0]
-  · rw [if_neg (by simpa using h0), if_neg (by simpa using h0)]
+  · rw [ite_eq_right (by simpa using h0), ite_eq_right (by simpa using h0)]
     congr 1
     apply filterMap_eq
     intro i hi
-    simp [List.getElem?_take, preds_lt hi]
+    simp [preds_lt hi]
 
 theorem label_get {b : Body Ty} {k : Nat} (hk : k < b.nodes.length) :
     labelAt b k = into b b.opensOnEntry k := by
@@ -212,9 +212,9 @@ theorem label_binder (b : Body Ty) : ∀ n k, k < n → ∀ {x : String},
     · rw [label_get hk] at h
       unfold into at h
       by_cases h0 : k = 0
-      · rw [if_pos (by simp [h0])] at h
+      · rw [ite_eq_left (by simp [h0])] at h
         simp at h
-      · rw [if_neg (by simpa using h0)] at h
+      · rw [ite_eq_right (by simpa using h0)] at h
         obtain ⟨i, hi, hv⟩ := List.mem_filterMap.mp (mem_of_head h)
         cases hli : (b.opensOnEntry[i]?).bind id with
         | none => simp [hli] at hv
@@ -268,7 +268,7 @@ theorem label_forward {b : Body Ty} (closed : b.atomicsClosed = true)
   obtain ⟨ok, hok⟩ : ∃ ok, labelAt b k = some ok := by
     rw [label_get hk]
     unfold into
-    rw [if_neg (by simp; omega)]
+    rw [ite_eq_right (by simp; omega)]
     refine head_some (y := out) (List.mem_filterMap.mpr ⟨j, pj, ?_⟩)
     simp only [labelAt] at hl
     simp [hl, hn, ho]
@@ -744,6 +744,7 @@ theorem formed_root {c : Ctx Ty} {e : Ev Ty} {x : String} {p : RPlace Ty} (hp : 
     exact ⟨q, by simp [Ev.places], rfl⟩
   | _ => cases hp
 
+omit [DecidableEq Ty] in
 /-- A place through a holder resolves to the holder's targets extended, with
 their roots. -/
 theorem has_resolve {a : AState Ty} {c : Ctx Ty} {p : RPlace Ty} {r : String} {g : Holder Ty}
@@ -801,7 +802,7 @@ theorem find_of_lookup {f : RefCapture Ty → Option Sel} :
     by_cases hb : r = b.name
     · subst hb
       simp only [List.map_cons, List.lookup, beq_self_eq_true, Option.some.injEq] at h
-      exact ⟨b, by simp [List.find?_cons], h⟩
+      exact ⟨b, by simp, h⟩
     · have ne : (r == b.name) = false := by
         cases h' : (r == b.name)
         · rfl
@@ -813,7 +814,7 @@ theorem find_of_lookup {f : RefCapture Ty → Option Sel} :
       have rest : (bs.map fun b => (b.name, f b)).lookup r = some v := by
         simpa [List.lookup, ne] using h
       obtain ⟨c, hc, hv⟩ := find_of_lookup bs r v rest
-      exact ⟨c, by simp [List.find?_cons, ne', hc], hv⟩
+      exact ⟨c, by simp [ne', hc], hv⟩
 
 omit [DecidableEq Ty] in
 theorem lookup_of_find {f : RefCapture Ty → Option Sel} :
@@ -824,7 +825,7 @@ theorem lookup_of_find {f : RefCapture Ty → Option Sel} :
     by_cases hc : c.name = r
     · have same : c = b := by simpa [List.find?_cons, hc] using h
       subst same
-      simp [List.lookup, hc]
+      simp [hc]
     · have ne : (c.name == r) = false := by
         cases h' : (c.name == r)
         · rfl
@@ -952,11 +953,11 @@ theorem lookup_bound (d : RowRun C P Ty) {pre : List (Ev Ty)} {name : String}
 omit [Code C P] [DecidableEq Ty] in
 theorem lookup_ne_none {V : Type} (r : String) (v : V) :
     ∀ (l1 l2 : List (String × V)), (l1 ++ (r, v) :: l2).lookup r ≠ none
-  | [], l2 => by simp [List.lookup]
+  | [], l2 => by simp
   | (k, w) :: l1, l2 => by
     by_cases hk : r = k
     · subst hk
-      simp [List.lookup]
+      simp
     · have ne : (r == k) = false := by
         cases h' : (r == k)
         · rfl
@@ -1218,6 +1219,7 @@ theorem kept_at (d : RowRun C P Ty) (tin : TrackedIn d) {pre post : List (Ev Ty)
   have := kept_aux d tin pre [] post (by simpa using he) (kept_nil d)
   simpa using this
 
+omit [DecidableEq Ty] in
 theorem last_selects {tc : TypeCells Ty} {val : Valuation} {u v : Store} {act : ActId} {name : String}
     {bs : List (RefCapture Ty)} {b : RefCapture Ty} {held : Held}
     (all : boundRefsHeld tc val u act v bs = true)
@@ -1343,6 +1345,7 @@ theorem zip_partner {α β : Type} : ∀ (xs : List α) (ys : List β), xs.lengt
     · obtain ⟨y, hy, hz⟩ := zip_partner as bs (by simpa using len) h'
       exact ⟨y, List.mem_cons_of_mem _ hy, by simp [hz]⟩
 
+omit [DecidableEq Ty] in
 /-- A value a call binds past its callee's parameters is the same reference
 as one it binds to a parameter. -/
 theorem entry_copies {cb : Body Ty} {args : List (String × Held)} (h : entryArgsMatch cb args = true)
@@ -1800,7 +1803,7 @@ theorem temps_kept (d : RowRun C P Ty) (tin : TrackedIn d) {i : Nat} {x : String
 
 /-- What a node that neither begins nor ends a statement leaves. -/
 theorem plain_kept (d : RowRun C P Ty) (tin : TrackedIn d)
-    (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
+    (nb : ∀ y p gs, Ev.atomicBegin y p gs ∉ d.node.evs) (_ne : ∀ y, Ev.atomicEnd y ∉ d.node.evs) :
     OutKept d (after d) d.st.holding (fun x => labelAt d.b d.j = some (some x)) := by
   have outEq : d.output = (d.captures d.node.evs).input := by
     rw [(d.capturePositions d.node.evs).2.2.1, d.output_after]
@@ -2012,7 +2015,7 @@ theorem begin_landing (d : RowRun C P Ty) (hasl : AtomicStackHolds) {callers : L
       rw [writes]
       simpa using inputName g hg valid
     · exact np
-  case create kind _ _ _ _ => cases kind <;> simp [hlast, Ev.goesOn, Ev.endsStep] at control
+  case create kind _ _ _ _ => cases kind <;> simp [hlast] at control
   all_goals simp [hlast, Ev.goesOn, Ev.endsStep] at control
 
 /-- A statement's end: every holder reached through its binding becomes
@@ -2077,7 +2080,7 @@ theorem end_landing (d : RowRun C P Ty) (hasl : AtomicStackHolds) {callers : Lis
         cases lab
         exact absurd has miss
     exact OutKept.frame d kept (fun _ _ _ h => h.elim) n control.2
-  case create kind _ _ _ _ => cases kind <;> simp [hlast, Ev.goesOn, Ev.endsStep] at control
+  case create kind _ _ _ _ => cases kind <;> simp [hlast] at control
   all_goals simp [hlast, Ev.goesOn, Ev.endsStep] at control
 
 /-- A row of a node with no self transfer. -/
@@ -2101,6 +2104,7 @@ section Transfer
 
 variable {Ty : Type} [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 /-- After a self transfer each reference parameter holds the reference its
 entry target holds. -/
 theorem entry_same {c : Ctx Ty} {store : Store} {act : ActId} {evs : List (Ev Ty)} {f k : Nat}

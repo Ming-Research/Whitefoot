@@ -134,6 +134,7 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
 
 /-! ## Where a frame is -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame open at a statement is at a node of a body with atomic events, which the
 statement's label names. -/
 theorem openAt_node {g : Frame P} {fn k : Nat} {b : Body Ty} {x : String}
@@ -157,6 +158,7 @@ theorem not_open_of_closed {g : Frame P} {fn k : Nat} {b : Body Ty} {x : String}
   rw [hl] at hl'
   cases hl'
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The statement a node's last event begins is the only statement a frame at the node
 begins. -/
 theorem beginAt_eq {g : Frame P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {x x' : String}
@@ -175,6 +177,7 @@ theorem beginAt_eq {g : Frame P} {fn j : Nat} {b : Body Ty} {node : Node Ty} {x 
   have := Option.some.inj (hlast.symm.trans hl2)
   exact ((Ev.atomicBegin.inj this).1).symm
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A binding open or awaited in a strand whose frames are a head frame above callers is
 the head frame's activation's or is open in a caller. -/
 theorem prS_head {st' : Strand P} {f' : Frame P} {callers : List (Frame P)}
@@ -325,11 +328,13 @@ theorem row_roots {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
 
 /-! ## Small facts about modes and queues -/
 
+omit [Code C P] [DecidableEq Ty] in
 theorem wr_run {store : Store} {y : Strand P} (h : y.mode = .run) : WRs R store y := by
   intro o hd seen next g rest hm
   rw [h] at hm
   cases hm
 
+omit [Code C P] [DecidableEq Ty] in
 theorem wl_run {y : Strand P} (h : y.mode = .run) : WLs R y := by
   refine ⟨?_, ?_⟩
   · intro ids next g rest hm
@@ -339,11 +344,13 @@ theorem wl_run {y : Strand P} (h : y.mode = .run) : WLs R y := by
     rw [h] at hm
     cases hm
 
+omit [Code C P] [DecidableEq Ty] in
 theorem pn_nil {y : Strand P} (h : y.pending = []) : PNs R y := by
   intro g rest hfr p w hit
   rw [h] at hit
   cases hit
 
+omit [Code C P] [DecidableEq Ty] in
 theorem pn_frames_nil {y : Strand P} (h : y.frames = []) : PNs R y := by
   intro g rest hfr
   rw [h] at hfr
@@ -391,6 +398,7 @@ theorem run_head_inv {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {ca
     (fun o hd seen next h => by rw [hmode'] at h; cases h)
     (fun ids next g rest h _ => by rw [hmode'] at h; cases h) hpend same
 
+omit [Code C P] [DecidableEq Ty] in
 /-- The label of the node a join goes on at is the label of the node. -/
 theorem wl_join {st' : Strand P} {f' : Frame P} {callers : List (Frame P)} {n : P}
     {ids0 : List StrandId} {fn j k : Nat} {b : Body Ty} (hmode' : st'.mode = .joining ids0 [] n)

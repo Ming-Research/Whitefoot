@@ -618,10 +618,12 @@ omit [DecidableEq Ty] in
 theorem moved_none {ls : List (Leaf Ty)} {k : AccessKind} {locs : List (Loc Ty)} {u : Bool} :
     MovedFrom ls ⟨k, locs, u, none⟩ := fun _ _ h => by cases h
 
+omit [DecidableEq Ty] in
 theorem placed_resolve (c : Ctx Ty) (a st : AState Ty) (p : RPlace Ty) :
     AllOf (Placed a) (resolveAccesses c st p) :=
   AllOf.reads (fun _ h => placed_read h) (RowEditEvents.allRead_resolveAccesses c st p)
 
+omit [DecidableEq Ty] in
 theorem moved_resolve (c : Ctx Ty) (ls : List (Leaf Ty)) (st : AState Ty) (p : RPlace Ty) :
     AllOf (MovedFrom ls) (resolveAccesses c st p) :=
   AllOf.reads (fun _ h => moved_read h) (RowEditEvents.allRead_resolveAccesses c st p)

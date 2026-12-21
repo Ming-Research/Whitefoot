@@ -28,7 +28,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 theorem endHandle_pend {m m' : Machine P} {s : StrandId} {o : ObjId} {recv : Option Place}
     {pend : List Pending} (h : endHandle m s o recv = .ok (m', pend)) :
     ∀ it ∈ pend, ∃ o' r, it = Pending.endOfLife o' r := by
-  simp only [endHandle, ite_self] at h
+  simp only [endHandle] at h
   repeat' split at h
   all_goals first
     | (cases h; done)

@@ -16,6 +16,7 @@ open ExitFacts BinderSet Pr Strands ControlSame
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
 
+omit [DecidableEq Ty] in
 /-- A node whose last event ends a statement is in a body with atomic events. -/
 theorem hasAtomic_of_end {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
     (hn : b.nodes[j]? = some node) (hl : node.evs.getLast? = some (Ev.atomicEnd x)) :

@@ -34,6 +34,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : 
 def PrS (R : Realized C P Ty) (y : Strand P) (a : ActId) (x : String) : Prop :=
   ∃ g ∈ y.frames, g.act = a ∧ (OpenAt R g x ∨ Wt R y g x)
 
+omit [Code C P] [DecidableEq Ty] in
 theorem pr_iff {a : ActId} {x : String} : Pr R m a x ↔ ∃ y ∈ m.strands, PrS R y a x := Iff.rfl
 
 /-- A strand waiting at a statement's begin: the binding already references the object. -/
@@ -174,6 +175,7 @@ theorem label_edge {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String
 
 /-! ## Replacing one strand -/
 
+omit [Code C P] [DecidableEq Ty] in
 theorem prS_setL {xs : List (Strand P)} {st' : Strand P} {a : ActId} {x : String}
     (h : ∃ y ∈ setL xs st', PrS R y a x) :
     PrS R st' a x ∨ ∃ y ∈ xs, y.id ≠ st'.id ∧ PrS R y a x := by
@@ -190,7 +192,7 @@ bindings keep what they hold, keeps what `HoldInv` says of the stacks, begin roo
 labels and releases of the others, and takes what the new strands' own facts say. -/
 theorem inv_set {m' : Machine P} {st st' : Strand P} {extra : List (Strand P)}
     (hinv : HoldInv R m) (hs : m'.strands = setL (m.strands ++ extra) st') (hid : st'.id = st.id)
-    (hst : st ∈ m.strands)
+    (_hst : st ∈ m.strands)
     (same : ∀ a x, Pr R m a x → RootKept.Same (.binding a x) m.store m'.store)
     (sh' : stackHolding R m'.store st'.frames st'.holding) (wr' : WRs R m'.store st')
     (wl' : WLs R st') (pn' : PNs R st')
@@ -257,6 +259,7 @@ theorem strand_eq_of_id (reach : R.Reached m) {y z : Strand P} (hy : y ∈ m.str
   rw [e] at h1
   exact Option.some.inj (h1.symm.trans h2)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A strand of the same frames whose mode, if it waits at a statement, did so before. -/
 theorem prS_of_same {st st' : Strand P} (hf : st'.frames = st.frames)
     (hmA : ∀ o hd seen next, st'.mode = .atomic o hd seen next →
@@ -416,6 +419,7 @@ theorem da_head {g g' : Frame P} {rest : List (Frame P)} {st st' : Strand P}
     exact ⟨g, by rw [hfr]; exact List.mem_cons_self, hdd⟩
   · exact ⟨f, by rw [hfr]; exact List.mem_cons_of_mem _ hr, hdd⟩
 
+omit [DecidableEq Ty] in
 /-- A node whose last event begins a statement is in a body with atomic events. -/
 theorem hasAtomic_of_begin {b : Body Ty} {j : Nat} {node : Node Ty} {x : String} {h : RPlace Ty}
     {gd : List (RPlace Ty)} (hn : b.nodes[j]? = some node)
