@@ -241,10 +241,11 @@ Shared fixes and composition let the proofs of binding cycles, reports and origi
 - replaced: one item for all the checks was on main; the architect changed it for the owner, because the model and statement corrections would wait for every proof and a single review would cover all the independent proofs.
 - rejected: an agent proposed three items for the checks, combining cycles with reports and expansion with kinds and scope; the architect rejected it for the owner, because each pair would have to wait for its longer proof before either could merge.
 
-### decision l3-argument-scope-takes-empty-binding-headers
-L3's argument scope conclusions read that no binding declares a generic from the program's complete records, a premise source format gives every consumer.
+### decision l3-argument-kinds-and-scope-take-complete-records
+L3's function argument kinds and all argument scope conclusions take the program's complete records, from which they read that no binding declares a generic.
 - replaced: a local premise that only the bindings an argument's tokens select declare no generic was on main; the architect changed it for the owner, because it missed a binding entered through another entry's member name and kept a description of entry paths beside the expansion rules.
 - rejected: an agent proposed keeping the local premise and adding the member-name route; the architect rejected it for the owner, because a later route of the expansion could be missed again and relating expansion nodes to written tokens would add several hundred lines.
+- rejected: an agent proposed relating expanded function nodes to written tokens without the record shape, so both hold on any record; the architect rejected it for the owner, because it adds several hundred to over a thousand lines with no known counterexample, and may not hold on every malformed record.
 
 ### decision l3-argument-kinds-take-construction-headers-as-a-statement
 L3's kinds and scope proof takes as an open statement that every construction a passing declaration makes names an identity with a header, which the draft does not yet give.
