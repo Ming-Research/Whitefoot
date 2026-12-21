@@ -2185,6 +2185,124 @@ These are proof obligations. A green fixture run leaves
 `ExpandedArguments` open until the checks and the laws compose and
 all premises have proofs.
 
+### Application reports and their sources (#1417)
+
+These probes use hand-built Lean records. They establish no compiler
+verdict or claim that a parser can produce the records.
+
+* In `Fixtures/TypeInterface.lean`, `EntryOrigin` selects `B::run` in
+  an entry of C. B's entry supplies `helper::<Tag>`. The
+  [proof check at `f71e008a6`](https://github.com/Ming-Research/Whitefoot/actions/runs/50567475018/job/156031515634)
+  checked the selection, the FN-2 report at B's span 71–74 and the
+  negation of the requested source evidence. `Expands.boundMember`
+  selects a member from the suffix of a binding's expansion. The
+  corresponding function token in C has no children. Following a
+  child or looking for a bare binding name cannot reach B's entry.
+  The qualified step now follows the resolved member ordinal into
+  that suffix. The [build of `Fixtures.TypeInterface`](https://github.com/Ming-Research/Whitefoot/actions/runs/50591909332/job/156107473993)
+  checked the positive report and proved that every supplier for
+  this selection ends at B's root 1, token 1. A second example keeps
+  two equal function values at distinct entry roots.
+* In the same run, a direct exchange with a written argument and an
+  empty supplied prelude signature gave OP-10. Turning off the exchange
+  flag gave FN-2 condition 4. `DirectChecks` now takes the exchange
+  obligation from the written list independently of expansion.
+* At [`5a0dfa383`](https://github.com/Ming-Research/Whitefoot/actions/runs/50568302660/job/156034103090),
+  an unintroduced interface had a span of 31–32 but FN-3 condition 3
+  used the call's span 30–35. The [regressions at `1a8fdd901`](https://github.com/Ming-Research/Whitefoot/actions/runs/50568872182/job/156035886629)
+  failed for the explicit span, two distinct sibling spans and a
+  missing TYPE-5 condition 6 candidate for an opaque construction.
+  [At `e73212c1e`](https://github.com/Ming-Research/Whitefoot/actions/runs/50571190373/job/156043281105)
+  the interface check uses the root and token's argument site with the
+  parent as fallback. The opaque construction emits TYPE-2 first,
+  retains a separately established argument mismatch and returns no value.
+
+#### A binding entry can lose its item boundaries
+
+In `Fixtures/ConstSources.lean`, `BindingScope.EntryBoundary` gives
+`helper<A>` one type parameter. The entry has no qualifier. Each
+`u8` below is a single primitive token.
+
+| Stored type arguments | Expansion of the stored list | FN-2 at the entry |
+| --- | --- | --- |
+| `[[u8], [u8]]` | two types | condition 1 at 30–35, expected one type and received two |
+| `[[], [u8, u8]]` | fails | none |
+
+`entryArgumentFaults` in `Generics.lean` reads the stored list.
+`entryItem` in `Declarations.lean` originally kept the two counts and flattened
+the qualifier and arguments. Both rows therefore have the same function
+token and tail. `Expands.function` could split that tail into two types
+even in the second row, crossing the empty item's boundary.
+
+The [proof check at `04208a2e0`](https://github.com/Ming-Research/Whitefoot/actions/runs/50572576319/job/156047675546)
+evaluated `splitReady` to true and checked an implication from that
+equality to both negations below. The sufficient check for
+`ArgumentsPass` verifies the entry's name lookup as well as the
+inventory, cycle, initializer, other lookup and report premises.
+
+* `ApplicationReportChecks` would give `BindingEntries` at the second
+  row. The expansion of `[entryItem e]` and the header mismatch would
+  put FN-2 condition 1 in an empty report list.
+* `ArgumentKindsAndScope` would give `UseChecks.argumentKinds` for
+  the same function through `WrittenItem` and `ItemAt`. Its list of
+  two kinds would have to equal the singleton header.
+
+The second record fails `SourceRecord.shape`. Neither implication
+requires that check. The report now requires expansion of `e.targs`.
+To rule out the second contradiction, `entryItem` checks that the
+stream splits into the original qualifier and arguments with no tail.
+Failure leaves one unreadable item at that ordinal. The original
+children remain available for DIAG-4. The three guards for the entry,
+the whole binding and the qualified member
+[failed at `f4d1387e9`](https://github.com/Ming-Research/Whitefoot/actions/runs/50574426968/job/156053496328).
+The [build of `Fixtures.ConstSources`](https://github.com/Ming-Research/Whitefoot/actions/runs/50585235399/job/156086941476)
+checked both readers on both rows and the separate FN-2 report on
+`Tag` at 31–34 following an empty item.
+
+#### A second lookup can change the expected kinds
+
+Two [failing guards in `Fixtures.BindingReports`](https://github.com/Ming-Research/Whitefoot/actions/runs/50585235399/job/156086941476)
+isolate different ways to lose a header.
+
+* The binding names an alias of an interface with one type parameter.
+  Adding a local type parameter of the alias's spelling lost the FN-3
+  condition 3 report on an empty argument list. The binding now uses
+  the interface that its own lookup selected.
+* A partial standard interface advertises a type parameter on `Clock`.
+  The resolved host identity still has no parameters. The nominal
+  check now compares the supplied type with the header of that identity,
+  retaining FN-2 condition 1 at 29–38.
+
+Both pairs of guards [built at `b4f95b388`](https://github.com/Ming-Research/Whitefoot/actions/runs/50587328125/job/156093383189).
+These are results for the named fixture modules. Other proof modules
+failed in the same jobs.
+
+#### Results that needed #1418's readers
+
+* `RunPositions` writes `&Run<A, Tag>` and `&Run<Tag, A>` with an empty
+  binding `A`. With only the single-item referent, the
+  [proof check at `b28d040e3`](https://github.com/Ming-Research/Whitefoot/actions/runs/50613540642/job/156175130001)
+  proved that no `SelectedUse` reaches `Tag`. With `referentItems`
+  both written items stay in the list. `tagSelected` proves the
+  selection at expanded index zero, at token 2 or 1 respectively, and
+  its report is the FN-2 condition 1 at that token's span.
+* Eight guards pair a direct entry with a nested argument for `B::run`
+  while B's table is unavailable, `B::missing`, `B<u8>::run` and
+  `B<Tag>::run`. They
+  [failed at `09f9720da`](https://github.com/Ming-Research/Whitefoot/actions/runs/50594228286/job/156114576945),
+  before #1418's pre-publication member dependency and the binding
+  branch of `fnArgNameFaults` were on the branch. After #1418 merged
+  they pass in the
+  [proof check at `7c9cc35ea`](https://github.com/Ming-Research/Whitefoot/actions/runs/50634332360/job/156240069054):
+  only `B::run` gives a dependency, `B::missing` gives FN-3 condition 6
+  at its own occurrence, and each qualifier gives FN-3 condition 3 at
+  50–56. For `B<Tag>`, FN-2 condition 1 at 52–55 is reported as well.
+* `Prefix.entry_intact` reads the boundary check from
+  `SourceRecord.shape` through #1418's `Prefix.entry`, so every entry
+  of a complete record expands from its raw stream.
+
+`ArgumentSubstitution` and `ArgumentEncoding` are proved, so
+`applicationReportChecks` closes `ApplicationReportChecks`.
 ### Forwarded members in written arguments (#1418)
 
 Does resolving the group suffice to expand a function selected from it?
