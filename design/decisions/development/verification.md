@@ -43,10 +43,11 @@ A class's margin grows with its own spread above its median: the unit group's qu
 - rejected: an agent proposed keeping 10% and rerunning an overrun stage once; the owner rejected it, because a stale table fails reruns too (6 of 18 red again) and a real slowdown goes red a gate later (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision new-budget-rows-are-set-from-the-runs-they-have
-A budget row new to the table sets each Linux class once by the budget rule from the runs it has, a class with no run taking the row's largest, and keeps it until 20 runs.
+A new row sets each Linux class once by the budget rule from its runs, a class with none taking the row's largest, and keeps it to 20 runs; a scaled row with a shared estimate takes that row's cells.
 - rejected: an agent proposed setting a new row at 1.5 times its longest run, as the proof and sanitizer rows are; the owner rejected it, because it reports growth only past half, wider than the budget rule's 26% to 74% headroom (decision a-class-budget-margin-follows-its-own-spread).
 - rejected: an agent proposed sampling a new row until each class has 20 runs before writing it; the owner rejected it, because that needs about 80 more cold builds, 3 hours of shared runner time, for a stage that never fails a job (data: `research/investigations/test-economy/time-budgets.md`).
 - rejected: an agent proposed setting a row whose timed content a change altered once from the new content's runs; the architect rejected it for the owner, because the old cells until 20 post-change runs show a slowdown sooner (data: `research/investigations/test-economy/time-budgets.md`).
+- rejected: a reviewer agent proposed the cold row's cells from its six readings, 140 to 155 s; the architect rejected it for the owner, because they have no estimate and one model's estimate ranged 34% across hosts (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 
 ### decision owner-added-columns-take-the-larger-value
 A Linux column the owner adds for a model with fewer than 20 runs of a stage takes the larger of the row's largest recomputed class budget and the model's own runs by the budget rule.
@@ -107,6 +108,11 @@ A hosted gate requires its path-selected groups on the exact head and base for e
 - rejected: an agent proposed scoping engine checks alone; the architect rejected it for the owner, because automatic PR checks would still run the full inventory.
 - rejected: an agent proposed scoping author runs by default with a separate full-check setting; the architect rejected it for the owner, because authors would have to opt in to the full check.
 - rejected: an agent proposed that every author run the full gate locally before handing work back; the owner rejected it, because the hosted jobs run the same Makefile groups and recipes, while a local run repeats them on one host at the author's cost.
+
+### decision design-log-is-archived
+The design tree's older change log is frozen in `archive/design-log.md`, and `make design-ready` fails while `design/log.md` exists.
+- replaced: Keeping the frozen log beside the tree as `design/log.md`, with no check on it and its header and workflows still saying new entries go first, was on main; the architect changed it for the owner, because agents kept adding entries to it, about 26 in December.
+- rejected: an agent proposed leaving the file in place and correcting only the comments and header; the architect rejected it for the owner, because the file would stay where agents write and nothing would notice an entry added again.
 
 ### decision branch-checks-share-one-merge-base
 Branch checks share the merge base of origin/main and HEAD; batch dispatches use the verified manifest base and compare the specification at each landing with its predecessor; the gate pins its base.
@@ -299,7 +305,7 @@ The fast check stops its Lean build command at 21 minutes in a job of 24, and ea
 - replaced: One 15-minute limit for every Lean command in a 20-minute job was on main; the owner changed it, because a broad rebuild was stopped at 900 s with no module failing on AMD EPYC 7763 hosts and took 617 to 801 s on others (data: `research/investigations/test-economy/proof-build-cache.md`).
 
 ### decision lean-build-budget-follows-rebuild-size
-Restored Lean builds with an estimate share one scaled row, budgeted at its cell times their estimate plus 30 s over 100 s; builds with no estimate and cold builds have rows of seconds.
+Restored builds and cold builds with main's kept timings have scaled rows, budgeted at the cell times their estimate plus 30 s over 100 s; builds with no estimate have a row of seconds.
 - replaced: Holding a wide restore to the cold row was on main; the architect changed it for the owner, because the model grew about 2.8 times in 12 days and that row, recomputed from cold builds only, can never reach 20 readings (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - rejected: an agent proposed raising each CPU model's cold cell now from its few cold readings; the architect rejected it for the owner, because the earlier ruling keeps cells until 20 readings exist (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - replaced: Using only the one-third thresholds was on main; the architect changed it for the owner, because forecasts already above the narrow budget could still select it as the model grew (data: `research/investigations/test-economy/lean-stage-budgets.md`).
@@ -315,3 +321,5 @@ Restored Lean builds with an estimate share one scaled row, budgeted at its cell
 - rejected: an agent proposed scaled cells with a row each for narrow and wide restores; the architect rejected it for the owner, because replays reported 2% to 4% of unslowed builds and narrow had 3 to 13 readings per model (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - rejected: an agent proposed scaling only the wide row; the architect rejected it for the owner, because narrow builds on the slower CPU models would still pass the narrow cell and the 125 s line (data: `research/investigations/test-economy/lean-stage-budgets.md`).
 - rejected: an agent proposed four rows of seconds for wide restores by the size of the estimate; the architect rejected it for the owner, because replays reported up to 12% of builds that had not slowed as the model grew (data: `research/investigations/test-economy/lean-stage-budgets.md`).
+- replaced: A row of seconds for cold builds was on main; the architect changed it for the owner, because the model grew 2.8 times in 12 days and its six readings in 25 hours ran 3 to 4 times over the cells (data: `research/investigations/test-economy/lean-stage-budgets.md`).
+- rejected: an agent proposed scaling the cold budget by module count or source bytes; the architect rejected it for the owner, because time grew 5.5 times against 2.8 times the modules, so heavier proofs read as slowness (data: `research/investigations/test-economy/lean-stage-budgets.md`).

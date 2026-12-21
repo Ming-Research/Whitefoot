@@ -209,6 +209,12 @@ private theorem emit (m : Machine P) (ks : List EvKind) :
     · exact ⟨f, l⟩
   · exact storeChange m m.store _
 
+/-- A last return ends at most its replaced activation. -/
+private theorem lastAdvance (m : Machine P) (act : ActId) : Advances s m (m.lastReturn s act) := by
+  rcases Machine.lastReturn_cases m s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact .refl _
+  · exact (emit _ _).trans (dropOne _ _)
+
 private theorem markSeen (x : Machine P) (k : Nat) {e : Event}
     (he : e ∈ (x.markHost k).trace.toList) : ∃ e' ∈ x.trace.toList, e'.strand = e.strand := by
   simp only [Machine.markHost, Array.toList_append, Array.toList_map, Array.toList_extract,
@@ -915,7 +921,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
         | (cases step; done)
         | (cases step; exact (emit _ _).keep (h.ended _) b l)
         | exact retDiscard h b l fl save (by assumption) (by assumption) step
-        | (cases step; exact h.finish b l (.refl _) _ rfl fl .nil remains)
+        | (cases step; exact h.finish b l (lastAdvance _ _) _ rfl fl .nil (by simp [empty]))
     | cons g rest =>
       simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at step
       generalize hw : writePairs _ _ _ _ = wr at step
@@ -1972,6 +1978,28 @@ private theorem popOutput {st : Strand P} {f g : Frame P} {rest : List (Frame P)
       obtain ⟨p, hp, eq⟩ := dests x hx
       exact Or.inr (Or.inr ⟨p, hp, eq, rfl⟩)
 
+/-- A last return ends its running activation only where a self-tail
+transfer began it (`Machine.lastReturn`), and writes nothing. -/
+private theorem lastOutput {st : Strand P} {f : Frame P} {results : List Owned} (t : Strand P)
+    (id : t.id = st.id) (run : t.mode = .run) :
+    Output m ((m.lastReturn st.id f.act).setStrand t) st f (.ret results) := by
+  have installedRun : ∀ v : Machine P, ∀ x, (v.setStrand t).strand? st.id = some x →
+      x.mode = .run := by
+    intro v
+    rw [← id]
+    exact runsInstalled run v
+  rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact quietOutput (ks := []) (by simp [Quiet, Clean]) (installedRun m) (fun _ _ _ => Iff.rfl)
+      (by simp [Machine.setStrand, stamped])
+  · have a := emitting m st.id (activationEnd m f.act)
+    refine quietOutput (quietEnd m f.act) (installedRun _) ?_ ?_
+    · intro origin i outside
+      change _ ↔ i ∈ ((m.emit st.id (activationEnd m f.act)).store.dropActivation f.act).acts
+      rw [← a.acts]
+      exact dropActs (m.emit st.id (activationEnd m f.act)).store origin i outside
+    · intro recd
+      exact a.trace recd
+
 private theorem retOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     {results : List Owned} {as : List Access} {eff out : List Effect}
     (running : ∀ t, m.strand? st.id = some t → t.mode = .run) (run : st.mode = .run)
@@ -1986,9 +2014,7 @@ private theorem retOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       | (cases step; done)
       | (cases step; exact endedOutput running)
       | exact absurd member (by assumption)
-      | (cases step; exact quietOutput (ks := []) (by simp [Quiet, Clean])
-          (by apply runsInstalled; exact run) (fun _ _ _ => Iff.rfl)
-          (by simp [Machine.setStrand, stamped]))
+      | (cases step; exact lastOutput _ rfl run)
   | cons g rest =>
     simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at step
     generalize hw : writePairs _ _ _ _ = wr at step

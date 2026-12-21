@@ -316,7 +316,7 @@ private theorem expansion (applications : ConstApplications e.pr e.l3 e.p) (ex :
       intro w hw
       exact .inl ⟨path, List.mem_singleton.mp hw⟩
     exact AllTraced.single (ih src written pos selected (List.mem_of_getElem? hp))
-  | binding sc pt s q r b dst target items iface args entries hg hb ht _ _ _ _ _ ia ie =>
+  | binding sc pt s q r b dst target items iface args entries hg hb ht _ _ _ _ hes ia ie =>
     intro src paths _
     obtain ⟨u, v⟩ := src.selected
     have hq := paths (.name q 0) (by simp) q (by simp [WTok.paths, WTok.path?])
@@ -345,8 +345,15 @@ private theorem expansion (applications : ConstApplications e.pr e.l3 e.p) (ex :
     · rw [hd]
       intro w hw
       obtain ⟨entry, mem, rfl⟩ := List.mem_map.mp hw
+      -- The entries expanded, so no entry is the unreadable empty item.
+      have intact : EntryIntact entry := by
+        apply Classical.byContradiction
+        intro broken
+        have empty : entryItem entry = [] := by simp [entryItem, broken]
+        rw [empty] at hw
+        exact hes.noEmptyItem hw
       refine .inr ⟨[], [], entry.site, ?_⟩
-      rw [List.append_nil, List.nil_append, Modules.DeclView.constRoots]
+      rw [entryItem, ite_eq_left intact, List.append_nil, List.nil_append, Modules.DeclView.constRoots]
       apply List.mem_append_left
       apply List.mem_append_left
       apply List.mem_append_right
