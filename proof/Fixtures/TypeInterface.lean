@@ -1405,9 +1405,10 @@ namespace ArgumentOrigins
   applicationFaults sc d == faults && faults.all (argumentFaults sc).contains
 
 example {sc : NameScope} (checks : ApplicationChecks sc) (args : ArgumentsPass sc.pr sc.l3 sc.p)
+    (interfaces : InterfacesRecorded sc.p)
     (s : Site) (a : Argument) (used : L3.Use sc s a) (id : DeclId) (xs : List Argument)
     (sub : Subterm a (.nominal id xs)) : fitsNominal sc id xs = true :=
-  (checks.kinds args).uses.nominalKinds s a used id xs sub
+  (checks.kinds args).uses.nominalKinds interfaces s a used id xs sub
 
 -- FN-2 condition 1 belongs to the member that writes Tag without T.
 -- The introducing function has a MemberUse but writes no type itself.

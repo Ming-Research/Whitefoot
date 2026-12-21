@@ -2871,4 +2871,29 @@ private def runArgument (construct : Bool) : Program :=
     rs.any fun (_, r) => r.rule == "TYPE-8" && r.site == cat 62 70
 
 end Heads
+
+/-! ## Research probe: a member construction of the paged run's name -/
+namespace RunMember
+
+private def call : CallW := callW (here "Run") (cat 40 50) (member := some "v")
+
+private def body (letBound : Bool) : DeclView :=
+  mainCalling [if letBound then stmt (.letE "s" (.call call)) (cat 40 51) else stmt (.call call) (cat 40 51)]
+
+private def prog (letBound : Bool) : Program := constructed [.decl (body letBound)]
+
+private def verdict (p : Program) : String :=
+  match runProbe p with
+  | .accept => "accept"
+  | .reject r => s!"reject {r.rule} {r.payload}"
+  | .input why => s!"input {why}"
+  | .unfinished => "unfinished"
+
+#eval [true, false].map fun b =>
+  let p := prog b
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile (body b)
+  (argumentsPass fixtureParams l3Fixture p, (Kernel.L3.nominalHeader sc (.prelude "Run")).isSome,
+    (Kernel.L3.argumentFaults sc).map (·.2.rule), verdict p)
+
+end RunMember
 end Kernel.Modules.Fixtures.ConstSources

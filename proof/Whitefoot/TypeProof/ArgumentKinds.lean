@@ -74,7 +74,8 @@ end
 
 /-- Every nominal a use holds fits its declaration's header. -/
 def UseNominals (sc : NameScope) : Prop :=
-  ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) → fitsNominal sc id xs = true
+  InterfacesRecorded sc.p → ∀ s a, Use sc s a → ∀ id xs, Subterm a (.nominal id xs) →
+    fitsNominal sc id xs = true
 
 /-- Every function a use holds takes arguments of its header's kinds. -/
 def UseFunctions (sc : NameScope) : Prop :=
@@ -129,9 +130,9 @@ theorem nodeOk_of {a} (ok : ArgOk sc a) (heads : FunctionHeaders sc a)
     rw [hk, ok.2 r ys ks sub hk]
   | _ => exact params _ sub
 
-theorem argOk_of (nominals : UseNominals sc) (functions : UseFunctions sc) {s a}
-    (used : Use sc s a) : ArgOk sc a :=
-  ⟨nominals s a used, functions s a used⟩
+theorem argOk_of (nominals : UseNominals sc) (functions : UseFunctions sc)
+    (interfaces : InterfacesRecorded sc.p) {s a} (used : Use sc s a) : ArgOk sc a :=
+  ⟨nominals interfaces s a used, functions s a used⟩
 
 theorem call_shape {s a} (call : Call sc s a) :
     (∃ r xs, a = .function r xs) ∨ ∃ k, a = .fnParam k := by
@@ -154,7 +155,7 @@ theorem uses_of (nominals : UseNominals sc) (functions : UseFunctions sc)
   directKinds := direct
   argumentKinds s a used r xs ks sub hk := functions s a (.inr used) r xs ks sub hk
   call s a call bound heads := by
-    have ok := nodeOk_of (argOk_of nominals functions (.inl call)) heads
+    have ok := nodeOk_of (argOk_of nominals functions bound.interfaces (.inl call)) heads
       (params s a (.inl call) bound)
     rcases call_shape call with ⟨r, xs, rfl⟩ | ⟨k, rfl⟩
     · have known : (directHeader sc r).isSome = true := by
@@ -173,13 +174,13 @@ theorem uses_of (nominals : UseNominals sc) (functions : UseFunctions sc)
     · rw [fullCall]
       exact full_of sc _ _ ok
   argument s a used bound heads :=
-    full_of sc _ a (nodeOk_of (argOk_of nominals functions (.inr used)) heads
+    full_of sc _ a (nodeOk_of (argOk_of nominals functions bound.interfaces (.inr used)) heads
       (params s a (.inr used) bound))
   projection s a used bound := by
     intro b sub
     have ok := params s a (.inr used) bound
     cases b with
-    | nominal id ys => exact nominals s a (.inr used) id ys sub
+    | nominal id ys => exact nominals bound.interfaces s a (.inr used) id ys sub
     | function => trivial
     | typeParam j => simpa [fullArgument, paramIn] using ok _ sub
     | fnParam j => simpa [fullArgument, paramIn] using ok _ sub
@@ -198,7 +199,7 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
       have c := reports.binding q items' head dst xs read wrong
       rw [clean] at c
       exact not_cites c
-    · intro headers heads
+    · intro headers _ heads
       apply fullList_of
       intro x hx b hb
       exact nodeOk_of (items q items' head dst xs read x hx) (fun r ys sub => heads x hx r ys sub)
@@ -206,9 +207,9 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
   initializer c mem id xs read := by
     have used : Use sc c.site (.nominal id xs) :=
       .inr (.inr (.inr ⟨id, xs, ⟨none, c, .inr ⟨rfl, mem⟩, rfl, read.1, read.2⟩, rfl⟩))
-    have fits := nominals _ _ used id xs (.self _)
-    refine ⟨?_, ?_⟩
-    · obtain ⟨expected, hk, ok⟩ : ∃ e, nominalHeader sc id = some e ∧
+    refine ⟨fun interfaces => ?_, ?_⟩
+    · have fits := nominals interfaces _ _ used id xs (.self _)
+      obtain ⟨expected, hk, ok⟩ : ∃ e, nominalHeader sc id = some e ∧
           (xs.map Argument.kind == e || (xs.map Argument.kind ++ [.const] == e &&
             hasRuntimeCapacity id)) = true := by
         unfold fitsNominal at fits
@@ -220,11 +221,11 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
       · have bad := (reports.initializer c mem).2 id xs expected read hk same
         rw [clean] at bad
         exact (not_cites bad).elim
-    · intro headers heads
+    · intro headers interfaces heads
       apply fullList_of
       intro x hx b hb
       have sub : Subterm (.nominal id xs) b := .nominal _ _ _ _ hx hb
-      have ok := nodeOk_of (argOk_of nominals functions used)
+      have ok := nodeOk_of (argOk_of nominals functions interfaces used)
         (fun r ys s' => by
           cases s' with
           | nominal _ _ y _ hy inner => exact heads y hy r ys inner)
@@ -247,7 +248,7 @@ def UseHeaders (sc : NameScope) : Prop :=
 declaration of the unit of the same program, whose reports are empty. -/
 theorem useNominals_of {sc : NameScope} (v : InRecord sc) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
     (headers : UseHeaders sc) : UseNominals sc := by
-  intro s a used id xs sub
+  intro _ s a used id xs sub
   cases fits : fitsNominal sc id xs with
   | true => rfl
   | false =>

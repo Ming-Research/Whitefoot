@@ -98,4 +98,15 @@ theorem SourceFormat.bindingHeaders {p : Program} (source : SourceFormat p) :
     BindingHeadersEmpty p :=
   CompleteRecords.bindingHeaders source.shape
 
+/-- Every registered module whose interface record declares something
+lists that record among its own [MOD-2]. A type another module's
+interface declares is then a declaration of that module's inventory,
+which gives it a header. -/
+def InterfacesRecorded (p : Program) : Prop :=
+  ∀ n, SourceRecord.interfaceRecorded p n = true
+
+theorem SourceFormat.interfacesRecorded {p : Program} (source : SourceFormat p) :
+    InterfacesRecorded p :=
+  source.interfaces
+
 end Kernel.L3

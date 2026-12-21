@@ -612,7 +612,7 @@ theorem name_located {name : String} {r : DeclRef} {dom : Domain}
         (eq_of_beq (Bool.and_eq_true_iff.mp test).1)
     · split at h <;> cases h
 
-private theorem path_located {r : DeclRef} (hf : f ∈ p.recordsOf m)
+theorem path_located {r : DeclRef} (hf : f ∈ p.recordsOf m)
     (h : Modules.resolvePath pr p m f .typeName q = some (.decl r d)) : Located p m r d := by
   unfold Modules.resolvePath at h
   split at h
@@ -629,7 +629,7 @@ private theorem path_located {r : DeclRef} (hf : f ∈ p.recordsOf m)
       all_goals assumption
     exact lookup_located hf reg (by assumption) ha
 
-private theorem resolved_located {r : DeclRef} {a : DeclView}
+theorem resolved_located {r : DeclRef} {a : DeclView}
     (hf : f ∈ p.recordsOf m)
     (hit : PartTypes.resolved (NameScope.of pr l3 p m f d) q = some (.decl r a)) :
     Located p m r a := by
