@@ -10833,4 +10833,47 @@ theorem returnAgrees_of_obligations (hw : SuspendedFramesAgree) [Code C P] [Deci
     · exact updates m m' s st f g fs store evs v d fn j fi k next t b node prev sid caller site post events entry
         args p as ws h hp hm hs hr hd hfn fit hpt hed hb hn hrun hsp hact hres he ty lay var sel
 
+/-- Block F, part 3, at a call of a sequential program: the node's last
+event is an ordinary call, whose entry `Realized.StepFrom.ordinaryCall`
+gives, or an atomic update, whose entry `updates` gives from the same
+facts of the step. -/
+theorem callEntryAgrees_of_obligations (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
+    (apart : RowCallApart) (boundaries : RowBoundaryWitnesses) (selected : RowBoundarySelected)
+    [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true)
+    (updates : ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fs : List (Frame P))
+      (store : Store) (evs : List RowEvent) (entry resume : P) (args : List (String × Held))
+      (dests : List Place) (fn j k fa : Nat) (b : Body Ty) (node : Node Ty) (a u : AState Ty)
+      (p : RPlace Ty) (actuals : List (Arg Ty)) (ws : List (RPlace Ty)),
+      R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: fs →
+      R.result m st f = .ok store evs (.call entry args dests resume) →
+      R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
+      R.stateAt fn j = some a → R.nodeOf resume = some (fn, k) → (k ∈ node.succ ∨ node.back = some k) →
+      R.stateAt fn k = some u → R.nodeOf entry = some (fa, 0) →
+      node.evs.getLast? = some (.update p fa actuals ws) →
+      args.map Prod.fst = ((R.prog[fa]?).map Body.boundNames).getD [] →
+      callArgsMatch (ctxAt R.tc (R.pr fn) b j) R.prog (R.val m f) store f.act a
+        node.evs evs (.call entry args dests resume) = true →
+      R.outAt fn j = some (evStep (ctxAt R.tc (R.pr fn) b j)
+        (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.update p fa actuals ws)).1 →
+      Joins.Transfer k ((evStep (ctxAt R.tc (R.pr fn) b j)
+        (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs)
+          (.update p fa actuals ws)).1.atHeader k (reboundAt b k)) u →
+      frameAgrees R.tc (R.val m f) store (m.afterRow st.id store evs).trace
+        (R.rootTy st.frames store) b f.act dests [] (evStep (ctxAt R.tc (R.pr fn) b j)
+          (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) (.update p fa actuals ws)).1 = true →
+      R.AllAgree m') :
+    ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P))
+      (store : Store) (evs : List RowEvent) (entry : P) (args : List (String × Held)) (dests : List Place)
+      (resume : P),
+      R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
+      R.result m st f = .ok store evs (.call entry args dests resume) → R.AllAgree m' := by
+  intro m m' s st f callers store evs entry args dests resume h hp hm hs hr
+  obtain ⟨fn, j, b, node, a, k, u, fa, e, ws, hfn, hb, hn, ha, hk, hed, hu, hen, he, hc, hnames, hargs,
+    ho, tr, hag⟩ := h.callResume row hp hm hs hr
+  rcases callee_cases hc with ⟨actuals, name, rfl⟩ | ⟨p, actuals, rfl⟩
+  · exact h.ordinaryCall row hw apart boundaries selected hseq hp hm hs hr hfn hb hn ha hk hed hu hen he
+      hnames hargs ho tr hag
+  · exact updates m m' s st f callers store evs entry resume args dests fn j k fa b node a u p actuals ws
+      h hp hm hs hr hfn hb hn ha hk hed hu hen he hnames hargs ho tr hag
+
 end Kernel
