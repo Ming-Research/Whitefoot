@@ -693,7 +693,7 @@ private theorem rowStorage {t : Strand P} {f : Frame P} {env : Env} {evs : List 
 
 /-- The last component of an origin has already been issued by its parent.
 Activation zero alone is no evidence of that fact. -/
-private def Used (m : Machine P) (z : StrandId) : Prop :=
+def Used (m : Machine P) (z : StrandId) : Prop :=
   z = [] ∨ ∃ x i, z = x ++ [i] ∧ i < (m.counts x).started
 
 private theorem Used.fresh {i : Nat} (le : (m.counts o).started ≤ i) :
@@ -712,13 +712,18 @@ private theorem wider (h : ∀ x, (m.counts x).started ≤ (n.counts x).started)
   · exact .inl rfl
   · exact .inr ⟨x, i, eq, Nat.lt_of_lt_of_le lt (h x)⟩
 
-private def Frames (m : Machine P) (s : StrandId) (fs : List (Frame P)) : Prop :=
+/-- Each frame runs in an origin already issued, at or below strand `s`. -/
+def Frames (m : Machine P) (s : StrandId) (fs : List (Frame P)) : Prop :=
   ∀ f ∈ fs, Used m f.origin ∧ s <+: f.origin
 
-private def Thread (m : Machine P) (t : Strand P) : Prop :=
+/-- A strand's id and the origins of its frames are issued. -/
+def Thread (m : Machine P) (t : Strand P) : Prop :=
   Used m t.id ∧ Frames m t.id t.frames
 
-private structure Valid (m : Machine P) : Prop where
+/-- What every machine an execution or a member's run alone reaches keeps:
+it records its trace, its roots exist, and every activation and strand
+belongs to an issued origin. -/
+structure Valid (m : Machine P) : Prop where
   record : m.record = true
   roots : RootsExist m.store
   acts : ∀ a ∈ m.store.acts, Used m a.1
@@ -1644,7 +1649,10 @@ private theorem snoc (prior : StepsAlone c env y (fun _ => True) start u)
   | refl => exact .step _ _ _ trivial step (.refl _)
   | step _ _ _ inside first _ ih => exact .step _ _ _ inside first (ih step)
 
-private theorem alone (facts : MemberFacts c env J V den T m)
+/-- Along a member's run alone from its actual launch, the machine stays
+valid and the execution unended: every step is a row of the member's that
+`SoloRow` says ends nothing. -/
+theorem alone (facts : MemberFacts c env J V den T m)
     (birth : MemberStart c env m y key start) (nonroot : y ≠ [])
     (proved : J.obligations ((V key.origin key.site).member key.index) = .proved)
     (ok : Valid u) (live : u.ended = none)
@@ -1657,11 +1665,15 @@ private theorem alone (facts : MemberFacts c env J V den T m)
     have rows := (facts.obligations y key start birth proved a prior).2.1
     exact ih now.valid ((now.live nonroot env rows).trans live) (snoc prior step)
 
-private theorem pause (facts : MemberFacts c env J V den T m)
-    (pos : MemberPosition c env m y key t start n) (live : m.ended = none) :
-    Valid n ∧ n.ended = none ∧ (y, key) ∈ m.members ∧ key.taken = true ∧
-    (∀ why, stepStrand c env.solo n y ≠ .stop (.stuck why)) ∧ SoloRow c env n y := by
-  obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := pos.birth
+/-- From a member's actual launch: the member is no root, the derivation
+proved its obligations (the site's step started it under a view that is not
+barred), and its run alone keeps the machine valid and unended. -/
+theorem fromBirth (facts : MemberFacts c env J V den T m)
+    (birth : MemberStart c env m y key start) (live : m.ended = none)
+    (solo : StepsAlone c env.solo y (fun _ => True) start n) :
+    y ≠ [] ∧ J.obligations ((V key.origin key.site).member key.index) = .proved ∧
+      Valid n ∧ n.ended = none := by
+  obtain ⟨before, s, reached, step, suffix, absent, mem, taken⟩ := id birth
   have born := progress (path (initial c) reached).1 step
   obtain ⟨ne, b, launch, origin, site, index⟩ :=
     born.birth y key mem absent taken m reached suffix
@@ -1673,8 +1685,19 @@ private theorem pause (facts : MemberFacts c env J V den T m)
     cases suffix with
     | refl => exact live
     | step _ _ _ _ first _ => exact stepAt_live first
-  obtain ⟨valid, unended⟩ :=
-    alone facts pos.birth ne proved born.valid began (.refl _) pos.alone
+  obtain ⟨valid, unended⟩ := alone facts birth ne proved born.valid began (.refl _) solo
+  exact ⟨ne, proved, valid, unended⟩
+
+/-- At a position of a member's run alone, the machine is valid and
+unended, the member is listed as taken, and its next step is not stuck and
+has `SoloRow`. -/
+theorem pause (facts : MemberFacts c env J V den T m)
+    (pos : MemberPosition c env m y key t start n) (live : m.ended = none) :
+    Valid n ∧ n.ended = none ∧ (y, key) ∈ m.members ∧ key.taken = true ∧
+    (∀ why, stepStrand c env.solo n y ≠ .stop (.stuck why)) ∧ SoloRow c env n y := by
+  obtain ⟨_, proved, valid, unended⟩ := fromBirth facts pos.birth live pos.alone
+  obtain ⟨_, _, reached, step, suffix, _, mem, taken⟩ := pos.birth
+  have born := progress (path (initial c) reached).1 step
   have sound := facts.obligations y key start pos.birth proved n pos.alone
   exact ⟨valid, unended, (path born.valid suffix).2 _ mem, taken, sound.1, sound.2.1⟩
 
@@ -1759,7 +1782,9 @@ private theorem rowEvents {evs : List RowEvent} {store : Store} {a : Access}
     | access x _ => cases Option.some.inj eq; rfl
   exact ⟨_, List.mem_append_left _ (List.mem_map_of_mem present), rfl⟩
 
-private structure Running (c : C) (env : Env) (m : Machine P) (t : Strand P)
+/-- Strand `t` runs the row of its frame `f` at `m`, which finishes with
+`store`, the records `evs` and the control `ctl`. -/
+structure Running (c : C) (env : Env) (m : Machine P) (t : Strand P)
     (f : Frame P) (fs : List (Frame P)) (store : Store) (evs : List RowEvent) (ctl : Control P) : Prop where
   live : m.ended = none
   lookup : m.strand? t.id = some t
@@ -1770,7 +1795,9 @@ private structure Running (c : C) (env : Env) (m : Machine P) (t : Strand P)
   frames : t.frames = f :: fs
   row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl
 
-private theorem soloStep (ok : Valid n) (live : n.ended = none)
+/-- Where a member's step alone is not stuck and has `SoloRow`, the step
+is its row's, defined, and every access of the row is a place it needs. -/
+theorem soloStep (ok : Valid n) (live : n.ended = none)
     (lookup : n.strand? y = some t) (active : t.completed = false)
     (empty : t.pending = []) (mode : t.mode = .run) (frames : t.frames = f :: fs)
     (safe : ∀ why, stepStrand c env.solo n y ≠ .stop (.stuck why)) (rows : SoloRow c env n y) :

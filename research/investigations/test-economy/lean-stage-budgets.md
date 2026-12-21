@@ -899,3 +899,105 @@ The narrow row follows the rule on the classes with 20 readings. The Xeon
 the Xeon 8573C, an owner column with 6, takes the larger of its own 175 s and
 the row's largest, 185 s; 7763 (10), 9V74 (8) and 9V45 (6) keep their cells.
 The row of builds from nothing is not edited.
+
+## Budgets that scale with the estimate (item 1616)
+
+Question: can the budget of a restored Lean build report a build that took twice
+as long as it should, on every CPU model, and not report one that did not slow?
+The cells set in item 1610 were seconds, one wide cell for a rebuild of a third
+to the whole model (2.2 to 3.9 times its class's median, 4.6 for xeon-8573c),
+and the estimate the driver prints is 1.56 times too low on epyc-7763 (the
+median actual/estimate of 38 builds, against 0.96 to 1.22 on the others;
+above, "Is a lot of two works slower"). The comparison was fixed in the plan of
+the work before it was run, on the readings already kept, and starts no
+measurement: a way is better if it reports more of the builds made 1.5 and 2
+times slower and no more of the builds as they were measured. Slowdowns are
+the readings' seconds multiplied.
+
+### The replay
+
+The readings are the 196 of [`lean-stage-readings-2026-12-20.tsv`](lean-stage-readings-2026-12-20.tsv)
+that exit 0, are of a model of at least 650 modules, a CPU model with a column,
+and have an estimate of the rebuild. For each CPU model, its readings are
+split twice: the first half in time sets the budget for the second half
+("time"), and alternate readings set it for each other ("alternate"). The
+budget is the rule of the tool, `spread_rule`, over the half's seconds, or over
+the seconds normalized to an estimate plus 30 s of 100 s for a scaled row; a
+scaled row's budget is its cell times the build's estimate plus 30 s over 100.
+[`lean-budget-by-estimate.py`](lean-budget-by-estimate.py) `--replay` prints the table.
+
+| split | way | readings | as measured | 1.5 times slower | 2 times slower |
+| --- | --- | ---: | ---: | ---: | ---: |
+| time | seconds rows | 99 | 1% | 10% | 36% |
+| time | 4 wide sizes | 99 | 12% | 61% | 76% |
+| time | shared scaled row | 99 | 0% | 25% | 80% |
+| time | two scaled rows | 99 | 2% | 37% | 87% |
+| alternate | seconds rows | 97 | 3% | 8% | 32% |
+| alternate | 4 wide sizes | 97 | 3% | 35% | 68% |
+| alternate | shared scaled row | 97 | 0% | 9% | 65% |
+| alternate | two scaled rows | 97 | 3% | 19% | 75% |
+
+(The cells are rounded up to 5 s as the tool does, so these shares differ by a
+point or two from the unrounded rule.) Shares are of the readings a way
+reports; the first column is the false reports. `seconds rows` is the table of
+2026-12-20, `4 wide sizes` seconds rows by the size of the estimate, `shared
+scaled row` one scaled row for narrow and wide builds, `two scaled rows` a
+scaled row each.
+
+- A scaled row reports 65% to 80% of the builds made twice as slow, against 32%
+  to 36% of the seconds rows; four rows by size report 68% to 76%, and 12% of the
+  builds as they were measured when the model had grown since the cells were set
+  ("time"), because the cells are seconds.
+- One scaled row reports none of the builds as measured in either split, and
+  two scaled rows 2% to 3%: the narrow row has 3 to 13 readings per CPU model.
+  The two rows report 75% to 87% of the builds made twice as slow.
+- Built into the shipped table, the shared row's cells (the tool's output over
+  the same samples) are within 245, 170, 145, 245 and 170 s for epyc-7763,
+  epyc-9v74, epyc-9v45, xeon-8573c and xeon-6975p, and none of the 196 builds is
+  over its budget, where 158 were over the budget their logs record. The two
+  builds of the narrow class that had overrun their cells and exited 0, epyc-7763
+  at 246.86 s (estimate 122.2 s) and epyc-9v74 at 79.64 s (66.2 s), are within
+  373 and 164 s.
+- The offset of 30 s: `--offset` replays the shared row with the estimate plus
+  0, 15, 30, 60 and 90 s. Twice as slow is reported in 81%, 84%, 80%, 73% and
+  66% of the builds by time and 62%, 59%, 65%, 69% and 63% by alternate
+  readings; the builds as measured are reported in 1%, 1%, 0%, 0% and 0%. The
+  data does not choose among 15 to 60 s by sensitivity; 30 s is the smallest
+  offset that reports none as measured in both splits.
+
+### What is given up
+
+The estimate is the sum of the times of the modules in the build that made the
+kept directory, so it follows the modules as they are. A change that slows
+modules is reported by the check before the merge of the work that makes it,
+which restores main's directory, and no longer once main has built it. A
+change that slows modules a little at a time is not reported at all by this
+row; builds from nothing, row `proof-build`, are what show the model's total,
+and its cells are those of 2026-12-08 until 20 of them exist per class (six
+exist). The seconds rows reported the slowdown for as long as the cells stayed,
+and also every growth of the model and every rebuild larger than the cell
+expected, which 5 of the 7 reports of item 1610 were.
+
+### A build with no estimate
+
+A restored directory with no source record or no usable timings has no estimate:
+the driver runs it as `proof-build-unestimated`, class wide, with a row of
+seconds that starts at the cells of `proof-build`. None of the 497 restored builds among the 503 readings was
+one (every classifier text names an estimate), so the row has no readings; it
+is not recomputed until 20 exist per class. Such a build was labelled wide
+before this change and held to the wide row.
+
+### The test of the driver on macOS
+
+`.github/test-proof-check.sh` failed three timing cases on macOS before this
+work (absolute-equal, absolute-chain-over, absolute-parallel-over; item 1616
+observation O5375), and on the parent commit of item 1610. Cause, seen by
+running the script on macOS and the shell there: `time_pairs 125 M{01..16}`
+expands to `M1 ... M16` under macOS's bash 3.2, which does not zero-pad a brace
+sequence, so the fixture gave modules `M10` to `M16` the 125 s timings and left
+`M01` to `M09` at 1 s, and the log of absolute-equal read "estimated rebuild
+125.000 s of 252.000 s" (the 125 s of M01 and seven of 125 s over a total of 1008
+s of work, over 4 processors), not 500 s. Linux has bash 4, which pads. The
+fixture now builds its names with `printf %02d` and fails on a name that is no
+module of the tree, so a stem written the wrong way is named and does not
+become a fixture of other modules. The whole script passes on macOS (19 s).
