@@ -356,7 +356,8 @@ theorem memberReplayEntry : MemberReplayEntry := by
       { copies := fun i cl hi => by
           obtain ⟨present, same⟩ := g.input.copies i cl hi
           exact ⟨present.trans (Segments.copyExists zVaried i).symm, fun d => below_of same d⟩
-        ahead := fun i e a le he k hr away _ => g.input.places i e a le he k hr away
+        ahead := fun i e a le he k hr away cmp => g.input.places i e a le he k hr away
+          fun o fr present => absurd (objs o (by rw [fr] at cmp; exact cmp)).1 present
         untouched := fun _ _ _ _ _ => ⟨rfl, fun _ _ => rfl⟩
         written := fun _ _ _ _ i e _ le he => by
           have beyond : b.start.trace[i]? = none := Array.getElem?_eq_none le
