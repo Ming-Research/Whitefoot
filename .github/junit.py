@@ -89,6 +89,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -628,8 +629,12 @@ def entry(key):
 if args[:3] == ["api", "--paginate", "--slurp"] and "/artifacts?" in args[3]:
     assert args[3] == "repos/test/repo/actions/runs/1/artifacts?per_page=100", args
     # One artifact to a page, as the real listing pages, so a step must join the pages.
+    keys = listing(call_number("listings"))
+    if keys is None:
+        print("gh: HTTP 502", file=sys.stderr)
+        sys.exit(1)
     pages = [{"artifacts": [{name: value for name, value in entry(key).items() if name != "files"}]}
-             for key in listing(call_number("listings"))]
+             for key in keys]
     print(json.dumps(pages))
 elif args[:3] == ["api", "--paginate", "--slurp"]:
     assert args[3] == "repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100", args
@@ -834,8 +839,11 @@ class Tests(unittest.TestCase):
         self.assertIn("          BUDGET: ${{ steps.budget.outcome }}", report_step)
         [upload] = [step for step in proof if "          name: junit-proof" in step]
         self.assertIn("          path: ${{ runner.temp }}/junit", upload)
-        [merge] = [step for step in results if "          name: test-results" in step]
-        self.assertIn("          pattern: junit-*", merge)
+        # The results job collects every `junit-*` artifact, the proof job's included.
+        [published] = [step for step in results if "          name: test-results" in step]
+        self.assertIn("          path: ${{ runner.temp }}/collected", published)
+        [collect] = [step for step in results if step[0].strip() == "- name: Collect the latest results of each job"]
+        self.assertIn('startswith("junit-")', "\n".join(collect))
 
         with tempfile.TemporaryDirectory() as directory:
             record = os.path.join(directory, "time-budget-overruns.txt")
@@ -1005,9 +1013,9 @@ class Tests(unittest.TestCase):
     def test_gate_uploads_the_receipt_separately_from_merged_results(self):
         with open(os.path.join(WORKFLOWS, "gate.yml"), encoding="utf-8") as handle:
             [steps] = results_job_steps(handle.read(), "Gate on both platforms")
-        [merge] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact/merge@v4"]
-        self.assertIn("name: test-results", "\n".join(merge))
-        self.assertIn("pattern: junit-*", "\n".join(merge))
+        [merged] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact@v4"
+                    and "name: test-results" in "\n".join(step)]
+        self.assertIn("path: ${{ runner.temp }}/collected", "\n".join(merged))
         save, upload = steps[-2:]
         self.assertEqual(save[0].strip(), "- name: Save the checked batch")
         self.assert_batch_receipt_upload(upload)
@@ -1161,8 +1169,9 @@ class Tests(unittest.TestCase):
         to a dict that sets `name`, `id`, `created_at`, `expired` and `files`
         (member path to text) itself. The run's list at the n-th call is
         `listings[n]`, keys of `artifacts`, one artifact to a page (the last
-        listing repeats; none at all lists nothing); `gh api .../zip` serves an
-        artifact's files as a ZIP. A key with no artifact lists as a bare name,
+        listing repeats; none at all lists nothing; a `None` listing is a
+        call that fails with HTTP 502, for the calls that read pages);
+        `gh api .../zip` serves an artifact's files as a ZIP. A key with no artifact lists as a bare name,
         which is all fast.yml's step reads. `sleep` records its argument and
         does not wait. Returns the environment to run the step with and the
         directory that records the calls."""
@@ -1181,7 +1190,8 @@ class Tests(unittest.TestCase):
                 specs[key] = {"name": key, "id": 1000 + index, "created_at": "2026-12-16T12:00:00Z",
                               "expired": False, "files": files}
         with open(os.path.join(state, "state.json"), "w", encoding="utf-8") as handle:
-            json.dump({"listings": [list(listing) for listing in listings], "artifacts": specs}, handle)
+            json.dump({"listings": [None if listing is None else list(listing) for listing in listings],
+                       "artifacts": specs}, handle)
         if jobs is not None:
             with open(os.path.join(state, "jobs.json"), "w", encoding="utf-8") as handle:
                 json.dump(jobs, handle)
@@ -1462,6 +1472,111 @@ class Tests(unittest.TestCase):
                 with open(os.path.join(directory, "junit", linux, f"io-hosts.{kind}.csv"), encoding="utf-8") as handle:
                     self.assertEqual(handle.read(), "later\n")
 
+    def collect_steps(self, workflow):
+        job = "Gate on both platforms" if workflow == "gate" else "results"
+        with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
+            [steps] = results_job_steps(handle.read(), job)
+        [collect] = [step for step in steps if step[0].strip() == "- name: Collect the latest results of each job"]
+        [upload] = [step for step in steps if step[0].strip() == "- uses: actions/upload-artifact@v4"
+                    and "          name: test-results" in step]
+        self.assertEqual(steps.index(upload), steps.index(collect) + 1, workflow)
+        return collect, upload
+
+    def test_gate_and_fast_collect_the_latest_junit_artifact_of_each_name(self):
+        # `upload-artifact/merge` keeps the highest ID of a name, and an engine
+        # rerun can leave the earlier attempt's artifact with the higher ID, so
+        # both workflows choose by creation time themselves and upload the
+        # result as an ordinary artifact.
+        for workflow in ("gate", "fast"):
+            with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
+                self.assertNotIn("upload-artifact/merge", handle.read(), workflow)
+        gate_collect, gate_upload = self.collect_steps("gate")
+        fast_collect, fast_upload = self.collect_steps("fast")
+        script = step_run(gate_collect)
+        self.assertEqual(script, step_run(fast_collect), "the collection shell differs between gate and fast")
+        self.assertIn("          GH_TOKEN: ${{ github.token }}", gate_collect)
+        self.assertIn("          GH_TOKEN: ${{ github.token }}", fast_collect)
+        self.assertIn("for delay in 0 5 10 20 40; do", script)
+        self.assertIn('startswith("junit-")', script)
+        self.assertIn("max_by(.created_at)", script)
+        self.assertIn("select(.expired | not)", script)
+        self.assertNotIn("| jq", script.split("ids=")[0], "a failed listing must not be piped into jq")
+        # The Gate keeps the step id its download step reads, fails on an empty
+        # artifact and tolerates a failed collection only while a group failed;
+        # fast.yml tolerates every failure and an empty artifact.
+        self.assertIn("        id: merge-results", gate_upload)
+        self.assertIn("          if-no-files-found: error", gate_upload)
+        self.assertIn("        if: ${{ !cancelled() && inputs.call }}", gate_upload)
+        self.assertIn("        continue-on-error: ${{ needs.gate.result != 'success' }}", gate_upload)
+        self.assertIn("        continue-on-error: ${{ needs.gate.result != 'success' }}", gate_collect)
+        self.assertIn("        if: ${{ inputs.call }}", gate_collect)
+        self.assertIn("          if-no-files-found: ignore", fast_upload)
+        for upload in (gate_upload, fast_upload):
+            self.assertIn("          path: ${{ runner.temp }}/collected", upload)
+        # The Gate's download step renames its extraction to `junit`, which must not exist yet.
+        self.assertNotIn("/junit", script.replace("junit-", ""))
+
+    def run_collection(self, listings, artifacts):
+        script = step_run(self.collect_steps("gate")[0])
+        self.assertEqual(script, step_run(self.collect_steps("fast")[0]))
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        tools, state = self.stage_tools(os.path.join(directory, "fake"), listings, artifacts)
+        run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
+            **os.environ, **tools, "RUNNER_TEMP": directory, "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo"})
+        with open(os.path.join(state, "sleeps"), encoding="utf-8") as handle:
+            slept = handle.read().split()
+        collected = {}
+        for root, _, names in os.walk(os.path.join(directory, "collected")):
+            for name in names:
+                path = os.path.join(root, name)
+                with open(path, encoding="utf-8") as handle:
+                    collected[os.path.relpath(path, os.path.join(directory, "collected"))] = handle.read()
+        return run, slept, collected
+
+    def test_the_collection_takes_the_latest_artifact_of_each_junit_name(self):
+        def made(name, content, **fields):
+            return {"name": name, "files": {f"{name}.xml": content}, **fields}
+
+        artifacts = {
+            "earlier attempt": made("junit-static", "earlier\n", id=9000, created_at="2026-12-16T12:15:18Z"),
+            "later attempt": {"name": "junit-static", "id": 100, "created_at": "2026-12-16T12:15:49Z",
+                              "files": {"junit-static.xml": "later\n", "static/gate.seconds.csv": "seconds\n"}},
+            "expired": made("junit-static", "expired\n", id=99999, created_at="2026-12-16T12:16:00Z", expired=True),
+            "other": made("junit-runtime", "runtime\n", id=500, created_at="2026-12-16T12:10:00Z"),
+            "stage": made("stages-gate-static", "stage\n"),
+            "merged": made("test-results", "merged\n"),
+        }
+        # GitHub decides the order of the run's list, so the choice must hold
+        # for it as listed and reversed: taking the first, the last or the
+        # highest ID of a name is each wrong in one of the two.
+        for name, keys in (("as listed", list(artifacts)), ("reversed", list(reversed(artifacts)))):
+            with self.subTest(order=name):
+                run, slept, collected = self.run_collection([keys], artifacts)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(slept, ["0"])
+                self.assertEqual(collected, {"junit-static.xml": "later\n", "static/gate.seconds.csv": "seconds\n",
+                                             "junit-runtime.xml": "runtime\n"})
+
+    def test_the_collection_tells_a_failed_listing_from_an_empty_one(self):
+        both = {"junit-a": {"files": {"a.xml": "a\n"}}, "junit-b": {"files": {"b.xml": "b\n"}}}
+        names = list(both)
+        waits = ["0", "5", "10", "20", "40"]
+        cases = (
+            ("listing fails once", [None, names], 0, waits[:2], {"a.xml": "a\n", "b.xml": "b\n"}, ""),
+            ("listing always fails", [None], 1, waits, {}, "could not be listed"),
+            ("an artifact never downloads", [names + ["junit-ghost"]], 1, waits, None, "could not be fetched"),
+            ("nothing listed", [[]], 0, waits[:1], {}, ""),
+        )
+        for name, listings, status, slept, expected, message in cases:
+            with self.subTest(name=name):
+                run, waited, collected = self.run_collection(listings, both)
+                self.assertEqual(run.returncode, status, run.stderr)
+                self.assertEqual(waited, slept)
+                if expected is not None:
+                    self.assertEqual(collected, expected)
+                self.assertIn(message, run.stdout)
+
     def test_the_four_results_jobs_wait_for_their_stage_files_in_the_same_way(self):
         # The jobs fetch nothing from the repository, so each carries its own
         # copy of the step; one copy must not drift from the others.
@@ -1502,10 +1617,12 @@ class Tests(unittest.TestCase):
         [steps] = results_job_steps(workflow, "results")
         heads = [step[0].strip() for step in steps]
         self.assertEqual(heads, ["- name: Wait for the results of every job that succeeded",
-                                 "- uses: actions/upload-artifact/merge@v4"])
-        # The wait fails the job when a result never shows, and the merge still publishes the rest.
-        self.assertIn("        if: ${{ !cancelled() }}", steps[1])
-        self.assertIn("        continue-on-error: true", steps[1])
+                                 "- name: Collect the latest results of each job",
+                                 "- uses: actions/upload-artifact@v4"])
+        # The wait fails the job when a result never shows, and the collection still publishes the rest.
+        for step in steps[1:]:
+            self.assertIn("        if: ${{ !cancelled() }}", step)
+            self.assertIn("        continue-on-error: true", step)
         self.assertIn("    permissions:\n      actions: read\n", workflow[workflow.index("  results:\n"):])
         script = step_run(steps[0])
         everything = ["success"] * 4

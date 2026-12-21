@@ -1113,6 +1113,13 @@ theorem site_facts {m : M} (b : MemberSite Point) (launch : b.Occurs code env m)
     exact ⟨facts.2.2.1, u, path, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl,
       by simp [cells], by simp [cells]⟩
 
+/-- No row of the code ends with a self-tail transfer. -/
+theorem rows_noTail (pt : Point) (act : ActId) : (Code.rowAt code pt act).NoTail := by
+  cases pt <;> first
+    | exact rfl
+    | trivial
+    | (intro h; first | exact rfl | trivial | (dsimp only; split <;> first | exact rfl | trivial))
+
 theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn view den m) :
     MemberFacts code env pathJudges view den types m := by
   refine {
@@ -1123,7 +1130,7 @@ theorem facts {m : M} (path : Reaches code env launched m) (cover : CoveredIn vi
     inexhaustible := fun _ _ => rfl
     reached := .step _ made _ (.strand []) rfl (.step _ shared _ (.strand []) share_step
       (.step _ launched _ (.strand []) launch_step path))
-    faithful := ⟨cover, sitesFaithful m, locality m, ?_⟩
+    faithful := ⟨cover, sitesFaithful m, locality m, ?_, FirstFrameTailsIn.of_noTail rows_noTail⟩
     lawful := cellsLawful m
     names := ?_
     sites := site_facts
