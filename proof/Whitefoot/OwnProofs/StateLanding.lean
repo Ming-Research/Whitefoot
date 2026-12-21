@@ -563,13 +563,13 @@ private theorem extend_append (l : Loc Ty) (xs ys : List (StepR Ty)) :
   cases l <;> simp [Loc.extend, RPlace.extend, List.append_assoc]
 
 /-- Extending a place by one step extends each location it resolves to. -/
-theorem resolve_extend_step (a : AState Ty) (q : RPlace Ty) (step : StepR Ty) :
+theorem resolve_extend_step (a : AState Ty) (q : RPlace Ty) {step : StepR Ty} (hd : step ≠ .deref) :
     (resolve a q).map (·.extend [step]) = resolve a (q.extend [step]) := by
   rcases q with ⟨root, steps⟩
   cases root with
   | binding x =>
     cases steps with
-    | nil => rfl
+    | nil => cases step <;> first | exact absurd rfl hd | rfl
     | cons first rest =>
       cases first <;> try rfl
       simp only [RPlace.extend, List.cons_append, resolve]
@@ -650,7 +650,7 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
         have hm' : h ∈ (a.bindEntries c name m keys i).holders := hm
         unfold AState.bindEntries at hm'
         obtain ⟨htg, hd⟩ := bind_holder hm' eq
-        refine ⟨by rw [htg]; exact resolve_extend_step a m (.keys i), fun P has => ?_,
+        refine ⟨by rw [htg]; exact resolve_extend_step a m (by simp), fun P has => ?_,
           extended (by simp) fm.1⟩
         rw [hd]
         obtain ⟨dd, hdd, pd⟩ := has
@@ -666,7 +666,7 @@ private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
       obtain ⟨i, pick, targets, deps⟩ := RowEdit.select_source a q tag bs unique h hm hn
       have ep : q.extend [.payload tag i] = p := by simpa [Ev.formedPlace, pick] using hp
       subst p
-      refine ⟨by rw [targets]; exact resolve_extend_step a q (.payload tag i),
+      refine ⟨by rw [targets]; exact resolve_extend_step a q (by simp),
         fun P has => by rw [deps]; exact has, extended (by simp) (by simpa [Ev.referentFormed] using formed)⟩
   | _ => simp [Ev.boundRefs] at hn
 
@@ -1752,10 +1752,10 @@ theorem entry_copies {cb : Body Ty} {args : List (String × Held)} (h : entryArg
   have same := List.all_eq_true.mp all _ pair
   simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at same
   obtain ⟨⟨⟨se, _⟩, te⟩, be⟩ := same
-  refine ⟨w, ?_, te.symm, ?_⟩
-  swap
-  · show RefSupport.mk w.base w.selectors = RefSupport.mk v.base v.selectors
+  have sup : w.support = v.support := by
+    show RefSupport.mk w.base w.selectors = RefSupport.mk v.base v.selectors
     rw [se, be]
+  refine ⟨w, ?_, te.symm, sup⟩
   obtain ⟨⟨par, y, w'⟩, hm, hf⟩ := List.mem_filterMap.mp hw
   have eq : w' = w := by
     try simp only at hf
