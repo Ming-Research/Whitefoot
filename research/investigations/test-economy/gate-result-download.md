@@ -179,18 +179,29 @@ need to tell which jobs were rerun. The mapping was run over the jobs of run
 49792958523 and a made-up artifact listing: the artifacts created before a
 job's start were refused and the ones inside its window kept.
 
-**Not reproduced on GitHub.** The listing of `gate.yml` runs started by hand
-from 2026-12-12 to 2026-12-21 holds three reruns, all of 2026-12-13 and 16,
-whose artifacts have expired, so no rerun that still has artifacts exists to
-read, and the lag of a new attempt's artifact in the listing (4 to 7 s observed
-for `stages-*`) cannot be forced. The behaviour is checked by `.github/junit.py`
-over the jobs of run 49792958523's shape, with the old step red: it took the
-stale artifact of a job that started again at once and let fast.yml's wait pass
-on its name. A temporary workflow on a trial branch ran the steps on GitHub
-over real artifacts and the real jobs listing: an artifact made before its
-job's start (made by another job under the name of a job that had not yet
-started) was refused when the job was not required and failed the step, naming
-the job, when it was.
+**Checked on GitHub.** On 2026-12-21 the artifacts of the three reruns of 2026-12-16
+(Gate runs 49792958523, 49806424723 and 49800054813) had not expired. A temporary
+workflow on a trial branch (run 50812245166, hosted jq 1.7, removed afterwards)
+ran the step extracted from `gate.yml` (byte-identical to the one of `fast.yml`)
+on the real listings:
+- Over run 49792958523, the 11 group jobs kept from attempt 1 required with the
+  commit suffix of the Gate's job names: exit 0, the artifact of every job
+  collected (each job's `.xml` and its two timing CSVs), nothing missing.
+- Over a run of its own where job `a` uploaded `junit-a` and `junit-b` and job
+  `b` (`needs: a`, uploading nothing) started after both: with `a` required,
+  exit 0 and only `junit-a` collected; with `a` and `b` required, five waits of
+  0 to 40 s listing `b` as not made since its start, `::error::` naming `b`,
+  exit 1 with `a` still collected and `b` in `results-missing`. `junit-b` is,
+  like an earlier attempt's artifact under the name of a job that started
+  again, older than the start of its job.
+
+**Not reproduced.** An engine rerun that runs a group job again, with the
+lag of its new artifact in the listing (4 to 7 s observed for `stages-*`), cannot
+be forced. `.github/junit.py` covers it with the jobs of run 49792958523's shape
+(a kept job and a job that started again), where the step before this change
+took the stale artifact of the job that started again at once and let fast.yml's
+wait pass on its name (the static check of the commit that added only the
+tests failed 13 cases for that reason).
 
 **Other workflows.** `io-hosts.yml`, `proof.yml`, `sanitizers.yml` and
 `map-sanitizers.yml` still take the latest `stages-*` artifact of each name,
