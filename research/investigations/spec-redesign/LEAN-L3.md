@@ -2979,7 +2979,8 @@ argument and const slot reports, TYPE-9 questions and placement reports,
 and the module's per-declaration and CONST-2 reports: a field of another
 module's type that TYPE-9 refuses and one it places, a member call
 through another module's binding, an imported function, const and alias
-in a body and an initializer, and a call to a missing qualified function.
+in a body and an initializer, and a qualified member call whose callee
+names a binding, which TYPE-6 reports alike in both.
 
 The audit of what typing reads, against the premises of
 `ModuleTypingSources`. Each row is confirmed by the lemma named in it.

@@ -498,7 +498,7 @@ private def u8Result : Sig := u8Sig
 
 /-- `data`'s interface: `Pages`, whose field is paged, `Plain`, an
 interface `I` with a member `run`, its binding `B` to `one`, `one`'s
-header and a const `LIMIT`. -/
+header and a const `limit`. -/
 private def typingItems : List ItemView :=
   [.decl { kind := .struct, name := "Pages", isPublic := true, site := ⟨dataIface, 0, 15⟩,
            fields := [{ name := "elements", ty := tyN "Paged" [tyP "u64"], site := ⟨dataIface, 18, 39⟩ }] },
@@ -513,7 +513,7 @@ private def typingItems : List ItemView :=
    .decl { kind := .binding, name := "B", isPublic := true, bindsTo := some (here "I", []),
            entries := [{ member := "run", fn := here "one", site := ⟨dataIface, 170, 179⟩ }],
            site := ⟨dataIface, 152, 168⟩ },
-   .decl { kind := .constDecl, name := "LIMIT", isPublic := true, constTy := tyP "u8",
+   .decl { kind := .constDecl, name := "limit", isPublic := true, constTy := tyP "u8",
            cvalue := [.num 3 "u8"], site := ⟨dataIface, 182, 210⟩ }]
 
 /-- `pkg::data: []; pkg: [pkg::data];`, `data`'s interface and `one`'s
@@ -536,13 +536,13 @@ private def holding (name : String) : Program :=
 -- A field of a plain type from `data`'s interface is placed in both.
 #guard typingAgrees (holding "Plain") rootMod && !(declRules (holding "Plain") rootMod).contains "TYPE-9"
 
-/-- `fn outer<interface I = pkg::data::I>() -> result: u8 pure { return
-I::run(); }` and `fn caller() -> result: u8 pure { return
+/-- `fn outer<interface pkg::data::I>() -> result: u8 pure { return
+pkg::data::I::run(); }` and `fn caller() -> result: u8 pure { return
 outer::<pkg::data::B>(); }`: a member call through `data`'s binding. -/
 private def throughBinding : Program :=
   typingProgram
     [.decl (fnDef "outer" rootMain 0 40
-       [stmt (.ret [.call (callW (here "I") (mainAt 50 58) (member := some "run"))]) (mainAt 43 59)]
+       [stmt (.ret [.call (callW (pkgP ["data", "I"]) (mainAt 50 58) (member := some "run"))]) (mainAt 43 59)]
        { u8Sig with generics := [{ name := "I", kind := "interface", group := some (pkgP ["data", "I"]) }] }),
      .decl (fnDef "caller" rootMain 62 90
        [stmt (.ret [.call (callW (here "outer") (mainAt 100 128) [] [[.name (pkgP ["data", "B"]) 0]])])
@@ -550,28 +550,30 @@ private def throughBinding : Program :=
 
 #guard typingAgrees throughBinding rootMod && declRules throughBinding rootMod == []
 
-/-- `alias LIMIT = pkg::data::LIMIT;`, `const TOTAL: u8 = LIMIT;` and
-`fn caller() -> result: u8 pure { let k = LIMIT; return pkg::data::one(); }`. -/
+/-- `alias limit = pkg::data::limit;`, `const total: u8 = limit;` and
+`fn caller() -> result: u8 pure { let k = limit; return pkg::data::one(); }`. -/
 private def importedUses : Program :=
   typingProgram
-    [pathAlias "LIMIT" true ["data", "LIMIT"] rootMain 0 30,
-     .decl { kind := .constDecl, name := "TOTAL", constTy := tyP "u8", cvalue := [.ident "LIMIT"],
+    [pathAlias "limit" false ["data", "limit"] rootMain 0 30,
+     .decl { kind := .constDecl, name := "total", constTy := tyP "u8", cvalue := [.ident "limit"],
              site := mainAt 32 56 },
      .decl (fnDef "caller" rootMain 58 90
-       [stmt (.letE "k" (.atom (rd "LIMIT" (mainAt 101 106)))) (mainAt 93 107),
+       [stmt (.letE "k" (.atom (rd "limit" (mainAt 101 106)))) (mainAt 93 107),
         stmt (.ret [.call (callW (pkgP ["data", "one"]) (mainAt 117 134))]) (mainAt 110 135)])]
 
 #guard typingAgrees importedUses rootMod && declRules importedUses rootMod == [] &&
   (originalChecks importedUses rootMod).constants == []
 
-/-- `fn caller() -> result: u8 pure { return pkg::data::missing(); }`. -/
-private def missingCallee : Program :=
+/-- `fn caller() -> result: u8 pure { return pkg::data::B::run(); }`: the
+qualified callee names a binding, which no member call admits. -/
+private def bindingCallee : Program :=
   typingProgram
     [.decl (fnDef "caller" rootMain 0 30
-       [stmt (.ret [.call (callW (pkgP ["data", "missing"]) (mainAt 40 60))]) (mainAt 33 61)])]
+       [stmt (.ret [.call (callW (pkgP ["data", "B"]) (mainAt 40 60) (member := some "run"))]) (mainAt 33 61)])]
 
--- The failed lookup's report is the same in the input and the source program.
-#guard typingAgrees missingCallee rootMod && !(originalChecks missingCallee rootMod).perDecl.isEmpty
+-- The failed lookup's TYPE-6 report is the same in the input and the
+-- source program.
+#guard typingAgrees bindingCallee rootMod && declRules bindingCallee rootMod == ["TYPE-6"]
 
 end InputChecks
 
