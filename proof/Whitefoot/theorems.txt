@@ -567,7 +567,8 @@ RowHeldFit L4 open
 # The declared type of the open statement's state at a row's end, still to be
 # proved by an induction over the run from each begin's check (beginAtType).
 OpenStateRootTyped L4 open
-# No pending destination is a storage's slots component.
+# No pending destination is a storage's slots component; an update's resolved
+# target is the only kind still to be shown no such component.
 RowDestsNoSlots L4 open
 
 # #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
