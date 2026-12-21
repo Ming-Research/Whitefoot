@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.ObjectRoots
 import Whitefoot.OwnProofs.Overlap
 
 /-! # The ordinary inputs of a later child (#1161)
@@ -106,13 +107,12 @@ theorem alone (ctx : JoinOrderInputs c env J V den T m y k st b ids n start afte
 nor the cut `q` before its turn has: no store holds a root for it, so they
 agree at every place under it. -/
 theorem createdAgrees (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
-    (absentRoots : AbsentStateRootsEmpty) (childFresh : JoinChildrenFresh)
     {done rest : List StrandId} {q : Machine P}
     (pre : JoinPrefix c env T m st b ids after done rest q) {z : StrandId} (hz : z ∈ rest)
     (hzIds : z ∈ ids) {o : ObjId} (mine : z <+: o.1) {p : Place} (root : p.root = .state o) :
     PlaceAgrees q.store b.start.store p := by
   obtain ⟨startNone, cutNone⟩ :=
-    childFresh C P Q c env J V den T m y k st b ids n start after next t ctx z hzIds o mine
+    joinChildrenFresh C P Q c env J V den T m y k st b ids n start after next t ctx z hzIds o mine
   have qNone := cutNone _ _ _ pre hz
   obtain ⟨reach0, _, _, _, _, _, _, stepL, restL⟩ := ctx.ready.wait.launch
   have launchReach : Reaches c env (Machine.start c) b.start :=
@@ -123,7 +123,7 @@ theorem createdAgrees (ctx : JoinOrderInputs c env J V den T m y k st b ids n st
       h4, h5, h6⟩
   have toAfter : StepsAlone c env.solo y (fun _ => True) start after :=
     ctx.paused.alone.trans (.step n after after trivial ctx.launch (.refl _))
-  have absent := absentRoots C P Q c env J V den T m ctx.facts o
+  have absent := absentStateRootsEmpty C P Q c env J V den T m ctx.facts o
   have atStart := absent.1 b.start ⟨launchReach, restL⟩ startNone
   have atCut := absent.2 y k start birth q (toAfter.trans (alone ctx pre)) qNone
   exact agreesState root (by rw [root]; exact atCut.trans atStart.symm)
@@ -133,7 +133,6 @@ whose entries are distinct and listed by the launch. -/
 theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
     (sources : MemberChildSources) (locality : MemberChildLocal)
     (launch : MemberJoinLaunchInputs) (apart : MemberJoinSiblingsApart)
-    (absentRoots : AbsentStateRootsEmpty) (childFresh : JoinChildrenFresh)
     {done rest : List StrandId} {q : Machine P}
     (pre : JoinPrefix c env T m st b ids after done rest q) :
     rest.Nodup ∧ (∀ x ∈ rest, x ∈ ids) ∧
@@ -141,7 +140,7 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
         JoinOrdinaryInput b q z u := by
   have src := sources C P Q c env J V den T m y k st b ids n start after next t ctx
   have atLaunch :=
-    launch sources locality absentRoots childFresh C P Q c env J V den T m y k st b ids n start after next t ctx
+    launch sources locality C P Q c env J V den T m y k st b ids n start after next t ctx
   have away := apart sources C P Q c env J V den T m y k st b ids n start after next t ctx
   have targetRoot : ∀ cl ∈ b.cells, ∀ x ∈ ids, ∀ name : String,
       (b.starter.reached cl.cell).root ≠ .binding (x, 0) name := by
@@ -205,7 +204,7 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
         have mine : z <+: o.1 := ((sourced.held a access o root).resolve_left nothing).1
         have newCut := JoinPrefix.extend done₀ rest z' q child' key' u' varied v current frames out
           prior position input contribution replayed leaves
-        exact createdAgrees ctx absentRoots childFresh newCut hz hzIds mine root
+        exact createdAgrees ctx newCut hz hzIds mine root
       · have held : ∀ o, a.place.root = .state o → o ∈ b.starter.reach.holding :=
           fun o root => Classical.byContradiction fun nothing => born ⟨o, root, nothing⟩
         have agree := keep a.place
@@ -222,11 +221,10 @@ end JoinInputs
 
 /-- #1161. The four parts give the ordinary inputs at every cut. -/
 theorem memberJoinInputs_of (sources : MemberChildSources) (locality : MemberChildLocal)
-    (launch : MemberJoinLaunchInputs) (apart : MemberJoinSiblingsApart)
-    (absent : AbsentStateRootsEmpty) (fresh : JoinChildrenFresh) : MemberJoinInputs := by
+    (launch : MemberJoinLaunchInputs) (apart : MemberJoinSiblingsApart) : MemberJoinInputs := by
   intro _ _ C P Q _ c env J V den T m y k st b ids n start after next t ctx _ z rest q pre
     child key u position
-  exact (JoinInputs.cuts ctx sources locality launch apart absent fresh pre).2.2 z
+  exact (JoinInputs.cuts ctx sources locality launch apart pre).2.2 z
     List.mem_cons_self child key u position
 
 end Kernel
