@@ -180,7 +180,7 @@ and takes a parallel part's statement as a premise.
 | 6c1 (item 1137), the shape's corrections and statements | `Realizes.lean`, `OwnProofs/Resolution.lean`, `OwnProofs/Interface.lean`, `Fixtures/Lowering.lean`, `Fixtures/OwnershipCounterexamples.lean` | the two corrections of "What the end of a row cannot give, on main (#1137)" below, a formation's root judged as a slot path's (`slotRootTyped`) and the descriptor words of a slot a cover selects kept (`slotWordsKept`, a conjunct of `keepsAccess` beside `wordsKept`); the statements `RowBindingOccupied` (part 4c) and `ValidRootsLive` and the harness's checks of both | none |
 | 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
 | 6c2b (item 1575), occupancy at a selected place | `OwnProofs/` | `RowSelectedOccupied` for projection from a binding, a reached target or the state of an open statement | 4b's proved `rowEntryHolder`, 4c's `RowLastBinding` and `RowBindingOccupied`, 5b's `RowInvalidationSound` and 6b's `RowSelectionKept` |
-| 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/` | `RowOuterEntryOccupied` for restoring the shape of a containing value | 4b's proved `rowEntryHolder`, 5c4c2's `RowPrefixBindings`, 5c4c3's `RowPrefixReferences`, F's `WritesUnderRow` and the prefix, coverage and state source lemmas in “Preserving an outermost entry slot with the input root types” below |
+| 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/RowOuterEntry.lean` | `RowOuterEntryOccupied` for restoring the shape of a containing value | 4b's proved `rowEntryHolder`, 5c4c2's `RowPrefixBindings`, 5c4c3's `RowPrefixReferences`, F's `WritesUnderRow` and the prefix, coverage and state source lemmas in “Preserving an outermost entry slot with the input root types” below |
 | 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, the fits of 4a, 4c's state premises and 6c3's proved `validRootsLive` |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
@@ -1118,7 +1118,7 @@ For the latter, consider a path ending in `[Layout.slots, j]` under
 of another activation use `writesUnderRow`. For state use the access
 restriction above and the parameter path in `matchedNodeWrite`.
 No write can cover `p`, since then `z` would be a strict ancestor of
-`e`. Thus `RowEdit.storageAt_put` (private in `OwnProofs/RowEdit.lean`)
+`e`. Thus `RowEdit.storageAt_put` (`OwnProofs/RowEdit.lean`)
 applies with the same `rt` at each edit, including edits to `e` itself.
 If `p` has no storage type at entry the test stays vacuous.
 
@@ -1150,8 +1150,8 @@ activation and identify it in the stack lookup. Its atomic binder is
 declared in reference mode by the begin's `evTyped` check. A write to
 that binding would need an input entry target rooted there, which
 `typedAt` permits only for an own-mode binding. Thus the older records
-consulted for the object stay unchanged. This argument still needs
-Lean verification. It makes no assertion about the machine's type
+consulted for the object stay unchanged. #1573's
+`EntriesTyped.rootTy_kept` proves this argument. It makes no assertion about the machine's type
 lookup at an intermediate edit or about a reference's formation there.
 
 **Where the initial count comes from, through a parameter the row does
@@ -1199,6 +1199,32 @@ statement binding stays as it was, since `callsTyped` declares every
 atomic binder in reference mode, so no typed entry target is rooted
 there (`RowKept.Covered`). These steps are inferred from the
 definitions. Item 1576 proves them.
+
+**Result.** `OwnProofs/RowOuterEntry.lean` proves
+`rowOuterEntryOccupied : RowOuterEntryOccupied` with no premise, and
+`theorems.txt` lists the statement as proved. It changes no definition; it
+makes `RowEdit.storageAt_put`, `RowOccupied.declared_user` and
+`RowOccupied.atomic_shape` public. The proof follows the two halves above
+with these differences:
+
+- The source argument (`records_traced`) is an induction over the row's
+  records, read in the order they are made. A record's formation starts at
+  an earlier record, at a holder valid on entry (`reference_origin` and
+  `EntryHolder.earlier_of_unbound`), at a reached parameter's entry target,
+  at a binding of this activation, at a constant, or, when the node begins
+  an atomic statement, at the state it binds. `fresh_under` keeps every
+  later step of the formation under the place it starts from.
+- Each write at the slot's root lies under a reached entry target typed on
+  entry, as in `EntriesTyped.protected_write`, by `writesUnderRow`,
+  `stateWriteSource` and `atomicSources_noLocalState`. The root keeps its
+  declared type by #1573's `EntriesTyped.rootTy_kept`, which gives the
+  state argument above.
+- The count on entry projects the holder's fit to the window
+  (`fit_project`) and reads a present slot as filled from its shape with no
+  exempt slot (`filled_of_fit`), as `OccupiedSlots.storage_fit` does.
+- Neither the premise that no pending destination covers `e` nor the
+  output fit is needed. The premise that `e` is outermost alone keeps every
+  write off the window and its descriptor words.
 
 ### A binding between writes to shared state (#1516)
 

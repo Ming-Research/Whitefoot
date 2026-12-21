@@ -553,10 +553,12 @@ AtomicEndStepShares L4 open
 RowSelectionKept L4 open
 
 # Block D, part 6c2a (#1518), statements in OwnProofs/Interface.lean.
-# Parts 6c2b (#1575), 6c2c (#1576) and 6c2d (#1577), respectively.
+# Parts 6c2b (#1575) and 6c2d (#1577), respectively.
 RowSelectedOccupied L4 open
-RowOuterEntryOccupied L4 open
 RowHeldFit L4 open
+
+# #1576 OwnProofs/RowOuterEntry.lean, block D, part 6c2c
+RowOuterEntryOccupied L4 proved rowOuterEntryOccupied
 
 # #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
 ValidRootsLive L4 proved validRootsLive
