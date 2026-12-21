@@ -634,8 +634,11 @@ ScopeExitRecords L4 proved scopeExitRecords
 TransferRecords L4 proved transferRecords
 PendingHeadOrigin L4 proved pendingHeadOrigin
 
-# #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean
-AtomicStackHolds L4 open
+# #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean; #1584 proves it in
+# OwnProofs/ExitHolding.lean from the invariant HoldInv (OwnProofs/ExitHoldBase.lean),
+# kept by each kind of step (ExitHoldPend, ExitHoldWait, ExitHoldHead, ExitHoldRow,
+# ExitHoldEnd, ExitHoldCall) and by the strands' exclusion (OwnProofs/ExitExclusive.lean).
+AtomicStackHolds L4 proved atomicStackHolds
 # #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
 # hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
 # parts (#1626, #1627, #1628, #1625) whose theorem has the type
@@ -964,9 +967,9 @@ AbsentStateRootsEmpty L12 proved absentStateRootsEmpty
 JoinObjectInputsHold L12 proved joinObjectInputsHold
 # #1601 ConcurrencyProof/JoinFrozen.lean
 JoinFrozenAgree L12 proved joinFrozenAgree
-# #1602 corrected the comparison of words; #1639 proves this in
+# #1602 corrected the comparison of words; #1639 proves it in
 # ConcurrencyProof/JoinWords.lean
-JoinWordsAgree L12 open
+JoinWordsAgree L12 proved joinWordsAgree
 # #1163 ConcurrencyProof/JoinSegments.lean
 MemberJoinSegments L12 proved memberJoinSegments
 # #1164 ConcurrencyProof/JoinStorage.lean, from the open MemberChildSources
