@@ -9246,6 +9246,15 @@ prepared argument by the proved `RowTailSelections`. The type check does not
 give it: a path's type can pass a referent step, and `stepsTyped` judges only
 the slot steps.
 
+**Proved here.** `selStep_uses` and `fold_uses` (a step other than a referent
+step uses a state only where the selection it steps from does),
+`resolved_states` (the four sources above), `argumentSources_noDeref`,
+`RowRun.refArg_noDeref` and `originsAt_of_trackedAt`, with no `sorry` and the
+three standard axioms. `FrameStateOrigins` and `StateOriginsLanding` stay
+open in the table of statements. The fixture's two readings, with their four
+controls and the `byStore` control, pass `proof` (run 50753345675 at
+`8a01551d1`).
+
 **What the executable check does not cover.** Neither program has a start or a
 join, so the strands that wait at one, which the landing statement reads at
 the frame's own point and at its resumption, are not read by it. The proof
