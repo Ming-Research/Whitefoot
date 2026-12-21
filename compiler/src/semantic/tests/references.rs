@@ -2631,12 +2631,12 @@ fn demanded_bystander_preservations_retain_derivations() {
 
 /// One program of the loop-header identity family [REF-1]: the measure
 /// reference `n` is formed before a loop whose holder `r` enters as the join
-/// of `first` and `second`, and the body replaces what `r` names, through `r`,
-/// before it rebinds `r` to another field of an element of `xs`. The write
-/// through the header's description of `r` may reach `xs` itself, a proper
-/// prefix of the path `n` names, unless the description keeps the element step
-/// of `xs`, which no measure shares.
-fn loop_cover_program(first: &str, second: &str) -> Vec<u8> {
+/// of `first` and `second`, and `body` runs in the loop before `r` is rebound
+/// to another field of an element of `xs`. Writing through the header's
+/// description of `r` may reach `xs` itself, a proper prefix of the path `n`
+/// names, unless the description keeps the element step of `xs`, which no
+/// measure shares.
+fn loop_cover_program(n: &str, first: &str, second: &str, body: &str) -> Vec<u8> {
     format!(
         r#"struct Pair {{
   a: Box<u64>;
@@ -2644,14 +2644,14 @@ fn loop_cover_program(first: &str, second: &str) -> Vec<u8> {
 }}
 
 fn probe(xs: &Array<Pair, 4>, ys: &Array<Pair, 4>, pick: u64) -> result: u64 writes(xs), writes(ys) {{
-  let n = &xs^.len;
+  let n = {n};
   let r = if pick == 1_u64 {{
     give {first};
   }} else {{
     give {second};
   }}
   for (k in 0_u64..2_u64) {{
-    set r^ = box_new::<u64>(value: 5_u64);
+    {body}
     set r = &xs^[k].a;
   }}
   return n^;
@@ -2665,20 +2665,29 @@ fn main() -> status: std::process::ExitStatus pure {{
     .into_bytes()
 }
 
-/// [REF-1] a holder with one entering path keeps the element step of its
-/// description: the loop's rebinding gives the entering `xs[..].b` and the
-/// backedge's `xs[..].a` one identity for the element index.
+const WRITE_R: &str = "set r^ = box_new::<u64>(value: 5_u64);";
+
 #[test]
-fn a_loop_cover_keeps_the_element_step_of_one_entering_path() {
-    assert_accepts(&loop_cover_program("&xs^[1_u64].b", "&xs^[2_u64].b"));
+fn probe_control_without_the_write() {
+    assert_accepts(&loop_cover_program("&xs^.len", "&xs^[1_u64].b", "&xs^[2_u64].b", ""));
 }
 
-/// [REF-1] a holder with several entering paths names the position of each
-/// captured index by the path from its root down to it, so an entering path
-/// of another root before the path of `xs` leaves the description's element
-/// step as it is.
 #[test]
-fn a_loop_cover_does_not_depend_on_the_order_of_entering_paths() {
-    assert_accepts(&loop_cover_program("&xs^[1_u64].b", "&ys^[0_u64].a"));
-    assert_accepts(&loop_cover_program("&ys^[0_u64].a", "&xs^[1_u64].b"));
+fn probe_other_root_measure() {
+    assert_accepts(&loop_cover_program("&ys^.len", "&xs^[1_u64].b", "&xs^[2_u64].b", WRITE_R));
+}
+
+#[test]
+fn probe_one_candidate_xs_measure() {
+    assert_accepts(&loop_cover_program("&xs^.len", "&xs^[1_u64].b", "&xs^[1_u64].b", WRITE_R));
+}
+
+#[test]
+fn probe_two_candidates_ys_first() {
+    assert_accepts(&loop_cover_program("&xs^.len", "&ys^[0_u64].a", "&xs^[1_u64].b", WRITE_R));
+}
+
+#[test]
+fn probe_two_candidates_xs_first() {
+    assert_accepts(&loop_cover_program("&xs^.len", "&xs^[1_u64].b", "&ys^[0_u64].a", WRITE_R));
 }
