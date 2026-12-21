@@ -417,11 +417,6 @@ Part L4's `RowHeldFit` proof takes `OpenStateRootTyped`, the stack's type of the
 - rejected: an agent proposed leaving `RowHeldFit` unproved and reporting the open state's case as a gap; the architect rejected it for the owner, because block D's composition would lack that part until the gap was settled.
 - rejected: an agent proposed proving here its two row-local lemmas, the open binder valid on entry and the activation's statement records kept over the row; the architect rejected it for the owner, because the item would grow by a few hundred lines and merge later, while block D waits.
 
-### decision l4-row-end-shape-takes-no-slots-component-destination-as-a-statement
-Part L4's `RowHeldFit` proof takes `RowDestsNoSlots`, that no pending destination is a storage's whole slots component, as an open statement.
-- rejected: an agent proposed proving it in the same item from the typing of an update's resolved target; the architect rejected it for the owner, because the item would grow by an unmeasured few hundred lines and merge later, while block D waits.
-- rejected: an agent proposed changing `fitsF` so that a hole at a storage's slots component exempts each of its slots; the architect rejected it for the owner, because it changes a shared definition that every merged fit proof reads, which belongs to an item of its own that this one would wait for.
-
 ### decision l4-header-summaries-keep-what-backedges-add
 The Lean model's loop-header summary of part L4 holds only what the header's backedges add and only grows; a head reads what enters it anew in each round of the summaries.
 - rejected: an agent proposed settling a loop anew from its seed when an earlier or enclosing loop's summary changes; the architect rejected it for the owner, because round counts multiply and grow exponentially with nesting depth, against decision checking-work-never-grows-exponentially.
