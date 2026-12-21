@@ -112,8 +112,8 @@ theorem member_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
       r d' := by
   cases r with
   | prel name =>
-    exact ⟨fun _ => rfl, fun _ hb => by simp [scopeOf, declSource] at hb,
-      fun _ hb => by simp [scopeOf, declSource] at hb⟩
+    exact ⟨fun _ => rfl, fun _ hb => (by simp [scopeOf, declSource] at hb),
+      fun _ hb => (by simp [scopeOf, declSource] at hb)⟩
   | decl k name =>
     obtain ⟨named, _, place⟩ := found_retained C L h cov hl rfl
     obtain ⟨g, src, hret⟩ := source_retained named place
@@ -173,11 +173,11 @@ theorem typed_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expans
                | decl k name => exact placed_key C L type_domains (variant_retained C hm h cov hl rfl))
       | prelude nm dm =>
         cases member with
-        | some v => exact construct_ok C L E hm trivial _
+        | some v => exact construct_ok (id := .prelude nm) C L E hm trivial _
         | none =>
           cases cls
           all_goals first
-            | exact construct_ok C L E hm trivial _
+            | exact construct_ok (id := .prelude nm) C L E hm trivial _
             | (dsimp only
                split
                · rename_i e dd ho
@@ -226,8 +226,7 @@ theorem call_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
       cases hs'
       exact (⟨params_eq C L E hret, fun _ hx => paramAt E hret (paramMem hx),
         fun _ hx => header_known C L hret (List.mem_append_right _ hx)⟩ :
-        SigReads (key p m) (NameScope.of pr l3 (read p m).program k g dv)
-          (NameScope.of pr l3 p k g dv) dv)
+        SigReads (key p m) _ _ dv)
   targs := ((E.scopes n f d h).2.2.2.2.1 j c hc).1.1
   bare := ((E.scopes n f d h).2.2.2.2.1 j c hc).2.1
   targsKnown xs hx :=
