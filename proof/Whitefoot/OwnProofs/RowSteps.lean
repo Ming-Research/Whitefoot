@@ -492,6 +492,42 @@ theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
             · exact .inr (mono _ _ _ _ (sub_pathsUnder sl _) hc)) slots
         · contradiction
 
+theorem exempt_sub {L L' : List Place} (h : ∀ d ∈ L, d ∈ L') (x : Place) :
+    ∀ y ∈ exemptUnder x L, y ∈ exemptUnder x L' := by
+  intro y hy
+  unfold exemptUnder at hy ⊢
+  obtain ⟨l, hl, hf⟩ := List.mem_filterMap.mp hy
+  exact List.mem_filterMap.mpr ⟨l, h l hl, hf⟩
+
+theorem holdsFit_of_exempt {s : Store} {t : Ty} {q : Place} {L : List Place}
+    (h : (exemptUnder q L).contains [] = true) : holdsFitExcept tc s t q L = true := by
+  simp only [holdsFitExcept, h, Bool.true_or]
+
+theorem holdsFit_get {s : Store} {t : Ty} {q : Place} {L : List Place}
+    (h : holdsFitExcept tc s t q L = true) (no : (exemptUnder q L).contains [] = false) :
+    ∃ v, s.get? q = some (.owned v) ∧ fitsF tc (v.size + 1) t v (exemptUnder q L) = true := by
+  unfold holdsFitExcept at h
+  simp only [no, Bool.false_or] at h
+  split at h
+  · rename_i v hv
+    exact ⟨v, hv, h⟩
+  · contradiction
+
+/-- A held place's fit holds with more holes. -/
+theorem holdsFit_mono {s : Store} {t : Ty} {q : Place} {L L' : List Place} (hL : ∀ d ∈ L, d ∈ L')
+    (h : holdsFitExcept tc s t q L = true) : holdsFitExcept tc s t q L' = true := by
+  cases hc : (exemptUnder q L').contains [] with
+  | true => exact holdsFit_of_exempt hc
+  | false =>
+    have no : (exemptUnder q L).contains [] = false := by
+      cases h' : (exemptUnder q L).contains [] with
+      | false => rfl
+      | true => rw [sub_contains (exempt_sub hL q) h'] at hc; contradiction
+    obtain ⟨v, hg, hf⟩ := holdsFit_get h no
+    unfold holdsFitExcept
+    simp only [hg, fitsTyExcept, hc, Bool.false_or]
+    exact fitsF_mono _ t v _ _ (exempt_sub hL q) hf
+
 end
 
 section
@@ -504,17 +540,8 @@ theorem fitsF_with_holes (tc : TypeCells Ty) (n : Nat) :
 
 private theorem holdsFitExcept_with_holes (tc : TypeCells Ty) (s : Store) (t : Ty)
     (q : Place) (holes : List Place) (h : holdsFitExcept tc s t q [] = true) :
-    holdsFitExcept tc s t q holes = true := by
-  unfold holdsFitExcept at h ⊢
-  refine Bool.or_eq_true_iff.mpr (.inr ?_)
-  cases hv : s.get? q with
-  | none => simp [exemptUnder, hv] at h
-  | some w =>
-    cases w with
-    | owned v =>
-      simp [exemptUnder, hv] at h
-      exact fitsF_with_holes tc (v.size + 1) t v _ h
-    | _ => simp [exemptUnder, hv] at h
+    holdsFitExcept tc s t q holes = true :=
+  holdsFit_mono (by simp) h
 
 end
 

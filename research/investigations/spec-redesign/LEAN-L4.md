@@ -1024,8 +1024,9 @@ by `RowOuterEntryOccupied`. Two premises are new open statements in
 
 No counterexample to `RowHeldFit` was found, and no probe was run.
 The general lemmas the proof reads are each proved once beside the merged
-special case: `fitsF_mono` in `OwnProofs/RowSteps.lean`, of which
-`fitsF_with_holes` is the case with no paths exempt; `partsFitF_at` and
+special case: `fitsF_mono` and `holdsFit_mono` in `OwnProofs/RowSteps.lean`,
+of which `fitsF_with_holes` and `holdsFitExcept_with_holes` are the cases
+with nothing exempt; `partsFitF_at` and
 `slotsFitF_at` in `OwnProofs/Consequences.lean`, of which `part_fit` and
 `slot_fit` are those cases; and `ov_get_path` in `OwnProofs/Overlap.lean`,
 of which `ov_get_below` is the case of one index.

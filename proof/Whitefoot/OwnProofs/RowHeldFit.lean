@@ -85,23 +85,6 @@ theorem covers_pair {l c : Place} {i j : Nat} (h : l.covers (c.below [i, j]) = t
 
 /-! ## Exempt paths -/
 
-/-- A hole covering a place exempts the whole place. -/
-theorem exempt_of_covers {L : List Place} {l x : Place} (hl : l ∈ L) (h : l.covers x = true) :
-    (exemptUnder x L).contains [] = true := by
-  apply List.contains_iff_mem.mpr
-  unfold exemptUnder
-  apply List.mem_filterMap.mpr
-  refine ⟨l, hl, ?_⟩
-  by_cases hx : x.covers l = true
-  · obtain ⟨_, ⟨t, ht⟩⟩ := ov_covers_iff.mp h
-    obtain ⟨_, ⟨t', ht'⟩⟩ := ov_covers_iff.mp hx
-    have h1 := congrArg List.length ht
-    have h2 := congrArg List.length ht'
-    simp only [List.length_append] at h1 h2
-    have hd : l.path.drop x.path.length = [] := List.drop_eq_nil_of_le (by omega)
-    simp [hx, hd]
-  · simp [hx, h]
-
 /-- Only a hole covering a place exempts the whole place. -/
 theorem covers_of_exempt {L : List Place} {x : Place} (h : (exemptUnder x L).contains [] = true) :
     ∃ l ∈ L, l.covers x = true := by
@@ -123,20 +106,13 @@ theorem covers_of_exempt {L : List Place} {x : Place} (h : (exemptUnder x L).con
 
 theorem exempt_iff {L : List Place} {x : Place} :
     (exemptUnder x L).contains [] = true ↔ ∃ l ∈ L, l.covers x = true :=
-  ⟨covers_of_exempt, fun ⟨_, hl, h⟩ => exempt_of_covers hl h⟩
+  ⟨covers_of_exempt, fun ⟨_, hl, h⟩ => RowKept.exempt hl h⟩
 
 /-- A place covered by a hole of a list is exempt below anything above it. -/
 theorem exempt_down {L : List Place} {c : Place} (p : Path) (h : (exemptUnder c L).contains [] = true) :
     (exemptUnder (c.below p) L).contains [] = true := by
   obtain ⟨l, hl, hc⟩ := covers_of_exempt h
-  exact exempt_of_covers hl (ov_covers_trans hc (ov_covers_below c p))
-
-theorem exempt_sub {L L' : List Place} (h : ∀ d ∈ L, d ∈ L') (x : Place) :
-    ∀ y ∈ exemptUnder x L, y ∈ exemptUnder x L' := by
-  intro y hy
-  unfold exemptUnder at hy ⊢
-  obtain ⟨l, hl, hf⟩ := List.mem_filterMap.mp hy
-  exact List.mem_filterMap.mpr ⟨l, h l hl, hf⟩
+  exact RowKept.exempt hl (ov_covers_trans hc (ov_covers_below c p))
 
 /-- A path the holes of `c` list under part `i` is one they list for that part. -/
 theorem under_sub {L : List Place} {c : Place} {i : Nat} {y : Path}
@@ -186,7 +162,7 @@ theorem under_sup {L : List Place} {c : Place} {i : Nat} {y : Path}
     rfl
   · by_cases hl' : l.covers (c.below [i]) = true
     · rcases covers_snoc hl' with hlc | heq
-      · have := exempt_of_covers hl hlc
+      · have := RowKept.exempt hl hlc
         rw [no] at this
         contradiction
       · exact absurd (heq ▸ ov_covers_refl _) hx
@@ -312,26 +288,11 @@ theorem fuel {n k : Nat} {t : Ty} {v : Owned} {ps : List Path} (h : fitsF tc n t
     (hk : v.size < k) : fitsF tc k t v ps = true :=
   RowKept.transport tc n t ps v v (.inl rfl) h k hk
 
-theorem holdsFit_of_exempt {s : Store} {t : Ty} {q : Place} {L : List Place}
-    (h : (exemptUnder q L).contains [] = true) : holdsFitExcept tc s t q L = true := by
-  simp only [holdsFitExcept, h, Bool.true_or]
-
-theorem holdsFit_get {s : Store} {t : Ty} {q : Place} {L : List Place}
-    (h : holdsFitExcept tc s t q L = true) (no : (exemptUnder q L).contains [] = false) :
-    ∃ v, s.get? q = some (.owned v) ∧ fitsF tc (v.size + 1) t v (exemptUnder q L) = true := by
-  unfold holdsFitExcept at h
-  simp only [no, Bool.false_or] at h
-  split at h
-  · rename_i v hv
-    exact ⟨v, hv, h⟩
-  · contradiction
-
 theorem holdsFit_mk {s : Store} {t : Ty} {q : Place} {L : List Place} {v : Owned} {k : Nat}
     (hg : s.get? q = some (.owned v)) (h : fitsF tc k t v (exemptUnder q L) = true) :
     holdsFitExcept tc s t q L = true := by
   unfold holdsFitExcept
   simp only [hg, fitsTyExcept]
-  have := fitsF_mono k t v _ _ (fun _ hy => hy) h
   cases k with
   | zero => simp [fitsF] at h
   | succ k =>
@@ -339,21 +300,7 @@ theorem holdsFit_mk {s : Store} {t : Ty} {q : Place} {L : List Place} {v : Owned
     | true => rfl
     | false =>
       simp only [Bool.false_or]
-      by_cases hk : v.size < k + 1
-      · exact fuel h (Nat.lt_succ_self _)
-      · exact fuel h (Nat.lt_succ_self _)
-
-theorem holdsFit_mono {s : Store} {t : Ty} {q : Place} {L L' : List Place} (hL : ∀ d ∈ L, d ∈ L')
-    (h : holdsFitExcept tc s t q L = true) : holdsFitExcept tc s t q L' = true := by
-  cases hc : (exemptUnder q L').contains [] with
-  | true => exact holdsFit_of_exempt hc
-  | false =>
-    have no : (exemptUnder q L).contains [] = false := by
-      cases h' : (exemptUnder q L).contains [] with
-      | false => rfl
-      | true => rw [sub_contains (exempt_sub hL q) h'] at hc; contradiction
-    obtain ⟨v, hg, hf⟩ := holdsFit_get h no
-    exact holdsFit_mk hg (fitsF_mono _ t v _ _ (exempt_sub hL q) hf)
+      exact fuel h (Nat.lt_succ_self _)
 
 /-! ## Addresses -/
 
@@ -562,7 +509,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
           · rw [Nat.zero_add] at e
             have := under_sub (List.contains_iff_mem.mp e)
             obtain ⟨l, hl, hcov⟩ := covers_of_exempt (List.contains_iff_mem.mpr this)
-            exact absurd (exempt_of_covers hl (ov_covers_trans hcov (covers_app c [i] rest))) ex
+            exact absurd (RowKept.exempt hl (ov_covers_trans hcov (covers_app c [i] rest))) ex
           · rw [Nat.zero_add] at hf
             have hg' := get_part hg hw
             have ht' := addressTy_below ht (route_field hg np' el hp)
@@ -601,7 +548,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
               intro h0
               have := under_sub2 (List.contains_iff_mem.mp h0)
               obtain ⟨l, hl, hcov⟩ := covers_of_exempt (List.contains_iff_mem.mpr this)
-              exact absurd (exempt_of_covers hl (ov_covers_trans hcov
+              exact absurd (RowKept.exempt hl (ov_covers_trans hcov
                 (covers_app c [Layout.slots, j] tail))) ex
             have present : ∃ w, xs.get? j = some (some w) := by
               cases tail with
@@ -735,7 +682,7 @@ theorem restore_core (law : LawfulCells tc)
       intro d hd
       cases hc : d.covers c with
       | false => rfl
-      | true => exact absurd (exempt_of_covers hd hc) eH
+      | true => exact absurd (RowKept.exempt hd hc) eH
     by_cases inX : c ∈ X
     · obtain ⟨hf, _⟩ := each c inX hq (fun z hz hc => top z hz hc) freeH t ht
       obtain ⟨v', hg', hf'⟩ := holdsFit_get hf noH
@@ -748,7 +695,7 @@ theorem restore_core (law : LawfulCells tc)
       | true =>
         obtain ⟨l, hl, hcov⟩ := covers_of_exempt hc
         rcases List.mem_append.mp hl with hl | hl
-        · exact absurd (exempt_of_covers hl hcov) eH
+        · exact absurd (RowKept.exempt hl hcov) eH
         · exact absurd (top l hl hcov ▸ hl) inX
     -- what a child of `c` keeps of these facts
     have child : ∀ i, (∀ x ∈ X, x.covers (c.below [i]) = true → x = c.below [i]) := by
@@ -990,7 +937,7 @@ theorem restore (law : LawfulCells tc) {u : Ty} {K : List Place}
       | true =>
         obtain ⟨l, hl, hcov⟩ := covers_of_exempt hc
         rcases List.mem_append.mp (hK l hl) with h | h
-        · rw [exempt_of_covers h hcov] at eH; contradiction
+        · rw [RowKept.exempt h hcov] at eH; contradiction
         · rw [above l h] at hcov; contradiction
     obtain ⟨v, hg, hf⟩ := holdsFit_get fit noK
     have old := fitsF_mono _ u v _ _ (exempt_sub hK q) hf
@@ -1370,7 +1317,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
     intro p hp
     cases hc : p.covers q with
     | false => rfl
-    | true => exact absurd (exempt_of_covers (dest_hole d h.name hp) hc) ex
+    | true => exact absurd (RowKept.exempt (dest_hole d h.name hp) hc) ex
   have noD : (exemptUnder q d.ctl.pendingDest).contains [] = false := by
     cases hc : (exemptUnder q d.ctl.pendingDest).contains [] with
     | false => rfl
@@ -1465,7 +1412,7 @@ theorem place_fit (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupie
           | true =>
             obtain ⟨l, hl, hcov⟩ := covers_of_exempt hc
             rcases List.mem_append.mp (selection_holes d h.name hl) with h' | h'
-            · exact absurd (exempt_of_covers h' hcov) ex
+            · exact absurd (RowKept.exempt h' hcov) ex
             · exact absurd ⟨l, h', hcov⟩ under
         exact .inl (holds_of_fit (old hout) noK)
     by_cases hc : ∃ c, q.root = .constant c
