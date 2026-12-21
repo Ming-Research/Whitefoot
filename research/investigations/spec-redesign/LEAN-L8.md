@@ -1901,7 +1901,7 @@ program owes two things:
 **Runs.**
 
 - `Fixtures/StateCounterexamples.lean`, section `OtherStrandWrites`, has
-  four cases:
+  seven cases:
   - (a) another strand writes its own binding and adds its events: the
     state is untouched and still covers the arrival;
   - (b) a write to a root's place: touched, and `checkCovers` reports it;
@@ -1910,7 +1910,17 @@ program owes two things:
     own: touched, and that root's content is refused.
 
   With `coverPlaces` dropping ordinary roots, (b) and (d) fail to build
-  (run 50796928841 on `52deeaa6c`).
+  (run 50796928841 on `52deeaa6c`). Three more cases test the reads
+  through values:
+  - (e) a fact reads a valid reference value, and another strand writes
+    its target: touched;
+  - (f) the same write where no clause reads the value: untouched;
+  - (g) only the history changes, and the value is no longer valid:
+    touched.
+
+  With `valueRefPlaces` always empty, (e) fails to build (run 50806920119
+  on `85690c22e`); with the validity comparison always agreeing, (g) fails
+  (run 50806923645 on `ab49302e8`).
 - The state monitor of `lake exe runs` decides `others`'s condition at
   every step of both first-case schedules (`checkUntouched`). It decides it
   for every activation it holds a witness of that is on no frame of the
