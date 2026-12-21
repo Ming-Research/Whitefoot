@@ -3008,8 +3008,12 @@ launch, and still at `n` (`MemberPosition.counts`), so it is not.
   object of the subtree exists, so no root holds a handle of one.
 
 The child's strand, frames, redirect, holding and queue come from the
-child clause of `JoinLaunch.stack`, which now also states that the new
-strand owes nothing (`child.pending = []`, as #1168 states it).
+child clause of `JoinLaunch.stack`. #1166 adds four facts to that clause:
+the new strand runs (`child.mode = .run`), has not completed
+(`child.completed = false`), and holds the same objects and read-only
+flag in its reach as the starter (`child.reach.holding`,
+`child.reach.readOnly`). That it owes nothing (`child.pending = []`) is
+#1168's.
 
 **The starter's step beside the child's (#1167).** The starter is a
 taken member (`JoinReady.member`, `taken`). Its run alone from its own
