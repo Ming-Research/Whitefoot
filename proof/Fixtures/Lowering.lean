@@ -902,8 +902,63 @@ def rowFormedJudged (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : S
       (rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length)
   | _, _ => []
 
+/-- The findings, at each event boundary of the row a frame `f` of strand
+`st` runs at machine `m` (`RowRun.boundary`), of the boundary clauses of
+block D's part 4c: `BoundaryShaped` where a live own-mode binding of the
+analysis's state there, an entry target the row reaches or the state of the
+statement open on entry does not have its declared shape but at the row's
+pending destination (`BoundaryShaped`), and `EntryInnerFilled` where a place
+of the entry target of a parameter the row reaches, strictly under a reached
+entry target or in the activation, is not a filled slot
+(`RowOccupied.EntryInnerFilled`). The store at the boundary after `n` events
+is the one before the access those events end at (`rowAccesses`), or the
+row's last store after its last access. -/
+def boundaryFindings (cells : TypeCells T) (L : Lowered) (m : Machine Pt) (st : Strand Pt) (f : Frame Pt) :
+    List Finding :=
+  let (fn, j) := f.point
+  match L.prog[fn]? with
+  | none => []
+  | some b =>
+    match ((analyzeBody cells (L.pr fn) b).pass.ins[j]?).bind id,
+        execRow st.reach (L.rowAt (fn, j) f.act) m.store [] with
+    | some input, .ok store evs ctl =>
+      let c := ctxAt cells (L.pr fn) b j
+      let node := b.nodes.getD j {}
+      let total := (RowEvent.accesses evs).length
+      let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store total
+      let holes := ctl.pendingDest
+      let here := s!"function {fn} node {j}"
+      let entered := rowEntryTargets m.store b f.act j
+      (List.range (node.evs.length + 1)).flatMap fun n =>
+        let pre := node.evs.take n
+        let k := (nodeAccesses c input pre).length
+        let cut : Option Store := if k == total then some store else (steps[k]?).map (·.before)
+        match cut with
+        | none => [("BoundaryShaped", s!"{here}: no store at boundary {n}")]
+        | some s =>
+          let a := pre.foldl (fun x e => (evStep c x e).1) input
+          let rt := stackRootTy L.prog (fun p => some p) st.frames s
+          let openFits : Bool :=
+            match b.openBinder j with
+            | some x =>
+              match b.decl? x, b.openState j m.store f.act with
+              | some (t, .ref), some q => holdsFitExcept cells s t q holes
+              | _, _ => true
+            | none => true
+          let shaped := liveFit cells s b f.act holes a && entryTargetsFit cells s b f.act holes && openFits
+          let inner := (b.params.filter fun p => b.inRow p.1).all fun p =>
+            match rootSel s f.act (.refParam p.1) with
+            | some x =>
+              x.places.all fun q =>
+                !(!outsideAct f.act q || entered.any fun t => t.covers q && t != q) || slotFilled cells s rt q
+            | none => true
+          (if shaped then [] else [("BoundaryShaped", s!"{here}: boundary {n}")]) ++
+            (if inner then [] else [("EntryInnerFilled", s!"{here}: boundary {n}")])
+    | _, _ => []
+
 /-- The findings of the statements of block D's parts 4 to 6 on the row a
-frame `f` of strand `st` runs at machine `m`: those of part 4 on what the row
+frame `f` of strand `st` runs at machine `m`: the boundary clauses of part 4c
+(`boundaryFindings`), those of part 4 on what the row
 leaves (`rowEstablishedFindings`), and those on its accesses, each read
 from `execRow` of the row's prefixes (`rowAccesses`), each reference variable
 valid after its node
@@ -941,7 +996,7 @@ def rowFindings (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machine P
         keepsAccess cells val before (rootTy before) f.act st.id (m.originOf st.id) x a w
       let steps := rowAccesses st.reach f.point (L.rowAt (fn, j) f.act) m.store (RowEvent.accesses evs).length
       let here := s!"function {fn} node {j}"
-      formedFindingsOf here (rowFormedJudged cells L m st f) ++
+      boundaryFindings cells L m st f ++ formedFindingsOf here (rowFormedJudged cells L m st f) ++
       rowEstablishedFindings cells L st f b input out store evs ctl ++ out.holders.flatMap fun h =>
         if h.invalid.isSome then [] else
         let root := Root.binding f.act h.name
@@ -1494,8 +1549,8 @@ def Report.of (r : Report) (kind : String) : List String :=
 `rowFindings` but part 4's on what the row leaves (`rowEstablishedFindings`). -/
 def Report.rowStatements (r : Report) : List Finding :=
   r.findings.filter fun (k, _) =>
-    ["RowLastBinding", "RowBindingOccupied", "RowFormedPlacesPresent", "RowInvalidationSound",
-      "RowSelectionKept"].contains k
+    ["BoundaryShaped", "EntryInnerFilled", "RowLastBinding", "RowBindingOccupied", "RowFormedPlacesPresent",
+      "RowInvalidationSound", "RowSelectionKept"].contains k
 
 /-- `ReleasedExactlyOnce`'s conclusions over the run's trace: no handle ended
 twice; when the execution ended by the root context's return, with a status

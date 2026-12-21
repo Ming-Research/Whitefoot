@@ -1416,6 +1416,24 @@ def RowFormedPlacesPresent : Prop :=
       heldFits d.R.tc x.before (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name)
         d.b name held = true)
 
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- `RowFormedPlacesPresent`'s conclusion at the one access `x` of the row
+`d`: the places each source binding record it writes selects exist in the
+store before it, and fit outside the activation. -/
+def FormedPlacesPresentAt (d : RowContext C P Ty) (x : RowAccess d.toRowRun) : Prop :=
+  ∀ (name : String) (ts : List Place) (base : Option Place) (held : Held),
+    name ∈ d.node.evs.flatMap Ev.boundRefs →
+    .refBind (.binding d.f.act name) ts base ∈ x.added →
+    held.targets = some ts → held.base = base →
+    ts.all x.before.placeExists = true ∧
+    ((ts.all (outsideAct d.f.act) && base.all (outsideAct d.f.act)) = true →
+      heldFits d.R.tc x.before (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl name)
+        d.b name held = true)
+
+end
+
 /-! ### Part 4b (#1013), ownership after a row -/
 
 /-- Only live owners, argument temporaries and places owed release hold

@@ -814,6 +814,68 @@ def armFieldsTyped (tc : TypeCells Ty) (b : Body Ty) (l : Leaf Ty) (v : Option N
       cov.all (· < fs.length) &&
       (List.range fs.length).all fun i => (bs.any (·.2 == i)) != cov.contains i
 
+/-- Whether an operand gives a value of type `t` [TYPE-5]: a literal of `t`'s
+shape (`fitsTy`), or a use of a place of type `t` (`Body.placeTy`). -/
+def leafTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Leaf Ty → Bool
+  | .lit v => fitsTy tc t v
+  | .use p _ => b.placeTy tc p == some t
+
+/-- The value of an operand that is a literal. -/
+def Leaf.lit? : Leaf Ty → Option Owned
+  | .lit v => some v
+  | .use .. => none
+
+/-- Whether the operands of an aggregate written at a storage type `t` of
+element type `e` give a value of `t`'s shape [WIN-1]. The model writes such
+an aggregate where a source program calls a window's constructor, which the
+specification gives no syntax: literal descriptor words `len`, `cap` and
+`head`, at most `cap` filled offsets (`filledEnd`), literal parts after the
+slots of `t`'s kind (`afterSlots`), and slots that are either one literal,
+the whole value then of `t`'s shape (`fitsTy`), or a struct of `cap` fields
+of type `e`, every one of its `cap` slots then holding a value, so the
+subscript cell must count each of them filled. -/
+def storagePartsTyped (tc : TypeCells Ty) (b : Body Ty) (t e : Ty) : List (Leaf Ty) → Bool
+  | .lit (.int w₁ s₁ len) :: .lit (.int w₂ s₂ cap) :: .lit (.int w₃ s₃ head) :: sl :: rest =>
+    let after := rest.filterMap Leaf.lit?
+    let filled := (offsets 0 (filledEnd tc t len.toNat cap.toNat)).map
+      ((tc.subscript t).slot head.toNat cap.toNat)
+    after.length == rest.length && afterSlots tc t len cap (Parts.ofList (after.map some)) &&
+      decide (filledEnd tc t len.toNat cap.toNat ≤ cap.toNat) &&
+      match sl with
+      | .lit v =>
+        fitsTy tc t (.agg false 0
+          (Parts.ofList ((Owned.int w₁ s₁ len :: .int w₂ s₂ cap :: .int w₃ s₃ head :: v :: after).map some)))
+      | .use p _ =>
+        match b.placeTy tc p with
+        | some u =>
+          (tc.variants u).isEmpty && (tc.elem u).isNone && !tc.primitive u && !tc.handle u &&
+            tc.fields u == List.replicate cap.toNat e && (List.range cap.toNat).all filled.contains
+        | none => false
+  | _ => false
+
+-- spec TYPE-5 d1703ff197075d0e
+-- spec SET-1 d5d10a360727253f
+/-- Whether what a node computes is a value of type `t`, the declared type of
+the place it is stored at [TYPE-5, SET-1]: an operand of type `t`
+(`leafTyped`); an aggregate of a storage type, as a window's constructor
+gives one (`storagePartsTyped`); or an aggregate of a struct, or of the
+variant of an enum its tag names, each operand of its field's type. The heap
+flag an aggregate carries is not read: no shape reads it (`fitsF`). -/
+def srcTyped (tc : TypeCells Ty) (b : Body Ty) (t : Ty) : Src Ty → Bool
+  | .leaf l => leafTyped tc b t l
+  | .agg _ tag parts =>
+    match tc.elem t with
+    | some e => storagePartsTyped tc b t e parts
+    | none =>
+      let fields : Option (List Ty) :=
+        match tc.variants t with
+        | [] => some (tc.fields t)
+        | vs => vs[tag]?
+      !tc.primitive t && !tc.handle t &&
+        match fields with
+        | some fs => parts.length == fs.length && (parts.zip fs).all fun (l, f) => leafTyped tc b f l
+        | none => false
+
 /-- Whether an event of function `fn`, whose body is `b`, is typed as its
 callee's signature says: a call's arguments (`argsTyped`), a call's
 destination of the callee's result type, a self-tail call and its transfer
@@ -840,8 +902,21 @@ call passes one argument for each parameter of its callee, every one a value
 parameter; its binding, for a binding statement, is an own-mode binding of
 its callee's result type; and, as a whole statement, its callee's result type
 has the drop property [WAIT-3]. Whether the callee may wait [WAIT-1] is
-part L6's. -/
+part L6's. What an initialization, an assignment or a creation writes is a
+value of its destination's declared type (`srcTyped`) [TYPE-5, SET-1,
+EXEC-2]: an initialization's binding is an own-mode binding of that type, and
+an assignment's place has the type its root and steps give, where it has one;
+a place rooted at an object's state has none here, and a statement's state is
+written only within the statement, through its binding. -/
 def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
+  | .init x s =>
+    match b.decl? x with
+    | some (t, .own) => srcTyped tc b t s
+    | _ => false
+  | .assign p s =>
+    match b.placeTy tc p with
+    | some t => srcTyped tc b t s
+    | none => true
   | .call f args _ dest tail =>
     match prog[f]? with
     | some cb =>
@@ -885,9 +960,9 @@ def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : E
     | none => false
   | .select l v bs cov => armFieldsTyped tc b l (some v) bs cov
   | .destructure l bs cov => armFieldsTyped tc b l none bs cov
-  | .share x _ t =>
+  | .share x s t =>
     match b.decl? x with
-    | some (tx, _) => tc.handle tx && tc.state tx == some t
+    | some (tx, _) => tc.handle tx && (tc.state tx == some t && srcTyped tc b t s)
     | none => false
   | .handle x h =>
     match b.decl? x, b.placeTy tc h with
