@@ -253,7 +253,7 @@ theorem notCleanup {m : Machine P} {a : Access} {e : Event} {i : Nat}
     cases ak <;> cases claim <;> cases mark <;> cases byHost <;>
       simp [Machine.objectReleaseAt, record, noCleanup]
 
-private theorem privateBinding {start m : Machine P} {y : StrandId}
+theorem privateBinding {start m : Machine P} {y : StrandId}
     {key : MemberKey} {st : Strand P} (hist : MemberHistory c env start m y key st)
     {act : ActId} (own : y <+: act.1) (name : String) :
     OutsideFootprint c env start m y (Place.binding act name) := by
@@ -268,7 +268,7 @@ private theorem privateBinding {start m : Machine P} {y : StrandId}
 
 /-- A selected access in either comparison. Only the enclosing covers
 and the two sibling records are needed from the other machine. -/
-private structure Selected (V : Views Q) (den : Denotes Q) (start m n : Machine P)
+structure Selected (V : Views Q) (den : Denotes Q) (start m n : Machine P)
     (y : StrandId) (st : Strand P) (a : Access) : Prop where
   listed : ∀ x ∈ start.members, x ∈ n.members
   cover : EnclosingCover V den n y a
@@ -277,7 +277,7 @@ private structure Selected (V : Views Q) (den : Denotes Q) (start m n : Machine 
   ordinary : OrdinaryRoot a.place.root
   held : ∀ o, a.place.root = .state o → o ∈ st.reach.holding
 
-private theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
+theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
     {st : Strand P} {a : Access} (facts : MemberFacts c env J V den T m)
     (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
     (sel : Selected V den start m n y st a) :
