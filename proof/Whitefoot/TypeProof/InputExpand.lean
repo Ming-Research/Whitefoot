@@ -14,7 +14,7 @@ expansion of a binding read in a retained scope known. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef TyW WTok Site)
-open InputInventory (Known known_param)
+open ModuleTables (Known known_param)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
@@ -68,7 +68,7 @@ theorem forwarded_known {sc : NameScope} {gi : Nat} {g : Modules.Generic} :
   · obtain ⟨b, _, e⟩ := List.mem_map.mp h
     split at e
     · cases e
-      exact known_param
+      exact known_param _
     · cases e
   · obtain ⟨⟨k, n⟩, _, e⟩ := List.mem_filterMap.mp h
     dsimp only at e

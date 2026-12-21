@@ -12,7 +12,8 @@ retained and read in its own record in each program. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef TyW WTok Site Param Generic)
-open InputInventory (Known known_u64)
+open ModuleTables (Known)
+open InputInventory (known_u64)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 

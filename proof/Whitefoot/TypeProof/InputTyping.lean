@@ -15,8 +15,9 @@ namespace Kernel.L3.InputTyping
 
 open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield Next)
 open Modules (PlaceW AtomW ExprW CallW StmtW TyW Site Param indexed)
-open InputInventory (Known Agree known_named known_run known_unit known_u64 known_param
-  element_known fieldOf_eq fieldOf_known isWindow_eq measuresOf_eq judgeMsr1Borrow_eq)
+open ModuleTables (Known known_named known_run known_param)
+open InputInventory (Agree known_unit known_u64 element_known fieldOf_eq fieldOf_known isWindow_eq
+  measuresOf_eq judgeMsr1Borrow_eq)
 open _root_.Kernel.L3.Scope (WhenSome)
 
 variable {α β γ : Type} {key : DeclId → Prop}
@@ -97,8 +98,8 @@ theorem paramKnown {sc : NameScope} {x : Param} (h : Known key (elabTy! sc none 
 theorem KnownMT.subst {m : MT} {σ : List Ty} {ρ : List CArg} (h : KnownMT key m)
     (args : ∀ u ∈ σ, Known key u) : KnownMT key (m.subst σ ρ) := by
   cases m with
-  | owned t => exact InputInventory.Known.subst h args
-  | ref k => cases k <;> exact InputInventory.Known.subst h args
+  | owned t => exact ModuleTables.known_subst args _ h
+  | ref k => cases k <;> exact ModuleTables.known_subst args _ h
 
 /-! ## The reads of a declaration's scope -/
 
@@ -242,8 +243,8 @@ macro_rules
         | exact known_u64
         | exact known_run.mpr $valid
         | exact known_run.mp $valid
-        | exact element_known $A $valid
-        | exact known_run.mpr (element_known $A $valid)
+        | exact element_known $valid
+        | exact known_run.mpr (element_known $valid)
         | exact known_run.mpr (known_run.mp $valid)
         | dsimp only [Next, placeOK]
         | split
@@ -297,8 +298,8 @@ theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.in
           exact L.lookup hlt
         · cases initial
     · obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
-      exact InputInventory.Known.subst ((R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2 u hu)
-        (fun _ h => nomatch h)
+      exact ModuleTables.known_subst (fun _ h => nomatch h) _
+        ((R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2 u hu)
     · cases initial
   refine returnsBind (Scope.loop (P := placeOK key) base ?_) ?_
   · rintro step _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
@@ -351,7 +352,7 @@ theorem placeEq {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
             obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
             congr 1
             exact loop_congr (P := placeOK key)
-              (InputInventory.Known.subst (nc.2 u hu) (fun _ h => nomatch h)) (by place_step A)
+              (ModuleTables.known_subst (fun _ h => nomatch h) _ (nc.2 u hu)) (by place_step A)
         all_goals rfl
       · rfl
     · rfl
@@ -392,7 +393,7 @@ theorem atomKnown {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals
         | with_reducible refine returnsAfter (fun _ => ?_)
         | with_reducible refine returnsPure ?_
         | exact True.intro
-        | exact known_param
+        | exact known_param _
         | assumption
         | dsimp only [WhenSome, KnownMT] at *
         | split
@@ -628,7 +629,7 @@ theorem memberKnown {r : Modules.DeclRef} {iface : Modules.DeclView} {name : Str
     refine returnsPure (substResults (M.known isc scopedAt mem (List.mem_of_find?_eq_some hm)) ?_)
     intro u hu
     obtain ⟨b, -, rfl⟩ := List.mem_map.mp hu
-    exact known_param
+    exact known_param _
   · exact returnsPure True.intro
 
 /-! ## Callees -/

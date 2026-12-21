@@ -12,7 +12,7 @@ scopes only, and so expands to known arguments. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef TyW WTok Site)
-open InputInventory (Known)
+open ModuleTables (Known)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 

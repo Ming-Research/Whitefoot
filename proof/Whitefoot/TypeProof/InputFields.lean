@@ -9,7 +9,8 @@ scopes. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef TyW WTok Site Param)
-open InputInventory (Known known_unit)
+open ModuleTables (Known)
+open InputInventory (known_unit)
 open InputTyping (KnownMT DestrReads destrUse paramKnown paramMem formalMem memberMem)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}

@@ -11,7 +11,8 @@ written alone, and the site independence of `elabTy!`. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView)
-open InputInventory (Known Agree)
+open ModuleTables (Known)
+open InputInventory (Agree)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
@@ -21,15 +22,11 @@ theorem known_iff {t : Ty} : known p m t ↔ Known (key p m) t := Iff.rfl
 theorem agree (T : Tables pr l3 p m) :
     Agree (key p m) ((read p m).inventory pr l3) (Inventory.ofProgram pr l3 p) where
   find := T.inventory.find
-  row t h := (T.inventory.rows t h).1
-  declOf t h := (T.inventory.rows t h).2.1
-  element t h := (T.inventory.rows t h).2.2
   tables id h cap P hP := (T.properties id h cap).1 P hP
   places id h cap := (T.properties id h cap).2
   prelude _ := trivial
   host _ := trivial
   fields := T.inventory.fields
-  elements := T.inventory.elements
 
 theorem stdRoot_read (p : Modules.Program) (m : ModId) :
     (read p m).program.stdRoot = p.stdRoot := by

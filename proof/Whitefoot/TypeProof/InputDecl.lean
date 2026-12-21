@@ -10,7 +10,7 @@ records declare nothing, so its types name no program declaration. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef Domain Site Param)
-open InputInventory (Known)
+open ModuleTables (Known)
 open InputTyping (KnownMT Reads CallReads paramKnown paramMem formalMem)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}

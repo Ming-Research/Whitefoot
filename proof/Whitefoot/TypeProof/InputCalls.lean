@@ -12,7 +12,7 @@ programs. A constructed identity is in `key`, and its header agrees. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef Site Param CallW)
-open InputInventory (Known)
+open ModuleTables (Known)
 open InputTyping (KnownMT Reads CallReads CalleeOK SigReads MemberReads calleeUse typeNamed
   paramMem memberMem writtenMem)
 

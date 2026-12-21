@@ -209,8 +209,9 @@ L3 piece 14 joins five parts through their statements as premises, covering the 
 L3's candidate module checks share an input that limits record reads to the module and reachable interfaces, with a separate obligation to recover the original program's reports on success.
 - rejected: an agent proposed passing the whole program to each check and proving its independence from other modules' bodies separately; the architect rejected it for the owner, because every new or changed read would need that proof even for malformed inputs.
 
-### decision l3-piece-15-has-nine-parts
-L3 piece 15 has nine parts: shared input and statements, six parallel proofs, the module tables' source facts as a separate open statement, and a final composition and switch.
+### decision l3-piece-15-has-ten-parts
+L3 piece 15 has ten parts: shared input and statements, six parallel proofs, the module tables' source facts and the typing part's declaration reports with CONST-2 as separate open statements, and a final composition and switch.
+- replaced: the typing part as one item proving every declaration report and CONST-2 was on main; the architect changed it for the owner, because the walk and its reads (4,800 lines) were done and the remaining reports and CONST-2 were estimated at 3,000 to 5,000 more.
 - rejected: an agent proposed merging all corrections and proofs together; the architect rejected it for the owner, because every correction would wait for the longest proof while other work relied on judgments with known counterexamples.
 - replaced: the module tables as one part proving their agreement from the shared statements was on main; the architect changed it for the owner, because their source facts (field parameter bound, elaboration provenance, bundle record order) are neither in the shared statements nor proved on main.
 - rejected: an agent proposed proving those source facts within the table part; the architect rejected it for the owner, because it adds several thousand lines of induction over elaboration with nothing on main to build on, and the checked agreement would wait for it.

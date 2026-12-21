@@ -1,4 +1,5 @@
 import Whitefoot.TypeProof.Subst
+import Whitefoot.TypeProof.ModuleTables
 import Whitefoot.Typing
 
 /-! # Inventory reads on known types (#1560)
@@ -6,14 +7,15 @@ import Whitefoot.Typing
 Two inventories may differ in declarations that no type of a declaration's
 typing names. Where they agree on the identities a type names, and on the
 summary rows of those identities, every inventory read typing makes of that
-type agrees. The identities are a parameter here. -/
+type agrees. The identities are a parameter here, and a type naming only
+them is `ModuleTables.Known` of #1558. The reads at a type's head come
+from `ModuleTables`' own lemmas over `Head`. -/
 
 namespace Kernel.L3.InputInventory
 
-variable {key : DeclId → Prop}
+open ModuleTables (Known Head known_named known_run known_leaf known_option known_element)
 
-/-- A type whose nominals, at any depth, all have identities in `key`. -/
-def Known (key : DeclId → Prop) (t : Ty) : Prop := ∀ id ∈ t.namedIn.map Prod.fst, key id
+variable {key : DeclId → Prop}
 
 theorem namedInList_mem {x : DeclId × Nat × Nat} {ts : List Ty} :
     x ∈ Ty.namedInList ts ↔ ∃ t ∈ ts, x ∈ t.namedIn := by
@@ -21,57 +23,21 @@ theorem namedInList_mem {x : DeclId × Nat × Nat} {ts : List Ty} :
   | nil => simp [Ty.namedInList]
   | cons t ts ih => simp [Ty.namedInList, ih]
 
-theorem known_named {d : DeclId} {ts : List Ty} {cs : List CArg} :
-    Known key (.named d ts cs) ↔ key d ∧ ∀ t ∈ ts, Known key t := by
-  simp only [Known, Ty.namedIn, List.map_cons, List.forall_mem_cons]
-  apply and_congr Iff.rfl
-  constructor
-  · intro h t ht id hid
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hid
-    exact h _ (List.mem_map.mpr ⟨x, namedInList_mem.mpr ⟨t, ht, hx⟩, rfl⟩)
-  · intro h id hid
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hid
-    obtain ⟨t, ht, hxt⟩ := namedInList_mem.mp hx
-    exact h t ht _ (List.mem_map.mpr ⟨x, hxt, rfl⟩)
-
-theorem known_run {b : Bool} {e : Ty} : Known key (.run b e) ↔ Known key e := by
-  simp only [Known, Ty.namedIn]
-
-theorem known_int {b : Nat} {s : Bool} : Known key (.int b s) := by simp [Known, Ty.namedIn]
-theorem known_float {b : Nat} : Known key (.float b) := by simp [Known, Ty.namedIn]
-theorem known_unit : Known key .unit := by simp [Known, Ty.namedIn]
-theorem known_param {j : Nat} : Known key (.param j) := by simp [Known, Ty.namedIn]
+theorem known_int {b : Nat} {s : Bool} : Known key (.int b s) := known_leaf (by simp [Ty.namedIn])
+theorem known_float {b : Nat} : Known key (.float b) := known_leaf (by simp [Ty.namedIn])
+theorem known_unit : Known key .unit := known_leaf (by simp [Ty.namedIn])
 theorem known_u64 : Known key Ty.u64 := known_int
-
-theorem Known.subst {t : Ty} {σ : List Ty} {ρ : List CArg} (h : Known key t)
-    (args : ∀ u ∈ σ, Known key u) : Known key (t.subst σ ρ) := by
-  induction t using tyInduction with
-  | int | float | unit => exact h
-  | param j =>
-    by_cases hj : j < σ.length
-    · exact args _ (getD_mem hj (.param j))
-    · simpa only [Ty.subst, List.getD_eq_getElem?_getD, List.getElem?_eq_none (Nat.le_of_not_gt hj),
-        Option.getD_none] using h
-  | run b t ih => exact known_run.mpr (ih (known_run.mp h))
-  | named d us ds ih =>
-    obtain ⟨hd, sub⟩ := known_named.mp h
-    rw [Ty.subst, substList_eq_map, known_named]
-    refine ⟨hd, fun u hu => ?_⟩
-    obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-    exact ih v hv (sub v hv)
 
 /-- The summary columns whose tables the two inventories must agree on. -/
 def follows : List Follow := [copyFollow, dropFollow, eqFollow, constFollow]
 
 /-- What the two inventories agree on: the declarations of the identities in
-`key`, the rows and element types of known types, the summary tables at
-those identities, and that a declaration's fields read at known arguments
-are known. Prelude and host identities are in `key`. -/
+`key`, the summary tables at those identities, and that a declaration's
+fields read at known arguments are known. Prelude and host identities are
+in `key`. The rows, declarations and element types of known types follow
+(`Agree.row`, `Agree.declOf`, `Agree.element`). -/
 structure Agree (key : DeclId → Prop) (ia ib : Inventory) : Prop where
   find : ∀ id, key id → ia.find? id = ib.find? id
-  row : ∀ t, Known key t → rowOf ia t = rowOf ib t
-  declOf : ∀ t, Known key t → ia.declOf t = ib.declOf t
-  element : ∀ t, Known key t → elementType ia t = elementType ib t
   tables : ∀ id, key id → ∀ cap, ∀ P ∈ follows,
     Table.get (summaries P ia) (id, cap) = Table.get (summaries P ib) (id, cap)
   places : ∀ id, key id → ∀ cap,
@@ -80,26 +46,34 @@ structure Agree (key : DeclId → Prop) (ia ib : Inventory) : Prop where
   host : ∀ n, key (.host n)
   fields : ∀ id ts cs, Known key (.named id ts cs) → ∀ d, ib.find? id = some d →
     ∀ f ∈ d.allFields, Known key (f.ty.subst ts cs)
-  elements : ∀ t, Known key t → ∀ e, elementType ib t = some e → Known key e
+
+theorem element_known {ib : Inventory} {t : Ty} (h : Known key t) :
+    Known key ((elementType ib t).getD .unit) := by
+  cases e : elementType ib t with
+  | none => exact known_unit
+  | some u => exact known_element h e
 
 variable {ia ib : Inventory} (A : Agree key ia ib)
 include A
 
-theorem known_option {t : Ty} (h : Known key t) : Known key (Ty.option t) :=
-  known_named.mpr ⟨A.prelude "Option", fun u hu => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hu
-    exact hu ▸ h⟩
+theorem Agree.head {t : Ty} (h : Known key t) : Head ia ib t := by
+  rintro d ts cs rfl
+  exact A.find d (known_named.mp h).1
+
+theorem Agree.row (t : Ty) (h : Known key t) : rowOf ia t = rowOf ib t :=
+  ModuleTables.rowOf_eq (A.head h)
+
+theorem Agree.declOf (t : Ty) (h : Known key t) : ia.declOf t = ib.declOf t :=
+  ModuleTables.declOf_eq (A.head h)
+
+theorem Agree.element (t : Ty) (h : Known key t) : elementType ia t = elementType ib t :=
+  ModuleTables.elementType_eq (A.head h)
 
 theorem known_bool : Known key Ty.bool :=
   known_named.mpr ⟨A.prelude "Bool", fun u hu => by simp at hu⟩
 
-theorem element_known {t : Ty} (h : Known key t) : Known key ((elementType ib t).getD .unit) := by
-  cases e : elementType ib t with
-  | none => exact known_unit
-  | some u => exact A.elements t h u e
-
-theorem modifierOf_eq {t : Ty} (h : Known key t) : ia.modifierOf t = ib.modifierOf t := by
-  simp only [Inventory.modifierOf, A.declOf t h]
+theorem modifierOf_eq {t : Ty} (h : Known key t) : ia.modifierOf t = ib.modifierOf t :=
+  ModuleTables.modifierOf_eq (A.head h)
 
 theorem measuresOf_eq {t : Ty} (h : Known key t) : measuresOf ia t = measuresOf ib t := by
   simp only [measuresOf, A.row t h]
@@ -146,48 +120,25 @@ theorem judgeMsr1Borrow_eq {t : Ty} (h : Known key t) (name : String) :
   simp only [judgeMsr1Borrow, measureNamed, measuresOf_eq A h]
 
 theorem copyLocal_eq {t : Ty} (h : Known key t) (ctx : List Bound) :
-    copyLocal ia ctx t = copyLocal ib ctx t := by
-  simp only [copyLocal, A.row t h, modifierOf_eq A h]
+    copyLocal ia ctx t = copyLocal ib ctx t :=
+  ModuleTables.copyLocal_eq (A.head h) ctx
 
 theorem dropLocal_eq {t : Ty} (h : Known key t) (ctx : List Bound) :
-    dropLocal ia ctx t = dropLocal ib ctx t := by
-  simp only [dropLocal, A.row t h, modifierOf_eq A h]
+    dropLocal ia ctx t = dropLocal ib ctx t :=
+  ModuleTables.dropLocal_eq (A.head h) ctx
 
 theorem eqLocal_eq {t : Ty} (h : Known key t) (ctx : List Bound) :
-    eqLocal ia ctx t = eqLocal ib ctx t := by
-  simp only [eqLocal, A.row t h, modifierOf_eq A h]
+    eqLocal ia ctx t = eqLocal ib ctx t :=
+  ModuleTables.eqLocal_eq (A.head h) ctx
 
 theorem releaseAction_eq {t : Ty} (h : Known key t) (ctx : List Bound) :
     releaseAction ia ctx t = releaseAction ib ctx t := by
   simp only [releaseAction, A.row t h]
 
-theorem hitAt_eq {P : Follow} (hP : P ∈ follows) {t : Ty} (h : Known key t) :
-    P.hitAt ia t = P.hitAt ib t := by
-  simp only [follows, List.mem_cons, List.not_mem_nil, or_false] at hP
-  rcases hP with rfl | rfl | rfl | rfl
-  · simp only [copyFollow, copyLocal_eq A h]
-  · simp only [dropFollow, dropLocal_eq A h]
-  · simp only [eqFollow, eqLocal_eq A h]
-  · simp only [constFollow, excludesConst, A.row t h]
-
-omit A in
-theorem sumList_eq_map (P : Follow) (inv : Inventory) (S : Table) (ts : List Ty) :
-    sumList P inv S ts = ts.map (sumTy P inv S) := by
-  induction ts <;> simp [sumList, *]
-
 theorem sumTy_eq {P : Follow} (hP : P ∈ follows) {t : Ty} (h : Known key t) :
-    sumTy P ia (summaries P ia) t = sumTy P ib (summaries P ib) t := by
-  induction t using tyInduction with
-  | int b s => simp only [sumTy, hitAt_eq A hP h]
-  | float b => simp only [sumTy, hitAt_eq A hP h]
-  | unit => simp only [sumTy, hitAt_eq A hP h]
-  | param j => rfl
-  | run b e _ => simp only [sumTy, hitAt_eq A hP h]
-  | named d ts cs ih =>
-    obtain ⟨hd, args⟩ := known_named.mp h
-    simp only [sumTy, sumList_eq_map, A.tables d hd (capOf cs) P hP]
-    congr 1
-    exact List.map_congr_left fun u hu => ih u hu (args u hu)
+    sumTy P ia (summaries P ia) t = sumTy P ib (summaries P ib) t :=
+  ModuleTables.sumTy_eq P (fun _ hd => ModuleTables.hitAt_eq hd P hP)
+    (fun i c hi => A.tables i hi c P hP) t h
 
 theorem reaches_eq {P : Follow} (hP : P ∈ follows) {t : Ty} (h : Known key t) (ctx : List Bound) :
     reaches P ia ctx t = reaches P ib ctx t := by
@@ -211,13 +162,8 @@ theorem admits_eq {t : Ty} (h : Known key t) (ctx : List Bound) (b : Bound) :
     | rfl
     | simp only [Bound.admits, decideDrop_eq A h, decideCopy_eq A h, decideEq_eq A h]
 
-theorem ownedStepTys_eq {t : Ty} (h : Known key t) : ownedStepTys ia t = ownedStepTys ib t := by
-  cases t with
-  | named d ts cs =>
-    simp only [ownedStepTys, A.row _ h]
-    generalize (rowOf ib (.named d ts cs)).parts = parts
-    cases parts <;> simp only [partsStepTys, declFieldTys, A.declOf _ h]
-  | _ => rfl
+theorem ownedStepTys_eq {t : Ty} (h : Known key t) : ownedStepTys ia t = ownedStepTys ib t :=
+  ModuleTables.ownedStepTys_eq (A.head h)
 
 theorem declField_known {d : DeclId} {ts : List Ty} {cs : List CArg} {u : Ty}
     (h : Known key (.named d ts cs)) (hu : u ∈ declFieldTys ib (.named d ts cs) ts cs) :
@@ -242,7 +188,7 @@ theorem ownedStep_known {t u : Ty} (h : Known key t) (hu : u ∈ ownedStepTys ib
     | elementsOwned | contentOwned => exact args u (List.mem_of_mem_take hu)
     | entriesOwned =>
       obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-      exact known_option A (args v (List.mem_of_mem_take hv))
+      exact known_option (A.prelude "Option") (args v (List.mem_of_mem_take hv))
     | _ => simp [partsStepTys] at hu
   | _ => simp [ownedStepTys] at hu
 
@@ -273,9 +219,8 @@ theorem placeSumsList_eq_map (inv : Inventory) (S : PlaceTable) (ts : List Ty) :
     placeSumsList inv S ts = ts.map (placeSums inv S) := by
   induction ts <;> simp [placeSumsList, *]
 
-theorem ownPlaceSum_eq {t : Ty} (h : Known key t) : ownPlaceSum ia t = ownPlaceSum ib t := by
-  funext s
-  simp only [ownPlaceSum, A.row t h]
+theorem ownPlaceSum_eq {t : Ty} (h : Known key t) : ownPlaceSum ia t = ownPlaceSum ib t :=
+  funext (ModuleTables.ownPlaceSum_eq (A.head h))
 
 theorem placeSums_eq {t : Ty} (h : Known key t) :
     placeSums ia (placeSummaries ia) t = placeSums ib (placeSummaries ib) t := by

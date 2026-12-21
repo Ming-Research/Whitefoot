@@ -587,6 +587,7 @@ import Whitefoot.TypeProof.InputHeaders
 import Whitefoot.TypeProof.InputDecl
 import Whitefoot.TypeProof.InputCalls
 import Whitefoot.TypeProof.InputDeclState
+import Whitefoot.TypeProof.InputDeclReports
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView

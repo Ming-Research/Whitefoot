@@ -13,7 +13,8 @@ retained declaration. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef TyW Site RecordView)
-open InputInventory (Known known_unit)
+open ModuleTables (Known)
+open InputInventory (known_unit)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 

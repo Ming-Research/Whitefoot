@@ -12,7 +12,8 @@ elaborates to types whose identities are in `key`. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView DeclRef TyW WTok Site)
-open InputInventory (Known known_named known_run known_int known_float known_unit known_param)
+open ModuleTables (Known known_named known_run known_param)
+open InputInventory (known_int known_float known_unit)
 
 /-! ## The results of a read -/
 
@@ -93,7 +94,7 @@ theorem named_known (prel : ∀ n, key (.prelude n)) {found : Found} {xs : List 
   have ts := filtered_known args
   simp only [namedTy]
   split
-  · exact known_param
+  · exact known_param _
   · exact known_named.mpr ⟨hit _ _ _ (by first | rfl | assumption), ts⟩
   · exact known_run.mpr (head_known ts)
   · exact known_named.mpr ⟨prel _, ts⟩
@@ -209,7 +210,7 @@ theorem items_known (prel : ∀ n, key (.prelude n)) {sc : NameScope} {pt : Poin
                 obtain ⟨bdr, _, e⟩ := List.mem_map.mp ht'
                 split at e
                 · cases e
-                  exact known_param
+                  exact known_param _
                 · cases e
             · cases ok
           · split at ok

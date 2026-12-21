@@ -10,7 +10,7 @@ from `Operations`, and the identities in `key` from TYPE-6. -/
 namespace Kernel.L3.ModuleInput
 
 open Modules (ModId FileId DeclView)
-open InputInventory (Known)
+open ModuleTables (Known)
 
 variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
