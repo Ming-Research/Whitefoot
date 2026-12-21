@@ -198,43 +198,63 @@ design-ready: design-log-archived
 	@$(DESIGN_BASE_SH); \
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
-# The tools and measurement cache tests use isolated temporary state.
-# Run them alongside the file checks in three independent recipes.
-# The recursive make propagates a failure from any recipe.
-.PHONY: _repository-tools _repository-files _repository-cache
+# The repository's own tooling is checked by independent self-tests and file
+# checks that use isolated temporary state, so they run side by side, one make
+# target each, on every processor the host has. The stage then takes as long as
+# the busiest worker, not the sum of the self-tests, which grows with each one
+# added. The targets are listed longest first, so make starts the long ones
+# before the short groups fill the workers. The recursive make propagates a
+# failure from any target.
+RI_TARGETS := _ri-proof-check _ri-measure-lock _ri-build-cache _ri-junit _ri-run-check _ri-gate-checks _ri-research-inputs _ri-gate-scope _ri-measurement-tools _ri-text-checks
+.PHONY: $(RI_TARGETS)
 repository-invariants:
-	@$(MAKE) --no-print-directory -j3 _repository-tools _repository-files _repository-cache
+	@$(MAKE) --no-print-directory -j"$$(getconf _NPROCESSORS_ONLN)" $(RI_TARGETS)
 
-_repository-tools:
-	@sh .github/test-run-check.sh
-	@sh .github/host-toolchain.sh --self-test
+_ri-proof-check:
 	@bash .github/test-proof-check.sh
 
-_repository-cache:
-	@bash .github/test-measure-build-cache.sh
+_ri-measure-lock:
 	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
 
-_repository-files:
-	@$(PY) .github/check-research-inputs.py --self-test
-	@$(PY) .github/check-research-inputs.py
-	@$(PY) .github/check-measure-declaration.py --self-test
-	@$(PY) .github/check-measure-declaration.py
-	@bash .github/test-measurement-details.sh
-	@$(PY) .github/measure-firn.py --self-test
-	@$(PY) .github/recompute-time-budgets.py --self-test
-	@perl .github/shard-tests.pl --self-test
+_ri-build-cache:
+	@bash .github/test-measure-build-cache.sh
+
+_ri-junit:
+	@$(PY) .github/junit.py --self-test
+
+_ri-run-check:
+	@sh .github/test-run-check.sh
+
+# The tests of the gate's scripts, which build fixture repositories.
+_ri-gate-checks:
 	@sh .github/test-gate-matrix.sh
 	@# The self-tests build their own fixture repositories, so they must not read
 	@# the batch an engine check names in WHITEFOOT_LOT_MANIFEST; a value that no
 	@# fixture satisfies makes a self-test that reads it fail.
 	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test
 	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh
-	@sh .github/test-gate-scope.sh
 	@sh .github/test-completion-scratch.sh
 	@sh .github/test-gate-both-platforms.sh
 	@sh .github/test-compiler-release-retention.sh
+
+_ri-research-inputs:
+	@$(PY) .github/check-research-inputs.py --self-test
+	@$(PY) .github/check-research-inputs.py
+
+_ri-gate-scope:
+	@sh .github/test-gate-scope.sh
+
+_ri-measurement-tools:
+	@sh .github/host-toolchain.sh --self-test
+	@$(PY) .github/check-measure-declaration.py --self-test
+	@$(PY) .github/check-measure-declaration.py
+	@bash .github/test-measurement-details.sh
+	@$(PY) .github/measure-firn.py --self-test
+	@$(PY) .github/recompute-time-budgets.py --self-test
+	@perl .github/shard-tests.pl --self-test
+
+_ri-text-checks:
 	@bash .github/test-check-runtime-frames.sh
-	@$(PY) .github/junit.py --self-test
 	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl
 	@perl .github/check-manual-size.pl --self-test

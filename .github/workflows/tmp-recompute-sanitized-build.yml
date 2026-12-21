@@ -1,0 +1,41 @@
+name: tmp recompute sanitized build budget
+
+# Temporary (item 1665): reads the stage times in the logs of finished
+# sanitizers.yml runs and recomputes the Linux cells of
+# compiler/test-build-sanitized-corpus by the budget rule. It measures nothing.
+# Deleted before the full check.
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  recompute:
+    name: recompute
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect the stage times of the sanitizers runs
+        run: |
+          python3 .github/recompute-time-budgets.py collect \
+            --repo "$GITHUB_REPOSITORY" --workflow sanitizers.yml \
+            --since 2026-11-26 --limit 150 --reserve 100 \
+            --job asan --job tsan --samples "$RUNNER_TEMP/samples.json"
+
+      - name: The table the rule gives, every row of these jobs
+        run: |
+          python3 .github/recompute-time-budgets.py table --samples "$RUNNER_TEMP/samples.json"
+
+      - name: Write the one row and show the change
+        run: |
+          python3 .github/recompute-time-budgets.py table --samples "$RUNNER_TEMP/samples.json" --write \
+            --keep compiler/corpus-asan-conformance --keep compiler/corpus-asan-programs \
+            --keep compiler/corpus-tsan-conformance --keep compiler/corpus-tsan-programs
+          git diff -U0 -- .github/time-budgets.txt
