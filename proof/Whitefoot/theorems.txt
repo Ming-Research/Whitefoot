@@ -172,14 +172,17 @@ InventoryConditionsGiveOnce L3 proved inventoryConditionsGiveOnce
 InventoryOrderFree L3 proved inventoryOrderFree
 ModifierRemovesCapability L3 proved modifierRemovesCapability
 # TypeProof/Cycles.lean (#1064) proves layoutCycleDecides_of from
-# field retention (#1562) and search (#1563). With reporting, which
-# TypeProof/CycleReports.lean proves (#1564), layoutCyclesBelow_of gives
-# LayoutCyclesBelow. #1043 supplies the two open premises.
-# layoutFaultsAgree uses only the two agreement clauses for #1558.
+# field retention (#1562) and search (#1563). With reporting (#1564)
+# layoutCyclesBelow_of gives LayoutCyclesBelow. TypeProof/CycleSearch.lean
+# (#1563) proves search and TypeProof/CycleReports.lean (#1564) proves
+# reporting, so layoutCycleDecides_of_fields and layoutCyclesBelow_of_fields
+# take only #1562, whose premises #1043 discharges. layoutFaultsAgree uses
+# only the two agreement clauses for #1558, which layoutSearchAgreement
+# and layoutReportsExact prove.
 # #1562 TypeProof/CycleFields.lean proves layoutFieldsRetained_of from
 # ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic.
 LayoutFieldsRetained L3 open
-LayoutSearchExact L3 open
+LayoutSearchExact L3 proved layoutSearchExact
 LayoutReportsExact L3 proved layoutReportsExact
 LayoutCycleDecides L3 open
 # TypeProof/Layout.lean proves layoutAcyclicWellFormed_of from PartTypesFinite.
@@ -208,8 +211,8 @@ ModuleInputEntries L3 proved moduleInputEntries
 ModuleLookupSources L3 proved moduleLookupSources
 ModuleExpansionSources L3 open
 # TypeProof/ModuleTables.lean proves moduleTableSources_of from
-# LayoutSearchExact, LayoutReportsExact and ModuleTableInputs, and
-# layoutReportsExact proves LayoutReportsExact.
+# LayoutSearchExact, LayoutReportsExact and ModuleTableInputs;
+# layoutSearchExact and layoutReportsExact prove the first two.
 ModuleTableSources L3 open
 # The source facts of the module tables' agreement: equal rows on the
 # input's key identities closed under their fields, both inventories'
@@ -458,6 +461,9 @@ RowTailSelections L4 open
 # OwnProofs/RowEntriesTyped.lean proves rowEntriesTyped_of_tails :
 # RowTailSelections → RowEntriesTyped; #1572's statement is its only premise.
 RowEntriesTyped L4 open
+# #1574 OwnProofs/RowEntriesApart.lean: rowEntriesApart_of gives it from
+# RowTailSelections (#1572) and RowBoundaryWitnesses (RowSharingInduction via
+# rowBoundaries_of_induction).
 RowEntriesApart L4 open
 
 # Block D, part 4c. The two statements below concern one realized row.
@@ -582,6 +588,10 @@ PendingHeadOrigin L4 proved pendingHeadOrigin
 
 # #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean
 AtomicStackHolds L4 open
+# #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
+# hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
+# parts (#1626, #1627, #1628, #1625) whose theorem has the type
+# AtomicStackHolds -> StateRootsHeld, so the row stays open.
 StateRootsHeld L4 open
 OtherExitStacksAgree L4 open
 ScopeExitStepAgrees L4 open

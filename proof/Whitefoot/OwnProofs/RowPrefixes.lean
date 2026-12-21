@@ -38,4 +38,40 @@ theorem rowPrefixCorrespondence : RowPrefixCorrespondence := by
     obtain ⟨entryTargets, wellFormed⟩ := accessReferences x
     exact ⟨snapshot, matchedAccess, held, operand, entryTargets, wellFormed, accessComparisons x⟩
 
+section
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- A boundary either precedes the next access or already has the store
+left by the row. In both cases compare against the same entry answers. -/
+theorem RowContext.comparisonAt (d : RowContext C P Ty) {pre : List (Ev Ty)}
+    {u : Store} {prior : List RowEvent} (cut : d.boundary pre u prior) :
+    RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store u d.f.act ∧
+      ∀ name, rootSel u d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
+  have refs := rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1
+  have windows := (rowPrefixWindows C P Ty d).2
+  have facts (now : Store)
+      (roots : ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
+      (held : heldWellFormed now d.f.act = true)
+      (compared : RowComparisons d.context (d.R.val d.m d.f) d.m.store now d.f.act) :
+      RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store now d.f.act ∧
+        ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
+    refine ⟨?_, roots⟩
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+    exact ⟨law, held, d.reached.2.1 _ _ _ _ _ _ d.running d.point, fun _ _ _ _ ha hx hy =>
+      RowComparison.compared compared ha (hx.comparedAt roots) (hy.comparedAt roots)⟩
+  obtain ⟨⟨tail, ht⟩, count, _, path, _⟩ := cut
+  by_cases lt : (RowEvent.accesses prior).length < (RowEvent.accesses d.events).length
+  · obtain ⟨x, hx⟩ := d.toRowRun.access_at _ lt
+    rw [(RowPrefix.same_cut d.f.point path x.path hx.symm).1]
+    exact facts _ (refs.1 x).1 (refs.1 x).2 (windows.1 x)
+  · have le : (RowEvent.accesses prior).length ≤ (RowEvent.accesses d.events).length := by
+      rw [count, d.toRowRun.access_count, ← ht, (d.toRowRun.capturePositions pre).2.2.2 tail,
+        List.length_append]
+      exact Nat.le_add_right _ _
+    obtain ⟨_, _, _, last, _⟩ := d.finalBoundary
+    rw [(RowPrefix.same_cut d.f.point path last (Nat.le_antisymm le (Nat.le_of_not_lt lt))).1]
+    exact facts _ refs.2.1 refs.2.2 windows.2
+
+end
+
 end Kernel

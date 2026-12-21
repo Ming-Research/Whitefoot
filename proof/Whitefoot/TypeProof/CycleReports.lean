@@ -1,4 +1,4 @@
-import Whitefoot.TypeProof.Cycles
+import Whitefoot.TypeProof.CycleSearch
 import Whitefoot.TypeProof.Names
 
 /-! # TYPE-2 condition 4, part 16.4: the report of a returning cycle (#1564)
@@ -808,5 +808,10 @@ theorem layoutReportsExact : LayoutReportsExact :=
       fun _ => ⟨dedup_nodup _, dedup_nodup _⟩, LayoutReports.records_law,
       LayoutReports.resolution_law, LayoutReports.candidates_law, LayoutReports.minimum_law⟩
     LayoutReports.issued_law LayoutReports.selected_law
+
+/-- With search (#1563) and reporting proved, `LayoutCyclesBelow` waits
+only for field retention (#1562). -/
+theorem layoutCyclesBelow_of_fields (fields : LayoutFieldsRetained) : LayoutCyclesBelow :=
+  layoutCyclesBelow_of_parts fields layoutReportsExact
 
 end Kernel
