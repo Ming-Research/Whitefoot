@@ -383,6 +383,7 @@ theorem sh_single {store : Store} {c : Frame P} {fn : Nat} {b : Body Ty}
   | false => exact (sh_cons_plain hc hb ha).mpr rfl
   | true => exact (sh_cons_closed hc hb ha (Body.label_zero b (hasAtomic_pos ha))).mpr rfl
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step of a running strand that moves its head frame within the function and leaves its
 mode running. -/
 theorem run_head_inv {m₂ : Machine P} {st st' : Strand P} {f f' : Frame P} {callers : List (Frame P)}
@@ -584,6 +585,7 @@ theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
     (lab_edge hinv S.hmem S.hfr S.rf lp hedge) hmode'
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
+omit [DecidableEq Ty] in
 theorem join_inv {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.join n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
@@ -603,6 +605,7 @@ theorem join_inv {n : P} (hinv : HoldInv R m)
     (wl_join hmode' hfr' S.rf.point hk S.rf.body hlab)
     (fun it hit => Or.inl (by rw [hp'] at hit; exact hit)) same
 
+omit [DecidableEq Ty] in
 theorem joinOne_inv {dest : Place} {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.joinOne dest n) M1 fn j b node)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers

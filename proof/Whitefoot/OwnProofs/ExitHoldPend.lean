@@ -113,6 +113,7 @@ theorem objRoot_ne {k : ObjKind} {o : ObjId} {a : ActId} {x : String} :
   intro h
   cases k <;> simp [ObjKind.root] at h
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that replaces a strand by one of the same frames, holding and mode, queuing work
 that is no release of a binding of a statement, and keeps the roots of open and awaited
 bindings, keeps the invariant. -/

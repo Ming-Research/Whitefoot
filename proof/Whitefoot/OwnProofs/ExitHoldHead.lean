@@ -88,6 +88,7 @@ theorem end_labels {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String
 
 /-! ## A step that moves the head frame -/
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A step that replaces a strand by one whose head frame is at another node of the same
 function with the same label, with the same activation and saved destinations, whose mode
 awaits no statement and awaits a join only at a node with its next node's label, and whose
