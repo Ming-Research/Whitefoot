@@ -2275,7 +2275,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 5 | 898 | `Entry.lean` | `EntryCovered` | `ReadMapMeans`, `ValuesForCovered` |
 | 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
 | 7 | 900 | `Bounds.lean` | `JoinBoundsHold` | `TransfersExtend` |
-| 8 | 901 | `Header.lean` | `HeaderCoversEveryIteration` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
+| 8 | 901 | `Header.lean` | `HeaderCoversEveryIteration`, in the parts "Piece 8 split (item 901)" gives | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
 | 9 | 902 | `Call.lean` | `CallContinuationCovered` | `ReadMapMeans`, `TransfersExtend` |
 | 10 | 903 | `Exit.lean` | `ExitDerivedGivesReturn` | `ReadMapMeans`, L7's `InstanceIsSubstitution` |
 | 11 | 904 | `Invariant.lean` | `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
@@ -2347,6 +2347,40 @@ coverage of every arrival from `covered_arrivals`. The variant uses the
 same checked keys for coverage and for the absence of redirected reads
 at its division. See
 [the proof and the distinct key count](../places-and-progress/FIRST-CASE-PROOF.md#the-facts-closure-as-built).
+
+### Piece 8 split (item 901)
+
+Item 901 merged the header clause's intermediate states ("The header's
+intermediate states"), the two corrections of `UnwrittenKept` ("Agreement
+across iterations"), and lemmas of the header's overlay in
+`StateProof/Header.lean`: an overlay of a content on itself gives it back
+(`headerOverlay_self`) and a pattern that names the whole root gives the
+later content (`headerOverlay_of_nil_mem`). `HeaderCoversEveryIteration`
+stays `open`. The rest of the piece is proposed as an interface item and five
+items after it, the owner's question `split-header-piece` on item 901 deciding
+whether the piece is split so. Each proves "if the named statements hold,
+this one does", as the pieces above do.
+
+| Part | File | Proves | Route |
+| --- | --- | --- | --- |
+| interface | `StateProof/Header.lean` | first the suspected fault below, by the process for a fault in a shared statement or definition; then a `Prop` for each of (a) to (e) and `TransfersExtend → ReadMapMeans → ValuesForCovered → (a) → … → (e) → HeaderCoversEveryIteration` | the base arrival's covering of the entering state carried to each arrival by (b), the header's written, summarized and binder roots and its facts by (a) to (e) |
+| (a) | `StateProof/Header/Observed.lean` | where `observed e = observed x`, `observed (headerOverlay e x) = observed x` | an overlay agrees with `x` at every path where `e` and `x` agree, and keeps `e`'s tag and part count or is `x`; `layout_stable` carries slots, measures, offsets and layout paths from `e`; induction over observation paths |
+| (b) | `StateProof/Header/Iterations.lean` | `UnwrittenKept` composed from the base arrival to every arrival for each root that is not summarized, and the header's written roots and formal versions agree with each arrival | both contents owned: the second conjunct with the entering content as the earlier one; a presence change: `replacesBinding`, whose `[]` pattern makes the overlay the later content (`headerOverlay_of_nil_mem`); a formal version's base case: (a) |
+| (c) | `StateProof/Header/Summaries.lean` | each summarized root agrees with each arrival and `SummaryFrom` holds | `SummaryInputs`, `withSummaries`, `summaryAgreement`, the supplied names fresh by `HeaderInfo.formedIn` |
+| (d) | `StateProof/Header/Binder.lean` | the counted binder, its version and the facts `binder lower` and `binder upper` | `ValuesForCovered` on `headerSummaries`, `BinderHolds`, `NextBinder`, `DerivesSound` for `lo <= hi` |
+| (e) | `StateProof/Header/Invariants.lean` | the entering facts and carried forms at each arrival and the invariants `header` adds | `factsHold_of_agreement` and `carriedHold_of_agreement` across `KeepsInputs` and `ConstantsKept`; `ReadsAvailable`, `DerivesSound`, `coversUnder_models`, `ValuesForCovered` on `headerValues` and `ReadMapMeans` |
+
+**The suspected fault.** A root the header writes below the root and does
+not summarize may hold a reference: `typedHeld` holds of a `.ref` at any
+type, and no law of `StateLaws` keeps a type that has a referent from having
+fields, so `HeaderInfo.formedIn` can pass a write `(r, [.field f])`. The
+header version's content is then `none`, `headerOverlay` applying only to an
+owned own value (`nodeContent`'s `.header` case), while the store holds the
+reference, and the header would not cover even the base arrival. This is
+read from the definitions and not run: its counterexample needs a setting
+whose reference type has a field. The interface item builds it before the
+sub-statements, so that (a) to (e) start from corrected definitions, as the
+shared corrections came before the twelve pieces.
 
 ## What the checks cover
 

@@ -3,10 +3,13 @@ import Whitefoot.StateProof.Basics
 /-!
 # Piece 8 of part L8's proofs: a loop's header (#901)
 
-This file will hold the proof of `HeaderCoversEveryIteration`. It reads the lemmas of
-`StateProof/Basics.lean` directly, and may take `ReadMapMeans`, `ValuesForCovered` and `TransfersExtend` as the premise of an
-implication. `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces
-of the proofs", says what it proves and what it may take.
+This file holds lemmas of the header's overlay, by which a header version
+takes the places a loop writes from the header's own value [STATE-5]: an
+overlay of a content on itself gives it back, and a pattern naming the whole
+root gives the own value. `HeaderCoversEveryIteration` stays open: its proof
+continues in the parts `research/investigations/spec-redesign/LEAN-L8.md`,
+"Piece 8 split (item 901)", gives, each reading the lemmas of
+`StateProof/Basics.lean` directly and the others' statements as premises.
 -/
 
 namespace Kernel
@@ -164,6 +167,24 @@ theorem headerOverlay_self (projected : Bool) (o : Owned) (ty : σ.Ty) (pats : L
   | nil => rfl
   | cons p ps ih =>
     simp only [List.foldl_cons, overlayAt_self, ih]
+
+/-- A pattern naming the whole root makes the overlay the later content: a
+loop that writes the root whole may give it any content. -/
+theorem headerOverlay_of_nil_mem (projected : Bool) (o x : Owned) (ty : σ.Ty) (pats : List SPath)
+    (hmem : [] ∈ pats) : headerOverlay σ projected o x ty pats = x := by
+  unfold headerOverlay
+  induction pats generalizing o with
+  | nil => cases hmem
+  | cons p ps ih =>
+    rw [List.foldl_cons]
+    rcases List.mem_cons.mp hmem with hp | hp
+    · subst hp
+      have h0 : overlayAt σ projected o x ty [] = x := by simp [overlayAt]
+      rw [h0]
+      have hself := headerOverlay_self (σ := σ) projected x ty ps
+      unfold headerOverlay at hself
+      exact hself
+    · exact ih (overlayAt σ projected o x ty p) hp
 
 end StateProof
 end Kernel
