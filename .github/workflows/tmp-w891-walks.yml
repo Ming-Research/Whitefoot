@@ -1,0 +1,40 @@
+name: tmp-w891-walks
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up GitHub's machine
+        run: |
+          sh .github/host-toolchain.sh start
+          rustup show active-toolchain
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+      - name: Build the corpus and library tests
+        run: cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib --test corpus --no-run
+      - name: Wait for the host toolchain
+        run: sh .github/host-toolchain.sh wait
+      - name: The whole verdict ledger under the draft's rules
+        run: |
+          cd compiler
+          perl ../.github/run-check.pl tmp-ledger cargo test --profile gate --test corpus --locked --offline -- conformance::adapter::ledger:: --nocapture 2>&1 | tail -150
+          exit "${PIPESTATUS[0]}"
+      - name: The state over the whole corpus
+        if: ${{ !cancelled() }}
+        run: |
+          cd compiler
+          perl ../.github/run-check.pl tmp-state cargo test --profile gate --lib --locked --offline -- driver::tests::kernel_corpus::the_state_builds_for_every_form_of_the_corpus 2>&1 | tail -80
+          exit "${PIPESTATUS[0]}"
+      - name: The library tests of the checker and the draft front end
+        if: ${{ !cancelled() }}
+        run: |
+          cd compiler
+          perl ../.github/run-check.pl tmp-lib cargo test --profile gate --lib --locked --offline -- semantic:: driver:: 2>&1 | grep -E "^test .* FAILED|^failures:|panicked|^test result" | head -150
+          exit "${PIPESTATUS[0]}"
