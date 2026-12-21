@@ -196,7 +196,7 @@ structure Body (Ty : Type) where
   row : List RowEntry := []
 
 /-- A program: its functions, function 0 the entry. -/
-abbrev Program (Ty : Type) := List (Body Ty)
+abbrev OwnProgram (Ty : Type) := List (Body Ty)
 
 /-- A source rejection: the rule that forms it, the node it is at, and its
 payload. -/
@@ -493,7 +493,7 @@ def deadUseRejection (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Option OwnR
 
 /-- What an assignment's target is, judged after its right-hand side under
 the liveness that holds there [SET-1, LIV-1]. -/
-inductive Target where
+inductive AssignTarget where
   /-- A dead binding's reinitialization, which releases nothing. -/
   | reinit (x : String)
   /-- A live owned place, of a live binding or reached through a valid
@@ -512,7 +512,7 @@ reinitialized and releases nothing; a write of a place projected from a dead
 root is [OWN-17]'s rejection; an assignment over a live owned place releases
 the old value when its type has drop, and is [WIN-4]'s rejection when it
 lacks drop. -/
-def targetJudgment (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Target :=
+def targetJudgment (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AssignTarget :=
   let lacksDrop := match c.body.placeTy c.tc p with
     | some t => !c.tc.drop t
     | none => false

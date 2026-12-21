@@ -357,7 +357,7 @@ node's paths' at each step (`DestinationsRealized`). A waiting function is an
 ordinary function here as in every other judgment, and a waiting call
 executes as an ordinary call in its caller's context unless it is started
 [WAIT-3]. Part L4's `RealizesProgram` states the same of chapter 7's
-constructs over chapter 7's view of a body (its `Program`, by function index
+constructs over chapter 7's view of a body (its `OwnProgram`, by function index
 and `nodeOf`); neither relation can be a conjunct of the other until both
 views are read from one resolved program, with the map between their nodes,
 which the model's reading of a written program from part L13's record view

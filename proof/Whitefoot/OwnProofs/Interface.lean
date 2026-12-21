@@ -488,7 +488,7 @@ def WaitingView.allows (v : WaitingView) (q : Place) : Bool :=
 reference arguments, and protects its bindings, references and saved results
 against each possible write of the frame above it. The edge witnesses
 resumption only. The destinations come from the actual pushed frame. -/
-def waitsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query Ty → Bool) (store : Store)
+def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool) (store : Store)
     (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) (dests : List Place) : Bool :=
   match prog[fn]?, prog[fa]? with
   | some bg, some ba =>
@@ -514,9 +514,9 @@ def waitsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Quer
 omit [DecidableEq Ty] in
 /-- A body of a program that runs no atomic statement binds no atomic
 statement's binding. -/
-theorem atomicBinders_of_sequential {prog : Program Ty} (hseq : prog.sequential = true) {b : Body Ty}
+theorem atomicBinders_of_sequential {prog : OwnProgram Ty} (hseq : prog.sequential = true) {b : Body Ty}
     (hb : b ∈ prog) : b.atomicBinders = [] := by
-  unfold Program.sequential at hseq
+  unfold OwnProgram.sequential at hseq
   have hall := List.all_eq_true.mp hseq b hb
   unfold Body.atomicBinders
   apply List.flatMap_eq_nil_iff.mpr
@@ -532,7 +532,7 @@ omit [DecidableEq Ty] in
 /-- In a program that runs no atomic statement, the declared types of a
 stack's roots do not depend on the store: no root is a state an atomic
 statement's binding names. -/
-theorem stackRootTy_store {P : Type} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem stackRootTy_store {P : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     (hseq : prog.sequential = true) (frames : List (Frame P)) (s s' : Store) :
     stackRootTy prog nodeOf frames s = stackRootTy prog nodeOf frames s' := by
   funext r

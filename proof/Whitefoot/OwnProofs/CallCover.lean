@@ -299,7 +299,7 @@ theorem substRow_mem {cb : Body Ty} {args : List (Arg Ty)} {off i : Nat} {p : RP
 
 /-- A call records each substituted `writes` entry of its callee's row
 among its written paths (`writesFromRows`). -/
-theorem writes_of_rows {prog : Program Ty} (hw : writesFromRows prog = true) {b : Body Ty}
+theorem writes_of_rows {prog : OwnProgram Ty} (hw : writesFromRows prog = true) {b : Body Ty}
     {node : Node Ty} {e : Ev Ty} (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs)
     {sub : List (Nat × RowCat × RPlace Ty)} {ws : List (RPlace Ty)} (hc : e.calledRow prog = some (sub, ws))
     {i : Nat} {p : RPlace Ty} (hp : (i, .writes, p) ∈ sub) : p ∈ ws := by
@@ -310,7 +310,7 @@ theorem writes_of_rows {prog : Program Ty} (hw : writesFromRows prog = true) {b 
 
 /-- A realized call or update enters its callee's entry node and binds its
 callee's names (`controlMatches`). -/
-private theorem call_control {c : Ctx Ty} {fn : Nat} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem call_control {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)} {store : Store} {act : ActId}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {e : Ev Ty} {f : Nat}
     {ws : List (RPlace Ty)} (hl : evs.getLast? = some e) (he : e.callee = some (f, ws))
@@ -331,7 +331,7 @@ private theorem call_control {c : Ctx Ty} {fn : Nat} {prog : Program Ty} {nodeOf
 position `k` of `cb` takes at its entry binding a reference to what its
 argument's place `p` selects in the store the row leaves, and the call
 substitutes `p` into the parameter's row entries (`callArgsMatch`). -/
-private theorem ref_param_arg {c : Ctx Ty} {prog : Program Ty} {val : Valuation} {store : Store}
+private theorem ref_param_arg {c : Ctx Ty} {prog : OwnProgram Ty} {val : Valuation} {store : Store}
     {act : ActId} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {entry resume : P}
     {args : List (String × Held)} {dests : List Place} {e : Ev Ty} {f : Nat} {ws : List (RPlace Ty)}
     {cb : Body Ty} (hl : evs.getLast? = some e) (he : e.callee = some (f, ws)) (hcb : prog[f]? = some cb)

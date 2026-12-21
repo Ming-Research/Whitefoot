@@ -744,7 +744,7 @@ theorem waitingRefs_congr (h : SameOn Z s s') {a : AState Ty} {act : ActId}
   simp only [hb]
 
 theorem waitsHeld_congr (h : SameOn Z s s') (nd : (s.roots.map (·.1)).Nodup)
-    (nd' : (s'.roots.map (·.1)).Nodup) {tc : TypeCells Ty} {prog : Program Ty}
+    (nd' : (s'.roots.map (·.1)).Nodup) {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {pr : Nat → Nat → Query Ty → Bool} {fn r fa : Nat} {actg acta : ActId} {dests : List Place}
     (hg : ∀ n, Z (.binding actg n)) (ha : ∀ n, Z (.binding acta n)) :
     waitsHeld tc prog pr s' fn r actg fa acta dests = waitsHeld tc prog pr s fn r actg fa acta dests := by
@@ -760,7 +760,7 @@ theorem findSome?_congr_mem {α β : Type} {l : List α} {f g : α → Option β
     simp only [List.findSome?_cons, h x (List.mem_cons_self ..),
       ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
 
-theorem stackRootTy_congr {P : Type} (h : SameOn Z s s') {prog : Program Ty}
+theorem stackRootTy_congr {P : Type} (h : SameOn Z s s') {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} (frames : List (Frame P))
     (hf : ∀ g ∈ frames, ∀ n, Z (.binding g.act n)) :
     stackRootTy prog nodeOf frames s' = stackRootTy prog nodeOf frames s := by

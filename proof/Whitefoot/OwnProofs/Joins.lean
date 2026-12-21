@@ -1225,7 +1225,7 @@ def BindingsFormed (allow : SRoot → Prop) (tc : TypeCells Ty) (pr : Nat → Qu
   (∀ x, allow (.refParam x)) ∧ ∀ j, j < b.nodes.length → ∀ e ∈ ((b.nodes[j]?).getD {}).evs,
     e.referentFormed (ctxAt tc pr b j) = true ∧ FormationRoot allow e
 
-theorem bindings_formed {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem bindings_formed {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
     (params : ∀ x, allow (.refParam x))
     (roots : ∀ n ∈ b.nodes, ∀ e ∈ n.evs, FormationRoot allow e) :
@@ -1359,7 +1359,7 @@ theorem nil_of_no_mem {α : Type} {xs : List α} (h : ∀ x ∈ xs, False) : xs 
   | nil => rfl
   | cons x _ => exact (h x (by simp)).elim
 
-theorem final_pass_for {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem final_pass_for {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hc : accepted tc ask prog = true) (hf : programFormed tc ask prog = true)
     (hb : prog[fn]? = some b) (params : ∀ x, allow (.refParam x))
     (roots : ∀ n ∈ b.nodes, ∀ e ∈ n.evs, FormationRoot allow e) :
@@ -1373,7 +1373,7 @@ theorem final_pass_for {prog : Program Ty} {ask : Nat → Nat → Query Ty → B
   obtain ⟨hp, hl⟩ := List.append_eq_nil_iff.mp hclean
   exact ⟨_, settle_pass tc (ask fn) b (summaryFuel b) [], he.2, he.1, hform, hp, hl⟩
 
-theorem final_pass {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem final_pass {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hc : accepted tc ask prog = true) (hf : programFormed tc ask prog = true)
     (hb : prog[fn]? = some b) :
     ∃ ex, FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass ex :=
@@ -2069,7 +2069,7 @@ theorem entry_transfer (hn : 0 < b.nodes.length)
   simp [input, passInput, ctxAt]
   exact ⟨fun _ => Iff.rfl, fun _ hx hv => (from_entry hx hv).1⟩
 
-theorem closed_at {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem closed_at {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b) (hk : k < b.nodes.length)
     (ha : (analyzeBody tc (ask fn) b).pass.ins[k]? = some (some a)) :
     ClosedAt b (analyzeBody tc (ask fn) b).pass k a := by
@@ -2186,7 +2186,7 @@ theorem FinalPass.back (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.
       exact (hg t ht).atHeader k _
     exact carries_back (h.good k) ga.holders hg' he fix.symm (List.mem_map.mpr ⟨o, hm, rfl⟩)
 
-theorem edge_transfer {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem edge_transfer {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (h : FinalPass allow tc (ask fn) b (analyzeBody tc (ask fn) b).pass extra)
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
     {node : Node Ty} (hn : b.nodes[j]? = some node) (he : k ∈ node.succ ∨ node.back = some k)

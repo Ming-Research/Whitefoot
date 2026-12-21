@@ -51,7 +51,7 @@ private def KeepsSources (a : AState Ty) (p : RPlace Ty) (e : Ev Ty) (h : Holder
 in the incoming state. The successful check also gives a valid source
 holder when the written place starts through a reference variable. -/
 private theorem formed_source {c : Ctx Ty} {a : AState Ty} {e : Ev Ty}
-    {h : Holder Ty} {p : RPlace Ty} {prog : Program Ty} {fn : Nat}
+    {h : Holder Ty} {p : RPlace Ty} {prog : OwnProgram Ty} {fn : Nat}
     (typed : evTyped c.tc prog fn c.body e = true) (formed : e.referentFormed c = true)
     (clean : (evStep c a e).2 = []) (hm : h ∈ (evStep c a e).1.holders)
     (hn : h.name ∈ e.boundRefs) (hp : e.formedPlace c h.name = some p) :
@@ -334,7 +334,7 @@ private def binderWrite (name : String) : SAccess Ty := ⟨.write, [bindingLoc n
 /-- The binder writes come last in the event's accesses, after reads only.
 A selection of entries also reads its key set [PRE-1]. -/
 private theorem binder_accesses {c : Ctx Ty} {a : AState Ty} {k : Nat} {e : Ev Ty}
-    {prog : Program Ty} {fn : Nat} (typed : evTyped c.tc prog fn c.body e = true)
+    {prog : OwnProgram Ty} {fn : Nat} (typed : evTyped c.tc prog fn c.body e = true)
     {name : String} (member : name ∈ e.boundRefs) :
     ∃ reads : List (SAccess Ty), evAccesses c a k e = reads ++ e.boundRefs.map binderWrite ∧
       (∀ x ∈ reads, x.kind = .read) ∧ e.boundRefs.Nodup := by

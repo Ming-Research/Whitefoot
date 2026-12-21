@@ -53,12 +53,13 @@ theorem Store.handleAtRoot {store : Store} {p : Place} {h : Held} {o : ObjId}
     rw [← key, ← val]
     exact List.mem_of_find?_eq_some found
 
-/-- The lifetime conclusion of object protection for a concrete handle read. -/
-theorem FrozenRetained.of_handle {P : Type} {m n : Machine P} {o : ObjId}
+/-- The lifetime conclusion of object protection for a concrete handle read,
+of a frozen value or a word. -/
+theorem ObjectRetained.of_handle {P : Type} {m n : Machine P} {o : ObjId} {r : Root}
     (actual : ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ 0 < ob.handles)
-    (solo : n.liveRoot o (.frozen o) = true) : FrozenRetained m n o := by
+    (solo : n.liveRoot o r = true) : ObjectRetained m n o := by
   obtain ⟨ob, found, live, _⟩ := actual
-  simp only [FrozenRetained, found]
+  simp only [ObjectRetained, found]
   refine ⟨live, ?_⟩
   unfold Machine.liveRoot at solo
   cases h : n.obj? o with
@@ -124,7 +125,7 @@ theorem selectedHandleOfReads (pos : MemberPosition c env m y k st start n)
       simp [lookup, alive]
     have outside := frozen p read obj root source.2 live
     refine transfer (agree p ?_ outside) get has
-    simpa only [MemberRetained, root] using FrozenRetained.of_handle ih source.2
+    simpa only [MemberRetained, root] using ObjectRetained.of_handle ih source.2
 
 /-- Only the sources of the selection need protection. Each can be a
 subvalue, including a field of an intermediate frozen object. -/
@@ -145,6 +146,7 @@ theorem selectedHandle (pos : MemberPosition c env m y k st start n)
   unfold MemberRetained
   cases root : p.root with
   | frozen i => rw [root] at kind; exact False.elim kind
+  | word i => rw [root] at kind; exact False.elim kind
   | _ => exact storage
 
 /-- The frozen accesses in the isolated row have the agreement required
@@ -166,7 +168,7 @@ theorem frozenAccess (pos : MemberPosition c env m y k st start n)
     (fun p read => outside p (earlier read)) source.1
   obtain ⟨u, _, _, agree⟩ := pos.control
   refine agree _ ?_ safe
-  simpa only [MemberRetained, root] using FrozenRetained.of_handle actual source.2
+  simpa only [MemberRetained, root] using ObjectRetained.of_handle actual source.2
 
 /-- A share selects its argument through the full list of row reads. -/
 theorem shareSource (pos : MemberPosition c env m y k st start n)

@@ -222,7 +222,7 @@ theorem running_event_not_rejected {R : Realized C P Ty} {m : Machine P} {st : S
 
 /-- The program premise supplies step typing for all the operands
 of the event, even when its row gets stuck. -/
-theorem stepsTyped_of_callsTyped {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat}
+theorem stepsTyped_of_callsTyped {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
     {b : Body Ty} {node : Node Ty} {e : Ev Ty} {p : RPlace Ty}
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
     (hn : node ∈ b.nodes) (he : e ∈ node.evs) (hp : p ∈ e.places) :
@@ -308,7 +308,7 @@ theorem concretize_of_resolvePlace {tc : TypeCells Ty} {b : Body Ty} {v : Valuat
       · exact h
 
 /-- A node `nodeAt?` gives is formed, in a formed program (`programFormed`). -/
-theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem nodeFormed_of_programFormed {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     {fn j : Nat} {c : Ctx Ty} {st0 : AState Ty} {node : Node Ty} (hf : programFormed tc pr prog = true)
     (h : nodeAt? tc prog pr fn j = some (c, st0, node)) : nodeFormed c st0 node.evs = true := by
   obtain ⟨b, hb, hs, hn, rfl⟩ := nodeAt?_some h
