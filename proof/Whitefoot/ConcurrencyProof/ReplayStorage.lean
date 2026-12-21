@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+import Whitefoot.ConcurrencyProof.ReplayChildWrites
 
 /-! # The storage at one child's return (#1170)
 
@@ -21,7 +22,9 @@ clause of the statement from it, root by root:
 
 A write of the child after its launch to the frozen value or the word of an
 older object would leave the last two cases without a comparison. `storageOf`
-takes that no such ordinary write exists as its premise `older`.
+takes that no such ordinary write exists as its premise `older`, and
+`ChildWrites.olderWrites` (`ReplayChildWrites.lean`) proves it of the child's
+run, so `memberReplayStorage` proves the statement.
 -/
 
 namespace Kernel
@@ -119,4 +122,10 @@ theorem storageOf (frk : FrozenRootKept)
     · exact (mine (born ▸ inside)).elim
 
 end ReplayStorageProof
+
+theorem memberReplayStorage : MemberReplayStorage := by
+  intro frk C P Q _ c env J V den T m y k st b ids n start after z varied v q current rest given out
+    path final
+  exact ReplayStorageProof.storageOf frk given path final (ChildWrites.olderWrites given)
+
 end Kernel
