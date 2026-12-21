@@ -91,11 +91,7 @@ variable {root : Nat} {pre : TyW}
 
 private theorem Head.checked (o : Head sc pt s root pre q k rest) (h : Clean sc) :
     (match groupTarget sc pt s q with
-     | some (.iface r _) =>
-       match (takeItems (rest.length + 1) k rest).bind fun (its, _) => introductionOf sc r its with
-       | some _ => none
-       | none => some (Modules.Stage.semantic, condRej "FN-3" 3 s
-           [q.text, "the application names no introduction in scope"])
+     | some (.iface r _) => introductionFault sc (sc.d.sitesAt root pre.length s).argument r q k rest
      | some (.binding ..) =>
        if k == 0 then none else
          some (Modules.Stage.semantic, condRej "FN-3" 3 (sc.d.sitesAt root pre.length s).argument
@@ -124,13 +120,7 @@ private theorem Head.checked (o : Head sc pt s root pre q k rest) (h : Clean sc)
   | some t =>
     cases t with
     | binding => simp only [g] at head; exact head
-    | iface r d =>
-      simp only [g] at head
-      dsimp only
-      cases i : (takeItems (rest.length + 1) k rest).bind
-          (fun x => introductionOf sc r x.1) with
-      | none => rw [i] at head; cases head
-      | some => rfl
+    | iface => simp only [g] at head; exact head
 
 theorem Head.binding (o : Head sc pt s root pre q k rest) (h : Clean sc) {r b}
     (group : groupTarget sc pt s q = some (.binding r b)) : k = 0 := by
@@ -146,7 +136,7 @@ theorem Head.introduction (o : Head sc pt s root pre q k rest) (h : Clean sc) {r
     ∃ gi g, introductionOf sc r ws = some (gi, g) := by
   have ok := o.checked h
   cases intro : introductionOf sc r ws with
-  | none => simp [group, take, intro] at ok
+  | none => simp [group, introductionFault, take, intro] at ok
   | some pair => exact ⟨pair.1, pair.2, rfl⟩
 
 theorem Head.ordinary (o : Head sc pt s root pre q k rest) (h : Clean sc)
@@ -198,8 +188,8 @@ theorem emptyKinds {found : Found} {args : List TArg} {as : List XArg} {a : Argu
   | nil => rfl
   | cons x xs =>
     rcases empty with unit | ⟨j, param⟩
-    · simp [typeApplicationFault, hit, success, unit, kindsAgree] at ok
-    · simp [typeApplicationFault, hit, success, param, kindsAgree] at ok
+    · simp [typeApplicationFault, hit, success, unit] at ok
+    · simp [typeApplicationFault, hit, success, param] at ok
 
 section Callables
 
@@ -214,7 +204,9 @@ def MissingTable (sc : NameScope) (q : Modules.Path) (pt : Point) (s : Site)
     bindingInterface sc r b = none ∧
     ∀ i, declaredBindingInterface sc r b = some i → ∃ j, DeclaredMember sc pt s q r b j
 
-private theorem failed {miss : Miss}
+/-- A failed target that FN-3 reports nothing for names a binding member
+whose table is unavailable, with no qualifier. -/
+theorem missingTable_of_failed {miss : Miss}
     (hit : fnArgTarget sc q pt s qualifier = .error miss)
     (resolved : lookup sc (fnArgNameUse q pt s) ≠ .error .qualified)
     (silent : fnArgNameFaults sc q pt s qs qualifier miss = []) :
@@ -299,7 +291,7 @@ theorem raw_selection (reports : ApplicationReports sc) (ok : argumentFaults sc 
     · obtain ⟨_, bad⟩ := check
       exact (List.not_mem_nil bad).elim
     · right
-      apply failed (qs := qs) hit
+      apply missingTable_of_failed (qs := qs) hit
         (names.2.2.1 _ _ _ _ _ _ (List.mem_of_getElem? token))
       exact silent check
 
@@ -318,7 +310,7 @@ theorem entry_selection (reports : ApplicationReports sc) (ok : argumentFaults s
   | error miss =>
     simp only [hit] at check
     right
-    apply failed (qs := e.qualifierSite.getD e.site) hit
+    apply missingTable_of_failed (qs := e.qualifierSite.getD e.site) hit
       (names.2.2.2 e mem)
     exact silent check
 
