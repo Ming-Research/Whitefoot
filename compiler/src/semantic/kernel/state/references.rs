@@ -34,29 +34,17 @@ impl State<'_> {
         if !matches!(self.reference_named(reference, &mut Vec::new())?, Some(Named::Run(_))) {
             return Ok(None);
         }
-        if let Some(length) = self.extent_length(reference)? {
-            return Ok(Some(length));
-        }
         let class = self.reference_class(reference)?;
         self.measure_of_reference(class, measure).map(Some)
     }
 
-    /// The `len` of a page or a segment a formation selects: the length that
-    /// extent had where the reference was formed [REF-4]. `None` where the
-    /// reference was formed otherwise, or its place names no one place there.
-    fn extent_length(&mut self, reference: IrValueId) -> Result<Option<ValueId>, StateFailure> {
-        let mut at = reference;
-        loop {
-            if let Some(content) = self.read_holder(at)? {
-                at = content;
-            } else if let Some(source) = self.rebound_from(at) {
-                at = source;
-            } else {
-                break;
-            }
-        }
+    /// The `len` of a page or a segment the formation `formed` selects: the
+    /// length that extent had where the reference was formed [REF-4]. `None`
+    /// where `formed` is no formation, selects otherwise, or its place names
+    /// no one place there.
+    fn extent_length(&mut self, formed: IrValueId) -> Result<Option<ValueId>, StateFailure> {
         let form = self.form;
-        let Some(Def::Instruction { block, index }) = self.graph.defs.get(at.index()).copied().flatten() else {
+        let Some(Def::Instruction { block, index }) = self.graph.defs.get(formed.index()).copied().flatten() else {
             return Ok(None);
         };
         let IrInstruction::Analysis(IrAnalysisInstruction::Borrow { place, .. }) = &form.blocks[block].instructions[index]
@@ -168,7 +156,8 @@ impl State<'_> {
     /// incoming reference has the one its storage held at entry, as an
     /// entry-version read of it gives; a selected or conditional reference
     /// the one of the reference selected; a copy of a reference variable the
-    /// one of the reference it copied; one iteration's reference at a loop
+    /// one of the reference it copied; a page or segment formation its
+    /// extent's length there; one iteration's reference at a loop
     /// header one iteration's measure; and any other reference a value below
     /// it.
     fn measure_of_reference(&mut self, class: ValueId, measure: CheckedMeasure) -> Result<ValueId, StateFailure> {
@@ -216,6 +205,9 @@ impl State<'_> {
                 self.values.intern(Node::Header { content, path })
             }
             Node::Opaque(copied) => {
+                if let Some(length) = self.extent_length(copied)? {
+                    return Ok(length);
+                }
                 let named = self.reference_class(copied)?;
                 if named != class {
                     return self.measure_of_reference(named, measure);
@@ -377,9 +369,6 @@ impl State<'_> {
         };
         let named = match &node {
             Node::Leaf { content, .. } | Node::Header { content, .. } | Node::Fresh { content, .. } => {
-                if !self.graph.content_roots.contains_key(content) {
-                    return Ok(None);
-                }
                 match self.graph.content_roots.get(content).copied() {
                     Some(root) => match self.root_named(root)? {
                         Some(named) => Some(self.types.walk(named, prefix, |key| self.values.ty(key))?),
