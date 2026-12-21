@@ -11,7 +11,7 @@ use super::obligations::{self, DRAFT_ONLY_KINDS, DraftKind, ObligationKey, Recor
 use super::{Claim, ExitAnswer, Slot, Sources, Unsupported};
 use crate::ir::{IrAnalysisInstruction, IrBlockId, IrInstruction, IrProof};
 use crate::semantic::kernel::relation::{Atom, RangeClause, Read, Relation};
-use crate::semantic::kernel::state::facts::Fact;
+use crate::semantic::kernel::state::facts::{Fact, Instance};
 use crate::semantic::kernel::state::values::ValueId;
 use crate::semantic::kernel::state::{Point, State, StateFailure};
 use crate::semantic::model::{CheckedFunction, CheckedType};
@@ -176,7 +176,9 @@ fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
             check_fact(state, guard, defects);
             check_fact(state, fact, defects);
         }
-        Fact::Clause { clause, at, .. } => check_clause(state, clause, *at, defects),
+        Fact::Clause { clause, at, .. } | Fact::Instance(Instance { clause, at, .. }) => {
+            check_clause(state, clause, *at, defects);
+        }
         Fact::Selection { .. } | Fact::Family { .. } => {}
     }
 }
@@ -186,7 +188,14 @@ fn check_fact(state: &State<'_>, fact: &Fact, defects: &mut Vec<String>) {
 fn check_claim(state: &State<'_>, claim: &Claim, defects: &mut Vec<String>) {
     match claim {
         Claim::Relation(relation) => check_relation(state, relation, defects),
-        Claim::Clause { clause, at, .. } => check_clause(state, clause, *at, defects),
+        Claim::Defined(check) => {
+            if !check.selection.steps.last().is_some_and(|step| step.conditions().contains(&check.condition)) {
+                defects.push("a read obligation does not match its selection".to_owned());
+            }
+        }
+        Claim::Clause { clause, at, .. } | Claim::Instance(Instance { clause, at, .. }) => {
+            check_clause(state, clause, *at, defects);
+        }
     }
 }
 

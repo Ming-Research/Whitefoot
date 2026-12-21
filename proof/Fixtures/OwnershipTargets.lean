@@ -1,7 +1,9 @@
+import Whitefoot.WalkRealizes
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipProbes
 import Whitefoot.OwnProofs.RowEdit
+import Whitefoot.OwnProofs.RowPop
 import Whitefoot.TypeProof.Segments
 
 /-!
@@ -824,32 +826,36 @@ private def ringSelection (v : Owned) : Option (Nat × Bool × Bool × Bool) := 
 
 /-! ## An intermediate descriptor
 
-The row starts and ends with two slots. In between, form y through x,
-write through x and read through y before replacing the ring. Compare
-the trace and the analysis just before that read, while y is still needed.
-The last replacement invalidates y in both runs. -/
+The ring starts and ends with two slots. In between, a row of its own
+installs another ring, and the next row forms y through x, writes through x
+and reads through y before replacing the ring. The installation overwrites
+x's descriptor, the model has no fact about the length it gives (OP-4), and so
+the formation is judged at the next row's entry. The installation row ends
+with its scope exit, which releases the ring it displaces. Compare the trace and the
+analysis just before that read, while y is still needed. The last replacement
+invalidates y in both runs. -/
 
 private def middleRing (cap : Nat) : Lowered :=
   let mid := storage 2 cap 0 [some (outerOf 1), some (outerOf 2)]
+  let install := nd [.assign (via "x") (.leaf (lit mid)), .scopeExit []] [7]
   let body := nd [
-    .assign (via "x") (.leaf (lit mid)),
     .formRef "y" (via "x" [.index "Ring<Outer>" 0, .field 0]),
     .assign (via "x" [.index "Ring<Outer>" 1]) (.leaf (lit (outerOf 9))),
     .read (via "y"),
-    .assign (via "x") (.leaf (lit outerRing)), .scopeExit []] [7]
+    .assign (via "x") (.leaf (lit outerRing)), .scopeExit []] [8]
   { ringWithin with prog := ringWithin.prog.map fun b =>
       { b with nodes := b.nodes.take 5 ++ [
-          nd [.branch (B "again")] [6, 9], body,
-          nd [.formRef "x" (at_ "top" [.field 1])] [8],
+          nd [.branch (B "again")] [6, 10], install, body,
+          nd [.formRef "x" (at_ "top" [.field 1])] [9],
           nd [.assign (B "again") (.leaf (lit (bool false))), .scopeExit []] [] (some 5),
-          nd [.scopeExit [["top", "spare", "again", "x", "y"]]] [10],
+          nd [.scopeExit [["top", "spare", "again", "x", "y"]]] [11],
           nd [retStatus 0] []] } }
 
 private def beforeRead (L : Lowered) : Option (Bool × Bool × Bool) := do
-  let (m, f, .ok _ es _) ← stepAt L (0, 6) | none
+  let (m, f, .ok _ es _) ← stepAt L (0, 7) | none
   let (st, _) ← rootFrame m
-  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 6
-  let pre := node.evs.take 3
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 7
+  let pre := node.evs.take 2
   let sa := pre.foldl (fun u e => (evStep c u e).1) a
   let y ← sa.holders.find? (·.name == "y")
   let n := (nodeAccesses c a pre).length
@@ -862,21 +868,19 @@ private def beforeRead (L : Lowered) : Option (Bool × Bool × Bool) := do
     refValid (m.afterRow st.id s x.prior).trace (.binding f.act "y"))
 
 private def firstRingSelection (L : Lowered) : Option (Nat × Nat × Bool) := do
-  let (m, f, _) ← stepAt L (0, 6)
-  let (c, a, node) ← nodeAt? cells L.prog L.pr 0 6
-  let now ← stepStoreBefore L m (nodeAccesses c a (node.evs.take 1)).length
-  let some (.ref q) := now.root? (.binding f.act "x") | none
-  let (n, _, cap) ← descriptor now q
+  let (m, f, _) ← stepAt L (0, 7)
+  let some (.ref q) := m.store.root? (.binding f.act "x") | none
+  let (n, _, cap) ← descriptor m.store q
   let s : StepR T := .index "Ring<Outer>" 0
-  guard ((selStep cells Sym.own now (.one q) s).map Sel.places == some [q.below [Layout.slots, 0]])
-  return (n, cap, (formationStep cells Sym.own now (.one q) s).isSome)
+  guard ((selStep cells Sym.own m.store (.one q) s).map Sel.places == some [q.below [Layout.slots, 0]])
+  return (n, cap, (formationStep cells Sym.own m.store (.one q) s).isSome)
 
 #eval expectEq "first selection after installing the ring: length, capacity and formation of y"
   ([2, 1].map fun cap => firstRingSelection (middleRing cap))
   [some (2, 2, true), some (2, 1, false)]
 #eval expectEq "intermediate ring, ordinary and shortened capacity: program and row checks"
   ([2, 1].map fun cap => runVerdict (middleRing cap))
-  [([], [], none, some 0), ([], [], some "function 0 node 6", some 0)]
+  [([], [], none, some 0), ([], [], some "function 0 node 6: what it leaves", some 0)]
 #eval expectEq "before reading through y: shape, analysis validity and trace validity"
   ([2, 1].map fun cap => beforeRead (middleRing cap))
   [some (true, true, true), some (false, true, false)]
@@ -1662,17 +1666,28 @@ private def adjacentSelections : Option (Bool × Bool × Bool) := do
   adjacentSelections (some (true, true, true))
 
 private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool × Bool) := do
-  let (m, f, .ok store _ _) ← stepAt L (1, 1) | none
+  let (m, f, .ok store events _) ← stepAt L (1, 1) | none
   let (st, _) ← rootFrame m
-  let (c, a, _) ← nodeAt? cells L.prog L.pr 1 1
+  let (c, a, node) ← nodeAt? cells L.prog L.pr 1 1
+  let some (.pop window dest) := node.evs.head? | none
   let out ← ((analyzeBody cells (L.pr 1) c.body).pass.outs[1]?).bind id
   let h ← out.holders.find? (·.name == "r")
   let some (.ref p) := m.store.root? (.binding f.act "p") | none
   let some (.range q []) := m.store.root? (.binding f.act "r") | none
   let some (.range q' []) := store.root? (.binding f.act "r") | none
   guard (q == q')
-  guard (wordAt m.store p Layout.len == some 1 && wordAt store p Layout.len == some 0)
   let val := ownAt L (1, 1)
+  let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses events).length
+  let [_, _, _, take, put, shorten] := steps.drop (resolveAccesses c a window).length | none
+  let last := p.below [Layout.slots, 0]
+  guard (take.access.kind == .consume && take.access.place == last &&
+    take.before.holds last && !take.after.holds last &&
+    put.access.kind == .write && put.access.place == Place.binding f.act dest)
+  guard (shorten.access.kind == .write && shorten.access.place == p.below [Layout.len] &&
+    wordAt take.after p Layout.len == some 1 && wordAt shorten.before p Layout.len == some 1 &&
+    wordAt shorten.after p Layout.len == some 0 &&
+    shorten.before.root? (.binding f.act "r") == some (.range q []) &&
+    (Loc.path endRange).boundedAt cells val shorten.before f.act)
   guard (targetsShared cells val m.store (frameTypes L st.frames m.store) c.body f.act (fun _ => none) a)
   let kept := targetsShared cells val store (frameTypes L st.frames store) c.body f.act (fun _ => none) out
   return (p == q, endApart.holds cells val m.store f.act, h.invalid.isNone,
@@ -1692,12 +1707,29 @@ private def takeSelection (L : Lowered) : Option (Bool × Bool × Bool × Bool �
   (takeCases.map fun L => findingsOfKind (targetFindings L) "RowKeepsSharing")
   [["function 1 node 1"], [], []]
 
+example {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+    {pre post : List (Ev Ty)} {p : RPlace Ty} {dest : String} {s : Store} {prior : List RowEvent}
+    {G : TargetMap} {h : Holder Ty} {y : Sel}
+    (k : d.toRowRun.TakeAccesses pre p dest s prior)
+    (events : d.node.evs = pre ++ .pop p dest :: post) (boundary : d.boundary pre s prior)
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.b d.f.act G
+      (d.captures pre).input = true)
+    (member : h ∈ (d.captures pre).input.holders)
+    (survives : h ∈ (evStep d.context (d.captures pre).input (.pop p dest)).1.holders)
+    (valid : h.invalid = none)
+    (selected : (s.root? (.binding d.f.act h.name)).bind Held.sel? = some y) :
+    RowComparison.NoProper (.one k.window) y :=
+  RowPop.window_noProper k events boundary shared member survives valid selected
+
 /-! ## A temporary overwritten before handoff
 
 The loop gives cur a cover of p. Two preparations in one node write the
 same temporaries. This is a graph of the ownership model, not a source
 return [FN-10]. Change the first write of the argument reached through
-cur. The second preparation leaves exactly the ordinary arguments. -/
+cur. The second preparation leaves exactly the ordinary arguments. The
+node's form lets only scope exits come after a self-tail call
+(`tailCallEnds`), so these graphs are not formed (`premisesHold` false); the
+realization checks below are read of their steps all the same. -/
 
 private def changeFirstArgument (sibling : Bool) : Row Pt → Row Pt
   | .read p k => .read p fun h => changeFirstArgument sibling (k h)
@@ -1749,10 +1781,12 @@ private def preparationChecks (L : Lowered) : Option (List Bool) := do
 
 #eval expectEq "argument preparations, program and execution" (runVerdict (twicePrepared false))
   ([], [], none, some 0)
+#eval expectEq "argument preparations, the nodes not formed"
+  ([twicePrepared false, twicePrepared false true].map unformedNodes) [[(1, 3)], [(1, 3)]]
 #eval expectEq "argument preparations, ordinary prefix" (preparationChecks (twicePrepared false))
-  (some [true, true, true, true, true, true, true, true])
+  (some [false, true, true, true, true, true, true, true])
 #eval expectEq "repeated slot, prefix before the second preparation" (preparationChecks (twicePrepared true))
-  (some [true, true, true, true, true, false, true, false])
+  (some [false, true, true, true, true, false, true, false])
 #eval expectEq "repeated slot, first unrealized row" (firstUnrealized (twicePrepared true))
   (some "function 1 node 3: what it leaves")
 
@@ -1767,7 +1801,7 @@ private def firstArgumentChecks (L : Lowered) : Option (List Bool) := do
   ([twicePrepared false, twicePrepared true, otherField].map firstArgumentChecks)
   [some [false, true, true, true], some [false, false, false, true], some [false, true, false, true]]
 #eval expectEq "other field, prefix before the second preparation" (preparationChecks otherField)
-  (some [true, true, true, true, true, true, true, false])
+  (some [false, true, true, true, true, true, true, false])
 #eval expectEq "other field, first unrealized row" (firstUnrealized otherField)
   (some "function 1 node 3: what it leaves")
 
@@ -1785,11 +1819,12 @@ private def differentPreparations : Option (List Bool) := do
     premisesHold L, OwnTesting.runChecks L]
 
 #eval expectEq "rebind between preparations" differentPreparations
-  (some [true, true, true, true, true])
+  (some [true, true, true, false, true])
 
 -- Under the loop cover of sliceArgument, prepare cur^[0..1], cur^[2..2],
 -- cur^[0..2] and cur^[0..1] in one node. Only the middle two writes can
 -- change. Each must keep its own base and element order [REF-4, FN-10].
+-- The node's form refuses the later preparations (`tailCallEnds`).
 private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Unit := do
   let l := sliceArgument .tail 2
   let b := l.prog.getD 1 {}
@@ -1806,8 +1841,8 @@ private def rangePreparations (moveBase reverseSlots repeatSlot : Bool) : IO Uni
     prog := l.prog.set 1 { b with nodes := b.nodes.set 4 node }
     facts := (1, .le 2 2) :: l.facts
     patch := [((1, 4), patchRow change id)] }
-  expectEq "covered range preparations" (premisesHold l, coveredAt l 1 4 "cur", factsHoldAt l (· == 4))
-    (true, true, true)
+  expectEq "covered range preparations" (premisesHold l, unformedNodes l, coveredAt l 1 4 "cur",
+    factsHoldAt l (· == 4)) (false, [(1, 4)], true, true)
   let some (m, f, .ok store rows _) := stepAt l (1, 4) | throw (IO.userError "no preparation step")
   let some (.range base [x, y]) := m.store.root? (.binding f.act "cur") |
     throw (IO.userError "expected the two input slots")
@@ -1945,6 +1980,120 @@ private def wrappedTakeAccesses : Bool :=
 #eval expectEq "take inside a row: six accesses of a wrapped take" wrappedTakeAccesses true
 #eval expectEq "take inside a row: the wrapped take realizes its node"
   (runVerdict wrappedTake) ([], [], none, some 0)
+
+/-! ## The second write of an exchange [OP-11]
+
+The patched code intentionally gives an exchange a whole ring and a slot of
+that ring, so the program misses exactly the typing of its two places as one
+type [OP-11] (`callsTyped`) and meets every other premise. The first write
+installs a ring of the declared type and may advance its head. The second
+write uses either the slot read earlier or the slot selected by the changed
+head. A preceding read in the same node exercises the exchange's access
+offset. -/
+
+private def exchangeSlot (head slot : Nat) (precedingRead : Bool := false) : Lowered :=
+  let ring := "Ring<Slots<u64>>"
+  let left := B "w"
+  let right := at_ "w" [.index ring 0]
+  let w := Place.binding oneAct "w"
+  let readSlot := w.below [Layout.slots, 0]
+  let writeSlot := w.below [Layout.slots, slot]
+  let replacement := storage 2 2 head [some (full [u 3]), some (full [u 4])]
+  let swapEvents := (if precedingRead then [.read left] else []) ++ [.swap left right]
+  let exchange : Row Pt :=
+    .read (w.below [Layout.head]) fun _ =>
+    .read (w.below [Layout.cap]) fun _ =>
+    .read w fun _ =>
+    .read readSlot fun value =>
+    .write w (.owned replacement) (.write writeSlot value (.finish (.goto (0, 2))))
+  { prog := [{
+      locals := [("w", ring, .own)],
+      nodes := [
+        nd [.init "w" (.leaf (lit (full [full [u 1], full [u 2]])))] [1],
+        nd swapEvents [2],
+        nd [.scopeExit [["w"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), fun _ => if precedingRead then .read w (fun _ => exchange) else exchange)] }
+
+private def exchangeSlots (L : Lowered) : Option (Bool × Bool × Bool) := do
+  let (_, _, .ok _ events _) ← stepAt L (0, 1) | none
+  let [p, q, w, x] := (RowEvent.accesses events).drop 2 | none
+  guard (p.kind == .read && q.kind == .read && w.kind == .write && x.kind == .write && p.place == w.place)
+  return (missesOnly L ["callsTyped"], q.place == x.place, (firstUnrealized L).isNone)
+
+#eval expectEq "exchange: premises but the equal types, second operand at the same address, realization"
+  ([exchangeSlot 0 0, exchangeSlot 1 0, exchangeSlot 1 1].map exchangeSlots)
+  [some (true, true, true), some (true, true, false), some (true, false, false)]
+
+#eval expectEq "exchange: a redirected second write fails the saved-address check"
+  (firstUnrealized (exchangeSlot 1 1)) (some "function 0 node 1: what it leaves")
+
+#eval expectEq "exchange after a read: saved address realizes, redirected write fails"
+  ([exchangeSlot 0 0 true, exchangeSlot 1 1 true].map firstUnrealized)
+  [none, some "function 0 node 1: what it leaves"]
+
+private def exchangeBindings (same : Bool) : Lowered :=
+  let rhs := if same then "x" else "y"
+  let p := Place.binding oneAct "x"
+  let q := Place.binding oneAct rhs
+  { prog := [{
+      locals := [("x", "Slots<u64>", .own), ("y", "Slots<u64>", .own)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1]))), .init "y" (.leaf (lit (full [u 2])))] [1],
+        nd [.swap (B "x") (B rhs)] [2],
+        nd [.scopeExit [["x", "y"]]] [3],
+        nd [retStatus 0] []] }],
+    patch := [((0, 1), fun _ => .read p fun x => .read q fun y =>
+      .write p y (.write q x (.finish (.goto (0, 2)))))] }
+
+private def exchangedBindings (same : Bool) : Option (Bool × Bool) := do
+  let L := exchangeBindings same
+  guard (premisesHold L)
+  let (_, f, .ok store _ _) ← stepAt L (0, 1) | none
+  let expected := if same then [1, 2] else [2, 1]
+  return ((firstUnrealized L).isNone,
+    (["x", "y"].map fun x => store.root? (.binding f.act x)) ==
+      (expected.map fun i => some (.owned (full [u i]))))
+
+#eval expectEq "exchange: same place and disjoint places"
+  ([true, false].map exchangedBindings) [some (true, true), some (true, true)]
+
+-- Both alternatives of r are disjoint from z [OP-11]. The branch taken
+-- binds r to x, so the exchange must write back to x even though y is
+-- another possible target in the static state at the join. A write to y
+-- fails the check of the row's actions against the resolved referent.
+private def exchangeAfterJoin (redirect : Bool) : Lowered :=
+  { prog := [{
+      locals := [("x", "Slots<u64>", .own), ("y", "Slots<u64>", .own),
+        ("z", "Slots<u64>", .own), ("choose", "bool", .own), ("r", "Slots<u64>", .ref)],
+      nodes := [
+        nd [.init "x" (.leaf (lit (full [u 1]))), .init "y" (.leaf (lit (full [u 2]))),
+          .init "z" (.leaf (lit (full [u 3]))), .init "choose" (.leaf (lit (bool true))),
+          .branch (B "choose")] [1, 2],
+        nd [.formRef "r" (B "x")] [3],
+        nd [.formRef "r" (B "y")] [3],
+        nd [.read (B "choose"), .swap (B "z") (via "r")] [4],
+        nd [.scopeExit [["x", "y", "z", "choose", "r"]]] [5],
+        nd [retStatus 0] []] }],
+    patch := [((0, 3), fun _ =>
+      let root := Place.binding oneAct
+      .read (root "choose") fun _ => .read (root "r") fun _ =>
+      .read (root "z") fun left => .read (root "x") fun right =>
+      .write (root "z") right (.write (root (if redirect then "y" else "x")) left
+        (.finish (.goto (0, 4)))))] }
+
+private def exchangeAfterJoinResult (redirect : Bool) : Option (Bool × Option String) := do
+  let L := exchangeAfterJoin redirect
+  let (m, f, .ok after _ _) ← stepAt L (0, 3) | none
+  let root := Place.binding f.act
+  guard (premisesHold L && m.store.get? (root "r") == some (.ref (root "x")))
+  let expected := if redirect then [1, 3, 1] else [3, 2, 1]
+  return ((["x", "y", "z"].map fun name => after.get? (root name)) ==
+    (expected.map fun i => some (.owned (full [u i]))), firstUnrealized L)
+
+#eval expectEq "exchange at a join: the actions must use the resolved referent"
+  ([false, true].map exchangeAfterJoinResult)
+  [some (true, none), some (true, some "function 0 node 3")]
 
 /-! ## Two payloads selected through a loop cursor [GRAM-8, OWN-13]
 

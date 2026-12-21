@@ -40,6 +40,12 @@ JUnit; this script reads what libtest and cargo print and writes it.
     entry one named `ledger/<id>`, from the lines the adapter prints for it
     (compiler/tests/conformance/adapter.rs and adapter/ledger.rs), and the
     corpus test's own and the ledger test's own result there is not one.
+    The adapter ends the result line of a case or entry that did its work
+    with the seconds the work took, as libtest does
+    (`test conformance/<id> ... ok <0.842s>`), which the testcase's `time`
+    holds; one that did none (an entry with no target), one with no such id,
+    one refused, one stopped for time and one not started has no time, never
+    zero.
     `--budget-out SECONDS` says the run's time for its tests, that many seconds, was used up and the test running then was
     stopped. Each named test that was running then, its binary stopped
     before it gave a result, is a testcase with an error whose message
@@ -774,9 +780,9 @@ class Tests(unittest.TestCase):
             tools = os.path.join(directory, "proof-check")
             os.mkdir(tools)
             with open(record, "w", encoding="utf-8") as handle:
-                handle.write("  ENFORCED: proof-build-cached-wide took 558.0 s, over its 290 s linux budget\n")
+                handle.write("  ENFORCED: proof-build-unestimated took 558.0 s, over its 290 s linux budget\n")
             with open(record + ".stages", "w", encoding="utf-8") as handle:
-                handle.write("proof-build-cached-wide\t558.020\t290\nproof-syntax\t1.000\t10\n")
+                handle.write("proof-build-unestimated\t558.020\t290\nproof-syntax\t1.000\t10\n")
             xml = os.path.join(output, "proof.xml")
             write(xml, [suite("proof")])
             with open(xml, "rb") as handle:
@@ -804,7 +810,7 @@ class Tests(unittest.TestCase):
                         column = "budget" if kind == "budgets" else kind
                         self.assertEqual(list(csv.reader(handle)), [
                             ["command", "step", "unit", column],
-                            ["proof", "proof-build-cached-wide", "proof", values[0]],
+                            ["proof", "proof-build-unestimated", "proof", values[0]],
                             ["proof", "proof-syntax", "proof", values[1]],
                         ])
                 with open(os.path.join(files, "machine.csv"), encoding="utf-8") as handle:
@@ -1323,7 +1329,7 @@ programs::a: test
 
     def test_a_stop_in_the_cases_stops_the_case_running(self):
         cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
-                             "case conformance/one started\ntest conformance/one ... ok\n"
+                             "case conformance/one started\ntest conformance/one ... ok <1.500s>\n"
                              "case conformance/two started\n")
         result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
                              ["conformance/one", "conformance/two", "conformance/three"], {}, cases_log, 60)
@@ -1331,6 +1337,9 @@ programs::a: test
         self.assertIsNone(cases["conformance/one"].find("*"))
         self.assertTrue(cases["conformance/two"].find("error").get("message").startswith(STOPPED))
         self.assertTrue(cases["conformance/three"].find("skipped").get("message").startswith(NOT_RUN))
+        self.assertEqual(cases["conformance/one"].get("time"), "1.500")
+        self.assertIsNone(cases["conformance/two"].get("time"))
+        self.assertIsNone(cases["conformance/three"].get("time"))
 
     def test_a_result_line_with_its_seconds_gives_the_testcase_a_time(self):
         log = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
@@ -1388,14 +1397,70 @@ programs::a: test
 
     def test_a_stop_in_the_entries_stops_the_entry_running_and_not_runs_the_rest(self):
         cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
-                             "case ledger/one started\ntest ledger/one ... ok\n"
+                             "case ledger/one started\ntest ledger/one ... ok <0.250s>\n"
                              "case ledger/two started\n")
         result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
                              ["ledger/one", "ledger/two", "ledger/three"], {}, cases_log, 60)
         cases = self.cases(result)
         self.assertIsNone(cases["ledger/one"].find("*"))
+        # The time of the entry that finished stands beside the two that did not.
+        self.assertEqual(cases["ledger/one"].get("time"), "0.250")
+        self.assertIsNone(cases["ledger/two"].get("time"))
+        self.assertIsNone(cases["ledger/three"].get("time"))
         self.assertTrue(cases["ledger/two"].find("error").get("message").startswith(STOPPED))
         self.assertTrue(cases["ledger/three"].find("skipped").get("message").startswith(NOT_RUN))
+
+    def test_named_cases_and_entries_beside_an_ordinary_test_each_have_their_own_time(self):
+        ordinary = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                            "test a::b ... ok <0.500s>\ntest result: ok. 1 passed\n")
+        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                             "case conformance/nope: no case of the manifest has this id\n"
+                             "case conformance/good started\ntest conformance/good ... ok <0.842s>\n"
+                             "case conformance/bad started\ncase conformance/bad said   Fail bad want Accept\n"
+                             "test conformance/bad ... FAILED <0.031s>\n"
+                             "case ledger/quick started\ntest ledger/quick ... ok <0.000s>\n"
+                             "case ledger/gap started\n"
+                             "case ledger/gap said unsupported under the draft's rules: a capability\n"
+                             "test ledger/gap ... ok <0.120s>\n"
+                             "case ledger/gone started\n"
+                             "case ledger/gone said has no target: a removed case runs nothing\n"
+                             "test ledger/gone ... ok\n"
+                             "test conformance::adapter::the_corpus ... FAILED <1.100s>\n"
+                             "test result: FAILED. 0 passed; 1 failed\n")
+        names = ["a::b", "conformance/good", "conformance/bad", "conformance/nope",
+                 "ledger/quick", "ledger/gap", "ledger/gone"]
+        result = job_results("tests", [ordinary], False, [("failure", "Run the named tests")],
+                             "Run the named tests", names, {}, cases_log, None,
+                             [("m::walk", "walks every case")])
+        cases = self.cases(result)
+        self.assertEqual(set(cases), {"a::b", "conformance/good", "conformance/bad", "ledger/quick",
+                                      "ledger/gap", "ledger/gone", "m::walk"})
+        self.assertEqual(cases["a::b"].get("time"), "0.500")
+        self.assertEqual(cases["conformance/good"].get("time"), "0.842")
+        # A failed case keeps its detail and its time.
+        self.assertEqual(cases["conformance/bad"].get("time"), "0.031")
+        self.assertIn("want Accept", cases["conformance/bad"].find("failure").text)
+        # A run that took under a millisecond is a time; an entry that ran nothing has none.
+        self.assertEqual(cases["ledger/quick"].get("time"), "0.000")
+        self.assertEqual(cases["ledger/gap"].get("time"), "0.120")
+        self.assertIsNone(cases["ledger/gone"].get("time"))
+        self.assertIn("no target", cases["ledger/gone"].find("system-out").text)
+        # A refused name did no work, and the corpus test's own seconds are no case's.
+        self.assertIsNone(cases["m::walk"].get("time"))
+        self.assertNotIn("conformance::adapter::the_corpus", cases)
+
+    def test_a_log_whose_cases_have_no_seconds_still_reads_with_no_time(self):
+        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                             "case conformance/old started\ntest conformance/old ... ok\n"
+                             "case ledger/old started\ntest ledger/old ... FAILED\n"
+                             "test result: FAILED. 0 passed; 1 failed\n")
+        result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
+                             ["conformance/old", "ledger/old"], {}, cases_log, None)
+        cases = self.cases(result)
+        self.assertEqual(set(cases), {"conformance/old", "ledger/old"})
+        self.assertIsNone(cases["conformance/old"].get("time"))
+        self.assertIsNone(cases["ledger/old"].get("time"))
+        self.assertIsNotNone(cases["ledger/old"].find("failure"))
 
     def test_a_refused_name_is_a_failed_test_that_says_what_to_name(self):
         why = "m::walk walks every case; name conformance/<id> for the part you changed"

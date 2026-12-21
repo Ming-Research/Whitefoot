@@ -1,0 +1,31 @@
+struct Leaf {
+  v: u64;
+  invariant small(leaf): leaf.v <= 9_u64;
+}
+
+struct Fork<T: drop> {
+  left: Box<T>;
+  right: Box<T>;
+}
+
+struct LeftHalf {
+  left: Box<Fork<Leaf>>;
+}
+
+struct RightHalf {
+  right: Box<Fork<Leaf>>;
+}
+
+fn need(a: &LeftHalf, b: &RightHalf) -> r: unit pure {
+  return unit;
+}
+
+fn pass(a: LeftHalf, b: RightHalf) -> r: unit pure {
+  need(a: &a, b: &b);
+  need(a: &a, b: &b);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

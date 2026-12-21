@@ -1,15 +1,14 @@
 import Fixtures.Chapter6
 import Whitefoot.TypeProof.Expansion
+import Whitefoot.TypeProof.FullArguments
 
 /-!
 # Tests of chapter 6's model against the draft specification
 
-Each program below is built in the record view and judged by `runProbe`,
-part L13's check with chapter 6's judgments. Each `#guard` states the
-verdict that a sentence of `spec/next/kernel-spec.md` gives the program, and
-the comment above it cites that sentence by its rule and line. None of these
-verdicts comes from the model's own output: a guard that fails shows a
-difference between the model and the sentence it cites.
+The program probes use the record view and `runProbe`, part L13's check
+with chapter 6's judgments. Their expected verdicts come from the rules
+of `spec/next/kernel-spec.md`. The argument laws also exercise individual
+readers on hand-built records in the domain of the Lean statements.
 -/
 
 namespace Kernel.Modules.Fixtures.Chapter6Testing
@@ -86,9 +85,9 @@ def constS : ItemView :=
 
 /-! ## TYPE-2 condition 4: layout cycles
 
-TYPE-2 (lines 715 and 727): a nominal type is never among its own proper
+TYPE-2 condition 4: a nominal type is never among its own proper
 owned parts other than below a part whose Layout ceiling cell is a pair;
-the table (lines 856, 859, 867) gives `Box<T>` the pair (8, 8), an enum `tag
+the TYPE-12 table gives `Box<T>` the pair (8, 8), an enum `tag
 then payloads` and `Array<T, N>` `elements repeated`. -/
 
 def withMain (ds : List ItemView) : Program := constructed (ds ++ [mainWith []])
@@ -97,6 +96,23 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
   .decl { kind := .struct, name, site := cat a (a + 5),
           fields := (Modules.indexed fields).map fun (i, (n, t)) =>
             { name := n, ty := t, site := cat (a + 6 + 3 * i) (a + 8 + 3 * i) } }
+
+-- TYPE-2 condition 4. P enters B → A → B. Its earlier field names B
+-- but lies outside the cycle. Starting at B repeats that report, while
+-- starting at A gives a different payload at the same site.
+#eval show IO Unit from do
+  let p := withMain [structOf "P" [("entry", tyN "B")] 10,
+                     structOf "A" [("b", tyN "B")] 30,
+                     structOf "B" [("a", tyN "A")] 50]
+  let faults := (moduleStaged fixtureParams l3Fixture p bundleModule).filter (·.2.rule == "TYPE-2")
+  let a := (DeclId.program bundleModule "A").text
+  let b := (DeclId.program bundleModule "B").text
+  let expected := fun names => condRej "TYPE-2" 4 (cat 36 38) names
+  let [(.semantic, x), (.semantic, y)] := faults
+    | throw (IO.userError s!"expected two distinct TYPE-2 reports, got {repr faults}")
+  unless x.repair.isSome && y.repair.isSome &&
+      { x with repair := none } == expected [b, a] && { y with repair := none } == expected [a, b] do
+    throw (IO.userError s!"expected B,A then A,B at A.b with repairs, got {repr faults}")
 
 -- A cycle through `Box`, whose cell is a pair, is no layout cycle.
 #guard accepted (withMain [structOf "S" [("next", tyN "Box" [tyN "S"])] 10])
@@ -109,10 +125,34 @@ def structOf (name : String) (fields : List (String × TyW)) (a : Nat) : ItemVie
 #guard rejectsBy (withMain [structOf "S" [("next", tyN "Option" [tyN "S"])] 10]) "TYPE-2"
 #guard rejectsBy (withMain [structOf "S" [("items", tyN "Array" [tyN "S", cTerm (.num 2)])] 10]) "TYPE-2"
 -- Two structs that hold each other: reported at the first field in source
--- order on the cycle, `A.b` [TYPE-2 condition 4, line 727].
+-- order on the cycle, `A.b` [TYPE-2 condition 4].
 #guard match runProbe (withMain [structOf "A" [("x", tyP "u8"), ("b", tyN "B")] 10,
                                  structOf "B" [("a", tyN "A")] 30]) with
   | .reject r => r.rule == "TYPE-2" && r.site == cat 19 21
+  | _ => false
+
+-- TYPE-2 condition 4 applies at each instance. Reset<T> reaches the
+-- self-cycle of Reset<u8> unless the field's layout stops at Box.
+private def resetProgram (boxed : Bool) : Program :=
+  let inner := tyN "Reset" [tyP "u8"]
+  withMain [.decl { kind := .struct, name := "Reset", generic := true,
+                    header := { generics := [{ name := "T" }] }, site := cat 10 20,
+                    fields := [{ name := "next", ty := if boxed then tyN "Box" [inner] else inner,
+                                 site := cat 21 40 }] }]
+
+#guard accepted (resetProgram true)
+#guard match runProbe (resetProgram false) with
+  | .reject r => r.repair.isSome &&
+      { r with repair := none } == condRej "TYPE-2" 4 (cat 21 40) [(DeclId.program bundleModule "Reset").text]
+  | _ => false
+
+-- TYPE-6 permits the same name in two variants. Only Node.next is
+-- on the TYPE-2 cycle, even though Leaf.next also names E.
+#guard match runProbe (withMain
+  [.decl { kind := .enum, name := "E", variants := ["Leaf", "Node"], site := cat 10 15,
+           fields := [{ name := "next", ty := tyN "Box" [tyN "E"], variant := some "Leaf", site := cat 16 26 },
+                      { name := "next", ty := tyN "E", variant := some "Node", site := cat 30 36 }] }]) with
+  | .reject r => r.rule == "TYPE-2" && r.site == cat 30 36
   | _ => false
 
 /-! ## TYPE-6: domains, competition, redeclaration and visibility -/
@@ -266,6 +306,32 @@ is rejected at the call or type that supplies it. -/
 -- A const argument built from the caller's const parameter on a cycle.
 #guard rejectsBy (constructed [unitGeneric "f" [{ name := "n", kind := "const", ty := tyP "u64" }] 100
     [callStmt "f" [cOp (.name "n") "+" (.num 1)] 102], mainWith []]) "FN-6"
+-- FN-6 requires the cycle and changed argument. The only route back
+-- from B to A passes through C. Box stops TYPE-2 at C.a but leaves the
+-- written dependency on A intact. A literal capacity closes the argument.
+private def threeNominals (capacity : CTerm) : Program :=
+  withMain
+    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 30,
+             header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] },
+             fields := [{ name := "b", site := cat 31 52,
+                          ty := tyN "B" [tyN "Array" [tyP "u8", cTerm capacity]] }] },
+     .decl { kind := .struct, name := "B", generic := true, site := cat 60 74,
+             header := { generics := [{ name := "T" }] },
+             fields := [{ name := "c", ty := tyN "C", site := cat 75 81 }] },
+     structOf "C" [("a", tyN "Box" [tyN "A" [cTerm (.num 2)]])] 90]
+
+#guard accepted (threeNominals (.num 2))
+#eval show IO Unit from do
+  let verdict := runProbe (threeNominals (.name "n"))
+  let .reject r := verdict
+    | throw (IO.userError s!"expected FN-6 at A.b, got {repr verdict}")
+  unless r.rule == "FN-6" && r.site == cat 31 52 && r.repair.isSome do
+    throw (IO.userError s!"expected FN-6 with a repair at A.b, got {repr r}")
+  let names := ["A", "B", "C", "A"].map fun n => (DeclRef.decl bundleModule n).text
+  let arg := L3.Argument.nominal (.prelude "Array") [.int 8 false, .constant (.param 0)]
+  unless r.payload == names ++ [L3.ArgumentTable.render arg] do
+    throw (IO.userError s!"expected the cycle A → B → C → A and the changed argument, got {repr r.payload}")
+
 -- The specification's own example: `struct P<T> { item: T; rest:
 -- Option<Box<P<Option<T>>>>; }` is rejected, and with `P<T>` it is admitted
 -- [FN-6 lines 1192-1196].
@@ -277,6 +343,138 @@ def nested (inner : TyW) : Program :=
                         { name := "rest", ty := tyN "Option" [tyN "Box" [tyN "P" [inner]]], site := cat 21 40 }] }]
 #guard rejectsBy (nested (tyN "Option" [tyN "T"])) "FN-6"
 #guard accepted (nested (tyN "T"))
+
+-- FN-6 compares ordinals after FN-3 expands each group in place. Moving
+-- the const past T (or past both T and G.get) leaves every per-kind index
+-- unchanged. Neither function needs an instance reachable from main.
+private def mixedCycle (grouped swapped : Bool) : Program :=
+  let binder (t : String) : Generic :=
+    if grouped then { name := "G", kind := "interface", group := some (here "G"), binders := [t] }
+    else { name := t }
+  let arg (t : String) := if grouped then tyN "G" [tyN t] else tyN t
+  let c (n : String) : Generic := { name := n, kind := "const", ty := tyP "u64" }
+  let member : MemberView :=
+    { name := "get", site := cat 5 8, sig := { results := [unitResult], row := [.lit "pure"] } }
+  let decls : List ItemView :=
+    if grouped then [.decl (ifaceView "G" [member] (cat 3 4) [{ name := "X" }])] else []
+  let gs := if swapped then [c "m", binder "U"] else [binder "U", c "m"]
+  let n := cTerm (.name "n")
+  let args := if swapped then [n, arg "T"] else [arg "T", n]
+  constructed (decls ++
+    [unitGeneric "f" [binder "T", c "n"] 100 [callStmt "g" args 102],
+     unitGeneric "g" gs 200 [callStmt "f" [arg "U", cTerm (.name "m")] 202], mainWith []])
+
+private def expectCycle (label : String) (p : Program)
+    (details : Rejection → Bool := fun _ => true) : IO Unit := do
+  let verdict := runProbe p
+  if let .reject r := verdict then
+    if r.rule == "FN-6" && r.site == cat 102 107 && details r then return
+  throw (IO.userError s!"{label}: expected FN-6 at the first call, got {repr verdict}")
+
+#guard accepted (mixedCycle false false)
+#guard accepted (mixedCycle true false)
+#eval expectCycle "mixed order" (mixedCycle false true)
+#eval expectCycle "expanded order" (mixedCycle true true)
+
+-- FN-6 closedness descends into the const arguments of a type. Only
+-- the bare n in the second position is unchanged forwarding.
+private def arrayCycle (size : CTerm) : Program :=
+  constructed [unitGeneric "f" [{ name := "T" }, { name := "n", kind := "const", ty := tyP "u64" }] 100
+    [callStmt "f" [tyN "Array" [tyP "u8", cTerm size], cTerm (.name "n")] 102], mainWith []]
+
+#guard accepted (arrayCycle (.num 1))
+#eval expectCycle "open array length" (arrayCycle (.name "n"))
+
+-- Both occurrences of n refer to one operand row (CONST-1, FN-6).
+private def constOpCycle (left right : CTerm) : Program :=
+  constructed [unitGeneric "f" [{ name := "n", kind := "const", ty := tyP "u64" }] 100
+    [callStmt "f" [cOp left "+" right] 102], mainWith []]
+
+#guard accepted (constOpCycle (.num 1) (.num 1))
+
+open Kernel.L3 in
+#eval expectCycle "repeated const operand" (constOpCycle (.name "n") (.name "n")) fun r =>
+  let a := Argument.constant (.op "+" (.param 0) (.param 0))
+  let f := (DeclRef.decl rootMod "f").text
+  let arg := ArgumentTable.render a
+  r.payload == [f, f, arg] && r.repair.isSome && (arg.splitOn "CArg.param").length == 2
+
+open Kernel.L3 in
+#eval show IO Unit from do
+  let n := Argument.constant (.param 0)
+  let sum := Argument.constant (.op "+" (.param 0) (.param 0))
+  let t := (ArgumentTable.closedTable [sum]).table
+  let refs := (ArgumentTable.compact sum).map Prod.snd
+  unless decide (t = [(sum, false), (n, false)]) && refs == [[], [0, 0]] do
+    throw (IO.userError s!"FN-6 const closedness rows {repr t}, references {repr refs}")
+
+-- The operation uses its children's results even when the supplied
+-- lookup disagrees with the standalone closedness of the operands.
+open Kernel.L3 in
+#guard
+  let sub := Argument.constant (.op "-" (.param 0) (.lit 1))
+  let rev := Argument.constant (.op "-" (.lit 1) (.param 0))
+  let add := Argument.constant (.op "+" (.param 0) (.lit 1))
+  ArgumentTable.close sub (fun _ => true) &&
+    !(ArgumentTable.close rev (fun a => decide (a = .constant (.lit 1)))) &&
+    !(ArgumentTable.close sub (fun a => decide (a = .constant (.lit 1)))) &&
+    (ArgumentTable.compact sub).map Prod.snd == [[], [], [0, 1]] &&
+    ArgumentTable.render sub != ArgumentTable.render rev &&
+    ArgumentTable.render sub != ArgumentTable.render add
+
+-- FN-6 and DIAG-5 require the cycle, changed argument and a repair.
+#eval expectCycle "cycle report" (constructed [
+    unitGeneric "f" [{ name := "T" }] 100 [callStmt "g" [tyN "Option" [tyN "T"]] 102],
+    unitGeneric "g" [{ name := "U" }] 200 [callStmt "f" [tyN "U"] 202], mainWith []]) fun r =>
+  r.repair.isSome && r.payload.length == 4 &&
+    r.payload.take 3 == (["f", "g", "f"].map fun n => (DeclRef.decl rootMod n).text)
+
+-- FN-6 and TYPE-2. The edge A → B supplies A<n> as a type argument.
+-- It contains the caller's const parameter even though it has no type
+-- parameters. Replacing the inner n by 2 makes that argument closed.
+private def constLayout (inner : TyW) : Program :=
+  let n : Generic := { name := "n", kind := "const", ty := tyP "u64" }
+  let arg := cTerm (.name "n")
+  withMain
+    [.decl { kind := .struct, name := "A", generic := true, site := cat 10 34,
+             header := { generics := [n] },
+             fields := [{ name := "b", ty := tyN "B" [arg, tyN "A" [inner]], site := cat 35 48 }] },
+     .decl { kind := .struct, name := "B", generic := true, site := cat 50 77,
+             header := { generics := [n, { name := "T" }] },
+             fields := [{ name := "a", ty := tyN "A" [arg], site := cat 78 86 }] }]
+
+-- The reference walk returns in two steps. The guarded walk records
+-- the excluded field, leaving the semantic rejection to FN-6.
+#guard
+  let p := constLayout (cTerm (.name "n"))
+  let inv := Inventory.ofProgram fixtureParams l3Fixture p
+  let a := Ty.named (.program bundleModule "A") [] [.param 0]
+  let b := Ty.named (.program bundleModule "B") [a] [.param 0]
+  layoutCycles inv a 2 [] a == [[(b, some "b"), (a, some "a")]] &&
+    L3.LayoutSearch.search inv .belowRoot a ==
+      .blocked ⟨a, 0, ⟨b, .ty a, [.program bundleModule "B"]⟩⟩
+
+#eval show IO Unit from do
+  let verdict := runProbe (constLayout (cTerm (.name "n")))
+  let .reject r := verdict
+    | throw (IO.userError s!"expected FN-6 on B<n, A<n>>, got {repr verdict}")
+  unless r.rule == "FN-6" && r.site == cat 35 48 && r.repair.isSome do
+    throw (IO.userError s!"expected FN-6 with a repair at A.b, got {repr r}")
+  let names := ["A", "B", "A"].map fun n => (DeclRef.decl bundleModule n).text
+  let arg := L3.Argument.nominal (.program bundleModule "A") [.constant (.param 0)]
+  unless r.payload == names ++ [L3.ArgumentTable.render arg] do
+    throw (IO.userError s!"expected the cycle A → B → A and the changed argument, got {repr r.payload}")
+
+#guard match runProbe (constLayout (cTerm (.num 2))) with
+  | .reject r => r.rule == "TYPE-2" && r.site == cat 35 48 && r.repair.isSome
+  | _ => false
+
+-- Closedness reaches a const operation nested in a type argument.
+#guard
+  let arg := fun c => L3.Argument.nominal (.prelude "Option")
+    [.nominal (.prelude "Array") [.int 8 false, .constant c]]
+  !(L3.admitted [.const] [.ty] 0 (arg (.op "+" (.param 0) (.lit 1)))) &&
+    L3.admitted [.const] [.ty] 0 (arg (.op "+" (.lit 2) (.lit 1)))
 
 /-! ## TYPE-8: forms with no place
 
@@ -504,6 +702,158 @@ def valueNested (f : String) : Program :=
 
 #guard accepted (valueNested "t16")
 #guard rejectsBy (valueNested "t8") "TYPE-5"
+
+/-! ## Where a body's binder starts
+
+A local binding is visible after the complete statement that declares it,
+and a value initializer's statement includes its block; an arm's field
+binder is visible in its arm's body after the complete binder list
+[TYPE-6 lines 1009-1010]. A nested declaration shadows only a competing
+declaration live where it is declared [TYPE-6 line 1023]. -/
+
+/-- The lookup of the value name `n` in `main` at statement `j`. -/
+def valueLookup (p : Program) (n : String) (j : Nat) : Option (Except Miss Found) :=
+  p.unitModules.head?.bind fun m => ((p.view constructedFile).decls.find? (·.name == "main")).map fun d =>
+    Kernel.lookup (Kernel.NameScope.of fixtureParams l3Fixture p m constructedFile d)
+      { path := here n, domain := .lexical, admits := [.value], role := "value", point := some j,
+        site := cat 0 0 }
+
+/-- `main`: `let x = value { inner }`, then `after`. -/
+def ownInitializer (inner after : List StmtW) : Program :=
+  constructed [mainWith ([stmt (.letValue "x" 0) (cat 800 810)] ++ inner ++ after)]
+
+/-- `give 1_u8;` in the initializer's block. -/
+def giveOne : StmtW := stmt (.give (.atom (lit "1" "u8" (cat 812 817)))) (cat 811 818) [0]
+
+-- A delivery in the binder's own block does not find the binder.
+#guard match valueLookup (ownInitializer [stmt (.give (.atom (rd "x" (cat 812 813)))) (cat 811 814) [0]] [])
+    "x" 1 with
+  | some (.error _) => true
+  | _ => false
+
+/-- `let x = value { give 1_u8; }` and then `let y = x;`. -/
+def readAfter : Program :=
+  ownInitializer [giveOne] [stmt (.letE "y" (.atom (rd "x" (cat 825 826)))) (cat 820 827)]
+
+-- After the block a statement finds the binder.
+#guard match valueLookup readAfter "x" 2 with
+  | some (.ok (.local l)) => l.point == some 0
+  | _ => false
+#guard accepted readAfter
+
+-- A binding of the binder's spelling in its own block shadows nothing.
+#guard accepted (ownInitializer
+  [stmt (.letE "x" (.atom (lit "1" "u8" (cat 812 817)))) (cat 811 818) [0],
+   stmt (.give (.atom (rd "x" (cat 821 822)))) (cat 820 823) [0]] [])
+
+-- After the block a nested binding of its spelling shadows it.
+#guard rejectsBy (ownInitializer [giveOne]
+  [ifTrue 820 1 2, stmt (.letE "x" (.atom (lit "2" "u8" (cat 832 837)))) (cat 831 838) [1]]) "TYPE-6"
+
+/-- `main` binds `e = E::B(b: 1_u16)`, then `let x = value { match e {
+A(a: v) => { give 1_u16; } B(b: v) => { give v; } } }`, the binder `v`
+spelled `bv`. -/
+def armInitializer (bv : String) : Program :=
+  nestedBinders
+    [stmt (.letE "e" (.call (callW (here "E") (cat 800 815) [("b", lit "1" "u16" (cat 805 810))]
+        (member := some "B")))) (cat 800 816),
+     stmt (.letValue "x" 0) (cat 817 820),
+     stmt (.matchS (.atom (rd "e" (cat 826 827))) [
+       { head := .variant "A" [("a", bv)] false, inner := 0, site := cat 828 835 },
+       { head := .variant "B" [("b", bv)] false, inner := 1, site := cat 836 843 }]) (cat 826 844) [0],
+     stmt (.give (.atom (lit "1" "u16" (cat 846 851)))) (cat 845 852) [0, 0],
+     stmt (.give (.atom (rd bv (cat 854 855)))) (cat 853 856) [0, 1]]
+
+-- An arm's field binder of the binder's spelling in its own block is fresh.
+#guard accepted (armInitializer "v")
+#guard accepted (armInitializer "x")
+
+/-- A record whose statement in an arm's block precedes the `match`: `main`
+binds `e`, then reads `v` in block `[0]`, then matches `e` with arms whose
+blocks are `[0]` and `[1]`, each binding `v`. -/
+def armBeforeMatch : Program :=
+  nestedBinders
+    [stmt (.letE "e" (.call (callW (here "E") (cat 800 815) [("b", lit "1" "u16" (cat 805 810))]
+        (member := some "B")))) (cat 800 816),
+     stmt (.letE "w" (.atom (rd "v" (cat 821 822)))) (cat 817 823) [0],
+     stmt (.matchS (.atom (rd "e" (cat 826 827))) [
+       { head := .variant "A" [("a", "v")] false, inner := 0, site := cat 828 835 },
+       { head := .variant "B" [("b", "v")] false, inner := 1, site := cat 836 843 }]) (cat 826 844)]
+
+-- A statement before the `match` does not find its arm's binder, which is
+-- visible only after the complete binder list.
+#guard match valueLookup armBeforeMatch "v" 1 with
+  | some (.error _) => true
+  | _ => false
+
+/-! TYPE-6 lines 1009 and 1023. The record can return to the parent
+between two branches of a value initializer. Even if one branch has
+delivered, the declaration is incomplete until the other branch ends. -/
+
+def splitValue (between after : List StmtW) : List StmtW :=
+  [stmt (.letValue "x" 0) (cat 800 805), ifTrue 806 0 1 [0],
+   stmt (.give (.atom (lit "1" "u8" (cat 816 820)))) (cat 815 821) [0, 0]] ++ between ++
+  [stmt (.give (.atom (lit "2" "u8" (cat 851 855)))) (cat 850 856) [0, 1]] ++ after
+
+def splitRead : Program :=
+  constructed [mainWith (splitValue
+    [stmt (.letE "y" (.atom (rd "x" (cat 830 831)))) (cat 825 832)]
+    [ifTrue 857 1 2, stmt (.letE "z" (.atom (rd "x" (cat 871 872)))) (cat 866 873) [1]])]
+
+-- The name exists but is invisible in the gap. The later sibling block
+-- [1] sees the outer binding even though the last branch also ends in 1.
+#guard match valueLookup splitRead "x" 3 with
+  | some (.error (.invisible [_])) => true
+  | _ => false
+#guard match valueLookup splitRead "x" 6 with
+  | some (.ok (.local l)) => l.point == some 0
+  | _ => false
+
+-- Check the inventory alone. A field binder and an ordinary local in
+-- distinct child blocks need a live competitor for conditions 2 and 5.
+-- A second declaration in the parent needs none for condition 4.
+def nestedNames (a : Nat) : List StmtW :=
+  [ifTrue a 1 2,
+   stmt (.letDestr (here "P") [] [("y", "x")] false (place "p" (cat (a + 10) (a + 11))) true)
+     (cat (a + 9) (a + 12)) [1],
+   stmt (.letE "x" (.atom (lit "1" "u8" (cat (a + 14) (a + 18))))) (cat (a + 13) (a + 19)) [2]]
+
+def splitConflicts (body : List StmtW) :=
+  let d := mainView body (cat 780 790)
+  (Kernel.recordLocalFaults fixtureParams l3Fixture [d] d).map fun r =>
+    (r.site, r.rule, r.payload.take 2)
+
+#guard splitConflicts (splitValue (nestedNames 822) []) == []
+#guard splitConflicts (splitValue [] (nestedNames 857)) ==
+  [(cat 866 869, "TYPE-6", ["condition 2", "x"]), (cat 870 876, "TYPE-6", ["condition 5", "x"])]
+#guard splitConflicts (splitValue
+  [stmt (.letE "x" (.atom (lit "1" "u8" (cat 843 847)))) (cat 842 848)] []) ==
+    [(cat 842 848, "TYPE-6", ["condition 4", "x"])]
+
+-- A loop's label exists but does not enclose an earlier jump even in a
+-- descendant of the body. The same jump after the opening is valid
+-- [TYPE-6 lines 1013 and 1042, condition 7].
+def orderedJump (early : Bool) : Program :=
+  let jump := stmt (.brk (some "outer")) (cat 820 832) [0, 1]
+  let loops := [stmt (.loop (some "outer") 0) (cat 800 809), stmt (.loop none 1) (cat 810 815) [0]]
+  constructed [mainWith (if early then jump :: loops else loops ++ [jump])]
+
+#guard match runProbe (orderedJump true) with
+  | .reject r => r.rule == "TYPE-6" && r.site == cat 820 832 &&
+      r.payload.take 2 == ["condition 7", "outer"]
+  | _ => false
+#guard accepted (orderedJump false)
+
+-- Check body visibility directly for the two sorts that LocalSort does
+-- not carry [TYPE-6 lines 1012 and 1014]. The same nested scope occurs
+-- before and after the opening, followed by a sibling of the body.
+def blockVisibility (sort : Kernel.DeclSort) : List Bool :=
+  let stmts := [ifTrue 800 3 4 [0, 1, 2], stmt (.loop none 1) (cat 810 815) [0],
+                ifTrue 820 3 4 [0, 1, 2], ifTrue 830 3 4 [0, 2]]
+  [0, 1, 2, 3].map (Kernel.Region.coversStmt stmts (sort.region 1 [0] 1))
+
+#guard blockVisibility .headerInvariant == [false, false, true, false]
+#guard blockVisibility .atomicBinder == [false, false, true, false]
 
 /-! ## MOD-17: a call's result released unbound
 
@@ -1041,6 +1391,274 @@ def importedName (name : String) (viaApp : Bool) : Program :=
 #guard !anyCond7 (importedName "A" true) rootMod
 #guard !anyCond7 (importedName "B" true) rootMod
 
+/-! ## Types supplied by another declaration -/
+
+/-- The type of the binding `x` in statement `i` of the outer block. -/
+private def boundX (p : Program) (d : DeclView) (i : Nat) (f : FileId := constructedFile) : Option Kernel.Ty :=
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod f d
+  let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
+  (cx.locals.lookup ("x", some i, .block [])).bind (·.mt.ownedTy?)
+
+private def rejectsAt (p : Program) (rule : String) (condition : Nat) (s : Site) : Bool :=
+  match runProbe p with
+  | .reject r => r.rule == rule && r.site == s && r.payload.head? == some s!"condition {condition}"
+  | _ => false
+
+-- TYPE-5 line 939 and OWN-13 line 1277. The operand supplies the arguments
+-- for its fields even though the destructuring itself writes none.
+private def pairOfT : ItemView :=
+  .decl { kind := .struct, name := "Pair", site := cat 10 15, header := { generics := [{ name := "T" }] },
+          fields := [{ name := "a", ty := tyN "T", site := cat 16 18 }] }
+
+private def unpack (name : String) (steps : List PStep := []) : StmtW :=
+  stmt (.letDestr (here name) [] [("a", "x")] false (place "p" (cat 113 114) steps) true) (cat 102 115)
+
+private def pairMain : DeclView :=
+  let make := { callW (here "Pair") (cat 74 89) [("a", lit "1" "u8" (cat 81 84))] with bare := [tyP "u8"] }
+  mainView [stmt (.letE "p" (.call make)) (cat 66 90), unpack "Pair", pass "take" "x" 120 [],
+    exitWith "0" (cat 140 168)] (cat 50 65)
+
+private def passField (ty : String) : Program :=
+  constructed [pairOfT, unitGeneric "take" [] 20 [] [{ name := "x", ty := tyP ty }], .decl pairMain]
+
+#guard boundX (passField "u8") pairMain 1 == some Kernel.Ty.u8
+#guard accepted (passField "u8")
+-- TYPE-5 condition 4 (line 951) reports the actual substituted type.
+-- A value's mode is written by its type alone, a reference with &.
+#guard match runProbe (passField "u16") with
+  | .reject r => r.rule == "TYPE-5" && r.site == cat 122 123 &&
+      r.payload == ["condition 4", "u16", "u8"]
+  | _ => false
+
+private def packet : ItemView :=
+  .decl { kind := .struct, name := "Packet", site := cat 10 15,
+          header := { generics := [{ kind := "const", name := "n", ty := tyP "u64" }] },
+          fields := [{ name := "a", ty := tyN "Array" [tyP "u8", cTerm (.name "n")], site := cat 16 24 }] }
+
+private def unpackPacket : DeclView :=
+  unitDecl "read" [] 100 [unpack "Packet"] [{ name := "p", ty := tyN "Packet" [cTerm (.num 2)] }]
+
+private def packetProgram : Program := withMain [packet, .decl unpackPacket]
+
+#guard accepted packetProgram
+#guard boundX packetProgram unpackPacket 0 == some (.named (.prelude "Array") [Kernel.Ty.u8] [.lit 2])
+
+-- OWN-13 line 1277 requires the same struct. TYPE-7 lines 931–932
+-- distinguish a missing referent step from a run used as a whole value.
+private def unpackParam (name kind : String) (ty : TyW) (steps : List PStep) : Program :=
+  withMain [pairOfT, structOf "Other" [("a", tyP "u8")] 40,
+    .decl (unitDecl "read" [] 100 [unpack name steps] [{ name := "p", kind, ty }])]
+
+private def pairU8 : TyW := tyN "Pair" [tyP "u8"]
+
+#guard rejectsAt (unpackParam "Other" "own" pairU8 []) "TYPE-5" 4 (cat 113 114)
+#guard rejectsAt (unpackParam "Pair" "&" pairU8 []) "TYPE-7" 1 (cat 113 114)
+#guard accepted (unpackParam "Pair" "&" pairU8 [.referent])
+#guard rejectsAt (unpackParam "Pair" "&" runU8 [.referent]) "TYPE-7" 2 (cat 113 114)
+
+-- FN-2 line 1121 checks the written type of a const formal even when
+-- there is no call. MSR-6 line 1060 gives its read that type.
+private def readingConst (ty : TyW) : DeclView :=
+  { unitDecl "f" [{ kind := "const", name := "n", ty }] 100
+      [stmt (.letE "x" (.atom (rd "n" (cat 110 111)))) (cat 102 112)] with
+    argumentSites := [((1, 0), { argument := cat 96 99 })] }
+
+private def badFormal : DeclView := readingConst (tyN "Option")
+private def goodFormal : DeclView := readingConst (tyP "u64")
+
+#guard rejectsAt (withMain [.decl badFormal]) "FN-2" 1 (cat 96 99)
+#guard (argFaults (withMain [.decl badFormal]) badFormal).any fun (stage, r) =>
+  stage == .semantic && r.rule == "FN-2" && r.payload.head? == some "condition 1" && r.site == cat 96 99
+#guard accepted (withMain [.decl goodFormal])
+#guard boundX (withMain [.decl goodFormal]) goodFormal 0 == some Kernel.Ty.u64
+
+-- MOD-4 line 595 and CONST-2 line 1100. The alias brings in item alone.
+-- The reader's Parcel<T> cannot change the type of data's Parcel value.
+private def readItem : DeclView :=
+  mainView [stmt (.letE "x" (.atom (rd "item" ⟨rootMain, 82, 86⟩))) ⟨rootMain, 74, 87⟩,
+    exitWith "0" ⟨rootMain, 90, 120⟩] ⟨rootMain, 60, 73⟩
+
+private def parcelReader (localName : String) : Program :=
+  moduleProgram [[], ["data"]] [rootMain, rootIface, graphFile, dataIface]
+    (dataGraph [pkgP ["data"], stdP ["process"]])
+    [(dataIface, { items := [
+       .decl { kind := .struct, name := "Parcel", isPublic := true, site := ⟨dataIface, 0, 14⟩,
+               fields := [{ name := "size", ty := tyP "u8", site := ⟨dataIface, 15, 23⟩ }] },
+       constIn dataIface true "item" (tyN "Parcel")
+         [.construct (here "Parcel") [] none ["size"], .num 1 "u8"] 25] }),
+     (rootMain, { items := caseAliases ⟨rootMain, 0, 1⟩ ⟨rootMain, 1, 2⟩ ++
+       [pathAlias "item" false ["data", "item"] rootMain 2 3,
+        .decl { kind := .struct, name := localName, site := ⟨rootMain, 10, 26⟩,
+                header := { generics := [{ name := "T" }] },
+                fields := [{ name := "size", ty := tyN "T", site := ⟨rootMain, 27, 34⟩ }] },
+        .decl readItem] }),
+     (rootIface, rootInterface rootIface)]
+
+#guard accepted (parcelReader "Parcel")
+#guard boundX (parcelReader "Parcel") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [])
+#guard boundX (parcelReader "Other") readItem 0 rootMain == some (.named (.program dataMod "Parcel") [] [])
+
+-- CONST-1 line 1083 compares the const term's declared type with the receiver.
+#guard
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture (parcelReader "Parcel") rootMod rootMain readItem
+  Kernel.ctermTy sc (some 0) ⟨rootMain, 82, 86⟩ (.name "item") == some (.named (.program dataMod "Parcel") [] [])
+
+-- FN-1 line 1657 and TYPE-6 line 1000. The prelude function's T is its
+-- own formal even when the calling module has a struct named T.
+private def boxMain : DeclView :=
+  let c := callW (here "box_new") (cat 310 330) [("value", lit "1" "u8" (cat 321 324))] [tyP "u8"]
+  mainView [stmt (.letE "x" (.call c)) (cat 302 331), exitWith "0" (cat 340 370)] (cat 290 299)
+
+private def boxIn (name : String) : Program :=
+  constructed [structOf name [("a", tyP "u8")] 10, .decl boxMain]
+
+#guard accepted (boxIn "S")
+#guard boundX (boxIn "S") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [])
+#guard accepted (boxIn "T")
+#guard boundX (boxIn "T") boxMain 0 == some (.named (.prelude "Box") [Kernel.Ty.u8] [])
+
+-- [FN-4] checks a prelude actual against its own signature [PRE-1]:
+-- box_new<u8> refines `fn(value: u8) -> Box<u8>` as a raw function argument
+-- and as a binding entry, whether the calling module declares a struct S or T.
+private def boxFormal : FnSigW :=
+  { params := [{ name := "value", ty := tyP "u8" }], results := [{ name := "r", ty := tyN "Box" [tyP "u8"] }],
+    row := [.lit "pure"] }
+
+private def boxActual (name : String) : Program :=
+  let take := unitGeneric "take" [{ name := "callback", kind := "fn", fnSig := some boxFormal }] 100
+  constructed [structOf name [("a", tyP "u8")] 10, take,
+    mainWith [callStmt "take" [.fnArg (here "box_new") 1 :: tyP "u8"] 800]]
+
+private def boxEntry (name : String) : Program :=
+  let entry : BindEntry := { member := "m", fn := here "box_new", targs := [tyP "u8"], site := cat 312 335 }
+  constructed [structOf name [("a", tyP "u8")] 10,
+    .decl (ifaceView "I" [{ name := "m", sig := boxFormal, site := cat 40 50 }] (cat 30 39)),
+    .decl (bindingView "B" "I" [] [entry] (cat 300 311)), mainWith []]
+
+#guard accepted (boxActual "S")
+#guard accepted (boxActual "T")
+#guard accepted (boxEntry "S")
+#guard accepted (boxEntry "T")
+
+-- [FN-4] condition 1 (spec/next/kernel-spec.md:1157,1165): exact types agree
+-- in order. box_new<u8> is `fn(value: u8) -> Box<u8>`, so a formal differing
+-- only in its result or only in its parameter is refused at the first
+-- differing ordinal, whichever struct the calling module declares.
+private def mismatchFormal (param result : String) : FnSigW :=
+  { params := [{ name := "value", ty := tyP param }], results := [{ name := "r", ty := tyN "Box" [tyP result] }],
+    row := [.lit "pure"] }
+
+private def boxActualAgainst (name : String) (formal : FnSigW) : Program :=
+  let take := unitGeneric "take" [{ name := "callback", kind := "fn", fnSig := some formal }] 100
+  constructed [structOf name [("a", tyP "u8")] 10, take,
+    mainWith [callStmt "take" [.fnArg (here "box_new") 1 :: tyP "u8"] 800]]
+
+private def boxEntryAgainst (name : String) (formal : FnSigW) : Program :=
+  let entry : BindEntry := { member := "m", fn := here "box_new", targs := [tyP "u8"], site := cat 312 335 }
+  constructed [structOf name [("a", tyP "u8")] 10,
+    .decl (ifaceView "I" [{ name := "m", sig := formal, site := cat 40 50 }] (cat 30 39)),
+    .decl (bindingView "B" "I" [] [entry] (cat 300 311)), mainWith []]
+
+private def fn4Differs (p : Program) (ordinal : String) : Bool :=
+  match runProbe p with
+  | .reject r => r.rule == "FN-4" && r.payload.head? == some "condition 1" && r.payload.getLast? == some ordinal
+  | _ => false
+
+#guard fn4Differs (boxActualAgainst "S" (mismatchFormal "u8" "u16")) "result 0"
+#guard fn4Differs (boxActualAgainst "T" (mismatchFormal "u8" "u16")) "result 0"
+#guard fn4Differs (boxEntryAgainst "S" (mismatchFormal "u8" "u16")) "result 0"
+#guard fn4Differs (boxEntryAgainst "T" (mismatchFormal "u8" "u16")) "result 0"
+#guard fn4Differs (boxActualAgainst "T" (mismatchFormal "u16" "u8")) "parameter 0"
+#guard fn4Differs (boxEntryAgainst "T" (mismatchFormal "u16" "u8")) "parameter 0"
+
+/-! ## Destructuring operands that are not a concrete local -/
+
+/-- The type of the binding `n` in statement `i` of the outer block. -/
+private def boundName (p : Program) (d : DeclView) (n : String) (i : Nat) : Option Kernel.Ty :=
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p rootMod constructedFile d
+  let cx := (Kernel.typeDecl sc (Kernel.Inventory.ofProgram fixtureParams l3Fixture p)).2
+  (cx.locals.lookup (n, some i, .block [])).bind (·.mt.ownedTy?)
+
+-- TYPE-5 line 939 and FN-2 line 1110. Inside `fn read<U, T>(p: Pair<T>)`
+-- the field `a: T` of Pair takes read's second type parameter, which the
+-- operand's type supplies, not Pair's own parameter 0.
+private def readGeneric : DeclView :=
+  unitDecl "read" [{ name := "U" }, { name := "T" }] 100 [unpack "Pair"] [{ name := "p", ty := tyN "Pair" [tyN "T"] }]
+
+private def genericProgram : Program := withMain [pairOfT, .decl readGeneric]
+
+#guard boundX genericProgram readGeneric 0 == some (.param 1)
+#guard accepted genericProgram
+
+-- A reference to a generic struct, read through its referent step [TYPE-7].
+private def readGenericRef : DeclView :=
+  unitDecl "read" [{ name := "T" }] 100 [unpack "Pair" [.referent]]
+    [{ name := "p", kind := "&", ty := tyN "Pair" [tyN "T"] }]
+
+#guard boundX (withMain [pairOfT, .decl readGenericRef]) readGenericRef 0 == some (.param 0)
+#guard accepted (withMain [pairOfT, .decl readGenericRef])
+
+-- OWN-13 line 1278: the operand is a place of a source struct type. A type
+-- parameter is not one, so TYPE-5 condition 4 reports it at the operand.
+private def readParam : DeclView :=
+  unitDecl "read" [{ name := "T" }] 100 [unpack "Pair"] [{ name := "p", ty := tyN "T" }]
+
+#guard rejectsAt (withMain [pairOfT, .decl readParam]) "TYPE-5" 4 (cat 113 114)
+
+-- TYPE-5 line 939 with a const parameter written before a type parameter.
+-- Each kind is substituted by its own arguments: `a: Array<T, n>` becomes
+-- `Array<u16, 3>` and `b: T` becomes `u16` for an operand of `Mixed<3, u16>`.
+private def mixed : ItemView :=
+  .decl { kind := .struct, name := "Mixed", site := cat 10 15,
+          header := { generics := [{ kind := "const", name := "n", ty := tyP "u64" }, { name := "T" }] },
+          fields := [{ name := "a", ty := tyN "Array" [tyN "T", cTerm (.name "n")], site := cat 16 24 },
+                     { name := "b", ty := tyN "T", site := cat 25 28 }] }
+
+private def unpackMixed : DeclView :=
+  unitDecl "read" [] 100
+    [stmt (.letDestr (here "Mixed") [] [("a", "x"), ("b", "y")] false (place "p" (cat 113 114)) true) (cat 102 115)]
+    [{ name := "p", ty := tyN "Mixed" [cTerm (.num 3), tyP "u16"] }]
+
+private def mixedProgram : Program := withMain [mixed, .decl unpackMixed]
+
+#guard accepted mixedProgram
+#guard boundName mixedProgram unpackMixed "x" 0 == some (.named (.prelude "Array") [.int 16 false] [.lit 3])
+#guard boundName mixedProgram unpackMixed "y" 0 == some (.int 16 false)
+
+-- TYPE-5 line 939 for a field whose declared type is itself generic, and
+-- for an operand that is a field place [TYPE-5 line 946].
+private def wrapOfT : ItemView :=
+  .decl { kind := .struct, name := "Wrap", site := cat 30 35, header := { generics := [{ name := "T" }] },
+          fields := [{ name := "inner", ty := tyN "Pair" [tyN "T"], site := cat 36 40 }] }
+
+private def unpackWrap : DeclView :=
+  unitDecl "read" [] 100
+    [stmt (.letDestr (here "Wrap") [] [("inner", "x")] false (place "p" (cat 113 114)) true) (cat 102 115)]
+    [{ name := "p", ty := tyN "Wrap" [tyP "u8"] }]
+
+private def unpackInner : DeclView :=
+  unitDecl "read" [] 100 [unpack "Pair" [.field "inner"]] [{ name := "p", ty := tyN "Wrap" [tyP "u16"] }]
+
+#guard accepted (withMain [pairOfT, wrapOfT, .decl unpackWrap])
+#guard boundX (withMain [pairOfT, wrapOfT, .decl unpackWrap]) unpackWrap 0 ==
+  some (.named (.program rootMod "Pair") [Kernel.Ty.u8] [])
+#guard accepted (withMain [pairOfT, wrapOfT, .decl unpackInner])
+#guard boundX (withMain [pairOfT, wrapOfT, .decl unpackInner]) unpackInner 0 == some (.int 16 false)
+
+-- FN-1 line 1657 and TYPE-6 line 1000 for a result with a const binder:
+-- callers declaring structs named after slots_new's binders T and N get
+-- the same Slots<u8, 4> as a caller declaring neither.
+private def slotsMain : DeclView :=
+  let c := callW (here "slots_new") (cat 310 330) [] [tyP "u8", cTerm (.num 4)]
+  mainView [stmt (.letE "x" (.call c)) (cat 302 331), exitWith "0" (cat 340 370)] (cat 290 299)
+
+private def slotsIn (names : List String) : Program :=
+  constructed ((Modules.indexed names).map (fun (i, n) => structOf n [("a", tyP "u8")] (10 + 20 * i)) ++ [.decl slotsMain])
+
+#guard boundX (slotsIn []) slotsMain 0 == some (.named (.prelude "Slots") [Kernel.Ty.u8] [.lit 4])
+#guard boundX (slotsIn ["T", "N"]) slotsMain 0 == some (.named (.prelude "Slots") [Kernel.Ty.u8] [.lit 4])
+#guard runProbe (slotsIn ["T", "N"]) == runProbe (slotsIn ["S", "M"])
+
 /-! ## Nested function actuals (#1281)
 
 An entry's execution closure holds every instance its checked body reaches,
@@ -1260,12 +1878,18 @@ def forwardedGroup : Program :=
        (callW (here "outer") (mainAt 343 348) [] [[.fnArg (here "outer2") 1, .name (here "I") 0]]) 340]
     (callW (here "fwdI") (mainAt 403 419) [] [tyN "B"])
 
-/-- `h<fn work>`, `k<fn work>` and `g<fn work>`, each returning `work()`, and
+/-- Only the call through `work` returns from `k` to `f` (FN-6).
+The control calls `plain` with the same signature for `k`. -/
+private def nestedK (callsWork : Bool) : DeclView :=
+  if callsWork then applyDef "k" 220
+  else returnsCall "k" [u8Formal "work"] (callW (here "plain") (mainAt 223 228)) 220
+
+/-- `h<fn work>`, `k<fn work>` and `g<fn work>`, by default returning `work()`, and
 `f<fn w>`, whose body returns `h::<fn k::<fn f::<arg>>>()`: `f` names itself
 only inside a nested function actual; `main` calls `f::<fn plain>()`. -/
-def nestedRecursion (arg : TyW) : Program :=
+def nestedRecursion (arg : TyW) (callsWork : Bool := true) : Program :=
   nestedProgram
-    [applyDef "h" 200, applyDef "k" 220, applyDef "g" 240,
+    [applyDef "h" 200, nestedK callsWork, applyDef "g" 240,
      returnsCall "f" [u8Formal "w"]
        (callW (here "h") (mainAt 263 268) [] [[.fnArg (here "k") 1, .fnArg (here "f") 1] ++ arg]) 260]
     (callW (here "f") (mainAt 403 419) [] [[.fnArg (here "plain") 0]])
@@ -1282,10 +1906,10 @@ def directRecursion : Program :=
 /-- `main` calls `f::<B>()` with `B.run = plain`. Both `f` and `g` introduce
 `interface I`, whose only parameter is the function for `run`. The body of
 `f` returns `h::<fn k::<fn f::<arg>>>()` and `g` calls `I::run()`. -/
-def nestedGroupRecursion (arg : TyW) : Program :=
+def nestedGroupRecursion (arg : TyW) (callsWork : Bool := true) : Program :=
   let run : BindEntry := { member := "run", fn := here "plain", site := mainAt 62 80 }
   nestedProgram
-    [runIface, bindingView "B" "I" [] [run] (mainAt 60 61), applyDef "h" 200, applyDef "k" 220,
+    [runIface, bindingView "B" "I" [] [run] (mainAt 60 61), applyDef "h" 200, nestedK callsWork,
      returnsCall "g" [iGroup] (callW (here "I") (mainAt 243 248) (member := some "run")) 240,
      returnsCall "f" [iGroup]
        (callW (here "h") (mainAt 263 268) [] [[.fnArg (here "k") 1, .fnArg (here "f") 1] ++ arg]) 260]
@@ -1327,10 +1951,21 @@ def tysOf (p : Program) (n : String) : List (List TyRef) :=
 -- `f`'s parameter forwarded nor closed, so `f` would have a new instance at
 -- each depth.
 #guard rejectsBy (nestedRecursion [.fnArg (here "g") 1, .fnArg (here "w") 0]) "FN-6"
--- The same argument one level up is rejected; forwarding `w` at its position,
--- or a closed actual, keeps the instances finite and is admitted.
+-- The same argument one level up is rejected.
 #guard rejectsBy directRecursion "FN-6"
-#guard runProbe (nestedRecursion [.fnArg (here "w") 0]) == .accept
+
+-- Forwarding w satisfies f → f. On f → k the argument is fn f::<fn w>,
+-- which contains w, and k calls its formal, closing f → k → f (FN-6).
+private def rejectsReturnThroughK (p : Program) : Bool :=
+  match runProbe p with
+  | .reject r =>
+    r.rule == "FN-6" && r.site == mainAt 263 268 &&
+    r.payload == [(fnOf "f").text, (fnOf "k").text, (fnOf "f").text,
+      Kernel.L3.ArgumentTable.render (fnArgument "f" [.fnParam 0])] &&
+    r.repair == some "At this use, replace expanded argument 1 with a closed argument of the required kind satisfying the callee's bounds."
+  | _ => false
+
+#guard rejectsReturnThroughK (nestedRecursion [.fnArg (here "w") 0])
 #guard runProbe (nestedRecursion [.fnArg (here "plain") 0]) == .accept
 
 -- FN-3 expands I to the caller's function parameter even with no header
@@ -1338,10 +1973,45 @@ def tysOf (p : Program) (n : String) : List (List TyRef) :=
 -- at the same position, and g::<B> uses the closed binding (FN-6).
 #guard match runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "I")) with
   | .reject r => r.rule == "FN-6" && r.site == mainAt 263 268 &&
-      r.payload == [(fnOf "f").text, (fnOf "f").text, "fn g"]
+      r.repair.isSome &&
+      r.payload == [(fnOf "f").text, (fnOf "f").text, Kernel.L3.ArgumentTable.render (fnArgument "g" [.fnParam 0])]
   | _ => false
-#guard runProbe (nestedGroupRecursion (tyN "I")) == .accept
+#guard rejectsReturnThroughK (nestedGroupRecursion (tyN "I"))
 #guard runProbe (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "B")) == .accept
+
+-- With no return from k, f → f still checks its own argument (FN-6).
+-- Forwarding succeeds, wrapping the same formal in g fails.
+#guard accepted (nestedRecursion [.fnArg (here "w") 0] false)
+#guard rejectsBy (nestedRecursion [.fnArg (here "g") 1, .fnArg (here "w") 0] false) "FN-6"
+#guard accepted (nestedGroupRecursion (tyN "I") false)
+#guard rejectsBy (nestedGroupRecursion (.fnArg (here "g") 1 :: tyN "I") false) "FN-6"
+
+-- relay and invoke forward a slot in a cycle. Only invoke calls the
+-- formal. Two unused writers can independently supply that same slot.
+private def forwardedSlots (seeded : Bool) : Program :=
+  let forward (n : String) (a : Nat) :=
+    callW (here n) (mainAt a (a + 5)) [] [[.fnArg (here "work") 0]]
+  let relay := returnsCall "relay" [u8Formal "work"] (forward "invoke" 103) 100
+  let invoke := fnDef "invoke" rootMain 120 121
+    [letCall "v" (forward "relay" 123) (mainAt 122 129),
+     stmt (.ret [.call (callW (here "work") (mainAt 133 138))]) (mainAt 132 139)]
+    { u8Sig with generics := [u8Formal "work"] }
+  let writer (name leaf : String) (a : Nat) :=
+    returnsCall name [] (callW (here "relay") (mainAt (a + 3) (a + 8)) [] [[.fnArg (here leaf) 0]]) a
+  let writers := if seeded then [writer "first" "plain" 200, writer "second" "boxed" 220] else []
+  nestedProgram ([relay, invoke] ++ writers) (callW (here "plain") (mainAt 403 419))
+
+private def slotSources (seeded : Bool) : Bool :=
+  let p := forwardedSlots seeded
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [rootMod]
+  let fromInvoke := es.filter fun e => e.src == fnOf "invoke"
+  let through := fromInvoke.filter fun e => e.site == mainAt 133 138
+  let origins := through.map fun e => (e.scope.d.name, e.origin, e.dst, e.args.length)
+  fromInvoke.any (fun e => e.dst == fnOf "relay") &&
+    origins == (if seeded then [("first", mainAt 203 208, fnOf "plain", 0),
+      ("second", mainAt 223 228, fnOf "boxed", 0)] else [])
+
+#guard slotSources false && slotSources true
 
 -- The keys at depth are `Kernel.L3.encoding`'s.
 #guard keyedOnce deepNested "outer" [fnArgument "mid" [fnArgument "inner" [fnArgument "boxed"]]] &&
@@ -1364,19 +2034,203 @@ dependency (design decision `checking-work-never-grows-exponentially`). -/
 /-- `A.run = plain`, then `B.run = pair::<A, A>`, `C.run = pair::<B, B>`
 and `D.run = pair::<C, C>`. The order control replaces D's second C by A.
 The body of `pair` calls each parameter once in order. -/
-def sharedEntries (top second : String) : Program :=
+private def sharedDeclarations (second : String) : List DeclView :=
   let binding (name target : String) (args : List TyW) (a : Nat) :=
     let run : BindEntry := { member := "run", fn := here target, targs := args, site := mainAt (a + 2) (a + 12) }
     bindingView name "I" [] [run] (mainAt a (a + 1))
-  nestedProgram
-    [runIface, binding "A" "plain" [] 60, binding "B" "pair" [tyN "A", tyN "A"] 80,
+  [runIface, binding "A" "plain" [] 60, binding "B" "pair" [tyN "A", tyN "A"] 80,
      binding "C" "pair" [tyN "B", tyN "B"] 100, binding "D" "pair" [tyN "C", tyN second] 120,
      outer2Def,
      fnDef "pair" rootMain 260 261
        [letCall "first" (callW (here "left") (mainAt 263 270)) (mainAt 262 271),
         stmt (.ret [.call (callW (here "right") (mainAt 273 280))]) (mainAt 272 281)]
        { u8Sig with generics := [u8Formal "left", u8Formal "right"] }]
+
+def sharedEntries (top second : String) : Program :=
+  nestedProgram (sharedDeclarations second)
     (callW (here "outer2") (mainAt 403 419) [] [tyN top])
+
+-- FN-6 admits a closed binding. Wrapping the same binding and the
+-- caller's function parameter in pair leaves the actual open.
+private def sharedCycle (top : String) (wrap : Bool) : Program :=
+  let arg := if wrap then [.fnArg (here "pair") 2] ++ tyN top ++ [.fnArg (here "work") 0]
+             else tyN top
+  let f := returnsCall "f" [u8Formal "work"] (callW (here "f") (mainAt 303 308) [] [arg]) 300
+  nestedProgram (sharedDeclarations "C" ++ [f])
+    (callW (here "f") (mainAt 403 419) [] [[.fnArg (here "plain") 0]])
+
+private def sharedLevels := ["A", "B", "C", "D"]
+
+#guard sharedLevels.all fun top => accepted (sharedCycle top false)
+#guard sharedLevels.all fun top =>
+  match runProbe (sharedCycle top true) with
+  | .reject r => r.rule == "FN-6" && r.site == mainAt 303 308
+  | _ => false
+
+-- Count the leaf in the changed argument required by ReportsChange.
+-- Reusing a binding twice must preserve both positions without printing
+-- its entire expansion twice.
+private def recursiveActual (top : String) (wrap : Bool) : Option Kernel.L3.Argument := do
+  let p := sharedCycle top wrap
+  let (m, file, d) ← definitionOf p (fnOf "f")
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p m file d
+  let (i, c) ← d.writtenCalls.head?
+  let [a] ← Kernel.L3.FullArguments.read sc (some i) c.site c.targs | none
+  return a
+
+private def reportedLeaves (top : String) : Option Nat := do
+  let a ← recursiveActual top true
+  let .reject r := runProbe (sharedCycle top true) | none
+  let [src, dst, arg] := r.payload | none
+  guard (src == (fnOf "f").text && dst == src && r.repair.isSome)
+  guard (arg == Kernel.L3.ArgumentTable.render a)
+  return (arg.splitOn "plain").length - 1
+
+#eval show IO Unit from do
+  let counts := sharedLevels.map reportedLeaves
+  unless counts == [some 1, some 1, some 1, some 1] do
+    throw (IO.userError s!"FN-6 occurrences of plain in the changed argument: {repr counts}")
+
+-- A, B, C and D need one row each. Both child slots of each pair
+-- refer to the preceding row. No second copy of its subtree is needed.
+#guard (recursiveActual "D" false).any fun a =>
+  (Kernel.L3.ArgumentTable.compact a).map Prod.snd == [[], [0, 0], [1, 1], [2, 2]]
+
+open Kernel.L3 in
+private def closingWork (top : String) (wrap : Bool) : Option Nat := do
+  let a ← recursiveActual top wrap
+  let t := ArgumentTable.closedTable [a]
+  let [root] := t.roots | none
+  guard (ArgumentTable.check [.fn] [.fn] (ArgumentTable.get false t.table) 0 root == !wrap)
+  return t.table.length
+
+-- The wrapper adds one function and one parameter to the closed chain.
+#eval show IO Unit from do
+  let counts := sharedLevels.map fun top => (closingWork top false, closingWork top true)
+  unless counts == [1, 2, 3, 4].map (fun n => (some n, some (n + 2))) do
+    throw (IO.userError s!"FN-6 closedness computations (closed, open): {repr counts}")
+
+-- J.see mentions Holder<C> in its signature. The introducing declaration
+-- contributes this dependency even though its own body has no such use.
+private def memberProgram (top : String) (left : String := "C") (right : String := "C")
+    (twice : Bool := false) : Program :=
+  let holder : DeclView := {
+    kind := .struct, name := "Holder", generic := true
+    header := { generics := [iGroup] }, site := mainAt 300 306
+    fields := [{ name := "value", ty := tyP "u8", site := mainAt 307 312 }] }
+  let x : Modules.Param := { name := "x", kind := "&", ty := tyN "Holder" [tyN top] }
+  let params := if twice then [x, { x with name := "y" }] else [x]
+  let see : MemberView := { name := "see", site := mainAt 320 330, sig := { u8FnSig with params } }
+  let j := ifaceView "J" [see] (mainAt 314 315)
+  let g : Generic := { name := "J", kind := "interface", group := some (here "J") }
+  let f := returnsCall "f" [g] (callW (here "plain") (mainAt 343 348)) 340
+  let decls := (sharedDeclarations right).map fun d =>
+    if d.name == "D" then
+      { d with entries := d.entries.map fun e => { e with targs := [tyN left, tyN right] } }
+    else d
+  nestedProgram (decls ++ [holder, j, f])
+    (callW (here "plain") (mainAt 403 419))
+
+open Kernel.L3 in
+private def memberWork (top : String) : Option (Nat × Nat) := do
+  let p := memberProgram top
+  let (m, file, f) ← definitionOf p (fnOf "f")
+  let [g] := f.header.generics | none
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p m file f
+  let (_, isc) ← Kernel.groupScope sc g
+  let inputs := Discovery.memberInputs FullArguments.read isc
+  let (out, t) := Discovery.renamed (forwards sc 0 g) inputs
+  guard (decide (Discovery.members FullArguments.read sc = out ∧ out = inputs))
+  let fns := t.table.filter fun row => row.1.kind == .fn
+  let holders := t.table.filter fun row => match row.1 with
+    | .nominal (.program _ "Holder") [_] => true
+    | _ => false
+  return (fns.length, holders.length)
+
+#eval show IO Unit from do
+  for top in sharedLevels do
+    let v := runProbe (memberProgram top)
+    unless v == .accept do
+      throw (IO.userError s!"FN-6 member signature at {top}: {repr v}")
+
+#eval show IO Unit from do
+  let counts := sharedLevels.map memberWork
+  unless counts == [1, 2, 3, 4].map (fun n => some (n, 1)) do
+    throw (IO.userError s!"FN-6 member substitutions (function, Holder): {repr counts}")
+
+-- Each parameter is read separately. A single completed row alone does
+-- not prevent a structural comparison of the second root against it.
+-- Pointer identity is observed only here, never used to decide FN-6.
+open Kernel.L3 in
+private unsafe def memberLookupHits (top : String) : Option (List Bool) := do
+  let p := memberProgram top (twice := true)
+  guard (accepted p)
+  let (m, file, f) ← definitionOf p (fnOf "f")
+  let [g] := f.header.generics | none
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p m file f
+  let (_, isc) ← Kernel.groupScope sc g
+  let inputs := Discovery.memberInputs FullArguments.read isc
+  let (out, t) := Discovery.renamed (forwards sc 0 g) inputs
+  let isHolder (a : Argument) := match a with
+    | .nominal (.program _ "Holder") [_] => true
+    | _ => false
+  guard (decide (Discovery.members FullArguments.read sc = out ∧ out = inputs))
+  let [key] := (t.table.map Prod.fst).filter isHolder | none
+  let queries := t.roots.filter isHolder
+  guard (decide (queries = [key, key]))
+  return queries.map fun a => ptrEq a key
+
+#eval show IO Unit from do
+  let hits := sharedLevels.map memberLookupHits
+  unless hits == sharedLevels.map (fun _ => some [true, true]) do
+    throw (IO.userError s!"FN-6 member lookup keys sharing the Holder row: {repr hits}")
+
+-- Check the actual renamed tree against independently constructed terms,
+-- including both orders of unequal children and repeated positions.
+open Kernel.L3 in
+private def orderedMember (left right : String) (children : List Argument) : Bool := Id.run do
+  let p := memberProgram "D" left right
+  let some (m, file, f) := definitionOf p (fnOf "f") | return false
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p m file f
+  let expected := fnArgument "pair" children
+  let actual := Discovery.members FullArguments.read sc
+  let holder := Argument.nominal (.program rootMod "Holder") [expected]
+  return decide (holder ∈ actual) &&
+    (WrittenGraph.edgesOf sc).any (fun e => e.dst == fnOf "Holder" && decide (e.args = [expected]))
+
+open Kernel.L3 in
+#guard
+  let a := fnArgument "plain"
+  let b := fnArgument "pair" [a, a]
+  let c := fnArgument "pair" [b, b]
+  let ca := fnArgument "pair" [c, a]
+  let ac := fnArgument "pair" [a, c]
+  orderedMember "C" "C" [c, c] && orderedMember "C" "A" [c, a] && orderedMember "A" "C" [a, c] &&
+    (ArgumentTable.compact ca).map Prod.snd == [[], [0, 0], [1, 1], [2, 0]] &&
+    (ArgumentTable.compact ac).map Prod.snd == [[], [0, 0], [1, 1], [0, 2]] &&
+    ArgumentTable.render ca != ArgumentTable.render ac
+
+-- The same interface parameter X is T at offset zero or one in f.
+open Kernel.L3 in
+private def memberOffset (preceding : Bool) : Bool :=
+  let param : Modules.Param := { name := "x", ty := tyN "X" }
+  let member : MemberView := { name := "pick", site := cat 15 24, sig := { params := [param] } }
+  let iface := ifaceView "Pick" [member] (cat 10 14) [{ name := "X" }]
+  let g : Generic := { name := "Pick", kind := "interface", group := some (here "Pick"), binders := ["T"] }
+  let gs := if preceding then [{ name := "U" }, g] else [g]
+  let f := fnView "apply" { generics := gs } [] (cat 25 31)
+  let p := constructed [.decl iface, .decl f]
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile f
+  decide (Discovery.members FullArguments.read sc = [.typeParam (if preceding then 1 else 0)])
+
+#guard memberOffset false && memberOffset true
+
+open Kernel.L3 in
+#guard
+  let missing := fnArgument "pair" [.fnParam 0, .fnParam 0]
+  let present := fnArgument "plain"
+  let (out, t) := Discovery.renamed [] [missing, present, missing]
+  t.table.length == 3 && decide (out = [present])
 
 /-- Count the edges to `plain` and the arities of the edges to `pair` in
 `main`. Distinct entries naming the same function still need separate edges. -/
@@ -1385,7 +2239,7 @@ def sharedEdges (top : String) : Nat × List Nat :=
   match definitionOf p (fnOf "main") with
   | none => (0, [])
   | some (m, f, d) =>
-    let es := Kernel.edgesOf (Kernel.NameScope.of fixtureParams l3Fixture p m f d) d
+    let es := Kernel.L3.WrittenGraph.edgesOf (Kernel.NameScope.of fixtureParams l3Fixture p m f d)
     ((es.filter (·.dst == fnOf "plain")).length, (es.filter (·.dst == fnOf "pair")).map (·.args.length))
 
 #eval show IO Unit from do
@@ -1438,5 +2292,659 @@ def sharedWork (top : String) : Nat × Nat × Nat :=
     ((bindings.filter (·.2.isSome)).length, members.length, actuals.length)
 
 #guard ["A", "B", "C", "D"].map sharedWork == [(1, 1, 1), (2, 2, 2), (3, 3, 3), (4, 4, 4)]
+
+/-! ## FN-6 across unlike headers and indirect calls -/
+
+-- U is the second type in f but supplies the first type in g. Its full
+-- ordinal stays at 1. T would move from 0 to 1 (FN-6, lines 1188–1196).
+private def unlikeHeaders (arg : String) : Program :=
+  withMain [
+    unitGeneric "f" [{ name := "T" }, { name := "U" }] 100
+      [callStmt "g" [cTerm (.num 1), tyN arg] 102],
+    unitGeneric "g" [nU64, { name := "V" }] 200
+      [callStmt "f" [tyP "u8", tyP "u8"] 202]]
+
+#eval show IO Unit from do
+  let v := runProbe (unlikeHeaders "U")
+  unless v == .accept do throw (IO.userError s!"unchanged second argument: {repr v}")
+
+#eval show IO Unit from do
+  let v := runProbe (unlikeHeaders "T")
+  if let .reject r := v then
+    if r.rule == "FN-6" && r.site == cat 102 107 then return
+  throw (IO.userError s!"displaced first argument: {repr v}")
+
+-- The only writer of bounce::<Array<u8, n>> is outside the component.
+-- The second slot travels through relay to invoke as the group I. Only
+-- calling I::run closes the cycle (FN-3, lines 1132–1134 and FN-6).
+private def indirectArray (length : CTerm) (runSecond : Bool) : Program :=
+  let gs := [u8Formal "skip", iGroup]
+  let plain : TyW := [.fnArg (here "plain") 0]
+  let writer := returnsCall "writer" [nU64]
+    (callW (here "relay") (mainAt 103 108) []
+      [plain, .fnArg (here "bounce") 1 :: tyN "Array" [tyP "u8", cTerm length]]) 100
+  let relay := returnsCall "relay" gs
+    (callW (here "invoke") (mainAt 123 128) [] [[.fnArg (here "skip") 0], tyN "I"]) 120
+  let invoke := returnsCall "invoke" gs
+    (if runSecond then callW (here "I") (mainAt 143 148) (member := some "run")
+     else callW (here "skip") (mainAt 143 148)) 140
+  let bounce := returnsCall "bounce" [{ name := "T" }]
+    (callW (here "relay") (mainAt 163 168) [] [plain, plain]) 160
+  nestedProgram [runIface, writer, relay, invoke, bounce] (callW (here "plain") (mainAt 403 419))
+
+#guard accepted (indirectArray (.name "n") false)
+#guard accepted (indirectArray (.num 1) true)
+
+-- The direct edge from writer is acyclic. Check the indirect edge's
+-- route, the supplier's site and the three rows of the argument by hand.
+#eval show IO Unit from do
+  let v := runProbe (indirectArray (.name "n") true)
+  let rows : List (Kernel.L3.Argument × List Nat) :=
+    [(.int 8 false, []), (.constant (.param 0), []), (.nominal (.prelude "Array") [], [0, 1])]
+  let cycle := ["invoke", "bounce", "relay", "invoke"].map fun n => (fnOf n).text
+  if let .reject r := v then
+    if r.rule == "FN-6" && r.site == mainAt 103 108 && r.repair.isSome &&
+        r.payload == cycle ++ [reprStr rows] then return
+  throw (IO.userError s!"indirect FN-6 at writer: {repr v}")
+
+-- struct P<T> { item: T; rest: Box<P<Option<T>>>; }
+-- P<Option<T>> supplies the changed argument. DIAG-1 (lines 2171–2172)
+-- and FN-6 (line 1205) select that type inside the field.
+private def recursiveField : Program :=
+  let p : DeclView :=
+    { kind := .struct, name := "P", generic := true, site := cat 7 8
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "item", ty := tyN "T", site := cat 14 22 },
+        { name := "rest", ty := tyN "Box" [tyN "P" [tyN "Option" [tyN "T"]]], site := cat 23 47 }]
+      argumentSites := [((0, 0), { argument := cat 20 21 }), ((1, 0), { argument := cat 29 46 }),
+        ((1, 1), { argument := cat 33 45 }), ((1, 2), { argument := cat 35 44 }),
+        ((1, 3), { argument := cat 42 43 })] }
+  withMain [.decl p]
+
+#eval show IO Unit from do
+  let v := runProbe recursiveField
+  if let .reject r := v then
+    if r.rule == "FN-6" && r.site == cat 33 45 then return
+  throw (IO.userError s!"FN-6 at P<Option<T>>: {repr v}")
+
+#eval show IO Unit from do
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture recursiveField [bundleModule]
+  let origins := (es.filter fun e => e.src == .decl bundleModule "P" && e.dst == e.src).map
+    fun e => (e.site, e.origin)
+  unless origins == [(cat 23 47, cat 33 45)] do
+    throw (IO.userError s!"FN-6 enclosing field and supplying type: {repr origins}")
+
+-- The same Pair<T> is written in apply's header and in an introduced
+-- member as Pair<X>. The member's X becomes T at index 1 (FN-3, FN-6).
+#eval show IO Unit from do
+  let x : Modules.Param := { name := "x", ty := tyN "Pair" [tyN "X"] }
+  let member : MemberView := { name := "pick", site := cat 30 56, sig := { params := [x] } }
+  let iface := { ifaceView "Pick" [member] (cat 20 24) [{ name := "X" }] with
+    argumentSites := [((0, 0), { argument := cat 42 49 })] }
+  let g : Generic := { name := "Pick", kind := "interface", group := some (here "Pick"), binders := ["T"] }
+  let y : Modules.Param := { name := "y", ty := tyN "Pair" [tyN "T"] }
+  let f := { fnView "apply" { generics := [{ name := "U" }, g], params := [y] } [] (cat 60 65) with
+    argumentSites := [((0, 0), { argument := cat 83 90 })] }
+  let p := constructed [pairOfT, .decl iface, .decl f]
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
+  let sites := (es.filter fun e => e.src == .decl bundleModule "apply" &&
+    e.dst == .decl bundleModule "Pair" && decide (e.args = [.typeParam 1])).map
+    fun e => (e.site, e.origin)
+  unless sites.length == 2 && sites.contains (f.site, cat 42 49) &&
+      sites.contains (f.site, cat 83 90) do
+    throw (IO.userError s!"FN-6 member and header: {repr sites}")
+
+-- Holder<fn work> supplies the function inside Box. Both the nominal
+-- and the function dependency retain the supplying type (FN-6).
+#eval show IO Unit from do
+  let action : Generic := { kind := "fn", name := "action", fnSig := some (i32Member "action" default).sig }
+  let holder : DeclView :=
+    { kind := .struct, name := "Holder", generic := true, site := cat 10 16
+      header := { generics := [action] } }
+  let ty := tyN "Box" [tyN "Holder" [[.fnArg (here "work") 0]]]
+  let host : DeclView :=
+    { kind := .struct, name := "Host", site := cat 41 45
+      fields := [{ name := "x", ty, site := cat 48 72 }]
+      argumentSites := [((0, 0), { argument := cat 51 71 }), ((0, 1), { argument := cat 55 70 })] }
+  let p := constructed [.decl holder, .decl (constantFn "work" "0" (cat 21 25) (cat 30 31)), .decl host]
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
+  let deps := (es.filter fun e => e.src == .decl bundleModule "Host").map
+    fun e => (e.dst.name, e.site, e.origin)
+  unless deps.length == 2 && ["Holder", "work"].all (fun n => deps.contains (n, cat 48 72, cat 55 70)) do
+    throw (IO.userError s!"FN-6 function supplied by a type: {repr deps}")
+
+-- In Box<Result<P<Option<T>>, P<Option<T>>>> both occurrences supply
+-- a changed argument (FN-6, DIAG-1). Replacing the second with P<T>
+-- keeps its dependency but removes just its rejection.
+private def fieldOccurrences (both : Bool) : Program :=
+  let t := tyN "T"
+  let growing := tyN "P" [tyN "Option" [t]]
+  let other := if both then growing else tyN "P" [t]
+  let stop := if both then 69 else 61
+  let spans := [cat 29 (stop - 1), cat 33 (stop - 2), cat 40 52, cat 42 51, cat 49 50] ++
+    (if both then [cat 54 66, cat 56 65, cat 63 64] else [cat 54 58, cat 56 57])
+  let p : DeclView :=
+    { kind := .struct, name := "P", generic := true, site := cat 7 8
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "item", ty := t, site := cat 14 22 },
+        { name := "rest", ty := tyN "Box" [tyN "Result" [growing, other]], site := cat 23 stop }]
+      argumentSites := ((0, 0), { argument := cat 20 21 }) ::
+        (indexed spans).map fun (i, s) => ((1, i), { argument := s }) }
+  withMain [.decl p]
+
+private def checkFieldOccurrences (both : Bool) : IO Unit := do
+  let p := fieldOccurrences both
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
+  let edges := es.filter fun e => e.src == .decl bundleModule "P" && e.dst == e.src
+  let sites := edges.map fun e => (e.site, e.origin)
+  let reports := (Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filterMap
+    fun (_, r) => if r.rule == "FN-6" then some r.site else none
+  let parent := cat 23 (if both then 69 else 61)
+  let second := cat 54 (if both then 66 else 58)
+  unless sites.length == 2 && sites.contains (parent, cat 40 52) &&
+      sites.contains (parent, second) && reports.contains (cat 40 52) &&
+      reports.length == (if both then 2 else 1) && reports.contains second == both do
+    throw (IO.userError s!"FN-6 repeated types ({both}): edges {repr sites}, reports {repr reports}")
+
+#eval checkFieldOccurrences true
+#eval checkFieldOccurrences false
+
+/-- The FN-6 report sites `moduleStaged` gives, and the sites and origins
+of the graph's edges from `src` to `dst`. -/
+private def fn6Sites (p : Program) (src dst : String) : List Site × List (Site × Site) :=
+  let es := Kernel.L3.WrittenGraph.build fixtureParams l3Fixture p [bundleModule]
+  let reports := (Kernel.moduleStaged fixtureParams l3Fixture p bundleModule).filterMap
+    fun (_, r) => if r.rule == "FN-6" then some r.site else none
+  (reports, (es.filter fun e => e.src == .decl bundleModule src && e.dst == .decl bundleModule dst).map
+    fun e => (e.site, e.origin))
+
+-- struct A<T> { b: Box<B<T>>; }  struct B<T> { a: Box<A<Option<T>>>; }
+-- Only B's edge to A changes its argument, so the one report is the
+-- supplying A<Option<T>> inside B's field; A's forwarding B<T> keeps its
+-- own origin and is not reported (FN-6 line 1205, DIAG-1).
+private def mutualFields : Program :=
+  let t := tyN "T"
+  let a : DeclView :=
+    { kind := .struct, name := "A", generic := true, site := cat 7 8
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "b", ty := tyN "Box" [tyN "B" [t]], site := cat 14 28 }]
+      argumentSites := [((0, 0), { argument := cat 17 26 }), ((0, 1), { argument := cat 21 25 }),
+        ((0, 2), { argument := cat 23 24 })] }
+  let b : DeclView :=
+    { kind := .struct, name := "B", generic := true, site := cat 40 41
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "a", ty := tyN "Box" [tyN "A" [tyN "Option" [t]]], site := cat 47 70 }]
+      argumentSites := [((0, 0), { argument := cat 50 69 }), ((0, 1), { argument := cat 54 68 }),
+        ((0, 2), { argument := cat 56 67 }), ((0, 3), { argument := cat 63 64 })] }
+  withMain [.decl a, .decl b]
+
+#eval show IO Unit from do
+  let (reports, back) := fn6Sites mutualFields "B" "A"
+  let (_, forth) := fn6Sites mutualFields "A" "B"
+  unless reports == [cat 54 68] && back == [(cat 47 70, cat 54 68)] && forth == [(cat 14 28, cat 21 25)] do
+    throw (IO.userError s!"FN-6 across two structs: reports {repr reports}, B→A {repr back}, A→B {repr forth}")
+
+-- enum E<T> { Leaf, Node(Box<E<Option<T>>>) }
+-- A variant's payload field supplies the argument as a struct field does.
+private def recursiveVariant : Program :=
+  let e : DeclView :=
+    { kind := .enum, name := "E", generic := true, variants := ["Leaf", "Node"], site := cat 5 6
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "next", variant := some "Node", site := cat 23 41
+                   ty := tyN "Box" [tyN "E" [tyN "Option" [tyN "T"]]] }]
+      argumentSites := [((0, 0), { argument := cat 23 40 }), ((0, 1), { argument := cat 27 39 }),
+        ((0, 2), { argument := cat 29 38 }), ((0, 3), { argument := cat 36 37 })] }
+  withMain [.decl e]
+
+#eval show IO Unit from do
+  let (reports, edges) := fn6Sites recursiveVariant "E" "E"
+  unless reports == [cat 27 39] && edges == [(cat 23 41, cat 27 39)] do
+    throw (IO.userError s!"FN-6 in a variant payload: reports {repr reports}, edges {repr edges}")
+
+-- struct Holder<fn action: fn() -> i32> {}  struct S<T> { h: Holder<fn f::<T>>; }
+-- fn f<T>() -> i32 { g::<S<Option<T>>>(); return 0; }
+-- The cycle is f → S → f. S forwards T, and f's S<Option<T>> inside the
+-- call's type argument changes it, so FN-6 reports that type, not the
+-- call to g, which supplies only the enclosing argument (line 1205).
+private def callTypeArgument : Program :=
+  let action : Generic := { kind := "fn", name := "action", fnSig := some (i32Member "action" default).sig }
+  let holder : DeclView :=
+    { kind := .struct, name := "Holder", generic := true, site := cat 10 16
+      header := { generics := [action] } }
+  let s : DeclView :=
+    { kind := .struct, name := "S", generic := true, site := cat 40 41
+      header := { generics := [{ name := "T" }] }
+      fields := [{ name := "h", ty := tyN "Holder" [.fnArg (here "f") 1 :: tyN "T"], site := cat 47 67 }]
+      argumentSites := [((0, 0), { argument := cat 50 66 }), ((0, 2), { argument := cat 64 65 })] }
+  let sig : Sig := { generics := [{ name := "T" }], results := [{ name := "result", ty := tyP "i32" }], row := [.lit "pure"] }
+  let f := fnView "f" sig
+    [callStmt "g" [tyN "S" [tyN "Option" [tyN "T"]]] 100, stmt (.ret [.atom (lit "0" "i32" (cat 130 131))]) (cat 125 132)]
+    (cat 90 91)
+  let f := { f with argumentSites := [((1, 1), { argument := cat 104 116 }),
+    ((1, 2), { argument := cat 106 115 }), ((1, 3), { argument := cat 113 114 })] }
+  withMain [.decl holder, .decl s, .decl f, unitGeneric "g" [{ name := "T" }] 200]
+
+#eval show IO Unit from do
+  let (reports, edges) := fn6Sites callTypeArgument "f" "S"
+  let (_, back) := fn6Sites callTypeArgument "S" "f"
+  unless reports == [cat 104 116] && edges == [(cat 100 105, cat 104 116)] &&
+      back == [(cat 47 67, cat 50 66)] do
+    throw (IO.userError s!"FN-6 in a call's type argument: reports {repr reports}, f→S {repr edges}, S→f {repr back}")
+
+/-! ## FN-2 argument laws -/
+
+-- An empty interface between two type parameters contributes no
+-- position. The later parameters keep their written indices.
+open Kernel.L3 in
+#guard
+  let empty := ifaceView "I" [] default
+  let d := { outer2Def with header := { outer2Def.header with
+    generics := [{ name := "T" }, iGroup, u8Formal "w", nU64, { name := "U" }] } }
+  let p := bundleProgram rootMain { items := [.decl empty, .decl d] }
+  let sc := NameScope.of fixtureParams l3Fixture p bundleModule rootMain d
+  (groupScope sc iGroup).isSome &&
+    parameters sc == [(⟨0, .ty, 0⟩, 0, 0), (⟨1, .fn, 0⟩, 2, 0),
+      (⟨2, .const, 0⟩, 3, 0), (⟨3, .ty, 1⟩, 4, 0)] &&
+    ordinal? (header sc) .ty 1 == some 3 && ordinal? (header sc) .ty 2 == none
+
+open Kernel.L3 in
+#guard
+  let xs : List Argument := [.unit, .function (fnOf "g") [], .constant (.lit 2), .int 8 false]
+  let arg := Argument.function (fnOf "f") [.fnParam 0, .nominal (.prelude "Array")
+    [.typeParam 1, .constant (.op "+" (.param 0) (.lit 1))]]
+  (match substitute xs arg with
+   | some (.function f [.function g [], .nominal (.prelude "Array") [.int 8 false, .constant (.lit 3)]]) =>
+     f == fnOf "f" && g == fnOf "g"
+   | _ => false) && (substitute xs (.function (fnOf "f") [.typeParam 2])).isNone
+
+-- FN-2 condition 1 requires Cap's const argument. TYPE-12 gives Array
+-- both a runtime spelling and one with an explicit capacity.
+#guard
+  let inv := Inventory.of [("Cap", { cparams := 1 })]
+  let id := Kernel.DeclId.program bundleModule "Cap"
+  match instantiationFaults inv [] default (.named id [] []) with
+  | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
+  | _ => false
+#guard
+  let inv := Inventory.of [("Cap", { cparams := 1 })]
+  let id := Kernel.DeclId.program bundleModule "Cap"
+  (instantiationFaults inv [] default (.named id [] [.lit 1])).isEmpty &&
+    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [])).isEmpty &&
+    (instantiationFaults inv [] default (.named (.prelude "Array") [.unit] [.lit 1])).isEmpty
+
+-- TYPE-12 gives Slots and Ring the same two forms. Neither accepts
+-- a second capacity or an omitted element type [FN-2 condition 1].
+#guard ["Slots", "Ring"].all fun name =>
+  let check := fun ts cs => instantiationFaults (Inventory.of []) [] default (.named (.prelude name) ts cs)
+  (check [.unit] []).isEmpty && (check [.unit] [.lit 0]).isEmpty &&
+    [check [] [], check [.unit] [.lit 0, .lit 1]].all fun rs =>
+      match rs with
+      | [r] => r.rule == "FN-2" && r.payload.head? == some "condition 1"
+      | _ => false
+
+-- FN-2 condition 1 locates the missing const at the type that writes
+-- the instantiation. DIAG-4 gives one rejection for this occurrence.
+-- The module beside `struct Cap<const n: u64> {}` gives one such
+-- report at each site, in order, and no other FN-2 report.
+private def checkCapReports (items : List ItemView) (sites : List Site) : IO Unit := do
+  let cap : DeclView := {
+    kind := .struct, name := "Cap", site := cat 2 30, header := { generics := [nU64] } }
+  let p := constructed (.decl cap :: items)
+  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
+    if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
+  let expected := sites.map fun s => (Stage.semantic, s, some "condition 1")
+  unless reports == expected do
+    throw (IO.userError s!"Expected {reprStr expected}\nGot {reprStr reports}")
+
+private def checkCapSite (inner : String) (extra : List ItemView) (site : Site) : IO Unit := do
+  let holder : DeclView := {
+    kind := .struct, name := "Holder", site := cat 32 70,
+    fields := [{ name := "item", ty := tyN "Option" [tyN inner], site := cat 48 66 }],
+    argumentSites := [((0, 0), { argument := cat 54 65 }), ((0, 1), { argument := cat 61 64 })] }
+  checkCapReports (.decl holder :: extra) [site]
+
+-- In Option<Cap>, only Cap fails.
+#eval checkCapSite "Cap" [] (cat 61 64)
+
+-- In Option<Arg>, the only Cap is in the binding Arg : I<Cap>.
+-- Expanding Arg at the field cannot move Cap's rejection there.
+#eval show IO Unit from do
+  let i := ifaceView "I" [] (cat 72 90) [{ name := "T" }]
+  let b := { bindingView "Arg" "I" [tyN "Cap"] [] (cat 92 116) with
+    argumentSites := [((0, 0), { argument := cat 106 112 }), ((0, 1), { argument := cat 108 111 })] }
+  checkCapSite "Arg" [.decl i, .decl b] (cat 108 111)
+
+-- A function's parameter and result types are header roots 0 and 1
+-- of its written applications, as a field's is.
+private def capFn (params results : List Param) (sites : List ((Nat × Nat) × ArgumentSites)) :
+    DeclView := {
+  kind := .func, name := "f", body := true, site := cat 32 70,
+  header := { params, results, row := [.lit "pure"] }, argumentSites := sites }
+
+-- `fn f(x: Cap)`: the report is at the written `Cap`, not at `f`.
+#eval checkCapReports [.decl (capFn [{ name := "x", ty := tyN "Cap" }] []
+  [((0, 0), { argument := cat 43 46 })])] [cat 43 46]
+
+-- `fn f() -> r: Cap`: likewise at the result's `Cap`.
+#eval checkCapReports [.decl (capFn [] [{ name := "r", ty := tyN "Cap" }]
+  [((0, 0), { argument := cat 50 53 })])] [cat 50 53]
+
+-- `fn f(x: Option<Arg>)` with `binding Arg : I<Cap> {}`: only the
+-- binding writes `Cap`, so `f` gets no report of its own.
+#eval show IO Unit from do
+  let i := ifaceView "I" [] (cat 72 90) [{ name := "T" }]
+  let b := { bindingView "Arg" "I" [tyN "Cap"] [] (cat 92 116) with
+    argumentSites := [((0, 0), { argument := cat 106 112 }), ((0, 1), { argument := cat 108 111 })] }
+  let f := capFn [{ name := "x", ty := tyN "Option" [tyN "Arg"] }] []
+    [((0, 0), { argument := cat 43 54 }), ((0, 1), { argument := cat 50 53 })]
+  checkCapReports [.decl f, .decl i, .decl b] [cat 108 111]
+
+-- FN-2 compares kinds in order. The key separates types from consts,
+-- so it cannot distinguish these two orders inside a nominal argument.
+private def arrayArgs (xs : List Kernel.L3.Argument) : List Kernel.L3.Argument :=
+  [.nominal (.prelude "Array") xs]
+
+#guard
+  let xs := arrayArgs [.unit, .constant (.lit 1)]
+  let ys := arrayArgs [.constant (.lit 1), .unit]
+  Kernel.L3.encoding.pack ⟨fnOf "f", xs⟩ == Kernel.L3.encoding.pack ⟨fnOf "f", ys⟩ &&
+    Kernel.L3.closedArgs xs && Kernel.L3.closedArgs ys
+#guard !Kernel.L3.sameKinds (arrayArgs [.unit, .constant (.lit 1)]) (arrayArgs [.constant (.lit 1), .unit])
+
+-- Follow a callback through a second nominal, skipping any function
+-- positions inside the nominal. Different declarations and the two
+-- capacity forms can already be distinguished by the type projection.
+open Kernel.L3 in
+#guard
+  let left : Argument := .nominal (.prelude "Array") [.unit, .constant (.lit 1)]
+  let right : Argument := .nominal (.prelude "Array") [.constant (.lit 1), .unit]
+  let outer := fun x => Argument.function (fnOf "g") [.nominal (.prelude "Box") [x]]
+  !sameKinds [outer left] [outer right] &&
+    sameKinds [left] (arrayArgs [.unit]) &&
+    sameKinds [left] [.nominal (.program rootMod "S") [.constant (.lit 1), .unit]] &&
+    sameKinds [.nominal (.program rootMod "S") [.unit, .function (fnOf "f") []]]
+      [.nominal (.program rootMod "S") [.function (fnOf "g") [.unit], .unit]]
+
+-- The two written lengths differ. After nominal function erasure
+-- the two retained positions still need FN-2's order comparison.
+open Kernel.L3 in
+#guard
+  let wrap := fun xs => [fnArgument "g" [.nominal (.program rootMod "S") xs]]
+  let xs := wrap [.unit, fnArgument "h", .constant (.lit 0)]
+  let ys := wrap [.constant (.lit 0), .unit]
+  let zs := wrap [.unit, .constant (.lit 0)]
+  let key := fun args => encoding.pack ⟨fnOf "f", args⟩
+  key xs == key ys && key xs == key zs && sameKinds xs zs && !sameKinds xs ys
+
+-- The expansion law quantifies over arbitrary scopes, including one
+-- reading a different interface record from the module's inventory.
+-- The interface sees the second B, whose entry reads the first B in
+-- main.wf. Both have the same module and spelling.
+private def repeatedBindingScope : NameScope :=
+  let first := bindingView "B" "I" []
+    [{ member := "run", fn := here "plain", site := mainAt 62 65 }] (mainAt 60 61)
+  let second := bindingView "B" "I" []
+    [{ member := "run", fn := here "outer2", targs := [tyN "B"], site := mainAt 82 88 }] (mainAt 80 81)
+  let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootIface, {}), (dataIface, { items := [.decl second] }),
+     (rootMain, { items := [runIface, plainDef, outer2Def, first, second].map ItemView.decl })]
+  NameScope.of fixtureParams l3Fixture p rootMod dataIface second
+
+#guard
+  match Kernel.L3.FullArguments.read repeatedBindingScope none default [tyN "B"] with
+  | some [.function f [.function g []]] => f == fnOf "outer2" && g == fnOf "plain"
+  | _ => false
+#guard
+  match expandArgs repeatedBindingScope none default [tyN "B"] with
+  | (some [.entry f [.entry g [] _] _], []) => f == fnOf "outer2" && g == fnOf "plain"
+  | _ => false
+
+-- The first B here supplies u8 and the second supplies unit. Reading
+-- C's application must use the B visible in C's own declaration.
+private def repeatedTypeScope : NameScope :=
+  let i := ifaceView "I" [] (mainAt 50 51) [{ name := "T" }]
+  let first := bindingView "B" "I" [tyP "u8"] [] (mainAt 60 61)
+  let second := bindingView "B" "I" [tyP "unit"] [] (mainAt 80 81)
+  let c := bindingView "C" "I" [tyN "B"] [] (mainAt 90 91)
+  let p := moduleProgram [[]] [rootMain, rootIface, graphFile] (mainGraph "small" true)
+    [(rootIface, {}), (dataIface, { items := [.decl second, .decl c] }),
+     (rootMain, { items := [i, first, second, c].map ItemView.decl })]
+  NameScope.of fixtureParams l3Fixture p rootMod dataIface second
+
+private def repeatedTypeItems := [tyN "Result" [tyN "B", tyN "C"]]
+
+#guard
+  match Kernel.L3.FullArguments.read repeatedTypeScope none default repeatedTypeItems with
+  | some [.nominal (.prelude "Result") [.unit, .int 8 false]] => true
+  | _ => false
+#guard
+  match expandArgs repeatedTypeScope none default repeatedTypeItems with
+  | (some [.ty (.named (.prelude "Result") [.unit, .int 8 false] [])], []) => true
+  | _ => false
+
+-- FN-3 admits an empty binding but forbids publishing a group with
+-- an extra member (condition 4). Before inventory validation the same
+-- reference and site can accompany either declaration in one program.
+private def emptyBindingPair : NameScope × DeclView × DeclView :=
+  let i := ifaceView "I" [] (cat 2 9)
+  let good := bindingView "B" "I" [] [] (cat 10 39)
+  let bad := { good with entries := [{ member := "extra", fn := here "f", site := cat 24 34 }] }
+  let p := constructed [.decl i, .decl good, .decl bad]
+  (NameScope.of fixtureParams l3Fixture p bundleModule constructedFile good, good, bad)
+
+-- A cached empty application cannot validate the other declaration.
+#guard
+  let (sc, good, bad) := emptyBindingPair
+  let read := bindingItems 2 sc (.decl bundleModule "B")
+  match (read good).run [], (read bad).run [] with
+  | .ok ([], memo), .error none =>
+    match (read bad).run memo with
+    | .error none => true
+    | _ => false
+  | _, _ => false
+
+-- The entry reader caches failures too. Check both visit orders.
+#guard
+  let (sc, good, bad) := emptyBindingPair
+  let read := bindingArgsAt 2 sc (.decl bundleModule "B")
+  match (read good).run [], (read bad).run [] with
+  | (some [], success), (none, failure) =>
+    match (read bad).run' success, (read good).run' failure with
+    | none, some [] => true
+    | _, _ => false
+  | _, _ => false
+
+-- A hand-built bundle also lists the standard module's file. In each
+-- module A, B and C lead to X. The bundle's X selects std::A and the
+-- standard module's X ends the chain. Six stored declarations thus give
+-- eight distinct binding visits, through applications or through entries.
+private def sharedFileScope (entries : Bool) : NameScope :=
+  let file : FileId := (["lib"], "module.wfm")
+  let iface := if entries then runIface else ifaceView "I" [] default [{ name := "T" }]
+  let link := fun (name : String) (args : List TyW) =>
+    if entries then bindingView name "I" []
+      [{ member := "run", fn := here "swap", targs := args, site := default }] default
+    else bindingView name "I" args [] default
+  let first := link "A" [tyN "B"]
+  let bridge := link "X" [[.name (stdP ["A"]) 0]]
+  let last := link "X" (if entries then [] else [tyP "unit"])
+  let ds := [iface, first, link "B" [tyN "C"], link "C" [tyN "X"], last]
+  let p : Program :=
+    { host := { files := [file] }, stdRoot := ["lib"],
+      main := .bundle [rootMain, file], graphs := [(["lib"], { rows := [row [] []] })],
+      records := [(rootMain, { items := [.decl bridge] }), (file, { items := ds.map ItemView.decl })] }
+  NameScope.of fixtureParams l3Fixture p rootMod rootMain bridge
+
+#guard
+  let sc := sharedFileScope false
+  declCount sc.p == 6 &&
+    (match Kernel.L3.FullArguments.read sc none default [tyN "A"] with
+    | some [.unit] => true
+    | _ => false)
+#guard
+  let sc := sharedFileScope false
+  match groupTarget sc none default (here "A") with
+  | some (.binding r b) => ((bindingItems 8 sc r b).run []).toOption.isSome
+  | _ => false
+-- A completed value is available even when the remaining depth
+-- would be insufficient to compute it from scratch.
+#guard
+  let sc := sharedFileScope false
+  match groupTarget sc none default (here "A") with
+  | some (.binding r b) =>
+    let shallow := bindingItems 1 sc r b
+    match (bindingItems 8 sc r b).run [], shallow.run [] with
+    | .ok ([.ty .unit], memo), .error none =>
+      match shallow.run memo with
+      | .ok ([.ty .unit], _) => true
+      | _ => false
+    | _, _ => false
+  | _ => false
+#guard
+  match expandArgs (sharedFileScope false) none default [tyN "A"] with
+  | (some [.ty .unit], []) => true
+  | _ => false
+#guard
+  let sc := sharedFileScope true
+  declCount sc.p == 6 && (Kernel.L3.FullArguments.read sc none default [tyN "A"]).isSome &&
+    ((expandArgsAt 8 sc none default [tyN "A"]).run' []).1.isSome
+#guard (expandArgs (sharedFileScope true) none default [tyN "A"]).1.isSome
+
+-- The other consumers of the same binding paths need all eight visits too.
+-- Interface lookup checks A's complete application before selecting a member.
+#guard
+  let sc := sharedFileScope false
+  match groupTarget sc none default (here "A") with
+  | some (.binding r b) => (bindingInterface sc r b).isSome
+  | _ => false
+
+-- TYPE-9 keeps the site of the type after the expanded function argument.
+#guard
+  let sc := sharedFileScope true
+  let c := callW (here "f") (cat 10 20) [] [tyN "A", tyP "u8"]
+  callTypeSites { sc, inv := Inventory.of [], bounds := [] } 0 c id == [(Ty.u8, c.site)]
+
+private def aRun : Modules.Path := ⟨.here, ["A", "run"]⟩
+
+-- FN-6 follows the selected entry of A.run to swap.
+#guard
+  let sc := sharedFileScope true
+  let d := fnView "caller" {} [callStmt "f" [[.fnArg aRun 0]] 50] default
+  let edges := Kernel.L3.WrittenGraph.edgesOf (NameScope.of sc.pr sc.l3 sc.p sc.m sc.f d)
+  edges.head?.any (·.dst == .prel "swap")
+
+-- FN-4 reads A while expanding the list, or A.run while resolving a raw
+-- function. Give the fixture's swap the member signature for this comparison.
+-- The last actual in either list disagrees with fn work() -> unit.
+private def deepRefinement (group : Bool) : Bool :=
+  let sc := sharedFileScope true
+  let l3 := { sc.l3 with prelSig := fun n => if n == "swap" then some u8Sig else sc.l3.prelSig n }
+  let work : Generic := { name := "work", kind := "fn", fnSig := some unitSig }
+  let gs := if group then [u8Formal "first", work] else [work]
+  let receiver := NameScope.of sc.pr l3 sc.p sc.m sc.f (unitDecl "f" gs 100)
+  let site := cat 30 40
+  let args : List (TyW × Site) := if group then
+      [(tyN "A", cat 20 21), (.fnArg (here "box_new") 1 :: tyP "u8", site)]
+    else [([.fnArg aRun 0], site)]
+  match refineArguments { sc with l3 } receiver none args with
+  | [(.semantic, r)] => r.rule == "FN-4" && r.payload.head? == some "condition 1" && r.site == site
+  | _ => false
+
+#guard deepRefinement true
+#guard deepRefinement false
+
+/-! ## FN-2 report sites of condition 2 and nested condition 1 -/
+
+-- FN-2 conditions 1 and 2 are reported "at the call or the type that
+-- writes the instantiation", once each [DIAG-4]. These cases sit
+-- beside `struct N<T: Int> {}` and `struct K<const n: u64> {}`.
+private def checkFn2Sites (items : List ItemView) (expected : List (Site × String)) : IO Unit := do
+  let n : DeclView := {
+    kind := .struct, name := "N", site := cat 2 14, header := { generics := [{ name := "T", bound := some "Int" }] } }
+  let k : DeclView := {
+    kind := .struct, name := "K", site := cat 15 30, header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] } }
+  let p := constructed (.decl n :: .decl k :: items)
+  let reports := (moduleStaged fixtureParams l3Fixture p bundleModule).filterMap fun (stage, r) =>
+    if r.rule == "FN-2" then some (stage, r.site, r.payload.head?) else none
+  let want := expected.map fun (s, c) => (Stage.semantic, s, some c)
+  unless reports == want do
+    throw (IO.userError s!"Expected {reprStr want}\nGot {reprStr reports}")
+
+-- `struct H { item: Option<N<f64>> }`: N<f64> is written at [61,70).
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 76,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyP "f64"]], site := cat 48 72 }],
+    argumentSites := [((0, 0), { argument := cat 54 71 }), ((0, 1), { argument := cat 61 70 }),
+      ((0, 2), { argument := cat 63 67 })] }]
+  [(cat 61 70, "condition 2")]
+
+-- `fn f(x: N<f64>) pure {}`: at the written N<f64>, not at f.
+#eval checkFn2Sites [.decl {
+    kind := .func, name := "f", body := true, site := cat 32 70,
+    header := { params := [{ name := "x", ty := tyN "N" [tyP "f64"] }], row := [.lit "pure"] },
+    argumentSites := [((0, 0), { argument := cat 43 50 }), ((0, 1), { argument := cat 45 49 })] }]
+  [(cat 43 50, "condition 2")]
+
+-- `interface I<T> {}` and `binding Arg : I<N<f64>> {}`: the binding
+-- writes N<f64> at [108,115), so it is rejected there, used or not.
+private def badBinding : List ItemView :=
+  let i := ifaceView "I" [] (cat 72 90) [{ name := "T" }]
+  let b := { bindingView "Arg" "I" [tyN "N" [tyP "f64"]] [] (cat 92 120) with
+    argumentSites := [((0, 0), { argument := cat 106 116 }), ((0, 1), { argument := cat 108 115 }),
+      ((0, 2), { argument := cat 110 114 })] }
+  [.decl i, .decl b]
+
+#eval checkFn2Sites badBinding [(cat 108 115, "condition 2")]
+
+-- `struct H { item: Option<Arg> }` writes no N<f64> of its own.
+#eval checkFn2Sites (.decl {
+    kind := .struct, name := "H", site := cat 32 70,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "Arg"], site := cat 48 66 }],
+    argumentSites := [((0, 0), { argument := cat 54 65 }), ((0, 1), { argument := cat 61 64 })] } ::
+  badBinding) [(cat 108 115, "condition 2")]
+
+-- `struct H { item: Option<Option<K>> }`: only the innermost K, at
+-- [68,69), misses its const argument [FN-2 condition 1].
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 76,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "Option" [tyN "K"]], site := cat 48 72 }],
+    argumentSites := [((0, 0), { argument := cat 54 71 }), ((0, 1), { argument := cat 61 70 }),
+      ((0, 2), { argument := cat 68 69 })] }]
+  [(cat 68 69, "condition 1")]
+
+-- `struct H<T: Int> { item: Option<N<T>> }`: the forwarded T is judged
+-- by its own bound, which admits it [FN-2 condition 2].
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 76,
+    header := { generics := [{ name := "T", bound := some "Int" }] },
+    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyN "T"]], site := cat 48 72 }],
+    argumentSites := [((0, 0), { argument := cat 54 71 }), ((0, 1), { argument := cat 61 70 }),
+      ((0, 2), { argument := cat 63 64 })] }] []
+
+-- `fn f<T>()` and `fn g() { f::<N<f64>>(); }`: N<f64> is written at
+-- [210,216) inside the call's type arguments, root 1 after g's result.
+#eval show IO Unit from do
+  let .decl g := unitGeneric "g" [] 200 [callStmt "f" [tyN "N" [tyP "f64"]] 202]
+    | throw (IO.userError "g is a declaration")
+  checkFn2Sites [unitGeneric "f" [{ name := "T" }] 100,
+      .decl { g with argumentSites := [((1, 1), { argument := cat 210 216 })] }]
+    [(cat 210 216, "condition 2")]
+
+-- `struct H { item: Option<N<f64, f64>> }`: two type arguments for one
+-- parameter are condition 1 alone. No f64 is paired with T's bound.
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 80,
+    fields := [{ name := "item", ty := tyN "Option" [tyN "N" [tyP "f64", tyP "f64"]], site := cat 48 78 }],
+    argumentSites := [((0, 0), { argument := cat 54 77 }), ((0, 1), { argument := cat 61 76 }),
+      ((0, 2), { argument := cat 63 67 }), ((0, 3), { argument := cat 69 73 })] }]
+  [(cat 61 76, "condition 1")]
+
+-- `struct H<const n: N<f64>> {}`: the const formal's type is a root
+-- after the applications. Its own argument violates T's Int bound.
+#eval checkFn2Sites [.decl {
+    kind := .struct, name := "H", site := cat 32 60,
+    header := { generics := [{ name := "n", kind := "const", ty := tyN "N" [tyP "f64"] }] },
+    argumentSites := [((0, 0), { argument := cat 50 56 }), ((0, 1), { argument := cat 52 55 })] }]
+  [(cat 50 56, "condition 2")]
 
 end Kernel.Modules.Fixtures.Chapter6Testing
