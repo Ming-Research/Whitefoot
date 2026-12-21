@@ -14,8 +14,9 @@ On main (f9a0dc310), the new checker already decides a function's written requir
 `decides` covers Bounds, IntegerDomain, ConversionDomain, RangeFormation, CallRequirement and Postcondition. A function
 keeps the active verdict when any of these holds:
 
-- it has a local or loop-header invariant record (`Kept::NotJudged`);
-- it has a certificate (`SourceProof`);
+- it has a local invariant (a `SourceProof` record, kind `LocalInvariant`, its certificate included) or a loop-header
+  invariant (a `LoopInvariant` record, kind `HeaderInvariant`): neither kind is in `decides`, so `deciding` keeps the
+  function as `Kept::NotJudged` (`kernel/sources/obligations.rs`, `kind`);
 - it has a type-invariant requirement or a carried record (`Kept::TypeInvariant`, `NotJudged`);
 - it has a range fact, an inconclusive range obligation or a certified loop (`Kept::Range`);
 - a record is unanswered, unformed or unselected.
