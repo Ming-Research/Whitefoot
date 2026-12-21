@@ -530,6 +530,67 @@ theorem slots {evs : List (InvEv (Loc Ty) String)} (k : Case d)
     · exact RowEditClass.slot_words_kept (Or.inl ⟨t, ad⟩) ap.proper ap.base
     · exact RowEditClass.slot_words_kept (Or.inr (Or.inl (by rw [hplace]; rfl))) ap.proper ap.base
 
+/-- A non-read access of the case keeps every selection `w0` of its holder
+whose known path takes no referent step, beside the witness `k.w` the walk
+carries: REF-2's tests read only what the binding holds, the places the
+judgment's answers exclude are the same for both, and the proved walk keeps
+what `w0`'s own known path reads (`RowEdit.rowEditKnown`). -/
+theorem keeps_selected (k : Case d) (nr : k.x.access.kind ≠ .read) {w0 : RowSelection Ty}
+    (known : w0.Known d.R.tc (d.R.val d.m d.f) d.f.act k.x.before (d.R.rootTy d.st.frames k.x.before) d.b k.h)
+    (hd : .deref ∉ w0.loc.known.steps) :
+    k.x.Keeps k.h w0 := by
+  have held : w0.held = k.w.held := Option.some.inj (known.1.symm.trans k.witness.1.1)
+  have targets : w0.targets = k.w.targets := by
+    have places := known.2.1
+    rw [held, k.witness.1.2.1] at places
+    exact (Option.some.inj places).symm
+  have tests : keepsTests d.strand (d.m.originOf d.strand) k.x.access w0 = true := by
+    have same : keepsTests d.strand (d.m.originOf d.strand) k.x.access w0 =
+        keepsTests d.strand (d.m.originOf d.strand) k.x.access k.w := by
+      unfold keepsTests
+      rw [held, targets]
+    rw [same]
+    exact k.tests_of k.answers
+  obtain ⟨_, _, cert⟩ := k.certificate
+  have ap := k.apart k.answers nr
+  have proper : ∀ q ∈ w0.targets, machineRel.properPrefix k.x.access.place q = false := by
+    rw [targets]
+    exact ap.proper
+  have base : ∀ b ∈ w0.held.base, k.x.access.place.covers b = false := by
+    rw [held]
+    exact ap.base
+  obtain ⟨_, _, _, events, _⟩ := k.atEvent
+  rcases k.place_cases cert nr with ⟨t, ad⟩ | ⟨y0, hplace, clause⟩
+  · have binds := typed_bindings_kept events k.member known rfl ad
+    have words := (RowEdit.rowEditKnown (lawful d) k.ranges k.x.advance hd binds tests known
+      (Or.inr (Or.inr (Or.inl ⟨t, ad⟩)))).1
+    simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]
+    exact ⟨⟨tests, words⟩, RowEditClass.slot_words_kept (Or.inl ⟨t, ad⟩) proper base⟩
+  · obtain ⟨hn1, hn2, hn3⟩ := k.binder_ne nr clause
+    have binds : RowEdit.bindingsKept d.f.act k.h.name w0.loc.root k.x.access := by
+      refine .inr ⟨fun eq => ?_, ?_⟩
+      · rw [hplace] at eq
+        exact hn1 (Root.binding.inj eq).2
+      · cases hr : w0.loc.root with
+        | refParam x =>
+          show k.x.access.place.root ≠ Root.binding d.f.act (entryName x)
+          intro eq
+          rw [hplace] at eq
+          exact hn2 x (Root.binding.inj eq).2
+        | state x =>
+          have atomic := RowBinding.state_root_at (d := d) k.prefix_of k.member known.2.2.1 x
+            (by rw [← loc_root_known w0.loc]; exact hr)
+          intro eq
+          rw [hplace] at eq
+          exact hn3 x atomic (Root.binding.inj eq).2
+        | binding x => exact trivial
+        | constant x => exact trivial
+    have whole : k.x.access.place.path = [] := by rw [hplace]; rfl
+    have words := (RowEdit.rowEditKnown (lawful d) k.ranges k.x.advance hd binds tests known
+      (Or.inr (Or.inl whole))).1
+    simp only [RowAccess.Keeps, keepsAccess, Bool.and_eq_true]
+    exact ⟨⟨tests, words⟩, RowEditClass.slot_words_kept (Or.inr (Or.inl whole)) proper base⟩
+
 /-- The conclusions of `RowEditShares` for the case. -/
 theorem conclude (k : Case d)
     (editRoots : k.x.access.kind ≠ .read → d.R.rootTy d.st.frames k.x.after = d.R.rootTy d.st.frames k.x.before) :
