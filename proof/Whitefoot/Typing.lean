@@ -660,6 +660,13 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
   | some decl =>
     if decl.isOpaque then
       emit .semantic (condRej "TYPE-2" 1 c.site [id.text])
+      -- Opacity prevents a value. The written list can still disagree
+      -- with the constructor header at this same node.
+      let fault := do
+        let args ← (expandArgs cx.sc pt c.site c.bare).1
+        let header ← L3.constructionHeader cx.sc id
+        constructionFault c id header args
+      if let some r := fault then emit .semantic r
       pure none
     else
       note cx.sc id (fun r => .construct r (c.args.map (·.1))) c.site
