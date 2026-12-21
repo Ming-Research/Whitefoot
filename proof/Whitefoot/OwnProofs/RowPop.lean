@@ -337,7 +337,7 @@ private theorem shorten_storage (k : d.toRowRun.TakeAccesses pre p dest s prior)
 theorem rowPopShares : RowPopShares := by
   intro C P Ty _ _ d pre e s prior G x sa h w
   dsimp only
-  intro boundary _ atEvent facts edit _ _ roots shared member survives valid _ witness
+  intro boundary _ atEvent facts edit _ roots shared member survives valid _ witness
   obtain ⟨p, dest, rfl, nonread, place⟩ := edit
   have event := atEvent
   obtain ⟨post, _, _, events, _⟩ := event

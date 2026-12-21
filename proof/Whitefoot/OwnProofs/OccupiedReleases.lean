@@ -813,6 +813,13 @@ theorem live_after_event (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : E
   case call _ _ _ dest _ => cases dest <;> exact id
   all_goals simp [binds]
 
+/-- Every operand an accepted event moves passes the judgment of a
+consumption [OWN-1]. -/
+theorem moved_operands_ok (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : Ev Ty)
+    (clean : (evStep c a e).2 = []) :
+    ∀ p, Leaf.use p .move ∈ e.operands → consumeRejection c p = none :=
+  ((event_live c a ha e).2 clean).1
+
 /-! ## The consuming accesses of one event -/
 
 private def staticTakes (xs : List (SAccess Ty)) := xs.filter fun z => z.kind == .consume
@@ -1439,7 +1446,7 @@ private theorem ordinary_of_release {a : AState Ty} {es : List (Ev Ty)}
   cases e <;> first | exact ⟨_, rfl⟩ | simp only [ends, hn] at last; contradiction
 
 omit [DecidableEq Ty] in
-private theorem own_names {prog : Program Ty} {b : Body Ty}
+private theorem own_names {prog : OwnProgram Ty} {b : Body Ty}
     (hn : namesFormed prog = true) (hb : b ∈ prog) :
     ∀ x, b.isOwn x = true → machineName x = false := by
   intro x h

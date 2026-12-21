@@ -121,6 +121,7 @@ import Fixtures.ConcurrencyLemmas
 import Fixtures.OverlapCaseTrees
 import Fixtures.PremiseForms
 import Fixtures.MemberSteps
+import Fixtures.ReplayQueues
 import Fixtures.MemberOrigins
 import Fixtures.MemberTransfer
 import Fixtures.JoinHandleProof
@@ -133,3 +134,4 @@ import Fixtures.OpCounterexamples
 import Fixtures.SegmentCounterexamples
 import Fixtures.OpFactTesting
 import Fixtures.SuffixCounterexamples
+import Fixtures.ProgramNames

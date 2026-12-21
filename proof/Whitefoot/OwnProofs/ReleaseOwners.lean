@@ -487,7 +487,7 @@ private theorem primitive_quiet (law : LawfulCells tc) {t : Ty} (ht : tc.primiti
   have hh := law.primitive_not_handle t ht
   cases v <;> first | rfl | simp [fitsTyExcept, fitsF, ht, hh] at hv
 
-private theorem return_last {c : Ctx Ty} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem return_last {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {h : List Owned} {es : List (Ev Ty)}
     (hc : controlMatches c fn prog nodeOf val a es store act (.ret h) = true) :
     ∃ pre src ref, es = pre ++ [.ret src ref] := by
@@ -546,7 +546,7 @@ private def Ordinary (r : Root) : Prop :=
   ∀ a x, r = .binding a x → machineName x = false
 
 omit [DecidableEq Ty] in
-private theorem ordinary_decl {prog : Program Ty} (hn : namesFormed prog = true)
+private theorem ordinary_decl {prog : OwnProgram Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
   unfold Body.decl? at hd
   cases h : (b.params ++ b.locals).find? (·.1 == x) with
@@ -559,7 +559,7 @@ private theorem ordinary_decl {prog : Program Ty} (hn : namesFormed prog = true)
     have hx := List.all_eq_true.mp hall x (List.mem_append.mpr (.inl (List.mem_append.mpr (.inl hm))))
     simpa using hx
 
-private theorem typed_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem typed_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} {t : Ty} {p : Place} (hn : namesFormed prog = true)
     (ht : typedAt tc store (stackRootTy prog nodeOf frames store) t p = true) : Ordinary p.root := by
   intro act x hx
@@ -580,7 +580,7 @@ private theorem typed_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat �
         | some => rfl
         | none => simp [hf, hp, hb, hd] at ht
 
-private theorem entry_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem entry_ordinary {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {x : String} (hx : b.inRow x = true) {q : Place}
@@ -614,7 +614,7 @@ private theorem entry_ordinary {prog : Program Ty} {nodeOf : P → Option (Nat �
 reach a reserved root only if the static location names it directly. The
 location may select in a store `w` that holds `store`'s entry binding for a
 reference parameter it is rooted at. -/
-private theorem selected_root {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem selected_root {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {frames : List (Frame P)} (hn : namesFormed prog = true) (entries : Entries b store act)
     (ht : refsTyped tc store (stackRootTy prog nodeOf frames store) b act a = true)
     {pr : Query Ty → Bool} {l : Loc Ty} {p : Place} {w : Store}
@@ -672,7 +672,7 @@ private abbrev Written (x : String) := machineName x = false
 
 omit [DecidableEq Ty] in
 /-- The source names of an event satisfy the program's reserved-name check. -/
-theorem event_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
+theorem event_names {prog : OwnProgram Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
     ∀ n ∈ b.nodes, ∀ e ∈ n.evs, ∀ x ∈ e.names, Written x := by
   intro n hn' e he x hx
   have hall := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hn b hb)).2
@@ -681,7 +681,7 @@ theorem event_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b �
   simpa [Written] using List.all_eq_true.mp hall x (List.mem_append.mpr (.inr hm))
 
 omit [DecidableEq Ty] in
-private theorem formation_names {prog : Program Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
+private theorem formation_names {prog : OwnProgram Ty} (hn : namesFormed prog = true) (hb : b ∈ prog) :
     ∀ n ∈ b.nodes, ∀ e ∈ n.evs, Joins.FormationRoot (Joins.Allowed Written) e := by
   intro n hnode e he
   have h := event_names hn hb n hnode e he
@@ -820,7 +820,7 @@ private theorem targets_sym (b : Body Ty) (i : Sym) : Targets ok (symRead b i) :
   unfold symRead
   split <;> simp [Targets]
 
-private theorem param_written {prog : Program Ty} (hn : namesFormed prog = true)
+private theorem param_written {prog : OwnProgram Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) {x : String} {t : Ty} {mode : BindMode}
     (hm : (x, t, mode) ∈ b.params) : Written x := by
   have h : x ∈ (b.params ++ b.locals).map Prod.fst :=
@@ -868,12 +868,12 @@ private theorem targets_args (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty))
   intro arg _
   cases arg <;> simp
 
-private theorem typed_event {prog : Program Ty} (ht : callsTyped tc prog = true)
+private theorem typed_event {prog : OwnProgram Ty} (ht : callsTyped tc prog = true)
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node) {e : Ev Ty} (he : e ∈ node.evs) :
     evTyped tc prog fn b e = true :=
   (callsTyped_at ht hb (List.mem_of_getElem? hj) he).1
 
-private theorem tail_length {prog : Program Ty} (hb : prog[fn]? = some b)
+private theorem tail_length {prog : OwnProgram Ty} (hb : prog[fn]? = some b)
     {g : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)} {d : Option String}
     (ht : evTyped tc prog fn b (.call g args ws d true) = true) :
     args.length = b.params.length := by
@@ -907,7 +907,7 @@ private theorem targets_covered {e : Ev Ty} (k : Nat) (cov : List Nat) (take : B
   · exact targets_bindings (name := coverName k) fun i _ => .covered k i
   · exact targets_nil
 
-private theorem targets_transfer {prog : Program Ty} (hn : namesFormed prog = true)
+private theorem targets_transfer {prog : OwnProgram Ty} (hn : namesFormed prog = true)
     (hb : c.body ∈ prog) (g n k : Nat) :
     Targets (Destination c.body (.transfer g n)) (evAccesses c a k (.transfer g n)) := by
   simp only [evAccesses, targets_flatMap]
@@ -924,7 +924,7 @@ private theorem targets_transfer {prog : Program Ty} (hn : namesFormed prog = tr
 
 attribute [local simp] targets_covered
 
-private theorem event_targets {prog : Program Ty} (hn : namesFormed prog = true)
+private theorem event_targets {prog : OwnProgram Ty} (hn : namesFormed prog = true)
     (ht : callsTyped c.tc prog = true) (hb : prog[fn]? = some c.body)
     (hj : c.body.nodes[j]? = some node) (hg : Joins.Good (Joins.Allowed Written) a)
     (k : Nat) (e : Ev Ty) (he : e ∈ node.evs) :
@@ -1548,7 +1548,7 @@ private theorem tail_last (pre : List (Ev Ty)) {e : Ev Ty} {post : List (Ev Ty)}
 
 end
 
-private theorem tail_facts {prog : Program Ty} (hg : tailCallsTransfer prog = true)
+private theorem tail_facts {prog : OwnProgram Ty} (hg : tailCallsTransfer prog = true)
     (typed : callsTyped tc prog = true) (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (ht : HasTail node) : TailFacts b node := by
   have check := List.all_eq_true.mp (List.all_eq_true.mp hg b (List.mem_of_getElem? hb)) node
@@ -1915,7 +1915,7 @@ private theorem route (hseq : R.prog.sequential = true) (hg : tailCallsTransfer 
     | false => rfl
     | true =>
       obtain ⟨e, he, hce⟩ := controlMatches_concurrent hc hcon
-      have := Program.sequential_node hseq hb hj e (Ev.mem_of_getLast? he)
+      have := OwnProgram.sequential_node hseq hb hj e (Ev.mem_of_getLast? he)
       rw [hce] at this
       cases this
   obtain ⟨_, _, _, typed, _, _, _, _, names, _⟩ := hr.1
