@@ -127,7 +127,7 @@ theorem member_reads (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
     have sb : scopeOf (NameScope.of pr l3 p n f d) (.decl k name) d' =
         some (NameScope.of pr l3 p k g d') := by
       simp only [scopeOf, NameScope.of, src] <;> rfl
-    refine ⟨fun hn => by rw [sb] at hn; cases hn, fun isb hb => ?_, fun isb hb => ?_⟩
+    refine ⟨fun hn => (by rw [sb] at hn; cases hn), fun isb hb => ?_, fun isb hb => ?_⟩
     · rw [sb] at hb
       cases hb
       exact ⟨_, sa, fun _ hm' _ hx => paramAt E hret (memberMem hm' hx)⟩
