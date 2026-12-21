@@ -801,6 +801,11 @@ private def twoCompounds (first second : String) : List Clause :=
 -- definitions with `m` and `k` traded and `requires m > k;` kept.
 #guard between (twoCompounds "m" "k") (twoCompounds "k" "m") ==
   [("MOD-15", (implementation (twoCompounds "k" "m")).site, ["generic 1"])]
+-- `requires x > 0; requires x < 9;` against the same clauses in the other
+-- order: MOD-15 compares the clauses in written order.
+private def bounded : List Clause := [.requires positive, .requires [.binder "x", .lit "<", .lit "9"]]
+#guard between bounded bounded == []
+#guard between bounded bounded.reverse == [("MOD-15", (implementation bounded.reverse).site, ["generic 1"])]
 
 end ClauseKind
 
