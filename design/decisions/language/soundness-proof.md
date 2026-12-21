@@ -420,6 +420,8 @@ Part L4's `RowHeldFit` proof takes `OpenStateRootTyped`, the stack's type of the
 - rejected: an agent proposed proving in the same item, over the whole run, that each statement binding naming an object's state has the object's creation type; the architect rejected it for the owner, because an induction over begins, calls, returns and scope exits would multiply its size.
 - rejected: an agent proposed leaving `RowHeldFit` unproved and reporting the open state's case as a gap; the architect rejected it for the owner, because block D's composition would lack that part until the gap was settled.
 - rejected: an agent proposed proving here its two row-local lemmas, the open binder valid on entry and the activation's statement records kept over the row; the architect rejected it for the owner, because the item would grow by a few hundred lines and merge later, while block D waits.
+- rejected: an agent proposed changing the checker so that a statement's binding stays valid under writes through other parameters, then proving the validity; the architect rejected it for the owner, because it changes REF-2's judgment, a specification change, and is no work of this proof.
+- rejected: an agent proposed proving the type in the same item by adding the statement bindings' types to the shared frame invariant; the architect rejected it for the owner, because it is large, changes several merged blocks, and was not researched.
 
 ### decision l4-header-summaries-keep-what-backedges-add
 The Lean model's loop-header summary of part L4 holds only what the header's backedges add and only grows; a head reads what enters it anew in each round of the summaries.

@@ -620,7 +620,10 @@ RowHeldFit L4 open
 # whose entry state holds the statement's binding valid. That holds not for
 # every accepted, formed body: Fixtures/OpenBinderDeadPredecessor.lean has a
 # forward predecessor no label reaches whose join makes the binding invalid
-# (LEAN-L4.md, the result for item #1648).
+# (LEAN-L4.md, the result for item #1648), and with every node forward
+# reachable Fixtures/OpenBinderWriteThroughParam.lean has a write through
+# another reference parameter that ends it (the result for item #1666), so the
+# route through validity does not prove this row.
 OpenStateRootTyped L4 open
 
 # #1576 OwnProofs/RowOuterEntry.lean, block D, part 6c2c
