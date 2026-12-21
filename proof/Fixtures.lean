@@ -9,6 +9,7 @@ import Fixtures.Dedup
 import Fixtures.CallPlaces
 import Fixtures.Determinism
 import Fixtures.Concurrency
+import Fixtures.HostSteps
 import Fixtures.BoundContextSchedules
 import Fixtures.Starvation
 import Fixtures.Walk
