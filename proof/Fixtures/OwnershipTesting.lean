@@ -2581,7 +2581,8 @@ def popBeforeWrite : Lowered :=
 
 /-- The findings of `RowBoundarySelected` at the take's node of
 `popBeforeWrite`, whose end is the boundary after the take: those of the
-entry-window check, and the others. -/
+entry-window check, and the others. The other is `w`'s, whose place `v`
+strictly contains `p`'s entry target, the inner clause's case. -/
 def popBeforeWriteFindings : Option (Nat × List Finding) := do
   let L := popBeforeWrite
   let (m, f, _) ← stepAt L (1, 0)
@@ -2593,7 +2594,7 @@ def popBeforeWriteFindings : Option (Nat × List Finding) := do
 #eval expectEq "a take before the write of its parameter's slot, missing premises"
   (premisesMissed popBeforeWrite) ["refArgsApart"]
 #eval expectEq "a reached entry target the row's take leaves outside its window" popBeforeWriteFindings
-  (some (1, []))
+  (some (1, [("RowBoundarySelected", "function 1 node 0: w")]))
 
 /-- `each(&w[0..1])`, whose row writes its range parameter and which updates
 `xs^[0]` in place through function 2, which returns the box unchanged
