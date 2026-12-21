@@ -463,6 +463,5 @@ theorem frames_act_id (reach : R.Reached m) (live : m.ended = none) (mem : st âˆ
     exact e â–¸ (ready.2 g' hg').1
   | host k dest writes next produced =>
     simp only [Ready, hm] at ready
-    exact ready.elim
 
 end Kernel.ExitHistory

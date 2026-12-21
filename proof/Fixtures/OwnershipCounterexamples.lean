@@ -9799,11 +9799,11 @@ private def deadHandle : Store :=
   (({} : Store).beginActivation ([], 0)).setRoot (.binding ([], 0) "x")
     (some (.owned (.handle ([], 0))))
 
-/-- Another release under the binding's root is owed: the binding's release
-work is owed. -/
+-- Another release under the binding's root is owed: the binding's release
+-- work is owed.
 #guard ownersLive deadHandle ({} : Body Nat) ([], 0) [] [⟨.binding ([], 0) "x", [1]⟩] ({} : AState Nat) == true
-/-- The release of a part leaves no other owed, though the root still holds
-the rest: the work is owed to no one. -/
+-- The release of a part leaves no other owed, though the root still holds
+-- the rest: the work is owed to no one.
 #guard ownersLive deadHandle ({} : Body Nat) ([], 0) [] [] ({} : AState Nat) == false
 
 end OwnCounter
