@@ -78,7 +78,7 @@ reporting and cancellable process groups throughout implementation. Validate
 correctness with those controls; do not restart a full timing campaign while
 the test responsibilities and callers are being replaced. The owner subsequently
 accepted the complete build-input and verification revisions; their text is now
-in the live tree, with the ruling recorded in [the log](../../../design/log.md#2026-09-16-consolidate-build-inputs-and-verification-ownership). Publish
+in the live tree, with the ruling recorded in [the log](../../../archive/design-log.md#2026-09-16-consolidate-build-inputs-and-verification-ownership). Publish
 coherent work to PR #66 and obtain the required independent review before
 reporting completion; do not merge into main.
 
