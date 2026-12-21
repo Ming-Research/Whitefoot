@@ -1559,6 +1559,26 @@ counterexample section. Piece 1 also proves
 act (`sourceFactsHold_of_pieces`), so a constructor of `Act` that neither
 statement lists fails the build of the change that adds it.
 
+### A read that names an older value (item 894)
+
+`ReusedReadNoContent` (`Fixtures/StateCounterexamples.lean`) refuted
+`ValueActsCovered`. A read of a version along a path that an older value
+already reads names that value again (`readVer`) and publishes its type's
+facts over it, and `FactsHold` asks that a value a type fact names has a
+content. Such a read makes no node, so `NewNodesTaken` asked nothing of it,
+and `ActTaken`'s read case asked besides only that the root is valid and
+that the read is a version read. A well-formed state may hold an older read
+with no fact over it whose content is missing at the arrival: the read `r1`
+of `a`'s version at `i`, with `i` at 5 and two elements in `a`. That arrival
+is covered, the read of `a` at `i` names `r1` again, and no valuation that
+keeps the old contents gives `r1` one. `ActTaken`'s read case now also asks
+that the value the read names, `canon name` in the state after it, has a
+content, as the machine's read was made there. With `i` at 1 the section's
+control is covered after the read. The other acts that name an older value
+need no such premise: a row's alias adds no fact, a read through a
+reference states the content of the value it names, and a constant's read
+gives its one version's content.
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted

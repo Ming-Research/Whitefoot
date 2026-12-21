@@ -506,9 +506,10 @@ with the arrival before it outside that root, since other strands' statements
 may have written the state since then, no other root of the state reading
 under the object's store root (`StoreRootApart`), and the invariants it adds hold there,
 which every edge that leaves a block on that object owes [REL-3]; every
-other act, a root's leaving scope among them, changes nothing; and each node
+other act, a root's leaving scope among them, changes nothing; each node
 an act makes has a content, a value of its type, the step's row being
-defined there. -/
+defined there; and the value a read names has a content, an older value it
+names again among them, the read being made there. -/
 def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : ArrivalAt σ) : Act σ → Prop
   | .write root place w ver =>
     ∃ p h, formalValid st a root = true ∧ placeUnder σ st v root place = some p ∧ WriteGives st (evalAll σ v st) h w ∧
@@ -549,7 +550,9 @@ def ActTaken (σ : StateSetting) (st : State σ) (v : SValuation) (a a' : Arriva
   | .read name root path =>
     a' = a ∧ NewNodesTaken σ st v (.read name root path) ∧
       formalValid st a root = true ∧
-      (st.versionRead root path || independentRead σ st v a name root path) = true
+      (st.versionRead root path || independentRead σ st v a name root path) = true ∧
+      (contentIn (evalAll σ v (st.perform (.read name root path)))
+        ((st.perform (.read name root path)).canon name)).isSome = true
   | .readThrough name ref path =>
     let next := st.readThrough name ref path
     a' = a ∧ NewNodesTaken σ st v (.readThrough name ref path) ∧ referenceValid st a v ref = true ∧
