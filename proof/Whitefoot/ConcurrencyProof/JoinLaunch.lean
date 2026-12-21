@@ -2168,7 +2168,7 @@ theorem launch (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
     obtain ⟨lm, lf, la, lv⟩ := left.entry j _ ha
     obtain ⟨rm, rf, ra, rv⟩ := other
     refine ⟨rfl, columnAt _ _ ha, lm, rm, lf, rf, la, ra,
-      ⟨_, children j _ ha, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
+      ⟨_, children j _ ha, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, ?_⟩
     intro name plain
     exact ⟨(lv name plain).trans (rv name plain).symm, rv name plain⟩
   · intro o p
