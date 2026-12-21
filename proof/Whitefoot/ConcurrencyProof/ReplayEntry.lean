@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.JoinSegments
+import Whitefoot.ConcurrencyProof.ObjectRoots
 
 /-! # The position at the child's turn on the starter's stack (#1166)
 
@@ -20,10 +21,11 @@ left them, so the frame invariant's numbering of activations
 (`FrameStep.Inv.acts`) leaves only the first activation (`only_first`). A
 release walk is recorded only under the origin of the step that creates its
 object (`FrameStep.Rel.walks`), and no step on either path runs under the
-subtree, so the subtree has no walk (`walk_none_along`). No object of the
-subtree exists either, and the stored handles of both machines name live
-objects (`MemberFacts.soloHandles`), so no root holds a handle of one
-(`older_of`).
+subtree, so the subtree has no walk (`walk_none_along`). An object is born
+only under the origin of the step that creates it (#1599's
+`ObjectPlaces.Change.born`), so by the same paths the subtree has no object,
+and the stored handles of both machines name live objects
+(`MemberFacts.soloHandles`), so no root holds a handle of one (`older_of`).
 -/
 
 namespace Kernel
@@ -182,20 +184,15 @@ theorem older_of {z : StrandId} {holding : List ObjId} {s : Store}
   rw [absent x zx] at hob
   cases hob
 
+end ReplayEntry
+
 /-! ## The position -/
 
-/-- #1166 from the absence of the subtree's objects at the actual launch
-and at the cut. -/
-theorem memberReplayEntry_of
-    (objects : ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q)
-      (den : Denotes Q) (T : Place → Owned → Prop) (m : Machine P)
-      y k st b ids n start after z varied v q current rest,
-      ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest →
-      ∀ o : ObjId, z <+: o.1 → b.start.obj? o = none ∧ q.obj? o = none) :
-    MemberReplayEntry := by
+open Lineage (Reserved) in
+open ReplayEntry in
+/-- #1166. The position at the child's turn. -/
+theorem memberReplayEntry : MemberReplayEntry := by
   intro C P Q _ c env J V den T m y k st b ids n start after z varied v q current rest g
-  have objs := objects C P Q c env J V den T m y k st b ids n start after z varied v q current
-    rest g
   -- The child's entry and its strand at the actual launch.
   obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp g.input.child
   have lt : j < b.entries.length := by
@@ -208,7 +205,7 @@ theorem memberReplayEntry_of
   -- The starter at the cut, the child's one frame above its suffix.
   obtain ⟨hcur, cmode, cpending, _, creach⟩ := g.input.running
   obtain ⟨_, t', f, ht', fframes, cframes⟩ := g.input.frame
-  obtain rfl : t' = t := Option.some.inj (ht'.symm.trans ht)
+  obtain rfl : t = t' := Option.some.inj (ht.symm.trans ht')
   -- The child's origin has not been started before the launch.
   obtain ⟨reached, _, _, _, _, _, _, launchStep, _⟩ := g.ready.wait.launch
   have eBefore : Entered b.before := (Entered.start c).reaches reached
@@ -291,6 +288,31 @@ theorem memberReplayEntry_of
   have walkQ : ∀ x : ObjId, z <+: x.1 → q.walk? x = none := fun x zx =>
     walk_none_along (fun w here e => here (by rw [← e]; exact zx)) g.input.earlier eAfter
       (walkAfter x zx)
+  -- No object of the subtree, along the same paths (#1599's step law).
+  have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
+  have toStart : Reaches c env (Machine.start c) start :=
+    ObjectPlaces.appendPath reach0 (.step _ _ _ (.strand s0) step0 (.refl _))
+  have objs : ∀ o : ObjId, z <+: o.1 → b.start.obj? o = none ∧ q.obj? o = none := by
+    intro o zo
+    have opre : b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] <+: o.1 :=
+      preZ.trans zo
+    obtain ⟨_, okB, resB⟩ := ObjectPlaces.reachedRes law (o := o) reached
+    have lifeB := ObjectPlaces.noneOfUnreserved resB opre (Nat.le_add_right _ _)
+    have startNone : ObjectPlaces.life b.start o = none := by
+      refine Classical.byContradiction fun h => ?_
+      have born := (law okB launchStep).born lifeB h
+      exact freeBefore o.1 zo (by rw [born]; exact oBefore)
+    obtain ⟨inv1, ok1, res1⟩ := ObjectPlaces.reachedRes law (o := o) toStart
+    obtain ⟨_, okN, resN⟩ := ObjectPlaces.resAlong law inv1 ok1 res1 g.paused.alone.reaches
+    have lifeN := ObjectPlaces.noneOfUnreserved resN opre (by rw [countN]; exact Nat.le_add_right _ _)
+    have lifeAfter : ObjectPlaces.life after o = none := by
+      refine Classical.byContradiction fun h => ?_
+      have born := (law okN g.first).born lifeN h
+      exact zFreeN (Lineage.Reserved.above (by rw [born]; exact oN) zo)
+    have okA := (ObjectPlaces.along law okN (.step _ _ _ (.strand y) g.first (.refl _))).1
+    have lifeQ := ObjectPlaces.aloneNone law okA lifeAfter
+      (fun w here e => here (by rw [← e]; exact zo)) g.input.earlier
+    exact ⟨(ObjectPlaces.life_none _ _).mp startNone, (ObjectPlaces.life_none _ _).mp lifeQ⟩
   -- No older root holds a handle of the subtree's objects.
   have olderQ : OlderRootsApart z current.reach.holding q.store :=
     older_of soloQ.handlesLive (fun x zx => (objs x zx).2) (fun _ _ _ => rfl)
@@ -341,5 +363,4 @@ theorem memberReplayEntry_of
           ⟨(objs x zx).2.trans (objs x zx).1.symm, (walkQ x zx).trans (walkStart x zx).symm⟩
         older := ⟨olderVaried, olderQ⟩ }
 
-end ReplayEntry
 end Kernel

@@ -832,7 +832,7 @@ FrozenNeverChanges L12 proved frozenNeverChanges
 # ReplayAccess.lean, ReplayControl.lean, ReplayCleanup.lean and
 # ReplayStorage.lean, over the position as #1169 corrects it (walks and older
 # roots in ReplayStorage).
-MemberReplayEntry L12 open
+MemberReplayEntry L12 proved memberReplayEntry
 MemberReplayAccess L12 open
 MemberReplayControl L12 open
 MemberReplayCleanup L12 open
