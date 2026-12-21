@@ -271,6 +271,8 @@ Part L4's proofs are split into blocks under `proof/Whitefoot/OwnProofs/`, and a
 
 ### decision l4-block-d-is-proved-in-thirty-five-parts
 Part L4's block D has thirty-five parts using merged lemmas directly and parallel results only as premises; in 4c, 4d and 6c2, shared checks reach main before independent proofs.
+- replaced: part 5c4e, the node induction with its call projection, as one item was on main; the architect changed it for the owner, because the boundary witnesses and `RowCoversApart` the validity proof waits for would reach main only with the call projection, which waits for call-entry lemmas.
+- rejected: an agent proposed also splitting off the atomic begin; the architect rejected it for the owner, because that part is a few hundred lines and does not repay one more item's planning and review.
 - replaced: part 6c2, the shape at the row's end, as one item was on main; the architect changed it for the owner, because the state correction can reach other proofs first and the two occupancy proofs and their composition can proceed independently at the cost of two shared statements.
 - rejected: an agent proposed proving selection and occupancy in one item after the shared corrections and instances; the architect rejected it for the owner, because each proof would wait for the other at delivery, though parallel proofs cost an interface and a check of their composition.
 - replaced: part 4d as one item was on main; the architect changed it for the owner, because the shared corrections would wait for all three proofs while other proofs used conditions with counterexamples.
@@ -416,7 +418,8 @@ The Lean model's loop-header summary of part L4 holds only what the header's bac
 - rejected: an agent proposed settling a loop anew from its seed when an earlier or enclosing loop's summary changes; the architect rejected it for the owner, because round counts multiply and grow exponentially with nesting depth, against decision checking-work-never-grows-exponentially.
 
 ### decision l12-proofs-are-blocks-joined-by-their-statements
-Part L12's proofs are split into blocks, each an item with its own file under `proof/Whitefoot/ConcurrencyProof/`, and a block reads another's statement only as a premise of an implication.
+Part L12's proofs are split into blocks, one file each under `proof/Whitefoot/ConcurrencyProof/`; a block takes another's unproved statement as a premise and may use a proved one as a theorem.
+- replaced: a block reading another's statement only as a premise of an implication, a proved one included, was on main; the architect changed it for the owner, because a proved statement left as a premise has to be passed on by every user and by the final composition.
 - rejected: an agent proposed seven larger blocks, the three frame blocks as one, the guards with holding, separation with race freedom, and the exchange with the simulation; the owner rejected it, because at most five could be written at once and the simulation block would likely be split again.
 - rejected: an agent proposed that the launch correspondence prove the protection of member places and the restriction to earlier machines itself; the architect rejected it for the owner, because it would repeat proofs of execution history, outside writes and object liveness that other items write.
 
@@ -493,6 +496,10 @@ The objects at a nested join have five parts: the handed-on relation, statements
 - rejected: an agent proposed three parts, the correction with the lifetime facts, the inputs with the frozen values, and the words; the architect rejected it for the owner, because the correction would wait for the lifetime proofs and the inputs and frozen values could not be written at once.
 - rejected: an agent proposed doing the correction and all four proofs in one item, in order; the architect rejected it for the owner, because the correction would reach main only with every proof, and a stalled proof of the words would hold up the rest.
 - replaced: one item for the words, their correction and their proof together, was on main; the architect changed it for the owner, because the correction would wait for a proof of one to two thousand lines while replay proofs in progress were written against the old interface.
+
+### decision older-frozen-inputs-at-a-cut-need-a-live-replay-machine
+A later child's input at an older frozen value is compared at a cut only where the starter, running the child's frames from the cut, reaches a machine where that object lives.
+- rejected: an agent proposed keeping the statements and proving liveness at the cut apart by tracing each handle through the child's run; the architect rejected it for the owner, because that adds 1500 to 2500 lines, may need a premise on initial cell values and delays the object comparison.
 
 ### decision members-compare-words-by-lifetime
 A taken member's comparison checks a word wherever neither execution has recorded its object dead, as for a frozen value, and one child's replay hands on each word not born in the child.
@@ -684,6 +691,11 @@ L4 requires distinct parameter bindings and L3's `LawfulCells` for slot bounds, 
 - rejected: an agent proposed checking the slot bound in the fit of each stored value; the architect rejected it for the owner, because that traverses the logical offsets of every window again and changes every proof of fit.
 - rejected: an agent proposed a premise on each statement that reads the cells: the step, call and transfer obligations, the frame invariant and the theorem joining them; the owner rejected it, because about ten statements and a proved theorem would change, and each block writing beside them.
 - rejected: an agent proposed requiring distinct parameter bindings and disjoint primitive and handle types only for release and counting; the architect rejected it for the owner, because the shared premises let all proofs use both facts and the declaration and type tables establish each once.
+
+### decision l4-exchange-keeps-its-second-operand-by-a-premise
+L4's argument premise requires that an exchange's first write leave valid the reference its second operand goes through, which OP-11's exclusion of possible ancestry implies.
+- rejected: an agent proposed proving the exchange in an item of its own, its selection an open statement until then; the architect rejected it for the owner, because the case is a few hundred lines and the validity proof would get only an implication.
+- rejected: an agent proposed refusing such an exchange in the checker's own exchange step; the architect rejected it for the owner, because the checker would judge a rule of another part and every proof by cases on its exchange step would change.
 
 ### decision l4-statement-objects-live-is-a-realization-premise
 Part L4's realization requires that every machine an execution reaches keeps live each object a strand's atomic statement holds or has begun on, as SHARE-2 states.
