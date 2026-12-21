@@ -68,6 +68,13 @@ theorem filter_flatMap' {α β : Type} (L : List α) (G : α → List β) (P : �
   | nil => rfl
   | cons a as ih => simp only [List.flatMap_cons, List.filter_append, ih]
 
+theorem filterMap_congr' {α β : Type} {F G : α → Option β} :
+    ∀ {l : List α}, (∀ x ∈ l, F x = G x) → l.filterMap F = l.filterMap G
+  | [], _ => rfl
+  | x :: xs, h => by
+    rw [List.filterMap_cons, List.filterMap_cons, h x List.mem_cons_self,
+      filterMap_congr' fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
 /-- Filtering a partial map's results is the map of the filtered inputs
 when the filter reads what the input determines. -/
 theorem filter_filterMap' {α β : Type} {F : α → Option β} {g : β → Bool} {P : α → Bool} :
@@ -102,7 +109,7 @@ theorem length_le_one {α β : Type} {l : List α} {f : α → β} (nd : (l.map 
   | x :: y :: _, nd, all =>
     exfalso
     have fresh := (List.nodup_cons.mp nd).1
-    exact fresh (List.mem_map.mpr ⟨y, List.mem_cons_of_mem _ List.mem_cons_self,
+    exact fresh (List.mem_map.mpr ⟨y, List.mem_cons_self,
       (all y (List.mem_cons_of_mem _ List.mem_cons_self)).trans (all x List.mem_cons_self).symm⟩)
 
 /-! ## The nominal declarations at a module and a name -/
@@ -121,12 +128,12 @@ theorem nominalsFrom_filter {ms : List ModId} {decls : ModId → List (FileId ×
   rw [filter_flatMap']
   refine (flatMap_single (eraseDups_nodup _ _ (Nat.le_refl _)) (List.mem_eraseDups.mpr hn) ?_).trans ?_
   · intro a _ ne
-    dsimp only
+    try dsimp only
     rw [List.filter_map, List.map_eq_nil_iff]
     apply List.filter_eq_nil_iff.mpr
     intro y _
     simp [Function.comp_def, ne]
-  · dsimp only
+  · try dsimp only
     rw [List.filter_map]
     exact congrArg (List.map _) (List.filter_congr fun y _ => by simp [Function.comp_def])
 
@@ -166,7 +173,8 @@ theorem named_unique (C : Checked pr l3 p u0) {n : ModId} (hn : n ∈ p.unitModu
       simp [h, keep]
     · simp [h]
   rw [kept]
-  have sub : ((Modules.inventory p n).filter nominal).filter (·.2.name == k) <+ Modules.inventory p n :=
+  have sub : List.Sublist (((Modules.inventory p n).filter nominal).filter (·.2.name == k))
+      (Modules.inventory p n) :=
     List.filter_sublist.trans List.filter_sublist
   refine length_le_one (f := fun x => Names.key x.2) (c := (k, true))
     (List.Pairwise.sublist (List.Sublist.map _ sub) (Names.keys (type6Clean C hn))) ?_
@@ -272,7 +280,7 @@ theorem triples_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (hm : m �
   have target : (read p m).target = m := rfl
   rw [whole]
   refine restricted.trans ?_
-  dsimp only
+  try dsimp only
   congr 1
   by_cases e : n = m
   · subst e
@@ -298,9 +306,6 @@ theorem ofNominals_decls (q : Modules.Program) (ds : List (ModId × FileId × De
   unfold Inventory.ofNominals
   show _ ++ _ = _ ++ _
   congr 1
-  apply List.filterMap_congr
-  rintro ⟨n, f, d⟩ _
-  rfl
 
 theorem ofRef_program {root : Modules.DirId} {n : ModId} {name : String} {a : ModId} {b : String}
     (h : DeclId.ofRef root (.decl n name) = .program a b) : a = n ∧ b = name := by
@@ -363,11 +368,11 @@ theorem fixed_known : ∀ x ∈ Prelude.decls ++ Host.decls, ∀ f ∈ x.2.allFi
 theorem key_retained (L : Lookups pr l3 p m) {n : ModId} {k : String} (hk : key p m (.program n k))
     {x : ModId × FileId × DeclView} (hx : x ∈ p.nominals.filter (KeyAt n k)) :
     x.1 = n ∧ x.2.2.name = k ∧ retained p m n x.2.1 x.2.2 := by
-  obtain ⟨hx, hkey⟩ := List.mem_filter.mp hx
+  obtain ⟨hmem, hkey⟩ := List.mem_filter.mp hx
   simp only [KeyAt, Bool.and_eq_true, beq_iff_eq] at hkey
   obtain ⟨n', f, d⟩ := x
   obtain ⟨rfl, rfl⟩ := hkey
-  obtain ⟨_, mem, kind⟩ := PartTypes.nominal_source.mp hx
+  obtain ⟨_, mem, kind⟩ := PartTypes.nominal_source.mp hmem
   refine ⟨rfl, rfl, ?_⟩
   rcases hk with e | ⟨hn, cond⟩
   · subst e
@@ -381,7 +386,7 @@ theorem elaborate_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
   have fe := (E.scopes n f d h).2.2.2.1
   unfold elaborate boundsOf
   rw [params_eq C L E h]
-  dsimp only
+  try dsimp only
   congr 1
   all_goals first
     | exact List.map_congr_left fun x hx => by rw [fe x (List.mem_filter.mp hx).1]
@@ -398,16 +403,23 @@ theorem whole_decls (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) 
     (Inventory.ofProgram pr l3 p).decls = Prelude.decls ++ Host.decls ++ p.nominals.filterMap (rowOf3 pr l3 p) :=
   ofNominals_decls _ _
 
+theorem rows_nonprogram (q : Modules.Program) (ds : List (ModId × FileId × DeclView)) {i : DeclId}
+    (hi : ∀ n k, i ≠ .program n k) : (ds.filterMap (rowOf3 pr l3 q)).filter (·.1 == i) = [] := by
+  apply List.filter_eq_nil_iff.mpr
+  intro y hy he
+  obtain ⟨n, k, e⟩ := rows_program q ds y hy
+  exact hi n k ((eq_of_beq he).symm.trans e)
+
 /-- Both inventories give a `key` identity the same rows. -/
 theorem rows_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     (hm : m ∈ p.unitModules) (i : DeclId) (hi : key p m i) :
     ((read p m).inventory pr l3).decls.filter (·.1 == i) = (Inventory.ofProgram pr l3 p).decls.filter (·.1 == i) := by
-  rw [input_decls, whole_decls, List.filter_append, List.filter_append]
+  simp only [input_decls, whole_decls, List.filter_append]
   congr 1
   cases i with
   | program n k =>
     rw [rows_at, rows_at, triples_agree C L hm hi]
-    apply List.filterMap_congr
+    apply filterMap_congr'
     intro x hx
     obtain ⟨e1, e2, hret⟩ := key_retained L hi hx
     obtain ⟨n', f, d⟩ := x
@@ -415,28 +427,12 @@ theorem rows_agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansi
     subst e1
     unfold rowOf3
     rw [stdRoot_read]
-    dsimp only
+    try dsimp only
     rw [elaborate_eq C L E hret]
   | prelude _ =>
-    rw [List.filter_eq_nil_iff.mpr, List.filter_eq_nil_iff.mpr]
-    · intro y hy he
-      obtain ⟨n, k, e⟩ := rows_program _ _ y hy
-      rw [e] at he
-      first | cases he | simp at he
-    · intro y hy he
-      obtain ⟨n, k, e⟩ := rows_program _ _ y hy
-      rw [e] at he
-      first | cases he | simp at he
+    rw [rows_nonprogram _ _ (fun _ _ e => by cases e), rows_nonprogram _ _ (fun _ _ e => by cases e)]
   | host _ =>
-    rw [List.filter_eq_nil_iff.mpr, List.filter_eq_nil_iff.mpr]
-    · intro y hy he
-      obtain ⟨n, k, e⟩ := rows_program _ _ y hy
-      rw [e] at he
-      first | cases he | simp at he
-    · intro y hy he
-      obtain ⟨n, k, e⟩ := rows_program _ _ y hy
-      rw [e] at he
-      first | cases he | simp at he
+    rw [rows_nonprogram _ _ (fun _ _ e => by cases e), rows_nonprogram _ _ (fun _ _ e => by cases e)]
 
 private theorem find?_filter {l : List (DeclId × Decl)} (i : DeclId) :
     l.find? (·.1 == i) = (l.filter (·.1 == i)).head? := by
@@ -461,7 +457,8 @@ theorem fields_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
   obtain ⟨⟨i', d'⟩, hfind, e⟩ := Option.map_eq_some_iff.mp found
   cases e
   have mem := List.mem_of_find?_eq_some hfind
-  have same : i' = i := eq_of_beq (List.find?_some hfind)
+  have t := List.find?_some hfind
+  have same : i' = i := by simpa using t
   subst same
   rw [whole_decls] at mem
   rcases List.mem_append.mp mem with fixed | own
@@ -479,7 +476,7 @@ theorem fields_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
     exact bang_written C L hret (InputTyping.fieldMem hfv)
 
 /-- The rows of both inventories agree on `key`, which is closed under their fields. -/
-theorem agree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
+theorem tableAgree (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     (hm : m ∈ p.unitModules) :
     ModuleTables.Agree ((read p m).inventory pr l3) (Inventory.ofProgram pr l3 p) (key p m) where
   rows := rows_agree C L E hm
@@ -510,8 +507,10 @@ def ModAt (n : ModId) (x : ModId × FileId × DeclView) : Bool := x.1 == n
 
 theorem nominals_mod {ms : List ModId} {decls : ModId → List (FileId × DeclView)} {n : ModId}
     (hn : n ∈ ms) : (nominalsFrom ms decls).filter (ModAt n) = ((decls n).filter nominal).map (n, ·) := by
-  rw [List.filter_congr (q := fun x => x.1 == n && (fun _ => true) x.2) (fun x _ => by simp [ModAt]),
-    nominalsFrom_filter hn, List.filter_true]
+  have h := nominalsFrom_filter (decls := decls) hn (fun _ => true)
+  refine (List.filter_congr (fun x _ => ?_)).trans (h.trans ?_)
+  · simp [ModAt]
+  · rw [List.filter_true]
 
 theorem starts_filter (inv : Inventory) (m : ModId) :
     ∀ ds : List (ModId × FileId × DeclView),
@@ -546,7 +545,7 @@ theorem starts_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansio
       if n' == (read p m).target then moduleDecls (read p m).program n'
       else ((read p m).program.view n'.interfaceFile).decls.map (n'.interfaceFile, ·)) hin).trans ?_
     have target : (read p m).target = m := rfl
-    dsimp only
+    try dsimp only
     simp only [target, beq_self_eq_true, ↓reduceIte]
     rw [L.own]
   have ws : p.nominals.filter (ModAt m) = ((moduleDecls p m).filter nominal).map (m, ·) :=
@@ -556,9 +555,9 @@ theorem starts_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansio
     fun k => find_eq (rows_agree C L E hm _ (Or.inl rfl))
   rw [starts_filter _ _ (read p m).nominals, starts_filter _ _ p.nominals, rs, ws]
   unfold LayoutReports.starts
-  apply List.filterMap_congr
+  apply filterMap_congr'
   rintro ⟨n, f, d⟩ _
-  dsimp only
+  try dsimp only
   by_cases h : (m == n) = true
   · rw [if_pos h, if_pos h, ← eq_of_beq h, fe]
   · rw [if_neg h, if_neg h]
