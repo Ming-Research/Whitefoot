@@ -537,6 +537,58 @@ def EdgeActsCovered : Prop :=
       (∃ root ver ty site, act = .atomic root ver ty site) ∨ (∃ root, act = .leave root) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
 
+/-- A call's writes keep the returned arrival covered: the state with each
+written root's new version (`callWritten`) covers the arrival after the
+return under a valuation that keeps every node of the state before the call,
+and the writes make only nodes whose names begin with the call's site.
+Piece 9a (`StateProof/CallWrites.lean`). -/
+def CallWritesCovered : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
+    StateLaws σ → st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result →
+    ∃ w, CoversUnder σ (callWritten σ st info) a' w ∧ KeepsInputs st v w ∧
+      ∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true
+
+/-- The reads of a call's continuation agree with the frame of its return:
+where the state after the writes covers the returned arrival, the state of
+the continuation's reads (`callReadMap`) covers it under a valuation that
+keeps the nodes of the state before the call, gives the call's result the
+returned value, and under which each written postcondition its route
+selects in the frame of the return, and each type invariant REL-3 gives as a
+postcondition over the value its binder reads, reads in the frame of the
+state's values what it reads in the frame of the return (`ReadMapAgrees`).
+Piece 9b (`StateProof/CallReads.lean`). -/
+def CallReadMapAgrees : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v w : SValuation)
+    (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
+    StateLaws σ → st.WellFormed = true → info.formedIn st = true →
+    CoversUnder σ st a v → CallReturned σ st info v a a' params result → ReturnArgs σ st info v params →
+    ResultEntry σ info result →
+    CoversUnder σ (callWritten σ st info) a' w → KeepsInputs st v w →
+    (∀ n ∈ (callWritten σ st info).nodes, n ∈ st.nodes ∨ n.name.startsWith (info.site ++ " ") = true) →
+    let s := (callReadMap σ st info).1
+    let m := (callReadMap σ st info).2
+    let f := returnFrame σ params result a.store a'.store a'.history
+    ∃ w', CoversUnder σ s a' w' ∧ KeepsInputs st w w' ∧
+      contentIn (evalAll σ w' s) info.result = some result.held ∧
+      let g := frameOf σ s (evalAll σ w' s) a'.entry a'.store a'.history
+      (∃ e, g.lookup info.result = some e ∧ e.held = result.held ∧ e.ty = result.ty) ∧
+      (∀ e ∈ info.contract.ensures,
+        (∀ variant ∈ (e.atResult info.contract.result).2,
+          evalRel σ.toRelSetting f (.isV (.name info.contract.result) false variant) = some true) →
+        ReadMapAgrees σ m (e.atResult info.contract.result).1 f g) ∧
+      ∀ x c y, (x, c, PlaceKind.postcondition) ∈ invariantPositions σ.toRelSetting info.ctx →
+        (if x == info.contract.result then some info.result else m.deref x) = some y →
+        ∃ e ∈ f.roots, e.name = x ∧ ∃ h bty,
+          (match e.held with
+           | .ref q => f.now.get? q
+           | h' => some h') = some h ∧
+          (if x == info.contract.result then some e.ty else σ.referent e.ty) = some bty ∧
+          ReadMapAgrees σ { name := fun z => if z == (σ.carriedClause c).1 then some y else none }
+            (σ.carriedClause c).2
+            { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] } g
+
 /-- A step of another source keeps a covered arrival covered: where it leaves
 the activation's entry, its roots' places and the edges its joins took as
 they were, and leaves untouched what the state reads (`Untouched`), the
