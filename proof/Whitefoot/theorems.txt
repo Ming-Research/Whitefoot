@@ -507,20 +507,36 @@ RowEntriesApart L4 open
 # SecondCaseRuns.LoweredWalk.realizes rules out creations and statements.
 # The general derivation from translation and execution remains open
 # (#1225, part 3). See LEAN-L4.md, "Evidence for the state obligations".
-# OwnProofs/RowLastBinding.lean proves RowLastBinding from FramesDistinct,
-# RowSharingInduction and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of).
-# The entry stays open while those premises are.
+# OwnProofs/RowLastBinding.lean proves RowLastBinding from RowSharingInduction
+# and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of), through
+# RowLastBinding.rowLastBinding_at, which takes the formed places' conclusion
+# at the one access (FormedPlacesPresentAt). The entry stays open while those
+# premises are.
 RowLastBinding L4 open
-# #1611 proves that the places a source binding records exist at its access
-# (RowFormedPlacesPresent), the third premise of RowLastBinding.rowLastBinding_of.
+# The places a source binding records exist at its access. #1611's
+# OwnProofs/RowFormed.lean derives it from RowFormedStep and every event
+# boundary shaped and selected (RowFormed.rowFormedPlacesPresent_of_boundaries).
 RowFormedPlacesPresent L4 open
+# #1611 OwnProofs/RowFormed.lean states the steps the boundary induction
+# (#1575) uses at each binding. #1637 proves the shape at each event boundary
+# (BoundaryShaped: live own-mode bindings, reached entry targets and the open
+# state), from the row's entry and from event to event.
+RowShapeStart L4 open
+RowShapeStep L4 open
+# #1638 proves the formed places' conclusion at each access of an event whose
+# boundary is shaped and whose valid references are selected.
+RowFormedStep L4 open
+# #1636 proves that a reached entry target that is a filled slot on entry stays
+# one at each boundary, and from it the narrowed RowOccupied.EntryInnerFilled.
+EntryOccupancyKept L4 open
 # #1580 shows occupancy for every qualifying target of any such selection
 # from the occupancy of each event boundary: RowOccupied.occupied_of_boundary,
 # and RowOccupied.rowBindingOccupied_of_boundaries as the hookup. Its premise is
 # RowOccupied.BoundaryOccupied (each valid holder's qualifying slots are filled
 # at the boundary, which #930's RowBoundarySelected states and #1575 proves) and
-# RowOccupied.EntryInnerFilled, not yet derived from anything. The statement
-# stays open until both are proved and composed.
+# RowOccupied.EntryInnerFilled over the parameters the row reaches, which #1636
+# derives from EntryOccupancyKept. The statement stays open until both are
+# proved and composed (#1577).
 RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b

@@ -878,9 +878,13 @@ private def firstRingSelection (L : Lowered) : Option (Nat × Nat × Bool) := do
 #eval expectEq "first selection after installing the ring: length, capacity and formation of y"
   ([2, 1].map fun cap => firstRingSelection (middleRing cap))
   [some (2, 2, true), some (2, 1, false)]
+-- The shortened ring's literal holds two elements in one slot, no value of
+-- its type, which the event typing refuses at that write alone
+-- (`srcTyped`); the run's own check refuses what the row leaves.
 #eval expectEq "intermediate ring, ordinary and shortened capacity: program and row checks"
   ([2, 1].map fun cap => runVerdict (middleRing cap))
-  [([], [], none, some 0), ([], [], some "function 0 node 6: what it leaves", some 0)]
+  [([], [], none, some 0), ([], ["callsTyped"], some "function 0 node 6: what it leaves", some 0)]
+#guard untypedEventsIn cells (middleRing 1) == [(0, 6, 0)] && untypedEventsIn cells (middleRing 2) == []
 #eval expectEq "before reading through y: shape, analysis validity and trace validity"
   ([2, 1].map fun cap => beforeRead (middleRing cap))
   [some (true, true, true), some (false, true, false)]
@@ -2462,7 +2466,9 @@ private def rowWalk (tc : TypeCells T) (L : Lowered) : List Bool :=
 /-! ## The parent at formation
 
 Both executions run the same declared program. Change only the first
-write of x. The binding of r selects x.0 before the row restores x. -/
+write of x. The binding of r selects x.0 before the row restores x. The
+changed write is not its source's value, which realization now refuses
+before the formation's source (`writesMatchSources`). -/
 
 private def middlePair (wrong : Bool) : Lowered :=
   let pair : Src T := .agg false 0 [lit (u 1), lit (u 2)]
@@ -2516,7 +2522,7 @@ private def pairFormation (L : Lowered) : Option (List Bool) := do
     let L := middlePair wrong
     (premisesHold L, agreesIn L (0, 0) (fun _ s => s), runVerdict L, rowWalk cells L))
   [(true, true, ([], [], none, some 0), List.replicate 5 true),
-   (true, true, ([], [], some "function 0 node 0: what it forms", some 0), [true, true, true, true, false])]
+   (true, true, ([], [], some "function 0 node 0: what it writes", some 0), [true, true, true, true, false])]
 #eval expectEq "capture, resolution, sharing, type before and after binding, final type and fit"
   ([false, true].map fun wrong => pairFormation (middlePair wrong))
   [some [true, true, true, true, true, true, true],

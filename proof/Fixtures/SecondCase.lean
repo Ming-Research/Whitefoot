@@ -677,9 +677,10 @@ def partInts : Parts → List Int
   | .full _ rest => partInts rest
   | _ => []
 
-/-- A patch giving the value of an operation chapter 7 does not model: the
-aggregate of its operands the lowering writes to binding `x` becomes `op` of
-their integers, and every other write stays. -/
+/-- A patch giving the value of an operation chapter 7 does not model
+(`Src.op`): the aggregate of its operands the lowering writes in its place to
+binding `x` (`srcValue`) becomes `op` of their integers, and every other
+write stays. -/
 def opPatch (x : String) (op : List Int → Owned) : Row Pt → Row Pt :=
   patchRow (fun p h =>
     match p.root, p.path, h with
