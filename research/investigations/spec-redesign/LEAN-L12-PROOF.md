@@ -2372,16 +2372,66 @@ its private `common` and `orderedLaunch` give the comparison of the two
 rows (`Compared`) and `PlaceAgrees` between that store and `after` away
 from the children. The isolated pause `n` agrees with `b.before` through
 `MemberPosition.control` where `OutsidePreserves` holds from the
-starter's birth, which the private `Ordinary.protect` in
+starter's birth, which `Ordinary.protect` in
 `MemberOrdinaryPlaces.lean` gives from a `Selected` record: its cover
 comes from `ObligationsSound` as above, its ordinary root is given and its
 holding comes from admission, while its source form and locality are
-facts of the child's whole run. What no
+facts of the child's whole run. #1597's section below says what the launch
+lemma needed beyond that one-way statement. What no
 lemma states is a fact of the child's whole run: where each access lies,
 and that the references the run holds stay within the starter's context.
 The second is a condition of the statement and not of the proof: another
 context may write its own bindings, and only the rule that a start passes
 only values [WAIT-3] keeps them away from the child's reads.
+
+**The launch inputs of a later child (#1597).** `JoinLaunchInputs.lean`
+proves `MemberJoinLaunchInputs` (`memberJoinLaunchInputs`) from
+`MemberChildSources` and `MemberChildLocal`. At an ordinary access of
+child `z` outside its copies the isolated launch `after` and the actual
+launch `b.start` must agree in lookup and existence, and the access is at
+one of two kinds of place.
+
+* A first binding `(z, 0)` that no copy of the site names. Both launches
+  bind the entry's arguments into a fresh activation, so the roots are
+  equal (`Launch.launchStart`, its second conclusion). A first binding of
+  another child is excluded by `ChildSources.siblings`. A name the launch
+  binds for a copy (`copies`) is the child's copy and is not compared.
+* Any other place `p`. `Launch.launchStart` reduces agreement of `after`
+  with `b.start` at `p` to agreement of the isolated pause `n` with
+  `b.before` at every place `p` covers. That agreement is what
+  `MemberPosition.control` gives where no step outside the starter's
+  subtree writes the place. For a binding the child owns, which the
+  starter, a prefix of the child, owns too, `Ordinary.privateBinding`
+  says it. Otherwise `Ordinary.protect` does, from a `Selected` record for
+  the child's isolated return `u`: the launch's members from
+  `ChildSources.members` and the starter's path, the source form from
+  `ChildSources.own`, the locality from `MemberChildLocal`, the holding from
+  `ChildSources.held`, and the cover from `ObligationsSound`. The cover
+  covers only events made inside the child, and `ChildSources.origin`
+  (#1598) says every event of the run after the launch is, so
+  `JoinSiblingsApart.childCover` gives `EnclosingCover` at `z`, and a
+  prefix carries it to the starter. A cover of a place is a cover of every
+  place under it (`outside_covered`).
+
+The launch lemma could not give `launchStart` as it stood. Its `Compared`
+relation held existence one way only, and it stated nothing of the store
+after the launch row against `b.start`. `Compared` is now an equivalence at
+a place (`Compared.put` takes the definedness of the access on the left
+too), `Installed` carries what the row leaves of the store and each
+argument root outside the names the launch adds after an entry's own
+(`Batch` and `Installed` take those names as `extra`, which is the copies
+at the actual launch and none at the isolated one), and the one-way
+`Launch.launch` is kept as a wrapper over `launchAll`. `privateBinding`,
+`Selected` and `protect` are no longer private.
+
+No field was added to `ChildSources` for this statement. The cover first
+looked like a fact of the child's whole run that `ChildSources` lacked,
+since `ObligationsSound` covers only events of origins under the child
+and the statement as written named an event with no origin. #1598's
+`origin` field supplies that, so the statement and `ChildSources` stand as
+#1161 and #1598 left them. #1595 may still extend `MemberJoinLaunchInputs`
+to objects the child's subtree creates; whichever merges second adds the
+proof that such a state root is absent at both launches.
 
 **Earlier siblings apart from a later child's inputs (#1598).**
 `JoinSiblingsApart.lean` proves `MemberJoinSiblingsApart`
@@ -2489,6 +2539,22 @@ merged.
 | 3 | #1600 | `JoinObjectInputsHold`: the frozen and word inputs of the next child at a cut | `JoinObjectInputs.lean` |
 | 4 | #1601 | `JoinFrozenAgree`: the frozen values after the last child, older ones and those a child created | `JoinFrozen.lean` |
 | 5 | #1602 | `JoinWordsAgree`: the starter's private words after the last child | `JoinWords.lean` |
+
+**What #1599 proved.** The three statements stand as #1162 wrote them.
+`MemberObjectPlaces.lean` already held a one-step law of an object's record
+and its frozen and word roots (`Change`, under `Valid`) for every kind of
+step and for a path under any inputs. #1599 makes that law public and adds
+to it three conclusions the other statements need: an object with no record
+keeps empty roots, the step that gives an object its record has its creation
+among its events, and a word root that changes under a live object does so by
+a write of the step. `ObjectRootSteps` and `AbsentRootsEmpty` follow from the
+law. `JoinChildrenFresh` rests on the origin of a created object being
+reserved, which `FrameStep.Inv` and `Change.born` give. At the launch the
+starter's origin has not started the children, so no object of their subtrees
+exists. At the first cut the isolated run has the starter's counts, and the
+step that begins the launch takes place under an origin the child's id does not
+extend. Each later replay takes steps only under its own child's origin, and
+two children of one launch have origins of one length that differ.
 
 A member's isolated word read or claim needs a word private to that
 member (`SoloRow`, `Machine.privateWord`, whose `handlesConfined` requires
@@ -2855,8 +2921,9 @@ Restriction (#1133) is proved by `memberFactsRestrict`. Protection
 is proved by `memberPlacesStable` (#1525), which applies `memberPlacesStable_of`
 to its five proved parts. Both proofs are independent of join transfer.
 `proof/Fixtures/MemberSteps.lean` passes the implication's result to
-`memberJoinTransfers_of`. It also uses the two proved inputs to derive
-`MemberJoinLaunch`, whose row is open for block Z (#822). Proving these
+`memberJoinTransfers_of`. `MemberJoinLaunch` itself is proved without
+premises by `memberJoinLaunch` in `JoinStart.lean`, which applies the
+implication to the two proved inputs, and its row is proved. Proving these
 inputs again inside the launch proof would repeat the treatment of object
 cleanup in earlier prefixes and of outside writes through references and
 handles.

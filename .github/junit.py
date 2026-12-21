@@ -780,9 +780,9 @@ class Tests(unittest.TestCase):
             tools = os.path.join(directory, "proof-check")
             os.mkdir(tools)
             with open(record, "w", encoding="utf-8") as handle:
-                handle.write("  ENFORCED: proof-build-cached-wide took 558.0 s, over its 290 s linux budget\n")
+                handle.write("  ENFORCED: proof-build-unestimated took 558.0 s, over its 290 s linux budget\n")
             with open(record + ".stages", "w", encoding="utf-8") as handle:
-                handle.write("proof-build-cached-wide\t558.020\t290\nproof-syntax\t1.000\t10\n")
+                handle.write("proof-build-unestimated\t558.020\t290\nproof-syntax\t1.000\t10\n")
             xml = os.path.join(output, "proof.xml")
             write(xml, [suite("proof")])
             with open(xml, "rb") as handle:
@@ -810,7 +810,7 @@ class Tests(unittest.TestCase):
                         column = "budget" if kind == "budgets" else kind
                         self.assertEqual(list(csv.reader(handle)), [
                             ["command", "step", "unit", column],
-                            ["proof", "proof-build-cached-wide", "proof", values[0]],
+                            ["proof", "proof-build-unestimated", "proof", values[0]],
                             ["proof", "proof-syntax", "proof", values[1]],
                         ])
                 with open(os.path.join(files, "machine.csv"), encoding="utf-8") as handle:

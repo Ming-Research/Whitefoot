@@ -81,6 +81,7 @@ cpu xeon-6975p Intel(R) Xeon(R) 6975P-C
 # WHITEFOOT_BUDGET_ESTIMATE and recompute-time-budgets.py reads it from the log,
 # and the rule below is applied to the stages' seconds normalized to REFERENCE.
 scale proof-build-cached 30 100
+scale proof-build 30 100
 
 label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeon-6975p  macos  windows
 
@@ -229,15 +230,18 @@ compiler/build                  130        130        100        130         130
 # conformance rows are provisional until 20 runs are recorded: 1.5 times the
 # longest run of the stage's content when they were set, rounded up to 5 s,
 # under the 10 s floor (coverage 2.7 s, build 55.5 s, conformance run 5.2 s).
-# The build stage runs under three labels (.github/proof-check.sh). With
-# nothing restored it is `proof-build`, held to the row of that name. A build
+# The build stage runs under three labels (.github/proof-check.sh). A build
 # that restored the Lake build directory a run on main kept rebuilds the
 # modules whose source changed since and every module that imports one of
 # them. Before the build, the script counts the modules and estimates the
 # time using their previous build intervals; with an estimate the build runs as
 # `proof-build-cached`, a scaled row (see `scale` above), and without one, or
 # without a source record of the kept directory, as `proof-build-unestimated`,
-# which is wide and has a row of seconds of its own. A change to a module most
+# which is wide and has a row of seconds of its own. With nothing restored
+# the build runs as `proof-build`, a scaled row too, when the module timings
+# that main's passing builds keep (proof/whitefoot-times) give the estimate of
+# the whole model, which is then the rebuild; without them it runs as
+# `proof-build-unestimated`. A change to a module most
 # others import rebuilds most of the model and costs up to the time of a build
 # from nothing: the merge of item 764 (e41e8aa0b) 60% to 65% of it, part L2's
 # change over main's build 39.5% to 43.5%
@@ -300,17 +304,33 @@ compiler/build                  130        130        100        130         130
 # owner column with fewer than 20, takes the larger of the row's largest cell
 # (245) and the rule over its own 16 readings (180), which is 245. Each cell
 # keeps its value until its class has 20 eligible readings it has not yet
-# counted. The `proof-build` row keeps its cells until 20 builds from nothing
-# of a class exist. The estimate comes from the module times of the build that
+# counted. The estimate comes from the module times of the build that
 # made the kept directory, so once main has built a slowdown that a merged change
 # brought, the estimates of later builds include it and this row stops reporting
 # it; the check before the merge of the work that brings it, which restores
 # main's directory, reports it once. A change that slows modules a little at a
-# time is not reported by this row either: builds from nothing, the row of
-# `proof-build`, are what show the model's total. Evidence:
+# time is not reported by this row either, and a build from nothing, whose
+# estimate comes from the module times main kept, does not report it later: the
+# estimate has absorbed it. What a build from nothing reports is a machine, a
+# toolchain or a degree of parallelism that got slower than when main last built
+# the modules. Evidence:
 # research/investigations/test-economy/lean-stage-budgets.md, "Budgets that
 # scale with the estimate (item 1616)", lean-stage-readings-2026-12-20.tsv and
 # lean-budget-by-estimate.py.
+#
+# `proof-build` is a scaled row since item 1622, with the cells of
+# `proof-build-cached` (245, 170, 145, 245 and 170 s), as the architect answered
+# for the owner: the six builds from nothing of the 25 hours before had no estimate, so the rule had no sample with one to set the row by, and the
+# cells of the restored build are what 196 readings and an estimate that varies
+# with the host that kept the timings support. A build from nothing took 799 to
+# 1233 s; with the estimate approximated by the build's own module seconds over
+# four processors, 125 to 133 seconds normalized to an estimate plus 30 s of 100 s
+# (research/investigations/test-economy/lean-stage-budgets.md, "Budgets for
+# builds from nothing (item 1622)"), under every cell of its class. The row keeps
+# its cells until 20 builds from nothing of a class exist. Until a build from
+# nothing has the timings of a main build to restore, or where the cache has
+# none, it runs as `proof-build-unestimated`, whose cells of seconds are those of
+# 2026-12-08 and report such a build.
 #
 # `proof-build-cached` was first set once on 2026-12-08 by the rule from 24
 # runs of a temporary workflow of item 806, after a leaf file or the module
@@ -346,7 +366,7 @@ compiler/build                  130        130        100        130         130
 # judged every case, whose logs name no CPU model; they took 2.9 s at the
 # slowest, so every Linux class has the 10 s floor.
 proof-coverage                  10         10         10         10          10          -      -
-proof-build                     235        205        270        235         290         -      -
+proof-build                     245        170        145        245         170         -      -
 proof-build-cached              245        170        145        245         170         -      -
 proof-build-unestimated         235        205        270        235         290         -      -
 proof-theorems                  10         10         10         10          10          -      -
