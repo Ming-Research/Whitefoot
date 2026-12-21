@@ -181,6 +181,7 @@ private theorem consumedApart {c : Ctx Ty} {sa : AState Ty} {target q : RPlace T
   obtain ⟨h₀, _⟩ := List.getElem?_eq_some_iff.mp head
   obtain ⟨h₁, _⟩ := List.getElem?_eq_some_iff.mp other
   unfold argumentsApart at checked
+  replace checked := (Bool.and_eq_true_iff.mp checked).1
   have pair := List.all_eq_true.mp (List.all_eq_true.mp checked 0 (List.mem_range.mpr h₀))
     (i + 1) (List.mem_range.mpr h₁)
   dsimp only [sel, places] at head other

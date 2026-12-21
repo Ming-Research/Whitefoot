@@ -2144,13 +2144,14 @@ each earlier access:
 - an assignment's write, after the consumption of its operands, which leave
   every descriptor word the selection reads as it was, because the holder of
   the written place survived them [SET-1, REF-2];
-- an end take's length write uses the same selection premise in
-  `RowPopShares`. Its address is the one its first read saved
-  (`takeAddresses`). The induction must carry the window's selection
-  across the last-slot consumption and the write of the result binding;
-- an exchange's second write: both reads leave the store as it is, and
-  [OP-11] excludes the first target being a proper ancestor of the second,
-  so the second target still selects the address saved by its read.
+- an end take's last-slot consumption and length write are `RowPopShares`'s,
+  which asks no such selection: their address is the one the take's first
+  read saved at the event boundary (`takeAddresses`);
+- an exchange's second write: both reads leave the store as it is, and the
+  argument premise (`exchangeKept`, the part of [OP-11]'s exclusion of a
+  possible ancestor that a run needs) keeps valid across the first write the
+  reference the second operand goes through, so the second target still
+  selects the address saved by its read.
 
 Reads, including reads of atomic binders, preserve the store and hence its
 declared root types. For writes and consumptions the row induction (#1334)
@@ -2189,7 +2190,11 @@ but [TYPE-10] rejects its formation. A positive `apart` answer used for an
 empty range needs the comparison at the enclosing window and the holder's
 range base. Separation from the filled slots alone only protects against the
 consumption. The proof needs to connect the static survival answer to these
-stronger protections without using `RowInvalidationSound`. -/
+stronger protections without using `RowInvalidationSound`. Both accesses are
+at the window the take's first length read resolved at the event boundary
+(`takeAddresses`), so the statement asks no selection of the access's own
+location in the store before it, which the write of the result binding can
+change when the window lies under that binding. -/
 def RowPopShares : Prop :=
   ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
     (pre : List (Ev Ty)) (e : Ev Ty) (s : Store) (prior : List RowEvent) (G : TargetMap)
@@ -2200,8 +2205,6 @@ def RowPopShares : Prop :=
     x.atEvent pre e sa → x.factsAt sa →
     (∃ p dest, e = .pop p dest ∧ sa.kind ≠ .read ∧ sa.place ≠ none) →
     CompareAt d.context val d.m.store x.before d.f.act →
-    (∃ (l : Loc Ty) (y : Sel), l ∈ sa.locs ∧ l.selectsUnder d.R.tc val x.before d.f.act G y ∧
-      x.access.place ∈ y.places) →
     (d.R.rootTy d.st.frames x.after = d.R.rootTy d.st.frames x.before ∧
       ∀ n ∈ d.b.atomicBinders, x.access.place ≠ Place.binding d.f.act n) →
     targetsShared d.R.tc val s (d.R.rootTy d.st.frames s) d.b d.f.act G a = true →

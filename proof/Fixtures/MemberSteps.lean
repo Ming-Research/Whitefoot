@@ -894,7 +894,9 @@ def isolatedChild (reads : Bool) (sched : List StrandId) (steps : Nat) : Bool :=
 
 /-- The first outer member launches a site with no cells. Each inner
 member makes a tail transfer from its first frame, whose owed drop ends
-the member's first activation before the member returns. -/
+the member's first activation before the member returns. The premise of
+members' first frames excludes this script (below, `#1613`); the machine's
+join is defined on it all the same. -/
 def tailMembers : Script := ⟨[
   [ fun _ => .finish (.overlap [((1, 0), []), ((3, 0), [])] [] (0, 1)),
     fun _ => .finish (.ret []) ],
@@ -972,5 +974,140 @@ def tailStarted : Script := ⟨[
   (m.strand? [0]).any (·.completed) &&
     (m.strand? []).any (fun st => st.frames.head?.any (·.point == (0, 2))) &&
     !m.store.acts.contains ([0], 0) && !m.store.acts.contains ([0], 1)
+
+/-! ## A member's self-tail transfer from its first frame (#1613)
+
+A transfer from a member's first frame drops the member's first activation
+`(z, 0)` with its bindings, among them the member's copies of the cells it
+accumulates [WAIT-2, FN-10]. PAR-1 gives no permission to a member one of
+whose rows leaves it other than by its normal continuation, and a self-tail
+transfer is the sole expression of a `return` statement. The premise of
+members' first frames (`firstFrameChecks`) holds of a machine where such a
+member's view says its row leaves; the scripts below show that it fails where
+the view does not, and each other premise holds there, so the failure is the
+first frames'. -/
+
+/-- The first member writes the mark `M[0]` through its reference, then
+transfers to a new activation of itself, which returns. In order the write
+reaches `M[0]` and the entry exits with 1. Taken, the write reaches the
+member's copy, a binding of its first activation, and the transfer's drop of
+that activation removes the copy, so the join finds no mark and the entry
+exits with 0. -/
+def tailMark : Script := ⟨[
+  [ fun a => .write (v a "M") (.owned (Owned.agg false 0 (.full (Owned.bool false) .nil)))
+      (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("m", .ref ⟨.binding a "M", [0]⟩), ("x", .owned (u8 1))]), ((2, 0), [])]
+      [{ cell := ⟨.binding a "M", [0]⟩, family := .mark (Owned.bool true) }] (0, 2)),
+    fun a => .read ⟨.binding a "M", [0]⟩ fun y =>
+      match y with
+      | .owned w => .finish (.ret [(statusOwned (if w.isTrue then 1 else 0))])
+      | _ => .outside "not a mark" ],
+  [ fun a => .read (v a "x") fun x =>
+      if heldSame (some x) (some (.owned (u8 1))) then
+        .read (v a "m") fun r =>
+          match r with
+          | .ref p => .write p (.owned (Owned.bool true)) (.finish (.goto (1, 1)))
+          | _ => .outside "not a reference"
+      else .finish (.ret []),
+    fun a => .read (v a "m") fun r => .finish (.tail (1, 0) [("m", r), ("x", .owned (u8 0))] []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def tailMarkViews : List (Member Path') :=
+  [{ accesses := [{ use := .markWrite 0 "true" true, place := some ["M", "0"] }] }, { accesses := [] }]
+
+/-- The same views, the first member's saying that a row of it leaves it. -/
+def tailMarkLeavingViews : List (Member Path') :=
+  [{ accesses := [{ use := .markWrite 0 "true" true, place := some ["M", "0"] }], leaves := true },
+   { accesses := [] }]
+
+#guard (pathJudges).runPermits tailMarkViews
+-- The two choices end differently: the machine loses the copy.
+#guard (finals tailMark {}).map (·.ended) == [some (renderHeld (status 1))]
+#guard (finals tailMark takeAll).map (·.ended) == [some (renderHeld (status 0))]
+-- Every other premise holds of both choices; the first frames' fails of both,
+-- the member in order on its starter's stack included.
+#guard premisesBesideFirstFrames pathJudges (oneSite tailMarkViews) tailMark {}
+#guard premisesBesideFirstFrames pathJudges (oneSite tailMarkViews) tailMark takeAll
+#guard !firstFramesHold (oneSite tailMarkViews) tailMark {}
+#guard !firstFramesHold (oneSite tailMarkViews) tailMark takeAll
+#guard !premisesHold pathJudges (oneSite tailMarkViews) tailMark {}
+#guard !premisesHold pathJudges (oneSite tailMarkViews) tailMark takeAll
+-- A view that says the first member leaves is accepted by the premise and
+-- refused by PAR-1: the member has no permission.
+#guard firstFramesHold (oneSite tailMarkLeavingViews) tailMark takeAll
+#guard !(pathJudges).runPermits tailMarkLeavingViews
+
+/-- The first member calls a function that makes the self-tail transfer: the
+transfer is from the callee's frame, which ends the callee's first
+activation and not the member's, so both choices end alike. -/
+def tailMarkNested : Script := ⟨[
+  [ fun a => .write (v a "M") (.owned (Owned.agg false 0 (.full (Owned.bool false) .nil)))
+      (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap
+      [((1, 0), [("m", .ref ⟨.binding a "M", [0]⟩)]), ((2, 0), [])]
+      [{ cell := ⟨.binding a "M", [0]⟩, family := .mark (Owned.bool true) }] (0, 2)),
+    fun a => .read ⟨.binding a "M", [0]⟩ fun y =>
+      match y with
+      | .owned w => .finish (.ret [(statusOwned (if w.isTrue then 1 else 0))])
+      | _ => .outside "not a mark" ],
+  [ fun a => .read (v a "m") fun r =>
+      match r with
+      | .ref p => .write p (.owned (Owned.bool true)) (.finish (.goto (1, 1)))
+      | _ => .outside "not a reference",
+    fun _ => .finish (.call (3, 0) [] [] (1, 2)),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.tail (3, 1) [] []),
+    fun _ => .finish (.ret []) ]
+]⟩
+
+#guard (finals tailMarkNested {}).map (·.ended) == [some (renderHeld (status 1))]
+#guard (finals tailMarkNested takeAll).map (·.ended) == [some (renderHeld (status 1))]
+#guard premisesHold pathJudges (oneSite tailMarkViews) tailMarkNested {}
+#guard premisesHold pathJudges (oneSite tailMarkViews) tailMarkNested takeAll
+
+/-- The first member only transfers, touching no cell, and the site
+accumulates the operation cell `C[0]`. The transfer's drop removes the
+member's copy of `C[0]`, so the join of the taken site reads a copy that is
+not there and is stuck, though the member never touched the cell. -/
+def tailNoTouch : Script := ⟨[
+  [ fun a => .write (v a "C") (.owned (Owned.agg false 0 (.full (u8 0) .nil))) (.finish (.goto (0, 1))),
+    fun a => .finish (.overlap [((1, 0), []), ((2, 0), [])]
+      [{ cell := ⟨.binding a "C", [0]⟩, family := .op (u8 0) tens }] (0, 2)),
+    fun a => .read ⟨.binding a "C", [0]⟩ fun x =>
+      match x with
+      | .owned (.int _ _ c) => .finish (.ret [(statusOwned c)])
+      | _ => .outside "not a cell" ],
+  [ fun _ => .finish (.tail (1, 1) [] []),
+    fun _ => .finish (.ret []) ],
+  [ fun _ => .finish (.ret []) ]
+]⟩
+
+def tailNoTouchViews : List (Member Path') :=
+  [{ accesses := [{ use := .cellRead 0 true, place := some ["C", "0"] },
+                  { use := .opWrite 0 "tens" true true, place := some ["C", "0"] }] },
+   { accesses := [{ use := .cellRead 0 true, place := some ["C", "0"] },
+                  { use := .opWrite 0 "tens" true true, place := some ["C", "0"] }] }]
+
+#guard (pathJudges).runPermits tailNoTouchViews
+#guard (finals tailNoTouch {}).map (·.ended) == [some (renderHeld (status 0))]
+#guard (finals tailNoTouch takeAll).map (·.ended) == [none]
+-- Both members have returned, the first one's copy is gone and the other's
+-- is there, and the starter's join is stuck.
+#guard (afterSteps tailNoTouch takeAll [[], [], [0], [0], [0], [1]]).any fun m =>
+  ([[0], [1]] : List StrandId).all (fun z => (m.strand? z).any (·.completed)) &&
+    !m.store.placeExists (copyPlace ([0], 0) 0) && m.store.placeExists (copyPlace ([1], 0) 0) &&
+    stuckB tailNoTouch takeAll m []
+#guard premisesBesideFirstFrames pathJudges (oneSite tailNoTouchViews) tailNoTouch takeAll
+#guard !firstFramesHold (oneSite tailNoTouchViews) tailNoTouch takeAll
+#guard !firstFramesHold (oneSite tailNoTouchViews) tailNoTouch {}
+
+-- The members of `tailMembers`, which transfer from their first frames too,
+-- are no more within the premise of members' first frames.
+#guard premisesBesideFirstFrames pathJudges tailSites tailMembers takeAll
+#guard !firstFramesHold tailSites tailMembers takeAll
+#guard !premisesHold pathJudges tailSites tailMembers takeAll
 
 end Probe.MemberSteps

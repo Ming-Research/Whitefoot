@@ -814,6 +814,13 @@ theorem live_after_event (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : E
   case call _ _ _ dest _ => cases dest <;> exact id
   all_goals simp [binds]
 
+/-- Every operand an accepted event moves passes the judgment of a
+consumption [OWN-1]. -/
+theorem moved_operands_ok (c : Ctx Ty) (a : AState Ty) (ha : a.live.Nodup) (e : Ev Ty)
+    (clean : (evStep c a e).2 = []) :
+    ∀ p, Leaf.use p .move ∈ e.operands → consumeRejection c p = none :=
+  ((event_live c a ha e).2 clean).1
+
 /-! ## The consuming accesses of one event -/
 
 private def staticTakes (xs : List (SAccess Ty)) := xs.filter fun z => z.kind == .consume

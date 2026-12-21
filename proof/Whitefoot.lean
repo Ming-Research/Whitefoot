@@ -255,6 +255,10 @@ import Whitefoot.ConcurrencyProof.JoinInputs
 import Whitefoot.ConcurrencyProof.JoinObjects
 import Whitefoot.ConcurrencyProof.ObjectRoots
 import Whitefoot.ConcurrencyProof.ObjectEvents
+import Whitefoot.ConcurrencyProof.ChildEventsFine
+import Whitefoot.ConcurrencyProof.ChildEventsControl
+import Whitefoot.ConcurrencyProof.ChildQueue
+import Whitefoot.ConcurrencyProof.ChildObjectEvents
 import Whitefoot.ConcurrencyProof.JoinObjectInputs
 import Whitefoot.ConcurrencyProof.JoinFrozen
 import Whitefoot.ConcurrencyProof.JoinWords
@@ -386,6 +390,7 @@ import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
+import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallAccess
@@ -401,6 +406,7 @@ import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
+import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
