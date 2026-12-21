@@ -370,7 +370,7 @@ theorem childBorn (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
     (liveU : (u.obj? o).all Obj.live = true) : PlaceAgrees m.store u.store p := by
   have law : StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have hid : b.starter.id = y := inputs.paused.id
-  obtain ⟨reachB, _, _, _, _, _, _, step, rest⟩ := inputs.ready.wait.launch
+  obtain ⟨reachB, _, _, _, _, _, _, step, toM⟩ := inputs.ready.wait.launch
   have reachBS : Reaches c env (Machine.start c) b.start :=
     appendPath reachB (.step _ _ _ (.strand _) step (.refl _))
   have facts := inputs.facts
@@ -459,7 +459,7 @@ theorem childBorn (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
             have hrecV : v.trace[i]? = some e := by rw [htrace]; exact hrec
             exact rep.written p (by rw [hp]; exact fun h => h) apart
               (by rw [hp]; exact hzo') i e acc hi hrecV hk (release_false hrecV hk hwr) hw
-              (by simp [Place.covers, hp, hroot, hpath, List.isPrefixOf])
+              (by simp [Place.covers, hp, hroot, hpath])
           · have quiet : ∀ e ∈ stepEvents b.start uz, ∀ acc : Access, e.kind = .access acc →
                 acc.writes = true → acc.place.root ≠ .frozen o :=
               fun e he acc hk hw hr => W ⟨e, he, acc, hk, hw, hr⟩
@@ -468,7 +468,7 @@ theorem childBorn (roots : ObjectRootSteps) (absent : AbsentRootsEmpty)
             have stable := frozenStable invS reachUz quiet
             have rS : b.start.store.root? (.frozen o) = none :=
               ((absent C P Q c env J V den T m facts o).1 b.start
-                ⟨reachBS, rest⟩ freshS).1
+                ⟨reachBS, toM⟩ freshS).1
             have rV : v.store.root? (.frozen o) = none := by
               rw [rootEq, ← stable, rS]
             have nf : ¬ InFootprint b.start v p := by
