@@ -1,0 +1,20 @@
+fn leaf<T>() -> result: unit pure {
+  return unit;
+}
+
+fn two<A, B>() -> result: unit pure {
+  leaf::<A>();
+  leaf::<B>();
+  return unit;
+}
+
+fn one<A>() -> result: unit pure {
+  leaf::<A>();
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  two::<u8, u16>();
+  one::<u8>();
+  return std::process::exit_status(code: 0_u8);
+}

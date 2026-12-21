@@ -1,0 +1,384 @@
+--- a/compiler/src/driver.rs
++++ b/compiler/src/driver.rs
+@@ -11,3 +11,3 @@
+ mod diagnostic;
+-mod draft_rules;
++pub(crate) mod draft_rules;
+ mod entry_records;
+--- a/compiler/src/driver/draft_rules.rs
++++ b/compiler/src/driver/draft_rules.rs
+@@ -110,3 +110,3 @@
+ #[cfg(test)]
+-pub(super) fn record_wait_restoration_entry(
++pub(crate) fn record_wait_restoration_entry(
+     graph: &crate::ModuleGraph,
+--- a/compiler/src/semantic/kernel/invariant/boundary.rs
++++ b/compiler/src/semantic/kernel/invariant/boundary.rs
+@@ -39,6 +39,8 @@
+ }
+
+ /// Each invariant `ty` carries, read of `subject`.
++#[track_caller]
+ fn owed_of(walk: &Walk<'_>, state: &State<'_>, ty: CheckedType, subject: &Subject) -> Vec<Owed> {
++    super::probe::subject(&subject.root);
+     carried(ty, state.types(), walk.context.contracts)
+         .into_iter()
+@@ -87,5 +88,8 @@
+ /// The relation `owed` asserts, its invariant lifted to its path below its
+ /// subject.
+-fn lifted(owed: &Owed) -> Result<FormedRelation<Read>, Unsupported> {
++fn lifted(owed: &Owed, role: &'static str) -> Result<FormedRelation<Read>, Unsupported> {
++    if super::probe::consumer(role) {
++        let _ = std::hint::black_box(lift(&owed.carried, &owed.subject));
++    }
+     match lift(&owed.carried, &owed.subject) {
+         Ok(Ok(formed)) => Ok(formed),
+@@ -98,3 +102,3 @@
+ fn claim(state: &mut State<'_>, owed: &Owed, binder: &Binder<'_>) -> Result<Result<Claim, Unsupported>, StateFailure> {
+-    Ok(match lifted(owed) {
++    Ok(match lifted(owed, "claim") {
+         Err(unsupported) => Err(unsupported),
+@@ -116,3 +120,3 @@
+ ) -> Result<Result<Fact, Unsupported>, StateFailure> {
+-    Ok(match lifted(owed) {
++    Ok(match lifted(owed, "fact") {
+         Err(unsupported) => Err(unsupported),
+@@ -165,4 +169,6 @@
+     binder: &Binder<'_>,
+ ) -> Result<(), StateFailure> {
++    super::probe::begin_batch();
++    let width = owed.len();
+     let (block, index) = site.key;
+     let node = site_at(state, site.point);
+@@ -173,4 +178,6 @@
+         match formed(state, owed, binder, site.kind, node.clone(), guarded)? {
+-            Ok(formed) => {
++            Ok(mut formed) => {
++                super::probe::select(width, position, owed);
++                super::probe::alter_clause(&mut formed.goal);
+                 walk.draft(state, derivation, site.point, DraftKind::CarriedInvariant, formed)?;
+             }
+@@ -229,6 +231,7 @@
+
+ /// The invariants a call of `call` owes as requirements: each its own
+ /// arguments' types, or their referents', carry, in parameter order.
++#[track_caller]
+ fn call_requirements(
+     walk: &Walk<'_>,
+     state: &mut State<'_>,
+@@ -264,6 +267,7 @@
+ /// The invariants a call of `call`, whose result is `result`, gives as
+ /// postconditions: each its result's type carries, then each the referent
+ /// of each reference it writes carries, in parameter order.
++#[track_caller]
+ fn call_postconditions(
+     walk: &Walk<'_>,
+     state: &mut State<'_>,
+@@ -331,5 +331,7 @@
+     if call.callee != *callee {
+         return Ok(Err(Unsupported::NoInstruction));
+     }
++    super::probe::guard(Point { index, ..point });
+     let owed = call_requirements(walk, state, call)?;
++    let width = owed.len();
+     let block = point.block.index();
+@@ -342,4 +342,5 @@
+         return Ok(Err(Unsupported::NoContract));
+     };
++    super::probe::select(width, claimed, owed);
+     walk.carried.insert((block, index, claimed));
+     let binder = Binder::Call {
+@@ -430,6 +434,7 @@
+ /// result's type carries, then each the referent of each reference it
+ /// writes carries, in parameter order; none where the build supplies its
+ /// definition.
++#[track_caller]
+ fn exit_postconditions(walk: &Walk<'_>, state: &State<'_>) -> Vec<Owed> {
+     let function = walk.context.function;
+     if walk.context.names.supplied.contains(&function.id) {
+@@ -528,4 +528,6 @@
+         None => (Root::Result(0), result_paths(selector.ordinal, selector.route)),
+     };
++    super::probe::guard(state.end(point.block));
+     let owed = exit_postconditions(walk, state);
++    let width = owed.len();
+     let site = (point.block.index(), state.end(point.block).index);
+@@ -538,4 +538,5 @@
+         return Ok(Err(Unsupported::NoContract));
+     };
++    super::probe::select(width, claimed, owed);
+     walk.carried.insert((site.0, site.1, claimed));
+     let returned = state.class(value)?;
+@@ -613,6 +618,7 @@
+ }
+
+ /// The invariants a value of `nominal` carries, read of the formed value.
++#[track_caller]
+ fn formed_value(walk: &Walk<'_>, state: &State<'_>, nominal: NominalId) -> Vec<Owed> {
+     let subject = Subject {
+         root: Root::Result(0),
+@@ -686,4 +686,6 @@
+             continue;
+         }
++        super::probe::guard(at);
+         let owed = formed_value(walk, state, *nominal);
++        let width = owed.len();
+         let Some((claimed, owed)) = owed.iter().enumerate().find(|(claimed, owed)| {
+@@ -694,4 +694,5 @@
+             continue;
+         };
++        super::probe::select(width, claimed, owed);
+         walk.carried.insert((block, index, claimed));
+         let value = state.class(*result)?;
+@@ -739,3 +739,4 @@
+     let Some(ty) = value_type(state, content) else { return Ok(Vec::new()) };
++    super::probe::guard(Point { index: point.index - 1, ..point });
+     let owed = owed_of(walk, state, ty, &Subject { root: Root::Result(0), version: Version::Exit, referent: false });
+     let value = state.class(content)?;
+--- a/compiler/src/semantic/kernel/invariant.rs
++++ b/compiler/src/semantic/kernel/invariant.rs
+@@ -12,6 +12,7 @@
+ pub(crate) mod boundary;
+ pub(crate) mod header;
+ pub(crate) mod local;
++pub(crate) mod probe;
+
+ use super::relation::{Application, DomainSide, Formed, Linear, OverI128, RangeClause, Read, Root, Step, Version};
+ use super::sources::contracts::{Contract, ContractTable};
+@@ -79,7 +80,15 @@
+ /// stops before a part whose type is a nominal type already on it, and an
+ /// invariant is lifted only where its own bound variables and the path's
+ /// subscripts number at most two.
++#[track_caller]
+ pub(crate) fn carried(ty: CheckedType, types: Types<'_>, table: &ContractTable) -> Vec<Carried> {
++    let arm = probe::arm();
++    let site = std::panic::Location::caller();
++    if arm == probe::Arm::Cached && let Some(items) = probe::cached(ty) {
++        probe::record(site, ty, table, &items, 0);
++        return items;
++    }
++    let mut visited = 0_usize;
+     let mut carried = Vec::new();
+     let start = Part {
+         ty,
+@@ -91,6 +100,10 @@
+     // parent's and then of its own last step.
+     let mut level = vec![start];
+     while !level.is_empty() {
++        visited += level.len();
++        if arm == probe::Arm::Reverse {
++            level.reverse();
++        }
+         let mut next = Vec::new();
+         for part in level {
+             if let Some(nominal) = nominal_of(part.ty) {
+@@ -125,6 +138,13 @@
+         }
+         level = next;
+     }
++    if arm == probe::Arm::Reverse {
++        carried.sort_by_cached_key(|item| {
++            let places = probe::ordinals(ty, &item.path, types).expect("owned steps");
++            (places.len(), places)
++        });
++    }
++    probe::record(site, ty, table, &carried, visited);
+     carried
+ }
+
+@@ -216,3 +236,4 @@
+ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Result<Formed<Read>, String>, OverI128> {
++    probe::lift_enter(carried.path.is_empty());
+     let formed = match &carried.invariant.formed {
+         Ok(formed) => formed,
+--- a/compiler/src/semantic/kernel/sources.rs
++++ b/compiler/src/semantic/kernel/sources.rs
+@@ -90,7 +90,7 @@
+ /// at its point is contradictory [STATE-1], where it is not proved the
+ /// payload a rejection would carry, and its place in the order the walk
+ /// judged the function's goals in.
+-#[derive(Clone, Debug)]
++#[derive(Clone, Debug, Eq, PartialEq)]
+ #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and a test's report of contradictory successes read the goal and whether its state is contradictory"))]
+ pub(crate) struct Answer {
+     pub(crate) goal: Goal,
+@@ -104,7 +104,7 @@
+ }
+
+ /// A postcondition record's answer at one exit [REL-6].
+-#[derive(Clone, Debug)]
++#[derive(Clone, Debug, Eq, PartialEq)]
+ pub(crate) enum ExitAnswer {
+     Judged { point: Point, answer: Box<Answer> },
+     /// The exit returns a variant other than the clause's route.
+@@ -120,7 +120,7 @@
+ }
+
+ /// One record's answer.
+-#[derive(Clone, Debug)]
++#[derive(Clone, Debug, Eq, PartialEq)]
+ pub(crate) enum Slot {
+     /// Not answered yet; at the end, the record is listed in
+     /// [`Sources::unanswered`].
+@@ -172,7 +172,7 @@
+ /// A goal the walk formed with no checker record, where it is posed and how
+ /// the derivation answered it. It decides no verdict: the corpus audit and
+ /// the report of goals proved in a contradictory state read it.
+-#[derive(Clone, Debug)]
++#[derive(Clone, Debug, Eq, PartialEq)]
+ #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording and the sources' tests read where a draft goal is posed and its answer"))]
+ pub(crate) struct Drafted {
+     pub(crate) kind: DraftKind,
+@@ -181,7 +181,7 @@
+ }
+
+ /// What the walk gives of one function.
+-#[derive(Clone, Debug, Default)]
++#[derive(Clone, Debug, Default, Eq, PartialEq)]
+ pub(crate) struct Sources {
+     /// One slot per record of the function, in record order.
+     pub(crate) answers: Vec<Slot>,
+@@ -500,6 +500,7 @@
+         }
+         for (index, instruction) in ir.instructions.iter().enumerate() {
+             let point = Point::at(block, index)?;
++            invariant::probe::at(point);
+             if entry == Some(index) {
+                 invariant::boundary::entry(self, state, point)?;
+             }
+@@ -516,6 +517,7 @@
+             }
+         }
+         let end = Point::at(block, ir.instructions.len())?;
++        invariant::probe::at(end);
+         if entry == Some(ir.instructions.len()) {
+             invariant::boundary::entry(self, state, end)?;
+         }
+@@ -642,5 +642,7 @@
+         match obligations::record_goal(self, state, point, record)? {
+             Ok(formed) => {
+-                let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
++                let judged = derivation.judge(state, point, &formed.goal)?;
++                invariant::probe::question(point, &formed.goal, judged.is_some(), false);
++                let Some(judged) = judged else {
+                     self.stops.insert(record, Unsupported::RangeClause);
+                     return Ok(());
+@@ -688,7 +690,15 @@
+         kind: DraftKind,
+         drafted: obligations::Formed,
+     ) -> Result<Option<Outcome>, StateFailure> {
+-        let Some(judged) = derivation.judge(state, point, &drafted.goal)? else {
++        let judged = if kind == DraftKind::CarriedInvariant && invariant::probe::arm() == invariant::probe::Arm::Grouped {
++            invariant::probe::grouped(point, &drafted.goal, || derivation.judge(state, point, &drafted.goal))?
++        } else {
++            derivation.judge(state, point, &drafted.goal)?
++        };
++        if kind == DraftKind::CarriedInvariant {
++            invariant::probe::question(point, &drafted.goal, judged.is_some(), true);
++        }
++        let Some(judged) = judged else {
+             self.sources.unformed.push(Unsupported::RangeClause);
+             return Ok(None);
+         };
+@@ -742,5 +742,7 @@
+             Ok(None) => ExitAnswer::NotSelected { point },
+             Ok(Some(formed)) => {
+-                let Some(judged) = derivation.judge(state, point, &formed.goal)? else {
++                let judged = derivation.judge(state, point, &formed.goal)?;
++                invariant::probe::question(point, &formed.goal, judged.is_some(), false);
++                let Some(judged) = judged else {
+                     self.stops.insert(record, Unsupported::RangeClause);
+                     return Ok(());
+--- a/compiler/src/semantic/check.rs
++++ b/compiler/src/semantic/check.rs
+@@ -1,3 +1,5 @@
+ mod acceptance;
+ mod behavior;
++#[cfg(test)]
++pub(crate) mod carry;
+ mod cleanup;
+@@ -956,2 +958,4 @@
+         declarations.check_entry_positions()?;
++        #[cfg(test)]
++        carry::begin(&declarations);
+         let mut types = TypeContext::new(&declarations);
+--- a/compiler/src/semantic/check/schedule.rs
++++ b/compiler/src/semantic/check/schedule.rs
+@@ -65,3 +65,5 @@
+     ) -> Result<PostconditionSchedule, CheckStop> {
++        #[cfg(test)]
++        super::carry::snapshot(self.types, if judged.is_some() { "symbolic" } else { "concrete" })?;
+         #[cfg(test)]
+         self.open_permission_group(functions, callees);
+--- a/compiler/src/semantic/kernel/state/recording.rs
++++ b/compiler/src/semantic/kernel/state/recording.rs
+@@ -13,3 +13,5 @@
+ use std::cell::RefCell;
+ use std::collections::HashMap;
++pub(crate) mod stream;
++
+ use std::sync::{Arc, Mutex, PoisonError};
+@@ -303,4 +305,7 @@
+         elements: inputs.elements,
+     };
++    if keep && stream::emit(function, form, inputs) {
++        return;
++    }
+     if waits {
+         if census {
+--- a/compiler/src/semantic/check/behavior.rs
++++ b/compiler/src/semantic/check/behavior.rs
+@@ -124,4 +124,6 @@
+     Expanded {
+         source: NodeId,
++        argument: NodeId,
++        group: Option<DeclarationId>,
+         value: GenericArgument,
+     },
+@@ -242,4 +242,5 @@
+                     let argument =
+                         self.parse_function_binding(check_context, *binding, &context)?;
++                    super::carry::binding(self.types, group.node, *binding, argument)?;
+                     self.materialize_function_argument(check_context, argument)?;
+                     if !self
+@@ -579,4 +579,8 @@
+                 _ => Vec::new().into_iter(),
+             };
++            let group = match usage.target() {
++                ResolvedTarget::Source { declaration, class: DeclarationClass::Binding } => Some(declaration),
++                _ => None,
++            };
+             let values = match usage.target() {
+                 ResolvedTarget::Source {
+@@ -626,4 +626,4 @@
+                     *argument
+                 };
+-                WrittenArgument::Expanded { source, value }
++                WrittenArgument::Expanded { source, value, argument: *argument, group }
+             }));
+--- a/compiler/src/semantic/check/generics.rs
++++ b/compiler/src/semantic/check/generics.rs
+@@ -422,3 +422,4 @@
+                     self.ensure_formal_nominals(check_context, *key, &signature.substitution)?;
++                    super::carry::argument(self.types, &signature, *key, None, require_concrete)?;
+                     self.materialize_function_argument(check_context, *argument)?;
+                 }
+@@ -444,3 +444,4 @@
+                     self.ensure_formal_nominals(check_context, key, &signature.substitution)?;
++                    super::carry::argument(self.types, &signature, key, Some(call), require_concrete)?;
+                     self.materialize_function_argument(check_context, argument)?;
+                     continue;
+@@ -515,4 +515,5 @@
+                     return Err(SemanticCompilerFailure::InvalidResolution.into());
+                 }
++                super::carry::call(self.types, &signature, call, template.declaration, &substitution, require_concrete)?;
+                 let already_present = self
+                     .types
+@@ -1779,4 +1779,7 @@
+             );
+         }
++        if self.types.declarations.tree.production(node)? == Production::Call {
++            super::carry::written(node, &arguments);
++        }
+         let mut bindings = Vec::with_capacity(parameters.len());
+         let mut binding_sites = Vec::new();

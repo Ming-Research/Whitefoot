@@ -209,6 +209,12 @@ private theorem emit (m : Machine P) (ks : List EvKind) :
     · exact ⟨f, l⟩
   · exact storeChange m m.store _
 
+/-- A last return ends at most its replaced activation. -/
+private theorem lastAdvance (m : Machine P) (act : ActId) : Advances s m (m.lastReturn s act) := by
+  rcases Machine.lastReturn_cases m s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact .refl _
+  · exact (emit _ _).trans (dropOne _ _)
+
 private theorem markSeen (x : Machine P) (k : Nat) {e : Event}
     (he : e ∈ (x.markHost k).trace.toList) : ∃ e' ∈ x.trace.toList, e'.strand = e.strand := by
   simp only [Machine.markHost, Array.toList_append, Array.toList_map, Array.toList_extract,
@@ -915,7 +921,7 @@ private theorem controlInv {env : Env} {st : Strand P} {f : Frame P} {fs : List 
         | (cases step; done)
         | (cases step; exact (emit _ _).keep (h.ended _) b l)
         | exact retDiscard h b l fl save (by assumption) (by assumption) step
-        | (cases step; exact h.finish b l (.refl _) _ rfl fl .nil remains)
+        | (cases step; exact h.finish b l (lastAdvance _ _) _ rfl fl .nil (by simp [empty]))
     | cons g rest =>
       simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at step
       generalize hw : writePairs _ _ _ _ = wr at step
@@ -1210,7 +1216,7 @@ private theorem terminateInv (h : Inv d m) (l : d.allow [])
     h.idle⟩
   intro e he
   change e ∈ (if m.record then m.trace.push _ else m.trace).toList at he
-  rw [if_pos h.record, Array.toList_push] at he
+  rw [ite_eq_left h.record, Array.toList_push] at he
   rcases List.mem_append.mp he with prev | new
   · exact h.seen e prev
   · obtain rfl := List.mem_singleton.mp new
@@ -1972,6 +1978,28 @@ private theorem popOutput {st : Strand P} {f g : Frame P} {rest : List (Frame P)
       obtain ⟨p, hp, eq⟩ := dests x hx
       exact Or.inr (Or.inr ⟨p, hp, eq, rfl⟩)
 
+/-- A last return ends its running activation only where a self-tail
+transfer began it (`Machine.lastReturn`), and writes nothing. -/
+private theorem lastOutput {st : Strand P} {f : Frame P} {results : List Owned} (t : Strand P)
+    (id : t.id = st.id) (run : t.mode = .run) :
+    Output m ((m.lastReturn st.id f.act).setStrand t) st f (.ret results) := by
+  have installedRun : ∀ v : Machine P, ∀ x, (v.setStrand t).strand? st.id = some x →
+      x.mode = .run := by
+    intro v
+    rw [← id]
+    exact runsInstalled run v
+  rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+  · exact quietOutput (ks := []) (by simp [Quiet, Clean]) (installedRun m) (fun _ _ _ => Iff.rfl)
+      (by simp [Machine.setStrand, stamped])
+  · have a := emitting m st.id (activationEnd m f.act)
+    refine quietOutput (quietEnd m f.act) (installedRun _) ?_ ?_
+    · intro origin i outside
+      change _ ↔ i ∈ ((m.emit st.id (activationEnd m f.act)).store.dropActivation f.act).acts
+      rw [← a.acts]
+      exact dropActs (m.emit st.id (activationEnd m f.act)).store origin i outside
+    · intro recd
+      exact a.trace recd
+
 private theorem retOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)}
     {results : List Owned} {as : List Access} {eff out : List Effect}
     (running : ∀ t, m.strand? st.id = some t → t.mode = .run) (run : st.mode = .run)
@@ -1986,9 +2014,7 @@ private theorem retOutput {st : Strand P} {f : Frame P} {fs : List (Frame P)}
       | (cases step; done)
       | (cases step; exact endedOutput running)
       | exact absurd member (by assumption)
-      | (cases step; exact quietOutput (ks := []) (by simp [Quiet, Clean])
-          (by apply runsInstalled; exact run) (fun _ _ _ => Iff.rfl)
-          (by simp [Machine.setStrand, stamped]))
+      | (cases step; exact lastOutput _ rfl run)
   | cons g rest =>
     simp only [List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at step
     generalize hw : writePairs _ _ _ _ = wr at step
@@ -2356,6 +2382,149 @@ private theorem soloReady {start : Machine P} {y : StrandId} {k : MemberKey}
   | refl => exact ready
   | step _ _ _ _ e _ ih =>
     exact ih (snoc past e) (soloReadyStep (soloInv init past) key tk ready (rows _ past) e)
+
+/-- A solo member can queue only the drop of an activation below it.
+Keep this fact across intervening releases, including object cleanup. -/
+private def ownedDrops (y : StrandId) : Keep P where
+  drop s a := s = y → y <+: a.1
+
+private theorem dropsAlong {b : MemberSite P} {y : StrandId} {k : MemberKey}
+    (init : Inv (waiting y) b.start) (starts : b.Starts y k)
+    (origins : ∀ u, StepsAlone c env.solo y (fun _ => True) b.start u → y <+: u.originOf y)
+    (path : StepsAlone c env.solo y (fun _ => True) b.start n) : Inv (ownedDrops y) n := by
+  have first : Inv (ownedDrops y) b.start := by
+    refine ⟨init.record, init.bounds, fun e he => ⟨(init.seen e he).1, trivial⟩, init.fresh,
+      by simp [ownedDrops], init.keyed, init.flags,
+      fun t ht => (init.frames t ht).map (fun _ _ _ _ _ => trivial), ?_,
+      fun _ _ no => False.elim (no trivial)⟩
+    intro t ht q hq
+    have ok := init.pending t ht q hq
+    cases q with
+    | endOfLife => exact ok
+    | release => exact Or.inr trivial
+    | drop => exact fun eq => False.elim (ok eq)
+  suffices ∀ u v, StepsAlone c env.solo y (fun _ => True) u v →
+      StepsAlone c env.solo y (fun _ => True) b.start u → Inv (ownedDrops y) u →
+      Inv (ownedDrops y) v from this _ _ path (.refl _) first
+  intro u v rest pre inv
+  induction rest with
+  | refl => exact inv
+  | step a d v _ step _ ih =>
+    refine ih (snoc pre step) (stepInv inv ⟨trivial, ?_⟩ step)
+    intro t f fs store evs ctl get run empty stack row
+    have ht := List.mem_of_find?_eq_some get
+    have prior := soloInv init pre
+    have member : t.member = true := by
+      refine prior.flags _ ht k ?_ starts.2.2.1
+      rw [lookupId get]
+      exact prior.members _ starts.2.2.2.2.2.2
+    cases ctl <;> try trivial
+    case call => exact fun _ _ => trivial
+    case scopeExit => exact fun _ _ => trivial
+    case ret => simp [CanSave, member]
+    case tail =>
+      refine ⟨fun _ _ => trivial, fun _ => ?_⟩
+      rw [(inv.frames _ ht).origins f (by rw [stack]; exact List.mem_cons_self)]
+      simpa [Machine.originOf, get, Strand.origin, stack] using origins a pre
+
+private theorem lifeActs {o : ObjId} {dest : Option Place} {qs : List Pending}
+    (ok : endOfLife m s o dest = .ok (n, qs)) : n.store.acts = m.store.acts := by
+  have emitted (x : Machine P) (ks : List EvKind) :
+      (x.emit s ks).store.acts = x.store.acts := (emitting x s ks).acts
+  simp only [endOfLife] at ok
+  split at ok <;> try contradiction
+  next ob found =>
+    split at ok <;> try contradiction
+    cases dest with
+    | none =>
+      simp only [Option.isSome_none] at ok
+      split at ok <;> try contradiction
+      cases ok
+      exact emitted (m.setObj o { ob with live := false }) [.endOfLife o false]
+    | some p =>
+      simp only [Option.isSome_some] at ok
+      split at ok <;> try contradiction
+      split at ok <;> try contradiction
+      split at ok <;> try contradiction
+      next store put =>
+        cases ok
+        rw [emitted]
+        change store.acts = m.store.acts
+        rw [putActs put]
+        exact emitted (m.setObj o { ob with live := false }) [.endOfLife o true]
+
+/-- Run alone from the launch of a site it is a direct child of, a member
+whose rows have `SoloRow` runs rows at every machine of the run. -/
+theorem soloRunning {b : MemberSite P} {y : StrandId} {k : MemberKey}
+    (occ : b.Occurs c env m) (starts : b.Starts y k)
+    (rows : ∀ u, StepsAlone c env.solo y (fun _ => True) b.start u → SoloRow c env u y)
+    (path : StepsAlone c env.solo y (fun _ => True) b.start n) :
+    ∀ t, n.strand? y = some t → t.mode = .run := fun t found =>
+  (soloReady (launchInv occ starts) starts.2.2.2.2.2.2 starts.2.2.1 rows path t found).1
+
+/-- Every change in activation membership made by a solo step is below
+the member. The step may be a return or an earlier tail transfer's drop. -/
+theorem soloActivations {b : MemberSite P} {y : StrandId} {k : MemberKey} {v : Machine P}
+    (occ : b.Occurs c env m) (starts : b.Starts y k)
+    (origins : ∀ u, StepsAlone c env.solo y (fun _ => True) b.start u → y <+: u.originOf y)
+    (rows : ∀ u, StepsAlone c env.solo y (fun _ => True) b.start u → SoloRow c env u y)
+    (path : StepsAlone c env.solo y (fun _ => True) b.start n)
+    (step : stepBy c env.solo n y = some v) :
+    ∀ i : ActId, ¬ y <+: i.1 → (i ∈ n.store.acts ↔ i ∈ v.store.acts) := by
+  have init := launchInv occ starts
+  have inv := dropsAlong init starts origins path
+  have key := starts.2.2.2.2.2.2
+  have tk := starts.2.2.1
+  have ready := soloReady init key tk rows path
+  cases found : n.strand? y with
+  | none => cases ended : n.ended <;> simp [stepBy, stepStrand, ended, found] at step
+  | some t =>
+    have id := lookupId found
+    subst y
+    have ht := List.mem_of_find?_eq_some found
+    have prior := soloInv init path
+    have member := prior.flags _ ht k (prior.members _ key) tk
+    have run := (ready _ found).1
+    obtain ⟨w, eff, move, rfl⟩ := taken found run step
+    change OutsideActs t.id n.store w.store
+    cases hp : t.pending with
+    | nil =>
+      obtain ⟨f, fs, _, _, _, _, stack, _, _, _, _, acts, _⟩ :=
+        rowRun (n := w) (eff := eff) inv.record found run hp member (rows n path)
+          (by simpa only [hp] using move)
+      have sub : t.id <+: f.origin := by
+        simpa [Machine.originOf, found, Strand.origin, stack] using origins n path
+      intro i out
+      exact acts ((inv.frames _ ht).origins f (by rw [stack]; exact List.mem_cons_self))
+        i (fun inside => out (sub.trans inside))
+    | cons p rest =>
+      have head := inv.pending t ht p (by simp [hp])
+      cases p with
+      | release p walk =>
+        simp only [hp, pendingStep] at move
+        split at move <;> try contradiction
+        next u qs e =>
+          cases move
+          obtain ⟨_, _, part⟩ := releasePart e
+          intro i _
+          change _ ↔ i ∈ u.store.acts
+          rw [part.acts]
+      | endOfLife o dest =>
+        simp only [hp, pendingStep] at move
+        split at move <;> try contradiction
+        next u qs e =>
+          cases move
+          intro i _
+          change _ ↔ i ∈ u.store.acts
+          rw [lifeActs e]
+      | drop act =>
+        simp only [hp, pendingStep] at move
+        split at move <;> try contradiction
+        cases move
+        intro i out
+        have ne : i ≠ act := fun eq => out (by rw [eq]; exact head rfl)
+        change _ ↔ i ∈ ((n.emit t.id (activationEnd n act)).store.dropActivation act).acts
+        simp [Store.dropActivation, (emitting n t.id (activationEnd n act)).acts, ne]
 
 private theorem moveLocal {st t : Strand P} {f : Frame P} {fs : List (Frame P)} {p : Place}
     (bind : MemberBindingsAgree m n st) (frames : st.frames = t.frames)

@@ -5,9 +5,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::{
-    IrArrayRoot, IrElement, IrFunction, IrInstruction, IrLayoutCeiling, IrNominal, IrNominalId,
-    IrNominalKind, IrOperation, IrProgram, IrShared, IrTargetDomainObligation, IrType,
-    IrWindowShape,
+    IrElement, IrFunction, IrInstruction, IrLayoutCeiling, IrNominal, IrNominalId, IrNominalKind,
+    IrOperation, IrProgram, IrShared, IrTargetDomainObligation, IrType, IrWindowShape,
 };
 
 /// How large a lane frame a handed-out call is granted, in bytes.
@@ -1764,26 +1763,18 @@ fn validate_target_obligation(
             target_domain,
             ..
         } if *target_domain == IrTargetDomainObligation::ElementAddress => {
-            let root_type = match root {
-                IrArrayRoot::Value(value) => function
-                    .value_type(*value)
-                    .ok_or(TargetLayoutFailure::InvalidIr)?,
-                IrArrayRoot::Constant(id) => program
-                    .constant(*id)
-                    .ok_or(TargetLayoutFailure::InvalidIr)?
-                    .ty(),
-            };
+            let root_type = function
+                .value_type(*root)
+                .ok_or(TargetLayoutFailure::InvalidIr)?;
             layouts.layout(root_type)?;
         }
-        IrOperation::BufferIndex { target_domain, .. }
-        | IrOperation::SliceIndex { target_domain, .. }
+        IrOperation::SliceIndex { target_domain, .. }
         | IrOperation::SliceAddress { target_domain, .. }
         | IrOperation::IndexedAddress { target_domain, .. }
             if *target_domain == IrTargetDomainObligation::ElementAddress => {}
         IrOperation::ArrayFill { .. }
         | IrOperation::BufferFill { .. }
         | IrOperation::ArrayIndex { .. }
-        | IrOperation::BufferIndex { .. }
         | IrOperation::SliceIndex { .. }
         | IrOperation::SliceAddress { .. }
         | IrOperation::IndexedAddress { .. } => {

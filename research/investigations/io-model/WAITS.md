@@ -11,7 +11,7 @@ that does not grow with its connections. The owner approved its decisions on
 2026-09-28, and they are now the design-tree nodes `language/waiting`,
 `language/parallelism`, `language/system-interface`,
 `language/system-interface/handle-factory` and `compiler/waiting-contexts`
-(`design/log.md`); this file keeps their grounds and measurements and is
+(`archive/design-log.md`); this file keeps their grounds and measurements and is
 superseded by those nodes wherever the two differ.
 
 ## The question

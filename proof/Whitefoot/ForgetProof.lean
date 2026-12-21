@@ -140,6 +140,14 @@ private theorem Agree.dropActivations (h : Agree a b) (acts : List ActId) :
     Agree (a.dropActivations acts) (b.dropActivations acts) :=
   h.view (·.dropActivations acts)
 
+private theorem Agree.lastReturn (h : Agree a b) (s : StrandId) (act : ActId) :
+    Agree (a.lastReturn s act) (b.lastReturn s act) := by
+  by_cases hc : act = (s, 0)
+  · rw [Machine.lastReturn_first hc, Machine.lastReturn_first hc]
+    exact h
+  · rw [Machine.lastReturn_replaced hc, Machine.lastReturn_replaced hc]
+    exact (h.emitActivationEnd s act).dropActivations [act]
+
 private theorem Agree.claims (h : Agree a b) (xs : List Access) :
     Agree (a.noteClaims xs) (b.noteClaims xs) := by
   unfold Machine.noteClaims
@@ -482,6 +490,7 @@ private theorem Agree.control (h : Agree a b) (env : Env) (st : Strand P) (k : N
       repeat' split
       all_goals first
         | exact (((h.withStore b.store).finish _).emit _ _).next _
+        | exact (h.lastReturn _ _).install rfl
         | exact h.install rfl
         | (rename_i hx _ _ hy; exact ((h.write _ _ _ _).ok_ok hx hy).install rfl)
         | (rename_i hx _ _ hy; exact ((h.write _ _ _ _).ok_error hx hy).elim)
