@@ -4555,8 +4555,12 @@ the exclusion of the cross pair below.
 - A type binder named like a module-level interface or binding: excluded by
   TYPE-6 condition 5 and `type6Inventory = []`, from reading `shadowed`.
   For an alias of that spelling MOD-4's `aliasCollision` reads
-  `(p.view f).locals`; whether that field holds a header's binders is not
-  checked, so the alias form is open. No counterexample.
+  `(p.view f).locals`, which holds a header's generic binder in the type
+  domain (`DeclView.localDecls`): the guards after `program` in
+  `Fixtures/ConstSources.lean` (`alias A = I;` beside `Holder<A, ...>`) show
+  the binder in `locals` and MOD-4's only rejection, `a local declaration
+  would shadow the alias`. So the alias form is decided by a guard, with no
+  counterexample; the inventory form is still from reading `shadowed`.
 - A declaration or alias name without a class: this was a gap of the model,
   not of the draft. A record can hold an alias `foo` flagged upper, which
   `aliasTarget` resolves in the type domain, so a const term `foo` and a type
