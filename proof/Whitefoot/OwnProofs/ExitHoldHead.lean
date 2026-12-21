@@ -30,6 +30,7 @@ theorem label_of_sh {store : Store} {f : Frame P} {rest : List (Frame P)} {objs 
   | none => exact absurd h (sh_cons_unlabelled h1 h2 ha hl)
   | some l => exact ⟨l, rfl⟩
 
+omit [DecidableEq Ty] in
 /-- An edge out of a labelled node leads to a node labelled with what the node's last
 event leaves open. -/
 theorem label_out {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String} {e : Ev Ty}
@@ -45,6 +46,7 @@ theorem label_out {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String}
   · obtain ⟨out, hout, hk⟩ := Body.openAfter_backedge closed atomic hn hl hback
     exact ⟨out, Guards.openAfter_last steps hlast hout, hk⟩
 
+omit [DecidableEq Ty] in
 /-- A node that begins a statement is closed on entry and its successors are open at it. -/
 theorem begin_labels {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String} {x : String}
     {h : RPlace Ty} {gd : List (RPlace Ty)}
@@ -66,6 +68,7 @@ theorem begin_labels {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option Stri
   · rw [ite_eq_right hno] at hout
     cases hout
 
+omit [DecidableEq Ty] in
 /-- A node that ends a statement is open at the statement on entry and its successors
 are closed. -/
 theorem end_labels {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String} {x : String}

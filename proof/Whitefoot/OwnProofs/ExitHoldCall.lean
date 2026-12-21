@@ -27,7 +27,7 @@ theorem openAt_back {f f' : Frame P} {fn j k : Nat} {b : Body Ty} {x : String}
   obtain ⟨ha, hl⟩ := openAt_node h1' hb ho
   exact ⟨fn, j, b, h1, hb, ha, (hlab ha).symm.trans hl⟩
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame at the first node of a function is open at no statement. -/
 theorem not_open_zero {c : Frame P} {fn : Nat} {b : Body Ty} {x : String}
     (hc : R.nodeOf c.point = some (fn, 0)) (hb : R.prog[fn]? = some b) : ¬ OpenAt R c x := by
@@ -36,6 +36,7 @@ theorem not_open_zero {c : Frame P} {fn : Nat} {b : Body Ty} {x : String}
   rw [Body.label_zero b (hasAtomic_pos ha)] at hl
   cases hl
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing one strand without adding any keeps the invariant where the bindings of the
 roots and the saved destinations are as said. -/
 theorem set_inv_da0 {m₂ : Machine P} {st st' : Strand P} (hinv : HoldInv R m) (hmem : st ∈ m.strands)

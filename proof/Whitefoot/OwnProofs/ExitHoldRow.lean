@@ -358,7 +358,7 @@ theorem pn_frames_nil {y : Strand P} (h : y.frames = []) : PNs R y := by
   rw [h] at hfr
   cases hfr
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- An edge out of a node that begins and ends no statement keeps the head frame's label. -/
 theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store}
     {ctl : Control P} {fn j : Nat} {b : Body Ty} {node : Node Ty} (hinv : HoldInv R m)
@@ -374,7 +374,7 @@ theorem lab_edge {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : S
   rw [hl]
   exact label_edge rf.closed rf.edges ha rf.hn hl pl.1 pl.2 edge
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame at the first node of a function with a body holds nothing and closes nothing. -/
 theorem sh_single {store : Store} {c : Frame P} {fn : Nat} {b : Body Ty}
     (hc : R.nodeOf c.point = some (fn, 0)) (hb : R.prog[fn]? = some b) :

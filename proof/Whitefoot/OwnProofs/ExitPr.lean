@@ -63,7 +63,7 @@ theorem hasAtomic_pos {b : Body Ty} (h : b.hasAtomic = true) : 0 < b.nodes.lengt
   obtain ⟨n, hn, _⟩ := List.any_eq_true.mp h
   exact List.length_pos_of_mem hn
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- The binding a frame is open at is a binder of its body. -/
 theorem OpenAt.binder {g : Frame P} {x : String} (h : OpenAt R g x) :
     ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ x ∈ b.atomicBinders := by
@@ -79,7 +79,7 @@ theorem BeginAt.binder {g : Frame P} {x : String} (h : BeginAt R g x) :
   exact List.mem_flatMap.mpr ⟨node, List.mem_of_getElem? h3,
     List.mem_filterMap.mpr ⟨Ev.atomicBegin x hh gd, Ev.mem_of_getLast? hl, rfl⟩⟩
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A protected binding's root is the root of an atomic statement's binding. -/
 theorem Pr.br {m : Machine P} {a : ActId} {x : String} (h : Pr R m a x) :
     BR R m (Root.binding a x) := by
@@ -254,7 +254,7 @@ theorem sh_pop {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : Lis
       | none => exact (sh_cons_closed h1 h2 ha hl).mp h
       | some x => exact absurd ⟨fn, j, b, h1, h2, ha, hl⟩ (hno x)
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- A frame pushed at the first node of a function closes no statement and holds none. -/
 theorem sh_push {store : Store} {c f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     {fn : Nat} {b : Body Ty} (hc : R.nodeOf c.point = some (fn, 0)) (hb : R.prog[fn]? = some b)

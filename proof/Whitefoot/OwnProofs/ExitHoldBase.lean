@@ -159,6 +159,7 @@ theorem plain_of_formed {c : Ctx Ty} {a0 : AState Ty} {node : Node Ty}
       · have hel : e = l := List.mem_singleton.mp hl2
         exact lp.2 x (by rw [hlast, ← hel, heq])
 
+omit [DecidableEq Ty] in
 /-- An edge out of a node that begins and ends no statement keeps its label. -/
 theorem label_edge {b : Body Ty} {j k : Nat} {node : Node Ty} {o : Option String}
     (closed : b.atomicsClosed = true) (formed : b.edgesFormed = true) (atomic : b.hasAtomic = true)
@@ -294,6 +295,7 @@ theorem set_inv_da {m₂ : Machine P} {st st' : Strand P} {extra : List (Strand 
   obtain ⟨hsh, hwr, hwl, hpn⟩ := inv_set hinv hs hid hmem same sh' wr' wl' pn' xsh xwr xwl xpn
   exact ⟨hsh, hwr, hwl, hpn, da⟩
 
+omit [Code C P] [DecidableEq Ty] in
 /-- Replacing a strand by one that adds no open or awaited binding and saves no new
 destination, where the roots of open and awaited bindings keep what they hold, with the
 stack, begin-root, label and release facts of the new strand, keeps the invariant. -/
@@ -358,6 +360,7 @@ theorem store_inv {m₂ : Machine P} (hinv : HoldInv R m) (hs : m₂.strands = m
     rw [hs] at hy
     exact hinv.da y hy f hf d hd hpath a x (hpr a x hpx)
 
+omit [Code C P] [DecidableEq Ty] in
 /-- A strand that keeps its frames and what it holds, whose mode is only a statement's
 guard read again, and whose queue adds no release of a statement's binding, keeps the
 invariant where the roots of open and awaited bindings keep what they hold. -/
