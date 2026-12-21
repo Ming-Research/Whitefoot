@@ -4684,6 +4684,42 @@ Part 5b can develop the local transfer independently. Its public
 target remains `RowCoversApart → RowInvalidationSound`. The statement
 table requires a theorem of the exact unconditional type for part 5c5.
 
+#### What main gives part 5b after #1334 (main at `ee13f5a3f`)
+
+Main at `ee13f5a3f`, merged into this work as `cbf79b5fa`, proves the
+facts the two subsections above asked for. Each is a proved Lean
+declaration. Nothing in this subsection was run.
+
+* `theorems.txt` marks `RowCoversApart`, `RowBoundaryWitnesses`,
+  `RowEditShares` and `RowPopShares` proved. `RowSharingInduction` stays
+  open only for `RowCallApart` (#1612), which part 5b does not read.
+* `RowShares.walk`, with `begin_obligations` and `boundaries_of`, gives
+  the mapped witness in the store before every access of an event, for
+  a holder that `Passes` it. `carried_of_survives` derives `Carried` from
+  `SurvivesTo`, but only for an access at a cover location.
+* `RowPop.window_noProper_selected` gives `NoProper (.one q) y` for a
+  selection `y` with the targets and base of **any** `RowSelected`
+  witness, at either window edit of an end take. `known_storage_excluded`
+  then excludes a known storage step at `q`. The window fact asked for
+  above is therefore proved once, by #1530, and part 5b only reads it.
+* `RowEditAccess.Case.apart` gives the access's REF-2 facts (`Apart`:
+  no proper prefix of a target, no cover of a base, no cover of a target
+  by a plain consumption). They name only the held targets and base, so
+  they hold for every witness of the binding. `place_cases`,
+  `typed_bindings_kept` and `slot_words_kept` take a witness's `Known`
+  part or no witness at all.
+
+What remains is composition, plus three cases the induction leaves out.
+1. A holder that a path-location access does not `Carry`, because its
+   event binds references. The binding is before the access in the event,
+   so the access is a later name's whole-binding write. This happens only
+   in `selectRef`.
+2. The atomic begin's binder write.
+3. Rebuilding `wordsKept` per location with `RowEdit.rowEditKnown`.
+
+With `RowCoversApart` proved, the unconditional `RowInvalidationSound`
+follows. The ledger entry can then be marked proved.
+
 ### Block D's part 5c: what a target identity stands for (#1140)
 
 Item 1140's research, of 2026-12-15. Its checks are
