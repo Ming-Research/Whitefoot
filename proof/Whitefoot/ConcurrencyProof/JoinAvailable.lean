@@ -1485,7 +1485,7 @@ private theorem recordsAt (facts : MemberFacts c env J V den T m)
 
 /-- The starter is still waiting. Even a step on an in-order frame
 below it therefore belongs to one of the listed branches. -/
-private theorem branchOfStep (facts : MemberFacts c env J V den T m)
+theorem branchOfStep (facts : MemberFacts c env J V den T m)
     (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
     (path : Reaches c env b.start u)
     (step : stepAt c env u src = some v) (rest : Reaches c env v m)
@@ -1990,6 +1990,35 @@ theorem keptSinceLaunch (facts : MemberFacts c env J V den T m)
 theorem membersAtJoin (ready : JoinReady c env m y k st b ids n) :
     ∀ x ∈ b.start.members, x ∈ m.members :=
   membersKept (fromStart ready.wait.launch) ready.wait.launch.2.2.2.2.2.2.2.2
+
+/-- A read or a claim of a word by a step below the waiting starter between the launch and
+the join is made by a child's subtree, and the word is private to that child: the child's
+site is unbarred, and an unbarred member's shared access can only be of a cell private to
+it. -/
+theorem wordClaim (facts : MemberFacts c env J V den T m)
+    (ready : JoinReady c env m y k st b ids n) {u v : Machine P} {src : StepSource}
+    (path : Reaches c env b.start u) (step : stepAt c env u src = some v)
+    (rest : Reaches c env v m) (inside : y <+: u.originOf src.concerns)
+    {e : Event} (he : e ∈ stepEvents u v) {d : Access} (kind : e.kind = .access d)
+    (shared : d.shared = true) :
+    ∃ z ∈ ids, z <+: u.originOf src.concerns ∧ m.privateWord z d.place.root = true := by
+  obtain ⟨t, get, active, z, hz, sub, branch, _⟩ := branchOfStep facts ready path step rest inside
+  have launch := ready.wait.launch
+  have before := Lineage.append (fromStart launch) path
+  have onPath := Ordinary.onPath facts (Ordinary.advances facts ready.live)
+  have during := onPath.step u v src before step rest
+  obtain ⟨origin, i, record⟩ := during.recorded e he
+  have members := membersKept (fromStart launch) launch.2.2.2.2.2.2.2.2
+  obtain ⟨_, key, _, born, fresh, _⟩ := ready.wait.children z hz
+  have starts := startsAt ready.wait born fresh
+  have unbarred : ((V key.origin key.site).member key.index).barred J = false := by
+    have h := MemberSite.unbarred launch facts.faithful.sites facts.permitted starts.2.2.2.1
+    rw [starts.2.1, starts.1]
+    exact h
+  have recorded : e ∈ m.trace.toList :=
+    List.mem_iff_getElem?.mpr ⟨i, by simpa only [Array.getElem?_toList] using record⟩
+  exact ⟨z, hz, branch, facts.faithful.sites.wordPrivate ⟨facts.reached, .refl m⟩ recorded kind
+    shared (origin.symm ▸ branch) (members _ born) unbarred⟩
 
 end
 end JoinProtection

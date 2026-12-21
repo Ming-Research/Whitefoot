@@ -246,15 +246,19 @@ def bindingStates (store : Store) (act : ActId) (x : String) : List ObjId :=
     | none => []
   | none => []
 
-/-- The objects the last recorded binding of each reference parameter's entry
-target selects. -/
-def entryStates (trace : History) (act : ActId) (b : Body T) : List ObjId :=
-  b.params.flatMap fun
-    | (x, _, .ref) =>
-      match lastBind trace (.binding act (entryName x)) with
-      | some (_, ts, base) => statesOf ts base
-      | none => []
-    | _ => []
+/-- The objects the last recorded binding of each entry target of the
+activation selects, whatever parameter's name it carries
+(`ExitFacts.entryRecords`). In these programs only a reference parameter's
+entry target is ever bound, so the body is not read. -/
+def entryStates (trace : History) (act : ActId) (_b : Body T) : List ObjId :=
+  let names := trace.toList.filterMap fun e =>
+    match e.kind with
+    | .refBind (.binding a x) _ _ => if a == act && x.startsWith "$in" then some x else none
+    | _ => none
+  names.eraseDups.flatMap fun x =>
+    match lastBind trace (.binding act x) with
+    | some (_, ts, base) => statesOf ts base
+    | none => []
 
 def labelAt (b : Body T) (j : Nat) : Option (Option String) := (b.opensOnEntry[j]?).bind id
 
@@ -290,7 +294,8 @@ held and reached through a target rooted at the binding `binder` names, the
 state an argument temporary selects is the open statement's or an entry
 target's, and a valid statement binding stands where its statement is open. -/
 def trackedB (b : Body T) (a : AState T) (j : Nat) (store : Store) (trace : History)
-    (holding : List ObjId) (f : Frame Pt) (binder : ObjId → Option String) : Bool :=
+    (holding : List ObjId) (f : Frame Pt) (binder : ObjId → Option String)
+    (bindingRoot : String → SRoot := .state) : Bool :=
   let entry := entryStates trace f.act b
   let opened := match labelAt b j with
     | some (some _) => true
@@ -306,12 +311,15 @@ def trackedB (b : Body T) (a : AState T) (j : Nat) (store : Store) (trace : Hist
     (bindingStates store f.act (tempName "arg" i)).all fun o =>
       (opened && holding.contains o) || entry.contains o) &&
   b.atomicBinders.all fun x =>
-    (a.holders.all fun h => h.name != x || h.invalid.isSome) || labelAt b j == some (some x)
+    a.holders.all fun h => h.name != x || h.invalid.isSome ||
+      (labelAt b j == some (some x) && h.targets.any (·.root == bindingRoot x))
 
 /-- With `byStore` the binding is any statement binding the store has naming
-the object, instead of the binding of the statement open at the node. -/
+the object, instead of the binding of the statement open at the node. A
+`bindingRoot` other than the binding's state reads the targets a valid
+statement binding must have at the wrong root. -/
 def trackedAt (L : Lowered) (ins : List (List (Option (AState T)))) (byStore : Bool)
-    (m : Machine Pt) : Bool :=
+    (bindingRoot : String → SRoot) (m : Machine Pt) : Bool :=
   m.ended.isSome || m.strands.all fun st =>
     (match st.mode with
      | .run | .atomic .. => false
@@ -325,12 +333,14 @@ def trackedAt (L : Lowered) (ins : List (List (Option (AState T)))) (byStore : B
           else fun _ => match labelAt b f.point.2 with
             | some (some x) => some x
             | _ => none
-        trackedB b a f.point.2 m.store m.trace st.holding f binder
+        trackedB b a f.point.2 m.store m.trace st.holding f binder bindingRoot
       | _, _ => true
 
-def trackedEverywhere (tc : TypeCells T) (L : Lowered) (byStore : Bool := false) : Bool :=
+def trackedEverywhere (tc : TypeCells T) (L : Lowered) (byStore : Bool := false)
+    (bindingRoot : String → SRoot := .state) : Bool :=
   let ins := entries tc L
-  walk L env (trackedAt L ins byStore) (fun _ _ => ()) (fun _ _ => true) 60 () (Machine.start L)
+  walk L env (trackedAt L ins byStore bindingRoot) (fun _ _ => ()) (fun _ _ => true) 60 ()
+    (Machine.start L)
 
 #guard originsEverywhere cells firstAtomic && trackedEverywhere cells firstAtomic
 #guard originsEverywhere cells statementInLoop && trackedEverywhere cells statementInLoop
@@ -351,6 +361,9 @@ def trackedEverywhere (tc : TypeCells T) (L : Lowered) (byStore : Bool := false)
 #guard !originsEverywhere cells (passState true) (useEntry := false)
 #guard !originsEverywhere cells selfPass (useEntry := false)
 #guard !originsEverywhere statusCells (outsideBlock true ordinary) (validOnly := false)
+-- A valid statement binding's target is rooted at the binding's state: read
+-- at the parameter root of the same name, the statement's own binding fails.
+#guard !trackedEverywhere cells firstAtomic (bindingRoot := .refParam)
 
 /-! ## Two statements on one object
 
