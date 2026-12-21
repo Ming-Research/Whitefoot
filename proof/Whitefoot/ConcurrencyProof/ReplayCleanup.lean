@@ -1,6 +1,6 @@
 import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayPlaces
-import Whitefoot.ConcurrencyProof.ReplayEdits
+import Whitefoot.ConcurrencyProof.ReplayOwed
 
 /-! # Cleanup owed by either execution of one child (#1614)
 

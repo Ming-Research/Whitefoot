@@ -241,6 +241,7 @@ import Whitefoot.ConcurrencyProof.ReplayEffects
 import Whitefoot.ConcurrencyProof.ReplayControl
 import Whitefoot.ConcurrencyProof.ReplayPlaces
 import Whitefoot.ConcurrencyProof.ReplayEdits
+import Whitefoot.ConcurrencyProof.ReplayOwed
 import Whitefoot.ConcurrencyProof.ReplayCleanup
 import Whitefoot.ConcurrencyProof.ReplayStorage
 import Whitefoot.ConcurrencyProof.JoinReplay
