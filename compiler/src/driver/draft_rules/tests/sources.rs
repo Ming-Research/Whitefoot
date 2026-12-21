@@ -365,21 +365,3 @@ fn pick(values: &[Slots<u8, 8>], at: u64) -> result: unit pure contract {{
     assert_accepted(&program(bound, bound), RuleSet::Draft);
 }
 
-#[test]
-fn tmp_w891_join_variants() {
-    let main = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
-    let guarded = "fn first(p: &Paged<u8>, c: Bool) -> result: u8 reads(p) contract {\n  requires 2_u64 <= p^.pages.len;\n} {\n  if p^.pages[0_u64].len == 0_u64 {\n    return 0_u8;\n  }\n  if p^.pages[1_u64].len == 0_u64 {\n    return 0_u8;\n  }\n  let r = &p^.pages[0_u64];\n  if c {\n    set r = &p^.pages[1_u64];\n  }\n  return r^[0_u64];\n}\n";
-    let one_arm = "fn first(p: &Paged<u8>, c: Bool) -> result: u8 reads(p) contract {\n  requires 2_u64 <= p^.pages.len;\n} {\n  if p^.pages[0_u64].len == 0_u64 {\n    return 0_u8;\n  }\n  let r = &p^.pages[0_u64];\n  if c {\n    set r = &p^.pages[1_u64];\n  }\n  return r^[0_u64];\n}\n";
-    let page_one = "fn first(p: &Paged<u8>, c: Bool) -> result: u8 reads(p) contract {\n  requires 2_u64 <= p^.pages.len;\n  requires 0_u64 < p^.pages[0_u64].len;\n} {\n  let r = &p^.pages[0_u64];\n  return r^[0_u64];\n}\n";
-    let range = "fn first(x: &[u8], c: Bool) -> result: u8 reads(x) contract {\n  requires 4_u64 <= x^.len;\n} {\n  let r = &x^[0_u64..2_u64];\n  if c {\n    set r = &x^[2_u64..4_u64];\n  }\n  return r^[0_u64];\n}\n";
-    let mut out = String::new();
-    for (name, body) in [("guarded", guarded), ("one_arm", one_arm), ("page_one", page_one), ("range", range)] {
-        let source = format!("{body}{main}");
-        let (verdict, decisions) = decided(&source);
-        out.push_str(&format!("== {name}: {:?}\n", of(&decisions, "first")));
-        if let Err(failure) = verdict {
-            out.push_str(&format!("{}\n", failure.to_string().lines().take(5).collect::<Vec<_>>().join("\n")));
-        }
-    }
-    panic!("{out}");
-}
