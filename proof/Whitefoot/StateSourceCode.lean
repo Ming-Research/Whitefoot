@@ -207,7 +207,9 @@ private def directWriteAt (f : SourceFn) (pos : SPos) : Option (String × SPath)
 -- spec STATE-5 76fa11ce9f035fe6
 /-- Direct assignments in the block that are on a path to the loop's next
 header. A step that returns or leaves the loop, and reaches no next-header
-input, writes nothing for the header [STATE-5]. Writes through holders are
+input, writes nothing for the header [STATE-5]. A statement the symbolic
+code has no edge for, such as one inside a `match` arm, has no path to
+follow, so it is taken to write at the header. Writes through holders are
 resolved on their edges. -/
 private def setsIn {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourcePt)
     (edges : List (SymEdge σ)) : List (String × SPath) :=
@@ -217,7 +219,8 @@ private def setsIn {σ : StateSetting} (f : SourceFn) (q : SPos) (head : SourceP
   | none => []
   | some ss =>
     (positionsIn depth ss (q ++ [0])).filter (fun pos =>
-      body.any fun e => e.src.pos == pos && back.contains e.dst) |>.filterMap (directWriteAt f)
+      body.any (fun e => e.src.pos == pos && back.contains e.dst) ||
+        !edges.any fun e => e.src.pos == pos) |>.filterMap (directWriteAt f)
 
 /-- The places written through references on paths reaching the next header
 [STATE-5, CALL-6]. Follow the reachable body's edges backwards from

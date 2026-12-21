@@ -560,6 +560,11 @@ private def rRoot := binderName "r" [3]
 #guard omits (headerWritesAt ["  let r = unit;", "  loop {", effectSet, leaveMain, "  }"] [4]) rRoot
 #guard lists (headerWritesAt ["  loop {", "    if m == 0_u64 {", callSet, "    }", "  }"] [3]) mRoot
 #guard omits (headerWritesAt ["  loop {", "    if m == 0_u64 {", callSet, leaveMain, "    }", "  }"] [3]) mRoot
+-- The symbolic code has no edge into a `match`, so a `set` in an arm has no
+-- path to follow and the header lists it, as before.
+private def matchArms := ["  loop {", "    match m {", "      0_u64 => {", "        set k = 1_u64;",
+  "      }", "      else => {", "        set m = 2_u64;", "      }", "    }", "  }"]
+#guard lists (headerWritesAt matchArms [3]) kRoot && lists (headerWritesAt matchArms [3]) mRoot
 -- An inner counted loop can be left, so its body's write reaches both headers;
 -- before a `return` in its body it reaches neither, and before a `continue`
 -- of the outer loop it reaches the outer header only.

@@ -678,7 +678,9 @@ that returns or leaves the loop was still listed at the header.
 statement reaches the loop's next header, by the same backward walk
 (`headerReach`) that `continuingReferenceWrites` uses. The resolution of
 the assigned place (scope, subscript wildcards, references left to their
-edges) is the one it had. Probes in `Fixtures/SecondCase.lean` (with
+edges) is the one it had. The symbolic code has no edge into a `match`
+arm, so an assignment in one has no path to follow and is listed at the
+header, as before. Probes in `Fixtures/SecondCase.lean` (with
 references) and `Runs.lean` (the fragment's setting, on the bytes of
 `ent5-pos-break-free-inner-return-kill`) pin the header's writes for an
 assignment followed by `return`, by `break` out of an inner loop that the
