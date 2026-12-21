@@ -720,4 +720,121 @@ private def p : Program :=
 
 end NestedClause
 
+/-! A function parameter's contract is part of its generic's bound, and
+MOD-15 compares "equal requires and ensures clauses in written order"
+[MOD-15]. The interface declaration writes `fn f<fn b(x: u64) -> r: u64
+pure contract { requires x > 0; }>() -> result: u8 pure`; a definition that
+writes the same expression as an `ensures` clause, or as a compound contract
+definition, does not repeat the declaration's contract, and MOD-15 refuses
+it at its first different generic. A definition that repeats the clause
+corresponds. -/
+
+namespace ClauseKind
+
+open Kernel.L3
+
+private def positive : List STok := [.binder "x", .lit ">", .lit "0"]
+
+/-- `fn b(x: u64) -> r: u64 pure` with the contract `clauses`. -/
+private def formal (clauses : List Clause) : Generic :=
+  { name := "b", kind := "fn",
+    fnSig := some { params := [{ name := "x", ty := tyP "u64" }], results := [{ name := "r", ty := tyP "u64" }],
+                    row := [.lit "pure"], clauses } }
+
+private def sig (clauses : List Clause) : Sig := { u8Sig with generics := [formal clauses] }
+
+private def declaration : DeclView :=
+  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+    header := sig [.requires positive], site := ⟨rootIface, 0, 30⟩ }
+
+private def implementation (clauses : List Clause) : DeclView :=
+  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig clauses) with
+    generic := true }
+
+private def p (clauses : List Clause) : Program :=
+  { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
+    graphs := [([], { rows := [row [] []] })], main := .graph [],
+    records := [(rootIface, { items := [.decl declaration] }),
+                (rootMain, { items := [.decl (implementation clauses)] })] }
+
+private def verdict (clauses : List Clause) : List (String × Site × List String) :=
+  (mod15 fixtureParams (p clauses) rootMod).map fun r => (r.rule, r.site, r.payload)
+
+#guard SourceRecord.genericParam (formal [.requires positive]) &&
+  SourceRecord.genericParam (formal [.ensures positive]) &&
+  SourceRecord.genericParam (formal [.define "d" positive])
+-- The definition that repeats the clause corresponds.
+#guard verdict [.requires positive] == []
+-- `requires x > 0` against `ensures x > 0`.
+#guard verdict [.ensures positive] == [("MOD-15", (implementation [.ensures positive]).site, ["generic 1"])]
+-- `requires x > 0` against `define d = x > 0`.
+#guard verdict [.define "d" positive] ==
+  [("MOD-15", (implementation [.define "d" positive]).site, ["generic 1"])]
+
+end ClauseKind
+
+/-! Each declaration form keeps exactly its own GRAM-2 parts: a struct
+`opaque`, its modifier and fields; a binding its interface application and
+entries; a const its type and value; a function's row any `effects` [EFF-1].
+A part of another form, or a row that starts with no effect word, is refused. -/
+
+namespace KindTable
+
+open Kernel.L3
+
+private def at0 : Site := ⟨rootIface, 0, 9⟩
+private def u8Field (variant : Option String) : FieldView := { name := "x", ty := tyP "u8", variant, site := at0 }
+private def pureMember : MemberView :=
+  { name := "get", sig := { results := [{ name := "r", ty := tyP "u8" }], row := [.lit "pure"] }, site := at0 }
+
+/-- `opaque nodrop struct S { x: u8; }`. -/
+private def opaqueStruct : DeclView :=
+  { kind := .struct, name := "S", isOpaque := true, modifier := .nodrop, fields := [u8Field none], site := at0 }
+
+/-- `binding B: I { get = g; }`. -/
+private def binding : DeclView :=
+  { kind := .binding, name := "B", bindsTo := some (here "I", []),
+    entries := [{ member := "get", fn := here "g", site := at0 }], site := at0 }
+
+/-- `const k: u8 = 1_u8;`. -/
+private def constant : DeclView := constItem "k" (tyP "u8") [.num 1 "u8"] at0
+
+/-- `fn g() -> r: u8 row { }`. -/
+private def func (row : List STok) : DeclView :=
+  { kind := .func, name := "g", body := true,
+    header := { results := [{ name := "r", ty := tyP "u8" }], row }, site := at0 }
+
+/-- `fn g() -> r: u8 row` as a function parameter. -/
+private def formal (row : List STok) : Generic :=
+  { name := "g", kind := "fn", fnSig := some { results := [{ name := "r", ty := tyP "u8" }], row } }
+
+private def effects : List (List STok) :=
+  [[.lit "pure"], [.lit "reads", .binder "x"], [.lit "writes", .binder "x"]]
+private def notEffects : List (List STok) := [[.lit "waits"], [.lit "u8"], [.path (here "pure")], [.binder "x"]]
+
+-- GRAM-2 admits each form with its own parts.
+#guard SourceRecord.kindShape opaqueStruct
+#guard SourceRecord.kindShape binding
+#guard SourceRecord.kindShape constant
+#guard effects.all fun row => SourceRecord.kindShape (func row) && SourceRecord.genericParam (formal row)
+#guard effects.all fun row => SourceRecord.kindShape (ifaceView "I" [{ pureMember with sig := { pureMember.sig with row } }] at0)
+-- A part of another form.
+#guard !SourceRecord.kindShape { opaqueStruct with fields := [u8Field (some "A")] }
+#guard !SourceRecord.kindShape { kind := .enum, name := "E", variants := ["A"], isOpaque := true, site := at0 }
+#guard !SourceRecord.kindShape { binding with members := [pureMember] }
+#guard !SourceRecord.kindShape { binding with fields := [u8Field none] }
+#guard !SourceRecord.kindShape { binding with cvalue := [.num 1 "u8"] }
+#guard !SourceRecord.kindShape { constant with entries := binding.entries }
+#guard !SourceRecord.kindShape { constant with members := [pureMember] }
+#guard !SourceRecord.kindShape { constant with header := { row := [.lit "pure"] } }
+#guard !SourceRecord.kindShape { ifaceView "I" [pureMember] at0 with bindsTo := binding.bindsTo }
+#guard !SourceRecord.kindShape { ifaceView "I" [pureMember] at0 with constTy := tyP "u8" }
+#guard !SourceRecord.kindShape { opaqueStruct with header := { results := [{ name := "r", ty := tyP "u8" }] } }
+-- A row that starts with no effect word.
+#guard notEffects.all fun row => !SourceRecord.kindShape (func row) && !SourceRecord.genericParam (formal row)
+#guard notEffects.all fun row =>
+  !SourceRecord.kindShape (ifaceView "I" [{ pureMember with sig := { pureMember.sig with row } }] at0)
+
+end KindTable
+
 end Kernel.Modules.Fixtures.RootArguments
