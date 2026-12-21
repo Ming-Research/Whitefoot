@@ -1322,4 +1322,16 @@ private def innerMatch (inner : List String) : List String :=
 #guard sameWrites (headerWritesAt (["  loop {", "    match m {"] ++ arm0 [setK] ++ armElse [] ++
   ["    }", "    set m = 3_u64;", "  }"]) [3]) [(kRoot, []), (mRoot, [])]
 
+-- The join after a match forks at the match: at the point after the call
+-- (phase 1) where the scrutinee is a call that enters a function of the
+-- source, at the match's own point otherwise [STATE-4].
+private def forkAfterMatch (t : Tree) : Option (Nat × SPos) :=
+  match SymCode.into (secondCaseSymOf (readSource t)) { fn := "main", pos := [4] } with
+  | .join _ fork _ => some (fork.phase, fork.pos)
+  | _ => none
+#guard (callMatch supportedArms).bind forkAfterMatch == some (1, [3])
+#guard (callMatch threeSet).bind forkAfterMatch == some (1, [3])
+#guard (matchIn supportedArms).bind forkAfterMatch == some (0, [3])
+#guard (matchIn threeSet).bind forkAfterMatch == some (0, [3])
+
 end SecondCaseRuns
