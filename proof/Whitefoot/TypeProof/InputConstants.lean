@@ -205,7 +205,8 @@ theorem const2_transport (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : E
     unfold constProgramOf
     rw [inventory_eq L, hq]
   rw [hcp] at acc
-  exact judge_agree T _ (fun c hc => own_items_known C L E _ c hc) acc
+  exact judge_agree T _ (fun c hc =>
+    own_items_known C L E (interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) (interfaceDepth p)) c hc) acc
 
 /-! ## The const items typing found written -/
 
@@ -218,6 +219,24 @@ def writtenIn (pr : Modules.Params) (l3 : L3Params) (q : Modules.Program) (m : M
   let typedAll := scopes.map fun (sc, d) => (sc, d, typeDeclState sc inv)
   typedAll.flatMap fun (_, _, st, _) => st.constWrites
 
+/-- The writes of two typing states agree declaration by declaration. The typing
+states are free here: the proof never evaluates them. -/
+theorem written_over {sa sb : FileId × DeclView → NameScope} {A B : NameScope → TState × TCtx}
+    (ds : List (FileId × DeclView))
+    (hd : ∀ x ∈ ds, (A (sa x)).1.constWrites = (B (sb x)).1.constWrites) :
+    (((ds.map fun (f, d) => (sa (f, d), d)).map fun (sc, d) => (sc, d, A sc)).flatMap
+        fun (_, _, st, _) => st.constWrites) =
+      (((ds.map fun (f, d) => (sb (f, d), d)).map fun (sc, d) => (sc, d, B sc)).flatMap
+        fun (_, _, st, _) => st.constWrites) := by
+  induction ds with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨f, d⟩ := x
+    have h1 := hd (f, d) List.mem_cons_self
+    have h2 := ih fun y hy => hd y (List.mem_cons_of_mem _ hy)
+    simp only [List.map_cons, List.flatMap_cons]
+    exact congrArg₂ (· ++ ·) h1 h2
+
 theorem writtenIn_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
     (T : Tables pr l3 p m) (O : Operations l3) (hm : m ∈ p.unitModules) :
     writtenIn pr l3 (read p m).program m ((read p m).inventory pr l3) =
@@ -225,23 +244,15 @@ theorem writtenIn_eq (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expan
   unfold writtenIn
   dsimp only
   rw [L.own]
-  have hd : ∀ x ∈ moduleDecls p m,
-      (typeDeclState (NameScope.of pr l3 (read p m).program m x.1 x.2) ((read p m).inventory pr l3)).1.constWrites =
-        (typeDeclState (NameScope.of pr l3 p m x.1 x.2) (Inventory.ofProgram pr l3 p)).1.constWrites := by
-    intro x hx
-    obtain ⟨f, d⟩ := x
-    obtain ⟨s1, -, -⟩ := state_eq C L E T O hm hx
-    dsimp only
-    rw [s1]
-  generalize moduleDecls p m = ds at hd ⊢
-  induction ds with
-  | nil => rfl
-  | cons x xs ih =>
-    obtain ⟨f, d⟩ := x
-    have h1 := hd (f, d) List.mem_cons_self
-    dsimp only at h1
-    have h2 := ih fun y hy => hd y (List.mem_cons_of_mem _ hy)
-    simp only [List.map_cons, List.flatMap_cons, h1, h2]
+  refine written_over
+    (sa := fun x => NameScope.of pr l3 (read p m).program m x.1 x.2)
+    (sb := fun x => NameScope.of pr l3 p m x.1 x.2)
+    (A := fun sc => typeDeclState sc ((read p m).inventory pr l3))
+    (B := fun sc => typeDeclState sc (Inventory.ofProgram pr l3 p)) (moduleDecls p m) ?_
+  intro x hx
+  obtain ⟨f, d⟩ := x
+  obtain ⟨s1, -, -⟩ := state_eq C L E T O hm hx
+  exact congrArg TState.constWrites s1
 
 /-- A module input with no CONST-2 report leaves none in the original program. -/
 theorem constants_transport (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) (E : Expansions pr l3 p m)
