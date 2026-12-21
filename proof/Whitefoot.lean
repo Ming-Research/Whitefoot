@@ -575,6 +575,7 @@ import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
 import Whitefoot.TypeProof.ModuleInputView
 import Whitefoot.TypeProof.ModuleLookups
+import Whitefoot.TypeProof.ModuleOperations
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst

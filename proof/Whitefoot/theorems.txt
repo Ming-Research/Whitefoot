@@ -219,7 +219,8 @@ ModuleTableSources L3 open
 # starts and site order.
 ModuleTableInputs L3 open
 ModuleEnvironmentSources L3 open
-ModuleOperationSources L3 open
+# TypeProof/ModuleOperations.lean proves the operation reads (#1559).
+ModuleOperationSources L3 proved moduleOperationSources
 ModuleTypingSources L3 open
 ModuleRecursionSources L3 open
 ModuleInputReportSources L3 open

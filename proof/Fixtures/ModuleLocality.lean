@@ -666,5 +666,18 @@ private def option (t : Ty) : Ty := Ty.prelude "Option" [t]
 #guard readAt hidden [option hidden] [Ty.u8] == some hidden
 #guard readAt (.run true (option hidden)) [] [Ty.u8, .run false (option hidden)] ==
   some (.run true (option hidden))
+#guard readAt (Ty.result hidden Ty.overflow) [] [hidden] == some (Ty.result hidden Ty.overflow)
+
+/-! A supplier that is the operation table is read unchanged. `==` is the
+row whose operands may be program types: at two `data::Hidden` operands its
+Result type is `Bool`, which names no program type. -/
+
+private def tableAt (p : Program) : L3Params :=
+  { l3Fixture with opResult := opRowType (Inventory.ofProgram fixtureParams l3Fixture p) [] }
+
+#guard (tableAt (compareResult false)).readResult "==" [] [hidden, hidden] == some Ty.bool
+#guard [false, true].all fun b =>
+  (tableAt (compareResult b)).readResult "==" [] [hidden, hidden] ==
+    (tableAt (compareResult b)).opResult "==" [] [hidden, hidden]
 
 end Kernel.Modules.Fixtures
