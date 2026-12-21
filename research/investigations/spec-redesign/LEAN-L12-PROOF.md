@@ -2773,6 +2773,44 @@ statements are unchanged.
 - `tracePrefix` (`Change.extension`): the trace of a machine is a prefix of
   the trace of every machine reached from it, under either inputs.
 
+**What #1601 proved.** `joinFrozenAgree` proves `JoinFrozenAgree` in
+`JoinFrozen.lean` from the premises as they stand and the lemmas of #1599
+and #1640. For a frozen value `o` that neither run has recorded dead, the
+actual machine after the join reduction (`next`) and the replayed machine
+(`u`) agree at a place `p` under `o`'s root. The proof walks one chain of
+`PlaceAgrees` at `p`, from `next` to the machine at the join (`m`), through
+the isolated machines, to `u`. `PlaceAgrees` is symmetric and transitive; a
+frozen root decides it at every place under the root (`agreesRoot`). The
+reduction's cells are not at a frozen root, since the reduction writes them
+and a frozen root admits only reads, so `JoinReduced.unchanged` gives the
+first link. The creating origin `o.1` sorts `o` into three cases:
+
+- A child `z` of the join with `z <+: o.1` (`childBorn`). The child's own
+  position carries `m` to the child's return `uz` at `p`
+  (`MemberPosition.control`), and the root of `uz` is the root of the replay's
+  machine `v` after the child (`JoinContribution`). Then the replay's relation
+  carries `v` to the machine `out` after it. If a window event of the child
+  writes the root, `frozenEvents` makes it the creation write of the whole
+  root, which is a write and not a release, so `JoinReplayed.written` gives
+  the agreement. If none does, the root is the empty root of the cut
+  (`JoinChildrenFresh` and `AbsentRootsEmpty`, with the root kept along the
+  child's window by `frozenStable`) and `JoinReplayed.untouched` gives the
+  agreement. Later children take no step under `o.1`, so the root stays (an
+  earlier child's object is kept by `FrozenRootKept`, a later one is absent).
+- An origin under the starter `y` and under no child (`middleCase`). The
+  creation counts of the launch (`launchKeeps`, `JoinLaunch.counts`,
+  `JoinStarted.outside`) and `noBirth` say whether `o` has a record at the
+  launch. If it has none, it has none at `m`, in `n` and on the replay, and
+  every root is empty (`AbsentRootsEmpty`). If it has one, both runs keep its
+  root (`FrozenRootKept`) and the pause's control compares the two launches.
+- An origin outside the starter (`outsideCase`). Steps outside the starter
+  preserve the place by the statement's `OutsidePreserves`, and a step inside
+  it cannot change the root of an object it did not create (`keepStep`, from
+  `ObjectRootSteps`), on the actual run and on the replay alike.
+
+No shared statement changes, and neither `ObjectEvents.lean` nor
+`MemberObjectPlaces.lean` does.
+
 A member's isolated word read or claim needs a word private to that
 member (`SoloRow`, `Machine.privateWord`, whose `handlesConfined` requires
 the child's origin to be a prefix of the word's). So in part 3 every word a
