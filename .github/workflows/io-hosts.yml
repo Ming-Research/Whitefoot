@@ -773,12 +773,6 @@ jobs:
               with open(os.path.join(os.environ["RUNNER_TEMP"], "lot-check.json"), "w", encoding="utf-8") as handle:
                   json.dump(receipt, handle)
           PY
-      - uses: actions/download-artifact@v4
-        if: ${{ needs.completion-linux.result != 'skipped' || needs.completion-windows.result != 'skipped' }}
-        with:
-          pattern: stages-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/junit
       # Check the pairs for successful jobs, even when another job failed.
       - name: Check the stage files
         env:
@@ -786,8 +780,9 @@ jobs:
           STAGE_JOBS: >-
             {"completion-linux (ubuntu-24.04)": "${{ needs.completion-linux.result }}",
              "completion-windows (windows-latest)": "${{ needs.completion-windows.result }}"}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python3 -B - <<'PY_CHECK_STAGES'
+          cat > "$RUNNER_TEMP/check-stages.py" <<'PY_CHECK_STAGES'
           import json
           import os
           from pathlib import Path
@@ -801,6 +796,16 @@ jobs:
           if missing:
               raise SystemExit("stage timing collection failed: missing " + ", ".join(missing))
           PY_CHECK_STAGES
+          for delay in 0 5 10 20 40; do
+            sleep "$delay"
+            rm -rf "$RUNNER_TEMP/stages"
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'stages-*' --dir "$RUNNER_TEMP/stages" || echo "No stage files are listed yet."
+            mkdir -p "$RUNNER_TEMP/junit"
+            cp -R "$RUNNER_TEMP"/stages/*/. "$RUNNER_TEMP/junit/" 2>/dev/null || true
+            python3 -B "$RUNNER_TEMP/check-stages.py" && exit 0
+            echo "The stage files are incomplete after a wait of $delay s."
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

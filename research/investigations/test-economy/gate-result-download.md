@@ -62,3 +62,42 @@ timeout followed by a good response fail. Extracting directly into the
 result directory made a CRC error in the last member leave partial results.
 The production step recovered from the timeout and left no result directory
 after the CRC failure.
+
+## The other workflows that collect results (work 1635)
+
+**The `download attempt N failed` lines in the static job.** The `static`
+check's `repository-invariants` stage runs `python3 -B .github/junit.py
+--self-test`. One of its tests runs the Gate's download script with a
+simulated `gh` that answers 404, a wrong digest and a timeout, on the fixture
+artifact ID `42`, and the script writes each retried attempt to stderr; the test
+had redirected only stdout. Running the self-test alone printed eight such
+lines, `test-results artifact 42: download attempt N failed: ...`, with the
+test run passing. No real download failed. The test now captures stderr and
+asserts the lines it expects.
+
+**The `stages-*` collection.** `io-hosts.yml`, `proof.yml`, `sanitizers.yml`
+and `map-sanitizers.yml` collected the stage files with `actions/download-artifact@v4`
+and `pattern: stages-*`. At the commit that workflow pins, the action lists the
+run's artifacts once, filters them by pattern and downloads what the list shows
+(`src/download-artifact.ts`); it does not retry and does not fail on a short list.
+The next step, `Check the stage files`, then failed the job for a missing file,
+so an omission was loud. From GitHub's public API, in the last eight manual
+runs of `proof.yml` and `io-hosts.yml` the last `stages-*` artifact was created 4
+to 7 s before the `Test results` job started, against the 0.33 s of the Gate
+failure above, and the engine's records of about 3,000 `Test results` jobs hold no
+failure at a download step (the Gate's failed three times). A lagging listing in
+these four workflows is therefore possible and not observed. The step now fetches
+the run's `stages-*` artifacts with `gh run download` and judges them with the
+same script as before, listing again after waits of 5, 10, 20 and 40 s while a
+record is missing. The `gh` on the hosted `ubuntu-24.04` image (2.106.0)
+skips expired artifacts and keeps the first-listed artifact of each name, which a
+rerun needs, and puts each artifact in its own directory. It does not check the
+artifact's digest; the action it replaced only warned of a mismatch.
+
+**`fast.yml`.** Its `results` job merged `junit-*` under `continue-on-error`
+and did not check which jobs the merge took, so a lagging listing could drop a
+job's results with no failed step. A merge cannot be repeated under one name, so
+the job now waits, before merging, until the run lists `junit-<job>` for every
+job that succeeded (up to the same 75 s), and fails if one never appears. A failed
+job is not waited for: its report step may not have run (setup failed, or the job
+was stopped for time) and its upload ignores an empty directory.

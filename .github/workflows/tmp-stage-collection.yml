@@ -1,0 +1,109 @@
+name: Exercise the stage-file collection steps
+
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  stage-a:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          job='completion-linux (ubuntu-24.04)'
+          mkdir -p "$RUNNER_TEMP/out/$job"
+          printf 'command,step,unit,seconds\nio-hosts,a,%s,1.000\n' "$job" > "$RUNNER_TEMP/out/$job/io-hosts.seconds.csv"
+          printf 'command,step,unit,budget\nio-hosts,a,%s,5\n' "$job" > "$RUNNER_TEMP/out/$job/io-hosts.budgets.csv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stages-io-hosts-completion-linux
+          path: ${{ runner.temp }}/out
+  stage-b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: |
+          job='completion-windows (windows-latest)'
+          mkdir -p "$RUNNER_TEMP/out/$job"
+          printf 'command,step,unit,seconds\nio-hosts,b,%s,2.000\n' "$job" > "$RUNNER_TEMP/out/$job/io-hosts.seconds.csv"
+          printf 'command,step,unit,budget\nio-hosts,b,%s,5\n' "$job" > "$RUNNER_TEMP/out/$job/io-hosts.budgets.csv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stages-io-hosts-completion-windows
+          path: ${{ runner.temp }}/out
+  junit-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: mkdir -p "$RUNNER_TEMP/out" && echo '<testsuites/>' > "$RUNNER_TEMP/out/tests.xml"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: junit-tests
+          path: ${{ runner.temp }}/out
+  junit-static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: mkdir -p "$RUNNER_TEMP/out" && echo '<testsuites/>' > "$RUNNER_TEMP/out/static.xml"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: junit-static
+          path: ${{ runner.temp }}/out
+  collect:
+    needs: [stage-a, stage-b, junit-tests, junit-static]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the real steps of the workflows
+        run: |
+          gh --version
+          python3 -B - <<'PY'
+          import json, os, runpy, subprocess
+          from pathlib import Path
+
+          junit = runpy.run_path('.github/junit.py')
+          io_hosts = Path('.github/workflows/io-hosts.yml').read_text()
+          [steps] = junit['results_job_steps'](io_hosts)
+          [check] = [s for s in steps if s[0].strip() == '- name: Check the stage files']
+          env = {**os.environ, 'STAGE_COMMAND': 'io-hosts',
+                 'STAGE_JOBS': json.dumps({'completion-linux (ubuntu-24.04)': 'success',
+                                           'completion-windows (windows-latest)': 'success'})}
+          subprocess.run(['bash', '-e', '-c', junit['step_run'](check)], check=True, env=env)
+          for job in ('completion-linux (ubuntu-24.04)', 'completion-windows (windows-latest)'):
+              for kind in ('seconds', 'budgets'):
+                  path = Path(os.environ['RUNNER_TEMP']) / 'junit' / job / f'io-hosts.{kind}.csv'
+                  print(path, path.read_text().splitlines()[-1])
+
+          fast = Path('.github/workflows/fast.yml').read_text()
+          [steps] = junit['results_job_steps'](fast, 'results')
+          [wait] = [s for s in steps if s[0].strip().startswith('- name: Wait for the results')]
+          needs = {'tests': {'result': 'success'}, 'static': {'result': 'success'},
+                   'runtime': {'result': 'skipped'}, 'proof': {'result': 'failure'}}
+          subprocess.run(['bash', '-e', '-c', junit['step_run'](wait)], check=True,
+                         env={**os.environ, 'NEEDS': json.dumps(needs)})
+          needs['proof'] = {'result': 'success'}
+          late = subprocess.run(['bash', '-e', '-c', junit['step_run'](wait)], env={**os.environ, 'NEEDS': json.dumps(needs)},
+                                capture_output=True, text=True)
+          print(late.returncode, late.stdout)
+          assert late.returncode == 1 and 'junit-proof' in late.stdout
+          PY
+      - name: Which of two same-name artifacts of one run does gh run download keep
+        run: |
+          run=49792958523
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "test-results") | [.id, .created_at, .expired, .digest] | @tsv'
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" --pattern 'test-results' --dir "$RUNNER_TEMP/dup"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name == "test-results") | .id' | while read -r id; do
+            mkdir -p "$RUNNER_TEMP/by-id/$id"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$id.zip"
+            unzip -q "$RUNNER_TEMP/$id.zip" -d "$RUNNER_TEMP/by-id/$id"
+            if diff -r "$RUNNER_TEMP/dup" "$RUNNER_TEMP/by-id/$id" > /dev/null; then echo "gh run download kept artifact $id"; else echo "gh run download did not keep artifact $id"; fi
+          done

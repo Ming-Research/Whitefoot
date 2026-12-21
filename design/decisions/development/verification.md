@@ -279,6 +279,11 @@ An ordinary Gate accepts its own green matrix and otherwise reads the revision's
 - rejected: an agent proposed keeping the listing and counting a group it lacks as the run's success; the owner rejected it, because the final job would still need GitHub's answer, so repeated HTTP 502 would still turn a green run red, and a failure already listed would still decide.
 - rejected: an agent proposed dropping the listing and judging only by the run's own groups, deleting the summary script, its self-test and the Makefile line; the owner rejected it, because the listing still decides where a later success of another run settles a run whose groups did not succeed.
 
+### decision result-artifacts-are-awaited-before-they-are-collected
+The results jobs of four workflows fetch their run's stage artifacts with `gh run download` and wait up to 75 s for them; fast.yml waits the same for each successful job's results.
+- replaced: Downloading the run's `stages-*` artifacts with `actions/download-artifact` and a pattern, which lists once and never retries, was on main; the architect changed it for the owner, because a listing can lag the upload, as Gate's lookup by name did 0.33 s after its merge (data: `research/investigations/test-economy/gate-result-download.md`).
+- replaced: Merging `junit-*` in fast.yml with no check of which jobs were merged was on main; the architect changed it for the owner, because a listing that lags the upload drops a job's results with no failed step and a merge cannot be repeated under the same name.
+
 ### decision ready-event-reuses-a-manual-run
 Marking a pull request ready skips the I/O host checks when its head has a successful manual run, and the gate only when that run reviewed this head and base and ran every job of a full gate.
 - rejected: an agent proposed running the checks at every ready event; the owner rejected it, because a head the author already checked by hand would be checked again on both platforms, about 6 to 7 minutes each, for the same result.

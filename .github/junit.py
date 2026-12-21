@@ -597,6 +597,49 @@ error: test failed, to rerun pass `--lib`
 
 WORKFLOWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflows")
 
+# The `gh` that tests of the workflows' steps put first on PATH
+# (Tests.stage_tools). It answers only the calls the steps make and fails on
+# any other, so a step that asked for something else shows.
+FAKE_GH = """#!/usr/bin/env python3
+import fnmatch, json, os, shutil, sys
+
+state = os.environ["FAKE_STATE"]
+args = sys.argv[1:]
+
+
+def call_number(kind):
+    path = os.path.join(state, kind)
+    number = int(open(path).read()) if os.path.exists(path) else 0
+    with open(path, "w") as handle:
+        handle.write(str(number + 1))
+    return number
+
+
+def listing(number):
+    listings = json.load(open(os.path.join(state, "state.json")))["listings"]
+    return listings[min(number, len(listings) - 1)] if listings else []
+
+
+if args[:2] == ["run", "download"]:
+    option = {args[i]: args[i + 1] for i in range(3, len(args) - 1, 2)}
+    assert args[2] == os.environ["GITHUB_RUN_ID"] and option["--repo"] == os.environ["GITHUB_REPOSITORY"], args
+    names = [name for name in listing(call_number("downloads")) if fnmatch.fnmatch(name, option["--pattern"])]
+    if not names:
+        print("no artifact matches any of the names or patterns provided", file=sys.stderr)
+        sys.exit(1)
+    for name in names:
+        shutil.copytree(os.path.join(state, "artifacts", name), os.path.join(option["--dir"], name))
+elif args[:3] == ["api", "--paginate", "--slurp"]:
+    assert args[3] == "repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100", args
+    sys.stdout.write(open(os.path.join(state, "jobs.json")).read())
+elif args[:2] == ["api", "--paginate"] and args[3:] == ["--jq", ".artifacts[].name"]:
+    assert args[2] == "repos/test/repo/actions/runs/1/artifacts?per_page=100", args
+    print("\\n".join(listing(call_number("listings"))))
+else:
+    print("unexpected gh call", args, file=sys.stderr)
+    sys.exit(2)
+"""
+
 NEEDS_XML = """\
 <?xml version="1.0" encoding="UTF-8"?>
 <testsuites>
@@ -662,6 +705,14 @@ def step_run(step):
             break
         body.append(line[10:])
     return "\n".join(body).rstrip("\n") + "\n"
+
+
+def stage_judge(script):
+    """The Python text of the stage check inside a step's script: the lines
+    between its heredoc opening and `PY_CHECK_STAGES`."""
+    lines = script.split("\n")
+    start = next(number for number, line in enumerate(lines) if line.endswith("<<'PY_CHECK_STAGES'"))
+    return "\n".join(lines[start + 1:lines.index("PY_CHECK_STAGES")])
 
 
 class Tests(unittest.TestCase):
@@ -896,9 +947,9 @@ class Tests(unittest.TestCase):
             heads = [step[0].strip() for step in steps]
             expected = ["- name: Name the results"]
             if name != "design-readiness.yml":
-                expected += ["- uses: actions/download-artifact@v4", "- name: Check the stage files"]
-                self.assertIn("pattern: stages-*", "\n".join(steps[1]))
-                self.assertIn("path: ${{ runner.temp }}/junit", "\n".join(steps[1]))
+                expected += ["- name: Check the stage files"]
+                self.assertIn("gh run download", "\n".join(steps[1]))
+                self.assertIn("--pattern 'stages-*'", "\n".join(steps[1]))
             expected += ["- uses: actions/upload-artifact@v4"] * 2
             self.assertEqual(heads, expected, name)
             results_upload = "\n".join(steps[-2])
@@ -1087,6 +1138,44 @@ class Tests(unittest.TestCase):
             subprocess.run(command, check=True)
             self.assertEqual(sorted(os.listdir(os.path.join(out, "windows"))), ["io-hosts.budgets.csv", "io-hosts.seconds.csv"])
 
+    def stage_tools(self, directory, listings=(), artifacts=(), jobs=None):
+        """Fake `gh` and `sleep` first on PATH for a step that waits for artifacts.
+
+        `gh run download` copies the listed artifacts' fixture directories
+        (`artifacts`, a mapping of artifact name to a list of (job directory,
+        command) pairs of stage files) the way the real command does, one
+        sub-directory for each; its n-th call lists `listings[n]` (the last
+        listing repeats; none at all lists nothing and fails). `gh api` lists
+        the run's artifact names the same way, or the jobs the run lists.
+        `sleep` records its argument and does not wait. Returns the
+        environment to run the step with and the files that record the calls."""
+        tools = os.path.join(directory, "tools")
+        state = os.path.join(directory, "gh-state")
+        os.makedirs(tools)
+        os.makedirs(state)
+        record = {"listings": [list(listing) for listing in listings]}
+        with open(os.path.join(state, "state.json"), "w", encoding="utf-8") as handle:
+            json.dump(record, handle)
+        for name, files in dict(artifacts).items():
+            for job, command in files:
+                for kind in ("seconds", "budgets"):
+                    path = os.path.join(state, "artifacts", name, job)
+                    os.makedirs(path, exist_ok=True)
+                    with open(os.path.join(path, f"{command}.{kind}.csv"), "w", encoding="utf-8") as handle:
+                        handle.write(f"{kind}\n")
+        if jobs is not None:
+            with open(os.path.join(state, "jobs.json"), "w", encoding="utf-8") as handle:
+                json.dump(jobs, handle)
+        gh = os.path.join(tools, "gh")
+        with open(gh, "w", encoding="utf-8") as handle:
+            handle.write(FAKE_GH)
+        sleep = os.path.join(tools, "sleep")
+        with open(sleep, "w", encoding="utf-8") as handle:
+            handle.write('#!/bin/sh\necho "$1" >> "$FAKE_STATE/sleeps"\n')
+        os.chmod(gh, 0o755)
+        os.chmod(sleep, 0o755)
+        return {"PATH": tools + os.pathsep + os.environ["PATH"], "FAKE_STATE": state}, state
+
     def stage_check(self, workflows):
         scripts = []
         for workflow in workflows:
@@ -1151,6 +1240,11 @@ class Tests(unittest.TestCase):
             ("invalid UTF-8 filename", [bad_name_zip], bad_name_zip, "42.*ZIP.*utf-8"),
             ("CRC failure after successful members", [bad_crc_zip], bad_crc_zip, "42.*ZIP.*Bad CRC-32"),
         )
+        # Each failed attempt that is retried says why on stderr, which the run's
+        # log shows and this test must not send to the log of the check that
+        # runs it.
+        causes = {"temporary absence": "gh: HTTP 404", "temporary timeout": "download timed out",
+                  "persistent absence": "gh: HTTP 404", "wrong bytes": "downloaded bytes did not match the upload digest"}
         for name, answers, expected_bytes, error in cases:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
                 env = {"RUNNER_TEMP": directory, "GITHUB_REPOSITORY": "test/repo",
@@ -1158,13 +1252,19 @@ class Tests(unittest.TestCase):
                        "ARTIFACT_DIGEST": hashlib.sha256(expected_bytes).hexdigest()}
                 responses = [subprocess.CompletedProcess(command, 0, stdout=answer) if isinstance(answer, bytes)
                              else answer for answer in answers]
+                diagnostics = io.StringIO()
                 with (patch.dict(os.environ, env), patch.object(subprocess, "run", side_effect=responses) as call,
-                      patch.object(time, "sleep") as wait, contextlib.redirect_stdout(io.StringIO())):
+                      patch.object(time, "sleep") as wait, contextlib.redirect_stdout(io.StringIO()),
+                      contextlib.redirect_stderr(diagnostics)):
                     if error:
                         with self.assertRaisesRegex(SystemExit, error):
                             exec(code, {})
                     else:
                         exec(code, {})
+                retried = diagnostics.getvalue().splitlines()
+                self.assertEqual(len(retried), len(answers) - 1 if name in causes else 0, retried)
+                for number, line in enumerate(retried, start=1):
+                    self.assertEqual(line, f"test-results artifact 42: download attempt {number} failed: {causes[name]}")
                 self.assertEqual(call.call_count, len(answers))
                 self.assertEqual(wait.call_count, len(answers) - 1)
                 for attempted in call.call_args_list:
@@ -1187,9 +1287,12 @@ class Tests(unittest.TestCase):
             windows = "completion-windows (windows-latest)"
             write_stages("io-hosts", linux, linux, out, [record])
 
+            tools, _ = self.stage_tools(os.path.join(directory, "fake"))
+
             def run(jobs):
                 return subprocess.run(["sh", "-ec", script], capture_output=True, text=True,
-                                      env={**os.environ, "RUNNER_TEMP": directory, "STAGE_COMMAND": "io-hosts",
+                                      env={**os.environ, **tools, "RUNNER_TEMP": directory, "STAGE_COMMAND": "io-hosts",
+                                           "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo",
                                            "STAGE_JOBS": json.dumps(dict.fromkeys(jobs, "success"))})
 
             self.assertEqual(run([]).returncode, 0)
@@ -1204,7 +1307,9 @@ class Tests(unittest.TestCase):
             self.assertIn(windows + "/io-hosts.budgets.csv", partial.stderr)
 
     def test_a_failed_matrix_checks_each_successful_job_even_with_another_complete_pair(self):
-        script = self.stage_check(("gate", "sanitizers", "map-sanitizers"))
+        scripts = {"gate": self.stage_check(("gate",)), "sanitizers": self.stage_check(("sanitizers", "map-sanitizers"))}
+        scripts["map-sanitizers"] = scripts["sanitizers"]
+        self.assertEqual(len({stage_judge(script) for script in scripts.values()}), 1)
         matrices = {
             "gate": (["static (ubuntu-24.04)", "unit 1 of 4 (ubuntu-24.04)", "static (macos-15)"],
                      " of abc", ""),
@@ -1225,23 +1330,16 @@ class Tests(unittest.TestCase):
                 if len(jobs) == 3:
                     write_stages(command, jobs[2] + suffix, jobs[2], out, [record])
                 listed = [{"name": job + suffix, "conclusion": conclusion} for job, conclusion in zip(jobs, outcomes)]
-                response = os.path.join(directory, "response.json")
-                gh = os.path.join(directory, "gh")
-                with open(gh, "w", encoding="utf-8") as handle:
-                    handle.write('#!/bin/sh\n[ "$1 $2 $3" = "api --paginate --slurp" ] || exit 2\n'
-                                 '[ "$4" = "repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100" ] || exit 2\n'
-                                 'cat "$JOBS_RESPONSE"\n')
-                os.chmod(gh, 0o755)
-                env = {**os.environ, "RUNNER_TEMP": directory, "STAGE_COMMAND": command,
+                tools, state = self.stage_tools(os.path.join(directory, "fake"))
+                env = {**os.environ, **tools, "RUNNER_TEMP": directory, "STAGE_COMMAND": command,
                        "GATE_JOBS": json.dumps(jobs if command == "gate" else []), "STAGE_JOB_SUFFIX": suffix,
                        "MATRIX_RESULT": "failure", "MATRIX_SIZE": str(len(jobs)), "MATRIX_JOB_PREFIXES": prefixes,
-                       "GITHUB_REPOSITORY": "test/repo", "GITHUB_RUN_ID": "1", "JOBS_RESPONSE": response,
-                       "PATH": directory + os.pathsep + os.environ["PATH"]}
+                       "GITHUB_REPOSITORY": "test/repo", "GITHUB_RUN_ID": "1"}
 
                 def run(listing, **overrides):
-                    with open(response, "w", encoding="utf-8") as handle:
+                    with open(os.path.join(state, "jobs.json"), "w", encoding="utf-8") as handle:
                         json.dump([{"jobs": listing[:1]}, {"jobs": listing[1:]}], handle)
-                    return subprocess.run(["sh", "-ec", script], capture_output=True, text=True,
+                    return subprocess.run(["sh", "-ec", scripts[command]], capture_output=True, text=True,
                                           env={**env, **overrides})
 
                 lost = run(listed)
@@ -1256,6 +1354,144 @@ class Tests(unittest.TestCase):
                 self.assertEqual(run([], MATRIX_RESULT="skipped").returncode, 0)
                 if command == "gate":
                     self.assertIn(failed + f"/{command}.budgets.csv", run([], MATRIX_RESULT="success").stderr)
+
+    def test_stage_files_are_awaited_until_the_run_lists_them(self):
+        # A freshly uploaded artifact can be missing from the run's list for a
+        # moment. The step lists again after waits of 5, 10, 20 and 40 seconds
+        # and judges as before; the first pass runs under `sh -ec`, where a
+        # listing of nothing must not end the step before the judge ran.
+        script = self.stage_check(("io-hosts", "proof"))
+        linux, windows = "completion-linux (ubuntu-24.04)", "completion-windows (windows-latest)"
+        artifacts = {"stages-io-hosts-completion-linux": [(linux, "io-hosts")],
+                     "stages-io-hosts-completion-windows": [(windows, "io-hosts")]}
+        both = list(artifacts)
+        waits = ["0", "5", "10", "20", "40"]
+        cases = (
+            ("listed at once", [both], 0, waits[:1], []),
+            ("listed after two waits", [[], [], both], 0, waits[:3], []),
+            ("one listed late", [both[:1], both], 0, waits[:2], []),
+            ("never listed", [[]], 1, waits, [linux, windows]),
+            ("one never listed", [both[:1]], 1, waits, [windows]),
+        )
+        for name, listings, status, slept, missing in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                tools, state = self.stage_tools(os.path.join(directory, "fake"), listings, artifacts)
+                run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
+                    **os.environ, **tools, "RUNNER_TEMP": directory, "STAGE_COMMAND": "io-hosts",
+                    "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo",
+                    "STAGE_JOBS": json.dumps({linux: "success", windows: "success"})})
+                self.assertEqual(run.returncode, status, run.stderr)
+                with open(os.path.join(state, "sleeps"), encoding="utf-8") as handle:
+                    self.assertEqual(handle.read().split(), slept)
+                if status == 0:
+                    # The artifacts are put together under the one directory the results are published from.
+                    for job in (linux, windows):
+                        self.assertTrue(os.path.isfile(os.path.join(directory, "junit", job, "io-hosts.seconds.csv")))
+                        self.assertTrue(os.path.isfile(os.path.join(directory, "junit", job, "io-hosts.budgets.csv")))
+                else:
+                    self.assertIn("stage timing collection failed: missing", run.stderr)
+                    for job in missing:
+                        self.assertIn(job + "/io-hosts.seconds.csv", run.stderr)
+
+    def test_a_matrix_waits_until_the_run_lists_every_job_it_ran(self):
+        script = self.stage_check(("sanitizers", "map-sanitizers"))
+        jobs = ["asan conformance 1 of 3", "tsan programs", "asan programs"]
+        artifacts = {"stages-sanitizers-" + job.replace(" ", "-"): [(job, "sanitizers")] for job in jobs}
+        names = list(artifacts)
+        cases = (
+            ("listed late", "success", [names[:2], names], 0, ["0", "5"], ""),
+            ("one never listed", "success", [names[:2]], 1, ["0", "5", "10", "20", "40"],
+             "expected 3 job directories, found 2"),
+            ("skipped", "skipped", [], 0, ["0"], ""),
+        )
+        for name, matrix, listings, status, slept, message in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                tools, state = self.stage_tools(os.path.join(directory, "fake"), listings, artifacts)
+                run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
+                    **os.environ, **tools, "RUNNER_TEMP": directory, "STAGE_COMMAND": "sanitizers",
+                    "MATRIX_RESULT": matrix, "MATRIX_SIZE": "3", "MATRIX_JOB_PREFIXES": "asan |tsan ",
+                    "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo"})
+                self.assertEqual(run.returncode, status, run.stderr)
+                with open(os.path.join(state, "sleeps"), encoding="utf-8") as handle:
+                    self.assertEqual(handle.read().split(), slept)
+                self.assertIn(message, run.stderr)
+
+    def test_the_four_results_jobs_wait_for_their_stage_files_in_the_same_way(self):
+        # The jobs fetch nothing from the repository, so each carries its own
+        # copy of the step; one copy must not drift from the others.
+        runs = {}
+        for workflow in ("io-hosts", "proof", "sanitizers", "map-sanitizers"):
+            with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertNotIn("actions/download-artifact", text, workflow)
+            [steps] = results_job_steps(text)
+            [check] = [step for step in steps if step[0].strip() == "- name: Check the stage files"]
+            self.assertIn("          GH_TOKEN: ${{ github.token }}", check, workflow)
+            script = step_run(check)
+            judge = stage_judge(script)
+            runs[workflow] = (script.replace(judge, ""), judge)
+        self.assertEqual(len({shell for shell, _ in runs.values()}), 1, "the waiting shell differs between workflows")
+        self.assertEqual(runs["io-hosts"][1], runs["proof"][1])
+        self.assertEqual(runs["sanitizers"][1], runs["map-sanitizers"][1])
+        self.assertEqual(runs["sanitizers"][1], stage_judge(self.stage_check(("gate",))))
+        shell = runs["io-hosts"][0]
+        self.assertIn("for delay in 0 5 10 20 40; do", shell)
+        self.assertIn("--pattern 'stages-*'", shell)
+
+        # Listing a run's artifacts needs the read scope: the jobs that did not
+        # declare it for the workflow take it on the one job that lists.
+        with open(os.path.join(WORKFLOWS, "proof.yml"), encoding="utf-8") as handle:
+            proof = handle.read()
+        self.assertNotIn("\npermissions:", proof)
+        self.assertEqual(proof.count("    permissions:\n      actions: read\n"), 1)
+        self.assertLess(proof.index("  results:\n"), proof.index("    permissions:\n      actions: read\n"))
+        for workflow in ("io-hosts", "sanitizers", "map-sanitizers"):
+            with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
+                self.assertIn("\npermissions:\n  actions: read\n", handle.read(), workflow)
+
+    def test_fast_results_wait_for_the_results_of_every_job_that_succeeded(self):
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        [steps] = results_job_steps(workflow, "results")
+        heads = [step[0].strip() for step in steps]
+        self.assertEqual(heads, ["- name: Wait for the results of every job that succeeded",
+                                 "- uses: actions/upload-artifact/merge@v4"])
+        # The wait fails the job when a result never shows, and the merge still publishes the rest.
+        self.assertIn("        if: ${{ !cancelled() }}", steps[1])
+        self.assertIn("        continue-on-error: true", steps[1])
+        self.assertIn("    permissions:\n      actions: read\n", workflow[workflow.index("  results:\n"):])
+        script = step_run(steps[0])
+        everything = ["success"] * 4
+        jobs = ["tests", "static", "runtime", "proof"]
+        listed = ["junit-" + job for job in jobs]
+        waits = ["0", "5", "10", "20", "40"]
+        cases = (
+            ("listed at once", everything, [listed], 0, waits[:1], ""),
+            ("one listed late", everything, [listed[:1] + listed[2:], listed], 0, waits[:2], ""),
+            ("a successful job never listed", everything, [listed[:3]], 1, waits, "junit-proof"),
+            ("a skipped job is not waited for", ["success", "success", "skipped", "success"],
+             [listed[:2] + listed[3:]], 0, waits[:1], ""),
+            ("a failed job is not waited for", ["success", "success", "success", "failure"],
+             [listed[:3]], 0, waits[:1], ""),
+            ("a cancelled job is not waited for", ["cancelled", "success", "success", "success"],
+             [listed[1:]], 0, waits[:1], ""),
+            ("nothing succeeded", ["skipped", "failure", "skipped", "skipped"], [[]], 0, None, ""),
+        )
+        for name, results, listings, status, slept, message in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                tools, state = self.stage_tools(directory, listings)
+                run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
+                    **os.environ, **tools, "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo",
+                    "NEEDS": json.dumps({job: {"result": result} for job, result in zip(jobs, results)})})
+                self.assertEqual(run.returncode, status, run.stderr)
+                if slept is None:
+                    self.assertFalse(os.path.exists(os.path.join(state, "sleeps")))
+                else:
+                    with open(os.path.join(state, "sleeps"), encoding="utf-8") as handle:
+                        self.assertEqual(handle.read().split(), slept)
+                if message:
+                    self.assertIn("::error::", run.stdout)
+                    self.assertIn(message, run.stdout)
 
     def test_the_written_file_is_xml(self):
         import xml.etree.ElementTree as ET
