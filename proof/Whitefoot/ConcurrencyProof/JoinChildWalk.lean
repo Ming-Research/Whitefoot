@@ -48,7 +48,7 @@ variable {C P Q : Type} {z : StrandId} {r : StrandReach} {b0 : Machine P}
 /-- An access at a place the reach's redirects give, whose object state, if
 it has one, the reach holds. -/
 def Good (r : StrandReach) (a : Access) : Prop :=
-  (∃ q, a.place = q.redirectBy r.redirect) ∧ ∀ o, a.place.root = .state o → o ∈ r.holding
+  (∃ q : Place, a.place = q.redirectBy r.redirect) ∧ ∀ o, a.place.root = .state o → o ∈ r.holding
 
 /-- An event kind of the child's run that is no object cleanup: no access,
 an access `Good` describes, or the write of the root of an object of the
@@ -175,9 +175,9 @@ theorem obj?_setObj_self (m : Machine P) (o : ObjId) (v : Obj) :
   cases hf : m.objects.find? (·.1 == o) with
   | none => rfl
   | some p =>
-    have hp : (p.1 == o) = true := List.find?_some hf
+    have hp : p.1 = o := by simpa using List.find?_some hf
     show some (update p).2 = some v
-    simp only [update, hp, ↓reduceIte]
+    simp [update, hp]
 
 section Lifecycle
 
@@ -185,7 +185,7 @@ variable {m n u : Machine P} {s : StrandId} {hs : List ObjId} {p : Place} {v : H
   {ps : List Pending}
 
 theorem srcWrite (h : Adds (Src z r b0) m n) (ok : lifecycleWrite n s hs p v = .ok u)
-    (place : ∃ q, p = q.redirectBy r.redirect) (sub : ∀ o ∈ hs, o ∈ r.holding) :
+    (place : ∃ q : Place, p = q.redirectBy r.redirect) (sub : ∀ o ∈ hs, o ∈ r.holding) :
     Adds (Src z r b0) m u := by
   simp only [lifecycleWrite] at ok
   split at ok <;> try contradiction
@@ -196,7 +196,7 @@ theorem srcWrite (h : Adds (Src z r b0) m n) (ok : lifecycleWrite n s hs p v = .
 
 theorem srcWrites {pairs : List (Place × Held)} (h : Adds (Src z r b0) m n)
     (ok : writePairs n s hs pairs = .ok u)
-    (places : ∀ pr ∈ pairs, ∃ q, pr.1 = q.redirectBy r.redirect)
+    (places : ∀ pr ∈ pairs, ∃ q : Place, pr.1 = q.redirectBy r.redirect)
     (sub : ∀ o ∈ hs, o ∈ r.holding) : Adds (Src z r b0) m u := by
   induction pairs generalizing n with
   | nil =>
@@ -216,7 +216,7 @@ theorem srcWrites {pairs : List (Place × Held)} (h : Adds (Src z r b0) m n)
 origin, and gives its handle to a place the reach redirects. -/
 theorem srcCreate {k : ObjKind} {walk : Owned → List ObjId} {val : Owned} {x : ObjId}
     (h : Adds (Src z r b0) m n) (ok : create n s hs x k walk val p = .ok u) (pre : z <+: x.1)
-    (absent : b0.obj? x = none) (place : ∃ q, p = q.redirectBy r.redirect)
+    (absent : b0.obj? x = none) (place : ∃ q : Place, p = q.redirectBy r.redirect)
     (sub : ∀ o ∈ hs, o ∈ r.holding) : Adds (Src z r b0) m u := by
   unfold create at ok
   refine srcWrite (Adds.emit (Adds.same h ?_) ?_) ok place sub
@@ -232,7 +232,7 @@ theorem srcCreate {k : ObjKind} {walk : Owned → List ObjId} {val : Owned} {x :
       exact .inr ⟨k, x, rfl, pre, absent⟩
 
 theorem srcShare {x : ObjId} (h : Adds (Src z r b0) m n) (ok : share n s hs x p = .ok u)
-    (place : ∃ q, p = q.redirectBy r.redirect) (sub : ∀ o ∈ hs, o ∈ r.holding) :
+    (place : ∃ q : Place, p = q.redirectBy r.redirect) (sub : ∀ o ∈ hs, o ∈ r.holding) :
     Adds (Src z r b0) m u := by
   unfold share at ok
   split at ok <;> try contradiction
@@ -333,7 +333,7 @@ theorem writes_sub {st : Strand P} (hr : st.reach = r) : ∀ o ∈ st.writes, o 
   exact writeHolding_sub h
 
 theorem zip_reached {st : Strand P} (hr : st.reach = r) {ds : List Place} {vs : List Held} :
-    ∀ pr ∈ (ds.map st.reached).zip vs, ∃ q, pr.1 = q.redirectBy r.redirect := by
+    ∀ pr ∈ (ds.map st.reached).zip vs, ∃ q : Place, pr.1 = q.redirectBy r.redirect := by
   intro pr h
   obtain ⟨d, _, hd⟩ := List.mem_map.mp (List.of_mem_zip h).1
   exact ⟨d, by rw [← hd]; exact reached_eq hr d⟩
@@ -647,7 +647,7 @@ theorem liveStep {R x x' : Machine P} {t : Strand P} (state : Ordinary.State R x
     exact False.elim g
   | some y =>
     rw [hb] at g
-    refine ⟨y, rfl, ?_⟩
+    refine ⟨y, hb, ?_⟩
     cases hy : y.live with
     | true => rfl
     | false =>
@@ -671,9 +671,9 @@ variable [Code C P] {c : C}
 
 /-- An index an origin has not used for a creation names no object of an
 earlier machine. -/
-theorem absentAt {env env' : Env} {a x : Machine P} (reach : Reaches c env (Machine.start c) a)
-    (path : Reaches c env' a x) (s : StrandId) : a.obj? (s, (x.counts s).creations) = none := by
-  have law := ObjectPlaces.stepLaw (P := P) c
+theorem absentAt {e₁ e₂ : Env} {a x : Machine P} (reach : Reaches c e₁ (Machine.start c) a)
+    (path : Reaches c e₂ a x) (s : StrandId) : a.obj? (s, (x.counts s).creations) = none := by
+  have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have first := ObjectPlaces.initial (P := P) c (o := (s, (x.counts s).creations))
     (r := .frozen (s, (x.counts s).creations)) (Or.inl rfl)
   have atA := (ObjectPlaces.along law first reach).1
@@ -692,7 +692,7 @@ theorem bornInside {env : Env} {a u : Machine P} {o : ObjId}
     (reach : Reaches c env (Machine.start c) a)
     (path : StepsAlone c env.solo z (fun _ => True) a u) (present : u.obj? o ≠ none) :
     a.obj? o ≠ none ∨ z <+: o.1 := by
-  have law := ObjectPlaces.stepLaw (P := P) c
+  have law : ObjectPlaces.StepLaw (P := P) c := ObjectPlaces.stepLaw c
   have first := ObjectPlaces.initial (P := P) c (o := o) (r := .frozen o) (Or.inl rfl)
   have ok := (ObjectPlaces.along law first reach).1
   have present' : ObjectPlaces.life u o ≠ none := by
@@ -981,7 +981,7 @@ theorem redirect_split (q : Place) (A B : List (Place × Place)) :
 owns, its copies, or to a place the starter's redirects give. -/
 theorem ownOf {A R : List (Place × Place)} (copies : ∀ e ∈ A, ∃ i, e.2 = copyPlace (z, 0) i)
     (q : Place) :
-    OwnRoot z (q.redirectBy (A ++ R)).root ∨ ∃ p, q.redirectBy (A ++ R) = p.redirectBy R := by
+    OwnRoot z (q.redirectBy (A ++ R)).root ∨ ∃ p : Place, q.redirectBy (A ++ R) = p.redirectBy R := by
   rcases redirect_split q A R with ⟨e, he, root⟩ | eq
   · left
     obtain ⟨i, hi⟩ := copies e he
