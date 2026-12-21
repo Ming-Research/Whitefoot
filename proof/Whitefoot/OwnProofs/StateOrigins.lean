@@ -46,13 +46,15 @@ the pass did not reach, and a node before any statement begins, have none. -/
 def labelAt {Ty : Type} (b : Body Ty) (j : Nat) : Option (Option String) :=
   (b.opensOnEntry[j]?).bind id
 
-/-- The state of `o` is selected by the last binding the trace records of a
-reference parameter's entry target. Only a call into the activation and its
-self transfer record that binding. -/
-def entryRecords {Ty : Type} (trace : History) (act : ActId) (b : Body Ty) (o : ObjId) : Prop :=
-  ∃ x t, (x, t, BindMode.ref) ∈ b.params ∧
-    ∃ k ts base, lastBind trace (.binding act (entryName x)) = some (k, ts, base) ∧
-      ExitHistory.Selects ts base (.state o)
+/-- The state of `o` is selected by the last binding the trace records of an
+entry target of the activation. Only a call into the activation and its self
+transfer record that binding. The body `b` is kept as the activation's code:
+a place rooted at a parameter's target needs only the parameter to be
+declared, of either mode, so the entry target the trace records is read for
+any name, without asking the body which of its parameters are references. -/
+def entryRecords {Ty : Type} (trace : History) (act : ActId) (_b : Body Ty) (o : ObjId) : Prop :=
+  ∃ x k ts base, lastBind trace (.binding act (entryName x)) = some (k, ts, base) ∧
+    ExitHistory.Selects ts base (.state o)
 
 /-- A state a frame at node `j` of `b` may use: the object of the statement
 open at the node, which the strand holds, or one an entry target selects. -/
@@ -72,9 +74,10 @@ def originsAt {Ty : Type} (store : Store) (trace : History) (held : List ObjId) 
 /-- What the run keeps at a frame, which implies `originsAt`: a valid holder's
 state is an entry target's or is reached through a target of the holder rooted
 at the binding of the statement open at the node, and a valid holder of a
-statement's binding stands only where its statement is open. The second part
-is what lets the end of a statement invalidate every holder reached through
-it. -/
+statement's binding stands only where its statement is open, with a target
+rooted at that binding. The targets rooted at the binding are what let the
+end of a statement invalidate every holder reached through it, its own
+binding's holder included. -/
 def trackedAt {Ty : Type} (store : Store) (trace : History) (held : List ObjId) (act : ActId)
     (b : Body Ty) (j : Nat) (a : AState Ty) : Prop :=
   (∀ h ∈ a.holders, h.invalid = none → ∀ o, selectsState store act h.name o →
@@ -82,8 +85,8 @@ def trackedAt {Ty : Type} (store : Store) (trace : History) (held : List ObjId) 
       ∃ x, labelAt b j = some (some x) ∧ o ∈ held ∧ Joins.Has (fun l => l.root = .state x) h.targets) ∧
   (∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) → ∀ o, selectsState store act (tempName "arg" i) o →
     stateOrigin held trace act b j o) ∧
-  ∀ x ∈ b.atomicBinders, (∃ h ∈ a.holders, h.name = x ∧ h.invalid = none) →
-    labelAt b j = some (some x)
+  ∀ x ∈ b.atomicBinders, ∀ h ∈ a.holders, h.name = x → h.invalid = none →
+    labelAt b j = some (some x) ∧ Joins.Has (fun l => l.root = .state x) h.targets
 
 theorem originsAt_of_trackedAt {Ty : Type} {store : Store} {trace : History} {held : List ObjId}
     {act : ActId} {b : Body Ty} {j : Nat} {a : AState Ty}

@@ -1968,7 +1968,7 @@ and files under `proof/Whitefoot/ConcurrencyProof/`.
 | #1032 | `MemberPlaces.lean` | `memberPlacesStable_of` derives `MemberPlacesStable` from the five place statements below for a prospective solo step and a waiting starter's reduction targets. |
 | #1033 | `MemberTransfer.lean` | `memberStepTransfers_of` derives `MemberStepTransfers` from the row and pending statements below using the comparison of section 4. |
 | #1126 | `MemberJoin.lean` | #1034 composes the five join statements below into `MemberJoinTransfers`, restoring the continuation from each supplied launch with the in-order cell values. The first step follows from the place and ordinary step statements given the successor facts. |
-| #1132 | `MemberPrefixes.lean` | `MemberPrefixesMatch` supplies the local comparison at every finite prefix from the actual launches, including when an earlier member never returns. The interfaces and machine facts are divided below. |
+| #1132 | `MemberPrefixInduction.lean` | `MemberPrefixInduction` (proved) gives the family of launches at every unended finite prefix from the ordinary and join transfers, including when an earlier member never returns; `MemberPrefixes.lean` projects it to `MemberPrefixesMatch`, and `takenMemberStepsDefined_of_transfers` leaves only those two transfers as premises. |
 
 `MemberComparison` distinguishes a `MemberPosition` from a `MemberWaiting`.
 The former compares frames, program releases, counts and storage conditional
@@ -2850,7 +2850,9 @@ first link. The creating origin `o.1` sorts `o` into three cases:
   root, which is a write and not a release, so `JoinReplayed.written` gives
   the agreement. If none does, the root is the empty root of the cut
   (`JoinChildrenFresh` and `AbsentRootsEmpty`, with the root kept along the
-  child's window by `frozenStable`) and `JoinReplayed.untouched` gives the
+  child's window by `rootStable`, which #1601 stated as `frozenStable` for
+  frozen roots only and #1639 generalized in place) and
+  `JoinReplayed.untouched` gives the
   agreement. Later children take no step under `o.1`, so the root stays (an
   earlier child's object is kept by `FrozenRootKept`, a later one is absent).
 - An origin under the starter `y` and under no child (`middleCase`). The
@@ -2947,10 +2949,62 @@ could not be proved as written, for three reasons:
 adds `words` to `ReplayStorage` and `JoinReplayed`: a word not born in the
 child's subtree that the replay has not recorded dead is as at the cut, since
 the child claims only words born in its own subtree. The proof of
-`JoinWordsAgree` (#1639) follows the frozen values' (#1601). `MemberStorage`
+`JoinWordsAgree` (#1639) follows the frozen values' (#1601) in its chain of
+`PlaceAgrees` and its case on the creating origin, and differs where a word
+changes by a claim (**What #1639 proved**). `MemberStorage`
 still states what the isolated step needs (`MemberNeeds`), so the proofs of
 the ordinary and object needs change only in their conclusion's name and in
 one more case of `retained_back`, `agrees` and the handle induction.
+
+**What #1639 proved.** `joinWordsAgree` proves `JoinWordsAgree` in
+`JoinWords.lean` from the premises as they stand, and no shared statement
+changes. For a word `o` that neither run has recorded dead, the actual machine
+after the join reduction (`next`) and the replayed machine (`u`) agree at a
+place `p` under `o`'s root, along the same chain of `PlaceAgrees` as the frozen
+values' proof. The reduction's cells are at no frozen root and no word
+(`cellRoot`), so `JoinReduced.unchanged` gives the first link. No
+counterexample was found. A step below the starter between the launch and the
+join changes the root of a word only by creating it or by claiming it, and a
+claim is a shared access, which an unbarred member can make only of a cell
+private to it (`wordClaim`, from `SitesFaithfulIn.wordPrivate` and the
+unbarred view of the child's site; `branchOfStep` gives the child). So such a
+step changes the root only if a child of the launch is a prefix of `o.1`
+(`insideKeep`). The creating origin sorts `o` into two cases, and the
+case on the starter's own subtree that the frozen values' proof needs
+(`middleCase`) is not needed, since no count argument is made:
+
+- A child `z` of the join with `z <+: o.1` (`wordChild`). The child's own
+  position carries `m` to the child's return `uz` at `p`
+  (`MemberPosition.control`), for which the steps outside `z` between the
+  launch and the join preserve the place: those outside the starter by the
+  statement's `OutsidePreserves`, and those of a sibling by `insideKeep`, since
+  two children of one launch are not prefixes of one origin (`sameGeneration`).
+  The root of `uz` is the root of the replay's machine `v` after the child
+  (`JoinContribution`), and the replay's relation carries `v` to the machine
+  `out` after it. A frozen root admits only reads besides its creation, but a
+  claim can write a part of a word, so the events of the child's window do not
+  alone say which relation applies. `Change.word`, a new field of the one-step
+  law, says that at a word root that holds nothing, every access that is not a
+  read is the write of the whole root that creates the object (no row reads,
+  claims or consumes an empty root: `rowNone`), and `wordFrom` carries it
+  along the window. So either an event writes the whole root, which is a write
+  and not a release, and `JoinReplayed.written` gives the agreement; or no
+  event writes or consumes any part of it, the root is the empty root of the cut
+  (`JoinChildrenFresh` and `AbsentRootsEmpty`, kept along the window by
+  `rootStable`) and `JoinReplayed.untouched` gives the agreement. Each later
+  child leaves the word as it was (`JoinReplayed.words`).
+- Any other word (`wordOlder`). No step below the starter between the launch and
+  the join changes its root (`olderActual`, `insideKeep`), the pause's control
+  compares `b.before` with the isolated pause, `Launch.launchStart` carries the
+  agreement over the launch row of both runs, and each replay keeps the word
+  (`isolatedOlder`, from `JoinReplayed.words`).
+
+`RowUse.shared` (a row's access at a word is a read or a claim, `rowShared`)
+gives the shared access `wordClaim` reads. The event fact `wordFrom` is stated in
+`JoinWords.lean`, not in `ObjectEvents.lean`, because it reads `rootStable`, which
+`JoinFrozen.lean` (that imports `ObjectEvents.lean`) states for any root.
+The proofs of #1601 generalized for words are `retained_obj`, `rootStable`,
+`cellRoot`, `starterRoot`, `apart_of` and `agrees_of_root`.
 
 **One child on the starter's stack (#1165).** The architect chose
 six parts for the owner, and then a seventh, #1169's correction of the
@@ -3740,7 +3794,7 @@ None assumes the conclusion of the induction.
    Use the source facts at both ends of the step. A waiting
    starter needs the unchanged lookup and an extension of its launch
    path. Its children can change, so part 5 rebuilds the child clause.
-5. **Induction (#1132, `MemberPrefixPositions`).** From parts 2–4 and
+5. **Induction (#1132, `MemberPrefixInduction`, proved).** From parts 2–4 and
    `MemberPlacesStable`, `MemberStepTransfers` and `MemberJoinTransfers`,
    derive the family of positions below at each unended endpoint. Part 1 proves that
    the family gives `MemberPrefixesMatch`. The same projection
@@ -3780,10 +3834,26 @@ its children.
 The three machine facts concern the execution under consideration.
 Both step statements require unended endpoints, since an ended
 machine takes no further step and the prefix conclusion requires an
-unended endpoint. `takenMemberStepsDefined_of_induction` takes the
-induction as an explicit premise. Part 5 must discharge it and use
-the three machine proofs to leave only the original three local
-premises for `memberPrefixesMatch_of`. Section 8 applies throughout.
+unended endpoint. Section 8 applies throughout.
+
+**Induction proof (#1132).** `ConcurrencyProof/MemberPrefixInduction.lean`
+carries the family forward from the start, whose machine has no members,
+one `stepAt` at a time. The assignment keeps every old pair's launch and
+gives each pair a step adds the committed successor. The unended flags of
+both ends of a step come from `endedTakesNoStep` and `reaches_from_ended`,
+and the source facts at both from `memberFactsRestrict`. A step by another
+strand or the host keeps positions (`memberOtherSteps`) and extends a
+waiting starter's path. The member's own step uses the ordinary transfer,
+whose paused branch builds the `MemberSuspension` with `memberBirths`'s
+taken children, or the join transfer from the paused launch; a completed
+strand and a starter with an unfinished child take no step.
+`memberPrefixInduction` proves `MemberPrefixInduction`, and
+`takenMemberStepsDefined_of_transfers` leaves `MemberStepTransfers` and
+`MemberJoinTransfers` as the only premises of `TakenMemberStepsDefined`.
+The [table check before the proof](https://github.com/Ming-Research/Whitefoot/actions/runs/50814258821/job/156820038337)
+reported the missing theorem `memberPrefixInduction`; the
+[proof check](https://github.com/Ming-Research/Whitefoot/actions/runs/50814254450/job/156820022390)
+accepted it with the standard axiom bound.
 
 **Checked connection.** The [interface check before the change](https://github.com/Ming-Research/Whitefoot/actions/runs/49000435341/job/150715626445)
 lacked both projections and the prefix statements. In the
@@ -3885,7 +3955,9 @@ step, ruling this out. The argument covers the whole queue, including
 releases behind its head. The same object progress carries a frozen
 value's unended life back to the earlier machine.
 
-The induction supplying `MemberPrefixPositions` remains open.
+`ConcurrencyProof/MemberPrefixInduction.lean` proves the induction
+(`MemberPrefixInduction`, part 5). `MemberPrefixPositions` stays open only
+because it still needs the open `MemberStepTransfers` and `MemberJoinTransfers`.
 
 ## 8. The table
 

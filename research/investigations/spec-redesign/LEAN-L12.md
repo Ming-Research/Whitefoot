@@ -266,10 +266,13 @@ dead as they were at the cut. `ConcurrencyProof/ObjectRoots.lean` proves the
 three lifetime facts (#1599) from the one-step law of `MemberObjectPlaces.lean`
 and the reserved origins of `FrameStep.Inv`, and `ConcurrencyProof/JoinFrozen.lean`
 proves the frozen values after the last child (`joinFrozenAgree`, #1601) from
-them and the event facts of `ObjectEvents.lean` (#1640). The other two
-statements of the ordered replay (`MemberJoinInputs`, `MemberJoinObjects`),
-the two of these six that are not proved (`JoinObjectInputsHold`,
-`JoinWordsAgree`) and `MemberJoinOrder` stay open in the table.
+them and the event facts of `ObjectEvents.lean` (#1640), and
+`ConcurrencyProof/JoinWords.lean` the words after it (`joinWordsAgree`, #1639),
+from them, the one-step law's new word field and the unbarred members' private
+cells. The other two
+statements of the ordered replay (`MemberJoinInputs`, `MemberJoinObjects`)
+and `MemberJoinOrder` stay open in the table, though the six statements
+`memberJoinObjects_of` reads are proved.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
@@ -298,8 +301,11 @@ proves `MemberBirths`, which supplies fresh identities and initial
 comparisons for new taken members. `ConcurrencyProof/MemberOtherSteps.lean`
 proves `MemberOtherSteps`, which preserves existing comparisons across
 every step other than the member's own strand step, including host
-production. The [induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof)
-remains open.
+production. `ConcurrencyProof/MemberPrefixInduction.lean` proves the
+[induction](LEAN-L12-PROOF.md#five-parts-of-the-prefix-proof);
+`MemberPrefixPositions`, `MemberPrefixesMatch` and `TakenMemberStepsDefined`
+stay open only because they still need the open `MemberStepTransfers` and
+`MemberJoinTransfers`.
 
 The statement that taking a permission changes no observable,
 `PermissionKeepsInOrder`, has two directions. Each final execution that
