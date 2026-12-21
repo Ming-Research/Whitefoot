@@ -1093,10 +1093,13 @@ const COPIED_INDEX_APART: &str = "fn copy_scatter(idx: &[u64], pos: &[u64], out:
 /// instances of `inv` are about the `idx` the function was entered with, and
 /// the statement before the loop gives the iterations 0 and 1 one slot to write,
 /// so no step separates them. The certificate holds only if a step is read at
-/// a version that is not the one the loop reads.
+/// a version that is not the one the loop reads; the new checker rejects it
+/// as the active checker does.
 #[test]
 fn a_write_before_the_loop_leaves_the_steps_unable_to_separate_what_it_reads() {
     let (apart, report) = certified(COPIED_INDEX_APART, "copy_scatter");
-    assert!(report.contains("outcome is accepted"), "the fixture is accepted: {report}");
-    assert!(!matches!(apart, Some(Apart::Holds)), "{apart:?}: {report}");
+    // The active checker rejects the program at this certificate too (RANGE-5,
+    // an undischarged `apart`), so the two checkers agree.
+    assert!(report.contains("UndischargedApart"), "the active checker rejects the certificate: {report}");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
