@@ -54,6 +54,14 @@ def statics (tc : TypeCells T) (L : Lowered) : Bool :=
   staticPremises tc L.pr L.prog && noReboundHolders tc L.pr L.prog &&
     constantsHeld tc L.prog (Machine.start L : Machine Pt).store && L.insAgree
 
+/-- `statics` but the typing of events (`callsTyped`). -/
+def staticsBesideTyping (tc : TypeCells T) (L : Lowered) : Bool :=
+  accepted tc L.pr L.prog && programFormed tc L.pr L.prog && programArgsApart tc L.pr L.prog &&
+    tailArgsFromParams tc L.pr L.prog && rowsCover tc L.pr L.prog && writesFromRows L.prog &&
+    refArgsApart tc L.pr L.prog && namesFormed L.prog && measuresKept tc L.pr L.prog &&
+    entryTakesNothing L.prog && noReboundHolders tc L.pr L.prog &&
+    constantsHeld tc L.prog (Machine.start L : Machine Pt).store && L.insAgree
+
 /-- Check the rows independently of the static premises, using the same
 analysis at each visit to a node across interleavings. -/
 def realized (tc : TypeCells T) (L : Lowered) : Bool :=
@@ -97,7 +105,11 @@ def storeResult (v : Owned) (ok : Bool) : Bool :=
 
 #guard statics cells (storeState (u 1)) && realized cells (storeState (u 1))
 #guard storeResult (u 1) true
-#guard statics cells (storeState (strct []))
+-- Event typing refuses the empty record stored where `u64` is declared
+-- (`srcTyped`), its one event so refused and the one static premise it
+-- misses; `storeState (u 1)` is its typed twin.
+#guard !callsTyped cells (storeState (strct [])).prog && staticsBesideTyping cells (storeState (strct [])) &&
+  untypedEventsIn cells (storeState (strct [])) == [(0, 2, 0)]
 -- The raw machine keeps the reference valid but the value fails heldFits.
 #guard storeResult (strct []) false
 -- Realization refuses the ill-shaped state at the row's exit. Restored,
