@@ -1132,7 +1132,7 @@ private theorem waiting_hole {frames : List (Frame P)} {holes : List Place} {p :
       exact hole_empty hg hp hx
     · exact ih hs.2.2 (List.mem_append_left _ hp) hm
 
-private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {entry resume : P} {args : List (String × Held)} {dest : List Place}
     (hn : namesFormed prog = true)
@@ -1161,7 +1161,7 @@ private theorem call_names {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
 
 /-- Chapter 7's return event carries one optional source. Its realization
 checks the length of the machine's ordered result list against that source. -/
-private theorem return_count {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem return_count {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {r : List Owned}
     (hc : controlMatches c fn prog nodeOf val a evs store act (.ret r) = true) :
@@ -1186,7 +1186,7 @@ private theorem last_split {α : Type} {e : α} (xs : List α) (h : xs.getLast? 
     | nil => cases h; rfl
     | cons b l => exact congrArg (List.cons a) (ih h)
 
-private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem creation_facts {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {a : AState Ty} {node : Node Ty}
     {store : Store} {act : ActId} {w : Owned → List ObjId} {v : Owned} {d : Place} {n : P}
     (hf : nodeFormed c a node.evs = true)
