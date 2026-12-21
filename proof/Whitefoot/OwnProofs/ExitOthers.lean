@@ -27,7 +27,8 @@ variable {P : Type}
 theorem strand_id {m : Machine P} {s : StrandId} {st : Strand P} (h : m.strand? s = some st) :
     st.id = s := by
   unfold Machine.strand? at h
-  exact beq_iff_eq.mp (List.find?_some h)
+  have hp := List.find?_some h
+  exact beq_iff_eq.mp hp
 
 theorem commit_strand? (m : Machine P) (e : List Effect) (t : StrandId) :
     (commit m e).strand? t = m.strand? t := by
@@ -57,6 +58,7 @@ theorem exit_other {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} 
     (res : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs (.scopeExit es rs n))
     (step : stepBy c env m s = some m') : ∀ t, t ≠ s → m'.strand? t = m.strand? t := by
   intro t hne
+  have hid : st.id = s := strand_id hs
   obtain ⟨u, e, hu⟩ := stepBy_next step
   have eq : m' = commit u e := by
     unfold stepBy at step
@@ -78,9 +80,9 @@ theorem exit_other {C : Type} [Code C P] {c : C} {env : Env} {m m' : Machine P} 
   · cases hu
     split
     · exact (commit_strand? _ _ _).trans
-        ((strand?_set_of_id (by exact strand_id hs) hne).trans (afterRow_strand? m st.id store evs t))
+        ((strand?_set_of_id (by exact hid) hne).trans (afterRow_strand? m st.id store evs t))
     · exact (commit_strand? _ _ _).trans
-        ((strand?_set_of_id (by exact strand_id hs) hne).trans
+        ((strand?_set_of_id (by exact hid) hne).trans
           ((emit_strand? _ _ _ _).trans (afterRow_strand? m st.id store evs t)))
   · cases hu
 
