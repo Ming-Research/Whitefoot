@@ -2,11 +2,13 @@ import Whitefoot.OwnProofs.ExitLanding
 import Whitefoot.OwnProofs.ExitPending
 
 /-!
-# The local roots tracked at every frame
+# The roots tracked at every frame
 
 While a join or an atomic header waits, the row has already run. Track
 its output at the point where the strand will resume. Such a strand has
 no queued work. A strand with a pending release is at its actual point.
+Every root a valid reference selects is tracked, whatever its kind. The
+local roots, which the exit proofs read, follow.
 -/
 
 namespace Kernel.ExitHistory
@@ -17,11 +19,12 @@ variable {C P Ty : Type} [DecidableEq Ty] {R : Realized C P Ty}
   {s : StrandId} {fs : List (Frame P)} {f : Frame P} {xs : List (Strand P)}
   {m n : Machine P} {st : Strand P} {e : List Effect} {u v : Store}
 
-private def Frames (R : Realized C P Ty) (u : Store) (s : StrandId) (fs : List (Frame P)) :=
-  ∀ g ∈ fs, g.act.1 = s ∧ g.origin = s ∧ Aligned R u g
+/-- Every frame of a strand belongs to it and is tracked at its point. -/
+def Frames (R : Realized C P Ty) (u : Store) (s : StrandId) (fs : List (Frame P)) :=
+  ∀ g ∈ fs, g.act.1 = s ∧ g.origin = s ∧ RootAligned R u g
 
 private theorem Frames.cons (tail : Frames R u s fs) (id : f.act.1 = s)
-    (origin : f.origin = s) (h : Aligned R u f) : Frames R u s (f :: fs) := by
+    (origin : f.origin = s) (h : RootAligned R u f) : Frames R u s (f :: fs) := by
   intro g mem
   rcases List.mem_cons.mp mem with rfl | rest
   · exact ⟨id, origin, h⟩
@@ -32,7 +35,7 @@ private theorem Frames.nil : Frames R u s ([] : List (Frame P)) := by
   cases h
 
 private theorem Frames.preserve (h : Frames R u s fs)
-    (keep : ∀ g ∈ fs, g.act.1 = s → ∀ name x, Points v g.act name x → Points u g.act name x) :
+    (keep : ∀ g ∈ fs, g.act.1 = s → ∀ name r, RootPoints v g.act name r → RootPoints u g.act name r) :
     Frames R v s fs := by
   intro g hg
   obtain ⟨id, origin, before⟩ := h g hg
@@ -43,11 +46,20 @@ private theorem Frames.preserve (h : Frames R u s fs)
 private theorem Frames.keep (h : Frames R u s fs) (keep : Keeps u v) :
     Frames R v s fs := h.preserve fun g _ _ => keep g.act
 
-private def resume (p : P) : List (Frame P) → List (Frame P)
+private theorem Frames.keepExcept {act : ActId} (h : Frames R u s fs) (keep : KeepsExcept act u v)
+    (apart : ∀ g ∈ fs, g.act.1 = s → g.act ≠ act) : Frames R v s fs :=
+  h.preserve fun g hg id => keep g.act (apart g hg id)
+
+/-- The frames of a strand that waits, with the top one at the point where
+the strand resumes. -/
+def resume (p : P) : List (Frame P) → List (Frame P)
   | [] => []
   | g :: rest => { g with point := p } :: rest
 
-private def Ready (R : Realized C P Ty) (u : Store) (st : Strand P) : Prop :=
+/-- A strand whose row has run is tracked at the point where it goes on:
+its frames while it runs, and the resumed frames while it waits at a join or
+an atomic statement, without queued work. -/
+def Ready (R : Realized C P Ty) (u : Store) (st : Strand P) : Prop :=
   match st.mode with
   | .run => Frames R u st.id st.frames
   | .joining _ _ p | .atomic _ _ _ p =>
@@ -65,7 +77,7 @@ private theorem Ready.pending (h : Ready R u st) (nonempty : st.pending ≠ []) 
   cases mode : st.mode <;> simp [mode, nonempty] at h ⊢
 
 private theorem Ready.preserve (h : Ready R u st)
-    (keep : ∀ a : ActId, a.1 = st.id → ∀ name x, Points v a name x → Points u a name x) :
+    (keep : ∀ a : ActId, a.1 = st.id → ∀ name r, RootPoints v a name r → RootPoints u a name r) :
     Ready R v st := by
   unfold Ready at *
   cases mode : st.mode <;> simp only [mode] at h
@@ -87,6 +99,10 @@ private theorem All.others (h : All R u xs) (s : StrandId) : Others R u xs s :=
 private theorem Others.keep (h : Others R u xs s) (keep : Keeps u v) :
     Others R v xs s :=
   fun y mem ne => (h y mem ne).preserve fun a _ => keep a
+
+private theorem Others.keepExcept {act : ActId} (h : Others R u xs s) (keep : KeepsExcept act u v)
+    (apart : ∀ y ∈ xs, y.id ≠ s → ∀ a : ActId, a.1 = y.id → a ≠ act) : Others R v xs s :=
+  fun y mem ne => (h y mem ne).preserve fun a ha => keep a (apart y mem ne a ha)
 
 private theorem Others.set (h : Others R u xs s) (same : st.id = s) (now : Ready R u st) :
     All R u (setL xs st) := by
@@ -131,6 +147,8 @@ private theorem returned {env : Env} {r : List Owned} {accs : List Access} {eff 
       | (cases hc; done)
       | (cases hc; rw [emit_end] at live; cases live)
       | (cases hc; rw [setStrand_strands]; exact rest.set rfl (Ready.run mode tail))
+      | (cases hc; rw [setStrand_strands, Machine.lastReturn_strands]
+         exact rest.set rfl (Ready.run mode tail))
       | (rename_i hw; have same := lifecycleWrite_strands hw
          cases hc
          rw [setStrand_strands, same]
@@ -141,6 +159,12 @@ private theorem returned {env : Env} {r : List Owned} {accs : List Access} {eff 
            Machine.emit_strands]
          exact rest.set rfl (Ready.run mode tail))
 
+private theorem origin_ne_child (o : StrandId) (k : Nat) : o ≠ o ++ [k] := by
+  intro eq
+  have len : o.length = (o ++ [k]).length := congrArg List.length eq
+  rw [List.length_append, List.length_singleton] at len
+  omega
+
 variable [Code C P] {before : Machine P}
 
 private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff : List Effect}
@@ -148,9 +172,11 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     (mode : st.mode = .run) (empty : st.pending = []) (stack : st.frames = f :: fs)
     (id : f.act.1 = st.id) (origin : f.origin = st.id) (below : Frames R m.store st.id fs)
     (land : Landing R m.store f ctl) (passed : StackOrder.Passed m.counts f.origin ctl)
+    (fresh : ∀ h ∈ f :: fs, h.act ≠ (f.origin, (m.counts f.origin).acts))
+    (unborn : ∀ y ∈ m.strands, y.id ≠ f.origin ++ [(m.counts f.origin).started])
     (hc : applyControl env m st f fs ctl accs eff = .next n e) (live : n.ended = none) :
     All R n.store n.strands := by
-  have goes (p : P) (h : Aligned R m.store {f with point := p}) :=
+  have goes (p : P) (h : RootAligned R m.store {f with point := p}) :=
     below.cons (f := {f with point := p}) id origin h
   cases ctl
   case goto p =>
@@ -174,12 +200,18 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     let g : Frame P :=
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin }
     have outside : StackOrder.ArgumentsOutside g.act args := passed
-    have keeps := Keeps.bind (u := m.store) outside
+    have keeps : KeepsExcept g.act m.store (bindArgs m.store g.act args) := Keeps.bind
     have top := Entry.aligned (u := m.store) (f := g) land.2 reach outside
-    have frames := ((goes p land.1).keep keeps).cons (f := g) origin origin top
+    have mine : ∀ h ∈ {f with point := p} :: fs, h.act.1 = st.id → h.act ≠ g.act := by
+      intro h hh _
+      rcases List.mem_cons.mp hh with rfl | hh
+      · exact fresh f List.mem_cons_self
+      · exact fresh h (List.mem_cons_of_mem f hh)
+    have frames := ((goes p land.1).keepExcept keeps mine).cons (f := g) origin origin top
     simp only [installed, counts_store, Machine.emit_store, setStrand_strands,
       setCounts_strands, Machine.emit_strands]
-    exact (old.keep keeps).set rfl (Ready.run mode frames)
+    exact (old.keepExcept keeps (fun y _ ne a ha eq =>
+      ne (ha.symm.trans ((congrArg Prod.fst eq).trans origin)))).set rfl (Ready.run mode frames)
   case start entry args dest p walk =>
     simp only [applyControl] at hc
     cases hc
@@ -187,15 +219,21 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     let g : Frame P := { point := entry, act := (child, 0), origin := child }
     let y : Strand P := { id := child, frames := [g], resultTo := dest, resultRelease := walk }
     have outside : StackOrder.ArgumentsOutside g.act args := passed g.act
-    have keeps := Keeps.bind (u := m.store) outside
+    have keeps : KeepsExcept g.act m.store (bindArgs m.store g.act args) := Keeps.bind
     have top := Entry.aligned (u := m.store) (f := g) land.2 reach outside
     have born : Ready R (bindArgs m.store g.act args) y :=
       Ready.run rfl (Frames.nil.cons (f := g) rfl rfl top)
-    have frames := (below.cons (f := {f with point := p, children := f.children ++ [child]})
-      id origin land.1).keep keeps
+    have mine : ∀ h ∈ {f with point := p, children := f.children ++ [child]} :: fs,
+        h.act.1 = st.id → h.act ≠ g.act := by
+      intro h _ same eq
+      exact origin_ne_child f.origin (m.counts f.origin).started
+        (origin.trans (same.symm.trans (congrArg Prod.fst eq)))
+    have frames := ((below.cons (f := {f with point := p, children := f.children ++ [child]})
+      id origin land.1).keepExcept keeps mine)
     simp only [installed, counts_store, Machine.emit_store, setStrand_strands,
       setCounts_strands, Machine.emit_strands]
-    exact ((old.keep keeps).start born).set rfl (Ready.run mode frames)
+    exact ((old.keepExcept keeps (fun z hz _ a ha eq =>
+      unborn z hz (ha.symm.trans (congrArg Prod.fst eq)))).start born).set rfl (Ready.run mode frames)
   case join p =>
     simp only [applyControl] at hc
     cases hc
@@ -326,7 +364,7 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
   obtain ⟨land, passed⟩ := row_landing reach run res input
   have count : (m.afterRow st.id u es).counts = m.counts := funext (Machine.afterRow_counts _ _ _ _)
   refine control (st := { st with steps := st.steps + 1, frames := f :: fs })
-    reach ?_ mode empty rfl id origin ?_ ?_ ?_ hc live
+    reach ?_ mode empty rfl id origin ?_ ?_ ?_ ?_ ?_ hc live
   · rw [Machine.afterRow_store, Machine.afterRow_strands]
     exact old
   · rw [Machine.afterRow_store]
@@ -335,6 +373,18 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
     exact land
   · rw [count]
     exact passed
+  · rw [count]
+    intro h hh eq
+    have lt := StackOrder.counted reach mem (show h ∈ st.frames by rw [stack]; exact hh)
+    rw [eq] at lt
+    exact absurd lt (Nat.lt_irrefl _)
+  · intro z hz eq
+    rw [Machine.afterRow_strands] at hz
+    rw [count] at eq
+    have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
+    have reserved := inv.ids z hz
+    rw [eq] at reserved
+    exact Nat.lt_irrefl _ (reserved f.origin (m.counts f.origin).started (List.prefix_refl _))
 
 private theorem strand (h : All R m.store m.strands) (reach : R.Reached m)
     (step : stepStrand R.code R.env m s = .next n e) (live : n.ended = none) :
@@ -422,15 +472,60 @@ private theorem reached (reach : R.Reached m) :
       exact strand (n := z) (h (stepStrand_next_shape hs).1) hr hs live
     · cases step
 
-theorem tracked_row (d : RowRun C P Ty) : Tracks d.store d.f.act d.output := by
+/-- At every machine that has run, a strand that goes on is tracked at the
+point where it goes on, for every root its valid references select. -/
+theorem rootAligned_ready (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+    Ready R m.store st :=
+  reached reach live st mem
+
+/-- A strand with a release queued is at its actual point. -/
+theorem rootAligned_pending (reach : R.Reached m) (live : m.ended = none)
+    (mem : st ∈ m.strands) (due : st.pending ≠ []) : ∀ g ∈ st.frames, RootAligned R m.store g := by
+  have ready := reached reach live st mem
+  exact fun g hg => ((ready.running (ready.pending due)) g hg).2.2
+
+/-- The roots the analysis keeps for the references a row leaves, of every
+kind. -/
+theorem rootTracked_row (d : RowRun C P Ty) : RootTracks d.store d.f.act d.output := by
   obtain ⟨_, live, found, _, mode, callers, frames⟩ := d.running
   have ready := reached d.reached live d.st (List.mem_of_find?_eq_some found)
   have frame := (ready.running mode) d.f (by rw [frames]; exact List.mem_cons_self)
   exact run_tracks d (frame.2.2 d.fn d.j d.b d.input d.point d.body d.state)
 
+theorem tracked_row (d : RowRun C P Ty) : Tracks d.store d.f.act d.output :=
+  (rootTracked_row d).tracks
+
 theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
-    (mem : st ∈ m.strands) (due : st.pending ≠ []) : ∀ g ∈ st.frames, Aligned R m.store g := by
+    (mem : st ∈ m.strands) (due : st.pending ≠ []) : ∀ g ∈ st.frames, Aligned R m.store g :=
+  fun g hg => (rootAligned_pending reach live mem due g hg).tracks
+
+/-- Every frame of a strand of a machine a realized run reaches is an
+activation of that strand. -/
+theorem frame_ids (reach : R.Reached m) (live : m.ended = none) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, g.act.1 = st.id := by
+  intro g hg
   have ready := reached reach live st mem
-  exact fun g hg => ((ready.running (ready.pending due)) g hg).2.2
+  unfold Ready at ready
+  have viaResume : ∀ p : P, Frames R m.store st.id (resume p st.frames) → g.act.1 = st.id := by
+    intro p fr
+    cases hf : st.frames with
+    | nil => rw [hf] at hg; cases hg
+    | cons h rest =>
+      rw [hf] at hg fr
+      rcases List.mem_cons.mp hg with rfl | hr
+      · exact (fr { g with point := p } (List.mem_cons_self ..)).1
+      · exact (fr g (List.mem_cons_of_mem _ hr)).1
+  cases hm : st.mode with
+  | run =>
+    simp only [hm] at ready
+    exact (ready g hg).1
+  | joining ids cells p =>
+    simp only [hm] at ready
+    exact viaResume p ready.2
+  | atomic o h seen p =>
+    simp only [hm] at ready
+    exact viaResume p ready.2
+  | host k d w p r =>
+    simp only [hm] at ready
 
 end Kernel.ExitHistory

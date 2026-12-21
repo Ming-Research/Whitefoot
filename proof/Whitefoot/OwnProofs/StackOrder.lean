@@ -1371,6 +1371,11 @@ theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P
       | (cases h; simpa only [Machine.emit_store] using refs)
       | (rename_i hw; cases h; simp only [setStrand_store]; exact Plain.lifecycle refs hw rfl)
       | (cases h; exact refs)
+      | (cases h
+         simp only [setStrand_store, Machine.lastReturn_store]
+         split
+         · exact refs
+         · exact refs.drop _)
   | cons g rest =>
     simp only [applyControl] at h
     repeat' split at h
@@ -1699,6 +1704,12 @@ theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : m.store.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) :=
   (reached h).1.accessible hv ht
+
+/-- Only bindings hold references. -/
+theorem refsAt {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
+    (hv : m.store.root? r = some v) (ht : v.targets = some ts) : ∃ b x, r = .binding b x := by
+  obtain ⟨b, x, e, _⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  exact ⟨b, x, e⟩
 
 /-- Even a location referring to an entry copy by name, without the
 parameter's position, reads a selection outside this activation. -/
