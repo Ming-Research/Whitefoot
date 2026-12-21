@@ -3379,6 +3379,40 @@ def body : Option Stated := post.checkedValues cfg m
 
 end PairedShapes
 
+/-! ## A range's length in a domain query
+
+The rewrite reads a range's `len` as the value of its captured length, of
+type `u64`, while the read `p^.len` has a type only where the referent's
+type has the measure `len`. The frame's referent type `pair` here has
+elements but no `len`, so the source's query has no operand type and no
+truth value, while its rewrite holds. Formation judges the clause in the
+place's context, where `p` refers to an array; nothing ties the frame's
+types to it. -/
+
+namespace RangeLength
+
+def rel : RelSetting :=
+  { RelProbe.setting with element := fun t => match t with | .pair => some u64 | t => tElement t }
+def cfg : StateSetting := { cx with toRelSetting := rel }
+def clause : Stated := .rel (.defined "+defined" (len (deref "p")) (lit 0))
+def ctx : PlaceCtx rel := { params := [("p", T.ref (T.arr u64))] }
+def source : RelFrame rel :=
+  { entry := storeOf [("a", o 5)], now := storeOf [("a", o 5)], history := [rootOf "p"],
+    roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"], ty := T.ref T.pair }] }
+def values : RelFrame rel :=
+  { entry := storeOf [], now := storeOf [], history := [],
+    roots := [{ name := "n", root := rootOf "n", held := o 1, ty := u64 }] }
+def m : ReadMap :=
+  { deref := fun x => if x == "p" then some "cur" else none,
+    length := fun x => if x == "p" then some "n" else none }
+def body : Option Stated := clause.checkedValues cfg m
+
+#guard (statedFailure rel ctx .requirement clause).isNone
+#guard clause.readUses.all fun u => (u.mapped m).isSome
+#guard decideStated rel source clause == body.any fun b => decideStated rel values b
+
+end RangeLength
+
 /-! ## A stepped read in the second range's bound
 
 The clause binds i before evaluating xs[i]. Erasing the scope of
