@@ -295,7 +295,8 @@ distinct scopes of a declaration in a shared record. -/
 abbrev constDeclarations := FullArguments.keys
 
 /-- Local FN-3 inputs along the binding paths of a written list. Each
-descent removes the declaration it visits. Siblings may use it again.
+descent removes every copy of the key it visits, so a path never returns
+to a binding it has read. Siblings may use it again.
 Expands.atom already excludes an ordinary reading of a group. -/
 inductive ConstSourceInputs : NameScope → Point → List FullArguments.Key →
     List Modules.TyW → Prop where
@@ -309,13 +310,14 @@ inductive ConstSourceInputs : NameScope → Point → List FullArguments.Key →
       args = g.binders.map binderItem → ForwardedNames sc pt g →
       ConstSourceInputs sc pt ds rest →
       ConstSourceInputs sc pt ds ((.name q args.length :: args.flatten) :: rest)
-  | binding {sc pt ds q r b src target args rest before after} :
+  | binding {sc pt ds q r b src target args rest} :
       groupTarget sc pt default q = some (.binding r b) →
       scopeOf sc r b = some src → b.bindsTo = some (target, args) →
       (∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
         lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)) →
-      ds = before ++ FullArguments.key src :: after →
-      ConstSourceInputs src none (before ++ after) args → ConstSourceInputs sc pt ds rest →
+      FullArguments.key src ∈ ds →
+      ConstSourceInputs src none (ds.filter (· ≠ FullArguments.key src)) args →
+      ConstSourceInputs sc pt ds rest →
       ConstSourceInputs sc pt ds ([.name q 0] :: rest)
 
 /-- Direct and forwarded tokens keep their own check even if another
