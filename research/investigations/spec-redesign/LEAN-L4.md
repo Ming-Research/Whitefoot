@@ -8889,6 +8889,41 @@ those runs.
    releases prevent running the destination. The exit queues releases.
    #1072 concerns the next step that performs one.
 
+### Part 5 (#1587)
+
+`scopeExitStepAgrees_of_obligations` in `OwnProofs/Exits.lean` has the
+conclusion `ScopeExitStepAgrees` unchanged, for every program and with no
+assumption that an earlier machine or the one after the step agrees. Its
+premises are `RowEventsAgreeShared`, `SuspendedFramesAgree` and
+`OtherExitStacksAgree`. `edgeKeepsAgreement`, `exitStackOrigins` and
+`scopeExitRecords` are used as proved.
+
+1. The machine after the step is read from the strand's identity
+   (`scopeExit_after`): the row's store, the row's trace with one
+   `scopeEnd` event appended when the exit ends a binding, the record
+   kept, and the strand's frame at the successor with the exit's releases
+   queued. `goto_after` cannot be used here, since `strands_after` reads
+   the one strand of a program that starts and joins none.
+2. The scope end misses every reference the output state holds valid
+   (`frameAgrees_push`, from `Creation.valid_push`): `scopeExitRecords`
+   gives each such holder's record and the roots of its targets and base
+   outside the ending names, so the event neither invalidates it nor
+   rebinds it. The same holds for each waiting caller's state
+   (`suspendedAgree_extend`).
+3. The point moves by `edgeKeepsAgreement` from the output state to the
+   successor's input state, which `Joins.final_pass` gives for every node
+   below the body's length even though the strand's pending releases
+   keep any row from running there (`ExitHistory.edge_lt` bounds the
+   successor). The releases are the places `pendingPlaces` reads from the
+   queue, since `exitStackOrigins` gives no redirect.
+4. A node that transfers stands alone and ends with a `goto`, so a scope
+   exit's node does not transfer, as `scopeExitRecords` already uses.
+
+The theorem table keeps `ScopeExitStepAgrees` open. What #814 still has to
+supply is `RowEventsAgreeShared`, `SuspendedFramesAgree` and
+`OtherExitStacksAgree`; the last needs `AtomicStackHolds` and
+`StateRootsHeld`, none of which is proved on main.
+
 ### Origins (#1585): the executable reading of `StateRootsHeld`
 
 **Question.** Is `StateRootsHeld` true of every machine of every
