@@ -24,12 +24,6 @@ variable {C P Ty : Type} [DecidableEq Ty] {R : Realized C P Ty}
 def Frames (R : Realized C P Ty) (u : Store) (s : StrandId) (fs : List (Frame P)) :=
   ∀ g ∈ fs, g.act.1 = s ∧ g.origin = s ∧ RootAligned R u g
 
-/-- The frames of a strand that waits, with the top one at the point where
-the strand resumes. -/
-def resume (p : P) : List (Frame P) → List (Frame P)
-  | [] => []
-  | g :: rest => { g with point := p } :: rest
-
 /-- A strand whose row has run is tracked at the point where it goes on:
 its frames while it runs, and the resumed frames while it waits at a join or
 an atomic statement, without queued work. -/
@@ -37,7 +31,7 @@ def Ready (R : Realized C P Ty) (u : Store) (st : Strand P) : Prop :=
   match st.mode with
   | .run => Frames R u st.id st.frames
   | .joining _ _ p | .atomic _ _ _ p =>
-    st.pending = [] ∧ Frames R u st.id (resume p st.frames)
+    st.pending = [] ∧ Frames R u st.id (FrameSteps.resume p st.frames)
   | .host .. => False
 
 /-- What a row leaves, read as the induction over a run reads it. -/
@@ -86,9 +80,6 @@ private theorem frames_of {fs : List (Frame P)} {s : StrandId} {t : History} {h 
     · exact k.1
     · exact ih k.2 x hx
 
-private theorem resume_same (p : P) (fs : List (Frame P)) : FrameSteps.resume p fs = resume p fs := by
-  cases fs <;> rfl
-
 private theorem ready_of {t : History} (k : FrameSteps.Ready (rootTracking R) u t st) : Ready R u st := by
   unfold FrameSteps.Ready at k
   unfold Ready
@@ -98,11 +89,9 @@ private theorem ready_of {t : History} (k : FrameSteps.Ready (rootTracking R) u 
     exact frames_of k
   | joining ids cells p =>
     simp only [mode] at k ⊢
-    rw [← resume_same]
     exact ⟨k.1, frames_of k.2.1⟩
   | atomic o hd seen p =>
     simp only [mode] at k ⊢
-    rw [← resume_same]
     exact ⟨k.1, frames_of k.2.1⟩
   | host => simp only [mode] at k
 
