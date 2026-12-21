@@ -83,7 +83,7 @@ pub(super) fn judge(
         .as_ref()
         .is_some_and(|read| read.contracts.certificate(body.function.id, &certificate.node).is_some());
     if written || !certificate.uses.is_empty() {
-        return Ok(Some(contained(stepped(program, body, tree, (region, freed), certificate))));
+        return Ok(Some(stepped(program, body, tree, (region, freed), certificate)));
     }
     if !posed(program, body) {
         return Ok(Some(Apart::NotPosed));
@@ -122,8 +122,22 @@ fn refuted(verdict: &Verdict) -> bool {
 }
 
 /// The verdict of a certificate with steps, judged in the state of the fact
-/// sources of the function [PRF-1].
+/// sources of the function [PRF-1]. A failure of that state is the
+/// certificate's gap, and the result is no `Result`, so no failure reaches the
+/// function's other verdicts.
 fn stepped(
+    program: &Program<'_>,
+    body: &Body,
+    tree: &Tree<'_>,
+    at: (IrRegionId, bool),
+    certificate: &CheckedApart,
+) -> Apart {
+    contained(attempt(program, body, tree, at, certificate))
+}
+
+/// [`stepped`] where a failure of the state of its own is the caller's to
+/// contain.
+fn attempt(
     program: &Program<'_>,
     body: &Body,
     tree: &Tree<'_>,

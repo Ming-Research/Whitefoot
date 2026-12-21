@@ -538,7 +538,10 @@ fn a_step_the_target_does_not_need_makes_the_certificate_redundant() {
 
 /// [PAR-3] a failure while a certificate with steps is judged in the state
 /// of its own is that certificate's gap, and no failure of the function's
-/// other judgments.
+/// other judgments. `stepped` returns the verdict itself, not a `Result`, so
+/// the failure cannot be passed on from it; no function the corpus holds
+/// makes that state fail where the permission's own state does not, so the
+/// failure is tested at the conversion.
 #[test]
 fn a_failure_of_the_state_of_a_certificate_is_its_gap() {
     assert_eq!(contained(Ok(Apart::Holds)), Apart::Holds);
@@ -625,6 +628,35 @@ fn a_fact_not_formed_leaves_what_a_fact_could_change_unproved() {
         settle(certificate::Outcome::Unsupported("a gap".to_owned()), None),
         Apart::Gap("a gap".to_owned())
     );
+}
+
+/// `BOUNDED_APART` over two more parameters whose requirement is a product of
+/// two non-constants, which a relation does not state [REL-2]: the fact
+/// source cannot form it, as the function's other requirements are formed.
+fn unformed(source: &str) -> String {
+    let widened = source
+        .replace("out: &[u64]) -> result", "out: &[u64], p: u64, q: u64) -> result")
+        .replace("  requires pos^.len == out^.len;\n", "  requires pos^.len == out^.len;\n  requires p * q <= out^.len;\n");
+    assert_ne!(widened, source);
+    widened
+}
+
+/// [PRF-1, PAR-3] a function with a requirement its fact source cannot form
+/// leaves the certificate that holds without it unproved, and a repeated step
+/// of the same function still rejects, since no further fact undoes a
+/// repetition.
+#[test]
+fn a_requirement_the_sources_cannot_form_leaves_a_holding_certificate_unproved() {
+    let (apart, report) = certified(BOUNDED_APART, "scatter_bounded");
+    assert_eq!(apart, Some(Apart::Holds), "without the requirement: {report}");
+    let (apart, report) = certified(&unformed(BOUNDED_APART), "scatter_bounded");
+    assert!(matches!(apart, Some(Apart::Unproved(_))), "{apart:?}: {report}");
+    let repeated = unformed(&bounded_with("      use inv(i);\n      use inv(i);\n      use inv(j);\n"));
+    let (apart, report) = certified(&repeated, "scatter_bounded");
+    let Some(Apart::Rejected(Rejection::Prf1(payload))) = &apart else {
+        panic!("a repeated step still rejects: {apart:?}: {report}");
+    };
+    assert!(matches!(payload.condition, Condition::Repeated { .. }), "{payload:?}");
 }
 
 /// The draft's new permission cases (`tests/conformance/next/cases`), with
