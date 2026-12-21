@@ -26,7 +26,7 @@ statement over a state takes that the state is well formed
 and each takes `StateLaws` where it needs what the setting's parts give. The
 interface statements at the end (`TransfersExtend`, `ReadMapMeans`,
 `ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`,
-`UntouchedKeepsCovered`) are what the proof pieces of part L8 take of one
+`CallWritesCovered`, `CallReadMapAgrees`, `UntouchedKeepsCovered`) are what the proof pieces of part L8 take of one
 another as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs"). `theorems.txt` lists each with its part and whether it is proved;
