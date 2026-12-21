@@ -1230,7 +1230,7 @@ def analyzeBody (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body T
 
 /-- The rejections of a program's bodies, each function's derivation given
 by `pr`. -/
-def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) :
+def checkOwnership (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) :
     List OwnRejection :=
   (List.range prog.length).flatMap fun f =>
     match prog[f]? with
@@ -1244,7 +1244,7 @@ which is no defect for a sound but unprovable program, and each rejection
 names its rule. The judgments read each loop head's settled summary, so a
 body whose summaries did not settle within `summaryFuel` is not accepted;
 `HeaderSummaryConverges` states that every body's do. -/
-def accepted (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : Program Ty) : Bool :=
+def accepted (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   (checkOwnership tc pr prog).isEmpty &&
     (List.range prog.length).all fun f =>
       match prog[f]? with

@@ -27,7 +27,7 @@ variable {Ty : Type} [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 /-- A declared name of an accepted program is no machine name. -/
-private theorem declared_user {prog : Program Ty} {b : Body Ty} (hn : namesFormed prog = true)
+private theorem declared_user {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
   unfold Body.decl? at hd
   cases h : (b.params ++ b.locals).find? (·.1 == x) with
@@ -131,7 +131,7 @@ theorem formed_ready {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {name : String} {p
 /-- The place a binder is formed at is typed at its root as a slot path's
 (`slotRootTyped`), through a place with that root: a formation's own place
 or a range's base, or a selection's scrutinee [REF-1, EFF-1]. -/
-theorem formed_root_typed {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {e : Ev Ty} {name : String}
+theorem formed_root_typed {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty} {name : String}
     {p : RPlace Ty} (typed : evTyped c.tc prog fn c.body e = true)
     (place : e.formedPlace c name = some p) :
     ∃ q : RPlace Ty, q.root = p.root ∧ slotRootTyped c.body q = true := by
@@ -176,7 +176,7 @@ theorem formed_root_typed {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {e : Ev Ty
 
 /-- A place a binder is formed at that starts at a reference parameter's
 target names a parameter the row reaches [EFF-1]. -/
-theorem formed_root_reached {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {e : Ev Ty} {name n : String}
+theorem formed_root_reached {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {e : Ev Ty} {name n : String}
     {p : RPlace Ty} (typed : evTyped c.tc prog fn c.body e = true)
     (place : e.formedPlace c name = some p) (root : p.root = .refParam n) : c.body.inRow n = true := by
   obtain ⟨q, same, slot⟩ := formed_root_typed typed place
