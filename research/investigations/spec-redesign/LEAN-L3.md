@@ -2877,7 +2877,8 @@ Three conclusions have different domains.
 | #1558 | `ModuleTableSources` | Uses lookup and expansion. Gives `InventoryAgreement`, ordinary and placement table lookups and ordered layout reports with #1064's decision. |
 | #1557 | `ModuleEnvironmentSources` | Uses lookup, expansion and `InventoryAgreement`. CONST-2 needs the rows of actual interface items and their arguments, array elements and substituted fields. Compare the environments at the depths used by the readers. |
 | #1559 | `ModuleOperationSources` | Proved by `moduleOperationSources` with no premise (below). Both typing reads withhold a supplied result that names a program nominal absent from the type arguments and operand types, and keep every result of an actual scalar row. `externalAt` still checks the raw supplier. |
-| #1560 | `ModuleTypingSources` | Uses the preceding results for signatures, typing state, writes, slot and argument reports, TYPE-9 questions and transfer of clean per-declaration and CONST-2 checks. |
+| #1560 | `ModuleTypingSources` | `moduleTypingSources_of` composes it from `ModuleDeclarationReports` (below). Proves the signatures of retained functions and each declaration's typing state, locals and bounds from the preceding results. |
+| next item | `ModuleDeclarationReports` | The premises of `ModuleTypingSources`. Each declaration's argument and const slot reports, TYPE-9 questions and placement verdict, and CONST-2. The two programs' reads it needs are `retained_reads`, and the typing states `typeDeclEq`. |
 | #1561 | `ModuleRecursionSources` | Uses lookup and expansion with #1060's supplier graph to preserve the complete ordered FN-6 reports, including argument origins and receiver positions. |
 
 The full specialization still takes the original inventory. FN-6 reads
@@ -2981,6 +2982,64 @@ supplier gives `==` on two `data::Hidden` operands `Bool` unchanged.
 The proof check at `23d94a3bc`
 ([run 50749011527](https://github.com/Ming-Research/Whitefoot/actions/runs/50749011527/job/156601377582))
 passed every stage, pair 4's formerly failing guards included.
+
+#### Typing in the restricted input (#1560)
+
+The proof compares two runs of chapter 6's typing of one declaration:
+in the scope and inventory of the restricted input, and in the original
+program's. `TypeProof/InputTyping.lean` states what the two scopes must
+agree on as one relation, `Reads`, over an arbitrary set `key` of
+declaration identities, and proves that the two walks then give the same
+state and locals (`typeDeclEq`). `TypeProof/InputInventory.lean` proves
+the inventory reads equal at types whose nominals are in `key`. A type
+naming only such identities is #1558's `ModuleTables.Known`, and the reads
+at a type's head are `ModuleTables`' lemmas over `Head`.
+`InputInventory.Agree` stays beside `ModuleTables.Agree`: the latter is
+the hypothesis on raw declaration rows from which #1558 proves `Tables`,
+while the former is what `Tables` gives the walk, the declarations of the
+identities in `key`, their summary and placement tables, prelude and host
+identities, and the known field types of a known type. No file reads
+`ScopeTypeSources`, `Regular` or `InterfaceConstantsTyped`.
+
+`InputCalls.retained_reads` proves every field of `Reads` for a
+declaration the input retains, from `Checked` with its `SourceFormat`,
+`Lookups`, `Expansions`, `Tables` and `Operations`. From it
+`InputDeclState` proves the `signatures` of `ModuleInput.Typing` and, for
+each declaration of the module, its final typing state, locals and
+bounds. The rest of `declarationReads`, the `perDecl` transfer and
+CONST-2 are the open statement `ModuleDeclarationReports`
+(`TypeProof/InputDeclReports.lean`), whose proof is the next item;
+`moduleTypingSources_of` derives `ModuleTypingSources` from it, the
+`perDecl` transfer by `Lookups.own` and the per-declaration
+implications.
+
+`Fixtures/ModuleLocality.lean` types every declaration of the root module
+in its input and in the source program and compares the typing reports,
+argument and const slot reports, TYPE-9 questions and placement reports,
+and the module's per-declaration and CONST-2 reports: a field of another
+module's type that TYPE-9 refuses and one it places, a member call
+through another module's binding, an imported function, const and alias
+in a body and an initializer, and a qualified member call whose callee
+names a binding, which TYPE-6 reports alike in both. The
+[proof check at `1c832be22`](https://github.com/Ming-Research/Whitefoot/actions/runs/50752488414/job/156612367081)
+builds these files with only Lean's three standard axioms and passes the
+controls; with their expected values flipped,
+[each of the five fails](https://github.com/Ming-Research/Whitefoot/actions/runs/50752489744/job/156612370156).
+
+The audit of what typing reads, against the premises of
+`ModuleTypingSources`. Each row is confirmed by the lemma named in it.
+
+| Read | Premise or local fact |
+| --- | --- |
+| Lookup of a name written alone | `Lookups.names`: such a path is covered in every record. |
+| Qualified callee, constructor and destructuring type | `Lookups.names` with `SourceRecord.paths` from `SourceFormat`. The nominal and constructor domains both read the module domain `typeName`; a lexical callee admitting functions reads `callable`, as `fnArgUse` does. |
+| Written types, field types and call arguments | `Expansions.scopes` at the written site; `elabTy!` at the default site follows by `PartTypes.type_site`. |
+| A group introduction's interface | `groupScope` reads `resolvePath`, which no premise compares. `InputGroups.group_agree` derives it from the lookup of the covered `groupUse`, which fixes the resolved interface or binding, and from `declSource` of the retained interface. |
+| Inventory rows, declarations, fields, elements and summaries | `Tables`, at types whose nominals are in `key`. |
+| `key` of a nominal another module declares | Its first clause, that the found module is the target or a request, is `Lookups.reached` (#1556) for a declaration. For a variant, `InputFound.variant_reached` follows #1556's `found_reached` with the variant's resolution: the scope's module may name the enum's module, and in a bundle's own records the bound unit holds it. The records alone cannot give the clause: `ModId.interfaceFile` gives two packages' modules one interface record when one package's directory is the other's module directory. The second clause needs the supplier's TYPE-6 uniqueness from `Checked.modules`, read on the supplier's own records in its own restricted input, which equal the original's by #1556's `view_read`. Only the target module's `Lookups` is a premise, so this equality is proved here. |
+| A named constant of another module | `constantScope` reads `Modules.inventory`, which differs between the programs for a supplier. The supplier's TYPE-6 uniqueness selects its interface declaration. |
+| Operation results | Only `Operations.origin`; `L3Params.readResult` is never unfolded. |
+| Argument, slot and TYPE-9 reports | They rerun atoms, expressions and calls at the final context, whose locals the walk proves known. `ModuleDeclarationReports` states them. |
 
 ### Binding scopes and initializer resolution (#1328)
 

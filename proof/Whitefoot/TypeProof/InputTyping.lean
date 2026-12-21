@@ -1,0 +1,1484 @@
+import Whitefoot.TypeProof.InputInventory
+import Whitefoot.TypeProof.ScopeTypes
+
+/-! # Typing a declaration from a module's restricted input (#1560)
+
+A declaration is typed twice: in the scope and inventory of its module's
+restricted input, and in the original program's. Where the two scopes agree
+on the uses the declaration writes and the two inventories agree at the
+types the original typing forms, both typings give the same state, and the
+restricted context is the original one with its scope and inventory
+replaced. `Reads` collects what the two scopes must agree on; every type the
+original typing forms has nominals in `key`. -/
+
+namespace Kernel.L3.InputTyping
+
+open TypingState (Returns returnsBind returnsPure returnsAfter returnsYield Next)
+open Modules (PlaceW AtomW ExprW CallW StmtW TyW Site Param indexed)
+open ModuleTables (Known known_named known_run known_param)
+open InputInventory (Agree known_unit known_u64 element_known fieldOf_eq fieldOf_known isWindow_eq
+  measuresOf_eq judgeMsr1Borrow_eq)
+open _root_.Kernel.L3.Scope (WhenSome)
+
+variable {α β γ : Type} {key : DeclId → Prop}
+
+/-! ## Two runs of typing -/
+
+theorem bind_congr' {m : TM α} {k l : α → TM β} {Q : α → Prop} (hm : Returns m Q)
+    (h : ∀ a, Q a → k a = l a) : m >>= k = m >>= l := by
+  funext s
+  exact congrFun (h _ (hm.run s)) (m.run s).2
+
+/-- Two loops agree where their bodies agree at every accumulator the
+second loop reaches. -/
+theorem loop_congr {xs : List γ} {init : β} {f g : γ → β → TM (ForInStep β)} {P : β → Prop}
+    (h0 : P init) (step : ∀ x ∈ xs, ∀ y, P y → f x y = g x y ∧ Returns (g x y) (Next P)) :
+    forIn xs init f = forIn xs init g := by
+  induction xs generalizing init with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.forIn_cons, List.forIn_cons, (step x List.mem_cons_self init h0).1]
+    refine bind_congr' (step x List.mem_cons_self init h0).2 fun r hr => ?_
+    cases r with
+    | done => exact hr.elim
+    | yield y => exact ih hr fun a ha => step a (List.mem_cons_of_mem _ ha)
+
+/-- The restricted typing's context: the original one with the restricted
+scope and inventory. -/
+def lift (a : NameScope) (ia : Inventory) (cx : TCtx) : TCtx := { cx with sc := a, inv := ia }
+
+variable {a : NameScope} {ia : Inventory} {cx : TCtx} {pt : Point}
+
+theorem lift_sc : (lift a ia cx).sc = a := rfl
+theorem lift_inv : (lift a ia cx).inv = ia := rfl
+theorem lift_bounds : (lift a ia cx).bounds = cx.bounds := rfl
+theorem lift_locals : (lift a ia cx).locals = cx.locals := rfl
+theorem lift_localTy (l : LocalDecl) : (lift a ia cx).localTy l = cx.localTy l := rfl
+
+/-! ## Known modes and locals -/
+
+def KnownMT (key : DeclId → Prop) : MT → Prop
+  | .owned t | .ref (.one t) | .ref (.run _ t) => Known key t
+
+abbrev Locals := List ((String × Point × ScopeKey) × LocalTy)
+
+def KnownLocals (key : DeclId → Prop) (ls : Locals) : Prop := ∀ x ∈ ls, KnownMT key x.2.mt
+
+theorem KnownLocals.lookup {ls : Locals} (h : KnownLocals key ls) {k : String × Point × ScopeKey}
+    {v : LocalTy} (get : ls.lookup k = some v) : KnownMT key v.mt := by
+  induction ls with
+  | nil => cases get
+  | cons x xs ih =>
+    obtain ⟨k', lt⟩ := x
+    rw [List.lookup] at get
+    split at get
+    · cases get
+      exact h _ List.mem_cons_self
+    · exact ih (fun y hy => h y (List.mem_cons_of_mem _ hy)) get
+
+theorem KnownLocals.append {ls more : Locals} (l : KnownLocals key ls) (r : KnownLocals key more) :
+    KnownLocals key (ls ++ more) := fun x hx => (List.mem_append.mp hx).elim (l x) (r x)
+
+theorem KnownLocals.one {k : String × Point × ScopeKey} {v : LocalTy} (h : KnownMT key v.mt) :
+    KnownLocals key [(k, v)] := by
+  intro x hx
+  obtain rfl := List.mem_singleton.mp hx
+  exact h
+
+theorem KnownLocals.nil : KnownLocals key [] := fun _ h => nomatch h
+
+theorem paramKnown {sc : NameScope} {x : Param} (h : Known key (elabTy! sc none x.ty)) :
+    KnownMT key (paramMT sc x) := by
+  unfold paramMT
+  generalize elabTy! sc none x.ty = u at *
+  split
+  · cases u <;> first | exact h | exact known_run.mp h
+  · exact h
+
+theorem KnownMT.subst {m : MT} {σ : List Ty} {ρ : List CArg} (h : KnownMT key m)
+    (args : ∀ u ∈ σ, Known key u) : KnownMT key (m.subst σ ρ) := by
+  cases m with
+  | owned t => exact ModuleTables.known_subst args _ h
+  | ref k => cases k <;> exact ModuleTables.known_subst args _ h
+
+/-! ## The reads of a declaration's scope -/
+
+/-- A source callee's signature, read in its scope in each program. -/
+structure SigReads (key : DeclId → Prop) (sa sb : NameScope) (d : Modules.DeclView) : Prop where
+  params : expandParams sa d.header.generics = expandParams sb d.header.generics
+  sig : ∀ x ∈ d.header.params ++ d.header.results, paramMT sa x = paramMT sb x
+  known : ∀ x ∈ d.header.results, KnownMT key (paramMT sb x)
+
+/-- An interface's member signatures, read in its scope in each program. -/
+structure MemberReads (key : DeclId → Prop) (a b : NameScope) (r : Modules.DeclRef)
+    (iface : Modules.DeclView) : Prop where
+  miss : scopeOf b r iface = none → scopeOf a r iface = none
+  hit : ∀ isb, scopeOf b r iface = some isb → ∃ isa, scopeOf a r iface = some isa ∧
+    ∀ mem ∈ iface.members, ∀ x ∈ mem.sig.params ++ mem.sig.results, paramMT isa x = paramMT isb x
+  known : ∀ isb, scopeOf b r iface = some isb → ∀ mem ∈ iface.members, ∀ x ∈ mem.sig.results,
+    KnownMT key (paramMT isb x)
+
+/-- What a resolved callee reads of the two scopes. -/
+def CalleeOK (key : DeclId → Prop) (a b : NameScope) : Option CalleeIs → Prop
+  | some (.construct id _) => key id ∧ L3.constructionHeader a id = L3.constructionHeader b id
+  | some (.member r iface _) => MemberReads key a b r iface
+  | some (.source m f d) =>
+    SigReads key (NameScope.of b.pr b.l3 a.p m f d) (NameScope.of b.pr b.l3 b.p m f d) d
+  | some (.formal g) => g ∈ b.d.header.generics
+  | _ => True
+
+/-- The lexical use of a callee's lookup. -/
+abbrev calleeUse (c : CallW) (pt : Point) : NameUse :=
+  { path := c.callee, domain := .lexical, admits := [.function, .fnParam],
+    role := "callee name", rule := "OP-7", point := pt, site := c.site }
+
+/-- Whether a callee is resolved as a type's. -/
+abbrev typeNamed (c : CallW) : Bool :=
+  c.member.isSome || isTypeSpelling ((c.callee.comps.getLast?).getD "")
+
+/-- What one call written at `pt` reads of the two scopes. -/
+structure CallReads (key : DeclId → Prop) (a b : NameScope) (pt : Point) (c : CallW) : Prop where
+  typeUse : typeNamed c = true → lookup a (typeCalleeUse c.callee pt c.member c.site) =
+    lookup b (typeCalleeUse c.callee pt c.member c.site)
+  fnUse : typeNamed c = false → lookup a (calleeUse c pt) = lookup b (calleeUse c pt)
+  source : typeNamed c = false → ∀ r dv cls, lookup b (calleeUse c pt) = .ok (.target (.decl r dv) cls) →
+    declSource a.p r dv = declSource b.p r dv
+  typed : typeNamed c = true → ∀ x, typeCallee b pt c.callee c.member c.site = .ok x → CalleeOK key a b x
+  callee : typeNamed c = false → ∀ r dv cls m f, lookup b (calleeUse c pt) = .ok (.target (.decl r dv) cls) →
+    declSource b.p r dv = some (m, f) → CalleeOK key a b (some (.source m f dv))
+  targs : expandArgs a pt c.site c.targs = expandArgs b pt c.site c.targs
+  bare : expandArgs a pt c.site c.bare = expandArgs b pt c.site c.bare
+  targsKnown : ∀ xs, (expandArgs b pt c.site c.targs).1 = some xs → ∀ t ∈ XArg.types xs, Known key t
+  bareKnown : ∀ xs, (expandArgs b pt c.site c.bare).1 = some xs → ∀ t ∈ XArg.types xs, Known key t
+
+/-- The use of a destructuring's type name. -/
+abbrev destrUse (q : Modules.Path) (pt : Point) (site : Site) : NameUse :=
+  { path := q, domain := .constructor, admits := [.structCtor], role := "destructuring type name",
+    point := pt, site }
+
+structure DestrReads (key : DeclId → Prop) (a b : NameScope) (pt : Point) (q : Modules.Path)
+    (site : Site) : Prop where
+  use : lookup a (destrUse q pt site) = lookup b (destrUse q pt site)
+  found : ∀ r dv cls, lookup b (destrUse q pt site) = .ok (.target (.decl r dv) cls) →
+    key (DeclId.ofRef b.p.stdRoot r)
+
+/-- What typing reads of its scope, compared between the restricted scope
+`a` and the original scope `b` of one declaration, with the inventory reads
+at known types. A lookup field concerns a use the declaration writes, and a
+known field a type the original reads give. -/
+structure Reads (key : DeclId → Prop) (a b : NameScope) (ia ib : Inventory) : Prop where
+  pr : a.pr = b.pr
+  l3 : a.l3 = b.l3
+  m : a.m = b.m
+  d : a.d = b.d
+  std : a.p.stdRoot = b.p.stdRoot
+  inv : Agree key ia ib
+  single : ∀ u : NameUse, u.path.single?.isSome = true → lookup a u = lookup b u
+  params : expandParams a b.d.header.generics = expandParams b b.d.header.generics
+  constParamKnown : ∀ name, Known key ((constParamTy b name).getD Ty.u64)
+  namedConst : ∀ u : NameUse, u.path.single?.isSome = true → ∀ mm nn dv,
+    lookup b u = .ok (.target (.decl (.decl mm nn) dv) .namedConst) →
+    namedConstTy a mm nn = namedConstTy b mm nn ∧ ∀ t, namedConstTy b mm nn = some t → Known key t
+  written : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → elabTy a pt s w = elabTy b pt s w
+  writtenKnown : ∀ pt w s, (pt, w, s) ∈ rawItems b.d → ∀ t, elabTy b pt s w = .ok t → Known key t
+  header : ∀ x ∈ b.d.header.params, paramMT a x = paramMT b x
+  headerKnown : ∀ x ∈ b.d.header.params, KnownMT key (paramMT b x)
+  intros : ∀ r, introductions a r = introductions b r
+  formals : ∀ g ∈ b.d.header.generics, ∀ s, g.fnSig = some s →
+    ∀ x ∈ s.params ++ s.results, paramMT a x = paramMT b x
+  formalsKnown : ∀ g ∈ b.d.header.generics, ∀ s, g.fnSig = some s →
+    ∀ x ∈ s.results, KnownMT key (paramMT b x)
+  preludeKnown : ∀ n sig, b.l3.prelSig n = some sig →
+    ∀ x ∈ sig.results, KnownMT key (paramMT (preludeScope b.pr b.l3 n sig) x)
+  ops : ∀ op ts us t, b.l3.readResult op ts us = some t → (∀ u ∈ ts ++ us, Known key u) →
+    Known key t
+  calls : ∀ j c, (j, c) ∈ b.d.writtenCalls → CallReads key a b (some j) c
+  destrs : ∀ i s, (i, s) ∈ indexed b.d.stmts → ∀ q bare bs rest src moved,
+    s.kind = .letDestr q bare bs rest src moved → DestrReads key a b (some i) q s.site
+
+section
+variable {b : NameScope} {ib : Inventory}
+
+theorem Reads.singleMk (R : Reads key a b ia ib) (x : String) (dom : NameDomain)
+    (ad : List DeclClass) (role rule : String) (cond : Nat) (pt : Point) (site : Site) :
+    lookup a ⟨⟨.here, [x]⟩, dom, ad, role, rule, cond, pt, site⟩ =
+      lookup b ⟨⟨.here, [x]⟩, dom, ad, role, rule, cond, pt, site⟩ :=
+  R.single _ rfl
+
+theorem Reads.constParam (R : Reads key a b ia ib) (name : String) :
+    constParamTy a name = constParamTy b name := by
+  simp only [constParamTy, R.d, R.params]
+
+theorem Reads.bounds (R : Reads key a b ia ib) : boundsOf a a.d = boundsOf b b.d := by
+  simp only [boundsOf, R.d, R.params]
+
+theorem Reads.headerLocals (R : Reads key a b ia ib) : headerTy a = headerTy b := by
+  unfold Kernel.headerTy
+  rw [R.d]
+  exact List.map_congr_left fun x hx => by simp only [R.header x hx]
+
+end
+
+theorem noteEq {a b : NameScope} (h : a.p.stdRoot = b.p.stdRoot) (owner : DeclId)
+    (k : Modules.DeclRef → Modules.UseKind) (site : Site) :
+    note a owner k site = note b owner k site := by
+  simp only [note, h]
+
+/-! ## Places -/
+
+def placeOK (key : DeclId → Prop) (acc : PlaceTy × Bool × Nat) : Prop := KnownMT key acc.1.mt
+
+/-- One step of a place's walk keeps its accumulator known. -/
+syntax "place_step_known " term:max term:max : tactic
+macro_rules
+  | `(tactic| place_step_known $A $valid) => `(tactic| (
+    dsimp only
+    split
+    · split
+      all_goals repeat' first
+        | with_reducible refine returnsYield ?_
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible refine returnsPure ?_
+        | exact $valid
+        | exact known_u64
+        | exact known_run.mpr $valid
+        | exact known_run.mp $valid
+        | exact element_known $valid
+        | exact known_run.mpr (element_known $valid)
+        | exact known_run.mpr (known_run.mp $valid)
+        | dsimp only [Next, placeOK]
+        | split
+      · rename_i selected _ _
+        exact fieldOf_known $A $valid selected
+      · rename_i selected _
+        exact fieldOf_known $A $valid selected
+    · exact returnsPure $valid))
+
+/-- One step of a place's walk agrees in the two runs at a known
+accumulator, and keeps it known. -/
+syntax "place_step " term:max : tactic
+macro_rules
+  | `(tactic| place_step $A) => `(tactic| (
+    rintro st _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
+    change KnownMT _ mt at valid
+    refine ⟨?_, ?_⟩
+    · dsimp only
+      repeat' first
+        | with_reducible rfl
+        | simp only [isWindow_eq $A valid, measuresOf_eq $A valid, fieldOf_eq $A valid,
+            ($A).element _ valid]
+        | split
+    · place_step_known $A valid))
+
+set_option maxHeartbeats 3000000 in
+theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
+    (L : KnownLocals key cx.locals) :
+    Returns (placeTy cx pt p writing) (WhenSome fun pl => KnownMT key pl.mt) := by
+  have A := R.inv
+  unfold placeTy
+  dsimp only
+  split
+  · repeat' first
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible refine returnsPure ?_
+      | exact True.intro
+      | split
+  rename_i found get
+  split
+  · exact returnsPure True.intro
+  rename_i start initial
+  have base : KnownMT key start.mt := by
+    split at initial
+    · split at initial
+      · cases initial
+        exact R.constParamKnown _
+      · split at initial
+        · rename_i lt hlt
+          cases initial
+          exact L.lookup hlt
+        · cases initial
+    · obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
+      exact ModuleTables.known_subst (σ := []) (fun _ h => nomatch h) _
+        ((R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2 u hu)
+    · cases initial
+  refine returnsBind (Scope.loop (P := placeOK key) base ?_) ?_
+  · rintro step _ ⟨⟨mt, root, writable⟩, ok, k⟩ valid
+    change KnownMT key mt at valid
+    place_step_known A valid
+  · rintro ⟨pl, ok, k⟩ h
+    apply returnsPure
+    split
+    · exact h
+    · exact True.intro
+
+set_option maxHeartbeats 3000000 in
+theorem placeEq {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
+    (L : KnownLocals key cx.locals) :
+    placeTy (lift a ia cx) pt p writing = placeTy cx pt p writing := by
+  have A := R.inv
+  unfold placeTy
+  simp only [lift_sc, lift_inv, lift_localTy, R.single (placeBaseUse p pt) rfl, R.constParam,
+    noteEq R.std, R.m]
+  split
+  · rfl
+  rename_i found get
+  rcases found with l | ⟨t, cls⟩
+  · dsimp only
+    split
+    · rfl
+    · rename_i s0 initial
+      have h0 : KnownMT key s0.mt := by
+        split at initial
+        · cases initial
+          exact R.constParamKnown _
+        · split at initial
+          · rename_i lt hlt
+            cases initial
+            exact L.lookup hlt
+          · cases initial
+      congr 1
+      exact loop_congr (P := placeOK key) h0 (by place_step A)
+  · rcases t with n | ⟨r, dv⟩ | ⟨r, dv, v⟩ | ⟨n, dom⟩
+    · rfl
+    · rcases r with ⟨mm, nn⟩ | n
+      · cases cls
+        case namedConst =>
+          dsimp only
+          have nc := R.namedConst (placeBaseUse p pt) rfl mm nn dv get
+          rw [nc.1]
+          split
+          · rfl
+          · rename_i s0 initial
+            obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
+            congr 1
+            exact loop_congr (P := placeOK key)
+              (ModuleTables.known_subst (σ := []) (fun _ h => nomatch h) _ (nc.2 u hu)) (by place_step A)
+        all_goals rfl
+      · rfl
+    · rfl
+    · rfl
+
+/-! ## Atoms -/
+
+/-- A literal's suffix is among the declaration's written types. -/
+def AtomSrc (d : Modules.DeclView) (pt : Point) : AtomW → Prop
+  | .lit _ w site => w.isEmpty = false → (pt, w, site) ∈ rawItems d
+  | _ => True
+
+theorem elabEq (R : Reads key a cx.sc ia cx.inv) {w : TyW} {s : Site}
+    (mem : (pt, w, s) ∈ rawItems cx.sc.d) : (lift a ia cx).elab pt s w = cx.elab pt s w := by
+  simp only [TCtx.elab, lift_sc, R.written _ _ _ mem]
+
+theorem suffixKnown {w : TyW} {s : Site} (R : Reads key a cx.sc ia cx.inv)
+    (mem : (pt, w, s) ∈ rawItems cx.sc.d) :
+    Returns (cx.elab pt s w) (WhenSome (Known key)) := by
+  unfold TCtx.elab
+  split
+  · exact returnsPure (R.writtenKnown _ _ _ mem _ (by assumption))
+  · exact returnsAfter fun _ => returnsPure True.intro
+  · exact returnsPure True.intro
+
+set_option maxHeartbeats 1000000 in
+theorem atomKnown {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    (src : AtomSrc cx.sc.d pt x) :
+    Returns (atomTy cx pt x) (WhenSome (KnownMT key)) := by
+  cases x with
+  | lit text suffix site =>
+    rw [atomTy]
+    split
+    · exact returnsPure known_unit
+    · rename_i hne
+      refine returnsBind (suffixKnown R (src (by simpa using hne))) fun ty good => ?_
+      repeat' first
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible refine returnsPure ?_
+        | exact True.intro
+        | exact known_param _
+        | assumption
+        | dsimp only [WhenSome, KnownMT] at *
+        | split
+  | read p | move p | borrow p =>
+    rw [atomTy]
+    all_goals repeat' first
+      | with_reducible refine returnsBind (placeKnown R L) (fun pl good => ?_)
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | with_reducible refine returnsPure ?_
+      | exact True.intro
+      | assumption
+      | (apply known_run.mp; assumption)
+      | dsimp only [WhenSome, KnownMT] at *
+      | split
+
+set_option maxHeartbeats 1000000 in
+theorem atomEq {x : AtomW} (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    (src : AtomSrc cx.sc.d pt x) :
+    atomTy (lift a ia cx) pt x = atomTy cx pt x := by
+  have A := R.inv
+  cases x with
+  | lit text suffix site =>
+    simp only [atomTy]
+    split
+    · rfl
+    · rename_i hne
+      rw [elabEq R (src (by simpa using hne))]
+      all_goals rfl
+  | read p => simp only [atomTy, placeEq R L]
+  | move p => simp only [atomTy, placeEq R L]
+  | borrow p =>
+    have known : ∀ (q : PlaceW) t r w,
+        (Id.run ((placeTy cx pt q false).run {})).1 = some ⟨.owned t, r, w⟩ → Known key t := by
+      intro q t r w h
+      have k := (placeKnown (pt := pt) (p := q) (writing := false) R L).run {}
+      change ((placeTy cx pt q false).run {}).1 = _ at h
+      rw [h] at k
+      exact k
+    simp only [atomTy, placeEq R L, lift_inv]
+    repeat' first
+      | with_reducible rfl
+      | rw [judgeMsr1Borrow_eq A (known _ _ _ _ ‹_›)]
+      | split
+
+/-! ## Congruences of runs -/
+
+theorem bind_left {m m' : TM α} {k : α → TM β} (h : m = m') : m >>= k = m' >>= k := by rw [h]
+
+theorem bind_right {m : TM α} {k l : α → TM β} (h : ∀ x, k x = l x) : m >>= k = m >>= l := by
+  rw [funext h]
+
+theorem bind_both {m m' : TM α} {k l : α → TM β} (h : m = m') (h' : ∀ x, k x = l x) :
+    m >>= k = m' >>= l := by
+  rw [h, funext h']
+
+theorem forIn_congr_mem {xs : List γ} {init : β} {f g : γ → β → TM (ForInStep β)}
+    (h : ∀ x ∈ xs, ∀ y, f x y = g x y) : forIn xs init f = forIn xs init g := by
+  induction xs generalizing init with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.forIn_cons, List.forIn_cons, h x List.mem_cons_self init]
+    refine bind_right fun r => ?_
+    cases r with
+    | done => rfl
+    | yield y => exact ih fun a ha => h a (List.mem_cons_of_mem _ ha)
+
+theorem mapM_congr_mem {δ : Type} {xs : List γ} {f g : γ → Option δ} (h : ∀ x ∈ xs, f x = g x) :
+    xs.mapM f = xs.mapM g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.mapM_cons, h x List.mem_cons_self, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
+theorem filterMap_congr_mem {δ : Type} {xs : List γ} {f g : γ → Option δ} (h : ∀ x ∈ xs, f x = g x) :
+    xs.filterMap f = xs.filterMap g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.filterMap_cons, h x List.mem_cons_self,
+      ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
+theorem mapM_mem {δ : Type} {f : γ → Option δ} :
+    ∀ {xs : List γ} {ys : List δ}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y
+  | [], ys, h, y, hy => by
+    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
+    subst h
+    cases hy
+  | x :: xs, ys, h, y, hy => by
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
+      Option.some.injEq] at h
+    obtain ⟨z, hz, zs, hzs, rfl⟩ := h
+    rcases List.mem_cons.mp hy with rfl | tail
+    · exact ⟨x, List.mem_cons_self, hz⟩
+    · obtain ⟨w, hw, e⟩ := mapM_mem hzs y tail
+      exact ⟨w, List.mem_cons_of_mem _ hw, e⟩
+
+/-! ## Arguments -/
+
+variable {c : CallW}
+
+theorem checkArgsEq {formals : List (String × MT)} {row : List Modules.STok}
+    {args : List (String × AtomW)} (R : Reads key a cx.sc ia cx.inv)
+    (L : KnownLocals key cx.locals) (atoms : ∀ x ∈ args, AtomSrc cx.sc.d pt x.2) :
+    checkArgs (lift a ia cx) pt formals row args = checkArgs cx pt formals row args := by
+  unfold checkArgs
+  first
+    | refine bind_left (forIn_congr_mem fun x hx y => ?_)
+    | refine forIn_congr_mem fun x hx y => ?_
+  obtain ⟨fp, n, x⟩ := x
+  have src : AtomSrc cx.sc.d pt x := atoms _ (List.of_mem_zip hx).2
+  simp only [atomEq R L src, placeEq R L]
+
+theorem checkOperandsEq {args : List (String × AtomW)} (R : Reads key a cx.sc ia cx.inv)
+    (L : KnownLocals key cx.locals) (atoms : ∀ x ∈ args, AtomSrc cx.sc.d pt x.2) :
+    checkOperands (lift a ia cx) pt args = checkOperands cx pt args := by
+  unfold checkOperands
+  first
+    | refine bind_left (forIn_congr_mem fun x hx y => ?_)
+    | refine forIn_congr_mem fun x hx y => ?_
+  obtain ⟨n, x⟩ := x
+  have src : AtomSrc cx.sc.d pt x := atoms _ hx
+  simp only [atomEq R L src]
+
+theorem operandsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2) :
+    operandTypes (lift a ia cx) pt c = operandTypes cx pt c := by
+  unfold operandTypes
+  exact mapM_congr_mem fun x hx => by simp only [atomEq R L (atoms x hx)]
+
+theorem boundFaultsEq (A : Agree key ia cx.inv) {xs : List XArg}
+    (h : ∀ t ∈ XArg.types xs, Known key t) (site : Site) (ps : List XParam) :
+    boundFaults (lift a ia cx) site ps xs = boundFaults cx site ps xs := by
+  unfold boundFaults
+  apply filterMap_congr_mem
+  rintro ⟨p, x⟩ hx
+  rcases p with ⟨n, b⟩ | ⟨n, u⟩ | ⟨n, sig⟩ <;> rcases x with t | ca | ⟨q, items⟩ | k | ⟨r, args, o⟩
+  all_goals try rfl
+  have ht : Known key t := h t (List.mem_filterMap.mpr ⟨_, (List.of_mem_zip hx).2, rfl⟩)
+  simp only [lift_inv, lift_bounds, InputInventory.admits_eq A ht]
+
+/-! ## Signatures -/
+
+theorem sigMaps {sa sb : NameScope} {ps rs : List Param}
+    (h : ∀ x ∈ ps ++ rs, paramMT sa x = paramMT sb x) (σ : List Ty) (ρ : List CArg)
+    (row : List Modules.STok) :
+    ({ params := ps.map fun x => (x.name, (paramMT sa x).subst σ ρ),
+       results := rs.map fun x => (paramMT sa x).subst σ ρ, row := row } : CallSig) =
+    { params := ps.map fun x => (x.name, (paramMT sb x).subst σ ρ),
+      results := rs.map fun x => (paramMT sb x).subst σ ρ, row := row } := by
+  congr 1
+  · exact List.map_congr_left fun x hx => by simp only [h x (List.mem_append_left _ hx)]
+  · exact List.map_congr_left fun x hx => by simp only [h x (List.mem_append_right _ hx)]
+
+def Results (key : DeclId → Prop) (ms : List MT) : Prop := ∀ m ∈ ms, KnownMT key m
+
+theorem resultOne {m : MT} (h : KnownMT key m) : Results key [m] := by
+  intro y hy
+  obtain rfl := List.mem_singleton.mp hy
+  exact h
+
+theorem substResults {sc : NameScope} {rs : List Param} {σ : List Ty} {ρ : List CArg}
+    (sig : ∀ x ∈ rs, KnownMT key (paramMT sc x)) (args : ∀ u ∈ σ, Known key u) :
+    Results key (rs.map fun x => (paramMT sc x).subst σ ρ) := by
+  intro m hm
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hm
+  exact KnownMT.subst (sig x hx) args
+
+theorem sourceSigEq (R : Reads key a cx.sc ia cx.inv) {m : Modules.ModId} {f : Modules.FileId}
+    {d : Modules.DeclView}
+    (S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
+      (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d) (σ : List Ty) (ρ : List CArg) :
+    sourceSig (lift a ia cx) m f d σ ρ = sourceSig cx m f d σ ρ := by
+  simp only [sourceSig, lift_sc, R.pr, R.l3]
+  exact sigMaps S.sig σ ρ d.header.row
+
+theorem formalEq (R : Reads key a cx.sc ia cx.inv) {g : Modules.Generic}
+    (hg : g ∈ cx.sc.d.header.generics) : formalSig (lift a ia cx) g = formalSig cx g := by
+  unfold formalSig
+  split
+  · rename_i s hs
+    have h := R.formals g hg s hs
+    simp only [lift_sc]
+    congr 1
+    · exact List.map_congr_left fun x hx => by simp only [h x (List.mem_append_left _ hx)]
+    · exact List.map_congr_left fun x hx => h x (List.mem_append_right _ hx)
+  · rfl
+
+theorem formalKnown (R : Reads key a cx.sc ia cx.inv) {g : Modules.Generic}
+    (hg : g ∈ cx.sc.d.header.generics) : Results key (formalSig cx g).results := by
+  unfold formalSig
+  split
+  · rename_i s hs
+    intro m hm
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hm
+    exact R.formalsKnown g hg s hs x hx
+  · exact fun _ h => nomatch h
+
+theorem memberAppEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib)
+    (r : Modules.DeclRef) (c : CallW) (pt : Point) : memberApp a r c pt = memberApp b r c pt := by
+  simp only [memberApp, introductionOf, R.intros, R.d]
+
+theorem memberEq (R : Reads key a cx.sc ia cx.inv) {r : Modules.DeclRef} {iface : Modules.DeclView}
+    {name : String} (M : MemberReads key a cx.sc r iface) :
+    memberCall (lift a ia cx) pt c r iface name = memberCall cx pt c r iface name := by
+  unfold memberCall
+  simp only [lift_sc, R.d, memberAppEq R]
+  split
+  · rfl
+  · rename_i mem hm
+    have hmem := List.mem_of_find?_eq_some hm
+    cases hs : scopeOf cx.sc r iface with
+    | none => simp only [M.miss hs]
+    | some isb =>
+      obtain ⟨isa, ha, same⟩ := M.hit isb hs
+      simp only [ha]
+      cases memberApp cx.sc r c pt with
+      | error rej => rfl
+      | ok x =>
+        obtain ⟨i, g⟩ := x
+        dsimp only
+        rw [sigMaps (same mem hmem)]
+
+theorem memberKnown {r : Modules.DeclRef} {iface : Modules.DeclView} {name : String}
+    (M : MemberReads key a cx.sc r iface) :
+    Returns (memberCall cx pt c r iface name) (WhenSome fun s : CallSig => Results key s.results) := by
+  unfold memberCall
+  split
+  · exact returnsAfter fun _ => returnsPure True.intro
+  rename_i mem hm
+  split
+  · exact returnsAfter fun _ => returnsPure True.intro
+  · rename_i i g isc app scopedAt
+    refine returnsPure (substResults (M.known isc scopedAt mem (List.mem_of_find?_eq_some hm)) ?_)
+    intro u hu
+    obtain ⟨b, -, rfl⟩ := List.mem_map.mp hu
+    exact known_param _
+  · exact returnsPure True.intro
+
+/-! ## Callees -/
+
+theorem typeCalleeEq {b : NameScope} {q : Modules.Path} {member : Option String} {s : Site}
+    (hl : lookup a (typeCalleeUse q pt member s) = lookup b (typeCalleeUse q pt member s))
+    (hs : a.p.stdRoot = b.p.stdRoot) : typeCallee a pt q member s = typeCallee b pt q member s := by
+  simp only [typeCallee, hl, hs]
+
+theorem resolveEq (R : Reads key a cx.sc ia cx.inv) (C : CallReads key a cx.sc pt c) :
+    resolveCallee (lift a ia cx) pt c = resolveCallee cx pt c := by
+  unfold resolveCallee
+  simp only [lift_sc]
+  split
+  · rename_i h
+    rw [typeCalleeEq (C.typeUse h) R.std]
+  · rename_i h
+    have hf : typeNamed c = false := by simpa [typeNamed] using h
+    have hu := C.fnUse hf
+    simp only [calleeUse] at hu
+    simp only [hu, R.d, R.l3]
+    split
+    all_goals first
+      | rfl
+      | rw [C.source hf _ _ _ ‹_›]
+
+theorem resolveOK (C : CallReads key a cx.sc pt c) :
+    Returns (resolveCallee cx pt c) (CalleeOK key a cx.sc) := by
+  unfold resolveCallee
+  dsimp only
+  split
+  · rename_i h
+    have ht : typeNamed c = true := by simpa [typeNamed] using h
+    all_goals repeat' first
+      | exact returnsPure (C.typed ht _ ‹_›)
+      | exact returnsPure True.intro
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | split
+  · rename_i h
+    have hf : typeNamed c = false := by simpa [typeNamed] using h
+    all_goals repeat' first
+      | exact returnsPure (List.mem_of_find?_eq_some ‹_›)
+      | exact returnsPure (C.callee hf _ _ _ _ _ ‹_› ‹_›)
+      | exact returnsPure True.intro
+      | with_reducible refine returnsAfter (fun _ => ?_)
+      | split
+
+/-! ## Constructions and calls -/
+
+theorem constructEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    (C : CallReads key a cx.sc pt c) (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2)
+    {id : DeclId} {v : Option String}
+    (ok : key id ∧ L3.constructionHeader a id = L3.constructionHeader cx.sc id) :
+    constructionTy (lift a ia cx) pt c id v = constructionTy cx pt c id v := by
+  unfold constructionTy
+  simp only [lift_sc, lift_inv, R.inv.find id ok.1, noteEq R.std, C.bare, ok.2,
+    checkOperandsEq R L atoms, checkArgsEq R L atoms]
+
+theorem constructKnown (C : CallReads key a cx.sc pt c) {id : DeclId} {v : Option String}
+    (hk : key id) : Returns (constructionTy cx pt c id v) (WhenSome (KnownMT key)) := by
+  unfold constructionTy
+  repeat' first
+    | with_reducible refine returnsAfter (fun _ => ?_)
+    | exact returnsPure (known_named.mpr ⟨hk, C.bareKnown _ ‹_›⟩)
+    | exact returnsPure True.intro
+    | split
+    | intro _
+    | dsimp only
+
+/-- The type arguments an operation reads are the list's type arguments. -/
+theorem opTypes {name : String} {xs : List XArg} {ts : List Ty}
+    (h : operationTypes name xs = some ts) : ∀ u ∈ ts, u ∈ XArg.types xs := by
+  unfold operationTypes at h
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨us, hus, rest⟩ := h
+  intro u hu
+  have sub : u ∈ us := by
+    revert rest
+    repeat' split
+    all_goals intro rest
+    all_goals first
+      | (simp at rest; done)
+      | (cases rest; first | exact hu | simp at hu)
+  obtain ⟨x, hx, e⟩ := mapM_mem hus u sub
+  cases x <;> simp only [reduceCtorEq, Option.some.injEq] at e
+  subst e
+  exact List.mem_filterMap.mpr ⟨_, hx, rfl⟩
+
+theorem operandKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2) {us : List Ty}
+    (ops : operandTypes cx pt c = some us) : ∀ u ∈ us, Known key u := by
+  intro u hu
+  unfold operandTypes at ops
+  obtain ⟨x, hx, get⟩ := mapM_mem ops u hu
+  try dsimp only at get
+  have h : WhenSome (KnownMT key) (Id.run ((atomTy cx pt x.2).run {})).1 :=
+    (atomKnown R L (atoms x hx)).run {}
+  generalize (Id.run ((atomTy cx pt x.2).run {})).1 = out at h get
+  cases out with
+  | none => simp at get
+  | some m =>
+    cases m with
+    | owned t =>
+      have e : t = u := by simpa [MT.ownedTy?] using get
+      subst e
+      exact h
+    | ref k => simp [MT.ownedTy?] at get
+
+def CallResult (key : DeclId → Prop) (out : Option (List MT) × Bool) : Prop :=
+  WhenSome (Results key) out.1
+
+set_option maxHeartbeats 4000000 in
+theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    (C : CallReads key a cx.sc pt c) (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2) :
+    callTy (lift a ia cx) pt c = callTy cx pt c := by
+  have A := R.inv
+  unfold callTy
+  rw [resolveEq R C]
+  refine bind_congr' (resolveOK C) fun target ok => ?_
+  cases target with
+  | none => simp only [checkOperandsEq R L atoms]
+  | some target =>
+    cases target with
+    | construct id v => simp only [constructEq R L C atoms ok]
+    | op name => simp only [checkOperandsEq R L atoms, C.targs, operandsEq R L atoms, lift_sc, R.l3]
+    | member r iface name =>
+      simp only [memberEq R ok, lift_sc, R.d, checkArgsEq R L atoms, checkOperandsEq R L atoms]
+    | formal g => simp only [lift_sc, R.d, formalEq R ok, checkArgsEq R L atoms]
+    | prelude n =>
+      simp only [lift_sc, R.l3, R.pr, R.d, C.targs, checkOperandsEq R L atoms,
+        checkArgsEq R L atoms]
+      repeat' first
+        | with_reducible rfl
+        | rw [boundFaultsEq A (C.targsKnown _ ‹_›)]
+        | (refine bind_left (forIn_congr_mem fun x hx y => ?_)
+           obtain ⟨_, x⟩ := x
+           simp only [atomEq R L (atoms _ hx)])
+        | split
+    | source m f d =>
+      have S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
+          (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
+      simp only [lift_sc, R.l3, R.pr, R.d, S.params, C.targs, checkOperandsEq R L atoms,
+        checkArgsEq R L atoms, sourceSigEq R S]
+      repeat' first
+        | with_reducible rfl
+        | rw [boundFaultsEq A (C.targsKnown _ ‹_›)]
+        | split
+
+set_option maxHeartbeats 4000000 in
+theorem callKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    (C : CallReads key a cx.sc pt c) (atoms : ∀ x ∈ c.args, AtomSrc cx.sc.d pt x.2) :
+    Returns (callTy cx pt c) (CallResult key) := by
+  unfold callTy
+  refine returnsBind (resolveOK C) fun target ok => ?_
+  cases target with
+  | none => exact returnsAfter fun _ => returnsPure True.intro
+  | some target =>
+    cases target with
+    | construct id v =>
+      refine returnsBind (constructKnown C ok.1) fun r hr => returnsPure ?_
+      cases r with
+      | none => exact True.intro
+      | some m => exact resultOne hr
+    | op name =>
+      refine returnsAfter fun _ => ?_
+      cases read : (expandArgs cx.sc pt c.site c.targs).1 with
+      | none =>
+        simp only
+        exact returnsPure True.intro
+      | some xs =>
+        simp only
+        cases written : operationTypes name xs with
+        | none =>
+          simp only
+          exact returnsAfter fun _ => returnsPure True.intro
+        | some targs =>
+          simp only
+          cases ops : operandTypes cx pt c with
+          | none =>
+            simp only
+            exact returnsPure True.intro
+          | some us =>
+            simp only
+            refine returnsPure ?_
+            change WhenSome (Results key)
+              ((cx.sc.l3.readResult name targs us).map fun u => [MT.owned u])
+            cases get : cx.sc.l3.readResult name targs us with
+            | none => exact True.intro
+            | some t =>
+              refine resultOne (R.ops _ _ _ _ get ?_)
+              intro u hu
+              rcases List.mem_append.mp hu with ty | val
+              · exact C.targsKnown xs read u (opTypes written u ty)
+              · exact operandKnown R L atoms ops u val
+    | member r iface name =>
+      refine returnsBind (memberKnown ok) fun result hres => ?_
+      cases result with
+      | none => exact returnsAfter fun _ => returnsPure True.intro
+      | some s =>
+        repeat' first
+          | exact hres
+          | with_reducible refine returnsAfter (fun _ => ?_)
+          | with_reducible refine returnsPure ?_
+          | dsimp only
+          | split
+    | formal g =>
+      have result := formalKnown R ok (g := g)
+      repeat' first
+        | exact result
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible refine returnsPure ?_
+        | dsimp only
+        | split
+    | prelude n =>
+      dsimp only
+      repeat' first
+        | exact returnsAfter fun _ => returnsAfter fun _ => returnsPure
+            (substResults (R.preludeKnown n _ ‹_›) (C.targsKnown _ ‹_›))
+        | exact resultOne known_unit
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible refine returnsPure ?_
+        | exact True.intro
+        | dsimp only
+        | split
+    | source m f d =>
+      have S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
+          (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
+      dsimp only
+      repeat' first
+        | exact returnsAfter fun _ => returnsAfter fun _ => returnsPure
+            (substResults S.known (C.targsKnown _ ‹_›))
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | with_reducible refine returnsPure ?_
+        | exact True.intro
+        | dsimp only
+        | split
+
+/-! ## Expressions -/
+
+/-- What an expression written at `pt` reads. -/
+structure ExprSrc (key : DeclId → Prop) (a b : NameScope) (pt : Point) (e : ExprW) : Prop where
+  atoms : ∀ x ∈ e.atoms, AtomSrc b.d pt x
+  calls : ∀ c, e = .call c → CallReads key a b pt c
+
+theorem ExprSrc.args {b : NameScope} (E : ExprSrc key a b pt (.call c)) :
+    ∀ x ∈ c.args, AtomSrc b.d pt x.2 :=
+  fun x hx => E.atoms x.2 (List.mem_map.mpr ⟨x, hx, rfl⟩)
+
+theorem exprEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {e : ExprW}
+    (E : ExprSrc key a cx.sc pt e) : exprTy (lift a ia cx) pt e = exprTy cx pt e := by
+  have A := R.inv
+  cases e with
+  | atom x => exact atomEq R L (E.atoms x List.mem_cons_self)
+  | «infix» op l r site =>
+    have hl := E.atoms l List.mem_cons_self
+    have hr := E.atoms r (List.mem_cons_of_mem _ List.mem_cons_self)
+    simp only [exprTy, atomEq R L hl, atomEq R L hr]
+    refine bind_congr' (atomKnown R L hl) fun x kx => bind_congr' (atomKnown R L hr) fun y ky => ?_
+    split
+    · rename_i u w
+      have ku : Known key u := kx
+      simp only [lift_inv, lift_bounds, lift_sc, R.l3, InputInventory.eqVerdict_eq A ku]
+    · rfl
+  | call c => simp only [exprTy, callEq R L (E.calls c rfl) E.args]
+
+theorem exprKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) {e : ExprW}
+    (E : ExprSrc key a cx.sc pt e) : Returns (exprTy cx pt e) (WhenSome (KnownMT key)) := by
+  cases e with
+  | atom x => exact atomKnown R L (E.atoms x List.mem_cons_self)
+  | call c =>
+    rw [exprTy]
+    refine returnsBind (callKnown R L (E.calls c rfl) E.args) ?_
+    rintro ⟨out, flag⟩ ok
+    dsimp only
+    split
+    · exact returnsPure (ok _ List.mem_cons_self)
+    · exact returnsPure True.intro
+  | «infix» op l r site =>
+    rw [exprTy]
+    have hl := E.atoms l List.mem_cons_self
+    have hr := E.atoms r (List.mem_cons_of_mem _ List.mem_cons_self)
+    refine returnsBind (atomKnown R L hl) fun x left =>
+      returnsBind (atomKnown R L hr) fun y right => ?_
+    split
+    · rename_i u w
+      split
+      · exact returnsAfter fun _ => returnsPure True.intro
+      · refine returnsPure ?_
+        cases get : cx.sc.l3.readResult op [] [u, w] with
+        | none => exact True.intro
+        | some t =>
+          refine R.ops op [] [u, w] t get ?_
+          intro z hz
+          simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hz
+          rcases hz with rfl | rfl
+          · exact left
+          · exact right
+    · exact returnsPure True.intro
+
+/-! ## Statements -/
+
+theorem binderListEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    {xs : List String} (E : ExprSrc key a cx.sc pt (.call c)) :
+    binderListTy (lift a ia cx) pt xs c = binderListTy cx pt xs c := by
+  simp only [binderListTy, callEq R L (E.calls c rfl) E.args]
+
+theorem binderListKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    {xs : List String} (E : ExprSrc key a cx.sc pt (.call c)) :
+    Returns (binderListTy cx pt xs c) (Results key) := by
+  unfold binderListTy
+  refine returnsBind (callKnown R L (E.calls c rfl) E.args) ?_
+  rintro ⟨out, flag⟩ valid
+  repeat' first
+    | with_reducible refine returnsAfter (fun _ => ?_)
+    | with_reducible refine returnsPure ?_
+    | exact valid
+    | exact fun _ h => nomatch h
+    | dsimp only
+    | split
+
+theorem assignEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    {target : PlaceW} {e : ExprW} {live : Bool} (E : ExprSrc key a cx.sc pt e) :
+    assignTy (lift a ia cx) pt target e live = assignTy cx pt target e live := by
+  simp only [assignTy, exprEq R L E, placeEq R L]
+
+theorem jumpEq (R : Reads key a cx.sc ia cx.inv) {i : Nat} {label : Option String} {site : Site} :
+    jumpTy (lift a ia cx) i label site = jumpTy cx i label site := by
+  simp only [jumpTy, lift_sc, R.singleMk, R.d]
+
+theorem returnsIf {p : Prop} [Decidable p] {yes no : TM α} {P : α → Prop}
+    (left : Returns yes P) (right : Returns no P) : Returns (if p then yes else no) P := by
+  split <;> assumption
+
+set_option maxHeartbeats 2000000 in
+theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    {i : Nat} {scope : List Nat} {e : ExprW} {arms : List Modules.ArmW}
+    (E : ExprSrc key a cx.sc (some i) e) :
+    matchTy (lift a ia cx) i scope e arms = matchTy cx i scope e arms := by
+  have A := R.inv
+  unfold matchTy
+  rw [exprEq R L E]
+  refine bind_congr' (exprKnown R L E) fun st kst => ?_
+  rcases st with _ | (t | k)
+  · rfl
+  · have kt : Known key t := kst
+    cases t with
+    | named d ts cs =>
+      simp only [lift_inv, lift_sc, fieldOf_eq A kt, R.singleMk, A.find d (known_named.mp kt).1]
+    | _ => simp only [lift_sc, R.singleMk]
+  · rfl
+
+set_option maxHeartbeats 2000000 in
+theorem matchKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    {i : Nat} {scope : List Nat} {e : ExprW} {arms : List Modules.ArmW}
+    (E : ExprSrc key a cx.sc (some i) e) :
+    Returns (matchTy cx i scope e arms) (KnownLocals key) := by
+  have A := R.inv
+  unfold matchTy
+  try simp only [bind_pure]
+  refine returnsBind (exprKnown R L E) fun out good => ?_
+  split
+  · rename_i t
+    have ht : Known key t := good
+    try dsimp only
+    refine returnsIf (returnsAfter fun _ => ?_) ?_
+    all_goals
+      refine Scope.loop (P := KnownLocals key) KnownLocals.nil ?_
+      intro arm _ prior ok
+      try dsimp only
+      cases arm.head with
+      | variant name binds site =>
+        try dsimp only
+        generalize (match t with
+          | .named d _ _ => (cx.inv.find? d).bind fun (decl : Decl) =>
+              if decl.kind == DeclKind.enum then some (d, decl) else none
+          | _ => none) = enumDecl
+        split
+        · split
+          · exact returnsAfter fun _ => returnsPure ok
+          · refine returnsYield (Scope.loop ok ?_)
+            rintro ⟨fld, b⟩ _ acc valid
+            try dsimp only
+            split
+            · rename_i ft ro owner get
+              exact returnsPure (valid.append (KnownLocals.one (fieldOf_known A ht get)))
+            · exact returnsAfter fun _ => returnsPure valid
+        · exact returnsPure ok
+      | _ =>
+        repeat' first
+          | with_reducible refine returnsAfter (fun _ => ?_)
+          | with_reducible refine returnsPure ?_
+          | exact ok
+          | dsimp only
+          | split
+  · exact returnsPure KnownLocals.nil
+
+theorem operandOK {id : DeclId} {site : Site} {mt : MT} (ok : KnownMT key mt) :
+    Returns (destructureOperand id site mt) (WhenSome (Known key)) := by
+  unfold destructureOperand
+  repeat' first
+    | with_reducible refine returnsAfter (fun _ => ?_)
+    | with_reducible refine returnsPure ?_
+    | exact ok
+    | exact True.intro
+    | dsimp only
+    | split
+
+set_option maxHeartbeats 2000000 in
+theorem destrEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    {i : Nat} {scope : List Nat} {site : Site} {q : Modules.Path} {binds : List (String × String)}
+    {rest : Bool} {src : PlaceW} (D : DestrReads key a cx.sc (some i) q site) :
+    destrTy (lift a ia cx) i scope site q binds rest src = destrTy cx i scope site q binds rest src := by
+  have A := R.inv
+  have hu := D.use
+  simp only [destrUse] at hu
+  unfold destrTy
+  simp only [placeEq R L, lift_sc, lift_inv, hu, R.std, noteEq R.std]
+  refine bind_congr' (placeKnown R L) fun operand kop => ?_
+  split
+  · rfl
+  · rename_i t cls hl
+    rcases t with n | ⟨r, dv⟩ | ⟨r, dv, v⟩ | ⟨n, dom⟩ <;> try dsimp only
+    all_goals first
+      | rw [A.find _ (D.found _ _ _ hl)]
+      | rw [A.find _ (A.prelude _)]
+    all_goals repeat' first
+      | with_reducible rfl
+      | (refine bind_congr' (operandOK (by assumption)) fun ty kty => ?_)
+      | (refine bind_right fun _ => ?_)
+      | simp only [fieldOf_eq A kty]
+      | split
+  · rfl
+
+theorem destrKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
+    {i : Nat} {scope : List Nat} {site : Site} {q : Modules.Path} {binds : List (String × String)}
+    {rest : Bool} {src : PlaceW} :
+    Returns (destrTy cx i scope site q binds rest src) (KnownLocals key) := by
+  have A := R.inv
+  unfold destrTy
+  refine returnsBind (placeKnown R L) fun start good => ?_
+  repeat' first
+    | dsimp only [WhenSome] at good
+    | with_reducible refine returnsBind (operandOK good) (fun ty valid => ?_)
+    | with_reducible refine returnsAfter (fun _ => ?_)
+    | with_reducible refine returnsPure ?_
+    | exact KnownLocals.nil
+    | dsimp only
+    | split
+  intro x hx
+  obtain ⟨⟨fld, name⟩, _, selected⟩ := List.mem_filterMap.mp hx
+  obtain ⟨⟨ft, ro, owner⟩, get, rfl⟩ := Option.map_eq_some_iff.mp selected
+  exact fieldOf_known A (by assumption) get
+
+
+/-! ## The body -/
+
+/-- What one statement reads of the two scopes. -/
+structure StmtReads (key : DeclId → Prop) (a b : NameScope) (i : Nat) (s : StmtW) : Prop where
+  expr : ∀ e ∈ s.exprs, ExprSrc key a b (some i) e
+  destr : ∀ q bare bs rest src moved, s.kind = .letDestr q bare bs rest src moved →
+    DestrReads key a b (some i) q s.site
+
+theorem call_iff (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call c ∈ s.exprs := by
+  let calls : ExprW → List CallW := fun
+    | .call x => [x]
+    | _ => []
+  have eq : s.calls = s.exprs.flatMap calls := by
+    unfold Modules.StmtW.calls Modules.StmtW.exprs
+    cases s.kind <;> simp [calls] <;> first
+      | rfl
+      | (congr 1; funext x; cases x <;> rfl)
+      | (split <;> rfl)
+  rw [eq, List.mem_flatMap]
+  constructor
+  · rintro ⟨e, he, get⟩
+    cases e <;> simp [calls] at get
+    subst_vars
+    exact he
+  · exact fun he => ⟨.call c, he, List.mem_cons_self⟩
+
+theorem writtenMem {d : Modules.DeclView} {x : Point × TyW × Site} (h : x ∈ d.writtenTypes) :
+    x ∈ rawItems d := by
+  simp only [rawItems, nonInitializerItems]
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ (List.mem_append_left _ h))))
+
+theorem suffixMem {d : Modules.DeclView} {i : Nat} {s : StmtW} {e : ExprW} {x : AtomW}
+    (hs : (i, s) ∈ indexed d.stmts) (he : e ∈ s.exprs) (hx : x ∈ e.atoms) :
+    AtomSrc d (some i) x := by
+  cases x with
+  | lit text w site =>
+    intro hw
+    apply writtenMem
+    simp only [Modules.DeclView.writtenTypes]
+    refine List.mem_append_left _ (List.mem_append_right _ ?_)
+    refine List.mem_flatMap.mpr ⟨(i, s), hs, List.mem_append_left _ ?_⟩
+    refine List.mem_filterMap.mpr ⟨.lit text w site, List.mem_flatMap.mpr ⟨e, he, hx⟩, ?_⟩
+    simp [hw]
+  | _ => trivial
+
+theorem paramMem {d : Modules.DeclView} {x : Param} (h : x ∈ d.header.params ++ d.header.results) :
+    (none, x.ty, d.site) ∈ rawItems d := by
+  apply writtenMem
+  simp only [Modules.DeclView.writtenTypes]
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.mpr ⟨x, h, rfl⟩)))))
+
+theorem constGenericMem {d : Modules.DeclView} {g : Modules.Generic} (hg : g ∈ d.header.generics)
+    (hk : (g.kind == "const") = true) : (none, g.ty, d.site) ∈ rawItems d := by
+  apply writtenMem
+  simp only [Modules.DeclView.writtenTypes]
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_map.mpr ⟨g, List.mem_filter.mpr ⟨hg, hk⟩, rfl⟩)))))
+
+theorem fieldMem {d : Modules.DeclView} {f : Modules.FieldView} (hf : f ∈ d.fields) :
+    (none, f.ty, f.site) ∈ rawItems d := by
+  apply writtenMem
+  simp only [Modules.DeclView.writtenTypes]
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_right _ (List.mem_map.mpr ⟨f, hf, rfl⟩))))
+
+theorem formalMem {d : Modules.DeclView} {g : Modules.Generic} {s : Modules.FnSigW} {x : Param}
+    (hg : g ∈ d.header.generics) (hs : g.fnSig = some s) (hx : x ∈ s.params ++ s.results) :
+    (none, x.ty, d.site) ∈ rawItems d := by
+  simp only [rawItems, nonInitializerItems]
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_right
+  refine List.mem_map.mpr ⟨x.ty, ?_, rfl⟩
+  refine List.mem_flatMap.mpr ⟨s, List.mem_filterMap.mpr ⟨g, hg, hs⟩, ?_⟩
+  exact List.mem_map.mpr ⟨x, hx, rfl⟩
+
+theorem memberMem {d : Modules.DeclView} {mem : Modules.MemberView} {x : Param}
+    (hm : mem ∈ d.members) (hx : x ∈ mem.sig.params ++ mem.sig.results) :
+    (none, x.ty, mem.site) ∈ rawItems d := by
+  simp only [rawItems, nonInitializerItems]
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_left
+  apply List.mem_append_right
+  refine List.mem_flatMap.mpr ⟨mem, hm, ?_⟩
+  exact List.mem_map.mpr ⟨x.ty, List.mem_map.mpr ⟨x, hx, rfl⟩, rfl⟩
+
+/-- A header type root is a raw item at its site. -/
+theorem rootMem {d : Modules.DeclView} {root : Site × TyW} (h : root ∈ headerTypeRoots d) :
+    (none, root.2, root.1) ∈ rawItems d := by
+  unfold headerTypeRoots at h
+  rcases List.mem_append.mp h with h | h
+  · obtain ⟨g, hg, e⟩ := List.mem_map.mp h
+    subst e
+    obtain ⟨hg, hk⟩ := List.mem_filter.mp hg
+    exact constGenericMem hg hk
+  · obtain ⟨⟨site, x, b⟩, hr, e⟩ := List.mem_map.mp h
+    subst e
+    unfold Modules.DeclView.signatureTypeRoots at hr
+    rcases List.mem_append.mp hr with hr | hr
+    · obtain ⟨s, hs, hx⟩ := List.mem_flatMap.mp hr
+      obtain ⟨g, hg, hgs⟩ := List.mem_filterMap.mp hs
+      have hx' : x ∈ s.params ++ s.results ∧ site = d.site := by
+        rcases List.mem_append.mp hx with hx | hx <;> obtain ⟨y, hy, e⟩ := List.mem_map.mp hx <;> cases e
+        · exact ⟨List.mem_append_left _ hy, rfl⟩
+        · exact ⟨List.mem_append_right _ hy, rfl⟩
+      obtain ⟨hx', rfl⟩ := hx'
+      exact formalMem hg hgs hx'
+    · obtain ⟨mem, hm, hx⟩ := List.mem_flatMap.mp hr
+      have hx' : x ∈ mem.sig.params ++ mem.sig.results ∧ site = mem.site := by
+        rcases List.mem_append.mp hx with hx | hx <;> obtain ⟨y, hy, e⟩ := List.mem_map.mp hx <;> cases e
+        · exact ⟨List.mem_append_left _ hy, rfl⟩
+        · exact ⟨List.mem_append_right _ hy, rfl⟩
+      obtain ⟨hx', rfl⟩ := hx'
+      exact memberMem hm hx'
+
+theorem Reads.stmt {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) {i : Nat} {s : StmtW}
+    (hs : (i, s) ∈ indexed b.d.stmts) : StmtReads key a b i s where
+  expr _e he := {
+    atoms := fun _x hx => suffixMem hs he hx
+    calls := fun c hc => R.calls i c (List.mem_flatMap.mpr
+      ⟨(i, s), hs, List.mem_map.mpr ⟨c, (call_iff s c).mpr (hc ▸ he), rfl⟩⟩) }
+  destr := R.destrs i s hs
+
+theorem listed {xs : List String} {ms : List MT} {pt : Point} {scope : List Nat}
+    (ok : Results key ms) : KnownLocals key ((xs.zip ms).map fun (x, mt) =>
+      ((x, pt, .block scope), ({ mt } : LocalTy))) := by
+  intro y hy
+  obtain ⟨⟨x, m⟩, hm, rfl⟩ := List.mem_map.mp hy
+  exact ok m (List.of_mem_zip hm).2
+
+abbrev Pending := List (List Nat × String × Point × List Nat)
+
+def inLoop (a : NameScope) (ia : Inventory) (y : TCtx × Pending) : TCtx × Pending :=
+  (lift a ia y.1, y.2)
+
+/-- A run with its result mapped and its state kept. -/
+def post (f : α → β) (x : TM α) : TM β := fun s => (f (x s).1, (x s).2)
+
+theorem postBind (f : β → β) (x : TM α) (k : α → TM β) :
+    post f (x >>= k) = (x >>= fun a => post f (k a)) := rfl
+
+theorem bindPost (f : α → α) (x : TM α) (k : α → TM β) :
+    (post f x >>= k) = (x >>= fun a => k (f a)) := rfl
+
+def stepMap (f : β → β) : ForInStep β → ForInStep β
+  | .done b => .done (f b)
+  | .yield b => .yield (f b)
+
+theorem sameBind {f : β → β} {x : TM α} {k l : α → TM β} (h : ∀ a, k a = post f (l a)) :
+    (x >>= k) = post f (x >>= l) := by
+  rw [postBind, show k = (fun a => post f (l a)) from funext h]
+
+theorem loopPost {f : β → β} {P : β → Prop} {xs : List γ} {b0 : β}
+    {step : γ → β → TM (ForInStep β)} (h0 : P b0)
+    (h : ∀ x ∈ xs, ∀ y, P y →
+      step x (f y) = post (stepMap f) (step x y) ∧ Returns (step x y) (Next P)) :
+    forIn xs (f b0) step = post f (forIn xs b0 step) := by
+  induction xs generalizing b0 with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.forIn_cons, List.forIn_cons, (h x List.mem_cons_self b0 h0).1, bindPost, postBind]
+    refine bind_congr' (h x List.mem_cons_self b0 h0).2 fun r hr => ?_
+    cases r with
+    | done => exact hr.elim
+    | yield y => exact ih hr fun a ha => h a (List.mem_cons_of_mem _ ha)
+
+def BodyOK (key : DeclId → Prop) (sc : NameScope) (inv : Inventory) (y : TCtx × Pending) : Prop :=
+  y.1.sc = sc ∧ y.1.inv = inv ∧ KnownLocals key y.1.locals
+
+theorem bodyLoop {xs : List (Nat × StmtW)}
+    {step : Nat × StmtW → TCtx × Pending → TM (ForInStep (TCtx × Pending))}
+    (h0 : BodyOK key cx.sc cx.inv (cx, []))
+    (h : ∀ x ∈ xs, ∀ y, BodyOK key cx.sc cx.inv y →
+      step x (inLoop a ia y) = post (stepMap (inLoop a ia)) (step x y) ∧
+        Returns (step x y) (Next (BodyOK key cx.sc cx.inv))) :
+    (forIn xs (lift a ia cx, []) step >>= fun r => pure r.1) =
+        post (lift a ia) (forIn xs (cx, []) step >>= fun r => pure r.1) ∧
+      Returns (forIn xs (cx, []) step >>= fun r => pure r.1)
+        (fun c => c.sc = cx.sc ∧ c.inv = cx.inv ∧ KnownLocals key c.locals) := by
+  refine ⟨?_, returnsBind (Scope.loop h0 fun x hx y hy => (h x hx y hy).2)
+    fun r hr => returnsPure hr⟩
+  rw [show ((lift a ia cx, []) : TCtx × Pending) = inLoop a ia (cx, []) from rfl, loopPost h0 h,
+    bindPost, postBind]
+  rfl
+
+set_option maxHeartbeats 8000000 in
+theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals) :
+    bodyTy (lift a ia cx) = post (lift a ia) (bodyTy cx) ∧
+      Returns (bodyTy cx) (fun c => c.sc = cx.sc ∧ c.inv = cx.inv ∧ KnownLocals key c.locals) := by
+  simp only [bodyTy, lift_sc, R.d]
+  refine bodyLoop ⟨rfl, rfl, L⟩ ?_
+  rintro ⟨i, s⟩ hmem ⟨c, pending⟩ hy
+  obtain ⟨hsc, hinv, hL⟩ := hy
+  change c.sc = cx.sc at hsc
+  change c.inv = cx.inv at hinv
+  change KnownLocals key c.locals at hL
+  have R' : Reads key a c.sc ia c.inv := by rw [hsc, hinv]; exact R
+  have hmem' : (i, s) ∈ indexed c.sc.d.stmts := by rw [hsc]; exact hmem
+  have S := R'.stmt hmem'
+  have E := S.expr
+  unfold Modules.StmtW.exprs at E
+  dsimp only [inLoop]
+  cases k : s.kind <;> rw [k] at E
+  case letE x e =>
+    have Ee := E e List.mem_cons_self
+    refine ⟨?_, ?_⟩
+    · simp only [exprEq R' hL Ee, lift_sc, lift_localTy, placeBaseUse, R'.singleMk]
+      repeat' first | rfl | (apply sameBind; intro m) | split
+    · refine returnsBind (exprKnown R' hL Ee) ?_
+      rintro (_ | mt) valid
+      · exact returnsPure ⟨hsc, hinv, hL⟩
+      · exact returnsPure ⟨hsc, hinv, hL.append (KnownLocals.one valid)⟩
+  case letProp x e =>
+    have Ee := E e List.mem_cons_self
+    refine ⟨?_, ?_⟩
+    · simp only [exprEq R' hL Ee]
+      repeat' first | rfl | (apply sameBind; intro m) | split
+    · refine returnsBind (exprKnown R' hL Ee) ?_
+      intro m valid
+      split
+      · exact returnsPure ⟨hsc, hinv,
+          hL.append (KnownLocals.one ((known_named.mp valid).2 _ List.mem_cons_self))⟩
+      · exact returnsPure ⟨hsc, hinv, hL⟩
+  case letValue x inner => exact ⟨rfl, returnsPure ⟨hsc, hinv, hL⟩⟩
+  case letList xs c' =>
+    have Ee := E (.call c') List.mem_cons_self
+    refine ⟨?_, ?_⟩
+    · simp only [binderListEq R' hL Ee]
+      apply sameBind
+      intro ms
+      rfl
+    · exact returnsBind (binderListKnown R' hL Ee) fun ms valid =>
+        returnsPure ⟨hsc, hinv, hL.append (listed valid)⟩
+  case letDestr q bare bs rest src moved =>
+    have D := S.destr q bare bs rest src moved k
+    refine ⟨?_, ?_⟩
+    · simp only [destrEq R' hL D]
+      apply sameBind
+      intro ls
+      rfl
+    · exact returnsBind (destrKnown R' hL) fun _ valid => returnsPure ⟨hsc, hinv, hL.append valid⟩
+  case assign target e live =>
+    have Ee := E e List.mem_cons_self
+    refine ⟨?_, ?_⟩
+    · simp only [assignEq R' hL Ee]
+      apply sameBind
+      intro u
+      rfl
+    · exact returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩
+  case call c' =>
+    have Ee := E (.call c') List.mem_cons_self
+    refine ⟨?_, ?_⟩
+    · simp only [callEq R' hL (Ee.calls c' rfl) Ee.args]
+      repeat' first | rfl | (apply sameBind; intro u) | split
+    · repeat' first
+        | with_reducible refine returnsAfter (fun _ => ?_)
+        | exact returnsPure ⟨hsc, hinv, hL⟩
+        | dsimp only
+        | split
+  case ret es =>
+    refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩
+    dsimp only
+    rw [postBind]
+    refine bind_both (forIn_congr_mem fun e he y => ?_) fun _ => rfl
+    simp only [exprEq R' hL (E e he)]
+  case give e =>
+    have Ee := E e List.mem_cons_self
+    refine ⟨?_, ?_⟩
+    · simp only [exprEq R' hL Ee, lift_locals]
+      apply sameBind
+      intro m
+      split
+      · rename_i b0 x xpt xsc heq
+        by_cases hn : (c.locals.lookup (x, xpt, .block xsc)).isNone = true
+        · simp only [hn, ↓reduceIte]
+          all_goals cases m <;> rfl
+        · simp only [hn, ↓reduceIte, Bool.false_eq_true]
+          all_goals rfl
+      · rfl
+    · refine returnsBind (exprKnown R' hL Ee) ?_
+      rintro (_ | mt) valid
+      all_goals repeat' first
+        | exact returnsPure ⟨hsc, hinv, hL⟩
+        | exact returnsPure ⟨hsc, hinv, hL.append (KnownLocals.one valid)⟩
+        | dsimp only
+        | split
+  case loop label inner => exact ⟨rfl, returnsPure ⟨hsc, hinv, hL⟩⟩
+  case forLoop label x lo hi inner =>
+    have hlo : AtomSrc c.sc.d (some i) lo :=
+      (E (.atom lo) List.mem_cons_self).atoms lo List.mem_cons_self
+    have hhi : AtomSrc c.sc.d (some i) hi :=
+      (E (.atom hi) (List.mem_cons_of_mem _ List.mem_cons_self)).atoms hi List.mem_cons_self
+    refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL.append (KnownLocals.one known_u64)⟩⟩
+    dsimp only
+    rw [postBind]
+    refine bind_both (forIn_congr_mem fun z hz y => ?_) fun _ => rfl
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
+    rcases hz with rfl | rfl
+    · simp only [atomEq R' hL hlo]
+    · simp only [atomEq R' hL hhi]
+  case brk label =>
+    refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩
+    simp only [jumpEq R']
+    apply sameBind
+    intro u
+    rfl
+  case cont label =>
+    refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩
+    simp only [jumpEq R']
+    apply sameBind
+    intro u
+    rfl
+  case ifS e inner other =>
+    have Ee := E e List.mem_cons_self
+    refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩
+    simp only [exprEq R' hL Ee]
+    apply sameBind
+    intro u
+    rfl
+  case matchS e arms =>
+    have Ee := E e List.mem_cons_self
+    refine ⟨?_, returnsBind (matchKnown R' hL Ee) fun _ valid =>
+      returnsPure ⟨hsc, hinv, hL.append valid⟩⟩
+    simp only [matchEq R' hL Ee]
+    apply sameBind
+    intro ls
+    rfl
+
+/-! ## The header and the declaration -/
+
+set_option maxHeartbeats 2000000 in
+theorem headerFaultsEq (R : Reads key a cx.sc ia cx.inv) :
+    headerFaults (lift a ia cx) = headerFaults cx := by
+  have A := R.inv
+  unfold headerFaults
+  simp only [lift_sc, lift_inv, R.d]
+  refine bind_both (forIn_congr_mem fun x hx y => ?_) fun _ =>
+    bind_both (forIn_congr_mem fun x hx y => ?_) fun _ =>
+    bind_both (forIn_congr_mem fun x hx y => ?_) fun _ => ?_
+  · have mem := paramMem (List.mem_append_left cx.sc.d.header.results hx)
+    try dsimp only
+    rw [elabEq R mem]
+    refine bind_congr' (suffixKnown R mem) fun t kt => ?_
+    rcases t with _ | t
+    · rfl
+    · have kt' : Known key t := kt
+      simp only [InputInventory.type8Faults_eq A kt']
+  · have mem := paramMem (List.mem_append_right cx.sc.d.header.params hx)
+    try dsimp only
+    rw [elabEq R mem]
+    refine bind_congr' (suffixKnown R mem) fun t kt => ?_
+    rcases t with _ | t
+    · rfl
+    · have kt' : Known key t := kt
+      simp only [InputInventory.type8Faults_eq A kt']
+  · have mem := fieldMem hx
+    try dsimp only
+    rw [elabEq R mem]
+    refine bind_congr' (suffixKnown R mem) fun t kt => ?_
+    rcases t with _ | t
+    · rfl
+    · have kt' : Known key t := kt
+      simp only [InputInventory.type8Faults_eq A kt']
+  · first
+      | refine forIn_congr_mem fun root hr y => ?_
+      | refine bind_left (forIn_congr_mem fun root hr y => ?_)
+    try dsimp only
+    rw [elabEq R (rootMem hr)]
+
+theorem ctxEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) :
+    TCtx.of a ia = lift a ia (TCtx.of b ib) := by
+  simp only [TCtx.of, lift, R.bounds, R.headerLocals]
+
+theorem headerKnownLocals {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) :
+    KnownLocals key (headerTy b) := by
+  intro x hx
+  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
+  exact R.headerKnown p hp
+
+/-- The restricted typing of a declaration gives the original's state, and
+its context with the restricted scope and inventory; the original's final
+locals are known. -/
+theorem typeDeclEq {b : NameScope} {ib : Inventory} (R : Reads key a b ia ib) :
+    typeDeclState a ia = ((typeDeclState b ib).1, lift a ia (typeDeclState b ib).2) ∧
+      ((typeDeclState b ib).2.sc = b ∧ (typeDeclState b ib).2.inv = ib ∧
+        KnownLocals key (typeDeclState b ib).2.locals) := by
+  have hb := bodyEq (cx := TCtx.of b ib) R (headerKnownLocals R)
+  refine ⟨?_, hb.2.run ((headerFaults (TCtx.of b ib)).run {}).2⟩
+  simp only [typeDeclState, ctxEq R, headerFaultsEq (cx := TCtx.of b ib) R, hb.1]
+  rfl
+
+end Kernel.L3.InputTyping

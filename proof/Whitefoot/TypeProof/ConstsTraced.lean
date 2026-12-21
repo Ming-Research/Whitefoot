@@ -572,18 +572,18 @@ theorem entry_root {d : DeclView} {e : Modules.BindEntry} (he : e ∈ d.entries)
 theorem entryItem_of_ne {e : Modules.BindEntry} (ne : entryItem e ≠ []) :
     entryItem e = entryStream e := by
   by_cases h : EntryIntact e
-  · rw [entryItem, if_pos h]
+  · rw [entryItem, ite_eq_left h]
   · exfalso
-    exact ne (by rw [entryItem, if_neg h])
+    exact ne (by rw [entryItem, ite_eq_right h])
 
 /-- An unreadable entry is an empty item, and a readable one starts with
 its function token, so neither is a single const. -/
 theorem entry_not_const {e : Modules.BindEntry} {c : Modules.ConstW}
     (eq : entryItem e = [.const c]) : False := by
   by_cases h : EntryIntact e
-  · rw [entryItem, if_pos h, entryStream] at eq
+  · rw [entryItem, ite_eq_left h, entryStream] at eq
     simp at eq
-  · rw [entryItem, if_neg h] at eq
+  · rw [entryItem, ite_eq_right h] at eq
     simp at eq
 
 theorem entry_seats {d : DeclView} (hd : sc.d = d) : Seats sc none (d.entries.map entryItem) := by
@@ -1241,9 +1241,9 @@ theorem entry_item_seat {e : Modules.BindEntry} (he : e ∈ sc.d.entries) (s : S
     Seats sc none (referentItems sc none s (entryItem e)) := by
   have same : referentItems sc none s (entryItem e) = [entryItem e] := by
     by_cases h : EntryIntact e
-    · rw [entryItem, if_pos h]
+    · rw [entryItem, ite_eq_left h]
       first | rfl | simp [referentItems, entryStream]
-    · rw [entryItem, if_neg h]
+    · rw [entryItem, ite_eq_right h]
       first | rfl | simp [referentItems]
   rw [same]
   obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp (entry_root he)
