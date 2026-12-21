@@ -261,6 +261,25 @@ fn spelled(body: &Body) -> impl Iterator<Item = &NodePath> {
     body.form.analysis.nodes.iter().chain(certificates)
 }
 
+/// The permissions of a function judged twice, each time from its own
+/// summaries: the first judgment where both succeed with the same
+/// permissions, otherwise a failure.
+fn agree(
+    first: Result<Permissions, StateFailure>,
+    again: Result<Permissions, StateFailure>,
+) -> Result<Permissions, StateFailure> {
+    match (first, again) {
+        (Ok(first), Ok(again)) if first == again => Ok(first),
+        (Ok(first), Ok(again)) => Err(StateFailure(format!(
+            "the permission judged again differs: {first:?} then {again:?}"
+        ))),
+        (Ok(_), Err(StateFailure(failure))) => Err(StateFailure(format!(
+            "the permission judged again fails: {failure}"
+        ))),
+        (Err(failure), _) => Err(failure),
+    }
+}
+
 fn judge_group(group: Group) -> GroupRecord {
     let program = Program {
         callees: &group.callees,
@@ -277,12 +296,7 @@ fn judge_group(group: Group) -> GroupRecord {
     for body in group.bodies.values() {
         let first = permissions(&program, body, &mut summaries);
         let again = permissions(&program, body, &mut summaries_again);
-        let permissions = match (first, again) {
-            (Ok(first), Ok(again)) if first != again => Err(StateFailure(format!(
-                "the permission judged again differs: {first:?} then {again:?}"
-            ))),
-            (first, _) => first,
-        };
+        let permissions = agree(first, again);
         let spellings = spelled(body)
             .filter_map(|node| group.spellings.get(node).map(|spelling| (node.clone(), spelling.clone())))
             .collect();
@@ -295,5 +309,77 @@ fn judge_group(group: Group) -> GroupRecord {
     GroupRecord {
         functions,
         old: group.old,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::semantic::kernel::permission::{PairPermission, Verdict};
+
+    fn granted() -> Permissions {
+        Permissions {
+            pairs: vec![PairPermission {
+                first: NodePath { components: vec![0] },
+                second: NodePath { components: vec![1] },
+                verdict: Verdict::Granted,
+            }],
+            loops: Vec::new(),
+        }
+    }
+
+    fn failure(text: &str) -> StateFailure {
+        StateFailure(text.to_owned())
+    }
+
+    /// The two judgments of one function agree only where both succeed with
+    /// the same permissions.
+    #[test]
+    fn two_equal_judgments_agree() {
+        assert_eq!(agree(Ok(granted()), Ok(granted())), Ok(granted()));
+        assert_eq!(
+            agree(Ok(Permissions::default()), Ok(Permissions::default())),
+            Ok(Permissions::default())
+        );
+    }
+
+    #[test]
+    fn a_first_judgment_that_fails_fails_the_function_with_its_failure() {
+        assert_eq!(
+            agree(Err(failure("first")), Ok(granted())),
+            Err(failure("first"))
+        );
+    }
+
+    #[test]
+    fn a_second_judgment_that_fails_fails_the_function_with_its_failure() {
+        let Err(StateFailure(text)) = agree(Ok(Permissions::default()), Err(failure("second"))) else {
+            panic!("a second judgment that fails left the function judged");
+        };
+        assert!(text.contains("second"), "the failure names the second judgment's: {text}");
+    }
+
+    #[test]
+    fn two_judgments_that_fail_keep_the_first_failure() {
+        assert_eq!(
+            agree(Err(failure("first")), Err(failure("second"))),
+            Err(failure("first"))
+        );
+    }
+
+    #[test]
+    fn two_judgments_that_succeed_with_different_permissions_fail() {
+        for (first, again) in [
+            (Permissions::default(), granted()),
+            (granted(), Permissions::default()),
+        ] {
+            let Err(StateFailure(text)) = agree(Ok(first), Ok(again)) else {
+                panic!("two different permissions agreed");
+            };
+            assert!(
+                text.starts_with("the permission judged again differs: "),
+                "the failure keeps its message: {text}"
+            );
+        }
     }
 }

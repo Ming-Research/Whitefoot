@@ -203,6 +203,7 @@ theorem noRedirect_applyControl {nodeOf : P → Option (Nat × Nat)} {env : Env}
         | (cases h; exact hsame _ (by simp [Machine.emit_strands]))
         | (rename_i hw; have same := lifecycleWrite_strands hw; cases h; exact hset _ _ same hst)
         | (cases h; exact hset _ _ rfl hst)
+        | (cases h; exact hset _ _ (Machine.lastReturn_strands _ _ _) hst)
     | cons g rest =>
       simp only [applyControl] at h
       repeat' split at h
@@ -431,6 +432,11 @@ theorem control {nodeOf : P → Option (Nat × Nat)} {env : Env} {st : Strand P}
       | (cases h; exact hs)
       | (cases h; simp only [Machine.setStrand, Machine.emit_store]; exact hs)
       | (cases h; simp only [Machine.setStrand]; exact hs.drop _)
+      | (cases h
+         simp only [Machine.setStrand, Machine.lastReturn_store]
+         split
+         · exact hs
+         · exact hs.drop _)
       | (rename_i hw; have roots := RootsExist.lifecycle hs hw; cases h
          simpa only [Machine.setStrand] using roots)
       | (rename_i hw; cases h; apply RootsExist.writes _ hw
@@ -472,7 +478,7 @@ The single running strand cannot receive a host production. Host
 termination preserves both the strands and the store, so it also keeps
 the invariant that each populated binding has a live activation. -/
 theorem reached_noRedirect_roots {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} (hseq : prog.sequential = true)
     (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine P} (hr : Reaches c env (Machine.start c) m) : NoRedirect m ∧ RootsExist m.store := by
@@ -539,7 +545,7 @@ theorem reached_noRedirect_roots {C P : Type} [Code C P] {c : C} {env : Env} {tc
               exact roots.row hex
 
 theorem reached_noRedirect {C P : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+    {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Machine P → Frame P → Valuation} (hseq : prog.sequential = true)
     (hreal : RealizesProgram c env tc pr prog nodeOf val)
     {m : Machine P} (hr : Reaches c env (Machine.start c) m) : NoRedirect m :=
@@ -755,7 +761,7 @@ theorem stateAt_running {C P : Type} [Code C P] {R : Realized C P Ty}
 omit [DecidableEq Ty] in
 /-- The declared types of a stack's roots do not change when its running
 frame moves to another node of its function. -/
-theorem stackRootTy_point {P : Type} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)} {f : Frame P}
+theorem stackRootTy_point {P : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {f : Frame P}
     {n : P} {callers : List (Frame P)} {fn j k : Nat} (hj : nodeOf f.point = some (fn, j))
     (hk : nodeOf n = some (fn, k)) :
     stackRootTy prog nodeOf ({ f with point := n } :: callers) = stackRootTy prog nodeOf (f :: callers) := by
@@ -896,7 +902,7 @@ variable {P Ty : Type}
 
 /-- The transfer event is alone in its node. Its callee and arity are
 fixed by the typed call, even when its body has no parameters. -/
-theorem singleton [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat} {b : Body Ty}
+theorem singleton [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat} {b : Body Ty}
     {j : Nat} {node : Node Ty} {c : Ctx Ty} {a : AState Ty}
     (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) (hn : b.nodes[j]? = some node)
     (hf : nodeFormed c a node.evs = true) (htn : node.transfers = true) :
@@ -917,7 +923,7 @@ theorem singleton [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn :
 
 /-- An ordinary goto follows a graph edge. A self transfer restarts
 at zero, independently of the node's list of successors. -/
-theorem target [DecidableEq Ty] {tc : TypeCells Ty} {prog : Program Ty} {fn j : Nat} {b : Body Ty}
+theorem target [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty}
     {node : Node Ty} {pr : Nat → Query Ty → Bool} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {a : AState Ty} {store : Store} {act : ActId} {next : P}
     (hn : b.nodes[j]? = some node)

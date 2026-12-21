@@ -50,12 +50,12 @@ def shapeExpr : Shape → Lean.Expr
 
 /-- The term of a list of terms of type `ty`. -/
 def listExpr (ty : Lean.Expr) : List Lean.Expr → Lean.Expr
-  | [] => Lean.mkApp (Lean.mkConst ``List.nil [Lean.levelZero]) ty
-  | x :: xs => Lean.mkApp3 (Lean.mkConst ``List.cons [Lean.levelZero]) ty x (listExpr ty xs)
+  | [] => Lean.mkApp (Lean.mkConst ``List.nil [Lean.Level.zero]) ty
+  | x :: xs => Lean.mkApp3 (Lean.mkConst ``List.cons [Lean.Level.zero]) ty x (listExpr ty xs)
 
 /-- The term of a pair of terms of types `α` and `β`. -/
 def pairExpr (α β a b : Lean.Expr) : Lean.Expr :=
-  Lean.mkApp4 (Lean.mkConst ``Prod.mk [Lean.levelZero, Lean.levelZero]) α β a b
+  Lean.mkApp4 (Lean.mkConst ``Prod.mk [Lean.Level.zero, Lean.Level.zero]) α β a b
 
 /-- The term of a list of strings. -/
 def stringsExpr (xs : List String) : Lean.Expr :=
@@ -84,13 +84,13 @@ def fnExpr (f : SourceFn) : Lean.Expr :=
 /-- The term of a source. -/
 def sourceExpr (s : Source) : Lean.Expr :=
   let str := Lean.mkConst ``String
-  let strs := Lean.mkApp (Lean.mkConst ``List [Lean.levelZero]) str
-  let named := Lean.mkApp2 (Lean.mkConst ``Prod [Lean.levelZero, Lean.levelZero]) str strs
-  let variants := Lean.mkApp (Lean.mkConst ``List [Lean.levelZero]) named
+  let strs := Lean.mkApp (Lean.mkConst ``List [Lean.Level.zero]) str
+  let named := Lean.mkApp2 (Lean.mkConst ``Prod [Lean.Level.zero, Lean.Level.zero]) str strs
+  let variants := Lean.mkApp (Lean.mkConst ``List [Lean.Level.zero]) named
   let namedExpr := fun (x : String × List String) => pairExpr str strs (Lean.mkStrLit x.1) (stringsExpr x.2)
   Lean.mkAppN (Lean.mkConst ``Source.mk) #[listExpr named (s.aliases.map namedExpr),
     listExpr (Lean.mkConst ``SourceFn) (s.fns.map fnExpr),
-    listExpr (Lean.mkApp2 (Lean.mkConst ``Prod [Lean.levelZero, Lean.levelZero]) str variants)
+    listExpr (Lean.mkApp2 (Lean.mkConst ``Prod [Lean.Level.zero, Lean.Level.zero]) str variants)
       (s.enums.map fun e => pairExpr str variants (Lean.mkStrLit e.1) (listExpr named (e.2.map namedExpr))),
     listExpr named (s.structs.map namedExpr),
     listExpr (Lean.mkConst ``Tree) (s.decls.map treeExpr)]

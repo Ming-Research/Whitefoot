@@ -660,6 +660,13 @@ def constructionTy (cx : TCtx) (pt : Point) (c : CallW) (id : DeclId) (variant :
   | some decl =>
     if decl.isOpaque then
       emit .semantic (condRej "TYPE-2" 1 c.site [id.text])
+      -- Opacity prevents a value. The written list can still disagree
+      -- with the constructor header at this same node.
+      let fault := do
+        let args ← (expandArgs cx.sc pt c.site c.bare).1
+        let header ← L3.constructionHeader cx.sc id
+        constructionFault c id header args
+      if let some r := fault then emit .semantic r
       pure none
     else
       note cx.sc id (fun r => .construct r (c.args.map (·.1))) c.site
@@ -811,10 +818,42 @@ leaves the call no list. -/
 def operandTypes (cx : TCtx) (pt : Point) (c : CallW) : Option (List Ty) :=
   c.args.mapM fun x => (Id.run ((atomTy cx pt x.2).run {})).1.bind MT.ownedTy?
 
-/-- The operation result used by both typing rules. For now this is
-definitionally the supplied result. The supplier check in externalAt
-always compares the raw result to the row. -/
-abbrev L3Params.readResult (l3 : L3Params) := l3.opResult
+/-- Whether each program nominal a type names, at any depth, is one that a
+list of types names. Prelude and host nominals are not program nominals. -/
+def Ty.programNamesFrom (t : Ty) (xs : List Ty) : Bool :=
+  t.namedIn.all fun (id, _) =>
+    match id with
+    | .program .. => (Ty.namedInList xs).any (·.1 == id)
+    | _ => true
+
+/-- The operation result both typing rules read: the supplied result where
+every program nominal it names comes from the written type arguments or
+the operand types, and none otherwise. No row of the table names another
+(`TypeProof/ModuleOperations.lean`), so a supplier that agrees with the
+table is read unchanged, and an invented result cannot make a module's
+types depend on a declaration its operands do not name. The supplier
+check in externalAt still compares the raw result to the row. -/
+def L3Params.readResult (l3 : L3Params) (op : String) (ts us : List Ty) : Option Ty :=
+  (l3.opResult op ts us).filter (·.programNamesFrom (ts ++ us))
+
+/-- A result read is the supplied result, and its program nominals come
+from the type arguments and the operand types. -/
+theorem L3Params.readResult_eq_some {l3 : L3Params} {op : String} {ts us : List Ty} {t : Ty}
+    (h : l3.readResult op ts us = some t) :
+    l3.opResult op ts us = some t ∧ t.programNamesFrom (ts ++ us) = true := by
+  unfold L3Params.readResult at h
+  revert h
+  cases l3.opResult op ts us with
+  | none => intro h; simp at h
+  | some u =>
+    intro h
+    have hu : u.programNamesFrom (ts ++ us) = true ∧ u = t := by
+      by_cases hp : u.programNamesFrom (ts ++ us) = true
+      · simp [Option.filter, hp] at h
+        exact ⟨hp, h⟩
+      · simp [Option.filter, hp] at h
+    obtain ⟨hp, rfl⟩ := hu
+    exact ⟨rfl, hp⟩
 
 -- spec FN-2 6a11fddbc068b93a
 -- spec FN-5 3a7475cca875f430

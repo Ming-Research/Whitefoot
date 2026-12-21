@@ -351,36 +351,49 @@ private def boundaryCase (n : Nat) (capacity : Kernel.CArg) (quiet : Bool) : Boo
 receiver at each position. #1554's witness program, whose introduction
 names a binding, breaks it in the current model, as it breaks
 `BoundaryConstsQuiet`: the definition reads `B<t>` as a const binder and
-the interface declaration `B<T>` as a type binder. The FN-3 correction
-#1554 plans refuses that introduction, so the program no longer passes
-the modules premise of either statement. -/
+the interface declaration `B<T>` as a type binder. #1554's FN-3
+correction refuses that introduction under condition 3, so the program no
+longer passes the modules premise of either statement. -/
 
 namespace BindingGroup
 
 private def iface : DeclView := { ifaceView "I" [] ⟨rootIface, 40, 54⟩ with isPublic := true }
 private def bind : DeclView := { bindingView "B" "I" [] [] ⟨rootIface, 56, 72⟩ with isPublic := true }
 
-private def sig (binder : String) : Sig :=
+private def sigOf (group : String) (binders : List String) : Sig :=
   { u8Sig with
     params := [{ name := "x", ty := tyN "Array" [tyP "u8", cOp (.name "n") "-" (.num 1)] }],
-    generics := [{ name := "B", kind := "interface", group := some (here "B"), binders := [binder] },
+    generics := [{ name := group, kind := "interface", group := some (here group), binders },
                  { name := "n", kind := "const", ty := tyP "u64" }] }
 
-private def declaration : DeclView :=
-  { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
-    header := sig "T", site := ⟨rootIface, 0, 30⟩ }
-
-private def implementation : DeclView :=
-  { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sig "t") with
-    generic := true }
-
-private def p : Program :=
+private def program (group : String) (declared defined : List String) : Program :=
+  let declaration : DeclView :=
+    { kind := .func, name := "f", isPublic := true, doc := true, generic := true,
+      header := sigOf group declared, site := ⟨rootIface, 0, 30⟩ }
+  let implementation : DeclView :=
+    { fnDef "f" rootMain 0 20 [retAtom (lit "0" "u8" (mainAt 30 34)) (mainAt 23 35)] (sigOf group defined) with
+      generic := true }
   { host := { dirs := [[]], files := [graphFile, rootIface, rootMain] }, stdRoot := ["lib"],
     graphs := [([], { rows := [Kernel.Modules.Fixtures.row [] []] })], main := .graph [],
     records := [(rootIface, { items := [.decl declaration, .decl iface, .decl bind] }),
                 (rootMain, { items := [.decl implementation] })] }
 
+/-- The introduction `B<T>` of the binding `B`, written `B<t>` at the definition. -/
+private def p : Program := program "B" ["T"] ["t"]
+
+private def refusedByCondition3 (p : Program) : Bool :=
+  (moduleStaged fixtureParams l3Fixture p rootMod).any fun x =>
+    x.2.rule == "FN-3" && x.2.payload.head? == some "condition 3"
+
 #guard mod15 fixtureParams p rootMod == []
+-- FN-3 condition 3 reports the introduction that names a binding, so the
+-- module's staged reports are not empty and the program fails the modules
+-- premise of `BoundaryConstsQuiet` and `BoundaryConstTypes`.
+#guard refusedByCondition3 p
+-- The same program with the introduction naming the interface `I` writes no
+-- such report.
+#guard mod15 fixtureParams (program "I" [] []) rootMod == []
+#guard !refusedByCondition3 (program "I" [] [])
 #guard
   let r := DeclRef.decl rootMod "f"
   match instanceScope fixtureParams l3Fixture p r, boundaryScope fixtureParams l3Fixture p r with

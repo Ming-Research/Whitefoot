@@ -598,7 +598,7 @@ open ConstantsKept in
 (`constantsHeld`), so every store the execution reaches does: no step changes
 what a constant's root holds (`reaches_keeps_constants`). -/
 theorem constantsHeld_reached {Ty : Type} [Code C P] {c : C} {env : Env} {tc : TypeCells Ty}
-    {prog : Program Ty} {m : Machine P} (h : constantsHeld tc prog (Machine.start c : Machine P).store = true)
+    {prog : OwnProgram Ty} {m : Machine P} (h : constantsHeld tc prog (Machine.start c : Machine P).store = true)
     (hr : Reaches c env (Machine.start c) m) : constantsHeld tc prog m.store = true := by
   have same := (reaches_keeps_constants hr).1
   unfold constantsHeld at h ⊢
