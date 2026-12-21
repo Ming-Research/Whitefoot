@@ -1024,7 +1024,7 @@ private structure RInv (c : Ctx Ty) (a : AState Ty) : Prop where
   declared : FirstEvent.Declared c.body a
 
 /-- The facts of the program's form an event of an ordinary node has. -/
-private structure EvOk (c : Ctx Ty) (prog : Program Ty) (fn : Nat) (e : Ev Ty) : Prop where
+private structure EvOk (c : Ctx Ty) (prog : OwnProgram Ty) (fn : Nat) (e : Ev Ty) : Prop where
   formed : LiveTargets.EvFormed c prog fn e
   values : ∀ z ∈ e.valueWrites, c.body.isOwn z = true
   plain : e.isTransfer = false
@@ -1224,7 +1224,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
     · exact .inr (hvw _ (by simp [Ev.valueWrites]))
   | scopeExit sc => exact absurd rfl (hse sc)
 
-private theorem RInv.event {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {a : AState Ty} (h : RInv c a)
+private theorem RInv.event {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {a : AState Ty} (h : RInv c a)
     {e : Ev Ty} (hok : EvOk c prog fn e) : RInv c (evStep c a e).1 := by
   refine ⟨h.targets.event c e hok.formed, ?_, h.declared.event e hok.formed.typed⟩
   intro y hy
@@ -1235,7 +1235,7 @@ private theorem RInv.event {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {a : ASta
     · exact h.own y h1
     · exact h1
 
-private theorem RInv.events {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {a : AState Ty} (h : RInv c a)
+private theorem RInv.events {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {a : AState Ty} (h : RInv c a)
     {evs : List (Ev Ty)} (hok : ∀ e ∈ evs, EvOk c prog fn e) :
     RInv c (evs.foldl (fun u e => (evStep c u e).1) a) :=
   Joins.fold_inv (RInv c) h (fun _ hu e he => hu.event (hok e he))
@@ -1319,7 +1319,7 @@ private theorem sibling_owed {c : Ctx Ty} {p : RPlace Ty} {x : String} (hp : own
   exact ⟨t, by simp [siblingReleases, hp, hr, he, hd]⟩
 
 /-- An exchange writes a place of a binding its access finds live. -/
-private theorem swap_side {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {a : AState Ty} {p q r' : RPlace Ty}
+private theorem swap_side {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {a : AState Ty} {p q r' : RPlace Ty}
     (hinv : RInv c a) (hok : EvOk c prog fn (.swap p q)) (hr' : r' = p ∨ r' = q)
     (hok' : accessRejection c a r' = none) {l : Loc Ty} (hl : l ∈ resolve a r')
     (hnd : l.known.hasDeref = false) {y : String} (hy : l.root = .binding y) : y ∈ a.live := by
@@ -1378,7 +1378,7 @@ private theorem covered_type {c : Ctx Ty} {l : Leaf Ty} {v : Option Nat}
 /-- Every place an event writes is of a binding live after it, a temporary
 its releases release, a binding it writes a reference to, or an argument
 temporary. -/
-private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : prog[fn]? = some c.body)
+private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb : prog[fn]? = some c.body)
     (htemp : ∀ i, c.body.decl? (tempName "arg" i) = none)
     {a : AState Ty} {e : Ev Ty} {k : Nat} (hinv : RInv c a) (hok : EvOk c prog fn e)
     (hcl : (evStep c a e).2 = []) (htt : e.temporariesTyped c a = true)
@@ -1630,7 +1630,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : Program Ty} {fn : Nat} (hb : p
 /-- One event: a binding that may hold release work after its accesses is
 live after it, released by its node, or bound or passed by it; or it was
 so before the event and the event did not take it whole. -/
-private theorem event_step {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {val : Valuation} {s : Store}
+private theorem event_step {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val : Valuation} {s : Store}
     {act : ActId} {dests : List Place} (hpass : passedRefsOutside s act = true)
     (hb : prog[fn]? = some c.body) (htemp : ∀ i, c.body.decl? (tempName "arg" i) = none)
     {a : AState Ty} {e : Ev Ty} {k : Nat} (hinv : RInv c a) (hok : EvOk c prog fn e)
@@ -1714,7 +1714,7 @@ private theorem edge_mem {b : Body Ty} {a : AState Ty} {sc : List (List String)}
 predecessors leave: a binding that may hold release work after their
 accesses is live after them, released by them, bound or passed by them, or
 `Q` held before them. -/
-private theorem walk {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {val : Valuation} {s : Store}
+private theorem walk {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val : Valuation} {s : Store}
     {act : ActId} {dests : List Place} (hpass : passedRefsOutside s act = true)
     (hb : prog[fn]? = some c.body) (htemp : ∀ i, c.body.decl? (tempName "arg" i) = none) (x : String) :
     ∀ (evs : List (Ev Ty)) (k : Nat) (a : AState Ty) (as : List Access) (b : Bool) (Q : Prop),
@@ -1844,7 +1844,7 @@ private theorem tt_prefix (c : Ctx Ty) (post : List (Ev Ty)) : ∀ (pre : List (
     exact ⟨h.1, ih _ h.2⟩
 
 /-- The facts of a node and its step that the walk over its events reads. -/
-private structure Facts (c : Ctx Ty) (prog : Program Ty) (fn : Nat) (val : Valuation) (s : Store)
+private structure Facts (c : Ctx Ty) (prog : OwnProgram Ty) (fn : Nat) (val : Valuation) (s : Store)
     (act : ActId) (dests : List Place) (evs : List (Ev Ty)) (a : AState Ty) (as : List Access) : Prop where
   pass : passedRefsOutside s act = true
   body : prog[fn]? = some c.body
@@ -1859,7 +1859,7 @@ private structure Facts (c : Ctx Ty) (prog : Program Ty) (fn : Nat) (val : Valua
   matched : ∃ bf, accessesMatch c.tc val s bf act dests as (nodeAccessesFrom c 0 a evs) = true
 
 /-- The walk over the events before ones that write nothing. -/
-private theorem walk_prefix {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {val : Valuation} {s : Store}
+private theorem walk_prefix {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val : Valuation} {s : Store}
     {act : ActId} {dests : List Place} {evs : List (Ev Ty)} {a : AState Ty} {as : List Access}
     (F : Facts c prog fn val s act dests evs a as) (x : String) {pre post : List (Ev Ty)}
     (hsplit : evs = pre ++ post)
@@ -1883,7 +1883,7 @@ private theorem walk_prefix {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {val : V
 
 /-- A destination dead before a node's last event, which writes nothing,
 holds no release work after the step. -/
-private theorem dead_quiet {c : Ctx Ty} {prog : Program Ty} {fn : Nat} {val : Valuation} {s : Store}
+private theorem dead_quiet {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} {val : Valuation} {s : Store}
     {act : ActId} {dests : List Place} {evs : List (Ev Ty)} {a : AState Ty} {as : List Access}
     (F : Facts c prog fn val s act dests evs a as) {store : Store}
     (hfold : ∀ x, work store (.binding act x) = true →
@@ -1984,7 +1984,7 @@ private theorem pass_after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
   Joins.passEvents_fst c a es
 
 /-- `ok` at an event of a reached node, in the state its predecessors leave. -/
-theorem evs_check {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+theorem evs_check {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool) (hg : programEvsAll tc pr prog ok = true)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
@@ -2034,7 +2034,7 @@ private theorem releases_mem {tc : TypeCells Ty} {val : Valuation} {st : Store} 
       exact ⟨qw, List.mem_cons_of_mem _ hqw, hc⟩
 
 /-- A step's control owes the node's releases only at a scope exit. -/
-private theorem rels_empty {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem rels_empty {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
@@ -2052,7 +2052,7 @@ private theorem rels_empty {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty
     all_goals simp at hc
 
 /-- A release the node owes is one the step's control leaves to the strand. -/
-private theorem released_of_owed {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem released_of_owed {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {l : Loc Ty} {t : Ty}
@@ -2074,7 +2074,7 @@ private theorem released_of_owed {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Prog
 /-- The event a pending destination comes from: the binding a call's,
 a creation's, a further handle's or a join's result goes to, or the one
 place the target of an update selects. -/
-private theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {q : Place}
@@ -2145,7 +2145,7 @@ private theorem pending_shape {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program
 
 /-- An atomic statement's begin, a node's last event, leaves its binding a
 reference to the object's state [SHARE-2]. -/
-theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem atomic_held {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)}
     {store : Store} {act : ActId} {ctl : Control P}
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true) {x : String} {h : RPlace Ty}
@@ -2233,7 +2233,7 @@ private theorem last_of_mem {α : Type} {e : α} {l : List α} (he : e ∈ l) :
 /-- A binding a node writes a reference to holds a reference after the step:
 a reference variable it binds (`boundRefsHeld`), or the binding of an atomic
 statement it begins, its last event (`controlMatches`). -/
-private theorem refs_quiet {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+private theorem refs_quiet {P : Type} {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {val : Valuation} {st : Store} {act : ActId}
     {before : Nat → Option Store} {st0 : AState Ty} {evs : List (Ev Ty)} {store : Store} {ctl : Control P}
     (hbr : boundRefsHeld c.tc val st act store (nodeCaptures c val act before st0 evs) = true)
@@ -2261,7 +2261,7 @@ private theorem refs_quiet {P : Type} {c : Ctx Ty} {fn : Nat} {prog : Program Ty
 
 /-- A pending destination that was live before the node's last event, of a
 call, a creation, a further handle or a join, has a primitive declared type. -/
-private theorem land_live {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+private theorem land_live {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     (hg : resultsLandDead tc pr prog = true) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))
@@ -2284,7 +2284,7 @@ private theorem land_live {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty →
 
 /-- An update's target that its first argument does not consume has a
 primitive type. -/
-private theorem land_update {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : Program Ty}
+private theorem land_update {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {prog : OwnProgram Ty}
     (hg : resultsLandDead tc pr prog = true) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
     (hb : prog[fn]? = some b) (hj : b.nodes[j]? = some node)
     (hi : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a))
@@ -2345,7 +2345,7 @@ private theorem reserved_name (kind : String) (i : Nat) : machineName (tempName 
   simp [machineName, h]
 
 /-- A body declares no argument temporary: its names are not machine names. -/
-private theorem arg_undeclared {prog : Program Ty} {b : Body Ty} (hn : namesFormed prog = true)
+private theorem arg_undeclared {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) (i : Nat) : b.decl? (tempName "arg" i) = none := by
   cases h : (b.params ++ b.locals).find? (·.1 == tempName "arg" i) with
   | none => simp [Body.decl?, h]
