@@ -289,6 +289,10 @@ L4's eight exit parts cover definitions, history, pending work, the scope exit i
 - rejected: an agent proposed one proof item after the corrections, with no separate interface for the history facts; the architect rejected it for the owner, because the three proofs could not proceed in parallel.
 - rejected: an agent proposed one item for the definitions and all three proofs; the architect rejected it for the owner, because this delays the shared corrections and leaves no parallel work.
 
+### decision l4-state-origins-are-proved-in-four-parts
+L4's StateRootsHeld has a checked executable reading and its proof is four parts: holding's change points, root tracking over state, the origin of a state selection, and preservation with assembly.
+- rejected: an agent proposed proving the whole of `StateRootsHeld` in one item; the architect rejected it for the owner, because one review would cover two to three and a half thousand lines, a rework at joins and backedges would reach every part written, and no part could proceed in parallel.
+
 ### decision l4-atomic-backedges-reach-labelled-heads
 In an L4 body with an atomic begin or end, every backedge from a node labelled by the forward pass reaches a labelled head whose input equals the source's output.
 - rejected: an agent proposed propagating atomic labels over all edges to a fixed point; the architect rejected it for the owner, because keeping more irregular graphs would require another propagation procedure, a termination proof and changes to the proofs that use the labels.
