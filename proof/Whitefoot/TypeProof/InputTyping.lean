@@ -298,7 +298,7 @@ theorem placeKnown {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.in
           exact L.lookup hlt
         · cases initial
     · obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
-      exact ModuleTables.known_subst (fun _ h => nomatch h) _
+      exact ModuleTables.known_subst (σ := []) (fun _ h => nomatch h) _
         ((R.namedConst (placeBaseUse p pt) rfl _ _ _ get).2 u hu)
     · cases initial
   refine returnsBind (Scope.loop (P := placeOK key) base ?_) ?_
@@ -352,7 +352,7 @@ theorem placeEq {p : PlaceW} {writing : Bool} (R : Reads key a cx.sc ia cx.inv)
             obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp initial
             congr 1
             exact loop_congr (P := placeOK key)
-              (ModuleTables.known_subst (fun _ h => nomatch h) _ (nc.2 u hu)) (by place_step A)
+              (ModuleTables.known_subst (σ := []) (fun _ h => nomatch h) _ (nc.2 u hu)) (by place_step A)
         all_goals rfl
       · rfl
     · rfl

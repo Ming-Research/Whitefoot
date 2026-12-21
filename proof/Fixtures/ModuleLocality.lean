@@ -526,8 +526,9 @@ private def typingProgram (items : List ItemView) : Program :=
 
 /-- `struct Holder { inner: pkg::data::name; }`. -/
 private def holding (name : String) : Program :=
-  typingProgram [.decl { kind := .struct, name := "Holder", site := mainAt 0 15,
-    fields := [{ name := "inner", ty := [.name (pkgP ["data", name]) 0], site := mainAt 18 45 }] }]
+  typingProgram
+    [.decl { kind := .struct, name := "Holder", site := mainAt 0 15,
+             fields := [{ name := "inner", ty := [.name (pkgP ["data", name]) 0], site := mainAt 18 45 }] }]
 
 -- A field of a type from `data`'s interface whose part is paged: TYPE-9
 -- refuses it alike in the input and in the source program.
