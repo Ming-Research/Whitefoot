@@ -164,8 +164,8 @@ It reaches 9 lines:
 functions and accepts their negative targets. The active front end also refuses generic arenas at TYPE-11 or INV-1
 before the new checker runs.
 
-Item 1104 (the carrying rule and the identity of generated obligations) and item 1103 (its boundaries and diagnostics)
-change exactly this code, so stage II belongs after them.
+Item 1104 (the carrying rule and the identity of generated obligations) changes exactly this code. Stage II is part
+of item 1103 (the boundaries and diagnostics of carried invariants), which waits for item 1104.
 
 ## Stage III: range clauses
 
@@ -194,7 +194,8 @@ Stage III breaks 36 more green entries.
 It reaches 1 line, `inv1-neg-false-target-with-range-fact`.
 
 The callee's range requirement at a call needs its own record and a derivation of a `forall` goal from range facts.
-Today it is the draft-only goal `RangeRequirement` and decides nothing.
+Today it is the draft-only goal `RangeRequirement` and decides nothing. Stage III is item 1664, which also takes O375,
+O406 and O5144.
 
 ## Witness programs
 
@@ -221,15 +222,15 @@ The witnesses are the programs in `tests/conformance/next/cases/t842-*.wf` on th
 | --- | --- | --- |
 | #474 stand-ins, #484 counterexamples | stage I checks invariants and certificates on the real derivation. Of #484's type-invariant counterexamples, those stage II reaches are rejected; the C7 container ones are not reached | stages I and II above |
 | O373 | the "unsupported" stop is gone. A new-checker gap remains: const generic reads have no value | witness table |
-| O375 | reproduces on the active checker. The new checker's verdict waits for stage III | witness table |
+| O375 | reproduces on the active checker. The new checker's verdict waits for stage III (item 1664) | witness table |
 | O387 | 44 clauses counted. Precise effects could remove 7 (4 class A, 3 B-n); 37 need EFF-2 row truncation or the prelude's front rows | O387 table below |
 | O402 | (1) sums of entry lengths in postconditions: REL-2 admits them, but the active formation refuses FN-9; the ready line `rel2-pos-ensures-sum-of-two-entry-lengths` waits for the switch. (2) `requires p is Some`: REL-1 admits it, the active grammar refuses GRAM-2. (3) an element's field in a postcondition: REL-2 admits subscripted reads, so it waits for the switch | REL-1, REL-2 |
 | O403 | gone in the new checker, decided on main | witness table |
-| O406 | the call site's per-element facts are callee range requirements, so this is stage III (`eff5-pos-contract-definition-measure-beside-element` fails there). Defines are substituted before formation [REL-1] | stage III |
+| O406 | the call site's per-element facts are callee range requirements, so this is stage III, item 1664 (`eff5-pos-contract-definition-measure-beside-element` fails there). Defines are substituted before formation [REL-1] | stage III |
 | O5143 | the three certificates and `share2-pos-binding-named-only-in-use-step-one-object` are redundant; their targets change | stage I |
-| O5144 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` reaches PRF-1 at stage III. Whether the certificate is redundant at its one active instance is judged by the work that does stage III | stage III |
-| O415 | REL-1 admits struct value equality in postconditions and invariants. The active formation refuses it under Draft, so it waits for the switch | witness table |
-| O420 | constants at a call enter as values and are not folded. A merged coefficient beyond i128 makes the relation unformed (`relation/form.rs`, `Limit::BeyondI128`), and the function keeps the active verdict. REL-2 bounds no constant, so this is a remaining deviation | code reading |
+| O5144 | `share2-pos-binding-named-only-in-inactive-range-use-one-object` reaches PRF-1 at stage III. Whether the certificate is redundant at its one active instance is judged by item 1664 | stage III |
+| O415 | REL-1 admits a value equality between two values of one non-integer type that has `==`: structs, enums and arrays of equality types [OP-16], and a type parameter at each concrete instance that has `==`, the symbolic instance taking it as an integer [REL-3]. The theory step reads such an equality as its parts' comparisons [DER-1]: a struct's field equalities, an enum's variant and its payload's, an array's elements'. A loop invariant compares with a copy taken before the loop, since `entry(...)` is only in postconditions [MSR-3]. No rule needs adding. The active formation refuses the form under Draft, so it waits for the switch | witness table |
+| O420 | constants at a call enter as values and are not folded. A merged coefficient beyond i128 makes the relation unformed (`relation/form.rs`, `Limit::BeyondI128`), and the function keeps the active verdict. REL-2 bounds no constant, so this is a remaining deviation, which item 1653 takes (O5505) | code reading |
 | O434 | REL-6 binds a function formal's contract. The new checker stops at `Unsupported::FormalContract`, and the active front end refuses RANGE-1 under Draft. Waits for the switch | REL-6, code reading |
 | O435 | `fn9-neg-enum-generic-nondata-instance` (t3, reject REL-6) misreads the draft. Relations form at the symbolic instance and at each concrete one [REL-3], and Bool is an equality type [OP-16], so its target is run 0. The ledger keeps the reached entry beside a ready line (decision `a-reached-target-keeps-its-entry-beside-a-ready-line`) | REL-3, OP-16 |
 | O439 | an unformed postcondition makes the whole function keep the active verdict under Draft (`Kept::Unformed`), so a shifted number cannot change a draft verdict. The active behavior is not compared here | `draft_acceptance.rs` |
