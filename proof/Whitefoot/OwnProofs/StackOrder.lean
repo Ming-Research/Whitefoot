@@ -579,7 +579,7 @@ section
 variable [DecidableEq Ty]
 
 /-- A claim cannot write a reference [SHARE-3]. -/
-theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty}
     {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {val : Valuation} {st : Store}
     {act : ActId} {before : Nat → Option Store} {st0 : AState Ty} {node : Node Ty} {store : Store}
     {evs : List RowEvent} {ctl : Control P}
@@ -899,7 +899,7 @@ private def Push (a : ActId) : Control P → Prop
 
 /-- An update may write through a reference, so its destination is read in
 the store after the row. -/
-private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+private theorem pushOf {c : Ctx Ty} {fn : Nat} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     {val : Valuation} {st0 : AState Ty} {evs : List (Ev Ty)} {rows : List RowEvent} {store : Store}
     {act : ActId} {ctl : Control P} (post : Closed act store)
     (hc : controlMatches c fn prog nodeOf val st0 evs store act ctl = true)
@@ -1371,6 +1371,11 @@ theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P
       | (cases h; simpa only [Machine.emit_store] using refs)
       | (rename_i hw; cases h; simp only [setStrand_store]; exact Plain.lifecycle refs hw rfl)
       | (cases h; exact refs)
+      | (cases h
+         simp only [setStrand_store, Machine.lastReturn_store]
+         split
+         · exact refs
+         · exact refs.drop _)
   | cons g rest =>
     simp only [applyControl] at h
     repeat' split at h
@@ -1687,6 +1692,13 @@ theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem :
     st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
   ((reached h).2 st mem).frames.order
 
+/-- The places a frame saves for its return lie strictly below its
+activation: they are reachable from it and no binding of it. -/
+theorem destsBelow {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    ∀ g ∈ st.frames, ∀ d ∈ g.dests,
+      ExitFacts.accessible g.act d.root ∧ ∀ x, d.root ≠ .binding g.act x :=
+  fun g hg d hd => ((reached h).2 st mem).frames.dests g hg d hd
+
 private theorem Refs.accessible {s : Store} (refs : Refs s) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : s.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) := by
@@ -1699,6 +1711,12 @@ theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : m.store.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) :=
   (reached h).1.accessible hv ht
+
+/-- Only bindings hold references. -/
+theorem refsAt {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
+    (hv : m.store.root? r = some v) (ht : v.targets = some ts) : ∃ b x, r = .binding b x := by
+  obtain ⟨b, x, e, _⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  exact ⟨b, x, e⟩
 
 /-- Even a location referring to an entry copy by name, without the
 parameter's position, reads a selection outside this activation. -/

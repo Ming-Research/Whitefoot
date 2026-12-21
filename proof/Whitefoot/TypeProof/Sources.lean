@@ -295,7 +295,8 @@ distinct scopes of a declaration in a shared record. -/
 abbrev constDeclarations := FullArguments.keys
 
 /-- Local FN-3 inputs along the binding paths of a written list. Each
-descent removes the declaration it visits. Siblings may use it again.
+descent removes every copy of the key it visits, so a path never returns
+to a binding it has read. Siblings may use it again.
 Expands.atom already excludes an ordinary reading of a group. -/
 inductive ConstSourceInputs : NameScope → Point → List FullArguments.Key →
     List Modules.TyW → Prop where
@@ -309,13 +310,14 @@ inductive ConstSourceInputs : NameScope → Point → List FullArguments.Key →
       args = g.binders.map binderItem → ForwardedNames sc pt g →
       ConstSourceInputs sc pt ds rest →
       ConstSourceInputs sc pt ds ((.name q args.length :: args.flatten) :: rest)
-  | binding {sc pt ds q r b src target args rest before after} :
+  | binding {sc pt ds q r b src target args rest} :
       groupTarget sc pt default q = some (.binding r b) →
       scopeOf sc r b = some src → b.bindsTo = some (target, args) →
       (∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
         lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)) →
-      ds = before ++ FullArguments.key src :: after →
-      ConstSourceInputs src none (before ++ after) args → ConstSourceInputs sc pt ds rest →
+      FullArguments.key src ∈ ds →
+      ConstSourceInputs src none (ds.filter (· ≠ FullArguments.key src)) args →
+      ConstSourceInputs sc pt ds rest →
       ConstSourceInputs sc pt ds ([.name q 0] :: rest)
 
 /-- Direct and forwarded tokens keep their own check even if another
@@ -402,8 +404,12 @@ inductive ClosedConst (pr : Params) (l3 : L3Params) (p : Program) : CArg → Pro
 `sc`; the elaboration of one of its written const arguments; the
 elaboration of a written const argument of an introduced interface,
 substituted by that introduction's forwarding; a const of a declaration
-with no parameters; or an operand of one of these. The cases follow the
-two branches of `ConstContext` and the empty vector. -/
+with no parameters, alone or, read in an introduced interface, substituted
+by its forwarding; or an operand of one of these. The cases follow the
+two branches of `ConstContext` and the empty vector. A member's signature
+names a binding's consts in the interface's scope, and the forwarding folds
+an operation over two literals, so the substituted closed const is a
+source of its own (#1553, `Fixtures/ConstsTracedProbe.lean`). -/
 inductive ConstFrom (sc : NameScope) : CArg → Prop where
   | param (k : Nat) : ConstFrom sc (.param k)
   | written (slot ty c) : WrittenConst sc slot ty →
@@ -411,6 +417,9 @@ inductive ConstFrom (sc : NameScope) : CArg → Prop where
   | member (gi g r src slot ty c) : sc.d.header.generics[gi]? = some g → g.kind = "interface" →
       groupScope sc g = some (r, src) → WrittenConst src slot ty →
       elabConst slot.source slot.point slot.sites.argument slot.value = .ok c →
+      ConstFrom sc (c.subst (constants (forwards sc gi g)))
+  | memberClosed (gi g r src c) : sc.d.header.generics[gi]? = some g → g.kind = "interface" →
+      groupScope sc g = some (r, src) → ClosedConst sc.pr sc.l3 sc.p c →
       ConstFrom sc (c.subst (constants (forwards sc gi g)))
   | closed (c) : ClosedConst sc.pr sc.l3 sc.p c → ConstFrom sc c
   | left (o x y) : ConstFrom sc (.op o x y) → ConstFrom sc x
@@ -532,7 +541,8 @@ def ConstNameValues : Prop :=
 signature item of a unit declaration, at any depth, nested applications,
 binding entries and forwarded groups included, has a source `ConstFrom`
 names; every const of the type of a constant the declaration reads is a
-const of that constant's declaration (`ClosedConst`). -/
+const of that constant's declaration (`ClosedConst`).
+`TypeProof/ConstsTraced.lean` proves it from `ConstApplicationSources`. -/
 def ConstsTraced : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
     ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
@@ -545,7 +555,9 @@ def ConstsTraced : Prop :=
 
 /-- #1554. Under MOD-15 a defined function's interface declaration, which
 callers and `Inferred.signature` read, has no failed const question at a
-literal vector at which its definition has none. -/
+literal vector at which its definition has none. `boundaryConstsQuiet_of`
+derives it from `L3.InterfaceSlotsCovered` and `L3.InterfaceGroupsQuiet`;
+`L3.interfaceGroupsQuiet` proves the second and the first is open. -/
 def BoundaryConstsQuiet : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
@@ -555,10 +567,10 @@ def BoundaryConstsQuiet : Prop :=
 /-- #1554. Under MOD-15 a defined function's interface declaration, whose
 header a caller's const arguments are checked against, expands to a const
 parameter of the same type at each position as its definition does.
-Like `BoundaryConstsQuiet` it fails in the current model on an interface
-group introduction naming a binding, whose binders `expandParams` classes
-by spelling (`BindingGroup` in `Fixtures/RootValuesProbe.lean`). Both hold
-once FN-3 refuses that introduction. -/
+Like `BoundaryConstsQuiet` it failed on an interface group introduction
+naming a binding, whose binders `expandParams` classes by spelling
+(`BindingGroup` in `Fixtures/RootValuesProbe.lean`), which FN-3's condition
+3 now refuses (#1554); both statements are open on the slot cover. -/
 def BoundaryConstTypes : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
     ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →

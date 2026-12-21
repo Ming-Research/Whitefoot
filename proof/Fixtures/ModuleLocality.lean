@@ -1,5 +1,6 @@
 import Fixtures.Modules
 import Whitefoot.ModuleInputs
+import Whitefoot.TypeProof.Sources
 
 /-!
 # Programs that show what a module's verdict reads
@@ -16,6 +17,8 @@ show that the hypothesis can be met and is no stronger than needed.
   verdict changes from none to MOD-5.
 - Pair 3 varies an unrelated field's depth while keeping a long
   TYPE-2 cycle and its entire diagnostic unchanged.
+- Pair 4 differs only in a private type of another module that one fixed
+  operation supplier names as a result.
 -/
 
 namespace Kernel.Modules.Fixtures
@@ -181,6 +184,26 @@ private def seesLoop (p : Program) : Bool :=
 #guard seesLoop (withLoop BundleSelection.direct)
 #guard seesLoop (withLoop (bundle []))
 
+-- On the input's explicit inventory, nominals and record order, the
+-- direct query of the selected library module gives the whole
+-- program's TYPE-2 report.
+#guard
+  let p := withLoop BundleSelection.direct
+  let i := L3.ModuleInput.read p x
+  let own := layoutCycleFaults fixtureParams l3Fixture i.program
+    (i.inventory fixtureParams l3Fixture) i.nominals i.order x
+  !own.isEmpty && own == layoutCycleFaults fixtureParams l3Fixture p
+    (Inventory.ofProgram fixtureParams l3Fixture p) p.nominals p.unitOrdinal x
+
+-- The build that does not select the library: the direct query of x
+-- reports the loop once, at Loop.next, on the input's explicit inventory,
+-- nominals and record order. The whole program has no report to compare
+-- with, since its unit omits x.
+#guard
+  let i := L3.ModuleInput.read (withLoop (bundle [])) x
+  (layoutCycleFaults fixtureParams l3Fixture i.program (i.inventory fixtureParams l3Fixture)
+      i.nominals i.order x).map (·.site) == [nextSite]
+
 -- TYPE-2 orders eligible fields by the bound unit's records. x's
 -- interface precedes its implementation record, against the offsets of
 -- Wrap.value and S.w on the cycle S → Wrap<S> → Option<S> → S. The input
@@ -214,6 +237,33 @@ private def type2Sites (js : List ModuleJudgment) (p : Program) : List Site :=
     type2Sites (chapter6Judgments fixtureParams l3Fixture) p == [wrapValue]
 #guard type2Sites judgments (acrossRecords BundleSelection.direct) == [wrapValue]
 #guard type2Sites judgments (acrossRecords (bundle [])) == [wrapValue]
+
+-- TYPE-6 control. x's implementation record redeclares its interface's
+-- `W` with one more const parameter, and x's own TYPE-6 check reports
+-- it. The whole program's inventory then has a key for `W`'s const form,
+-- which the bundle module's input, reading only x's interface, lacks,
+-- and the two copy summaries differ there.
+private def redeclared (p : Program) : Program :=
+  let w : DeclView :=
+    { kind := .struct, name := "W", isPublic := true, modifier := .nocopy,
+      site := ⟨x.interfaceFile, 90, 99⟩ }
+  let wide : DeclView :=
+    { kind := .struct, name := "W", modifier := .nocopy, site := ⟨xImpl, 31, 50⟩,
+      header := { generics := [{ name := "n", kind := "const", ty := tyP "u64" }] } }
+  { p with
+    host := { p.host with files := p.host.files ++ [xImpl] }
+    records := (p.records.map fun (f, r) =>
+      (f, if f == x.interfaceFile then { r with items := r.items ++ [.decl w] } else r)) ++
+      [(xImpl, { items := [.decl wide] })] }
+
+#guard
+  let p := redeclared BundleSelection.direct
+  let k : DeclId × Cap := (.program x "W", .consts [false])
+  let whole := Inventory.ofProgram fixtureParams l3Fixture p
+  let own := (L3.ModuleInput.read p rootMod).inventory fixtureParams l3Fixture
+  !(type6Inventory fixtureParams l3Fixture (L3.ModuleInput.read p x).program x).isEmpty &&
+    (Kernel.keys whole).contains k && !(Kernel.keys own).contains k &&
+    Table.get (summaries copyFollow whole) k != Table.get (summaries copyFollow own) k
 
 namespace Boundaries
 
@@ -282,7 +332,7 @@ private def cycleSites (js : List ModuleJudgment) (p : Program) :=
   [(.semantic, ⟨dataIface, 24, 34⟩), (.semantic, ⟨dataSign, 12, 22⟩)]
 
 -- CONST-2 must substitute the argument of Cell before evaluating the
--- array. A private record changes the full reader's depth.
+-- array. A private record changes the record count, not the depth.
 private def arrayConstant : Program :=
   let a := tyN "Array" [tyP "u8", [.const { left := .num 2 }]]
   let cell : DeclView :=
@@ -296,10 +346,12 @@ private def arrayConstant : Program :=
     [(dataIface, { items := [.decl cell, .decl c] }), (dataSign, {}), (rootIface, {}), (rootMain, {})]
 
 #guard (input arrayConstant rootMod).records.map Prod.fst == [rootIface, rootMain, dataIface]
+#guard (input arrayConstant rootMod).records.length < arrayConstant.records.length &&
+  interfaceDepth (input arrayConstant rootMod) == interfaceDepth arrayConstant
 #guard
   let p := arrayConstant
   let q := input p rootMod
-  let env := fun (r : Program) inv => interfaceConstEnv fixtureParams l3Fixture r inv (r.records.length + 1) dataMod
+  let env := fun (r : Program) inv => interfaceConstEnv fixtureParams l3Fixture r inv (interfaceDepth r) dataMod
   let t := Ty.named (.program dataMod "Cell") [Ty.prelude "Array" [Ty.u8] [.lit 2]] []
   let v := Owned.agg false 0 (.full (.fullArray [.int 8 false 3, .int 8 false 5]) .nil)
   let full := env p (Inventory.ofProgram fixtureParams l3Fixture p)
@@ -308,6 +360,379 @@ private def arrayConstant : Program :=
     p.unitModules.all fun m => (tagged judgments p m).isEmpty && (moduleStaged fixtureParams l3Fixture p m).isEmpty
 
 end Boundaries
+
+/-! ## Lookups of retained declarations (#1556)
+
+Each control looks a path up from a retained record in the restricted
+program and in the source program, and again in the restricted program
+without the interface record that the lookup reads. -/
+
+private def lookupKey : Except Kernel.Miss Kernel.Found → String
+  | .ok f => s!"found {f.key}"
+  | .error .qualified => "qualified"
+  | .error _ => "miss"
+
+private def probeDecl (f : FileId) : DeclView := { kind := .func, name := "probe", site := ⟨f, 0, 0⟩ }
+
+/-- A lookup from record `f` of module `n` in program `q`. -/
+private def lookAt (q : Program) (n : ModId) (f : FileId) (u : Kernel.NameUse) : String :=
+  lookupKey (Kernel.lookup (Kernel.NameScope.of fixtureParams l3Fixture q n f (probeDecl f)) u)
+
+private def calleeUse (q : Path) : Kernel.NameUse :=
+  { path := q, domain := .lexical, admits := [.function, .fnParam], role := "callee", point := none,
+    site := default }
+
+private def typeNameAt (q : Path) : Kernel.NameUse :=
+  { path := q, domain := .nominal, admits := [.genericType, .nominalType, .interface, .binding],
+    role := "type name", point := none, site := default }
+
+/-- A program without the records of one file. -/
+private def without (q : Program) (f : FileId) : Program :=
+  { q with records := q.records.filter (·.1 != f) }
+
+-- A direct dependency: the caller's record names `pkg::data::later`.
+#guard
+  let u := calleeUse (pkgP ["data", "later"])
+  let k := lookAt (input pendingChecks rootMod) rootMod rootMain u
+  k.startsWith "found" && k == lookAt pendingChecks rootMod rootMain u
+#guard
+  let u := calleeUse (pkgP ["data", "later"])
+  lookAt (without (input pendingChecks rootMod) dataIface) rootMod rootMain u !=
+    lookAt (input pendingChecks rootMod) rootMod rootMain u
+
+-- A transitive dependency: data's interface names `pkg::leaf::Leaf`, which
+-- the caller may not name.
+#guard
+  let u := typeNameAt (pkgP ["leaf", "Leaf"])
+  let k := lookAt (input throughData rootMod) dataMod dataIface u
+  k.startsWith "found" && k == lookAt throughData dataMod dataIface u
+#guard
+  let u := typeNameAt (pkgP ["leaf", "Leaf"])
+  lookAt (without (input throughData rootMod) leaf.interfaceFile) dataMod dataIface u !=
+    lookAt (input throughData rootMod) dataMod dataIface u
+
+-- A missing interface record: the miss is a miss in both programs.
+private def pendingMissing : Program := without pendingChecks dataIface
+
+#guard
+  let u := calleeUse (pkgP ["data", "later"])
+  let k := lookAt (input pendingMissing rootMod) rootMod rootMain u
+  !k.startsWith "found" && k == lookAt pendingMissing rootMod rootMain u
+#guard
+  let u := calleeUse (pkgP ["data", "later"])
+  lookAt (input pendingMissing rootMod) rootMod rootMain u !=
+    lookAt (input pendingChecks rootMod) rootMod rootMain u
+
+-- An alias: the bundle's record names `std::x::f` by an item alias `g`.
+private def itemAlias : Program :=
+  bundle [.aliasItem { name := "g", upper := false, path := BundleSelection.target, site := BundleSelection.site }]
+
+#guard
+  let k := lookAt (input itemAlias rootMod) rootMod stdBundleFile (calleeUse (here "g"))
+  k.startsWith "found" && k == lookAt itemAlias rootMod stdBundleFile (calleeUse (here "g"))
+#guard
+  lookAt (without (input itemAlias rootMod) x.interfaceFile) rootMod stdBundleFile (calleeUse (here "g")) !=
+    lookAt (input itemAlias rootMod) rootMod stdBundleFile (calleeUse (here "g"))
+
+-- A bound package: the caller names `other::x::f` through its graph's binding.
+#guard
+  let k := lookAt (input boundWithEntries rootMod) rootMod stdBundleFile (calleeUse otherPath)
+  k.startsWith "found" && k == lookAt boundWithEntries rootMod stdBundleFile (calleeUse otherPath)
+#guard
+  lookAt (without (input boundWithEntries rootMod) hostModule.interfaceFile) rootMod stdBundleFile
+      (calleeUse otherPath) !=
+    lookAt (input boundWithEntries rootMod) rootMod stdBundleFile (calleeUse otherPath)
+
+-- A function with an interface header and a body is found at its header,
+-- whose record the restricted program holds without the body's.
+private def signScope (q : Program) : Option (ModId × FileId × Bool) :=
+  (Kernel.L3.inventoryScope fixtureParams l3Fixture q dataMod "sign_of" (· == .func)).map
+    fun s => (s.m, s.f, s.d.body)
+
+#guard
+  signScope (input pendingChecks rootMod) == some (dataMod, dataIface, false) &&
+    signScope (input pendingChecks rootMod) == signScope pendingChecks
+#guard signScope (without (input pendingChecks rootMod) dataIface) != signScope (input pendingChecks rootMod)
+
+-- A bundle that selects no library module requests no interface. A
+-- qualified use whose role admits no module domain is a qualified miss in
+-- both programs, although the source program's library declares the path.
+#guard
+  let p := bundle []
+  let u : Kernel.NameUse := { calleeUse BundleSelection.target with admits := [.nominalType] }
+  requests p rootMod == [] && lookAt (input p rootMod) rootMod stdBundleFile u == "qualified" &&
+    lookAt p rootMod stdBundleFile u == "qualified" &&
+    (lookAt p rootMod stdBundleFile (calleeUse BundleSelection.target)).startsWith "found"
+
+/-! ## Typing in a module's input (#1560)
+
+Each control types every declaration of the queried module in its input
+and in the source program, and compares what `ModuleInput.Typing`
+compares: each declaration's typing reports, argument reports, const slot
+reports, TYPE-9 questions and placement reports, and the module's
+per-declaration and CONST-2 reports. -/
+
+/-- Each declaration of `m` in `q`, typed with `inv`, as the text of the
+parts `declarationReads` compares. -/
+private def declarationParts (q : Program) (inv : Inventory) (m : ModId) : List String :=
+  (moduleDecls q m).map fun (f, d) =>
+    let sc := Kernel.NameScope.of fixtureParams l3Fixture q m f d
+    let x := Kernel.typeDeclState sc inv
+    let qs := Kernel.type9Questions sc x.2
+    reprStr (x.1.staged, Kernel.argumentReports sc inv x.1.staged,
+      (d.constSlots sc).flatMap Kernel.ConstSlot.faults, qs, Kernel.placementReports inv qs)
+
+/-- The checks of `m` with the source program's inventory. -/
+private def originalChecks (p : Program) (m : ModId) : Kernel.ModuleChecks :=
+  Kernel.moduleChecks fixtureParams l3Fixture p m (Inventory.ofProgram fixtureParams l3Fixture p)
+    p.nominals p.unitOrdinal
+
+private def typingAgrees (p : Program) (m : ModId) : Bool :=
+  let i := L3.ModuleInput.read p m
+  let c := i.checks fixtureParams l3Fixture
+  let o := originalChecks p m
+  declarationParts i.program (invOf p m) m ==
+      declarationParts p (Inventory.ofProgram fixtureParams l3Fixture p) m &&
+    c.perDecl == o.perDecl && c.constants == o.constants
+
+/-- The rules of `m`'s per-declaration reports in the source program. -/
+private def declRules (p : Program) (m : ModId) : List String :=
+  (originalChecks p m).perDecl.map (·.2.rule)
+
+private def u8Result : Sig := u8Sig
+
+/-- `data`'s interface: `Pages`, whose field is paged, `Plain`, an
+interface `I` with a member `run`, its binding `B` to `one`, `one`'s
+header and a const `limit`. -/
+private def typingItems : List ItemView :=
+  [.decl { kind := .struct, name := "Pages", isPublic := true, site := ⟨dataIface, 0, 15⟩,
+           fields := [{ name := "elements", ty := tyN "Paged" [tyP "u64"], site := ⟨dataIface, 18, 39⟩ }] },
+   .decl { kind := .struct, name := "Plain", isPublic := true, site := ⟨dataIface, 40, 55⟩,
+           fields := [{ name := "value", ty := tyP "u64", site := ⟨dataIface, 58, 70⟩ }] },
+   .decl { kind := .interface, name := "I", isPublic := true, site := ⟨dataIface, 72, 80⟩,
+           members := [{ name := "run", sig := { results := [{ name := "result", ty := tyP "u8" }],
+                                                 row := [.lit "pure"] },
+                         site := ⟨dataIface, 82, 110⟩ }] },
+   .decl { kind := .func, name := "one", isPublic := true, doc := true, header := u8Result,
+           site := ⟨dataIface, 112, 150⟩ },
+   .decl { kind := .binding, name := "B", isPublic := true, bindsTo := some (here "I", []),
+           entries := [{ member := "run", fn := here "one", site := ⟨dataIface, 170, 179⟩ }],
+           site := ⟨dataIface, 152, 168⟩ },
+   .decl { kind := .constDecl, name := "limit", isPublic := true, constTy := tyP "u8",
+           cvalue := [.num 3 "u8"], site := ⟨dataIface, 182, 210⟩ }]
+
+/-- `pkg::data: []; pkg: [pkg::data];`, `data`'s interface and `one`'s
+body, and the root module's `main.wf` items. -/
+private def typingProgram (items : List ItemView) : Program :=
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := typingItems }),
+     (dataSign, { items := [.decl (fnDef "one" dataSign 0 10 [retAtom (lit "1" "u8" (signAt 19 23)) (signAt 12 24)])] }),
+     (rootMain, { items }), (rootIface, {})]
+
+/-- `struct Holder { inner: pkg::data::name; }`. -/
+private def holding (name : String) : Program :=
+  typingProgram
+    [.decl { kind := .struct, name := "Holder", site := mainAt 0 15,
+             fields := [{ name := "inner", ty := [.name (pkgP ["data", name]) 0], site := mainAt 18 45 }] }]
+
+-- A field of a type from `data`'s interface whose part is paged: TYPE-9
+-- refuses it alike in the input and in the source program.
+#guard typingAgrees (holding "Pages") rootMod && (declRules (holding "Pages") rootMod).contains "TYPE-9"
+-- A field of a plain type from `data`'s interface is placed in both.
+#guard typingAgrees (holding "Plain") rootMod && !(declRules (holding "Plain") rootMod).contains "TYPE-9"
+
+/-- `fn outer<interface pkg::data::I>() -> result: u8 pure { return
+pkg::data::I::run(); }` and `fn caller() -> result: u8 pure { return
+outer::<pkg::data::B>(); }`: a member call through `data`'s binding. -/
+private def throughBinding : Program :=
+  typingProgram
+    [.decl (fnDef "outer" rootMain 0 40
+       [stmt (.ret [.call (callW (pkgP ["data", "I"]) (mainAt 50 58) (member := some "run"))]) (mainAt 43 59)]
+       { u8Sig with generics := [{ name := "I", kind := "interface", group := some (pkgP ["data", "I"]) }] }),
+     .decl (fnDef "caller" rootMain 62 90
+       [stmt (.ret [.call (callW (here "outer") (mainAt 100 128) [] [[.name (pkgP ["data", "B"]) 0]])])
+         (mainAt 93 129)])]
+
+#guard typingAgrees throughBinding rootMod && declRules throughBinding rootMod == []
+
+/-- `alias limit = pkg::data::limit;`, `const total: u8 = limit;` and
+`fn caller() -> result: u8 pure { let k = limit; return pkg::data::one(); }`. -/
+private def importedUses : Program :=
+  typingProgram
+    [pathAlias "limit" false ["data", "limit"] rootMain 0 30,
+     .decl { kind := .constDecl, name := "total", constTy := tyP "u8", cvalue := [.ident "limit"],
+             site := mainAt 32 56 },
+     .decl (fnDef "caller" rootMain 58 90
+       [stmt (.letE "k" (.atom (rd "limit" (mainAt 101 106)))) (mainAt 93 107),
+        stmt (.ret [.call (callW (pkgP ["data", "one"]) (mainAt 117 134))]) (mainAt 110 135)])]
+
+#guard typingAgrees importedUses rootMod && declRules importedUses rootMod == [] &&
+  (originalChecks importedUses rootMod).constants == []
+
+/-- `fn caller() -> result: u8 pure { return pkg::data::B::run(); }`: the
+qualified callee names a binding, which no member call admits. -/
+private def bindingCallee : Program :=
+  typingProgram
+    [.decl (fnDef "caller" rootMain 0 30
+       [stmt (.ret [.call (callW (pkgP ["data", "B"]) (mainAt 40 60) (member := some "run"))]) (mainAt 33 61)])]
+
+-- The failed lookup's TYPE-6 report is the same in the input and the
+-- source program.
+#guard typingAgrees bindingCallee rootMod && declRules bindingCallee rootMod == ["TYPE-6"]
+
+/-! ## Expansions and CONST-2's environments (#1557)
+
+Each control compares what `ModuleInput.Expansions` and `Environments`
+compare: FN-3 condition 7's reports, each own const's named value, and
+the const environment of each requested interface, in the module's input
+and in the source program. -/
+
+/-- The const environments of `m`'s requested interfaces, in the input and
+in the source program. -/
+private def envsAgree (p : Program) (m : ModId) : Bool :=
+  let i := L3.ModuleInput.read p m
+  i.interfaces.all fun n =>
+    interfaceConstEnv fixtureParams l3Fixture i.program (invOf p m) (interfaceDepth i.program) n ==
+      interfaceConstEnv fixtureParams l3Fixture p (Inventory.ofProgram fixtureParams l3Fixture p) (interfaceDepth p) n
+
+/-- FN-3 condition 7's reports and each own const's named value, in the
+input and in the source program. -/
+private def expansionsAgree (p : Program) (m : ModId) : Bool :=
+  let i := L3.ModuleInput.read p m
+  (i.checks fixtureParams l3Fixture).bindings == (originalChecks p m).bindings &&
+    (moduleDecls p m).all fun (f, d) =>
+      d.kind != .constDecl ||
+        namedConstInt (Kernel.NameScope.of fixtureParams l3Fixture i.program m f d) (.decl m d.name) d ==
+          namedConstInt (Kernel.NameScope.of fixtureParams l3Fixture p m f d) (.decl m d.name) d
+
+/-- The const environment of `n`'s interface in the source program. -/
+private def envOf (p : Program) (n : ModId) : ConstEnv :=
+  interfaceConstEnv fixtureParams l3Fixture p (Inventory.ofProgram fixtureParams l3Fixture p) (interfaceDepth p) n
+
+/-- `data`'s interface items, its implementation's items and the root
+module's `main.wf` items. -/
+private def twoModules (dataItems sign rootItems : List ItemView) : Program :=
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := dataItems }), (dataSign, { items := sign }), (rootMain, { items := rootItems }),
+     (rootIface, {})]
+
+private def constAt (name ty : String) (v : List CVTok) (s : Site) (pub : Bool := false) : DeclView :=
+  { kind := .constDecl, name, isPublic := pub, constTy := tyP ty, cvalue := v, site := s }
+
+/-- `alias limit = pkg::data::limit; const total: ty = limit;` beside
+`typingItems`, `data`'s implementation holding a private const or not. -/
+private def importedAt (ty : String) (hidden : Bool) : Program :=
+  let spare := constAt "spare" "u8" [.num 9 "u8"] ⟨dataSign, 30, 50⟩
+  twoModules typingItems (if hidden then [.decl spare] else [])
+    [pathAlias "limit" false ["data", "limit"] rootMain 0 30,
+     .decl (constAt "total" ty [.ident "limit"] (mainAt 32 56))]
+
+-- An imported const of the type it is read at: no CONST-2 report in
+-- either program, whatever `data`'s implementation holds.
+#guard [false, true].all fun hidden =>
+  let p := importedAt "u8" hidden
+  input p rootMod == input (importedAt "u8" false) rootMod &&
+    envsAgree p rootMod && expansionsAgree p rootMod && typingAgrees p rootMod &&
+    (originalChecks p rootMod).constants == [] && (envOf p dataMod).any (·.1 == "limit")
+-- Read at another type: the same CONST-2 report in both.
+#guard [false, true].all fun hidden =>
+  let p := importedAt "u16" hidden
+  envsAgree p rootMod && expansionsAgree p rootMod && typingAgrees p rootMod &&
+    ((originalChecks p rootMod).constants.map (·.2.rule)).contains "CONST-2"
+
+/-- `leaf` declares `base`; `data` reads it through an alias as `limit`;
+the root module reads `limit` through an alias as `total`. -/
+private def aliasChain (v : Int := 3) : Program :=
+  let f := leaf.interfaceFile
+  moduleProgram (leaf.dir :: signFiles.1) (f :: signFiles.2)
+    { rows := [row ["leaf"] [], row ["data"] [pkgP ["leaf"]], row [] [pkgP ["data"]]] }
+    [(dataIface, { items := [pathAlias "base" false ["leaf", "base"] dataIface 0 25,
+                             .decl (constAt "limit" "u8" [.ident "base"] ⟨dataIface, 30, 50⟩ true)] }),
+     (rootIface, {}),
+     (rootMain, { items := [pathAlias "limit" false ["data", "limit"] rootMain 0 30,
+                            .decl (constAt "total" "u8" [.ident "limit"] (mainAt 32 56))] }),
+     (f, { items := [.decl (constAt "base" "u8" [.num v "u8"] ⟨f, 0, 20⟩ true)] })]
+
+#guard
+  let p := aliasChain
+  envsAgree p rootMod && expansionsAgree p rootMod && typingAgrees p rootMod &&
+    (originalChecks p rootMod).constants == [] && (envOf p dataMod).any (·.1 == "limit")
+-- The environment sees the value at the end of the chain: another value
+-- there gives another environment.
+#guard envOf (aliasChain 3) dataMod != envOf (aliasChain 4) dataMod
+
+/-- `data`'s `a` and `b` name each other; the root module reads `a`. -/
+private def cyclicConsts : Program :=
+  twoModules
+    [.decl (constAt "a" "u8" [.ident "b"] ⟨dataIface, 0, 20⟩ true),
+     .decl (constAt "b" "u8" [.ident "a"] ⟨dataIface, 21, 40⟩ true)] []
+    [pathAlias "a" false ["data", "a"] rootMain 0 30, .decl (constAt "total" "u8" [.ident "a"] (mainAt 32 56))]
+
+-- Neither program gives the cycle a value.
+#guard
+  let p := cyclicConsts
+  envsAgree p rootMod && expansionsAgree p rootMod && typingAgrees p rootMod && (envOf p dataMod).isEmpty
+
+/-- `interface J<T> {}`, `binding P = J<Q>;` and `binding Q = J<P>;`. -/
+private def bindingCycle : Program :=
+  let j : DeclView := { kind := .interface, name := "J", header := { generics := [{ name := "T" }] },
+                        site := mainAt 0 10 }
+  let b (name other : String) (a : Nat) : DeclView :=
+    { kind := .binding, name, bindsTo := some (here "J", [tyN other]), site := mainAt a (a + 18) }
+  twoModules typingItems [] [.decl j, .decl (b "P" "Q" 12), .decl (b "Q" "P" 32)]
+
+-- FN-3 condition 7 reports the cycle alike.
+#guard expansionsAgree bindingCycle rootMod && typingAgrees bindingCycle rootMod &&
+  !(originalChecks bindingCycle rootMod).bindings.isEmpty
+
+/-- `alias Run = pkg::data::I;`, `fn outer<interface Run>() -> result: u8
+pure { return Run::run(); }` and a caller that applies `outer` to
+`pkg::data::B` twice. -/
+private def aliasedGroup : Program :=
+  let call (a : Nat) := stmt (.ret [.call (callW (here "outer") (mainAt a (a + 28)) [] [[.name (pkgP ["data", "B"]) 0]])])
+    (mainAt (a - 7) (a + 29))
+  typingProgram
+    [pathAlias "Run" true ["data", "I"] rootMain 0 20,
+     .decl (fnDef "outer" rootMain 22 60
+       [stmt (.ret [.call (callW (here "Run") (mainAt 70 78) (member := some "run"))]) (mainAt 63 79)]
+       { u8Sig with generics := [{ name := "I", kind := "interface", group := some (here "Run") }] }),
+     .decl (fnDef "caller" rootMain 82 200 [call 130, call 170])]
+
+#guard expansionsAgree aliasedGroup rootMod && typingAgrees aliasedGroup rootMod
+
+/-- The root module's `binding R = pkg::data::I<pkg::data::B>;`. -/
+private def forwarder : DeclView :=
+  { kind := .binding, name := "R", bindsTo := some (pkgP ["data", "I"], [[.name (pkgP ["data", "B"]) 0]]),
+    site := mainAt 0 40 }
+
+/-- `data`'s public `interface I<const a: u64> {}`, `binding C = I<5>;` and
+`binding B = I<C>;` beside `forwarder`, `data`'s implementation holding a
+private const or not. R's position 0 is B's, which is C's 5. -/
+private def forwarded (c : Nat) (hidden : Bool) : Program :=
+  let i : DeclView := { kind := .interface, name := "I", isPublic := true, site := ⟨dataIface, 0, 18⟩,
+                        header := { generics := [{ name := "a", kind := "const", ty := tyP "u64" }] } }
+  let bind (name : String) (arg : TyW) (a : Nat) : DeclView :=
+    { kind := .binding, name, isPublic := true, bindsTo := some (here "I", [arg]), site := ⟨dataIface, a, a + 18⟩ }
+  let spare := constAt "spare" "u8" [.num 9 "u8"] ⟨dataSign, 30, 50⟩
+  twoModules [.decl i, .decl (bind "C" [.const { left := .num c }] 20), .decl (bind "B" (tyN "C") 40)]
+    (if hidden then [.decl spare] else []) [.decl forwarder]
+
+/-- What R's position `j` reads in `q` at the fuel `stepSlot` gives it: the
+owning binding's module, file and name, its token and its const. -/
+private def forwardedRead (q : Program) (j : Nat) : Option (ModId × FileId × String × Nat × ConstW) :=
+  let sc := Kernel.NameScope.of fixtureParams l3Fixture q rootMod rootMain forwarder
+  (Kernel.bindingConst (Kernel.L3.FullArguments.bound q) sc j).map fun (o, tok, c) => (o.m, o.f, o.d.name, tok, c)
+
+-- A const position forwarded through two of another module's bindings
+-- reads the same binding, token and const in both programs: C's 5.
+#guard [false, true].all fun hidden =>
+  let p := forwarded 5 hidden
+  forwardedRead (L3.ModuleInput.read p rootMod).program 0 == forwardedRead p 0 &&
+    (forwardedRead p 0).map (fun (_, _, name, _, c) => (name, c)) == some ("C", { left := .num 5 }) &&
+    expansionsAgree p rootMod
+-- The read sees the const at the end of the chain: another const there
+-- gives another read.
+#guard forwardedRead (forwarded 5 false) 0 != forwardedRead (forwarded 6 false) 0
 
 end InputChecks
 
@@ -407,5 +832,124 @@ private def expectedOwners : List String :=
       L3.LayoutReports.keys r.cycle ==
         ("Start" :: (List.range 9).map fun i => s!"D{i}").map (fun n => (DeclId.program rootMod n, 0))
   | _ => false
+
+-- The module's own input at both private depths: the explicit inventory
+-- returns along the same 512 steps, and the input's TYPE-2 reports equal
+-- the whole program's, site and payload included.
+#guard
+  let start := Ty.named (.program rootMod "Start") [] []
+  [false, true].all fun deep =>
+    let p := nestedLayout deep
+    let i := L3.ModuleInput.read p rootMod
+    let own := i.inventory fixtureParams l3Fixture
+    let whole := Inventory.ofProgram fixtureParams l3Fixture p
+    let steps := match L3.LayoutSearch.search own .belowRoot start,
+        L3.LayoutSearch.search whole .belowRoot start with
+      | .found r, .found s =>
+        r.cycle.length == 512 && L3.LayoutReports.keys r.cycle == L3.LayoutReports.keys s.cycle
+      | _, _ => false
+    let faults := layoutCycleFaults fixtureParams l3Fixture i.program own i.nominals i.order rootMod
+    steps && faults.length == 1 &&
+      faults == layoutCycleFaults fixtureParams l3Fixture p whole p.nominals p.unitOrdinal rootMod &&
+      (tagged (L3.ModuleInput.judgments fixtureParams l3Fixture) p rootMod).filter
+          (fun (_, r) => r.rule == "TYPE-2") ==
+        (tagged (chapter6Judgments fixtureParams l3Fixture) p rootMod).filter
+          (fun (_, r) => r.rule == "TYPE-2")
+
+
+-- The summary and placement tables of the input's explicit inventory
+-- equal the whole program's at every key the input declares, the queried
+-- module's own among them.
+private def tablesAgree (p : Program) (m : ModId) : Bool :=
+  let own := (L3.ModuleInput.read p m).inventory fixtureParams l3Fixture
+  let whole := Inventory.ofProgram fixtureParams l3Fixture p
+  let tables := [copyFollow, dropFollow, eqFollow, constFollow].map fun P =>
+    (summaries P own, summaries P whole)
+  let places := (placeSummaries own, placeSummaries whole)
+  let ks := Kernel.keys own
+  ks.any (fun k => match k.1 with | .program n _ => n == m | _ => false) &&
+    ks.all fun k => tables.all (fun (s, t) => Table.get s k == Table.get t k) &&
+      PlaceTable.get places.1 k == PlaceTable.get places.2 k
+
+#guard tablesAgree (nestedLayout false) rootMod && tablesAgree (nestedLayout true) rootMod
+#guard tablesAgree (InputChecks.acrossRecords BundleSelection.direct) BundleSelection.x
+#guard tablesAgree (InputChecks.withLoop BundleSelection.direct) BundleSelection.x
+
+/-! ## Pair 4: an operation result naming another module's private type
+
+The chapter 6 judgments are quantified over every supplier, including one
+`externalAt` refuses. Here the same supplier gives `imin` a result that
+neither its operands nor its type arguments name, and the two programs
+differ only in whether `data::Hidden` in `data/sign.wf` is `nocopy`. The
+caller compares the result with itself. -/
+
+private def hidden : Ty := .named (.program dataMod "Hidden") [] []
+
+private def supplying (t : Ty) : L3Params :=
+  { l3Fixture with opResult := fun op xs ys =>
+      if op == "imin" then some t else l3Fixture.opResult op xs ys }
+
+private def compareResult (restricted : Bool) : Program :=
+  let other : DeclView :=
+    { kind := .struct, name := "Hidden", site := signAt 0 20,
+      modifier := if restricted then .nocopy else .none,
+      fields := [{ name := "value", ty := tyP "u8", site := signAt 21 30 }] }
+  let a := lit "1" "u8" (mainAt 32 36)
+  let b := lit "2" "u8" (mainAt 38 42)
+  let caller := fnDef "test" rootMain 0 18
+    [letCall "x" (callW (here "imin") (mainAt 27 43) [("", a), ("", b)]) (mainAt 19 44),
+     stmt (.ret [.infix "==" (rd "x" (mainAt 52 53)) (rd "x" (mainAt 57 58)) (mainAt 52 58)]) (mainAt 45 59)]
+    { results := [{ name := "r", ty := tyN "Bool" }], row := [.lit "pure"] }
+  moduleProgram signFiles.1 signFiles.2 { rows := [row ["data"] [], row [] [pkgP ["data"]]] }
+    [(dataIface, {}), (dataSign, { items := [.decl other] }), (rootIface, {}),
+     (rootMain, { items := [.decl caller] })]
+
+private def callerReports (l3 : L3Params) (p : Program) :=
+  tagged (chapter6Judgments fixtureParams l3) p rootMod
+
+#guard ScopeView.of closureScope (compareResult false) rootMod ==
+  ScopeView.of closureScope (compareResult true) rootMod
+#guard callerReports l3Fixture (compareResult false) == []
+#guard callerReports l3Fixture (compareResult true) == []
+-- externalAt reads the raw supplier, so both programs keep failing it.
+#guard [false, true].all fun b => !(L3.externalResults fixtureParams (supplying hidden) (compareResult b))
+#guard callerReports (supplying hidden) (compareResult false) ==
+  callerReports (supplying hidden) (compareResult true)
+-- The restricted input of #1555 gives the same reports as the whole program.
+#guard [false, true].all fun b =>
+  tagged (L3.ModuleInput.judgments fixtureParams (supplying hidden)) (compareResult b) rootMod ==
+    callerReports (supplying hidden) (compareResult b)
+
+/-! The read both typing rules use. It keeps a result whose program types
+come from the operands or the type arguments, at any depth, and withholds
+one that names any other program type. -/
+
+private def readAt (t : Ty) (ts us : List Ty) : Option Ty := (supplying t).readResult "imin" ts us
+
+private def option (t : Ty) : Ty := Ty.prelude "Option" [t]
+
+#guard readAt hidden [] [Ty.u8, Ty.u8] == none
+#guard readAt (option hidden) [] [Ty.u8, Ty.u8] == none
+#guard readAt (.run false hidden) [] [Ty.u8, Ty.u8] == none
+#guard readAt (option (.named (.program rootMod "Hidden") [] [])) [] [hidden] == none
+#guard readAt (option (option hidden)) [] [Ty.u8, option Ty.u8] == none
+#guard readAt Ty.bool [] [Ty.u8, Ty.u8] == some Ty.bool
+#guard readAt hidden [] [hidden] == some hidden
+#guard readAt hidden [option hidden] [Ty.u8] == some hidden
+#guard readAt (.run true (option hidden)) [] [Ty.u8, .run false (option hidden)] ==
+  some (.run true (option hidden))
+#guard readAt (Ty.result hidden Ty.overflow) [] [hidden] == some (Ty.result hidden Ty.overflow)
+
+/-! A supplier that is the operation table is read unchanged. `==` is the
+row whose operands may be program types: at two `data::Hidden` operands its
+Result type is `Bool`, which names no program type. -/
+
+private def tableAt (p : Program) : L3Params :=
+  { l3Fixture with opResult := opRowType (Inventory.ofProgram fixtureParams l3Fixture p) [] }
+
+#guard (tableAt (compareResult false)).readResult "==" [] [hidden, hidden] == some Ty.bool
+#guard [false, true].all fun b =>
+  (tableAt (compareResult b)).readResult "==" [] [hidden, hidden] ==
+    (tableAt (compareResult b)).opResult "==" [] [hidden, hidden]
 
 end Kernel.Modules.Fixtures

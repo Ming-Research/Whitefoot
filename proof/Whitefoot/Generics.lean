@@ -84,16 +84,28 @@ def constSteps (sc : NameScope) (pt : Point) (start : Nat) (items : List TyW) : 
     (acc.1 + it.length, constItemSteps sc pt acc.1 it :: acc.2)) (start, [])
   parts.2.reverse.flatten
 
-/-- Follow one position. FN-3 condition 7 rejects repeated bindings.
-Each step on an acyclic path uses a distinct module-qualified key. -/
-def bindingConst : Nat → NameScope → Nat → Option (NameScope × Nat × ConstW)
-  | 0, _, _ => none
-  | fuel + 1, src, j => do
+/-- Follow one position, reading each binding scope at most once. `seen`
+holds the keys of the scopes already read on this chain. A position can
+lead back to a binding at another position, so without `seen` a cyclic
+chain could still end, and only at a fuel larger than the program's key
+count. With it a chain reads distinct keys, so its result is the same at
+every fuel from `FullArguments.bound`. An accepted program repeats none:
+FN-3 condition 7 rejects a cycle within a module, and the module graph is
+acyclic across modules. -/
+def bindingConstFrom : Nat → List L3.FullArguments.Key → NameScope → Nat →
+    Option (NameScope × Nat × ConstW)
+  | 0, _, _, _ => none
+  | fuel + 1, seen, src, j =>
+    if L3.FullArguments.key src ∈ seen then none else do
     let (_, args) ← src.d.bindsTo
     match (constSteps src none 1 args)[j]? with
     | some (.direct tok c) => return (src, tok, c)
-    | some (.binding _ next k) => bindingConst fuel next k
+    | some (.binding _ next k) => bindingConstFrom fuel (L3.FullArguments.key src :: seen) next k
     | _ => none
+
+/-- Follow one position from a chain that has read no binding yet. -/
+def bindingConst (fuel : Nat) (src : NameScope) (j : Nat) : Option (NameScope × Nat × ConstW) :=
+  bindingConstFrom fuel [] src j
 
 /-- The application and final header position identify one check. The
 expression may have been written in another module. Keep its origin
@@ -397,9 +409,9 @@ def concreteArg (s : String) : Bool :=
 -- spec FN-3 2178c70e628856fa
 -- spec FN-3 5cb1d07f9afe2221
 /-- FN-3 on a declaration's generic list and on an interface's members: each
-bound's and group use's lookup; a group introduction writes one fresh binder
-for each of its interface's header parameters, none a literal or a concrete
-type, and declares those binders and one function parameter per member,
+bound's and group use's lookup; a group introduction names an interface, a
+binding being condition 3, and writes one fresh binder for each of its
+interface's header parameters, none a literal or a concrete type, and declares those binders and one function parameter per member,
 whose identities are hygienic (`DeclView.localDecls`); an interface's members have
 distinct names; and an interface's header holds no group introduction and no
 function parameter. Condition 8 reports the offending parameter, using the
@@ -423,7 +435,8 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
             if g.binders.length != n || g.binders.any concreteArg || kinds then
               [(Modules.Stage.semantic, condRej "FN-3" 3 d.site [q.text, s!"{g.binders}", s!"{n} header parameters"])]
             else []
-          | none => []
+          | none =>
+            [(Modules.Stage.semantic, condRej "FN-3" 3 d.site [q.text, "the introduction names no interface"])]
       | none => []
     bound ++ group
   let members : List Staged := (indexed d.members).filterMap fun (k, mem) =>
@@ -437,6 +450,10 @@ def groupFaults (sc : NameScope) (d : DeclView) : List Staged :=
         else none
     else []
   gens ++ members ++ header
+
+def bindUse (q : Modules.Path) (s : Site) : NameUse :=
+  { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
+    rule := "FN-3", cond := 1, point := none, site := s }
 
 -- spec FN-3 cd77466572724049
 -- spec FN-3 3974609e4cd6b4db
@@ -458,12 +475,13 @@ def bindingFaults (sc : NameScope) (d : DeclView) : List Staged :=
   | none => []
   | some (q, args) =>
     let site := (d.sitesAt 0 0 d.site).argument
-    let use : NameUse := { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-                           rule := "FN-3", cond := 1, point := none, site }
+    let use := bindUse q site
     match lookup sc use with
     | .error miss => ((missRejection use miss).map fun r => (Modules.Stage.resolution, r)).toList
-    | .ok (.target (.decl _ i) _) =>
-      let ps := nominalParams sc q none
+    | .ok (.target (.decl r i) _) =>
+      -- Use the interface just resolved. A type parameter of the same
+      -- spelling is not a candidate for the binding's interface.
+      let ps := ((scopeOf sc r i).map fun dst => expandParams dst i.header.generics).getD []
       match (expandArgs sc none site args).1 with
       | none => []
       | some xs =>
@@ -757,8 +775,7 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
   match d.bindsTo with
   | none => []
   | some (q, args) =>
-    match lookup sc { path := q, domain := .nominal, admits := [.interface], role := "binding interface",
-                      point := none, site := d.site } with
+    match lookup sc (bindUse q d.site) with
     | .ok (.target (.decl ir i) _) =>
       match scopeOf sc ir i, (expandArgs sc none d.site args).1 with
       | some isc, some app =>
@@ -770,6 +787,26 @@ def entryFaults (sc : NameScope) (d : DeclView) : List Staged :=
           (refineActual sc e.site e.member formal actual).map fun r => (Modules.Stage.semantic, r)
       | _, _ => []
     | _ => []
+
+/-- Refinement can reject only at the entry whose actual signature it
+compared. This does not require the other entries to be readable. -/
+theorem entryFaults_origin {sc : NameScope} {d : DeclView} {bad : Staged}
+    (h : bad ∈ entryFaults sc d) :
+    bad.2.rule = "FN-4" ∧ ∃ e ∈ d.entries, bad.2.site = e.site := by
+  unfold entryFaults at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  obtain ⟨e, member, found⟩ := List.mem_filterMap.mp h
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp rest
+  split at result <;> try contradiction
+  obtain ⟨r, reported, rfl⟩ := Option.map_eq_some_iff.mp result
+  unfold refineActual at reported
+  obtain ⟨_, _, fault⟩ := Option.bind_eq_some_iff.mp reported
+  unfold refines at fault
+  dsimp only at fault
+  repeat' first | (cases fault <;> exact ⟨rfl, e, member, rfl⟩) | split at fault
 
 private def rawCount (w : TyW) : Nat :=
   (w.filter fun | .fnArg .. => true | _ => false).length

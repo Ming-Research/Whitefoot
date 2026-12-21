@@ -612,8 +612,8 @@ theorem Good.exit (ha : Good allow a) (ns : List String) : Good allow (a.exit ns
   exact List.mem_filter.mpr ⟨ha.liveScope x hm, hn⟩
 
 theorem Good.bindRef (ha : Good allow a) (x : String) {ls : List (Loc Ty)} (hl : Paths allow ls)
-    (subjects : List (Loc Ty × RPlace Ty) := []) :
-    Good allow (a.bindRef x ls subjects) := by
+    (subjects : RefSubjects Ty := {}) {capturedRange : Bool} :
+    Good allow (a.bindRef x ls subjects capturedRange) := by
   refine ⟨ha.liveScope, ha.liveNodup, (ha.holders.filter _).append ?_ ?_⟩
   · exact ⟨by simp, by simpa using hl⟩
   · intro u hu v hv
@@ -641,8 +641,16 @@ theorem Good.invalidate (ha : Good allow a) (c : Ctx Ty) (e : InvEv (Loc Ty) Str
   intro x hx
   split <;> exact ⟨rfl, ha.holders.paths x hx⟩
 
+theorem Good.withBoundWrites (ha : Good allow a) (ws : List (BoundWrite Ty)) :
+    Good allow { a with boundWrites := ws } :=
+  ⟨ha.liveScope, ha.liveNodup, ha.holders⟩
+
+theorem Good.recordWrite (ha : Good allow a) (ws : List (Loc Ty)) : Good allow (a.recordWrite ws) :=
+  ha.withBoundWrites _
+
 theorem Good.write (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) : Good allow (writeEffect c a p) := by
   unfold writeEffect
+  apply Good.recordWrite
   split
   · exact ha
   · exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
@@ -650,8 +658,9 @@ theorem Good.write (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) : Good allow
 theorem Good.consume (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) : Good allow (consumeEffect c a p) := by
   unfold consumeEffect
   split
-  · exact (ha.invalidate _ _ _).kill _
-  · exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
+  · exact ((ha.invalidate _ _ _).kill _).recordWrite _
+  · apply Good.recordWrite
+    exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem Good.leaf (ha : Good allow a) (c : Ctx Ty) (l : Leaf Ty) : Good allow (useLeaf c a l).1 := by
   cases l with
@@ -676,6 +685,7 @@ theorem Good.leaves (ha : Good allow a) (c : Ctx Ty) (ls : List (Leaf Ty)) : Goo
 theorem Good.window (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty) (k : Loc Ty → Loc Ty → Bool) :
     Good allow (endWindowRefs c a p w k) := by
   unfold endWindowRefs
+  apply Good.recordWrite
   exact fold_inv (Good allow) ha (fun _ h _ _ => h.invalidate _ _ _)
 
 theorem Good.call (ha : Good allow a) (c : Ctx Ty) (args : List (Arg Ty)) (ws : List (RPlace Ty))
@@ -706,7 +716,7 @@ theorem Good.pop (ha : Good allow a) (c : Ctx Ty) (p : RPlace Ty) (x : String) :
   · exact ha
   · split
     · exact ((ha.window _ _ _ _).write _ _).bind _
-    · exact ((ha.invalidate _ _ _).write _ _).bind _
+    · exact (((ha.recordWrite _).invalidate _ _ _).write _ _).bind _
 
 omit [DecidableEq Ty] in
 theorem resolved_extend {l : Loc Ty} {ss : List (StepR Ty)} (hl : Resolved l ∧ allow l.root)
@@ -779,7 +789,7 @@ theorem Good.form (ha : Good allow a) {c : Ctx Ty} {p : RPlace Ty} (x : String)
   split
   · exact ha
   · rename_i hok
-    apply ha.bindRef (subjects := lengthSubjects a p)
+    apply ha.bindRef (subjects := _)
     apply ha.resolve hd hn
     unfold formationRejection at hok
     split at hok
@@ -824,7 +834,7 @@ theorem Good.event (ha : Good allow a) (c : Ctx Ty) (e : Ev Ty)
     split
     · exact ha
     · split <;> first | exact h | exact h.write _ _
-  | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
+  | swap => simp only [evStep]; split <;> first | exact ha | exact ((ha.write _ _).write _ _).withBoundWrites _
   | read | test | storeRef | branch | transfer | join => exact ha
   | start _ args _ => exact ha.leaves c args
   | joinOne => exact (ha.write _ _).bind _
@@ -1128,7 +1138,7 @@ def BindingsFormed (allow : SRoot → Prop) (tc : TypeCells Ty) (pr : Nat → Qu
   (∀ x, allow (.refParam x)) ∧ ∀ j, j < b.nodes.length → ∀ e ∈ ((b.nodes[j]?).getD {}).evs,
     e.referentFormed (ctxAt tc pr b j) = true ∧ FormationRoot allow e
 
-theorem bindings_formed {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem bindings_formed {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
     (params : ∀ x, allow (.refParam x))
     (roots : ∀ n ∈ b.nodes, ∀ e ∈ n.evs, FormationRoot allow e) :
@@ -1262,7 +1272,7 @@ theorem nil_of_no_mem {α : Type} {xs : List α} (h : ∀ x ∈ xs, False) : xs 
   | nil => rfl
   | cons x _ => exact (h x (by simp)).elim
 
-theorem final_pass_for {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem final_pass_for {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hc : accepted tc ask prog = true) (hf : programFormed tc ask prog = true)
     (hb : prog[fn]? = some b) (params : ∀ x, allow (.refParam x))
     (roots : ∀ n ∈ b.nodes, ∀ e ∈ n.evs, FormationRoot allow e) :
@@ -1276,7 +1286,7 @@ theorem final_pass_for {prog : Program Ty} {ask : Nat → Nat → Query Ty → B
   obtain ⟨hp, hl⟩ := List.append_eq_nil_iff.mp hclean
   exact ⟨_, settle_pass tc (ask fn) b (summaryFuel b) [], he.2, he.1, hform, hp, hl⟩
 
-theorem final_pass {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem final_pass {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hc : accepted tc ask prog = true) (hf : programFormed tc ask prog = true)
     (hb : prog[fn]? = some b) :
     ∃ ex, FinalPass (fun _ => True) tc (ask fn) b (analyzeBody tc (ask fn) b).pass ex :=
@@ -1933,7 +1943,7 @@ theorem entry_transfer (hn : 0 < b.nodes.length)
   simp [input, passInput, ctxAt]
   exact ⟨fun _ => Iff.rfl, fun _ hx hv => (from_entry hx hv).1⟩
 
-theorem closed_at {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem closed_at {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b) (hk : k < b.nodes.length)
     (ha : (analyzeBody tc (ask fn) b).pass.ins[k]? = some (some a)) :
     ClosedAt b (analyzeBody tc (ask fn) b).pass k a := by
@@ -2043,7 +2053,7 @@ theorem FinalPass.back (h : FinalPass allow tc pr b po extra) (hk : k < b.nodes.
       exact (hg t ht).atHeader k _
     exact carries_back (h.good k) ga.holders hg' he fix.symm (List.mem_map.mpr ⟨o, hm, rfl⟩)
 
-theorem edge_transfer {prog : Program Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
+theorem edge_transfer {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty → Bool} {fn : Nat}
     (h : FinalPass allow tc (ask fn) b (analyzeBody tc (ask fn) b).pass extra)
     (hf : programFormed tc ask prog = true) (hb : prog[fn]? = some b)
     {node : Node Ty} (hn : b.nodes[j]? = some node) (he : k ∈ node.succ ∨ node.back = some k)

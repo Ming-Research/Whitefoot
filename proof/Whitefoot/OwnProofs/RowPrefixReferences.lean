@@ -130,7 +130,7 @@ private theorem held_selection_shape {s : Store} {r : Root} {sel : Sel}
 section
 variable {Ty : Type} [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty}
 
-private theorem formation_checks (clean : formationRejection c a p = none) :
+theorem formation_checks (clean : formationRejection c a p = none) :
     namesPart p = false ∧ rangeRejection c a p = none ∧ selectorRejection c p = none := by
   unfold formationRejection at clean
   cases hn : refToRefRejection c p <;> simp only [hn] at clean
@@ -145,7 +145,8 @@ private theorem formation_checks (clean : formationRejection c a p = none) :
   case some => contradiction
   cases hr : rangeRejection c a p <;> simp only [hr] at clean
   case some => contradiction
-  exact ⟨parts, rfl, clean⟩
+  cases hs : selectorRejection c p <;> simp [hs] at clean
+  exact ⟨parts, rfl, rfl⟩
 
 private theorem selector_injective (law : LawfulCells c.tc) (parts : namesPart p = false)
     (ranges : rangeRejection c a p = none) (selectors : selectorRejection c p = none) :
@@ -1002,7 +1003,7 @@ theorem references (d : RowContext C P Ty) (source : d.sourceRecords) (x : RowAc
 
 /-- The cut after every access of the row is the store the row leaves: no
 step of a row but its access changes the store. -/
-private theorem final_snapshot (d : RowContext C P Ty) :
+theorem final_snapshot (d : RowContext C P Ty) :
     d.snapshot (RowEvent.accesses d.events).length = some d.store := by
   obtain ⟨_, path⟩ : ∃ row,
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row d.store d.events :=

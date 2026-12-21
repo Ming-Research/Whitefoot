@@ -1,15 +1,42 @@
-# Design tree change log
+# Design tree change log (archived)
 
-Newest first. One entry per change of the tree: a dated title, `Nodes:`
-naming every node changed and `Summary:`; the owner's agent instructions own
-the form. Older entries also record refused amendments, a mechanism since
-retired, and carry an `Owner-approved:` line, a field since retired.
+The change record of the design tree up to 2026-12-20, newest first, one entry
+per change: a dated title, `Nodes:` naming every node changed and `Summary:`.
+It is frozen and nothing is added: a change to the design tree is recorded by
+its decisions in `design/decisions/` and by git history. `make design-ready`
+fails while `design/log.md` exists. Older entries also record refused
+amendments and a mechanism since retired, and carry an `Owner-approved:` line,
+a field since retired.
+
+## 2026-12-20 L4's state origins have a checked reading and a proof in four parts
+
+Nodes: language/soundness-proof
+
+Summary: For #1585 the architect chose option 1 of the question scope-of-the-state-origin-proof for the owner: this work merges an executable reading of `StateRootsHeld` over every interleaving of the hand-written graphs, with its controls, and a research record, and the proof is four further parts joined by their statements. The decision l4-state-origins-are-proved-in-four-parts records them and the rejected approach of proving the whole statement in one item, where one review would cover two to three and a half thousand lines and a rework at joins and backedges would reach every part written.
+
+## 2026-12-20 L4's proof of the owed step starts with the end-of-life fact in an item of its own
+
+Nodes: language/soundness-proof
+
+Summary: For #1605 the architect chose option 1 of `pending-step-split` for the owner. The decision l4-pending-step-is-proved-in-two-parts is renamed l4-pending-step-is-proved-in-three-parts: the end of life before a state release is an item of its own, which proves that a queued release of an object's root names an object whose life has ended, and `OwedStepAgrees` follows in items of its own, with the lemma that a consumption keeps the frames agreed with #1586 and #1587. The one item for both is recorded as replaced.
+
+## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
+
+Nodes: language/soundness-proof
+
+Summary: For #1167 the architect split the access proof of one child's replay for the owner: the lemmas the access and cleanup proofs both read of the starter's run and the child's run come first, in a part of their own. The decision one-child-replay-proof-has-seven-parts is renamed one-child-replay-proof-has-eight-parts, lists the new part beside #1169's position correction, records the replaced single access item and the rejected three-part split of the accesses.
 
 ## 2026-12-20 L4 states the two occupancy obligations of the shape at a row's end in parts
 
 Nodes: language/soundness-proof
 
 Summary: In #1518 the architect chose option 1 for the owner in state-origins version 1 and split version 2. The state-origins choice is the decision l4-separates-entry-state-from-local-statements, which reached main with #1517 together with the begin restriction of l4-atomic-entry-excludes-live-state-references. Decision l4-block-d-is-proved-in-thirty-two-parts is renamed l4-block-d-is-proved-in-thirty-five-parts: part 6c2 has four parts, the correction and the two occupancy statements first, then the two occupancy proofs and the composition at once, with one item recorded as replaced.
+## 2026-12-20 The one-child replay corrects its position before the cleanup proof
+
+Nodes: language/soundness-proof
+
+Summary: For #1169 the architect chose option 1 of `split` for the owner. The decision one-child-replay-proof-has-seven-parts, renamed from one-child-replay-proof-has-six-parts, adds a part: the correction of the replay position (the same walks for the child's objects, and no handle of one in an older object's root but the held state), which merges before #1614's cleanup proof. It records the rejected correction inside the cleanup part's own change.
+
 ## 2026-12-19 an empty waiting-frame spare leaves the heap count
 
 Nodes: library/system-interface/memory-statistics

@@ -17,7 +17,7 @@ variable {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
 
 /-! ## The fixed declarations -/
 
-private theorem fixed_find {id : DeclId} {d : Decl}
+theorem fixed_find {id : DeclId} {d : Decl}
     (found : (Inventory.of []).find? id = some d) :
     (Inventory.ofProgram pr l3 p).find? id = some d := by
   unfold Inventory.find? Inventory.of at found
@@ -171,7 +171,7 @@ theorem local_binder {d : DeclView} {x : LocalName}
       obtain ⟨arm, _, h⟩ := h
       cases eq : arm.head <;> simp [eq] at h
 
-private theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDecl}
+theorem local_index {sc : NameScope} {q : Modules.Path} {s : Site} {l : LocalDecl}
     (locals : sc.locals = localsOf sc.d)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true)
     (get : lookup sc (typeNameUse q none s) = .ok (.local l)) :

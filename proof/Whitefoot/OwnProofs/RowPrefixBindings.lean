@@ -119,7 +119,7 @@ private theorem binding_of_write {a : Access} {p : Place} {v : Held}
 
 /-- A write's binding record belongs to that access, which writes the
 whole root in the record. -/
-private theorem RowAdvance.binding_write {P : Type} {r : StrandReach} {row next : Row P}
+theorem RowAdvance.binding_write {P : Type} {r : StrandReach} {row next : Row P}
     {s t : Store} {a : Access} {added : List RowEvent}
     (step : RowAdvance r row s a added next t) {root : Root} {ts : List Place} {base : Option Place}
     (h : RowEvent.refBind root ts base ∈ added) :
@@ -190,7 +190,7 @@ private def RowRun.otherBinding (d : RowRun C P Ty)
     d.node.evs (RowEvent.accesses d.events) r ts base ||
   atomicBindMatches d.f.act d.node.evs r ts base
 
-private theorem RowRun.binding_formed (d : RowRun C P Ty) :
+theorem RowRun.binding_formed (d : RowRun C P Ty) :
     nodeFormed d.context d.input d.node.evs = true :=
   nodeFormed_of_programFormed d.reached.1.2.1 d.nodeAtRow
 
@@ -223,7 +223,7 @@ theorem RowRun.last_not_transfer (d : RowRun C P Ty) :
     have no := List.any_eq_false.mp d.ordinary e (Ev.mem_of_getLast? h)
     simpa using no
 
-private theorem RowRun.nonargument_not_transfer (d : RowRun C P Ty) {x : String}
+theorem RowRun.nonargument_not_transfer (d : RowRun C P Ty) {x : String}
     (excluded : ∀ i, x ≠ tempName "arg" i) (ts : List Place) (base : Option Place) :
     transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
       d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts base = false := by
@@ -237,7 +237,7 @@ private theorem RowRun.nonargument_not_transfer (d : RowRun C P Ty) {x : String}
     intro i _
     simp [excluded i]
 
-private theorem RowRun.source_not_transfer (d : RowRun C P Ty) {x : String}
+theorem RowRun.source_not_transfer (d : RowRun C P Ty) {x : String}
     (hx : machineName x = false) (ts : List Place) (base : Option Place) :
     transferBindMatches d.context (d.R.val d.m d.f) d.m.store d.store d.f.act d.input
       d.node.evs (RowEvent.accesses d.events) (.binding d.f.act x) ts base = false := by
@@ -1359,14 +1359,14 @@ variable {P : Type}
 
 /-- A continuation starts at an instruction boundary. Its contribution
 to the records is empty, or starts with the new instruction's access. -/
-private theorem remaining_records (reach : StrandReach) (row : Row P)
+theorem remaining_records (reach : StrandReach) (row : Row P)
     {s final : Store} {prior events : List RowEvent} {ctl : Control P}
     (h : execRow reach row s prior = .ok final events ctl) :
-    events = prior ∨ ∃ a value tail, events = prior ++ .access a value :: tail := by
+    (events = prior ∧ final = s) ∨ ∃ a value tail, events = prior ++ .access a value :: tail := by
   cases row with
   | finish ctl' =>
     simp only [execRow, RowResult.ok.injEq] at h
-    exact .inl h.2.1.symm
+    exact .inl ⟨h.2.1.symm, h.1.symm⟩
   | outside => simp [execRow] at h
   | read p k =>
     simp only [execRow] at h
@@ -1450,7 +1450,7 @@ private theorem RowRun.cut_occurrences (d : RowRun C P Ty) {s : Store} {prior : 
   have keep : (bindingOccurrences d.otherBinding 0 prior).filter (fun p => p.1 < n) =
       bindingOccurrences d.otherBinding 0 prior :=
     List.filter_eq_self.mpr (fun p h => decide_eq_true (path.occurrences_lt d.otherBinding p h))
-  rcases remaining_records _ _ rest with none | ⟨a, value, tail, more⟩
+  rcases remaining_records _ _ rest with ⟨none, _⟩ | ⟨a, value, tail, more⟩
   · simpa [none] using keep
   · have out : (bindingOccurrences d.otherBinding n (.access a value :: tail)).filter
         (fun p => p.1 < n) = [] := by
@@ -1666,12 +1666,12 @@ section FormationSources
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-private theorem RowRun.source_checks (d : RowRun C P Ty) :
+theorem RowRun.source_checks (d : RowRun C P Ty) :
     rowSources d.context d.R.prog (d.R.val d.m d.f) d.m.store
       (d.R.rootTy d.st.frames) d.f.act d.snapshot (d.captures []) d.node.evs = true :=
   stepRealizes_sources d.stepRealized d.nodeAtRow
 
-private theorem RowRun.event_source_checks (d : RowRun C P Ty) {pre post : List (Ev Ty)}
+theorem RowRun.event_source_checks (d : RowRun C P Ty) {pre post : List (Ev Ty)}
     {e : Ev Ty} (he : d.node.evs = pre ++ e :: post) :
     eventSources d.context d.R.prog (d.R.val d.m d.f) d.m.store
       (d.R.rootTy d.st.frames) d.f.act d.snapshot (d.captures pre) e = true := by

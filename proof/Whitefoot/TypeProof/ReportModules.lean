@@ -491,4 +491,13 @@ theorem mod15 (pr : Modules.Params) (p : Modules.Program) (n : ModId) :
   cases (bodies p).filter (·.2.name == d.name) <;>
     simp only [List.map_cons, List.map_nil, List.map_map, Function.comp_def] <;> rfl
 
+/-- MOD-7 reads a function item's kind, body, `doc` and site, which erasure
+keeps. -/
+theorem mod7 (p : Modules.Program) (n : ModId) : Modules.mod7 p.untyped n = Modules.mod7 p n := by
+  simp only [Modules.mod7, show p.untyped.recordsOf n = p.recordsOf n from rfl,
+    show ∀ f, p.untyped.isInterfaceOf n f = p.isInterfaceOf n f from fun _ => rfl,
+    show p.untyped.isBundleModule n = p.isBundleModule n from rfl, view, decls, List.filter_map,
+    List.filterMap_map, Function.comp_def, DeclView.untyped]
+  rfl
+
 end Kernel.ReportModules

@@ -63,7 +63,8 @@ theorem introduction_names {r : DeclRef} {gi : Nat} {g : Modules.Generic}
   obtain ⟨name, _, eq⟩ := List.mem_map.mp inside
   exact ⟨name, eq.symm⟩
 
-private theorem qualified {target : FnArgTarget}
+/-- A nonempty qualifier selects a formal by an introduction's binders. -/
+theorem qualified {target : FnArgTarget}
     (hit : fnArgTarget sc q pt s qualifier = .ok target) (ne : qualifier ≠ []) :
     (∃ j, target = .formal j) ∧ ∀ w ∈ qualifier, ∃ name, itemName w = some name := by
   have empty : qualifier.isEmpty = false := by
@@ -171,6 +172,7 @@ theorem Checked.entry (h : Checked u sc) (reports : ApplicationReportChecks)
   have call := CallableAt.entry (sc := sc) e mem
   have sel := h.selected reports pass records members call
   obtain ⟨a, one, fn, _⟩ := sel.expand members call (List.all_eq_true.mp ok) read
+  rw [Prefix.entry_item h.shape mem]
   exact ⟨a, one, fn⟩
 
 end Kernel.L3.ArgumentExpansion

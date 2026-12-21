@@ -199,6 +199,27 @@ structure Lookups (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m
       (inventoryScope pr l3 p n d.name (· == .func)).map (fun s => (s.m, s.f, s.d))) ∧
     ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
       lookup (NameScope.of pr l3 q n f d) u = lookup (NameScope.of pr l3 p n f d) u
+  /-- A covered lookup finds only declarations of the modules whose
+  nominals the restricted inventory holds. Two packages' modules can share
+  an interface record, so this follows from the requests, not the records. -/
+  reached : ∀ n f d, retained p m n f d → ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
+    ∀ k name d' c, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl (.decl k name) d') c) →
+    k = m ∨ k ∈ (read p m).interfaces
+  /-- A declaration a retained lookup finds has the same source in both
+  programs and, where it has one, is itself retained. -/
+  targets : ∀ n f d, retained p m n f d →
+    ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
+    ∀ r d' cls, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl r d') cls) →
+      declSource (read p m).program r d' = declSource p r d' ∧
+      ∀ n' f', declSource p r d' = some (n', f') → retained p m n' f' d'
+  /-- A group introduction resolves its interface by `resolvePath`, not by
+  `lookup`. Compare it the same way, with the interface it finds. -/
+  paths : ∀ n f d, retained p m n f d → ∀ g ∈ d.header.generics, ∀ path, g.group = some path →
+    Modules.resolvePath pr (read p m).program n f .typeName path =
+      Modules.resolvePath pr p n f .typeName path ∧
+    ∀ r i, Modules.resolvePath pr p n f .typeName path = some (.decl r i) →
+      declSource (read p m).program r i = declSource p r i ∧
+      ∀ n' f', declSource p r i = some (n', f') → retained p m n' f' i
 
 def argumentsAgree (a b : NameScope) (pt : Point) (s : Modules.Site) (xs : List Modules.TyW) : Prop :=
   expandArgs a pt s xs = expandArgs b pt s xs ∧
@@ -206,12 +227,14 @@ def argumentsAgree (a b : NameScope) (pt : Point) (s : Modules.Site) (xs : List 
 
 /-- A forwarded constant retains its owner, token position and value.
 Only the owner's program changes. Member reads observe the whole result
-list, including the memo produced by repeated references and failures. -/
+list, including the memo produced by repeated references and failures.
+Each read runs at the depth its readers give it (`elabArgs`, `expandArgs`). -/
 def bindingReads (a b : NameScope) (n : ModId) (d : DeclView) : Prop :=
   let r := Modules.DeclRef.decl n d.name
-  (bindingItems (declCount a.p) a r d).run [] = (bindingItems (declCount b.p) b r d).run [] ∧
-  (bindingArgsAt (declCount a.p + 1) a r d).run [] =
-    (bindingArgsAt (declCount b.p + 1) b r d).run [] ∧
+  (bindingItems (FullArguments.bound a.p) a r d).run [] =
+    (bindingItems (FullArguments.bound b.p) b r d).run [] ∧
+  (bindingArgsAt (FullArguments.bound a.p + 1) a r d).run [] =
+    (bindingArgsAt (FullArguments.bound b.p + 1) b r d).run [] ∧
   ∀ j, (bindingConst (FullArguments.bound a.p) a j).map
     (fun (sc, k, x) => ({ sc with p := b.p }, k, x)) = bindingConst (FullArguments.bound b.p) b j
 
@@ -243,8 +266,11 @@ def known (p : Modules.Program) (m : ModId) (t : Ty) : Prop :=
   ∀ id ∈ t.namedIn.map Prod.fst, key p m id
 
 /-- The portion of #1558 required by #1557's second statement. The
-initial types come from actual const items. Evaluation can subsequently
-enter a type argument, array element or substituted struct or enum field. -/
+initial types come from actual const items: those of the requested
+interfaces and of the module's own interface, which an interface's const
+chain can reach through `Lookups.reached`; only an acyclic graph keeps it
+from doing so. Evaluation can subsequently enter a type argument, array
+element or substituted struct or enum field. -/
 structure InventoryAgreement (pr : Modules.Params) (l3 : L3Params)
     (p : Modules.Program) (m : ModId) : Prop where
   find : ∀ id, key p m id → ((read p m).inventory pr l3).find? id = (Inventory.ofProgram pr l3 p).find? id
@@ -252,7 +278,7 @@ structure InventoryAgreement (pr : Modules.Params) (l3 : L3Params)
     let a := (read p m).inventory pr l3
     let b := Inventory.ofProgram pr l3 p
     rowOf a t = rowOf b t ∧ a.declOf t = b.declOf t ∧ elementType a t = elementType b t
-  items : ∀ n ∈ (read p m).interfaces, ∀ other,
+  items : ∀ n, (n = m ∨ n ∈ (read p m).interfaces) → ∀ other,
     ∀ c ∈ (constProgramWith pr l3 p n (interfaceDecls p n) other).items, known p m c.ty
   arguments : ∀ t, known p m t → ∀ arg ∈ t.withArgs, known p m arg
   elements : ∀ t, known p m t → ∀ e, elementType (Inventory.ofProgram pr l3 p) t = some e → known p m e
@@ -288,13 +314,13 @@ structure Tables (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m 
     PlaceTable.get (placeSummaries a) (id, cap) = PlaceTable.get (placeSummaries b) (id, cap)
   layout : ((read p m).checks pr l3).layout = (original pr l3 p m).layout
 
-/-- Compare the values actually passed to CONST-2, even when the two
-record counts differ. #1557 can change their common depth at the reader. -/
+/-- Compare the values actually passed to CONST-2. The depth reads only
+the graphs, which both programs share. -/
 def Environments (pr : Modules.Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Prop :=
   let i := read p m
   ∀ n ∈ i.interfaces,
-    interfaceConstEnv pr l3 i.program (i.inventory pr l3) (i.program.records.length + 1) n =
-    interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) (p.records.length + 1) n
+    interfaceConstEnv pr l3 i.program (i.inventory pr l3) (interfaceDepth i.program) n =
+    interfaceConstEnv pr l3 p (Inventory.ofProgram pr l3 p) (interfaceDepth p) n
 
 /-- #1559 must establish this even for a supplier that fails externalAt.
 Only the identities of program nominals are constrained. namedIn descends
@@ -355,10 +381,14 @@ def ModuleExpansionSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m
 
-/-- #1558 takes only the first of #1557's results. -/
+/-- #1558 takes only the first of #1557's results. It also takes the
+lookups of every unit module for the composition, but its proof
+(`moduleTableSources`) reads only the module's own: a referenced module's
+TYPE-6 check, which keeps its implementation records from redeclaring an
+interface struct or enum, comes from `Checked`. -/
 def ModuleTableSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
-    Lookups pr l3 p m → Expansions pr l3 p m → Tables pr l3 p m
+    (∀ n ∈ p.unitModules, Lookups pr l3 p n) → Expansions pr l3 p m → Tables pr l3 p m
 
 /-- #1557, after the lookup part of #1558. -/
 def ModuleEnvironmentSources : Prop :=
@@ -395,7 +425,8 @@ theorem moduleInputReportSources_of (lookupSources : ModuleLookupSources)
   obtain ⟨member, localChecks⟩ := checked.modules m hm
   have look := lookupSources pr l3 p u checked m hm
   have expand := expansionSources pr l3 p u checked m hm look
-  have tables := tableSources pr l3 p u checked m hm look expand
+  have tables := tableSources pr l3 p u checked m hm
+    (fun n hn => lookupSources pr l3 p u checked n hn) expand
   have env := environmentSources pr l3 p u checked m hm look expand tables.inventory
   have typing := typingSources pr l3 p u checked m hm look expand tables env (operationSources l3)
   have recs := recursionSources pr l3 p u checked m hm look expand
