@@ -1812,6 +1812,56 @@ def a4 : ArrivalAt cx := { arriveCx [("x", o 4)] with entry := a0.entry }
 
 end HeaderType
 
+/-! ## HeaderCoversEveryIteration: a slot vacated and refilled across two iterations
+
+The loop writes only `xs[i].hi`. `UnwrittenKept` compares each next-header
+arrival with the one before by `headerOverlay`, which takes a slot's
+presence from the later content where either side's slot holds no value.
+So the first iteration may leave slot 1 vacant and the second may refill it
+with a pair whose `lo` is 7, where it was 4 on entering the loop: each step
+passes, while the header version reads `xs[1].lo` at its entering value 4
+in every iteration [STATE-5]. At the third arrival the header version,
+`headerOverlay` of the entering content and the header's own value, holds
+the entering slot 1 with only its `hi` from the own value. No own value
+gives `o2`: a vacant own slot 1 leaves it vacant, a full one keeps `lo` 4,
+and an own value with no slot aggregate leaves no slot aggregate. The
+entering version's content is fixed by `KeepsInputs`. -/
+
+namespace VacatedSlot
+
+def pats : List SPath := [[.index "i", .field "hi"]]
+def h : HeaderInfo := { name := "L", writes := [("xs", [.index "i", .field "hi"])] }
+def arr (ps : List (Option Owned)) : Owned := .arrayParts 2 (Parts.ofList ps)
+def o0 : Owned := arr [some (pairV 1 2 3), some (pairV 4 5 6)]
+def o1 : Owned := arr [some (pairV 1 8 3), none]
+def o2 : Owned := arr [some (pairV 1 9 3), some (pairV 7 9 7)]
+def ty : T := T.arr T.pair
+
+#guard [o0, o1, o2].all (cxTyped · ty)
+-- Each step passes `UnwrittenKept`'s comparison of an ordinary root.
+#guard headerOverlay cx false o0 o1 ty pats == o1
+#guard headerOverlay cx false o1 o2 ty pats == o2
+-- The entering content and the third arrival's do not compare so.
+#guard headerOverlay cx false o0 o2 ty pats != o2
+
+def entering : Cx := stateAtEntry cx (sigOf [("xs", ty, false)])
+def hdr : Cx := header cx never entering h
+def a0 : ArrivalAt cx := arriveCx [("xs", .owned o0)]
+def at_ (w : Owned) : ArrivalAt cx := { arriveCx [("xs", .owned w)] with entry := a0.entry }
+def input (w : Owned) : Cx := entering.applyAll [.lit "next" w ty, .write "xs" [] (.value "next") "xs1"]
+def v (w : Owned) : SValuation := val (at_ w) [("entry xs", o0)] [("L xs", .owned w)]
+
+#guard h.formedIn entering [input o1, input o2]
+#guard covers entering a0 (val a0 [("entry xs", o0)])
+#guard covers (input o1) (at_ o1) (val (at_ o1) [("entry xs", o0)])
+#guard covers (input o2) (at_ o2) (val (at_ o2) [("entry xs", o0)])
+-- The header covers the second arrival but not the third.
+#guard covers hdr (at_ o1) (v o1)
+#guard contentBad hdr (at_ o2) (v o2)
+#guard contentBad hdr (at_ o2) (v (arr [some (pairV 1 9 3), none]))
+
+end VacatedSlot
+
 /-! ## JoinKeepsCovered under the revised STATE-4: a type range of a value of a branch not taken
 
 The revised STATE-4 computes an input's supremum with the ranges of the
