@@ -2,6 +2,8 @@ import Whitefoot.OwnProofs.ExitRowKept
 import Whitefoot.OwnProofs.ExitGuards
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.NodeAcceptance
+import Whitefoot.OwnProofs.Common
+import Whitefoot.OwnProofs.Joins
 
 /-!
 # What an ordinary row leaves of an atomic binding's root (#1584)
@@ -33,16 +35,15 @@ theorem ordinary_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     (hn : b.nodes[j]? = some node) (tr : node.transfers = false)
     (hnone : ∀ s', R.rootTy st.frames s' (Root.binding a x) = none)
-    (hw : ∀ (c0 : Ctx Ty) (a0 : AState Ty),
-      nodeAt? R.tc R.prog R.pr fn j = some (c0, a0, node) → nodeFormed c0 a0 node.evs = true →
+    (hw : ∀ (c0 : Ctx Ty) (a0 : AState Ty), c0.body = b →
+      nodeFormed c0 a0 node.evs = true →
       ∀ e ∈ node.evs, ∀ y, WholeNames.Ev.WholeName b e y →
         Root.binding a x ≠ Root.binding f.act y) :
     RootKept.Same (Root.binding a x) m.store u := by
   obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
-  rw [point] at point'
-  obtain ⟨eg, ej⟩ := Prod.mk.inj (Option.some.inj point')
-  subst eg
-  subst ej
+  have pair := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
+  obtain ⟨h1, h2⟩ := pair
+  rw [← h1, ← h2] at hz
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -50,10 +51,12 @@ theorem ordinary_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
   have formed := nodeFormed_of_programFormed reach.1.2.1 hat
   obtain ⟨b', body', hi, hn', hc⟩ := nodeAt?_some hat
   have hb' : b = b' := Option.some.inj (body.symm.trans body')
-  subst hb'
+  subst b'
   have hnd : node = node' := Option.some.inj (hn.symm.trans hn')
-  subst hnd
-  subst hc
+  subst node'
+  have hcb : c.body = b := by
+    subst hc
+    rfl
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
   have lt := (List.getElem?_eq_some_iff.mp hn).1
   let d : RowRun C P Ty :=
@@ -61,7 +64,7 @@ theorem ordinary_keeps {u : Store} {es : List RowEvent} {ctl : Control P} {fn j 
       store := u, events := es, ctl, reached := reach, running := run, point, body
       atNode := hn, ordinary := tr, state := Realized.stateAt_of body hi
       out := Realized.outAt_of (R := R) body (pass.atNode lt).after, result := res }
-  exact RowRoots.root_same d (Root.binding a x) (fun e he y hy => hw _ _ hat formed e he y hy) hnone
+  exact RowRoots.root_same d (Root.binding a x) (fun e he y hy => hw c a0 hcb formed e he y hy) hnone
 
 /-- The row of a running frame keeps the root of a binding of another
 activation that the stack gives no type. -/
@@ -74,7 +77,7 @@ theorem ordinary_keeps_other {u : Store} {es : List RowEvent} {ctl : Control P} 
     (hnone : ∀ s', R.rootTy st.frames s' (Root.binding a x) = none) :
     RootKept.Same (Root.binding a x) m.store u :=
   ordinary_keeps reach run res point body hn tr hnone
-    (fun _ _ _ _ _ _ _ _ _ h => ne (Root.binding.inj h).1)
+    (fun _ _ _ _ _ _ _ _ h => ne (Root.binding.inj h).1)
 
 /-- The row of a running frame at an ordinary node where a statement is open
 on entry keeps the root of that statement's binding in the frame's activation,
@@ -89,19 +92,15 @@ theorem ordinary_keeps_open {u : Store} {es : List RowEvent} {ctl : Control P} {
     (hnone : ∀ s', R.rootTy st.frames s' (Root.binding f.act x) = none) :
     RootKept.Same (Root.binding f.act x) m.store u := by
   refine ordinary_keeps reach run res point body hn tr hnone ?_
-  intro c0 a0 hat formed e he y hy h
-  obtain ⟨b', body', _, hn', hc⟩ := nodeAt?_some hat
-  have hb' : b = b' := Option.some.inj (body.symm.trans body')
-  subst hb'
-  subst hc
-  have hform := reach.1.2.1
-  have fm := Guards.atomicsFormed_of_form hform body
+  intro c0 a0 hcb formed e he y hy h
+  have fm := Guards.atomicsFormed_of_form reach.1.2.1 body
   have closed : b.atomicsClosed = true := by
     have fm' := fm
     simp only [Body.atomicsFormed, Bool.and_eq_true] at fm'
     exact fm'.1.2
   have quiet := Guards.open_label closed hn label formed
   have own := Guards.own_of_formed formed
+  rw [hcb] at own
   have hyx : x = y := (Root.binding.inj h).2
   rw [← hyx] at hy
   obtain ⟨h1, g1, heq⟩ := Guards.wholeName_binder fm reach.1.2.2.2.2.2.2.2.2.1 reach.1.2.2.2.1 body

@@ -39,7 +39,7 @@ theorem binder_ref {tc : TypeCells Ty} {prog : Program Ty} {fn : Nat} {b : Body 
   rcases hd : b.decl? x with _ | ⟨t, mode⟩
   · simp [evTyped, hd] at hty
   · refine ⟨t, ?_⟩
-    cases mode <;> first | exact hd | (simp [evTyped, hd] at hty)
+    cases mode <;> first | rfl | (simp [evTyped, hd] at hty)
 
 theorem not_own_of_ref {b : Body Ty} {x : String} {t : Ty} (hd : b.decl? x = some (t, BindMode.ref)) :
     b.isOwn x = false := by

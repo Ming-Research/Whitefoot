@@ -36,7 +36,7 @@ theorem frames_eq {store : Store} {frames : List (Frame P)} (h : StackOrdered st
       rw [hl, hs]
       simp
     rw [split] at h
-    exact absurd same.symm (older_ne h (List.mem_append_right _ List.mem_cons_self))
+    exact absurd same (older_ne h (List.mem_append_right _ List.mem_cons_self))
   · rcases List.mem_cons.mp hk with rfl | hk
     · rfl
     · rw [hl] at h
