@@ -614,6 +614,13 @@ StateRootsHeld L4 open
 # keeps it.
 FrameStateOrigins L4 open
 StateOriginsLanding L4 open
+# #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
+# from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
+# program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
+# other lemmas it reads are proved. The row stays open until those three
+# statements are proved (#814). Its general part, that a strand's stack keeps
+# the frame invariant across a step that changes no root the strand reads,
+# is OwnProofs/StrandLocal.lean and OwnProofs/StackLocal.lean.
 OtherExitStacksAgree L4 open
 # #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
 # from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
@@ -823,8 +830,8 @@ MemberRowTransfers L12 open
 MemberPendingTransfers L12 open
 # #1033 ConcurrencyProof/MemberTransfer.lean composes these two statements.
 MemberStepTransfers L12 open
-# #1127 ConcurrencyProof/JoinLaunch.lean
-MemberJoinLaunch L12 open
+# #1127 ConcurrencyProof/JoinStart.lean
+MemberJoinLaunch L12 proved memberJoinLaunch
 # #1128 ConcurrencyProof/JoinAvailable.lean
 MemberJoinAvailable L12 proved memberJoinAvailable
 # #1129 ConcurrencyProof/JoinReduce.lean
