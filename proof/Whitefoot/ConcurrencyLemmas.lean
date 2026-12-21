@@ -1303,10 +1303,22 @@ def MemberJoinReduce : Prop :=
     (m : Machine P) y st b ids, JoinAvailable c env T m y st b ids →
       ∃ raw t, stepStrand c env m y = .next raw [] ∧ JoinReduced T m y st b ids (commit raw []) t
 
+/-- Object `o` lives at a machine the starter reaches from the cut `q` by
+steps alone, each taken at a machine whose running origin lies in child `z`'s
+subtree: the replay of `z`'s frames on the starter's stack, which reads the
+object only through a handle the starter holds there (#1600). -/
+def LivesInReplay [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : StrandId)
+    (q : Machine P) (o : ObjId) : Prop :=
+  ∃ w, StepsAlone c env.solo b.starter.id (fun x => z <+: x.originOf b.starter.id) q w ∧
+    ∃ ob, w.obj? o = some ob ∧ ob.live = true
+
 /-- The input at one child's turn on the starter's stack. Earlier
 siblings may already have returned. Match the varied launch store only
 at the copies, the child's own arguments and its other program accesses.
-Object cleanup after a last handle may differ between the executions. -/
+Object cleanup after a last handle may differ between the executions. A
+frozen value older than the launch is compared only where the replay lives
+to read it (`LivesInReplay`): the replay's own handle check gives that at the
+step that reads it. -/
 structure JoinReplayInput [Code C P] (c : C) (env : Env) (T : Place → Owned → Prop)
     (b : MemberSite P) (ids : List StrandId) (after : Machine P) (z : StrandId)
     (varied : Store) (v q : Machine P) (current : Strand P) (rest : List (Frame P)) : Prop where
@@ -1328,6 +1340,7 @@ structure JoinReplayInput [Code C P] (c : C) (env : Env) (T : Place → Owned �
   places : ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
     e.kind = .access a → v.objectReleaseAt i = false →
     (∀ j, j < b.cells.length → a.place.root ≠ (copyPlace (z, 0) j).root) →
+    (∀ o, a.place.root = .frozen o → b.start.obj? o ≠ none → LivesInReplay c env b z q o) →
     PlaceAgrees q.store varied a.place
 
 /-- What one path holds apart from the parts below it: an owned value that
@@ -1854,10 +1867,16 @@ def JoinOrdinaryInput (b : MemberSite P) (q : Machine P) (z : StrandId) (u : Mac
     (∀ j, j < b.cells.length → a.place.root ≠ (copyPlace (z, 0) j).root) →
     PlaceAgrees q.store b.start.store a.place
 
-/-- The same comparison at the frozen and word accesses of the return. -/
-def JoinObjectInput (b : MemberSite P) (q u : Machine P) : Prop :=
+/-- The same comparison at the frozen and word accesses of the return. A
+frozen value that exists at the launch is compared where the replay of the
+child lives to read it (`LivesInReplay`), as `JoinReplayInput.places` is. A
+word, and a frozen value born in the child's subtree, are compared always
+(#1600). -/
+def JoinObjectInput [Code C P] (c : C) (env : Env) (b : MemberSite P) (z : StrandId)
+    (q u : Machine P) : Prop :=
   ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → u.trace[i]? = some e →
     e.kind = .access a → u.objectReleaseAt i = false → ¬ OrdinaryRoot a.place.root →
+    (∀ o, a.place.root = .frozen o → b.start.obj? o ≠ none → LivesInReplay c env b z q o) →
     PlaceAgrees q.store b.start.store a.place
 
 /-- No object of a child's subtree exists at the actual launch, nor at a
@@ -1874,7 +1893,8 @@ def JoinChildrenFresh : Prop :=
 frozen values and the words): where no object record exists, no state root
 does, at every machine an execution passes through and on a member's run alone
 from an actual birth [EXEC-2]. A child that creates a shared object writes
-its state root, so a comparison at that root rests on it. -/
+its state root, so a comparison at that root rests on it. `absentStateRootsEmpty`
+(`ConcurrencyProof/ObjectRoots.lean`) proves it. -/
 def AbsentStateRootsEmpty : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
@@ -2022,7 +2042,7 @@ def MemberChildLocal : Prop :=
 replayed, the isolated launch agrees with the actual one at every ordinary
 access of a child's return outside its copies. -/
 def MemberJoinLaunchInputs : Prop :=
-  MemberChildSources → MemberChildLocal → AbsentStateRootsEmpty → JoinChildrenFresh →
+  MemberChildSources → MemberChildLocal →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
@@ -2067,7 +2087,7 @@ def MemberJoinObjects : Prop :=
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     (∀ done z rest q, JoinPrefix c env T m st b ids after done (z :: rest) q →
       ∀ child key u, MemberPosition c env m z key child b.start u →
-        JoinOrdinaryInput b q z u → JoinObjectInput b q u) ∧
+        JoinOrdinaryInput b q z u → JoinObjectInput c env b z q u) ∧
     ∀ u, JoinPrefix c env T m st b ids after ids [] u → ∀ s, u.strand? y = some s →
       MemberControl next u t s →
       (∀ (i : Nat) (cl : Cell), b.cells[i]? = some cl →
@@ -2085,7 +2105,7 @@ def MemberJoinSegments : Prop :=
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     (∀ done z rest q, JoinPrefix c env T m st b ids after done (z :: rest) q →
       ∀ child key u, MemberPosition c env m z key child b.start u →
-        JoinOrdinaryInput b q z u ∧ JoinObjectInput b q u) →
+        JoinOrdinaryInput b q z u ∧ JoinObjectInput c env b z q u) →
     ∃ u, JoinPrefix c env T m st b ids after ids [] u ∧
       (∀ o, y <+: o → m.counts o = u.counts o) ∧
       ∃ s, u.strand? y = some s ∧ MemberControl next u t s
@@ -2161,7 +2181,7 @@ def JoinObjectInputsHold : Prop :=
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ done z rest q, JoinPrefix c env T m st b ids after done (z :: rest) q →
       ∀ child key u, MemberPosition c env m z key child b.start u →
-        JoinOrdinaryInput b q z u → JoinObjectInput b q u
+        JoinOrdinaryInput b q z u → JoinObjectInput c env b z q u
 
 /-- The second half of `MemberJoinObjects` at a frozen value: after every
 child, a frozen value neither execution has recorded dead agrees, one older
