@@ -479,6 +479,10 @@ The objects at a nested join have five parts: the handed-on relation, statements
 - rejected: an agent proposed doing the correction and all four proofs in one item, in order; the architect rejected it for the owner, because the correction would reach main only with every proof, and a stalled proof of the words would hold up the rest.
 - replaced: one item for the words, their correction and their proof together, was on main; the architect changed it for the owner, because the correction would wait for a proof of one to two thousand lines while replay proofs in progress were written against the old interface.
 
+### decision older-frozen-inputs-at-a-cut-need-a-live-replay-machine
+A later child's input at an older frozen value is compared at a cut only where the starter, running the child's frames from the cut, reaches a machine where that object lives.
+- rejected: an agent proposed keeping the statements and proving liveness at the cut apart by tracing each handle through the child's run; the architect rejected it for the owner, because that adds 1500 to 2500 lines, may need a premise on initial cell values and delays the object comparison.
+
 ### decision members-compare-words-by-lifetime
 A taken member's comparison checks a word wherever neither execution has recorded its object dead, as for a frozen value, and one child's replay hands on each word not born in the child.
 - replaced: comparing a word only while private to the member and live alone was on main; the architect changed it for the owner, because it cannot be carried from a join back to the pause without the starter's history (data: `research/investigations/spec-redesign/LEAN-L12-PROOF.md`).

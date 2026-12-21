@@ -153,7 +153,6 @@ section FineOperations
 variable {z : StrandId} {m n u : Machine P} {s : StrandId} {x : ObjId} {ps : List Pending}
   {hs : List ObjId} {p : Place} {v : Held}
 
-theorem fineNonAcc (k : EvKind) (h : NonAcc k) : Fine z k := Fine.of_nonAcc h
 
 theorem fineWrite (h : Adds (Fine z) m n) (ok : lifecycleWrite n s hs p v = .ok u) :
     Adds (Fine z) m u := by

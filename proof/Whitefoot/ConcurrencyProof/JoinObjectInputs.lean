@@ -59,18 +59,6 @@ theorem liveBack (roots : ObjectRootSteps) {env env' : Env} {a m n : Machine P} 
   rw [this] at later
   exact absurd later (by decide)
 
-/-- An object that has a record keeps it. -/
-theorem presentFwd (roots : ObjectRootSteps) {env env' : Env} {a m n : Machine P} {o : ObjId}
-    (reach : Reaches c env (Machine.start c) a) (past : Reaches c env' a m)
-    (path : Reaches c env' m n) (present : m.obj? o ≠ none) : n.obj? o ≠ none := by
-  revert past present
-  induction path with
-  | refl => exact fun _ h => h
-  | step u v w src step rest ih =>
-    intro past present
-    exact ih (ObjectPlaces.appendPath past (.step _ _ _ src step (.refl _)))
-      ((roots C P c env env' a u v src o reach past step).1 present)
-
 /-- An object with no record at one machine of a strand's run alone and a
 record at a later one is born at a step of the run, by the strand's origin. -/
 theorem bornAlong (roots : ObjectRootSteps) {env env' : Env} {a : Machine P}
