@@ -105,5 +105,5 @@ jobs:
             mkdir -p "$RUNNER_TEMP/by-id/$id"
             gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$id.zip"
             unzip -q "$RUNNER_TEMP/$id.zip" -d "$RUNNER_TEMP/by-id/$id"
-            if diff -r "$RUNNER_TEMP/dup" "$RUNNER_TEMP/by-id/$id" > /dev/null; then echo "gh run download kept artifact $id"; else echo "gh run download did not keep artifact $id"; fi
+            if diff -r "$RUNNER_TEMP/dup/test-results" "$RUNNER_TEMP/by-id/$id" > /dev/null; then echo "gh run download kept artifact $id"; else echo "gh run download did not keep artifact $id"; fi
           done
