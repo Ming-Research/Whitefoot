@@ -144,7 +144,7 @@ structure Holds (S : List BindingKey) (s : BindingMemo) : Prop where
   busy : ∀ k ∈ S, s.lookup k ≠ none
   plain : ∀ k xs, s.lookup k = some (some xs) → Plain xs
 
-theorem Holds.empty : Holds [] [] := ⟨fun _ h => nomatch h, fun _ _ h => by cases h⟩
+theorem Holds.empty : Holds [] [] := ⟨fun _ h => (nomatch h), fun _ _ h => by cases h⟩
 
 theorem Holds.push {S : List BindingKey} {s : BindingMemo} (h : Holds S s) {k : BindingKey}
     {v : Option (List XArg)} (pv : Out v) : Holds S ((k, v) :: s) := by
@@ -245,7 +245,7 @@ theorem Twin.read {k : BindingKey} {fa fb : Unit → StateM BindingMemo (Option 
   cases hl : s.lookup k with
   | some v =>
     rw [read_hit hl, read_hit hl]
-    exact ⟨rfl, hs, fun xs e => hs.plain k xs (by rw [hl, e])⟩
+    exact ⟨rfl, hs, fun xs e => hs.plain k xs (by rw [hl]; exact congrArg some e)⟩
   | none =>
     have fresh : k ∉ S := fun mem => hs.busy k mem hl
     obtain ⟨e, h1, p1⟩ := inner fresh _ (hs.enter k)
@@ -442,7 +442,7 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
             refine Twin.ret _ fun xs e => ?_
             cases e
             intro q' items' mem
-            rcases List.mem_singleton.mp mem with ⟨⟩
+            cases List.mem_singleton.mp mem
             exact ⟨fcov, icov⟩
           · simp only [if_neg ha]
             exact Twin.ret _ fun _ e => by cases e
@@ -460,7 +460,7 @@ theorem item_twin (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply
               refine Twin.ret _ fun xs e => ?_
               cases e
               intro q' items' mem
-              rcases List.mem_singleton.mp mem with ⟨⟩
+              cases List.mem_singleton.mp mem
           | source => exact raw
           | prelude => exact raw
           | member => exact raw
@@ -562,45 +562,31 @@ theorem fn_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p
           · simp only [if_pos hc]
             exact Twin.ret _ fun _ e => by cases e
           · simp only [if_neg hc]
-            refine Twin.next (Q := ArgOut) ?_ fun o ho => ?_
-            · cases target with
-              | member r b j =>
-                have hg : fnArgGroup sc q pt site = some (.binding r b) := fnArgTarget_origin ht
-                have reach := fnArgGroup_reached look h qcov hg
-                refine Twin.next (A S sc h hQ hP r b reach) fun o ho => ?_
-                cases o with
+            cases target with
+            | member r b j =>
+              have hg : fnArgGroup sc q pt site = some (.binding r b) := fnArgTarget_origin ht
+              have reach := fnArgGroup_reached look h qcov hg
+              refine Twin.next (A S sc h hQ hP r b reach) fun o ho => ?_
+              cases o with
+              | none => exact Twin.ret _ fun _ e => by cases e
+              | some zs =>
+                refine Twin.next (P := Out) (Twin.ret (S := S) (P := ArgOut) _ fun y e => member_plain (ho zs rfl) e) fun a ha => ?_
+                cases a with
                 | none => exact Twin.ret _ fun _ e => by cases e
-                | some zs => exact Twin.ret _ fun y e => member_plain (ho zs rfl) e
-              | formal k =>
-                exact Twin.ret _ fun y e => by
+                | some y =>
+                  refine Twin.next (ih rcov) fun mo hmo => ?_
+                  cases mo with
+                  | none => exact Twin.ret _ fun _ e => by cases e
+                  | some more =>
+                    exact Twin.ret _ fun ys e => by
+                      cases e
+                      exact plain_cons (ha y rfl) (hmo more rfl)
+            | formal k =>
+              refine Twin.next (P := Out) (Twin.ret (S := S) (P := ArgOut) _ fun y e => by
                   cases e
                   intro _ _ e'
-                  cases e'
-              | source r' d' =>
-                refine Twin.next (C S sc h hQ hP pt site items icov) fun x hx => ?_
-                obtain ⟨_ | zs, rejs⟩ := x
-                · exact Twin.ret _ fun _ e => by cases e
-                · refine Twin.next (ihf zs (hx zs rfl)) fun o ho => ?_
-                  cases o with
-                  | none => exact Twin.ret _ fun _ e => by cases e
-                  | some args =>
-                    exact Twin.ret _ fun y e => by
-                      cases e
-                      intro _ _ e'
-                      cases e'
-              | prelude n =>
-                refine Twin.next (C S sc h hQ hP pt site items icov) fun x hx => ?_
-                obtain ⟨_ | zs, rejs⟩ := x
-                · exact Twin.ret _ fun _ e => by cases e
-                · refine Twin.next (ihf zs (hx zs rfl)) fun o ho => ?_
-                  cases o with
-                  | none => exact Twin.ret _ fun _ e => by cases e
-                  | some args =>
-                    exact Twin.ret _ fun y e => by
-                      cases e
-                      intro _ _ e'
-                      cases e'
-            · cases o with
+                  cases e') fun a ha => ?_
+              cases a with
               | none => exact Twin.ret _ fun _ e => by cases e
               | some y =>
                 refine Twin.next (ih rcov) fun mo hmo => ?_
@@ -609,7 +595,51 @@ theorem fn_runs (look : Lookups pr l3 p m) (fmt : SourceFormat p) (sp : Supply p
                 | some more =>
                   exact Twin.ret _ fun ys e => by
                     cases e
-                    exact plain_cons (ho y rfl) (hmo more rfl)
+                    exact plain_cons (ha y rfl) (hmo more rfl)
+            | source r' d' =>
+              refine Twin.next (C S sc h hQ hP pt site items icov) fun x hx => ?_
+              obtain ⟨_ | zs, rejs⟩ := x
+              · exact Twin.ret _ fun _ e => by cases e
+              · refine Twin.next (ihf zs (hx zs rfl)) fun o ho => ?_
+                cases o with
+                | none => exact Twin.ret _ fun _ e => by cases e
+                | some args =>
+                  refine Twin.next (P := Out) (Twin.ret (S := S) (P := ArgOut) _ fun y e => by
+                      cases e
+                      intro _ _ e'
+                      cases e') fun a ha => ?_
+                  cases a with
+                  | none => exact Twin.ret _ fun _ e => by cases e
+                  | some y =>
+                    refine Twin.next (ih rcov) fun mo hmo => ?_
+                    cases mo with
+                    | none => exact Twin.ret _ fun _ e => by cases e
+                    | some more =>
+                      exact Twin.ret _ fun ys e => by
+                        cases e
+                        exact plain_cons (ha y rfl) (hmo more rfl)
+            | prelude n =>
+              refine Twin.next (C S sc h hQ hP pt site items icov) fun x hx => ?_
+              obtain ⟨_ | zs, rejs⟩ := x
+              · exact Twin.ret _ fun _ e => by cases e
+              · refine Twin.next (ihf zs (hx zs rfl)) fun o ho => ?_
+                cases o with
+                | none => exact Twin.ret _ fun _ e => by cases e
+                | some args =>
+                  refine Twin.next (P := Out) (Twin.ret (S := S) (P := ArgOut) _ fun y e => by
+                      cases e
+                      intro _ _ e'
+                      cases e') fun a ha => ?_
+                  cases a with
+                  | none => exact Twin.ret _ fun _ e => by cases e
+                  | some y =>
+                    refine Twin.next (ih rcov) fun mo hmo => ?_
+                    cases mo with
+                    | none => exact Twin.ret _ fun _ e => by cases e
+                    | some more =>
+                      exact Twin.ret _ fun ys e => by
+                        cases e
+                        exact plain_cons (ha y rfl) (hmo more rfl)
       | _ =>
         simp only [resolveFnsAt]
         exact keep_twin (fun _ _ e => by cases e) (ih (rawCov_tail cov))
