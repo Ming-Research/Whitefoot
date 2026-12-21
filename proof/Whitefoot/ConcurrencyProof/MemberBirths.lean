@@ -673,4 +673,19 @@ theorem memberBirths : MemberBirths := by
     rw [← before] at new
     exact launchTaken occurs mem new
 
+open Birth in
+/-- A taken member that a step of a reachable machine adds owes no step at
+the machine the step reaches. -/
+theorem Birth.bornIdle {C P : Type} [Code C P] {c : C} {env : Env} {m next : Machine P}
+    {src : StepSource} (reached : Reaches c env (Machine.start c) m)
+    (e : stepAt c env m src = some next) {y : StrandId} {k : MemberKey}
+    (mem : (y, k) ∈ next.members) (new : (y, k) ∉ m.members) (taken : k.taken = true) :
+    ∃ st : Strand P, next.strand? y = some st ∧ st.pending = [] := by
+  have bound : Bounded m := by
+    intro w hw
+    obtain ⟨st, inside, rfl⟩ := List.mem_map.mp hw
+    exact (reachableWellFormed C P c env m reached).2.2.2.1 st inside
+  obtain ⟨_, st, lookup, _, _, pending, _⟩ := (source bound e).added y k mem new taken
+  exact ⟨st, lookup, pending⟩
+
 end Kernel
