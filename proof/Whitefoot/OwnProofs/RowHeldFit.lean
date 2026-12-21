@@ -372,7 +372,7 @@ theorem fuel {n k : Nat} {t : Ty} {v : Owned} {ps : List Path} (h : fitsF tc n t
 
 theorem fits_of_contains {n : Nat} {t : Ty} {v : Owned} {ps : List Path} (h : ps.contains [] = true) :
     fitsF tc (n + 1) t v ps = true := by
-  rw [fitsF, if_pos h]
+  simp only [fitsF, h, ↓reduceIte]
 
 theorem part_at {F : Ty → Owned → List Path → Bool} {ps : List Path} :
     ∀ (k : Nat) (fs : List Ty) (parts : Parts) (i : Nat) (ft : Ty),
@@ -504,6 +504,7 @@ theorem window_iff {t : Ty} {hp tag b1 s1 len b2 s2 cap b3 s3 head sh st} {xs re
       | none => false) = true := by
   unfold windowShapedExcept
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range, and_assoc]
+  exact Iff.rfl
 
 theorem window_mono {t : Ty} {v : Owned} {f f' : Nat → Bool} (hf : ∀ j, f j = true → f' j = true)
     (h : windowShapedExcept tc t v f = true) : windowShapedExcept tc t v f' = true := by
@@ -576,8 +577,7 @@ theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
 
 theorem holdsFit_of_exempt {s : Store} {t : Ty} {q : Place} {L : List Place}
     (h : (exemptUnder q L).contains [] = true) : holdsFitExcept tc s t q L = true := by
-  unfold holdsFitExcept
-  rw [h, Bool.true_or]
+  simp only [holdsFitExcept, h, Bool.true_or]
 
 theorem holdsFit_get {s : Store} {t : Ty} {q : Place} {L : List Place}
     (h : holdsFitExcept tc s t q L = true) (no : (exemptUnder q L).contains [] = false) :
@@ -760,7 +760,7 @@ theorem typed_route {s : Store} {rt : Root → Option Ty} {r : Root} {T tp b : T
 /-- The fit of a place projected down a typed address to a place under it
 that holds a value or is counted filled. -/
 theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {L : List Place} :
-    ∀ (p : Path) (c : Place) (t u : Ty) (v : Owned) (m : Nat),
+    ∀ (k : Nat) (p : Path) (c : Place) (t u : Ty) (v : Owned) (m : Nat), p.length < k →
     s.get? c = some (.owned v) →
     RowEdit.addressTy tc s rt c = some t →
     RowEdit.route tc s c t p = some u →
@@ -768,12 +768,13 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
     (∀ r rest, p = r ++ rest → rest ≠ [] → s.holds (c.below r) = true) →
     (s.holds (c.below p) = true ∨ slotFilled tc s rt (c.below p) = true) →
     holdsFitExcept tc s u (c.below p) L = true
-  | [], c, t, u, v, m, hg, _, hr, fit, _, _ => by
+  | 0, _, _, _, _, _, _, hk, _, _, _, _, _, _ => absurd hk (Nat.not_lt_zero _)
+  | _ + 1, [], c, t, u, v, m, _, hg, _, hr, fit, _, _ => by
     simp only [RowEdit.route, Option.some.injEq] at hr
     subst hr
     rw [below_nil]
     exact holdsFit_mk hg fit
-  | i :: rest, c, t, u, v, m, hg, ht, hr, fit, pre, occ => by
+  | k + 1, i :: rest, c, t, u, v, m, hk, hg, ht, hr, fit, pre, occ => by
     by_cases ex : (exemptUnder (c.below (i :: rest)) L).contains [] = true
     · exact holdsFit_of_exempt ex
     have noC : (exemptUnder c L).contains [] = false := by
@@ -829,7 +830,8 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
             have hg' := get_part hg hw
             have ht' := addressTy_below ht (route_field hg np' el hp)
             have fit' := fitsF_mono m ft w _ _ (fun _ hy => under_sub hy) hf
-            have res := project_core law rest (c.below [i]) ft u w m hg' ht' hr fit'
+            have res := project_core law k rest (c.below [i]) ft u w m
+              (by simp only [List.length_cons] at hk; omega) hg' ht' hr fit'
               (fun r rest' h hne => by
                 rw [below_below]
                 exact pre (i :: r) rest' (by rw [h]; rfl) hne)
@@ -910,7 +912,8 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
               have hg' := get_slot hg hxw
               have ht' := addressTy_below ht (route_slot (s := s) (c := c) (j := j) np' el)
               have fit' := fitsF_mono m e w _ _ (fun _ hy => under_sub2 hy) hf
-              have res := project_core law tail (c.below [Layout.slots, j]) e u w m hg' ht' hr fit'
+              have res := project_core law k tail (c.below [Layout.slots, j]) e u w m
+                (by simp only [List.length_cons] at hk; omega) hg' ht' hr fit'
                 (fun r rest' h hne => by
                   rw [below_below]
                   exact pre (Layout.slots :: j :: r) rest' (by rw [h]; rfl) hne)
@@ -918,7 +921,6 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
               rwa [below_below] at res
           · contradiction
         · simp [hi] at hr
-termination_by p => p.length
 
 /-- The fit of a typed place projected to a typed place under it. -/
 theorem project (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {L : List Place}
@@ -950,7 +952,7 @@ theorem project (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty} {L 
           simpa [Place.below, hR] using this
         have := RowEdit.route_cut ta' tq'
         rwa [root_path] at this
-    refine project_core law p a T u v (v.size + 1) hg ta route hf ?_ occ
+    refine project_core law (p.length + 1) p a T u v (v.size + 1) (Nat.lt_succ_self _) hg ta route hf ?_ occ
     intro r rest hpr hne
     unfold Store.placeExists at pre
     simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range] at pre
@@ -1261,6 +1263,13 @@ theorem restore (law : LawfulCells tc) {u : Ty} {K : List Place}
 
 end Restore
 
+theorem mem_ite_nil {c : Prop} [Decidable c] {z d : Place} (h : z ∈ (if c then [d] else [])) : z = d := by
+  by_cases hc : c
+  · rw [if_pos hc] at h
+    exact List.mem_singleton.mp h
+  · rw [if_neg hc] at h
+    cases h
+
 theorem holds_of_fit {s : Store} {t : Ty} {q : Place} {L : List Place}
     (h : holdsFitExcept tc s t q L = true) (no : (exemptUnder q L).contains [] = false) :
     s.holds q = true := by
@@ -1279,19 +1288,15 @@ declared type. -/
 theorem typed_parts [DecidableEq Ty] {s : Store} {rt : Root → Option Ty} {t : Ty} {x : Place}
     (nc : ∀ c, x.root ≠ .constant c) (h : typedAt tc s rt t x = true) :
     ∃ T, rt x.root = some T ∧ typeUnder tc s T ⟨x.root, []⟩ x = some t := by
-  have eq : typedAt tc s rt t x =
-      ((rt x.root).map fun T => typeUnder tc s T ⟨x.root, []⟩ x == some t).getD false := by
-    unfold typedAt
-    cases hr : x.root with
-    | constant c => exact absurd hr (nc c)
-    | binding a n => cases rt (.binding a n) <;> rfl
-    | state o => cases rt (.state o) <;> rfl
-    | frozen o => cases rt (.frozen o) <;> rfl
-    | word o => cases rt (.word o) <;> rfl
-  rw [eq] at h
-  cases hT : rt x.root with
-  | none => simp [hT] at h
-  | some T => exact ⟨T, rfl, by simpa [hT] using h⟩
+  unfold typedAt at h
+  cases hr : x.root
+  case constant c => exact absurd hr (nc c)
+  all_goals
+    simp only [hr] at h
+    split at h
+    · rename_i T hT
+      exact ⟨T, hT, by simpa using h⟩
+    · cases h
 
 /-- A place of a valid reference's selection that lies in its activation is
 under a location rooted at the binding it lies in: a reference parameter's
@@ -1568,11 +1573,8 @@ theorem open_target (d : RowContext C P Ty) (openTyped : OpenStateRootTyped) {x 
           split
           · rename_i heq
             intro hz
-            split at hz
-            · rw [List.mem_singleton] at hz
-              rw [hz, heq]
-              exact List.mem_singleton_self _
-            · simp at hz
+            rw [mem_ite_nil hz, heq]
+            exact List.mem_singleton_self _
           · intro hz
             simp at hz
 
@@ -1929,7 +1931,6 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
         · rename_i np'
           have np : (d.R.tc.primitive bt || d.R.tc.handle bt) = false := Bool.eq_false_iff.mpr np'
           obtain ⟨e, he, hbu⟩ := Option.map_eq_some_iff.mp hut
-          simp only at hbu
           subst hbu
           rw [he] at hel'
           simp only [selFitsExcept, ← hel', List.all_eq_true]
