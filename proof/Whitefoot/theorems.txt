@@ -456,8 +456,8 @@ RowHeldWellFormed L4 proved rowHeldWellFormed
 # #1515 OwnProofs/RowEntryHolder.lean, block D, part 4b
 RowEntryHolder L4 proved rowEntryHolder
 
-# #1517, part 4d. RowEntries.lean checks both uses of #1572's statement.
-RowTailSelections L4 open
+# #1517, part 4d. RowEntries.lean checks both uses of the statement, which #1572 proves in OwnProofs/RowTailSelections.lean.
+RowTailSelections L4 proved rowTailSelections
 # #1573 proves typing and #1574 proves separation, independently.
 # OwnProofs/RowEntriesTyped.lean proves rowEntriesTyped_of_tails :
 # RowTailSelections → RowEntriesTyped; #1572's statement is its only premise.
