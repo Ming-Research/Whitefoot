@@ -370,6 +370,7 @@ import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitPending
 import Whitefoot.OwnProofs.ExitTrace
 import Whitefoot.OwnProofs.ExitLanding
+import Whitefoot.OwnProofs.FrameSteps
 import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.ExitHistory
 import Whitefoot.OwnProofs.StrandLocal
