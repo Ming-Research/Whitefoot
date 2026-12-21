@@ -95,8 +95,10 @@ L3 has one interface, 21 pieces in `proof/Whitefoot/TypeProof/` using concurrent
 - replaced: the plan to prove the module verdicts in one item was on main; the architect changed it for the owner, because the corrections would wait for all three proofs, and other items would work on the same definitions while they change.
 
 ### decision lean-source-typing-requires-source-records
-L3's `ModulesPass` requires raw verdicts, recorded interfaces, no prefilled typing results, qualified uses in their own files, complete token streams and const names distinct from foreign keys.
+L3's `ModulesPass` requires raw verdicts, recorded interfaces, unfilled typing results, own-file qualified uses, complete token streams, record parts by kind and const names unlike foreign keys.
 - rejected: an agent proposed proving the syntax projection before stating the module result on its output; the architect rejected it for the owner, because every typing proof that reads the result would wait for the projection across chapters.
+- rejected: an agent proposed computing const slots by declaration kind instead; the architect rejected it for the owner, because it changes chapter 6's own definitions, every merged proof that reads const slots would need rechecking, and the grammar fact would be hidden in a computation.
+- rejected: an agent proposed the record parts premise for functions only; the architect rejected it for the owner, because the same gap would stay in structs, interfaces and the other forms, whose fields and members the value type and const source proofs read.
 
 ### decision lean-source-format-composes-from-items
 The Lean source format proof composes item readers' local obligations over derived files separately from the readers and their integration with execution and conformance.
@@ -146,9 +148,10 @@ L3's proof that layout descendants of a concrete root stay concrete uses the sha
 - rejected: an agent proposed a separate open statement for field consts; the architect rejected it for the owner, because it would state the same fact twice and the field proof would have to switch to `ConstsTraced` later.
 
 ### decision l3-literal-arguments-are-proved-in-three-parts
-L3's literal-argument proof has one item for the constant-type correction, two shared statements and the proof from them, and one item for each statement.
+L3's literal-argument proof has an item for the constant-type correction, two shared statements and the proof from them, one per statement, and two for `BoundaryConstsQuiet`: corrections, then proof.
 - rejected: an agent proposed two items, with the nested-const coverage proof in the first; the architect rejected it for the owner, because the correction would reach main only after the longest proof while other items wrote against a definition with a counterexample.
 - rejected: an agent proposed proving everything in one item; the architect rejected it for the owner, because the three proofs would be written one after another, the correction would reach main last and one review would cover them all.
+- replaced: proving `BoundaryConstsQuiet` with its corrections in one item was on main; the architect changed it for the owner, because its remaining proof, estimated at 2,200 to 3,900 lines, exceeded the item's estimate, the corrections should merge soon and `BoundaryConstTypes` reuses its parts.
 
 ### decision l3-evaluated-values-are-corrected-before-their-proof
 L3's proof that evaluated root types are concrete follows a separate item that corrects operation results and value binder visibility in the model and guards them.
@@ -209,9 +212,12 @@ L3 piece 14 joins five parts through their statements as premises, covering the 
 L3's candidate module checks share an input that limits record reads to the module and reachable interfaces, with a separate obligation to recover the original program's reports on success.
 - rejected: an agent proposed passing the whole program to each check and proving its independence from other modules' bodies separately; the architect rejected it for the owner, because every new or changed read would need that proof even for malformed inputs.
 
-### decision l3-piece-15-has-eight-parts
-L3 piece 15 has eight parts, one for the shared input and statements, six for parallel proofs and a final part for composing them and switching from the active whole-program judgments.
+### decision l3-piece-15-has-nine-parts
+L3 piece 15 has nine parts: shared input and statements, six parallel proofs, the module tables' source facts as a separate open statement, and a final composition and switch.
 - rejected: an agent proposed merging all corrections and proofs together; the architect rejected it for the owner, because every correction would wait for the longest proof while other work relied on judgments with known counterexamples.
+- replaced: the module tables as one part proving their agreement from the shared statements was on main; the architect changed it for the owner, because their source facts (field parameter bound, elaboration provenance, bundle record order) are neither in the shared statements nor proved on main.
+- rejected: an agent proposed proving those source facts within the table part; the architect rejected it for the owner, because it adds several thousand lines of induction over elaboration with nothing on main to build on, and the checked agreement would wait for it.
+- rejected: an agent proposed stating the field parameter bound and elaboration provenance as new clauses of the expansion statement; the architect rejected it for the owner, because it adds those obligations to the expansion part's proof while that part is in progress.
 
 ### decision l3-piece-2-is-proved-in-four-parts
 Part L3's piece 2 covers the corrections, nested function actuals with the concrete key, the laws, and the checks that close `ExpandedArguments`, in four parts.
@@ -285,6 +291,10 @@ L4's eight exit parts cover definitions, history, pending work, the scope exit i
 - rejected: an agent proposed one proof item after the corrections, with no separate interface for the history facts; the architect rejected it for the owner, because the three proofs could not proceed in parallel.
 - rejected: an agent proposed one item for the definitions and all three proofs; the architect rejected it for the owner, because this delays the shared corrections and leaves no parallel work.
 
+### decision l4-state-origins-are-proved-in-four-parts
+L4's StateRootsHeld has a checked executable reading and its proof is four parts: holding's change points, root tracking over state, the origin of a state selection, and preservation with assembly.
+- rejected: an agent proposed proving the whole of `StateRootsHeld` in one item; the architect rejected it for the owner, because one review would cover two to three and a half thousand lines, a rework at joins and backedges would reach every part written, and no part could proceed in parallel.
+
 ### decision l4-atomic-backedges-reach-labelled-heads
 In an L4 body with an atomic begin or end, every backedge from a node labelled by the forward pass reaches a labelled head whose input equals the source's output.
 - rejected: an agent proposed propagating atomic labels over all edges to a fixed point; the architect rejected it for the owner, because keeping more irregular graphs would require another propagation procedure, a termination proof and changes to the proofs that use the labels.
@@ -293,8 +303,9 @@ In an L4 body with an atomic begin or end, every backedge from a node labelled b
 Part L4's exit history admits constants, shared state and bindings on the same strand up to the current activation, with a strict bound for entry copies and prepared arguments.
 - rejected: an agent proposed also relating every valid state reference to an unfinished atomic statement; the architect rejected it for the owner, because this would add tracking through calls and widen the interface of the parallel exit proofs.
 
-### decision l4-pending-step-is-proved-in-two-parts
-L4's exit part for pending work has two parts: the realization premise that the objects of unfinished statements live, then the end of life before a state release and `OwedStepAgrees`.
+### decision l4-pending-step-is-proved-in-three-parts
+L4's pending work has three parts: the premise that the objects of unfinished statements live, the end of life before a state release, then `OwedStepAgrees` in items of its own.
+- replaced: The end of life before a state release and `OwedStepAgrees` as one item was on main; the architect changed it for the owner, because the lemma that a consumption keeps the frames is not on main, other scope-exit proofs need it too, and the proved fact would wait for the whole proof.
 - rejected: an agent proposed one item for the premise and the proof; the architect rejected it for the owner, because the shared premise would reach main only with the whole proof, which waits for the held-state statement, and works begun meanwhile on the old premises would rework more.
 
 ### decision l4-block-f-is-proved-in-four-parts
@@ -406,10 +417,12 @@ Before a nested join, targets stay live with unchanged contents and access right
 - replaced: requiring every child's first activation to remain live until the join was on main; the architect changed it for the owner, because a tail transfer can end it before a defined join (data: `research/investigations/spec-redesign/LEAN-L12-PROOF.md`).
 - rejected: an agent proposed keeping each child's first activation until the join in the Lean machine; the architect rejected it for the owner, because this would delay cleanup on a tail transfer and require rechecking the release rules.
 
-### decision one-child-replay-proof-has-seven-parts
-One child's replay on its starter's stack has seven parts: the premise correction with the composition, a correction of the replay position, then entry, accesses, control, cleanup and return storage.
+### decision one-child-replay-proof-has-eight-parts
+One child's replay on its starter's stack has eight parts: premise correction and composition, position correction, entry, the two runs' shared lemmas, accesses, control, cleanup, return storage.
 - rejected: an agent proposed the premise correction and all five proofs in one change; the architect rejected it for the owner, because the other concurrency proofs would wait for the corrected premise, and review and rework would fall on one change.
 - rejected: an agent proposed correcting the replay position in the cleanup part's own change; the architect rejected it for the owner, because the correction would reach main only with a cleanup proof of 2,000 to 3,000 lines, and entry and access proofs written meanwhile would need rework.
+- replaced: one item for the accesses, written after the activation-end correction and the storage facts merge, was on main; the architect changed it for the owner, because the cleanup proof would wait for it or write the shared lemmas again.
+- rejected: an agent proposed three access parts, the shared lemmas, the starter's defined step with the same control and the kept storage, joined by a new statement; the architect rejected it for the owner, because both halves need the same row pairing and a new statement costs more than it saves.
 
 ### decision solo-prefixes-keep-handles-live-and-counted
 `MemberFacts` requires stored-handle liveness and live-object counts at every solo prefix from an actual member birth, and the one-child replay keeps its full storage conclusion.
@@ -422,6 +435,10 @@ The ordered replay at a nested join has seven parts: the counterexample to the o
 ### decision later-child-inputs-proof-has-five-parts
 A later child's ordinary inputs at a cut are proved in five parts: the statements and composition, then the child run's sources, its reference locality, agreement at launch and siblings apart.
 - rejected: an agent proposed proving all five parts in one item; the architect rejected it for the owner, because several thousand lines would be written in sequence, a stalled part would hold up the rest, and one review would carry them all.
+
+### decision child-run-facts-are-stated-in-child-sources
+ChildSources states each fact of a child's whole isolated run that the launch and sibling proofs read, such as where an access lies and that each event is made inside it; they do not track events.
+- rejected: an agent proposed proving in the launch part that every event of the child's isolated run has its origin under the child; the architect rejected it for the owner, because it redoes the step analysis with event origins, hundreds of lines, and repeats the sources part's event tracking.
 
 ### decision object-comparison-at-a-nested-join-has-five-parts
 The objects at a nested join have five parts: the replay's handed-on relation with the statements and composition, then proofs of lifetime facts, inputs at a cut, frozen values and private words.
@@ -686,6 +703,11 @@ L4's `RowEditShares` takes the selection of the access's own location in the sto
 L4's `RowEditShares` takes equal stack root types for edits and derives atomic binder protection from each access; the node induction handles the binder write at atomic begin.
 - rejected: an agent proposed deriving root type equality inside `RowEditShares` from `FramesDistinct`; the architect rejected it for the owner, because proving it needs a new invariant about atomic binders before begin and in other frames, and that invariant needs its own item.
 - rejected: an agent proposed concluding the witness under the root types before the access; the architect rejected it for the owner, because the next access starts from the root types after it, so the induction would transport them itself and the premise states the same obligation at the statement.
+
+### decision l4-last-binding-takes-formed-places-as-a-premise
+L4's `RowLastBinding` is proved from `FramesDistinct`, `RowSharingInduction` and the open `RowFormedPlacesPresent`, which says the places a source binding records exist at its access.
+- rejected: an agent proposed proving in the same item, by induction over every kind of access, that a row keeps the part counts of its local owners; the architect rejected it for the owner, because it overlaps the proof of `RowHeldFit` and is estimated at several thousand lines.
+- rejected: an agent proposed proving existence only for field and payload targets and leaving slot targets open; the architect rejected it for the owner, because `RowLastBinding` would stay unproved for the slot references of most real code, and the result could not be composed with the rest.
 
 ### decision l4-occupancy-at-a-binding-follows-the-boundary-clause
 L4 proves a binding leaves its selected slots filled if valid references' and entry parameters' qualifying slots are filled at its event's start, and `RowBindingOccupied` if so at every boundary.

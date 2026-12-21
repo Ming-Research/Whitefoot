@@ -652,7 +652,11 @@ private theorem construction {id : DeclId} {v : Option String}
   · exact returnsPure True.intro
   rename_i d found
   split
-  · exact returnsAfter fun _ => returnsPure True.intro
+  · refine returnsAfter fun _ => ?_
+    dsimp only
+    split
+    · exact returnsAfter fun _ => returnsPure True.intro
+    · exact returnsPure True.intro
   refine returnsAfter fun _ => ?_
   cases read : (expandArgs cx.sc pt c.site c.bare).1 with
   | none =>
@@ -685,6 +689,11 @@ theorem resolve :
     ⟨fun st => this st {}⟩
   unfold resolveCallee
   repeat' first | exact fun _ _ => rfl | dsimp only | split
+
+theorem resolveAt {target : Option CalleeIs}
+    (get : (Id.run ((resolveCallee (TCtx.of cx.sc cx.inv) pt c).run {})).1 = target) :
+    Returns (resolveCallee cx pt c) (fun x => x = target) :=
+  ⟨fun s => ((resolve (cx := cx) (pt := pt) (c := c)).run s).trans get⟩
 
 private def signatures (sc : NameScope) (inv : Inventory) (c : CallW) : Option CalleeIs → Prop
   | some (.source m f d) =>
@@ -1210,24 +1219,6 @@ private theorem body (rules : Rules inv P) (h : Inputs P sc inv last) :
 
 /-! ## All values, including intermediate operands -/
 
-theorem call_iff (s : StmtW) (c : CallW) : c ∈ s.calls ↔ ExprW.call c ∈ s.exprs := by
-  let calls : ExprW → List CallW := fun
-    | .call x => [x]
-    | _ => []
-  have eq : s.calls = s.exprs.flatMap calls := by
-    unfold Modules.StmtW.calls Modules.StmtW.exprs
-    cases s.kind <;> simp [calls] <;> first
-      | rfl
-      | (congr 1; funext x; cases x <;> rfl)
-      | (split <;> rfl)
-  rw [eq, List.mem_flatMap]
-  constructor
-  · rintro ⟨e, he, get⟩
-    cases e <;> simp [calls] at get
-    subst_vars
-    exact he
-  · exact fun he => ⟨.call c, he, List.mem_cons_self⟩
-
 theorem indexedMem {xs : List α} {i : Nat} {a : α} (get : xs[i]? = some a) :
     (i, a) ∈ indexed xs := by
   obtain ⟨lt, rfl⟩ := List.getElem?_eq_some_iff.mp get
@@ -1263,7 +1254,7 @@ private theorem valuesAt (rules : Rules cx.inv P)
     change ((atomTy cx (some i) a).run {}).1 = _ at val
     rw [val] at ok
     exact ok
-  · have ok := (callExpr rules (.refl cx) locals (source _ ((call_iff stmt c).mp hc))).run {}
+  · have ok := (callExpr rules (.refl cx) locals (source _ ((TypingState.call_iff stmt c).mp hc))).run {}
     change ((callTy cx (some i) c).run {}).1.1 = _ at val
     unfold CallResult at ok
     rw [val] at ok
@@ -1825,7 +1816,7 @@ theorem RecordAt.selected {dst : NameScope} (src : RecordAt sc dst) :
     cases eq
     exact ⟨u, hu, hm, hg, hb⟩
 
-private theorem RecordAt.follow {src dst : NameScope} {r d u}
+theorem RecordAt.follow {src dst : NameScope} {r d u}
     (origin : RecordAt sc src) (get : scopeOf src r d = some dst)
     (v : Selection.InUnit u dst) : RecordAt sc dst := by
   obtain ⟨⟨n, file⟩, _, rfl⟩ := Option.map_eq_some_iff.mp get
@@ -2643,24 +2634,33 @@ open Modules (ModId FileId Domain lookupIn)
 variable {p : Modules.Program} {m n : ModId} {f : FileId} {x : String} {d : DeclView}
   {pr : Modules.Params} {dom : Domain}
 
-private theorem aliasLookup {a : Modules.AliasView}
-    (h : Modules.aliasTarget p m f a = .target (.decl (.decl n x) d)) :
-    ∃ k, lookupIn p m f n x k = some d := by
-  have found (ds : List Domain) (get : Modules.aliasDecl p m f n x ds = some d) :
+/-- Retain permission to name the module and the actual lookup that
+supplied the declaration, also through an alias. -/
+def DeclLookup (p : Modules.Program) (m : ModId) (f : FileId) (d : DeclView) :
+    Modules.DeclRef → Prop
+  | .decl n x => p.mayName m n = true ∧ ∃ k, lookupIn p m f n x k = some d
+  | .prel _ => False
+
+private theorem aliasLookup {a : Modules.AliasView} {r : Modules.DeclRef}
+    (h : Modules.aliasTarget p m f a = .target (.decl r d)) :
+    DeclLookup p m f d r := by
+  have found {n x} (ds : List Domain) (get : Modules.aliasDecl p m f n x ds = some d) :
       ∃ k, lookupIn p m f n x k = some d := by
     unfold Modules.aliasDecl at get
     obtain ⟨k, _, hk⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some get)
     exact ⟨k, hk⟩
+  have allowed {b : Bool} (h : ¬ (!b) = true) : b = true := by simpa using h
   simp only [Modules.aliasTarget] at h
   repeat' split at h
   all_goals cases h
+  all_goals refine ⟨allowed (by assumption), ?_⟩
   all_goals first
     | exact found [.typeName] (by assumption)
     | exact found [.callable, .value] (by assumption)
 
-theorem nameLookup {y : String}
-    (h : Modules.resolveName pr p m f dom y = some (.decl (.decl n x) d)) :
-    ∃ k, lookupIn p m f n x k = some d := by
+theorem nameLookup {y : String} {r : Modules.DeclRef}
+    (h : Modules.resolveName pr p m f dom y = some (.decl r d)) :
+    DeclLookup p m f d r := by
   unfold Modules.resolveName at h
   split at h
   · split at h
@@ -2671,12 +2671,13 @@ theorem nameLookup {y : String}
   · split at h
     · rename_i decl get
       cases h
-      exact ⟨dom, by simpa only [lookupIn, beq_self_eq_true, ↓reduceIte] using get⟩
+      exact ⟨by simp [Modules.Program.mayName], dom,
+        by simpa only [lookupIn, beq_self_eq_true, ↓reduceIte] using get⟩
     · split at h <;> cases h
 
-theorem pathLookup {q : Modules.Path}
-    (h : Modules.resolvePath pr p m f dom q = some (.decl (.decl n x) d)) :
-    ∃ k, lookupIn p m f n x k = some d := by
+theorem pathLookup {q : Modules.Path} {r : Modules.DeclRef}
+    (h : Modules.resolvePath pr p m f dom q = some (.decl r d)) :
+    DeclLookup p m f d r := by
   unfold Modules.resolvePath at h
   split at h
   · exact nameLookup h
@@ -2684,7 +2685,7 @@ theorem pathLookup {q : Modules.Path}
     split at h <;> try contradiction
     obtain ⟨_, get, e⟩ := Option.map_eq_some_iff.mp h
     cases e
-    exact ⟨dom, get⟩
+    exact ⟨by assumption, dom, get⟩
 
 private theorem interfaceLookup (kind : (d.kind == .interface) = true)
     (found : ∃ k, lookupIn p m f n x k = some d) : lookupIn p m f n x .typeName = some d := by
@@ -2724,9 +2725,9 @@ theorem memberScope (res : LookupExtendsResolve) {r iface name g dst src}
       apply interfaceLookup kind
       split at reg
       · obtain ⟨_, _, h⟩ := reg
-        exact pathLookup h
+        exact (pathLookup h).2
       · rcases reg with ⟨_, _, h⟩ | ⟨_, h⟩
-        · exact nameLookup h
+        · exact (nameLookup h).2
         · cases h
     unfold groupScope at group
     split at group <;> try contradiction
@@ -2736,7 +2737,7 @@ theorem memberScope (res : LookupExtendsResolve) {r iface name g dst src}
     rename_i isIface
     obtain ⟨other, scope, e⟩ := Option.map_eq_some_iff.mp group
     cases e
-    have same := (interfaceLookup isIface (pathLookup target)).symm.trans result
+    have same := (interfaceLookup isIface (pathLookup target).2).symm.trans result
     cases Option.some.inj same
     exact Option.some.inj (scope.symm.trans source)
 
@@ -2822,7 +2823,7 @@ theorem inputsOf
       | borrow p => exact roots i stmt mem p (.inl ⟨_, atom, .inr (.inr rfl)⟩)
     · rintro c rfl
       exact calls i stmt mem c he (List.mem_flatMap.mpr ⟨(i, stmt), mem,
-        List.mem_map.mpr ⟨c, (call_iff stmt c).mpr he, rfl⟩⟩) ctx
+        List.mem_map.mpr ⟨c, (TypingState.call_iff stmt c).mpr he, rfl⟩⟩) ctx
     · rintro op l r site rfl
       exact binary i stmt mem op l r site he ctx
   · intro i stmt mem q bare bs rest src moved eq

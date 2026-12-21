@@ -255,8 +255,13 @@ inputs at a cut `JoinObjectInputsHold` (#1600), the frozen values
 `JoinFrozenAgree` (#1601) and the starter's private words `JoinWordsAgree`
 (#1602). For that comparison `JoinReplayed` now hands on the replay's own
 relation for the frozen values and words the replay compares, not only for
-those the starter selects. The other three statements of the ordered replay,
-these six and `MemberJoinOrder` stay open in the table.
+those the starter selects. `ConcurrencyProof/ObjectRoots.lean` proves the
+three lifetime facts (#1599) from the one-step law of `MemberObjectPlaces.lean`
+and the reserved origins of `FrameStep.Inv`. The other three statements of the
+ordered replay (`MemberJoinInputs`, `MemberJoinObjects`, `MemberJoinStorage`),
+the three of these six that are not proved (`JoinObjectInputsHold`,
+`JoinFrozenAgree`, `JoinWordsAgree`) and `MemberJoinOrder` stay open in the
+table.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
@@ -267,9 +272,11 @@ The isolated step supplies the accesses to protect before comparing
 the rows. This covers entries and arguments selected by reads, even
 after earlier writes in the row. Each entry's index identifies both
 its strand and its in-order frame. With no entries the continuation
-is on top immediately. `Fixtures/MemberSteps.lean` uses
-`memberFactsRestrict` and `memberPlacesStable` to derive `MemberJoinLaunch`.
-Its row is open for block Z (#822).
+is on top immediately. `memberJoinLaunch` in `JoinStart.lean` applies it
+to the proved `memberFactsRestrict` and `memberPlacesStable`, so
+`MemberJoinLaunch` is proved without premises and its row is proved.
+`Fixtures/MemberSteps.lean` only passes the implication's result to
+`memberJoinTransfers_of`.
 The solo execution (`Env.solo`) no longer stops at the host's
 termination, whose count includes host effects of absent strands.
 Otherwise a defined isolated host call could be untaken, and
