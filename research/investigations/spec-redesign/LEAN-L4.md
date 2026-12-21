@@ -185,7 +185,7 @@ and takes a parallel part's statement as a premise.
 | 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
 | 6c2b (item 1575), occupancy at a selected place | `OwnProofs/` | `RowSelectedOccupied` for projection from a binding, a reached target or the state of an open statement | 4b's proved `rowEntryHolder`, 4c's `RowLastBinding` and `RowBindingOccupied`, 5b's `RowInvalidationSound` and 6b's `RowSelectionKept` |
 | 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/RowOuterEntry.lean` | `RowOuterEntryOccupied` for restoring the shape of a containing value | 4b's proved `rowEntryHolder`, 5c4c2's `RowPrefixBindings`, 5c4c3's `RowPrefixReferences`, F's `WritesUnderRow` and the prefix, coverage and state source lemmas in “Preserving an outermost entry slot with the input root types” below |
-| 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, and the open statements `OpenStateRootTyped` and `RowDestsNoSlots` ("Proof obligations after that choice", item 3) |
+| 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, `OpenStateRootTyped` (proved by item #1620) and the open statement `RowDestsNoSlots` ("Proof obligations after that choice", item 3) |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
@@ -1011,7 +1011,8 @@ by `RowOuterEntryOccupied`. Two premises are new open statements in
   follows option 1 of question `open-state-type`: the statement is a
   premise, for a later item to prove by these two lemmas (item #1648 did
   the second and the combination, and found the first false in general;
-  see "Result for item #1648" below).
+  item #1620 proved the statement from a run invariant instead; see
+  "Result for item #1648" and "Result for item #1620" below).
 * `RowDestsNoSlots`: no pending destination is a storage's slots
   component. `fitsF` exempts a storage's slots one offset at a time, so a
   hole at the component itself exempts no slot, while `holdsFitExcept`
@@ -1080,7 +1081,58 @@ statement. The rest of the first lemma, for a body
 with no such predecessor, is an induction over the analysis (events that
 leave the binding valid, the join, the rounds of the loop headers'
 summaries, and the label's correspondence to the analysis); the size is
-guessed at 1,500 to 3,000 lines. `OpenStateRootTyped` stays open.
+guessed at 1,500 to 3,000 lines. Item #1620 proved `OpenStateRootTyped`
+by another route and removed `open_state_type_of_valid_entry`, `entry_type`,
+`no_begin` and `rootTy_of_typedAt`, which nothing else used.
+
+**Result for item #1620.** `OpenStateRootTyped` is proved: the theorem
+`openStateRootTyped` in `OwnProofs/OpenStateRootTyped.lean`
+([proof run 50843972277](https://github.com/Ming-Research/Whitefoot/actions/runs/50843972277)
+on `3550eed6d`, every stage passing, the theorem table and Lean's three
+standard axioms included). Because of the fixture above, the route takes the
+type at the row's start from a fact of the whole run rather than from the
+entry agreement. `OwnProofs/StatementBindingsTyped.lean` proves
+`StatementBindings.bindersTyped_reached`: at every machine a realized run
+reaches, each statement binding of a frame (`BinderSet.Binder`, from which
+`BR` is now built) that holds a reference to the whole state of an object is
+declared a reference to a type the object was created at (`CreatedAs`), and
+two such bindings that name one object are declared alike. The induction is
+over the run's steps (`reaches_invariant`), following the step cases of
+`hold_step`:
+
+* the start's store holds only constants;
+* a step leaves each frame's activation at a node of the same function, or
+  pushes a frame whose activation no store root had (a call's next count, by
+  `PlaceFrame.Bounds.number`; a start's child, by `Bounds.child`) and whose
+  statement bindings are no argument names (`Body.boundNames` is the
+  parameters and their entry names, which `Guards.binder_not_param` and
+  `binder_not_machine` exclude);
+* a row keeps the root of every statement binding but the one its node's
+  last event begins (`BinderSet.row_keeps`, with a begin only last by
+  `RowFacts.steps`);
+* the controls and owed steps other than a begin write only values that hold
+  no reference (`StackOrder.Plain`: a return, creation, further handle,
+  release, end of life or join), keep the store, or bind arguments only in
+  the new activation;
+* at a begin, `SharedStates` checks every binding of the strand that names
+  the object, in the store the row leaves, against each type the object was
+  created at (`beginAtType`). The type is the one an older binding naming
+  the object has, or else the creation that `WalkOrder.objects` recovers
+  from the machine's walks.
+
+The invariant's hypotheses are `R.Reached m` and machine facts only, with no
+frame agreement or open statement. `openStateRootTyped` combines it with
+#1648's `state_type_kept`: the node is inside the statement, so by
+`Guards.open_label` it begins none, and the stack's type at the row's end is
+its type at the row's start. There the search stops at the running frame,
+whose open binding names the object, at the first binding naming it, which
+the invariant declares as the open binding.
+
+The change is 761 lines of new module, with the `OpenStateRootTyped.lean`
+rewrite removing the conditional theorem. Stage times on that run were all
+within budget: `proof-build-cached` 15.0 s of 86 s, `proof-runs` 22.4 s of
+30 s, and the others under 4 s each of 10 s. `RowHeldFit` stays open while
+`RowSelectedOccupied`, `RowEntriesTyped` and `RowDestsNoSlots` are.
 
 #### What the atomic source check already supplies (#1517 and #1518)
 
