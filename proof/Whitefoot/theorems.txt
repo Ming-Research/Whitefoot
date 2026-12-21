@@ -809,8 +809,9 @@ HolderPrefixesMembers L12 open
 ReferencesStayInContext L12 open
 HeldObjectsLive L12 open
 
-# #1629
-SoloHeldObjectsLive L12 open
+# #1629 ConcurrencyProof/SoloHeld.lean, from the ordinary run's invariant at
+# the member's launch (Ordinary.AtPoint) and the member's own steps.
+SoloHeldObjectsLive L12 proved soloHeldObjectsLive
 
 # #828 ConcurrencyProof/Guards.lean
 GuardHoldsAtEffect L12 open
