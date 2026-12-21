@@ -47,46 +47,96 @@ theorem releaseFixedPerEdge_of_parts (hd : DistinctReleases) (ho : OccupiedRelea
   exact ⟨hd C P Ty R m st f fn j hr he store es ends rel n hrow,
     ho C P Ty R m st f fn j hr he store es ends rel n hrow⟩
 
-/-! ## The type of a present field or slot when no path is exempt -/
+/-! ## The type of a present field or slot -/
 
 section
 variable {Ty : Type} {tc : TypeCells Ty} {n : Nat}
 
+/-- A part the type list asks for is exempt or holds a value fitting its type. -/
+theorem partsFitF_at {F : Ty → Owned → List Path → Bool} {ps : List Path} :
+    ∀ (k : Nat) (fs : List Ty) (parts : Parts) (i : Nat) (ft : Ty),
+    partsFitF F ps k fs parts = true → fs[i]? = some ft →
+    (pathsUnder ps (k + i)).contains [] = true ∨
+      ∃ w, parts.get? i = some (some w) ∧ F ft w (pathsUnder ps (k + i)) = true
+  | _, [], _, _, _, _, hi => by simp at hi
+  | _, _ :: _, .nil, _, _, h, _ => by simp [partsFitF] at h
+  | k, t :: ts, .full w rest, 0, ft, h, hi => by
+    simp only [partsFitF, Bool.and_eq_true, Bool.or_eq_true] at h
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
+    subst hi
+    rcases h.1 with e | f
+    · exact .inl (by simpa using e)
+    · exact .inr ⟨w, rfl, by simpa using f⟩
+  | k, t :: ts, .vacant rest, 0, ft, h, _ => by
+    simp only [partsFitF, Bool.and_eq_true] at h
+    exact .inl (by simpa using h.1)
+  | k, t :: ts, .full w rest, i + 1, ft, h, hi => by
+    simp only [partsFitF, Bool.and_eq_true] at h
+    have := partsFitF_at (k + 1) ts rest i ft h.2 (by simpa using hi)
+    rw [show k + 1 + i = k + (i + 1) by omega] at this
+    simpa [Parts.get?] using this
+  | k, t :: ts, .vacant rest, i + 1, ft, h, hi => by
+    simp only [partsFitF, Bool.and_eq_true] at h
+    have := partsFitF_at (k + 1) ts rest i ft h.2 (by simpa using hi)
+    rw [show k + 1 + i = k + (i + 1) by omega] at this
+    simpa [Parts.get?] using this
+
+/-- A slot that holds a value is exempt or fits. -/
+theorem slotsFitF_at {F : Owned → List Path → Bool} {ps : List Path} :
+    ∀ (k : Nat) (parts : Parts) (i : Nat) (w : Owned),
+    slotsFitF F ps k parts = true → parts.get? i = some (some w) →
+    (pathsUnder ps (k + i)).contains [] = true ∨ F w (pathsUnder ps (k + i)) = true
+  | _, .nil, _, _, _, hw => by simp [Parts.get?] at hw
+  | _, .vacant _, 0, _, _, hw => by simp [Parts.get?] at hw
+  | k, .full w' rest, 0, w, h, hw => by
+    simp only [Parts.get?, Option.some.injEq] at hw
+    subst hw
+    simp only [slotsFitF, Bool.and_eq_true, Bool.or_eq_true] at h
+    rcases h.1 with e | f
+    · exact .inl (by simpa using e)
+    · exact .inr (by simpa using f)
+  | k, .vacant rest, i + 1, w, h, hw => by
+    simp only [slotsFitF] at h
+    have := slotsFitF_at (k + 1) rest i w h (by simpa [Parts.get?] using hw)
+    rwa [show k + 1 + i = k + (i + 1) by omega] at this
+  | k, .full _ rest, i + 1, w, h, hw => by
+    simp only [slotsFitF, Bool.and_eq_true] at h
+    have := slotsFitF_at (k + 1) rest i w h.2 (by simpa [Parts.get?] using hw)
+    rwa [show k + 1 + i = k + (i + 1) by omega] at this
+
+/-- A part that holds a value has a type in the list. -/
+theorem partsFitF_ty {F : Ty → Owned → List Path → Bool} {ps : List Path} :
+    ∀ (k : Nat) (fs : List Ty) (parts : Parts) (i : Nat) (w : Owned),
+    partsFitF F ps k fs parts = true → parts.get? i = some (some w) → ∃ ft, fs[i]? = some ft
+  | _, t :: _, _, 0, _, _, _ => ⟨t, by simp⟩
+  | _, [], .nil, _, _, _, hw => by simp [Parts.get?] at hw
+  | _, [], .full _ _, _, _, h, _ => by simp [partsFitF] at h
+  | _, [], .vacant _, _, _, h, _ => by simp [partsFitF] at h
+  | _, _ :: _, .nil, _ + 1, _, h, _ => by simp [partsFitF] at h
+  | k, _ :: ts, .full _ rest, i + 1, w, h, hw => by
+    simp only [partsFitF, Bool.and_eq_true] at h
+    simpa using partsFitF_ty (k + 1) ts rest i w h.2 (by simpa [Parts.get?] using hw)
+  | k, _ :: ts, .vacant rest, i + 1, w, h, hw => by
+    simp only [partsFitF, Bool.and_eq_true] at h
+    simpa using partsFitF_ty (k + 1) ts rest i w h.2 (by simpa [Parts.get?] using hw)
+
 theorem part_fit {ts : List Ty} {ps : Parts} {k i : Nat} {v : Owned}
     (h : partsFitF (fitsF tc n) [] k ts ps = true) (hg : ps.get? i = some (some v)) :
     ∃ t, ts[i]? = some t ∧ fitsF tc n t v [] = true := by
-  induction i generalizing ts ps k with
-  | zero =>
-    cases ps <;> simp [Parts.get?] at hg
-    subst v
-    cases ts <;> simp [partsFitF, pathsUnder] at h
-    exact ⟨_, rfl, h.1⟩
-  | succ i ih =>
-    cases ts with
-    | nil => cases ps <;> simp [partsFitF, Parts.get?] at h hg
-    | cons t ts =>
-      cases ps with
-      | nil => simp [Parts.get?] at hg
-      | vacant r => simp [partsFitF, pathsUnder] at h
-      | full w r =>
-        obtain ⟨u, hu, hf⟩ := ih (ps := r) (ts := ts) (k := k + 1)
-          (Bool.and_eq_true_iff.mp h).2 hg
-        exact ⟨u, hu, hf⟩
+  obtain ⟨t, ht⟩ := partsFitF_ty k ts ps i v h hg
+  rcases partsFitF_at k ts ps i t h ht with ex | ⟨w, hw, f⟩
+  · simp [pathsUnder] at ex
+  · rw [hg] at hw
+    simp only [Option.some.injEq] at hw
+    subst hw
+    exact ⟨t, ht, by simpa [pathsUnder] using f⟩
 
 theorem slot_fit {e : Ty} {ps : Parts} {k i : Nat} {v : Owned}
     (h : slotsFitF (fitsF tc n e) [] k ps = true) (hg : ps.get? i = some (some v)) :
     fitsF tc n e v [] = true := by
-  induction i generalizing ps k with
-  | zero =>
-    cases ps <;> simp [Parts.get?] at hg
-    subst v
-    simp [slotsFitF, pathsUnder] at h
-    exact h.1
-  | succ i ih =>
-    cases ps with
-    | nil => simp [Parts.get?] at hg
-    | vacant r => exact ih (ps := r) (k := k + 1) h hg
-    | full w r => exact ih (ps := r) (k := k + 1) (Bool.and_eq_true_iff.mp h).2 hg
+  rcases slotsFitF_at k ps i v h hg with ex | f
+  · simp [pathsUnder] at ex
+  · simpa [pathsUnder] using f
 
 end
 

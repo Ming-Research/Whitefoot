@@ -435,32 +435,39 @@ theorem ov_get_deep {st : Store} {q : Place} (hq : q.path ≠ []) {h : Held} (hg
           simp [hv] at hg
           exact ⟨w, by subst hg; rfl⟩
 
-theorem ov_get_below {st : Store} {q : Place} {v : Owned} (hg : st.get? q = some (.owned v)) (i : Nat) :
-    st.get? (q.below [i]) = (v.at? [i]).map Held.owned := by
-  obtain ⟨r, path⟩ := q
-  cases path with
+/-- The value below a held place, along a whole path. -/
+theorem ov_get_path {s : Store} {c : Place} {v : Owned} (hg : s.get? c = some (.owned v)) (p : Path) :
+    s.get? (c.below p) = (v.at? p).map Held.owned := by
+  obtain ⟨r, cp⟩ := c
+  cases cp with
   | nil =>
-    have hr : st.root? r = some (.owned v) := hg
-    simp [Place.below, Store.get?, hr]
-  | cons x rest =>
-    cases hr : st.root? r with
+    have hr : s.root? r = some (.owned v) := hg
+    cases p with
+    | nil => simpa [Place.below, Store.get?, Owned.at?] using hr
+    | cons i rest => simp [Place.below, Store.get?, hr]
+  | cons x xs =>
+    cases hr : s.root? r with
     | none => simp [Store.get?, hr] at hg
     | some hd =>
       cases hd with
-      | ref p => simp [Store.get?, hr] at hg
-      | range b es => simp [Store.get?, hr] at hg
-      | owned v₀ =>
-        have h₀ : v₀.at? (x :: rest) = some v := by
+      | ref _ => simp [Store.get?, hr] at hg
+      | range _ _ => simp [Store.get?, hr] at hg
+      | owned v0 =>
+        have h0 : v0.at? (x :: xs) = some v := by
           simp only [Store.get?, hr] at hg
-          cases hv : v₀.at? (x :: rest) with
+          cases hv : v0.at? (x :: xs) with
           | none => simp [hv] at hg
           | some w =>
             simp [hv] at hg
-            rw [hg]
-        have e : Place.below ⟨r, x :: rest⟩ [i] = ⟨r, x :: (rest ++ [i])⟩ := rfl
-        rw [e]
-        simp only [Store.get?, hr]
-        rw [show x :: (rest ++ [i]) = (x :: rest) ++ [i] from rfl, ov_at?_append, h₀] <;> rfl
+            simp [hg]
+        show s.get? ⟨r, (x :: xs) ++ p⟩ = _
+        simp only [List.cons_append, Store.get?, hr]
+        rw [← List.cons_append, ov_at?_append, h0]
+        rfl
+
+theorem ov_get_below {st : Store} {q : Place} {v : Owned} (hg : st.get? q = some (.owned v)) (i : Nat) :
+    st.get? (q.below [i]) = (v.at? [i]).map Held.owned :=
+  ov_get_path hg [i]
 
 theorem ov_desc_words {st : Store} {q : Place} {n hh c : Nat} (hd : descriptor st q = some (n, hh, c)) :
     wordAt st q Layout.len = some n ∧ wordAt st q Layout.cap = some c := by

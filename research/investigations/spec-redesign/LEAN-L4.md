@@ -993,15 +993,20 @@ by `RowOuterEntryOccupied`. Two premises are new open statements in
 `OwnProofs/Interface.lean`:
 
 * `OpenStateRootTyped`: at the row's end, the stack gives the open
-  statement's object that statement binding's declared type. The local
-  derivation was not carried out. Its first step needs the open binder to
-  be a valid holder of the input state, an argument over the analysis's
-  final pass. Its second needs the activation's statement-binding records
-  unchanged over the row, which `RowEntriesTyped.stateTy_kept` gives only
-  for a state that no statement binding of the activation holds, and a
-  statement binding holds the open state. Question `open-state-type` was
-  answered with option 1: a premise, to be proved over the run from each
-  begin's `beginAtType`.
+  statement's object that statement binding's declared type. A row-local
+  proof is likely (inferred, not tried) and needs two lemmas, with no
+  induction over the run. The first: the open binder is a valid holder of
+  the input state, an argument over the analysis's final pass
+  (`opensOnEntry`, the begin's binding in `evStep`); the entry agreement
+  `d.agrees` then types the state in the entry store. The second: the
+  activation's statement-binding records are unchanged over the row.
+  `RowEntriesTyped.stateTy_kept` gives that only for a state that no
+  statement binding of the activation holds, and a statement binding holds
+  the open state; `atomicSources_holder` refuses a begin while the open
+  binder is valid, and no other event writes a binder record. The two are
+  guessed at a few hundred lines. The work follows option 1 of question
+  `open-state-type`: the statement is a premise, for a later item to prove
+  by these two lemmas.
 * `RowDestsNoSlots`: no pending destination is a storage's slots
   component. `fitsF` exempts a storage's slots one offset at a time, so a
   hole at the component itself exempts no slot, while `holdsFitExcept`
@@ -1013,9 +1018,17 @@ by `RowOuterEntryOccupied`. Two premises are new open statements in
   such a component, and no merged fact excludes it for a copying update,
   whose access is a read that `RowEdit.editTyped` does not type. No run
   has shown such a destination: it is a gap in what the premises state,
-  not a counterexample.
+  not a counterexample. The work follows option 1 of question
+  `slots-destination`: an open statement, for a later item to prove from
+  the typing of an update's resolved target.
 
 No counterexample to `RowHeldFit` was found, and no probe was run.
+The general lemmas the proof reads are each proved once beside the merged
+special case: `fitsF_mono` in `OwnProofs/RowSteps.lean`, of which
+`fitsF_with_holes` is the case with no paths exempt; `partsFitF_at` and
+`slotsFitF_at` in `OwnProofs/Consequences.lean`, of which `part_fit` and
+`slot_fit` are those cases; and `ov_get_path` in `OwnProofs/Overlap.lean`,
+of which `ov_get_below` is the case of one index.
 
 #### What the atomic source check already supplies (#1517 and #1518)
 

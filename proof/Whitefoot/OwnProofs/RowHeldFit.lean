@@ -7,6 +7,7 @@ import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.RowEntryHolder
 import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.OwnProofs.StackOrder
+import Whitefoot.OwnProofs.RowLastBinding
 
 /-!
 # The shape of what a valid reference selects at a row's end (L4, block D, part 6c2d)
@@ -34,14 +35,9 @@ namespace RowHeldFit
 
 variable {Ty : Type} {tc : TypeCells Ty}
 
+open RowLastBinding (below_below below_nil)
+
 /-! ## Places -/
-
-theorem below_nil (c : Place) : c.below [] = c := by
-  cases c
-  simp [Place.below]
-
-theorem below_below (c : Place) (p r : Path) : (c.below p).below r = c.below (p ++ r) := by
-  simp [Place.below, List.append_assoc]
 
 theorem covers_app (c : Place) (p r : Path) : (c.below p).covers (c.below (p ++ r)) = true := by
   rw [← below_below]
@@ -88,31 +84,6 @@ theorem covers_pair {l c : Place} {i j : Nat} (h : l.covers (c.below [i, j]) = t
   · exact .inr (.inr (by rw [h', below_below]; rfl))
 
 /-! ## Exempt paths -/
-
-theorem mem_pathsUnder {ps : List Path} {i : Nat} {y : Path} : y ∈ pathsUnder ps i ↔ i :: y ∈ ps := by
-  unfold pathsUnder
-  simp only [List.mem_filterMap]
-  constructor
-  · rintro ⟨p, hp, h⟩
-    cases p with
-    | nil => simp at h
-    | cons j rest =>
-      by_cases hj : j = i
-      · subst hj
-        simp only [beq_self_eq_true, ite_true, Option.some.injEq] at h
-        subst h
-        exact hp
-      · simp [hj] at h
-  · intro h
-    exact ⟨i :: y, h, by simp⟩
-
-theorem sub_pathsUnder {ps ps' : List Path} (h : ∀ y ∈ ps, y ∈ ps') (i : Nat) :
-    ∀ y ∈ pathsUnder ps i, y ∈ pathsUnder ps' i :=
-  fun _ hy => mem_pathsUnder.mpr (h _ (mem_pathsUnder.mp hy))
-
-theorem sub_contains {ps ps' : List Path} (h : ∀ y ∈ ps, y ∈ ps') (hc : ps.contains [] = true) :
-    ps'.contains [] = true :=
-  List.contains_iff_mem.mpr (h _ (List.contains_iff_mem.mp hc))
 
 /-- A hole covering a place exempts the whole place. -/
 theorem exempt_of_covers {L : List Place} {l x : Place} (hl : l ∈ L) (h : l.covers x = true) :
@@ -252,35 +223,6 @@ theorem child_hole2 {L : List Place} {c : Place} {i j : Nat} (h : c.below [i, j]
 
 /-! ## Values in the store -/
 
-theorem get_below {s : Store} {c : Place} {v : Owned} (hg : s.get? c = some (.owned v)) (p : Path) :
-    s.get? (c.below p) = (v.at? p).map Held.owned := by
-  obtain ⟨r, cp⟩ := c
-  cases cp with
-  | nil =>
-    have hr : s.root? r = some (.owned v) := hg
-    cases p with
-    | nil => simpa [Place.below, Store.get?, Owned.at?] using hr
-    | cons i rest => simp [Place.below, Store.get?, hr]
-  | cons x xs =>
-    cases hr : s.root? r with
-    | none => simp [Store.get?, hr] at hg
-    | some hd =>
-      cases hd with
-      | ref _ => simp [Store.get?, hr] at hg
-      | range _ _ => simp [Store.get?, hr] at hg
-      | owned v0 =>
-        have h0 : v0.at? (x :: xs) = some v := by
-          simp only [Store.get?, hr] at hg
-          cases hv : v0.at? (x :: xs) with
-          | none => simp [hv] at hg
-          | some w =>
-            simp [hv] at hg
-            simp [hg]
-        show s.get? ⟨r, (x :: xs) ++ p⟩ = _
-        simp only [List.cons_append, Store.get?, hr]
-        rw [← List.cons_append, ov_at?_append, h0]
-        rfl
-
 theorem holds_of_below {s : Store} {x : Place} {r : Path} (h : s.holds (x.below r) = true) :
     s.holds x = true := by
   cases r with
@@ -308,13 +250,13 @@ theorem holds_of_below {s : Store} {x : Place} {r : Path} (h : s.holds (x.below 
 theorem get_part {s : Store} {c : Place} {hp tag} {parts : Parts} {i : Nat} {w : Owned}
     (hg : s.get? c = some (.owned (.agg hp tag parts))) (hw : parts.get? i = some (some w)) :
     s.get? (c.below [i]) = some (.owned w) := by
-  rw [get_below hg]
+  rw [ov_get_path hg]
   simp [Owned.at?, hw]
 
 theorem get_vacant {s : Store} {c : Place} {hp tag} {parts : Parts} {i : Nat}
     (hg : s.get? c = some (.owned (.agg hp tag parts))) (hw : parts.get? i = some none) :
     s.get? (c.below [i]) = none := by
-  rw [get_below hg]
+  rw [ov_get_path hg]
   simp [Owned.at?, hw]
 
 section Storage
@@ -323,14 +265,14 @@ variable {s : Store} {c : Place} {hp tag : _} {a b cc : Owned} {sh : Bool} {st :
 theorem get_slot {j : Nat} {w : Owned}
     (hg : s.get? c = some (.owned (.agg hp tag (.full a (.full b (.full cc (.full (.agg sh st xs) rest)))))))
     (hw : xs.get? j = some (some w)) : s.get? (c.below [Layout.slots, j]) = some (.owned w) := by
-  rw [get_below hg]
+  rw [ov_get_path hg]
   simp [Owned.at?, Parts.get?, Layout.slots, hw]
 
 theorem slot_of_holds {j : Nat}
     (hg : s.get? c = some (.owned (.agg hp tag (.full a (.full b (.full cc (.full (.agg sh st xs) rest)))))))
     (h : s.holds (c.below [Layout.slots, j]) = true) : ∃ w, xs.get? j = some (some w) := by
   unfold Store.holds at h
-  rw [get_below hg] at h
+  rw [ov_get_path hg] at h
   cases hx : xs.get? j with
   | none => simp [Owned.at?, Parts.get?, Layout.slots, hx] at h
   | some o =>
@@ -341,7 +283,7 @@ theorem slot_of_holds {j : Nat}
 theorem slot_vacant {j : Nat}
     (hg : s.get? c = some (.owned (.agg hp tag (.full a (.full b (.full cc (.full (.agg sh st xs) rest)))))))
     (hw : xs.get? j = some none) : s.get? (c.below [Layout.slots, j]) = none := by
-  rw [get_below hg]
+  rw [ov_get_path hg]
   simp [Owned.at?, Parts.get?, Layout.slots, hw]
 
 end Storage
@@ -369,211 +311,6 @@ theorem size_get : ∀ (ps : Parts) (i : Nat) (w : Owned), ps.get? i = some (som
 theorem fuel {n k : Nat} {t : Ty} {v : Owned} {ps : List Path} (h : fitsF tc n t v ps = true)
     (hk : v.size < k) : fitsF tc k t v ps = true :=
   RowKept.transport tc n t ps v v (.inl rfl) h k hk
-
-theorem fits_of_contains {n : Nat} {t : Ty} {v : Owned} {ps : List Path} (h : ps.contains [] = true) :
-    fitsF tc (n + 1) t v ps = true := by
-  simp only [fitsF, h, ↓reduceIte]
-
-theorem part_at {F : Ty → Owned → List Path → Bool} {ps : List Path} :
-    ∀ (k : Nat) (fs : List Ty) (parts : Parts) (i : Nat) (ft : Ty),
-    partsFitF F ps k fs parts = true → fs[i]? = some ft →
-    (pathsUnder ps (k + i)).contains [] = true ∨
-      ∃ w, parts.get? i = some (some w) ∧ F ft w (pathsUnder ps (k + i)) = true
-  | _, [], _, _, _, _, hi => by simp at hi
-  | _, _ :: _, .nil, _, _, h, _ => by simp [partsFitF] at h
-  | k, t :: ts, .full w rest, 0, ft, h, hi => by
-    simp only [partsFitF, Bool.and_eq_true, Bool.or_eq_true] at h
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
-    subst hi
-    rcases h.1 with e | f
-    · exact .inl (by simpa using e)
-    · exact .inr ⟨w, rfl, by simpa using f⟩
-  | k, t :: ts, .vacant rest, 0, ft, h, _ => by
-    simp only [partsFitF, Bool.and_eq_true] at h
-    exact .inl (by simpa using h.1)
-  | k, t :: ts, .full w rest, i + 1, ft, h, hi => by
-    simp only [partsFitF, Bool.and_eq_true] at h
-    have := part_at (k + 1) ts rest i ft h.2 (by simpa using hi)
-    rw [show k + 1 + i = k + (i + 1) by omega] at this
-    simpa [Parts.get?] using this
-  | k, t :: ts, .vacant rest, i + 1, ft, h, hi => by
-    simp only [partsFitF, Bool.and_eq_true] at h
-    have := part_at (k + 1) ts rest i ft h.2 (by simpa using hi)
-    rw [show k + 1 + i = k + (i + 1) by omega] at this
-    simpa [Parts.get?] using this
-
-theorem slot_at {F : Owned → List Path → Bool} {ps : List Path} :
-    ∀ (k : Nat) (parts : Parts) (i : Nat) (w : Owned),
-    slotsFitF F ps k parts = true → parts.get? i = some (some w) →
-    (pathsUnder ps (k + i)).contains [] = true ∨ F w (pathsUnder ps (k + i)) = true
-  | _, .nil, _, _, _, hw => by simp [Parts.get?] at hw
-  | _, .vacant _, 0, _, _, hw => by simp [Parts.get?] at hw
-  | k, .full w' rest, 0, w, h, hw => by
-    simp only [Parts.get?, Option.some.injEq] at hw
-    subst hw
-    simp only [slotsFitF, Bool.and_eq_true, Bool.or_eq_true] at h
-    rcases h.1 with e | f
-    · exact .inl (by simpa using e)
-    · exact .inr (by simpa using f)
-  | k, .vacant rest, i + 1, w, h, hw => by
-    simp only [slotsFitF] at h
-    have := slot_at (k + 1) rest i w h (by simpa [Parts.get?] using hw)
-    rwa [show k + 1 + i = k + (i + 1) by omega] at this
-  | k, .full _ rest, i + 1, w, h, hw => by
-    simp only [slotsFitF, Bool.and_eq_true] at h
-    have := slot_at (k + 1) rest i w h.2 (by simpa [Parts.get?] using hw)
-    rwa [show k + 1 + i = k + (i + 1) by omega] at this
-
-/-- Parts fit part by part: what one test asks of each part the other gives. -/
-theorem parts_point {F G : Ty → Owned → List Path → Bool} {ps ps' : List Path} :
-    ∀ (k : Nat) (fs : List Ty) (parts : Parts),
-    (∀ i ft, fs[i]? = some ft → parts.get? i = some none →
-      (pathsUnder ps (k + i)).contains [] = true → (pathsUnder ps' (k + i)).contains [] = true) →
-    (∀ i ft w, fs[i]? = some ft → parts.get? i = some (some w) →
-      ((pathsUnder ps (k + i)).contains [] || F ft w (pathsUnder ps (k + i))) = true →
-      ((pathsUnder ps' (k + i)).contains [] || G ft w (pathsUnder ps' (k + i))) = true) →
-    partsFitF F ps k fs parts = true → partsFitF G ps' k fs parts = true
-  | _, [], .nil, _, _, _ => rfl
-  | _, [], .full _ _, _, _, h => by simp [partsFitF] at h
-  | _, [], .vacant _, _, _, h => by simp [partsFitF] at h
-  | _, _ :: _, .nil, _, _, h => by simp [partsFitF] at h
-  | k, t :: ts, .full w rest, vac, ful, h => by
-    simp only [partsFitF, Bool.and_eq_true] at h ⊢
-    refine ⟨by simpa using ful 0 t w rfl rfl (by simpa using h.1), ?_⟩
-    refine parts_point (k + 1) ts rest (fun i ft hi hv => ?_) (fun i ft w' hi hw => ?_) h.2
-    · have := vac (i + 1) ft (by simpa using hi) (by simpa [Parts.get?] using hv)
-      rwa [show k + (i + 1) = k + 1 + i by omega] at this
-    · have := ful (i + 1) ft w' (by simpa using hi) (by simpa [Parts.get?] using hw)
-      rwa [show k + (i + 1) = k + 1 + i by omega] at this
-  | k, t :: ts, .vacant rest, vac, ful, h => by
-    simp only [partsFitF, Bool.and_eq_true] at h ⊢
-    refine ⟨by simpa using vac 0 t rfl rfl (by simpa using h.1), ?_⟩
-    refine parts_point (k + 1) ts rest (fun i ft hi hv => ?_) (fun i ft w' hi hw => ?_) h.2
-    · have := vac (i + 1) ft (by simpa using hi) (by simpa [Parts.get?] using hv)
-      rwa [show k + (i + 1) = k + 1 + i by omega] at this
-    · have := ful (i + 1) ft w' (by simpa using hi) (by simpa [Parts.get?] using hw)
-      rwa [show k + (i + 1) = k + 1 + i by omega] at this
-
-/-- Slots fit slot by slot. -/
-theorem slots_point {F G : Owned → List Path → Bool} {ps ps' : List Path} :
-    ∀ (k : Nat) (parts : Parts),
-    (∀ i w, parts.get? i = some (some w) →
-      ((pathsUnder ps (k + i)).contains [] || F w (pathsUnder ps (k + i))) = true →
-      ((pathsUnder ps' (k + i)).contains [] || G w (pathsUnder ps' (k + i))) = true) →
-    slotsFitF F ps k parts = true → slotsFitF G ps' k parts = true
-  | _, .nil, _, _ => rfl
-  | k, .vacant rest, ful, h => by
-    simp only [slotsFitF] at h ⊢
-    refine slots_point (k + 1) rest (fun i w hw => ?_) h
-    have := ful (i + 1) w (by simpa [Parts.get?] using hw)
-    rwa [show k + (i + 1) = k + 1 + i by omega] at this
-  | k, .full w rest, ful, h => by
-    simp only [slotsFitF, Bool.and_eq_true] at h ⊢
-    refine ⟨by simpa using ful 0 w rfl (by simpa using h.1), ?_⟩
-    refine slots_point (k + 1) rest (fun i w' hw => ?_) h.2
-    have := ful (i + 1) w' (by simpa [Parts.get?] using hw)
-    rwa [show k + (i + 1) = k + 1 + i by omega] at this
-
-/-- The shape of a storage whose window test passes. -/
-theorem window_form {t : Ty} {v : Owned} {f : Nat → Bool} (h : windowShapedExcept tc t v f = true) :
-    ∃ hp tag b1 s1 len b2 s2 cap b3 s3 head sh st xs rest,
-      v = .agg hp tag (.full (.int b1 s1 len) (.full (.int b2 s2 cap) (.full (.int b3 s3 head)
-        (.full (.agg sh st xs) rest)))) := by
-  unfold windowShapedExcept at h
-  split at h
-  · first
-    | exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩
-    | (rename_i heq; exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, heq⟩)
-  · contradiction
-
-/-- The window test of a storage value, unfolded. -/
-theorem window_iff {t : Ty} {hp tag b1 s1 len b2 s2 cap b3 s3 head sh st} {xs rest : Parts}
-    {f : Nat → Bool} :
-    windowShapedExcept tc t (.agg hp tag (.full (.int b1 s1 len) (.full (.int b2 s2 cap)
-      (.full (.int b3 s3 head) (.full (.agg sh st xs) rest))))) f = true ↔
-    (xs.length = cap.toNat ∧ filledEnd tc t len.toNat cap.toNat ≤ cap.toNat ∧
-      afterSlots tc t len cap rest = true) ∧
-    ∀ j, j < cap.toNat → (f j ||
-      match xs.get? j with
-      | some (some _) =>
-        ((offsets 0 (filledEnd tc t len.toNat cap.toNat)).map
-          ((tc.subscript t).slot head.toNat cap.toNat)).contains j
-      | some none =>
-        !((offsets 0 (filledEnd tc t len.toNat cap.toNat)).map
-          ((tc.subscript t).slot head.toNat cap.toNat)).contains j
-      | none => false) = true := by
-  unfold windowShapedExcept
-  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range, and_assoc]
-  exact Iff.rfl
-
-theorem window_mono {t : Ty} {v : Owned} {f f' : Nat → Bool} (hf : ∀ j, f j = true → f' j = true)
-    (h : windowShapedExcept tc t v f = true) : windowShapedExcept tc t v f' = true := by
-  obtain ⟨hp, tag, b1, s1, len, b2, s2, cap, b3, s3, head, sh, st, xs, rest, rfl⟩ := window_form h
-  rw [window_iff] at h ⊢
-  refine ⟨h.1, fun j hj => ?_⟩
-  have hj' := h.2 j hj
-  simp only [Bool.or_eq_true] at hj' ⊢
-  rcases hj' with e | m
-  · exact .inl (hf j e)
-  · exact .inr m
-
-theorem fitsF_mono : ∀ (n : Nat) (t : Ty) (v : Owned) (ps ps' : List Path),
-    (∀ y ∈ ps, y ∈ ps') → fitsF tc n t v ps = true → fitsF tc n t v ps' = true
-  | 0, _, _, _, _, _, h => by simp [fitsF] at h
-  | n + 1, t, v, ps, ps', hps, h => by
-    by_cases e' : ps'.contains [] = true
-    · exact fits_of_contains e'
-    have e : ps.contains [] = false := by
-      cases hc : ps.contains [] with
-      | false => rfl
-      | true => exact absurd (sub_contains hps hc) e'
-    have e'' : ps'.contains [] = false := Bool.eq_false_iff.mpr e'
-    simp only [fitsF, e, e'', Bool.false_eq_true, ↓reduceIte] at h ⊢
-    have mono : ∀ (t : Ty) (w : Owned) (qs qs' : List Path), (∀ y ∈ qs, y ∈ qs') →
-        fitsF tc n t w qs = true → fitsF tc n t w qs' = true :=
-      fun t w qs qs' hq f => fitsF_mono n t w qs qs' hq f
-    cases v with
-    | int _ _ _ => exact h
-    | float _ _ => exact h
-    | unit => exact h
-    | handle _ => exact h
-    | agg heap tag parts =>
-      simp only [Bool.and_eq_true] at h ⊢
-      refine ⟨h.1, ?_⟩
-      have body := h.2
-      have pm : ∀ (fs : List Ty), partsFitF (fitsF tc n) ps 0 fs parts = true →
-          partsFitF (fitsF tc n) ps' 0 fs parts = true := fun fs hf =>
-        parts_point 0 fs parts
-          (fun i _ _ _ hc => sub_contains (sub_pathsUnder hps _) hc)
-          (fun i ft w _ _ hc => by
-            simp only [Bool.or_eq_true] at hc ⊢
-            rcases hc with hc | hc
-            · exact .inl (sub_contains (sub_pathsUnder hps _) hc)
-            · exact .inr (mono _ _ _ _ (sub_pathsUnder hps _) hc)) hf
-      cases he : tc.elem t with
-      | none =>
-        cases hv : tc.variants t with
-        | nil =>
-          simp only [he, hv] at body ⊢
-          exact pm _ body
-        | cons f fs =>
-          cases hh : (f :: fs)[tag]? with
-          | none => simp [he, hv, hh] at body
-          | some ts =>
-            simp only [he, hv, hh] at body ⊢
-            exact pm _ body
-      | some e =>
-        simp only [he, Bool.and_eq_true] at body ⊢
-        have sl := sub_pathsUnder hps Layout.slots
-        refine ⟨window_mono (fun j hj => sub_contains (sub_pathsUnder sl j) hj) body.1, ?_⟩
-        have slots := body.2
-        split at slots
-        · exact slots_point 0 _ (fun i w _ hc => by
-            simp only [Bool.or_eq_true] at hc ⊢
-            rcases hc with hc | hc
-            · exact .inl (sub_contains (sub_pathsUnder sl _) hc)
-            · exact .inr (mono _ _ _ _ (sub_pathsUnder sl _) hc)) slots
-        · contradiction
 
 theorem holdsFit_of_exempt {s : Store} {t : Ty} {q : Place} {L : List Place}
     (h : (exemptUnder q L).contains [] = true) : holdsFitExcept tc s t q L = true := by
@@ -705,7 +442,7 @@ theorem route_split {s : Store} :
             | some w =>
               simp only [hw, Option.bind_some] at hty
               have hg' : s.get? (c.below [Layout.slots, j]) = some (.owned w) := by
-                rw [get_below hg, hw]; rfl
+                rw [ov_get_path hg, hw]; rfl
               exact route_split (k :: ks) r _ e a b w hg' hty hr
         · simp [hi] at hr
       | none =>
@@ -724,7 +461,7 @@ theorem route_split {s : Store} :
             | some w =>
               simp only [hw, Option.bind_some] at hty
               have hg' : s.get? (c.below [i]) = some (.owned w) := by
-                rw [get_below hg, hw]; rfl
+                rw [ov_get_path hg, hw]; rfl
               have := route_split (j :: rest) r _ ft a b w hg' hty hr
               rw [RowEdit.route]
               simp only [np', Bool.false_eq_true, ↓reduceIte, el, hg, hp, Option.bind_some]
@@ -821,7 +558,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
                 simp only [hv, hh] at body
                 exact ⟨ts, body, by simpa [partTy, hv, hh] using hp⟩
           obtain ⟨fs, hpf, hfi⟩ := hfs
-          rcases part_at 0 fs parts i ft hpf hfi with e | ⟨w, hw, hf⟩
+          rcases partsFitF_at 0 fs parts i ft hpf hfi with e | ⟨w, hw, hf⟩
           · rw [Nat.zero_add] at e
             have := under_sub (List.contains_iff_mem.mp e)
             obtain ⟨l, hl, hcov⟩ := covers_of_exempt (List.contains_iff_mem.mpr this)
@@ -880,7 +617,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
                       simp [RowEdit.storageAt, ht, el, Bool.or_eq_false_iff.mp np']
                     have hd : descriptor s ⟨c.root, c.path⟩ = some (len.toNat, head.toNat, cap.toNat) := by
                       show descriptor s c = _
-                      simp [descriptor, wordAt, get_below hg, Owned.at?, Parts.get?, Layout.len,
+                      simp [descriptor, wordAt, ov_get_path hg, Owned.at?, Parts.get?, Layout.len,
                         Layout.head, Layout.cap]
                     unfold slotFilled at h
                     simp only [Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
@@ -905,7 +642,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
                       simp only [hx, filled, Bool.not_true, Bool.or_false] at hj
                       exact absurd hj slotHole
             obtain ⟨w, hxw⟩ := present
-            rcases slot_at 0 xs j w hs hxw with h0 | hf
+            rcases slotsFitF_at 0 xs j w hs hxw with h0 | hf
             · rw [Nat.zero_add] at h0
               exact absurd h0 slotHole
             · rw [Nat.zero_add] at hf
@@ -1199,7 +936,7 @@ theorem restore_core (law : LawfulCells tc)
                     simp [RowEdit.storageAt, ht, el, Bool.or_eq_false_iff.mp np]
                   have hd : descriptor s ⟨c.root, c.path⟩ = some (len.toNat, head.toNat, cap.toNat) := by
                     show descriptor s c = _
-                    simp [descriptor, wordAt, get_below hg, Owned.at?, Parts.get?, Layout.len,
+                    simp [descriptor, wordAt, ov_get_path hg, Owned.at?, Parts.get?, Layout.len,
                       Layout.head, Layout.cap]
                   unfold slotFilled at hfill
                   simp only [Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
