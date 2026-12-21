@@ -76,10 +76,10 @@ private theorem run_position {as : List XArg}
     (ok : typeApplicationFault sc pt s q ws = none) : as.map XArg.kindOf = [.ty] := by
   have form : namedTy (.target (.prelude "Run" dom) cls) [] sc = .run true .unit := rfl
   simp only [typeApplicationFault, hit, read, Option.bind_eq_bind, Option.bind_some,
-    form, Bool.false_and, Bool.or_false, kindsAgree] at ok
+    form, Bool.and_false, Bool.or_false] at ok
   split at ok
   · rename_i eq
-    exact (eq_of_beq eq).symm
+    exact eq_of_beq eq
   · contradiction
 
 private theorem TypeInputs.paged {ts : List Ty} (inputs : TypeInputs sc pt s ws ts)

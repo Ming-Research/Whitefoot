@@ -667,6 +667,32 @@ def constructionHeader (sc : NameScope) : DeclId → Option ConstructionHeader
 def nominalHeader (sc : NameScope) (id : DeclId) : Option (List Kind) :=
   (constructionHeader sc id).map ConstructionHeader.kinds
 
+/-- The parameters behind `nominalHeader`, read from the same
+declaration with their bounds. FN-2's bound condition pairs the
+arguments with these, so both of its conditions judge one header. -/
+def nominalParamsOf (sc : NameScope) : DeclId → Option (List XParam)
+  | .program m n =>
+    (inventoryScope sc.pr sc.l3 sc.p m n (fun k => k == .struct || k == .enum)).map fun decl =>
+      expandParams decl decl.d.header.generics
+  | id => ((Inventory.of []).find? id).map fun d =>
+      d.tparams.map (XParam.ty "") ++ List.replicate d.cparams (XParam.c "" Ty.u64)
+
+theorem nominalHeader_params (sc : NameScope) (id : DeclId) :
+    nominalHeader sc id = (nominalParamsOf sc id).map (·.map kindOf) := by
+  cases id <;> first
+    | (simp [nominalHeader, constructionHeader, nominalParamsOf, header, Function.comp_def,
+        kindOf]; done)
+    | (simp only [nominalHeader, constructionHeader, nominalParamsOf, Option.map_map]; rfl)
+    | (simp only [nominalHeader, constructionHeader, nominalParamsOf, Option.map_map]
+       congr 1
+       funext d
+       simp [Function.comp_def, kindOf, List.map_replicate]
+       all_goals
+         generalize d.tparams = ts
+         induction ts with
+         | nil => rfl
+         | cons _ _ ih => simp [List.replicate_succ, ih])
+
 end L3
 
 /-- The bounds of a declaration's type parameters after FN-3's expansion, in
@@ -895,10 +921,20 @@ def forwardedArgs (sc : NameScope) (gi : Nat) (g : Generic) : List XArg :=
   (Modules.indexed (fnBinders sc)).filterMap fun (k, n) =>
     if n.startsWith s!"#{gi}." then some (XArg.formal k) else none
 
-/-- A binding entry as the written item it stands for: its function with its
-written arguments. -/
-def entryItem (e : Modules.BindEntry) : TyW :=
+/-- The raw entry remains available to the diagnostics of its children. -/
+def entryStream (e : Modules.BindEntry) : TyW :=
   .fnArg e.fn e.targs.length e.qualifier.length :: (e.qualifier ++ e.targs).flatten
+
+/-- Reading the prefix stream must preserve each separately stored item,
+including the boundary between the qualifier and trailing arguments. -/
+abbrev EntryIntact (e : Modules.BindEntry) : Prop :=
+  fnArgumentItems e.targs.length e.qualifier.length (e.qualifier ++ e.targs).flatten =
+    some (e.qualifier, e.targs, [])
+
+/-- An unreadable entry still occupies its ordinal. A required item
+with no tokens fails expansion, whereas an empty list would succeed. -/
+def entryItem (e : Modules.BindEntry) : TyW :=
+  if EntryIntact e then entryStream e else []
 
 /-- The tokens a written argument list holds: no function argument in it
 nests deeper. -/

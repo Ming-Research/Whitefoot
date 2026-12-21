@@ -632,6 +632,40 @@ theorem bundle_ne_std {files : List FileId} (h : p.main = .bundle files) :
     p.stdRoot ≠ p.ownRoot := by
   cases hs : p.stdRoot <;> simp [Program.ownRoot, h, hs]
 
+/-- A reference outside its module reads a module with an interface.
+In a bundle, even a dependency of a selected library module stays in
+the library. -/
+theorem foreign_module {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
+    (hm : m ∈ u.modules) (allowed : p.mayName m n = true) (ne : n ≠ m) :
+    p.isBundleModule n = false := by
+  cases main : p.main with
+  | graph => simp [Program.isBundleModule, main]
+  | bundle files =>
+    have dep : n ∈ p.deps m := by simpa [Program.mayName, ne] using allowed
+    rw [boundUnit, main] at hu
+    obtain ⟨rs, _, hu⟩ := bind_ok hu
+    obtain ⟨z, hs, hu⟩ := bind_ok hu
+    obtain ⟨_, _, hu⟩ := bind_ok hu
+    cases hu
+    change m ∈ (⟨p.ownRoot, []⟩ : ModId) :: stdList p (bundleSeeds p rs) at hm
+    have lib : n.pkg = p.stdRoot := by
+      cases hb : p.isBundleModule m with
+      | true =>
+        simp only [Program.deps, hb, ↓reduceIte] at dep
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp dep
+        rfl
+      | false =>
+        have mem := (List.mem_cons.mp hm).resolve_left (by
+          intro eq; subst m; simp [Program.isBundleModule, main] at hb)
+        obtain ⟨_, _, rfl⟩ := List.mem_map.mp (std_dep ⟨z, hs⟩ mem hb dep)
+        rfl
+    apply Bool.eq_false_iff.mpr
+    intro bundle
+    rw [Program.isBundleModule, main] at bundle
+    have eq : n = ⟨p.ownRoot, []⟩ := modId_eq_of_beq bundle
+    subst n
+    exact bundle_ne_std main lib.symm
+
 /-- A module a record actually names and may name belongs to the unit.
 Only the bundle's own module needs the written occurrence as evidence. -/
 theorem selected {u : BoundUnit} {m n : ModId} (hu : boundUnit p = .ok u)
