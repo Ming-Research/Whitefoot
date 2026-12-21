@@ -2978,6 +2978,9 @@ with no premise, which #1063 passes as `operationSources` to
 `moduleInputReportSources_of`. The fixture adds two controls: a `Result`
 around an operand's program type is kept, and the table itself as the
 supplier gives `==` on two `data::Hidden` operands `Bool` unchanged.
+The proof check at `23d94a3bc`
+([run 50749011527](https://github.com/Ming-Research/Whitefoot/actions/runs/50749011527/job/156601377582))
+passed every stage, pair 4's formerly failing guards included.
 
 ### Binding scopes and initializer resolution (#1328)
 
