@@ -71,6 +71,10 @@ After one item supplies L8's shared corrections, lemmas and interfaces, twelve p
 - rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the item that states it; the architect rejected it for the owner, because the eleven pieces would then wait for that proof as well as for the statement.
 - rejected: an agent proposed proving that other strands' and the host's steps keep coverage in the composition; the architect rejected it for the owner, because that proof would start only once every piece had merged, last on the path, and a wrong comparison would show last.
 
+### decision l8-transfers-extend-covers-the-headers-intermediate-states
+L8's `TransfersExtend` gives a loop header's intermediate states `headerSummaries` and `headerValues` well formed, each extending the one before, as it does the final `header`.
+- rejected: an agent proposed that the header's piece prove those two states well formed itself, the shared statement unchanged; the architect rejected it for the owner, because it repeats the transfer piece's work on the header, an estimated several hundred lines.
+
 ### decision l5-statements-reading-prelude-enums-speak-of-a-programs-inventory
 Part L5's statements that read prelude enums' values, `AccumulationIdentityBool`, `AccumulationIdentityLaws` and `ResultsInResultType`, speak of a program's inventory (`Inventory.of`), as L3's do.
 - rejected: an agent proposed keeping every inventory with a premise that it declares `Bool` as the prelude does; the owner rejected it, because it needs a new definition that every proof reading the two statements carries, for a generality no program uses.
