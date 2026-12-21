@@ -92,6 +92,7 @@ theorem retained_of {m n : Machine P} {t : Strand P} {p : Place} (ord : Ordinary
   unfold MemberRetained
   cases root : p.root with
   | frozen o => rw [root] at ord; exact False.elim ord
+  | word o => rw [root] at ord; exact False.elim ord
   | _ => exact storage
 
 /-- A child's two returns agree at a place whose root is no binding of the
@@ -119,7 +120,7 @@ theorem releaseFree {b : MemberSite P} {ids : List StrandId}
   | true =>
     exfalso
     cases r : a.place.root with
-    | state o => exact sourced.kept i e a hi he kind rel o r (held o r)
+    | state o => exact (sourced.kept i e a hi he kind rel o r).1 (held o r)
     | binding _ _ =>
       have free := Ordinary.notCleanup he kind ord (fun o r' => by rw [r] at r'; cases r')
       rw [rel] at free

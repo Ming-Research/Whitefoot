@@ -9275,6 +9275,151 @@ proofs. `StateRootsHeld` is a statement of its own that the exit proofs
 read as a premise, and the four items leave the exit history's statements
 unchanged.
 
+### Where a frame's state selections come from (#1628): research
+
+**Question.** What invariant shows that each state a frame's valid holder
+or argument temporary actually selects is the state of the statement open at
+the frame's node, or a state passed in through an entry target, and does it
+need #1626's or #1627's statements?
+
+**Criterion, written before the runs.** A candidate invariant must hold at
+every machine of every walk of #1585's programs and of a program with two
+statements on one object, and each of its parts must be needed: leaving out
+the open statement, leaving out the entry targets, reading invalidated
+holders, or taking the statement's binding from the store instead of the
+node's label must each fail somewhere.
+
+**Readings.** `originsEverywhere` in `proof/Fixtures/StateRootsHeld.lean`
+reads the statement to prove: a state a valid holder or an argument
+temporary selects is held by the strand where the node's label opens a
+statement, or is selected by the last binding the trace records of a
+reference parameter's entry target. `trackedEverywhere` reads the invariant
+the induction keeps at frames of running and beginning strands: such a held
+state is reached through a target of the holder rooted at the label's
+binding, and a valid statement binding stands only where its own statement
+is open. Both hold on every program of #1585 and on `twoStatements`; the
+four controls fail as required, and so does `trackedEverywhere` with the
+binding taken from the store (`byStore`). All pass `proof` (run 50746684674
+at `eb010b748`).
+
+**Findings.**
+
+1. A scope exit leaves a binding in the store (`Interpreter.lean`, the
+   `scopeExit` control only emits `scopeEnd`), so after a statement ends its
+   binding still names the object. `twoStatements` reaches a machine where
+   the ended statement's `v` and the open statement's `w` both name the held
+   object. The store therefore cannot tell which statement a state belongs
+   to; the node's label does.
+2. A formation's actual selection is the run-time resolution of its source
+   place (`boundRefsHeld` requires `h.selects sel`, `sel` from
+   `resolveFormation`), and so is a call's reference argument (`argsMatch`)
+   and a self-tail call's temporary (`preparedRefsMatch`). Its states are
+   therefore those of the source holder's own selection, or of the binding
+   or entry target the place's root names. The match `locHolds` makes with
+   one of the holder's targets is not enough: two targets rooted at the two
+   bindings of finding 1 would both match.
+3. #1627's root tracking judges a state target compatible with any state
+   (`RootOK` of `.state _` is `∃ o, R = .state o`), so it does not say which
+   statement a selection belongs to and cannot show that the statement's end
+   invalidates the holder. The invariant tracks the label's binding itself.
+   #1626's change points are not needed either: in an induction by step
+   kind, the strand's `holding` changes only in the cases of the end and of
+   taking effect. The one premise is `AtomicStackHolds`, already the premise
+   of the whole of `StateRootsHeld`, for the object a formation through the
+   statement's own binding reaches.
+4. An entry target's origin is read from its last recorded binding, which
+   only a call into the activation (`bindEvents`) or its self transfer
+   (`transferBindMatches` in `refBindsMatch`) records, so it
+   persists with no proof that nothing overwrites the binding in the store;
+   `recordedAt` (`ExitTrace.lean`) relates the store to that record.
+5. Validity at a join or loop head implies validity on the edge the run
+   took, with the destination keeping that edge's target roots
+   (`Joins.Carries`, `edge_transfer`); the label on the run's edge follows
+   from `Body.atomicsClosed` forward and `Body.openAfter_backedge` back.
+   An alternative the analysis keeps from an edge not taken (`extraTarget`)
+   is never read, because the invariant speaks of the actual selection.
+6. While a guard waits, the frame's point is the begin node, whose label is
+   closed, and the statement's binding is not valid there; the reading at
+   that point needs only entry targets. The run induction tracks the begun
+   object at the resume point, as `ExitFrames.lean` tracks a waiting frame.
+
+**Size.** The proof mirrors #1070's root history (`ExitRoots.lean`,
+`ExitLanding.lean`, `ExitFrames.lean`, 1073 lines, `wc -l`) with labels, the
+statement's binding, entry records and the waiting readings added: an
+estimate of 1500 to 2000 lines, a guess from that comparison. The proof is
+three items, joined by their statements (decision
+l4-state-selection-origin-is-proved-in-three-parts); the next section holds
+the statements and what this first item proves.
+
+### Where a frame's state selections come from (#1628): the statements
+
+`OwnProofs/StateOrigins.lean` states the two facts the other items prove, both
+under `AtomicStackHolds` and neither reading `AllAgree`.
+
+- `FrameStateOrigins`: at every reached machine, each state that a valid
+  holder, or the argument temporary of a reference parameter, actually
+  selects at its frame's own point is the object of the statement the node's
+  label opens, which the strand holds, or is selected by the last binding the
+  trace records of a reference parameter's entry target (`ExitFacts.originsAt`
+  with `stateOrigin`). A range's base counts even when no element is
+  selected. `Fixtures/StateRootsHeld.lean`'s `originsB` is its executable
+  reading.
+- `StateOriginsLanding`: a successful row of the running frame that keeps
+  what is tracked at its frame (`ExitFacts.trackedAt`: the holder has a target
+  rooted at the binding of the open statement, and a valid statement binding
+  stands only where its statement is open) leaves, at the next point of its
+  control, the tracked facts of the frame at its resumption with the holding
+  the control leaves (`ExitFacts.originLanding`). A join and a begin leave the
+  frame at its own point while the strand waits, so the frame is read there
+  too; a call or a start gives the new frame arguments whose states have the
+  caller's origins. `trackedB` is its executable reading.
+
+Where the states of a selection the machine forms come from is the fact the
+two proofs share, and it is proved here (`resolved_states`). A formation, a
+call's reference argument and a self-tail call's prepared argument select the
+run-time resolution of a written place (`boundRefsHeld`, `argsMatch` and
+`preparedRefsMatch` of `Realizes.lean`). When the place has no referent step
+below its holder, the states that selection uses are those of the selection
+its start holds: the one the holder's reference variable holds in the node's
+earlier bindings or in the store, the one the entry target holds, or the one
+the open statement's binding holds. The place has no such step at each of the
+three uses, and each has its own source: a formation by the node's form
+(`Ev.referentFormed`); a call's or an update's reference argument by the
+node's check at the argument's operand, a fresh resolution that takes no
+referent step (`argumentSources_noDeref`, `RowRun.refArg_noDeref`); and a
+prepared argument by the proved `RowTailSelections`. The type check does not
+give it: a path's type can pass a referent step, and `stepsTyped` judges only
+the slot steps.
+
+**Proved here.** `selStep_uses` and `fold_uses` (a step other than a referent
+step uses a state only where the selection it steps from does),
+`resolved_states` (the four sources above), `argumentSources_noDeref`,
+`RowRun.refArg_noDeref` and `originsAt_of_trackedAt`, with no `sorry` and the
+three standard axioms. `FrameStateOrigins` and `StateOriginsLanding` stay
+open in the table of statements. The fixture's two readings, with their four
+controls and the `byStore` control, pass `proof` (run 50753345675 at
+`8a01551d1`; the added readings, run 50791857437 at `33a7acf73`).
+
+**Two readings added for the landing statement.** The fixture had no start or
+join and no check of a call's arguments, which the landing statement reads.
+`chainEverywhere` reads, for each callee frame and the caller frame it sits
+on, that every state the callee's entry records select is the state of the
+statement open at the caller's resume point, which the strand holds, or a
+state the caller's own entry records select. It holds on `passState` (with and
+without the holder), `selfPass`, the caller of `interference` and the new
+programs below, and it fails on `passState false` and on `selfPass` without
+the open statement's origin. `joinInCallee` is a callee with a reference
+parameter that starts `echo` and joins it, with a result binding
+(`.joinOne`) or without (`.join`), called inside the caller's statement. It
+is accepted (`statics` and `realized`), the strand waits at the join with two
+frames, the holding non-empty and the parameter valid, and `originsEverywhere`,
+`trackedEverywhere`, `chainEverywhere` and `StateRootsHeld`'s own reading
+hold on every interleaving; `originsEverywhere` without the entry origin fails
+on it. A start passes only owned values, so no start argument selects a state
+and the landing statement's argument conjunct has nothing to read there.
+`trackedEverywhere` skips a joining strand, as the induction reads it at its
+resumption.
+
 ### Roots of every kind (#1627)
 
 **Question.** Does #1070's history of local roots generalize to shared
