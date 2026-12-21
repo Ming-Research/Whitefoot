@@ -19,9 +19,9 @@
 # by the owner's ruling of that day). The row compiler/test-build-sanitized-corpus
 # of sanitizers.yml was recomputed on 2026-12-21 over the newest 50 runs of each
 # class (33 to 50 of them, listed below at the row). The rows of the other
-# workflows (io-hosts, proof, sanitizers, map-sanitizers) were not recomputed:
-# the newest runs collected of them on 2026-11-26 give no class 20 samples of a
-# stage, and the logs of all but sanitizers name no CPU model, so a run cannot be
+# workflows (io-hosts, proof, map-sanitizers) and the other rows of
+# sanitizers.yml were not recomputed: the newest runs collected of them on
+# 2026-11-26 give no class 20 samples of a stage, and the logs of all but sanitizers name no CPU model, so a run cannot be
 # given a class. Each of those holds the value it had under
 # the former rule, a fixed 10% over the maximum, or the provisional value noted
 # at it, raised by a tenth, rounded up to 5 s, in the owner's raise of
@@ -102,10 +102,10 @@ check/static                    120        120        105        115         120
 # seconds on a runner of 4 vCPUs, and running them side by side (one make
 # target each) gave no gain: 22.8 to 32.8 s in six runs on four CPU models,
 # against the old layout's medians of 22.8 to 30.9 s on three of them, so the
-# recipe is as it was. The recorded window mixes runs before and after the growth, so the rule
-# is not applied to it. Runs since commit c23d9e7cd, the first checked after
-# #852, all in jobs that passed: epyc-7763 12 (median 33.0 s, maximum 42.3 s),
-# xeon-6975p 10 (22.8, 25.0), xeon-8573c 7 (30.6, 31.7), epyc-9v74 4 (30.0,
+# recipe is as it was. The recorded window mixes runs before and after the
+# growth, so the rule is not applied to it. Runs since commit c23d9e7cd, the
+# first checked after #852, all in jobs that passed: epyc-7763 12 (median
+# 33.0 s, maximum 42.3 s), xeon-6975p 10 (22.8, 25.0), xeon-8573c 7 (30.6, 31.7), epyc-9v74 4 (30.0,
 # 31.1), epyc-9v45 3 (26.1, 31.3). None has the 20 runs the rule asks for, so
 # the cells above stay and are recomputed when a class has 20 (the architect
 # answered question invariants-budget-window so for the owner). The rule over
@@ -114,7 +114,7 @@ check/static                    120        120        105        115         120
 # epyc-9v45 has 16 runs there
 # (research/investigations/test-economy/time-budgets.md, "Budget overruns of
 # 2026-12-21").
-repository-invariants         35         35         30         35          35          30     -
+repository-invariants           35         35         30         35          35          30     -
 # test-fast-state, the test of .github/fast-state.sh, ran inside
 # repository-invariants until 2026-11-26 and is a stage of its own since. Its
 # row follows the rule above over its measured runs, though they are fewer than

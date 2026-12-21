@@ -3737,7 +3737,8 @@ Lean proofs; the step `compiler/test-build-sanitized-corpus` took 118.7 s
 against 110 s in the job `tsan conformance 1 of 3` on an EPYC 9V45 (commit
 `351681223`, run 50801962997), in a merge that added four conformance cases.
 The times below are the stage seconds the engine recorded (`timed_steps`),
-the `%.3f` record `run-check.pl` writes beside its `== END` line (`%.2f`); the readings of failed jobs are 9 of the 174 readings of
+which `run-check.pl` writes to a record with three decimals and to its
+`== END` line with two; the readings of failed jobs are 9 of the 174 readings of
 `repository-invariants` and none of the 328 of the sanitized build.
 
 **`repository-invariants` is CPU-bound and grew by added self-tests.** It runs
