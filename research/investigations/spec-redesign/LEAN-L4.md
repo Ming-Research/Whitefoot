@@ -9335,6 +9335,8 @@ resumption.
 (`stateOriginsLanding`) from `RowRun`, with neither `AllAgree` nor the
 `frameAgrees` of `RowContext`, the three standard axioms and no `sorry`.
 `FrameStateOrigins` stays open for the induction over the run (#1642).
+The `proof` check passes with it, the fixture's readings and their controls
+included (run 50811653199 at `c0a99f15c`).
 
 **Two corrections of #1628's statements.** Both are in
 `OwnProofs/StateOrigins.lean`, and the fixture's readings follow them.
