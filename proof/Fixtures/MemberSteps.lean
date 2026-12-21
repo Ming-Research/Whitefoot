@@ -3,6 +3,7 @@ import Whitefoot.ConcurrencyProof.MemberJoin
 import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPlaces
 import Whitefoot.ConcurrencyProof.MemberPrefixes
+import Whitefoot.ConcurrencyProof.MemberPrefixInduction
 import Whitefoot.ConcurrencyProof.MemberRestrict
 import Fixtures.ConcurrencyLemmas
 
@@ -74,12 +75,9 @@ example (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
     (replay : MemberJoinReplay) (order : MemberJoinOrder) : MemberJoinTransfers :=
   memberJoinTransfers_of (memberJoinLaunch_of restrict places) available reduce replay order
 
-example (ordinary : MemberStepTransfers) (join : MemberJoinTransfers)
-    (restrict : MemberFactsRestrict) (births : MemberBirths)
-    (induct : MemberFactsRestrict → MemberBirths → MemberOtherSteps →
-      MemberPlacesStable → MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions) :
-    TakenMemberStepsDefined :=
-  takenMemberStepsDefined_of_induction memberPlacesStable ordinary join restrict births memberOtherSteps induct
+-- The prefix induction is proved: no member is stuck once the two transfers hold.
+example (ordinary : MemberStepTransfers) (join : MemberJoinTransfers) : TakenMemberStepsDefined :=
+  takenMemberStepsDefined_of_transfers ordinary join
 
 /-- Former cover, kept only to reproduce the failed implications. A private
 view could witness a non-owned access and an unresolved view bypassed
