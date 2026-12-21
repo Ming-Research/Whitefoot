@@ -370,8 +370,8 @@ theorem tail_append {qs rs : List Pending} (hq : ∀ it ∈ qs, ∃ o', it = Pen
     · exact hn o r h
 
 /-- A step of a member run alone keeps the shape of its queue. -/
-theorem shape_step {env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.record = true)
-    (rows : SoloRow c env' x s) (mode : ∀ t, x.strand? s = some t → t.mode = .run)
+theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.record = true)
+    (rows : SoloRow c env x s) (mode : ∀ t, x.strand? s = some t → t.mode = .run)
     (sh : ∀ t, x.strand? s = some t → Shape x t) (step : stepBy c env' x s = some x') :
     ∀ t', x'.strand? s = some t' → Shape x' t' := by
   obtain ⟨t, u, e, found, _, _, _, rfl, branch⟩ := stepSplit (c := c) mode step

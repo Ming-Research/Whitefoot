@@ -104,9 +104,12 @@ theorem objectReleaseAt_cases {m : Machine P} {i : Nat} (h : m.objectReleaseAt i
     cases claim <;> try (simp at h; done)
     cases upd <;> try (simp at h; done)
     cases host <;> try (simp at h; done)
-    simp at h
-    obtain ⟨o, hc, hf⟩ := h
-    exact ⟨s, place, origin, o, rfl, hc, hf⟩
+    try dsimp only at h
+    cases hc : m.cleanupObject? place with
+    | none => rw [hc] at h; simp at h
+    | some o =>
+      rw [hc] at h
+      exact ⟨s, place, origin, o, hev, hc, by simpa using h⟩
 
 /-- A consumption flagged as an object's release stays flagged. -/
 theorem flag_step {env' : Env} {x x' : Machine P} {s : StrandId} {i : Nat}
@@ -118,12 +121,16 @@ theorem flag_step {env' : Env} {x x' : Machine P} {s : StrandId} {i : Nat}
   obtain ⟨more, tr⟩ := fr.trace
   have lt : i < x.trace.size := (Array.getElem?_eq_some_iff.mp hev).1
   have le : i ≤ x.trace.toList.length := by simpa using Nat.le_of_lt lt
-  refine objectReleaseAt_of ?_ (cleanup_life rel.life hc) ?_
-  · rw [← Array.getElem?_toList, ← tr, List.getElem?_append_left (by simpa using lt),
+  have hev' : x'.trace[i]? =
+      some ⟨s', EvKind.access ⟨.consume, p, false, false⟩, origin, false⟩ := by
+    rw [← Array.getElem?_toList, ← tr, List.getElem?_append_left (by simpa using lt),
       Array.getElem?_toList]
     exact hev
-  · rw [← tr, List.take_append_of_le_length le]
+  have hf' : (x'.trace.toList.take i).reverse.find? (fun e => e.strand == s') =
+      some ⟨s', EvKind.endOfLife o false, origin, false⟩ := by
+    rw [← tr, List.take_append_of_le_length le]
     exact hf
+  exact objectReleaseAt_of hev' (cleanup_life rel.life hc) hf'
 
 /-- The events a step appends after the trace the step starts from. -/
 theorem appended_at {l r : List Event} {n : Nat} (hn : l.length = n) {ev : Event} {es : List Event}
@@ -140,8 +147,8 @@ theorem appended_at {l r : List Event} {n : Nat} (hn : l.length = n) {ev : Event
     exact .inl ⟨rfl, seen.symm⟩
   | succ j =>
     right
-    refine ⟨by omega, List.mem_of_getElem? ?_⟩
-    simpa using seen
+    have h2 : es[j]? = some e := by simpa using seen
+    exact ⟨by omega, List.mem_of_getElem? h2⟩
 
 theorem afterRow_events (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
     Adds (fun k => k ∈ evs.map RowEvent.toEvKind) x (x.afterRow s store evs) := by
@@ -154,8 +161,8 @@ theorem afterRow_events (x : Machine P) (s : StrandId) (store : Store) (evs : Li
 root: of an object born in the member's subtree, a read of a frozen value that
 lives at the machine the step is taken from, or the consumption that releases
 the object's root, which `objectReleaseAt` marks. -/
-theorem stepClass {z : StrandId} {env' : Env} {x x' : Machine P} (valid : Launch.Valid x)
-    (inv : OtherStep.Inv x) (rows : SoloRow c env' x z)
+theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : Launch.Valid x)
+    (inv : OtherStep.Inv x) (rows : SoloRow c env x z)
     (mode : ∀ t, x.strand? z = some t → t.mode = .run)
     (sh : ∀ t, x.strand? z = some t → Shape x t) (step : stepBy c env' x z = some x') :
     ∀ i e a o, x.trace.size ≤ i → x'.trace[i]? = some e → e.kind = EvKind.access a →
@@ -184,9 +191,11 @@ theorem stepClass {z : StrandId} {env' : Env} {x x' : Machine P} (valid : Launch
       cases raw
       obtain ⟨es, tr, nonacc⟩ := release_shape valid.record run
       have len : x.trace.toList.length = x.trace.size := by simp
-      have at_i : (x.trace.toList ++ _ :: es)[i]? = some e := by
+      have seen' : m'.trace[i]? = some e := seen
+      have at_i : (x.trace.toList ++ (⟨t.id, EvKind.access ⟨.consume, q, false, false⟩,
+          x.originOf t.id, false⟩ :: es))[i]? = some e := by
         rw [← tr, ← Array.getElem?_toList]
-        exact seen
+        exact seen'
       rcases appended_at len rfl le at_i with ⟨hi, he⟩ | ⟨_, hmem⟩
       · subst he
         have ha : a = ⟨.consume, q, false, false⟩ := (EvKind.access.inj kind).symm
@@ -210,18 +219,14 @@ theorem stepClass {z : StrandId} {env' : Env} {x x' : Machine P} (valid : Launch
           (hroot'.elim (fun e => Or.inr (Or.inl e)) (fun e => Or.inr (Or.inr e)))
         subst eq3
         right; right
-        refine objectReleaseAt_of ?_ hc3 ?_
-        · subst hi
-          have : (x.trace.toList ++ _ :: es)[x.trace.toList.length]? = some _ := by
-            rw [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-            rfl
-          rw [← Array.getElem?_toList, tr, ← len]
-          exact this
-        · have org : x.originOf t.id = t.origin := by simp [Machine.originOf, found]
-          have take_eq : (u.trace.toList.take i) = x.trace.toList := by
+        have org : x.originOf t.id = t.origin := by simp [Machine.originOf, found]
+        rw [org] at seen'
+        refine objectReleaseAt_of (s := t.id) (origin := t.origin) (p := q) ?_ hc3 ?_
+        · exact seen'
+        · have take_eq : m'.trace.toList.take i = x.trace.toList := by
             rw [tr, hi, ← len, List.take_left]
-          show (u.trace.toList.take i).reverse.find? _ = _
-          rw [take_eq, org]
+          show (m'.trace.toList.take i).reverse.find? _ = _
+          rw [take_eq]
           exact hlast
       · exact Or.inl ((nonacc _ hmem a kind).elim)
     | endOfLife o' r =>
@@ -231,11 +236,11 @@ theorem stepClass {z : StrandId} {env' : Env} {x x' : Machine P} (valid : Launch
         cases r with
         | none => rfl
         | some r0 => exact absurd (by rw [hp]; exact List.mem_cons_self) (shx.noRecv o' r0)
-      have adds := pendingFine (z := t.id) noRecv (fun p w h => nomatch h) raw
+      have adds := pendingFine (z := t.id) noRecv (by intro p w h; cases h) raw
       obtain ⟨es, tr, each⟩ := adds
       exact Or.inl (finish tr each)
     | drop act =>
-      have adds := pendingFine (z := t.id) (fun o r h => nomatch h) (fun p w h => nomatch h) raw
+      have adds := pendingFine (z := t.id) (by intro o r h; cases h) (by intro p w h; cases h) raw
       obtain ⟨es, tr, each⟩ := adds
       exact Or.inl (finish tr each)
   · obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := rowSplit (c := c) raw
