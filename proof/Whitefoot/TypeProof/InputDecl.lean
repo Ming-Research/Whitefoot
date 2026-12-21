@@ -81,9 +81,7 @@ theorem prelude_group {n : String} {sig : Modules.Sig} {pt : Point} {site : Site
 /-- A prelude signature's types name no program declaration. -/
 theorem prelude_known {n : String} {sig : Modules.Sig} (x : Param) :
     KnownMT (key p m) (paramMT (preludeScope pr l3 n sig) x) := by
-  apply paramKnown
-  apply bang_known (s := default)
-  intro t ok
+  refine paramKnown (bang_known (key := key p m) (s := default) fun t ok => ?_)
   unfold elabTy at ok
   split at ok <;> try contradiction
   rename_i ty he

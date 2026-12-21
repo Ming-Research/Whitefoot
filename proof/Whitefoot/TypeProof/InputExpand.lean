@@ -118,7 +118,6 @@ theorem scope_eq {sc : NameScope} (hb : Base pr l3 p sc) (r : DeclRef) (b : Decl
   obtain ⟨e1, e2, e3⟩ := hb
   unfold scopeOf
   rw [e1, e2, e3]
-  rfl
 
 theorem good_base {sc : NameScope} (G : Good pr l3 p m sc) : Base pr l3 p sc := by
   obtain ⟨n, f, d, _, rfl⟩ := G
@@ -428,6 +427,18 @@ theorem plain {sc : NameScope} {x : XArg} {rest : List XArg} {k : StateM Binding
   subst e
   exact List.mem_cons_self
 
+/-- A resolved raw element before a resolved rest. -/
+theorem raw_tail {sc : NameScope} {q : Modules.Path} {items : List Modules.TyW} {rest : List XArg}
+    {a : XArg} {more : List XArg} (hmore : ResOK pr l3 p m sc rest (some more))
+    (ha : Good pr l3 p m sc → RawCov sc (.raw q items :: rest) → ∀ t, a = .ty t → Known (key p m) t) :
+    ResOK pr l3 p m sc (.raw q items :: rest) (some (a :: more)) := by
+  intro G cov kn ys hy
+  cases hy
+  have rest_cov : RawCov sc rest := fun q' items' h => cov q' items' (List.mem_cons_of_mem _ h)
+  have rest_kn : XKnown (key p m) rest :=
+    XKnown.intro fun _ ht => kn.of_mem (List.mem_cons_of_mem _ ht)
+  exact XKnown.cons (ha G cov) (hmore G rest_cov rest_kn more rfl)
+
 theorem resolve_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
     (ba : BAOK pr l3 p m n) (ea : EAOK pr l3 p m n) : RFOK pr l3 p m n := by
   intro sc hb pt site fuel
@@ -460,42 +471,58 @@ theorem resolve_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : Nat}
         · rename_i target ht
           split
           · exact keeps_pure fun _ _ _ ys hy => by cases hy
-          · refine keeps_bind (S := fun arg => Good pr l3 p m sc → RawCov sc (.raw q items :: rest) →
-                ∀ x, arg = some x → ∀ t, x = .ty t → Known (key p m) t) ?_ fun arg harg => ?_
-            · split
-              · rename_i r b j
-                refine keeps_bind (ba sc hb r b) fun res hres => ?_
-                split
-                · refine keeps_pure fun G cov x hx t e => ?_
-                  have good := member_good C L G ht (cov q items List.mem_cons_self)
-                  refine (hres good _ (by first | rfl | assumption)).of_mem ?_
-                  subst e
-                  exact member_mem hx
-                · exact keeps_pure fun _ _ x hx => by cases hx
-              · exact keeps_pure fun _ _ x hx t e => by cases hx; cases e
-              · split
-                · refine keeps_bind (keeps_weaken (ea sc hb pt site items) fun _ _ => True.intro)
-                    fun out _ => ?_
-                  split
-                  · refine keeps_bind (keeps_weaken (ihf _) fun _ _ => True.intro) fun res _ => ?_
-                    split
-                    · exact keeps_pure fun _ _ x hx t e => by cases hx; cases e
-                    · exact keeps_pure fun _ _ x hx => by cases hx
-                  · exact keeps_pure fun _ _ x hx => by cases hx
-                · exact keeps_pure fun _ _ x hx => by cases hx
-            · split
-              · refine keeps_bind ih fun res hres => ?_
-                split
-                · refine keeps_pure fun G cov kn ys hy => ?_
-                  cases hy
-                  have rest_cov : RawCov sc rest := fun q' items' h =>
-                    cov q' items' (List.mem_cons_of_mem _ h)
-                  have rest_kn : XKnown (key p m) rest :=
-                    XKnown.intro fun _ ht => kn.of_mem (List.mem_cons_of_mem _ ht)
-                  exact XKnown.cons (fun t e => harg G cov _ (by first | rfl | assumption) t e)
-                    (hres G rest_cov rest_kn _ (by first | rfl | assumption))
-                · exact keeps_pure fun _ _ _ ys hy => by cases hy
-              · exact keeps_pure fun _ _ _ ys hy => by cases hy
+          · cases target with
+            | member r b j =>
+              dsimp only
+              refine keeps_bind (ba sc hb r b) fun res hres => ?_
+              cases res with
+              | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
+              | some xs =>
+                refine keeps_bind (keeps_pure (R := fun a => a = bindingMemberArg b j xs) rfl)
+                  fun arg harg => ?_
+                cases arg with
+                | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
+                | some a =>
+                  refine keeps_bind ih fun more hmore => ?_
+                  cases more with
+                  | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
+                  | some more =>
+                    refine keeps_pure (raw_tail hmore fun G cov t e => ?_)
+                    have good := member_good C L G ht (cov q items List.mem_cons_self)
+                    refine (hres good xs rfl).of_mem ?_
+                    subst e
+                    exact member_mem harg.symm
+            | formal k =>
+              dsimp only
+              refine keeps_bind (keeps_pure (R := fun a => a = some (XArg.formal k)) rfl)
+                fun arg harg => ?_
+              subst harg
+              refine keeps_bind ih fun more hmore => ?_
+              cases more with
+              | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
+              | some more => exact keeps_pure (raw_tail hmore fun _ _ t e => by cases e)
+            | _ =>
+              simp only [FnArgTarget.ordinaryRef]
+              refine keeps_bind (keeps_weaken (ea sc hb pt site items) fun _ _ => True.intro)
+                fun out _ => ?_
+              obtain ⟨o, rs⟩ := out
+              cases o with
+              | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
+              | some xs =>
+                refine keeps_bind (keeps_weaken (ihf _) fun _ _ => True.intro) fun res _ => ?_
+                cases res with
+                | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
+                | some args =>
+                  refine keeps_bind (keeps_pure (R := fun a => ∀ x, a = some x → ∀ t, x ≠ XArg.ty t)
+                    fun x hx t e => by cases hx; cases e) fun arg harg => ?_
+                  cases arg with
+                  | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
+                  | some a =>
+                    refine keeps_bind ih fun more hmore => ?_
+                    cases more with
+                    | none => exact keeps_pure fun _ _ _ ys hy => by cases hy
+                    | some more =>
+                      exact keeps_pure (raw_tail hmore fun _ _ t e => absurd e (harg a rfl t))
         · exact keeps_pure fun _ _ _ ys hy => by cases hy
       | _ =>
         simp only [resolveFnsAt]
