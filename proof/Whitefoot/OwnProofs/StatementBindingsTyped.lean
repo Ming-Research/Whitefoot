@@ -1,0 +1,755 @@
+import Whitefoot.OwnProofs.ExitHolding
+import Whitefoot.OwnProofs.WalkOrder
+import Whitefoot.OwnProofs.RowPrefixBindings
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+
+/-!
+# The statement bindings that name an object's state (#1620)
+
+A statement binding of a frame (`Binder`) that holds a reference to the whole
+state of an object names the object; `stackRootTy` takes the object's
+declared type from the first such binding on the stack. `BindersTyped` holds
+of every machine a realized run reaches (`bindersTyped_reached`): each such
+binding is declared a reference to a type the object was created at, and two
+bindings that name one object are declared alike.
+
+The start of a run holds no reference. A step that begins no statement writes
+no reference into a statement binding (`Back`): a row keeps the bindings it
+does not begin (`BinderSet.row_keeps`); a return, creation, further handle,
+release, end of life or join writes only values that hold no reference
+(`StackOrder.Plain`); a call or a start binds its arguments in an activation
+no frame had, whose statement bindings are no arguments. A begin writes its
+statement's binding, and `SharedStates` checks there every binding of the
+strand that names the object against a type the object was created at
+(`beginAtType`): a type of a binding that already named the object, or of the
+object's creation.
+-/
+
+namespace Kernel
+namespace StatementBindings
+
+open ExitFacts BinderSet Pr Strands ControlSame Hold
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+
+/-- A statement binding of a frame of the machine holds a reference to the whole state of
+object `o`, and `d` is its declaration. -/
+def BinderNames (R : Realized C P Ty) (m : Machine P) (o : ObjId) (d : Option (Ty × BindMode)) : Prop :=
+  ∃ g b x, Binder R m g b x ∧ m.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) ∧
+    b.decl? x = d
+
+/-- Each statement binding that names an object is declared a reference to a type the
+object was created at, and two that name one object are declared alike. -/
+structure BindersTyped (R : Realized C P Ty) (m : Machine P) : Prop where
+  created : ∀ o d, BinderNames R m o d →
+    ∃ t, d = some (t, .ref) ∧ CreatedAs R.code R.env R.prog R.nodeOf m o t
+  agree : ∀ o d d', BinderNames R m o d → BinderNames R m o d' → d = d'
+
+/-! ## Stores whose writes hold no reference -/
+
+/-- A store changed only by writes of values that hold no reference, and by dropped
+activations, held each reference it holds before. -/
+theorem plain_back {s t : Store} (h : StackOrder.Plain s t) {r : Root} {q : Place}
+    (hr : t.root? r = some (.ref q)) : s.root? r = some (.ref q) := by
+  revert hr
+  induction h with
+  | refl => exact fun hr => hr
+  | put_plain _ hp hw ih =>
+    intro hr
+    rcases reference_after_put hp hr rfl with old | ⟨_, hw'⟩
+    · exact ih old
+    · exact absurd (hw _ hw') (by simp [Held.targets])
+  | drop _ a ih => exact fun hr => ih (Store.root?_of_dropActivation hr)
+
+/-- Binding arguments leaves a root that no argument names. -/
+theorem bindArgs_root (t : Store) (act : ActId) (args : List (String × Held)) (r : Root)
+    (hr : ∀ n ∈ args.map (·.1), r ≠ .binding act n) : (bindArgs t act args).root? r = t.root? r := by
+  suffices ∀ b : Store, (∀ n ∈ args.map (·.1), r ≠ .binding act n) →
+      (args.foldl (fun s (n, v) => s.setRoot (.binding act n) (some v)) b).root? r = b.root? r from
+    this (t.beginActivation act) hr
+  induction args with
+  | nil => exact fun _ _ => rfl
+  | cons a as ih =>
+    intro b h
+    rw [List.foldl_cons]
+    exact (ih _ fun n hn => h n (List.mem_cons_of_mem _ hn)).trans
+      (Store.root?_setRoot_other _ _ (h a.1 List.mem_cons_self))
+
+/-! ## Where the frames of the next machine come from -/
+
+/-- Frame `c` has the activation of a frame of the machine, at a node of that frame's
+function. -/
+def Old (R : Realized C P Ty) (m : Machine P) (c : Frame P) : Prop :=
+  ∃ y ∈ m.strands, ∃ g ∈ y.frames, g.act = c.act ∧
+    ∀ fn k, R.nodeOf c.point = some (fn, k) → ∃ j, R.nodeOf g.point = some (fn, j)
+
+/-- No statement binding of frame `c` holds a reference in store `s`. -/
+def Fresh (R : Realized C P Ty) (s : Store) (c : Frame P) : Prop :=
+  ∀ fn k b, R.nodeOf c.point = some (fn, k) → R.prog[fn]? = some b → ∀ x ∈ b.atomicBinders,
+    ∀ q, s.root? (.binding c.act x) ≠ some (.ref q)
+
+/-- Each frame of machine `u` is old or holds no reference in a statement binding. -/
+def Frames (R : Realized C P Ty) (m u : Machine P) : Prop :=
+  ∀ y ∈ u.strands, ∀ c ∈ y.frames, Old R m c ∨ Fresh R u.store c
+
+theorem Old.self {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) :
+    Old R m g :=
+  ⟨y, hy, g, hg, rfl, fun _ k h => ⟨k, h⟩⟩
+
+theorem Old.moved {y : Strand P} (hy : y ∈ m.strands) {g c : Frame P} (hg : g ∈ y.frames)
+    (ha : c.act = g.act) {fn j k : Nat} (hpt : R.nodeOf g.point = some (fn, j))
+    (hn : R.nodeOf c.point = some (fn, k)) : Old R m c := by
+  refine ⟨y, hy, g, hg, ha.symm, fun fn' k' h => ?_⟩
+  rw [hn] at h
+  obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj h)
+  exact ⟨j, hpt⟩
+
+/-- A head frame moved within its function, above the frames it had below it. -/
+theorem head_moved {st : Strand P} {f c c' : Frame P} {callers : List (Frame P)}
+    (hmem : st ∈ m.strands) (hfr : st.frames = f :: callers) (hc : c' ∈ c :: callers)
+    (ha : c.act = f.act) {fn j k : Nat} (hpt : R.nodeOf f.point = some (fn, j))
+    (hn : R.nodeOf c.point = some (fn, k)) : Old R m c' := by
+  rcases List.mem_cons.mp hc with rfl | hc
+  · exact Old.moved hmem (by rw [hfr]; exact List.mem_cons_self) ha hpt hn
+  · exact Old.self hmem (by rw [hfr]; exact List.mem_cons_of_mem _ hc)
+
+theorem frames_set {u : Machine P} {st' : Strand P} (hs : u.strands = setL m.strands st')
+    (hf : ∀ c ∈ st'.frames, Old R m c ∨ Fresh R u.store c) : Frames R m u := by
+  intro y hy c hc
+  rw [hs] at hy
+  rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy', _⟩
+  · exact hf c hc
+  · exact Or.inl (Old.self hy' hc)
+
+theorem frames_set_add {u : Machine P} {st' S : Strand P} (hs : u.strands = setL (m.strands ++ [S]) st')
+    (hf : ∀ c ∈ st'.frames, Old R m c ∨ Fresh R u.store c) (hS : ∀ c ∈ S.frames, Fresh R u.store c) :
+    Frames R m u := by
+  intro y hy c hc
+  rw [hs] at hy
+  rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy', _⟩
+  · exact hf c hc
+  · rcases List.mem_append.mp hy' with hy'' | hy''
+    · exact Or.inl (Old.self hy'' hc)
+    · rw [List.mem_singleton.mp hy''] at hc
+      exact Or.inr (hS c hc)
+
+/-- A record of the next machine is a record of the machine, or its binding is one the
+step may write (`E`). -/
+theorem names_back {u : Machine P} (fr : Frames R m u) {E : ActId → String → Prop}
+    (roots : ∀ g b x q, Binder R m g b x → u.store.root? (.binding g.act x) = some (.ref q) →
+      m.store.root? (.binding g.act x) = some (.ref q) ∨ E g.act x)
+    {o : ObjId} {d : Option (Ty × BindMode)} (h : BinderNames R u o d) :
+    BinderNames R m o d ∨ ∃ g b x, Binder R m g b x ∧ E g.act x ∧
+      u.store.root? (.binding g.act x) = some (.ref ⟨.state o, []⟩) ∧ b.decl? x = d := by
+  obtain ⟨c, b, x, ⟨y, hy, hc, fn, k, hpt, hb, hx⟩, hroot, hd⟩ := h
+  rcases fr y hy c hc with ⟨y0, hy0, g, hg, hact, hnode⟩ | fresh
+  · obtain ⟨j, hj⟩ := hnode fn k hpt
+    have hB : Binder R m g b x := ⟨y0, hy0, hg, fn, j, hj, hb, hx⟩
+    rw [← hact] at hroot
+    rcases roots g b x _ hB hroot with old | ex
+    · exact Or.inl ⟨g, b, x, hB, old, hd⟩
+    · exact Or.inr ⟨g, b, x, hB, ex, hroot, hd⟩
+  · exact absurd hroot (fresh fn k b hpt hb x hx _)
+
+/-- Each record of machine `u` is a record of machine `m`, or names the object of `t0` with
+its type, a type the object was created at and every record of `m` naming it has. -/
+def Back (R : Realized C P Ty) (m u : Machine P) : Prop :=
+  ∃ t0 : Option (ObjId × Ty), ∀ o d, BinderNames R u o d → BinderNames R m o d ∨
+    ∃ t, t0 = some (o, t) ∧ d = some (t, .ref) ∧ CreatedAs R.code R.env R.prog R.nodeOf m o t ∧
+      ∀ d', BinderNames R m o d' → d' = d
+
+theorem back_of {u : Machine P} (fr : Frames R m u)
+    (roots : ∀ g b x q, Binder R m g b x → u.store.root? (.binding g.act x) = some (.ref q) →
+      m.store.root? (.binding g.act x) = some (.ref q)) : Back R m u := by
+  refine ⟨none, fun o d h => ?_⟩
+  rcases names_back (E := fun _ _ => False) fr (fun g b x q hB hr => Or.inl (roots g b x q hB hr)) h
+    with old | ⟨_, _, _, _, ex, _⟩
+  · exact Or.inl old
+  · exact ex.elim
+
+/-! ## What a row leaves of the statement bindings -/
+
+section Row
+
+variable {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent} {ctl : Control P}
+  {fn j : Nat} {b : Body Ty} {node : Node Ty}
+
+/-- A node's events end their step only last, so a begin is its last event. -/
+theorem begins_last (rf : RowFacts R f u ctl fn j b node) {e : Ev Ty} (he : e ∈ node.evs) {y : String}
+    {h : RPlace Ty} {gd : List (RPlace Ty)} (hb : e = Ev.atomicBegin y h gd) :
+    node.evs.getLast? = some e := by
+  rcases Guards.split_last node.evs with h0 | ⟨pre, a, hpa⟩
+  · rw [h0] at he
+    cases he
+  · rw [hpa] at he ⊢
+    rcases List.mem_append.mp he with hpre | hlast
+    · have hd : e ∈ node.evs.dropLast := by
+        rw [hpa, Guards.dropLast_snoc]
+        exact hpre
+      exact absurd hb ((Guards.plain_of_not_ends (rf.steps e hd)).1 y h gd)
+    · rw [List.mem_singleton.mp hlast]
+      simp
+
+/-- A row keeps the root of a statement binding of a frame, unless the binding is the
+running frame's and the node's last event begins its statement. -/
+theorem row_root (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok u es ctl) (rf : RowFacts R f u ctl fn j b node)
+    {g : Frame P} {bg : Body Ty} {x : String} (hB : Binder R m g bg x)
+    (nl : g.act = f.act → ∀ h gd, node.evs.getLast? ≠ some (Ev.atomicBegin x h gd)) :
+    u.root? (.binding g.act x) = m.store.root? (.binding g.act x) := by
+  have hmem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
+  obtain ⟨rest, hfr⟩ := run.2.2.2.2.2
+  have hfm : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
+  have hbr : BR R m (.binding g.act x) := ⟨g, bg, x, hB, rfl⟩
+  obtain ⟨y0, hy0, hg, fn', j', hpt, hbg, hx⟩ := hB
+  refine row_keeps reach run res rf.point rf.body rf.hn (fun s' => rootTy_none reach hbr hmem s') ?_ ?_
+  · intro y heq
+    obtain ⟨e1, e2⟩ := Root.binding.inj heq
+    obtain ⟨-, hgf⟩ := ExitActs.frames_unique reach hy0 hmem hg hfm e1
+    rw [hgf] at hpt
+    have e3 := Prod.mk.inj (Option.some.inj (hpt.symm.trans rf.point))
+    rw [e3.1] at hbg
+    have eb : bg = b := Option.some.inj (hbg.symm.trans rf.body)
+    rw [← eb, ← e2]
+    exact hx
+  · intro y heq e he h gd hbeg
+    obtain ⟨e1, e2⟩ := Root.binding.inj heq
+    have last := begins_last rf he hbeg
+    rw [hbeg, ← e2] at last
+    exact nl e1 h gd last
+
+/-- The arguments a call or a start binds are named as the parameters of the function its
+entry is the first node of. -/
+theorem entry_args (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok u es ctl) :
+    (∀ entry args dests resume, ctl = .call entry args dests resume →
+      ∃ fn', R.nodeOf entry = some (fn', 0) ∧
+        args.map (·.1) = ((R.prog[fn']?).map Body.boundNames).getD []) ∧
+    (∀ entry args dest n walk, ctl = .start entry args dest n walk →
+      ∃ fn', R.nodeOf entry = some (fn', 0) ∧
+        args.map (·.1) = ((R.prog[fn']?).map Body.boundNames).getD []) := by
+  obtain ⟨fn0, j0, point, hz⟩ := realizes_at reach.1 run
+  have exec := res
+  unfold Realized.result at exec
+  rw [exec] at hz
+  obtain ⟨cx, a0, node0, hat, acts, leaves⟩ := stepRealizes_ok hz
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have hcm := acts.2
+  refine ⟨fun entry args dests resume hctl => ?_, fun entry args dest n walk hctl => ?_⟩
+  all_goals
+    subst hctl
+    unfold controlMatches at hcm
+    generalize nodeReleases cx a0 node0.evs = pair at hcm
+    obtain ⟨_, _⟩ := pair
+    try dsimp only at hcm
+    have last := (Bool.and_eq_true_iff.mp hcm).2
+    split at last
+    all_goals first
+      | (simp only [Bool.and_eq_true, beq_iff_eq] at last
+         first
+           | exact ⟨_, last.1.1.1, last.1.1.2⟩
+           | exact ⟨_, last.1.1.1, last.1.1.2.1⟩)
+      | cases last
+      | simp at last
+
+/-- The binding of an atomic statement is no name a function binds on entry. -/
+theorem binder_not_bound (reach : R.Reached m) {fn : Nat} {b : Body Ty} (hb : R.prog[fn]? = some b)
+    {x : String} (hx : x ∈ b.atomicBinders) : x ∉ b.boundNames := by
+  intro hmem
+  unfold Body.boundNames at hmem
+  rcases List.mem_append.mp hmem with h | h
+  · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp h
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hp
+    exact Guards.binder_not_param (Guards.atomicsFormed_of_form reach.1.2.1 hb) hx i p.2.1 p.2.2
+      (by rw [hi])
+  · obtain ⟨p, _, rfl⟩ := List.mem_map.mp h
+    have hm := Guards.binder_not_machine reach.1.2.2.2.2.2.2.2.2.1 hb hx
+    rw [Creation.entry_machine] at hm
+    cases hm
+
+/-- An activation the store the row starts from lacks has no roots after the row. -/
+theorem fresh_root (reach : R.Reached m)
+    (hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok u es ctl)
+    {A : ActId} (hA : A ∉ m.store.acts) (x : String) : u.root? (.binding A x) = none := by
+  obtain ⟨_, hroots, _⟩ := PlaceFrame.reached reach.2.2.1
+  refine PlaceFrame.missing (RootsExist.row hroots hex) ?_
+  simp [Store.rootExists, (PlaceFrame.rowFrame hex).1, hA]
+
+/-- The frame a call or a start pushes at the entry of a function holds no reference in a
+statement binding: its activation is new, and its statement bindings are no arguments. -/
+theorem fresh_entry (reach : R.Reached m) {A : ActId} {args : List (String × Held)} {t : Store}
+    {entry : P} (ht : t = bindArgs u A args) (hnone : ∀ x, u.root? (.binding A x) = none)
+    (hargs : ∃ fn', R.nodeOf entry = some (fn', 0) ∧
+      args.map (·.1) = ((R.prog[fn']?).map Body.boundNames).getD [])
+    {c : Frame P} (hp : c.point = entry) (ha : c.act = A) : Fresh R t c := by
+  intro fn' k b' hn hb' x hx q hr
+  obtain ⟨fn'', hn', hnames⟩ := hargs
+  rw [hp] at hn
+  have e1 := Prod.mk.inj (Option.some.inj (hn.symm.trans hn'))
+  rw [← e1.1, hb'] at hnames
+  simp only [Option.map_some, Option.getD_some] at hnames
+  have notin : ∀ n ∈ args.map (·.1), Root.binding A x ≠ Root.binding A n := by
+    intro n hn0 heq
+    have e := (Root.binding.inj heq).2
+    rw [hnames, ← e] at hn0
+    exact binder_not_bound reach hb' hx hn0
+  rw [ha, ht, bindArgs_root _ _ _ _ notin, hnone] at hr
+  cases hr
+
+end Row
+
+/-! ## What a control leaves of the store -/
+
+section Controls
+
+variable {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
+  {accs : List Access} {eff e : List Effect}
+
+theorem call_store {entry resume : P} {args : List (String × Held)} {dests : List Place}
+    (h : applyControl env m1 st f callers (.call entry args dests resume) accs eff = .next m₂ e) :
+    m₂.store = bindArgs m1.store (f.origin, (m1.counts f.origin).acts) args := by
+  simp only [applyControl] at h
+  cases h
+  first
+    | rfl
+    | simp only [setStrand_store, setCounts_store, Machine.emit_store]
+
+theorem start_store {entry n : P} {args : List (String × Held)} {dest : Option Place}
+    {walk : Option (Owned → List ObjId)}
+    (h : applyControl env m1 st f callers (.start entry args dest n walk) accs eff = .next m₂ e) :
+    m₂.store = bindArgs m1.store (f.origin ++ [(m1.counts f.origin).started], 0) args := by
+  simp only [applyControl] at h
+  cases h
+  first
+    | rfl
+    | simp only [setStrand_store, setCounts_store, Machine.emit_store]
+
+theorem create_plain {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {n : P}
+    (h : applyControl env m1 st f callers (.create kind walk value dest n) accs eff = .next m₂ e) :
+    StackOrder.Plain m1.store m₂.store := by
+  simp only [applyControl] at h
+  split at h
+  · rename_i mc hc
+    cases h
+    exact StackOrder.Plain.put_plain
+      (StackOrder.Plain.put_plain StackOrder.Plain.refl (Store.put_root _ _ _)
+        (fun v hv => by cases hv; rfl))
+      (create_ok_store hc) (fun v hv => by cases hv; rfl)
+  · cases h
+
+theorem share_plain {o : ObjId} {dest : Place} {n : P}
+    (h : applyControl env m1 st f callers (.share o dest n) accs eff = .next m₂ e) :
+    StackOrder.Plain m1.store m₂.store := by
+  simp only [applyControl] at h
+  split at h
+  · rename_i m' hc
+    cases h
+    exact StackOrder.Plain.share StackOrder.Plain.refl hc
+  · cases h
+
+end Controls
+
+/-! ## A step -/
+
+/-- A step that runs no row keeps the frames of the strand and writes no reference. -/
+theorem pending_back (reach : R.Reached m) {s : StrandId} {st : Strand P} {p : Pending}
+    {rest : List Pending} {u : Machine P} {e : List Effect} (hs : m.strand? s = some st)
+    (hss : pendingStep m { st with steps := st.steps + 1, pending := rest } p = .next u e) :
+    Back R m u := by
+  have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have keep : ∀ {m₃ : Machine P} {st' : Strand P}, m₃.strands = m.strands → st'.frames = st.frames →
+      StackOrder.Plain m.store m₃.store → Back R m (m₃.setStrand st') := by
+    intro m₃ st' hm₃ hf pl
+    refine back_of (fun y hy c hc => ?_) (fun g b x q _ hr => plain_back pl hr)
+    rw [setStrand_strands, hm₃] at hy
+    rcases mem_setL hy with ⟨rfl, _⟩ | ⟨hy', _⟩
+    · exact Or.inl (Old.self hmem (by rw [← hf]; exact hc))
+    · exact Or.inl (Old.self hy' hc)
+  cases p with
+  | release q walk =>
+    cases hr : release walk m st.id q with
+    | error err => simp [pendingStep, hr] at hss
+    | ok res =>
+      obtain ⟨m₃, pend⟩ := res
+      simp only [pendingStep, hr] at hss
+      cases hss
+      exact keep (release_strands hr) rfl (StackOrder.Plain.release StackOrder.Plain.refl hr)
+  | endOfLife o recv =>
+    cases hr : endOfLife m st.id o recv with
+    | error err => simp [pendingStep, hr] at hss
+    | ok res =>
+      obtain ⟨m₃, pend⟩ := res
+      simp only [pendingStep, hr] at hss
+      cases hss
+      exact keep (endOfLife_strands hr) rfl (StackOrder.life_plain reach hr)
+  | drop act =>
+    simp only [pendingStep] at hss
+    split at hss
+    · cases hss
+    · cases hss
+      exact keep (by rw [Machine.dropActivation_strands, Machine.emit_strands]) rfl
+        (by
+          rw [Machine.dropActivation_store, Machine.emit_store]
+          exact StackOrder.Plain.drop StackOrder.Plain.refl _)
+
+/-- The control a row ends with keeps the records of statement bindings, but a begin, whose
+new records `SharedStates` types. -/
+theorem row_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {st : Strand P}
+    {f : Frame P} {callers : List (Frame P)} {u : Store} {evs : List RowEvent} {ctl : Control P}
+    {fn j : Nat} {b : Body Ty} {node : Node Ty} {M1 m₂ : Machine P} {env : Env} {accs : List Access}
+    {eff e : List Effect} (run : RunningFrame R.code R.env m s st f)
+    (res : R.result m st f = .ok u evs ctl) (rf : RowFacts R f u ctl fn j b node)
+    (hfr : st.frames = f :: callers) (hM1s : M1.strands = m.strands)
+    (hM1c : ∀ o, M1.counts o = m.counts o) (hM1t : M1.store = u)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
+      accs eff = .next m₂ e) : Back R m m₂ := by
+  have hmem : st ∈ m.strands := List.mem_of_find?_eq_some run.2.2.1
+  have hfm : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
+  have hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok u evs ctl := res
+  have rowb : (∀ x h gd, node.evs.getLast? ≠ some (Ev.atomicBegin x h gd)) →
+      ∀ g bg x q, Binder R m g bg x → u.root? (.binding g.act x) = some (.ref q) →
+        m.store.root? (.binding g.act x) = some (.ref q) := by
+    intro nl g bg x q hB hr
+    rw [← row_root reach run res rf hB (fun _ h gd => nl x h gd)]
+    exact hr
+  have moved : ∀ n, EdgeTo R.nodeOf fn node n →
+      ∀ c ∈ ({ f with point := n } :: callers : List (Frame P)), Old R m c := by
+    intro n hedge c hc
+    obtain ⟨k, hk, _⟩ := hedge
+    exact head_moved hmem hfr hc rfl rf.point hk
+  have stay : ∀ (cs : List StrandId),
+      ∀ c ∈ ({ f with children := cs } :: callers : List (Frame P)), Old R m c := by
+    intro cs c hc
+    exact head_moved hmem hfr hc rfl rf.point rf.point
+  have counted : ∀ g bg x, Binder R m g bg x → g.act ≠ (f.origin, (M1.counts f.origin).acts) := by
+    intro g bg x hB hact
+    obtain ⟨y0, hy0, hg, _⟩ := hB
+    have hc := StackOrder.counted reach hy0 hg
+    rw [hact, hM1c] at hc
+    exact Nat.lt_irrefl _ hc
+  have started : ∀ g bg x, Binder R m g bg x →
+      g.act ≠ (f.origin ++ [(M1.counts f.origin).started], 0) := by
+    intro g bg x hB hact
+    obtain ⟨y0, hy0, hg, _⟩ := hB
+    have o1 := (reached_inv1 reach.1 reach.2.2.1).2.2 y0 hy0 g hg
+    have e1 : g.act.1 = y0.id := o1.1
+    rw [hact] at e1
+    have hid0 : y0.id = f.origin ++ [(m.counts f.origin).started] := by
+      have e2 := e1.symm
+      rw [hM1c] at e2
+      exact e2
+    have fi := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
+    have r := fi.ids y0 hy0
+    rw [hid0] at r
+    exact Nat.lt_irrefl _ (r f.origin (m.counts f.origin).started (List.prefix_refl _))
+  cases ctl with
+  | goto n =>
+    obtain ⟨lp, hedge⟩ := rf.edge
+    have h2 := goto_strands hss
+    rw [hM1s] at h2
+    refine back_of (frames_set h2 fun c hc => Or.inl ?_) fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
+    · rcases hedge with ⟨f', k', _, hn0⟩ | he
+      · exact head_moved hmem hfr hc rfl rf.point hn0
+      · exact moved n he c hc
+    · rw [← hM1t, ← goto_store hss]
+      exact hr
+  | scopeExit es rs n =>
+    obtain ⟨lp, hedge⟩ := rf.edge
+    obtain ⟨ps, h2⟩ := scopeExit_strands hss
+    rw [hM1s] at h2
+    refine back_of (frames_set h2 fun c hc => Or.inl (moved n hedge c hc))
+      fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
+    rw [← hM1t, ← scopeExit_store hss]
+    exact hr
+  | call entry args dests resume =>
+    obtain ⟨lp, _, hedge⟩ := rf.edge
+    have h2 := call_strands hss
+    rw [hM1s] at h2
+    have hstore : m₂.store = bindArgs u (f.origin, (M1.counts f.origin).acts) args := by
+      rw [← hM1t]
+      exact call_store hss
+    have hA : (f.origin, (M1.counts f.origin).acts) ∉ m.store.acts := by
+      intro hin
+      have hb := (PlaceFrame.reached reach.2.2.1).2.2.number _ hin
+      rw [hM1c] at hb
+      exact Nat.lt_irrefl _ hb
+    refine back_of (frames_set h2 fun c hc => ?_) fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
+    · rcases List.mem_cons.mp hc with rfl | hc
+      · exact Or.inr (fresh_entry reach hstore (fresh_root reach hex hA)
+          ((entry_args reach run res).1 entry args dests resume rfl) rfl rfl)
+      · exact Or.inl (moved resume hedge c hc)
+    · have notin : ∀ n ∈ args.map (·.1),
+          Root.binding g.act x ≠ Root.binding (f.origin, (M1.counts f.origin).acts) n :=
+        fun n _ heq => counted g bg x hB (Root.binding.inj heq).1
+      rw [hstore, bindArgs_root _ _ _ _ notin] at hr
+      exact hr
+  | ret r =>
+    obtain ⟨lp, _⟩ := rf.edge
+    have pl := StackOrder.ret_store (initial := M1.store) StackOrder.Plain.refl hss
+    refine back_of ?_ fun g bg x q hB hr => rowb lp.1 g bg x q hB (by rw [← hM1t]; exact plain_back pl hr)
+    rcases ret_strands hss with h2 | ⟨_, _, _, h2⟩ | ⟨_, _, _, h2⟩ | ⟨g, rest, hcn, h2⟩
+    · rw [hM1s] at h2
+      intro y hy c hc
+      rw [h2] at hy
+      exact Or.inl (Old.self hy hc)
+    · rw [hM1s] at h2
+      exact frames_set h2 fun c hc => by simp at hc
+    · rw [hM1s] at h2
+      exact frames_set h2 fun c hc => by simp at hc
+    · rw [hM1s] at h2
+      exact frames_set h2 fun c hc =>
+        Or.inl (Old.self hmem (by rw [hfr, hcn]; exact List.mem_cons_of_mem _ hc))
+  | create kind w v dest n =>
+    cases kind with
+    | shared =>
+      obtain ⟨lp, hedge⟩ := rf.edge
+      have h2 := ctlCreate_strands hss
+      rw [hM1s] at h2
+      have pl := create_plain hss
+      exact back_of (frames_set h2 fun c hc => Or.inl (moved n hedge c hc))
+        fun g bg x q hB hr => rowb lp.1 g bg x q hB (by rw [← hM1t]; exact plain_back pl hr)
+    | _ => exact False.elim rf.edge
+  | start entry args dest n walk =>
+    obtain ⟨lp, _, hedge⟩ := rf.edge
+    obtain ⟨Sn, h2, hSid, hSfr, _⟩ := start_out hss
+    rw [hM1s] at h2
+    have hstore : m₂.store = bindArgs u (f.origin ++ [(M1.counts f.origin).started], 0) args := by
+      rw [← hM1t]
+      exact start_store hss
+    have hA : (f.origin ++ [(M1.counts f.origin).started], 0) ∉ m.store.acts := by
+      intro hin
+      have hb := (PlaceFrame.reached reach.2.2.1).2.2.child _ _ hin
+      rw [hM1c] at hb
+      exact Nat.lt_irrefl _ hb
+    refine back_of (frames_set_add h2 (fun c hc => Or.inl (moved n hedge c hc)) ?_)
+      fun g bg x q hB hr => rowb lp.1 g bg x q hB ?_
+    · intro c hc
+      rw [hSfr] at hc
+      rw [List.mem_singleton.mp hc]
+      exact fresh_entry reach hstore (fresh_root reach hex hA)
+        ((entry_args reach run res).2 entry args dest n walk rfl) rfl (by rw [hSid])
+    · have notin : ∀ n ∈ args.map (·.1),
+          Root.binding g.act x ≠ Root.binding (f.origin ++ [(M1.counts f.origin).started], 0) n :=
+        fun n _ heq => started g bg x hB (Root.binding.inj heq).1
+      rw [hstore, bindArgs_root _ _ _ _ notin] at hr
+      exact hr
+  | join n =>
+    obtain ⟨lp, _⟩ := rf.edge
+    have h2 := join_strands hss
+    rw [hM1s] at h2
+    exact back_of (frames_set h2 fun c hc => Or.inl (stay [] c hc))
+      fun g bg x q hB hr => rowb lp.1 g bg x q hB (by rw [← hM1t, ← join_store hss]; exact hr)
+  | joinOne dest n =>
+    obtain ⟨lp, _⟩ := rf.edge
+    obtain ⟨i, _, _, _, _, h2⟩ := joinOne_strands hss
+    rw [hM1s] at h2
+    exact back_of (frames_set h2 fun c hc => Or.inl (stay _ c hc))
+      fun g bg x q hB hr => rowb lp.1 g bg x q hB (by rw [← hM1t, ← joinOne_store hss]; exact hr)
+  | share o dest n =>
+    obtain ⟨lp, hedge⟩ := rf.edge
+    have h2 := ctlShare_strands hss
+    rw [hM1s] at h2
+    have pl := share_plain hss
+    exact back_of (frames_set h2 fun c hc => Or.inl (moved n hedge c hc))
+      fun g bg x q hB hr => rowb lp.1 g bg x q hB (by rw [← hM1t]; exact plain_back pl hr)
+  | atomicEnd n =>
+    obtain ⟨hedge, x0, hlast⟩ := rf.edge
+    obtain ⟨ps, h2⟩ := ctlAtomicEnd_strands hss
+    rw [hM1s] at h2
+    refine back_of (frames_set h2 fun c hc => Or.inl (moved n hedge c hc))
+      fun g bg x q hB hr => rowb (fun y h gd hl => ?_) g bg x q hB ?_
+    · rw [hlast] at hl
+      cases hl
+    · rw [← hM1t, ← atomicEnd_store hss]
+      exact hr
+  | atomicBegin ob hd n =>
+    obtain ⟨_, h2⟩ := ctlAtomicBegin_strands hss
+    rw [hM1s] at h2
+    have hst : m₂.store = u := (atomicBegin_store hss).trans hM1t
+    obtain ⟨x0, h0, gd0, hlast, hbound⟩ := rf.opens ob hd n rfl
+    have capture : beginCapture R.code m st = some (f, u, ob) := by
+      unfold beginCapture
+      rw [run.2.2.2.1, run.2.2.2.2.1, hfr]
+      simp only [hex]
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, states⟩, _⟩ := reach.1
+    obtain ⟨walks, typed⟩ := (states m reach.2.2.1 run.2.1 st hmem).2 f u ob capture
+    have pick : ∃ t, CreatedAs R.code R.env R.prog R.nodeOf m ob t ∧
+        ∀ d', BinderNames R m ob d' → d' = some (t, .ref) := by
+      by_cases ex : ∃ d0, BinderNames R m ob d0
+      · obtain ⟨d0, h0'⟩ := ex
+        obtain ⟨t, hd0, hc⟩ := inv.created ob d0 h0'
+        exact ⟨t, hc, fun d' h' => (inv.agree ob d' d0 h' h0').trans hd0⟩
+      · obtain ⟨⟨o', walk⟩, mem, named⟩ := List.any_eq_true.mp walks
+        have same : o' = ob := by simpa using named
+        obtain ⟨t, created, _⟩ := WalkOrder.objects reach.1 reach.2.2.1 ob walk (same ▸ mem)
+        exact ⟨t, created, fun d' h' => (ex ⟨d', h'⟩).elim⟩
+    obtain ⟨t, created, olds⟩ := pick
+    have check := typed t created
+    unfold beginAtType at check
+    split at check
+    · cases check
+    simp only [Bool.and_eq_true] at check
+    have all := check.2
+    have roots : ∀ g bg y q, Binder R m g bg y → m₂.store.root? (.binding g.act y) = some (.ref q) →
+        m.store.root? (.binding g.act y) = some (.ref q) ∨
+          (g.act = f.act ∧ ∃ hh gg, node.evs.getLast? = some (Ev.atomicBegin y hh gg)) := by
+      intro g bg y q hB hr
+      by_cases hx : g.act = f.act ∧ ∃ hh gg, node.evs.getLast? = some (Ev.atomicBegin y hh gg)
+      · exact Or.inr hx
+      · left
+        rw [hst] at hr
+        rw [← row_root reach run res rf hB (fun ha hh gg hl => hx ⟨ha, hh, gg, hl⟩)]
+        exact hr
+    refine ⟨some (ob, t), fun o d h => ?_⟩
+    rcases names_back (frames_set h2 fun c hc => Or.inl (Old.self hmem (by rw [hfr]; exact hc))) roots h
+      with old | ⟨g, bg, y, hB, ⟨ha, hh, gg, hl⟩, hr, hd⟩
+    · exact Or.inl old
+    · right
+      obtain ⟨y0, hy0, hg, fn', j', hpt, hbg, hy⟩ := hB
+      have e1 : Ev.atomicBegin y hh gg = Ev.atomicBegin x0 h0 gd0 := Option.some.inj (hl.symm.trans hlast)
+      obtain ⟨hyx, -, -⟩ := Ev.atomicBegin.inj e1
+      rw [← hyx] at hbound
+      obtain ⟨-, hgf⟩ := ExitActs.frames_unique reach hy0 hmem hg hfm ha
+      rw [hgf] at hpt hr
+      rw [hst, hbound] at hr
+      have eo : ob = o := by
+        simp only [Option.some.injEq, Held.ref.injEq, Place.mk.injEq, Root.state.injEq, and_true] at hr
+        exact hr
+      rw [← eo]
+      have e2 := Prod.mk.inj (Option.some.inj (hpt.symm.trans rf.point))
+      rw [e2.1] at hbg
+      have eb : bg = b := Option.some.inj (hbg.symm.trans rf.body)
+      rw [eb] at hy hd
+      have allF := List.all_eq_true.mp all f hfm
+      simp only [rf.point, rf.body, Option.bind_some, Option.all_some] at allF
+      have hy' := List.all_eq_true.mp allF y hy
+      have bs : boundState u f.act y = some ⟨.state ob, []⟩ := by simp [boundState, hbound]
+      rw [bs] at hy'
+      simp only [bne_self_eq_false, Bool.false_or, beq_iff_eq] at hy'
+      have hdt : d = some (t, .ref) := hd.symm.trans hy'
+      exact ⟨t, rfl, hdt, created, fun d' h' => (olds d' h').trans hdt.symm⟩
+  | _ => exact False.elim rf.edge
+
+/-- A step of any strand keeps or types the records of statement bindings. -/
+theorem step_back (reach : R.Reached m) (inv : BindersTyped R m) {s : StrandId} {u : Machine P}
+    {e : List Effect} (hss : stepStrand R.code R.env m s = .next u e) : Back R m u := by
+  obtain ⟨hend, ⟨st, hs, hcomp⟩, hexh⟩ := stepStrand_next_shape hss
+  have hmem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have hshape := (reached_inv1 reach.1 reach.2.2.1).1.2.2 st hmem
+  cases hp : st.pending with
+  | cons p rest =>
+    rw [stepStrand_pending hend hs hcomp hexh hp] at hss
+    exact pending_back reach hs hss
+  | nil =>
+    rcases hshape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, hjoin⟩ |
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, hh0, hwait⟩
+    · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
+      have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+      unfold rowStep at hss
+      rw [hreach] at hss
+      cases hfr : st.frames with
+      | nil => simp [hfr] at hss
+      | cons f callers =>
+        have hrun : RunningFrame R.code R.env m s st f :=
+          ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
+        cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+        | stuck why => simp [hfr, hex] at hss
+        | ok store evs ctl =>
+          have res : R.result m st f = .ok store evs ctl := hex
+          simp only [hfr, hex] at hss
+          obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
+              M1.store = store ∧
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
+                callers ctl accs eff = .next u e :=
+            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+              fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
+              by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
+          obtain ⟨fn, j, b, node, rf⟩ := row_facts reach hrun res
+          exact row_back reach inv hrun res rf hfr hM1s hM1c hM1t hss
+    · obtain ⟨st', h2, _, _, _, _, hfr'⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
+      obtain ⟨fn, j, b, node, hg, _, _, ⟨k, hn, _⟩, _⟩ := hjoin
+      have pl := StackOrder.joining_store hend hs hcomp hexh hp hmode StackOrder.Plain.refl
+        (StackOrder.result_plain reach) hss
+      refine back_of (frames_set h2 fun c hc => Or.inl ?_) fun g' bg x q _ hr => plain_back pl hr
+      rw [hfr'] at hc
+      exact head_moved hmem hfr hc rfl hg hn
+    · obtain ⟨st', h2, _, _, alt⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
+      have hst := StackOrder.atomic_store hend hs hcomp hexh hp hmode hss
+      refine back_of (frames_set h2 fun c hc => Or.inl ?_) fun g' bg x q _ hr => by
+        rw [hst] at hr
+        exact hr
+      rcases alt with ⟨_, hf, _⟩ | ⟨_, _, hf⟩
+      · rw [hf] at hc
+        exact Old.self hmem hc
+      · rw [hf] at hc
+        obtain ⟨fn, j, b, node, hg, _, _, ⟨k, hn, _⟩, _⟩ := hwait
+        exact head_moved hmem hfr hc rfl hg hn
+
+/-! ## Every reached machine -/
+
+theorem names_congr {m₂ u : Machine P} (hs : m₂.strands = u.strands) (hst : m₂.store = u.store)
+    {o : ObjId} {d : Option (Ty × BindMode)} (h : BinderNames R m₂ o d) : BinderNames R u o d := by
+  obtain ⟨g, b, x, ⟨y, hy, hg, fn, j, h1, h2, h3⟩, hr, hd⟩ := h
+  exact ⟨g, b, x, ⟨y, by rw [← hs]; exact hy, hg, fn, j, h1, h2, h3⟩, by rw [← hst]; exact hr, hd⟩
+
+theorem typed_of_back {m₂ u : Machine P} (inv : BindersTyped R m) (back : Back R m u)
+    (hs : m₂.strands = u.strands) (hst : m₂.store = u.store)
+    (carry : ∀ o t, CreatedAs R.code R.env R.prog R.nodeOf m o t →
+      CreatedAs R.code R.env R.prog R.nodeOf m₂ o t) : BindersTyped R m₂ := by
+  obtain ⟨t0, hb⟩ := back
+  refine ⟨fun o d h => ?_, fun o d d' h h' => ?_⟩
+  · rcases hb o d (names_congr hs hst h) with old | ⟨t, _, hd, hc, _⟩
+    · obtain ⟨t, hd, hc⟩ := inv.created o d old
+      exact ⟨t, hd, carry o t hc⟩
+    · exact ⟨t, hd, carry o t hc⟩
+  · rcases hb o d (names_congr hs hst h) with old | ⟨t, ht, hd, _, all⟩ <;>
+      rcases hb o d' (names_congr hs hst h') with old' | ⟨t', ht', hd', _, all'⟩
+    · exact inv.agree o d d' old old'
+    · exact all' d old
+    · exact (all d' old').symm
+    · rw [ht] at ht'
+      obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj ht')
+      rw [hd, hd']
+
+/-- The start of a run holds no reference. -/
+theorem typed_start : BindersTyped R (Machine.start R.code : Machine P) := by
+  have none : ∀ o d, ¬ BinderNames R (Machine.start R.code : Machine P) o d := by
+    intro o d h
+    obtain ⟨g, b, x, _, hr, _⟩ := h
+    obtain ⟨_, _, _, e, _⟩ := Machine.start_root?_some hr
+    cases e
+  exact ⟨fun o d h => (none o d h).elim, fun o d d' h => (none o d h).elim⟩
+
+/-- Every machine a realized run reaches types its statement bindings by the objects they
+name. -/
+theorem bindersTyped_reached (h : R.Reached m) : BindersTyped R m := by
+  refine reaches_invariant (c := R.code) (env := R.env) (fun m => BindersTyped R m) typed_start ?_
+    h.2.2.1
+  intro m₁ m₂ src hrm inv step
+  have hr : R.Reached m₁ := ⟨h.1, h.2.1, hrm, h.2.2.2⟩
+  have carry : ∀ o t, CreatedAs R.code R.env R.prog R.nodeOf m₁ o t →
+      CreatedAs R.code R.env R.prog R.nodeOf m₂ o t := by
+    intro o t c
+    obtain ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src', run, result,
+      point, hb, hn, share, key, stp, tail⟩ := c
+    exact ⟨a, b, id, st, f, store, es, k, walk, v, d, n, fn, j, body, node, x, src', run, result,
+      point, hb, hn, share, key, stp, tail.tail step⟩
+  cases src with
+  | strand s =>
+    have hstep : stepBy R.code R.env m₁ s = some m₂ := step
+    obtain ⟨u, e, hu⟩ := stepBy_next hstep
+    have eq : m₂ = commit u e := by
+      unfold stepBy at hstep
+      simp only [hu] at hstep
+      split at hstep
+      · exact (Option.some.inj hstep).symm
+      · cases hstep
+    exact typed_of_back inv (step_back hr inv hu) (by rw [eq]; rfl) (by rw [eq]; rfl) carry
+  | host s => exact (Strands.StrandsShape.no_production (reached_strands h.1 hrm) step).elim
+  | terminate =>
+    obtain ⟨_, _, _, hs, _, _, hst, _⟩ := stepAt_terminate step
+    exact typed_of_back (u := m₁) inv ⟨none, fun o d h => Or.inl h⟩ hs hst carry
+
+end StatementBindings
+end Kernel

@@ -591,15 +591,17 @@ RowSelectedOccupied L4 open
 # #1577 OwnProofs/RowHeldFit.lean: RowHeldFit.rowHeldFit_of_occupied gives it
 # from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the two
 # statements below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
-# rowEventsAgree_of_obligations. It stays open while those premises are.
+# rowEventsAgree_of_obligations. It stays open while any of those premises
+# is; of the two statements below, only RowDestsNoSlots still is.
 RowHeldFit L4 open
-# The declared type of the open statement's state at a row's end.
-# OpenStateRootTyped.open_state_type_of_valid_entry (#1648) proves it of a row
-# whose entry state holds the statement's binding valid. That holds not for
-# every accepted, formed body: Fixtures/OpenBinderDeadPredecessor.lean has a
-# forward predecessor no label reaches whose join makes the binding invalid
-# (LEAN-L4.md, the result for item #1648).
-OpenStateRootTyped L4 open
+# The declared type of the open statement's state at a row's end, from the run
+# invariant StatementBindings.bindersTyped_reached (#1620,
+# OwnProofs/StatementBindingsTyped.lean): every statement binding that names an
+# object is declared alike. The row's entry state need not hold the binding
+# valid: Fixtures/OpenBinderDeadPredecessor.lean has a forward predecessor no
+# label reaches whose join makes it invalid (LEAN-L4.md, the results for items
+# #1648 and #1620).
+OpenStateRootTyped L4 proved openStateRootTyped
 # No pending destination is a storage's slots component; an update's resolved
 # target is the only kind still to be shown no such component.
 RowDestsNoSlots L4 open
