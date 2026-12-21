@@ -2413,6 +2413,23 @@ do not both hold for distinct entries of the launch), so neither changes.
 field `covered`, that every access of the run is within the child's enclosing
 cover (`EnclosingCover`), which #1164 reads.
 
+**What #1595 has proved and what it still needs.** Proved in
+`JoinChildSources.lean` (`ChildRun`): an entry's strand is new at the launch
+(`newKey`), so the key of a child's position is the launch's own (`starts`);
+the run keeps every member the launch lists (`members`, from
+`PlaceSource.soloMembers`); and no access of the run overlaps a target
+(`targets`, from `MemberSite.Contributions` at the actual copies). The access
+cover by the rows' views of the starter and its ancestors follows from
+`ChildSources.covered` and `members` (`coverAt`). `MemberChildSources` itself is
+open: `own`, `held`, `kept`, `siblings` and `covered` need a walk over the
+events of the run alone that gives each event the child's origin, the run's
+reach (the holding stays the starter's, the redirects are nested layers over
+the child's copies and the starter's) and the locality of the references the
+run holds (`Lineage.Roots`, `Local`). The invariants of #1119
+(`Lineage.State`, `Preserves`) are proved of actual runs, `PlaceSource.Inv`
+keeps neither origins nor reaches, and `JoinWrites.stepMoves` classifies only
+writes; the walk is new.
+
 **Replay in entry order (#1163).** `JoinSegments.lean` proves
 `MemberJoinSegments` by induction over the remaining entries. At each cut
 (`ReplayCut`) the starter runs the remaining children's frames above the

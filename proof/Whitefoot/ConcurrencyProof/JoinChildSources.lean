@@ -15,12 +15,14 @@ targets without a walk over its events:
 * `members`: the run keeps the members the launch lists (`ChildSources.members`);
 * `targets`: no access of the run overlaps a target (`ChildSources.targets`).
 
-`ChildSources.covered` is `ObligationsSound`'s conclusion at the run's last
-machine for the access events of the child's origin. By `members`, each
-taken member of the launch that lies below the child (the child's own, and
-the starter's and its ancestors' where they are members) is a member of the
-run, so `EnclosingCover` at the run is `AccessCovered` at each of them, which
-is the cover by the rows of their views.
+Not proved here: `own`, `held`, `kept`, `siblings` and `covered`. Each needs
+a walk over the events of the run alone, which no existing invariant gives
+(`Lineage.State` and `Lineage.Preserves` are stated of actual runs, and
+`PlaceSource.Inv` keeps no origins or reaches). `covered` is
+`ObligationsSound`'s conclusion at the run's last machine for the access
+events whose origin has the child as a prefix; the walk has to give that
+origin for every access after the launch. `coverAt` then gives the cover by the
+rows' views of each taken member of the launch below the child.
 -/
 
 namespace Kernel
@@ -103,6 +105,16 @@ theorem targets (ctx : JoinOrderInputs c env J V den T m y k st b ids n start af
     (Bool.and_eq_true_iff.mp copy).1
   simp only [Bool.not_eq_true'] at h1
   exact h1
+
+/-- The cover by the rows' views of the starter's and its ancestors' members:
+`ChildSources.covered` speaks of every taken member of the run that lies
+below the child, and `members` keeps every member of the launch, so each
+taken member of the launch below the child covers the access (#1597). -/
+theorem coverAt {z : StrandId} {u : Machine P} {a : Access}
+    (cover : EnclosingCover V den u z a) (kept : ∀ x ∈ b.start.members, x ∈ u.members)
+    {x : StrandId} {key : MemberKey} (mem : (x, key) ∈ b.start.members)
+    (taken : key.taken = true) (below : x <+: z) : AccessCovered V den u x key a :=
+  cover x key (kept _ mem) taken below
 
 end ChildRun
 end Kernel
