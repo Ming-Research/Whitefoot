@@ -2699,6 +2699,13 @@ def copyInside : Lowered :=
     let r := checkRun L
     (rejectionsOf L, premisesMissed L, realizedThroughout r, r.exit, r.findings.map (·.1)))
   (List.replicate 2 ([], [], true, some 0, []))
+#eval expectEq "copyNested, copyInside: the judged premises, the trace's checks and the releases"
+  ([copyNested, copyInside].map fun L =>
+    let r := checkRun L
+    ([Kernel.accepted cells L.pr L.prog, programFormed cells L.pr L.prog, programArgsApart cells L.pr L.prog,
+      entryTakesNothing L.prog, r.machine.record, !races r.machine.trace, (r.of "CapturesKept").isEmpty,
+      r.machine.ended.isSome, r.releasedOnce], unformedNodes L))
+  (List.replicate 2 (List.replicate 9 true, []))
 #guard runPremises copyNested && cleanRun copyNested
 #guard runPremises copyInside && cleanRun copyInside
 #eval expectEq "h's entry past a copy update's destination, inside and around a passed place"
