@@ -30,7 +30,12 @@ variable {σ : StateSetting}
 valuation: a node's content reads only the nodes and their types. -/
 theorem evalAll_of_nodes (v : SValuation) {st st' : State σ} (h : st.nodes = st'.nodes) :
     evalAll σ v st = evalAll σ v st' := by
-  simp only [evalAll, State.tyOf, State.node?, h]
+  have ht : st.tyOf = st'.tyOf := by
+    funext x
+    unfold State.tyOf State.node?
+    rw [h]
+  unfold evalAll
+  rw [h, ht]
 
 /-- Two states with the same nodes have the same frame of values. -/
 theorem frameOf_of_nodes (v : SValuation) {st st' : State σ} (h : st.nodes = st'.nodes)
