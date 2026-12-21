@@ -39,12 +39,6 @@ theorem live_empty (hr : Reaches secondCaseLowered env start m) (he : m.ended = 
 theorem live_node (hr : Reaches secondCaseLowered env start m) (he : m.ended = none) :
     node m = true := walk_reaches walked (live_empty hr he)
 
-/-- Every machine an execution reaches is the newest machine of an execution
-(`execution_of_reaches`). -/
-theorem has_prefix (hr : Reaches secondCaseLowered env start m) (_he : m.ended = none) :
-    ∃ prior, Execution secondCaseLowered env (m :: prior) :=
-  execution_of_reaches hr
-
 /-- The conjunction in a snapshot can never recover after a failed
 check. Follow any successor to a leaf, where the walk requires it. -/
 private theorem walk_good {n : Nat} {k : Snapshot}
@@ -110,7 +104,7 @@ theorem arrival {prior : List M} (run : RunningFrame secondCaseLowered env m s s
 theorem covered (env : Env) :
     RunningCovered reading secondCaseLowered env some secondCaseStateAt := by
   intro m s strand f run
-  refine ⟨has_prefix run.1 run.2.1, ?_⟩
+  refine ⟨execution_of_reaches run.1, ?_⟩
   intro prior ex
   obtain ⟨st, a, ha, hc, _⟩ := arrival run ex
   rw [ha]

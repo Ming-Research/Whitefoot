@@ -1845,7 +1845,7 @@ any machine after it (O4721).
   - every named constant.
 - Every other step of `SymRun`, `ActTaken`, `ActsTaken`, `CallReturned`
   and every header premise are unchanged. A transfer stays the step of one
-  activation alone, so the eleven pieces' statements do not change, and
+  activation alone, so the statements of pieces 1 to 11 do not change, and
   each piece reasons about other strands nowhere.
 - A run may pass through arrivals that no machine holds: the activation's
   own acts applied to the store before them. It reaches the machine's
