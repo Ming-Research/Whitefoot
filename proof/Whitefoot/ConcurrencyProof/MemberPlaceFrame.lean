@@ -689,11 +689,12 @@ Whether a place one step below another exists is whether that one exists and
 holds an aggregate with the part, so agreement at a place carries to every
 place under it. -/
 
-/-- Whether a store holds at a place an aggregate with part `i`: the last
-test of `Store.placeExists`. -/
+/-- Whether a store holds at a place an aggregate with part `i`, or a map,
+whose entries any key may name: the last test of `Store.placeExists`. -/
 def hasPart (s : Store) (p : Place) (i : Nat) : Bool :=
   match s.get? p with
   | some (.owned (.agg _ _ ps)) => decide (i < ps.length)
+  | some (.owned (.keyed _)) => true
   | _ => false
 
 theorem snoc_inj {l l' : Path} {i j : Nat} (e : l ++ [i] = l' ++ [j]) : l = l' ∧ i = j := by
@@ -721,6 +722,7 @@ theorem holds_snoc {s : Store} {r : Root} {l : Path} {i : Nat}
         cases eg : ps.get? i with
         | none => simp [Owned.at?, eg] at h
         | some x => simpa using rel_parts_get?_lt ps i x eg
+      | keyed es => rfl
       | int | float | unit | handle => simp [Owned.at?] at h
   · have other : ∀ v, s.root? r ≠ some (.owned v) := fun v hv => ho ⟨v, hv⟩
     cases l with
@@ -820,6 +822,7 @@ theorem agrees_below (h : PlaceAgrees s t p) (hq : p.covers q = true) : PlaceAgr
 theorem hasPart_shape (s : Store) (p : Place) (i : Nat) :
     hasPart s p i = match (s.get? p).map Held.shape with
       | some (.agg _ _ w) => decide (i < w)
+      | some .map => true
       | _ => false := by
   unfold hasPart
   cases s.get? p with

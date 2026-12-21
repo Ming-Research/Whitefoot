@@ -169,11 +169,12 @@ end SameOn
 
 /-! ## What a frame's references select -/
 
-/-- A held value whose selection lies under roots `Z` names. -/
+/-- A held value whose selection, and each key set it depends on, lies under
+roots `Z` names. -/
 def HeldIn (Z : Root → Prop) : Held → Prop
   | .owned _ => True
-  | .ref p => Z p.root
-  | .range b es => Z b.root ∧ ∀ q ∈ es, Z q.root
+  | .ref p ks => Z p.root ∧ ∀ q ∈ ks, Z q.root
+  | .range b es ks => (Z b.root ∧ ∀ q ∈ es, Z q.root) ∧ ∀ q ∈ ks, Z q.root
 
 /-- A selection under roots `Z` names. -/
 def SelIn (Z : Root → Prop) : Option Sel → Prop
@@ -188,14 +189,28 @@ def NamedIn (Z : Root → Prop) (s : Store) (act : ActId) (x : String) : Prop :=
 theorem selIn_sel? {held : Held} (h : HeldIn Z held) : SelIn Z held.sel? := by
   cases held with
   | owned v => exact trivial
-  | ref p => exact h
-  | range b es => exact h.2
+  | ref p => exact h.1
+  | range b es => exact h.1.2
+
+theorem heldIn_selectors {held : Held} (h : HeldIn Z held) : ∀ q ∈ held.selectors, Z q.root := by
+  cases held with
+  | owned v => intro q hq; simp [Held.selectors] at hq
+  | ref p ks => exact h.2
+  | range b es ks => exact h.2
+
+theorem selectorRootsLive_congr (h : SameOn Z s s') {held : Held} (hk : ∀ q ∈ held.selectors, Z q.root) :
+    selectorRootsLive s' held = selectorRootsLive s held := by
+  unfold selectorRootsLive
+  apply all_congr_of_mem (fun _ => Iff.rfl)
+  intro q hq
+  obtain ⟨r, path⟩ := q
+  rw [h.get? path (hk _ hq)]
 
 theorem rootSel_refParam (st : Store) (act : ActId) (x : String) :
     rootSel st act (.refParam x) =
       (match st.root? (.binding act (entryName x)) with
-       | some (.ref p) => some (Sel.one p)
-       | some (.range b es) => some (Sel.elems b es)
+       | some (.ref p _) => some (Sel.one p)
+       | some (.range b es _) => some (Sel.elems b es)
        | _ => none) := rfl
 
 theorem selIn_rootSel_refParam {act : ActId} {x : String} (hn : NamedIn Z s act (entryName x)) :
@@ -207,8 +222,8 @@ theorem selIn_rootSel_refParam {act : ActId} {x : String} (hn : NamedIn Z s act 
     have hh := hn held hr
     cases held with
     | owned v => exact trivial
-    | ref p => exact hh
-    | range b es => exact hh.2
+    | ref p => exact hh.1
+    | range b es => exact hh.1.2
 
 variable {Ty : Type} [DecidableEq Ty]
 
@@ -309,7 +324,7 @@ theorem temporariesFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body T
             have hh := htemp i x t hp
             rw [hn] at hh
             have hq := hh _ hrt
-            simp [hp, selFitsExcept_congr h (selIn_sel? hq)]
+            simp [hp, selFitsExcept_congr h (selIn_sel? hq), selectorRootsLive_congr h (heldIn_selectors hq)]
       | range b' es =>
         cases hp : b.params[i]? with
         | none => simp [hp]
@@ -321,7 +336,7 @@ theorem temporariesFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body T
             have hh := htemp i x t hp
             rw [hn] at hh
             have hq := hh _ hrt
-            simp [hp, selFitsExcept_congr h (selIn_sel? hq)]
+            simp [hp, selFitsExcept_congr h (selIn_sel? hq), selectorRootsLive_congr h (heldIn_selectors hq)]
 
 theorem fitsIn_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
     {holes : List Place} {a : AState Ty} (hact : ∀ n, Z (.binding act n))
@@ -405,14 +420,14 @@ theorem bindingTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root �
     have hh := hn held hr
     cases held with
     | owned v => rfl
-    | ref q => exact typedAt_congr h hh
+    | ref q => exact typedAt_congr h hh.1
     | range b es =>
       cases tc.elem t with
       | none => rfl
       | some e =>
         apply all_congr_of_mem (fun _ => Iff.rfl)
         intro q hq
-        exact typedAt_congr h (hh.2 q hq)
+        exact typedAt_congr h (hh.1.2 q hq)
 
 theorem entriesTyped_congr (h : SameOn Z s s') {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} (hact : ∀ n, Z (.binding act n))
@@ -528,32 +543,36 @@ def InvApart (Z : Root → Prop) : InvEv Place Root → Prop
   | .other _ => False
 
 theorem ok_of_invApart {Z : Root → Prop} {ev : InvEv Place Root} (hev : InvApart Z ev)
-    {ts : List Place} {base : Option Place} {r : Root} (hts : ∀ q ∈ ts, Z q.root)
-    (hbs : ∀ q, base = some q → Z q.root) (hr : Z r) :
-    ts.any (invalidates machineRel ev) = false ∧ base.any (rangePathEnds ev) = false ∧
+    {ts : List Place} {base : RefSupport} {r : Root} (hts : ∀ q ∈ ts, Z q.root)
+    (hbs : ∀ q ∈ base.places, Z q.root) (hr : Z r) :
+    ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
       (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false := by
-  have hbase : ∀ f : Place → Bool, (∀ q, Z q.root → f q = false) → base.any f = false := by
-    intro f hf
-    cases hb : base with
-    | none => rfl
-    | some q => exact hf q (hbs q hb)
+  have hbase : ∀ f : Place → Bool, (∀ q, Z q.root → f q = false) → base.places.any f = false :=
+    fun f hf => any_eq_false_of (fun q hq => hf q (hbs q hq))
   have hts' : ∀ f : Place → Bool, (∀ q, Z q.root → f q = false) → ts.any f = false :=
     fun f hf => any_eq_false_of (fun q hq => hf q (hts q hq))
   cases ev with
   | write w =>
-    refine ⟨hts' _ (fun q hq => ?_), hbase _ (fun q hq => ?_), rfl⟩
+    refine ⟨hts' _ (fun q hq => ?_), ?_, rfl⟩
+    rotate_left
+    · show base.places.any (rangePathEnds (.write w)) = false
+      refine hbase _ (fun q hq => ?_)
+      simp [rangePathEnds, invalidates, rangePathRel, covers_false hev hq]
     · have hne : w.root ≠ q.root := fun e => hev (by rw [e]; exact hq)
       simp [invalidates, machineRel, hne]
-    · simp [rangePathEnds, invalidates, rangePathRel, covers_false hev hq]
   | consume c =>
-    refine ⟨hts' _ (fun q hq => ?_), hbase _ (fun q hq => ?_), rfl⟩
+    refine ⟨hts' _ (fun q hq => ?_), ?_, rfl⟩
     · simp [invalidates, machineRel, covers_false hev hq]
-    · simp [rangePathEnds, invalidates, rangePathRel, covers_false hev hq]
+    · show base.places.any (rangePathEnds (.consume c)) = false
+      refine hbase _ (fun q hq => ?_)
+      simp [rangePathEnds, invalidates, rangePathRel, covers_false hev hq]
   | scopeEnd rs =>
-    refine ⟨hts' _ (fun q hq => ?_), hbase _ (fun q hq => ?_), ?_⟩
+    refine ⟨hts' _ (fun q hq => ?_), ?_, ?_⟩
     · show rs.any (fun x => q.root == x) = false
       exact any_eq_false_of (fun x hx => beq_false_of_ne (fun e => hev x hx (by rw [← e]; exact hq)))
-    · show rs.any (fun x => q.root == x) = false
+    · show base.places.any (rangePathEnds (.scopeEnd rs)) = false
+      refine hbase _ (fun q hq => ?_)
+      show rs.any (fun x => q.root == x) = false
       exact any_eq_false_of (fun x hx => beq_false_of_ne (fun e => hev x hx (by rw [← e]; exact hq)))
     · show rs.contains r = false
       cases hc : rs.contains r with
@@ -585,8 +604,8 @@ theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev
 
 /-- Events that no root `Z` names binds or ends keep a reference through
 roots `Z` names valid, and its last binding where it is. -/
-theorem valid_extend {Z : Root → Prop} {r : Root} {ts : List Place} {base : Option Place}
-    (hts : ∀ q ∈ ts, Z q.root) (hbs : ∀ q, base = some q → Z q.root) (hr : Z r) :
+theorem valid_extend {Z : Root → Prop} {r : Root} {ts : List Place} {base : RefSupport}
+    (hts : ∀ q ∈ ts, Z q.root) (hbs : ∀ q ∈ base.places, Z q.root) (hr : Z r) :
     ∀ (new : List Event) {t : History} {i : Nat}, lastBind t r = some (i, ts, base) →
       refValid t r = true → (∀ e ∈ new, EvApart Z e) →
       lastBind (t ++ new.toArray) r = some (i, ts, base) ∧ refValid (t ++ new.toArray) r = true := by
@@ -627,10 +646,10 @@ theorem heldIn_targets {held : Held} {ts : List Place} (hh : HeldIn Z held)
     intro q hq
     simp only [List.mem_singleton] at hq
     subst hq
-    exact hh
+    exact hh.1
   | range b es =>
     cases ht
-    exact hh.2
+    exact hh.1.2
 
 theorem heldIn_base {held : Held} (hh : HeldIn Z held) : ∀ q, held.base = some q → Z q.root := by
   cases held with
@@ -639,7 +658,7 @@ theorem heldIn_base {held : Held} (hh : HeldIn Z held) : ∀ q, held.base = some
   | range b es =>
     intro q hq
     cases hq
-    exact hh.1
+    exact hh.1.1
 
 theorem heldFits_congr (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Place} {b : Body Ty}
     {x : String} {held : Held} (hh : HeldIn Z held) :
@@ -651,7 +670,7 @@ theorem heldFits_congr (h : SameOn Z s s') {tc : TypeCells Ty} {holes : List Pla
     obtain ⟨t, m⟩ := d
     cases m with
     | own => rfl
-    | ref => exact selFitsExcept_congr h (selIn_sel? hh)
+    | ref => rw [selFitsExcept_congr h (selIn_sel? hh), selectorRootsLive_congr h (heldIn_selectors hh)]
 
 /-- The frame invariant of a frame whose reads lie under `Z` carries over to a
 store that agrees on `Z`, given the trace and the valuation answer the same.
@@ -801,8 +820,8 @@ def SelOkO (Z : Root → Prop) : Option Sel → Prop
 /-- What a held value points to lies under a root that is read or is no binding. -/
 def HeldClosed (Z : Root → Prop) : Held → Prop
   | .owned _ => True
-  | .ref p => Z p.root ∨ NB p.root
-  | .range b _ => Z b.root ∨ NB b.root
+  | .ref p _ => Z p.root ∨ NB p.root
+  | .range b _ _ => Z b.root ∨ NB b.root
 
 /-- What the store gives a walk: only bindings hold references; what a
 binding that is read holds points under a root that is read or is no binding;
@@ -810,7 +829,7 @@ the elements of a range lie under its base's root. -/
 structure WalkFacts (Z : Root → Prop) (s : Store) : Prop where
   refs : ∀ r h ts, s.root? r = some h → h.targets = some ts → ∃ a n, r = .binding a n
   closed : ∀ r h, Z r → s.root? r = some h → HeldClosed Z h
-  ranges : ∀ r b es, s.root? r = some (.range b es) → ∀ e ∈ es, e.root = b.root
+  ranges : ∀ r b es ks, s.root? r = some (.range b es ks) → ∀ e ∈ es, e.root = b.root
 
 theorem get?_same (h : SameOn Z s s') {q : Place} (hz : Z q.root) : s'.get? q = s.get? q :=
   h.get? q.path hz
@@ -875,22 +894,22 @@ theorem selStep_ok (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} (s
           simp only [selStep, hg, Option.some.injEq] at hs
           subst hs
           exact ⟨ho, fun _ => rfl⟩
-        | ref p =>
+        | ref p ks =>
           simp only [selStep, hg, Option.some.injEq] at hs
           subst hs
           have hz := bindingOf [p] rfl
           have hp := hpath [p] rfl
           subst hp
-          have hr : s.root? r = some (.ref p) := hg
+          have hr : s.root? r = some (.ref p ks) := hg
           exact ⟨⟨hf.closed r _ hz hr, trivial⟩, fun hn => absurd hz hn⟩
-        | range b es =>
+        | range b es ks =>
           simp only [selStep, hg, Option.some.injEq] at hs
           subst hs
           have hz := bindingOf es rfl
           have hp := hpath es rfl
           subst hp
-          have hr : s.root? r = some (.range b es) := hg
-          exact ⟨⟨hf.closed r _ hz hr, hf.ranges r b es hr⟩, fun hn => absurd hz hn⟩
+          have hr : s.root? r = some (.range b es ks) := hg
+          exact ⟨⟨hf.closed r _ hz hr, hf.ranges r b es ks hr⟩, fun hn => absurd hz hn⟩
   · cases sel with
     | one q =>
       rcases ov_one_shape (tc := tc) (val := val) (st := s) q a hd with h0 | ⟨k, rest, h0⟩ | ⟨es, h0, hso⟩
@@ -1028,7 +1047,7 @@ theorem selWalk_good (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty
 theorem rootSel_state (st : Store) (act : ActId) (x : String) :
     rootSel st act (.state x) =
       (match st.root? (.binding act x) with
-       | some (.ref ⟨.state o, []⟩) => some (Sel.one ⟨.state o, []⟩)
+       | some (.ref ⟨.state o, []⟩ _) => some (Sel.one ⟨.state o, []⟩)
        | _ => none) := rfl
 
 theorem rootSel_same (h : SameOn Z s s') {act : ActId} (hact : ∀ n, Z (.binding act n)) (r : SRoot) :
@@ -1057,7 +1076,7 @@ theorem rootSel_ok (hf : WalkFacts Z s) {act : ActId} (hact : ∀ n, Z (.binding
       cases held with
       | owned v => exact trivial
       | ref p => exact ⟨hc, trivial⟩
-      | range b es => exact ⟨hc, hf.ranges _ b es hr⟩
+      | range b es ks => exact ⟨hc, hf.ranges _ b es ks hr⟩
   | state x =>
     rw [rootSel_state]
     split
@@ -1149,6 +1168,8 @@ theorem boundedIn_same (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
       simp only [Query.holds, h1, h2, Option.any, pageBound_same h hz]
     | part _ _ => rfl
     | measure _ => rfl
+    | key _ => rfl
+    | keys _ => rfl
 
 omit [DecidableEq Ty] in
 theorem shapedAlong_same (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation} {act : ActId}
