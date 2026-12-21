@@ -498,7 +498,7 @@ RowFormedPlacesPresent L4 open
 # RowOccupied.BoundaryOccupied (each valid holder's qualifying slots are filled
 # at the boundary, which #930's RowBoundarySelected states and #1575 proves) and
 # RowOccupied.EntryInnerFilled, not yet derived from anything. The statement
-# stays open until both are proved and composed (#1577).
+# stays open until both are proved and composed.
 RowBindingOccupied L4 open
 
 # #1013 OwnProofs/RowOwners.lean, block D, part 4b
@@ -568,7 +568,19 @@ RowSelectionKept L4 open
 # Parts 6c2b (#1575), 6c2c (#1576) and 6c2d (#1577), respectively.
 RowSelectedOccupied L4 open
 RowOuterEntryOccupied L4 open
+# #1577 OwnProofs/RowHeldFit.lean: RowHeldFit.rowHeldFit_of_occupied gives it
+# from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the two
+# statements below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
+# rowEventsAgree_of_obligations. It stays open while those premises are.
 RowHeldFit L4 open
+# The declared type of the open statement's state at a row's end. A row-local
+# proof needs two lemmas: the open binder is a valid holder on entry, so the
+# entry agreement types its state, and the activation's statement-binding
+# records are unchanged over the row (LEAN-L4.md, the result for obligation 3).
+OpenStateRootTyped L4 open
+# No pending destination is a storage's slots component; an update's resolved
+# target is the only kind still to be shown no such component.
+RowDestsNoSlots L4 open
 
 # #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
 ValidRootsLive L4 proved validRootsLive
@@ -883,8 +895,8 @@ MemberJoinLaunchInputs L12 proved memberJoinLaunchInputs
 # #1598 ConcurrencyProof/JoinSiblingsApart.lean
 MemberJoinSiblingsApart L12 proved memberJoinSiblingsApart
 # #1162 ConcurrencyProof/JoinObjects.lean composes it from the six statements
-# below (`memberJoinObjects_of`). #1604 marks it proved once #1599 to #1602
-# have proved them.
+# below (`memberJoinObjects_of`). #1604 marks it proved once #1599 to #1601
+# and #1639 have proved them.
 MemberJoinObjects L12 open
 # #1599 ConcurrencyProof/ObjectRoots.lean
 ObjectRootSteps L12 proved objectRootSteps
@@ -896,7 +908,8 @@ AbsentStateRootsEmpty L12 open
 JoinObjectInputsHold L12 open
 # #1601 ConcurrencyProof/JoinFrozen.lean
 JoinFrozenAgree L12 open
-# #1602 ConcurrencyProof/JoinWords.lean
+# #1602 corrected the comparison of words; #1639 proves this in
+# ConcurrencyProof/JoinWords.lean
 JoinWordsAgree L12 open
 # #1163 ConcurrencyProof/JoinSegments.lean
 MemberJoinSegments L12 proved memberJoinSegments

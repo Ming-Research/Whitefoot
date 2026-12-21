@@ -487,7 +487,7 @@ def WaitingView.allows (v : WaitingView) (q : Place) : Bool :=
 reference arguments, and protects its bindings, references and saved results
 against each possible write of the frame above it. The edge witnesses
 resumption only. The destinations come from the actual pushed frame. -/
-def waitsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Query Ty → Bool) (store : Store)
+def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool) (store : Store)
     (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) (dests : List Place) : Bool :=
   match prog[fn]?, prog[fa]? with
   | some bg, some ba =>
@@ -513,9 +513,9 @@ def waitsHeld (tc : TypeCells Ty) (prog : Program Ty) (pr : Nat → Nat → Quer
 omit [DecidableEq Ty] in
 /-- A body of a program that runs no atomic statement binds no atomic
 statement's binding. -/
-theorem atomicBinders_of_sequential {prog : Program Ty} (hseq : prog.sequential = true) {b : Body Ty}
+theorem atomicBinders_of_sequential {prog : OwnProgram Ty} (hseq : prog.sequential = true) {b : Body Ty}
     (hb : b ∈ prog) : b.atomicBinders = [] := by
-  unfold Program.sequential at hseq
+  unfold OwnProgram.sequential at hseq
   have hall := List.all_eq_true.mp hseq b hb
   unfold Body.atomicBinders
   apply List.flatMap_eq_nil_iff.mpr
@@ -531,7 +531,7 @@ omit [DecidableEq Ty] in
 /-- In a program that runs no atomic statement, the declared types of a
 stack's roots do not depend on the store: no root is a state an atomic
 statement's binding names. -/
-theorem stackRootTy_store {P : Type} {prog : Program Ty} {nodeOf : P → Option (Nat × Nat)}
+theorem stackRootTy_store {P : Type} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     (hseq : prog.sequential = true) (frames : List (Frame P)) (s s' : Store) :
     stackRootTy prog nodeOf frames s = stackRootTy prog nodeOf frames s' := by
   funext r
@@ -2290,6 +2290,29 @@ def RowHeldFit : Prop :=
     fitsIn d.R.tc d.store d.b d.f.act d.ctl.pendingDest d.output = true →
     heldFits d.R.tc d.store (referentHoles (d.ctl.waitingBinder d.node) h.name d.ctl.pendingDest)
       d.b h.name w.held = true
+
+/-- At a row's end, the declared type the stack gives the object whose state
+the statement open on entry holds (`rootTy`) is that statement binding's
+declared type [SHARE-2]. Each begin checks every statement binding on the
+stack that names the object against its creation (`beginAtType`); this
+carries that agreement to the end of a row the statement stays open
+across. `RowHeldFit` reads it to type the places under the open state. -/
+def OpenStateRootTyped : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty) (x : String) (t : Ty) (q : Place),
+    d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) → boundState d.m.store d.f.act x = some q →
+    d.R.rootTy d.st.frames d.store q.root = some t
+
+/-- No place a row's control writes later is the slots component of a
+storage (`RowEdit.storageAt`) [WIN-1, OP-12]. A value's fit exempts a
+storage's slots one offset at a time (`fitsF`), so a hole at the component
+itself exempts no slot of the storage's fit, while the fits the row
+establishes (`holdsFitExcept`) exempt every place under it. `RowHeldFit`
+reads it to restore the fit of a storage over entry targets that are its
+slots. -/
+def RowDestsNoSlots : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    ∀ p ∈ d.ctl.pendingDest, ∀ c, p = c.below [Layout.slots] →
+      RowEdit.storageAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) c = none
 
 /-- Part 6c3: on entry to or after node `j` of function `fn` of an accepted,
 formed program, a valid reference variable's location rooted at an own-mode
