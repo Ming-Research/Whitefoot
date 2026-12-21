@@ -9123,21 +9123,22 @@ where the place holds an owned value and is silent otherwise).
 **Lemmas that repeat #1586's.** The proof started before `StrandLocal.lean`
 merged, and #1586's `frameAgrees_local` does not cover a consumed root: its
 premise `hact` puts every binding of the frame's activation in the readable
-set, and the consumed binding is one. The walk lemma is the part both prove:
-`selRoot` (`ConsumeKeeps.lean:499`, `StrandLocal.selRoot`), `SelWF` (504),
-`wordAt_same` (518), `descriptor_same` (523), `selStep_same` (528), `selWalk`
-(621), `concretize_selWalk` (625), `selWalk_cons` (628), `selWalk_none` (632),
-`WalkSame` (777), `concretize_good` (782) and `rootSel_same` (337). The
-congruence lemmas of the frame invariant repeat as
-`holdsFitExcept_release` (288), `selFitsExcept_release` (294),
-`liveFit_release` (359), `entryTargetsFit_release` (373),
-`temporariesFit_release` (389), `fitsIn_release` (469),
-`typedAt_release` (1042), `bindingTyped_release` (1056),
-`entriesTyped_release` (1081), `holderTyped_release` (1102),
-`refsTyped_release` (1114), `heldFits_release` (1129),
-`rowsApartHeld_release` (1153), `ownersLive_release` (1183),
-`heldWellFormed_release` (229), `writeEntryPlaces_release` (1755),
-`waitsHeld_release` (1780) and `stackRootTy_release` (1642), against
+set, and the consumed binding is one. The definitions that do not depend on
+the readable set (`selRoot`, `SelWF`, `selWalk`, `concretize_selWalk`,
+`selWalk_cons`, `selWalk_none`) are #1586's, imported from `StrandLocal`. The
+walk lemma is the part both prove, as each states it:
+`wordAt_same` (`ConsumeKeeps.lean:511`), `descriptor_same` (516),
+`selStep_same` (521), `WalkSame` (753), `concretize_good` (758) and
+`rootSel_same` (338). The congruence lemmas of the frame invariant repeat as
+`holdsFitExcept_release` (289), `selFitsExcept_release` (295),
+`liveFit_release` (360), `entryTargetsFit_release` (374),
+`temporariesFit_release` (390), `fitsIn_release` (470),
+`typedAt_release` (1018), `bindingTyped_release` (1032),
+`entriesTyped_release` (1057), `holderTyped_release` (1078),
+`refsTyped_release` (1090), `heldFits_release` (1105),
+`rowsApartHeld_release` (1129), `ownersLive_release` (1159),
+`heldWellFormed_release` (230), `writeEntryPlaces_release` (1731),
+`waitsHeld_release` (1756) and `stackRootTy_release` (1618), against
 `StrandLocal`'s `holdsFitExcept_congr` through `waitsHeld_congr`,
 `stackRootTy_congr`. The two sets differ in what the store before and after
 agree on (`SameOn Z`, with `Z` the readable roots; here every root but `d`,

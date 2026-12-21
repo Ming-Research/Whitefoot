@@ -4,6 +4,7 @@ import Whitefoot.OwnProofs.RowCreate
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.PendingObjectsEnded
 import Whitefoot.OwnProofs.StackOrder
+import Whitefoot.OwnProofs.StrandLocal
 
 /-!
 # Part L4: the frames still agree after a root is consumed (#1631)
@@ -493,17 +494,9 @@ So a walk that ends outside `d` never stood under `d`, and in two stores that
 differ only under `d` it selects the same. -/
 
 section Walks
+open StrandLocal (selRoot SelWF selWalk concretize_selWalk selWalk_cons selWalk_none)
+
 variable {Ty : Type} [DecidableEq Ty] {d : Root} {s s' : Store}
-
-/-- The root a selection lies under. -/
-def selRoot : Sel → Root
-  | .one q => q.root
-  | .elems b _ => b.root
-
-/-- The elements of a range lie under its base's root. -/
-def SelWF : Sel → Prop
-  | .one _ => True
-  | .elems b es => ∀ e ∈ es, e.root = b.root
 
 theorem range_wf (hrw : rangesWellFormed s = true) {q : Root} {b : Place} {es : List Place}
     (h : s.root? q = some (.range b es)) : ∀ e ∈ es, e.root = b.root := by
@@ -617,23 +610,6 @@ theorem selStep_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
         cases hs
         exact ⟨fun e he => hwf e (hsub.subset he), fun e => e⟩
 
-/-- A walk's selections: the steps' fold over a starting selection. -/
-def selWalk (tc : TypeCells Ty) (val : Valuation) (st : Store) (ss : List (StepR Ty))
-    (init : Option Sel) : Option Sel :=
-  ss.foldl (fun acc s => acc.bind fun sel => selStep tc val st sel s) init
-
-theorem concretize_selWalk (tc : TypeCells Ty) (val : Valuation) (st : Store) (act : ActId) (p : RPlace Ty) :
-    concretize tc val st act p = selWalk tc val st p.steps (rootSel st act p.root) := rfl
-
-theorem selWalk_cons {tc : TypeCells Ty} {val : Valuation} {st : Store} (a : StepR Ty) (ss : List (StepR Ty))
-    (init : Option Sel) :
-    selWalk tc val st (a :: ss) init = selWalk tc val st ss (init.bind fun sel => selStep tc val st sel a) := rfl
-
-theorem selWalk_none {tc : TypeCells Ty} {val : Valuation} {st : Store} (ss : List (StepR Ty)) :
-    selWalk tc val st ss none = none := by
-  induction ss with
-  | nil => rfl
-  | cons a ss ih => exact ih
 
 theorem rootSel_wf (hrw : rangesWellFormed s = true) (act : ActId) (x : SRoot) {i0 : Sel}
     (hi : rootSel s act x = some i0) : SelWF i0 := by
