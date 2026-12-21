@@ -328,7 +328,7 @@ theorem memberReplayEntry : MemberReplayEntry := by
       storage := ?_ }
   · refine
       { stack := ⟨current, hcur, ?_, by rw [creach, tholding], by rw [creach, treadOnly],
-          by rw [cpending, tpending]⟩
+          by rw [cpending, tpending]; rfl⟩
         member := tmember
         redirect := tredirect
         own := fun act za => ⟨fun ha => by rw [onlyQ act ha za]; exact zVaried, fun ha => by
