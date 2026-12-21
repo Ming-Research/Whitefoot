@@ -7,7 +7,12 @@ import Whitefoot.ConcurrencyProof.JoinSegments
 /-! # Cleanup owed by either execution of one child (#1614)
 
 The shared statement is `MemberReplayCleanup` in `ConcurrencyLemmas.lean`.
-Its three parts are `leading`, `alone` and `matched` below.
+Its three parts are `leading`, `alone` and `matched` below;
+`memberReplayCleanup_of` proves it from the open `MemberReplayRelease`, which
+gives the paired release `matched` needs. That pairing still needs the
+creation's write of a new object's root in the child's trace, that the
+child's consumption of held state is no object release, and how a release
+under a copy and one under its target agree.
 
 The starter's leading cleanup of objects older than the replay ends: each
 of its steps either ends the life of an object that lived or releases the
@@ -1391,8 +1396,9 @@ theorem keepsFirst
     exact firstGone remaining inv res gone kept
 
 /-- (3) Every other step the child owes, beside the step it stands for on
-the starter's stack. -/
-theorem matched (held : SoloHeldObjectsLive)
+the starter's stack: a drop and an end of life here, a release by
+`MemberReplayRelease`. -/
+theorem matched (held : SoloHeldObjectsLive) (release : MemberReplayRelease)
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {u w u' : Machine P} {t : Strand P} {x : Pending} {xs : List Pending}
     (path : StepsAlone c env.solo b.starter.id (fun a => z <+: a.originOf b.starter.id) q w)
@@ -1579,16 +1585,18 @@ theorem matched (held : SoloHeldObjectsLive)
       rw [ReplayPlaces.filterKeep headW, ReplayPlaces.filterKeep headU, List.map_cons, head,
         List.filter_congr (fun p _ => replayed_older (older _ _ objKW) p),
         List.filter_congr (fun p _ => replayed_older (older _ _ objK) p), tailEq keep]
-  | release p walk => sorry
+  | release p walk =>
+    exact release held C P Q c env J V den T m y k st b ids n start after z varied v q current rest given
+      u w _ t p walk xs path pos look active hp step keep s ys lookS owes
 
 end
 
-theorem memberReplayCleanup : MemberReplayCleanup := by
+theorem memberReplayCleanup_of (release : MemberReplayRelease) : MemberReplayCleanup := by
   intro held C P Q _ c env J V den T m y k st b ids n start after z varied v q current rest given
     u w t path pos look active
   exact ⟨leading held given path pos look active, fun x xs u' hp step =>
     ⟨alone held given path pos look active hp step,
-      fun keep s ys lookS owes => matched held given path pos look active hp step keep lookS owes⟩⟩
+      fun keep s ys lookS owes => matched held release given path pos look active hp step keep lookS owes⟩⟩
 
 end ReplayCleanup
 end Kernel
