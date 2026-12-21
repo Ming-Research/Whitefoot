@@ -6526,4 +6526,92 @@ def aRh : ArrivalAt cx := { aR with history := [] }
 
 end OtherStrandWrites
 
+/-! ## EntryCovered: a range parameter's invariant read through its binder
+
+REL-3 gives a parameter's referent's type invariant as a requirement. The
+entry state requested the reads of the invariant with its binder replaced by
+the parameter's referent, `p^.len`, and then added the clause with the binder
+mapped to the value `valuesFor` gave that referent. For a range parameter
+whose requested reads are all lengths, that value is the capture itself, so
+the fact reads the length of the passed range, while `InvariantsAtEntry`
+asked the invariant of the content at the referent's root, the whole array.
+Here the invariant is `2 <= w.len`, the array holds two elements and the
+range passes one: the premise holds and the fact does not. -/
+
+namespace RangeInvariant
+
+/-- `[u64]` carries the one invariant `long`. -/
+def carriesR : T → List String
+  | .arr (.int 64 false) => ["long"]
+  | _ => []
+
+/-- The probes' relations, with `carriesR`. -/
+def relR : RelSetting := { RelProbe.setting with carries := carriesR }
+
+def cxR : StateSetting :=
+  { toRelSetting := relR
+    truth := T.bool
+    rangeCells := some arrayCells
+    projectionTy := projectionType
+    measurePath := tMeasurePath
+    typed := cxTyped
+    range := tRange
+    rowCmp := tRowCmp
+    rowTruth := fun _ => none
+    rowFacts := fun _ _ _ => []
+    apply := tApply
+    measureFacts := fun _ _ _ _ => []
+    constBounds := fun _ => none
+    rowPaths := fun _ _ => []
+    rowWrites := tRowWrites
+    component := fun f => [f]
+    carriedClause := fun _ => ("w", .rel (.cmp .le (lit 2) (len (n "w"))))
+    theoryContra := fun _ => false
+    theorySup := fun _ _ => none }
+
+def refTy : T := T.ref (T.arr u64)
+
+def sigR : EntrySig cxR :=
+  { fn := "f", params := [("p", refTy, true)], ranges := [("p", .contiguous)],
+    ctx := { params := [("p", refTy)] },
+    contract := { params := ["p"], result := "out", requires := [], ensures := [] } }
+
+def st : State cxR := stateAtEntry cxR sigR
+
+def slot (i : Nat) : Place := ⟨rootOf "xs", [Layout.slots, i]⟩
+
+/-- The arrival passing the elements `es` of the two-element array `xs`. -/
+def arrival (es : List Place) : ArrivalAt cxR :=
+  { store := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs") es)],
+    entry := storeOf [("xs", .owned (arrV [3, 7])), ("p", .range (pl "xs") es)],
+    history := [rootOf "p"],
+    place := fun r => some (pl (if r == "p^" then "xs" else r)), took := fun _ => none }
+
+def witnessR (es : List Place) : SValuation :=
+  let a := arrival es
+  { base := fun x => if x == "entry p^" then some (projectRange a.store es) else none,
+    own := fun x => if x == "&p" then some (.range (pl "xs") es) else none,
+    took := a.took, place := a.place }
+
+def probsR (es : List Place) : List String :=
+  (checkCovers cxR st (arrival es) (witnessR es) (fun _ => "")).problems
+
+/-- `InvariantsAtEntry`'s frame: the binder holds what the referent's root holds. -/
+def binderHolds (es : List Place) : Bool :=
+  let a := arrival es
+  match a.store.get? (pl "xs") with
+  | some h => decideStated relR
+      { entry := a.entry, now := a.store, history := a.history,
+        roots := [{ name := "w", root := (pl "xs").root, held := h, ty := T.arr u64 }] }
+      (cxR.carriedClause "long").2
+  | none => false
+
+#guard (invariantPositions cxR.toRelSetting sigR.ctx).length == 1
+#guard st.facts.any (·.id == "entry invariant 0")
+#guard binderHolds [slot 1]
+#guard !((probsR [slot 1]).any (·.startsWith "the root"))
+#guard (probsR [slot 1]).any (·.startsWith "the fact")
+
+end RangeInvariant
+
 end StateCounter
