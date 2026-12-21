@@ -379,6 +379,7 @@ import Whitefoot.OwnProofs.ExitScopeOwn
 import Whitefoot.OwnProofs.ExitRowAcc
 import Whitefoot.OwnProofs.ExitPr
 import Whitefoot.OwnProofs.ExitDests
+import Whitefoot.OwnProofs.ExitHoldBase
 import Whitefoot.OwnProofs.ExitActs
 import Whitefoot.OwnProofs.HoldingChanges
 import Whitefoot.OwnProofs.ExitRoots

@@ -1692,6 +1692,22 @@ theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem :
     st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
   ((reached h).2 st mem).frames.order
 
+/-- A binding a frame's saved destination names is an earlier activation of the frame's
+own origin. -/
+theorem destsBelow {m : Machine P} (h : R.Reached m) {st : Strand P} (mem : st ∈ m.strands)
+    {f : Frame P} (hf : f ∈ st.frames) {d : Place} (hd : d ∈ f.dests) {a : ActId} {x : String}
+    (hr : d.root = .binding a x) : a.1 = f.act.1 ∧ a.2 < f.act.2 := by
+  obtain ⟨hbef, hne⟩ := ((reached h).2 st mem).frames.dests f hf d hd
+  rw [hr] at hbef hne
+  obtain ⟨e1, e2⟩ := hbef
+  refine ⟨e1, ?_⟩
+  rcases Nat.lt_or_eq_of_le e2 with lt | eq
+  · exact lt
+  · exfalso
+    have : a = f.act := Prod.ext e1 eq
+    subst this
+    exact hne x rfl
+
 private theorem Refs.accessible {s : Store} (refs : Refs s) {a : ActId} {x : String}
     {v : Held} {ts : List Place} (hv : s.root? (.binding a x) = some v) (ht : v.targets = some ts) :
     ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) := by
