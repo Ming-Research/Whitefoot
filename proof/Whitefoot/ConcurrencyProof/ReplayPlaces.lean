@@ -137,7 +137,8 @@ theorem onStack_reached (b : MemberSite P) (z : StrandId) {L : List (Place × Pl
   cases hA : L.find? (fun (x, _) => x.covers p) with
   | some x =>
     obtain ⟨c, copy⟩ := x
-    have cov : c.covers p = true := List.find?_some hA
+    have found := List.find?_some hA
+    have cov : c.covers p = true := found
     obtain ⟨i, hi, eq⟩ := layer _ (List.mem_of_find?_eq_some hA)
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
     rw [redirectBy_hit hA, onStack_copy b z hi]
@@ -192,11 +193,11 @@ theorem onStackRelease (b : MemberSite P) (z : StrandId) (p : Place) (w : Owned 
 
 theorem filterKeep {α : Type} {p : α → Bool} {a : α} {l : List α} (h : p a = true) :
     (a :: l).filter p = a :: l.filter p := by
-  simp [List.filter_cons, h]
+  simp [h]
 
 theorem filterSkip {α : Type} {p : α → Bool} {a : α} {l : List α} (h : p a = false) :
     (a :: l).filter p = l.filter p := by
-  simp [List.filter_cons, h]
+  simp [h]
 
 theorem releasesKept {z : StrandId} {b : MemberSite P} {u w : Machine P} {tt ss : Strand P} :
     ∀ {rel : List (Place × (Owned → List ObjId))},
@@ -311,11 +312,13 @@ theorem insideAt {w : Machine P} {y z : StrandId} {s t : Strand P} {rest : List 
 
 /-- The starter's record keeps following the child's frames and mode. -/
 theorem stackMove {current s t : Strand P} {rest F tf : List (Frame P)} {tm : Mode P}
-    (hs : s = { current with frames := t.frames ++ rest, mode := t.mode, pending := s.pending,
-      holding := s.holding, readOnly := s.readOnly, steps := s.steps })
+    (hs : s = { current with
+      frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
+      readOnly := s.readOnly, steps := s.steps })
     (mode : tm = t.mode) (frames : F = tf ++ rest) (k : Nat) (pend : List Pending) :
     ({ s with steps := k, frames := F, pending := pend } : Strand P) =
-      { current with frames := tf ++ rest, mode := tm, pending := pend, holding := s.holding,
+      { current with
+        frames := tf ++ rest, mode := tm, pending := pend, holding := s.holding,
         readOnly := s.readOnly, steps := k } := by
   subst frames
   subst mode
@@ -325,8 +328,9 @@ theorem stackMove {current s t : Strand P} {rest F tf : List (Frame P)} {tm : Mo
 /-- Once the child has returned, the starter's record is the one it had on
 entry but its steps. -/
 theorem stackBack {current s t : Strand P} {rest : List (Frame P)}
-    (hs : s = { current with frames := t.frames ++ rest, mode := t.mode, pending := s.pending,
-      holding := s.holding, readOnly := s.readOnly, steps := s.steps })
+    (hs : s = { current with
+      frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
+      readOnly := s.readOnly, steps := s.steps })
     (mode : t.mode = current.mode) (pending : s.pending = current.pending)
     (holding : s.holding = current.holding) (readOnly : s.readOnly = current.readOnly) (k : Nat) :
     ({ s with steps := k, frames := rest } : Strand P) = { current with frames := rest, steps := k } := by

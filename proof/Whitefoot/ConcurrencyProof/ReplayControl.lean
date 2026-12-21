@@ -352,10 +352,10 @@ theorem childStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {z : StrandI
             exact ⟨X, foundAppend look (id.trans tid) eq, rec⟩
     | joining ids cells next =>
       have eq := ReplaySteps.joining_strands hend look active room hp hm raw
-      exact set _ eq (StepWalk.goto_id _ _) (ok.goto rfl rfl rfl rfl next)
+      exact set _ eq (StepWalk.goto_id _ _) (by refine ChildRecord.goto ok ?_ ?_ ?_ ?_ next <;> rfl)
     | host k d ws next produced =>
       have eq := ReplaySteps.resume_strands hend look active room hp hm raw
-      exact set _ eq (StepWalk.goto_id _ _) (ok.goto rfl rfl rfl rfl next)
+      exact set _ eq (StepWalk.goto_id _ _) (by refine ChildRecord.goto ok ?_ ?_ ?_ ?_ next <;> rfl)
     | atomic o hd seen next =>
       simp only [stepStrand, hend, look, active, room, hp, hm, Bool.false_eq_true, ↓reduceIte] at raw
       simp only [atomicStep] at raw
@@ -363,17 +363,21 @@ theorem childStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {z : StrandI
           X.id = t.id → ChildRecord z X →
           ∃ t', (commit (M.setStrand X) e').strand? z = some t' ∧ ChildRecord z t' :=
         fun M X e' same id rec => ⟨X, ReplaySteps.found look (id.trans tid)
-          (by rw [Strands.setStrand_strands, same]), rec⟩
+          (by show (M.setStrand X).strands = _; rw [Strands.setStrand_strands, same]), rec⟩
       repeat' split at raw
       all_goals first
         | (cases raw; done)
         | (cases raw
-           exact set' _ _ _ (Machine.emit_strands _ _ _) rfl (ok.keep rfl rfl rfl rfl))
-        | (cases raw
-           exact set' _ _ _ rfl rfl (ok.keep rfl rfl rfl rfl))
-        | (cases raw
-           exact set' _ _ _ (Machine.emit_strands _ _ _) (StepWalk.goto_id _ _)
-             (ok.goto rfl rfl rfl rfl next))
+           refine set' _ _ _ ?_ ?_ ?_
+           · first
+               | rfl
+               | exact Machine.emit_strands _ _ _
+           · first
+               | rfl
+               | exact StepWalk.goto_id _ _
+           · first
+               | (refine ChildRecord.keep ok ?_ ?_ ?_ ?_ <;> rfl)
+               | (refine ChildRecord.goto ok ?_ ?_ ?_ ?_ next <;> rfl))
 
 /-- The child keeps its record along its run. -/
 theorem childAlong [Code C P] {c : C} {env : Env} {z : StrandId} :

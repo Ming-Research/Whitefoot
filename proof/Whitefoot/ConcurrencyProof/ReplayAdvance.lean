@@ -154,8 +154,9 @@ theorem childHeld (held : SoloHeldObjectsLive)
 theorem starterRedirect
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
     {s t : Strand P}
-    (hs : s = { current with frames := t.frames ++ rest, mode := t.mode, pending := s.pending,
-      holding := s.holding, readOnly := s.readOnly, steps := s.steps }) :
+    (hs : s = { current with
+      frames := t.frames ++ rest, mode := t.mode, pending := s.pending, holding := s.holding,
+      readOnly := s.readOnly, steps := s.steps }) :
     s.redirect = b.starter.reach.redirect := by
   have same : s.redirect = current.redirect := congrArg Strand.redirect hs
   rw [same, ← ReplayPlaces.redirectOf current, given.input.running.2.2.2.2]

@@ -580,7 +580,7 @@ theorem ret_last {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
       ∀ o, m₂.counts o = m1.counts o := by
   have joins : (st.member = true) = True := eq_true member
   simp only [applyControl, named, joins, List.isEmpty_nil, Bool.and_true, Bool.false_eq_true,
-    eq_self_iff_true, ↓reduceIte] at h
+    ↓reduceIte] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
