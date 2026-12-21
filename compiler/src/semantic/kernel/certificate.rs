@@ -11,8 +11,9 @@
 //! target rejects with its own rule [REL-6, PAR-3]. [`form`] judges, with no
 //! state, what comes first in that order: each step's formation and
 //! multiplicity and a named step's lookups. Neither entry depends on which
-//! place owes the target; the walk's local invariant (`invariant::local`) is
-//! the one caller today.
+//! place owes the target: a local invariant's relation is judged by the
+//! walk (`invariant::local`), and a counted loop's separation obligation by
+//! the overlap permission (`permission::apart`), each through [`Owed`].
 //!
 //! A named step states the instance of the fact its name is found for, at
 //! its written values [PRF-2]. A range fact the lexical lookup finds is the
