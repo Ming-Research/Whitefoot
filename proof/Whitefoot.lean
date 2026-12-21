@@ -387,6 +387,7 @@ import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
+import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallProjection
@@ -398,6 +399,7 @@ import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
+import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowHeldFit
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
