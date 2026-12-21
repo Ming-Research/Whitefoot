@@ -491,17 +491,16 @@ theorem holds_snoc {s : Store} {r : Root} {l : Path} {i : Nat}
     rw [get?_root_owned hv, at?_append] at h
     unfold hasPart
     rw [get?_root_owned hv]
-    revert h
-    cases v.at? l with
-    | none => simp
+    cases e : v.at? l with
+    | none => rw [e] at h; simp at h
     | some w =>
+      rw [e] at h
       cases w with
       | agg hp tg ps =>
-        simp only [Option.bind_some, Owned.at?, Option.map_some]
         cases eg : ps.get? i with
-        | none => simp
-        | some x => intro _; exact decide_eq_true (rel_parts_get?_lt ps i x eg)
-      | int | float | unit | handle => simp [Owned.at?]
+        | none => simp [Owned.at?, eg] at h
+        | some x => simpa using rel_parts_get?_lt ps i x eg
+      | int | float | unit | handle => simp [Owned.at?] at h
   · have other : ∀ v, s.root? r ≠ some (.owned v) := fun v hv => ho ⟨v, hv⟩
     cases l with
     | nil => rw [List.nil_append, get?_root_other other] at h; simp at h
@@ -652,14 +651,14 @@ theorem get?_below {s t : Store} {r : Root} {l : Path} (same : s.get? ⟨r, l⟩
 /-- A store shows nothing at a place whose root does not exist. -/
 theorem observe_absent (hs : RootsExist s) (hr : s.rootExists p.root = false) :
     s.observe p = (false, none) := by
-  have none : s.root? p.root = none := missing hs (by simp [hr])
+  have absent : s.root? p.root = none := missing hs (by simp [hr])
   have ex : s.placeExists p = false := by simp [Store.placeExists, hr]
   unfold Store.observe
   rw [ex]
   obtain ⟨r, l⟩ := p
   cases l with
-  | nil => simp [Store.get?, none]
-  | cons i l => simp [Store.get?, none]
+  | nil => simp [Store.get?, absent]
+  | cons i l => simp [Store.get?, absent]
 
 /-! ## From the entry of a step to an intermediate machine -/
 

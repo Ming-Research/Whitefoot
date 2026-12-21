@@ -1709,7 +1709,7 @@ theorem childKey (facts : MemberFacts c env J V den T m)
   obtain ⟨j, _, eq⟩ := (installedAt ready.wait).2.2.2.allocated z hz
   change z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] at eq
   have lt := used b.frame.origin ((b.before.counts b.frame.origin).started + j)
-    (by rw [eq]; exact List.prefix_refl _)
+    (by rw [eq]; exact Lineage.self _)
   omega
 
 /-- The completed strand inherited the starter's holding at the actual
@@ -1941,6 +1941,11 @@ theorem keptSinceLaunch (facts : MemberFacts c env J V den T m)
         reached step rest
       exact notChild z hz act name root (Lineage.chain branch (during.acts act changed).1)
     · exact PlaceFrame.agrees_observe (outY a d src pre step rest inside)
+
+/-- Every membership at the launch is still listed at the join. -/
+theorem membersAtJoin (ready : JoinReady c env m y k st b ids n) :
+    ∀ x ∈ b.start.members, x ∈ m.members :=
+  membersKept (fromStart ready.wait.launch) ready.wait.launch.2.2.2.2.2.2.2.2
 
 /-- Away from the child bindings the launch installs, the actual launch keeps
 the store its row left. -/
