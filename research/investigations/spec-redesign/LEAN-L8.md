@@ -2356,9 +2356,9 @@ across iterations"), and lemmas of the header's overlay in
 `StateProof/Header.lean`: an overlay of a content on itself gives it back
 (`headerOverlay_self`) and a pattern that names the whole root gives the
 later content (`headerOverlay_of_nil_mem`). `HeaderCoversEveryIteration`
-stays `open`. The rest of the piece is proposed as an interface item and five
-items after it, the owner's question `split-header-piece` on item 901 deciding
-whether the piece is split so. Each proves "if the named statements hold,
+stays `open`. The rest of the piece is an interface item and five items
+after it, the answer to the question `split-header-piece` on item 901. Each
+proves "if the named statements hold,
 this one does", as the pieces above do.
 
 | Part | File | Proves | Route |
