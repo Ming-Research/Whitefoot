@@ -2991,7 +2991,8 @@ depended on the bound, and the runs were then compared at a common fuel.
   the module's own interface consts. `Lookups.reached` lets an
   interface's const chain read the checked module's consts, and only the
   acyclic graph, `Modules.AcceptedGraphAcyclic` (L13, open), rules that
-  out. The prover of `ModuleTableInputs` (#1619) has that case to add.
+  out. `constItems_known`, which `moduleTableInputs` (#1619) uses, covers
+  that case.
 
 The expansion proof is in four files. `ExpansionSteps.lean` compares the
 single lookups, group targets, scopes and const steps of a kept scope.
@@ -4971,8 +4972,9 @@ that it agrees with the bound unit on the eligible fields, as
   ordinals may differ between the inputs.
 * #1064 composes these two clauses independently of field retention.
   #1558 composes them with the table agreement over the input
-  equalities, which the open statement `ModuleTableInputs` supplies
-  (see "Module tables on the restricted input (#1558)" below).
+  equalities, which the statement `ModuleTableInputs` supplies and
+  `moduleTableInputs` proves (see "Module tables on the restricted
+  input (#1558)" below).
   Requiring `Declarations` from the report transfer here would assume a
   downstream result. `layoutSearchAgreement` in
   `TypeProof/CycleSearch.lean` proves the search clause and
@@ -5092,8 +5094,11 @@ reporting of #1064 and the proved `lookupByRoleOnly`. Its route:
 `TypeProof/ModuleTables.lean` proves `moduleTableSources_of :
 LayoutSearchExact → LayoutReportsExact → ModuleTableInputs →
 ModuleTableSources`. It uses only `.agreement` of #1563's and #1564's
-statements, and `layoutReportsExact` proves #1564's. `ModuleTableSources`
-and `ModuleTableInputs` are `L3 open` in `theorems.txt`.
+statements, and `layoutReportsExact` proves #1564's.
+`TypeProof/ModuleTableInputs.lean` (#1619) proves `moduleTableInputs` and
+`moduleTableSources`, the latter from `layoutSearchExact`,
+`layoutReportsExact` and `moduleTableInputs`, so both are `L3 proved` in
+`theorems.txt`.
 
 #### Route
 
@@ -5127,10 +5132,14 @@ and `ModuleTableInputs` are `L3 open` in `theorems.txt`.
 identities. `key` admits a foreign identity only when no implementation
 record of its module declares a struct or enum of that name
 (`Interfaces.lean`, `key`). That fact is the module's own TYPE-6 check,
-`LocalChecks.inventory` on its own input, which only its own `Lookups`
-(`.inventory`, `.own`) carry to the whole program. `ModuleTableSources`
-and `ModuleTableInputs` therefore take the lookups of every unit module,
-and `moduleInputReportSources_of` passes them.
+`LocalChecks.inventory` on its own input. #1558 read it as carried to the
+whole program only by that module's own `Lookups` (`.inventory`, `.own`),
+so `ModuleTableSources` and `ModuleTableInputs` take the lookups of every
+unit module, and `moduleInputReportSources_of` passes them. The proof
+(#1619) uses only the module's own lookups: `Checked.modules` gives every unit module's
+`LocalChecks`, so `type6Clean` already holds of each supplier, and
+`named_unique` and `iface_block` in `TypeProof/InputNominals.lean` read
+it from there.
 
 The control in `Fixtures/ModuleLocality.lean` redeclares x's interface
 struct `W` in x's implementation record with one more const parameter.
@@ -5155,40 +5164,48 @@ failed at that guard
 and its revert passed
 ([run 50634879225](https://github.com/Ming-Research/Whitefoot/actions/runs/50634879225)).
 
-#### What `ModuleTableInputs` still needs
+#### How `ModuleTableInputs` is proved (#1619)
 
-Neither `Lookups` nor `Expansions` states these facts, and main has no
-proof of them to reuse:
+`moduleTableInputs` builds `Sources` from `Checked`, the module's own
+`Lookups` and its `Expansions`, reusing #1560's lemmas (`found_key`,
+`bind_good`, `raw_covered`, `params_eq`, `bang_written`, `own_retained`,
+`stdRoot_read`, `view_read`, `type6Clean`):
 
-* **Field parameter bound.** On the whole program,
-  `ModuleFields.source_field` proves it from `DeclarationReports`,
-  `ApplicationChecks` (from `ExpandedArguments`, open), `ArgumentsPass`
-  and `EncodingFaithful`, because a written type's arguments pass
-  through `expandItemAt`. `Checked` gives only each module's input
-  checks, and the original's reports follow from `Tables` in
-  `moduleInputReportSources_of`. Either an induction over `elabTy`,
-  `elabArgs`, `expandItemAt` and `bindingItems` from the source alone,
-  or a shared clause, has to supply it. The input's bound follows from
-  the whole program's through `agree` once every input identity is a
-  `key` identity.
-* **Elaboration provenance and `boundsOf`.** Every nominal a retained
-  declaration's elaboration names over the input must resolve to a
-  record of the input. `boundsOf` must read the same interface through
-  `groupScope` and `scopeOf`. `Lookups.names` gives lookup equality on
-  role-covered uses, and `Domains.paths` covers group paths.
-  `TypeProof/CycleFields.lean` (#1562) shows each nominal node of an
-  elaborated program field to be the type part of a written use, under
-  `ExpandedArguments`. Still missing are a lemma that such a use's
-  lookup over the input resolves to an input record, and `declSource`
-  agreement at the interface a group finds.
-* **Nominal triples, starts and items.** At each `key` identity the
-  input's nominals equal the whole program's in order; the module's own
-  part gives equal starts; the interfaces' const item types name only
-  `key` identities.
-* **Site order.** For a bundle, the selected library modules' records
-  are an order-preserving sublist of the full library order that
-  `ModuleInput.order` indexes, and the eligible files lie in the
-  bundle's records or in a selected interface.
+* **One induction over item elaboration.** `TypeProof/ElabProducts.lean`
+  proves once, by induction on `elabItems` fuel and `bindingItems`
+  depth, that every type elaboration produces satisfies a predicate
+  whose leaves (`Leaves`: named, primitive, `run` and interface
+  introduction) hold. `items_known`, `step_known` and `binding_known`
+  keep their statements as its `Known (key p m)` instance; the field
+  parameter bound is the second instance.
+* **Field parameter bound** (`TypeProof/InputParams.lean`). It needs only
+  the source shape: a field's parameters come from its own declaration's
+  generics, and a binding has no generics, so what a binding expands to
+  names no parameter. `fieldParams_ofNominals` gives `FieldParams` of any
+  inventory built from a program's nominals whose declarations pass
+  `shape`, so `whole_params` and `input_params` share one proof. The
+  input's bound does not follow from the whole program's through `agree`:
+  the input also has rows outside `key`, such as an interface struct its
+  own implementation redeclares.
+* **Rows, fields, starts and items** (`TypeProof/InputNominals.lean`). At
+  a `key` identity the input's nominal triples are the whole program's
+  (`triples_agree`), each is retained, and it elaborates alike
+  (`elaborate_eq`, from `Expansions.scopes` and `params_eq`), so the rows
+  agree. Fields and the interfaces' const item types name only `key`
+  identities by `bang_written`; the fixed rows name no program identity
+  (`rfl` tables). The module's own triples give equal starts.
+* **Site order** (`TypeProof/InputOrder.lean`). A cycle found from a
+  start passes only `key` identities: the search's replay
+  (`layoutSearchExact`) gives a trace, every owner is reachable from the
+  start, and `Agree.reachKnown` keeps it in `key`. Their candidate sites
+  are read alike, resolved names by `Lookups.names`. Every candidate's
+  record belongs to a unit module. A module program's input forms the
+  program's bound unit. For a bundle, the selected library modules are a
+  sublist of the library's registered rows, which are distinct once the
+  library graph forms, and library modules cannot share a record key:
+  they all lie under the library root, so distinct paths give distinct
+  directories. So the input's order, over every library module, compares
+  any two candidates' records as the bound unit does.
 
 ### Field retention (#1562)
 

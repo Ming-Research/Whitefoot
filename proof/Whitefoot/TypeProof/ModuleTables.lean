@@ -779,7 +779,8 @@ theorem starts_known {inv : Inventory} {ds : List (Modules.ModId × Modules.File
     cases e
 
 /-- What the module's input gives the agreement above. Each field is a
-fact about the source that neither `Lookups` nor `Expansions` states.
+fact about the source that neither `Lookups` nor `Expansions` states;
+`moduleTableInputs` in `TypeProof/ModuleTableInputs.lean` proves them.
 
 - `agree`: both inventories give `key p m` the same rows, and the fields
   of those rows name only `key` identities. This needs the input's
@@ -789,8 +790,8 @@ fact about the source that neither `Lookups` nor `Expansions` states.
   to resolve to a record of the input; and no implementation record of a
   referenced module to redeclare an interface struct or enum (TYPE-6).
 - `input`, `whole`: every field names only its declaration's type
-  parameters. On the whole program `ModuleFields.source_field` proves
-  this from typed reports, which are not premises here.
+  parameters. This needs only the source shape of the declarations, so
+  both inventories take the one proof.
 - `items`: the const items of the requested interfaces and of the
   module's own interface name only `key` identities. An interface's const
   chain can reach the module itself, which only an acyclic graph rules out.

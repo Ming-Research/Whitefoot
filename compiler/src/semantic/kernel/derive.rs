@@ -25,6 +25,7 @@ pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
 pub(crate) mod number;
+pub(crate) mod phases;
 pub(crate) mod problem;
 #[cfg(test)]
 pub(crate) mod recording;
@@ -187,7 +188,7 @@ pub(crate) fn decide_goal(
 }
 
 fn facts_with(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<Vec<Fact>, StateFailure> {
-    let mut facts = state.facts(point)?;
+    let mut facts = phases::time(phases::Phase::Facts, || state.facts(point))?;
     for fact in extra {
         if !facts.contains(fact) {
             facts.push(fact.clone());
@@ -376,7 +377,7 @@ fn decide_with(
     goal: Option<Posed<'_>>,
     shortcuts: Shortcuts,
 ) -> Result<Option<(Outcome, Work)>, StateFailure> {
-    let Some(formed) = form(state, point, facts, goal)? else {
+    let Some(formed) = phases::time(phases::Phase::Formed, || form(state, point, facts, goal))? else {
         return Ok(None);
     };
     decide_formed(formed, shortcuts == Shortcuts::On && goal.is_some(), || {
@@ -417,19 +418,19 @@ fn decide_formed(
             return Ok((Outcome::Proved, work));
         }
     }
-    let (proved, more) = negation.contradictory();
+    let (proved, more) = phases::time(phases::Phase::Search, || negation.contradictory());
     work = add(work, more);
     if proved {
         return Ok((Outcome::Proved, work));
     }
     if let Some(affirmed) = affirmed {
-        let (refuted, more) = affirmed.contradictory();
+        let (refuted, more) = phases::time(phases::Phase::Search, || affirmed.contradictory());
         work = add(work, more);
         if refuted {
             return Ok((Outcome::Refuted, work));
         }
     }
-    let (undecided, more) = negation.undecided();
+    let (undecided, more) = phases::time(phases::Phase::Search, || negation.undecided());
     work = add(work, more);
     Ok((
         Outcome::Open {

@@ -211,15 +211,15 @@ ModuleInputEntries L3 proved moduleInputEntries
 # expansions in TypeProof/ExpansionRuns.lean.
 ModuleLookupSources L3 proved moduleLookupSources
 ModuleExpansionSources L3 proved moduleExpansionSources
-# TypeProof/ModuleTables.lean proves moduleTableSources_of from
-# LayoutSearchExact, LayoutReportsExact and ModuleTableInputs;
-# layoutSearchExact and layoutReportsExact prove the first two.
-ModuleTableSources L3 open
+# TypeProof/ModuleTableInputs.lean proves both from
+# moduleTableSources_of in TypeProof/ModuleTables.lean,
+# layoutSearchExact and layoutReportsExact.
+ModuleTableSources L3 proved moduleTableSources
 # The source facts of the module tables' agreement: equal rows on the
 # input's key identities closed under their fields, both inventories'
 # field parameter bound, the const item types of the interfaces and of
 # the module's own interface, and TYPE-2's starts and site order.
-ModuleTableInputs L3 open
+ModuleTableInputs L3 proved moduleTableInputs
 # TypeProof/ModuleEnvironments.lean proves the interface const
 # environments (#1557).
 ModuleEnvironmentSources L3 proved moduleEnvironmentSources

@@ -381,10 +381,11 @@ def ModuleExpansionSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     Lookups pr l3 p m → Expansions pr l3 p m
 
-/-- #1558 takes only the first of #1557's results, and the lookups of
-every unit module: a referenced module's own TYPE-6 check, carried to the
-whole program by its lookups, keeps its implementation records from
-redeclaring an interface struct or enum. -/
+/-- #1558 takes only the first of #1557's results. It also takes the
+lookups of every unit module for the composition, but its proof
+(`moduleTableSources`) reads only the module's own: a referenced module's
+TYPE-6 check, which keeps its implementation records from redeclaring an
+interface struct or enum, comes from `Checked`. -/
 def ModuleTableSources : Prop :=
   ∀ pr l3 p u, Checked pr l3 p u → ∀ m ∈ p.unitModules,
     (∀ n ∈ p.unitModules, Lookups pr l3 p n) → Expansions pr l3 p m → Tables pr l3 p m
