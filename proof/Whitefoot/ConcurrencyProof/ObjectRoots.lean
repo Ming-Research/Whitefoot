@@ -30,16 +30,16 @@ variable {C P Q : Type} [Code C P] {c : C}
 
 theorem life_ne (m : Machine P) (o : ObjId) : life m o ≠ none ↔ m.obj? o ≠ none := by
   unfold life
-  rcases h : m.obj? o with _ | ob <;> simp [h]
+  rcases m.obj? o with _ | ob <;> simp
 
 theorem life_none (m : Machine P) (o : ObjId) : life m o = none ↔ m.obj? o = none := by
   unfold life
-  rcases h : m.obj? o with _ | ob <;> simp [h]
+  rcases m.obj? o with _ | ob <;> simp
 
 theorem dead_iff (m : Machine P) (o : ObjId) :
     (m.obj? o).all Obj.live = false ↔ life m o = some false := by
   unfold life
-  rcases h : m.obj? o with _ | ob <;> simp [h]
+  rcases m.obj? o with _ | ob <;> simp
 
 /-- No object with no record has a frozen root or a word. -/
 def RootsEmpty (m : Machine P) : Prop :=
@@ -63,7 +63,7 @@ theorem emptyOne (law : StepLaw c) {env : Env} {m n : Machine P} {src : StepSour
   rcases stepSplit step with strand | quiet
   · have ch := law ok strand
     have absent : life m o = none := by
-      by_contra h
+      refine Classical.byContradiction fun h => ?_
       exact ch.stays h hn
     exact ch.empty absent (e absent) hn
   · have q := quiet ok
@@ -87,8 +87,8 @@ roots, and the one-step law applies to every object's roots. -/
 theorem reachedFacts (law : StepLaw c) {env : Env} {u : Machine P}
     (path : Reaches c env (Machine.start c) u) :
     RootsEmpty u ∧ ∀ o r, Target o r → Valid o r u :=
-  ⟨emptyAlong law (fun o r t => initial c t) (emptyStart c) path,
-    fun o r t => (along law (initial c t) path).1⟩
+  ⟨emptyAlong law (fun _ _ t => initial c t) (emptyStart c) path,
+    fun _ _ t => (along law (initial c t) path).1⟩
 
 /-- How one step can change an object's record, frozen root and word, and
 an object's creation [EXEC-2, SHARE-1, SHARE-3]. -/
@@ -202,7 +202,7 @@ children not yet started has no record. -/
 theorem noneOfUnreserved {u : Machine P} {o : ObjId} (res : Res u o) {origin : StrandId}
     {base : Nat} (pre : origin ++ [base] <+: o.1) (le : (u.counts origin).started ≤ base) :
     life u o = none := by
-  by_contra h
+  refine Classical.byContradiction fun h => ?_
   have := res h origin base pre
   omega
 
@@ -217,7 +217,7 @@ theorem aloneNone (law : StepLaw c) {env : Env} {y : StrandId} {inside : Machine
   | step a a' a'' go move _ ih =>
     have ch := law ok move
     refine ih ch.valid ?_
-    by_contra h
+    refine Classical.byContradiction fun h => ?_
     exact blocked a go (ch.born absent h)
 
 theorem sameGeneration {z z' w origin : StrandId} {a b : Nat}
@@ -254,7 +254,7 @@ theorem joinChildrenFreshOf : JoinChildrenFresh := by
   obtain ⟨invB, okB, resB⟩ := reachedRes law (o := o) reach
   have lifeB : life b.before o = none := noneOfUnreserved resB zpre (Nat.le_add_right _ _)
   have startNone : life b.start o = none := by
-    by_contra h
+    refine Classical.byContradiction fun h => ?_
     have born := (law okB step).born lifeB h
     rw [horig] at born
     have hl := Lineage.lengthLe zpre
@@ -277,7 +277,7 @@ theorem joinChildrenFreshOf : JoinChildrenFresh := by
     noneOfUnreserved resN zpre (by rw [hcnt]; exact Nat.le_add_right _ _)
   obtain ⟨xN, hxN⟩ := strandOf inputs.launch
   have afterNone : life after o = none := by
-    by_contra h
+    refine Classical.byContradiction fun h => ?_
     have born := (law okN inputs.launch).born lifeN h
     have fresh : Lineage.Fresh b.frame.origin (n.counts b.frame.origin).started (j + 1) z :=
       ⟨j, Nat.lt_succ_self j, by rw [zeq, hcnt]⟩
