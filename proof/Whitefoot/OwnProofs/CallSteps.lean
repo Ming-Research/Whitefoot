@@ -9423,10 +9423,13 @@ private theorem RowContext.writeCoversEntry (d : RowContext C P Ty) {e : RowEntr
   simp only [rowHoles, List.nil_append, List.mem_flatMap] at hole
   obtain ⟨⟨x, t, mode⟩, _, here⟩ := hole
   dsimp only at here
-  split at here
-  swap
-  · cases here
-  rename_i reached
+  have found : (mode == .ref && d.b.inRow x) = true ∧
+      E ∈ heldTargets d.m.store (.binding d.f.act (entryName x)) := by
+    split at here
+    · rename_i reached
+      exact ⟨reached, here⟩
+    · cases here
+  obtain ⟨reached, here⟩ := found
   obtain ⟨_, inRow⟩ := Bool.and_eq_true_iff.mp reached
   unfold heldTargets at here
   cases hr : d.m.store.root? (.binding d.f.act (entryName x)) with
@@ -9447,11 +9450,12 @@ private theorem RowContext.writeCoversEntry (d : RowContext C P Ty) {e : RowEntr
       | range b es =>
         simp only [Held.targets, Option.getD_some] at here
         rw [heldRowPlaces_range] at hz
-        split at hz
-        swap
-        · cases hz
+        have hz' : z ∈ es := by
+          split at hz
+          · exact hz
+          · cases hz
         obtain ⟨slots, _⟩ := ov_root_range ranges hr
-        obtain ⟨k, rfl⟩ := slots z hz
+        obtain ⟨k, rfl⟩ := slots z hz'
         obtain ⟨k', rfl⟩ := slots E here
         exact back (by simp [Place.below])
     · obtain ⟨e', he', px⟩ := List.any_eq_true.mp inRow
@@ -11277,7 +11281,7 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     | binding act name => exact ⟨act, name, rfl⟩
     | constant c =>
       exact (ctx.updateNotConstant hseq all he cut good shared ok pend sel matched hroot).elim
-    | state o => simp [typedAt, hroot, RowKept.state_untyped hseq] at typed
+    | state o => simp [typedAt, hroot, RowKept.state_untyped (R := ctx.R) hseq] at typed
     | frozen o => simp [typedAt, hroot, Realized.rootTy, stackRootTy] at typed
     | word o => simp [typedAt, hroot, Realized.rootTy, stackRootTy] at typed
   have posB : pendingPosition R.tc before (ctx.R.rootTy ctx.st.frames before) t dest = true := by
