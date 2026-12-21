@@ -9471,6 +9471,49 @@ proofs. `StateRootsHeld` is a statement of its own that the exit proofs
 read as a premise, and the four items leave the exit history's statements
 unchanged.
 
+### The release of an object's root (#1633): `OwedObjectReleaseAgrees`
+
+`OwnProofs/OwedRelease.lean` and `OwnProofs/OwedObject.lean`. One of the three
+origins `PendingHeadOrigin` gives a queued release is the root of an object
+(`⟨k.root o, []⟩`). #1631's `releaseOfObjectKeepsFrames` already reads what that
+needs: the object's life has ended (`pendingObjectsEnded`, #1605), no strand
+holds it or has begun on a statement that uses it (`StatementObjectsLive`,
+#1072), `StateRootsHeld` gives that no frame selects a state its strand does not
+hold, and a frozen value's root and a word's root are not accessible to a frame.
+Its conclusion is under the valuation of the machine before the step
+(`(R.valuedAt m).AllAgree m'`). `OwedStepAgrees` concludes `R.AllAgree m'`, each
+frame under its own machine's valuation, so the statement here adds the one step
+from the first to the second.
+
+That step is the same for every release, whatever the place:
+
+* `release_keeps_frames`: a release replaces the acting strand by itself with a
+  longer queue and one more step (`release_step_shape`, `strand?_replace`), so
+  every strand of the machine after has the frames it had before;
+* `allAgree_release_now`: with the conversion at that step, `allAgree_release`
+  gives `R.AllAgree m'` from the three premises of #1631's lemma (`NoRef`, the
+  part's other release, `RootUnheld`).
+
+The release of a binding (#1634) reads the same two lemmas.
+`rootUnheld_of_object` is the case analysis of `releaseOfObjectKeepsFrames` for
+the three kinds of object root, the one thing the object case adds.
+
+**The conversion is a premise.** #1632's `allAgree_of_valuedAt_kept` is the
+conversion for a step that leaves every frame list as it was. It is not on main
+when this item merges, so `OwedObjectReleaseAgrees` takes it as its first
+premise, with the shape of that lemma's conclusion (the step, the frame-list
+hypothesis, the agreement under the earlier valuation); `allAgree_release_now`
+takes the instance at the step. The assembly (#1630) instantiates the premise
+with #1632's lemma. No conversion is proved here.
+
+**Premises of the statement:** the conversion, `ExitStackOrigins` (proved) and
+`StateRootsHeld` (open).
+
+**Not covered.** The release of a binding and its `NoRef` (#1634), the end of
+life, whose queue has no store change (#1632), the discarded result's release
+(`RootUnheld` for the root `discardedResultPlace` names), the `drop` of an
+activation, and the assembly of `OwedStepAgrees`, which stays open (#1630).
+
 ### Where a frame's state selections come from (#1628): research
 
 **Question.** What invariant shows that each state a frame's valid holder
