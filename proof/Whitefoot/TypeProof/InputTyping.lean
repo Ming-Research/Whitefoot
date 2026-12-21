@@ -886,14 +886,18 @@ theorem callEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
         inferredEq R L C atoms]
       repeat' first
         | with_reducible rfl
-        | rw [boundFaultsEq A (by assumption)]
-        | (refine bind_congr' (inferredKnown R L C atoms _) fun out known => ?_
-           cases out with
-           | none => rfl
-           | some xs =>
-             change ∀ t ∈ XArg.types xs, Known key t at known
-             try dsimp only)
         | split
+      all_goals
+        refine bind_congr' (inferredKnown R L C atoms n) fun out known => ?_
+        cases out with
+        | none => rfl
+        | some xs =>
+          change ∀ t ∈ XArg.types xs, Known key t at known
+          try dsimp only
+          repeat' first
+            | with_reducible rfl
+            | rw [boundFaultsEq A known]
+            | split
     | source m f d =>
       have S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
           (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok
@@ -971,23 +975,27 @@ theorem callKnown (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.loca
         | split
     | prelude n =>
       dsimp only
-      repeat' first
-        | exact returnsAfter fun _ => returnsAfter fun _ => returnsPure
-            (substResults (R.preludeKnown n _ ‹_›) (by assumption))
-        | exact resultOne known_unit
-        | (refine returnsBind (inferredKnown R L C atoms _) fun out known => ?_
-           cases out with
-           | none =>
-             try dsimp only
-             exact returnsPure True.intro
-           | some xs =>
-             change ∀ t ∈ XArg.types xs, Known key t at known
-             try dsimp only)
-        | with_reducible refine returnsAfter (fun _ => ?_)
-        | with_reducible refine returnsPure ?_
-        | exact True.intro
-        | dsimp only
-        | split
+      split
+      · rename_i f hf
+        split
+        · exact returnsAfter fun _ => returnsPure True.intro
+        · refine returnsBind (inferredKnown R L C atoms n) fun out known => ?_
+          cases out with
+          | none =>
+            try dsimp only
+            exact returnsPure True.intro
+          | some xs =>
+            change ∀ t ∈ XArg.types xs, Known key t at known
+            try dsimp only
+            repeat' first
+              | exact returnsAfter fun _ => returnsAfter fun _ => returnsPure
+                  (substResults (R.preludeKnown n f hf) known)
+              | with_reducible refine returnsAfter (fun _ => ?_)
+              | with_reducible refine returnsPure ?_
+              | exact True.intro
+              | dsimp only
+              | split
+      · exact returnsAfter fun _ => returnsPure True.intro
     | source m f d =>
       have S : SigReads key (NameScope.of cx.sc.pr cx.sc.l3 a.p m f d)
           (NameScope.of cx.sc.pr cx.sc.l3 cx.sc.p m f d) d := ok

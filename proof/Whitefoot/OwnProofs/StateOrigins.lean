@@ -35,11 +35,17 @@ def SelUses : Sel → ObjId → Prop
   | .one q, o => q.root = .state o
   | .elems b es, o => b.root = .state o ∨ ∃ q ∈ es, q.root = .state o
 
-/-- The binding `name` of the activation selects the state of object `o`:
-a target of its reference, or a range's base even when it selects no element. -/
+/-- A reference with targets `ts` and support `support` uses the state of
+object `o`: a target, a range's base even when it selects no element, or a
+key set the reference depends on lies in that state [PRE-1]. -/
+def UsesState (ts : List Place) (support : RefSupport) (o : ObjId) : Prop :=
+  ExitHistory.Selects ts support.base (.state o) ∨ ∃ q ∈ support.selectors, q.root = .state o
+
+/-- The binding `name` of the activation holds a reference that uses the
+state of object `o` (`UsesState`). -/
 def selectsState (store : Store) (act : ActId) (name : String) (o : ObjId) : Prop :=
   ∃ held ts, store.root? (.binding act name) = some held ∧ held.targets = some ts ∧
-    ExitHistory.Selects ts held.base (.state o)
+    UsesState ts held.support o
 
 /-- The statement open at a node, read from the forward pass's label. A node
 the pass did not reach, and a node before any statement begins, have none. -/
@@ -52,7 +58,7 @@ self transfer record that binding. -/
 def entryRecords {Ty : Type} (trace : History) (act : ActId) (b : Body Ty) (o : ObjId) : Prop :=
   ∃ x t, (x, t, BindMode.ref) ∈ b.params ∧
     ∃ k ts base, lastBind trace (.binding act (entryName x)) = some (k, ts, base) ∧
-      ExitHistory.Selects ts base (.state o)
+      UsesState ts base o
 
 /-- A state a frame at node `j` of `b` may use: the object of the statement
 open at the node, which the strand holds, or one an entry target selects. -/
@@ -79,7 +85,9 @@ def trackedAt {Ty : Type} (store : Store) (trace : History) (held : List ObjId) 
     (b : Body Ty) (j : Nat) (a : AState Ty) : Prop :=
   (∀ h ∈ a.holders, h.invalid = none → ∀ o, selectsState store act h.name o →
     entryRecords trace act b o ∨
-      ∃ x, labelAt b j = some (some x) ∧ o ∈ held ∧ Joins.Has (fun l => l.root = .state x) h.targets) ∧
+      ∃ x, labelAt b j = some (some x) ∧ o ∈ held ∧
+        (Joins.Has (fun l => l.root = .state x) h.targets ∨
+          Joins.HasSet (fun l => l.root = .state x) h.dependencies)) ∧
   (∀ (i : Nat) x t, b.params[i]? = some (x, t, .ref) → ∀ o, selectsState store act (tempName "arg" i) o →
     stateOrigin held trace act b j o) ∧
   ∀ x ∈ b.atomicBinders, (∃ h ∈ a.holders, h.name = x ∧ h.invalid = none) →
@@ -117,7 +125,7 @@ def originLanding (R : Realized C P Ty) (store : Store) (trace : History) (held 
   | .call _ args _ n | .start _ args _ n _ =>
     trackedFrame R store trace held {f with point := n} ∧
       ∀ y v, (y, v) ∈ args → ∀ ts o, v.targets = some ts →
-        ExitHistory.Selects ts v.base (.state o) → stateOrigin held trace f.act b j o
+        UsesState ts v.support o → stateOrigin held trace f.act b j o
   | .join n | .joinOne _ n =>
     trackedFrame R store trace held {f with point := n} ∧ originsAt store trace held f.act b j a
   | .atomicBegin o _ n =>
@@ -260,15 +268,15 @@ theorem rootSel_ref_held {st : Store} {act : ActId} {x : String} {z : Sel}
 
 theorem rootSel_state_held {st : Store} {act : ActId} {x : String} {z : Sel} {o : ObjId}
     (h : rootSel st act (.state x) = some z) (u : ExitFacts.SelUses z o) :
-    st.root? (.binding act x) = some (.ref ⟨.state o, []⟩) := by
+    ∃ ks, st.root? (.binding act x) = some (.ref ⟨.state o, []⟩ ks) := by
   simp only [rootSel] at h
   split at h
-  · rename_i o' heq
+  · rename_i o' ks heq
     simp only [Option.some.injEq] at h
     subst h
     have e : Root.state o' = Root.state o := u
     cases e
-    exact heq
+    exact ⟨ks, heq⟩
   · cases h
 
 /-- The states a resolved selection uses come from where its start gets them,
@@ -282,7 +290,7 @@ theorem resolved_states {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId
     (∃ x, holderOf c p = none ∧ p.root = .refParam x ∧
       ExitFacts.selectsState st act (entryName x) o) ∨
     (∃ x, holderOf c p = none ∧ p.root = .state x ∧
-      st.root? (.binding act x) = some (.ref ⟨.state o, []⟩)) := by
+      ∃ ks, st.root? (.binding act x) = some (.ref ⟨.state o, []⟩ ks)) := by
   unfold resolveFormation at res
   rw [resolve_split] at res
   cases hz : startSel c st act refs p with
@@ -310,7 +318,7 @@ theorem resolved_states {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId
         | some held =>
           simp only [hr, Option.bind_some] at hz
           obtain ⟨ts, ht, sl⟩ := held_uses hz uz
-          exact Or.inr (Or.inl ⟨r, hh, hl, held, ts, hr, ht, sl⟩)
+          exact Or.inr (Or.inl ⟨r, hh, hl, held, ts, hr, ht, .inl sl⟩)
     · simp only [hh] at hz
       obtain ⟨x, hr⟩ | ⟨x, hr⟩ | ⟨x, hr⟩ | ⟨x, hr⟩ :
           (∃ x, p.root = .binding x) ∨ (∃ x, p.root = .refParam x) ∨
@@ -328,7 +336,7 @@ theorem resolved_states {c : Ctx Ty} {val : Valuation} {st : Store} {act : ActId
       · rw [hr] at hz
         obtain ⟨held, hg, sl⟩ := rootSel_ref_held hz
         obtain ⟨ts, ht, sel'⟩ := held_uses sl uz
-        exact Or.inr (Or.inr (Or.inl ⟨x, hh, hr, held, ts, hg, ht, sel'⟩))
+        exact Or.inr (Or.inr (Or.inl ⟨x, hh, hr, held, ts, hg, ht, .inl sel'⟩))
       · rw [hr] at hz
         simp only [rootSel, Option.some.injEq] at hz
         subst hz
