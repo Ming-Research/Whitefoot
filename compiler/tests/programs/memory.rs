@@ -86,6 +86,40 @@ fn owned_element_assignments_release_displaced_boxes_at_commit_and_scope_exit() 
 }
 
 #[test]
+fn recursive_waiting_calls_return_to_the_initial_heap_reading() {
+    // The second call reuses the spare left by the first. Both leave the
+    // caller's live arena at its original heap reading.
+    let program = build_program(&compile_program("memory_frame_spare.wf"));
+    let output = program.run_with_settings(None, &[("WF_DRIVERS", "1")]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "status 1: wrong return value; 2: heap changed after first call; 3: after second: {output:?}"
+    );
+}
+
+/// Sixteen contexts recurse 256 levels, park at the bottom together, unwind and
+/// park again; the monitor reads the heap while all are parked in their
+/// outermost frame. The reading must equal that of the same sixteen contexts
+/// that never recursed [PRE-2: an empty frame spare is unused reserve]. With
+/// several drivers, a context's frame blocks are taken on one driver and
+/// parked as spare on another, so a wrong deduction shows in the modular sum.
+/// Exit codes 1 to 4 name the wave with a wrong level count, 5 and 6 a deep
+/// reading that differs from the shallow one.
+#[test]
+fn parked_contexts_with_frame_spares_read_the_same_heap_as_shallow_ones() {
+    let program = build_program(&compile_program("memory_frame_spare_contexts.wf"));
+    for drivers in ["1", "2", "4"] {
+        let output = program.run_with_settings(None, &[("WF_DRIVERS", drivers)]);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "drivers {drivers}: {output:?}"
+        );
+    }
+}
+
+#[test]
 fn concurrent_contexts_return_to_their_initial_heap_reading() {
     // Warm the same wave first: driver records and the caller's frame arena
     // remain live for the execution, and must count on both sides. The

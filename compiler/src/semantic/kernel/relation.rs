@@ -32,6 +32,7 @@ pub(crate) mod recording;
 mod tests;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::{DeclarationId, NodePath};
 
@@ -39,13 +40,13 @@ use super::super::model::{BindingId, CheckedMeasure, CheckedType, FloatType};
 
 pub(crate) use exact::Exact;
 pub(crate) use form::{
-    CallForm, Connective, Env, Literal, Name, Operand, Parts, Selected, StepForm, Unanswered, form,
-    form_atoms, written_comparison,
+    Arguments, CallForm, Connective, Env, Literal, Name, Operand, Parts, Selected, StepForm, Unanswered, form,
+    form_atoms, form_with_bound, written_comparison,
 };
 
 /// A formed relation: one plain relation, or a range clause.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Formed<K> {
+pub(crate) enum Formed<K: Ord> {
     Plain(Relation<K>),
     Forall(RangeClause<K>),
 }
@@ -54,10 +55,54 @@ pub(crate) enum Formed<K> {
 /// conclusion where the guards hold. Each conclusion is its own claim, held
 /// where its own reads and those of the ranges and guards are defined.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct RangeClause<K> {
+pub(crate) struct RangeClause<K: Ord> {
     pub(crate) binders: Vec<(Linear<K>, Linear<K>)>,
+    /// Lower and upper endpoint reads, before cancellation, in the
+    /// scope of the preceding binders [REL-1, REL-3, REL-4].
+    pub(crate) endpoints: Vec<Endpoint<K>>,
+    /// [INV-2] A lifted invariant holds only where the path to its
+    /// declaring part is defined, even if its comparison is constant.
+    pub(crate) path_reads: Vec<K>,
     pub(crate) guards: Vec<Relation<K>>,
     pub(crate) conclusions: Vec<Relation<K>>,
+    /// [PRF-1] Repetition compares integer bounds before the theory
+    /// step divides their coefficients. Copies of a fact share them.
+    pub(crate) written: Arc<BTreeMap<RangePart, Bound<K>>>,
+    /// [REL-4] A comparison may lose a subscript or payload selection
+    /// when like terms cancel. Its definedness still uses that read.
+    pub(crate) guard_reads: Vec<K>,
+    pub(crate) conclusion_reads: Vec<Vec<K>>,
+}
+
+/// Position in the formed clause, including each part of a value equality.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum RangePart {
+    Guard(usize),
+    Conclusion(usize),
+}
+
+/// The complete reads select instances. Each selection along the way
+/// owes its own condition before the clause is judged [REL-4].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Endpoint<K> {
+    pub(crate) scope: usize,
+    pub(crate) reads: Vec<K>,
+    pub(crate) checks: Vec<ReadCheck<K>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ReadCheck<K> {
+    /// The read up to and including this subscript or payload.
+    pub(crate) selection: K,
+    pub(crate) condition: ReadCondition,
+    pub(crate) spelling: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReadCondition {
+    Nonnegative,
+    BelowLength,
+    HasVariant,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -243,6 +288,11 @@ impl<K: Ord + Clone> Sum<K> {
         self.terms.is_empty().then_some(&self.constant)
     }
 
+    /// A comparison's coefficients can exceed i128 before division.
+    pub(crate) fn parts(&self) -> (&BTreeMap<K, Exact>, &Exact) {
+        (&self.terms, &self.constant)
+    }
+
     pub(crate) fn linear(&self) -> Result<Linear<K>, OverI128> {
         Ok(Linear {
             terms: self
@@ -271,6 +321,16 @@ pub(crate) struct WrittenComparison<K: Ord> {
 pub(crate) struct Bound<K: Ord> {
     pub(crate) sum: Sum<K>,
     pub(crate) op: CompareOp,
+}
+
+impl<K: Ord> Bound<K> {
+    fn map_keys<L: Ord + Clone>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Bound<L> {
+        let mut sum = Sum::constant(self.sum.constant.clone());
+        for (key, coefficient) in &self.sum.terms {
+            sum.add_scaled(&map(key).sum(), coefficient);
+        }
+        Bound { sum, op: self.op }
+    }
 }
 
 /// The one constructor of a comparison atom: `left written right`, in its
@@ -378,6 +438,26 @@ fn canonical<K: Ord + Clone>(sum: Sum<K>, op: CompareOp) -> Result<Relation<K>, 
     })))
 }
 
+fn mapped_reads<K, L>(reads: &[K], map: &mut impl FnMut(&K) -> Linear<L>) -> Vec<L> {
+    reads.iter().flat_map(|key| map(key).terms).map(|(key, _)| key).collect()
+}
+
+impl<K> Endpoint<K> {
+    fn map_keys<L>(&self, map: &mut impl FnMut(&K) -> Linear<L>) -> Endpoint<L> {
+        Endpoint {
+            scope: self.scope,
+            reads: mapped_reads(&self.reads, map),
+            checks: self.checks.iter().flat_map(|check| {
+                map(&check.selection).terms.into_iter().map(|(selection, _)| ReadCheck {
+                    selection,
+                    condition: check.condition,
+                    spelling: check.spelling.clone(),
+                })
+            }).collect(),
+        }
+    }
+}
+
 impl<K: Ord + Clone> Formed<K> {
     /// The formed relation over other keys, as [`Relation::map_keys`] maps
     /// each relation and [`Linear::map_keys`] each bound.
@@ -398,6 +478,11 @@ impl<K: Ord + Clone> Formed<K> {
                     .iter()
                     .map(|guard| guard.map_keys(map))
                     .collect::<Result<_, _>>()?,
+                path_reads: mapped_reads(&clause.path_reads, map),
+                endpoints: clause.endpoints.iter().map(|endpoint| endpoint.map_keys(map)).collect(),
+                written: Arc::new(clause.written.iter().map(|(&part, bound)| (part, bound.map_keys(map))).collect()),
+                guard_reads: mapped_reads(&clause.guard_reads, map),
+                conclusion_reads: clause.conclusion_reads.iter().map(|reads| mapped_reads(reads, map)).collect(),
                 conclusions: clause
                     .conclusions
                     .iter()
@@ -494,6 +579,16 @@ pub(crate) enum Step {
     /// An integer read identifying the storage version of the whole
     /// selection, the read `unchanged` compares.
     WholeSelection,
+}
+
+impl Step {
+    pub(crate) fn conditions(&self) -> &'static [ReadCondition] {
+        match self {
+            Self::Index(_) => &[ReadCondition::Nonnegative, ReadCondition::BelowLength],
+            Self::Payload { .. } => &[ReadCondition::HasVariant],
+            _ => &[],
+        }
+    }
 }
 
 /// Which version of the state a read reads.

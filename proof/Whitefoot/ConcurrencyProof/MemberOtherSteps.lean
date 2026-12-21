@@ -29,7 +29,7 @@ section
 variable {P : Type} {a m n u : Machine P} {o : ObjId} {b : Obj} {s : StrandId}
 
 /-- The parts of an object record a step keeps. -/
-private def Progress : Option Obj → Option Obj → Prop
+def Progress : Option Obj → Option Obj → Prop
   | none, none => True
   | none, some y => y.live = true
   | some _, none => False
@@ -56,15 +56,19 @@ private theorem Progress.trans {x y z : Option Obj} (h : Progress x y) (g : Prog
     obtain ⟨gk, gz, gd, _⟩ := g
     exact ⟨gk.trans hk, gz ∘ hz, gd ∘ hd, he ∘ live⟩
 
-private def Life (m n : Machine P) : Prop := ∀ o, Progress (m.obj? o) (n.obj? o)
+/-- Every object record progresses from `m` to `n`. -/
+def Life (m n : Machine P) : Prop := ∀ o, Progress (m.obj? o) (n.obj? o)
 
-private def DeadZero (m : Machine P) : Prop :=
+/-- A dead object has no handle. -/
+def DeadZero (m : Machine P) : Prop :=
   ∀ o b, m.obj? o = some b → b.live = false → b.handles = 0
 
-private def Zero (m : Machine P) (o : ObjId) : Prop :=
+/-- Object `o` exists and has no handle. -/
+def Zero (m : Machine P) (o : ObjId) : Prop :=
   ∃ b, m.obj? o = some b ∧ b.handles = 0
 
-private def Clean (m : Machine P) (p : Place) : Prop :=
+/-- Place `p` is the root of a dead object with no handle. -/
+def Clean (m : Machine P) (p : Place) : Prop :=
   ∃ o b, m.obj? o = some b ∧ b.live = false ∧ b.handles = 0 ∧ p = ⟨b.kind.root o, []⟩
 
 private theorem Life.refl (m : Machine P) : Life m m := fun _ => .refl _
@@ -99,7 +103,7 @@ private theorem Life.clean (h : Life m n) {p : Place} (hp : Clean m p) : Clean n
     exact ⟨i, b, hb, g.2.2.1 da, g.2.1 za, by rw [g.1]⟩
 
 /-- An object whose life has not ended keeps it. -/
-private theorem Life.alive (h : Life m n) (later : (n.obj? o).all Obj.live = true) :
+theorem Life.alive (h : Life m n) (later : (n.obj? o).all Obj.live = true) :
     (m.obj? o).all Obj.live = true := by
   have g := h o
   cases hm : m.obj? o with
@@ -136,13 +140,14 @@ private theorem cleanup_iff (p : Place) : (m.cleanupObject? p).isNone = false �
 /-- What strand `t` owes keeps at `m`: a release is of the root an end of
 life left, or one the strand's own writes admit while it runs; an end of life
 is of an object with no handle left. -/
-private def Owed (m : Machine P) (t : Strand P) : Pending → Prop
+def Owed (m : Machine P) (t : Strand P) : Pending → Prop
   | .release p _ => Clean m p ∨
       (t.completed = false ∧ ({ kind := .consume, place := p } : Access).admitted t.writes = true)
   | .endOfLife i _ => Zero m i
   | .drop _ => True
 
-private def Owes (m : Machine P) (t : Strand P) : Prop := ∀ q ∈ t.pending, Owed m t q
+/-- Every step strand `t` owes is one `Owed` admits. -/
+def Owes (m : Machine P) (t : Strand P) : Prop := ∀ q ∈ t.pending, Owed m t q
 
 private theorem Owed.life {t : Strand P} {q : Pending} (h : Owed m t q) (l : Life m n) : Owed n t q := by
   cases q with
@@ -461,7 +466,7 @@ private theorem end_life (z : Zero m o) (h : endOfLife m s o r = .ok (n, ps)) :
 /-- What a step from `a` keeps in the machine `m` it has built so far:
 dead objects at `a` have no handle; the objects progress; and each strand
 owes only what `Owed` admits. -/
-private structure Rel (a m : Machine P) : Prop where
+structure Rel (a m : Machine P) : Prop where
   dead : DeadZero a
   life : Life a m
   owes : ∀ t ∈ m.strands, Owes m t
@@ -670,16 +675,16 @@ private theorem relHost (s : StrandId) : HostWalk s (Rel (P := P)) where
   hostEnded := fun h => h.same rfl rfl
 
 /-- What every machine an execution reaches keeps. -/
-private structure Inv (m : Machine P) : Prop where
+structure Inv (m : Machine P) : Prop where
   dead : DeadZero m
   owes : ∀ t ∈ m.strands, Owes m t
 
-private theorem Inv.rel (h : Inv m) : Rel m m := ⟨h.dead, .refl _, h.owes⟩
+theorem Inv.rel (h : Inv m) : Rel m m := ⟨h.dead, .refl _, h.owes⟩
 
-private theorem Rel.next (h : Rel a n) : Inv n :=
+theorem Rel.next (h : Rel a n) : Inv n :=
   ⟨fun _ _ hb db => (h.life.dead h.dead hb db).1, h.owes⟩
 
-private theorem Inv.start (c : C) : Inv (Machine.start c : Machine P) := by
+theorem Inv.start (c : C) : Inv (Machine.start c : Machine P) := by
   refine ⟨?_, ?_⟩
   · intro o b hb
     simp [Machine.start, Machine.obj?] at hb
@@ -688,11 +693,11 @@ private theorem Inv.start (c : C) : Inv (Machine.start c : Machine P) := by
     subst ht
     simp at hq
 
-private theorem Inv.step {c : C} {env : Env} {src : StepSource} (h : Inv m)
+theorem Inv.step {c : C} {env : Env} {src : StepSource} (h : Inv m)
     (step : stepAt c env m src = some n) : Rel m n :=
   (relWalk c env src.concerns).source (relHost src.concerns) h.rel step
 
-private theorem Inv.path {c : C} {env : Env} (path : Reaches c env m n) (h : Inv m) : Inv n := by
+theorem Inv.path {c : C} {env : Env} (path : Reaches c env m n) (h : Inv m) : Inv n := by
   induction path with
   | refl => exact h
   | step _ _ _ _ first _ ih => exact ih (Inv.step h first).next
@@ -819,6 +824,81 @@ private theorem origin_outside (state : Lineage.State c env last m) {s : StrandI
     (by rw [Lineage.foundId hx]; exact Ne.symm ne)
 
 end
+
+/-! ## What the queues of other proofs read
+
+An end of life makes the release of the object's root, and a release made
+at a scope exit or a transfer names a binding. So a release of an object's
+root in any queue is of an object whose life has ended. These facts give
+that proof the objects a step leaves and the entries it queues. -/
+
+section Export
+variable {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId}
+
+/-- A release of the root of an object whose life has ended at `u`; any
+other entry says nothing. -/
+def EndedEntry (u : Machine P) : Pending → Prop
+  | .release p _ => ∃ (o : ObjId) (b : Obj), u.obj? o = some b ∧ b.live = false ∧ p = ⟨b.kind.root o, []⟩
+  | _ => True
+
+/-- An object whose life has ended at `m` is still there with its life ended
+at `n`. -/
+def DeadStays (m n : Machine P) : Prop :=
+  ∀ o b, m.obj? o = some b → b.live = false → ∃ b', n.obj? o = some b' ∧ b'.live = false
+
+private theorem Life.deadStays (l : Life m n) : DeadStays m n := by
+  intro o b hb d
+  have g := l o
+  rw [hb] at g
+  cases hn : n.obj? o with
+  | none => rw [hn] at g; exact False.elim g
+  | some y => rw [hn] at g; exact ⟨y, rfl, g.2.2.1 d⟩
+
+private theorem Ends.ended {qs : List Pending} (h : Ends n qs) : ∀ q ∈ qs, EndedEntry n q := by
+  intro q hq
+  have owed := h ({ id := [], frames := [], completed := true } : Strand P) q hq
+  cases q with
+  | release p w =>
+    rcases owed with ⟨o, b, hb, d, _, e⟩ | ⟨done, _⟩
+    · exact ⟨o, b, hb, d, e⟩
+    · simp at done
+  | endOfLife i r => trivial
+  | drop act => trivial
+
+/-- No step of an execution brings back an object whose life has ended. -/
+theorem deadStays_step {src : StepSource} (path : Reaches c env (Machine.start c) m)
+    (step : stepAt c env m src = some n) : DeadStays m n :=
+  ((Inv.path path (Inv.start c)).step step).life.deadStays
+
+/-- The entries a release queues name only objects whose life has ended. -/
+theorem release_ended {walk : Owned → List ObjId} {p : Place} {qs : List Pending}
+    (h : Kernel.release walk m s p = .ok (n, qs)) :
+    DeadStays m n ∧ ∀ e ∈ qs, EndedEntry n e := by
+  obtain ⟨calm, ends⟩ := calm_release h
+  exact ⟨calm.life.deadStays, ends.ended⟩
+
+/-- The entries the completion of an atomic statement queues name only
+objects whose life has ended. -/
+theorem complete_ended {os : List ObjId} {qs : List Pending}
+    (h : completeStatement m s os = .ok (n, qs)) :
+    DeadStays m n ∧ ∀ e ∈ qs, EndedEntry n e := by
+  obtain ⟨calm, ends⟩ := calm_complete h
+  exact ⟨calm.life.deadStays, ends.ended⟩
+
+/-- The entries an end of life that a strand owes queues name only objects
+whose life has ended. -/
+theorem endOfLife_ended (path : Reaches c env (Machine.start c) m) {x : Strand P}
+    (hx : x ∈ m.strands) {o : ObjId} {r : Option Place} {rest : List Pending}
+    (hp : x.pending = Pending.endOfLife o r :: rest) {qs : List Pending}
+    (h : Kernel.endOfLife m s o r = .ok (n, qs)) :
+    DeadStays m n ∧ ∀ e ∈ qs, EndedEntry n e := by
+  have inv := Inv.path path (Inv.start c)
+  have zero : Zero m o :=
+    inv.owes x hx (.endOfLife o r) (by rw [hp]; exact List.mem_cons_self)
+  obtain ⟨_, life, ends⟩ := end_life zero h
+  exact ⟨life.deadStays, ends.ended⟩
+
+end Export
 
 end OtherStep
 

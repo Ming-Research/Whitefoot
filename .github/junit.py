@@ -40,6 +40,12 @@ JUnit; this script reads what libtest and cargo print and writes it.
     entry one named `ledger/<id>`, from the lines the adapter prints for it
     (compiler/tests/conformance/adapter.rs and adapter/ledger.rs), and the
     corpus test's own and the ledger test's own result there is not one.
+    The adapter ends the result line of a case or entry that did its work
+    with the seconds the work took, as libtest does
+    (`test conformance/<id> ... ok <0.842s>`), which the testcase's `time`
+    holds; one that did none (an entry with no target), one with no such id,
+    one refused, one stopped for time and one not started has no time, never
+    zero.
     `--budget-out SECONDS` says the run's time for its tests, that many seconds, was used up and the test running then was
     stopped. Each named test that was running then, its binary stopped
     before it gave a result, is a testcase with an error whose message
@@ -591,6 +597,63 @@ error: test failed, to rerun pass `--lib`
 
 WORKFLOWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflows")
 
+# The `gh` that tests of the workflows' steps put first on PATH
+# (Tests.stage_tools). It answers only the calls the steps make and fails on
+# any other, so a step that asked for something else shows.
+FAKE_GH = """#!/usr/bin/env python3
+import io, json, os, sys, zipfile
+
+state = os.environ["FAKE_STATE"]
+args = sys.argv[1:]
+data = json.load(open(os.path.join(state, "state.json")))
+
+
+def call_number(kind):
+    path = os.path.join(state, kind)
+    number = int(open(path).read()) if os.path.exists(path) else 0
+    with open(path, "w") as handle:
+        handle.write(str(number + 1))
+    return number
+
+
+def listing(number):
+    listings = data["listings"]
+    return listings[min(number, len(listings) - 1)] if listings else []
+
+
+def entry(key):
+    return data["artifacts"].get(key, {"name": key, "id": 0, "created_at": "", "expired": False})
+
+
+if args[:3] == ["api", "--paginate", "--slurp"] and "/artifacts?" in args[3]:
+    assert args[3] == "repos/test/repo/actions/runs/1/artifacts?per_page=100", args
+    # One artifact to a page, as the real listing pages, so a step must join the pages.
+    pages = [{"artifacts": [{name: value for name, value in entry(key).items() if name != "files"}]}
+             for key in listing(call_number("listings"))]
+    print(json.dumps(pages))
+elif args[:3] == ["api", "--paginate", "--slurp"]:
+    assert args[3] == "repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100", args
+    sys.stdout.write(open(os.path.join(state, "jobs.json")).read())
+elif len(args) == 2 and args[0] == "api" and args[1].startswith("repos/test/repo/actions/artifacts/") \\
+        and args[1].endswith("/zip"):
+    wanted = int(args[1].split("/")[-2])
+    found = [spec for spec in data["artifacts"].values() if spec["id"] == wanted]
+    if not found:
+        print("gh: HTTP 404", file=sys.stderr)
+        sys.exit(1)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for path, content in found[0]["files"].items():
+            archive.writestr(path, content)
+    sys.stdout.buffer.write(buffer.getvalue())
+elif args[:2] == ["api", "--paginate"] and args[3:] == ["--jq", ".artifacts[].name"]:
+    assert args[2] == "repos/test/repo/actions/runs/1/artifacts?per_page=100", args
+    print("\\n".join(entry(key)["name"] for key in listing(call_number("listings"))))
+else:
+    print("unexpected gh call", args, file=sys.stderr)
+    sys.exit(2)
+"""
+
 NEEDS_XML = """\
 <?xml version="1.0" encoding="UTF-8"?>
 <testsuites>
@@ -656,6 +719,14 @@ def step_run(step):
             break
         body.append(line[10:])
     return "\n".join(body).rstrip("\n") + "\n"
+
+
+def stage_judge(script):
+    """The Python text of the stage check inside a step's script: the lines
+    between its heredoc opening and `PY_CHECK_STAGES`."""
+    lines = script.split("\n")
+    start = next(number for number, line in enumerate(lines) if line.endswith("<<'PY_CHECK_STAGES'"))
+    return "\n".join(lines[start + 1:lines.index("PY_CHECK_STAGES")])
 
 
 class Tests(unittest.TestCase):
@@ -774,9 +845,9 @@ class Tests(unittest.TestCase):
             tools = os.path.join(directory, "proof-check")
             os.mkdir(tools)
             with open(record, "w", encoding="utf-8") as handle:
-                handle.write("  ENFORCED: proof-build-cached-wide took 558.0 s, over its 290 s linux budget\n")
+                handle.write("  ENFORCED: proof-build-unestimated took 558.0 s, over its 290 s linux budget\n")
             with open(record + ".stages", "w", encoding="utf-8") as handle:
-                handle.write("proof-build-cached-wide\t558.020\t290\nproof-syntax\t1.000\t10\n")
+                handle.write("proof-build-unestimated\t558.020\t290\nproof-syntax\t1.000\t10\n")
             xml = os.path.join(output, "proof.xml")
             write(xml, [suite("proof")])
             with open(xml, "rb") as handle:
@@ -804,7 +875,7 @@ class Tests(unittest.TestCase):
                         column = "budget" if kind == "budgets" else kind
                         self.assertEqual(list(csv.reader(handle)), [
                             ["command", "step", "unit", column],
-                            ["proof", "proof-build-cached-wide", "proof", values[0]],
+                            ["proof", "proof-build-unestimated", "proof", values[0]],
                             ["proof", "proof-syntax", "proof", values[1]],
                         ])
                 with open(os.path.join(files, "machine.csv"), encoding="utf-8") as handle:
@@ -890,9 +961,10 @@ class Tests(unittest.TestCase):
             heads = [step[0].strip() for step in steps]
             expected = ["- name: Name the results"]
             if name != "design-readiness.yml":
-                expected += ["- uses: actions/download-artifact@v4", "- name: Check the stage files"]
-                self.assertIn("pattern: stages-*", "\n".join(steps[1]))
-                self.assertIn("path: ${{ runner.temp }}/junit", "\n".join(steps[1]))
+                expected += ["- name: Check the stage files"]
+                self.assertIn("gh api --paginate --slurp", "\n".join(steps[1]))
+                self.assertIn("max_by(.created_at)", "\n".join(steps[1]))
+                self.assertNotIn("gh run download", "\n".join(steps[1]))
             expected += ["- uses: actions/upload-artifact@v4"] * 2
             self.assertEqual(heads, expected, name)
             results_upload = "\n".join(steps[-2])
@@ -1081,6 +1153,48 @@ class Tests(unittest.TestCase):
             subprocess.run(command, check=True)
             self.assertEqual(sorted(os.listdir(os.path.join(out, "windows"))), ["io-hosts.budgets.csv", "io-hosts.seconds.csv"])
 
+    def stage_tools(self, directory, listings=(), artifacts=(), jobs=None):
+        """Fake `gh` and `sleep` first on PATH for a step that waits for artifacts.
+
+        `artifacts` maps a key to either a list of (job directory, command)
+        pairs, an artifact of that name with the two stage files of each, or
+        to a dict that sets `name`, `id`, `created_at`, `expired` and `files`
+        (member path to text) itself. The run's list at the n-th call is
+        `listings[n]`, keys of `artifacts`, one artifact to a page (the last
+        listing repeats; none at all lists nothing); `gh api .../zip` serves an
+        artifact's files as a ZIP. A key with no artifact lists as a bare name,
+        which is all fast.yml's step reads. `sleep` records its argument and
+        does not wait. Returns the environment to run the step with and the
+        directory that records the calls."""
+        tools = os.path.join(directory, "tools")
+        state = os.path.join(directory, "gh-state")
+        os.makedirs(tools)
+        os.makedirs(state)
+        specs = {}
+        for index, (key, value) in enumerate(dict(artifacts).items()):
+            if isinstance(value, dict):
+                specs[key] = {"name": key, "id": 1000 + index, "created_at": "2026-12-16T12:00:00Z",
+                              "expired": False, **value}
+            else:
+                files = {f"{job}/{command}.{kind}.csv": f"{kind}\n" for job, command in value
+                         for kind in ("seconds", "budgets")}
+                specs[key] = {"name": key, "id": 1000 + index, "created_at": "2026-12-16T12:00:00Z",
+                              "expired": False, "files": files}
+        with open(os.path.join(state, "state.json"), "w", encoding="utf-8") as handle:
+            json.dump({"listings": [list(listing) for listing in listings], "artifacts": specs}, handle)
+        if jobs is not None:
+            with open(os.path.join(state, "jobs.json"), "w", encoding="utf-8") as handle:
+                json.dump(jobs, handle)
+        gh = os.path.join(tools, "gh")
+        with open(gh, "w", encoding="utf-8") as handle:
+            handle.write(FAKE_GH)
+        sleep = os.path.join(tools, "sleep")
+        with open(sleep, "w", encoding="utf-8") as handle:
+            handle.write('#!/bin/sh\necho "$1" >> "$FAKE_STATE/sleeps"\n')
+        os.chmod(gh, 0o755)
+        os.chmod(sleep, 0o755)
+        return {"PATH": tools + os.pathsep + os.environ["PATH"], "FAKE_STATE": state}, state
+
     def stage_check(self, workflows):
         scripts = []
         for workflow in workflows:
@@ -1145,6 +1259,11 @@ class Tests(unittest.TestCase):
             ("invalid UTF-8 filename", [bad_name_zip], bad_name_zip, "42.*ZIP.*utf-8"),
             ("CRC failure after successful members", [bad_crc_zip], bad_crc_zip, "42.*ZIP.*Bad CRC-32"),
         )
+        # Each failed attempt that is retried says why on stderr, which the run's
+        # log shows and this test must not send to the log of the check that
+        # runs it.
+        causes = {"temporary absence": "gh: HTTP 404", "temporary timeout": "download timed out",
+                  "persistent absence": "gh: HTTP 404", "wrong bytes": "downloaded bytes did not match the upload digest"}
         for name, answers, expected_bytes, error in cases:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
                 env = {"RUNNER_TEMP": directory, "GITHUB_REPOSITORY": "test/repo",
@@ -1152,13 +1271,19 @@ class Tests(unittest.TestCase):
                        "ARTIFACT_DIGEST": hashlib.sha256(expected_bytes).hexdigest()}
                 responses = [subprocess.CompletedProcess(command, 0, stdout=answer) if isinstance(answer, bytes)
                              else answer for answer in answers]
+                diagnostics = io.StringIO()
                 with (patch.dict(os.environ, env), patch.object(subprocess, "run", side_effect=responses) as call,
-                      patch.object(time, "sleep") as wait, contextlib.redirect_stdout(io.StringIO())):
+                      patch.object(time, "sleep") as wait, contextlib.redirect_stdout(io.StringIO()),
+                      contextlib.redirect_stderr(diagnostics)):
                     if error:
                         with self.assertRaisesRegex(SystemExit, error):
                             exec(code, {})
                     else:
                         exec(code, {})
+                retried = diagnostics.getvalue().splitlines()
+                self.assertEqual(len(retried), len(answers) - 1 if name in causes else 0, retried)
+                for number, line in enumerate(retried, start=1):
+                    self.assertEqual(line, f"test-results artifact 42: download attempt {number} failed: {causes[name]}")
                 self.assertEqual(call.call_count, len(answers))
                 self.assertEqual(wait.call_count, len(answers) - 1)
                 for attempted in call.call_args_list:
@@ -1181,9 +1306,12 @@ class Tests(unittest.TestCase):
             windows = "completion-windows (windows-latest)"
             write_stages("io-hosts", linux, linux, out, [record])
 
+            tools, _ = self.stage_tools(os.path.join(directory, "fake"))
+
             def run(jobs):
                 return subprocess.run(["sh", "-ec", script], capture_output=True, text=True,
-                                      env={**os.environ, "RUNNER_TEMP": directory, "STAGE_COMMAND": "io-hosts",
+                                      env={**os.environ, **tools, "RUNNER_TEMP": directory, "STAGE_COMMAND": "io-hosts",
+                                           "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo",
                                            "STAGE_JOBS": json.dumps(dict.fromkeys(jobs, "success"))})
 
             self.assertEqual(run([]).returncode, 0)
@@ -1198,7 +1326,9 @@ class Tests(unittest.TestCase):
             self.assertIn(windows + "/io-hosts.budgets.csv", partial.stderr)
 
     def test_a_failed_matrix_checks_each_successful_job_even_with_another_complete_pair(self):
-        script = self.stage_check(("gate", "sanitizers", "map-sanitizers"))
+        scripts = {"gate": self.stage_check(("gate",)), "sanitizers": self.stage_check(("sanitizers", "map-sanitizers"))}
+        scripts["map-sanitizers"] = scripts["sanitizers"]
+        self.assertEqual(len({stage_judge(script) for script in scripts.values()}), 1)
         matrices = {
             "gate": (["static (ubuntu-24.04)", "unit 1 of 4 (ubuntu-24.04)", "static (macos-15)"],
                      " of abc", ""),
@@ -1219,23 +1349,16 @@ class Tests(unittest.TestCase):
                 if len(jobs) == 3:
                     write_stages(command, jobs[2] + suffix, jobs[2], out, [record])
                 listed = [{"name": job + suffix, "conclusion": conclusion} for job, conclusion in zip(jobs, outcomes)]
-                response = os.path.join(directory, "response.json")
-                gh = os.path.join(directory, "gh")
-                with open(gh, "w", encoding="utf-8") as handle:
-                    handle.write('#!/bin/sh\n[ "$1 $2 $3" = "api --paginate --slurp" ] || exit 2\n'
-                                 '[ "$4" = "repos/test/repo/actions/runs/1/jobs?filter=latest&per_page=100" ] || exit 2\n'
-                                 'cat "$JOBS_RESPONSE"\n')
-                os.chmod(gh, 0o755)
-                env = {**os.environ, "RUNNER_TEMP": directory, "STAGE_COMMAND": command,
+                tools, state = self.stage_tools(os.path.join(directory, "fake"))
+                env = {**os.environ, **tools, "RUNNER_TEMP": directory, "STAGE_COMMAND": command,
                        "GATE_JOBS": json.dumps(jobs if command == "gate" else []), "STAGE_JOB_SUFFIX": suffix,
                        "MATRIX_RESULT": "failure", "MATRIX_SIZE": str(len(jobs)), "MATRIX_JOB_PREFIXES": prefixes,
-                       "GITHUB_REPOSITORY": "test/repo", "GITHUB_RUN_ID": "1", "JOBS_RESPONSE": response,
-                       "PATH": directory + os.pathsep + os.environ["PATH"]}
+                       "GITHUB_REPOSITORY": "test/repo", "GITHUB_RUN_ID": "1"}
 
                 def run(listing, **overrides):
-                    with open(response, "w", encoding="utf-8") as handle:
+                    with open(os.path.join(state, "jobs.json"), "w", encoding="utf-8") as handle:
                         json.dump([{"jobs": listing[:1]}, {"jobs": listing[1:]}], handle)
-                    return subprocess.run(["sh", "-ec", script], capture_output=True, text=True,
+                    return subprocess.run(["sh", "-ec", scripts[command]], capture_output=True, text=True,
                                           env={**env, **overrides})
 
                 lost = run(listed)
@@ -1250,6 +1373,172 @@ class Tests(unittest.TestCase):
                 self.assertEqual(run([], MATRIX_RESULT="skipped").returncode, 0)
                 if command == "gate":
                     self.assertIn(failed + f"/{command}.budgets.csv", run([], MATRIX_RESULT="success").stderr)
+
+    def test_stage_files_are_awaited_until_the_run_lists_them(self):
+        # A freshly uploaded artifact can be missing from the run's list for a
+        # moment. The step lists again after waits of 5, 10, 20 and 40 seconds
+        # and judges as before; the first pass runs under `sh -ec`, where a
+        # listing of nothing must not end the step before the judge ran.
+        script = self.stage_check(("io-hosts", "proof"))
+        linux, windows = "completion-linux (ubuntu-24.04)", "completion-windows (windows-latest)"
+        artifacts = {"stages-io-hosts-completion-linux": [(linux, "io-hosts")],
+                     "stages-io-hosts-completion-windows": [(windows, "io-hosts")]}
+        both = list(artifacts)
+        waits = ["0", "5", "10", "20", "40"]
+        cases = (
+            ("listed at once", [both], 0, waits[:1], []),
+            ("listed after two waits", [[], [], both], 0, waits[:3], []),
+            ("one listed late", [both[:1], both], 0, waits[:2], []),
+            ("never listed", [[]], 1, waits, [linux, windows]),
+            ("one never listed", [both[:1]], 1, waits, [windows]),
+        )
+        for name, listings, status, slept, missing in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                tools, state = self.stage_tools(os.path.join(directory, "fake"), listings, artifacts)
+                run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
+                    **os.environ, **tools, "RUNNER_TEMP": directory, "STAGE_COMMAND": "io-hosts",
+                    "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo",
+                    "STAGE_JOBS": json.dumps({linux: "success", windows: "success"})})
+                self.assertEqual(run.returncode, status, run.stderr)
+                with open(os.path.join(state, "sleeps"), encoding="utf-8") as handle:
+                    self.assertEqual(handle.read().split(), slept)
+                if status == 0:
+                    # The artifacts are put together under the one directory the results are published from.
+                    for job in (linux, windows):
+                        self.assertTrue(os.path.isfile(os.path.join(directory, "junit", job, "io-hosts.seconds.csv")))
+                        self.assertTrue(os.path.isfile(os.path.join(directory, "junit", job, "io-hosts.budgets.csv")))
+                else:
+                    self.assertIn("stage timing collection failed: missing", run.stderr)
+                    for job in missing:
+                        self.assertIn(job + "/io-hosts.seconds.csv", run.stderr)
+
+    def test_a_matrix_waits_until_the_run_lists_every_job_it_ran(self):
+        script = self.stage_check(("sanitizers", "map-sanitizers"))
+        jobs = ["asan conformance 1 of 3", "tsan programs", "asan programs"]
+        artifacts = {"stages-sanitizers-" + job.replace(" ", "-"): [(job, "sanitizers")] for job in jobs}
+        names = list(artifacts)
+        cases = (
+            ("listed late", "success", [names[:2], names], 0, ["0", "5"], ""),
+            ("one never listed", "success", [names[:2]], 1, ["0", "5", "10", "20", "40"],
+             "expected 3 job directories, found 2"),
+            ("skipped", "skipped", [], 0, ["0"], ""),
+        )
+        for name, matrix, listings, status, slept, message in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                tools, state = self.stage_tools(os.path.join(directory, "fake"), listings, artifacts)
+                run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
+                    **os.environ, **tools, "RUNNER_TEMP": directory, "STAGE_COMMAND": "sanitizers",
+                    "MATRIX_RESULT": matrix, "MATRIX_SIZE": "3", "MATRIX_JOB_PREFIXES": "asan |tsan ",
+                    "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo"})
+                self.assertEqual(run.returncode, status, run.stderr)
+                with open(os.path.join(state, "sleeps"), encoding="utf-8") as handle:
+                    self.assertEqual(handle.read().split(), slept)
+                self.assertIn(message, run.stderr)
+
+    def test_the_latest_artifact_of_a_name_is_the_one_collected(self):
+        # The run's list orders artifacts by ID, which is not the order they
+        # were made in: an engine rerun leaves the earlier attempt's artifact
+        # with the higher ID. The step keeps the latest of each name by
+        # creation time and ignores an expired artifact.
+        script = self.stage_check(("io-hosts", "proof"))
+        linux = "completion-linux (ubuntu-24.04)"
+        name = "stages-io-hosts-completion-linux"
+
+        def made(content, **fields):
+            return {"name": name, "files": {f"{linux}/io-hosts.{kind}.csv": content for kind in ("seconds", "budgets")},
+                    **fields}
+
+        artifacts = {"earlier attempt": made("earlier\n", id=9000, created_at="2026-12-16T12:15:18Z"),
+                     "later attempt": made("later\n", id=100, created_at="2026-12-16T12:15:49Z"),
+                     "expired": made("expired\n", id=99999, created_at="2026-12-16T12:16:00Z", expired=True)}
+        with tempfile.TemporaryDirectory() as directory:
+            tools, _ = self.stage_tools(os.path.join(directory, "fake"), [list(artifacts)], artifacts)
+            run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
+                **os.environ, **tools, "RUNNER_TEMP": directory, "STAGE_COMMAND": "io-hosts",
+                "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo",
+                "STAGE_JOBS": json.dumps({linux: "success"})})
+            self.assertEqual(run.returncode, 0, run.stderr)
+            for kind in ("seconds", "budgets"):
+                with open(os.path.join(directory, "junit", linux, f"io-hosts.{kind}.csv"), encoding="utf-8") as handle:
+                    self.assertEqual(handle.read(), "later\n")
+
+    def test_the_four_results_jobs_wait_for_their_stage_files_in_the_same_way(self):
+        # The jobs fetch nothing from the repository, so each carries its own
+        # copy of the step; one copy must not drift from the others.
+        runs = {}
+        for workflow in ("io-hosts", "proof", "sanitizers", "map-sanitizers"):
+            with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertNotIn("actions/download-artifact", text, workflow)
+            [steps] = results_job_steps(text)
+            [check] = [step for step in steps if step[0].strip() == "- name: Check the stage files"]
+            self.assertIn("          GH_TOKEN: ${{ github.token }}", check, workflow)
+            script = step_run(check)
+            judge = stage_judge(script)
+            runs[workflow] = (script.replace(judge, ""), judge)
+        self.assertEqual(len({shell for shell, _ in runs.values()}), 1, "the waiting shell differs between workflows")
+        self.assertEqual(runs["io-hosts"][1], runs["proof"][1])
+        self.assertEqual(runs["sanitizers"][1], runs["map-sanitizers"][1])
+        self.assertEqual(runs["sanitizers"][1], stage_judge(self.stage_check(("gate",))))
+        shell = runs["io-hosts"][0]
+        self.assertIn("for delay in 0 5 10 20 40; do", shell)
+        self.assertIn('select(.name | startswith("stages-"))', shell)
+        self.assertIn("unzip -q -o", shell)
+
+        # Listing a run's artifacts needs the read scope: the jobs that did not
+        # declare it for the workflow take it on the one job that lists.
+        with open(os.path.join(WORKFLOWS, "proof.yml"), encoding="utf-8") as handle:
+            proof = handle.read()
+        self.assertNotIn("\npermissions:", proof)
+        self.assertEqual(proof.count("    permissions:\n      actions: read\n"), 1)
+        self.assertLess(proof.index("  results:\n"), proof.index("    permissions:\n      actions: read\n"))
+        for workflow in ("io-hosts", "sanitizers", "map-sanitizers"):
+            with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
+                self.assertIn("\npermissions:\n  actions: read\n", handle.read(), workflow)
+
+    def test_fast_results_wait_for_the_results_of_every_job_that_succeeded(self):
+        with open(os.path.join(WORKFLOWS, "fast.yml"), encoding="utf-8") as handle:
+            workflow = handle.read()
+        [steps] = results_job_steps(workflow, "results")
+        heads = [step[0].strip() for step in steps]
+        self.assertEqual(heads, ["- name: Wait for the results of every job that succeeded",
+                                 "- uses: actions/upload-artifact/merge@v4"])
+        # The wait fails the job when a result never shows, and the merge still publishes the rest.
+        self.assertIn("        if: ${{ !cancelled() }}", steps[1])
+        self.assertIn("        continue-on-error: true", steps[1])
+        self.assertIn("    permissions:\n      actions: read\n", workflow[workflow.index("  results:\n"):])
+        script = step_run(steps[0])
+        everything = ["success"] * 4
+        jobs = ["tests", "static", "runtime", "proof"]
+        listed = ["junit-" + job for job in jobs]
+        waits = ["0", "5", "10", "20", "40"]
+        cases = (
+            ("listed at once", everything, [listed], 0, waits[:1], ""),
+            ("one listed late", everything, [listed[:1] + listed[2:], listed], 0, waits[:2], ""),
+            ("a successful job never listed", everything, [listed[:3]], 1, waits, "junit-proof"),
+            ("a skipped job is not waited for", ["success", "success", "skipped", "success"],
+             [listed[:2] + listed[3:]], 0, waits[:1], ""),
+            ("a failed job is not waited for", ["success", "success", "success", "failure"],
+             [listed[:3]], 0, waits[:1], ""),
+            ("a cancelled job is not waited for", ["cancelled", "success", "success", "success"],
+             [listed[1:]], 0, waits[:1], ""),
+            ("nothing succeeded", ["skipped", "failure", "skipped", "skipped"], [[]], 0, None, ""),
+        )
+        for name, results, listings, status, slept, message in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                tools, state = self.stage_tools(directory, listings)
+                run = subprocess.run(["sh", "-ec", script], capture_output=True, text=True, env={
+                    **os.environ, **tools, "GITHUB_RUN_ID": "1", "GITHUB_REPOSITORY": "test/repo",
+                    "NEEDS": json.dumps({job: {"result": result} for job, result in zip(jobs, results)})})
+                self.assertEqual(run.returncode, status, run.stderr)
+                if slept is None:
+                    self.assertFalse(os.path.exists(os.path.join(state, "sleeps")))
+                else:
+                    with open(os.path.join(state, "sleeps"), encoding="utf-8") as handle:
+                        self.assertEqual(handle.read().split(), slept)
+                if message:
+                    self.assertIn("::error::", run.stdout)
+                    self.assertIn(message, run.stdout)
 
     def test_the_written_file_is_xml(self):
         import xml.etree.ElementTree as ET
@@ -1323,7 +1612,7 @@ programs::a: test
 
     def test_a_stop_in_the_cases_stops_the_case_running(self):
         cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
-                             "case conformance/one started\ntest conformance/one ... ok\n"
+                             "case conformance/one started\ntest conformance/one ... ok <1.500s>\n"
                              "case conformance/two started\n")
         result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
                              ["conformance/one", "conformance/two", "conformance/three"], {}, cases_log, 60)
@@ -1331,6 +1620,9 @@ programs::a: test
         self.assertIsNone(cases["conformance/one"].find("*"))
         self.assertTrue(cases["conformance/two"].find("error").get("message").startswith(STOPPED))
         self.assertTrue(cases["conformance/three"].find("skipped").get("message").startswith(NOT_RUN))
+        self.assertEqual(cases["conformance/one"].get("time"), "1.500")
+        self.assertIsNone(cases["conformance/two"].get("time"))
+        self.assertIsNone(cases["conformance/three"].get("time"))
 
     def test_a_result_line_with_its_seconds_gives_the_testcase_a_time(self):
         log = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
@@ -1388,14 +1680,70 @@ programs::a: test
 
     def test_a_stop_in_the_entries_stops_the_entry_running_and_not_runs_the_rest(self):
         cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
-                             "case ledger/one started\ntest ledger/one ... ok\n"
+                             "case ledger/one started\ntest ledger/one ... ok <0.250s>\n"
                              "case ledger/two started\n")
         result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
                              ["ledger/one", "ledger/two", "ledger/three"], {}, cases_log, 60)
         cases = self.cases(result)
         self.assertIsNone(cases["ledger/one"].find("*"))
+        # The time of the entry that finished stands beside the two that did not.
+        self.assertEqual(cases["ledger/one"].get("time"), "0.250")
+        self.assertIsNone(cases["ledger/two"].get("time"))
+        self.assertIsNone(cases["ledger/three"].get("time"))
         self.assertTrue(cases["ledger/two"].find("error").get("message").startswith(STOPPED))
         self.assertTrue(cases["ledger/three"].find("skipped").get("message").startswith(NOT_RUN))
+
+    def test_named_cases_and_entries_beside_an_ordinary_test_each_have_their_own_time(self):
+        ordinary = self.log("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
+                            "test a::b ... ok <0.500s>\ntest result: ok. 1 passed\n")
+        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                             "case conformance/nope: no case of the manifest has this id\n"
+                             "case conformance/good started\ntest conformance/good ... ok <0.842s>\n"
+                             "case conformance/bad started\ncase conformance/bad said   Fail bad want Accept\n"
+                             "test conformance/bad ... FAILED <0.031s>\n"
+                             "case ledger/quick started\ntest ledger/quick ... ok <0.000s>\n"
+                             "case ledger/gap started\n"
+                             "case ledger/gap said unsupported under the draft's rules: a capability\n"
+                             "test ledger/gap ... ok <0.120s>\n"
+                             "case ledger/gone started\n"
+                             "case ledger/gone said has no target: a removed case runs nothing\n"
+                             "test ledger/gone ... ok\n"
+                             "test conformance::adapter::the_corpus ... FAILED <1.100s>\n"
+                             "test result: FAILED. 0 passed; 1 failed\n")
+        names = ["a::b", "conformance/good", "conformance/bad", "conformance/nope",
+                 "ledger/quick", "ledger/gap", "ledger/gone"]
+        result = job_results("tests", [ordinary], False, [("failure", "Run the named tests")],
+                             "Run the named tests", names, {}, cases_log, None,
+                             [("m::walk", "walks every case")])
+        cases = self.cases(result)
+        self.assertEqual(set(cases), {"a::b", "conformance/good", "conformance/bad", "ledger/quick",
+                                      "ledger/gap", "ledger/gone", "m::walk"})
+        self.assertEqual(cases["a::b"].get("time"), "0.500")
+        self.assertEqual(cases["conformance/good"].get("time"), "0.842")
+        # A failed case keeps its detail and its time.
+        self.assertEqual(cases["conformance/bad"].get("time"), "0.031")
+        self.assertIn("want Accept", cases["conformance/bad"].find("failure").text)
+        # A run that took under a millisecond is a time; an entry that ran nothing has none.
+        self.assertEqual(cases["ledger/quick"].get("time"), "0.000")
+        self.assertEqual(cases["ledger/gap"].get("time"), "0.120")
+        self.assertIsNone(cases["ledger/gone"].get("time"))
+        self.assertIn("no target", cases["ledger/gone"].find("system-out").text)
+        # A refused name did no work, and the corpus test's own seconds are no case's.
+        self.assertIsNone(cases["m::walk"].get("time"))
+        self.assertNotIn("conformance::adapter::the_corpus", cases)
+
+    def test_a_log_whose_cases_have_no_seconds_still_reads_with_no_time(self):
+        cases_log = self.log("     Running tests/corpus.rs (target/gate/deps/corpus-4e5f)\n"
+                             "case conformance/old started\ntest conformance/old ... ok\n"
+                             "case ledger/old started\ntest ledger/old ... FAILED\n"
+                             "test result: FAILED. 0 passed; 1 failed\n")
+        result = job_results("tests", [], False, [("failure", "Run the named tests")], "Run the named tests",
+                             ["conformance/old", "ledger/old"], {}, cases_log, None)
+        cases = self.cases(result)
+        self.assertEqual(set(cases), {"conformance/old", "ledger/old"})
+        self.assertIsNone(cases["conformance/old"].get("time"))
+        self.assertIsNone(cases["ledger/old"].get("time"))
+        self.assertIsNotNone(cases["ledger/old"].find("failure"))
 
     def test_a_refused_name_is_a_failed_test_that_says_what_to_name(self):
         why = "m::walk walks every case; name conformance/<id> for the part you changed"

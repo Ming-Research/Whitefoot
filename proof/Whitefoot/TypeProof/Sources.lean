@@ -32,8 +32,10 @@ def preludeResults (cx : TCtx) (n : String) (sig : Modules.Sig) : Bool :=
     x.kind != "&" && (elabTy sc none default x.ty).toOption.any
       (resultTemplate cx.inv (typeBinders sig.generics).length (constBinders sig.generics).length)
 
-/-- Check the inputs at the same uses as callTy and exprTy. A table
-disagreement is a failed premise about the supplier, never a diagnostic. -/
+/-- Check the inputs at the same uses as callTy and exprTy, each at the
+operand list they pass: both infix operands, or every operand of an
+operation call (`operandTypes`). A table disagreement is a failed premise
+about the supplier, never a diagnostic. -/
 def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
   let pt := some i
   let operand := fun a => (Id.run ((atomTy cx pt a).run {})).1.bind MT.ownedTy?
@@ -50,9 +52,9 @@ def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
     | some (.op n) =>
       -- callTy asks the supplier only for the list a complete expansion
       -- gives once it agrees with the family's arity.
-      match (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes n) with
-      | some args => agrees n args (c.args.filterMap fun x => operand x.2)
-      | none => true
+      match (expandArgs cx.sc pt c.site c.targs).1.bind (operationTypes n), operandTypes cx pt c with
+      | some args, some tys => agrees n args tys
+      | _, _ => true
     | some (.prelude n) =>
       match cx.sc.l3.prelSig n with
       | some sig => preludeResults cx n sig
@@ -62,7 +64,7 @@ def externalAt (cx : TCtx) (i : Nat) (e : Modules.ExprW) : Bool :=
 /-- CONST-1 reads the receiving header independently of the result
 template. A literal has no name whose type could expose a noninteger
 receiver. Include raw function arguments and introduced interfaces. -/
-private def integerReceivers (sc : NameScope) : Bool :=
+def integerReceivers (sc : NameScope) : Bool :=
   (sc.d.constSlots sc).all fun slot =>
     match slot.receiver with
     | some ty => ty.intRange?.isSome
@@ -79,6 +81,22 @@ def externalResults (pr : Params) (l3 : L3Params) (p : Program) : Bool :=
 
 def ExternalResults (pr : Params) (l3 : L3Params) (p : Program) : Prop :=
   externalResults pr l3 p = true
+
+/-- The receivers of a unit declaration's const slots, and of each
+interface it introduces, are integer types. -/
+theorem ExternalResults.receivers {pr : Params} {l3 : L3Params} {p : Program}
+    (h : ExternalResults pr l3 p) {m f d} (hm : m ∈ p.unitModules) (hd : (f, d) ∈ moduleDecls p m) :
+    integerReceivers (NameScope.of pr l3 p m f d) = true ∧
+      ∀ g ∈ d.header.generics, g.kind = "interface" → ∀ r src,
+        groupScope (NameScope.of pr l3 p m f d) g = some (r, src) → integerReceivers src = true := by
+  unfold ExternalResults externalResults at h
+  have each := List.all_eq_true.mp (List.all_eq_true.mp h m hm) (f, d) hd
+  simp only [Bool.and_eq_true, List.all_eq_true] at each
+  obtain ⟨⟨own, groups⟩, _⟩ := each
+  refine ⟨own, fun g hg kind r src get => ?_⟩
+  have one := groups g hg
+  simp [kind, get] at one
+  exact one
 
 def OwnHeap (inv : Inventory) (t : Ty) : Prop :=
   let storage := (rowOf inv t).storage
@@ -272,14 +290,14 @@ def ForwardedNames (sc : NameScope) (pt : Point) (g : Modules.Generic) : Prop :=
   ∀ n ∈ g.binders, Modules.isTypeId n = false →
     ∃ l, lookup sc (constNameUse n pt default) = .ok (.local l)
 
-/-- Record occurrences distinguish declarations in different files. -/
-def constDeclarations (p : Program) : List (Modules.FileId × Modules.DeclView) :=
-  p.records.flatMap fun (f, v) => v.decls.map (f, ·)
+/-- The same finite cover used by the full argument reader, including
+distinct scopes of a declaration in a shared record. -/
+abbrev constDeclarations := FullArguments.keys
 
 /-- Local FN-3 inputs along the binding paths of a written list. Each
 descent removes the declaration it visits. Siblings may use it again.
 Expands.atom already excludes an ordinary reading of a group. -/
-inductive ConstSourceInputs : NameScope → Point → List (Modules.FileId × Modules.DeclView) →
+inductive ConstSourceInputs : NameScope → Point → List FullArguments.Key →
     List Modules.TyW → Prop where
   | nil {sc pt ds} : ConstSourceInputs sc pt ds []
   | ordinary {sc pt ds it rest} :
@@ -296,7 +314,7 @@ inductive ConstSourceInputs : NameScope → Point → List (Modules.FileId × Mo
       scopeOf sc r b = some src → b.bindsTo = some (target, args) →
       (∃ ir iface cls, groupTarget src none default target = some (.iface ir iface) ∧
         lookup src (constNominalUse target none) = .ok (.target (.decl ir iface) cls)) →
-      ds = before ++ (src.f, b) :: after →
+      ds = before ++ FullArguments.key src :: after →
       ConstSourceInputs src none (before ++ after) args → ConstSourceInputs sc pt ds rest →
       ConstSourceInputs sc pt ds ([.name q 0] :: rest)
 
@@ -345,13 +363,13 @@ def ConstCoverage (sc : NameScope) (errors : List Staged) : Prop :=
     (ConstSourceInputs sc pt (constDeclarations sc.p) items → ∀ xs, Expands sc pt s items xs →
       ConstExpansion sc errors root head pt s dom q items xs)
 
-/-- Declaration facts for one symbolic argument of an application (#1379).
-The collector can report an arithmetic fault even with no receiver. Read
-the parameter at that position independently from the declaration. -/
+/-- Declaration facts for one argument of an application, symbolic or
+closed (#1379, #1318). The collector can report an arithmetic fault even
+with no receiver. Read the parameter at that position independently from
+the declaration. -/
 def ConstApplicationFacts (sc : NameScope) : Prop :=
   ∀ (slot : ConstSlot) a,
     elabConst slot.source slot.point slot.sites.argument slot.value = .ok a →
-    a.closed = false →
     (slot ∈ sc.d.constSlots sc ∨ ∃ ty, WrittenConst sc slot ty) →
     ∀ pt s dom q items, ConstApplication sc slot.root slot.head pt s dom q items →
       ConstHeadAgrees sc pt s dom q ∧
@@ -369,6 +387,41 @@ def ConstContext (sc : NameScope) (ρ : List CArg) (src : NameScope) (σ : List 
   (src = sc ∧ σ = ρ) ∨
   ∃ gi : Nat, ∃ g r, sc.d.header.generics[gi]? = some g ∧ g.kind = "interface" ∧
     groupScope sc g = some (r, src) ∧ σ = (constants (forwards sc gi g)).map (CArg.subst ρ)
+
+/-- The elaboration of a written const argument of a unit declaration
+with no generic parameters, which the empty substitution instantiates,
+and each operand of such an expression. -/
+inductive ClosedConst (pr : Params) (l3 : L3Params) (p : Program) : CArg → Prop where
+  | written (m f d slot ty c) : m ∈ p.unitModules → (f, d) ∈ moduleDecls p m →
+      d.header.generics = [] → WrittenConst (NameScope.of pr l3 p m f d) slot ty →
+      elabConst slot.source slot.point slot.sites.argument slot.value = .ok c → ClosedConst pr l3 p c
+  | left (o x y) : ClosedConst pr l3 p (.op o x y) → ClosedConst pr l3 p x
+  | right (o x y) : ClosedConst pr l3 p (.op o x y) → ClosedConst pr l3 p y
+
+/-- Where a const of an expanded use of `sc` comes from: a parameter of
+`sc`; the elaboration of one of its written const arguments; the
+elaboration of a written const argument of an introduced interface,
+substituted by that introduction's forwarding; a const of a declaration
+with no parameters, alone or, read in an introduced interface, substituted
+by its forwarding; or an operand of one of these. The cases follow the
+two branches of `ConstContext` and the empty vector. A member's signature
+names a binding's consts in the interface's scope, and the forwarding folds
+an operation over two literals, so the substituted closed const is a
+source of its own (#1553, `Fixtures/ConstsTracedProbe.lean`). -/
+inductive ConstFrom (sc : NameScope) : CArg → Prop where
+  | param (k : Nat) : ConstFrom sc (.param k)
+  | written (slot ty c) : WrittenConst sc slot ty →
+      elabConst slot.source slot.point slot.sites.argument slot.value = .ok c → ConstFrom sc c
+  | member (gi g r src slot ty c) : sc.d.header.generics[gi]? = some g → g.kind = "interface" →
+      groupScope sc g = some (r, src) → WrittenConst src slot ty →
+      elabConst slot.source slot.point slot.sites.argument slot.value = .ok c →
+      ConstFrom sc (c.subst (constants (forwards sc gi g)))
+  | memberClosed (gi g r src c) : sc.d.header.generics[gi]? = some g → g.kind = "interface" →
+      groupScope sc g = some (r, src) → ClosedConst sc.pr sc.l3 sc.p c →
+      ConstFrom sc (c.subst (constants (forwards sc gi g)))
+  | closed (c) : ClosedConst sc.pr sc.l3 sc.p c → ConstFrom sc c
+  | left (o x y) : ConstFrom sc (.op o x y) → ConstFrom sc x
+  | right (o x y) : ConstFrom sc (.op o x y) → ConstFrom sc y
 
 /-- Field faults depend only on the instantiated declaration. Attach a
 request to the report after choosing one visit for this key. -/
@@ -467,6 +520,60 @@ def ConstArgumentSources : Prop :=
 ConstApplications combines expansion, position and receiver facts here. -/
 def ConstApplicationSources : Prop :=
   ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → L3.ConstApplications pr l3 p
+
+/-- CONST-1 reads the value CONST-2 gives a name of a const argument whose
+declared type is the receiver's integer type. With the prelude's value
+names given no class, such a name finds a program const, whose declared
+type `ctermTy` always reads. Where it reads none the type premise holds
+vacuously, and the statement still asks for the value (#1318, #1551). -/
+def ConstNameValues : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      let sc := NameScope.of pr l3 p m f d
+      ∀ (s : String) pt site (t : Modules.Target) (cls : DeclClass) (ty : Ty),
+        lookup sc (constNameUse s pt site) = .ok (.target t cls) → ty.intRange?.isSome = true →
+        (∀ tt, ctermTy sc pt site (.name s) = some tt → tt = ty) →
+        ∃ n, constNameInt sc pt site s = some n
+
+/-- #1553. In an accepted program every const of a written use or a
+signature item of a unit declaration, at any depth, nested applications,
+binding entries and forwarded groups included, has a source `ConstFrom`
+names; every const of the type of a constant the declaration reads is a
+const of that constant's declaration (`ClosedConst`).
+`TypeProof/ConstsTraced.lean` proves it from `ConstApplicationSources`. -/
+def ConstsTraced : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u →
+    ∀ m ∈ p.unitModules, ∀ f d, (f, d) ∈ moduleDecls p m →
+      let sc := NameScope.of pr l3 p m f d
+      (∀ a, ((∃ s, L3.Use sc s a) ∨ L3.SignatureItem sc a) →
+        ∀ c, L3.Subterm a (.constant c) → L3.ConstFrom sc c) ∧
+      ∀ s src, (s, src) ∈ L3.constantSources sc →
+        ∀ a, L3.ItemAt src none src.d.site src.d.constTy a →
+          ∀ c, L3.Subterm a (.constant c) → L3.ClosedConst pr l3 p c
+
+/-- #1554. Under MOD-15 a defined function's interface declaration, which
+callers and `Inferred.signature` read, has no failed const question at a
+literal vector at which its definition has none. `boundaryConstsQuiet_of`
+derives it from `L3.InterfaceSlotsCovered` and `L3.InterfaceGroupsQuiet`,
+which #1607 proves. -/
+def BoundaryConstsQuiet : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
+    ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
+      ∀ ρ : List CArg, ρ.length = (constBinders sc.d.header.generics).length →
+        (∀ c ∈ ρ, ∃ n, c = .lit n) → L3.constQuestions sc ρ = [] → L3.constQuestions sb ρ = []
+
+/-- #1554. Under MOD-15 a defined function's interface declaration, whose
+header a caller's const arguments are checked against, expands to a const
+parameter of the same type at each position as its definition does.
+Like `BoundaryConstsQuiet` it failed on an interface group introduction
+naming a binding, whose binders `expandParams` classes by spelling
+(`BindingGroup` in `Fixtures/RootValuesProbe.lean`), which FN-3's condition
+3 now refuses (#1554); #1607 proves both. -/
+def BoundaryConstTypes : Prop :=
+  ∀ pr l3 sel p u, L3.ModulesPass pr l3 sel p u → (∀ m ∈ p.unitModules, Modules.mod15 pr p m = []) →
+    ∀ r sc sb, L3.ScopeOf pr l3 p r sc → L3.Defined pr l3 p r sc → L3.boundaryScope pr l3 p r = some sb →
+      ∀ j, slotReceiver (expandParams sc sc.d.header.generics) j =
+        slotReceiver (expandParams sb sb.d.header.generics) j
 
 /-- Even when a work queue is too short, its one-step projections must
 agree with Storage and Parts on each complete encoding. -/

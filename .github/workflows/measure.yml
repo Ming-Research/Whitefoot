@@ -28,9 +28,9 @@ name: measure
 # before it times, such as a build from nothing. In each round the step that times runs each piece once in each
 # checkout, in an order that rotates by the round's number, so that no side always runs first. It runs on a machine the
 # installation names engine-only, one with no job but the engine's: the engine sent no new run to the machine from the
-# moment it was asked for this slice, and dispatched this slice once the runs it had sent there had ended, so the
-# machine is the slice's alone and no gate is taken. The engine runs one slice at a time on the machine, so measurements
-# do not wait for each other within a slice, and one that waits takes its turn between two slices of another.
+# moment it was asked for this slice, and dispatched this slice once the runs it had sent there had ended. The engine
+# runs one slice at a time on the machine. The workflow shares the host check lock to protect files from processes
+# that can outlive a cancelled job.
 #
 # It uploads what it measured as `measurement.csv` in the artifact `measurement`, which the engine reads by the
 # measurement's declaration (crates/carry/src/host/github/metrics.rs): the columns `side,round,piece,took` and then each
@@ -118,6 +118,7 @@ jobs:
       # Where the scratch directories are made: in memory, so that what a measurement writes there, such as its builds,
       # costs the disk nothing and is gone after the run.
       SCRATCH_ROOT: /dev/shm
+      MEASURE_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}.git
       COMMIT: ${{ inputs.commit }}
       BASE: ${{ inputs.base }}
       MEASURE: ${{ inputs.measure }}
@@ -133,54 +134,77 @@ jobs:
         run: |
           read -r uptime _ < /proc/uptime
           printf 'started=%s\n' "${uptime%%.*}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.commit }}
-          path: candidate
-          # The base is a commit of main, and the commit a branch of its own.
-          fetch-depth: 0
-          # No later step pushes, so the token is not left in the checkout, which the runner keeps.
-          persist-credentials: false
-      # The harness and the details collector, at the commit of this file.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: harness
-          sparse-checkout: |
-            ci/measure.py
-            .github/stage-measurement-details.sh
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      # The two checkouts of the base, and the scratch directory the measurement keeps its files under. The directory
-      # is named by the runner, and a runner runs one job at a time, so what this runner's directory holds when a job
-      # begins was left by a job that has ended (one stopped before it could remove it) and is removed. Another
-      # runner's directory, which a job of the same machine may be using, is never touched, whatever else runs there.
-      - name: Make the checkouts of the base and the scratch directory
-        working-directory: candidate
+      # Only the guard itself is fetched before acquiring the reservation. Its
+      # file has a unique name in the runner's job-temporary directory.
+      - name: Load the reservation guard
         run: |
           set -euo pipefail
-          git rev-parse --verify --quiet "$BASE^{commit}" > /dev/null || { echo "::error::$BASE is no commit of this repository"; exit 1; }
-          git worktree add --detach -q "$RUNNER_TEMP/base" "$BASE"
-          git worktree add --detach -q "$RUNNER_TEMP/twin" "$BASE"
+          guard=$(mktemp "$RUNNER_TEMP/whitefoot-measure-guard.XXXXXX")
+          curl --fail --silent --show-error --output "$guard" \
+            "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_WORKFLOW_SHA/ci/measure-lock.py"
+          printf 'MEASURE_GUARD=%s\n' "$guard" >> "$GITHUB_ENV"
+      # A cancelled job can still have checkout writers. The fetch, checkout
+      # and worktree operations use the same scope as the other guarded phases.
+      - name: Make the checkouts of the base and the scratch directory
+        run: |
+          exec python3 -I "$MEASURE_GUARD" run setup bash -euo pipefail -s <<'SETUP'
+          checkout_in_progress=.measurement-checkout-in-progress
+          if [[ -e "$checkout_in_progress" ]]; then
+            # An interrupted fetch can leave ref locks even when reset works.
+            echo 'Recreating the candidate after an incomplete checkout.'
+            rm -rf -- candidate
+          fi
+          touch "$checkout_in_progress"
+          if [[ -d candidate/.git ]]; then
+            git -C candidate worktree remove --force --force "$RUNNER_TEMP/base" 2>/dev/null || true
+            git -C candidate worktree remove --force --force "$RUNNER_TEMP/twin" 2>/dev/null || true
+            if ! git -C candidate reset --quiet --hard || ! git -C candidate clean -qffdx ||
+               ! git -C candidate config remote.origin.url "$MEASURE_REPOSITORY"; then
+              # An interrupted checkout can leave Git's own lock files behind.
+              rm -rf -- candidate
+            fi
+          fi
+          rm -rf -- "${RUNNER_TEMP:?}/base" "$RUNNER_TEMP/twin"
+          if [[ ! -d candidate/.git ]]; then
+            rm -rf -- candidate
+            git init -q candidate
+            git -C candidate remote add origin "$MEASURE_REPOSITORY"
+          fi
+          GIT_TERMINAL_PROMPT=0 git -C candidate fetch --quiet --prune --no-auto-maintenance --no-recurse-submodules --no-tags origin \
+            '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' "$COMMIT" "$BASE" "$GITHUB_WORKFLOW_SHA"
+          git -C candidate checkout --quiet --force --detach "$COMMIT"
+          git -C candidate worktree add --force --force --detach -q "$RUNNER_TEMP/base" "$BASE"
+          git -C candidate worktree add --force --force --detach -q "$RUNNER_TEMP/twin" "$BASE"
+          rm -- "$checkout_in_progress"
+          rm -rf -- harness
+          mkdir -p harness/ci harness/.github
+          for path in ci/measure.py .github/stage-measurement-details.sh; do
+            git -C candidate show "$GITHUB_WORKFLOW_SHA:$path" > "harness/$path"
+          done
           scratch="$SCRATCH_ROOT/whitefoot-measure-$RUNNER_NAME"
           if [ -e "$scratch" ]; then echo "Removing $scratch, which an earlier job of this runner left."; fi
           rm -rf "${scratch:?}"
           mkdir -p "$scratch"
           echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
           printf 'base %s\ncandidate %s\nrounds %s to %s\npieces %s\nrunner %s, %s processors\n' "$BASE" "$COMMIT" "$FIRST" "$((FIRST + ROUNDS - 1))" "${PIECES:-all}" "$(uname -srm)" "$(nproc)"
+          SETUP
       - name: Prepare the measurement
         run: |
           set -euo pipefail -f
-          python3 -I harness/ci/measure.py prepare "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
+          exec python3 -I "$MEASURE_GUARD" run prepare \
+            python3 -I harness/ci/measure.py prepare \
+            "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
             --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES"
       - name: Time the measurement
         id: time
         run: |
-          set -euo pipefail -f
+          exec python3 -I "$MEASURE_GUARD" run time bash -euo pipefail -f -s <<'TIME'
           mkdir -p "$RUNNER_TEMP/measurement"
           rm -f "$RUNNER_TEMP/measurement/measurement.csv"
           python3 -I harness/ci/measure.py time "$MEASURE" --base "$RUNNER_TEMP/base" --twin "$RUNNER_TEMP/twin" \
             --candidate candidate --scratch "$SCRATCH" --arguments="$ARGUMENTS" --pieces="$PIECES" \
             --first "$FIRST" --rounds "$ROUNDS" --out "$RUNNER_TEMP/measurement/measurement.csv"
+          TIME
       # The engine reads this CSV. Upload it before spending time on optional details.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
@@ -224,7 +248,8 @@ jobs:
             exit 0
           fi
           staging=$(mktemp -d "$RUNNER_TEMP/measurement-details.XXXXXX")
-          bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
+          python3 -I "$MEASURE_GUARD" run details \
+            bash harness/.github/stage-measurement-details.sh "$SCRATCH/$MEASURE" "$staging/files"
           if [[ -d "$staging/files" ]]; then
             if have_time_for 1; then
               printf 'path=%s\n' "$staging/files" >> "$GITHUB_OUTPUT"
@@ -252,9 +277,17 @@ jobs:
             "$DETAILS_STAGE" "$DETAILS_UPLOAD"
       - name: Take the checkouts of the base and the scratch directory away
         if: ${{ always() }}
-        working-directory: candidate
         run: |
-          git worktree remove --force "$RUNNER_TEMP/base" || true
-          git worktree remove --force "$RUNNER_TEMP/twin" || true
-          git worktree prune
+          if [[ ! -f "${MEASURE_GUARD:-}" ]]; then
+            echo 'measure-lock: deferred cleanup because the guard is unavailable' >&2
+            exit 0
+          fi
+          exec python3 -I "$MEASURE_GUARD" cleanup cleanup bash -euo pipefail -s <<'CLEANUP'
+          if [[ -d candidate/.git ]]; then
+            git -C candidate worktree remove --force --force "$RUNNER_TEMP/base" || true
+            git -C candidate worktree remove --force --force "$RUNNER_TEMP/twin" || true
+            git -C candidate worktree prune
+          fi
+          rm -rf -- harness
           if [ -n "${SCRATCH:-}" ]; then rm -rf "$SCRATCH"; fi
+          CLEANUP

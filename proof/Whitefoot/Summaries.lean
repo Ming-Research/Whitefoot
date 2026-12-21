@@ -3,11 +3,11 @@ import Whitefoot.PropertyTable
 /-!
 # Deciding the properties that follow owned parts
 
-`HasCopy`, `HasDrop`, `IsEqType`, `ReleaseWorks` and `ConstAdmitted` each ask
+`HasCopy`, `HasDrop`, `IsEqType` and `ConstAdmitted` each ask
 whether some type reachable from a type, by steps its rows give, has a local
 property: they are statements about a closure. The closure of an instance can
 be infinite under generic recursion (a field of `S<T>` of type `S<Box<T>>`),
-so the functions here do not walk instances. They compute, for each
+so these four decisions do not walk instances. They compute, for each
 declaration at each capacity form, a summary: whether some type reachable from
 its generic instance has the property itself (`hit`), and which of its type
 parameters the property also reaches (`needs`). A type's summary is its
@@ -18,9 +18,13 @@ lattice `Bool × ` a sorted duplicate-free list of parameter indices of each
 key: each round that changes anything turns some `hit` to true or adds an
 index below that declaration's parameter count to its `needs`, so at most
 `roundBound` rounds change anything, and the iteration stops at the first
-round that changes nothing. `CopyDecides` and the four statements beside it
+round that changes nothing. `CopyDecides` and the three other summary statements
 say that the rounds reach that fixed point within the bound and that the
 result decides the property.
+
+`ReleaseWorks` needs the capacity of each substituted field, which the
+zero flags of its declaration's arguments cannot determine. Its decision
+visits the actual types under the finiteness condition of FN-6.
 -/
 
 namespace Kernel
@@ -52,9 +56,8 @@ def compose (s : Summary) (args : List Summary) : Summary :=
 end Summary
 
 /-- A capacity form of a nominal type: written without const arguments, or
-with const arguments, each the constant zero or not. A form of constant
-capacity zero holds no element (`holdingStepTys`), so a summary tells the
-forms apart by which const arguments are zero. -/
+with const arguments, each the constant zero or not. These flags describe
+only the arguments themselves. -/
 inductive Cap where
   | runtime
   | consts (zero : List Bool)
@@ -176,10 +179,6 @@ def eqFollow : Follow :=
   { steps := ownedStepTys, hitAt := fun inv t => !eqLocal inv [] t,
     paramHit := fun b => !b.grantsEq }
 
-def releaseFollow : Follow :=
-  { steps := holdingStepTys, hitAt := fun inv t => releaseAction inv [] t,
-    paramHit := fun b => !b.grantsCopy }
-
 /-- Whether a Placement cell keeps a value of the type out of a const item. -/
 def excludesConst (inv : Inventory) (t : Ty) : Bool :=
   !(rowOf inv t).placement.admits .constItem
@@ -190,8 +189,23 @@ def constFollow : Follow :=
 def decideCopy (inv : Inventory) (ctx : List Bound) (t : Ty) : Bool := !reaches copyFollow inv ctx t
 def decideDrop (inv : Inventory) (ctx : List Bound) (t : Ty) : Bool := !reaches dropFollow inv ctx t
 def decideEq (inv : Inventory) (ctx : List Bound) (t : Ty) : Bool := !reaches eqFollow inv ctx t
-def decideReleaseWorks (inv : Inventory) (ctx : List Bound) (t : Ty) : Bool :=
-  reaches releaseFollow inv ctx t
 def decideConstAdmitted (inv : Inventory) (t : Ty) : Bool := !reaches constFollow inv [] t
+
+/-- Search for an action in the parts a value can hold. Each recursive
+call visits a fresh type. The children of a nominal carry its actual
+arguments, so a field of capacity `n - 1` loses its element at `n = 1`. -/
+def releaseSearch (inv : Inventory) (ctx : List Bound) (seen pending : List Ty) : Option Bool :=
+  match pending.dropWhile seen.contains with
+  | [] => some false
+  | t :: rest =>
+    if releaseAction inv ctx t then some true
+    else releaseSearch inv ctx (t :: seen) (holdingStepTys inv t ++ rest)
+partial_fixpoint
+
+/-- TYPE-12, Release does work. Requires a finite closure of owned parts,
+as for an applied type in a regular inventory. On unchecked declarations
+whose recursive arguments keep growing, the search may not terminate. -/
+def decideReleaseWorks (inv : Inventory) (ctx : List Bound) (t : Ty) : Bool :=
+  releaseSearch inv ctx [] [t] == some true
 
 end Kernel

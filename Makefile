@@ -125,6 +125,10 @@ ifeq ($(RUNNER_ENVIRONMENT):$(RUNNER_OS),github-hosted:Linux)
 ifneq ($(SHARD),all)
 _check-unit: export CARGO_PROFILE_GATE_LTO := off
 endif
+ifeq ($(SHARD),1/4)
+# The shared corpus part's smaller cold build more than pays for the slower run.
+_check-unit: export CARGO_PROFILE_GATE_OPT_LEVEL := s
+endif
 endif
 _check-unit:
 	@$(MAKE) -C compiler test-build-unit
@@ -174,42 +178,57 @@ DESIGN_BASE_SH = base='$(DESIGN_REVIEW_BASE)'; \
 # reads only the older form (`design/language.md`, `design/compiler.md` and
 # their directories), and no file of it is left: given those trees it would
 # fail on their missing root nodes, and with --require-approval it would ask
-# the frozen `design/log.md` for an entry naming every removed node. So
+# an old-form change log for an entry naming every removed node. So
 # design-lint runs only the skill's own tests, and design-ready only the
-# specification log's readiness, against DESIGN_BASE_SH's base; both pass with
-# no older node file left.
+# specification log's readiness, against DESIGN_BASE_SH's base, and that no
+# design change log is made again; both pass with no older node file left.
+# The old tree's change log is frozen in `archive/design-log.md`: a change to
+# the design tree is recorded by its decisions and by git history, and no
+# build or check reads `archive/`.
 design-lint:
 	@$(PY) -m unittest discover -s design/skill -p 'test_lint.py'
 
-design-ready:
+design-log-archived:
+	@if [ -e design/log.md ]; then \
+		echo "design/log.md is archived (archive/design-log.md); record a design tree change in design/decisions and git history, and drop this file" >&2; \
+		exit 1; \
+	fi
+
+design-ready: design-log-archived
 	@$(DESIGN_BASE_SH); \
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
-# These three suites have their own temporary directories, locks and
-# records. Let them wait for their child processes while the other checks
-# run. Make waits for both recipes and propagates either failure.
-.PHONY: _repository-tools _repository-files
+# The tools and measurement cache tests use isolated temporary state.
+# Run them alongside the file checks in three independent recipes.
+# The recursive make propagates a failure from any recipe.
+.PHONY: _repository-tools _repository-files _repository-cache
 repository-invariants:
-	@$(MAKE) --no-print-directory -j2 _repository-tools _repository-files
+	@$(MAKE) --no-print-directory -j3 _repository-tools _repository-files _repository-cache
 
 _repository-tools:
 	@sh .github/test-run-check.sh
 	@sh .github/host-toolchain.sh --self-test
 	@bash .github/test-proof-check.sh
 
+_repository-cache:
+	@bash .github/test-measure-build-cache.sh
+	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
+
 _repository-files:
 	@$(PY) .github/check-research-inputs.py --self-test
 	@$(PY) .github/check-research-inputs.py
 	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
-	@bash .github/test-measure-build-cache.sh
 	@bash .github/test-measurement-details.sh
 	@$(PY) .github/measure-firn.py --self-test
 	@$(PY) .github/recompute-time-budgets.py --self-test
 	@perl .github/shard-tests.pl --self-test
 	@sh .github/test-gate-matrix.sh
-	@sh .github/merge-base.sh --self-test
-	@sh .github/test-merge-base.sh
+	@# The self-tests build their own fixture repositories, so they must not read
+	@# the batch an engine check names in WHITEFOOT_LOT_MANIFEST; a value that no
+	@# fixture satisfies makes a self-test that reads it fail.
+	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test
+	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh
 	@sh .github/test-gate-scope.sh
 	@sh .github/test-completion-scratch.sh
 	@sh .github/test-gate-both-platforms.sh
@@ -422,4 +441,4 @@ install-hooks:
 	git config core.hooksPath governance/hooks
 	@echo "installed governance/hooks (pre-commit, pre-merge-commit)"
 
-.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-next readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-ready conformance compiler performance-instrument conformance-run install-hooks
+.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-next readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks

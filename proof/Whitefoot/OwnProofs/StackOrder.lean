@@ -1,15 +1,17 @@
+import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.RowNext
 import Whitefoot.OwnProofs.RowPrefixBindings
+import Whitefoot.OwnProofs.RowPrefixReferences
 import Whitefoot.OwnProofs.Strands
 
 /-!
 # Stack order for the waiting frames of block F
 
-Activations are ordered by `Le`: on one origin by number, and every
-activation of an origin before every activation of a context it started,
-however deep. A reference the store holds is in a binding and names places
-at most as new as that binding's activation (`Refs`). On one strand the
-frames share an origin and their numbers fall from the top, and each saved
+Activations of one origin are ordered by number. A start passes only
+values, so references in a binding can name only bindings of the same
+origin at most as new as that activation, constants or shared state
+(`Refs`). Entry copies and prepared arguments can name only strictly
+older bindings. On one strand the frames share an origin and their numbers fall from the top, and each saved
 destination lies strictly below its frame's activation (`Frames`). A row
 forms its references in the snapshot of its row before their first access,
 and the record order of `RowRun.source_records` puts each such snapshot no
@@ -24,46 +26,22 @@ variable {C P Ty : Type}
 
 /-! ## An order on activations -/
 
-/-- Activation `b` is at most `a`: an earlier or the same activation of one
-origin, or any activation of an origin that started `a`'s, however deep. -/
-private def Le (b a : ActId) : Prop :=
-  (b.1 = a.1 ∧ b.2 ≤ a.2) ∨ (b.1 <+: a.1 ∧ b.1 ≠ a.1)
+/-- Activation `b` is the same as or earlier than `a` on the same origin. -/
+private def Le (b a : ActId) : Prop := b.1 = a.1 ∧ b.2 ≤ a.2
 
-private theorem Le.refl (a : ActId) : Le a a := .inl ⟨rfl, Nat.le_refl _⟩
+private theorem Le.refl (a : ActId) : Le a a := ⟨rfl, Nat.le_refl _⟩
 
-private theorem Le.trans {a b c : ActId} (h : Le c b) (h' : Le b a) : Le c a := by
-  rcases h with ⟨e, l⟩ | ⟨p, n⟩ <;> rcases h' with ⟨e', l'⟩ | ⟨p', n'⟩
-  · exact .inl ⟨e.trans e', Nat.le_trans l l'⟩
-  · right
-    rw [e]
-    exact ⟨p', n'⟩
-  · right
-    rw [← e']
-    exact ⟨p, n⟩
-  · refine .inr ⟨p.trans p', fun eq => n' ?_⟩
-    rw [eq] at p
-    exact p'.eq_of_length (Nat.le_antisymm p'.length_le p.length_le)
+private theorem Le.trans {a b c : ActId} (h : Le c b) (h' : Le b a) : Le c a :=
+  ⟨h.1.trans h'.1, Nat.le_trans h.2 h'.2⟩
 
 private theorem Le.of_lt {a b : ActId} (e : b.1 = a.1) (lt : b.2 < a.2) : Le b a :=
-  .inl ⟨e, Nat.le_of_lt lt⟩
+  ⟨e, Nat.le_of_lt lt⟩
 
-/-- Nothing at most `b` is a later activation `a` of `b`'s origin. -/
-private theorem Le.ne_above {a b c : ActId} (h : Le c b) (e : b.1 = a.1) (lt : b.2 < a.2) :
-    c ≠ a := by
-  rintro rfl
-  rcases h with ⟨_, l⟩ | ⟨_, n⟩
-  · exact Nat.lt_irrefl _ (Nat.lt_of_le_of_lt l lt)
-  · exact n e.symm
-
-/-- A root whose bindings are at most activation `a`; every other root. -/
-private def Before (a : ActId) : Root → Prop
-  | .binding b _ => Le b a
-  | _ => True
+private def Before (a : ActId) (r : Root) : Prop := ExitFacts.accessible a r
 
 /-- A root whose bindings are strictly below activation `a`. -/
-private def Below (a : ActId) : Root → Prop
-  | .binding b _ => Le b a ∧ b ≠ a
-  | _ => True
+private def Below (a : ActId) (r : Root) : Prop :=
+  Before a r ∧ ∀ x, r ≠ .binding a x
 
 private theorem Before.trans {a b : ActId} {r : Root} (h : Before b r) (le : Le b a) :
     Before a r := by
@@ -71,31 +49,26 @@ private theorem Before.trans {a b : ActId} {r : Root} (h : Before b r) (le : Le 
   | binding c _ =>
     have h' : Le c b := h
     exact h'.trans le
-  | _ => trivial
+  | _ => exact h
 
 private theorem Before.below {a b : ActId} {r : Root} (h : Before b r) (e : b.1 = a.1)
     (lt : b.2 < a.2) : Below a r := by
-  cases r with
-  | binding c _ =>
-    have h' : Le c b := h
-    exact ⟨h'.trans (Le.of_lt e lt), Le.ne_above h' e lt⟩
-  | _ => trivial
+  refine ⟨h.trans (Le.of_lt e lt), ?_⟩
+  rintro x rfl
+  have le : Le a b := h
+  exact Nat.not_le_of_lt lt le.2
 
-private theorem Below.before {a : ActId} {r : Root} (h : Below a r) : Before a r := by
-  cases r with
-  | binding b _ =>
-    have h' : Le b a ∧ b ≠ a := h
-    exact h'.1
-  | _ => trivial
+private theorem Below.before {a : ActId} {r : Root} (h : Below a r) : Before a r := h.1
 
 private theorem Below.outside {a : ActId} {p : Place} (h : Below a p.root) :
     outsideAct a p = true := by
   unfold outsideAct
   cases he : p.root with
   | binding b x =>
-    rw [he] at h
-    have h' : Le b a ∧ b ≠ a := h
-    simp [h'.2]
+    have ne : b ≠ a := by
+      rintro rfl
+      exact h.2 x he
+    simp [ne]
   | _ => rfl
 
 /-! ## Where a selection can point -/
@@ -139,11 +112,50 @@ private theorem Selected.map {a : ActId} {α : Type} {o : Option α} {f : α →
   | none => trivial
   | some r => exact h r rfl
 
+/-- Only parameter copies and argument temporaries have the strict bound.
+Both are copied across a self transfer, including empty ranges. -/
+private def Limits (a : ActId) (x : String) (ts : List Place) (base : Option Place) : Prop :=
+  Targets a ts base ∧ ((isEntryName x || isArgName x) = true →
+    ts.all (outsideAct a) = true ∧ base.all (outsideAct a) = true)
+
+private theorem Targets.outside {a b : ActId} {ts : List Place} {base : Option Place}
+    (h : Targets b ts base) (e : b.1 = a.1) (lt : b.2 < a.2) :
+    ts.all (outsideAct a) = true ∧ base.all (outsideAct a) = true := by
+  constructor
+  · exact List.all_eq_true.mpr fun q hq => Below.outside ((h.1 q hq).below e lt)
+  · cases hb : base with
+    | none => rfl
+    | some q => exact Below.outside ((h.2 q hb).below e lt)
+
+private theorem Targets.passed {a b : ActId} {ts : List Place} {base : Option Place}
+    (h : Targets b ts base) (e : b.1 = a.1) (lt : b.2 < a.2) (x : String) :
+    Limits a x ts base :=
+  ⟨h.trans (Le.of_lt e lt), fun _ => h.outside e lt⟩
+
 /-- Every reference the store holds is in a binding and selects places at
 most as new as that binding's activation; a range's base too. -/
 private def Refs (s : Store) : Prop :=
   ∀ r v, (r, v) ∈ s.roots → ∀ ts, v.targets = some ts →
-    ∃ b x, r = .binding b x ∧ Targets b ts v.base
+    ∃ b x, r = .binding b x ∧ Limits b x ts v.base
+
+private theorem Refs.passed {s : Store} (h : Refs s) (act : ActId) :
+    passedRefsOutside s act = true := by
+  apply List.all_eq_true.mpr
+  rintro ⟨r, v⟩ hv
+  cases ht : v.targets with
+  | none =>
+    cases v <;> try cases ht
+    cases r <;> simp [passedOutside, Held.targets, Held.base]
+  | some ts =>
+    obtain ⟨a, x, rfl, _, strict⟩ := h r v hv ts ht
+    by_cases he : a = act
+    · subst a
+      cases hn : (isEntryName x || isArgName x) with
+      | false => simp [passedOutside, hn]
+      | true =>
+        obtain ⟨places, base⟩ := strict hn
+        cases hb : v.base <;> simp [passedOutside, hn, ht, places, hb] <;> simpa [hb] using base
+    · simp [passedOutside, he]
 
 /-- What a row of activation `a` reads through a root it can reach selects
 places at most as new as `a`. -/
@@ -155,7 +167,7 @@ private theorem Refs.closed {s : Store} (h : Refs s) (a : ActId) : Closed a s :=
   cases ht : v.targets with
   | none => exact Selected.of_none ht
   | some ts =>
-    obtain ⟨b, x, rfl, tg⟩ := h r v hv ts ht
+    obtain ⟨b, x, rfl, tg, _⟩ := h r v hv ts ht
     exact (selected_iff ht).mpr (tg.trans hr)
 
 section
@@ -405,16 +417,17 @@ private theorem recordSel_targets {ts : List Place} {base : Option Place} {sel :
 omit [DecidableEq Ty] in
 /-- An atomic statement's binding holds a reference to an object's state. -/
 private theorem atomic_targets {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
-    {base : Option Place} (h : atomicBindMatches act evs r ts base = true) : Targets a ts base := by
+    {base : Option Place} {x : String} (h : atomicBindMatches act evs r ts base = true) :
+    Limits act x ts base := by
   unfold atomicBindMatches at h
   split at h
   · simp only [Bool.and_eq_true] at h
     obtain ⟨⟨_, hb⟩, ht⟩ := h
-    refine ⟨fun q hq => ?_, fun b' hb' => by simp [hb'] at hb⟩
+    cases base <;> try cases hb
     rcases ts with _ | ⟨⟨root, path⟩, _ | ⟨q2, rest⟩⟩
-    · cases hq
-    · rw [List.mem_singleton.mp hq]
-      cases root <;> first | trivial | simp at ht
+    · simp at ht
+    · cases root <;> cases path <;> try cases ht
+      exact ⟨⟨fun q hq => by rw [List.mem_singleton.mp hq]; trivial, by simp⟩, fun _ => ⟨rfl, rfl⟩⟩
     · simp at ht
   · cases h
 
@@ -472,7 +485,7 @@ end
 /-! ## References installed by a row -/
 
 private theorem Refs.set {s : Store} (h : Refs s) (r : Root) (w : Option Held)
-    (hw : ∀ v, w = some v → ∀ ts, v.targets = some ts → ∃ b x, r = .binding b x ∧ Targets b ts v.base) :
+    (hw : ∀ v, w = some v → ∀ ts, v.targets = some ts → ∃ b x, r = .binding b x ∧ Limits b x ts v.base) :
     Refs (s.setRoot r w) := by
   intro q v hv
   cases w with
@@ -486,7 +499,7 @@ private theorem Refs.set {s : Store} (h : Refs s) (r : Root) (w : Option Held)
 private theorem Refs.put {s t : Store} (h : Refs s) {p : Place} {w : Option Held}
     (hp : s.put p w = some t)
     (hw : ∀ v, w = some v → ∀ ts, v.targets = some ts → p.path = [] →
-      ∃ b x, p.root = .binding b x ∧ Targets b ts v.base) : Refs t := by
+      ∃ b x, p.root = .binding b x ∧ Limits b x ts v.base) : Refs t := by
   simp only [Store.put] at hp
   split at hp
   · rename_i he
@@ -506,12 +519,9 @@ private theorem Refs.put_plain {s t : Store} (h : Refs s) {p : Place} {w : Optio
 private theorem Refs.drop {s : Store} (h : Refs s) (act : ActId) : Refs (s.dropActivation act) :=
   fun r v hv ts ht => h r v (List.mem_filter.mp hv).1 ts ht
 
-private theorem Refs.drops {s : Store} (h : Refs s) (acts : List ActId) :
-    Refs (acts.foldl Store.dropActivation s) :=
-  Joins.fold_inv Refs h (fun _ hy a _ => hy.drop a)
-
 private theorem Refs.bind {s : Store} (h : Refs s) (a : ActId) (args : List (String × Held))
-    (ha : ∀ z ∈ args, Selected a z.2.sel?) : Refs (bindArgs s a args) := by
+    (ha : ∀ z ∈ args, ∀ ts, z.2.targets = some ts → Limits a z.1 ts z.2.base) :
+    Refs (bindArgs s a args) := by
   unfold bindArgs
   apply Joins.fold_inv Refs
   · exact fun r v hv => h r v hv
@@ -520,7 +530,7 @@ private theorem Refs.bind {s : Store} (h : Refs s) (a : ActId) (args : List (Str
     intro y eq ts ht
     have := Option.some.inj eq
     subst y
-    exact ⟨a, x, rfl, (selected_iff ht).mp (ha (x, v) hx)⟩
+    exact ⟨a, x, rfl, ha (x, v) hx ts ht⟩
 
 /-- One instruction keeps `Refs` when a claim it makes writes no reference
 and each reference it writes to a whole root is in a bounded binding. -/
@@ -528,7 +538,7 @@ private theorem advance_refs {r : StrandReach} {row next : Row P} {s t : Store} 
     {added : List RowEvent} (step : RowAdvance r row s a added next t) (h : Refs s)
     (claim : ∀ w, RowEvent.access a (some w) ∈ added → a.claim = true → w.targets = none)
     (bind : ∀ root ts base, RowEvent.refBind root ts base ∈ added →
-      ∃ b x, root = .binding b x ∧ Targets b ts base) : Refs t := by
+      ∃ b x, root = .binding b x ∧ Limits b x ts base) : Refs t := by
   cases step with
   | read => exact h
   | consume _ _ _ hp => exact h.put_plain hp (fun _ e => by cases e)
@@ -555,7 +565,7 @@ private theorem simple_row {r : StrandReach} {start : Row P} {s0 t : Store} {evs
     {ctl : Control P} (ok : execRow r start s0 [] = .ok t evs ctl) (h : Refs s0)
     (claim : ∀ a w, RowEvent.access a (some w) ∈ evs → a.claim = true → w.targets = none)
     (bind : ∀ root ts base, RowEvent.refBind root ts base ∈ evs →
-      ∃ b x, root = .binding b x ∧ Targets b ts base) : Refs t := by
+      ∃ b x, root = .binding b x ∧ Limits b x ts base) : Refs t := by
   refine execRow_induction r start s0 t evs ctl ok (fun s _ => Refs s) h ?_
   intro row s acc a added next u _ step rest hs
   obtain ⟨more, ev⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
@@ -569,7 +579,7 @@ section
 variable [DecidableEq Ty]
 
 /-- A claim cannot write a reference [SHARE-3]. -/
-private theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
+theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
     {nodeOf : P → Option (Nat × Nat)} {frames : List (Frame P)} {val : Valuation} {st : Store}
     {act : ActId} {before : Nat → Option Store} {st0 : AState Ty} {node : Node Ty} {store : Store}
     {evs : List RowEvent} {ctl : Control P}
@@ -582,41 +592,26 @@ private theorem claims_plain {c : Ctx Ty} {fn : Nat} {prog : Program Ty}
   | none => rfl
   | some ts => simp [hc, ht] at check
 
-/-- A record a transfer accounts for names a binding of the activation: an
-argument temporary formed as a self-tail call's, or a copy of a reference a
-transfer read in the store on entry. -/
-private theorem transfer_cases {c : Ctx Ty} {val : Valuation} {entry store : Store} {act : ActId}
-    {st0 : AState Ty} {evs : List (Ev Ty)} {accs : List Access} {r : Root} {ts : List Place}
-    {base : Option Place} (hm : transferBindMatches c val entry store act st0 evs accs r ts base = true) :
-    ∃ x, r = .binding act x ∧
-      ((∃ l : Loc Ty, argLocHolds c.tc val (formationStore entry store act l.known.root) act l ts base = true) ∨
-        ((evs.getLast?.map Ev.isTransfer).getD false = true ∧
-          ∃ acc ∈ accs, ∃ v, entry.get? acc.place = some v ∧ v.targets = some ts ∧ v.base = base)) := by
-  cases r with
-  | binding b x =>
-    simp only [transferBindMatches, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hm
-    obtain ⟨rfl, hm⟩ := hm
-    refine ⟨x, rfl, ?_⟩
-    rcases hm with ht | ⟨hl, hc⟩
-    · left
-      split at ht
-      · obtain ⟨i, _, hi⟩ := List.any_eq_true.mp ht
-        have hi2 := (Bool.and_eq_true_iff.mp hi).2
-        split at hi2
-        · obtain ⟨l, _, hl⟩ := List.any_eq_true.mp hi2
-          exact ⟨l, hl⟩
-        · cases hi2
-      · cases ht
-    · right
-      refine ⟨hl, ?_⟩
-      obtain ⟨acc, hacc, hw⟩ := List.any_eq_true.mp hc
-      have hv := (Bool.and_eq_true_iff.mp hw).2
-      cases hg : entry.get? acc.place with
-      | none => simp [hg] at hv
-      | some v =>
-        simp only [hg, Bool.and_eq_true, beq_iff_eq] at hv
-        exact ⟨acc, hacc, v, hg, hv.1, hv.2⟩
-  | _ => simp [transferBindMatches] at hm
+/-- In a transfer row there is no call preparing temporaries. Every
+reference binding is a copy of a reference read at a non-write access. -/
+private theorem copied {c : Ctx Ty} {val : Valuation} {entry store : Store} {act : ActId}
+    {st0 : AState Ty} {f n : Nat} {accs : List Access} {r : Root} {ts : List Place}
+    {base : Option Place}
+    (hm : transferBindMatches c val entry store act st0 [.transfer f n] accs r ts base = true) :
+    ∃ x, r = .binding act x ∧ ∃ acc ∈ accs, acc.kind ≠ .write ∧
+      ∃ v, entry.get? acc.place = some v ∧ v.targets = some ts ∧ v.base = base := by
+  cases r <;> try contradiction
+  case binding b x =>
+    simp only [transferBindMatches, tailCallArgs, Bool.false_or, Bool.and_eq_true, beq_iff_eq] at hm
+    obtain ⟨rfl, _, hc⟩ := hm
+    obtain ⟨acc, hacc, hw⟩ := List.any_eq_true.mp hc
+    obtain ⟨kind, hv⟩ := Bool.and_eq_true_iff.mp hw
+    have ne : acc.kind ≠ .write := by simpa using kind
+    cases hg : entry.get? acc.place with
+    | none => simp [hg] at hv
+    | some v =>
+      simp only [hg, Bool.and_eq_true, beq_iff_eq] at hv
+      exact ⟨x, rfl, acc, hacc, ne, v, hg, hv.1, hv.2⟩
 
 omit [DecidableEq Ty] in
 /-- An access of a step is at a place one of its node's locations selects. -/
@@ -640,38 +635,26 @@ private theorem matched_static {tc : TypeCells Ty} {val : Valuation} {entry : St
       · obtain ⟨sa, hs, now, hn⟩ := ih h.2 acc hm
         exact ⟨sa, List.mem_cons_of_mem _ hs, now, hn⟩
 
-/-- Every location of a self transfer's node is a whole binding. -/
-private theorem transfer_locs {c : Ctx Ty} {st0 : AState Ty} {f n : Nat} {sa : SAccess Ty}
-    (hs : sa ∈ nodeAccesses c st0 [Ev.transfer f n]) : ∀ l ∈ sa.locs, ∃ x, l = bindingLoc x := by
+/-- Only consumption of a prepared argument can supply a copy. -/
+private theorem transfer_source {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
+    {dests : List Place} {c : Ctx Ty} {st0 : AState Ty} {f n : Nat} {sa : SAccess Ty} {acc : Access}
+    (hs : sa ∈ nodeAccesses c st0 [Ev.transfer f n])
+    (hm : accessMatches tc val entry now act dests acc sa = true) (read : acc.kind ≠ .write) :
+    ∃ i, acc.place = Place.binding act (tempName "arg" i) := by
+  simp only [accessMatches, Bool.and_eq_true] at hm
+  have kind : acc.kind = sa.kind := beq_iff_eq.mp hm.1.1.1
   simp only [nodeAccesses, nodeAccessesFrom, List.append_nil, evAccesses, List.mem_flatMap] at hs
   obtain ⟨i, _, hs⟩ := hs
   rcases List.mem_cons.mp hs with rfl | hs
-  · intro l hl
-    exact ⟨_, List.mem_singleton.mp hl⟩
-  · split at hs
-    · rcases List.mem_cons.mp hs with rfl | hs
-      · intro l hl
-        exact ⟨_, List.mem_singleton.mp hl⟩
-      · obtain rfl := List.mem_singleton.mp hs
-        intro l hl
-        exact ⟨_, List.mem_singleton.mp hl⟩
-    · obtain rfl := List.mem_singleton.mp hs
-      intro l hl
-      exact ⟨_, List.mem_singleton.mp hl⟩
-    · obtain rfl := List.mem_singleton.mp hs
-      intro l hl
-      simp at hl
-
-private theorem transfer_root {tc : TypeCells Ty} {val : Valuation} {entry now : Store} {act : ActId}
-    {dests : List Place} {c : Ctx Ty} {st0 : AState Ty} {f n : Nat} {sa : SAccess Ty} {acc : Access}
-    (hs : sa ∈ nodeAccesses c st0 [Ev.transfer f n])
-    (hm : accessMatches tc val entry now act dests acc sa = true) : Before act acc.place.root := by
-  unfold accessMatches at hm
-  simp only [Bool.and_eq_true] at hm
-  obtain ⟨l, hl, hc⟩ := List.any_eq_true.mp hm.2
-  obtain ⟨x, rfl⟩ := transfer_locs hs l hl
-  refine place_of ?_ (Bool.and_eq_true_iff.mp hc).1
-  exact Le.refl act
+  · refine ⟨i, ?_⟩
+    obtain ⟨l, hl, hc⟩ := List.any_eq_true.mp hm.2
+    rw [List.mem_singleton.mp hl] at hc
+    simpa [bindingLoc, concretizesB, concretize, rootSel, Sel.places] using
+      (Bool.and_eq_true_iff.mp hc).1
+  · split at hs <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
+    all_goals first
+      | (rcases hs with rfl | rfl <;> exact (read kind).elim)
+      | (subst sa; exact (read kind).elim)
 
 private theorem transfer_captures {c : Ctx Ty} {val : Valuation} {act : ActId}
     {before : Nat → Option Store} {st0 : AState Ty} (f n : Nat) :
@@ -711,16 +694,17 @@ private theorem runRefs [Code C P] (d : RowRun C P Ty) (h : Refs d.m.store) : Re
     have ht : Refs t := by
       refine advance_refs step q.2 (fun w hm hc => claims a w (inEvents _ hm) hc) ?_
       intro root ts base hm
-      rcases records.2 x root ts base hm with tr | atm | ⟨pre, e, post, i, name, _, _, hr, src⟩
-      · obtain ⟨y, hr, cs⟩ := transfer_cases tr
-        refine ⟨d.f.act, y, hr, ?_⟩
-        rcases cs with ⟨l, hl⟩ | ⟨copied, _⟩
-        · exact tail_targets (h.closed d.f.act) hl
-        · rw [d.last_not_transfer] at copied
-          cases copied
+      rcases records.2 x root ts base hm with tr | atm | ⟨pre, e, post, i, name, events, binder, hr, src⟩
+      · obtain ⟨k, _, _, hr, _, outside, baseOut, l, hl⟩ :=
+          RowPrefixReferencesProof.tail_record d (h.passed d.f.act) tr
+        exact ⟨d.f.act, tempName "arg" k, hr, tail_targets (h.closed d.f.act) hl,
+          fun _ => ⟨outside, baseOut⟩⟩
       · obtain ⟨y, _, _, _, hr⟩ := atomicBindMatches_root atm
         exact ⟨d.f.act, y, hr, atomic_targets atm⟩
-      · refine ⟨d.f.act, name, hr, ?_⟩
+      · have written := d.source_name_written (x := name)
+          (List.mem_flatMap.mpr ⟨e, by simp [events], List.mem_of_getElem? binder⟩)
+        obtain ⟨entry, arg⟩ := RowPrefixReferencesProof.name_not_special written
+        refine ⟨d.f.act, name, hr, ?_, by simp [entry, arg]⟩
         obtain ⟨le, hpos, _, s0, sel, reads, hsnap, hcap, hrec⟩ := src
         have hle' : (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length := by omega
         have hle : (d.captures pre).accesses ≤ (RowEvent.accesses acc).length := hle'
@@ -771,7 +755,7 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
     simp only [stepActs, Bool.and_eq_true] at acts
     have matched := acts.1.2
     rw [single] at matched
-    have recs := (stepLeaves_parts hl).1
+    have recs := (stepLeaves_parts hl).refBindsMatch
     unfold refBindsMatch at recs
     simp only [Bool.and_eq_true] at recs
     have matchRec := recs.2
@@ -781,14 +765,15 @@ private theorem rowRefs [Code C P] {R : Realized C P Ty} {m : Machine P} {sid : 
     rcases matchRefRecords_origin matchRec hm with ⟨_, hb', _⟩ | ht
     · cases hb'
     · rcases Bool.or_eq_true_iff.mp ht with tr | atm
-      · obtain ⟨y, hr, cs⟩ := transfer_cases tr
-        refine ⟨f.act, y, hr, ?_⟩
-        rcases cs with ⟨l, hl'⟩ | ⟨_, acc, hacc, v, hg, hv, hbase⟩
-        · exact tail_targets (refs.closed f.act) hl'
-        · obtain ⟨sa, hsa, now, hmt⟩ := matched_static matched acc hacc
-          have sel := (refs.closed f.act).get (transfer_root hsa hmt) hg
-          rw [← hbase]
-          exact (selected_iff hv).mp sel
+      · obtain ⟨y, hr, acc, hacc, read, v, hg, hv, hbase⟩ := copied tr
+        obtain ⟨sa, hsa, now, hmt⟩ := matched_static matched acc hacc
+        obtain ⟨i, hi⟩ := transfer_source hsa hmt read
+        rw [hi] at hg
+        have lookup : m.store.root? (.binding f.act (tempName "arg" i)) = some v := hg
+        obtain ⟨a, x, eq, tg, strict⟩ := refs _ _ (ov_root?_mem lookup) ts hv
+        obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
+        rw [← hbase]
+        exact ⟨f.act, y, hr, tg, fun _ => strict (by simp [Creation.argument_name])⟩
       · obtain ⟨y, _, _, _, hr⟩ := atomicBindMatches_root atm
         exact ⟨f.act, y, hr, atomic_targets atm⟩
 
@@ -992,6 +977,14 @@ private def Frames : List (Frame P) → Prop
   | f :: fs => f.origin = f.act.1 ∧ (∀ d ∈ f.dests, Below f.act d.root) ∧
       (∀ g ∈ fs, g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) ∧ Frames fs
 
+private theorem Frames.order {fs : List (Frame P)} (h : Frames fs) :
+    fs.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) := by
+  induction fs with
+  | nil => exact .nil
+  | cons _ _ ih =>
+    obtain ⟨_, _, older, rest⟩ := h
+    exact List.pairwise_cons.mpr ⟨older, ih rest⟩
+
 private theorem Frames.dests {fs : List (Frame P)} (h : Frames fs) :
     ∀ g ∈ fs, ∀ d ∈ g.dests, Below g.act d.root := by
   induction fs with
@@ -1022,7 +1015,7 @@ private theorem Refs.outside {s : Store} (h : Refs s) {a f : ActId} (e : a.1 = f
         | owned => exact ⟨rfl, rfl⟩
         | _ => cases ht
       | some ts =>
-        obtain ⟨c, y, he, tg⟩ := h _ _ mem ts ht
+        obtain ⟨c, y, he, tg, _⟩ := h _ _ mem ts ht
         obtain ⟨rfl, rfl⟩ := Root.binding.inj he
         rw [Option.getD_some, List.all_eq_true, List.all_eq_true]
         refine ⟨fun q hq => Below.outside ((tg.1 q hq).below e lt), fun q hq => ?_⟩
@@ -1135,9 +1128,29 @@ private theorem setCounts_store (m : Machine P) (o : StrandId) (k : Counts) :
 private theorem setStrand_counts (m : Machine P) (st : Strand P) (o : StrandId) :
     (m.setStrand st).counts o = m.counts o := rfl
 
-private theorem Refs.lifecycle {m u : Machine P} (h : Refs m.store) {sid : StrandId}
+/-- Store changes in the machine controls that cannot install a reference.
+Both stack order and the selection at an earlier call survive them. -/
+inductive Plain (s : Store) : Store → Prop where
+  | refl : Plain s s
+  | put_plain {u t : Store} {p : Place} {w : Option Held} :
+      Plain s u → u.put p w = some t → (∀ v, w = some v → v.targets = none) → Plain s t
+  | drop {u : Store} : Plain s u → (a : ActId) → Plain s (u.dropActivation a)
+
+private theorem Refs.after {s t : Store} (h : Refs s) (steps : Plain s t) : Refs t := by
+  induction steps with
+  | refl => exact h
+  | put_plain _ hp hv ih => exact ih.put_plain hp hv
+  | drop _ a ih => exact ih.drop a
+
+variable {initial : Store}
+
+private theorem Plain.drops {s : Store} (h : Plain initial s) (acts : List ActId) :
+    Plain initial (acts.foldl Store.dropActivation s) :=
+  Joins.fold_inv (Plain initial) h (fun _ hy a _ => hy.drop a)
+
+private theorem Plain.lifecycle {m u : Machine P} (h : Plain initial m.store) {sid : StrandId}
     {holding : List ObjId} {p : Place} {v : Held} (hw : lifecycleWrite m sid holding p v = .ok u)
-    (hv : v.targets = none) : Refs u.store := by
+    (hv : v.targets = none) : Plain initial u.store := by
   simp only [lifecycleWrite] at hw
   split at hw
   · rename_i t hd hp
@@ -1146,9 +1159,9 @@ private theorem Refs.lifecycle {m u : Machine P} (h : Refs m.store) {sid : Stran
     exact h.put_plain hp (fun w e => by cases e; exact hv)
   · cases hw
 
-private theorem Refs.pairs {sid : StrandId} {holding : List ObjId} :
+private theorem Plain.pairs {sid : StrandId} {holding : List ObjId} :
     ∀ {pairs : List (Place × Held)} {m u : Machine P}, (∀ q ∈ pairs, q.2.targets = none) →
-      Refs m.store → writePairs m sid holding pairs = .ok u → Refs u.store := by
+      Plain initial m.store → writePairs m sid holding pairs = .ok u → Plain initial u.store := by
   intro pairs
   induction pairs with
   | nil =>
@@ -1174,13 +1187,13 @@ private theorem owned_pairs {xs : List Place} {ys : List Owned} :
   rw [← hy]
   rfl
 
-private theorem Refs.share {m u : Machine P} (h : Refs m.store) {sid : StrandId} {holding : List ObjId}
-    {o : ObjId} {p : Place} (ok : Kernel.share m sid holding o p = .ok u) : Refs u.store := by
+theorem Plain.share {m u : Machine P} (h : Plain initial m.store) {sid : StrandId} {holding : List ObjId}
+    {o : ObjId} {p : Place} (ok : Kernel.share m sid holding o p = .ok u) : Plain initial u.store := by
   simp only [Kernel.share] at ok
   repeat' split at ok
   all_goals first
     | (cases ok; done)
-    | exact Refs.lifecycle (by rw [Machine.emit_store]; exact h) ok rfl
+    | exact Plain.lifecycle (by rw [Machine.emit_store]; exact h) ok rfl
 
 private theorem endHandle_store {m u : Machine P} {sid : StrandId} {o : ObjId} {r : Option Place}
     {pend : List Pending} (h : endHandle m sid o r = .ok (u, pend)) : u.store = m.store := by
@@ -1190,7 +1203,7 @@ private theorem endHandle_store {m u : Machine P} {sid : StrandId} {o : ObjId} {
     | (cases h; done)
     | (cases h; exact Machine.emit_store _ _ _)
 
-private theorem complete_store {sid : StrandId} (os : List ObjId) :
+theorem complete_store {sid : StrandId} (os : List ObjId) :
     ∀ {m u : Machine P} {ps : List Pending}, completeStatement m sid os = .ok (u, ps) →
       u.store = m.store := by
   induction os with
@@ -1211,7 +1224,7 @@ private theorem complete_store {sid : StrandId} (os : List ObjId) :
         simp only [completeStatement, h1, h2, Except.ok.injEq, Prod.mk.injEq] at ok
         rw [← ok.1, ih h2, endHandle_store h1, Machine.emit_store]
 
-private theorem begin_store {m u : Machine P} {sid : StrandId} {o : ObjId}
+theorem begin_store {m u : Machine P} {sid : StrandId} {o : ObjId}
     (ok : beginStatement m sid o = .ok u) : u.store = m.store := by
   simp only [beginStatement] at ok
   repeat' split at ok
@@ -1219,9 +1232,9 @@ private theorem begin_store {m u : Machine P} {sid : StrandId} {o : ObjId}
     | (cases ok; done)
     | (cases ok; rw [Machine.emit_store] <;> rfl)
 
-private theorem Refs.release {m u : Machine P} {pend : List Pending} {p : Place}
+theorem Plain.release {m u : Machine P} {pend : List Pending} {p : Place}
     {walk : Owned → List ObjId} {sid : StrandId}
-    (h : Refs m.store) (hr : Kernel.release walk m sid p = .ok (u, pend)) : Refs u.store := by
+    (h : Plain initial m.store) (hr : Kernel.release walk m sid p = .ok (u, pend)) : Plain initial u.store := by
   unfold Kernel.release at hr
   split at hr
   · rename_i v t hg hp
@@ -1244,7 +1257,7 @@ private theorem Refs.object {s : Store} (h : Refs s) {k : ObjKind} {o : ObjId} {
 
 private theorem Refs.life {m u : Machine P} {pend : List Pending} {o : ObjId} {recv : Option Place}
     {sid : StrandId} (h : Refs m.store) (he : endOfLife m sid o recv = .ok (u, pend)) :
-    Refs u.store := by
+    Plain m.store u.store := by
   simp only [endOfLife, Machine.emit_store, Machine.setObj] at he
   split at he
   · cases he
@@ -1254,7 +1267,7 @@ private theorem Refs.life {m u : Machine P} {pend : List Pending} {o : ObjId} {r
       · split at he
         · cases he
           rw [Machine.emit_store]
-          exact h
+          exact .refl
         · cases he
       · split at he
         · cases he
@@ -1266,12 +1279,12 @@ private theorem Refs.life {m u : Machine P} {pend : List Pending} {o : ObjId} {r
             · rename_i hp
               cases he
               rw [Machine.emit_store]
-              exact (h.set _ none (fun _ e => by cases e)).put_plain hp
-                (fun _ e => by cases e; exact h.object hv)
+              refine Plain.put_plain ?_ hp (fun _ e => by cases e; exact h.object hv)
+              exact .put_plain .refl (Store.put_root _ _ none) (fun _ e => by cases e)
 
-private theorem Refs.joined {sid : StrandId} {r : StrandReach} (ids : List StrandId) :
+private theorem Plain.joined {sid : StrandId} {r : StrandReach} (ids : List StrandId) :
     ∀ {m u : Machine P}, (∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none) →
-      Refs m.store → joinResults m sid r ids = .ok u → Refs u.store := by
+      Plain initial m.store → joinResults m sid r ids = .ok u → Plain initial u.store := by
   induction ids with
   | nil =>
     intro m u _ h hj
@@ -1307,12 +1320,12 @@ private theorem Refs.joined {sid : StrandId} {r : StrandReach} (ids : List Stran
 
 /-- A join writes each joined context's result, which holds no reference,
 and drops the joined contexts' first activations. -/
-private theorem joining_store [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
+theorem joining_store [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
     {st : Strand P} {e : List Effect} {ids : List StrandId} {next : P}
     (hend : m.ended = none) (hs : m.strand? sid = some st) (hc : st.completed = false)
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .joining ids [] next)
-    (refs : Refs m.store) (results : ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none)
-    (h : stepStrand c env m sid = .next u e) : Refs u.store := by
+    (refs : Plain initial m.store) (results : ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none)
+    (h : stepStrand c env m sid = .next u e) : Plain initial u.store := by
   simp only [stepStrand, hend, hs, hc, hx, hp, hm, Bool.false_eq_true, ↓reduceIte] at h
   split at h
   · cases h
@@ -1322,17 +1335,17 @@ private theorem joining_store [Code C P] {c : C} {env : Env} {m u : Machine P} {
     · rename_i m₄ h₄
       cases h
       simp only [setStrand_store, Machine.dropActivations, Machine.emit_store]
-      refine Refs.drops ?_ _
+      refine Plain.drops ?_ _
       simp only [reduceCells] at h₃
       cases h₃
-      exact Refs.joined ids (by simpa only [Machine.emit_strands] using results)
+      exact Plain.joined ids (by simpa only [Machine.emit_strands] using results)
         (by simpa only [Machine.emit_store] using refs) h₄
     · cases h
   · cases h
 
 /-- A step of an atomic statement reads its guard's words or takes effect;
 neither writes the store. -/
-private theorem atomic_store [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
+theorem atomic_store [Code C P] {c : C} {env : Env} {m u : Machine P} {sid : StrandId}
     {st : Strand P} {e : List Effect} {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {next : P}
     (hend : m.ended = none) (hs : m.strand? sid = some st) (hc : st.completed = false)
     (hx : m.exhausted env = false) (hp : st.pending = []) (hm : st.mode = .atomic o hd seen next)
@@ -1345,10 +1358,10 @@ private theorem atomic_store [Code C P] {c : C} {env : Env} {m u : Machine P} {s
     | (cases h; simp only [setStrand_store, Machine.emit_store])
 
 /-- A return writes only owned results, after dropping its activation. -/
-private theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
+theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {r : List Owned} {accs : List Access} {eff e : List Effect}
-    (refs : Refs m1.store) (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) :
-    Refs m₂.store := by
+    (refs : Plain initial m1.store) (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) :
+    Plain initial m₂.store := by
   cases callers with
   | nil =>
     simp only [applyControl] at h
@@ -1356,8 +1369,13 @@ private theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f :
     all_goals first
       | (cases h; done)
       | (cases h; simpa only [Machine.emit_store] using refs)
-      | (rename_i hw; cases h; simp only [setStrand_store]; exact Refs.lifecycle refs hw rfl)
+      | (rename_i hw; cases h; simp only [setStrand_store]; exact Plain.lifecycle refs hw rfl)
       | (cases h; exact refs)
+      | (cases h
+         simp only [setStrand_store, Machine.lastReturn_store]
+         split
+         · exact refs
+         · exact refs.drop _)
   | cons g rest =>
     simp only [applyControl] at h
     repeat' split at h
@@ -1366,7 +1384,7 @@ private theorem ret_store {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f :
       | (cases h; simpa only [Machine.emit_store] using refs)
       | (cases h
          simp only [setStrand_store]
-         refine Refs.pairs (fun q hq => ?_) ?_ ‹writePairs _ _ _ _ = .ok _›
+         refine Plain.pairs (fun q hq => ?_) ?_ ‹writePairs _ _ _ _ = .ok _›
          · first
              | exact owned_pairs q hq
              | (simp at hq; done)
@@ -1422,11 +1440,11 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
   case call entry args dests resume =>
     simp only [applyControl] at hc
     cases hc
-    have le : Le f.act (f.origin, (M1.counts f.origin).acts) := Le.of_lt ho.symm top
     have hpush : (∀ z ∈ args, Selected f.act z.2.sel?) ∧ ∀ d ∈ dests, Before f.act d.root := push
     refine ⟨?_, ?_⟩
     · simp only [setStrand_store, setCounts_store, Machine.emit_store]
-      exact refs.bind _ args (fun z hz => (hpush.1 z hz).trans le)
+      exact refs.bind _ args fun z hz _ ht =>
+        ((selected_iff (a := f.act) ht).mp (hpush.1 z hz)).passed ho.symm top z.1
     · rw [Strands.setStrand_strands]
       refine stacks_set (by simp only [Strands.setCounts_strands, Machine.emit_strands, hM1s]) old
         ⟨⟨rfl, fun d hd' => (hpush.2 d hd').below ho.symm top, ?_, ho, hd, below, rest⟩, ?_,
@@ -1443,7 +1461,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
           · exact sx'.counted f (by rw [hx]; exact List.mem_cons_self)
           · exact sx'.counted k (by rw [hx]; exact List.mem_cons_of_mem _ hk)
   case ret r =>
-    refine ⟨ret_store refs hc, ?_⟩
+    refine ⟨refs.after (ret_store .refl hc), ?_⟩
     rcases Strands.ret_strands hc with h2 | ⟨_, res, hres, h2⟩ | ⟨_, _, _, h2⟩ | ⟨g, rest', hcn, h2⟩
     · rw [h2, hM1s]
       exact old
@@ -1476,7 +1494,10 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     have hpush : ∀ z ∈ args, z.2.targets = none := push
     refine ⟨?_, ?_⟩
     · simp only [setStrand_store, Machine.emit_store, setCounts_store]
-      exact refs.bind _ args (fun z hz => Selected.of_none (hpush z hz))
+      refine refs.bind _ args ?_
+      intro z hz ts ht
+      rw [hpush z hz] at ht
+      cases ht
     · rw [Strands.setStrand_strands]
       intro y hy
       obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
@@ -1512,7 +1533,7 @@ private theorem control {env : Env} {m M1 u : Machine P} {x : Strand P} {f : Fra
     split at hc
     · rename_i m₃ he
       cases hc
-      refine ⟨by simp only [setStrand_store]; exact refs.share he, ?_⟩
+      refine ⟨by simp only [setStrand_store]; exact refs.after (Plain.share .refl he), ?_⟩
       rw [Strands.setStrand_strands, OwnStep.share_strands he]
       exact stacks_set hM1s old (sx'.top hx rfl rfl rfl rfl rfl)
     · cases hc
@@ -1565,7 +1586,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨by simp only [setStrand_store]; exact inv.1.release hr, ?_⟩
+        refine ⟨by simp only [setStrand_store]; exact inv.1.after (Plain.release .refl hr), ?_⟩
         rw [Strands.setStrand_strands]
         exact stacks_set (release_strands hr) old (stk'.congr rfl rfl)
     | endOfLife o recv =>
@@ -1575,7 +1596,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
         obtain ⟨m₃, pend⟩ := res
         simp only [pendingStep, hr] at hu
         cases hu
-        refine ⟨by simp only [setStrand_store]; exact inv.1.life hr, ?_⟩
+        refine ⟨by simp only [setStrand_store]; exact inv.1.after (inv.1.life hr), ?_⟩
         rw [Strands.setStrand_strands]
         exact stacks_set (endOfLife_strands hr) old (stk'.congr rfl rfl)
     | drop act =>
@@ -1609,7 +1630,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
           obtain ⟨cx, st0, node, _, hacts, hleaves⟩ := stepRealizes_ok hrz
           simp only [stepActs, Bool.and_eq_true] at hacts
           have hcm := hacts.2
-          have pushed := pushOf (post.closed f.act) hcm (stepLeaves_parts hleaves).2.2.1
+          have pushed := pushOf (post.closed f.act) hcm (stepLeaves_parts hleaves).callArgsMatch
           simp only [hfr, res] at hu
           obtain ⟨M1, x, accs, eff, hM1s, hM1c, hM1t, hxf, hxr, hu⟩ : ∃ (M1 : Machine P)
               (x : Strand P) (accs : List Access) (eff : List Effect), M1.strands = m.strands ∧
@@ -1622,7 +1643,7 @@ private theorem strandStep {m u : Machine P} {sid : StrandId} {e : List Effect} 
             (stk.congr hxf hxr) pushed (controlMatches_realizable hcm)
     · obtain ⟨st', h2, _, _, _, _, _, _, hres, _, hfr'⟩ :=
         Strands.joining_strands hend hs hc hex hp hmode hfr hu
-      refine ⟨joining_store hend hs hc hex hp hmode inv.1 (fun x hx => (inv.2 x hx).result) hu, ?_⟩
+      refine ⟨inv.1.after (joining_store hend hs hc hex hp hmode .refl (fun x hx => (inv.2 x hx).result) hu), ?_⟩
       rw [h2]
       exact stacks_set rfl old (stk'.top hfr hfr' rfl rfl rfl hres)
     · obtain ⟨st', h2, _, _, _, _, _, hres, hcase⟩ :=
@@ -1659,6 +1680,118 @@ private theorem reached {m : Machine P} (h : R.Reached m) : Inv m := by
     refine ⟨by rw [hst]; exact inv.1, ?_⟩
     rw [hs]
     exact fun x hx => (inv.2 x hx).grow (fun y => (rel.grow y).1)
+
+/-- Moving an object's contents at the end of its life cannot install a
+reference without a binding event. -/
+theorem object_owned {m : Machine P} (h : R.Reached m) {k : ObjKind} {o : ObjId} {v : Held}
+    (hg : m.store.get? ⟨k.root o, []⟩ = some v) : v.targets = none :=
+  (reached h).1.object hg
+
+/-- The activation numbers strictly decrease along a strand's stack. -/
+theorem activationOrder {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :
+    st.frames.Pairwise (fun f g => g.act.1 = f.act.1 ∧ g.act.2 < f.act.2) :=
+  ((reached h).2 st mem).frames.order
+
+private theorem Refs.accessible {s : Store} (refs : Refs s) {a : ActId} {x : String}
+    {v : Held} {ts : List Place} (hv : s.root? (.binding a x) = some v) (ht : v.targets = some ts) :
+    ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) := by
+  obtain ⟨b, y, eq, tg, _⟩ := refs _ _ (ov_root?_mem hv) ts ht
+  obtain ⟨rfl, rfl⟩ := Root.binding.inj eq
+  exact tg
+
+/-- The bound includes a range's base even if the range is empty. -/
+theorem targetsAt {m : Machine P} (h : R.Reached m) {a : ActId} {x : String}
+    {v : Held} {ts : List Place} (hv : m.store.root? (.binding a x) = some v) (ht : v.targets = some ts) :
+    ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) :=
+  (reached h).1.accessible hv ht
+
+/-- Only bindings hold references. -/
+theorem refsAt {m : Machine P} (h : R.Reached m) {r : Root} {v : Held} {ts : List Place}
+    (hv : m.store.root? r = some v) (ht : v.targets = some ts) : ∃ b x, r = .binding b x := by
+  obtain ⟨b, x, e, _⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  exact ⟨b, x, e⟩
+
+/-- Even a location referring to an entry copy by name, without the
+parameter's position, reads a selection outside this activation. -/
+theorem passedOutsideAt {m : Machine P} (h : R.Reached m) (act : ActId) :
+    passedRefsOutside m.store act = true := (reached h).1.passed act
+
+/-- The entry and preparation copies cannot point into their activation.
+This holds independently of the body, even between the prepare and transfer
+rows and while another strand is running. -/
+theorem parameterRoots {m : Machine P} (h : R.Reached m) (act : ActId) (b : Body Ty) :
+    ExitFacts.parameterRoots m.store act b := by
+  intro i x t _ name hn v ts hv ht
+  obtain ⟨a, y, eq, tg, strict⟩ := (reached h).1 _ _ (ov_root?_mem hv) ts ht
+  obtain ⟨ea, ey⟩ := Root.binding.inj eq
+  subst a y
+  have special : (isEntryName name || isArgName name) = true := by
+    rcases List.mem_cons.mp hn with rfl | hn
+    · simp [ov_isEntryName]
+    · rw [List.mem_singleton.mp hn, Creation.argument_name, Bool.or_true]
+  obtain ⟨places, base⟩ := strict special
+  have apart : ∀ q, outsideAct act q = true → ∀ z, q.root ≠ .binding act z := by
+    intro q out z same
+    simp [outsideAct, same] at out
+  refine ⟨fun q hq => ⟨tg.1 q hq, apart q (List.all_eq_true.mp places q hq)⟩, ?_⟩
+  intro q hq
+  exact ⟨tg.2 q hq, apart q (by simpa [hq] using base)⟩
+
+/-- The same bound holds before the row's control runs. -/
+theorem targetsAfterRow {m : Machine P} {sid : StrandId} {st : Strand P} {f : Frame P}
+    {t : Store} {evs : List RowEvent} {ctl : Control P} (h : R.Reached m)
+    (run : RunningFrame R.code R.env m sid st f) (res : R.result m st f = .ok t evs ctl)
+    {a : ActId} {x : String} {v : Held} {ts : List Place}
+    (hv : t.root? (.binding a x) = some v) (ht : v.targets = some ts) :
+    ExitFacts.rootsOf ts v.base (ExitFacts.accessible a) :=
+  (rowRefs h run (reached h).1 res).accessible hv ht
+
+/-- A newly bound parameter cannot select a binding in the new frame. -/
+def ArgumentsOutside (a : ActId) (args : List (String × Held)) : Prop :=
+  ∀ z ∈ args, ∀ ts, z.2.targets = some ts →
+    ts.all (outsideAct a) = true ∧ z.2.base.all (outsideAct a) = true
+
+def Passed (cnt : StrandId → Counts) (origin : StrandId) : Control P → Prop
+  | .call _ args _ _ => ArgumentsOutside (origin, (cnt origin).acts) args
+  | .start _ args _ _ _ => ∀ a, ArgumentsOutside a args
+  | _ => True
+
+theorem arguments (d : RowRun C P Ty) : Passed d.m.counts d.f.origin d.ctl := by
+  have refs := rowRefs d.reached d.running (reached d.reached).1 d.result
+  have acts := d.stepChecks.1
+  simp only [stepActs, Bool.and_eq_true] at acts
+  have pushed := pushOf (refs.closed d.f.act) acts.2 (stepLeaves_parts d.stepChecks.2).callArgsMatch
+  obtain ⟨_, _, found, _, _, callers, frames⟩ := d.running
+  have stack := (reached d.reached).2 d.st (List.mem_of_find?_eq_some found)
+  have fr := stack.frames
+  rw [frames] at fr
+  have orig : d.f.origin = d.f.act.1 := fr.1
+  have lt : d.f.act.2 < (d.m.counts d.f.origin).acts := by
+    rw [orig]
+    exact stack.counted d.f (by rw [frames]; exact List.mem_cons_self)
+  cases ctl : d.ctl <;> rw [ctl] at pushed <;> try exact True.intro
+  case call =>
+    intro z hz ts ht
+    exact ((selected_iff (a := d.f.act) ht).mp (pushed.1 z hz)).outside orig.symm lt
+  case start =>
+    intro a z hz ts ht
+    rw [pushed z hz] at ht
+    cases ht
+
+/-- A call allocates the current count of its origin, above all frames
+that already have this origin, including frames on other strands. -/
+theorem counted {m : Machine P} (h : R.Reached m) {x : Strand P} (hx : x ∈ m.strands)
+    {f : Frame P} (hf : f ∈ x.frames) : f.act.2 < (m.counts f.act.1).acts :=
+  ((reached h).2 x hx).counted f hf
+
+theorem result_plain {m : Machine P} (h : R.Reached m) :
+    ∀ x ∈ m.strands, ∀ v, x.result = some v → v.targets = none :=
+  fun x hx => ((reached h).2 x hx).result
+
+theorem life_plain {m u : Machine P} {pend : List Pending} {o : ObjId} {recv : Option Place}
+    {sid : StrandId} (h : R.Reached m) (he : endOfLife m sid o recv = .ok (u, pend)) :
+    Plain m.store u.store :=
+  (reached h).1.life he
 
 /-- The frames of a strand of a reached machine are in stack order. -/
 theorem atStrand {m : Machine P} {st : Strand P} (h : R.Reached m) (mem : st ∈ m.strands) :

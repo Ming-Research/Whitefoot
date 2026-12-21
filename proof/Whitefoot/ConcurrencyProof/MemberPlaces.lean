@@ -1,4 +1,9 @@
 import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.MemberLineage
+import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+import Whitefoot.ConcurrencyProof.MemberPlaceSources
 
 /-! # Protection of prospective accesses and pending reduction targets (#1032)
 
@@ -111,5 +116,9 @@ theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineag
     intro cl listed a access
     rw [reductionPlace b.starter cl a access]
     exact preserves frame (entry.tail (s := .strand b.starter.id) launch) (apart cl listed)
+
+theorem memberPlacesStable : MemberPlacesStable :=
+  memberPlacesStable_of memberPlaceFrame memberLineage memberPlaceSources memberOrdinaryPlaces
+    memberObjectPlaces
 
 end Kernel
