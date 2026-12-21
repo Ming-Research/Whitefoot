@@ -292,17 +292,23 @@ def shape (d : DeclView) : Bool :=
       | _ => true
     | _ => true
 
-/-- GRAM-2 gives each declaration form its own parts: a `fn_decl` its
-parameters, results, effect row, `waits`, contract, `doc` entry and body,
-whose statements only a written body has; a `struct_decl` its fields, none
-of which names a variant, its capability modifier and `opaque`; an
-`enum_decl` its variants, payload fields that each name one of them, and
-its capability modifier; an `interface_decl` its member signatures; a
-`binding_decl` its interface application and entries; a `const_decl` its
-type and value. Every part of another form is empty. A function's row and
-each member signature's row are its `effects`. Typing results and written
-sites are not parts of a form. -/
-def kindShape (d : DeclView) : Bool :=
+/-- GRAM-2 names a `struct_decl`, `enum_decl`, `interface_decl` and
+`binding_decl` by a TYPEID and a `fn_decl` and a `const_decl` by an IDENT.
+A TYPEID starts with an uppercase letter and an IDENT with a lowercase one
+[GRAM-1], so the first letter tells the two classes apart; a spelling the
+program writes as a type name is then never one it writes as a function or a
+const name. -/
+def nameClass (d : DeclView) : Bool :=
+  match d.kind with
+  | .func | .constDecl => !Modules.isTypeId d.name
+  | .struct | .enum | .interface | .binding => Modules.isTypeId d.name
+
+/-- GRAM-2 spells an alias by an IDENT or a TYPEID, and the alias records
+which: `upper` is true exactly for a TYPEID. -/
+def aliasClass (a : Modules.AliasView) : Bool := a.upper == Modules.isTypeId a.name
+
+/-- The parts each declaration form has, apart from its name. -/
+def formParts (d : DeclView) : Bool :=
   let fnParts := d.header.params.isEmpty && d.header.results.isEmpty && d.header.row.isEmpty &&
     !d.header.waits && d.header.clauses.isEmpty && !d.body && !d.doc && d.stmts.isEmpty
   let typeParts := d.fields.isEmpty && d.variants.isEmpty && decide (d.modifier = .none) && !d.isOpaque
@@ -323,6 +329,19 @@ def kindShape (d : DeclView) : Bool :=
   | .binding => fnParts && typeParts && ifaceParts && constParts
   | .constDecl => fnParts && typeParts && ifaceParts && bindingParts
 
+/-- GRAM-2 gives each declaration form its name class (`nameClass`) and its
+own parts: a `fn_decl` its
+parameters, results, effect row, `waits`, contract, `doc` entry and body,
+whose statements only a written body has; a `struct_decl` its fields, none
+of which names a variant, its capability modifier and `opaque`; an
+`enum_decl` its variants, payload fields that each name one of them, and
+its capability modifier; an `interface_decl` its member signatures; a
+`binding_decl` its interface application and entries; a `const_decl` its
+type and value. Every part of another form is empty. A function's row and
+each member signature's row are its `effects`. Typing results and written
+sites are not parts of a form. -/
+def kindShape (d : DeclView) : Bool := nameClass d && formParts d
+
 /-- MOD-2. An interface view containing declarations must come from
 one of the module's files. A bundle has only implementation records. -/
 def interfaceRecorded (p : Modules.Program) (n : Modules.ModId) : Bool :=
@@ -336,6 +355,7 @@ structure SourceFormat (p : Modules.Program) : Prop where
   paths : ∀ f d, d ∈ (p.view f).decls → SourceRecord.paths f (p.view f) d = true
   shape : ∀ f d, d ∈ (p.view f).decls → SourceRecord.shape d = true
   kinds : ∀ f d, d ∈ (p.view f).decls → SourceRecord.kindShape d = true
+  aliases : ∀ f a, a ∈ (p.view f).aliases → SourceRecord.aliasClass a = true
   interfaces : ∀ n, SourceRecord.interfaceRecorded p n = true
 
 /-- Executable module acceptance, even for hand-built records. -/

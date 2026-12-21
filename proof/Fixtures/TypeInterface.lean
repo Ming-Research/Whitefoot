@@ -158,7 +158,7 @@ open Chapter6Testing
 
 -- Inspect supporting files too. An absent record has no declarations.
 private def sourceRecords (p : Program) : Bool :=
-  p.records.all fun (f, r) => r.decls.all fun d =>
+  p.records.all fun (f, r) => r.aliases.all SourceRecord.aliasClass && r.decls.all fun d =>
     SourceRecord.paths f r d && SourceRecord.shape d && SourceRecord.kindShape d
 
 -- FN-3. A type binder in an interface application supplies the parameter
@@ -221,9 +221,10 @@ private theorem recorded (n : ModId) : SourceRecord.interfaceRecorded (program "
 example (checked : sourceRecords (program "U") = true) : SourceFormat (program "U") := by
   apply SourceRecord.program_format recorded
   intro f r hr
-  have decls := List.all_eq_true.mp checked (f, r) hr
-  have each (d) (hd : d ∈ r.decls) := Bool.and_eq_true_iff.mp (List.all_eq_true.mp decls d hd)
-  refine ⟨?_, fun d hd => Bool.and_eq_true_iff.mp (each d hd).1, fun d hd => (each d hd).2⟩
+  have both := Bool.and_eq_true_iff.mp (List.all_eq_true.mp checked (f, r) hr)
+  have each (d) (hd : d ∈ r.decls) := Bool.and_eq_true_iff.mp (List.all_eq_true.mp both.2 d hd)
+  refine ⟨?_, fun d hd => Bool.and_eq_true_iff.mp (each d hd).1, fun d hd => (each d hd).2,
+    fun a ha => List.all_eq_true.mp both.1 a ha⟩
   rcases List.mem_cons.mp hr with eq | tail
   · cases eq
     rfl
