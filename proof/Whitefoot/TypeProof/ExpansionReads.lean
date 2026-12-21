@@ -682,7 +682,7 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
       cases k with
       | zero =>
         exact congrArg (fun x : Except Miss Found => match x with
-            | .ok (.target (.decl r b) _) => if b.kind == .binding then some r else none
+            | .ok (.target (.decl r b) _) => if b.kind == Modules.DeclKind.binding then some r else none
             | _ => none) (lookup_onto look h (group_tok (wc _ ht) none sc.d.site))
       | succ => rfl
     | _ => rfl
@@ -705,7 +705,7 @@ theorem deps_onto (fmt : SourceFormat p) {sc : NameScope} (h : Kept pr l3 p m sc
         cases k with
         | zero =>
           exact congrArg (fun x : Except Miss Found => match x with
-              | .ok (.target (.decl r b) _) => if b.kind == .binding then some r else none
+              | .ok (.target (.decl r b) _) => if b.kind == Modules.DeclKind.binding then some r else none
               | _ => none) (lookup_onto look h (group_tok (wc _ ht) none e.site))
         | succ => rfl
       | _ => rfl
