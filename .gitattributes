@@ -18,14 +18,9 @@ research/implementation/minimal-systems-capability/RUST-1.97.0-API-INVENTORY.tsv
 # request diffs so that review reads the amendment rather than the copy.
 spec/kernel-spec-v*.md linguist-generated=true
 
-# Log entries are whole blocks inserted newest first and never edited, so two
-# branches that each add one conflict only textually: the union driver keeps
-# both blocks, and design lint rejects a heading the union kept twice.
-design/log.md merge=union
-
-# The specification change log merges like the design log: each entry is a
-# whole block inserted at the top and never edited, so the union driver keeps
-# both branches' entries, the merging branch's first. Its version is derived
+# The specification change log: each entry is a whole block inserted at the
+# top and never edited, so the union driver keeps both branches' entries, the
+# merging branch's first. Its version is derived
 # from the entry's place (`.github/spec-version.sh`), and the check that reads
 # the entries does not depend on the blank line the union driver may drop
 # between them.
