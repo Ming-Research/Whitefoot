@@ -116,11 +116,11 @@ is another attempt of the same run, so a name that a job writes again has two
 artifacts in the run. A hosted listing of the runs started by hand (event
 `workflow_dispatch`) that have more than one attempt (probe run
 [50753720100](https://github.com/Ming-Research/Whitefoot/actions/runs/50753720100)):
-`gate.yml` 11 runs, `io-hosts.yml` 5, `sanitizers.yml` 6, `proof.yml` and
+`gate.yml` 12 runs, `io-hosts.yml` 5, `sanitizers.yml` 6, `proof.yml` and
 `fast.yml` none. Four of them hold same-name artifacts, all `test-results`: Gate
 runs 49806424723, 49800054813 and 49792958523, and Sanitizers run 47516071413.
-None holds a same-name `junit-*` or `stages-*` artifact: the reruns ran again only
-the job that ended the run, whose artifact is the merged `test-results`. In two of
+None holds a same-name `junit-*` or `stages-*` artifact: in these reruns only the
+job that ends the run wrote its artifact again, the merged `test-results`. In two of
 the four pairs the higher artifact ID was created earlier (49806424723: 17004921616
 at 13:27:45, 17003369533 at 13:28:19; 49792958523: 16997302161 at 12:15:18,
 16996806952 at 12:15:49), in the other two later, so the ID says nothing about the
@@ -129,7 +129,7 @@ order of creation. `upload-artifact/merge@v4` takes the artifacts to merge from
 (`filterLatest` in `@actions/artifact`'s `list-artifacts.ts`; the merge reads it in
 `src/merge/merge-artifacts.ts`). A rerun that ran a group job (or one of fast.yml's
 jobs) again would therefore leave two `junit-<job>` artifacts of which the merge
-may take either one. That case did not occur in the 22 sampled reruns, so no change
+may take either one. That case did not occur in the 23 sampled reruns, so no change
 is made to the two merges here. Making them take the later artifact would replace
 the merge action in `gate.yml` and `fast.yml` by the selection the four results
 jobs use, and change `gate.yml`'s download step that reads the merge's output. A
