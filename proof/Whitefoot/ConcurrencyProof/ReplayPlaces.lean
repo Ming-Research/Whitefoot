@@ -1,0 +1,337 @@
+import Whitefoot.ConcurrencyLemmas
+import Whitefoot.ConcurrencyProof.ReplayEffects
+
+/-! # The places and the queues of the two runs a replay pairs (#1168)
+
+The child reaches a code place through its copies' redirects, the starter
+through its own. Where the code names no copy and the starter's redirects
+reach no copy of the child's, the child's place stands on the starter's stack
+for the starter's (`onStack_reached`). A release either strand queues for a
+control is of a binding or of the state of an object the statement around the
+site holds, which lives, so neither queue's filter drops it (`replayedRelease`),
+and the queues a control leaves agree (`newQueue`). The starter's record
+follows the child's frames and mode (`stackMove`) and returns to the record it
+had on entry (`stackBack`).
+
+Nothing here formalizes a sentence of the specification: it is proof
+machinery over part L1's machine for part L12's replay proofs.
+-/
+
+namespace Kernel
+namespace ReplayPlaces
+
+variable {P : Type}
+
+/-! ## Copies -/
+
+theorem copyRootEq {x z : StrandId} {i j : Nat}
+    (h : (copyPlace (x, 0) i).root = (copyPlace (z, 0) j).root) : x = z ∧ i = j := by
+  obtain ⟨acts, names⟩ := Root.binding.inj h
+  exact ⟨(Prod.mk.inj acts).1, Nat.repr_inj.mp ((String.append_right_inj copyPrefix).mp names)⟩
+
+theorem copyOutside (z : StrandId) (i : Nat) : (copyPlace (z, 0) i).outsideCopies = false := by
+  have h : (copyName i).startsWith copyPrefix = true := by
+    rw [copyName, String.startsWith_string_iff, String.toList_append]
+    exact ⟨_, rfl⟩
+  simp [copyPlace, Place.binding, Place.outsideCopies, h]
+
+theorem rootsApart {p q : Place} (plain : p.outsideCopies = true) (copy : q.outsideCopies = false) :
+    p.root ≠ q.root := by
+  intro e
+  unfold Place.outsideCopies at plain copy
+  rw [e, copy] at plain
+  contradiction
+
+theorem redirectOf (st : Strand P) : st.reach.redirect = st.redirect := by
+  unfold Strand.reach
+  split <;> rfl
+
+theorem mem_numbered {cells : List Cell} {x : Nat × Cell} :
+    x ∈ (List.range cells.length).zip cells ↔ ∃ i, ∃ hi : i < cells.length, x = (i, cells[i]) := by
+  constructor
+  · intro h
+    obtain ⟨i, hi, eq⟩ := List.mem_iff_getElem.mp h
+    have bound : i < cells.length := by simpa using hi
+    exact ⟨i, bound, by simpa using eq.symm⟩
+  · rintro ⟨i, hi, rfl⟩
+    exact List.mem_iff_getElem.mpr ⟨i, by simp [hi], by simp⟩
+
+/-- Each redirect a site's launch puts before the starter's sends a cell to
+the child's copy of it. -/
+theorem layerCells (b : MemberSite P) (z : StrandId) :
+    ∀ x ∈ (((List.range b.cells.length).zip b.cells).map fun (i, cl) => (cl.cell, copyPlace (z, 0) i)),
+      ∃ i, ∃ hi : i < b.cells.length, x = (b.cells[i].cell, copyPlace (z, 0) i) := by
+  intro x hx
+  obtain ⟨⟨i, cl⟩, mem, rfl⟩ := List.mem_map.mp hx
+  obtain ⟨j, hj, eq⟩ := mem_numbered.mp mem
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+  exact ⟨_, hj, rfl⟩
+
+/-! ## A code place on the two stacks -/
+
+theorem redirectBy_hit {A B : List (Place × Place)} {p c copy : Place}
+    (h : A.find? (fun (x, _) => x.covers p) = some (c, copy)) :
+    p.redirectBy (A ++ B) = ⟨copy.root, copy.path ++ p.path.drop c.path.length⟩ := by
+  unfold Place.redirectBy
+  (rw [List.find?_append, h]) <;> rfl
+
+theorem redirectBy_miss {A B : List (Place × Place)} {p : Place}
+    (h : A.find? (fun (x, _) => x.covers p) = none) : p.redirectBy (A ++ B) = p.redirectBy B := by
+  unfold Place.redirectBy
+  (rw [List.find?_append, h]) <;> rfl
+
+/-- A place under the child's copy of cell `i` stands for the same suffix
+under the cell, as the starter reaches it. -/
+theorem onStack_copy (b : MemberSite P) (z : StrandId) {i : Nat} (hi : i < b.cells.length)
+    (path : Path) :
+    b.onStack z ⟨(copyPlace (z, 0) i).root, path⟩ =
+      (Place.mk b.cells[i].cell.root (b.cells[i].cell.path ++ path)).redirectBy b.starter.reach.redirect := by
+  unfold MemberSite.onStack
+  split
+  · rename_i j cl hB
+    obtain ⟨k, hk, eq⟩ := mem_numbered.mp (List.mem_of_find?_eq_some hB)
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    have sat := List.find?_some hB
+    simp only [beq_iff_eq] at sat
+    obtain ⟨_, rfl⟩ := copyRootEq sat
+    rfl
+  · rename_i hB
+    have miss := List.find?_eq_none.mp hB (i, b.cells[i]) (mem_numbered.mpr ⟨i, hi, rfl⟩)
+    simp at miss
+
+/-- A place the starter reaches for a code place that names no copy is no
+copy of the child's, so it stands for itself. -/
+theorem onStack_away (b : MemberSite P) (z : StrandId) {p : Place} (plain : p.outsideCopies = true)
+    (apart : ∀ x ∈ b.starter.reach.redirect, ∀ i, x.2.root ≠ (copyPlace (z, 0) i).root) :
+    b.onStack z (p.redirectBy b.starter.reach.redirect) = p.redirectBy b.starter.reach.redirect := by
+  have away : ∀ i, (p.redirectBy b.starter.reach.redirect).root ≠ (copyPlace (z, 0) i).root := by
+    intro i
+    unfold Place.redirectBy
+    split
+    · rename_i c copy hit
+      exact apart (c, copy) (List.mem_of_find?_eq_some hit) i
+    · exact rootsApart plain (copyOutside z i)
+  unfold MemberSite.onStack
+  split
+  · rename_i j cl hB
+    have sat := List.find?_some hB
+    simp only [beq_iff_eq] at sat
+    exact absurd sat (away j)
+  · rfl
+
+/-- The place the child reaches for a code place that names no copy stands,
+on the starter's stack, for the place the starter reaches for it. -/
+theorem onStack_reached (b : MemberSite P) (z : StrandId) {L : List (Place × Place)} {t s : Strand P}
+    {p : Place} (plain : p.outsideCopies = true) (child : t.redirect = L ++ b.starter.reach.redirect)
+    (starter : s.redirect = b.starter.reach.redirect)
+    (layer : ∀ x ∈ L, ∃ i, ∃ hi : i < b.cells.length, x = (b.cells[i].cell, copyPlace (z, 0) i))
+    (apart : ∀ x ∈ b.starter.reach.redirect, ∀ i, x.2.root ≠ (copyPlace (z, 0) i).root) :
+    b.onStack z (t.reached p) = s.reached p := by
+  have rt : t.reached p = p.redirectBy (L ++ b.starter.reach.redirect) := by
+    show p.redirectBy t.reach.redirect = _
+    rw [redirectOf, child]
+  have rs : s.reached p = p.redirectBy b.starter.reach.redirect := by
+    show p.redirectBy s.reach.redirect = _
+    rw [redirectOf, starter]
+  rw [rt, rs]
+  cases hA : L.find? (fun (x, _) => x.covers p) with
+  | some x =>
+    obtain ⟨c, copy⟩ := x
+    have cov : c.covers p = true := List.find?_some hA
+    obtain ⟨i, hi, eq⟩ := layer _ (List.mem_of_find?_eq_some hA)
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
+    rw [redirectBy_hit hA, onStack_copy b z hi]
+    have same : Place.mk b.cells[i].cell.root (b.cells[i].cell.path ++
+        ((copyPlace (z, 0) i).path ++ p.path.drop b.cells[i].cell.path.length)) = p := by
+      simp only [Place.covers, Bool.and_eq_true, beq_iff_eq, List.isPrefixOf_iff_prefix] at cov
+      obtain ⟨root, tail, htail⟩ := cov
+      show Place.mk _ _ = Place.mk p.root p.path
+      (rw [root, ← htail, List.drop_left]) <;> rfl
+    exact congrArg (Place.redirectBy b.starter.reach.redirect) same
+  | none =>
+    rw [redirectBy_miss hA]
+    exact onStack_away b z plain apart
+
+/-! ## The releases a control queues -/
+
+theorem writesHeld {st : Strand P} {o : ObjId} (h : o ∈ st.writes) : o ∈ st.reach.holding := by
+  unfold Strand.writes StrandReach.writeHolding at h
+  split at h
+  · cases h
+  · exact h
+
+/-- A release a strand may consume, of a binding or of the state of an
+object its reach holds, owes no cleanup of an older object while each such
+object lives. -/
+theorem replayedRelease {m : Machine P} {z : StrandId} {st : Strand P} {p : Place}
+    {w : Owned → List ObjId}
+    (admitted : ({ kind := .consume, place := p } : Access).admitted st.writes = true)
+    (live : ∀ o ∈ st.reach.holding, ∃ ob, m.obj? o = some ob ∧ ob.live = true) :
+    Pending.replayed z m (.release p w) = true := by
+  simp only [Pending.replayed, Machine.cleanupObject?]
+  cases hr : p.root with
+  | binding a n => simp
+  | constant n => simp
+  | state o =>
+    simp only [Access.admitted, hr, List.contains_iff_mem] at admitted
+    obtain ⟨ob, hob, hl⟩ := live o (writesHeld admitted)
+    simp [hob, hl]
+  | frozen o => simp [Access.admitted, hr] at admitted
+  | word o => simp [Access.admitted, hr] at admitted
+
+theorem replayedDrop (z : StrandId) (m : Machine P) (a : ActId) : Pending.replayed z m (.drop a) = true :=
+  rfl
+
+theorem onStackDrop (b : MemberSite P) (z : StrandId) (a : ActId) :
+    Pending.onStack b z (.drop a) = .drop a :=
+  rfl
+
+theorem onStackRelease (b : MemberSite P) (z : StrandId) (p : Place) (w : Owned → List ObjId) :
+    Pending.onStack b z (.release p w) = .release (b.onStack z p) w :=
+  rfl
+
+theorem filterKeep {α : Type} {p : α → Bool} {a : α} {l : List α} (h : p a = true) :
+    (a :: l).filter p = a :: l.filter p := by
+  simp [List.filter_cons, h]
+
+theorem filterSkip {α : Type} {p : α → Bool} {a : α} {l : List α} (h : p a = false) :
+    (a :: l).filter p = l.filter p := by
+  simp [List.filter_cons, h]
+
+theorem releasesKept {z : StrandId} {b : MemberSite P} {u w : Machine P} {tt ss : Strand P} :
+    ∀ {rel : List (Place × (Owned → List ObjId))},
+      (∀ x ∈ rel, Pending.replayed z u (.release (tt.reached x.1) x.2) = true) →
+      (∀ x ∈ rel, Pending.replayed z w (.release (ss.reached x.1) x.2) = true) →
+      (∀ x ∈ rel, b.onStack z (tt.reached x.1) = ss.reached x.1) →
+      ((rel.map fun x => (ss.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2)).filter
+          (Pending.replayed z w) =
+        (((rel.map fun x => (tt.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2)).filter
+          (Pending.replayed z u)).map (Pending.onStack b z)
+  | [], _, _, _ => rfl
+  | x :: xs, keepU, keepW, same => by
+    have rest := releasesKept (rel := xs) (fun y hy => keepU y (List.mem_cons_of_mem _ hy))
+      (fun y hy => keepW y (List.mem_cons_of_mem _ hy)) (fun y hy => same y (List.mem_cons_of_mem _ hy))
+    simp only [List.map_cons]
+    rw [filterKeep (keepW x List.mem_cons_self), filterKeep (keepU x List.mem_cons_self), List.map_cons,
+      onStackRelease, same x List.mem_cons_self, rest]
+
+theorem dropsKept {z : StrandId} {b : MemberSite P} {u w : Machine P} :
+    ∀ {drops : List ActId}, (drops.map Pending.drop).filter (Pending.replayed z w) =
+      ((drops.map Pending.drop).filter (Pending.replayed z u)).map (Pending.onStack b z)
+  | [] => rfl
+  | a :: as => by
+    simp only [List.map_cons]
+    rw [filterKeep (replayedDrop z w a), filterKeep (replayedDrop z u a), List.map_cons, onStackDrop,
+      dropsKept (drops := as)]
+
+/-- The queues a control leaves, which neither strand owed before it: the
+releases it names, each kept by both filters and standing on the starter's
+stack for the starter's, then the drops it owes. -/
+theorem newQueue {z : StrandId} {b : MemberSite P} {u w : Machine P} {tt ss : Strand P}
+    {rel : List (Place × (Owned → List ObjId))} {drops : List ActId}
+    (idleS : ss.pending = []) (idleT : tt.pending = [])
+    (keepU : ∀ x ∈ rel, Pending.replayed z u (.release (tt.reached x.1) x.2) = true)
+    (keepW : ∀ x ∈ rel, Pending.replayed z w (.release (ss.reached x.1) x.2) = true)
+    (same : ∀ x ∈ rel, b.onStack z (tt.reached x.1) = ss.reached x.1) :
+    (ss.pending ++ (rel.map fun x => (ss.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2) ++
+        drops.map Pending.drop).filter (Pending.replayed z w) =
+      ((tt.pending ++ (rel.map fun x => (tt.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2) ++
+        drops.map Pending.drop).filter (Pending.replayed z u)).map (Pending.onStack b z) := by
+  rw [idleS, idleT, List.nil_append, List.nil_append, List.filter_append, List.filter_append,
+    List.map_append, releasesKept keepU keepW same, dropsKept (u := u)]
+
+/-! ## The controls the starter's row may end with -/
+
+/-- The successful checked row ends with a control that names no copies. -/
+theorem checkedControl {r : StrandReach} {s s' : Store} {row : Row P}
+    {pre evs : List RowEvent} {ctl : Control P}
+    (run : execRow r row.checkCopyNames s pre = .ok s' evs ctl) :
+    ctl.outsideCopies = true := by
+  induction row generalizing s pre with
+  | outside => cases run
+  | finish =>
+    simp only [Row.checkCopyNames] at run
+    split at run
+    · rename_i h
+      cases run
+      exact h
+    · cases run
+  | read p k ih | consume p k _ ih | claim p _ k ih =>
+    simp only [Row.checkCopyNames] at run
+    split at run
+    case isFalse => cases run
+    simp only [execRow] at run
+    repeat' first | exact ih _ run | split at run | cases run
+  | write p h next ih =>
+    simp only [Row.checkCopyNames] at run
+    split at run
+    case isFalse => cases run
+    simp only [execRow] at run
+    split at run
+    · exact ih run
+    · cases run
+
+/-- Each place a control's effect releases is one its code names, so it
+names no copy when the control names none. -/
+theorem relPlain {ctl : Control P} {E : ReplayEffects.ControlEffect P} {f : Frame P} {c : Counts}
+    (shape : ReplayEffects.controlEffect f c ctl = some E) (plain : ctl.outsideCopies = true) :
+    ∀ x ∈ E.rel, x.1.outsideCopies = true := by
+  simp only [Control.outsideCopies, Bool.and_eq_true] at plain
+  have all := List.all_eq_true.mp plain.1
+  cases ctl
+  case tail entry args rel =>
+    obtain rfl := Option.some.inj shape
+    intro x hx
+    exact all x.1 (List.mem_append_left _ (List.mem_map.mpr ⟨x, hx, rfl⟩))
+  case scopeExit ends rel next =>
+    obtain rfl := Option.some.inj shape
+    intro x hx
+    exact all x.1 (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨x, hx, rfl⟩)))
+  case host fn args waits dest writes next =>
+    cases waits
+    · obtain rfl := Option.some.inj shape
+      intro x hx
+      simp at hx
+    · cases shape
+  all_goals first
+    | (obtain rfl := Option.some.inj shape
+       intro x hx
+       simp at hx)
+    | cases shape
+
+/-! ## The starter's record -/
+
+/-- The starter's running frame is the child's. -/
+theorem insideAt {w : Machine P} {y z : StrandId} {s t : Strand P} {rest : List (Frame P)}
+    {f : Frame P} {fs : List (Frame P)} (look : w.strand? y = some s)
+    (frames : s.frames = t.frames ++ rest) (top : t.frames = f :: fs) (pre : z <+: f.origin) :
+    z <+: w.originOf y := by
+  simp only [Machine.originOf, look, Strand.origin, frames, top, List.cons_append]
+  exact pre
+
+/-- The starter's record keeps following the child's frames and mode. -/
+theorem stackMove {current s t : Strand P} {rest F tf : List (Frame P)} {tm : Mode P}
+    (hs : s = { current with frames := t.frames ++ rest, mode := t.mode, pending := s.pending,
+      holding := s.holding, readOnly := s.readOnly, steps := s.steps })
+    (mode : tm = t.mode) (frames : F = tf ++ rest) (k : Nat) (pend : List Pending) :
+    ({ s with steps := k, frames := F, pending := pend } : Strand P) =
+      { current with frames := tf ++ rest, mode := tm, pending := pend, holding := s.holding,
+        readOnly := s.readOnly, steps := k } := by
+  subst frames
+  subst mode
+  exact (congrArg (fun x : Strand P => ({ x with steps := k, frames := tf ++ rest, pending := pend } : Strand P))
+    hs).trans rfl
+
+/-- Once the child has returned, the starter's record is the one it had on
+entry but its steps. -/
+theorem stackBack {current s t : Strand P} {rest : List (Frame P)}
+    (hs : s = { current with frames := t.frames ++ rest, mode := t.mode, pending := s.pending,
+      holding := s.holding, readOnly := s.readOnly, steps := s.steps })
+    (mode : t.mode = current.mode) (pending : s.pending = current.pending)
+    (holding : s.holding = current.holding) (readOnly : s.readOnly = current.readOnly) (k : Nat) :
+    ({ s with steps := k, frames := rest } : Strand P) = { current with frames := rest, steps := k } := by
+  rw [mode, pending, holding, readOnly] at hs
+  exact (congrArg (fun x : Strand P => ({ x with steps := k, frames := rest } : Strand P)) hs).trans rfl
+
+end ReplayPlaces
+end Kernel

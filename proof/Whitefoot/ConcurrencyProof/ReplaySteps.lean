@@ -339,6 +339,11 @@ theorem joining_strands [Code C P] {c : C} {env : Env} {s : StrandId} {st : Stra
     · cases h
   · cases h
 
+/-- A step of a drop on a strand that keeps a frame leaves it running. -/
+theorem dropKeeps (st : Strand P) (frames : st.frames.isEmpty = false) :
+    ({ st with completed := st.completed || (st.frames.isEmpty && st.pending.isEmpty) } : Strand P) = st := by
+  (rw [frames, Bool.false_and, Bool.or_false]) <;> rfl
+
 /-- A host call's resumption goes on at the call's successor. -/
 theorem resume_strands [Code C P] {c : C} {env : Env} {s : StrandId} {st : Strand P} {e : List Effect}
     {k : Nat} {dest : Place} {writes : List Place} {next : P} {produced : Option Held}
@@ -357,6 +362,276 @@ theorem resume_strands [Code C P] {c : C} {env : Env} {s : StrandId} {st : Stran
     · cases h
 
 end
+
+/-! ## A step taken whole -/
+
+/-- The machine a row leaves before its control. -/
+def rowMachine (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) : Machine P :=
+  (({ x with store } : Machine P).emit s (evs.map RowEvent.toEvKind)).noteClaims (RowEvent.accesses evs)
+
+theorem rowMachine_store (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
+    (rowMachine x s store evs).store = store := by
+  unfold rowMachine
+  (rw [Machine.noteClaims_store, Machine.emit_store]) <;> rfl
+
+theorem rowMachine_counts (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (o : StrandId) : (rowMachine x s store evs).counts o = x.counts o := by
+  unfold rowMachine
+  (rw [Strands.noteClaims_counts, StepWalk.counts_emit]) <;> rfl
+
+theorem rowMachine_strands (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
+    (rowMachine x s store evs).strands = x.strands := by
+  unfold rowMachine
+  (rw [Machine.noteClaims_strands, Machine.emit_strands]) <;> rfl
+
+/-- A step is its strand's step, committed. -/
+theorem commitOf [Code C P] {c : C} {env : Env} {x x' n : Machine P} {s : StrandId} {e : List Effect}
+    (step : stepBy c env x s = some x') (raw : stepStrand c env x s = .next n e) : x' = commit n e := by
+  simp only [stepBy, raw] at step
+  split at step
+  · exact (Option.some.inj step).symm
+  · cases step
+
+/-- A step of a strand that owes nothing and runs rows: its row, then its
+control, committed. -/
+theorem rowNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {fs : List (Frame P)} (step : stepBy c env x s = some x')
+    (look : x.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
+    (frames : st.frames = f :: fs) :
+    ∃ store evs ctl m₂ e, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
+      applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
+        (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+        .next m₂ e ∧ x' = commit m₂ e := by
+  obtain ⟨n', e, raw⟩ := stepBy_next step
+  have done := commitOf step raw
+  obtain ⟨hend, ⟨t₀, look₀, active⟩, room⟩ := stepStrand_next_shape raw
+  have same : t₀ = st := Option.some.inj (look₀.symm.trans look)
+  rw [same] at active
+  rw [stepStrand_row hend look active room empty mode] at raw
+  unfold rowStep at raw
+  split at raw
+  · cases raw
+  · rename_i f' fs' frames'
+    have heads : f' :: fs' = f :: fs := frames'.symm.trans frames
+    obtain ⟨hf, hfs⟩ := List.cons.inj heads
+    subst hf hfs
+    split at raw
+    · cases raw
+    · rename_i store evs ctl row
+      exact ⟨store, evs, ctl, n', e, row, raw, done⟩
+
+/-- The same, from the row's result. -/
+theorem rowNextOf [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId} {st : Strand P}
+    {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (step : stepBy c env x s = some x') (look : x.strand? s = some st) (empty : st.pending = [])
+    (mode : st.mode = .run) (frames : st.frames = f :: fs)
+    (row : execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl) :
+    ∃ m₂ e, applyControl env (rowMachine x st.id store evs) { st with steps := st.steps + 1 } f fs ctl
+        (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+        .next m₂ e ∧ x' = commit m₂ e := by
+  obtain ⟨store', evs', ctl', m₂, e, row', ctlStep, done⟩ := rowNext step look empty mode frames
+  rw [row] at row'
+  injection row' with h1 h2 h3
+  subst h1 h2 h3
+  exact ⟨m₂, e, ctlStep, done⟩
+
+/-- A step of a strand that owes a step: that step, committed. -/
+theorem pendingNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId} {st : Strand P}
+    {p : Pending} {ps : List Pending} (step : stepBy c env x s = some x')
+    (look : x.strand? s = some st) (owes : st.pending = p :: ps) :
+    ∃ n e, pendingStep x { st with steps := st.steps + 1, pending := ps } p = .next n e ∧
+      x' = commit n e := by
+  obtain ⟨n', e, raw⟩ := stepBy_next step
+  have done := commitOf step raw
+  obtain ⟨hend, ⟨t₀, look₀, active⟩, room⟩ := stepStrand_next_shape raw
+  have same : t₀ = st := Option.some.inj (look₀.symm.trans look)
+  rw [same] at active
+  rw [stepStrand_pending hend look active room owes] at raw
+  exact ⟨n', e, raw, done⟩
+
+/-! ## What the steps a strand owes leave of the origins and activations -/
+
+theorem emitOrigins (m : Machine P) (s : StrandId) (ks : List EvKind) :
+    (m.emit s ks).origins = m.origins := by
+  unfold Machine.emit
+  split <;> rfl
+
+theorem setObjOrigins (m : Machine P) (o : ObjId) (ob : Obj) : (m.setObj o ob).origins = m.origins := rfl
+
+theorem setObjStore (m : Machine P) (o : ObjId) (ob : Obj) : (m.setObj o ob).store = m.store := rfl
+
+theorem setStrandOrigins (m : Machine P) (st : Strand P) : (m.setStrand st).origins = m.origins := rfl
+
+theorem setStrandActs (m : Machine P) (st : Strand P) : (m.setStrand st).store.acts = m.store.acts := rfl
+
+theorem dropOrigins (m : Machine P) (act : ActId) : (m.dropActivation act).origins = m.origins := rfl
+
+theorem dropActs (m : Machine P) (act : ActId) :
+    (m.dropActivation act).store.acts = m.store.acts.filter (· != act) := rfl
+
+theorem dropCounts (m : Machine P) (act : ActId) (o : StrandId) :
+    (m.dropActivation act).counts o = m.counts o := rfl
+
+theorem memDrop {l : List ActId} {a act : ActId} : a ∈ l.filter (· != act) ↔ a ∈ l ∧ a ≠ act := by
+  simp only [List.mem_filter, bne_iff_ne]
+
+theorem endHandleMoves {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}
+    {qs : List Pending} (h : endHandle m s o r = .ok (n, qs)) :
+    n.origins = m.origins ∧ n.store.acts = m.store.acts := by
+  unfold endHandle at h
+  split at h
+  · contradiction
+  · split at h
+    · contradiction
+    · dsimp only at h
+      split at h
+      · simp only [Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨by simp only [emitOrigins, setObjOrigins], by simp only [Machine.emit_store, setObjStore]⟩
+      · simp only [Except.ok.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact ⟨by simp only [emitOrigins, setObjOrigins], by simp only [Machine.emit_store, setObjStore]⟩
+
+theorem endHandlesMoves {s : StrandId} {os : List ObjId} {m n : Machine P} {qs : List Pending}
+    (h : endHandles m s os = .ok (n, qs)) : n.origins = m.origins ∧ n.store.acts = m.store.acts := by
+  induction os generalizing m n qs with
+  | nil =>
+    simp only [endHandles, Except.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact ⟨rfl, rfl⟩
+  | cons o os ih =>
+    rw [endHandles] at h
+    split at h
+    · contradiction
+    · next m' p e =>
+      split at h
+      · contradiction
+      · next m'' q f =>
+        cases h
+        obtain ⟨o1, a1⟩ := endHandleMoves e
+        obtain ⟨o2, a2⟩ := ih f
+        exact ⟨o2.trans o1, a2.trans a1⟩
+
+theorem releaseMoves {w : Owned → List ObjId} {m n : Machine P} {s : StrandId} {p : Place}
+    {qs : List Pending} (h : release w m s p = .ok (n, qs)) :
+    n.origins = m.origins ∧ n.store.acts = m.store.acts := by
+  unfold release at h
+  split at h
+  · next value store _ put =>
+    have first : (({ m with store } : Machine P).emit s
+        [.access { kind := .consume, place := p }]).origins = m.origins ∧
+        (({ m with store } : Machine P).emit s
+        [.access { kind := .consume, place := p }]).store.acts = m.store.acts := by
+      refine ⟨by simp only [emitOrigins], ?_⟩
+      simp only [Machine.emit_store]
+      exact FrameStep.put_acts put
+    cases value with
+    | ref =>
+      cases h
+      exact first
+    | range =>
+      cases h
+      exact first
+    | owned v =>
+      obtain ⟨o2, a2⟩ := endHandlesMoves h
+      refine ⟨o2.trans ?_, a2.trans ?_⟩
+      · split
+        · exact first.1
+        · exact (emitOrigins _ _ _).trans first.1
+      · split
+        · exact first.2
+        · simp only [Machine.emit_store]
+          exact FrameStep.put_acts put
+  · contradiction
+
+theorem endOfLifeMoves {m n : Machine P} {s : StrandId} {o : ObjId} {r : Option Place}
+    {qs : List Pending} (h : endOfLife m s o r = .ok (n, qs)) :
+    n.origins = m.origins ∧ n.store.acts = m.store.acts := by
+  unfold endOfLife at h
+  split at h
+  · contradiction
+  · split at h
+    · contradiction
+    · dsimp only at h
+      split at h
+      · split at h
+        · simp only [Except.ok.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          exact ⟨by simp only [emitOrigins, setObjOrigins], by simp only [Machine.emit_store, setObjStore]⟩
+        · contradiction
+      · split at h
+        · contradiction
+        · split at h
+          · contradiction
+          · split at h
+            · contradiction
+            · next store put =>
+              simp only [Except.ok.injEq, Prod.mk.injEq] at h
+              obtain ⟨rfl, rfl⟩ := h
+              refine ⟨by simp only [emitOrigins, setObjOrigins], ?_⟩
+              simp only [Machine.emit_store]
+              rw [FrameStep.put_acts put, FrameStep.setRoot_acts]
+              simp only [Machine.emit_store, setObjStore]
+
+/-- A step a strand owes keeps every origin's counts. -/
+theorem pendingOrigins {m n : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
+    (h : pendingStep m st p = .next n e) : n.origins = m.origins := by
+  cases p with
+  | release q walk =>
+    simp only [pendingStep] at h
+    split at h
+    · rename_i m' pend rel
+      cases h
+      exact (setStrandOrigins _ _).trans (releaseMoves rel).1
+    · cases h
+  | endOfLife o r =>
+    simp only [pendingStep] at h
+    split at h
+    · rename_i m' pend life
+      cases h
+      exact (setStrandOrigins _ _).trans (endOfLifeMoves life).1
+    · cases h
+  | drop act =>
+    simp only [pendingStep] at h
+    split at h
+    · cases h
+    · cases h
+      exact (setStrandOrigins _ _).trans ((dropOrigins _ _).trans (emitOrigins _ _ _))
+
+theorem pendingCounts {m n : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
+    (h : pendingStep m st p = .next n e) (o : StrandId) : n.counts o = m.counts o := by
+  unfold Machine.counts
+  rw [pendingOrigins h]
+
+/-- A release or an end of life keeps the activations. -/
+theorem pendingKeepsActs {m n : Machine P} {st : Strand P} {p : Pending} {e : List Effect}
+    (h : pendingStep m st p = .next n e) (notDrop : ∀ act, p ≠ .drop act) :
+    n.store.acts = m.store.acts := by
+  cases p with
+  | release q walk =>
+    simp only [pendingStep] at h
+    split at h
+    · rename_i m' pend rel
+      cases h
+      exact (setStrandActs _ _).trans (releaseMoves rel).2
+    · cases h
+  | endOfLife o r =>
+    simp only [pendingStep] at h
+    split at h
+    · rename_i m' pend life
+      cases h
+      exact (setStrandActs _ _).trans (endOfLifeMoves life).2
+    · cases h
+  | drop act => exact absurd rfl (notDrop act)
+
+/-- A drop ends its activation. -/
+theorem dropStepActs {m n : Machine P} {st : Strand P} {act : ActId} {e : List Effect}
+    (h : pendingStep m st (.drop act) = .next n e) : n.store.acts = m.store.acts.filter (· != act) := by
+  simp only [pendingStep] at h
+  split at h
+  · cases h
+  · cases h
+    rw [setStrandActs, dropActs, Machine.emit_store]
 
 end ReplaySteps
 end Kernel

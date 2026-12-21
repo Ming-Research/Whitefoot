@@ -817,12 +817,12 @@ MemberJoinReduce L12 proved memberJoinReduce
 FrozenRootKept L12 proved frozenRootKept
 FrozenNeverChanges L12 proved frozenNeverChanges
 # #1166, #1167, #1168, #1614 and #1170, in ConcurrencyProof/ReplayEntry.lean,
-# ReplayAccess.lean, ReplayControl.lean, ReplayCleanup.lean and
+# ReplayAccess.lean, ReplayAdvance.lean, ReplayCleanup.lean and
 # ReplayStorage.lean, over the position as #1169 corrects it (walks and older
 # roots in ReplayStorage).
 MemberReplayEntry L12 open
 MemberReplayAccess L12 open
-MemberReplayControl L12 open
+MemberReplayControl L12 proved memberReplayControl
 MemberReplayCleanup L12 open
 MemberReplayStorage L12 open
 MemberJoinReplay L12 open

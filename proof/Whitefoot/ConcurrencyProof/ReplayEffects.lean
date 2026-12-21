@@ -2,6 +2,7 @@ import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.ConcurrencyProof.OwnStep
 import Whitefoot.ConcurrencyProof.StepWalk
 import Whitefoot.OwnProofs.Strands
+import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # What a control that does not wait does beside the store (#1168)
 
@@ -474,6 +475,117 @@ theorem local_moves {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
         exact none a
     · cases h
   all_goals cases shape
+
+/-! ## Which controls have an effect, and what a return leaves -/
+
+/-- A control that does not wait, other than a return or an atomic
+statement's end, has an effect. -/
+theorem controlEffect_some (f : Frame P) (c : Counts) {ctl : Control P} (now : ctl.waits = false)
+    (notEnd : ∀ n, ctl ≠ .atomicEnd n) (notRet : ∀ r, ctl ≠ .ret r) :
+    ∃ E, controlEffect f c ctl = some E := by
+  cases ctl
+  case ret r => exact absurd rfl (notRet r)
+  case atomicEnd n => exact absurd rfl (notEnd n)
+  case host fn args waits dest writes next =>
+    cases waits
+    · exact ⟨_, rfl⟩
+    · simp [Control.waits] at now
+  all_goals first
+    | exact ⟨_, rfl⟩
+    | simp [Control.waits] at now
+
+theorem notNotTrue {b : Bool} (h : ¬ (!b) = true) : b = true := by
+  cases b <;> simp_all
+
+/-- Each place a control's effect releases is one the strand may consume. -/
+theorem released_admitted {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
+    {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff e : List Kernel.Effect}
+    {c : Counts} {E : ControlEffect P} (shape : controlEffect f c ctl = some E)
+    (h : applyControl env m1 st f callers ctl accs eff = .next m₂ e) :
+    ∀ x ∈ E.rel, ({ kind := .consume, place := st.reached x.1 } : Access).admitted st.writes = true := by
+  cases ctl
+  case tail entry args rel =>
+    obtain rfl := Option.some.inj shape
+    simp only [applyControl] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · rename_i _ ok
+        intro ⟨p, w⟩ hx
+        exact List.all_eq_true.mp (notNotTrue ok) (st.reached p, w) (List.mem_map.mpr ⟨(p, w), hx, rfl⟩)
+  case scopeExit ends rel next =>
+    obtain rfl := Option.some.inj shape
+    simp only [applyControl] at h
+    split at h
+    · rename_i ok
+      intro ⟨p, w⟩ hx
+      exact List.all_eq_true.mp ok (st.reached p, w) (List.mem_map.mpr ⟨(p, w), hx, rfl⟩)
+    · cases h
+  case host fn args waits dest writes next =>
+    cases waits
+    · obtain rfl := Option.some.inj shape
+      intro x hx
+      simp at hx
+    · cases shape
+  all_goals first
+    | (obtain rfl := Option.some.inj shape
+       intro x hx
+       simp at hx)
+    | cases shape
+
+/-- A return to a caller frame: the returning activation ends, the caller
+runs, and no count changes. -/
+theorem ret_cons {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f g : Frame P}
+    {callers gs : List (Frame P)} {r : List Owned} {accs : List Access} {eff e : List Kernel.Effect}
+    (h : applyControl env m1 st f callers (.ret r) accs eff = .next m₂ e) (hc : callers = g :: gs) :
+    f.children = [] ∧ m₂.strands = setL m1.strands { st with frames := callers } ∧
+      (∀ o, m₂.counts o = m1.counts o) ∧ (∀ a, a ∈ m₂.store.acts ↔ a ∈ m1.store.acts ∧ a ≠ f.act) := by
+  subst hc
+  have childless : f.children = [] := by
+    cases hch : f.children with
+    | nil => rfl
+    | cons x xs =>
+      simp only [applyControl] at h
+      split at h
+      · cases h
+      · rename_i full
+        rw [hch] at full
+        exact absurd rfl full
+  refine ⟨childless, ?_⟩
+  simp only [applyControl, childless, List.isEmpty_nil, List.isEmpty_cons, Bool.not_true,
+    Bool.and_false, Bool.false_eq_true, ↓reduceIte] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h
+       have hw := ‹writePairs _ _ _ _ = .ok _›
+       refine ⟨?_, ?_, ?_⟩
+       · simp only [Strands.setStrand_strands, writePairs_strands hw, Machine.dropActivation,
+           Machine.dropActivations, Machine.emit_strands]
+       · intro o
+         exact ((writePairs_moves hw).2 o).trans
+           ((ReplaySteps.dropCounts _ _ o).trans (StepWalk.counts_emit _ _ _ o))
+       · intro a
+         rw [ReplaySteps.setStrandActs, (writePairs_moves hw).1, ReplaySteps.dropActs, Machine.emit_store,
+           ReplaySteps.memDrop])
+
+/-- The last return of a member that is no root context completes it, and
+no count changes. -/
+theorem ret_last {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame P}
+    {r : List Owned} {accs : List Access} {eff e : List Kernel.Effect}
+    (h : applyControl env m1 st f [] (.ret r) accs eff = .next m₂ e)
+    (member : st.member = true) (named : st.id.isEmpty = false) :
+    (∃ res, m₂.strands = setL m1.strands { st with completed := true, frames := [], result := res }) ∧
+      ∀ o, m₂.counts o = m1.counts o := by
+  have joins : (st.member = true) = True := eq_true member
+  simp only [applyControl, named, joins, List.isEmpty_nil, Bool.and_true, Bool.false_eq_true,
+    eq_self_iff_true, ↓reduceIte] at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (cases h
+       exact ⟨⟨_, Strands.setStrand_strands _ _⟩, fun _ => rfl⟩)
 
 end ReplayEffects
 end Kernel

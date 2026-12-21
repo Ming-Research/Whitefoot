@@ -1605,6 +1605,36 @@ private theorem inputs (facts : MemberFacts c env J V den T m)
     rw [family] at mark
     exact mark.1
 
+/-- The starter's redirects at a launch reach only copies of its own first
+activation and of its enclosing members', never a copy of one of its direct
+children's: each child's identity extends the starter's. -/
+theorem starterRedirectsApart (facts : MemberFacts c env J V den T m) (openEnd : m.ended = none)
+    (launch : b.Occurs c env m) {z : StrandId} {key : MemberKey} (starts : b.Starts z key) :
+    ∀ x ∈ b.starter.reach.redirect, ∀ i, x.2.root ≠ (copyPlace (z, 0) i).root := by
+  obtain ⟨reach, present, _, _, ⟨fs, frames⟩, _, _, step, rest⟩ := launch
+  have state := (preserves facts openEnd).state ⟨reach, .step _ _ _ (.strand b.starter.id) step rest⟩
+  have live : b.starter.completed = false := by
+    obtain ⟨_, _, raw⟩ := stepBy_next step
+    obtain ⟨_, ⟨t', found, active⟩, _⟩ := stepStrand_next_shape raw
+    have same : t' = b.starter := Option.some.inj (found.symm.trans present)
+    rw [← same]
+    exact active
+  have roots := (shaped state present live).2
+  have under : b.starter.id <+: b.frame.origin := by
+    have owner := (state.get present).owner
+    have origin : b.starter.origin = b.frame.origin := by simp only [Strand.origin, frames]
+    rw [origin] at owner
+    exact owner.under
+  have new : ¬ z <+: b.starter.id := by
+    intro pre
+    have l1 := Lineage.lengthLe pre
+    have l2 := Lineage.lengthLe under
+    rw [starts.2.2.2.2.1, starts.1] at l1
+    simp only [List.length_append, List.length_singleton] at l1
+    omega
+  intro x hx i
+  exact notAbove roots new hx i
+
 end
 end JoinProtection
 
