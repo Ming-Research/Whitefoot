@@ -392,6 +392,11 @@ private theorem control_ok (hm : ReleaseTrace m) (hb : bounded m) {env : Env} {s
       | (cases h; done)
       | (cases h; exact hm)
       | (cases h; exact ht)
+      | (cases h
+         show ReleaseTrace (m.lastReturn st.id f.act)
+         rcases Machine.lastReturn_cases m st.id f.act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
+         · exact hm
+         · exact ht)
       | (cases h; apply emit_quiet; exact hm; simp [quiet])
       | (rename_i hw; have hwr := write_ok hm hw; cases h; exact hwr)
       | (rename_i _ hw; have hwr := writes_ok (by exact ht) hw; cases h; exact hwr)
