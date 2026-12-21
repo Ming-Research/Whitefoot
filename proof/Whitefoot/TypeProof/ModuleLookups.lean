@@ -1086,6 +1086,229 @@ theorem found_reached {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program
         exact req_bundle hs hb ((List.mem_cons.mp hkv).resolve_left hk) (deps_reach p hd) hk
     · exact sp.near n hn k hd
 
+/-! ## The declarations a retained scope finds -/
+
+theorem interface_decl {q : Modules.Program} {n : ModId} {f : FileId} {d : DeclView}
+    (h : (f, d) ∈ interfaceDecls q n) : (f, d) ∈ moduleDecls q n := by
+  unfold interfaceDecls at h
+  have inv := (List.mem_filter.mp h).1
+  unfold Modules.inventory at inv
+  exact (List.mem_filter.mp inv).1
+
+theorem retained_decl {p : Modules.Program} {m n : ModId} {f : FileId} {d : DeclView}
+    (h : retained p m n f d) : (f, d) ∈ moduleDecls p n := by
+  rcases h with ⟨e, own⟩ | ⟨_, hf⟩
+  · rw [e]
+    exact own
+  · exact interface_decl hf
+
+/-- A retained declaration's record reads the same at module level in both
+programs: its own module's records, or a request's interface record, and
+the interface declarations of the modules it may name. -/
+theorem retained_path_reads {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (sp : Supply p m)
+    {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) :
+    RecordReads (read p m).program p n f := by
+  have g := readData p m
+  have ownV : ∀ f ∈ p.recordsOf m, (read p m).program.view f = p.view f :=
+    fun f hf => view_read hs (.inl hf)
+  rcases hret with ⟨he, hd⟩ | ⟨hn, hd⟩
+  · rw [he]
+    have hf := (mem_moduleDecls hd).1
+    exact ⟨g, ⟨ownV f hf, fun _ x hx => ownV x hx⟩, fun a ha n' slot hh hmay hne =>
+      congrArg Modules.RecordView.decls
+        (view_read hs (.inr ⟨n', sp.aliases f hf a ha n' slot hh hmay hne, rfl⟩))⟩
+  · have hbn := sp.plain n hn
+    rw [iface_decls hbn] at hd
+    have hi : isInterface f = true := (List.mem_filter.mp hd).2
+    have hfe : f = n.interfaceFile := iface_of hbn (mem_moduleDecls (List.mem_filter.mp hd).1).1 hi
+    subst hfe
+    exact ⟨g, ⟨view_read hs (.inr ⟨n, hn, rfl⟩), fun h => absurd h (by simp [hi, hbn])⟩,
+      fun _ _ x _ _ hmay hne => sp.deps n hn x (dep_of hmay hne)⟩
+
+/-- The declaration a lookup finds is `Located` from the scope's record. -/
+theorem found_located {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {n : ModId}
+    {f : FileId} {d : DeclView} {u : NameUse} {r : Modules.DeclRef} {a : DeclView} {c : DeclClass}
+    (h : lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl r a) c)) :
+    Resolution.Located p n f r a := by
+  have hr := lookupExtendsResolve (NameScope.of pr l3 p n f d) u _ _ h
+  split at hr
+  · obtain ⟨_, _, hp⟩ := hr
+    exact Resolution.path_located hp
+  · rcases hr with ⟨_, _, hn⟩ | ⟨_, e⟩
+    · exact Resolution.name_located hn
+    · cases e
+
+/-- A declaration of the module itself has the same source in both
+programs, and that source keeps it. -/
+theorem own_kept {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (d : DeclView) :
+    declSource (read p m).program (.decl m d.name) d = declSource p (.decl m d.name) d ∧
+      ∀ n' f', declSource p (.decl m d.name) d = some (n', f') → retained p m n' f' d := by
+  refine ⟨(readData p m).declSourceEq (fun f hf => view_read hs (.inl hf)) d.name d,
+    fun n' f' src => ?_⟩
+  unfold declSource at src
+  obtain ⟨g, hg, eq⟩ := Option.map_eq_some_iff.mp src
+  have eq' : (m, g) = (n', f') := eq
+  rw [← (Prod.mk.inj eq').1, ← (Prod.mk.inj eq').2]
+  have found := List.find?_some hg
+  have hp : ((p.view g).decls.any fun x => x.name == d.name && decide (x = d)) = true := found
+  obtain ⟨d', hd', same⟩ := List.any_eq_true.mp hp
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at same
+  have hd : d ∈ (p.view g).decls := same.2 ▸ hd'
+  exact .inl ⟨rfl, List.mem_flatMap.mpr ⟨g, List.mem_of_find?_eq_some hg, List.mem_map.mpr ⟨d, hd, rfl⟩⟩⟩
+
+/-- A declaration of a request's interface record has the same source in
+both programs, that record, which keeps it. -/
+theorem iface_kept {p : Modules.Program} (hs : SourceFormat p) {m k : ModId} (sp : Supply p m)
+    (hk : k ∈ (read p m).interfaces) (hfile : k.interfaceFile ∈ p.recordsOf k) {d : DeclView}
+    (hd : d ∈ (p.view k.interfaceFile).decls) :
+    declSource (read p m).program (.decl k d.name) d = declSource p (.decl k d.name) d ∧
+      ∀ n' f', declSource p (.decl k d.name) d = some (n', f') → retained p m n' f' d := by
+  have hb := sp.plain k hk
+  have hmd : (k.interfaceFile, d) ∈ moduleDecls p k :=
+    List.mem_flatMap.mpr ⟨_, hfile, List.mem_map.mpr ⟨d, hd, rfl⟩⟩
+  refine ⟨iface_source (readData p m) hb (view_read hs (.inr ⟨k, hk, rfl⟩)) hmd, fun n' f' src => ?_⟩
+  obtain ⟨rest, hr⟩ := recordsOf_head hb hfile
+  have hany : ((p.view k.interfaceFile).decls.any fun d' => d'.name == d.name && decide (d' = d)) = true :=
+    List.any_eq_true.mpr ⟨d, hd, by simp⟩
+  simp only [declSource, hr, List.find?_cons, hany] at src
+  have e : (k, k.interfaceFile) = (n', f') := Option.some.inj src
+  rw [← (Prod.mk.inj e).1, ← (Prod.mk.inj e).2]
+  refine .inr ⟨hk, ?_⟩
+  rw [iface_decls hb]
+  exact List.mem_filter.mpr ⟨hmd, by simp [Modules.isInterface, Modules.ModId.interfaceFile]⟩
+
+/-- A declaration a retained scope's reference names, in the module itself
+or in a request, has the same source in both programs, and that source
+keeps it. -/
+theorem located_kept {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (sp : Supply p m)
+    {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {r : Modules.DeclRef}
+    {a : DeclView} (loc : Resolution.Located p n f r a)
+    (reach : ∀ k name, r = .decl k name → k = m ∨ k ∈ (read p m).interfaces) :
+    declSource (read p m).program r a = declSource p r a ∧
+      ∀ n' f', declSource p r a = some (n', f') → retained p m n' f' a := by
+  obtain ⟨k, rfl, loc⟩ := loc
+  rcases loc with ⟨hkn, seen⟩ | ⟨reg, _, _, mem⟩
+  · rw [hkn]
+    rcases hret with ⟨he, _⟩ | ⟨hn, hd⟩
+    · rw [he]
+      exact own_kept hs a
+    · have hb := sp.plain n hn
+      rw [iface_decls hb] at hd
+      have hi : isInterface f = true := (List.mem_filter.mp hd).2
+      have hf := (mem_moduleDecls (List.mem_filter.mp hd).1).1
+      have hfe : f = n.interfaceFile := iface_of hb hf hi
+      subst hfe
+      have hvis : a ∈ (p.view n.interfaceFile).decls := by
+        simpa [Modules.visibleDecls, hi, hb] using seen
+      exact iface_kept hs sp hn hf hvis
+  · have hfile : k.interfaceFile ∈ p.recordsOf k := by
+      have file := hs.interfaces k
+      have nonempty : (p.view k.interfaceFile).decls.isEmpty = false := by
+        cases e : (p.view k.interfaceFile).decls with
+        | nil => rw [e] at mem; contradiction
+        | cons => rfl
+      simpa [SourceRecord.interfaceRecorded, reg, nonempty] using file
+    rcases reach k a.name rfl with e | hk
+    · rw [e]
+      exact own_kept hs a
+    · exact iface_kept hs sp hk hfile mem
+
+/-- A covered lookup in a retained scope finds a declaration whose source
+both programs agree on and which is itself retained. -/
+theorem found_kept {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program}
+    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m) :
+    ∀ n f d, retained p m n f d → ∀ u, SourceRecord.roleCovered f (p.view f) u = true →
+      ∀ r d' cls, lookup (NameScope.of pr l3 p n f d) u = .ok (.target (.decl r d') cls) →
+      declSource (read p m).program r d' = declSource p r d' ∧
+        ∀ n' f', declSource p r d' = some (n', f') → retained p m n' f' d' := by
+  intro n f d hret u hcov r d' cls hl
+  exact located_kept hs sp hret (found_located hl) fun k name e => by
+    subst e
+    exact found_reached hs hm sp n f d hret u hcov k name d' cls hl
+
+/-- A path a retained declaration's record lists, or one written alone,
+names a declaration of the module or of a request, as a covered lookup
+does. -/
+theorem path_reached {pr : Modules.Params} {p : Modules.Program}
+    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m)
+    {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {md : Modules.Domain}
+    {q : Modules.Path} (hq : q.root = .here ∨ q ∈ (p.view f).references) {k : ModId} {name : String}
+    {a : DeclView} (hp : Modules.resolvePath pr p n f md q = some (.decl (.decl k name) a)) :
+    k = m ∨ k ∈ (read p m).interfaces := by
+  obtain ⟨k', e, loc⟩ := Resolution.path_located hp
+  cases e
+  rcases loc with ⟨hkn, _⟩ | ⟨_, hmay, hk, _⟩
+  · rw [hkn]
+    rcases hret with ⟨he, _⟩ | ⟨hn, _⟩
+    · exact .inl he
+    · exact .inr hn
+  · have hd := dep_of hmay (beq_eq_false_iff_ne.mpr hk)
+    rcases hret with ⟨he, hfd⟩ | ⟨hn, _⟩
+    · rw [he] at hd hk hp
+      right
+      cases hb : p.isBundleModule m
+      · exact req_plain hb (deps_reach p hd) hk
+      · obtain ⟨v, hu, hv⟩ := unit_ok hm
+        obtain ⟨_, _, _, hunit⟩ := bundle_of hm hb
+        have hkv := Modules.path_selected hu (by rw [← hv]; exact hm) (mem_moduleDecls hfd).1 hq hp
+        rw [← hv, hunit] at hkv
+        exact req_bundle hs hb ((List.mem_cons.mp hkv).resolve_left hk) (deps_reach p hd) hk
+    · exact sp.near n hn _ hd
+
+/-- A group use admits the module domain of type names. -/
+theorem group_qualified (q : Modules.Path) (pt : Point) (s : Modules.Site) :
+    (groupUse q pt s).domain.qualifiedDomains (groupUse q pt s).admits ≠ [] := by
+  simp [groupUse, NameDomain.qualifiedDomains, NameDomain.moduleDomains]
+
+/-- A declaration's group path is covered in its record. -/
+theorem group_path_covered {p : Modules.Program} (hs : SourceFormat p) {f : FileId} {d : DeclView}
+    (hd : d ∈ (p.view f).decls) {g : Modules.Generic} (hg : g ∈ d.header.generics)
+    {path : Modules.Path} (hgr : g.group = some path) :
+    SourceRecord.roleCovered f (p.view f) (groupUse path none default) = true := by
+  have hp := hs.paths f d hd
+  unfold SourceRecord.paths at hp
+  simp only [Bool.and_eq_true] at hp
+  have each := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp hp.1.1.1.1.1.2 g hg)).1
+  rw [hgr] at each
+  exact each
+
+/-- What a retained declaration's covered group path reads beyond its
+record is the same in both programs. -/
+theorem group_reads {p : Modules.Program} (hs : SourceFormat p) {m : ModId} (sp : Supply p m)
+    {n : ModId} {f : FileId} {d : DeclView} (hret : retained p m n f d) {path : Modules.Path}
+    (cov : SourceRecord.roleCovered f (p.view f) (groupUse path none default) = true) :
+    PathReads (read p m).program p n f path := by
+  by_cases hr : path.root = .here
+  · exact EntryChange.pathReadsHere hr
+  rcases hret with ⟨he, hd⟩ | ⟨hn, _⟩
+  · rw [he]
+    intro n' hx hmay hne
+    exact congrArg Modules.RecordView.decls (view_read hs (.inr ⟨n',
+      sp.paths f (mem_moduleDecls hd).1 _ cov hr (group_qualified path none default) n' hx hmay hne, rfl⟩))
+  · intro x _ hmay hne
+    exact sp.deps n hn x (dep_of hmay hne)
+
+/-- A retained declaration's group path resolves alike in both programs,
+to a declaration whose source they agree on and which is itself retained. -/
+theorem group_kept {pr : Modules.Params} {p : Modules.Program}
+    (hs : SourceFormat p) {m : ModId} (hm : m ∈ p.unitModules) (sp : Supply p m) :
+    ∀ n f d, retained p m n f d → ∀ g ∈ d.header.generics, ∀ path, g.group = some path →
+      Modules.resolvePath pr (read p m).program n f .typeName path =
+        Modules.resolvePath pr p n f .typeName path ∧
+      ∀ r i, Modules.resolvePath pr p n f .typeName path = some (.decl r i) →
+        declSource (read p m).program r i = declSource p r i ∧
+        ∀ n' f', declSource p r i = some (n', f') → retained p m n' f' i := by
+  intro n f d hret g hg path hgr
+  have cov := group_path_covered hs (mem_moduleDecls (retained_decl hret)).2 hg hgr
+  refine ⟨(retained_path_reads hs sp hret).resolvePathEq (group_reads hs sp hret cov) pr .typeName,
+    fun r i hp => located_kept hs sp hret (Resolution.path_located hp) fun k name e => ?_⟩
+  subst e
+  have hq : path.root = .here ∨ path ∈ (p.view f).references := by
+    by_cases hr : path.root = .here
+    · exact .inl hr
+    · exact .inr (covered_ref cov hr (group_qualified path none default))
+  exact path_reached hs hm sp hret hq hp
+
 /-! ## The lookups -/
 
 theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u : BoundUnit}
@@ -1099,7 +1322,7 @@ theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u :
       (read p m).program.view n.interfaceFile = p.view n.interfaceFile :=
     fun n hn => view_read hs (.inr ⟨n, hn, rfl⟩)
   refine ⟨fun n hn => ⟨(req_out hs hn).2.1, sp.unit n hn⟩, fun f hf => ?_, fun n hn => ⟨?_, ?_⟩,
-    g.moduleDeclsEq ownV, ?_, ?_, found_reached hs hm sp⟩
+    g.moduleDeclsEq ownV, ?_, ?_, found_reached hs hm sp, found_kept hs hm sp, group_kept hs hm sp⟩
   · rw [lookup_read (.inl hf), hit_eq hs]
   · rw [lookup_read (.inr ⟨n, hn, rfl⟩), hit_eq hs]
   · exact iface_declsEq g (sp.plain n hn) (foreign n hn)
@@ -1108,9 +1331,7 @@ theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u :
     rcases hret with ⟨he, hd⟩ | ⟨hn, hd⟩
     · rw [he]
       have hf := (mem_moduleDecls hd).1
-      have r : RecordReads (read p m).program p m f :=
-        ⟨g, ⟨ownV f hf, fun _ x hx => ownV x hx⟩, fun a ha n' slot hh hmay hne =>
-          congrArg Modules.RecordView.decls (foreign n' (sp.aliases f hf a ha n' slot hh hmay hne))⟩
+      have r := retained_path_reads hs sp (n := m) (f := f) (d := d) (.inl ⟨rfl, hd⟩)
       refine ⟨g.mayNameEq m, fun a ha => r.aliasTargetEq ha, g.declSourceEq ownV d.name d,
         fun _ => ?_, lookupAgree pr l3 d r fun u hu hr hq n' hx hmay hne =>
           congrArg Modules.RecordView.decls (foreign n' (sp.paths f hf u hu hr hq n' hx hmay hne))⟩
@@ -1124,9 +1345,7 @@ theorem lookups {pr : Modules.Params} {l3 : L3Params} {p : Modules.Program} {u :
         exact (List.mem_filter.mp hd).2
       have hfe : f = n.interfaceFile := iface_of hbn (mem_moduleDecls hmd).1 hi
       subst hfe
-      have r : RecordReads (read p m).program p n n.interfaceFile :=
-        ⟨g, ⟨foreign n hn, fun h => absurd h (by simp [hi, hbn])⟩,
-          fun _ _ x _ _ hmay hne => sp.deps n hn x (dep_of hmay hne)⟩
+      have r := retained_path_reads hs sp (n := n) (f := n.interfaceFile) (d := d) (.inr ⟨hn, hd⟩)
       exact ⟨g.mayNameEq n, fun a ha => r.aliasTargetEq ha, iface_source g hbn (foreign n hn) hmd,
         fun hk => iface_scope pr l3 g hbn (foreign n hn) hmd hk,
         lookupAgree pr l3 d r fun _ _ _ _ x _ hmay hne => sp.deps n hn x (dep_of hmay hne)⟩
