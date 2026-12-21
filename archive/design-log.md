@@ -26,17 +26,6 @@ Nodes: language/soundness-proof
 
 Summary: For #1167 the architect split the access proof of one child's replay for the owner: the lemmas the access and cleanup proofs both read of the starter's run and the child's run come first, in a part of their own. The decision one-child-replay-proof-has-seven-parts is renamed one-child-replay-proof-has-eight-parts, lists the new part beside #1169's position correction, records the replaced single access item and the rejected three-part split of the accesses.
 
-## 2026-12-19 Selecting key sets at a self-tail transfer
-
-Nodes: language/control-flow
-
-Summary: For #766 the owner chose option 2 for tail-transfer-key-set. The draft applies FN-10's incoming-root condition to selecting key sets. A view can keep using the original set without owning a copy, and the transfer cannot release that set.
-
-## 2026-12-15 Map places and captured key sets in the Lean machine
-
-Nodes: language/soundness-proof
-
-Summary: For #766 the architect chose option 1 for both map-places and selection-dependencies on the owner's behalf. A lookup in an empty map needs a stable place without a write. The machine uses sparse entries so nested maps share the ordinary access and release rules. A reference carries its selecting key sets because two sets can select identical targets and only one may be written. These choices require rechecking the common store, release, handle count and reference proofs.
 ## 2026-12-20 L4 states the two occupancy obligations of the shape at a row's end in parts
 
 Nodes: language/soundness-proof
