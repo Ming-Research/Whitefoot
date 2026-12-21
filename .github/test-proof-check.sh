@@ -298,8 +298,10 @@ module() {
     case $path in
     */*) mkdir -p "$tree/proof/${path%/*}" ;;
     esac
-    name=${path##*/}
-    { for imported in "$@"; do echo "import $imported"; done; echo "def ${name%.lean} := 1"; } > "$tree/proof/$path"
+    # Not `name`: the cases that call this keep their own in a local, which a
+    # function called from them would overwrite.
+    local file=${path##*/}
+    { for imported in "$@"; do echo "import $imported"; done; echo "def ${file%.lean} := 1"; } > "$tree/proof/$path"
 }
 model() {
     rm -rf "$tree/proof"
