@@ -222,7 +222,10 @@ ModuleTableInputs L3 open
 ModuleEnvironmentSources L3 open
 # TypeProof/ModuleOperations.lean proves the operation reads (#1559).
 ModuleOperationSources L3 proved moduleOperationSources
+# TypeProof/InputDeclReports.lean proves moduleTypingSources_of from
+# ModuleDeclarationReports, the declaration reports and CONST-2.
 ModuleTypingSources L3 open
+ModuleDeclarationReports L3 open
 ModuleRecursionSources L3 open
 ModuleInputReportSources L3 open
 
