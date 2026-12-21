@@ -19,6 +19,7 @@ mod recursive_postconditions;
 mod redundancy_corpus;
 mod redundant_deletion;
 mod relation_formation;
+mod shortcut_study;
 mod split_advice;
 mod split_advice_corners;
 mod wait_sites;
