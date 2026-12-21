@@ -172,7 +172,7 @@ theorem controlCalm {env : Env} {m1 m₂ : Machine P} {st : Strand P} {f : Frame
     · exact .inl same
     · exact .inr ⟨_, eq, rfl, fun p hp => .inl hp⟩
     · refine .inr ⟨_, eq, rfl, fun p hp => .inr ?_⟩
-      simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at hp
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
       rcases hp with rfl | rfl <;> rfl
     · exact .inr ⟨_, eq, rfl, fun p hp => .inl hp⟩
   case tail entry args rel =>
@@ -1526,8 +1526,8 @@ theorem matched (held : SoloHeldObjectsLive)
       obtain ⟨ob, walk, hob, _, hwalk, strands₁, store₁, walks₁, others₁, objO₁, adds₁⟩ := lifeStep hstep
       obtain ⟨ob', walk', hob', _, hwalk', strandsS, storeS, walksS, othersS, objOS, _⟩ := lifeStep hS
       obtain ⟨objF, walkF⟩ := pos.storage.fresh o pre
-      obtain rfl : ob = ob' := Option.some.inj (hob.symm.trans (objF.trans hob').symm)
-      obtain rfl : walk = walk' := Option.some.inj (hwalk.symm.trans (walkF.trans hwalk').symm)
+      obtain rfl : ob = ob' := Option.some.inj (hob.symm.trans (objF.symm.trans hob'))
+      obtain rfl : walk = walk' := Option.some.inj (hwalk.symm.trans (walkF.symm.trans hwalk'))
       obtain ⟨b0, hb0, zero⟩ : OtherStep.Zero u o := owesT _ memX
       obtain rfl : ob = b0 := Option.some.inj (hob.symm.trans hb0)
       have objO : (commit nn₁ e₁).obj? o = some { ob with live := false } := objO₁
