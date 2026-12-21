@@ -618,6 +618,13 @@ HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 # (tracked_row, aligned_pending). They have declaration parameters, so they
 # are not rows of this table.
 StateRootsHeld L4 open
+# #1628 OwnProofs/StateOrigins.lean states the origin of a frame's state
+# selections as two statements under the premise AtomicStackHolds, which its
+# two further items prove: FrameStateOrigins, which the third part gives of
+# every reached machine, and StateOriginsLanding, the one row's step that
+# keeps it.
+FrameStateOrigins L4 open
+StateOriginsLanding L4 open
 # #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
 # from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
 # program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
@@ -866,7 +873,8 @@ MemberJoinPaths L12 proved memberJoinPaths
 # #1161 ConcurrencyProof/JoinInputs.lean composes it from the four statements
 # below (`memberJoinInputs_of`).
 MemberJoinInputs L12 open
-# #1595 ConcurrencyProof/JoinChildSources.lean
+# #1595 ConcurrencyProof/JoinChildSources.lean proves members, targets, siblings and
+# origin; own, held, kept and cells go to the walk item.
 MemberChildSources L12 open
 # #1596 ConcurrencyProof/JoinChildLocal.lean
 MemberChildLocal L12 proved memberChildLocal
@@ -882,6 +890,8 @@ MemberJoinObjects L12 open
 ObjectRootSteps L12 proved objectRootSteps
 AbsentRootsEmpty L12 proved absentRootsEmpty
 JoinChildrenFresh L12 proved joinChildrenFresh
+# #1595 states the state-root half beside AbsentRootsEmpty; an owning item is open.
+AbsentStateRootsEmpty L12 open
 # #1600 ConcurrencyProof/JoinObjectInputs.lean
 JoinObjectInputsHold L12 open
 # #1601 ConcurrencyProof/JoinFrozen.lean
