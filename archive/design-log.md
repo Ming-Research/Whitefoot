@@ -1,9 +1,24 @@
-# Design tree change log
+# Design tree change log (archived)
 
-Newest first. One entry per change of the tree: a dated title, `Nodes:`
-naming every node changed and `Summary:`; the owner's agent instructions own
-the form. Older entries also record refused amendments, a mechanism since
-retired, and carry an `Owner-approved:` line, a field since retired.
+The change record of the design tree up to 2026-12-20, newest first, one entry
+per change: a dated title, `Nodes:` naming every node changed and `Summary:`.
+It is frozen and nothing is added: a change to the design tree is recorded by
+its decisions in `design/decisions/` and by git history. `make design-ready`
+fails while `design/log.md` exists. Older entries also record refused
+amendments and a mechanism since retired, and carry an `Owner-approved:` line,
+a field since retired.
+
+## 2026-12-20 L4's state origins have a checked reading and a proof in four parts
+
+Nodes: language/soundness-proof
+
+Summary: For #1585 the architect chose option 1 of the question scope-of-the-state-origin-proof for the owner: this work merges an executable reading of `StateRootsHeld` over every interleaving of the hand-written graphs, with its controls, and a research record, and the proof is four further parts joined by their statements. The decision l4-state-origins-are-proved-in-four-parts records them and the rejected approach of proving the whole statement in one item, where one review would cover two to three and a half thousand lines and a rework at joins and backedges would reach every part written.
+
+## 2026-12-20 L4's proof of the owed step starts with the end-of-life fact in an item of its own
+
+Nodes: language/soundness-proof
+
+Summary: For #1605 the architect chose option 1 of `pending-step-split` for the owner. The decision l4-pending-step-is-proved-in-two-parts is renamed l4-pending-step-is-proved-in-three-parts: the end of life before a state release is an item of its own, which proves that a queued release of an object's root names an object whose life has ended, and `OwedStepAgrees` follows in items of its own, with the lemma that a consumption keeps the frames agreed with #1586 and #1587. The one item for both is recorded as replaced.
 
 ## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
 
