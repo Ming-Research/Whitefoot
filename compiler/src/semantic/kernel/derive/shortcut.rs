@@ -30,6 +30,7 @@
 use std::collections::BTreeMap;
 
 use super::literal::{AtomId, Lin, Literal};
+use super::phases::{self, Phase};
 use super::search::{Choice, Given, Problem, Work};
 use super::theory::AtomKind;
 
@@ -46,7 +47,8 @@ pub(crate) enum Shortcuts {
 /// every branch, with the decision's work; `None` where the part would be
 /// the whole problem, which the search decides anyway.
 pub(crate) fn decide(problem: &Problem, negated: &[Vec<Literal>]) -> Option<(bool, Work)> {
-    part(problem, negated).map(|part| part.contradictory())
+    let part = phases::time(Phase::Part, || part(problem, negated))?;
+    Some(phases::time_decision(|| part.contradictory()))
 }
 
 /// The part of the problem `problem`, with the goal's negation `negated`
