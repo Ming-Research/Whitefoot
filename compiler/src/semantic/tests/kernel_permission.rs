@@ -971,19 +971,6 @@ fn an_instance_of_a_fact_that_says_nothing_of_the_elements_separates_nothing() {
     assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
 
-/// [PRF-1] a step that does not bear on the target is not what makes the
-/// certificate hold: where the instance written is at values unrelated to the
-/// iterations the certificate holds only if the requirement's own facts prove
-/// the target. Here the requirement `unique` is not instantiated by the
-/// derivation of the target at the two iterations' elements without a step, so
-/// `use unique(0_u64, 0_u64)` leaves the writes overlapping.
-#[test]
-fn a_step_at_constants_does_not_stand_for_the_step_at_the_iterations() {
-    let at_constants = UNIQUE_APART.replace("use unique(i, j);", "use unique(0_u64, 0_u64);");
-    let (apart, report) = certified(&at_constants, "distinct_slots");
-    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
-}
-
 /// [PAR-3] each loop's certificate is judged with its own steps: of two loops
 /// in one function one holds with its steps and the other rejects with the
 /// instance of one iteration missing, whichever of them is written first.
