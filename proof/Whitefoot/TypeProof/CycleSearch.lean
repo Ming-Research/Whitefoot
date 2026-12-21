@@ -1510,8 +1510,8 @@ theorem layoutSearchAgreement : L3.LayoutSearch.Agreement :=
 theorem layoutCycleDecides_of_fields (fields : LayoutFieldsRetained) : LayoutCycleDecides :=
   layoutCycleDecides_of fields layoutSearchExact
 
-/-- `LayoutCyclesBelow` waits only for field retention (#1562) and
-reporting (#1564). -/
+/-- `LayoutCyclesBelow` from field retention (#1562) and reporting
+(#1564), which `layoutReportsExact` proves (`layoutCyclesBelow_of_fields`). -/
 theorem layoutCyclesBelow_of_parts (fields : LayoutFieldsRetained) (reports : LayoutReportsExact) :
     LayoutCyclesBelow :=
   layoutCyclesBelow_of fields layoutSearchExact reports
