@@ -1,4 +1,5 @@
 import Whitefoot.StateCode
+import Whitefoot.ReadyArrivals
 
 /-!
 # The statements of part L8
@@ -24,8 +25,9 @@ statement over a state takes that the state is well formed
 (`Act.formedIn`, `joinFormed`, `HeaderInfo.formedIn`, `CallInfo.formedIn`),
 and each takes `StateLaws` where it needs what the setting's parts give. The
 interface statements at the end (`TransfersExtend`, `ReadMapMeans`,
-`ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`) are what the
-proof pieces of part L8 take of one another as premises
+`ValuesForCovered`, `ValueActsCovered`, `EdgeActsCovered`,
+`UntouchedKeepsCovered`) are what the proof pieces of part L8 take of one
+another as premises
 (`research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs"). `theorems.txt` lists each with its part and whether it is proved;
 `lake exe theorems` checks the list against this library.
@@ -291,8 +293,8 @@ every arrival a symbolic run reaches is covered by the state its point
 holds, for a sound derivation whose header obligations are derived, over a
 formed symbolic code (`CodeFormed`). Its two instances are
 `HeaderCoversEveryIteration` and `CallContinuationCovered`; with
-`Describes`, every arrival of every execution is covered, part L8's share of
-SAFE-2. -/
+`Describes`, every ready strand of every execution is covered, part L8's
+share of SAFE-2 (`DescribedRunsCovered`). -/
 def StepStaysCovered : Prop :=
   ∀ {C P : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] (c : C)
     (derives : State σ → Obligation → Bool) (p : P) (a : ArrivalAt σ) (inputs : SValuation → Prop),
@@ -300,6 +302,19 @@ def StepStaysCovered : Prop :=
     CodeFormed σ c derives → SymRun σ c derives p a inputs →
     ∃ st v, stateAt c derives p = some st ∧ inputs v ∧ CoversUnder σ st a v ∧
       CarriedHold σ st v a.entry a.store a.history
+
+/-- A symbolic code that describes a program's code (`Describes`) covers
+every ready strand of every execution of it (`CoveredRuns`), where a step
+stays covered (`StepStaysCovered`) and the code meets that statement's
+premises. Proved in `StateProof/Described.lean`. -/
+def DescribedRunsCovered : Prop :=
+  ∀ {C P C' P' : Type} (σ : StateSetting) [BEq P] [LawfulBEq P] [SymCode C P σ] [Code C' P'] [BEq P']
+    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+    (referent : String → Option String) (pointOf : P' → P),
+    StepStaysCovered → StateLaws σ → DerivesSound σ derives → HeadersAccepted σ sym derives →
+    CodeFormed σ sym derives → Describes σ sym code env derives hist joinOf preds referent pointOf →
+    CoveredRuns σ sym code env derives hist joinOf preds referent pointOf
 
 /-- CALL-6's rejection names a route whose postconditions, with the
 requirements, the derivation finds contradictory, in a contract whose
@@ -521,5 +536,18 @@ def EdgeActsCovered : Prop :=
       (∃ s arms k site, act = .arm s arms k site) ∨ (∃ x u inside site, act = .binder x u inside site) ∨
       (∃ root ver ty site, act = .atomic root ver ty site) ∨ (∃ root, act = .leave root) →
     ActTaken σ st v a a' act → ∃ w, CoversUnder σ (st.perform act) a' w ∧ ActOutput st act v w
+
+/-- A step of another source keeps a covered arrival covered: where it leaves
+the activation's entry, its roots' places and the edges its joins took as
+they were, and leaves untouched what the state reads (`Untouched`), the
+valuation that covered the arrival before it covers it after it, and the
+forms the state carries still hold. This is `SymRun.others`'s case of
+`StepStaysCovered`. Proved by the twelfth piece (`StateProof/Untouched.lean`). -/
+def UntouchedKeepsCovered : Prop :=
+  ∀ (σ : StateSetting) (st : State σ) (a a' : ArrivalAt σ) (v : SValuation),
+    StateLaws σ → st.WellFormed = true → CoversUnder σ st a v →
+    CarriedHold σ st v a.entry a.store a.history →
+    a'.entry = a.entry → a'.place = a.place → a'.took = a.took → Untouched σ st v a a' →
+    CoversUnder σ st a' v ∧ CarriedHold σ st v a'.entry a'.store a'.history
 
 end Kernel

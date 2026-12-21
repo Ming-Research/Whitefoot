@@ -131,6 +131,14 @@ ValuesForCovered L8 open
 ValueActsCovered L8 open
 EdgeActsCovered L8 open
 
+# #1211 StateProof/Described.lean: a symbolic code that describes the machine covers
+# every ready strand of every execution, where a step stays covered
+DescribedRunsCovered L8 proved describedRunsCovered
+
+# #1649 StateProof/Untouched.lean: another source's step that leaves what the state reads
+# untouched keeps a covered arrival covered
+UntouchedKeepsCovered L8 open
+
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
 StepsHoldInEnteringState L10 proved stepsHoldInEnteringState
 FoldKeepsMeaning L10 proved foldKeepsMeaning
@@ -1083,6 +1091,9 @@ GuardedDivisionDerived L14 proved guardedDivisionDerived
 # ready strand of every execution and at every arrival
 FirstCaseFacts L14 proved firstCaseFacts_hold
 FirstCaseArrivalsCovered L14 proved firstCaseArrivalsCovered
+
+# #1211 FirstCaseFacts.lean: part L8's general statements give the first case's facts
+FirstCaseFactsOfDescribed L14 proved firstCaseFactsOfDescribed
 
 # #1175 FirstCaseWhole.lean: what the model proves of the first case and its division
 # variants, conjoined

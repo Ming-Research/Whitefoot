@@ -4,8 +4,8 @@ import Whitefoot.StateCode
 /-!
 # The strands that execute a row next, and the arrivals that reach them (part L8)
 
-STATE-1 is owed at each arrival of each execution (`Describes`). This file
-states it machine by machine: at each machine an execution passes through,
+STATE-1 is owed at each arrival of each execution. This file states it
+machine by machine: at each machine an execution passes through,
 each strand whose next step executes its running frame's row (`Ready`) is
 read as an arrival at that frame's point, from the records of the arrivals
 before it (`readyArrivals`), and `CoveredRuns` says that the state part L8
@@ -15,7 +15,11 @@ none: each arrival is a ready strand of the machine it arrives in
 (`ArrivalReady`), and each ready strand arrived at its frame at some step and
 its record has not changed since (`ReadySinceArrival`), a repeated arrival
 counting as another. `ArrivalsCovered` concludes that where `CoveredRuns`
-holds, every arrival `arrivalsOf` reads is covered.
+holds, every arrival `arrivalsOf` reads is covered. `Describes` states, over
+the same ready strands, that a symbolic code is faithful to the machine: each
+is reached by a symbolic run of its activation, whose steps by other sources
+leave what its state reads untouched (`SymRun.others`). With part L8's
+`StepStaysCovered` it gives `CoveredRuns` (`DescribedRunsCovered`).
 
 The statements read an execution's machines through `fromStart` and only
 here; their proofs are in `ReadyArrivalsProof.lean`, which this file does
@@ -66,6 +70,34 @@ def CoveredRuns {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] 
     (referent : String → Option String) (pointOf : P' → P) : Prop :=
   ∀ ms, Execution code env ms → ∀ x ∈ readyArrivals σ hist joinOf preds referent (fromStart ms),
     ∃ st, stateAt sym derives (pointOf x.1) = some st ∧ Covers σ st x.2
+
+-- spec STATE-1 6b86ef172e8ca499
+/-- A symbolic code describes a program's code when, at every machine of every
+execution of `code` under `env`, each strand that executes a row next, read
+as an arrival as `CoveredRuns` reads it, is reached by a symbolic run at the
+point `pointOf` names: the arrival's activation, its store, the iteration of
+each enclosing loop and the edges it took are what the run gives. An
+execution takes the steps of every source (`Execution`), so another strand's
+step and the host's production of an outcome reach a run only by
+`SymRun.others`, which leaves what the state at the run's point reads as it
+was. A run's entry takes its requirements as holding and a run's
+continuation its callee's postconditions, so this is SAFE-2's assembly's
+conclusion, by induction on the execution: the construct table's parts
+(L2, L5) prove that each machine row taken from an arrival is its symbolic
+step's acts, `StepStaysCovered` covers the earlier arrivals, part L7's
+`OwedInstancesHold` gives the written requirements at each call, and
+`ExitDerivedGivesReturn` the written postconditions at each return from a
+function whose body the program gives, from the callee's exit arrival that
+`StepStaysCovered` covers, carried from the callee's entry and exit stores
+to the caller's. The type invariants REL-3 gives as requirements and as
+postconditions (`InvariantsAtEntry`, `InvariantsAtReturn`) have no provider
+yet: part L7's owed lists hold the written clauses alone. -/
+def Describes {C P C' P' : Type} (σ : StateSetting) [BEq P] [SymCode C P σ] [Code C' P'] [BEq P']
+    (sym : C) (code : C') (env : Env) (derives : State σ → Obligation → Bool)
+    (hist : Array Event → σ.History) (joinOf : P' → Option String) (preds : P' → List P')
+    (referent : String → Option String) (pointOf : P' → P) : Prop :=
+  ∀ ms, Execution code env ms → ∀ x ∈ readyArrivals σ hist joinOf preds referent (fromStart ms),
+    ∃ inputs, SymRun σ sym derives (pointOf x.1) x.2 inputs
 
 /-- Each arrival of an execution is a ready strand of the machine it arrives
 in, at the frame it arrives in. -/
