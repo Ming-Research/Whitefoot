@@ -238,6 +238,25 @@ private def checkOrdinals (twoHandles : Bool) (expected : List (StrandId × EvKi
        ([0], .endOfLife second false), ([0], stateRelease second),
        ([0], .endOfLife first false), ([0], stateRelease first), ([], .join [0])]
 
+/-- A context a whole statement started releases its result, in a binding of
+its first activation, and ends that activation at its own completion, before
+the starter's join; EXEC-2 ends it at the join. No frame of the context is
+left and no reference reaches the activation, a started context holding only
+the values moved or copied into it [WAIT-3], so nothing reads its bindings
+between the two points: the join takes the context's result, not a binding,
+and this is the only way the execution differs from the sentence. -/
+#eval expectNone "WAIT-3 a context's first activation before its join" <|
+  [false, true].flatMap fun twoHandles =>
+    let name := if twoHandles then "three returned ordinals" else "two returned ordinals"
+    let machines := picked (ordinalResults twoHandles) {} 100 (Machine.start (ordinalResults twoHandles))
+    let before := machines.filter fun m => !(m.trace.toList.any fun e => e.kind == .join [0])
+    let gone := before.any fun m =>
+      (m.strand? [0]).any (fun st => st.completed && st.frames.isEmpty && st.pending.isEmpty) &&
+        !m.store.acts.contains ([0], 0)
+    let kept := before.any fun m => (m.strand? [0]).any (fun st => !st.completed) && m.store.acts.contains ([0], 0)
+    problem gone s!"{name}: expected the first activation gone before the join" ++
+      problem kept s!"{name}: expected the first activation while the context runs"
+
 open OwnFixture in
 /-- The existing ring fixture's rotated slots, returned by a started call. -/
 private def discardedRing : Lowered :=

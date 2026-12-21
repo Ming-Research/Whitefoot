@@ -199,6 +199,12 @@ def Control.waits {P : Type} : Control P → Bool
   | .joinOne _ _ => true
   | _ => false
 
+/-- Whether a control is a self-tail transfer, a `return` statement's
+transfer to the function's entry [FN-10]. -/
+def Control.isTail {P : Type} : Control P → Bool
+  | .tail _ _ _ => true
+  | _ => false
+
 /-- The entries and views use the same indices in statement order. Each
 taken statement needs another index against which it was judged [PAR-1].
 The loop judgment already compares the iteration with itself [PAR-2]. -/
@@ -607,6 +613,27 @@ def StartArgsAreValues {C P : Type} [Code C P] (c : C) : Prop :=
     execRow r (Code.rowAt c pt act) s [] = .ok s' accs (.start entry args dest next walk) →
     ∀ a ∈ args, ∃ v, a.2 = .owned v
 
+-- spec PAR-1 5b667647bb999256
+/-- A member's first frame makes a self-tail transfer only where the member's
+view has a row that leaves it other than by its normal continuation [PAR-1].
+A `return` statement leaves the member, and a self-tail transfer is the sole
+expression of one [FN-10], so a member that PAR-1 lets overlap never makes it
+at its first frame, the frame of the activation `(y, 0)` it begins in: a call
+the member makes runs in a frame of its own, whose transfers end that
+frame's activation and not the member's first. The transfer from a first
+frame ends the activation with the member's copies of the cells it
+accumulates [WAIT-2], which the join reads, so the premise bars exactly the
+members whose copies the machine would lose. It reads each member of the
+machine, whether its site is taken or the member runs in order on its
+starter's stack. -/
+def FirstFrameTailsIn {C P Q : Type} [Code C P] (c : C) (V : Views Q) (env : Env) (m : Machine P) : Prop :=
+  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
+    (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
+    PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
+    st.frames = f :: callers →
+    execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.isTail = true →
+    (y, k) ∈ m₀.members → f.act = (y, 0) → ((V k.origin k.site).member k.index).leaves = true
+
 /-- What the execution under `env` reaching `m` gives chapter 12's
 statements, each a fact of its own steps: the effect cover of its trace, the
 sites it passed, the places its steps named, and the count of handles at
@@ -617,6 +644,7 @@ structure StepsFaithful {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judge
   sites : SitesFaithfulIn c J V den env m
   stayLocal : RowsStayLocalIn c env m
   counted : ∀ m₀, PassesThrough c env m m₀ → HandlesCountedIn m₀
+  firstFrame : FirstFrameTailsIn c V env m
 
 /-- The values a member's copy of a cell may start from: for an operation, a
 value of the cell's type `T`, and for a mark, a value or none [WAIT-2]. -/
