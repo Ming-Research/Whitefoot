@@ -463,23 +463,24 @@ fn an_argument_that_reads_where_it_may_not_be_defined_rejects_the_step() {
     }
 }
 
-/// `BOUNDED_APART` over one array that is both the index array and, after
-/// the iteration rewrites its own slot, the array the write's index is read
-/// from.
-const REWRITTEN_APART: &str = "fn rewrite_scatter(idx: &[u64], pos: &[u64], out: &[u64]) -> result: unit writes(idx), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires forall bounded(k in 0_u64..idx^.len): idx^[k] < out^.len;\n  requires forall inv(k in 0_u64..idx^.len) when idx^[k] < out^.len: pos^[idx^[k]] == k;\n} {\n  let count = idx^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = idx^[k];\n    set out^[e] = k;\n  }\n  return unit;\n}\n";
+/// The loop writes where `idx` says, and `idx` is not rewritten.
+const KEPT_INDEX_APART: &str = "fn keep_scatter(idx: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(idx), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires forall bounded(k in 0_u64..idx^.len): idx^[k] < out^.len;\n  requires forall inv(k in 0_u64..idx^.len) when idx^[k] < out^.len: pos^[idx^[k]] == k;\n} {\n  let count = idx^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = idx^[k];\n    set out^[e] = k;\n  }\n  return unit;\n}\n";
+
+/// Each iteration rewrites its slot of `idx` with the value `other` holds
+/// there, and writes where it then reads `idx`: the instances of `inv` are
+/// about the values `idx` held when the loop was entered.
+const REWRITTEN_INDEX_APART: &str = "fn replace_scatter(idx: &[u64], other: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(other), writes(idx), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires other^.len == idx^.len;\n  requires forall bounded(k in 0_u64..other^.len): other^[k] < out^.len;\n  requires forall inv(k in 0_u64..idx^.len) when idx^[k] < out^.len: pos^[idx^[k]] == k;\n} {\n  let count = idx^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    set idx^[k] = other^[k];\n    let e = idx^[k];\n    set out^[e] = k;\n  }\n  return unit;\n}\n";
 
 /// [PRF-1, STATE-1] a step reads the storage at the loop's entering state:
 /// the instances of `inv` state where `idx` held its entry values, so an
 /// iteration that rewrites its slot of `idx` before it reads the index to
-/// write at is not separated by them, where the same iteration that does not
+/// write at is not separated by them, where the same loop that does not
 /// rewrite it is.
 #[test]
 fn a_step_reads_the_version_the_loop_is_entered_with() {
-    let (control, report) = certified(REWRITTEN_APART, "rewrite_scatter");
-    assert_eq!(control, Some(Apart::Holds), "the iteration that rewrites nothing: {report}");
-    let rewritten = REWRITTEN_APART.replace("    let e = idx^[k];\n", "    set idx^[k] = idx^[k] +wrap 1_u64;\n    let e = idx^[k];\n");
-    assert_ne!(rewritten, REWRITTEN_APART);
-    let (apart, report) = certified(&rewritten, "rewrite_scatter");
+    let (control, report) = certified(KEPT_INDEX_APART, "keep_scatter");
+    assert_eq!(control, Some(Apart::Holds), "the loop that rewrites nothing: {report}");
+    let (apart, report) = certified(REWRITTEN_INDEX_APART, "replace_scatter");
     assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
 }
 

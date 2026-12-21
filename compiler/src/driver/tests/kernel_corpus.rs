@@ -896,6 +896,7 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
     let mut pairs = std::collections::BTreeMap::<&str, usize>::new();
     let mut loops = std::collections::BTreeMap::<&str, usize>::new();
     let mut certificates = std::collections::BTreeMap::<&str, usize>::new();
+    let mut stepped = Vec::new();
     let (mut functions, mut cells) = (0_usize, 0_usize);
     for case in corpus() {
         for group in &case.permissions {
@@ -915,6 +916,15 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
                     *loops.entry(verdict_name(&counted.verdict)).or_default() += 1;
                     cells += counted.cells.len();
                     if let Some(apart) = &counted.apart {
+                        if matches!(apart, Apart::Rejected(_) | Apart::Unproved(_) | Apart::Gap(_)) {
+                            let shown = format!("{apart:?}");
+                            stepped.push(format!(
+                                "{}\t{}\t{}",
+                                case_name(case),
+                                function.function,
+                                shown.chars().take(400).collect::<String>()
+                            ));
+                        }
                         *certificates
                             .entry(match apart {
                                 Apart::Holds => "holds",
@@ -932,7 +942,8 @@ fn the_permission_judgment_runs_over_every_function_of_the_corpus() {
     }
     failures.sort();
     eprintln!(
-        "permission over the corpus: {functions} functions, adjacent pairs {pairs:?}, counted loops {loops:?} with {cells} accumulated cells, separation certificates {certificates:?}"
+        "permission over the corpus: {functions} functions, adjacent pairs {pairs:?}, counted loops {loops:?} with {cells} accumulated cells, separation certificates {certificates:?}\ncertificates with steps not held or rejected at their target:\n{}",
+        stepped.join("\n")
     );
     assert!(
         failures.is_empty(),
