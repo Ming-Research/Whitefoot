@@ -9771,4 +9771,39 @@ private def stateSourceInputs : Option (List Bool) := do
 
 #guard stateSourceInputs == some [false, false, true, false, true, false]
 
+
+/-! ## A release that consumes what a frame reads (#1631)
+
+`ConsumeKeeps.refValid_extend` keeps a reference valid across the events of
+a release only where the places it selects lie outside the root the release
+consumes, and `ConsumeKeeps.ownersLive_release` keeps the release work of a
+dead binding owed only while a release under its root is still owed. Each
+instance below drops one of those hypotheses and the conclusion fails; with
+the hypothesis the conclusion holds. -/
+
+private def consumedHolder : Root := .binding ([], 0) "r"
+private def consumedTarget : Place := ⟨.binding ([], 0) "x", []⟩
+private def consumedElsewhere : Place := ⟨.binding ([], 0) "y", []⟩
+
+/-- A reference to `consumedTarget` is bound, then `consumed` is consumed. -/
+private def bindThenConsume (consumed : Place) : History :=
+  #[{ strand := [], kind := .refBind consumedHolder [consumedTarget] none, origin := [] },
+    { strand := [], kind := .access { kind := .consume, place := consumed }, origin := [] }]
+
+#guard refValid (bindThenConsume consumedTarget) consumedHolder == false
+#guard refValid (bindThenConsume consumedElsewhere) consumedHolder == true
+
+/-- A dead binding of activation `([], 0)` that still holds a handle: a value
+whose release does work. -/
+private def deadHandle : Store :=
+  (({} : Store).beginActivation ([], 0)).setRoot (.binding ([], 0) "x")
+    (some (.owned (.handle ([], 0))))
+
+/-- Another release under the binding's root is owed: the binding's release
+work is owed. -/
+#guard ownersLive deadHandle ({} : Body Nat) ([], 0) [] [⟨.binding ([], 0) "x", [1]⟩] ({} : AState Nat) == true
+/-- The release of a part leaves no other owed, though the root still holds
+the rest: the work is owed to no one. -/
+#guard ownersLive deadHandle ({} : Body Nat) ([], 0) [] [] ({} : AState Nat) == false
+
 end OwnCounter
