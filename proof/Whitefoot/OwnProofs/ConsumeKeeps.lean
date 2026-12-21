@@ -112,7 +112,7 @@ theorem put_shape {s t : Store} {p : Place} (h : s.put p none = some t) :
     split at h <;> try contradiction
     rename_i o hroot
     obtain ⟨v, _, hv⟩ := Option.map_eq_some_iff.mp h
-    refine ⟨some (.owned v), hv.symm, fun e => by cases e, fun _ => ⟨⟨v, rfl⟩, ?_⟩⟩
+    refine ⟨some (.owned v), hv.symm, (fun e => by cases e), fun _ => ⟨⟨v, rfl⟩, ?_⟩⟩
     show (s.root? r).isSome = true
     rw [hroot]
     rfl
@@ -309,7 +309,7 @@ theorem selFitsExcept_release (h : Released d s s') {tc : TypeCells Ty} {t : Ty}
 
 theorem rootSel_refParam (st : Store) (act : ActId) (x : String) :
     rootSel st act (.refParam x) = (st.root? (.binding act (entryName x))).bind Held.sel? := by
-  unfold rootSel
+  simp only [rootSel]
   cases hr : st.root? (.binding act (entryName x)) with
   | none => rfl
   | some v => cases v <;> rfl
@@ -321,15 +321,15 @@ theorem Plain.sel? {o : Option Held} (h : Plain o) : o.bind Held.sel? = none := 
 
 theorem rootSel_state_plain {st : Store} {act : ActId} {x : String}
     (h : Plain (st.root? (.binding act x))) : rootSel st act (.state x) = none := by
-  unfold rootSel
+  simp only [rootSel]
   cases hr : st.root? (.binding act x) with
   | none => rfl
   | some v =>
     rw [hr] at h
     cases v with
     | owned o => rfl
-    | ref p => cases h
-    | range b es => cases h
+    | ref p => exact (h : False).elim
+    | range b es => exact (h : False).elim
 
 theorem rootSel_same (h : Released d s s') (hnr : NoRef d s) (act : ActId) (x : SRoot) :
     rootSel s' act x = rootSel s act x := by
@@ -428,21 +428,21 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
         cases held with
         | owned v =>
           cases hp : b.params[i]? with
-          | none => simp [hp] at hfq ⊢
+          | none => simpa [hp] using hfq
           | some pp =>
             obtain ⟨x, t, m⟩ := pp
             cases m with
             | own =>
               simp only [hp] at hfq ⊢
               simpa [holdsFitExcept_release h (q := Place.binding act n) hqr] using hfq
-            | ref => simp [hp] at hfq ⊢
+            | ref => simpa [hp] using hfq
         | ref q' =>
           cases hp : b.params[i]? with
-          | none => simp [hp] at hfq ⊢
+          | none => simpa [hp] using hfq
           | some pp =>
             obtain ⟨x, t, m⟩ := pp
             cases m with
-            | own => simp [hp] at hfq ⊢
+            | own => simpa [hp] using hfq
             | ref =>
               have hh := htemp i x t hp
               rw [e] at hh
@@ -451,11 +451,11 @@ theorem temporariesFit_release (h : Released d s s') (hnr : NoRef d s) {tc : Typ
               simpa [selFitsExcept_release h (selAvoids_sel? hq)] using hfq
         | range b' es =>
           cases hp : b.params[i]? with
-          | none => simp [hp] at hfq ⊢
+          | none => simpa [hp] using hfq
           | some pp =>
             obtain ⟨x, t, m⟩ := pp
             cases m with
-            | own => simp [hp] at hfq ⊢
+            | own => simpa [hp] using hfq
             | ref =>
               have hh := htemp i x t hp
               rw [e] at hh
@@ -680,9 +680,11 @@ theorem selWalk_sink (hnr : NoRef d s) (hrw : rangesWellFormed s = true) {tc : T
     cases init with
     | none => cases hw
     | some i0 =>
-      have e : some i0 = some fin := hw
-      cases e
-      exact ⟨hi i0 rfl, fun j hj hr => by cases hj; exact hr⟩
+      have e : i0 = fin := Option.some.inj hw
+      refine ⟨by rw [← e]; exact hi i0 rfl, fun j hj hr => ?_⟩
+      have ej : i0 = j := Option.some.inj hj
+      rw [← e, ej]
+      exact hr
   | cons a rest ih =>
     intro init hi fin hw
     cases init with
@@ -717,9 +719,9 @@ theorem selWalk_good (hnr : NoRef d s) (hrw : rangesWellFormed s = true) (h : Re
     cases init with
     | none => cases hw
     | some i0 =>
-      have e : some i0 = some fin := hw
-      cases e
-      refine ⟨⟨i0, rfl, hz⟩, fun n => ⟨i0, ?_, hz, ?_⟩⟩
+      have e : i0 = fin := Option.some.inj hw
+      have hz' : selRoot i0 ≠ d := by rw [e]; exact hz
+      refine ⟨⟨i0, rfl, hz'⟩, fun n => ⟨i0, ?_, hz', ?_⟩⟩
       · rw [List.take_nil]
         rfl
       · rw [List.take_nil]
@@ -1022,7 +1024,6 @@ theorem typeUnder_release (h : Released d s s') {tc : TypeCells Ty} {t : Ty} {a 
   unfold typeUnder
   rw [h.get? ha]
 
-omit [DecidableEq Ty] in
 theorem typedAt_root (h : Released d s s') {tc : TypeCells Ty} {rt : Root → Option Ty} {want : Ty}
     {q : Place} {rr : Root} (hz : rr ≠ d) :
     (match rt rr with
@@ -1035,7 +1036,6 @@ theorem typedAt_root (h : Released d s s') {tc : TypeCells Ty} {rt : Root → Op
   | none => rfl
   | some t => simp only [typeUnder_release h (a := ⟨rr, []⟩) hz]
 
-omit [DecidableEq Ty] in
 theorem typedAt_release (h : Released d s s') {tc : TypeCells Ty} {rt : Root → Option Ty} {want : Ty}
     {q : Place} (hq : q.root ≠ d) : typedAt tc s' rt want q = typedAt tc s rt want q := by
   unfold typedAt
@@ -1050,7 +1050,6 @@ theorem typedAt_release (h : Released d s s') {tc : TypeCells Ty} {rt : Root →
   · rw [hr] at hq
     exact typedAt_root h hq
 
-omit [DecidableEq Ty] in
 theorem bindingTyped_release (h : Released d s s') (hnr : NoRef d s) {tc : TypeCells Ty}
     {rt : Root → Option Ty} {act : ActId} {t : Ty} {x : String} (hn : NamedAvoids d s act x) :
     bindingTyped tc s' rt act t x = bindingTyped tc s rt act t x := by
