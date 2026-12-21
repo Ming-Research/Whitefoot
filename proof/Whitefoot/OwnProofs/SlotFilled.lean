@@ -89,7 +89,16 @@ theorem slot (base : RowEdit.storageAt tc s rt q = some t)
   simp only [slotFilled, Place.below, Layout.slotPath, List.reverse_append, List.reverse_cons,
     List.reverse_nil, List.nil_append, List.cons_append, List.reverse_reverse,
     show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base, desc]
-  exact List.contains_iff_mem.mpr mem
+  exact Bool.or_eq_true_iff.mpr (.inr (List.contains_iff_mem.mpr mem))
+
+/-- Every slot of a keyed storage passes: a map's keys each name a slot. -/
+theorem keyed_slot (base : RowEdit.storageAt tc s rt q = some t) (keyed : tc.keyed t = true) (j : Nat) :
+    slotFilled tc s rt (q.below (Layout.slotPath j)) = true := by
+  have self : (⟨q.root, q.path⟩ : Place) = q := by cases q; rfl
+  simp only [slotFilled, Place.below, Layout.slotPath, List.reverse_append, List.reverse_cons,
+    List.reverse_nil, List.nil_append, List.cons_append, List.reverse_reverse,
+    show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base]
+  exact Bool.or_eq_true_iff.mpr (.inl keyed)
 
 theorem interval {lo hi : Nat} (base : RowEdit.storageAt tc s rt q = some t)
     (desc : descriptor s q = some (n, h, c)) (bound : hi ≤ filledEnd tc t n c)
@@ -99,6 +108,16 @@ theorem interval {lo hi : Nat} (base : RowEdit.storageAt tc s rt q = some t)
   exact slot base desc (Nat.lt_of_lt_of_le (mem_offsets.mp hj).2 bound)
 
 variable [DecidableEq Ty]
+
+/-- A key or key-set step's checked base is a keyed storage. -/
+theorem keyed_base {a : StepR Ty} (key : RowEdit.slotBase tc s rt (.one q) a = true)
+    (isKey : (∃ j, a = .key j) ∨ ∃ j, a = .keys j) :
+    ∃ u, RowEdit.storageAt tc s rt q = some u ∧ tc.keyed u = true := by
+  have any : (RowEdit.storageAt tc s rt q).any tc.keyed = true := by
+    rcases isKey with ⟨j, rfl⟩ | ⟨j, rfl⟩ <;> simpa only [RowEdit.slotBase] using key
+  cases base : RowEdit.storageAt tc s rt q with
+  | none => simp [base] at any
+  | some u => exact ⟨u, rfl, by simpa [base] using any⟩
 
 theorem single {a : StepR Ty} {z : Sel}
     (checked : RowEdit.parentFits tc s rt (.one q) a = true)
@@ -116,6 +135,30 @@ theorem single {a : StepR Ty} {z : Sel}
   cases a with
   | deref => simp [RowEdit.parentFits] at checked
   | part t w => exact (part t w rfl).elim
+  | key j =>
+    obtain ⟨u, base, keyed⟩ := keyed_base (by simpa only [RowEdit.parentFits] using checked) (.inl ⟨j, rfl⟩)
+    simp only [selStep] at sel
+    split at sel
+    · obtain rfl := Option.some.inj sel
+      rw [List.mem_singleton.mp member]
+      exact keyed_slot base keyed _
+    · contradiction
+  | keys j =>
+    obtain ⟨u, base, keyed⟩ := keyed_base (by simpa only [RowEdit.parentFits] using checked) (.inr ⟨j, rfl⟩)
+    simp only [selStep] at sel
+    split at sel
+    · unfold entriesAt at sel
+      cases hk : Prelude.KeySet.capturedKeys (val j) with
+      | none => simp [hk] at sel
+      | some keys =>
+        simp only [hk] at sel
+        by_cases nd : (keys.map q.entry).Nodup
+        · simp only [nd, ↓reduceIte, Option.some.injEq] at sel
+          subst sel
+          obtain ⟨k, _, rfl⟩ := List.mem_map.mp member
+          exact keyed_slot base keyed _
+        · simp [nd] at sel
+    · contradiction
   | field i | payload _ i =>
     apply atField i sel
     cases addr : RowEdit.addressTy tc s rt q with

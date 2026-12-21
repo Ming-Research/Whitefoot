@@ -20,7 +20,10 @@ private def body : Body Ty :=
   { params := [("map", mapTy, .own), ("keys", keySetTy, .own), ("other", keySetTy, .own)]
     locals := [("view", viewTy, .ref), ("element", item, .ref), ("copy", item, .ref), ("payload", Ty.u8, .ref),
                ("setRef", keySetTy, .ref)] }
-private def ctx : Ctx Ty := { tc := table, pr := fun _ _ => false, body, node := 0 }
+-- The derivation grants each subscript bound, so a formation after the row's
+-- call is judged on the key sets it depends on and not on OP-4's bound.
+private def ctx : Ctx Ty :=
+  { tc := table, pr := fun _ q => match q with | .ltLen .. => true | _ => false, body, node := 0 }
 private def via (r : String) : RPlace Ty := ⟨.binding r, [.deref]⟩
 private def target : RPlace Ty := ⟨.binding "map", [.key 0]⟩
 private def seed := (formRef ctx (entryState body) "setRef" (wholeOf "keys")).1

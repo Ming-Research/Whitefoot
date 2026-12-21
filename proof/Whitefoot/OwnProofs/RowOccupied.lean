@@ -42,15 +42,15 @@ private theorem declared_user {prog : Program Ty} {b : Body Ty} (hn : namesForme
 
 omit [DecidableEq Ty] in
 /-- An atomic statement's binding record names one object's whole state, with
-no range base. -/
+no range base and no key set. -/
 private theorem atomic_shape {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
-    {base : Option Place} (h : atomicBindMatches act evs r ts base = true) :
-    ∃ o, ts = [⟨.state o, []⟩] ∧ base = none := by
+    {base : RefSupport} (h : atomicBindMatches act evs r ts base = true) :
+    ∃ o, ts = [⟨.state o, []⟩] ∧ base = ⟨none, []⟩ := by
   unfold atomicBindMatches at h
   split at h
-  · simp only [Bool.and_eq_true] at h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
     obtain ⟨⟨_, hb⟩, ht⟩ := h
-    cases base <;> try cases hb
+    subst hb
     rcases ts with _ | ⟨⟨root, path⟩, _ | ⟨q2, rest⟩⟩
     · simp at ht
     · cases root <;> cases path <;> try cases ht
@@ -126,6 +126,36 @@ theorem formed_ready {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {name : String} {p
             rw [nq] at named
             cases named
           · simp at hk
+  | formEntries x m keys i =>
+    have eq : name = x := by simpa [Ev.boundRefs] using bound
+    have ep : m.extend [.keys i] = p := by simpa [Ev.formedPlace, eq] using place
+    subst p
+    simp only [evStep] at clean
+    cases check : formationRejection c a m with
+    | some _ =>
+      cases checkKeys : formationRejection c a keys <;> simp [check, checkKeys] at clean
+    | none =>
+      have ready := FirstEvent.formation check
+      have nm := (RowPrefixReferencesProof.formation_checks check).1
+      have hd : .deref ∉ ([.keys i] : List (StepR Ty)) := by simp
+      refine ⟨⟨?_, ?_⟩, ?_⟩
+      · intro y hy
+        exact ready.1 y (by simpa only [FirstEvent.holder_extend _ _ _ hd] using hy)
+      · intro y hy
+        exact ready.2 y (by simpa only [FirstEvent.owner_extend _ _ _ hd] using hy)
+      · cases h : namesPart (m.extend [.keys i]) with
+        | false => rfl
+        | true =>
+          unfold namesPart at h
+          obtain ⟨k, mem, hk⟩ := List.any_eq_true.mp h
+          simp only [RPlace.extend, List.mem_append, List.mem_singleton] at mem
+          rcases mem with inm | rfl
+          · have named : namesPart m = true := by
+              unfold namesPart
+              exact List.any_eq_true.mpr ⟨k, inm, hk⟩
+            rw [nm] at named
+            cases named
+          · simp at hk
   | _ => simp [Ev.boundRefs] at bound
 
 section Occupancy
@@ -197,17 +227,18 @@ theorem formed_filled (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
 
 /-- The record of a binding write names the selection the store then holds. -/
 private theorem selected_targets (d : RowContext C P Ty) {x : RowAccess d.toRowRun} {h : Holder Ty}
-    {w : RowSelection Ty} {ts : List Place} {base : Option Place} {sel : Sel}
+    {w : RowSelection Ty} {ts : List Place} {base : RefSupport} {sel : Sel}
     (record : .refBind (.binding d.f.act h.name) ts base ∈ x.added)
-    (pick : recordSel ts base = some sel)
+    (pick : recordSel ts base.base = some sel)
     (selected : RowSelected d.toRowRun h x.after (x.prior ++ x.added) w) :
     w.targets = sel.places := by
   have write := RowBinding.recorded_write x.advance record pick
-  have stored : x.after.root? (.binding d.f.act h.name) = some (RowBinding.heldOf sel) := by
+  have stored : x.after.root? (.binding d.f.act h.name) = some (sel.capture base.selectors) := by
     rw [write, Store.root?_setRoot_self]
-  have eq : w.held = RowBinding.heldOf sel := Option.some.inj (selected.root.symm.trans stored)
+  have eq : w.held = sel.capture base.selectors := Option.some.inj (selected.root.symm.trans stored)
   have t := selected.places
-  rw [eq, RowBinding.heldOf_targets] at t
+  have captured : (sel.capture base.selectors).targets = some sel.places := by cases sel <;> rfl
+  rw [eq, captured] at t
   exact (Option.some.inj t).symm
 
 /-- After the last binding of a reference variable, each place its
@@ -244,7 +275,7 @@ theorem occupied_of_boundary (d : RowContext C P Ty) (x : RowAccess d.toRowRun) 
   · have nameEq : name = h.name := ((Root.binding.inj hroot).2).symm
     subst nameEq
     unfold RowAccess.sourceAt at source
-    obtain ⟨lower, index, record', s', sel, reads, snap, capture, pick⟩ := source
+    obtain ⟨lower, index, record', s', sel, reads, snap, capture, pick, _⟩ := source
     have targets := selected_targets d record pick selected
     have he : e ∈ d.node.evs := by simp [split]
     have bound : h.name ∈ e.boundRefs := List.mem_of_getElem? slot

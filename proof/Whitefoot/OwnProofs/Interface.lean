@@ -687,7 +687,8 @@ ends in the slots component and an offset, under a place of a storage type
 from the roots' declared types `rt`, `RowEdit.storageAt`), is among that
 storage's filled slots by its descriptor: the offsets below `filledEnd`
 through the subscript cell's slot map, as `windowShapedExcept` reads them
-[WIN-1]. Any other place passes. -/
+[WIN-1]. A map's every key names a slot, whatever its capacity, so each
+slot of a keyed storage passes [PRE-1]. Any other place passes. -/
 def slotFilled (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Place) : Bool :=
   match q.path.reverse with
   | j :: k :: rest =>
@@ -696,6 +697,7 @@ def slotFilled (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (q : Pl
     match RowEdit.storageAt tc s rt base with
     | none => true
     | some t =>
+      tc.keyed t ||
       match descriptor s base with
       | some (n, h, c) => ((offsets 0 (filledEnd tc t n c)).map ((tc.subscript t).slot h c)).contains j
       | none => false

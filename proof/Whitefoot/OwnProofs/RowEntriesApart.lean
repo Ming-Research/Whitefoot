@@ -47,7 +47,7 @@ private theorem rowApartFrom_of_sel {a b : Option Held} (h : a.bind Held.sel? = 
     (w : Place) (path : RowPath) : rowApartFrom w a path = rowApartFrom w b path := by
   obtain ⟨name, steps⟩ := path
   rcases a with _ | (_ | qa | ⟨ba, ea⟩) <;> rcases b with _ | (_ | qb | ⟨bb, eb⟩) <;>
-    cases steps <;> simp_all [rowApartFrom, Held.sel?]
+    cases steps <;> simp_all [rowApartFrom, heldRowPlaces, Held.sel?]
 
 omit [DecidableEq Ty] in
 /-- With distinct parameter names, the first parameter of a name is the one. -/
