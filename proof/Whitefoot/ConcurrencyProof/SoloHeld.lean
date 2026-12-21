@@ -168,7 +168,7 @@ theorem handles_noteClaims : ∀ (accs : List Access) (m : Machine P) (o : ObjId
     have ih := handles_noteClaims as
     unfold Machine.noteClaims at ih ⊢
     rw [List.foldl_cons, ih]
-    split <;> (try split) <;> first | rfl | exact handles_setObj (by assumption) _ rfl o
+    split <;> (try split) <;> first | rfl | (rename_i found; exact handles_setObj found _ rfl o)
 
 theorem obj?_emit (m : Machine P) (s : StrandId) (ks : List EvKind) (o : ObjId) :
     (m.emit s ks).obj? o = m.obj? o := by
@@ -182,7 +182,7 @@ theorem counted_of_handles {A B : Machine P} {o : ObjId}
   | none => rw [hb] at h; simp at h
   | some ob' =>
     rw [hb] at h
-    refine ⟨ob', rfl, fun z => nz ?_⟩
+    refine ⟨ob', hb, fun z => nz ?_⟩
     simp at h
     omega
 
@@ -265,11 +265,11 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
     cases hm : x.mode with
     | joining ids cells next =>
       have hs := ReplaySteps.joining_strands hend look active room hp hm raw
-      obtain rfl := settle hs look (goto_id _ _).symm look'
+      obtain rfl := settle hs look (by rw [goto_id]) look'
       exact Follows.idle (by rw [goto_within]) (by rw [goto_holding]) (fun _ => by rw [goto_mode])
     | host k dest writes next produced =>
       have hs := ReplaySteps.resume_strands hend look active room hp hm raw
-      obtain rfl := settle hs look (goto_id _ _).symm look'
+      obtain rfl := settle hs look (by rw [goto_id]) look'
       exact Follows.idle (by rw [goto_within]) (by rw [goto_holding]) (fun _ => by rw [goto_mode])
     | atomic o hd seen next =>
       obtain ⟨X, hs, hid, hw, hh, hb⟩ := atomic_record hend look active room hp hm raw
@@ -333,7 +333,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
                   (launch_keeps _ _ _ _ _ _ _ _ (by
                     unfold Machine.strand?
                     rw [Strands.setCounts_strands, hM1s]
-                    exact look)) (ReplaySteps.foundId look)
+                    exact look)) (by show x.id = s; exact ReplaySteps.foundId look)
                 exact Follows.idle rfl rfl (fun _ => rfl)
               · contradiction
             · obtain rfl := settle (ReplaySteps.inOrder_strands (Bool.eq_false_iff.mpr ord) raw) hL rfl look'
@@ -412,7 +412,7 @@ theorem keepCounted [Code C P] {c : C} {env : Env} {src : StepSource} {u u' : Ma
   | some ob' =>
     rw [h'] at g
     simp only [OtherStep.Progress] at g
-    refine ⟨ob', rfl, ?_⟩
+    refine ⟨ob', h', ?_⟩
     cases hl : ob'.live
     · rcases g.2.2.2 hl with d | z
       · rw [alive] at d
