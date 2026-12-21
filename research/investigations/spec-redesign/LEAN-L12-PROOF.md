@@ -2444,6 +2444,76 @@ same activations. `JoinProtection.waitingRecord` and
 `Launch.launchRecord` give the member flag and the result binding of the
 waiting and the launched starter, which `MemberControl` reads.
 
+**Other protected places after the replay (#1164).** `JoinStorage.lean`
+proves `MemberJoinStorage`. Checking it first showed the machine wrong. In
+`tailMembers` (`Fixtures/MemberSteps.lean`) each inner child transfers
+from its first frame to a new activation `(z, 1)` and returns. The last
+return, having no caller, left `(z, 1)` and its bindings in the store, and
+the join drops only `(z, 0)`, while the same return on the starter's stack
+ends `(z, 1)` (`proof` run
+[50626149326](https://github.com/Ming-Research/Whitefoot/actions/runs/50626149326)
+on commit f76157282). The statement compares existence at every binding
+`MemberRetained` keeps, so it was false there. Nothing reads the
+activation again and it holds nothing to release, so no observable
+behavior differed, but EXEC-2 ends every activation other than the first in
+the step that ends it. `Machine.lastReturn` in `Interpreter.lean` now ends
+the running activation with its `activationEnd` events at a strand's last
+return with no caller, outside the discarded-result branch, when that
+activation is not the strand's first. Three guards in
+`Fixtures/MemberSteps.lean` check that no `(z, 1)` remains after the
+actual join of `tailMembers`, nor after the join of a started context that
+transfers and returns, and that each inner member of `tailMembers` run
+alone to completion holds no activation `(z, n)` with `n ≥ 1`; all three
+failed without the correction (run
+[50629887577](https://github.com/Ming-Research/Whitefoot/actions/runs/50629887577)
+on commit 4df63f043). The merged proofs that read a last return were
+repaired. The first activation's two departures from EXEC-2, its end at a
+transfer from the first frame and a last return whose result release has
+work and no destination (O5352, O5353), are #1613's; nothing the proof adds
+depends on whether `(z, 0)` has ended.
+
+The replay statements gained two facts, both open statements of #1165 to
+#1170. The completed branch of `ReplayAt.child` and `JoinReplayed.isolated`
+say that the child's isolated return keeps no activation of its subtree
+other than `(z, 0)`, and `JoinReplayed.entry` that the cut holds none other
+either. `ReplayStorage.observed` and `JoinReplayed.observed` say that the
+cut and the stack side observe alike an ordinary place no target covers,
+outside the bindings of `(z, 0)`, where no program write of the child's
+isolated run covers it and that run neither begins nor ends its binding's
+activation. Without it nothing fixes the shape of a record a child writes
+only inside, as two children writing `r.0` and `r.1` do: `other` speaks
+only of places no write overlaps or some write covers. Every strict
+ancestor of a target is such a record. As `Place.overlaps p q` is
+`p.covers q || q.covers p`, the condition on the targets is that none
+covers the place.
+
+A child's isolated write and a sibling's actual write to the same record
+are separated by the permission only through the isolated write's
+`AccessCovered`, and the merged argument (`differentRuns`) takes that as a
+hypothesis of a running member. For a completed child it follows from
+`ChildSources.origin`, which #1598 added (every event of the isolated run
+after the launch is made inside the child), and `ObligationsSound`
+(`JoinSiblingsApart.coverAt`), so `MemberJoinStorage` takes
+`MemberChildSources` (#1595) as its one new premise.
+
+The proof compares observations path by path under the place
+(`PlaceFrame.observe_agrees`). A path at a binding of an activation in a
+child's subtree exists on neither side: the join drops `(z, 0)`, the
+child's position carries `isolated` to the actual join, and the replay
+ends the rest (`JoinStorage.cuts`). A path at or under a target lies under
+targets that agree and exist on both sides, at the join by the
+observations of the target's strict ancestors (`JoinReduce.observes`) and
+after the replay by `JoinReplayed.present`. Any other path the replay
+keeps across a child none of whose writes covers it (`observed`) and takes
+from the child across one that does (`other`, `JoinStorage.iso`). On the
+actual side the last such child's position compares the path, its covered
+write leaving no sibling's write overlapping it
+(`JoinProtection.outsideChild`). With no such child, either one child's
+actual write covers the path, and that child's run alone keeps the
+launch's observation there, or no write below the starter does; either way
+the launch's observation reaches the join (`keptSinceLaunch`), and the two
+launches agree there (`Launch.launchAgrees`).
+
 **What #1162 found.** As #1131 stated it, the second half of
 `MemberJoinObjects` could not be proved for a frozen object that a child
 creates and leaves alive at its return. The completed prefix
@@ -2658,12 +2728,13 @@ survives the step.
 
 **A transfer from a child's first activation, seen from the replay
 (#1167).** After a tail transfer from its first activation the child
-returns from `(z, n)` with `n ≥ 1`. A return with no caller keeps its
-activation (`Interpreter.lean`), while the starter, which still has the
-frames `rest` below, drops `(z, n)` at the same return. `ReplayStorage.written`
-then compares a binding of `(z, n)` the child wrote, present on the child's
-side and gone on the starter's, so `MemberReplayAccess` fails at that step,
-and `JoinReplayed.other` fails at the return for the same reason.
+returns from `(z, n)` with `n ≥ 1`. Before #1164's correction a return
+with no caller kept its activation (`Interpreter.lean`), while the
+starter, which still has the frames `rest` below, drops `(z, n)` at the
+same return. `ReplayStorage.written` then compared a binding of `(z, n)`
+the child wrote, present on the child's
+side and gone on the starter's, so `MemberReplayAccess` failed at that step,
+and `JoinReplayed.other` failed at the return for the same reason.
 `ReplayStorage.untouched` leaves `(z, n)` out, as the child's footprint
 begins it. This is the residue #1164 found at the join (its V1, run
 50626149326), seen from the replay. A probe, `tailWrites`, which is
