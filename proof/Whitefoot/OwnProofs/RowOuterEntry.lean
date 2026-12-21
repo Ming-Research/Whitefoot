@@ -141,23 +141,16 @@ theorem agg_get {hp : Bool} {tag : Nat} {ps : Parts} {i : Nat} {w : Owned}
       simp [Owned.at?, hg] at h
       rw [h]
 
-/-- A value at a two-step path lies in an aggregate's part. -/
-theorem at_two {v w : Owned} {k j : Nat} (h : v.at? [k, j] = some w) :
-    ∃ hp tag ps hp' tag' qs, v = .agg hp tag ps ∧ ps.get? k = some (some (.agg hp' tag' qs)) ∧
-      qs.get? j = some (some w) := by
+/-- A value at a two-step path is a part of the value at the first step. -/
+theorem at_split {v w : Owned} {k j : Nat} (h : v.at? [k, j] = some w) :
+    ∃ u, v.at? [k] = some u ∧ u.at? [j] = some w := by
   have hs := ov_at?_append v [k] [j]
   rw [show [k] ++ [j] = [k, j] from rfl, h] at hs
   cases h1 : v.at? [k] with
   | none => rw [h1] at hs; cases hs
   | some u =>
     rw [h1] at hs
-    have h2 : u.at? [j] = some w := hs.symm
-    cases v with
-    | agg hp tag ps =>
-      cases u with
-      | agg hp' tag' qs => exact ⟨hp, tag, ps, hp', tag', qs, rfl, agg_get h1, agg_get h2⟩
-      | _ => simp [Owned.at?] at h2
-    | _ => simp [Owned.at?] at h1
+    exact ⟨u, rfl, hs.symm⟩
 
 theorem get_lt : ∀ {ps : Parts} {j : Nat} {x : Option Owned}, ps.get? j = some x → j < ps.length
   | .nil, _, _, h => by simp [Parts.get?] at h
@@ -197,10 +190,14 @@ theorem part_of_fit {n : Nat} {t u : Ty} {hp : Bool} {tag : Nat} {ps : Parts} {i
   cases hv : tc.variants t with
   | nil =>
     simp only [hv] at shape ty
-    obtain ⟨a, ha, hfit⟩ := part_fit shape hg
-    rw [ty] at ha
-    cases ha
-    exact hfit
+    split at shape
+    · rename_i keySet
+      rw [List.isEmpty_iff.mp keySet.2] at ty
+      simp at ty
+    · obtain ⟨a, ha, hfit⟩ := part_fit shape hg
+      rw [ty] at ha
+      cases ha
+      exact hfit
   | cons f fs =>
     simp only [hv] at shape ty
     cases hh : (f :: fs)[tag]? with
@@ -216,9 +213,27 @@ theorem part_of_fit {n : Nat} {t u : Ty} {hp : Bool} {tag : Nat} {ps : Parts} {i
 theorem slot_child {n : Nat} {T e : Ty} {v w : Owned} {j : Nat}
     (fit : fitsF tc (n + 1) T v [] = true) (he : tc.elem T = some e)
     (hw : v.at? [Layout.slots, j] = some w) : fitsF tc n e w [] = true := by
-  obtain ⟨hp, tag, ps, hp', tag', qs, rfl, hk, hj⟩ := at_two hw
+  obtain ⟨u, h1, h2⟩ := at_split hw
+  cases v with
+  | keyed _ => simp [fitsF, show ([] : List Path).contains [] = false from rfl] at fit
+  | agg hp tag ps => ?_
+  | _ => simp [Owned.at?] at h1
+  have hk := agg_get h1
+  by_cases hkT : tc.keyed T = true
+  · simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
+      Bool.and_eq_true, he, hkT, pathsUnder, List.filterMap_nil] at fit
+    have shape := fit.2
+    split at shape <;> try contradiction
+    simp only [Bool.and_eq_true] at shape
+    obtain ⟨v', hv', fv⟩ := Sparse.fits_get shape.1.2 _ _ j shape.2
+    simp only [Layout.slots, Parts.get?, Option.some.injEq] at hk
+    subst hk
+    simp [Owned.at?, hv'] at h2
+    subst h2
+    exact fv
+  have hkF : tc.keyed T = false := by simpa using hkT
   simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-    Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at fit
+    Bool.and_eq_true, he, hkF, pathsUnder, List.filterMap_nil] at fit
   obtain ⟨_, slots⟩ := fit.2
   rcases ps with _ | ps1 | ⟨a1, ps1⟩
   · simp [Parts.get?] at hk
@@ -232,9 +247,11 @@ theorem slot_child {n : Nat} {T e : Ty} {v w : Owned} {j : Nat}
       · rcases ps3 with _ | ps4 | ⟨a4, ps4⟩
         · simp [Parts.get?, Layout.slots] at hk
         · simp [Parts.get?, Layout.slots] at hk
-        · simp only [Layout.slots, Parts.get?] at hk
-          cases hk
-          exact slot_fit slots hj
+        · simp only [Layout.slots, Parts.get?, Option.some.injEq] at hk
+          rw [← hk] at h2
+          cases a4 with
+          | agg hp' tag' qs => exact slot_fit slots (agg_get h2)
+          | _ => simp at slots
 
 /-- A fitting value's part at a typed path fits the path's type. -/
 theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
@@ -256,6 +273,7 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
         simp only [typeAtPath, he] at ty
         cases v with
         | agg hp tag ps => exact ⟨n, part_of_fit fit he ty (agg_get hat)⟩
+        | keyed _ => simp [fitsF, show ([] : List Path).contains [] = false from rfl] at fit
         | _ => simp [Owned.at?] at hat
   | i :: j :: rest, n, T, T', v, w, fit, ty, hat => by
     cases n with
@@ -297,6 +315,7 @@ theorem fit_project : ∀ (l : Path) {n : Nat} {T T' : Ty} {v w : Owned},
               rw [show [i] ++ j :: rest = i :: j :: rest from rfl, hat, hw0] at h4
               exact h4.symm
             exact fit_project (j :: rest) f0 ty'' h3
+          | keyed _ => simp [fitsF, show ([] : List Path).contains [] = false from rfl] at fit
           | _ => simp [Owned.at?] at hw0
 termination_by l => l.length
 
@@ -310,7 +329,17 @@ theorem slotFilled_at {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty}
   simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
     List.nil_append, List.cons_append, List.reverse_reverse,
     show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base, desc]
-  exact mem
+  rw [mem, Bool.or_true]
+
+/-- Each slot of a map counts as filled: every key names one [PRE-1]. -/
+theorem slotFilled_keyed {s : Store} {rt : Root → Option Ty} {p : Place} {T : Ty} {j : Nat}
+    (base : RowEdit.storageAt tc s rt p = some T) (hk : tc.keyed T = true) :
+    slotFilled tc s rt (p.below [Layout.slots, j]) = true := by
+  have self : (⟨p.root, p.path⟩ : Place) = p := by cases p; rfl
+  simp only [slotFilled, Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
+    List.nil_append, List.cons_append, List.reverse_reverse,
+    show (Layout.slots != Layout.slots) = false from rfl, Bool.false_eq_true, ↓reduceIte, self, base, hk,
+    Bool.true_or]
 
 theorem slotFilled_none {s : Store} {rt : Root → Option Ty} {p : Place} {j : Nat}
     (base : RowEdit.storageAt tc s rt p = none) :
@@ -355,27 +384,35 @@ theorem slot_cases (e : Place) :
 
 /-- A fitting window counts each slot holding a value as filled [WIN-1]. -/
 theorem filled_of_fit {s : Store} {rt : Root → Option Ty} {p : Place} {T el : Ty} {m j : Nat}
-    {heap : Bool} {tag : Nat} {ps : Parts} {w : Owned}
+    {v w : Owned}
     (base : RowEdit.storageAt tc s rt p = some T) (he : tc.elem T = some el)
-    (hv : s.get? p = some (.owned (.agg heap tag ps)))
-    (fit : fitsF tc m T (.agg heap tag ps) [] = true)
+    (hv : s.get? p = some (.owned v))
+    (fit : fitsF tc m T v [] = true)
     (hw : s.get? (p.below [Layout.slots, j]) = some (.owned w)) :
     slotFilled tc s rt (p.below [Layout.slots, j]) = true := by
-  obtain ⟨_, _, _, hp', tag', qs, veq, hk, hj⟩ := at_two (at_of_get hv hw)
-  cases veq
+  by_cases hkT : tc.keyed T = true
+  · exact slotFilled_keyed base hkT
+  have hkF : tc.keyed T = false := by simpa using hkT
+  obtain ⟨u, h1, h2⟩ := at_split (at_of_get hv hw)
+  cases v with
+  | agg heap tag ps => ?_
+  | keyed _ => cases m <;> simp [fitsF, show ([] : List Path).contains [] = false from rfl] at fit
+  | _ => simp [Owned.at?] at h1
+  have hk := agg_get h1
   cases m with
   | zero => simp [fitsF] at fit
   | succ m =>
     simp only [fitsF, show ([] : List Path).contains [] = false from rfl, Bool.false_eq_true, ↓reduceIte,
-      Bool.and_eq_true, he, pathsUnder, List.filterMap_nil] at fit
+      Bool.and_eq_true, he, hkF, pathsUnder, List.filterMap_nil] at fit
     have shape := fit.2.1
     unfold windowShapedExcept at shape
     split at shape
     · rename_i eq
       cases eq
       simp only [Bool.and_eq_true, decide_eq_true_eq] at shape
-      simp only [Layout.slots, Parts.get?] at hk
-      cases hk
+      simp only [Layout.slots, Parts.get?, Option.some.injEq] at hk
+      subst hk
+      have hj := agg_get h2
       cases hd : descriptor s p with
       | none =>
         unfold descriptor wordAt at hd
@@ -1103,7 +1140,6 @@ theorem counted (d : RowContext C P Ty) {p q : Place} {j : Nat}
       rw [hl, walkP, tEq, RowKept.walk_owned hvt] at step
       have hat : vt.at? l = some vp := at_of_get hvt (by rw [← place_below proot hl.symm]; exact hvp)
       obtain ⟨m, fitP⟩ := fit_project l fitvt step.symm hat
-      obtain ⟨_, _, _, _, _, _, rfl, _, _⟩ := at_two (at_of_get hvp hwe)
       exact filled_of_fit hT hel hvp fitP hwe
     · exfalso
       rw [t1] at typedT
@@ -1148,6 +1184,15 @@ theorem formed_root (d : RowContext C P Ty) {e : Ev Ty} (he : e ∈ d.node.evs) 
     split at checks
     · simp only [Bool.and_eq_true] at checks
       exact ⟨q, checks.1, rfl⟩
+    · contradiction
+  | formEntries x m keys i =>
+    have eq : name = x := by simpa [Ev.boundRefs] using bound
+    have ep : m.extend [.keys i] = p := by simpa [Ev.formedPlace, eq] using place
+    subst p
+    simp only [evTyped] at typed
+    split at typed
+    · simp only [Bool.and_eq_true] at typed
+      exact ⟨m, typed.1.1.1.1, rfl⟩
     · contradiction
   | _ => simp [Ev.boundRefs] at bound
 

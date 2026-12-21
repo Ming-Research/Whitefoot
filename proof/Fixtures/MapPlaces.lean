@@ -282,6 +282,14 @@ private def two : Prelude.KeySet := { keys := [[], [0,255]] }
 #guard evTyped tc [] 0 selectionBody (.formEntries "picked" tablePath selector 0)
 #guard !evTyped tc [] 0 selectionBody (.formEntries "one" tablePath selector 0)
 #guard !evTyped tc [] 0 selectionBody (.formEntries "picked" tablePath tablePath 0)
+
+/-- An entries reference formed through a reference parameter the row does
+not reach names no entry target [REF-1, EFF-1], as a formation through any
+other place does (`slotRootTyped`). -/
+private def unreachedBody : Body Ty :=
+  { selectionBody with
+    params := [("table", mapOf Ty.u8, .ref), ("keys", keySetTy, .own), ("other", keySetTy, .own)] }
+#guard !evTyped tc [] 0 unreachedBody (.formEntries "picked" ⟨.refParam "table", []⟩ selector 0)
 #guard stepsTyped tc selectionBody (tablePath.extend [.key 0])
 #guard !stepsTyped tc selectionBody (tablePath.extend [.index (mapOf Ty.u8) 0])
 
