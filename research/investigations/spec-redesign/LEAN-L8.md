@@ -1598,7 +1598,10 @@ passes, and the header covers the second arrival and not the third.
 on `e5fd4db66` proved both steps pass the premise and checked the guards. A
 program empties a root only by writing the whole root, so `replacesBinding`
 now holds only of a root the loop writes whole or summarizes, and the formal
-branch takes the later content in the same case. The fixture proves the
+branch takes the later content in the same case and otherwise asks the
+captured content to hold a value at both arrivals or at neither, as the
+answer to `root-emptied-across-iterations` on item 901 asks of formal
+referents too. The fixture proves the
 corrected premise refuses the first step and that a loop that writes the
 whole root passes it
 ([run 50848727250](https://github.com/Ming-Research/Whitefoot/actions/runs/50848727250/job/156939792696)

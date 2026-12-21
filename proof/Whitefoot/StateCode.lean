@@ -955,6 +955,7 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
         let patched := match before, after with
           | some o, some o' => some (over o o')
           | _, _ => if h.replacesBinding r.1 then after else before
+        (before.isSome = after.isSome ∨ h.replacesBinding r.1 = true) ∧
         observed entering d (a.inputs d) a.entry ty patched =
           observed entering d (a.inputs d) a.entry ty after ∧
         ∀ o o' o0, before = some o → after = some o' →
