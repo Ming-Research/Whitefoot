@@ -72,7 +72,8 @@ theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String)
             exact Or.inr ⟨_, List.mem_cons_self, _, _, rfl⟩
           · rw [ite_eq_right hn] at he
             cases he
-        · push_neg at hb
+        · have hb' : ∀ (y : String) (h : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin y h g :=
+            fun y h g heq => hb ⟨y, h, g, heq⟩
           by_cases hend : ∃ y, e = Ev.atomicEnd y
           · obtain ⟨y, rfl⟩ := hend
             simp only [Ev.openAfter] at he
@@ -83,8 +84,8 @@ theorem foldlM_binder : ∀ (es : List (Ev Ty)) (o : Option String) (x : String)
               cases h1
             · rw [ite_eq_right hn] at he
               cases he
-          · push_neg at hend
-            have e1 := Ev.openAfter_plain (fun y h g => hb y h g) hend he
+          · have hend' : ∀ y : String, e ≠ Ev.atomicEnd y := fun y heq => hend ⟨y, heq⟩
+            have e1 := Ev.openAfter_plain hb' hend' he
             exact Or.inl (e1.symm.trans h1)
       · exact Or.inr ⟨e', List.mem_cons_of_mem _ he', hh⟩
 
