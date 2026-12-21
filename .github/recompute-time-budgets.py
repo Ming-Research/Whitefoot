@@ -52,7 +52,8 @@ Cells and columns:
     estimate is read from the log (the line proof-check.sh prints), the stage's
     seconds and logged budget are multiplied by REFERENCE / (OFFSET + estimate)
     before any of the commands above use them, and a stage of such a row with no
-    estimate is left out and counted on stderr. A stage of the label
+    estimate is left out and counted on stderr, as the log of a build from
+    nothing from before its row was scaled is. A stage of the label
     `proof-build-cached-wide`, which the table no longer has, counts for the
     row `proof-build-cached`.
 
@@ -105,7 +106,7 @@ LEGACY_BUDGET_ROWS = {"proof-build-cached-wide": "proof-build"}
 # build's earlier class, `proof-build-cached-wide`, is the scaled row's samples
 # where the table has no row of that name.
 ESTIMATE = re.compile(r"proof-check: estimated rebuild (\d+\.\d+) s of ")
-ESTIMATED_LABELS = ("proof-build-cached", "proof-build-cached-wide")
+ESTIMATED_LABELS = ("proof-build", "proof-build-cached", "proof-build-cached-wide")
 FOLDED_LABELS = {"proof-build-cached-wide": "proof-build-cached"}
 
 
@@ -1141,12 +1142,13 @@ def self_test():
             json.dump(historical_samples, handle)
         with open(table_path, "w") as handle:
             handle.write(historical_table)
-        # The shipped table has a scaled row for the restored build and none for
+        # The shipped table has a scaled row for the restored build and another
+        # for the build from nothing, and none for
         # the wide label, so the log of a wide build from before 2026-12-20,
         # which has no estimate in its sample, cannot be judged against the
         # shipped row and is left out; the stage after it is judged as before.
-        assert "proof-build-cached-wide" not in shipped.rows and "proof-build-cached" in shipped.scales, \
-            "the shipped table does not hold the restored build to one scaled row"
+        assert "proof-build-cached-wide" not in shipped.rows and {"proof-build", "proof-build-cached"} <= set(shipped.scales), \
+            "the shipped table does not hold the restored build and the build from nothing to scaled rows"
         for path, limits, judged in ((table_path, (205, 45), ("proof-build-cached-wide", "proof-runs")),
                                      (BUDGETS, (table_budget(shipped, "proof-runs", cpu),), ("proof-runs",))):
             output = subprocess.check_output([sys.executable, "-B", __file__, "against",
@@ -1381,6 +1383,31 @@ def scaled_self_test():
         table, "2026-10-01")
     assert [status for _, status, *_ in judged] == ["over"], judged
     assert "% of the table's 220 s" in judged[0][-1][0], judged
+
+    # A build from nothing held to a scaled row of its own: the estimate line of
+    # its log normalizes it like a restored build's, and the log of one from
+    # before the row was scaled, which has none, is left out and counted.
+    both = Table("\n".join([
+        "cpu big-1  Big CPU", "scale proof-build-cached 30 100", "scale proof-build 30 100", "",
+        "label               big-1  macos  windows",
+        "proof-build         60     200    -",
+        "proof-build-cached  60     200    -", ""]))
+    cold_cpu, cold_stages = parse_log("\n".join([
+        stamp % 0 + " model name\t: Big CPU",
+        stamp % 1 + " proof-check: estimated rebuild 270.000 s of 270.000 s (4 processors, 9 of 9 previous module"
+                    " timings); every module to build",
+        stamp % 2 + " == END proof-build: 600.00 s, exit 0 ==",
+        stamp % 2 + " == BUDGET proof-build: 600.0 s of 900 s (linux) ==",
+    ]))
+    assert [(r["label"], r.get("estimate")) for r in cold_stages] == [("proof-build", 270.0)], cold_stages
+    old_cold = {"label": "proof-build", "cs": 60000, "exit": 0, "ts": stamp % 9, "budget": 235, "budget_row": None}
+    skipped = []
+    rows = scaled_rows(flatten({"jobs": {
+        "1": {"run": 1, "branch": "main", "cpu": cold_cpu, "rows": cold_stages},
+        "2": {"run": 2, "branch": "main", "cpu": cold_cpu, "rows": [old_cold]}}}), both, skipped)
+    # 600 s for an estimate of 270 s, which makes 300 s with the offset, is 200 s of the reference.
+    assert [(r["label"], r["cs"], r["budget"]) for r in rows] == [("proof-build", 20000, 300)], rows
+    assert [r["label"] for r in skipped] == ["proof-build"], skipped
 
 
 def main():

@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyLemmas
 import Whitefoot.ConcurrencyProof.JoinAvailable
+import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 
 /-! # Where a child's accesses lie over its isolated run (#1595)
 
@@ -15,11 +16,12 @@ file proves these of its fields:
 * `targets`: no access of the run overlaps a target (`ChildSources.targets`);
 * `events`, `origin`: every event the run appends is of the child's strand
   under an origin the child is a prefix of (`ChildSources.origin`);
-* `covered`, `coverAt`: `ObligationsSound`'s conclusion at the run's last
-  machine then applies to each access of the run that is not an object's
-  cleanup, and so does the cover by the rows' views of each taken member of
-  the launch below the child. These are lemmas, not fields: `origin` gives them
-  (`JoinSiblingsApart.coverAt` is the same step for the child's own key);
+* the cover: `ObligationsSound`'s conclusion at the run's last machine applies
+  to each access of the run that is not an object's cleanup, and `origin`
+  gives the premise (`JoinSiblingsApart.childCover`, `coverAt`). It is a
+  lemma of #1598, not a field: its `EnclosingCover` covers each taken member of
+  the launch below the child, as `members` keeps them (#1597,
+  `JoinLaunchInputs.childCovered`);
 * `siblings`: the cover gives each access either storage the child owns,
   which no other entry of the launch owns, or storage no member of the same
   site owns (`ChildSources.siblings`).
@@ -136,19 +138,6 @@ theorem targets (ctx : JoinOrderInputs c env J V den T m y k st b ids n start af
 theorem reachesStart (launch : b.Occurs c env m) : Reaches c env (Machine.start c) b.start :=
   Lineage.append launch.1 (.step _ _ _ (.strand b.starter.id) launch.2.2.2.2.2.2.2.1 (.refl _))
 
-/-- The child's view passed its obligations, since its site's view is unbarred
-at the entry's index (`MemberSite.unbarred`). -/
-theorem proved (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
-    {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
-    (position : MemberPosition c env m z key child b.start u) :
-    J.obligations ((V key.origin key.site).member key.index) = .proved := by
-  have starts := starts ctx hz position
-  have unbarred := MemberSite.unbarred ctx.ready.wait.launch ctx.facts.faithful.sites
-    ctx.facts.permitted starts.2.2.2.1
-  rw [starts.2.1, starts.1]
-  cases h : J.obligations ((V b.frame.origin (b.before.counts b.frame.origin).sites).member
-      key.index) <;> first | rfl | simp [Member.barred, h] at unbarred
-
 /-- Everything the child's run appends to the trace is an event of its own
 strand under an origin the child is a prefix of. -/
 theorem events (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
@@ -156,7 +145,8 @@ theorem events (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
     (position : MemberPosition c env m z key child b.start u) :
     ∃ es, u.trace.toList = b.start.trace.toList ++ es ∧
       ∀ e ∈ es, e.strand = z ∧ z <+: e.origin := by
-  have sound := ctx.facts.obligations _ _ _ position.birth (proved ctx hz position)
+  have sound := ctx.facts.obligations _ _ _ position.birth
+    (JoinSiblingsApart.provedAt ctx.facts ctx.ready.wait.launch (starts ctx hz position))
   have reach := reachesStart ctx.ready.wait.launch
   exact PlaceSource.soloEvents ctx.ready.wait.launch (starts ctx hz position)
     (fun w path => ObjectPlaces.originAlong reach path.reaches z)
@@ -176,17 +166,6 @@ theorem origin (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
     exact he
   rw [tr, List.getElem?_append_right ge] at there
   exact (ok e (List.mem_of_getElem? there)).2
-
-/-- Each access of the run that is not an object's cleanup is a program
-access of an origin the child is a prefix of, which `ObligationsSound`
-covers. -/
-theorem covered (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
-    {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
-    (position : MemberPosition c env m z key child b.start u) :
-    ∀ a, ChildAccess b u a → EnclosingCover V den u z a := by
-  rintro a ⟨i, e, hi, he, ha, no⟩
-  have sound := ctx.facts.obligations _ _ _ position.birth (proved ctx hz position)
-  exact (sound u position.alone).2.2.2 i e a he (origin ctx hz position i e hi he) ha no
 
 /-- The strand of an entry of the launch is the origin's next child, and its
 member is listed at the launch. -/
@@ -216,8 +195,9 @@ theorem siblings (ctx : JoinOrderInputs c env J V den T m y k st b ids n start a
       ∀ z' ∈ ids, z' ≠ z → ¬ OwnRoot z' a.place.root := by
   intro a access _ z' hz' ne own'
   have launch := starts ctx hz position
-  have cover := covered ctx hz position a access z key
-    (members ctx hz position _ (born position)) launch.2.2.1 (List.prefix_refl z)
+  obtain ⟨i, e, hi, he, ha, no⟩ := access
+  have cover := JoinSiblingsApart.coverAt ctx.facts ctx.ready.wait.launch launch position.birth
+    position.alone (members ctx hz position) he (origin ctx hz position i e hi he) ha no
   rcases cover with own | ⟨apart, _⟩
   · obtain ⟨j, ej, _⟩ := entry ctx hz
     obtain ⟨j', ej', _⟩ := entry ctx hz'
@@ -228,16 +208,6 @@ theorem siblings (ctx : JoinOrderInputs c env J V den T m y k st b ids n start a
   · obtain ⟨j', ej', key', ko, ks, mem'⟩ := entry ctx hz'
     exact apart z' key' (members ctx hz position _ mem')
       (ko.trans launch.1.symm) (ks.trans (by rw [launch.2.1, launch.1])) own'
-
-/-- The cover by the rows' views of the starter's and its ancestors' members:
-`EnclosingCover` (`covered`) speaks of every taken member of the run that lies
-below the child, and `members` keeps every member of the launch, so each
-taken member of the launch below the child covers the access (#1597). -/
-theorem coverAt {z : StrandId} {u : Machine P} {a : Access}
-    (cover : EnclosingCover V den u z a) (kept : ∀ x ∈ b.start.members, x ∈ u.members)
-    {x : StrandId} {key : MemberKey} (mem : (x, key) ∈ b.start.members)
-    (taken : key.taken = true) (below : x <+: z) : AccessCovered V den u x key a :=
-  cover x key (kept _ mem) taken below
 
 end ChildRun
 end Kernel

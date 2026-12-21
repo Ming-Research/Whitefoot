@@ -2520,7 +2520,7 @@ example : ConstApplication closedCall 1 0 (some 0) (cat 62 70) .callable (here "
   | some [.constant (.lit 4)] => true
   | _ => false
 
-private def cbSig : FnSigW := { params := [{ name := "x", ty := gm }], results := unitResult }
+private def cbSig : FnSigW := { params := [{ name := "x", ty := gm }], results := unitResult, row := [.lit "pure"] }
 
 private def member : MemberView := { name := "run", sig := cbSig, site := cat 12 18 }
 
@@ -2650,8 +2650,9 @@ private def withMember (decls : List DeclView) (sig : FnSigW) : Program :=
     [.decl (ifaceView "H" [{ name := "run", sig, site := cat 12 18 }] (cat 10 19)),
      .decl (mainView [exitWith "0" (cat 60 90)] (cat 50 59))])
 
-private def paramSig (ty : TyW) : FnSigW := { params := [{ name := "x", ty }], results := unitResult }
-private def resultSig (ty : TyW) : FnSigW := { results := [{ name := "r", ty }] }
+private def paramSig (ty : TyW) : FnSigW :=
+  { params := [{ name := "x", ty }], results := unitResult, row := [.lit "pure"] }
+private def resultSig (ty : TyW) : FnSigW := { results := [{ name := "r", ty }], row := [.lit "pure"] }
 private def boxP : TyW := tyN "Box" [tyN "P" [tyN "Y"]]
 
 private def signatureProbes : List (String × Program) :=

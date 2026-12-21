@@ -108,7 +108,19 @@ theorem siteFacts {b : MemberSite P} {z : StrandId} {k : MemberKey}
   exact ⟨fits, ok, valid.2.1, fun i cl look j u mem use => (valid.2.2 i cl look).2 j u mem use⟩
 
 /-- An access of a direct child's solo run, made by the child, is covered
-by the child's own view and by the views of the sites that enclose it. -/
+by the views of the child's site and of the sites that enclose it. -/
+theorem childCover {b : MemberSite P} {z : StrandId} {k : MemberKey} {u : Machine P}
+    (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m) (starts : b.Starts z k)
+    (birth : MemberStart c env m z k b.start)
+    (run : StepsAlone c env.solo z (fun _ => True) b.start u)
+    {i : Nat} {e : Event} {a : Access} (record : u.trace[i]? = some e) (origin : z <+: e.origin)
+    (kind : e.kind = .access a) (rel : u.objectReleaseAt i = false) :
+    EnclosingCover V den u z a := by
+  have sound := facts.obligations z k b.start birth (provedAt facts launch starts) u run
+  exact sound.2.2.2 i e a record origin kind rel
+
+/-- An access of a direct child's solo run, made by the child, is covered
+by the child's own view. -/
 theorem coverAt {b : MemberSite P} {z : StrandId} {k : MemberKey} {u : Machine P}
     (facts : MemberFacts c env J V den T m) (launch : b.Occurs c env m) (starts : b.Starts z k)
     (birth : MemberStart c env m z k b.start)
@@ -120,8 +132,7 @@ theorem coverAt {b : MemberSite P} {z : StrandId} {k : MemberKey} {u : Machine P
   have born : (z, k) ∈ b.start.members := by
     obtain ⟨_, _, _, _, _, _, born, _⟩ := birth
     exact born
-  have sound := facts.obligations z k b.start birth (provedAt facts launch starts) u run
-  have cover := sound.2.2.2 i e a record origin kind rel
+  have cover := childCover facts launch starts birth run record origin kind rel
   exact cover z k (members _ born) starts.2.2.1 ⟨[], List.append_nil z⟩
 
 /-- Two accesses of two different direct children, the second a write, are

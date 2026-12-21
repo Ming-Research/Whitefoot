@@ -102,6 +102,32 @@ theorem alone (ctx : JoinOrderInputs c env J V den T m y k st b ids n start afte
     rw [hid] at path
     exact ih.trans (mono (fun _ _ => trivial) path)
 
+/-- A child created the state of an object `o` that neither the actual launch
+nor the cut `q` before its turn has: no store holds a root for it, so they
+agree at every place under it. -/
+theorem createdAgrees (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
+    (absentRoots : AbsentStateRootsEmpty) (childFresh : JoinChildrenFresh)
+    {done rest : List StrandId} {q : Machine P}
+    (pre : JoinPrefix c env T m st b ids after done rest q) {z : StrandId} (hz : z ∈ rest)
+    (hzIds : z ∈ ids) {o : ObjId} (mine : z <+: o.1) {p : Place} (root : p.root = .state o) :
+    PlaceAgrees q.store b.start.store p := by
+  obtain ⟨startNone, cutNone⟩ :=
+    childFresh C P Q c env J V den T m y k st b ids n start after next t ctx z hzIds o mine
+  have qNone := cutNone _ _ _ pre hz
+  obtain ⟨reach0, _, _, _, _, _, _, stepL, restL⟩ := ctx.ready.wait.launch
+  have launchReach : Reaches c env (Machine.start c) b.start :=
+    reachesAppend reach0 (.step _ _ _ (.strand b.starter.id) stepL (.refl _))
+  have birth : MemberStart c env m y k start := by
+    obtain ⟨b0, s0, h1, h2, h3, h4, h5, h6⟩ := ctx.paused.birth
+    exact ⟨b0, s0, h1, h2, reachesAppend h3 (.step _ _ _ (.strand b.starter.id) stepL restL),
+      h4, h5, h6⟩
+  have toAfter : StepsAlone c env.solo y (fun _ => True) start after :=
+    ctx.paused.alone.trans (.step n after after trivial ctx.launch (.refl _))
+  have absent := absentRoots C P Q c env J V den T m ctx.facts o
+  have atStart := absent.1 b.start ⟨launchReach, restL⟩ startNone
+  have atCut := absent.2 y k start birth q (toAfter.trans (alone ctx pre)) qNone
+  exact agreesState root (by rw [root]; exact atCut.trans atStart.symm)
+
 /-- At every cut, the ordinary inputs of each child still to be replayed,
 whose entries are distinct and listed by the launch. -/
 theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
@@ -126,16 +152,6 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
       rw [ctx.available.reach]
     rw [← same]
     exact apartRoot x hx name
-  obtain ⟨reach0, _, _, _, _, _, _, stepL, restL⟩ := ctx.ready.wait.launch
-  have launchReach : Reaches c env (Machine.start c) b.start :=
-    reachesAppend reach0 (.step _ _ _ (.strand b.starter.id) stepL (.refl _))
-  have birth : MemberStart c env m y k start := by
-    obtain ⟨b0, s0, h1, h2, h3, h4, h5, h6⟩ := ctx.paused.birth
-    exact ⟨b0, s0, h1, h2, reachesAppend h3 (.step _ _ _ (.strand b.starter.id) stepL restL),
-      h4, h5, h6⟩
-  have toAfter : StepsAlone c env.solo y (fun _ => True) start after :=
-    ctx.paused.alone.trans (.step n after after trivial ctx.launch (.refl _))
-  have absent := absentRoots C P Q c env J V den T m ctx.facts
   induction pre with
   | launch =>
     refine ⟨ctx.launched.distinct, fun _ h => h, ?_⟩
@@ -187,14 +203,9 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
       by_cases born : ∃ o, a.place.root = .state o ∧ o ∉ b.starter.reach.holding
       · obtain ⟨o, root, nothing⟩ := born
         have mine : z <+: o.1 := ((sourced.held a access o root).resolve_left nothing).1
-        obtain ⟨startNone, cutNone⟩ :=
-          childFresh C P Q c env J V den T m y k st b ids n start after next t ctx z hzIds o mine
         have newCut := JoinPrefix.extend done₀ rest z' q child' key' u' varied v current frames out
           prior position input contribution replayed leaves
-        have outNone := cutNone _ _ _ newCut hz
-        have atStart := (absent o).1 b.start ⟨launchReach, restL⟩ startNone
-        have atCut := (absent o).2 y k start birth out (toAfter.trans (alone ctx newCut)) outNone
-        exact agreesState root (by rw [root]; exact atCut.trans atStart.symm)
+        exact createdAgrees ctx absentRoots childFresh newCut hz hzIds mine root
       · have held : ∀ o, a.place.root = .state o → o ∈ b.starter.reach.holding :=
           fun o root => Classical.byContradiction fun nothing => born ⟨o, root, nothing⟩
         have agree := keep a.place
