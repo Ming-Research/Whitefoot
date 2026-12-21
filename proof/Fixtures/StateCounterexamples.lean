@@ -2115,7 +2115,10 @@ version reads `x.lo` at its entering value in every iteration [STATE-5]. The
 header covers the second arrival, whose own value holds nothing, and not the
 third: an own value that holds nothing leaves the version nothing, and an own
 pair keeps the entering `lo`. A program empties a root only by a write of
-the whole root, which the header does not list. -/
+the whole root, which the header does not list. The corrected premise lets a
+root's content change from or to no value only where the loop replaces its
+binding, so it refuses the first step, and a loop that writes the whole root
+passes it (`wholeStep`). -/
 
 namespace VacatedRoot
 
@@ -2157,23 +2160,36 @@ theorem ty_eq : entering.tyOf (entryVerName "x") = some ty := by
 theorem stored0 : a0.store.get? (pl "x") = some (.owned o0) := by decide +kernel
 theorem stored1 : a1.store.get? (pl "x") = none := by decide +kernel
 theorem stored2 : a2.store.get? (pl "x") = some (.owned o2) := by decide +kernel
-theorem replaces : h.replacesBinding "x" = true := by decide +kernel
+theorem kept_not : h.replacesBinding "x" = false := by decide +kernel
 
-/-- Each step passes the premise: neither compares a content. -/
-theorem steps : UnwrittenKept cx entering h a0 a1 ∧ UnwrittenKept cx entering h a1 a2 := by
-  constructor
-  all_goals
-    unfold UnwrittenKept
-    refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
-    intro r hr p hp
-    rw [roots_eq, List.mem_singleton] at hr
-    subst hr
-    obtain rfl : p = pl "x" := Option.some.inj (hp.symm.trans rfl)
-    simp only [formal_none, stored0, stored1, stored2, ty_eq]
-    first
-      | exact Or.inr replaces
-      | exact replaces
-      | simp [replaces]
+theorem mem_roots : ("x", entryVerName "x") ∈ entering.roots := by
+  rw [roots_eq]
+  exact List.mem_singleton.mpr rfl
+
+/-- The corrected premise refuses the first step: a write of `x.hi` does not
+empty `x`. -/
+example : ¬ UnwrittenKept cx entering h a0 a1 := by
+  intro hk
+  unfold UnwrittenKept at hk
+  have hr := hk.2.2.2 ("x", entryVerName "x") mem_roots (pl "x") rfl
+  simp only [formal_none, stored0, stored1, ty_eq, kept_not] at hr
+  revert hr
+  decide +kernel
+
+/-- A loop that writes the whole root may empty it. -/
+def hWhole : HeaderInfo := { name := "L", writes := [("x", [])] }
+
+theorem wholeStep : UnwrittenKept cx entering hWhole a0 a1 := by
+  unfold UnwrittenKept
+  refine ⟨rfl, rfl, fun x _ _ _ => rfl, ?_⟩
+  intro r hr p hp
+  rw [roots_eq, List.mem_singleton] at hr
+  subst hr
+  obtain rfl : p = pl "x" := Option.some.inj (hp.symm.trans rfl)
+  simp only [formal_none, stored0, stored1, ty_eq]
+  first
+    | exact Or.inr (by decide +kernel)
+    | decide +kernel
 
 end VacatedRoot
 

@@ -924,8 +924,11 @@ def InvariantsAtReturn (σ : StateSetting) (info : CallInfo σ) (f : RelFrame σ
       Holds σ.toRelSetting { f with roots := [{ e with name := (σ.carriedClause c).1, held := h, ty := bty }] }
         (σ.carriedClause c).2
 
+/-- Whether a loop may give a root another binding: a write of the whole
+root, or a reference root's summary. A write below the root keeps the
+root's value present, so only these may empty or fill the root itself. -/
 def HeaderInfo.replacesBinding (h : HeaderInfo) (r : String) : Bool :=
-  h.writes.any (·.1 == r) || h.summaries.any (·.1 == r)
+  h.writes.any (fun w => w.1 == r && w.2.isEmpty) || h.summaries.any (·.1 == r)
 
 -- spec STATE-5 76fa11ce9f035fe6
 /-- An arrival at a loop's header in a later iteration agrees with an earlier
@@ -936,7 +939,9 @@ A summarized reference can be rebound as witnessed by `SummaryHolds`.
 Every content the earlier one agrees with so, the later one agrees with
 too, so the agreement holds between any two iterations: the overlay takes a
 part's presence from the later content, so without this an iteration could
-empty a part above a written place and a later one fill it anew. -/
+empty a part above a written place and a later one fill it anew. A root's
+content changes from or to no value only where the loop replaces its
+binding (`HeaderInfo.replacesBinding`), for the same reason. -/
 def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a a' : ArrivalAt σ) : Prop :=
   a'.place = a.place ∧ a'.entry = a.entry ∧ ConstantsKept σ.toRelSetting a.store a'.store ∧
   ∀ r ∈ entering.roots, ∀ p, a.place r.1 = some p →
@@ -949,7 +954,7 @@ def UnwrittenKept (σ : StateSetting) (entering : State σ) (h : HeaderInfo) (a 
         let over := fun o o' => headerOverlay σ (entering.projectionOf r.1).isSome o o' ty pats
         let patched := match before, after with
           | some o, some o' => some (over o o')
-          | _, _ => if h.writes.any (·.1 == r.1) then after else before
+          | _, _ => if h.replacesBinding r.1 then after else before
         observed entering d (a.inputs d) a.entry ty patched =
           observed entering d (a.inputs d) a.entry ty after ∧
         ∀ o o' o0, before = some o → after = some o' →

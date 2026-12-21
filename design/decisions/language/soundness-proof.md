@@ -76,7 +76,7 @@ L8's `TransfersExtend` gives a loop header's intermediate states `headerSummarie
 - rejected: an agent proposed that the header's piece prove those two states well formed itself, the shared statement unchanged; the architect rejected it for the owner, because it repeats the transfer piece's work on the header, an estimated several hundred lines.
 
 ### decision l8-unwritten-kept-keeps-agreement-with-earlier-contents
-L8's `UnwrittenKept` compares each loop iteration with the one before, and asks every content the earlier one agrees with by the overlay to agree with the later one too.
+L8's `UnwrittenKept` compares each iteration with the one before, keeps agreement with every earlier content, and lets only a whole-root write or a summary empty or fill a root.
 - rejected: an agent proposed comparing each iteration with the arrival on entering the loop; the architect rejected it for the owner, because the symbolic run would have to record each loop's entering arrival, changing its structure, the composition and the instances that use it.
 - rejected: an agent proposed keeping the comparison under a condition that the loop keep the parts above each written place and each array's length; the architect rejected it for the owner, because composing overlays across iterations is unmeasured work guessed at over a thousand lines.
 

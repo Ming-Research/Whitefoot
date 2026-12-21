@@ -1584,6 +1584,18 @@ arrival with the arrival on entering the loop and over a condition that the
 loop keep the shape above each written place. The composition (#893) proves
 the new conjunct of each real iteration's writes.
 
+The same premise let a written root's content change from or to no value at
+all wherever the header lists the root as written, comparing nothing, since
+`HeaderInfo.replacesBinding` held of every written root. `VacatedRoot` is a
+loop that writes only `x.hi`, whose first iteration consumes `x` and whose
+second gives it a pair whose `lo` differs from the entering one: each step
+passes, and the header covers the second arrival and not the third. A
+program empties a root only by writing the whole root, so `replacesBinding`
+now holds only of a root the loop writes whole or summarizes, and the formal
+branch takes the later content in the same case. The fixture proves the
+corrected premise refuses the first step and that a loop that writes the
+whole root passes it.
+
 ## What item 510 merged and what it hands on
 
 On 12-15 the owner narrowed item 510 to merging what the reviews accepted
