@@ -60,7 +60,7 @@ def rootTracking (R : Realized C P Ty) : FrameSteps.Tracking R where
   childrenWait _ _ := trivial
   reheld _ _ k := k
   closed _ _ _ _ _ _ := trivial
-  initial := by
+  initial _ := by
     intro fn j b a pt hb ha g hg valid name p
     obtain ⟨held, ts, get, ht, _⟩ := p
     obtain ⟨_, _, _, _, rfl⟩ := Machine.start_root?_some get

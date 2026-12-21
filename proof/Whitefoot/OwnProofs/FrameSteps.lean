@@ -424,7 +424,7 @@ structure Tracking (R : Realized C P Ty) where
   closed : ∀ {N : Machine P} {sid : StrandId} {y : Strand P}, R.Reached N → N.ended = none →
     N.strand? sid = some y → (y.holding = [] ∨ ∃ o hd seen p, y.mode = .atomic o hd seen p) →
     ∀ g ∈ y.frames, Closed g
-  initial : At (Machine.start R.code).store (Machine.start R.code).trace []
+  initial : R.Reached (Machine.start R.code) → At (Machine.start R.code).store (Machine.start R.code).trace []
     { point := Code.entry R.code, act := ([], 0), origin := [] } []
   landing : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {u : Store} {es : List RowEvent} {ctl : Control P},
@@ -502,6 +502,17 @@ theorem Stack.ids (k : Stack T u t h s fs) : ∀ g ∈ fs, g.act.1 = s := by
     intro x hx
     rcases List.mem_cons.mp hx with rfl | hx
     · exact k.1.1
+    · exact ih k.2 x hx
+
+/-- Every frame of a strand has the fact, read with some frames below it. -/
+theorem Stack.mem (k : Stack T u t h s fs) : ∀ g ∈ fs, ∃ rest, T.At u t h g rest := by
+  induction fs with
+  | nil => intro _ hg; cases hg
+  | cons g rest ih =>
+    simp only [Stack] at k
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · exact ⟨rest, k.1.2.2⟩
     · exact ih k.2 x hx
 
 theorem Stack.keep (k : Stack T u t h s fs) (hk : ∀ x ∈ fs, x.act.1 = s → Holds u t v t' x.act) :
@@ -1056,7 +1067,7 @@ private theorem reached (reach : R.Reached m) :
   · intro _ x hx
     simp only [Machine.start, List.mem_singleton] at hx
     subst hx
-    exact Ready.run rfl ⟨⟨rfl, rfl, T.initial⟩, trivial⟩
+    exact Ready.run rfl ⟨⟨rfl, rfl, T.initial ⟨reach.1, reach.2.1, .refl _, reach.2.2.2⟩⟩, trivial⟩
   intro x y src path k step live
   have after : R.Reached y := ⟨reach.1, reach.2.1, path.tail step, reach.2.2.2⟩
   cases src with
