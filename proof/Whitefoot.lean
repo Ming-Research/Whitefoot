@@ -327,6 +327,7 @@ import Whitefoot.OverlapCasePremises
 import Whitefoot.OverlapCaseTrees
 import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPrefixes
+import Whitefoot.ConcurrencyProof.MemberPrefixInduction
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
@@ -420,6 +421,7 @@ import Whitefoot.OwnProofs.RowOccupied
 import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowHeldFit
+import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing

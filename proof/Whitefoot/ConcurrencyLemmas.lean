@@ -2304,6 +2304,12 @@ def MemberPrefixPositions : Prop :=
     (T : Place → Owned → Prop) (m : Machine P), MemberFacts c env J V den T m →
     m.ended = none → ∃ birth, MemberPrefixFamily c env m birth
 
+/-- #1132. The induction over finite prefixes, from the restriction, the
+births, the other strands' steps and the stable places, all proved, and the
+ordinary and join transfers, which it takes as premises. -/
+def MemberPrefixInduction : Prop :=
+  MemberStepTransfers → MemberJoinTransfers → MemberPrefixPositions
+
 /-- The comparison needed at a step follows from the prefix family (#1035). -/
 def MemberPrefixesMatch : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
