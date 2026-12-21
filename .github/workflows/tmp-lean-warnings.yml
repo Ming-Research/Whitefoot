@@ -38,4 +38,4 @@ jobs:
           echo "== by file"
           grep 'warning:' "$RUNNER_TEMP/build.log" | sed -E 's/^warning: ([^:]*):.*/\1/' | sort | uniq -c | sort -rn
           echo "== all warnings"
-          grep -A3 'warning:' "$RUNNER_TEMP/build.log" | cut -c1-260 | head -300
+          grep -A3 'warning:' "$RUNNER_TEMP/build.log" | cut -c1-260 | head -900

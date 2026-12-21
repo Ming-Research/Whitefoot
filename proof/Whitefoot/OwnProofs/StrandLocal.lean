@@ -241,17 +241,17 @@ theorem selFitsExcept_congr (h : SameOn Z s s') {tc : TypeCells Ty} {t : Ty} {ho
         exact holdsFitExcept_congr h (ho q hq)
 
 theorem liveFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
-    {holes : List Place} {a : AState Ty} (hact : ∀ n, Z (.binding act n)) :
+    {holes : List Place} {a : AState Ty} (hlive : ∀ x ∈ a.live, Z (.binding act x)) :
     liveFit tc s' b act holes a = liveFit tc s b act holes a := by
   unfold liveFit
   apply all_congr_of_mem (fun _ => Iff.rfl)
-  intro x _
+  intro x hx
   cases hd : b.decl? x with
   | none => rfl
   | some d =>
     obtain ⟨t, m⟩ := d
     cases m with
-    | own => exact holdsFitExcept_congr h (hact x)
+    | own => exact holdsFitExcept_congr h (hlive x hx)
     | ref => rfl
 
 theorem entryTargetsFit_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act : ActId}
@@ -329,7 +329,7 @@ theorem fitsIn_congr (h : SameOn Z s s') {tc : TypeCells Ty} {b : Body Ty} {act 
     (htemp : ∀ i x t, b.params[i]? = some (x, t, BindMode.ref) → NamedIn Z s act (tempName "arg" i)) :
     fitsIn tc s' b act holes a = fitsIn tc s b act holes a := by
   unfold fitsIn
-  rw [liveFit_congr h hact, entryTargetsFit_congr h hact hent, temporariesFit_congr h hact htemp]
+  rw [liveFit_congr h (fun x _ => hact x), entryTargetsFit_congr h hact hent, temporariesFit_congr h hact htemp]
 
 /-! ## Owners and apart entries -/
 
@@ -1177,7 +1177,7 @@ theorem rplace_take_length (p : RPlace Ty) : p.take p.steps.length = p := by
 
 theorem covers_root {p q : Place} (h : p.covers q = true) : q.root = p.root := (ov_covers_iff.mp h).1
 
-theorem sel_z_of_covers {fin : Sel} {t : Place} (ho : SelOk Z fin) (hz : Z t.root)
+theorem sel_z_of_covers {fin : Sel} {t : Place} (ho : SelWF fin) (hz : Z t.root)
     (hc : fin.places.any (·.covers t) = true) : Z (selRoot fin) := by
   obtain ⟨e, he, hce⟩ := List.any_eq_true.mp hc
   have hr : t.root = e.root := covers_root hce
@@ -1190,7 +1190,7 @@ theorem sel_z_of_covers {fin : Sel} {t : Place} (ho : SelOk Z fin) (hz : Z t.roo
     rw [← hr]
     exact hz
   | elems b es =>
-    have hb : e.root = b.root := ho.wf e he
+    have hb : e.root = b.root := ho e he
     change Z b.root
     rw [← hb, ← hr]
     exact hz
@@ -1262,7 +1262,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         have hzb : Z b.root := hb b hbq
         rcases Bool.or_eq_true_iff.mp hbase with h1 | h2
         · rw [hcov] at h1
-          exact sel_z_of_covers hok hzb h1
+          exact sel_z_of_covers hok.wf hzb h1
         · simp only [hc] at h2
           cases fin with
           | one q => cases h2
@@ -1275,7 +1275,7 @@ theorem locSelects_z (hf : WalkFacts Z s) {tc : TypeCells Ty} {val : Valuation} 
         · obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil ts hne
           have h1 := hall q hq
           rw [hcov] at h1
-          exact sel_z_of_covers hok (hts q hq) h1
+          exact sel_z_of_covers hok.wf (hts q hq) h1
         · exact absurd hbq hne
 
 theorem locHolds_local (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} {val : Valuation}
