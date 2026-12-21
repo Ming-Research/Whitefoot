@@ -2019,6 +2019,21 @@ theorem endOfLife_step_shape {c : C} {env : Env} {m m' : Machine P} {s : StrandI
     rw [hid] at hr
     exact ⟨m1, pend, hr, hm'⟩
 
+/-- Agreement under the machine's own valuation is agreement under the valuation
+of the machine itself (`Realized.valuedAt`). -/
+theorem allAgree_valuedAt {R : Realized C P Ty} {m : Machine P} (h : R.AllAgree m) :
+    (R.valuedAt m).AllAgree m := by
+  obtain ⟨hrec, h⟩ := h
+  refine ⟨hrec, fun hne t st hst => ?_⟩
+  have hag := h hne t st hst
+  cases hfr : st.frames with
+  | nil => simp [Realized.StackAgrees]
+  | cons f rest =>
+    rw [hfr] at hag
+    simp only [Realized.StackAgrees] at hag ⊢
+    exact ⟨(Realized.frameAgreesAt_valuedAt rfl rfl rfl).mpr hag.1,
+      (Realized.suspendedAgree_valuedAt rfl rfl [] f rest (fun _ _ => rfl)).mpr hag.2⟩
+
 /-- A release keeps every strand's frames in agreement when no frame reads the
 root it consumes (`RootUnheld`, `NoRef`): the acting strand's running frame is
 judged without the place it released and with the releases it still owes
@@ -2043,7 +2058,8 @@ theorem allAgree_release {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
   have hplaces : pendingPlaces (pend ++ tail) = pendingPlaces tail := by
     rw [pendingPlaces_append, pendingPlaces_of_ends hpend]
     rfl
-  refine allAgree_of_step (X := { st with steps := st.steps + 1, pending := pend ++ tail }) hall hst
+  refine allAgree_of_step (X := { st with steps := st.steps + 1, pending := pend ++ tail })
+    (allAgree_valuedAt hall) hst
     (fun t st' h => strand?_replace hX hext.strands (by rw [hm'] at h; exact h)) rfl
     (by rw [hm']; exact hext.record) (by rw [hm']; exact hext.ended)
     (by rw [hstore]; exact hR) hnr ⟨evs, by rw [hm']; exact htr, hevs⟩ ?_ ?_ hu
@@ -2170,6 +2186,7 @@ theorem allAgree_endOfLife {R : Realized C P Ty} {m m' : Machine P} {s : StrandI
   obtain ⟨_, hall, hst, hstep, _⟩ := hfrom
   obtain ⟨m1, pend, hlife, hm'⟩ := endOfLife_step_shape hstep hst hp
   obtain ⟨hext, root, walk, hpend⟩ := endOfLife_shape hlife
+  have hall := allAgree_valuedAt hall
   obtain ⟨hrecm, hall'⟩ := hall
   obtain ⟨evs, htr, hevs⟩ := hext.trace hrecm
   have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s :=
@@ -2177,8 +2194,10 @@ theorem allAgree_endOfLife {R : Realized C P Ty} {m m' : Machine P} {s : StrandI
   have hstore : m'.store = m.store := by rw [hm']; exact hext.store
   have hev : ∃ evs : List Event, m'.trace = m.trace ++ evs.toArray ∧ ∀ e ∈ evs, InertKind e.kind :=
     ⟨evs, by rw [hm']; exact htr, hevs⟩
-  refine ⟨(by rw [hm']; exact hext.record).trans hrecm, fun hne t st' hst' => ?_⟩
-  have hnem : m.ended = none := by rw [← (by rw [hm']; exact hext.ended : m'.ended = m.ended)]; exact hne
+  have hrec' : m'.record = m.record := by rw [hm']; exact hext.record
+  have hend' : m'.ended = m.ended := by rw [hm']; exact hext.ended
+  refine ⟨hrec'.trans hrecm, fun hne t st' hst' => ?_⟩
+  have hnem : m.ended = none := by rw [← hend']; exact hne
   obtain ⟨a, hma, hst''⟩ := strand?_replace hX hext.strands (by rw [hm'] at hst'; exact hst')
   by_cases hts : t = s
   · rw [if_pos hts] at hst''
@@ -2205,7 +2224,7 @@ theorem heldAvoids_of_rootsOf {d : Root} {held : Held} {Q : Root → Prop} (hQ :
     (h : ∀ ts, held.targets = some ts → ExitFacts.rootsOf ts held.base Q) : HeldAvoids d held := by
   cases held with
   | owned v => exact trivial
-  | ref q => exact hQ _ ((h [q] rfl).1 q List.mem_singleton_self)
+  | ref q => exact hQ _ ((h [q] rfl).1 q (List.mem_singleton_self q))
   | range b es => exact ⟨hQ _ ((h es rfl).2 b rfl), fun q hq => hQ _ ((h es rfl).1 q hq)⟩
 
 /-- A frame's reference parameters' entry copies and argument temporaries
@@ -2223,7 +2242,7 @@ theorem paramAvoid_of_parameterRoots {d : Root} {s : Store} {act : ActId} {b : B
   · exact heldAvoids_of_rootsOf hP (fun ts hts =>
       hpar i x t hi (entryName x) List.mem_cons_self held ts hheld hts)
   · exact heldAvoids_of_rootsOf hP (fun ts hts =>
-      hpar i x t hi (tempName "arg" i) (List.mem_cons_of_mem _ List.mem_singleton_self) held ts hheld hts)
+      hpar i x t hi (tempName "arg" i) (List.mem_cons_of_mem _ (List.mem_singleton_self _)) held ts hheld hts)
 
 theorem paramAvoid_of_states {d : Root} {s : Store} {act : ActId} {b : Body Ty} {a : AState Ty}
     {objects : List ObjId} (hf : ExitFacts.frameStatesHeld s objects act b a)
@@ -2283,7 +2302,7 @@ theorem frameUnread_of_inaccessible {R : Realized C P Ty} {m : Machine P} {d : R
       (fun r hr h => hacc (h ▸ hr.1)))
     (fun fn j b a hn hb ha h hh hv held hheld =>
       heldAvoids_of_rootsOf (Q := ExitFacts.accessible g.act) (fun r hr h' => hacc (h' ▸ hr))
-        (fun ts hts => ((horig fn j b a hn hb ha).2 h hh hv).2 held ts hheld hts))
+        (fun ts hts => (((horig fn j b a hn hb ha).2 h hh hv).2 held ts hheld hts).2))
     (fun fn j b a hn hb ha => (horig fn j b a hn hb ha).2)
 
 /-- The running frame reads nothing of the binding a release of one of its
@@ -2363,7 +2382,8 @@ theorem rootUnheld_binding {R : Realized C P Ty} {m : Machine P} {s : StrandId} 
       · intro n h
         have := (Root.binding.inj h).1
         exact hts (hid'.symm.trans (hgid.symm.trans ((congrArg Prod.fst this).trans hfid)))
-  have hmemIf : ∀ t st' g, g ∈ (if t = s then st'.frames.drop 1 else st'.frames) → g ∈ st'.frames := by
+  have hmemIf : ∀ (t : StrandId) (st' : Strand P) (g : Frame P),
+      g ∈ (if t = s then st'.frames.drop 1 else st'.frames) → g ∈ st'.frames := by
     intro t st' g hg
     by_cases hts : t = s
     · rw [if_pos hts] at hg
