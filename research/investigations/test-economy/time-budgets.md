@@ -3906,6 +3906,14 @@ base are the first table's, from a different CPU model. `test-proof-check.sh`
 still starts 50 times the six stages' `run-check.pl` (a `perl` that loads
 `POSIX`), and its timing cases need each of them.
 
+**Running them only when the tools change was not done.** The owner was asked
+whether the self-tests should become a gate group chosen by the changed paths
+(a merge that changes only Lean proofs would then skip them, 45 to 69 CPU
+seconds, and the group would run in a job of its own beside static when
+selected, at the cost of the job's set-up, a row of budgets for it, and a
+narrower range of self-tests between weekly runs) and answered that they stay in
+every static group, so the cut above is made in the tests.
+
 **The budgets are unchanged.** The row keeps its cells until each class has 20
 readings of the faster stage (decision `new-budget-rows-are-set-from-the-runs-they-have`).
 
