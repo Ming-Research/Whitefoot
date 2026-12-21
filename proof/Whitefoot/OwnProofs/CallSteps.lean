@@ -3684,7 +3684,8 @@ private theorem moveApart {e : Ev Ty} {q p : RPlace Ty}
   have diff : i ≠ j := by
     rintro rfl
     cases hi.symm.trans hj
-  have pairs := List.all_eq_true.mp apart i (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
+  have pairs := List.all_eq_true.mp (Bool.and_eq_true_iff.mp apart).1 i
+    (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hi).1)
   have pair := List.all_eq_true.mp pairs j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hj).1)
   dsimp only [sel] at hi hj
   simp only [beq_eq_false_iff_ne.mpr diff, Bool.false_or, hi, hj] at pair
