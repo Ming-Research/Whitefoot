@@ -3409,7 +3409,17 @@ def body : Option Stated := clause.checkedValues cfg m
 
 #guard (statedFailure rel ctx .requirement clause).isNone
 #guard clause.readUses.all fun u => (u.mapped m).isSome
-#guard decideStated rel source clause == body.any fun b => decideStated rel values b
+-- The setting gives `pair` elements and no `len`, which `StateLaws.element_len`
+-- excludes, and the source and its rewrite disagree.
+#guard (rel.element T.pair).isSome && !rel.hasMeasure T.pair "len"
+#guard !decideStated rel source clause && body.any fun b => decideStated rel values b
+
+-- Where the referent's type has elements and `len`, as at an array, both hold.
+def arrSource : RelFrame rel :=
+  { source with roots := [{ name := "p", root := rootOf "p", held := .range (pl "x") [pl "a"],
+                            ty := T.ref (T.arr u64) }] }
+#guard rel.hasMeasure (T.arr u64) "len"
+#guard decideStated rel arrSource clause && body.any fun b => decideStated rel values b
 
 end RangeLength
 
