@@ -429,10 +429,14 @@ def writeEntryPlaces (store : Store) (b : Body Ty) (act : ActId) : List Place :=
     else []
 
 /-- One possible write of the frame above is local to the waiting
-activation, has no binding root, or is covered by its own writes. -/
+activation, has neither a binding nor a constant root, or is covered by
+its own writes. A write rooted at a named constant is covered only by a
+write of the frame below, and the root frame writes nothing, so no frame
+writes a constant [CONST-2]. -/
 def coverHeld (act : ActId) (writes : List Place) (q : Place) : Bool :=
   (match q.root with
    | .binding a _ => a == act
+   | .constant _ => false
    | _ => true) || writes.any (·.covers q)
 
 /-- The selections of the references the waiting frame holds valid. -/

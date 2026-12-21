@@ -4124,11 +4124,12 @@ private theorem attributedCover {act : ActId} {l : Loc Ty} {v : Held} {q : Place
     (hit : locHolds tc val st act l (v.targets.getD []) v.base = true)
     (hq : q ∈ heldRowPlaces d (some v))
     (under : underRow tc pr row true (l.extend (d.steps.map RowStep.toStepR)) = true)
-    (outside : OutsideActivation act q) :
+    (outside : OutsideActivation act q ∨ ∃ c, q.root = .constant c) :
     ∃ e ∈ row, e.cat = .writes ∧
       ∃ z ∈ heldRowPlaces e.path (st.root? (.binding act (entryName e.path.param))), z.covers q = true := by
-  obtain ⟨e, he, hw, _, z, hz, covers⟩ :=
-    selectedEntry under (writeSelection hit hq) (.inl outside)
+  have conc := writeSelection hit hq
+  obtain ⟨e, he, hw, _, z, hz, covers⟩ := selectedEntry under conc
+    (outside.imp id fun ⟨_, root⟩ => constantSelected under conc root)
   rw [selPlaces_entry] at hz
   exact ⟨e, he, hw, z, hz, covers⟩
 
@@ -6519,6 +6520,41 @@ private theorem ownerSlot (h : R.Reached m) {frames : List (Frame P)} {n : Nat}
           · exact destsClear (fun _ _ same => (owner same).elim) d hd
       · cases allows
 
+/-- No frame of a reached stack writes a place rooted at a named constant:
+down the waiting frames, such a write would be covered by a write of the
+frame below (`coverHeld`), and the root frame writes nothing
+(`StackBelow.bottomWrites`) [CONST-2]. -/
+private theorem writesNotConstant (h : R.Reached m) {frames : List (Frame P)} :
+    ∀ (callers : List (Frame P)) (holes : List Place) (above : Frame P) (k : Nat),
+      R.SuspendedAgree m frames holes above callers → StackBelow R k (above :: callers) →
+      ∀ fa ja ba, R.nodeOf above.point = some (fa, ja) → R.prog[fa]? = some ba →
+      ∀ q ∈ writeEntryPlaces m.store ba above.act, ∀ c, q.root ≠ .constant c := by
+  intro callers
+  induction callers with
+  | nil =>
+    intro holes above k _ stack fa ja ba point body q hq
+    rw [StackBelow.bottomWrites h stack point body] at hq
+    cases hq
+  | cons g rest ih =>
+    intro holes above k agree stack fa ja ba point body q hq c root
+    obtain ⟨_, waits, _, tail⟩ := agree
+    obtain ⟨fn, r, fa', ja', gpoint, apoint, held⟩ := waits
+    rw [point] at apoint
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj apoint)
+    cases gb : R.prog[fn]? with
+    | none => simp [waitsHeld, gb, body] at held
+    | some bg =>
+      simp only [waitsHeld, gb, body, Bool.and_eq_true] at held
+      obtain ⟨_, allows⟩ := held
+      split at allows
+      · have hv := List.all_eq_true.mp allows q hq
+        simp only [WaitingView.allows, coverHeld, root, Bool.false_or, Bool.and_eq_true] at hv
+        obtain ⟨q', hq', cq⟩ := List.any_eq_true.mp hv.1.1.1
+        rw [StackBelow] at stack
+        exact ih (holes ++ above.dests) g above.act.2 tail stack.2.2.2 fn r bg gpoint gb q' hq' c
+          ((ov_covers_iff.mp cq).1.symm.trans root)
+      · cases allows
+
 /-- A slot outside the running frame's activation, under a place its row
 writes and holding a value where the row starts, is in its storage's window
 there: the waiting frame that owns its storage keeps it (`ownerSlot`). -/
@@ -7248,7 +7284,8 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
     (sep : (writeEntryPlaces (bindArgs store fresh args) cb fresh).all
       (apartFromDest (protectedDest R.tc b act dests)) = true)
     (hcov : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
-      OutsideActivation act q → ∃ p ∈ writeEntryPlaces store b act, p.covers q = true)
+      OutsideActivation act q ∨ (∃ c, q.root = .constant c) →
+        ∃ p ∈ writeEntryPlaces store b act, p.covers q = true)
     (hprot : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
       ∀ z ∈ u.holders, z.invalid = none → ∀ w, store.root? (.binding act z.name) = some w →
         (∀ p ∈ w.targets.getD [], machineRel.properPrefix q p = false) ∧
@@ -7277,7 +7314,8 @@ private theorem waitsAtCall {fn j k fa : Nat} {b cb : Body Ty} {node : Node Ty}
     | binding a x =>
       by_cases hx : a = act
       · simp [hx]
-      · exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr (hcov q hq ⟨a, x, eq, hx⟩)))
+      · exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr (hcov q hq (.inl ⟨a, x, eq, hx⟩))))
+    | constant c => exact Bool.or_eq_true_iff.mpr (.inr (List.any_eq_true.mpr (hcov q hq (.inr ⟨c, eq⟩))))
     | _ => rfl
   · apply List.all_eq_true.mpr
     intro w hw
@@ -8116,6 +8154,48 @@ private theorem RowContext.updateWrite (d : RowContext C P Ty) {G : TargetMap} {
   rw [proot] at eq
   cases eq
   rfl
+
+/-- An update's destination is not rooted at a named constant: the row
+cover refuses a location that starts at one, and a place a reference
+parameter's `writes` entry selects is not one (`writesNotConstant`)
+[CONST-2, SET-1]. -/
+private theorem RowContext.updateNotConstant (d : RowContext C P Ty) (seq : d.R.prog.sequential = true)
+    (all : d.R.AllAgree d.m) {G : TargetMap} {p : RPlace Ty}
+    {fa : Nat} {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {before : Store}
+    {prior : List RowEvent} {dest : Place} {old : Owned}
+    (last : d.node.evs.getLast? = some (.update p fa actuals ws))
+    (cut : d.boundary d.node.evs.dropLast before prior)
+    (good : Joins.Good (fun _ => True) (stateBeforeLast d.context d.input d.node.evs))
+    (shared : targetsShared d.R.tc (d.R.val d.m d.f) before (d.R.rootTy d.st.frames before)
+      d.b d.f.act G (stateBeforeLast d.context d.input d.node.evs) = true)
+    (ok : (evStep d.context (stateBeforeLast d.context d.input d.node.evs)
+      (.update p fa actuals ws)).2 = [])
+    (pending : d.ctl.pendingDest = [dest])
+    (selected : resolvePlace d.R.tc d.b (d.R.val d.m d.f) d.store d.f.act p = some (.one dest))
+    (matched : updateMatches d.context (d.R.val d.m d.f) d.store d.f.act d.input
+      (stateBeforeLast d.context d.input d.node.evs) d.node.evs d.events p [dest] old = true)
+    {c : String} (root : dest.root = .constant c) : False := by
+  obtain ⟨l, hl, _, mem, chosen⟩ := CallAccess.selectedTarget (d := d) (split_last last) cut good shared
+    (updateReady ok) pending selected matched
+  have conc := locHolds_concretizesB chosen.holds dest mem
+  obtain ⟨_, _, _, _, _, cover, _⟩ := d.reached.1
+  have atCall := atLastEvent (R := d.R) cover d.body d.atNode d.state last
+  have under : underRow d.R.tc d.context.proves d.b.row true l = true :=
+    List.all_eq_true.mp (Bool.and_eq_true_iff.mp atCall).2 l hl
+  obtain ⟨e, he, hw, _, r, hr, covers⟩ := selectedEntry under conc (.inr (constantSelected under conc root))
+  rw [selPlaces_entry] at hr
+  obtain ⟨x, _, _, same, _⟩ := CallAccess.targetAt (r := d.toRowRun) (split_last last) cut
+  have roots := ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).1 e.path.param
+  rw [same] at roots
+  rw [heldRowPlaces_same e.path roots] at hr
+  have write := entryWrite he hw hr
+  obtain ⟨_, ended, found, _, _, callers, frames⟩ := d.running
+  obtain ⟨_, _, _, stack⟩ := d.reached.stack seq found
+  have agree := all.2 ended d.strand d.st found
+  rw [frames] at agree stack
+  obtain ⟨_, suspended⟩ := agree
+  exact writesNotConstant d.reached callers [] d.f _ suspended stack d.fn d.j d.b d.point d.body r write c
+    ((ov_covers_iff.mp covers).1.symm.trans root)
 
 /-- A reached entry target outside the activation that a written place
 covers is in its storage's window at a boundary: the waiting frame that owns
@@ -9266,7 +9346,8 @@ private theorem Realized.StepFrom.waitsForCall {fn j k fa : Nat} {b cb : Body Ty
   -- Both the selected actual and the caller's waiting row read the
   -- store left by the call. No comparison of two stores is needed.
   have cover : ∀ q ∈ writeEntryPlaces (bindArgs store fresh args) cb fresh,
-      OutsideActivation f.act q → ∃ z ∈ writeEntryPlaces store b f.act, z.covers q = true := by
+      OutsideActivation f.act q ∨ (∃ c, q.root = .constant c) →
+        ∃ z ∈ writeEntryPlaces store b f.act, z.covers q = true := by
     intro q hq outside
     obtain ⟨d, i, p, v, l, _, _, sel, hx, _, under, _⟩ := call.writeActual bind params attr hq
     obtain ⟨w, hw, cat, z, hz, covers⟩ := attributedCover sel.holds hx under outside
@@ -10870,7 +10951,15 @@ private theorem Realized.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : 
     (fun u => updateEntryApart_of_sequential boundaries hseq u) hst pushed rfl sub bind params call tr hag
     (h.callProtect apart hp hm hs hr hfn hb hn ha ho he hc hcb) (h.liveBeforeLast hb hn ha)
   have addr : RowEdit.addressTy R.tc store (R.rootTy st.frames store) dest = some t := by
-    sorry
+    have typed : typedAt R.tc store (R.rootTy st.frames store) t dest = true :=
+      (Bool.and_eq_true_iff.mp position).1
+    cases hroot : dest.root with
+    | binding act name => exact CallFill.typed_address hroot typed
+    | constant c =>
+      exact (ctx.updateNotConstant hseq all he cut good shared ok pend sel matched hroot).elim
+    | state o => simp [typedAt, hroot, RowKept.state_untyped hseq] at typed
+    | frozen o => simp [typedAt, hroot, Realized.rootTy, stackRootTy] at typed
+    | word o => simp [typedAt, hroot, Realized.rootTy, stackRootTy] at typed
   have clear := ctx.updateClear boundaries he rfl ok type addr pend sel matched
   have pending := h.pendingUpdate hseq hp hm hs hr hfn hb hk hu tr hcb hen result clear position
   exact h.callBelow hseq hw edgeKeepsAgreement hp hm hs hr hfn hb hn hed ho hk hu hen hag head waits pending
