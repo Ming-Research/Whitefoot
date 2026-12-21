@@ -41,7 +41,8 @@ are of what the statements ask of the derivation (`DerivesSound`), and
 frame of the return. `ConsumedInvariant`, `ConsumedHeader`,
 `ConsumedReferent`, `ConsumedBinder` and `ConsumedAtExit` are of the
 premises that what a transfer reads holds a value (`ReadsHeld`, `HeldAt`,
-`CallReturned`, `frameReads`).
+`CallReturned`, `frameReads`). `OtherStrandWrites` is of what a step of
+another source must leave as it was (`SymRun.others`, `untouchedB`).
 -/
 
 namespace StateCounter
@@ -6445,5 +6446,60 @@ def branchWith (w : Owned) : Owned := .agg false 1 (Parts.ofList [some (u 1), so
 #guard !cxTyped (branchWith (arrV [0])) T.insn
 
 end PairParts
+
+/-! ## UntouchedKeepsCovered: what another strand's step may write
+
+Between two arrivals of one activation, other strands step. `SymRun.others`
+keeps a run at its point across such a step where it leaves what the state
+reads untouched (`untouchedB`): an ordinary root's place, a formal
+referent's captured places, and the validity of each value. A write to
+another strand's binding, with that strand's events added to the history,
+leaves the state covering the arrival. A write to a root's place or to a
+captured place does not, and neither does a write to another strand's
+binding that the state also gives a root of its own there: a second
+description cannot take in the other strand's write. -/
+
+namespace OtherStrandWrites
+
+/-- A binding of another strand's activation. -/
+def bY : Place := ⟨.binding ([1], 0) "y", []⟩
+
+/-- A store with the parameter `x`, the reference parameter `p` to `obj`, and
+the other strand's `y`. -/
+def storeWith (x obj y : Held) : Store :=
+  { roots := (storeOf [("x", x), ("p", .ref (pl "obj")), ("obj", obj)]).roots ++ [(bY.root, y)] }
+
+def st : Cx := stateAtEntry cx (sigOf [("x", u64, false), ("p", T.ref T.pair, true)])
+def before : Store := storeWith (o 1) (.owned (pairV 1 2 0)) (o 4)
+def a : ArrivalAt cx := { arriveCx [] [] [("p^", "obj")] with store := before, entry := before }
+def v : SValuation := val a [("entry x", u 1), ("entry p^", pairV 1 2 0)]
+
+#guard covers st a v
+
+-- (a) The other strand writes its own binding and records its events.
+def aY : ArrivalAt cx := { a with store := storeWith (o 1) (.owned (pairV 1 2 0)) (o 5), history := [bY.root] }
+#guard untouchedB cx st v a aY
+#guard covers st aY v
+
+-- (b) A write to the root `x`'s place.
+def aX : ArrivalAt cx := { a with store := storeWith (o 2) (.owned (pairV 1 2 0)) (o 4) }
+#guard !untouchedB cx st v a aX
+#guard contentBad st aX v
+
+-- (c) A write to the referent's captured place.
+def aP : ArrivalAt cx := { a with store := storeWith (o 1) (.owned (pairV 1 3 0)) (o 4) }
+#guard (coverPlaces cx st a).contains (pl "obj")
+#guard !untouchedB cx st v a aP
+
+-- (d) The state gives the other strand's binding a root of its own, `w`.
+def stD : Cx := stateAtEntry cx (sigOf [("x", u64, false), ("p", T.ref T.pair, true), ("w", u64, false)])
+def aD : ArrivalAt cx := { a with place := fun r => if r == "w" then some bY else a.place r }
+def vD : SValuation := val aD [("entry x", u 1), ("entry p^", pairV 1 2 0), ("entry w", u 4)]
+#guard covers stD aD vD
+def aD' : ArrivalAt cx := { aD with store := storeWith (o 1) (.owned (pairV 1 2 0)) (o 5) }
+#guard !untouchedB cx stD vD aD aD'
+#guard contentBad stD aD' vD
+
+end OtherStrandWrites
 
 end StateCounter

@@ -280,9 +280,10 @@ def ArrivalReading.aligned {P : Type} [BEq P] (r : ArrivalReading σ P)
   return (fn, j, st, a)
 
 /-- Every running frame must have a recorded prefix. This connects
-`RunningFrame` (whose `Reaches` allows host steps) to `Execution` (strand
-steps). Every such prefix must have a state and a record for the current
-activation, covered even at nodes with no questions [STATE-1]. -/
+`RunningFrame` (whose `Reaches` takes every source's steps) to `Execution`
+(the same steps, listed), which `execution_of_reaches` gives. Every such
+prefix must have a state and a record for the current activation, covered
+even at nodes with no questions [STATE-1]. -/
 def RunningCovered {C P : Type} [Code C P] [BEq P] (r : ArrivalReading σ P)
     (c : C) (env : Env) (nodeOf : P → Option (Nat × Nat)) (stAt : Nat → Nat → Option (State σ)) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (strand : Strand P) (f : Frame P),

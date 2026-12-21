@@ -5,7 +5,7 @@ import Whitefoot.ConcurrencyProof.OwnStep
 
 Proves the three statements of `ReadyArrivals.lean` for any code. An
 execution read from its start begins at the start machine, each machine a step
-of some strand from the one before it (`execution_steps`), so every machine it
+of some source from the one before it (`execution_steps`), so every machine it
 passes through is reached (`execution_reaches`) and has strands of distinct
 ids (`strandIds_nodup`). Each arrival is then a ready strand of the machine it
 arrives in (`arrival_ready`), read off the tests `startArrivals` and
@@ -13,7 +13,11 @@ arrives in (`arrival_ready`), read off the tests `startArrivals` and
 which its record is unchanged (`ready_since_arrival`): where the last step
 changed its record, a step of another strand changes only a record that was
 none (`frameRecords`), and a step of its own advances its count of steps and
-keeps it framed (`ownStep`), so the step is an arrival of it. And since
+keeps it framed (`ownStep`), so the step is an arrival of it; the host's
+production of an outcome leaves the strand it produces for waiting at its
+host call (`produce_mode`), and its termination leaves no strand ready
+(`terminate_ended`). Where no strand waits for a host outcome, a step that
+leaves the execution running is a strand's (`stepAt_strand_of`). And since
 `arrivalsOf` and `readyArrivals` read an arrival from the same records,
 `CoveredRuns` covers every arrival (`covered_arrivals`).
 
@@ -56,12 +60,12 @@ theorem fromStart_last (m : Machine P) (rest : List (Machine P)) :
   rw [e, snoc_get, List.length_reverse, ite_eq_right (Nat.lt_irrefl _), ite_eq_left rfl]
 
 /-- An execution read from its start begins at the start machine, and each
-machine after it is a step of some strand from the one before it. -/
+machine after it is a step of some source from the one before it. -/
 theorem execution_steps [Code C P] {c : C} {env : Env} :
     ∀ {ms : List (Machine P)}, Execution c env ms →
       (fromStart ms)[0]? = some (Machine.start c) ∧
       ∀ j x y, (fromStart ms)[j]? = some x → (fromStart ms)[j + 1]? = some y →
-        ∃ s, stepBy c env x s = some y
+        ∃ src, stepAt c env x src = some y
   | [], h => (h : False).elim
   | [m], h => by
     have e : m = Machine.start c := h
@@ -69,7 +73,7 @@ theorem execution_steps [Code C P] {c : C} {env : Env} :
     refine ⟨by simp [fromStart], fun j x y _ hy => ?_⟩
     simp [fromStart] at hy
   | m' :: m :: rest, h => by
-    have h' : (∃ s, stepBy c env m s = some m') ∧ Execution c env (m :: rest) := h
+    have h' : (∃ src, stepAt c env m src = some m') ∧ Execution c env (m :: rest) := h
     obtain ⟨first, later⟩ := execution_steps h'.2
     have len : (fromStart (m :: rest)).length = rest.length + 1 := by simp [fromStart]
     rw [fromStart_cons]
@@ -103,18 +107,106 @@ theorem execution_reaches [Code C P] {c : C} {env : Env} {ms : List (Machine P)}
     exact Reaches.refl _
   | i + 1, m', h => by
     obtain ⟨m, hm⟩ := prev_some h
-    obtain ⟨s, hs⟩ := (execution_steps ex).2 i m m' hm h
-    exact (execution_reaches ex i m hm).tail (s := .strand s) hs
+    obtain ⟨src, hs⟩ := (execution_steps ex).2 i m m' hm h
+    exact (execution_reaches ex i m hm).tail hs
+
+/-- Every machine an execution reaches from the start is the newest of an
+execution. -/
+theorem execution_of_reaches [Code C P] {c : C} {env : Env} {m : Machine P}
+    (hr : Reaches c env (Machine.start c) m) : ∃ prior, Execution c env (m :: prior) := by
+  have key : ∀ {x y : Machine P}, Reaches c env x y → (∃ l, Execution c env (x :: l)) →
+      ∃ l, Execution c env (y :: l) := by
+    intro x y h
+    induction h with
+    | refl x => exact id
+    | step x z y src hs _ ih =>
+      intro ⟨l, hl⟩
+      exact ih ⟨x :: l, show (∃ src, stepAt c env x src = some z) ∧ Execution c env (x :: l) from
+        ⟨⟨src, hs⟩, hl⟩⟩
+  exact key hr ⟨[], show Machine.start c = Machine.start c from rfl⟩
 
 /-- A step from a machine whose execution has ended is none. -/
-theorem running_of_step [Code C P] {c : C} {env : Env} {m m' : Machine P} {t : StrandId}
-    (step : stepBy c env m t = some m') : m.ended = none := by
+theorem running_of_stepAt [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
+    (step : stepAt c env m src = some m') : m.ended = none := by
   cases h : m.ended with
   | none => rfl
   | some v =>
-    have hnone : stepBy c env m t = none := endedTakesNoStep C P c env m (.strand t) (by simp [h])
+    have hnone : stepAt c env m src = none := endedTakesNoStep C P c env m src (by simp [h])
     rw [hnone] at step
     cases step
+
+theorem running_of_step [Code C P] {c : C} {env : Env} {m m' : Machine P} {t : StrandId}
+    (step : stepBy c env m t = some m') : m.ended = none :=
+  running_of_stepAt (src := .strand t) step
+
+/-- The host's termination ends the execution. -/
+theorem terminate_ended [Code C P] {c : C} {env : Env} {m m' : Machine P}
+    (h : stepAt c env m .terminate = some m') : m'.ended.isSome = true := by
+  simp only [stepAt] at h
+  split at h
+  · unfold terminateStep at h
+    split at h
+    · split at h
+      · cases h
+        rfl
+      · cases h
+    · cases h
+  · cases h
+
+/-- The record of a machine with one strand's record replaced, found by that
+strand's identity, is the record set. -/
+theorem setStrand_found {m : Machine P} {X y : Strand P} {t : StrandId}
+    (h : (m.setStrand X).strand? t = some y) (ht : X.id = t) : y = X := by
+  have hid : y.id = t := by simpa using List.find?_some h
+  obtain ⟨x, _, hx⟩ := List.mem_map.mp (List.mem_of_find?_eq_some h)
+  by_cases e : x.id = X.id
+  · simpa [e] using hx.symm
+  · have hx' : x = y := by simpa [e] using hx
+    subst hx'
+    exact absurd (hid.trans ht.symm) e
+
+/-- The host's production of strand `s`'s outcome leaves `s` waiting at its
+host call: its record does not execute a row. -/
+theorem produce_mode {env : Env} {m m' : Machine P} {s : StrandId}
+    (h : produceStep env m s = some m') {y : Strand P} (hy : m'.strand? s = some y) : y.mode ≠ .run := by
+  cases hst : m.strand? s with
+  | none => simp [produceStep, hst] at h
+  | some st =>
+    cases hm : st.mode with
+    | host k dest writes next produced =>
+      cases produced with
+      | some _ => simp [produceStep, hst, hm] at h
+      | none =>
+        simp only [produceStep, hst, hm] at h
+        split at h
+        · split at h
+          · rename_i m1 _
+            cases h
+            change (m1.setStrand { st with mode := .host k dest writes next
+              (some (env.inputs.hostOutcome st.origin k)) }).strand? s = some y at hy
+            rw [setStrand_found hy (StepWalk.found_id hst)]
+            simp
+          · cases h
+        · cases h
+    | _ => simp [produceStep, hst, hm] at h
+
+/-- Where the host produces no outcome at `m`, a step of an execution from
+`m` that leaves it running is a strand's. -/
+theorem stepAt_strand_of [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
+    (hs : stepAt c env m src = some m') (live : m'.ended = none)
+    (noHost : ∀ t, produceStep env m t = none) : ∃ s, stepBy c env m s = some m' := by
+  cases src with
+  | strand s => exact ⟨s, hs⟩
+  | host t =>
+    simp only [stepAt] at hs
+    split at hs
+    · rw [noHost t] at hs
+      cases hs
+    · cases hs
+  | terminate =>
+    have e := terminate_ended hs
+    rw [live] at e
+    cases e
 
 /-! ## What the arrivals and ready strands of a step are -/
 
@@ -231,8 +323,8 @@ theorem ready_of_same {m m' : Machine P} {s : StrandId} {f : Frame P} (hend : m.
   exact ⟨hend, st, by rw [← same]; exact hs, rest⟩
 
 /-- A step that changed a ready strand's record arrives at its frame. -/
-theorem stepArrives [Code C P] {c : C} {env : Env} {m m' : Machine P} {t s : StrandId} {f : Frame P}
-    (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m t = some m')
+theorem stepArrives [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource} {s : StrandId}
+    {f : Frame P} (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some m')
     (hr : Ready m' s f) (changed : ¬ m'.strand? s = m.strand? s) :
     ∃ a ∈ stepArrivals m m', a.strand = s ∧ a.frame = f := by
   obtain ⟨hend, st', hs', hc, hp, hmode, rest, hf⟩ := hr
@@ -245,18 +337,32 @@ theorem stepArrives [Code C P] {c : C} {env : Env} {m m' : Machine P} {t s : Str
   | none => exact .inl rfl
   | some x =>
     refine .inr ⟨x, rfl, ?_⟩
-    by_cases ts : t = s
-    · subst ts
-      rcases ownStep reach step hx hs' with e | adv
-      · subst e
-        exact absurd (hs'.trans hx.symm) changed
-      · refine ⟨fun e => ?_, fun e => ?_⟩
-        · have := adv.1
-          omega
-        · have := adv.2 e
-          rw [hf] at this
-          cases this
-    · have := ((frameRecords C P c env m m' (.strand t) reach step).1 s (Ne.symm ts) changed).1
+    by_cases ts : src.concerns = s
+    · cases src with
+      | strand t =>
+        have ts' : t = s := ts
+        subst ts'
+        rcases ownStep reach step hx hs' with e | adv
+        · subst e
+          exact absurd (hs'.trans hx.symm) changed
+        · refine ⟨fun e => ?_, fun e => ?_⟩
+          · have := adv.1
+            omega
+          · have := adv.2 e
+            rw [hf] at this
+            cases this
+      | host t =>
+        have ts' : t = s := ts
+        subst ts'
+        simp only [stepAt] at step
+        split at step
+        · exact absurd hmode (produce_mode step hs')
+        · cases step
+      | terminate =>
+        have e := terminate_ended step
+        rw [hend] at e
+        cases e
+    · have := ((frameRecords C P c env m m' src reach step).1 s (Ne.symm ts) changed).1
       rw [hx] at this
       cases this
 
@@ -367,9 +473,9 @@ theorem ready_since_arrival : ReadySinceArrival := by
   | succ i ih =>
     intro m' s f hm' hr
     obtain ⟨m, hm⟩ := prev_some hm'
-    obtain ⟨t, step⟩ := (execution_steps ex).2 i m m' hm hm'
+    obtain ⟨src, step⟩ := (execution_steps ex).2 i m m' hm hm'
     by_cases same : m'.strand? s = m.strand? s
-    · obtain ⟨j, hj, arr, keep⟩ := ih m s f hm (ready_of_same (running_of_step step) hr same)
+    · obtain ⟨j, hj, arr, keep⟩ := ih m s f hm (ready_of_same (running_of_stepAt step) hr same)
       refine ⟨j, by omega, arr, fun k hjk hk => ?_⟩
       by_cases hk' : k ≤ i
       · rw [keep k hjk hk', same]
