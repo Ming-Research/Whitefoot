@@ -36,6 +36,8 @@ premise of `memberJoinInputs_of` in `JoinInputs.lean` and of
   the child owns, or a place the starter's redirects give, and it lies under
   no cell. An object the starter's holding names stays alive over the run,
   so no cleanup releases its state.
+-/
+
 namespace Kernel
 
 /-- Two members that own one storage root are one above the other: the
