@@ -9806,4 +9806,27 @@ private def deadHandle : Store :=
 -- the rest: the work is owed to no one.
 #guard ownersLive deadHandle ({} : Body Nat) ([], 0) [] [] ({} : AState Nat) == false
 
+/-! ### A consumed root that holds a reference (#1631)
+
+`ConsumeKeeps.NoRef` is the hypothesis of the walk lemma: a location is
+walked from its root, and a root that holds a reference sends the walk to
+the reference's target. Where the consumed root held a reference, the walk
+that went through it ends at the root itself afterwards, so a place the
+location selected before is no longer selected. The store-level instance
+below drops `NoRef`; it does not say a reachable run holds a reference in a
+root with release work. -/
+
+private def refRoot : Root := .binding ([], 0) "x"
+private def refTarget : Place := ⟨.binding ([], 0) "y", []⟩
+
+private def holdsRef : Store :=
+  (({} : Store).beginActivation ([], 0)).setRoot refRoot (some (.ref refTarget))
+
+private def throughRoot : Loc T := .path { root := .binding "x", steps := [.deref] }
+
+#guard concretizesB OwnFixture.cells (fun _ => 0) holdsRef ([], 0) throughRoot refTarget == true
+#guard concretizesB OwnFixture.cells (fun _ => 0) (holdsRef.setRoot refRoot none) ([], 0) throughRoot
+  refTarget == false
+
+
 end OwnCounter
