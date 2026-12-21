@@ -10050,7 +10050,8 @@ binder.
 `StateRuns.frameStateOrigins` proves `FrameStateOrigins`, and its row in
 `theorems.txt` is proved. The `proof` check passed before #1641's merge on
 fda0008ae (https://github.com/Ming-Research/Whitefoot/actions/runs/50815139918)
-and after it PROOF_RUN, with `FrameSteps.lean` at 1,097 lines,
+and after it on 212a35416
+(https://github.com/Ming-Research/Whitefoot/actions/runs/50832435587), with `FrameSteps.lean` at 1,097 lines,
 `StateRuns.lean` at 521 and `ExitFrames.lean` down to 135.
 
 ## Instances found before block F's proofs
