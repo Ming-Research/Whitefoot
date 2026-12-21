@@ -867,3 +867,209 @@ fn a_callee_write_through_its_own_reference_variable_removes_the_calls_accumulat
         report(&functions, "reduce")
     );
 }
+
+// ---------------------------------------------------------------------------
+// Adversarial cases of the judgment of a certificate with steps [PAR-3,
+// PRF-1, PRF-2]. Each states the verdict the draft's rules give, read from the
+// rules and the program, and not from what the judgment answers.
+// ---------------------------------------------------------------------------
+
+/// Every counted loop's certificate verdict of `function` in `items`, in
+/// source order, and the permission report.
+fn certificates(items: &str, name: &str) -> (Vec<Option<Apart>>, String) {
+    let (outcome, groups) = judged(&format!("{items}{MAIN}"));
+    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let (_, permissions) = function(&functions, name);
+    let mut loops = permissions.loops.clone();
+    loops.sort_by_key(|counted| counted.node.components.clone());
+    (
+        loops.into_iter().map(|counted| counted.apart).collect(),
+        format!("the active checker's outcome is {outcome}:\n{}", report(&functions, name)),
+    )
+}
+
+/// `BOUNDED_APART` with the one loop it holds written twice, each with its own
+/// steps.
+fn two_loops(first: &str, second: &str) -> String {
+    let (header, rest) = BOUNDED_APART.split_once("  for (\n").expect("the fixture has a loop");
+    let (_, footer) = rest.split_once("  return unit;\n").expect("the fixture returns");
+    let each = |steps: &str| {
+        format!(
+            "  for (\n    k in 0_u64..count,\n    apart(i, j) {{\n{steps}    }}\n  ) {{\n    let e = mirror^[k];\n    if e < out^.len {{\n      set out^[e] = k;\n    }}\n  }}\n"
+        )
+    };
+    format!("{header}{}{}  return unit;\n{footer}", each(first), each(second))
+}
+
+/// [PAR-3, PRF-2] an instance asserts its conclusion only where its guard
+/// holds: without the requirement that bounds every `mirror` element the guard
+/// `order^[k] < out^.len` of `inv` is not known at an iteration, so the pair
+/// stays overlapping, as it does with no steps.
+#[test]
+fn an_instance_whose_guard_is_not_known_separates_nothing() {
+    let unbounded = BOUNDED_APART.replace("  requires forall bounded(k in 0_u64..mirror^.len): mirror^[k] < out^.len;\n", "");
+    assert_ne!(unbounded, BOUNDED_APART);
+    let (apart, report) = certified(&unbounded, "scatter_bounded");
+    assert!(matches!(apart, Some(Apart::Rejects { refuted: false, .. })), "{apart:?}: {report}");
+}
+
+/// [PRF-1] only the certificate as a whole is redundant, and no step beside
+/// the ones the target needs is rejected for that: an instance at a constant
+/// states a fact the problem may use or not.
+#[test]
+fn a_step_beside_the_needed_ones_leaves_the_certificate_holding() {
+    let (apart, report) = certified(&bounded_with("      use inv(i);\n      use inv(j);\n      use inv(0_u64);\n"), "scatter_bounded");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
+}
+
+/// [PAR-3] the obligation names two iterations, i and j, and the instance of
+/// each is needed: leaving out either one leaves the writes overlapping.
+#[test]
+fn each_of_the_two_iterations_needs_its_own_instance() {
+    for steps in ["      use inv(i);\n", "      use inv(j);\n"] {
+        let (apart, report) = certified(&bounded_with(steps), "scatter_bounded");
+        assert!(matches!(apart, Some(Apart::Rejects { refuted: false, .. })), "{steps:?}: {apart:?}: {report}");
+    }
+}
+
+/// [PRF-2] an instance at a value that is neither iteration states a fact no
+/// iteration's write is related to: a local value, the length, or the other
+/// instance repeated for the missing iteration separate nothing.
+#[test]
+fn instances_at_values_other_than_the_iterations_separate_nothing() {
+    for steps in [
+        "      use inv(i);\n      use inv(count);\n",
+        "      use inv(count);\n      use inv(j);\n",
+        "      use inv(order^.len);\n      use inv(j);\n",
+    ] {
+        let (apart, report) = certified(&bounded_with(steps), "scatter_bounded");
+        assert!(matches!(apart, Some(Apart::Rejects { .. })), "{steps:?}: {apart:?}: {report}");
+    }
+}
+
+/// [PRF-2] the values of a step are taken in order, one for each bound
+/// variable: `unique(i, i)` states the instance at i and i, which is trivially
+/// true and says nothing of the other iteration, and `unique(j, i)` the same
+/// instance as `unique(i, j)` with the iterations named the other way round,
+/// which separates them just the same.
+#[test]
+fn the_values_of_a_step_name_the_iterations_in_order() {
+    let same = UNIQUE_APART.replace("use unique(i, j);", "use unique(i, i);");
+    let (apart, report) = certified(&same, "distinct_slots");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
+    let (apart, report) = certified(&UNIQUE_APART.replace("use unique(i, j);", "use unique(j, j);"), "distinct_slots");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
+    let swapped = UNIQUE_APART.replace("use unique(i, j);", "use unique(j, i);");
+    let (apart, report) = certified(&swapped, "distinct_slots");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
+}
+
+/// [PAR-3] each loop's certificate is judged with its own steps: of two loops
+/// in one function one holds with its steps and the other rejects with the
+/// instance of one iteration missing, whichever of them is written first.
+#[test]
+fn two_certificates_of_one_function_are_judged_each_with_its_own_steps() {
+    let full = BOUNDED_STEPS;
+    let missing = "      use inv(i);\n";
+    let wrong = "      use inv(0_u64);\n      use inv(1_u64);\n";
+    for (first, second, expected) in [
+        (full, missing, ["Holds", "Rejects"]),
+        (missing, full, ["Rejects", "Holds"]),
+        (wrong, full, ["Rejects", "Holds"]),
+        (full, wrong, ["Holds", "Rejects"]),
+        (full, full, ["Holds", "Holds"]),
+    ] {
+        let (verdicts, report) = certificates(&two_loops(first, second), "scatter_bounded");
+        let named = verdicts
+            .iter()
+            .map(|apart| match apart {
+                Some(Apart::Holds) => "Holds".to_owned(),
+                Some(Apart::Rejects { .. }) => "Rejects".to_owned(),
+                other => format!("{other:?}"),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(named, expected, "the first has {first:?} and the second {second:?}: {report}");
+    }
+}
+
+/// [PAR-3, PAR-4] a cell written by a value that differs between iterations is
+/// no accumulation: with every instance of the steps given, the pair of its
+/// writes of the two iterations still leaves the certificate rejecting.
+#[test]
+fn a_plain_write_of_a_local_keeps_a_certificate_with_steps_rejecting() {
+    let plain = BOUNDED_APART
+        .replace("-> result: unit reads(mirror)", "-> result: u64 reads(mirror)")
+        .replace("  let count = mirror^.len;\n", "  let count = mirror^.len;\n  let sum = 0_u64;\n")
+        .replace("    let e = mirror^[k];\n", "    set sum = k;\n    let e = mirror^[k];\n")
+        .replace("  return unit;\n", "  return sum;\n");
+    assert_ne!(plain, BOUNDED_APART);
+    let (apart, report) = certified(&plain, "scatter_bounded");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
+}
+
+/// [PAR-4] a read of the accumulated cell whose value reaches a write that is
+/// no accumulation of it is no part of an accumulating pair: the pair of that
+/// read and the cell's write of another iteration stays overlapping.
+#[test]
+fn a_read_of_an_accumulated_cell_reaching_another_write_keeps_a_certificate_with_steps_rejecting() {
+    let leaked = BOUNDED_APART
+        .replace("-> result: unit reads(mirror)", "-> result: u64 reads(mirror)")
+        .replace("  let count = mirror^.len;\n", "  let count = mirror^.len;\n  let sum = 0_u64;\n")
+        .replace(
+            "    let e = mirror^[k];\n",
+            "    let seen = sum;\n    set sum = sum +wrap k;\n    let e = mirror^[k];\n",
+        )
+        .replace("      set out^[e] = k;\n", "      set out^[e] = seen;\n")
+        .replace("  return unit;\n", "  return sum;\n");
+    assert_ne!(leaked, BOUNDED_APART);
+    let (apart, report) = certified(&leaked, "scatter_bounded");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
+}
+
+/// [PAR-3] a loop whose body never completes has no backedge, so the permission
+/// frees its binder in a state of its own; the certificate with steps is judged
+/// in a state that frees it too, and holds where its steps separate the writes
+/// and rejects where one is missing.
+#[test]
+fn a_certificate_with_steps_on_a_loop_whose_body_never_completes_is_judged_as_any_other() {
+    let endless = |source: &str| {
+        source.replace("      set out^[e] = k;\n    }\n  }\n", "      set out^[e] = k;\n    }\n    loop {\n      continue;\n    }\n  }\n")
+    };
+    let held = endless(BOUNDED_APART);
+    assert_ne!(held, BOUNDED_APART);
+    let (apart, report) = certified(&held, "scatter_bounded");
+    assert_eq!(apart, Some(Apart::Holds), "{report}");
+    let (apart, report) = certified(&endless(&bounded_with("      use inv(i);\n")), "scatter_bounded");
+    assert!(matches!(apart, Some(Apart::Rejects { .. })), "{apart:?}: {report}");
+}
+
+/// [PAR-3] a counted loop inside another is judged on its own: its certificate
+/// holds with its steps and rejects without one of them, as it does outside the
+/// outer loop, and the outer loop carries no certificate of its own.
+#[test]
+fn a_certificate_with_steps_on_a_loop_inside_a_loop_is_judged_on_its_own() {
+    let nested = |source: &str| {
+        source
+            .replace("  for (\n    k in", "  for (r in 0_u64..2_u64) {\n  for (\n    k in")
+            .replace("      set out^[e] = k;\n    }\n  }\n", "      set out^[e] = k;\n    }\n  }\n  }\n")
+    };
+    let held = nested(BOUNDED_APART);
+    assert_ne!(held, BOUNDED_APART);
+    let (verdicts, report) = certificates(&held, "scatter_bounded");
+    let apart = verdicts.iter().flatten().collect::<Vec<_>>();
+    assert_eq!(apart.len(), 1, "one loop carries a certificate: {verdicts:?}: {report}");
+    assert_eq!(apart[0], &Apart::Holds, "{report}");
+    let (verdicts, report) = certificates(&nested(&bounded_with("      use inv(i);\n")), "scatter_bounded");
+    let apart = verdicts.iter().flatten().collect::<Vec<_>>();
+    assert_eq!(apart.len(), 1, "one loop carries a certificate: {verdicts:?}: {report}");
+    assert!(matches!(apart[0], Apart::Rejects { .. }), "{apart:?}: {report}");
+}
+
+/// [PAR-3] a function that states no fact for its step is judged as one that
+/// does without steps: an empty certificate in a function with requirements is
+/// not posed, as it is before the change.
+#[test]
+fn a_certificate_without_steps_in_a_function_with_requirements_is_not_posed() {
+    let (apart, report) = certified(&bounded_with(""), "scatter_bounded");
+    assert_eq!(apart, Some(Apart::NotPosed), "{report}");
+}
