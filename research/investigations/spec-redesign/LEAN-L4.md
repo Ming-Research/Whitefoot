@@ -3599,9 +3599,14 @@ writes its operations as `Src.op` of result type `u64` or `bool`, whose values
 its patches supply. The fixtures' lowering writes an operation's operands as
 an aggregate in its place (`srcValue`), so an unpatched operation is refused.
 `firstUnrealized` names a step the check refuses `…: what it writes`, before
-the open state's fit, so `fitsAfter`'s old instances `unitStruct`,
-`missingField` and `misfitThroughParam`, whose patches write a value of
-another shape at an initialization or an assignment, are now refused by it.
+the open state's fit. The fixtures whose patches have the code write
+another value than the source's at an initialization or an assignment are
+now refused by it at that step: `fitsAfter`'s old instances `unitStruct`,
+`missingField`, `misfitThroughParam` and `windowRead` (both windows), the
+reference `escapeThroughParam` and `unresolvedWrite` write, the rings
+`droppedHandle` and `misfitAtExit` write (whose runs still lose a handle,
+`handleLost`), the moves of another handle in `twice` and `thrice`, and the
+boxes `boxBeforeCall` and `boxBeforeUpdate` write over a word.
 
 **Each fit clause keeps an instance only it refuses** (`fitAloneRefuses` in
 `Fixtures/OwnershipCounterexamples.lean`: the writes match their sources at
