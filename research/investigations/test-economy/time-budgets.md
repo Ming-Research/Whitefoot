@@ -3727,6 +3727,117 @@ Raising the 7763 and 8573C cells to 50 s would hide the reproduced
 overrun. The 6975P-C evidence supports checking for a tighter budget
 when ordinary checks supply the sample.
 
+### Budget overruns of 2026-12-21 (item 1665)
+
+**The overruns.** Three stage overruns were reported on 2026-12-21: the step
+`repository-invariants` of the static job took 31.3 s against 30 s on an EPYC
+9V45 (commit `655941bd1`, run 50795131867) and 38.5 s against 35 s on an EPYC
+7763 (commit `ccccada12`, run 50797114799), in two merges that changed only
+Lean proofs; the step `compiler/test-build-sanitized-corpus` took 118.7 s
+against 110 s in the job `tsan conformance 1 of 3` on an EPYC 9V45 (commit
+`351681223`, run 50801962997), in a merge that added four conformance cases.
+The times below are the stage seconds the engine recorded (`timed_steps`),
+the `%.3f` record `run-check.pl` writes beside its `== END` line (`%.2f`); the readings of failed jobs are 9 of the 174 readings of
+`repository-invariants` and none of the 328 of the sanitized build.
+
+**`repository-invariants` is CPU-bound and grew by added self-tests.** It runs
+about 25 self-tests and file checks of the repository's tooling. One run per
+command on two hosted runners of 4 vCPUs (run 50809673526, commit `341b7a5fd`,
+bash `time`; seconds, wall then user plus system):
+
+| command | EPYC 9V74 | Xeon 8573C |
+|---|---:|---:|
+| `test-proof-check.sh` | 15.5 / 13.7 | 15.4 / 13.6 |
+| `test-measure-build-cache.sh` | 13.1 / 12.4 | 13.7 / 13.8 |
+| `junit.py --self-test` | 9.2 / 9.3 | 9.2 / 9.4 |
+| `test-run-check.sh` | 7.6 / 6.5 | 7.7 / 6.8 |
+| `test-measure-lock.py` | 14.9 / 6.0 | 15.0 / 6.2 |
+| `check-research-inputs.py` | 5.3 / 5.3 | 5.5 / 5.5 |
+| `test-gate-scope.sh` | 5.1 / 4.4 | 4.2 / 4.2 |
+| the other 19 commands together | 12.3 / 11.1 | 12.1 / 10.1 |
+
+Their user plus system time is about 69 s on both hosts. On 4 vCPUs that is a
+floor of about 17 s, and the stage's own time was 23 to 33 s. The scan of all
+tracked files for personal paths and the English check take under 1 s together
+(run 50806463740), so the Lean files are not the cause. Across 2026-12-20 and
+2026-12-21 the stage went from 18 to 25 s to 23 to 42 s by CPU model, as the
+gate's selection tests (#852) and the Lean budget tests (#1610, #1622) joined
+it.
+
+**Running the self-tests side by side did not help.** The three parallel
+recipes of the Makefile were replaced by one make target for each self-test,
+run on all processors, longest first (commit `556cc6a52`; not merged). Six
+runs of the stage under `run-check.pl` (run 50809350243, commit `94cbc4866`):
+
+| CPU | stage s | user plus system s | median of the old layout's last 50 readings, s |
+|---|---:|---:|---:|
+| EPYC 9V45, three jobs | 23.73, 23.44, 22.77 | 68.0, 66.9, 63.9 | 22.8 |
+| Xeon 6973P-C | 23.84 | 69.0 | none |
+| EPYC 9V74 | 27.92 | 82.7 | 28.9 |
+| EPYC 7763 | 32.81 | 107.7 | 30.9 |
+
+The differences from the old medians are -3% on the 9V74, +3% on the 9V45
+and +6% on the 7763: the stage already keeps the 4 vCPUs busy, so there is no
+waiting to overlap. The acceptance criterion written for it (each run below
+0.85 times its class median) was not met on any run, and the Makefile is as it
+was.
+
+**The budget of `repository-invariants`.** The last 50 readings of a class mix
+runs before and after the growth. Runs since commit `c23d9e7cd` (the first
+checked after #852), every one in a job that passed:
+
+| class | runs | median s | max s | cell |
+|---|---:|---:|---:|---:|
+| epyc-7763 | 12 | 33.0 | 42.3 | 35 |
+| epyc-9v74 | 4 | 30.0 | 31.1 | 35 |
+| epyc-9v45 | 3 | 26.1 | 31.3 | 30 |
+| xeon-8573c | 7 | 30.6 | 31.7 | 35 |
+| xeon-6975p | 10 | 22.8 | 25.0 | 35 |
+
+None has 20 runs. The rule applied to the whole window of recorded runs would
+give about 60 s for the 7763 (38 runs) and the 9V74 (27), 45 s for the 8573C
+(22) and 30 s for the 6975P (42), with the growth counted in the margin above
+the median; the 9V45 has 16 runs and would keep its cell. The owner chose to
+keep the cells until a class has 20 runs after the growth and to recompute
+then (question `invariants-budget-window`; the earlier answer to
+`invariants-budget-cells` points the same way). Until then the 7763 and the
+9V45 cells will report overruns that are the growth, not a runner fault.
+
+**`compiler/test-build-sanitized-corpus` did not slow down.** The step is
+`cargo test --no-run` of the corpus test executable. The four cases of #1234
+are read when the tests run, not compiled in. Two jobs of commit `351681223` on
+the same CPU class took 118.7 s (`tsan conformance 1 of 3`) and 95.0 s
+(`tsan conformance 3 of 3`), and the 83 distinct readings of the Xeon 6975P stay
+between 104.9 and 118.3 s. The cells 155, 165, 110, 165 and 165 s
+were set from 24 builds of three paired runs, and every class now has 20 or
+more runs (33 to 50). `recompute-time-budgets.py collect` listed the newest
+1000 runs of `sanitizers.yml`, of which the newest 150 gave 24 jobs (run
+50808454839), too few to reach 20 on a class, so the samples file for
+`table` was made from the engine's 328 readings of the stage (all in jobs that
+passed, exactly one job for each reading), the newest 50 distinct runs of each
+class, in hundredths as the log's `== END` line has them:
+
+| class | runs | median s | max s | old | new |
+|---|---:|---:|---:|---:|---:|
+| epyc-7763 | 50 | 144.0 | 156.4 | 155 | 185 |
+| epyc-9v74 | 50 | 116.0 | 143.9 | 165 | 190 |
+| epyc-9v45 | 43 | 98.3 | 148.9 | 110 | 215 |
+| xeon-8573c | 33 | 145.0 | 153.0 | 165 | 180 |
+| xeon-6975p | 50 | 113.5 | 118.3 | 165 | 140 |
+
+The 9V45 cell rests on one run of 148.9 s (commit `23f1b973b`) against a
+median of 98.3 s, as the rule has it. The 6975P value is the rule's
+about 135.01 rounded up to 140, within a hundredth of 135.
+
+**Not done here.** Cutting the CPU of the large self-tests (the research-input
+scan reads every tracked source file line by line; the JUnit, proof-check and
+build-cache tests are the others) is the only way to shorten the stage, and
+each needs its own test and review. Running the tooling self-tests only when
+the tooling changes would spare the Lean-only merges, but it adds a mechanism
+and narrows what each gate run checks, which is the owner's choice. Splitting
+the stage into stages of their own would show each one's growth and shorten
+nothing.
+
 ## Daily loop
 
 One edit, measured in the local container with the new defaults: an unused
