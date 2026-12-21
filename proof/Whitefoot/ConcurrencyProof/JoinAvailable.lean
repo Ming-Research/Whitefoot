@@ -516,7 +516,9 @@ theorem waitingRecord (wait : MemberWaiting c env m y k st b ids n) :
   rw [eq]
   exact ⟨rfl, rfl⟩
 
-private theorem startsAt (wait : MemberWaiting c env m y k st b ids n)
+/-- A key new at the launch of the site a waiting starter waits at is a
+direct child of that launch. -/
+theorem startsAt (wait : MemberWaiting c env m y k st b ids n)
     {z : StrandId} {l : MemberKey} (born : (z, l) ∈ b.start.members)
     (fresh : (z, l) ∉ b.before.members) : b.Starts z l := by
   obtain ⟨_, _, _, installed⟩ := installedAt wait

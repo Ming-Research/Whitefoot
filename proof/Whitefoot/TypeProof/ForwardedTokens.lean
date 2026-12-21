@@ -164,7 +164,8 @@ private theorem upper_start {b : Nat} (h : 65 ≤ b ∧ b ≤ 90) (rest : Bytes)
   simp [formAt, utf8Length, ascii, ctrl, low, up, show b ≠ 47 by omega,
     show b ≠ 32 by omega, show b ≠ 10 by omega]
 
-private theorem ident_kind {n : String} (h : token [.ident] n = true) :
+/-- An IDENT is no TYPEID. -/
+theorem ident_kind {n : String} (h : token [.ident] n = true) :
     Modules.isTypeId n = false := by
   cases chars : n.toList with
   | nil => simp [Modules.isTypeId, chars]

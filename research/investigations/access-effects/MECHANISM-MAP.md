@@ -198,7 +198,7 @@ tree.
   decision 3).
 - Cost: 0 spec beyond R5's footprint vocabulary / 0 / 0. Status:
   unmeasurable (no channel; section 8 Q15).
-- Disputed: standing as a language requirement touches `design/log.md:168`,
+- Disputed: standing as a language requirement touches `archive/design-log.md:168`,
   settled by the owner on 2026-09-16 as a requirement with a soundness clause
   whose channel stays compiler detail (VERDICT-D0 decision 1); B reverses
   that ruling and tests on IR attributes (recorded as a pending amendment,
