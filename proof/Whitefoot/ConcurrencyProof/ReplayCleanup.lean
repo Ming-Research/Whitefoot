@@ -1482,8 +1482,9 @@ theorem matched (held : SoloHeldObjectsLive)
       subst eq
       refine ne (keepsFirst given (ReplayControl.snoc pos.begun trivial step)
         (ReplayControl.remaining_next pos.remaining step given.input.complete) fun mem => ?_)
-      have h' : (commit nn₁ e₁).store.acts = u.store.acts.filter (· != (z, 0)) :=
-        ReplaySteps.dropStepActs hstep
+      have h' : (commit nn₁ e₁).store.acts = u.store.acts.filter (· != (z, 0)) := by
+        have h := ReplaySteps.dropStepActs hstep
+        exact h
       rw [h', ReplaySteps.memDrop] at mem
       exact mem.2 rfl
     have Fq := ReplaySides.soloFacts given.facts birth given.ready.live
@@ -1525,8 +1526,8 @@ theorem matched (held : SoloHeldObjectsLive)
       obtain ⟨ob, walk, hob, _, hwalk, strands₁, store₁, walks₁, others₁, objO₁, adds₁⟩ := lifeStep hstep
       obtain ⟨ob', walk', hob', _, hwalk', strandsS, storeS, walksS, othersS, objOS, _⟩ := lifeStep hS
       obtain ⟨objF, walkF⟩ := pos.storage.fresh o pre
-      obtain rfl : ob' = ob := Option.some.inj (hob'.symm.trans (objF.trans hob))
-      obtain rfl : walk' = walk := Option.some.inj (hwalk'.symm.trans (walkF.trans hwalk))
+      obtain rfl : ob = ob' := Option.some.inj (hob.symm.trans (objF.trans hob').symm)
+      obtain rfl : walk = walk' := Option.some.inj (hwalk.symm.trans (walkF.trans hwalk').symm)
       obtain ⟨b0, hb0, zero⟩ : OtherStep.Zero u o := owesT _ memX
       obtain rfl : ob = b0 := Option.some.inj (hob.symm.trans hb0)
       have objO : (commit nn₁ e₁).obj? o = some { ob with live := false } := objO₁
