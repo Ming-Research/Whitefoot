@@ -558,7 +558,7 @@ private theorem listed_dep {m n : ModId} (hb : p.isBundleModule m = false)
 def stdList (p : Program) (seeds : Paths) : List ModId :=
   (stdClose p seeds).map fun c => ⟨p.stdRoot, c⟩
 
-private theorem std_dep {m n : ModId} (hs : ∃ z, stdFormation p (stdList p seeds) = .ok z)
+theorem std_dep {m n : ModId} (hs : ∃ z, stdFormation p (stdList p seeds) = .ok z)
     (hm : m ∈ stdList p seeds) (hb : p.isBundleModule m = false)
     (hn : n ∈ p.deps m) : n ∈ stdList p seeds := by
   obtain ⟨z, hz⟩ := hs
@@ -628,7 +628,7 @@ private theorem own_dep {m n : ModId} {root : DirId} (hg : graphFormation p root
     exact List.mem_append.mpr (Or.inl (List.mem_flatMap.mpr ⟨t, horder, List.mem_map.mpr ⟨_, hc, he⟩⟩))
   | here => simp [e, Program.rootPackage] at he
 
-private theorem bundle_ne_std {files : List FileId} (h : p.main = .bundle files) :
+theorem bundle_ne_std {files : List FileId} (h : p.main = .bundle files) :
     p.stdRoot ≠ p.ownRoot := by
   cases hs : p.stdRoot <;> simp [Program.ownRoot, h, hs]
 

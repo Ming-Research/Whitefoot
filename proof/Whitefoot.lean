@@ -233,6 +233,7 @@ import Whitefoot.ConcurrencyProof.JoinLaunch
 import Whitefoot.ConcurrencyProof.JoinWrites
 import Whitefoot.ConcurrencyProof.JoinAvailable
 import Whitefoot.ConcurrencyProof.JoinReduce
+import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.ReplayEntry
 import Whitefoot.ConcurrencyProof.ReplayAccess
 import Whitefoot.ConcurrencyProof.ReplayControl
@@ -375,9 +376,11 @@ import Whitefoot.OwnProofs.Exits
 import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
+import Whitefoot.OwnProofs.CallProjection
 import Whitefoot.OwnProofs.CallSteps
 import Whitefoot.OwnProofs.StackOrder
 import Whitefoot.OwnProofs.RowEntries
+import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
@@ -536,6 +539,7 @@ import Whitefoot.TypeProof.TypingState
 import Whitefoot.TypeProof.TypingPrefix
 import Whitefoot.TypeProof.ScopeTypes
 import Whitefoot.TypeProof.Constants
+import Whitefoot.TypeProof.ReadCongruence
 import Whitefoot.TypeProof.EntryCongruence
 import Whitefoot.TypeProof.EntryViews
 import Whitefoot.TypeProof.EntryChecks
@@ -560,6 +564,8 @@ import Whitefoot.TypeProof.ModuleReports
 import Whitefoot.TypeProof.Interfaces
 import Whitefoot.TypeProof.InitializerValues
 import Whitefoot.TypeProof.ModuleResolution
+import Whitefoot.TypeProof.ModuleInputView
+import Whitefoot.TypeProof.ModuleLookups
 import Whitefoot.TypeProof.ModuleFields
 import Whitefoot.TypeProof.Finite
 import Whitefoot.TypeProof.Subst
@@ -579,6 +585,7 @@ import Whitefoot.TypeProof.EntryConsts
 import Whitefoot.TypeProof.ConstApplications
 import Whitefoot.TypeProof.WrittenConsts
 import Whitefoot.TypeProof.RootArguments
+import Whitefoot.TypeProof.ConstsTraced
 import Whitefoot.TypeProof.ConstPaths
 import Whitefoot.TypeProof.ForwardedTokens
 import Whitefoot.TypeProof.ConstPositions
@@ -590,6 +597,7 @@ import Whitefoot.TypeProof.Cycles
 import Whitefoot.TypeProof.ModuleTables
 import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
+import Whitefoot.TypeProof.CycleSearch
 import Whitefoot.TypeProof.ConstNames
 
 /-!
