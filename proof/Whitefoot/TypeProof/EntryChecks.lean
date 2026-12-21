@@ -190,24 +190,33 @@ theorem constStepsEq (pt : Point) (start : Nat) (items : List TyW) :
                   rcases a with _ | ⟨_ | _ | _ | _ | _, _ | _⟩ <;> rfl
                 all_goals rfl
 
-theorem bindingConstEq (n : Nat) (src : NameScope) (j : Nat) :
-    bindingConst n (inScope es src) j = (bindingConst n src j).map fun x => (inScope es x.1, x.2) := by
-  induction n generalizing src j with
+theorem bindingConstFromEq (n : Nat) (seen : List L3.FullArguments.Key) (src : NameScope) (j : Nat) :
+    bindingConstFrom n seen (inScope es src) j =
+      (bindingConstFrom n seen src j).map fun x => (inScope es x.1, x.2) := by
+  induction n generalizing seen src j with
   | zero => rfl
   | succ n ih =>
-    simp only [bindingConst, scDecl, constStepsEq]
-    cases src.d.bindsTo with
-    | none => rfl
-    | some y =>
-      obtain ⟨w, args⟩ := y
-      simp only [Option.bind_eq_bind, Option.bind_some, List.getElem?_map]
-      cases (constSteps src none 1 args)[j]? with
+    have same : L3.FullArguments.key (inScope es src) = L3.FullArguments.key src := rfl
+    simp only [bindingConstFrom, scDecl, constStepsEq, same]
+    by_cases hs : L3.FullArguments.key src ∈ seen
+    · simp only [hs, ↓reduceIte, Option.map_none]
+    · simp only [hs, ↓reduceIte]
+      cases src.d.bindsTo with
       | none => rfl
-      | some s =>
-        cases s with
-        | direct tok c => rfl
-        | binding t nxt k => exact ih nxt k
-        | other => rfl
+      | some y =>
+        obtain ⟨w, args⟩ := y
+        simp only [Option.bind_eq_bind, Option.bind_some, List.getElem?_map]
+        cases (constSteps src none 1 args)[j]? with
+        | none => rfl
+        | some s =>
+          cases s with
+          | direct tok c => rfl
+          | binding t nxt k => exact ih _ nxt k
+          | other => rfl
+
+theorem bindingConstEq (n : Nat) (src : NameScope) (j : Nat) :
+    bindingConst n (inScope es src) j = (bindingConst n src j).map fun x => (inScope es x.1, x.2) :=
+  bindingConstFromEq es n [] src j
 
 theorem applicationSlotsEq (pt : Point) (parent : Modules.Site) (root head : Nat) (ps : List XParam)
     (items : List TyW) :

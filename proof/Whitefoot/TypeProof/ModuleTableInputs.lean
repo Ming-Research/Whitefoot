@@ -19,7 +19,7 @@ theorem moduleTableInputs : ModuleTableInputs := by
     { agree := L3.ModuleInput.tableAgree checked L expand hm
       input := L3.ModuleInput.input_params checked.source m
       whole := L3.ModuleInput.whole_params checked.source
-      items := fun n hn other => L3.ModuleInput.constItems_known checked L expand (.inr hn) other
+      items := fun n hn other => L3.ModuleInput.constItems_known checked L expand hn other
       starts := L3.ModuleInput.starts_eq checked L expand hm
       sites := L3.ModuleInput.sites_of checked L expand hm layoutSearchExact }
 
