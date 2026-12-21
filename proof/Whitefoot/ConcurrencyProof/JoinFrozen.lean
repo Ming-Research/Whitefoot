@@ -55,7 +55,7 @@ theorem get_nil (s : Store) (r : Root) : s.get? ⟨r, []⟩ = s.root? r := by
   first | rfl | simp [Store.get?]
 
 theorem retained_frozen {m n : Machine P} {t : Strand P} {p : Place} {o : ObjId}
-    (hp : p.root = .frozen o) : MemberRetained m n t p ↔ FrozenRetained m n o := by
+    (hp : p.root = .frozen o) : MemberRetained m n t p ↔ ObjectRetained m n o := by
   obtain ⟨root, path⟩ := p
   have h : root = .frozen o := hp
   subst h
@@ -607,7 +607,7 @@ dead agrees. -/
 theorem joinFrozenAgree : JoinFrozenAgree := by
   intro roots absent fresh started _paths C P Q _ c env J V den T m y k st b ids n start after next
     t inputs u pre _s _hs _ctl _cells o p hp ret hout
-  have ret' : FrozenRetained next u o := (JoinFrozen.retained_frozen hp).mp ret
+  have ret' : ObjectRetained next u o := (JoinFrozen.retained_frozen hp).mp ret
   obtain ⟨liveN, liveU⟩ := ret'
   have hid : b.starter.id = y := inputs.paused.id
   obtain ⟨before, s0, reach0, step0, startB, _⟩ := inputs.paused.birth

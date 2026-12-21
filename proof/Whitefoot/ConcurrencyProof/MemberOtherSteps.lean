@@ -731,8 +731,8 @@ private theorem filter_kept (life : Life m u) (dead : DeadZero m) {t : Strand P}
     cases hn : (u.cleanupObject? p).isNone <;> cases hm : (m.cleanupObject? p).isNone <;>
       simp [hn, hm] at iff ⊢
 
-/-- A frozen value whose object's life has not ended keeps that fact at
-the earlier machine. Other places are compared on the isolated side. -/
+/-- A frozen value or word whose object's life has not ended keeps that fact
+at the earlier machine. Other places are compared on the isolated side. -/
 private theorem retained_back (life : Life m u) {k : Machine P} {t : Strand P} {p : Place}
     (h : MemberRetained u k t p) : MemberRetained m k t p := by
   cases hr : p.root with
@@ -740,10 +740,13 @@ private theorem retained_back (life : Life m u) {k : Machine P} {t : Strand P} {
     simp only [MemberRetained, hr] at h ⊢
     obtain ⟨now, solo⟩ := h
     exact ⟨life.alive now, solo⟩
+  | word o =>
+    simp only [MemberRetained, hr] at h ⊢
+    obtain ⟨now, solo⟩ := h
+    exact ⟨life.alive now, solo⟩
   | binding act name => simpa only [MemberRetained, hr] using h
   | state o => simpa only [MemberRetained, hr] using h
   | constant name => simpa only [MemberRetained, hr] using h
-  | word o => simpa only [MemberRetained, hr] using h
 
 end
 

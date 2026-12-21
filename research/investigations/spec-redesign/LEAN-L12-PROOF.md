@@ -1097,8 +1097,9 @@ paths to this endpoint.
 uses `MemberRetained`. Under `OutsidePreserves`, frozen values agree
 while neither machine records the object's life as ended, even when
 the current frame cannot select them. This preserves agreement across
-a change of frame. Ordinary places, held state and private words keep
-their existing tests. `MemberNeeds` still uses `MemberStorage` for
+a change of frame. Ordinary places and held state keep their existing
+tests. Words were first kept by their confinement at the isolated machine;
+#1602 compares them by lifetime too (section on #1162, **What #1602 found**). `MemberNeeds` still uses `MemberStorage` for
 prospective selection. In the fixture `afterPosition` uses the same
 candidate. The separate `protectedLive` check rules out a difference
 at a protected live frozen value even without a current selection.
@@ -1114,7 +1115,7 @@ at a source gives an actual stored handle under the same root by
 `Store.handleAtRoot`. `MemberResources` gives a live object and
 `HandlesCountedIn` gives positive multiplicity. For `frozenAccess`,
 `HandleSources` supplies earlier reads and the isolated `liveRoot`.
-`FrozenRetained.of_handle` combines the two lifetime facts at each
+`ObjectRetained.of_handle` combines the two lifetime facts at each
 frozen link. For `shareSource` the selection uses the whole row's reads.
 The place proofs of section 7 supply protection against outside writes.
 
@@ -2002,7 +2003,7 @@ Section 4 records which local implications Lean has already checked.
 | #1119 | `MemberLineage` (proved) | From a taken member's birth to its unfinished position, recover the launch and index, joining starters, inherited redirects, holders and activation lifetimes. Identify an outside step by a separate started context or distinct branches at a common taken launch. Exclude outside accesses to the member's private bindings and outside changes of their activation membership. |
 | #1120 | `MemberPlaceSources` (proved) | Given that history and agreement on the current frame's bindings, locate each `MemberNeeds` place in the frame, a solo access or a change of activation. Supply program covers, the sources of saved destinations and releases, and the earlier reads selecting handles, distinguishing fresh creation. |
 | #1121 | `MemberOrdinaryPlaces` (proved) | `memberOrdinaryPlaces` proves footprint exclusion, including activation changes, given the history and either the sources of ordinary needs or `MemberSite.Targets` for waiting cells. |
-| #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `FrozenRetained` for each frozen need. |
+| #1122 | `MemberObjectPlaces` (proved) | Given the history, sources and agreement on the ordinary needs of this same position, give `OutsidePreserves` for frozen and private word needs and `ObjectRetained` for each frozen or word need. |
 
 **Launches and frame lifetimes (#1119).** `memberLineage` proves
 `MemberLineage` directly. In the modules under
@@ -2058,7 +2059,7 @@ Intermediate frozen reads remain inside its handle induction.
 For a frozen need, `agrees` uses both outside protection and the lifetime
 fact from #1122. Selection alone can survive cleanup as in section 4.
 At a read, the concrete handle and the isolated `liveRoot` give
-`FrozenRetained`. At a fresh creation this requires excluding an earlier
+`ObjectRetained`. At a fresh creation this requires excluding an earlier
 end of that identity on either side, allowing absent records. For other
 roots `agrees` keeps the storage test from the need. No step of the
 actual member at the endpoint is assumed.
@@ -2239,7 +2240,7 @@ requires agreement at the eventual join.
 | #1159 | Relate the two launches already given. Supply initial target agreement and existence, the continuation, the fresh child origins and the counts outside their subtrees through readiness. |
 | #1160 | Describe the effect on each path of writes, redirection, activation changes and cleanup on the actual and isolated paths. Retain the observations of section 4 at strict ancestors and give reconstruction from the observations. |
 | #1161 | At each prefix supply the next child's activation and arguments, and agreement with the actual launch store at the ordinary non-copy program accesses of the child's isolated return from that launch (`MemberPosition` from `b.start`). Include held state. |
-| #1162 | At the same prefix, against the same launch and return and given #1161's ordinary agreement, supply the frozen and private word accesses. At any completed prefix compare protected objects under the shared lifetime and confinement conditions, allowing different cleanup steps. Five parts (**What #1162 found**, below): #1162 the correction, the statements and their composition; #1599 the lifetime facts of objects; #1600 the inputs at a cut; #1601 the frozen values and #1602 the starter's private words after the last child; #1604 proves the statement from them. |
+| #1162 | At the same prefix, against the same launch and return and given #1161's ordinary agreement, supply the frozen and private word accesses. At any completed prefix compare protected objects under the shared lifetime and confinement conditions, allowing different cleanup steps. Five parts (**What #1162 found**, below): #1162 the correction, the statements and their composition; #1599 the lifetime facts of objects; #1600 the inputs at a cut; #1601 the frozen values and #1602 the starter's words after the last child, corrected by #1602 and proved by #1639; #1604 proves the statement from them. |
 | #1163 | Move both input results once to a varied legal start and its return: `CopyStarts` leaves the launch store's other roots and activations unchanged, and `Contributions` gives the same trace, object records and completed strand. With them and the supplied one-child replay, build a completed prefix with legal copy starts, target existence at each boundary, one sequence of segments, descendant counts and resumed control. For no entries the endpoint is `after`. |
 | #1164 | Given that completed prefix and indexed target equality, establish agreement at all protected ordinary places, including enclosing records. Account for removed activations and protection over each child's own interval. |
 
@@ -2729,7 +2730,7 @@ merged.
 | 2 | #1599 | `ObjectRootSteps`: how one step can change an object's record, frozen root and word, its creation, death and the later release of its root, and a claim. `AbsentRootsEmpty`: an object with no record has empty roots on actual paths and on a member's run alone. `JoinChildrenFresh`: no object of a child's subtree exists at the launch or at a cut before its turn | `ObjectRoots.lean` |
 | 3 | #1600 | `JoinObjectInputsHold`: the frozen and word inputs of the next child at a cut | `JoinObjectInputs.lean` |
 | 4 | #1601 | `JoinFrozenAgree`: the frozen values after the last child, older ones and those a child created; reads the event facts of #1640 | `JoinFrozen.lean` |
-| 5 | #1602 | `JoinWordsAgree`: the starter's private words after the last child | `JoinWords.lean` |
+| 5 | #1602, #1639 | `JoinWordsAgree`: the words after the last child that neither execution has recorded dead. #1602 corrects the comparison of words and the replay's return, #1639 proves it | `JoinWords.lean` |
 
 **What #1599 proved.** The three statements stand as #1162 wrote them.
 `MemberObjectPlaces.lean` already held a one-step law of an object's record
@@ -2815,17 +2816,39 @@ the child's origin to be a prefix of the word's). So in part 3 every word a
 child reads or claims was born in its subtree. That object is absent at the
 launch and at the cut, and its root is empty on both sides.
 
-Part 5 has an open question. Two cases may have a counterexample and are to
-be built as fixtures first:
+**What #1602 found.** Part 5 had an open question: whether a word born in a
+child and handed up to the starter, or an older word private to the starter
+whose life the actual execution ends, is a counterexample to `JoinWordsAgree`.
+Reading the definitions found none, and the specification needs no change: a
+word root changes only by creation, by a claim of a step that holds the word
+private, or by the release after its object's end of life
+(`ObjectRootSteps`). No fixture of a counterexample was built. The statement
+could not be proved as written, for three reasons:
 
-- A word born in a child and handed up to the starter through a copy or a
-  reference. The child's position compares it only while it is private to
-  the child.
-- An older word private to the starter whose life the actual execution
-  ends. `MemberRetained` checks a word's life only on the run alone.
+- Before the children, the actual execution and the isolated one are linked
+  only at the starter's pause (`MemberPosition.control`), and there a word
+  compared needed `MemberStorage`: private to the starter in the isolated
+  machine at that moment. The statement has the word private only after the
+  last child. The step from the end back to the pause would need the starter's
+  whole history from its birth.
+- Liveness of the object on the actual side did not follow: `MemberRetained`
+  checked a word's life only on the isolated side, and the origin counts that
+  `MemberPosition` and `JoinReplayed` carry are creation counters, not handle
+  counts.
+- `JoinReplayed` did not say that the replay of one child leaves alone the
+  words it does not own. `untouched` is stated for the roots `ReplayCompared`
+  covers, which for a word include every live one, but only off the child's
+  footprint, and nothing excluded a claim by the child's steps on an older word.
 
-If either fails, a correction of the comparison of words changes merged
-proofs and goes to the owner.
+#1602 therefore compares a word by lifetime, as a frozen value, in
+`MemberRetained` (its lifetime predicate is now `ObjectRetained`, for both), and
+adds `words` to `ReplayStorage` and `JoinReplayed`: a word not born in the
+child's subtree that the replay has not recorded dead is as at the cut, since
+the child claims only words born in its own subtree. The proof of
+`JoinWordsAgree` (#1639) follows the frozen values' (#1601). `MemberStorage`
+still states what the isolated step needs (`MemberNeeds`), so the proofs of
+the ordinary and object needs change only in their conclusion's name and in
+one more case of `retained_back`, `agrees` and the handle induction.
 
 **One child on the starter's stack (#1165).** The architect chose
 six parts for the owner, and then a seventh, #1169's correction of the

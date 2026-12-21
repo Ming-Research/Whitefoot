@@ -27,7 +27,7 @@ variable {Ty : Type} [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 /-- A declared name of an accepted program is no machine name. -/
-private theorem declared_user {prog : Program Ty} {b : Body Ty} (hn : namesFormed prog = true)
+private theorem declared_user {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
   unfold Body.decl? at hd
   cases h : (b.params ++ b.locals).find? (·.1 == x) with
