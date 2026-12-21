@@ -14,11 +14,11 @@ Nodes: language/soundness-proof
 
 Summary: For #1585 the architect chose option 1 of the question scope-of-the-state-origin-proof for the owner: this work merges an executable reading of `StateRootsHeld` over every interleaving of the hand-written graphs, with its controls, and a research record, and the proof is four further parts joined by their statements. The decision l4-state-origins-are-proved-in-four-parts records them and the rejected approach of proving the whole statement in one item, where one review would cover two to three and a half thousand lines and a rework at joins and backedges would reach every part written.
 
-## 2026-12-20 A Lean build from nothing is budgeted by an estimate of the whole model
+## 2026-12-20 L4's proof of the owed step starts with the end-of-life fact in an item of its own
 
-Nodes: development/verification
+Nodes: language/soundness-proof
 
-Summary: For #1622 the architect chose option 1 of `initial-cells` for the owner. The decision lean-build-budget-follows-rebuild-size now gives a build with no restored Lake directory a scaled row too, estimated from the module timings main's last passing build kept in an entry of its own, and records the row of seconds it replaced. The decision new-budget-rows-are-set-from-the-runs-they-have now lets a scaled row that shares an estimate with another take that row's cells, and records the rejected cells from the six readings.
+Summary: For #1605 the architect chose option 1 of `pending-step-split` for the owner. The decision l4-pending-step-is-proved-in-two-parts is renamed l4-pending-step-is-proved-in-three-parts: the end of life before a state release is an item of its own, which proves that a queued release of an object's root names an object whose life has ended, and `OwedStepAgrees` follows in items of its own, with the lemma that a consumption keeps the frames agreed with #1586 and #1587. The one item for both is recorded as replaced.
 
 ## 2026-12-20 One child's replay proof gains a part for the two runs' shared lemmas
 
