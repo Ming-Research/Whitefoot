@@ -1220,6 +1220,75 @@ def headerWritesProbeProblems (text : String) : List String :=
   (if broken != text && mainHeaderWrites broken [[1], [1, 0, 1]] == some [[(x, [])], []] then []
     else ["the header probe: a write followed by a break out of the inner loop is not listed at the outer header only"])
 
+/-- The problems of one run of a program under the monitor: a premise of
+`StepStaysCovered` that does not hold, a failure of the monitor, or a run that
+does not end. -/
+def monitoredRunProblems (what text : String) : List String :=
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let c := Case.of tree
+    let (outcome, w) := watchRun c
+    (c.premises ()).1.map (s!"the {what} probe: a premise does not hold: " ++ ·) ++
+      w.failures.toList.map (s!"the {what} probe: " ++ ·) ++
+      (match outcome with
+       | .ended .. => []
+       | _ => [s!"the {what} probe: the run does not end"])
+  | _ => [s!"the {what} probe: part L2's syntactic stages reject its source"]
+
+/-- A program whose `main` runs `body` and returns. -/
+def matchProbeMain (body : List String) : String :=
+  "fn pick(count: u64) -> r: u64 pure {\n  return count;\n}\n\n" ++
+  "fn main() -> status: std::process::ExitStatus pure {\n" ++
+    "".intercalate (body.map (· ++ "\n")) ++
+    "  return std::process::exit_status(code: 0_u8);\n}\n"
+
+/-- A loop whose body is a `match` on `m` that sets `k` in its first arm and
+`m` in its second, left once `k` is set. -/
+def matchLoopProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  let k = 0_u64;", "  loop {", "    match m {",
+    "      0_u64 => {", "        set k = 1_u64;", "      }", "      else => {", "        set m = 0_u64;", "      }",
+    "    }", "    if k == 1_u64 {", "      break;", "    }", "  }"]
+
+/-- A `match` whose arms are empty blocks, so that its two edges reach one
+point and the monitor chooses between them by the arm the run took. -/
+def matchEmptyProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  match m {", "    0_u64 => {", "    }", "    else => {", "    }", "  }"]
+
+/-- A `match` on the result of a call that enters a function of the source:
+its edges leave the point after the call. -/
+def matchCallProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = pick(count: {first});", "  match pick(count: m) {", "    0_u64 => {", "      set m = 1_u64;",
+    "    }", "    else => {", "      set m = 0_u64;", "    }", "  }"]
+
+/-- The phase of the point at which the join after the `match` of a probe
+program's `main`, at position [1], forks. -/
+def forkPhaseAfterMatch (text : String) : Option Nat :=
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let src := readSource tree
+    let c := Fixture.srcCode src (Fixture.fnInfos tree src)
+    match SymCode.into c { fn := "main", pos := [2] } with
+    | .join _ fork _ => some fork.phase
+    | _ => none
+  | _ => none
+
+/-- The monitor follows a `match` through each arm: a loop's, an empty arm's
+and a call scrutinee's, each run once for each arm it has. A loop header lists
+the writes of both of the arms. -/
+def matchProbeProblems : List String :=
+  let both (text : String) : Bool :=
+    (mainHeaderWrites text [[2]]).any fun hs =>
+      hs.length == 1 && hs.all fun ws =>
+        ws.length == 2 && ws.contains (binderName "m" [0], []) && ws.contains (binderName "k" [1], [])
+  (["0_u64", "5_u64"].flatMap fun first =>
+    monitoredRunProblems s!"match in a loop from {first}" (matchLoopProbe first) ++
+    monitoredRunProblems s!"match of empty arms from {first}" (matchEmptyProbe first) ++
+    monitoredRunProblems s!"match of a call from {first}" (matchCallProbe first)) ++
+  (if both (matchLoopProbe "5_u64") then []
+    else ["the match probe: a loop header does not list the writes of both arms of its match"]) ++
+  (if forkPhaseAfterMatch (matchCallProbe "5_u64") == some 1 then []
+    else ["the match probe: the join after a match on a call does not fork at the point after the call"])
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -1414,7 +1483,7 @@ def main : IO UInt32 := do
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
   let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
-  problems := problems ++ (headerWritesProbeProblems breakFree).toArray
+  problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
