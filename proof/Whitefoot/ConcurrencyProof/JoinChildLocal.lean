@@ -870,7 +870,7 @@ theorem memberChildLocal : MemberChildLocal := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, info⟩ := ctx.launched.stack
   obtain ⟨hzo, _, _, _, _, _, _, _, ⟨ch, hch, _⟩, _⟩ :=
     info j z b.entries[j].1 b.entries[j].2 hj he
-  have chMode : ch.mode = .run := Launch.childMode ctx.ready.wait ctx.paused hz hch
+  have chMode : ch.mode = .run := (Launch.childStart ctx.ready.wait ctx.paused hz hch).1
   have inv0 : Inv (below z m) z b.start b.start := by
     refine ⟨st0, fun x hx => Or.inl hx, ?_, ⟨[], by simp, by simp⟩⟩
     intro x hx hid

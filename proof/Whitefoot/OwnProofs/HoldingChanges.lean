@@ -135,15 +135,18 @@ section
 variable {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)} {xs ys : List (Strand P)}
   {st st' : Strand P}
 
+omit [DecidableEq Ty] in
 theorem HoldingStep.same (hst : strandAt xs st.id = some st) (h : ys = setL xs st')
     (hid : st'.id = st.id) (hold : st'.holding = st.holding) : HoldingStep prog nodeOf xs ys st :=
   ⟨st', StrandsAfter.of_setL hst h hid, .inl hold⟩
 
+omit [DecidableEq Ty] in
 theorem HoldingStep.unchanged (hst : strandAt xs st.id = some st) (h : ys = xs) :
     HoldingStep prog nodeOf xs ys st := by
   subst h
   exact ⟨st, StrandsAfter.refl hst, .inl rfl⟩
 
+omit [DecidableEq Ty] in
 theorem HoldingStep.start {S : Strand P} (hst : strandAt xs st.id = some st) (hS : S.holding = [])
     (h : ys = setL (xs ++ [S]) st') (hid : st'.id = st.id) (hold : st'.holding = st.holding) :
     HoldingStep prog nodeOf xs ys st := by
@@ -153,10 +156,12 @@ theorem HoldingStep.start {S : Strand P} (hst : strandAt xs st.id = some st) (hS
   rw [List.mem_singleton.mp hy]
   exact hS
 
+omit [DecidableEq Ty] in
 theorem HoldingStep.takes (hst : strandAt xs st.id = some st) (h : ys = setL xs st')
     (hid : st'.id = st.id) (t : GuardTakesEffect prog nodeOf st st') : HoldingStep prog nodeOf xs ys st :=
   ⟨st', StrandsAfter.of_setL hst h hid, .inr (.inl t)⟩
 
+omit [DecidableEq Ty] in
 theorem HoldingStep.ends (hst : strandAt xs st.id = some st) (h : ys = setL xs st')
     (hid : st'.id = st.id) (t : StatementEnds prog nodeOf st st') : HoldingStep prog nodeOf xs ys st :=
   ⟨st', StrandsAfter.of_setL hst h hid, .inr (.inr t)⟩
@@ -184,6 +189,7 @@ theorem controlMatches_atomicEnd {prog : OwnProgram Ty} {nodeOf : P → Option (
     case atomicEnd x => exact ⟨x, rfl⟩
     all_goals simp [hl] at h2
 
+omit [DecidableEq Ty] in
 /-- A node with an atomic begin or end is a node of a body with atomic
 events. -/
 theorem hasAtomic_of_begin {b : Body Ty} {j : Nat} {node : Node Ty} {x : String} {h : RPlace Ty}
@@ -193,6 +199,7 @@ theorem hasAtomic_of_begin {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
   rw [List.any_eq_true]
   exact ⟨node, List.mem_of_getElem? hnd, by rw [List.any_eq_true]; exact ⟨_, he, rfl⟩⟩
 
+omit [DecidableEq Ty] in
 theorem hasAtomic_of_end {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
     (hnd : b.nodes[j]? = some node) (he : Ev.atomicEnd x ∈ node.evs) : b.hasAtomic = true := by
   unfold Body.hasAtomic

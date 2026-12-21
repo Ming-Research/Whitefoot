@@ -607,6 +607,7 @@ private def SlotObserved (tc : TypeCells Ty) (val : Valuation) (s u : Store)
       u.get? q = some (.owned v') ∧ SegmentSlotEdit v v' ∧
       tc.segmentExtent t v (val i) = tc.segmentExtent t v' (val i)
 
+omit [DecidableEq Ty] in
 private theorem observe_slot {rt : Root → Option Ty} {a : Access}
     {uses : Place → StepR Ty → Prop} {q : Place} {step : StepR Ty} {t : Ty} {y : Sel}
     (law : LawfulCells tc) (base : storageAt tc s rt q = some t)
@@ -1064,6 +1065,7 @@ private theorem prefix_present {start : Option Sel} {ss : List (StepR Ty)} {n : 
     rw [eq, ov_none] at finish
     contradiction
 
+omit [DecidableEq Ty] in
 private theorem bounded_of_checks {act : ActId} {p : RPlace Ty} {l : Loc Ty} {y : Sel}
     (hp : p = l.known) (finish : concretize tc val s act p = some y)
     (checks : Checks tc val s (rootSel s act p.root) p.steps) :

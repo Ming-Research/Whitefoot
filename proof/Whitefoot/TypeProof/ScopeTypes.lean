@@ -2074,7 +2074,7 @@ theorem bare_referent {q : Modules.Path} (items : Items sc inv)
     referentItems sc pt s [.name q 0] = [[.name q 0]] := by
   obtain ⟨xs, exp, element, _⟩ := items.expand pt s _ written
   revert exp
-  simp only [referentItems, List.length_nil, takeItems]
+  simp only [referentItems, takeItems]
   split
   · rename_i found
     intro exp

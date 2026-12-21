@@ -259,6 +259,7 @@ theorem stepRealizes_controls {P : Type} {tc : TypeCells Ty} {val : Valuation} {
   simp only [Bool.and_eq_true] at hacts
   exact controlMatches_realizable hacts.2
 
+omit [DecidableEq Ty] in
 /-- The last of a list's elements is one of them. -/
 theorem Ev.mem_of_getLast? {evs : List (Ev Ty)} {e : Ev Ty} (h : evs.getLast? = some e) : e ∈ evs := by
   induction evs with
@@ -270,6 +271,7 @@ theorem Ev.mem_of_getLast? {evs : List (Ev Ty)} {e : Ev Ty} (h : evs.getLast? = 
       simp [h]
     | cons y ys => exact List.mem_cons_of_mem x (ih h)
 
+omit [DecidableEq Ty] in
 /-- No node of a sequential program holds an event that
 does. -/
 theorem OwnProgram.sequential_node {prog : OwnProgram Ty} {fn j : Nat} {b : Body Ty} {node : Node Ty}
@@ -286,6 +288,7 @@ theorem OwnProgram.sequential_node {prog : OwnProgram Ty} {fn j : Nat} {b : Body
     rw [hany] at h2
     cases h2
 
+omit [DecidableEq Ty] in
 /-- No event of a program that runs no concurrent event is one. -/
 theorem OwnProgram.sequential_mem {prog : OwnProgram Ty} {b : Body Ty} {node : Node Ty} {e : Ev Ty}
     (hseq : prog.sequential = true) (hb : b ∈ prog) (hn : node ∈ b.nodes) (he : e ∈ node.evs) :
@@ -682,6 +685,7 @@ theorem stepLeaves_parts {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {val : V
   intros
   constructor <;> assumption
 
+omit [DecidableEq Ty] in
 /-- A record an atomic statement's begin accounts for writes the statement's
 binding of the step's activation, at a node whose last event begins it. -/
 theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
@@ -697,6 +701,7 @@ theorem atomicBindMatches_root {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts
       exact ⟨x, q, g, rfl, h.1.1⟩
     all_goals simp [hl] at h
 
+omit [DecidableEq Ty] in
 /-- Each binding record of a successful match came from a source
 formation in this row or from a checked transfer. -/
 theorem matchRefRecords_origin {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}

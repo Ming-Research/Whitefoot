@@ -197,6 +197,7 @@ theorem assemble (walk : RowEditWalk) {d : RowContext C P Ty} (k : Case d)
 
 
 
+omit [DecidableEq Ty] in
 theorem loc_root_known (l : Loc Ty) : l.root = l.known.root := by
   cases l <;> rfl
 

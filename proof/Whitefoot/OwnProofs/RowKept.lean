@@ -1154,6 +1154,7 @@ theorem bound_sym (b : Body Ty) (i : Sym) : AllBound (symRead b i) := by
   · exact .cons bound_binding .nil
   · exact .nil
 
+omit [DecidableEq Ty] in
 theorem bound_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : AllBound (resolveAccesses c st p) := by
   unfold resolveAccesses
   dsimp only

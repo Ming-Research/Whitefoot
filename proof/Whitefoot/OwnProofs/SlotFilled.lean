@@ -334,6 +334,7 @@ theorem storage_declared {b : Place} {t : Ty} (h : RowEdit.storageAt tc s rt b =
   | none => simp [hr] at h
   | some _ => rfl
 
+omit [DecidableEq Ty] in
 /-- Stores that agree on every declared root agree on whether a place is
 a filled slot of its storage: the storage and its descriptor words lie in
 declared roots. -/

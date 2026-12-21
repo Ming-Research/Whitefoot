@@ -66,6 +66,7 @@ end Steps
 def targetsOf (a : AState Ty) (r : String) : Option (List (Loc Ty)) :=
   (a.holders.find? (·.name == r)).map Holder.targets
 
+omit [DecidableEq Ty] in
 theorem find_map_targets (f : Holder Ty → Holder Ty)
     (hf : ∀ h, (f h).name = h.name ∧ (f h).targets = h.targets) (l : List (Holder Ty)) (r : String) :
     ((l.map f).find? (·.name == r)).map Holder.targets = (l.find? (·.name == r)).map Holder.targets := by
@@ -75,11 +76,12 @@ theorem find_map_targets (f : Holder Ty → Holder Ty)
     have n := (hf h).1
     have tg := (hf h).2
     cases hb : (h.name == r) with
-    | true => simp [List.map_cons, List.find?_cons, n, hb, tg]
+    | true => simp [List.map_cons, n, hb, tg]
     | false =>
       simp only [List.map_cons, List.find?_cons, n, hb]
       exact ih
 
+omit [DecidableEq Ty] in
 theorem resolve_congr {a b : AState Ty} (same : ∀ r, targetsOf a r = targetsOf b r)
     (p : RPlace Ty) : resolve a p = resolve b p := by
   obtain ⟨root, steps⟩ := p
@@ -264,6 +266,7 @@ theorem useLeaves_steps (c : Ctx Ty) (a : AState Ty) (ls : List (Leaf Ty))
 def WriteInfo (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (evs : List (InvEv (Loc Ty) String)) : Prop :=
   ¬ Prim c p → ∀ w ∈ resolve a p, InvEv.write w ∈ evs
 
+omit [DecidableEq Ty] in
 theorem WriteInfo.mono {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty}
     {evs es : List (InvEv (Loc Ty) String)} (h : WriteInfo c a p evs) (sub : ∀ e ∈ evs, e ∈ es) :
     WriteInfo c a p es :=
@@ -419,20 +422,25 @@ theorem callStep_steps (c : Ctx Ty) (a : AState Ty) (args : List (Arg Ty)) (writ
 /-- A list of accesses that are all reads. -/
 def AllRead (l : List (SAccess Ty)) : Prop := ∀ sa ∈ l, sa.kind = .read
 
+omit [DecidableEq Ty] in
 theorem AllRead.nil : AllRead ([] : List (SAccess Ty)) := fun sa h => by simp at h
 
+omit [DecidableEq Ty] in
 theorem AllRead.append {l m : List (SAccess Ty)} (a : AllRead l) (b : AllRead m) : AllRead (l ++ m) :=
   fun sa h => (List.mem_append.mp h).elim (a sa) (b sa)
 
+omit [DecidableEq Ty] in
 theorem AllRead.flatMap {α : Type} {f : α → List (SAccess Ty)} {xs : List α}
     (h : ∀ x ∈ xs, AllRead (f x)) : AllRead (xs.flatMap f) :=
   fun sa hs => by
     obtain ⟨x, hx, hm⟩ := List.mem_flatMap.mp hs
     exact h x hx sa hm
 
+omit [DecidableEq Ty] in
 theorem AllRead.single {sa : SAccess Ty} (h : sa.kind = .read) : AllRead [sa] :=
   fun x hx => by rw [List.mem_singleton.mp hx]; exact h
 
+omit [DecidableEq Ty] in
 theorem allRead_symRead (b : Body Ty) (i : Sym) : AllRead (symRead b i) := by
   intro sa h
   unfold symRead at h
@@ -443,6 +451,7 @@ theorem allRead_symRead (b : Body Ty) (i : Sym) : AllRead (symRead b i) := by
 theorem allRead_wordRead (ls : List (Loc Ty)) (p : RPlace Ty) (w : Nat) : AllRead [wordRead ls p w] :=
   AllRead.single rfl
 
+omit [DecidableEq Ty] in
 theorem allRead_ite {b : Prop} [Decidable b] {x y : List (SAccess Ty)} (hx : AllRead x) (hy : AllRead y) :
     AllRead (if b then x else y) := by
   split
@@ -523,6 +532,7 @@ theorem resolve_own {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} {y : String}
       | _ => rfl
   | _ => simp [ownRoot] at h
 
+omit [DecidableEq Ty] in
 theorem isOwn_decl {b : Body Ty} {x : String} (h : b.isOwn x = true) :
     ∃ t, b.decl? x = some (t, .own) := by
   unfold Body.isOwn at h
@@ -534,6 +544,7 @@ theorem isOwn_decl {b : Body Ty} {x : String} (h : b.isOwn x = true) :
     | own => exact ⟨t, rfl⟩
     | ref => simp [hd] at h
 
+omit [DecidableEq Ty] in
 theorem prim_binder {c : Ctx Ty} {y : String} (h : Prim c (wholeOf y)) :
     (∀ t, c.body.decl? y ≠ some (t, .own)) ∨
       ∃ t, c.body.decl? y = some (t, .own) ∧ c.tc.primitive t = true := by
@@ -654,6 +665,7 @@ theorem Steps.survives {c : Ctx Ty} {a : AState Ty} {e : Ev Ty} {evs : List (Inv
     (s : Steps c a (evStep c a e).1 evs) : Survives c a e evs :=
   fun _ v kp => (s.survive v kp).2
 
+omit [DecidableEq Ty] in
 theorem any_measure_of_last {l : List (StepR Ty)} {i : Nat} (h : l.getLast? = some (.measure i)) :
     l.any StepR.isMeasure = true := by
   obtain ⟨ys, hys⟩ := List.getLast?_eq_some_iff.mp h
@@ -959,11 +971,11 @@ theorem update_shape (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (f : Nat) (arg
     cases h2 : accessRejection c st p with
     | some r =>
       intro clean
-      simp only [h2] at clean
+      simp only at clean
       exact absurd clean (by simp)
     | none =>
       intro clean
-      simp only [h2] at clean ⊢
+      simp only at clean ⊢
       refine ⟨clean, ?_⟩
       first | rfl | trivial
 

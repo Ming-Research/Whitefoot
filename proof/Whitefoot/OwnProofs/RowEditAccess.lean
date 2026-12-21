@@ -138,6 +138,7 @@ theorem selected_witness {tc : TypeCells Ty} {val : Valuation} {act : ActId}
         rw [places, base]
         exact run'
 
+omit [DecidableEq Ty] in
 theorem keeps_read {a : Access} (kind : a.kind = .read) (w : RowSelection Ty)
     (strand origin : StrandId) : keepsTests strand origin a w = true := by
   simp [keepsTests, invEvOf, kind]
@@ -156,6 +157,7 @@ private theorem option_any_false {α : Type} {f : α → Bool} {o : Option α}
   | none => rfl
   | some x => exact h x rfl
 
+omit [DecidableEq Ty] in
 private theorem keepsTests_of {strand origin : StrandId} {a : Access} {w : RowSelection Ty}
     {inv : InvEv Place Root}
     (ev : invEvOf (fun _ => none) ⟨strand, .access a, origin, false⟩ = some inv)
@@ -257,6 +259,7 @@ theorem targets_typed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} 
           subst this
           exact ⟨t', hs⟩
 
+omit [DecidableEq Ty] in
 /-- A write at a primitive place changes nothing a typed place lies under. -/
 theorem primitive_no_proper {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {a q : Place} {t tq : Ty} (prim : tc.primitive t = true)
@@ -279,6 +282,7 @@ theorem primitive_no_proper {tc : TypeCells Ty} {s : Store} {rt : Root → Optio
       | nil => simp at lt
       | cons i rest => simp [RowEdit.route, prim] at hq
 
+omit [DecidableEq Ty] in
 /-- A place whose root has no declared type holds nothing a selection uses. -/
 theorem untyped_root_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {w : RowSelection Ty} {a : Place} (untyped : rt a.root = none)
@@ -305,6 +309,7 @@ theorem untyped_root_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option
   · obtain ⟨t, hs⟩ := base b hb
     simp [Place.covers, differs b ⟨t, (RowEdit.storage_facts hs).1⟩]
 
+omit [DecidableEq Ty] in
 /-- A word of a storage that is no slot lies under no typed place. -/
 theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q x : Place} {t ty : Ty}
     (st : RowEdit.storageAt tc s rt q = some t) {i : Nat} (hi : i ≠ Layout.slots)
@@ -328,6 +333,7 @@ theorem word_apart {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {q 
       exact (hi same).elim
 
 
+omit [DecidableEq Ty] in
 /-- A place of a primitive type covers no storage. -/
 theorem primitive_no_cover {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {a b : Place} {t t' : Ty} (prim : tc.primitive t = true)

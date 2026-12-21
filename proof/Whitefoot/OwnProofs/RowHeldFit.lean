@@ -568,7 +568,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
                         Layout.head, Layout.cap]
                     unfold slotFilled at h
                     simp only [Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
-                      List.nil_append, List.cons_append, List.singleton_append, List.reverse_reverse] at h
+                      List.nil_append, List.cons_append, List.reverse_reverse] at h
                     simpa [hs, hd] using h
                   have mem := List.contains_iff_mem.mp filled
                   obtain ⟨k, hk, hkj⟩ := List.mem_map.mp mem
@@ -724,7 +724,7 @@ theorem restore_core (law : LawfulCells tc)
     refine ⟨fit.1, ?_⟩
     have np : (tc.primitive t || tc.handle t) = false := by
       have := fit.1
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
+      simp only [Bool.not_eq_true'] at this
       simp [this.1, this.2]
     have body := fit.2
     cases el : tc.elem t with
@@ -887,7 +887,7 @@ theorem restore_core (law : LawfulCells tc)
                       Layout.head, Layout.cap]
                   unfold slotFilled at hfill
                   simp only [Place.below, List.reverse_append, List.reverse_cons, List.reverse_nil,
-                    List.nil_append, List.cons_append, List.singleton_append, List.reverse_reverse] at hfill
+                    List.nil_append, List.cons_append, List.reverse_reverse] at hfill
                   simpa [hst, hd] using hfill
                 obtain ⟨w', hxw⟩ := slot_of_holds (j := j) hg (by simp [Store.holds, hgw])
                 simp only [hxw]
@@ -949,9 +949,9 @@ end Restore
 
 theorem mem_ite_nil {c : Prop} [Decidable c] {z d : Place} (h : z ∈ (if c then [d] else [])) : z = d := by
   by_cases hc : c
-  · rw [if_pos hc] at h
+  · rw [ite_eq_left hc] at h
     exact List.mem_singleton.mp h
-  · rw [if_neg hc] at h
+  · rw [ite_eq_right hc] at h
     cases h
 
 theorem holds_of_fit {s : Store} {t : Ty} {q : Place} {L : List Place}
@@ -1031,7 +1031,7 @@ theorem dest_hole (d : RowContext C P Ty) (name : String) {z : Place} (hz : z �
   | none => simpa only [referentHoles, hw] using hz
   | some xq =>
     obtain ⟨x, q⟩ := xq
-    simp only [referentHoles, hw]
+    simp only [referentHoles]
     split
     · exact List.mem_cons_of_mem _ hz
     · exact hz
@@ -1086,7 +1086,7 @@ theorem selection_holes (d : RowContext C P Ty) (name : String) {z : Place}
       simp only [referentHoles, hw] at hy ⊢
       split at hy
       · rename_i hx
-        rw [if_pos hx]
+        rw [ite_eq_left hx]
         rcases List.mem_cons.mp hy with h | h
         · exact .inl (List.mem_cons.mpr (.inl h))
         · exact .inr h

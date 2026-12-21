@@ -113,7 +113,7 @@ theorem sel_trace (A : Machine P) (t : StrandId) (es : List Root) (hr : A.record
     simp [h]
   · right
     refine ⟨⟨t, .scopeEnd es, A.originOf t, false⟩, rfl, ?_⟩
-    simp only [h, ↓reduceIte]
+    simp only [h]
     exact emit_scopeEnd_trace A t es hr
 
 end Machines
@@ -270,6 +270,7 @@ theorem waitsHeldAt_store {R : Realized C P Ty} {x y : Machine P} {g above : Fra
   unfold Realized.WaitsHeldAt
   rw [hs] <;> exact Iff.rfl
 
+omit [Code C P] in
 /-- The frames that wait agree after an event that ends bindings none of
 their valid references names, at a machine with the same store and the
 valuation of the first. -/

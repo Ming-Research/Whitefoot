@@ -3143,6 +3143,7 @@ def constantsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (st : Store) : Bool
     | some (.owned v) => fitsTy tc t v
     | _ => false
 
+omit [DecidableEq Ty] in
 /-- The store an execution starts with holds the program's named constants
 exactly when the code gives each constant a body declares a value of its
 declared type's shape. -/

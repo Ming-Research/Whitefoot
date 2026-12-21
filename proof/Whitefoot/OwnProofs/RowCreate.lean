@@ -976,6 +976,7 @@ theorem Tracked.location (h : Tracked o u t) {l : Loc Ty} (hr : OffState l.known
     h.steps (tc := tc) (val := val) (h.root (act := act) hr) l.known.steps
   exact ⟨fun q hq => hs q (.inl (he.1 q hq)), fun q hq => hs q (he.2 q hq)⟩
 
+omit [DecidableEq Ty] in
 theorem argument_root {p : RPlace Ty} (hp : OffState p.root)
     (hg : Joins.Good OffState input) {l : Loc Ty} (hl : l ∈ resolve input p) :
     OffState l.known.root := by
@@ -1794,6 +1795,7 @@ theorem typed {p : Place} (hp : Untouched o act name p.root) (tc : TypeCells Ty)
   obtain ⟨r, path⟩ := p
   cases r <;> simp only [typedAt, typeUnder, eq]
 
+omit [DecidableEq Ty] in
 theorem selected {x : Held} (ha : ∀ q ∈ x.targets.getD [], Untouched o act name q.root)
     (tc : TypeCells Ty) (ty : Ty) :
     selFitsExcept tc v [] ty x.sel? =
@@ -1866,6 +1868,7 @@ theorem entry_fit (tc : TypeCells Ty) (b : Body Ty) :
       cases held <;> exact ht
   simp only [eq]
 
+omit [DecidableEq Ty] in
 theorem live_fit (dest : Destination tc rootTy b out act name ty)
     (hold : liveFit tc u b act [Place.binding act name] out = true) :
     liveFit tc v b act [] out = true := by

@@ -62,6 +62,7 @@ theorem len_ne_slots : Layout.len ≠ Layout.slots := by decide
 theorem head_ne_slots : Layout.head ≠ Layout.slots := by decide
 theorem cap_ne_slots : Layout.cap ≠ Layout.slots := by decide
 
+omit [DecidableEq Ty] in
 /-- The words a cover's storages count, all but the slots. -/
 theorem mem_words {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {Q z : Place}
     (hz : z ∈ (if (RowEdit.storageAt tc s rt Q).isSome then
@@ -213,7 +214,7 @@ theorem whole_place {tc : TypeCells Ty} {val : Valuation} {now : Store} {act : A
     p = Place.binding act y0 := by
   obtain ⟨walk, hwalk, conc⟩ := (RowComparison.selected hx).exactPath
   have hone : walk = Sel.one (Place.binding act y0) := by
-    simp [bindingLoc, wholeOf, concretize, rootSel] at hwalk
+    simp [concretize, rootSel] at hwalk
     first | exact hwalk.symm | exact hwalk
   subst hone
   have hplaces : xs.places = [Place.binding act y0] := by

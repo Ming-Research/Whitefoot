@@ -1181,7 +1181,7 @@ private theorem returned {results : List Owned} (ok : Valid m) (id : Used m t.id
     exact stopped ok _ (.inl (List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp root).1))
   cases fs with
   | nil =>
-    simp only [List.isEmpty_nil, eq_self_iff_true, ↓reduceIte] at step
+    simp only [List.isEmpty_nil, ↓reduceIte] at step
     repeat' (split at step <;> try (rename_i hc; simp at hc; done))
     all_goals first
       | (cases step; done)
@@ -2321,11 +2321,11 @@ theorem launchRecord (restrict : MemberFactsRestrict) (places : MemberPlacesStab
     exact solo.lookup
   exact ⟨after, _, t, move, parent, here, rfl, rfl⟩
 
-/-- A child the actual launch started runs. -/
-theorem childMode (wait : MemberWaiting c env m y key st b ids n)
+/-- A child the actual launch started runs and owes nothing. -/
+theorem childStart (wait : MemberWaiting c env m y key st b ids n)
     (pos : MemberPosition c env b.before y key b.starter start n)
     {z : StrandId} (hz : z ∈ ids) {child : Strand P} (look : b.start.strand? z = some child) :
-    child.mode = .run := by
+    child.mode = .run ∧ child.pending = [] := by
   obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ :=
     wait.launch
   obtain ⟨_, _, raw⟩ := stepBy_next step
@@ -2347,35 +2347,7 @@ theorem childMode (wait : MemberWaiting c env m y key st b ids n)
   rw [hz'] at look
   have same := Option.some.inj (look.symm.trans found)
   rw [same]
-  rfl
-
-/-- A child the actual launch started owes nothing. -/
-theorem childEmpty (wait : MemberWaiting c env m y key st b ids n)
-    (pos : MemberPosition c env b.before y key b.starter start n)
-    {z : StrandId} (hz : z ∈ ids) {child : Strand P} (look : b.start.strand? z = some child) :
-    child.pending = [] := by
-  obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ :=
-    wait.launch
-  obtain ⟨_, _, raw⟩ := stepBy_next step
-  obtain ⟨live, ⟨x, hx, active⟩, room⟩ := stepStrand_next_shape raw
-  have eq : x = b.starter := Option.some.inj (hx.symm.trans lookup)
-  subst x
-  have run : Running c env b.before b.starter b.frame fs b.store events
-      (.overlap b.entries b.cells b.next) :=
-    ⟨live, lookup, active, room, empty, mode, frames, row⟩
-  have ok := (path (initial c) reached).1
-  obtain ⟨_, names, children⟩ := takenLaunch ok run choice step
-    (by rw [pos.id]; exact wait.same) wait.waiting
-  rw [names] at hz
-  obtain ⟨j, e, he, hze⟩ := columnMem hz
-  have hz' : z = b.frame.origin ++ [(b.before.counts b.frame.origin).started + j] := hze
-  have found : b.start.strand? (b.frame.origin ++ [(b.before.counts b.frame.origin).started + j]) =
-      some (childStrand b.starter.id b.frame.origin b.cells b.starter.reach
-        ((b.before.counts b.frame.origin).started + j) e) := children j e he
-  rw [hz'] at look
-  have same := Option.some.inj (look.symm.trans found)
-  rw [same]
-  rfl
+  exact ⟨rfl, rfl⟩
 
 end Launch
 

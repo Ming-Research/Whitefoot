@@ -216,6 +216,7 @@ structure Replaces (tc : TypeCells Ty) (prog : OwnProgram Ty) (nodeOf : P → Op
   res : st'.resultTo = st.resultTo
   fit : ∀ d t, st.resultTo = some d → ResultFits tc prog nodeOf st t → ResultFits tc prog nodeOf st' t
 
+omit [DecidableEq Ty] in
 theorem ChildOf.set {xs : List (Strand P)} {st st' : Strand P} {g : Frame P} {i : StrandId}
     (r : Replaces tc prog nodeOf xs st st') (h : ChildOf tc prog nodeOf xs g i) :
     ChildOf tc prog nodeOf (setL xs st') g i := by
@@ -281,6 +282,7 @@ theorem ShapeL.set {xs : List (Strand P)} {st st' : Strand P} (hsh : ShapeL tc p
 
 /-! ## Appending a strand -/
 
+omit [DecidableEq Ty] in
 theorem ChildOf.append {xs : List (Strand P)} {c : Strand P} {g : Frame P} {i : StrandId}
     (h : ChildOf tc prog nodeOf xs g i) : ChildOf tc prog nodeOf (xs ++ [c]) g i := by
   obtain ⟨y, hy, hk⟩ := h
@@ -328,6 +330,7 @@ theorem ShapeL.append {xs : List (Strand P)} {c : Strand P} (hsh : ShapeL tc pro
 
 /-! ## Frames that go on in their function -/
 
+omit [DecidableEq Ty] in
 theorem ChildOf.repoint {xs : List (Strand P)} {g : Frame P} {i : StrandId}
     (h : ChildOf tc prog nodeOf xs g i) (g' : Frame P) (hact : g'.act = g.act)
     (hpt : ∀ fn k, nodeOf g.point = some (fn, k) → ∃ k', nodeOf g'.point = some (fn, k')) :

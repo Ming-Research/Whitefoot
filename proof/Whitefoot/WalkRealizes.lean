@@ -91,6 +91,7 @@ def OwnProgram.creationTypes (prog : OwnProgram Ty) : List Ty :=
     | some (.share _ _ t) => some t
     | _ => none
 
+omit [DecidableEq Ty] in
 theorem CreatedAs.declared {env : Env} {m : Machine P} {o : ObjId} {t : Ty}
     {c : C} {prog : OwnProgram Ty} {nodeOf : P → Option (Nat × Nat)}
     (h : CreatedAs c env prog nodeOf m o t) : t ∈ prog.creationTypes := by

@@ -1174,6 +1174,7 @@ theorem address_rt {q : Place} (agree : rt' q.root = rt q.root) :
     RowEdit.addressTy tc s rt' q = RowEdit.addressTy tc s rt q := by
   simp only [RowEdit.addressTy, agree]
 
+omit [DecidableEq Ty] in
 theorem storage_rt {q : Place} (agree : rt' q.root = rt q.root) :
     RowEdit.storageAt tc s rt' q = RowEdit.storageAt tc s rt q := by
   simp only [RowEdit.storageAt, address_rt (tc := tc) (s := s) agree]

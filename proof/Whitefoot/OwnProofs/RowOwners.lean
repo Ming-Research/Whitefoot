@@ -434,6 +434,7 @@ end
 section
 variable [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 private theorem bind_self (s : AState Ty) (x : String) : x ∈ (s.bind x).live := by
   simp only [AState.bind]
   split
@@ -441,6 +442,7 @@ private theorem bind_self (s : AState Ty) (x : String) : x ∈ (s.bind x).live :
     exact List.contains_iff_mem.mp h
   · exact List.mem_append_right _ (List.mem_singleton_self x)
 
+omit [DecidableEq Ty] in
 private theorem mem_bind {s : AState Ty} {y : String} (x : String) (h : y ∈ s.live) :
     y ∈ (s.bind x).live := by
   simp only [AState.bind]
@@ -448,6 +450,7 @@ private theorem mem_bind {s : AState Ty} {y : String} (x : String) (h : y ∈ s.
   · exact h
   · exact List.mem_append_left _ h
 
+omit [DecidableEq Ty] in
 private theorem sub_bind {s : AState Ty} {x y : String} (h : y ∈ (s.bind x).live) :
     y ∈ s.live ∨ y = x := by
   simp only [AState.bind] at h
@@ -472,6 +475,7 @@ private theorem live_window (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (w : Ty
 private theorem live_invalidate (c : Ctx Ty) (a : AState Ty) (e : InvEv (Loc Ty) String) (w : String) :
     (a.invalidate c e w).live = a.live := rfl
 
+omit [DecidableEq Ty] in
 private theorem fold_same {α : Type} {f : AState Ty → α → AState Ty} (hf : ∀ s x, (f s x).live = s.live) :
     ∀ (xs : List α) (s : AState Ty), (xs.foldl f s).live = s.live := by
   intro xs
@@ -546,6 +550,7 @@ private theorem leaf_sub (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) {y : String}
     (h : y ∈ (useLeaf c a l).1.live) : y ∈ a.live :=
   (FirstEvent.leaf c (a, []) l).1.live y h
 
+omit [DecidableEq Ty] in
 /-- Generic: each step of a fold binds its element's name, keeping what is live. -/
 private theorem fold_binds {α : Type} {f : AState Ty → α → AState Ty} {name : α → String}
     (hin : ∀ s z, name z ∈ (f s z).live) (hmono : ∀ s z y, y ∈ s.live → y ∈ (f s z).live)
@@ -769,6 +774,7 @@ private theorem no_deref {p : RPlace Ty} (h : p.hasDeref = false) : StepR.deref 
   rw [hc] at h'
   cases h'
 
+omit [DecidableEq Ty] in
 private theorem known_covers {s : Store} {l : Loc Ty} {p : Place} (h : concretizesB tc val s act l p = true) :
     ∃ q ∈ selPlaces tc val s act l.known, q.covers p = true := by
   cases l with
@@ -841,6 +847,7 @@ private theorem binding_of_conc {now : Store} (hpass : passedRefsOutside entry a
     rw [ho] at hroot
     cases hroot
 
+omit [DecidableEq Ty] in
 private theorem conc_binding {s : Store} {x : String} {q : Place}
     (h : concretizesB tc val s act (bindingLoc x) q = true) : q = Place.binding act x := by
   simp [concretizesB, bindingLoc, concretize, rootSel, Sel.places] at h
@@ -853,6 +860,7 @@ end
 section
 variable [DecidableEq Ty]
 
+omit [DecidableEq Ty] in
 private theorem binding_root {x y : String} (h : (bindingLoc x : Loc Ty).root = .binding y) : y = x := by
   simp [bindingLoc, Loc.root] at h
   first | exact h.symm | exact h
@@ -895,7 +903,7 @@ private theorem path_owner {c : Ctx Ty} {p : RPlace Ty} {y : String} {t : Ty}
     (hty : c.body.placeTy c.tc p = some t) (hnr : c.body.isRef y = false) : ownRoot c p = some y := by
   rcases LiveTargets.declared_of_placeTy hty hy with h | h
   · have hc : p.steps.contains .deref = false := hnd
-    simp [ownRoot, hy, h, hc, no_deref hnd]
+    simp [ownRoot, hy, h, no_deref hnd]
   · rw [hnr] at h
     cases h
 
@@ -952,6 +960,7 @@ private theorem reinit_sub {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {z y : 
   · exact .inl h
   · exact .inr (owned_root (reinit_root hj)).2
 
+omit [DecidableEq Ty] in
 /-- What a binding's resolution selects, where its access is admitted: a
 valid reference's locations, whose local roots are live, or the place itself. -/
 private theorem resolve_cases {c : Ctx Ty} {a : AState Ty} {p : RPlace Ty} (hd : FirstEvent.Declared c.body a)
@@ -1215,7 +1224,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
         cases r <;> exact h
       · right
         refine ⟨p, ?_, ho⟩
-        cases s <;> simpa [Ev.operands] using hp
+        cases s <;> simp [Ev.operands] at hp
   | pop b x =>
     obtain ⟨h1, h2, -⟩ := pop_live c a b x
     refine ⟨fun hy => ?_, fun hy => .inl (h1 y hy)⟩
@@ -1461,7 +1470,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
     · rcases List.mem_append.mp h with h | h
       · exact absurd hk (noWrites_resolve c a p sa h)
       · exact absurd hk (noWrites_resolve c a q sa h)
-    · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at h
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with rfl | rfl | rfl | rfl
       · cases hk
       · cases hk
@@ -1472,7 +1481,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
     obtain ⟨hbok, hx⟩ := h3 hcl
     rcases List.mem_append.mp hsa with h | h
     · exact absurd hk (noWrites_resolve c a b sa h)
-    · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at h
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with rfl | rfl | rfl | rfl | rfl | rfl
       · simp [wordRead] at hk
       · simp [wordRead] at hk
@@ -1618,7 +1627,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat} (hb 
   | atomicBegin x h g =>
     rcases List.mem_append.mp hsa with h' | h'
     · exact absurd hk (noWrites_resolve c a h sa h')
-    · simp only [List.mem_cons, List.mem_singleton, List.not_mem_nil, or_false] at h'
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h'
       rcases h' with rfl | rfl
       · simp at hk
       · obtain rfl := List.mem_singleton.mp hl
@@ -1954,10 +1963,12 @@ private theorem result_quiet (c : Ctx Ty) (n : Nat) (B : AState Ty) {e : Ev Ty} 
   · intro z hz
     simp [nodeAccessesFrom, evAccesses] at hz
 
+omit [DecidableEq Ty] in
 /-- Such an event writes its binding whole with a value. -/
 private theorem result_writes {e : Ev Ty} {y : String} (he : ResultEv e y) : y ∈ e.valueWrites := by
   rcases he with ⟨f, args, ws, rfl⟩ | ⟨src, t, rfl⟩ | ⟨g, rfl⟩ | rfl <;> simp [Ev.valueWrites]
 
+omit [DecidableEq Ty] in
 private theorem result_not_exit {e : Ev Ty} {y : String} (he : ResultEv e y) : ∀ sc, e ≠ .scopeExit sc := by
   intro sc h
   subst h
@@ -2019,6 +2030,7 @@ theorem evs_check {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {
   rw [state] at ht
   exact ht
 
+omit [DecidableEq Ty] in
 private theorem releases_mem {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId} :
     ∀ (ls : List (Loc Ty × Ty)) (rs : List (Place × (Owned → List ObjId))),
       releasesMatch tc val st act ls rs = true → ∀ l t, (l, t) ∈ ls →
@@ -2185,6 +2197,7 @@ private theorem nodeCaptures_names (c : Ctx Ty) (val : Valuation) (act : ActId)
   simpa [nodeCaptures, capturesThrough, List.map_reverse] using
     captureFold_names c val act before ⟨a, 0, 0, []⟩ evs
 
+omit [DecidableEq Ty] in
 /-- Every capture's binding holds a reference after the step: the last
 capture of each name holds its selection there. -/
 private theorem captures_held {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : ActId}
@@ -2344,6 +2357,7 @@ private theorem reserved_name (kind : String) (i : Nat) : machineName (tempName 
   rw [String.append_assoc]
   simp [machineName, h]
 
+omit [DecidableEq Ty] in
 /-- A body declares no argument temporary: its names are not machine names. -/
 private theorem arg_undeclared {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) (i : Nat) : b.decl? (tempName "arg" i) = none := by
@@ -2360,6 +2374,7 @@ private theorem arg_undeclared {prog : OwnProgram Ty} {b : Body Ty} (hn : namesF
     rw [reserved_name] at hx'
     simp at hx'
 
+omit [DecidableEq Ty] in
 /-- What the frame's agreement on entry to the node says of a root that holds
 release work. -/
 private theorem seed_cases {store : Store} {b : Body Ty} {act : ActId} {a : AState Ty}
@@ -2384,6 +2399,7 @@ private theorem seed_cases {store : Store} {b : Body Ty} {act : ActId} {a : ASta
   · exact .inr (.inl ⟨Option.isNone_iff_eq_none.mp ht.1, ht.2⟩)
   · exact .inr (.inr hq)
 
+omit [DecidableEq Ty] in
 /-- `ownersLive` from what each root and each pending destination holds. -/
 private theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes releasing : List Place}
     {a : AState Ty}
@@ -2405,12 +2421,12 @@ private theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes rel
         have hr' : r = .binding a' x := by simpa using hsome.symm
         subst hr'
         cases hv : store.root? (.binding a' x) with
-        | none => simp [hv]
+        | none => simp
         | some h =>
           cases hw : h.releaseWork with
-          | false => simp [hv, hw]
+          | false => simp [hw]
           | true =>
-            simp only [hv, hw, Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true,
+            simp only [hw, Bool.not_true, Bool.false_or, Bool.or_eq_true, Bool.and_eq_true,
               List.any_eq_true, List.mem_range, beq_iff_eq]
             rcases hroot x h hv hw with ⟨t, hd, hl⟩ | ⟨hd, i, hi, hx⟩ | ⟨q, hq, hqr⟩
             · exact .inl (.inl (by rw [hd]; exact List.contains_iff_mem.mpr hl))
@@ -2423,9 +2439,9 @@ private theorem owners_of {store : Store} {b : Body Ty} {act : ActId} {holes rel
     cases hqr : q.root with
     | binding a' x =>
       cases hg : store.get? q with
-      | none => simp [hqr, hg]
-      | some h => simp [hqr, hg, hholes q hq h hg]
-    | _ => simp [hqr]
+      | none => simp
+      | some h => simp [hholes q hq h hg]
+    | _ => simp
 
 /-- Only live owners, argument temporaries and places owed release hold
 release work after an ordinary node's step, and its pending destination

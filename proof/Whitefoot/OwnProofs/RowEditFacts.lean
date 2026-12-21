@@ -17,7 +17,7 @@ namespace Kernel.RowEditEvents
 variable {Ty : Type} [DecidableEq Ty]
 
 /-- No measure is on any location a place resolves to. -/
-def Kept (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop :=
+def Kept (_c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) : Prop :=
   ∀ l ∈ resolve a p, l.throughMeasure = false
 
 /-- What the program's form says of one event. -/

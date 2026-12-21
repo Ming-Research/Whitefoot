@@ -437,6 +437,7 @@ theorem anchor_pre (xs : List (Loc Ty)) (steps : List (StepR Ty)) :
 omit [DecidableEq Ty] in
 theorem known_root (l : Loc Ty) : l.known.root = l.root := by cases l <;> rfl
 
+omit [DecidableEq Ty] in
 theorem asOwn_stable {P : Loc Ty → Prop} (t : Nat × String) (hs : StableAt t P) {l : Loc Ty} (h : P l) :
     P (l.asOwn t) := by
   cases l <;> first | exact h | exact hs h rfl (List.prefix_refl _)
@@ -641,6 +642,7 @@ theorem Good.invalidate (ha : Good allow a) (c : Ctx Ty) (e : InvEv (Loc Ty) Str
   intro x hx
   split <;> exact ⟨rfl, ha.holders.paths x hx⟩
 
+omit [DecidableEq Ty] in
 theorem Good.withBoundWrites (ha : Good allow a) (ws : List (BoundWrite Ty)) :
     Good allow { a with boundWrites := ws } :=
   ⟨ha.liveScope, ha.liveNodup, ha.holders⟩
@@ -1511,6 +1513,7 @@ theorem headerSteps_prefix {h : Nat} {g : String} {r : SRoot} {pre : List StepTa
   rw [headerSteps_append]
   exact List.prefix_append _ _
 
+omit [DecidableEq Ty] in
 /-- A predicate that survives shortening survives it after the conversion. -/
 theorem stable_atHeader {P : Loc Ty → Prop} {h : Nat} {g : String} (hs : StableAt (h, g) P) :
     StableAt (h, g) (fun l => P (l.atHeader h g)) := by

@@ -136,10 +136,11 @@ theorem RowAccess.valid_at_bind {d : RowRun C P Ty} (x : RowAccess d) {r : Root}
     Creation.append_nil]
   exact refValid_push_bind _ _ rfl
 
+omit [DecidableEq Ty] in
 /-- The access that writes the binder of an atomic begin is the last access of the row. -/
 theorem atomic_right_nil {L : List (SAccess Ty)} {r w sa : SAccess Ty} {left right : List (SAccess Ty)}
     (inside : L ++ [r, w] = left ++ sa :: right)
-    (reads : ∀ y ∈ L ++ [r], y.kind = .read) (wk : w.kind = .write) (hs : sa.kind = .write) :
+    (reads : ∀ y ∈ L ++ [r], y.kind = .read) (_wk : w.kind = .write) (hs : sa.kind = .write) :
     right = [] := by
   cases right with
   | nil => rfl
@@ -289,6 +290,7 @@ theorem holdsFitExcept_congr {tc : TypeCells Ty} {u s : Store} {t : Ty} {q : Pla
   unfold holdsFitExcept
   rw [same]
 
+omit [DecidableEq Ty] in
 theorem selFitsExcept_congr {tc : TypeCells Ty} {u s : Store} {t : Ty} {holes : List Place} {sel : Sel}
     (same : ∀ q ∈ sel.places, u.get? q = s.get? q) :
     selFitsExcept tc u holes t (some sel) = selFitsExcept tc s holes t (some sel) := by
@@ -550,7 +552,7 @@ theorem qualified_parts {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty
     | ref =>
       cases hs : held.sel? with
       | none => simp [hd, hs] at h
-      | some sel => exact ⟨t, sel, by simp [hd], by simp [hs], by simpa [hd, hs] using h⟩
+      | some sel => exact ⟨t, sel, by simp, by simp, by simpa [hd, hs] using h⟩
 
 /-- A reference variable that holds a qualified selection of existing places has typed
 positions. -/

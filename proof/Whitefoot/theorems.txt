@@ -930,6 +930,7 @@ MemberJoinObjects L12 open
 ObjectRootSteps L12 proved objectRootSteps
 AbsentRootsEmpty L12 proved absentRootsEmpty
 JoinChildrenFresh L12 proved joinChildrenFresh
+# #1643 ConcurrencyProof/ObjectRoots.lean (`absentStateRootsEmpty`)
 AbsentStateRootsEmpty L12 proved absentStateRootsEmpty
 # #1600 ConcurrencyProof/JoinObjectInputs.lean
 JoinObjectInputsHold L12 proved joinObjectInputsHold

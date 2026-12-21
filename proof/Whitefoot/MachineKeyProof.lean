@@ -171,7 +171,7 @@ private theorem Fixed.launch (s o : StrandId) (site : Nat) (cells : List Cell) (
     apply ih
     unfold startNext
     apply Fixed.emit
-    exact h.append rfl rfl rfl rfl (by simp [ResultWalk, startBase])
+    exact h.append rfl rfl rfl rfl (by simp [ResultWalk])
 
 private theorem Fixed.inOrder (o : StrandId) (site : Nat)
     (entries : List (P × List (String × Held))) (i : Nat) (h : Fixed hdr W m) :

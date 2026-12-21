@@ -119,6 +119,7 @@ theorem hloc_of_eq (hf : WalkFacts Z s) (h : SameOn Z s s') {tc : TypeCells Ty} 
   exact List.any_eq_true.mpr ⟨l0, hl0,
     locHolds_local hf h hact l0 (heldIn_targets hh ht) (heldIn_base hh) (held_ne ht) hl0'⟩
 
+omit [Code C P] in
 /-- A frame of a strand whose reads lie under `Z` agrees after a step that
 leaves the roots `Z` names as they were, appends events none of which names one
 of them, and gives the frame a valuation that keeps or carries the old one's.
@@ -226,6 +227,7 @@ theorem suspendedAgree_local {R : Realized C P Ty} {m m' : Machine P} {frames : 
       suspendedAgree_local hT hW rest (holes ++ above.dests) g hg
         (fun x hx => hrest x (List.mem_cons_of_mem _ hx)) h3⟩
 
+omit [Code C P] in
 theorem stackAgrees_local {R : Realized C P Ty} {m m' : Machine P} {releasing : List Place} :
     ∀ (frames : List (Frame P)),
       (∀ g ∈ frames, ∀ holes rel, R.FrameAgreesAt m frames g holes rel →

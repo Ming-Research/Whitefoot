@@ -1873,7 +1873,7 @@ private theorem runRow [Code C P] {c : C} {env : Env} {t : Strand P} {e : List E
 /-- A launch step creates no object and no creation count: its row, then its
 control, which starts the members, change neither the records nor the
 creations an origin has made. -/
-private theorem launchLife [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame P}
+private theorem launchLife [Code C P] {_c : C} {env : Env} {t : Strand P} {f : Frame P}
     {fs : List (Frame P)} {store : Store} {evs : List RowEvent}
     {entries : List (P × List (String × Held))} {cells : List Cell} {next : P}
     {accs : List Access} {eff e : List Effect} (ok : ValidAny o r m) (abs : Abs r (life m o))
