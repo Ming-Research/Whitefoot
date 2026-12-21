@@ -264,80 +264,77 @@ end EntryBoundary
 
 namespace MemberEntry
 
--- B declares a type parameter, which no record the parser forms can do,
--- and its entry passes T to helper. C's entry forwards B::run. The
--- member's arguments reach C through B's expansion, though no name
--- token of C's entry selects B for `ClosedBindings` (O5168).
-private def inner : BindEntry :=
-  { member := "run", fn := here "helper", targs := [tyN "T"], site := cat 30 35 }
+-- With `generic`, B declares a type parameter, which no record the
+-- grammar forms does, and its entry passes T to helper; otherwise the
+-- entry passes u8. C's entry forwards B::run, so C reads B's entry
+-- through the member's name alone, with no name token of B (O5168).
+-- The scope premise excludes the first program as a whole.
+private def inner (generic : Bool) : BindEntry :=
+  { member := "run", fn := here "helper", site := cat 30 35,
+    targs := [if generic then tyN "T" else tyP "u8"] }
 private def relay : BindEntry :=
   { member := "run", fn := ⟨.here, ["B", "run"]⟩, site := cat 50 55 }
 private def iface := ifaceView "I" [{ name := "run", sig := unitSigW, site := cat 4 8 }] (cat 2 9)
-private def bound : DeclView :=
-  { bindingView "B" "I" [] [inner] (cat 20 38) with header := { generics := [{ name := "T" }] } }
+private def bound (generic : Bool) : DeclView :=
+  { bindingView "B" "I" [] [inner generic] (cat 20 38) with
+    header := { generics := if generic then [{ name := "T" }] else [] } }
 private def outer := bindingView "C" "I" [] [relay] (cat 40 58)
-private def prog := constructed
-  [.decl iface, .decl (unitFnAt "helper" 10 [{ name := "A" }]), .decl bound, .decl outer]
-private def scope (d : DeclView) : NameScope :=
-  NameScope.of fixtureParams l3Fixture prog bundleModule constructedFile d
+private def prog (generic : Bool) := constructed
+  [.decl iface, .decl (unitFnAt "helper" 10 [{ name := "A" }]), .decl (bound generic), .decl outer]
+private def scope (generic : Bool) (d : DeclView) : NameScope :=
+  NameScope.of fixtureParams l3Fixture (prog generic) bundleModule constructedFile d
 private def helperRef : DeclRef := .decl bundleModule "helper"
-private def escaped : Argument := .function helperRef [.typeParam 0]
-private def items : List TyW := referentItems (scope outer) none relay.site (entryItem relay)
+private def items (generic : Bool) : List TyW :=
+  referentItems (scope generic outer) none relay.site (entryItem relay)
+private def held (generic : Bool) : Argument :=
+  .function helperRef [if generic then .typeParam 0 else .int 8 false]
 
-#eval argumentsPass fixtureParams l3Fixture prog
-#eval (argumentFaults (scope bound)).map (·.2.rule)
-#eval (argumentFaults (scope outer)).map (·.2.rule)
-#eval FullArguments.read (scope outer) none relay.site items
-#eval FullArguments.read (scope bound) none inner.site [entryItem inner]
-#eval (expansionItems outer).map (·.2.2)
-
-private def escapes : Bool :=
-  decide (bundleModule ∈ prog.unitModules) && argumentsPass fixtureParams l3Fixture prog &&
-    decide (EntryIntact relay) && items == [[.fnArg ⟨.here, ["B", "run"]⟩ 0]] &&
-    (match FullArguments.read (scope outer) none relay.site items with
-     | some [.function r [.typeParam 0]] => r == helperRef
+-- Both programs pass the checks, and C's entry reads the member's
+-- arguments. Only the generic one names a parameter C does not have.
+private def reads (generic : Bool) : Bool :=
+  decide (bundleModule ∈ (prog generic).unitModules) &&
+    argumentsPass fixtureParams l3Fixture (prog generic) &&
+    decide (EntryIntact relay) && items generic == [[.fnArg ⟨.here, ["B", "run"]⟩ 0]] &&
+    (match FullArguments.read (scope generic outer) none relay.site (items generic) with
+     | some [.function r [.typeParam 0]] => r == helperRef && generic
+     | some [.function r [.int 8 false]] => r == helperRef && !generic
      | _ => false) &&
-    functionHeader (scope outer) helperRef == some [.ty] && header (scope outer) == [] &&
-    !fullArgument (scope outer) (header (scope outer)) escaped
+    functionHeader (scope generic outer) helperRef == some [.ty] &&
+    header (scope generic outer) == [] &&
+    fullArgument (scope generic outer) (header (scope generic outer)) (held generic) == !generic
 
-#guard escapes
+#guard reads true && reads false
 
-private theorem relayItem : entryItem relay = [.fnArg ⟨.here, ["B", "run"]⟩ 0] := by
-  simp only [entryItem]
-  rw [if_pos (by decide)]
-  rfl
-
--- The only token of C's entry is a function argument, so no binding
--- is selected and the premise holds of the member's list.
-example : ClosedBindings (scope outer) none relay.site [entryItem relay] := by
-  have none_selected : ∀ r b src,
-      ¬ SelectsBinding (scope outer) none relay.site [entryItem relay] r b src := by
-    rintro r b src ⟨w, hw, q, hq, -⟩
-    rw [relayItem, List.mem_singleton] at hw
-    subst hw
-    simp at hq
-  intro b h
-  cases h with
-  | here _ _ _ _ r _ src sel => exact (none_selected r b src sel).elim
-  | args _ _ _ _ r b' src _ _ _ sel => exact (none_selected r b' src sel).elim
-  | entry _ _ _ _ r b' src _ _ sel => exact (none_selected r b' src sel).elim
-
--- The checks pass, the member's list is written at C's entry, and its
--- argument names a parameter C does not have.
-example (ok : escapes = true) :
-    ArgumentsPass (scope outer).pr (scope outer).l3 (scope outer).p ∧
-      ArgumentUse (scope outer) relay.site escaped ∧
-      fullArgument (scope outer) (header (scope outer)) escaped = false := by
-  simp only [escapes, Bool.and_eq_true] at ok
+-- The generic program reaches a use whose argument names a parameter
+-- C lacks. The local premise this replaced held at C's entry, since no
+-- name token selects B there (proof run 50748309390).
+example (ok : reads true = true) :
+    ArgumentsPass (scope true outer).pr (scope true outer).l3 (scope true outer).p ∧
+      ArgumentUse (scope true outer) relay.site (held true) ∧
+      fullArgument (scope true outer) (header (scope true outer)) (held true) = false := by
+  simp only [reads, Bool.and_eq_true] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨_, pass⟩, _⟩, _⟩, read⟩, _⟩, _⟩, full⟩ := ok
   refine ⟨argumentsPass_sound _ _ _ pass, ?_, by simpa using full⟩
   refine .inr (.inl ⟨none, entryItem relay,
     .inr ⟨rfl, relay, List.mem_cons_self .., rfl, rfl⟩, ?_⟩)
   split at read <;> try contradiction
-  rename_i r eq
-  have same : r = helperRef := beq_iff_eq.mp read
-  subst same
-  exact ⟨[escaped], FullArguments.reads.1 _ _ _ _ _ eq, List.mem_singleton_self _⟩
+  · rename_i r eq
+    simp only [Bool.and_true] at read
+    have same : r = helperRef := beq_iff_eq.mp read
+    subst same
+    exact ⟨[held true], FullArguments.reads.1 _ _ _ _ _ eq, List.mem_singleton_self _⟩
+  · simp at read
+
+-- The premise fails for the generic program: B, which C's member name
+-- selects, declares T.
+set_option maxRecDepth 4096 in
+example : ¬ BindingHeadersEmpty (prog true) := by
+  intro headers
+  have empty := BindingHeadersEmpty.target (sc := scope true outer) (pt := none)
+    (s := relay.site) (q := here "B") (r := .decl bundleModule "B") (b := bound true)
+    (src := scope true (bound true)) headers rfl rfl
+  change [({ name := "T" } : Generic)] = [] at empty
+  cases empty
 
 end MemberEntry
 
@@ -384,7 +381,7 @@ example : ¬ UseBindings (context false (caller false)) (caller false).site (.ty
   intro h
   have valid := (h.member rfl 0 (param false) (.decl Kernel.bundleModule "I") (context false iface)
     rfl rfl member (List.mem_cons_self ..) (tyN "T") (List.mem_cons_self ..)
-    (.typeParam 0) (written false) rfl).1
+    (.typeParam 0) (written false) rfl)
   exact (by decide : (param false).kind ≠ "interface") valid
 
 set_option maxRecDepth 4096 in
@@ -434,23 +431,21 @@ private def boxDecl (generic : Bool) (i : Nat) : DeclView :=
   ((boxedBinding generic).view mvFile).decls.getD i default
 
 private def boxScope (generic : Bool) := receiver generic (boxDecl generic 2)
-private def boxItems := [tyN "Box" [tyN "B"]]
 
+-- B, which the receiver's field type names, declares T.
 set_option maxRecDepth 4096 in
-example : ¬ ClosedBindings (boxScope true) none (vsite 56 70) boxItems := by
-  intro closed
-  have selected : SelectsBinding (boxScope true) none (vsite 56 70) boxItems
-      (.decl Kernel.bundleModule "B") (boxDecl true 1) (receiver true (boxDecl true 1)) :=
-    ⟨_, List.mem_cons_self .., here "B", List.mem_cons_of_mem _ (List.mem_cons_self ..), rfl, rfl⟩
-  have empty := closed _ (.here _ _ _ _ _ _ _ selected)
+example : ¬ BindingHeadersEmpty (boxScope true).p := by
+  intro headers
+  have empty := BindingHeadersEmpty.target (sc := boxScope true) (pt := none)
+    (s := vsite 56 70) (q := here "B") (r := .decl Kernel.bundleModule "B") (b := boxDecl true 1)
+    (src := receiver true (boxDecl true 1)) headers rfl rfl
   change [({ name := "T" } : Generic)] = [] at empty
   cases empty
 
 -- The scope premise reads only the binding headers, even in the
 -- presence of a generic interface and the fixture's process file.
 set_option maxRecDepth 4096 in
-example : ClosedBindings (boxScope false) none (vsite 56 70) boxItems := by
-  apply closedBindings_of_headers
+example : BindingHeadersEmpty (boxScope false).p := by
   intro f d hd kind
   let valid (x : DeclView) := if x.kind = .binding then x.header.generics.isEmpty else true
   have ok : ((boxedBinding false).view f).decls.all valid = true := by

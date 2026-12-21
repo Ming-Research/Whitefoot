@@ -251,44 +251,20 @@ structure NominalReports (sc : NameScope) : Prop where
   origins : ∀ s a id xs sel ks, SelectedUse sc s a id xs sel →
     nominalHeader sc id = some ks → fitsNominal sc id xs = false → sel.report id ks xs
 
-/-- Follow only bindings read by this use. For a forwarded member the
-receiver must introduce the group whose binders it forwards. -/
+/-- The program's bindings declare no parameters, and a forwarded
+member's receiver introduces the group whose binders it forwards. -/
 structure UseBindings (sc : NameScope) (s : Site) (a : Argument) : Prop where
-  written : ∀ pt w, WrittenItem sc pt s w → ItemAt sc pt s w a →
-    ClosedBindings sc pt s (referentItems sc pt s w)
+  headers : BindingHeadersEmpty sc.p
   member : s = sc.d.site → ∀ (gi : Nat) g r (src : NameScope), sc.d.header.generics[gi]? = some g →
     groupScope sc g = some (r, src) → ∀ mem ∈ src.d.members, ∀ w ∈ signatureTypes mem.sig,
     ∀ b, ItemAt src none mem.site w b → substitute (forwards sc gi g) b = some a →
-    g.kind = "interface" ∧ ClosedBindings src none mem.site (referentItems src none mem.site w)
-  call : ∀ i c, (i, c) ∈ sc.d.writtenCalls → s = c.site → TargetOf sc i c a →
-    ClosedBindings sc (some i) s c.targs
-  construction : ∀ pt (c : Modules.CallW),
-    ((∃ i, pt = some i ∧ (i, c) ∈ sc.d.writtenCalls) ∨ (pt = none ∧ c ∈ sc.d.initializerCalls)) →
-    s = c.site → ∀ id xs, a = .nominal id xs → Expands sc pt s c.bare xs →
-    ClosedBindings sc pt s c.bare
+    g.kind = "interface"
 
 theorem SourceFormat.useBindings {sc : NameScope} (source : SourceFormat sc.p)
     (valid : ∀ g ∈ sc.d.header.generics, SourceRecord.genericParam g = true) (s : Site)
-    (a : Argument) : UseBindings sc s a := by
-  constructor
-  · intro pt w _ _
-    exact source.closedBindings (sc := sc) _ _ _
-  · intro _ gi g r src hg group mem _ w _ b _ _
-    refine ⟨introduction_kind (valid g (List.mem_of_getElem? hg)) group, ?_⟩
-    have same : src.p = sc.p := by
-      unfold groupScope at group
-      split at group <;> try contradiction
-      split at group <;> try contradiction
-      split at group <;> try contradiction
-      obtain ⟨u, scope, eq⟩ := Option.map_eq_some_iff.mp group
-      cases eq
-      obtain ⟨⟨m, f⟩, _, rfl⟩ := Option.map_eq_some_iff.mp scope
-      rfl
-    exact SourceFormat.closedBindings (sc := src) (same.symm ▸ source) _ _ _
-  · intro i c _ _ _
-    exact source.closedBindings (sc := sc) _ _ _
-  · intro pt c _ _ id xs _ _
-    exact source.closedBindings (sc := sc) _ _ _
+    (a : Argument) : UseBindings sc s a :=
+  ⟨source.bindingHeaders, fun _ gi g _ _ hg group _ _ _ _ _ _ _ =>
+    introduction_kind (valid g (List.mem_of_getElem? hg)) group⟩
 
 /-- Projection to a field needs the scope of every parameter and the
 kind list of every nominal. Function nodes contribute their children. -/
@@ -394,8 +370,8 @@ structure ExpansionWitnesses (sc : NameScope) : Prop where
     (∃ xs, Expands sc (some i) c.site c.targs xs) ∧
     (∃ ys, Expands sc (some i) c.site c.bare ys)
 
-def ListScope (sc : NameScope) (s : Site) (ws : List Modules.TyW) (xs : List Argument) : Prop :=
-  ClosedBindings sc none s ws → ListHeaders sc xs → fullList sc (header sc) xs = true
+def ListScope (sc : NameScope) (xs : List Argument) : Prop :=
+  BindingHeadersEmpty sc.p → ListHeaders sc xs → fullList sc (header sc) xs = true
 
 /-- Existing applications are compared before asking about the scope
 of the parameters in them. A missing callable signature supplies no
@@ -419,18 +395,18 @@ structure UseChecks (sc : NameScope) : Prop where
 structure KindChecks (sc : NameScope) : Prop where
   binding : ∀ q items, sc.d.bindsTo = some (q, items) →
     ∀ dst xs, BindingResult sc q items dst xs → xs.map Argument.kind = header dst ∧
-      ListScope sc (sc.d.sitesAt 0 0 sc.d.site).argument items xs
+      ListScope sc xs
   initializer : ∀ c ∈ sc.d.initializerCalls, ∀ id xs, InitializerResult sc c id xs →
-    nominalHeader sc id = some (xs.map Argument.kind) ∧ ListScope sc c.site c.bare xs
+    nominalHeader sc id = some (xs.map Argument.kind) ∧ ListScope sc xs
   uses : UseChecks sc
 
 def BindingApplication (sc : NameScope) : Prop :=
   ∀ q items, sc.d.bindsTo = some (q, items) → ∃ dst xs, BindingResult sc q items dst xs ∧
-    xs.map Argument.kind = header dst ∧ ListScope sc (sc.d.sitesAt 0 0 sc.d.site).argument items xs
+    xs.map Argument.kind = header dst ∧ ListScope sc xs
 
 def InitializerChecks (sc : NameScope) : Prop :=
   ∀ c ∈ sc.d.initializerCalls, ∃ id xs, InitializerResult sc c id xs ∧
-    nominalHeader sc id = some (xs.map Argument.kind) ∧ ListScope sc c.site c.bare xs
+    nominalHeader sc id = some (xs.map Argument.kind) ∧ ListScope sc xs
 
 structure ApplicationChecks (sc : NameScope) : Prop where
   reports : ApplicationReports sc
