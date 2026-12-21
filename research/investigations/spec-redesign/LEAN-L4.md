@@ -181,7 +181,7 @@ and takes a parallel part's statement as a premise.
 | 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
 | 6c2b (item 1575), occupancy at a selected place | `OwnProofs/` | `RowSelectedOccupied` for projection from a binding, a reached target or the state of an open statement | 4b's proved `rowEntryHolder`, 4c's `RowLastBinding` and `RowBindingOccupied`, 5b's `RowInvalidationSound` and 6b's `RowSelectionKept` |
 | 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/` | `RowOuterEntryOccupied` for restoring the shape of a containing value | The prefix, coverage and state source lemmas in “Preserving an outermost entry slot with the input root types” below |
-| 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, and the open statements `OpenStateRootTyped` and `RowDestsNoSlots` ("Proof obligations after that choice", item 3) |
+| 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, and the open statement `OpenStateRootTyped` ("Proof obligations after that choice", item 3); `RowOwners.dest_holds` keeps the holes clear of a storage's slots component (#1647) |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
@@ -979,9 +979,10 @@ to continuous holding across calls, transfers and exits.
 
 **Result for item 3 (#1577).** `OwnProofs/RowHeldFit.lean` proves
 `rowHeldFit_of_occupied : RowSelectedOccupied → RowOuterEntryOccupied →
-RowEntriesTyped → OpenStateRootTyped → RowDestsNoSlots → RowHeldFit`
+RowEntriesTyped → OpenStateRootTyped → RowHeldFit`. At #1577 it also took
+`RowDestsNoSlots`
 ([proof run 50748569405](https://github.com/Ming-Research/Whitefoot/actions/runs/50748569405)
-on `d7ddb7a36`). Each selected place is exempt by the holes at the row's
+on `d7ddb7a36`), which #1647 removed (below). Each selected place is exempt by the holes at the row's
 end; or lies in the activation, where a live own-mode binding's fit is
 projected down (the binding is live by `validRootsLive`, and the holder's
 location is rooted there because entry targets lie outside, by
@@ -989,7 +990,7 @@ location is rooted there because entry targets lie outside, by
 the row keeps (`execRow_consts`); or is a member of `E` or the open state,
 or strictly below one, whose fit is projected; or lies above every member
 of `E` it holds, whose outermost members are restored, each counted filled
-by `RowOuterEntryOccupied`. Two premises are new open statements in
+by `RowOuterEntryOccupied`. #1577 added two open statements to
 `OwnProofs/Interface.lean`:
 
 * `OpenStateRootTyped`: at the row's end, the stack gives the open
@@ -1021,6 +1022,49 @@ by `RowOuterEntryOccupied`. Two premises are new open statements in
   not a counterexample. The work follows option 1 of question
   `slots-destination`: an open statement, for a later item to prove from
   the typing of an update's resolved target.
+
+**Result for `RowDestsNoSlots` (#1647).** The statement is gone, and no
+premise replaces it. The two exemptions differ only at a hole that is a
+storage's whole slots component. `Fixtures/OwnershipTesting.lean` shows
+this: such a hole exempts no slot from `fitsTyExcept`, while
+`holdsFitExcept` exempts the slot place under it. In the draft no place is
+such a component. A resolved place is a root and field, payload, index,
+range and page steps ([OWN-7], `spec/next/kernel-spec.md` line 1222). A
+reference's path has the same steps ([REF-1], line 1349). An update's
+target is a place named by such a path ([OP-12], line 1634). So the
+draft's text needs no change.
+
+The restoration now excludes such a hole by what the hole holds, not by its
+type. `restore_core`'s premise `slotsH` asks that no hole under the place
+holds an aggregate at a storage's slots component. The storage's own fit
+requires that component to hold one. `RowOwners.dest_holds` states what a
+pending destination holds at the row's end, from facts `rowOwnersLive`'s
+proof already read:
+
+* A call's, creation's, share's or join's destination is a whole binding
+  (`pending_shape`).
+* A consuming update's target is vacant (`update_vacant`, `vacant_run`).
+* A copying update's target has a primitive type (`land_update`, from
+  `resultsLandDead`), and what it holds fits that type (`fit_update`, from
+  `pendingFit`).
+
+`fitsF` keeps its definition; its docstring now states the convention.
+
+Routes weighed. Each was not taken for the reason given:
+
+* Proving the statement from the typing of an update's resolved target.
+  It needs two things. First, that the accesses after the target's read
+  keep the parent's address type. Second, for a copying update through a
+  reference variable, that the variable's selection is typed where it is
+  read, which reads an open statement. Its size was guessed at about 1000
+  lines.
+* Changing `fitsF` so that a hole at the slots component exempts every
+  slot. This changes a definition every merged fit proof reads, and works
+  in progress read it too. It would also give the model a case no program
+  can form.
+* Adding a typing check of the destination to the realization. This would
+  turn a fact the model can prove into an assumption about the
+  implementation.
 
 No counterexample to `RowHeldFit` was found, and no probe was run.
 The general lemmas the proof reads are each proved once beside the merged
