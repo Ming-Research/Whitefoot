@@ -422,6 +422,7 @@ theorem interfaceConstantsTyped_of (ea : ExpandedArguments) (unique : LookupUniq
   have typed := ConstTyping.interfaces ea unique lr formed (p.records.length + 1)
   refine ⟨typed m hm, ?_⟩
   intro writes
-  exact ConstTyping.program ea unique lr formed hm (ds := Modules.inventory p m) (fun _ h => h) typed
+  exact ConstTyping.program ea unique lr formed hm (ds := Modules.inventory p m) (fun _ h => h)
+    (ConstTyping.interfaces ea unique lr formed (interfaceDepth p))
 
 end Kernel

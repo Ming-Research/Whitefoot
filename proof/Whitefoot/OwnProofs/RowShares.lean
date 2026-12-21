@@ -2003,17 +2003,14 @@ theorem keeps_of (ob : Obligations d G)
   rw [out]
   exact shared_of_witnesses atEnd
 
-/-- A holder valid at an event boundary after a non-read access at a cover
-location, and that no record after the access rebinds, is carried by the
-access's event: that event writes no reference (`refWrites_of_cover`), and a
-later event before the boundary that wrote it would have recorded its binding
-after the access (`RowRun.source_records`). -/
-theorem carried_of_survives {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
-    (atEvent : x.atEvent pre e sa) (nonread : sa.kind ≠ .read)
-    {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} (cover : Loc.cover a t suf ∈ sa.locs)
+/-- A holder valid at an event boundary after an access of an event that
+writes no reference, and that no record after the access rebinds, is carried
+by that event: a later event before the boundary that wrote it would have
+recorded its binding after the access (`RowRun.source_records`). -/
+theorem carried_of_unwritten {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
+    (atEvent : x.atEvent pre e sa) (noWrites : refWrites e = [])
     {h : Holder Ty} (survives : x.SurvivesTo h) : Carried d pre e h := by
   obtain ⟨post, left, right, events, inside, count⟩ := atEvent
-  have noWrites : refWrites e = [] := refWrites_of_cover d.context _ _ e inside nonread cover
   obtain ⟨pre', s', prior', ⟨⟨rest', whole'⟩, counted', row', cut', exec'⟩, member', valid, tail, htail,
     unbound⟩ := survives
   have xCount : (RowEvent.accesses x.prior).length + 1 ≤ (RowEvent.accesses prior').length := by
@@ -2087,6 +2084,16 @@ theorem carried_of_survives {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e :
         obtain ⟨ev, hev, w⟩ := List.mem_flatMap.mp hit
         exact members ev (List.mem_cons_of_mem _ hev) w) valid member'
   exact ⟨before, valid, after, by rw [noWrites]; simp⟩
+
+/-- A holder valid at an event boundary after a non-read access at a cover
+location, and that no record after the access rebinds, is carried by the
+access's event: that event writes no reference (`refWrites_of_cover`). -/
+theorem carried_of_survives {x : RowAccess d.toRowRun} {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
+    (atEvent : x.atEvent pre e sa) (nonread : sa.kind ≠ .read)
+    {a : RPlace Ty} {t : Nat × String} {suf : List (StepR Ty)} (cover : Loc.cover a t suf ∈ sa.locs)
+    {h : Holder Ty} (survives : x.SurvivesTo h) : Carried d pre e h := by
+  obtain ⟨_, _, _, _, inside, _⟩ := id atEvent
+  exact carried_of_unwritten atEvent (refWrites_of_cover d.context _ _ e inside nonread cover) survives
 
 /-- `RowCoversApart` under the obligations: an access whose static access
 has a cover location passes REF-2's tests for any selection of a holder
