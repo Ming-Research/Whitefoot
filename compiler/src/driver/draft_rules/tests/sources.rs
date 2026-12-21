@@ -1,7 +1,9 @@
-//! [OP-17, REL-6] The draft front end can use the new checker's answers for
-//! operation domains, subscript bounds, range formations, written call
-//! requirements and postconditions. Functions with invariant records or
-//! range clauses keep the active verdict even when the walk answers them.
+//! [OP-17, REL-6, PRF-1] The draft front end can use the new checker's
+//! answers for operation domains, subscript bounds, range formations,
+//! written call requirements and postconditions, loop header and local
+//! invariants and local certificates. Functions with a type invariant's
+//! requirement, a carried record or a range clause keep the active verdict
+//! even when the walk answers them.
 
 use super::{MAIN, assert_accepted, cited_span, judge, rejected};
 use crate::RuleSet;
@@ -130,11 +132,11 @@ fn a_division_domain_not_derived_rejects_at_op_17_under_the_draft_rules() {
     }
 }
 
-/// The walk judges the local invariant [INV-1]. Its presence keeps the
-/// active verdict for the whole function, including the rejection of the
-/// call that uses the quotient under the later guard.
+/// [INV-1, REL-6] The walk judges the local invariant, and the new checker
+/// decides the function: the call that uses the quotient under the later
+/// guard, which the active checker rejects, is accepted.
 #[test]
-fn a_function_with_a_local_invariant_keeps_the_active_verdict_under_the_draft_rules() {
+fn a_function_with_a_local_invariant_is_decided_by_the_new_checker_under_the_draft_rules() {
     let source = "fn probe(dividend: i64, divisor: i64) -> result: unit pure contract {
   requires 1_i64 <= divisor;
 } {
@@ -149,22 +151,25 @@ fn a_function_with_a_local_invariant_keeps_the_active_verdict_under_the_draft_ru
     .to_owned()
         + AT_MOST
         + MAIN;
-    let (active, _) = rejected(&source, RuleSet::Active);
-    let ((draft, _), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
-    assert_eq!(draft.rule_id(), active.rule_id(), "{draft}");
-    assert_eq!(draft.kind_name(), active.kind_name(), "{draft}");
-    assert!(
-        matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::NotJudged(_), .. }]),
-        "{decisions:?}"
-    );
+    assert!(judge(&source, RuleSet::Active).is_err(), "the active checker rejects the call");
+    let (verdict, decisions) = decided(&source);
+    if let Err(failure) = verdict {
+        panic!("expected acceptance under the draft's rules, got {failure}");
+    }
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: true }], "{decisions:?}");
 }
 
 /// [FN-9, REL-6] The new checker judges the postcondition on the returned
-/// call's value. The local invariant keeps the function's active verdict,
-/// including the rejection of a return with no admitted datum.
+/// call's value. A parameter's type invariant keeps the function's active
+/// verdict, including the rejection of a return with no admitted datum.
 #[test]
 fn a_returned_call_the_new_checker_does_not_judge_keeps_the_active_rejection() {
-    let source = "fn bounded(n: u64) -> r: u64 pure contract {
+    let source = "struct Small {
+  v: u64;
+  invariant capped(small): small.v <= 9_u64;
+}
+
+fn bounded(n: u64) -> r: u64 pure contract {
   ensures r <= 5_u64;
 } {
   if n <= 5_u64 {
@@ -173,11 +178,10 @@ fn a_returned_call_the_new_checker_does_not_judge_keeps_the_active_rejection() {
   return 5_u64;
 }
 
-fn forward(n: u64) -> r: u64 pure contract {
+fn forward(n: u64, small: Small) -> r: u64 pure contract {
   requires n <= 9_u64;
   ensures r <= 5_u64;
 } {
-  invariant small: n <= 9_u64;
   return bounded(n: n);
 }
 "
@@ -190,7 +194,141 @@ fn forward(n: u64) -> r: u64 pure contract {
     assert_eq!(draft.kind_name(), Some("InvalidPostconditionReturn"), "{draft}");
     assert_eq!(cited, active_cited, "{draft}");
     assert!(
-        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::NotJudged(_), .. }]),
+        matches!(of(&decisions, "forward")[..], [Decision::Kept { why: Kept::TypeInvariant(_), .. }]),
+        "{decisions:?}"
+    );
+}
+
+/// A counted loop summing `step` per iteration under the header invariant
+/// `sum <= i`, `sum` starting at `start`, with `before` written first in the
+/// body.
+fn summed(start: &str, step: &str, before: &str) -> String {
+    format!(
+        "fn probe(values: &Array<u64, 4>, limit: u64) -> result: u64 reads(values) contract {{
+  requires limit <= 100_u64;
+}} {{
+  let sum = {start};
+  for (
+    i in 0_u64..limit,
+    invariant sum_bound: sum <= i
+  ) {{
+{before}    set sum = sum + {step};
+  }}
+  return sum;
+}}
+{MAIN}"
+    )
+}
+
+/// [REL-6, STATE-5] a loop header invariant not derived at one of its
+/// inputs rejects under REL-6 at the invariant, with the place, the
+/// instance and the disposition its payload states: at the next-header
+/// input where each iteration adds 2, and at the base input where the sum
+/// starts at 5.
+#[test]
+fn a_header_invariant_not_derived_at_an_input_rejects_at_rel_6_under_the_draft_rules() {
+    for (start, step) in [("0_u64", "2_u64"), ("5_u64", "1_u64")] {
+        let source = summed(start, step, "");
+        let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+        assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+        assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+        assert!(cited.contains("sum <= i"), "starting at {start}: {cited:?} in {failure}");
+        let text = format!("{failure}\n");
+        for field in ["\n  place: LoopHeaderInvariant\n", "\n  disposition: "] {
+            assert!(text.contains(field), "{field:?} in {text}");
+        }
+        assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+    }
+    assert_accepted(&summed("0_u64", "1_u64", ""), RuleSet::Draft);
+}
+
+/// [DIAG-4, STATE-5] the failure reported is the first the walk judges: a
+/// subscript in the body, judged after the base input and before the
+/// next-header input, comes before the header invariant that input breaks.
+#[test]
+fn a_body_subscript_is_reported_before_the_header_invariant_its_back_edge_breaks() {
+    let source = summed("0_u64", "2_u64", "    let read = values^[i];\n");
+    let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("OP-4"), "{failure}");
+    assert!(cited.contains("[i]"), "{cited:?} in {failure}");
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [REL-6] a local invariant not derived rejects under REL-6 at the
+/// invariant, its place a local invariant.
+#[test]
+fn a_local_invariant_not_derived_rejects_at_rel_6_under_the_draft_rules() {
+    let source = format!(
+        "fn probe(a: u64) -> result: u64 pure contract {{
+  requires a <= 10_u64;
+}} {{
+  invariant small: a <= 5_u64;
+  return a;
+}}
+{MAIN}"
+    );
+    let ((failure, cited), decisions) = decisions(|| rejected(&source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("UndischargedRelation"), "{failure}");
+    assert!(cited.contains("a <= 5_u64"), "{cited:?} in {failure}");
+    let text = format!("{failure}\n");
+    for field in ["\n  place: LocalInvariant\n", "\n  disposition: Unproved\n"] {
+        assert!(text.contains(field), "{field:?} in {text}");
+    }
+    assert_eq!(of(&decisions, "probe"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// [PRF-1, DER-3] a certificate whose target the basis already derives is
+/// redundant: the new checker rejects it under PRF-1 with the condition its
+/// payload states and a repair.
+#[test]
+fn a_redundant_certificate_rejects_at_prf_1_under_the_draft_rules() {
+    let source = include_str!(
+        "../../../../../tests/conformance/next/cases/prf1-neg-certificate-redundant-after-header-bound.wf"
+    );
+    let ((failure, _), decisions) = decisions(|| rejected(source, RuleSet::Draft));
+    assert_eq!(failure.rule_id(), Some("PRF-1"), "{failure}");
+    assert_eq!(failure.kind_name(), Some("UnprovedObligation"), "{failure}");
+    let text = format!("{failure}");
+    for field in ["[PRF-1]", "condition: "] {
+        assert!(text.contains(field), "{field:?} in {text}");
+    }
+    assert_eq!(of(&decisions, "scaled_bound"), [&Decision::Decided { accepted: false }], "{decisions:?}");
+}
+
+/// A function with a local invariant still keeps the active verdict where
+/// it also has a range clause or a parameter's type invariant.
+#[test]
+fn a_local_invariant_beside_a_range_clause_or_a_type_invariant_keeps_the_active_verdict() {
+    let ranged = format!(
+        "fn probe(a: &Array<u64, 8>, i: u64) -> r: u64 reads(a) contract {{
+  requires i < 8_u64;
+  requires forall small(k in 0_u64..8_u64): a^[k] <= 10_u64;
+}} {{
+  let x = a^[i];
+  invariant bounded: x <= 10_u64;
+  return x;
+}}
+{MAIN}"
+    );
+    let typed = format!(
+        "struct Leaf {{
+  v: u64;
+  invariant small(leaf): leaf.v <= 9_u64;
+}}
+
+fn probe(leaf: Leaf) -> r: u64 pure {{
+  let x = leaf.v;
+  invariant bounded: x <= 9_u64;
+  return x;
+}}
+{MAIN}"
+    );
+    let (_, decisions) = decided(&ranged);
+    assert!(matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::Range, .. }]), "{decisions:?}");
+    let (_, decisions) = decided(&typed);
+    assert!(
+        matches!(of(&decisions, "probe")[..], [Decision::Kept { why: Kept::TypeInvariant(_), .. }]),
         "{decisions:?}"
     );
 }

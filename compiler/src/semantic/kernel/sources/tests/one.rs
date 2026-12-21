@@ -368,3 +368,59 @@ fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split
         });
     }
 }
+
+/// [MSR-6, REL-2] at a generic function's symbolic instance a const generic
+/// is one symbolic constant, read in a local invariant and in the body alike:
+/// the invariant is answered and holds where its subscript lies within the
+/// array, and is not derived where the subscript is past its end [REL-4,
+/// REL-6]. The postcondition makes the symbolic instance one the check
+/// analyzes.
+#[test]
+fn a_const_generic_is_one_symbolic_constant_at_the_symbolic_instance() {
+    for (requirement, holds_there) in [("index <= 3_u64", true), ("index == 4_u64", false)] {
+        let items = format!(
+            "fn probe<const n: u64>(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 reads(rows) contract {{\n  requires {requirement};\n  ensures r == n;\n}} {{\n  invariant same: n + rows^[index].len == n + rows^[index].len;\n  return n;\n}}\n"
+        );
+        with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
+            assert!(sources.unanswered.is_empty(), "under {requirement}: {:?}", sources.unanswered);
+            let invariant = answer_of(kept, sources, RecordKind::LocalInvariant);
+            assert_eq!(invariant.outcome == Outcome::Proved, holds_there, "under {requirement}: {invariant:?}");
+            if holds_there {
+                let Some(Slot::Exits(exits)) = kept
+                    .function
+                    .obligations
+                    .iter()
+                    .position(|record| super::super::obligations::kind(&kept.function, record) == RecordKind::Postcondition)
+                    .map(|index| &sources.answers[index])
+                else {
+                    panic!("one postcondition record");
+                };
+                assert!(
+                    exits.iter().all(|exit| matches!(exit, ExitAnswer::Judged { answer, .. } if answer.outcome == Outcome::Proved)),
+                    "the returned const generic is the one the postcondition reads: {exits:?}"
+                );
+            }
+        });
+    }
+}
+
+/// [CONST-2] a read of a named constant's struct field is the integer the
+/// constant holds there, a field named `len` included [TYPE-5]: the
+/// narrowing conversion of the read 7 is defined, and of a field holding 300
+/// it is not.
+#[test]
+fn a_named_constant_s_field_read_is_the_integer_it_holds() {
+    for (length, defined) in [("7_u32", true), ("300_u32", false)] {
+        let items = format!(
+            "struct Span {{\n  len: u32;\n  cap: u16;\n}}\n\nconst fixed: Span = Span(len: {length}, cap: 9_u16);\n\nfn narrowed() -> r: u8 pure {{\n  let read = fixed.len;\n  let narrow = cvt::<u32, u8>(read);\n  return narrow;\n}}\n"
+        );
+        with_sources_of(&items, "narrowed", &mut one(), |kept, _, sources| {
+            let answer = answer_of(kept, sources, RecordKind::ConversionDomain);
+            if defined {
+                assert_eq!(answer.outcome, Outcome::Proved, "a field holding {length}: {answer:?}");
+            } else {
+                assert!(matches!(answer.outcome, Outcome::Open { .. }), "a field holding {length}: {answer:?}");
+            }
+        });
+    }
+}
