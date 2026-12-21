@@ -1,0 +1,62 @@
+name: tmp invariants cpu
+
+# Temporary (item 1665): wall, user and system seconds of each command of the
+# repository-invariants recipe on the gate's static runners, one at a time.
+# Deleted before the full check.
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  cpu:
+    name: cpu ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Time each command
+        shell: bash
+        run: |
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+          TIMEFORMAT='TIME real %R user %U sys %S'
+          t() {
+            echo "CMD $*"
+            { time "$@" >/tmp/out.txt 2>&1; } 2>&1 || true
+          }
+          t sh .github/test-run-check.sh
+          t sh .github/host-toolchain.sh --self-test
+          t bash .github/test-proof-check.sh
+          t bash .github/test-measure-build-cache.sh
+          t python3 .github/test-measure-lock.py
+          t python3 .github/check-research-inputs.py --self-test
+          t python3 .github/check-research-inputs.py
+          t python3 .github/check-measure-declaration.py --self-test
+          t python3 .github/check-measure-declaration.py
+          t bash .github/test-measurement-details.sh
+          t python3 .github/measure-firn.py --self-test
+          t python3 .github/recompute-time-budgets.py --self-test
+          t perl .github/shard-tests.pl --self-test
+          t sh .github/test-gate-matrix.sh
+          export WHITEFOOT_LOT_MANIFEST=not-a-batch
+          t sh .github/merge-base.sh --self-test
+          t sh .github/test-merge-base.sh
+          unset WHITEFOOT_LOT_MANIFEST
+          t sh .github/test-gate-scope.sh
+          t sh .github/test-completion-scratch.sh
+          t sh .github/test-gate-both-platforms.sh
+          t sh .github/test-compiler-release-retention.sh
+          t bash .github/test-check-runtime-frames.sh
+          t python3 .github/junit.py --self-test
+          t perl .github/check-english.pl --self-test
+          t perl .github/check-english.pl
+          t perl .github/check-manual-size.pl --self-test
+          t perl .github/check-manual-size.pl
