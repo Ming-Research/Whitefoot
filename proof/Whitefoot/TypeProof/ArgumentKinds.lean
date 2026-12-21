@@ -101,28 +101,37 @@ def UseTypes (sc : NameScope) : Prop :=
       ArgumentType (Inventory.ofProgram sc.pr sc.l3 sc.p) (boundsOf sc sc.d)
         ((header sc).count .const) t
 
-/-- The arguments a binding's own application supplies are written uses. -/
-def BindingItemsUsed (sc : NameScope) : Prop :=
+/-- The nominal and function nodes of an argument fit their headers. -/
+def ArgOk (sc : NameScope) (a : Argument) : Prop :=
+  (∀ id ys, Subterm a (.nominal id ys) → fitsNominal sc id ys = true) ∧
+  ∀ r ys ks, Subterm a (.function r ys) → functionHeader sc r = some ks →
+    ys.map Argument.kind = ks
+
+/-- The arguments a binding's own application supplies fit their headers. -/
+def BindingItemsOk (sc : NameScope) : Prop :=
   ∀ q items, sc.d.bindsTo = some (q, items) → ∀ dst xs, BindingResult sc q items dst xs →
-    ∀ x ∈ xs, Use sc sc.d.site x
+    ∀ x ∈ xs, ArgOk sc x
 
 /-! ## Assembly -/
 
 section
 variable {sc : NameScope}
 
-theorem nodeOk_of (nominals : UseNominals sc) (functions : UseFunctions sc)
-    {s a} (used : Use sc s a) (heads : FunctionHeaders sc a)
+theorem nodeOk_of {a} (ok : ArgOk sc a) (heads : FunctionHeaders sc a)
     (params : ∀ b, Subterm a b → paramIn (header sc) b = true) :
     ∀ b, Subterm a b → NodeOk sc (header sc) b := by
   intro b sub
   cases b with
-  | nominal id ys => exact nominals s a used id ys sub
+  | nominal id ys => exact ok.1 id ys sub
   | function r ys =>
     obtain ⟨ks, hk⟩ := Option.isSome_iff_exists.mp (heads r ys sub)
     show functionHeader sc r = some (ys.map Argument.kind)
-    rw [hk, functions s a used r ys ks sub hk]
+    rw [hk, ok.2 r ys ks sub hk]
   | _ => exact params _ sub
+
+theorem argOk_of (nominals : UseNominals sc) (functions : UseFunctions sc) {s a}
+    (used : Use sc s a) : ArgOk sc a :=
+  ⟨nominals s a used, functions s a used⟩
 
 theorem call_shape {s a} (call : Call sc s a) :
     (∃ r xs, a = .function r xs) ∨ ∃ k, a = .fnParam k := by
@@ -145,7 +154,8 @@ theorem uses_of (nominals : UseNominals sc) (functions : UseFunctions sc)
   directKinds := direct
   argumentKinds s a used r xs ks sub hk := functions s a (.inr used) r xs ks sub hk
   call s a call bound heads := by
-    have ok := nodeOk_of nominals functions (.inl call) heads (params s a (.inl call) bound)
+    have ok := nodeOk_of (argOk_of nominals functions (.inl call)) heads
+      (params s a (.inl call) bound)
     rcases call_shape call with ⟨r, xs, rfl⟩ | ⟨k, rfl⟩
     · have known : (directHeader sc r).isSome = true := by
         have h := heads r xs (.self _)
@@ -163,7 +173,8 @@ theorem uses_of (nominals : UseNominals sc) (functions : UseFunctions sc)
     · rw [fullCall]
       exact full_of sc _ _ ok
   argument s a used bound heads :=
-    full_of sc _ a (nodeOk_of nominals functions (.inr used) heads (params s a (.inr used) bound))
+    full_of sc _ a (nodeOk_of (argOk_of nominals functions (.inr used)) heads
+      (params s a (.inr used) bound))
   projection s a used bound := by
     intro b sub
     have ok := params s a (.inr used) bound
@@ -179,7 +190,7 @@ theorem uses_of (nominals : UseNominals sc) (functions : UseFunctions sc)
 theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults sc = [])
     (nominals : UseNominals sc) (functions : UseFunctions sc) (expand : ExpandParams sc)
     (params : UseParams sc) (direct : DirectKinds sc) (types : UseTypes sc)
-    (items : BindingItemsUsed sc) : KindChecks sc where
+    (items : BindingItemsOk sc) : KindChecks sc where
   binding q items' head dst xs read := by
     refine ⟨?_, ?_⟩
     · apply Classical.byContradiction
@@ -190,8 +201,7 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
     · intro headers heads
       apply fullList_of
       intro x hx b hb
-      have used := items q items' head dst xs read x hx
-      exact nodeOk_of nominals functions used (fun r ys sub => heads x hx r ys sub)
+      exact nodeOk_of (items q items' head dst xs read x hx) (fun r ys sub => heads x hx r ys sub)
         (expand headers _ _ _ _ read.2 x hx) b hb
   initializer c mem id xs read := by
     have used : Use sc c.site (.nominal id xs) :=
@@ -214,7 +224,7 @@ theorem kindChecks_of (reports : ApplicationReports sc) (clean : argumentFaults 
       apply fullList_of
       intro x hx b hb
       have sub : Subterm (.nominal id xs) b := .nominal _ _ _ _ hx hb
-      have ok := nodeOk_of nominals functions used
+      have ok := nodeOk_of (argOk_of nominals functions used)
         (fun r ys s' => by
           cases s' with
           | nominal _ _ y _ hy inner => exact heads y hy r ys inner)

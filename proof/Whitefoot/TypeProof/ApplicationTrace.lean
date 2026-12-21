@@ -366,7 +366,7 @@ private theorem application {root : Nat} {head : Nat → WTok} (v : InRecord sc)
 
 /-- `Selection.report` whose supplier is a declaration of the unit, of
 the same program as the use. -/
-def Selection.recorded (sc : NameScope) (sel : Selection) (id : DeclId) (ks : List Kind)
+def _root_.Kernel.L3.Selection.recorded (sc : NameScope) (sel : Selection) (id : DeclId) (ks : List Kind)
     (xs : List Argument) : Prop :=
   ∃ out before,
     ChildPath sel.original sel.path (.nominal id before) ∧
@@ -377,7 +377,7 @@ def Selection.recorded (sc : NameScope) (sel : Selection) (id : DeclId) (ks : Li
     NominalReport (argumentFaults out.sc) out id ks before ∧
     InRecord out.sc ∧ SameProgram out.sc sc
 
-theorem Selection.recorded.report {sc : NameScope} {sel : Selection} {id ks xs}
+theorem _root_.Kernel.L3.Selection.recorded.report {sc : NameScope} {sel : Selection} {id ks xs}
     (h : sel.recorded sc id ks xs) : sel.report id ks xs := by
   obtain ⟨out, before, child, via, supply, report, _⟩ := h
   exact ⟨out, before, child, via, supply, report⟩
