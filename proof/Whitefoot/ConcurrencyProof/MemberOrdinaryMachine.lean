@@ -55,6 +55,11 @@ structure AtPoint (m u : Machine P) : Prop where
   contexts : ∀ x, IsContext u x → IsContext m x
   live : ∀ t ∈ u.strands, t.completed = false → ∀ o ∈ t.reach.holding,
     ∃ ob, u.obj? o = some ob ∧ ob.live = true
+  /-- An object an unfinished strand reaches through a statement is held by
+  a strand of the machine: its own statement's, or the one its starter's
+  statement holds [SHARE-3]. -/
+  holders : ∀ t ∈ u.strands, t.completed = false → ∀ o ∈ t.reach.holding,
+    ∃ r ∈ u.strands, o ∈ r.holding
 
 /-- Facts about a single actual step of a source concerning strand `s`,
 with its events still present at the endpoint. A context may start or join
