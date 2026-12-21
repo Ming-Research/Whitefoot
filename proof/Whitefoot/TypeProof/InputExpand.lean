@@ -647,19 +647,49 @@ theorem expand_ok (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) :
     have ea := list_ok (item_ok C L ba)
     ⟨ba, ea, resolve_ok C L ba ea⟩
 
+/-! ## Covered token lists at every depth and memo -/
+
+/-- An item's expansion from covered tokens of a retained declaration's
+scope, at every depth and from every known memo, keeps the memo known
+and gives known types. -/
+theorem covered_item_keeps (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
+    {f : FileId} {d : DeclView} (h : retained p m n f d) (depth : Nat) {pt : Point} {site : Site}
+    {t : TyW} (cov : ∀ tok ∈ t, Covered (NameScope.of pr l3 p n f d) tok) :
+    Keeps pr l3 p m (expandItemAt depth (NameScope.of pr l3 p n f d) pt site t)
+      (fun res => ∀ xs, res = .ok xs → XKnown (key p m) xs) := by
+  have G : Good pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
+  exact keeps_weaken (item_ok C L (expand_ok C L depth).1 _ (good_base G) pt site t)
+    fun _ ok => ok G cov fun _ e => covered_written_known C L h cov e
+
+/-- A list's expansion from covered tokens of a retained declaration's
+scope, at every depth and from every known memo, keeps the memo known
+and gives known types. -/
+theorem covered_args_keeps (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
+    {f : FileId} {d : DeclView} (h : retained p m n f d) (depth : Nat) {pt : Point} {site : Site}
+    {items : List TyW} (cov : ∀ t ∈ items, ∀ tok ∈ t, Covered (NameScope.of pr l3 p n f d) tok) :
+    Keeps pr l3 p m (expandArgsAt depth (NameScope.of pr l3 p n f d) pt site items)
+      (fun res => ∀ xs, res.1 = some xs → XKnown (key p m) xs) := by
+  have G : Good pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
+  exact keeps_weaken ((expand_ok C L depth).2.1 _ (good_base G) pt site items)
+    fun _ ok => ok G cov fun t ht _ e => covered_written_known C L h (cov t ht) e
+
+/-- A covered argument list of a retained declaration expands to known
+types in the original program. -/
+theorem covered_expanded_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId}
+    {f : FileId} {d : DeclView} (h : retained p m n f d) {pt : Point} {site : Site} {items : List TyW}
+    (cov : ∀ t ∈ items, ∀ tok ∈ t, Covered (NameScope.of pr l3 p n f d) tok) :
+    ∀ xs, (expandArgs (NameScope.of pr l3 p n f d) pt site items).1 = some xs →
+      XKnown (key p m) xs :=
+  ((covered_args_keeps C L h (L3.FullArguments.bound p + 1) cov) [] (fun _ _ _ h _ => nomatch h)).2
+
 /-- A written argument list of a retained declaration expands to known
 types in the original program. -/
 theorem expanded_known (C : Checked pr l3 p u0) (L : Lookups pr l3 p m) {n : ModId} {f : FileId}
     {d : DeclView} (h : retained p m n f d) {pt : Point} {site : Site} {items : List TyW}
     (hw : ∀ t ∈ items, (pt, t, site) ∈ rawItems d) :
     ∀ xs, (expandArgs (NameScope.of pr l3 p n f d) pt site items).1 = some xs →
-      XKnown (key p m) xs := by
-  intro xs hx
-  have G : Good pr l3 p m (NameScope.of pr l3 p n f d) := ⟨n, f, d, h, rfl⟩
-  have hd := (decls_file (retained_decls h)).2
-  have ea := (expand_ok C L (L3.FullArguments.bound p + 1)).2.1 _ (good_base G) pt site items
-  have r := (ea [] (fun _ _ _ h _ => nomatch h)).2
-  exact r G (fun t ht => raw_covered C.source hd (hw t ht))
-    (fun t ht ty ok => written_known C L h (hw t ht) ok) xs hx
+      XKnown (key p m) xs :=
+  covered_expanded_known C L h fun t ht =>
+    raw_covered C.source (decls_file (retained_decls h)).2 (hw t ht)
 
 end Kernel.L3.ModuleInput
