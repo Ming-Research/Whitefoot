@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.ExitFrames
 import Whitefoot.OwnProofs.StateOrigins
+import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.OwnProofs.HoldingChanges
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.ReleaseOwners
@@ -35,8 +36,8 @@ variable {Ty : Type} {u v : Store} {t t' : History} {held held' : List ObjId} {a
   {b : Body Ty} {j : Nat} {a : AState Ty} {o : ObjId}
 
 theorem entryRecords_keep (q : Quiet act t t') (e : entryRecords t act b o) : entryRecords t' act b o := by
-  obtain ⟨x, ty, par, k, ts, base, last, sel⟩ := e
-  exact ⟨x, ty, par, k, ts, base, (q _).trans last, sel⟩
+  obtain ⟨x, k, ts, base, last, sel⟩ := e
+  exact ⟨x, k, ts, base, (q _).trans last, sel⟩
 
 theorem stateOrigin_keep (q : Quiet act t t') : stateOrigin held t act b j o → stateOrigin held t' act b j o
   | .inl l => .inl l
@@ -304,9 +305,9 @@ private theorem names_nodup {fn : Nat} {b : Body Ty} (reach : R.Reached m) (body
 
 private theorem binders_closed {fn : Nat} {b : Body Ty} {a : AState Ty} (reach : R.Reached m)
     (body : R.prog[fn]? = some b) (state : R.stateAt fn 0 = some a) :
-    ∀ x ∈ b.atomicBinders, (∃ h ∈ a.holders, h.name = x ∧ h.invalid = none) → labelAt b 0 = some (some x) := by
-  intro x hx hex
-  obtain ⟨h, hh, hname, valid⟩ := hex
+    ∀ x ∈ b.atomicBinders, ∀ h ∈ a.holders, h.name = x → h.invalid = none →
+      labelAt b 0 = some (some x) ∧ Joins.Has (fun l => l.root = .state x) h.targets := by
+  intro x hx h hh hname valid
   obtain ⟨t, par⟩ := entry_params reach body state h hh valid
   rw [hname] at par
   exact (binder_param reach body hx par).elim
@@ -345,7 +346,7 @@ theorem call_entry {entry n : P} {args : List (String × Held)} {dests : List Pl
     simp only [Held.sameRef, Bool.and_eq_true, beq_iff_eq] at same
     obtain ⟨⟨_, tseq⟩, baseeq⟩ := same
     obtain ⟨i, _, last, _⟩ := recordedAt reachN _ _ _ gety (tseq.trans ht)
-    refine ⟨h.name, t, par, i, ts, hy.base, last, ?_⟩
+    refine ⟨h.name, i, ts, hy.base, last, ?_⟩
     rw [baseeq]
     exact selts
   · intro i x t par o sel
@@ -511,5 +512,10 @@ theorem frameStateOrigins_of_landing : StateOriginsLanding → FrameStateOrigins
         exact originsAt_of_trackedAt (tracked_reheld
           (closed f (List.mem_cons_of_mem _ below) fn j b · pt hb) (k fn j b a pt hb ha))
   | host => simp only [mode] at ready
+
+/-- Block L4 (#1642): the origins of the states every frame uses, from the
+step of one row (#1641). -/
+theorem frameStateOrigins : FrameStateOrigins :=
+  frameStateOrigins_of_landing stateOriginsLanding
 
 end Kernel
