@@ -2529,16 +2529,22 @@ launch and `after`, and `AbsentStateRootsEmpty` gives no state root where there
 is no object. `JoinInputs.cuts` uses the same lemma at a later cut.
 
 **What the walk item has to prove.** `MemberChildSources` is open in `own`,
-`held`, `kept` and `cells`. Each needs one walk over every machine of
-`StepsAlone c env.solo z _ b.start _` that keeps the strand's reach (the holding
-stays the starter's, the redirects are nested layers over the child's copies
-and the starter's) and the locality of the references the run holds
-(`Lineage.Roots`, `Local`, `Redirects`); the invariants of #1119
-(`Lineage.State`, `Preserves`) are proved of actual runs, `PlaceSource.Inv`
-keeps neither reaches nor locality, and `JoinWrites.stepMoves` classifies only
-writes, so the walk is new (1500 to 3000 lines estimated). #1596 needs the same
-locality: state it as public reusable lemmas, and whichever of the two items
-merges later checks the combined commit. Particulars:
+`held`, `kept` and `cells`. Each needs facts about every machine of
+`StepsAlone c env.solo z _ b.start _`: the strand's reach (the holding stays the
+starter's, the redirects are nested layers over the child's copies and the
+starter's) and the references the run holds. #1596 (`JoinChildLocal.lean`,
+`MemberChildLocal`, proved) has since built the walk this needs a base for:
+`ChildLocal.walk` carries `ChildLocal.Inv r z b0 w` along the whole run, where
+`r` is the actual endpoint without the child's strands (`ChildLocal.below`),
+`Inv.state : Ordinary.State r w` is the #1119/#1120 invariant of the actual
+execution at every machine of the run (`ChildLocal.launchState` gives it at the
+launch, `soloStep` keeps it with `SoloRow` and `HandlesCountedIn`), and
+`Inv.trace` says each new event's place is local to the child. The walk item
+extends that invariant (or adds a second one beside it over the same `soloStep`
+case analysis: `rowCase`, `pendingCase`, `ctlQuiet`) with the reach and the
+object facts below, instead of building a walk from nothing; the estimate of
+1500 to 3000 lines predates it and should be taken again from that base.
+Particulars:
 - `held`: a row operand is checked by `Access.defined` and `admitted` needs
   `holding.contains o`, so the holding along the run gives the first case; the
   other `.state o` access is the creation write (`createdOutput`), `o =
@@ -2550,24 +2556,23 @@ merges later checks the combined commit. Particulars:
   private in `MemberObjectPlaces.lean`) gives the second conclusion. For
   `o ∉ b.starter.reach.holding` the holder is not the starter:
   `Strand.reach` gives `within` when `holding` is empty, and `handlesHeld`
-  counts only `st.holding`. `State.support` and `State.positive` find the
-  holder `r` and a positive count, but take `Ordinary.State m u`
-  (`MemberOrdinaryPath.lean:100`), which `ChildRun.newKey`'s `Lineage.State`
-  is not, and whose only proof along a run is the private `along`; a public
-  lemma in `MemberOrdinaryPath.lean`, built from `advances` and `along` as
-  `onPath` is, must give `Ordinary.State` or the holder conclusion at
-  `b.start` (inferred; confirm `along`'s hypotheses from `launch`). Then `r`
-  keeps `o` in its `holding` through the run (`r ≠ z`, because the child's
-  `holding` stays `[]` and `SoloRow` excludes `atomicBegin`, and a solo step
-  changes no other strand), `soloHandles` gives `handlesHeld ≥ 1`, and no end
-  of life of `o` ran.
+  counts only `st.holding`. `State.support` and `State.positive`
+  (`MemberOrdinaryPath.lean`) find a holder strand `r'` with `o ∈ r'.holding`
+  and a nonzero count from `Ordinary.State`, which `ChildLocal.Inv.state` has
+  at every machine `w` of the run, so the argument is made at the machine of
+  the cleanup rather than by tracking `r'` through the run: apply `State.support`
+  at `w` to the starter's strand (inferred: it is in `w.strands` with the
+  launch's reach, since a solo step changes only the child's strand), then
+  `State.positive` with `soloHandles` (`HandlesCountedIn w`), so `o` has a
+  handle at `w` and no end of life of `o` ran. No new public lemma in
+  `MemberOrdinaryPath.lean` is needed.
 - `own`: a binding `(x, j)` an access names has `x <+: o` for the frame origin
   `o` with `z <+: o`, so `z <+: x` or `x` lies strictly above `z`; the second
   case is `b.starter.reached p` by `Sound.safe`, `Local.redirect`,
-  `Local.under`. First check that `Roots` is preserved by every control kind
-  from `SoloRow`'s `RowSources` instead of `RowsStayLocalIn`; if it needs the
-  actual-run fields of `State`, fall back to a closure invariant over held
-  references.
+  `Local.under`. `ChildLocal.Inv.trace` (`Local r z a.place` of each event)
+  and `MemberChildLocal` already give the starter's side of every context;
+  check first how much of `own`'s second case they imply before proving it
+  again.
 - `cells`: the least checked claim: an ordinary access is at `p.redirectBy
   r.redirect` (`Operands`) or under a place a held reference selects
   (`LocalTo`), and the child's redirect holds `(cl.cell, copy)`, so neither is
