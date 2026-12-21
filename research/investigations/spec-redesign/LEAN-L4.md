@@ -8997,8 +8997,8 @@ this on every program of #1585 (`firstAtomic`, `statementInLoop`,
 `interference`, `passState` in both variants, `selfPass`, `emptyRange`,
 `extraTarget`), reading a strand that waits at a join or an atomic header at
 the point where it resumes, as the proof does. Two controls refuse it: with
-`.refParam` targets not allowed it fails on the callee's frame of `passState`,
-and with `.state` targets not allowed it fails on `firstAtomic`'s begin.
+`.refParam` targets not allowed it fails on `passState`, and with `.state`
+targets not allowed it fails on `firstAtomic`.
 What `RootOK` gives of a state is its kind only: `.state x` names the atomic
 binding, not the object `o` the actual selection names. #1628 has to tie the
 two by the holder's label, not by this tracking.
