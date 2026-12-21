@@ -213,7 +213,7 @@ theorem closed_header {sc : NameScope} (v : InRecord sc) {q : Modules.Path} {pt 
         rfl
       simp only [ApplicationReports.callableParams, functionParams, lookupOk, zero] at params
       rw [← params]
-      cases scopeOf sc id d <;> rfl
+      cases scopeOf sc r0 d <;> rfl
     all_goals (repeat' split at get) <;> cases get
   | prelude n =>
     simp only [FnArgTarget.ordinaryRef, Option.some.injEq] at ref
