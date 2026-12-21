@@ -283,7 +283,9 @@ theorem quietStep [Code C P] {c : C} {env : Env} {x x' : Machine P} {y : StrandI
                | exact StepWalk.goto_id _ _
            · first
                | rfl
-               | exact StepWalk.goto_pending _ _)
+               | exact hp.symm
+               | exact StepWalk.goto_pending _ _
+               | exact (StepWalk.goto_pending _ _).trans hp.symm)
 
 /-- A strand's queue stays quiet along a run alone whose rows do not wait. -/
 theorem quietRun [Code C P] {c : C} {env : Env} {y : StrandId} {inside : Machine P → Prop}
