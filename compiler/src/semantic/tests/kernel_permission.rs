@@ -369,6 +369,30 @@ fn a_certificate_with_steps_holds_where_its_steps_prove_the_pairs_apart() {
     );
 }
 
+const BOUNDED_APART: &str = "fn scatter_bounded(order: &[u64], twin: &[u64], mirror: &[u64], pos: &[u64], out: &[u64]) -> result: unit reads(mirror), writes(out) contract {\n  requires pos^.len == out^.len;\n  requires twin^.len == order^.len;\n  requires mirror^.len == twin^.len;\n  requires forall bounded(k in 0_u64..mirror^.len): mirror^[k] < out^.len;\n  requires forall again(k in 0_u64..mirror^.len): mirror^[k] == twin^[k];\n  requires forall same(k in 0_u64..twin^.len): twin^[k] == order^[k];\n  requires forall inv(k in 0_u64..order^.len) when order^[k] < out^.len: pos^[order^[k]] == k;\n} {\n  let count = mirror^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = mirror^[k];\n    if e < out^.len {\n      set out^[e] = k;\n    }\n  }\n  return unit;\n}\n";
+
+const UNIQUE_APART: &str = "fn distinct_slots(a: &[u64], out: &[u64]) -> result: unit reads(a), writes(out) contract {\n  requires forall bounded(k in 0_u64..a^.len): a^[k] < out^.len;\n  requires forall unique(p in 0_u64..a^.len, q in 0_u64..a^.len) when a^[p] == a^[q]: p == q;\n} {\n  let count = a^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use unique(i, j);\n    }\n  ) {\n    set out^[a^[k]] = k;\n  }\n  return unit;\n}\n";
+
+/// [PAR-3, PRF-2] one step names both iterations: the instance of a fact of
+/// two bound variables at `i` and `j`.
+#[test]
+fn a_step_may_name_both_iterations() {
+    let (outcome, groups) = judged(&format!("{UNIQUE_APART}{MAIN}"));
+    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let counted = only_loop(&functions, "distinct_slots");
+    assert_eq!(counted.apart, Some(Apart::Holds), "{outcome}\n{}", report(&functions, "distinct_slots"));
+}
+
+/// [PAR-3, PRF-2] the fixture of `a_certificate_with_steps_holds_where_its_steps_prove_the_pairs_apart`
+/// with the requirement that every element of `mirror` is within `out`.
+#[test]
+fn a_step_chain_through_a_bounded_element_holds() {
+    let (outcome, groups) = judged(&format!("{BOUNDED_APART}{MAIN}"));
+    let functions = groups.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let counted = only_loop(&functions, "scatter_bounded");
+    assert_eq!(counted.apart, Some(Apart::Holds), "{outcome}\n{}", report(&functions, "scatter_bounded"));
+}
+
 /// A certificate with the first instance of `inv` only: nothing states where
 /// the second iteration's element lies, so the pair stays overlapping. The
 /// two other steps of the fixture are kept.
@@ -560,7 +584,7 @@ fn the_drafts_share2_certificate_is_judged_as_written() {
     let records = concrete_of(groups);
     let counted = only_loop(&records, "probe");
     assert!(
-        matches!(counted.apart, Some(Apart::Rejected(_))),
+        matches!(&counted.apart, Some(Apart::Gap(why)) if why.starts_with("reflexive")),
         "{:?}\n{}",
         counted.apart,
         report(&records, "probe")
