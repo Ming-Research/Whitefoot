@@ -185,7 +185,7 @@ and takes a parallel part's statement as a premise.
 | 6c2a (item 1518), state sources and occupancy statements | `Realizes.lean`, `OwnProofs/Common.lean`, `OwnProofs/RowSteps.lean`, `OwnProofs/Interface.lean`, `Fixtures/OwnershipHeldFit.lean` | The state source check shared with 4d, its projections and the two occupancy statements | none |
 | 6c2b (item 1575), occupancy at a selected place | `OwnProofs/` | `RowSelectedOccupied` for projection from a binding, a reached target or the state of an open statement | 4b's proved `rowEntryHolder`, 4c's `RowLastBinding` and `RowBindingOccupied`, 5b's `RowInvalidationSound` and 6b's `RowSelectionKept` |
 | 6c2c (item 1576), occupancy at an outermost entry | `OwnProofs/` | `RowOuterEntryOccupied` for restoring the shape of a containing value | The prefix, coverage and state source lemmas in “Preserving an outermost entry slot with the input root types” below |
-| 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `RowHeldFit` gives the shape of what a valid holder selects at the row's end | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, the fits of 4a, 4c's state premises and 6c3's proved `validRootsLive` |
+| 6c2d (item 1577), the shape at the row's end | `OwnProofs/RowHeldFit.lean` | `rowHeldFit_of_occupied` gives `RowHeldFit`, the shape of what a valid holder selects at the row's end, from the premises listed here with 4a's fits, 6c3's `validRootsLive` and the constants' fit; `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations` | The statements of 6c2b and 6c2c, 4d's `RowEntriesTyped`, and the open statements `OpenStateRootTyped` and `RowDestsNoSlots` ("Proof obligations after that choice", item 3) |
 | 6c3 (item 1519), live roots | `OwnProofs/ValidRootsLive.lean` | `ValidRootsLive`: a valid reference variable's location rooted at an own-mode binding has that binding live, in every state of the analysis's pass | none |
 
 Part 2 packages precisely the hypotheses of `RowEventsAgree` in
@@ -980,6 +980,60 @@ to continuous holding across calls, transfers and exits.
    lemma for a slot. Retain the exemptions from `D` both above and
    below a projection (`exemptUnder`). Do this per selected element,
    keeping the range type check even for an empty range.
+
+**Result for item 3 (#1577).** `OwnProofs/RowHeldFit.lean` proves
+`rowHeldFit_of_occupied : RowSelectedOccupied → RowOuterEntryOccupied →
+RowEntriesTyped → OpenStateRootTyped → RowDestsNoSlots → RowHeldFit`
+([proof run 50748569405](https://github.com/Ming-Research/Whitefoot/actions/runs/50748569405)
+on `d7ddb7a36`). Each selected place is exempt by the holes at the row's
+end; or lies in the activation, where a live own-mode binding's fit is
+projected down (the binding is live by `validRootsLive`, and the holder's
+location is rooted there because entry targets lie outside, by
+`passedRefsOutside`); or lies under a named constant, whose declared fit
+the row keeps (`execRow_consts`); or is a member of `E` or the open state,
+or strictly below one, whose fit is projected; or lies above every member
+of `E` it holds, whose outermost members are restored, each counted filled
+by `RowOuterEntryOccupied`. Two premises are new open statements in
+`OwnProofs/Interface.lean`:
+
+* `OpenStateRootTyped`: at the row's end, the stack gives the open
+  statement's object that statement binding's declared type. A row-local
+  proof is likely (inferred, not tried) and needs two lemmas, with no
+  induction over the run. The first: the open binder is a valid holder of
+  the input state, an argument over the analysis's final pass
+  (`opensOnEntry`, the begin's binding in `evStep`); the entry agreement
+  `d.agrees` then types the state in the entry store. The second: the
+  activation's statement-binding records are unchanged over the row.
+  `RowEntriesTyped.stateTy_kept` gives that only for a state that no
+  statement binding of the activation holds, and a statement binding holds
+  the open state; `atomicSources_holder` refuses a begin while the open
+  binder is valid, and no other event writes a binder record. The two are
+  guessed at a few hundred lines. The work follows option 1 of question
+  `open-state-type`: the statement is a premise, for a later item to prove
+  by these two lemmas.
+* `RowDestsNoSlots`: no pending destination is a storage's slots
+  component. `fitsF` exempts a storage's slots one offset at a time, so a
+  hole at the component itself exempts no slot, while `holdsFitExcept`
+  and the occupancy statements exempt every place under it. With such a
+  destination over an entry target that is a slot of a storage the
+  selection holds, the row's fits give nothing about that slot, and the
+  restored fit still checks it. Call, creation, share and join
+  destinations are bindings. Only an update's resolved target could be
+  such a component, and no merged fact excludes it for a copying update,
+  whose access is a read that `RowEdit.editTyped` does not type. No run
+  has shown such a destination: it is a gap in what the premises state,
+  not a counterexample. The work follows option 1 of question
+  `slots-destination`: an open statement, for a later item to prove from
+  the typing of an update's resolved target.
+
+No counterexample to `RowHeldFit` was found, and no probe was run.
+The general lemmas the proof reads are each proved once beside the merged
+special case: `fitsF_mono` and `holdsFit_mono` in `OwnProofs/RowSteps.lean`,
+of which `fitsF_with_holes` and `holdsFitExcept_with_holes` are the cases
+with nothing exempt; `partsFitF_at` and
+`slotsFitF_at` in `OwnProofs/Consequences.lean`, of which `part_fit` and
+`slot_fit` are those cases; and `ov_get_path` in `OwnProofs/Overlap.lean`,
+of which `ov_get_below` is the case of one index.
 
 #### What the atomic source check already supplies (#1517 and #1518)
 
