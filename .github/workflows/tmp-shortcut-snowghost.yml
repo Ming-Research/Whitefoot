@@ -17,9 +17,13 @@ env:
 
 jobs:
   check:
-    name: Both settings, every answer compared (snowghost)
+    name: Both settings, every answer compared, shard ${{ matrix.shard }} of 1 (snowghost)
     runs-on: ubuntu-24.04
     timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0]
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the compiler dependencies
@@ -35,6 +39,7 @@ jobs:
       - name: Judge each function in both settings (gate profile, debug assertions on)
         env:
           WHITEFOOT_SHORTCUT_MODE: check
+          WHITEFOOT_SHORTCUT_SHARD: ${{ matrix.shard }}/1
           WHITEFOOT_SHORTCUT_REPORT: ${{ runner.temp }}/check.tsv
         run: |
           perl .github/run-check.pl shortcut-check cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib driver::tests::shortcut_study::shortcut_study_over_downstream -- --exact --ignored --nocapture

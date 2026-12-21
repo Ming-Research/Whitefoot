@@ -155,6 +155,9 @@ struct Recorded {
     kept: Vec<KeptForm>,
     /// Whether each function's fact sources are formed as well.
     sources: bool,
+    /// Whether the sources are only judged once through the new checker's one
+    /// path, with no state exercise, no derivation summary and no audit.
+    judged_only: bool,
     wait_restoration: bool,
     wait_observations: Option<Vec<WaitObservation>>,
     wait_signatures: Vec<&'static str>,
@@ -257,12 +260,15 @@ impl Recording {
         Self(sink)
     }
 
-    /// A recording that forms each function's fact sources through the new
-    /// checker's one path, and what the active checker answers for each
-    /// record, and keeps no form.
-    pub(crate) fn with_sources() -> Self {
+    /// A recording that judges each function's fact sources once through the
+    /// new checker's one path, and records what the active checker answers
+    /// for each record, with no state exercise, summary or audit and no
+    /// form kept: what a comparison of the two checkers reads, at a fraction
+    /// of what the corpus recording costs.
+    pub(crate) fn judging_sources() -> Self {
         let sink = Sink(Arc::new(Mutex::new(Recorded {
             sources: true,
+            judged_only: true,
             ..Recorded::default()
         })));
         join(Some(sink.clone()));
@@ -321,6 +327,23 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let visitor = recorded.lock().unwrap_or_else(PoisonError::into_inner).visitor.clone();
     if let Some(visitor) = visitor {
         visitor(function, form, inputs);
+        return;
+    }
+    let judged_only = recorded.lock().unwrap_or_else(PoisonError::into_inner).judged_only;
+    if judged_only {
+        let judged = sources::judged(function, form, inputs, Shortcuts::On, Vacuity::Asked).map(|(sources, _)| JudgedSources {
+            kinds: function.obligations.iter().map(|record| obligations::kind(function, record)).collect(),
+            sources,
+            locals: Vec::new(),
+        });
+        recorded.lock().unwrap_or_else(PoisonError::into_inner).records.push(StateRecord {
+            function: function.name.clone(),
+            outcome: Ok(()),
+            derivation: Err(StateFailure("not exercised".to_owned())),
+            sources: Vec::new(),
+            judged: Some(judged),
+            active: None,
+        });
         return;
     }
     let (keep, with_sources, waits, census, annotated) = {

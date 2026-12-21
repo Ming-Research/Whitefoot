@@ -379,7 +379,7 @@ fn check_source(source: &str) -> Result<(), String> {
 /// as the draft's check judges them, and what the active checker answered.
 fn recorded(check: impl FnOnce() -> Result<(), String>) -> Result<Vec<StateRecord>, String> {
     let relations = Relations::start();
-    let states = States::with_sources();
+    let states = States::judging_sources();
     let checked = check();
     let (records, _) = states.finish();
     drop(relations.finish());
