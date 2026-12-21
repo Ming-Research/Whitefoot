@@ -196,14 +196,48 @@ on the real listings:
   again, older than the start of its job.
 
 **Not reproduced.** An engine rerun that runs a group job again, with the
-lag of its new artifact in the listing (4 to 7 s observed for `stages-*`), cannot
-be forced. `.github/junit.py` covers it with the jobs of run 49792958523's shape
+lag of its new artifact in the listing (no lag of a `stages-*` artifact was observed;
+the 4 to 7 s above are the margin between the last upload and the start of the
+results job), cannot be forced. `.github/junit.py` covers it with the jobs of run 49792958523's shape
 (a kept job and a job that started again), where the step before this change
 took the stale artifact of the job that started again at once and let fast.yml's
 wait pass on its name (the static check of the commit that added only the
 tests failed 13 test cases, among them the behavioural ones that find the stale
 artifact collected or the stale name satisfying the wait).
 
-**Other workflows.** `io-hosts.yml`, `proof.yml`, `sanitizers.yml` and
-`map-sanitizers.yml` still take the latest `stages-*` artifact of each name,
-whatever its attempt.
+## The stage artifacts of a job's latest attempt (work 1667)
+
+**What was and was not seen.** `io-hosts.yml`, `proof.yml`, `sanitizers.yml` and
+`map-sanitizers.yml` took, for each `stages-*` name, the non-expired artifact with
+the latest `created_at`, whatever its attempt and with no comparison to its job's
+`started_at` (read from the four workflows). The stage artifact is uploaded when
+the job is not cancelled, so a failed job leaves one too; after an engine rerun of
+that job, a new artifact that the run's list does not show yet leaves the earlier
+attempt's as the latest, and the stage check passes on its files. That is what
+`.github/junit.py` shows for the step before the change: with only the earlier
+attempt's artifact listed, the step took it at once and exited 0. A lagging
+listing of these four workflows was not observed on a real rerun (the 4 to 7 s
+of the first section are a margin, not a lag), and reruns are rare there: of the
+runs started by hand, `io-hosts.yml` had 5 of 807 with more than one attempt,
+`sanitizers.yml` 6 of 762, `proof.yml` and `map-sanitizers.yml` none (listing of
+work 1651). The cause is therefore established by reading the step and by the
+test, not by a real rerun.
+
+**The rule.** The same as the `junit-*` rule above: an artifact is its job's
+result of the latest attempt only if it was created at or after the job's
+`started_at` in `jobs?filter=latest`. A stage artifact holds one directory named
+by its job (`junit.py stages` writes `<job>/...`), which is the job's name in that
+listing, so the step reads each non-expired `stages-*` artifact in order of
+creation, takes a directory whose artifact qualifies and lets a later one replace
+an earlier one. It keeps no table from job names to artifact names, which differ
+(`asan conformance 1 of 3` is the job, `stages-sanitizers-asan-conformance-1-3` the
+artifact). A job without a start has no artifact that qualifies. The check of the
+files, its waits of 5, 10, 20 and 40 s and every verdict are as before; a failed
+listing of artifacts or jobs is waited out, not read as an empty one.
+
+**Checked.** The new cases of `.github/junit.py` fail on the step before the
+change (10 failures: a stale artifact taken at once, a late new one not awaited, a
+directory of no job taken, a missing start taken, the failed jobs listing not
+waited out) and pass after it. The names of the directories and of the jobs agree
+for all four workflows by reading their `--job` and job names; the real jobs
+confirm it in the full runs of the four workflows on the commit that merges.
