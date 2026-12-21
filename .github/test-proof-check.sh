@@ -291,10 +291,15 @@ time_pairs() {
 }
 module() {
     # module PATH [IMPORT ...]: a module file that imports the others named.
+    # The directory and the name come from the path by expansion: this runs for
+    # every module of every model, and a process for each cost more than the check.
     path=$1
     shift
-    mkdir -p "$(dirname "$tree/proof/$path")"
-    { for imported in "$@"; do echo "import $imported"; done; echo "def $(basename "$path" .lean) := 1"; } > "$tree/proof/$path"
+    case $path in
+    */*) mkdir -p "$tree/proof/${path%/*}" ;;
+    esac
+    name=${path##*/}
+    { for imported in "$@"; do echo "import $imported"; done; echo "def ${name%.lean} := 1"; } > "$tree/proof/$path"
 }
 model() {
     rm -rf "$tree/proof"

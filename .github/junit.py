@@ -1013,22 +1013,18 @@ class Tests(unittest.TestCase):
                 self.assertNotIn(".stages", script)
                 self.assertTrue([step for step in steps if f"          name: junit-{job}" in step], heads)
 
+                if job == "proof":
+                    # Its step runs in test_fast_proof_uploads_its_stage_times_with_junit.
+                    continue
                 with tempfile.TemporaryDirectory() as directory:
                     record = os.path.join(directory, "time-budget-overruns.txt")
-                    tools = os.path.join(directory, "tools")
-                    os.mkdir(tools)
                     with open(record + ".stages", "w", encoding="utf-8") as handle:
                         handle.write("repository-invariants\t31.250\t35\ncompiler/lint\t40.000\t80\n")
-
-                    def run(checkout=root, **env):
-                        return subprocess.run(
-                            ["bash", "-ec", script],
-                            capture_output=True, text=True, cwd=checkout,
-                            env={**os.environ, "RUNNER_TEMP": directory, "PROOF_CHECK": directory, "GITHUB_SHA": "HEAD",
-                                 "GIT_DIR": git_dir, "GITHUB_OUTPUT": os.path.join(directory, "outputs"),
-                                 "STAGE": "success", "WHITEFOOT_TIME_BUDGET_RECORD": record, **env})
-
-                    done = run()
+                    done = subprocess.run(
+                        ["bash", "-ec", script], capture_output=True, text=True, cwd=root,
+                        env={**os.environ, "RUNNER_TEMP": directory, "GITHUB_SHA": "HEAD", "GIT_DIR": git_dir,
+                             "GITHUB_OUTPUT": os.path.join(directory, "outputs"), "STAGE": "success",
+                             "WHITEFOOT_TIME_BUDGET_RECORD": record})
                     self.assertEqual(done.returncode, 0, done.stderr)
                     with open(os.path.join(directory, "junit", job, f"{job}.seconds.csv"), encoding="utf-8") as handle:
                         self.assertEqual(list(csv.reader(handle)), [
@@ -1040,26 +1036,6 @@ class Tests(unittest.TestCase):
                                          [["repository-invariants", job, "35"], ["compiler/lint", job, "80"]])
                     with open(os.path.join(directory, "outputs"), encoding="utf-8") as handle:
                         self.assertEqual(handle.read(), "recorded=true\n")
-
-                    # A commit whose run-check.pl records no stages is skipped, not failed.
-                    legacy_checkout = os.path.join(directory, "legacy-checkout")
-                    os.makedirs(os.path.join(legacy_checkout, ".github"))
-                    with open(os.path.join(legacy_checkout, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
-                        handle.write("# Reports budget overruns only.\n")
-                    os.unlink(record + ".stages")
-                    legacy = os.path.join(directory, "legacy")
-                    os.mkdir(legacy)
-                    skipped = run(checkout=legacy_checkout, RUNNER_TEMP=legacy, GITHUB_OUTPUT=os.path.join(legacy, "outputs"))
-                    self.assertEqual(skipped.returncode, 0, skipped.stderr)
-                    # It fetched the script of the workflow revision and wrote nothing else.
-                    self.assertEqual(sorted(os.listdir(legacy)), ["workflow-junit.py"] if job != "proof" else [])
-
-                    # A commit that records stages and has none after a passing stage fails the step.
-                    with open(os.path.join(legacy_checkout, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
-                        handle.write("# Writes $record.stages\n")
-                    missing = run(checkout=legacy_checkout)
-                    self.assertEqual(missing.returncode, 1, missing.stdout)
-                    self.assertIn(record + ".stages", missing.stderr)
 
     def test_stages_when_supported_reads_no_record_of_a_commit_that_writes_none(self):
         # The same decision, on `main` itself, for the three records a job can name.
@@ -1084,6 +1060,12 @@ class Tests(unittest.TestCase):
                 os.unlink(os.path.join(".github", "run-check.pl"))
                 os.mkdir(record + ".pending")
                 self.assertTrue(records_supported([record]))
+                os.rmdir(record + ".pending")
+                with open(record + ".stages", "w", encoding="utf-8") as handle:
+                    handle.write("repository-invariants\t31.250\t35\n")
+                self.assertEqual(main(command), 0)
+                with open(os.path.join(out, "j", "c.seconds.csv"), encoding="utf-8") as handle:
+                    self.assertEqual(list(csv.reader(handle))[1:], [["c", "repository-invariants", "u", "31.250"]])
             finally:
                 os.chdir(here)
 

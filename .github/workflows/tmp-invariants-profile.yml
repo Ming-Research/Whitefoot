@@ -28,6 +28,15 @@ jobs:
             echo "   processes started: $(grep -c ' = 0$' "$RUNNER_TEMP/exec.txt")"
             grep ' = 0$' "$RUNNER_TEMP/exec.txt" | sed -E 's/^[0-9]+ +execve\("[^"]*", \[([^]]*)\].*/\1/' | sed -E 's|/tmp/[A-Za-z0-9._-]+|/tmp/X|g; s|/[A-Za-z0-9._/-]*_temp/[A-Za-z0-9._/-]+|TEMP|g' | cut -c1-110 | sort | uniq -c | sort -rn | head -14 | sed 's/^/     /'
           }
+          git worktree add --detach "$RUNNER_TEMP/base" 877d39b00b2b1db001e8f6777358707eaa407382 > /dev/null 2>&1
+          for round in 1 2; do
+            for side in base candidate; do
+              dir=$GITHUB_WORKSPACE
+              [ "$side" = base ] && dir=$RUNNER_TEMP/base
+              (cd "$dir" && perl .github/run-check.pl repository-invariants make --no-print-directory repository-invariants 2>&1 \
+                | grep -E '^(real|user|sys) |^== END|^== BUDGET|FAIL|Error|OK$' | sed "s/^/$side $round: /")
+            done
+          done
           profile test-proof-check bash .github/test-proof-check.sh
           profile test-measure-build-cache bash .github/test-measure-build-cache.sh
           profile test-run-check sh .github/test-run-check.sh
