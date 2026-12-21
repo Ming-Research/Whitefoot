@@ -270,9 +270,9 @@ them and the event facts of `ObjectEvents.lean` (#1640), and
 `ConcurrencyProof/JoinWords.lean` the words after it (`joinWordsAgree`, #1639),
 from them, the one-step law's new word field and the unbarred members' private
 cells. The other two
-statements of the ordered replay (`MemberJoinInputs`, `MemberJoinObjects`),
-the one of these six that is not proved (`JoinObjectInputsHold`)
-and `MemberJoinOrder` stay open in the table.
+statements of the ordered replay (`MemberJoinInputs`, `MemberJoinObjects`)
+and `MemberJoinOrder` stay open in the table, though the six statements
+`memberJoinObjects_of` reads are proved.
 `Fixtures/JoinHandlePositions.lean` proves the premises of the join at
 the inner join of `JoinHandle` in `MemberOrigins.lean` and refutes the
 storage comparison `MemberPosition` made before #1131 (`old_fails`).
