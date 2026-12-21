@@ -170,20 +170,17 @@ theorem requests_onto {ts : List Template} (h : Same q ts) :
   dsimp only
   rw [writes_onto h, calls_onto h, supplies_onto, List.map_append, List.map_map, List.map_map,
     List.map_flatMap]
+  -- `congr` closes the written requests by `rfl`; the supplied ones remain.
   congr 1
-  · apply List.map_congr_left
-    intro w _
-    obtain ⟨⟨r, sc⟩, e⟩ := w
-    rfl
-  · apply fm_congr
-    intro c _
-    obtain ⟨⟨r, j⟩, s⟩ := c
-    dsimp only
-    rw [atKey_ontoS, List.map_map, List.map_map]
-    apply List.map_congr_left
-    intro x _
-    obtain ⟨o, origin, dst, args⟩ := x
-    rfl
+  apply fm_congr
+  intro c _
+  obtain ⟨⟨r, j⟩, s⟩ := c
+  dsimp only
+  rw [atKey_ontoS, List.map_map, List.map_map]
+  apply List.map_congr_left
+  intro x _
+  obtain ⟨o, origin, dst, args⟩ := x
+  rfl
 
 /-- The graph of templates read in `q` is the graph of the templates,
 each scope read in `q`. -/
@@ -212,9 +209,9 @@ theorem candidates_onto {m : ModId} :
   have hc := changes_onto (h e he).1 (h e he).2
   simp only [ontoD, ModuleInput.onto_m] at hc ⊢
   rw [hc]
-  split
-  · rw [List.map_map] <;> rfl
-  · rfl
+  by_cases hm : e.scope.m = m
+  · simp only [hm, eq_self_iff_true, ↓reduceIte, List.map_map] <;> rfl
+  · simp only [hm, ↓reduceIte, List.map_nil]
 
 /-- FN-6's reports read a scope only through its module and header. -/
 theorem faults_onto {es : List Dependency} {m : ModId}

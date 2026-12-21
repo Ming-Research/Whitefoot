@@ -79,8 +79,10 @@ theorem moduleRecursionSources : ModuleRecursionSources := by
   intro pr l3 p u checked m hm look _
   have fmt := checked.source
   have sp := L3.ModuleInput.supply fmt hm
-  show L3.WrittenGraph.faults (L3.WrittenGraph.build pr l3 (L3.ModuleInput.read p m).program [m]) m =
-    L3.WrittenGraph.faults (L3.WrittenGraph.build pr l3 p [m]) m
+  have target : (L3.ModuleInput.read p m).target = m := rfl
+  -- Reduce the field by rewriting: unifying it with `faults` would unfold `faults`.
+  simp only [L3.ModuleInput.Recursion, L3.ModuleInput.checks, L3.ModuleInput.original, moduleChecks,
+    target]
   refine L3.WrittenGraph.restricted_faults (L3.ModuleInput.templates_onto look) ?_ ?_
   · intro t ht
     have ko := L3.ModuleInput.template_kept hm ht

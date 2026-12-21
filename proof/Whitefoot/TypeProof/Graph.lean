@@ -230,13 +230,11 @@ theorem module_filter (args : ArgumentsPass pr l3 p) (hm : m ∈ p.unitModules) 
 def decision : GraphOps := ⟨build, faults⟩
 
 theorem decides (args : ArgumentsPass pr l3 p) : GraphDecides decision pr l3 p := by
-  have whole : ∀ n ∈ p.unitModules, n ∈ p.unitModules := fun _ h => h
-  refine ⟨fun e => ?_, ?_⟩
-  · exact mem_build (pr := pr) (l3 := l3) (e := e) whole
-  intro m hm
-  have one := single_unit hm
+  -- Name `build` and `faults` directly, so no unification unfolds either.
+  simp only [GraphDecides, decision]
+  refine ⟨fun e => mem_build (fun _ h => h), fun m hm => ?_⟩
   have edges : ∀ e, e ∈ build pr l3 p [m] ↔ DependencyIn pr l3 p [m] e :=
-    fun e => mem_build (pr := pr) (l3 := l3) (e := e) one
+    fun e => mem_build (single_unit hm)
   exact ⟨edges, module_filter args hm,
     fun _ _ h he => report_complete edges h he,
     fun _ hx => report_sound edges hx⟩
