@@ -534,7 +534,7 @@ theorem not_retained {m n : Machine Pt} {t : Strand Pt} {p : Place} (hp : p.root
   intro kept
   unfold MemberRetained at kept
   rw [hp] at kept
-  change FrozenRetained m n firstObject at kept
+  change ObjectRetained m n firstObject at kept
   have h := kept.1
   rw [dead] at h
   cases h
@@ -743,6 +743,11 @@ theorem replayed :
     obtain ⟨name, root⟩ := writes_in (x := (childId, 0)) (by decide +kernel) hi he hk hw hc
     exact absurd root (hp name)
   born := objects_under (by decide +kernel)
+  words := fun o _ _ => by
+    have h := (agree_except (s := soloLaunch.store) (t := soloResumed.store) (x := (childId, 0))
+      (by decide +kernel) (p := ⟨.word o, []⟩) (fun name => by simp)).2 ⟨.word o, []⟩
+      (by simp [Place.covers, List.isPrefixOf_iff_prefix])
+    simpa [Store.get?] using h.symm
   untouched := by
     intro p ord _ _ _
     exact agree_except (x := (childId, 0)) (by decide +kernel) (OrdinaryRoot.not_binding ord _)
