@@ -177,6 +177,7 @@ private theorem Dead.returned (h : Dead D m.strands) {env : Env} {f : Frame P}
       | (cases hc; done)
       | (cases hc; rw [Machine.emit_strands]; exact h)
       | (cases hc; rw [setStrand_strands]; apply h.empty; exact empty)
+      | (cases hc; rw [setStrand_strands, Machine.lastReturn_strands]; apply h.empty; exact empty)
       | (rename_i hw; have same := lifecycleWrite_strands hw
          cases hc
          rw [setStrand_strands, same]

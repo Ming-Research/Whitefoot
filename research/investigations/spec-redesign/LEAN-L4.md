@@ -9107,10 +9107,9 @@ eight `Exit*` files, 2592 lines, and `StackOrder.lean`, 1805 lines (`wc
    both rows `proved`, and whose build of `StandardAxioms` allows only
    Lean's three standard axioms); `AtomicStackHolds` and `StateRootsHeld`
    stay `open`.
-2. #1627: `Points`, `Tracks` and `Aligned` of `OwnProofs/ExitRoots.lean`
-   by the class of root, the existing definitions their local-root
-   instance and the types of the merged theorems unchanged, and the case
-   split of rows, joins and backedges for state roots.
+2. #1627: the tracking of `OwnProofs/ExitRoots.lean` for every kind of
+   root, with the types of the merged theorems unchanged (section "Roots
+   of every kind (#1627)" below).
 3. #1628: a valid holder's state selection belongs to the statement open at
    the frame's label, or to an entry target, with the cases of a begin, an
    end and a join.
@@ -9259,6 +9258,109 @@ controls and the `byStore` control, pass `proof` (run 50753345675 at
 join, so the strands that wait at one, which the landing statement reads at
 the frame's own point and at its resumption, are not read by it. The proof
 of the landing statement adds such a program.
+
+### Roots of every kind (#1627)
+
+**Question.** Does #1070's history of local roots generalize to shared
+state by a mechanical change, with the types of the merged theorems
+(`tracked_row`, `aligned_pending`, `scopeOfTracks`, `pendingOfAligned`,
+`exitStackOrigins`, `scopeExitRecords`, `transferRecords`,
+`pendingHeadOrigin`) and the text of `Points`, `Tracks` and `Aligned`
+unchanged? The plan's fallbacks were the parameterization of the tracking
+by a class of root with one obligation list per class (approach A2) and a
+second, parallel tracking of states (approach B).
+
+**Approach taken (A1).** No class parameter. The tracking of #1070 asks
+that, for each local root `.binding act x` a valid holder's actual selection
+reaches, the analysis keeps a target whose root is `.binding x`. The only
+facts the induction used about a target were that a join, a loop head and a
+shortening keep the root a location is compatible with (`known_root`,
+`root_atHeader`, the `Retains` of `Joins`), and that `selected_root` gives
+`RootOK act r q.root` of every place a formation selects. `RootOK` is
+already the compatibility of a static root with an actual one (it is what
+`ov_rootOK_apart` separates), so the generalization replaces the equation
+`l.root = .binding x` by `RootOK act l.root r` for any root `r`:
+
+- `RootPoints store act name r`: the reference bound to `name` selects the
+  root `r`, a range's base included;
+- `RootTracks store act a`: for every valid holder `h` of `a` and every `r`
+  with `RootPoints store act h.name r`, some target `l` of `h` has
+  `RootOK act l.root r`; `RootAligned R store f` reads it at the frame's
+  node.
+
+`Points`, `Tracks` and `Aligned` are not rewritten as instances. They
+follow (`RootTracks.tracks`, `RootAligned.tracks`): `RootOK act (.binding y)
+(.binding act x)` says `x = y`, and a reference parameter, a constant and a
+state target are excluded by `RootOK`'s own clauses. This differs from the
+background's wording, "the existing definitions are rewritten as the
+local-root instance", in that the definitions keep their text; it meets the
+wording's aim, which is that the case split is written once and the merged
+types do not change. The case split of rows, joins, backedges, calls,
+returns and self transfers (`ExitRoots.lean`, `ExitLanding.lean`,
+`ExitFrames.lean`) is stated for `RootPoints` only; the local version is no
+longer proved separately, which removed `Tracks.keep`, `Tracks.transfer` and
+`binding_source`.
+
+**What the tracking says of a state.** A callee's reference parameter can
+select the caller's state. The analysis keeps one target for it, the
+parameter's own `.refParam p`, and no `.state` target (`passState` of
+`Fixtures/StateRootsHeld.lean`, whose callee frame is the example).
+`RootOK act (.refParam _) r` holds for every root that is no binding of this
+activation, a state included, so the tracking is true there, and a version
+that accepted `.state _` targets only would be false. What `RootOK` gives of
+a state selection is its kind only: `.state x` names the atomic binding, not
+the object `o` the actual selection names, and `RootOK act (.state _) r`
+asks only for some `o` with `r = .state o`. The plan had a corollary for
+#1628 that a valid holder whose actual selection names a state has a target
+with a `.state _` or `.refParam _` root. It was not written: the architect's
+report from #1628 (O5441) says that #1628 cannot use it, since it does not
+say which statement's binding the target is, and finds the statement by the
+frame's node label itself, and #1625 has no use for it either.
+
+**The three open points of the plan.**
+
+1. A call's or start's new activation is not hit by the parameters' writes.
+   `Keeps.bind` is now `KeepsExcept act`: it holds for every activation but
+   the new one, whatever roots the arguments select. The new activation is
+   fresh for the frames already on the stack because a call allocates
+   `(origin, counts.acts)` and `StackOrder.counted` bounds every frame's
+   number by it, and other strands have another origin; for a start, the
+   child's id is the origin extended by one element, so it differs from the
+   acting strand's, and `FrameStep.Inv.ids` (`Reserved`) keeps every other
+   strand's id from being the next child. These are the premises `fresh` and
+   `unborn` of `control` in `ExitFrames.lean`, discharged in `row`.
+2. A holder's name is not `tempName "arg" i`. `RowRun.output_user` gives
+   that a holder of the state a node leaves is no machine name; the prepared
+   argument is written to `tempName "arg" i`, which is one
+   (`Creation.argument_machine`), so `inherited` carries that
+   `machineName name = false` beside the name's absence from `refWrites`.
+3. The invariant holds in every case. Source captures use `selection_root`
+   (the generalization of `binding_source`, for the range's base too); an
+   atomic begin's holder has the single target `.path ⟨.state x, []⟩`
+   (`atomic_holder`) and its selection `.ref ⟨.state o, []⟩`, which `RootOK`
+   accepts; a holder not written by the row keeps its earlier tracking
+   through `inherited`; an entry's holders have the target `.refParam`, and
+   the `outside` facts of `Entry.aligned` and `row_landing` (the
+   arguments' `ArgumentsOutside`, and `StackOrder.parameterRoots` for a self
+   transfer) say that no reference selects a binding of the new activation.
+   No case needed an argument of a class of root of its own, so neither A2
+   nor B was needed.
+
+**What this gives to the rest of `StateRootsHeld`.** For a machine `m` that
+has not ended and a strand `st` of it, `ExitHistory.rootAligned_ready` gives
+`Ready R m.store st`, whose frames are `RootAligned`: the running frames at
+their points, and for a strand waiting at a join or an atomic header, with
+no queued work, the frames with the top one at the point where the strand
+goes on. `rootAligned_pending` is the case of a strand with queued work,
+which is at its actual point, and `rootTracked_row` is the row's version, at
+the state the row leaves. Each says of every root a valid holder's actual
+selection reaches (a range's base included) that the holder keeps a
+compatible target. `tracked_row` and `aligned_pending` are their local-root
+consequences, with the types they had. The tracking does not change
+`StateRootsHeld`'s row, which stays open. The step-by-step induction of
+`ExitFrames.lean` (the `control`, `row` and `strand` cases of `Ready`) is the
+skeleton that #1642 generalizes to the step-by-step induction of the state
+origins.
 
 ## Instances found before block F's proofs
 

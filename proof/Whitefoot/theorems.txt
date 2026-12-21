@@ -220,7 +220,8 @@ ModuleTableSources L3 open
 # starts and site order.
 ModuleTableInputs L3 open
 ModuleEnvironmentSources L3 open
-ModuleOperationSources L3 open
+# TypeProof/ModuleOperations.lean proves the operation reads (#1559).
+ModuleOperationSources L3 proved moduleOperationSources
 ModuleTypingSources L3 open
 ModuleRecursionSources L3 open
 ModuleInputReportSources L3 open
@@ -606,6 +607,13 @@ AtomicStackHolds L4 open
 # AtomicStackHolds as a premise inside the statement.
 HoldingChangePoints L4 proved holdingChangePoints
 HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
+# Part #1627 is done: OwnProofs/ExitRoots.lean, ExitLanding.lean and
+# ExitFrames.lean prove, for every kind of root a valid holder's reference
+# selects, that the analysis keeps a target compatible with it
+# (ExitHistory.rootTracked_row and rootAligned_ready, rootAligned_pending for
+# the waiting frames). The local-root history above is their instance
+# (tracked_row, aligned_pending). They have declaration parameters, so they
+# are not rows of this table.
 StateRootsHeld L4 open
 # #1628 OwnProofs/StateOrigins.lean states the origin of a frame's state
 # selections as two statements under the premise AtomicStackHolds, which its
@@ -886,8 +894,9 @@ JoinFrozenAgree L12 open
 JoinWordsAgree L12 open
 # #1163 ConcurrencyProof/JoinSegments.lean
 MemberJoinSegments L12 proved memberJoinSegments
-# #1164 ConcurrencyProof/JoinStorage.lean
-MemberJoinStorage L12 open
+# #1164 ConcurrencyProof/JoinStorage.lean, from the open MemberChildSources
+# (#1595), which the statement takes as a premise.
+MemberJoinStorage L12 proved memberJoinStorage
 # #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open
 # Machine facts used by the prefix induction, #1133, #1134 and #1135 respectively.
