@@ -106,7 +106,11 @@ theorem entries (h : Expands sc pt s (b.entries.map entryItem) xs) :
   have all : Functions (b.entries.map entryItem) := by
     intro w hw
     obtain ⟨e, _, rfl⟩ := List.mem_map.mp hw
-    exact ⟨_, _, _, _, rfl⟩
+    by_cases intact : EntryIntact e
+    · rw [entryItem, ite_eq_left intact, entryStream]
+      exact ⟨_, _, _, _, rfl⟩
+    · rw [entryItem, ite_eq_right intact] at hw
+      exact (h.noEmptyItem hw).elim
   simpa only [List.length_map] using functions h all
 
 theorem project_entries (h : Expands sc pt s (b.entries.map entryItem) xs) :
