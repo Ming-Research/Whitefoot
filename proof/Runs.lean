@@ -1235,14 +1235,15 @@ def headerWritesProbeProblems (text : String) : List String :=
     else ["the header probe: a write followed by a break out of the inner loop is not listed at the outer header only"])
 
 /-- The problems of one run of a program under the monitor: a premise of
-`StepStaysCovered` that does not hold, a failure of the monitor, or a run that
-does not end. -/
+`StepStaysCovered` that does not hold, a failure of STATE-1 at an arrival, a
+relation that does not hold, or a run that does not end. -/
 def monitoredRunProblems (what text : String) : List String :=
   match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
   | .derived tree _ =>
     let c := Case.of tree
     let (outcome, w) := watchRun c
     (c.premises ()).1.map (s!"the {what} probe: a premise does not hold: " ++ ·) ++
+      w.cover.failures.toList.map (s!"the {what} probe: " ++ ·) ++
       w.failures.toList.map (s!"the {what} probe: " ++ ·) ++
       (match outcome with
        | .ended .. => []
