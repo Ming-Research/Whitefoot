@@ -185,7 +185,7 @@ theorem produce_mode {env : Env} {m m' : Machine P} {s : StrandId}
             let X : Strand P :=
               { st with mode := .host k dest writes next (some (env.inputs.hostOutcome st.origin k)) }
             change (m1.setStrand X).strand? s = some y at hy
-            rw [setStrand_found hy (StepWalk.found_id hst)]
+            rw [setStrand_found hy (show X.id = s from StepWalk.found_id hst)]
             simp
           · cases h
         · cases h
