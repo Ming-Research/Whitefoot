@@ -9288,6 +9288,95 @@ supply is `RowEventsAgreeShared`, `SuspendedFramesAgree` and
 (`otherExitStacksAgree_of_holding` of #1586 gives it from those two and
 `RowEventsAgreeShared`).
 
+### Part 2 (#1584): holding
+
+`atomicStackHolds` in `OwnProofs/ExitHolding.lean` has the type
+`AtomicStackHolds`, whose statement in `OwnProofs/ExitStacks.lean` is
+unchanged. It is proved for every program and uses Lean's three standard
+axioms only (`StandardAxioms` builds with the model). It takes no premise
+that `theorems.txt` lists as open: it does not read `StateRootsHeld`,
+`OtherExitStacksAgree`, `ScopeExitStepAgrees`, `AllAgree`, `StepFrom`,
+`SuspendedFramesAgree`, `RowEventsAgree`, `ReachableFrames` or
+`ExitsWalkTheirType`. Nothing was found false, so there is no
+counterexample to report.
+
+**Structure.** The second and third conjuncts are small. A strand waiting
+at a guard holds nothing (`atomicModeHoldsNothing`, from the strand shape
+`StrandShape.mode`) and the objects held by two strands are disjoint
+(`holdingsDisjoint`, from `Inv1`, which `reached_inv1` proves with the strand
+shape); both are in `OwnProofs/ExitExclusive.lean`. The first conjunct
+is the invariant `HoldInv` of `OwnProofs/ExitHoldBase.lean`, proved of every
+reached machine by `reaches_invariant` (`hold_inv`). Its parts are
+
+* `sh`: each strand's frames read at the labels of their nodes hold what
+  the strand holds (`stackHolding`), the binding of each open statement
+  referencing its object;
+* `wr`, `wl`: a strand waiting for a guard has its binding already
+  referencing the object, its frame at the begin's node, closed on entry,
+  and its next node open at the statement; a strand at a join goes on at a
+  node with the label of its own;
+* `pn`: no release a strand owes is of a binding an atomic statement binds;
+* `da`: no place a frame saves for its return is the binding of an open or
+  awaited statement.
+
+The statement's own work is the persistence of the store clause: no
+step writes, consumes or ends the root of an open or awaited statement's
+binding (`Pr`), which holds a reference. The original plan expected this to be
+a lemma about rows. It needed new facts, which the invariant carries:
+
+1. *Names* (`ExitWholeNames`, `ExitBinderRows`, `ExitBinderSet`): a
+   whole-binding access of a realized row names a binding of `valueWrites`,
+   a bound reference, a parameter or a machine temporary, none a binder of
+   an open node; an access at a path has a typed root, which a binding that
+   holds a reference is not.
+2. *Rows and controls* (`ExitRootKept`, `ExitRowKept`, `ExitRowAcc`,
+   `ExitDests`, `ExitControlSame`, `ExitStoreSame`, `ExitScopeOwn`): the
+   row leaves such a root as it was, and each control either leaves the store
+   or writes places that avoid it: a call and a start bind only the new
+   activation, a return writes the places the frame saved and ends only its
+   own activation, a scope exit's releases are of bindings no statement binds,
+   a join writes own-mode bindings. `ExitActs` makes activations name one
+   frame, so a write to one strand's binding is never another strand's.
+3. *Labels* (`ExitLabels`, `ExitControls`, `ExitGuards`, `ExitPr`): in a body
+   with an atomic event every node a frame reaches has a label (the graph
+   check of part 1 and `Body.openAfter_backedge`); `ControlEdge` reads the
+   edge each control `controlMatches` admits takes, including that a call or
+   a start enters node 0 of a function, whose body `callsTyped` gives; the open node's events begin, end,
+   transfer and return nothing (`Quiet`); and `stackHolding` moves with a frame
+   pushed at a function's first node, popped, moved along an edge with its
+   label, taken to the node a statement is open at, and moved to the node
+   after its end.
+4. *Steps* (`ExitHoldPend`, `ExitHoldWait`, `ExitHoldHead`, `ExitHoldRow`,
+   `ExitHoldEnd`, `ExitHoldCall`, `ExitHolding`): one lemma for each kind of
+   step, a release or end of life the strand owes, a join, the guard's read or
+   the statement taking effect, and each control of a row: goto, scope exit,
+   creation of a shared object, share, join, begin, end, call, return, start.
+
+**Premises used.** `RealizesProgram` (the formed graph, `callsTyped`, the
+entry node and the running-frame clause, which also gives the start state its
+body), `controlMatches` through `ControlEdge`, `reached_inv1` and
+`StackOrder` (activation order, counts, and the order of saved destinations,
+which `destsBelow` gives and `Hold.destsBelowAct` in `ExitHoldRow.lean` reads
+for a binding), `ExitHistory.due_at` and `FrameStep`'s counters for fresh
+activations and strands. No file outside this work's new modules changed but
+the module list, the theorem table and this record.
+
+**Runs.** The `proof` check passed on these commits, with the time of its
+build stage against its budget in that run:
+
+| Commit | Run | Modules first built | Total | `proof-build` stage |
+| --- | --- | --- | --- | --- |
+| `c39535fc3` | [50643468989](https://github.com/Ming-Research/Whitefoot/actions/runs/50643468989) | `ExitExclusive`, `ExitLabels`, `ExitControls`, `ExitWholeNames`, `ExitRootKept`, `ExitRowKept` | 321 s | 235.61 s of 925 s |
+| `044f0354e` | [50745956892](https://github.com/Ming-Research/Whitefoot/actions/runs/50745956892) | `ExitActs`, `ExitBinderRows`, `ExitGuards` | 332 s | 237.26 s of 456 s |
+| `1386701ae` | [50753009169](https://github.com/Ming-Research/Whitefoot/actions/runs/50753009169) | `ExitBinderSet` | 170 s | 65.687 s of 163 s |
+| `4f4c0d23c` | [50793837722](https://github.com/Ming-Research/Whitefoot/actions/runs/50793837722) | `ExitControlSame`, `ExitStoreSame`, `ExitScopeOwn`, `ExitRowAcc`, `ExitPr`, `ExitDests` | 127 s | 42.02 s of 152 s |
+| `dbcdc65e7` | [50810007096](https://github.com/Ming-Research/Whitefoot/actions/runs/50810007096) | `ExitHoldBase`, `ExitHoldPend`, `ExitHoldWait`, `ExitHoldHead`, `ExitHoldRow` | 690 s | 582.507 s of 847 s |
+| `671bdb4d1` | [50815383377](https://github.com/Ming-Research/Whitefoot/actions/runs/50815383377) | `ExitHoldEnd`, `ExitHoldCall`, `ExitHolding`, `atomicStackHolds` and the theorem table | 820 s | 716.382 s of 1162 s |
+
+The stage-0 modules and the first persistence modules each passed their own
+run before the later ones were added. The earlier failed runs, in which the
+Lean errors were fixed one module at a time, are not listed.
+
 ### Part 4 (#1586): the other strands' stacks
 
 `otherExitStacksAgree_of_holding` in `OwnProofs/ExitOthers.lean` has the
