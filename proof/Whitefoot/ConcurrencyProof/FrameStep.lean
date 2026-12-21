@@ -441,6 +441,9 @@ structure Rel (s : StrandId) (a m : Machine P) : Prop where
   members : ∀ y ∈ a.members, y ∈ m.members
   store : ∀ q, m.store.get? q ≠ a.store.get? q → InFootprint a m q
   numbered : ∀ act ∈ m.store.acts, act ∈ a.store.acts ∨ ¬ Allocated a act
+  /-- A release walk is recorded only for an object the step's origin
+  creates: the identity of an object is its creating origin and a count. -/
+  walks : ∀ o, m.walk? o ≠ a.walk? o → o.1 = a.originOf s
 
 variable {s y : StrandId} {a m n : Machine P} {x st : Strand P}
 
@@ -484,6 +487,7 @@ theorem Rel.refl (h : Inv a) : Rel s a a where
   members := fun _ hy => hy
   store := fun _ ne => absurd rfl ne
   numbered := fun _ h => .inl h
+  walks := fun _ ne => absurd rfl ne
 
 theorem stepEvents_extend {a m n : Machine P} (pre : a.trace.toList <+: m.trace.toList) {new : List Event}
     (ext : n.trace.toList = m.trace.toList ++ new) : stepEvents a n = stepEvents a m ++ new := by
@@ -511,10 +515,11 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
     (kept : ∀ act ∈ m.store.acts, act ∈ n.store.acts)
     (fresh : ∀ act ∈ n.store.acts, act ∉ m.store.acts → ¬ Allocated a act)
     (store : ∀ q, n.store.get? q ≠ m.store.get? q → Written new q ∨
-      ∃ act name, q.root = .binding act name ∧ act ∉ a.store.acts ∧ act ∈ n.store.acts) :
+      ∃ act name, q.root = .binding act name ∧ act ∉ a.store.acts ∧ act ∈ n.store.acts)
+    (walks : ∀ o, n.walk? o ≠ m.walk? o → o.1 = a.originOf s) :
     Rel s a n := by
   have ev : stepEvents a n = stepEvents a m ++ new := stepEvents_extend h.trace trace
-  refine ⟨h.old, inv, h.trace.trans ⟨new, trace.symm⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨h.old, inv, h.trace.trans ⟨new, trace.symm⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro t ht hne
     by_cases same : n.strand? t = m.strand? t
     · obtain ⟨none, e, he, hk⟩ := h.strands t ht (by rwa [same] at hne)
@@ -548,11 +553,16 @@ theorem Rel.extend (h : Rel s a m) (new : List Event)
     by_cases hm : act ∈ m.store.acts
     · exact h.numbered act hm
     · exact .inr (fresh act ha hm)
+  · intro o hne
+    by_cases same : n.walk? o = m.walk? o
+    · exact h.walks o (by rwa [same] at hne)
+    · exact walks o same
 
 /-- A machine that differs from `m` in nothing the relation reads. -/
 theorem Rel.congr (h : Rel s a m) (trace : n.trace = m.trace) (record : n.record = m.record)
     (store : n.store = m.store) (strands : n.strands = m.strands) (objects : n.objects = m.objects)
-    (origins : n.origins = m.origins) (members : n.members = m.members) : Rel s a n := by
+    (origins : n.origins = m.origins) (members : n.members = m.members) (walks : n.walks = m.walks) :
+    Rel s a n := by
   have counts : ∀ y, n.counts y = m.counts y := fun y => by
     unfold Machine.counts
     rw [origins]
@@ -560,6 +570,7 @@ theorem Rel.congr (h : Rel s a m) (trace : n.trace = m.trace) (record : n.record
     (fun y _ => counts y) (fun y => by rw [counts y]; exact ⟨Nat.le_refl _, Nat.le_refl _⟩)
     (fun y hy => by rw [members]; exact hy) (fun act ha => by rw [store]; exact ha)
     (fun act ha hm => absurd (by rw [store] at ha; exact ha) hm) ?_
+    (walks := fun o hne => absurd (by unfold Machine.walk?; rw [walks]) hne)
   · intro t _ hne
     exact absurd (by unfold Machine.strand?; rw [strands]) hne
   · intro o hne
@@ -572,7 +583,7 @@ theorem Rel.emit (h : Rel s a m) (y : StrandId) (ks : List EvKind) : Rel s a (m.
   exact h.extend (emitted m y ks) (trace_toList_append _ _) (h.now.congr rfl rfl rfl rfl)
     (fun _ _ hne => absurd rfl hne) (fun _ hne => absurd rfl hne) (fun _ _ => rfl)
     (fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩) (fun _ hy => hy) (fun _ ha => ha)
-    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq)
+    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq) (fun _ hne => absurd rfl hne)
 
 /-- A store that changes only under places the events `ks` write. -/
 theorem Rel.stores (h : Rel s a m) (t : Store) (y : StrandId) (ks : List EvKind)
@@ -588,7 +599,7 @@ theorem Rel.stores (h : Rel s a m) (t : Store) (y : StrandId) (ks : List EvKind)
     (fun _ _ hne => absurd rfl hne) (fun _ hne => absurd rfl hne) (fun _ _ => rfl)
     (fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩) (fun _ hy => hy)
     (fun act ha => by show act ∈ t.acts; rw [acts]; exact ha)
-    (fun act ha hm => absurd (by rw [← acts]; exact ha) hm) ?_
+    (fun act ha hm => absurd (by rw [← acts]; exact ha) hm) ?_ (walks := fun _ hne => absurd rfl hne)
   intro q hq
   obtain ⟨x, hx, hw, ho⟩ := changed q hq
   obtain ⟨e, he, hk⟩ := emitted_kind (m := ({ m with store := t } : Machine P)) (y := y) hx
@@ -604,7 +615,7 @@ theorem Rel.touch (h : Rel s a m) (o : ObjId) (v : Obj) (y : StrandId) (ks : Lis
   refine h.extend (emitted (m.setObj o v) y ks) (trace_toList_append _ _) (h.now.congr rfl rfl rfl rfl)
     (fun _ _ hne => absurd rfl hne) ?_ (fun _ _ => rfl)
     (fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩) (fun _ hy => hy) (fun _ ha => ha)
-    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq)
+    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq) (walks := fun _ hne => absurd rfl hne)
   intro o' hne
   by_cases e : o' = o
   · subst e
@@ -624,7 +635,7 @@ theorem Rel.write (h : Rel s a m) {hs : List ObjId} {p : Place} {v : Held}
 theorem Rel.drop (h : Rel s a m) (act : ActId) :
     Rel s a (m.dropActivation act) := by
   refine ⟨h.old, ?_, h.trace, h.strands, h.objects, h.counts, h.grow, h.members, ?_,
-    fun x hx => h.numbered x (mem_drop.mp hx).1⟩
+    fun x hx => h.numbered x (mem_drop.mp hx).1, h.walks⟩
   · refine ⟨h.now.record, ?_, ?_, h.now.ids, h.now.frames, h.now.first⟩
     · intro act' name hs
       change ((m.store.dropActivation act).root? (.binding act' name)).isSome = true at hs
@@ -661,7 +672,7 @@ theorem Rel.set (h : Rel s a m) (hs : a.strand? s = some x) (hid : st.id = s)
   have reach : ∀ z, Reserved a z → Reserved m z := fun z r => reservedGrow r (fun y => (h.grow y).2)
   have mem : x ∈ a.strands := List.mem_of_find?_eq_some hs
   have xid : x.id = s := StepWalk.found_id hs
-  refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered⟩
+  refine ⟨h.old, ?_, h.trace, ?_, h.objects, h.counts, h.grow, h.members, h.store, h.numbered, h.walks⟩
   · refine ⟨h.now.record, h.now.bound, h.now.acts, ?_, ?_, h.now.first⟩
     · intro y hy
       rcases setStrand_mem hy with rfl | hy
@@ -699,7 +710,7 @@ theorem Rel.setCounts (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (k 
       fun y hy g hg => res _ (h.now.frames y hy g hg),
       fun x => Nat.lt_of_lt_of_le (h.now.first x) (grow x).1⟩
     (fun _ _ hne => absurd rfl hne) (fun _ hne => absurd rfl hne) ?_ grow (fun _ hy => hy) (fun _ ha => ha)
-    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq)
+    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq) (walks := fun _ hne => absurd rfl hne)
   · obtain ⟨lt, r⟩ := h.now.acts act hact
     exact ⟨Nat.lt_of_lt_of_le lt (grow _).1, res _ r⟩
   · intro y hy
@@ -712,6 +723,7 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
     {args : List (String × Held)} {extra : List (Strand P)} {new : List Event} {c' : Counts}
     (trace : n.trace.toList = m.trace.toList ++ new) (store : n.store = bindArgs m.store act args)
     (strands : n.strands = m.strands ++ extra) (objects : n.objects = m.objects)
+    (walks : n.walks = m.walks)
     (origins : n.origins = (o, c') :: m.origins.filter (·.1 != o))
     (members : ∀ y ∈ m.members, y ∈ n.members) (record : n.record = m.record)
     (grow : (m.counts o).acts ≤ c'.acts ∧ (m.counts o).started ≤ c'.started)
@@ -734,7 +746,7 @@ theorem Rel.begun (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) {act : 
   refine h.extend new trace ⟨by rw [record]; exact h.now.record, by rw [store]; exact bindArgs_bound h.now.bound _ _,
       ?_, ?_, ?_, fun y => Nat.lt_of_lt_of_le (h.now.first y) (grows y).1⟩ ?_
     (fun o hne => absurd (show n.obj? o = m.obj? o by unfold Machine.obj?; rw [objects]) hne) ?_ grows
-    members ?_ ?_ ?_
+    members ?_ ?_ ?_ (walks := fun o hne => absurd (show n.walk? o = m.walk? o by unfold Machine.walk?; rw [walks]) hne)
   · intro act' hact
     rw [nacts] at hact
     rcases List.mem_cons.mp hact with rfl | hm
@@ -834,7 +846,7 @@ theorem Rel.call (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
     h.now.record
   rw [emit_eq _ y _ hr]
   have reach : Reserved m o := reservedGrow (ho ▸ h.old.origin hs) (fun y => (h.grow y).2)
-  refine h.begun ho (extra := []) (trace_toList_append _ _) rfl (List.append_nil _).symm rfl rfl
+  refine h.begun ho (walks := rfl) (extra := []) (trace_toList_append _ _) rfl (List.append_nil _).symm rfl rfl
     (fun _ hy => hy) rfl ⟨Nat.le_succ _, Nat.le_refl _⟩ (h.allocCall o) ?_ ?_ (fun _ hz => by cases hz)
   · show (m.counts o).acts < ((m.setCounts o _).counts o).acts
     rw [StepWalk.counts_setCounts]
@@ -883,7 +895,7 @@ theorem Rel.start (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (hx : �
     · exact Nat.le_refl _)
   have child : Reserved N (o ++ [(m.counts o).started]) :=
     reservedChild rn (by rw [nc]; exact Nat.lt_succ_self _)
-  refine h.begun ho (trace_toList_append _ _) rfl rfl rfl rfl (fun _ hy => hy) rfl
+  refine h.begun ho (walks := rfl) (trace_toList_append _ _) rfl rfl rfl rfl (fun _ hy => hy) rfl
     ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.allocChild o) ?_ child ?_
   · show 0 < (N.counts (o ++ [(m.counts o).started])).acts
     rw [show N.counts (o ++ [(m.counts o).started]) = _ from counts_ite _ o _ _, ite_eq_right (child_ne _ _)]
@@ -917,7 +929,7 @@ theorem Rel.memberNext (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (h
     · exact Nat.le_refl _)
   have child : Reserved (startBase m y o site cells r k entry args) (o ++ [(m.counts o).started]) :=
     reservedChild rn (by rw [nc]; exact Nat.lt_succ_self _)
-  refine h.begun ho (trace_toList_append _ _) rfl rfl rfl rfl (fun _ hy => List.mem_append_left _ hy) rfl
+  refine h.begun ho (walks := rfl) (trace_toList_append _ _) rfl rfl rfl rfl (fun _ hy => List.mem_append_left _ hy) rfl
     ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.allocChild o) ?_ child ?_
   · show 0 < ((startBase m y o site cells r k entry args).counts (o ++ [(m.counts o).started])).acts
     rw [show (startBase m y o site cells r k entry args).counts (o ++ [(m.counts o).started]) = _ from
@@ -946,7 +958,7 @@ theorem Rel.inOrderStep (h : Rel s a m) {o : StrandId} (ho : a.originOf s = o) (
     · exact Nat.le_refl _)
   have child : Reserved (inOrderNext m o site i args) (o ++ [(m.counts o).started]) :=
     reservedChild rn (by rw [nc]; exact Nat.lt_succ_self _)
-  refine h.begun ho (extra := []) (new := []) (by simp [inOrderNext, Machine.setCounts]) rfl
+  refine h.begun ho (walks := rfl) (extra := []) (new := []) (by simp [inOrderNext, Machine.setCounts]) rfl
     (List.append_nil _).symm rfl rfl (fun _ hy => List.mem_append_left _ hy) rfl
     ⟨Nat.le_refl _, Nat.le_succ _⟩ (h.allocChild o) ?_ child (fun _ hz => by cases hz)
   rw [show (inOrderNext m o site i args).counts (o ++ [(m.counts o).started]) = _ from
@@ -970,7 +982,8 @@ theorem Rel.inOrder {o : StrandId} (ho : a.originOf s = o) (hx : ∃ x, a.strand
     rw [inOrderMembers_cons]
     exact Rel.inOrder ho hx site rest _ (i + 1) (h.inOrderStep ho hx site i args)
 
-theorem Rel.made (h : Rel s a m) (o : ObjId) (k : ObjKind) (w : Owned → List ObjId) (v : Owned) :
+theorem Rel.made (h : Rel s a m) (o : ObjId) (k : ObjKind) (w : Owned → List ObjId) (v : Owned)
+    (ho : o.1 = a.originOf s) :
     Rel s a (({ m with store := m.store.setRoot (k.root o) (some (.owned v)),
                        objects := m.objects ++ [(o, { kind := k, handles := 1 })],
                        walks := m.walks ++ [(o, w)] } : Machine P).emit y
@@ -990,6 +1003,22 @@ theorem Rel.made (h : Rel s a m) (o : ObjId) (k : ObjKind) (w : Owned → List O
     (fun _ hy => hy)
     (fun act ha => by show act ∈ (m.store.setRoot _ _).acts; rw [setRoot_acts]; exact ha)
     (fun act ha hm => absurd (by rw [← setRoot_acts m.store (k.root o) (some (.owned v))]; exact ha) hm) ?_
+    (walks := fun o' hne => by
+      by_cases e : o' = o
+      · rw [e]
+        exact ho
+      · refine absurd ?_ hne
+        show ((m.walks ++ [((o, w) : ObjId × (Owned → List ObjId))]).find?
+            (fun p : ObjId × (Owned → List ObjId) => p.1 == o')).map
+              (fun p : ObjId × (Owned → List ObjId) => p.2) =
+          (m.walks.find? (fun p : ObjId × (Owned → List ObjId) => p.1 == o')).map
+            (fun p : ObjId × (Owned → List ObjId) => p.2)
+        cases hf : m.walks.find? (·.1 == o') with
+        | some p => rw [find?_append_some hf]
+        | none =>
+          rw [find?_append_none hf]
+          have miss : (o == o') = false := by simp [Ne.symm e]
+          simp [List.find?, miss])
   · intro o' hne
     by_cases e : o' = o
     · subst e
@@ -1016,9 +1045,9 @@ theorem Rel.made (h : Rel s a m) (o : ObjId) (k : ObjKind) (w : Owned → List O
 
 theorem Rel.create (h : Rel s a m) {hs : List ObjId} {o : ObjId} {k : ObjKind}
     {w : Owned → List ObjId} {v : Owned} {p : Place}
-    (ok : Kernel.create m y hs o k w v p = .ok n) : Rel s a n := by
+    (ho : o.1 = a.originOf s) (ok : Kernel.create m y hs o k w v p = .ok n) : Rel s a n := by
   simp only [Kernel.create] at ok
-  exact (h.made o k w v).write ok
+  exact (h.made o k w v ho).write ok
 
 theorem Rel.share (h : Rel s a m) {hs : List ObjId} {o : ObjId} {p : Place}
     (ok : Kernel.share m y hs o p = .ok n) : Rel s a n := by
@@ -1197,16 +1226,17 @@ theorem noteOne (m : Machine P) (x : Access) :
     (m.noteClaims [x]).store = m.store ∧ (m.noteClaims [x]).strands = m.strands ∧
       (m.noteClaims [x]).trace = m.trace ∧ (m.noteClaims [x]).origins = m.origins ∧
       (m.noteClaims [x]).members = m.members ∧ (m.noteClaims [x]).record = m.record ∧
+      (m.noteClaims [x]).walks = m.walks ∧
       ∀ o, (m.noteClaims [x]).obj? o ≠ m.obj? o → x.place.root = .word o := by
   simp only [Machine.noteClaims, List.foldl]
   cases hc : x.claim <;> cases hr : x.place.root <;> dsimp only
   all_goals first
-    | exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => absurd rfl h⟩
+    | exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => absurd rfl h⟩
     | (rename_i w
        cases ho : m.obj? w with
-       | none => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => absurd rfl h⟩
+       | none => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ h => absurd rfl h⟩
        | some ob =>
-         refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun o h => ?_⟩
+         refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun o h => ?_⟩
          by_cases e : o = w
          · subst e
            first | rfl | exact hr
@@ -1221,7 +1251,7 @@ theorem Rel.claims : ∀ (accs : List Access) {m : Machine P}, Rel s a m →
   | [], _, h, _ => h
   | x :: xs, m, h, named => by
     rw [noteClaims_cons]
-    obtain ⟨hs, hst, ht, ho, hm, hr, hobj⟩ := noteOne m x
+    obtain ⟨hs, hst, ht, ho, hm, hr, hw, hobj⟩ := noteOne m x
     have counts : ∀ y, (m.noteClaims [x]).counts y = m.counts y := fun y => by
       unfold Machine.counts
       rw [ho]
@@ -1230,6 +1260,7 @@ theorem Rel.claims : ∀ (accs : List Access) {m : Machine P}, Rel s a m →
         (fun y _ => counts y) (fun y => by rw [counts y]; exact ⟨Nat.le_refl _, Nat.le_refl _⟩)
         (fun y hy => by rw [hm]; exact hy) (fun act ha => by rw [hs]; exact ha)
         (fun act ha hn => absurd (by rw [hs] at ha; exact ha) hn) ?_
+        (walks := fun o hne => absurd (by unfold Machine.walk?; rw [hw]) hne)
       · intro t _ hne
         exact absurd (by unfold Machine.strand?; rw [hst]) hne
       · intro o hne
@@ -1381,7 +1412,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   row := fun h ok => h.row ok
   set := fun h hs hid _ fr _ _ _ => h.set hs hid fr
   emit := fun h _ => h.emit _ _
-  ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl
+  ended := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
   drop := fun h => h.drop _
   write := fun h ok => h.write ok
   counts := fun h ho ha hs _ => h.setCounts ho _ ha hs
@@ -1389,7 +1420,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   start := fun h ho hx _ => h.start ho hx _ _ _ _ _
   launch := fun h ho hx => Rel.launch ho hx _ _ _ _ _ _ _ h
   inOrder := fun h ho hx => Rel.inOrder ho hx _ _ _ _ h
-  create := fun h ho ok _ => (h.create ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
+  create := fun h ho ok _ => (h.create ho.symm ok).setCounts ho _ (by simp [StepWalk.create_counts ok])
     (by simp [StepWalk.create_counts ok])
   share := fun h ok => h.share ok
   close := fun h ok hs hid _ fr _ _ _ => (h.close ok).set hs hid fr
@@ -1397,7 +1428,7 @@ theorem frameWalk {C : Type} [Code C P] (c : C) (env : Env) (s : StrandId) : Ste
   complete := fun h ok hs hid _ fr _ _ _ => (Rel.complete h ok).set hs hid fr
   reduce := fun h ok => Rel.reduceAll h ok
   results := fun h ok => Rel.results h ok
-  commit := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl
+  commit := fun h => h.congr rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem inv_start {C : Type} [Code C P] (c : C) : Inv (Machine.start c : Machine P) where
   record := rfl
@@ -1440,7 +1471,7 @@ theorem Rel.mark (h : Rel s a m) : Rel s a (m.markHost a.trace.size) := by
   have ev := stepEvents_mark h.trace
   obtain ⟨es, eq⟩ := h.trace
   refine ⟨h.old, h.now.congr rfl rfl rfl rfl, ⟨_, (Machine.markHost_append eq.symm).symm⟩, ?_, ?_,
-    fun y hy => h.counts y hy, fun y => h.grow y, fun y hy => h.members y hy, ?_, h.numbered⟩
+    fun y hy => h.counts y hy, fun y => h.grow y, fun y hy => h.members y hy, ?_, h.numbered, h.walks⟩
   · intro t ht hne
     obtain ⟨none, e, he, hk⟩ := h.strands t ht hne
     exact ⟨none, { e with byHost := true }, by rw [ev]; exact List.mem_map_of_mem he, hk⟩
@@ -1462,7 +1493,7 @@ theorem Rel.hostEnded (h : Rel s a m) (v : Held) :
     (h.now.congr rfl rfl rfl rfl)
     (fun _ _ hne => absurd rfl hne) (fun _ hne => absurd rfl hne) (fun _ _ => rfl)
     (fun _ => ⟨Nat.le_refl _, Nat.le_refl _⟩) (fun _ hy => hy) (fun _ ha => ha)
-    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq)
+    (fun _ ha hm => absurd ha hm) (fun _ hq => absurd rfl hq) (walks := fun _ hne => absurd rfl hne)
   show (if m.record then m.trace.push _ else m.trace).toList = _
   rw [ite_eq_left h.now.record, Array.toList_push]
 
