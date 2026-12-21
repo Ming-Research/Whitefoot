@@ -2385,6 +2385,17 @@ def OpenStateRootTyped : Prop :=
     d.b.openBinder d.j = some x → d.b.decl? x = some (t, .ref) → boundState d.m.store d.f.act x = some q →
     d.R.rootTy d.st.frames d.store q.root = some t
 
+/-- At a row's end, every key set a valid holder's reference depends on is
+still backed by live storage (`selectorRootsLive`) [PRE-1]. A reference
+captures only live key sets, and an access that keeps a selection keeps its
+key sets backed (`RowSelectorRootsKept`). `RowHeldFit` reads it for the
+liveness part of `heldFits`. -/
+def RowSelectorRootsLive : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowContext C P Ty),
+    ∀ (h : Holder Ty) (w : RowSelection Ty), h ∈ d.output.holders → h.invalid = none →
+    RowSelected d.toRowRun h d.store d.events w →
+    selectorRootsLive d.store w.held = true
+
 /-- No place a row's control writes later is the slots component of a
 storage (`RowEdit.storageAt`) [WIN-1, OP-12]. A value's fit exempts a
 storage's slots one offset at a time (`fitsF`), so a hole at the component

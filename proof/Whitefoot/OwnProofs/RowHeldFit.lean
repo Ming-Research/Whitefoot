@@ -25,8 +25,10 @@ count of the slot.
 `rowHeldFit_of_occupied` proves it from the two occupancy statements
 (`RowSelectedOccupied`, `RowOuterEntryOccupied`), the typed positions of the
 entry targets (`RowEntriesTyped`), the declared type of the open statement's
-state at the row's end (`OpenStateRootTyped`) and that no pending
-destination is a storage's slots component (`RowDestsNoSlots`).
+state at the row's end (`OpenStateRootTyped`), that no pending
+destination is a storage's slots component (`RowDestsNoSlots`) and that each
+key set a valid reference depends on is still backed by live storage
+(`RowSelectorRootsLive`).
 `rowEventsAgreeShared_of_open` passes it to `rowEventsAgree_of_obligations`.
 -/
 
@@ -439,6 +441,96 @@ theorem typed_route {s : Store} {rt : Root → Option Ty} {r : Root} {T tp b : T
       exact route_split e.path p ⟨r, []⟩ T tp b v hv hty hq'
     · contradiction
 
+/-! ## Map entries -/
+
+/-- An entry of a map's sparse storage fits, or the paths exempt it. A key
+outside the finite support reads as the vacant default, whose fit `d` gives. -/
+theorem sparse_at {fit : Owned → List Path → Bool} {holes : List Path}
+    (d : ∀ j, fit (.agg false 0 .nil) (pathsUnder holes j) = true) :
+    ∀ (s : Sparse) (start j : Nat), s.fits fit holes start = true →
+      (pathsUnder holes (start + j)).contains [] = true ∨
+        ∃ w, s.get j = some w ∧ fit w (pathsUnder holes (start + j)) = true
+  | .nil, _, _, _ => .inr ⟨_, rfl, d _⟩
+  | .cell gap ps tail, start, j, h => by
+    simp only [Sparse.fits, Bool.and_eq_true] at h
+    unfold Sparse.get
+    rw [Sparse.find?]
+    split
+    · exact .inr ⟨_, rfl, d _⟩
+    split
+    · rename_i lt eq
+      subst eq
+      have here := h.1
+      simp only [Bool.or_eq_true] at here
+      rcases here with hc | hf
+      · exact .inl hc
+      · right
+        cases ps with
+        | nil => cases hf
+        | full a b => exact ⟨_, rfl, hf⟩
+        | vacant b => exact ⟨_, rfl, hf⟩
+    · rename_i lt ne
+      have r := sparse_at d tail (start + gap + 1) (j - (gap + 1)) h.2
+      have e : start + gap + 1 + (j - (gap + 1)) = start + j := by omega
+      rw [e] at r
+      exact r
+
+/-- A stored entry is smaller than the map's storage. -/
+theorem find_size : ∀ (s : Sparse) (j : Nat) (qs : Parts), s.find? j = some qs → qs.size < s.size
+  | .nil, _, _, h => by simp [Sparse.find?] at h
+  | .cell gap ps tail, j, qs, h => by
+    rw [Sparse.find?] at h
+    split at h
+    · cases h
+    split at h
+    · cases h
+      simp only [Sparse.size]
+      omega
+    · have := find_size tail _ qs h
+      simp only [Sparse.size]
+      omega
+
+theorem find_cell {gap : Nat} {ps : Parts} {tail : Sparse} :
+    (Sparse.cell gap ps tail).find? gap = some ps := by
+  simp [Sparse.find?]
+
+theorem find_tail {gap j : Nat} {ps : Parts} {tail : Sparse} :
+    (Sparse.cell gap ps tail).find? (gap + 1 + j) = tail.find? j := by
+  simp [Sparse.find?, show ¬ (gap + 1 + j < gap) by omega, show gap + 1 + j ≠ gap by omega]
+
+/-- Map entries fit cell by cell. -/
+theorem sparse_point {F G : Owned → List Path → Bool} {ps ps' : List Path} :
+    ∀ (s : Sparse) (start : Nat),
+    (∀ j, s.find? j = some .nil → (pathsUnder ps (start + j)).contains [] = true →
+      (pathsUnder ps' (start + j)).contains [] = true) →
+    (∀ j qs, s.find? j = some qs → qs ≠ .nil →
+      ((pathsUnder ps (start + j)).contains [] || F (.agg false 1 qs) (pathsUnder ps (start + j))) = true →
+      ((pathsUnder ps' (start + j)).contains [] || G (.agg false 1 qs) (pathsUnder ps' (start + j))) = true) →
+    Sparse.fits F ps s start = true → Sparse.fits G ps' s start = true
+  | .nil, _, _, _, _ => rfl
+  | .cell gap qs tail, start, vac, ful, h => by
+    simp only [Sparse.fits, Bool.and_eq_true] at h ⊢
+    refine ⟨?_, sparse_point tail (start + gap + 1) (fun j hj hc => ?_) (fun j q hj hne hc => ?_) h.2⟩
+    · cases qs with
+      | nil =>
+        have hc : (pathsUnder ps (start + gap)).contains [] = true := by simpa using h.1
+        simp [vac gap find_cell hc]
+      | full a b => exact ful gap _ find_cell (by simp) h.1
+      | vacant b => exact ful gap _ find_cell (by simp) h.1
+    · have e : start + gap + 1 + j = start + (gap + 1 + j) := by omega
+      rw [e] at hc ⊢
+      exact vac (gap + 1 + j) (by rw [find_tail]; exact hj) hc
+    · have e : start + gap + 1 + j = start + (gap + 1 + j) := by omega
+      rw [e] at hc ⊢
+      exact ful (gap + 1 + j) q (by rw [find_tail]; exact hj) hne hc
+
+theorem get_entry {s : Store} {c : Place} {hp tag cap} {s0 : Sparse} {j : Nat} {w : Owned}
+    (hg : s.get? c = some (.owned (.agg hp tag (.full .unit (.full (.int 64 false cap)
+      (.full .unit (.full (.keyed s0) .nil)))))))
+    (hw : s0.get j = some w) : s.get? (c.below [Layout.slots, j]) = some (.owned w) := by
+  rw [ov_get_path hg]
+  simp [Owned.at?, Parts.get?, Layout.slots, hw]
+
 /-! ## Projection -/
 
 /-- The fit of a place projected down a typed address to a place under it
@@ -490,6 +582,7 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
           | float _ _ => simp [partTy] at hp
           | unit => simp [partTy] at hp
           | handle _ => simp [partTy] at hp
+          | keyed _ => simp [partTy] at hp
           | agg heap tag parts =>
           simp only [Bool.and_eq_true, el] at fit
           have body := fit.2
@@ -497,7 +590,10 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
             cases hv : tc.variants t with
             | nil =>
               simp only [hv] at body
-              exact ⟨_, body, by simpa [partTy, hv] using hp⟩
+              split at body
+              · rename_i isSet
+                simp [partTy, hv, List.isEmpty_iff.mp isSet.2] at hp
+              · exact ⟨_, body, by simpa [partTy, hv] using hp⟩
             | cons f fs =>
               cases hh : (f :: fs)[tag]? with
               | none => simp [hv, hh] at body
@@ -530,26 +626,51 @@ theorem project_core (law : LawfulCells tc) {s : Store} {rt : Root → Option Ty
         by_cases hi : i = Layout.slots
         · subst hi
           simp only [beq_self_eq_true, ite_true] at hr
+          have slotHole : (pathsUnder (pathsUnder (exemptUnder c L) Layout.slots) j).contains [] = true →
+              False := by
+            intro h0
+            have := under_sub2 (List.contains_iff_mem.mp h0)
+            obtain ⟨l, hl, hcov⟩ := covers_of_exempt (List.contains_iff_mem.mpr this)
+            exact absurd (RowKept.exempt hl (ov_covers_trans hcov
+              (covers_app c [Layout.slots, j] tail))) ex
           cases v with
           | int _ _ _ => have f : tc.primitive t = true := fit; simp [f] at np'
           | float _ _ => have f : tc.primitive t = true := fit; simp [f] at np'
           | unit => have f : tc.primitive t = true := fit; simp [f] at np'
           | handle _ => have f : tc.handle t = true := fit; simp [f] at np'
+          | keyed _ => cases (show false = true from fit)
           | agg heap tag parts =>
-          simp only [Bool.and_eq_true, el] at fit
+          by_cases hkey : tc.keyed t = true
+          · simp only [Bool.and_eq_true, el, hkey, ↓reduceIte] at fit
+            obtain ⟨_, hs⟩ := fit
+            split at hs
+            · rename_i cap s0
+              have hb := Bool.and_eq_true_iff.mp hs
+              have dflt : fitsF tc m e (.agg false 0 .nil) [] = true := (Bool.and_eq_true_iff.mp hb.1).2
+              rcases sparse_at (fun _ => fitsF_mono m e _ [] _ (fun _ h => nomatch h) dflt) s0 0 j hb.2 with
+                h0 | ⟨w, hw, hf⟩
+              · rw [Nat.zero_add] at h0
+                exact absurd h0 slotHole
+              · rw [Nat.zero_add] at hf
+                have hg' := get_entry hg hw
+                have ht' := addressTy_below ht (route_slot (s := s) (c := c) (j := j) np' el)
+                have fit' := fitsF_mono m e w _ _ (fun _ hy => under_sub2 hy) hf
+                have res := project_core law k tail (c.below [Layout.slots, j]) e u w m
+                  (by simp only [List.length_cons] at hk; omega) hg' ht' hr fit'
+                  (fun r rest' h hne => by
+                    rw [below_below]
+                    exact pre (Layout.slots :: j :: r) rest' (by rw [h]; rfl) hne)
+                  (by rw [below_below]; exact occ)
+                rwa [below_below] at res
+            · contradiction
+          have hkey' : tc.keyed t = false := Bool.eq_false_iff.mpr hkey
+          simp only [Bool.and_eq_true, el, hkey', Bool.false_eq_true, ↓reduceIte] at fit
           obtain ⟨_, hw, hs⟩ := fit
           split at hs
           · rename_i a b cc sh st xs rest0
             obtain ⟨hp0, tag0, b1, s1, len, b2, s2, cap, b3, s3, head, sh0, st0, xs0, rest1, hv⟩ :=
               window_form hw
             cases hv
-            have slotHole : (pathsUnder (pathsUnder (exemptUnder c L) Layout.slots) j).contains [] = true →
-                False := by
-              intro h0
-              have := under_sub2 (List.contains_iff_mem.mp h0)
-              obtain ⟨l, hl, hcov⟩ := covers_of_exempt (List.contains_iff_mem.mpr this)
-              exact absurd (RowKept.exempt hl (ov_covers_trans hcov
-                (covers_app c [Layout.slots, j] tail))) ex
             have present : ∃ w, xs.get? j = some (some w) := by
               cases tail with
               | cons k ks =>
@@ -719,6 +840,7 @@ theorem restore_core (law : LawfulCells tc)
     | float _ _ => exact fit
     | unit => exact fit
     | handle _ => exact fit
+    | keyed _ => exact fit
     | agg heap tag parts =>
     simp only [Bool.and_eq_true] at fit ⊢
     refine ⟨fit.1, ?_⟩
@@ -796,7 +918,13 @@ theorem restore_core (law : LawfulCells tc)
       cases hv : tc.variants t with
       | nil =>
         simp only [el, hv] at body ⊢
-        exact pt _ (fun i => by simp [partTy, hv]) body
+        split at body
+        · rename_i isSet
+          rw [if_pos isSet]
+          exact body
+        · rename_i notSet
+          rw [if_neg notSet]
+          exact pt _ (fun i => by simp [partTy, hv]) body
       | cons f fs =>
         cases hh : (f :: fs)[tag]? with
         | none => simp [el, hv, hh] at body
@@ -804,56 +932,111 @@ theorem restore_core (law : LawfulCells tc)
           simp only [el, hv, hh] at body ⊢
           exact pt _ (fun i => by simp [partTy, hv, hh]) body
     | some e =>
-      simp only [el, Bool.and_eq_true] at body ⊢
+      -- the slots part itself is neither a hole nor an entry target
+      have noSlotsH : (exemptUnder (c.below [Layout.slots]) H).contains [] = false := by
+        cases hc : (exemptUnder (c.below [Layout.slots]) H).contains [] with
+        | false => rfl
+        | true =>
+          obtain ⟨d, hd, hdc⟩ := covers_of_exempt hc
+          rcases covers_snoc hdc with h | h
+          · rw [freeH d hd] at h; contradiction
+          · have := slotsH d hd c t hq h ht np
+            rw [el] at this; contradiction
+      have slotChild : ∀ j, (∀ x ∈ X, x.covers (c.below [Layout.slots, j]) = true →
+          x = c.below [Layout.slots, j]) := by
+        intro j x hx hc
+        rcases covers_pair hc with h | h | h
+        · exact absurd (top x hx h ▸ hx) inX
+        · have := slotsX x hx c t hq h ht np
+          rw [el] at this; contradiction
+        · exact h
+      have slotH : ∀ j, (∃ d ∈ H, d.covers (c.below [Layout.slots, j]) = true) →
+          (pathsUnder (pathsUnder (exemptUnder c H) Layout.slots) j).contains [] = true := by
+        rintro j ⟨d, hd, hc⟩
+        rcases covers_pair hc with h | h | h
+        · rw [freeH d hd] at h; contradiction
+        · have := slotsH d hd c t hq h ht np
+          rw [el] at this; contradiction
+        · subst h
+          exact List.contains_iff_mem.mpr (mem_pathsUnder.mpr (mem_pathsUnder.mpr (child_hole2 hd)))
+      have freeSlot : ∀ j, (pathsUnder (pathsUnder (exemptUnder c H) Layout.slots) j).contains [] = false →
+          ∀ d ∈ H, d.covers (c.below [Layout.slots, j]) = false := by
+        intro j hj d hd
+        cases hc : d.covers (c.below [Layout.slots, j]) with
+        | false => rfl
+        | true => rw [slotH j ⟨d, hd, hc⟩] at hj; contradiction
+      have noSlot : ∀ j, (pathsUnder (pathsUnder (exemptUnder c H) Layout.slots) j).contains [] = false →
+          (exemptUnder (c.below [Layout.slots, j]) H).contains [] = false := by
+        intro j hj
+        cases hc : (exemptUnder (c.below [Layout.slots, j]) H).contains [] with
+        | false => rfl
+        | true =>
+          obtain ⟨d, hd, hdc⟩ := covers_of_exempt hc
+          rw [freeSlot j hj d hd] at hdc; contradiction
+      have htj : ∀ j, RowEdit.addressTy tc s rt (c.below [Layout.slots, j]) = some e :=
+        fun j => addressTy_below ht (route_slot (s := s) (c := c) (j := j) np el)
+      by_cases hkey : tc.keyed t = true
+      · simp only [el, hkey, ↓reduceIte] at body ⊢
+        split at body
+        · rename_i cap s0
+          have hb := Bool.and_eq_true_iff.mp body
+          have hb1 := Bool.and_eq_true_iff.mp hb.1
+          refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨hb1.1, fuel hb1.2 ?_⟩, ?_⟩
+          · simp only [Owned.size, Parts.size, Sparse.size] at hn ⊢
+            omega
+          refine sparse_point s0 0 (fun j hj old => ?_) (fun j qs hj hne old => ?_) hb.2
+          · rw [Nat.zero_add] at old ⊢
+            cases hfree : (pathsUnder (pathsUnder (exemptUnder c H) Layout.slots) j).contains [] with
+            | true => rfl
+            | false =>
+              exfalso
+              have ex := under_sub2 (List.contains_iff_mem.mp old)
+              obtain ⟨l, hl, hcov⟩ := covers_of_exempt (List.contains_iff_mem.mpr ex)
+              rcases List.mem_append.mp hl with hl | hl
+              · rw [freeSlot j hfree l hl] at hcov; contradiction
+              · have hx := slotChild j l hl hcov
+                subst hx
+                obtain ⟨hf, _⟩ := each _ hl (ov_covers_trans hq (ov_covers_below c _))
+                  (fun z hz hc => slotChild j z hz hc) (freeSlot j hfree) e (htj j)
+                obtain ⟨w, hgw, _⟩ := holdsFit_get hf (noSlot j hfree)
+                rw [ov_get_path hg] at hgw
+                simp [Owned.at?, Parts.get?, Layout.slots, Sparse.get, Sparse.unpack, hj] at hgw
+          · rw [Nat.zero_add] at old ⊢
+            cases hfree : (pathsUnder (pathsUnder (exemptUnder c H) Layout.slots) j).contains [] with
+            | true => simp
+            | false =>
+              simp only [Bool.false_or]
+              have entry : s0.get j = some (.agg false 1 qs) := by
+                unfold Sparse.get
+                rw [hj]
+                cases qs with
+                | nil => exact absurd rfl hne
+                | full a b => rfl
+                | vacant b => rfl
+              have hg' := get_entry hg entry
+              have old' : ∃ m', fitsF tc m' e (.agg false 1 qs) (exemptUnder (c.below [Layout.slots, j]) (H ++ X)) = true := by
+                simp only [Bool.or_eq_true] at old
+                rcases old with o | o
+                · exact ⟨1, fits_of_contains (List.contains_iff_mem.mpr
+                    (under_sub2 (List.contains_iff_mem.mp o)))⟩
+                · exact ⟨m, fitsF_mono m e _ _ _ (fun _ hy => under_sub2 hy) o⟩
+              obtain ⟨m', old'⟩ := old'
+              have hsz : (Owned.agg false 1 qs).size < n := by
+                have := find_size s0 j qs hj
+                simp only [Owned.size, Parts.size, Sparse.size] at hn ⊢
+                omega
+              have new := restore_core law each slotsX slotsH n (c.below [Layout.slots, j]) e _ m' hsz
+                (ov_covers_trans hq (ov_covers_below c _)) (slotChild j) hg' (htj j) old'
+              exact fitsF_mono n e _ _ _ (fun _ hy => under_sup2 noH noSlotsH hy) new
+        · contradiction
+      have hkey' : tc.keyed t = false := Bool.eq_false_iff.mpr hkey
+      simp only [el, hkey', Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at body ⊢
       obtain ⟨hw, hs⟩ := body
       split at hs
       · rename_i a b cc sh st xs rest0
         obtain ⟨hp0, tag0, b1, s1, len, b2, s2, cap, b3, s3, head, sh0, st0, xs0, rest1, hv⟩ :=
           window_form hw
         cases hv
-        -- the slots part itself is neither a hole nor an entry target
-        have noSlotsH : (exemptUnder (c.below [Layout.slots]) H).contains [] = false := by
-          cases hc : (exemptUnder (c.below [Layout.slots]) H).contains [] with
-          | false => rfl
-          | true =>
-            obtain ⟨d, hd, hdc⟩ := covers_of_exempt hc
-            rcases covers_snoc hdc with h | h
-            · rw [freeH d hd] at h; contradiction
-            · have := slotsH d hd c t hq h ht np
-              rw [el] at this; contradiction
-        have slotChild : ∀ j, (∀ x ∈ X, x.covers (c.below [Layout.slots, j]) = true →
-            x = c.below [Layout.slots, j]) := by
-          intro j x hx hc
-          rcases covers_pair hc with h | h | h
-          · exact absurd (top x hx h ▸ hx) inX
-          · have := slotsX x hx c t hq h ht np
-            rw [el] at this; contradiction
-          · exact h
-        have slotH : ∀ j, (∃ d ∈ H, d.covers (c.below [Layout.slots, j]) = true) →
-            (pathsUnder (pathsUnder (exemptUnder c H) Layout.slots) j).contains [] = true := by
-          rintro j ⟨d, hd, hc⟩
-          rcases covers_pair hc with h | h | h
-          · rw [freeH d hd] at h; contradiction
-          · have := slotsH d hd c t hq h ht np
-            rw [el] at this; contradiction
-          · subst h
-            exact List.contains_iff_mem.mpr (mem_pathsUnder.mpr (mem_pathsUnder.mpr (child_hole2 hd)))
-        have freeSlot : ∀ j, (pathsUnder (pathsUnder (exemptUnder c H) Layout.slots) j).contains [] = false →
-            ∀ d ∈ H, d.covers (c.below [Layout.slots, j]) = false := by
-          intro j hj d hd
-          cases hc : d.covers (c.below [Layout.slots, j]) with
-          | false => rfl
-          | true => rw [slotH j ⟨d, hd, hc⟩] at hj; contradiction
-        have noSlot : ∀ j, (pathsUnder (pathsUnder (exemptUnder c H) Layout.slots) j).contains [] = false →
-            (exemptUnder (c.below [Layout.slots, j]) H).contains [] = false := by
-          intro j hj
-          cases hc : (exemptUnder (c.below [Layout.slots, j]) H).contains [] with
-          | false => rfl
-          | true =>
-            obtain ⟨d, hd, hdc⟩ := covers_of_exempt hc
-            rw [freeSlot j hj d hd] at hdc; contradiction
-        have htj : ∀ j, RowEdit.addressTy tc s rt (c.below [Layout.slots, j]) = some e :=
-          fun j => addressTy_below ht (route_slot (s := s) (c := c) (j := j) np el)
         refine ⟨?_, ?_⟩
         · rw [window_iff] at hw ⊢
           refine ⟨hw.1, fun j hj => ?_⟩
@@ -1135,23 +1318,23 @@ theorem entry_outside (d : RowContext C P Ty) {z : Place}
 
 theorem rootSel_param {s : Store} {act : ActId} {p : String} {sel : Sel}
     (h : rootSel s act (.refParam p) = some sel) :
-    s.root? (.binding act (entryName p)) =
+    ∃ ks, s.root? (.binding act (entryName p)) =
       some (match sel with
-        | .one q => .ref q
-        | .elems b es => .range b es) := by
+        | .one q => .ref q ks
+        | .elems b es => .range b es ks) := by
   cases hr : s.root? (.binding act (entryName p)) with
   | none => simp [rootSel, hr] at h
   | some v =>
     cases v with
     | owned o => simp [rootSel, hr] at h
-    | ref q =>
+    | ref q ks =>
       simp only [rootSel, hr, Option.some.injEq] at h
       subst h
-      rfl
-    | range b es =>
+      exact ⟨ks, rfl⟩
+    | range b es ks =>
       simp only [rootSel, hr, Option.some.injEq] at h
       subst h
-      rfl
+      exact ⟨ks, rfl⟩
 
 /-- A reached entry target, read in the store the row started from, holds
 at the row's end a value of its parameter's referent or element type, but
@@ -1190,7 +1373,7 @@ theorem entry_target (d : RowContext C P Ty) (typed : RowEntriesTyped) {x : Plac
       subst hin
       have s1 : rootSel d.store d.f.act (.refParam p) = some (.one x) := by
         rw [same]; simp [rootSel, hr]
-      have hr' := rootSel_param s1
+      obtain ⟨_, hr'⟩ := rootSel_param s1
       refine ⟨tp, ?_, ?_⟩
       · rw [s1] at fit
         exact fit
@@ -1199,7 +1382,7 @@ theorem entry_target (d : RowContext C P Ty) (typed : RowEntriesTyped) {x : Plac
       simp only [Option.bind_some, Held.targets, Option.getD_some] at hin
       have s1 : rootSel d.store d.f.act (.refParam p) = some (.elems b es) := by
         rw [same]; simp [rootSel, hr]
-      have hr' := rootSel_param s1
+      obtain ⟨_, hr'⟩ := rootSel_param s1
       rw [s1] at fit
       cases he : d.R.tc.rangeElem? tp with
       | none => simp [selFitsExcept, he] at fit
@@ -1240,7 +1423,7 @@ theorem open_target (d : RowContext C P Ty) (openTyped : OpenStateRootTyped) {x 
       have ofit : openStateFit d.context d.m.store d.store d.f.act d.node d.ctl = true := by
         have h := d.stepChecks.2
         simp only [stepLeaves, Bool.and_eq_true] at h
-        exact h.1.1.1.1.1.1.1.1.1.1.1
+        exact h.1.1.1.1.1.1.1.1.1.1.1.1
       unfold openStateFit at ofit
       simp only [RowRun.context, ctxAt, hb, hs] at ofit
       cases hd : d.b.decl? y with
@@ -1540,8 +1723,8 @@ end Row
 targets, the type of the open statement's state and the shape of pending
 destinations. -/
 theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied)
-    (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped) (dests : RowDestsNoSlots) :
-    RowHeldFit := by
+    (typed : RowEntriesTyped) (openTyped : OpenStateRootTyped) (dests : RowDestsNoSlots)
+    (live : RowSelectorRootsLive) : RowHeldFit := by
   intro C P Ty _ _ d h w hm hv hs hfit
   have qual := hs.2.1
   unfold Held.qualified at qual
@@ -1559,6 +1742,8 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
     have targets := hs.places
     unfold heldFits
     rw [hd, hsel]
+    show (selFitsExcept d.R.tc d.store _ t (some sel) && selectorRootsLive d.store w.held) = true
+    rw [live C P Ty d h w hm hv hs, Bool.and_true]
     have oldFit : (w.targets.all (outsideAct d.f.act) && w.held.base.all (outsideAct d.f.act)) = true →
         selFitsExcept d.R.tc d.store (selectionHoles d.m.store d.b d.f.act d.j d.node d.ctl h.name) t
           (some sel) = true := by
@@ -1566,12 +1751,13 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
       have f := hs.fits ho
       unfold heldFits at f
       rw [hd, hsel] at f
-      exact f
+      simp only [Bool.and_eq_true] at f
+      exact f.1
     cases sel with
     | one q =>
-      have held : w.held = .ref q := by
+      obtain ⟨ks, held⟩ : ∃ ks, w.held = .ref q ks := by
         cases hw : w.held <;> simp [Held.sel?, hw] at hsel
-        rw [hsel]
+        exact ⟨_, by rw [hsel]⟩
       rw [held] at targets
       have hq : q ∈ w.targets := by
         simp only [Held.targets, Option.some.injEq] at targets
@@ -1590,10 +1776,10 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
         exact out)
       simpa only [selFitsExcept] using f
     | elems base es =>
-      have held : w.held = .range base es := by
+      obtain ⟨ks, held⟩ : ∃ ks, w.held = .range base es ks := by
         cases hw : w.held <;> simp [Held.sel?, hw] at hsel
         obtain ⟨rfl, rfl⟩ := hsel
-        rfl
+        exact ⟨_, rfl⟩
       rw [held] at targets
       have tes : w.targets = es := by
         simp only [Held.targets, Option.some.injEq] at targets
@@ -1603,7 +1789,9 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
       cases hst : RowEdit.storageAt d.R.tc d.store (d.R.rootTy d.st.frames d.store) base with
       | none => simp [hst] at store
       | some ut =>
-      have hel' : d.R.tc.elem ut = d.R.tc.rangeElem? t := by simpa [hst] using store
+      have hel' : d.R.tc.elem ut = d.R.tc.rangeElem? t := by
+        simp [hst] at store
+        exact store.1
       have hut := hst
       unfold RowEdit.storageAt at hut
       cases hbase : RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) base with
@@ -1649,10 +1837,10 @@ theorem rowHeldFit_of_occupied (selected : RowSelectedOccupied) (outer : RowOute
 theorem rowEventsAgreeShared_of_open (apart : RowEntriesApart) (typed : RowEntriesTyped)
     (bound : RowLastBinding) (sound : RowInvalidationSound) (kept : RowSelectionKept)
     (selected : RowSelectedOccupied) (outer : RowOuterEntryOccupied) (openTyped : OpenStateRootTyped)
-    (dests : RowDestsNoSlots) : RowEventsAgreeShared :=
+    (dests : RowDestsNoSlots) (live : RowSelectorRootsLive) : RowEventsAgreeShared :=
   rowEventsAgree_of_obligations rowLiveFit rowEntryTargetsFit rowTemporariesFit rowOwnersLive apart typed
     rowHeldWellFormed rowEntryHolder bound sound kept
-    (rowHeldFit_of_occupied selected outer typed openTyped dests)
+    (rowHeldFit_of_occupied selected outer typed openTyped dests live)
 
 end RowHeldFit
 end Kernel

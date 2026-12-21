@@ -577,7 +577,7 @@ RowSelectorRootsKept L4 proved RowKept.rowSelectorRootsKept
 RowSelectedOccupied L4 open
 RowOuterEntryOccupied L4 open
 # #1577 OwnProofs/RowHeldFit.lean: RowHeldFit.rowHeldFit_of_occupied gives it
-# from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the two
+# from RowSelectedOccupied, RowOuterEntryOccupied, RowEntriesTyped and the three
 # statements below, and RowHeldFit.rowEventsAgreeShared_of_open passes it to
 # rowEventsAgree_of_obligations. It stays open while those premises are.
 RowHeldFit L4 open
@@ -589,6 +589,11 @@ OpenStateRootTyped L4 open
 # No pending destination is a storage's slots component; an update's resolved
 # target is the only kind still to be shown no such component.
 RowDestsNoSlots L4 open
+# The liveness part of heldFits at a row's end, which rowHeldFit_of_occupied
+# reads for the key sets a valid reference depends on [PRE-1]. It follows from
+# a binding capturing only live key sets and RowSelectorRootsKept over the
+# row's accesses, which are still to be composed.
+RowSelectorRootsLive L4 open
 
 # #1519 OwnProofs/ValidRootsLive.lean, block D, part 6c3
 ValidRootsLive L4 proved validRootsLive
