@@ -73,7 +73,7 @@ Item 817 estimated about four thousand lines of Lean from its count of
 lemmas. Each constructor of `Ev` in `proof/Whitefoot/Ownership.lean` is judged
 against every conjunct of the invariant. The three statements were false as
 written at six places ("Block D's instances" below). The proof plan has thirty-five
-parts. Part 4b spans two items, part 4c three and part 4d four.
+parts. Part 4b spans two items, part 4c three, part 4d four and part 5c4e two.
 Parts 2 and 3a follow part 1. Parts 4a, 4b, 5a and 6a
 follow part 2, parts 4c and 4d follow 4a, parts 3b and 3c follow 3a, parts 6b
 and 6c1 follow 6a, and parts 6c2a and 6c3 follow 6c1. Parts 6c2b to 6c2d
@@ -83,6 +83,9 @@ follows 5c3. Parts 5c4b, 5c4c1 and the corrections of 5c4d follow 5c4a.
 Parts 5c4c2 through 5c4c4 follow 5c4c1 in parallel. Part 5c4c5 joins
 their proofs with 5c4c1. The three proofs of 5c4d can start together
 once its corrections merge. Part 5c4e uses 5c4b, 5c4c5 and the results of 5c4d.
+The architect split it in two for the owner (item 1334's question `split`,
+option 1): the node induction first, then the call projection (item 1612),
+which also follows item 930.
 Part 5c5 follows once parts 5c2 and 5c4e,
 the items of block E's scope exit and block F's calls and waiting frames,
 and the proofs of `StartStepAgrees`, `JoinStepAgrees` and
@@ -173,7 +176,8 @@ and takes a parallel part's statement as a premise.
 | 5c4d, one binding | `OwnProofs/` | `RowBindingShares` extends the incoming witness at one event | the two event boundaries and formation facts |
 | 5c4d, one walk | `OwnProofs/` | `RowEditWalk` derives the observations and transports the witness, with a known-path result for 5b and 6b | the edit and local protection conditions |
 | 5c4d, the accesses | `OwnProofs/` | `RowEditShares` and `RowPopShares` derive the protection conditions for `RowEditWalk`. The latter covers consumption of the last slot and the length write in `RowPop.lean`. | the comparison and access facts |
-| 5c4e, the row induction (item 1334) | `OwnProofs/RowShares.lean` | `RowSharingInduction`, `RowKeepsSharing`, `RowCoversApart` for part 5b and `RowCallApart` for 5c5 | parts 5c4b, 5c4c5 and 5c4d |
+| 5c4e, the node induction (item 1334) | `OwnProofs/RowShares.lean` | `RowBoundaryWitnesses`, `RowKeepsSharing` and `RowCoversApart` for part 5b, with the atomic begin | parts 5c4b, 5c4c5 and 5c4d |
+| 5c4e, the call projection (item 1612) | `OwnProofs/` | `RowCallApart` for 5c5, and `RowSharingInduction` assembled | the node induction and item 930's call-entry lemmas |
 | 5c5, the other steps | `OwnProofs/StepShares.lean` | the nine obligations from `OwedStepShares` to `JoinStepShares`, and `RowInvalidationSound` without `RowCoversApart` as a premise | parts 5c2 and 5c4e, the lemmas of the items of block E's scope exit and block F's calls and waiting frames, and the proofs of `StartStepAgrees`, `JoinStepAgrees` and `OtherStepsAgree` (a strand that joins), once merged |
 | 6a (item 923), the row parts' corrections | `Realizes.lean`, `Places.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowSteps.lean` | the five corrections of "What one access preserves (#923)" below, the statement `RowHeldFit`, and the harness's checks of parts 4a to 6c (`rowFindings`) | none |
 | 6b (item 1136), what an access keeps | `OwnProofs/RowKept.lean` | `RowSelectionKept` transports the same reference and location across an access | part 5b supplies `RowAccess.Keeps` at each use |
@@ -6628,6 +6632,144 @@ also distinguishes a surviving window from an invalidated slot. The
 substituted slot and empty range at that cursor's anchor fail
 `readsBelow`. None of these executions refutes the comparison under
 all its premises.
+
+#### The node induction and its open cases (#1334)
+
+Read at `50ea9044f` (main at `7f6dc95a6`), with the branches of #930 at
+`0ec63368b` and of #1517 at `ffc09cbe6`. The paragraphs before "What is
+proved" are a derivation from the definitions, made before the proof.
+
+**What carries a witness.** `RowEditShares` and `RowPopShares` keep the
+witness of a holder valid both before and after the access's event
+(`h ∈ (evStep c a e).1.holders`, `h.invalid = none`) that the event does not
+bind. A read leaves the store, and so every witness, as it was
+(`RowAdvance.read_store`). The induction walks the accesses of each event in
+order and applies the access theorem that fits each access that is not a read.
+
+**The selection premise.** Each access theorem asks that the access's own
+location select its place in the store before it. For a `.path` location
+`factsAt` gives this through `accessMatches` and the entry roots. Only a
+`.cover` needs a walk from `G`, and a holder's witness supplies that walk
+(`RowComparison.operand`, `Selected.extend`). By `evAccesses`
+(`Realizes.lean:210`), three kinds of access go through a reference after an
+access of their own event that is not a read: an assignment's write, an
+exchange's second write and an end take's length write. Consumptions are rooted
+in an own-mode binding or a state (`consumeRejection`, `Ownership.lean:387`),
+and binding writes are at `bindingLoc`, so both are `.path` locations. An
+assignment checks the holder of its written place after the operands' uses
+(`evStep`, `References.lean:536`). An exchange's second holder survives the
+first write if [OP-11] (decision `swap-excludes-possible-ancestry`) implies a
+negative `mayProperPrefix` against that holder's own location, which is still
+to be confirmed.
+
+**What the implementation found (#1334).** A referent step fails `parentFits`
+(`Realizes.lean:1835`), so the fresh resolution `accessHeld` checks shows that
+an access's written steps hold no referent step. The other findings are these:
+- The end take. A probe lowered `x = take_back(x.w)`, with `x` a node whose
+  window holds one node that itself holds two. It also lowered the same take
+  through `r = &x.w`. It ran on commit `ae39c0cfe` (GitHub Actions run
+  50632715821) and was then deleted. For both programs the judgment accepts,
+  `programFormed` and `callsTyped` hold, and `checkRun` reports the take's node
+  unrealized, with `RowEventsAgree` and `FrameAgrees` findings. After the take's
+  row the new value's window has length 0 while slots 0 and 1 still hold their
+  nodes. The length write lands in the value the result write put there. The
+  model writes the result binding before the length (`Realizes.lean:253-262`).
+  The specification makes `take_back` write the window's length
+  (`spec/next/kernel-appendix.md:168`, `spec/next/kernel-spec.md:1482`), and
+  `set` evaluates its right side before its target (`spec/next/kernel-spec.md:497`).
+  `RowPopShares` asks no selection of its access's location: its proof never
+  read that premise. Both of its accesses are at the window the take's first
+  length read resolved at the event boundary (`takeAddresses`).
+- The assignment. `writeEffect` (`References.lean:142`) ends every holder that
+  some location of the written place may be a proper prefix of. That includes
+  the written place's own holder: a reference whose targets are `x` and
+  `x.w[i]`, as a join can leave them, is ended by `r^ = y`. `RowEditShares`
+  does not carry such a holder. An assignment can consume a moved operand, or
+  write the displaced value's temporary, before its write (`evAccesses`,
+  `Realizes.lean:212`). When it does, no merged theorem gives that holder's
+  witness at the write. `RowEditAccess.Case` reads the holder's survival of the
+  whole event only in `Case.pop` and `Case.conclude`. In `Case.conclude` that
+  survival gives the judgment's answers for the access (`Answers.of_in`).
+- The exchange. It checks both holders before either write (`evStep`,
+  `References.lean:554`). [OP-11] is judged only by L5's `judgeOp11`
+  (`OpJudgments.lean:631`), and no L4 premise reads it. So nothing in L4 keeps
+  the second write's holder through the first write.
+
+**The atomic begin.** `evStep` binds the statement's binding by `bindRef`
+(`References.lean:595`), and `Ev.boundRefs` does not list it
+(`References.lean:726`). So `RowBindingShares` gives no witness for the new
+holder, and `RowEditShares` excludes the binder write through its premise. The
+write changes the root value that `stackRootTy` reads for a state
+(`Realizes.lean:1731`). On main, nothing prevents a valid holder from
+selecting under a state whose type that lookup takes from a stale binder.
+#1517's `atomicSources` requires that, at a begin, no valid holder, reached
+entry or argument temporary of the running frame or of its callers holds a
+reference into state. With that premise, the binder write and the change of
+`stackRootTy` at state roots leave every other witness as it was. The new
+holder's typing comes from `beginAtType` of `SharedStates` in the store the row
+leaves (`Realizes.lean:2762`), once the object's creation is recovered.
+
+**Arbitrary selections.** `keepsTests` reads only `w.targets` and
+`w.held.base` (`Interface.lean:530`). `RowSelected` fixes both from the store
+(`RowSelected.root`, `RowSelected.places`), so the tests for the witness in a
+store give the tests for every selection in that store. A holder valid at a
+later boundary, with no binding in between (`SurvivesTo` on #930's branch), is
+valid after its access's event by `EntryHolder.earlier_of_unbound`
+(`RowEntryHolder.lean:171`).
+
+**The call projection.** `RowCallApart` compares the places the callee
+writes, taken from the machine's binding, with the holder's binding in the
+store the row leaves. The final boundary supplies that holder's witness. Where
+an argument goes through a cover, its selection needs a walk of its own
+location in that store. The reference it goes through can be ended by the call
+itself after the arguments (observation 5307, from #930's research), and then
+`RowEditShares` does not carry it. #930's branch relates the machine's bindings
+to the arguments (`CheckedCall`, `argsMatch` in `CallSteps.lean`).
+
+**What is proved (#1334).** `OwnProofs/RowShares.lean` proves
+`RowBoundaryWitnesses`, `RowKeepsSharing` and `RowCoversApart` from
+`framesDistinct`, `rowComparisonSound`, `rowPrefixCorrespondence` and the
+three access theorems, and none of `RowInvalidationSound`,
+`RowEventsAgreeShared` or the frame invariant's theorems. It walks each event's
+accesses in order and carries the witness of every holder valid before the
+event that the event writes no reference to (`Passes`):
+- The end take. `RowPopShares` no longer takes the selection of its access's
+  location. The model's order of the take's two writes, found above, is left
+  as it is and reported for an item of its own.
+- The assignment. `RowEditAccess.sharesOfAnswers` carries a holder on the
+  judgment's answers at each access, in place of its survival of the whole
+  event, and `rowEditShares` follows from it. The written place's holder,
+  valid after the operands' uses, is carried across them to the write
+  (`held_passes`).
+- The exchange. Under the answer to item 1334's question `exchange-order`
+  (option 1), `argumentsApart` requires that the first write's static effect
+  leave valid the reference the second operand goes through (`exchangeKept`),
+  the part of [OP-11]'s exclusion of possible ancestry a run needs. The
+  accepted case `op11-pos-swap-same-place-admission`, transcribed as
+  `swapSamePlace`, meets it, and `probeAncestorExchange`, the shape of
+  `op11-neg-wildcard-ancestor-exchange`, is accepted by chapter 7 and fails
+  it (`OwnershipCases.lean`, `OwnershipProbes.lean`).
+- The atomic begin. It is its node's only event. Its binder write is the
+  node's one access that is not a read, so it starts from the row's entry
+  roots (`begin_write`). It changes only the binder's root, which has no root
+  type, and the root types at state roots, which no valid holder selects at a
+  begin (`atomicSources`), so every other witness is kept (`witness_moved`).
+  The binder selects the state its control names, whose root type is the
+  binder's declared type (`beginAtType` of `SharedStates`, with the creation
+  `WalkOrder.objects` recovers from the machine's walks).
+
+`RowShares.accessWitnesses` gives the witness before each access of every
+holder valid before and after its event that the event writes no reference to
+(`refWrites`, which also lists an atomic begin's binder). `RowCoversApart`
+follows because an event with a written access at a cover writes no
+reference, and a later event that rebound the holder before the surviving
+boundary would record its binding after the access (`carried_of_survives`).
+`RowCallApart` and the assembly of `RowSharingInduction` are item 1612's.
+
+**The statements' text.** The two branches state `RowBoundaryWitnesses` and
+`RowCallApart` identically. Their `rowApartFrom` docstrings and their
+`rowsApartHeld` bodies differ, so the second branch to merge will meet a
+conflict there.
 
 ### Block E's corrections (#818)
 
