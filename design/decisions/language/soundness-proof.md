@@ -95,8 +95,10 @@ L3 has one interface, 21 pieces in `proof/Whitefoot/TypeProof/` using concurrent
 - replaced: the plan to prove the module verdicts in one item was on main; the architect changed it for the owner, because the corrections would wait for all three proofs, and other items would work on the same definitions while they change.
 
 ### decision lean-source-typing-requires-source-records
-L3's `ModulesPass` requires raw verdicts, recorded interfaces, no prefilled typing results, qualified uses in their own files, complete token streams and const names distinct from foreign keys.
+L3's `ModulesPass` requires raw verdicts, recorded interfaces, unfilled typing results, own-file qualified uses, complete token streams, record parts by kind and const names unlike foreign keys.
 - rejected: an agent proposed proving the syntax projection before stating the module result on its output; the architect rejected it for the owner, because every typing proof that reads the result would wait for the projection across chapters.
+- rejected: an agent proposed computing const slots by declaration kind instead; the architect rejected it for the owner, because it changes chapter 6's own definitions, every merged proof that reads const slots would need rechecking, and the grammar fact would be hidden in a computation.
+- rejected: an agent proposed the record parts premise for functions only; the architect rejected it for the owner, because the same gap would stay in structs, interfaces and the other forms, whose fields and members the value type and const source proofs read.
 
 ### decision lean-source-format-composes-from-items
 The Lean source format proof composes item readers' local obligations over derived files separately from the readers and their integration with execution and conformance.
@@ -146,9 +148,10 @@ L3's proof that layout descendants of a concrete root stay concrete uses the sha
 - rejected: an agent proposed a separate open statement for field consts; the architect rejected it for the owner, because it would state the same fact twice and the field proof would have to switch to `ConstsTraced` later.
 
 ### decision l3-literal-arguments-are-proved-in-three-parts
-L3's literal-argument proof has one item for the constant-type correction, two shared statements and the proof from them, and one item for each statement.
+L3's literal-argument proof has an item for the constant-type correction, two shared statements and the proof from them, one per statement, and two for `BoundaryConstsQuiet`: corrections, then proof.
 - rejected: an agent proposed two items, with the nested-const coverage proof in the first; the architect rejected it for the owner, because the correction would reach main only after the longest proof while other items wrote against a definition with a counterexample.
 - rejected: an agent proposed proving everything in one item; the architect rejected it for the owner, because the three proofs would be written one after another, the correction would reach main last and one review would cover them all.
+- replaced: proving `BoundaryConstsQuiet` with its corrections in one item was on main; the architect changed it for the owner, because its remaining proof, estimated at 2,200 to 3,900 lines, exceeded the item's estimate, the corrections should merge soon and `BoundaryConstTypes` reuses its parts.
 
 ### decision l3-evaluated-values-are-corrected-before-their-proof
 L3's proof that evaluated root types are concrete follows a separate item that corrects operation results and value binder visibility in the model and guards them.

@@ -362,6 +362,7 @@ import Whitefoot.OwnProofs.RowPop
 import Whitefoot.OwnProofs.RowLastBinding
 import Whitefoot.OwnProofs.ExitFacts
 import Whitefoot.OwnProofs.ExitStacks
+import Whitefoot.OwnProofs.HoldingChanges
 import Whitefoot.OwnProofs.ExitRoots
 import Whitefoot.OwnProofs.ExitQueue
 import Whitefoot.OwnProofs.ExitPending
@@ -610,6 +611,7 @@ import Whitefoot.TypeProof.ModuleTables
 import Whitefoot.TypeProof.CycleRoutes
 import Whitefoot.TypeProof.CycleFields
 import Whitefoot.TypeProof.CycleSearch
+import Whitefoot.TypeProof.BoundaryConsts
 import Whitefoot.TypeProof.ConstNames
 
 /-!
