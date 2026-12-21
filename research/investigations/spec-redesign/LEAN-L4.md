@@ -1082,6 +1082,69 @@ leave the binding valid, the join, the rounds of the loop headers'
 summaries, and the label's correspondence to the analysis); the size is
 guessed at 1,500 to 3,000 lines. `OpenStateRootTyped` stays open.
 
+**Result for item #1666.** The statement the item asked for, that the binding of
+the statement open on entry to a node is a valid reference variable of the
+analysis's state on entry (`staticValid`), is false of some accepted, formed
+bodies even when every node is forward reachable, so adding the draft's FN-11
+reachability to the program form would not make it true and no proof of it
+exists. `Fixtures/OpenBinderWriteThroughParam.lean` has the body, checked by the
+`proof` stage of [run 50835301874](https://github.com/Ming-Research/Whitefoot/actions/runs/50835301874)
+on `91d24e0f7`: two reference parameters `p` (a handle) and `q` (a `Box<u64>`),
+node 0 begins the statement on `*p`, node 1 writes `q^` whole, node 2 is empty
+and inside the statement, node 3 ends it, and nodes 1 to 5 each follow the node
+before. The body is accepted, `atomicsFormed` and `programFormed`;
+`openBinder 2 = some "x"`; `staticValid` is false at node 2. With `q` a `u64`
+the same body holds the binding valid. The mechanism, read in the model: a
+write of a place whose type is not primitive invalidates every reference it
+may be a proper prefix of (`writeEffect`, `AState.invalidate`, `invalidates`,
+`mayProperPrefix`); `depthsUnknown` makes any reference parameter's target a
+possible ancestor of the state, `rootsApart` does not separate a reference
+parameter from a state, and no `requires` fact proves them apart. That is a
+reading of the draft, not something a run showed: OWN-7 says "A pair this rule
+does not separate overlaps" (`spec/next/kernel-spec.md:1233`) and REF-2 says
+prefix and overlap are "judged by [OWN-7], conservatively"
+(`spec/next/kernel-spec.md:1376`), and `rootsApart` (`Places.lean`) follows
+them. Letting the binding stay valid would therefore change the draft.
+
+The row `OpenStateRootTyped` stays open. `OpenStateRootTyped.open_state_type_of_valid_entry`
+types the open state only where the entry state holds the binding valid, which
+the analysis does not give for every accepted, formed body: the dead-predecessor
+body of #1648 is one reason, a write through another reference parameter the
+other. The entry agreement (`frameAgrees`) types only the reference variables
+the state holds valid, so no row-local proof through validity can cover the
+second kind.
+
+The model's FN-11 gap (O5529) is also still open: the program form does not
+require every node to be forward reachable, so it accepts bodies the draft
+excludes, and the analysis can mark invalid there a reference that is valid in
+the source program. This item leaves it to a later item.
+
+Background item 3 (O5548), the compiler's verdict on an unreachable statement
+inside an atomic statement. The compiler binary built at `91d24e0f7`, run with
+`--check` ([workflow run 50835300787](https://github.com/Ming-Research/Whitefoot/actions/runs/50835300787),
+a temporary workflow since removed), gave these verdicts. A `main` whose atomic
+block holds `if byte^ != 9_u8 { return ...; let missed = 0_u64; }` is refused
+with `FN-1 UnreachableStatement` at `let missed = 0_u64;`; the same statement
+after a `return` in an `if` outside any atomic statement is refused the same
+way; the atomic program without that statement is accepted (exit 0). So the
+compiler's own check refuses such a statement inside an atomic block before the
+analysis runs, and the dead-predecessor shape does not reach it from source.
+The compiler is unchanged.
+
+A route that does not read the analysis's validity, for a later item (inferred,
+not tried): state, as a conjunct of `SharedStates`, that at every reached machine
+any two statement bindings of a strand's frames that name one object's state
+have one declared type, which `beginAtType` already checks at each begin for
+the bindings then present. A node labelled with an open statement holds no begin
+(`Ev.openAfter` refuses a begin while one is open and `atomicsClosed` needs the
+labelled node's output), so `state_type_kept` carries the stack's type of the
+state over the row, and the pairwise agreement equates the stack's binding with
+the open one. Its general derivation needs the run induction that only a begin
+writes a statement binding's record; a version of it that reads `RowContext`'s
+agreements would be circular with the frame invariant unless joined to it.
+`SharedStates` appears only in `RealizesProgram` and
+`Fixtures/SecondCaseRealizes.lean`, so adding a conjunct touches few places.
+
 #### What the atomic source check already supplies (#1517 and #1518)
 
 At #1517's `65c4af094`, `Held.namesState` inspects the base as well as
