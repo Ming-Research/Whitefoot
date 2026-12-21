@@ -618,6 +618,13 @@ HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 # (tracked_row, aligned_pending). They have declaration parameters, so they
 # are not rows of this table.
 StateRootsHeld L4 open
+# #1628 OwnProofs/StateOrigins.lean states the origin of a frame's state
+# selections as two statements under the premise AtomicStackHolds, which its
+# two further items prove: FrameStateOrigins, which the third part gives of
+# every reached machine, and StateOriginsLanding, the one row's step that
+# keeps it.
+FrameStateOrigins L4 open
+StateOriginsLanding L4 open
 # #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
 # from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
 # program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
@@ -854,7 +861,7 @@ MemberReplayEntry L12 open
 MemberReplayAccess L12 open
 MemberReplayControl L12 open
 MemberReplayCleanup L12 open
-MemberReplayStorage L12 open
+MemberReplayStorage L12 proved memberReplayStorage
 MemberJoinReplay L12 open
 # #1131 ConcurrencyProof/JoinOrder.lean composes it from the six statements
 # below (`memberJoinOrder_of`).
@@ -866,7 +873,8 @@ MemberJoinPaths L12 proved memberJoinPaths
 # #1161 ConcurrencyProof/JoinInputs.lean composes it from the four statements
 # below (`memberJoinInputs_of`).
 MemberJoinInputs L12 open
-# #1595 ConcurrencyProof/JoinChildSources.lean
+# #1595 ConcurrencyProof/JoinChildSources.lean proves members, targets, siblings and
+# origin; own, held, kept and cells go to the walk item.
 MemberChildSources L12 open
 # #1596 ConcurrencyProof/JoinChildLocal.lean
 MemberChildLocal L12 proved memberChildLocal
@@ -875,18 +883,21 @@ MemberJoinLaunchInputs L12 proved memberJoinLaunchInputs
 # #1598 ConcurrencyProof/JoinSiblingsApart.lean
 MemberJoinSiblingsApart L12 proved memberJoinSiblingsApart
 # #1162 ConcurrencyProof/JoinObjects.lean composes it from the six statements
-# below (`memberJoinObjects_of`). #1604 marks it proved once #1599 to #1602
-# have proved them.
+# below (`memberJoinObjects_of`). #1604 marks it proved once #1599 to #1601
+# and #1639 have proved them.
 MemberJoinObjects L12 open
 # #1599 ConcurrencyProof/ObjectRoots.lean
 ObjectRootSteps L12 proved objectRootSteps
 AbsentRootsEmpty L12 proved absentRootsEmpty
 JoinChildrenFresh L12 proved joinChildrenFresh
+# #1595 states the state-root half beside AbsentRootsEmpty; an owning item is open.
+AbsentStateRootsEmpty L12 open
 # #1600 ConcurrencyProof/JoinObjectInputs.lean
 JoinObjectInputsHold L12 open
 # #1601 ConcurrencyProof/JoinFrozen.lean
 JoinFrozenAgree L12 open
-# #1602 ConcurrencyProof/JoinWords.lean
+# #1602 corrected the comparison of words; #1639 proves this in
+# ConcurrencyProof/JoinWords.lean
 JoinWordsAgree L12 open
 # #1163 ConcurrencyProof/JoinSegments.lean
 MemberJoinSegments L12 proved memberJoinSegments

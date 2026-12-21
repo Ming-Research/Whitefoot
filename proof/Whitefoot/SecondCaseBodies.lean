@@ -91,7 +91,7 @@ binds the loop's captures, its binder and its first test, node 2 computes
 `base +wrap i`, node 3 writes `values^[i]`, node 4 advances `i` and node 5
 tests again before the backedge; `total` is laid out alike, node 4 adding
 `v` to `sum`. -/
-def secondCaseProg : Program String := [
+def secondCaseProg : OwnProgram String := [
   { locals := [(valuesM, "Array<u64>", .own), (sumM, "u64", .own), (testM, "bool", .own)],
     nodes := [
       cNode [.init valuesM (.leaf (.lit cZeros))] [1],
