@@ -381,6 +381,11 @@ private def p : Program :=
                 (rootMain, { items := [.decl implementation] })] }
 
 #guard mod15 fixtureParams p rootMod == []
+-- FN-3 condition 3 reports the introduction that names a binding, so the
+-- module's staged reports are not empty and the program fails the modules
+-- premise of `BoundaryConstsQuiet` and `BoundaryConstTypes`.
+#guard (moduleStaged fixtureParams l3Fixture p rootMod).any fun x =>
+  x.2.rule == "FN-3" && x.2.payload.head? == some "condition 3"
 #guard
   let r := DeclRef.decl rootMod "f"
   match instanceScope fixtureParams l3Fixture p r, boundaryScope fixtureParams l3Fixture p r with
