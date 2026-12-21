@@ -804,8 +804,8 @@ MemberRowTransfers L12 open
 MemberPendingTransfers L12 open
 # #1033 ConcurrencyProof/MemberTransfer.lean composes these two statements.
 MemberStepTransfers L12 open
-# #1127 ConcurrencyProof/JoinLaunch.lean
-MemberJoinLaunch L12 open
+# #1127 ConcurrencyProof/JoinStart.lean
+MemberJoinLaunch L12 proved memberJoinLaunch
 # #1128 ConcurrencyProof/JoinAvailable.lean
 MemberJoinAvailable L12 proved memberJoinAvailable
 # #1129 ConcurrencyProof/JoinReduce.lean
