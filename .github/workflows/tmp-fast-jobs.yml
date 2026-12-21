@@ -1,0 +1,198 @@
+# Temporary: runs the static and runtime jobs of fast.yml as this commit has
+# them, which the engine's fast workflow (main's file) does not (item 1668).
+# Removed before the merge.
+name: tmp-fast-jobs
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  WHITEFOOT_LOT_MANIFEST: ''
+  CARGO_TERM_COLOR: never
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          # The design-tree skill's lint, design/skill.
+          submodules: true
+      - name: Set up GitHub's machine
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          rustup show active-toolchain
+          rustup component add clippy rustfmt
+          python3 --version
+          (cd compiler && rustc --version && cargo --version && cargo clippy --version)
+
+      - name: Select the design review base
+        run: |
+          if [ -n "$WHITEFOOT_LOT_MANIFEST" ]; then
+            design_review_base=$(python3 -B .github/lot_manifest.py dispatch-base)
+            echo "REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
+          else
+            design_review_base=$(sh .github/merge-base.sh)
+          fi
+          echo "DESIGN_REVIEW_BASE=$design_review_base" >> "$GITHUB_ENV"
+          git log --oneline -1 "$design_review_base"
+
+      - name: Restore main's lint build
+        if: hashFiles('.github/actions/fast-cache/action.yml') != ''
+        uses: ./.github/actions/fast-cache
+        with:
+          role: static
+
+      - name: Fetch locked compiler dependencies
+        run: cargo fetch --locked --manifest-path compiler/Cargo.toml
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: static
+        id: stage
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: make check-group GROUP=static
+
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          # Read the result format from the workflow revision; a commit older
+          # than it, whose run-check.pl records no stages, is skipped.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/workflow-junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command static --job static --unit static \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
+
+      - name: Hold the static stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
+        run: |
+          python3 -B .github/junit.py job --job static --out "$RUNNER_TEMP/junit/static.xml" \
+            --tests-step static --step "$STAGE" static \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the static stages to their budgets'
+
+      - name: Show the stage files of static
+        if: ${{ !cancelled() }}
+        run: |
+          find "$RUNNER_TEMP/junit" -type f | sort
+          for f in "$RUNNER_TEMP/junit/static/"*.csv; do echo "== $f"; cat "$f"; done
+          echo "== record"; cat "$WHITEFOOT_TIME_BUDGET_RECORD" 2>/dev/null || true
+          cat "$WHITEFOOT_TIME_BUDGET_RECORD.stages" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-static
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
+
+  # The C runtime tests run on a fresh checkout.
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: '1'
+
+      - name: Verify the batch manifest
+        if: ${{ false }}
+        run: python3 -B .github/lot_manifest.py dispatch-base
+      - name: Set up GitHub's machine
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+          version=$(tr -d '[:space:]' < .github/llvm-major)
+          if ! /usr/bin/clang --version | head -1 | grep -q "clang version $version\."; then
+            echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
+            exit 1
+          fi
+          cc --version
+          sudo sysctl -w kernel.core_pattern=core
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+
+      - name: Name the time-budget record
+        run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
+
+      - name: runtime
+        id: stage
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 900
+        run: make check-group GROUP=runtime
+
+      - name: Write the stage seconds
+        id: timing
+        if: ${{ !cancelled() && (steps.stage.outcome == 'success' || steps.stage.outcome == 'failure') }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+        run: |
+          # Read the result format from the workflow revision; a commit older
+          # than it, whose run-check.pl records no stages, is skipped.
+          git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
+          git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/workflow-junit.py"
+          required=()
+          if [[ "$STAGE" == success ]]; then
+            required=(--require-records)
+          fi
+          python3 -B "$RUNNER_TEMP/workflow-junit.py" stages --when-supported --command runtime --job runtime --unit runtime \
+            --out-dir "$RUNNER_TEMP/junit" --record "$WHITEFOOT_TIME_BUDGET_RECORD" "${required[@]}"
+
+      - name: Hold the runtime stages to their budgets
+        id: budget
+        if: ${{ !cancelled() && steps.timing.outputs.recorded == 'true' }}
+        run: |
+          perl .github/run-check.pl --budget-verdict "$WHITEFOOT_TIME_BUDGET_RECORD"
+
+      - name: Name the results
+        if: ${{ !cancelled() }}
+        env:
+          STAGE: ${{ steps.stage.outcome }}
+          TIMING: ${{ steps.timing.outcome }}
+          BUDGET: ${{ steps.budget.outcome }}
+        run: |
+          python3 -B .github/junit.py job --job runtime --out "$RUNNER_TEMP/junit/runtime.xml" \
+            --tests-step runtime --step "$STAGE" runtime \
+            --step "$TIMING" 'Write the stage seconds' --step "$BUDGET" 'Hold the runtime stages to their budgets'
+
+      - name: Show the stage files of runtime
+        if: ${{ !cancelled() }}
+        run: |
+          find "$RUNNER_TEMP/junit" -type f | sort
+          for f in "$RUNNER_TEMP/junit/runtime/"*.csv; do echo "== $f"; cat "$f"; done
+          echo "== record"; cat "$WHITEFOOT_TIME_BUDGET_RECORD" 2>/dev/null || true
+          cat "$WHITEFOOT_TIME_BUDGET_RECORD.stages" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: junit-runtime
+          path: ${{ runner.temp }}/junit
+          if-no-files-found: ignore
