@@ -30,12 +30,12 @@ theorem count_index : ∀ (ks : List Kind) (k : Kind) (j : Nat), j < ks.count k 
         rw [List.count_cons_self] at h
         obtain ⟨i, hi, hc⟩ := count_index ks x j (by omega)
         exact ⟨i + 1, by simpa using hi, by rw [List.take_succ_cons, List.count_cons_self, hc]⟩
-    · have skip : (x :: ks).count k = ks.count k := by simp [List.count_cons, hx]
+    · have skip : (x :: ks).count k = ks.count k := by simp [hx]
       rw [skip] at h
       obtain ⟨i, hi, hc⟩ := count_index ks k j h
       refine ⟨i + 1, by simpa using hi, ?_⟩
       rw [List.take_succ_cons]
-      simp [List.count_cons, hx, hc]
+      simp [hx, hc]
 
 theorem ordinal_of_lt {ks : List Kind} {k : Kind} {j : Nat} (h : j < ks.count k) :
     (ordinal? ks k j).isSome = true := by
@@ -76,7 +76,9 @@ theorem const_zero {n : Nat} : ∀ c : CArg, constInScope 0 c = true → constIn
 theorem param_empty {ks : List Kind} : ∀ {b : Argument}, paramIn [] b = true → paramIn ks b = true
   | .typeParam j, h => by simp [paramIn, ordinal?, positions] at h
   | .fnParam j, h => by simp [paramIn, ordinal?, positions] at h
-  | .constant c, h => const_zero (n := ks.count .const) c h
+  | .constant c, h => by
+    show constInScope (ks.count Kind.const) c = true
+    exact const_zero c h
   | .int .., _ => rfl
   | .float _, _ => rfl
   | .unit, _ => rfl
@@ -113,7 +115,7 @@ theorem elabCTerm_scoped {sc : NameScope} (ls : sc.locals = localsOf sc.d) {pt :
   cases t with
   | num v => cases h; rfl
   | name n =>
-    unfold elabCTerm at h
+    rw [elabCTerm] at h
     split at h
     · cases h
     · rename_i l get
@@ -151,9 +153,9 @@ theorem elabConst_scoped {sc : NameScope} (ls : sc.locals = localsOf sc.d) {pt :
       obtain ⟨o, mode, r⟩ := op
       rw [hop] at h
       cases hr : elabCTerm sc pt site r with
-      | error e => rw [hr] at h; cases h
+      | error e => simp only [hr] at h; cases h
       | ok y =>
-        rw [hr] at h
+        simp only [hr] at h
         cases h
         simp only [constInScope, Bool.and_eq_true]
         exact ⟨elabCTerm_scoped ls hl, elabCTerm_scoped ls hr⟩
@@ -169,6 +171,7 @@ theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat
   | nil =>
     have h := Scope.oneType read
     simp [elabArgs, elabItems] at h
+    cases h
   | cons tok rest =>
     cases tok with
     | name q k =>
@@ -181,7 +184,7 @@ theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat
       | target dst cls =>
         exfalso
         unfold namedTy at eq
-        split at eq <;> cases eq
+        split at eq <;> simp_all
     | const c =>
       have h := Scope.oneType read
       simp only [elabArgs, List.length_cons, elabItems] at h
@@ -197,12 +200,14 @@ theorem elabTy_param {sc : NameScope} {pt : Point} {s : Site} {w : TyW} {j : Nat
       exfalso
       have h := Scope.oneType read
       cases hp : primTy kw with
-      | none => simp [elabArgs, elabItems, hp] at h
+      | none =>
+        simp [elabArgs, elabItems, hp] at h
+        cases h
       | some t =>
         simp [elabArgs, elabItems, hp] at h
         unfold primTy at hp
         obtain ⟨x, _, hx⟩ := Option.bind_eq_some_iff.mp hp
-        split at hx <;> cases hx <;> simp_all
+        split at hx <;> cases hx <;> cases h
 
 theorem formal_lt {sc : NameScope} {q : Modules.Path} {pt : Point} {s : Site}
     {qualifier : List TyW} {k : Nat} (h : fnArgTarget sc q pt s qualifier = .ok (.formal k)) :
@@ -386,10 +391,10 @@ theorem subst_param {ks ks' : List Kind} {xs : List Argument}
       ∀ y, Subterm a y → paramIn ks y = true
   | .typeParam j, a, _, h => by
     have get : (xs.filter fun x => x.kind == .ty)[j]? = some a := h
-    exact actuals a (List.mem_of_mem_filter (List.mem_of_getElem? get))
+    exact actuals a (List.mem_filter.mp (List.mem_of_getElem? get)).1
   | .fnParam j, a, _, h => by
     have get : (xs.filter fun x => x.kind == .fn)[j]? = some a := h
-    exact actuals a (List.mem_of_mem_filter (List.mem_of_getElem? get))
+    exact actuals a (List.mem_filter.mp (List.mem_of_getElem? get)).1
   | .constant c, a, ok, h => by
     cases h
     intro y sub
@@ -473,7 +478,7 @@ each const parameter of the interface. -/
 theorem member_consts {sc isc : NameScope} (v : InRecord sc) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
     (records : CompleteRecords sc.p) {g : Modules.Generic} {r : Modules.DeclRef}
     (gen : g ∈ sc.d.header.generics) (group : groupScope sc g = some (r, isc)) :
-    ncOf isc = (g.binders.filter (!Modules.isTypeId ·)).length := by
+    Scope.ncOf isc = (g.binders.filter (!Modules.isTypeId ·)).length := by
   have origin : Scope.RecordAt sc sc := by
     obtain ⟨hm, hd⟩ := v.moduleDecl
     exact ⟨sc.m, hm, sc.f, sc.d, hd, v.original⟩

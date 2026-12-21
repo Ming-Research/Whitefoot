@@ -521,6 +521,7 @@ import Whitefoot.TypeProof.ApplicationChecks
 import Whitefoot.TypeProof.ArgumentKinds
 import Whitefoot.TypeProof.ArgumentHeaders
 import Whitefoot.TypeProof.ArgumentParamScopes
+import Whitefoot.TypeProof.ArgumentFunctionKinds
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames
