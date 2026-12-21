@@ -127,8 +127,9 @@ theorem added_shape {r : StrandReach} {row next : Row P} {s t : Store} {a : Acce
       · exact .inl ⟨_, rfl⟩
       · simp only [List.mem_singleton] at he'
         refine .inr ⟨?_, _, _, he'⟩
-        rw [ha]
-        decide
+        intro hk
+        rw [ha] at hk
+        cases hk
     · simp only [List.mem_singleton] at he
       exact .inl ⟨_, he⟩
   | claim ha _ _ _ _ =>
