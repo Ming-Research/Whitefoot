@@ -47,7 +47,7 @@ theorem root_owned_of_put {s t : Store} {p : Place} (h : s.put p none = some t) 
     | none => simp [Store.put, hroot] at h
     | some held =>
       cases held with
-      | owned v => exact ⟨v, hroot⟩
+      | owned v => exact ⟨v, rfl⟩
       | ref q => simp [Store.put, hroot] at h
       | range b es => simp [Store.put, hroot] at h
 
@@ -79,7 +79,7 @@ theorem release_frames_kept {R : Realized C P Ty} {m m' : Machine P} {s : Strand
   intro t st' h
   obtain ⟨a, hma, hst''⟩ := ConsumeKeeps.strand?_replace hX hext.strands (by rw [hm'] at h; exact h)
   by_cases hts : t = s
-  · rw [if_pos hts] at hst''
+  · simp [hts] at hst''
     have hat : a = st := by
       have h1 : m.strand? t = some st := by rw [hts]; exact hst
       exact Option.some.inj (hma.symm.trans h1)
@@ -87,7 +87,7 @@ theorem release_frames_kept {R : Realized C P Ty} {m m' : Machine P} {s : Strand
     subst hst''
     subst hat
     rfl
-  · rw [if_neg hts] at hst''
+  · simp [hts] at hst''
     exact ⟨a, hma, by rw [hst'']⟩
 
 /-- Agreement of every strand's frames under the valuation of the machine before
