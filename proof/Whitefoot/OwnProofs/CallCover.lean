@@ -550,7 +550,7 @@ theorem call_entries {R : Realized C P Ty} {m₀ : Machine P} {s : StrandId} {st
         rw [hnames]
         have h := List.all_eq_true.mp hnamesF cb (List.mem_of_getElem? hcb)
         exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
-      exact ⟨callee, cb, rfl, hentry, hnames, hnd,
+      exact ⟨callee, cb, hcb, hentry, hnames, hnd,
         fun k x t hk => entry_pairs hl hcallee hcb hnames hcam hk⟩
 
 /-- A step of a running frame that runs its row: the control it ends with,
