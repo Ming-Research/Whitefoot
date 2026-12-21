@@ -27,7 +27,7 @@ variable {Ty : Type} [DecidableEq Ty]
 
 omit [DecidableEq Ty] in
 /-- A declared name of an accepted program is no machine name. -/
-private theorem declared_user {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
+theorem declared_user {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFormed prog = true)
     (hb : b ∈ prog) {x : String} (hd : (b.decl? x).isSome = true) : machineName x = false := by
   unfold Body.decl? at hd
   cases h : (b.params ++ b.locals).find? (·.1 == x) with
@@ -43,7 +43,7 @@ private theorem declared_user {prog : OwnProgram Ty} {b : Body Ty} (hn : namesFo
 omit [DecidableEq Ty] in
 /-- An atomic statement's binding record names one object's whole state, with
 no range base and no key set. -/
-private theorem atomic_shape {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
+theorem atomic_shape {act : ActId} {evs : List (Ev Ty)} {r : Root} {ts : List Place}
     {base : RefSupport} (h : atomicBindMatches act evs r ts base = true) :
     ∃ o, ts = [⟨.state o, []⟩] ∧ base = ⟨none, []⟩ := by
   unfold atomicBindMatches at h
