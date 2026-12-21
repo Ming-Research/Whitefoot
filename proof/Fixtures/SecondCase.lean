@@ -591,6 +591,33 @@ private def nRoot := binderName "n" [3]
 #guard sameWrites (mixedLoop ["    if m == 0_u64 {", "      set m = 1_u64;", leaveMain, "    } else {",
   "      set q^ = 5_u64;", "    }"]) [(nRoot, [])]
 
+-- More paths from a `set` to the next header [STATE-5]. A `break @outer`
+-- leaves both loops; a `break` of the inner loop lets the outer one go on; a
+-- `break` of this loop leaves it on the arm that sets and the other arm goes
+-- back; an inner loop that cannot be left cuts the outer header off.
+private def listsAt (got? : Option (List (String × SPath))) (root : String) (path : SPath) : Bool :=
+  got?.any fun got => got.contains (root, path)
+private def valuesRoot := binderName "values" [0]
+#guard omits (headerWritesAt (innerLoop " @outer" ["      set m = 2_u64;", "      break @outer;"]) [3]) mRoot &&
+  omits (headerWritesAt (innerLoop " @outer" ["      set m = 2_u64;", "      break @outer;"]) [3, 0, 0]) mRoot
+#guard lists (headerWritesAt ["  loop {", "    loop {", "      break;", "    }", "    set m = 2_u64;", "  }"] [3]) mRoot &&
+  omits (headerWritesAt ["  loop {", "    loop {", "      break;", "    }", "    set m = 2_u64;", "  }"] [3, 0, 0]) mRoot
+#guard lists (headerWritesAt ["  loop {", "    set m = 2_u64;", "    loop {", "      if k == 0_u64 {", "        break;",
+  "      }", "    }", "  }"] [3]) mRoot
+#guard omits (headerWritesAt ["  loop {", "    set m = 2_u64;", "    loop {", "      if k == 0_u64 {", leaveMain,
+  "      }", "    }", "  }"] [3]) mRoot
+#guard lists (headerWritesAt ["  loop {", "    set m = 2_u64;", "    if k == 0_u64 {", "      break;", "    }", "  }"] [3]) mRoot
+#guard omits (headerWritesAt ["  loop {", "    if k == 0_u64 {", "      set m = 2_u64;", "      break;", "    }", "  }"] [3]) mRoot
+-- A subscripted assignment is cut off by a `return` like any other.
+#guard listsAt (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    set values[j] = 1_u64;", "  }"] [3]) valuesRoot [.index "*"]
+#guard !listsAt (headerWritesAt ["  for (j in 0_u64..2_u64) {", "    set values[j] = 1_u64;", leaveMain, "  }"] [3]) valuesRoot [.index "*"]
+-- A `set` in an arm of a `match` reaches the header where the arm does not
+-- leave: the paths of STATE-5 run through each arm.
+private def matchArms (last : String) := ["  loop {", "    match m {", "      0_u64 => {", "        set k = 1_u64;",
+  "      }", "      else => {", "        set m = 2_u64;", last, "      }", "    }", "  }"]
+#guard lists (headerWritesAt (matchArms "") [3]) kRoot && lists (headerWritesAt (matchArms "") [3]) mRoot
+#guard lists (headerWritesAt (matchArms leaveMain) [3]) kRoot && omits (headerWritesAt (matchArms leaveMain) [3]) mRoot
+
 -- A written block can parse even though the relation reader cannot read
 -- a unit literal. Losing the postcondition must not erase the requirement.
 private def unreadableContractTree : Option Tree := do
