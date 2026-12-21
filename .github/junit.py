@@ -630,7 +630,7 @@ WORKFLOWS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflows"
 # (Tests.stage_tools). It answers only the calls the steps make and fails on
 # any other, so a step that asked for something else shows.
 FAKE_GH = """#!/usr/bin/env python3
-import io, json, os, sys, zipfile
+import json, os, sys
 
 state = os.environ["FAKE_STATE"]
 args = sys.argv[1:]
@@ -683,6 +683,8 @@ elif len(args) == 2 and args[0] == "api" and args[1].startswith("repos/test/repo
     if not found:
         print("gh: HTTP 404", file=sys.stderr)
         sys.exit(1)
+    # Only this call needs zipfile, and importing it costs more than a call's other work.
+    import io, zipfile
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         for path, content in found[0]["files"].items():
@@ -1059,9 +1061,11 @@ class Tests(unittest.TestCase):
                         handle.write("# Reports budget overruns only.\n")
                     os.unlink(record + ".stages")
                     legacy = os.path.join(directory, "legacy")
+                    os.mkdir(legacy)
                     skipped = run(checkout=legacy_checkout, RUNNER_TEMP=legacy, GITHUB_OUTPUT=os.path.join(legacy, "outputs"))
                     self.assertEqual(skipped.returncode, 0, skipped.stderr)
-                    self.assertFalse(os.path.exists(legacy))
+                    # It fetched the script of the workflow revision and wrote nothing else.
+                    self.assertEqual(sorted(os.listdir(legacy)), ["workflow-junit.py"] if job != "proof" else [])
 
                     # A commit that records stages and has none after a passing stage fails the step.
                     with open(os.path.join(legacy_checkout, ".github", "run-check.pl"), "w", encoding="utf-8") as handle:
