@@ -1193,6 +1193,33 @@ def referentRootProbeProblems : List String :=
       else ["the referent probe: an arrival whose referent changed is taken for one decided before"])
   | _ => ["the referent probe: part L2's syntactic stages reject its source"]
 
+/-- The writes each header of `main` lists, for the loops at the positions
+given, in the fragment's symbolic code of the program `text`. -/
+def mainHeaderWrites (text : String) (loops : List SPos) : Option (List (List (String × SPath))) :=
+  match judgeRecord .source (text.toUTF8.toList.map (·.toNat)) with
+  | .derived tree _ =>
+    let src := readSource tree
+    let c := Fixture.srcCode src (Fixture.fnInfos tree src)
+    loops.mapM fun q =>
+      match SymCode.into c { fn := "main", pos := q, tag := "header" } with
+      | .header _ _ h => some h.writes
+      | _ => none
+  | _ => none
+
+/-- A loop header lists a direct assignment only where a path from it
+reaches a next-header input [STATE-5]. In the conformance case
+`ent5-pos-break-free-inner-return-kill`, whose assignment is followed by a
+`return`, neither loop's header lists `x`; where the `return` is a `break`,
+the outer header lists it and the inner one still does not. -/
+def headerWritesProbeProblems (text : String) : List String :=
+  let x := binderName "x" [0]
+  let returned := "return std::process::exit_status(code: 0_u8);"
+  let broken := text.replace returned "break;"
+  (if mainHeaderWrites text [[1], [1, 0, 1]] == some [[], []] then []
+    else ["the header probe: a write followed by a return is listed at a loop header"]) ++
+  (if broken != text && mainHeaderWrites broken [[1], [1, 0, 1]] == some [[(x, [])], []] then []
+    else ["the header probe: a write followed by a break out of the inner loop is not listed at the outer header only"])
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -1378,7 +1405,7 @@ records the monitor's own output, so it changes only where the fragment's
 cases, the model's rules or the step limit `budget` do; the problem the check
 reports then gives the new totals. -/
 def fragmentMonitorTotals : List Nat :=
-  [91, 10000493, 9999992, 247, 498, 62, 0, 3, 232, 136, 4872, 0, 44, 326, 0, 0, 147, 0, 0, 0, 149, 93, 0]
+  [91, 10000493, 9999993, 247, 519, 62, 0, 3, 210, 136, 4874, 0, 44, 326, 0, 0, 147, 0, 0, 0, 148, 93, 0]
 
 def main : IO UInt32 := do
   let manifest ← IO.FS.readFile "../tests/conformance/manifest.jsonl"
@@ -1386,6 +1413,8 @@ def main : IO UInt32 := do
     |>.map (fun l => ofChars (l.toList.filter (!·.isWhitespace)))
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
   let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
+  let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
+  problems := problems ++ (headerWritesProbeProblems breakFree).toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
