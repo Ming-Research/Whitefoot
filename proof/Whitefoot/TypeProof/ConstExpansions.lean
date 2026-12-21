@@ -318,7 +318,7 @@ theorem application_introduction {sc : NameScope} (clean : applicationFaults sc 
     cases h : (root == 0 && j == 0 && sc.d.bindsTo.isSome)
     · rfl
     · exact absurd (by simpa [and_assoc] using h) own
-  simp only [hj, outside, grp, Bool.false_eq_true, ↓reduceIte] at one
+  simp only [hj, outside, grp, introductionFault, Bool.false_eq_true, ↓reduceIte] at one
   split at one
   · rename_i g found
     obtain ⟨⟨its, tail⟩, take, intro⟩ := Option.bind_eq_some_iff.mp found
@@ -679,7 +679,8 @@ theorem entry_complete (shaped : SourceRecord.shape d = true) {e : Modules.BindE
   simp only [Bool.and_eq_true] at ok
   have full := ArgumentExpansion.Prefix.complete (List.all_eq_true.mp ok.2)
   rw [List.length_append] at full
-  unfold entryItem
+  rw [ArgumentExpansion.Prefix.entry_item shaped he]
+  unfold entryStream
   rw [ArgumentExpansion.Prefix.head _ _ 0]
   simp only [ok.1.2, children, Nat.zero_add, full, Bool.true_and]
 
@@ -767,10 +768,15 @@ theorem root_items (expand : ArgumentExpansionExists) (heads : ParameterHeadExpa
       simp only [Prod.mk.injEq] at eq
       obtain ⟨rfl, rfl, rfl⟩ := eq
       obtain ⟨xs, exp, -, -⟩ := wit.written none e.site (entryItem e) (.inr ⟨rfl, e, he, rfl, rfl⟩)
-      have exp' : Expands (NameScope.of pr l3 p m f d) none e.site [entryItem e] xs := exp
-      refine .of_item exp' hs (entry_complete shaped he) ?_
+      -- A shaped record's entry is its raw stream, its own referent.
+      have stream := ArgumentExpansion.Prefix.entry_item shaped he
+      rw [stream] at exp
+      have exp' : Expands (NameScope.of pr l3 p m f d) none e.site [entryStream e] xs := exp
+      have complete := entry_complete shaped he
+      rw [stream] at complete
+      refine .of_item exp' hs complete ?_
       intro q n ts eq
-      simp [entryItem] at eq
+      simp at eq
   · -- A const formal's type.
     obtain ⟨g, hg, eq⟩ := List.mem_map.mp generic
     simp only [Prod.mk.injEq] at eq

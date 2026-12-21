@@ -220,17 +220,29 @@ theorem callable {qualifier items : List TyW}
   rw [List.take_left, List.drop_left]
 
 /-- In a checked source record, an entry's qualifier and trailing list
-survive the flattening in entryItem. This also covers entries reached
+survive the flattening in entryStream. This also covers entries reached
 through a binding in another module, using the declaring record's shape. -/
 theorem entry {d : Modules.DeclView} {e : Modules.BindEntry}
     (shape : SourceRecord.shape d = true) (mem : e ∈ d.entries) (tail : TyW) :
-    fnArgumentItems e.targs.length e.qualifier.length ((entryItem e).tail ++ tail) =
+    fnArgumentItems e.targs.length e.qualifier.length ((entryStream e).tail ++ tail) =
       some (e.qualifier, e.targs, tail) := by
   simp only [SourceRecord.shape, Bool.and_eq_true, and_assoc] at shape
   obtain ⟨_, _, _, _, _, _, _, entries, _, _⟩ := shape
   have ok := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp entries e mem)).2
   have each : ∀ w ∈ e.qualifier ++ e.targs, arguments 1 w = true := List.all_eq_true.mp ok
   exact callable each tail
+
+/-- Every entry of a checked source record passes the local boundary
+check, so its expandable item is its raw stream. -/
+theorem entry_intact {d : Modules.DeclView} {e : Modules.BindEntry}
+    (shape : SourceRecord.shape d = true) (mem : e ∈ d.entries) : EntryIntact e := by
+  have h := entry shape mem []
+  rw [List.append_nil] at h
+  exact h
+
+theorem entry_item {d : Modules.DeclView} {e : Modules.BindEntry}
+    (shape : SourceRecord.shape d = true) (mem : e ∈ d.entries) : entryItem e = entryStream e := by
+  rw [entryItem, ite_eq_left (entry_intact shape mem)]
 
 end Prefix
 

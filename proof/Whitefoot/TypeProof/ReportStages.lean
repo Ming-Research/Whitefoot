@@ -169,7 +169,7 @@ private theorem writtenStages (sc : NameScope) (inv : Inventory) :
 
 private theorem applicationStages (sc : NameScope) (d : DeclView) :
     Stages (applicationFaults sc d) := by
-  unfold applicationFaults
+  unfold applicationFaults introductionFault
   repeat' first
     | with_reducible exact typeApplicationStage _ _ _ _ _
     | stage_step
