@@ -146,7 +146,7 @@ private def fixedField : Ty → Bool
     .named (.prelude "Shared") .. | .named (.prelude "SharedRead") .. => true
   | _ => false
 
-private theorem fixed_step (program : ProgramInventory inv) {d : Decl} {f : Field}
+theorem fixed_step (program : ProgramInventory inv) {d : Decl} {f : Field}
     (hd : (id, d) ∈ Prelude.decls ++ Host.decls) (hf : f ∈ d.allFields) :
     f.ty.subst ts cs ∈ ts ∨ ownedStepTys inv (f.ty.subst ts cs) = [] := by
   have table : (Prelude.decls ++ Host.decls).all
@@ -913,18 +913,46 @@ private theorem primitive {kw : String} (eq : primTy kw = some (.named id ts cs)
   obtain ⟨x, _, e⟩ := Option.bind_eq_some_iff.mp eq
   split at e <;> cases e
 
+/-- The identity a type name's target gives the nominal type it
+elaborates (`namedTy`). -/
+def TargetNames (sc : NameScope) (id : DeclId) : Modules.Target → Prop
+  | .decl r _ => id = DeclId.ofRef sc.p.stdRoot r
+  | .prelude n _ => id = .prelude n
+  | _ => False
+
+theorem namedTy_target {dst : Modules.Target} {cls : DeclClass} {args : List TArg} {sc : NameScope}
+    (h : namedTy (.target dst cls) args sc = .named id ts cs) : TargetNames sc id dst := by
+  cases dst with
+  | decl r d =>
+    show id = DeclId.ofRef sc.p.stdRoot r
+    first
+    | (simp only [namedTy, Ty.named.injEq] at h; exact h.1.symm)
+    | exact (Ty.named.inj h).1.symm
+  | prelude n dom =>
+    show id = .prelude n
+    by_cases hn : n = "Run"
+    · subst hn
+      first | (simp [namedTy] at h; done) | cases h
+    · simp only [namedTy, Ty.named.injEq] at h
+      exact h.1.symm
+  | module n => first | (simp [namedTy] at h; done) | cases h
+  | variant r d n => first | (simp [namedTy] at h; done) | cases h
+
 /-- A nominal field starts with a name of a target, and is not one of
-the two run spellings whose wrapper referentItems removes. -/
+the two run spellings whose wrapper referentItems removes. The target
+gives the type's identity. -/
 theorem named_head {sc : NameScope} {s : Site} {w : TyW}
     (read : elabTy sc none s w = .ok (.named id ts cs)) :
     ∃ q k rest dst cls, w = .name q k :: rest ∧
-      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w] := by
+      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w] ∧
+      TargetNames sc id dst := by
   have arg : elabArgs sc none s false 1 w = .ok ([.ty (.named id ts cs)], []) := by
     unfold elabTy at read
     split at read <;> cases read
     assumption
   let P := ∃ q k rest dst cls, w = Modules.WTok.name q k :: rest ∧
-      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w]
+      lookup sc (typeNameUse q none s) = .ok (.target dst cls) ∧ referentItems sc none s w = [w] ∧
+      TargetNames sc id dst
   suffices ∀ binding : DeclRef → DeclView → ItemElab (List TArg),
       ((elabItems binding sc none s false (w.length + 1) 1 w).run []).map Prod.fst =
         .ok ([.ty (.named id ts cs)], []) → P by
@@ -963,7 +991,7 @@ theorem named_head {sc : NameScope} {s : Site} {w : TyW}
       cases found with
       | «local» => cases out.1.1
       | target dst cls =>
-        refine ⟨q, k, rest, dst, cls, rfl, e, ?_⟩
+        refine ⟨q, k, rest, dst, cls, rfl, e, ?_, namedTy_target out.1.1⟩
         rw [referentItems, e]
         split <;> try rfl
         have eq := out.1.1
@@ -1094,7 +1122,7 @@ private theorem read_field (ea : ExpandedArguments) (lr : LookupByRoleOnly)
         rw [e] at eq
         cases h : elabTy sc none s w <;> rw [h] at eq <;> cases eq
         rfl
-      obtain ⟨q, k, rest, dst, cls, rfl, get, body⟩ := named_head read
+      obtain ⟨q, k, rest, dst, cls, rfl, get, body, -⟩ := named_head read
       rw [body] at exp
       obtain ⟨_, faithful⟩ := ea.2.2.2.2.2
       refine .inr (.inr (expanded_type faithful exp ?_))
