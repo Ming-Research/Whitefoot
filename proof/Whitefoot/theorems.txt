@@ -215,19 +215,22 @@ ModuleInputDetermined L3 proved moduleInputDetermined
 ModuleInputEntries L3 proved moduleInputEntries
 # moduleInputReportSources_of takes the following reader statements.
 # Expansion precedes the tables, which supply the const environment. #1556
-# proves the lookups in TypeProof/ModuleLookups.lean.
+# proves the lookups in TypeProof/ModuleLookups.lean, and #1557 the
+# expansions in TypeProof/ExpansionRuns.lean.
 ModuleLookupSources L3 proved moduleLookupSources
-ModuleExpansionSources L3 open
+ModuleExpansionSources L3 proved moduleExpansionSources
 # TypeProof/ModuleTableInputs.lean proves both from
 # moduleTableSources_of in TypeProof/ModuleTables.lean,
 # layoutSearchExact and layoutReportsExact.
 ModuleTableSources L3 proved moduleTableSources
 # The source facts of the module tables' agreement: equal rows on the
 # input's key identities closed under their fields, both inventories'
-# field parameter bound, the interfaces' const item types, and TYPE-2's
-# starts and site order.
+# field parameter bound, the const item types of the interfaces and of
+# the module's own interface, and TYPE-2's starts and site order.
 ModuleTableInputs L3 proved moduleTableInputs
-ModuleEnvironmentSources L3 open
+# TypeProof/ModuleEnvironments.lean proves the interface const
+# environments (#1557).
+ModuleEnvironmentSources L3 proved moduleEnvironmentSources
 # TypeProof/ModuleOperations.lean proves the operation reads (#1559).
 ModuleOperationSources L3 proved moduleOperationSources
 # TypeProof/InputDeclReports.lean proves moduleTypingSources_of from
@@ -925,7 +928,7 @@ FrozenNeverChanges L12 proved frozenNeverChanges
 # ReplayAccess.lean, ReplayAdvance.lean, ReplayCleanup.lean and
 # ReplayStorage.lean, over the position as #1169 corrects it (walks and older
 # roots in ReplayStorage).
-MemberReplayEntry L12 open
+MemberReplayEntry L12 proved memberReplayEntry
 MemberReplayAccess L12 open
 MemberReplayControl L12 proved memberReplayControl
 MemberReplayCleanup L12 open
