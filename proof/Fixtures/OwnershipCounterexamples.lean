@@ -8933,7 +8933,8 @@ private def slotBeforeTake : Option (List (Bool × Bool × Bool)) := do
   let (m, f, .ok _ es _) ← stepAt L (0, 6) | none
   let (st, _) ← rootFrame m
   let steps := rowAccesses st.reach f.point (L.rowAt f.point f.act) m.store (RowEvent.accesses es).length
-  let x ← steps.getLast?
+  -- The length write follows the consumption, and the result binding follows it.
+  let x ← steps.reverse[1]?
   let some (.ref q) := x.before.root? (.binding f.act "cur") | none
   let some (.ref first) := x.before.root? (.binding f.act "r") | none
   guard (first == q.below [Layout.slots, 0] &&
