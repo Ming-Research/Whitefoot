@@ -608,7 +608,7 @@ def RangeRel (L : ObservationPath) (ty : σ.Ty) (o1 o2 : Option (ReadSoFar σ.to
 
 theorem partCount_projectRange (s : Store) (es : List Place) :
     (projectRange s es).partCount = es.length := by
-  simp only [projectRange, Owned.partCount, projectSlots_length]
+  simp only [projectRange, Owned.partCount, StateProof.projectSlots_length]
 
 /-- A subscript of a range's referent reads, at the source, the element the
 store holds at the range's place, and at the rewrite the same element of the
@@ -644,7 +644,7 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
         have hz' : 0 ≤ z ∧ z.toNat < es.length := by rw [← hlen]; exact hz
         rw [if_pos hz']
         simp only [hsp.1, hsp.2, Cursor.part, List.nil_append]
-        rfl
+        cases (Owned.agg false 0 ps).at? [z.toNat] <;> rfl
     · rw [if_neg hz] at hS
       have hk : σ.slot (σ.projectionTy ty) (.agg false 0 ps) z = none := by
         cases hk : σ.slot (σ.projectionTy ty) (.agg false 0 ps) z with
@@ -690,10 +690,11 @@ theorem range_index (hL : StateLaws σ) {z : Int} {rest : ObservationPath} {ty :
   · rw [if_pos hz, if_pos hz]
     have hget : es[z.toNat]? = some es[z.toNat] := List.getElem?_eq_getElem hz.2
     have hcount : (projectRange s es).partCount = (Owned.agg false 0 ps).partCount := by
-      simp only [partCount_projectRange, Owned.partCount, hlen]
+      rw [partCount_projectRange]
+      simp only [Owned.partCount, hlen]
     have hobs' := op_index_proj he (by rw [partCount_projectRange]; exact hz) hcount hobs
     have hpr : (projectRange s es).at? [z.toNat] = ownedAt s es[z.toNat] := by
-      rw [projectRange_at, hget]
+      rw [StateProof.projectRange_at, hget]
       simp
     refine ⟨[z.toNat], el, ?_, ?_, ?_⟩
     · intro c t e hce
@@ -872,7 +873,11 @@ theorem vRel_noThrough {o1 o2 : Option (ReadSoFar σ.toRelSetting)} (h : VRel o1
     (∀ c t e, o1 = some (c, t, e) → ∀ s hd, c ≠ .through s hd) ∧
       (∀ c t e, o2 = some (c, t, e) → ∀ s hd, c ≠ .through s hd) := by
   rcases h with ⟨rfl, rfl⟩ | ⟨c1, c2, ty, e1, e2, rfl, rfl, -, -, -, ht1, ht2⟩
-  · exact ⟨fun _ _ _ h => by cases h, fun _ _ _ h => by cases h⟩
+  · constructor
+    · intro c t e h
+      cases h
+    · intro c t e h
+      cases h
   · refine ⟨fun c t e h => ?_, fun c t e h => ?_⟩
     · simp only [Option.some.injEq, Prod.mk.injEq] at h
       rw [← h.1]
