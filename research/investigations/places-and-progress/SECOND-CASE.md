@@ -672,7 +672,41 @@ how ordinary assignments were collected. The state monitor reported
 210 header comparisons against 232 recorded.
 [Run 49802767514](https://github.com/Ming-Research/Whitefoot/actions/runs/49802767514/job/153438950032)
 on `a88c88cb7` restored the recorded totals with the original assignment
-collection. Direct assignments still use `setsIn`.
+collection, which walked the whole body of the loop, so an assignment
+that returns or leaves the loop was still listed at the header.
+
+`setsIn` now lists a direct assignment only when an edge from its
+statement reaches the loop's next header, by the same backward walk
+(`headerReach`) that `continuingReferenceWrites` uses. The resolution of
+the assigned place (scope, subscript wildcards, references left to their
+edges) is the one it had. The symbolic code has no edge into a `match`
+arm, so an assignment in one has no path to follow and is listed at the
+header, as before. Probes in `Fixtures/SecondCase.lean` (with
+references) and `Runs.lean` (the fragment's setting, on the bytes of
+`ent5-pos-break-free-inner-return-kill`) pin the header's writes for an
+assignment followed by `return`, by `break` out of an inner loop that the
+outer loop survives, by the end of the body, by `continue`, in a counted
+loop, and in one arm of a conditional whose other arm leaves. On the
+previous collection, [run 50751354133](https://github.com/Ming-Research/Whitefoot/actions/runs/50751354133/job/156608812271)
+failed seven of them (the return, the inner `break`, the counted loop
+with `return`, the arm that leaves, the call and alias write followed by
+`return`, and the conditional with an alias write). The state monitor's totals with the
+change are 210 header comparisons against 232, 519 binding comparisons
+against 498, 9999993 repeated arrivals against 9999992, 4874 value-type
+facts against 4872 and 148 loop-header facts against 149. Counting per
+case on the previous collection and on the new one
+([run 50752099198](https://github.com/Ming-Research/Whitefoot/actions/runs/50752099198/job/156611137167),
+[run 50752095059](https://github.com/Ming-Research/Whitefoot/actions/runs/50752095059/job/156611121582))
+shows that three of the 91 cases differ, and no other count differs:
+
+| Case | Header writes before, after | Counts before, after |
+| --- | --- | --- |
+| `ent5-pos-break-free-inner-return-kill` | `x` at both headers, none | header 3, binding 4; header 0, binding 7: `x` is compared as the `let`'s version at the three arrivals that compared the header's |
+| `gram4-pos-nested-ordinary-label-break` | `total_skips` at all three headers, none: its only assignment is followed by `break @outer` | header 66, binding 51, value-type facts 651; header 48, binding 69, facts 657: 18 comparisons of `total_skips` move from header to binding; each of the points `[3]`, `[4]` and `[5]` after the loop holds two more facts (the entry value's two type facts, [run 50753306051](https://github.com/Ming-Research/Whitefoot/actions/runs/50753306051/job/156614971085) against [run 50753308091](https://github.com/Ming-Research/Whitefoot/actions/runs/50753308091/job/156614975114)), and the run visits all three |
+| `inv1-pos-break-free-inner-continue-outer` | `x` at the inner header, none: its assignment is followed by `continue @outer` | header 5, repeats 9999992, value-type facts 34, loop-header facts 7; header 4, repeats 9999993, facts 30 and 6: the inner header's state now has the outer header's version of `x`, so one more arrival repeats the roots' contents of the last one decided there, and its one root comparison and five facts are not decided again |
+
+The STATE-1 checks report no failure at any arrival, so the stored
+values still agree with the states the model derives.
 
 The rows' run uses the shared `FactsStep` checks and arrival records.
 `returnedWitness` supplies the result of the callee's returning row before
