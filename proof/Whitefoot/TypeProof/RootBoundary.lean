@@ -153,9 +153,9 @@ private theorem sourceMember {r : DeclRef} {u : NameUse} {cls}
         have found : ∃ dom, Modules.lookupIn sc.p sc.m sc.f n name dom = some d := by
           split at resolved
           · obtain ⟨_, _, h⟩ := resolved
-            exact Scope.pathLookup h
+            exact (Scope.pathLookup h).2
           · rcases resolved with ⟨_, _, h⟩ | ⟨_, h⟩
-            · exact Scope.nameLookup h
+            · exact (Scope.nameLookup h).2
             · cases h
         obtain ⟨dom, lookupOk⟩ := found
         have there : d ∈ (sc.p.view n.interfaceFile).decls := by

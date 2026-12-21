@@ -227,11 +227,13 @@ ModuleInputReportSources L3 open
 # L3 shared statements and their composition (TypeProof/Interface.lean)
 # TypeProof/ArgumentChecks.lean proves expandedArguments_of from these
 # four checks and the five laws below, which TypeProof/Arguments.lean
-# proves. The conclusion remains conditional on the four checks.
+# proves. The conclusion remains conditional on the three open checks.
 # #1416 TypeProof/BindingCycles.lean gives bindingCycleChecks_of from
 # LookupExtendsResolve, InventoryConditionsGiveOnce and Modules.AcceptedGraphAcyclic.
 BindingCycleChecks L3 open
-ApplicationReportChecks L3 open
+# #1417 TypeProof/ApplicationChecks.lean gives applicationReportChecks_of
+# from ArgumentSubstitution and ArgumentEncoding, both proved below.
+ApplicationReportChecks L3 proved applicationReportChecks
 # #1418 TypeProof/ArgumentWitnesses.lean gives argumentExpansionExists_of
 # from BindingCycleChecks and ApplicationReportChecks. The four witnesses
 # include both ordered lists at each written call.

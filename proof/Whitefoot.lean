@@ -505,6 +505,14 @@ import Whitefoot.TypeProof.ArgumentReaders
 import Whitefoot.TypeProof.ArgumentReferents
 import Whitefoot.TypeProof.ArgumentParameters
 import Whitefoot.TypeProof.ArgumentWitnesses
+import Whitefoot.TypeProof.ApplicationReports
+import Whitefoot.TypeProof.ApplicationHeaders
+import Whitefoot.TypeProof.ApplicationDirect
+import Whitefoot.TypeProof.ApplicationConstructions
+import Whitefoot.TypeProof.ApplicationOrigins
+import Whitefoot.TypeProof.ApplicationPositions
+import Whitefoot.TypeProof.ApplicationTrace
+import Whitefoot.TypeProof.ApplicationChecks
 import Whitefoot.TypeProof.SelectedArguments
 import Whitefoot.TypeProof.SelectedItems
 import Whitefoot.TypeProof.SelectedNames
