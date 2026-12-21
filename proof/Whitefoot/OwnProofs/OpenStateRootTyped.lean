@@ -82,10 +82,11 @@ theorem no_begin (d : RowContext C P Ty) {h : Holder Ty} {q : Place} {o : ObjId}
     (mem : h ∈ d.input.holders) (valid : h.invalid = none)
     (saved : d.m.store.root? (.binding d.f.act h.name) = some (.ref q))
     (root : q.root = .state o) : d.node.beginsAtomic = false := by
-  by_contra hb
-  have beginning : d.node.beginsAtomic = true := by simpa using hb
-  exact atomicSources_holder d.toRowRun.atomic_sources beginning mem valid saved
-    (Or.inl (by simp [Held.targets])) o root
+  cases hb : d.node.beginsAtomic with
+  | false => rfl
+  | true =>
+    exact absurd root (atomicSources_holder d.toRowRun.atomic_sources hb mem valid saved
+      (Or.inl (by simp [Held.targets])) o)
 
 /-- The declared type the stack gives a state's object at the row's start is the declared
 type of a valid reference variable that holds the object's whole state: the
@@ -155,13 +156,15 @@ theorem access_apart (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = fa
     · exact RowBinding.binder_not_atomic (d := d) he bound hy'
     · have beginning : d.node.beginsAtomic = true := by
         unfold Node.beginsAtomic
-        exact List.any_eq_true.mpr ⟨e, he, by rw [hbeg]; rfl⟩
+        exact List.any_eq_true.mpr ⟨e, he, by simp [hbeg]⟩
       rw [noBegin] at beginning
       cases beginning
-    · rw [ref'] at hd
-      cases hd
-    · rw [ref'] at hd
-      cases hd
+    · have hd' : d.b.decl? y' = some (t, .own) := hd
+      rw [ref'] at hd'
+      cases hd'
+    · have hd' : d.b.decl? y' = none := hd
+      rw [ref'] at hd'
+      cases hd'
   | some p =>
     simp only [accessHeld, hp] at hheld
     split at hheld
