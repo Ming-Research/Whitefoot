@@ -179,7 +179,7 @@ theorem typeName_header {sc : NameScope} (filed : sc.f ∈ sc.p.recordsOf sc.m)
             x.2.name == dd.name && (x.2.kind == .struct || x.2.kind == .enum)) with
         | none =>
           have no := List.find?_eq_none.mp get _ mem
-          apply no
+          refine absurd ?_ no
           show (dd.name == dd.name && (dd.kind == .struct || dd.kind == .enum)) = true
           rw [nominal, Bool.and_true]
           exact beq_self_eq_true _
