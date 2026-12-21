@@ -1892,9 +1892,9 @@ def ChildOrdinaryAccess (b : MemberSite P) (z : StrandId) (u : Machine P) (a : A
     ∀ j, j < b.cells.length → a.place.root ≠ (copyPlace (z, 0) j).root
 
 /-- Where the accesses of child `z`'s isolated return `u` from the actual
-launch lie, over the whole run, and that the child's view covers them. -/
-structure ChildSources {Q : Type} (V : Views Q) (den : Denotes Q) (b : MemberSite P)
-    (ids : List StrandId) (z : StrandId) (u : Machine P) : Prop where
+launch lie, over the whole run. -/
+structure ChildSources (b : MemberSite P) (ids : List StrandId) (z : StrandId)
+    (u : Machine P) : Prop where
   /-- The run keeps the members the launch lists. -/
   members : ∀ x ∈ b.start.members, x ∈ u.members
   /-- An ordinary access is to storage the child owns or to a place the
@@ -1914,19 +1914,24 @@ structure ChildSources {Q : Type} (V : Views Q) (den : Denotes Q) (b : MemberSit
   /-- No ordinary access is to storage a sibling owns. -/
   siblings : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
     ∀ z' ∈ ids, z' ≠ z → ¬ OwnRoot z' a.place.root
-  /-- The child's view at the key the launch gives it covers every access,
-  so the permission separates it from a sibling's write in either run. -/
-  covered : ∀ key, b.Starts z key → ∀ a, ChildAccess b u a → AccessCovered V den u z key a
+  /-- Every event of the run after the launch is made inside the child: the
+  cover `ObligationsSound` gives holds of the events of its origins only. -/
+  origin : ∀ (i : Nat) (e : Event), b.start.trace.size ≤ i → u.trace[i]? = some e →
+    z <+: e.origin
+  /-- No ordinary access lies under one of the site's original cells: the
+  child's redirects send each place under a cell to its copy, whose root is
+  not the cell's. -/
+  cells : ∀ a, ChildAccess b u a → OrdinaryRoot a.place.root →
+    ∀ cl ∈ b.cells, cl.cell.covers a.place ≠ true
 
 /-- #1595 (`ConcurrencyProof/JoinChildSources.lean`). Where a child's
-accesses lie over its whole isolated run from the actual launch, and that its
-view covers them. -/
+accesses lie over its whole isolated run from the actual launch. -/
 def MemberChildSources : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →
     ∀ z ∈ ids, ∀ child key u, MemberPosition c env m z key child b.start u →
-      ChildSources V den b ids z u
+      ChildSources b ids z u
 
 /-- #1596 (`ConcurrencyProof/JoinChildLocal.lean`). A binding that a child's
 isolated run accesses outside the child's own storage lies on the starter's
@@ -2014,12 +2019,11 @@ def MemberJoinSegments : Prop :=
 
 /-- #1164. After every child, the ordinary places the starter protects
 agree once the reductions agree, enclosing records and the dropped child
-activations included. Where the children's isolated returns lie and that
-their views cover them (#1595), and that siblings' returns leave each other's
-inputs alone (#1598), separate a child's isolated write from a sibling's
-actual one. -/
+activations included. Where the children's isolated returns lie and the
+origins of their events (#1595) separate a child's isolated write from a
+sibling's actual one. -/
 def MemberJoinStorage : Prop :=
-  MemberJoinStart → MemberJoinPaths → MemberChildSources → MemberJoinSiblingsApart →
+  MemberJoinStart → MemberJoinPaths → MemberChildSources →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (T : Place → Owned → Prop) (m : Machine P) y k st b ids n start after next t,
     JoinOrderInputs c env J V den T m y k st b ids n start after next t →

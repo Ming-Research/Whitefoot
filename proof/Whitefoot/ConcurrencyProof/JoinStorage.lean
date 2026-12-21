@@ -1,6 +1,7 @@
 import Whitefoot.ConcurrencyProof.JoinSegments
 import Whitefoot.ConcurrencyProof.JoinReduce
 import Whitefoot.ConcurrencyProof.JoinInputs
+import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 
 /-! # Other protected places and whole records after the replay (#1164)
 
@@ -22,14 +23,15 @@ kinds.
   child none of whose writes covers the path (`JoinReplayed.observed`), and
   takes the child's own across one that does (`JoinReplayed.other`). On the
   actual side the last such child's position compares the path, since its
-  covered write leaves no sibling's write overlapping the path
-  (`JoinProtection.outsideChild`). With no such child, either one child's
+  write, which the child's view covers (`JoinSiblingsApart.coverAt`), leaves
+  no sibling's write overlapping the path (`JoinProtection.outsideChild`). With no such child, either one child's
   actual write covers the path and its run alone keeps the launch's
   observation, or no write below the starter covers it; then the two launches
   agree there (`Launch.launchAgrees`).
 
 `MemberChildSources` supplies where the children's isolated accesses lie and
-the views that cover them.
+that their events are the child's own, for which `ObligationsSound` gives the
+cover.
 -/
 
 namespace Kernel
@@ -39,15 +41,6 @@ namespace JoinStorage
 open Segments
 
 variable {C P Q : Type}
-
-/-- An event of the run from `s` to `u` is at an index of `u`'s trace at or
-after the end of `s`'s. -/
-theorem eventAt {s u : Machine P} {e : Event} (he : e ∈ stepEvents s u) :
-    ∃ i, s.trace.size ≤ i ∧ u.trace[i]? = some e := by
-  unfold stepEvents at he
-  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp he
-  rw [List.getElem?_drop] at hj
-  exact ⟨s.trace.size + j, Nat.le_add_right _ _, by rw [← Array.getElem?_toList]; exact hj⟩
 
 /-- Two members of a pairwise related list are equal or related one way. -/
 theorem pairwise_mem {α : Type} {R : α → α → Prop} :
@@ -115,8 +108,8 @@ theorem contributed {T : Place → Owned → Prop} {b : MemberSite P} {z : Stran
 
 /-- A write of a child's isolated return at an ordinary root the starter's
 statement holds is no object's cleanup. -/
-theorem releaseFree {V : Views Q} {den : Denotes Q} {b : MemberSite P} {ids : List StrandId}
-    {z : StrandId} {u : Machine P} (sourced : ChildSources V den b ids z u) {i : Nat}
+theorem releaseFree {b : MemberSite P} {ids : List StrandId}
+    {z : StrandId} {u : Machine P} (sourced : ChildSources b ids z u) {i : Nat}
     {e : Event} {a : Access} (hi : b.start.trace.size ≤ i) (he : u.trace[i]? = some e)
     (kind : e.kind = .access a) (ord : OrdinaryRoot a.place.root)
     (held : ∀ o, a.place.root = .state o → o ∈ b.starter.reach.holding) :
@@ -140,7 +133,7 @@ theorem releaseFree {V : Views Q} {den : Denotes Q} {b : MemberSite P} {ids : Li
 
 /-- A write of a child's isolated return after the launch covers the place. -/
 def Covers (b : MemberSite P) (u : Machine P) (x : Place) : Prop :=
-  ∃ i (e : Event) (a : Access), b.start.trace.size ≤ i ∧ u.trace[i]? = some e ∧
+  ∃ (i : Nat) (e : Event) (a : Access), b.start.trace.size ≤ i ∧ u.trace[i]? = some e ∧
     e.kind = .access a ∧ a.writes = true ∧ a.place.covers x = true
 
 section
@@ -189,8 +182,9 @@ theorem cuts (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, indexed⟩ := ctx.launched.stack
   induction pre with
   | launch =>
-    exact ⟨validAfter, fun _ h => by cases h, fun _ h => by cases h,
-      fun i cl hi => by rw [← reach]; exact (began.initial i cl hi).2⟩
+    refine ⟨validAfter, fun _ h => nomatch h, fun _ h => nomatch h, fun i cl hi => ?_⟩
+    rw [← reach]
+    exact (began.initial i cl hi).2
   | extend done rest z q child key u varied v current frames out _ position input contribution
       replayed _ ih =>
     have hz := input.child
@@ -265,7 +259,8 @@ theorem joinExists (ctx : JoinOrderInputs c env J V den T m y k st b ids n start
       · subst same
         rw [hX] at h
         have len := (ov_covers_iff.mp h).2.length_le
-        simp at len
+        simp only [List.length_append, List.length_singleton] at len
+        omega
       · simp only [reach, hX] at sep
         simp [Place.overlaps, big] at sep
       · simp only [reach, hX] at sep
@@ -287,7 +282,7 @@ theorem iso (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after 
       Covers b u x ∧ q.store.observe x = u.store.observe x := by
   have src := sources C P Q c env J V den T m y k st b ids n start after next t ctx
   induction pre with
-  | launch => exact .inl ⟨fun _ h => by cases h, rfl⟩
+  | launch => exact .inl ⟨fun _ h => nomatch h, rfl⟩
   | extend done rest z q child key u varied v current frames out _ position input contribution
       replayed _ ih =>
     have hz := input.child
@@ -304,11 +299,10 @@ theorem iso (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after 
         (fun o r => held o (aroot.symm.trans r))
       have access : ChildAccess b u a := ⟨i, e, hi, he, kind, rel⟩
       obtain ⟨steps, stack⟩ := replayed.stack
-      have reachEq : ({ current with frames := frames, steps := steps } : Strand P).reach =
-          b.starter.reach := input.running.2.2.2.2
       have storage : MemberStorage out { current with frames := frames, steps := steps } x :=
         JoinInputs.storage_of hord fun o r => by
-          rw [reachEq]
+          show o ∈ current.reach.holding
+          rw [input.running.2.2.2.2]
           exact held o r
       have clear : ∀ cl ∈ b.cells, x.overlaps (b.starter.reached cl.cell) = false := by
         intro cl hc
@@ -320,8 +314,13 @@ theorem iso (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after 
           have bad := sourced.targets a access cl hc
           simp [Place.overlaps, ov_covers_trans ac h] at bad
       have release := objectReleaseAt_congr contribution.2.1 contribution.2.2.2.1 i
-      have agree := (replayed.other _ stack x storage notOwn clear).2 i e a hi
-        (by rw [contribution.2.1]; exact he) kind (by rw [release]; exact rel) aw ac
+      have he' : v.trace[i]? = some e := by
+        rw [contribution.2.1]
+        exact he
+      have rel' : v.objectReleaseAt i = false := by
+        rw [release]
+        exact rel
+      have agree := (replayed.other _ stack x storage notOwn clear).2 i e a hi he' kind rel' aw ac
       exact (PlaceFrame.agrees_observe agree).symm.trans
         (PlaceFrame.agrees_observe (contributed contribution (notChild z hz))).symm
     · have compared : ReplayCompared z current.reach.holding (fun _ => True) x.root := by
@@ -333,16 +332,23 @@ theorem iso (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after 
         | constant _ => exact True.intro
         | frozen o => rw [r] at hord; exact False.elim hord
         | word o => rw [r] at hord; exact False.elim hord
-      have observed := replayed.observed x hord notOwn notTarget compared
-        (fun i e a hi he kind aw => by
-          cases h : a.place.covers x with
-          | false => rfl
-          | true =>
-            exact (cov ⟨i, e, a, hi, by rw [← contribution.2.1]; exact he, kind, aw, h⟩).elim)
-        (fun act name r => by
-          rw [contribution.2.2.2.2.1]
-          exact JoinProtection.soloActsAlong ctx.facts ctx.ready hz position act
-            (notChild z hz act name r))
+      have clean : ∀ i (e : Event) (a : Access), b.start.trace.size ≤ i → v.trace[i]? = some e →
+          e.kind = .access a → a.writes = true → a.place.covers x = false := by
+        intro i e a hi he kind aw
+        cases h : a.place.covers x with
+        | false => rfl
+        | true =>
+          have he' : u.trace[i]? = some e := by
+            rw [← contribution.2.1]
+            exact he
+          exact (cov ⟨i, e, a, hi, he', kind, aw, h⟩).elim
+      have kept : ∀ act name, x.root = .binding act name →
+          (act ∈ b.start.store.acts ↔ act ∈ v.store.acts) := by
+        intro act name r
+        rw [contribution.2.2.2.2.1]
+        exact JoinProtection.soloActsAlong ctx.facts ctx.ready hz position act
+          (notChild z hz act name r)
+      have observed := replayed.observed x hord notOwn notTarget compared clean kept
       rcases ih with ⟨all, eq⟩ | ⟨z', mem, hz', key', child', u', pos', cov', eq⟩
       · refine .inl ⟨fun z'' h => ?_, observed.symm.trans eq⟩
         rcases List.mem_append.mp h with old | new
@@ -358,7 +364,7 @@ end JoinStorage
 
 /-- #1164. -/
 theorem memberJoinStorage : MemberJoinStorage := by
-  intro begun _ sources _ C P Q _ c env J V den T m y k st b ids n start after next t ctx
+  intro begun _ sources C P Q _ c env J V den T m y k st b ids n start after next t ctx
     u pre s _ control targets p ord kept outside
   have src := sources C P Q c env J V den T m y k st b ids n start after next t ctx
   have began := begun C P Q c env J V den T m y k st b ids n start after next t ctx
@@ -464,7 +470,7 @@ theorem memberJoinStorage : MemberJoinStorage := by
         have atM := agree x (holdsAt hz position hu) outZ
         have solo := JoinProtection.soloObserve ctx.facts ctx.ready hz position (notChild z hz)
           (fun ev hev acc kind' aw' => Bool.eq_false_iff.mpr fun h => by
-            obtain ⟨i, hi, he'⟩ := JoinStorage.eventAt hev
+            obtain ⟨i, hi, he'⟩ := JoinSiblingsApart.mem_stepEvents hev
             exact nocov ⟨i, ev, acc, hi, he', kind', aw', h⟩)
         exact solo.trans (PlaceFrame.agrees_observe atM).symm
       · exact JoinProtection.keptSinceLaunch ctx.facts ctx.ready notChild outY
@@ -497,8 +503,10 @@ theorem memberJoinStorage : MemberJoinStorage := by
     have rel := JoinStorage.releaseFree sourced hi he kind (by rw [aroot]; exact hord)
       (fun o r => held o (aroot.symm.trans r))
     have starts := JoinProtection.childKey ctx.facts ctx.ready hz position
-    have outZ := JoinProtection.outsideChild ctx.facts ctx.ready starts sourced.members
-      (sourced.covered key starts a ⟨i, e, hi, he, kind, rel⟩) aw ac hord held notChild outY
+    have covered := JoinSiblingsApart.coverAt ctx.facts ctx.ready.wait.launch starts position.birth
+      position.alone sourced.members he (sourced.origin i e hi he) kind rel
+    have outZ := JoinProtection.outsideChild ctx.facts ctx.ready starts sourced.members covered aw
+      ac hord held notChild outY
     obtain ⟨tz, hu, _, agree⟩ := position.control
     have atM := agree x (holdsAt hz position hu) outZ
     calc next.store.observe x = m.store.observe x := joinKeeps.symm

@@ -2453,6 +2453,15 @@ private theorem lifeActs {o : ObjId} {dest : Option Place} {qs : List Pending}
         rw [putActs put]
         exact emitted (m.setObj o { ob with live := false }) [.endOfLife o true]
 
+/-- Run alone from the launch of a site it is a direct child of, a member
+whose rows have `SoloRow` runs rows at every machine of the run. -/
+theorem soloRunning {b : MemberSite P} {y : StrandId} {k : MemberKey}
+    (occ : b.Occurs c env m) (starts : b.Starts y k)
+    (rows : ∀ u, StepsAlone c env.solo y (fun _ => True) b.start u → SoloRow c env u y)
+    (path : StepsAlone c env.solo y (fun _ => True) b.start n) :
+    ∀ t, n.strand? y = some t → t.mode = .run := fun t found =>
+  (soloReady (launchInv occ starts) starts.2.2.2.2.2.2 starts.2.2.1 rows path t found).1
+
 /-- Every change in activation membership made by a solo step is below
 the member. The step may be a return or an earlier tail transfer's drop. -/
 theorem soloActivations {b : MemberSite P} {y : StrandId} {k : MemberKey} {v : Machine P}

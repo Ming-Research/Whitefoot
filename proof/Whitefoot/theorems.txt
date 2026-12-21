@@ -173,12 +173,15 @@ InventoryOrderFree L3 proved inventoryOrderFree
 ModifierRemovesCapability L3 proved modifierRemovesCapability
 # TypeProof/Cycles.lean (#1064) proves layoutCycleDecides_of from
 # field retention (#1562) and search (#1563). With reporting (#1564)
-# layoutCyclesBelow_of gives LayoutCyclesBelow. #1043 supplies the premises.
-# layoutFaultsAgree uses only the two agreement clauses for #1558.
+# layoutCyclesBelow_of gives LayoutCyclesBelow. TypeProof/CycleSearch.lean
+# (#1563) proves search, so layoutCycleDecides_of_fields takes only #1562
+# and layoutCyclesBelow_of_parts only #1562 and #1564; #1043 discharges
+# them. layoutFaultsAgree uses only the two agreement clauses for #1558,
+# and layoutSearchAgreement proves the first.
 # #1562 TypeProof/CycleFields.lean proves layoutFieldsRetained_of from
 # ExpandedArguments, WrittenEdges and Modules.AcceptedGraphAcyclic.
 LayoutFieldsRetained L3 open
-LayoutSearchExact L3 open
+LayoutSearchExact L3 proved layoutSearchExact
 LayoutReportsExact L3 open
 LayoutCycleDecides L3 open
 # TypeProof/Layout.lean proves layoutAcyclicWellFormed_of from PartTypesFinite.
@@ -197,14 +200,24 @@ ConstArgSymbolicIdentity L3 proved constArgSymbolicIdentity
 Chapter6ReadsOnlyInterfaces L3 open
 
 # #1555 TypeProof/Interfaces.lean. The candidate judgments read only the
-# comparison scope by ModuleInput.readsOnly_of given #1556's statement.
-ModuleInputDetermined L3 open
+# comparison scope by ModuleInput.readsOnly_of given #1556's statement, which
+# TypeProof/ModuleInputView.lean proves.
+ModuleInputDetermined L3 proved moduleInputDetermined
 ModuleInputEntries L3 proved moduleInputEntries
 # moduleInputReportSources_of takes the following reader statements.
-# Expansion precedes the tables, which supply the const environment.
-ModuleLookupSources L3 open
+# Expansion precedes the tables, which supply the const environment. #1556
+# proves the lookups in TypeProof/ModuleLookups.lean.
+ModuleLookupSources L3 proved moduleLookupSources
 ModuleExpansionSources L3 open
+# TypeProof/ModuleTables.lean proves moduleTableSources_of from
+# LayoutSearchExact, LayoutReportsExact and ModuleTableInputs;
+# layoutSearchExact proves the first.
 ModuleTableSources L3 open
+# The source facts of the module tables' agreement: equal rows on the
+# input's key identities closed under their fields, both inventories'
+# field parameter bound, the interfaces' const item types, and TYPE-2's
+# starts and site order.
+ModuleTableInputs L3 open
 ModuleEnvironmentSources L3 open
 ModuleOperationSources L3 open
 ModuleTypingSources L3 open
@@ -336,7 +349,9 @@ RootFieldsConcrete L3 open
 # ExpandedArguments and LookupByRoleOnly.
 RootCycleTransfer L3 open
 # The sources of the consts of written uses, TypeProof/Sources.lean (#1319).
-# #1553 proves it after #1319 and #1318 merge.
+# #1553 TypeProof/ConstsTraced.lean proves constsTraced_of from
+# ConstApplicationSources, whose expansions (#1383) and receivers (#1385)
+# are open.
 ConstsTraced L3 open
 # A defined function's interface declaration under MOD-15 (#1319).
 # #1554 proves it after #1319 merges.
@@ -442,7 +457,12 @@ RowEntryHolder L4 proved rowEntryHolder
 # #1517, part 4d. RowEntries.lean checks both uses of #1572's statement.
 RowTailSelections L4 open
 # #1573 proves typing and #1574 proves separation, independently.
+# OwnProofs/RowEntriesTyped.lean proves rowEntriesTyped_of_tails :
+# RowTailSelections → RowEntriesTyped; #1572's statement is its only premise.
 RowEntriesTyped L4 open
+# #1574 OwnProofs/RowEntriesApart.lean: rowEntriesApart_of gives it from
+# RowTailSelections (#1572) and RowBoundaryWitnesses (RowSharingInduction via
+# rowBoundaries_of_induction).
 RowEntriesApart L4 open
 
 # Block D, part 4c. The two statements below concern one realized row.
@@ -453,8 +473,13 @@ RowEntriesApart L4 open
 # SecondCaseRuns.LoweredWalk.realizes rules out creations and statements.
 # The general derivation from translation and execution remains open
 # (#1225, part 3). See LEAN-L4.md, "Evidence for the state obligations".
-# #1579 must exhibit a selection immediately after the last binding.
+# OwnProofs/RowLastBinding.lean proves RowLastBinding from FramesDistinct,
+# RowSharingInduction and RowFormedPlacesPresent (RowLastBinding.rowLastBinding_of).
+# The entry stays open while those premises are.
 RowLastBinding L4 open
+# #1611 proves that the places a source binding records exist at its access
+# (RowFormedPlacesPresent), the third premise of RowLastBinding.rowLastBinding_of.
+RowFormedPlacesPresent L4 open
 # #1580 shows occupancy for every qualifying target of any such selection
 # from the occupancy of each event boundary: RowOccupied.occupied_of_boundary,
 # and RowOccupied.rowBindingOccupied_of_boundaries as the hookup. Its premise is
@@ -562,11 +587,23 @@ PendingHeadOrigin L4 proved pendingHeadOrigin
 
 # #1071 OwnProofs/ExitStacks.lean and OwnProofs/Exits.lean
 AtomicStackHolds L4 open
+# #1585 Fixtures/StateRootsHeld.lean reads it over every interleaving of the
+# hand-written graphs. Its proof, from AtomicStackHolds as a premise, is four
+# parts (#1626, #1627, #1628, #1625) whose theorem has the type
+# AtomicStackHolds -> StateRootsHeld, so the row stays open.
 StateRootsHeld L4 open
 OtherExitStacksAgree L4 open
+# #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
+# from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
+# every program: edgeKeepsAgreement, exitStackOrigins and scopeExitRecords are
+# used as proved. It stays open until #814 discharges those three statements,
+# the last through AtomicStackHolds and StateRootsHeld.
 ScopeExitStepAgrees L4 open
 
-# #1072 OwnProofs/Owed.lean
+# #1072 OwnProofs/Owed.lean; ExitHistory.pendingObjectsEnded (#1605,
+# OwnProofs/PendingObjectsEnded.lean) proves that a queued release of an
+# object's root names an object whose life has ended, which the proof still
+# to write, from ExitStackOrigins, PendingHeadOrigin and StateRootsHeld, reads
 OwedStepAgrees L4 open
 
 # #819 OwnProofs/Calls.lean, block F's part 1, proved of a program that starts
@@ -803,7 +840,7 @@ MemberChildLocal L12 open
 # #1597 ConcurrencyProof/JoinLaunchInputs.lean
 MemberJoinLaunchInputs L12 open
 # #1598 ConcurrencyProof/JoinSiblingsApart.lean
-MemberJoinSiblingsApart L12 open
+MemberJoinSiblingsApart L12 proved memberJoinSiblingsApart
 # #1162 ConcurrencyProof/JoinObjects.lean composes it from the six statements
 # below (`memberJoinObjects_of`). #1604 marks it proved once #1599 to #1602
 # have proved them.
@@ -820,7 +857,8 @@ JoinFrozenAgree L12 open
 JoinWordsAgree L12 open
 # #1163 ConcurrencyProof/JoinSegments.lean
 MemberJoinSegments L12 proved memberJoinSegments
-# #1164 ConcurrencyProof/JoinStorage.lean
+# #1164 ConcurrencyProof/JoinStorage.lean, from the open MemberChildSources
+# (#1595), which the statement takes as a premise.
 MemberJoinStorage L12 proved memberJoinStorage
 # #1034 ConcurrencyProof/MemberJoin.lean composes the five statements.
 MemberJoinTransfers L12 open
