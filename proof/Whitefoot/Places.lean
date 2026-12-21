@@ -1171,6 +1171,7 @@ def typeAtPath (tc : TypeCells Ty) : Ty → Owned → Path → Option Ty
       else none
     | none => (partTy tc t v i).bind fun ft => (v.at? [i]).bind fun w => typeAtPath tc ft w (j :: rest)
 
+omit [DecidableEq Ty] in
 /-- A step of the walk leaves a type that is neither primitive nor a handle. -/
 theorem typeAtPath_steps {tc : TypeCells Ty} {t e : Ty} {v : Owned} {i : Nat} {l : Path}
     (h : typeAtPath tc t v (i :: l) = some e) : (tc.primitive t || tc.handle t) = false := by
@@ -1178,6 +1179,7 @@ theorem typeAtPath_steps {tc : TypeCells Ty} {t e : Ty} {v : Owned} {i : Nat} {l
   · rfl
   · cases l <;> simp [typeAtPath, hb] at h
 
+omit [DecidableEq Ty] in
 /-- A value of an aggregate shape fits no primitive or handle type. -/
 theorem fitsTy_agg_steps {tc : TypeCells Ty} {t : Ty} {heap : Bool} {tag : Nat} {ps : Parts}
     (h : fitsTy tc t (.agg heap tag ps) = true) : (tc.primitive t || tc.handle t) = false := by
