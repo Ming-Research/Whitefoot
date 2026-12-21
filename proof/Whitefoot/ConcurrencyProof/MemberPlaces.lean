@@ -95,8 +95,7 @@ theorem memberPlacesStable_of (frame : MemberPlaceFrame) (lineage : MemberLineag
       intro p need kind
       refine agrees pos need ⟨preserves frame (path.tail (s := .strand starter) step) (apart p need kind), ?_⟩
       intro o root
-      rw [root] at kind
-      exact False.elim kind
+      rcases root with root | root <;> (rw [root] at kind; exact False.elim kind)
     have kept := objects C P Q c env J V den T m facts y k st start n hist pos src base
     intro p need
     cases root : p.root with
