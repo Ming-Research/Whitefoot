@@ -33,7 +33,8 @@ is `ObligationsSound`'s, which holds of the events made inside the child, and
 A child that creates a shared object writes its state, which the starter does
 not hold (`ChildSources.held`): neither launch has the object, so no store
 holds its root and they agree there (`JoinInputs.createdAgrees`, from
-`JoinChildrenFresh` and `AbsentStateRootsEmpty`).
+`joinChildrenFresh` and `absentStateRootsEmpty`, #1599 and #1643, in
+`ObjectRoots.lean`).
 -/
 
 namespace Kernel
@@ -192,7 +193,7 @@ end JoinLaunchInputs
 /-- #1597. Before any child is replayed, the isolated launch agrees with the
 actual one at every ordinary access of a child's return outside its copies. -/
 theorem memberJoinLaunchInputs : MemberJoinLaunchInputs := by
-  intro sources locality absentRoots childFresh C P Q _ c env J V den T m y k st b ids n start
+  intro sources locality C P Q _ c env J V den T m y k st b ids n start
     after next t ctx z hz child key u pos a acc
   have src := sources C P Q c env J V den T m y k st b ids n start after next t ctx z hz
     child key u pos
@@ -221,7 +222,7 @@ theorem memberJoinLaunchInputs : MemberJoinLaunchInputs := by
     · -- The child created this object: neither launch has its state.
       obtain ⟨o, root, nothing⟩ := born
       have mine : z <+: o.1 := ((src.held a acc.1 o root).resolve_left nothing).1
-      exact JoinInputs.createdAgrees ctx absentRoots childFresh JoinPrefix.launch hz hz mine root
+      exact JoinInputs.createdAgrees ctx JoinPrefix.launch hz hz mine root
     · have held : ∀ o, a.place.root = .state o → o ∈ b.starter.reach.holding :=
         fun o root => Classical.byContradiction fun nothing => born ⟨o, root, nothing⟩
       refine starts a.place away ?_
