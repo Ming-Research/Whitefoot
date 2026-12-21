@@ -1123,9 +1123,16 @@ recomputed.
 `proof.yml` and `fast.yml` run from main's files in the engine's checks, so the
 new restore and save steps do not run in the check of this work. The driver and
 its table run in `test-proof-check.sh` and `recompute-time-budgets.py
---self-test`. The cache steps are written as the Lake directory's are and a
-temporary workflow checks them on a trial branch before the merge (the run is in
-the work's record); what only main can show is the first push to main after the
-merge, which should save a `proof-times-` entry, and the first build from nothing
-after it, whose log should have `estimated rebuild Y s of Y s ... every module to
-build` and a normalized time under its class's cell.
+--self-test`. The cache steps are written as the Lake directory's are, and a
+temporary workflow, since removed, ran them on a trial branch
+([run 50703685407](https://github.com/Ming-Research/Whitefoot/actions/runs/50703685407)):
+one job saved `proof/whitefoot-times` under the key proof.yml uses
+(`proof-times-Linux-` and the hash of the sources), a second restored it by that
+exact key (`cache-hit=true`, the saved content) and then, with a key no entry has
+and the prefix `proof-times-Linux-` as the restore key, by the prefix
+(`cache-hit=false`, the same key matched, the same content). The caches of a
+trial branch are not visible to main, so the run left nothing in main's. What
+only main can show is the first push to main after the merge, which should save a
+`proof-times-` entry (`gh cache list`), and the first build from nothing after it,
+whose log should have `estimated rebuild Y s of Y s ... every module to build`
+and a normalized time under its class's cell.
