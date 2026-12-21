@@ -3012,10 +3012,10 @@ read at its type and at another type (a CONST-2 report), each with and
 without a private const in the other module's implementation; a const
 read through aliases across three modules, with a control that another
 value at the chain's end gives another environment; two consts that name
-each other; a binding cycle (an FN-3 condition 7 report); and an
-aliased group introduction applied twice. A binding that forwards a
-const position has only the single-program guards of
-`Fixtures/Chapter6Testing.lean`.
+each other; a binding cycle (an FN-3 condition 7 report); an aliased
+group introduction applied twice; and a const position forwarded through
+two of another module's bindings, with a control that another const at
+the chain's end gives another read.
 
 #### The operation results the typing rules read (#1559)
 
