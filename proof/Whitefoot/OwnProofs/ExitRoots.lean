@@ -4,15 +4,23 @@ import Whitefoot.OwnProofs.LiveTargets
 import Whitefoot.OwnProofs.ReleaseOwners
 import Whitefoot.OwnProofs.RowEstablished
 import Whitefoot.OwnProofs.RowEntryHolder
+import Whitefoot.OwnProofs.RowLastBinding
 import Whitefoot.OwnProofs.RowOwners
 import Whitefoot.OwnProofs.StackOrder
 
 /-!
-# Local roots of references
+# The roots of references
 
 For a scope end or a release of a binding, only the name of the local
-root matters. The analysis can shorten paths at a join and change target
-identities at a loop head. Both operations retain this name.
+root matters. For a shared state, only the kind of root matters. The
+analysis can shorten paths at a join and change target identities at a
+loop head. Both operations retain the root a location is compatible with
+(`RootOK`).
+
+`RootTracks` says this of every root a valid reference actually selects,
+whatever its kind. `Tracks` says it of the local roots and follows from it
+(`RootTracks.tracks`), so the induction over rows, joins, backedges, calls
+and returns is written once, in `ExitLanding.lean` and `ExitFrames.lean`.
 -/
 
 namespace Kernel.ExitHistory
@@ -38,9 +46,46 @@ def Tracks (store : Store) (act : ActId) (a : AState Ty) : Prop :=
 def Aligned [DecidableEq Ty] (R : Realized C P Ty) (store : Store) (f : Frame P) : Prop :=
   atFrame R f fun _ a => Tracks store f.act a
 
-theorem Tracks.keep (h : Tracks u act a)
-    (preserved : ∀ name x, Points v act name x → Points u act name x) :
-    Tracks v act a := fun g hg valid x p => h g hg valid x (preserved _ _ p)
+/-- The reference bound to `name` of activation `act` actually selects the
+root `r`, even if only as the base of an empty range. -/
+def RootPoints (store : Store) (act : ActId) (name : String) (r : Root) : Prop :=
+  ∃ held ts, store.root? (.binding act name) = some held ∧ held.targets = some ts ∧
+    Selects ts held.base r
+
+/-- Every root a valid reference actually selects has a possible target the
+analysis retains for that holder, compatible with it. A binding of this
+activation is compatible with its own name only, a reference parameter's
+target with every root that is no binding of this activation, a constant
+with itself and a shared state with every state. -/
+def RootTracks (store : Store) (act : ActId) (a : AState Ty) : Prop :=
+  ∀ h ∈ a.holders, h.invalid = none → ∀ r, RootPoints store act h.name r →
+    Joins.Has (fun l => RootOK act l.root r) h.targets
+
+def RootAligned [DecidableEq Ty] (R : Realized C P Ty) (store : Store) (f : Frame P) : Prop :=
+  atFrame R f fun _ a => RootTracks store f.act a
+
+/-- The local roots are the instance of `RootTracks` at the roots that are
+bindings of this activation. -/
+theorem RootTracks.tracks (h : RootTracks u act a) : Tracks u act a := by
+  intro g hg valid x p
+  obtain ⟨l, hl, ok⟩ := h g hg valid (.binding act x) p
+  refine ⟨l, hl, ?_⟩
+  cases hr : l.root <;> rw [hr] at ok
+  case binding y =>
+    have eq : Root.binding act x = .binding act y := ok
+    rw [(Root.binding.inj eq).2]
+    exact hr
+  case refParam => exact (ok x rfl).elim
+  case constant => simp [RootOK] at ok
+  case state => simp [RootOK] at ok
+
+theorem RootAligned.tracks [DecidableEq Ty] {R : Realized C P Ty} {f : Frame P}
+    (h : RootAligned R u f) : Aligned R u f :=
+  fun fn j b a pt hb ha => (h fn j b a pt hb ha).tracks
+
+theorem RootTracks.keep (h : RootTracks u act a)
+    (preserved : ∀ name r, RootPoints v act name r → RootPoints u act name r) :
+    RootTracks v act a := fun g hg valid r p => h g hg valid r (preserved _ _ p)
 
 theorem Tracks.away (h : Tracks u act a) {g : Holder Ty} (hg : g ∈ a.holders)
     (valid : g.invalid = none) {x : String} (miss : ∀ l ∈ g.targets, l.root ≠ .binding x)
@@ -87,49 +132,45 @@ private theorem selected_root {r : SRoot} {q : Place} (outside : passedRefsOutsi
 
 variable [DecidableEq Ty]
 
-/-- Following a reference parameter never supplies a local root, including
-when the only selected place is the base of an empty range. -/
-private theorem binding_source {l : Loc Ty} {tc : TypeCells Ty} {val : Valuation} {x : String}
+/-- Every root a location's selection reaches is compatible with the
+location, including when the only selected place is the base of an empty
+range. -/
+private theorem selection_root {l : Loc Ty} {tc : TypeCells Ty} {val : Valuation} {r : Root}
     (outside : passedRefsOutside u act = true) (resolved : Joins.Resolved l)
     (holds : locHolds tc val (formationStore u v act l.known.root) act l ts base = true)
-    (sel : Selects ts base (.binding act x)) : l.root = .binding x := by
+    (sel : Selects ts base r) : RootOK act l.root r := by
   have encl := Joins.encloses_of_selects (Bool.and_eq_true_iff.mp holds).1
   rw [ov_conc_fold] at encl
   have atRoot := Joins.enclose_prefix _ _ resolved encl
-  have ok : RootOK act l.known.root (.binding act x) := by
+  have ok : RootOK act l.known.root r := by
     rcases sel with ⟨q, hq, eq⟩ | ⟨q, hq, eq⟩
     · rw [← eq]
       exact selected_root (v := v) outside (.inl (atRoot.1 q hq))
     · rw [← eq]
       exact selected_root (v := v) outside (atRoot.2 q hq)
-  rw [Joins.known_root] at ok
-  cases hr : l.root <;> rw [hr] at ok
-  case binding y =>
-    have eq : Root.binding act x = .binding act y := ok
-    rw [(Root.binding.inj eq).2]
-  case refParam => exact (ok x rfl).elim
-  case constant => simp [RootOK] at ok
-  case state => simp [RootOK] at ok
+  rwa [Joins.known_root] at ok
 
 end
 
 variable [DecidableEq Ty]
 
-theorem Tracks.transfer {k : Nat} {rb : List String} (h : Tracks u act o)
-    (tr : Joins.Transfer k (o.atHeader k rb) a) : Tracks u act a := by
-  intro g hg valid x p
+theorem RootTracks.transfer {k : Nat} {rb : List String} (h : RootTracks u act o)
+    (tr : Joins.Transfer k (o.atHeader k rb) a) : RootTracks u act a := by
+  intro g hg valid r p
   obtain ⟨y, hy, eq, good, keeps⟩ := tr.refs g hg valid
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
   rw [Holder.atHeader_name] at eq
   rw [Holder.atHeader_invalid] at good
-  obtain ⟨l, hl, root⟩ := h z hz good x (eq.symm ▸ p)
+  obtain ⟨l, hl, root⟩ := h z hz good r (eq.symm ▸ p)
   apply keeps
-  · intro loc path same prefixRoot _
-    exact prefixRoot.trans ((Joins.known_root loc).trans same)
+  · intro loc path ok prefixRoot _
+    show RootOK act path.root r
+    rw [prefixRoot, Joins.known_root]
+    exact ok
   · unfold Holder.atHeader
     split
     · exact ⟨_, List.mem_eraseDups.mpr (List.mem_map.mpr ⟨l, hl, rfl⟩),
-        (Joins.root_atHeader _ _ l).trans root⟩
+        by simpa only [Joins.root_atHeader] using root⟩
     · exact ⟨l, hl, root⟩
 
 private theorem misses_scope (c : Ctx Ty) (a : AState Ty) (scopes : List (List String))
@@ -226,8 +267,8 @@ variable [Code C P]
 
 private theorem from_capture (d : RowRun C P Ty) {g : Holder Ty} (hg : g ∈ d.output.holders)
     (valid : g.invalid = none) (written : g.name ∈ d.node.evs.flatMap Ev.boundRefs)
-    {x : String} (points : Points d.store d.f.act g.name x) :
-    Joins.Has (fun l => l.root = .binding x) g.targets := by
+    {r : Root} (points : RootPoints d.store d.f.act g.name r) :
+    Joins.Has (fun l => RootOK d.f.act l.root r) g.targets := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have lt := (List.getElem?_eq_some_iff.mp d.atNode).1
   have start := (pass.goodAt lt).1
@@ -265,7 +306,7 @@ private theorem from_capture (d : RowRun C P Ty) {g : Holder Ty} (hg : g ∈ d.o
   obtain ⟨held, ts, get, ht, sel⟩ := points
   obtain ⟨now, l, hl, holds⟩ := last_held (stepLeaves_parts d.stepChecks.2).boundRefsHeld last get ht
   rw [targets] at hl
-  exact ⟨l, hl, binding_source (StackOrder.passedOutsideAt d.reached d.f.act)
+  exact ⟨l, hl, selection_root (StackOrder.passedOutsideAt d.reached d.f.act)
     (good.1.holders.paths g mem l hl).known holds sel⟩
 
 /-! ## Selections that were already in the store -/
@@ -279,15 +320,17 @@ theorem Selects.not_outside {x : String} (sel : Selects ts base (.binding act x)
   · simp [hq, outsideAct, eq] at bottom
 
 /-- Only a source binder can introduce a reference to a local binding.
-A prepared argument selects outside this activation. An atomic reference
-names a shared state, and every other record names a source binder. -/
+A prepared argument is the only other record of this activation outside the
+atomic and source ones, and it is written to a machine name, which no holder
+of the analysis has. An atomic reference names a shared state, and every
+other record names a source binder. -/
 theorem inherited (d : RowRun C P Ty) {a : ActId} {name : String}
-    (free : a = d.f.act → name ∉ d.node.evs.flatMap refWrites) :
-    ∀ x, Points d.store a name x → Points d.m.store a name x := by
+    (free : a = d.f.act → name ∉ d.node.evs.flatMap refWrites ∧ machineName name = false) :
+    ∀ r, RootPoints d.store a name r → RootPoints d.m.store a name r := by
   refine execRow_induction d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store
     d.store d.events d.ctl d.result
-    (fun s _ => ∀ x, Points s a name x → Points d.m.store a name x) (fun _ h => h) ?_
-  intro row s acc z added next t path step rest ih x point
+    (fun s _ => ∀ r, RootPoints s a name r → RootPoints d.m.store a name r) (fun _ h => h) ?_
+  intro row s acc z added next t path step rest ih r point
   obtain ⟨held, ts, hv, ht, sel⟩ := point
   let w : RowAccess d := ⟨row, s, acc, z, added, next, t, path, step, rest⟩
   obtain ⟨_, events⟩ := own_execRow_extends _ _ _ _ _ _ _ rest
@@ -302,28 +345,44 @@ theorem inherited (d : RowRun C P Ty) {a : ActId} {name : String}
     simp only [claim, Bool.not_true, Bool.false_or, Bool.and_eq_true] at check
     exact check.1
   rcases step.reference_origin claims hv ht with prior | record
-  · exact ih x ⟨held, ts, prior, ht, sel⟩
+  · exact ih r ⟨held, ts, prior, ht, sel⟩
   rcases d.source_records.2 w _ _ _ record with tr | atomic |
       ⟨pre, e, post, i, y, split, binder, eq, _⟩
-  · obtain ⟨_, _, _, eq, _, outside, bottom, _⟩ :=
+  · obtain ⟨i, _, _, eq, _⟩ :=
       RowPrefixReferencesProof.tail_record d (StackOrder.passedOutsideAt d.reached d.f.act) tr
-    have same := (Root.binding.inj eq).1
-    subst a
-    exact (sel.not_outside outside bottom).elim
+    obtain ⟨ea, en⟩ := Root.binding.inj eq
+    have user := (free ea).2
+    rw [en, Creation.argument_machine i] at user
+    exact absurd user (by decide)
   · obtain ⟨y, p, guards, last, eq⟩ := atomicBindMatches_root atomic
     obtain ⟨ea, en⟩ := Root.binding.inj eq
     subst y
-    exact (free ea (List.mem_flatMap.mpr ⟨_, Ev.mem_of_getLast? last, by simp [refWrites]⟩)).elim
+    exact ((free ea).1 (List.mem_flatMap.mpr ⟨_, Ev.mem_of_getLast? last, by simp [refWrites]⟩)).elim
   · obtain ⟨ea, en⟩ := Root.binding.inj eq
     subst y
-    exact (free ea (List.mem_flatMap.mpr ⟨e, by simp [split],
+    exact ((free ea).1 (List.mem_flatMap.mpr ⟨e, by simp [split],
       List.mem_append_left _ (List.mem_of_getElem? binder)⟩)).elim
+
+/-- The holder an atomic begin binds selects the state of its statement. -/
+private theorem atomic_holder {c : Ctx Ty} {st : AState Ty} {x : String} {p : RPlace Ty}
+    {gs : List (RPlace Ty)} {g : Holder Ty}
+    (hg : g ∈ (evStep c st (.atomicBegin x p gs)).1.holders) (name : g.name = x) :
+    g.targets = [Loc.path ⟨.state x, []⟩] := by
+  have bound : g ∈ (st.bindRef x [Loc.path ⟨.state x, []⟩]).holders := by
+    first
+    | exact hg
+    | (simp only [evStep] at hg; exact hg)
+  simp only [AState.bindRef, List.mem_append, List.mem_filter, List.mem_singleton] at bound
+  rcases bound with ⟨_, ne⟩ | rfl
+  · simp [name] at ne
+  · rfl
 
 /-- A surviving holder either selects what the last source capture recorded,
 names shared state or was carried unchanged from the input. -/
-theorem run_tracks (d : RowRun C P Ty) (input : Tracks d.m.store d.f.act d.input) :
-    Tracks d.store d.f.act d.output := by
-  intro g hg valid x p
+theorem run_tracks (d : RowRun C P Ty) (input : RootTracks d.m.store d.f.act d.input) :
+    RootTracks d.store d.f.act d.output := by
+  intro g hg valid r p
+  have user : machineName g.name = false := d.output_user hg
   by_cases write : g.name ∈ d.node.evs.flatMap refWrites
   · obtain ⟨e, mem, name⟩ := List.mem_flatMap.mp write
     unfold refWrites at name
@@ -335,18 +394,31 @@ theorem run_tracks (d : RowRun C P Ty) (input : Tracks d.m.store d.f.act d.input
       subst y
       have acts := d.stepChecks.1
       simp only [stepActs, Bool.and_eq_true] at acts
+      have only := d.atomic_only mem
       have last : d.node.evs.getLast? = some (.atomicBegin g.name path guards) := by
-        rw [d.atomic_only mem]; rfl
+        rw [only]; rfl
       obtain ⟨o, state⟩ := RowOwners.atomic_held acts.2 last
       obtain ⟨held, ts, get, ht, sel⟩ := p
       rw [state] at get
       cases get
       cases ht
-      simp [Selects, Held.base] at sel
+      have kind : r = .state o := by
+        rcases sel with ⟨q, hq, eq⟩ | ⟨q, hq, eq⟩
+        · rw [List.mem_singleton.mp hq] at eq
+          exact eq.symm
+        · simp [Held.base] at hq
+      have out := d.output_after
+      rw [only] at out
+      rw [out] at hg
+      have bound : g ∈ (evStep d.context d.input (.atomicBegin g.name path guards)).1.holders := hg
+      have targets := atomic_holder bound rfl
+      rw [targets]
+      refine ⟨_, List.mem_singleton_self _, ?_⟩
+      exact ⟨o, kind⟩
     all_goals simp at atomic
   · rw [d.output_after] at hg
     have before := EntryHolder.earlier_of_unbound d.context d.node.evs write valid hg
-    exact input g before valid x (inherited d (fun _ => write) x p)
+    exact input g before valid r (inherited d (fun _ => ⟨write, user⟩) r p)
 
 /-- Resolve the names in the scope-end event against the output, before
 the machine emits the event or takes the edge. -/
