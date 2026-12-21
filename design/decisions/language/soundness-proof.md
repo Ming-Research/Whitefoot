@@ -312,8 +312,8 @@ L4's origin of a frame's state selections has three parts: its statements, check
 - replaced: the origin of a state selection as one item was on main; the architect changed it for the owner, because the assembly of `StateRootsHeld` would have no statement to prove against until the end, and one review would cover 1,500 to 2,000 lines.
 - rejected: an agent proposed two items, the statements first and the whole proof after root tracking over state merges; the architect rejected it for the owner, because the proof would wait as one long item, stalling whole where any part stalls.
 
-### decision l4-frame-run-inductions-share-one-skeleton
-Part L4's run inductions of a fact of a frame and its callers, root tracking and state origins among them, share one step-by-step case split, each fact an instance with its own obligations.
+### decision l4-root-and-state-origin-inductions-share-one-skeleton
+Part L4's run inductions of root tracking and of state origins share one step-by-step case split over a fact of a frame and the frames below it, each an instance with its own obligations.
 - rejected: an agent proposed a copy of the case split for state origins; the architect rejected it for the owner, because the same ~500-line split would be kept twice and every change of a machine step would edit both.
 
 ### decision l4-atomic-backedges-reach-labelled-heads
