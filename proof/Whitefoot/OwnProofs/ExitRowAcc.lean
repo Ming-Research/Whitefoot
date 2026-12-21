@@ -52,7 +52,8 @@ theorem root_accesses (d : RowRun C P Ty) (r0 : Root)
     rw [app, one] at ha'
     rcases List.mem_append.mp ha' with h' | h'
     · exact ih.2 a' h' nr'
-    · rw [List.mem_singleton.mp h']
+    · have e := List.mem_singleton.mp h'
+      rw [e] at nr' ⊢
       exact hne nr'
 
 end RowRoots

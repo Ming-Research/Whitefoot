@@ -45,15 +45,16 @@ is awaited by one. -/
 def Pr (R : Realized C P Ty) (m : Machine P) (a : ActId) (x : String) : Prop :=
   ∃ y ∈ m.strands, ∃ g ∈ y.frames, g.act = a ∧ (OpenAt R g x ∨ Wt R y g x)
 
-theorem label_lt {b : Body Ty} {j : Nat} {l : Option (Option String)}
+theorem label_lt {b : Body Ty} {j : Nat} {l : Option String}
     (h : (b.opensOnEntry[j]?).bind id = some l) : j < b.nodes.length := by
-  by_contra hj
-  have hlen : b.opensOnEntry.length = b.nodes.length := by
-    rw [Body.opensOnEntry_eq]
-    exact Body.labelsUpTo_length b _
-  have hn : b.opensOnEntry[j]? = none := List.getElem?_eq_none (by omega)
-  rw [hn] at h
-  simp at h
+  by_cases hj : j < b.nodes.length
+  · exact hj
+  · have hlen : b.opensOnEntry.length = b.nodes.length := by
+      rw [Body.opensOnEntry_eq]
+      exact Body.labelsUpTo_length b _
+    have hn : b.opensOnEntry[j]? = none := List.getElem?_eq_none (by omega)
+    rw [hn] at h
+    simp at h
 
 theorem hasAtomic_pos {b : Body Ty} (h : b.hasAtomic = true) : 0 < b.nodes.length := by
   unfold Body.hasAtomic at h
@@ -109,16 +110,12 @@ theorem sh_cons_plain {store : Store} {f : Frame P} {rest : List (Frame P)} {obj
   · intro h
     exact ⟨fn, j, b, h1, h2, by simpa [ha] using h⟩
 
-/-- A frame in a body with atomic events is read by its label. -/
-theorem sh_cons_atomic {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
+/-- A frame in a body with atomic events that no statement is open at passes what is
+held down. -/
+theorem sh_cons_closed {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
     {fn j : Nat} {b : Body Ty} (h1 : R.nodeOf f.point = some (fn, j)) (h2 : R.prog[fn]? = some b)
-    (ha : b.hasAtomic = true) :
-    stackHolding R store (f :: rest) objs ↔
-      match (b.opensOnEntry[j]?).bind id with
-      | none => False
-      | some none => stackHolding R store rest objs
-      | some (some x) => ∃ o, objs = [o] ∧
-          store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩) ∧ stackHolding R store rest [] := by
+    (ha : b.hasAtomic = true) (hl : (b.opensOnEntry[j]?).bind id = some none) :
+    stackHolding R store (f :: rest) objs ↔ stackHolding R store rest objs := by
   simp only [stackHolding]
   constructor
   · rintro ⟨fn', j', b', h1', h2', h3⟩
@@ -126,9 +123,49 @@ theorem sh_cons_atomic {store : Store} {f : Frame P} {rest : List (Frame P)} {ob
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
     rw [h2] at h2'
     obtain rfl := Option.some.inj h2'
-    simpa [ha] using h3
+    rw [if_pos ha, hl] at h3
+    exact h3
   · intro h
-    exact ⟨fn, j, b, h1, h2, by simpa [ha] using h⟩
+    refine ⟨fn, j, b, h1, h2, ?_⟩
+    rw [if_pos ha, hl]
+    exact h
+
+/-- A frame in a body with atomic events at a node a statement is open at holds the
+statement's object, which its binding references. -/
+theorem sh_cons_open {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
+    {fn j : Nat} {b : Body Ty} {x : String} (h1 : R.nodeOf f.point = some (fn, j))
+    (h2 : R.prog[fn]? = some b) (ha : b.hasAtomic = true)
+    (hl : (b.opensOnEntry[j]?).bind id = some (some x)) :
+    stackHolding R store (f :: rest) objs ↔ ∃ o, objs = [o] ∧
+      store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩) ∧ stackHolding R store rest [] := by
+  simp only [stackHolding]
+  constructor
+  · rintro ⟨fn', j', b', h1', h2', h3⟩
+    rw [h1] at h1'
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
+    rw [h2] at h2'
+    obtain rfl := Option.some.inj h2'
+    rw [if_pos ha, hl] at h3
+    exact h3
+  · intro h
+    refine ⟨fn, j, b, h1, h2, ?_⟩
+    rw [if_pos ha, hl]
+    exact h
+
+/-- A frame in a body with atomic events at a node with no label holds nothing true. -/
+theorem sh_cons_unlabelled {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
+    {fn j : Nat} {b : Body Ty} (h1 : R.nodeOf f.point = some (fn, j)) (h2 : R.prog[fn]? = some b)
+    (ha : b.hasAtomic = true) (hl : (b.opensOnEntry[j]?).bind id = none) :
+    ¬ stackHolding R store (f :: rest) objs := by
+  intro h
+  simp only [stackHolding] at h
+  obtain ⟨fn', j', b', h1', h2', h3⟩ := h
+  rw [h1] at h1'
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj h1')
+  rw [h2] at h2'
+  obtain rfl := Option.some.inj h2'
+  rw [if_pos ha, hl] at h3
+  exact h3
 
 /-- The root a statement's binding holds does not matter to the frames below. -/
 theorem sh_congr {store store' : Store} :
@@ -147,14 +184,15 @@ theorem sh_congr {store store' : Store} :
       rw [sh_cons_plain h1 h2 ha] at h ⊢
       exact sh_congr rest objs hrest h
     | true =>
-      rw [sh_cons_atomic h1 h2 ha] at h ⊢
       cases hl : (b.opensOnEntry[j]?).bind id with
-      | none => rw [hl] at h; exact False.elim h
+      | none => exact absurd h (sh_cons_unlabelled h1 h2 ha hl)
       | some l =>
-        rw [hl] at h
         cases l with
-        | none => exact sh_congr rest objs hrest h
+        | none =>
+          rw [sh_cons_closed h1 h2 ha hl] at h ⊢
+          exact sh_congr rest objs hrest h
         | some x =>
+          rw [sh_cons_open h1 h2 ha hl] at h ⊢
           obtain ⟨o, hobj, hroot, hrest'⟩ := h
           refine ⟨o, hobj, ?_, sh_congr rest [] hrest hrest'⟩
           rw [hs f List.mem_cons_self x ⟨fn, j, b, h1, h2, ha, hl⟩]
@@ -173,9 +211,19 @@ theorem sh_repoint {store : Store} {f f' : Frame P} {rest : List (Frame P)} {obj
     rw [sh_cons_plain h1' h2 ha]
     exact h
   | true =>
-    rw [sh_cons_atomic h1 h2 ha] at h
-    rw [sh_cons_atomic h1' h2 ha, hlab, hact]
-    exact h
+    cases hl : (b.opensOnEntry[j]?).bind id with
+    | none => exact absurd h (sh_cons_unlabelled h1 h2 ha hl)
+    | some l =>
+      have hl' : (b.opensOnEntry[k]?).bind id = some l := hlab.trans hl
+      cases l with
+      | none =>
+        rw [sh_cons_closed h1 h2 ha hl] at h
+        rw [sh_cons_closed h1' h2 ha hl']
+        exact h
+      | some x =>
+        rw [sh_cons_open h1 h2 ha hl] at h
+        rw [sh_cons_open h1' h2 ha hl', hact]
+        exact h
 
 /-- A frame that is open at no statement passes what is held down. -/
 theorem sh_pop {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : List ObjId}
@@ -185,13 +233,11 @@ theorem sh_pop {store : Store} {f : Frame P} {rest : List (Frame P)} {objs : Lis
   cases ha : b.hasAtomic with
   | false => exact (sh_cons_plain h1 h2 ha).mp h
   | true =>
-    rw [sh_cons_atomic h1 h2 ha] at h
     cases hl : (b.opensOnEntry[j]?).bind id with
-    | none => rw [hl] at h; exact False.elim h
+    | none => exact absurd h (sh_cons_unlabelled h1 h2 ha hl)
     | some l =>
-      rw [hl] at h
       cases l with
-      | none => exact h
+      | none => exact (sh_cons_closed h1 h2 ha hl).mp h
       | some x => exact absurd ⟨fn, j, b, h1, h2, ha, hl⟩ (hno x)
 
 /-- A frame pushed at the first node of a function closes no statement and holds none. -/
@@ -203,8 +249,7 @@ theorem sh_push {store : Store} {c f : Frame P} {rest : List (Frame P)} {objs : 
     rw [sh_cons_plain hc hb ha]
     exact h
   | true =>
-    rw [sh_cons_atomic hc hb ha, Body.label_zero b (hasAtomic_pos ha)]
-    exact h
+    exact (sh_cons_closed hc hb ha (Body.label_zero b (hasAtomic_pos ha))).mpr h
 
 /-- The end of a statement leaves the strand holding nothing and the frame at
 a node that is open at none. -/
@@ -214,10 +259,8 @@ theorem sh_end {store : Store} {f f' : Frame P} {rest : List (Frame P)} {o : Obj
     (hlab : (b.opensOnEntry[j]?).bind id = some (some x))
     (hlab' : (b.opensOnEntry[k]?).bind id = some none)
     (h : stackHolding R store (f :: rest) [o]) : stackHolding R store (f' :: rest) [] := by
-  rw [sh_cons_atomic h1 h2 ha, hlab] at h
-  obtain ⟨o', _, _, hrest⟩ := h
-  rw [sh_cons_atomic h1' h2 ha, hlab']
-  exact hrest
+  obtain ⟨o', _, _, hrest⟩ := (sh_cons_open h1 h2 ha hlab).mp h
+  exact (sh_cons_closed h1' h2 ha hlab').mpr hrest
 
 /-- The statement takes effect: the frame moves to a node open at the statement and the
 strand holds its object. -/
@@ -228,9 +271,10 @@ theorem sh_take {store : Store} {f f' : Frame P} {rest : List (Frame P)} {o : Ob
     (hlab' : (b.opensOnEntry[k]?).bind id = some (some x)) (hact : f'.act = f.act)
     (hroot : store.root? (.binding f.act x) = some (.ref ⟨.state o, []⟩))
     (h : stackHolding R store (f :: rest) []) : stackHolding R store (f' :: rest) [o] := by
-  rw [sh_cons_atomic h1 h2 ha, hlab] at h
-  rw [sh_cons_atomic h1' h2 ha, hlab', hact]
-  exact ⟨o, rfl, hroot, h⟩
+  have h' := (sh_cons_closed h1 h2 ha hlab).mp h
+  refine (sh_cons_open h1' h2 ha hlab').mpr ⟨o, rfl, ?_, h'⟩
+  rw [hact]
+  exact hroot
 
 end Pr
 end Kernel

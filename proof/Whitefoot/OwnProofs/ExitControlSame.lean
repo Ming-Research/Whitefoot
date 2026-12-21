@@ -169,6 +169,12 @@ theorem ret_same {rs : List Owned} {r : Root} {q : Place}
     | (cases h
        simp only [setStrand_store]
        exact drop_pairs_same ‹writePairs _ _ _ _ = .ok _› hr hact (pairs_ok hred hd))
+    | (obtain ⟨h1, -⟩ := h
+       subst h1
+       simp only [setStrand_store, Machine.lastReturn_store]
+       split
+       · exact Same.refl _ _
+       · exact dropActivation_same _ _ hact)
     | (exfalso; simp_all)
 
 end ControlSame
