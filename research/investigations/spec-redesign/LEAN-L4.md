@@ -154,7 +154,7 @@ and takes a parallel part's statement as a premise.
 | 4b (items 1013 and 1515), owners and entry holders | `OwnProofs/RowOwners.lean`, `OwnProofs/LiveTargets.lean`, `OwnProofs/RowEntryHolder.lean`, `OwnProofs/RowPrefixBindings.lean`, `References.lean`, `Realizes.lean` | `rowOwnersLive` covers the binding roots and pending destination (#1013). `rowEntryHolder` recovers the same valid holder on entry when the row has no binding record for it (#1515). | 4a, B's lemmas and part 5c4c2's `RowPrefixBindings` |
 | 4c (items 1516, 1579 and 1580), the last binding | `Realizes.lean`, `WalkRealizes.lean`, `OwnProofs/Interface.lean`, their consumers and fixtures | Item 1516 supplies the shared state premises, both statements and the instance proofs. Item 1579 proves `RowLastBinding` conditionally, from `FramesDistinct`, `RowSharingInduction` and `RowFormedPlacesPresent` ("Block D's last binding of a valid holder (#1579)" below). Item 1580 proves occupancy at a binding from the occupancy of each event boundary (`RowOccupied.occupied_of_boundary`, `rowBindingOccupied_of_boundaries`); `RowBindingOccupied` stays open until the boundary statement is proved. | Both proofs follow item 1516 and can use 4a and part 5c4c2's `RowPrefixBindings` independently. |
 | 4d, shared corrections (item 1517) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/RowEntries.lean`, affected proofs and fixtures | actual row selection, ancestor protection, atomic sources, `FramesDistinct`, the boundary projection and both uses of the new argument statement | `RowSharingInduction` and `RowPopShares` for the boundary, `RowTailSelections` in the two applications |
-| 4d, arguments (item 1572) | `OwnProofs/` | `RowTailSelections` | 4d's corrections and merged prefix proofs |
+| 4d, arguments (item 1572) | `OwnProofs/RowTailSelections.lean`, `Fixtures/TailSelections.lean`, `Fixtures/Lowering.lean` | `rowTailSelections` proves `RowTailSelections`, and the harness checks the statement at every self-tail call it reaches | 4d's corrections and merged prefix proofs |
 | 4d, typed positions (item 1573) | `OwnProofs/RowEntriesTyped.lean`, `OwnProofs/Cover.lean` | `rowEntriesTyped_of_tails` derives `RowEntriesTyped` from `RowTailSelections` | 4d's corrections, 4a and `RowTailSelections` |
 | 4d, separation (item 1574) | `OwnProofs/` | `RowEntriesApart` | 4d's corrections, `RowTailSelections` and `RowBoundaryWitnesses` |
 | 5a (item 922), the judgment's corrections | `Places.lean`, `References.lean`, `OwnProofs/Overlap.lean`, `OwnProofs/Joins.lean` | the two corrections of "Block D's part 5" below: `.apart` speaks of a range's base, and a header takes a delivered cover of a new root as its holder's own | none |
@@ -4034,6 +4034,73 @@ excludes it. #1516 also defers a waiting binder's fit until its statement
 takes effect (`Control.waitingBinder`). For the length-zero window of
 `stateOverField`, `RowEventsAgree` therefore no longer reports the begin's
 row. The lost fit still shows in `finalFit`.
+
+#### The argument statement proved (#1572)
+
+`OwnProofs/RowTailSelections.lean` proves `rowTailSelections :
+RowTailSelections`. Its premises are the merged `RowPrefixBindings`,
+`RowPrefixReferences`, `FramesDistinct`, the boundary positions of
+`RowPrefixPositions` and the row's realization. It takes no premise from
+`RowSharingInduction`, `RowBoundaryWitnesses`, `RowEntriesTyped` or
+`RowEntriesApart`. It does not assume that two stores are equal or that the
+output frame agrees.
+
+The selection is read where the statement ends. `tailCallEnds` leaves only
+scope exits after the call (`tail_split`). They make no access
+(`exits_none`), so the call's last access is the row's last. The store where
+preparation starts (`RowRun.preparedAt`) is then the store the row leaves.
+`preparedRefsMatch` at that store gives the temporary's held value `v` and its
+selection `x`. `passedRefsOutside` in `RowPrefixReferences`' final conjunct
+puts the anchor of `x` outside the activation (`anchor_outside`). The final
+check `tailArgsHeld` is not needed.
+
+The stores are compared only at that anchor. From the event's input to the
+row's end, each access of the call reads an operand. Otherwise it consumes an
+own-mode binding of the activation (`moved_owner`, by `consumeRejection` and
+`atomicsFormed`) or writes an argument temporary (`call_access`). The
+snapshots at the event's input, at the argument's operand, after the operands
+and at the row's end therefore agree at every root but those bindings
+(`Agree`, `agree_between`). A resolution with no referent step after its
+start keeps the root it starts at (`fold_under`). One root's agreement then
+carries the whole walk (`fold_congr`), the base and ordered elements of a
+range included. The start is the selection of the argument's reference
+variable or its root's (`startSel`). At the operand, a reference variable the
+node bound earlier holds that binding's selection (`start_now`, by
+`RowBinding.prefix_newest` and `written_lookup`). A parameter's entry copy is
+unchanged by `RowPrefixReferences`. The selection is typed at the row's end
+because the root types agree (`rootTy_agree`, by `framesDistinct` and
+`atomic_ref`). The argument fold shows that the holder is valid before the
+call (`holder_valid`). The node's last event is the tail call or a scope
+exit, so `controlMatches` leaves no pending destination (`pending_of_step`).
+Without a self-tail call `stepLeaves` gives `noPreparedRefs`
+(`RowContext.noPreparedRefs_of_noTail`).
+
+The proof uses five lemmas that were private:
+`RowRun.binding_formed`, `RowRun.source_checks` and
+`RowRun.event_source_checks` in `RowPrefixBindings.lean`, `final_snapshot` in
+`RowPrefixReferences.lean` and `RowBinding.prefix_newest`. Their statements
+are unchanged.
+
+`rowFindings` in `Fixtures/Lowering.lean` checks the statement at every self-tail call
+of a row it judges (`tailSelectionsHold`), so each `checkRebuild` run checks it.
+`Fixtures/TailSelections.lean` consumes a box between two reference arguments,
+`r^` and `q`, and rebinds `r` in the call's node. It runs this over a plain
+reference, an empty range and a range of one element. The statement holds at
+each of the three calls. A temporary written with the other entry binding
+`a`, at argument 0 before the consumption or at argument 2 after it, fails
+the check for each kind. It also fails realization at function 1 node 4.
+
+On `320521d44`,
+[proof run 50641525727](https://github.com/Ming-Research/Whitefoot/actions/runs/50641525727)
+passed all six stages. These include the theorem table with
+`RowTailSelections` proved and `StandardAxioms`, a default target of the
+build. In the control commit `351a0b643`, argument 2's stale temporary was
+expected to pass.
+[Proof run 50641526876](https://github.com/Ming-Research/Whitefoot/actions/runs/50641526876)
+failed its build there, and the only error was that expectation at
+`Fixtures/TailSelections.lean:119`. The next commit restored the expectation.
+Main's merge at `7066a98f6` added `Steps.withBoundWrites`, and
+`steps_valid` takes it as one more case.
 
 #### What part 4d's typed positions proved (#1573)
 
