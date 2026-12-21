@@ -1,5 +1,6 @@
 import Whitefoot.TypeProof.Cycles
 import Whitefoot.TypeProof.CycleRoutes
+import Whitefoot.TypeProof.ReadCongruence
 
 /-! # TYPE-2 condition 4, part 16.3: the layout search
 
@@ -76,14 +77,6 @@ theorem zipIdx_map {α β γ : Type} (g : α → β) (F : α × Nat → γ) (G :
     rw [head, zipIdx_map g F G l (n + 1) (fun b i hb => by
       have e := h b (i + 1) (by simpa using hb)
       rwa [show n + (i + 1) = n + 1 + i by omega] at e)]
-
-theorem flatMap_congr {α β : Type} {l : List α} {f g : α → List β} (h : ∀ x ∈ l, f x = g x) :
-    l.flatMap f = l.flatMap g := by
-  induction l with
-  | nil => rfl
-  | cons x xs ih =>
-    rw [List.flatMap_cons, List.flatMap_cons, h x List.mem_cons_self,
-      ih (fun y hy => h y (List.mem_cons_of_mem _ hy))]
 
 theorem head_mem {α : Type} {l : List α} {a : α} (h : l.head? = some a) : a ∈ l := by
   cases l with
@@ -1386,7 +1379,7 @@ theorem fields_agree (a b : Inventory) (relevant : DeclId → Prop) (look : Look
     (hf : f ∈ d.allFields) : fieldBlock a i f = fieldBlock b i f := by
   unfold fieldBlock
   congr 1
-  apply flatMap_congr
+  apply Kernel.EntryChange.flatMap_agree
   intro u hu
   cases u with
   | named x ts cs =>
