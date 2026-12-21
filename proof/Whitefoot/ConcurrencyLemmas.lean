@@ -31,7 +31,7 @@ join them:
   protection, `ConcurrencyProof/MemberTransfer.lean` two for ordinary steps
   and `ConcurrencyProof/MemberJoin.lean` five for joins, one of which,
   the replay of one child, `ConcurrencyProof/JoinReplay.lean` composes from
-  five more and `FrozenRootKept`.
+  five more, `FrozenRootKept` and `SoloHeldObjectsLive`.
   `ConcurrencyProof/MemberPrefixes.lean` uses the machine facts and
   family of positions for the prefix comparison.
 
