@@ -366,7 +366,7 @@ theorem returnSourced {results : List Owned} (hr : st.reach = r) (hm : st.member
   cases fs with
   | nil =>
     simp only [List.isEmpty_nil, ↓reduceIte] at step
-    repeat' (split at step <;> try (rename_i hc; simp [hm] at hc; done))
+    repeat' (split at step <;> try (rename_i hc; simp at hc; done))
     all_goals first
       | (cases step; done)
       | (cases step; exact ⟨h.set _, fun t found => kept_set found kept⟩)
