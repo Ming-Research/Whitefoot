@@ -1,0 +1,15 @@
+struct Header {
+  height: u64;
+}
+
+fn area(stride: u64, header: &Header) -> result: u64 reads(header) contract {
+  requires stride <= 1000_u64;
+  requires header^.height <= 1000_u64;
+} {
+  let a = stride * header^.height;
+  return a;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
