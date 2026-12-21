@@ -435,7 +435,7 @@ A later child's ordinary inputs at a cut are proved in five parts: the statement
 
 ### decision child-run-facts-are-stated-in-child-sources
 ChildSources states each fact of a child's whole isolated run that the launch and sibling proofs read, such as where an access lies and that each event is made inside the child; they do not track events.
-- rejected: an agent proposed proving in the launch part that every event of the child's isolated run has its origin under the child; the architect rejected it for the owner, because it redoes the step analysis with event origins, hundreds of lines, and repeats the event tracking of the sources part.
+- rejected: an agent proposed proving in the launch part that every event of the child's isolated run has its origin under the child; the architect rejected it for the owner, because it redoes the step analysis with event origins, hundreds of lines, and repeats the sources part's event tracking.
 
 ### decision object-comparison-at-a-nested-join-has-five-parts
 The objects at a nested join have five parts: the replay's handed-on relation with the statements and composition, then proofs of lifetime facts, inputs at a cut, frozen values and private words.
