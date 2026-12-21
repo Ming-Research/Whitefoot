@@ -798,7 +798,7 @@ theorem soloStep (values : StartArgsAreValues c) {r : Machine P} {z : StrandId} 
     simpa only [stepStrand, running, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
       pending] using raw
   | nil =>
-    refine rowCase values su inv rows cur found pending mode ?_ live
+    refine rowCase (eff := eff) values su inv rows cur found pending mode ?_ live
     simpa only [stepStrand, running, found, active, fuel, Bool.false_eq_true, ↓reduceIte,
       pending, mode] using raw
 
@@ -914,8 +914,8 @@ theorem memberChildLocal : MemberChildLocal := by
         rw [sid]
         exact fok.above
       have len := (ov_prefix_trans h1 h2).length_le
-      rw [hzo] at len
-      simp at len
+      rw [hzo, List.length_append, List.length_singleton] at len
+      omega
     · intro h
       exact absurd (ov_prefix_trans hxz h) hownA
   · have hxr : IsContext (below z m) x := isContext_below.mpr ⟨hx, hxz⟩
