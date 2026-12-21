@@ -120,7 +120,7 @@ theorem footprint (facts : MemberFacts c env J V den T m)
     (pos : MemberPosition c env b.before y k b.starter start n)
     (avail : JoinAvailable c env T m y st b ids) (launched : JoinLaunch b ids n after)
     (pre : b.starter.id <+: b.frame.origin) {z : StrandId} (hz : z ∈ ids)
-    {child : Strand P} {key : MemberKey} {u : Machine P}
+    {u : Machine P}
     (sources : ChildSources V den b ids z u)
     (locality : ∀ a, ChildOrdinaryAccess b z u a → ¬ OwnRoot z a.place.root →
       ∀ act name, a.place.root = .binding act name →
