@@ -58,6 +58,7 @@ theorem params_namedTy {found : Found} {xs : List TArg} {sc : NameScope} {i : Na
     split at hi
     all_goals try simp only [Ty.paramsIn] at hi
     all_goals first
+      | contradiction
       | exact list _ arg hi
       | (obtain ⟨u, hu, h⟩ := head_params hi; exact ⟨u, arg u hu, h⟩)
       | (simp at hi)
@@ -155,7 +156,8 @@ theorem declSource_mem {p : Modules.Program} {r : DeclRef} {d : DeclView} {k : M
     simp only [declSource] at h
     obtain ⟨g', hf, e⟩ := Option.map_eq_some_iff.mp h
     cases e
-    obtain ⟨x, hx, e⟩ := List.any_eq_true.mp (List.find?_some hf)
+    have test := List.find?_some hf
+    obtain ⟨x, hx, e⟩ := List.any_eq_true.mp test
     simp only [Bool.and_eq_true, decide_eq_true_eq] at e
     rw [← e.2]
     exact hx
