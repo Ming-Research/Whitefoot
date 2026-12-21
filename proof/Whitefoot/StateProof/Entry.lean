@@ -836,10 +836,159 @@ theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalA
     ReadSources σ (entryRoots σ sig) w a (entryUses σ sig) := by
   sorry
 
+theorem eq_of_name {α β : Type} (f : α → β) : ∀ (l : List α), l.Pairwise (fun p q => f p ≠ f q) →
+    ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
+  | [], _, a, ha, _, _, _ => by simp at ha
+  | c :: l, hp, a, ha, b, hb, he => by
+    rw [List.pairwise_cons] at hp
+    rcases List.mem_cons.1 ha with ha | ha <;> rcases List.mem_cons.1 hb with hb | hb
+    · rw [ha, hb]
+    · exact absurd (by rw [← ha]; exact he) (hp.1 b hb)
+    · exact absurd (by rw [← hb]; exact he.symm) (hp.1 a ha)
+    · exact eq_of_name f l hp.2 a ha b hb he
+
+/-- The name of the entry frame's root a parameter gives. -/
+theorem entryFrame_name {sig : EntrySig σ} {a : ArrivalAt σ} {b : RootEntry σ.toRelSetting}
+    (hb : b ∈ (entryFrame σ sig a).roots) : ∃ q ∈ sig.params, b.name = q.1 ∧
+      ∃ p, a.place q.1 = some p ∧ a.store.get? p = some b.held ∧ b.root = p.root ∧ b.ty = q.2.1 := by
+  obtain ⟨⟨x, ty, r⟩, hq, hF⟩ := List.mem_filterMap.1 hb
+  simp only at hF
+  split at hF
+  · rename_i p hp
+    obtain ⟨h, hh, rfl⟩ := Option.map_eq_some_iff.1 hF
+    exact ⟨_, hq, rfl, p, hp, hh, rfl, rfl⟩
+  · cases hF
+
+/-- Each name of a parameter of an entry arrival has its root in the entry
+frame, and the point frame of any valuation covering the entry's roots gives
+it the same root; no other name has one in either. -/
 theorem entryRoots_frame (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) (y : String) :
     (entryFrame σ sig a).lookup y = (pointFrame σ (entryRoots σ sig) w a).lookup y := by
-  sorry
+  have sh := entryRoots_shape ha.1
+  obtain ⟨h1, h2, h3⟩ := params_apart ha.1
+  obtain ⟨-, -, -, hplaced, -, -, -⟩ := ha
+  obtain ⟨-, hplace, -, hroots, -⟩ := hw
+  by_cases hy : ∃ p ∈ sig.params, p.1 = y
+  · obtain ⟨⟨x, ty, r⟩, hp, rfl⟩ := hy
+    obtain ⟨pl, h, hpl, hh, -, -, -⟩ := hplaced x ty r hp
+    have hE : (entryFrame σ sig a).lookup x = some { name := x, root := pl.root, held := h, ty } := by
+      unfold RelFrame.lookup
+      refine find_name_of_unique RootEntry.name _ ?_ ?_ rfl
+      · refine List.mem_filterMap.2 ⟨(x, ty, r), hp, ?_⟩
+        simp [hpl, hh]
+      · intro b hb hbn
+        obtain ⟨q, hq, hbq, p', hp', hh', hroot, hty⟩ := entryFrame_name hb
+        have hqe := eq_of_name (·.1) sig.params h1 q hq (x, ty, r) hp (hbq.symm.trans hbn)
+        subst hqe
+        rw [hpl] at hp'
+        cases hp'
+        rw [hh] at hh'
+        cases b
+        simp only at hbq hh' hroot hty ⊢
+        rw [hbq, ← Option.some.inj hh', hroot, hty]
+    have hnames : (entryRoots σ sig).names.lookup x = some x := by
+      rw [sh.names]
+      refine lookup_of_unique _ (List.mem_map.2 ⟨(x, ty, r), List.mem_reverse.2 hp, rfl⟩) ?_
+      intro e he hex
+      obtain ⟨q, -, rfl⟩ := List.mem_map.1 he
+      exact hex
+    have hmemr : (x, entryVerName x) ∈ (entryRoots σ sig).roots := by
+      rw [sh.roots]
+      refine List.mem_flatMap.2 ⟨(x, ty, r), List.mem_reverse.2 hp, ?_⟩
+      cases r <;> simp [paramRoots]
+    have hrv : (entryRoots σ sig).rootVer x = some (entryVerName x) := by
+      unfold State.rootVer
+      refine lookup_of_unique _ hmemr ?_
+      intro e he hex
+      rw [sh.roots] at he
+      obtain ⟨⟨x', ty', r'⟩, hq, he⟩ := List.mem_flatMap.1 he
+      cases r' <;> simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false] at he
+      · subst he
+        simp only at hex ⊢
+        rw [hex]
+      · rcases he with he | he <;> subst he <;> simp only at hex ⊢
+        · rw [hex]
+        · exact absurd hex.symm (h2 _ hp _ (List.mem_reverse.1 hq) rfl)
+    have hnodeTy : ∀ n ∈ (entryRoots σ sig).nodes, n.name = entryVerName x → n.ty = ty := by
+      intro n hn hnn
+      rw [sh.nodes] at hn
+      obtain ⟨q, hq, hnq⟩ := List.mem_flatMap.1 hn
+      have hq' := List.mem_reverse.1 hq
+      rcases name_of_paramNodes hnq with h | ⟨hr, h | h⟩ <;> rw [h] at hnn
+      · have hqe := eq_of_name (·.1) sig.params h1 q hq' (x, ty, r) hp (entryVerName_inj hnn)
+        subst hqe
+        cases r with
+        | false =>
+          simp only [paramNodes, List.mem_singleton] at hnq
+          rw [hnq]
+        | true =>
+          simp only [paramNodes] at hnq
+          split at hnq
+          · simp only [List.mem_cons, List.not_mem_nil, or_false] at hnq
+            rcases hnq with hnq | hnq | hnq <;> subst hnq
+            · rfl
+            · exact absurd h (amp_ne_entry _ _)
+            · exact absurd (entryVerName_inj h).symm (ne_referentName x)
+          · simp at hnq
+      · exact absurd hnn (amp_ne_entry _ _)
+      · exact absurd (entryVerName_inj hnn).symm (h2 _ hp q hq' hr)
+    have hnode : ∃ n ∈ (entryRoots σ sig).nodes, n.name = entryVerName x := by
+      rw [sh.nodes]
+      cases r with
+      | false =>
+        exact ⟨_, List.mem_flatMap.2 ⟨(x, ty, false), List.mem_reverse.2 hp, List.mem_singleton_self _⟩, rfl⟩
+      | true =>
+        obtain ⟨rty, hrty⟩ := Option.isSome_iff_exists.1 ((h3 _ hp).2)
+        have hrty' : σ.referent ty = some rty := hrty
+        exact ⟨⟨entryVerName x, .ver (.value ("&" ++ x)), ty⟩,
+          List.mem_flatMap.2 ⟨(x, ty, true), List.mem_reverse.2 hp, by simp [paramNodes, hrty']⟩, rfl⟩
+    have hty : (entryRoots σ sig).tyOf (entryVerName x) = some ty := by
+      unfold State.tyOf State.node?
+      cases hfind : (entryRoots σ sig).nodes.find? (·.name == entryVerName x) with
+      | none =>
+        obtain ⟨n, hn, hnn⟩ := hnode
+        have := List.find?_eq_none.1 hfind n hn
+        simp [hnn] at this
+      | some m =>
+        have hm := List.mem_of_find?_eq_some hfind
+        have hmn : m.name = entryVerName x := by simpa using List.find?_some hfind
+        rw [Option.map_some, hnodeTy m hm hmn]
+    have hany : (entryRoots σ sig).names.any (·.2 == x) = true :=
+      List.any_eq_true.2 ⟨(x, x), mem_of_lookup _ hnames, by simp⟩
+    have hformal : (entryRoots σ sig).formal? x = none := by
+      unfold State.formal?
+      rw [hany, Bool.or_true]
+      rfl
+    obtain ⟨p', hp', hra⟩ := hroots (x, entryVerName x) hmemr
+    have hpp : p' = pl := Option.some.inj (hp'.symm.trans hpl)
+    subst hpp
+    unfold RootAgreement at hra
+    rw [hformal] at hra
+    obtain ⟨hget, -, -⟩ := hra
+    have hcontent : contentIn (evalAll σ w (entryRoots σ sig)) (entryVerName x) = some h :=
+      hget.symm.trans hh
+    have hpe : pointEntry σ (entryRoots σ sig) w x = some { name := x, root := p'.root, held := h, ty } := by
+      simp only [pointEntry, hnames, hrv, hplace, hpl, hcontent, hty]
+    rw [hE, pointFrame_lookup_of hnames hpe]
+  · have hE : (entryFrame σ sig a).lookup y = none := by
+      unfold RelFrame.lookup
+      refine find_name_none RootEntry.name _ ?_
+      intro b hb hby
+      obtain ⟨q, hq, hbq, -⟩ := entryFrame_name hb
+      exact hy ⟨q, hq, hbq.symm.trans hby⟩
+    have hn : (entryRoots σ sig).names.lookup y = none := by
+      cases hl' : (entryRoots σ sig).names.lookup y with
+      | none => rfl
+      | some r =>
+        exfalso
+        have hm := mem_of_lookup _ hl'
+        rw [sh.names] at hm
+        obtain ⟨q, hq, hqe⟩ := List.mem_map.1 hm
+        exact hy ⟨q, List.mem_reverse.1 hq, (Prod.mk.inj hqe).1⟩
+    have hpe : pointEntry σ (entryRoots σ sig) w y = none := by
+      simp only [pointEntry, hn]
+    rw [hE, pointFrame_lookup_none hpe]
 
 /-- Piece 5: the entry state covers every entry arrival. -/
 theorem entryCovered_of (hT : TransfersExtend) (hR : ReadMapMeans) (hV : ValuesForCovered) :
