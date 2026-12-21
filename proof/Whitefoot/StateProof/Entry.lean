@@ -834,10 +834,6 @@ theorem entryRoots_wellFormed (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.
     (entryRoots σ sig).WellFormed = true := by
   sorry
 
-theorem entryRoots_heldAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
-    (ha : EntryArrival σ sig a) (xs : List String) :
-    HeldAt σ (entryRoots σ sig) a xs := by
-  sorry
 
 theorem entryRoots_covered (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) : ∃ v, CoversUnder σ (entryRoots σ sig) a v := by
@@ -847,6 +843,85 @@ theorem entryRoots_sources (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalA
     (ha : EntryArrival σ sig a) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) :
     ReadSources σ (entryRoots σ sig) w a (entryUses σ sig) := by
   sorry
+
+theorem entryRoots_names_param {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
+    {r : Bool} (hp : (x, ty, r) ∈ sig.params) : (entryRoots σ sig).names.lookup x = some x := by
+  have sh := entryRoots_shape hf
+  rw [sh.names]
+  refine lookup_of_unique _ (List.mem_map.2 ⟨(x, ty, r), List.mem_reverse.2 hp, rfl⟩) ?_
+  intro e he hex
+  obtain ⟨q, -, rfl⟩ := List.mem_map.1 he
+  exact hex
+
+theorem entryRoots_root_param {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
+    {r : Bool} (hp : (x, ty, r) ∈ sig.params) : (x, entryVerName x) ∈ (entryRoots σ sig).roots := by
+  have sh := entryRoots_shape hf
+  rw [sh.roots]
+  refine List.mem_flatMap.2 ⟨(x, ty, r), List.mem_reverse.2 hp, ?_⟩
+  cases r <;> simp [paramRoots]
+
+theorem entryRoots_rootVer_param {sig : EntrySig σ} (hf : sig.formed = true) {x : String} {ty : σ.Ty}
+    {r : Bool} (hp : (x, ty, r) ∈ sig.params) : (entryRoots σ sig).rootVer x = some (entryVerName x) := by
+  have sh := entryRoots_shape hf
+  have h2 := (params_apart hf).2.1
+  unfold State.rootVer
+  refine lookup_of_unique _ (entryRoots_root_param hf hp) ?_
+  intro e he hex
+  rw [sh.roots] at he
+  obtain ⟨⟨x', ty', r'⟩, hq, he⟩ := List.mem_flatMap.1 he
+  cases r' <;> simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false] at he
+  · subst he
+    simp only at hex ⊢
+    rw [hex]
+  · rcases he with he | he <;> subst he <;> simp only at hex ⊢
+    · rw [hex]
+    · exact absurd hex.symm (h2 _ hp _ (List.mem_reverse.1 hq) rfl)
+
+/-- A name the entry's roots give a root is a parameter, its own root. -/
+theorem entryRoots_names_mem {sig : EntrySig σ} (hf : sig.formed = true) {x r : String}
+    (h : (entryRoots σ sig).names.lookup x = some r) : r = x ∧ ∃ ty b, (x, ty, b) ∈ sig.params := by
+  have hm := mem_of_lookup _ h
+  rw [(entryRoots_shape hf).names] at hm
+  obtain ⟨⟨x', ty, b⟩, hp, hpe⟩ := List.mem_map.1 hm
+  obtain ⟨h1, h2⟩ := Prod.mk.inj hpe
+  subst h1
+  exact ⟨h2.symm, ty, b, List.mem_reverse.1 hp⟩
+
+theorem entryRoots_heldAt (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
+    (ha : EntryArrival σ sig a) (xs : List String) :
+    HeldAt σ (entryRoots σ sig) a xs := by
+  have hf := ha.1
+  obtain ⟨-, hes, -, hplaced, -, -, -⟩ := ha
+  unfold HeldAt heldAt
+  rw [List.all_eq_true]
+  intro x _
+  cases hlk : (entryRoots σ sig).names.lookup x with
+  | none => rfl
+  | some r =>
+    obtain ⟨hr, ty, b, hp⟩ := entryRoots_names_mem hf hlk
+    subst hr
+    have hrv := entryRoots_rootVer_param hf hp
+    obtain ⟨pl, h, hpl, hh, -, hown, href⟩ := hplaced _ _ _ hp
+    simp only [hrv, hpl, hh]
+    split
+    · cases b with
+      | false =>
+        obtain ⟨w, rfl⟩ := hown rfl
+        rfl
+      | true =>
+        obtain ⟨-, q, rty, -, -, hct⟩ := href rfl
+        cases h with
+        | ref q0 =>
+          simp only [captureTyped, Bool.and_eq_true, beq_iff_eq] at hct
+          obtain ⟨⟨-, hqq⟩, hany⟩ := hct
+          subst hqq
+          rw [← hes]
+          cases hget : a.entry.get? q with
+          | none => simp [ownedAt, hget] at hany
+          | some hv => cases hv <;> simp [ownedAt, hget] at hany ⊢
+        | owned w => rfl
+        | range b es => rfl
+    · rfl
 
 theorem eq_of_name {α β : Type} (f : α → β) : ∀ (l : List α), l.Pairwise (fun p q => f p ≠ f q) →
     ∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b
@@ -877,8 +952,9 @@ it the same root; no other name has one in either. -/
 theorem entryRoots_frame (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt σ}
     (ha : EntryArrival σ sig a) (w : SValuation) (hw : CoversUnder σ (entryRoots σ sig) a w) (y : String) :
     (entryFrame σ sig a).lookup y = (pointFrame σ (entryRoots σ sig) w a).lookup y := by
-  have sh := entryRoots_shape ha.1
-  obtain ⟨h1, h2, h3⟩ := params_apart ha.1
+  have hf := ha.1
+  have sh := entryRoots_shape hf
+  obtain ⟨h1, h2, h3⟩ := params_apart hf
   obtain ⟨-, -, -, hplaced, -, -, -⟩ := ha
   obtain ⟨-, hplace, -, hroots, -⟩ := hw
   by_cases hy : ∃ p ∈ sig.params, p.1 = y
@@ -899,29 +975,9 @@ theorem entryRoots_frame (hl : StateLaws σ) {sig : EntrySig σ} {a : ArrivalAt 
         cases b
         simp only at hbq hh' hroot hty ⊢
         rw [hbq, ← Option.some.inj hh', hroot, hty]
-    have hnames : (entryRoots σ sig).names.lookup x = some x := by
-      rw [sh.names]
-      refine lookup_of_unique _ (List.mem_map.2 ⟨(x, ty, r), List.mem_reverse.2 hp, rfl⟩) ?_
-      intro e he hex
-      obtain ⟨q, -, rfl⟩ := List.mem_map.1 he
-      exact hex
-    have hmemr : (x, entryVerName x) ∈ (entryRoots σ sig).roots := by
-      rw [sh.roots]
-      refine List.mem_flatMap.2 ⟨(x, ty, r), List.mem_reverse.2 hp, ?_⟩
-      cases r <;> simp [paramRoots]
-    have hrv : (entryRoots σ sig).rootVer x = some (entryVerName x) := by
-      unfold State.rootVer
-      refine lookup_of_unique _ hmemr ?_
-      intro e he hex
-      rw [sh.roots] at he
-      obtain ⟨⟨x', ty', r'⟩, hq, he⟩ := List.mem_flatMap.1 he
-      cases r' <;> simp only [paramRoots, List.mem_cons, List.not_mem_nil, or_false] at he
-      · subst he
-        simp only at hex ⊢
-        rw [hex]
-      · rcases he with he | he <;> subst he <;> simp only at hex ⊢
-        · rw [hex]
-        · exact absurd hex.symm (h2 _ hp _ (List.mem_reverse.1 hq) rfl)
+    have hnames := entryRoots_names_param hf hp
+    have hmemr := entryRoots_root_param hf hp
+    have hrv := entryRoots_rootVer_param hf hp
     have hnodeTy : ∀ n ∈ (entryRoots σ sig).nodes, n.name = entryVerName x → n.ty = ty := by
       intro n hn hnn
       rw [sh.nodes] at hn
