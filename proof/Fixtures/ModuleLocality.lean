@@ -708,7 +708,7 @@ private def forwarder : DeclView :=
 /-- `data`'s public `interface I<const a: u64> {}`, `binding C = I<5>;` and
 `binding B = I<C>;` beside `forwarder`, `data`'s implementation holding a
 private const or not. R's position 0 is B's, which is C's 5. -/
-private def forwarded (c : Int) (hidden : Bool) : Program :=
+private def forwarded (c : Nat) (hidden : Bool) : Program :=
   let i : DeclView := { kind := .interface, name := "I", isPublic := true, site := ⟨dataIface, 0, 18⟩,
                         header := { generics := [{ name := "a", kind := "const", ty := tyP "u64" }] } }
   let bind (name : String) (arg : TyW) (a : Nat) : DeclView :=
