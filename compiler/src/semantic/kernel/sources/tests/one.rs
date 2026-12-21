@@ -379,7 +379,7 @@ fn a_row_publishes_nothing_where_the_theory_step_refutes_its_point_with_no_split
 fn a_const_generic_is_one_symbolic_constant_at_the_symbolic_instance() {
     for (requirement, holds_there) in [("index <= 3_u64", true), ("index == 4_u64", false)] {
         let items = format!(
-            "fn probe<const n: u64>(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 reads(rows) contract {{\n  requires {requirement};\n  ensures r == n;\n}} {{\n  invariant same: n + rows^[index].len == n + rows^[index].len;\n  return n;\n}}\n"
+            "fn probe<const n: u64>(index: u64, rows: &Array<Slots<u8, 8>, 4>) -> r: u64 pure contract {{\n  requires {requirement};\n  ensures r == n;\n}} {{\n  invariant same: n + rows^[index].len == n + rows^[index].len;\n  return n;\n}}\n"
         );
         with_sources_of(&items, "probe", &mut one(), |kept, _, sources| {
             assert!(sources.unanswered.is_empty(), "under {requirement}: {:?}", sources.unanswered);

@@ -201,10 +201,11 @@ fn forward(n: u64, small: Small) -> r: u64 pure contract {
 
 /// A counted loop summing `step` per iteration under the header invariant
 /// `sum <= i`, `sum` starting at `start`, with `before` written first in the
-/// body.
+/// body; `values` is read only where `before` reads it.
 fn summed(start: &str, step: &str, before: &str) -> String {
+    let row = if before.is_empty() { "pure" } else { "reads(values)" };
     format!(
-        "fn probe(values: &Array<u64, 4>, limit: u64) -> result: u64 reads(values) contract {{
+        "fn probe(values: &Array<u64, 4>, limit: u64) -> result: u64 {row} contract {{
   requires limit <= 100_u64;
 }} {{
   let sum = {start};

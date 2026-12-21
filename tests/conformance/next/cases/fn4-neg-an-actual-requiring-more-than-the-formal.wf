@@ -1,0 +1,29 @@
+fn make(n: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 10_u64;
+  ensures result.inner.len == n;
+  ensures forall up(k in 0_u64..result.inner.len): result.inner[k] == k;
+} {
+  let made = box_array_filled::<u64>(count: n, value: 0_u64);
+  for (k in 0_u64..n, invariant forall up(j in 0_u64..k): made.inner[j] == j) {
+    set made.inner[k] = k;
+  }
+  return made;
+}
+
+fn drive<fn build(n: u64) -> result: Box<Array<u64>> pure contract {
+  requires n <= 1000_u64;
+  ensures result.inner.len == n;
+  ensures forall up(k in 0_u64..result.inner.len): result.inner[k] == k;
+}>(n: u64) -> result: u64 pure contract {
+  requires n <= 1000_u64;
+  requires 1_u64 <= n;
+} {
+  let built = build(n: n);
+  let last = built.inner[n - 1_u64];
+  return last;
+}
+
+fn probe() -> result: u64 pure {
+  let got = drive::<fn make>(n: 5_u64);
+  return got;
+}
