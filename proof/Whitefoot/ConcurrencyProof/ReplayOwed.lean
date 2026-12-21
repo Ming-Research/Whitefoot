@@ -333,10 +333,13 @@ theorem sameId {L : List (Strand P)} (nd : (L.map (·.id)).Nodup) {a b : Strand 
   | nil => cases ha
   | cons c L ih =>
     rw [List.map_cons, List.nodup_cons] at nd
-    rcases List.mem_cons.mp ha with rfl | ha <;> rcases List.mem_cons.mp hb with rfl | hb
-    · rfl
-    · exact absurd (List.mem_map.mpr ⟨b, hb, e.symm⟩) nd.1
-    · exact absurd (List.mem_map.mpr ⟨a, ha, e⟩) nd.1
+    have notIn : ∀ t ∈ L, t.id ≠ c.id := fun t ht he => nd.1 (List.mem_map.mpr ⟨t, ht, he⟩)
+    rcases List.mem_cons.mp ha with h1 | ha <;> rcases List.mem_cons.mp hb with h2 | hb
+    · rw [h1, h2]
+    · subst h1
+      exact absurd e.symm (notIn b hb)
+    · subst h2
+      exact absurd e (notIn a ha)
     · exact ih nd.2 ha hb
 
 /-- The release of a whole root by a strand ends no handle of an object the
@@ -353,10 +356,18 @@ theorem walkApart {x n : Machine P} {s : StrandId} {st : Strand P} {r : Root}
     (countedX : HandlesCountedIn x) (countedN : HandlesCountedIn (commit n e))
     (dead : OtherStep.DeadZero x) (value : x.store.root? r = some held) {o : ObjId}
     (apart : o ∉ held.handleList) : o ∉ walked walk held := by
-  unfold pendingStep at step
-  split at step
-  · rename_i m pend rel
+  simp only [pendingStep] at step
+  cases rel : release walk x st.id ⟨r, []⟩ with
+  | error msg =>
+    rw [rel] at step
     cases step
+  | ok res =>
+    obtain ⟨m, pend⟩ := res
+    rw [rel] at step
+    dsimp only at step
+    injection step with h1 h2
+    subst h1
+    subst h2
     obtain ⟨held', store, mid, hg, hs, mstore, _, mstrands, mobjects, _, E, count, ended, host⟩ :=
       released rel
     rw [Store.get?_root, value] at hg
@@ -414,7 +425,6 @@ theorem walkApart {x n : Machine P} {s : StrandId} {st : Strand P} {r : Root}
           rw [outMid] at cnt
           simp only [Machine.outstanding, hx, hm, Option.map_some, Option.getD_some] at cnt
           omega
-  · cases step
 
 end ReplayOwed
 end Kernel
