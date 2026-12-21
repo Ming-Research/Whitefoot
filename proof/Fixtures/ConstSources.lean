@@ -2,6 +2,7 @@ import Fixtures.Chapter6
 import Fixtures.VerdictInputs
 import Whitefoot.OpTable
 import Whitefoot.TypeProof.ArgumentChecks
+import Whitefoot.TypeProof.ArgumentComposition
 import Whitefoot.TypeProof.ConstPositions
 import Whitefoot.TypeProof.EntryRequests
 import Whitefoot.TypeProof.FullArguments
@@ -111,6 +112,29 @@ private theorem argumentsPass_sound (pr : Params) (l3 : Kernel.L3Params) (p : Pr
   obtain ⟨names, faults⟩ := checked
   obtain ⟨init, args⟩ := simpleNames_resolved (Kernel.NameScope.of pr l3 p m f d) names
   exact ⟨init, args, faults⟩
+
+/-- A declaration of the unit, with no call and no initializer, in a
+program that passes the checks above. -/
+def kindReady (sc : Kernel.NameScope) : Bool :=
+  decide (sc.m ∈ sc.p.unitModules) && decide ((sc.f, sc.d) ∈ Kernel.moduleDecls sc.p sc.m) &&
+    argumentsPass sc.pr sc.l3 sc.p && sc.d.writtenCalls.isEmpty && sc.d.initializerCalls.isEmpty
+
+/-- Such a declaration makes no construction, so its arguments have the
+kinds and scope `kindChecks_of_scope` gives (#1415). -/
+theorem kindChecks_ready {pr : Params} {l3 : Kernel.L3Params} {p : Program} {m : ModId}
+    {f : FileId} {d : DeclView} (ok : kindReady (Kernel.NameScope.of pr l3 p m f d) = true) :
+    Kernel.L3.KindChecks (Kernel.NameScope.of pr l3 p m f d) := by
+  simp only [kindReady, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at ok
+  obtain ⟨⟨⟨⟨hm, hd⟩, pass⟩, calls⟩, inits⟩ := ok
+  refine Kernel.L3.kindChecks_of_scope (Kernel.L3.ApplicationReports.inRecord hm hd)
+    (argumentsPass_sound _ _ _ pass) ?_
+  intro s id xs h
+  obtain ⟨pt, c, site, _⟩ := h
+  rcases site with ⟨i, _, mem⟩ | ⟨_, mem⟩
+  · rw [calls] at mem
+    cases mem
+  · rw [inits] at mem
+    cases mem
 
 namespace BindingScope
 open Kernel.L3
@@ -260,6 +284,13 @@ example (bad : readsHelper (splitScope false) memberUseItems false = true) :
   items == [[], entryStream (splitEntry true)] &&
     readsHelper (splitScope false) items false
 
+-- The malformed binding still has the kinds and scope of its arguments:
+-- no use reads the helper from the flattened stream.
+#guard kindReady (splitScope false)
+
+example (ok : kindReady (splitScope false) = true) : KindChecks (splitScope false) :=
+  kindChecks_ready ok
+
 end EntryBoundary
 
 namespace MemberEntry
@@ -335,6 +366,13 @@ example : ¬ BindingHeadersEmpty (prog true) := by
     (src := scope true (bound true)) headers rfl rfl
   change [({ name := "T" } : Generic)] = [] at empty
   cases empty
+
+-- The legal control reads u8 through C's member name and keeps the kinds
+-- and scope of its arguments.
+#guard kindReady (scope false outer) && kindReady (scope false (bound false))
+
+example (ok : kindReady (scope false outer) = true) : KindChecks (scope false outer) :=
+  kindChecks_ready ok
 
 end MemberEntry
 
@@ -2872,28 +2910,39 @@ private def runArgument (construct : Bool) : Program :=
 
 end Heads
 
-/-! ## Research probe: a member construction of the paged run's name -/
+/-! ## A member construction of the paged run's name
+
+`let s = Run::v();` names the prelude's `Run`, which has no inventory row
+and so no header. The draft states no rejection of such a callee: the
+argument checks pass, no fault is reported and the program is accepted,
+so `ConstructionKnown` fails for `main` (#1415). -/
 namespace RunMember
 
 private def call : CallW := callW (here "Run") (cat 40 50) (member := some "v")
 
-private def body (letBound : Bool) : DeclView :=
-  mainCalling [if letBound then stmt (.letE "s" (.call call)) (cat 40 51) else stmt (.call call) (cat 40 51)]
+private def body : DeclView :=
+  mainCalling [stmt (.letE "s" (.call call)) (cat 40 51)]
 
-private def prog (letBound : Bool) : Program := constructed [.decl (body letBound)]
+private def prog : Program := constructed [.decl body]
 
-private def verdict (p : Program) : String :=
-  match runProbe p with
-  | .accept => "accept"
-  | .reject r => s!"reject {r.rule} {r.payload}"
-  | .input why => s!"input {why}"
-  | .unfinished => "unfinished"
+private def mainScope : Kernel.NameScope :=
+  Kernel.NameScope.of fixtureParams l3Fixture prog Kernel.bundleModule constructedFile body
 
-#eval [true, false].map fun b =>
-  let p := prog b
-  let sc := Kernel.NameScope.of fixtureParams l3Fixture p Kernel.bundleModule constructedFile (body b)
-  (argumentsPass fixtureParams l3Fixture p, (Kernel.L3.nominalHeader sc (.prelude "Run")).isSome,
-    (Kernel.L3.argumentFaults sc).map (·.2.rule), verdict p)
+#guard argumentsPass fixtureParams l3Fixture prog
+#guard (Kernel.L3.argumentFaults mainScope).isEmpty
+#guard (Kernel.L3.nominalHeader mainScope (.prelude "Run")).isNone
+#guard match runProbe prog with
+  | .accept => true
+  | _ => false
+
+example : ¬ ConstructionKnown mainScope := by
+  intro known
+  have h := known call.site (.prelude "Run") []
+    ⟨some 0, call, .inl ⟨0, rfl, List.mem_of_getElem? (n := 0) (by rfl)⟩, rfl, ⟨some "v", rfl⟩,
+      .nil _ _ _⟩
+  have noHeader : (Kernel.L3.nominalHeader mainScope (.prelude "Run")).isSome = false := by rfl
+  rw [noHeader] at h
+  cases h
 
 end RunMember
 end Kernel.Modules.Fixtures.ConstSources
