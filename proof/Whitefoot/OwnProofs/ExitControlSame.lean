@@ -154,13 +154,14 @@ theorem ret_same {rs : List Owned} {r : Root} {q : Place}
     (h : applyControl env m1 st f callers (.ret rs) accs eff = .next m₂ e)
     (hr : m1.store.root? r = some (.ref q)) (hred : st.redirect = [])
     (hact : ∀ y, r ≠ Root.binding f.act y)
-    (hd : ∀ p ∈ (if callers.isEmpty = true then st.resultTo.toList else f.dests),
-      p.path = [] → p.root ≠ r) : Same r m1.store m₂.store := by
+    (hd : ∀ p ∈ f.dests, p.path = [] → p.root ≠ r) : Same r m1.store m₂.store := by
   simp only [applyControl] at h
   repeat' split at h
   all_goals first
     | (cases h; done)
-    | (cases h; exact Same.of_eq (by first | rfl | simp only [setStrand_store, Machine.emit_store]))
+    | (cases h
+       refine Same.of_eq ?_
+       first | rfl | (simp only [setStrand_store, Machine.emit_store]; done))
     | (rename_i hw
        cases h
        simp only [setStrand_store]
@@ -168,6 +169,7 @@ theorem ret_same {rs : List Owned} {r : Root} {q : Place}
     | (cases h
        simp only [setStrand_store]
        exact drop_pairs_same ‹writePairs _ _ _ _ = .ok _› hr hact (pairs_ok hred hd))
+    | (exfalso; simp_all)
 
 end ControlSame
 end Kernel

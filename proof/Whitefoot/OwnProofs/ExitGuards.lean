@@ -138,14 +138,14 @@ theorem quiet_of_open {x : String} {e : Ev Ty} {out : Option String}
   refine ⟨fun y hh g he => ?_, fun f n he => ?_, fun s r he => ?_⟩ <;> subst he <;>
     simp [Ev.openAfter] at h
 
-private theorem split_last {α : Type} : ∀ (l : List α), l = [] ∨ ∃ (pre : List α) (a : α), l = pre ++ [a]
+theorem split_last {α : Type} : ∀ (l : List α), l = [] ∨ ∃ (pre : List α) (a : α), l = pre ++ [a]
   | [] => Or.inl rfl
   | x :: xs => by
     rcases split_last xs with rfl | ⟨pre, a, rfl⟩
     · exact Or.inr ⟨[], x, rfl⟩
     · exact Or.inr ⟨x :: pre, a, rfl⟩
 
-private theorem dropLast_snoc {α : Type} (pre : List α) (a : α) : (pre ++ [a]).dropLast = pre := by
+theorem dropLast_snoc {α : Type} (pre : List α) (a : α) : (pre ++ [a]).dropLast = pre := by
   induction pre with
   | nil => rfl
   | cons x xs ih =>
@@ -153,7 +153,7 @@ private theorem dropLast_snoc {α : Type} (pre : List α) (a : α) : (pre ++ [a]
     | nil => rfl
     | cons y ys => exact congrArg (List.cons x) ih
 
-private theorem last_of_fold : ∀ (pre : List (Ev Ty)) (l : Ev Ty) (o out : Option String),
+theorem last_of_fold : ∀ (pre : List (Ev Ty)) (l : Ev Ty) (o out : Option String),
     (∀ e ∈ pre, (∀ x (hh : RPlace Ty) (g : List (RPlace Ty)), e ≠ Ev.atomicBegin x hh g) ∧
       ∀ x, e ≠ Ev.atomicEnd x) →
     (pre ++ [l]).foldlM (fun o e => Ev.openAfter o e) o = some out → Ev.openAfter o l = some out
@@ -201,6 +201,21 @@ theorem open_label {b : Body Ty} {j : Nat} {node : Node Ty} {x : String}
   cases ho : node.openAfter (some x) with
   | none => simp [ho] at check
   | some out => exact open_node (steps_of_formed hf) ho
+
+/-- The label a node leaves is what its last event leaves, where the events before
+it end no step. -/
+theorem openAfter_last {node : Node Ty} {o out : Option String} {e : Ev Ty}
+    (steps : ∀ e ∈ node.evs.dropLast, e.endsStep = false) (hl : node.evs.getLast? = some e)
+    (h : node.openAfter o = some out) : Ev.openAfter o e = some out := by
+  unfold Node.openAfter at h
+  rcases split_last node.evs with hnil | ⟨pre, l, hl'⟩
+  · rw [hnil] at hl
+    simp at hl
+  · rw [hl'] at hl h steps
+    rw [dropLast_snoc] at steps
+    have hle : l = e := by simpa using hl
+    subst hle
+    exact last_of_fold pre l o out (fun e' he' => plain_of_not_ends (steps e' he')) h
 
 end Guards
 end Kernel
