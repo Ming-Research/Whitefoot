@@ -319,9 +319,8 @@ compiler/build                  130        130        100        130         130
 # lean-budget-by-estimate.py.
 #
 # `proof-build` is a scaled row since item 1622, with the cells of
-# `proof-build-cached` (245, 170, 145, 245 and 170 s), by the owner's ruling:
-# the six builds from nothing of the 25 hours before
-# had no estimate, so the rule had no sample with one to set the row by, and the
+# `proof-build-cached` (245, 170, 145, 245 and 170 s), as the architect answered
+# for the owner: the six builds from nothing of the 25 hours before had no estimate, so the rule had no sample with one to set the row by, and the
 # cells of the restored build are what 196 readings and an estimate that varies
 # with the host that kept the timings support. A build from nothing took 799 to
 # 1233 s; with the estimate approximated by the build's own module seconds over

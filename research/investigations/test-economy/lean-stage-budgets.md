@@ -1083,7 +1083,7 @@ have no estimate of their own to set cells from.
 
 ### What was taken
 
-The owner ruled that the row `proof-build` takes the cells of `proof-build-cached`
+The architect answered for the owner that the row `proof-build` takes the cells of `proof-build-cached`
 (245, 170, 145, 245 and 170 s, epyc-7763, epyc-9v74, epyc-9v45, xeon-8573c,
 xeon-6975p) as a scaled row of the same offset and reference, and keeps them
 until 20 builds from nothing of a class exist; the rule over the six
