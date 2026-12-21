@@ -554,13 +554,6 @@ theorem indexed_map {α β : Type} (g : α → β) (l : List α) :
   rw [List.length_map]
   exact zip_map_right' g _ l
 
-theorem filterMap_congr' {α β : Type} {f g : α → Option β} :
-    ∀ (l : List α), (∀ x ∈ l, f x = g x) → l.filterMap f = l.filterMap g
-  | [], _ => rfl
-  | x :: xs, h => by
-    simp only [List.filterMap_cons, h x List.mem_cons_self,
-      filterMap_congr' xs fun y hy => h y (List.mem_cons_of_mem _ hy)]
-
 theorem stepSlot_onto (L : Lookups pr l3 p m) (fmt : SourceFormat p) {sc : NameScope}
     (h : Kept pr l3 p m sc) (pt : Point) (parent : Modules.Site) (root head : Nat) (ps : List XParam)
     (j : Nat) {step : ConstStep} (hk : ∀ t src k, step = .binding t src k → Kept pr l3 p m src) :
@@ -615,7 +608,7 @@ theorem applicationSlots_ok (L : Lookups pr l3 p m) (fmt : SourceFormat p) {sc :
   · unfold applicationSlots
     rw [constSteps_onto L fmt h pt items (head + 1) cov, indexed_map, List.filterMap_map,
       List.map_filterMap]
-    refine filterMap_congr' _ fun x hx => ?_
+    refine filterMap_congr' fun x hx => ?_
     obtain ⟨j, step⟩ := x
     exact stepSlot_onto L fmt h pt parent root head ps j (kept j step hx)
   · intro s hs
