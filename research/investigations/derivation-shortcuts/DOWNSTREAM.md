@@ -39,7 +39,9 @@ internal failure. Run B, three shards for Firn and Halo, one for Snowghost:
 
 Every function of each program was judged (the shards partition the functions
 by a hash of the name, and their counts sum to the program's), so no program is
-a zero-obligation case. The answers are proved or open; open means the
+a zero-obligation case. The study prints one `unsupported: <reason>` row for
+each reason a function's state could not be formed or judged in both settings;
+no such row is in any log of run B, so no function is left out. The answers are proved or open; open means the
 derivation did not prove the obligation, which both settings agree on:
 
 | program | proved | open | open by kind |
@@ -65,13 +67,15 @@ profile), the comparison of
 | records the new checker left unanswered | 1708 | 901 | 1668 |
 | refuted by the active checker and proved by the new | **0** | **0** | **0** |
 | only the active checker discharges | 30 | 5 | 86 |
+| only the new checker proves | 0 | 0 | 0 |
 
 The active-only records by kind are Firn: Postcondition 17, Bounds 6,
 CallRequirement 3, HeaderInvariant 3, IntegerDomain 1. Halo: one each of
 Bounds, CallRequirement, HeaderInvariant, IntegerDomain and Postcondition.
 Snowghost: CallRequirement 73, IntegerDomain 4, LocalInvariant 3, Bounds 2,
 HeaderInvariant 2, RangeFormation 2. No record is proved by the new checker
-alone, and an unanswered record (the new checker's derivation does not pose it
+alone (a row `only the new checker proves <kind>` is printed for each kind that
+has one, and none is in any log), and an unanswered record (the new checker's derivation does not pose it
 yet) is counted, not failed, as the README's criterion says. The 30, 5 and 86
 records are the gap in what the new checker proves on these programs and are
 for the item that moves the checker over, not for this one.
