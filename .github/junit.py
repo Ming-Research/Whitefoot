@@ -839,8 +839,11 @@ class Tests(unittest.TestCase):
         self.assertIn("          BUDGET: ${{ steps.budget.outcome }}", report_step)
         [upload] = [step for step in proof if "          name: junit-proof" in step]
         self.assertIn("          path: ${{ runner.temp }}/junit", upload)
-        [merge] = [step for step in results if "          name: test-results" in step]
-        self.assertIn("          pattern: junit-*", merge)
+        # The results job collects every `junit-*` artifact, the proof job's included.
+        [published] = [step for step in results if "          name: test-results" in step]
+        self.assertIn("          path: ${{ runner.temp }}/collected", published)
+        [collect] = [step for step in results if step[0].strip() == "- name: Collect the latest results of each job"]
+        self.assertIn('startswith("junit-")', "\n".join(collect))
 
         with tempfile.TemporaryDirectory() as directory:
             record = os.path.join(directory, "time-budget-overruns.txt")
