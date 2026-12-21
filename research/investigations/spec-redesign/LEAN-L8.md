@@ -2243,11 +2243,20 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 6 | 899 | `Join.lean` | `JoinKeepsCovered` | `JoinBoundsHold`, `TransfersExtend` |
 | 7 | 900 | `Bounds.lean` | `JoinBoundsHold` | `TransfersExtend` |
 | 8 | 901 | `Header.lean` | `HeaderCoversEveryIteration` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
-| 9 | 902 | `Call.lean` | `CallContinuationCovered` | `ReadMapMeans`, `TransfersExtend` |
+| 9 | 902 | `Call.lean` | `CallContinuationCovered` (`callContinuationCovered_of`) | `ReadMapMeans`, `CallWritesCovered`, `CallReadMapAgrees` |
+| 9a | opened by the architect | its own file | `CallWritesCovered`: the state after a call's writes (`callWritten`) covers the returned arrival; the `writeThrough` fold is proved over any per-target update, so piece 2 can use it | `TransfersExtend` |
+| 9b | opened by the architect | its own file | `CallReadMapAgrees`: the state of the continuation's reads covers the returned arrival, and each clause it adds reads in the frame of its values what it reads in the frame of the return | `TransfersExtend`, `ValuesForCovered` |
 | 10 | 903 | `Exit.lean` | `ExitDerivedGivesReturn` | `ReadMapMeans`, L7's `InstanceIsSubstitution` |
 | 11 | 904 | `Invariant.lean` | `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | `ReadMapMeans`, `ValuesForCovered`, `TransfersExtend` |
 | 12 | 1649 | `Untouched.lean` | `UntouchedKeepsCovered` | none: it relates two arrivals at one point under one state, so it involves no transfer |
 | composition | 893 | `Compose.lean` | `SourceFactsHold`, `StepStaysCovered`; every implication composed; every L8 row `proved` | every statement above, `UntouchedKeepsCovered` among them |
+
+Piece 9 is proved in three parts, the owner's answer to item 902's
+question `split9`: 9a and 9b prove the writes and the reads of a call's
+continuation, and piece 9 proves `CallContinuationCovered` from their
+statements and `ReadMapMeans`, the facts the continuation adds holding by
+`coversUnder_callContinuation`. Both statements are listed `open` in
+`theorems.txt` until their items prove them.
 
 A piece reads what item 510 proved (`StateProof/Basics.lean`, the two
 theorems) directly, and another piece's statement only as the premise of an

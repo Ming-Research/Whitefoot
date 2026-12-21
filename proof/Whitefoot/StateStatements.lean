@@ -541,7 +541,7 @@ def EdgeActsCovered : Prop :=
 written root's new version (`callWritten`) covers the arrival after the
 return under a valuation that keeps every node of the state before the call,
 and the writes make only nodes whose names begin with the call's site.
-Piece 9a (`StateProof/CallWrites.lean`). -/
+Piece 9a proves it. -/
 def CallWritesCovered : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v : SValuation)
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
@@ -558,7 +558,7 @@ returned value, and under which each written postcondition its route
 selects in the frame of the return, and each type invariant REL-3 gives as a
 postcondition over the value its binder reads, reads in the frame of the
 state's values what it reads in the frame of the return (`ReadMapAgrees`).
-Piece 9b (`StateProof/CallReads.lean`). -/
+Piece 9b proves it. -/
 def CallReadMapAgrees : Prop :=
   ∀ (σ : StateSetting) (st : State σ) (info : CallInfo σ) (a a' : ArrivalAt σ) (v w : SValuation)
     (params : List (RootEntry σ.toRelSetting)) (result : RootEntry σ.toRelSetting),
