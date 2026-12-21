@@ -2427,6 +2427,36 @@ private theorem lifeActs {o : ObjId} {dest : Option Place} {qs : List Pending}
         rw [putActs put]
         exact emitted (m.setObj o { ob with live := false }) [.endOfLife o true]
 
+/-- An end of life emits its events under the running origin the strand had
+before it: the object's record is replaced and the emitted events leave the
+strands alone. -/
+private theorem lifePart {o : ObjId} {dest : Option Place} {qs : List Pending}
+    (ok : endOfLife m s o dest = .ok (n, qs)) : ∃ ks, Part s m n ks := by
+  simp only [endOfLife] at ok
+  split at ok <;> try contradiction
+  next ob found =>
+    split at ok <;> try contradiction
+    have swapped : Part s m (m.setObj o { ob with live := false }) [] := unchanged rfl rfl rfl rfl
+    cases dest with
+    | none =>
+      simp only [Option.isSome_none] at ok
+      split at ok <;> try contradiction
+      cases ok
+      exact ⟨_, swapped.trans (emitting (m.setObj o { ob with live := false }) s [.endOfLife o false])⟩
+    | some p =>
+      simp only [Option.isSome_some] at ok
+      split at ok <;> try contradiction
+      split at ok <;> try contradiction
+      split at ok <;> try contradiction
+      next store put =>
+        cases ok
+        have first := swapped.trans
+          (emitting (m.setObj o { ob with live := false }) s [.endOfLife o true])
+        have mid : Part s ((m.setObj o { ob with live := false }).emit s [.endOfLife o true])
+            { ((m.setObj o { ob with live := false }).emit s [.endOfLife o true]) with store } [] :=
+          unchanged ((putActs put).trans rfl) rfl rfl rfl
+        exact ⟨_, (first.trans mid).trans (emitting _ s _)⟩
+
 /-- Run alone from the launch of a site it is a direct child of, a member
 whose rows have `SoloRow` runs rows at every machine of the run. -/
 theorem soloRunning {b : MemberSite P} {y : StrandId} {k : MemberKey}
@@ -2499,6 +2529,91 @@ theorem soloActivations {b : MemberSite P} {y : StrandId} {k : MemberKey} {v : M
         have ne : i ≠ act := fun eq => out (by rw [eq]; exact head rfl)
         change _ ↔ i ∈ ((n.emit t.id (activationEnd n act)).store.dropActivation act).acts
         simp [Store.dropActivation, (emitting n t.id (activationEnd n act)).acts, ne]
+
+/-- A step of a member's run alone from its actual launch appends events of
+the member's own strand, stamped with the origin its running activation had
+before the step. -/
+theorem soloStepEvents {b : MemberSite P} {y : StrandId} {k : MemberKey} {v : Machine P}
+    (occ : b.Occurs c env m) (starts : b.Starts y k)
+    (rows : ∀ u, StepsAlone c env.solo y (fun _ => True) b.start u → SoloRow c env u y)
+    (path : StepsAlone c env.solo y (fun _ => True) b.start n)
+    (step : stepBy c env.solo n y = some v) :
+    ∃ ks, v.trace.toList = n.trace.toList ++ stamped y (n.originOf y) ks := by
+  have init := launchInv occ starts
+  have inv := soloInv init path
+  have key := starts.2.2.2.2.2.2
+  have tk := starts.2.2.1
+  have ready := soloReady init key tk rows path
+  cases found : n.strand? y with
+  | none => cases ended : n.ended <;> simp [stepBy, stepStrand, ended, found] at step
+  | some t =>
+    have id := lookupId found
+    subst y
+    have ht := List.mem_of_find?_eq_some found
+    have member := inv.flags _ ht k (inv.members _ key) tk
+    have run := (ready _ found).1
+    obtain ⟨w, eff, move, rfl⟩ := taken found run step
+    cases hp : t.pending with
+    | nil =>
+      obtain ⟨f, fs, store, evs, ctl, ks, _, _, _, _, _, _, trace, _⟩ :=
+        rowRun (n := w) (eff := eff) inv.record found run hp member (rows n path)
+          (by simpa only [hp] using move)
+      have org : n.originOf t.id = t.origin := by simp [Machine.originOf, found]
+      exact ⟨evs.map RowEvent.toEvKind ++ ks, by rw [org]; exact trace⟩
+    | cons p rest =>
+      cases p with
+      | release p walk =>
+        simp only [hp, pendingStep] at move
+        split at move <;> try contradiction
+        next u qs e =>
+          cases move
+          obtain ⟨ks, _, part⟩ := releasePart e
+          exact ⟨_, part.trace inv.record⟩
+      | endOfLife o dest =>
+        simp only [hp, pendingStep] at move
+        split at move <;> try contradiction
+        next u qs e =>
+          cases move
+          obtain ⟨ks, part⟩ := lifePart e
+          exact ⟨ks, part.trace inv.record⟩
+      | drop act =>
+        simp only [hp, pendingStep] at move
+        split at move <;> try contradiction
+        cases move
+        exact ⟨activationEnd n act, (emitting n t.id (activationEnd n act)).trace inv.record⟩
+
+/-- Everything a member's run alone from its actual launch appends to the trace
+is an event of its own strand under an origin the member's origin is a prefix
+of: the origin of its running activation is below it at every machine
+(`origins`). -/
+theorem soloEvents {b : MemberSite P} {y : StrandId} {k : MemberKey}
+    (occ : b.Occurs c env m) (starts : b.Starts y k)
+    (origins : ∀ u, StepsAlone c env.solo y (fun _ => True) b.start u → y <+: u.originOf y)
+    (rows : ∀ u, StepsAlone c env.solo y (fun _ => True) b.start u → SoloRow c env u y)
+    (path : StepsAlone c env.solo y (fun _ => True) b.start n) :
+    ∃ es, n.trace.toList = b.start.trace.toList ++ es ∧
+      ∀ e ∈ es, e.strand = y ∧ y <+: e.origin := by
+  suffices ∀ x v, StepsAlone c env.solo y (fun _ => True) x v →
+      StepsAlone c env.solo y (fun _ => True) b.start x →
+      (∃ es, x.trace.toList = b.start.trace.toList ++ es ∧
+        ∀ e ∈ es, e.strand = y ∧ y <+: e.origin) →
+      ∃ es, v.trace.toList = b.start.trace.toList ++ es ∧
+        ∀ e ∈ es, e.strand = y ∧ y <+: e.origin from
+    this _ _ path (.refl _) ⟨[], by simp, by simp⟩
+  intro x v rest past ih
+  induction rest with
+  | refl => exact ih
+  | step m1 m2 m3 _ e _ ihr =>
+    refine ihr (snoc past e) ?_
+    obtain ⟨es, tr, ok⟩ := ih
+    obtain ⟨ks, step⟩ := soloStepEvents occ starts rows past e
+    refine ⟨es ++ stamped y (m1.originOf y) ks, ?_, ?_⟩
+    · rw [step, tr, List.append_assoc]
+    · intro ev hev
+      rcases List.mem_append.mp hev with old | new
+      · exact ok ev old
+      · obtain ⟨k', _, rfl⟩ := List.mem_map.mp new
+        exact ⟨rfl, origins m1 past⟩
 
 private theorem moveLocal {st t : Strand P} {f : Frame P} {fs : List (Frame P)} {p : Place}
     (bind : MemberBindingsAgree m n st) (frames : st.frames = t.frames)
