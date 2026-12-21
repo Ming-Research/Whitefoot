@@ -200,8 +200,10 @@ theorem entry (ctx : JoinOrderInputs c env J V den T m y k st b ids n start afte
     exact (List.getElem?_eq_some_iff.mp hj).1
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, each⟩ := ctx.launched.stack
   obtain ⟨eq, _, mem, _⟩ := each j z b.entries[j].1 b.entries[j].2 hj (List.getElem?_eq_getElem hlt)
-  exact ⟨j, eq, { origin := b.frame.origin, site := (b.before.counts b.frame.origin).sites,
-    index := j, taken := true }, rfl, rfl, mem⟩
+  let key : MemberKey :=
+    { origin := b.frame.origin, site := (b.before.counts b.frame.origin).sites, index := j,
+      taken := true }
+  exact ⟨j, eq, key, rfl, rfl, mem⟩
 
 /-- `ChildSources.siblings`: the cover gives the child's own storage, which no
 other entry of the launch owns since entries are equally deep origins, or
