@@ -1922,13 +1922,10 @@ theorem allAgree_of_step {R : Realized C P Ty} {m m' : Machine P} {d : Root} {s 
   by_cases hts : t = s
   · rw [if_pos hts] at hst''
     subst hst''
-    rw [hts] at hma
-    have hat : a = st := Option.some.inj (hma.symm.trans hst)
-    subst hat
-    have hag := hall' hnem s a hma
+    have hag := hall' hnem s st hst
     rw [hXf]
-    refine stackAgrees_release h hnr hev (hu.unread s a hma) (hu.dests s a hma) hrel hpart ?_ hag
-    have := hu.off s a hma
+    refine stackAgrees_release h hnr hev (hu.unread s st hst) (hu.dests s st hst) hrel hpart ?_ hag
+    have := hu.off s st hst
     rwa [if_pos rfl] at this
   · rw [if_neg hts] at hst''
     subst hst''
@@ -2176,10 +2173,7 @@ theorem allAgree_endOfLife {R : Realized C P Ty} {m m' : Machine P} {s : StrandI
   by_cases hts : t = s
   · rw [if_pos hts] at hst''
     subst hst''
-    rw [hts] at hma
-    have hat : a = st := Option.some.inj (hma.symm.trans hst)
-    subst hat
-    refine stackAgrees_inert hstore hev ?_ (hall' hnem s a hma)
+    refine stackAgrees_inert hstore hev ?_ (hall' hnem s st hst)
     intro q hq
     rw [hp, pendingPlaces_endOfLife] at hq
     show q ∈ pendingPlaces (pend ++ tail)
