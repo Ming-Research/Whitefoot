@@ -2060,6 +2060,20 @@ and block 11's `UninhabitedBodyDerivesAll` read `stateAtEntry` and now read
 this form. `callContinuation` maps a postcondition invariant's binder in the
 same way, which is block 9's to judge.
 
+`ReadMapMeans` asks the clause it rewrites to be formed at some place
+(`MapSource`). `EntrySig.formed` checks each invariant in its binder's frame
+(`carriedFormed`), and that does not give the substituted clause's formation
+as a requirement: the substitution replaces each read of the binder by a
+longer term, so a clause at REL-5's size limit is formed and its rewrite is
+not. The entry state therefore adds only a substituted clause formed as a
+requirement of the signature's parameters, and requests only its reads. A
+signature whose rewrite is not formed keeps its other facts, and its
+arrivals stay within `EntryCovered`; strengthening `EntrySig.formed` instead
+would have left those signatures outside the theorem. The names the entry
+state maps are those its clauses read, the invariants' included, and the root
+of each read it requests, the names `ValuesForCovered` asks to contain
+those roots; before, an invariant's constants were requested and not named.
+
 ## The table of conjuncts
 
 Each row traces a statement's conjuncts to its premises, the laws of

@@ -927,26 +927,29 @@ carry, in the order REL-3's rows give, as facts over the parameters' values
 there. A parameter's type invariant is its clause with the binder replaced by
 the parameter, a reference parameter's by its referent, read as a
 requirement is: the reads `valuesFor` gives the clause are the ones it was
-asked for. A clause that reads what the state has no value of, such as the
-referent of a reference of several paths, adds no fact (`State.addRead`). -/
+asked for, and the names it maps are those the clauses read and the root of
+each read requested. Only a substituted clause formed as a requirement of the
+signature's parameters is added: formation in the binder's frame does not
+carry over a rewrite that changes the clause's size. A clause that reads what
+the state has no value of, such as the referent of a reference of several
+paths, adds no fact (`State.addRead`). -/
 def stateAtEntry (σ : StateSetting) (sig : EntrySig σ) : State σ :=
   let st := entryRoots σ sig
   let reqs := sig.contract.requires
+  let ctx := { sig.ctx with params := sig.params.map fun (x, ty, _) => (x, ty) }
   let invs := (invariantPositions σ.toRelSetting sig.ctx).filter (·.2.2 == .requirement)
-  let invClauses := invs.map fun (x, c, _) =>
+  let invClauses := invs.filterMap fun (x, c, _) =>
     let (binder, s) := σ.carriedClause c
     let isRef := sig.params.any fun (y, _, r) => y == x && r
-    (x, isRef, binder, s)
-  let names := (reqs.flatMap Stated.names ++ invClauses.map (·.1)).eraseDups
-  let uses := reqs.flatMap Stated.readUses ++ invClauses.flatMap fun (x, isRef, binder, s) =>
-    let term := if isRef then Term.deref (.name x) else .name x
-    (s.substMany [(binder, term)]).readUses
+    let s := s.substMany [(binder, if isRef then Term.deref (.name x) else .name x)]
+    if (statedFailure σ.toRelSetting ctx .requirement s).isNone then some s else none
+  let uses := (reqs ++ invClauses).flatMap Stated.readUses
+  let names := ((reqs ++ invClauses).flatMap Stated.names ++ uses.map (·.root)).eraseDups
   let (st, m) := st.valuesFor names st.rootVer (some uses)
   let st := reqs.zipIdx.foldl (fun st (s, i) =>
     st.addMapped s!"entry requirement {i}" s m .entry) st
-  invClauses.zipIdx.foldl (fun st ((x, isRef, binder, s), i) =>
-    let term := if isRef then Term.deref (.name x) else .name x
-    st.addMapped s!"entry invariant {i}" (s.substMany [(binder, term)]) m .entry) st
+  invClauses.zipIdx.foldl (fun st (s, i) =>
+    st.addMapped s!"entry invariant {i}" s m .entry) st
 
 namespace State
 
