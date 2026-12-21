@@ -29,7 +29,7 @@ theorem fineEnd (x : Machine P) (act : ActId) : ∀ k ∈ activationEnd x act, F
   fun k hk => Fine.of_nonAcc (activationEnd_nonAcc x act k hk)
 
 /-- A last return adds at most the scope end of the activation it ends. -/
-theorem fineLast (h : Adds (Fine z) m n) (s : StrandId) (act : ActId) :
+theorem fineLast {n : Machine P} (h : Adds (Fine z) m n) (s : StrandId) (act : ActId) :
     Adds (Fine z) m (n.lastReturn s act) := by
   rcases Machine.lastReturn_cases n s act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
   · exact h
