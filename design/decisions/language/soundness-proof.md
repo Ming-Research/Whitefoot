@@ -433,6 +433,10 @@ The ordered replay at a nested join has seven parts: the counterexample to the o
 A later child's ordinary inputs at a cut are proved in five parts: the statements and composition, then the child run's sources, its reference locality, agreement at launch and siblings apart.
 - rejected: an agent proposed proving all five parts in one item; the architect rejected it for the owner, because several thousand lines would be written in sequence, a stalled part would hold up the rest, and one review would carry them all.
 
+### decision child-run-sources-proof-has-two-parts
+The child run's sources are proved in two parts: the corrections with the fields that need no walk of the isolated run, then that walk with the four fields that do.
+- replaced: proving the child run's sources in one item was on main; the architect changed it for the owner, because the proved fields and the held/kept correction would wait for several thousand lines of new walk proof, and #1596 and other work that depends on the correction would wait too.
+
 ### decision object-comparison-at-a-nested-join-has-five-parts
 The objects at a nested join have five parts: the replay's handed-on relation with the statements and composition, then proofs of lifetime facts, inputs at a cut, frozen values and private words.
 - rejected: an agent proposed three parts, the correction with the lifetime facts, the inputs with the frozen values, and the words; the architect rejected it for the owner, because the correction would wait for the lifetime proofs and the inputs and frozen values could not be written at once.

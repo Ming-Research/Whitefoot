@@ -13,11 +13,13 @@ file proves these of its fields:
   invariants all take;
 * `members`: the run keeps the members the launch lists (`ChildSources.members`);
 * `targets`: no access of the run overlaps a target (`ChildSources.targets`);
-* `events`, `origin`, `covered`: every event the run appends is of the
-  child's strand under an origin the child is a prefix of
-  (`ChildSources.origin`), so `ObligationsSound`'s conclusion at the run's last
-  machine applies to each access of the run that is not an object's cleanup
-  (`ChildSources.covered`);
+* `events`, `origin`: every event the run appends is of the child's strand
+  under an origin the child is a prefix of (`ChildSources.origin`);
+* `covered`, `coverAt`: `ObligationsSound`'s conclusion at the run's last
+  machine then applies to each access of the run that is not an object's
+  cleanup, and so does the cover by the rows' views of each taken member of
+  the launch below the child. These are lemmas, not fields: `origin` gives them
+  (`JoinSiblingsApart.coverAt` is the same step for the child's own key);
 * `siblings`: the cover gives each access either storage the child owns,
   which no other entry of the launch owns, or storage no member of the same
   site owns (`ChildSources.siblings`).
@@ -26,8 +28,7 @@ Not proved here: `own`, `held`, `kept` and `cells`. Each needs facts about the r
 run executed, where it stood in its holding and its redirects, and the
 locality of the references it held, which no invariant of #1119 or #1120 gives
 of a run alone (`Lineage.State` and `Lineage.Preserves` are stated of actual
-runs, and `PlaceSource.Inv` keeps no reaches). `coverAt` gives the cover by
-the rows' views of each taken member of the launch below the child.
+runs, and `PlaceSource.Inv` keeps no reaches).
 -/
 
 namespace Kernel
@@ -176,9 +177,9 @@ theorem origin (ctx : JoinOrderInputs c env J V den T m y k st b ids n start aft
   rw [tr, List.getElem?_append_right ge] at there
   exact (ok e (List.mem_of_getElem? there)).2
 
-/-- `ChildSources.covered`: each access of the run that is not an object's
-cleanup is a program access of an origin the child is a prefix of, which
-`ObligationsSound` covers. -/
+/-- Each access of the run that is not an object's cleanup is a program
+access of an origin the child is a prefix of, which `ObligationsSound`
+covers. -/
 theorem covered (ctx : JoinOrderInputs c env J V den T m y k st b ids n start after next t)
     {z : StrandId} (hz : z ∈ ids) {key : MemberKey} {child : Strand P} {u : Machine P}
     (position : MemberPosition c env m z key child b.start u) :
@@ -229,7 +230,7 @@ theorem siblings (ctx : JoinOrderInputs c env J V den T m y k st b ids n start a
       (ko.trans launch.1.symm) (ks.trans (by rw [launch.2.1, launch.1])) own'
 
 /-- The cover by the rows' views of the starter's and its ancestors' members:
-`ChildSources.covered` speaks of every taken member of the run that lies
+`EnclosingCover` (`covered`) speaks of every taken member of the run that lies
 below the child, and `members` keeps every member of the launch, so each
 taken member of the launch below the child covers the access (#1597). -/
 theorem coverAt {z : StrandId} {u : Machine P} {a : Access}

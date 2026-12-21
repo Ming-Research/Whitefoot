@@ -836,7 +836,8 @@ MemberJoinPaths L12 proved memberJoinPaths
 # #1161 ConcurrencyProof/JoinInputs.lean composes it from the four statements
 # below (`memberJoinInputs_of`).
 MemberJoinInputs L12 open
-# #1595 ConcurrencyProof/JoinChildSources.lean
+# #1595 ConcurrencyProof/JoinChildSources.lean proves members, targets, siblings and
+# origin; own, held, kept and cells go to the walk item.
 MemberChildSources L12 open
 # #1596 ConcurrencyProof/JoinChildLocal.lean
 MemberChildLocal L12 open

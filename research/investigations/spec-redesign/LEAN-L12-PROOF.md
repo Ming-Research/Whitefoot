@@ -2332,7 +2332,7 @@ the others only as premises:
 
 | Item | File | Statement |
 | --- | --- | --- |
-| #1595 | `JoinChildSources.lean` | `MemberChildSources`: over the whole isolated run of a child from the actual launch, the run keeps the launch's members, an ordinary access is to the child's own storage or to a place the starter's redirects reach, accessed state is held by the starter, no cleanup releases held state, no access overlaps a target and no ordinary access is to a sibling's own storage (`ChildSources`). |
+| #1595 | `JoinChildSources.lean` | `MemberChildSources`: over the whole isolated run of a child from the actual launch, the run keeps the launch's members, an ordinary access is to the child's own storage or to a place the starter's redirects reach, accessed state is held by the starter or born under the child, no cleanup releases held state, no access overlaps a target and no ordinary access is to a sibling's own storage (`ChildSources`). |
 | #1596 | `JoinChildLocal.lean` | `MemberChildLocal`: a binding the run accesses outside the child's own storage lies on the starter's side of every context. |
 | #1597 | `JoinLaunchInputs.lean` | `MemberJoinLaunchInputs`: the isolated launch `after` agrees with the actual launch at every ordinary access of the child's return outside its copies. |
 | #1598 | `JoinSiblingsApart.lean` | `MemberJoinSiblingsApart`: neither the child's argument bindings nor those accesses are under the footprint of a sibling's run from the actual launch (`SiblingApart`). |
@@ -2422,57 +2422,100 @@ compares `.state o` where `z <+: o.1`, and `OwnRoot` calls such storage the
 member's own. `Fixtures/ConcurrencyCounterexamples.lean` (`memberCreates`) runs
 a site whose first member creates a shared object and returns: the child's
 return has an access at the state of an object the starter does not hold (the
-old statement is false of it), and every such access names an object born
-under the child (`z <+: o.1`, the corrected statement).
+old statement is false of it), and every such access names an object the
+starter holds or one born under the child that the actual launch does not have
+(the corrected statement).
 
-The correction is `held : o ∈ b.starter.reach.holding ∨ z <+: o.1`. Two things
-follow in the same change. `JoinReplayInput.places` asks for agreement at every
-access of the return outside the copies, so a later child's creation write at
-`.state o` still has to agree at a cut. The replay's `other` compares only
-storage the starter holds, so the agreement comes from the object's absence:
-`JoinChildrenFresh` (#1599) gives no object `o` at the launch and at every cut
-before the child's turn, and the new open statement `AbsentStateRootsEmpty`,
-beside `AbsentRootsEmpty` and of the same form, gives no state root where there
-is no object. `memberJoinInputs_of` and `MemberJoinLaunchInputs` (#1597) take
-both as premises. `MemberChildLocal` (#1596) reads only `¬ OwnRoot z root` and
-`MemberJoinSiblingsApart` (#1598) is unaffected (`z <+: o.1` and `z' <+: o.1`
-do not both hold for distinct entries of the launch), so neither changes.
-`ChildSources` also takes the views and denotations of the site and gains a
-field `covered`, that every access of the run is within the child's enclosing
-cover (`EnclosingCover`), which #1164 reads.
+The correction is `held : o ∈ b.starter.reach.holding ∨ (z <+: o.1 ∧
+b.start.obj? o = none)`, and `kept` concludes `o ∉ b.starter.reach.holding ∧
+(b.start.obj? o = none → z <+: o.1)`. The absence from the launch is what
+main's #1598 needs. Its proof read `held` as the starter's holding and `kept` as
+'a sibling releases none', so a sibling `z'` that releases an object `z`
+created would break it; with the two refinements, `z' <+: o.1` and `z <+: o.1`
+cannot both hold for distinct entries, which are equally deep, and only its
+release case changed (7 lines). Both refinements follow from the solo run's
+creation step (`Inv.absent`, and an object that exists at the launch exists
+later) and from `ObjectPlaces`'s account of where an object of a run comes
+from.
 
-**What #1595 has proved and what it still needs.** Proved in
-`JoinChildSources.lean` (`ChildRun`): an entry's strand is new at the launch
-(`newKey`), so the key of a child's position is the launch's own (`starts`);
-the run keeps every member the launch lists (`members`, from
-`PlaceSource.soloMembers`); no access of the run overlaps a target (`targets`,
-from `MemberSite.Contributions` at the actual copies); every event the run
-appends is of the child's strand under an origin the child is a prefix of
-(`events`, `origin`, from `PlaceSource.soloEvents`, which reads the events a
-solo step appends off its row, release, end of life or drop); every access of
-the run that is no cleanup lies in the child's enclosing cover (`covered`, from
-`ObligationsSound` at the run's last machine); and no ordinary access is to
-storage another entry of the launch owns (`siblings`: the cover gives storage
-the child owns, which equally deep origins cannot share, or storage no member
-of the site owns). The access cover by the rows' views of the starter and its
-ancestors follows from `covered` and `members` (`coverAt`).
-`MemberChildSources` itself is open in `own`, `held`, `kept` and `cells`. Each
-needs the run's reach (the holding stays the starter's, the redirects are
-nested layers over the child's copies and the starter's) and the locality of
-the references the run holds (`Lineage.Roots`, `Local`) at every machine of the
-run alone. The invariants of #1119 (`Lineage.State`, `Preserves`) are proved of
-actual runs, `PlaceSource.Inv` keeps neither reaches nor locality, and
-`JoinWrites.stepMoves` classifies only writes; that walk is new.
+Two more things follow in the same change. `JoinReplayInput.places` asks for
+agreement at every access of the return outside the copies, so a later child's
+creation write at `.state o` still has to agree at a cut. The replay's `other`
+compares only storage the starter holds, so the agreement comes from the
+object's absence: `JoinChildrenFresh` (#1599) gives no object `o` at the launch
+and at every cut before the child's turn, and the new open statement
+`AbsentStateRootsEmpty`, beside `AbsentRootsEmpty` and of the same form, gives
+no state root where there is no object. `memberJoinInputs_of` and
+`MemberJoinLaunchInputs` (#1597) take both as premises. `MemberChildLocal`
+(#1596) reads only `¬ OwnRoot z root` and does not change.
 
-Main's #1598 reads `held` and `kept` in its proof, which the correction above
-changed: it took `held` to give a state object the starter holds, and
-`kept` to say a sibling releases none. A sibling `z'` that releases an object
-`z` created would break that, so `held`'s second case also says the object is
-absent from the actual launch, and `kept` says a released object absent from
-it belongs to `z'`'s subtree; two distinct entries are equally deep, so they
-cannot both be prefixes of the object's origin. Both facts follow from the
-solo run's creation step and from `ObjectPlaces`'s account of where an object
-of a run comes from.
+**What #1595 proved.** In `JoinChildSources.lean` (`ChildRun`): an entry's
+strand is new at the launch (`newKey`), so the key of a child's position is the
+launch's own (`starts`); the run keeps every member the launch lists
+(`members`, from `PlaceSource.soloMembers`); no access of the run overlaps a
+target (`targets`, from `MemberSite.Contributions` at the actual copies); every
+event the run appends is of the child's strand under an origin the child is a
+prefix of (`events`, `origin`, from `PlaceSource.soloEvents`, which reads the
+events a solo step appends off its row, release, end of life or drop); and no
+ordinary access is to storage another entry of the launch owns (`siblings`:
+the cover gives storage the child owns, which equally deep origins cannot
+share, or storage no member of the site owns).
+
+The cover needs no field. `ChildRun.covered` is `ObligationsSound` at the run's
+last machine applied to an access whose origin `origin` puts under the child,
+and `ChildRun.coverAt` takes each taken member of the launch below the child
+from it and from `members`; `JoinSiblingsApart.coverAt` is the same step at the
+child's own key. #1597's cover by the rows' views of the launch's taken
+members below the child is therefore `ChildRun.coverAt` over
+`ChildRun.covered`, with `origin` as their only premise, and #1164 reads the
+same two lemmas.
+
+**What the walk item has to prove.** `MemberChildSources` is open in `own`,
+`held`, `kept` and `cells`. Each needs one walk over every machine of
+`StepsAlone c env.solo z _ b.start _` that keeps the strand's reach (the holding
+stays the starter's, the redirects are nested layers over the child's copies
+and the starter's) and the locality of the references the run holds
+(`Lineage.Roots`, `Local`, `Redirects`); the invariants of #1119
+(`Lineage.State`, `Preserves`) are proved of actual runs, `PlaceSource.Inv`
+keeps neither reaches nor locality, and `JoinWrites.stepMoves` classifies only
+writes, so the walk is new (1500 to 3000 lines estimated). #1596 needs the same
+locality: state it as public reusable lemmas, and whichever of the two items
+merges later checks the combined commit. Particulars:
+- `held`: a row operand is checked by `Access.defined` and `admitted` needs
+  `holding.contains o`, so the holding along the run gives the first case; the
+  other `.state o` access is the creation write (`createdOutput`), `o =
+  (f.origin, creations)`, `z <+: f.origin`, `Inv.absent` at the creating
+  machine, and an object that exists at the launch exists later, so the
+  second case.
+- `kept`: a cleanup needs the object to exist in the run, so a public wrapper of
+  `ObjectPlaces.solo` (`life n o ≠ none → life start o ≠ none ∨ y <+: o.1`,
+  private in `MemberObjectPlaces.lean`) gives the second conclusion. For
+  `o ∉ b.starter.reach.holding` the holder is not the starter:
+  `Strand.reach` gives `within` when `holding` is empty, and `handlesHeld`
+  counts only `st.holding`. `State.support` and `State.positive` find the
+  holder `r` and a positive count, but take `Ordinary.State m u`
+  (`MemberOrdinaryPath.lean:100`), which `ChildRun.newKey`'s `Lineage.State`
+  is not, and whose only proof along a run is the private `along`; a public
+  lemma in `MemberOrdinaryPath.lean`, built from `advances` and `along` as
+  `onPath` is, must give `Ordinary.State` or the holder conclusion at
+  `b.start` (inferred; confirm `along`'s hypotheses from `launch`). Then `r`
+  keeps `o` in its `holding` through the run (`r ≠ z`, because the child's
+  `holding` stays `[]` and `SoloRow` excludes `atomicBegin`, and a solo step
+  changes no other strand), `soloHandles` gives `handlesHeld ≥ 1`, and no end
+  of life of `o` ran.
+- `own`: a binding `(x, j)` an access names has `x <+: o` for the frame origin
+  `o` with `z <+: o`, so `z <+: x` or `x` lies strictly above `z`; the second
+  case is `b.starter.reached p` by `Sound.safe`, `Local.redirect`,
+  `Local.under`. First check that `Roots` is preserved by every control kind
+  from `SoloRow`'s `RowSources` instead of `RowsStayLocalIn`; if it needs the
+  actual-run fields of `State`, fall back to a closure invariant over held
+  references.
+- `cells`: the least checked claim: an ordinary access is at `p.redirectBy
+  r.redirect` (`Operands`) or under a place a held reference selects
+  (`LocalTo`), and the child's redirect holds `(cl.cell, copy)`, so neither is
+  covered by the original cell; check it against `Local.redirect` and
+  `Cell.copyAccess` first.
+Nothing marks `MemberChildSources` proved.
 
 **Replay in entry order (#1163).** `JoinSegments.lean` proves
 `MemberJoinSegments` by induction over the remaining entries. At each cut
