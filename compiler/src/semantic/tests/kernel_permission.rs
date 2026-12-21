@@ -1084,3 +1084,19 @@ fn a_certificate_without_steps_in_a_function_with_requirements_is_not_posed() {
     let (apart, report) = certified(&bounded_with(""), "scatter_bounded");
     assert_eq!(apart, Some(Apart::NotPosed), "{report}");
 }
+
+/// `KEPT_INDEX_APART` after a statement that copies the second element of
+/// `idx` over the first: the loop then reads an `idx` that holds one slot twice.
+const COPIED_INDEX_APART: &str = "fn copy_scatter(idx: &[u64], pos: &[u64], out: &[u64]) -> result: unit writes(idx), writes(out) contract {\n  requires 2_u64 <= idx^.len;\n  requires pos^.len == out^.len;\n  requires forall bounded(k in 0_u64..idx^.len): idx^[k] < out^.len;\n  requires forall inv(k in 0_u64..idx^.len) when idx^[k] < out^.len: pos^[idx^[k]] == k;\n} {\n  set idx^[0_u64] = idx^[1_u64];\n  let count = idx^.len;\n  for (\n    k in 0_u64..count,\n    apart(i, j) {\n      use inv(i);\n      use inv(j);\n    }\n  ) {\n    let e = idx^[k];\n    set out^[e] = k;\n  }\n  return unit;\n}\n";
+
+/// [PRF-1, STATE-1] a step reads the storage in the loop's entering state: the
+/// instances of `inv` are about the `idx` the function was entered with, and
+/// the statement before the loop gives the iterations 0 and 1 one slot to write,
+/// so no step separates them. The certificate holds only if a step is read at
+/// a version that is not the one the loop reads.
+#[test]
+fn a_write_before_the_loop_leaves_the_steps_unable_to_separate_what_it_reads() {
+    let (apart, report) = certified(COPIED_INDEX_APART, "copy_scatter");
+    assert!(report.contains("outcome is accepted"), "the fixture is accepted: {report}");
+    assert!(!matches!(apart, Some(Apart::Holds)), "{apart:?}: {report}");
+}
