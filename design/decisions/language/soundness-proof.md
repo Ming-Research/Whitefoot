@@ -396,6 +396,10 @@ L4 lists source uses in order by one operation for initialization, assignment, r
 Part L4's Lean model checks that the path or cover anchor has no referent step left when attributing an access to an effect row.
 - rejected: an agent proposed checking every written place when forming the program instead; the architect rejected it for the owner, because catching undeclared names there would also require proving that resolution survives rebinding, joins, loops and calls.
 
+### decision l4-row-cover-refuses-writes-of-named-constants
+L4's row cover refuses each write, consumption, update target and substituted writes entry rooted at a named constant, as CONST-2 and SET-1 state.
+- rejected: an agent proposed proving constant-rooted destinations in the call and return proofs; the architect rejected it for the owner, because that proves cases of programs the specification refuses, and their return still writes undefined.
+
 ### decision l4-formation-roots-are-judged-as-slot-path-roots
 Part L4's shared realization premise `evTyped` judges a reference formation's root as a slot path's (`slotRootTyped`), so a direct entry target needs a parameter the row reaches.
 - rejected: an agent proposed it as a program premise of `RowHeldFit` and `RowEventsAgree` only, as release takes its premises; the architect rejected it for the owner, because main's handle count and release proofs read `RowEventsAgree` and would take and pass on the premise.
@@ -625,17 +629,20 @@ Part L4's frame invariant says a frame holds a value whose release does work onl
 - rejected: an agent proposed an invariant of the release block's own, proved for each kind of step, leaving the shared invariant unchanged; the owner rejected it, because that block would redo the three frame blocks' case proofs for one fact, a second similar structure to maintain.
 
 ### decision l4-invariant-types-what-references-select
-Part L4's frame invariant holds, beside `heldFits`, that a place a frame's reference selects has the type its root's binding gives, a statement's binding for a state, or is rooted at a constant.
+L4's frame invariant holds, beside `heldFits`, that a place a reference selects has the type its root's binding or statement gives, read through no primitive or handle, or is rooted at a constant.
 - rejected: an agent proposed that conjunct in place of `heldFits` and of the fit of reached parameters' entry targets, which follow from it; the owner rejected it, because `heldFits`'s merged definition and proofs would be redone, and the derivation is unverified once part of the root is moved out.
+- rejected: an agent proposed a frame invariant conjunct typing each reached entry target by its physical address; the architect rejected it for the owner, because every block keeping the invariant, merged ones too, would prove a second typing kept.
+- rejected: an agent proposed recording each update destination's physical address in the waiting frame; the architect rejected it for the owner, because the waiting proofs would keep one more fact and a destination under another pending copy target stays unproved.
 
 ### decision l4-creation-keeps-waiting-frames-by-a-statement-of-its-own
 Part L4's `CreateStepAgrees` takes `CreateKeepsSuspended` as a premise for the waiting frames after both creation writes, separate from the row's preservation obligation.
 - rejected: an agent proposed that the creation's item prove the waiting frames' part itself, adding two clauses to the shared frame invariant; the architect rejected it for the owner, because every block keeping the invariant would prove them, and the waiting frames' item likely needs them too.
 
 ### decision l4-waiting-frames-hold-what-the-frame-above-writes
-Part L4's frame invariant holds that what a frame above may write is in a waiting frame's bindings, under its `writes` entries or in no binding, apart from its valid references and in no dead binding.
+Part L4's frame invariant holds that a frame above writes in a waiting frame's bindings, under its `writes` or at no binding or constant root, apart from its valid references and in no dead binding.
 - replaced: a clause that every target the frame above was passed lies under a place the waiting frame's arguments select in the current store was on main; the owner changed it, because it was false of a parameter the row does not reach, and gave none of the facts the waiting frames' proofs need.
 - rejected: an agent proposed that clause limited to the parameters the row reaches; the owner rejected it, because each use would select the arguments again in the written store, and it gives neither cover under the call's written paths nor protection or liveness.
+- rejected: an agent proposed a separate waiting-frame conjunct that no writes entry place of a frame is rooted at a constant; the architect rejected it for the owner, because it is the same induction and every block keeping the waiting frames would prove one more conjunct.
 
 ### decision l4-program-form-closes-scopes-and-lands-results-on-empty-places
 Part L4's program form says scopes agree where edges meet, results land on places owning nothing or primitive, a transfer, join, atomic begin or end stands alone, rows name only reference parameters.
@@ -698,13 +705,15 @@ L4 requires distinct parameter bindings and L3's `LawfulCells` for slot bounds, 
 - rejected: an agent proposed recording segment boundaries in the Lean model so that increasing boundaries keep segments apart; the architect rejected it for the owner, because that rewrites the shared segment description and other blocks' proofs and fixtures, and delays the call proofs.
 
 ### decision l4-call-bindings-are-checked-in-the-shared-premises
-Part L4 checks reference arguments for referent steps, storage and range element types, field layout, bounds and newly selected variants at the call, and exact targets including range bases and order.
+Part L4 checks reference arguments at the call for referent steps, storage and element types, layout through no primitive or handle, bounds, new variants, and exact targets with range bases and order.
 - rejected: an agent proposed extra premises on the call proof alone until composition; the architect rejected it for the owner, because other blocks would still admit overwritten parameters and changed ranges, and composition would require changing and checking the call proof's interface again.
 - rejected: an agent proposed deferring shared checks of storage types and argument bounds by assuming them in the call proof; the architect rejected it for the owner, because other blocks would still admit vacant slots and composition would need to redo the checks.
 - rejected: an agent proposed assuming correct referent steps in the call proof alone; the architect rejected it for the owner, because other blocks could still pass nonexistent fields and composition would have to change and recheck the call proof's interface.
 - rejected: an agent proposed assuming the active variant in the call proof alone; the architect rejected it for the owner, because other blocks could still select a field of the old variant and composition would have to change and recheck the proof's interface.
 - rejected: an agent proposed requiring consistent field lists throughout the type table; the architect rejected it for the owner, because checking layout at calls suffices and a global requirement would change parallel proofs and fixtures.
 - rejected: an agent proposed requiring an element type for every range origin throughout the type table; the architect rejected it for the owner, because checking each selection at calls covers empty ranges too and avoids changing the shared type assumptions of parallel proofs.
+- rejected: an agent proposed proving that a row keeps the variant and slot a reference argument's target selects; the architect rejected it for the owner, because that adds an open statement of unknown size to keep a check admitting places no program names.
+- rejected: an agent proposed refusing steps from a primitive or handle in the shared static step typing; the architect rejected it for the owner, because it changes place typing that many merged proofs and the sealing model read, and no other proof needs it.
 
 ### decision l4-updates-check-the-destination-at-the-call
 L4 checks an update target's field layout and newly selected variants and requires the saved destination to be the single place selected at the call, whether the first argument is copied or moved.

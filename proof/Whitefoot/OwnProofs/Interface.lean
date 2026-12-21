@@ -2660,6 +2660,28 @@ def ReturnAgrees : Prop :=
     R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
     R.result m st f = .ok store evs (.ret r) → R.AllAgree m'
 
+/-- Block F, part 3 (#930): a realized row step that returns to a caller
+waiting at an update keeps the invariant: the caller resumes with the
+result written to the place its update's target resolved to at the call,
+which may lie inside a binding, a reference argument's target or a place a
+reference selects of any waiting frame. -/
+def UpdateReturnAgrees : Prop :=
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (R : Realized C P Ty) (m m' : Machine P) (s : StrandId)
+    (st : Strand P) (f g : Frame P) (fs : List (Frame P)) (store : Store) (evs : List RowEvent) (v : Owned)
+    (d : Place) (fn j fi k next : Nat) (t : Ty) (b : Body Ty) (node : Node Ty) (prev : Machine P)
+    (sid : StrandId) (caller : Strand P) (site : Frame P) (post : Store) (events : List RowEvent) (entry : P)
+    (args : List (String × Held)) (p : RPlace Ty) (as : List (Arg Ty)) (ws : List (RPlace Ty)),
+    R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: g :: fs →
+    R.result m st f = .ok store evs (.ret [v]) → f.dests = [d] → R.nodeOf f.point = some (fn, j) →
+    fitsTy R.tc t v = true → R.nodeOf g.point = some (fi, next) → (next ∈ node.succ ∨ node.back = some next) →
+    R.prog[fi]? = some b → b.nodes[k]? = some node → RunningFrame R.code R.env prev sid caller site →
+    R.nodeOf site.point = some (fi, k) → site.act = g.act →
+    R.result prev caller site = .ok post events (.call entry args [d] g.point) →
+    node.evs.getLast? = some (.update p fn as ws) → b.placeTy R.tc p = some t →
+    argumentLayoutTyped R.tc b p = true →
+    variantsProved (fun q => q.holds R.tc (R.val prev site) post site.act) p = true →
+    resolvePlace R.tc b (R.val prev site) post site.act p = some (.one d) → R.AllAgree m'
+
 /-- A realized row step that starts a strand keeps the invariant: the
 starting frame goes on at its node's successor, its arguments moved or copied
 into the started strand, whose one frame agrees with the state on entry to

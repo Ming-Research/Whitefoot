@@ -9110,6 +9110,97 @@ store `slotInputs` builds, with slot 1 holding a value outside the window,
 fails both the running frame's agreement on entry and the binding's
 `heldFits`. No new premise is needed.
 
+#### The update's destination: walks, constants and argument layout (#930)
+
+The update's entry (`Realized.StepFrom.updateCall`) needs the destination's
+physical address (`RowEdit.addressTy`) for the primitive branch of the take,
+and the fit of each place it passes. Three faults of the model's checks came
+out of that proof. The owner chose a correction of the check in each case.
+
+**Two walks of a place's type (plan_doubts v35, doubt E).** `typedAt` read a
+place's type by `typeAtPath`, which reads the parent's value. `addressTy`
+reads it by the type's layout. They differed exactly where a path steps below
+a primitive or a handle type. No program's path does that [TYPE-12], but
+lawful cells allow it. `walkPrimitiveParts` gives `u64` a field of its own
+type and walks `w.0.0` of a `Pair` whose field 0 holds a one-field record.
+`walkHandleElement` gives the handle `Shared` the element type `u64` and
+walks a slot below it (`OwnershipCounterexamples.lean`). Over the old walk,
+on 462210768
+([run 50798812894](https://github.com/Ming-Research/Whitefoot/actions/runs/50798812894)),
+both gave `typedAt` true with no address, `(true, none)`. Under
+`typed-position-route` (option 1), `typeAtPath` refuses a step from a
+primitive or handle type in both of its step cases (c8148afe5). Both then give
+`(false, none)`, and `CallFill.typed_address` gives the address of every
+typed place rooted at a binding. The struct-field and storage-slot controls
+gave `(true, some "u64")` before and after, and `LawfulCells` is proved for
+both cell tables.
+
+**An update of a named constant (plan_doubts v35).** `constUpdate` is
+`set K.a = h(K.a)` with `K` a `const` item. Over the old row cover, on
+462210768 (same run), it missed no premise. Its run stopped at `h`'s return,
+stuck on `whyWriteUndefined`: a constant admits only reads
+(`Access.admitted`). Under `update-const-target` (option 1), `underRow` has a
+`.constant` arm refusing a written location [CONST-2, SET-1] (c8148afe5).
+`constUpdate` then misses exactly `rowsCover`, and its run is unchanged. The
+controls `constCopy` (a read of `K.a` into a local) and `constRefHeld` miss no
+premise and exit 0.
+
+**A constant passed through a reference (plan_doubts v38, doubt G).**
+`underRow`'s arm sees only a location whose own root is the constant. In
+
+```
+const K: Pair = Pair(a: 1, b: 2);
+fn g(y: &u64) writes(y) { set y^ = h(y^); }
+fn c(w: &Pair) writes(w) { g(&w^.a); }
+fn main() { c(&K); }
+```
+
+`main`'s row cover refuses the call's substituted write of `K`, but `g`'s
+update resolves to a `refParam` location. The proof inside `g` sees only the
+waiting frames. So `coverHeld` (`Interface.lean`) no longer admits a
+constant-rooted write of the frame above outright: a write of the waiting
+frame must cover it (064577512). `waitsAtCall` proves the arm through
+`Cover.constantSelected`. `writesNotConstant` inducts down `SuspendedAgree`
+to the root frame, which writes nothing (`StackBelow.bottomWrites`), so no
+frame writes a constant. `RowContext.updateNotConstant` gives it for the
+update's destination. This is `const-writes-carried`, option 1. The merged
+keepers of `waitsHeld` needed no change.
+
+**Payload and element steps of an argument (plan_doubts v36, doubt F).**
+`argumentLayoutTyped` asked a field step's parent to be neither primitive
+nor a handle, but asked nothing of a payload or element step's parent.
+`CopyAt.slot` and `CopyAt.advance`'s payload step need that fact, under the
+corrected walk, to type the place below. `layoutPrimitivePayload` gives `u64`
+the variant `[u64]` and checks `y^.0.payload(0, 0)` of a `Pair`.
+`layoutHandleElement` checks `y^.1[0]` of a `BoxHandle`, whose field 1 is the
+handle `Shared`, with `Shared` given the element `u64`. Over the old clause,
+on 5837d8016
+([run 50808335436](https://github.com/Ming-Research/Whitefoot/actions/runs/50808335436)),
+the check gave `(true, true)`. Under `call-layout-parts` (option 1), payload
+steps and every element step carry the guard (922763826), and both give
+`(false, false)`. The struct-field, enum-payload and storage-index controls
+gave `[true, true, true]` before and after.
+
+**A reached entry target inside the destination.** The plan expected to
+carry the fit of a reached entry target strictly inside an update's
+destination along the old value's walk. Two cases cover it. After a take, a
+place strictly inside the destination has no typed position
+(`taken_untyped`). For a copy update, `rowsApartHeld` and the distinct slots
+of one range leave a written place covering no other reached entry target
+(`RowContext.writeCoversEntry`). So such a target is the destination itself.
+`copyNested` and `copyInside` (`OwnershipTesting.lean`) are the instances. In
+`copyNested`, `f(&r, &r.s, &r.s.n)` makes `set y^ = h(y^, &p^)`, passing a
+place around the destination. In `copyInside`, `set y^ = h(y^, &y^.a)` passes
+a field inside it, which `h` reads. Both expect `h`'s entry to agree and the
+run to exit 0.
+
+The changed fixtures' green values above come from e183b42b2
+([run 50821218445](https://github.com/Ming-Research/Whitefoot/actions/runs/50821218445)),
+where all six proof stages exit 0. That run predates the update return's
+separate statement (`UpdateReturnAgrees`) and the two copy fixtures. No other
+expectation changed with these corrections. `popBeforeWrite`'s expectation is
+recorded above.
+
 ### Block H's instances in item 942
 
 The Lean model admitted two inputs that the draft excludes. The `proof`
@@ -11365,7 +11456,7 @@ discharges the hypotheses.
 | --- | --- | --- | --- |
 | 1 (item 819) | `Realizes.lean`, `OwnStatements.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Calls.lean` | the five corrections: a premise on a body's names, a premise that no program writes a measure [TYPE-2] or forms a reference at one, the constants premise stated of the start's store and read by every step obligation (`Reached`), the clause for waiting frames (cover, protection, liveness) in place of `argsHeld`, and the typed-position conjunct of `frameAgrees`; the running frame's agreement as a hypothesis of `SuspendedFramesAgree`; `FramesAgree` as a premise of `EffectCover` and `CallAliasing`; the statement `WritesUnderRow`; and `OtherStepsAgree` | none |
 | 2, the cover (item 929) | `OwnProofs/Cover.lean` | `WritesUnderRow` and `EffectCover` from one place selected by a write entry below an entry target | none |
-| 3, calls and returns (item 930) | `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514) | Entry takes `RowEventsAgreeShared`, `SuspendedFramesAgree`, `RowBoundaryWitnesses` and `RowCallApart`. Update separation takes `RowBoundaryWitnesses`. Return takes `SuspendedFramesAgree`. |
+| 3, calls and returns (item 930) | `CallSteps.lean`, `CallAccess.lean`, `CallReplay.lean`, `CallProjection.lean`, `CallPosition.lean`, `CallFill.lean` in `OwnProofs/` | Sequential cases of `CallEntryAgrees`, `UpdateEntryApart` and `ReturnAgrees` (other programs belong to item 1514) | Entry takes `RowEventsAgreeShared`, `SuspendedFramesAgree`, `RowBoundaryWitnesses`, `RowBoundarySelected` and `RowCallApart`. Update separation takes `RowBoundaryWitnesses`. Return takes `SuspendedFramesAgree` and `UpdateReturnAgrees`, the return to a caller waiting at an update, stated open for a later item. |
 | 4, shared corrections (item 931) | `OwnStatements.lean`, `Realizes.lean`, `proof/Fixtures/OwnershipTesting.lean` | Resume edges, actual reference arguments and checks of the originating call, transfer, binding and update records | No theorem |
 | 4, waiting conditions (item 1082) | `Realizes.lean`, `OwnProofs/Interface.lean`, `OwnProofs/Waiting.lean`, ownership fixtures | Call and update checks, the waiting relation, preservation under narrower writes and the implication for `UpdateEntryApart` | Selection of the callee's writes and soundness of the comparison at the call |
 | 4, older callers (item 1146) | `OwnProofs/` | `WaitingStackOrder` excludes references and saved destinations into newer activations | Realized reachable executions, with the machine's well-formedness if needed |

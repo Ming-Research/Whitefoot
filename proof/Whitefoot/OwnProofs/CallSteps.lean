@@ -11356,23 +11356,8 @@ end
 ends the strand, a caller without a destination resumes, and a caller
 with one resumes with the result written to its binding or to the place
 its update saved. -/
-theorem returnAgrees_of_obligations (hw : SuspendedFramesAgree) [Code C P] [DecidableEq Ty]
-    (R : Realized C P Ty) (hseq : R.prog.sequential = true)
-    (updates : ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f g : Frame P) (fs : List (Frame P))
-      (store : Store) (evs : List RowEvent) (v : Owned) (d : Place) (fn j fi k next : Nat) (t : Ty)
-      (b : Body Ty) (node : Node Ty) (prev : Machine P) (sid : StrandId) (caller : Strand P) (site : Frame P)
-      (post : Store) (events : List RowEvent) (entry : P) (args : List (String × Held)) (p : RPlace Ty)
-      (as : List (Arg Ty)) (ws : List (RPlace Ty)),
-      R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: g :: fs →
-      R.result m st f = .ok store evs (.ret [v]) → f.dests = [d] → R.nodeOf f.point = some (fn, j) →
-      fitsTy R.tc t v = true → R.nodeOf g.point = some (fi, next) → (next ∈ node.succ ∨ node.back = some next) →
-      R.prog[fi]? = some b → b.nodes[k]? = some node → RunningFrame R.code R.env prev sid caller site →
-      R.nodeOf site.point = some (fi, k) → site.act = g.act →
-      R.result prev caller site = .ok post events (.call entry args [d] g.point) →
-      node.evs.getLast? = some (.update p fn as ws) → b.placeTy R.tc p = some t →
-      argumentLayoutTyped R.tc b p = true →
-      variantsProved (fun q => q.holds R.tc (R.val prev site) post site.act) p = true →
-      resolvePlace R.tc b (R.val prev site) post site.act p = some (.one d) → R.AllAgree m') :
+theorem returnAgrees_of_obligations (hw : SuspendedFramesAgree) (hu : UpdateReturnAgrees) [Code C P]
+    [DecidableEq Ty] (R : Realized C P Ty) (hseq : R.prog.sequential = true) :
     ∀ (m m' : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (store : Store)
       (evs : List RowEvent) (r : List Owned),
       R.StepFrom m s st m' → st.pending = [] → st.mode = .run → st.frames = f :: callers →
@@ -11389,8 +11374,8 @@ theorem returnAgrees_of_obligations (hw : SuspendedFramesAgree) [Code C P] [Deci
       hrun, hsp, hact, hres, kind⟩ := site
     rcases kind with ⟨as, ws, name, he, decl, rfl⟩ | ⟨p, as, ws, he, ty, lay, var, sel⟩
     · exact h.bindingReturn hseq hw hp hm hs hr hd hpt hb hn hed he decl fit
-    · exact updates m m' s st f g fs store evs v d fn j fi k next t b node prev sid caller site post events entry
-        args p as ws h hp hm hs hr hd hfn fit hpt hed hb hn hrun hsp hact hres he ty lay var sel
+    · exact hu C P Ty R m m' s st f g fs store evs v d fn j fi k next t b node prev sid caller site post events
+        entry args p as ws h hp hm hs hr hd hfn fit hpt hed hb hn hrun hsp hact hres he ty lay var sel
 
 /-- Block F, part 3, at a call of a sequential program: the node's last
 event is an ordinary call (`Realized.StepFrom.ordinaryCall`) or an atomic
