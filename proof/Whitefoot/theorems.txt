@@ -607,6 +607,13 @@ AtomicStackHolds L4 open
 HoldingChangePoints L4 proved holdingChangePoints
 HoldingChangesAreLabelled L4 proved holdingChangesAreLabelled
 StateRootsHeld L4 open
+# #1586 otherExitStacksAgree_of_holding (OwnProofs/ExitOthers.lean) gives this
+# from AtomicStackHolds, StateRootsHeld and RowEventsAgreeShared, for every
+# program: exitStackOrigins, writesUnderRow, reachableWellFormed and the
+# other lemmas it reads are proved. The row stays open until those three
+# statements are proved (#814). Its general part, that a strand's stack keeps
+# the frame invariant across a step that changes no root the strand reads,
+# is OwnProofs/StrandLocal.lean and OwnProofs/StackLocal.lean.
 OtherExitStacksAgree L4 open
 # #1587 scopeExitStepAgrees_of_obligations (OwnProofs/Exits.lean) gives this
 # from RowEventsAgreeShared, SuspendedFramesAgree and OtherExitStacksAgree, for
