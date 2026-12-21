@@ -1367,6 +1367,62 @@ def matchProbeProblems : List String :=
   (if forkPhaseAfterMatch (matchCallProbe "5_u64") == some 1 then []
     else ["the match probe: the join after a match on a call does not fork at the point after the call"])
 
+/-- A `match` of three empty arms, so that its three edges reach one point
+and the arm the run took is the only thing that tells them apart. -/
+def matchThreeEmptyProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  match m {", "    0_u64 => {", "    }", "    1_u64 => {", "    }",
+    "    else => {", "    }", "  }"]
+
+/-- Matches nested in a loop: the first arm sets and continues, the second
+holds a match whose last arm leaves the loop, the third returns. -/
+def matchNestedLoopProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  let k = 0_u64;", "  loop {", "    match m {",
+    "      0_u64 => {", "        set m = 1_u64;", "        continue;", "      }",
+    "      1_u64 => {", "        match k {", "          0_u64 => {", "            set k = 1_u64;", "          }",
+    "          else => {", "            break;", "          }", "        }", "      }",
+    "      else => {", "        return std::process::exit_status(code: 0_u8);", "      }",
+    "    }", "  }"]
+
+/-- A counted loop whose body is a `match` of two empty arms: both edges
+reach the loop's update. -/
+def matchCountedEmptyProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  for (j in 0_u64..2_u64) {", "    match m {", "      0_u64 => {", "      }",
+    "      else => {", "      }", "    }", "  }"]
+
+/-- A loop that ends in a `match` of empty arms, whose edges reach the
+header's next-header input twice from one point. -/
+def matchLastInLoopProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  let k = 0_u64;", "  loop {", "    if k == 1_u64 {", "      break;", "    }",
+    "    set k = 1_u64;", "    match m {", "      0_u64 => {", "      }", "      else => {", "      }", "    }", "  }"]
+
+/-- A counted loop with a `match` whose arm sets from a call that enters a
+function of the source. -/
+def matchCallInArmProbe (first : String) : String :=
+  matchProbeMain [s!"  let m = {first};", "  let k = 0_u64;", "  for (j in 0_u64..3_u64) {", "    match m {",
+    "      0_u64 => {", "        set k = pick(count: k);", "      }", "      else => {", "        set m = 0_u64;", "      }",
+    "    }", "  }"]
+
+/-- The matches the first probes leave out, each run once for each arm: three
+empty arms, matches in matches under `break`, `continue` and `return`, empty
+arms at a counted loop's update and at a loop's end, and a call in an arm; the
+headers of the nested loop and the last-in-loop loop list the writes of every
+arm that reaches them. -/
+def matchCornerProbeProblems : List String :=
+  let writes (text : String) (n : Nat) (roots : List String) : Bool :=
+    (mainHeaderWrites text [[2]]).any fun hs =>
+      hs.length == 1 && hs.all fun ws => ws.length == n && roots.all fun r => ws.any (·.1 == r)
+  (["0_u64", "1_u64", "7_u64"].flatMap fun first =>
+    monitoredRunProblems s!"match of three empty arms from {first}" (matchThreeEmptyProbe first) ++
+    monitoredRunProblems s!"nested matches in a loop from {first}" (matchNestedLoopProbe first) ++
+    monitoredRunProblems s!"match of empty arms in a counted loop from {first}" (matchCountedEmptyProbe first) ++
+    monitoredRunProblems s!"match last in a loop from {first}" (matchLastInLoopProbe first) ++
+    monitoredRunProblems s!"match with a call in an arm from {first}" (matchCallInArmProbe first)) ++
+  (if writes (matchNestedLoopProbe "0_u64") 2 [binderName "m" [0], binderName "k" [1]] then []
+    else ["the match corner probe: the header of nested matches does not list exactly the writes of m and k"]) ++
+  (if writes (matchLastInLoopProbe "0_u64") 1 [binderName "k" [1]] then []
+    else ["the match corner probe: the header of a loop ending in a match of empty arms does not list exactly the write of k"])
+
+
 /-- The places a run evaluates, as a report names them. -/
 def places : List (PlaceKind × String) :=
   [(.requirement, "requires"), (.postcondition, "ensures"),
@@ -1578,7 +1634,8 @@ def main : IO UInt32 := do
     |>.filter fun l => !l.isEmpty && !l.startsWith "#"
   let mut problems : Array String := (monitorProbeProblems ++ referentRootProbeProblems).toArray
   let breakFree ← IO.FS.readFile "../tests/conformance/cases/ent5-pos-break-free-inner-return-kill.wf"
-  problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray
+  problems := problems ++ (headerWritesProbeProblems breakFree).toArray ++ matchProbeProblems.toArray ++
+    matchCornerProbeProblems.toArray
   let mut runCases := 0
   let mut ran := 0
   let mut acceptCases := 0
