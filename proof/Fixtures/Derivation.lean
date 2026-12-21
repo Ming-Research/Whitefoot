@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Derivation
 
 /-!
 # Problems of the one derivation, written out

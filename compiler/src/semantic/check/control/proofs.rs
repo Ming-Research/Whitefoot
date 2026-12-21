@@ -26,7 +26,7 @@ use super::super::super::kernel::certificate::recording::{
     self as certificate_recording, Retired, WrittenCertificate, WrittenPremise, WrittenStep,
 };
 use super::super::super::kernel::relation::recording::Site;
-use super::super::super::kernel::relation::{DomainSide, Operand, Read, Root, Version};
+use super::super::super::kernel::relation::{DomainSide, FormationFailure, Operand, Read, Root, Version};
 use super::super::relation_shadow::{RelationSite, recorded};
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding};
 use super::StatementResult;
@@ -84,9 +84,9 @@ impl<'unit> Checker<'_, 'unit> {
         }
 
         let allowed_values = bindings.keys().copied().collect::<HashSet<_>>();
-        // Every step is recorded before the active checker judges the
-        // target or any step, since it stops at the first that fails.
-        if certificate_recording::active() {
+        // Every step is kept before the active checker judges the target or
+        // any step, since it stops at the first that fails.
+        if certificate_recording::active() || self.keeps_contracts() {
             self.shadow_certificate(context, node, &name, bindings);
         }
         let shadow = self.shadow_relation(
@@ -206,8 +206,9 @@ impl<'unit> Checker<'_, 'unit> {
         ))
     }
 
-    /// Records the certificate written after the local invariant at `node`
-    /// as the new checker reads it [PRF-1, PRF-2], where a test records.
+    /// Keeps the certificate written after the local invariant at `node` as
+    /// the new checker reads it [PRF-1, PRF-2]: in the unit's contract table
+    /// where it is filled, and in a test's recording.
     fn shadow_certificate(
         &self,
         context: FunctionContext<'_, '_>,
@@ -247,11 +248,15 @@ impl<'unit> Checker<'_, 'unit> {
             });
             steps.push(written);
         }
-        certificate_recording::record_certificate(WrittenCertificate {
+        let certificate = WrittenCertificate {
             invariant: invariant.clone(),
             name: name.to_owned(),
             steps,
-        });
+        };
+        if self.keeps_contracts() {
+            self.keep_certificate(context.function.id, certificate.clone());
+        }
+        certificate_recording::record_certificate(certificate);
     }
 
     /// One `proof_use` as written: its premise formed in the local
@@ -291,14 +296,28 @@ impl<'unit> Checker<'_, 'unit> {
                 .ok()?
                 .to_owned();
             let atoms = tree.children_with(list, Production::Atom).ok()?;
-            let values = self.form_atoms_in(site, &atoms);
-            let first_type = match values.as_ref().ok().and_then(|values| values.first()) {
-                Some(Operand::Place(_, CheckedType::Nominal(nominal))) => self.struct_of(*nominal),
+            let arguments = self.form_atoms_in(site, &atoms);
+            // [PRF-2] A pending argument prevents reading the values, but
+            // the first argument's declared type still selects a name.
+            // Recover only its type, retaining the original PRF-1 failure.
+            let lookup = |operands: &[Operand]| match operands.first() {
+                Some(Operand::Place(_, CheckedType::Nominal(nominal))) => {
+                    self.struct_of(*nominal).map(|declaration| (declaration, *nominal))
+                }
+                _ => None,
+            };
+            let first_type = match &arguments {
+                Ok(operands) => lookup(&operands.values),
+                Err(FormationFailure::Pending(_)) => {
+                    let context = CheckContext { pending_reads: None, ..*site.check_context };
+                    let type_site = RelationSite { check_context: &context, ..site };
+                    self.form_atoms_in(type_site, atoms.first_chunk::<1>()?).ok().and_then(|first| lookup(&first.values))
+                }
                 _ => None,
             };
             WrittenPremise::Named {
                 name,
-                values,
+                arguments,
                 lexical: self.lexical_range_fact(site, premise),
                 first_type,
             }
@@ -354,11 +373,12 @@ impl<'unit> Checker<'_, 'unit> {
         let spelling = std::str::from_utf8(tree.token_bytes(*identifiers.first()?).ok()?)
             .ok()?
             .to_owned();
-        let usage = self
-            .types
-            .declarations
-            .use_at(site.check_context, step, LexicalUseRole::ProofValue)
-            .ok()?;
+        let declarations = &self.types.declarations;
+        let roles = &[LexicalUseRole::ProofValue];
+        if let Some(read) = declarations.pending_read(site.check_context, step, roles) {
+            return Some(Multiplicity::Pending(Box::new(read)));
+        }
+        let usage = declarations.use_at_roles(site.check_context, step, roles).ok()?;
         match usage.target() {
             ResolvedTarget::Source {
                 declaration,

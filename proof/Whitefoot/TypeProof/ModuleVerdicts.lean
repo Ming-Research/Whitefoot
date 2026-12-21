@@ -86,6 +86,21 @@ theorem selectedEntryHeader {u : Modules.BoundUnit} {e : Modules.EntryDecl}
 
 end L3
 
+/-- A program that passes module checking passes the argument checks of
+every declaration: the original reports give the inventory, cycle and
+argument checks, and name resolution the rest. -/
+theorem argumentsPass_of_sources (reports : ModuleReportSources) (resolution : ModuleResolutionSources)
+    {pr : Modules.Params} {l3 : L3Params} {sel : Modules.Select} {p : Modules.Program}
+    {u : Modules.BoundUnit} (passed : L3.ModulesPass pr l3 sel p u) : L3.ArgumentsPass pr l3 p := by
+  have original := reports pr l3 sel p u passed
+  have resolved := resolution pr l3 sel p u passed original
+  intro m hm
+  have checked := (original m hm).2
+  refine ⟨checked.inventory, checked.cycles, ?_⟩
+  intro f d hd
+  have names := resolved m hm f d hd
+  exact ⟨names.1, names.2, (checked.declarations f d hd).arguments⟩
+
 /-- Recover argument formation before asking for field types, then use
 the very same inventory and program to witness regularity. -/
 theorem moduleVerdictSources_of_parts (inventory : InventorySources)
@@ -94,14 +109,7 @@ theorem moduleVerdictSources_of_parts (inventory : InventorySources)
   intro pr l3 sel p u passed
   let inv := Inventory.ofProgram pr l3 p
   have original := reports pr l3 sel p u passed
-  have resolved := resolution pr l3 sel p u passed original
-  have args : L3.ArgumentsPass pr l3 p := by
-    intro m hm
-    have checked := (original m hm).2
-    refine ⟨checked.inventory, checked.cycles, ?_⟩
-    intro f d hd
-    have names := resolved m hm f d hd
-    exact ⟨names.1, names.2, (checked.declarations f d hd).arguments⟩
+  have args := argumentsPass_of_sources reports resolution passed
   have allFields := fields pr l3 sel p u passed original args
   obtain ⟨ids, spellings, _, modules⟩ := inventory.2 pr l3 sel p u passed
   have wf : inv.WellFormed := by
@@ -110,7 +118,7 @@ theorem moduleVerdictSources_of_parts (inventory : InventorySources)
     have typed := allFields id d hd f hf
     exact ⟨typed.1.1, typed.2.1⟩
   have decls : L3.Declarations inv := ⟨inventory.1 pr l3 p, wf, spellings, allFields⟩
-  have formed : L3.Formed pr l3 p := ⟨decls, args⟩
+  have formed : L3.Formed pr l3 p := ⟨decls, args, passed.source⟩
   have fn6 : L3.PassesFN6 pr l3 p := by
     intro m hm x hx
     rw [(original m hm).2.staged] at hx

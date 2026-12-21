@@ -1,4 +1,5 @@
-import Whitefoot
+import Whitefoot.Forms
+import Whitefoot.SyntaxStatements
 
 /-!
 # Probes of the lexical structure, the grammar and the form judgments

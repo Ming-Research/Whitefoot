@@ -21,7 +21,7 @@ private def Evaluates (inv : Inventory) (v : CValue) : Prop :=
 private def Missing (name : String) (env : ConstEnv) : Prop :=
   ∀ x ∈ env, x.1 ≠ name
 
-private theorem preserve {α : Type} {P : ConstEnv → Prop} {xs : List α}
+theorem preserveConstEnv {α : Type} {P : ConstEnv → Prop} {xs : List α}
     {step : ConstEnv → α → ConstEnv} {env : ConstEnv}
     (start : P env) (next : ∀ e a, a ∈ xs → P e → P (step e a)) :
     P (xs.foldl step env) := by
@@ -40,9 +40,9 @@ private theorem still_missing {cp : ConstProgram} {c : ConstItem}
     (bad : ¬ Evaluates inv c.value) :
     Missing c.name (evalConsts inv cp.visible cp.items) := by
   unfold evalConsts
-  apply preserve seed
+  apply preserveConstEnv seed
   intro env _ _ absent
-  apply preserve absent
+  apply preserveConstEnv absent
   intro e a ha old
   split
   · exact old
@@ -99,11 +99,12 @@ private theorem item_value {cp : ConstProgram} {c : ConstItem}
     split at accept <;> first | contradiction | assumption
   exact bad (missing_value clean member absent)
 
-private theorem const_accept (checks : ModuleReports pr l3 p m) :
+/-- An accepted module's CONST-2 judgment accepts its const program. -/
+theorem const_accept (checks : ModuleReports pr l3 p m) :
     let inv := Inventory.ofProgram pr l3 p
     ∃ writes, judgeConst2 inv (constProgramOf pr l3 p inv m writes) = .accept := by
   have h := checks.staged
-  simp only [moduleStaged, List.append_eq_nil_iff] at h
+  simp only [moduleStaged, ModuleChecks.staged, moduleChecks, List.append_eq_nil_iff] at h
   have clean := h.1.2
   split at clean <;> try contradiction
   rename_i no
@@ -176,7 +177,8 @@ private theorem foreign_keys (name : String) (ok : constName name = true)
       | _ => none) := by
   have foreign (n : ModId) (k : String) : (DeclRef.decl n k).text ≠ name := by
     have colon : ':' ∈ (DeclRef.decl n k).text.toList := by
-      simp [Modules.DeclRef.text, String.toList_append, show ':' ∈ (toString ":").toList by decide]
+      simp [Modules.DeclRef.text, Modules.declarationKey, String.toList_append,
+        show (":").toList = [':'] by rfl]
     have noColon : ':' ∉ name.toList := by simpa [constName] using ok
     intro same
     exact noColon (same ▸ colon)
@@ -261,33 +263,20 @@ private theorem list_values (h : Evaluates inv ((CValue.list vs).renameIdents re
   obtain ⟨_,he⟩ := map_ok ok
   exact list_children he
 
-/-- Successful evaluation forces the constructor's written head to
-elaborate to a named type, even inside a renamed list or field. -/
-def Nominal (t : Ty) : Prop := ∃ id ts cs, t = .named id ts cs
-
-private theorem same_head {t : Ty} {id : DeclId} {ts : List Ty} {cs : List CArg}
-    (eq : ¬ (t != Ty.named id ts cs) = true) : Nominal t := by
-  have beq : Ty.beq t (.named id ts cs) = true := by
-    change ¬ (!Ty.beq t (.named id ts cs)) = true at eq
-    simpa using eq
-  cases t <;> simp only [Ty.beq, Bool.false_eq_true, Bool.and_eq_true] at beq
-  exact ⟨_,_,_,rfl⟩
-
 private theorem construct_values {ty : Ty} {member : Option String} {fields : List String}
     (h : Evaluates inv ((CValue.construct ty member fields vs).renameIdents rename)) :
-    Nominal ty ∧ Children inv vs rename := by
+    Children inv vs rename := by
   obtain ⟨e,t,x,ok⟩ := h
   simp only [CValue.renameIdents, evalCV] at ok
   split at ok <;> try contradiction
-  rename_i same
   split at ok <;> try contradiction
   · split at ok <;> try contradiction
     obtain ⟨_,he⟩ := map_ok ok
-    exact ⟨same_head same, field_children he⟩
+    exact field_children he
   · split at ok <;> try contradiction
     split at ok <;> try contradiction
     obtain ⟨_,he⟩ := map_ok ok
-    exact ⟨same_head same, field_children he⟩
+    exact field_children he
 
 /-! ## Reading one prefix and its list of children
 
@@ -295,8 +284,51 @@ For a fixed occurrence, either the reader leaves its token for the
 suffix, or the value it reads witnesses the constructor. The induction
 tracks the count of values still to read as well as the fuel. -/
 
-private def Head (sc : NameScope) (c : CallW) : Ty :=
-  elabTy! sc none (.name c.callee c.bare.length :: c.bare.flatten)
+/-- The written token selects the actual owner and variant. Every raw
+function has a target and a complete expansion of its children, including
+those erased from the instance that CONST-2 evaluated. -/
+def Head (sc : NameScope) (q : Modules.Path) (args : List Modules.TyW) (member : Option String) : Prop :=
+  ∃ id v xs, typeCallee sc none q member sc.d.site = .ok (some (.construct id v)) ∧
+    (expandArgs sc none sc.d.site args).1 = some xs ∧
+    (∀ pt s f n a rest, (pt, s, f, n, a, rest) ∈ rawIn none sc.d.site args.flatten →
+      ∃ ref qualifier items tail ys, fnTarget sc f pt s = some ref ∧
+        fnArgumentItems n a rest = some (qualifier, items, tail) ∧
+        (expandArgs sc pt s items).1 = some ys) ∧
+    initializerHead sc q args member = some (.named id (XArg.types xs) (XArg.consts xs), v)
+
+private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
+    {member : Option String} {fields : List String}
+    (h : Evaluates inv ((initializerConstruction sc q args member fields vs).renameIdents rename)) :
+    Head sc q args member ∧ Children inv vs rename := by
+  unfold initializerConstruction at h
+  cases he : initializerHead sc q args member with
+  | none =>
+    rw [he] at h
+    obtain ⟨_, _, _, ok⟩ := h
+    simp only [CValue.renameIdents, evalCV] at ok
+    contradiction
+  | some pair =>
+    obtain ⟨ty, v⟩ := pair
+    rw [he] at h
+    refine ⟨?_, construct_values h⟩
+    unfold initializerHead at he
+    split at he
+    · rename_i id variant found
+      split at he
+      · rename_i resolved
+        obtain ⟨xs, hex, _⟩ := Option.map_eq_some_iff.mp he
+        refine ⟨id, variant, xs, found, hex, ?_, by
+          simp only [initializerHead, found, resolved, ↓reduceIte, hex, Option.map_some]⟩
+        intro pt s f n a rest mem
+        unfold initializerFunctionsResolved at resolved
+        obtain ⟨target, children⟩ := Bool.and_eq_true_iff.mp
+          (List.all_eq_true.mp resolved (pt, s, f, n, a, rest) mem)
+        obtain ⟨r, hr⟩ := Option.isSome_iff_exists.mp target
+        obtain ⟨ys, hy⟩ := Option.isSome_iff_exists.mp children
+        obtain ⟨⟨qualifier, items, tail⟩, ht, hexp⟩ := Option.bind_eq_some_iff.mp hy
+        exact ⟨r, qualifier, items, tail, ys, hr, ht, hexp⟩
+      · contradiction
+    · contradiction
 
 private def Occurs (c : CallW) (ts : List CVTok) : Prop :=
   ∃ fields, CVTok.construct c.callee c.bare c.member fields ∈ ts
@@ -305,7 +337,7 @@ private def Reads (sc : NameScope) (inv : Inventory) (c : CallW) (fuel : Nat) : 
   ∀ (n : Nat) (ts : List CVTok), values (n+1) ts = true → ts.length ≤ fuel →
     ∃ v rest, cvalueOf sc ts fuel = some (v,rest) ∧ values n rest = true ∧ rest.length < ts.length ∧
       ∀ rename, Evaluates inv (v.renameIdents rename) → Occurs c ts →
-        Occurs c rest ∨ Nominal (Head sc c)
+        Occurs c rest ∨ Head sc c.callee c.bare c.member
 
 private theorem read_children {α : Type} {c : CallW} {fuel : Nat} (read : Reads sc inv c fuel)
     (args : List α) (n : Nat) (ts : List CVTok) (acc : List CValue)
@@ -314,7 +346,7 @@ private theorem read_children {α : Type} {c : CallW} {fuel : Nat} (read : Reads
         a.bind fun (xs, r) => (cvalueOf sc r fuel).map fun (v, r') => (xs ++ [v], r')) (some (acc,ts))
         = some (acc ++ vs,rest) ∧ values n rest = true ∧ rest.length ≤ ts.length ∧
       ∀ rename, Children inv vs rename → Occurs c ts →
-        Occurs c rest ∨ Nominal (Head sc c) := by
+        Occurs c rest ∨ Head sc c.callee c.bare c.member := by
   induction args generalizing ts acc with
   | nil =>
     exact ⟨[],ts,by simp,shape,Nat.le_refl _,fun _ _ o => .inl o⟩
@@ -357,11 +389,11 @@ private theorem read_value (sc : NameScope) (inv : Inventory) (c : CallW) (fuel 
       | construct q args member fields =>
         simp only [values,Bool.and_eq_true] at shape
         obtain ⟨vs,rest,read,form,le,next⟩ := read_children ih fields n ts [] shape.2 small
-        refine ⟨.construct (elabTy! sc none (.name q args.length :: args.flatten)) member fields vs,
+        refine ⟨initializerConstruction sc q args member fields vs,
           rest,?_,form,Nat.lt_succ_of_le le,?_⟩
         · simp only [cvalueOf,read,List.nil_append,Option.map_some]
         · intro rename h occ
-          obtain ⟨head,children⟩ := construct_values h
+          obtain ⟨head,children⟩ := construction_values h
           obtain ⟨fs,mem⟩ := occ
           rcases List.mem_cons.mp mem with eq | tail
           · cases eq
@@ -376,11 +408,22 @@ private theorem read_value (sc : NameScope) (inv : Inventory) (c : CallW) (fuel 
           · rintro _ _ ⟨fs,mem⟩
             exact .inl ⟨fs,(List.mem_cons.mp mem).resolve_left (by intro e; contradiction)⟩
 
+/-- A stream of one complete `cvalue` reads as one value, with no token
+left after it. -/
+theorem cvalue_read {ts : List CVTok} (vals : values 1 ts = true) :
+    ∃ v, cvalueOf sc ts (ts.length + 1) = some (v, []) := by
+  obtain ⟨v,rest,read,tail,_,_⟩ := read_value sc ⟨[]⟩ default (ts.length + 1) 0 ts vals (Nat.le_succ _)
+  have empty : rest = [] := by
+    first
+      | (simpa [values] using tail)
+      | (rw [values] at tail; exact List.isEmpty_iff.mp tail)
+  subst empty
+  exact ⟨v,read⟩
+
 theorem initializer_value {c : CallW} (checks : ModuleReports pr l3 p m)
     (once : Modules.InventoryOnce p m) (mem : (f,d) ∈ moduleDecls p m)
     (hd : shape d = true) (occ : ∃ fields, CVTok.construct c.callee c.bare c.member fields ∈ d.cvalue) :
-    Nominal (elabTy! (NameScope.of pr l3 p m f d) none
-      (.name c.callee c.bare.length :: c.bare.flatten)) := by
+    Head (NameScope.of pr l3 p m f d) c.callee c.bare c.member := by
   simp only [shape, Bool.and_eq_true, and_assoc] at hd
   have init := hd.2.2.2.2.1
   split at init

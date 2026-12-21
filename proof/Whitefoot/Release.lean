@@ -118,12 +118,14 @@ def traversalFuel (tc : TypeCells Ty) (univ : List Ty) : Nat :=
 
 -- spec STOR-3 fc2c847b1a6eea62
 -- spec STOR-3 30761e0076fd47a0
-/-- Whether the derived release of a type does work: some type its traversal
-reads has a release action that does work. The action is the type's row's
-cell, so no declaration, annotation, contract or binding attaches a finalizer
-or any other user-defined action to a release, and a successful assignment
-derives no release beyond its old value's own [WIN-4]. -/
+/-- Whether the derived release of a type does work: the type itself or a
+part its values can hold has a release action. The traversal omits an
+element where a value cannot hold one [TYPE-12]. The action is the type's
+row's cell, so no declaration, annotation, contract or binding attaches a
+finalizer or any other user-defined action to a release, and a successful
+assignment derives no release beyond its old value's own [WIN-4]. -/
 def releaseDoesWork (tc : TypeCells Ty) (univ : List Ty) (t : Ty) : Bool :=
-  (typeTraversal tc (traversalFuel tc univ) [t] []).any tc.releaseAction
+  let releaseCells := { tc with elem := fun u => if tc.canHoldElements u then tc.elem u else none }
+  (typeTraversal releaseCells (traversalFuel releaseCells univ) [t] []).any tc.releaseAction
 
 end Kernel

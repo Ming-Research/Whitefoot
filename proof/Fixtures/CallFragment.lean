@@ -1,4 +1,4 @@
-import Whitefoot
+import Whitefoot.Judge
 import WhitefootProof.Static
 
 /-!
@@ -199,7 +199,7 @@ fragment's calls is compared, since no argument is a reference, so it
 resolves no path, and part L4's `judge` proves no two places disjoint. -/
 def noResolution : OverlapAt Whitefoot.Ty where
   tc :=
-    { copy := fun _ => true, drop := fun _ => true, fields := fun _ => [], variants := fun _ => [],
+    { copy := fun _ => true, dropStatus := fun _ => .allowed, fields := fun _ => [], variants := fun _ => [],
       elem := fun _ => none, window := fun _ => false, subscript := fun _ => ⟨true, false, fun _ _ i => i⟩,
       rangeKind := fun _ => none, pageSize := fun _ => 1, segmentExtent := fun _ _ _ => none,
       segmented := fun _ => false,

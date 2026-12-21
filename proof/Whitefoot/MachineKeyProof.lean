@@ -310,7 +310,7 @@ private theorem Fixed.set (rows : RowsFixed c hdr W) (before : Fixed hdr W a) (h
 machines. The old strand supplies the guard across a retry. -/
 private theorem walk (rows : RowsFixed c hdr W) (env : Env) (s : StrandId) :
     StepWalk c env s (fun a m => Fixed hdr W a → Fixed hdr W m) where
-  pending := fun _ hs ok _ hp hf _ hm hw h => h.owed hs ok hp hf hm hw
+  pending := fun _ hs ok _ hp hf _ hm hw h => h.owed hs ok hp hf hm hw.resultRelease
   row := fun _ _ h => h.keep
     (by rw [Machine.noteClaims_strands, Machine.emit_strands])
     (by rw [claims_walks, emit_walks])
