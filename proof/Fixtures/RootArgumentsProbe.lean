@@ -209,6 +209,15 @@ private def u8Field (variant : Option String) : FieldView := { name := "x", ty :
 #guard !SourceRecord.kindShape (ifaceView "I" [member] at0)
 #guard SourceRecord.kindShape (ifaceView "I" [{ member with sig := { member.sig with row := [.lit "pure"] } }] at0)
 
+-- GRAM-2 names a struct, enum, interface and binding by a TYPEID and a
+-- function and a const by an IDENT.
+#guard SourceRecord.kindShape { kind := .struct, name := "S", site := at0 }
+#guard SourceRecord.kindShape { kind := .constDecl, name := "k", site := at0 }
+#guard !SourceRecord.kindShape { kind := .struct, name := "s", site := at0 }
+#guard !SourceRecord.kindShape { implementation with name := "F" }
+#guard !SourceRecord.kindShape { ifaceView "I" [] at0 with name := "i" }
+#guard !SourceRecord.kindShape { kind := .constDecl, name := "K", site := at0 }
+
 set_option maxRecDepth 4096 in
 example : ¬ SourceFormat p := fun fmt => by
   have decls : (p.view rootIface).decls = [declaration [member]] := by decide +kernel
