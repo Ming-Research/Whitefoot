@@ -1,5 +1,6 @@
 import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.ExitHistory
+import Whitefoot.OwnProofs.OwedRelease
 
 /-!
 # Part L4, block E (#1634): a pending release of a binding keeps the frames in agreement
@@ -19,7 +20,8 @@ result and the steps that change no store are other statements.
 
 `ConsumeKeeps.releaseOfBindingKeepsFrames` judges every frame under the
 valuation of the machine before the step. `allAgree_of_valuedAt_release`
-carries it to the machine after, as the step keeps every strand's frames.
+carries it to the machine after, as the step keeps every strand's frames
+(`release_keeps_frames`, #1633).
 
 The consumed-root lemma needs the consumed root to hold no reference
 (`ConsumeKeeps.NoRef`). A release of a part of a binding succeeds only where the
@@ -66,30 +68,6 @@ theorem noRef_of_part {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {s
   cases hv
   rfl
 
-/-- A release step leaves every strand's frames as they were. -/
-theorem release_frames_kept {R : Realized C P Ty} {m m' : Machine P} {s : StrandId} {st : Strand P}
-    {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
-    (hfrom : R.StepFrom m s st m') (hp : st.pending = Pending.release p walk :: tail) :
-    ∀ t st', m'.strand? t = some st' → ∃ a, m.strand? t = some a ∧ a.frames = st'.frames := by
-  obtain ⟨_, _, hst, hstep, _⟩ := hfrom
-  obtain ⟨_, pend, _, hrelease, hm'⟩ := ConsumeKeeps.release_step_shape hstep hst hp
-  obtain ⟨_, _, hext, _⟩ := ConsumeKeeps.release_shape hrelease
-  have hX : ({ st with steps := st.steps + 1, pending := pend ++ tail } : Strand P).id = s :=
-    (by show st.id = s; exact strand?_id hst)
-  intro t st' h
-  obtain ⟨a, hma, hst''⟩ := ConsumeKeeps.strand?_replace hX hext.strands (by rw [hm'] at h; exact h)
-  by_cases hts : t = s
-  · simp [hts] at hst''
-    have hat : a = st := by
-      have h1 : m.strand? t = some st := by rw [hts]; exact hst
-      exact Option.some.inj (hma.symm.trans h1)
-    refine ⟨a, hma, ?_⟩
-    subst hst''
-    subst hat
-    rfl
-  · simp [hts] at hst''
-    exact ⟨a, hma, by rw [hst'']⟩
-
 /-- Agreement of every strand's frames under the valuation of the machine before
 a release step is agreement under the valuation of the machine after it: the
 frames are the same, the running one by `frameAgreesAt_of_valued` and the ones
@@ -98,7 +76,7 @@ theorem allAgree_of_valuedAt_release {R : Realized C P Ty} {m m' : Machine P} {s
     {st : Strand P} {p : Place} {walk : Owned → List ObjId} {tail : List Pending}
     (hfrom : R.StepFrom m s st m') (hp : st.pending = Pending.release p walk :: tail)
     (hall : (R.valuedAt m).AllAgree m') : R.AllAgree m' := by
-  have hkept := release_frames_kept hfrom hp
+  have hkept := release_keeps_frames hfrom hp
   have hreal := hfrom.1.1
   have hreach := hfrom.1.2.2.1
   have hstep := hfrom.2.2.2.1
@@ -111,7 +89,7 @@ theorem allAgree_of_valuedAt_release {R : Realized C P Ty} {m m' : Machine P} {s
     rw [hf] at hag
     simp only [Realized.StackAgrees] at hag ⊢
     obtain ⟨hfa', hsa⟩ := hag
-    have hafr : a.frames = f' :: rest := hfa.trans hf
+    have hafr : a.frames = f' :: rest := hfa.symm.trans hf
     refine ⟨?_, ?_⟩
     · obtain ⟨fn, j, b, ast, hn, hb, ha, h⟩ := hfa'
       exact frameAgreesAt_of_valued hreal hreach hstep hma hafr hst' hf rfl hn hb ha h

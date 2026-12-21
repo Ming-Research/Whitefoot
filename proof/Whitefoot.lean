@@ -119,6 +119,7 @@ import Whitefoot.StateProof.Call
 import Whitefoot.StateProof.Exit
 import Whitefoot.StateProof.Invariant
 import Whitefoot.StateProof.Compose
+import Whitefoot.StateProof.Described
 import Whitefoot.CoverCheck
 import Whitefoot.Carried
 import Whitefoot.CarriedStatements
@@ -314,6 +315,7 @@ import Whitefoot.OverlapCasePremises
 import Whitefoot.OverlapCaseTrees
 import Whitefoot.ConcurrencyProof.MemberOtherSteps
 import Whitefoot.ConcurrencyProof.MemberPrefixes
+import Whitefoot.ConcurrencyProof.MemberPrefixInduction
 import Whitefoot.ConcurrencyProof.MemberDefined
 import Whitefoot.ConcurrencyProof.Theorems
 import Whitefoot.Types
@@ -392,6 +394,8 @@ import Whitefoot.OwnProofs.Owed
 import Whitefoot.OwnProofs.PendingObjectsEnded
 import Whitefoot.OwnProofs.ConsumeKeeps
 import Whitefoot.OwnProofs.OwedBinding
+import Whitefoot.OwnProofs.OwedRelease
+import Whitefoot.OwnProofs.OwedObject
 import Whitefoot.OwnProofs.Calls
 import Whitefoot.OwnProofs.Cover
 import Whitefoot.OwnProofs.CallProjection
@@ -403,8 +407,10 @@ import Whitefoot.OwnProofs.RowEntriesApart
 import Whitefoot.OwnProofs.RowEntriesTyped
 import Whitefoot.OwnProofs.SlotFilled
 import Whitefoot.OwnProofs.RowOccupied
+import Whitefoot.OwnProofs.RowOuterEntry
 import Whitefoot.OwnProofs.RowShares
 import Whitefoot.OwnProofs.RowHeldFit
+import Whitefoot.OwnProofs.OpenStateRootTyped
 import Whitefoot.OwnProofs.Waiting
 import Whitefoot.OwnProofs.CallCover
 import Whitefoot.OwnProofs.Aliasing
@@ -421,6 +427,7 @@ import Whitefoot.OwnProofs.HandleCount
 import Whitefoot.Reachability
 import Whitefoot.OwnProofs.TerminalHandles
 import Whitefoot.OwnProofs.StateOrigins
+import Whitefoot.OwnProofs.StateLanding
 import Whitefoot.Numeric
 import Whitefoot.Float
 import Whitefoot.Ops
