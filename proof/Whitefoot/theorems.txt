@@ -135,7 +135,8 @@ EdgeActsCovered L8 open
 # every ready strand of every execution, where a step stays covered
 DescribedRunsCovered L8 proved describedRunsCovered
 
-# #TWELFTH StateProof/Untouched.lean
+# #1649 StateProof/Untouched.lean: another source's step that leaves what the state reads
+# untouched keeps a covered arrival covered
 UntouchedKeepsCovered L8 open
 
 StepRelHoldsWhereWritten L10 proved stepRelHoldsWhereWritten
