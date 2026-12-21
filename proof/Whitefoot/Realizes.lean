@@ -904,15 +904,16 @@ its callee's result type; and, as a whole statement, its callee's result type
 has the drop property [WAIT-3]. Whether the callee may wait [WAIT-1] is
 part L6's. What an initialization, an assignment or a creation writes is a
 value of its destination's declared type (`srcTyped`) [TYPE-5, SET-1,
-EXEC-2]: an initialization's binding is an own-mode binding of that type, and
-an assignment's place has the type its root and steps give, where it has one;
-a place rooted at an object's state has none here, and a statement's state is
-written only within the statement, through its binding. -/
+EXEC-2], where the destination has one: a declared binding, or a place whose
+root and steps give a type. That an initialization's binding is declared and
+of own mode is its node's form (`nodeFormed`); a place rooted at an object's
+state has no type here, and a statement's state is written only within the
+statement, through its binding. -/
 def evTyped (tc : TypeCells Ty) (prog : Program Ty) (fn : Nat) (b : Body Ty) : Ev Ty → Bool
   | .init x s =>
     match b.decl? x with
-    | some (t, .own) => srcTyped tc b t s
-    | _ => false
+    | some (t, _) => srcTyped tc b t s
+    | none => true
   | .assign p s =>
     match b.placeTy tc p with
     | some t => srcTyped tc b t s

@@ -642,12 +642,6 @@ private def writtenTyped : List Bool :=
 #eval expectEq "written values typed: four of their types, six not"
   writtenTyped [true, true, true, true, false, false, false, false, false, false]
 
-/-- `evTyped` at each event of each node of function `fn`. -/
-private def eventsTyped (L : Lowered) (fn : Nat) : List (List Bool) :=
-  match L.prog[fn]? with
-  | some b => b.nodes.map fun node => node.evs.map (evTyped cells L.prog fn b)
-  | none => []
-
 /-- The findings at the boundaries of the row the root frame runs at its
 first step at point `pt` (`boundaryFindings`). -/
 private def boundaryAt (L : Lowered) (pt : Pt) : Option (List Finding) := do
@@ -821,11 +815,10 @@ private def rewrittenAt (L : Lowered) (j : Nat) (x : String) : Option (Bool × L
 -- program: `callsTyped` is the one premise each misses, at the write alone.
 -- Before it typed written values, both met every premise, every step
 -- realized its node and each run exited 0 (LEAN-L4.md, #1611).
-#eval expectEq "ill-shaped writes: the premises missed, and the events typed"
-  (missesOnly fieldRewritten ["callsTyped"], eventsTyped fieldRewritten 0,
-    missesOnly stateRewrittenUnderBinding ["callsTyped"], eventsTyped stateRewrittenUnderBinding 0)
-  (true, [[true], [false, true, true, true], [true], [true]],
-    true, [[true], [true], [false, true, true, true], [true, true], [true], [true], [true], [true]])
+#eval expectEq "ill-shaped writes: the premises missed, and the events not typed"
+  (missesOnly fieldRewritten ["callsTyped"], untypedEvents fieldRewritten,
+    missesOnly stateRewrittenUnderBinding ["callsTyped"], untypedEvents stateRewrittenUnderBinding)
+  (true, [(0, 1, 0)], true, [(0, 2, 0)])
 
 #eval expectEq "typed twins: premises, rejections, realization, exit, findings"
   [(premisesHold fieldRewrittenTyped, rejectionsOf fieldRewrittenTyped,
@@ -835,6 +828,27 @@ private def rewrittenAt (L : Lowered) (j : Nat) (x : String) : Option (Bool × L
       realizedThroughout (checkRun stateRewrittenTyped), (checkRun stateRewrittenTyped).exit,
       (checkRun stateRewrittenTyped).findings)]
   [(true, ([] : List String), true, some 0, ([] : List Finding)), (true, [], true, some 0, [])]
+
+/-- `fieldRewrittenTyped`, whose code writes `o` a record of no parts where
+the node's first assignment writes `Outer(Inner(0), 0)`. -/
+def fieldRewrittenByCode : Lowered :=
+  { fieldRewrittenTyped with
+    patch := [((0, 1), patchRow (fun p h =>
+      match p.root, p.path, h with
+      | .binding _ "o", [], .owned w => if w == strct [strct [u 0], u 0] then .owned (strct []) else h
+      | _, _, _ => h) id)] }
+
+-- Realization reads the places an initialization or an assignment accesses,
+-- and the shapes a row leaves, but not the value it writes: the typed source
+-- meets every premise, every step realizes its node and the run exits 0,
+-- while the boundaries after the first write lack `o`'s shape and the binding
+-- selects a field the store does not have.
+#eval expectEq "a typed source whose code writes an ill-shaped value: premises, realization, exit, findings"
+  (premisesHold fieldRewrittenByCode, realizedThroughout (checkRun fieldRewrittenByCode),
+    (checkRun fieldRewrittenByCode).exit, (checkRun fieldRewrittenByCode).findings)
+  (true, true, some 0,
+    [("RowsKeepHandles", "function 0 node 1"), ("BoundaryShaped", "function 0 node 1: boundary 1"),
+     ("BoundaryShaped", "function 0 node 1: boundary 2"), ("RowFormedPlacesPresent", "function 0 node 1: y")])
 
 -- The refused programs still run. In the emptied record `RowFormedPlacesPresent`
 -- fails at `y` (`o.0` does not exist at the binding), which `y`'s second

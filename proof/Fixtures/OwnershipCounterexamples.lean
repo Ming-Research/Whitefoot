@@ -91,6 +91,9 @@ def premisesBesideAcceptance (L : Lowered) : Bool :=
 `missed`, which it misses. -/
 def missesOnly (L : Lowered) (missed : List String) : Bool := judgedPremisesHold L && premisesMissed L == missed
 
+/-- The events of program `L` that are not typed (`untypedEventsIn`). -/
+def untypedEvents (L : Lowered) : List (Nat × Nat × Nat) := untypedEventsIn cells L
+
 /-- The conjuncts of `RealizesProgram` that judge the program alone, with the
 program's form as first written, its nodes formed (`programNodesFormed`), in
 place of `programFormed`. -/
@@ -578,7 +581,11 @@ def ringTwo : Owned := storage 2 2 0 [some (u 1), some (u 2)]
 #guard overlapAtFrame (ringFrame ringTwo [.ne 100 102]) (ringAt 100) (ringAt 102)
 #guard premisesHold (ringFrame ringTwo [.le 101 102])
 #guard overlapAtFrame (ringFrame ringTwo [.le 101 102]) (ringRange 100 101) (ringRange 102 103)
-#guard premisesHold (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
+-- The third instance's initialization writes a ring of no `Ring<u64>` shape,
+-- the one event typing refuses (`srcTyped`) and the one premise it misses;
+-- `ringTwo`'s instances are its typed twins.
+#guard missesOnly (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")]) ["callsTyped"]
+#guard untypedEvents (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")]) == [(0, 0, 0)]
 #guard overlapAtFrame (ringFrame lenPastCap [.ne 100 102, .ltLen 100 (B "w"), .ltLen 102 (B "w")])
   (ringAt 100) (ringAt 102)
 #guard !overlapPremisesAt (ringFrame ringTwo [.ne 100 102]) (ringAt 100) (ringAt 102)
@@ -7382,16 +7389,23 @@ def reusedShell : Lowered :=
         nd [.scopeExit [["i"]]] [3],
         nd [retStatus 0] []] }] }
 
-/-- As in missingField, the initializer omits the sibling. This time the
-same node consumes the field, so its owner is dead at the row's end. -/
-def missingSibling : Lowered :=
+/-- `o` initialized to `written`, then `i = move o.0` in the same node, so
+the owner is dead at the row's end. -/
+def siblingThenMove (written : Owned) : Lowered :=
   { prog := [{
       locals := [("o", "Outer", .own), ("i", "Inner", .own)],
       nodes := [
-        nd [.init "o" (.leaf (lit (strct [strct [u 1]]))),
+        nd [.init "o" (.leaf (lit written)),
           .init "i" (.leaf (mv (at_ "o" [.field 0]))), .scopeExit []] [1],
         nd [.scopeExit [["o", "i"]]] [2],
         nd [retStatus 0] []] }] }
+
+/-- As in missingField, the initializer omits the sibling. This time the
+same node consumes the field, so its owner is dead at the row's end. -/
+def missingSibling : Lowered := siblingThenMove (strct [strct [u 1]])
+
+/-- Its typed twin, whose initializer has the sibling. -/
+def siblingKept : Lowered := siblingThenMove (strct [strct [u 1], u 2])
 
 #guard premisesHold repeatedExit
 #guard realizedThroughout (checkRun repeatedExit)
@@ -7415,10 +7429,14 @@ def missingSibling : Lowered :=
 #guard releasedAt reusedShell (0, 1) ==
   [(Place.binding oneAct "o").below [1], Place.binding oneAct "o", Place.binding oneAct "o"]
 #guard !releasesEmptyPlace reusedShell (0, 1)
-#guard premisesHold missingSibling
+-- Event typing refuses the initializer of no `Outer` shape (`srcTyped`), the
+-- one premise the program misses; its run still releases the missing sibling.
+#guard missesOnly missingSibling ["callsTyped"] && untypedEvents missingSibling == [(0, 0, 0)]
 #guard realizedThroughout (checkRun missingSibling)
 #guard releasedAt missingSibling (0, 0) == [(Place.binding oneAct "o").below [1], Place.binding oneAct "o"]
 #guard releasesEmptyPlace missingSibling (0, 0)
+#guard premisesHold siblingKept && realizedThroughout (checkRun siblingKept)
+#guard !releasesEmptyPlace siblingKept (0, 0)
 
 /-! ## A bounded subscript of a fitting value
 

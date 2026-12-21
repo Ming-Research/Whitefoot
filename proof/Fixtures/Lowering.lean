@@ -779,6 +779,22 @@ def stackChecksWith (cells : TypeCells T) (L : Lowered) (vals : Vals) (m : Machi
 
 def stackChecks := stackChecksWith cells
 
+/-- The events of program `L` that are not typed (`evTyped`) over the type
+table `tc`, each as its function, its node and its place in the node. -/
+def untypedEventsIn (tc : TypeCells T) (L : Lowered) : List (Nat × Nat × Nat) :=
+  (List.range L.prog.length).flatMap fun fn =>
+    match L.prog[fn]? with
+    | none => []
+    | some b =>
+      (List.range b.nodes.length).flatMap fun j =>
+        match b.nodes[j]? with
+        | none => []
+        | some node =>
+          (List.range node.evs.length).filterMap fun k =>
+            match node.evs[k]? with
+            | some e => if evTyped tc L.prog fn b e then none else some (fn, j, k)
+            | none => none
+
 /-- One access of a row's execution (`RowAccess`): the store it is made in,
 the records before it, the access, its records, and the store it leaves. -/
 structure RowStepAt where
