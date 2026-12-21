@@ -3,10 +3,9 @@
 Newest first. One entry per change of the active specification,
 `kernel-spec.md`: a `## <date> <title>` heading, `Rules:` naming every rule
 added, changed or retired, and a concise `Summary:` of the change and its
-selection ground. The form is the design tree log's, with `Rules:` in place of
-`Nodes:`. The entry is committed with the change, and `make design-ready`
-requires a new entry whenever the active specification changes; it cannot tell
-whether `Rules:` names every changed rule. An entry is never edited and a new
+selection ground. The entry is committed with the change, and
+`make design-ready` requires a new entry whenever the active specification
+changes; it cannot tell whether `Rules:` names every changed rule. An entry is never edited and a new
 one goes first. Blank lines between entries do not matter, and the file merges
 with git's union driver, so two branches that each add an entry both keep it.
 Older entries also carry an `Owner-approved:` line, a field since retired.
