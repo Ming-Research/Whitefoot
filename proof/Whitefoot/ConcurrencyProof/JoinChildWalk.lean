@@ -988,8 +988,7 @@ theorem released_present {u : Machine P} {i : Nat} {e : Event} {a : Access} {o :
   have he := Option.some.inj hev
   subst he
   have ha : ({ kind := .consume, place := p } : Access) = a := by
-    injection kind with h
-    exact h
+    injection kind
   subst ha
   obtain ⟨i', ob, hob, _, _, hroot⟩ := ChildEvents.cleanup_clean hc
   have r1 : p.root = Root.state o := root
