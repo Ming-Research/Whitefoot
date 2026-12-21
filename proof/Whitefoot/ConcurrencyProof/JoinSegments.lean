@@ -268,7 +268,10 @@ theorem weaken {s : StrandId} {inside inside' : Machine P → Prop} {a b : Machi
 /-- A completed child that started from its actual copies still has its
 first activation: started instead from a value at every copy, it leaves a
 value at each, which a binding holds only while its activation exists, and
-the two returns have the same activations. -/
+the two returns have the same activations. A transfer from the child's first
+frame, which would end it, is not made by a member PAR-1 lets overlap
+(`StepsFaithful.firstFrame`, `Turn.firstFrameKept`); the contribution here
+says it of the isolated run. -/
 theorem firstKept {b : MemberSite P} {T : Place → Owned → Prop} {z : StrandId} {key : MemberKey}
     {u : Machine P} {tc : Strand P} {i : Nat} {cl : Cell}
     (contributions : b.Contributions c env T) (born : (z, key) ∈ b.start.members)
