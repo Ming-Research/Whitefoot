@@ -2200,6 +2200,96 @@ theorem launchRecord (restrict : MemberFactsRestrict) (places : MemberPlacesStab
     exact solo.lookup
   exact ⟨after, _, t, move, parent, here, rfl, rfl⟩
 
+/-- The strands a taken launch starts owe nothing and run rows. -/
+theorem startedStrands (m : Machine P) (s o : StrandId) (site : Nat) (cells : List Cell)
+    (r : StrandReach) (k : Nat) (es : List (P × List (String × Held))) :
+    ∀ x ∈ (startMembers m s o site cells r k es).1.strands,
+      x ∈ m.strands ∨ (x.pending = [] ∧ x.mode = .run ∧ x.completed = false) := by
+  intro x hx
+  obtain ⟨_, strands, _⟩ := started m s o site cells r k es
+  rw [strands] at hx
+  rcases List.mem_append.mp hx with old | new
+  · exact .inl old
+  · obtain ⟨j, e, _, rfl⟩ := columnMem new
+    exact .inr ⟨rfl, rfl, rfl⟩
+
+private theorem afterRowStrands (m : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
+    (m.afterRow s store evs).strands = m.strands := by
+  unfold Machine.afterRow
+  rw [Machine.noteClaims_strands, Machine.emit_strands]
+
+private theorem memSetStrand {m : Machine P} {st x : Strand P}
+    (h : x ∈ (m.setStrand st).strands) (ne : x.id ≠ st.id) : x ∈ m.strands := by
+  have h' : x ∈ m.strands.map (fun y => if y.id == st.id then st else y) := h
+  obtain ⟨y, hy, e⟩ := List.mem_map.mp h'
+  by_cases hid : (y.id == st.id) = true
+  · rw [if_pos hid] at e
+    subst e
+    exact absurd rfl ne
+  · rw [if_neg hid] at e
+    subst e
+    exact hy
+
+private theorem inOrderEmitStrands (M : Machine P) (o s : StrandId) (site : Nat)
+    (entries : List (P × List (String × Held))) (ks : List EvKind) :
+    ((inOrderMembers M o site 0 entries).1.emit s ks).strands = M.strands := by
+  rw [Machine.emit_strands]
+  exact (ordered M o site 0 entries).2.1
+
+/-- The step at an overlap launch's row adds only strands that owe nothing and
+run rows, and leaves every other strand. -/
+theorem launchStrands {m n : Machine P} {t : Strand P} {f : Frame P} {fs : List (Frame P)}
+    {entries : List (P × List (String × Held))} {cells : List Cell} {next : P} {store : Store}
+    {evs : List RowEvent}
+    (run : Running c env m t f fs store evs (.overlap entries cells next))
+    (step : stepBy c env m t.id = some n) :
+    ∀ x ∈ n.strands, x.id ≠ t.id →
+      x ∈ m.strands ∨ (x.pending = [] ∧ x.mode = .run ∧ x.completed = false) := by
+  obtain ⟨u, e, raw⟩ := stepBy_next step
+  have eq : n = commit u e := by
+    simp only [stepBy, raw] at step
+    split at step
+    · exact (Option.some.inj step).symm
+    · contradiction
+  subst eq
+  rw [running run.live run.lookup run.active run.room run.empty run.mode run.frames run.row] at raw
+  intro x hx ne
+  have hx' : x ∈ u.strands := hx
+  simp only [applyControl] at raw
+  split at raw
+  · cases raw
+    rcases startedStrands _ _ _ _ _ _ _ _ x (memSetStrand hx' ne) with old | new
+    · left
+      have old' : x ∈ (m.afterRow t.id store evs).strands := old
+      rwa [afterRowStrands] at old'
+    · exact .inr new
+  · cases raw
+    left
+    have old := memSetStrand hx' ne
+    rw [inOrderEmitStrands] at old
+    have old' : x ∈ (m.afterRow t.id store evs).strands := old
+    rwa [afterRowStrands] at old'
+
+/-- The isolated step at the pause runs the launch row. -/
+theorem launchRow (restrict : MemberFactsRestrict) (places : MemberPlacesStable)
+    (facts : MemberFacts c env J V den T m)
+    (wait : MemberWaiting c env m y key st b ids n)
+    (pos : MemberPosition c env b.before y key b.starter start n) :
+    ∃ after t store log fs, stepBy c env.solo n y = some after ∧ t.id = b.starter.id ∧
+      Running c env.solo n t b.frame fs store log (.overlap b.entries b.cells b.next) := by
+  obtain ⟨reached, lookup, mode, empty, ⟨fs, frames⟩, ⟨events, row⟩, choice, step, suffix⟩ := wait.launch
+  have before := restrict C P Q c env J V den T m facts b.before
+    ⟨reached, .step _ _ _ (.strand _) step suffix⟩
+  obtain ⟨_, _, raw⟩ := stepBy_next step
+  obtain ⟨live, ⟨x, hx, active⟩, room⟩ := stepStrand_next_shape raw
+  have eq : x = b.starter := Option.some.inj (hx.symm.trans lookup)
+  subst x
+  have run : Running c env b.before b.starter b.frame fs b.store events
+      (.overlap b.entries b.cells b.next) :=
+    ⟨live, lookup, active, room, empty, mode, frames, row⟩
+  obtain ⟨t, store, log, after, _, id, _, solo, move, _⟩ := common places before pos run
+  exact ⟨after, t, store, log, fs, move, id, solo⟩
+
 end Launch
 
 /-- The outer member's obligations give the isolated step. Protection at
